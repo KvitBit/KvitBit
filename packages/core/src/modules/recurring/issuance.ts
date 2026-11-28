@@ -162,170 +162,31 @@ const pauses = (error: CoreError): boolean =>
   error._tag === "Forbidden" ||
   (error._tag === "Conflict" && error.reason !== "revision_changed");
 
+interface RecurringDocumentDeps {
+  readonly store: CoreStore["Service"];
+  readonly repo: RecurringRepo["Service"];
+  readonly documents: Documents["Service"];
+}
+
+interface IssueDeps extends RecurringDocumentDeps {
+  readonly links: RecurringDocumentLink["Service"];
+}
+
 export const makeRecurringIssuance = Effect.gen(function* () {
   const store = yield* CoreStore;
   const ids = yield* IdGenerator;
   const repo = yield* RecurringRepo;
   const documents = yield* Documents;
   const links = yield* RecurringDocumentLink;
+  const deps = { store, repo, documents, links };
   const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(Effect.provideService(CoreStore, store), Effect.provideService(IdGenerator, ids));
-
-  const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
-  const today = Effect.map(Clock.currentTimeMillis, pragueDate);
-
-  /** R4: only the System caller of this very occurrence's job. */
-  const authorizeJob = (
-    caller: Caller,
-    action: Action,
-    scheduleId: ScheduleId,
-    occurrence: IsoDate,
-  ) =>
-    Effect.flatMap(authorizeInWorkspace(caller, action), ({ caller: allowed, workspaceId }) =>
-      allowed._tag === "System" &&
-      allowed.job._tag === "RecurringIssuance" &&
-      allowed.job.scheduleId === scheduleId &&
-      allowed.job.occurrence === occurrence
-        ? Effect.succeed(workspaceId)
-        : Effect.fail(Forbidden.make({ action })),
-    );
-
-  const upsertRun = Effect.fn("upsertRun")(function* (
-    workspaceId: WorkspaceId,
-    scheduleId: ScheduleId,
-    occurrence: IsoDate,
-    patch: Pick<
-      RunRow,
-      "outcome" | "documentId" | "documentNumber" | "deliveryId" | "send" | "failure"
-    >,
-  ) {
-    const at = yield* nowIso;
-    const existing = yield* repo.findRun(workspaceId, scheduleId, occurrence);
-    if (Option.isSome(existing)) {
-      return yield* repo.updateRun({ ...existing.value, ...patch, at }, existing.value.revision);
-    }
-    return yield* repo.insertRun({
-      id: yield* newId(),
-      workspaceId,
-      revision: 1,
-      scheduleId,
-      occurrence,
-      at,
-      ...patch,
-    });
-  });
-
-  const pauseSchedule = Effect.fn("pauseSchedule")(function* (
-    caller: Caller,
-    schedule: ScheduleRow,
-    reason: IssueCode | null,
-    occurrence: IsoDate,
-    error: string | null = null,
-  ) {
-    const next = yield* repo.updateSchedule(
-      { ...schedule, pausedAt: yield* nowIso, pausedReason: reason, pausedError: error },
-      schedule.revision,
-    );
-    yield* appendAudit(caller, {
-      workspaceId: schedule.workspaceId,
-      subject: { entity: "Schedule", id: schedule.id },
-      action: "schedule.pause",
-      revision: next.revision,
-      changes: [{ path: "pausedReason", before: schedule.pausedReason, after: reason }],
-      reason: `occurrence ${occurrence}`,
-    });
-    return next;
-  });
-
-  /** The catch-up cap (core-ports 4.8): pause and record the occurrence as skipped_missed. */
-  const pauseForMissed = Effect.fn("pauseForMissed")(function* (
-    caller: Caller,
-    schedule: ScheduleRow,
-    occurrence: IsoDate,
-  ) {
-    const reason = "schedule.missed_occurrences" as const;
-    yield* pauseSchedule(caller, schedule, reason, occurrence);
-    const run = yield* upsertRun(schedule.workspaceId, schedule.id, occurrence, {
-      outcome: "skipped_missed",
-      documentId: null,
-      documentNumber: null,
-      deliveryId: null,
-      send: "none",
-      failure: reason,
-    });
-    return { _tag: "Paused", reason, run } as const;
-  });
 
   const issue: RecurringIssuance["Service"]["issue"] = Effect.fn("issue")(
     function* (caller, scheduleId, occurrence) {
       const workspaceId = yield* authorizeJob(caller, "document.issue", scheduleId, occurrence);
       return yield* store.transaction(
-        Effect.gen(function* () {
-          const schedule = yield* repo.lockSchedule(workspaceId, scheduleId);
-          const existing = yield* repo.findRun(workspaceId, scheduleId, occurrence);
-          if (Option.isSome(existing) && existing.value.outcome === "issued") {
-            return { _tag: "Issued", run: existing.value, replayed: true } as const;
-          }
-          const day = yield* today;
-          const eligibility = issueEligibility(schedule, occurrence, day);
-          if (eligibility._tag === "Ineligible") {
-            return { _tag: "Skipped", reason: eligibility.reason } as const;
-          }
-          // A workflow that started on time but runs past the cap pauses instead of issuing.
-          if (isMissed(occurrence, day, schedule.catchUpThrough)) {
-            return yield* pauseForMissed(caller, schedule, occurrence);
-          }
-          const template = yield* repo.getTemplate(workspaceId, schedule.templateId);
-          if (template.archivedAt !== null) return { _tag: "Skipped", reason: "archived" } as const;
-          const input = {
-            ...documentInputOf(template.input),
-            kind: schedule.issueAs,
-            issuedOn: occurrence,
-            taxableSupplyOn: occurrence,
-          };
-          // A savepoint: a refused issue reverts only Documents' writes. The link stamps the
-          // document with its occurrence (unique backstop, documents(schedule_id, occurrence)).
-          const issued = yield* Effect.result(
-            store
-              .transaction(
-                Effect.tap(documents.issue(caller, { input }), (issuedDocument) =>
-                  links.link(workspaceId, issuedDocument.id, { scheduleId, occurrence }),
-                ),
-              )
-              .pipe(dieOnUnique),
-          );
-          if (Result.isFailure(issued)) {
-            const error = issued.failure;
-            if (error._tag === "StoreUnavailable" || !pauses(error)) return yield* error;
-            const reason = failureCode(error);
-            yield* pauseSchedule(caller, schedule, reason, occurrence, failureError(error));
-            const run = yield* upsertRun(workspaceId, scheduleId, occurrence, {
-              outcome: "failed",
-              documentId: null,
-              documentNumber: null,
-              deliveryId: null,
-              send: "none",
-              failure: reason,
-            });
-            return { _tag: "Paused", reason, run } as const;
-          }
-          const document = issued.success;
-          const run = yield* upsertRun(workspaceId, scheduleId, occurrence, {
-            outcome: "issued",
-            documentId: document.id,
-            documentNumber: document.number,
-            deliveryId: null,
-            // Snapshot of autoSend: a later schedule change does not affect this occurrence.
-            send: schedule.autoSend ? "pending" : "none",
-            failure: null,
-          });
-          // "advance": compare-and-set on the schedule row locked above.
-          yield* repo.updateSchedule(
-            { ...schedule, nextOccurrence: occurrenceAfter(ruleOf(schedule), occurrence) },
-            schedule.revision,
-          );
-          return { _tag: "Issued", run, replayed: false } as const;
-        }),
+        issueLocked(deps, caller, workspaceId, scheduleId, occurrence),
       );
     },
     provide,
@@ -337,46 +198,7 @@ export const makeRecurringIssuance = Effect.gen(function* () {
     function* (caller, scheduleId, occurrence) {
       const workspaceId = yield* authorizeJob(caller, "document.send", scheduleId, occurrence);
       return yield* store.transaction(
-        Effect.gen(function* () {
-          const schedule = yield* repo.lockSchedule(workspaceId, scheduleId);
-          const found = yield* repo.findRun(workspaceId, scheduleId, occurrence);
-          if (Option.isNone(found) || found.value.outcome !== "issued") {
-            return { _tag: "NotIssued" } as const;
-          }
-          const run = found.value;
-          if (run.send === "queued" && run.deliveryId !== null) {
-            return { _tag: "Queued", deliveryId: run.deliveryId, replayed: true } as const;
-          }
-          if (run.send === "failed") return { _tag: "Paused", reason: run.failure, run } as const;
-          if (run.send !== "pending" || run.documentId === null) {
-            return { _tag: "NotRequested" } as const;
-          }
-          const sent = yield* Effect.result(
-            store.transaction(documents.send(caller, run.documentId)),
-          );
-          if (Result.isFailure(sent)) {
-            const error = sent.failure;
-            if (error._tag === "StoreUnavailable" || !pauses(error)) return yield* error;
-            const reason = failureCode(error);
-            // The document stays issued; resume does not retry the send (send it manually).
-            if (schedule.detachedAt === null && schedule.pausedAt === null) {
-              yield* pauseSchedule(caller, schedule, reason, occurrence, failureError(error));
-            }
-            const failed = yield* upsertRun(workspaceId, scheduleId, occurrence, {
-              ...run,
-              send: "failed",
-              failure: reason,
-            });
-            return { _tag: "Paused", reason, run: failed } as const;
-          }
-          const deliveryId = sent.success.deliveryId;
-          yield* upsertRun(workspaceId, scheduleId, occurrence, {
-            ...run,
-            deliveryId,
-            send: "queued",
-          });
-          return { _tag: "Queued", deliveryId, replayed: false } as const;
-        }),
+        sendLocked(deps, caller, workspaceId, scheduleId, occurrence),
       );
     },
     provide,
@@ -408,7 +230,7 @@ export const makeRecurringIssuance = Effect.gen(function* () {
           if (!isMissed(occurrence, day, schedule.catchUpThrough)) {
             return { _tag: "Skipped", reason: "not_missed" } as const;
           }
-          return yield* pauseForMissed(caller, schedule, occurrence);
+          return yield* pauseForMissed(repo, caller, schedule, occurrence);
         }),
       );
     },
@@ -437,7 +259,16 @@ export const makeRecurringIssuance = Effect.gen(function* () {
     return decideDue(rows, day);
   }).pipe(orUnavailable);
 
-  const sweep: RecurringIssuance["Service"]["sweep"] = Effect.fn("sweep")(function* <E>(
+  const sweep = makeSweep(due, pauseMissed);
+
+  return RecurringIssuance.of({ issue, send, run, pauseMissed, due, pendingSends, sweep });
+});
+
+const makeSweep = (
+  due: RecurringIssuance["Service"]["due"],
+  pauseMissed: RecurringIssuance["Service"]["pauseMissed"],
+): RecurringIssuance["Service"]["sweep"] =>
+  Effect.fn("sweep")(function* <E>(
     start: (caller: Caller, decision: SweepDecision) => Effect.Effect<void, E>,
   ) {
     const decisions = yield* due;
@@ -467,7 +298,210 @@ export const makeRecurringIssuance = Effect.gen(function* () {
     return decisions;
   });
 
-  return RecurringIssuance.of({ issue, send, run, pauseMissed, due, pendingSends, sweep });
+const issueLocked = Effect.fnUntraced(function* (
+  { store, repo, documents, links }: IssueDeps,
+  caller: Caller,
+  workspaceId: WorkspaceId,
+  scheduleId: ScheduleId,
+  occurrence: IsoDate,
+) {
+  const schedule = yield* repo.lockSchedule(workspaceId, scheduleId);
+  const existing = yield* repo.findRun(workspaceId, scheduleId, occurrence);
+  if (Option.isSome(existing) && existing.value.outcome === "issued") {
+    return { _tag: "Issued", run: existing.value, replayed: true } as const;
+  }
+  const day = yield* today;
+  const eligibility = issueEligibility(schedule, occurrence, day);
+  if (eligibility._tag === "Ineligible") {
+    return { _tag: "Skipped", reason: eligibility.reason } as const;
+  }
+  // A workflow that started on time but runs past the cap pauses instead of issuing.
+  if (isMissed(occurrence, day, schedule.catchUpThrough)) {
+    return yield* pauseForMissed(repo, caller, schedule, occurrence);
+  }
+  const template = yield* repo.getTemplate(workspaceId, schedule.templateId);
+  if (template.archivedAt !== null) return { _tag: "Skipped", reason: "archived" } as const;
+  const input = {
+    ...documentInputOf(template.input),
+    kind: schedule.issueAs,
+    issuedOn: occurrence,
+    taxableSupplyOn: occurrence,
+  };
+  // A savepoint: a refused issue reverts only Documents' writes. The link stamps the
+  // document with its occurrence (unique backstop, documents(schedule_id, occurrence)).
+  const issued = yield* Effect.result(
+    store
+      .transaction(
+        Effect.tap(documents.issue(caller, { input }), (issuedDocument) =>
+          links.link(workspaceId, issuedDocument.id, { scheduleId, occurrence }),
+        ),
+      )
+      .pipe(dieOnUnique),
+  );
+  if (Result.isFailure(issued)) {
+    const error = issued.failure;
+    if (error._tag === "StoreUnavailable" || !pauses(error)) return yield* error;
+    const reason = failureCode(error);
+    yield* pauseSchedule(repo, caller, schedule, reason, occurrence, failureError(error));
+    const run = yield* upsertRun(repo, workspaceId, scheduleId, occurrence, {
+      outcome: "failed",
+      documentId: null,
+      documentNumber: null,
+      deliveryId: null,
+      send: "none",
+      failure: reason,
+    });
+    return { _tag: "Paused", reason, run } as const;
+  }
+  const document = issued.success;
+  const run = yield* upsertRun(repo, workspaceId, scheduleId, occurrence, {
+    outcome: "issued",
+    documentId: document.id,
+    documentNumber: document.number,
+    deliveryId: null,
+    // Snapshot of autoSend: a later schedule change does not affect this occurrence.
+    send: schedule.autoSend ? "pending" : "none",
+    failure: null,
+  });
+  // "advance": compare-and-set on the schedule row locked above.
+  yield* repo.updateSchedule(
+    { ...schedule, nextOccurrence: occurrenceAfter(ruleOf(schedule), occurrence) },
+    schedule.revision,
+  );
+  return { _tag: "Issued", run, replayed: false } as const;
+});
+
+const sendLocked = Effect.fnUntraced(function* (
+  { store, repo, documents }: RecurringDocumentDeps,
+  caller: Caller,
+  workspaceId: WorkspaceId,
+  scheduleId: ScheduleId,
+  occurrence: IsoDate,
+) {
+  const schedule = yield* repo.lockSchedule(workspaceId, scheduleId);
+  const found = yield* repo.findRun(workspaceId, scheduleId, occurrence);
+  if (Option.isNone(found) || found.value.outcome !== "issued") {
+    return { _tag: "NotIssued" } as const;
+  }
+  const run = found.value;
+  if (run.send === "queued" && run.deliveryId !== null) {
+    return { _tag: "Queued", deliveryId: run.deliveryId, replayed: true } as const;
+  }
+  if (run.send === "failed") return { _tag: "Paused", reason: run.failure, run } as const;
+  if (run.send !== "pending" || run.documentId === null) {
+    return { _tag: "NotRequested" } as const;
+  }
+  const sent = yield* Effect.result(store.transaction(documents.send(caller, run.documentId)));
+  if (Result.isFailure(sent)) {
+    const error = sent.failure;
+    if (error._tag === "StoreUnavailable" || !pauses(error)) return yield* error;
+    const reason = failureCode(error);
+    // The document stays issued; resume does not retry the send (send it manually).
+    if (schedule.detachedAt === null && schedule.pausedAt === null) {
+      yield* pauseSchedule(repo, caller, schedule, reason, occurrence, failureError(error));
+    }
+    const failed = yield* upsertRun(repo, workspaceId, scheduleId, occurrence, {
+      ...run,
+      send: "failed",
+      failure: reason,
+    });
+    return { _tag: "Paused", reason, run: failed } as const;
+  }
+  const deliveryId = sent.success.deliveryId;
+  yield* upsertRun(repo, workspaceId, scheduleId, occurrence, {
+    ...run,
+    deliveryId,
+    send: "queued",
+  });
+  return { _tag: "Queued", deliveryId, replayed: false } as const;
+});
+
+const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
+const today = Effect.map(Clock.currentTimeMillis, pragueDate);
+
+/** R4: only the System caller of this very occurrence's job. */
+const authorizeJob = (
+  caller: Caller,
+  action: Action,
+  scheduleId: ScheduleId,
+  occurrence: IsoDate,
+) =>
+  Effect.flatMap(authorizeInWorkspace(caller, action), ({ caller: allowed, workspaceId }) =>
+    allowed._tag === "System" &&
+    allowed.job._tag === "RecurringIssuance" &&
+    allowed.job.scheduleId === scheduleId &&
+    allowed.job.occurrence === occurrence
+      ? Effect.succeed(workspaceId)
+      : Effect.fail(Forbidden.make({ action })),
+  );
+
+const upsertRun = Effect.fn("upsertRun")(function* (
+  repo: RecurringRepo["Service"],
+  workspaceId: WorkspaceId,
+  scheduleId: ScheduleId,
+  occurrence: IsoDate,
+  patch: Pick<
+    RunRow,
+    "outcome" | "documentId" | "documentNumber" | "deliveryId" | "send" | "failure"
+  >,
+) {
+  const at = yield* nowIso;
+  const existing = yield* repo.findRun(workspaceId, scheduleId, occurrence);
+  if (Option.isSome(existing)) {
+    return yield* repo.updateRun({ ...existing.value, ...patch, at }, existing.value.revision);
+  }
+  return yield* repo.insertRun({
+    id: yield* newId(),
+    workspaceId,
+    revision: 1,
+    scheduleId,
+    occurrence,
+    at,
+    ...patch,
+  });
+});
+
+const pauseSchedule = Effect.fn("pauseSchedule")(function* (
+  repo: RecurringRepo["Service"],
+  caller: Caller,
+  schedule: ScheduleRow,
+  reason: IssueCode | null,
+  occurrence: IsoDate,
+  error: string | null = null,
+) {
+  const next = yield* repo.updateSchedule(
+    { ...schedule, pausedAt: yield* nowIso, pausedReason: reason, pausedError: error },
+    schedule.revision,
+  );
+  yield* appendAudit(caller, {
+    workspaceId: schedule.workspaceId,
+    subject: { entity: "Schedule", id: schedule.id },
+    action: "schedule.pause",
+    revision: next.revision,
+    changes: [{ path: "pausedReason", before: schedule.pausedReason, after: reason }],
+    reason: `occurrence ${occurrence}`,
+  });
+  return next;
+});
+
+/** The catch-up cap (core-ports 4.8): pause and record the occurrence as skipped_missed. */
+const pauseForMissed = Effect.fn("pauseForMissed")(function* (
+  repo: RecurringRepo["Service"],
+  caller: Caller,
+  schedule: ScheduleRow,
+  occurrence: IsoDate,
+) {
+  const reason = "schedule.missed_occurrences" as const;
+  yield* pauseSchedule(repo, caller, schedule, reason, occurrence);
+  const run = yield* upsertRun(repo, schedule.workspaceId, schedule.id, occurrence, {
+    outcome: "skipped_missed",
+    documentId: null,
+    documentNumber: null,
+    deliveryId: null,
+    send: "none",
+    failure: reason,
+  });
+  return { _tag: "Paused", reason, run } as const;
 });
 
 /**
