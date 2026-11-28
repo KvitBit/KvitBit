@@ -8,6 +8,7 @@ import * as Str from "effect/String";
 import { router } from "expo-router";
 import { useState } from "react";
 import { View } from "react-native";
+import type { I18n } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { passkeyBridge } from "../../platform/passkeys/passkey-bridge";
@@ -27,11 +28,11 @@ import { lastWorkspace } from "../../workspace/last-workspace";
 import { forkFeatureEffect, runFeatureEffect } from "../ui-effect";
 import { acceptInvitedSignup } from "./accept-invited-signup";
 import { checkEmailHref, inviteReturnTo } from "./auth-links";
-import type { AuthClient, AuthSession } from "./auth-port";
+import type { AuthClient, AuthResult, AuthSession } from "./auth-port";
 import { BotProofWidget } from "./bot-proof-widget";
 import { CheckEmailScreen } from "./check-email-screen";
 import { useAuthClient } from "./use-auth-client";
-import { useBotProof } from "./use-bot-proof";
+import { type BotProofHandle, useBotProof } from "./use-bot-proof";
 
 const MIN_PASSWORD_LENGTH = 10;
 type SignupMethod = "password" | "passkey";
@@ -43,180 +44,26 @@ export function SignUpScreen(props: {
   readonly lockedEmail?: string;
   readonly authClient?: AuthClient;
 }) {
-  const { t, text, locale, setLocale, local } = useI18n();
+  const i18n = useI18n();
   const contextAuth = useAuthClient();
   const auth = props.authClient ?? contextAuth;
   const { origin } = useSession();
-
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState(props.lockedEmail ?? "");
-  const [password, setPassword] = useState("");
-  const [method, setMethod] = useState<SignupMethod>("password");
-  const [passkeyEmail, setPasskeyEmail] = useState<string | null>(null);
-  const [acceptedTerms, setAcceptedTerms] = useState<boolean>(false);
-  const [busy, setBusy] = useState<boolean>(false);
-  const [fieldErrors, setFieldErrors] = useState<SignUpErrors>({});
-  const [errorBanner, setErrorBanner] = useState<string | null>(null);
-  const [invitedAccount, setInvitedAccount] = useState<AuthSession | null>(null);
-
-  const scope =
-    props.invitation !== undefined
-      ? "invitation_accept"
-      : method === "passkey"
-        ? "magic_link"
-        : "sign_up";
-  const bot = useBotProof({ scope, initial: "auto" });
-  const returnTo = inviteReturnTo(props.invitation);
-
-  const joinInvitation = Effect.fn("joinInvitation")(function* (
-    rawToken: string,
-    account: AuthSession,
-  ) {
-    setBusy(true);
-    setErrorBanner(null);
-    const token = Schema.decodeOption(InvitationToken)(rawToken);
-    if (token._tag === "None") {
-      setErrorBanner(t("auth.genericError"));
-      setBusy(false);
-      return;
-    }
-    yield* Effect.gen(function* () {
-      const joined = yield* Effect.promise(() =>
-        acceptInvitedSignup({
-          origin,
-          locale,
-          token: token.value,
-          bearer: tokenStore.usesBearer ? account.token : null,
-        }),
-      );
-      if (joined._tag === "Err") {
-        setErrorBanner(text(describeError(joined.error).text));
-        return;
-      }
-      yield* Effect.promise(() => lastWorkspace.write(joined.value.slug));
-      navigate({ _tag: "Dashboard", ws: joined.value.slug }, { replace: true });
-    }).pipe(
-      Effect.catchCause(() => Effect.sync(() => setErrorBanner(t("auth.genericError")))),
-      Effect.ensuring(Effect.sync(() => setBusy(false))),
-    );
-  });
-
-  const sendPasskeyLink = (address: string) =>
-    runFeatureEffect(
-      Effect.gen(function* () {
-        const fresh = yield* Effect.promise(() => bot.ensureFresh());
-        if (fresh._tag === "Failed") return { _tag: "Err" as const, error: fresh.error };
-        if (fresh._tag !== "Solved" && fresh._tag !== "NotRequired")
-          return { _tag: "Err" as const, error: UiError.offline };
-        const result = yield* Effect.promise(() =>
-          auth.sendMagicLink(
-            address,
-            fresh._tag === "Solved" ? fresh.payload : null,
-            "/passkey-setup",
-            { name: Str.trim(name), locale },
-          ),
-        );
-        if (
-          result._tag === "Ok" ||
-          (result._tag === "Err" && result.error._tag === "InvalidBotProof")
-        )
-          bot.restart();
-        return result;
-      }),
-    );
-
-  const handleSubmit = () =>
-    runFeatureEffect(
-      Effect.gen(function* () {
-        if (busy) return;
-        const trimmedEmail = Str.trim(props.lockedEmail ?? email);
-        const trimmedName = Str.trim(name);
-        const nextErrors: SignUpErrors = {};
-
-        if (trimmedName.length === 0) nextErrors.name = t("issue.form.required");
-        if (!Str.includes("@")(trimmedEmail)) nextErrors.email = t("issue.form.email_invalid");
-        if (method === "password" && password.length < MIN_PASSWORD_LENGTH) {
-          nextErrors.password = t("issue.form.password_too_short", { min: MIN_PASSWORD_LENGTH });
-        }
-        if (!acceptedTerms) nextErrors.terms = t("issue.form.terms_required");
-
-        if (!Rec.isEmptyReadonlyRecord<string, string | undefined>(nextErrors)) {
-          setFieldErrors(nextErrors);
-          setErrorBanner(nextErrors.terms ?? null);
-          return;
-        }
-
-        setFieldErrors({});
-        setErrorBanner(null);
-        setBusy(true);
-
-        if (method === "passkey") {
-          if ((yield* Effect.promise(() => passkeyBridge.availability())) === "unavailable") {
-            setBusy(false);
-            setErrorBanner(t("auth.passkey.unsupported"));
-            return;
-          }
-          const res = yield* Effect.promise(() => sendPasskeyLink(trimmedEmail));
-          setBusy(false);
-          if (res._tag === "Ok") setPasskeyEmail(trimmedEmail);
-          else if (res._tag === "Err") setErrorBanner(text(describeError(res.error).text));
-          return;
-        }
-        const fresh = yield* Effect.promise(() => bot.ensureFresh());
-        if (fresh._tag === "Failed") {
-          setBusy(false);
-          setErrorBanner(t("auth.botProof.failed"));
-          return;
-        }
-        const proof = fresh._tag === "Solved" ? fresh.payload : null;
-        const res = yield* Effect.promise(() =>
-          auth.signUpEmail(
-            {
-              email: trimmedEmail,
-              password,
-              name: trimmedName,
-              locale,
-              invitation: props.invitation,
-            },
-            proof,
-          ),
-        );
-        setBusy(false);
-
-        if (res._tag === "Ok") {
-          const { invitation } = props;
-          if (invitation !== undefined) {
-            const account = res.value;
-            if (account === null) {
-              setErrorBanner(t("auth.genericError"));
-              return;
-            }
-            setInvitedAccount(account);
-            yield* joinInvitation(invitation, account);
-            return;
-          }
-          router.push(checkEmailHref(trimmedEmail, returnTo));
-          return;
-        }
-        if (res._tag === "Cancelled") return;
-
-        if (res.error._tag === "InvalidBotProof") bot.restart();
-        const described = describeError(res.error);
-        setErrorBanner(text(described.text));
-      }),
-    );
+  const form = useSignUpForm(props.lockedEmail);
+  const actions = useSignUpActions({ auth, i18n, origin, invitation: props.invitation, form });
+  const { invitedAccount, passkeyEmail } = actions;
 
   if (props.invitation !== undefined && invitedAccount !== null) {
     const invitation = props.invitation;
+    const { t } = i18n;
     return (
       <Screen title={t("app.name")}>
-        {errorBanner === null ? null : <Banner tone="error" text={errorBanner} />}
+        {actions.errorBanner === null ? null : <Banner tone="error" text={actions.errorBanner} />}
         <Button
           label={t("invitation.landing.accept")}
           onPress={() => {
-            forkFeatureEffect(joinInvitation(invitation, invitedAccount));
+            actions.retryInvitation(invitation, invitedAccount);
           }}
-          busy={busy}
+          busy={actions.busy}
           testID="invited-signup-join"
         />
       </Screen>
@@ -228,40 +75,35 @@ export function SignUpScreen(props: {
       <CheckEmailScreen
         email={passkeyEmail}
         authClient={auth}
-        resend={() => sendPasskeyLink(passkeyEmail)}
-        onWrongEmail={() => setPasskeyEmail(null)}
+        resend={() => actions.sendLink(passkeyEmail)}
+        onWrongEmail={actions.clearPasskeyEmail}
       />
     );
   }
 
+  const { t, locale, setLocale, local } = i18n;
+  const { bot, busy, changeMethod, errorBanner, handleSubmit, returnTo } = actions;
+  const invited = props.invitation !== undefined;
   return (
     <Screen title={t("auth.signUp.title")} back>
       <Text variant="bodyMedium" color="onSurfaceVariant">
         {t("auth.signUp.subtitle")}
       </Text>
 
-      {props.invitation === undefined ? null : (
-        <Banner tone="info" text={t("auth.signUp.invitationNote")} />
-      )}
+      {invited ? <Banner tone="info" text={t("auth.signUp.invitationNote")} /> : null}
       {errorBanner === null ? null : <Banner tone="error" text={errorBanner} />}
 
       <Card>
-        {props.invitation === undefined ? (
+        {invited ? null : (
           <SegmentedChoice<SignupMethod>
-            value={method}
-            onChange={(next) => {
-              if (busy || next === method) return;
-              setMethod(next);
-              setPassword("");
-              setFieldErrors({});
-              setErrorBanner(null);
-            }}
+            value={form.method}
+            onChange={changeMethod}
             choices={[
               { value: "password", label: t("auth.signUp.methodPassword") },
               { value: "passkey", label: t("auth.signUp.methodPasskey") },
             ]}
           />
-        ) : null}
+        )}
         <SegmentedChoice<Locale>
           label={t("common.field.language")}
           value={locale}
@@ -274,9 +116,9 @@ export function SignUpScreen(props: {
 
         <TextField
           label={t("common.field.name")}
-          value={name}
-          onChangeText={setName}
-          error={fieldErrors.name ?? null}
+          value={form.name}
+          onChangeText={form.setName}
+          error={form.fieldErrors.name ?? null}
           autoComplete="name"
           disabled={busy}
           testID="sign-up-name"
@@ -284,22 +126,22 @@ export function SignUpScreen(props: {
 
         <TextField
           label={t("common.field.email")}
-          value={props.lockedEmail ?? email}
-          onChangeText={setEmail}
-          error={fieldErrors.email ?? null}
+          value={form.email}
+          onChangeText={form.setEmail}
+          error={form.fieldErrors.email ?? null}
           keyboardType="email-address"
           autoCapitalize="none"
           autoComplete="email"
-          disabled={busy || props.lockedEmail !== undefined}
+          disabled={busy || form.emailLocked}
           testID="sign-up-email"
         />
 
-        {method === "password" ? (
+        {form.method === "password" ? (
           <TextField
             label={t("common.field.password")}
-            value={password}
-            onChangeText={setPassword}
-            error={fieldErrors.password ?? null}
+            value={form.password}
+            onChangeText={form.setPassword}
+            error={form.fieldErrors.password ?? null}
             supporting={t("auth.signUp.passwordHint")}
             secureTextEntry
             autoComplete="new-password"
@@ -317,8 +159,8 @@ export function SignUpScreen(props: {
 
         <SwitchRow
           label={t("auth.signUp.acceptTerms")}
-          value={acceptedTerms}
-          onChange={setAcceptedTerms}
+          value={form.acceptedTerms}
+          onChange={form.setAcceptedTerms}
           disabled={busy}
         />
 
@@ -356,3 +198,263 @@ export function SignUpScreen(props: {
     </Screen>
   );
 }
+
+function useSignUpForm(lockedEmail: string | undefined) {
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState(lockedEmail ?? "");
+  const [password, setPassword] = useState("");
+  const [method, setMethod] = useState<SignupMethod>("password");
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [fieldErrors, setFieldErrors] = useState<SignUpErrors>({});
+  return {
+    name,
+    setName,
+    email: lockedEmail ?? email,
+    setEmail,
+    emailLocked: lockedEmail !== undefined,
+    password,
+    setPassword,
+    method,
+    setMethod,
+    acceptedTerms,
+    setAcceptedTerms,
+    fieldErrors,
+    setFieldErrors,
+  };
+}
+
+type SignUpForm = ReturnType<typeof useSignUpForm>;
+interface SignUpServices {
+  readonly auth: AuthClient;
+  readonly i18n: I18n;
+  readonly origin: string;
+  readonly invitation: string | undefined;
+}
+
+function useSignUpActions({
+  auth,
+  i18n,
+  origin,
+  invitation,
+  form,
+}: SignUpServices & {
+  readonly form: SignUpForm;
+}) {
+  const [passkeyEmail, setPasskeyEmail] = useState<string | null>(null);
+  const [busy, setBusy] = useState<boolean>(false);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [invitedAccount, setInvitedAccount] = useState<AuthSession | null>(null);
+  const bot = useBotProof({ scope: signUpScope(invitation, form.method), initial: "auto" });
+  const returnTo = inviteReturnTo(invitation);
+  const sendLink = (address: string) =>
+    runFeatureEffect(sendPasskeyLink(auth, bot, address, { name: form.name, locale: i18n.locale }));
+  const submit: SignUpSubmission = {
+    i18n,
+    origin,
+    setBusy,
+    setErrorBanner,
+    auth,
+    bot,
+    busy,
+    invitation,
+    returnTo,
+    sendLink,
+    setPasskeyEmail,
+    setInvitedAccount,
+  };
+
+  return {
+    bot,
+    busy,
+    errorBanner,
+    returnTo,
+    invitedAccount,
+    passkeyEmail,
+    sendLink,
+    clearPasskeyEmail: () => setPasskeyEmail(null),
+    changeMethod: (next: SignupMethod) => {
+      if (busy || next === form.method) return;
+      form.setMethod(next);
+      form.setPassword("");
+      form.setFieldErrors({});
+      setErrorBanner(null);
+    },
+    handleSubmit: () => runFeatureEffect(submitSignUp(form, submit)),
+    retryInvitation: (token: string, account: AuthSession) => {
+      forkFeatureEffect(joinInvitation(submit, token, account));
+    },
+  };
+}
+
+function signUpScope(invitation: string | undefined, method: SignupMethod) {
+  if (invitation !== undefined) return "invitation_accept";
+  return method === "passkey" ? "magic_link" : "sign_up";
+}
+
+interface SignUpSubmission extends SignUpServices {
+  readonly bot: BotProofHandle;
+  readonly busy: boolean;
+  readonly returnTo: string | null;
+  readonly sendLink: (address: string) => Promise<AuthResult<void>>;
+  readonly setBusy: (busy: boolean) => void;
+  readonly setErrorBanner: (error: string | null) => void;
+  readonly setPasskeyEmail: (email: string) => void;
+  readonly setInvitedAccount: (account: AuthSession) => void;
+}
+
+function validateSignUp(
+  {
+    name,
+    email,
+    password,
+    method,
+    acceptedTerms,
+  }: Pick<SignUpForm, "name" | "email" | "password" | "method" | "acceptedTerms">,
+  t: I18n["t"],
+) {
+  const errors: SignUpErrors = {};
+  if (name.length === 0) errors.name = t("issue.form.required");
+  if (!Str.includes("@")(email)) errors.email = t("issue.form.email_invalid");
+  if (method === "password" && password.length < MIN_PASSWORD_LENGTH) {
+    errors.password = t("issue.form.password_too_short", { min: MIN_PASSWORD_LENGTH });
+  }
+  if (!acceptedTerms) errors.terms = t("issue.form.terms_required");
+  return errors;
+}
+
+const submitSignUp = Effect.fn("SignUpScreen.submit")(function* (
+  form: SignUpForm,
+  actions: SignUpSubmission,
+) {
+  if (actions.busy) return;
+  const input = { name: Str.trim(form.name), email: Str.trim(form.email), password: form.password };
+  const errors = validateSignUp(
+    { ...input, method: form.method, acceptedTerms: form.acceptedTerms },
+    actions.i18n.t,
+  );
+  if (!Rec.isEmptyReadonlyRecord<string, string | undefined>(errors)) {
+    form.setFieldErrors(errors);
+    actions.setErrorBanner(errors.terms ?? null);
+    return;
+  }
+
+  form.setFieldErrors({});
+  actions.setErrorBanner(null);
+  actions.setBusy(true);
+
+  if (form.method === "passkey") {
+    yield* submitWithPasskey(input.email, actions);
+    return;
+  }
+  yield* submitWithPassword(input, actions);
+});
+
+const submitWithPasskey = Effect.fn("SignUpScreen.submitWithPasskey")(function* (
+  email: string,
+  { i18n, sendLink, setBusy, setErrorBanner, setPasskeyEmail }: SignUpSubmission,
+) {
+  if ((yield* Effect.promise(() => passkeyBridge.availability())) === "unavailable") {
+    setBusy(false);
+    setErrorBanner(i18n.t("auth.passkey.unsupported"));
+    return;
+  }
+  const result = yield* Effect.promise(() => sendLink(email));
+  setBusy(false);
+  if (result._tag === "Ok") setPasskeyEmail(email);
+  else if (result._tag === "Err") setErrorBanner(i18n.text(describeError(result.error).text));
+});
+
+const sendPasskeyLink = Effect.fn("SignUpScreen.sendPasskeyLink")(function* (
+  auth: AuthClient,
+  bot: BotProofHandle,
+  address: string,
+  { name, locale }: { readonly name: string; readonly locale: Locale },
+) {
+  const fresh = yield* Effect.promise(() => bot.ensureFresh());
+  if (fresh._tag === "Failed") return { _tag: "Err" as const, error: fresh.error };
+  if (fresh._tag !== "Solved" && fresh._tag !== "NotRequired")
+    return { _tag: "Err" as const, error: UiError.offline };
+  const result = yield* Effect.promise(() =>
+    auth.sendMagicLink(address, fresh._tag === "Solved" ? fresh.payload : null, "/passkey-setup", {
+      name: Str.trim(name),
+      locale,
+    }),
+  );
+  if (result._tag === "Ok" || (result._tag === "Err" && result.error._tag === "InvalidBotProof")) {
+    forkFeatureEffect(Effect.promise(bot.restart));
+  }
+  return result;
+});
+
+const submitWithPassword = Effect.fn("SignUpScreen.submitWithPassword")(function* (
+  input: { readonly email: string; readonly password: string; readonly name: string },
+  actions: SignUpSubmission,
+) {
+  const { auth, bot, i18n, invitation, returnTo, setBusy, setErrorBanner } = actions;
+  const fresh = yield* Effect.promise(() => bot.ensureFresh());
+  if (fresh._tag === "Failed") {
+    setBusy(false);
+    setErrorBanner(i18n.t("auth.botProof.failed"));
+    return;
+  }
+  const proof = fresh._tag === "Solved" ? fresh.payload : null;
+  const result = yield* Effect.promise(() =>
+    auth.signUpEmail({ ...input, locale: i18n.locale, invitation }, proof),
+  );
+  setBusy(false);
+  if (result._tag === "Cancelled") return;
+  if (result._tag === "Err") {
+    if (result.error._tag === "InvalidBotProof") forkFeatureEffect(Effect.promise(bot.restart));
+    setErrorBanner(i18n.text(describeError(result.error).text));
+    return;
+  }
+  if (invitation === undefined) {
+    router.push(checkEmailHref(input.email, returnTo));
+    return;
+  }
+  if (result.value === null) {
+    setErrorBanner(i18n.t("auth.genericError"));
+    return;
+  }
+  actions.setInvitedAccount(result.value);
+  yield* joinInvitation(actions, invitation, result.value);
+});
+
+const joinInvitation = Effect.fn("joinInvitation")(function* (
+  {
+    i18n,
+    origin,
+    setBusy,
+    setErrorBanner,
+  }: Pick<SignUpSubmission, "i18n" | "origin" | "setBusy" | "setErrorBanner">,
+  rawToken: string,
+  account: AuthSession,
+) {
+  setBusy(true);
+  setErrorBanner(null);
+  const token = Schema.decodeOption(InvitationToken)(rawToken);
+  if (token._tag === "None") {
+    setErrorBanner(i18n.t("auth.genericError"));
+    setBusy(false);
+    return;
+  }
+  yield* Effect.gen(function* () {
+    const joined = yield* Effect.promise(() =>
+      acceptInvitedSignup({
+        origin,
+        locale: i18n.locale,
+        token: token.value,
+        bearer: tokenStore.usesBearer ? account.token : null,
+      }),
+    );
+    if (joined._tag === "Err") {
+      setErrorBanner(i18n.text(describeError(joined.error).text));
+      return;
+    }
+    yield* Effect.promise(() => lastWorkspace.write(joined.value.slug));
+    navigate({ _tag: "Dashboard", ws: joined.value.slug }, { replace: true });
+  }).pipe(
+    Effect.catchCause(() => Effect.sync(() => setErrorBanner(i18n.t("auth.genericError")))),
+    Effect.ensuring(Effect.sync(() => setBusy(false))),
+  );
+});
