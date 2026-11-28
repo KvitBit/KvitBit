@@ -20,14 +20,13 @@ modes=()
 originals=()
 while IFS= read -r -d '' change && IFS= read -r -d '' path; do
   case "$path" in
-    *.ts|*.tsx|*.etsx|*.mts|*.cts|*.js|*.jsx|*.mjs|*.cjs|*.sh|*.json|*.jsonc|bun.lock|bunfig.toml|*/bunfig.toml|.gitignore|*/.gitignore|.github/workflows/*.yml|.github/workflows/*.yaml|.github/actions/*)
+    *.ts|*.tsx|*.etsx|*.mts|*.cts|*.js|*.jsx|*.mjs|*.cjs)
+      # A deleted JavaScript file can expose a TypeScript fallback.
       run_knip=true
-      ;;
-  esac
-
-  case "$path" in
-    *.ts|*.tsx|*.etsx|*.mts|*.cts|scripts/check-import-cycles.mjs)
       run_cycles=true
+      ;;
+    *.sh|*.json|*.jsonc|bun.lock|bunfig.toml|*/bunfig.toml|.gitignore|*/.gitignore|.github/workflows/*.yml|.github/workflows/*.yaml|.github/actions/*)
+      run_knip=true
       ;;
   esac
 

@@ -24,7 +24,6 @@ class CheckError extends Schema.TaggedError<CheckError, { readonly brand: unique
 
 const codeFile = /\.(?:[cm]?[jt]sx?|etsx)$/;
 const etsxFile = /\.etsx$/;
-const cycleInput = /\.(?:[cm]?ts|tsx|etsx)$|^scripts\/check-import-cycles\.mjs$/;
 const testFile = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const workspacePath = /^(?<workspace>(?:apps|infra|packages)\/[^/]+)\//;
 const workspaceManifest = /^(?:apps|infra|packages)\/[^/]+\/package\.json$/;
@@ -207,10 +206,11 @@ export const planChecks = (input: {
       { name: "Biome .etsx lint", args: ["scripts/biome-etsx.mjs", "check", ...paths] },
     );
   }
-  if (Arr.some(input.files, (file) => cycleInput.test(file))) {
+  const codeChanged = Arr.some(input.files, (file) => codeFile.test(file));
+  if (codeChanged) {
     checks.push({ name: "Import cycles", args: ["run", "check:cycles"] });
   }
-  if (Arr.some(input.files, (file) => codeFile.test(file) || knipInput.test(file))) {
+  if (codeChanged || Arr.some(input.files, (file) => knipInput.test(file))) {
     checks.push({ name: "Knip", args: ["run", "knip:check"] });
   }
   const allTypechecks = input.workspaces === undefined || requiresAllTypechecks(input);

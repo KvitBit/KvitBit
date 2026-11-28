@@ -7,6 +7,7 @@ import * as Path from "effect/Path";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Result from "effect/Result";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { planChecks, readChanges, selectTests } from "./check-changed";
 
@@ -293,3 +294,70 @@ test("routes changed .etsx files through the mirror and selects nearby tests", (
   expect(plan).toContainEqual({ name: "Import cycles", args: ["run", "check:cycles"] });
   expect(plan).toContainEqual({ name: "Knip", args: ["run", "knip:check"] });
 });
+
+test("deleting a JavaScript file schedules import cycles in both local gates", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "kvitbit-staged-cycles-" });
+    const run = (executable: string, args: string[]) =>
+      spawner
+        .exitCode(ChildProcess.make(executable, args, { cwd: root }))
+        .pipe(Effect.tap((code) => Effect.sync(() => expect(Number(code)).toBe(0))));
+    const write = (file: string, source: string) =>
+      fs.writeFileString(path.join(root, file), source);
+    yield* write(
+      "package.json",
+      JSON.stringify({
+        name: "staged-cycles",
+        scripts: { "check:cycles": "bun cycle.mjs .", "knip:check": ":" },
+      }),
+    );
+    yield* write(
+      "cycle.mjs",
+      `import ${JSON.stringify(import.meta.resolve("./check-import-cycles.mjs"))};`,
+    );
+    yield* write("a.etsx", 'import "./b.jsx";');
+    yield* write("b.tsx", 'import "./a.etsx";');
+    yield* write("b.jsx", "export {};");
+    yield* run("bun", ["install", "--ignore-scripts"]);
+    yield* run("bun", ["run", "check:cycles"]);
+    yield* run("git", ["init"]);
+    yield* run("git", ["add", "."]);
+    yield* run("git", [
+      "-c",
+      "core.hooksPath=/dev/null",
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-m",
+      "Base",
+    ]);
+    yield* run("git", ["rm", "b.jsx"]);
+
+    const { files } = yield* readChanges(root, "HEAD");
+    expect(files).toEqual(["b.jsx"]);
+    const hook = path.resolve(import.meta.dirname, "../.githooks/pre-commit");
+    const child = yield* spawner.spawn(ChildProcess.make("bash", [hook], { cwd: root }));
+    const { status, stderr } = yield* Effect.all(
+      { status: child.exitCode, stderr: child.stderr.pipe(Stream.decodeText, Stream.mkString) },
+      { concurrency: "unbounded" },
+    );
+    expect(Number(status)).toBe(1);
+    expect(stderr).toContain("Import cycle: a.etsx -> b.tsx -> a.etsx");
+
+    for (const deleted of ["b.js", "b.jsx", "b.mjs", "b.cjs"]) {
+      expect(
+        planChecks({
+          files: [deleted],
+          present: [],
+          workspaces: [],
+          tests: [],
+          covered: new Set(),
+        }),
+      ).toContainEqual({ name: "Import cycles", args: ["run", "check:cycles"] });
+    }
+  }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise));
