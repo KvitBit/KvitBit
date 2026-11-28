@@ -177,8 +177,7 @@ export const title: {
 
 const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
   const t = translator(ctx.locale);
-  const cfg = Remote.dataOf(model.config);
-  const signUpEnabled = cfg?.features.signUp ?? true;
+  const signUpEnabled = Remote.dataOf(model.config)?.features.signUp ?? true;
   const firstWs = ctx.session._tag === "SignedIn" ? ctx.session.workspaces[0] : undefined;
   const sampleAmount = Format.moneyDisplay(ctx.locale, { amount: "48400.00", currency: "CZK" });
 
@@ -219,42 +218,7 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
                   ...(!signUpEnabled
                     ? [banner(h, { text: t.t("public.landing.signUpDisabled"), tone: "info" })]
                     : []),
-                  h.div.class("mt-1 flex flex-wrap items-center gap-2.5").children(
-                    firstWs !== undefined
-                      ? [
-                          linkButton(h, {
-                            label: local(ctx.locale, "openDashboard"),
-                            href: href({ _tag: "Dashboard", ws: firstWs.slug }),
-                            variant: "primary",
-                          }),
-                          linkButton(h, {
-                            label: local(ctx.locale, "androidCta"),
-                            href: href({ _tag: "AndroidDownload" }),
-                            variant: "secondary",
-                          }),
-                        ]
-                      : [
-                          ...(signUpEnabled
-                            ? [
-                                linkButton(h, {
-                                  label: t.t("public.landing.cta.signUp"),
-                                  href: href({ _tag: "SignUp" }),
-                                  variant: "primary",
-                                }),
-                              ]
-                            : []),
-                          linkButton(h, {
-                            label: t.t("public.landing.cta.signIn"),
-                            href: href({ _tag: "SignIn" }),
-                            variant: signUpEnabled ? "secondary" : "primary",
-                          }),
-                          linkButton(h, {
-                            label: local(ctx.locale, "androidCta"),
-                            href: href({ _tag: "AndroidDownload" }),
-                            variant: "ghost",
-                          }),
-                        ],
-                  ),
+                  landingActions(ctx, h, t, firstWs, signUpEnabled),
                 ]),
               h.aside
                 .class(
@@ -337,6 +301,52 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
         ]),
     ]);
 };
+
+const landingActions = (
+  ctx: PageContext,
+  h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  firstWs:
+    | Extract<PageContext["session"], { readonly _tag: "SignedIn" }>["workspaces"][number]
+    | undefined,
+  signUpEnabled: boolean,
+) =>
+  h.div.class("mt-1 flex flex-wrap items-center gap-2.5").children(
+    firstWs !== undefined
+      ? [
+          linkButton(h, {
+            label: local(ctx.locale, "openDashboard"),
+            href: href({ _tag: "Dashboard", ws: firstWs.slug }),
+            variant: "primary",
+          }),
+          linkButton(h, {
+            label: local(ctx.locale, "androidCta"),
+            href: href({ _tag: "AndroidDownload" }),
+            variant: "secondary",
+          }),
+        ]
+      : [
+          ...(signUpEnabled
+            ? [
+                linkButton(h, {
+                  label: t.t("public.landing.cta.signUp"),
+                  href: href({ _tag: "SignUp" }),
+                  variant: "primary",
+                }),
+              ]
+            : []),
+          linkButton(h, {
+            label: t.t("public.landing.cta.signIn"),
+            href: href({ _tag: "SignIn" }),
+            variant: signUpEnabled ? "secondary" : "primary",
+          }),
+          linkButton(h, {
+            label: local(ctx.locale, "androidCta"),
+            href: href({ _tag: "AndroidDownload" }),
+            variant: "ghost",
+          }),
+        ],
+  );
 
 export const view: {
   (ctx: PageContext, h: Html.H<Message>): (model: Model) => ReturnType<typeof viewImpl>;

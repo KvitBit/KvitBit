@@ -320,83 +320,65 @@ const invitationPath = (model: Model) =>
 const signInPath = (returnTo: string | undefined) =>
   href(returnTo === undefined ? { _tag: "SignIn" } : { _tag: "SignIn", returnTo });
 
-const initImpl = (route: Route, _ctx: PageContext): PageReturn<Model, Message> => {
-  const scope = scopeForRoute(route, "password");
-  const botSeq = scope !== null ? 1 : 0;
-  const botProof: BotProofState =
-    scope !== null ? { _tag: "Solving", seq: botSeq } : { _tag: "Idle" };
+const initialModel = (route: Route): Model => ({
+  route,
+  email: route._tag === "CheckEmail" ? route.email : "",
+  name: "",
+  password: "",
+  confirmPassword: "",
+  acceptedTerms: false,
+  signInMethod: "password",
+  signUpMethod: "password",
+  botProof: { _tag: "Idle" },
+  botSeq: 0,
+  submitSeq: 0,
+  submitting: false,
+  submitFailure: null,
+  localError: null,
+  infoNotice: null,
+  linkState: "idle",
+  resetDone: false,
+  resent: false,
+  invitation: Remote.idle,
+});
 
-  let invitation: Remote.Remote<InvitationPeek> = Remote.idle;
-  const commands: Array<PageCommand<Message>> = [];
-
-  if (scope !== null) {
-    commands.push(startBotProof(scope, botSeq));
+const initAuthLink = (
+  route: Extract<Route, { readonly _tag: "AuthLink" }>,
+): PageReturn<Model, Message> => {
+  const model = { ...initialModel(route), linkState: "verifying" as const };
+  if (route.kind === "reset") {
+    return {
+      model,
+      outMessage: Intent_.navigate(href({ _tag: "ResetPassword", token: route.token }), true),
+    };
   }
+  const verifyPath =
+    route.kind === "verify"
+      ? `/verify-email?token=${encodeURIComponent(route.token)}`
+      : `/magic-link/verify?token=${encodeURIComponent(route.token)}`;
+  return {
+    model: { ...model, submitSeq: 1 },
+    commands: [AuthGetCmd({ seq: 1, action: "verify_link", path: verifyPath })],
+  };
+};
 
+const initImpl = (route: Route, _ctx: PageContext): PageReturn<Model, Message> => {
+  if (route._tag === "AuthLink") return initAuthLink(route);
+
+  const model = initialModel(route);
+  const scope = scopeForRoute(route, model.signInMethod);
+  const commands: Array<PageCommand<Message>> = [];
+  let invitation = model.invitation;
+  if (scope !== null) commands.push(startBotProof(scope, 1));
   if (route._tag === "SignUp" && route.invitation !== undefined) {
     invitation = Remote.load(Remote.idle);
-    const invSeq = Remote.seqOf(invitation);
-    commands.push(PeekInviteCmd({ token: route.invitation, seq: invSeq }));
+    commands.push(PeekInviteCmd({ token: route.invitation, seq: Remote.seqOf(invitation) }));
   }
-
-  let linkState: Model["linkState"] = "idle";
-  let submitSeq = 0;
-  if (route._tag === "AuthLink") {
-    if (route.kind === "reset") {
-      return {
-        model: {
-          route,
-          email: "",
-          name: "",
-          password: "",
-          confirmPassword: "",
-          acceptedTerms: false,
-          signInMethod: "password",
-          signUpMethod: "password",
-          botProof: { _tag: "Idle" },
-          botSeq: 0,
-          submitSeq: 0,
-          submitting: false,
-          submitFailure: null,
-          localError: null,
-          infoNotice: null,
-          linkState: "verifying",
-          resetDone: false,
-          resent: false,
-          invitation: Remote.idle,
-        },
-        outMessage: Intent_.navigate(href({ _tag: "ResetPassword", token: route.token }), true),
-      };
-    }
-    linkState = "verifying";
-    submitSeq = 1;
-    const verifyPath =
-      route.kind === "verify"
-        ? `/verify-email?token=${encodeURIComponent(route.token)}`
-        : `/magic-link/verify?token=${encodeURIComponent(route.token)}`;
-    commands.push(AuthGetCmd({ seq: submitSeq, action: "verify_link", path: verifyPath }));
-  }
-
   return {
     model: {
-      route,
-      email: route._tag === "CheckEmail" ? route.email : "",
-      name: "",
-      password: "",
-      confirmPassword: "",
-      acceptedTerms: false,
-      signInMethod: "password",
-      signUpMethod: "password",
-      botProof,
-      botSeq,
-      submitSeq,
-      submitting: false,
-      submitFailure: null,
-      localError: null,
-      infoNotice: null,
-      linkState,
-      resetDone: false,
-      resent: false,
+      ...model,
+      botProof: scope !== null ? { _tag: "Solving", seq: 1 } : model.botProof,
+      botSeq: scope !== null ? 1 : 0,
       invitation,
     },
     commands,
@@ -426,241 +408,19 @@ const updateImpl = (model: Model, message: Message, ctx: PageContext): PageRetur
     ToggledTerms: ({ checked }) => ({
       model: { ...model, acceptedTerms: checked, localError: null },
     }),
-    SelectedSignUpMethod: ({ method }) => {
-      if (model.submitting || model.signUpMethod === method || invitationPath(model) !== undefined)
-        return { model };
-      const route = model.route;
-      const scope = scopeForRoute(route, model.signInMethod, method);
-      if (scope === null) {
-        return {
-          model: { ...model, signUpMethod: method, localError: null, submitFailure: null },
-        };
-      }
-      const botSeq = model.botSeq + 1;
-      return {
-        model: {
-          ...model,
-          signUpMethod: method,
-          botSeq,
-          botProof: { _tag: "Solving", seq: botSeq },
-          localError: null,
-          submitFailure: null,
-        },
-        commands: restartBotProof(scope, botSeq),
-      };
-    },
-    SelectedSignInMethod: ({ method }) => {
-      if (model.submitting || model.signInMethod === method) return { model };
-      const route = model.route;
-      const scope = scopeForRoute(route, method);
-      if (scope === null) {
-        return {
-          model: {
-            ...model,
-            signInMethod: method,
-            botSeq: model.botSeq + 1,
-            botProof: { _tag: "Idle" },
-            localError: null,
-            submitFailure: null,
-          },
-          commands: [stopBotProof()],
-        };
-      }
-      const botSeq = model.botSeq + 1;
-      return {
-        model: {
-          ...model,
-          signInMethod: method,
-          botSeq,
-          botProof: { _tag: "Solving", seq: botSeq },
-          localError: null,
-          submitFailure: null,
-        },
-        commands: restartBotProof(scope, botSeq),
-      };
-    },
-    GotBotProof: ({ seq, status, header, reason }) => {
-      if (seq !== model.botSeq || model.botProof._tag !== "Solving") return { model };
-      const botProof: BotProofState =
-        status === "not_required"
-          ? { _tag: "NotRequired" }
-          : status === "solved" && header !== null
-            ? { _tag: "Solved", seq, header }
-            : { _tag: "Failed", seq, reason: reason ?? "failed" };
-      return { model: { ...model, botProof } };
-    },
-    ClickedRetryBotProof: () => {
-      const scope = scopeForRoute(model.route, model.signInMethod, model.signUpMethod);
-      if (scope === null) return { model };
-      const botSeq = model.botSeq + 1;
-      return {
-        model: { ...model, botSeq, botProof: { _tag: "Solving", seq: botSeq }, localError: null },
-        commands: restartBotProof(scope, botSeq),
-      };
-    },
-    GotInvitation: ({ seq, peek }) => {
-      const invitation = Remote.succeed(model.invitation, seq, peek);
-      if (invitation === model.invitation) return { model };
-      return {
-        model: {
-          ...model,
-          invitation,
-          email: invitation._tag === "Loaded" ? peek.email : model.email,
-        },
-      };
-    },
+    SelectedSignUpMethod: (event) => selectSignUpMethod(model, event),
+    SelectedSignInMethod: (event) => selectSignInMethod(model, event),
+    GotBotProof: (event) => applyBotProof(model, event),
+    ClickedRetryBotProof: () => retryBotProof(model),
+    GotInvitation: (event) => applyInvitation(model, event),
     FailedInvitation: ({ seq, failure }) => ({
       model: { ...model, invitation: Remote.fail(model.invitation, seq, failure) },
     }),
-    ClickedRetryInvitation: () => {
-      if (model.route._tag !== "SignUp" || model.route.invitation === undefined) return { model };
-      const invitation = Remote.load(model.invitation);
-      return {
-        model: { ...model, invitation, localError: null },
-        commands: [PeekInviteCmd({ token: model.route.invitation, seq: Remote.seqOf(invitation) })],
-      };
-    },
-    SubmittedSignUp: () => {
-      if (model.submitting || model.route._tag !== "SignUp") return { model };
-      const route = model.route;
-      const invite = invitationPath(model);
-      const peek = Remote.dataOf(model.invitation);
-      if (
-        invite !== undefined &&
-        (model.invitation._tag !== "Loaded" || peek?.status !== "pending")
-      ) {
-        return { model: { ...model, localError: local(ctx.locale, "invitationUnavailable") } };
-      }
-      const email = Str.trim(peek?.email ?? model.email);
-      if (email === "") {
-        return { model: { ...model, localError: local(ctx.locale, "emailRequired") } };
-      }
-      if (model.signUpMethod === "password" && model.password.length < 10) {
-        return { model: { ...model, localError: local(ctx.locale, "passwordTooShort") } };
-      }
-      if (!model.acceptedTerms) {
-        return { model: { ...model, localError: local(ctx.locale, "termsRequired") } };
-      }
-      if (!isBotProofReady(model.botProof)) {
-        return { model: { ...model, localError: local(ctx.locale, "botWait") } };
-      }
-      const seq = model.submitSeq + 1;
-      const displayName = Str.trim(model.name) || Str.split(email, "@")[0] || email;
-      const isPasskeySignUp = model.signUpMethod === "passkey";
-      const credentials = {
-        email,
-        name: displayName,
-        password: model.password,
-        callbackURL: signInPath(invite),
-      };
-      const signUpBody =
-        route.invitation === undefined
-          ? credentials
-          : { ...credentials, invitationToken: route.invitation };
-      return {
-        model: {
-          ...model,
-          submitSeq: seq,
-          submitting: true,
-          localError: null,
-          submitFailure: null,
-        },
-        commands: [
-          AuthPostCmd({
-            seq,
-            action: isPasskeySignUp ? "sign_up_passkey" : "sign_up",
-            path: isPasskeySignUp ? "/sign-in/magic-link" : "/sign-up/email",
-            body: isPasskeySignUp
-              ? {
-                  email,
-                  name: displayName,
-                  callbackURL: href({ _tag: "Account", tab: "security" }),
-                }
-              : signUpBody,
-            altchaHeader: botProofHeader(model.botProof) ?? null,
-          }),
-        ],
-      };
-    },
-    SubmittedSignIn: () => {
-      if (model.submitting || model.route._tag !== "SignIn" || model.signInMethod === "passkey") {
-        return { model };
-      }
-      const email = Str.trim(model.email);
-      if (email === "") {
-        return { model: { ...model, localError: local(ctx.locale, "emailRequired") } };
-      }
-      if (!isBotProofReady(model.botProof)) {
-        return { model: { ...model, localError: local(ctx.locale, "botWait") } };
-      }
-      const seq = model.submitSeq + 1;
-      if (model.signInMethod === "magic_link") {
-        return {
-          model: {
-            ...model,
-            submitSeq: seq,
-            submitting: true,
-            localError: null,
-            submitFailure: null,
-          },
-          commands: [
-            AuthPostCmd({
-              seq,
-              action: "sign_in_magic",
-              path: "/sign-in/magic-link",
-              body: {
-                email,
-                callbackURL: safeReturnTo(model.route.returnTo) ?? magicSignInCallback,
-              },
-              altchaHeader: botProofHeader(model.botProof) ?? null,
-            }),
-          ],
-        };
-      }
-      return {
-        model: {
-          ...model,
-          submitSeq: seq,
-          submitting: true,
-          localError: null,
-          submitFailure: null,
-        },
-        commands: [
-          AuthPostCmd({
-            seq,
-            action: "sign_in_password",
-            path: "/sign-in/email",
-            body: { email, password: model.password },
-            altchaHeader: botProofHeader(model.botProof) ?? null,
-          }),
-        ],
-      };
-    },
-    ClickedPasskeySignIn: () => {
-      if (model.submitting || model.route._tag !== "SignIn" || model.signInMethod !== "passkey") {
-        return { model };
-      }
-      const seq = model.submitSeq + 1;
-      return {
-        model: {
-          ...model,
-          submitSeq: seq,
-          submitting: true,
-          localError: null,
-          submitFailure: null,
-        },
-        commands: [runPasskeyAuth(seq)],
-      };
-    },
-    ClickedChangeEmail: () => {
-      const scope = scopeForRoute(model.route, model.signInMethod, model.signUpMethod);
-      if (scope === null) return { model };
-      const botSeq = model.botSeq + 1;
-      return {
-        model: { ...model, linkState: "idle", botSeq, botProof: { _tag: "Solving", seq: botSeq } },
-        commands: restartBotProof(scope, botSeq),
-      };
-    },
+    ClickedRetryInvitation: () => retryInvitation(model),
+    SubmittedSignUp: () => submitSignUp(model, ctx),
+    SubmittedSignIn: () => submitSignIn(model, ctx),
+    ClickedPasskeySignIn: () => submitPasskeySignIn(model),
+    ClickedChangeEmail: () => changeEmail(model),
     ClickedResendEmail: () => {
       const seq = model.submitSeq + 1;
       return {
@@ -676,179 +436,12 @@ const updateImpl = (model: Model, message: Message, ctx: PageContext): PageRetur
         ],
       };
     },
-    SubmittedResetRequest: () => {
-      const email = Str.trim(model.email);
-      if (email === "") {
-        return { model: { ...model, localError: local(ctx.locale, "emailRequired") } };
-      }
-      if (!isBotProofReady(model.botProof)) {
-        return { model: { ...model, localError: local(ctx.locale, "botWait") } };
-      }
-      const seq = model.submitSeq + 1;
-      return {
-        model: {
-          ...model,
-          submitSeq: seq,
-          submitting: true,
-          localError: null,
-          submitFailure: null,
-        },
-        commands: [
-          AuthPostCmd({
-            seq,
-            action: "reset_request",
-            path: "/request-password-reset",
-            body: { email },
-            altchaHeader: botProofHeader(model.botProof) ?? null,
-          }),
-        ],
-      };
-    },
-    SubmittedResetConfirm: () => {
-      if (model.password.length < 10) {
-        return { model: { ...model, localError: local(ctx.locale, "passwordTooShort") } };
-      }
-      if (model.password !== model.confirmPassword) {
-        return { model: { ...model, localError: local(ctx.locale, "passwordsMismatch") } };
-      }
-      const seq = model.submitSeq + 1;
-      const route = model.route;
-      if (route._tag !== "ResetPassword") return { model };
-      return {
-        model: {
-          ...model,
-          submitSeq: seq,
-          submitting: true,
-          localError: null,
-          submitFailure: null,
-        },
-        commands: [
-          AuthPostCmd({
-            seq,
-            action: "reset_confirm",
-            path: "/reset-password",
-            body: { token: route.token ?? "", newPassword: model.password },
-            altchaHeader: null,
-          }),
-        ],
-      };
-    },
-    CompletedSubmit: ({ seq, action, sessionEstablished }) => {
-      if (seq !== model.submitSeq) return { model };
-      const t = translator(ctx.locale);
-      switch (action) {
-        case "sign_up": {
-          if (sessionEstablished === true) {
-            if (model.route._tag === "SignUp" && model.route.invitation !== undefined) {
-              return {
-                model: { ...model, password: "" },
-                commands: [AcceptSignedUpInviteCmd({ token: model.route.invitation, seq })],
-              };
-            }
-            return {
-              model: { ...model, submitting: false, password: "" },
-              outMessage: Intent_.reloadSession({ _tag: "DefaultSignedIn" }),
-            };
-          }
-          return {
-            model: { ...model, submitting: false, password: "" },
-            outMessage: Intent_.navigate(
-              href({ _tag: "CheckEmail", email: Str.trim(model.email) }),
-            ),
-          };
-        }
-        case "sign_up_passkey":
-        case "sign_in_magic":
-          return { model: { ...model, submitting: false, linkState: "sent" } };
-        case "reset_request":
-          return {
-            model: { ...model, submitting: false },
-            outMessage: Intent_.navigate(
-              href({ _tag: "CheckEmail", email: Str.trim(model.email) }),
-              false,
-            ),
-          };
-        case "sign_in_password":
-        case "sign_in_passkey": {
-          const returnTo =
-            model.route._tag === "SignIn" ? safeReturnTo(model.route.returnTo) : undefined;
-          return {
-            model: { ...model, submitting: false },
-            outMessage:
-              returnTo !== undefined
-                ? Intent_.reloadSession({ _tag: "Path", path: returnTo, replace: true })
-                : Intent_.reloadSession({ _tag: "DefaultSignedIn" }),
-          };
-        }
-        case "resend":
-          return {
-            model: {
-              ...model,
-              submitting: false,
-              resent: true,
-              infoNotice: t.t("auth.checkEmail.resent"),
-            },
-          };
-        case "verify_link":
-          return {
-            model: { ...model, submitting: false, linkState: "verified" },
-            outMessage:
-              model.route._tag === "AuthLink" && model.route.kind === "magic"
-                ? Intent_.reloadSession({ _tag: "DefaultSignedIn" })
-                : undefined,
-          };
-        case "reset_confirm":
-          return {
-            model: { ...model, submitting: false, resetDone: true },
-          };
-      }
-    },
-    CompletedInvitationSignUp: ({ seq, workspace }) =>
-      seq !== model.submitSeq
-        ? { model }
-        : {
-            model: { ...model, submitting: false },
-            outMessage: Intent_.reloadSession({
-              _tag: "Path",
-              path: href({ _tag: "Dashboard", ws: workspace.slug }),
-              replace: true,
-            }),
-          },
-    FailedInvitationSignUp: ({ seq }) => {
-      const invite = invitationPath(model);
-      return seq !== model.submitSeq || invite === undefined
-        ? { model }
-        : {
-            model: { ...model, submitting: false },
-            outMessage: Intent_.reloadSession({ _tag: "Path", path: invite, replace: true }),
-          };
-    },
-    FailedSubmit: ({ seq, failure }) => {
-      if (seq !== model.submitSeq) return { model };
-      if (model.route._tag === "AuthLink") {
-        return {
-          model: { ...model, submitting: false, linkState: "expired", submitFailure: failure },
-        };
-      }
-      // If the server rejected the bot proof, automatically fetch a fresh challenge.
-      const scope = scopeForRoute(model.route, model.signInMethod, model.signUpMethod);
-      if (failure.freshBotProof && scope !== null) {
-        const botSeq = model.botSeq + 1;
-        return {
-          model: {
-            ...model,
-            submitting: false,
-            submitFailure: failure,
-            botSeq,
-            botProof: { _tag: "Solving", seq: botSeq },
-          },
-          commands: restartBotProof(scope, botSeq),
-        };
-      }
-      return {
-        model: { ...model, submitting: false, submitFailure: failure },
-      };
-    },
+    SubmittedResetRequest: () => submitResetRequest(model, ctx),
+    SubmittedResetConfirm: () => submitResetConfirm(model, ctx),
+    CompletedSubmit: (event) => completeAuthSubmission(model, ctx, event),
+    CompletedInvitationSignUp: (event) => completeInvitationSignUp(model, event),
+    FailedInvitationSignUp: (event) => failInvitationSignUp(model, event),
+    FailedSubmit: (event) => failAuthSubmission(model, event),
     FailedPasskeyUnsupported: ({ seq }) =>
       seq !== model.submitSeq
         ? { model }
@@ -860,6 +453,447 @@ const updateImpl = (model: Model, message: Message, ctx: PageContext): PageRetur
             },
           },
   } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
+
+const selectSignUpMethod = (
+  model: Model,
+  { method }: Extract<Message, { readonly _tag: "SelectedSignUpMethod" }>,
+): PageReturn<Model, Message> => {
+  if (model.submitting || model.signUpMethod === method || invitationPath(model) !== undefined)
+    return { model };
+  const route = model.route;
+  const scope = scopeForRoute(route, model.signInMethod, method);
+  if (scope === null) {
+    return {
+      model: { ...model, signUpMethod: method, localError: null, submitFailure: null },
+    };
+  }
+  const botSeq = model.botSeq + 1;
+  return {
+    model: {
+      ...model,
+      signUpMethod: method,
+      botSeq,
+      botProof: { _tag: "Solving", seq: botSeq },
+      localError: null,
+      submitFailure: null,
+    },
+    commands: restartBotProof(scope, botSeq),
+  };
+};
+
+const selectSignInMethod = (
+  model: Model,
+  { method }: Extract<Message, { readonly _tag: "SelectedSignInMethod" }>,
+): PageReturn<Model, Message> => {
+  if (model.submitting || model.signInMethod === method) return { model };
+  const route = model.route;
+  const scope = scopeForRoute(route, method);
+  if (scope === null) {
+    return {
+      model: {
+        ...model,
+        signInMethod: method,
+        botSeq: model.botSeq + 1,
+        botProof: { _tag: "Idle" },
+        localError: null,
+        submitFailure: null,
+      },
+      commands: [stopBotProof()],
+    };
+  }
+  const botSeq = model.botSeq + 1;
+  return {
+    model: {
+      ...model,
+      signInMethod: method,
+      botSeq,
+      botProof: { _tag: "Solving", seq: botSeq },
+      localError: null,
+      submitFailure: null,
+    },
+    commands: restartBotProof(scope, botSeq),
+  };
+};
+
+const submitSignUp = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+  if (model.submitting || model.route._tag !== "SignUp") return { model };
+  const route = model.route;
+  const invite = invitationPath(model);
+  const peek = Remote.dataOf(model.invitation);
+  if (invite !== undefined && (model.invitation._tag !== "Loaded" || peek?.status !== "pending")) {
+    return { model: { ...model, localError: local(ctx.locale, "invitationUnavailable") } };
+  }
+  const email = Str.trim(peek?.email ?? model.email);
+  if (email === "") {
+    return { model: { ...model, localError: local(ctx.locale, "emailRequired") } };
+  }
+  if (model.signUpMethod === "password" && model.password.length < 10) {
+    return { model: { ...model, localError: local(ctx.locale, "passwordTooShort") } };
+  }
+  if (!model.acceptedTerms) {
+    return { model: { ...model, localError: local(ctx.locale, "termsRequired") } };
+  }
+  if (!isBotProofReady(model.botProof)) {
+    return { model: { ...model, localError: local(ctx.locale, "botWait") } };
+  }
+  const seq = model.submitSeq + 1;
+  const displayName = Str.trim(model.name) || Str.split(email, "@")[0] || email;
+  const isPasskeySignUp = model.signUpMethod === "passkey";
+  const credentials = {
+    email,
+    name: displayName,
+    password: model.password,
+    callbackURL: signInPath(invite),
+  };
+  const signUpBody =
+    route.invitation === undefined
+      ? credentials
+      : { ...credentials, invitationToken: route.invitation };
+  return {
+    model: {
+      ...model,
+      submitSeq: seq,
+      submitting: true,
+      localError: null,
+      submitFailure: null,
+    },
+    commands: [
+      AuthPostCmd({
+        seq,
+        action: isPasskeySignUp ? "sign_up_passkey" : "sign_up",
+        path: isPasskeySignUp ? "/sign-in/magic-link" : "/sign-up/email",
+        body: isPasskeySignUp
+          ? {
+              email,
+              name: displayName,
+              callbackURL: href({ _tag: "Account", tab: "security" }),
+            }
+          : signUpBody,
+        altchaHeader: botProofHeader(model.botProof) ?? null,
+      }),
+    ],
+  };
+};
+
+const submitSignIn = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+  if (model.submitting || model.route._tag !== "SignIn" || model.signInMethod === "passkey") {
+    return { model };
+  }
+  const email = Str.trim(model.email);
+  if (email === "") {
+    return { model: { ...model, localError: local(ctx.locale, "emailRequired") } };
+  }
+  if (!isBotProofReady(model.botProof)) {
+    return { model: { ...model, localError: local(ctx.locale, "botWait") } };
+  }
+  const seq = model.submitSeq + 1;
+  if (model.signInMethod === "magic_link") {
+    return {
+      model: {
+        ...model,
+        submitSeq: seq,
+        submitting: true,
+        localError: null,
+        submitFailure: null,
+      },
+      commands: [
+        AuthPostCmd({
+          seq,
+          action: "sign_in_magic",
+          path: "/sign-in/magic-link",
+          body: {
+            email,
+            callbackURL: safeReturnTo(model.route.returnTo) ?? magicSignInCallback,
+          },
+          altchaHeader: botProofHeader(model.botProof) ?? null,
+        }),
+      ],
+    };
+  }
+  return {
+    model: {
+      ...model,
+      submitSeq: seq,
+      submitting: true,
+      localError: null,
+      submitFailure: null,
+    },
+    commands: [
+      AuthPostCmd({
+        seq,
+        action: "sign_in_password",
+        path: "/sign-in/email",
+        body: { email, password: model.password },
+        altchaHeader: botProofHeader(model.botProof) ?? null,
+      }),
+    ],
+  };
+};
+
+const submitResetRequest = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+  const email = Str.trim(model.email);
+  if (email === "") {
+    return { model: { ...model, localError: local(ctx.locale, "emailRequired") } };
+  }
+  if (!isBotProofReady(model.botProof)) {
+    return { model: { ...model, localError: local(ctx.locale, "botWait") } };
+  }
+  const seq = model.submitSeq + 1;
+  return {
+    model: {
+      ...model,
+      submitSeq: seq,
+      submitting: true,
+      localError: null,
+      submitFailure: null,
+    },
+    commands: [
+      AuthPostCmd({
+        seq,
+        action: "reset_request",
+        path: "/request-password-reset",
+        body: { email },
+        altchaHeader: botProofHeader(model.botProof) ?? null,
+      }),
+    ],
+  };
+};
+
+const submitResetConfirm = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+  if (model.password.length < 10) {
+    return { model: { ...model, localError: local(ctx.locale, "passwordTooShort") } };
+  }
+  if (model.password !== model.confirmPassword) {
+    return { model: { ...model, localError: local(ctx.locale, "passwordsMismatch") } };
+  }
+  const seq = model.submitSeq + 1;
+  const route = model.route;
+  if (route._tag !== "ResetPassword") return { model };
+  return {
+    model: {
+      ...model,
+      submitSeq: seq,
+      submitting: true,
+      localError: null,
+      submitFailure: null,
+    },
+    commands: [
+      AuthPostCmd({
+        seq,
+        action: "reset_confirm",
+        path: "/reset-password",
+        body: { token: route.token ?? "", newPassword: model.password },
+        altchaHeader: null,
+      }),
+    ],
+  };
+};
+
+const applyBotProof = (
+  model: Model,
+  { seq, status, header, reason }: Extract<Message, { readonly _tag: "GotBotProof" }>,
+): PageReturn<Model, Message> => {
+  if (seq !== model.botSeq || model.botProof._tag !== "Solving") return { model };
+  const botProof: BotProofState =
+    status === "not_required"
+      ? { _tag: "NotRequired" }
+      : status === "solved" && header !== null
+        ? { _tag: "Solved", seq, header }
+        : { _tag: "Failed", seq, reason: reason ?? "failed" };
+  return { model: { ...model, botProof } };
+};
+
+const retryBotProof = (model: Model): PageReturn<Model, Message> => {
+  const scope = scopeForRoute(model.route, model.signInMethod, model.signUpMethod);
+  if (scope === null) return { model };
+  const botSeq = model.botSeq + 1;
+  return {
+    model: { ...model, botSeq, botProof: { _tag: "Solving", seq: botSeq }, localError: null },
+    commands: restartBotProof(scope, botSeq),
+  };
+};
+
+const applyInvitation = (
+  model: Model,
+  { seq, peek }: Extract<Message, { readonly _tag: "GotInvitation" }>,
+): PageReturn<Model, Message> => {
+  const invitation = Remote.succeed(model.invitation, seq, peek);
+  if (invitation === model.invitation) return { model };
+  return {
+    model: {
+      ...model,
+      invitation,
+      email: invitation._tag === "Loaded" ? peek.email : model.email,
+    },
+  };
+};
+
+const retryInvitation = (model: Model): PageReturn<Model, Message> => {
+  if (model.route._tag !== "SignUp" || model.route.invitation === undefined) return { model };
+  const invitation = Remote.load(model.invitation);
+  return {
+    model: { ...model, invitation, localError: null },
+    commands: [PeekInviteCmd({ token: model.route.invitation, seq: Remote.seqOf(invitation) })],
+  };
+};
+
+const submitPasskeySignIn = (model: Model): PageReturn<Model, Message> => {
+  if (model.submitting || model.route._tag !== "SignIn" || model.signInMethod !== "passkey") {
+    return { model };
+  }
+  const seq = model.submitSeq + 1;
+  return {
+    model: {
+      ...model,
+      submitSeq: seq,
+      submitting: true,
+      localError: null,
+      submitFailure: null,
+    },
+    commands: [runPasskeyAuth(seq)],
+  };
+};
+
+const changeEmail = (model: Model): PageReturn<Model, Message> => {
+  const scope = scopeForRoute(model.route, model.signInMethod, model.signUpMethod);
+  if (scope === null) return { model };
+  const botSeq = model.botSeq + 1;
+  return {
+    model: { ...model, linkState: "idle", botSeq, botProof: { _tag: "Solving", seq: botSeq } },
+    commands: restartBotProof(scope, botSeq),
+  };
+};
+
+const completeAuthSubmission = (
+  model: Model,
+  ctx: PageContext,
+  { seq, action, sessionEstablished }: Extract<Message, { readonly _tag: "CompletedSubmit" }>,
+): PageReturn<Model, Message> => {
+  if (seq !== model.submitSeq) return { model };
+  const t = translator(ctx.locale);
+  switch (action) {
+    case "sign_up": {
+      if (sessionEstablished === true) {
+        if (model.route._tag === "SignUp" && model.route.invitation !== undefined) {
+          return {
+            model: { ...model, password: "" },
+            commands: [AcceptSignedUpInviteCmd({ token: model.route.invitation, seq })],
+          };
+        }
+        return {
+          model: { ...model, submitting: false, password: "" },
+          outMessage: Intent_.reloadSession({ _tag: "DefaultSignedIn" }),
+        };
+      }
+      return {
+        model: { ...model, submitting: false, password: "" },
+        outMessage: Intent_.navigate(href({ _tag: "CheckEmail", email: Str.trim(model.email) })),
+      };
+    }
+    case "sign_up_passkey":
+    case "sign_in_magic":
+      return { model: { ...model, submitting: false, linkState: "sent" } };
+    case "reset_request":
+      return {
+        model: { ...model, submitting: false },
+        outMessage: Intent_.navigate(
+          href({ _tag: "CheckEmail", email: Str.trim(model.email) }),
+          false,
+        ),
+      };
+    case "sign_in_password":
+    case "sign_in_passkey": {
+      const returnTo =
+        model.route._tag === "SignIn" ? safeReturnTo(model.route.returnTo) : undefined;
+      return {
+        model: { ...model, submitting: false },
+        outMessage:
+          returnTo !== undefined
+            ? Intent_.reloadSession({ _tag: "Path", path: returnTo, replace: true })
+            : Intent_.reloadSession({ _tag: "DefaultSignedIn" }),
+      };
+    }
+    case "resend":
+      return {
+        model: {
+          ...model,
+          submitting: false,
+          resent: true,
+          infoNotice: t.t("auth.checkEmail.resent"),
+        },
+      };
+    case "verify_link":
+      return {
+        model: { ...model, submitting: false, linkState: "verified" },
+        outMessage:
+          model.route._tag === "AuthLink" && model.route.kind === "magic"
+            ? Intent_.reloadSession({ _tag: "DefaultSignedIn" })
+            : undefined,
+      };
+    case "reset_confirm":
+      return {
+        model: { ...model, submitting: false, resetDone: true },
+      };
+  }
+};
+
+const completeInvitationSignUp = (
+  model: Model,
+  { seq, workspace }: Extract<Message, { readonly _tag: "CompletedInvitationSignUp" }>,
+): PageReturn<Model, Message> =>
+  seq !== model.submitSeq
+    ? { model }
+    : {
+        model: { ...model, submitting: false },
+        outMessage: Intent_.reloadSession({
+          _tag: "Path",
+          path: href({ _tag: "Dashboard", ws: workspace.slug }),
+          replace: true,
+        }),
+      };
+
+const failInvitationSignUp = (
+  model: Model,
+  { seq }: Extract<Message, { readonly _tag: "FailedInvitationSignUp" }>,
+): PageReturn<Model, Message> => {
+  const invite = invitationPath(model);
+  return seq !== model.submitSeq || invite === undefined
+    ? { model }
+    : {
+        model: { ...model, submitting: false },
+        outMessage: Intent_.reloadSession({ _tag: "Path", path: invite, replace: true }),
+      };
+};
+
+const failAuthSubmission = (
+  model: Model,
+  { seq, failure }: Extract<Message, { readonly _tag: "FailedSubmit" }>,
+): PageReturn<Model, Message> => {
+  if (seq !== model.submitSeq) return { model };
+  if (model.route._tag === "AuthLink") {
+    return {
+      model: { ...model, submitting: false, linkState: "expired", submitFailure: failure },
+    };
+  }
+  // If the server rejected the bot proof, automatically fetch a fresh challenge.
+  const scope = scopeForRoute(model.route, model.signInMethod, model.signUpMethod);
+  if (failure.freshBotProof && scope !== null) {
+    const botSeq = model.botSeq + 1;
+    return {
+      model: {
+        ...model,
+        submitting: false,
+        submitFailure: failure,
+        botSeq,
+        botProof: { _tag: "Solving", seq: botSeq },
+      },
+      commands: restartBotProof(scope, botSeq),
+    };
+  }
+  return {
+    model: { ...model, submitting: false, submitFailure: failure },
+  };
+};
 
 export const update: {
   (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
@@ -928,386 +962,428 @@ const botProofBar = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup
     ]);
 };
 
+const authFooterClass =
+  "flex flex-wrap items-center justify-between gap-2 text-[0.8125rem] text-on-surface-variant";
+const authHeaderClass = "flex flex-col gap-1.5";
+const authFormClass = "flex flex-col gap-3.5";
+const signUpForm = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  errorText: string | null,
+) => {
+  const invited = Remote.dataOf(model.invitation);
+  const invite = invitationPath(model);
+  const emailLocked = invite !== undefined;
+  const inviteReady = model.invitation._tag === "Loaded" && invited?.status === "pending";
+  return h.div
+    .class(authFormClass)
+    .attr("data-slot", "auth-form")
+    .children([
+      h.div
+        .class(authHeaderClass)
+        .children([
+          h.h1.children([t.t("auth.signUp.title")]),
+          h.p.class(ui.muted).children([t.t("auth.signUp.subtitle")]),
+        ]),
+      ...(invited !== undefined
+        ? [banner(h, { text: t.t("auth.signUp.invitationNote"), tone: "info" })]
+        : []),
+      ...(model.invitation._tag === "Failed"
+        ? [
+            banner(h, { text: local(ctx.locale, "invitationUnavailable"), tone: "error" }),
+            button(h, {
+              label: t.t("common.action.retry"),
+              onClick: Message.ClickedRetryInvitation(),
+              variant: "secondary",
+            }),
+          ]
+        : []),
+      ...(errorText !== null ? [banner(h, { text: errorText, tone: "error" })] : []),
+      ...(emailLocked
+        ? []
+        : [
+            segmented(h, {
+              label: t.t("auth.signUp.title"),
+              selected: model.signUpMethod,
+              fill: true,
+              items: [
+                { id: "password", label: t.t("auth.signUp.methodPassword") },
+                { id: "passkey", label: t.t("auth.signUp.methodPasskey") },
+              ],
+              onSelect: (id) =>
+                Message.SelectedSignUpMethod({
+                  method: id === "passkey" ? "passkey" : "password",
+                }),
+            }),
+          ]),
+      textField(h, {
+        id: "auth-signup-email",
+        label: t.t("common.field.email"),
+        type: "email",
+        value: model.email,
+        onInput: (value) => Message.ChangedEmail({ value }),
+        autocomplete: "email",
+        required: true,
+        disabled: emailLocked,
+        error: fieldIssue(t, model.submitFailure, "email"),
+      }),
+      textField(h, {
+        id: "auth-signup-name",
+        label: local(ctx.locale, "fullName"),
+        value: model.name,
+        onInput: (value) => Message.ChangedName({ value }),
+        autocomplete: "name",
+      }),
+      ...(model.signUpMethod === "password"
+        ? [
+            textField(h, {
+              id: "auth-signup-password",
+              label: t.t("common.field.password"),
+              type: "password",
+              value: model.password,
+              onInput: (value) => Message.ChangedPassword({ value }),
+              hint: t.t("auth.signUp.passwordHint"),
+              autocomplete: "new-password",
+              required: true,
+              error: fieldIssue(t, model.submitFailure, "password"),
+            }),
+          ]
+        : [h.p.class(cn(ui.small, ui.muted)).children([local(ctx.locale, "passkeySignUpHint")])]),
+      checkbox(h, {
+        id: "auth-signup-terms",
+        label: t.t("auth.signUp.acceptTerms"),
+        checked: model.acceptedTerms,
+        onToggle: (checked) => Message.ToggledTerms({ checked }),
+      }),
+      botProofBar(model, ctx, h),
+      button(h, {
+        label: t.t("auth.signUp.submit"),
+        onClick: Message.SubmittedSignUp(),
+        variant: "primary",
+        busy: model.submitting,
+        disabled:
+          model.submitting || !isBotProofReady(model.botProof) || (emailLocked && !inviteReady),
+        testId: "auth-signup-submit",
+      }),
+      h.div
+        .class(authFooterClass)
+        .children([
+          h.span.children([t.t("auth.signUp.haveAccount")]),
+          h.a.attr("href", signInPath(invite)).children([local(ctx.locale, "signInNow")]),
+        ]),
+    ]);
+};
+
+const signInForm = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  errorText: string | null,
+) =>
+  h.div
+    .class(authFormClass)
+    .attr("data-slot", "auth-form")
+    .children([
+      h.div.class(authHeaderClass).children([h.h1.children([t.t("auth.signIn.title")])]),
+      ...(errorText !== null ? [banner(h, { text: errorText, tone: "error" })] : []),
+      segmented(h, {
+        label: t.t("auth.signIn.title"),
+        selected: model.signInMethod,
+        fill: true,
+        sizing: "auto",
+        items: [
+          { id: "password", label: t.t("auth.signIn.methodPassword") },
+          { id: "magic_link", label: t.t("auth.signIn.methodMagicLink") },
+          { id: "passkey", label: t.t("auth.signIn.methodPasskey") },
+        ],
+        onSelect: (id) =>
+          Message.SelectedSignInMethod({
+            method: id === "magic_link" ? "magic_link" : id === "passkey" ? "passkey" : "password",
+          }),
+      }),
+      ...(model.signInMethod === "passkey"
+        ? [h.p.class(ui.muted).children([t.t("auth.passkey.prompt")])]
+        : [
+            textField(h, {
+              id: "auth-signin-email",
+              label: t.t("common.field.email"),
+              type: "email",
+              value: model.email,
+              onInput: (value) => Message.ChangedEmail({ value }),
+              autocomplete: "email",
+              required: true,
+              error: fieldIssue(t, model.submitFailure, "email"),
+            }),
+            ...(model.signInMethod === "password"
+              ? [
+                  textField(h, {
+                    id: "auth-signin-password",
+                    label: t.t("common.field.password"),
+                    type: "password",
+                    value: model.password,
+                    onInput: (value) => Message.ChangedPassword({ value }),
+                    autocomplete: "current-password",
+                    required: true,
+                    error: fieldIssue(t, model.submitFailure, "password"),
+                  }),
+                ]
+              : []),
+          ]),
+      botProofBar(model, ctx, h),
+      model.signInMethod === "passkey"
+        ? button(h, {
+            label: t.t("auth.signIn.withPasskey"),
+            onClick: Message.ClickedPasskeySignIn(),
+            variant: "primary",
+            icon: icon(h, "key", 16),
+            busy: model.submitting,
+            disabled: model.submitting,
+            testId: "auth-passkey-btn",
+          })
+        : button(h, {
+            label:
+              model.signInMethod === "magic_link"
+                ? t.t("auth.signIn.sendLink")
+                : t.t("auth.signIn.submit"),
+            onClick: Message.SubmittedSignIn(),
+            variant: "primary",
+            busy: model.submitting,
+            disabled: model.submitting || !isBotProofReady(model.botProof),
+            testId: "auth-signin-submit",
+          }),
+      h.div
+        .class(authFooterClass)
+        .children([
+          h.a
+            .attr("href", href({ _tag: "ResetPassword" }))
+            .children([local(ctx.locale, "forgotLink")]),
+          h.a.attr("href", href({ _tag: "SignUp" })).children([local(ctx.locale, "signUpLink")]),
+        ]),
+    ]);
+
+const checkEmailView = (
+  model: Model,
+  h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  errorText: string | null,
+) =>
+  h.div
+    .class(authFormClass)
+    .attr("data-slot", "auth-form")
+    .children([
+      h.div
+        .class(authHeaderClass)
+        .children([
+          h.div
+            .class(ui.row)
+            .children([icon(h, "mail", 22), h.h1.children([t.t("auth.checkEmail.title")])]),
+          h.p.class(ui.muted).children([t.t("auth.checkEmail.body", { email: model.email })]),
+        ]),
+      ...(model.infoNotice !== null ? [banner(h, { text: model.infoNotice, tone: "info" })] : []),
+      ...(errorText !== null ? [banner(h, { text: errorText, tone: "error" })] : []),
+      button(h, {
+        label: t.t("auth.checkEmail.resend"),
+        onClick: Message.ClickedResendEmail(),
+        variant: "secondary",
+        busy: model.submitting,
+        disabled: model.submitting,
+      }),
+      h.div
+        .class(authFooterClass)
+        .children([
+          h.a.attr("href", href({ _tag: "SignIn" })).children([t.t("auth.checkEmail.wrongEmail")]),
+        ]),
+    ]);
+
+const authLinkView = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+) => {
+  if (model.linkState === "verified") {
+    return h.div
+      .class(authFormClass)
+      .attr("data-slot", "auth-form")
+      .children([
+        banner(h, { text: local(ctx.locale, "verifySignIn"), tone: "info" }),
+        h.a
+          .class(buttonVariants({ variant: "primary" }))
+          .attr("href", signInPath(undefined))
+          .children([local(ctx.locale, "signInNow")]),
+      ]);
+  }
+  if (model.linkState === "expired") {
+    return h.div
+      .class(authFormClass)
+      .attr("data-slot", "auth-form")
+      .children([
+        h.h1.children([t.t("auth.link.expired.title")]),
+        h.p.class(ui.muted).children([t.t("auth.link.expired.body")]),
+        h.a
+          .class(buttonVariants({ variant: "primary" }))
+          .attr("href", href({ _tag: "SignIn" }))
+          .children([t.t("auth.link.sendNew")]),
+      ]);
+  }
+  return h.div
+    .class(authFormClass)
+    .attr("data-slot", "auth-form")
+    .attr("aria-busy", String(true))
+    .children([h.h1.children([t.t("auth.link.verifying")])]);
+};
+
+const resetPasswordForm = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  errorText: string | null,
+  route: Extract<Route, { readonly _tag: "ResetPassword" }>,
+) => {
+  if (model.resetDone) {
+    return h.div
+      .class(authFormClass)
+      .attr("data-slot", "auth-form")
+      .children([
+        banner(h, { text: t.t("auth.resetPassword.done"), tone: "info" }),
+        h.a
+          .class(buttonVariants({ variant: "primary" }))
+          .attr("href", href({ _tag: "SignIn" }))
+          .children([local(ctx.locale, "signInNow")]),
+      ]);
+  }
+  if (route.token !== undefined) {
+    return h.div
+      .class(authFormClass)
+      .attr("data-slot", "auth-form")
+      .children([
+        h.h1.children([t.t("auth.resetPassword.title")]),
+        ...(errorText !== null ? [banner(h, { text: errorText, tone: "error" })] : []),
+        textField(h, {
+          id: "auth-reset-new",
+          label: t.t("auth.resetPassword.newPassword"),
+          type: "password",
+          value: model.password,
+          onInput: (value) => Message.ChangedPassword({ value }),
+          hint: t.t("auth.signUp.passwordHint"),
+          autocomplete: "new-password",
+          required: true,
+        }),
+        textField(h, {
+          id: "auth-reset-confirm",
+          label: t.t("auth.resetPassword.confirmPassword"),
+          type: "password",
+          value: model.confirmPassword,
+          onInput: (value) => Message.ChangedConfirmPassword({ value }),
+          autocomplete: "new-password",
+          required: true,
+        }),
+        button(h, {
+          label: t.t("auth.resetPassword.submit"),
+          onClick: Message.SubmittedResetConfirm(),
+          variant: "primary",
+          busy: model.submitting,
+          disabled: model.submitting,
+        }),
+      ]);
+  }
+  return h.div
+    .class(authFormClass)
+    .attr("data-slot", "auth-form")
+    .children([
+      h.div
+        .class(authHeaderClass)
+        .children([
+          h.h1.children([t.t("auth.resetPassword.title")]),
+          h.p.class(ui.muted).children([t.t("auth.resetPassword.requestBody")]),
+        ]),
+      ...(errorText !== null ? [banner(h, { text: errorText, tone: "error" })] : []),
+      textField(h, {
+        id: "auth-reset-email",
+        label: t.t("common.field.email"),
+        type: "email",
+        value: model.email,
+        onInput: (value) => Message.ChangedEmail({ value }),
+        autocomplete: "email",
+        required: true,
+      }),
+      botProofBar(model, ctx, h),
+      button(h, {
+        label: t.t("auth.resetPassword.send"),
+        onClick: Message.SubmittedResetRequest(),
+        variant: "primary",
+        busy: model.submitting,
+        disabled: model.submitting || !isBotProofReady(model.botProof),
+      }),
+      h.div
+        .class(authFooterClass)
+        .children([
+          h.a.attr("href", href({ _tag: "SignIn" })).children([local(ctx.locale, "backToSignIn")]),
+        ]),
+    ]);
+};
+
+const sentLinkView = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+) =>
+  h.div
+    .class(authFormClass)
+    .attr("data-slot", "auth-form")
+    .children([
+      h.h1.children([t.t("auth.checkEmail.title")]),
+      h.p.class(ui.muted).children([t.t("auth.checkEmail.body", { email: model.email })]),
+      button(h, {
+        label: local(ctx.locale, "changeEmail"),
+        onClick: Message.ClickedChangeEmail(),
+        variant: "secondary",
+      }),
+    ]);
+
+const authRouteView = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  errorText: string | null,
+): Markup<Message> => {
+  switch (model.route._tag) {
+    case "SignUp":
+      return signUpForm(model, ctx, h, t, errorText);
+
+    case "SignIn":
+      return signInForm(model, ctx, h, t, errorText);
+
+    case "CheckEmail":
+      return checkEmailView(model, h, t, errorText);
+
+    case "AuthLink":
+      return authLinkView(model, ctx, h, t);
+
+    case "ResetPassword":
+      return resetPasswordForm(model, ctx, h, t, errorText, model.route);
+
+    default:
+      return h.text("");
+  }
+};
+
 const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
   const t = translator(ctx.locale);
   const errorText =
     model.localError ??
     (model.submitFailure !== null ? failureMessage(t, model.submitFailure) : null);
 
-  const authFormClass = "flex flex-col gap-3.5";
-  const authHeaderClass = "flex flex-col gap-1.5";
-  const authFooterClass =
-    "flex flex-wrap items-center justify-between gap-2 text-[0.8125rem] text-on-surface-variant";
-
-  const body = (() => {
-    if (model.linkState === "sent") {
-      return h.div
-        .class(authFormClass)
-        .attr("data-slot", "auth-form")
-        .children([
-          h.h1.children([t.t("auth.checkEmail.title")]),
-          h.p.class(ui.muted).children([t.t("auth.checkEmail.body", { email: model.email })]),
-          button(h, {
-            label: local(ctx.locale, "changeEmail"),
-            onClick: Message.ClickedChangeEmail(),
-            variant: "secondary",
-          }),
-        ]);
-    }
-    switch (model.route._tag) {
-      case "SignUp": {
-        const invited = Remote.dataOf(model.invitation);
-        const invite = invitationPath(model);
-        const emailLocked = invite !== undefined;
-        const inviteReady = model.invitation._tag === "Loaded" && invited?.status === "pending";
-        return h.div
-          .class(authFormClass)
-          .attr("data-slot", "auth-form")
-          .children([
-            h.div
-              .class(authHeaderClass)
-              .children([
-                h.h1.children([t.t("auth.signUp.title")]),
-                h.p.class(ui.muted).children([t.t("auth.signUp.subtitle")]),
-              ]),
-            ...(invited !== undefined
-              ? [banner(h, { text: t.t("auth.signUp.invitationNote"), tone: "info" })]
-              : []),
-            ...(model.invitation._tag === "Failed"
-              ? [
-                  banner(h, { text: local(ctx.locale, "invitationUnavailable"), tone: "error" }),
-                  button(h, {
-                    label: t.t("common.action.retry"),
-                    onClick: Message.ClickedRetryInvitation(),
-                    variant: "secondary",
-                  }),
-                ]
-              : []),
-            ...(errorText !== null ? [banner(h, { text: errorText, tone: "error" })] : []),
-            ...(emailLocked
-              ? []
-              : [
-                  segmented(h, {
-                    label: t.t("auth.signUp.title"),
-                    selected: model.signUpMethod,
-                    fill: true,
-                    items: [
-                      { id: "password", label: t.t("auth.signUp.methodPassword") },
-                      { id: "passkey", label: t.t("auth.signUp.methodPasskey") },
-                    ],
-                    onSelect: (id) =>
-                      Message.SelectedSignUpMethod({
-                        method: id === "passkey" ? "passkey" : "password",
-                      }),
-                  }),
-                ]),
-            textField(h, {
-              id: "auth-signup-email",
-              label: t.t("common.field.email"),
-              type: "email",
-              value: model.email,
-              onInput: (value) => Message.ChangedEmail({ value }),
-              autocomplete: "email",
-              required: true,
-              disabled: emailLocked,
-              error: fieldIssue(t, model.submitFailure, "email"),
-            }),
-            textField(h, {
-              id: "auth-signup-name",
-              label: local(ctx.locale, "fullName"),
-              value: model.name,
-              onInput: (value) => Message.ChangedName({ value }),
-              autocomplete: "name",
-            }),
-            ...(model.signUpMethod === "password"
-              ? [
-                  textField(h, {
-                    id: "auth-signup-password",
-                    label: t.t("common.field.password"),
-                    type: "password",
-                    value: model.password,
-                    onInput: (value) => Message.ChangedPassword({ value }),
-                    hint: t.t("auth.signUp.passwordHint"),
-                    autocomplete: "new-password",
-                    required: true,
-                    error: fieldIssue(t, model.submitFailure, "password"),
-                  }),
-                ]
-              : [
-                  h.p
-                    .class(cn(ui.small, ui.muted))
-                    .children([local(ctx.locale, "passkeySignUpHint")]),
-                ]),
-            checkbox(h, {
-              id: "auth-signup-terms",
-              label: t.t("auth.signUp.acceptTerms"),
-              checked: model.acceptedTerms,
-              onToggle: (checked) => Message.ToggledTerms({ checked }),
-            }),
-            botProofBar(model, ctx, h),
-            button(h, {
-              label: t.t("auth.signUp.submit"),
-              onClick: Message.SubmittedSignUp(),
-              variant: "primary",
-              busy: model.submitting,
-              disabled:
-                model.submitting ||
-                !isBotProofReady(model.botProof) ||
-                (emailLocked && !inviteReady),
-              testId: "auth-signup-submit",
-            }),
-            h.div
-              .class(authFooterClass)
-              .children([
-                h.span.children([t.t("auth.signUp.haveAccount")]),
-                h.a.attr("href", signInPath(invite)).children([local(ctx.locale, "signInNow")]),
-              ]),
-          ]);
-      }
-
-      case "SignIn": {
-        return h.div
-          .class(authFormClass)
-          .attr("data-slot", "auth-form")
-          .children([
-            h.div.class(authHeaderClass).children([h.h1.children([t.t("auth.signIn.title")])]),
-            ...(errorText !== null ? [banner(h, { text: errorText, tone: "error" })] : []),
-            segmented(h, {
-              label: t.t("auth.signIn.title"),
-              selected: model.signInMethod,
-              fill: true,
-              sizing: "auto",
-              items: [
-                { id: "password", label: t.t("auth.signIn.methodPassword") },
-                { id: "magic_link", label: t.t("auth.signIn.methodMagicLink") },
-                { id: "passkey", label: t.t("auth.signIn.methodPasskey") },
-              ],
-              onSelect: (id) =>
-                Message.SelectedSignInMethod({
-                  method:
-                    id === "magic_link" ? "magic_link" : id === "passkey" ? "passkey" : "password",
-                }),
-            }),
-            ...(model.signInMethod === "passkey"
-              ? [h.p.class(ui.muted).children([t.t("auth.passkey.prompt")])]
-              : [
-                  textField(h, {
-                    id: "auth-signin-email",
-                    label: t.t("common.field.email"),
-                    type: "email",
-                    value: model.email,
-                    onInput: (value) => Message.ChangedEmail({ value }),
-                    autocomplete: "email",
-                    required: true,
-                    error: fieldIssue(t, model.submitFailure, "email"),
-                  }),
-                  ...(model.signInMethod === "password"
-                    ? [
-                        textField(h, {
-                          id: "auth-signin-password",
-                          label: t.t("common.field.password"),
-                          type: "password",
-                          value: model.password,
-                          onInput: (value) => Message.ChangedPassword({ value }),
-                          autocomplete: "current-password",
-                          required: true,
-                          error: fieldIssue(t, model.submitFailure, "password"),
-                        }),
-                      ]
-                    : []),
-                ]),
-            botProofBar(model, ctx, h),
-            model.signInMethod === "passkey"
-              ? button(h, {
-                  label: t.t("auth.signIn.withPasskey"),
-                  onClick: Message.ClickedPasskeySignIn(),
-                  variant: "primary",
-                  icon: icon(h, "key", 16),
-                  busy: model.submitting,
-                  disabled: model.submitting,
-                  testId: "auth-passkey-btn",
-                })
-              : button(h, {
-                  label:
-                    model.signInMethod === "magic_link"
-                      ? t.t("auth.signIn.sendLink")
-                      : t.t("auth.signIn.submit"),
-                  onClick: Message.SubmittedSignIn(),
-                  variant: "primary",
-                  busy: model.submitting,
-                  disabled: model.submitting || !isBotProofReady(model.botProof),
-                  testId: "auth-signin-submit",
-                }),
-            h.div
-              .class(authFooterClass)
-              .children([
-                h.a
-                  .attr("href", href({ _tag: "ResetPassword" }))
-                  .children([local(ctx.locale, "forgotLink")]),
-                h.a
-                  .attr("href", href({ _tag: "SignUp" }))
-                  .children([local(ctx.locale, "signUpLink")]),
-              ]),
-          ]);
-      }
-
-      case "CheckEmail": {
-        return h.div
-          .class(authFormClass)
-          .attr("data-slot", "auth-form")
-          .children([
-            h.div
-              .class(authHeaderClass)
-              .children([
-                h.div
-                  .class(ui.row)
-                  .children([icon(h, "mail", 22), h.h1.children([t.t("auth.checkEmail.title")])]),
-                h.p.class(ui.muted).children([t.t("auth.checkEmail.body", { email: model.email })]),
-              ]),
-            ...(model.infoNotice !== null
-              ? [banner(h, { text: model.infoNotice, tone: "info" })]
-              : []),
-            ...(errorText !== null ? [banner(h, { text: errorText, tone: "error" })] : []),
-            button(h, {
-              label: t.t("auth.checkEmail.resend"),
-              onClick: Message.ClickedResendEmail(),
-              variant: "secondary",
-              busy: model.submitting,
-              disabled: model.submitting,
-            }),
-            h.div
-              .class(authFooterClass)
-              .children([
-                h.a
-                  .attr("href", href({ _tag: "SignIn" }))
-                  .children([t.t("auth.checkEmail.wrongEmail")]),
-              ]),
-          ]);
-      }
-
-      case "AuthLink": {
-        if (model.linkState === "verified") {
-          return h.div
-            .class(authFormClass)
-            .attr("data-slot", "auth-form")
-            .children([
-              banner(h, { text: local(ctx.locale, "verifySignIn"), tone: "info" }),
-              h.a
-                .class(buttonVariants({ variant: "primary" }))
-                .attr("href", signInPath(undefined))
-                .children([local(ctx.locale, "signInNow")]),
-            ]);
-        }
-        if (model.linkState === "expired") {
-          return h.div
-            .class(authFormClass)
-            .attr("data-slot", "auth-form")
-            .children([
-              h.h1.children([t.t("auth.link.expired.title")]),
-              h.p.class(ui.muted).children([t.t("auth.link.expired.body")]),
-              h.a
-                .class(buttonVariants({ variant: "primary" }))
-                .attr("href", href({ _tag: "SignIn" }))
-                .children([t.t("auth.link.sendNew")]),
-            ]);
-        }
-        return h.div
-          .class(authFormClass)
-          .attr("data-slot", "auth-form")
-          .attr("aria-busy", String(true))
-          .children([h.h1.children([t.t("auth.link.verifying")])]);
-      }
-
-      case "ResetPassword": {
-        if (model.resetDone) {
-          return h.div
-            .class(authFormClass)
-            .attr("data-slot", "auth-form")
-            .children([
-              banner(h, { text: t.t("auth.resetPassword.done"), tone: "info" }),
-              h.a
-                .class(buttonVariants({ variant: "primary" }))
-                .attr("href", href({ _tag: "SignIn" }))
-                .children([local(ctx.locale, "signInNow")]),
-            ]);
-        }
-        if (model.route.token !== undefined) {
-          return h.div
-            .class(authFormClass)
-            .attr("data-slot", "auth-form")
-            .children([
-              h.h1.children([t.t("auth.resetPassword.title")]),
-              ...(errorText !== null ? [banner(h, { text: errorText, tone: "error" })] : []),
-              textField(h, {
-                id: "auth-reset-new",
-                label: t.t("auth.resetPassword.newPassword"),
-                type: "password",
-                value: model.password,
-                onInput: (value) => Message.ChangedPassword({ value }),
-                hint: t.t("auth.signUp.passwordHint"),
-                autocomplete: "new-password",
-                required: true,
-              }),
-              textField(h, {
-                id: "auth-reset-confirm",
-                label: t.t("auth.resetPassword.confirmPassword"),
-                type: "password",
-                value: model.confirmPassword,
-                onInput: (value) => Message.ChangedConfirmPassword({ value }),
-                autocomplete: "new-password",
-                required: true,
-              }),
-              button(h, {
-                label: t.t("auth.resetPassword.submit"),
-                onClick: Message.SubmittedResetConfirm(),
-                variant: "primary",
-                busy: model.submitting,
-                disabled: model.submitting,
-              }),
-            ]);
-        }
-        return h.div
-          .class(authFormClass)
-          .attr("data-slot", "auth-form")
-          .children([
-            h.div
-              .class(authHeaderClass)
-              .children([
-                h.h1.children([t.t("auth.resetPassword.title")]),
-                h.p.class(ui.muted).children([t.t("auth.resetPassword.requestBody")]),
-              ]),
-            ...(errorText !== null ? [banner(h, { text: errorText, tone: "error" })] : []),
-            textField(h, {
-              id: "auth-reset-email",
-              label: t.t("common.field.email"),
-              type: "email",
-              value: model.email,
-              onInput: (value) => Message.ChangedEmail({ value }),
-              autocomplete: "email",
-              required: true,
-            }),
-            botProofBar(model, ctx, h),
-            button(h, {
-              label: t.t("auth.resetPassword.send"),
-              onClick: Message.SubmittedResetRequest(),
-              variant: "primary",
-              busy: model.submitting,
-              disabled: model.submitting || !isBotProofReady(model.botProof),
-            }),
-            h.div
-              .class(authFooterClass)
-              .children([
-                h.a
-                  .attr("href", href({ _tag: "SignIn" }))
-                  .children([local(ctx.locale, "backToSignIn")]),
-              ]),
-          ]);
-      }
-
-      default:
-        return h.text("");
-    }
-  })();
+  const body =
+    model.linkState === "sent"
+      ? sentLinkView(model, ctx, h, t)
+      : authRouteView(model, ctx, h, t, errorText);
 
   return h.div
     .class("grid flex-1 place-items-center px-4 pt-8 pb-14")
