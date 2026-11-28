@@ -1,4 +1,5 @@
 import {
+  type BrandingView,
   DEFAULT_THEME_PRESET,
   Hex,
   type ThemeContrast,
@@ -7,7 +8,13 @@ import {
   type ThemeSource,
   type ThemeStyle,
 } from "@kvitbit/api-contract";
-import type { BrandingImage, Locale, PdfTemplate } from "@kvitbit/domain/contract";
+import type {
+  BrandingImage,
+  BrandingPatch,
+  Locale,
+  PdfTemplate,
+  WorkspaceId,
+} from "@kvitbit/domain/contract";
 import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
 import { ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
 import {
@@ -25,7 +32,8 @@ import { Check, Trash2, Upload } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { useApi, useRemote } from "../../runtime/api-runtime";
+import type { RemoteHandle } from "../../runtime/api-client-runtime";
+import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
 import { useAppTheme, useTheme } from "../../theme/theme-provider";
 import {
   Badge,
@@ -60,6 +68,9 @@ const LOCALES: ReadonlyArray<Locale> = ["cs", "en"];
 
 const HEX_RE = /^#[0-9A-Fa-f]{6}$/;
 
+const parseHex = (value: string): Hex | undefined =>
+  HEX_RE.test(value) ? Hex.make(value) : undefined;
+
 const activePresetId = (source: ThemeSource | null): ThemePresetId | null => {
   if (source === null) return DEFAULT_THEME_PRESET;
   return source._tag === "Preset" ? source.id : null;
@@ -74,13 +85,7 @@ const activePresetId = (source: ThemeSource | null): ThemePresetId | null => {
  */
 export function BrandingSection() {
   const { workspace } = useWorkspace();
-  const api = useApi();
-  const i18n = useI18n();
-  const { t, text, locale, setLocale, local } = i18n;
-  const appTheme = useAppTheme();
-  const theme = useTheme();
-  const overlay = useOverlay();
-
+  const { t } = useI18n();
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
   const remote = useRemote(
     useCallback(
@@ -89,31 +94,50 @@ export function BrandingSection() {
       [workspace.id],
     ),
   );
+  const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
+
+  const form = useBrandingForm(workspace.id, editable, remote, setErrorState);
+  const images = useBrandingImages(workspace.id, editable, remote.reload, setErrorState);
+
+  return (
+    <View className="gap-4">
+      <PersonalAppearanceSection />
+      <RemoteView state={remote.state} onRetry={remote.reload}>
+        {(branding) => (
+          <View className="gap-4">
+            {editable ? null : <Banner text={t("settings.readOnly")} tone="info" />}
+            {errorState.banner === null ? null : (
+              <Banner
+                text={errorState.banner}
+                tone="error"
+                {...(errorState.staleRevision
+                  ? { action: { label: t("common.action.reload"), onPress: remote.reload } }
+                  : {})}
+              />
+            )}
+
+            <WorkspaceThemeSection form={form} editable={editable} />
+            <BrandingForm
+              branding={branding}
+              form={form}
+              images={images}
+              editable={editable}
+              errorState={errorState}
+            />
+          </View>
+        )}
+      </RemoteView>
+    </View>
+  );
+}
+
+function useSyncAccountPreferences() {
+  const api = useApi();
+  const { setLocale } = useI18n();
+  const appTheme = useAppTheme();
   const prefsRemote = useRemote(
     useCallback((client: KvitbitApiClient) => client.me.getPreferences({}), []),
   );
-
-  const [pdfTemplate, setPdfTemplate] = useState<PdfTemplate>("classic");
-  const [accentColor, setAccentColor] = useState("#1F5FAF");
-  const [footerText, setFooterText] = useState("");
-  const [themeSource, setThemeSource] = useState<ThemeSource | null>(null);
-  const [customSeed, setCustomSeed] = useState("");
-  const [revision, setRevision] = useState<number>(1);
-  const [saving, setSaving] = useState(false);
-  const [uploadingImage, setUploadingImage] = useState<BrandingImage | null>(null);
-  const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
-
-  useEffect(() => {
-    if (remote.state._tag !== "Ready") return;
-    const b = remote.state.value;
-    setPdfTemplate(b.pdfTemplate);
-    setAccentColor(b.accentColor);
-    setFooterText(b.footerText ?? "");
-    setThemeSource(b.theme);
-    setCustomSeed(b.theme?._tag === "Seed" ? b.theme.seed : "");
-    setRevision(b.revision);
-    setErrorState(noFormError);
-  }, [remote.state]);
 
   const syncAccountPreferences = Effect.fn("branding-section.syncAccountPreferences")(
     function* (patch: {
@@ -166,25 +190,131 @@ export function BrandingSection() {
     },
   );
 
+  return syncAccountPreferences;
+}
+
+function PersonalAppearanceSection() {
+  const { t, text, locale, local } = useI18n();
+  const appTheme = useAppTheme();
+  const syncAccountPreferences = useSyncAccountPreferences();
+  return (
+    <Section title={t("account.appearance.title")}>
+      <Card>
+        <SegmentedChoice<ThemeStyle>
+          label={t("account.appearance.style")}
+          value={appTheme.preference.style}
+          choices={Arr.map(THEME_STYLES, (s) => ({
+            value: s,
+            label: text(styleNameText(s)),
+          }))}
+          onChange={(style) => forkFeatureEffect(syncAccountPreferences({ style }))}
+        />
+        <Text variant="meta" color="onSurfaceVariant">
+          {t(`enum.themeStyleHint.${appTheme.preference.style}`)}
+        </Text>
+
+        <SegmentedChoice<ThemeMode>
+          label={t("account.appearance.mode")}
+          value={appTheme.preference.mode}
+          choices={Arr.map(THEME_MODES, (m) => ({
+            value: m,
+            label: text(modeNameText(m)),
+          }))}
+          onChange={(mode) => forkFeatureEffect(syncAccountPreferences({ mode }))}
+        />
+
+        <SegmentedChoice<ThemeContrast>
+          label={t("account.appearance.contrast")}
+          value={appTheme.preference.contrast}
+          choices={Arr.map(THEME_CONTRASTS, (c) => ({
+            value: c,
+            label: text(contrastNameText(c)),
+          }))}
+          onChange={(contrast) => forkFeatureEffect(syncAccountPreferences({ contrast }))}
+        />
+
+        <SwitchRow
+          label={t("account.appearance.dynamicColor")}
+          description={
+            appTheme.dynamicAvailable
+              ? t("account.appearance.dynamicColorHint")
+              : `${t("account.appearance.dynamicColorHint")} (${local({ cs: "na tomto zařízení nedostupné", en: "not available on this device" })})`
+          }
+          value={appTheme.preference.dynamicColor}
+          disabled={!appTheme.dynamicAvailable}
+          onChange={(dynamicColor) => forkFeatureEffect(syncAccountPreferences({ dynamicColor }))}
+        />
+
+        <SegmentedChoice<Locale>
+          label={t("account.profile.language")}
+          value={locale}
+          choices={Arr.map(LOCALES, (l) => ({
+            value: l,
+            label: t(`enum.locale.${l}`),
+          }))}
+          onChange={(nextLocale) =>
+            forkFeatureEffect(syncAccountPreferences({ locale: nextLocale }))
+          }
+        />
+      </Card>
+
+      <Card>
+        <Text variant="labelMedium" color="onSurfaceVariant">
+          {t("account.appearance.preview")}
+        </Text>
+        <View className="flex-row flex-wrap items-center gap-1">
+          <Text variant="titleSmall" className="flex-1">
+            {t("account.appearance.sampleCard")}
+          </Text>
+          <Badge label={t("enum.badge.paid")} tone="success" />
+          <Badge label={t("enum.badge.proforma")} tone="proforma" />
+          <Badge label={t("enum.badge.overdue")} tone="warning" />
+        </View>
+      </Card>
+    </Section>
+  );
+}
+
+function useBrandingForm(
+  workspaceId: WorkspaceId,
+  editable: boolean,
+  remote: RemoteHandle<BrandingView>,
+  setErrorState: (error: FormErrorState) => void,
+) {
+  const api = useApi();
+  const i18n = useI18n();
+  const { t } = i18n;
+  const overlay = useOverlay();
+  const [pdfTemplate, setPdfTemplate] = useState<PdfTemplate>("classic");
+  const [accentColor, setAccentColor] = useState("#1F5FAF");
+  const [footerText, setFooterText] = useState("");
+  const [themeSource, setThemeSource] = useState<ThemeSource | null>(null);
+  const [customSeed, setCustomSeed] = useState("");
+  const [revision, setRevision] = useState<number>(1);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    if (remote.state._tag !== "Ready") return;
+    const b = remote.state.value;
+    setPdfTemplate(b.pdfTemplate);
+    setAccentColor(b.accentColor);
+    setFooterText(b.footerText ?? "");
+    setThemeSource(b.theme);
+    setCustomSeed(b.theme?._tag === "Seed" ? b.theme.seed : "");
+    setRevision(b.revision);
+    setErrorState(noFormError);
+  }, [remote.state, setErrorState]);
+
   const handleSaveBranding = Effect.fn("branding-section.handleSaveBranding")(function* () {
     if (!editable) return;
     setSaving(true);
     setErrorState(noFormError);
-    const trimmedAccent = Str.trim(accentColor);
-    const result = yield* Effect.promise(() =>
-      api.run((client) =>
-        client.branding.updateBranding({
-          params: inWorkspace(workspace.id),
-          headers: ifMatchHeaders(revision),
-          payload: {
-            pdfTemplate,
-            accentColor: HEX_RE.test(trimmedAccent) ? Hex.make(trimmedAccent) : undefined,
-            footerText: Str.trim(footerText) || null,
-            theme: themeSource,
-          },
-        }),
-      ),
-    );
+    const payload = {
+      pdfTemplate,
+      accentColor: parseHex(Str.trim(accentColor)),
+      footerText: Str.trim(footerText) || null,
+      theme: themeSource,
+    };
+    const result = yield* updateBranding(api, workspaceId, revision, payload);
     setSaving(false);
     if (result._tag === "Ok") {
       remote.set(result.value);
@@ -195,6 +325,50 @@ export function BrandingSection() {
     }
   });
 
+  return {
+    pdfTemplate,
+    setPdfTemplate,
+    accentColor,
+    setAccentColor,
+    footerText,
+    setFooterText,
+    themeSource,
+    setThemeSource,
+    customSeed,
+    setCustomSeed,
+    saving,
+    handleSaveBranding,
+  };
+}
+
+function updateBranding(
+  api: ApiRunner,
+  workspaceId: WorkspaceId,
+  revision: number,
+  payload: BrandingPatch,
+) {
+  return Effect.promise(() =>
+    api.run((client) =>
+      client.branding.updateBranding({
+        params: inWorkspace(workspaceId),
+        headers: ifMatchHeaders(revision),
+        payload,
+      }),
+    ),
+  );
+}
+
+function useBrandingImages(
+  workspaceId: WorkspaceId,
+  editable: boolean,
+  reload: () => void,
+  setErrorState: (error: FormErrorState) => void,
+) {
+  const api = useApi();
+  const i18n = useI18n();
+  const { t, local } = i18n;
+  const overlay = useOverlay();
+  const [uploadingImage, setUploadingImage] = useState<BrandingImage | null>(null);
   const handleUploadImage = Effect.fn("branding-section.handleUploadImage")(function* (
     kind: BrandingImage,
   ) {
@@ -219,13 +393,13 @@ export function BrandingSection() {
     const result = yield* uploadBrandingImage({
       origin: api.origin,
       credentials: api.credentials,
-      workspaceId: workspace.id,
+      workspaceId,
       image: kind,
       file: picked.file,
     });
     setUploadingImage(null);
     if (result._tag === "Ok") {
-      remote.reload();
+      reload();
       overlay.toast(t("common.toast.saved"));
     } else {
       setErrorState(formErrorFrom(result.error, i18n));
@@ -240,298 +414,251 @@ export function BrandingSection() {
     setErrorState(noFormError);
     const result = yield* Effect.promise(() =>
       api.run((client) =>
-        client.branding.removeImage({ params: inWorkspace(workspace.id, { image: kind }) }),
+        client.branding.removeImage({ params: inWorkspace(workspaceId, { image: kind }) }),
       ),
     );
     setUploadingImage(null);
     if (result._tag === "Ok") {
-      remote.reload();
+      reload();
       overlay.toast(t("common.toast.deleted"));
     } else {
       setErrorState(formErrorFrom(result.error, i18n));
     }
   });
 
+  return { uploadingImage, handleUploadImage, handleRemoveImage };
+}
+
+interface BrandingFormProps {
+  readonly form: ReturnType<typeof useBrandingForm>;
+  readonly editable: boolean;
+}
+
+function WorkspaceThemeSection({ form, editable }: BrandingFormProps) {
+  const { t } = useI18n();
+  const { themeSource, setThemeSource, customSeed, setCustomSeed } = form;
   const selectedPreset = activePresetId(themeSource);
-
+  const selectPreset = (presetId: ThemePresetId) => {
+    setThemeSource(presetId === DEFAULT_THEME_PRESET ? null : { _tag: "Preset", id: presetId });
+    setCustomSeed("");
+  };
   return (
-    <View className="gap-4">
-      <Section title={t("account.appearance.title")}>
-        <Card>
-          <SegmentedChoice<ThemeStyle>
-            label={t("account.appearance.style")}
-            value={appTheme.preference.style}
-            choices={Arr.map(THEME_STYLES, (s) => ({
-              value: s,
-              label: text(styleNameText(s)),
-            }))}
-            onChange={(style) => forkFeatureEffect(syncAccountPreferences({ style }))}
-          />
-          <Text variant="meta" color="onSurfaceVariant">
-            {t(`enum.themeStyleHint.${appTheme.preference.style}`)}
-          </Text>
+    <Section title={t("settings.branding.workspaceTheme")}>
+      <Card>
+        <Text variant="meta" color="onSurfaceVariant">
+          {t("settings.branding.workspaceThemeHint")}
+        </Text>
+        <View accessibilityRole="radiogroup" className="flex-row flex-wrap gap-2">
+          {Arr.map(PRESET_IDS, (presetId) => (
+            <ThemePreset
+              key={presetId}
+              presetId={presetId}
+              selected={selectedPreset === presetId}
+              editable={editable}
+              onSelect={selectPreset}
+            />
+          ))}
+        </View>
 
-          <SegmentedChoice<ThemeMode>
-            label={t("account.appearance.mode")}
-            value={appTheme.preference.mode}
-            choices={Arr.map(THEME_MODES, (m) => ({
-              value: m,
-              label: text(modeNameText(m)),
-            }))}
-            onChange={(mode) => forkFeatureEffect(syncAccountPreferences({ mode }))}
-          />
-
-          <SegmentedChoice<ThemeContrast>
-            label={t("account.appearance.contrast")}
-            value={appTheme.preference.contrast}
-            choices={Arr.map(THEME_CONTRASTS, (c) => ({
-              value: c,
-              label: text(contrastNameText(c)),
-            }))}
-            onChange={(contrast) => forkFeatureEffect(syncAccountPreferences({ contrast }))}
-          />
-
-          <SwitchRow
-            label={t("account.appearance.dynamicColor")}
-            description={
-              appTheme.dynamicAvailable
-                ? t("account.appearance.dynamicColorHint")
-                : `${t("account.appearance.dynamicColorHint")} (${local({ cs: "na tomto zařízení nedostupné", en: "not available on this device" })})`
+        <TextField
+          label={t("account.appearance.seed")}
+          supporting={t("account.appearance.seedHint")}
+          value={customSeed}
+          placeholder="#1D4ED8"
+          disabled={!editable}
+          autoCapitalize="characters"
+          onChangeText={(value) => {
+            setCustomSeed(value);
+            const seed = parseHex(Str.trim(value));
+            if (seed !== undefined) {
+              setThemeSource({ _tag: "Seed", seed });
             }
-            value={appTheme.preference.dynamicColor}
-            disabled={!appTheme.dynamicAvailable}
-            onChange={(dynamicColor) => forkFeatureEffect(syncAccountPreferences({ dynamicColor }))}
-          />
+          }}
+        />
+      </Card>
+    </Section>
+  );
+}
 
-          <SegmentedChoice<Locale>
-            label={t("account.profile.language")}
-            value={locale}
-            choices={Arr.map(LOCALES, (l) => ({
-              value: l,
-              label: t(`enum.locale.${l}`),
-            }))}
-            onChange={(nextLocale) =>
-              forkFeatureEffect(syncAccountPreferences({ locale: nextLocale }))
-            }
-          />
-        </Card>
-
+function BrandingForm({
+  branding,
+  form,
+  images,
+  editable,
+  errorState,
+}: BrandingFormProps & {
+  readonly branding: BrandingView;
+  readonly images: ReturnType<typeof useBrandingImages>;
+  readonly errorState: FormErrorState;
+}) {
+  const i18n = useI18n();
+  const { t, local } = i18n;
+  const {
+    pdfTemplate,
+    setPdfTemplate,
+    accentColor,
+    setAccentColor,
+    footerText,
+    setFooterText,
+    saving,
+    handleSaveBranding,
+  } = form;
+  const trimmedAccent = Str.trim(accentColor);
+  const invalidAccent = trimmedAccent !== "" && !HEX_RE.test(trimmedAccent);
+  return (
+    <>
+      <Section title={t("settings.branding.title")}>
         <Card>
-          <Text variant="labelMedium" color="onSurfaceVariant">
-            {t("account.appearance.preview")}
-          </Text>
-          <View className="flex-row flex-wrap items-center gap-1">
-            <Text variant="titleSmall" className="flex-1">
-              {t("account.appearance.sampleCard")}
-            </Text>
-            <Badge label={t("enum.badge.paid")} tone="success" />
-            <Badge label={t("enum.badge.proforma")} tone="proforma" />
-            <Badge label={t("enum.badge.overdue")} tone="warning" />
-          </View>
+          <BrandingImageRow kind="logo" image={branding.logo} images={images} editable={editable} />
+          <BrandingImageRow
+            kind="stamp"
+            image={branding.stamp}
+            images={images}
+            editable={editable}
+          />
+          <SegmentedChoice<PdfTemplate>
+            label={t("settings.branding.defaultTemplate")}
+            value={pdfTemplate}
+            choices={Arr.map(PDF_TEMPLATES, (tpl) => ({
+              value: tpl,
+              label: t(`enum.pdfTemplate.${tpl}`),
+            }))}
+            onChange={(tpl) => {
+              if (editable) setPdfTemplate(tpl);
+            }}
+          />
+
+          <TextField
+            label={t("settings.branding.accent")}
+            value={accentColor}
+            disabled={!editable}
+            autoCapitalize="characters"
+            error={
+              invalidAccent
+                ? local({
+                    cs: "Zadejte hex barvu (#RRGGBB).",
+                    en: "Enter a hex color (#RRGGBB).",
+                  })
+                : fieldErrorText(errorState, ["accentColor"], i18n)
+            }
+            onChangeText={setAccentColor}
+          />
+
+          <TextField
+            label={t("settings.branding.footer")}
+            value={footerText}
+            disabled={!editable}
+            multiline
+            maxLength={500}
+            error={fieldErrorText(errorState, ["footerText"], i18n)}
+            onChangeText={setFooterText}
+          />
         </Card>
       </Section>
 
-      <RemoteView state={remote.state} onRetry={remote.reload}>
-        {(branding) => (
-          <View className="gap-4">
-            {editable ? null : <Banner text={t("settings.readOnly")} tone="info" />}
-            {errorState.banner === null ? null : (
-              <Banner
-                text={errorState.banner}
-                tone="error"
-                {...(errorState.staleRevision
-                  ? { action: { label: t("common.action.reload"), onPress: remote.reload } }
-                  : {})}
-              />
-            )}
+      {editable ? (
+        <Button
+          testID="branding-save"
+          kind="filled"
+          label={t("common.action.saveChanges")}
+          busy={saving}
+          disabled={invalidAccent}
+          onPress={() => forkFeatureEffect(handleSaveBranding())}
+        />
+      ) : null}
+    </>
+  );
+}
 
-            <Section title={t("settings.branding.workspaceTheme")}>
-              <Card>
-                <Text variant="meta" color="onSurfaceVariant">
-                  {t("settings.branding.workspaceThemeHint")}
-                </Text>
-                <View accessibilityRole="radiogroup" className="flex-row flex-wrap gap-2">
-                  {Arr.map(PRESET_IDS, (presetId) => {
-                    const def = PresetDefinitions[presetId];
-                    const selected = selectedPreset === presetId;
-                    return (
-                      <Pressable
-                        key={presetId}
-                        testID={`theme-preset-${presetId}`}
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected, disabled: !editable }}
-                        disabled={!editable}
-                        onPress={() => {
-                          setThemeSource(
-                            presetId === DEFAULT_THEME_PRESET
-                              ? null
-                              : { _tag: "Preset", id: presetId },
-                          );
-                          setCustomSeed("");
-                        }}
-                        className={cn(
-                          "min-h-12 flex-row items-center gap-2 rounded-control px-3 py-1",
-                          selected
-                            ? "border-2 border-primary bg-secondary-container"
-                            : "border border-outline-variant bg-surface",
-                          !editable && "opacity-60",
-                        )}
-                      >
-                        <View
-                          className="h-[22px] w-[22px] items-center justify-center rounded-full border border-outline-variant"
-                          style={{ backgroundColor: def.swatch }}
-                        >
-                          {selected ? <Check size={14} color={theme.colors.onPrimary} /> : null}
-                        </View>
-                        <Text
-                          variant="labelMedium"
-                          color={selected ? "onSecondaryContainer" : "onSurface"}
-                          numberOfLines={1}
-                        >
-                          {text(presetNameText(presetId))}
-                        </Text>
-                      </Pressable>
-                    );
-                  })}
-                </View>
+function ThemePreset({
+  presetId,
+  editable,
+  selected,
+  onSelect,
+}: {
+  readonly presetId: ThemePresetId;
+  readonly editable: boolean;
+  readonly selected: boolean;
+  readonly onSelect: (presetId: ThemePresetId) => void;
+}) {
+  const { text } = useI18n();
+  const theme = useTheme();
+  const def = PresetDefinitions[presetId];
+  return (
+    <Pressable
+      testID={`theme-preset-${presetId}`}
+      accessibilityRole="radio"
+      accessibilityState={{ selected, disabled: !editable }}
+      disabled={!editable}
+      onPress={() => onSelect(presetId)}
+      className={cn(
+        "min-h-12 flex-row items-center gap-2 rounded-control px-3 py-1",
+        selected
+          ? "border-2 border-primary bg-secondary-container"
+          : "border border-outline-variant bg-surface",
+        !editable && "opacity-60",
+      )}
+    >
+      <View
+        className="h-[22px] w-[22px] items-center justify-center rounded-full border border-outline-variant"
+        style={{ backgroundColor: def.swatch }}
+      >
+        {selected ? <Check size={14} color={theme.colors.onPrimary} /> : null}
+      </View>
+      <Text
+        variant="labelMedium"
+        color={selected ? "onSecondaryContainer" : "onSurface"}
+        numberOfLines={1}
+      >
+        {text(presetNameText(presetId))}
+      </Text>
+    </Pressable>
+  );
+}
 
-                <TextField
-                  label={t("account.appearance.seed")}
-                  supporting={t("account.appearance.seedHint")}
-                  value={customSeed}
-                  placeholder="#1D4ED8"
-                  disabled={!editable}
-                  autoCapitalize="characters"
-                  onChangeText={(value) => {
-                    setCustomSeed(value);
-                    const trimmed = Str.trim(value);
-                    if (HEX_RE.test(trimmed)) {
-                      setThemeSource({ _tag: "Seed", seed: Hex.make(trimmed) });
-                    }
-                  }}
-                />
-              </Card>
-            </Section>
-
-            <Section title={t("settings.branding.title")}>
-              <Card>
-                <View className="flex-row flex-wrap items-center gap-2 py-1">
-                  <View className="flex-1">
-                    <Text variant="row">{t("settings.branding.logo")}</Text>
-                    <Text variant="meta" color="onSurfaceVariant">
-                      {branding.logo === null
-                        ? t("settings.branding.uploadHint")
-                        : branding.logo.contentType}
-                    </Text>
-                  </View>
-                  {editable ? (
-                    <View className="flex-row flex-wrap items-center gap-2">
-                      <Button
-                        testID="branding-logo-upload"
-                        kind="tonal"
-                        icon={Upload}
-                        label={t("common.action.upload")}
-                        busy={uploadingImage === "logo"}
-                        onPress={() => forkFeatureEffect(handleUploadImage("logo"))}
-                      />
-                      {branding.logo === null ? null : (
-                        <Button
-                          kind="text"
-                          icon={Trash2}
-                          label={t("common.action.remove")}
-                          busy={uploadingImage === "logo"}
-                          onPress={() => forkFeatureEffect(handleRemoveImage("logo"))}
-                        />
-                      )}
-                    </View>
-                  ) : null}
-                </View>
-
-                <View className="flex-row flex-wrap items-center gap-2 py-1">
-                  <View className="flex-1">
-                    <Text variant="row">{t("settings.branding.stamp")}</Text>
-                    <Text variant="meta" color="onSurfaceVariant">
-                      {branding.stamp === null
-                        ? t("settings.branding.uploadHint")
-                        : branding.stamp.contentType}
-                    </Text>
-                  </View>
-                  {editable ? (
-                    <View className="flex-row flex-wrap items-center gap-2">
-                      <Button
-                        testID="branding-stamp-upload"
-                        kind="tonal"
-                        icon={Upload}
-                        label={t("common.action.upload")}
-                        busy={uploadingImage === "stamp"}
-                        onPress={() => forkFeatureEffect(handleUploadImage("stamp"))}
-                      />
-                      {branding.stamp === null ? null : (
-                        <Button
-                          kind="text"
-                          icon={Trash2}
-                          label={t("common.action.remove")}
-                          busy={uploadingImage === "stamp"}
-                          onPress={() => forkFeatureEffect(handleRemoveImage("stamp"))}
-                        />
-                      )}
-                    </View>
-                  ) : null}
-                </View>
-
-                <SegmentedChoice<PdfTemplate>
-                  label={t("settings.branding.defaultTemplate")}
-                  value={pdfTemplate}
-                  choices={Arr.map(PDF_TEMPLATES, (tpl) => ({
-                    value: tpl,
-                    label: t(`enum.pdfTemplate.${tpl}`),
-                  }))}
-                  onChange={(tpl) => {
-                    if (editable) setPdfTemplate(tpl);
-                  }}
-                />
-
-                <TextField
-                  label={t("settings.branding.accent")}
-                  value={accentColor}
-                  disabled={!editable}
-                  autoCapitalize="characters"
-                  error={
-                    Str.trim(accentColor) !== "" && !HEX_RE.test(Str.trim(accentColor))
-                      ? local({
-                          cs: "Zadejte hex barvu (#RRGGBB).",
-                          en: "Enter a hex color (#RRGGBB).",
-                        })
-                      : fieldErrorText(errorState, ["accentColor"], i18n)
-                  }
-                  onChangeText={setAccentColor}
-                />
-
-                <TextField
-                  label={t("settings.branding.footer")}
-                  value={footerText}
-                  disabled={!editable}
-                  multiline
-                  maxLength={500}
-                  error={fieldErrorText(errorState, ["footerText"], i18n)}
-                  onChangeText={setFooterText}
-                />
-              </Card>
-            </Section>
-
-            {editable ? (
-              <Button
-                testID="branding-save"
-                kind="filled"
-                label={t("common.action.saveChanges")}
-                busy={saving}
-                disabled={Str.trim(accentColor) !== "" && !HEX_RE.test(Str.trim(accentColor))}
-                onPress={() => forkFeatureEffect(handleSaveBranding())}
-              />
-            ) : null}
-          </View>
-        )}
-      </RemoteView>
+function BrandingImageRow({
+  kind,
+  image,
+  images,
+  editable,
+}: {
+  readonly kind: BrandingImage;
+  readonly image: BrandingView[BrandingImage];
+  readonly images: ReturnType<typeof useBrandingImages>;
+  readonly editable: boolean;
+}) {
+  const { t } = useI18n();
+  const { uploadingImage, handleUploadImage, handleRemoveImage } = images;
+  const busy = uploadingImage === kind;
+  return (
+    <View className="flex-row flex-wrap items-center gap-2 py-1">
+      <View className="flex-1">
+        <Text variant="row">{t(`settings.branding.${kind}`)}</Text>
+        <Text variant="meta" color="onSurfaceVariant">
+          {image === null ? t("settings.branding.uploadHint") : image.contentType}
+        </Text>
+      </View>
+      {editable ? (
+        <View className="flex-row flex-wrap items-center gap-2">
+          <Button
+            testID={`branding-${kind}-upload`}
+            kind="tonal"
+            icon={Upload}
+            label={t("common.action.upload")}
+            busy={busy}
+            onPress={() => forkFeatureEffect(handleUploadImage(kind))}
+          />
+          {image === null ? null : (
+            <Button
+              kind="text"
+              icon={Trash2}
+              label={t("common.action.remove")}
+              busy={busy}
+              onPress={() => forkFeatureEffect(handleRemoveImage(kind))}
+            />
+          )}
+        </View>
+      ) : null}
     </View>
   );
 }
