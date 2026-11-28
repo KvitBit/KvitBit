@@ -120,15 +120,37 @@ const usesInvitation = Effect.fn("isInvitationSignUp")(function* (request: Reque
   return false;
 });
 
+interface SignUpObserver {
+  readonly databaseHooks: NonNullable<BetterAuthOptions["databaseHooks"]>;
+  readonly capture: (request: Request, method: SignUpMethod) => Effect.Effect<void>;
+}
+
+const handleInvitationSignUp = Effect.fn("handleInvitationSignUp")(function* (
+  auth: Pick<Auth, "handler">,
+  invitationAuth: Pick<Auth, "handler">,
+  observer: SignUpObserver,
+  request: Request,
+) {
+  const method = (yield* usesInvitation(request)) ? "invitation" : "email";
+  const response = yield* method === "email"
+    ? withDrizzleSqlContext(() => auth.handler(request))
+    : withDrizzleSqlContext(() => invitationAuth.handler(request)).pipe(
+        Effect.catch(() =>
+          Effect.logError("Invitation signup request failed").pipe(
+            Effect.as(Response.json({ code: "InvitationSignupFailed" }, { status: 500 })),
+          ),
+        ),
+      );
+  if (response.ok) yield* observer.capture(request, method);
+  return response;
+});
+
 export const makeAuthWithInvitationSignUp = Effect.fn("auth.invitationSetup")(function* (
   auth: Auth,
   config: AuthConfig,
   workspaces: Workspaces["Service"],
   clock: Clock.Clock,
-  observer: {
-    readonly databaseHooks: NonNullable<BetterAuthOptions["databaseHooks"]>;
-    readonly capture: (request: Request, method: SignUpMethod) => Effect.Effect<void>;
-  },
+  observer: SignUpObserver,
 ) {
   const runAuthEffect = yield* makeAuthEffectRunner;
   // The normal OAuth provider initializes its resource rows before the invitation-only instance.
@@ -175,20 +197,7 @@ export const makeAuthWithInvitationSignUp = Effect.fn("auth.invitationSetup")(fu
   });
 
   yield* withDrizzleSqlContext(() => invitationAuth.$context);
-  const handleInvitationSignUp = Effect.fn("handleInvitationSignUp")(function* (request: Request) {
-    const method = (yield* usesInvitation(request)) ? "invitation" : "email";
-    const response = yield* method === "email"
-      ? withDrizzleSqlContext(() => auth.handler(request))
-      : withDrizzleSqlContext(() => invitationAuth.handler(request)).pipe(
-          Effect.catch(() =>
-            Effect.logError("Invitation signup request failed").pipe(
-              Effect.as(Response.json({ code: "InvitationSignupFailed" }, { status: 500 })),
-            ),
-          ),
-        );
-    if (response.ok) yield* observer.capture(request, method);
-    return response;
-  });
-  const handler = (request: Request) => runAuthEffect(handleInvitationSignUp(request));
+  const handler = (request: Request) =>
+    runAuthEffect(handleInvitationSignUp(auth, invitationAuth, observer, request));
   return { ...auth, fetch: handler, handler };
 });
