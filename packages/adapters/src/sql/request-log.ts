@@ -103,50 +103,73 @@ export const claimRequest = Effect.fn("Sql.claimRequest")(function* (
   yield* requireTransaction("claimRequest", true);
   const sql = yield* SqlClient.SqlClient;
   const ttlSeconds = (options.ttlHours ?? 24) * 3600;
+
+  // A row deleted by housekeeping between the conflict and the read makes the insert succeed
+  // on the next pass; two passes cover it, the third is a safety margin.
+  for (let pass = 0; pass < 3; pass++) {
+    const inserted = yield* insertClaim(sql, scope, requestKey, options.now);
+    if (inserted.length > 0) return { _tag: "Claimed" } as const;
+
+    const outcome = yield* resolveClaimConflict(sql, scope, requestKey, options.now, ttlSeconds);
+    if (outcome !== undefined) return outcome;
+  }
+  return yield* Effect.die(new Error(`sql: could not claim request key ${requestKey}`));
+});
+
+const insertClaim = (
+  sql: SqlClient.SqlClient,
+  scope: RequestScope,
+  requestKey: string,
+  now: string,
+) => {
   const owner = sql.literal(OWNER);
   const userId = scope.workspaceId !== undefined ? null : scope.userId;
   const values = sql`(${scope.workspaceId ?? null}, ${userId}, ${requestKey},
-      ${PENDING}, ${owner}, 'null'::jsonb, ${options.now}::timestamptz)`;
+      ${PENDING}, ${owner}, 'null'::jsonb, ${now}::timestamptz)`;
   const conflict =
     scope.workspaceId !== undefined
       ? sql`(workspace_id, request_key) where workspace_id is not null`
       : sql`(user_id, request_key) where workspace_id is null`;
 
-  // A row deleted by housekeeping between the conflict and the read makes the insert succeed
-  // on the next pass; two passes cover it, the third is a safety margin.
-  for (let pass = 0; pass < 3; pass++) {
-    const inserted = yield* sql`
+  return sql`
         insert into request_log (workspace_id, user_id, request_key, method, payload_hash, result,
           created_at)
         values ${values}
         on conflict ${conflict} do nothing
         returning request_key`;
-    if (inserted.length > 0) return { _tag: "Claimed" } as const;
+};
 
-    const rows = yield* sql<LogRow>`
-        select method, payload_hash, result, to_json(created_at) #>> '{}' as created_at,
-          created_at <= ${options.now}::timestamptz - make_interval(secs => ${ttlSeconds}) as expired,
-          payload_hash = ${owner} as mine
-        from request_log where ${scopeWhere(sql, scope, requestKey)}
-        for update`;
-    const row = rows[0];
-    if (row === undefined) continue;
-    if (row.method === PENDING && row.mine) {
-      return yield* Effect.die(
-        new Error(`sql: request key ${requestKey} is already claimed by this transaction`),
-      );
-    }
-    if (row.method !== PENDING && !row.expired) {
-      return { _tag: "Existing", entry: toEntry(requestKey, row) } as const;
-    }
-    yield* sql`
-        update request_log
-        set method = ${PENDING}, payload_hash = ${owner}, result = 'null'::jsonb,
-          user_id = ${userId}, created_at = ${options.now}::timestamptz
-        where ${scopeWhere(sql, scope, requestKey)}`;
-    return { _tag: "Claimed" } as const;
+const resolveClaimConflict = Effect.fn("Sql.resolveClaimConflict")(function* (
+  sql: SqlClient.SqlClient,
+  scope: RequestScope,
+  requestKey: string,
+  now: string,
+  ttlSeconds: number,
+) {
+  const owner = sql.literal(OWNER);
+  const userId = scope.workspaceId !== undefined ? null : scope.userId;
+  const rows = yield* sql<LogRow>`
+      select method, payload_hash, result, to_json(created_at) #>> '{}' as created_at,
+        created_at <= ${now}::timestamptz - make_interval(secs => ${ttlSeconds}) as expired,
+        payload_hash = ${owner} as mine
+      from request_log where ${scopeWhere(sql, scope, requestKey)}
+      for update`;
+  const row = rows[0];
+  if (row === undefined) return;
+  if (row.method === PENDING && row.mine) {
+    return yield* Effect.die(
+      new Error(`sql: request key ${requestKey} is already claimed by this transaction`),
+    );
   }
-  return yield* Effect.die(new Error(`sql: could not claim request key ${requestKey}`));
+  if (row.method !== PENDING && !row.expired) {
+    return { _tag: "Existing", entry: toEntry(requestKey, row) } as const;
+  }
+  yield* sql`
+      update request_log
+      set method = ${PENDING}, payload_hash = ${owner}, result = 'null'::jsonb,
+        user_id = ${userId}, created_at = ${now}::timestamptz
+      where ${scopeWhere(sql, scope, requestKey)}`;
+  return { _tag: "Claimed" } as const;
 });
 
 export interface RequestCompletion {
