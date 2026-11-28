@@ -205,3 +205,10 @@ mobile Chromium. Playwright 1.65.1 ran all 97 tests with one worker on port
 tests verified server-rendered node reuse and handling input through the
 production browser entry. The production build contains `dist/index.html`,
 hashed JavaScript and CSS, brand assets, and fonts.
+
+At `1352cdb562663eb278d6d1ebeeee686d062addde`, the upstream JSX reconciliation
+and Card prop cleanup passed all 97 auth, smoke, and feedback tests on desktop
+and mobile Chromium. Playwright 1.65.1 ran with one worker on port 34182 using
+Chromium 159.0.8154.6, Bun 1.4.4, and Node 24.18.0. The suite exercised
+server-rendered shell node reuse, input through the production entry, and
+keyboard navigation through the workspace menu.
