@@ -95,37 +95,37 @@ const parseIpv6Words = (raw: string): ReadonlyArray<number> | undefined => {
   const halves = Str.split(withoutZone, "::");
   if (halves.length > 2) return undefined;
 
-  const parseSide = (side: string, allowIpv4Tail: boolean): Array<number> | undefined => {
-    if (side === "") return [];
-    const parts = Str.split(side, ":");
-    const words: Array<number> = [];
-    for (let i = 0; i < parts.length; i++) {
-      const part = parts[i] ?? "";
-      if (Str.includes(".")(part)) {
-        if (!allowIpv4Tail || i !== parts.length - 1 || !IPV4_ADDR_PATTERN.test(part)) {
-          return undefined;
-        }
-        const octets = Arr.map(Str.split(part, "."), (o) => Number.parseInt(o, 10));
-        words.push(((octets[0] ?? 0) << 8) | (octets[1] ?? 0));
-        words.push(((octets[2] ?? 0) << 8) | (octets[3] ?? 0));
-      } else {
-        if (!IPV6_HEXTET_PATTERN.test(part)) return undefined;
-        words.push(Number.parseInt(part, 16));
-      }
-    }
-    return words;
-  };
-
   if (halves.length === 1) {
-    const words = parseSide(halves[0] ?? "", true);
+    const words = parseIpv6Side(halves[0] ?? "", true);
     return words !== undefined && words.length === 8 ? words : undefined;
   }
-  const left = parseSide(halves[0] ?? "", false);
-  const right = parseSide(halves[1] ?? "", true);
+  const left = parseIpv6Side(halves[0] ?? "", false);
+  const right = parseIpv6Side(halves[1] ?? "", true);
   if (left === undefined || right === undefined) return undefined;
   const missing = 8 - (left.length + right.length);
   if (missing < 1) return undefined;
   return [...left, ...new Array<number>(missing).fill(0), ...right];
+};
+
+const parseIpv6Side = (side: string, allowIpv4Tail: boolean): Array<number> | undefined => {
+  if (side === "") return [];
+  const parts = Str.split(side, ":");
+  const words: Array<number> = [];
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i] ?? "";
+    if (Str.includes(".")(part)) {
+      if (!allowIpv4Tail || i !== parts.length - 1 || !IPV4_ADDR_PATTERN.test(part)) {
+        return undefined;
+      }
+      const octets = Arr.map(Str.split(part, "."), (o) => Number.parseInt(o, 10));
+      words.push(((octets[0] ?? 0) << 8) | (octets[1] ?? 0));
+      words.push(((octets[2] ?? 0) << 8) | (octets[3] ?? 0));
+    } else {
+      if (!IPV6_HEXTET_PATTERN.test(part)) return undefined;
+      words.push(Number.parseInt(part, 16));
+    }
+  }
+  return words;
 };
 
 const isLoopbackOrUnspecifiedIpv6 = (words: ReadonlyArray<number>): boolean => {
@@ -375,13 +375,45 @@ const failPreflight = (field: string, message: string): DeployPreflightFailure =
   message,
 });
 
-/**
- * Pure preflight validator executed by `.github/workflows/deploy.yml` before installing deps,
- * authenticating to GCP, or building OCI images.
- */
-export const validateDeployPreflight = (
-  env: Readonly<Record<string, string | undefined>>,
-): DeployPreflightResult => {
+type DeployEnv = Readonly<Record<string, string | undefined>>;
+
+const bootstrapFlags = [
+  { field: "BOOTSTRAP_FOUNDATION", deployMode: "bootstrap_foundation" },
+  {
+    field: "BOOTSTRAP_FEEDBACK_SECRET",
+    deployMode: "bootstrap_feedback_secret",
+    requiredFlag: "KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET",
+    reason:
+      "Set the KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET repository variable to true before bootstrapping the feedback token container.",
+  },
+  {
+    field: "BOOTSTRAP_ALTCHA_SECRET",
+    deployMode: "bootstrap_altcha_secret",
+    requiredFlag: "KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET",
+    reason:
+      "Set the KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET repository variable to true before bootstrapping the ALTCHA HMAC key container.",
+  },
+  {
+    field: "BOOTSTRAP_RESEND_SECRET",
+    deployMode: "bootstrap_resend_secret",
+    requiredFlag: "KVITBIT_ENABLE_RESEND_SECRET",
+    reason:
+      "Set the KVITBIT_ENABLE_RESEND_SECRET repository variable to true before bootstrapping the Resend API key container.",
+  },
+  {
+    field: "BOOTSTRAP_TURBO_CACHE_SECRET",
+    deployMode: "bootstrap_turbo_cache_secret",
+    requiredFlag: "KVITBIT_ENABLE_TURBO_CACHE",
+    reason:
+      "Set the KVITBIT_ENABLE_TURBO_CACHE repository variable to true before bootstrapping the Turborepo cache token container.",
+  },
+] as const;
+
+type BootstrapFlag = (typeof bootstrapFlags)[number];
+type SecretFlags = Record<SecretFlagEnvVar, boolean>;
+
+/** Pure validator run by the deploy workflow before authenticating to GCP. */
+export const validateDeployPreflight = (env: DeployEnv): DeployPreflightResult => {
   const stage = trimOptional(env["KVITBIT_STAGE"]);
   if (stage !== "prod") {
     return failPreflight(
@@ -390,73 +422,66 @@ export const validateDeployPreflight = (
     );
   }
 
-  const bootstrapFoundationParsed = parseOptionalBoolean(env["BOOTSTRAP_FOUNDATION"], false);
-  if (!bootstrapFoundationParsed.ok) {
-    return failPreflight(
-      "BOOTSTRAP_FOUNDATION",
-      `Invalid boolean value for BOOTSTRAP_FOUNDATION: ${bootstrapFoundationParsed.reason}`,
-    );
-  }
-  const bootstrapFeedbackParsed = parseOptionalBoolean(env["BOOTSTRAP_FEEDBACK_SECRET"], false);
-  if (!bootstrapFeedbackParsed.ok) {
-    return failPreflight(
-      "BOOTSTRAP_FEEDBACK_SECRET",
-      `Invalid boolean value for BOOTSTRAP_FEEDBACK_SECRET: ${bootstrapFeedbackParsed.reason}`,
-    );
-  }
-  const bootstrapAltchaParsed = parseOptionalBoolean(env["BOOTSTRAP_ALTCHA_SECRET"], false);
-  if (!bootstrapAltchaParsed.ok) {
-    return failPreflight(
-      "BOOTSTRAP_ALTCHA_SECRET",
-      `Invalid boolean value for BOOTSTRAP_ALTCHA_SECRET: ${bootstrapAltchaParsed.reason}`,
-    );
-  }
-  const bootstrapResendParsed = parseOptionalBoolean(env["BOOTSTRAP_RESEND_SECRET"], false);
-  if (!bootstrapResendParsed.ok) {
-    return failPreflight(
-      "BOOTSTRAP_RESEND_SECRET",
-      `Invalid boolean value for BOOTSTRAP_RESEND_SECRET: ${bootstrapResendParsed.reason}`,
-    );
-  }
-  const bootstrapTurboCacheParsed = parseOptionalBoolean(
-    env["BOOTSTRAP_TURBO_CACHE_SECRET"],
-    false,
-  );
-  if (!bootstrapTurboCacheParsed.ok) {
-    return failPreflight(
-      "BOOTSTRAP_TURBO_CACHE_SECRET",
-      `Invalid boolean value for BOOTSTRAP_TURBO_CACHE_SECRET: ${bootstrapTurboCacheParsed.reason}`,
-    );
-  }
+  const bootstrap = parseBootstrapMode(env);
+  if (!bootstrap.ok) return bootstrap;
 
-  const bootstrapFoundation = bootstrapFoundationParsed.value;
-  const bootstrapFeedbackSecret = bootstrapFeedbackParsed.value;
-  const bootstrapAltchaSecret = bootstrapAltchaParsed.value;
-  const bootstrapResendSecret = bootstrapResendParsed.value;
-  const bootstrapTurboCacheSecret = bootstrapTurboCacheParsed.value;
-  const activeBootstraps = Arr.filter(
-    [
-      bootstrapFoundation,
-      bootstrapFeedbackSecret,
-      bootstrapAltchaSecret,
-      bootstrapResendSecret,
-      bootstrapTurboCacheSecret,
-    ],
-    Boolean,
-  ).length;
-  if (activeBootstraps > 1) {
+  const invalidProject = validateGcpVars(env);
+  if (invalidProject !== undefined) return invalidProject;
+
+  const secrets = parseSecretFlags(env);
+  if (!secrets.ok) return secrets;
+  const normalizedBooleans = secrets.value;
+
+  const invalidOptOut = validateOptOutFlags(env);
+  if (invalidOptOut !== undefined) return invalidOptOut;
+
+  const modes = validateProductionModes(env);
+  if (!modes.ok) return modes;
+
+  const target = bootstrap.target;
+  if (target !== undefined) return validateBootstrapPreflight(target, normalizedBooleans);
+
+  return (
+    validateProductionResources(env) ??
+    validateProductionSecrets(modes.emailMode, normalizedBooleans) ?? {
+      ok: true,
+      deployMode: "normal",
+      normalizedBooleans,
+    }
+  );
+};
+
+const parseBootstrapMode = (
+  env: DeployEnv,
+): DeployPreflightFailure | { ok: true; target: BootstrapFlag | undefined } => {
+  const active: Array<BootstrapFlag> = [];
+  for (const flag of bootstrapFlags) {
+    const parsed = parseOptionalBoolean(env[flag.field], false);
+    if (!parsed.ok) {
+      return failPreflight(flag.field, `Invalid boolean value for ${flag.field}: ${parsed.reason}`);
+    }
+    if (parsed.value) active.push(flag);
+  }
+  if (active.length > 1) {
     return failPreflight(
-      bootstrapTurboCacheSecret
-        ? "BOOTSTRAP_TURBO_CACHE_SECRET"
-        : bootstrapResendSecret
-          ? "BOOTSTRAP_RESEND_SECRET"
-          : bootstrapAltchaSecret
-            ? "BOOTSTRAP_ALTCHA_SECRET"
-            : "BOOTSTRAP_FEEDBACK_SECRET",
+      active.at(-1)?.field ?? "BOOTSTRAP_FEEDBACK_SECRET",
       "Select only one of bootstrap_foundation, bootstrap_feedback_secret, bootstrap_altcha_secret, bootstrap_resend_secret, and bootstrap_turbo_cache_secret.",
     );
   }
+  return { ok: true, target: active[0] };
+};
 
+const validateBootstrapPreflight = (
+  target: BootstrapFlag,
+  normalizedBooleans: SecretFlags,
+): DeployPreflightResult => {
+  if ("requiredFlag" in target && !normalizedBooleans[target.requiredFlag]) {
+    return failPreflight(target.requiredFlag, target.reason);
+  }
+  return { ok: true, deployMode: target.deployMode, normalizedBooleans };
+};
+
+const validateGcpVars = (env: DeployEnv): DeployPreflightFailure | undefined => {
   for (const name of REQUIRED_GCP_VARS) {
     if (trimOptional(env[name]) === undefined) {
       return failPreflight(name, `Missing required repository variable: ${name}`);
@@ -484,7 +509,12 @@ export const validateDeployPreflight = (
       `GCP_DEPLOYER_SERVICE_ACCOUNT must belong to ${projectId}`,
     );
   }
+  return undefined;
+};
 
+const parseSecretFlags = (
+  env: DeployEnv,
+): DeployPreflightFailure | { ok: true; value: SecretFlags } => {
   const normalizedBooleans: Record<SecretFlagEnvVar, boolean> = EffectRecord.fromEntries(
     Arr.map(SECRET_FLAG_ENV_VARS, (flag) => [flag, false] as const),
   );
@@ -495,7 +525,10 @@ export const validateDeployPreflight = (
     }
     normalizedBooleans[flag] = parsed.value;
   }
+  return { ok: true, value: normalizedBooleans };
+};
 
+const validateOptOutFlags = (env: DeployEnv): DeployPreflightFailure | undefined => {
   // Zero opt-outs or non-prod modes are allowed in production deploys (even during bootstrap).
   // Inspect both process env and the full GitHub Actions repository `vars` JSON when provided.
   const forbiddenFlag = findForbiddenOptOutFlag(env);
@@ -506,36 +539,42 @@ export const validateDeployPreflight = (
     );
   }
   const repoVarsJson = trimOptional(env["KVITBIT_REPO_VARS_JSON"]);
-  if (repoVarsJson !== undefined) {
-    const decoded = Schema.decodeResult(Schema.fromJsonString(Schema.Unknown))(repoVarsJson);
-    if (Result.isFailure(decoded)) {
-      return failPreflight(
-        "KVITBIT_REPO_VARS_JSON",
-        "KVITBIT_REPO_VARS_JSON must be a valid JSON object.",
-      );
-    }
-    const parsedVars = decoded.success;
-    if (!Schema.is(Schema.JsonObject)(parsedVars)) {
-      return failPreflight(
-        "KVITBIT_REPO_VARS_JSON",
-        "KVITBIT_REPO_VARS_JSON must be a JSON object.",
-      );
-    }
-    const repoVarsMap: Record<string, string | undefined> = {};
-    for (const [k, v] of EffectRecord.toEntries(parsedVars)) {
-      if (v !== null && v !== undefined) {
-        repoVarsMap[k] = String(v);
-      }
-    }
-    const forbiddenRepoVar = findForbiddenOptOutFlag(repoVarsMap);
-    if (forbiddenRepoVar !== undefined) {
-      return failPreflight(
-        forbiddenRepoVar,
-        `Opt-out repository variable ${forbiddenRepoVar} is forbidden in production deploys.`,
-      );
+  return repoVarsJson === undefined ? undefined : validateRepositoryOptOutFlags(repoVarsJson);
+};
+
+const validateRepositoryOptOutFlags = (
+  repoVarsJson: string,
+): DeployPreflightFailure | undefined => {
+  const decoded = Schema.decodeResult(Schema.fromJsonString(Schema.Unknown))(repoVarsJson);
+  if (Result.isFailure(decoded)) {
+    return failPreflight(
+      "KVITBIT_REPO_VARS_JSON",
+      "KVITBIT_REPO_VARS_JSON must be a valid JSON object.",
+    );
+  }
+  const parsedVars = decoded.success;
+  if (!Schema.is(Schema.JsonObject)(parsedVars)) {
+    return failPreflight("KVITBIT_REPO_VARS_JSON", "KVITBIT_REPO_VARS_JSON must be a JSON object.");
+  }
+  const repoVarsMap: Record<string, string | undefined> = {};
+  for (const [k, v] of EffectRecord.toEntries(parsedVars)) {
+    if (v !== null && v !== undefined) {
+      repoVarsMap[k] = String(v);
     }
   }
+  const forbiddenRepoVar = findForbiddenOptOutFlag(repoVarsMap);
+  if (forbiddenRepoVar !== undefined) {
+    return failPreflight(
+      forbiddenRepoVar,
+      `Opt-out repository variable ${forbiddenRepoVar} is forbidden in production deploys.`,
+    );
+  }
+  return undefined;
+};
 
+const validateProductionModes = (
+  env: DeployEnv,
+): DeployPreflightFailure | { ok: true; emailMode: EmailMode | undefined } => {
   const kvitbitEnv = trimOptional(env["KVITBIT_ENV"]);
   if (kvitbitEnv !== undefined && kvitbitEnv !== "production") {
     return failPreflight(
@@ -567,73 +606,10 @@ export const validateDeployPreflight = (
       `Non-production or invalid KVITBIT_BOT_PROTECTION_MODE='${botProtectionMode}' is forbidden in production deploys (expected altcha).`,
     );
   }
+  return { ok: true, emailMode };
+};
 
-  if (bootstrapFeedbackSecret) {
-    if (!normalizedBooleans.KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET) {
-      return failPreflight(
-        "KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET",
-        "Set the KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET repository variable to true before bootstrapping the feedback token container.",
-      );
-    }
-    return {
-      ok: true,
-      deployMode: "bootstrap_feedback_secret",
-      normalizedBooleans,
-    };
-  }
-
-  if (bootstrapAltchaSecret) {
-    if (!normalizedBooleans.KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET) {
-      return failPreflight(
-        "KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET",
-        "Set the KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET repository variable to true before bootstrapping the ALTCHA HMAC key container.",
-      );
-    }
-    return {
-      ok: true,
-      deployMode: "bootstrap_altcha_secret",
-      normalizedBooleans,
-    };
-  }
-
-  if (bootstrapResendSecret) {
-    if (!normalizedBooleans.KVITBIT_ENABLE_RESEND_SECRET) {
-      return failPreflight(
-        "KVITBIT_ENABLE_RESEND_SECRET",
-        "Set the KVITBIT_ENABLE_RESEND_SECRET repository variable to true before bootstrapping the Resend API key container.",
-      );
-    }
-    return {
-      ok: true,
-      deployMode: "bootstrap_resend_secret",
-      normalizedBooleans,
-    };
-  }
-
-  if (bootstrapTurboCacheSecret) {
-    if (!normalizedBooleans.KVITBIT_ENABLE_TURBO_CACHE) {
-      return failPreflight(
-        "KVITBIT_ENABLE_TURBO_CACHE",
-        "Set the KVITBIT_ENABLE_TURBO_CACHE repository variable to true before bootstrapping the Turborepo cache token container.",
-      );
-    }
-    return {
-      ok: true,
-      deployMode: "bootstrap_turbo_cache_secret",
-      normalizedBooleans,
-    };
-  }
-
-  if (bootstrapFoundation) {
-    return {
-      ok: true,
-      deployMode: "bootstrap_foundation",
-      normalizedBooleans,
-    };
-  }
-
-  // Normal production deploy: require APP_ORIGIN (HTTPS non-localhost), EMAIL_FROM,
-  // KVITBIT_EDGE_DOMAINS, and at least one real email secret matching KVITBIT_EMAIL_MODE.
+const validateProductionResources = (env: DeployEnv): DeployPreflightFailure | undefined => {
   const originCheck = validateOriginUrl(env["APP_ORIGIN"], { requireHttpsNonLocalhost: true });
   if (!originCheck.ok) {
     return failPreflight("APP_ORIGIN", `Invalid production APP_ORIGIN: ${originCheck.reason}`);
@@ -661,7 +637,13 @@ export const validateDeployPreflight = (
       );
     }
   }
+  return undefined;
+};
 
+const validateProductionSecrets = (
+  emailMode: EmailMode | undefined,
+  normalizedBooleans: SecretFlags,
+): DeployPreflightFailure | undefined => {
   const enableResend = normalizedBooleans.KVITBIT_ENABLE_RESEND_SECRET;
   const enableSmtp = normalizedBooleans.KVITBIT_ENABLE_SMTP_SECRET;
   if (!(enableResend || enableSmtp)) {
@@ -688,10 +670,5 @@ export const validateDeployPreflight = (
       "Production deploys require KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET=true so Cloud Run receives ALTCHA_HMAC_KEY.",
     );
   }
-
-  return {
-    ok: true,
-    deployMode: "normal",
-    normalizedBooleans,
-  };
+  return undefined;
 };
