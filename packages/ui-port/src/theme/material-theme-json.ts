@@ -150,22 +150,14 @@ type DecodedThemeFileWithPreview = DecodedThemeFile & {
   readonly roles: Readonly<Record<"light" | "dark", RoleMap>>;
 };
 
-const decodeWithPreview = (
-  json: typeof RawThemeFile.Type,
-): Result.Result<DecodedThemeFileWithPreview, Invalid> => {
-  if ("seed" in json && !(Predicate.isString(json["seed"]) && isHex(json["seed"])))
-    return Result.fail(invalid(issue("theme.seed_invalid", ["seed"])));
-  const exit = Schema.decodeUnknownExit(MaterialThemeJson)(json);
-  if (Exit.isFailure(exit)) return Result.fail(invalid(issue("theme.json_invalid")));
-  const file = exit.value;
-
+const decodeSchemes = (schemes: MaterialThemeJson["schemes"]) => {
   const roles: Partial<Record<SchemeVariant, RoleMap>> = {};
   const unknown = new Set<string>();
   const missingIssues: Issue[] = [];
   let contrastMissing = false;
   for (const variant of SCHEME_VARIANTS) {
     const key = FILE_SCHEME_KEY[variant];
-    const scheme = file.schemes[key];
+    const scheme = schemes[key];
     if (scheme === undefined) {
       contrastMissing = true;
       continue;
@@ -184,27 +176,41 @@ const decodeWithPreview = (
   if (light === undefined || dark === undefined) {
     return Result.fail(invalid(issue("theme.json_invalid")));
   }
+  return Result.succeed({
+    roles: { ...roles, light, dark },
+    contrastMissing,
+    unknownRoles: [...unknown],
+  });
+};
 
+const decodeExtendedColors = (entries: NonNullable<MaterialThemeJson["extendedColors"]>) => {
   const extended: Partial<Record<ExtendedRole, ExtendedInput>> = {};
-  for (const entry of file.extendedColors ?? []) {
+  for (const entry of entries) {
     const name = Str.toLowerCase(Str.trim(entry.name));
     const role = Arr.findFirst(EXTENDED_ROLES, (r) => r === name);
     if (role._tag === "Some" && extended[role.value] === undefined)
       extended[role.value] = { color: Str.toUpperCase(entry.color), harmonized: entry.harmonized };
   }
+  return extended;
+};
 
-  const warnings: MaterialThemeFileWarning[] = [];
-  if (contrastMissing) warnings.push("missing_contrast_schemes");
-  if (unknown.size > 0) warnings.push("unknown_roles_ignored");
-  if (!Arr.some(EXTENDED_ROLES, (role) => extended[role] !== undefined))
-    warnings.push("no_extended_colours");
-  return Result.succeed({
-    file,
-    seed: Str.toUpperCase(file.seed),
-    roles: { ...roles, light, dark },
-    extended,
-    warnings,
-    unknownRoles: [...unknown],
+const decodeWithPreview = (
+  json: typeof RawThemeFile.Type,
+): Result.Result<DecodedThemeFileWithPreview, Invalid> => {
+  const seedKey = "seed";
+  if (seedKey in json && !(Predicate.isString(json[seedKey]) && isHex(json[seedKey])))
+    return Result.fail(invalid(issue("theme.seed_invalid", [seedKey])));
+  const exit = Schema.decodeUnknownExit(MaterialThemeJson)(json);
+  if (Exit.isFailure(exit)) return Result.fail(invalid(issue("theme.json_invalid")));
+  const file = exit.value;
+  return Result.map(decodeSchemes(file.schemes), ({ roles, contrastMissing, unknownRoles }) => {
+    const extended = decodeExtendedColors(file.extendedColors ?? []);
+    const warnings: MaterialThemeFileWarning[] = [];
+    if (contrastMissing) warnings.push("missing_contrast_schemes");
+    if (unknownRoles.length > 0) warnings.push("unknown_roles_ignored");
+    if (!Arr.some(EXTENDED_ROLES, (role) => extended[role] !== undefined))
+      warnings.push("no_extended_colours");
+    return { file, seed: Str.toUpperCase(file.seed), roles, extended, warnings, unknownRoles };
   });
 };
 

@@ -351,26 +351,36 @@ const LEGAL_FORM_REGEX =
 const STREET_KEYWORD_REGEX =
   /\b(?:street|st\.?|avenue|ave\.?|road|rd\.?|boulevard|blvd\.?|drive|dr\.?|lane|ln\.?|parkway|pkwy\.?|court|ct\.?|way|place|pl\.?|square|sq\.?|ulice|ul\.?|náměstí|nám\.?|třída|tř\.?|nábřeží|nábř\.?|straße|strasse|str\.?|weg|platz|gasse|allee|rue|via|calle)\b/iu;
 
+const readPostalToken = (
+  rawCode: string | undefined,
+  rawPrefix: string | undefined,
+): PostalToken | undefined => {
+  if (rawCode === undefined) return undefined;
+
+  const postalCode = normalizePostalCode(rawCode);
+  if (rawPrefix === undefined) return { postalCode };
+
+  const country = POSTAL_COUNTRY_PREFIX[Str.toUpperCase(rawPrefix)];
+  return country === undefined ? undefined : { postalCode, country };
+};
+
 const parseStandalonePostal = (
   segment: string,
   allowFourDigit: boolean,
 ): PostalToken | undefined => {
-  const m = STANDALONE_POSTAL_REGEX.exec(segment);
-  if (m === null) return undefined;
-  const rawPrefix = m[1];
-  const rawCode = m[2];
-  if (rawCode === undefined) return undefined;
+  const match = STANDALONE_POSTAL_REGEX.exec(segment);
+  if (match === null) return undefined;
 
-  let country: string | undefined;
-  if (rawPrefix !== undefined) {
-    country = POSTAL_COUNTRY_PREFIX[Str.toUpperCase(rawPrefix)];
-    if (country === undefined) return undefined;
-  }
-  if (!allowFourDigit && country === undefined && parseStandalonePostalPattern.test(rawCode)) {
+  const postal = readPostalToken(match[2], match[1]);
+  if (postal === undefined) return undefined;
+  if (
+    !allowFourDigit &&
+    postal.country === undefined &&
+    parseStandalonePostalPattern.test(postal.postalCode)
+  ) {
     return undefined;
   }
-  const postalCode = normalizePostalCode(rawCode);
-  return country === undefined ? { postalCode } : { postalCode, country };
+  return postal;
 };
 
 const looksLikeCity = (value: string, strictNoStreetWord = false): boolean => {
@@ -411,263 +421,226 @@ const combineStreetParts = (parts: ReadonlyArray<string>): string | undefined =>
   return Arr.join(parts, ", ");
 };
 
-const buildResult = (
-  parts: Partial<Record<AddressField, string | undefined>>,
-): ParsedAddress | undefined => {
-  const street = parts.street !== undefined && parts.street !== "" ? parts.street : undefined;
-  const city = parts.city !== undefined && parts.city !== "" ? parts.city : undefined;
-  const postalCode =
-    parts.postalCode !== undefined && parts.postalCode !== "" ? parts.postalCode : undefined;
-  const country = parts.country !== undefined && parts.country !== "" ? parts.country : undefined;
+type AddressParts = Partial<Record<AddressField, string | undefined>>;
 
-  const count =
-    (street !== undefined ? 1 : 0) +
-    (city !== undefined ? 1 : 0) +
-    (postalCode !== undefined ? 1 : 0) +
-    (country !== undefined ? 1 : 0);
+const ADDRESS_FIELDS: ReadonlyArray<AddressField> = ["street", "city", "postalCode", "country"];
 
-  if (count < 2) return undefined;
+const buildResult = (parts: AddressParts | undefined): ParsedAddress | undefined => {
+  if (parts === undefined) return undefined;
 
   const result: Partial<Record<AddressField, string>> = {};
-  if (street !== undefined) result.street = street;
-  if (city !== undefined) result.city = city;
-  if (postalCode !== undefined) result.postalCode = postalCode;
-  if (country !== undefined) result.country = country;
-  return result;
+  let count = 0;
+  for (const field of ADDRESS_FIELDS) {
+    const value = parts[field];
+    if (value === undefined || value === "") continue;
+    result[field] = value;
+    count += 1;
+  }
+  return count >= 2 ? result : undefined;
 };
 
 const trimPart = (part: string | undefined): string | undefined =>
   part === undefined ? undefined : Str.trim(part);
 
-const parseSingleSegment = (segment: string): ParsedAddress | undefined => {
-  // Country-prefixed postal code inside a single line: "Na Florenci 2116/15 CZ-110 00 Praha 1" or "CZ-110 00 Praha 1"
-  const prefixed = SINGLE_LINE_PREFIXED_REGEX.exec(segment);
-  if (prefixed !== null) {
-    const street = trimPart(prefixed[1]);
-    const rawPrefix = Str.toUpperCase(prefixed[2] ?? "");
-    const rawCode = prefixed[3] ?? "";
-    const city = Str.trim(prefixed[4] ?? "");
-    const country = POSTAL_COUNTRY_PREFIX[rawPrefix];
-    if (country !== undefined && looksLikeCity(city, street === undefined)) {
-      return buildResult({
-        street: street !== undefined && street !== "" ? street : undefined,
-        postalCode: normalizePostalCode(rawCode),
-        city,
-        country,
-      });
-    }
-  }
+const parseSingleSegment = (segment: string): AddressParts | undefined =>
+  parsePrefixedSingleLine(segment) ??
+  parsePostalCitySingleLine(segment) ??
+  parseUkSingleLine(segment);
 
-  // Unmistakable postal code followed by city: "Jankovcova 1522/53 170 00 Praha 7" or "170 00 Praha 7"
-  const postalCity = SINGLE_LINE_POSTAL_CITY_REGEX.exec(segment);
-  if (postalCity !== null) {
-    const street = trimPart(postalCity[1]);
-    const rawCode = postalCity[2] ?? "";
-    const city = Str.trim(postalCity[3] ?? "");
-    const isPlainFiveDigit = isPlainFiveDigitPattern.test(rawCode);
-    // Avoid parsing US house numbers like "10001 Main Street" as postal + city.
-    if (looksLikeCity(city, street === undefined && isPlainFiveDigit)) {
-      return buildResult({
-        street: street !== undefined && street !== "" ? street : undefined,
-        postalCode: normalizePostalCode(rawCode),
-        city,
-      });
-    }
-  }
+// "Na Florenci 2116/15 CZ-110 00 Praha 1" or "CZ-110 00 Praha 1"
+const parsePrefixedSingleLine = (segment: string): AddressParts | undefined => {
+  const match = SINGLE_LINE_PREFIXED_REGEX.exec(segment);
+  if (match === null) return undefined;
 
-  // Trailing spaced UK postcode on a single line: "London SW1A 2AA"
-  const uk = SINGLE_LINE_UK_REGEX.exec(segment);
-  if (uk !== null) {
-    const before = Str.trim(uk[1] ?? "");
-    const code = uk[2] ?? "";
-    if (looksLikeCity(before, true)) {
-      return buildResult({
-        city: before,
-        postalCode: normalizePostalCode(code),
-      });
-    }
-  }
+  const postal = readPostalToken(match[3], match[2]);
+  if (postal === undefined) return undefined;
 
-  return undefined;
+  const street = trimPart(match[1]);
+  const city = Str.trim(match[4] ?? "");
+  if (!looksLikeCity(city, street === undefined)) return undefined;
+  return { street, ...postal, city };
 };
 
-const parseMultiSegment = (segments: ReadonlyArray<string>): ParsedAddress | undefined => {
-  const remaining = [...segments];
-  let country: string | undefined;
+// "Jankovcova 1522/53 170 00 Praha 7" or "170 00 Praha 7"
+const parsePostalCitySingleLine = (segment: string): AddressParts | undefined => {
+  const match = SINGLE_LINE_POSTAL_CITY_REGEX.exec(segment);
+  if (match === null) return undefined;
 
-  // Step 1: Extract trailing country segment if present.
-  if (remaining.length >= 2) {
-    const last = remaining[remaining.length - 1] ?? "";
-    const prev = remaining[remaining.length - 2] ?? "";
-    const hasCaPostal = CA_POSTCODE_TEST.test(prev) || zaZaZaPattern.test(prev);
-    const parsedCountry = parseCountrySegment(
-      last,
-      remaining.length >= 3 || looksLikeDistrictPattern.test(prev),
-      hasCaPostal,
-    );
-    if (parsedCountry !== undefined) {
-      country = parsedCountry;
-      remaining.pop();
-    }
+  const street = trimPart(match[1]);
+  const rawCode = match[2] ?? "";
+  const city = Str.trim(match[3] ?? "");
+  // Avoid treating house numbers like "10001 Main Street" as postal codes.
+  const rejectStreetWord = street === undefined && isPlainFiveDigitPattern.test(rawCode);
+  if (!looksLikeCity(city, rejectStreetWord)) return undefined;
+  return { street, postalCode: normalizePostalCode(rawCode), city };
+};
+
+// "London SW1A 2AA"
+const parseUkSingleLine = (segment: string): AddressParts | undefined => {
+  const match = SINGLE_LINE_UK_REGEX.exec(segment);
+  if (match === null) return undefined;
+
+  const city = Str.trim(match[1] ?? "");
+  if (!looksLikeCity(city, true)) return undefined;
+  return { city, postalCode: normalizePostalCode(match[2] ?? "") };
+};
+
+const parseMultiSegment = (segments: ReadonlyArray<string>): AddressParts | undefined => {
+  const country = parseTrailingCountry(segments);
+  const remaining = country === undefined ? segments : segments.slice(0, -1);
+  const last = remaining.at(-1);
+  if (last === undefined) return undefined;
+  if (remaining.length === 1) return parseSegmentWithCountry(last, country);
+
+  const preceding = remaining.slice(0, -1);
+  return (
+    parseLeadingPostal(last, preceding, country) ??
+    parseTrailingPostal(last, preceding, country) ??
+    parseLastPostal(last, preceding, country) ??
+    parsePenultimatePostal(last, preceding, country) ??
+    parseWithoutPostal(last, preceding, country)
+  );
+};
+
+const parseTrailingCountry = (segments: ReadonlyArray<string>): string | undefined => {
+  const last = segments.at(-1);
+  const previous = segments.at(-2);
+  if (last === undefined || previous === undefined) return undefined;
+
+  const allowIso2 = segments.length >= 3 || looksLikeDistrictPattern.test(previous);
+  const hasCaPostal = CA_POSTCODE_TEST.test(previous) || zaZaZaPattern.test(previous);
+  return parseCountrySegment(last, allowIso2, hasCaPostal);
+};
+
+const parseSegmentWithCountry = (
+  segment: string,
+  country: string | undefined,
+): AddressParts | undefined => {
+  const parsed = parseSingleSegment(segment);
+  if (parsed !== undefined) return { ...parsed, country: country ?? parsed.country };
+  if (country === undefined) return undefined;
+
+  if (looksLikeDistrictPattern.test(segment) && !looksLikeNumberedCzechCity(segment)) {
+    return { street: segment, country };
+  }
+  return looksLikeCity(segment) ? { city: segment, country } : undefined;
+};
+
+// "Street, 110 00 Praha 1" or "Street, CZ-110 00 Praha 1"
+const parseLeadingPostal = (
+  last: string,
+  preceding: ReadonlyArray<string>,
+  country: string | undefined,
+): AddressParts | undefined => {
+  const match = LEADING_POSTAL_REGEX.exec(last);
+  if (match === null) return undefined;
+
+  const postal = readPostalToken(match[2], match[1]);
+  if (postal === undefined) return undefined;
+
+  const city = Str.trim(match[3] ?? "");
+  if (!looksLikeCity(city)) return undefined;
+
+  return {
+    street: combineStreetParts(preceding),
+    city,
+    postalCode: postal.postalCode,
+    country: country ?? postal.country,
+  };
+};
+
+// "Street, London SW1A 2AA" or "Street, Mountain View, CA 94043"
+const parseTrailingPostal = (
+  last: string,
+  preceding: ReadonlyArray<string>,
+  country: string | undefined,
+): AddressParts | undefined => {
+  const match = TRAILING_POSTAL_REGEX.exec(last);
+  if (match === null) return undefined;
+
+  const postal = readPostalToken(match[3], match[2]);
+  if (postal === undefined) return undefined;
+
+  const cityOrState = Str.trim(match[1] ?? "");
+  const place = parseCityBeforePostal(cityOrState, preceding);
+  if (place === undefined) return undefined;
+  return { ...place, postalCode: postal.postalCode, country: country ?? postal.country };
+};
+
+// "Street, City, 110 00" or "Street, Mountain View, CA, 94043"
+const parseLastPostal = (
+  last: string,
+  preceding: ReadonlyArray<string>,
+  country: string | undefined,
+): AddressParts | undefined => {
+  const postal = parseStandalonePostal(last, true);
+  const cityOrState = preceding.at(-1);
+  if (postal === undefined || cityOrState === undefined) return undefined;
+
+  const resolvedCountry = country ?? postal.country;
+  if (preceding.length === 1) {
+    const isCity =
+      !looksLikeDistrictPattern.test(cityOrState) || looksLikeNumberedCzechCity(cityOrState);
+    return {
+      ...(isCity ? { city: cityOrState } : { street: cityOrState }),
+      postalCode: postal.postalCode,
+      country: resolvedCountry,
+    };
   }
 
-  if (remaining.length === 0) return undefined;
+  const place = parseCityBeforePostal(cityOrState, preceding.slice(0, -1));
+  if (place === undefined) return undefined;
+  return { ...place, postalCode: postal.postalCode, country: resolvedCountry };
+};
 
-  if (remaining.length === 1) {
-    const single = parseSingleSegment(remaining[0] ?? "");
-    if (single !== undefined) {
-      const resolvedCountry = country ?? single.country;
-      return buildResult({
-        ...single,
-        country: resolvedCountry !== undefined ? resolvedCountry : undefined,
-      });
-    }
-    if (country !== undefined) {
-      const only = remaining[0] ?? "";
-      return buildResult(
-        looksLikeDistrictPattern.test(only) && !looksLikeNumberedCzechCity(only)
-          ? { street: only, country }
-          : looksLikeCity(only)
-            ? { city: only, country }
-            : {},
-      );
-    }
-    return undefined;
+const parseCityBeforePostal = (
+  cityOrState: string,
+  preceding: ReadonlyArray<string>,
+): { readonly street: string | undefined; readonly city: string } | undefined => {
+  // Keep at least one segment for the street when the last two are city and state.
+  const city = preceding.at(-1);
+  if (
+    preceding.length >= 2 &&
+    looksLikeStateCode(cityOrState) &&
+    city !== undefined &&
+    looksLikeCity(city)
+  ) {
+    return { street: combineStreetParts(preceding.slice(0, -1)), city: `${city}, ${cityOrState}` };
   }
+  if (!looksLikeCity(cityOrState)) return undefined;
+  return { street: combineStreetParts(preceding), city: cityOrState };
+};
 
-  const lastIndex = remaining.length - 1;
-  const last = remaining[lastIndex] ?? "";
+// "Street, 110 00, Praha 1"
+const parsePenultimatePostal = (
+  last: string,
+  preceding: ReadonlyArray<string>,
+  country: string | undefined,
+): AddressParts | undefined => {
+  const postal = parseStandalonePostal(preceding.at(-1) ?? "", preceding.length > 1);
+  if (postal === undefined || !looksLikeCity(last)) return undefined;
+  return {
+    street: combineStreetParts(preceding.slice(0, -1)),
+    postalCode: postal.postalCode,
+    city: last,
+    country: country ?? postal.country,
+  };
+};
 
-  // Layout A: Last segment is "<prefix?><postalCode> <city>" (standard CZ / EU format).
-  const leading = LEADING_POSTAL_REGEX.exec(last);
-  if (leading !== null) {
-    const rawPrefix = leading[1];
-    const rawCode = leading[2] ?? "";
-    const city = Str.trim(leading[3] ?? "");
-    const prefixCountry =
-      rawPrefix !== undefined ? POSTAL_COUNTRY_PREFIX[Str.toUpperCase(rawPrefix)] : undefined;
-    if ((rawPrefix === undefined || prefixCountry !== undefined) && looksLikeCity(city)) {
-      const street = combineStreetParts(remaining.slice(0, lastIndex));
-      const resolvedCountry = country ?? prefixCountry;
-      return buildResult({
-        street: street !== undefined ? street : undefined,
-        postalCode: normalizePostalCode(rawCode),
-        city,
-        country: resolvedCountry !== undefined ? resolvedCountry : undefined,
-      });
-    }
-  }
+// "Friedrichstraße 123, Berlin, Germany" or "Jankovcova 1522/53, Praha 7"
+const parseWithoutPostal = (
+  city: string,
+  streetParts: ReadonlyArray<string>,
+  country: string | undefined,
+): AddressParts | undefined => {
+  if (!looksLikeCity(city)) return undefined;
+  if (country !== undefined) return { street: combineStreetParts(streetParts), city, country };
 
-  // Layout B: Last segment is "<city|state> <prefix?><postalCode>" (US / CA / UK / reversed CZ).
-  const trailing = TRAILING_POSTAL_REGEX.exec(last);
-  if (trailing !== null) {
-    const before = Str.trim(trailing[1] ?? "");
-    const rawPrefix = trailing[2];
-    const rawCode = trailing[3] ?? "";
-    const prefixCountry =
-      rawPrefix !== undefined ? POSTAL_COUNTRY_PREFIX[Str.toUpperCase(rawPrefix)] : undefined;
-    if (rawPrefix === undefined || prefixCountry !== undefined) {
-      const resolvedCountry = country ?? prefixCountry;
-      if (looksLikeStateCode(before) && remaining.length >= 3) {
-        const cityPart = remaining[lastIndex - 1] ?? "";
-        if (looksLikeCity(cityPart)) {
-          const street = combineStreetParts(remaining.slice(0, lastIndex - 1));
-          return buildResult({
-            street: street !== undefined ? street : undefined,
-            city: `${cityPart}, ${before}`,
-            postalCode: normalizePostalCode(rawCode),
-            country: resolvedCountry !== undefined ? resolvedCountry : undefined,
-          });
-        }
-      }
-      if (looksLikeCity(before)) {
-        const street = combineStreetParts(remaining.slice(0, lastIndex));
-        return buildResult({
-          street: street !== undefined ? street : undefined,
-          city: before,
-          postalCode: normalizePostalCode(rawCode),
-          country: resolvedCountry !== undefined ? resolvedCountry : undefined,
-        });
-      }
-    }
-  }
-
-  // Layout C1: Last segment is a standalone postal code ("Street, City, 110 00" or "Street, City, CA, 94043").
-  const lastPostal = parseStandalonePostal(last, true);
-  if (lastPostal !== undefined) {
-    const beforePostal = remaining.slice(0, lastIndex);
-    const resolvedCountry = country ?? lastPostal.country;
-    if (beforePostal.length === 1) {
-      const only = beforePostal[0] ?? "";
-      const isCity = !looksLikeDistrictPattern.test(only) || looksLikeNumberedCzechCity(only);
-      return buildResult({
-        ...(isCity ? { city: only } : { street: only }),
-        postalCode: lastPostal.postalCode,
-        country: resolvedCountry !== undefined ? resolvedCountry : undefined,
-      });
-    }
-    const prev = beforePostal[beforePostal.length - 1] ?? "";
-    if (beforePostal.length >= 3 && looksLikeStateCode(prev)) {
-      const cityPart = beforePostal[beforePostal.length - 2] ?? "";
-      if (looksLikeCity(cityPart)) {
-        const street = combineStreetParts(beforePostal.slice(0, beforePostal.length - 2));
-        return buildResult({
-          street: street !== undefined ? street : undefined,
-          city: `${cityPart}, ${prev}`,
-          postalCode: lastPostal.postalCode,
-          country: resolvedCountry !== undefined ? resolvedCountry : undefined,
-        });
-      }
-    }
-    if (looksLikeCity(prev)) {
-      const street = combineStreetParts(beforePostal.slice(0, beforePostal.length - 1));
-      return buildResult({
-        street: street !== undefined ? street : undefined,
-        city: prev,
-        postalCode: lastPostal.postalCode,
-        country: resolvedCountry !== undefined ? resolvedCountry : undefined,
-      });
-    }
-  }
-
-  // Layout C2: Second-to-last segment is a standalone postal code, last segment is city ("Street, 110 00, Praha 1").
-  const prevIndex = lastIndex - 1;
-  const prevPostal = parseStandalonePostal(remaining[prevIndex] ?? "", prevIndex > 0);
-  if (prevPostal !== undefined && looksLikeCity(last)) {
-    const street = combineStreetParts(remaining.slice(0, prevIndex));
-    const resolvedCountry = country ?? prevPostal.country;
-    return buildResult({
-      street: street !== undefined ? street : undefined,
-      postalCode: prevPostal.postalCode,
-      city: last,
-      country: resolvedCountry !== undefined ? resolvedCountry : undefined,
-    });
-  }
-
-  // Layout D: No postal code, e.g. "Friedrichstraße 123, Berlin, Germany" or "Jankovcova 1522/53, Praha 7".
-  if (looksLikeCity(last)) {
-    const streetParts = remaining.slice(0, lastIndex);
-    const first = streetParts[0] ?? "";
-    if (country !== undefined) {
-      const street = combineStreetParts(streetParts);
-      return buildResult({
-        street: street !== undefined ? street : undefined,
-        city: last,
-        country,
-      });
-    }
-    // Without country or postal code, require a house number in the first segment so company names
-    // ("Novak Design, s.r.o.") or prose are never split across fields.
-    if (
-      looksLikeDistrictPattern.test(first) &&
-      (streetParts.length === 1 ||
-        (streetParts.length === 2 && looksLikeDistrict(streetParts[1] ?? "")))
-    ) {
-      const street = combineStreetParts(streetParts);
-      return buildResult({ street: street !== undefined ? street : undefined, city: last });
-    }
-  }
-
+  // Without a postal code or country, require a street number to avoid splitting prose.
+  const [street = "", district] = streetParts;
+  if (!looksLikeDistrictPattern.test(street)) return undefined;
+  if (streetParts.length === 1) return { street, city };
+  if (streetParts.length === 2 && looksLikeDistrict(district ?? "")) return { street, city };
   return undefined;
 };
 
@@ -698,9 +671,8 @@ export const parseAddress = (input: string): ParsedAddress | undefined => {
     (segment) => segment.length > 0,
   );
 
-  if (segments.length === 0) return undefined;
-  if (segments.length === 1) return parseSingleSegment(segments[0] ?? "");
-  return parseMultiSegment(segments);
+  if (segments.length === 1) return buildResult(parseSingleSegment(segments[0] ?? ""));
+  return buildResult(parseMultiSegment(segments));
 };
 
 /**
@@ -720,58 +692,53 @@ const applyAddressPasteImpl = (
   const parsed = parseAddress(pasted);
   if (parsed === undefined) return undefined;
 
-  const includeCountry = options?.includeCountry !== false;
-  const defaultCountry =
-    options?.defaultCountry === undefined
-      ? undefined
-      : Str.toUpperCase(Str.trim(options.defaultCountry));
-
+  const country = options?.includeCountry === false ? undefined : parsed.country;
   const next = {
-    street: current.street,
-    city: current.city,
-    postalCode: current.postalCode,
-    country: current.country,
+    street: pasteTextField(current, target, "street", parsed.street),
+    city: pasteTextField(current, target, "city", parsed.city),
+    postalCode: pasteTextField(current, target, "postalCode", parsed.postalCode),
+    country: pasteCountry(current, target, country, options?.defaultCountry),
   };
 
-  let filledAny = false;
-  const textFields: ReadonlyArray<"street" | "city" | "postalCode"> = [
-    "street",
-    "city",
-    "postalCode",
-  ];
-  for (const field of textFields) {
-    const value = parsed[field];
-    if (value === undefined) continue;
-    if (field === target || Str.trim(current[field]) === "") {
-      next[field] = value;
-      if (value !== current[field]) filledAny = true;
-    }
+  // Intercept re-pasting the same address whenever the target has an extracted value.
+  const targetValue = target === "country" ? country : parsed[target];
+  if (
+    targetValue !== undefined ||
+    Arr.some(ADDRESS_FIELDS, (field) => next[field] !== current[field])
+  ) {
+    return next;
   }
+  return undefined;
+};
 
-  if (includeCountry && parsed.country !== undefined) {
-    const allTextEmpty =
-      Str.trim(current.street) === "" &&
-      Str.trim(current.city) === "" &&
-      Str.trim(current.postalCode) === "";
-    const isUntouchedDefault =
-      defaultCountry !== undefined &&
-      allTextEmpty &&
-      Str.toUpperCase(Str.trim(current.country)) === defaultCountry;
-    if (target === "country" || Str.trim(current.country) === "" || isUntouchedDefault) {
-      next.country = parsed.country;
-      if (parsed.country !== current.country) filledAny = true;
-    }
-  }
+const pasteTextField = (
+  current: AddressFields,
+  target: AddressField,
+  field: Exclude<AddressField, "country">,
+  value: string | undefined,
+): string => {
+  if (value === undefined) return current[field];
+  if (field === target || Str.trim(current[field]) === "") return value;
+  return current[field];
+};
 
-  // Keep intercepting when the target field already holds the exact parsed target part so pasting
-  // the same full address into it does not dump the unsplit string into the single input.
-  const targetHasExtractedPart =
-    target === "country"
-      ? includeCountry && parsed.country !== undefined
-      : parsed[target] !== undefined;
+const pasteCountry = (
+  current: AddressFields,
+  target: AddressField,
+  value: string | undefined,
+  defaultCountry: string | undefined,
+): string => {
+  if (value === undefined) return current.country;
+  const currentCountry = Str.trim(current.country);
+  if (target === "country" || currentCountry === "") return value;
+  if (defaultCountry === undefined) return current.country;
 
-  if (!(filledAny || targetHasExtractedPart)) return undefined;
-  return next;
+  const isDefault = Str.toUpperCase(currentCountry) === Str.toUpperCase(Str.trim(defaultCountry));
+  const allTextEmpty =
+    Str.trim(current.street) === "" &&
+    Str.trim(current.city) === "" &&
+    Str.trim(current.postalCode) === "";
+  return isDefault && allTextEmpty ? value : current.country;
 };
 
 /**

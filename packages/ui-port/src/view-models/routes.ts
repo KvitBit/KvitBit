@@ -353,130 +353,178 @@ const parseIntParam = (value: string | undefined): number | string | undefined =
 const withDefined = <A>(record: Record<string, A | undefined>): Record<string, A> =>
   Rec.filter(record, Predicate.isNotUndefined);
 
-/** Raw route candidate from path segments; the Route schema validates ids, slugs and literals. */
-const rawRoute = (segments: ReadonlyArray<string>, q: Map<string, string>): unknown => {
-  const [a, b, c, d, ...rest] = segments;
-  const n = segments.length;
-  if (n === 0) return { _tag: "Landing" };
-  if (a !== "w") {
-    if (n === 2 && a === "legal") return { _tag: "Legal", page: b };
-    if (n === 1 && a === "sign-up") return { _tag: "SignUp", ...pick(q, ["invitation"]) };
-    if (n === 1 && a === "sign-in") return { _tag: "SignIn", ...pick(q, ["returnTo"]) };
-    if (n === 1 && a === "check-email") return { _tag: "CheckEmail", ...pick(q, ["email"]) };
-    if (n === 3 && a === "auth") return { _tag: "AuthLink", kind: b, token: c };
-    if (n === 1 && a === "reset-password") return { _tag: "ResetPassword", ...pick(q, ["token"]) };
-    if (n === 1 && a === "android") return { _tag: "AndroidDownload" };
-    if (n === 2 && a === "i") return { _tag: "Share", token: b };
-    if (n === 2 && a === "oauth" && b === "consent") {
-      return { _tag: "McpConsent", consentId: q.get("consent_id") };
-    }
-    if (n === 2 && a === "invite") return { _tag: "Invitation", token: b };
-    // Documented mobile aliases: App Links for `/s/*` (DeepLinks port) and the expo-router
-    // `(public)/consent/[consentId]` screen (ui-port-contracts 2.10 tree).
-    if (n === 2 && a === "s") return { _tag: "Share", token: b };
-    if (n === 2 && a === "consent") return { _tag: "McpConsent", consentId: b };
-    if (n === 2 && a === "error") return { _tag: "Error", kind: unkebab(b ?? "", ERROR_KINDS) };
-    if (n === 1 && a === "onboarding") {
-      return withDefined({ _tag: "Onboarding", step: parseIntParam(q.get("step")) });
-    }
-    if (n === 2 && a === "account") return { _tag: "Account", tab: b };
-    return undefined;
-  }
-  if (b === undefined) return undefined;
-  const base = { ws: b };
-  if (n === 2) return { _tag: "Dashboard", ...base };
-  if (rest.length > 1) return undefined;
-  const e = rest[0];
-  switch (c) {
-    case "documents": {
-      if (n === 3) {
-        return {
-          _tag: "Documents",
-          ...base,
-          query: withDefined({
-            ...pick(q, ["text", "status", "kind", "settlement", "contact", "from", "to"]),
-            overdue: parseBool(q.get("overdue")),
-          }),
-        };
-      }
-      if (d === "new" && e !== undefined) {
-        const from = q.has("contact")
-          ? { _tag: "Contact", id: q.get("contact") }
-          : q.has("template")
-            ? { _tag: "Template", id: q.get("template") }
-            : q.has("duplicate")
-              ? { _tag: "Duplicate", id: q.get("duplicate") }
-              : undefined;
-        return withDefined({ _tag: "DocumentNew", ...base, kind: e, from });
-      }
-      if (e === "edit") return { _tag: "DocumentEdit", ...base, id: d };
-      if (n === 4) {
-        return {
-          _tag: "Document",
-          ...base,
-          id: d,
-          tab: q.get("tab") ?? "preview",
-          ...pick(q, ["dialog"]),
-        };
-      }
-      return undefined;
-    }
-    case "templates":
-      if (n === 3) return { _tag: "Templates", ...base };
-      if (n === 4) return { _tag: "Template", ...base, id: d, tab: q.get("tab") ?? "template" };
-      return undefined;
-    case "expenses":
-      if (n === 3) {
-        return {
-          _tag: "Expenses",
-          ...base,
-          query: withDefined({ ...pick(q, ["text"]), incomplete: parseBool(q.get("incomplete")) }),
-        };
-      }
-      if (n === 4 && d === "capture") return { _tag: "ExpenseCapture", ...base };
-      if (n === 4) {
-        return {
-          _tag: "Expense",
-          ...base,
-          id: d,
-          mode: q.get("mode") ?? "view",
-          ...pick(q, ["attachment", "job"]),
-        };
-      }
-      return undefined;
-    case "contacts":
-      if (n === 3) {
-        return {
-          _tag: "Contacts",
-          ...base,
-          query: withDefined({
-            ...pick(q, ["text", "role"]),
-            archived: parseBool(q.get("archived")),
-          }),
-        };
-      }
-      if (n === 4) return { _tag: "Contact", ...base, id: d, mode: q.get("mode") ?? "view" };
-      return undefined;
-    case "price-list":
-      return n === 3 ? { _tag: "PriceList", ...base, ...pick(q, ["text"]) } : undefined;
-    case "reports":
-      return n === 4
-        ? {
-            _tag: "Reports",
-            ...base,
-            report: unkebab(d ?? "", REPORT_KINDS),
-            ...pick(q, ["period"]),
-          }
-        : undefined;
-    case "settings":
-      return n === 4
-        ? { _tag: "Settings", ...base, section: unkebab(d ?? "", SETTINGS_SECTIONS) }
-        : undefined;
-    case "more":
-      return n === 3 ? { _tag: "More", ...base } : undefined;
+/** Builds a candidate for the Route schema to validate (ids, slugs and literals). */
+const rawRoute = (segments: ReadonlyArray<string>, query: Map<string, string>): unknown => {
+  if (segments[0] === "w") return workspaceRoute(segments, query);
+  const [section, value, token] = segments;
+  switch (segments.length) {
+    case 0:
+      return { _tag: "Landing" };
+    case 1:
+      return oneSegmentRoute(section, query);
+    case 2:
+      return twoSegmentRoute(section, value, query);
+    case 3:
+      return section === "auth" ? { _tag: "AuthLink", kind: value, token } : undefined;
     default:
       return undefined;
   }
+};
+
+const oneSegmentRoute = (section: string | undefined, query: Map<string, string>): unknown => {
+  switch (section) {
+    case "sign-up":
+      return { _tag: "SignUp", ...pick(query, ["invitation"]) };
+    case "sign-in":
+      return { _tag: "SignIn", ...pick(query, ["returnTo"]) };
+    case "check-email":
+      return { _tag: "CheckEmail", ...pick(query, ["email"]) };
+    case "reset-password":
+      return { _tag: "ResetPassword", ...pick(query, ["token"]) };
+    case "android":
+      return { _tag: "AndroidDownload" };
+    case "onboarding":
+      return withDefined({ _tag: "Onboarding", step: parseIntParam(query.get("step")) });
+    default:
+      return undefined;
+  }
+};
+
+const twoSegmentRoute = (
+  section: string | undefined,
+  value: string | undefined,
+  query: Map<string, string>,
+): unknown => {
+  switch (section) {
+    case "legal":
+      return { _tag: "Legal", page: value };
+    case "i":
+    // Mobile App Links use /s/* (DeepLinks port).
+    case "s":
+      return { _tag: "Share", token: value };
+    case "oauth":
+      return value === "consent"
+        ? { _tag: "McpConsent", consentId: query.get("consent_id") }
+        : undefined;
+    case "consent":
+      // Expo Router also accepts /consent/[consentId] (ui-port-contracts 2.10).
+      return { _tag: "McpConsent", consentId: value };
+    case "invite":
+      return { _tag: "Invitation", token: value };
+    case "error":
+      return { _tag: "Error", kind: unkebab(value ?? "", ERROR_KINDS) };
+    case "account":
+      return { _tag: "Account", tab: value };
+    default:
+      return undefined;
+  }
+};
+
+const workspaceRoute = (segments: ReadonlyArray<string>, query: Map<string, string>): unknown => {
+  const [, ws, section, id, suffix] = segments;
+  if (ws === undefined || segments.length > 5) return undefined;
+  if (section === undefined) return { _tag: "Dashboard", ws };
+  if (section === "documents") return documentRoute(ws, query, id, suffix);
+  if (suffix !== undefined) return undefined;
+  return id === undefined
+    ? workspaceList(ws, section, query)
+    : workspaceDetail(ws, section, id, query);
+};
+
+const workspaceList = (ws: string, section: string, query: Map<string, string>): unknown => {
+  switch (section) {
+    case "templates":
+      return { _tag: "Templates", ws };
+    case "expenses":
+      return {
+        _tag: "Expenses",
+        ws,
+        query: withDefined({
+          ...pick(query, ["text"]),
+          incomplete: parseBool(query.get("incomplete")),
+        }),
+      };
+    case "contacts":
+      return {
+        _tag: "Contacts",
+        ws,
+        query: withDefined({
+          ...pick(query, ["text", "role"]),
+          archived: parseBool(query.get("archived")),
+        }),
+      };
+    case "price-list":
+      return { _tag: "PriceList", ws, ...pick(query, ["text"]) };
+    case "more":
+      return { _tag: "More", ws };
+    default:
+      return undefined;
+  }
+};
+
+const workspaceDetail = (
+  ws: string,
+  section: string,
+  id: string,
+  query: Map<string, string>,
+): unknown => {
+  switch (section) {
+    case "templates":
+      return { _tag: "Template", ws, id, tab: query.get("tab") ?? "template" };
+    case "expenses":
+      if (id === "capture") return { _tag: "ExpenseCapture", ws };
+      return {
+        _tag: "Expense",
+        ws,
+        id,
+        mode: query.get("mode") ?? "view",
+        ...pick(query, ["attachment", "job"]),
+      };
+    case "contacts":
+      return { _tag: "Contact", ws, id, mode: query.get("mode") ?? "view" };
+    case "reports":
+      return { _tag: "Reports", ws, report: unkebab(id, REPORT_KINDS), ...pick(query, ["period"]) };
+    case "settings":
+      return { _tag: "Settings", ws, section: unkebab(id, SETTINGS_SECTIONS) };
+    default:
+      return undefined;
+  }
+};
+
+const documentRoute = (
+  ws: string,
+  query: Map<string, string>,
+  id: string | undefined,
+  suffix: string | undefined,
+): unknown => {
+  if (id === undefined) {
+    return {
+      _tag: "Documents",
+      ws,
+      query: withDefined({
+        ...pick(query, ["text", "status", "kind", "settlement", "contact", "from", "to"]),
+        overdue: parseBool(query.get("overdue")),
+      }),
+    };
+  }
+  if (suffix === undefined) {
+    return {
+      _tag: "Document",
+      ws,
+      id,
+      tab: query.get("tab") ?? "preview",
+      ...pick(query, ["dialog"]),
+    };
+  }
+  if (id === "new")
+    return withDefined({ _tag: "DocumentNew", ws, kind: suffix, from: documentSource(query) });
+  return suffix === "edit" ? { _tag: "DocumentEdit", ws, id } : undefined;
+};
+
+const documentSource = (query: Map<string, string>) => {
+  if (query.has("contact")) return { _tag: "Contact", id: query.get("contact") };
+  if (query.has("template")) return { _tag: "Template", id: query.get("template") };
+  if (query.has("duplicate")) return { _tag: "Duplicate", id: query.get("duplicate") };
 };
 
 const decodeRoute = Schema.decodeUnknownOption(Route);
@@ -504,31 +552,64 @@ const DEEP_LINK_TAGS: ReadonlySet<RouteTag> = new Set<RouteTag>([
 ]);
 
 const fromPath = (path: string, base: RouteBase): Option.Option<Route> => {
-  const hash = Option.getOrElse(Fn.pipe(path, Str.indexOf("#")), () => -1);
-  const noHash = hash < 0 ? path : Fn.pipe(path, Str.slice(0, hash));
-  const qi = Option.getOrElse(Fn.pipe(noHash, Str.indexOf("?")), () => -1);
-  const pathname = qi < 0 ? noHash : Fn.pipe(noHash, Str.slice(0, qi));
-  const search = qi < 0 ? "" : Fn.pipe(noHash, Str.slice(qi + 1));
-  let rel: string;
-  if (base === "/") {
-    if (!Fn.pipe(pathname, Str.startsWith("/"))) return Option.none();
-    rel = pathname;
-  } else if (pathname === "/app" || Fn.pipe(pathname, Str.startsWith("/app/"))) {
-    rel = Fn.pipe(pathname, Str.slice("/app".length)) || "/";
-  } else {
-    return Option.none();
-  }
-  const raw = Arr.filter(Str.split(rel, "/"), (s) => s !== "");
+  const { pathname, search } = splitPath(path);
+  const relative = pathBelowBase(pathname, base);
+  if (relative === undefined) return Option.none();
+  const segments = decodeSegments(relative);
+  if (segments === undefined) return Option.none();
+  const query = parseQuery(search);
+  if (query === undefined) return Option.none();
+  const candidate = rawRoute(segments, query);
+  return candidate === undefined ? Option.none() : decodeRoute(candidate);
+};
+
+const splitPath = (path: string): { pathname: string; search: string } => {
+  const hash = Fn.pipe(path, Str.indexOf("#"));
+  const noHash = Option.isNone(hash) ? path : Fn.pipe(path, Str.slice(0, hash.value));
+  const queryStart = Fn.pipe(noHash, Str.indexOf("?"));
+  return Option.isNone(queryStart)
+    ? { pathname: noHash, search: "" }
+    : {
+        pathname: Fn.pipe(noHash, Str.slice(0, queryStart.value)),
+        search: Fn.pipe(noHash, Str.slice(queryStart.value + 1)),
+      };
+};
+
+const pathBelowBase = (pathname: string, base: RouteBase): string | undefined => {
+  if (base === "/") return Fn.pipe(pathname, Str.startsWith("/")) ? pathname : undefined;
+  if (pathname === "/app") return "/";
+  return Fn.pipe(pathname, Str.startsWith("/app/"))
+    ? Fn.pipe(pathname, Str.slice("/app".length))
+    : undefined;
+};
+
+const decodeSegments = (path: string): ReadonlyArray<string> | undefined => {
   const segments: Array<string> = [];
-  for (const s of raw) {
-    const decoded = dec(s);
-    if (decoded === undefined) return Option.none();
+  for (const segment of Str.split(path, "/")) {
+    if (segment === "") continue;
+    const decoded = dec(segment);
+    if (decoded === undefined) return undefined;
     segments.push(decoded);
   }
-  const q = parseQuery(search);
-  if (q === undefined) return Option.none();
-  const candidate = rawRoute(segments, q);
-  return candidate === undefined ? Option.none() : decodeRoute(candidate);
+  return segments;
+};
+
+const fromDeepLink = (url: string): Option.Option<Route> => {
+  const scheme = Option.getOrElse(Fn.pipe(url, Str.indexOf("://")), () => -1);
+  if (scheme < 0) return Option.none();
+  const protocol = Str.toLowerCase(Fn.pipe(url, Str.slice(0, scheme)));
+  const afterScheme = Fn.pipe(url, Str.slice(scheme + 3));
+  // https://host/path keeps the path; kvitbit://path treats the host part as the first segment.
+  const path =
+    protocol === "http" || protocol === "https"
+      ? Fn.pipe(
+          afterScheme,
+          Str.slice(Option.getOrElse(Str.search(afterScheme, URL_AUTHORITY_END), () => -1)),
+        )
+      : `/${afterScheme}`;
+  const normalized = path === "" || Fn.pipe(path, Str.startsWith("?")) ? `/${path}` : path;
+  const route = Option.orElse(fromPath(normalized, "/"), () => fromPath(normalized, "/app/"));
+  return Option.filter(route, (r) => DEEP_LINK_TAGS.has(r._tag));
 };
 
 export const Routes = {
@@ -543,23 +624,7 @@ export const Routes = {
    * App Links (https or the app scheme): magic and auth links, invitations and share links only.
    * Anything else opens the app without a target (None).
    */
-  fromDeepLink: (url: string): Option.Option<Route> => {
-    const scheme = Option.getOrElse(Fn.pipe(url, Str.indexOf("://")), () => -1);
-    if (scheme < 0) return Option.none();
-    const protocol = Str.toLowerCase(Fn.pipe(url, Str.slice(0, scheme)));
-    const afterScheme = Fn.pipe(url, Str.slice(scheme + 3));
-    // https://host/path keeps the path; kvitbit://path treats the host part as the first segment.
-    const path =
-      protocol === "http" || protocol === "https"
-        ? Fn.pipe(
-            afterScheme,
-            Str.slice(Option.getOrElse(Str.search(afterScheme, URL_AUTHORITY_END), () => -1)),
-          )
-        : `/${afterScheme}`;
-    const normalized = path === "" || Fn.pipe(path, Str.startsWith("?")) ? `/${path}` : path;
-    const route = Option.orElse(fromPath(normalized, "/"), () => fromPath(normalized, "/app/"));
-    return Option.filter(route, (r) => DEEP_LINK_TAGS.has(r._tag));
-  },
+  fromDeepLink,
   requires: (r: Route): "public" | "account" | "workspace" =>
     PUBLIC_TAGS.has(r._tag) ? "public" : "ws" in r ? "workspace" : "account",
 };

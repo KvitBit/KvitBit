@@ -153,28 +153,44 @@ export const formatExact: {
       maximumFractionDigits: 1,
     });
     const sample = format.formatToParts(d.negative ? -1234567.5 : zero ? 0.5 : 1234567.5);
-    const group =
-      Option.getOrUndefined(Arr.findFirst(sample, (p) => p.type === "group"))?.value ?? "";
-    let out = "";
-    let integerDone = false;
-    for (const part of sample) {
-      if (part.type === "integer") {
-        if (!integerDone)
-          out += groupDigits(d.integer, intl.useGrouping === false ? "" : group, minGroupDigits);
-        integerDone = true;
-      } else if (part.type === "group") {
-        // emitted with the integer digits
-      } else if (part.type === "decimal") {
-        if (d.fraction !== "") out += part.value;
-      } else if (part.type === "fraction") {
-        out += d.fraction;
-      } else {
-        out += part.value;
-      }
-    }
-    return out;
+    return renderExactParts(sample, d, intl.useGrouping, minGroupDigits);
   },
 );
+
+const renderExactParts = (
+  sample: ReadonlyArray<Intl.NumberFormatPart>,
+  decimal: Decimal,
+  useGrouping: Intl.NumberFormatOptions["useGrouping"],
+  minGroupDigits: number,
+): string => {
+  const group =
+    useGrouping === false
+      ? ""
+      : (Option.getOrUndefined(Arr.findFirst(sample, (part) => part.type === "group"))?.value ??
+        "");
+  let integerDone = false;
+  let out = "";
+  for (const part of sample) {
+    switch (part.type) {
+      case "integer":
+        if (!integerDone) out += groupDigits(decimal.integer, group, minGroupDigits);
+        integerDone = true;
+        break;
+      case "group":
+        // Group separators are already emitted with the integer digits.
+        break;
+      case "decimal":
+        if (decimal.fraction !== "") out += part.value;
+        break;
+      case "fraction":
+        out += decimal.fraction;
+        break;
+      default:
+        out += part.value;
+    }
+  }
+  return out;
+};
 
 export interface NumberOptions {
   readonly minFractionDigits?: number;
