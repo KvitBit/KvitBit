@@ -40,7 +40,15 @@ import {
   toJsonb,
 } from "../codec";
 import { unavailable } from "../errors";
-import { col, type DbRow, type DbValue, decodeEach, makeTable, type TableSpec } from "../table";
+import {
+  col,
+  type DbRow,
+  type DbValue,
+  decodeEach,
+  makeTable,
+  type SqlTable,
+  type TableSpec,
+} from "../table";
 
 const readNullableText = decodeStored(Schema.NullOr(Schema.String));
 const readNullableLastOutcome = decodeStored(
@@ -253,22 +261,91 @@ const spec: TableSpec<DeliveryRecord> = {
   }),
 };
 
-export const DeliveriesRepoSql: Layer.Layer<DeliveriesRepo, never, SqlClient.SqlClient> =
-  Layer.effect(
-    DeliveriesRepo,
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-      const table = makeTable(sql, spec);
+type WorkspaceBrandingRow = {
+  readonly revision: number;
+  readonly pdf_template: PdfTemplate;
+  readonly accent_color: string | null;
+  readonly footer_text: string | null;
+  readonly logo: DbValue;
+  readonly stamp: DbValue;
+};
 
-      return DeliveriesRepo.of({
-        get: Effect.fn("DeliveriesRepo.get")((workspaceId, id) =>
-          table.get(workspaceId, id).pipe(
-            Effect.flatMap((row) => {
-              if (row.status !== "sending" || readLegacyDeliveryInfo(row.view) === undefined) {
-                return Effect.succeed(row);
-              }
-              const updatedAt = DateTime.formatIso(DateTime.nowUnsafe());
-              return sql`
+const decodeBrandingSnapshot = (
+  wsRow: WorkspaceBrandingRow | undefined,
+): DeliveryBrandingSnapshot | undefined =>
+  wsRow === undefined
+    ? undefined
+    : {
+        workspaceRevision: Number(wsRow.revision),
+        accentColor: wsRow.accent_color ?? "#1F5FAF",
+        footerText: wsRow.footer_text ?? null,
+        logo: Predicate.isNullish(wsRow.logo) ? null : readImageRef(wsRow.logo),
+        stamp: Predicate.isNullish(wsRow.stamp) ? null : readImageRef(wsRow.stamp),
+      };
+
+const insertDelivery = (
+  sql: SqlClient.SqlClient,
+  table: SqlTable<DeliveryRecord>,
+): DeliveriesRepo["Service"]["insert"] =>
+  Effect.fn("DeliveriesRepo.insert")(function* (row) {
+    const wsRows = yield* sql<WorkspaceBrandingRow>`
+              select revision, pdf_template, accent_color, footer_text, logo, stamp
+              from workspaces
+              where id = ${row.workspaceId}
+              limit 1
+            `.pipe(Effect.catch(unavailable));
+    const wsRow = wsRows[0];
+    const effectiveTemplate =
+      row.attachment.template === "classic" && wsRow !== undefined
+        ? wsRow.pdf_template
+        : row.attachment.template;
+    const brandingSnapshot = decodeBrandingSnapshot(wsRow);
+    const issuer = readIssuer(row.view.issuer);
+    const projected = yield* projectDocumentFromSql(sql, row.workspaceId, row.documentId, {
+      kind: row.view.kind,
+      status: row.view.status,
+      number: row.view.number,
+      currency: row.view.totals.gross.currency,
+      issuer,
+      dueOn: row.view.dates.dueOn,
+    }).pipe(Effect.catch(unavailable));
+
+    const enrichedView =
+      projected === undefined
+        ? row.view
+        : attachDeliverySnapshot(
+            projected.paymentQr === null
+              ? { ...row.view }
+              : { ...row.view, paymentQr: projected.paymentQr },
+            {
+              variableSymbol: projected.variableSymbol,
+              orderNumber: projected.orderNumber,
+              note: projected.note,
+              amountDue: projected.amountDue,
+              template: effectiveTemplate,
+              branding: brandingSnapshot,
+            },
+          );
+
+    return yield* table.insert({
+      ...row,
+      view: enrichedView,
+      attachment: { ...row.attachment, template: effectiveTemplate },
+    });
+  });
+
+const getDelivery = (
+  sql: SqlClient.SqlClient,
+  table: SqlTable<DeliveryRecord>,
+): DeliveriesRepo["Service"]["get"] =>
+  Effect.fn("DeliveriesRepo.get")((workspaceId, id) =>
+    table.get(workspaceId, id).pipe(
+      Effect.flatMap((row) => {
+        if (row.status !== "sending" || readLegacyDeliveryInfo(row.view) === undefined) {
+          return Effect.succeed(row);
+        }
+        const updatedAt = DateTime.formatIso(DateTime.nowUnsafe());
+        return sql`
                 update deliveries
                 set status = 'failed',
                     failure = ${"delivery.snapshot_missing"},
@@ -279,72 +356,21 @@ export const DeliveriesRepoSql: Layer.Layer<DeliveriesRepo, never, SqlClient.Sql
                   and revision = ${row.revision}
                   and status = 'sending'
               `.pipe(Effect.catch(unavailable), Effect.andThen(table.get(workspaceId, id)));
-            }),
-          ),
-        ),
+      }),
+    ),
+  );
+
+export const DeliveriesRepoSql: Layer.Layer<DeliveriesRepo, never, SqlClient.SqlClient> =
+  Layer.effect(
+    DeliveriesRepo,
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const table = makeTable(sql, spec);
+
+      return DeliveriesRepo.of({
+        get: getDelivery(sql, table),
         lock: Effect.fn("DeliveriesRepo.lock")((workspaceId, id) => table.lock(workspaceId, id)),
-        insert: Effect.fn("DeliveriesRepo.insert")(function* (row) {
-          const wsRows = yield* sql<{
-            readonly revision: number;
-            readonly pdf_template: PdfTemplate;
-            readonly accent_color: string | null;
-            readonly footer_text: string | null;
-            readonly logo: DbValue;
-            readonly stamp: DbValue;
-          }>`
-              select revision, pdf_template, accent_color, footer_text, logo, stamp
-              from workspaces
-              where id = ${row.workspaceId}
-              limit 1
-            `.pipe(Effect.catch(unavailable));
-          const wsRow = wsRows[0];
-          const effectiveTemplate =
-            row.attachment.template === "classic" && wsRow !== undefined
-              ? wsRow.pdf_template
-              : row.attachment.template;
-          const brandingSnapshot: DeliveryBrandingSnapshot | undefined =
-            wsRow === undefined
-              ? undefined
-              : {
-                  workspaceRevision: Number(wsRow.revision),
-                  accentColor: wsRow.accent_color ?? "#1F5FAF",
-                  footerText: wsRow.footer_text ?? null,
-                  logo: Predicate.isNullish(wsRow.logo) ? null : readImageRef(wsRow.logo),
-                  stamp: Predicate.isNullish(wsRow.stamp) ? null : readImageRef(wsRow.stamp),
-                };
-          const issuer = readIssuer(row.view.issuer);
-          const projected = yield* projectDocumentFromSql(sql, row.workspaceId, row.documentId, {
-            kind: row.view.kind,
-            status: row.view.status,
-            number: row.view.number,
-            currency: row.view.totals.gross.currency,
-            issuer,
-            dueOn: row.view.dates.dueOn,
-          }).pipe(Effect.catch(unavailable));
-
-          const enrichedView =
-            projected === undefined
-              ? row.view
-              : attachDeliverySnapshot(
-                  projected.paymentQr === null
-                    ? { ...row.view }
-                    : { ...row.view, paymentQr: projected.paymentQr },
-                  {
-                    variableSymbol: projected.variableSymbol,
-                    orderNumber: projected.orderNumber,
-                    note: projected.note,
-                    amountDue: projected.amountDue,
-                    template: effectiveTemplate,
-                    branding: brandingSnapshot,
-                  },
-                );
-
-          return yield* table.insert({
-            ...row,
-            view: enrichedView,
-            attachment: { ...row.attachment, template: effectiveTemplate },
-          });
-        }),
+        insert: insertDelivery(sql, table),
         update: table.update,
         byDocument: Effect.fn("DeliveriesRepo.byDocument")((workspaceId, documentId) =>
           table.select(workspaceId, sql`document_id = ${documentId}`, sql`order by sequence asc`),
