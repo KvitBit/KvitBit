@@ -196,7 +196,7 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
   if (model.peek._tag === "Loading" || model.peek._tag === "Idle") {
     return (
       <div class={inviteShellClass} data-slot="invite-shell" aria-busy={String(true)}>
-        <Card className={inviteCardClass}>
+        <Card class={inviteCardClass}>
           <Skeleton width="65%" height="1.5rem" />
           <Skeleton width="100%" height="4rem" />
           <Skeleton width="50%" height="2.25rem" />
@@ -209,7 +209,7 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
     const missing = model.peek.failure.tag === "NotFound";
     return (
       <div class={inviteShellClass} data-slot="invite-shell">
-        <Card className={inviteCardClass}>
+        <Card class={inviteCardClass}>
           <div class={ui.row}>
             <Icon name="alert" size={20} />
             <h1>{missing ? t.t("invitation.landing.notFound") : t.t("common.state.error")}</h1>
@@ -240,7 +240,7 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
   if (model.acceptedWorkspace !== null) {
     return (
       <div class={inviteShellClass} data-slot="invite-shell">
-        <Card className={inviteCardClass}>
+        <Card class={inviteCardClass}>
           <Banner
             text={local(ctx.locale, "joinedNotice", { workspace: model.acceptedWorkspace.name })}
             tone="info"
@@ -269,7 +269,7 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
 
   return (
     <div class={inviteShellClass} data-slot="invite-shell">
-      <Card className={inviteCardClass}>
+      <Card class={inviteCardClass}>
         <div class={ui.spread}>
           <h1>{t.t("invitation.landing.title", { workspace: peek.workspaceName })}</h1>
           <Badge label={statusLabel} tone={statusBadgeTone} />

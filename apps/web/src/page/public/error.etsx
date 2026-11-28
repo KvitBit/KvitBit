@@ -196,7 +196,7 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
 
   return (
     <div class="grid flex-1 place-items-center px-4 pt-10 pb-16">
-      <Card data-error-kind={model.kind} className="flex w-[min(520px,100%)] flex-col gap-3.5 p-7">
+      <Card data-error-kind={model.kind} class="flex w-[min(520px,100%)] flex-col gap-3.5 p-7">
         <div class={ui.row}>
           <Icon name="alert" size={20} />
           <span class="font-mono text-[0.75rem] uppercase tracking-[0.08em] text-on-surface-variant">

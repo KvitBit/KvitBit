@@ -78,7 +78,7 @@ export interface ButtonOptions<M> {
   readonly icon?: Markup<M>;
   readonly ariaLabel?: string;
   readonly testId?: string;
-  readonly className?: string;
+  readonly class?: string;
 }
 
 export const Button = <M,>(_h: Html.H<M>, o: ButtonOptions<M>): Markup<M> => {
@@ -93,7 +93,7 @@ export const Button = <M,>(_h: Html.H<M>, o: ButtonOptions<M>): Markup<M> => {
       <button
         class={cn(
           buttonVariants({ variant, size: o.small === true ? "small" : "default" }),
-          o.className,
+          o.class,
         )}
         data-variant={variant}
         type={o.type ?? "button"}
@@ -117,7 +117,7 @@ export const LinkButton = <M,>(
     readonly href: string;
     readonly variant?: ButtonVariant;
     readonly small?: boolean;
-    readonly className?: string;
+    readonly class?: string;
   },
 ): Markup<M> => {
   const variant = o.variant ?? "secondary";
@@ -129,7 +129,7 @@ export const LinkButton = <M,>(
             variant,
             size: o.small === true ? "small" : "default",
           }),
-          o.className,
+          o.class,
         )}
         data-variant={variant}
         href={o.href}
@@ -309,7 +309,7 @@ interface SelectOptions<M, Options extends ReadonlyArray<SelectEntry>> {
   readonly searchable?: boolean;
   readonly searchPlaceholder?: string;
   readonly emptyText?: string;
-  readonly className?: string;
+  readonly class?: string;
 }
 
 // @ui-sdk/web/select treats value="" as absent; encode empty-string options with a stable sentinel.
@@ -351,7 +351,7 @@ export const Select = <M, const Options extends ReadonlyArray<SelectEntry>>(
 
   return (
     <UiSelect
-      class={cn("block min-w-0", o.compact === true ? "w-auto" : "w-full", o.className)}
+      class={cn("block min-w-0", o.compact === true ? "w-auto" : "w-full", o.class)}
       data-slot="select"
       id={o.id}
       name={o.id}
@@ -464,16 +464,16 @@ export const Card = <M,>(
   _h: Html.H<M>,
   {
     flat = false,
-    className,
+    class: cardClass,
     ...data
   }: {
     readonly flat?: boolean | undefined;
-    readonly className?: string | undefined;
+    readonly class?: string | undefined;
     readonly [name: `data-${string}`]: string | undefined;
   },
   ...children: ReadonlyArray<View.Input<M>>
 ): Markup<M> => (
-  <section class={cn(cardVariants({ flat }), className)} data-slot="card" {...data}>
+  <section class={cn(cardVariants({ flat }), cardClass)} data-slot="card" {...data}>
     {children.flat()}
   </section>
 );
@@ -754,7 +754,7 @@ interface SegmentedOptions<M, Items extends ReadonlyArray<SegmentChoice>> {
   readonly onSelect: (id: NoInfer<Items[number]["id"]>) => M;
   readonly fill?: boolean;
   readonly sizing?: "equal" | "auto";
-  readonly className?: string;
+  readonly class?: string;
 }
 
 export const Segmented = <M, const Items extends ReadonlyArray<SegmentChoice>>(
@@ -765,7 +765,7 @@ export const Segmented = <M, const Items extends ReadonlyArray<SegmentChoice>>(
     class={cn(
       "relative isolate inline-flex max-w-full overflow-hidden rounded-control border border-outline-variant bg-surface-container-lowest",
       o.fill === true && "w-full",
-      o.className,
+      o.class,
     )}
     aria-label={o.label}
     value={o.selected}
@@ -826,14 +826,14 @@ export const SearchInput = <M,>(
     readonly onInput: (value: string) => M;
     readonly name?: string;
     readonly ariaLabel?: string;
-    readonly className?: string;
+    readonly class?: string;
     readonly inputClassName?: string;
   },
 ): Markup<M> => (
   <UiInput
     use={(builder) =>
       builder
-        .class(cn("block w-full", o.className))
+        .class(cn("block w-full", o.class))
         .value(o.value)
         .on("valuechange", ({ value }) => o.onInput(value))
     }

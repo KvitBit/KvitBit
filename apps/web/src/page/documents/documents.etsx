@@ -474,7 +474,7 @@ const renderFilters = (
             id="docs-status"
             label={txt(locale, "statusLabel")}
             value={q.status ?? ""}
-            className="w-auto min-w-[150px]"
+            class="w-auto min-w-[150px]"
             onChange={(value) => Message.SelectedStatus({ value })}
             options={[
               { value: "", label: txt(locale, "allStatuses") },
@@ -496,7 +496,7 @@ const renderFilters = (
             id="docs-settlement"
             label={txt(locale, "settlementLabel")}
             value={q.settlement ?? ""}
-            className="w-auto min-w-[150px]"
+            class="w-auto min-w-[150px]"
             onChange={(value) => Message.SelectedSettlement({ value })}
             options={[
               { value: "", label: txt(locale, "allSettlements") },
