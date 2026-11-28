@@ -2,6 +2,15 @@
   "$schema": "https://turborepo.com/schema.json",
   "extends": ["//"],
   "tasks": {
+    "lint": {
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_ROOT$/scripts/biome-etsx.mjs",
+        "$TURBO_ROOT$/scripts/check-import-cycles.mjs",
+        "$TURBO_ROOT$/packages/effect-ui-jsx/**",
+        "!$TURBO_ROOT$/packages/effect-ui-jsx/*.tsbuildinfo"
+      ]
+    },
     "build": {
       "dependsOn": ["^transit", "^build"],
       "env": ["VITE_*"],
@@ -39,7 +48,7 @@
         "src/app/api.ts",
         "src/app/browser.ts",
         "src/app/commands.ts",
-        "src/page/public/_altcha*.ts",
+        "src/page/public/_altcha*.{ts,etsx}",
         "src/runtime/altcha.worker.ts",
         "test/public/altcha.test.ts",
         "test/public/wire.ts",

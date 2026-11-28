@@ -838,8 +838,16 @@ const domMutators = new Set([
 const browserGlobals = new Set(["document", "window", "localStorage", "sessionStorage"]);
 const effectFactories = new Set(["sync", "promise", "tryPromise", "gen", "suspend"]);
 
+const jsxSourceExtension = /\.e?tsx$/;
+
 const sourceViolations = (filename: string, code: string, page: boolean): ReadonlyArray<string> => {
-  const file = ts.createSourceFile(filename, code, ts.ScriptTarget.Latest, true);
+  const file = ts.createSourceFile(
+    filename,
+    code,
+    ts.ScriptTarget.Latest,
+    true,
+    jsxSourceExtension.test(filename) ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
+  );
   const violations: string[] = [];
   const record = (node: ts.Node, reason: string) => {
     const { line } = file.getLineAndCharacterOfPosition(node.getStart(file));
@@ -926,10 +934,17 @@ describe("static architecture invariants", () => {
     ]);
   });
 
+  test("scans JSX expressions in .etsx files", () => {
+    const source = 'const view = () => <div>{import("react/dom")}</div>;';
+    expect(sourceViolations("fixture.etsx", source, true)).toEqual([
+      "fixture.etsx:1 imports react/dom",
+    ]);
+  });
+
   test("web source and tests use the Effect UI runtime and page effects own DOM access", async () => {
     const webRoot = resolve(WEB_SRC, "..");
     const files = Arr.flatMap(["src", "test", "e2e"], (dir) =>
-      Arr.flatMap([".ts", ".tsx"], (ext) => walkFiles(join(webRoot, dir), ext)),
+      Arr.flatMap([".ts", ".tsx", ".etsx"], (ext) => walkFiles(join(webRoot, dir), ext)),
     );
     const violations = await Effect.forEach(
       files,

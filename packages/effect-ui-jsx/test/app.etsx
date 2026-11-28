@@ -1,0 +1,205 @@
+import { Command, Component, Mount, UiSchema } from "@effect/ui";
+import { Html } from "@effect/ui/html";
+import { reflectCustomAttributes } from "@kvitbit/effect-ui-jsx/runtime";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import { Badge, Card, LabeledButton } from "./kit";
+
+// 1. Effect service + Command.Service (to prove `R` propagates through JSX)
+export class Analytics extends Context.Service<
+  Analytics,
+  { readonly track: (event: string) => Effect.Effect<void> }
+>()("@kvitbit/effect-ui-jsx/test/app/Analytics") {}
+
+const LikeMessage = UiSchema.TaggedEnum({
+  ClickedLike: {},
+  CompletedTrack: {},
+});
+
+const LikeEvents = UiSchema.TaggedEnum({
+  Liked: { count: Schema.Finite },
+});
+
+export class TrackLike extends Command.Service<TrackLike>()(
+  "@kvitbit/effect-ui-jsx/test/app/TrackLike",
+  {
+    args: { label: Schema.String },
+    success: Schema.suspend(() => LikeMessage),
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const analytics = yield* Analytics;
+      return ({ label }) =>
+        analytics.track(`like:${label}`).pipe(Effect.as(LikeMessage.CompletedTrack()));
+    }),
+  );
+}
+
+// 2. Custom element (same pattern as apps/web/src/ui/sdk.ts)
+export const UiButton = Html.customElement({
+  tag: "ui-button",
+  properties: {
+    disabled: Schema.Boolean,
+  },
+  events: {
+    action: Schema.Struct({}),
+  },
+});
+
+const UiSeparator = reflectCustomAttributes({
+  binding: Html.customElement({
+    tag: "ui-separator",
+    properties: {
+      orientation: Schema.Literals(["horizontal", "vertical"]),
+      decorative: Schema.Boolean,
+    },
+  }),
+  attributes: { orientation: "orientation", decorative: "decorative" },
+});
+
+const MountLike = Mount.make("MountLike", { args: {} }, (_node: HTMLElement) =>
+  Effect.as(Analytics, Component.noop),
+);
+
+// 3. Child component with required `TrackLike` service + `UiButton` custom element
+// @effect-diagnostics-next-line missingPipeableSignature:off
+export const LikeButton = Html.component({
+  name: "LikeButton",
+  props: Schema.Struct({ label: Schema.String }),
+  model: Schema.Struct({ likes: Schema.Finite }),
+  message: LikeMessage,
+  events: LikeEvents,
+}).make({
+  init: () => ({ likes: 0 }),
+  update: {
+    ClickedLike: ($) => {
+      const next = $.model.likes + 1;
+      return $.set({ likes: next })
+        .emit(LikeEvents.Liked({ count: next }))
+        .run(TrackLike.make({ label: $.props.label }));
+    },
+    CompletedTrack: ($) => $.model,
+  },
+  view: (h, model) => (
+    <UiButton disabled={false} onAction={LikeMessage.ClickedLike()} onMount={MountLike()}>
+      <button
+        class={["btn", model.likes > 0 && "btn-liked"]}
+        type="button"
+        onClick={LikeMessage.ClickedLike()}
+      >
+        {`${h.props.label} (${model.likes})`}
+      </button>
+    </UiButton>
+  ),
+});
+
+// 4. Shared-state Provider + Reader (to prove `reads`/`shares` nesting survives JSX)
+const CartMessage = UiSchema.TaggedEnum({
+  RequestedAdd: {},
+});
+
+// @effect-diagnostics-next-line missingPipeableSignature:off
+export const CartProvider = Html.component({
+  name: "CartProvider",
+  model: Schema.Struct({ items: Schema.Finite }),
+  message: CartMessage,
+  shares: {
+    value: ({ model }) => ({ items: model.items }),
+    receives: ["RequestedAdd"],
+  },
+}).make({
+  init: () => ({ items: 2 }),
+  update: {
+    RequestedAdd: ($) => $.evolve({ items: $.model.items + 1 }),
+  },
+});
+
+// @effect-diagnostics-next-line missingPipeableSignature:off
+export const CartBadge = Html.component({
+  name: "CartBadge",
+  model: Schema.Null,
+  message: Schema.Never,
+  reads: { cart: CartProvider },
+}).make({
+  init: () => null,
+  update: ($) => $.model,
+  view: (h) => <span data-testid="cart-badge">{`Cart: ${h.reads.cart.items}`}</span>,
+});
+
+// 5. Parent Page combining lowercase HTML, custom elements, child component, provider, and fragment
+const PageMessage = UiSchema.TaggedEnum({
+  UpdatedFilter: { value: Schema.String },
+  NotedLike: { count: Schema.Finite },
+});
+
+export const filterRef = Html.ref("filter", "input");
+export const MountFilter = Mount.make("MountFilter", { args: {} }, (_node: HTMLInputElement) =>
+  Effect.flatMap(Analytics, (analytics) => analytics.track("mount:filter")).pipe(
+    Effect.as(Component.noop),
+  ),
+);
+
+const heading = <Msg,>(title: string, _h: Html.H<Msg>) => <h1>{title}</h1>;
+
+// @effect-diagnostics-next-line missingPipeableSignature:off
+export const Page = Html.component({
+  name: "Page",
+  model: Schema.Struct({ filter: Schema.String, lastLikeCount: Schema.Finite }),
+  message: PageMessage,
+}).make({
+  init: () => ({ filter: "", lastLikeCount: 0 }),
+  update: {
+    UpdatedFilter: ($, { value }) => $.evolve({ filter: value }),
+    NotedLike: ($, { count }) => $.evolve({ lastLikeCount: count }),
+  },
+  view: (h, model) => {
+    const favorite = (
+      <>
+        <LikeButton
+          label="Star"
+          onEmit={{ Liked: ({ count }) => PageMessage.NotedLike({ count }) }}
+        />
+        <Badge label="Favorite item" tone="strong" />
+      </>
+    );
+    return (
+      <main class="page bg-emerald-700 gap-3.5">
+        {heading("Effect UI + TS 7.1 Content Mapper", h)}
+        <input
+          type="text"
+          placeholder="Filter"
+          value={model.filter}
+          onMount={MountFilter()}
+          ref={filterRef}
+          onInput={(e) => PageMessage.UpdatedFilter({ value: e.value })}
+        />
+        <Card title="Favorites">{favorite}</Card>
+        <UiSeparator orientation="vertical" decorative aria-hidden />
+        <UiSeparator orientation="horizontal" decorative={false} aria-hidden={false} />
+        <LabeledButton label="Clear filter" onClick={PageMessage.UpdatedFilter({ value: "" })} />
+        <CartProvider>
+          {() => (
+            <aside>
+              <CartBadge />
+            </aside>
+          )}
+        </CartProvider>
+        <p data-testid="summary">{`Filter=${model.filter} Likes=${model.lastLikeCount}`}</p>
+      </main>
+    );
+  },
+});
+
+// Compile-time check: Page's requirements include TrackLike and Analytics, and CartProvider's share was satisfied.
+type PageReq = typeof Page extends {
+  readonly [Component.TypeId]: { readonly _R: (_: never) => infer R };
+}
+  ? R
+  : never;
+export const _assertPageRequirements: [PageReq] extends [TrackLike | Analytics]
+  ? [TrackLike | Analytics] extends [PageReq]
+    ? true
+    : never
+  : never = true;

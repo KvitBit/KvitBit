@@ -3,7 +3,7 @@
   "remoteCache": {
     "enabled": true
   },
-  "globalDependencies": ["tsconfig.base.json", "tsconfig.effect.json"],
+  "globalDependencies": ["tsconfig.base.json", "tsconfig.effect.json", "bunfig.toml"],
   "globalEnv": ["NODE_ENV"],
   "tasks": {
     "transit": {
@@ -64,6 +64,7 @@
         "biome.jsonc",
         "package.json",
         "tsconfig.base.json",
+        "tsconfig.effect.json",
         "turbo.json",
         "formal/**",
         "!formal/.cache/**",
@@ -72,7 +73,7 @@
         "!scripts/**/*.tsbuildinfo",
         "!**/*.md",
         "lint/**",
-        "knip.jsonc"
+        "knip.ts"
       ],
       "outputs": []
     },
@@ -362,10 +363,12 @@
     "//#test:static-checks": {
       "inputs": [
         "scripts/check-changed*.ts",
+        "scripts/biome-etsx.mjs",
+        "scripts/check-import-cycles.mjs",
         "package.json",
         "bun.lock",
         "biome.jsonc",
-        "knip.jsonc",
+        "knip.ts",
         "lint/**",
         ".githooks/**"
       ],

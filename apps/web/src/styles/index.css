@@ -1,6 +1,7 @@
 @layer ui-sdk;
 @import "tailwindcss";
 @import "./fonts.css";
+@source "../**/*.etsx";
 
 /*
  * Semantic Tailwind v4 tokens bound directly to Kvitbit's runtime Material 3 + Elegant/Cozy

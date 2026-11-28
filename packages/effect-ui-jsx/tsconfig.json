@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.effect.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["bun", "vite/client"],
+    "allowJs": true
+  },
+  "contentMappers": [
+    {
+      "package": "@kvitbit/effect-ui-jsx",
+      "extensions": [".etsx"]
+    }
+  ],
+  "include": ["*.mjs", "src/**/*.ts", "test/**/*.ts", "test/**/*.etsx"],
+  "exclude": ["test/fixtures"]
+}

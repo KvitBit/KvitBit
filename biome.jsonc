@@ -153,6 +153,8 @@
         "{apps,packages,infra}/*/src/**",
         "apps/mobile/app/**",
         "src/**",
+        // The generated JSX calls are synchronous and reject invalid JavaScript callers.
+        "!packages/effect-ui-jsx/src/runtime.ts",
         "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
         "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
         "!packages/brand/src/{mark,pattern,svg}.ts"

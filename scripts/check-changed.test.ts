@@ -132,6 +132,7 @@ test("the plan checks surviving files and includes deleted code in Knip, Turbo, 
       "--",
       "packages/domain/src/new.ts",
     ],
+    ["run", "check:cycles"],
     ["run", "knip:check"],
     [
       "run",
@@ -253,4 +254,30 @@ test("rule and tool configuration changes run the lint fixtures, including delet
     cwd: ".",
   });
   expect(plan).not.toContainEqual({ name: "Lint rule fixtures", args: ["run", "test:lint-rules"] });
+});
+
+test("routes changed .etsx files through the mirror and selects nearby tests", () => {
+  const source = "apps/web/src/card.etsx";
+  const deleted = "apps/web/src/old-card.etsx";
+  const nearby = "apps/web/test/card.test.ts";
+  const files = [source, deleted];
+  const tests = selectTests({ changed: files, candidates: [nearby] });
+  expect(tests).toEqual([nearby]);
+  const plan = planChecks({
+    files,
+    present: [source],
+    tests,
+    covered: new Set(),
+    workspaces: [{ name: "@kvitbit/web", path: "apps/web" }],
+  });
+  expect(plan).toContainEqual({
+    name: "Biome .etsx format",
+    args: ["scripts/biome-etsx.mjs", "format", source],
+  });
+  expect(plan).toContainEqual({
+    name: "Biome .etsx lint",
+    args: ["scripts/biome-etsx.mjs", "check", source],
+  });
+  expect(plan).toContainEqual({ name: "Import cycles", args: ["run", "check:cycles"] });
+  expect(plan).toContainEqual({ name: "Knip", args: ["run", "knip:check"] });
 });

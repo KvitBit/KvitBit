@@ -1,0 +1,146 @@
+import { Mount, UiSchema } from "@effect/ui";
+import { Html, HtmlServer } from "@effect/ui/html";
+import { reflectCustomAttributes } from "@kvitbit/effect-ui-jsx/runtime";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import {
+  CartBadge,
+  CartProvider,
+  filterRef,
+  LikeButton,
+  MountFilter,
+  Page,
+  UiButton,
+} from "../app.etsx";
+import { Card, LabeledButton } from "../kit";
+
+const Msg = UiSchema.TaggedEnum({
+  ClickedOk: {},
+  Typed: { value: Schema.String },
+});
+
+const ForeignMsg = UiSchema.TaggedEnum({
+  WrongOne: {},
+});
+
+const ForeignMount = Mount.make("ForeignMount", { args: {} }, () =>
+  Effect.succeed(ForeignMsg.WrongOne()),
+);
+
+// @effect-diagnostics-next-line missingPipeableSignature:off
+export const BadView = Html.component({
+  name: "BadView",
+  model: Schema.Null,
+  message: Msg,
+}).make({
+  init: () => null,
+  update: ($) => $.model,
+  view: (_h) => {
+    return (
+      <div>
+        {/* ERR_WRONG_MSG: lowercase button rejects foreign message */}
+        <button type="button" onClick={ForeignMsg.WrongOne()}>
+          wrong msg
+        </button>
+
+        {/* ERR_BAD_PAYLOAD: input payload is typed as InputPayload */}
+        <input onInput={(e) => Msg.Typed({ value: e.notAField })} />
+
+        {/* biome-ignore lint/correctness/noVoidElementsWithChildren: Intentional TypeScript diagnostic. ERR_VOID_CHILDREN */}
+        <input>cannot have children</input>
+
+        {/* ERR_MISSING_PROP: child component requires label */}
+        <LikeButton />
+
+        {/* ERR_CHILD_ONEMIT: child onEmit rejects foreign message */}
+        <LikeButton label="ok" onEmit={{ Liked: () => ForeignMsg.WrongOne() }} />
+
+        {/* ERR_CUSTOM_EL_PROP: UiButton disabled expects boolean */}
+        <UiButton disabled="yes">bad prop</UiButton>
+
+        {/* ERR_CUSTOM_EL_MSG: UiButton onAction rejects foreign message */}
+        <UiButton onAction={ForeignMsg.WrongOne()}>bad action</UiButton>
+
+        {/* ERR_PLAIN_PROP */}
+        <Card title={42} />
+
+        {/* ERR_PLAIN_MSG */}
+        <LabeledButton label="wrong" onClick={ForeignMsg.WrongOne()} />
+
+        {/* ERR_MOUNT_NODE */}
+        <button type="button" onMount={MountFilter()} />
+
+        {/* ERR_CUSTOM_MOUNT_NODE */}
+        <UiButton onMount={MountFilter()} />
+
+        {/* ERR_MOUNT_MSG */}
+        <input onMount={ForeignMount()} />
+
+        {/* ERR_REF_NODE */}
+        <button type="button" ref={filterRef} />
+      </div>
+    );
+  },
+});
+
+// ERR_UNPROVIDED_PROVIDER: CartBadge placed OUTSIDE CartProvider keeps its shared requirement
+// @effect-diagnostics-next-line missingPipeableSignature:off
+export const MisplacedBadge = Html.component({
+  name: "MisplacedBadge",
+  model: Schema.Null,
+  message: Schema.Never,
+}).make({
+  init: () => null,
+  update: ($) => $.model,
+  view: (_h) => (
+    <main>
+      <CartBadge />
+      <CartProvider>{() => <p>empty</p>}</CartProvider>
+    </main>
+  ),
+});
+
+// ERR_MISSING_SERVICE_R: Page requires TrackLike, so Effect.runPromise rejects it without providing TrackLike
+export const missingService = () => Effect.runPromise(HtmlServer.renderToHtml(Page, {}));
+
+// ERR_MISPLACED_READER_R: MisplacedBadge still requires CartProvider's shared context
+export const misplacedReader = () => Effect.runPromise(HtmlServer.renderToHtml(MisplacedBadge, {}));
+
+// @effect-diagnostics-next-line missingPipeableSignature:off
+export const MountOnly = Html.component({
+  name: "MountOnly",
+  model: Schema.Null,
+  message: Schema.Never,
+}).make({
+  init: () => null,
+  update: ($) => $.model,
+  view: (_h) => <input onMount={MountFilter()} />,
+});
+
+// ERR_MISSING_MOUNT_R
+export const missingMount = () => Effect.runPromise(HtmlServer.renderToHtml(MountOnly, {}));
+
+// ERR_UNRESOLVED_ETSX_IMPORT
+export type MissingModule = import("./missing.etsx").Missing;
+
+// @effect-diagnostics-next-line missingPipeableSignature:off
+export const ViaUse = Html.component({
+  name: "ViaUse",
+  model: Schema.Null,
+  message: Schema.Never,
+}).make({
+  init: () => null,
+  update: ($) => $.model,
+  view: (_h) => <input use={(builder) => builder.onMount(MountFilter())} />,
+});
+
+// ERR_MISSING_USE_R
+export const missingUse = () => Effect.runPromise(HtmlServer.renderToHtml(ViaUse, {}));
+
+export const invalidReflection = reflectCustomAttributes({
+  binding: UiButton,
+  attributes: {
+    // ERR_UNDECLARED_REFLECTION
+    missing: "missing",
+  },
+});

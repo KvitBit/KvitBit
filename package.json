@@ -9,10 +9,10 @@
     "infra/*"
   ],
   "scripts": {
-    "lint": "turbo run lint //#lint:root",
-    "lint:root": "biome check --error-on-warnings biome.jsonc knip.jsonc package.json tsconfig.base.json tsconfig.effect.json turbo.json formal scripts lint",
-    "format": "biome format --write .",
-    "format:check": "biome format .",
+    "lint": "turbo run lint //#lint:root && bun run check:cycles",
+    "lint:root": "biome check --error-on-warnings biome.jsonc knip.ts package.json tsconfig.base.json tsconfig.effect.json turbo.json formal scripts lint && bun scripts/biome-etsx.mjs check formal scripts lint",
+    "format": "biome format --write . && bun scripts/biome-etsx.mjs format --write .",
+    "format:check": "biome format . && bun scripts/biome-etsx.mjs format .",
     "typecheck": "turbo run typecheck //#typecheck:formal //#typecheck:scripts",
     "typecheck:formal": "effect-tsgo tsc -p formal/tsconfig.json",
     "verify:formal": "bun formal/run-formal.ts",
@@ -52,13 +52,17 @@
     "knip:check:exports": "bun --bun knip --exports",
     "knip:check": "bun run --parallel --no-exit-on-error knip:check:files knip:check:exports",
     "prepare": "if [ -f .githooks/install.sh ]; then sh .githooks/install.sh; fi",
-    "test:static-checks": "bun test scripts/check-changed.test.ts"
+    "test:static-checks": "bun test scripts/check-changed.test.ts",
+    "check:cycles": "bun scripts/check-import-cycles.mjs apps packages infra formal scripts lint"
   },
   "devDependencies": {
+    "@babel/parser": "7.29.15",
+    "@babel/types": "7.29.15",
     "@biomejs/biome": "2.6.8",
     "@effect/language-service": "0.87.5",
     "@effect/platform-bun": "4.1.4",
     "@effect/tsgo": "0.73.7",
+    "@kvitbit/effect-ui-jsx": "workspace:*",
     "@types/bun": "1.4.5",
     "effect": "4.1.4",
     "knip": "6.48.0",

@@ -1,0 +1,20 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "lint": {
+      "inputs": ["$TURBO_EXTENDS$", "$TURBO_ROOT$/scripts/biome-etsx.mjs"]
+    },
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "!**/*.md",
+        "$TURBO_ROOT$/biome.jsonc",
+        "$TURBO_ROOT$/lint/**",
+        "$TURBO_ROOT$/knip.ts",
+        "$TURBO_ROOT$/scripts/biome-etsx.mjs",
+        "$TURBO_ROOT$/scripts/check-import-cycles.mjs"
+      ]
+    }
+  }
+}

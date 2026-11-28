@@ -17,6 +17,7 @@ COPY packages/brand/package.json ./packages/brand/package.json
 COPY packages/core/package.json ./packages/core/package.json
 COPY packages/db/package.json ./packages/db/package.json
 COPY packages/domain/package.json ./packages/domain/package.json
+COPY packages/effect-ui-jsx/package.json ./packages/effect-ui-jsx/package.json
 COPY packages/ui-port/package.json ./packages/ui-port/package.json
 COPY apps/mobile/package.json ./apps/mobile/package.json
 COPY apps/server/package.json ./apps/server/package.json
@@ -53,6 +54,7 @@ COPY packages/brand/package.json ./packages/brand/package.json
 COPY packages/core/package.json ./packages/core/package.json
 COPY packages/db/package.json ./packages/db/package.json
 COPY packages/domain/package.json ./packages/domain/package.json
+COPY packages/effect-ui-jsx/package.json ./packages/effect-ui-jsx/package.json
 COPY packages/ui-port/package.json ./packages/ui-port/package.json
 COPY apps/mobile/package.json ./apps/mobile/package.json
 COPY apps/server/package.json ./apps/server/package.json
