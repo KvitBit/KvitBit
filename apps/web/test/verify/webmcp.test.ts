@@ -143,6 +143,8 @@ test("returns direct JSON from public tools and restricts navigation to public p
     const navigate = context.active.get("kvitbit_navigate");
     if (navigate === undefined) throw new Error("Missing navigation tool");
     expect(await navigate.execute({ path: "/docs/mcp" })).toEqual({ path: "/docs/mcp" });
+    expect(navigate.inputSchema).toMatchObject({ additionalProperties: false });
+    await expect(navigate.execute({ path: "/docs/mcp", tab: "overview" })).rejects.toBeDefined();
     await expect(navigate.execute({ path: "//external.invalid" })).rejects.toBeDefined();
     expect(navigations).toEqual(["/docs/mcp"]);
   } finally {
@@ -239,6 +241,7 @@ test("calls the typed workspace API and only saves an invoice draft before openi
     ).toMatchObject({ report: "expenses" });
     const create = context.active.get("kvitbit_create_invoice_draft");
     if (create === undefined) throw new Error("Missing invoice draft tool");
+    expect(create.inputSchema).toMatchObject({ additionalProperties: false });
     expect(create.annotations).toMatchObject({ readOnlyHint: false, consequentialHint: true });
     const args = {
       contact: demoId(201),

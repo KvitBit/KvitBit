@@ -1,4 +1,3 @@
-import { toolJsonSchema } from "@kvitbit/api-contract";
 import type { Api } from "@kvitbit/ui-port";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -40,12 +39,14 @@ export const registerTool = <Input, Failure>({
           Effect.tryPromise({
             try: () => {
               const codec = Schema.toCodecJson(definition.input);
-              const decode = Schema.decodeUnknownEffect(codec, { onExcessProperty: "error" });
+              const schemaOptions = { onExcessProperty: "error" } as const;
+              const decode = Schema.decodeUnknownEffect(codec, schemaOptions);
+              const { schema, definitions } = Schema.toJsonSchemaDocument(codec, schemaOptions);
               return context.registerTool(
                 {
                   name: definition.name,
                   description: definition.description,
-                  inputSchema: toolJsonSchema(codec),
+                  inputSchema: { ...schema, $defs: definitions },
                   annotations: definition.annotations,
                   execute: (input, options) => {
                     const signal =

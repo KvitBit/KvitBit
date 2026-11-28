@@ -1020,4 +1020,14 @@ if (!("Bun" in globalThis)) {
     await expect(root).toHaveAttribute("data-webmcp-tools", mcpPageContextPattern);
     await expect(root).not.toHaveAttribute("data-webmcp-tools", mcpDraftToolPattern);
   });
+  test("opens a documentation resource from the server", async ({ page }) => {
+    await page.route("**/llms.txt", (route) =>
+      route.fulfill({ contentType: "text/markdown", body: "# Kvitbit discovery" }),
+    );
+    await page.goto("/docs/mcp");
+    const response = page.waitForResponse("**/llms.txt");
+    await page.getByRole("link", { name: "llms.txt", exact: true }).click();
+    expect((await response).ok()).toBe(true);
+    await expect(page.getByText("# Kvitbit discovery")).toBeVisible();
+  });
 }

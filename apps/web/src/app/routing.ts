@@ -162,7 +162,8 @@ const webRoutes = UiRoute.union({
 // leaves requests for the other app and the API to the browser.
 const resolveWeb = (path: string) => {
   const pathname = Str.split(path, searchOrFragment)[0];
-  if (reservedBrowserPath.test(pathname)) return Option.none();
+  if (reservedBrowserPath.test(pathname) || standaloneDiscoveryPath.test(pathname))
+    return Option.none();
   const match = webRoutes.resolve(path);
   if (
     pdfPath.test(pathname) &&
@@ -182,5 +183,7 @@ export const BrowserRoutes = {
 };
 
 const searchOrFragment = /[?#]/;
-const reservedBrowserPath = /^\/(?:app|api|assets|fonts)(?:\/|$)/;
+const reservedBrowserPath = /^\/(?:app|api|assets|fonts|mcp|\.well-known)(?:\/|$)/;
+const standaloneDiscoveryPath =
+  /^\/(?:llms(?:-full)?\.txt|robots\.txt|sitemap\.xml|(?:index|android|docs\/mcp|legal\/(?:privacy|terms))\.md)$/;
 const pdfPath = /\.pdf$/i;
