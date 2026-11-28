@@ -28,6 +28,30 @@ const positive = (deducted: ReadonlyArray<VatBucket>): ReadonlyArray<VatBucket> 
     vatCzk: b.vatCzk === null ? null : neg(b.vatCzk),
   }));
 
+// Keep buckets with a CZK residual even after their document-currency amounts close.
+const hasBalance = (bucket: VatBucket) =>
+  !(
+    BigDecimal.isZero(bucket.base) &&
+    BigDecimal.isZero(bucket.vat) &&
+    BigDecimal.isZero(bucket.gross) &&
+    (bucket.vatCzk === null || BigDecimal.isZero(bucket.vatCzk))
+  );
+
+const fullSupply = (
+  row: Pick<DocumentRecord, "totals" | "currency">,
+  deducted: ReadonlyArray<VatBucket>,
+) => {
+  const buckets = EffectArray.filter(
+    mergeBuckets(row.totals.buckets, positive(deducted)),
+    hasBalance,
+  );
+  // Keep the whole-unit adjustment without rounding the full supply again.
+  return withRounding(
+    VatMath.fromBuckets(buckets, row.currency, "none"),
+    row.totals.roundingAdjustment.amount,
+  );
+};
+
 /**
  * `advanceDeductions`: the buckets deducted from Payment Tax Documents as positive amounts for
  * a Final Invoice (negative for a Credit Note reversing one), `[]` otherwise. Only those were taxed on their PTDs; a deduction of Proforma cash no PTD covers
@@ -80,27 +104,6 @@ export const reportFigures: {
         }),
       ),
     );
-    // The stored whole-unit adjustment is kept as is (never rounded a second time).
-    const full = withRounding(
-      VatMath.fromBuckets(
-        // A bucket closed in the document currency can keep a CZK residual (a closing Credit
-        // Note's exact CZK VAT against the deductions at its fixing): it stays, so the VAT report
-        // and revenue close exactly.
-        EffectArray.filter(
-          mergeBuckets(row.totals.buckets, positive(deducted)),
-          (b) =>
-            !(
-              BigDecimal.isZero(b.base) &&
-              BigDecimal.isZero(b.vat) &&
-              BigDecimal.isZero(b.gross) &&
-              (b.vatCzk === null || BigDecimal.isZero(b.vatCzk))
-            ),
-        ),
-        row.currency,
-        "none",
-      ),
-      row.totals.roundingAdjustment.amount,
-    );
-    return { totals: full, advanceDeductions };
+    return { totals: fullSupply(row, deducted), advanceDeductions };
   },
 );
