@@ -43,6 +43,7 @@ import { DocumentsRepo } from "./repo";
 import { insertNumbered, now } from "./support";
 
 const neg = (v: BigDecimal.BigDecimal) => v.pipe(BigDecimal.negate, BigDecimal.normalize);
+const negateIfPresent = (v: BigDecimal.BigDecimal | null) => (v === null ? null : neg(v));
 const isZero = (v: BigDecimal.BigDecimal) => BigDecimal.isZero(v);
 
 /** A Credit Note line before it gets its id (the original's treatment and rate, resolved). */
@@ -292,6 +293,54 @@ export const withRounding: {
   }),
 );
 
+const remainderLines = (
+  original: DocumentRecord,
+  deductions: ReadonlyArray<LineRecord>,
+  deducted: ReadonlyArray<VatBucket>,
+  remaining: ReadonlyArray<VatBucket>,
+): ReadonlyArray<CreditLine> => {
+  // Supply lines carry document-currency amounts only. The totals close any CZK residual
+  // from the difference between the PTDs' fixings and the Final Invoice's own fixing (D8).
+  const left = EffectArray.filter(
+    deducted.length === 0
+      ? remaining
+      : mergeBuckets(remaining, EffectArray.map(deducted, negateBucket)),
+    (b) => !(isZero(b.base) && isZero(b.vat) && isZero(b.gross)),
+  );
+  const label = original.language === "cs" ? "Oprava" : "Correction of";
+  const reversed = EffectArray.map(deductions, ({ id: _id, ...l }): CreditLine => {
+    const base = deductionBase(original, l);
+    return {
+      ...l,
+      quantity: BigDecimal.fromBigInt(1n),
+      unitPrice: neg(base),
+      amount: neg(base),
+      deductedVat: negateIfPresent(l.deductedVat),
+      deductedVatCzk: negateIfPresent(l.deductedVatCzk),
+    };
+  });
+  const supply = EffectArray.map(
+    left,
+    (b): CreditLine => ({
+      item: null,
+      description: EffectString.trim(`${label} ${original.number ?? ""}`),
+      quantity: BigDecimal.fromBigInt(-1n),
+      unit: null,
+      unitPrice: b.base,
+      itemPrice: null,
+      vat: b.treatment,
+      itemVat: null,
+      treatment: b.treatment,
+      ratePercent: b.ratePercent,
+      amount: neg(b.base),
+      deducts: null,
+      deductedVat: null,
+      deductedVatCzk: null,
+    }),
+  );
+  return [...supply, ...reversed];
+};
+
 /**
  * The Credit Note for the uncorrected remainder (rule D6). Without earlier Credit Notes it
  * negates every line and the totals exactly (`VatMath.negate`). After partial corrections it
@@ -312,8 +361,8 @@ export const remainderSpec: {
           quantity: neg(l.quantity),
           amount: neg(l.amount),
           // A Final Invoice's deductions are reversed with it (their stored VAT negated).
-          deductedVat: l.deductedVat === null ? null : neg(l.deductedVat),
-          deductedVatCzk: l.deductedVatCzk === null ? null : neg(l.deductedVatCzk),
+          deductedVat: negateIfPresent(l.deductedVat),
+          deductedVatCzk: negateIfPresent(l.deductedVatCzk),
         })),
         totals: VatMath.negate(original.totals),
         pricesIncludeVat: original.pricesIncludeVat,
@@ -324,50 +373,8 @@ export const remainderSpec: {
     const deductions = EffectArray.filter(original.lines, (l) => l.deducts !== null);
     const deducted = deductionBucketsOf(original);
     const remaining = remainingBuckets(original, creditNotes);
-    // Supply lines carry document-currency amounts only: a bucket whose base, VAT and gross are
-    // closed gets no line, even with a CZK residual (the deductions' CZK VAT is at the PTDs'
-    // fixings, the Final Invoice's at its own, D8); the totals below close the CZK VAT exactly.
-    const left = EffectArray.filter(
-      deducted.length === 0
-        ? remaining
-        : mergeBuckets(remaining, EffectArray.map(deducted, negateBucket)),
-      (b) => !(isZero(b.base) && isZero(b.vat) && isZero(b.gross)),
-    );
-    const label = original.language === "cs" ? "Oprava" : "Correction of";
-    const reversed = EffectArray.map(deductions, ({ id: _id, ...l }): CreditLine => {
-      const base = deductionBase(original, l);
-      return {
-        ...l,
-        quantity: BigDecimal.fromBigInt(1n),
-        unitPrice: neg(base),
-        amount: neg(base),
-        deductedVat: l.deductedVat === null ? null : neg(l.deductedVat),
-        deductedVatCzk: l.deductedVatCzk === null ? null : neg(l.deductedVatCzk),
-      };
-    });
-    const supply = EffectArray.flatMap(
-      left,
-      (b): ReadonlyArray<CreditLine> => [
-        {
-          item: null,
-          description: EffectString.trim(`${label} ${original.number ?? ""}`),
-          quantity: BigDecimal.fromBigInt(-1n),
-          unit: null,
-          unitPrice: b.base,
-          itemPrice: null,
-          vat: b.treatment,
-          itemVat: null,
-          treatment: b.treatment,
-          ratePercent: b.ratePercent,
-          amount: neg(b.base),
-          deducts: null,
-          deductedVat: null,
-          deductedVatCzk: null,
-        },
-      ],
-    );
     return {
-      lines: [...supply, ...reversed],
+      lines: remainderLines(original, deductions, deducted, remaining),
       totals: withRounding(
         VatMath.negate(
           VatMath.fromBuckets(EffectArray.filter(remaining, isOpenBucket), original.currency),
