@@ -126,146 +126,152 @@ interface LocalFileLocation {
   readonly target: string;
 }
 
+interface LocalStorage {
+  readonly fs: FileSystem.FileSystem;
+  readonly path: Path.Path;
+  readonly resolveRoot: Effect.Effect<string | undefined, MobileStorageUnavailable>;
+}
+
+const checkAncestors = Effect.fn("MobileStorage.checkAncestors")(function* (
+  { fs, path }: LocalStorage,
+  root: string,
+  dirs: ReadonlyArray<string>,
+) {
+  let current = root;
+  for (const dir of dirs) {
+    current = path.join(current, dir);
+    const stats = yield* allowMissing(fs.lstat(current));
+    if (stats === undefined) return false;
+    if (stats.type === "SymbolicLink")
+      return yield* unavailable(new Error(`Symlink rejected at ${current}`));
+    if (stats.type !== "Directory") return false;
+  }
+  return true;
+});
+
+const withRegularFile = Effect.fn("MobileStorage.withRegularFile")(function* <A>(
+  storage: LocalStorage,
+  key: string,
+  use: (
+    file: FileSystem.File,
+    location: LocalFileLocation,
+    size: number,
+  ) => Effect.Effect<A, MobileStorageUnavailable>,
+  reportCloseFailure: boolean,
+) {
+  const notFound = () => MobileStorageNotFound.make({ key });
+  const segments = validateKeySegments(key);
+  if (segments === undefined) return yield* notFound();
+  const root = yield* storage.resolveRoot;
+  if (root === undefined) return yield* notFound();
+  const dirs = Arr.dropRight(segments, 1);
+  if (!(yield* checkAncestors(storage, root, dirs))) return yield* notFound();
+  const target = storage.path.join(root, ...segments);
+  return yield* Effect.acquireUseRelease(
+    Scope.make(),
+    Effect.fnUntraced(function* (scope) {
+      const file = yield* storage.fs.open(target, { noFollow: true }).pipe(
+        Scope.provide(scope),
+        allowMissing,
+        Effect.filterOrFail((opened) => opened !== undefined, notFound),
+      );
+      const stats = yield* file.stat.pipe(Effect.uninterruptible, Effect.mapError(unavailable));
+      if (stats.type !== "File") return;
+      return yield* use(file, { root, dirs, target }, Number(stats.size));
+    }),
+    (scope, exit) => {
+      const close = closeFileScope(scope, exit);
+      return Exit.isSuccess(exit) && (reportCloseFailure || exit.value === undefined)
+        ? close
+        : Effect.ignore(close);
+    },
+  ).pipe(Effect.filterOrFail((result) => result !== undefined, notFound));
+});
+
+const streamFilePath = (storage: LocalStorage, { root, dirs, target }: LocalFileLocation) =>
+  Effect.map(Ref.make(false), (started) =>
+    Stream.unwrap(
+      Effect.gen(function* () {
+        // Each getStream result represents one read of the file.
+        const alreadyStarted = yield* Ref.getAndSet(started, true);
+        if (alreadyStarted) return Stream.empty;
+        if (!(yield* checkAncestors(storage, root, dirs)))
+          return yield* unavailable(new Error(`Missing parent directory for ${target}`));
+        const scope = yield* Effect.acquireRelease(Scope.make(), (fileScope, exit) =>
+          Effect.ignore(closeFileScope(fileScope, exit)),
+        );
+        const file = yield* storage.fs
+          .open(target, { noFollow: true })
+          .pipe(Scope.provide(scope), Effect.mapError(unavailable));
+        return readFileChunks(file);
+      }),
+    ),
+  );
+
+const walk = Effect.fn("MobileStorage.walk")(function* (
+  storage: LocalStorage,
+  dir: string,
+  relPrefix: string,
+  matchPrefix: string,
+  out: Array<string>,
+): Effect.fn.Return<void, MobileStorageUnavailable> {
+  const entries = yield* allowMissing(storage.fs.readDirectoryEntries(dir));
+  if (entries === undefined) return;
+  for (const entry of entries) {
+    const target = storage.path.join(dir, entry.name);
+    if (entry.type === "SymbolicLink")
+      return yield* unavailable(new Error(`Symlink rejected at ${target}`));
+    const rel = relPrefix === "" ? entry.name : `${relPrefix}/${entry.name}`;
+    if (entry.type === "Directory") {
+      yield* walk(storage, target, rel, matchPrefix, out);
+    } else if (entry.type === "File" && Str.startsWith(matchPrefix)(rel)) {
+      out.push(rel);
+    }
+  }
+});
+
+const listLocalFiles = Effect.fn("MobileStorageLocal.list")(function* (
+  storage: LocalStorage,
+  prefix: string,
+) {
+  const segments = validatePrefixSegments(prefix);
+  if (segments === undefined) return [];
+  const root = yield* storage.resolveRoot;
+  if (root === undefined) return [];
+  const dirSegments = Str.endsWith("/")(prefix) ? segments : Arr.dropRight(segments, 1);
+  if (!(yield* checkAncestors(storage, root, dirSegments))) return [];
+  const startDir = storage.path.join(root, ...dirSegments);
+  const keys: Array<string> = [];
+  yield* walk(storage, startDir, Arr.join(dirSegments, "/"), prefix, keys);
+  return Arr.sort(keys, Str.Order);
+});
+
+const readFileText = Effect.fnUntraced(function* (file: FileSystem.File) {
+  // Preserve the BOM the same way a UTF-8 file read does.
+  const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+  const text = yield* readFileChunks(file).pipe(
+    Stream.runFold(
+      () => "",
+      (decoded, chunk) => decoded + decoder.decode(chunk, { stream: true }),
+    ),
+  );
+  return text + decoder.decode();
+});
+
 /** Builds a local-disk `MobileStorage` rooted at `rootDir` with strict symlink/traversal checks. */
 export const makeLocalMobileStorage = Effect.fnUntraced(function* (rootDir: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const resolveRoot = allowMissing(fs.realPath(path.resolve(rootDir)));
-
-  const checkAncestors = Effect.fn("MobileStorage.checkAncestors")(function* (
-    root: string,
-    dirs: ReadonlyArray<string>,
-  ) {
-    let current = root;
-    for (const dir of dirs) {
-      const target = path.join(current, dir);
-      current = target;
-      const stats = yield* allowMissing(fs.lstat(target));
-      if (stats === undefined) return false;
-      if (stats.type === "SymbolicLink")
-        return yield* unavailable(new Error(`Symlink rejected at ${target}`));
-      if (stats.type !== "Directory") return false;
-    }
-    return true;
-  });
-
-  const withRegularFile = Effect.fn("MobileStorage.withRegularFile")(function* <A>(
-    key: string,
-    use: (
-      file: FileSystem.File,
-      location: LocalFileLocation,
-      size: number,
-    ) => Effect.Effect<A, MobileStorageUnavailable>,
-    reportCloseFailure: boolean,
-  ) {
-    const notFound = () => MobileStorageNotFound.make({ key });
-    const segments = validateKeySegments(key);
-    if (segments === undefined) return yield* notFound();
-    const root = yield* resolveRoot;
-    if (root === undefined) return yield* notFound();
-    const dirs = Arr.dropRight(segments, 1);
-    if (!(yield* checkAncestors(root, dirs))) return yield* notFound();
-    const target = path.join(root, ...segments);
-    return yield* Effect.acquireUseRelease(
-      Scope.make(),
-      Effect.fnUntraced(function* (scope) {
-        const file = yield* fs.open(target, { noFollow: true }).pipe(
-          Scope.provide(scope),
-          allowMissing,
-          Effect.filterOrFail((opened) => opened !== undefined, notFound),
-        );
-        const stats = yield* file.stat.pipe(Effect.uninterruptible, Effect.mapError(unavailable));
-        if (stats.type !== "File") return;
-        return yield* use(file, { root, dirs, target }, Number(stats.size));
-      }),
-      (scope, exit) => {
-        const close = closeFileScope(scope, exit);
-        return Exit.isSuccess(exit) && (reportCloseFailure || exit.value === undefined)
-          ? close
-          : Effect.ignore(close);
-      },
-    ).pipe(Effect.filterOrFail((result) => result !== undefined, notFound));
-  });
-
-  const streamFilePath = ({ root, dirs, target }: LocalFileLocation) =>
-    Effect.map(Ref.make(false), (started) =>
-      Stream.unwrap(
-        Effect.gen(function* () {
-          // Each getStream result represents one read of the file.
-          const alreadyStarted = yield* Ref.getAndSet(started, true);
-          if (alreadyStarted) return Stream.empty;
-          if (!(yield* checkAncestors(root, dirs)))
-            return yield* unavailable(new Error(`Missing parent directory for ${target}`));
-          const scope = yield* Effect.acquireRelease(Scope.make(), (fileScope, exit) =>
-            Effect.ignore(closeFileScope(fileScope, exit)),
-          );
-          const file = yield* fs
-            .open(target, { noFollow: true })
-            .pipe(Scope.provide(scope), Effect.mapError(unavailable));
-          return readFileChunks(file);
-        }),
-      ),
-    );
-
-  const walk: (
-    dir: string,
-    relPrefix: string,
-    matchPrefix: string,
-    out: Array<string>,
-  ) => Effect.Effect<void, MobileStorageUnavailable> = Effect.fn("MobileStorage.walk")(
-    function* (dir, relPrefix, matchPrefix, out) {
-      const entries = yield* allowMissing(fs.readDirectoryEntries(dir));
-      if (entries === undefined) return;
-      for (const entry of entries) {
-        const target = path.join(dir, entry.name);
-        if (entry.type === "SymbolicLink")
-          return yield* unavailable(new Error(`Symlink rejected at ${target}`));
-        const rel = relPrefix === "" ? entry.name : `${relPrefix}/${entry.name}`;
-        if (entry.type === "Directory") {
-          yield* walk(target, rel, matchPrefix, out);
-        } else if (entry.type === "File" && Str.startsWith(matchPrefix)(rel)) {
-          out.push(rel);
-        }
-      }
-    },
-  );
-
+  const storage = { fs, path, resolveRoot: allowMissing(fs.realPath(path.resolve(rootDir))) };
   return {
-    list: Effect.fn("MobileStorageLocal.list")(function* (prefix) {
-      const segments = validatePrefixSegments(prefix);
-      if (segments === undefined) return [];
-      const root = yield* resolveRoot;
-      if (root === undefined) return [];
-      const dirSegments = Str.endsWith("/")(prefix) ? segments : Arr.dropRight(segments, 1);
-      if (!(yield* checkAncestors(root, dirSegments))) return [];
-      const startDir = path.join(root, ...dirSegments);
-      const keys: Array<string> = [];
-      yield* walk(startDir, Arr.join(dirSegments, "/"), prefix, keys);
-      return Arr.sort(keys, Str.Order);
-    }),
-
-    getText: (key) =>
-      withRegularFile(
-        key,
-        Effect.fnUntraced(function* (file) {
-          // Preserve the BOM the same way a UTF-8 file read does.
-          const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
-          const text = yield* readFileChunks(file).pipe(
-            Stream.runFold(
-              () => "",
-              (decoded, chunk) => decoded + decoder.decode(chunk, { stream: true }),
-            ),
-          );
-          return text + decoder.decode();
-        }),
-        false,
-      ),
-
+    list: (prefix) => listLocalFiles(storage, prefix),
+    getText: (key) => withRegularFile(storage, key, readFileText, false),
     getStream: (key) =>
       withRegularFile(
+        storage,
         key,
         (_file, location, size) =>
-          Effect.map(streamFilePath(location), (stream) => ({ stream, size })),
+          Effect.map(streamFilePath(storage, location), (stream) => ({ stream, size })),
         true,
       ),
   } satisfies MobileStorageShape;
@@ -296,6 +302,130 @@ const parseContentLength = (header: string | undefined): number | undefined => {
   return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined;
 };
 
+interface GcsStorage {
+  readonly listUrl: string;
+  readonly timeout: Duration.Input;
+  readonly execute: (
+    request: HttpClientRequest.HttpClientRequest,
+  ) => Effect.Effect<HttpClientResponse.HttpClientResponse, MobileStorageUnavailable>;
+}
+
+const executeGcsRequest = Effect.fnUntraced(function* (
+  client: HttpClient.HttpClient,
+  tokens: GcsAccessToken["Service"],
+  timeout: Duration.Input,
+  request: HttpClientRequest.HttpClientRequest,
+) {
+  const executeWithToken = (accessToken: string) =>
+    client
+      .execute(HttpClientRequest.bearerToken(request, accessToken))
+      .pipe(Effect.timeout(timeout), Effect.mapError(unavailable));
+
+  const token = yield* tokens.get.pipe(Effect.mapError(unavailable));
+  const response = yield* executeWithToken(token);
+  if (response.status !== 401) return response;
+  yield* Effect.ignore(response.arrayBuffer);
+  yield* tokens.invalidate(token);
+  const freshToken = yield* tokens.get.pipe(Effect.mapError(unavailable));
+  return yield* executeWithToken(freshToken);
+});
+
+const checkGcsStatus = Effect.fnUntraced(function* (
+  response: HttpClientResponse.HttpClientResponse,
+  operation: "list" | "getText" | "getStream",
+) {
+  if (response.status < 200 || response.status >= 300) {
+    yield* Effect.ignore(response.arrayBuffer);
+    return yield* MobileStorageUnavailable.make({ cause: { operation, status: response.status } });
+  }
+});
+
+const readGcsListPage = Effect.fnUntraced(function* (
+  storage: GcsStorage,
+  prefix: string,
+  pageToken: string | undefined,
+) {
+  const params: Array<readonly [string, string]> = [
+    ["prefix", prefix],
+    ["fields", "items/name,nextPageToken"],
+  ];
+  if (pageToken !== undefined) params.push(["pageToken", pageToken]);
+  const request = HttpClientRequest.get(storage.listUrl).pipe(
+    HttpClientRequest.setUrlParams(UrlParams.fromInput(params)),
+  );
+  const response = yield* storage.execute(request);
+  yield* checkGcsStatus(response, "list");
+  const json = yield* response.json.pipe(Effect.mapError(unavailable));
+  return yield* Schema.decodeUnknownEffect(GcsListResponse)(json).pipe(
+    Effect.mapError(unavailable),
+  );
+});
+
+const listGcsObjects = Effect.fn("MobileStorageGcs.list")(function* (
+  storage: GcsStorage,
+  prefix: string,
+) {
+  if (validatePrefixSegments(prefix) === undefined) return [];
+  const keys: Array<string> = [];
+  const seenTokens = new Set<string>();
+  let pageToken: string | undefined;
+  do {
+    const page = yield* readGcsListPage(storage, prefix, pageToken);
+    for (const item of page.items ?? []) {
+      keys.push(item.name);
+    }
+    pageToken = page.nextPageToken;
+    if (pageToken !== undefined && pageToken.length > 0) {
+      if (seenTokens.has(pageToken)) {
+        return yield* MobileStorageUnavailable.make({
+          cause: "GCS list returned duplicate nextPageToken",
+        });
+      }
+      seenTokens.add(pageToken);
+    }
+  } while (pageToken !== undefined && pageToken.length > 0);
+  return Arr.sort(keys, Str.Order);
+});
+
+const getGcsObject = Effect.fnUntraced(function* (
+  storage: GcsStorage,
+  key: string,
+  operation: "getText" | "getStream",
+) {
+  if (validateKeySegments(key) === undefined) return yield* MobileStorageNotFound.make({ key });
+  const objectUrl = `${storage.listUrl}/${encodeURIComponent(key)}`;
+  const request = HttpClientRequest.get(objectUrl).pipe(
+    HttpClientRequest.setUrlParams(UrlParams.fromInput([["alt", "media"]])),
+  );
+  const response = yield* storage.execute(request);
+  if (response.status === 404) {
+    yield* Effect.ignore(response.arrayBuffer);
+    return yield* MobileStorageNotFound.make({ key });
+  }
+  yield* checkGcsStatus(response, operation);
+  return response;
+});
+
+const getGcsText = Effect.fn("MobileStorageGcs.getText")(function* (
+  storage: GcsStorage,
+  key: string,
+) {
+  const response = yield* getGcsObject(storage, key, "getText");
+  return yield* response.text.pipe(Effect.timeout(storage.timeout), Effect.mapError(unavailable));
+});
+
+const getGcsStream = Effect.fn("MobileStorageGcs.getStream")(function* (
+  storage: GcsStorage,
+  key: string,
+) {
+  const response = yield* getGcsObject(storage, key, "getStream");
+  return {
+    stream: response.stream.pipe(Stream.mapError(unavailable)),
+    size: parseContentLength(response.headers["content-length"]),
+    contentType: response.headers["content-type"],
+  } satisfies MobileStorageStream;
+});
+
 function makeGcsMobileStorage(
   options: MobileStorageGcsOptions,
   client: HttpClient.HttpClient,
@@ -307,125 +437,15 @@ function makeGcsMobileStorage(
   )(options.endpoint ?? "https://storage.googleapis.com");
   const bucket = encodeURIComponent(options.bucket);
   const timeout = options.timeout ?? Duration.seconds(30);
-  const listUrl = `${endpoint}/storage/v1/b/${bucket}/o`;
-  const objectUrl = (key: string) =>
-    `${endpoint}/storage/v1/b/${bucket}/o/${encodeURIComponent(key)}`;
-
-  const withAuth = <A, E>(
-    request: HttpClientRequest.HttpClientRequest,
-    handle: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>,
-  ): Effect.Effect<A, E | MobileStorageUnavailable> =>
-    Effect.gen(function* () {
-      const executeWithToken = (accessToken: string) =>
-        client
-          .execute(HttpClientRequest.bearerToken(request, accessToken))
-          .pipe(Effect.timeout(timeout), Effect.mapError(unavailable));
-
-      const token = yield* tokens.get.pipe(Effect.mapError(unavailable));
-      let response = yield* executeWithToken(token);
-      if (response.status === 401) {
-        yield* Effect.ignore(response.arrayBuffer);
-        yield* tokens.invalidate(token);
-        const freshToken = yield* tokens.get.pipe(Effect.mapError(unavailable));
-        response = yield* executeWithToken(freshToken);
-      }
-      return yield* handle(response);
-    });
-
+  const storage: GcsStorage = {
+    listUrl: `${endpoint}/storage/v1/b/${bucket}/o`,
+    timeout,
+    execute: (request) => executeGcsRequest(client, tokens, timeout, request),
+  };
   return {
-    list: Effect.fn("MobileStorageGcs.list")(function* (prefix) {
-      if (validatePrefixSegments(prefix) === undefined) return [];
-      const keys: Array<string> = [];
-      const seenTokens = new Set<string>();
-      let pageToken: string | undefined;
-      do {
-        const params: Array<readonly [string, string]> = [
-          ["prefix", prefix],
-          ["fields", "items/name,nextPageToken"],
-        ];
-        if (pageToken !== undefined) params.push(["pageToken", pageToken]);
-        const request = HttpClientRequest.get(listUrl).pipe(
-          HttpClientRequest.setUrlParams(UrlParams.fromInput(params)),
-        );
-        const page = yield* withAuth(
-          request,
-          Effect.fnUntraced(function* (response) {
-            if (response.status < 200 || response.status >= 300) {
-              yield* Effect.ignore(response.arrayBuffer);
-              return yield* MobileStorageUnavailable.make({
-                cause: { operation: "list", status: response.status },
-              });
-            }
-            const json = yield* response.json.pipe(Effect.mapError(unavailable));
-            return yield* Schema.decodeUnknownEffect(GcsListResponse)(json).pipe(
-              Effect.mapError(unavailable),
-            );
-          }),
-        );
-        for (const item of page.items ?? []) {
-          keys.push(item.name);
-        }
-        const next = page.nextPageToken;
-        if (next !== undefined && next.length > 0 && seenTokens.has(next)) {
-          return yield* MobileStorageUnavailable.make({
-            cause: "GCS list returned duplicate nextPageToken",
-          });
-        }
-        if (next !== undefined && next.length > 0) seenTokens.add(next);
-        pageToken = next;
-      } while (pageToken !== undefined && pageToken.length > 0);
-      return Arr.sort(keys, Str.Order);
-    }),
-
-    getText: Effect.fn("MobileStorageGcs.getText")(function* (key) {
-      if (validateKeySegments(key) === undefined) return yield* MobileStorageNotFound.make({ key });
-      const request = HttpClientRequest.get(objectUrl(key)).pipe(
-        HttpClientRequest.setUrlParams(UrlParams.fromInput([["alt", "media"]])),
-      );
-      return yield* withAuth(
-        request,
-        Effect.fnUntraced(function* (response) {
-          if (response.status === 404) {
-            yield* Effect.ignore(response.arrayBuffer);
-            return yield* MobileStorageNotFound.make({ key });
-          }
-          if (response.status < 200 || response.status >= 300) {
-            yield* Effect.ignore(response.arrayBuffer);
-            return yield* MobileStorageUnavailable.make({
-              cause: { operation: "getText", status: response.status },
-            });
-          }
-          return yield* response.text.pipe(Effect.timeout(timeout), Effect.mapError(unavailable));
-        }),
-      );
-    }),
-
-    getStream: Effect.fn("MobileStorageGcs.getStream")(function* (key) {
-      if (validateKeySegments(key) === undefined) return yield* MobileStorageNotFound.make({ key });
-      const request = HttpClientRequest.get(objectUrl(key)).pipe(
-        HttpClientRequest.setUrlParams(UrlParams.fromInput([["alt", "media"]])),
-      );
-      return yield* withAuth(
-        request,
-        Effect.fnUntraced(function* (response) {
-          if (response.status === 404) {
-            yield* Effect.ignore(response.arrayBuffer);
-            return yield* MobileStorageNotFound.make({ key });
-          }
-          if (response.status < 200 || response.status >= 300) {
-            yield* Effect.ignore(response.arrayBuffer);
-            return yield* MobileStorageUnavailable.make({
-              cause: { operation: "getStream", status: response.status },
-            });
-          }
-          return {
-            stream: response.stream.pipe(Stream.mapError(unavailable)),
-            size: parseContentLength(response.headers["content-length"]),
-            contentType: response.headers["content-type"],
-          } satisfies MobileStorageStream;
-        }),
-      );
-    }),
+    list: (prefix) => listGcsObjects(storage, prefix),
+    getText: (key) => getGcsText(storage, key),
+    getStream: (key) => getGcsStream(storage, key),
   };
 }
 
