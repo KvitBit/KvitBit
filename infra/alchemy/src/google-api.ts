@@ -3,11 +3,13 @@ import * as Cause from "effect/Cause";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
+import type * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 
 /** How long one attempt may take and how a transient failure retries. */
 export interface GoogleApiRetryPolicy {
@@ -108,80 +110,101 @@ export const makeGoogleApi = Effect.fnUntraced(function* () {
   );
 
   const call = <A, E>(options: GoogleApiCall<A, E>): Effect.Effect<A, E> =>
-    options.tokenLookup === "once"
-      ? authorization.pipe(
-          Effect.timeoutOrElse({
-            duration: options.policy.attemptTimeout,
-            orElse: () => Effect.fail(CredentialsUnavailable.make()),
-          }),
-          Effect.mapError(() => options.credentialsUnavailable()),
-          Effect.flatMap((authorize) => callWith(Effect.succeed(authorize), options)),
-        )
-      : callWith(authorization, options);
-
-  const callWith = <A, E>(
-    authorize: typeof authorization,
-    options: GoogleApiCall<A, E>,
-  ): Effect.Effect<A, E> => {
-    const transient = (error: E) => ({ _tag: "TransientAttempt", error }) as const;
-    const attempt = Ref.make(false).pipe(
-      Effect.flatMap((dispatched) =>
-        authorize.pipe(
-          Effect.tap(() => Ref.set(dispatched, true)),
-          Effect.flatMap((authorized) =>
-            client
-              .execute(authorized(options.request))
-              .pipe(Effect.mapError(() => transient(options.noAnswer("unreachable")))),
-          ),
-          Effect.flatMap(
-            (response): Effect.Effect<A, RequestFailure<E>> =>
-              isTransientGoogleApiStatus(response.status)
-                ? Effect.fail(transient(options.transientStatus(response.status)))
-                : options
-                    .handle(response)
-                    .pipe(Effect.mapError((error) => ({ _tag: "HandledFailure", error }) as const)),
-          ),
-          Effect.scoped,
-          Effect.timeoutOrElse({
-            duration: options.policy.attemptTimeout,
-            orElse: () =>
-              Effect.flatMap(Ref.get(dispatched), (sent) =>
-                Effect.fail(
-                  transient(options.noAnswer(sent ? "no-answer-in-time" : "credentials-stalled")),
-                ),
-              ),
-          }),
-        ),
-      ),
-    );
-    const observed =
-      options.onAttemptFailure !== undefined
-        ? attempt.pipe(
-            Effect.tapError((failure) =>
-              failure._tag === "CredentialsUnavailable"
-                ? Effect.void
-                : (options.onAttemptFailure?.(failure.error) ?? Effect.void),
-            ),
-          )
-        : attempt;
-    return observed.pipe(
-      Effect.retry({
-        schedule: Schedule.exponential(options.policy.backoff),
-        times: options.policy.retries,
-        while: (failure) =>
-          failure._tag === "TransientAttempt" ||
-          (failure._tag === "HandledFailure" &&
-            (options.retryHandledFailure?.(failure.error) ?? false)),
-      }),
-      Effect.mapError((failure) =>
-        failure._tag === "CredentialsUnavailable"
-          ? options.credentialsUnavailable()
-          : failure.error,
-      ),
-    );
-  };
-
+    callGoogleApi(client, authorization, options);
   return { call } as const;
 });
+
+type AuthorizeRequest = (
+  request: HttpClientRequest.HttpClientRequest,
+) => HttpClientRequest.HttpClientRequest;
+type Authorization = Effect.Effect<AuthorizeRequest, CredentialsUnavailable>;
+type ScopedGoogleClient = HttpClient.HttpClient.With<HttpClientError.HttpClientError, Scope.Scope>;
+
+const callGoogleApi = <A, E>(
+  client: ScopedGoogleClient,
+  authorization: Authorization,
+  options: GoogleApiCall<A, E>,
+): Effect.Effect<A, E> =>
+  options.tokenLookup === "once"
+    ? authorization.pipe(
+        Effect.timeoutOrElse({
+          duration: options.policy.attemptTimeout,
+          orElse: () => Effect.fail(CredentialsUnavailable.make()),
+        }),
+        Effect.mapError(() => options.credentialsUnavailable()),
+        Effect.flatMap((authorize) =>
+          callWithAuthorization(client, Effect.succeed(authorize), options),
+        ),
+      )
+    : callWithAuthorization(client, authorization, options);
+
+const callWithAuthorization = <A, E>(
+  client: ScopedGoogleClient,
+  authorization: Authorization,
+  options: GoogleApiCall<A, E>,
+): Effect.Effect<A, E> => {
+  const attempt = runGoogleApiAttempt(client, authorization, options);
+  const observed =
+    options.onAttemptFailure !== undefined
+      ? attempt.pipe(
+          Effect.tapError((failure) =>
+            failure._tag === "CredentialsUnavailable"
+              ? Effect.void
+              : (options.onAttemptFailure?.(failure.error) ?? Effect.void),
+          ),
+        )
+      : attempt;
+  return observed.pipe(
+    Effect.retry({
+      schedule: Schedule.exponential(options.policy.backoff),
+      times: options.policy.retries,
+      while: (failure) =>
+        failure._tag === "TransientAttempt" ||
+        (failure._tag === "HandledFailure" &&
+          (options.retryHandledFailure?.(failure.error) ?? false)),
+    }),
+    Effect.mapError((failure) =>
+      failure._tag === "CredentialsUnavailable" ? options.credentialsUnavailable() : failure.error,
+    ),
+  );
+};
+
+const runGoogleApiAttempt = <A, E>(
+  client: ScopedGoogleClient,
+  authorize: Authorization,
+  options: GoogleApiCall<A, E>,
+) => {
+  const transient = (error: E) => ({ _tag: "TransientAttempt", error }) as const;
+  return Ref.make(false).pipe(
+    Effect.flatMap((dispatched) =>
+      authorize.pipe(
+        Effect.tap(() => Ref.set(dispatched, true)),
+        Effect.flatMap((authorized) =>
+          client
+            .execute(authorized(options.request))
+            .pipe(Effect.mapError(() => transient(options.noAnswer("unreachable")))),
+        ),
+        Effect.flatMap(
+          (response): Effect.Effect<A, RequestFailure<E>> =>
+            isTransientGoogleApiStatus(response.status)
+              ? Effect.fail(transient(options.transientStatus(response.status)))
+              : options
+                  .handle(response)
+                  .pipe(Effect.mapError((error) => ({ _tag: "HandledFailure", error }) as const)),
+        ),
+        Effect.scoped,
+        Effect.timeoutOrElse({
+          duration: options.policy.attemptTimeout,
+          orElse: () =>
+            Effect.flatMap(Ref.get(dispatched), (sent) =>
+              Effect.fail(
+                transient(options.noAnswer(sent ? "no-answer-in-time" : "credentials-stalled")),
+              ),
+            ),
+        }),
+      ),
+    ),
+  );
+};
 
 /** Authorized, bounded access to Google REST APIs. */

@@ -1461,7 +1461,7 @@
         },
         {
           "path": "infra/alchemy/src/deploy-preflight.ts",
-          "sha256": "773ea36920273d7943502f70ec43504b080170e0ff5cd050c82513ca05c89d34"
+          "sha256": "9cbd1696cfb57ce968fa114d6110538fc5c125982bf686aa30a04cade8fe9631"
         },
         {
           "path": "infra/alchemy/src/preflight-cli.ts",
@@ -1469,7 +1469,7 @@
         },
         {
           "path": "infra/alchemy/src/config.ts",
-          "sha256": "8044baf0c0b90fb92f3efdb7b29b19b9fa3f228e8576424f33179d747653e031"
+          "sha256": "74672d481d09496efeeb03a40c04d15e6bdbd6fae66360dbc2efd8f7c168f0a2"
         },
         {
           "path": "infra/alchemy/src/env.ts",
@@ -1477,7 +1477,7 @@
         },
         {
           "path": "infra/alchemy/src/bootstrap.ts",
-          "sha256": "b651ddcb8e7396dbabf96a64b06afbc1772c7c7d8bbc294392af92b1ec8d006c"
+          "sha256": "6e326b0bd7706d9ddbf7d9fcf4b0332886921e4cd8cd1fe7cd7b7b09c8c5364b"
         },
         {
           "path": "infra/alchemy/alchemy.run.ts",
