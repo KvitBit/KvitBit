@@ -18,7 +18,7 @@ import * as Contacts from "../page/records/contacts";
 import * as Expenses from "../page/records/expenses";
 import * as PriceList from "../page/records/price-list";
 import * as Reports from "../page/records/reports";
-import * as Account from "../page/settings/account";
+import * as Account from "../page/settings/account.etsx";
 import * as Settings from "../page/settings/settings";
 import type { Intent } from "./intent";
 import { definePage, type PageContext } from "./page";
