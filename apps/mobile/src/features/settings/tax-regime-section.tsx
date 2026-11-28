@@ -1,19 +1,19 @@
-import { IssuingEntityPatch, type TaxRegime } from "@kvitbit/domain/contract";
+import { IssuingEntityPatch, type TaxRegime, type WorkspaceView } from "@kvitbit/domain/contract";
 import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
-import { ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
+import { ifMatchHeaders, inWorkspace, type Remote, type UiError } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
-import { useI18n } from "../../i18n/i18n-provider";
+import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { useApi, useRemote } from "../../runtime/api-runtime";
 import {
   Badge,
-  Banner,
   Button,
   Card,
   ListRow,
+  type Overlay,
   RemoteView,
   Section,
   SegmentedChoice,
@@ -30,18 +30,162 @@ import {
   formErrorFrom,
   noFormError,
 } from "./settings-feedback";
-import { parseWorkspaceView, todayIsoDate } from "./workspace-data";
+import { type ParsedWorkspace, parseWorkspaceView, todayIsoDate } from "./workspace-data";
+import { WorkspaceSettingsFeedback } from "./workspace-settings-feedback";
 
 const TAX_REGIMES: ReadonlyArray<TaxRegime> = ["non_vat_payer", "vat_payer", "identified_person"];
 
 const ISO_DATE_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
 
-/** Settings -> Tax regime (flow 10.2): current regime, chronological history, and regime change. */
-export function TaxRegimeSection() {
+function useTaxRegimeDraft(state: Remote<WorkspaceView, UiError>, currentRegime: TaxRegime) {
+  const [selectedRegime, setSelectedRegime] = useState<TaxRegime>(currentRegime);
+  const [effectiveFrom, setEffectiveFrom] = useState(todayIsoDate);
+  const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
+
+  useEffect(() => {
+    if (state._tag !== "Ready") return;
+    setSelectedRegime(parseWorkspaceView(state.value).taxRegime);
+    setErrorState(noFormError);
+  }, [state]);
+
+  return {
+    selectedRegime,
+    setSelectedRegime,
+    effectiveFrom,
+    setEffectiveFrom,
+    errorState,
+    setErrorState,
+  };
+}
+
+function confirmChangeBody(i18n: I18n, regime: TaxRegime, date: string) {
+  const body = i18n.t("settings.taxRegime.confirmBody", { date });
+  if (regime !== "vat_payer") return body;
+  return `${body} ${i18n.local({
+    cs: "Pro plátce DPH bude připravena číselná řada daňových dokladů k přijaté platbě.",
+    en: "A default Payment Tax Document numbering series will be added for VAT payers.",
+  })}`;
+}
+
+function confirmTaxRegimeChange(overlay: Overlay, i18n: I18n, regime: TaxRegime, date: string) {
+  const { t } = i18n;
+  return Effect.promise(() =>
+    overlay.confirm({
+      title: t("settings.taxRegime.confirmTitle", { regime: t(`enum.taxRegime.${regime}`) }),
+      body: confirmChangeBody(i18n, regime, date),
+      confirmLabel: t("common.action.confirm"),
+      cancelLabel: t("common.action.cancel"),
+    }),
+  );
+}
+
+function TaxRegimeHistory({
+  taxRegime,
+  taxRegimeHistory,
+}: Pick<ParsedWorkspace, "taxRegime" | "taxRegimeHistory">) {
+  const { t, local } = useI18n();
+  return (
+    <>
+      <Card>
+        <Text variant="titleMedium">
+          {t("settings.taxRegime.current", {
+            regime: t(`enum.taxRegime.${taxRegime}`),
+          })}
+        </Text>
+        <Text variant="bodyMedium" color="onSurfaceVariant">
+          {t(`enum.taxRegimeHint.${taxRegime}`)}
+        </Text>
+      </Card>
+
+      <Section title={local({ cs: "Historie daňového režimu", en: "Regime history" })}>
+        <Card className="gap-0 px-3 py-1">
+          {taxRegimeHistory.length === 0 ? (
+            <ListRow
+              title={t(`enum.taxRegime.${taxRegime}`)}
+              badge={<Badge label={t("common.state.all")} tone="info" />}
+            />
+          ) : (
+            Arr.map(taxRegimeHistory, (period, idx) => (
+              <ListRow
+                key={`${period.effectiveFrom}-${period.regime}`}
+                title={t(`enum.taxRegime.${period.regime}`)}
+                subtitle={`${t("settings.taxRegime.effectiveFrom")}: ${period.effectiveFrom}`}
+                badge={
+                  idx === taxRegimeHistory.length - 1 ? (
+                    <Badge label={local({ cs: "Aktuální", en: "Current" })} tone="success" />
+                  ) : undefined
+                }
+              />
+            ))
+          )}
+        </Card>
+      </Section>
+    </>
+  );
+}
+
+function TaxRegimeChangeForm({
+  selectedRegime,
+  setSelectedRegime,
+  effectiveFrom,
+  setEffectiveFrom,
+  errorState,
+  saving,
+  unchanged,
+  onSubmit,
+}: {
+  readonly selectedRegime: TaxRegime;
+  readonly setSelectedRegime: (regime: TaxRegime) => void;
+  readonly effectiveFrom: string;
+  readonly setEffectiveFrom: (date: string) => void;
+  readonly errorState: FormErrorState;
+  readonly saving: boolean;
+  readonly unchanged: boolean;
+  readonly onSubmit: () => void;
+}) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  return (
+    <Section title={t("settings.taxRegime.change")}>
+      <Card>
+        <SegmentedChoice<TaxRegime>
+          label={t("settings.taxRegime.title")}
+          value={selectedRegime}
+          choices={Arr.map(TAX_REGIMES, (regime) => ({
+            value: regime,
+            label: t(`enum.taxRegime.${regime}`),
+          }))}
+          onChange={setSelectedRegime}
+        />
+        <Text variant="meta" color="onSurfaceVariant">
+          {t(`enum.taxRegimeHint.${selectedRegime}`)}
+        </Text>
+        <TextField
+          label={t("settings.taxRegime.effectiveFrom")}
+          supporting={t("settings.taxRegime.keepsOld")}
+          value={effectiveFrom}
+          placeholder="YYYY-MM-DD"
+          error={fieldErrorText(errorState, ["taxRegime", "effectiveFrom"], i18n)}
+          onChangeText={setEffectiveFrom}
+        />
+        <Button
+          testID="tax-regime-submit"
+          kind="filled"
+          label={t("settings.taxRegime.change")}
+          busy={saving}
+          disabled={unchanged || !ISO_DATE_SHAPE.test(Str.trim(effectiveFrom))}
+          onPress={onSubmit}
+        />
+      </Card>
+    </Section>
+  );
+}
+
+function useTaxRegimeSettings() {
   const { workspace, reload: reloadWorkspaces } = useWorkspace();
   const api = useApi();
   const i18n = useI18n();
-  const { t, local } = i18n;
+  const { t } = i18n;
   const overlay = useOverlay();
 
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
@@ -52,38 +196,22 @@ export function TaxRegimeSection() {
     ),
   );
 
-  const [selectedRegime, setSelectedRegime] = useState<TaxRegime>(workspace.taxRegime);
-  const [effectiveFrom, setEffectiveFrom] = useState(todayIsoDate);
+  const {
+    selectedRegime,
+    setSelectedRegime,
+    effectiveFrom,
+    setEffectiveFrom,
+    errorState,
+    setErrorState,
+  } = useTaxRegimeDraft(remote.state, workspace.taxRegime);
   const [saving, setSaving] = useState(false);
-  const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
-
-  useEffect(() => {
-    if (remote.state._tag !== "Ready") return;
-    const parsed = parseWorkspaceView(remote.state.value);
-    setSelectedRegime(parsed.taxRegime);
-    setErrorState(noFormError);
-  }, [remote.state]);
 
   const handleChangeRegime = Effect.fn("tax-regime-section.handleChangeRegime")(function* (
     currentRevision: number,
   ) {
     if (!editable) return;
     const date = Str.trim(effectiveFrom);
-    const regimeLabel = t(`enum.taxRegime.${selectedRegime}`);
-    const confirmed = yield* Effect.promise(() =>
-      overlay.confirm({
-        title: t("settings.taxRegime.confirmTitle", { regime: regimeLabel }),
-        body:
-          selectedRegime === "vat_payer"
-            ? `${t("settings.taxRegime.confirmBody", { date })} ${local({
-                cs: "Pro plátce DPH bude připravena číselná řada daňových dokladů k přijaté platbě.",
-                en: "A default Payment Tax Document numbering series will be added for VAT payers.",
-              })}`
-            : t("settings.taxRegime.confirmBody", { date }),
-        confirmLabel: t("common.action.confirm"),
-        cancelLabel: t("common.action.cancel"),
-      }),
-    );
+    const confirmed = yield* confirmTaxRegimeChange(overlay, i18n, selectedRegime, date);
     if (confirmed !== true) return;
 
     setSaving(true);
@@ -111,92 +239,61 @@ export function TaxRegimeSection() {
     }
   });
 
+  return {
+    remote,
+    editable,
+    selectedRegime,
+    setSelectedRegime,
+    effectiveFrom,
+    setEffectiveFrom,
+    errorState,
+    saving,
+    changeRegime: (revision: number) => forkFeatureEffect(handleChangeRegime(revision)),
+  };
+}
+
+/** Settings -> Tax regime (flow 10.2): current regime, chronological history, and regime change. */
+export function TaxRegimeSection() {
+  const {
+    remote,
+    editable,
+    selectedRegime,
+    setSelectedRegime,
+    effectiveFrom,
+    setEffectiveFrom,
+    errorState,
+    saving,
+    changeRegime,
+  } = useTaxRegimeSettings();
+
   return (
     <RemoteView state={remote.state} onRetry={remote.reload}>
       {(raw) => {
         const parsed = parseWorkspaceView(raw);
-        const unchanged = selectedRegime === parsed.taxRegime;
         return (
           <View className="gap-4">
-            {editable ? null : <Banner text={t("settings.readOnly")} tone="info" />}
-            {errorState.banner === null ? null : (
-              <Banner
-                text={errorState.banner}
-                tone="error"
-                {...(errorState.staleRevision
-                  ? { action: { label: t("common.action.reload"), onPress: remote.reload } }
-                  : {})}
-              />
-            )}
+            <WorkspaceSettingsFeedback
+              editable={editable}
+              error={errorState}
+              onReload={remote.reload}
+            />
 
-            <Card>
-              <Text variant="titleMedium">
-                {t("settings.taxRegime.current", {
-                  regime: t(`enum.taxRegime.${parsed.taxRegime}`),
-                })}
-              </Text>
-              <Text variant="bodyMedium" color="onSurfaceVariant">
-                {t(`enum.taxRegimeHint.${parsed.taxRegime}`)}
-              </Text>
-            </Card>
-
-            <Section title={local({ cs: "Historie daňového režimu", en: "Regime history" })}>
-              <Card className="gap-0 px-3 py-1">
-                {parsed.taxRegimeHistory.length === 0 ? (
-                  <ListRow
-                    title={t(`enum.taxRegime.${parsed.taxRegime}`)}
-                    badge={<Badge label={t("common.state.all")} tone="info" />}
-                  />
-                ) : (
-                  Arr.map(parsed.taxRegimeHistory, (period, idx) => (
-                    <ListRow
-                      key={`${period.effectiveFrom}-${period.regime}`}
-                      title={t(`enum.taxRegime.${period.regime}`)}
-                      subtitle={`${t("settings.taxRegime.effectiveFrom")}: ${period.effectiveFrom}`}
-                      badge={
-                        idx === parsed.taxRegimeHistory.length - 1 ? (
-                          <Badge label={local({ cs: "Aktuální", en: "Current" })} tone="success" />
-                        ) : undefined
-                      }
-                    />
-                  ))
-                )}
-              </Card>
-            </Section>
+            <TaxRegimeHistory
+              taxRegime={parsed.taxRegime}
+              taxRegimeHistory={parsed.taxRegimeHistory}
+            />
 
             {editable ? (
-              <Section title={t("settings.taxRegime.change")}>
-                <Card>
-                  <SegmentedChoice<TaxRegime>
-                    label={t("settings.taxRegime.title")}
-                    value={selectedRegime}
-                    choices={Arr.map(TAX_REGIMES, (regime) => ({
-                      value: regime,
-                      label: t(`enum.taxRegime.${regime}`),
-                    }))}
-                    onChange={setSelectedRegime}
-                  />
-                  <Text variant="meta" color="onSurfaceVariant">
-                    {t(`enum.taxRegimeHint.${selectedRegime}`)}
-                  </Text>
-                  <TextField
-                    label={t("settings.taxRegime.effectiveFrom")}
-                    supporting={t("settings.taxRegime.keepsOld")}
-                    value={effectiveFrom}
-                    placeholder="YYYY-MM-DD"
-                    error={fieldErrorText(errorState, ["taxRegime", "effectiveFrom"], i18n)}
-                    onChangeText={setEffectiveFrom}
-                  />
-                  <Button
-                    testID="tax-regime-submit"
-                    kind="filled"
-                    label={t("settings.taxRegime.change")}
-                    busy={saving}
-                    disabled={unchanged || !ISO_DATE_SHAPE.test(Str.trim(effectiveFrom))}
-                    onPress={() => forkFeatureEffect(handleChangeRegime(parsed.revision))}
-                  />
-                </Card>
-              </Section>
+              <TaxRegimeChangeForm
+                selectedRegime={selectedRegime}
+                setSelectedRegime={setSelectedRegime}
+                effectiveFrom={effectiveFrom}
+                setEffectiveFrom={setEffectiveFrom}
+                errorState={errorState}
+                saving={saving}
+                unchanged={selectedRegime === parsed.taxRegime}
+                onSubmit={() => changeRegime(parsed.revision)}
+              />
             ) : null}
           </View>
         );

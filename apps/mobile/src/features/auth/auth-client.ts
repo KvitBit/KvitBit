@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { safeReturnTo } from "../../navigation/return-to";
 import type { PasskeyBridge } from "../../platform/passkeys/passkey-bridge";
-import type { AuthFetch, AuthResponse } from "../../session/auth-http";
+import type { AuthFetch, AuthRequest, AuthResponse } from "../../session/auth-http";
 import { readSessionUser, type SessionUser } from "../../session/session-user";
 import { runFeatureEffect } from "../ui-effect";
 import { inviteReturnTo, verifiedSignInHref } from "./auth-links";
@@ -177,8 +177,8 @@ const parseSession = (currentSessionId: string) =>
 const guard = <A>(workflow: Effect.Effect<AuthResult<A>>): Promise<AuthResult<A>> =>
   runFeatureEffect(Effect.catchCause(workflow, () => Effect.succeed(err(UiError.offline))));
 
-export const makeAuthClient = (deps: AuthClientDeps): AuthClient => {
-  const establishSession = Effect.fn("establishSession")(function* (response: AuthResponse) {
+const makeEstablishSession = (deps: AuthClientDeps) =>
+  Effect.fn("establishSession")(function* (response: AuthResponse) {
     const token = response.token;
     let user: SessionUser | null = readSessionUser(response.body);
     if (!(yield* Effect.promise(() => deps.signedIn(token))))
@@ -191,349 +191,412 @@ export const makeAuthClient = (deps: AuthClientDeps): AuthClient => {
     return ok({ user, token });
   });
 
+const signUpEmail =
+  (
+    deps: AuthClientDeps,
+    establishSession: ReturnType<typeof makeEstablishSession>,
+  ): AuthClient["signUpEmail"] =>
+  (input, proof) =>
+    guard(
+      Effect.gen(function* () {
+        const headers = altchaHeaders(proof, { "accept-language": input.locale });
+        const res = yield* Effect.promise(() =>
+          deps.auth("/sign-up/email", {
+            method: "POST",
+            headers,
+            body: {
+              email: input.email,
+              password: input.password,
+              name: input.name,
+              callbackURL: `/app${verifiedSignInHref(inviteReturnTo(input.invitation))}`,
+              invitation: input.invitation,
+            },
+          }),
+        );
+        if (!res.ok) return err(mapAuthError(res));
+        if (input.invitation === undefined) return ok(null);
+        const invited = readSessionUser(res.body);
+        if (
+          invited === null ||
+          !invited.emailVerified ||
+          Str.toLowerCase(invited.email) !== Str.toLowerCase(input.email)
+        )
+          return err(UiError.unexpected(res.status, null));
+        return yield* establishSession(res);
+      }),
+    );
+
+const emailSignInOperations = (
+  deps: AuthClientDeps,
+  establishSession: ReturnType<typeof makeEstablishSession>,
+): Pick<AuthClient, "signInEmail" | "sendMagicLink"> => ({
+  signInEmail: (input, proof) =>
+    guard(
+      Effect.gen(function* () {
+        const headers = altchaHeaders(proof);
+        const res = yield* Effect.promise(() =>
+          deps.auth("/sign-in/email", {
+            method: "POST",
+            headers,
+            body: { email: input.email, password: input.password },
+          }),
+        );
+        return res.ok ? yield* establishSession(res) : err(mapAuthError(res));
+      }),
+    ),
+
+  sendMagicLink: (email, proof, returnTo, signUp) =>
+    guard(
+      Effect.gen(function* () {
+        const headers = altchaHeaders(
+          proof,
+          signUp === undefined ? undefined : { "accept-language": signUp.locale },
+        );
+        const destination = safeReturnTo(returnTo ?? undefined);
+        const res = yield* Effect.promise(() =>
+          deps.auth("/sign-in/magic-link", {
+            method: "POST",
+            headers,
+            body: {
+              email,
+              callbackURL: `/app${destination ?? "/"}`,
+              name: signUp?.name,
+            },
+          }),
+        );
+        return res.ok ? ok(undefined) : err(mapAuthError(res));
+      }),
+    ),
+});
+
+const isEmailVerificationWithoutSession = (kind: "verify" | "magic", res: AuthResponse) => {
+  const body = jsonObject(res.body);
+  return (
+    kind === "verify" && body?.["status"] === true && body["user"] === null && res.token === null
+  );
+};
+
+const emailVerificationOperations = (
+  deps: AuthClientDeps,
+  establishSession: ReturnType<typeof makeEstablishSession>,
+): Pick<AuthClient, "verifyLink" | "resendVerification"> => ({
+  verifyLink: (kind, token) =>
+    guard(
+      Effect.gen(function* () {
+        const path = kind === "verify" ? "/verify-email" : "/magic-link/verify";
+        const res = yield* Effect.promise(() =>
+          deps.auth(path, { method: "GET", query: { token } }),
+        );
+        if (!res.ok) return err(mapAuthError(res, { notFoundOn400: true }));
+        if (isEmailVerificationWithoutSession(kind, res)) return ok(null);
+        return yield* establishSession(res);
+      }),
+    ),
+
+  resendVerification: (email, returnTo = null) =>
+    guard(
+      Effect.gen(function* () {
+        const res = yield* Effect.promise(() =>
+          deps.auth("/send-verification-email", {
+            method: "POST",
+            body: { email, callbackURL: `/app${verifiedSignInHref(returnTo)}` },
+          }),
+        );
+        return res.ok ? ok(undefined) : err(mapAuthError(res));
+      }),
+    ),
+});
+
+const passwordOperations = (
+  deps: AuthClientDeps,
+): Pick<AuthClient, "requestPasswordReset" | "resetPassword" | "changePassword"> => ({
+  requestPasswordReset: (email, proof) =>
+    guard(
+      Effect.gen(function* () {
+        const headers = altchaHeaders(proof);
+        const res = yield* Effect.promise(() =>
+          deps.auth("/request-password-reset", {
+            method: "POST",
+            headers,
+            body: { email },
+          }),
+        );
+        return res.ok ? ok(undefined) : err(mapAuthError(res));
+      }),
+    ),
+
+  resetPassword: (token, password) =>
+    guard(
+      Effect.gen(function* () {
+        const res = yield* Effect.promise(() =>
+          deps.auth("/reset-password", {
+            method: "POST",
+            body: { token, newPassword: password },
+          }),
+        );
+        return res.ok ? ok(undefined) : err(mapAuthError(res, { notFoundOn400: true }));
+      }),
+    ),
+
+  changePassword: (current, next, revokeOthers) =>
+    guard(
+      Effect.gen(function* () {
+        const res = yield* Effect.promise(() =>
+          deps.auth("/change-password", {
+            method: "POST",
+            body: {
+              currentPassword: current,
+              newPassword: next,
+              revokeOtherSessions: revokeOthers,
+            },
+          }),
+        );
+        if (!res.ok) return err(mapAuthError(res));
+        if (res.token !== null) {
+          const token = res.token;
+          yield* Effect.promise(() => deps.signedIn(token));
+        }
+        return ok(undefined);
+      }),
+    ),
+});
+
+const profileOperations = (
+  deps: AuthClientDeps,
+): Pick<AuthClient, "changeEmail" | "updateUser"> => ({
+  changeEmail: (email) =>
+    guard(
+      Effect.gen(function* () {
+        const res = yield* Effect.promise(() =>
+          deps.auth("/change-email", {
+            method: "POST",
+            body: { newEmail: email },
+          }),
+        );
+        return res.ok ? ok(undefined) : err(mapAuthError(res));
+      }),
+    ),
+
+  updateUser: (patch) =>
+    guard(
+      Effect.gen(function* () {
+        const res = yield* Effect.promise(() =>
+          deps.auth("/update-user", { method: "POST", body: patch }),
+        );
+        if (!res.ok) return err(mapAuthError(res));
+        yield* Effect.promise(() => deps.refresh());
+        return ok(undefined);
+      }),
+    ),
+});
+
+const readPasskeyOptions = Effect.fnUntraced(function* (
+  deps: AuthClientDeps,
+  path: string,
+  request: AuthRequest,
+) {
+  const res = yield* Effect.promise(() => deps.auth(path, request));
+  if (!res.ok) return err(mapAuthError(res));
+  const options = jsonObject(res.body);
+  return options === null ? err(UiError.unexpected(res.status, null)) : ok(options);
+});
+
+const passkeySignIn =
+  (
+    deps: AuthClientDeps,
+    establishSession: ReturnType<typeof makeEstablishSession>,
+  ): AuthClient["passkeySignIn"] =>
+  () =>
+    guard(
+      Effect.gen(function* () {
+        const avail = yield* Effect.promise(() => deps.passkeyBridge.availability());
+        if (avail === "unavailable") return err(authInvalid("auth.passkey_unsupported"));
+
+        const options = yield* readPasskeyOptions(deps, "/passkey/generate-authenticate-options", {
+          method: "GET",
+        });
+        if (options._tag === "Err") return options;
+
+        const assertion = yield* Effect.promise(() => deps.passkeyBridge.get(options.value));
+        if (assertion._tag === "Cancelled") return cancelled();
+        if (assertion._tag === "Failed") return err(authInvalid("auth.passkey_failed"));
+
+        const verifyRes = yield* Effect.promise(() =>
+          deps.auth("/passkey/verify-authentication", {
+            method: "POST",
+            body: { response: assertion.value },
+          }),
+        );
+        return verifyRes.ok ? yield* establishSession(verifyRes) : err(mapAuthError(verifyRes));
+      }),
+    );
+
+const parseRegisteredPasskey = (res: AuthResponse): AuthResult<PasskeyView> => {
+  const body = jsonObject(res.body);
+  const parsed = parsePasskey(jsonObject(body?.["passkey"]) ?? body);
+  return Option.match(parsed, {
+    onNone: () => err(UiError.unexpected(res.status, null)),
+    onSome: ok,
+  });
+};
+
+const passkeyAdd =
+  (deps: AuthClientDeps): AuthClient["passkeyAdd"] =>
+  (name) =>
+    guard(
+      Effect.gen(function* () {
+        const avail = yield* Effect.promise(() => deps.passkeyBridge.availability());
+        if (avail === "unavailable") return err(authInvalid("auth.passkey_unsupported"));
+
+        const options = yield* readPasskeyOptions(deps, "/passkey/generate-register-options", {
+          method: "GET",
+          query: name.length > 0 ? { name } : {},
+        });
+        if (options._tag === "Err") return options;
+
+        const registration = yield* Effect.promise(() => deps.passkeyBridge.create(options.value));
+        if (registration._tag === "Cancelled") return cancelled();
+        if (registration._tag === "Failed") return err(authInvalid("auth.passkey_failed"));
+
+        const verifyRes = yield* Effect.promise(() =>
+          deps.auth("/passkey/verify-registration", {
+            method: "POST",
+            body: { name, response: registration.value },
+          }),
+        );
+        return verifyRes.ok ? parseRegisteredPasskey(verifyRes) : err(mapAuthError(verifyRes));
+      }),
+    );
+
+const passkeyManagementOperations = (
+  deps: AuthClientDeps,
+): Pick<AuthClient, "passkeys" | "renamePasskey" | "removePasskey"> => ({
+  passkeys: () =>
+    guard(
+      Effect.gen(function* () {
+        const res = yield* Effect.promise(() =>
+          deps.auth("/passkey/list-user-passkeys", { method: "GET" }),
+        );
+        if (!res.ok) return err(mapAuthError(res));
+        const list = jsonArray(res.body) ?? jsonArray(jsonObject(res.body)?.["passkeys"]) ?? [];
+        return ok(Arr.getSomes(Arr.map(list, (row) => parsePasskey(row))));
+      }),
+    ),
+
+  renamePasskey: (id, name) =>
+    guard(
+      Effect.gen(function* () {
+        const res = yield* Effect.promise(() =>
+          deps.auth("/passkey/update-passkey", {
+            method: "POST",
+            body: { id, name },
+          }),
+        );
+        return res.ok ? ok(undefined) : err(mapAuthError(res));
+      }),
+    ),
+
+  removePasskey: (id) =>
+    guard(
+      Effect.gen(function* () {
+        const res = yield* Effect.promise(() =>
+          deps.auth("/passkey/delete-passkey", {
+            method: "POST",
+            body: { id },
+          }),
+        );
+        return res.ok ? ok(undefined) : err(mapAuthError(res));
+      }),
+    ),
+});
+
+const listSessions =
+  (deps: AuthClientDeps): AuthClient["sessions"] =>
+  () =>
+    guard(
+      Effect.gen(function* () {
+        const [res, current] = yield* Effect.all(
+          [
+            Effect.promise(() => deps.auth("/list-sessions", { method: "GET" })),
+            Effect.promise(() => deps.auth("/get-session", { method: "GET" })),
+          ],
+          { concurrency: 2 },
+        );
+        if (!res.ok) return err(mapAuthError(res));
+        if (!current.ok) return err(mapAuthError(current));
+        const session = jsonObject(jsonObject(current.body)?.["session"]);
+        const currentSessionId = jsonString(session?.["id"]);
+        if (currentSessionId === null) return err(UiError.unexpected(current.status, null));
+        const list = jsonArray(res.body) ?? jsonArray(jsonObject(res.body)?.["sessions"]) ?? [];
+        return ok(
+          Arr.filter(
+            Arr.map(list, (row) => parseSession(currentSessionId)(row)),
+            (s): s is SessionView => s !== null,
+          ),
+        );
+      }),
+    );
+
+const sessionsOperations = (
+  deps: AuthClientDeps,
+): Pick<AuthClient, "revokeSession" | "signOut"> => ({
+  revokeSession: (id) =>
+    guard(
+      Effect.gen(function* () {
+        const res =
+          id === "others"
+            ? yield* Effect.promise(() =>
+                deps.auth("/revoke-other-sessions", { method: "POST", body: {} }),
+              )
+            : yield* Effect.promise(() =>
+                deps.auth("/revoke-session", { method: "POST", body: { token: id } }),
+              );
+        return res.ok ? ok(undefined) : err(mapAuthError(res));
+      }),
+    ),
+
+  signOut: () =>
+    guard(
+      Effect.gen(function* () {
+        const res = yield* Effect.promise(() =>
+          deps.auth("/sign-out", { method: "POST", body: {} }),
+        );
+        yield* Effect.promise(() => deps.clear());
+        return res.ok ? ok(undefined) : err(mapAuthError(res));
+      }),
+    ),
+});
+
+const deleteAccount =
+  (deps: AuthClientDeps): AuthClient["deleteAccount"] =>
+  (confirm) =>
+    guard(
+      Effect.gen(function* () {
+        const res = yield* Effect.promise(() =>
+          deps.auth("/delete-user", {
+            method: "POST",
+            body: confirm.password !== undefined ? { password: confirm.password } : {},
+          }),
+        );
+        if (!res.ok) return err(mapAuthError(res));
+        yield* Effect.promise(() => deps.clear());
+        return ok(undefined);
+      }),
+    );
+
+export const makeAuthClient = (deps: AuthClientDeps): AuthClient => {
+  const establishSession = makeEstablishSession(deps);
   return {
-    signUpEmail: (input, proof) =>
-      guard(
-        Effect.gen(function* () {
-          const headers = altchaHeaders(proof, { "accept-language": input.locale });
-          const res = yield* Effect.promise(() =>
-            deps.auth("/sign-up/email", {
-              method: "POST",
-              headers,
-              body: {
-                email: input.email,
-                password: input.password,
-                name: input.name,
-                callbackURL: `/app${verifiedSignInHref(inviteReturnTo(input.invitation))}`,
-                invitation: input.invitation,
-              },
-            }),
-          );
-          if (!res.ok) return err(mapAuthError(res));
-          if (input.invitation === undefined) return ok(null);
-          const invited = readSessionUser(res.body);
-          if (
-            invited === null ||
-            !invited.emailVerified ||
-            Str.toLowerCase(invited.email) !== Str.toLowerCase(input.email)
-          )
-            return err(UiError.unexpected(res.status, null));
-          return yield* establishSession(res);
-        }),
-      ),
-
-    signInEmail: (input, proof) =>
-      guard(
-        Effect.gen(function* () {
-          const headers = altchaHeaders(proof);
-          const res = yield* Effect.promise(() =>
-            deps.auth("/sign-in/email", {
-              method: "POST",
-              headers,
-              body: { email: input.email, password: input.password },
-            }),
-          );
-          return res.ok ? yield* establishSession(res) : err(mapAuthError(res));
-        }),
-      ),
-
-    sendMagicLink: (email, proof, returnTo, signUp) =>
-      guard(
-        Effect.gen(function* () {
-          const headers = altchaHeaders(
-            proof,
-            signUp === undefined ? undefined : { "accept-language": signUp.locale },
-          );
-          const destination = safeReturnTo(returnTo ?? undefined);
-          const res = yield* Effect.promise(() =>
-            deps.auth("/sign-in/magic-link", {
-              method: "POST",
-              headers,
-              body: {
-                email,
-                callbackURL: `/app${destination ?? "/"}`,
-                name: signUp?.name,
-              },
-            }),
-          );
-          return res.ok ? ok(undefined) : err(mapAuthError(res));
-        }),
-      ),
-
-    verifyLink: (kind, token) =>
-      guard(
-        Effect.gen(function* () {
-          const path = kind === "verify" ? "/verify-email" : "/magic-link/verify";
-          const res = yield* Effect.promise(() =>
-            deps.auth(path, { method: "GET", query: { token } }),
-          );
-          if (!res.ok) return err(mapAuthError(res, { notFoundOn400: true }));
-          const body = jsonObject(res.body);
-          if (
-            kind === "verify" &&
-            body?.["status"] === true &&
-            body["user"] === null &&
-            res.token === null
-          ) {
-            return ok(null);
-          }
-          return yield* establishSession(res);
-        }),
-      ),
-
-    resendVerification: (email, returnTo = null) =>
-      guard(
-        Effect.gen(function* () {
-          const res = yield* Effect.promise(() =>
-            deps.auth("/send-verification-email", {
-              method: "POST",
-              body: { email, callbackURL: `/app${verifiedSignInHref(returnTo)}` },
-            }),
-          );
-          return res.ok ? ok(undefined) : err(mapAuthError(res));
-        }),
-      ),
-
-    requestPasswordReset: (email, proof) =>
-      guard(
-        Effect.gen(function* () {
-          const headers = altchaHeaders(proof);
-          const res = yield* Effect.promise(() =>
-            deps.auth("/request-password-reset", {
-              method: "POST",
-              headers,
-              body: { email },
-            }),
-          );
-          return res.ok ? ok(undefined) : err(mapAuthError(res));
-        }),
-      ),
-
-    resetPassword: (token, password) =>
-      guard(
-        Effect.gen(function* () {
-          const res = yield* Effect.promise(() =>
-            deps.auth("/reset-password", {
-              method: "POST",
-              body: { token, newPassword: password },
-            }),
-          );
-          return res.ok ? ok(undefined) : err(mapAuthError(res, { notFoundOn400: true }));
-        }),
-      ),
-
-    changePassword: (current, next, revokeOthers) =>
-      guard(
-        Effect.gen(function* () {
-          const res = yield* Effect.promise(() =>
-            deps.auth("/change-password", {
-              method: "POST",
-              body: {
-                currentPassword: current,
-                newPassword: next,
-                revokeOtherSessions: revokeOthers,
-              },
-            }),
-          );
-          if (!res.ok) return err(mapAuthError(res));
-          if (res.token !== null) {
-            const token = res.token;
-            yield* Effect.promise(() => deps.signedIn(token));
-          }
-          return ok(undefined);
-        }),
-      ),
-
-    changeEmail: (email) =>
-      guard(
-        Effect.gen(function* () {
-          const res = yield* Effect.promise(() =>
-            deps.auth("/change-email", {
-              method: "POST",
-              body: { newEmail: email },
-            }),
-          );
-          return res.ok ? ok(undefined) : err(mapAuthError(res));
-        }),
-      ),
-
-    updateUser: (patch) =>
-      guard(
-        Effect.gen(function* () {
-          const res = yield* Effect.promise(() =>
-            deps.auth("/update-user", { method: "POST", body: patch }),
-          );
-          if (!res.ok) return err(mapAuthError(res));
-          yield* Effect.promise(() => deps.refresh());
-          return ok(undefined);
-        }),
-      ),
-
-    passkeySignIn: () =>
-      guard(
-        Effect.gen(function* () {
-          const avail = yield* Effect.promise(() => deps.passkeyBridge.availability());
-          if (avail === "unavailable") return err(authInvalid("auth.passkey_unsupported"));
-
-          const optRes = yield* Effect.promise(() =>
-            deps.auth("/passkey/generate-authenticate-options", { method: "GET" }),
-          );
-          if (!optRes.ok) return err(mapAuthError(optRes));
-          const options = jsonObject(optRes.body);
-          if (options === null) return err(UiError.unexpected(optRes.status, null));
-
-          const assertion = yield* Effect.promise(() => deps.passkeyBridge.get(options));
-          if (assertion._tag === "Cancelled") return cancelled();
-          if (assertion._tag === "Failed") return err(authInvalid("auth.passkey_failed"));
-
-          const verifyRes = yield* Effect.promise(() =>
-            deps.auth("/passkey/verify-authentication", {
-              method: "POST",
-              body: { response: assertion.value },
-            }),
-          );
-          return verifyRes.ok ? yield* establishSession(verifyRes) : err(mapAuthError(verifyRes));
-        }),
-      ),
-
-    passkeyAdd: (name) =>
-      guard(
-        Effect.gen(function* () {
-          const avail = yield* Effect.promise(() => deps.passkeyBridge.availability());
-          if (avail === "unavailable") return err(authInvalid("auth.passkey_unsupported"));
-
-          const optRes = yield* Effect.promise(() =>
-            deps.auth("/passkey/generate-register-options", {
-              method: "GET",
-              query: name.length > 0 ? { name } : {},
-            }),
-          );
-          if (!optRes.ok) return err(mapAuthError(optRes));
-          const options = jsonObject(optRes.body);
-          if (options === null) return err(UiError.unexpected(optRes.status, null));
-
-          const registration = yield* Effect.promise(() => deps.passkeyBridge.create(options));
-          if (registration._tag === "Cancelled") return cancelled();
-          if (registration._tag === "Failed") return err(authInvalid("auth.passkey_failed"));
-
-          const verifyRes = yield* Effect.promise(() =>
-            deps.auth("/passkey/verify-registration", {
-              method: "POST",
-              body: { name, response: registration.value },
-            }),
-          );
-          if (!verifyRes.ok) return err(mapAuthError(verifyRes));
-          const body = jsonObject(verifyRes.body);
-          const parsed = parsePasskey(jsonObject(body?.["passkey"]) ?? body);
-          return Option.match(parsed, {
-            onNone: () => err(UiError.unexpected(verifyRes.status, null)),
-            onSome: ok,
-          });
-        }),
-      ),
-
-    passkeys: () =>
-      guard(
-        Effect.gen(function* () {
-          const res = yield* Effect.promise(() =>
-            deps.auth("/passkey/list-user-passkeys", { method: "GET" }),
-          );
-          if (!res.ok) return err(mapAuthError(res));
-          const list = jsonArray(res.body) ?? jsonArray(jsonObject(res.body)?.["passkeys"]) ?? [];
-          return ok(Arr.getSomes(Arr.map(list, (row) => parsePasskey(row))));
-        }),
-      ),
-
-    renamePasskey: (id, name) =>
-      guard(
-        Effect.gen(function* () {
-          const res = yield* Effect.promise(() =>
-            deps.auth("/passkey/update-passkey", {
-              method: "POST",
-              body: { id, name },
-            }),
-          );
-          return res.ok ? ok(undefined) : err(mapAuthError(res));
-        }),
-      ),
-
-    removePasskey: (id) =>
-      guard(
-        Effect.gen(function* () {
-          const res = yield* Effect.promise(() =>
-            deps.auth("/passkey/delete-passkey", {
-              method: "POST",
-              body: { id },
-            }),
-          );
-          return res.ok ? ok(undefined) : err(mapAuthError(res));
-        }),
-      ),
-
-    sessions: () =>
-      guard(
-        Effect.gen(function* () {
-          const [res, current] = yield* Effect.all(
-            [
-              Effect.promise(() => deps.auth("/list-sessions", { method: "GET" })),
-              Effect.promise(() => deps.auth("/get-session", { method: "GET" })),
-            ],
-            { concurrency: 2 },
-          );
-          if (!res.ok) return err(mapAuthError(res));
-          if (!current.ok) return err(mapAuthError(current));
-          const session = jsonObject(jsonObject(current.body)?.["session"]);
-          const currentSessionId = jsonString(session?.["id"]);
-          if (currentSessionId === null) return err(UiError.unexpected(current.status, null));
-          const list = jsonArray(res.body) ?? jsonArray(jsonObject(res.body)?.["sessions"]) ?? [];
-          return ok(
-            Arr.filter(
-              Arr.map(list, (row) => parseSession(currentSessionId)(row)),
-              (s): s is SessionView => s !== null,
-            ),
-          );
-        }),
-      ),
-
-    revokeSession: (id) =>
-      guard(
-        Effect.gen(function* () {
-          const res =
-            id === "others"
-              ? yield* Effect.promise(() =>
-                  deps.auth("/revoke-other-sessions", { method: "POST", body: {} }),
-                )
-              : yield* Effect.promise(() =>
-                  deps.auth("/revoke-session", { method: "POST", body: { token: id } }),
-                );
-          return res.ok ? ok(undefined) : err(mapAuthError(res));
-        }),
-      ),
-
-    signOut: () =>
-      guard(
-        Effect.gen(function* () {
-          const res = yield* Effect.promise(() =>
-            deps.auth("/sign-out", { method: "POST", body: {} }),
-          );
-          yield* Effect.promise(() => deps.clear());
-          return res.ok ? ok(undefined) : err(mapAuthError(res));
-        }),
-      ),
-
-    deleteAccount: (confirm) =>
-      guard(
-        Effect.gen(function* () {
-          const res = yield* Effect.promise(() =>
-            deps.auth("/delete-user", {
-              method: "POST",
-              body: confirm.password !== undefined ? { password: confirm.password } : {},
-            }),
-          );
-          if (!res.ok) return err(mapAuthError(res));
-          yield* Effect.promise(() => deps.clear());
-          return ok(undefined);
-        }),
-      ),
+    signUpEmail: signUpEmail(deps, establishSession),
+    ...emailSignInOperations(deps, establishSession),
+    ...emailVerificationOperations(deps, establishSession),
+    ...passwordOperations(deps),
+    ...profileOperations(deps),
+    passkeySignIn: passkeySignIn(deps, establishSession),
+    passkeyAdd: passkeyAdd(deps),
+    ...passkeyManagementOperations(deps),
+    sessions: listSessions(deps),
+    ...sessionsOperations(deps),
+    deleteAccount: deleteAccount(deps),
   };
 };

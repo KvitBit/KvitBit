@@ -37,21 +37,14 @@ export function DangerZoneSection() {
   const canTransfer = canTransferOwnership(workspace.role, workspace.closed);
   const canClose = canCloseWorkspace(workspace.role, workspace.closed);
 
-  const membersRemote = useRemote(
-    useMemo(
-      () =>
-        canTransfer
-          ? (client: KvitbitApiClient) =>
-              client.team.listMembers({ params: inWorkspace(workspace.id) })
-          : null,
-      [workspace.id, canTransfer],
-    ),
-  );
-
-  const [targetAdminId, setTargetAdminId] = useState<UserId | null>(null);
   const [confirmName, setConfirmName] = useState("");
   const [busy, setBusy] = useState<"transfer" | "close" | null>(null);
   const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
+  const { membersRemote, targetAdminId, setTargetAdminId, transfer } = useOwnershipTransfer(
+    canTransfer,
+    setBusy,
+    setErrorState,
+  );
 
   if (!(canTransfer || canClose)) {
     return (
@@ -66,41 +59,6 @@ export function DangerZoneSection() {
       </View>
     );
   }
-
-  const handleTransfer = Effect.fn("danger-zone-section.handleTransfer")(function* (
-    admins: ReadonlyArray<MemberView>,
-  ) {
-    if (targetAdminId === null) return;
-    const picked = Option.getOrUndefined(Arr.findFirst(admins, (m) => m.userId === targetAdminId));
-    if (picked === undefined) return;
-    const confirmed = yield* Effect.promise(() =>
-      overlay.confirm({
-        title: t("settings.dangerZone.transferConfirm", { name: picked.name }),
-        body: t("settings.dangerZone.transferBody"),
-        confirmLabel: t("settings.dangerZone.transfer"),
-        cancelLabel: t("common.action.cancel"),
-        destructive: true,
-      }),
-    );
-    if (!confirmed) return;
-    setBusy("transfer");
-    setErrorState(noFormError);
-    const result = yield* Effect.promise(() =>
-      api.run((client) =>
-        client.team.transferOwnership({
-          params: inWorkspace(workspace.id),
-          payload: { to: targetAdminId },
-        }),
-      ),
-    );
-    setBusy(null);
-    if (result._tag === "Ok") {
-      reloadWorkspaces();
-      overlay.toast(t("common.toast.saved"));
-    } else {
-      setErrorState(formErrorFrom(result.error, i18n));
-    }
-  });
 
   const handleClose = Effect.fn("danger-zone-section.handleClose")(function* () {
     if (Str.trim(confirmName) !== workspace.name) return;
@@ -139,41 +97,15 @@ export function DangerZoneSection() {
 
       <Section title={t("settings.dangerZone.transfer")}>
         <RemoteView state={membersRemote.state} onRetry={membersRemote.reload}>
-          {(members) => {
-            const admins = Arr.filter(members, (m) => m.role === "admin");
-            return (
-              <Card>
-                <Text variant="bodyMedium" color="onSurfaceVariant">
-                  {t("settings.dangerZone.transferBody")}
-                </Text>
-                {admins.length === 0 ? (
-                  <Text variant="meta" color="onSurfaceVariant">
-                    {local({
-                      cs: "Nejprve povyšte některého člena na roli Správce v sekci Tým.",
-                      en: "Promote a member to Admin in Team settings first.",
-                    })}
-                  </Text>
-                ) : (
-                  <>
-                    <SegmentedChoice<UserId>
-                      label={t("settings.dangerZone.transferPick")}
-                      value={targetAdminId}
-                      choices={Arr.map(admins, (a) => ({ value: a.userId, label: a.name }))}
-                      onChange={setTargetAdminId}
-                    />
-                    <Button
-                      testID="danger-transfer-submit"
-                      kind="danger"
-                      label={t("settings.dangerZone.transfer")}
-                      busy={busy === "transfer"}
-                      disabled={targetAdminId === null}
-                      onPress={() => forkFeatureEffect(handleTransfer(admins))}
-                    />
-                  </>
-                )}
-              </Card>
-            );
-          }}
+          {(members) => (
+            <TransferOwnershipCard
+              members={members}
+              targetAdminId={targetAdminId}
+              busy={busy === "transfer"}
+              onChooseAdmin={setTargetAdminId}
+              onTransfer={transfer}
+            />
+          )}
         </RemoteView>
       </Section>
 
@@ -199,5 +131,115 @@ export function DangerZoneSection() {
         </Card>
       </Section>
     </View>
+  );
+}
+
+function useOwnershipTransfer(
+  canTransfer: boolean,
+  setBusy: (operation: "transfer" | null) => void,
+  setErrorState: (error: FormErrorState) => void,
+) {
+  const { workspace, reload: reloadWorkspaces } = useWorkspace();
+  const api = useApi();
+  const i18n = useI18n();
+  const { t } = i18n;
+  const overlay = useOverlay();
+
+  const membersRemote = useRemote(
+    useMemo(
+      () =>
+        canTransfer
+          ? (client: KvitbitApiClient) =>
+              client.team.listMembers({ params: inWorkspace(workspace.id) })
+          : null,
+      [workspace.id, canTransfer],
+    ),
+  );
+
+  const [targetAdminId, setTargetAdminId] = useState<UserId | null>(null);
+
+  const handleTransfer = Effect.fn("danger-zone-section.handleTransfer")(function* (
+    admins: ReadonlyArray<MemberView>,
+  ) {
+    if (targetAdminId === null) return;
+    const picked = Option.getOrUndefined(Arr.findFirst(admins, (m) => m.userId === targetAdminId));
+    if (picked === undefined) return;
+    const confirmed = yield* Effect.promise(() =>
+      overlay.confirm({
+        title: t("settings.dangerZone.transferConfirm", { name: picked.name }),
+        body: t("settings.dangerZone.transferBody"),
+        confirmLabel: t("settings.dangerZone.transfer"),
+        cancelLabel: t("common.action.cancel"),
+        destructive: true,
+      }),
+    );
+    if (!confirmed) return;
+    setBusy("transfer");
+    setErrorState(noFormError);
+    const result = yield* Effect.promise(() =>
+      api.run((client) =>
+        client.team.transferOwnership({
+          params: inWorkspace(workspace.id),
+          payload: { to: targetAdminId },
+        }),
+      ),
+    );
+    setBusy(null);
+    if (result._tag === "Ok") {
+      reloadWorkspaces();
+      overlay.toast(t("common.toast.saved"));
+    } else {
+      setErrorState(formErrorFrom(result.error, i18n));
+    }
+  });
+
+  return {
+    membersRemote,
+    targetAdminId,
+    setTargetAdminId,
+    transfer: (admins: ReadonlyArray<MemberView>) => forkFeatureEffect(handleTransfer(admins)),
+  };
+}
+
+function TransferOwnershipCard(props: {
+  readonly members: ReadonlyArray<MemberView>;
+  readonly targetAdminId: UserId | null;
+  readonly busy: boolean;
+  readonly onChooseAdmin: (userId: UserId) => void;
+  readonly onTransfer: (admins: ReadonlyArray<MemberView>) => void;
+}) {
+  const { t, local } = useI18n();
+  const admins = Arr.filter(props.members, (member) => member.role === "admin");
+  return (
+    <Card>
+      <Text variant="bodyMedium" color="onSurfaceVariant">
+        {t("settings.dangerZone.transferBody")}
+      </Text>
+      {admins.length === 0 ? (
+        <Text variant="meta" color="onSurfaceVariant">
+          {local({
+            cs: "Nejprve povyšte některého člena na roli Správce v sekci Tým.",
+            en: "Promote a member to Admin in Team settings first.",
+          })}
+        </Text>
+      ) : (
+        <>
+          <SegmentedChoice<UserId>
+            label={t("settings.dangerZone.transferPick")}
+            value={props.targetAdminId}
+            choices={Arr.map(admins, (admin) => ({ value: admin.userId, label: admin.name }))}
+            onChange={props.onChooseAdmin}
+          />
+          <Button
+            testID="danger-transfer-submit"
+            kind="danger"
+            label={t("settings.dangerZone.transfer")}
+            busy={props.busy}
+            disabled={props.targetAdminId === null}
+            onPress={() => props.onTransfer(admins)}
+          />
+        </>
+      )}
+    </Card>
   );
 }
