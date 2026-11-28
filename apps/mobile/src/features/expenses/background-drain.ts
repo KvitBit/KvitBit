@@ -212,11 +212,11 @@ const drainWritableWorkspaces = Effect.fn("BackgroundCapture.drainWritableWorksp
 });
 
 const createTransfer = Effect.fn("BackgroundCapture.createTransfer")(function* (
-  create: BackgroundDrainDeps["createTransfer"],
+  deps: BackgroundDrainDeps,
   origin: string,
   token: string | null,
 ) {
-  if (create !== undefined) return create(origin, token);
+  if (deps.createTransfer !== undefined) return deps.createTransfer(origin, token);
   const { makeTransfer } = yield* fromMobilePromise(
     () => import("../../platform/transfer/transfer"),
   );
@@ -249,7 +249,7 @@ const drainInBackground = Effect.fn("BackgroundCapture.drain")(function* (
 
   const { user, token, authorization } = session;
   const api = (deps.createApi ?? createApi)(origin, token);
-  const transfer = yield* createTransfer(deps.createTransfer, origin, token);
+  const transfer = yield* createTransfer(deps, origin, token);
   const network = makeNetwork(api, transfer, authorization, isOnline);
   return yield* drainWritableWorkspaces(user.id, api, queue, network, authorization).pipe(
     Effect.ensuring(disposeApi(api)),
