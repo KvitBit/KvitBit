@@ -106,11 +106,8 @@ const notes = (input: {
   }
   if (input.treatments.has("reverse_charge")) add("reverse_charge");
   if (input.treatments.has("exempt_intra_eu_goods")) add("exempt_intra_eu_goods");
-  const register =
-    input.issuerRegisterEntry === undefined || input.issuerRegisterEntry === null
-      ? undefined
-      : EffectString.trim(input.issuerRegisterEntry);
-  if (register !== undefined && register !== "") out.push(note("commercial_register", register));
+  const register = EffectString.trim(input.issuerRegisterEntry ?? "");
+  if (register !== "") out.push(note("commercial_register", register));
   return out;
 };
 
