@@ -116,6 +116,549 @@ function capturePayload(fields: CaptureFields): ExpenseInput {
   return payload;
 }
 
+interface WorkspaceLock {
+  readonly semaphore: Semaphore.Semaphore;
+  users: number;
+}
+type JournalEntries = readonly CaptureJob[] | readonly RejectedReceipt[];
+type Queue = Required<QueueOptions> & {
+  readonly locks: Map<string, WorkspaceLock>;
+  readonly listeners: Set<JobChanges>;
+  readonly journalVersions: WeakMap<JournalEntries, string>;
+};
+
+const load = Effect.fn("CaptureQueue.load")(function* (queue: Queue, scope: CaptureScope) {
+  const slot = scopeKey(scope);
+  const stored = yield* fromMobilePromise(() => queue.storage.load(slot));
+  if (stored === null) return [];
+  const jobs = yield* decodeCaptureJournal(stored);
+  const matching = Arr.filter(jobs, (job) => scopeKey(job.scope) === slot);
+  if (matching.length === jobs.length) queue.journalVersions.set(matching, stored);
+  return matching;
+});
+
+const save = Effect.fn("CaptureQueue.save")(function* (
+  queue: Queue,
+  scope: CaptureScope,
+  entries: JournalEntries,
+  previous: JournalEntries,
+  expenseId?: ExpenseId,
+) {
+  const value = yield* encodeCaptureJournal(entries);
+  const version = queue.journalVersions.get(previous) ?? (yield* encodeCaptureJournal(previous));
+  yield* fromMobilePromise(() => {
+    const slot = expenseId === undefined ? scopeKey(scope) : rejectedScopeKey(scope, expenseId);
+    return queue.storage.save(slot, value, version);
+  });
+  queue.journalVersions.set(entries, value);
+  for (const listener of queue.listeners) listener(scope);
+});
+
+const loadRejected = Effect.fn("CaptureQueue.loadRejected")(function* (
+  queue: Queue,
+  scope: CaptureScope,
+  expenseId: ExpenseId,
+) {
+  const stored = yield* fromMobilePromise(() =>
+    queue.storage.load(rejectedScopeKey(scope, expenseId)),
+  );
+  if (stored === null) return [];
+  const items = yield* decodeRejectedReceipts(stored);
+  queue.journalVersions.set(items, stored);
+  return items;
+});
+
+const persistRejected = Effect.fn("CaptureQueue.persistRejected")(function* (
+  queue: Queue,
+  scope: CaptureScope,
+  job: CaptureJob,
+) {
+  if (job.expenseId === null) return;
+  const rejected: RejectedReceipt[] = [];
+  for (const receipt of job.files) {
+    if (receipt.result?.kind === "rejected") {
+      rejected.push({
+        key: receipt.key,
+        name: receipt.file.name,
+        contentType: receipt.file.contentType,
+        size: receipt.file.size,
+        error: receipt.result.error,
+      });
+    }
+  }
+  if (rejected.length === 0) return;
+  const existing = yield* loadRejected(queue, scope, job.expenseId);
+  const existingKeys = new Set(Arr.map(existing, (entry) => entry.key));
+  const merged = [...existing, ...Arr.filter(rejected, (entry) => !existingKeys.has(entry.key))];
+  if (merged.length !== existing.length) {
+    yield* save(queue, scope, merged, existing, job.expenseId);
+  }
+});
+
+const canWriteNow = Effect.fn("CaptureQueue.canWriteNow")(function* (access: CaptureAccess) {
+  if (!access.canWrite()) return false;
+  if (access.verifyWrite !== undefined) return yield* fromMobilePromise(access.verifyWrite);
+  return true;
+});
+
+const dropFinished = Effect.fn("CaptureQueue.dropFinished")(function* (
+  queue: Queue,
+  scope: CaptureScope,
+  jobs: readonly CaptureJob[],
+  job: CaptureJob,
+) {
+  // Persist rejected filenames and issues before removing the job so reopening the expense shows them.
+  yield* persistRejected(queue, scope, job);
+  // Keep the completed job until its local files have been released, so a restart can finish cleanup.
+  const { removeBytes } = queue;
+  yield* Effect.forEach(
+    job.files,
+    (receipt) => fromMobilePromise(() => removeBytes(receipt.file.ref)),
+    { concurrency: "unbounded", discard: true },
+  );
+  const remaining = Arr.filter(jobs, (other) => other.key !== job.key);
+  yield* save(queue, scope, remaining, jobs);
+  return remaining;
+});
+
+interface ReplayOptions {
+  readonly onProgress?: (key: string, progress: number) => void;
+  readonly reconnect?: boolean;
+}
+
+interface ReplayCursor {
+  readonly queue: Queue;
+  readonly access: CaptureAccess;
+  readonly network: CaptureNetwork;
+  readonly options: ReplayOptions;
+  readonly submitted: Pick<NonNullable<CaptureJob["submission"]>, "fields" | "payload">;
+  jobs: readonly CaptureJob[];
+  job: CaptureJob;
+}
+
+const updateReplay = Effect.fn("CaptureQueue.update")(function* (
+  replay: ReplayCursor,
+  changes: Partial<CaptureJob>,
+) {
+  const updated = { ...replay.job, ...changes };
+  const next = Arr.map(replay.jobs, (entry) => (entry.key === updated.key ? updated : entry));
+  yield* save(replay.queue, replay.access.scope, next, replay.jobs);
+  replay.jobs = next;
+  replay.job = updated;
+});
+
+const failReplay = Effect.fn("CaptureQueue.fail")(function* (replay: ReplayCursor, error: UiError) {
+  const { now } = replay.queue;
+  const prior = replay.options.reconnect === true ? undefined : replay.job.submission?.failure;
+  const attempt = prior?.kind === "retry" ? prior.attempt + 1 : 0;
+  const delay = BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)] ?? BACKOFF_MS[0];
+  const failure: CaptureFailure = isAutoRetryable(error)
+    ? {
+        kind: "retry",
+        error,
+        attempt,
+        nextAt: now() + Math.max(delay, (retryAfterSeconds(error) ?? 0) * 1000),
+      }
+    : { kind: error._tag === "Unauthorized" ? "needsSignIn" : "blocked", error };
+  yield* updateReplay(replay, { submission: { ...replay.submitted, failure } });
+});
+
+const failIfWritable = Effect.fn("CaptureQueue.failIfWritable")(function* (
+  replay: ReplayCursor,
+  error: UiError,
+) {
+  if (yield* canWriteNow(replay.access)) yield* failReplay(replay, error);
+});
+
+const recordExpense = Effect.fn("CaptureQueue.record")(function* (replay: ReplayCursor) {
+  const { queue, access, network, submitted } = replay;
+  const { now } = queue;
+  const firstAttempt = replay.job.recordAttemptAt;
+  if (firstAttempt !== undefined && !requestKeyReplayWindowOpen(firstAttempt, now())) {
+    yield* updateReplay(replay, { submission: { ...submitted, failure: { kind: "expired" } } });
+    return null;
+  }
+  if (network.isOnline !== undefined && !(yield* fromMobilePromise(network.isOnline))) {
+    yield* failReplay(replay, UiError.offline);
+    return null;
+  }
+  if (!(yield* canWriteNow(access))) return null;
+  if (firstAttempt === undefined) yield* updateReplay(replay, { recordAttemptAt: now() });
+  if (!(yield* canWriteNow(access))) return null;
+  const result = yield* fromMobilePromise(() =>
+    network.record(replay.job.scope, replay.job.key, submitted.payload),
+  );
+  if (result._tag === "Err") {
+    yield* failIfWritable(replay, result.error);
+    return null;
+  }
+  yield* updateReplay(replay, { expenseId: result.value, submission: submitted });
+  return result.value;
+});
+
+function isReceiptRejection(error: UiError) {
+  return (
+    error._tag === "PayloadTooLarge" ||
+    (error._tag === "Invalid" &&
+      Arr.every<{ readonly code: string }>(error.issues, (issue) =>
+        Str.startsWith("attachment.")(issue.code),
+      ))
+  );
+}
+
+const matchesStoredReceipt = Effect.fn("CaptureQueue.matchesStoredReceipt")(function* (
+  read: typeof readReceipt,
+  receipt: CaptureFile,
+) {
+  const actual = yield* fromMobilePromise(() => read(receipt.file)).pipe(
+    Effect.orElseSucceed(() => null),
+  );
+  return actual?.file.sha256 === receipt.file.sha256 && actual.file.size === receipt.file.size;
+});
+
+const uploadReceipt = Effect.fn("CaptureQueue.upload")(function* (
+  replay: ReplayCursor,
+  expenseId: ExpenseId,
+  receipt: CaptureFile,
+) {
+  const { onProgress } = replay.options;
+  onProgress?.(receipt.key, 0);
+  const request: UploadRequest = {
+    path: `/workspaces/${replay.job.scope.workspaceId}/expenses/${expenseId}/attachments`,
+    headers: idempotencyHeaders(receipt.key),
+    file: receipt.file,
+    onProgress: (progress) => onProgress?.(receipt.key, progress),
+  };
+  return yield* fromMobilePromise(() => replay.network.upload(request));
+});
+
+const attachReceipt = Effect.fn("CaptureQueue.attach")(function* (
+  replay: ReplayCursor,
+  expenseId: ExpenseId,
+  receipt: CaptureFile,
+) {
+  if (!(yield* canWriteNow(replay.access))) return false;
+  if (!(yield* matchesStoredReceipt(replay.queue.read, receipt))) {
+    yield* failReplay(replay, UiError.unexpected());
+    return false;
+  }
+  if (!(yield* canWriteNow(replay.access))) return false;
+  const result = yield* uploadReceipt(replay, expenseId, receipt);
+  if (result._tag === "Err" && !isReceiptRejection(result.error)) {
+    yield* failIfWritable(replay, result.error);
+    return false;
+  }
+  const fileResult: NonNullable<CaptureFile["result"]> =
+    result._tag === "Ok" ? { kind: "uploaded" } : { kind: "rejected", error: result.error };
+  yield* updateReplay(replay, {
+    files: Arr.map(replay.job.files, (entry) =>
+      entry.key === receipt.key ? { ...entry, result: fileResult } : entry,
+    ),
+    submission: replay.submitted,
+  });
+  return true;
+});
+
+const replayJob = Effect.fn("CaptureQueue.replay")(function* (
+  queue: Queue,
+  access: CaptureAccess,
+  network: CaptureNetwork,
+  jobs: readonly CaptureJob[],
+  job: CaptureJob,
+  options: ReplayOptions,
+) {
+  const submission = job.submission;
+  if (submission === undefined || !access.canWrite()) return { jobs, job };
+  const { fields, payload } = submission;
+  const replay: ReplayCursor = {
+    queue,
+    access,
+    network,
+    options,
+    submitted: { fields, payload },
+    jobs,
+    job,
+  };
+
+  const expenseId = job.expenseId ?? (yield* recordExpense(replay));
+  if (expenseId === null) return replay;
+  for (const receipt of replay.job.files) {
+    if (receipt.result !== undefined) continue;
+    if (!(yield* attachReceipt(replay, expenseId, receipt))) return replay;
+  }
+
+  yield* updateReplay(replay, { done: true });
+  replay.jobs = yield* dropFinished(queue, access.scope, replay.jobs, replay.job);
+  return replay;
+});
+
+const dismissRejected = Effect.fn("CaptureQueue.dismissRejected")(function* (
+  queue: Queue,
+  access: CaptureAccess,
+  expenseId: ExpenseId,
+  fileKey: string,
+) {
+  if (!(yield* canWriteNow(access))) return;
+  const existing = yield* loadRejected(queue, access.scope, expenseId);
+  const remaining = Arr.filter(existing, (entry) => entry.key !== fileKey);
+  if (remaining.length !== existing.length) {
+    yield* save(queue, access.scope, remaining, existing, expenseId);
+  }
+});
+
+const clearRejected = Effect.fn("CaptureQueue.clearRejected")(function* (
+  queue: Queue,
+  access: CaptureAccess,
+  expenseId: ExpenseId,
+) {
+  if (!(yield* canWriteNow(access))) return;
+  const existing = yield* loadRejected(queue, access.scope, expenseId);
+  if (existing.length > 0) yield* save(queue, access.scope, [], existing, expenseId);
+});
+
+const stageSource = Effect.fn("CaptureQueue.stageSource")(function* (
+  queue: Queue,
+  source: CaptureSource,
+  files: CaptureFile[],
+) {
+  const { key, read, saveBytes } = queue;
+  const captured = yield* fromMobilePromise(() => read(source));
+  const index = Option.getOrUndefined(
+    Arr.findFirstIndex(files, (entry) => entry.file.sha256 === captured.file.sha256),
+  );
+  if (index === undefined) {
+    const fileKey = yield* fromMobilePromise(key);
+    const ref = yield* fromMobilePromise(() => saveBytes(fileKey, source.name, captured.bytes));
+    files.push({
+      key: fileKey,
+      file: { ...captured.file, ref },
+      sources: source.source === undefined ? [] : [source.source],
+    });
+    return;
+  }
+  const existing = files[index];
+  if (existing !== undefined && source.source !== undefined) {
+    files[index] = { ...existing, sources: [...existing.sources, source.source] };
+  }
+});
+
+function hasSource(jobs: readonly CaptureJob[], source: string) {
+  return Arr.some(jobs, (job) => Arr.some(job.files, (entry) => entry.sources.includes(source)));
+}
+
+const stageSources = Effect.fn("CaptureQueue.stageSources")(function* (
+  queue: Queue,
+  access: CaptureAccess,
+  jobs: readonly CaptureJob[],
+  sources: readonly CaptureSource[],
+  files: CaptureFile[],
+) {
+  const issues: CaptureIssue[] = [];
+  const acknowledge: string[] = [];
+  for (const source of sources) {
+    if (!access.canWrite()) break;
+    if (source.source !== undefined && hasSource(jobs, source.source)) {
+      acknowledge.push(source.source);
+      continue;
+    }
+
+    const staged = yield* Effect.result(stageSource(queue, source, files));
+    if (Result.isFailure(staged)) {
+      const error = staged.failure.cause;
+      if (!Schema.is(InvalidReceipt)(error)) {
+        issues.push("unreadable");
+        continue;
+      }
+      issues.push(error.issue);
+    }
+    if (source.source !== undefined) acknowledge.push(source.source);
+  }
+  return { issues, acknowledge };
+});
+
+const stage = Effect.fn("CaptureQueue.stage")(function* (
+  queue: Queue,
+  access: CaptureAccess,
+  target: ExpenseId | null,
+  sources: readonly CaptureSource[],
+): Effect.fn.Return<
+  {
+    job: CaptureJob | undefined;
+    issues: CaptureIssue[];
+    acknowledge: string[];
+  },
+  QueueError
+> {
+  const { scope } = access;
+  const { key } = queue;
+  if (!access.canWrite()) return { job: undefined, issues: [], acknowledge: [] };
+  const jobs = yield* load(queue, scope);
+  const draft = Option.getOrUndefined(
+    Arr.findFirst(
+      jobs,
+      (candidate) => candidate.targetExpenseId === target && candidate.submission === undefined,
+    ),
+  );
+  const files = [...(draft?.files ?? [])];
+  const staged = yield* stageSources(queue, access, jobs, sources, files);
+  if (files.length === 0) return { job: draft, ...staged };
+  const job: CaptureJob = {
+    key: draft?.key ?? (yield* fromMobilePromise(() => key())),
+    scope: draft?.scope ?? scope,
+    targetExpenseId: target,
+    expenseId: target,
+    files,
+  };
+  const next =
+    draft === undefined
+      ? [...jobs, job]
+      : Arr.map(jobs, (entry) => (entry === draft ? job : entry));
+  yield* save(queue, scope, next, jobs);
+  return { job, ...staged };
+});
+
+const remove = Effect.fn("CaptureQueue.remove")(function* (
+  queue: Queue,
+  access: CaptureAccess,
+  jobKey: string,
+  fileKey: string,
+) {
+  if (!access.canWrite()) return;
+  const jobs = yield* load(queue, access.scope);
+  const job = Option.getOrUndefined(Arr.findFirst(jobs, (entry) => entry.key === jobKey));
+  if (job === undefined || job.submission !== undefined) return;
+  const receipt = Option.getOrUndefined(Arr.findFirst(job.files, (entry) => entry.key === fileKey));
+  if (receipt === undefined) return;
+  const files = Arr.filter(job.files, (entry) => entry.key !== fileKey);
+  const remaining = Arr.flatMap(jobs, (entry) =>
+    entry !== job ? [entry] : files.length === 0 ? [] : [{ ...job, files }],
+  );
+  yield* save(queue, access.scope, remaining, jobs);
+  const { removeBytes } = queue;
+  yield* fromMobilePromise(() => removeBytes(receipt.file.ref));
+});
+
+const discard = Effect.fn("CaptureQueue.discard")(function* (
+  queue: Queue,
+  access: CaptureAccess,
+  jobKey: string,
+) {
+  if (!access.canWrite()) return;
+  const jobs = yield* load(queue, access.scope);
+  const job = Option.getOrUndefined(Arr.findFirst(jobs, (entry) => entry.key === jobKey));
+  const failure = job?.submission?.failure;
+  if (job === undefined || (failure?.kind !== "blocked" && failure?.kind !== "expired")) return;
+  const done = { ...job, done: true as const };
+  const updated = Arr.map(jobs, (entry) => (entry === job ? done : entry));
+  yield* save(queue, access.scope, updated, jobs);
+  yield* dropFinished(queue, access.scope, updated, done);
+});
+
+const submit = Effect.fn("CaptureQueue.submit")(function* (
+  queue: Queue,
+  access: CaptureAccess,
+  network: CaptureNetwork,
+  jobKey: string,
+  fields: CaptureFields,
+  onProgress: NonNullable<ReplayOptions["onProgress"]>,
+) {
+  if (!access.canWrite()) return;
+  let jobs: readonly CaptureJob[] = yield* load(queue, access.scope);
+  let job = Option.getOrUndefined(Arr.findFirst(jobs, (entry) => entry.key === jobKey));
+  if (job === undefined || job.files.length === 0 || job.done === true || !canRetryCapture(job)) {
+    return job;
+  }
+  if (job.submission === undefined) {
+    const submitted = { ...job, submission: { fields, payload: capturePayload(fields) } };
+    const next = Arr.map(jobs, (entry) => (entry.key === submitted.key ? submitted : entry));
+    yield* save(queue, access.scope, next, jobs);
+    jobs = next;
+    job = submitted;
+  }
+  return (yield* replayJob(queue, access, network, jobs, job, { onProgress })).job;
+});
+
+function canDrain(job: CaptureJob, options: { readonly signedIn?: boolean }) {
+  if (job.submission === undefined) return false;
+  const failure = job.submission.failure;
+  return (
+    failure?.kind !== "blocked" &&
+    failure?.kind !== "expired" &&
+    (failure?.kind !== "needsSignIn" || options.signedIn === true)
+  );
+}
+
+function isRetryDue(job: CaptureJob, options: ReplayOptions, now: () => number) {
+  const failure = job.submission?.failure;
+  return failure?.kind !== "retry" || options.reconnect === true || failure.nextAt <= now();
+}
+
+const drain = Effect.fn("CaptureQueue.drain")(function* (
+  queue: Queue,
+  access: CaptureAccess,
+  network: CaptureNetwork,
+  options: { readonly reconnect?: boolean; readonly signedIn?: boolean } = {},
+) {
+  const completed: CaptureJob[] = [];
+  let nextAt: number | undefined;
+  if (!access.canWrite()) return { completed, nextAt };
+  let jobs: readonly CaptureJob[] = yield* load(queue, access.scope);
+  for (let job of jobs) {
+    if (!access.canWrite()) break;
+    if (job.done === true) {
+      jobs = yield* dropFinished(queue, access.scope, jobs, job);
+      continue;
+    }
+    if (!canDrain(job, options)) continue;
+    if (isRetryDue(job, options, queue.now)) {
+      const replayed = yield* replayJob(queue, access, network, jobs, job, options);
+      jobs = replayed.jobs;
+      job = replayed.job;
+      if (job.done === true) completed.push(job);
+    }
+    const retry = job.submission?.failure;
+    if (retry?.kind === "retry") nextAt = Math.min(nextAt ?? retry.nextAt, retry.nextAt);
+  }
+  return { completed, nextAt };
+});
+
+function subscribe(queue: Queue, listener: JobChanges) {
+  queue.listeners.add(listener);
+  return () => {
+    queue.listeners.delete(listener);
+  };
+}
+
+function withWorkspaceLock<Args extends unknown[], A>(
+  queue: Queue,
+  operation: (queue: Queue, access: CaptureAccess, ...args: Args) => Effect.Effect<A, QueueError>,
+) {
+  return (access: CaptureAccess, ...args: Args) => {
+    // Serialize each Workspace even if another principal's request is still in flight.
+    const slot = access.scope.workspaceId;
+    const work = operation(queue, access, ...args);
+    return runQueueEffect(
+      Effect.acquireUseRelease(
+        Effect.sync(() => {
+          const lock = queue.locks.get(slot) ?? { semaphore: Semaphore.makeUnsafe(1), users: 0 };
+          lock.users += 1;
+          queue.locks.set(slot, lock);
+          return lock;
+        }),
+        (lock) =>
+          lock.semaphore.withPermits(1)(
+            fromMobilePromise(() => queue.storage.lock(slot, () => runQueueEffect(work))),
+          ),
+        (lock) =>
+          Effect.sync(() => {
+            lock.users -= 1;
+            if (lock.users === 0) queue.locks.delete(slot);
+          }),
+      ),
+    );
+  };
+}
+
 export function makeCaptureQueue({
   storage,
   saveBytes,
@@ -124,478 +667,29 @@ export function makeCaptureQueue({
   key = () => runFeatureEffect(uuidV7),
   now = () => runFeatureSync(Clock.currentTimeMillis),
 }: QueueOptions) {
-  const locks = new Map<string, { readonly semaphore: Semaphore.Semaphore; users: number }>();
-  const listeners = new Set<JobChanges>();
-  const journalVersions = new WeakMap<readonly CaptureJob[] | readonly RejectedReceipt[], string>();
-
-  const load = Effect.fn("CaptureQueue.load")(function* (scope: CaptureScope) {
-    const slot = scopeKey(scope);
-    const stored = yield* fromMobilePromise(() => storage.load(slot));
-    if (stored === null) return [];
-    const jobs = yield* decodeCaptureJournal(stored);
-    const matching = Arr.filter(jobs, (job) => scopeKey(job.scope) === slot);
-    if (matching.length === jobs.length) journalVersions.set(matching, stored);
-    return matching;
-  });
-
-  const save = Effect.fn("CaptureQueue.save")(function* (
-    scope: CaptureScope,
-    jobs: readonly CaptureJob[],
-    previous: readonly CaptureJob[],
-  ) {
-    const value = yield* encodeCaptureJournal(jobs);
-    const version = journalVersions.get(previous) ?? (yield* encodeCaptureJournal(previous));
-    yield* fromMobilePromise(() => storage.save(scopeKey(scope), value, version));
-    journalVersions.set(jobs, value);
-    for (const listener of listeners) listener(scope);
-  });
-
-  function locked<A>(access: CaptureAccess, work: Effect.Effect<A, QueueError>): Promise<A> {
-    // Serialize each Workspace even if another principal's request is still in flight.
-    const slot = access.scope.workspaceId;
-    return runQueueEffect(
-      Effect.acquireUseRelease(
-        Effect.sync(() => {
-          const lock = locks.get(slot) ?? { semaphore: Semaphore.makeUnsafe(1), users: 0 };
-          lock.users += 1;
-          locks.set(slot, lock);
-          return lock;
-        }),
-        (lock) =>
-          lock.semaphore.withPermits(1)(
-            fromMobilePromise(() => storage.lock(slot, () => runQueueEffect(work))),
-          ),
-        (lock) =>
-          Effect.sync(() => {
-            lock.users -= 1;
-            if (lock.users === 0) locks.delete(slot);
-          }),
-      ),
-    );
-  }
-
-  const loadRejected = Effect.fn("CaptureQueue.loadRejected")(function* (
-    scope: CaptureScope,
-    expenseId: ExpenseId,
-  ) {
-    const stored = yield* fromMobilePromise(() => storage.load(rejectedScopeKey(scope, expenseId)));
-    if (stored === null) return [];
-    const items = yield* decodeRejectedReceipts(stored);
-    journalVersions.set(items, stored);
-    return items;
-  });
-
-  const saveRejected = Effect.fn("CaptureQueue.saveRejected")(function* (
-    scope: CaptureScope,
-    expenseId: ExpenseId,
-    items: readonly RejectedReceipt[],
-    previous: readonly RejectedReceipt[],
-  ) {
-    const value = yield* encodeCaptureJournal(items);
-    const version = journalVersions.get(previous) ?? (yield* encodeCaptureJournal(previous));
-    yield* fromMobilePromise(() =>
-      storage.save(rejectedScopeKey(scope, expenseId), value, version),
-    );
-    journalVersions.set(items, value);
-    for (const listener of listeners) listener(scope);
-  });
-
-  const persistRejected = Effect.fn("CaptureQueue.persistRejected")(function* (
-    scope: CaptureScope,
-    job: CaptureJob,
-  ) {
-    if (job.expenseId === null) return;
-    const rejected: RejectedReceipt[] = [];
-    for (const receipt of job.files) {
-      if (receipt.result?.kind === "rejected") {
-        rejected.push({
-          key: receipt.key,
-          name: receipt.file.name,
-          contentType: receipt.file.contentType,
-          size: receipt.file.size,
-          error: receipt.result.error,
-        });
-      }
-    }
-    if (rejected.length === 0) return;
-    const existing = yield* loadRejected(scope, job.expenseId);
-    const existingKeys = new Set(Arr.map(existing, (entry) => entry.key));
-    const merged = [...existing, ...Arr.filter(rejected, (entry) => !existingKeys.has(entry.key))];
-    if (merged.length !== existing.length) {
-      yield* saveRejected(scope, job.expenseId, merged, existing);
-    }
-  });
-
-  const canWriteNow = Effect.fn("CaptureQueue.canWriteNow")(function* (access: CaptureAccess) {
-    if (!access.canWrite()) return false;
-    if (access.verifyWrite !== undefined) return yield* fromMobilePromise(access.verifyWrite);
-    return true;
-  });
-
-  const dropFinished = Effect.fn("CaptureQueue.dropFinished")(function* (
-    scope: CaptureScope,
-    jobs: readonly CaptureJob[],
-    job: CaptureJob,
-  ) {
-    // Persist rejected filenames and issues before removing the job so reopening the expense shows them.
-    yield* persistRejected(scope, job);
-    // Keep the completed job until its local files have been released, so a restart can finish cleanup.
-    yield* Effect.forEach(
-      job.files,
-      (receipt) => fromMobilePromise(() => removeBytes(receipt.file.ref)),
-      {
-        concurrency: "unbounded",
-        discard: true,
-      },
-    );
-    const remaining = Arr.filter(jobs, (other) => other.key !== job.key);
-    yield* save(scope, remaining, jobs);
-    return remaining;
-  });
-
-  const replay = Effect.fn("CaptureQueue.replay")(function* (
-    access: CaptureAccess,
-    network: CaptureNetwork,
-    all: readonly CaptureJob[],
-    initial: CaptureJob,
-    options: {
-      readonly onProgress?: (key: string, progress: number) => void;
-      readonly reconnect?: boolean;
-    } = {},
-  ) {
-    let jobs = all;
-    let job = initial;
-    const submission = job.submission;
-    const { scope } = access;
-    if (submission === undefined || !access.canWrite()) return { jobs, job };
-    const { fields, payload } = submission;
-
-    const update = Effect.fn("CaptureQueue.update")(function* (changes: Partial<CaptureJob>) {
-      const updated = { ...job, ...changes };
-      const next = Arr.map(jobs, (entry) => (entry.key === updated.key ? updated : entry));
-      yield* save(scope, next, jobs);
-      jobs = next;
-      job = updated;
-    });
-
-    const fail = Effect.fn("CaptureQueue.fail")(function* (error: UiError) {
-      const prior = options.reconnect === true ? undefined : job.submission?.failure;
-      const attempt = prior?.kind === "retry" ? prior.attempt + 1 : 0;
-      const delay = BACKOFF_MS[Math.min(attempt, BACKOFF_MS.length - 1)] ?? BACKOFF_MS[0];
-      const failure: CaptureFailure = isAutoRetryable(error)
-        ? {
-            kind: "retry",
-            error,
-            attempt,
-            nextAt: now() + Math.max(delay, (retryAfterSeconds(error) ?? 0) * 1000),
-          }
-        : { kind: error._tag === "Unauthorized" ? "needsSignIn" : "blocked", error };
-      yield* update({ submission: { fields, payload, failure } });
-    });
-
-    let expenseId = job.expenseId;
-    if (expenseId === null) {
-      const firstAttempt = job.recordAttemptAt;
-      if (firstAttempt !== undefined && !requestKeyReplayWindowOpen(firstAttempt, now())) {
-        yield* update({ submission: { fields, payload, failure: { kind: "expired" } } });
-        return { jobs, job };
-      }
-      if (network.isOnline !== undefined && !(yield* fromMobilePromise(network.isOnline))) {
-        yield* fail(UiError.offline);
-        return { jobs, job };
-      }
-      if (!(yield* canWriteNow(access))) return { jobs, job };
-      if (firstAttempt === undefined) yield* update({ recordAttemptAt: now() });
-      if (!(yield* canWriteNow(access))) return { jobs, job };
-      const result = yield* fromMobilePromise(() => network.record(job.scope, job.key, payload));
-      if (result._tag === "Err") {
-        if (!(yield* canWriteNow(access))) return { jobs, job };
-        yield* fail(result.error);
-        return { jobs, job };
-      }
-      expenseId = result.value;
-      yield* update({ expenseId, submission: { fields, payload } });
-    }
-
-    for (const receipt of job.files) {
-      if (receipt.result !== undefined) continue;
-      if (!(yield* canWriteNow(access))) return { jobs, job };
-      const actual = yield* fromMobilePromise(() => read(receipt.file)).pipe(
-        Effect.orElseSucceed(() => null),
-      );
-      if (actual?.file.sha256 !== receipt.file.sha256 || actual.file.size !== receipt.file.size) {
-        yield* fail(UiError.unexpected());
-        return { jobs, job };
-      }
-      if (!(yield* canWriteNow(access))) return { jobs, job };
-      options.onProgress?.(receipt.key, 0);
-      const request: UploadRequest = {
-        path: `/workspaces/${job.scope.workspaceId}/expenses/${expenseId}/attachments`,
-        headers: idempotencyHeaders(receipt.key),
-        file: receipt.file,
-        onProgress: (progress) => options.onProgress?.(receipt.key, progress),
-      };
-      const result = yield* fromMobilePromise(() => network.upload(request));
-      if (
-        result._tag === "Err" &&
-        result.error._tag !== "PayloadTooLarge" &&
-        !(
-          result.error._tag === "Invalid" &&
-          Arr.every<{ readonly code: string }>(result.error.issues, (issue) =>
-            Str.startsWith("attachment.")(issue.code),
-          )
-        )
-      ) {
-        if (!(yield* canWriteNow(access))) return { jobs, job };
-        yield* fail(result.error);
-        return { jobs, job };
-      }
-      const fileResult: NonNullable<CaptureFile["result"]> =
-        result._tag === "Ok" ? { kind: "uploaded" } : { kind: "rejected", error: result.error };
-      yield* update({
-        files: Arr.map(job.files, (entry) =>
-          entry.key === receipt.key ? { ...entry, result: fileResult } : entry,
-        ),
-        submission: { fields, payload },
-      });
-    }
-
-    yield* update({ done: true });
-    jobs = yield* dropFinished(scope, jobs, job);
-    return { jobs, job };
-  });
-
+  const queue: Queue = {
+    storage,
+    saveBytes,
+    removeBytes,
+    read,
+    key,
+    now,
+    locks: new Map(),
+    listeners: new Set(),
+    journalVersions: new WeakMap(),
+  };
   return {
-    load: (scope: CaptureScope) => runQueueEffect(load(scope)),
+    load: (scope: CaptureScope) => runQueueEffect(load(queue, scope)),
     loadRejected: (scope: CaptureScope, expenseId: ExpenseId) =>
-      runQueueEffect(loadRejected(scope, expenseId)),
-    dismissRejected(access: CaptureAccess, expenseId: ExpenseId, fileKey: string) {
-      return locked(
-        access,
-        Effect.gen(function* () {
-          if (!(yield* canWriteNow(access))) return;
-          const existing = yield* loadRejected(access.scope, expenseId);
-          const remaining = Arr.filter(existing, (entry) => entry.key !== fileKey);
-          if (remaining.length !== existing.length) {
-            yield* saveRejected(access.scope, expenseId, remaining, existing);
-          }
-        }),
-      );
-    },
-    clearRejected(access: CaptureAccess, expenseId: ExpenseId) {
-      return locked(
-        access,
-        Effect.gen(function* () {
-          if (!(yield* canWriteNow(access))) return;
-          const existing = yield* loadRejected(access.scope, expenseId);
-          if (existing.length > 0) {
-            yield* saveRejected(access.scope, expenseId, [], existing);
-          }
-        }),
-      );
-    },
-    subscribe(listener: JobChanges) {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    stage(access: CaptureAccess, target: ExpenseId | null, sources: readonly CaptureSource[]) {
-      return locked(
-        access,
-        Effect.gen(function* () {
-          const { scope } = access;
-          const issues: CaptureIssue[] = [];
-          const acknowledge: string[] = [];
-          if (!access.canWrite()) return { job: undefined, issues, acknowledge };
-          const jobs = yield* load(scope);
-          const draft = Option.getOrUndefined(
-            Arr.findFirst(
-              jobs,
-              (candidate) =>
-                candidate.targetExpenseId === target && candidate.submission === undefined,
-            ),
-          );
-          const files = [...(draft?.files ?? [])];
-          for (const source of sources) {
-            if (!access.canWrite()) break;
-            if (
-              source.source !== undefined &&
-              Arr.some(jobs, (candidate) =>
-                Arr.some(candidate.files, (entry) => entry.sources.includes(source.source ?? "")),
-              )
-            ) {
-              acknowledge.push(source.source);
-              continue;
-            }
-            const staged = yield* Effect.result(
-              Effect.gen(function* () {
-                const captured = yield* fromMobilePromise(() => read(source));
-                const duplicate = Option.getOrElse(
-                  Arr.findFirstIndex(files, (entry) => entry.file.sha256 === captured.file.sha256),
-                  () => -1,
-                );
-                if (duplicate === -1) {
-                  const fileKey = yield* fromMobilePromise(key);
-                  const ref = yield* fromMobilePromise(() =>
-                    saveBytes(fileKey, source.name, captured.bytes),
-                  );
-                  files.push({
-                    key: fileKey,
-                    file: { ...captured.file, ref },
-                    sources: source.source === undefined ? [] : [source.source],
-                  });
-                } else if (source.source !== undefined) {
-                  const entry = files[duplicate];
-                  if (entry !== undefined)
-                    files[duplicate] = { ...entry, sources: [...entry.sources, source.source] };
-                }
-                if (source.source !== undefined) acknowledge.push(source.source);
-              }),
-            );
-            if (Result.isFailure(staged)) {
-              const error = staged.failure.cause;
-              issues.push(Schema.is(InvalidReceipt)(error) ? error.issue : "unreadable");
-              if (Schema.is(InvalidReceipt)(error) && source.source !== undefined)
-                acknowledge.push(source.source);
-            }
-          }
-          if (files.length === 0) return { job: draft, issues, acknowledge };
-          const job: CaptureJob = {
-            key: draft?.key ?? (yield* fromMobilePromise(() => key())),
-            scope: draft?.scope ?? scope,
-            targetExpenseId: target,
-            expenseId: target,
-            files,
-          };
-          yield* save(
-            scope,
-            draft === undefined
-              ? [...jobs, job]
-              : Arr.map(jobs, (entry) => (entry === draft ? job : entry)),
-            jobs,
-          );
-          return { job, issues, acknowledge };
-        }),
-      );
-    },
-    remove(access: CaptureAccess, jobKey: string, fileKey: string) {
-      return locked(
-        access,
-        Effect.gen(function* () {
-          if (!access.canWrite()) return;
-          const jobs = yield* load(access.scope);
-          const job = Option.getOrUndefined(Arr.findFirst(jobs, (entry) => entry.key === jobKey));
-          if (job === undefined || job.submission !== undefined) return;
-          const receipt = Option.getOrUndefined(
-            Arr.findFirst(job.files, (entry) => entry.key === fileKey),
-          );
-          if (receipt === undefined) return;
-          const files = Arr.filter(job.files, (entry) => entry.key !== fileKey);
-          yield* save(
-            access.scope,
-            Arr.flatMap(jobs, (entry) =>
-              entry !== job ? [entry] : files.length === 0 ? [] : [{ ...job, files }],
-            ),
-            jobs,
-          );
-          yield* fromMobilePromise(() => removeBytes(receipt.file.ref));
-        }),
-      );
-    },
-    discard(access: CaptureAccess, jobKey: string) {
-      return locked(
-        access,
-        Effect.gen(function* () {
-          if (!access.canWrite()) return;
-          const jobs = yield* load(access.scope);
-          const job = Option.getOrUndefined(Arr.findFirst(jobs, (entry) => entry.key === jobKey));
-          const failure = job?.submission?.failure;
-          if (job === undefined || (failure?.kind !== "blocked" && failure?.kind !== "expired"))
-            return;
-          const done = { ...job, done: true as const };
-          const updated = Arr.map(jobs, (entry) => (entry === job ? done : entry));
-          yield* save(access.scope, updated, jobs);
-          yield* dropFinished(access.scope, updated, done);
-        }),
-      );
-    },
-    submit(
-      access: CaptureAccess,
-      network: CaptureNetwork,
-      jobKey: string,
-      fields: CaptureFields,
-      onProgress: (key: string, progress: number) => void,
-    ) {
-      return locked(
-        access,
-        Effect.gen(function* () {
-          if (!access.canWrite()) return;
-          let jobs: readonly CaptureJob[] = yield* load(access.scope);
-          let job = Option.getOrUndefined(Arr.findFirst(jobs, (entry) => entry.key === jobKey));
-          if (
-            job === undefined ||
-            job.files.length === 0 ||
-            job.done === true ||
-            !canRetryCapture(job)
-          )
-            return job;
-          if (job.submission === undefined) {
-            const submitted = { ...job, submission: { fields, payload: capturePayload(fields) } };
-            const next = Arr.map(jobs, (entry) =>
-              entry.key === submitted.key ? submitted : entry,
-            );
-            yield* save(access.scope, next, jobs);
-            jobs = next;
-            job = submitted;
-          }
-          return (yield* replay(access, network, jobs, job, { onProgress })).job;
-        }),
-      );
-    },
-    drain(
-      access: CaptureAccess,
-      network: CaptureNetwork,
-      options: { readonly reconnect?: boolean; readonly signedIn?: boolean } = {},
-    ) {
-      return locked(
-        access,
-        Effect.gen(function* () {
-          const completed: CaptureJob[] = [];
-          let nextAt: number | undefined;
-          if (!access.canWrite()) return { completed, nextAt };
-          let jobs: readonly CaptureJob[] = yield* load(access.scope);
-          for (let job of jobs) {
-            if (!access.canWrite()) break;
-            if (job.done === true) {
-              jobs = yield* dropFinished(access.scope, jobs, job);
-              continue;
-            }
-            if (job.submission === undefined) continue;
-            const failure = job.submission.failure;
-            if (
-              failure?.kind === "blocked" ||
-              failure?.kind === "expired" ||
-              (failure?.kind === "needsSignIn" && options.signedIn !== true)
-            )
-              continue;
-            if (
-              failure?.kind !== "retry" ||
-              options.reconnect === true ||
-              failure.nextAt <= now()
-            ) {
-              const replayed = yield* replay(access, network, jobs, job, options);
-              jobs = replayed.jobs;
-              job = replayed.job;
-              if (job.done === true) completed.push(job);
-            }
-            const retry = job.submission?.failure;
-            if (retry?.kind === "retry") nextAt = Math.min(nextAt ?? retry.nextAt, retry.nextAt);
-          }
-          return { completed, nextAt };
-        }),
-      );
-    },
+      runQueueEffect(loadRejected(queue, scope, expenseId)),
+    dismissRejected: withWorkspaceLock(queue, dismissRejected),
+    clearRejected: withWorkspaceLock(queue, clearRejected),
+    subscribe: (listener: JobChanges) => subscribe(queue, listener),
+    stage: withWorkspaceLock(queue, stage),
+    remove: withWorkspaceLock(queue, remove),
+    discard: withWorkspaceLock(queue, discard),
+    submit: withWorkspaceLock(queue, submit),
+    drain: withWorkspaceLock(queue, drain),
   };
 }
 
