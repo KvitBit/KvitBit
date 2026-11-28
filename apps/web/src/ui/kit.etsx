@@ -2,9 +2,7 @@
 import type { View } from "@effect/ui";
 import type { Html } from "@effect/ui/html";
 import * as Arr from "effect/Array";
-import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
-import * as Predicate from "effect/Predicate";
 import { type Attribute, type Markup, withAttributes } from "./html";
 import { Icon } from "./icons.etsx";
 import {
@@ -112,14 +110,6 @@ export const Button = <M,>(_h: Html.H<M>, o: ButtonOptions<M>): Markup<M> => {
   );
 };
 
-// Compatibility for pages awaiting JSX migration.
-const buttonImpl = <M,>(_h: Html.H<M>, o: ButtonOptions<M>): Markup<M> => <Button {...o} />;
-
-export const button: {
-  <M>(o: ButtonOptions<M>): (h: Html.H<M>) => Markup<M>;
-  <M>(h: Html.H<M>, o: ButtonOptions<M>): Markup<M>;
-} = Fn.dual(2, buttonImpl);
-
 /** An in-app link styled as a button; the Shell intercepts the click (internal navigation). */
 export const LinkButton = <M,>(
   _h: Html.H<M>,
@@ -150,38 +140,6 @@ export const LinkButton = <M,>(
     </UiButton>
   );
 };
-
-// Compatibility for pages awaiting JSX migration.
-const linkButtonImpl = <M,>(
-  _h: Html.H<M>,
-  o: {
-    readonly label: string;
-    readonly href: string;
-    readonly variant?: ButtonVariant;
-    readonly small?: boolean;
-    readonly className?: string;
-  },
-): Markup<M> => <LinkButton {...o} />;
-
-export const linkButton: {
-  <M>(o: {
-    readonly label: string;
-    readonly href: string;
-    readonly variant?: ButtonVariant;
-    readonly small?: boolean;
-    readonly className?: string;
-  }): (h: Html.H<M>) => Markup<M>;
-  <M>(
-    h: Html.H<M>,
-    o: {
-      readonly label: string;
-      readonly href: string;
-      readonly variant?: ButtonVariant;
-      readonly small?: boolean;
-      readonly className?: string;
-    },
-  ): Markup<M>;
-} = Fn.dual(2, linkButtonImpl);
 
 export interface FieldOptions<M> {
   readonly id: string;
@@ -299,14 +257,6 @@ export const TextField = <M,>(_h: Html.H<M>, o: FieldOptions<M>): Markup<M> => (
   />
 );
 
-// Compatibility for pages awaiting JSX migration.
-const textFieldImpl = <M,>(_h: Html.H<M>, o: FieldOptions<M>): Markup<M> => <TextField {...o} />;
-
-export const textField: {
-  <M>(o: FieldOptions<M>): (h: Html.H<M>) => Markup<M>;
-  <M>(h: Html.H<M>, o: FieldOptions<M>): Markup<M>;
-} = Fn.dual(2, textFieldImpl);
-
 export const TextArea = <M,>(_h: Html.H<M>, o: FieldOptions<M>): Markup<M> => (
   <FieldShell
     options={o}
@@ -342,14 +292,6 @@ export const TextArea = <M,>(_h: Html.H<M>, o: FieldOptions<M>): Markup<M> => (
   />
 );
 
-// Compatibility for pages awaiting JSX migration.
-const textAreaImpl = <M,>(_h: Html.H<M>, o: FieldOptions<M>): Markup<M> => <TextArea {...o} />;
-
-export const textArea: {
-  <M>(o: FieldOptions<M>): (h: Html.H<M>) => Markup<M>;
-  <M>(h: Html.H<M>, o: FieldOptions<M>): Markup<M>;
-} = Fn.dual(2, textAreaImpl);
-
 interface SelectEntry {
   readonly value: string;
   readonly label: string;
@@ -381,22 +323,6 @@ export const SelectField = <M, const Options extends ReadonlyArray<SelectEntry>>
   _h: Html.H<M>,
   o: SelectOptions<M, Options>,
 ): Markup<M> => <FieldShell options={o} control={<Select {...o} />} />;
-
-// Compatibility for pages awaiting JSX migration.
-const selectFieldImpl = <M, const Options extends ReadonlyArray<SelectEntry>>(
-  _h: Html.H<M>,
-  o: SelectOptions<M, Options>,
-): Markup<M> => <SelectField {...o} />;
-
-export const selectField: {
-  <M, const Options extends ReadonlyArray<SelectEntry>>(
-    o: SelectOptions<M, Options>,
-  ): (h: Html.H<M>) => Markup<M>;
-  <M, const Options extends ReadonlyArray<SelectEntry>>(
-    h: Html.H<M>,
-    o: SelectOptions<M, Options>,
-  ): Markup<M>;
-} = Fn.dual(2, selectFieldImpl);
 
 /** A bare select (no label wrapper), e.g. for toolbars. Needs an accessible name via `label`. */
 export const Select = <M, const Options extends ReadonlyArray<SelectEntry>>(
@@ -495,22 +421,6 @@ export const Select = <M, const Options extends ReadonlyArray<SelectEntry>>(
   );
 };
 
-// Compatibility for pages awaiting JSX migration.
-const selectImpl = <M, const Options extends ReadonlyArray<SelectEntry>>(
-  _h: Html.H<M>,
-  o: SelectOptions<M, Options>,
-): Markup<M> => <Select {...o} />;
-
-export const select: {
-  <M, const Options extends ReadonlyArray<SelectEntry>>(
-    o: SelectOptions<M, Options>,
-  ): (h: Html.H<M>) => Markup<M>;
-  <M, const Options extends ReadonlyArray<SelectEntry>>(
-    h: Html.H<M>,
-    o: SelectOptions<M, Options>,
-  ): Markup<M>;
-} = Fn.dual(2, selectImpl);
-
 export const Checkbox = <M,>(
   _h: Html.H<M>,
   o: {
@@ -544,54 +454,12 @@ export const Checkbox = <M,>(
   </label>
 );
 
-// Compatibility for pages awaiting JSX migration.
-const checkboxImpl = <M,>(
-  _h: Html.H<M>,
-  o: {
-    readonly id: string;
-    readonly label: string;
-    readonly checked: boolean;
-    readonly onToggle: (checked: boolean) => M;
-    readonly disabled?: boolean;
-  },
-): Markup<M> => <Checkbox {...o} />;
-
-export const checkbox: {
-  <M>(o: {
-    readonly id: string;
-    readonly label: string;
-    readonly checked: boolean;
-    readonly onToggle: (checked: boolean) => M;
-    readonly disabled?: boolean;
-  }): (h: Html.H<M>) => Markup<M>;
-  <M>(
-    h: Html.H<M>,
-    o: {
-      readonly id: string;
-      readonly label: string;
-      readonly checked: boolean;
-      readonly onToggle: (checked: boolean) => M;
-      readonly disabled?: boolean;
-    },
-  ): Markup<M>;
-} = Fn.dual(2, checkboxImpl);
-
 export type BadgeTone = "neutral" | "paid" | "proforma" | "overdue" | "draft" | "error" | "outline";
 
 export const Badge = <M,>(
   _h: Html.H<M>,
   { label, tone = "neutral" }: { readonly label: string; readonly tone?: BadgeTone | undefined },
 ): Markup<M> => <span class={badgeVariants({ tone })}>{label}</span>;
-
-// Compatibility for pages awaiting JSX migration.
-const badgeImpl = <M,>(_h: Html.H<M>, label: string, tone: BadgeTone = "neutral"): Markup<M> => (
-  <Badge label={label} tone={tone} />
-);
-
-export const badge: {
-  <M>(label: string, tone?: BadgeTone): (h: Html.H<M>) => Markup<M>;
-  <M>(h: Html.H<M>, label: string, tone?: BadgeTone): Markup<M>;
-} = Fn.dual((args) => Predicate.isObject(args[0]), badgeImpl);
 
 export const Card = <M,>(
   _h: Html.H<M>,
@@ -619,35 +487,6 @@ export const Card = <M,>(
   </section>
 );
 
-// Compatibility for pages awaiting JSX migration.
-const cardImpl = <M,>(
-  _h: Html.H<M>,
-  children: ReadonlyArray<Child<M>>,
-  attrs: Attrs = [],
-  flat = false,
-  className?: string,
-): Markup<M> => (
-  <Card attrs={attrs} flat={flat} className={className}>
-    {children}
-  </Card>
-);
-
-export const card: {
-  <M>(
-    children: ReadonlyArray<Child<M>>,
-    attrs?: Attrs,
-    flat?: boolean,
-    className?: string,
-  ): (h: Html.H<M>) => Markup<M>;
-  <M>(
-    h: Html.H<M>,
-    children: ReadonlyArray<Child<M>>,
-    attrs?: Attrs,
-    flat?: boolean,
-    className?: string,
-  ): Markup<M>;
-} = Fn.dual((args) => !Arr.isArray(args[0]), cardImpl);
-
 export const CardTitle = <M,>(
   _h: Html.H<M>,
   {
@@ -659,18 +498,6 @@ export const CardTitle = <M,>(
     {[<h2>{title}</h2>, ...(actions.length === 0 ? [] : [<div class={ui.row}>{actions}</div>])]}
   </div>
 );
-
-// Compatibility for pages awaiting JSX migration.
-const cardTitleImpl = <M,>(
-  _h: Html.H<M>,
-  title: string,
-  actions: ReadonlyArray<Child<M>> = [],
-): Markup<M> => <CardTitle title={title} actions={actions} />;
-
-export const cardTitle: {
-  <M>(title: string, actions?: ReadonlyArray<Child<M>>): (h: Html.H<M>) => Markup<M>;
-  <M>(h: Html.H<M>, title: string, actions?: ReadonlyArray<Child<M>>): Markup<M>;
-} = Fn.dual((args) => Predicate.isObject(args[0]), cardTitleImpl);
 
 export const Page = <M,>(
   _h: Html.H<M>,
@@ -691,18 +518,6 @@ export const Page = <M,>(
     {children.flat()}
   </div>
 );
-
-// Compatibility for pages awaiting JSX migration.
-const pageImpl = <M,>(
-  _h: Html.H<M>,
-  children: ReadonlyArray<Child<M>>,
-  attrs: Attrs = [],
-): Markup<M> => <Page attrs={attrs}>{children}</Page>;
-
-export const page: {
-  <M>(children: ReadonlyArray<Child<M>>, attrs?: Attrs): (h: Html.H<M>) => Markup<M>;
-  <M>(h: Html.H<M>, children: ReadonlyArray<Child<M>>, attrs?: Attrs): Markup<M>;
-} = Fn.dual((args) => !Arr.isArray(args[0]), pageImpl);
 
 export const PageHeader = <M,>(
   _h: Html.H<M>,
@@ -728,35 +543,6 @@ export const PageHeader = <M,>(
     ]}
   </header>
 );
-
-// Compatibility for pages awaiting JSX migration.
-const pageHeaderImpl = <M,>(
-  _h: Html.H<M>,
-  o: {
-    readonly title: string;
-    readonly subtitle?: string;
-    readonly actions?: ReadonlyArray<Child<M>>;
-    readonly eyebrow?: Markup<M>;
-  },
-): Markup<M> => <PageHeader {...o} />;
-
-export const pageHeader: {
-  <M>(o: {
-    readonly title: string;
-    readonly subtitle?: string | undefined;
-    readonly actions?: ReadonlyArray<Child<M>>;
-    readonly eyebrow?: Markup<M>;
-  }): (h: Html.H<M>) => Markup<M>;
-  <M>(
-    h: Html.H<M>,
-    o: {
-      readonly title: string;
-      readonly subtitle?: string | undefined;
-      readonly actions?: ReadonlyArray<Child<M>>;
-      readonly eyebrow?: Markup<M>;
-    },
-  ): Markup<M>;
-} = Fn.dual(2, pageHeaderImpl);
 
 export interface Column<Row, M> {
   readonly header: string;
@@ -838,38 +624,6 @@ export const Table = <Row, M>(
   </div>
 );
 
-// Compatibility for pages awaiting JSX migration.
-const tableImpl = <Row, M>(
-  _h: Html.H<M>,
-  o: {
-    readonly caption: string;
-    readonly columns: ReadonlyArray<Column<Row, M>>;
-    readonly rows: ReadonlyArray<Row>;
-    readonly rowKey: (row: Row) => string;
-    readonly onRowClick?: (row: Row) => M;
-  },
-): Markup<M> => <Table {...o} />;
-
-export const table: {
-  <Row, M>(o: {
-    readonly caption: string;
-    readonly columns: ReadonlyArray<Column<Row, M>>;
-    readonly rows: ReadonlyArray<Row>;
-    readonly rowKey: (row: Row) => string;
-    readonly onRowClick?: (row: Row) => M;
-  }): (h: Html.H<M>) => Markup<M>;
-  <Row, M>(
-    h: Html.H<M>,
-    o: {
-      readonly caption: string;
-      readonly columns: ReadonlyArray<Column<Row, M>>;
-      readonly rows: ReadonlyArray<Row>;
-      readonly rowKey: (row: Row) => string;
-      readonly onRowClick?: (row: Row) => M;
-    },
-  ): Markup<M>;
-} = Fn.dual(2, tableImpl);
-
 /** A loading table that mirrors the loaded chrome (zero-CLS): same headers, same row height. */
 export const SkeletonTable = <M,>(
   _h: Html.H<M>,
@@ -915,18 +669,6 @@ export const SkeletonTable = <M,>(
   </div>
 );
 
-// Compatibility for pages awaiting JSX migration.
-const skeletonTableImpl = <M,>(
-  _h: Html.H<M>,
-  headers: ReadonlyArray<string>,
-  rows = 6,
-): Markup<M> => <SkeletonTable headers={headers} rows={rows} />;
-
-export const skeletonTable: {
-  <M>(headers: ReadonlyArray<string>, rows?: number): (h: Html.H<M>) => Markup<M>;
-  <M>(h: Html.H<M>, headers: ReadonlyArray<string>, rows?: number): Markup<M>;
-} = Fn.dual((args) => !Arr.isArray(args[0]), skeletonTableImpl);
-
 export const Skeleton = <M,>(
   _h: Html.H<M>,
   {
@@ -938,16 +680,6 @@ export const Skeleton = <M,>(
     {"\u00A0"}
   </span>
 );
-
-// Compatibility for pages awaiting JSX migration.
-const skeletonImpl = <M,>(_h: Html.H<M>, width = "100%", height = "1em"): Markup<M> => (
-  <Skeleton width={width} height={height} />
-);
-
-export const skeleton: {
-  <M>(width?: string, height?: string): (h: Html.H<M>) => Markup<M>;
-  <M>(h: Html.H<M>, width?: string, height?: string): Markup<M>;
-} = Fn.dual((args) => Predicate.isObject(args[0]), skeletonImpl);
 
 export const EmptyState = <M,>(
   _h: Html.H<M>,
@@ -968,35 +700,6 @@ export const EmptyState = <M,>(
   </div>
 );
 
-// Compatibility for pages awaiting JSX migration.
-const emptyStateImpl = <M,>(
-  _h: Html.H<M>,
-  o: {
-    readonly title: string;
-    readonly body?: string;
-    readonly action?: Markup<M> | undefined;
-    readonly art?: Markup<M>;
-  },
-): Markup<M> => <EmptyState {...o} />;
-
-export const emptyState: {
-  <M>(o: {
-    readonly title: string;
-    readonly body?: string;
-    readonly action?: Markup<M> | undefined;
-    readonly art?: Markup<M>;
-  }): (h: Html.H<M>) => Markup<M>;
-  <M>(
-    h: Html.H<M>,
-    o: {
-      readonly title: string;
-      readonly body?: string;
-      readonly action?: Markup<M> | undefined;
-      readonly art?: Markup<M>;
-    },
-  ): Markup<M>;
-} = Fn.dual(2, emptyStateImpl);
-
 export const Banner = <M,>(
   _h: Html.H<M>,
   o: {
@@ -1012,32 +715,6 @@ export const Banner = <M,>(
     {[<span class="flex-1">{o.text}</span>, ...(o.action === undefined ? [] : [o.action])]}
   </div>
 );
-
-// Compatibility for pages awaiting JSX migration.
-const bannerImpl = <M,>(
-  _h: Html.H<M>,
-  o: {
-    readonly text: string;
-    readonly tone?: "neutral" | "error" | "info";
-    readonly action?: Markup<M> | undefined;
-  },
-): Markup<M> => <Banner {...o} />;
-
-export const banner: {
-  <M>(o: {
-    readonly text: string;
-    readonly tone?: "neutral" | "error" | "info";
-    readonly action?: Markup<M> | undefined;
-  }): (h: Html.H<M>) => Markup<M>;
-  <M>(
-    h: Html.H<M>,
-    o: {
-      readonly text: string;
-      readonly tone?: "neutral" | "error" | "info";
-      readonly action?: Markup<M> | undefined;
-    },
-  ): Markup<M>;
-} = Fn.dual(2, bannerImpl);
 
 export const Tabs = <M,>(
   _h: Html.H<M>,
@@ -1083,44 +760,6 @@ export const Tabs = <M,>(
     </UiTabs>
   );
 };
-
-// Compatibility for pages awaiting JSX migration.
-const tabsImpl = <M,>(
-  _h: Html.H<M>,
-  o: {
-    readonly label: string;
-    readonly items: ReadonlyArray<{
-      readonly id: string;
-      readonly label: string;
-      readonly href: string;
-    }>;
-    readonly selected: string;
-  },
-): Markup<M> => <Tabs {...o} />;
-
-export const tabs: {
-  <M>(o: {
-    readonly label: string;
-    readonly items: ReadonlyArray<{
-      readonly id: string;
-      readonly label: string;
-      readonly href: string;
-    }>;
-    readonly selected: string;
-  }): (h: Html.H<M>) => Markup<M>;
-  <M>(
-    h: Html.H<M>,
-    o: {
-      readonly label: string;
-      readonly items: ReadonlyArray<{
-        readonly id: string;
-        readonly label: string;
-        readonly href: string;
-      }>;
-      readonly selected: string;
-    },
-  ): Markup<M>;
-} = Fn.dual(2, tabsImpl);
 
 interface SegmentChoice {
   readonly id: string;
@@ -1173,22 +812,6 @@ export const Segmented = <M, const Items extends ReadonlyArray<SegmentChoice>>(
   </UiSegmentedControl>
 );
 
-// Compatibility for pages awaiting JSX migration.
-const segmentedImpl = <M, const Items extends ReadonlyArray<SegmentChoice>>(
-  _h: Html.H<M>,
-  o: SegmentedOptions<M, Items>,
-): Markup<M> => <Segmented {...o} />;
-
-export const segmented: {
-  <M, const Items extends ReadonlyArray<SegmentChoice>>(
-    o: SegmentedOptions<M, Items>,
-  ): (h: Html.H<M>) => Markup<M>;
-  <M, const Items extends ReadonlyArray<SegmentChoice>>(
-    h: Html.H<M>,
-    o: SegmentedOptions<M, Items>,
-  ): Markup<M>;
-} = Fn.dual(2, segmentedImpl);
-
 export const ToggleChip = <M,>(
   _h: Html.H<M>,
   o: {
@@ -1213,35 +836,6 @@ export const ToggleChip = <M,>(
     </button>
   </UiToggle>
 );
-
-// Compatibility for pages awaiting JSX migration.
-const toggleChipImpl = <M,>(
-  _h: Html.H<M>,
-  o: {
-    readonly label: string;
-    readonly pressed: boolean;
-    readonly onPress: M;
-    readonly disabled?: boolean;
-  },
-): Markup<M> => <ToggleChip {...o} />;
-
-export const toggleChip: {
-  <M>(o: {
-    readonly label: string;
-    readonly pressed: boolean;
-    readonly onPress: M;
-    readonly disabled?: boolean;
-  }): (h: Html.H<M>) => Markup<M>;
-  <M>(
-    h: Html.H<M>,
-    o: {
-      readonly label: string;
-      readonly pressed: boolean;
-      readonly onPress: M;
-      readonly disabled?: boolean;
-    },
-  ): Markup<M>;
-} = Fn.dual(2, toggleChipImpl);
 
 export const SearchInput = <M,>(
   _h: Html.H<M>,
@@ -1278,44 +872,6 @@ export const SearchInput = <M,>(
   </UiInput>
 );
 
-// Compatibility for pages awaiting JSX migration.
-const searchInputImpl = <M,>(
-  _h: Html.H<M>,
-  o: {
-    readonly value: string;
-    readonly placeholder: string;
-    readonly onInput: (value: string) => M;
-    readonly name?: string;
-    readonly ariaLabel?: string;
-    readonly className?: string;
-    readonly inputClassName?: string;
-  },
-): Markup<M> => <SearchInput {...o} />;
-
-export const searchInput: {
-  <M>(o: {
-    readonly value: string;
-    readonly placeholder: string;
-    readonly onInput: (value: string) => M;
-    readonly name?: string;
-    readonly ariaLabel?: string;
-    readonly className?: string;
-    readonly inputClassName?: string;
-  }): (h: Html.H<M>) => Markup<M>;
-  <M>(
-    h: Html.H<M>,
-    o: {
-      readonly value: string;
-      readonly placeholder: string;
-      readonly onInput: (value: string) => M;
-      readonly name?: string;
-      readonly ariaLabel?: string;
-      readonly className?: string;
-      readonly inputClassName?: string;
-    },
-  ): Markup<M>;
-} = Fn.dual(2, searchInputImpl);
-
 type SeparatorOptions = {
   readonly orientation?: "horizontal" | "vertical";
   readonly decorative?: boolean;
@@ -1329,55 +885,20 @@ export const Separator = <M,>(_h: Html.H<M>, o: SeparatorOptions = {}): Markup<M
   />
 );
 
-// Compatibility for pages awaiting JSX migration.
-const separatorImpl = <M,>(_h: Html.H<M>, o: SeparatorOptions = {}): Markup<M> => (
-  <Separator {...o} />
-);
-
-export const separator: {
-  <M>(h: Html.H<M>): Markup<M>;
-  <M>(o: SeparatorOptions): (h: Html.H<M>) => Markup<M>;
-  <M>(h: Html.H<M>, o: SeparatorOptions): Markup<M>;
-} = Fn.dual(
-  (args) => Predicate.isObject(args[0]) && Reflect.get(args[0], "div") !== undefined,
-  separatorImpl,
-);
-
 export const Kpi = <M,>(
-  h: Html.H<M>,
+  _h: Html.H<M>,
   o: { readonly label: string; readonly value: string; readonly note?: Markup<M> | string },
-): Markup<M> =>
-  card(h, [
+): Markup<M> => (
+  <Card>
     <div class="flex flex-col gap-1.5">
       {[
         <span class="text-[0.75rem] text-on-surface-variant">{o.label}</span>,
         <span class={cn("font-display text-[1.375rem] leading-7", ui.num)}>{o.value}</span>,
         ...(o.note === undefined ? [] : [<span class={cn(ui.small, ui.muted)}>{o.note}</span>]),
       ]}
-    </div>,
-  ]);
-
-// Compatibility for pages awaiting JSX migration.
-const kpiImpl = <M,>(
-  _h: Html.H<M>,
-  o: { readonly label: string; readonly value: string; readonly note?: Markup<M> | string },
-): Markup<M> => <Kpi {...o} />;
-
-export const kpi: {
-  <M>(o: {
-    readonly label: string;
-    readonly value: string;
-    readonly note?: Markup<M> | string | undefined;
-  }): (h: Html.H<M>) => Markup<M>;
-  <M>(
-    h: Html.H<M>,
-    o: {
-      readonly label: string;
-      readonly value: string;
-      readonly note?: Markup<M> | string | undefined;
-    },
-  ): Markup<M>;
-} = Fn.dual(2, kpiImpl);
+    </div>
+  </Card>
+);
 
 export const Dl = <M,>(
   _h: Html.H<M>,
@@ -1390,16 +911,6 @@ export const Dl = <M,>(
     ])}
   </dl>
 );
-
-// Compatibility for pages awaiting JSX migration.
-const dlImpl = <M,>(_h: Html.H<M>, rows: ReadonlyArray<readonly [string, Child<M>]>): Markup<M> => (
-  <Dl rows={rows} />
-);
-
-export const dl: {
-  <M>(rows: ReadonlyArray<readonly [string, Child<M>]>): (h: Html.H<M>) => Markup<M>;
-  <M>(h: Html.H<M>, rows: ReadonlyArray<readonly [string, Child<M>]>): Markup<M>;
-} = Fn.dual(2, dlImpl);
 
 const DIALOG_BACKDROP_CLASS =
   "fixed inset-0 bg-[color-mix(in_srgb,var(--md-sys-color-scrim)_40%,transparent)] transition-opacity duration-160 ease-out data-[ending-style]:opacity-0 data-[starting-style]:opacity-0";
@@ -1474,60 +985,10 @@ export const Dialog = <M,>(
   );
 };
 
-// Compatibility for pages awaiting JSX migration.
-const dialogImpl = <M,>(
-  _h: Html.H<M>,
-  o: {
-    readonly id: string;
-    readonly title: string;
-    readonly body: ReadonlyArray<Child<M>>;
-    readonly actions: ReadonlyArray<Markup<M>>;
-    readonly onClose: M;
-    readonly alert?: boolean;
-  },
-): Markup<M> => <Dialog {...o} />;
-
-export const dialog: {
-  <M>(o: {
-    readonly id: string;
-    readonly alert?: boolean;
-    readonly title: string;
-    readonly body: ReadonlyArray<Child<M>>;
-    readonly actions: ReadonlyArray<Markup<M>>;
-    readonly onClose: M;
-  }): (h: Html.H<M>) => Markup<M>;
-  <M>(
-    h: Html.H<M>,
-    o: {
-      readonly id: string;
-      readonly alert?: boolean;
-      readonly title: string;
-      readonly body: ReadonlyArray<Child<M>>;
-      readonly actions: ReadonlyArray<Markup<M>>;
-      readonly onClose: M;
-    },
-  ): Markup<M>;
-} = Fn.dual(2, dialogImpl);
-
 export const Mono = <M,>(_h: Html.H<M>, { value }: { readonly value: string }): Markup<M> => (
   <span class={ui.mono}>{value}</span>
 );
 
-// Compatibility for pages awaiting JSX migration.
-const monoImpl = <M,>(_h: Html.H<M>, value: string): Markup<M> => <Mono value={value} />;
-
-export const mono: {
-  <M>(value: string): (h: Html.H<M>) => Markup<M>;
-  <M>(h: Html.H<M>, value: string): Markup<M>;
-} = Fn.dual(2, monoImpl);
 export const Amount = <M,>(_h: Html.H<M>, { value }: { readonly value: string }): Markup<M> => (
   <span class={ui.num}>{value}</span>
 );
-
-// Compatibility for pages awaiting JSX migration.
-const amountImpl = <M,>(_h: Html.H<M>, value: string): Markup<M> => <Amount value={value} />;
-
-export const amount: {
-  <M>(value: string): (h: Html.H<M>) => Markup<M>;
-  <M>(h: Html.H<M>, value: string): Markup<M>;
-} = Fn.dual(2, amountImpl);

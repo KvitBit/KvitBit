@@ -1,0 +1,19 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+or {
+  JsStaticMemberExpression(object=$helper, member=$member) as $use where {
+    $helper <: r"^_?h$",
+    $member <: not r"^(?:props|reads|isRunning|id|lazy|keepAlive|slots|query|report)$"
+  },
+  JsComputedMemberExpression(object=$helper, member=$member) as $use where {
+    $helper <: r"^_?h$",
+    $member <: r"^[\x22'][A-Za-z]\w*[\x22']$",
+    $member <: not r"^[\x22'](?:props|reads|isRunning|id|lazy|keepAlive|slots|query|report)[\x22']$"
+  },
+  JsCallExpression(callee=$component, arguments=JsCallArguments(args=[
+    $helper, ...
+  ])) as $use where { $helper <: r"^_?h$", $component <: r"^(?:[\w$]+\.)*[A-Z][\w$]*$" }
+} where {
+  register_diagnostic(span=$use, message="[no-non-jsx-effect-ui] Render Effect UI elements and components with JSX.", severity="error")
+}

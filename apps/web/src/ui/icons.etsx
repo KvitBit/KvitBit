@@ -1,7 +1,5 @@
 // @effect-diagnostics missingPipeableSignature:off
 import type { Html } from "@effect/ui/html";
-import * as Fn from "effect/Function";
-import * as Predicate from "effect/Predicate";
 import { type Markup, svgImage } from "./html";
 
 /** Minimal 24px stroke icon set (inline SVG, currentColor). */
@@ -58,13 +56,3 @@ export const Icon = <M,>(
     />
   );
 };
-
-// Compatibility for pages awaiting JSX migration.
-const iconImpl = <M,>(_h: Html.H<M>, name: IconName, size = 18): Markup<M> => (
-  <Icon name={name} size={size} />
-);
-
-export const icon: {
-  <M>(name: IconName, size?: number): (h: Html.H<M>) => Markup<M>;
-  <M>(h: Html.H<M>, name: IconName, size?: number): Markup<M>;
-} = Fn.dual((args) => Predicate.isObject(args[0]), iconImpl);

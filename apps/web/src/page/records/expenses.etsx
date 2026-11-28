@@ -1,5 +1,5 @@
 import { UiSchema, View } from "@effect/ui";
-import { Html } from "@effect/ui/html";
+import type { Html } from "@effect/ui/html";
 /**
  * Expenses screen (Screens 13 & 14, routes `Expenses` | `ExpenseCapture` | `Expense`).
  * Czech term: Náklady (#171).
@@ -43,6 +43,7 @@ import {
 } from "../../app/page";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
+import { AttachmentObject } from "../../ui/attachment-object";
 import { attribute, type Markup } from "../../ui/html";
 import { Icon } from "../../ui/icons.etsx";
 import {
@@ -1684,14 +1685,6 @@ export const title: {
 });
 
 // --- Attachment Viewer Helper --------------------------------------------------------------------
-
-// Effect UI's intrinsic vocabulary does not include the object tag.
-const AttachmentObject = (
-  _h: Html.H<Message>,
-  { url, contentType }: { readonly url: string; readonly contentType: string },
-  child: Markup<Message>,
-): Markup<Message> =>
-  new Html.Element<Message>("object").attr("data", url).attr("type", contentType).children([child]);
 
 const renderAttachmentViewer = (
   _h: Html.H<Message>,

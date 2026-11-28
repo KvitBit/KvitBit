@@ -23,3 +23,10 @@ Biome 2.6.8 uses a fixed extension list. [`biome-etsx.mjs`](../../scripts/biome-
 Biome's cross-file rules have limited visibility through explicit `.etsx` imports. We accept that limitation and keep those rules enabled for the source Biome can resolve. [`check-import-cycles.mjs`](../../scripts/check-import-cycles.mjs) covers cycles across TypeScript and `.etsx` through relative runtime imports and re-exports. It skips type-only edges.
 
 Root lint, formatting, and changed-file checks include the new extension. The pre-commit hook checks the staged snapshot, including any formatting it will write back to the index. Tailwind scans `.etsx` for classes, and the TEA syntax scan parses it as JSX.
+
+Biome applies `lint/no-non-jsx-effect-ui.grit` throughout `apps/web/src`,
+including mirrored `.etsx` files. It rejects builder member access on `h`
+and `_h` and direct calls to PascalCase components with either helper as the
+first argument. Helper operations such as `props`, `reads`, and `query` remain
+available. The PDF preview uses the shared `AttachmentObject` JSX component
+because Effect UI's intrinsic vocabulary omits the HTML `object` element.

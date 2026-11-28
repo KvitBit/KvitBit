@@ -27,6 +27,10 @@
   },
   "plugins": [
     {
+      "path": "./lint/no-non-jsx-effect-ui.grit",
+      "includes": ["apps/web/src/**"]
+    },
+    {
       "path": "./lint/no-chained-type-assertions.grit",
       "resolutionKind": "config",
       "includes": ["**", "!**/generated/**"]

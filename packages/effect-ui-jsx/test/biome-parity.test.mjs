@@ -32,6 +32,7 @@ const malformedFile = /malformed\.etsx:\d+/;
 const siblingCollision = /sibling .*round-trip\.tsx already exists/;
 
 const rules = {
+  "no-non-jsx-effect-ui": "export const result = UiButton(h);",
   "no-bare-promises": "Promise [ 'all' ] ( [a] );",
   "no-chained-type-assertions": 'export const value = ("text" as unknown) as number;',
   "no-conditional-empty-object-spread":
@@ -117,7 +118,9 @@ test("mirrors Biome rules, formatting and diagnostics for .etsx", async () => {
     write("package.json", '{"dependencies":{"effect":"4.1.4"}}');
     symlinkSync(join(checkout, "node_modules"), join(repoRoot, "node_modules"), "junction");
     const dir = "apps/web/src/parity";
-    const fixtures = [];
+    const validJsx = `${dir}/effect-ui-valid.etsx`;
+    write(validJsx, "export const view = (h) => <UiButton>{h.props.label}</UiButton>;\n");
+    const fixtures = [validJsx];
     for (const [rule, invalid] of Object.entries(rules)) {
       const regular = `${dir}/${rule}.etsx`;
       const excluded = `${dir}/${rule}.test.etsx`;
@@ -141,6 +144,10 @@ test("mirrors Biome rules, formatting and diagnostics for .etsx", async () => {
         `${rule} test-file scope differs from root config\n${grit.output}`,
       );
     }
+    assert.ok(
+      diagnostics(grit.output, validJsx).every((item) => !item.includes("no-non-jsx-effect-ui]")),
+      grit.output,
+    );
     assert.doesNotMatch(grit.output, leakedMirrorPath);
 
     const warning = `${dir}/warning.etsx`;

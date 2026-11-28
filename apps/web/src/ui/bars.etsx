@@ -1,7 +1,6 @@
 // @effect-diagnostics missingPipeableSignature:off
 import type { Html } from "@effect/ui/html";
 import * as Arr from "effect/Array";
-import * as Fn from "effect/Function";
 import type { Markup } from "./html";
 import { barToneVariants } from "./styles";
 
@@ -49,15 +48,3 @@ export const BarChart = <M,>(
     </div>
   );
 };
-
-// Compatibility for pages awaiting JSX migration.
-const barChartImpl = <M,>(
-  _h: Html.H<M>,
-  label: string,
-  groups: ReadonlyArray<BarGroup>,
-): Markup<M> => <BarChart label={label} groups={groups} />;
-
-export const barChart: {
-  <M>(label: string, groups: ReadonlyArray<BarGroup>): (h: Html.H<M>) => Markup<M>;
-  <M>(h: Html.H<M>, label: string, groups: ReadonlyArray<BarGroup>): Markup<M>;
-} = Fn.dual(3, barChartImpl);

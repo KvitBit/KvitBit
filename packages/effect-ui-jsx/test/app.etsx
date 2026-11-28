@@ -226,3 +226,33 @@ export const _assertPageRequirements: [PageReq] extends [TrackLike | Analytics]
     ? true
     : never
   : never = true;
+
+const MappedChildren = Html.component({
+  name: "MappedChildren",
+  model: Schema.Array(Schema.String),
+  message: PageMessage,
+}).make({
+  init: () => ["First", "Second"],
+  update: {
+    UpdatedFilter: ($) => $.model,
+    NotedLike: ($) => $.model,
+  },
+  view: (_h, labels) => (
+    <div>
+      {Arr.map(labels, (label) => (
+        <LikeButton label={label} />
+      ))}
+    </div>
+  ),
+});
+
+type MappedRequirements = typeof MappedChildren extends {
+  readonly [Component.TypeId]: { readonly _R: (_: never) => infer R };
+}
+  ? R
+  : never;
+export const _assertMappedRequirements: [MappedRequirements] extends [TrackLike | Analytics]
+  ? [TrackLike | Analytics] extends [MappedRequirements]
+    ? true
+    : never
+  : never = true;

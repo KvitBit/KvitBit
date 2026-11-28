@@ -7,17 +7,17 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { Window } from "happy-dom";
 import {
-  button,
-  checkbox,
-  dialog,
-  segmented,
-  select,
-  selectField,
-  separator,
-  tabs,
-  textArea,
-  textField,
-  toggleChip,
+  Button,
+  Checkbox,
+  Dialog,
+  Segmented,
+  Select,
+  SelectField,
+  Separator,
+  Tabs,
+  TextArea,
+  TextField,
+  ToggleChip,
 } from "../../src/ui/kit.etsx";
 import { ariaKeyshortcuts, formatShortcut, matchesShortcut, registerUiSdk } from "../../src/ui/sdk";
 
@@ -85,20 +85,20 @@ const Harness = Html.component({
   },
   view: (h, model) =>
     h.div.children([
-      textField(h, {
+      TextField(h, {
         id: "h-name",
         label: "Workspace name",
         error: "Required",
         value: model.name,
         onInput: (value) => HarnessMessage.ChangedName({ value }),
       }),
-      textArea(h, {
+      TextArea(h, {
         id: "h-notes",
         label: "Invoice notes",
         value: model.notes,
         onInput: (value) => HarnessMessage.ChangedNotes({ value }),
       }),
-      selectField(h, {
+      SelectField(h, {
         id: "h-status",
         label: "Document status",
         value: model.status,
@@ -109,7 +109,7 @@ const Harness = Html.component({
         ],
         onChange: (value) => HarnessMessage.ChangedStatus({ value }),
       }),
-      select(h, {
+      Select(h, {
         id: "h-bare-locale",
         label: "Language",
         value: "cs",
@@ -119,7 +119,7 @@ const Harness = Html.component({
         ],
         onChange: (value) => HarnessMessage.ChangedMode({ value }),
       }),
-      segmented(h, {
+      Segmented(h, {
         label: "Style profile",
         selected: model.mode,
         items: [
@@ -128,18 +128,18 @@ const Harness = Html.component({
         ],
         onSelect: (value) => HarnessMessage.ChangedMode({ value }),
       }),
-      checkbox(h, {
+      Checkbox(h, {
         id: "h-archived",
         label: "Show archived",
         checked: model.archived,
         onToggle: (checked) => HarnessMessage.ToggledArchived({ checked }),
       }),
-      toggleChip(h, {
+      ToggleChip(h, {
         label: "Unpaid only",
         pressed: model.chipOn,
         onPress: HarnessMessage.ToggledChip(),
       }),
-      tabs(h, {
+      Tabs(h, {
         label: "Document sections",
         selected: "preview",
         items: [
@@ -147,24 +147,24 @@ const Harness = Html.component({
           { id: "payments", label: "Payments", href: "#payments" },
         ],
       }),
-      separator(h),
-      button(h, {
+      Separator(h),
+      Button(h, {
         label: "Save changes",
         variant: "primary",
         onClick: HarnessMessage.ClickedAction(),
       }),
-      button(h, {
+      Button(h, {
         label: "Open confirmation",
         onClick: HarnessMessage.OpenedDialog(),
       }),
       ...(model.dialogOpen
         ? [
-            dialog(h, {
+            Dialog(h, {
               id: "h-dialog",
               title: "Confirm action",
               alert: true,
               body: [h.p.children(["Proceed with archiving?"])],
-              actions: [button(h, { label: "Cancel", onClick: HarnessMessage.ClosedDialog() })],
+              actions: [Button(h, { label: "Cancel", onClick: HarnessMessage.ClosedDialog() })],
               onClose: HarnessMessage.ClosedDialog(),
             }),
           ]

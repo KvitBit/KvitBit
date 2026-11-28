@@ -13,6 +13,7 @@ import * as Str from "effect/String";
 
 interface RuleCase {
   readonly rule: string;
+  readonly directory?: string;
   readonly invalid: string;
   readonly valid: string;
   readonly additionalRules?: readonly string[];
@@ -24,6 +25,12 @@ const aliasedEffectImport = 'import * as Fx from "effect/Effect";';
 const rootEffectImport = 'import * as Lib from "effect";';
 
 const ruleCases: readonly RuleCase[] = [
+  {
+    rule: "no-non-jsx-effect-ui",
+    directory: "apps/web/src",
+    invalid: "UiButton(h);",
+    valid: "renderReport(h, data); other.div(); h[0]; Button(data, h);",
+  },
   {
     rule: "no-bare-promises",
     invalid: "Promise [ 'all' ] ( [a] );",
@@ -135,6 +142,34 @@ const serverEntryCases = Arr.map(["main", "migrate", "worker"], (entry) => ({
 }));
 
 const scopeCases = [
+  ...Arr.map(
+    [
+      "h.div",
+      "_h.el('div')",
+      "h.text('hello')",
+      "h['p']",
+      "UiMenu(_h)",
+      "DashboardPage(h, model)",
+      "Kit.Card(_h, props)",
+      "Button(h, props)",
+    ],
+    (source, index) => ({
+      file: `apps/web/src/effect-ui-invalid-${index}.ts`,
+      source,
+      rules: ["no-non-jsx-effect-ui"],
+    }),
+  ),
+  {
+    file: "apps/web/src/effect-ui-helper.ts",
+    source:
+      "h.props; h.reads(); h.isRunning(); h.id(); h.lazy(); h.keepAlive(); h.slots; h.query(); h.report(); _h['props'];",
+    rules: [],
+  },
+  {
+    file: "apps/web/test/effect-ui-helper.ts",
+    source: "h.div(); UiMenu(h);",
+    rules: [],
+  },
   ...serverEntryCases,
   {
     file: "apps/web/src/entry.ts",
@@ -503,14 +538,20 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
     }
 
     const cases = [...scopeCases];
-    for (const { rule, invalid, valid, additionalRules = [] } of ruleCases) {
+    for (const {
+      rule,
+      invalid,
+      valid,
+      directory = "packages/core/src",
+      additionalRules = [],
+    } of ruleCases) {
       cases.push(
         {
-          file: `packages/core/src/${rule}-invalid.ts`,
+          file: `${directory}/${rule}-invalid.ts`,
           source: invalid,
           rules: [rule, ...additionalRules],
         },
-        { file: `packages/core/src/${rule}-valid.ts`, source: valid, rules: [] },
+        { file: `${directory}/${rule}-valid.ts`, source: valid, rules: [] },
       );
     }
     for (const { file, source } of cases) {
