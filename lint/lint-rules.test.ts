@@ -152,6 +152,17 @@ const scopeCases = [
       "DashboardPage(h, model)",
       "Kit.Card(_h, props)",
       "Button(h, props)",
+      "h[`div`]",
+      "(h).div",
+      "h!.div",
+      "const { div } = h;",
+      "const { 'div': renderDiv } = _h;",
+      "const { [`el`]: element } = _h;",
+      "({ div: renderDiv } = h);",
+      "Kit . Card(h, props)",
+      "Kit?.Card(h, props)",
+      "Button((h), props)",
+      "Kit.Card<Props>(h, props)",
     ],
     (source, index) => ({
       file: `apps/web/src/effect-ui-invalid-${index}.ts`,
@@ -162,7 +173,7 @@ const scopeCases = [
   {
     file: "apps/web/src/effect-ui-helper.ts",
     source:
-      "h.props; h.reads(); h.isRunning(); h.id(); h.lazy(); h.keepAlive(); h.slots; h.query(); h.report(); _h['props'];",
+      "h.props; h.reads(); h.isRunning(); h.id(); h.lazy(); h.keepAlive(); h.slots; h.query(); h.report(); _h['props']; h.queries; _h.previous; h.patched; h['queries']; _h[`previous`]; h['patched']; const { queries, previous: prev, ['patched']: patch } = h; String(h); Number(_h); Boolean((h)); Object(h);",
     rules: [],
   },
   {

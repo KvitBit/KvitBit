@@ -1,19 +1,65 @@
 engine biome(1.0)
 language js(typescript, jsx)
 
+pattern helper_reference() {
+  contains ( JsIdentifierExpression() as $name where { $name <: r"^_?h$" }) until not or {
+    JsParenthesizedExpression(),
+    TsNonNullAssertionExpression()
+  }
+}
+
+pattern builder_name() {
+  r"^[\x22'\x60]?[A-Za-z]\w*[\x22'\x60]?$" as $name where {
+    $name <: not r"^[\x22'\x60]?(?:props|reads|isRunning|id|lazy|keepAlive|slots|query|report|queries|previous|patched)[\x22'\x60]?$"
+  }
+}
+
+pattern builder_key() {
+  or {
+    builder_name(),
+    JsComputedMemberName(expression=static_builder_key())
+  }
+}
+
+pattern static_builder_key() {
+  or {
+    JsStringLiteralExpression(),
+    JsTemplateExpression()
+  } as $key where { $key <: builder_name() }
+}
+
+pattern builder_fields() {
+  or {
+    JsObjectBindingPattern(properties=$properties),
+    JsObjectAssignmentPattern(properties=$properties)
+  } where {
+    $properties <: some or {
+      JsObjectBindingPatternShorthandProperty(identifier=builder_name()),
+      JsObjectAssignmentPatternShorthandProperty(identifier=builder_name()),
+      JsObjectBindingPatternProperty(member=builder_key()),
+      JsObjectAssignmentPatternProperty(member=builder_key())
+    }
+  }
+}
+
+pattern component_reference() {
+  contains or {
+    JsIdentifierExpression() as $name where {
+      $name <: r"^[A-Z][\w$]*$",
+      $name <: not r"^(?:Array|BigInt|Boolean|Date|Error|Function|Number|Object|RegExp|String|Symbol)$"
+    },
+    JsStaticMemberExpression(member=r"^[A-Z][\w$]*$")
+  } until not JsParenthesizedExpression()
+}
+
 or {
-  JsStaticMemberExpression(object=$helper, member=$member) as $use where {
-    $helper <: r"^_?h$",
-    $member <: not r"^(?:props|reads|isRunning|id|lazy|keepAlive|slots|query|report)$"
-  },
-  JsComputedMemberExpression(object=$helper, member=$member) as $use where {
-    $helper <: r"^_?h$",
-    $member <: r"^[\x22'][A-Za-z]\w*[\x22']$",
-    $member <: not r"^[\x22'](?:props|reads|isRunning|id|lazy|keepAlive|slots|query|report)[\x22']$"
-  },
-  JsCallExpression(callee=$component, arguments=JsCallArguments(args=[
-    $helper, ...
-  ])) as $use where { $helper <: r"^_?h$", $component <: r"^(?:[\w$]+\.)*[A-Z][\w$]*$" }
+  JsStaticMemberExpression(object=helper_reference(), member=builder_name()) as $use,
+  JsComputedMemberExpression(object=helper_reference(), member=static_builder_key()) as $use,
+  JsVariableDeclarator(id=builder_fields(), initializer=JsInitializerClause(expression=helper_reference())) as $use,
+  JsAssignmentExpression(left=builder_fields(), right=helper_reference()) as $use,
+  JsCallExpression(callee=component_reference(), arguments=JsCallArguments(args=[
+    helper_reference(), ...
+  ])) as $use
 } where {
   register_diagnostic(span=$use, message="[no-non-jsx-effect-ui] Render Effect UI elements and components with JSX.", severity="error")
 }

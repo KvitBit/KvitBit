@@ -32,7 +32,7 @@ const malformedFile = /malformed\.etsx:\d+/;
 const siblingCollision = /sibling .*round-trip\.tsx already exists/;
 
 const rules = {
-  "no-non-jsx-effect-ui": "export const result = UiButton(h);",
+  "no-non-jsx-effect-ui": "export const result = Kit?.Card((h), props);",
   "no-bare-promises": "Promise [ 'all' ] ( [a] );",
   "no-chained-type-assertions": 'export const value = ("text" as unknown) as number;',
   "no-conditional-empty-object-spread":
@@ -119,7 +119,10 @@ test("mirrors Biome rules, formatting and diagnostics for .etsx", async () => {
     symlinkSync(join(checkout, "node_modules"), join(repoRoot, "node_modules"), "junction");
     const dir = "apps/web/src/parity";
     const validJsx = `${dir}/effect-ui-valid.etsx`;
-    write(validJsx, "export const view = (h) => <UiButton>{h.props.label}</UiButton>;\n");
+    write(
+      validJsx,
+      "export const view = (h) => <UiButton>{String(h[`queries`].label)}</UiButton>;\n",
+    );
     const fixtures = [validJsx];
     for (const [rule, invalid] of Object.entries(rules)) {
       const regular = `${dir}/${rule}.etsx`;

@@ -251,8 +251,11 @@ type MappedRequirements = typeof MappedChildren extends {
 }
   ? R
   : never;
-export const _assertMappedRequirements: [MappedRequirements] extends [TrackLike | Analytics]
-  ? [TrackLike | Analytics] extends [MappedRequirements]
-    ? true
-    : never
-  : never = true;
+type IsAny<T> = 0 extends 1 & T ? true : false;
+export const _assertMappedRequirements: IsAny<MappedRequirements> extends true
+  ? never
+  : [MappedRequirements] extends [TrackLike | Analytics]
+    ? [TrackLike | Analytics] extends [MappedRequirements]
+      ? true
+      : never
+    : never = true;

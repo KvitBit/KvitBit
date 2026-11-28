@@ -26,7 +26,7 @@ Root lint, formatting, and changed-file checks include the new extension. The pr
 
 Biome applies `lint/no-non-jsx-effect-ui.grit` throughout `apps/web/src`,
 including mirrored `.etsx` files. It rejects builder member access on `h`
-and `_h` and direct calls to PascalCase components with either helper as the
-first argument. Helper operations such as `props`, `reads`, and `query` remain
-available. The PDF preview uses the shared `AttachmentObject` JSX component
+and `_h`, including literal keys and destructuring, and direct calls to
+PascalCase components with either helper as the first argument. Helper
+operations and bound-query state remain available. The PDF preview uses the shared `AttachmentObject` JSX component
 because Effect UI's intrinsic vocabulary omits the HTML `object` element.
