@@ -1,5 +1,5 @@
-import { UiSchema } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
+import { UiSchema, View } from "@effect/ui";
+import { Html } from "@effect/ui/html";
 /**
  * Expenses screen (Screens 13 & 14, routes `Expenses` | `ExpenseCapture` | `Expense`).
  * Czech term: Náklady (#171).
@@ -43,30 +43,30 @@ import {
 } from "../../app/page";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
-import { attribute, type Markup, withAttributes } from "../../ui/html";
-import { icon } from "../../ui/icons.etsx";
+import { attribute, type Markup } from "../../ui/html";
+import { Icon } from "../../ui/icons.etsx";
 import {
-  badge,
-  banner,
-  button,
-  card,
-  cardTitle,
-  dialog,
-  dl,
-  emptyState,
-  linkButton,
-  mono,
-  page,
-  pageHeader,
-  searchInput,
-  segmented,
-  selectField,
-  skeleton,
-  skeletonTable,
-  table,
-  textArea,
-  textField,
-  toggleChip,
+  Badge,
+  Banner,
+  Button,
+  Card,
+  CardTitle,
+  Dialog,
+  Dl,
+  EmptyState,
+  LinkButton,
+  Mono,
+  Page,
+  PageHeader,
+  SearchInput,
+  Segmented,
+  SelectField,
+  Skeleton,
+  SkeletonTable,
+  Table,
+  TextArea,
+  TextField,
+  ToggleChip,
 } from "../../ui/kit.etsx";
 import { buttonVariants, cardVariants, cn, dropzoneVariants, ui } from "../../ui/styles";
 import {
@@ -96,7 +96,7 @@ import {
   uploadAttachment,
   VAT_TREATMENTS,
   vatRatePercent,
-} from "./shared";
+} from "./shared.etsx";
 
 export const Route = Schema.Union([
   RouteCases.Expenses,
@@ -1685,8 +1685,16 @@ export const title: {
 
 // --- Attachment Viewer Helper --------------------------------------------------------------------
 
+// Effect UI's intrinsic vocabulary does not include the object tag.
+const AttachmentObject = (
+  _h: Html.H<Message>,
+  { url, contentType }: { readonly url: string; readonly contentType: string },
+  child: Markup<Message>,
+): Markup<Message> =>
+  new Html.Element<Message>("object").attr("data", url).attr("type", contentType).children([child]);
+
 const renderAttachmentViewer = (
-  h: Html.H<Message>,
+  _h: Html.H<Message>,
   ctx: PageContext,
   model: Model,
   expense: ExpenseViewRecord | undefined,
@@ -1703,119 +1711,109 @@ const renderAttachmentViewer = (
       ? `/api/v1/workspaces/${encodeURIComponent(wsId)}/expenses/${encodeURIComponent(selected.expenseId)}/attachments/${encodeURIComponent(selected.id)}?disposition=inline`
       : "";
 
-  return card(
-    h,
-    [
-      cardTitle(h, tr.t("expenses.detail.attachments"), [
-        ...(writable && expense !== undefined
-          ? [
-              h.label
-                .class(cn(buttonVariants({ size: "small" }), "relative overflow-hidden"))
-                .children([
-                  icon(h, "upload", 14),
-                  tr.t("expenses.detail.addFiles"),
-                  h.input
-                    .class("absolute inset-0 cursor-pointer opacity-0")
-                    .attr("type", "file")
-                    .attr("accept", ALLOWED_MIME_TYPES)
-                    .on("change", ({ files }) => Message.SelectedDetailFiles({ files })),
-                ]),
-            ]
-          : []),
-      ]),
-      selected === undefined
-        ? h.div
-            .class(
-              "flex min-h-[320px] flex-col items-center justify-center gap-2.5 overflow-hidden rounded-control border border-outline-variant bg-surface-container-low p-4",
-            )
-            .children([h.p.class(ui.muted).children([tLocal(ctx.locale, "noAttachments")])])
-        : h.div.class(ui.stack).children([
-            h.div
-              .attr("data-slot", "spread")
-              .class(ui.spread)
-              .children([
-                h.span.class(cn(ui.small, ui.mono)).children([selected.name]),
-                h.div.class(ui.row).children([
-                  button(h, {
-                    label: "−",
-                    small: true,
-                    ariaLabel: "Zoom out",
-                    onClick: Message.ChangedZoom({ delta: -25 }),
-                  }),
-                  h.span.class(cn(ui.small, ui.num)).children([`${model.viewerZoom} %`]),
-                  button(h, {
-                    label: "+",
-                    small: true,
-                    ariaLabel: "Zoom in",
-                    onClick: Message.ChangedZoom({ delta: 25 }),
-                  }),
-                  button(h, {
-                    label: tr.t("common.action.download"),
-                    small: true,
-                    icon: icon(h, "download", 14),
-                    onClick: Message.ClickedDownloadAttachment({ attachment: selected }),
-                  }),
-                  ...(writable
-                    ? [
-                        button(h, {
-                          label: tr.t("common.action.remove"),
-                          variant: "ghost",
-                          small: true,
-                          onClick: Message.RequestedDetach({ id: selected.id }),
-                        }),
-                      ]
-                    : []),
-                ]),
-              ]),
-            h.div
-              .class(
-                "flex min-h-[320px] flex-col items-center justify-center gap-2.5 overflow-hidden rounded-control border border-outline-variant bg-surface-container-low p-4 [&_iframe]:min-h-[400px] [&_iframe]:w-full [&_iframe]:rounded-control [&_iframe]:border-0 [&_iframe]:bg-surface-container-lowest [&_img]:max-h-[440px] [&_img]:w-auto [&_img]:rounded-control [&_img]:object-contain [&_object]:min-h-[400px] [&_object]:w-full [&_object]:rounded-control [&_object]:border-0 [&_object]:bg-surface-container-lowest",
-              )
-              .children([
-                Str.startsWith("image/")(selected.contentType)
-                  ? h.img
-                      .attr("src", inlineUrl)
-                      .attr("alt", selected.name)
-                      .style({ transform: `scale(${model.viewerZoom / 100})` })
-                  : h
-                      .el("object")
-                      .attr("data", inlineUrl)
-                      .attr("type", selected.contentType)
-                      .children([
-                        h.p
-                          .class(ui.muted)
-                          .children([
-                            tLocal(ctx.locale, "previewFallback", { name: selected.name }),
-                          ]),
-                      ]),
-              ]),
-            ...(attachments.length > 1
-              ? [
-                  h.div
-                    .class("flex flex-wrap gap-2")
-                    .children(
-                      Arr.map(attachments, (att) =>
-                        withAttributes(h.button.class(), [
-                          (element) =>
-                            element.class(
-                              "inline-flex cursor-pointer items-center gap-1.5 rounded-control border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-[0.75rem] aria-[current=true]:border-primary aria-[current=true]:bg-primary-container aria-[current=true]:text-on-primary-container",
-                            ),
-                          (element) => element.attr("type", "button"),
-                          (node) =>
-                            att.id === selected.id ? node.attr("aria-current", "true") : node,
-                          (element) =>
-                            element.on("click", Message.SelectedAttachment({ id: att.id })),
-                        ]).children([
-                          h.span.class(ui.mono).children([att.name]),
-                          h.span.class(ui.muted).children([formatBytes(att.bytes)]),
-                        ]),
-                      ),
-                    ),
-                ]
-              : []),
-          ]),
-    ],
-    [attribute("class", cn(cardVariants(), "flex flex-col gap-3 lg:sticky lg:top-4"))],
+  return (
+    <Card
+      attrs={[attribute("class", cn(cardVariants(), "flex flex-col gap-3 lg:sticky lg:top-4"))]}
+    >
+      <CardTitle
+        title={tr.t("expenses.detail.attachments")}
+        actions={[
+          ...(writable && expense !== undefined
+            ? [
+                <label class={cn(buttonVariants({ size: "small" }), "relative overflow-hidden")}>
+                  <Icon name="upload" size={14} />
+                  {tr.t("expenses.detail.addFiles")}
+                  <input
+                    class="absolute inset-0 cursor-pointer opacity-0"
+                    type="file"
+                    {...{ accept: ALLOWED_MIME_TYPES }}
+                    onChange={({ files }) => Message.SelectedDetailFiles({ files })}
+                  />
+                </label>,
+              ]
+            : []),
+        ]}
+      />
+      {selected === undefined ? (
+        <div class="flex min-h-[320px] flex-col items-center justify-center gap-2.5 overflow-hidden rounded-control border border-outline-variant bg-surface-container-low p-4">
+          <p class={ui.muted}>{tLocal(ctx.locale, "noAttachments")}</p>
+        </div>
+      ) : (
+        <div class={ui.stack}>
+          <div data-slot="spread" class={ui.spread}>
+            <span class={cn(ui.small, ui.mono)}>{selected.name}</span>
+            <div class={ui.row}>
+              <Button
+                label="−"
+                small={true}
+                ariaLabel="Zoom out"
+                onClick={Message.ChangedZoom({ delta: -25 })}
+              />
+              <span class={cn(ui.small, ui.num)}>{`${model.viewerZoom} %`}</span>
+              <Button
+                label="+"
+                small={true}
+                ariaLabel="Zoom in"
+                onClick={Message.ChangedZoom({ delta: 25 })}
+              />
+              <Button
+                label={tr.t("common.action.download")}
+                small={true}
+                icon={<Icon name="download" size={14} />}
+                onClick={Message.ClickedDownloadAttachment({ attachment: selected })}
+              />
+              {writable
+                ? [
+                    <Button
+                      label={tr.t("common.action.remove")}
+                      variant="ghost"
+                      small={true}
+                      onClick={Message.RequestedDetach({ id: selected.id })}
+                    />,
+                  ]
+                : []}
+            </div>
+          </div>
+          <div
+            class={
+              "flex min-h-[320px] flex-col items-center justify-center gap-2.5 overflow-hidden rounded-control border border-outline-variant bg-surface-container-low p-4 [&_iframe]:min-h-[400px] [&_iframe]:w-full [&_iframe]:rounded-control [&_iframe]:border-0 [&_iframe]:bg-surface-container-lowest [&_img]:max-h-[440px] [&_img]:w-auto [&_img]:rounded-control [&_img]:object-contain [&_object]:min-h-[400px] [&_object]:w-full [&_object]:rounded-control [&_object]:border-0 [&_object]:bg-surface-container-lowest"
+            }
+          >
+            {Str.startsWith("image/")(selected.contentType) ? (
+              // biome-ignore lint/performance/noImgElement: The attachment is a private browser URL.
+              <img
+                src={inlineUrl}
+                alt={selected.name}
+                style={{ transform: `scale(${model.viewerZoom / 100})` }}
+              />
+            ) : (
+              <AttachmentObject url={inlineUrl} contentType={selected.contentType}>
+                <p class={ui.muted}>
+                  {tLocal(ctx.locale, "previewFallback", { name: selected.name })}
+                </p>
+              </AttachmentObject>
+            )}
+          </div>
+          {attachments.length > 1
+            ? [
+                <div class="flex flex-wrap gap-2">
+                  {Arr.map(attachments, (att) => (
+                    <button
+                      class="inline-flex cursor-pointer items-center gap-1.5 rounded-control border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-[0.75rem] aria-[current=true]:border-primary aria-[current=true]:bg-primary-container aria-[current=true]:text-on-primary-container"
+                      type="button"
+                      aria-current={att.id === selected.id ? "true" : undefined}
+                      onClick={Message.SelectedAttachment({ id: att.id })}
+                    >
+                      <span class={ui.mono}>{att.name}</span>
+                      <span class={ui.muted}>{formatBytes(att.bytes)}</span>
+                    </button>
+                  ))}
+                </div>,
+              ]
+            : []}
+        </div>
+      )}
+    </Card>
   );
 };
 
@@ -1862,340 +1860,347 @@ export const view: {
 
     const listBody = (() => {
       if (model.list._tag === "Loading" || model.list._tag === "Idle") {
-        return skeletonTable(h, headers, 6);
+        return <SkeletonTable headers={headers} rows={6} />;
       }
       if (model.list._tag === "Failed") {
-        return banner(h, {
-          text: textOf(tr, model.list.failure.text),
-          tone: "error",
-          action: button(h, {
-            label: tr.t("common.action.retry"),
-            small: true,
-            onClick: Message.ClickedRetryList(),
-          }),
-        });
+        return (
+          <Banner
+            text={textOf(tr, model.list.failure.text)}
+            tone="error"
+            action={
+              <Button
+                label={tr.t("common.action.retry")}
+                small={true}
+                onClick={Message.ClickedRetryList()}
+              />
+            }
+          />
+        );
       }
       if (filtered.length === 0) {
         const action = writable
           ? {
-              action: linkButton(h, {
-                label: tr.t("expenses.list.new"),
-                href: href({ _tag: "Expense", ws: route.ws, id: "new", mode: "edit" }),
-                variant: "primary",
-              }),
+              action: (
+                <LinkButton
+                  label={tr.t("expenses.list.new")}
+                  href={href({ _tag: "Expense", ws: route.ws, id: "new", mode: "edit" })}
+                  variant="primary"
+                />
+              ),
             }
           : undefined;
-        return emptyState(h, {
-          title: tr.t("expenses.list.empty.title"),
-          body: tr.t("expenses.list.empty.web"),
-          ...action,
-        });
+        return (
+          <EmptyState
+            title={tr.t("expenses.list.empty.title")}
+            body={tr.t("expenses.list.empty.web")}
+            {...action}
+          />
+        );
       }
-      return table(h, {
-        caption: tr.t("expenses.list.title"),
-        rows: filtered,
-        rowKey: (item) => item.id,
-        columns: [
-          {
-            header: tr.t("expenses.list.column.supplier"),
-            cell: (item) =>
-              h.div
-                .class(ui.stack)
-                .style({ "--kb-gap": "2px" })
-                .children([
-                  h.a
-                    .attr(
-                      "href",
-                      href({
-                        _tag: "Expense",
-                        ws: route.ws,
-                        id: ExpenseId.make(item.id),
-                        mode: item.status === "incomplete" && writable ? "edit" : "view",
-                      }),
-                    )
-                    .children([
-                      h.strong.children([item.supplierName ?? tr.t("common.state.unknown")]),
-                    ]),
-                  ...(item.supplierDocumentNumber !== null
+      return (
+        <Table
+          caption={tr.t("expenses.list.title")}
+          rows={filtered}
+          rowKey={(item) => item.id}
+          columns={[
+            {
+              header: tr.t("expenses.list.column.supplier"),
+              cell: (item) => (
+                <div class={ui.stack} style={{ "--kb-gap": "2px" }}>
+                  <a
+                    href={href({
+                      _tag: "Expense",
+                      ws: route.ws,
+                      id: ExpenseId.make(item.id),
+                      mode: item.status === "incomplete" && writable ? "edit" : "view",
+                    })}
+                  >
+                    <strong>{item.supplierName ?? tr.t("common.state.unknown")}</strong>
+                  </a>
+                  {item.supplierDocumentNumber !== null
                     ? [
-                        h.span
-                          .class(cn(ui.small, ui.mono, ui.muted))
-                          .children([item.supplierDocumentNumber]),
+                        <span class={cn(ui.small, ui.mono, ui.muted)}>
+                          {item.supplierDocumentNumber}
+                        </span>,
                       ]
-                    : []),
-                ]),
-          },
-          {
-            header: tr.t("expenses.list.column.date"),
-            cell: (item) => dateText(ctx.locale, item.issuedOn),
-          },
-          {
-            header: tLocal(ctx.locale, "colCategory"),
-            cell: (item) => h.span.class(ui.muted).children([item.category ?? "—"]),
-          },
-          {
-            header: tLocal(ctx.locale, "colStatus"),
-            cell: (item) =>
-              h.div
-                .class(ui.row)
-                .children([
-                  ...(item.status === "incomplete"
-                    ? [badge(h, enumLabel(tr, "badge", "incomplete"), "proforma")]
-                    : []),
-                  badge(
-                    h,
-                    enumLabel(tr, "settlement", item.settlement),
-                    settlementTone(item.settlement),
-                  ),
-                  ...(item.attachments > 0 ? [badge(h, `${item.attachments} 📎`, "outline")] : []),
-                ]),
-          },
-          {
-            header: tr.t("expenses.list.column.total"),
-            align: "end",
-            numeric: true,
-            cell: (item) =>
-              item.total !== null && item.currency !== null
-                ? h.strong.children([moneyText(ctx.locale, item.total, item.currency)])
-                : h.span.class(ui.muted).children(["—"]),
-          },
-        ],
-      });
+                    : []}
+                </div>
+              ),
+            },
+            {
+              header: tr.t("expenses.list.column.date"),
+              cell: (item) => dateText(ctx.locale, item.issuedOn),
+            },
+            {
+              header: tLocal(ctx.locale, "colCategory"),
+              cell: (item) => <span class={ui.muted}>{item.category ?? "—"}</span>,
+            },
+            {
+              header: tLocal(ctx.locale, "colStatus"),
+              cell: (item) => (
+                <div class={ui.row}>
+                  {item.status === "incomplete"
+                    ? [<Badge label={enumLabel(tr, "badge", "incomplete")} tone="proforma" />]
+                    : []}
+                  <Badge
+                    label={enumLabel(tr, "settlement", item.settlement)}
+                    tone={settlementTone(item.settlement)}
+                  />
+                  {item.attachments > 0
+                    ? [<Badge label={`${item.attachments} 📎`} tone="outline" />]
+                    : []}
+                </div>
+              ),
+            },
+            {
+              header: tr.t("expenses.list.column.total"),
+              align: "end",
+              numeric: true,
+              cell: (item) =>
+                item.total !== null && item.currency !== null ? (
+                  <strong>{moneyText(ctx.locale, item.total, item.currency)}</strong>
+                ) : (
+                  <span class={ui.muted}>{"—"}</span>
+                ),
+            },
+          ]}
+        />
+      );
     })();
 
-    return page(h, [
-      pageHeader(h, {
-        title: tr.t("expenses.list.title"),
-        subtitle: tLocal(ctx.locale, "subtitle"),
-        actions: writable
+    return (
+      <Page>
+        <PageHeader
+          title={tr.t("expenses.list.title")}
+          subtitle={tLocal(ctx.locale, "subtitle")}
+          actions={
+            writable
+              ? [
+                  <LinkButton
+                    label={tLocal(ctx.locale, "snapUpload")}
+                    href={href({ _tag: "ExpenseCapture", ws: route.ws })}
+                  />,
+                  <LinkButton
+                    label={tr.t("expenses.list.new")}
+                    href={href({ _tag: "Expense", ws: route.ws, id: "new", mode: "edit" })}
+                    variant="primary"
+                  />,
+                ]
+              : []
+          }
+        />
+        {writable
           ? [
-              linkButton(h, {
-                label: tLocal(ctx.locale, "snapUpload"),
-                href: href({ _tag: "ExpenseCapture", ws: route.ws }),
-              }),
-              linkButton(h, {
-                label: tr.t("expenses.list.new"),
-                href: href({ _tag: "Expense", ws: route.ws, id: "new", mode: "edit" }),
-                variant: "primary",
-              }),
+              <div
+                data-slot="dropzone"
+                class={dropzoneVariants({ active: model.dragActive })}
+                use={(element) =>
+                  element
+                    .on("dragenter", Message.DraggedEnter(), { preventDefault: true })
+                    .on("dragleave", Message.DraggedLeave())
+                    .on("drop", ({ files }) => Message.SelectedCaptureFiles({ files }), {
+                      preventDefault: true,
+                    })
+                }
+              >
+                <div class="flex min-w-0 items-center gap-3">
+                  <span class="grid h-10 w-10 flex-none place-items-center rounded-control bg-surface-container-high text-on-surface">
+                    <Icon name="upload" size={20} />
+                  </span>
+                  <div class={ui.stack} style={{ "--kb-gap": "2px" }}>
+                    <strong>{tLocal(ctx.locale, "dropTitle")}</strong>
+                    <span class={cn(ui.small, ui.muted)}>{tLocal(ctx.locale, "dropSub")}</span>
+                  </div>
+                </div>
+                <label class={cn(buttonVariants({ size: "small" }), "relative overflow-hidden")}>
+                  {tr.t("expenses.capture.files")}
+                  <input
+                    class="absolute inset-0 cursor-pointer opacity-0"
+                    type="file"
+                    {...{ accept: ALLOWED_MIME_TYPES }}
+                    {...{ multiple: "" }}
+                    onChange={({ files }) => Message.SelectedCaptureFiles({ files })}
+                  />
+                </label>
+              </div>,
             ]
-          : [],
-      }),
-      ...(writable
-        ? [
-            h.div
-              .attr("data-slot", "dropzone")
-              .class(dropzoneVariants({ active: model.dragActive }))
-              .on("dragenter", Message.DraggedEnter(), { preventDefault: true })
-              .on("dragleave", Message.DraggedLeave())
-              .on("drop", ({ files }) => Message.SelectedCaptureFiles({ files }), {
-                preventDefault: true,
-              })
-              .children([
-                h.div.class("flex min-w-0 items-center gap-3").children([
-                  h.span
-                    .class(
-                      "grid h-10 w-10 flex-none place-items-center rounded-control bg-surface-container-high text-on-surface",
-                    )
-                    .children([icon(h, "upload", 20)]),
-                  h.div
-                    .class(ui.stack)
-                    .style({ "--kb-gap": "2px" })
-                    .children([
-                      h.strong.children([tLocal(ctx.locale, "dropTitle")]),
-                      h.span
-                        .class(cn(ui.small, ui.muted))
-                        .children([tLocal(ctx.locale, "dropSub")]),
-                    ]),
-                ]),
-                h.label
-                  .class(cn(buttonVariants({ size: "small" }), "relative overflow-hidden"))
-                  .children([
-                    tr.t("expenses.capture.files"),
-                    h.input
-                      .class("absolute inset-0 cursor-pointer opacity-0")
-                      .attr("type", "file")
-                      .attr("accept", ALLOWED_MIME_TYPES)
-                      .attr("multiple", "")
-                      .on("change", ({ files }) => Message.SelectedCaptureFiles({ files })),
-                  ]),
-              ]),
-          ]
-        : []),
-      h.div
-        .attr("data-slot", "rec-toolbar")
-        .class("flex flex-wrap items-center justify-between gap-3")
-        .children([
-          h.div.class("relative max-w-[380px] flex-[1_1_240px]").children([
-            h.span
-              .class(
-                "pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant",
-              )
-              .children([icon(h, "search", 16)]),
-            searchInput(h, {
-              value: model.search,
-              placeholder: tr.t("expenses.list.search"),
-              ariaLabel: tr.t("expenses.list.search"),
-              inputClassName: "pl-[34px]",
-              onInput: (value) => Message.ChangedSearch({ value }),
-            }),
-          ]),
-          h.div.class("flex flex-wrap items-center gap-1.5").children([
-            toggleChip(h, {
-              label: tLocal(ctx.locale, "filterAll", { count: allItems.length }),
-              pressed: model.filter === "all",
-              onPress: Message.SelectedFilter({ filter: "all" }),
-            }),
-            toggleChip(h, {
-              label: tLocal(ctx.locale, "filterIncomplete", { count: incompleteCount }),
-              pressed: model.filter === "incomplete",
-              onPress: Message.SelectedFilter({ filter: "incomplete" }),
-            }),
-            toggleChip(h, {
-              label: tLocal(ctx.locale, "filterUnpaid"),
-              pressed: model.filter === "unpaid",
-              onPress: Message.SelectedFilter({ filter: "unpaid" }),
-            }),
-            toggleChip(h, {
-              label: tLocal(ctx.locale, "filterPaid"),
-              pressed: model.filter === "paid",
-              onPress: Message.SelectedFilter({ filter: "paid" }),
-            }),
-          ]),
-        ]),
-      listBody,
-    ]);
+          : []}
+        <div data-slot="rec-toolbar" class="flex flex-wrap items-center justify-between gap-3">
+          <div class="relative max-w-[380px] flex-[1_1_240px]">
+            <span class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant">
+              <Icon name="search" size={16} />
+            </span>
+            <SearchInput
+              value={model.search}
+              placeholder={tr.t("expenses.list.search")}
+              ariaLabel={tr.t("expenses.list.search")}
+              inputClassName="pl-[34px]"
+              onInput={(value) => Message.ChangedSearch({ value })}
+            />
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <ToggleChip
+              label={tLocal(ctx.locale, "filterAll", { count: allItems.length })}
+              pressed={model.filter === "all"}
+              onPress={Message.SelectedFilter({ filter: "all" })}
+            />
+            <ToggleChip
+              label={tLocal(ctx.locale, "filterIncomplete", { count: incompleteCount })}
+              pressed={model.filter === "incomplete"}
+              onPress={Message.SelectedFilter({ filter: "incomplete" })}
+            />
+            <ToggleChip
+              label={tLocal(ctx.locale, "filterUnpaid")}
+              pressed={model.filter === "unpaid"}
+              onPress={Message.SelectedFilter({ filter: "unpaid" })}
+            />
+            <ToggleChip
+              label={tLocal(ctx.locale, "filterPaid")}
+              pressed={model.filter === "paid"}
+              onPress={Message.SelectedFilter({ filter: "paid" })}
+            />
+          </div>
+        </div>
+        {listBody}
+      </Page>
+    );
   }
 
   // --- Screen 13: Quick Capture ---
   if (route._tag === "ExpenseCapture") {
-    return page(h, [
-      pageHeader(h, {
-        title: tr.t("expenses.capture.title"),
-        subtitle: tLocal(ctx.locale, "captureSubtitle"),
-        eyebrow: linkButton(h, {
-          label: tLocal(ctx.locale, "backToList"),
-          href: href({ _tag: "Expenses", ws: route.ws, query: {} }),
-          variant: "ghost",
-          small: true,
-        }),
-      }),
-      h.div
-        .class("grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]")
-        .children([
-          h.div
-            .attr("data-slot", "capture-stage")
-            .class(
-              cn(
-                "flex min-h-[280px] flex-col items-center justify-center gap-3 rounded-panel border border-dashed px-5 py-7 text-center transition-[background-color,border-color] duration-150 ease-out",
-                model.dragActive
-                  ? "border-primary bg-primary-container text-on-primary-container"
-                  : "border-outline bg-surface-container-low",
-              ),
-            )
-            .on("dragenter", Message.DraggedEnter(), { preventDefault: true })
-            .on("dragleave", Message.DraggedLeave())
-            .on("drop", ({ files }) => Message.SelectedCaptureFiles({ files }), {
-              preventDefault: true,
-            })
-            .children([
-              icon(h, "upload", 28),
-              h.strong.children([tLocal(ctx.locale, "dropTitle")]),
-              h.p.class(cn(ui.small, ui.muted)).children([tr.t("expenses.capture.edgeHint")]),
-              h.label
-                .class(cn(buttonVariants({ variant: "primary" }), "relative overflow-hidden"))
-                .children([
-                  tr.t("expenses.capture.files"),
-                  h.input
-                    .class("absolute inset-0 cursor-pointer opacity-0")
-                    .attr("type", "file")
-                    .attr("accept", ALLOWED_MIME_TYPES)
-                    .attr("multiple", "")
-                    .on("change", ({ files }) => Message.SelectedCaptureFiles({ files })),
-                ]),
-            ]),
-          card(h, [
-            cardTitle(h, tLocal(ctx.locale, "captureQueue")),
-            model.captureJobs.length === 0
-              ? h.p.class(ui.muted).children([tLocal(ctx.locale, "captureEmpty")])
-              : h.div.class(ui.stack).children(
-                  Arr.map(model.captureJobs, (job) =>
-                    h.div
-                      .attr("data-slot", "spread")
-                      .class(ui.spread)
-                      .children([
-                        h.div
-                          .class(ui.stack)
-                          .style({ "--kb-gap": "2px" })
-                          .children([
-                            h.span.class(ui.mono).children([job.fileName]),
-                            h.span
-                              .class(cn(ui.small, ui.muted))
-                              .children([formatBytes(job.fileSize)]),
-                            ...(job.error !== null
-                              ? [h.span.class(ui.fieldError).children([job.error])]
-                              : []),
-                          ]),
-                        h.div.class(ui.row).children([
-                          badge(
-                            h,
-                            job.status === "done"
-                              ? enumLabel(tr, "captureJob", "done")
-                              : job.status === "failed"
-                                ? enumLabel(tr, "captureJob", "failed")
-                                : enumLabel(tr, "captureJob", "uploading"),
-                            job.status === "done"
-                              ? "paid"
-                              : job.status === "failed"
-                                ? "error"
-                                : "proforma",
-                          ),
-                          ...(job.expenseId !== null
-                            ? [
-                                linkButton(h, {
-                                  label: tr.t("expenses.capture.openJob"),
-                                  href: href({
-                                    _tag: "Expense",
-                                    ws: route.ws,
-                                    id: ExpenseId.make(job.expenseId),
-                                    mode: "edit",
-                                  }),
-                                  small: true,
-                                }),
-                              ]
-                            : []),
-                        ]),
-                      ]),
-                  ),
-                ),
-          ]),
-        ]),
-    ]);
+    return (
+      <Page>
+        <PageHeader
+          title={tr.t("expenses.capture.title")}
+          subtitle={tLocal(ctx.locale, "captureSubtitle")}
+          eyebrow={
+            <LinkButton
+              label={tLocal(ctx.locale, "backToList")}
+              href={href({ _tag: "Expenses", ws: route.ws, query: {} })}
+              variant="ghost"
+              small={true}
+            />
+          }
+        />
+        <div class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]">
+          <div
+            data-slot="capture-stage"
+            class={cn(
+              "flex min-h-[280px] flex-col items-center justify-center gap-3 rounded-panel border border-dashed px-5 py-7 text-center transition-[background-color,border-color] duration-150 ease-out",
+              model.dragActive
+                ? "border-primary bg-primary-container text-on-primary-container"
+                : "border-outline bg-surface-container-low",
+            )}
+            use={(element) =>
+              element
+                .on("dragenter", Message.DraggedEnter(), { preventDefault: true })
+                .on("dragleave", Message.DraggedLeave())
+                .on("drop", ({ files }) => Message.SelectedCaptureFiles({ files }), {
+                  preventDefault: true,
+                })
+            }
+          >
+            <Icon name="upload" size={28} />
+            <strong>{tLocal(ctx.locale, "dropTitle")}</strong>
+            <p class={cn(ui.small, ui.muted)}>{tr.t("expenses.capture.edgeHint")}</p>
+            <label class={cn(buttonVariants({ variant: "primary" }), "relative overflow-hidden")}>
+              {tr.t("expenses.capture.files")}
+              <input
+                class="absolute inset-0 cursor-pointer opacity-0"
+                type="file"
+                {...{ accept: ALLOWED_MIME_TYPES }}
+                {...{ multiple: "" }}
+                onChange={({ files }) => Message.SelectedCaptureFiles({ files })}
+              />
+            </label>
+          </div>
+          <Card>
+            <CardTitle title={tLocal(ctx.locale, "captureQueue")} />
+            {model.captureJobs.length === 0 ? (
+              <p class={ui.muted}>{tLocal(ctx.locale, "captureEmpty")}</p>
+            ) : (
+              <div class={ui.stack}>
+                {Arr.map(model.captureJobs, (job) => (
+                  <div data-slot="spread" class={ui.spread}>
+                    <div class={ui.stack} style={{ "--kb-gap": "2px" }}>
+                      <span class={ui.mono}>{job.fileName}</span>
+                      <span class={cn(ui.small, ui.muted)}>{formatBytes(job.fileSize)}</span>
+                      {job.error !== null ? [<span class={ui.fieldError}>{job.error}</span>] : []}
+                    </div>
+                    <div class={ui.row}>
+                      <Badge
+                        label={
+                          job.status === "done"
+                            ? enumLabel(tr, "captureJob", "done")
+                            : job.status === "failed"
+                              ? enumLabel(tr, "captureJob", "failed")
+                              : enumLabel(tr, "captureJob", "uploading")
+                        }
+                        tone={
+                          job.status === "done"
+                            ? "paid"
+                            : job.status === "failed"
+                              ? "error"
+                              : "proforma"
+                        }
+                      />
+                      {job.expenseId !== null
+                        ? [
+                            <LinkButton
+                              label={tr.t("expenses.capture.openJob")}
+                              href={href({
+                                _tag: "Expense",
+                                ws: route.ws,
+                                id: ExpenseId.make(job.expenseId),
+                                mode: "edit",
+                              })}
+                              small={true}
+                            />,
+                          ]
+                        : []}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        </div>
+      </Page>
+    );
   }
 
   // --- Screen 14: Expense Editor / Detail ---
   const loadedExpense = Remote.dataOf(model.detail);
 
   if (route.id !== "new" && (model.detail._tag === "Loading" || model.detail._tag === "Idle")) {
-    return page(h, [
-      pageHeader(h, { title: tr.t("expenses.editor.title") }),
-      card(h, [skeleton(h, "45%", "1.4rem"), skeleton(h, "100%", "14rem")]),
-    ]);
+    return (
+      <Page>
+        <PageHeader title={tr.t("expenses.editor.title")} />
+        <Card>
+          <Skeleton width="45%" height="1.4rem" />
+          <Skeleton width="100%" height="14rem" />
+        </Card>
+      </Page>
+    );
   }
 
   if (route.id !== "new" && model.detail._tag === "Failed") {
-    return page(h, [
-      pageHeader(h, { title: tr.t("expenses.editor.title") }),
-      banner(h, {
-        text: textOf(tr, model.detail.failure.text),
-        tone: "error",
-        action: button(h, {
-          label: tr.t("common.action.retry"),
-          small: true,
-          onClick: Message.ClickedRetryDetail(),
-        }),
-      }),
-    ]);
+    return (
+      <Page>
+        <PageHeader title={tr.t("expenses.editor.title")} />
+        <Banner
+          text={textOf(tr, model.detail.failure.text)}
+          tone="error"
+          action={
+            <Button
+              label={tr.t("common.action.retry")}
+              small={true}
+              onClick={Message.ClickedRetryDetail()}
+            />
+          }
+        />
+      </Page>
+    );
   }
 
   // Editor mode
@@ -2207,144 +2212,139 @@ export const view: {
         ? href({ _tag: "Expenses", ws: route.ws, query: {} })
         : href({ _tag: "Expense", ws: route.ws, id: route.id, mode: "view" });
 
-    return page(h, [
-      pageHeader(h, {
-        title:
-          route.id === "new"
-            ? tr.t("expenses.list.new")
-            : ed.supplierName === ""
-              ? tr.t("expenses.editor.title")
-              : ed.supplierName,
-        eyebrow: linkButton(h, {
-          label: tLocal(ctx.locale, "backToList"),
-          href: href({ _tag: "Expenses", ws: route.ws, query: {} }),
-          variant: "ghost",
-          small: true,
-        }),
-        actions: [
-          linkButton(h, { label: tr.t("common.action.cancel"), href: cancelHref }),
-          button(h, {
-            label: tr.t("common.action.save"),
-            variant: "primary",
-            busy: ed.saving,
-            onClick: Message.SubmittedEditor(),
-          }),
-        ],
-      }),
-      h.div
-        .attr("data-slot", "expense-split")
-        .class(
-          "grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(280px,0.95fr)_minmax(0,1.35fr)]",
-        )
-        .children([
-          renderAttachmentViewer(h, ctx, model, loadedExpense, writable),
-          h.form
-            .class(ui.stack)
-            .on("submit", Message.SubmittedEditor(), { preventDefault: true })
-            .children([
-              ...(ed.error !== null ? [banner(h, { text: ed.error, tone: "error" })] : []),
-              ...(ed.aresError !== null ? [banner(h, { text: ed.aresError, tone: "error" })] : []),
-              card(h, [
-                cardTitle(h, tr.t("expenses.editor.supplier")),
-                h.div
-                  .attr("data-slot", "form-grid")
-                  .class(ui.formGrid)
-                  .children([
-                    h.div.class("flex items-end gap-2 [&>[data-slot=field]]:flex-1").children([
-                      textField(h, {
-                        id: "exp-supplier-ico",
-                        label: tLocal(ctx.locale, "supplierIco"),
-                        value: ed.supplierIco,
-                        mono: true,
-                        placeholder: "27082440",
-                        onInput: (value) =>
-                          Message.ChangedEditorField({ field: "supplierIco", value }),
-                      }),
-                      button(h, {
-                        label: tLocal(ctx.locale, "aresLookup"),
-                        busy: ed.aresBusy,
-                        small: true,
-                        onClick: Message.ClickedAresLookup(),
-                      }),
-                    ]),
-                    textField(h, {
-                      id: "exp-doc-number",
-                      label: tr.t("expenses.editor.number"),
-                      value: ed.supplierDocumentNumber,
-                      mono: true,
-                      onInput: (value) =>
-                        Message.ChangedEditorField({ field: "supplierDocumentNumber", value }),
-                    }),
-                    textField(h, {
-                      id: "exp-supplier-name",
-                      label: tLocal(ctx.locale, "supplierName"),
-                      value: ed.supplierName,
-                      onInput: (value) =>
-                        Message.ChangedEditorField({ field: "supplierName", value }),
-                    }),
-                    textField(h, {
-                      id: "exp-supplier-dic",
-                      label: tLocal(ctx.locale, "supplierDic"),
-                      value: ed.supplierDic,
-                      mono: true,
-                      onInput: (value) =>
-                        Message.ChangedEditorField({ field: "supplierDic", value }),
-                    }),
-                  ]),
-              ]),
-              card(h, [
-                cardTitle(h, tr.t("expenses.editor.title")),
-                h.div
-                  .attr("data-slot", "form-grid")
-                  .class(ui.formGrid3)
-                  .children([
-                    textField(h, {
-                      id: "exp-issued-on",
-                      label: tr.t("expenses.editor.issueDate"),
-                      type: "date",
-                      value: ed.issuedOn,
-                      onInput: (value) => Message.ChangedEditorField({ field: "issuedOn", value }),
-                    }),
-                    textField(h, {
-                      id: "exp-duzp",
-                      label: tr.t("expenses.editor.taxableSupplyDate"),
-                      type: "date",
-                      value: ed.taxableSupplyOn,
-                      onInput: (value) =>
-                        Message.ChangedEditorField({ field: "taxableSupplyOn", value }),
-                    }),
-                    textField(h, {
-                      id: "exp-due-on",
-                      label: tr.t("expenses.editor.dueDate"),
-                      type: "date",
-                      value: ed.dueOn,
-                      onInput: (value) => Message.ChangedEditorField({ field: "dueOn", value }),
-                    }),
-                  ]),
-                h.div
-                  .attr("data-slot", "form-grid")
-                  .class(ui.formGrid)
-                  .children([
-                    textField(h, {
-                      id: "exp-total",
-                      label: tr.t("expenses.editor.gross"),
-                      value: ed.total,
-                      mono: true,
-                      onInput: (value) => Message.ChangedEditorField({ field: "total", value }),
-                    }),
-                    selectField(h, {
-                      id: "exp-currency",
-                      label: tr.t("common.field.currency"),
-                      value: ed.currency,
-                      options: Arr.map(CURRENCIES, (c) => ({ value: c, label: c })),
-                      onChange: (value) => Message.ChangedEditorField({ field: "currency", value }),
-                    }),
-                  ]),
-                ...(ed.currency !== "CZK"
-                  ? [
-                      banner(h, {
-                        tone: "info",
-                        text: ed.fxBusy
+    return (
+      <Page>
+        <PageHeader
+          title={
+            route.id === "new"
+              ? tr.t("expenses.list.new")
+              : ed.supplierName === ""
+                ? tr.t("expenses.editor.title")
+                : ed.supplierName
+          }
+          eyebrow={
+            <LinkButton
+              label={tLocal(ctx.locale, "backToList")}
+              href={href({ _tag: "Expenses", ws: route.ws, query: {} })}
+              variant="ghost"
+              small={true}
+            />
+          }
+          actions={[
+            <LinkButton label={tr.t("common.action.cancel")} href={cancelHref} />,
+            <Button
+              label={tr.t("common.action.save")}
+              variant="primary"
+              busy={ed.saving}
+              onClick={Message.SubmittedEditor()}
+            />,
+          ]}
+        />
+        <div
+          data-slot="expense-split"
+          class="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(280px,0.95fr)_minmax(0,1.35fr)]"
+        >
+          {renderAttachmentViewer(h, ctx, model, loadedExpense, writable)}
+          <form
+            class={ui.stack}
+            use={(element) =>
+              element.on("submit", Message.SubmittedEditor(), { preventDefault: true })
+            }
+          >
+            {ed.error !== null ? [<Banner text={ed.error} tone="error" />] : []}
+            {ed.aresError !== null ? [<Banner text={ed.aresError} tone="error" />] : []}
+            <Card>
+              <CardTitle title={tr.t("expenses.editor.supplier")} />
+              <div data-slot="form-grid" class={ui.formGrid}>
+                <div class={"flex items-end gap-2 [&>[data-slot=field]]:flex-1"}>
+                  <TextField
+                    id="exp-supplier-ico"
+                    label={tLocal(ctx.locale, "supplierIco")}
+                    value={ed.supplierIco}
+                    mono={true}
+                    placeholder="27082440"
+                    onInput={(value) => Message.ChangedEditorField({ field: "supplierIco", value })}
+                  />
+                  <Button
+                    label={tLocal(ctx.locale, "aresLookup")}
+                    busy={ed.aresBusy}
+                    small={true}
+                    onClick={Message.ClickedAresLookup()}
+                  />
+                </div>
+                <TextField
+                  id="exp-doc-number"
+                  label={tr.t("expenses.editor.number")}
+                  value={ed.supplierDocumentNumber}
+                  mono={true}
+                  onInput={(value) =>
+                    Message.ChangedEditorField({ field: "supplierDocumentNumber", value })
+                  }
+                />
+                <TextField
+                  id="exp-supplier-name"
+                  label={tLocal(ctx.locale, "supplierName")}
+                  value={ed.supplierName}
+                  onInput={(value) => Message.ChangedEditorField({ field: "supplierName", value })}
+                />
+                <TextField
+                  id="exp-supplier-dic"
+                  label={tLocal(ctx.locale, "supplierDic")}
+                  value={ed.supplierDic}
+                  mono={true}
+                  onInput={(value) => Message.ChangedEditorField({ field: "supplierDic", value })}
+                />
+              </div>
+            </Card>
+            <Card>
+              <CardTitle title={tr.t("expenses.editor.title")} />
+              <div data-slot="form-grid" class={ui.formGrid3}>
+                <TextField
+                  id="exp-issued-on"
+                  label={tr.t("expenses.editor.issueDate")}
+                  type="date"
+                  value={ed.issuedOn}
+                  onInput={(value) => Message.ChangedEditorField({ field: "issuedOn", value })}
+                />
+                <TextField
+                  id="exp-duzp"
+                  label={tr.t("expenses.editor.taxableSupplyDate")}
+                  type="date"
+                  value={ed.taxableSupplyOn}
+                  onInput={(value) =>
+                    Message.ChangedEditorField({ field: "taxableSupplyOn", value })
+                  }
+                />
+                <TextField
+                  id="exp-due-on"
+                  label={tr.t("expenses.editor.dueDate")}
+                  type="date"
+                  value={ed.dueOn}
+                  onInput={(value) => Message.ChangedEditorField({ field: "dueOn", value })}
+                />
+              </div>
+              <div data-slot="form-grid" class={ui.formGrid}>
+                <TextField
+                  id="exp-total"
+                  label={tr.t("expenses.editor.gross")}
+                  value={ed.total}
+                  mono={true}
+                  onInput={(value) => Message.ChangedEditorField({ field: "total", value })}
+                />
+                <SelectField
+                  id="exp-currency"
+                  label={tr.t("common.field.currency")}
+                  value={ed.currency}
+                  options={Arr.map(CURRENCIES, (c) => ({ value: c, label: c }))}
+                  onChange={(value) => Message.ChangedEditorField({ field: "currency", value })}
+                />
+              </div>
+              {ed.currency !== "CZK"
+                ? [
+                    <Banner
+                      tone="info"
+                      text={
+                        ed.fxBusy
                           ? tLocal(ctx.locale, "fxLoading")
                           : ed.fxRate !== ""
                             ? tLocal(ctx.locale, "fxFixingNote", {
@@ -2353,513 +2353,507 @@ export const view: {
                                 currency: ed.currency,
                                 rate: ed.fxRate,
                               })
-                            : tLocal(ctx.locale, "fxRateLabel", { currency: ed.currency }),
-                      }),
+                            : tLocal(ctx.locale, "fxRateLabel", { currency: ed.currency })
+                      }
+                    />,
+                  ]
+                : []}
+              <div class={ui.stack}>
+                <div data-slot="spread" class={ui.spread}>
+                  <h3>{tr.t("expenses.editor.vatBreakdown")}</h3>
+                  <Button
+                    label={tr.t("expenses.editor.addVatRow")}
+                    small={true}
+                    icon={<Icon name="plus" size={14} />}
+                    onClick={Message.AddedVatRow()}
+                  />
+                </div>
+                <div class="flex flex-col gap-2">
+                  {Arr.map(ed.vatLines, (row, idx) => (
+                    <div class="grid grid-cols-1 items-end gap-2 sm:grid-cols-[minmax(140px,1.3fr)_minmax(90px,1fr)_minmax(90px,1fr)_auto]">
+                      <SelectField
+                        id={`exp-vat-tr-${idx}`}
+                        label={tr.t("common.field.vatRate")}
+                        value={row.treatment}
+                        options={Arr.map(VAT_TREATMENTS, (v) => ({
+                          value: v,
+                          label: enumLabel(tr, "vatTreatment", v),
+                        }))}
+                        onChange={(value) =>
+                          Message.ChangedVatRow({ index: idx, field: "treatment", value })
+                        }
+                      />
+                      <TextField
+                        id={`exp-vat-base-${idx}`}
+                        label={tr.t("expenses.editor.base")}
+                        value={row.base}
+                        mono={true}
+                        onInput={(value) =>
+                          Message.ChangedVatRow({ index: idx, field: "base", value })
+                        }
+                      />
+                      <TextField
+                        id={`exp-vat-tax-${idx}`}
+                        label={tr.t("expenses.editor.vat")}
+                        value={row.vat}
+                        mono={true}
+                        onInput={(value) =>
+                          Message.ChangedVatRow({ index: idx, field: "vat", value })
+                        }
+                      />
+                      <Button
+                        label={tr.t("common.action.remove")}
+                        variant="ghost"
+                        small={true}
+                        onClick={Message.RemovedVatRow({ index: idx })}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div data-slot="form-grid" class={ui.formGrid}>
+                <div data-slot="field" class={ui.field}>
+                  <span class={ui.fieldLabel}>{tLocal(ctx.locale, "deductibility")}</span>
+                  <Segmented
+                    label={tLocal(ctx.locale, "deductibility")}
+                    selected={ed.deductibilityMode}
+                    items={[
+                      { id: "full", label: tLocal(ctx.locale, "dedFull") },
+                      { id: "partial", label: tLocal(ctx.locale, "dedPartial") },
+                      { id: "none", label: tLocal(ctx.locale, "dedNone") },
+                    ]}
+                    onSelect={(id) =>
+                      Message.ChangedDeductibilityMode({
+                        mode: id,
+                      })
+                    }
+                  />
+                </div>
+                {ed.deductibilityMode === "partial"
+                  ? [
+                      <TextField
+                        id="exp-ded-pct"
+                        label={tLocal(ctx.locale, "dedPercent")}
+                        type="number"
+                        value={ed.deductibilityPercent}
+                        mono={true}
+                        onInput={(value) =>
+                          Message.ChangedEditorField({ field: "deductibilityPercent", value })
+                        }
+                      />,
                     ]
-                  : []),
-                h.div.class(ui.stack).children([
-                  h.div
-                    .attr("data-slot", "spread")
-                    .class(ui.spread)
-                    .children([
-                      h.h3.children([tr.t("expenses.editor.vatBreakdown")]),
-                      button(h, {
-                        label: tr.t("expenses.editor.addVatRow"),
-                        small: true,
-                        icon: icon(h, "plus", 14),
-                        onClick: Message.AddedVatRow(),
-                      }),
-                    ]),
-                  h.div.class("flex flex-col gap-2").children(
-                    Arr.map(ed.vatLines, (row, idx) =>
-                      h.div
-                        .class(
-                          "grid grid-cols-1 items-end gap-2 sm:grid-cols-[minmax(140px,1.3fr)_minmax(90px,1fr)_minmax(90px,1fr)_auto]",
-                        )
-                        .children([
-                          selectField(h, {
-                            id: `exp-vat-tr-${idx}`,
-                            label: tr.t("common.field.vatRate"),
-                            value: row.treatment,
-                            options: Arr.map(VAT_TREATMENTS, (v) => ({
-                              value: v,
-                              label: enumLabel(tr, "vatTreatment", v),
-                            })),
-                            onChange: (value) =>
-                              Message.ChangedVatRow({ index: idx, field: "treatment", value }),
-                          }),
-                          textField(h, {
-                            id: `exp-vat-base-${idx}`,
-                            label: tr.t("expenses.editor.base"),
-                            value: row.base,
-                            mono: true,
-                            onInput: (value) =>
-                              Message.ChangedVatRow({ index: idx, field: "base", value }),
-                          }),
-                          textField(h, {
-                            id: `exp-vat-tax-${idx}`,
-                            label: tr.t("expenses.editor.vat"),
-                            value: row.vat,
-                            mono: true,
-                            onInput: (value) =>
-                              Message.ChangedVatRow({ index: idx, field: "vat", value }),
-                          }),
-                          button(h, {
-                            label: tr.t("common.action.remove"),
-                            variant: "ghost",
-                            small: true,
-                            onClick: Message.RemovedVatRow({ index: idx }),
-                          }),
-                        ]),
-                    ),
-                  ),
-                ]),
-                h.div
-                  .attr("data-slot", "form-grid")
-                  .class(ui.formGrid)
-                  .children([
-                    h.div
-                      .attr("data-slot", "field")
-                      .class(ui.field)
-                      .children([
-                        h.span.class(ui.fieldLabel).children([tLocal(ctx.locale, "deductibility")]),
-                        segmented(h, {
-                          label: tLocal(ctx.locale, "deductibility"),
-                          selected: ed.deductibilityMode,
-                          items: [
-                            { id: "full", label: tLocal(ctx.locale, "dedFull") },
-                            { id: "partial", label: tLocal(ctx.locale, "dedPartial") },
-                            { id: "none", label: tLocal(ctx.locale, "dedNone") },
-                          ],
-                          onSelect: (id) =>
-                            Message.ChangedDeductibilityMode({
-                              mode: id,
-                            }),
-                        }),
-                      ]),
-                    ...(ed.deductibilityMode === "partial"
-                      ? [
-                          textField(h, {
-                            id: "exp-ded-pct",
-                            label: tLocal(ctx.locale, "dedPercent"),
-                            type: "number",
-                            value: ed.deductibilityPercent,
-                            mono: true,
-                            onInput: (value) =>
-                              Message.ChangedEditorField({ field: "deductibilityPercent", value }),
-                          }),
-                        ]
-                      : []),
-                  ]),
-                h.div
-                  .class(
-                    "flex flex-wrap justify-between gap-4 rounded-control border border-outline-variant bg-surface-container-low px-3.5 py-3",
-                  )
-                  .children([
-                    h.div
-                      .class("flex flex-col gap-0.5")
-                      .children([
-                        h.span
-                          .class("text-[0.75rem] text-on-surface-variant")
-                          .children([tr.t("expenses.editor.base")]),
-                        h.span
-                          .class("font-semibold kb-num")
-                          .children([
-                            moneyText(
+                  : []}
+              </div>
+              <div class="flex flex-wrap justify-between gap-4 rounded-control border border-outline-variant bg-surface-container-low px-3.5 py-3">
+                <div class="flex flex-col gap-0.5">
+                  <span class="text-[0.75rem] text-on-surface-variant">
+                    {tr.t("expenses.editor.base")}
+                  </span>
+                  <span class="font-semibold kb-num">
+                    {moneyText(ctx.locale, formatDecimalFixed(preview.sumBase, 2), ed.currency)}
+                  </span>
+                </div>
+                <div class="flex flex-col gap-0.5">
+                  <span class="text-[0.75rem] text-on-surface-variant">
+                    {tLocal(ctx.locale, "deductibleVat")}
+                  </span>
+                  <span class="font-semibold kb-num">
+                    {moneyText(
+                      ctx.locale,
+                      formatDecimalFixed(preview.deductibleVat, 2),
+                      ed.currency,
+                    )}
+                  </span>
+                </div>
+                {preview.totalCzk !== null && ed.currency !== "CZK"
+                  ? [
+                      <div class="flex flex-col gap-0.5">
+                        <span class="text-[0.75rem] text-on-surface-variant">{"CZK"}</span>
+                        <span class="font-semibold kb-num">
+                          {tr.t("expenses.editor.czkEquivalent", {
+                            amount: moneyText(
                               ctx.locale,
-                              formatDecimalFixed(preview.sumBase, 2),
-                              ed.currency,
+                              formatDecimalFixed(preview.totalCzk, 2),
+                              "CZK",
                             ),
-                          ]),
-                      ]),
-                    h.div
-                      .class("flex flex-col gap-0.5")
-                      .children([
-                        h.span
-                          .class("text-[0.75rem] text-on-surface-variant")
-                          .children([tLocal(ctx.locale, "deductibleVat")]),
-                        h.span
-                          .class("font-semibold kb-num")
-                          .children([
-                            moneyText(
-                              ctx.locale,
-                              formatDecimalFixed(preview.deductibleVat, 2),
-                              ed.currency,
-                            ),
-                          ]),
-                      ]),
-                    ...(preview.totalCzk !== null && ed.currency !== "CZK"
-                      ? [
-                          h.div.class("flex flex-col gap-0.5").children([
-                            h.span
-                              .class("text-[0.75rem] text-on-surface-variant")
-                              .children(["CZK"]),
-                            h.span.class("font-semibold kb-num").children([
-                              tr.t("expenses.editor.czkEquivalent", {
-                                amount: moneyText(
-                                  ctx.locale,
-                                  formatDecimalFixed(preview.totalCzk, 2),
-                                  "CZK",
-                                ),
-                              }),
-                            ]),
-                          ]),
-                        ]
-                      : []),
-                    ...(preview.difference !== null && Math.abs(preview.difference) > 0.001
-                      ? [
-                          badge(
-                            h,
-                            tr.t("expenses.editor.difference", {
-                              amount: moneyText(
-                                ctx.locale,
-                                formatDecimalFixed(preview.difference, 2),
-                                ed.currency,
-                              ),
-                            }),
-                            "error",
+                          })}
+                        </span>
+                      </div>,
+                    ]
+                  : []}
+                {preview.difference !== null && Math.abs(preview.difference) > 0.001
+                  ? [
+                      <Badge
+                        label={tr.t("expenses.editor.difference", {
+                          amount: moneyText(
+                            ctx.locale,
+                            formatDecimalFixed(preview.difference, 2),
+                            ed.currency,
                           ),
-                        ]
-                      : []),
-                  ]),
-                h.div
-                  .attr("data-slot", "form-grid")
-                  .class(ui.formGrid)
-                  .children([
-                    textField(h, {
-                      id: "exp-category",
-                      label: tr.t("common.field.category"),
-                      value: ed.category,
-                      onInput: (value) => Message.ChangedEditorField({ field: "category", value }),
-                    }),
-                    textField(h, {
-                      id: "exp-tags",
-                      label: tr.t("common.field.tags"),
-                      value: ed.tagsText,
-                      hint: tr.t("expenses.editor.tagsHint"),
-                      onInput: (value) => Message.ChangedEditorField({ field: "tagsText", value }),
-                    }),
-                  ]),
-                textArea(h, {
-                  id: "exp-note",
-                  label: tr.t("common.field.note"),
-                  value: ed.note,
-                  onInput: (value) => Message.ChangedEditorField({ field: "note", value }),
-                }),
-                h.div
-                  .attr("data-slot", "spread")
-                  .class(ui.spread)
-                  .children([
-                    segmented(h, {
-                      label: tr.t("common.field.status"),
-                      selected: ed.status,
-                      items: [
-                        { id: "complete", label: tLocal(ctx.locale, "statusComplete") },
-                        { id: "incomplete", label: tLocal(ctx.locale, "statusIncomplete") },
-                      ],
-                      onSelect: (id) => Message.ChangedExpenseStatus({ status: id }),
-                    }),
-                    button(h, {
-                      label: tr.t("common.action.save"),
-                      variant: "primary",
-                      type: "submit",
-                      busy: ed.saving,
-                    }),
-                  ]),
-              ]),
-            ]),
-        ]),
-    ]);
+                        })}
+                        tone="error"
+                      />,
+                    ]
+                  : []}
+              </div>
+              <div data-slot="form-grid" class={ui.formGrid}>
+                <TextField
+                  id="exp-category"
+                  label={tr.t("common.field.category")}
+                  value={ed.category}
+                  onInput={(value) => Message.ChangedEditorField({ field: "category", value })}
+                />
+                <TextField
+                  id="exp-tags"
+                  label={tr.t("common.field.tags")}
+                  value={ed.tagsText}
+                  hint={tr.t("expenses.editor.tagsHint")}
+                  onInput={(value) => Message.ChangedEditorField({ field: "tagsText", value })}
+                />
+              </div>
+              <TextArea
+                id="exp-note"
+                label={tr.t("common.field.note")}
+                value={ed.note}
+                onInput={(value) => Message.ChangedEditorField({ field: "note", value })}
+              />
+              <div data-slot="spread" class={ui.spread}>
+                <Segmented
+                  label={tr.t("common.field.status")}
+                  selected={ed.status}
+                  items={[
+                    { id: "complete", label: tLocal(ctx.locale, "statusComplete") },
+                    { id: "incomplete", label: tLocal(ctx.locale, "statusIncomplete") },
+                  ]}
+                  onSelect={(id) => Message.ChangedExpenseStatus({ status: id })}
+                />
+                <Button
+                  label={tr.t("common.action.save")}
+                  variant="primary"
+                  type="submit"
+                  busy={ed.saving}
+                />
+              </div>
+            </Card>
+          </form>
+        </div>
+      </Page>
+    );
   }
 
   // Detail (read-only / accountant view)
   if (loadedExpense === undefined)
-    return page(h, [pageHeader(h, { title: tr.t("expenses.editor.title") })]);
+    return (
+      <Page>
+        <PageHeader title={tr.t("expenses.editor.title")} />
+      </Page>
+    );
   const payments = Remote.dataOf(model.payments) ?? [];
 
-  return page(h, [
-    pageHeader(h, {
-      title:
-        loadedExpense.supplier?.name ??
-        loadedExpense.supplierDocumentNumber ??
-        tr.t("expenses.editor.title"),
-      eyebrow: linkButton(h, {
-        label: tLocal(ctx.locale, "backToList"),
-        href: href({ _tag: "Expenses", ws: route.ws, query: {} }),
-        variant: "ghost",
-        small: true,
-      }),
-      actions: writable
-        ? [
-            ...(loadedExpense.status === "complete" && loadedExpense.payment.settlement !== "paid"
-              ? [
-                  button(h, {
-                    label: tr.t("expenses.detail.markPaid"),
-                    variant: "primary",
-                    onClick: Message.OpenedPaymentDialog({ presetFull: true }),
-                  }),
-                ]
-              : []),
-            linkButton(h, {
-              label: tr.t("common.action.edit"),
-              href: href({
-                _tag: "Expense",
-                ws: route.ws,
-                id: ExpenseId.make(loadedExpense.id),
-                mode: "edit",
-              }),
-            }),
-            button(h, {
-              label: tr.t("common.action.delete"),
-              variant: "danger",
-              onClick: Message.RequestedRemove(),
-            }),
-          ]
-        : [badge(h, tLocal(ctx.locale, "readOnlyBadge"), "outline")],
-    }),
-    h.div
-      .class(ui.row)
-      .children([
-        badge(
-          h,
-          enumLabel(tr, "expenseStatus", loadedExpense.status),
-          loadedExpense.status === "complete" ? "paid" : "proforma",
-        ),
-        badge(
-          h,
-          enumLabel(tr, "settlement", loadedExpense.payment.settlement),
-          settlementTone(loadedExpense.payment.settlement),
-        ),
-      ]),
-    h.div
-      .attr("data-slot", "expense-split")
-      .class(
-        "grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(280px,0.95fr)_minmax(0,1.35fr)]",
-      )
-      .children([
-        renderAttachmentViewer(h, ctx, model, loadedExpense, writable),
-        h.div.class(ui.stack).children([
-          card(h, [
-            cardTitle(h, tr.t("expenses.editor.title")),
-            dl(h, [
-              [tr.t("expenses.editor.supplier"), loadedExpense.supplier?.name ?? "—"],
-              [
-                tr.t("common.field.ico"),
-                loadedExpense.supplier?.ico !== null && loadedExpense.supplier?.ico !== undefined
-                  ? mono(h, loadedExpense.supplier.ico)
-                  : "—",
-              ],
-              [
-                tr.t("expenses.editor.number"),
-                loadedExpense.supplierDocumentNumber !== null
-                  ? mono(h, loadedExpense.supplierDocumentNumber)
-                  : "—",
-              ],
-              [tr.t("expenses.editor.issueDate"), dateText(ctx.locale, loadedExpense.issuedOn)],
-              [
-                tr.t("expenses.editor.taxableSupplyDate"),
-                dateText(ctx.locale, loadedExpense.taxableSupplyOn),
-              ],
-              [tr.t("expenses.editor.dueDate"), dateText(ctx.locale, loadedExpense.dueOn)],
-              [
-                tr.t("expenses.editor.gross"),
-                loadedExpense.total !== null && loadedExpense.currency !== null
-                  ? h.strong.children([
-                      moneyText(ctx.locale, loadedExpense.total, loadedExpense.currency),
-                    ])
-                  : "—",
-              ],
-              ...(loadedExpense.totalCzk !== null && loadedExpense.currency !== "CZK"
-                ? [["CZK", moneyText(ctx.locale, loadedExpense.totalCzk, "CZK")] as const]
-                : []),
-              [
-                tLocal(ctx.locale, "deductibleVat"),
-                loadedExpense.deductibleVat !== null
-                  ? moneyText(
-                      ctx.locale,
-                      loadedExpense.deductibleVat.amount,
-                      loadedExpense.deductibleVat.currency,
-                    )
-                  : "—",
-              ],
-              [tr.t("common.field.category"), loadedExpense.category ?? "—"],
-              [
-                tr.t("common.field.tags"),
-                loadedExpense.tags.length > 0 ? Arr.join(loadedExpense.tags, ", ") : "—",
-              ],
-              [tr.t("common.field.note"), loadedExpense.note ?? "—"],
-            ]),
-          ]),
-          card(h, [
-            cardTitle(
-              h,
-              tLocal(ctx.locale, "paymentsTitle"),
-              writable && loadedExpense.status === "complete"
-                ? [
-                    button(h, {
-                      label: tr.t("expenses.detail.partialPayment"),
-                      small: true,
-                      onClick: Message.OpenedPaymentDialog({ presetFull: false }),
-                    }),
-                  ]
-                : [],
-            ),
-            payments.length === 0
-              ? h.p.class(ui.muted).children([tLocal(ctx.locale, "paymentsEmpty")])
-              : table(h, {
-                  caption: tLocal(ctx.locale, "paymentsTitle"),
-                  rows: payments,
-                  rowKey: (p) => p.id,
-                  columns: [
-                    {
-                      header: tLocal(ctx.locale, "paidOn"),
-                      cell: (p) => dateText(ctx.locale, p.paidOn),
-                    },
-                    {
-                      header: tLocal(ctx.locale, "method"),
-                      cell: (p) => enumLabel(tr, "paymentMethod", p.method),
-                    },
-                    {
-                      header: tr.t("common.field.amount"),
-                      align: "end",
-                      numeric: true,
-                      cell: (p) => moneyText(ctx.locale, p.amount.amount, p.amount.currency),
-                    },
-                    {
-                      header: "",
-                      align: "end",
-                      cell: (p) =>
-                        writable
-                          ? button(h, {
-                              label: tr.t("common.action.remove"),
-                              variant: "ghost",
-                              small: true,
-                              onClick: Message.RequestedRemovePayment({ id: p.id }),
-                            })
-                          : h.text(""),
-                    },
-                  ],
-                }),
-          ]),
-        ]),
-      ]),
-    model.confirmDetachId !== null
-      ? dialog(h, {
-          id: "expense-detach-dialog",
-          title: tr.t("expenses.attachmentViewer.detachTitle"),
-          onClose: Message.CancelledDetach(),
-          alert: true,
-          body: [h.p.children([tr.t("expenses.attachmentViewer.detach")])],
-          actions: [
-            button(h, { label: tr.t("common.action.cancel"), onClick: Message.CancelledDetach() }),
-            button(h, {
-              label: tr.t("common.action.remove"),
-              variant: "danger",
-              busy: model.detaching,
-              onClick: Message.ConfirmedDetach(),
-            }),
-          ],
-        })
-      : h.text(""),
-    model.confirmRemove
-      ? dialog(h, {
-          id: "expense-remove-dialog",
-          title: tr.t("expenses.detail.removeTitle"),
-          onClose: Message.CancelledRemove(),
-          alert: true,
-          body: [h.p.children([tr.t("expenses.detail.removeBody")])],
-          actions: [
-            button(h, { label: tr.t("common.action.cancel"), onClick: Message.CancelledRemove() }),
-            button(h, {
-              label: tr.t("common.action.delete"),
-              variant: "danger",
-              busy: model.removing,
-              onClick: Message.ConfirmedRemove(),
-            }),
-          ],
-        })
-      : h.text(""),
-    model.paymentDialog !== null
-      ? dialog(h, {
-          id: "expense-payment-dialog",
-          title: tLocal(ctx.locale, "recordPaymentTitle"),
-          onClose: Message.ClosedPaymentDialog(),
-          body: [
+  return (
+    <Page>
+      <PageHeader
+        title={
+          loadedExpense.supplier?.name ??
+          loadedExpense.supplierDocumentNumber ??
+          tr.t("expenses.editor.title")
+        }
+        eyebrow={
+          <LinkButton
+            label={tLocal(ctx.locale, "backToList")}
+            href={href({ _tag: "Expenses", ws: route.ws, query: {} })}
+            variant="ghost"
+            small={true}
+          />
+        }
+        actions={
+          writable
+            ? [
+                ...(loadedExpense.status === "complete" &&
+                loadedExpense.payment.settlement !== "paid"
+                  ? [
+                      <Button
+                        label={tr.t("expenses.detail.markPaid")}
+                        variant="primary"
+                        onClick={Message.OpenedPaymentDialog({ presetFull: true })}
+                      />,
+                    ]
+                  : []),
+                <LinkButton
+                  label={tr.t("common.action.edit")}
+                  href={href({
+                    _tag: "Expense",
+                    ws: route.ws,
+                    id: ExpenseId.make(loadedExpense.id),
+                    mode: "edit",
+                  })}
+                />,
+                <Button
+                  label={tr.t("common.action.delete")}
+                  variant="danger"
+                  onClick={Message.RequestedRemove()}
+                />,
+              ]
+            : [<Badge label={tLocal(ctx.locale, "readOnlyBadge")} tone="outline" />]
+        }
+      />
+      <div class={ui.row}>
+        <Badge
+          label={enumLabel(tr, "expenseStatus", loadedExpense.status)}
+          tone={loadedExpense.status === "complete" ? "paid" : "proforma"}
+        />
+        <Badge
+          label={enumLabel(tr, "settlement", loadedExpense.payment.settlement)}
+          tone={settlementTone(loadedExpense.payment.settlement)}
+        />
+      </div>
+      <div
+        data-slot="expense-split"
+        class="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(280px,0.95fr)_minmax(0,1.35fr)]"
+      >
+        {renderAttachmentViewer(h, ctx, model, loadedExpense, writable)}
+        <div class={ui.stack}>
+          <Card>
+            <CardTitle title={tr.t("expenses.editor.title")} />
+            <Dl
+              rows={[
+                [tr.t("expenses.editor.supplier"), loadedExpense.supplier?.name ?? "—"],
+                [
+                  tr.t("common.field.ico"),
+                  loadedExpense.supplier?.ico !== null &&
+                  loadedExpense.supplier?.ico !== undefined ? (
+                    <Mono value={loadedExpense.supplier.ico} />
+                  ) : (
+                    "—"
+                  ),
+                ],
+                [
+                  tr.t("expenses.editor.number"),
+                  loadedExpense.supplierDocumentNumber !== null ? (
+                    <Mono value={loadedExpense.supplierDocumentNumber} />
+                  ) : (
+                    "—"
+                  ),
+                ],
+                [tr.t("expenses.editor.issueDate"), dateText(ctx.locale, loadedExpense.issuedOn)],
+                [
+                  tr.t("expenses.editor.taxableSupplyDate"),
+                  dateText(ctx.locale, loadedExpense.taxableSupplyOn),
+                ],
+                [tr.t("expenses.editor.dueDate"), dateText(ctx.locale, loadedExpense.dueOn)],
+                [
+                  tr.t("expenses.editor.gross"),
+                  loadedExpense.total !== null && loadedExpense.currency !== null ? (
+                    <strong>
+                      {moneyText(ctx.locale, loadedExpense.total, loadedExpense.currency)}
+                    </strong>
+                  ) : (
+                    "—"
+                  ),
+                ],
+                ...(loadedExpense.totalCzk !== null && loadedExpense.currency !== "CZK"
+                  ? [["CZK", moneyText(ctx.locale, loadedExpense.totalCzk, "CZK")] as const]
+                  : []),
+                [
+                  tLocal(ctx.locale, "deductibleVat"),
+                  loadedExpense.deductibleVat !== null
+                    ? moneyText(
+                        ctx.locale,
+                        loadedExpense.deductibleVat.amount,
+                        loadedExpense.deductibleVat.currency,
+                      )
+                    : "—",
+                ],
+                [tr.t("common.field.category"), loadedExpense.category ?? "—"],
+                [
+                  tr.t("common.field.tags"),
+                  loadedExpense.tags.length > 0 ? Arr.join(loadedExpense.tags, ", ") : "—",
+                ],
+                [tr.t("common.field.note"), loadedExpense.note ?? "—"],
+              ]}
+            />
+          </Card>
+          <Card>
+            <CardTitle
+              title={tLocal(ctx.locale, "paymentsTitle")}
+              actions={
+                writable && loadedExpense.status === "complete"
+                  ? [
+                      <Button
+                        label={tr.t("expenses.detail.partialPayment")}
+                        small={true}
+                        onClick={Message.OpenedPaymentDialog({ presetFull: false })}
+                      />,
+                    ]
+                  : []
+              }
+            />
+            {payments.length === 0 ? (
+              <p class={ui.muted}>{tLocal(ctx.locale, "paymentsEmpty")}</p>
+            ) : (
+              <Table
+                caption={tLocal(ctx.locale, "paymentsTitle")}
+                rows={payments}
+                rowKey={(p) => p.id}
+                columns={[
+                  {
+                    header: tLocal(ctx.locale, "paidOn"),
+                    cell: (p) => dateText(ctx.locale, p.paidOn),
+                  },
+                  {
+                    header: tLocal(ctx.locale, "method"),
+                    cell: (p) => enumLabel(tr, "paymentMethod", p.method),
+                  },
+                  {
+                    header: tr.t("common.field.amount"),
+                    align: "end",
+                    numeric: true,
+                    cell: (p) => moneyText(ctx.locale, p.amount.amount, p.amount.currency),
+                  },
+                  {
+                    header: "",
+                    align: "end",
+                    cell: (p) =>
+                      writable ? (
+                        <Button
+                          label={tr.t("common.action.remove")}
+                          variant="ghost"
+                          small={true}
+                          onClick={Message.RequestedRemovePayment({ id: p.id })}
+                        />
+                      ) : (
+                        View.text("")
+                      ),
+                  },
+                ]}
+              />
+            )}
+          </Card>
+        </div>
+      </div>
+      {model.confirmDetachId !== null ? (
+        <Dialog
+          id="expense-detach-dialog"
+          title={tr.t("expenses.attachmentViewer.detachTitle")}
+          onClose={Message.CancelledDetach()}
+          alert={true}
+          body={[<p>{tr.t("expenses.attachmentViewer.detach")}</p>]}
+          actions={[
+            <Button label={tr.t("common.action.cancel")} onClick={Message.CancelledDetach()} />,
+            <Button
+              label={tr.t("common.action.remove")}
+              variant="danger"
+              busy={model.detaching}
+              onClick={Message.ConfirmedDetach()}
+            />,
+          ]}
+        />
+      ) : (
+        View.text("")
+      )}
+      {model.confirmRemove ? (
+        <Dialog
+          id="expense-remove-dialog"
+          title={tr.t("expenses.detail.removeTitle")}
+          onClose={Message.CancelledRemove()}
+          alert={true}
+          body={[<p>{tr.t("expenses.detail.removeBody")}</p>]}
+          actions={[
+            <Button label={tr.t("common.action.cancel")} onClick={Message.CancelledRemove()} />,
+            <Button
+              label={tr.t("common.action.delete")}
+              variant="danger"
+              busy={model.removing}
+              onClick={Message.ConfirmedRemove()}
+            />,
+          ]}
+        />
+      ) : (
+        View.text("")
+      )}
+      {model.paymentDialog !== null ? (
+        <Dialog
+          id="expense-payment-dialog"
+          title={tLocal(ctx.locale, "recordPaymentTitle")}
+          onClose={Message.ClosedPaymentDialog()}
+          body={[
             ...(model.paymentDialog.error !== null
-              ? [banner(h, { text: model.paymentDialog.error, tone: "error" })]
+              ? [<Banner text={model.paymentDialog.error} tone="error" />]
               : []),
-            textField(h, {
-              id: "pay-amount",
-              label: tr.t("common.field.amount"),
-              value: model.paymentDialog.amount,
-              mono: true,
-              onInput: (value) => Message.ChangedPaymentField({ field: "amount", value }),
-            }),
-            textField(h, {
-              id: "pay-date",
-              label: tLocal(ctx.locale, "paidOn"),
-              type: "date",
-              value: model.paymentDialog.paidOn,
-              onInput: (value) => Message.ChangedPaymentField({ field: "paidOn", value }),
-            }),
-            selectField(h, {
-              id: "pay-method",
-              label: tLocal(ctx.locale, "method"),
-              value: model.paymentDialog.method,
-              options: Arr.map(PAYMENT_METHODS, (pm) => ({
+            <TextField
+              id="pay-amount"
+              label={tr.t("common.field.amount")}
+              value={model.paymentDialog.amount}
+              mono={true}
+              onInput={(value) => Message.ChangedPaymentField({ field: "amount", value })}
+            />,
+            <TextField
+              id="pay-date"
+              label={tLocal(ctx.locale, "paidOn")}
+              type="date"
+              value={model.paymentDialog.paidOn}
+              onInput={(value) => Message.ChangedPaymentField({ field: "paidOn", value })}
+            />,
+            <SelectField
+              id="pay-method"
+              label={tLocal(ctx.locale, "method")}
+              value={model.paymentDialog.method}
+              options={Arr.map(PAYMENT_METHODS, (pm) => ({
                 value: pm,
                 label: enumLabel(tr, "paymentMethod", pm),
-              })),
-              onChange: (value) => Message.ChangedPaymentField({ field: "method", value }),
-            }),
-            textField(h, {
-              id: "pay-note",
-              label: tr.t("common.field.note"),
-              value: model.paymentDialog.note,
-              onInput: (value) => Message.ChangedPaymentField({ field: "note", value }),
-            }),
-          ],
-          actions: [
-            button(h, {
-              label: tr.t("common.action.cancel"),
-              onClick: Message.ClosedPaymentDialog(),
-            }),
-            button(h, {
-              label: tr.t("common.action.confirm"),
-              variant: "primary",
-              busy: model.paymentDialog.submitting,
-              onClick: Message.SubmittedPayment(),
-            }),
-          ],
-        })
-      : h.text(""),
-    model.confirmRemovePaymentId !== null
-      ? dialog(h, {
-          id: "expense-remove-payment-dialog",
-          title: tLocal(ctx.locale, "removePaymentTitle"),
-          onClose: Message.CancelledRemovePayment(),
-          alert: true,
-          body: [
-            textField(h, {
-              id: "pay-remove-reason",
-              label: tLocal(ctx.locale, "removePaymentReason"),
-              value: model.removePaymentReason,
-              onInput: (value) => Message.ChangedRemovePaymentReason({ value }),
-            }),
-          ],
-          actions: [
-            button(h, {
-              label: tr.t("common.action.cancel"),
-              onClick: Message.CancelledRemovePayment(),
-            }),
-            button(h, {
-              label: tr.t("common.action.remove"),
-              variant: "danger",
-              busy: model.removingPayment,
-              onClick: Message.ConfirmedRemovePayment(),
-            }),
-          ],
-        })
-      : h.text(""),
-  ]);
+              }))}
+              onChange={(value) => Message.ChangedPaymentField({ field: "method", value })}
+            />,
+            <TextField
+              id="pay-note"
+              label={tr.t("common.field.note")}
+              value={model.paymentDialog.note}
+              onInput={(value) => Message.ChangedPaymentField({ field: "note", value })}
+            />,
+          ]}
+          actions={[
+            <Button label={tr.t("common.action.cancel")} onClick={Message.ClosedPaymentDialog()} />,
+            <Button
+              label={tr.t("common.action.confirm")}
+              variant="primary"
+              busy={model.paymentDialog.submitting}
+              onClick={Message.SubmittedPayment()}
+            />,
+          ]}
+        />
+      ) : (
+        View.text("")
+      )}
+      {model.confirmRemovePaymentId !== null ? (
+        <Dialog
+          id="expense-remove-payment-dialog"
+          title={tLocal(ctx.locale, "removePaymentTitle")}
+          onClose={Message.CancelledRemovePayment()}
+          alert={true}
+          body={[
+            <TextField
+              id="pay-remove-reason"
+              label={tLocal(ctx.locale, "removePaymentReason")}
+              value={model.removePaymentReason}
+              onInput={(value) => Message.ChangedRemovePaymentReason({ value })}
+            />,
+          ]}
+          actions={[
+            <Button
+              label={tr.t("common.action.cancel")}
+              onClick={Message.CancelledRemovePayment()}
+            />,
+            <Button
+              label={tr.t("common.action.remove")}
+              variant="danger"
+              busy={model.removingPayment}
+              onClick={Message.ConfirmedRemovePayment()}
+            />,
+          ]}
+        />
+      ) : (
+        View.text("")
+      )}
+    </Page>
+  );
 });

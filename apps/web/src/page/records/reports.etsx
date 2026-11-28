@@ -1,4 +1,4 @@
-import { UiSchema } from "@effect/ui";
+import { UiSchema, View } from "@effect/ui";
 import type { Html } from "@effect/ui/html";
 /**
  * Reports Suite screen (Screen 17, route `Reports`).
@@ -31,28 +31,28 @@ import {
 } from "../../app/page";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
-import { barChart } from "../../ui/bars.etsx";
+import { BarChart } from "../../ui/bars.etsx";
 import type { Markup } from "../../ui/html";
-import { icon } from "../../ui/icons.etsx";
+import { Icon } from "../../ui/icons.etsx";
 import {
-  badge,
-  banner,
-  button,
-  card,
-  cardTitle,
-  dialog,
-  emptyState,
-  kpi,
-  linkButton,
-  mono,
-  page,
-  pageHeader,
-  segmented,
-  select,
-  skeleton,
-  skeletonTable,
-  table,
-  tabs,
+  Badge,
+  Banner,
+  Button,
+  Card,
+  CardTitle,
+  Dialog,
+  EmptyState,
+  Kpi,
+  LinkButton,
+  Mono,
+  Page,
+  PageHeader,
+  Segmented,
+  Select,
+  Skeleton,
+  SkeletonTable,
+  Table,
+  Tabs,
 } from "../../ui/kit.etsx";
 import { cn, ui } from "../../ui/styles";
 import {
@@ -71,7 +71,7 @@ import {
   ReportDataRecord,
   type RevenueReportRecord,
   type VatSummaryReportRecord,
-} from "./shared";
+} from "./shared.etsx";
 
 export const Route = RouteCases.Reports;
 export type Route = typeof Route.Type;
@@ -389,7 +389,7 @@ export const title: {
 // --- Report charts ------------------------
 
 const reportBarChart = (
-  h: Html.H<Message>,
+  _h: Html.H<Message>,
   chartTitle: string,
   items: ReadonlyArray<{
     readonly label: string;
@@ -413,35 +413,28 @@ const reportBarChart = (
     ],
   }));
 
-  return card(h, [
-    h.div.class("flex flex-col gap-3").children([
-      h.div
-        .attr("data-slot", "spread")
-        .class(ui.spread)
-        .children([
-          h.h2.children([chartTitle]),
-          ...(legend !== undefined && legend.length > 0
+  return (
+    <Card>
+      <div class="flex flex-col gap-3">
+        <div data-slot="spread" class={ui.spread}>
+          <h2>{chartTitle}</h2>
+          {legend !== undefined && legend.length > 0
             ? [
-                h.div
-                  .class("flex flex-wrap gap-3.5 text-[0.75rem] text-on-surface-variant")
-                  .children(
-                    Arr.map(legend, (l) =>
-                      h.span
-                        .class("inline-flex items-center gap-1.5")
-                        .children([
-                          h.span
-                            .class(cn("inline-block h-2.5 w-2.5 rounded-[2px]", l.cls))
-                            .children([]),
-                          l.label,
-                        ]),
-                    ),
-                  ),
+                <div class="flex flex-wrap gap-3.5 text-[0.75rem] text-on-surface-variant">
+                  {Arr.map(legend, (l) => (
+                    <span class="inline-flex items-center gap-1.5">
+                      <span class={cn("inline-block h-2.5 w-2.5 rounded-[2px]", l.cls)} />
+                      {l.label}
+                    </span>
+                  ))}
+                </div>,
               ]
-            : []),
-        ]),
-      barChart(h, chartTitle, groups),
-    ]),
-  ]);
+            : []}
+        </div>
+        <BarChart label={chartTitle} groups={groups} />
+      </div>
+    </Card>
+  );
 };
 
 // --- Per-report renderers ------------------------------------------------------------------------
@@ -453,27 +446,29 @@ const renderAmountReport = (
 ): Markup<Message> => {
   const tr = translator(ctx.locale);
   const isExpenses = data.report === "expenses";
-  const kpis = h.div.class("grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3").children([
-    kpi(h, {
-      label: tLocal(ctx.locale, "net"),
-      value: moneyText(ctx.locale, data.totals.net.amount, data.totals.net.currency),
-    }),
-    kpi(h, {
-      label: tLocal(ctx.locale, "vat"),
-      value: moneyText(ctx.locale, data.totals.vat.amount, data.totals.vat.currency),
-    }),
-    kpi(h, {
-      label: tLocal(ctx.locale, "gross"),
-      value: moneyText(ctx.locale, data.totals.gross.amount, data.totals.gross.currency),
-      note: tLocal(ctx.locale, isExpenses ? "expensesCountNote" : "revenueCountNote", {
-        count: data.totals.count,
-      }),
-    }),
-  ]);
+  const kpis = (
+    <div class="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
+      <Kpi
+        label={tLocal(ctx.locale, "net")}
+        value={moneyText(ctx.locale, data.totals.net.amount, data.totals.net.currency)}
+      />
+      <Kpi
+        label={tLocal(ctx.locale, "vat")}
+        value={moneyText(ctx.locale, data.totals.vat.amount, data.totals.vat.currency)}
+      />
+      <Kpi
+        label={tLocal(ctx.locale, "gross")}
+        value={moneyText(ctx.locale, data.totals.gross.amount, data.totals.gross.currency)}
+        note={tLocal(ctx.locale, isExpenses ? "expensesCountNote" : "revenueCountNote", {
+          count: data.totals.count,
+        })}
+      />
+    </div>
+  );
 
   const chart =
     data.rows.length === 0
-      ? h.text("")
+      ? View.text("")
       : reportBarChart(
           h,
           tLocal(ctx.locale, isExpenses ? "chartTitleExpenses" : "chartTitleRevenue"),
@@ -485,77 +480,80 @@ const renderAmountReport = (
         );
 
   const tableEl =
-    data.rows.length === 0
-      ? emptyState(h, { title: tr.t("reports.suite.empty") })
-      : table(h, {
-          caption: enumLabel(tr, "reportKind", data.report),
-          rows: data.rows,
-          rowKey: (r) => r.key,
-          columns: [
-            {
-              header: tLocal(ctx.locale, "groupCol"),
-              cell: (r) =>
-                r.label ??
-                (data.groupBy === "month"
-                  ? Format.formatMonth(ctx.locale, r.key)
-                  : r.key === ""
-                    ? "—"
-                    : r.key),
-            },
-            {
-              header: tLocal(ctx.locale, "count"),
-              align: "end",
-              numeric: true,
-              cell: (r) => String(r.count),
-            },
-            ...(data.groupBy === "currency"
-              ? [
-                  {
-                    header: tLocal(ctx.locale, "original"),
-                    align: "end" as const,
-                    numeric: true,
-                    cell: (r: RevenueReportRecord["rows"][number]) =>
-                      r.original === null
-                        ? "—"
-                        : moneyText(ctx.locale, r.original.amount, r.original.currency),
-                  },
-                ]
-              : []),
-            {
-              header: tLocal(ctx.locale, "net"),
-              align: "end",
-              numeric: true,
-              cell: (r) => moneyText(ctx.locale, r.net.amount, r.net.currency),
-            },
-            {
-              header: tLocal(ctx.locale, "vat"),
-              align: "end",
-              numeric: true,
-              cell: (r) => moneyText(ctx.locale, r.vat.amount, r.vat.currency),
-            },
-            {
-              header: tLocal(ctx.locale, "gross"),
-              align: "end",
-              numeric: true,
-              cell: (r) =>
-                h.strong.children([moneyText(ctx.locale, r.gross.amount, r.gross.currency)]),
-            },
-          ],
-        });
+    data.rows.length === 0 ? (
+      <EmptyState title={tr.t("reports.suite.empty")} />
+    ) : (
+      <Table
+        caption={enumLabel(tr, "reportKind", data.report)}
+        rows={data.rows}
+        rowKey={(r) => r.key}
+        columns={[
+          {
+            header: tLocal(ctx.locale, "groupCol"),
+            cell: (r) =>
+              r.label ??
+              (data.groupBy === "month"
+                ? Format.formatMonth(ctx.locale, r.key)
+                : r.key === ""
+                  ? "—"
+                  : r.key),
+          },
+          {
+            header: tLocal(ctx.locale, "count"),
+            align: "end",
+            numeric: true,
+            cell: (r) => String(r.count),
+          },
+          ...(data.groupBy === "currency"
+            ? [
+                {
+                  header: tLocal(ctx.locale, "original"),
+                  align: "end" as const,
+                  numeric: true,
+                  cell: (r: RevenueReportRecord["rows"][number]) =>
+                    r.original === null
+                      ? "—"
+                      : moneyText(ctx.locale, r.original.amount, r.original.currency),
+                },
+              ]
+            : []),
+          {
+            header: tLocal(ctx.locale, "net"),
+            align: "end",
+            numeric: true,
+            cell: (r) => moneyText(ctx.locale, r.net.amount, r.net.currency),
+          },
+          {
+            header: tLocal(ctx.locale, "vat"),
+            align: "end",
+            numeric: true,
+            cell: (r) => moneyText(ctx.locale, r.vat.amount, r.vat.currency),
+          },
+          {
+            header: tLocal(ctx.locale, "gross"),
+            align: "end",
+            numeric: true,
+            cell: (r) => <strong>{moneyText(ctx.locale, r.gross.amount, r.gross.currency)}</strong>,
+          },
+        ]}
+      />
+    );
 
-  return h.div.class(ui.stack).children([
-    ...(isExpenses && data.incomplete > 0
-      ? [
-          banner(h, {
-            text: tLocal(ctx.locale, "incompleteNotice", { count: data.incomplete }),
-            tone: "info",
-          }),
-        ]
-      : []),
-    kpis,
-    chart,
-    tableEl,
-  ]);
+  return (
+    <div class={ui.stack}>
+      {isExpenses && data.incomplete > 0
+        ? [
+            <Banner
+              text={tLocal(ctx.locale, "incompleteNotice", { count: data.incomplete })}
+              tone="info"
+            />,
+          ]
+        : []}
+      {kpis}
+      {chart}
+      {tableEl}
+    </div>
+  );
 };
 
 const renderCashflowReport = (
@@ -564,24 +562,26 @@ const renderCashflowReport = (
   data: CashflowReportRecord,
 ): Markup<Message> => {
   const tr = translator(ctx.locale);
-  return h.div.class(ui.stack).children([
-    h.div.class("grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3").children([
-      kpi(h, {
-        label: tr.t("reports.suite.cashflow.in"),
-        value: moneyText(ctx.locale, data.totals.in.amount, data.totals.in.currency),
-      }),
-      kpi(h, {
-        label: tr.t("reports.suite.cashflow.out"),
-        value: moneyText(ctx.locale, data.totals.out.amount, data.totals.out.currency),
-      }),
-      kpi(h, {
-        label: tr.t("reports.suite.cashflow.net"),
-        value: moneyText(ctx.locale, data.totals.net.amount, data.totals.net.currency),
-      }),
-    ]),
-    data.points.length === 0
-      ? emptyState(h, { title: tr.t("reports.suite.empty") })
-      : reportBarChart(
+  return (
+    <div class={ui.stack}>
+      <div class="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
+        <Kpi
+          label={tr.t("reports.suite.cashflow.in")}
+          value={moneyText(ctx.locale, data.totals.in.amount, data.totals.in.currency)}
+        />
+        <Kpi
+          label={tr.t("reports.suite.cashflow.out")}
+          value={moneyText(ctx.locale, data.totals.out.amount, data.totals.out.currency)}
+        />
+        <Kpi
+          label={tr.t("reports.suite.cashflow.net")}
+          value={moneyText(ctx.locale, data.totals.net.amount, data.totals.net.currency)}
+        />
+      </div>
+      {data.points.length === 0 ? (
+        <EmptyState title={tr.t("reports.suite.empty")} />
+      ) : (
+        reportBarChart(
           h,
           tLocal(ctx.locale, "chartTitleCashflow"),
           Arr.map(data.points, (pt) => ({
@@ -593,14 +593,16 @@ const renderCashflowReport = (
             { label: tr.t("reports.suite.cashflow.in"), cls: "bg-primary" },
             { label: tr.t("reports.suite.cashflow.out"), cls: "bg-tertiary" },
           ],
-        ),
-    data.points.length === 0
-      ? h.text("")
-      : table(h, {
-          caption: enumLabel(tr, "reportKind", "cashflow"),
-          rows: data.points,
-          rowKey: (p) => p.month,
-          columns: [
+        )
+      )}
+      {data.points.length === 0 ? (
+        View.text("")
+      ) : (
+        <Table
+          caption={enumLabel(tr, "reportKind", "cashflow")}
+          rows={data.points}
+          rowKey={(p) => p.month}
+          columns={[
             {
               header: tLocal(ctx.locale, "monthCol"),
               cell: (p) => Format.formatMonth(ctx.locale, p.month),
@@ -621,11 +623,13 @@ const renderCashflowReport = (
               header: tr.t("reports.suite.cashflow.net"),
               align: "end",
               numeric: true,
-              cell: (p) => h.strong.children([moneyText(ctx.locale, p.net.amount, p.net.currency)]),
+              cell: (p) => <strong>{moneyText(ctx.locale, p.net.amount, p.net.currency)}</strong>,
             },
-          ],
-        }),
-  ]);
+          ]}
+        />
+      )}
+    </div>
+  );
 };
 
 const renderReceivablesReport = (
@@ -639,50 +643,52 @@ const renderReceivablesReport = (
   const bucketLabel = (b: ReceivablesReportRecord["buckets"][number]["bucket"]): string =>
     tLocal(ctx.locale, `aging_${b}`);
 
-  return h.div.class(ui.stack).children([
-    h.div.class("grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3").children([
-      kpi(h, {
-        label: tr.t("reports.suite.receivables.unpaid"),
-        value: moneyText(ctx.locale, data.total.amount, data.total.currency),
-      }),
-      kpi(h, {
-        label: tr.t("reports.suite.receivables.overdue"),
-        value: moneyText(ctx.locale, data.overdue.total.amount, data.overdue.total.currency),
-        note: tLocal(ctx.locale, "revenueCountNote", { count: data.overdue.count }),
-      }),
-    ]),
-    data.buckets.length === 0
-      ? h.text("")
-      : reportBarChart(
-          h,
-          tLocal(ctx.locale, "chartTitleReceivables"),
-          Arr.map(data.buckets, (b) => ({
-            label: bucketLabel(b.bucket),
-            value: parseUserDecimal(b.total.amount) ?? 0,
-            tone: b.bucket === "not_due" ? "primary" : "overdue",
-          })),
-        ),
-    allDocs.length === 0
-      ? emptyState(h, { title: tr.t("reports.suite.empty") })
-      : table(h, {
-          caption: enumLabel(tr, "reportKind", "receivables"),
-          rows: allDocs,
-          rowKey: (d) => d.id,
-          columns: [
+  return (
+    <div class={ui.stack}>
+      <div class="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
+        <Kpi
+          label={tr.t("reports.suite.receivables.unpaid")}
+          value={moneyText(ctx.locale, data.total.amount, data.total.currency)}
+        />
+        <Kpi
+          label={tr.t("reports.suite.receivables.overdue")}
+          value={moneyText(ctx.locale, data.overdue.total.amount, data.overdue.total.currency)}
+          note={tLocal(ctx.locale, "revenueCountNote", { count: data.overdue.count })}
+        />
+      </div>
+      {data.buckets.length === 0
+        ? View.text("")
+        : reportBarChart(
+            h,
+            tLocal(ctx.locale, "chartTitleReceivables"),
+            Arr.map(data.buckets, (b) => ({
+              label: bucketLabel(b.bucket),
+              value: parseUserDecimal(b.total.amount) ?? 0,
+              tone: b.bucket === "not_due" ? "primary" : "overdue",
+            })),
+          )}
+      {allDocs.length === 0 ? (
+        <EmptyState title={tr.t("reports.suite.empty")} />
+      ) : (
+        <Table
+          caption={enumLabel(tr, "reportKind", "receivables")}
+          rows={allDocs}
+          rowKey={(d) => d.id}
+          columns={[
             {
               header: tLocal(ctx.locale, "docCol"),
-              cell: (d) =>
-                h.a
-                  .attr(
-                    "href",
-                    href({
-                      _tag: "Document",
-                      ws: WorkspaceSlug.make(wsSlug),
-                      id: DocumentId.make(d.id),
-                      tab: "preview",
-                    }),
-                  )
-                  .children([mono(h, d.number ?? Str.slice(0, 8)(d.id))]),
+              cell: (d) => (
+                <a
+                  href={href({
+                    _tag: "Document",
+                    ws: WorkspaceSlug.make(wsSlug),
+                    id: DocumentId.make(d.id),
+                    tab: "preview",
+                  })}
+                >
+                  <Mono value={d.number ?? Str.slice(0, 8)(d.id)} />
+                </a>
+              ),
             },
             {
               header: tLocal(ctx.locale, "customerCol"),
@@ -691,18 +697,24 @@ const renderReceivablesReport = (
             {
               header: tLocal(ctx.locale, "agingCol"),
               cell: (d) =>
-                d.daysOverdue > 0
-                  ? badge(h, tr.t("common.time.daysOverdue", { count: d.daysOverdue }), "overdue")
-                  : badge(h, tLocal(ctx.locale, "notDue"), "neutral"),
+                d.daysOverdue > 0 ? (
+                  <Badge
+                    label={tr.t("common.time.daysOverdue", { count: d.daysOverdue })}
+                    tone="overdue"
+                  />
+                ) : (
+                  <Badge label={tLocal(ctx.locale, "notDue")} tone="neutral" />
+                ),
             },
             {
               header: tLocal(ctx.locale, "dueCol"),
               align: "end",
               numeric: true,
-              cell: (d) =>
-                h.strong.children([
-                  moneyText(ctx.locale, d.outstanding.amount, d.outstanding.currency),
-                ]),
+              cell: (d) => (
+                <strong>
+                  {moneyText(ctx.locale, d.outstanding.amount, d.outstanding.currency)}
+                </strong>
+              ),
             },
             {
               header: tLocal(ctx.locale, "dueCzkCol"),
@@ -714,23 +726,27 @@ const renderReceivablesReport = (
             {
               header: "",
               align: "end",
-              cell: (d) =>
-                linkButton(h, {
-                  label:
-                    d.daysOverdue > 0 ? tLocal(ctx.locale, "remind") : tLocal(ctx.locale, "pay"),
-                  href: href({
+              cell: (d) => (
+                <LinkButton
+                  label={
+                    d.daysOverdue > 0 ? tLocal(ctx.locale, "remind") : tLocal(ctx.locale, "pay")
+                  }
+                  href={href({
                     _tag: "Document",
                     ws: WorkspaceSlug.make(wsSlug),
                     id: DocumentId.make(d.id),
                     tab: "payments",
                     dialog: d.daysOverdue > 0 ? "send" : "payment",
-                  }),
-                  small: true,
-                }),
+                  })}
+                  small={true}
+                />
+              ),
             },
-          ],
-        }),
-  ]);
+          ]}
+        />
+      )}
+    </div>
+  );
 };
 
 const renderVatSummaryReport = (
@@ -747,146 +763,147 @@ const renderVatSummaryReport = (
   );
   const ratio = Math.min(100, Math.round((outputBaseSum / TURNOVER_THRESHOLD_CZK) * 100));
 
-  const thresholdCard = isNonVatPayer
-    ? card(h, [
-        h.div.class("flex flex-col gap-2").children([
-          h.div
-            .attr("data-slot", "spread")
-            .class(ui.spread)
-            .children([
-              h.h2.children([tLocal(ctx.locale, "thresholdTitle")]),
-              badge(h, `${ratio} %`, ratio >= 80 ? "overdue" : "proforma"),
-            ]),
-          h.p.children([
-            tr.t("reports.suite.vat.thresholdHint", {
-              amount: moneyText(ctx.locale, String(outputBaseSum), "CZK"),
-              threshold: moneyText(ctx.locale, String(TURNOVER_THRESHOLD_CZK), "CZK"),
-            }),
-          ]),
-          h.div
-            .class("h-2 w-full overflow-hidden rounded-badge bg-surface-container-high")
-            .children([
-              h.div
-                .class(
-                  cn(
-                    "h-full transition-[width] duration-200 ease-out",
-                    ratio >= 80 ? "bg-error" : "bg-primary",
-                  ),
-                )
-                .style({ width: `${ratio}%` })
-                .children([]),
-            ]),
-          h.p.class(cn(ui.small, ui.muted)).children([tLocal(ctx.locale, "thresholdNote")]),
-        ]),
-      ])
-    : h.text("");
+  const thresholdCard = isNonVatPayer ? (
+    <Card>
+      <div class="flex flex-col gap-2">
+        <div data-slot="spread" class={ui.spread}>
+          <h2>{tLocal(ctx.locale, "thresholdTitle")}</h2>
+          <Badge label={`${ratio} %`} tone={ratio >= 80 ? "overdue" : "proforma"} />
+        </div>
+        <p>
+          {tr.t("reports.suite.vat.thresholdHint", {
+            amount: moneyText(ctx.locale, String(outputBaseSum), "CZK"),
+            threshold: moneyText(ctx.locale, String(TURNOVER_THRESHOLD_CZK), "CZK"),
+          })}
+        </p>
+        <div class="h-2 w-full overflow-hidden rounded-badge bg-surface-container-high">
+          <div
+            class={cn(
+              "h-full transition-[width] duration-200 ease-out",
+              ratio >= 80 ? "bg-error" : "bg-primary",
+            )}
+            style={{ width: `${ratio}%` }}
+          />
+        </div>
+        <p class={cn(ui.small, ui.muted)}>{tLocal(ctx.locale, "thresholdNote")}</p>
+      </div>
+    </Card>
+  ) : (
+    View.text("")
+  );
 
   const renderLines = (
     sectionTitle: string,
     lines: VatSummaryReportRecord["output"],
-  ): Markup<Message> =>
-    card(h, [
-      cardTitle(h, sectionTitle),
-      lines.length === 0
-        ? h.p.class(ui.muted).children([tr.t("reports.suite.empty")])
-        : table(h, {
-            caption: sectionTitle,
-            rows: lines,
-            rowKey: (l) => `${l.month}-${l.treatment}-${l.ratePercent}`,
-            columns: [
-              {
-                header: tLocal(ctx.locale, "monthCol"),
-                cell: (l) => Format.formatMonth(ctx.locale, l.month),
-              },
-              {
-                header: tLocal(ctx.locale, "vatRateCol"),
-                cell: (l) =>
-                  `${enumLabel(tr, "vatTreatment", Schema.is(VatTreatment)(l.treatment) ? l.treatment : "standard")} (${l.ratePercent} %)`,
-              },
-              {
-                header: tLocal(ctx.locale, "vatBaseCol"),
-                align: "end",
-                numeric: true,
-                cell: (l) => moneyText(ctx.locale, l.base.amount, l.base.currency),
-              },
-              {
-                header: tLocal(ctx.locale, "vatTaxCol"),
-                align: "end",
-                numeric: true,
-                cell: (l) =>
-                  h.strong.children([moneyText(ctx.locale, l.vat.amount, l.vat.currency)]),
-              },
-              {
-                header: tLocal(ctx.locale, "vatSourcesCol"),
-                align: "end",
-                numeric: true,
-                cell: (l) => String(l.documents.length),
-              },
-            ],
-          }),
-    ]);
+  ): Markup<Message> => (
+    <Card>
+      <CardTitle title={sectionTitle} />
+      {lines.length === 0 ? (
+        <p class={ui.muted}>{tr.t("reports.suite.empty")}</p>
+      ) : (
+        <Table
+          caption={sectionTitle}
+          rows={lines}
+          rowKey={(l) => `${l.month}-${l.treatment}-${l.ratePercent}`}
+          columns={[
+            {
+              header: tLocal(ctx.locale, "monthCol"),
+              cell: (l) => Format.formatMonth(ctx.locale, l.month),
+            },
+            {
+              header: tLocal(ctx.locale, "vatRateCol"),
+              cell: (l) =>
+                `${enumLabel(tr, "vatTreatment", Schema.is(VatTreatment)(l.treatment) ? l.treatment : "standard")} (${l.ratePercent} %)`,
+            },
+            {
+              header: tLocal(ctx.locale, "vatBaseCol"),
+              align: "end",
+              numeric: true,
+              cell: (l) => moneyText(ctx.locale, l.base.amount, l.base.currency),
+            },
+            {
+              header: tLocal(ctx.locale, "vatTaxCol"),
+              align: "end",
+              numeric: true,
+              cell: (l) => <strong>{moneyText(ctx.locale, l.vat.amount, l.vat.currency)}</strong>,
+            },
+            {
+              header: tLocal(ctx.locale, "vatSourcesCol"),
+              align: "end",
+              numeric: true,
+              cell: (l) => String(l.documents.length),
+            },
+          ]}
+        />
+      )}
+    </Card>
+  );
 
-  return h.div.class(ui.stack).children([
-    thresholdCard,
-    h.div.class("grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3").children([
-      kpi(h, {
-        label: tr.t("reports.suite.vat.output"),
-        value: moneyText(ctx.locale, data.totals.output.amount, data.totals.output.currency),
-      }),
-      kpi(h, {
-        label: tr.t("reports.suite.vat.input"),
-        value: moneyText(ctx.locale, data.totals.input.amount, data.totals.input.currency),
-      }),
-      kpi(h, {
-        label: tr.t("reports.suite.vat.balance"),
-        value: moneyText(ctx.locale, data.totals.payable.amount, data.totals.payable.currency),
-      }),
-    ]),
-    reportBarChart(h, tLocal(ctx.locale, "chartTitleVat"), [
-      {
-        label: tr.t("reports.suite.vat.output"),
-        value: parseUserDecimal(data.totals.output.amount) ?? 0,
-        tone: "primary",
-      },
-      {
-        label: tr.t("reports.suite.vat.input"),
-        value: parseUserDecimal(data.totals.input.amount) ?? 0,
-        tone: "secondary",
-      },
-    ]),
-    renderLines(tLocal(ctx.locale, "vatOutputTitle"), data.output),
-    renderLines(tLocal(ctx.locale, "vatInputTitle"), data.input),
-  ]);
+  return (
+    <div class={ui.stack}>
+      {thresholdCard}
+      <div class="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
+        <Kpi
+          label={tr.t("reports.suite.vat.output")}
+          value={moneyText(ctx.locale, data.totals.output.amount, data.totals.output.currency)}
+        />
+        <Kpi
+          label={tr.t("reports.suite.vat.input")}
+          value={moneyText(ctx.locale, data.totals.input.amount, data.totals.input.currency)}
+        />
+        <Kpi
+          label={tr.t("reports.suite.vat.balance")}
+          value={moneyText(ctx.locale, data.totals.payable.amount, data.totals.payable.currency)}
+        />
+      </div>
+      {reportBarChart(h, tLocal(ctx.locale, "chartTitleVat"), [
+        {
+          label: tr.t("reports.suite.vat.output"),
+          value: parseUserDecimal(data.totals.output.amount) ?? 0,
+          tone: "primary",
+        },
+        {
+          label: tr.t("reports.suite.vat.input"),
+          value: parseUserDecimal(data.totals.input.amount) ?? 0,
+          tone: "secondary",
+        },
+      ])}
+      {renderLines(tLocal(ctx.locale, "vatOutputTitle"), data.output)}
+      {renderLines(tLocal(ctx.locale, "vatInputTitle"), data.input)}
+    </div>
+  );
 };
 
 const renderProfitReport = (
-  h: Html.H<Message>,
+  _h: Html.H<Message>,
   ctx: PageContext,
   data: ProfitReportRecord,
 ): Markup<Message> => {
   const tr = translator(ctx.locale);
-  return h.div.class(ui.stack).children([
-    h.div.class("grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3").children([
-      kpi(h, {
-        label: tr.t("reports.suite.profit.revenue"),
-        value: moneyText(ctx.locale, data.totals.revenue.amount, data.totals.revenue.currency),
-      }),
-      kpi(h, {
-        label: tr.t("reports.suite.profit.expenses"),
-        value: moneyText(ctx.locale, data.totals.expenses.amount, data.totals.expenses.currency),
-      }),
-      kpi(h, {
-        label: tr.t("reports.suite.profit.result"),
-        value: moneyText(ctx.locale, data.totals.profit.amount, data.totals.profit.currency),
-      }),
-    ]),
-    data.rows.length === 0
-      ? emptyState(h, { title: tr.t("reports.suite.empty") })
-      : table(h, {
-          caption: enumLabel(tr, "reportKind", "profit"),
-          rows: data.rows,
-          rowKey: (r) => r.month,
-          columns: [
+  return (
+    <div class={ui.stack}>
+      <div class="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
+        <Kpi
+          label={tr.t("reports.suite.profit.revenue")}
+          value={moneyText(ctx.locale, data.totals.revenue.amount, data.totals.revenue.currency)}
+        />
+        <Kpi
+          label={tr.t("reports.suite.profit.expenses")}
+          value={moneyText(ctx.locale, data.totals.expenses.amount, data.totals.expenses.currency)}
+        />
+        <Kpi
+          label={tr.t("reports.suite.profit.result")}
+          value={moneyText(ctx.locale, data.totals.profit.amount, data.totals.profit.currency)}
+        />
+      </div>
+      {data.rows.length === 0 ? (
+        <EmptyState title={tr.t("reports.suite.empty")} />
+      ) : (
+        <Table
+          caption={enumLabel(tr, "reportKind", "profit")}
+          rows={data.rows}
+          rowKey={(r) => r.month}
+          columns={[
             {
               header: tLocal(ctx.locale, "monthCol"),
               cell: (r) => Format.formatMonth(ctx.locale, r.month),
@@ -907,12 +924,15 @@ const renderProfitReport = (
               header: tr.t("reports.suite.profit.result"),
               align: "end",
               numeric: true,
-              cell: (r) =>
-                h.strong.children([moneyText(ctx.locale, r.profit.amount, r.profit.currency)]),
+              cell: (r) => (
+                <strong>{moneyText(ctx.locale, r.profit.amount, r.profit.currency)}</strong>
+              ),
             },
-          ],
-        }),
-  ]);
+          ]}
+        />
+      )}
+    </div>
+  );
 };
 
 export const view: {
@@ -936,80 +956,90 @@ export const view: {
         ? (["month", "contact", "currency", "category"] as const)
         : [];
 
-  const controls = h.div
-    .attr("data-slot", "report-controls")
-    .class("flex flex-wrap items-center justify-between gap-3")
-    .children([
-      h.div.class(ui.row).children([
-        select(h, {
-          id: "reports-period",
-          label: tr.t("reports.suite.period"),
-          value: route.period,
-          className: "w-auto min-w-[140px]",
-          options: periodOptions(route.period, ctx.locale),
-          onChange: (period) => Message.ChangedPeriod({ period }),
-        }),
-        ...(groupItems.length > 0
+  const controls = (
+    <div data-slot="report-controls" class="flex flex-wrap items-center justify-between gap-3">
+      <div class={ui.row}>
+        <Select
+          id="reports-period"
+          label={tr.t("reports.suite.period")}
+          value={route.period}
+          className="w-auto min-w-[140px]"
+          options={periodOptions(route.period, ctx.locale)}
+          onChange={(period) => Message.ChangedPeriod({ period })}
+        />
+        {groupItems.length > 0
           ? [
-              segmented(h, {
-                label: tr.t("reports.suite.groupBy"),
-                selected: model.groupBy,
-                items: Arr.map(groupItems, (g) => ({
+              <Segmented
+                label={tr.t("reports.suite.groupBy")}
+                selected={model.groupBy}
+                items={Arr.map(groupItems, (g) => ({
                   id: g,
                   label: enumLabel(tr, "reportGroupBy", g),
-                })),
-                onSelect: (id) =>
+                }))}
+                onSelect={(id) =>
                   Message.ChangedGroupBy({
                     groupBy: Schema.is(GroupByLiteral)(id) ? id : model.groupBy,
-                  }),
-              }),
+                  })
+                }
+              />,
             ]
-          : []),
-      ]),
-      button(h, {
-        label: tr.t("reports.suite.export"),
-        variant: "primary",
-        icon: icon(h, "download", 16),
-        onClick: Message.OpenedExport(),
-      }),
-    ]);
+          : []}
+      </div>
+      <Button
+        label={tr.t("reports.suite.export")}
+        variant="primary"
+        icon={<Icon name="download" size={16} />}
+        onClick={Message.OpenedExport()}
+      />
+    </div>
+  );
 
   const body = (() => {
     if (model.data._tag === "Loading" || model.data._tag === "Idle") {
-      return h.div
-        .class(ui.stack)
-        .children([
-          h.div
-            .class("grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3")
-            .children([
-              card(h, [skeleton(h, "40%", "0.8rem"), skeleton(h, "70%", "1.6rem")]),
-              card(h, [skeleton(h, "40%", "0.8rem"), skeleton(h, "70%", "1.6rem")]),
-              card(h, [skeleton(h, "40%", "0.8rem"), skeleton(h, "70%", "1.6rem")]),
-            ]),
-          skeletonTable(
-            h,
-            [
+      return (
+        <div class={ui.stack}>
+          <div class="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
+            <Card>
+              <Skeleton width="40%" height="0.8rem" />
+              <Skeleton width="70%" height="1.6rem" />
+            </Card>
+            <Card>
+              <Skeleton width="40%" height="0.8rem" />
+              <Skeleton width="70%" height="1.6rem" />
+            </Card>
+            <Card>
+              <Skeleton width="40%" height="0.8rem" />
+              <Skeleton width="70%" height="1.6rem" />
+            </Card>
+          </div>
+          <SkeletonTable
+            headers={[
               tLocal(ctx.locale, "groupCol"),
               tLocal(ctx.locale, "net"),
               tLocal(ctx.locale, "vat"),
               tLocal(ctx.locale, "gross"),
-            ],
-            5,
-          ),
-        ]);
+            ]}
+            rows={5}
+          />
+        </div>
+      );
     }
     if (model.data._tag === "Failed") {
-      return banner(h, {
-        text: textOf(tr, model.data.failure.text),
-        tone: "error",
-        action: button(h, {
-          label: tr.t("common.action.retry"),
-          small: true,
-          onClick: Message.ClickedRetry(),
-        }),
-      });
+      return (
+        <Banner
+          text={textOf(tr, model.data.failure.text)}
+          tone="error"
+          action={
+            <Button
+              label={tr.t("common.action.retry")}
+              small={true}
+              onClick={Message.ClickedRetry()}
+            />
+          }
+        />
+      );
     }
-    if (loaded === undefined) return h.text("");
+    if (loaded === undefined) return View.text("");
     switch (loaded.report) {
       case "revenue":
       case "expenses":
@@ -1025,65 +1055,53 @@ export const view: {
     }
   })();
 
-  const exportModal = !model.exportOpen
-    ? h.text("")
-    : dialog(h, {
-        id: "reports-export-dialog",
-        title: tr.t("reports.export.title"),
-        onClose: Message.ClosedExport(),
-        body: [
-          h.p
-            .class(ui.muted)
-            .children([tLocal(ctx.locale, "exportDesc", { period: route.period })]),
-          ...(model.exportError !== null
-            ? [banner(h, { text: model.exportError, tone: "error" })]
-            : []),
-          h.div
-            .attr("data-slot", "field")
-            .class(ui.field)
-            .children([
-              h.span.class(ui.fieldLabel).children([tr.t("reports.export.format")]),
-              segmented(h, {
-                label: tr.t("reports.export.format"),
-                selected: model.exportFormat,
-                items: [
-                  { id: "csv", label: enumLabel(tr, "exportFormat", "csv") },
-                  { id: "pdf", label: enumLabel(tr, "exportFormat", "pdf") },
-                ],
-                onSelect: (id) =>
-                  Message.SelectedExportFormat({
-                    format: Schema.is(ExportFormatLiteral)(id) ? id : model.exportFormat,
-                  }),
-              }),
-            ]),
-        ],
-        actions: [
-          button(h, {
-            label: tr.t("common.action.cancel"),
-            onClick: Message.ClosedExport(),
-          }),
-          button(h, {
-            label: tr.t("common.action.download"),
-            variant: "primary",
-            busy: model.exporting,
-            icon: icon(h, "download", 16),
-            onClick: Message.SubmittedExport(),
-          }),
-        ],
-      });
+  const exportModal = !model.exportOpen ? (
+    View.text("")
+  ) : (
+    <Dialog
+      id="reports-export-dialog"
+      title={tr.t("reports.export.title")}
+      onClose={Message.ClosedExport()}
+      body={[
+        <p class={ui.muted}>{tLocal(ctx.locale, "exportDesc", { period: route.period })}</p>,
+        ...(model.exportError !== null ? [<Banner text={model.exportError} tone="error" />] : []),
+        <div data-slot="field" class={ui.field}>
+          <span class={ui.fieldLabel}>{tr.t("reports.export.format")}</span>
+          <Segmented
+            label={tr.t("reports.export.format")}
+            selected={model.exportFormat}
+            items={[
+              { id: "csv", label: enumLabel(tr, "exportFormat", "csv") },
+              { id: "pdf", label: enumLabel(tr, "exportFormat", "pdf") },
+            ]}
+            onSelect={(id) =>
+              Message.SelectedExportFormat({
+                format: Schema.is(ExportFormatLiteral)(id) ? id : model.exportFormat,
+              })
+            }
+          />
+        </div>,
+      ]}
+      actions={[
+        <Button label={tr.t("common.action.cancel")} onClick={Message.ClosedExport()} />,
+        <Button
+          label={tr.t("common.action.download")}
+          variant="primary"
+          busy={model.exporting}
+          icon={<Icon name="download" size={16} />}
+          onClick={Message.SubmittedExport()}
+        />,
+      ]}
+    />
+  );
 
-  return page(h, [
-    pageHeader(h, {
-      title: tr.t("reports.suite.title"),
-      subtitle: tLocal(ctx.locale, "subtitle"),
-    }),
-    tabs(h, {
-      label: tr.t("reports.suite.title"),
-      items: tabItems,
-      selected: route.report,
-    }),
-    controls,
-    body,
-    exportModal,
-  ]);
+  return (
+    <Page>
+      <PageHeader title={tr.t("reports.suite.title")} subtitle={tLocal(ctx.locale, "subtitle")} />
+      <Tabs label={tr.t("reports.suite.title")} items={tabItems} selected={route.report} />
+      {controls}
+      {body}
+      {exportModal}
+    </Page>
+  );
 });

@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { ExpenseId } from "@kvitbit/domain";
-import * as Expenses from "../../src/page/records/expenses";
+import * as Expenses from "../../src/page/records/expenses.etsx";
 import {
   computeExpensePreview,
   type ExpenseSummaryRecord,
   type ExpenseViewRecord,
-} from "../../src/page/records/shared";
+} from "../../src/page/records/shared.etsx";
 import { ctxFor, renderPath, WS } from "../support";
 
 const SAMPLE_SUMMARY: ExpenseSummaryRecord = {

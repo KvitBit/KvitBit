@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import * as PriceList from "../../src/page/records/price-list";
-import type { PriceListItemRecord } from "../../src/page/records/shared";
+import * as PriceList from "../../src/page/records/price-list.etsx";
+import type { PriceListItemRecord } from "../../src/page/records/shared.etsx";
 import { ctxFor, renderPath, WS } from "../support";
 
 const SAMPLE_ITEM: PriceListItemRecord = {
