@@ -356,7 +356,6 @@ const activeTabId = (q: Route["query"]): string => {
 
 const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
   const { locale } = ctx;
-  const t = translator(locale);
   const route = model.route;
   const ws = ctx.workspace;
   if (ws === null) {
@@ -365,14 +364,48 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
   const slug = ws.slug;
   const canCreateDraft = canRole(ws.role, "document.draft");
   const q = route.query;
-  const hasFilters =
-    q.kind !== undefined ||
-    q.status !== undefined ||
-    q.settlement !== undefined ||
-    q.overdue === true ||
-    (q.text !== undefined && q.text !== "");
+  const hasFilters = hasDocumentFilters(q);
+  return page(h, [
+    pageHeader(h, {
+      title: txt(locale, "title"),
+      subtitle: txt(locale, "subtitle"),
+      actions: canCreateDraft
+        ? [
+            linkButton(h, {
+              label: txt(locale, "newProforma"),
+              href: href({ _tag: "DocumentNew", ws: slug, kind: "proforma" }),
+            }),
+            linkButton(h, {
+              label: txt(locale, "newInvoice"),
+              href: href({ _tag: "DocumentNew", ws: slug, kind: "invoice" }),
+              variant: "primary",
+            }),
+          ]
+        : [],
+    }),
+    tabs(h, {
+      label: txt(locale, "tabsLabel"),
+      items: documentTabs(locale, slug),
+      selected: activeTabId(q),
+    }),
+    renderFilters(h, locale, model, hasFilters),
+    renderList(h, locale, slug, model, hasFilters, canCreateDraft),
+  ]);
+};
 
-  const tabItems = [
+const hasDocumentFilters = (q: Route["query"]): boolean =>
+  q.kind !== undefined ||
+  q.status !== undefined ||
+  q.settlement !== undefined ||
+  q.overdue === true ||
+  (q.text !== undefined && q.text !== "");
+
+const documentTabs = (
+  locale: PageContext["locale"],
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+) => {
+  const t = translator(locale);
+  return [
     {
       id: "all",
       label: textOf(t, I18n.enumText({ name: "documentTab", value: "all" })),
@@ -404,7 +437,115 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
       href: href({ _tag: "Documents", ws: slug, query: { kind: "credit_note" } }),
     },
   ];
+};
 
+const renderFilters = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+  hasFilters: boolean,
+) => {
+  const t = translator(locale);
+  const q = model.route.query;
+  return h.div.class("flex flex-wrap items-end justify-between gap-2.5").children([
+    h.form
+      .class("flex flex-1 flex-wrap items-center gap-2")
+      .on("submit", Message.SubmittedSearch(), { preventDefault: true })
+      .children([
+        h.div.class("min-w-[220px] max-w-[360px] flex-[1_1_240px]").children([
+          searchInput(h, {
+            value: model.searchInput,
+            placeholder: txt(locale, "searchPlaceholder"),
+            ariaLabel: txt(locale, "searchLabel"),
+            onInput: (value) => Message.ChangedSearch({ value }),
+          }),
+        ]),
+        select(h, {
+          id: "docs-status",
+          label: txt(locale, "statusLabel"),
+          value: q.status ?? "",
+          className: "w-auto min-w-[150px]",
+          onChange: (value) => Message.SelectedStatus({ value }),
+          options: [
+            { value: "", label: txt(locale, "allStatuses") },
+            {
+              value: "draft",
+              label: textOf(t, I18n.enumText({ name: "documentStatus", value: "draft" })),
+            },
+            {
+              value: "issued",
+              label: textOf(t, I18n.enumText({ name: "documentStatus", value: "issued" })),
+            },
+            {
+              value: "cancelled",
+              label: textOf(t, I18n.enumText({ name: "documentStatus", value: "cancelled" })),
+            },
+          ],
+        }),
+        select(h, {
+          id: "docs-settlement",
+          label: txt(locale, "settlementLabel"),
+          value: q.settlement ?? "",
+          className: "w-auto min-w-[150px]",
+          onChange: (value) => Message.SelectedSettlement({ value }),
+          options: [
+            { value: "", label: txt(locale, "allSettlements") },
+            {
+              value: "unpaid",
+              label: textOf(t, I18n.enumText({ name: "settlement", value: "unpaid" })),
+            },
+            {
+              value: "partially_paid",
+              label: textOf(t, I18n.enumText({ name: "settlement", value: "partially_paid" })),
+            },
+            {
+              value: "paid",
+              label: textOf(t, I18n.enumText({ name: "settlement", value: "paid" })),
+            },
+            {
+              value: "overpaid",
+              label: textOf(t, I18n.enumText({ name: "settlement", value: "overpaid" })),
+            },
+            {
+              value: "credited",
+              label: textOf(t, I18n.enumText({ name: "settlement", value: "credited" })),
+            },
+          ],
+        }),
+        checkbox(h, {
+          id: "docs-overdue",
+          label: txt(locale, "overdueOnly"),
+          checked: q.overdue === true,
+          onToggle: (checked) => Message.ToggledOverdue({ checked }),
+        }),
+        button(h, {
+          label: txt(locale, "applySearch"),
+          type: "submit",
+          small: true,
+        }),
+        ...(hasFilters
+          ? [
+              button(h, {
+                label: txt(locale, "clearFilters"),
+                onClick: Message.ClickedClearFilters(),
+                variant: "ghost",
+                small: true,
+              }),
+            ]
+          : []),
+      ]),
+  ]);
+};
+
+const renderList = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+  model: Model,
+  hasFilters: boolean,
+  canCreateDraft: boolean,
+) => {
+  const t = translator(locale);
   const headers = [
     txt(locale, "colNumber"),
     txt(locale, "colKind"),
@@ -417,220 +558,111 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
 
   const data = Remote.dataOf(model.list);
 
-  const body =
-    model.list._tag === "Failed"
-      ? banner(h, {
-          text: textOf(t, model.list.failure.text),
-          tone: "error",
-          action: button(h, {
-            label: sharedCopy(locale, "retry"),
-            onClick: Message.ClickedRetry(),
-            small: true,
-          }),
-        })
-      : data === undefined
-        ? skeletonTable(h, headers, 6)
-        : data.items.length === 0
-          ? emptyState(h, {
-              title: hasFilters ? txt(locale, "emptyFiltered") : txt(locale, "emptyTitle"),
-              ...(hasFilters
+  return model.list._tag === "Failed"
+    ? banner(h, {
+        text: textOf(t, model.list.failure.text),
+        tone: "error",
+        action: button(h, {
+          label: sharedCopy(locale, "retry"),
+          onClick: Message.ClickedRetry(),
+          small: true,
+        }),
+      })
+    : data === undefined
+      ? skeletonTable(h, headers, 6)
+      : data.items.length === 0
+        ? emptyState(h, {
+            title: hasFilters ? txt(locale, "emptyFiltered") : txt(locale, "emptyTitle"),
+            ...(hasFilters
+              ? {
+                  action: button(h, {
+                    label: txt(locale, "clearFilters"),
+                    onClick: Message.ClickedClearFilters(),
+                  }),
+                }
+              : canCreateDraft
                 ? {
-                    action: button(h, {
-                      label: txt(locale, "clearFilters"),
-                      onClick: Message.ClickedClearFilters(),
+                    action: linkButton(h, {
+                      label: txt(locale, "newInvoice"),
+                      href: href({ _tag: "DocumentNew", ws: slug, kind: "invoice" }),
+                      variant: "primary",
                     }),
                   }
-                : canCreateDraft
-                  ? {
-                      action: linkButton(h, {
-                        label: txt(locale, "newInvoice"),
-                        href: href({ _tag: "DocumentNew", ws: slug, kind: "invoice" }),
-                        variant: "primary",
-                      }),
-                    }
-                  : {}),
-            })
-          : h.div.class(ui.stack).children([
-              table(h, {
-                caption: txt(locale, "caption"),
-                rows: data.items,
-                rowKey: (row) => row.id,
-                onRowClick: (row) => Message.ClickedRow({ id: row.id }),
-                columns: [
-                  {
-                    header: txt(locale, "colNumber"),
-                    cell: (row) =>
-                      h.a
-                        .attr(
-                          "href",
-                          href({ _tag: "Document", ws: slug, id: row.id, tab: "preview" }),
-                        )
-                        .class("font-medium no-underline hover:underline")
-                        .children([mono(h, row.number ?? txt(locale, "draftNumber"))]),
-                  },
-                  {
-                    header: txt(locale, "colKind"),
-                    cell: (row) => kindBadge(h, locale, row.kind),
-                  },
-                  {
-                    header: txt(locale, "colContact"),
-                    cell: (row) => row.contact.name,
-                  },
-                  {
-                    header: txt(locale, "colIssued"),
-                    numeric: true,
-                    cell: (row) => fmtDate(locale, row.issuedOn),
-                  },
-                  {
-                    header: txt(locale, "colDue"),
-                    numeric: true,
-                    cell: (row) => fmtDate(locale, row.dueOn),
-                  },
-                  {
-                    header: txt(locale, "colStatus"),
-                    cell: (row) =>
-                      h.span
-                        .class("inline-flex flex-wrap items-center gap-1")
-                        .children(documentBadges(h, locale, row)),
-                  },
-                  {
-                    header: txt(locale, "colTotal"),
-                    align: "end",
-                    numeric: true,
-                    cell: (row) => amount(h, fmtMoney(locale, row.total)),
-                  },
-                ],
-              }),
-              h.div.class("flex items-center justify-between gap-3").children([
-                h.span
-                  .class(cn(ui.small, ui.muted, ui.num))
-                  .children([txt(locale, "showingCount", { count: data.items.length })]),
-                ...(data.nextCursor === null
-                  ? []
-                  : [
-                      button(h, {
-                        label: txt(locale, "loadMore"),
-                        onClick: Message.ClickedLoadMore(),
-                        busy: model.loadingMore,
-                      }),
-                    ]),
-              ]),
-            ]);
+                : {}),
+          })
+        : renderDocumentTable(h, locale, slug, data, model.loadingMore);
+};
 
-  return page(h, [
-    pageHeader(h, {
-      title: txt(locale, "title"),
-      subtitle: txt(locale, "subtitle"),
-      actions: canCreateDraft
-        ? [
-            linkButton(h, {
-              label: txt(locale, "newProforma"),
-              href: href({ _tag: "DocumentNew", ws: slug, kind: "proforma" }),
-            }),
-            linkButton(h, {
-              label: txt(locale, "newInvoice"),
-              href: href({ _tag: "DocumentNew", ws: slug, kind: "invoice" }),
-              variant: "primary",
-            }),
-          ]
-        : [],
+const renderDocumentTable = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+  data: DocumentsPageData,
+  loadingMore: boolean,
+) =>
+  h.div.class(ui.stack).children([
+    table(h, {
+      caption: txt(locale, "caption"),
+      rows: data.items,
+      rowKey: (row) => row.id,
+      onRowClick: (row) => Message.ClickedRow({ id: row.id }),
+      columns: [
+        {
+          header: txt(locale, "colNumber"),
+          cell: (row) =>
+            h.a
+              .attr("href", href({ _tag: "Document", ws: slug, id: row.id, tab: "preview" }))
+              .class("font-medium no-underline hover:underline")
+              .children([mono(h, row.number ?? txt(locale, "draftNumber"))]),
+        },
+        {
+          header: txt(locale, "colKind"),
+          cell: (row) => kindBadge(h, locale, row.kind),
+        },
+        {
+          header: txt(locale, "colContact"),
+          cell: (row) => row.contact.name,
+        },
+        {
+          header: txt(locale, "colIssued"),
+          numeric: true,
+          cell: (row) => fmtDate(locale, row.issuedOn),
+        },
+        {
+          header: txt(locale, "colDue"),
+          numeric: true,
+          cell: (row) => fmtDate(locale, row.dueOn),
+        },
+        {
+          header: txt(locale, "colStatus"),
+          cell: (row) =>
+            h.span
+              .class("inline-flex flex-wrap items-center gap-1")
+              .children(documentBadges(h, locale, row)),
+        },
+        {
+          header: txt(locale, "colTotal"),
+          align: "end",
+          numeric: true,
+          cell: (row) => amount(h, fmtMoney(locale, row.total)),
+        },
+      ],
     }),
-    tabs(h, {
-      label: txt(locale, "tabsLabel"),
-      items: tabItems,
-      selected: activeTabId(q),
-    }),
-    h.div.class("flex flex-wrap items-end justify-between gap-2.5").children([
-      h.form
-        .class("flex flex-1 flex-wrap items-center gap-2")
-        .on("submit", Message.SubmittedSearch(), { preventDefault: true })
-        .children([
-          h.div.class("min-w-[220px] max-w-[360px] flex-[1_1_240px]").children([
-            searchInput(h, {
-              value: model.searchInput,
-              placeholder: txt(locale, "searchPlaceholder"),
-              ariaLabel: txt(locale, "searchLabel"),
-              onInput: (value) => Message.ChangedSearch({ value }),
+    h.div.class("flex items-center justify-between gap-3").children([
+      h.span
+        .class(cn(ui.small, ui.muted, ui.num))
+        .children([txt(locale, "showingCount", { count: data.items.length })]),
+      ...(data.nextCursor === null
+        ? []
+        : [
+            button(h, {
+              label: txt(locale, "loadMore"),
+              onClick: Message.ClickedLoadMore(),
+              busy: loadingMore,
             }),
           ]),
-          select(h, {
-            id: "docs-status",
-            label: txt(locale, "statusLabel"),
-            value: q.status ?? "",
-            className: "w-auto min-w-[150px]",
-            onChange: (value) => Message.SelectedStatus({ value }),
-            options: [
-              { value: "", label: txt(locale, "allStatuses") },
-              {
-                value: "draft",
-                label: textOf(t, I18n.enumText({ name: "documentStatus", value: "draft" })),
-              },
-              {
-                value: "issued",
-                label: textOf(t, I18n.enumText({ name: "documentStatus", value: "issued" })),
-              },
-              {
-                value: "cancelled",
-                label: textOf(t, I18n.enumText({ name: "documentStatus", value: "cancelled" })),
-              },
-            ],
-          }),
-          select(h, {
-            id: "docs-settlement",
-            label: txt(locale, "settlementLabel"),
-            value: q.settlement ?? "",
-            className: "w-auto min-w-[150px]",
-            onChange: (value) => Message.SelectedSettlement({ value }),
-            options: [
-              { value: "", label: txt(locale, "allSettlements") },
-              {
-                value: "unpaid",
-                label: textOf(t, I18n.enumText({ name: "settlement", value: "unpaid" })),
-              },
-              {
-                value: "partially_paid",
-                label: textOf(t, I18n.enumText({ name: "settlement", value: "partially_paid" })),
-              },
-              {
-                value: "paid",
-                label: textOf(t, I18n.enumText({ name: "settlement", value: "paid" })),
-              },
-              {
-                value: "overpaid",
-                label: textOf(t, I18n.enumText({ name: "settlement", value: "overpaid" })),
-              },
-              {
-                value: "credited",
-                label: textOf(t, I18n.enumText({ name: "settlement", value: "credited" })),
-              },
-            ],
-          }),
-          checkbox(h, {
-            id: "docs-overdue",
-            label: txt(locale, "overdueOnly"),
-            checked: q.overdue === true,
-            onToggle: (checked) => Message.ToggledOverdue({ checked }),
-          }),
-          button(h, {
-            label: txt(locale, "applySearch"),
-            type: "submit",
-            small: true,
-          }),
-          ...(hasFilters
-            ? [
-                button(h, {
-                  label: txt(locale, "clearFilters"),
-                  onClick: Message.ClickedClearFilters(),
-                  variant: "ghost",
-                  small: true,
-                }),
-              ]
-            : []),
-        ]),
     ]),
-    body,
   ]);
-};
 
 export const view: {
   (ctx: PageContext, h: Html.H<Message>): (model: Model) => ReturnType<typeof viewImpl>;

@@ -655,178 +655,245 @@ const executeIdempotentWrite = (
   const headers = idempotencyHeaders(key);
   switch (action) {
     case "send": {
-      const recipients = Arr.filter(
-        Arr.map(Str.split(model.sendTo, ","), (s) => Str.trim(s)),
-        (s) => s !== "",
-      );
-      const payload: Types.Mutable<SendInput> = {
-        language: Locale.make(model.sendLanguage),
-        purpose: DeliveryPurpose.make(model.sendPurpose),
-        reminders: model.sendReminders,
-      };
-      if (recipients.length > 0) payload.to = recipients;
-      return {
-        model: base,
-        commands: [
-          apiCommand(
-            Message,
-            "SendDocument",
-            (c) =>
-              c.documents.send({
-                params: { workspaceId: ws.id, documentId: route.id },
-                headers,
-                payload,
-              }),
-            (): Message =>
-              Message.ActionSucceeded({ toast: txt(locale, "toastSent"), reload: true }),
-            (failure): Message => Message.ActionFailed({ failure }),
-          ),
-        ],
-      };
+      return writeSend(model, base, ws, route, headers, locale);
     }
     case "payment": {
-      if (bundle === undefined) return { model: { ...model, busy: false } };
-      const parsed = parseDecimalText(model.payAmount);
-      const amountVal =
-        parsed !== undefined ? MoneyMath.make(parsed, bundle.doc.totals.gross.currency) : undefined;
-      const paidOn = isIsoDateString(model.payDate) ? model.payDate : undefined;
-      const payload: Types.Mutable<RecordPaymentInput> = {
-        target: { document: route.id },
-        method: PaymentMethod.make(model.payMethod),
-      };
-      if (amountVal !== undefined) payload.amount = amountVal;
-      if (paidOn !== undefined) payload.paidOn = paidOn;
-      const note = Str.trim(model.payNote);
-      if (note !== "") payload.note = note;
-      return {
-        model: base,
-        commands: [
-          apiCommand(
-            Message,
-            "RecordPayment",
-            (c) =>
-              c.payments.record({
-                params: { workspaceId: ws.id },
-                headers,
-                payload,
-              }),
-            (res): Message => {
-              const ptd = res.issued[0];
-              const toast =
-                ptd !== undefined && ptd.number !== null
-                  ? txt(locale, "dlgPayPtdToast", { number: ptd.number })
-                  : txt(locale, "toastPaid");
-              return Message.ActionSucceeded({ toast, reload: true });
-            },
-            (failure): Message => Message.ActionFailed({ failure }),
-          ),
-        ],
-      };
+      return writePayment(bundle, model, route, base, ws, headers, locale);
     }
     case "cancel": {
-      const reason = Str.trim(model.reasonText);
-      return {
-        model: base,
-        commands: [
-          apiCommand(
-            Message,
-            "CancelDocument",
-            (c) =>
-              c.documents.cancel({
-                params: { workspaceId: ws.id, documentId: route.id },
-                headers,
-                payload: { reason },
-              }),
-            (): Message =>
-              Message.ActionSucceeded({
-                toast: txt(locale, "toastCancelled"),
-                reload: true,
-              }),
-            (failure): Message => Message.ActionFailed({ failure }),
-          ),
-        ],
-      };
+      return writeCancel(model, base, ws, route, headers, locale);
     }
     case "correct": {
-      const reason = Str.trim(model.reasonText);
-      return {
-        model: base,
-        commands: [
-          apiCommand(
-            Message,
-            "IssueCreditNote",
-            (c) =>
-              c.documents.correct({
-                params: { workspaceId: ws.id, documentId: route.id },
-                headers,
-                payload: { reason, lines: "full" },
-              }),
-            (creditNote): Message =>
-              Message.ActionSucceeded({
-                toast: txt(locale, "toastIssued"),
-                navigateTo: href({
-                  _tag: "Document",
-                  ws: route.ws,
-                  id: creditNote.id,
-                  tab: "preview",
-                }),
-                reload: false,
-              }),
-            (failure): Message => Message.ActionFailed({ failure }),
-          ),
-        ],
-      };
+      return writeCorrect(model, base, ws, route, headers, locale);
     }
     case "final":
-      return {
-        model: base,
-        commands: [
-          apiCommand(
-            Message,
-            "IssueFinalInvoice",
-            (c) =>
-              c.documents.issueFinalInvoice({
-                params: { workspaceId: ws.id, documentId: route.id },
-                headers,
-                payload: {},
-              }),
-            (finalInv): Message =>
-              Message.ActionSucceeded({
-                toast: txt(locale, "toastIssued"),
-                navigateTo: href({
-                  _tag: "Document",
-                  ws: route.ws,
-                  id: finalInv.id,
-                  tab: "preview",
-                }),
-                reload: false,
-              }),
-            (failure): Message => Message.ActionFailed({ failure }),
-          ),
-        ],
-      };
+      return writeFinal(base, ws, route, headers, locale);
     case "issue": {
-      if (bundle === undefined) return { model: { ...model, busy: false } };
-      return {
-        model: base,
-        commands: [
-          apiCommand(
-            Message,
-            "IssueDraftFromDetail",
-            (c) =>
-              c.documents.issueDraft({
-                params: { workspaceId: ws.id, documentId: route.id },
-                headers: { ...headers, ...ifMatch(bundle.doc.revision) },
-                payload: {},
-              }),
-            (): Message =>
-              Message.ActionSucceeded({ toast: txt(locale, "toastIssued"), reload: true }),
-            (failure): Message => Message.ActionFailed({ failure }),
-          ),
-        ],
-      };
+      return writeIssue(bundle, model, base, ws, route, headers, locale);
     }
   }
+};
+
+const writeSend = (
+  model: Model,
+  base: Model,
+  ws: NonNullable<PageContext["workspace"]>,
+  route: Route,
+  headers: ReturnType<typeof idempotencyHeaders>,
+  locale: PageContext["locale"],
+) => {
+  const recipients = Arr.filter(
+    Arr.map(Str.split(model.sendTo, ","), (s) => Str.trim(s)),
+    (s) => s !== "",
+  );
+  const payload: Types.Mutable<SendInput> = {
+    language: Locale.make(model.sendLanguage),
+    purpose: DeliveryPurpose.make(model.sendPurpose),
+    reminders: model.sendReminders,
+  };
+  if (recipients.length > 0) payload.to = recipients;
+  return {
+    model: base,
+    commands: [
+      apiCommand(
+        Message,
+        "SendDocument",
+        (c) =>
+          c.documents.send({
+            params: { workspaceId: ws.id, documentId: route.id },
+            headers,
+            payload,
+          }),
+        (): Message => Message.ActionSucceeded({ toast: txt(locale, "toastSent"), reload: true }),
+        (failure): Message => Message.ActionFailed({ failure }),
+      ),
+    ],
+  };
+};
+
+const writePayment = (
+  bundle: typeof DetailBundle.Type | undefined,
+  model: Model,
+  route: Route,
+  base: Model,
+  ws: NonNullable<PageContext["workspace"]>,
+  headers: ReturnType<typeof idempotencyHeaders>,
+  locale: PageContext["locale"],
+) => {
+  if (bundle === undefined) return { model: { ...model, busy: false } };
+  const parsed = parseDecimalText(model.payAmount);
+  const amountVal =
+    parsed !== undefined ? MoneyMath.make(parsed, bundle.doc.totals.gross.currency) : undefined;
+  const paidOn = isIsoDateString(model.payDate) ? model.payDate : undefined;
+  const payload: Types.Mutable<RecordPaymentInput> = {
+    target: { document: route.id },
+    method: PaymentMethod.make(model.payMethod),
+  };
+  if (amountVal !== undefined) payload.amount = amountVal;
+  if (paidOn !== undefined) payload.paidOn = paidOn;
+  const note = Str.trim(model.payNote);
+  if (note !== "") payload.note = note;
+  return {
+    model: base,
+    commands: [
+      apiCommand(
+        Message,
+        "RecordPayment",
+        (c) =>
+          c.payments.record({
+            params: { workspaceId: ws.id },
+            headers,
+            payload,
+          }),
+        (res): Message => recordedPayment(locale, res.issued[0]),
+        (failure): Message => Message.ActionFailed({ failure }),
+      ),
+    ],
+  };
+};
+
+const recordedPayment = (
+  locale: PageContext["locale"],
+  ptd: { readonly number: string | null } | undefined,
+): Message => {
+  const toast =
+    ptd !== undefined && ptd.number !== null
+      ? txt(locale, "dlgPayPtdToast", { number: ptd.number })
+      : txt(locale, "toastPaid");
+  return Message.ActionSucceeded({ toast, reload: true });
+};
+
+const writeCancel = (
+  model: Model,
+  base: Model,
+  ws: NonNullable<PageContext["workspace"]>,
+  route: Route,
+  headers: ReturnType<typeof idempotencyHeaders>,
+  locale: PageContext["locale"],
+) => {
+  const reason = Str.trim(model.reasonText);
+  return {
+    model: base,
+    commands: [
+      apiCommand(
+        Message,
+        "CancelDocument",
+        (c) =>
+          c.documents.cancel({
+            params: { workspaceId: ws.id, documentId: route.id },
+            headers,
+            payload: { reason },
+          }),
+        (): Message =>
+          Message.ActionSucceeded({
+            toast: txt(locale, "toastCancelled"),
+            reload: true,
+          }),
+        (failure): Message => Message.ActionFailed({ failure }),
+      ),
+    ],
+  };
+};
+
+const writeCorrect = (
+  model: Model,
+  base: Model,
+  ws: NonNullable<PageContext["workspace"]>,
+  route: Route,
+  headers: ReturnType<typeof idempotencyHeaders>,
+  locale: PageContext["locale"],
+) => {
+  const reason = Str.trim(model.reasonText);
+  return {
+    model: base,
+    commands: [
+      apiCommand(
+        Message,
+        "IssueCreditNote",
+        (c) =>
+          c.documents.correct({
+            params: { workspaceId: ws.id, documentId: route.id },
+            headers,
+            payload: { reason, lines: "full" },
+          }),
+        (creditNote): Message =>
+          Message.ActionSucceeded({
+            toast: txt(locale, "toastIssued"),
+            navigateTo: href({
+              _tag: "Document",
+              ws: route.ws,
+              id: creditNote.id,
+              tab: "preview",
+            }),
+            reload: false,
+          }),
+        (failure): Message => Message.ActionFailed({ failure }),
+      ),
+    ],
+  };
+};
+
+const writeFinal = (
+  base: Model,
+  ws: NonNullable<PageContext["workspace"]>,
+  route: Route,
+  headers: ReturnType<typeof idempotencyHeaders>,
+  locale: PageContext["locale"],
+): PageReturn<Model, Message> => ({
+  model: base,
+  commands: [
+    apiCommand(
+      Message,
+      "IssueFinalInvoice",
+      (c) =>
+        c.documents.issueFinalInvoice({
+          params: { workspaceId: ws.id, documentId: route.id },
+          headers,
+          payload: {},
+        }),
+      (finalInv): Message =>
+        Message.ActionSucceeded({
+          toast: txt(locale, "toastIssued"),
+          navigateTo: href({
+            _tag: "Document",
+            ws: route.ws,
+            id: finalInv.id,
+            tab: "preview",
+          }),
+          reload: false,
+        }),
+      (failure): Message => Message.ActionFailed({ failure }),
+    ),
+  ],
+});
+
+const writeIssue = (
+  bundle: typeof DetailBundle.Type | undefined,
+  model: Model,
+  base: Model,
+  ws: NonNullable<PageContext["workspace"]>,
+  route: Route,
+  headers: ReturnType<typeof idempotencyHeaders>,
+  locale: PageContext["locale"],
+) => {
+  if (bundle === undefined) return { model: { ...model, busy: false } };
+  return {
+    model: base,
+    commands: [
+      apiCommand(
+        Message,
+        "IssueDraftFromDetail",
+        (c) =>
+          c.documents.issueDraft({
+            params: { workspaceId: ws.id, documentId: route.id },
+            headers: { ...headers, ...ifMatch(bundle.doc.revision) },
+            payload: {},
+          }),
+        (): Message => Message.ActionSucceeded({ toast: txt(locale, "toastIssued"), reload: true }),
+        (failure): Message => Message.ActionFailed({ failure }),
+      ),
+    ],
+  };
 };
 
 const startIdempotentWrite = (
@@ -876,66 +943,33 @@ const updateImpl = (
   if ((model.busy || model.pendingAction !== null) && editedFieldTag.test(message._tag))
     return { model };
 
+  const submitWrite = (action: PendingWriteKind) =>
+    submitIdempotentWrite(model, ctx, bundle, canSubmit, action);
   return Message.match(message, {
-    LoadedDetail: ({ seq, data }) => {
-      const detail = Remote.succeed(model.detail, seq, data);
-      if (detail === model.detail) return { model };
-      const contact = readContactSnapshot(data.doc.contact);
-      const allowed = documentActions(data.doc, ws?.role);
-      return {
-        model: {
-          ...model,
-          detail,
-          activeDialog:
-            model.activeDialog !== null && allowed[model.activeDialog] ? model.activeDialog : null,
-          sendTo: model.sendTo === "" ? Arr.join(contact?.billingEmails ?? [], ", ") : model.sendTo,
-          payAmount:
-            model.payAmount === ""
-              ? data.doc.totals.gross.amount.pipe(BigDecimal.normalize, BigDecimal.format)
-              : model.payAmount,
-          payMethod: data.doc.paymentMethod,
-        },
-      };
-    },
+    LoadedDetail: (reply) => onLoadedDetail(model, ws, reply),
     FailedDetail: ({ seq, failure }) => ({
       model: { ...model, detail: Remote.fail(model.detail, seq, failure) },
     }),
-    ClickedRetry: () => {
-      if (ws === null || model.busy || model.pendingAction !== null) return { model };
-      return reloadDetail(model, ws.id, route.id);
-    },
-    OpenedDialog: ({ dialog: dlg, paymentId }) => {
-      if (dlg === null || !canStart(dlg)) return { model };
-      if (model.pendingAction === dlg) return { model: { ...model, activeDialog: dlg } };
-      return {
-        model: {
-          ...model,
-          activeDialog: dlg,
-          dialogError: null,
-          reasonText: "",
-          removingPaymentId: paymentId ?? null,
-        },
-      };
-    },
-    ClosedDialog: () =>
-      model.busy
-        ? { model }
-        : {
-            model: {
-              ...model,
-              activeDialog: null,
-              dialogError: model.pendingAction === null ? null : model.dialogError,
-              removingPaymentId: null,
-            },
-          },
-    GotRequestKey: ({ action, key }) => {
-      if (!model.busy || model.pendingAction !== action || model.pendingRequestKey !== null)
-        return { model };
-      if (ws === null || actions?.[action] !== true || model.activeDialog !== action) {
-        return { model: { ...model, busy: false, pendingAction: null } };
-      }
-      return executeIdempotentWrite(model, action, key, ws, route, bundle, ctx.locale);
-    },
+    ClickedRetry: () => onClickedRetry(ws, model, route),
+    OpenedDialog: (reply) => onOpenedDialog(canStart, model, reply),
+    ClosedDialog: () => onClosedDialog(model),
+    GotRequestKey: (reply) => onGotRequestKey(model, ws, actions, route, bundle, ctx, reply),
+    ...detailDialogHandlers(model, ws, canSubmit, submitWrite, route, ctx),
+    ...detailActionHandlers(model, ws, bundle, canStart, route, ctx),
+    ActionSucceeded: (reply) => onActionSucceeded(model, ws, route, reply),
+    ActionFailed: (reply) => onActionFailed(model, ctx, reply),
+  } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
+};
+
+const detailDialogHandlers = (
+  model: Model,
+  ws: PageContext["workspace"],
+  canSubmit: (dialog: NonNullable<typeof ActiveDialog.Type>) => boolean,
+  submitWrite: (action: PendingWriteKind) => PageReturn<Model, Message>,
+  route: Route,
+  ctx: PageContext,
+) =>
+  ({
     ChangedSendTo: ({ value }) => ({
       model: { ...model, sendTo: value },
     }),
@@ -954,244 +988,389 @@ const updateImpl = (
     ToggledSendReminders: ({ checked }) => ({
       model: { ...model, sendReminders: checked },
     }),
-    SubmittedSend: () => {
-      if (ws === null || !canSubmit("send")) return { model };
-      return startIdempotentWrite(model, "send", ws, route, bundle, ctx.locale);
-    },
+    SubmittedSend: () => submitWrite("send"),
     ChangedPayAmount: ({ value }) => ({
       model: { ...model, payAmount: value },
     }),
     ChangedPayDate: ({ value }) => ({
       model: { ...model, payDate: value },
     }),
-    ChangedPayMethod: ({ value }) => ({
-      model: {
-        ...model,
-        payMethod:
-          value === "cash" || value === "card" || value === "other" ? value : "bank_transfer",
-      },
-    }),
+    ChangedPayMethod: (reply) => onChangedPayMethod(model, reply),
     ChangedPayNote: ({ value }) => ({
       model: { ...model, payNote: value },
     }),
-    SubmittedPayment: () => {
-      if (ws === null || bundle === undefined || !canSubmit("payment")) {
-        return { model };
-      }
-      return startIdempotentWrite(model, "payment", ws, route, bundle, ctx.locale);
-    },
+    SubmittedPayment: () => submitWrite("payment"),
     ChangedReason: ({ value }) => ({
       model: { ...model, reasonText: value },
     }),
-    SubmittedCancel: () => {
-      if (ws === null || !canSubmit("cancel") || Str.trim(model.reasonText) === "") {
-        return { model };
-      }
-      return startIdempotentWrite(model, "cancel", ws, route, bundle, ctx.locale);
-    },
-    SubmittedCreditNote: () => {
-      if (ws === null || !canSubmit("correct") || Str.trim(model.reasonText) === "") {
-        return { model };
-      }
-      return startIdempotentWrite(model, "correct", ws, route, bundle, ctx.locale);
-    },
-    SubmittedUnlock: () => {
-      if (ws === null || !canSubmit("unlock") || Str.trim(model.reasonText) === "") {
-        return { model };
-      }
-      const reason = Str.trim(model.reasonText);
-      return {
-        model: { ...model, busy: true, dialogError: null },
-        commands: [
-          apiCommand(
-            Message,
-            "UnlockDocument",
-            (c) =>
-              c.documents.unlock({
-                params: { workspaceId: ws.id, documentId: route.id },
-                payload: { reason },
-              }),
-            (): Message =>
-              Message.ActionSucceeded({ toast: txt(ctx.locale, "toastUnlocked"), reload: true }),
-            (failure): Message => Message.ActionFailed({ failure }),
-          ),
-        ],
-      };
-    },
-    SubmittedRemovePayment: () => {
-      if (
-        ws === null ||
-        !canSubmit("removePayment") ||
-        model.removingPaymentId === null ||
-        Str.trim(model.reasonText) === ""
-      ) {
-        return { model };
-      }
-      const paymentId = PaymentId.make(model.removingPaymentId);
-      const reason = Str.trim(model.reasonText);
-      return {
-        model: { ...model, busy: true, dialogError: null },
-        commands: [
-          apiCommand(
-            Message,
-            "RemovePayment",
-            (c) =>
-              c.payments.remove({
-                params: { workspaceId: ws.id, paymentId },
-                payload: { reason },
-              }),
-            (): Message =>
-              Message.ActionSucceeded({
-                toast: txt(ctx.locale, "toastPaymentRemoved"),
-                reload: true,
-              }),
-            (failure): Message => Message.ActionFailed({ failure }),
-          ),
-        ],
-      };
-    },
-    SubmittedFinalInvoice: () => {
-      if (ws === null || !canSubmit("final")) {
-        return { model };
-      }
-      return startIdempotentWrite(model, "final", ws, route, bundle, ctx.locale);
-    },
-    SubmittedIssueDraft: () => {
-      if (ws === null || bundle === undefined || !canSubmit("issue")) {
-        return { model };
-      }
-      return startIdempotentWrite(model, "issue", ws, route, bundle, ctx.locale);
-    },
-    ClickedLock: () => {
-      if (ws === null || !canStart("lock")) return { model };
-      return {
-        model: { ...model, busy: true },
-        commands: [
-          apiCommand(
-            Message,
-            "LockDocument",
-            (c) => c.documents.lock({ params: { workspaceId: ws.id, documentId: route.id } }),
-            (): Message =>
-              Message.ActionSucceeded({ toast: txt(ctx.locale, "toastLocked"), reload: true }),
-            (failure): Message => Message.ActionFailed({ failure }),
-          ),
-        ],
-      };
-    },
-    ClickedDiscardDraft: () => {
-      if (ws === null || bundle === undefined || !canStart("discard")) {
-        return { model };
-      }
-      return {
-        model: { ...model, busy: true },
-        commands: [
-          apiCommand(
-            Message,
-            "DiscardDraft",
-            (c) =>
-              c.documents.discardDraft({
-                params: { workspaceId: ws.id, documentId: route.id },
-                headers: ifMatch(bundle.doc.revision),
-              }),
-            (): Message =>
-              Message.ActionSucceeded({
-                toast: txt(ctx.locale, "toastCancelled"),
-                navigateTo: href({ _tag: "Documents", ws: route.ws, query: {} }),
-                reload: false,
-              }),
-            (failure): Message => Message.ActionFailed({ failure }),
-          ),
-        ],
-      };
-    },
-    ClickedCreateShare: () => {
-      if (ws === null || bundle === undefined || !canStart("share") || bundle.doc.share !== null)
-        return { model };
-      return {
-        model: { ...model, busy: true },
-        commands: [
-          apiCommand(
-            Message,
-            "CreateShareLink",
-            (c) => c.shareLinks.create({ params: { workspaceId: ws.id, documentId: route.id } }),
-            (): Message =>
-              Message.ActionSucceeded({
-                toast: txt(ctx.locale, "toastShareCreated"),
-                reload: true,
-              }),
-            (failure): Message => Message.ActionFailed({ failure }),
-          ),
-        ],
-      };
-    },
+    SubmittedCancel: () => submitWrite("cancel"),
+    SubmittedCreditNote: () => submitWrite("correct"),
+    SubmittedUnlock: () => onSubmittedUnlock(ws, canSubmit, model, route, ctx),
+    SubmittedRemovePayment: () => onSubmittedRemovePayment(ws, canSubmit, model, ctx),
+    SubmittedFinalInvoice: () => submitWrite("final"),
+    SubmittedIssueDraft: () => submitWrite("issue"),
+  }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
+
+const detailActionHandlers = (
+  model: Model,
+  ws: PageContext["workspace"],
+  bundle: typeof DetailBundle.Type | undefined,
+  canStart: (action: keyof ReturnType<typeof documentActions>) => boolean,
+  route: Route,
+  ctx: PageContext,
+) =>
+  ({
+    ClickedLock: () => onClickedLock(ws, canStart, model, route, ctx),
+    ClickedDiscardDraft: () => onClickedDiscardDraft(ws, bundle, canStart, model, route, ctx),
+    ClickedCreateShare: () => onClickedCreateShare(ws, bundle, canStart, model, route, ctx),
     ClickedCopyShare: ({ url }) => ({
       model,
       commands: [copyTextCommand(url, (ok) => Message.CopiedShare({ ok }))],
     }),
-    CopiedShare: ({ ok }) => ({
-      model,
-      outMessage: Intent_.toast(
-        ok ? sharedCopy(ctx.locale, "copied") : sharedCopy(ctx.locale, "copyFailed"),
-        ok ? "info" : "error",
+    CopiedShare: (reply) => onCopiedShare(model, ctx, reply),
+    ClickedRevokeShare: () => onClickedRevokeShare(ws, bundle, canStart, model, route, ctx),
+  }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
+
+const onClosedDialog = (model: Model) =>
+  model.busy
+    ? { model }
+    : {
+        model: {
+          ...model,
+          activeDialog: null,
+          dialogError: model.pendingAction === null ? null : model.dialogError,
+          removingPaymentId: null,
+        },
+      };
+
+const onChangedPayMethod = (
+  model: Model,
+  { value }: Extract<Message, { readonly _tag: "ChangedPayMethod" }>,
+): PageReturn<Model, Message> => ({
+  model: {
+    ...model,
+    payMethod: value === "cash" || value === "card" || value === "other" ? value : "bank_transfer",
+  },
+});
+
+const onCopiedShare = (
+  model: Model,
+  ctx: PageContext,
+  { ok }: Extract<Message, { readonly _tag: "CopiedShare" }>,
+) => ({
+  model,
+  outMessage: Intent_.toast(
+    ok ? sharedCopy(ctx.locale, "copied") : sharedCopy(ctx.locale, "copyFailed"),
+    ok ? "info" : "error",
+  ),
+});
+
+const onActionFailed = (
+  model: Model,
+  ctx: PageContext,
+  { failure }: Extract<Message, { readonly _tag: "ActionFailed" }>,
+) =>
+  model.busy
+    ? {
+        model: {
+          ...model,
+          busy: false,
+          dialogError: textOf(translator(ctx.locale), failure.text),
+          pendingRequestKey: preserveRequestKey(failure) ? model.pendingRequestKey : null,
+          pendingAction: preserveRequestKey(failure) ? model.pendingAction : null,
+        },
+        outMessage:
+          model.activeDialog === null
+            ? Intent_.toast(textOf(translator(ctx.locale), failure.text), "error")
+            : undefined,
+      }
+    : { model };
+
+const submitIdempotentWrite = (
+  model: Model,
+  ctx: PageContext,
+  bundle: typeof DetailBundle.Type | undefined,
+  canSubmit: (dialog: NonNullable<typeof ActiveDialog.Type>) => boolean,
+  action: PendingWriteKind,
+): PageReturn<Model, Message> => {
+  if (ctx.workspace === null || !canSubmit(action)) return { model };
+  if ((action === "payment" || action === "issue") && bundle === undefined) return { model };
+  if ((action === "cancel" || action === "correct") && Str.trim(model.reasonText) === "") {
+    return { model };
+  }
+  return startIdempotentWrite(model, action, ctx.workspace, model.route, bundle, ctx.locale);
+};
+
+const onLoadedDetail = (
+  model: Model,
+  ws: PageContext["workspace"],
+  { seq, data }: Extract<Message, { readonly _tag: "LoadedDetail" }>,
+) => {
+  const detail = Remote.succeed(model.detail, seq, data);
+  if (detail === model.detail) return { model };
+  const contact = readContactSnapshot(data.doc.contact);
+  const allowed = documentActions(data.doc, ws?.role);
+  return {
+    model: {
+      ...model,
+      detail,
+      activeDialog:
+        model.activeDialog !== null && allowed[model.activeDialog] ? model.activeDialog : null,
+      sendTo: model.sendTo === "" ? Arr.join(contact?.billingEmails ?? [], ", ") : model.sendTo,
+      payAmount:
+        model.payAmount === ""
+          ? data.doc.totals.gross.amount.pipe(BigDecimal.normalize, BigDecimal.format)
+          : model.payAmount,
+      payMethod: data.doc.paymentMethod,
+    },
+  };
+};
+
+const onClickedRetry = (ws: PageContext["workspace"], model: Model, route: Route) => {
+  if (ws === null || model.busy || model.pendingAction !== null) return { model };
+  return reloadDetail(model, ws.id, route.id);
+};
+
+const onOpenedDialog = (
+  canStart: (action: keyof ReturnType<typeof documentActions>) => boolean,
+  model: Model,
+  { dialog: dlg, paymentId }: Extract<Message, { readonly _tag: "OpenedDialog" }>,
+) => {
+  if (dlg === null || !canStart(dlg)) return { model };
+  if (model.pendingAction === dlg) return { model: { ...model, activeDialog: dlg } };
+  return {
+    model: {
+      ...model,
+      activeDialog: dlg,
+      dialogError: null,
+      reasonText: "",
+      removingPaymentId: paymentId ?? null,
+    },
+  };
+};
+
+const onGotRequestKey = (
+  model: Model,
+  ws: PageContext["workspace"],
+  actions: ReturnType<typeof documentActions> | undefined,
+  route: Route,
+  bundle: typeof DetailBundle.Type | undefined,
+  ctx: PageContext,
+  { action, key }: Extract<Message, { readonly _tag: "GotRequestKey" }>,
+) => {
+  if (!model.busy || model.pendingAction !== action || model.pendingRequestKey !== null)
+    return { model };
+  if (ws === null || actions?.[action] !== true || model.activeDialog !== action) {
+    return { model: { ...model, busy: false, pendingAction: null } };
+  }
+  return executeIdempotentWrite(model, action, key, ws, route, bundle, ctx.locale);
+};
+
+const onSubmittedUnlock = (
+  ws: PageContext["workspace"],
+  canSubmit: (currentDialog: NonNullable<typeof ActiveDialog.Type>) => boolean,
+  model: Model,
+  route: Route,
+  ctx: PageContext,
+) => {
+  if (ws === null || !canSubmit("unlock") || Str.trim(model.reasonText) === "") {
+    return { model };
+  }
+  const reason = Str.trim(model.reasonText);
+  return {
+    model: { ...model, busy: true, dialogError: null },
+    commands: [
+      apiCommand(
+        Message,
+        "UnlockDocument",
+        (c) =>
+          c.documents.unlock({
+            params: { workspaceId: ws.id, documentId: route.id },
+            payload: { reason },
+          }),
+        (): Message =>
+          Message.ActionSucceeded({ toast: txt(ctx.locale, "toastUnlocked"), reload: true }),
+        (failure): Message => Message.ActionFailed({ failure }),
       ),
-    }),
-    ClickedRevokeShare: () => {
-      if (ws === null || bundle === undefined || bundle.doc.share === null || !canStart("share"))
-        return { model };
-      return {
-        model: { ...model, busy: true },
-        commands: [
-          apiCommand(
-            Message,
-            "RevokeShareLink",
-            (c) => c.shareLinks.revoke({ params: { workspaceId: ws.id, documentId: route.id } }),
-            (): Message =>
-              Message.ActionSucceeded({
-                toast: txt(ctx.locale, "toastShareRevoked"),
-                reload: true,
-              }),
-            (failure): Message => Message.ActionFailed({ failure }),
-          ),
-        ],
-      };
-    },
-    ActionSucceeded: ({ toast, navigateTo, reload }) => {
-      if (!model.busy) return { model };
-      const nextBase: Model = {
-        ...model,
-        busy: false,
-        activeDialog: null,
-        dialogError: null,
-        removingPaymentId: null,
-        pendingRequestKey: null,
-        pendingAction: null,
-      };
-      if (navigateTo !== undefined) {
-        return { model: nextBase, outMessage: Intent_.navigate(navigateTo) };
-      }
-      if (reload && ws !== null) {
-        const refreshed = reloadDetail(nextBase, ws.id, route.id);
-        return { ...refreshed, outMessage: Intent_.toast(toast) };
-      }
-      return { model: nextBase, outMessage: Intent_.toast(toast) };
-    },
-    ActionFailed: ({ failure }) =>
-      model.busy
-        ? {
-            model: {
-              ...model,
-              busy: false,
-              dialogError: textOf(translator(ctx.locale), failure.text),
-              pendingRequestKey: preserveRequestKey(failure) ? model.pendingRequestKey : null,
-              pendingAction: preserveRequestKey(failure) ? model.pendingAction : null,
-            },
-            outMessage:
-              model.activeDialog === null
-                ? Intent_.toast(textOf(translator(ctx.locale), failure.text), "error")
-                : undefined,
-          }
-        : { model },
-  } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
+    ],
+  };
+};
+
+const onSubmittedRemovePayment = (
+  ws: PageContext["workspace"],
+  canSubmit: (currentDialog: NonNullable<typeof ActiveDialog.Type>) => boolean,
+  model: Model,
+  ctx: PageContext,
+) => {
+  if (
+    ws === null ||
+    !canSubmit("removePayment") ||
+    model.removingPaymentId === null ||
+    Str.trim(model.reasonText) === ""
+  ) {
+    return { model };
+  }
+  const paymentId = PaymentId.make(model.removingPaymentId);
+  const reason = Str.trim(model.reasonText);
+  return {
+    model: { ...model, busy: true, dialogError: null },
+    commands: [
+      apiCommand(
+        Message,
+        "RemovePayment",
+        (c) =>
+          c.payments.remove({
+            params: { workspaceId: ws.id, paymentId },
+            payload: { reason },
+          }),
+        (): Message =>
+          Message.ActionSucceeded({
+            toast: txt(ctx.locale, "toastPaymentRemoved"),
+            reload: true,
+          }),
+        (failure): Message => Message.ActionFailed({ failure }),
+      ),
+    ],
+  };
+};
+
+const onClickedLock = (
+  ws: PageContext["workspace"],
+  canStart: (action: keyof ReturnType<typeof documentActions>) => boolean,
+  model: Model,
+  route: Route,
+  ctx: PageContext,
+) => {
+  if (ws === null || !canStart("lock")) return { model };
+  return {
+    model: { ...model, busy: true },
+    commands: [
+      apiCommand(
+        Message,
+        "LockDocument",
+        (c) => c.documents.lock({ params: { workspaceId: ws.id, documentId: route.id } }),
+        (): Message =>
+          Message.ActionSucceeded({ toast: txt(ctx.locale, "toastLocked"), reload: true }),
+        (failure): Message => Message.ActionFailed({ failure }),
+      ),
+    ],
+  };
+};
+
+const onClickedDiscardDraft = (
+  ws: PageContext["workspace"],
+  bundle: typeof DetailBundle.Type | undefined,
+  canStart: (action: keyof ReturnType<typeof documentActions>) => boolean,
+  model: Model,
+  route: Route,
+  ctx: PageContext,
+) => {
+  if (ws === null || bundle === undefined || !canStart("discard")) {
+    return { model };
+  }
+  return {
+    model: { ...model, busy: true },
+    commands: [
+      apiCommand(
+        Message,
+        "DiscardDraft",
+        (c) =>
+          c.documents.discardDraft({
+            params: { workspaceId: ws.id, documentId: route.id },
+            headers: ifMatch(bundle.doc.revision),
+          }),
+        (): Message =>
+          Message.ActionSucceeded({
+            toast: txt(ctx.locale, "toastCancelled"),
+            navigateTo: href({ _tag: "Documents", ws: route.ws, query: {} }),
+            reload: false,
+          }),
+        (failure): Message => Message.ActionFailed({ failure }),
+      ),
+    ],
+  };
+};
+
+const onClickedCreateShare = (
+  ws: PageContext["workspace"],
+  bundle: typeof DetailBundle.Type | undefined,
+  canStart: (action: keyof ReturnType<typeof documentActions>) => boolean,
+  model: Model,
+  route: Route,
+  ctx: PageContext,
+) => {
+  if (ws === null || bundle === undefined || !canStart("share") || bundle.doc.share !== null)
+    return { model };
+  return {
+    model: { ...model, busy: true },
+    commands: [
+      apiCommand(
+        Message,
+        "CreateShareLink",
+        (c) => c.shareLinks.create({ params: { workspaceId: ws.id, documentId: route.id } }),
+        (): Message =>
+          Message.ActionSucceeded({
+            toast: txt(ctx.locale, "toastShareCreated"),
+            reload: true,
+          }),
+        (failure): Message => Message.ActionFailed({ failure }),
+      ),
+    ],
+  };
+};
+
+const onClickedRevokeShare = (
+  ws: PageContext["workspace"],
+  bundle: typeof DetailBundle.Type | undefined,
+  canStart: (action: keyof ReturnType<typeof documentActions>) => boolean,
+  model: Model,
+  route: Route,
+  ctx: PageContext,
+) => {
+  if (ws === null || bundle === undefined || bundle.doc.share === null || !canStart("share"))
+    return { model };
+  return {
+    model: { ...model, busy: true },
+    commands: [
+      apiCommand(
+        Message,
+        "RevokeShareLink",
+        (c) => c.shareLinks.revoke({ params: { workspaceId: ws.id, documentId: route.id } }),
+        (): Message =>
+          Message.ActionSucceeded({
+            toast: txt(ctx.locale, "toastShareRevoked"),
+            reload: true,
+          }),
+        (failure): Message => Message.ActionFailed({ failure }),
+      ),
+    ],
+  };
+};
+
+const onActionSucceeded = (
+  model: Model,
+  ws: PageContext["workspace"],
+  route: Route,
+  { toast, navigateTo, reload }: Extract<Message, { readonly _tag: "ActionSucceeded" }>,
+) => {
+  if (!model.busy) return { model };
+  const nextBase: Model = {
+    ...model,
+    busy: false,
+    activeDialog: null,
+    dialogError: null,
+    removingPaymentId: null,
+    pendingRequestKey: null,
+    pendingAction: null,
+  };
+  if (navigateTo !== undefined) {
+    return { model: nextBase, outMessage: Intent_.navigate(navigateTo) };
+  }
+  if (reload && ws !== null) {
+    const refreshed = reloadDetail(nextBase, ws.id, route.id);
+    return { ...refreshed, outMessage: Intent_.toast(toast) };
+  }
+  return { model: nextBase, outMessage: Intent_.toast(toast) };
 };
 
 export const update: {
@@ -1223,298 +1402,359 @@ const renderActiveDialog = (
     case null:
       return [];
     case "send":
-      return [
-        dialog(h, {
-          id: "dlg-send",
-          title: txt(locale, "dlgSendTitle"),
-          onClose: Message.ClosedDialog(),
-          body: [
-            ...err,
-            textField(h, {
-              disabled: fieldsDisabled,
-              id: "send-to",
-              label: txt(locale, "dlgSendTo"),
-              value: model.sendTo,
-              onInput: (value) => Message.ChangedSendTo({ value }),
-            }),
-            selectField(h, {
-              disabled: fieldsDisabled,
-              id: "send-lang",
-              label: txt(locale, "dlgSendLanguage"),
-              value: model.sendLanguage,
-              onChange: (value) => Message.ChangedSendLanguage({ value }),
-              options: [
-                { value: "cs", label: textOf(t, I18n.enumText({ name: "locale", value: "cs" })) },
-                { value: "en", label: textOf(t, I18n.enumText({ name: "locale", value: "en" })) },
-              ],
-            }),
-            selectField(h, {
-              disabled: fieldsDisabled,
-              id: "send-purpose",
-              label: txt(locale, "dlgSendPurpose"),
-              value: model.sendPurpose,
-              onChange: (value) => Message.ChangedSendPurpose({ value }),
-              options: [
-                {
-                  value: "document",
-                  label: textOf(t, I18n.enumText({ name: "deliveryPurpose", value: "document" })),
-                },
-                {
-                  value: "reminder",
-                  label: textOf(t, I18n.enumText({ name: "deliveryPurpose", value: "reminder" })),
-                },
-              ],
-            }),
-            checkbox(h, {
-              disabled: fieldsDisabled,
-              id: "send-reminders",
-              label: txt(locale, "dlgSendReminders"),
-              checked: model.sendReminders,
-              onToggle: (checked) => Message.ToggledSendReminders({ checked }),
-            }),
-          ],
-          actions: [
-            button(h, { label: sharedCopy(locale, "cancel"), onClick: Message.ClosedDialog() }),
-            button(h, {
-              label: txt(locale, "dlgSendSubmit"),
-              onClick: Message.SubmittedSend(),
-              variant: "primary",
-              busy: model.busy,
-            }),
-          ],
-        }),
-      ];
+      return renderDialogSend(h, locale, err, fieldsDisabled, model, t);
     case "payment":
-      return [
-        dialog(h, {
-          id: "dlg-payment",
-          title: txt(locale, "dlgPayTitle"),
-          onClose: Message.ClosedDialog(),
-          body: [
-            ...err,
-            textField(h, {
-              disabled: fieldsDisabled,
-              id: "pay-amount",
-              label: txt(locale, "dlgPayAmount"),
-              value: model.payAmount,
-              onInput: (value) => Message.ChangedPayAmount({ value }),
-              mono: true,
-            }),
-            textField(h, {
-              disabled: fieldsDisabled,
-              id: "pay-date",
-              label: txt(locale, "dlgPayDate"),
-              type: "date",
-              value: model.payDate,
-              onInput: (value) => Message.ChangedPayDate({ value }),
-            }),
-            selectField(h, {
-              disabled: fieldsDisabled,
-              id: "pay-method",
-              label: txt(locale, "dlgPayMethod"),
-              value: model.payMethod,
-              onChange: (value) => Message.ChangedPayMethod({ value }),
-              options: [
-                {
-                  value: "bank_transfer",
-                  label: textOf(
-                    t,
-                    I18n.enumText({ name: "paymentMethod", value: "bank_transfer" }),
-                  ),
-                },
-                {
-                  value: "cash",
-                  label: textOf(t, I18n.enumText({ name: "paymentMethod", value: "cash" })),
-                },
-                {
-                  value: "card",
-                  label: textOf(t, I18n.enumText({ name: "paymentMethod", value: "card" })),
-                },
-                {
-                  value: "other",
-                  label: textOf(t, I18n.enumText({ name: "paymentMethod", value: "other" })),
-                },
-              ],
-            }),
-            textField(h, {
-              disabled: fieldsDisabled,
-              id: "pay-note",
-              label: txt(locale, "dlgPayNote"),
-              value: model.payNote,
-              onInput: (value) => Message.ChangedPayNote({ value }),
-            }),
-          ],
-          actions: [
-            button(h, { label: sharedCopy(locale, "cancel"), onClick: Message.ClosedDialog() }),
-            button(h, {
-              label: txt(locale, "dlgPaySubmit"),
-              onClick: Message.SubmittedPayment(),
-              variant: "primary",
-              busy: model.busy,
-            }),
-          ],
-        }),
-      ];
+      return renderDialogPayment(h, locale, err, fieldsDisabled, model, t);
     case "cancel":
-      return [
-        dialog(h, {
-          id: "dlg-cancel",
-          title: txt(locale, "dlgCancelTitle"),
-          onClose: Message.ClosedDialog(),
-          alert: true,
-          body: [
-            ...err,
-            textField(h, {
-              disabled: fieldsDisabled,
-              id: "cancel-reason",
-              label: txt(locale, "dlgCancelReason"),
-              value: model.reasonText,
-              onInput: (value) => Message.ChangedReason({ value }),
-              required: true,
-            }),
-          ],
-          actions: [
-            button(h, { label: sharedCopy(locale, "cancel"), onClick: Message.ClosedDialog() }),
-            button(h, {
-              label: txt(locale, "dlgCancelSubmit"),
-              onClick: Message.SubmittedCancel(),
-              variant: "danger",
-              disabled: Str.trim(model.reasonText) === "",
-              busy: model.busy,
-            }),
-          ],
-        }),
-      ];
+      return renderDialogCancel(h, locale, err, fieldsDisabled, model);
     case "correct":
-      return [
-        dialog(h, {
-          id: "dlg-correct",
-          title: txt(locale, "dlgCreditTitle"),
-          onClose: Message.ClosedDialog(),
-          body: [
-            ...err,
-            textField(h, {
-              disabled: fieldsDisabled,
-              id: "credit-reason",
-              label: txt(locale, "dlgCreditReason"),
-              value: model.reasonText,
-              onInput: (value) => Message.ChangedReason({ value }),
-              required: true,
-            }),
-          ],
-          actions: [
-            button(h, { label: sharedCopy(locale, "cancel"), onClick: Message.ClosedDialog() }),
-            button(h, {
-              label: txt(locale, "dlgCreditSubmit"),
-              onClick: Message.SubmittedCreditNote(),
-              variant: "primary",
-              disabled: Str.trim(model.reasonText) === "",
-              busy: model.busy,
-            }),
-          ],
-        }),
-      ];
+      return renderDialogCorrect(h, locale, err, fieldsDisabled, model);
     case "unlock":
-      return [
-        dialog(h, {
-          id: "dlg-unlock",
-          title: txt(locale, "dlgUnlockTitle"),
-          onClose: Message.ClosedDialog(),
-          body: [
-            ...err,
-            textField(h, {
-              disabled: fieldsDisabled,
-              id: "unlock-reason",
-              label: txt(locale, "dlgUnlockReason"),
-              value: model.reasonText,
-              onInput: (value) => Message.ChangedReason({ value }),
-              required: true,
-            }),
-          ],
-          actions: [
-            button(h, { label: sharedCopy(locale, "cancel"), onClick: Message.ClosedDialog() }),
-            button(h, {
-              label: txt(locale, "dlgUnlockSubmit"),
-              onClick: Message.SubmittedUnlock(),
-              variant: "primary",
-              disabled: Str.trim(model.reasonText) === "",
-              busy: model.busy,
-            }),
-          ],
-        }),
-      ];
+      return renderDialogUnlock(h, locale, err, fieldsDisabled, model);
     case "removePayment":
-      return [
-        dialog(h, {
-          id: "dlg-remove-pay",
-          title: txt(locale, "dlgRemovePayTitle"),
-          onClose: Message.ClosedDialog(),
-          alert: true,
-          body: [
-            ...err,
-            textField(h, {
-              disabled: fieldsDisabled,
-              id: "remove-pay-reason",
-              label: txt(locale, "dlgRemovePayReason"),
-              value: model.reasonText,
-              onInput: (value) => Message.ChangedReason({ value }),
-              required: true,
-            }),
-          ],
-          actions: [
-            button(h, { label: sharedCopy(locale, "cancel"), onClick: Message.ClosedDialog() }),
-            button(h, {
-              label: txt(locale, "dlgRemovePaySubmit"),
-              onClick: Message.SubmittedRemovePayment(),
-              variant: "danger",
-              disabled: Str.trim(model.reasonText) === "",
-              busy: model.busy,
-            }),
-          ],
-        }),
-      ];
+      return renderDialogRemovePayment(h, locale, err, fieldsDisabled, model);
     case "final":
-      return [
-        dialog(h, {
-          id: "dlg-final",
-          title: txt(locale, "dlgFinalTitle"),
-          onClose: Message.ClosedDialog(),
-          body: [...err, h.p.children([txt(locale, "dlgFinalBody")])],
-          actions: [
-            button(h, { label: sharedCopy(locale, "cancel"), onClick: Message.ClosedDialog() }),
-            button(h, {
-              label: txt(locale, "dlgFinalSubmit"),
-              onClick: Message.SubmittedFinalInvoice(),
-              variant: "primary",
-              busy: model.busy,
-            }),
-          ],
-        }),
-      ];
+      return renderDialogFinal(h, locale, err, model);
     case "issue":
-      return [
-        dialog(h, {
-          id: "dlg-issue",
-          title: txt(locale, "dlgIssueTitle"),
-          onClose: Message.ClosedDialog(),
-          body: [...err, h.p.children([txt(locale, "dlgIssueBody")])],
-          actions: [
-            button(h, { label: sharedCopy(locale, "cancel"), onClick: Message.ClosedDialog() }),
-            button(h, {
-              label: txt(locale, "dlgIssueSubmit"),
-              onClick: Message.SubmittedIssueDraft(),
-              variant: "primary",
-              busy: model.busy,
-            }),
-          ],
-        }),
-      ];
+      return renderDialogIssue(h, locale, err, model);
   }
 };
 
+const renderDialogSend = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  err: ReadonlyArray<Markup<Message>>,
+  fieldsDisabled: boolean,
+  model: Model,
+  t: ReturnType<typeof translator>,
+) => [
+  dialog(h, {
+    id: "dlg-send",
+    title: txt(locale, "dlgSendTitle"),
+    onClose: Message.ClosedDialog(),
+    body: [
+      ...err,
+      textField(h, {
+        disabled: fieldsDisabled,
+        id: "send-to",
+        label: txt(locale, "dlgSendTo"),
+        value: model.sendTo,
+        onInput: (value) => Message.ChangedSendTo({ value }),
+      }),
+      selectField(h, {
+        disabled: fieldsDisabled,
+        id: "send-lang",
+        label: txt(locale, "dlgSendLanguage"),
+        value: model.sendLanguage,
+        onChange: (value) => Message.ChangedSendLanguage({ value }),
+        options: [
+          { value: "cs", label: textOf(t, I18n.enumText({ name: "locale", value: "cs" })) },
+          { value: "en", label: textOf(t, I18n.enumText({ name: "locale", value: "en" })) },
+        ],
+      }),
+      selectField(h, {
+        disabled: fieldsDisabled,
+        id: "send-purpose",
+        label: txt(locale, "dlgSendPurpose"),
+        value: model.sendPurpose,
+        onChange: (value) => Message.ChangedSendPurpose({ value }),
+        options: [
+          {
+            value: "document",
+            label: textOf(t, I18n.enumText({ name: "deliveryPurpose", value: "document" })),
+          },
+          {
+            value: "reminder",
+            label: textOf(t, I18n.enumText({ name: "deliveryPurpose", value: "reminder" })),
+          },
+        ],
+      }),
+      checkbox(h, {
+        disabled: fieldsDisabled,
+        id: "send-reminders",
+        label: txt(locale, "dlgSendReminders"),
+        checked: model.sendReminders,
+        onToggle: (checked) => Message.ToggledSendReminders({ checked }),
+      }),
+    ],
+    actions: [
+      button(h, { label: sharedCopy(locale, "cancel"), onClick: Message.ClosedDialog() }),
+      button(h, {
+        label: txt(locale, "dlgSendSubmit"),
+        onClick: Message.SubmittedSend(),
+        variant: "primary",
+        busy: model.busy,
+      }),
+    ],
+  }),
+];
+
+const renderDialogPayment = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  err: ReadonlyArray<Markup<Message>>,
+  fieldsDisabled: boolean,
+  model: Model,
+  t: ReturnType<typeof translator>,
+) => [
+  dialog(h, {
+    id: "dlg-payment",
+    title: txt(locale, "dlgPayTitle"),
+    onClose: Message.ClosedDialog(),
+    body: [
+      ...err,
+      textField(h, {
+        disabled: fieldsDisabled,
+        id: "pay-amount",
+        label: txt(locale, "dlgPayAmount"),
+        value: model.payAmount,
+        onInput: (value) => Message.ChangedPayAmount({ value }),
+        mono: true,
+      }),
+      textField(h, {
+        disabled: fieldsDisabled,
+        id: "pay-date",
+        label: txt(locale, "dlgPayDate"),
+        type: "date",
+        value: model.payDate,
+        onInput: (value) => Message.ChangedPayDate({ value }),
+      }),
+      selectField(h, {
+        disabled: fieldsDisabled,
+        id: "pay-method",
+        label: txt(locale, "dlgPayMethod"),
+        value: model.payMethod,
+        onChange: (value) => Message.ChangedPayMethod({ value }),
+        options: [
+          {
+            value: "bank_transfer",
+            label: textOf(t, I18n.enumText({ name: "paymentMethod", value: "bank_transfer" })),
+          },
+          {
+            value: "cash",
+            label: textOf(t, I18n.enumText({ name: "paymentMethod", value: "cash" })),
+          },
+          {
+            value: "card",
+            label: textOf(t, I18n.enumText({ name: "paymentMethod", value: "card" })),
+          },
+          {
+            value: "other",
+            label: textOf(t, I18n.enumText({ name: "paymentMethod", value: "other" })),
+          },
+        ],
+      }),
+      textField(h, {
+        disabled: fieldsDisabled,
+        id: "pay-note",
+        label: txt(locale, "dlgPayNote"),
+        value: model.payNote,
+        onInput: (value) => Message.ChangedPayNote({ value }),
+      }),
+    ],
+    actions: [
+      button(h, { label: sharedCopy(locale, "cancel"), onClick: Message.ClosedDialog() }),
+      button(h, {
+        label: txt(locale, "dlgPaySubmit"),
+        onClick: Message.SubmittedPayment(),
+        variant: "primary",
+        busy: model.busy,
+      }),
+    ],
+  }),
+];
+
+const renderDialogCancel = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  err: ReadonlyArray<Markup<Message>>,
+  fieldsDisabled: boolean,
+  model: Model,
+) => [
+  dialog(h, {
+    id: "dlg-cancel",
+    title: txt(locale, "dlgCancelTitle"),
+    onClose: Message.ClosedDialog(),
+    alert: true,
+    body: [
+      ...err,
+      textField(h, {
+        disabled: fieldsDisabled,
+        id: "cancel-reason",
+        label: txt(locale, "dlgCancelReason"),
+        value: model.reasonText,
+        onInput: (value) => Message.ChangedReason({ value }),
+        required: true,
+      }),
+    ],
+    actions: [
+      button(h, { label: sharedCopy(locale, "cancel"), onClick: Message.ClosedDialog() }),
+      button(h, {
+        label: txt(locale, "dlgCancelSubmit"),
+        onClick: Message.SubmittedCancel(),
+        variant: "danger",
+        disabled: Str.trim(model.reasonText) === "",
+        busy: model.busy,
+      }),
+    ],
+  }),
+];
+
+const renderDialogCorrect = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  err: ReadonlyArray<Markup<Message>>,
+  fieldsDisabled: boolean,
+  model: Model,
+) => [
+  dialog(h, {
+    id: "dlg-correct",
+    title: txt(locale, "dlgCreditTitle"),
+    onClose: Message.ClosedDialog(),
+    body: [
+      ...err,
+      textField(h, {
+        disabled: fieldsDisabled,
+        id: "credit-reason",
+        label: txt(locale, "dlgCreditReason"),
+        value: model.reasonText,
+        onInput: (value) => Message.ChangedReason({ value }),
+        required: true,
+      }),
+    ],
+    actions: [
+      button(h, { label: sharedCopy(locale, "cancel"), onClick: Message.ClosedDialog() }),
+      button(h, {
+        label: txt(locale, "dlgCreditSubmit"),
+        onClick: Message.SubmittedCreditNote(),
+        variant: "primary",
+        disabled: Str.trim(model.reasonText) === "",
+        busy: model.busy,
+      }),
+    ],
+  }),
+];
+
+const renderDialogUnlock = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  err: ReadonlyArray<Markup<Message>>,
+  fieldsDisabled: boolean,
+  model: Model,
+) => [
+  dialog(h, {
+    id: "dlg-unlock",
+    title: txt(locale, "dlgUnlockTitle"),
+    onClose: Message.ClosedDialog(),
+    body: [
+      ...err,
+      textField(h, {
+        disabled: fieldsDisabled,
+        id: "unlock-reason",
+        label: txt(locale, "dlgUnlockReason"),
+        value: model.reasonText,
+        onInput: (value) => Message.ChangedReason({ value }),
+        required: true,
+      }),
+    ],
+    actions: [
+      button(h, { label: sharedCopy(locale, "cancel"), onClick: Message.ClosedDialog() }),
+      button(h, {
+        label: txt(locale, "dlgUnlockSubmit"),
+        onClick: Message.SubmittedUnlock(),
+        variant: "primary",
+        disabled: Str.trim(model.reasonText) === "",
+        busy: model.busy,
+      }),
+    ],
+  }),
+];
+
+const renderDialogRemovePayment = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  err: ReadonlyArray<Markup<Message>>,
+  fieldsDisabled: boolean,
+  model: Model,
+) => [
+  dialog(h, {
+    id: "dlg-remove-pay",
+    title: txt(locale, "dlgRemovePayTitle"),
+    onClose: Message.ClosedDialog(),
+    alert: true,
+    body: [
+      ...err,
+      textField(h, {
+        disabled: fieldsDisabled,
+        id: "remove-pay-reason",
+        label: txt(locale, "dlgRemovePayReason"),
+        value: model.reasonText,
+        onInput: (value) => Message.ChangedReason({ value }),
+        required: true,
+      }),
+    ],
+    actions: [
+      button(h, { label: sharedCopy(locale, "cancel"), onClick: Message.ClosedDialog() }),
+      button(h, {
+        label: txt(locale, "dlgRemovePaySubmit"),
+        onClick: Message.SubmittedRemovePayment(),
+        variant: "danger",
+        disabled: Str.trim(model.reasonText) === "",
+        busy: model.busy,
+      }),
+    ],
+  }),
+];
+
+const renderDialogFinal = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  err: ReadonlyArray<Markup<Message>>,
+  model: Model,
+) => [
+  dialog(h, {
+    id: "dlg-final",
+    title: txt(locale, "dlgFinalTitle"),
+    onClose: Message.ClosedDialog(),
+    body: [...err, h.p.children([txt(locale, "dlgFinalBody")])],
+    actions: [
+      button(h, { label: sharedCopy(locale, "cancel"), onClick: Message.ClosedDialog() }),
+      button(h, {
+        label: txt(locale, "dlgFinalSubmit"),
+        onClick: Message.SubmittedFinalInvoice(),
+        variant: "primary",
+        busy: model.busy,
+      }),
+    ],
+  }),
+];
+
+const renderDialogIssue = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  err: ReadonlyArray<Markup<Message>>,
+  model: Model,
+) => [
+  dialog(h, {
+    id: "dlg-issue",
+    title: txt(locale, "dlgIssueTitle"),
+    onClose: Message.ClosedDialog(),
+    body: [...err, h.p.children([txt(locale, "dlgIssueBody")])],
+    actions: [
+      button(h, { label: sharedCopy(locale, "cancel"), onClick: Message.ClosedDialog() }),
+      button(h, {
+        label: txt(locale, "dlgIssueSubmit"),
+        onClick: Message.SubmittedIssueDraft(),
+        variant: "primary",
+        busy: model.busy,
+      }),
+    ],
+  }),
+];
+
 const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
   const { locale } = ctx;
-  const t = translator(locale);
+
   const ws = ctx.workspace;
   const route = model.route;
   if (ws === null) {
@@ -1524,103 +1764,102 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
   const bundle = Remote.dataOf(model.detail);
 
   if (model.detail._tag === "Failed") {
-    return page(h, [
-      pageHeader(h, {
-        title: txt(locale, "title"),
-        actions: [
-          linkButton(h, {
-            label: txt(locale, "backToList"),
-            href: href({ _tag: "Documents", ws: slug, query: {} }),
-            variant: "ghost",
-          }),
-        ],
-      }),
-      banner(h, {
-        text: textOf(t, model.detail.failure.text),
-        tone: "error",
-        action: button(h, {
-          label: sharedCopy(locale, "retry"),
-          onClick: Message.ClickedRetry(),
-          small: true,
-        }),
-      }),
-    ]);
+    return renderDetailFailure(h, locale, slug, model.detail.failure);
   }
 
   if (bundle === undefined) {
-    return page(h, [
-      pageHeader(h, { title: txt(locale, "title") }),
-      card(h, [
-        h.div
-          .class(ui.stack)
-          .attr("aria-busy", String(true))
-          .children([
-            skeleton(h, "35%", "1.5rem"),
-            skeleton(h, "100%", "8rem"),
-            skeleton(h, "100%", "10rem"),
-          ]),
-      ]),
-    ]);
+    return renderDetailLoading(h, locale);
   }
 
-  const { doc, payments, history, shareViews } = bundle;
-  const issuer = readIssuerSnapshot(doc.issuer);
+  const { doc, payments } = bundle;
   const contact = readContactSnapshot(doc.contact);
-  const lines = readLines(doc.lines);
-  const pdfUrl = `/api/v1/workspaces/${ws.id}/documents/${doc.id}/pdf`;
-
   const permissions = documentActions(doc, ws.role);
-  const {
-    issue: canIssueDraft,
-    edit: canEdit,
-    payment: canRecordPayment,
-    final: canFinalInvoice,
-    correct: canCreditNote,
-    send: canSend,
-    lock: canLock,
-    unlock: canUnlock,
-    cancel: canCancel,
-    discard: canDiscardDraft,
-    share: canWriteShare,
-    removePayment: canRemovePayment,
-  } = permissions;
 
+  return page(h, [
+    pageHeader(h, {
+      eyebrow: h.div
+        .class(ui.row)
+        .children([kindBadge(h, locale, doc.kind), ...documentBadges(h, locale, doc)]),
+      title: doc.number ?? txt(locale, "draftTitle"),
+      subtitle: contact?.name,
+      actions: renderDocumentActions(h, locale, model.busy, doc, ws, permissions),
+    }),
+    renderDetailTabs(h, locale, route, slug, doc, payments),
+    renderDetailTab(h, locale, model, ws, bundle, permissions),
+    ...(model.activeDialog !== null && permissions[model.activeDialog]
+      ? renderActiveDialog(h, model, locale)
+      : []),
+  ]);
+};
+
+const renderDetailTab = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+  ws: NonNullable<PageContext["workspace"]>,
+  bundle: typeof DetailBundle.Type,
+  permissions: ReturnType<typeof documentActions>,
+) => {
+  const { doc, payments, history, shareViews } = bundle;
+  switch (model.route.tab) {
+    case "payments":
+      return renderPaymentsTab(
+        h,
+        locale,
+        payments,
+        ws.slug,
+        permissions.payment,
+        permissions.removePayment,
+      );
+    case "share":
+      return renderShareTab(h, locale, doc, shareViews, model.busy, permissions.share);
+    case "history":
+      return renderHistoryTab(h, locale, history);
+    default:
+      return renderPreviewTab(h, locale, doc, ws);
+  }
+};
+
+const primaryActions = [
+  { dialog: "issue", label: "issueAction", variant: "primary" },
+  { dialog: "payment", label: "recordPaymentAction", variant: "primary" },
+  { dialog: "final", label: "finalInvoiceAction", variant: "primary" },
+  { dialog: "send", label: "sendAction", variant: "secondary" },
+] as const;
+
+const renderDocumentActions = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  busy: boolean,
+  doc: DocumentView,
+  ws: NonNullable<PageContext["workspace"]>,
+  permissions: ReturnType<typeof documentActions>,
+) => [
+  ...Arr.flatMap(primaryActions, (action) =>
+    permissions[action.dialog]
+      ? [
+          button(h, {
+            label: txt(locale, action.label),
+            variant: action.variant,
+            onClick: Message.OpenedDialog({ dialog: action.dialog }),
+          }),
+        ]
+      : [],
+  ),
+  ...renderDocumentLinks(h, locale, doc, ws, permissions),
+  ...renderDocumentStateActions(h, locale, busy, permissions),
+];
+
+const renderDocumentLinks = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  doc: DocumentView,
+  ws: NonNullable<PageContext["workspace"]>,
+  { edit: canEdit, correct: canCreditNote }: ReturnType<typeof documentActions>,
+) => {
+  const slug = ws.slug;
+  const pdfUrl = `/api/v1/workspaces/${ws.id}/documents/${doc.id}/pdf`;
   const actions: Array<Markup<Message>> = [];
-  if (canIssueDraft) {
-    actions.push(
-      button(h, {
-        label: txt(locale, "issueAction"),
-        onClick: Message.OpenedDialog({ dialog: "issue" }),
-        variant: "primary",
-      }),
-    );
-  }
-  if (canRecordPayment) {
-    actions.push(
-      button(h, {
-        label: txt(locale, "recordPaymentAction"),
-        onClick: Message.OpenedDialog({ dialog: "payment" }),
-        variant: "primary",
-      }),
-    );
-  }
-  if (canFinalInvoice) {
-    actions.push(
-      button(h, {
-        label: txt(locale, "finalInvoiceAction"),
-        onClick: Message.OpenedDialog({ dialog: "final" }),
-        variant: "primary",
-      }),
-    );
-  }
-  if (canSend) {
-    actions.push(
-      button(h, {
-        label: txt(locale, "sendAction"),
-        onClick: Message.OpenedDialog({ dialog: "send" }),
-      }),
-    );
-  }
   if (canEdit) {
     actions.push(
       linkButton(h, {
@@ -1647,6 +1886,21 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
         .children([txt(locale, "pdfAction")]),
     );
   }
+  return actions;
+};
+
+const renderDocumentStateActions = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  busy: boolean,
+  {
+    unlock: canUnlock,
+    lock: canLock,
+    cancel: canCancel,
+    discard: canDiscardDraft,
+  }: ReturnType<typeof documentActions>,
+) => {
+  const actions: Array<Markup<Message>> = [];
   if (canUnlock) {
     actions.push(
       button(h, {
@@ -1661,7 +1915,7 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
         label: txt(locale, "lockAction"),
         onClick: Message.ClickedLock(),
         variant: "ghost",
-        busy: model.busy,
+        busy,
       }),
     );
   }
@@ -1680,12 +1934,65 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
         label: txt(locale, "discardDraftAction"),
         onClick: Message.ClickedDiscardDraft(),
         variant: "danger",
-        busy: model.busy,
+        busy,
       }),
     );
   }
+  return actions;
+};
 
-  const tabBar = tabs(h, {
+const renderDetailFailure = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+  failure: Failure,
+) =>
+  page(h, [
+    pageHeader(h, {
+      title: txt(locale, "title"),
+      actions: [
+        linkButton(h, {
+          label: txt(locale, "backToList"),
+          href: href({ _tag: "Documents", ws: slug, query: {} }),
+          variant: "ghost",
+        }),
+      ],
+    }),
+    banner(h, {
+      text: textOf(translator(locale), failure.text),
+      tone: "error",
+      action: button(h, {
+        label: sharedCopy(locale, "retry"),
+        onClick: Message.ClickedRetry(),
+        small: true,
+      }),
+    }),
+  ]);
+
+const renderDetailLoading = (h: Html.H<Message>, locale: PageContext["locale"]) =>
+  page(h, [
+    pageHeader(h, { title: txt(locale, "title") }),
+    card(h, [
+      h.div
+        .class(ui.stack)
+        .attr("aria-busy", String(true))
+        .children([
+          skeleton(h, "35%", "1.5rem"),
+          skeleton(h, "100%", "8rem"),
+          skeleton(h, "100%", "10rem"),
+        ]),
+    ]),
+  ]);
+
+const renderDetailTabs = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  route: Route,
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+  doc: DocumentView,
+  payments: (typeof DetailBundle.Type)["payments"],
+) =>
+  tabs(h, {
     label: txt(locale, "tabsLabel"),
     selected: route.tab,
     items: [
@@ -1712,12 +2019,218 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
     ],
   });
 
-  const vatTotalRowClass = cn("flex items-baseline justify-between gap-3 py-1.5", ui.num);
-  const auditListClass = "m-0 flex list-none flex-col p-0";
-  const auditItemClass =
-    "flex flex-col gap-1 border-b border-outline-variant py-2.5 last:border-b-0";
+const renderPaymentsTab = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  payments: (typeof DetailBundle.Type)["payments"],
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+  canRecordPayment: boolean,
+  canRemovePayment: boolean,
+) =>
+  card(h, [
+    cardTitle(h, txt(locale, "tabPayments"), [
+      ...(canRecordPayment
+        ? [
+            button(h, {
+              label: txt(locale, "recordPaymentAction"),
+              onClick: Message.OpenedDialog({ dialog: "payment" }),
+              variant: "primary",
+              small: true,
+            }),
+          ]
+        : []),
+    ]),
+    payments.length === 0
+      ? emptyState(h, { title: txt(locale, "paymentsEmpty") })
+      : table(h, {
+          caption: txt(locale, "paymentsCaption"),
+          rows: payments,
+          rowKey: (p) => p.id,
+          columns: [
+            {
+              header: txt(locale, "payColDate"),
+              numeric: true,
+              cell: (p) => fmtDate(locale, p.paidOn),
+            },
+            {
+              header: txt(locale, "payColMethod"),
+              cell: (p) =>
+                textOf(
+                  translator(locale),
+                  I18n.enumText({ name: "paymentMethod", value: p.method }),
+                ),
+            },
+            {
+              header: txt(locale, "payColAmount"),
+              align: "end",
+              numeric: true,
+              cell: (p) => amount(h, fmtMoney(locale, p.amount)),
+            },
+            { header: txt(locale, "payColNote"), cell: (p) => p.note ?? "—" },
+            {
+              header: txt(locale, "payColTaxDoc"),
+              cell: (p) =>
+                p.taxDocument === null
+                  ? "—"
+                  : linkButton(h, {
+                      label: txt(locale, "viewTaxDoc"),
+                      href: href({ _tag: "Document", ws: slug, id: p.taxDocument, tab: "preview" }),
+                      small: true,
+                    }),
+            },
+            ...(canRemovePayment
+              ? [
+                  {
+                    header: txt(locale, "payColActions"),
+                    align: "end" as const,
+                    cell: (p: PaymentViewData) =>
+                      button(h, {
+                        label: txt(locale, "removePayment"),
+                        onClick: Message.OpenedDialog({ dialog: "removePayment", paymentId: p.id }),
+                        variant: "ghost",
+                        small: true,
+                      }),
+                  },
+                ]
+              : []),
+          ],
+        }),
+  ]);
 
-  const previewTab = h.div
+const vatTotalRowClass = cn("flex items-baseline justify-between gap-3 py-1.5", ui.num);
+const auditListClass = "m-0 flex list-none flex-col p-0";
+const auditItemClass = "flex flex-col gap-1 border-b border-outline-variant py-2.5 last:border-b-0";
+
+const renderShareTab = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  doc: DocumentView,
+  shareViews: (typeof DetailBundle.Type)["shareViews"],
+  busy: boolean,
+  canWriteShare: boolean,
+) =>
+  card(h, [
+    cardTitle(h, txt(locale, "shareTitle")),
+    doc.status === "draft"
+      ? banner(h, { text: txt(locale, "shareDraftBlocked"), tone: "info" })
+      : doc.share === null
+        ? emptyState(h, {
+            title: txt(locale, "shareNone"),
+            action: canWriteShare
+              ? button(h, {
+                  label: txt(locale, "shareCreate"),
+                  onClick: Message.ClickedCreateShare(),
+                  variant: "primary",
+                  busy,
+                })
+              : undefined,
+          })
+        : h.div.class(ui.stack).children([
+            h.div
+              .attr("data-slot", "share-url")
+              .class(
+                "flex items-center gap-2 overflow-x-auto rounded-control border border-outline-variant bg-surface-container-low px-2.5 py-2",
+              )
+              .children([
+                h.span
+                  .class(cn(ui.mono, "flex-1"))
+                  .attr("data-feedback-private", "")
+                  .children([doc.share.url]),
+                button(h, {
+                  label: txt(locale, "shareCopy"),
+                  onClick: Message.ClickedCopyShare({ url: doc.share.url }),
+                  small: true,
+                }),
+                ...(canWriteShare
+                  ? [
+                      button(h, {
+                        label: txt(locale, "shareRevoke"),
+                        onClick: Message.ClickedRevokeShare(),
+                        variant: "danger",
+                        small: true,
+                        busy,
+                      }),
+                    ]
+                  : []),
+              ]),
+            h.span
+              .class(cn(ui.small, ui.muted, ui.num))
+              .children([txt(locale, "shareStats", { views: doc.share.views })]),
+            h.h3.children([txt(locale, "shareEventsTitle")]),
+            renderShareEvents(shareViews, h, locale),
+          ]),
+  ]);
+
+const renderShareEvents = (
+  shareViews: (typeof DetailBundle.Type)["shareViews"],
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+) =>
+  shareViews.length === 0
+    ? h.p.class(cn(ui.small, ui.muted)).children([txt(locale, "shareEventsEmpty")])
+    : h.ul.class(auditListClass).children(
+        Arr.map(shareViews, (ev) =>
+          h.li
+            .key(ev.id)
+            .class(auditItemClass)
+            .children([
+              h.div
+                .class(ui.spread)
+                .children([
+                  h.span.children([
+                    `${textOf(translator(locale), I18n.enumText({ name: "shareEvent", value: ev.kind }))} · ${textOf(translator(locale), I18n.enumText({ name: "device", value: ev.device }))}`,
+                  ]),
+                  h.span
+                    .class(cn(ui.small, ui.muted, ui.num))
+                    .children([fmtDateTime(locale, ev.at)]),
+                ]),
+            ]),
+        ),
+      );
+
+const renderHistoryTab = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  history: (typeof DetailBundle.Type)["history"],
+) =>
+  card(h, [
+    cardTitle(h, txt(locale, "tabHistory")),
+    history.length === 0
+      ? emptyState(h, { title: txt(locale, "historyEmpty") })
+      : h.ul.class(auditListClass).children(
+          Arr.map(history, (entry) =>
+            h.li
+              .key(entry.id)
+              .class(auditItemClass)
+              .children([
+                h.div
+                  .class(ui.spread)
+                  .children([
+                    h.span.class(ui.mono).children([entry.action]),
+                    h.span
+                      .class(cn(ui.small, ui.muted, ui.num))
+                      .children([fmtDateTime(locale, entry.at)]),
+                  ]),
+                ...(entry.reason !== null
+                  ? [h.span.class(cn(ui.small, ui.muted)).children([entry.reason])]
+                  : []),
+              ]),
+          ),
+        ),
+  ]);
+
+const renderPreviewTab = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  doc: DocumentView,
+  ws: NonNullable<PageContext["workspace"]>,
+) => {
+  const slug = ws.slug;
+  const t = translator(locale);
+  const issuer = readIssuerSnapshot(doc.issuer);
+  const contact = readContactSnapshot(doc.contact);
+  const lines = readLines(doc.lines);
+  return h.div
     .class(
       "grid grid-cols-1 items-start gap-4 min-[1025px]:grid-cols-[minmax(0,1.6fr)_minmax(280px,0.85fr)]",
     )
@@ -1738,80 +2251,8 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
                 ]),
               amount(h, fmtMoney(locale, doc.totals.gross)),
             ]),
-          h.div
-            .class(
-              "grid grid-cols-1 gap-4 border-y border-outline-variant py-3 min-[641px]:grid-cols-2",
-            )
-            .children([
-              h.div
-                .class("flex flex-col gap-1")
-                .children([
-                  h.span
-                    .class("text-[0.6875rem] uppercase tracking-[0.04em] text-on-surface-variant")
-                    .children([txt(locale, "issuerLabel")]),
-                  h.strong.children([issuer?.name ?? ws.name]),
-                  ...(issuer !== undefined
-                    ? [
-                        h.span.class(ui.small).children([formatAddress(issuer.address)]),
-                        ...(issuer.ico !== null
-                          ? [h.span.class(cn(ui.small, ui.mono)).children([`IČO ${issuer.ico}`])]
-                          : []),
-                        ...(issuer.dic !== null
-                          ? [h.span.class(cn(ui.small, ui.mono)).children([`DIČ ${issuer.dic}`])]
-                          : []),
-                      ]
-                    : []),
-                ]),
-              h.div
-                .class("flex flex-col gap-1")
-                .children([
-                  h.span
-                    .class("text-[0.6875rem] uppercase tracking-[0.04em] text-on-surface-variant")
-                    .children([txt(locale, "customerLabel")]),
-                  h.strong.children([contact?.name ?? "—"]),
-                  ...(contact !== undefined
-                    ? [
-                        h.span.class(ui.small).children([formatAddress(contact.address)]),
-                        ...(contact.ico !== null
-                          ? [h.span.class(cn(ui.small, ui.mono)).children([`IČO ${contact.ico}`])]
-                          : []),
-                        ...(contact.dic !== null
-                          ? [h.span.class(cn(ui.small, ui.mono)).children([`DIČ ${contact.dic}`])]
-                          : []),
-                      ]
-                    : []),
-                ]),
-            ]),
-          dl(h, [
-            [
-              txt(locale, "issuedOn"),
-              h.span.class(ui.num).children([fmtDate(locale, doc.dates.issuedOn)]),
-            ],
-            ...(doc.dates.taxableSupplyOn !== null
-              ? [
-                  [
-                    txt(locale, "taxableSupplyOn"),
-                    h.span.class(ui.num).children([fmtDate(locale, doc.dates.taxableSupplyOn)]),
-                  ] as const,
-                ]
-              : []),
-            [
-              txt(locale, "dueOn"),
-              h.span.class(ui.num).children([fmtDate(locale, doc.dates.dueOn)]),
-            ],
-            [
-              txt(locale, "paymentMethod"),
-              textOf(t, I18n.enumText({ name: "paymentMethod", value: doc.paymentMethod })),
-            ],
-            ...(issuer?.bankAccount !== null && issuer?.bankAccount !== undefined
-              ? [
-                  [
-                    txt(locale, "bankAccount"),
-                    mono(h, issuer.bankAccount.iban ?? issuer.bankAccount.accountNumber ?? "—"),
-                  ] as const,
-                ]
-              : []),
-          ]),
+          renderDocumentParties(h, locale, ws.name, issuer, contact),
+          renderDocumentDates(h, locale, doc, issuer),
           table(h, {
             caption: txt(locale, "linesCaption"),
             rows: lines,
@@ -1930,227 +2371,130 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
               ]),
             ]
           : []),
-        card(h, [
-          cardTitle(h, txt(locale, "deliveriesTitle")),
-          doc.deliveries.length === 0
-            ? h.p.class(cn(ui.small, ui.muted)).children([txt(locale, "noDeliveries")])
-            : h.ul.class(auditListClass).children(
-                Arr.map(doc.deliveries, (del) =>
-                  h.li
-                    .key(del.id)
-                    .class(auditItemClass)
-                    .children([
-                      h.div
-                        .class(ui.spread)
-                        .children([
-                          h.span.class(ui.small).children([Arr.join(del.to, ", ")]),
-                          badge(
-                            h,
-                            textOf(t, I18n.enumText({ name: "deliveryStatus", value: del.status })),
-                            del.status === "sent"
-                              ? "paid"
-                              : del.status === "failed"
-                                ? "error"
-                                : "neutral",
-                          ),
-                        ]),
-                      h.span.class(cn(ui.footnote, ui.num)).children([fmtDateTime(locale, del.at)]),
-                    ]),
-                ),
-              ),
-        ]),
+        renderDeliveries(h, locale, doc, t),
       ]),
     ]);
+};
 
-  const paymentsTab = card(h, [
-    cardTitle(h, txt(locale, "tabPayments"), [
-      ...(canRecordPayment
-        ? [
-            button(h, {
-              label: txt(locale, "recordPaymentAction"),
-              onClick: Message.OpenedDialog({ dialog: "payment" }),
-              variant: "primary",
-              small: true,
-            }),
-          ]
-        : []),
-    ]),
-    payments.length === 0
-      ? emptyState(h, { title: txt(locale, "paymentsEmpty") })
-      : table(h, {
-          caption: txt(locale, "paymentsCaption"),
-          rows: payments,
-          rowKey: (p) => p.id,
-          columns: [
-            {
-              header: txt(locale, "payColDate"),
-              numeric: true,
-              cell: (p) => fmtDate(locale, p.paidOn),
-            },
-            {
-              header: txt(locale, "payColMethod"),
-              cell: (p) => textOf(t, I18n.enumText({ name: "paymentMethod", value: p.method })),
-            },
-            {
-              header: txt(locale, "payColAmount"),
-              align: "end",
-              numeric: true,
-              cell: (p) => amount(h, fmtMoney(locale, p.amount)),
-            },
-            { header: txt(locale, "payColNote"), cell: (p) => p.note ?? "—" },
-            {
-              header: txt(locale, "payColTaxDoc"),
-              cell: (p) =>
-                p.taxDocument === null
-                  ? "—"
-                  : linkButton(h, {
-                      label: txt(locale, "viewTaxDoc"),
-                      href: href({ _tag: "Document", ws: slug, id: p.taxDocument, tab: "preview" }),
-                      small: true,
-                    }),
-            },
-            ...(canRemovePayment
-              ? [
-                  {
-                    header: txt(locale, "payColActions"),
-                    align: "end" as const,
-                    cell: (p: PaymentViewData) =>
-                      button(h, {
-                        label: txt(locale, "removePayment"),
-                        onClick: Message.OpenedDialog({ dialog: "removePayment", paymentId: p.id }),
-                        variant: "ghost",
-                        small: true,
-                      }),
-                  },
-                ]
-              : []),
-          ],
-        }),
-  ]);
-
-  const shareTab = card(h, [
-    cardTitle(h, txt(locale, "shareTitle")),
-    doc.status === "draft"
-      ? banner(h, { text: txt(locale, "shareDraftBlocked"), tone: "info" })
-      : doc.share === null
-        ? emptyState(h, {
-            title: txt(locale, "shareNone"),
-            action: canWriteShare
-              ? button(h, {
-                  label: txt(locale, "shareCreate"),
-                  onClick: Message.ClickedCreateShare(),
-                  variant: "primary",
-                  busy: model.busy,
-                })
-              : undefined,
-          })
-        : h.div.class(ui.stack).children([
-            h.div
-              .attr("data-slot", "share-url")
-              .class(
-                "flex items-center gap-2 overflow-x-auto rounded-control border border-outline-variant bg-surface-container-low px-2.5 py-2",
-              )
-              .children([
-                h.span
-                  .class(cn(ui.mono, "flex-1"))
-                  .attr("data-feedback-private", "")
-                  .children([doc.share.url]),
-                button(h, {
-                  label: txt(locale, "shareCopy"),
-                  onClick: Message.ClickedCopyShare({ url: doc.share.url }),
-                  small: true,
-                }),
-                ...(canWriteShare
-                  ? [
-                      button(h, {
-                        label: txt(locale, "shareRevoke"),
-                        onClick: Message.ClickedRevokeShare(),
-                        variant: "danger",
-                        small: true,
-                        busy: model.busy,
-                      }),
-                    ]
-                  : []),
-              ]),
-            h.span
-              .class(cn(ui.small, ui.muted, ui.num))
-              .children([txt(locale, "shareStats", { views: doc.share.views })]),
-            h.h3.children([txt(locale, "shareEventsTitle")]),
-            shareViews.length === 0
-              ? h.p.class(cn(ui.small, ui.muted)).children([txt(locale, "shareEventsEmpty")])
-              : h.ul.class(auditListClass).children(
-                  Arr.map(shareViews, (ev) =>
-                    h.li
-                      .key(ev.id)
-                      .class(auditItemClass)
-                      .children([
-                        h.div
-                          .class(ui.spread)
-                          .children([
-                            h.span.children([
-                              `${textOf(t, I18n.enumText({ name: "shareEvent", value: ev.kind }))} · ${textOf(t, I18n.enumText({ name: "device", value: ev.device }))}`,
-                            ]),
-                            h.span
-                              .class(cn(ui.small, ui.muted, ui.num))
-                              .children([fmtDateTime(locale, ev.at)]),
-                          ]),
-                      ]),
-                  ),
-                ),
-          ]),
-  ]);
-
-  const historyTab = card(h, [
-    cardTitle(h, txt(locale, "tabHistory")),
-    history.length === 0
-      ? emptyState(h, { title: txt(locale, "historyEmpty") })
+const renderDeliveries = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  doc: DocumentView,
+  t: ReturnType<typeof translator>,
+) =>
+  card(h, [
+    cardTitle(h, txt(locale, "deliveriesTitle")),
+    doc.deliveries.length === 0
+      ? h.p.class(cn(ui.small, ui.muted)).children([txt(locale, "noDeliveries")])
       : h.ul.class(auditListClass).children(
-          Arr.map(history, (entry) =>
+          Arr.map(doc.deliveries, (del) =>
             h.li
-              .key(entry.id)
+              .key(del.id)
               .class(auditItemClass)
               .children([
                 h.div
                   .class(ui.spread)
                   .children([
-                    h.span.class(ui.mono).children([entry.action]),
-                    h.span
-                      .class(cn(ui.small, ui.muted, ui.num))
-                      .children([fmtDateTime(locale, entry.at)]),
+                    h.span.class(ui.small).children([Arr.join(del.to, ", ")]),
+                    badge(
+                      h,
+                      textOf(t, I18n.enumText({ name: "deliveryStatus", value: del.status })),
+                      del.status === "sent"
+                        ? "paid"
+                        : del.status === "failed"
+                          ? "error"
+                          : "neutral",
+                    ),
                   ]),
-                ...(entry.reason !== null
-                  ? [h.span.class(cn(ui.small, ui.muted)).children([entry.reason])]
-                  : []),
+                h.span.class(cn(ui.footnote, ui.num)).children([fmtDateTime(locale, del.at)]),
               ]),
           ),
         ),
   ]);
 
-  const tabContent =
-    route.tab === "payments"
-      ? paymentsTab
-      : route.tab === "share"
-        ? shareTab
-        : route.tab === "history"
-          ? historyTab
-          : previewTab;
+const renderDocumentParties = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  workspaceName: string,
+  issuer: ReturnType<typeof readIssuerSnapshot>,
+  contact: ReturnType<typeof readContactSnapshot>,
+) =>
+  h.div
+    .class("grid grid-cols-1 gap-4 border-y border-outline-variant py-3 min-[641px]:grid-cols-2")
+    .children([
+      h.div
+        .class("flex flex-col gap-1")
+        .children([
+          h.span
+            .class("text-[0.6875rem] uppercase tracking-[0.04em] text-on-surface-variant")
+            .children([txt(locale, "issuerLabel")]),
+          h.strong.children([issuer?.name ?? workspaceName]),
+          ...(issuer !== undefined
+            ? [
+                h.span.class(ui.small).children([formatAddress(issuer.address)]),
+                ...(issuer.ico !== null
+                  ? [h.span.class(cn(ui.small, ui.mono)).children([`IČO ${issuer.ico}`])]
+                  : []),
+                ...(issuer.dic !== null
+                  ? [h.span.class(cn(ui.small, ui.mono)).children([`DIČ ${issuer.dic}`])]
+                  : []),
+              ]
+            : []),
+        ]),
+      h.div
+        .class("flex flex-col gap-1")
+        .children([
+          h.span
+            .class("text-[0.6875rem] uppercase tracking-[0.04em] text-on-surface-variant")
+            .children([txt(locale, "customerLabel")]),
+          h.strong.children([contact?.name ?? "—"]),
+          ...(contact !== undefined
+            ? [
+                h.span.class(ui.small).children([formatAddress(contact.address)]),
+                ...(contact.ico !== null
+                  ? [h.span.class(cn(ui.small, ui.mono)).children([`IČO ${contact.ico}`])]
+                  : []),
+                ...(contact.dic !== null
+                  ? [h.span.class(cn(ui.small, ui.mono)).children([`DIČ ${contact.dic}`])]
+                  : []),
+              ]
+            : []),
+        ]),
+    ]);
 
-  return page(h, [
-    pageHeader(h, {
-      eyebrow: h.div
-        .class(ui.row)
-        .children([kindBadge(h, locale, doc.kind), ...documentBadges(h, locale, doc)]),
-      title: doc.number ?? txt(locale, "draftTitle"),
-      subtitle: contact?.name,
-      actions,
-    }),
-    tabBar,
-    tabContent,
-    ...(model.activeDialog !== null && permissions[model.activeDialog]
-      ? renderActiveDialog(h, model, locale)
+const renderDocumentDates = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  doc: DocumentView,
+  issuer: ReturnType<typeof readIssuerSnapshot>,
+) =>
+  dl(h, [
+    [txt(locale, "issuedOn"), h.span.class(ui.num).children([fmtDate(locale, doc.dates.issuedOn)])],
+    ...(doc.dates.taxableSupplyOn !== null
+      ? [
+          [
+            txt(locale, "taxableSupplyOn"),
+            h.span.class(ui.num).children([fmtDate(locale, doc.dates.taxableSupplyOn)]),
+          ] as const,
+        ]
+      : []),
+    [txt(locale, "dueOn"), h.span.class(ui.num).children([fmtDate(locale, doc.dates.dueOn)])],
+    [
+      txt(locale, "paymentMethod"),
+      textOf(
+        translator(locale),
+        I18n.enumText({ name: "paymentMethod", value: doc.paymentMethod }),
+      ),
+    ],
+    ...(issuer?.bankAccount !== null && issuer?.bankAccount !== undefined
+      ? [
+          [
+            txt(locale, "bankAccount"),
+            mono(h, issuer.bankAccount.iban ?? issuer.bankAccount.accountNumber ?? "—"),
+          ] as const,
+        ]
       : []),
   ]);
-};
 
 export const view: {
   (ctx: PageContext, h: Html.H<Message>): (model: Model) => ReturnType<typeof viewImpl>;

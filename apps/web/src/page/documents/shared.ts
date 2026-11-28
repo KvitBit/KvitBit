@@ -408,28 +408,55 @@ const documentBadgesImpl = <M>(
   },
 ): ReadonlyArray<Markup<M>> => {
   const t = translator(locale);
-  const out: Array<Markup<M>> = [];
+  return [
+    documentStatusBadge(h, t, doc),
+    ...(doc.locked
+      ? [badge(h, textOf(t, I18n.enumText({ name: "badge", value: "locked" })), "outline")]
+      : []),
+  ];
+};
+
+const documentStatusBadge = <M>(
+  h: Html.H<M>,
+  t: ReturnType<typeof translator>,
+  doc: {
+    readonly status: DocumentStatus;
+    readonly settlement: DocumentSettlement;
+    readonly overdue: boolean;
+  },
+): Markup<M> => {
   if (doc.status === "draft") {
-    out.push(badge(h, textOf(t, I18n.enumText({ name: "badge", value: "draft" })), "draft"));
-  } else if (doc.status === "cancelled") {
-    out.push(badge(h, textOf(t, I18n.enumText({ name: "badge", value: "cancelled" })), "error"));
-  } else if (doc.overdue) {
-    out.push(badge(h, textOf(t, I18n.enumText({ name: "badge", value: "overdue" })), "overdue"));
-  } else if (doc.settlement === "paid" || doc.settlement === "overpaid") {
-    out.push(badge(h, textOf(t, I18n.enumText({ name: "badge", value: "paid" })), "paid"));
-  } else if (doc.settlement === "partially_paid") {
-    out.push(
-      badge(h, textOf(t, I18n.enumText({ name: "badge", value: "partially_paid" })), "proforma"),
-    );
-  } else if (doc.settlement === "credited") {
-    out.push(badge(h, textOf(t, I18n.enumText({ name: "badge", value: "credited" })), "neutral"));
-  } else {
-    out.push(badge(h, textOf(t, I18n.enumText({ name: "badge", value: "issued" })), "neutral"));
+    return badge(h, textOf(t, I18n.enumText({ name: "badge", value: "draft" })), "draft");
   }
-  if (doc.locked) {
-    out.push(badge(h, textOf(t, I18n.enumText({ name: "badge", value: "locked" })), "outline"));
+  if (doc.status === "cancelled") {
+    return badge(h, textOf(t, I18n.enumText({ name: "badge", value: "cancelled" })), "error");
   }
-  return out;
+  if (doc.overdue) {
+    return badge(h, textOf(t, I18n.enumText({ name: "badge", value: "overdue" })), "overdue");
+  }
+  return documentSettlementBadge(h, t, doc.settlement);
+};
+
+const documentSettlementBadge = <M>(
+  h: Html.H<M>,
+  t: ReturnType<typeof translator>,
+  settlement: DocumentSettlement,
+): Markup<M> => {
+  switch (settlement) {
+    case "paid":
+    case "overpaid":
+      return badge(h, textOf(t, I18n.enumText({ name: "badge", value: "paid" })), "paid");
+    case "partially_paid":
+      return badge(
+        h,
+        textOf(t, I18n.enumText({ name: "badge", value: "partially_paid" })),
+        "proforma",
+      );
+    case "credited":
+      return badge(h, textOf(t, I18n.enumText({ name: "badge", value: "credited" })), "neutral");
+    case "unpaid":
+      return badge(h, textOf(t, I18n.enumText({ name: "badge", value: "issued" })), "neutral");
+  }
 };
 
 export const documentBadges: {
