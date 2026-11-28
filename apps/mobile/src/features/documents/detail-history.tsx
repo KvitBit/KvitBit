@@ -1,0 +1,71 @@
+import type { AuditEntry } from "@kvitbit/domain/contract";
+import { formatDateTime } from "@kvitbit/ui-port/format";
+import * as Arr from "effect/Array";
+import type { I18n } from "../../i18n/i18n-context";
+import { Card, EmptyState, ListRow, RemoteView, Section } from "../../ui";
+import type { DetailRemotes } from "./detail-remotes";
+
+export function DetailHistory({
+  i18n,
+  historyRemote,
+}: {
+  readonly i18n: I18n;
+  readonly historyRemote: DetailRemotes["historyRemote"];
+}) {
+  const { t } = i18n;
+  return (
+    <Section title={t("documents.history.title")}>
+      <RemoteView state={historyRemote.state} onRetry={historyRemote.reload}>
+        {(entries) =>
+          entries.length === 0 ? (
+            <EmptyState title={t("documents.history.empty")} />
+          ) : (
+            <Card className="px-2 py-1">
+              {Arr.map(entries, (entry) => (
+                <HistoryRow key={entry.id} entry={entry} i18n={i18n} />
+              ))}
+            </Card>
+          )
+        }
+      </RemoteView>
+    </Section>
+  );
+}
+
+function HistoryRow({
+  entry,
+  i18n: { t, locale },
+}: {
+  readonly entry: AuditEntry;
+  readonly i18n: I18n;
+}) {
+  const actorText =
+    entry.actor._tag === "System"
+      ? t("documents.history.bySystem")
+      : entry.actor.client !== null
+        ? t("documents.history.via", {
+            name: entry.actor.userId,
+            client: entry.actor.client.name,
+          })
+        : entry.actor.userId;
+  const changesText = Arr.join(
+    Arr.map(entry.changes, (c) =>
+      t("documents.history.changed", {
+        field: c.path,
+        before: String(c.before ?? "—"),
+        after: String(c.after ?? "—"),
+      }),
+    ),
+    "; ",
+  );
+  const parts = Arr.filter(
+    [
+      formatDateTime({ locale, instant: entry.at }),
+      actorText,
+      entry.reason !== null ? t("documents.history.unlockReason", { reason: entry.reason }) : null,
+      changesText !== "" ? changesText : null,
+    ],
+    (part): part is string => part !== null && part !== "",
+  );
+  return <ListRow title={entry.action} subtitle={Arr.join(parts, " · ")} />;
+}

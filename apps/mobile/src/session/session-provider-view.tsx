@@ -1,11 +1,41 @@
 import * as Effect from "effect/Effect";
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { apiOrigin } from "../config/env";
 import { forkMobileEffect, fromMobilePromise, runMobileEffect } from "../runtime/request-intent";
-import { makeAuthFetch } from "./auth-http";
+import { type AuthResponse, makeAuthFetch } from "./auth-http";
 import { type Session, SessionContext, type SessionState } from "./session-context";
 import { readSessionUser } from "./session-user";
 import { tokenStore } from "./token-store";
+
+function restoredSession(response: AuthResponse, token: string | null): SessionState {
+  const user = response.ok ? readSessionUser(response.body) : null;
+  return user === null ? { status: "signed-out" } : { status: "signed-in", user, token };
+}
+
+function useRestoreSession<E>(
+  tokenRef: RefObject<string | null>,
+  load: () => Effect.Effect<boolean, E>,
+  setState: (state: SessionState) => void,
+): void {
+  useEffect(() => {
+    const restore = Effect.gen(function* () {
+      tokenRef.current = tokenStore.usesBearer
+        ? yield* fromMobilePromise(tokenStore.read).pipe(Effect.orElseSucceed(() => null))
+        : null;
+      if (tokenStore.usesBearer && tokenRef.current === null) setState({ status: "signed-out" });
+      else yield* load();
+    });
+    forkMobileEffect(restore);
+  }, [load, setState, tokenRef]);
+}
 
 export function SessionProvider(props: { readonly children: ReactNode; readonly origin?: string }) {
   const origin = props.origin ?? apiOrigin();
@@ -23,29 +53,16 @@ export function SessionProvider(props: { readonly children: ReactNode; readonly 
             return false;
           },
           onSuccess: (response) => {
-            const user = response.ok ? readSessionUser(response.body) : null;
-            if (user === null) {
-              setState({ status: "signed-out" });
-              return false;
-            }
-            setState({ status: "signed-in", user, token: tokenRef.current });
-            return true;
+            const restored = restoredSession(response, tokenRef.current);
+            setState(restored);
+            return restored.status === "signed-in";
           },
         }),
       ),
     [auth],
   );
 
-  useEffect(() => {
-    const restore = Effect.gen(function* () {
-      tokenRef.current = tokenStore.usesBearer
-        ? yield* fromMobilePromise(tokenStore.read).pipe(Effect.orElseSucceed(() => null))
-        : null;
-      if (tokenStore.usesBearer && tokenRef.current === null) setState({ status: "signed-out" });
-      else yield* load();
-    });
-    forkMobileEffect(restore);
-  }, [load]);
+  useRestoreSession(tokenRef, load, setState);
 
   const value = useMemo<Session>(() => {
     const signedIn = Effect.fn("MobileSession.signedIn")(function* (token: string | null) {

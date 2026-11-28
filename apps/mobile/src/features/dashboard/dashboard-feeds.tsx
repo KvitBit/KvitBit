@@ -1,0 +1,187 @@
+import type { WorkspaceSlug } from "@kvitbit/domain/contract";
+import type { Remote } from "@kvitbit/ui-port/api";
+import { formatDate, formatDateTime, formatMoney } from "@kvitbit/ui-port/format";
+import { type EnumKey, enumKey } from "@kvitbit/ui-port/i18n";
+import type { Route } from "@kvitbit/ui-port/view-models";
+import * as Arr from "effect/Array";
+import { FileText } from "lucide-react-native";
+import { useI18n } from "../../i18n/i18n-provider";
+import {
+  Badge,
+  type BadgeTone,
+  Button,
+  Card,
+  EmptyState,
+  ListRow,
+  RemoteView,
+  Section,
+} from "../../ui";
+import type { ReceivableDocumentRow } from "../reports/model";
+import type { DashboardActivity, DashboardDocument, RecentDashboardDocuments } from "./model";
+
+const badgeForDocument = (
+  doc: DashboardDocument,
+): { readonly key: EnumKey<"badge">; readonly tone: BadgeTone } => {
+  if (doc.status === "draft") return { key: "enum.badge.draft", tone: "draft" };
+  if (doc.status === "cancelled") return { key: "enum.badge.cancelled", tone: "neutral" };
+  if (doc.overdue) return { key: "enum.badge.overdue", tone: "warning" };
+  if (doc.settlement === "paid") return { key: "enum.badge.paid", tone: "success" };
+  if (doc.settlement === "partially_paid") {
+    return { key: "enum.badge.partially_paid", tone: "info" };
+  }
+  if (doc.settlement === "credited") return { key: "enum.badge.credited", tone: "neutral" };
+  if (doc.kind === "proforma") return { key: "enum.badge.proforma", tone: "proforma" };
+  return { key: "enum.badge.issued", tone: "info" };
+};
+
+export function OverdueDocuments({
+  ws,
+  onNavigate,
+  state,
+  onRetry,
+  openReceivables,
+}: {
+  readonly ws: WorkspaceSlug;
+  readonly onNavigate: (route: Route) => void;
+  readonly state: Remote<ReadonlyArray<ReceivableDocumentRow>>;
+  readonly onRetry: () => void;
+  readonly openReceivables: () => void;
+}) {
+  const { t, locale } = useI18n();
+  return (
+    <Section
+      title={t("dashboard.overdue.title")}
+      action={<Button kind="text" label={t("common.action.view")} onPress={openReceivables} />}
+    >
+      <RemoteView state={state} onRetry={onRetry}>
+        {(docs) =>
+          docs.length === 0 ? (
+            <Card>
+              <EmptyState title={t("dashboard.overdue.empty")} />
+            </Card>
+          ) : (
+            <Card className="gap-0 p-1">
+              {Arr.map(docs, (doc) => (
+                <ListRow
+                  key={doc.id}
+                  leading={FileText}
+                  title={doc.number ?? t(enumKey({ name: "documentKind", value: doc.kind }))}
+                  subtitle={`${doc.contact.name}${doc.dueOn === null ? "" : ` · ${formatDate({ locale, date: doc.dueOn })}`}`}
+                  trailing={formatMoney(locale, doc.outstanding)}
+                  badge={<Badge tone="warning" label={t("enum.badge.overdue")} />}
+                  onPress={() => onNavigate({ _tag: "Document", ws, id: doc.id, tab: "preview" })}
+                />
+              ))}
+            </Card>
+          )
+        }
+      </RemoteView>
+    </Section>
+  );
+}
+
+export function RecentActivity({
+  ws,
+  onNavigate,
+  state,
+  onRetry,
+}: {
+  readonly ws: WorkspaceSlug;
+  readonly onNavigate: (route: Route) => void;
+  readonly state: Remote<ReadonlyArray<DashboardActivity>>;
+  readonly onRetry: () => void;
+}) {
+  const { t, locale, local } = useI18n();
+  return (
+    <Section title={t("dashboard.recent.title")}>
+      <RemoteView state={state} onRetry={onRetry}>
+        {(events) =>
+          events.length === 0 ? (
+            <Card>
+              <EmptyState title={t("dashboard.recent.empty")} />
+            </Card>
+          ) : (
+            <Card className="gap-0 p-1">
+              {Arr.map(events, ({ id, document, kind, at }) => (
+                <ListRow
+                  key={id}
+                  leading={FileText}
+                  title={
+                    document.number ?? t(enumKey({ name: "documentKind", value: document.kind }))
+                  }
+                  subtitle={formatDateTime({ locale, instant: at })}
+                  badge={
+                    <Badge
+                      tone={kind === "paid" ? "success" : "info"}
+                      label={
+                        kind === "paid"
+                          ? local({ cs: "Platba zaznamenána", en: "Payment recorded" })
+                          : t(enumKey({ name: "badge", value: kind }))
+                      }
+                    />
+                  }
+                  onPress={() =>
+                    onNavigate({ _tag: "Document", ws, id: document.id, tab: "preview" })
+                  }
+                />
+              ))}
+            </Card>
+          )
+        }
+      </RemoteView>
+    </Section>
+  );
+}
+
+export function RecentDocuments({
+  ws,
+  onNavigate,
+  state,
+  onRetry,
+}: {
+  readonly ws: WorkspaceSlug;
+  readonly onNavigate: (route: Route) => void;
+  readonly state: Remote<RecentDashboardDocuments>;
+  readonly onRetry: () => void;
+}) {
+  const { t, locale, local } = useI18n();
+  return (
+    <Section
+      title={local({ cs: "Poslední doklady", en: "Recent documents" })}
+      action={
+        <Button
+          kind="text"
+          label={t("common.action.view")}
+          onPress={() => onNavigate({ _tag: "Documents", ws, query: {} })}
+        />
+      }
+    >
+      <RemoteView state={state} onRetry={onRetry}>
+        {({ items: docs }) =>
+          docs.length === 0 ? (
+            <Card>
+              <EmptyState title={local({ cs: "Zatím žádné doklady", en: "No documents yet" })} />
+            </Card>
+          ) : (
+            <Card className="gap-0 p-1">
+              {Arr.map(docs, (doc) => {
+                const badge = badgeForDocument(doc);
+                return (
+                  <ListRow
+                    key={doc.id}
+                    leading={FileText}
+                    title={doc.number ?? t(enumKey({ name: "documentKind", value: doc.kind }))}
+                    subtitle={`${doc.contactName} · ${formatDate({ locale, date: doc.issuedOn })}`}
+                    trailing={formatMoney(locale, doc.total)}
+                    badge={<Badge tone={badge.tone} label={t(badge.key)} />}
+                    onPress={() => onNavigate({ _tag: "Document", ws, id: doc.id, tab: "preview" })}
+                  />
+                );
+              })}
+            </Card>
+          )
+        }
+      </RemoteView>
+    </Section>
+  );
+}

@@ -1,0 +1,564 @@
+import type { WorkspaceSummary } from "@kvitbit/domain/contract";
+import {
+  describeError,
+  type FieldIssue,
+  idempotencyHeaders,
+  ifMatchHeaders,
+  inWorkspace,
+  type KvitbitApiClient,
+  optimisticList,
+} from "@kvitbit/ui-port/api";
+import * as Arr from "effect/Array";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Rec from "effect/Record";
+import * as Str from "effect/String";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useI18n } from "../../i18n/i18n-provider";
+import { type useApi, useRemote } from "../../runtime/api-runtime";
+import {
+  acquireRequestKey,
+  completeRequestKey,
+  isRequestIntentExpired,
+  requestIntentFailure,
+  requestIntentReconciliationCopy,
+  settlesRequestIntent,
+} from "../../runtime/request-intent";
+import { useOverlay } from "../../ui";
+import { runFeatureEffect } from "../ui-effect";
+import {
+  buildPriceListInput,
+  emptyPriceListForm,
+  type PriceListFormErrorCode,
+  type PriceListFormState,
+  type PriceListItemRecord,
+  parsePriceListItem,
+  parsePriceListItems,
+  priceListFormFromItem,
+  reloadPriceListItem,
+  validatePriceListForm,
+} from "./model";
+
+const listOps = optimisticList<PriceListItemRecord>((item) => item.id);
+
+function usePriceListRows(
+  workspaceId: WorkspaceSummary["id"],
+  searchText: string,
+  includeArchived: boolean,
+) {
+  const itemsRemote = useRemote(
+    useCallback(
+      (client: KvitbitApiClient) =>
+        Effect.map(
+          client.priceList.list({
+            params: inWorkspace(workspaceId),
+            query: {
+              text: Str.trim(searchText) || undefined,
+              includeArchived,
+            },
+          }),
+          parsePriceListItems,
+        ),
+      [workspaceId, searchText, includeArchived],
+    ),
+  );
+
+  const [optimistic, setOptimistic] = useState(() => listOps.init([]));
+  const optimisticRef = useRef(optimistic);
+  optimisticRef.current = optimistic;
+
+  useEffect(() => {
+    if (itemsRemote.state._tag === "Ready") {
+      const next = listOps.rebase(optimisticRef.current, itemsRemote.state.value);
+      setOptimistic(next);
+      optimisticRef.current = next;
+    }
+  }, [itemsRemote.state]);
+
+  return { itemsRemote, optimistic, optimisticRef, setOptimistic };
+}
+
+function usePriceListDraft() {
+  const [form, setForm] = useState<PriceListFormState | null>(null);
+  const [clientErrors, setClientErrors] = useState<
+    Readonly<Partial<Record<string, PriceListFormErrorCode>>>
+  >({});
+  const [serverIssues, setServerIssues] = useState<ReadonlyArray<FieldIssue>>([]);
+  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [staleRevision, setStaleRevision] = useState<boolean>(false);
+  const [saving, setSaving] = useState<boolean>(false);
+  const savingRef = useRef<boolean>(false);
+
+  const openCreate = useCallback(() => {
+    if (savingRef.current) return;
+    setForm(emptyPriceListForm());
+    setClientErrors({});
+    setServerIssues([]);
+    setBannerError(null);
+    setStaleRevision(false);
+  }, []);
+
+  const openEdit = useCallback((item: PriceListItemRecord) => {
+    if (savingRef.current || item.archived) return;
+    setForm(priceListFormFromItem(item));
+    setClientErrors({});
+    setServerIssues([]);
+    setBannerError(null);
+    setStaleRevision(false);
+  }, []);
+
+  const closeEditor = useCallback(() => {
+    if (savingRef.current) return;
+    setForm(null);
+    setClientErrors({});
+    setServerIssues([]);
+    setBannerError(null);
+    setStaleRevision(false);
+  }, []);
+
+  const handleChangeForm = useCallback(
+    (updater: (prev: PriceListFormState) => PriceListFormState) => {
+      if (savingRef.current) return;
+      setForm((prev) => (prev === null ? null : updater(prev)));
+      setClientErrors({});
+      setServerIssues([]);
+    },
+    [],
+  );
+
+  return {
+    form,
+    clientErrors,
+    setClientErrors,
+    serverIssues,
+    setServerIssues,
+    bannerError,
+    setBannerError,
+    staleRevision,
+    setStaleRevision,
+    saving,
+    setSaving,
+    savingRef,
+    openCreate,
+    openEdit,
+    closeEditor,
+    handleChangeForm,
+  };
+}
+
+interface PriceListMutationContext {
+  readonly api: ReturnType<typeof useApi>;
+  readonly workspaceId: WorkspaceSummary["id"];
+  readonly rows: ReturnType<typeof usePriceListRows>;
+  readonly draft: ReturnType<typeof usePriceListDraft>;
+}
+
+const persistPriceListItem = Effect.fn("PriceList.persist")(function* ({
+  api,
+  workspaceId,
+  owner,
+  form,
+  payload,
+  onIntentCleanupError,
+}: Pick<PriceListMutationContext, "api" | "workspaceId"> & {
+  readonly owner: string | null;
+  readonly form: PriceListFormState;
+  readonly payload: ReturnType<typeof buildPriceListInput>;
+  readonly onIntentCleanupError: () => void;
+}) {
+  const editingId = form.editingId;
+  if (editingId !== null) {
+    const revision = form.editingRevision;
+    if (revision === null) return null;
+    return yield* Effect.promise(() =>
+      api.run((client) =>
+        client.priceList.update({
+          params: inWorkspace(workspaceId, { itemId: editingId }),
+          headers: ifMatchHeaders(revision),
+          payload,
+        }),
+      ),
+    );
+  }
+  if (owner === null) return null;
+  const operation = "priceList.create";
+  const key = yield* Effect.promise(() => acquireRequestKey(owner, operation, payload));
+  const created = yield* Effect.promise(() =>
+    api.run((client) =>
+      client.priceList.create({
+        params: inWorkspace(workspaceId),
+        headers: idempotencyHeaders(key),
+        payload,
+      }),
+    ),
+  );
+  if (settlesRequestIntent(created)) {
+    yield* Effect.promise(() => completeRequestKey(owner, operation, key)).pipe(
+      Effect.catchCause(() => Effect.sync(() => onIntentCleanupError())),
+    );
+  }
+  return created;
+});
+
+function showPriceListSaveError(
+  error: Parameters<typeof describeError>[0],
+  {
+    setStaleRevision,
+    setServerIssues,
+    setBannerError,
+  }: Pick<
+    PriceListMutationContext["draft"],
+    "setStaleRevision" | "setServerIssues" | "setBannerError"
+  >,
+  text: ReturnType<typeof useI18n>["text"],
+): void {
+  const view = describeError(error);
+  if (view.staleRevision) {
+    setStaleRevision(true);
+    return;
+  }
+  if (view.issues.length > 0) {
+    setServerIssues(view.issues);
+    return;
+  }
+  setBannerError(text(view.text));
+}
+
+function finishPriceListSave(
+  value: Parameters<typeof parsePriceListItem>[0],
+  editingExisting: boolean,
+  {
+    itemsRemote,
+    optimisticRef,
+    setOptimistic,
+  }: Pick<PriceListMutationContext["rows"], "itemsRemote" | "optimisticRef" | "setOptimistic">,
+  closeEditor: () => void,
+  notifySaved: () => void,
+): void {
+  const saved = parsePriceListItem(value);
+  notifySaved();
+  closeEditor();
+  if (saved !== null && editingExisting) {
+    const next = listOps.rebase(
+      optimisticRef.current,
+      Arr.map(optimisticRef.current.base, (i) => (i.id === saved.id ? saved : i)),
+    );
+    setOptimistic(next);
+    optimisticRef.current = next;
+  }
+  itemsRemote.reload();
+}
+
+const saveFailureMessage = (
+  cause: Cause.Cause<never>,
+  local: ReturnType<typeof useI18n>["local"],
+  t: ReturnType<typeof useI18n>["t"],
+): string =>
+  cause.pipe(Cause.squash, requestIntentFailure, isRequestIntentExpired)
+    ? local(requestIntentReconciliationCopy)
+    : t("error.unknown");
+
+function checkedPriceListDraft(
+  form: PriceListFormState | null,
+  writable: boolean,
+  staleRevision: boolean,
+  saving: boolean,
+  setClientErrors: PriceListMutationContext["draft"]["setClientErrors"],
+): PriceListFormState | null {
+  if (!writable || form === null || staleRevision || saving) return null;
+  const validation = validatePriceListForm(form);
+  if (Rec.keys(validation).length === 0) return form;
+  setClientErrors(validation);
+  return null;
+}
+
+const savePriceListWithCleanup = (
+  request: Parameters<typeof persistPriceListItem>[0],
+  {
+    savingRef,
+    setSaving,
+    setBannerError,
+  }: Pick<PriceListMutationContext["draft"], "savingRef" | "setSaving" | "setBannerError">,
+  { local, t }: Pick<ReturnType<typeof useI18n>, "local" | "t">,
+) =>
+  persistPriceListItem(request).pipe(
+    Effect.catchCause((cause) =>
+      Effect.sync(() => {
+        setBannerError(saveFailureMessage(cause, local, t));
+        return null;
+      }),
+    ),
+    Effect.ensuring(
+      Effect.sync(() => {
+        savingRef.current = false;
+        setSaving(false);
+      }),
+    ),
+  );
+
+function useSavePriceListItem({
+  api,
+  workspaceId,
+  owner,
+  writable,
+  rows,
+  draft,
+}: PriceListMutationContext & { readonly owner: string | null; readonly writable: boolean }) {
+  const overlay = useOverlay();
+  const { t, text, local } = useI18n();
+  const { itemsRemote, optimisticRef, setOptimistic } = rows;
+  const {
+    form,
+    staleRevision,
+    savingRef,
+    closeEditor,
+    setClientErrors,
+    setSaving,
+    setBannerError,
+    setServerIssues,
+    setStaleRevision,
+  } = draft;
+  const handleSave = useCallback(
+    () =>
+      runFeatureEffect(
+        Effect.gen(function* () {
+          const submitted = checkedPriceListDraft(
+            form,
+            writable,
+            staleRevision,
+            savingRef.current,
+            setClientErrors,
+          );
+          if (submitted === null) return;
+          savingRef.current = true;
+          setSaving(true);
+          setBannerError(null);
+          setServerIssues([]);
+          setStaleRevision(false);
+
+          const payload = buildPriceListInput(submitted);
+          const editingExisting = submitted.editingId !== null;
+          const result = yield* savePriceListWithCleanup(
+            {
+              api,
+              workspaceId,
+              owner,
+              form: submitted,
+              payload,
+              onIntentCleanupError: () => overlay.toast(t("error.unknown")),
+            },
+            { savingRef, setSaving, setBannerError },
+            { local, t },
+          );
+          if (result === null) return;
+
+          if (result._tag === "Err") {
+            showPriceListSaveError(
+              result.error,
+              { setBannerError, setServerIssues, setStaleRevision },
+              text,
+            );
+            return;
+          }
+          finishPriceListSave(
+            result.value,
+            editingExisting,
+            { itemsRemote, optimisticRef, setOptimistic },
+            closeEditor,
+            () => overlay.toast(t("common.toast.saved")),
+          );
+        }),
+      ),
+    [
+      api,
+      closeEditor,
+      form,
+      itemsRemote,
+      optimisticRef,
+      setOptimistic,
+      savingRef,
+      setBannerError,
+      setClientErrors,
+      setSaving,
+      setServerIssues,
+      setStaleRevision,
+      local,
+      overlay,
+      owner,
+      staleRevision,
+      t,
+      text,
+      workspaceId,
+      writable,
+    ],
+  );
+
+  return handleSave;
+}
+
+const archiveListOperation = (item: PriceListItemRecord, includeArchived: boolean) =>
+  includeArchived
+    ? ({ _tag: "Replace", item: { ...item, archived: true } } as const)
+    : ({ _tag: "Remove", id: item.id } as const);
+
+function closeArchivedItemEditor(
+  editingId: PriceListFormState["editingId"] | undefined,
+  archivedId: PriceListItemRecord["id"],
+  closeEditor: () => void,
+): void {
+  if (editingId === archivedId) closeEditor();
+}
+
+function useArchivePriceListItem({
+  api,
+  workspaceId,
+  includeArchived,
+  rows,
+  draft,
+}: PriceListMutationContext & { readonly includeArchived: boolean }) {
+  const overlay = useOverlay();
+  const { t, text, local } = useI18n();
+  const { optimisticRef, setOptimistic } = rows;
+  const { form, closeEditor } = draft;
+  const handleArchive = useCallback(
+    (item: PriceListItemRecord) =>
+      runFeatureEffect(
+        Effect.gen(function* () {
+          const confirmed = yield* Effect.promise(() =>
+            overlay.confirm({
+              title: `${t("common.action.archive")} ${item.name}?`,
+              body: local({
+                cs: "Položka se skryje z výběru v editoru dokladů.",
+                en: "The item will be hidden from document line pickers.",
+              }),
+              confirmLabel: t("common.action.archive"),
+              cancelLabel: t("common.action.cancel"),
+              destructive: true,
+            }),
+          );
+          if (!confirmed) return;
+
+          const op = archiveListOperation(item, includeArchived);
+          const applied = listOps.apply(optimisticRef.current, item.id, op);
+          setOptimistic(applied.state);
+          optimisticRef.current = applied.state;
+
+          const res = yield* Effect.promise(() =>
+            api.run((client) =>
+              client.priceList.archive({ params: inWorkspace(workspaceId, { itemId: item.id }) }),
+            ),
+          );
+          if (res._tag === "Ok") {
+            const confirmedState = listOps.confirm(optimisticRef.current, applied.seq);
+            setOptimistic(confirmedState);
+            optimisticRef.current = confirmedState;
+            overlay.toast(t("common.toast.archived", { name: item.name }));
+            closeArchivedItemEditor(form?.editingId, item.id, closeEditor);
+          } else {
+            const rolledBack = listOps.rollback(optimisticRef.current, applied.seq);
+            setOptimistic(rolledBack);
+            optimisticRef.current = rolledBack;
+            overlay.toast(text(describeError(res.error).text));
+          }
+        }),
+      ),
+    [
+      api,
+      closeEditor,
+      form?.editingId,
+      includeArchived,
+      local,
+      optimisticRef,
+      overlay,
+      setOptimistic,
+      t,
+      text,
+      workspaceId,
+    ],
+  );
+
+  return handleArchive;
+}
+
+function useReloadPriceListItem({ api, workspaceId, rows, draft }: PriceListMutationContext) {
+  const overlay = useOverlay();
+  const { text } = useI18n();
+  const { itemsRemote } = rows;
+  const { form, savingRef, setSaving, setBannerError, closeEditor, openEdit } = draft;
+  const handleReload = useCallback(
+    () =>
+      runFeatureEffect(
+        Effect.gen(function* () {
+          const editingId = form?.editingId;
+          if (editingId === null || editingId === undefined || savingRef.current) return;
+          savingRef.current = true;
+          setSaving(true);
+          setBannerError(null);
+          const result = yield* Effect.promise(() =>
+            api
+              .run((client) =>
+                reloadPriceListItem({
+                  priceList: client.priceList,
+                  workspaceId,
+                  editingId,
+                }),
+              )
+              .finally(() => {
+                savingRef.current = false;
+                setSaving(false);
+              }),
+          );
+          if (result._tag === "Err") {
+            overlay.toast(text(describeError(result.error).text));
+            return;
+          }
+          if (result.value === undefined) closeEditor();
+          else openEdit(result.value);
+          itemsRemote.reload();
+        }),
+      ),
+    [
+      api,
+      closeEditor,
+      form?.editingId,
+      itemsRemote,
+      openEdit,
+      overlay,
+      savingRef,
+      setBannerError,
+      setSaving,
+      text,
+      workspaceId,
+    ],
+  );
+
+  return handleReload;
+}
+
+export function usePriceList({
+  api,
+  workspaceId,
+  owner,
+  writable,
+  searchText,
+  includeArchived,
+}: Pick<PriceListMutationContext, "api" | "workspaceId"> & {
+  readonly owner: string | null;
+  readonly writable: boolean;
+  readonly searchText: string;
+  readonly includeArchived: boolean;
+}) {
+  const rows = usePriceListRows(workspaceId, searchText, includeArchived);
+  const draft = usePriceListDraft();
+  const handleSave = useSavePriceListItem({ api, workspaceId, writable, owner, rows, draft });
+  const handleArchive = useArchivePriceListItem({ api, workspaceId, includeArchived, rows, draft });
+  const handleReload = useReloadPriceListItem({ api, workspaceId, rows, draft });
+  return {
+    itemsRemote: rows.itemsRemote,
+    visibleItems: rows.optimistic.value,
+    draft,
+    handleSave,
+    handleArchive,
+    handleReload,
+  };
+}

@@ -385,21 +385,26 @@ function buildHtmlElement(
   for (const [name, value] of Rec.toEntries(props)) {
     if (name === "use" || name === "children" || value === undefined) continue;
     if (declaredProps !== undefined && Rec.has(declaredProps, name)) {
-      builder = builder.prop(name, value);
-      if (attributes !== undefined && Rec.has(attributes, name)) {
-        const attribute = attributes[name];
-        if (
-          attribute !== undefined &&
-          (Predicate.isBoolean(value) || Predicate.isString(value) || Predicate.isNumber(value))
-        ) {
-          builder = setAttribute(builder, [attribute, value]);
-        }
-      }
+      builder = applyDeclaredProp(builder, [name, value], attributes);
     } else {
       builder = applyHtmlProp(builder, [name, value], eventNames);
     }
   }
   return children.length === 0 ? builder : applyBuilder(builder, "children", children);
+}
+
+function applyDeclaredProp(
+  builder: Builder,
+  [name, value]: Entry,
+  attributes: AttributeNames | undefined,
+): Builder {
+  const updated = builder.prop(name, value);
+  const attribute =
+    attributes !== undefined && Rec.has(attributes, name) ? attributes[name] : undefined;
+  if (attribute === undefined) return updated;
+  return Predicate.isBoolean(value) || Predicate.isString(value) || Predicate.isNumber(value)
+    ? setAttribute(updated, [attribute, value])
+    : updated;
 }
 
 function splitComponentOptions(rawProps: RuntimeProps, children: ReadonlyArray<unknown>) {

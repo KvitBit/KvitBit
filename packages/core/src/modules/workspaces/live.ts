@@ -9,8 +9,10 @@
 
 import type {
   AccessEvent,
+  AccountCaller,
   Action,
   AuditEntry,
+  BankAccountId,
   BrandingImage,
   BrandingPatch,
   Caller,
@@ -20,8 +22,8 @@ import type {
   InvitationId,
   InvitationPeek,
   InvitationView,
+  IsoDate,
   Issue,
-  IssuingEntityPatch,
   MemberCaller,
   MemberView,
   RegistryResult,
@@ -30,7 +32,6 @@ import type {
   TaxRegime,
   UserId,
   WorkspaceId,
-  WorkspaceSettingsPatch,
   WorkspaceSummary,
 } from "@kvitbit/domain/contract";
 import {
@@ -77,7 +78,7 @@ import { authorize, authorizeInWorkspace } from "../../policy/Policy";
 import { appendAudit } from "../../shared/audit";
 import { orUnavailable } from "../../shared/errors";
 import { sha256Hex } from "../../shared/hash";
-import { withIdempotency } from "../../shared/idempotency";
+import { type IdempotencyOptions, withIdempotency } from "../../shared/idempotency";
 import { IdGenerator, newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
 import {
@@ -290,6 +291,2083 @@ const mergeBranding = (
 
 // The service ---------------------------------------------------------------------------------
 
+interface WorkspaceServices {
+  readonly repo: WorkspacesRepo["Service"];
+  readonly series: WorkspaceSeries["Service"];
+  readonly directory: UserDirectory["Service"];
+  readonly registry: RegistryLookup["Service"];
+  readonly blobs: BlobStorage["Service"];
+  readonly delivery: InvitationDelivery["Service"];
+  readonly tokens: InvitationTokens["Service"];
+  readonly preview: BrandingPreview["Service"];
+  readonly references: BankAccountReferences["Service"];
+  readonly store: CoreStore["Service"];
+  readonly context: Context.Context<CoreStore | IdGenerator>;
+}
+
+const audit = (
+  caller: Caller,
+  workspaceId: WorkspaceId,
+  action: string,
+  revision: number | null,
+  changes: ReadonlyArray<AuditChange>,
+  extra: { readonly actor?: AuditEntry["actor"]; readonly subject?: AuditEntry["subject"] } = {},
+) => {
+  const entry = {
+    workspaceId,
+    subject: extra.subject ?? { entity: "Workspace", id: workspaceId },
+    action,
+    revision,
+    changes,
+  } as const;
+  return appendAudit(caller, extra.actor === undefined ? entry : { ...entry, actor: extra.actor });
+};
+
+/** Whether `slug` is free for `workspaceId` (another Workspace's slug or live alias is taken). */
+const slugFree = Effect.fn("slugFree")(function* (
+  services: Pick<WorkspaceServices, "repo">,
+  slug: string,
+  workspaceId: WorkspaceId | null,
+  now: string,
+) {
+  const owner = yield* services.repo.findWorkspaceBySlug(slug);
+  if (Option.isSome(owner) && owner.value.id !== workspaceId) return false;
+  const alias = yield* services.repo.findSlugAlias(slug);
+  if (
+    Option.isSome(alias) &&
+    alias.value.workspaceId !== workspaceId &&
+    alias.value.expiresAt > now
+  ) {
+    return false;
+  }
+  return true;
+});
+
+const accountView = (row: BankAccountRow, workspace: WorkspaceRow): BankAccountViewFields => ({
+  id: row.id,
+  name: row.name,
+  iban: row.iban,
+  bic: row.bic,
+  currency: row.currency,
+  isDefault: workspace.bankAccountByCurrency[row.currency] === row.id,
+  revision: row.revision,
+});
+
+const activeAccounts = (services: Pick<WorkspaceServices, "repo">, workspaceId: WorkspaceId) =>
+  Effect.map(services.repo.listBankAccounts(workspaceId), (all) =>
+    EffectArray.filter(all, (a) => !a.archived),
+  );
+
+const defaultSeries = (views: ReadonlyArray<SeriesView>): SeriesByKind =>
+  Fn.pipe(
+    views,
+    EffectArray.filter((view) => view.isDefault),
+    EffectArray.map((view) => [view.kind, view.id] as const),
+    EffectRecord.fromEntries,
+  );
+
+const workspaceView = Effect.fn("workspaceView")(function* (
+  services: Pick<WorkspaceServices, "repo" | "series">,
+  row: WorkspaceRow,
+) {
+  const date = yield* today;
+  const accounts = yield* activeAccounts(services, row.id);
+  const seriesViews = yield* services.series.list(row.id, date);
+  const view: WorkspaceViewFields = {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    closed: row.closed,
+    revision: row.revision,
+    issuingEntity: row.issuingEntity,
+    taxRegime: regimeOn(row.taxRegimes, date),
+    taxRegimeHistory: row.taxRegimes,
+    defaults: { ...row.defaults, preferredSeriesByKind: defaultSeries(seriesViews) },
+    reminderPolicy: row.reminders,
+    bankAccounts: EffectArray.map(accounts, (a) => accountView(a, row)),
+    branding: row.branding,
+  };
+  return WorkspaceView.make(view);
+});
+
+const names = (services: Pick<WorkspaceServices, "directory">, ids: ReadonlyArray<UserId>) =>
+  Effect.map(
+    services.directory.lookup([...new Set(ids)]),
+    (users) => new Map(EffectArray.map(users, (u) => [u.userId, u])),
+  );
+
+const invitationView = (row: InvitationRow, inviterName: string, now: string): InvitationView => ({
+  id: row.id,
+  email: row.email,
+  role: row.role,
+  status: invitationStatus(row, now),
+  invitedBy: { userId: row.invitedBy, name: inviterName },
+  createdAt: row.createdAt,
+  expiresAt: row.expiresAt,
+});
+
+const memberWorkspace = (caller: Caller, action: Forbidden["action"]) =>
+  caller._tag === "Member" ? Effect.succeed(caller) : Effect.fail(Forbidden.make({ action }));
+
+/** Starts the invitation email for `row`'s current epoch once the transaction commits. */
+const sendAfterCommit = (
+  services: Pick<WorkspaceServices, "repo" | "delivery" | "store" | "context">,
+  row: InvitationRow,
+) =>
+  services.store.afterCommit(
+    Effect.andThen(
+      services.delivery.start({
+        workspaceId: row.workspaceId,
+        invitationId: row.id,
+        epoch: row.sendEpoch,
+      }),
+      stampStarted(services, row),
+    ),
+  );
+
+/**
+ * J1: records the successful start of `row`'s epoch. The epoch guard keeps a late start from
+ * stamping a newer resend. An unstamped epoch is restarted by reconciliation (idempotent per
+ * epoch), so a failed stamp is only logged.
+ */
+const stampStarted = (
+  services: Pick<WorkspaceServices, "repo" | "store" | "context">,
+  row: InvitationRow,
+) =>
+  Effect.provideContext(
+    services.store.transaction(
+      Effect.gen(function* () {
+        const current = yield* services.repo.lockInvitation(row.workspaceId, row.id);
+        if (current.sendEpoch !== row.sendEpoch || current.workflowStartedAt !== null) return;
+        yield* services.repo.updateInvitation(
+          { ...current, workflowStartedAt: yield* nowIso },
+          current.revision,
+        );
+      }),
+    ),
+    services.context,
+  ).pipe(
+    Effect.catchCause((cause) =>
+      Effect.logWarning("invitation workflow start not recorded", cause),
+    ),
+  );
+
+const tokenHashOf = (
+  services: Pick<WorkspaceServices, "tokens">,
+  invitationId: InvitationId,
+  epoch: number,
+) => Effect.flatMap(services.tokens.token(invitationId, epoch), sha256Hex);
+
+const findByToken = Effect.fn("findByToken")(function* (
+  services: Pick<WorkspaceServices, "repo">,
+  token: string,
+) {
+  const tokenHash = yield* sha256Hex(token);
+  const found = yield* services.repo.findInvitationByTokenHash(tokenHash);
+  if (Option.isNone(found)) return yield* NotFound.make({ entity: "Invitation", id: "token" });
+  return found.value;
+});
+
+/**
+ * R1/R1c under the workspace lock: re-reads the actor's membership and re-runs `can` with the
+ * stored role, so a request admitted before a demotion, removal or transfer cannot commit a
+ * privileged change. Call after `repo.lockWorkspace`. Non-Member callers pass through.
+ */
+const recheck = Effect.fn("recheck")(function* (
+  services: Pick<WorkspaceServices, "repo">,
+  caller: Caller,
+  workspaceId: WorkspaceId,
+  action: Action,
+) {
+  if (caller._tag !== "Member") return caller;
+  const stored = yield* services.repo.findMembership(workspaceId, caller.userId);
+  if (Option.isNone(stored)) return yield* Forbidden.make({ action });
+  const actor = { ...caller, role: stored.value.role };
+  if (!can(actor, action)) return yield* Forbidden.make({ action });
+  return actor;
+});
+
+/** Whether the latest ownership transfer was `from` → `to` and `to` still owns the Workspace. */
+const transferredBy = Effect.fn("transferredBy")(function* (
+  services: Pick<WorkspaceServices, "repo" | "store">,
+  workspaceId: WorkspaceId,
+  from: UserId,
+  to: UserId,
+) {
+  const target = yield* services.repo.findMembership(workspaceId, to);
+  if (Option.isNone(target) || target.value.role !== "owner") return false;
+  const history = yield* services.store.audit.history(workspaceId, {
+    entity: "Workspace",
+    id: workspaceId,
+  });
+  const last = EffectArray.filter(history, (e) => e.action === "workspace.transferOwnership").at(
+    -1,
+  );
+  if (last === undefined || last.actor._tag !== "Member" || last.actor.userId !== from)
+    return false;
+  return EffectArray.some(last.changes, (c) => c.path === `members.${to}` && c.after === "owner");
+});
+
+/**
+ * Locks the Workspace for a revision-checked settings write. Closed state (W5) and the stored
+ * role (R1) are checked before the revision (C2), so a caller without access learns nothing
+ * from a `Conflict{revision_changed, currentRevision}`.
+ */
+const lockForSettings = Effect.fn("lockForSettings")(function* (
+  services: Pick<WorkspaceServices, "repo">,
+  caller: Caller,
+  workspaceId: WorkspaceId,
+  expectedRevision: number,
+) {
+  const row = yield* storeOnly(services.repo.lockWorkspace(workspaceId));
+  yield* requireOpen(row, "workspace.settings");
+  yield* recheck(services, caller, workspaceId, "workspace.settings");
+  if (row.revision !== expectedRevision) {
+    return yield* Conflict.make({ reason: "revision_changed", currentRevision: row.revision });
+  }
+  return row;
+});
+
+/**
+ * Before field validation and any request-log replay (W5, R1a, C3): a closed Workspace, or an
+ * actor whose stored membership no longer allows `action`, gets no cached write result.
+ * Returns the actor with its stored role; the locked write rechecks.
+ */
+const preflight = Effect.fn("preflight")(function* (
+  services: Pick<WorkspaceServices, "repo">,
+  caller: Caller,
+  workspaceId: WorkspaceId,
+  action: Action,
+) {
+  const value_1 = yield* storeOnly(services.repo.getWorkspace(workspaceId));
+  yield* requireOpen(value_1, action);
+  return yield* recheck(services, caller, workspaceId, action);
+});
+
+/** Owner/admin gate for invitations to the `admin` role (R1c). */
+const manageAdminsFor = Effect.fnUntraced(function* (caller: Caller, role: InvitationRow["role"]) {
+  if (role === "admin" && !can(caller, "member.manageAdmins")) {
+    return yield* Forbidden.make({ action: "member.manageAdmins" });
+  }
+});
+
+// Account caller ----------------------------------------------------------------------------
+
+type CreateWorkspaceServices = Pick<WorkspaceServices, "repo" | "series" | "store">;
+
+interface SlugCandidate {
+  readonly slug: string;
+  readonly suffix: number | null;
+}
+
+const generatedSlug = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo">,
+  base: string,
+  now: string,
+  firstSuffix: number,
+) {
+  let suffix = firstSuffix;
+  let slug = suffix === 1 ? base : withSuffix(base, suffix);
+  while (!(yield* slugFree(services, slug, null, now))) {
+    suffix++;
+    slug = withSuffix(base, suffix);
+  }
+  return { slug, suffix };
+});
+
+const firstWorkspaceSlug = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo">,
+  requested: string | undefined,
+  base: string,
+  now: string,
+) {
+  if (requested === undefined) return yield* generatedSlug(services, base, now, 1);
+  if (!isValidSlug(requested)) return yield* invalid(["slug"], "workspace.slug_invalid");
+  if (!(yield* slugFree(services, requested, null, now))) {
+    return yield* invalid(["slug"], "workspace.slug_taken");
+  }
+  return { slug: requested, suffix: null };
+});
+
+// W6: use a savepoint so losing a generated slug to another transaction permits a retry.
+const insertNewWorkspace = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "store">,
+  row: WorkspaceRow,
+  initial: SlugCandidate,
+  base: string,
+) {
+  let candidate = initial;
+  for (let attempt = 1; ; attempt++) {
+    const inserted = yield* Effect.result(
+      services.store.transaction(
+        services.repo.insertWorkspace({ ...row, slug: WorkspaceSlug.make(candidate.slug) }),
+      ),
+    );
+    if (inserted._tag === "Success") return candidate.slug;
+    const error = inserted.failure;
+    if (error._tag !== "UniqueViolation") return yield* error;
+    // A different unique constraint (such as a duplicate fresh id) is a defect.
+    if (error.constraint !== WORKSPACE_SLUG_UNIQUE) return yield* Effect.die(error);
+    if (candidate.suffix === null || attempt >= SLUG_INSERT_ATTEMPTS)
+      return yield* invalid(["slug"], "workspace.slug_taken");
+    candidate = yield* generatedSlug(services, base, row.createdAt, candidate.suffix + 1);
+  }
+});
+
+const initialIssuingEntity = (
+  caller: AccountCaller,
+  record: RegistryResult | null,
+  name: string,
+  ico: string | undefined,
+): IssuingEntity => ({
+  name: record?.name ?? name,
+  ico: ico === undefined || ico === "" ? null : ico,
+  dic: record?.dic ?? null,
+  address: record?.address ?? EMPTY_ADDRESS,
+  legalForm: record?.legalForm ?? null,
+  registerEntry: record?.registerEntry ?? null,
+  email: caller.email,
+  phone: null,
+  web: null,
+});
+
+const newWorkspaceRow = (
+  caller: AccountCaller,
+  fields: NewWorkspaceFields,
+  details: {
+    readonly workspaceId: WorkspaceId;
+    readonly slug: string;
+    readonly name: string;
+    readonly regime: TaxRegime;
+    readonly issuingEntity: IssuingEntity;
+    readonly now: string;
+    readonly date: IsoDate;
+  },
+): WorkspaceRow => {
+  const { workspaceId, slug, name, regime, issuingEntity, now, date } = details;
+  return {
+    id: workspaceId,
+    workspaceId,
+    revision: 1,
+    slug: WorkspaceSlug.make(slug),
+    name,
+    closed: false,
+    closedAt: null,
+    createdAt: now,
+    issuingEntity,
+    taxRegimes: [{ regime, effectiveFrom: date }],
+    defaults: {
+      currency: fields.defaults?.currency ?? CurrencyCode.make("CZK"),
+      language: fields.defaults?.language ?? caller.locale,
+      dueDays: 14,
+      paymentMethod: "bank_transfer",
+      defaultNote: null,
+      paymentRounding: "none",
+      paymentTaxDocumentAutoSend: false,
+    },
+    bankAccountByCurrency: {},
+    reminders: DEFAULT_REMINDERS,
+    branding: DEFAULT_BRANDING,
+  };
+};
+
+const registerWorkspaceOwner = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "series">,
+  caller: AccountCaller,
+  row: WorkspaceRow,
+  regime: TaxRegime,
+  slug: string,
+) {
+  const { id: workspaceId, name, createdAt: now } = row;
+  yield* storeOnly(
+    services.repo.insertMembership({
+      id: yield* newId(),
+      workspaceId,
+      revision: 1,
+      userId: caller.userId,
+      role: "owner",
+      joinedAt: now,
+      removedAt: null,
+    }),
+  );
+  yield* services.series.ensureDefaults(workspaceId, seriesKindsFor(regime));
+  yield* audit(
+    caller,
+    workspaceId,
+    "workspace.create",
+    1,
+    [
+      { path: "slug", before: null, after: slug },
+      { path: "name", before: null, after: name },
+      { path: `members.${caller.userId}`, before: null, after: "owner" },
+    ],
+    {
+      actor: {
+        _tag: "Member",
+        userId: caller.userId,
+        channel: caller.channel,
+        client: null,
+      },
+    },
+  );
+  return memberCaller({
+    userId: caller.userId,
+    workspaceId,
+    role: "owner",
+    scopes: "all",
+    locale: caller.locale,
+    channel: caller.channel,
+    client: null,
+  });
+});
+
+const createBody = Effect.fn("createBody")(function* (
+  services: CreateWorkspaceServices,
+  caller: AccountCaller,
+  fields: NewWorkspaceFields,
+  ico: string | undefined,
+  record: RegistryResult | null,
+) {
+  const name = EffectString.trim(fields.name ?? record?.name ?? "");
+  if (name === "") return yield* invalid(["name"], "request.malformed");
+  const now = yield* nowIso;
+  const date = yield* today;
+  const base = slugify(name);
+  const candidate = yield* firstWorkspaceSlug(services, fields.slug, base, now);
+  const workspaceId = yield* newId(WorkspaceIdSchema.make);
+  const regime = fields.taxRegime ?? "non_vat_payer";
+  const issuingEntity = initialIssuingEntity(caller, record, name, ico);
+  const row = newWorkspaceRow(caller, fields, {
+    workspaceId,
+    slug: candidate.slug,
+    name,
+    regime,
+    issuingEntity,
+    now,
+    date,
+  });
+  const slug = yield* insertNewWorkspace(services, row, candidate, base);
+  return yield* registerWorkspaceOwner(services, caller, row, regime, slug);
+});
+
+const resolveWorkspaceRegistry = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "registry">,
+  ico: string | undefined,
+  idempotency: IdempotencyOptions<MemberCaller, NewWorkspaceFields>,
+) {
+  if (ico === undefined || ico === "") return { _tag: "Create", record: null } as const;
+
+  // C3: replay a committed key before registry I/O. A miss rolls back the claim,
+  // and the lookup runs outside the transaction.
+  if (idempotency.key !== undefined) {
+    const probe = yield* Effect.result(
+      withIdempotency(idempotency, Effect.fail(RegistryNeeded.make({}))),
+    );
+    if (probe._tag === "Success") return { _tag: "Replay", caller: probe.success } as const;
+    if (probe.failure._tag !== "RegistryNeeded") return yield* probe.failure;
+  }
+  const record = yield* services.registry.lookup(ico);
+  return { _tag: "Create", record } as const;
+});
+
+const create = Effect.fnUntraced(function* (
+  services: CreateWorkspaceServices & Pick<WorkspaceServices, "registry">,
+  ...[caller, input, opts]: Parameters<WorkspacesImpl["create"]>
+) {
+  yield* authorize(caller, "workspace.create");
+  if (caller._tag !== "Account") return yield* Forbidden.make({ action: "workspace.create" });
+  const fields = yield* decodeInput(NewWorkspaceFields, input);
+  const ico =
+    fields.ico === undefined || fields.ico === null ? undefined : EffectString.trim(fields.ico);
+  const idempotency = {
+    scope: { _tag: "User", userId: caller.userId } as const,
+    key: opts?.requestKey,
+    method: "Workspaces.create",
+    // The decoded fields: the slug is a plain string here, so an invalid slug reaches
+    // the slug rule below instead of failing the fingerprint encoding.
+    payload: { schema: NewWorkspaceFields, value: fields },
+    result: MemberCallerSchema,
+  };
+  const resolved = yield* resolveWorkspaceRegistry(services, ico, idempotency);
+  const created =
+    resolved._tag === "Replay"
+      ? resolved.caller
+      : yield* withIdempotency(
+          idempotency,
+          createBody(services, caller, fields, ico, resolved.record),
+        );
+  // A replay returns the stored caller; rebuild it from the membership as it is now, so a
+  // creator who left or was demoted since does not get a stale owner caller back (R1a).
+  const membership = yield* services.repo.findMembership(created.workspaceId, caller.userId);
+  if (Option.isNone(membership)) {
+    return yield* Forbidden.make({ action: "workspace.enter" });
+  }
+  return memberCaller({
+    userId: caller.userId,
+    workspaceId: created.workspaceId,
+    role: membership.value.role,
+    scopes: "all",
+    locale: caller.locale,
+    channel: caller.channel,
+    client: null,
+  });
+});
+
+const listMine = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo">,
+  ...[caller]: Parameters<WorkspacesImpl["listMine"]>
+) {
+  yield* authorize(caller, "workspace.listMine");
+  if (caller._tag !== "Account") return yield* Forbidden.make({ action: "workspace.listMine" });
+  const date = yield* today;
+  const memberships = yield* services.repo.listMembershipsOfUser(caller.userId);
+  const out: Array<WorkspaceSummary> = [];
+  for (const membership of memberships) {
+    const row = yield* storeOnly(services.repo.getWorkspace(membership.workspaceId));
+    const members = yield* services.repo.listMembers(row.id);
+    out.push({
+      id: row.id,
+      slug: row.slug,
+      name: row.name,
+      role: membership.role,
+      memberCount: members.length,
+      taxRegime: regimeOn(row.taxRegimes, date),
+      closed: row.closed,
+    });
+  }
+  return out.sort(
+    (a, b) => EffectString.localeCompare(b.name)(a.name) || EffectString.localeCompare(b.id)(a.id),
+  );
+});
+
+const enter = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo">,
+  ...[caller, workspace, opts]: Parameters<WorkspacesImpl["enter"]>
+) {
+  yield* authorize(caller, "workspace.enter");
+  if (caller._tag !== "Account") return yield* Forbidden.make({ action: "workspace.enter" });
+  const membership = yield* services.repo.findMembership(workspace, caller.userId);
+  if (Option.isNone(membership)) {
+    return yield* NotFound.make({ entity: "Workspace", id: workspace });
+  }
+  return memberCaller({
+    userId: caller.userId,
+    workspaceId: workspace,
+    role: membership.value.role,
+    scopes: opts.scopes,
+    locale: caller.locale,
+    channel: opts.channel,
+    client: opts.client ?? null,
+  });
+});
+
+const checkInvitationAcceptance = Effect.fnUntraced(function* (
+  caller: AccountCaller,
+  invitation: InvitationRow,
+  tokenHash: InvitationRow["tokenHash"],
+  now: string,
+) {
+  if (invitation.tokenHash !== tokenHash) {
+    return yield* NotFound.make({ entity: "Invitation", id: "token" });
+  }
+  if (invitationStatus(invitation, now) !== "pending") return yield* notPending();
+  if (invitation.emailLower !== EffectString.toLowerCase(EffectString.trim(caller.email))) {
+    return yield* Forbidden.make({ action: "invitation.accept" });
+  }
+});
+
+const joinInvitedWorkspace = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo">,
+  caller: AccountCaller,
+  workspaceId: WorkspaceId,
+  invitedRole: Role,
+  now: string,
+) {
+  const existing = yield* services.repo.findMembership(workspaceId, caller.userId);
+  const role: Role = Option.isSome(existing) ? existing.value.role : invitedRole;
+  if (Option.isNone(existing)) {
+    // A removed membership is reactivated: the unique index is per (workspace, user).
+    const removed = yield* services.repo.findMembershipRecord(workspaceId, caller.userId);
+    if (Option.isSome(removed)) {
+      yield* storeOnly(
+        services.repo.updateMembership(
+          { ...removed.value, role, joinedAt: now, removedAt: null },
+          removed.value.revision,
+        ),
+      );
+    } else {
+      yield* storeOnly(
+        services.repo.insertMembership({
+          id: yield* newId(),
+          workspaceId,
+          revision: 1,
+          userId: caller.userId,
+          role,
+          joinedAt: now,
+          removedAt: null,
+        }),
+      );
+    }
+  }
+  return { role, wasMember: Option.isSome(existing) };
+});
+
+const acceptInvitation = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "store">,
+  ...[caller, token]: Parameters<WorkspacesImpl["acceptInvitation"]>
+) {
+  yield* authorize(caller, "invitation.accept");
+  if (caller._tag !== "Account") return yield* Forbidden.make({ action: "invitation.accept" });
+  return yield* services.store.transaction(
+    Effect.gen(function* () {
+      const found = yield* findByToken(services, token);
+      // Lock order everywhere: workspace, then invitation (resend and revoke do the same).
+      const workspace = yield* storeOnly(services.repo.lockWorkspace(found.workspaceId));
+      yield* requireOpen(workspace, "invitation.accept");
+      const invitation = yield* services.repo.lockInvitation(found.workspaceId, found.id);
+      const now = yield* nowIso;
+      yield* checkInvitationAcceptance(caller, invitation, found.tokenHash, now);
+      const { role, wasMember } = yield* joinInvitedWorkspace(
+        services,
+        caller,
+        workspace.id,
+        invitation.role,
+        now,
+      );
+      yield* storeOnly(
+        services.repo.updateInvitation(
+          { ...invitation, status: "accepted", acceptedBy: caller.userId },
+          invitation.revision,
+        ),
+      );
+      yield* audit(
+        caller,
+        workspace.id,
+        "invitation.accept",
+        workspace.revision,
+        [
+          {
+            path: `invitations.${invitation.id}.status`,
+            before: "pending",
+            after: "accepted",
+          },
+          ...(wasMember ? [] : [{ path: `members.${caller.userId}`, before: null, after: role }]),
+        ],
+        {
+          actor: {
+            _tag: "Member",
+            userId: caller.userId,
+            channel: caller.channel,
+            client: null,
+          },
+        },
+      );
+      return memberCaller({
+        userId: caller.userId,
+        workspaceId: workspace.id,
+        role,
+        scopes: "all",
+        locale: caller.locale,
+        channel: caller.channel,
+        client: null,
+      });
+    }),
+  );
+});
+
+const lookupCompany = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "registry">,
+  ...[caller, ico]: Parameters<WorkspacesImpl["lookupCompany"]>
+) {
+  // R1e: Account callers hold registry.lookup; Members need contact.read.
+  yield* authorize(caller, caller._tag === "Member" ? "contact.read" : "registry.lookup");
+  const trimmed = EffectString.trim(ico);
+  const result = yield* services.registry.lookup(trimmed);
+  if (result === null) return yield* NotFound.make({ entity: "Contact", id: trimmed });
+  return result;
+});
+
+const peekInvitation = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "directory">,
+  ...[caller]: Parameters<WorkspacesImpl["peekInvitation"]>
+) {
+  // The invitation page sees only NotFound, whoever asks.
+  yield* Effect.mapError(authorize(caller, "invitation.peek"), () =>
+    NotFound.make({ entity: "Invitation", id: "token" }),
+  );
+  if (caller._tag !== "InvitationHolder") {
+    return yield* NotFound.make({ entity: "Invitation", id: "token" });
+  }
+  const invitation = yield* findByToken(services, caller.token);
+  const workspace = yield* storeOnly(services.repo.getWorkspace(invitation.workspaceId));
+  const inviter = (yield* names(services, [invitation.invitedBy])).get(invitation.invitedBy);
+  const at = yield* nowIso;
+  const peek: InvitationPeek = {
+    workspaceName: workspace.name,
+    inviterName: inviter?.name ?? "",
+    role: invitation.role,
+    email: invitation.email,
+    status: invitationStatus(invitation, at),
+    expiresAt: invitation.expiresAt,
+  };
+  return peek;
+});
+
+// Member caller ----------------------------------------------------------------------------
+const readCurrent = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "series">,
+  ...[caller]: Parameters<WorkspacesImpl["current"]>
+) {
+  const { workspaceId } = yield* authorizeInWorkspace(caller, "workspace.read");
+  const value_1 = yield* storeOnly(services.repo.getWorkspace(workspaceId));
+  return yield* workspaceView(services, value_1);
+});
+
+type WorkspaceSettingsServices = Pick<WorkspaceServices, "repo" | "series" | "store">;
+
+const issuingEntityIssues = (
+  fields: IssuingEntityPatchFields,
+  previous: WorkspaceRow["taxRegimes"][number] | undefined,
+): ReadonlyArray<Issue> => {
+  const issues: Array<Issue> = [];
+  if (fields.name !== undefined && EffectString.trim(fields.name) === "") {
+    issues.push(issue(["name"], "request.malformed"));
+  }
+  if (fields.ico !== undefined && fields.ico !== null && !isValidIco(fields.ico)) {
+    issues.push(issue(["ico"], "ico.checksum"));
+  }
+  if (fields.email !== undefined && fields.email !== null && !isValidEmail(fields.email)) {
+    issues.push(issue(["email"], "request.malformed"));
+  }
+  if (
+    fields.taxRegime !== undefined &&
+    previous !== undefined &&
+    fields.taxRegime.effectiveFrom < previous.effectiveFrom
+  ) {
+    issues.push(issue(["taxRegime", "effectiveFrom"], "request.malformed"));
+  }
+  return issues;
+};
+
+const nextTaxRegimes = (
+  periods: WorkspaceRow["taxRegimes"],
+  change: IssuingEntityPatchFields["taxRegime"],
+) => {
+  const last = periods.at(-1);
+  if (change === undefined || last === undefined) return periods;
+  if (change.regime === last.regime) return periods;
+
+  // W2: keep the baseline even when a change takes effect on creation day.
+  return periods.length > 1 && change.effectiveFrom === last.effectiveFrom
+    ? [...periods.slice(0, -1), change]
+    : [...periods, change];
+};
+
+const replaceIfDefined = <A>(replacement: A | undefined, previous: A): A =>
+  replacement === undefined ? previous : replacement;
+
+const mergeIssuingEntity = (
+  previous: IssuingEntity,
+  patch: Omit<IssuingEntityPatchFields, "taxRegime">,
+): IssuingEntity => ({
+  name: patch.name === undefined ? previous.name : EffectString.trim(patch.name),
+  address: patch.address ?? previous.address,
+  ico: replaceIfDefined(patch.ico, previous.ico),
+  dic: replaceIfDefined(patch.dic, previous.dic),
+  legalForm: replaceIfDefined(patch.legalForm, previous.legalForm),
+  registerEntry: replaceIfDefined(patch.registerEntry, previous.registerEntry),
+  email: replaceIfDefined(patch.email, previous.email),
+  phone: replaceIfDefined(patch.phone, previous.phone),
+  web: replaceIfDefined(patch.web, previous.web),
+});
+
+const applyIssuingEntityPatch = Effect.fnUntraced(function* (
+  services: WorkspaceSettingsServices,
+  caller: Caller,
+  row: WorkspaceRow,
+  fields: IssuingEntityPatchFields,
+) {
+  const workspaceId = row.id;
+  const { taxRegime, ...entityPatch } = fields;
+  yield* failIssues(issuingEntityIssues(fields, row.taxRegimes.at(-1)));
+  const taxRegimes = nextTaxRegimes(row.taxRegimes, taxRegime);
+  const issuingEntity = mergeIssuingEntity(row.issuingEntity, entityPatch);
+  const next = yield* storeOnly(
+    services.repo.updateWorkspace({ ...row, issuingEntity, taxRegimes }, row.revision),
+  );
+  if (taxRegime?.regime === "vat_payer") {
+    yield* services.series.ensureDefaults(workspaceId, ["payment_tax_document"]);
+  }
+  yield* audit(caller, workspaceId, "workspace.issuingEntity.update", next.revision, [
+    ...diff("issuingEntity.", row.issuingEntity, issuingEntity),
+    ...(taxRegimes === row.taxRegimes
+      ? []
+      : [{ path: "taxRegimes", before: row.taxRegimes, after: taxRegimes }]),
+  ]);
+  return yield* workspaceView(services, next);
+});
+
+const updateIssuingEntity = Effect.fnUntraced(function* (
+  services: WorkspaceSettingsServices,
+  ...[caller, patch, expectedRevision]: Parameters<WorkspacesImpl["updateIssuingEntity"]>
+) {
+  const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
+    caller,
+    "workspace.settings",
+  );
+  const fields = yield* decodeInput(IssuingEntityPatchFields, patch);
+  return yield* services.store.transaction(
+    Effect.gen(function* () {
+      const row = yield* lockForSettings(services, workspaceCaller, workspaceId, expectedRevision);
+      return yield* applyIssuingEntityPatch(services, caller, row, fields);
+    }),
+  );
+});
+
+const settingsIdentity = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo">,
+  row: WorkspaceRow,
+  fields: SettingsPatch,
+  now: string,
+) {
+  const issues: Array<Issue> = [];
+  const name = fields.name === undefined ? undefined : EffectString.trim(fields.name);
+  if (name === "") issues.push(issue(["name"], "request.malformed"));
+
+  const { slug } = fields;
+  const slugChanged = slug !== undefined && slug !== row.slug;
+  if (slug !== undefined) {
+    if (!isValidSlug(slug)) {
+      issues.push(issue(["slug"], "workspace.slug_invalid"));
+    } else if (slugChanged && !(yield* slugFree(services, slug, row.id, now))) {
+      issues.push(issue(["slug"], "workspace.slug_taken"));
+    }
+  }
+  return { name, slugChanged, issues };
+});
+
+const preferredSeriesChanges = (
+  seriesViews: ReadonlyArray<SeriesView>,
+  preferred: SeriesByKind | undefined,
+) => {
+  const issues: Array<Issue> = [];
+  const promote: Array<SeriesView> = [];
+  for (const kind of DocumentKindSchema.literals) {
+    const id = preferred?.[kind];
+    if (id === undefined) continue;
+    const target = EffectArray.findFirst(seriesViews, (s) => s.id === id && s.kind === kind);
+    if (Option.isNone(target)) {
+      issues.push(issue(["defaults", "preferredSeriesByKind", kind], "request.malformed"));
+    } else if (!target.value.isDefault) promote.push(target.value);
+  }
+  return { issues, promote };
+};
+
+const reminderOffsetsIssue = (
+  offsets: NonNullable<SettingsPatch["reminderPolicy"]>["offsetsDays"],
+): Issue | null =>
+  offsets !== undefined &&
+  (offsets.length > MAX_REMINDER_OFFSETS ||
+    EffectArray.some(offsets, (d) => d < 1 || d > MAX_DUE_DAYS) ||
+    new Set(offsets).size !== offsets.length)
+    ? issue(["reminderPolicy", "offsetsDays"], "request.malformed")
+    : null;
+
+const mergeWorkspaceDefaults = (
+  row: WorkspaceRow,
+  defaults: NonNullable<SettingsPatch["defaults"]>,
+): WorkspaceRow["defaults"] => ({
+  currency: defaults.currency ?? row.defaults.currency,
+  language: defaults.language ?? row.defaults.language,
+  dueDays: defaults.dueDays ?? row.defaults.dueDays,
+  paymentMethod: defaults.paymentMethod ?? row.defaults.paymentMethod,
+  defaultNote: defaults.defaultNote === undefined ? row.defaults.defaultNote : defaults.defaultNote,
+  paymentRounding: defaults.paymentRounding ?? row.defaults.paymentRounding,
+  paymentTaxDocumentAutoSend:
+    defaults.paymentTaxDocumentAutoSend ?? row.defaults.paymentTaxDocumentAutoSend,
+});
+
+const mergeReminderPolicy = (
+  row: WorkspaceRow,
+  fields: SettingsPatch,
+): WorkspaceRow["reminders"] => {
+  const offsets = fields.reminderPolicy?.offsetsDays;
+  return {
+    enabled: fields.reminderPolicy?.enabled ?? row.reminders.enabled,
+    proformas: fields.reminderPolicy?.proformas ?? row.reminders.proformas,
+    offsetsDays:
+      offsets === undefined ? row.reminders.offsetsDays : [...offsets].sort((a, b) => a - b),
+  };
+};
+
+const saveSettingsRow = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo">,
+  row: WorkspaceRow,
+  next: WorkspaceRow,
+  slugChanged: boolean,
+  now: string,
+) {
+  const workspaceId = row.id;
+  if (slugChanged) {
+    const target = yield* services.repo.findSlugAlias(next.slug);
+    if (Option.isSome(target)) yield* storeOnly(services.repo.removeSlugAlias(target.value));
+    const stale = yield* services.repo.findSlugAlias(row.slug);
+    if (Option.isSome(stale)) yield* storeOnly(services.repo.removeSlugAlias(stale.value));
+  }
+  const saved = yield* services.repo.updateWorkspace(next, row.revision).pipe(
+    Effect.catchTags({
+      NotFound: Effect.die,
+      UniqueViolation: () => Effect.fail(invalid(["slug"], "workspace.slug_taken")),
+    }),
+  );
+  if (slugChanged) {
+    yield* storeOnly(
+      services.repo.insertSlugAlias({
+        id: yield* newId(),
+        workspaceId,
+        revision: 1,
+        slug: row.slug,
+        expiresAt: DateTime.makeUnsafe(now).pipe(
+          DateTime.addDuration(SLUG_ALIAS_TTL_MILLIS),
+          DateTime.formatIso,
+        ),
+      }),
+    );
+  }
+  return saved;
+});
+
+const promoteSeries = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "series">,
+  workspaceId: WorkspaceId,
+  date: IsoDate,
+  promote: ReadonlyArray<SeriesView>,
+) {
+  for (const target of promote) {
+    yield* Effect.catchTag(
+      services.series.configure(
+        workspaceId,
+        {
+          id: target.id,
+          kind: target.kind,
+          name: target.name,
+          pattern: target.pattern,
+          isDefault: true,
+        },
+        date,
+      ),
+      "NotFound",
+      () =>
+        Effect.fail(
+          invalid(["defaults", "preferredSeriesByKind", target.kind], "request.malformed"),
+        ),
+    );
+  }
+});
+
+const auditSettings = (
+  caller: Caller,
+  row: WorkspaceRow,
+  saved: WorkspaceRow,
+  seriesViews: ReadonlyArray<SeriesView>,
+  promote: ReadonlyArray<SeriesView>,
+) => {
+  const workspaceId = row.id;
+  const { revision: _a, ...beforeFields } = row;
+  const { revision: _b, ...afterFields } = saved;
+  return audit(caller, workspaceId, "workspace.settings.update", saved.revision, [
+    ...diff("", beforeFields, afterFields),
+    ...EffectArray.map(promote, (s) => ({
+      path: `defaults.preferredSeriesByKind.${s.kind}`,
+      before:
+        Option.getOrUndefined(
+          EffectArray.findFirst(seriesViews, (v) => v.kind === s.kind && v.isDefault),
+        )?.id ?? null,
+      after: s.id,
+    })),
+  ]);
+};
+
+const prepareSettings = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "series">,
+  row: WorkspaceRow,
+  fields: SettingsPatch,
+  now: string,
+  date: IsoDate,
+) {
+  const { name, slugChanged, issues } = yield* settingsIdentity(services, row, fields, now);
+  issues.push(...brandingIssues(fields.branding ?? {}));
+  const defaults = fields.defaults ?? {};
+  if (defaults.dueDays !== undefined && (defaults.dueDays < 0 || defaults.dueDays > MAX_DUE_DAYS)) {
+    issues.push(issue(["defaults", "dueDays"], "request.malformed"));
+  }
+  const seriesViews = yield* services.series.list(row.id, date);
+  const preferred = preferredSeriesChanges(seriesViews, defaults.preferredSeriesByKind);
+  issues.push(...preferred.issues);
+  const offsetsIssue = reminderOffsetsIssue(fields.reminderPolicy?.offsetsDays);
+  if (offsetsIssue !== null) issues.push(offsetsIssue);
+  yield* failIssues(issues);
+
+  const next: WorkspaceRow = {
+    ...row,
+    name: name ?? row.name,
+    slug: fields.slug === undefined ? row.slug : WorkspaceSlug.make(fields.slug),
+    defaults: mergeWorkspaceDefaults(row, defaults),
+    reminders: mergeReminderPolicy(row, fields),
+    branding: mergeBranding(row.branding, fields.branding),
+  };
+  return { next, slugChanged, seriesViews, promote: preferred.promote };
+});
+
+const updateSettings = Effect.fnUntraced(function* (
+  services: WorkspaceSettingsServices,
+  ...[caller, patch, expectedRevision]: Parameters<WorkspacesImpl["updateSettings"]>
+) {
+  const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
+    caller,
+    "workspace.settings",
+  );
+  const fields = yield* decodeInput(SettingsPatchFields, patch);
+  return yield* services.store.transaction(
+    Effect.gen(function* () {
+      const row = yield* lockForSettings(services, workspaceCaller, workspaceId, expectedRevision);
+      const now = yield* nowIso;
+      const date = yield* today;
+      const { next, slugChanged, seriesViews, promote } = yield* prepareSettings(
+        services,
+        row,
+        fields,
+        now,
+        date,
+      );
+      const saved = yield* saveSettingsRow(services, row, next, slugChanged, now);
+      yield* promoteSeries(services, workspaceId, date, promote);
+      yield* auditSettings(caller, row, saved, seriesViews, promote);
+      return yield* workspaceView(services, saved);
+    }),
+  );
+});
+
+type WorkspaceBankServices = Pick<WorkspaceServices, "repo" | "references">;
+
+const bankIdentifiers = Effect.fnUntraced(function* (fields: BankAccountFields) {
+  const iban = normalizeIban(fields.iban);
+  const bic =
+    fields.bic === undefined || fields.bic === null
+      ? null
+      : EffectString.toUpperCase(EffectString.trim(fields.bic));
+  const issues: Array<Issue> = [];
+  if (!isValidIban(iban)) issues.push(issue(["iban"], "request.malformed"));
+  if (bic !== null && !isValidBic(bic)) issues.push(issue(["bic"], "request.malformed"));
+  yield* failIssues(issues);
+  return { iban, bic };
+});
+
+const bankAccountSaveIsNoop = (
+  workspace: WorkspaceRow,
+  before: BankAccountRow,
+  next: Pick<BankAccountRow, "iban" | "bic" | "name" | "currency">,
+  makeDefault: boolean,
+): boolean =>
+  before.iban === next.iban &&
+  before.bic === next.bic &&
+  before.name === next.name &&
+  before.currency === next.currency &&
+  (!makeDefault || workspace.bankAccountByCurrency[before.currency] === before.id);
+
+const ensureCurrencyChange = Effect.fnUntraced(function* (
+  services: WorkspaceBankServices,
+  workspace: WorkspaceRow,
+  account: BankAccountRow,
+  currency: CurrencyCode,
+) {
+  if (account.currency === currency) return;
+
+  // The currency change can move references and the currency default with it.
+  const accounts = yield* activeAccounts(services, workspace.id);
+  const others = EffectArray.some(
+    accounts,
+    (candidate) => candidate.currency === account.currency && candidate.id !== account.id,
+  );
+  const uses = yield* services.references.count(workspace.id, account.id);
+  const isDefault = workspace.bankAccountByCurrency[account.currency] === account.id;
+  if (uses > 0 || (isDefault && others)) {
+    return yield* Conflict.make({ reason: "illegal_transition", detail: "bank_account.in_use" });
+  }
+});
+
+const replaceBankAccount = Effect.fnUntraced(function* (
+  services: WorkspaceBankServices,
+  workspace: WorkspaceRow,
+  account: BankAccountRow,
+  details: Pick<BankAccountRow, "iban" | "bic" | "name" | "currency">,
+) {
+  yield* ensureCurrencyChange(services, workspace, account, details.currency);
+  return yield* storeOnly(
+    services.repo.updateBankAccount({ ...account, ...details }, account.revision),
+  );
+});
+
+const insertBankAccount = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo">,
+  workspaceId: WorkspaceId,
+  details: Pick<BankAccountRow, "iban" | "bic" | "name" | "currency">,
+  now: string,
+) {
+  return yield* storeOnly(
+    services.repo.insertBankAccount({
+      id: yield* newId(BankAccountIdSchema.make),
+      workspaceId,
+      revision: 1,
+      ...details,
+      archived: false,
+      createdAt: now,
+    }),
+  );
+});
+
+const bankDefaultsAfterSave = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo">,
+  workspace: WorkspaceRow,
+  before: BankAccountRow | null,
+  saved: BankAccountRow,
+  makeDefault: boolean,
+) {
+  const byCurrency = { ...workspace.bankAccountByCurrency };
+  if (
+    before !== null &&
+    before.currency !== saved.currency &&
+    byCurrency[before.currency] === saved.id
+  ) {
+    // The account left its old currency: promote another account of it, if any.
+    const accounts = yield* activeAccounts(services, workspace.id);
+    const substitute = Option.getOrUndefined(
+      EffectArray.findFirst(
+        accounts,
+        (candidate) => candidate.currency === before.currency && candidate.id !== saved.id,
+      ),
+    );
+    if (substitute === undefined) delete byCurrency[before.currency];
+    else byCurrency[before.currency] = substitute.id;
+  }
+  if (makeDefault || byCurrency[saved.currency] === undefined)
+    byCurrency[saved.currency] = saved.id;
+  return byCurrency;
+});
+
+const lockBankAccountForSave = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo">,
+  workspaceId: WorkspaceId,
+  id: BankAccountId | undefined,
+) {
+  if (id === undefined) return null;
+  const account = yield* services.repo.lockBankAccount(workspaceId, id);
+  if (account.archived) return yield* NotFound.make({ entity: "BankAccount", id });
+  return account;
+});
+
+// Full replacement (C6): an omitted or empty name clears it.
+const bankAccountName = (name: BankAccountFields["name"]) => {
+  const trimmed = EffectString.trim(name ?? "");
+  return trimmed === "" ? null : trimmed;
+};
+
+const updateBankAccountDefaults = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo">,
+  caller: Caller,
+  workspace: WorkspaceRow,
+  byCurrency: WorkspaceRow["bankAccountByCurrency"],
+  saved: BankAccountRow,
+  before: BankAccountRow | null,
+) {
+  const workspaceId = workspace.id;
+  const nextWorkspace = yield* storeOnly(
+    services.repo.updateWorkspace(
+      { ...workspace, bankAccountByCurrency: byCurrency },
+      workspace.revision,
+    ),
+  );
+  const result = accountView(saved, nextWorkspace);
+  yield* audit(caller, workspaceId, "workspace.bankAccount.save", nextWorkspace.revision, [
+    {
+      path: `bankAccounts.${saved.id}`,
+      before: before === null ? null : accountView(before, workspace),
+      after: result,
+    },
+  ]);
+  return result;
+});
+
+const lockBankAccountWorkspace = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo">,
+  caller: Caller,
+  workspaceId: WorkspaceId,
+) {
+  const workspace = yield* storeOnly(services.repo.lockWorkspace(workspaceId));
+  yield* requireOpen(workspace, "workspace.settings");
+  yield* recheck(services, caller, workspaceId, "workspace.settings");
+  return workspace;
+});
+
+const saveBankAccountLocked = Effect.fnUntraced(function* (
+  services: WorkspaceBankServices,
+  caller: Caller,
+  workspaceCaller: Caller,
+  workspaceId: WorkspaceId,
+  fields: BankAccountFields,
+  identifiers: Pick<BankAccountRow, "iban" | "bic">,
+) {
+  const workspace = yield* lockBankAccountWorkspace(services, workspaceCaller, workspaceId);
+  const now = yield* nowIso;
+  const details = {
+    ...identifiers,
+    name: bankAccountName(fields.name),
+    currency: fields.currency,
+  };
+  const makeDefault = fields.isDefault === true;
+  const before = yield* lockBankAccountForSave(services, workspaceId, fields.id);
+  if (before !== null && bankAccountSaveIsNoop(workspace, before, details, makeDefault)) {
+    return accountView(before, workspace); // idempotent by state (C6)
+  }
+  const saved =
+    before === null
+      ? yield* insertBankAccount(services, workspaceId, details, now)
+      : yield* replaceBankAccount(services, workspace, before, details);
+  const byCurrency = yield* bankDefaultsAfterSave(services, workspace, before, saved, makeDefault);
+  return yield* updateBankAccountDefaults(services, caller, workspace, byCurrency, saved, before);
+});
+
+const saveBankAccount = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "references">,
+  ...[caller, input, opts]: Parameters<WorkspacesImpl["saveBankAccount"]>
+) {
+  const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
+    caller,
+    "workspace.settings",
+  );
+  yield* preflight(services, workspaceCaller, workspaceId, "workspace.settings");
+  const fields = yield* decodeInput(BankAccountFields, input);
+  const identifiers = yield* bankIdentifiers(fields);
+  const view = yield* withIdempotency(
+    {
+      scope: { _tag: "Workspace", workspaceId },
+      // C6: replacing an existing account is idempotent by state and applies to the
+      // current state; only a create (no id) is replayed from the request log.
+      key: fields.id === undefined ? opts?.requestKey : undefined,
+      method: "Workspaces.saveBankAccount",
+      payload: { schema: BankAccountFields, value: fields },
+      result: BankAccountViewFields,
+    },
+    saveBankAccountLocked(services, caller, workspaceCaller, workspaceId, fields, identifiers),
+  );
+  return BankAccountView.make(view);
+});
+
+const replacementBankAccount = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo">,
+  account: BankAccountRow,
+  replacement: BankAccountId | undefined,
+) {
+  if (replacement === undefined) return;
+
+  // Scope the fetch first: a foreign or unknown id is NotFound (R2).
+  const candidate = yield* services.repo.getBankAccount(account.workspaceId, replacement);
+  if (
+    candidate.archived ||
+    candidate.id === account.id ||
+    candidate.currency !== account.currency
+  ) {
+    return yield* invalid(["replacement"], "bank_account.replacement_invalid");
+  }
+  return candidate;
+});
+
+const removeBankAccount = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "references" | "store">,
+  ...[caller, id, replacement]: Parameters<WorkspacesImpl["removeBankAccount"]>
+) {
+  const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
+    caller,
+    "workspace.settings",
+  );
+  yield* services.store.transaction(
+    Effect.gen(function* () {
+      const workspace = yield* lockBankAccountWorkspace(services, workspaceCaller, workspaceId);
+      const account = yield* services.repo.lockBankAccount(workspaceId, id);
+      if (account.archived) return; // idempotent by state (C6)
+      const substitute = yield* replacementBankAccount(services, account, replacement);
+      const uses = yield* services.references.count(workspaceId, id);
+      const isDefault = workspace.bankAccountByCurrency[account.currency] === id;
+      // A currency default is always in use (4.1), even as its currency's only account.
+      const inUse = uses > 0 || isDefault;
+      if (inUse && substitute === undefined) {
+        return yield* Conflict.make({
+          reason: "illegal_transition",
+          detail: "bank_account.in_use",
+        });
+      }
+      if (substitute !== undefined && uses > 0) {
+        yield* services.references.reassign(workspaceId, id, substitute.id);
+      }
+      const byCurrency = {
+        ...workspace.bankAccountByCurrency,
+      };
+      if (isDefault && substitute !== undefined) byCurrency[account.currency] = substitute.id;
+      yield* storeOnly(
+        services.repo.updateBankAccount({ ...account, archived: true }, account.revision),
+      );
+      const next = yield* storeOnly(
+        services.repo.updateWorkspace(
+          { ...workspace, bankAccountByCurrency: byCurrency },
+          workspace.revision,
+        ),
+      );
+      yield* audit(caller, workspaceId, "workspace.bankAccount.remove", next.revision, [
+        {
+          path: `bankAccounts.${id}`,
+          before: accountView(account, workspace),
+          after: null,
+        },
+        ...(substitute === undefined
+          ? []
+          : [
+              {
+                path: `bankAccounts.${id}.replacement`,
+                before: null,
+                after: substitute.id,
+              },
+            ]),
+      ]);
+    }),
+  );
+});
+
+const configureSeries = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "series">,
+  ...[caller, input, opts]: Parameters<WorkspacesImpl["configureSeries"]>
+) {
+  const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
+    caller,
+    "workspace.settings",
+  );
+  yield* preflight(services, workspaceCaller, workspaceId, "workspace.settings");
+  // W3: the next counter is a positive safe integer (NumberingSeriesView.nextCounter is
+  // Schema.Int).
+  if (
+    input.nextNumber !== undefined &&
+    !(Number.isSafeInteger(input.nextNumber) && input.nextNumber >= 1)
+  ) {
+    return yield* invalid(["nextNumber"], "request.malformed");
+  }
+  return yield* withIdempotency(
+    {
+      scope: { _tag: "Workspace", workspaceId },
+      // C6: as saveBankAccount, only a create (no id) uses the request log.
+      key: input.id === undefined ? opts?.requestKey : undefined,
+      method: "Workspaces.configureSeries",
+      payload: { schema: SeriesInputSchema, value: input },
+      result: NumberingSeriesView,
+    },
+    Effect.gen(function* () {
+      const workspace = yield* storeOnly(services.repo.lockWorkspace(workspaceId));
+      yield* requireOpen(workspace, "workspace.settings");
+      yield* recheck(services, workspaceCaller, workspaceId, "workspace.settings");
+      const today_1 = yield* today;
+      const { view, before } = yield* services.series.configure(workspaceId, input, today_1);
+      // A repeat with the same configuration changes nothing (C6 full replacement).
+      if (before !== null && jsonString(before) === jsonString(view)) return view;
+      // The default series per kind is part of WorkspaceView, so its revision moves.
+      const next = yield* storeOnly(services.repo.updateWorkspace(workspace, workspace.revision));
+      yield* audit(caller, workspaceId, "workspace.series.configure", next.revision, [
+        { path: `series.${view.id}`, before, after: view },
+      ]);
+      return view;
+    }),
+  );
+});
+
+const listSeries = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "series">,
+  ...[caller]: Parameters<WorkspacesImpl["listSeries"]>
+) {
+  const { workspaceId } = yield* authorizeInWorkspace(caller, "workspace.read");
+  const today_1 = yield* today;
+  return yield* services.series.list(workspaceId, today_1);
+});
+
+const copyBrandingBytes = (parts: ReadonlyArray<Uint8Array>, length: number) => {
+  const out = new Uint8Array(length);
+  let offset = 0;
+  for (const part of parts) {
+    if (offset >= length) break;
+    const take = part.subarray(0, length - offset);
+    out.set(take, offset);
+    offset += take.byteLength;
+  }
+  return out;
+};
+
+const readBrandingBytes = Effect.fnUntraced(function* (
+  contentType: (typeof BRANDING_IMAGE_TYPES)[number],
+  stream: Parameters<WorkspacesImpl["setBrandingImage"]>[2]["bytes"],
+) {
+  // Checked while streaming (W7): the size cap aborts early and the signature is checked
+  // as soon as its signature's bytes have arrived (PNG 8, JPEG 3), before any further
+  // chunk is pulled.
+  const headerBytes = IMAGE_SIGNATURE_BYTES[contentType];
+  const parts: Array<Uint8Array> = [];
+  let size = 0;
+  let headerChecked = false;
+  yield* Stream.runForEach(
+    stream,
+    Effect.fnUntraced(function* (chunk) {
+      size += chunk.byteLength;
+      if (size > BRANDING_IMAGE_MAX_BYTES) {
+        return yield* invalid(["file"], "branding.image_too_large");
+      }
+      // An owned copy on arrival (`Buffer.slice` would alias): the producer may reuse
+      // its buffer, and these bytes are validated, hashed and stored.
+      parts.push(new Uint8Array(chunk));
+      if (!headerChecked && size >= headerBytes) {
+        headerChecked = true;
+        if (!matchesImageSignature(contentType, copyBrandingBytes(parts, headerBytes))) {
+          return yield* invalid(["file"], "branding.image_type_rejected");
+        }
+      }
+    }),
+  );
+  const bytes = copyBrandingBytes(parts, size);
+  if (!(headerChecked || matchesImageSignature(contentType, bytes))) {
+    return yield* invalid(["file"], "branding.image_type_rejected");
+  }
+  return bytes;
+});
+
+const setBrandingImage = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "blobs" | "store">,
+  ...[caller, image, file]: Parameters<WorkspacesImpl["setBrandingImage"]>
+) {
+  const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
+    caller,
+    "workspace.settings",
+  );
+  yield* preflight(services, workspaceCaller, workspaceId, "workspace.settings");
+  const contentType = EffectString.toLowerCase(file.contentType);
+  if (!isBrandingImageType(contentType)) {
+    return yield* invalid(["contentType"], "branding.image_type_rejected");
+  }
+  const bytes = yield* readBrandingBytes(contentType, file.bytes);
+  const sha256 = yield* sha256Hex(bytes);
+  const key = brandingKey(workspaceId, image, sha256);
+  yield* Effect.catchIf(
+    services.blobs.put(key, Stream.succeed(bytes), {
+      contentType,
+      maxBytes: BRANDING_IMAGE_MAX_BYTES,
+    }),
+    Schema.is(BlobTooLarge),
+    () => Effect.fail(invalid(["file"], "branding.image_too_large")),
+  );
+  const fresh: ImageRef = {
+    contentType,
+    bytes: bytes.byteLength,
+    sha256,
+    updatedAt: yield* nowIso,
+  };
+  return yield* services.store.transaction(
+    Effect.gen(function* () {
+      const row = yield* storeOnly(services.repo.lockWorkspace(workspaceId));
+      yield* requireOpen(row, "workspace.settings");
+      yield* recheck(services, workspaceCaller, workspaceId, "workspace.settings");
+      const previous = row.branding[image];
+      // Idempotent by content hash (C6): the same image keeps its ref and the revision.
+      if (previous !== null && previous.sha256 === sha256 && previous.contentType === contentType) {
+        return previous;
+      }
+      const next = yield* storeOnly(
+        services.repo.updateWorkspace(
+          { ...row, branding: { ...row.branding, [image]: fresh } },
+          row.revision,
+        ),
+      );
+      yield* audit(caller, workspaceId, "workspace.branding.image.set", next.revision, [
+        { path: `branding.${image}`, before: previous, after: fresh },
+      ]);
+      // Superseded blobs stay: keys are content-addressed, so deleting one here could
+      // remove an image a concurrent request just stored again. Housekeeping collects them.
+      return fresh;
+    }),
+  );
+});
+
+const brandingImage = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "blobs">,
+  ...[caller, image]: Parameters<WorkspacesImpl["brandingImage"]>
+) {
+  const { workspaceId } = yield* authorizeInWorkspace(caller, "workspace.read");
+  const row = yield* storeOnly(services.repo.getWorkspace(workspaceId));
+  const ref = row.branding[image];
+  if (ref === null) return yield* NotFound.make({ entity: "BrandingImage", id: image });
+  const bytes = yield* Effect.catchTag(
+    services.blobs.get(brandingKey(workspaceId, image, ref.sha256)),
+    "BlobMissing",
+    () => Effect.fail(NotFound.make({ entity: "BrandingImage", id: image })),
+  );
+  const download: FileDownload = {
+    filename: `${image}.${ref.contentType === "image/png" ? "png" : "jpg"}`,
+    contentType: ref.contentType,
+    bytes,
+  };
+  return download;
+});
+
+const removeBrandingImage = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "store">,
+  ...[caller, image]: Parameters<WorkspacesImpl["removeBrandingImage"]>
+) {
+  const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
+    caller,
+    "workspace.settings",
+  );
+  yield* services.store.transaction(
+    Effect.gen(function* () {
+      const row = yield* storeOnly(services.repo.lockWorkspace(workspaceId));
+      yield* requireOpen(row, "workspace.settings");
+      yield* recheck(services, workspaceCaller, workspaceId, "workspace.settings");
+      const previous = row.branding[image];
+      if (previous === null) return;
+      const next = yield* storeOnly(
+        services.repo.updateWorkspace(
+          { ...row, branding: { ...row.branding, [image]: null } },
+          row.revision,
+        ),
+      );
+      yield* audit(caller, workspaceId, "workspace.branding.image.remove", next.revision, [
+        { path: `branding.${image}`, before: previous, after: null },
+      ]);
+    }),
+  );
+});
+
+const previewBranding = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "preview">,
+  ...[caller, input]: Parameters<WorkspacesImpl["previewBranding"]>
+) {
+  const { workspaceId } = yield* authorizeInWorkspace(caller, "workspace.settings");
+  const row = yield* storeOnly(services.repo.getWorkspace(workspaceId));
+  yield* requireOpen(row, "workspace.settings");
+  yield* failIssues(brandingIssues(input.branding));
+  return yield* services.preview.render({
+    workspaceId,
+    branding: mergeBranding(row.branding, input.branding),
+    issuingEntity: row.issuingEntity,
+    kind: input.kind,
+    language: input.language,
+  });
+});
+
+const members = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "directory">,
+  ...[caller]: Parameters<WorkspacesImpl["members"]>
+) {
+  const { workspaceId } = yield* authorizeInWorkspace(caller, "member.read");
+  const rows = yield* services.repo.listMembers(workspaceId);
+  const users = yield* names(
+    services,
+    EffectArray.map(rows, (m) => m.userId),
+  );
+  return EffectArray.map(
+    rows,
+    (m): MemberView => ({
+      userId: m.userId,
+      name: users.get(m.userId)?.name ?? "",
+      email: users.get(m.userId)?.email ?? "",
+      role: m.role,
+      joinedAt: m.joinedAt,
+    }),
+  );
+});
+
+const invitations = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "directory">,
+  ...[caller]: Parameters<WorkspacesImpl["invitations"]>
+) {
+  const { workspaceId } = yield* authorizeInWorkspace(caller, "invitation.read");
+  const now = yield* nowIso;
+  const cutoff = DateTime.makeUnsafe(now).pipe(
+    DateTime.subtractDuration(INVITATION_LIST_EXPIRED_MILLIS),
+    DateTime.formatIso,
+  );
+  const value_1 = yield* services.repo.listInvitations(workspaceId);
+  const rows = EffectArray.filter(
+    value_1,
+    (i) => (i.status === "pending" || i.status === "expired") && i.expiresAt > cutoff,
+  );
+  const users = yield* names(
+    services,
+    EffectArray.map(rows, (i) => i.invitedBy),
+  );
+  return EffectArray.map(rows, (i) => invitationView(i, users.get(i.invitedBy)?.name ?? "", now));
+});
+
+const writeInvitation = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "tokens">,
+  member: MemberCaller,
+  input: {
+    readonly address: string;
+    readonly emailLower: string;
+    readonly role: InvitationRow["role"];
+  },
+  pending: Option.Option<InvitationRow>,
+  now: string,
+) {
+  const { address, emailLower, role } = input;
+  const workspaceId = member.workspaceId;
+  const expiresAt = DateTime.makeUnsafe(now).pipe(
+    DateTime.addDuration(INVITATION_TTL_MILLIS),
+    DateTime.formatIso,
+  );
+  if (Option.isSome(pending)) {
+    // A pending invitation past its expiry is renewed in place with a new epoch.
+    const old = pending.value;
+    const sendEpoch = old.sendEpoch + 1;
+    return yield* storeOnly(
+      services.repo.updateInvitation(
+        {
+          ...old,
+          email: address,
+          role,
+          tokenHash: yield* tokenHashOf(services, old.id, sendEpoch),
+          sendEpoch,
+          workflowStartedAt: null,
+          invitedBy: member.userId,
+          createdAt: now,
+          lastSentAt: now,
+          expiresAt,
+        },
+        old.revision,
+      ),
+    );
+  }
+  const id = yield* newId(InvitationIdSchema.make);
+  return yield* storeOnly(
+    services.repo.insertInvitation({
+      id,
+      workspaceId,
+      revision: 1,
+      email: address,
+      emailLower,
+      role,
+      status: "pending",
+      tokenHash: yield* tokenHashOf(services, id, 0),
+      sendEpoch: 0,
+      workflowStartedAt: null,
+      invitedBy: member.userId,
+      createdAt: now,
+      lastSentAt: now,
+      expiresAt,
+      acceptedBy: null,
+    }),
+  );
+});
+
+const lookupInvitationParticipants = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "directory">,
+  member: MemberCaller,
+  emailLower: string,
+) {
+  const workspaceId = member.workspaceId;
+  const memberRows = yield* services.repo.listMembers(workspaceId);
+  const users = yield* names(services, [
+    ...EffectArray.map(memberRows, (m) => m.userId),
+    member.userId,
+  ]);
+  if (
+    EffectArray.some(memberRows, (m) => {
+      const user = users.get(m.userId);
+      return user !== undefined && EffectString.toLowerCase(user.email) === emailLower;
+    })
+  ) {
+    return yield* Conflict.make({ reason: "duplicate" });
+  }
+  return users;
+});
+
+const lockWorkspaceForInvite = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo">,
+  member: MemberCaller,
+  role: InvitationRow["role"],
+) {
+  const { workspaceId } = member;
+  const workspace = yield* storeOnly(services.repo.lockWorkspace(workspaceId));
+  yield* requireOpen(workspace, "member.invite");
+  const actor = yield* recheck(services, member, workspaceId, "member.invite");
+  yield* checkMembershipChange(actor, { _tag: "Invite", role });
+  return workspace;
+});
+
+const invite = Effect.fnUntraced(function* (
+  services: Pick<
+    WorkspaceServices,
+    "repo" | "directory" | "delivery" | "tokens" | "store" | "context"
+  >,
+  ...[caller, email, role, opts]: Parameters<WorkspacesImpl["invite"]>
+) {
+  yield* checkMembershipChange(caller, { _tag: "Invite", role });
+  const member = yield* memberWorkspace(caller, "member.invite");
+  const workspaceId = member.workspaceId;
+  const value_1 = yield* preflight(services, member, workspaceId, "member.invite");
+  // The stored role must still allow this invitation before a replay is served (R1c).
+  yield* checkMembershipChange(value_1, {
+    _tag: "Invite",
+    role,
+  });
+  const address = EffectString.trim(email);
+  if (!isValidEmail(address)) return yield* invalid(["email"], "request.malformed");
+  return yield* withIdempotency(
+    {
+      scope: { _tag: "Workspace", workspaceId },
+      key: opts?.requestKey,
+      method: "Workspaces.invite",
+      payload: { schema: InvitePayload, value: { email: address, role } },
+      result: InvitationViewSchema,
+    },
+    Effect.gen(function* () {
+      const workspace = yield* lockWorkspaceForInvite(services, member, role);
+      const now = yield* nowIso;
+      const emailLower = EffectString.toLowerCase(address);
+      const users = yield* lookupInvitationParticipants(services, member, emailLower);
+      const inviterName = users.get(member.userId)?.name ?? "";
+      const pending = yield* services.repo.findPendingInvitation(workspaceId, emailLower);
+      if (Option.isSome(pending) && invitationStatus(pending.value, now) === "pending") {
+        // Inviting an email with a pending invitation returns it (4.1 Idempotency).
+        const existing = pending.value;
+        return invitationView(existing, users.get(existing.invitedBy)?.name ?? "", now);
+      }
+      const row = yield* writeInvitation(
+        services,
+        member,
+        { address, emailLower, role },
+        pending,
+        now,
+      );
+      yield* sendAfterCommit(services, row);
+      yield* audit(caller, workspaceId, "member.invite", workspace.revision, [
+        { path: `invitations.${row.id}`, before: null, after: { email: address, role } },
+      ]);
+      return invitationView(row, inviterName, now);
+    }),
+  );
+});
+
+const resendInvitation = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "delivery" | "tokens" | "store" | "context">,
+  ...[caller, id]: Parameters<WorkspacesImpl["resendInvitation"]>
+) {
+  const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
+    caller,
+    "member.invite",
+  );
+  yield* services.store.transaction(
+    Effect.gen(function* () {
+      const workspace = yield* storeOnly(services.repo.lockWorkspace(workspaceId));
+      yield* requireOpen(workspace, "member.invite");
+      const actor = yield* recheck(services, workspaceCaller, workspaceId, "member.invite");
+      const invitation = yield* services.repo.lockInvitation(workspaceId, id);
+      yield* manageAdminsFor(actor, invitation.role);
+      const now = yield* nowIso;
+      // Pending invitations only; an expired one is renewed by inviting the email again.
+      if (invitationStatus(invitation, now) !== "pending") return yield* notPending();
+      // C6: no second email within 60 s of the last one.
+      if (
+        DateTime.toEpochMillis(DateTime.makeUnsafe(now)) -
+          DateTime.toEpochMillis(DateTime.makeUnsafe(invitation.lastSentAt)) <
+        RESEND_COOLDOWN_MILLIS
+      )
+        return;
+      const sendEpoch = invitation.sendEpoch + 1;
+      const next = yield* storeOnly(
+        services.repo.updateInvitation(
+          {
+            ...invitation,
+            tokenHash: yield* tokenHashOf(services, invitation.id, sendEpoch),
+            sendEpoch,
+            workflowStartedAt: null,
+            lastSentAt: now,
+            expiresAt: DateTime.makeUnsafe(now).pipe(
+              DateTime.addDuration(INVITATION_TTL_MILLIS),
+              DateTime.formatIso,
+            ),
+          },
+          invitation.revision,
+        ),
+      );
+      yield* sendAfterCommit(services, next);
+      yield* audit(caller, workspaceId, "member.invite.resend", workspace.revision, [
+        {
+          path: `invitations.${id}.expiresAt`,
+          before: invitation.expiresAt,
+          after: next.expiresAt,
+        },
+      ]);
+    }),
+  );
+});
+
+const revokeInvitation = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "store">,
+  ...[caller, id]: Parameters<WorkspacesImpl["revokeInvitation"]>
+) {
+  const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
+    caller,
+    "member.invite",
+  );
+  yield* services.store.transaction(
+    Effect.gen(function* () {
+      const workspace = yield* storeOnly(services.repo.lockWorkspace(workspaceId));
+      yield* requireOpen(workspace, "member.invite");
+      const actor = yield* recheck(services, workspaceCaller, workspaceId, "member.invite");
+      const invitation = yield* services.repo.lockInvitation(workspaceId, id);
+      yield* manageAdminsFor(actor, invitation.role);
+      const nowIso_1 = yield* nowIso;
+      const status = invitationStatus(invitation, nowIso_1);
+      // Idempotent by state: revoked or accepted stays as it is; expired can be revoked.
+      if (status !== "pending" && status !== "expired") return;
+      yield* storeOnly(
+        services.repo.updateInvitation({ ...invitation, status: "revoked" }, invitation.revision),
+      );
+      yield* audit(caller, workspaceId, "member.invite.revoke", workspace.revision, [
+        { path: `invitations.${id}.status`, before: status, after: "revoked" },
+      ]);
+    }),
+  );
+});
+
+const setRole = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "store">,
+  ...[caller, userId, role]: Parameters<WorkspacesImpl["setRole"]>
+) {
+  const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
+    caller,
+    "member.setRole",
+  );
+  yield* services.store.transaction(
+    Effect.gen(function* () {
+      const workspace = yield* storeOnly(services.repo.lockWorkspace(workspaceId));
+      yield* requireOpen(workspace, "member.setRole");
+      const actor = yield* recheck(services, workspaceCaller, workspaceId, "member.setRole");
+      const found = yield* services.repo.findMembership(workspaceId, userId);
+      if (Option.isNone(found)) {
+        // C6: repeating a removal of a member removed from this Workspace succeeds; a
+        // user who never belonged here stays NotFound (R2).
+        const record = yield* services.repo.findMembershipRecord(workspaceId, userId);
+        if (role === null && Option.isSome(record)) {
+          return yield* checkMembershipChange(actor, {
+            _tag: "Remove",
+            targetRole: record.value.role,
+          });
+        }
+        return yield* NotFound.make({ entity: "Member", id: userId });
+      }
+      const target = found.value;
+      yield* checkMembershipChange(
+        actor,
+        role === null
+          ? { _tag: "Remove", targetRole: target.role }
+          : { _tag: "SetRole", targetRole: target.role, role },
+      );
+      if (role === target.role) return;
+      if (role === null) {
+        const nowIso_1 = yield* nowIso;
+        // W8: ends the membership; apps/server then revokes its keys and grants.
+        yield* storeOnly(services.repo.removeMembership(target, nowIso_1));
+      } else {
+        yield* storeOnly(services.repo.updateMembership({ ...target, role }, target.revision));
+      }
+      yield* audit(
+        caller,
+        workspaceId,
+        role === null ? "member.remove" : "member.setRole",
+        workspace.revision,
+        [{ path: `members.${userId}`, before: target.role, after: role }],
+      );
+    }),
+  );
+});
+
+const leave = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "store">,
+  ...[caller]: Parameters<WorkspacesImpl["leave"]>
+) {
+  yield* checkMembershipChange(caller, { _tag: "Leave" });
+  const member = yield* memberWorkspace(caller, "member.leave");
+  yield* services.store.transaction(
+    Effect.gen(function* () {
+      const workspace = yield* storeOnly(services.repo.lockWorkspace(member.workspaceId));
+      yield* requireOpen(workspace, "member.leave");
+      const found = yield* services.repo.findMembership(member.workspaceId, member.userId);
+      if (Option.isNone(found)) return;
+      // R3 against the stored role: a caller promoted to owner since entering cannot leave.
+      if (found.value.role === "owner") {
+        return yield* Conflict.make({
+          reason: "illegal_transition",
+          detail: "member.owner_cannot_leave",
+        });
+      }
+      const nowIso_1 = yield* nowIso;
+      yield* storeOnly(services.repo.removeMembership(found.value, nowIso_1));
+      yield* audit(caller, member.workspaceId, "member.leave", workspace.revision, [
+        { path: `members.${member.userId}`, before: found.value.role, after: null },
+      ]);
+    }),
+  );
+});
+
+const transferOwnership = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "store">,
+  ...[caller, to]: Parameters<WorkspacesImpl["transferOwnership"]>
+) {
+  // The role gate is the stored owner role, checked under the lock below; here only the
+  // caller's kind and scopes must allow the action. A former owner who re-entered as
+  // admin thus reaches the exact-transfer check (C6).
+  const member = yield* memberWorkspace(caller, "workspace.transferOwnership");
+  if (!can({ ...member, role: "owner" }, "workspace.transferOwnership")) {
+    return yield* Forbidden.make({ action: "workspace.transferOwnership" });
+  }
+  const workspaceId = member.workspaceId;
+  yield* services.store.transaction(
+    Effect.gen(function* () {
+      const workspace = yield* storeOnly(services.repo.lockWorkspace(workspaceId));
+      yield* requireOpen(workspace, "workspace.transferOwnership");
+      const self = yield* services.repo.findMembership(workspaceId, member.userId);
+      if (Option.isNone(self)) {
+        return yield* Forbidden.make({ action: "workspace.transferOwnership" });
+      }
+      if (self.value.role !== "owner") {
+        // C6: a retry of this caller's completed transfer to `to` succeeds; any other
+        // transfer by a non-owner stays Forbidden (R1).
+        if (yield* transferredBy(services, workspaceId, member.userId, to)) return;
+        return yield* Forbidden.make({ action: "workspace.transferOwnership" });
+      }
+      // A new transfer needs the supplied caller's own role too (R1a): a request that
+      // entered as admin gains nothing from a promotion since.
+      if (!can(member, "workspace.transferOwnership")) {
+        return yield* Forbidden.make({ action: "workspace.transferOwnership" });
+      }
+      if (to === member.userId) return yield* Conflict.make({ reason: "illegal_transition" });
+      const target = yield* services.repo.findMembership(workspaceId, to);
+      if (Option.isNone(target)) return yield* NotFound.make({ entity: "Member", id: to });
+      // W4: one transaction; the caller becomes admin first, so a unique owner index
+      // never sees two owners.
+      yield* storeOnly(
+        services.repo.updateMembership({ ...self.value, role: "admin" }, self.value.revision),
+      );
+      yield* storeOnly(
+        services.repo.updateMembership({ ...target.value, role: "owner" }, target.value.revision),
+      );
+      yield* audit(caller, workspaceId, "workspace.transferOwnership", workspace.revision, [
+        { path: `members.${to}`, before: target.value.role, after: "owner" },
+        { path: `members.${member.userId}`, before: "owner", after: "admin" },
+      ]);
+    }),
+  );
+});
+
+const close = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "store">,
+  ...[caller, confirmName]: Parameters<WorkspacesImpl["close"]>
+) {
+  const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
+    caller,
+    "workspace.close",
+  );
+  yield* services.store.transaction(
+    Effect.gen(function* () {
+      const row = yield* storeOnly(services.repo.lockWorkspace(workspaceId));
+      yield* recheck(services, workspaceCaller, workspaceId, "workspace.close");
+      if (row.closed) return; // idempotent by state (C6 wins over W5 here)
+      if (EffectString.trim(confirmName) !== row.name)
+        return yield* invalid(["confirmName"], "request.malformed");
+      const now = yield* nowIso;
+      const next = yield* storeOnly(
+        services.repo.updateWorkspace({ ...row, closed: true, closedAt: now }, row.revision),
+      );
+      yield* audit(caller, workspaceId, "workspace.close", next.revision, [
+        { path: "closed", before: false, after: true },
+      ]);
+    }),
+  );
+});
+
+const accessEventAction = (caller: Caller, event: AccessEvent): Action => {
+  switch (event.action) {
+    case "apiKey.create":
+    case "apiKey.revoke":
+      return "apiKey.manage";
+    case "grant.create":
+      return "grant.create";
+    case "grant.revoke":
+      return caller._tag === "Member" &&
+        event.onBehalfOf !== undefined &&
+        event.onBehalfOf !== caller.userId
+        ? "grant.revoke.all"
+        : "grant.revoke.own";
+  }
+};
+
+const recordAccessEvent = Effect.fnUntraced(function* (
+  services: Pick<WorkspaceServices, "repo" | "store">,
+  ...[caller, event]: Parameters<WorkspacesImpl["recordAccessEvent"]>
+) {
+  const action = accessEventAction(caller, event);
+  const { workspaceId } = yield* authorizeInWorkspace(caller, action);
+  const entity = EffectString.startsWith("apiKey.")(event.action) ? "ApiKey" : "McpGrant";
+  if (event.subject.entity !== entity) return yield* Forbidden.make({ action });
+  yield* services.store.transaction(
+    Effect.gen(function* () {
+      // The workspace lock serializes duplicate hooks, so the history check below and the
+      // append are atomic at READ COMMITTED (C6).
+      const row = yield* storeOnly(services.repo.lockWorkspace(workspaceId));
+      // W5: no new credentials on a closed Workspace; revocations stay possible.
+      if (EffectString.endsWith(".create")(event.action)) yield* requireOpen(row, action);
+      // Idempotent by subject and action (C6): a repeated hook writes no second entry.
+      const prior = yield* services.store.audit.history(workspaceId, {
+        entity,
+        id: event.subject.id,
+      });
+      if (EffectArray.some(prior, (e) => e.action === event.action)) return;
+      const created = EffectString.endsWith(".create")(event.action);
+      yield* audit(
+        caller,
+        workspaceId,
+        event.action,
+        null,
+        [
+          {
+            path: "name",
+            before: created ? null : event.subject.name,
+            after: created ? event.subject.name : null,
+          },
+          ...(event.onBehalfOf === undefined
+            ? []
+            : [{ path: "onBehalfOf", before: null, after: event.onBehalfOf }]),
+        ],
+        { subject: { entity, id: event.subject.id } },
+      );
+    }),
+  );
+});
+
+const bindWorkspaceOperation =
+  (services: WorkspaceServices) =>
+  <Args extends ReadonlyArray<unknown>, A, E>(
+    operation: (
+      services: WorkspaceServices,
+      ...args: Args
+    ) => Effect.Effect<A, E, CoreStore | IdGenerator>,
+  ) =>
+  (...args: Args) =>
+    orUnavailable(Effect.provideContext(operation(services, ...args), services.context));
+
 export const makeWorkspaces = Effect.gen(function* () {
   const repo = yield* WorkspacesRepo;
   const series = yield* WorkspaceSeries;
@@ -306,1734 +2384,48 @@ export const makeWorkspaces = Effect.gen(function* () {
   const buildContext = yield* Effect.context<CoreStore | IdGenerator>();
   const context = Context.pick(CoreStore, IdGenerator)(buildContext);
 
-  /** Provides the store and ids captured at layer build. */
-  const run = <A, E>(effect: Effect.Effect<A, E, CoreStore | IdGenerator>) =>
-    orUnavailable(Effect.provideContext(effect, context));
-
-  const audit = (
-    caller: Caller,
-    workspaceId: WorkspaceId,
-    action: string,
-    revision: number | null,
-    changes: ReadonlyArray<AuditChange>,
-    extra: { readonly actor?: AuditEntry["actor"]; readonly subject?: AuditEntry["subject"] } = {},
-  ) => {
-    const entry = {
-      workspaceId,
-      subject: extra.subject ?? { entity: "Workspace", id: workspaceId },
-      action,
-      revision,
-      changes,
-    } as const;
-    return appendAudit(
-      caller,
-      extra.actor === undefined ? entry : { ...entry, actor: extra.actor },
-    );
-  };
-
-  /** Whether `slug` is free for `workspaceId` (another Workspace's slug or live alias is taken). */
-  const slugFree = Effect.fn("slugFree")(function* (
-    slug: string,
-    workspaceId: WorkspaceId | null,
-    now: string,
-  ) {
-    const owner = yield* repo.findWorkspaceBySlug(slug);
-    if (Option.isSome(owner) && owner.value.id !== workspaceId) return false;
-    const alias = yield* repo.findSlugAlias(slug);
-    if (
-      Option.isSome(alias) &&
-      alias.value.workspaceId !== workspaceId &&
-      alias.value.expiresAt > now
-    ) {
-      return false;
-    }
-    return true;
+  const bind = bindWorkspaceOperation({
+    repo,
+    series,
+    directory,
+    registry,
+    blobs,
+    delivery,
+    tokens,
+    preview,
+    references,
+    store,
+    context,
   });
-
-  const accountView = (row: BankAccountRow, workspace: WorkspaceRow): BankAccountViewFields => ({
-    id: row.id,
-    name: row.name,
-    iban: row.iban,
-    bic: row.bic,
-    currency: row.currency,
-    isDefault: workspace.bankAccountByCurrency[row.currency] === row.id,
-    revision: row.revision,
-  });
-
-  const activeAccounts = (workspaceId: WorkspaceId) =>
-    Effect.map(repo.listBankAccounts(workspaceId), (all) =>
-      EffectArray.filter(all, (a) => !a.archived),
-    );
-
-  const defaultSeries = (views: ReadonlyArray<SeriesView>): SeriesByKind =>
-    Fn.pipe(
-      views,
-      EffectArray.filter((view) => view.isDefault),
-      EffectArray.map((view) => [view.kind, view.id] as const),
-      EffectRecord.fromEntries,
-    );
-
-  const workspaceView = Effect.fn("workspaceView")(function* (row: WorkspaceRow) {
-    const date = yield* today;
-    const accounts = yield* activeAccounts(row.id);
-    const seriesViews = yield* series.list(row.id, date);
-    const view: WorkspaceViewFields = {
-      id: row.id,
-      slug: row.slug,
-      name: row.name,
-      closed: row.closed,
-      revision: row.revision,
-      issuingEntity: row.issuingEntity,
-      taxRegime: regimeOn(row.taxRegimes, date),
-      taxRegimeHistory: row.taxRegimes,
-      defaults: { ...row.defaults, preferredSeriesByKind: defaultSeries(seriesViews) },
-      reminderPolicy: row.reminders,
-      bankAccounts: EffectArray.map(accounts, (a) => accountView(a, row)),
-      branding: row.branding,
-    };
-    return WorkspaceView.make(view);
-  });
-
-  const names = (ids: ReadonlyArray<UserId>) =>
-    Effect.map(
-      directory.lookup([...new Set(ids)]),
-      (users) => new Map(EffectArray.map(users, (u) => [u.userId, u])),
-    );
-
-  const invitationView = (
-    row: InvitationRow,
-    inviterName: string,
-    now: string,
-  ): InvitationView => ({
-    id: row.id,
-    email: row.email,
-    role: row.role,
-    status: invitationStatus(row, now),
-    invitedBy: { userId: row.invitedBy, name: inviterName },
-    createdAt: row.createdAt,
-    expiresAt: row.expiresAt,
-  });
-
-  const memberWorkspace = (caller: Caller, action: Forbidden["action"]) =>
-    caller._tag === "Member" ? Effect.succeed(caller) : Effect.fail(Forbidden.make({ action }));
-
-  /** Starts the invitation email for `row`'s current epoch once the transaction commits. */
-  const sendAfterCommit = (row: InvitationRow) =>
-    store.afterCommit(
-      Effect.andThen(
-        delivery.start({
-          workspaceId: row.workspaceId,
-          invitationId: row.id,
-          epoch: row.sendEpoch,
-        }),
-        stampStarted(row),
-      ),
-    );
-
-  /**
-   * J1: records the successful start of `row`'s epoch. The epoch guard keeps a late start from
-   * stamping a newer resend. An unstamped epoch is restarted by reconciliation (idempotent per
-   * epoch), so a failed stamp is only logged.
-   */
-  const stampStarted = (row: InvitationRow) =>
-    Effect.provideContext(
-      store.transaction(
-        Effect.gen(function* () {
-          const current = yield* repo.lockInvitation(row.workspaceId, row.id);
-          if (current.sendEpoch !== row.sendEpoch || current.workflowStartedAt !== null) return;
-          yield* repo.updateInvitation(
-            { ...current, workflowStartedAt: yield* nowIso },
-            current.revision,
-          );
-        }),
-      ),
-      context,
-    ).pipe(
-      Effect.catchCause((cause) =>
-        Effect.logWarning("invitation workflow start not recorded", cause),
-      ),
-    );
-
-  const tokenHashOf = (invitationId: InvitationId, epoch: number) =>
-    Effect.flatMap(tokens.token(invitationId, epoch), sha256Hex);
-
-  const findByToken = Effect.fn("findByToken")(function* (token: string) {
-    const tokenHash = yield* sha256Hex(token);
-    const found = yield* repo.findInvitationByTokenHash(tokenHash);
-    if (Option.isNone(found)) return yield* NotFound.make({ entity: "Invitation", id: "token" });
-    return found.value;
-  });
-
-  /**
-   * R1/R1c under the workspace lock: re-reads the actor's membership and re-runs `can` with the
-   * stored role, so a request admitted before a demotion, removal or transfer cannot commit a
-   * privileged change. Call after `repo.lockWorkspace`. Non-Member callers pass through.
-   */
-  const recheck = Effect.fn("recheck")(function* (
-    caller: Caller,
-    workspaceId: WorkspaceId,
-    action: Action,
-  ) {
-    if (caller._tag !== "Member") return caller;
-    const stored = yield* repo.findMembership(workspaceId, caller.userId);
-    if (Option.isNone(stored)) return yield* Forbidden.make({ action });
-    const actor = { ...caller, role: stored.value.role };
-    if (!can(actor, action)) return yield* Forbidden.make({ action });
-    return actor;
-  });
-
-  /** Whether the latest ownership transfer was `from` → `to` and `to` still owns the Workspace. */
-  const transferredBy = Effect.fn("transferredBy")(function* (
-    workspaceId: WorkspaceId,
-    from: UserId,
-    to: UserId,
-  ) {
-    const target = yield* repo.findMembership(workspaceId, to);
-    if (Option.isNone(target) || target.value.role !== "owner") return false;
-    const history = yield* store.audit.history(workspaceId, {
-      entity: "Workspace",
-      id: workspaceId,
-    });
-    const last = EffectArray.filter(history, (e) => e.action === "workspace.transferOwnership").at(
-      -1,
-    );
-    if (last === undefined || last.actor._tag !== "Member" || last.actor.userId !== from)
-      return false;
-    return EffectArray.some(last.changes, (c) => c.path === `members.${to}` && c.after === "owner");
-  });
-
-  /**
-   * Locks the Workspace for a revision-checked settings write. Closed state (W5) and the stored
-   * role (R1) are checked before the revision (C2), so a caller without access learns nothing
-   * from a `Conflict{revision_changed, currentRevision}`.
-   */
-  const lockForSettings = Effect.fn("lockForSettings")(function* (
-    caller: Caller,
-    workspaceId: WorkspaceId,
-    expectedRevision: number,
-  ) {
-    const row = yield* storeOnly(repo.lockWorkspace(workspaceId));
-    yield* requireOpen(row, "workspace.settings");
-    yield* recheck(caller, workspaceId, "workspace.settings");
-    if (row.revision !== expectedRevision) {
-      return yield* Conflict.make({ reason: "revision_changed", currentRevision: row.revision });
-    }
-    return row;
-  });
-
-  /**
-   * Before field validation and any request-log replay (W5, R1a, C3): a closed Workspace, or an
-   * actor whose stored membership no longer allows `action`, gets no cached write result.
-   * Returns the actor with its stored role; the locked write rechecks.
-   */
-  const preflight = Effect.fn("preflight")(function* (
-    caller: Caller,
-    workspaceId: WorkspaceId,
-    action: Action,
-  ) {
-    const value_1 = yield* storeOnly(repo.getWorkspace(workspaceId));
-    yield* requireOpen(value_1, action);
-    return yield* recheck(caller, workspaceId, action);
-  });
-
-  /** Owner/admin gate for invitations to the `admin` role (R1c). */
-  const manageAdminsFor = Effect.fnUntraced(function* (
-    caller: Caller,
-    role: InvitationRow["role"],
-  ) {
-    if (role === "admin" && !can(caller, "member.manageAdmins")) {
-      return yield* Forbidden.make({ action: "member.manageAdmins" });
-    }
-  });
-
   const impl: WorkspacesImpl = {
-    // Account caller -------------------------------------------------------------------------
-
-    create: (caller, input, opts) =>
-      run(
-        Effect.gen(function* () {
-          yield* authorize(caller, "workspace.create");
-          if (caller._tag !== "Account")
-            return yield* Forbidden.make({ action: "workspace.create" });
-          const fields = yield* decodeInput(NewWorkspaceFields, input);
-          const ico =
-            fields.ico === undefined || fields.ico === null
-              ? undefined
-              : EffectString.trim(fields.ico);
-          const idempotency = {
-            scope: { _tag: "User", userId: caller.userId } as const,
-            key: opts?.requestKey,
-            method: "Workspaces.create",
-            // The decoded fields: the slug is a plain string here, so an invalid slug reaches
-            // the slug rule below instead of failing the fingerprint encoding.
-            payload: { schema: NewWorkspaceFields, value: fields },
-            result: MemberCallerSchema,
-          };
-          const createBody = Effect.fn("createBody")(function* (record: RegistryResult | null) {
-            const name = EffectString.trim(fields.name ?? record?.name ?? "");
-            if (name === "") return yield* invalid(["name"], "request.malformed");
-            const now = yield* nowIso;
-            const date = yield* today;
-            const base = slugify(name);
-            let suffix = 1;
-            /** The next free generated candidate after `suffix` (W6). */
-            const nextGenerated = Effect.gen(function* () {
-              let candidate = suffix === 1 ? base : withSuffix(base, suffix);
-              while (!(yield* slugFree(candidate, null, now))) {
-                suffix++;
-                candidate = withSuffix(base, suffix);
-              }
-              suffix++;
-              return candidate;
-            });
-            let slug: string;
-            if (fields.slug !== undefined) {
-              if (!isValidSlug(fields.slug))
-                return yield* invalid(["slug"], "workspace.slug_invalid");
-              if (!(yield* slugFree(fields.slug, null, now))) {
-                return yield* invalid(["slug"], "workspace.slug_taken");
-              }
-              slug = fields.slug;
-            } else {
-              slug = yield* nextGenerated;
-            }
-            const workspaceId = yield* newId(WorkspaceIdSchema.make);
-            const regime = fields.taxRegime ?? "non_vat_payer";
-            const issuingEntity: IssuingEntity = {
-              name: record?.name ?? name,
-              ico: ico === undefined || ico === "" ? null : ico,
-              dic: record?.dic ?? null,
-              address: record?.address ?? EMPTY_ADDRESS,
-              legalForm: record?.legalForm ?? null,
-              registerEntry: record?.registerEntry ?? null,
-              email: caller.email,
-              phone: null,
-              web: null,
-            };
-            const row: WorkspaceRow = {
-              id: workspaceId,
-              workspaceId,
-              revision: 1,
-              slug: WorkspaceSlug.make(slug),
-              name,
-              closed: false,
-              closedAt: null,
-              createdAt: now,
-              issuingEntity,
-              taxRegimes: [{ regime, effectiveFrom: date }],
-              defaults: {
-                currency: fields.defaults?.currency ?? CurrencyCode.make("CZK"),
-                language: fields.defaults?.language ?? caller.locale,
-                dueDays: 14,
-                paymentMethod: "bank_transfer",
-                defaultNote: null,
-                paymentRounding: "none",
-                paymentTaxDocumentAutoSend: false,
-              },
-              bankAccountByCurrency: {},
-              reminders: DEFAULT_REMINDERS,
-              branding: DEFAULT_BRANDING,
-            };
-            // W6: the insert runs in a savepoint, so a concurrent create that took a generated
-            // candidate first only costs a retry with the next suffix (bounded). An explicitly
-            // requested slug still fails `slug_taken`.
-            for (let attempt = 1; ; attempt++) {
-              const inserted = yield* Effect.result(
-                store.transaction(repo.insertWorkspace({ ...row, slug: WorkspaceSlug.make(slug) })),
-              );
-              if (inserted._tag === "Success") break;
-              const error = inserted.failure;
-              if (error._tag !== "UniqueViolation") return yield* error;
-              // Another unique key (a duplicate fresh id) is a defect, as before.
-              if (error.constraint !== WORKSPACE_SLUG_UNIQUE) return yield* Effect.die(error);
-              if (fields.slug !== undefined || attempt >= SLUG_INSERT_ATTEMPTS)
-                return yield* invalid(["slug"], "workspace.slug_taken");
-              slug = yield* nextGenerated;
-            }
-            yield* storeOnly(
-              repo.insertMembership({
-                id: yield* newId(),
-                workspaceId,
-                revision: 1,
-                userId: caller.userId,
-                role: "owner",
-                joinedAt: now,
-                removedAt: null,
-              }),
-            );
-            yield* series.ensureDefaults(workspaceId, seriesKindsFor(regime));
-            yield* audit(
-              caller,
-              workspaceId,
-              "workspace.create",
-              1,
-              [
-                { path: "slug", before: null, after: slug },
-                { path: "name", before: null, after: name },
-                { path: `members.${caller.userId}`, before: null, after: "owner" },
-              ],
-              {
-                actor: {
-                  _tag: "Member",
-                  userId: caller.userId,
-                  channel: caller.channel,
-                  client: null,
-                },
-              },
-            );
-            return memberCaller({
-              userId: caller.userId,
-              workspaceId,
-              role: "owner",
-              scopes: "all",
-              locale: caller.locale,
-              channel: caller.channel,
-              client: null,
-            });
-          });
-          let created: MemberCaller;
-          if (ico === undefined || ico === "") {
-            created = yield* withIdempotency(idempotency, createBody(null));
-          } else {
-            // C3: a committed key replays before any registry I/O. The probe claims the key and,
-            // on a miss, rolls back (releasing it); the lookup then runs outside any transaction.
-            const probe =
-              idempotency.key === undefined
-                ? null
-                : yield* Effect.result(
-                    withIdempotency(idempotency, Effect.fail(RegistryNeeded.make({}))),
-                  );
-            if (probe !== null && probe._tag === "Success") {
-              created = probe.success;
-            } else {
-              if (probe !== null && probe.failure._tag !== "RegistryNeeded") {
-                return yield* probe.failure;
-              }
-              const record = yield* registry.lookup(ico);
-              created = yield* withIdempotency(idempotency, createBody(record));
-            }
-          }
-          // A replay returns the stored caller; rebuild it from the membership as it is now, so a
-          // creator who left or was demoted since does not get a stale owner caller back (R1a).
-          const membership = yield* repo.findMembership(created.workspaceId, caller.userId);
-          if (Option.isNone(membership)) {
-            return yield* Forbidden.make({ action: "workspace.enter" });
-          }
-          return memberCaller({
-            userId: caller.userId,
-            workspaceId: created.workspaceId,
-            role: membership.value.role,
-            scopes: "all",
-            locale: caller.locale,
-            channel: caller.channel,
-            client: null,
-          });
-        }),
-      ),
-
-    listMine: (caller) =>
-      run(
-        Effect.gen(function* () {
-          yield* authorize(caller, "workspace.listMine");
-          if (caller._tag !== "Account")
-            return yield* Forbidden.make({ action: "workspace.listMine" });
-          const date = yield* today;
-          const memberships = yield* repo.listMembershipsOfUser(caller.userId);
-          const out: Array<WorkspaceSummary> = [];
-          for (const membership of memberships) {
-            const row = yield* storeOnly(repo.getWorkspace(membership.workspaceId));
-            const members = yield* repo.listMembers(row.id);
-            out.push({
-              id: row.id,
-              slug: row.slug,
-              name: row.name,
-              role: membership.role,
-              memberCount: members.length,
-              taxRegime: regimeOn(row.taxRegimes, date),
-              closed: row.closed,
-            });
-          }
-          return out.sort(
-            (a, b) =>
-              EffectString.localeCompare(b.name)(a.name) || EffectString.localeCompare(b.id)(a.id),
-          );
-        }),
-      ),
-
-    enter: (caller, workspace, opts) =>
-      run(
-        Effect.gen(function* () {
-          yield* authorize(caller, "workspace.enter");
-          if (caller._tag !== "Account")
-            return yield* Forbidden.make({ action: "workspace.enter" });
-          const membership = yield* repo.findMembership(workspace, caller.userId);
-          if (Option.isNone(membership)) {
-            return yield* NotFound.make({ entity: "Workspace", id: workspace });
-          }
-          return memberCaller({
-            userId: caller.userId,
-            workspaceId: workspace,
-            role: membership.value.role,
-            scopes: opts.scopes,
-            locale: caller.locale,
-            channel: opts.channel,
-            client: opts.client ?? null,
-          });
-        }),
-      ),
-
-    acceptInvitation: (caller, token) =>
-      run(
-        Effect.gen(function* () {
-          yield* authorize(caller, "invitation.accept");
-          if (caller._tag !== "Account")
-            return yield* Forbidden.make({ action: "invitation.accept" });
-          return yield* store.transaction(
-            Effect.gen(function* () {
-              const found = yield* findByToken(token);
-              // Lock order everywhere: workspace, then invitation (resend and revoke do the same).
-              const workspace = yield* storeOnly(repo.lockWorkspace(found.workspaceId));
-              yield* requireOpen(workspace, "invitation.accept");
-              const invitation = yield* repo.lockInvitation(found.workspaceId, found.id);
-              const now = yield* nowIso;
-              if (invitation.tokenHash !== found.tokenHash) {
-                return yield* NotFound.make({ entity: "Invitation", id: "token" });
-              }
-              if (invitationStatus(invitation, now) !== "pending") return yield* notPending();
-              if (
-                invitation.emailLower !== EffectString.toLowerCase(EffectString.trim(caller.email))
-              ) {
-                return yield* Forbidden.make({ action: "invitation.accept" });
-              }
-              const existing = yield* repo.findMembership(workspace.id, caller.userId);
-              const role: Role = Option.isSome(existing) ? existing.value.role : invitation.role;
-              if (Option.isNone(existing)) {
-                // A removed membership is reactivated: the unique index is per (workspace, user).
-                const removed = yield* repo.findMembershipRecord(workspace.id, caller.userId);
-                if (Option.isSome(removed)) {
-                  yield* storeOnly(
-                    repo.updateMembership(
-                      { ...removed.value, role, joinedAt: now, removedAt: null },
-                      removed.value.revision,
-                    ),
-                  );
-                } else {
-                  yield* storeOnly(
-                    repo.insertMembership({
-                      id: yield* newId(),
-                      workspaceId: workspace.id,
-                      revision: 1,
-                      userId: caller.userId,
-                      role,
-                      joinedAt: now,
-                      removedAt: null,
-                    }),
-                  );
-                }
-              }
-              yield* storeOnly(
-                repo.updateInvitation(
-                  { ...invitation, status: "accepted", acceptedBy: caller.userId },
-                  invitation.revision,
-                ),
-              );
-              yield* audit(
-                caller,
-                workspace.id,
-                "invitation.accept",
-                workspace.revision,
-                [
-                  {
-                    path: `invitations.${invitation.id}.status`,
-                    before: "pending",
-                    after: "accepted",
-                  },
-                  ...(Option.isSome(existing)
-                    ? []
-                    : [{ path: `members.${caller.userId}`, before: null, after: role }]),
-                ],
-                {
-                  actor: {
-                    _tag: "Member",
-                    userId: caller.userId,
-                    channel: caller.channel,
-                    client: null,
-                  },
-                },
-              );
-              return memberCaller({
-                userId: caller.userId,
-                workspaceId: workspace.id,
-                role,
-                scopes: "all",
-                locale: caller.locale,
-                channel: caller.channel,
-                client: null,
-              });
-            }),
-          );
-        }),
-      ),
-
-    lookupCompany: (caller, ico) =>
-      run(
-        Effect.gen(function* () {
-          // R1e: Account callers hold registry.lookup; Members need contact.read.
-          yield* authorize(caller, caller._tag === "Member" ? "contact.read" : "registry.lookup");
-          const trimmed = EffectString.trim(ico);
-          const result = yield* registry.lookup(trimmed);
-          if (result === null) return yield* NotFound.make({ entity: "Contact", id: trimmed });
-          return result;
-        }),
-      ),
-
-    peekInvitation: (caller) =>
-      run(
-        Effect.gen(function* () {
-          // The invitation page sees only NotFound, whoever asks.
-          yield* Effect.mapError(authorize(caller, "invitation.peek"), () =>
-            NotFound.make({ entity: "Invitation", id: "token" }),
-          );
-          if (caller._tag !== "InvitationHolder") {
-            return yield* NotFound.make({ entity: "Invitation", id: "token" });
-          }
-          const invitation = yield* findByToken(caller.token);
-          const workspace = yield* storeOnly(repo.getWorkspace(invitation.workspaceId));
-          const inviter = (yield* names([invitation.invitedBy])).get(invitation.invitedBy);
-          const at = yield* nowIso;
-          const peek: InvitationPeek = {
-            workspaceName: workspace.name,
-            inviterName: inviter?.name ?? "",
-            role: invitation.role,
-            email: invitation.email,
-            status: invitationStatus(invitation, at),
-            expiresAt: invitation.expiresAt,
-          };
-          return peek;
-        }),
-      ),
-
-    // Member caller ----------------------------------------------------------------------------
-
-    current: (caller) =>
-      run(
-        Effect.gen(function* () {
-          const { workspaceId } = yield* authorizeInWorkspace(caller, "workspace.read");
-          const value_1 = yield* storeOnly(repo.getWorkspace(workspaceId));
-          return yield* workspaceView(value_1);
-        }),
-      ),
-
-    updateIssuingEntity: (caller, patch: IssuingEntityPatch, expectedRevision) =>
-      run(
-        Effect.gen(function* () {
-          const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
-            caller,
-            "workspace.settings",
-          );
-          const fields = yield* decodeInput(IssuingEntityPatchFields, patch);
-          return yield* store.transaction(
-            Effect.gen(function* () {
-              const row = yield* lockForSettings(workspaceCaller, workspaceId, expectedRevision);
-              const issues: Array<Issue> = [];
-              if (fields.name !== undefined && EffectString.trim(fields.name) === "") {
-                issues.push(issue(["name"], "request.malformed"));
-              }
-              if (fields.ico !== undefined && fields.ico !== null && !isValidIco(fields.ico))
-                issues.push(issue(["ico"], "ico.checksum"));
-              if (
-                fields.email !== undefined &&
-                fields.email !== null &&
-                !isValidEmail(fields.email)
-              ) {
-                issues.push(issue(["email"], "request.malformed"));
-              }
-              const last = row.taxRegimes.at(-1);
-              if (
-                fields.taxRegime !== undefined &&
-                last !== undefined &&
-                fields.taxRegime.effectiveFrom < last.effectiveFrom
-              ) {
-                issues.push(issue(["taxRegime", "effectiveFrom"], "request.malformed"));
-              }
-              yield* failIssues(issues);
-              const { taxRegime, ...entityPatch } = fields;
-              const currentEntity = row.issuingEntity;
-              const issuingEntity: IssuingEntity = {
-                name:
-                  entityPatch.name === undefined
-                    ? currentEntity.name
-                    : EffectString.trim(entityPatch.name),
-                address: entityPatch.address ?? currentEntity.address,
-                ico: entityPatch.ico === undefined ? currentEntity.ico : entityPatch.ico,
-                dic: entityPatch.dic === undefined ? currentEntity.dic : entityPatch.dic,
-                legalForm:
-                  entityPatch.legalForm === undefined
-                    ? currentEntity.legalForm
-                    : entityPatch.legalForm,
-                registerEntry:
-                  entityPatch.registerEntry === undefined
-                    ? currentEntity.registerEntry
-                    : entityPatch.registerEntry,
-                email: entityPatch.email === undefined ? currentEntity.email : entityPatch.email,
-                phone: entityPatch.phone === undefined ? currentEntity.phone : entityPatch.phone,
-                web: entityPatch.web === undefined ? currentEntity.web : entityPatch.web,
-              };
-              let taxRegimes = row.taxRegimes;
-              if (
-                taxRegime !== undefined &&
-                last !== undefined &&
-                taxRegime.regime !== last.regime
-              ) {
-                // W2: the first (baseline) period is never replaced, so tax points before a
-                // change keep the baseline even when the change takes effect on creation day.
-                taxRegimes =
-                  row.taxRegimes.length > 1 && taxRegime.effectiveFrom === last.effectiveFrom
-                    ? [...row.taxRegimes.slice(0, -1), taxRegime]
-                    : [...row.taxRegimes, taxRegime];
-              }
-              const next = yield* storeOnly(
-                repo.updateWorkspace({ ...row, issuingEntity, taxRegimes }, row.revision),
-              );
-              if (taxRegime?.regime === "vat_payer") {
-                yield* series.ensureDefaults(workspaceId, ["payment_tax_document"]);
-              }
-              yield* audit(caller, workspaceId, "workspace.issuingEntity.update", next.revision, [
-                ...diff("issuingEntity.", row.issuingEntity, issuingEntity),
-                ...(taxRegimes === row.taxRegimes
-                  ? []
-                  : [{ path: "taxRegimes", before: row.taxRegimes, after: taxRegimes }]),
-              ]);
-              return yield* workspaceView(next);
-            }),
-          );
-        }),
-      ),
-
-    updateSettings: (caller, patch: WorkspaceSettingsPatch, expectedRevision) =>
-      run(
-        Effect.gen(function* () {
-          const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
-            caller,
-            "workspace.settings",
-          );
-          const fields = yield* decodeInput(SettingsPatchFields, patch);
-          return yield* store.transaction(
-            Effect.gen(function* () {
-              const row = yield* lockForSettings(workspaceCaller, workspaceId, expectedRevision);
-              const now = yield* nowIso;
-              const date = yield* today;
-              const issues: Array<Issue> = [];
-              const name = fields.name === undefined ? undefined : EffectString.trim(fields.name);
-              if (fields.name !== undefined && EffectString.trim(fields.name) === "") {
-                issues.push(issue(["name"], "request.malformed"));
-              }
-              const slugChanged = fields.slug !== undefined && fields.slug !== row.slug;
-              if (fields.slug !== undefined && !isValidSlug(fields.slug)) {
-                issues.push(issue(["slug"], "workspace.slug_invalid"));
-              } else if (
-                fields.slug !== undefined &&
-                slugChanged &&
-                !(yield* slugFree(fields.slug, workspaceId, now))
-              ) {
-                issues.push(issue(["slug"], "workspace.slug_taken"));
-              }
-              issues.push(...brandingIssues(fields.branding ?? {}));
-              const defaults = fields.defaults ?? {};
-              if (
-                defaults.dueDays !== undefined &&
-                (defaults.dueDays < 0 || defaults.dueDays > MAX_DUE_DAYS)
-              ) {
-                issues.push(issue(["defaults", "dueDays"], "request.malformed"));
-              }
-              const seriesViews = yield* series.list(workspaceId, date);
-              const promote: Array<SeriesView> = [];
-              for (const kind of DocumentKindSchema.literals) {
-                const id = defaults.preferredSeriesByKind?.[kind];
-                if (id === undefined) continue;
-                const target = Option.getOrUndefined(
-                  EffectArray.findFirst(seriesViews, (s) => s.id === id && s.kind === kind),
-                );
-                if (target === undefined) {
-                  issues.push(
-                    issue(["defaults", "preferredSeriesByKind", kind], "request.malformed"),
-                  );
-                } else if (!target.isDefault) promote.push(target);
-              }
-              const offsets = fields.reminderPolicy?.offsetsDays;
-              if (
-                offsets !== undefined &&
-                (offsets.length > MAX_REMINDER_OFFSETS ||
-                  EffectArray.some(offsets, (d) => d < 1 || d > MAX_DUE_DAYS) ||
-                  new Set(offsets).size !== offsets.length)
-              ) {
-                issues.push(issue(["reminderPolicy", "offsetsDays"], "request.malformed"));
-              }
-              yield* failIssues(issues);
-
-              const next: WorkspaceRow = {
-                ...row,
-                name: name ?? row.name,
-                slug: fields.slug === undefined ? row.slug : WorkspaceSlug.make(fields.slug),
-                defaults: {
-                  currency: defaults.currency ?? row.defaults.currency,
-                  language: defaults.language ?? row.defaults.language,
-                  dueDays: defaults.dueDays ?? row.defaults.dueDays,
-                  paymentMethod: defaults.paymentMethod ?? row.defaults.paymentMethod,
-                  defaultNote:
-                    defaults.defaultNote === undefined
-                      ? row.defaults.defaultNote
-                      : defaults.defaultNote,
-                  paymentRounding: defaults.paymentRounding ?? row.defaults.paymentRounding,
-                  paymentTaxDocumentAutoSend:
-                    defaults.paymentTaxDocumentAutoSend ?? row.defaults.paymentTaxDocumentAutoSend,
-                },
-                reminders: {
-                  enabled: fields.reminderPolicy?.enabled ?? row.reminders.enabled,
-                  proformas: fields.reminderPolicy?.proformas ?? row.reminders.proformas,
-                  offsetsDays:
-                    offsets === undefined
-                      ? row.reminders.offsetsDays
-                      : [...offsets].sort((a, b) => a - b),
-                },
-                branding: mergeBranding(row.branding, fields.branding),
-              };
-              if (slugChanged) {
-                const target = yield* repo.findSlugAlias(next.slug);
-                if (Option.isSome(target)) yield* storeOnly(repo.removeSlugAlias(target.value));
-                const stale = yield* repo.findSlugAlias(row.slug);
-                if (Option.isSome(stale)) yield* storeOnly(repo.removeSlugAlias(stale.value));
-              }
-              const saved = yield* repo.updateWorkspace(next, row.revision).pipe(
-                Effect.catchTags({
-                  NotFound: Effect.die,
-                  UniqueViolation: () => Effect.fail(invalid(["slug"], "workspace.slug_taken")),
-                }),
-              );
-              if (slugChanged) {
-                yield* storeOnly(
-                  repo.insertSlugAlias({
-                    id: yield* newId(),
-                    workspaceId,
-                    revision: 1,
-                    slug: row.slug,
-                    expiresAt: DateTime.makeUnsafe(now).pipe(
-                      DateTime.addDuration(SLUG_ALIAS_TTL_MILLIS),
-                      DateTime.formatIso,
-                    ),
-                  }),
-                );
-              }
-              for (const target of promote) {
-                yield* Effect.catchTag(
-                  series.configure(
-                    workspaceId,
-                    {
-                      id: target.id,
-                      kind: target.kind,
-                      name: target.name,
-                      pattern: target.pattern,
-                      isDefault: true,
-                    },
-                    date,
-                  ),
-                  "NotFound",
-                  () =>
-                    Effect.fail(
-                      invalid(
-                        ["defaults", "preferredSeriesByKind", target.kind],
-                        "request.malformed",
-                      ),
-                    ),
-                );
-              }
-              const { revision: _a, ...beforeFields } = row;
-              const { revision: _b, ...afterFields } = saved;
-              yield* audit(caller, workspaceId, "workspace.settings.update", saved.revision, [
-                ...diff("", beforeFields, afterFields),
-                ...EffectArray.map(promote, (s) => ({
-                  path: `defaults.preferredSeriesByKind.${s.kind}`,
-                  before:
-                    Option.getOrUndefined(
-                      EffectArray.findFirst(seriesViews, (v) => v.kind === s.kind && v.isDefault),
-                    )?.id ?? null,
-                  after: s.id,
-                })),
-              ]);
-              return yield* workspaceView(saved);
-            }),
-          );
-        }),
-      ),
-
-    saveBankAccount: (caller, input, opts) =>
-      run(
-        Effect.gen(function* () {
-          const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
-            caller,
-            "workspace.settings",
-          );
-          yield* preflight(workspaceCaller, workspaceId, "workspace.settings");
-          const fields = yield* decodeInput(BankAccountFields, input);
-          const iban = normalizeIban(fields.iban);
-          const bic =
-            fields.bic === undefined || fields.bic === null
-              ? null
-              : EffectString.toUpperCase(EffectString.trim(fields.bic));
-          const issues: Array<Issue> = [];
-          if (!isValidIban(iban)) issues.push(issue(["iban"], "request.malformed"));
-          if (bic !== null && !isValidBic(bic)) issues.push(issue(["bic"], "request.malformed"));
-          yield* failIssues(issues);
-          const view = yield* withIdempotency(
-            {
-              scope: { _tag: "Workspace", workspaceId },
-              // C6: replacing an existing account is idempotent by state and applies to the
-              // current state; only a create (no id) is replayed from the request log.
-              key: fields.id === undefined ? opts?.requestKey : undefined,
-              method: "Workspaces.saveBankAccount",
-              payload: { schema: BankAccountFields, value: fields },
-              result: BankAccountViewFields,
-            },
-            Effect.gen(function* () {
-              const workspace = yield* storeOnly(repo.lockWorkspace(workspaceId));
-              yield* requireOpen(workspace, "workspace.settings");
-              yield* recheck(workspaceCaller, workspaceId, "workspace.settings");
-              const now = yield* nowIso;
-              // Full replacement (C6): an omitted name or bic clears it.
-              const trimmedName = EffectString.trim(fields.name ?? "");
-              const name = trimmedName === "" ? null : trimmedName;
-              let before: BankAccountRow | null = null;
-              let saved: BankAccountRow;
-              if (fields.id !== undefined) {
-                const current = yield* repo.lockBankAccount(workspaceId, fields.id);
-                if (current.archived)
-                  return yield* NotFound.make({ entity: "BankAccount", id: fields.id });
-                before = current;
-                const isDefaultNow =
-                  workspace.bankAccountByCurrency[current.currency] === current.id;
-                if (
-                  current.iban === iban &&
-                  current.bic === bic &&
-                  current.name === name &&
-                  current.currency === fields.currency &&
-                  (fields.isDefault !== true || isDefaultNow)
-                ) {
-                  return accountView(current, workspace); // idempotent by state (C6)
-                }
-                if (current.currency !== fields.currency) {
-                  const value_1 = yield* activeAccounts(workspaceId);
-                  // A currency change moves drafts, Templates and a currency default with it.
-                  const others = EffectArray.some(
-                    value_1,
-                    (a) => a.currency === current.currency && a.id !== current.id,
-                  );
-                  const uses = yield* references.count(workspaceId, current.id);
-                  if (uses > 0 || (isDefaultNow && others)) {
-                    return yield* Conflict.make({
-                      reason: "illegal_transition",
-                      detail: "bank_account.in_use",
-                    });
-                  }
-                }
-                saved = yield* storeOnly(
-                  repo.updateBankAccount(
-                    { ...current, iban, bic, name, currency: fields.currency },
-                    current.revision,
-                  ),
-                );
-              } else {
-                saved = yield* storeOnly(
-                  repo.insertBankAccount({
-                    id: yield* newId(BankAccountIdSchema.make),
-                    workspaceId,
-                    revision: 1,
-                    name,
-                    iban,
-                    bic,
-                    currency: fields.currency,
-                    archived: false,
-                    createdAt: now,
-                  }),
-                );
-              }
-              const byCurrency = {
-                ...workspace.bankAccountByCurrency,
-              };
-              if (
-                before !== null &&
-                before.currency !== saved.currency &&
-                byCurrency[before.currency] === saved.id
-              ) {
-                const value_1 = yield* activeAccounts(workspaceId);
-                // The account left its old currency: promote another account of it, if any.
-                const others = EffectArray.filter(
-                  value_1,
-                  (a) => a.currency === before?.currency && a.id !== saved.id,
-                );
-                if (others[0] === undefined) delete byCurrency[before.currency];
-                else byCurrency[before.currency] = others[0].id;
-              }
-              if (fields.isDefault === true || byCurrency[saved.currency] === undefined) {
-                byCurrency[saved.currency] = saved.id;
-              }
-              const nextWorkspace = yield* storeOnly(
-                repo.updateWorkspace(
-                  { ...workspace, bankAccountByCurrency: byCurrency },
-                  workspace.revision,
-                ),
-              );
-              const result = accountView(saved, nextWorkspace);
-              yield* audit(
-                caller,
-                workspaceId,
-                "workspace.bankAccount.save",
-                nextWorkspace.revision,
-                [
-                  {
-                    path: `bankAccounts.${saved.id}`,
-                    before: before === null ? null : accountView(before, workspace),
-                    after: result,
-                  },
-                ],
-              );
-              return result;
-            }),
-          );
-          return BankAccountView.make(view);
-        }),
-      ),
-
-    removeBankAccount: (caller, id, replacement) =>
-      run(
-        Effect.gen(function* () {
-          const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
-            caller,
-            "workspace.settings",
-          );
-          yield* store.transaction(
-            Effect.gen(function* () {
-              const workspace = yield* storeOnly(repo.lockWorkspace(workspaceId));
-              yield* requireOpen(workspace, "workspace.settings");
-              yield* recheck(workspaceCaller, workspaceId, "workspace.settings");
-              const account = yield* repo.lockBankAccount(workspaceId, id);
-              if (account.archived) return; // idempotent by state (C6)
-              let substitute: BankAccountRow | undefined;
-              if (replacement !== undefined) {
-                // Scoped fetch first: a foreign or unknown id is NotFound (R2).
-                const candidate = yield* repo.getBankAccount(workspaceId, replacement);
-                if (
-                  candidate.archived ||
-                  candidate.id === id ||
-                  candidate.currency !== account.currency
-                ) {
-                  return yield* invalid(["replacement"], "bank_account.replacement_invalid");
-                }
-                substitute = candidate;
-              }
-              const uses = yield* references.count(workspaceId, id);
-              const isDefault = workspace.bankAccountByCurrency[account.currency] === id;
-              // A currency default is always in use (4.1), even as its currency's only account.
-              const inUse = uses > 0 || isDefault;
-              if (inUse && substitute === undefined) {
-                return yield* Conflict.make({
-                  reason: "illegal_transition",
-                  detail: "bank_account.in_use",
-                });
-              }
-              if (substitute !== undefined && uses > 0) {
-                yield* references.reassign(workspaceId, id, substitute.id);
-              }
-              const byCurrency = {
-                ...workspace.bankAccountByCurrency,
-              };
-              if (isDefault) {
-                if (substitute === undefined) delete byCurrency[account.currency];
-                else byCurrency[account.currency] = substitute.id;
-              }
-              yield* storeOnly(
-                repo.updateBankAccount({ ...account, archived: true }, account.revision),
-              );
-              const next = yield* storeOnly(
-                repo.updateWorkspace(
-                  { ...workspace, bankAccountByCurrency: byCurrency },
-                  workspace.revision,
-                ),
-              );
-              yield* audit(caller, workspaceId, "workspace.bankAccount.remove", next.revision, [
-                {
-                  path: `bankAccounts.${id}`,
-                  before: accountView(account, workspace),
-                  after: null,
-                },
-                ...(substitute === undefined
-                  ? []
-                  : [
-                      {
-                        path: `bankAccounts.${id}.replacement`,
-                        before: null,
-                        after: substitute.id,
-                      },
-                    ]),
-              ]);
-            }),
-          );
-        }),
-      ),
-
-    configureSeries: (caller, input, opts) =>
-      run(
-        Effect.gen(function* () {
-          const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
-            caller,
-            "workspace.settings",
-          );
-          yield* preflight(workspaceCaller, workspaceId, "workspace.settings");
-          // W3: the next counter is a positive safe integer (NumberingSeriesView.nextCounter is
-          // Schema.Int).
-          if (
-            input.nextNumber !== undefined &&
-            !(Number.isSafeInteger(input.nextNumber) && input.nextNumber >= 1)
-          ) {
-            return yield* invalid(["nextNumber"], "request.malformed");
-          }
-          return yield* withIdempotency(
-            {
-              scope: { _tag: "Workspace", workspaceId },
-              // C6: as saveBankAccount, only a create (no id) uses the request log.
-              key: input.id === undefined ? opts?.requestKey : undefined,
-              method: "Workspaces.configureSeries",
-              payload: { schema: SeriesInputSchema, value: input },
-              result: NumberingSeriesView,
-            },
-            Effect.gen(function* () {
-              const workspace = yield* storeOnly(repo.lockWorkspace(workspaceId));
-              yield* requireOpen(workspace, "workspace.settings");
-              yield* recheck(workspaceCaller, workspaceId, "workspace.settings");
-              const today_1 = yield* today;
-              const { view, before } = yield* series.configure(workspaceId, input, today_1);
-              // A repeat with the same configuration changes nothing (C6 full replacement).
-              if (before !== null && jsonString(before) === jsonString(view)) return view;
-              // The default series per kind is part of WorkspaceView, so its revision moves.
-              const next = yield* storeOnly(repo.updateWorkspace(workspace, workspace.revision));
-              yield* audit(caller, workspaceId, "workspace.series.configure", next.revision, [
-                { path: `series.${view.id}`, before, after: view },
-              ]);
-              return view;
-            }),
-          );
-        }),
-      ),
-
-    listSeries: (caller) =>
-      run(
-        Effect.gen(function* () {
-          const { workspaceId } = yield* authorizeInWorkspace(caller, "workspace.read");
-          const today_1 = yield* today;
-          return yield* series.list(workspaceId, today_1);
-        }),
-      ),
-
-    setBrandingImage: (caller, image, file) =>
-      run(
-        Effect.gen(function* () {
-          const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
-            caller,
-            "workspace.settings",
-          );
-          yield* preflight(workspaceCaller, workspaceId, "workspace.settings");
-          const contentType = EffectString.toLowerCase(file.contentType);
-          if (!isBrandingImageType(contentType)) {
-            return yield* invalid(["contentType"], "branding.image_type_rejected");
-          }
-          // Checked while streaming (W7): the size cap aborts early and the signature is checked
-          // as soon as its signature's bytes have arrived (PNG 8, JPEG 3), before any further
-          // chunk is pulled.
-          const headerBytes = IMAGE_SIGNATURE_BYTES[contentType];
-          const parts: Array<Uint8Array> = [];
-          let size = 0;
-          let headerChecked = false;
-          const joined = (length: number) => {
-            const out = new Uint8Array(length);
-            let offset = 0;
-            for (const part of parts) {
-              if (offset >= length) break;
-              const take = part.subarray(0, length - offset);
-              out.set(take, offset);
-              offset += take.byteLength;
-            }
-            return out;
-          };
-          yield* Stream.runForEach(
-            file.bytes,
-            Effect.fnUntraced(function* (chunk) {
-              size += chunk.byteLength;
-              if (size > BRANDING_IMAGE_MAX_BYTES) {
-                return yield* invalid(["file"], "branding.image_too_large");
-              }
-              // An owned copy on arrival (`Buffer.slice` would alias): the producer may reuse
-              // its buffer, and these bytes are validated, hashed and stored.
-              parts.push(new Uint8Array(chunk));
-              if (!headerChecked && size >= headerBytes) {
-                headerChecked = true;
-                if (!matchesImageSignature(contentType, joined(headerBytes))) {
-                  return yield* invalid(["file"], "branding.image_type_rejected");
-                }
-              }
-            }),
-          );
-          const bytes = joined(size);
-          if (!(headerChecked || matchesImageSignature(contentType, bytes))) {
-            return yield* invalid(["file"], "branding.image_type_rejected");
-          }
-          const sha256 = yield* sha256Hex(bytes);
-          const key = brandingKey(workspaceId, image, sha256);
-          yield* Effect.catchIf(
-            blobs.put(key, Stream.succeed(bytes), {
-              contentType,
-              maxBytes: BRANDING_IMAGE_MAX_BYTES,
-            }),
-            Schema.is(BlobTooLarge),
-            () => Effect.fail(invalid(["file"], "branding.image_too_large")),
-          );
-          const fresh: ImageRef = { contentType, bytes: size, sha256, updatedAt: yield* nowIso };
-          return yield* store.transaction(
-            Effect.gen(function* () {
-              const row = yield* storeOnly(repo.lockWorkspace(workspaceId));
-              yield* requireOpen(row, "workspace.settings");
-              yield* recheck(workspaceCaller, workspaceId, "workspace.settings");
-              const previous = row.branding[image];
-              // Idempotent by content hash (C6): the same image keeps its ref and the revision.
-              if (
-                previous !== null &&
-                previous.sha256 === sha256 &&
-                previous.contentType === contentType
-              ) {
-                return previous;
-              }
-              const next = yield* storeOnly(
-                repo.updateWorkspace(
-                  { ...row, branding: { ...row.branding, [image]: fresh } },
-                  row.revision,
-                ),
-              );
-              yield* audit(caller, workspaceId, "workspace.branding.image.set", next.revision, [
-                { path: `branding.${image}`, before: previous, after: fresh },
-              ]);
-              // Superseded blobs stay: keys are content-addressed, so deleting one here could
-              // remove an image a concurrent request just stored again. Housekeeping collects them.
-              return fresh;
-            }),
-          );
-        }),
-      ),
-
-    brandingImage: (caller, image) =>
-      run(
-        Effect.gen(function* () {
-          const { workspaceId } = yield* authorizeInWorkspace(caller, "workspace.read");
-          const row = yield* storeOnly(repo.getWorkspace(workspaceId));
-          const ref = row.branding[image];
-          if (ref === null) return yield* NotFound.make({ entity: "BrandingImage", id: image });
-          const bytes = yield* Effect.catchTag(
-            blobs.get(brandingKey(workspaceId, image, ref.sha256)),
-            "BlobMissing",
-            () => Effect.fail(NotFound.make({ entity: "BrandingImage", id: image })),
-          );
-          const download: FileDownload = {
-            filename: `${image}.${ref.contentType === "image/png" ? "png" : "jpg"}`,
-            contentType: ref.contentType,
-            bytes,
-          };
-          return download;
-        }),
-      ),
-
-    removeBrandingImage: (caller, image) =>
-      run(
-        Effect.gen(function* () {
-          const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
-            caller,
-            "workspace.settings",
-          );
-          yield* store.transaction(
-            Effect.gen(function* () {
-              const row = yield* storeOnly(repo.lockWorkspace(workspaceId));
-              yield* requireOpen(row, "workspace.settings");
-              yield* recheck(workspaceCaller, workspaceId, "workspace.settings");
-              const previous = row.branding[image];
-              if (previous === null) return;
-              const next = yield* storeOnly(
-                repo.updateWorkspace(
-                  { ...row, branding: { ...row.branding, [image]: null } },
-                  row.revision,
-                ),
-              );
-              yield* audit(caller, workspaceId, "workspace.branding.image.remove", next.revision, [
-                { path: `branding.${image}`, before: previous, after: null },
-              ]);
-            }),
-          );
-        }),
-      ),
-
-    previewBranding: (caller, input) =>
-      run(
-        Effect.gen(function* () {
-          const { workspaceId } = yield* authorizeInWorkspace(caller, "workspace.settings");
-          const row = yield* storeOnly(repo.getWorkspace(workspaceId));
-          yield* requireOpen(row, "workspace.settings");
-          yield* failIssues(brandingIssues(input.branding));
-          return yield* preview.render({
-            workspaceId,
-            branding: mergeBranding(row.branding, input.branding),
-            issuingEntity: row.issuingEntity,
-            kind: input.kind,
-            language: input.language,
-          });
-        }),
-      ),
-
-    members: (caller) =>
-      run(
-        Effect.gen(function* () {
-          const { workspaceId } = yield* authorizeInWorkspace(caller, "member.read");
-          const rows = yield* repo.listMembers(workspaceId);
-          const users = yield* names(EffectArray.map(rows, (m) => m.userId));
-          return EffectArray.map(
-            rows,
-            (m): MemberView => ({
-              userId: m.userId,
-              name: users.get(m.userId)?.name ?? "",
-              email: users.get(m.userId)?.email ?? "",
-              role: m.role,
-              joinedAt: m.joinedAt,
-            }),
-          );
-        }),
-      ),
-
-    invitations: (caller) =>
-      run(
-        Effect.gen(function* () {
-          const { workspaceId } = yield* authorizeInWorkspace(caller, "invitation.read");
-          const now = yield* nowIso;
-          const cutoff = DateTime.makeUnsafe(now).pipe(
-            DateTime.subtractDuration(INVITATION_LIST_EXPIRED_MILLIS),
-            DateTime.formatIso,
-          );
-          const value_1 = yield* repo.listInvitations(workspaceId);
-          const rows = EffectArray.filter(
-            value_1,
-            (i) => (i.status === "pending" || i.status === "expired") && i.expiresAt > cutoff,
-          );
-          const users = yield* names(EffectArray.map(rows, (i) => i.invitedBy));
-          return EffectArray.map(rows, (i) =>
-            invitationView(i, users.get(i.invitedBy)?.name ?? "", now),
-          );
-        }),
-      ),
-
-    invite: (caller, email, role, opts) =>
-      run(
-        Effect.gen(function* () {
-          yield* checkMembershipChange(caller, { _tag: "Invite", role });
-          const member = yield* memberWorkspace(caller, "member.invite");
-          const workspaceId = member.workspaceId;
-          const value_1 = yield* preflight(member, workspaceId, "member.invite");
-          // The stored role must still allow this invitation before a replay is served (R1c).
-          yield* checkMembershipChange(value_1, {
-            _tag: "Invite",
-            role,
-          });
-          const address = EffectString.trim(email);
-          if (!isValidEmail(address)) return yield* invalid(["email"], "request.malformed");
-          const inviteRole = role;
-          return yield* withIdempotency(
-            {
-              scope: { _tag: "Workspace", workspaceId },
-              key: opts?.requestKey,
-              method: "Workspaces.invite",
-              payload: { schema: InvitePayload, value: { email: address, role } },
-              result: InvitationViewSchema,
-            },
-            Effect.gen(function* () {
-              const workspace = yield* storeOnly(repo.lockWorkspace(workspaceId));
-              yield* requireOpen(workspace, "member.invite");
-              const actor = yield* recheck(member, workspaceId, "member.invite");
-              yield* checkMembershipChange(actor, { _tag: "Invite", role });
-              const now = yield* nowIso;
-              const emailLower = EffectString.toLowerCase(address);
-              const memberRows = yield* repo.listMembers(workspaceId);
-              const users = yield* names([
-                ...EffectArray.map(memberRows, (m) => m.userId),
-                member.userId,
-              ]);
-              if (
-                EffectArray.some(memberRows, (m) => {
-                  const user = users.get(m.userId);
-                  return user !== undefined && EffectString.toLowerCase(user.email) === emailLower;
-                })
-              ) {
-                return yield* Conflict.make({ reason: "duplicate" });
-              }
-              const inviterName = users.get(member.userId)?.name ?? "";
-              const pending = yield* repo.findPendingInvitation(workspaceId, emailLower);
-              if (Option.isSome(pending) && invitationStatus(pending.value, now) === "pending") {
-                // Inviting an email with a pending invitation returns it (4.1 Idempotency).
-                const existing = pending.value;
-                return invitationView(existing, users.get(existing.invitedBy)?.name ?? "", now);
-              }
-              const expiresAt = DateTime.makeUnsafe(now).pipe(
-                DateTime.addDuration(INVITATION_TTL_MILLIS),
-                DateTime.formatIso,
-              );
-              let row: InvitationRow;
-              if (Option.isSome(pending)) {
-                // A pending invitation past its expiry is renewed in place with a new epoch.
-                const old = pending.value;
-                const sendEpoch = old.sendEpoch + 1;
-                row = yield* storeOnly(
-                  repo.updateInvitation(
-                    {
-                      ...old,
-                      email: address,
-                      role: inviteRole,
-                      tokenHash: yield* tokenHashOf(old.id, sendEpoch),
-                      sendEpoch,
-                      workflowStartedAt: null,
-                      invitedBy: member.userId,
-                      createdAt: now,
-                      lastSentAt: now,
-                      expiresAt,
-                    },
-                    old.revision,
-                  ),
-                );
-              } else {
-                const id = yield* newId(InvitationIdSchema.make);
-                row = yield* storeOnly(
-                  repo.insertInvitation({
-                    id,
-                    workspaceId,
-                    revision: 1,
-                    email: address,
-                    emailLower,
-                    role: inviteRole,
-                    status: "pending",
-                    tokenHash: yield* tokenHashOf(id, 0),
-                    sendEpoch: 0,
-                    workflowStartedAt: null,
-                    invitedBy: member.userId,
-                    createdAt: now,
-                    lastSentAt: now,
-                    expiresAt,
-                    acceptedBy: null,
-                  }),
-                );
-              }
-              yield* sendAfterCommit(row);
-              yield* audit(caller, workspaceId, "member.invite", workspace.revision, [
-                { path: `invitations.${row.id}`, before: null, after: { email: address, role } },
-              ]);
-              return invitationView(row, inviterName, now);
-            }),
-          );
-        }),
-      ),
-
-    resendInvitation: (caller, id) =>
-      run(
-        Effect.gen(function* () {
-          const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
-            caller,
-            "member.invite",
-          );
-          yield* store.transaction(
-            Effect.gen(function* () {
-              const workspace = yield* storeOnly(repo.lockWorkspace(workspaceId));
-              yield* requireOpen(workspace, "member.invite");
-              const actor = yield* recheck(workspaceCaller, workspaceId, "member.invite");
-              const invitation = yield* repo.lockInvitation(workspaceId, id);
-              yield* manageAdminsFor(actor, invitation.role);
-              const now = yield* nowIso;
-              // Pending invitations only; an expired one is renewed by inviting the email again.
-              if (invitationStatus(invitation, now) !== "pending") return yield* notPending();
-              // C6: no second email within 60 s of the last one.
-              if (
-                DateTime.toEpochMillis(DateTime.makeUnsafe(now)) -
-                  DateTime.toEpochMillis(DateTime.makeUnsafe(invitation.lastSentAt)) <
-                RESEND_COOLDOWN_MILLIS
-              )
-                return;
-              const sendEpoch = invitation.sendEpoch + 1;
-              const next = yield* storeOnly(
-                repo.updateInvitation(
-                  {
-                    ...invitation,
-                    tokenHash: yield* tokenHashOf(invitation.id, sendEpoch),
-                    sendEpoch,
-                    workflowStartedAt: null,
-                    lastSentAt: now,
-                    expiresAt: DateTime.makeUnsafe(now).pipe(
-                      DateTime.addDuration(INVITATION_TTL_MILLIS),
-                      DateTime.formatIso,
-                    ),
-                  },
-                  invitation.revision,
-                ),
-              );
-              yield* sendAfterCommit(next);
-              yield* audit(caller, workspaceId, "member.invite.resend", workspace.revision, [
-                {
-                  path: `invitations.${id}.expiresAt`,
-                  before: invitation.expiresAt,
-                  after: next.expiresAt,
-                },
-              ]);
-            }),
-          );
-        }),
-      ),
-
-    revokeInvitation: (caller, id) =>
-      run(
-        Effect.gen(function* () {
-          const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
-            caller,
-            "member.invite",
-          );
-          yield* store.transaction(
-            Effect.gen(function* () {
-              const workspace = yield* storeOnly(repo.lockWorkspace(workspaceId));
-              yield* requireOpen(workspace, "member.invite");
-              const actor = yield* recheck(workspaceCaller, workspaceId, "member.invite");
-              const invitation = yield* repo.lockInvitation(workspaceId, id);
-              yield* manageAdminsFor(actor, invitation.role);
-              const nowIso_1 = yield* nowIso;
-              const status = invitationStatus(invitation, nowIso_1);
-              // Idempotent by state: revoked or accepted stays as it is; expired can be revoked.
-              if (status !== "pending" && status !== "expired") return;
-              yield* storeOnly(
-                repo.updateInvitation({ ...invitation, status: "revoked" }, invitation.revision),
-              );
-              yield* audit(caller, workspaceId, "member.invite.revoke", workspace.revision, [
-                { path: `invitations.${id}.status`, before: status, after: "revoked" },
-              ]);
-            }),
-          );
-        }),
-      ),
-
-    setRole: (caller, userId, role) =>
-      run(
-        Effect.gen(function* () {
-          const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
-            caller,
-            "member.setRole",
-          );
-          yield* store.transaction(
-            Effect.gen(function* () {
-              const workspace = yield* storeOnly(repo.lockWorkspace(workspaceId));
-              yield* requireOpen(workspace, "member.setRole");
-              const actor = yield* recheck(workspaceCaller, workspaceId, "member.setRole");
-              const found = yield* repo.findMembership(workspaceId, userId);
-              if (Option.isNone(found)) {
-                // C6: repeating a removal of a member removed from this Workspace succeeds; a
-                // user who never belonged here stays NotFound (R2).
-                const record = yield* repo.findMembershipRecord(workspaceId, userId);
-                if (role === null && Option.isSome(record)) {
-                  return yield* checkMembershipChange(actor, {
-                    _tag: "Remove",
-                    targetRole: record.value.role,
-                  });
-                }
-                return yield* NotFound.make({ entity: "Member", id: userId });
-              }
-              const target = found.value;
-              yield* checkMembershipChange(
-                actor,
-                role === null
-                  ? { _tag: "Remove", targetRole: target.role }
-                  : { _tag: "SetRole", targetRole: target.role, role },
-              );
-              if (role === target.role) return;
-              if (role === null) {
-                const nowIso_1 = yield* nowIso;
-                // W8: ends the membership; apps/server then revokes its keys and grants.
-                yield* storeOnly(repo.removeMembership(target, nowIso_1));
-              } else {
-                yield* storeOnly(repo.updateMembership({ ...target, role }, target.revision));
-              }
-              yield* audit(
-                caller,
-                workspaceId,
-                role === null ? "member.remove" : "member.setRole",
-                workspace.revision,
-                [{ path: `members.${userId}`, before: target.role, after: role }],
-              );
-            }),
-          );
-        }),
-      ),
-
-    leave: (caller) =>
-      run(
-        Effect.gen(function* () {
-          yield* checkMembershipChange(caller, { _tag: "Leave" });
-          const member = yield* memberWorkspace(caller, "member.leave");
-          yield* store.transaction(
-            Effect.gen(function* () {
-              const workspace = yield* storeOnly(repo.lockWorkspace(member.workspaceId));
-              yield* requireOpen(workspace, "member.leave");
-              const found = yield* repo.findMembership(member.workspaceId, member.userId);
-              if (Option.isNone(found)) return;
-              // R3 against the stored role: a caller promoted to owner since entering cannot leave.
-              if (found.value.role === "owner") {
-                return yield* Conflict.make({
-                  reason: "illegal_transition",
-                  detail: "member.owner_cannot_leave",
-                });
-              }
-              const nowIso_1 = yield* nowIso;
-              yield* storeOnly(repo.removeMembership(found.value, nowIso_1));
-              yield* audit(caller, member.workspaceId, "member.leave", workspace.revision, [
-                { path: `members.${member.userId}`, before: found.value.role, after: null },
-              ]);
-            }),
-          );
-        }),
-      ),
-
-    transferOwnership: (caller, to) =>
-      run(
-        Effect.gen(function* () {
-          // The role gate is the stored owner role, checked under the lock below; here only the
-          // caller's kind and scopes must allow the action. A former owner who re-entered as
-          // admin thus reaches the exact-transfer check (C6).
-          const member = yield* memberWorkspace(caller, "workspace.transferOwnership");
-          if (!can({ ...member, role: "owner" }, "workspace.transferOwnership")) {
-            return yield* Forbidden.make({ action: "workspace.transferOwnership" });
-          }
-          const workspaceId = member.workspaceId;
-          yield* store.transaction(
-            Effect.gen(function* () {
-              const workspace = yield* storeOnly(repo.lockWorkspace(workspaceId));
-              yield* requireOpen(workspace, "workspace.transferOwnership");
-              const self = yield* repo.findMembership(workspaceId, member.userId);
-              if (Option.isNone(self)) {
-                return yield* Forbidden.make({ action: "workspace.transferOwnership" });
-              }
-              if (self.value.role !== "owner") {
-                // C6: a retry of this caller's completed transfer to `to` succeeds; any other
-                // transfer by a non-owner stays Forbidden (R1).
-                if (yield* transferredBy(workspaceId, member.userId, to)) return;
-                return yield* Forbidden.make({ action: "workspace.transferOwnership" });
-              }
-              // A new transfer needs the supplied caller's own role too (R1a): a request that
-              // entered as admin gains nothing from a promotion since.
-              if (!can(member, "workspace.transferOwnership")) {
-                return yield* Forbidden.make({ action: "workspace.transferOwnership" });
-              }
-              if (to === member.userId)
-                return yield* Conflict.make({ reason: "illegal_transition" });
-              const target = yield* repo.findMembership(workspaceId, to);
-              if (Option.isNone(target)) return yield* NotFound.make({ entity: "Member", id: to });
-              // W4: one transaction; the caller becomes admin first, so a unique owner index
-              // never sees two owners.
-              yield* storeOnly(
-                repo.updateMembership({ ...self.value, role: "admin" }, self.value.revision),
-              );
-              yield* storeOnly(
-                repo.updateMembership({ ...target.value, role: "owner" }, target.value.revision),
-              );
-              yield* audit(caller, workspaceId, "workspace.transferOwnership", workspace.revision, [
-                { path: `members.${to}`, before: target.value.role, after: "owner" },
-                { path: `members.${member.userId}`, before: "owner", after: "admin" },
-              ]);
-            }),
-          );
-        }),
-      ),
-
-    close: (caller, confirmName) =>
-      run(
-        Effect.gen(function* () {
-          const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
-            caller,
-            "workspace.close",
-          );
-          yield* store.transaction(
-            Effect.gen(function* () {
-              const row = yield* storeOnly(repo.lockWorkspace(workspaceId));
-              yield* recheck(workspaceCaller, workspaceId, "workspace.close");
-              if (row.closed) return; // idempotent by state (C6 wins over W5 here)
-              if (EffectString.trim(confirmName) !== row.name)
-                return yield* invalid(["confirmName"], "request.malformed");
-              const now = yield* nowIso;
-              const next = yield* storeOnly(
-                repo.updateWorkspace({ ...row, closed: true, closedAt: now }, row.revision),
-              );
-              yield* audit(caller, workspaceId, "workspace.close", next.revision, [
-                { path: "closed", before: false, after: true },
-              ]);
-            }),
-          );
-        }),
-      ),
-
-    recordAccessEvent: (caller, event: AccessEvent) =>
-      run(
-        Effect.gen(function* () {
-          const action =
-            event.action === "apiKey.create" || event.action === "apiKey.revoke"
-              ? "apiKey.manage"
-              : event.action === "grant.create"
-                ? "grant.create"
-                : caller._tag === "Member" &&
-                    event.onBehalfOf !== undefined &&
-                    event.onBehalfOf !== caller.userId
-                  ? "grant.revoke.all"
-                  : "grant.revoke.own";
-          const { workspaceId } = yield* authorizeInWorkspace(caller, action);
-          const entity = EffectString.startsWith("apiKey.")(event.action) ? "ApiKey" : "McpGrant";
-          if (event.subject.entity !== entity) return yield* Forbidden.make({ action });
-          yield* store.transaction(
-            Effect.gen(function* () {
-              // The workspace lock serializes duplicate hooks, so the history check below and the
-              // append are atomic at READ COMMITTED (C6).
-              const row = yield* storeOnly(repo.lockWorkspace(workspaceId));
-              // W5: no new credentials on a closed Workspace; revocations stay possible.
-              if (EffectString.endsWith(".create")(event.action)) yield* requireOpen(row, action);
-              // Idempotent by subject and action (C6): a repeated hook writes no second entry.
-              const prior = yield* store.audit.history(workspaceId, {
-                entity,
-                id: event.subject.id,
-              });
-              if (EffectArray.some(prior, (e) => e.action === event.action)) return;
-              const created = EffectString.endsWith(".create")(event.action);
-              yield* audit(
-                caller,
-                workspaceId,
-                event.action,
-                null,
-                [
-                  {
-                    path: "name",
-                    before: created ? null : event.subject.name,
-                    after: created ? event.subject.name : null,
-                  },
-                  ...(event.onBehalfOf === undefined
-                    ? []
-                    : [{ path: "onBehalfOf", before: null, after: event.onBehalfOf }]),
-                ],
-                { subject: { entity, id: event.subject.id } },
-              );
-            }),
-          );
-        }),
-      ),
+    create: bind(create),
+    listMine: bind(listMine),
+    enter: bind(enter),
+    acceptInvitation: bind(acceptInvitation),
+    lookupCompany: bind(lookupCompany),
+    peekInvitation: bind(peekInvitation),
+    current: bind(readCurrent),
+    updateIssuingEntity: bind(updateIssuingEntity),
+    updateSettings: bind(updateSettings),
+    saveBankAccount: bind(saveBankAccount),
+    removeBankAccount: bind(removeBankAccount),
+    configureSeries: bind(configureSeries),
+    listSeries: bind(listSeries),
+    setBrandingImage: bind(setBrandingImage),
+    brandingImage: bind(brandingImage),
+    removeBrandingImage: bind(removeBrandingImage),
+    previewBranding: bind(previewBranding),
+    members: bind(members),
+    invitations: bind(invitations),
+    invite: bind(invite),
+    resendInvitation: bind(resendInvitation),
+    revokeInvitation: bind(revokeInvitation),
+    setRole: bind(setRole),
+    leave: bind(leave),
+    transferOwnership: bind(transferOwnership),
+    close: bind(close),
+    recordAccessEvent: bind(recordAccessEvent),
   };
-
   return impl;
 });
 

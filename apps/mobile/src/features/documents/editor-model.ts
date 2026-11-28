@@ -480,99 +480,77 @@ export interface EditorValidation {
   readonly hasErrors: boolean;
 }
 
-export const validateEditorDraft: {
-  (
-    draft: EditorDraft,
-    messages: {
-      readonly contactRequired: string;
-      readonly invalidDate: string;
-      readonly dueBeforeIssue: string;
-      readonly invalidLine: string;
-      readonly invalidFx: string;
-    },
-  ): EditorValidation;
-  (messages: {
-    readonly contactRequired: string;
-    readonly invalidDate: string;
-    readonly dueBeforeIssue: string;
-    readonly invalidLine: string;
-    readonly invalidFx: string;
-  }): (draft: EditorDraft) => EditorValidation;
-} = Fn.dual(
-  2,
-  (
-    draft: EditorDraft,
-    messages: {
-      readonly contactRequired: string;
-      readonly invalidDate: string;
-      readonly dueBeforeIssue: string;
-      readonly invalidLine: string;
-      readonly invalidFx: string;
-    },
-  ): EditorValidation => {
-    let contact: string | undefined;
-    let issuedOn: string | undefined;
-    let taxableSupplyOn: string | undefined;
-    let dueOn: string | undefined;
-    let fx: string | undefined;
-    const lines: Record<string, string> = {};
+interface EditorValidationMessages {
+  readonly contactRequired: string;
+  readonly invalidDate: string;
+  readonly dueBeforeIssue: string;
+  readonly invalidLine: string;
+  readonly invalidFx: string;
+}
 
-    if (draft.contactId === null) contact = messages.contactRequired;
-    if (parseIsoDate(draft.issuedOn) === undefined) issuedOn = messages.invalidDate;
+type EditorFieldErrors = Types.Mutable<Omit<EditorValidation, "lines" | "hasErrors">>;
+
+function validateEditorDates(
+  draft: EditorDraft,
+  messages: EditorValidationMessages,
+  errors: EditorFieldErrors,
+) {
+  if (parseIsoDate(draft.issuedOn) === undefined) errors.issuedOn = messages.invalidDate;
+  if (Str.trim(draft.taxableSupplyOn) !== "" && parseIsoDate(draft.taxableSupplyOn) === undefined) {
+    errors.taxableSupplyOn = messages.invalidDate;
+  }
+  if (parseIsoDate(draft.dueOn) === undefined) {
+    errors.dueOn = messages.invalidDate;
+  } else if (errors.issuedOn === undefined && draft.dueOn < draft.issuedOn) {
+    errors.dueOn = messages.dueBeforeIssue;
+  }
+}
+
+function invalidEditorFx(draft: EditorDraft): boolean {
+  if (Str.toUpperCase(draft.currency) === "CZK" || draft.fxMode !== "manual") return false;
+  const rate = parseDecimalInput(draft.manualFxRate);
+  const qty = Number.parseInt(Str.trim(draft.manualFxQuantity), 10);
+  return (
+    rate === null ||
+    BigDecimal.isLessThanOrEqualTo(rate, BigDecimal.fromBigInt(0n)) ||
+    !Number.isInteger(qty) ||
+    qty <= 0
+  );
+}
+
+function validateEditorLines(lines: EditorDraft["lines"], message: string) {
+  const errors: Record<string, string> = {};
+  for (const line of lines) {
+    const qty = parseDecimalInput(line.quantity);
+    const price = parseDecimalInput(line.unitPrice);
     if (
-      Str.trim(draft.taxableSupplyOn) !== "" &&
-      parseIsoDate(draft.taxableSupplyOn) === undefined
+      Str.trim(line.description) === "" ||
+      qty === null ||
+      BigDecimal.isLessThanOrEqualTo(qty, BigDecimal.fromBigInt(0n)) ||
+      price === null
     ) {
-      taxableSupplyOn = messages.invalidDate;
+      errors[line.key] = message;
     }
-    if (parseIsoDate(draft.dueOn) === undefined) {
-      dueOn = messages.invalidDate;
-    } else if (issuedOn === undefined && draft.dueOn < draft.issuedOn) {
-      dueOn = messages.dueBeforeIssue;
-    }
-    if (Str.toUpperCase(draft.currency) !== "CZK" && draft.fxMode === "manual") {
-      const rate = parseDecimalInput(draft.manualFxRate);
-      const qty = Number.parseInt(Str.trim(draft.manualFxQuantity), 10);
-      if (
-        rate === null ||
-        BigDecimal.isLessThanOrEqualTo(rate, BigDecimal.fromBigInt(0n)) ||
-        !Number.isInteger(qty) ||
-        qty <= 0
-      ) {
-        fx = messages.invalidFx;
-      }
-    }
-    for (const line of draft.lines) {
-      const qty = parseDecimalInput(line.quantity);
-      const price = parseDecimalInput(line.unitPrice);
-      if (
-        Str.trim(line.description) === "" ||
-        qty === null ||
-        BigDecimal.isLessThanOrEqualTo(qty, BigDecimal.fromBigInt(0n)) ||
-        price === null
-      ) {
-        lines[line.key] = messages.invalidLine;
-      }
-    }
+  }
+  return errors;
+}
 
-    const hasErrors =
-      contact !== undefined ||
-      issuedOn !== undefined ||
-      taxableSupplyOn !== undefined ||
-      dueOn !== undefined ||
-      fx !== undefined ||
-      draft.lines.length === 0 ||
-      EffectRecord.keys(lines).length > 0;
+export const validateEditorDraft: {
+  (draft: EditorDraft, messages: EditorValidationMessages): EditorValidation;
+  (messages: EditorValidationMessages): (draft: EditorDraft) => EditorValidation;
+} = Fn.dual(2, (draft: EditorDraft, messages: EditorValidationMessages): EditorValidation => {
+  const fields: EditorFieldErrors = {};
+  if (draft.contactId === null) fields.contact = messages.contactRequired;
+  validateEditorDates(draft, messages, fields);
+  if (invalidEditorFx(draft)) fields.fx = messages.invalidFx;
+  const lines = validateEditorLines(draft.lines, messages.invalidLine);
+  const hasErrors =
+    EffectRecord.keys<string, string>(fields).length > 0 ||
+    draft.lines.length === 0 ||
+    EffectRecord.keys(lines).length > 0;
 
-    const validation: Types.Mutable<EditorValidation> = { lines, hasErrors };
-    if (contact !== undefined) validation.contact = contact;
-    if (issuedOn !== undefined) validation.issuedOn = issuedOn;
-    if (taxableSupplyOn !== undefined) validation.taxableSupplyOn = taxableSupplyOn;
-    if (dueOn !== undefined) validation.dueOn = dueOn;
-    if (fx !== undefined) validation.fx = fx;
-    return validation;
-  },
-);
+  return { lines, hasErrors, ...fields };
+});
 
 const toLineInputs = (lines: ReadonlyArray<EditorLineDraft>): [LineInput, ...LineInput[]] => {
   const mapped = Arr.map(lines, (line): LineInput => {
@@ -601,6 +579,22 @@ const buildFxOverride = (draft: EditorDraft) => {
   return { manual: { rate, quantity } } as const;
 };
 
+function documentMetadata(draft: EditorDraft, baseline?: EditorDraft) {
+  const metadata: Types.Mutable<Pick<DocumentInput, "variableSymbol" | "orderNumber" | "note">> =
+    {};
+  const variableSymbol = Str.trim(draft.variableSymbol);
+  const orderNumber = Str.trim(draft.orderNumber);
+  const note = Str.trim(draft.note);
+  if (draft.variableSymbol !== baseline?.variableSymbol && variableSymbol !== "") {
+    metadata.variableSymbol = variableSymbol;
+  }
+  if (draft.orderNumber !== baseline?.orderNumber && orderNumber !== "") {
+    metadata.orderNumber = orderNumber;
+  }
+  if (draft.note !== baseline?.note && note !== "") metadata.note = note;
+  return metadata;
+}
+
 export const buildDocumentInput = (draft: EditorDraft): DocumentInput => {
   const fx = buildFxOverride(draft);
   const input: Types.Mutable<DocumentInput> = {
@@ -618,15 +612,61 @@ export const buildDocumentInput = (draft: EditorDraft): DocumentInput => {
   if (draft.seriesId !== null) input.series = draft.seriesId;
   if (draft.bankAccountId !== null) input.bankAccount = draft.bankAccountId;
   if (draft.pricesIncludeVat !== null) input.pricesIncludeVat = draft.pricesIncludeVat;
-  const variableSymbol = Str.trim(draft.variableSymbol);
-  const orderNumber = Str.trim(draft.orderNumber);
-  const note = Str.trim(draft.note);
-  if (variableSymbol !== "") input.variableSymbol = variableSymbol;
-  if (orderNumber !== "") input.orderNumber = orderNumber;
-  if (note !== "") input.note = note;
-  if (fx !== undefined) input.fx = fx;
-  return input;
+  const payload = { ...input, ...documentMetadata(draft) };
+  if (fx !== undefined) payload.fx = fx;
+  return payload;
 };
+
+type ChangedEditorField = (field: keyof EditorDraft) => boolean;
+
+function patchDocumentContent(draft: EditorDraft, changed: ChangedEditorField) {
+  const patch: Types.Mutable<
+    Pick<DocumentPatch, "contact" | "lines" | "currency" | "issuedOn" | "taxableSupplyOn" | "due">
+  > = {};
+  if (changed("contactId") && draft.contactId !== null) patch.contact = draft.contactId;
+  if (changed("lines")) patch.lines = toLineInputs(draft.lines);
+  if (changed("currency")) patch.currency = draft.currency;
+  if (changed("issuedOn")) patch.issuedOn = IsoDate.make(draft.issuedOn);
+  if (changed("taxableSupplyOn") && Str.trim(draft.taxableSupplyOn) !== "") {
+    patch.taxableSupplyOn = IsoDate.make(draft.taxableSupplyOn);
+  }
+  if (changed("dueOn")) patch.due = { on: IsoDate.make(draft.dueOn) };
+  return patch;
+}
+
+function patchDocumentSettings(draft: EditorDraft, changed: ChangedEditorField, isDraft: boolean) {
+  const patch: Types.Mutable<
+    Pick<DocumentPatch, "language" | "series" | "bankAccount" | "pricesIncludeVat">
+  > = {};
+  if (changed("language") && draft.language !== null) patch.language = draft.language;
+  if (isDraft && changed("seriesId") && draft.seriesId !== null) patch.series = draft.seriesId;
+  if (changed("bankAccountId") && draft.bankAccountId !== null) {
+    patch.bankAccount = draft.bankAccountId;
+  }
+  if (changed("pricesIncludeVat") && draft.pricesIncludeVat !== null) {
+    patch.pricesIncludeVat = draft.pricesIncludeVat;
+  }
+  return patch;
+}
+
+function numberOverrideForPatch(draft: EditorDraft, original: DocumentView, role: Role) {
+  const number = Str.trim(draft.overrideNumber);
+  if (original.status === "draft" || (role !== "owner" && role !== "admin")) return;
+  if (number !== "" && number !== (original.number ?? "")) return number;
+}
+
+function fxChangeForPatch(
+  draft: EditorDraft,
+  changed: ChangedEditorField,
+  override: ReturnType<typeof buildFxOverride>,
+) {
+  const fxChanged =
+    changed("currency") ||
+    changed("fxMode") ||
+    (draft.fxMode === "manual" && (changed("manualFxRate") || changed("manualFxQuantity")));
+  if (!fxChanged || Str.toUpperCase(draft.currency) === "CZK") return;
+  return draft.fxMode === "manual" ? (override ?? null) : null;
+}
 
 export const buildDocumentPatch: {
   (draft: EditorDraft, baseline: EditorDraft, original: DocumentView, role: Role): DocumentPatch;
@@ -643,44 +683,18 @@ export const buildDocumentPatch: {
     original: DocumentView,
     role: Role,
   ): DocumentPatch => {
-    const isDraft = original.status === "draft";
-    const canAdmin = role === "owner" || role === "admin";
     const fx = buildFxOverride(draft);
-    const trimmedNumber = Str.trim(draft.overrideNumber);
-    const numberChanged =
-      !isDraft && canAdmin && trimmedNumber !== "" && trimmedNumber !== (original.number ?? "");
-    const changed = (field: keyof EditorDraft) => draft[field] !== baseline[field];
-    const fxChanged =
-      changed("currency") ||
-      changed("fxMode") ||
-      (draft.fxMode === "manual" && (changed("manualFxRate") || changed("manualFxQuantity")));
-    const patch: Types.Mutable<DocumentPatch> = {};
-    if (changed("contactId") && draft.contactId !== null) patch.contact = draft.contactId;
-    if (changed("lines")) patch.lines = toLineInputs(draft.lines);
-    if (changed("currency")) patch.currency = draft.currency;
-    if (changed("issuedOn")) patch.issuedOn = IsoDate.make(draft.issuedOn);
-    if (changed("taxableSupplyOn") && Str.trim(draft.taxableSupplyOn) !== "") {
-      patch.taxableSupplyOn = IsoDate.make(draft.taxableSupplyOn);
-    }
-    if (changed("dueOn")) patch.due = { on: IsoDate.make(draft.dueOn) };
-    if (changed("language") && draft.language !== null) patch.language = draft.language;
-    if (isDraft && changed("seriesId") && draft.seriesId !== null) patch.series = draft.seriesId;
-    if (changed("bankAccountId") && draft.bankAccountId !== null)
-      patch.bankAccount = draft.bankAccountId;
-    if (changed("pricesIncludeVat") && draft.pricesIncludeVat !== null) {
-      patch.pricesIncludeVat = draft.pricesIncludeVat;
-    }
-    const variableSymbol = Str.trim(draft.variableSymbol);
-    const orderNumber = Str.trim(draft.orderNumber);
-    const note = Str.trim(draft.note);
-    if (changed("variableSymbol") && variableSymbol !== "") patch.variableSymbol = variableSymbol;
-    if (changed("orderNumber") && orderNumber !== "") patch.orderNumber = orderNumber;
-    if (changed("note") && note !== "") patch.note = note;
+    const number = numberOverrideForPatch(draft, original, role);
+    const changed: ChangedEditorField = (field) => draft[field] !== baseline[field];
+    const patch: Types.Mutable<DocumentPatch> = {
+      ...patchDocumentContent(draft, changed),
+      ...patchDocumentSettings(draft, changed, original.status === "draft"),
+      ...documentMetadata(draft, baseline),
+    };
     if (changed("paymentMethod")) patch.paymentMethod = draft.paymentMethod;
-    if (fxChanged && Str.toUpperCase(draft.currency) !== "CZK") {
-      patch.fx = draft.fxMode === "manual" ? (fx ?? null) : null;
-    }
-    if (numberChanged) patch.number = trimmedNumber;
+    const fxChange = fxChangeForPatch(draft, changed, fx);
+    if (fxChange !== undefined) patch.fx = fxChange;
+    if (number !== undefined) patch.number = number;
     if (changed("refreshParties") && draft.refreshParties) patch.refreshParties = true;
     return patch;
   },

@@ -3,7 +3,13 @@ import type { Html } from "@effect/ui/html";
  * View renderers for Workspace Settings (Screens 18–21) and Mobile More hub.
  * Split from settings.ts for readability; pure Effect UI HtmlBuilder views only.
  */
-import { CurrencyCode } from "@kvitbit/domain";
+import type { ApiKeyView, BrandingView, ConnectedAppView } from "@kvitbit/api-contract";
+import {
+  CurrencyCode,
+  type InvitationView,
+  type MemberView,
+  type NumberingSeriesView,
+} from "@kvitbit/domain";
 import { Format, I18n, Theme, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
@@ -45,12 +51,14 @@ import {
 } from "../../ui/styles";
 import { sCopy } from "./copy";
 import {
+  type BankAccount,
   CURRENCY_OPTIONS,
   czechAccountFromIban,
   DOCUMENT_KINDS,
   PAYMENT_METHODS,
   previewNumberingPattern,
   TAX_REGIMES,
+  type WorkspaceDetail,
 } from "./models";
 import { BrandingMiniPreview, ScopeMatrixEditor, ScopeSummaryBadges } from "./preview.etsx";
 import {
@@ -426,7 +434,241 @@ const viewTaxRegime = (model: Model, ctx: PageContext, _h: Html.H<Message>): Mar
 
 // --- Section 3: Bank Accounts -------------------------------------------------------------------
 
-const viewBankAccounts = (model: Model, ctx: PageContext, _h: Html.H<Message>): Markup<Message> => {
+const viewBankAccountTable = (
+  _h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  editable: boolean,
+  rows: ReadonlyArray<BankAccount>,
+): Markup<Message> => (
+  <Table
+    caption={t.t("settings.bankAccounts.title")}
+    rows={rows}
+    rowKey={(b) => b.id}
+    columns={[
+      {
+        header: t.t("settings.bankAccounts.label"),
+        cell: (b) => b.name ?? "—",
+      },
+      {
+        header: t.t("common.field.iban"),
+        cell: (b) => {
+          const cz = czechAccountFromIban(b.iban);
+          return (
+            <div class={ui.stack}>
+              <span class={ui.mono}>{b.iban}</span>
+              {cz !== null ? [<span class={cn(ui.small, ui.muted, ui.mono)}>{cz}</span>] : []}
+            </div>
+          );
+        },
+      },
+      {
+        header: t.t("common.field.bic"),
+        cell: (b) => <span class={ui.mono}>{b.bic ?? "—"}</span>,
+      },
+      {
+        header: t.t("common.field.currency"),
+        cell: (b) => (
+          <div class={ui.row}>
+            <Badge label={b.currency} tone={"outline"} />
+            {b.isDefault
+              ? [
+                  <Badge
+                    label={t.t("settings.bankAccounts.default", { currency: b.currency })}
+                    tone={"paid"}
+                  />,
+                ]
+              : []}
+          </div>
+        ),
+      },
+      {
+        header: "",
+        align: "end",
+        cell: (b) =>
+          editable ? (
+            <div class={ui.row}>
+              {!b.isDefault
+                ? [
+                    <Button
+                      label={t.t("settings.bankAccounts.makeDefault", {
+                        currency: b.currency,
+                      })}
+                      small={true}
+                      variant={"ghost"}
+                      onClick={Message.ClickedMakeBankDefault({ id: b.id })}
+                    />,
+                  ]
+                : []}
+              <Button
+                label={t.t("common.action.edit")}
+                small={true}
+                variant={"ghost"}
+                onClick={Message.ClickedEditBank({ id: b.id })}
+              />
+              <Button
+                label={t.t("common.action.remove")}
+                small={true}
+                variant={"danger"}
+                onClick={Message.ClickedAskRemoveBank({ id: b.id })}
+              />
+            </div>
+          ) : (
+            ""
+          ),
+      },
+    ]}
+  />
+);
+
+const viewBankAccountList = (
+  model: Model,
+  h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  editable: boolean,
+  rows: ReadonlyArray<BankAccount>,
+): Markup<Message> => (
+  <Card>
+    <CardTitle title={t.t("settings.bankAccounts.title")} />
+    {model.bankAccounts._tag === "Loading"
+      ? [<Skeleton width={"100%"} height={"48px"} />, <Skeleton width={"100%"} height={"48px"} />]
+      : rows.length === 0
+        ? [<EmptyState title={t.t("settings.bankAccounts.empty")} />]
+        : [viewBankAccountTable(h, t, editable, rows)]}
+  </Card>
+);
+
+const viewBankAccountForm = (
+  ctx: PageContext,
+  _h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  editable: boolean,
+  f: Model["bankForm"],
+): ReadonlyArray<Markup<Message>> =>
+  editable
+    ? [
+        <Card>
+          <CardTitle
+            title={sCopy(ctx.locale, f.editingId === null ? "bank.new" : "bank.edit")}
+            actions={
+              f.editingId !== null
+                ? [
+                    <Button
+                      label={t.t("common.action.cancel")}
+                      small={true}
+                      variant={"ghost"}
+                      onClick={Message.ClickedResetBankForm()}
+                    />,
+                  ]
+                : []
+            }
+          />
+          <div data-slot={"form-grid"} class={ui.formGridAuto}>
+            <TextField
+              id={"kb-bank-name"}
+              label={t.t("settings.bankAccounts.label")}
+              value={f.name}
+              onInput={(value) => Message.ChangedBankField({ field: "name", value })}
+            />
+            <TextField
+              id={"kb-bank-iban"}
+              label={t.t("common.field.iban")}
+              placeholder={sCopy(ctx.locale, "bank.ibanPlaceholder")}
+              value={f.iban}
+              mono={true}
+              required={true}
+              onInput={(value) => Message.ChangedBankField({ field: "iban", value })}
+            />
+            <TextField
+              id={"kb-bank-bic"}
+              label={t.t("common.field.bic")}
+              placeholder={sCopy(ctx.locale, "bank.bicPlaceholder")}
+              value={f.bic}
+              mono={true}
+              onInput={(value) => Message.ChangedBankField({ field: "bic", value })}
+            />
+            <SelectField
+              id={"kb-bank-currency"}
+              label={sCopy(ctx.locale, "bank.currency")}
+              value={f.currency}
+              options={Arr.map(CURRENCY_OPTIONS, (c) => ({ value: c, label: c }))}
+              onChange={(value) =>
+                Message.ChangedBankCurrency({ currency: CurrencyCode.make(value) })
+              }
+            />
+          </div>
+          <Checkbox
+            id={"kb-bank-default"}
+            label={sCopy(ctx.locale, "bank.defaultFor", { currency: f.currency })}
+            checked={f.isDefault}
+            onToggle={(checked) => Message.ToggledBankDefault({ checked })}
+          />
+          <div class={ui.row}>
+            <Button
+              label={
+                f.editingId === null
+                  ? t.t("settings.bankAccounts.add")
+                  : t.t("common.action.saveChanges")
+              }
+              variant={"primary"}
+              busy={f.saving}
+              onClick={Message.ClickedSaveBank()}
+            />
+          </div>
+        </Card>,
+      ]
+    : [];
+
+const viewBankAccountRemoval = (
+  ctx: PageContext,
+  _h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  f: Model["bankForm"],
+  removing: BankAccount | undefined,
+  rows: ReadonlyArray<BankAccount>,
+): ReadonlyArray<Markup<Message>> =>
+  removing !== undefined
+    ? [
+        <Dialog
+          id={"kb-remove-bank-dialog"}
+          title={t.t("settings.bankAccounts.removeTitle")}
+          alert={true}
+          body={[
+            <p>
+              {sCopy(ctx.locale, "bank.removeConfirm", {
+                label: removing.name ?? removing.iban,
+              })}
+            </p>,
+            <SelectField
+              id={"kb-bank-replacement"}
+              label={t.t("settings.bankAccounts.replacement")}
+              value={f.replacementId}
+              options={[
+                { value: "", label: sCopy(ctx.locale, "bank.removeNoReplacement") },
+                ...Arr.map(
+                  Arr.filter(rows, (b) => b.id !== removing.id && b.currency === removing.currency),
+                  (b) => ({ value: b.id, label: `${b.name ?? b.iban} (${b.currency})` }),
+                ),
+              ]}
+              onChange={(value) => Message.ChangedBankReplacement({ value })}
+            />,
+          ]}
+          actions={[
+            <Button
+              label={t.t("common.action.cancel")}
+              onClick={Message.ClickedCancelRemoveBank()}
+            />,
+            <Button
+              label={t.t("common.action.remove")}
+              variant={"danger"}
+              onClick={Message.ClickedConfirmRemoveBank()}
+            />,
+          ]}
+          onClose={Message.ClickedCancelRemoveBank()}
+        />,
+      ]
+    : [];
+
+const viewBankAccounts = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
   const t = translator(ctx.locale);
   const editable = canEditSettings(ctx);
   const rows = Remote.dataOf(model.bankAccounts) ?? [];
@@ -438,225 +680,217 @@ const viewBankAccounts = (model: Model, ctx: PageContext, _h: Html.H<Message>): 
 
   return (
     <div class={ui.stack}>
-      <Card>
-        <CardTitle title={t.t("settings.bankAccounts.title")} />
-        {model.bankAccounts._tag === "Loading"
-          ? [<Skeleton width="100%" height="48px" />, <Skeleton width="100%" height="48px" />]
-          : rows.length === 0
-            ? [<EmptyState title={t.t("settings.bankAccounts.empty")} />]
-            : [
-                <Table
-                  caption={t.t("settings.bankAccounts.title")}
-                  rows={rows}
-                  rowKey={(b) => b.id}
-                  columns={[
-                    {
-                      header: t.t("settings.bankAccounts.label"),
-                      cell: (b) => b.name ?? "—",
-                    },
-                    {
-                      header: t.t("common.field.iban"),
-                      cell: (b) => {
-                        const cz = czechAccountFromIban(b.iban);
-                        return (
-                          <div class={ui.stack}>
-                            <span class={ui.mono}>{b.iban}</span>
-                            {cz !== null
-                              ? [<span class={cn(ui.small, ui.muted, ui.mono)}>{cz}</span>]
-                              : []}
-                          </div>
-                        );
-                      },
-                    },
-                    {
-                      header: t.t("common.field.bic"),
-                      cell: (b) => (
-                        <span class={ui.mono}>
-                          {Option.getOrElse(Option.fromNullishOr(b.bic), () => "—")}
-                        </span>
-                      ),
-                    },
-                    {
-                      header: t.t("common.field.currency"),
-                      cell: (b) => (
-                        <div class={ui.row}>
-                          <Badge label={b.currency} tone="outline" />
-                          {b.isDefault
-                            ? [
-                                <Badge
-                                  label={t.t("settings.bankAccounts.default", {
-                                    currency: b.currency,
-                                  })}
-                                  tone="paid"
-                                />,
-                              ]
-                            : []}
-                        </div>
-                      ),
-                    },
-                    {
-                      header: "",
-                      align: "end",
-                      cell: (b) =>
-                        editable ? (
-                          <div class={ui.row}>
-                            {!b.isDefault
-                              ? [
-                                  <Button
-                                    label={t.t("settings.bankAccounts.makeDefault", {
-                                      currency: b.currency,
-                                    })}
-                                    small={true}
-                                    variant="ghost"
-                                    onClick={Message.ClickedMakeBankDefault({ id: b.id })}
-                                  />,
-                                ]
-                              : []}
-                            <Button
-                              label={t.t("common.action.edit")}
-                              small={true}
-                              variant="ghost"
-                              onClick={Message.ClickedEditBank({ id: b.id })}
-                            />
-                            <Button
-                              label={t.t("common.action.remove")}
-                              small={true}
-                              variant="danger"
-                              onClick={Message.ClickedAskRemoveBank({ id: b.id })}
-                            />
-                          </div>
-                        ) : (
-                          ""
-                        ),
-                    },
-                  ]}
-                />,
-              ]}
-      </Card>
-      {editable
-        ? [
-            <Card>
-              <CardTitle
-                title={sCopy(ctx.locale, f.editingId === null ? "bank.new" : "bank.edit")}
-                actions={
-                  f.editingId !== null
-                    ? [
-                        <Button
-                          label={t.t("common.action.cancel")}
-                          small={true}
-                          variant="ghost"
-                          onClick={Message.ClickedResetBankForm()}
-                        />,
-                      ]
-                    : []
-                }
-              />
-              <div data-slot="form-grid" class={ui.formGridAuto}>
-                <TextField
-                  id="kb-bank-name"
-                  label={t.t("settings.bankAccounts.label")}
-                  value={f.name}
-                  onInput={(value) => Message.ChangedBankField({ field: "name", value })}
-                />
-                <TextField
-                  id="kb-bank-iban"
-                  label={t.t("common.field.iban")}
-                  placeholder={sCopy(ctx.locale, "bank.ibanPlaceholder")}
-                  value={f.iban}
-                  mono={true}
-                  required={true}
-                  onInput={(value) => Message.ChangedBankField({ field: "iban", value })}
-                />
-                <TextField
-                  id="kb-bank-bic"
-                  label={t.t("common.field.bic")}
-                  placeholder={sCopy(ctx.locale, "bank.bicPlaceholder")}
-                  value={f.bic}
-                  mono={true}
-                  onInput={(value) => Message.ChangedBankField({ field: "bic", value })}
-                />
-                <SelectField
-                  id="kb-bank-currency"
-                  label={sCopy(ctx.locale, "bank.currency")}
-                  value={f.currency}
-                  options={Arr.map(CURRENCY_OPTIONS, (c) => ({ value: c, label: c }))}
-                  onChange={(value) =>
-                    Message.ChangedBankCurrency({ currency: CurrencyCode.make(value) })
-                  }
-                />
-              </div>
-              <Checkbox
-                id="kb-bank-default"
-                label={sCopy(ctx.locale, "bank.defaultFor", { currency: f.currency })}
-                checked={f.isDefault}
-                onToggle={(checked) => Message.ToggledBankDefault({ checked })}
-              />
-              <div class={ui.row}>
-                <Button
-                  label={
-                    f.editingId === null
-                      ? t.t("settings.bankAccounts.add")
-                      : t.t("common.action.saveChanges")
-                  }
-                  variant="primary"
-                  busy={f.saving}
-                  onClick={Message.ClickedSaveBank()}
-                />
-              </div>
-            </Card>,
-          ]
-        : []}
-      {removing !== undefined
-        ? [
-            <Dialog
-              id="kb-remove-bank-dialog"
-              title={t.t("settings.bankAccounts.removeTitle")}
-              alert={true}
-              body={[
-                <p>
-                  {sCopy(ctx.locale, "bank.removeConfirm", {
-                    label: removing.name ?? removing.iban,
-                  })}
-                </p>,
-                <SelectField
-                  id="kb-bank-replacement"
-                  label={t.t("settings.bankAccounts.replacement")}
-                  value={f.replacementId}
-                  options={[
-                    { value: "", label: sCopy(ctx.locale, "bank.removeNoReplacement") },
-                    ...Arr.map(
-                      Arr.filter(
-                        rows,
-                        (b) => b.id !== removing.id && b.currency === removing.currency,
-                      ),
-                      (b) => ({ value: b.id, label: `${b.name ?? b.iban} (${b.currency})` }),
-                    ),
-                  ]}
-                  onChange={(value) => Message.ChangedBankReplacement({ value })}
-                />,
-              ]}
-              actions={[
-                <Button
-                  label={t.t("common.action.cancel")}
-                  onClick={Message.ClickedCancelRemoveBank()}
-                />,
-                <Button
-                  label={t.t("common.action.remove")}
-                  variant="danger"
-                  onClick={Message.ClickedConfirmRemoveBank()}
-                />,
-              ]}
-              onClose={Message.ClickedCancelRemoveBank()}
-            />,
-          ]
-        : []}
+      {viewBankAccountList(model, h, t, editable, rows)}
+      {viewBankAccountForm(ctx, h, t, editable, f)}
+      {viewBankAccountRemoval(ctx, h, t, f, removing, rows)}
     </div>
   );
 };
 
 // --- Section 4: Branding & PDF Preview ----------------------------------------------------------
 
-const viewBranding = (model: Model, ctx: PageContext, _h: Html.H<Message>): Markup<Message> => {
+const viewBrandingTemplate = (
+  ctx: PageContext,
+  _h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  editable: boolean,
+  f: Model["brandingForm"],
+): Markup<Message> => (
+  <Card>
+    <CardTitle
+      title={sCopy(ctx.locale, "branding.templateSection")}
+      actions={[
+        ...(editable
+          ? [
+              <Button
+                label={t.t("common.action.saveChanges")}
+                variant={"primary"}
+                busy={f.saving}
+                onClick={Message.ClickedSaveBranding()}
+              />,
+            ]
+          : []),
+      ]}
+    />
+    <div class={"grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3"}>
+      {Arr.map(["classic", "modern_minimal"] as const, (tpl) => (
+        <button
+          type={"button"}
+          class={selectableCardVariants({ layout: "column", selected: f.pdfTemplate === tpl })}
+          aria-pressed={String(f.pdfTemplate === tpl)}
+          data-template-option={tpl}
+          onClick={editable ? Message.SelectedPdfTemplate({ template: tpl }) : undefined}
+          disabled={!editable}
+        >
+          <strong>{t.translate(I18n.enumText({ name: "pdfTemplate", value: tpl }))}</strong>
+          <span class={cn(ui.small, ui.muted)}>
+            {sCopy(ctx.locale, tpl === "classic" ? "branding.classicDesc" : "branding.modernDesc")}
+          </span>
+        </button>
+      ))}
+    </div>
+    <div data-slot={"form-grid"} class={ui.formGridAuto}>
+      <TextField
+        id={"kb-branding-accent"}
+        label={t.t("settings.branding.accent")}
+        value={f.accentColor}
+        mono={true}
+        disabled={!editable}
+        onInput={(value) => Message.ChangedAccentColor({ value })}
+      />
+      <SelectField
+        id={"kb-branding-theme"}
+        label={t.t("settings.branding.workspaceTheme")}
+        hint={t.t("settings.branding.workspaceThemeHint")}
+        value={f.themeChoice}
+        disabled={!editable}
+        options={[
+          { value: "", label: sCopy(ctx.locale, "branding.themeNone") },
+          ...Arr.map(Theme.PRESET_IDS, (id) => ({
+            value: id,
+            label: t.translate(Theme.presetNameText(id)),
+          })),
+          { value: "seed", label: sCopy(ctx.locale, "branding.themeCustomSeed") },
+        ]}
+        onChange={(choice) => Message.SelectedWorkspaceTheme({ choice })}
+      />
+    </div>
+    {f.themeChoice === "seed"
+      ? [
+          <TextField
+            id={"kb-branding-seed"}
+            label={sCopy(ctx.locale, "branding.themeCustomSeed")}
+            value={f.themeSeed}
+            mono={true}
+            disabled={!editable}
+            onInput={(value) => Message.ChangedWorkspaceThemeSeed({ value })}
+          />,
+        ]
+      : []}
+    <TextArea
+      id={"kb-branding-footer"}
+      label={t.t("settings.branding.footer")}
+      value={f.footerText}
+      disabled={!editable}
+      onInput={(value) => Message.ChangedFooterText({ value })}
+    />
+  </Card>
+);
+
+const viewBrandingImages = (
+  ctx: PageContext,
+  _h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  editable: boolean,
+  brandingData: BrandingView | undefined,
+  ws: WorkspaceDetail | undefined,
+): Markup<Message> => (
+  <Card>
+    <CardTitle title={sCopy(ctx.locale, "branding.images")} />
+    <p class={cn(ui.small, ui.muted)}>{t.t("settings.branding.uploadHint")}</p>
+    {Arr.map(["logo", "stamp"] as const, (kind) => {
+      const hasImg = (brandingData?.[kind] ?? ws?.branding[kind] ?? null) !== null;
+      return (
+        <div
+          class={
+            "flex flex-wrap items-center justify-between gap-3 rounded-panel border border-dashed border-outline-variant bg-surface-container-low p-3"
+          }
+        >
+          <div class={ui.stack}>
+            <strong>{t.t(`settings.branding.${kind}`)}</strong>
+            <span class={cn(ui.small, ui.muted)}>
+              {hasImg
+                ? sCopy(
+                    ctx.locale,
+                    kind === "logo" ? "branding.logoUploaded" : "branding.stampUploaded",
+                  )
+                : sCopy(ctx.locale, "branding.noImage")}
+            </span>
+          </div>
+          <div class={ui.row}>
+            {editable
+              ? [
+                  <label class={buttonVariants({ size: "small" })}>
+                    {t.t("common.action.upload")}
+                    <input
+                      use={(builder) =>
+                        builder.attr("type", "file").attr("accept", "image/png,image/jpeg")
+                      }
+                      class={"sr-only"}
+                      onChange={({ files }) =>
+                        files[0] === undefined
+                          ? undefined
+                          : Message.SelectedBrandingImage({ kind, file: files[0] })
+                      }
+                    />
+                  </label>,
+                ]
+              : []}
+            {editable && hasImg
+              ? [
+                  <Button
+                    label={t.t("common.action.remove")}
+                    small={true}
+                    variant={"danger"}
+                    onClick={Message.ClickedRemoveBrandingImage({ kind })}
+                  />,
+                ]
+              : []}
+          </div>
+        </div>
+      );
+    })}
+  </Card>
+);
+
+const viewBrandingPreview = (
+  model: Model,
+  ctx: PageContext,
+  _h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  f: Model["brandingForm"],
+  brandingData: BrandingView | undefined,
+  ws: WorkspaceDetail | undefined,
+): Markup<Message> => (
+  <Card>
+    <CardTitle
+      title={t.t("settings.branding.pdfPreview")}
+      actions={[
+        <Segmented
+          label={sCopy(ctx.locale, "branding.previewLang")}
+          selected={f.previewLocale}
+          items={[
+            { id: "cs", label: "CS" },
+            { id: "en", label: "EN" },
+          ]}
+          onSelect={(id) => Message.SelectedPreviewLocale({ locale: id === "en" ? "en" : "cs" })}
+        />,
+      ]}
+    />
+    <BrandingMiniPreview
+      template={f.pdfTemplate}
+      accentColor={Theme.isHex(Str.trim(f.accentColor)) ? Str.trim(f.accentColor) : "#111111"}
+      companyName={model.entityForm.name || ws?.issuingEntity.name || ""}
+      ico={model.entityForm.ico || ws?.issuingEntity.ico || ""}
+      dic={model.entityForm.dic || ws?.issuingEntity.dic || ""}
+      registerEntry={model.entityForm.registerEntry || ws?.issuingEntity.registerEntry || ""}
+      footerText={f.footerText}
+      hasLogo={(brandingData?.logo ?? ws?.branding.logo ?? null) !== null}
+      hasStamp={(brandingData?.stamp ?? ws?.branding.stamp ?? null) !== null}
+      previewLocale={f.previewLocale}
+    />
+    <div class={ui.row}>
+      <Button
+        label={sCopy(ctx.locale, "branding.previewPdf")}
+        small={true}
+        busy={f.previewingPdf}
+        onClick={Message.ClickedPreviewPdf()}
+      />
+    </div>
+  </Card>
+);
+
+const viewBranding = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
   const t = translator(ctx.locale);
   const editable = canEditSettings(ctx);
   const f = model.brandingForm;
@@ -664,191 +898,95 @@ const viewBranding = (model: Model, ctx: PageContext, _h: Html.H<Message>): Mark
   const ws = Remote.dataOf(model.workspace);
 
   return (
-    <div class="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(300px,420px)]">
+    <div
+      class={"grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(300px,420px)]"}
+    >
       <div class={ui.stack}>
-        <Card>
-          <CardTitle
-            title={sCopy(ctx.locale, "branding.templateSection")}
-            actions={[
-              ...(editable
-                ? [
-                    <Button
-                      label={t.t("common.action.saveChanges")}
-                      variant="primary"
-                      busy={f.saving}
-                      onClick={Message.ClickedSaveBranding()}
-                    />,
-                  ]
-                : []),
-            ]}
-          />
-          <div class="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
-            {Arr.map(["classic", "modern_minimal"] as const, (tpl) => (
-              <button
-                type="button"
-                class={selectableCardVariants({
-                  layout: "column",
-                  selected: f.pdfTemplate === tpl,
-                })}
-                aria-pressed={String(f.pdfTemplate === tpl)}
-                data-template-option={tpl}
-                onClick={editable ? Message.SelectedPdfTemplate({ template: tpl }) : undefined}
-                disabled={!editable}
-              >
-                <strong>{t.translate(I18n.enumText({ name: "pdfTemplate", value: tpl }))}</strong>
-                <span class={cn(ui.small, ui.muted)}>
-                  {sCopy(
-                    ctx.locale,
-                    tpl === "classic" ? "branding.classicDesc" : "branding.modernDesc",
-                  )}
-                </span>
-              </button>
-            ))}
-          </div>
-          <div data-slot="form-grid" class={ui.formGridAuto}>
-            <TextField
-              id="kb-branding-accent"
-              label={t.t("settings.branding.accent")}
-              value={f.accentColor}
-              mono={true}
-              disabled={!editable}
-              onInput={(value) => Message.ChangedAccentColor({ value })}
-            />
-            <SelectField
-              id="kb-branding-theme"
-              label={t.t("settings.branding.workspaceTheme")}
-              hint={t.t("settings.branding.workspaceThemeHint")}
-              value={f.themeChoice}
-              disabled={!editable}
-              options={[
-                { value: "", label: sCopy(ctx.locale, "branding.themeNone") },
-                ...Arr.map(Theme.PRESET_IDS, (id) => ({
-                  value: id,
-                  label: t.translate(Theme.presetNameText(id)),
-                })),
-                { value: "seed", label: sCopy(ctx.locale, "branding.themeCustomSeed") },
-              ]}
-              onChange={(choice) => Message.SelectedWorkspaceTheme({ choice })}
-            />
-          </div>
-          {f.themeChoice === "seed"
-            ? [
-                <TextField
-                  id="kb-branding-seed"
-                  label={sCopy(ctx.locale, "branding.themeCustomSeed")}
-                  value={f.themeSeed}
-                  mono={true}
-                  disabled={!editable}
-                  onInput={(value) => Message.ChangedWorkspaceThemeSeed({ value })}
-                />,
-              ]
-            : []}
-          <TextArea
-            id="kb-branding-footer"
-            label={t.t("settings.branding.footer")}
-            value={f.footerText}
-            disabled={!editable}
-            onInput={(value) => Message.ChangedFooterText({ value })}
-          />
-        </Card>
-        <Card>
-          <CardTitle title={sCopy(ctx.locale, "branding.images")} />
-          <p class={cn(ui.small, ui.muted)}>{t.t("settings.branding.uploadHint")}</p>
-          {Arr.map(["logo", "stamp"] as const, (kind) => {
-            const hasImg = (brandingData?.[kind] ?? ws?.branding[kind] ?? null) !== null;
-            return (
-              <div class="flex flex-wrap items-center justify-between gap-3 rounded-panel border border-dashed border-outline-variant bg-surface-container-low p-3">
-                <div class={ui.stack}>
-                  <strong>{t.t(`settings.branding.${kind}`)}</strong>
-                  <span class={cn(ui.small, ui.muted)}>
-                    {hasImg
-                      ? sCopy(
-                          ctx.locale,
-                          kind === "logo" ? "branding.logoUploaded" : "branding.stampUploaded",
-                        )
-                      : sCopy(ctx.locale, "branding.noImage")}
-                  </span>
-                </div>
-                <div class={ui.row}>
-                  {editable
-                    ? [
-                        <label class={buttonVariants({ size: "small" })}>
-                          {t.t("common.action.upload")}
-                          <input
-                            use={(builder) =>
-                              builder.attr("type", "file").attr("accept", "image/png,image/jpeg")
-                            }
-                            class="sr-only"
-                            onChange={({ files }) =>
-                              files[0] === undefined
-                                ? undefined
-                                : Message.SelectedBrandingImage({ kind, file: files[0] })
-                            }
-                          />
-                        </label>,
-                      ]
-                    : []}
-                  {editable && hasImg
-                    ? [
-                        <Button
-                          label={t.t("common.action.remove")}
-                          small={true}
-                          variant="danger"
-                          onClick={Message.ClickedRemoveBrandingImage({ kind })}
-                        />,
-                      ]
-                    : []}
-                </div>
-              </div>
-            );
-          })}
-        </Card>
+        {viewBrandingTemplate(ctx, h, t, editable, f)}
+        {viewBrandingImages(ctx, h, t, editable, brandingData, ws)}
       </div>
-      <Card>
-        <CardTitle
-          title={t.t("settings.branding.pdfPreview")}
-          actions={[
-            <Segmented
-              label={sCopy(ctx.locale, "branding.previewLang")}
-              selected={f.previewLocale}
-              items={[
-                { id: "cs", label: "CS" },
-                { id: "en", label: "EN" },
-              ]}
-              onSelect={(id) =>
-                Message.SelectedPreviewLocale({ locale: id === "en" ? "en" : "cs" })
-              }
-            />,
-          ]}
-        />
-        <BrandingMiniPreview
-          template={f.pdfTemplate}
-          accentColor={Theme.isHex(Str.trim(f.accentColor)) ? Str.trim(f.accentColor) : "#111111"}
-          companyName={model.entityForm.name || ws?.issuingEntity.name || ""}
-          ico={model.entityForm.ico || ws?.issuingEntity.ico || ""}
-          dic={model.entityForm.dic || ws?.issuingEntity.dic || ""}
-          registerEntry={model.entityForm.registerEntry || ws?.issuingEntity.registerEntry || ""}
-          footerText={f.footerText}
-          hasLogo={(brandingData?.logo ?? ws?.branding.logo ?? null) !== null}
-          hasStamp={(brandingData?.stamp ?? ws?.branding.stamp ?? null) !== null}
-          previewLocale={f.previewLocale}
-        />
-        <div class={ui.row}>
-          <Button
-            label={sCopy(ctx.locale, "branding.previewPdf")}
-            small={true}
-            busy={f.previewingPdf}
-            onClick={Message.ClickedPreviewPdf()}
-          />
-        </div>
-      </Card>
+      {viewBrandingPreview(model, ctx, h, t, f, brandingData, ws)}
     </div>
   );
 };
 
 // --- Section 5: Numbering Series ----------------------------------------------------------------
 
-const viewNumbering = (model: Model, ctx: PageContext, _h: Html.H<Message>): Markup<Message> => {
+const viewNumberingList = (
+  model: Model,
+  ctx: PageContext,
+  _h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  editable: boolean,
+  rows: ReadonlyArray<NumberingSeriesView>,
+): Markup<Message> => (
+  <Card>
+    <CardTitle title={t.t("settings.numbering.title")} />
+    {model.series._tag === "Loading"
+      ? [<Skeleton width={"100%"} height={"48px"} />, <Skeleton width={"100%"} height={"48px"} />]
+      : [
+          <Table
+            caption={t.t("settings.numbering.title")}
+            rows={rows}
+            rowKey={(s) => s.id}
+            columns={[
+              {
+                header: sCopy(ctx.locale, "numbering.kind"),
+                cell: (s) => t.translate(I18n.enumText({ name: "documentKind", value: s.kind })),
+              },
+              {
+                header: sCopy(ctx.locale, "numbering.name"),
+                cell: (s) => (
+                  <div class={ui.row}>
+                    <span>{s.name}</span>
+                    {s.isDefault
+                      ? [<Badge label={t.t("settings.numbering.default")} tone={"paid"} />]
+                      : []}
+                  </div>
+                ),
+              },
+              {
+                header: t.t("settings.numbering.pattern"),
+                cell: (s) => <span class={ui.mono}>{s.pattern}</span>,
+              },
+              {
+                header: sCopy(ctx.locale, "numbering.nextCounter"),
+                cell: (s) => <span class={ui.mono}>{s.nextNumber}</span>,
+              },
+              {
+                header: "",
+                align: "end",
+                cell: (s) =>
+                  editable ? (
+                    <div class={ui.row}>
+                      {!s.isDefault
+                        ? [
+                            <Button
+                              label={t.t("settings.numbering.makeDefault")}
+                              small={true}
+                              variant={"ghost"}
+                              onClick={Message.ClickedMakeSeriesDefault({ id: s.id })}
+                            />,
+                          ]
+                        : []}
+                      <Button
+                        label={t.t("common.action.edit")}
+                        small={true}
+                        variant={"ghost"}
+                        onClick={Message.ClickedEditSeries({ id: s.id })}
+                      />
+                    </div>
+                  ) : (
+                    ""
+                  ),
+              },
+            ]}
+          />,
+        ]}
+  </Card>
+);
+
+const viewNumbering = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
   const t = translator(ctx.locale);
   const editable = canEditSettings(ctx);
   const rows = Remote.dataOf(model.series) ?? [];
@@ -865,71 +1003,7 @@ const viewNumbering = (model: Model, ctx: PageContext, _h: Html.H<Message>): Mar
 
   return (
     <div class={ui.stack}>
-      <Card>
-        <CardTitle title={t.t("settings.numbering.title")} />
-        {model.series._tag === "Loading"
-          ? [<Skeleton width="100%" height="48px" />, <Skeleton width="100%" height="48px" />]
-          : [
-              <Table
-                caption={t.t("settings.numbering.title")}
-                rows={rows}
-                rowKey={(s) => s.id}
-                columns={[
-                  {
-                    header: sCopy(ctx.locale, "numbering.kind"),
-                    cell: (s) =>
-                      t.translate(I18n.enumText({ name: "documentKind", value: s.kind })),
-                  },
-                  {
-                    header: sCopy(ctx.locale, "numbering.name"),
-                    cell: (s) => (
-                      <div class={ui.row}>
-                        <span>{s.name}</span>
-                        {s.isDefault
-                          ? [<Badge label={t.t("settings.numbering.default")} tone="paid" />]
-                          : []}
-                      </div>
-                    ),
-                  },
-                  {
-                    header: t.t("settings.numbering.pattern"),
-                    cell: (s) => <span class={ui.mono}>{s.pattern}</span>,
-                  },
-                  {
-                    header: sCopy(ctx.locale, "numbering.nextCounter"),
-                    cell: (s) => <span class={ui.mono}>{s.nextNumber}</span>,
-                  },
-                  {
-                    header: "",
-                    align: "end",
-                    cell: (s) =>
-                      editable ? (
-                        <div class={ui.row}>
-                          {!s.isDefault
-                            ? [
-                                <Button
-                                  label={t.t("settings.numbering.makeDefault")}
-                                  small={true}
-                                  variant="ghost"
-                                  onClick={Message.ClickedMakeSeriesDefault({ id: s.id })}
-                                />,
-                              ]
-                            : []}
-                          <Button
-                            label={t.t("common.action.edit")}
-                            small={true}
-                            variant="ghost"
-                            onClick={Message.ClickedEditSeries({ id: s.id })}
-                          />
-                        </div>
-                      ) : (
-                        ""
-                      ),
-                  },
-                ]}
-              />,
-            ]}
-      </Card>
+      {viewNumberingList(model, ctx, h, t, editable, rows)}
       {editable
         ? [
             <Card>
@@ -941,16 +1015,16 @@ const viewNumbering = (model: Model, ctx: PageContext, _h: Html.H<Message>): Mar
                         <Button
                           label={t.t("common.action.cancel")}
                           small={true}
-                          variant="ghost"
+                          variant={"ghost"}
                           onClick={Message.ClickedResetSeriesForm()}
                         />,
                       ]
                     : []
                 }
               />
-              <div data-slot="form-grid" class={ui.formGridAuto}>
+              <div data-slot={"form-grid"} class={ui.formGridAuto}>
                 <SelectField
-                  id="kb-series-kind"
+                  id={"kb-series-kind"}
                   label={sCopy(ctx.locale, "numbering.kind")}
                   value={f.kind}
                   disabled={f.editingId !== null}
@@ -958,14 +1032,14 @@ const viewNumbering = (model: Model, ctx: PageContext, _h: Html.H<Message>): Mar
                   onChange={(value) => Message.ChangedSeriesKind({ kind: value })}
                 />
                 <TextField
-                  id="kb-series-name"
+                  id={"kb-series-name"}
                   label={sCopy(ctx.locale, "numbering.name")}
                   value={f.name}
                   required={true}
                   onInput={(value) => Message.ChangedSeriesField({ field: "name", value })}
                 />
                 <TextField
-                  id="kb-series-pattern"
+                  id={"kb-series-pattern"}
                   label={t.t("settings.numbering.pattern")}
                   hint={t.t("settings.numbering.patternHint")}
                   error={preview.tooLong ? sCopy(ctx.locale, "numbering.tooLong") : undefined}
@@ -975,27 +1049,30 @@ const viewNumbering = (model: Model, ctx: PageContext, _h: Html.H<Message>): Mar
                   onInput={(value) => Message.ChangedSeriesField({ field: "pattern", value })}
                 />
                 <TextField
-                  id="kb-series-next"
+                  id={"kb-series-next"}
                   label={sCopy(ctx.locale, "numbering.nextCounter")}
-                  type="number"
+                  type={"number"}
                   mono={true}
                   value={f.nextNumber}
                   onInput={(value) => Message.ChangedSeriesField({ field: "nextNumber", value })}
                 />
               </div>
-              <div class="flex flex-wrap items-center gap-1.5">
+              <div class={"flex flex-wrap items-center gap-1.5"}>
                 {[
                   <span class={cn(ui.small, ui.muted)}>
                     {`${sCopy(ctx.locale, "numbering.insertToken")}:`}
                   </span>,
-                  ...Arr.map(["YYYY", "YY", "MM", "NNNN"] as const, (token) => (
-                    <Button
-                      label={token}
-                      small={true}
-                      variant="ghost"
-                      onClick={Message.ClickedInsertToken({ token })}
-                    />
-                  )),
+                  ...Arr.map(
+                    ["YYYY", "YY", "MM", "NNNN"] as const,
+                    (token): Markup<Message> => (
+                      <Button
+                        label={token}
+                        small={true}
+                        variant={"ghost"}
+                        onClick={Message.ClickedInsertToken({ token })}
+                      />
+                    ),
+                  ),
                 ]}
               </div>
               <div class={bannerVariants({ tone: "info" })}>
@@ -1008,7 +1085,7 @@ const viewNumbering = (model: Model, ctx: PageContext, _h: Html.H<Message>): Mar
                 </span>
               </div>
               <Checkbox
-                id="kb-series-default"
+                id={"kb-series-default"}
                 label={t.t("settings.numbering.makeDefault")}
                 checked={f.isDefault}
                 onToggle={(checked) => Message.ToggledSeriesDefault({ checked })}
@@ -1020,7 +1097,7 @@ const viewNumbering = (model: Model, ctx: PageContext, _h: Html.H<Message>): Mar
                       ? t.t("settings.numbering.add")
                       : t.t("common.action.saveChanges")
                   }
-                  variant="primary"
+                  variant={"primary"}
                   disabled={!preview.valid}
                   busy={f.saving}
                   onClick={Message.ClickedSaveSeries()}
@@ -1239,7 +1316,272 @@ const viewReminders = (model: Model, ctx: PageContext, _h: Html.H<Message>): Mar
 
 // --- Section 8: Team & Invitations --------------------------------------------------------------
 
-const viewTeam = (model: Model, ctx: PageContext, _h: Html.H<Message>): Markup<Message> => {
+const viewTeamMembers = (
+  model: Model,
+  ctx: PageContext,
+  _h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  editable: boolean,
+  members: ReadonlyArray<MemberView>,
+  currentUserId: string | null,
+  isOwner: boolean,
+  roleOptions: ReadonlyArray<{
+    readonly value: "admin" | "member" | "accountant";
+    readonly label: string;
+  }>,
+): Markup<Message> => (
+  <Card>
+    <CardTitle
+      title={t.t("settings.team.members")}
+      actions={[
+        <Button
+          label={t.t("settings.team.leave")}
+          small={true}
+          variant={"ghost"}
+          disabled={isOwner}
+          onClick={Message.ClickedAskLeave()}
+        />,
+      ]}
+    />
+    {isOwner ? [<p class={cn(ui.small, ui.muted)}>{t.t("settings.team.lastOwner")}</p>] : []}
+    {model.members._tag === "Loading"
+      ? [<Skeleton width={"100%"} height={"48px"} />, <Skeleton width={"100%"} height={"48px"} />]
+      : [
+          <Table
+            caption={t.t("settings.team.members")}
+            rows={members}
+            rowKey={(m) => m.userId}
+            columns={[
+              {
+                header: t.t("common.field.name"),
+                cell: (m) => (
+                  <div class={ui.row}>
+                    <span>{m.name}</span>
+                    {m.userId === currentUserId
+                      ? [<Badge label={t.t("settings.team.you")} tone={"outline"} />]
+                      : []}
+                  </div>
+                ),
+              },
+              {
+                header: t.t("common.field.email"),
+                cell: (m) => m.email,
+              },
+              {
+                header: t.t("common.field.role"),
+                cell: (m) =>
+                  editable && m.role !== "owner" && m.userId !== currentUserId ? (
+                    <SelectField
+                      id={`kb-role-${m.userId}`}
+                      label={t.t("settings.team.changeRole")}
+                      value={m.role}
+                      options={roleOptions}
+                      onChange={(value) =>
+                        Message.ChangedMemberRole({
+                          userId: m.userId,
+                          role: value,
+                        })
+                      }
+                    />
+                  ) : (
+                    <Badge
+                      label={t.translate(I18n.enumText({ name: "role", value: m.role }))}
+                      tone={m.role === "owner" ? "paid" : "outline"}
+                    />
+                  ),
+              },
+              {
+                header: sCopy(ctx.locale, "team.joined"),
+                cell: (m) => <span class={ui.mono}>{Str.slice(0, 10)(m.joinedAt)}</span>,
+              },
+              {
+                header: "",
+                align: "end",
+                cell: (m) =>
+                  editable && m.role !== "owner" && m.userId !== currentUserId ? (
+                    <Button
+                      label={t.t("common.action.remove")}
+                      small={true}
+                      variant={"danger"}
+                      onClick={Message.ClickedAskRemoveMember({ userId: m.userId })}
+                    />
+                  ) : (
+                    ""
+                  ),
+              },
+            ]}
+          />,
+        ]}
+  </Card>
+);
+
+const viewTeamInvite = (
+  model: Model,
+  _h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  editable: boolean,
+  inviteRoleOptions: ReadonlyArray<{
+    readonly value: "admin" | "member" | "accountant";
+    readonly label: string;
+  }>,
+): ReadonlyArray<Markup<Message>> =>
+  editable
+    ? [
+        <Card>
+          <CardTitle title={t.t("settings.team.invite")} />
+          <div data-slot={"form-grid"} class={ui.formGridAuto}>
+            <TextField
+              id={"kb-invite-email"}
+              label={t.t("settings.team.inviteEmail")}
+              type={"email"}
+              value={model.teamForm.inviteEmail}
+              onInput={(value) => Message.ChangedInviteEmail({ value })}
+            />
+            <SelectField
+              id={"kb-invite-role"}
+              label={t.t("settings.team.inviteRole")}
+              value={model.teamForm.inviteRole}
+              options={inviteRoleOptions}
+              onChange={(value) =>
+                Message.ChangedInviteRole({
+                  role: value,
+                })
+              }
+            />
+          </div>
+          <div class={ui.row}>
+            <Button
+              label={t.t("settings.team.invite")}
+              variant={"primary"}
+              busy={model.teamForm.inviting}
+              onClick={Message.ClickedSendInvite()}
+            />
+          </div>
+        </Card>,
+      ]
+    : [];
+
+const viewTeamInvitations = (
+  ctx: PageContext,
+  _h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  editable: boolean,
+  invitations: ReadonlyArray<InvitationView>,
+): Markup<Message> => (
+  <Card>
+    <CardTitle title={t.t("settings.team.invitations")} />
+    {invitations.length === 0
+      ? [<EmptyState title={sCopy(ctx.locale, "team.noInvitations")} />]
+      : [
+          <Table
+            caption={t.t("settings.team.invitations")}
+            rows={invitations}
+            rowKey={(i) => i.id}
+            columns={[
+              { header: t.t("common.field.email"), cell: (i) => i.email },
+              {
+                header: t.t("common.field.role"),
+                cell: (i) => t.translate(I18n.enumText({ name: "role", value: i.role })),
+              },
+              {
+                header: t.t("common.field.status"),
+                cell: (i) => (
+                  <Badge
+                    label={t.translate(
+                      I18n.enumText({ name: "invitationStatus", value: i.status }),
+                    )}
+                    tone={"proforma"}
+                  />
+                ),
+              },
+              {
+                header: t.t("common.field.expires"),
+                cell: (i) => <span class={ui.mono}>{Str.slice(0, 10)(i.expiresAt)}</span>,
+              },
+              {
+                header: "",
+                align: "end",
+                cell: (i) =>
+                  editable ? (
+                    <div class={ui.row}>
+                      <Button
+                        label={t.t("common.action.resend")}
+                        small={true}
+                        variant={"ghost"}
+                        onClick={Message.ClickedResendInvite({ id: i.id })}
+                      />
+                      <Button
+                        label={t.t("common.action.revoke")}
+                        small={true}
+                        variant={"danger"}
+                        onClick={Message.ClickedRevokeInvite({ id: i.id })}
+                      />
+                    </div>
+                  ) : (
+                    ""
+                  ),
+              },
+            ]}
+          />,
+        ]}
+  </Card>
+);
+
+const viewRemoveMember = (
+  _h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  removing: MemberView | undefined,
+): ReadonlyArray<Markup<Message>> =>
+  removing !== undefined
+    ? [
+        <Dialog
+          id={"kb-remove-member-dialog"}
+          title={t.t("settings.team.removeTitle", { name: removing.name })}
+          alert={true}
+          body={[<p>{t.t("settings.team.removeBody")}</p>]}
+          actions={[
+            <Button
+              label={t.t("common.action.cancel")}
+              onClick={Message.ClickedCancelRemoveMember()}
+            />,
+            <Button
+              label={t.t("common.action.remove")}
+              variant={"danger"}
+              onClick={Message.ClickedConfirmRemoveMember()}
+            />,
+          ]}
+          onClose={Message.ClickedCancelRemoveMember()}
+        />,
+      ]
+    : [];
+
+const viewLeaveWorkspace = (
+  model: Model,
+  ctx: PageContext,
+  _h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+): ReadonlyArray<Markup<Message>> =>
+  model.teamForm.confirmLeave
+    ? [
+        <Dialog
+          id={"kb-leave-workspace-dialog"}
+          title={t.t("settings.team.leaveTitle", { workspace: ctx.workspace?.name ?? "" })}
+          alert={true}
+          body={[<p>{t.t("settings.team.leaveBody")}</p>]}
+          actions={[
+            <Button label={t.t("common.action.cancel")} onClick={Message.ClickedCancelLeave()} />,
+            <Button
+              label={t.t("settings.team.leave")}
+              variant={"danger"}
+              onClick={Message.ClickedConfirmLeave()}
+            />,
+          ]}
+          onClose={Message.ClickedCancelLeave()}
+        />,
+      ]
+    : [];
+
+const viewTeam = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
   const t = translator(ctx.locale);
   const editable = canEditSettings(ctx);
   const inviteRoleOptions = Arr.map(
@@ -1271,232 +1613,151 @@ const viewTeam = (model: Model, ctx: PageContext, _h: Html.H<Message>): Markup<M
 
   return (
     <div class={ui.stack}>
-      <Card>
-        <CardTitle
-          title={t.t("settings.team.members")}
-          actions={[
-            <Button
-              label={t.t("settings.team.leave")}
-              small={true}
-              variant="ghost"
-              disabled={isOwner}
-              onClick={Message.ClickedAskLeave()}
-            />,
-          ]}
-        />
-        {isOwner ? [<p class={cn(ui.small, ui.muted)}>{t.t("settings.team.lastOwner")}</p>] : []}
-        {model.members._tag === "Loading"
-          ? [<Skeleton width="100%" height="48px" />, <Skeleton width="100%" height="48px" />]
-          : [
-              <Table
-                caption={t.t("settings.team.members")}
-                rows={members}
-                rowKey={(m) => m.userId}
-                columns={[
-                  {
-                    header: t.t("common.field.name"),
-                    cell: (m) => (
-                      <div class={ui.row}>
-                        <span>{m.name}</span>
-                        {m.userId === currentUserId
-                          ? [<Badge label={t.t("settings.team.you")} tone="outline" />]
-                          : []}
-                      </div>
-                    ),
-                  },
-                  {
-                    header: t.t("common.field.email"),
-                    cell: (m) => m.email,
-                  },
-                  {
-                    header: t.t("common.field.role"),
-                    cell: (m) =>
-                      editable && m.role !== "owner" && m.userId !== currentUserId ? (
-                        <SelectField
-                          id={`kb-role-${m.userId}`}
-                          label={t.t("settings.team.changeRole")}
-                          value={m.role}
-                          options={roleOptions}
-                          onChange={(value) =>
-                            Message.ChangedMemberRole({
-                              userId: m.userId,
-                              role: value,
-                            })
-                          }
-                        />
-                      ) : (
-                        <Badge
-                          label={t.translate(I18n.enumText({ name: "role", value: m.role }))}
-                          tone={m.role === "owner" ? "paid" : "outline"}
-                        />
-                      ),
-                  },
-                  {
-                    header: sCopy(ctx.locale, "team.joined"),
-                    cell: (m) => <span class={ui.mono}>{Str.slice(0, 10)(m.joinedAt)}</span>,
-                  },
-                  {
-                    header: "",
-                    align: "end",
-                    cell: (m) =>
-                      editable && m.role !== "owner" && m.userId !== currentUserId ? (
-                        <Button
-                          label={t.t("common.action.remove")}
-                          small={true}
-                          variant="danger"
-                          onClick={Message.ClickedAskRemoveMember({ userId: m.userId })}
-                        />
-                      ) : (
-                        ""
-                      ),
-                  },
-                ]}
-              />,
-            ]}
-      </Card>
-      {editable
-        ? [
-            <Card>
-              <CardTitle title={t.t("settings.team.invite")} />
-              <div data-slot="form-grid" class={ui.formGridAuto}>
-                <TextField
-                  id="kb-invite-email"
-                  label={t.t("settings.team.inviteEmail")}
-                  type="email"
-                  value={model.teamForm.inviteEmail}
-                  onInput={(value) => Message.ChangedInviteEmail({ value })}
-                />
-                <SelectField
-                  id="kb-invite-role"
-                  label={t.t("settings.team.inviteRole")}
-                  value={model.teamForm.inviteRole}
-                  options={inviteRoleOptions}
-                  onChange={(value) =>
-                    Message.ChangedInviteRole({
-                      role: value,
-                    })
-                  }
-                />
-              </div>
-              <div class={ui.row}>
-                <Button
-                  label={t.t("settings.team.invite")}
-                  variant="primary"
-                  busy={model.teamForm.inviting}
-                  onClick={Message.ClickedSendInvite()}
-                />
-              </div>
-            </Card>,
-          ]
-        : []}
-      <Card>
-        <CardTitle title={t.t("settings.team.invitations")} />
-        {invitations.length === 0
-          ? [<EmptyState title={sCopy(ctx.locale, "team.noInvitations")} />]
-          : [
-              <Table
-                caption={t.t("settings.team.invitations")}
-                rows={invitations}
-                rowKey={(i) => i.id}
-                columns={[
-                  { header: t.t("common.field.email"), cell: (i) => i.email },
-                  {
-                    header: t.t("common.field.role"),
-                    cell: (i) => t.translate(I18n.enumText({ name: "role", value: i.role })),
-                  },
-                  {
-                    header: t.t("common.field.status"),
-                    cell: (i) => (
-                      <Badge
-                        label={t.translate(
-                          I18n.enumText({ name: "invitationStatus", value: i.status }),
-                        )}
-                        tone="proforma"
-                      />
-                    ),
-                  },
-                  {
-                    header: t.t("common.field.expires"),
-                    cell: (i) => <span class={ui.mono}>{Str.slice(0, 10)(i.expiresAt)}</span>,
-                  },
-                  {
-                    header: "",
-                    align: "end",
-                    cell: (i) =>
-                      editable ? (
-                        <div class={ui.row}>
-                          <Button
-                            label={t.t("common.action.resend")}
-                            small={true}
-                            variant="ghost"
-                            onClick={Message.ClickedResendInvite({ id: i.id })}
-                          />
-                          <Button
-                            label={t.t("common.action.revoke")}
-                            small={true}
-                            variant="danger"
-                            onClick={Message.ClickedRevokeInvite({ id: i.id })}
-                          />
-                        </div>
-                      ) : (
-                        ""
-                      ),
-                  },
-                ]}
-              />,
-            ]}
-      </Card>
-      {removing !== undefined
-        ? [
-            <Dialog
-              id="kb-remove-member-dialog"
-              title={t.t("settings.team.removeTitle", { name: removing.name })}
-              alert={true}
-              body={[<p>{t.t("settings.team.removeBody")}</p>]}
-              actions={[
-                <Button
-                  label={t.t("common.action.cancel")}
-                  onClick={Message.ClickedCancelRemoveMember()}
-                />,
-                <Button
-                  label={t.t("common.action.remove")}
-                  variant="danger"
-                  onClick={Message.ClickedConfirmRemoveMember()}
-                />,
-              ]}
-              onClose={Message.ClickedCancelRemoveMember()}
-            />,
-          ]
-        : []}
-      {model.teamForm.confirmLeave
-        ? [
-            <Dialog
-              id="kb-leave-workspace-dialog"
-              title={t.t("settings.team.leaveTitle", { workspace: ctx.workspace?.name ?? "" })}
-              alert={true}
-              body={[<p>{t.t("settings.team.leaveBody")}</p>]}
-              actions={[
-                <Button
-                  label={t.t("common.action.cancel")}
-                  onClick={Message.ClickedCancelLeave()}
-                />,
-                <Button
-                  label={t.t("settings.team.leave")}
-                  variant="danger"
-                  onClick={Message.ClickedConfirmLeave()}
-                />,
-              ]}
-              onClose={Message.ClickedCancelLeave()}
-            />,
-          ]
-        : []}
+      {viewTeamMembers(model, ctx, h, t, editable, members, currentUserId, isOwner, roleOptions)}
+      {viewTeamInvite(model, h, t, editable, inviteRoleOptions)}
+      {viewTeamInvitations(ctx, h, t, editable, invitations)}
+      {viewRemoveMember(h, t, removing)}
+      {viewLeaveWorkspace(model, ctx, h, t)}
     </div>
   );
 };
 
 // --- Section 9: API Keys ------------------------------------------------------------------------
 
-const viewApiKeys = (model: Model, ctx: PageContext, _h: Html.H<Message>): Markup<Message> => {
+const viewApiKeyList = (
+  model: Model,
+  ctx: PageContext,
+  _h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  editable: boolean,
+  f: Model["apiKeysForm"],
+  rows: ReadonlyArray<ApiKeyView>,
+): Markup<Message> => (
+  <Card>
+    <CardTitle
+      title={t.t("settings.apiKeys.title")}
+      actions={[
+        ...(editable
+          ? [
+              <Button
+                label={f.creating ? t.t("common.action.cancel") : t.t("settings.apiKeys.create")}
+                variant={f.creating ? "ghost" : "primary"}
+                onClick={Message.ClickedToggleCreateApiKey()}
+              />,
+            ]
+          : []),
+      ]}
+    />
+    <p class={ui.muted}>{t.t("settings.apiKeys.intro")}</p>
+    {model.apiKeys._tag === "Loading"
+      ? [<Skeleton width={"100%"} height={"48px"} />, <Skeleton width={"100%"} height={"48px"} />]
+      : rows.length === 0
+        ? [<EmptyState title={t.t("settings.apiKeys.empty")} />]
+        : [
+            <Table
+              caption={t.t("settings.apiKeys.title")}
+              rows={rows}
+              rowKey={(k) => k.id}
+              columns={[
+                { header: t.t("common.field.name"), cell: (k) => k.name },
+                {
+                  header: sCopy(ctx.locale, "api.prefix"),
+                  cell: (k) => <span class={ui.mono}>{`${k.prefix}…`}</span>,
+                },
+                {
+                  header: sCopy(ctx.locale, "api.scopes"),
+                  cell: (k) => (
+                    <ScopeSummaryBadges
+                      t={t}
+                      areas={ViewModels.describeAccess({ access: k.access, scopes: k.scopes })}
+                    />
+                  ),
+                },
+                {
+                  header: t.t("common.field.expires"),
+                  cell: (k) => (
+                    <span class={ui.mono}>
+                      {k.expiresAt === null
+                        ? t.t("settings.apiKeys.noExpiry")
+                        : Str.slice(0, 10)(k.expiresAt)}
+                    </span>
+                  ),
+                },
+                {
+                  header: "",
+                  align: "end",
+                  cell: (k) =>
+                    editable ? (
+                      <Button
+                        label={t.t("common.action.revoke")}
+                        small={true}
+                        variant={"danger"}
+                        onClick={Message.ClickedAskRevokeApiKey({ id: k.id })}
+                      />
+                    ) : (
+                      ""
+                    ),
+                },
+              ]}
+            />,
+          ]}
+  </Card>
+);
+
+const viewApiKeyCreation = (
+  ctx: PageContext,
+  _h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  editable: boolean,
+  f: Model["apiKeysForm"],
+  picker: ReturnType<typeof scopePickerFromModel>,
+): ReadonlyArray<Markup<Message>> =>
+  f.creating && editable
+    ? [
+        <Card>
+          <CardTitle title={t.t("settings.apiKeys.create")} />
+          <p class={cn(ui.small, ui.muted)}>{t.t("settings.apiKeys.cappedByRole")}</p>
+          <div data-slot={"form-grid"} class={ui.formGridAuto}>
+            <TextField
+              id={"kb-apikey-name"}
+              label={t.t("settings.apiKeys.name")}
+              value={f.name}
+              required={true}
+              onInput={(value) => Message.ChangedApiKeyName({ value })}
+            />
+            <TextField
+              id={"kb-apikey-expires"}
+              label={t.t("settings.apiKeys.expiry")}
+              placeholder={sCopy(ctx.locale, "api.expiresPlaceholder")}
+              type={"date"}
+              mono={true}
+              value={f.expiresOn}
+              onInput={(value) => Message.ChangedApiKeyExpires({ value })}
+            />
+          </div>
+          <ScopeMatrixEditor
+            state={picker}
+            t={t}
+            onPreset={(preset) => Message.SelectedApiKeyPreset({ preset })}
+            onCustom={Message.SelectedApiKeyCustom()}
+            onToggle={(scope) => Message.ToggledApiKeyScope({ scope })}
+          />
+          <div class={ui.row}>
+            <Button
+              label={t.t("settings.apiKeys.create")}
+              variant={"primary"}
+              disabled={
+                Str.trim(f.name) === "" || Option.isNone(ViewModels.toAccessRequest(picker))
+              }
+              busy={f.saving}
+              onClick={Message.ClickedCreateApiKey()}
+            />
+          </div>
+        </Card>,
+      ]
+    : [];
+
+const viewApiKeys = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
   const t = translator(ctx.locale);
   const editable = canEditSettings(ctx);
   const rows = Remote.dataOf(model.apiKeys) ?? [];
@@ -1509,132 +1770,21 @@ const viewApiKeys = (model: Model, ctx: PageContext, _h: Html.H<Message>): Marku
 
   return (
     <div class={ui.stack}>
-      <Card>
-        <CardTitle
-          title={t.t("settings.apiKeys.title")}
-          actions={[
-            ...(editable
-              ? [
-                  <Button
-                    label={
-                      f.creating ? t.t("common.action.cancel") : t.t("settings.apiKeys.create")
-                    }
-                    variant={f.creating ? "ghost" : "primary"}
-                    onClick={Message.ClickedToggleCreateApiKey()}
-                  />,
-                ]
-              : []),
-          ]}
-        />
-        <p class={ui.muted}>{t.t("settings.apiKeys.intro")}</p>
-        {model.apiKeys._tag === "Loading"
-          ? [<Skeleton width="100%" height="48px" />, <Skeleton width="100%" height="48px" />]
-          : rows.length === 0
-            ? [<EmptyState title={t.t("settings.apiKeys.empty")} />]
-            : [
-                <Table
-                  caption={t.t("settings.apiKeys.title")}
-                  rows={rows}
-                  rowKey={(k) => k.id}
-                  columns={[
-                    { header: t.t("common.field.name"), cell: (k) => k.name },
-                    {
-                      header: sCopy(ctx.locale, "api.prefix"),
-                      cell: (k) => <span class={ui.mono}>{`${k.prefix}…`}</span>,
-                    },
-                    {
-                      header: sCopy(ctx.locale, "api.scopes"),
-                      cell: (k) => (
-                        <ScopeSummaryBadges
-                          t={t}
-                          areas={ViewModels.describeAccess({ access: k.access, scopes: k.scopes })}
-                        />
-                      ),
-                    },
-                    {
-                      header: t.t("common.field.expires"),
-                      cell: (k) => (
-                        <span class={ui.mono}>
-                          {k.expiresAt === null
-                            ? t.t("settings.apiKeys.noExpiry")
-                            : Str.slice(0, 10)(k.expiresAt)}
-                        </span>
-                      ),
-                    },
-                    {
-                      header: "",
-                      align: "end",
-                      cell: (k) =>
-                        editable ? (
-                          <Button
-                            label={t.t("common.action.revoke")}
-                            small={true}
-                            variant="danger"
-                            onClick={Message.ClickedAskRevokeApiKey({ id: k.id })}
-                          />
-                        ) : (
-                          ""
-                        ),
-                    },
-                  ]}
-                />,
-              ]}
-      </Card>
-      {f.creating && editable
-        ? [
-            <Card>
-              <CardTitle title={t.t("settings.apiKeys.create")} />
-              <p class={cn(ui.small, ui.muted)}>{t.t("settings.apiKeys.cappedByRole")}</p>
-              <div data-slot="form-grid" class={ui.formGridAuto}>
-                <TextField
-                  id="kb-apikey-name"
-                  label={t.t("settings.apiKeys.name")}
-                  value={f.name}
-                  required={true}
-                  onInput={(value) => Message.ChangedApiKeyName({ value })}
-                />
-                <TextField
-                  id="kb-apikey-expires"
-                  label={t.t("settings.apiKeys.expiry")}
-                  placeholder={sCopy(ctx.locale, "api.expiresPlaceholder")}
-                  type="date"
-                  mono={true}
-                  value={f.expiresOn}
-                  onInput={(value) => Message.ChangedApiKeyExpires({ value })}
-                />
-              </div>
-              <ScopeMatrixEditor
-                state={picker}
-                t={t}
-                onPreset={(preset) => Message.SelectedApiKeyPreset({ preset })}
-                onCustom={Message.SelectedApiKeyCustom()}
-                onToggle={(scope) => Message.ToggledApiKeyScope({ scope })}
-              />
-              <div class={ui.row}>
-                <Button
-                  label={t.t("settings.apiKeys.create")}
-                  variant="primary"
-                  disabled={
-                    Str.trim(f.name) === "" || Option.isNone(ViewModels.toAccessRequest(picker))
-                  }
-                  busy={f.saving}
-                  onClick={Message.ClickedCreateApiKey()}
-                />
-              </div>
-            </Card>,
-          ]
-        : []}
+      {viewApiKeyList(model, ctx, h, t, editable, f, rows)}
+      {viewApiKeyCreation(ctx, h, t, editable, f, picker)}
       {f.createdSecret !== null
         ? [
             <Dialog
-              id="kb-apikey-secret-dialog"
+              id={"kb-apikey-secret-dialog"}
               title={t.t("settings.apiKeys.secretTitle")}
               body={[
                 <p>{t.t("settings.apiKeys.secretBody")}</p>,
                 <div
-                  class="select-all break-all rounded-panel border border-outline bg-surface-container-low p-3 font-mono text-[0.8125rem]"
-                  data-testid="api-key-secret"
-                  data-feedback-private=""
+                  class={
+                    "select-all break-all rounded-panel border border-outline bg-surface-container-low p-3 font-mono text-[0.8125rem]"
+                  }
+                  data-testid={"api-key-secret"}
+                  data-feedback-private={""}
                 >
                   {f.createdSecret}
                 </div>,
@@ -1646,7 +1796,7 @@ const viewApiKeys = (model: Model, ctx: PageContext, _h: Html.H<Message>): Marku
                 />,
                 <Button
                   label={t.t("settings.apiKeys.storedIt")}
-                  variant="primary"
+                  variant={"primary"}
                   onClick={Message.ClickedDismissApiKeySecret()}
                 />,
               ]}
@@ -1657,7 +1807,7 @@ const viewApiKeys = (model: Model, ctx: PageContext, _h: Html.H<Message>): Marku
       {revoking !== undefined
         ? [
             <Dialog
-              id="kb-revoke-apikey-dialog"
+              id={"kb-revoke-apikey-dialog"}
               title={t.t("settings.apiKeys.revokeTitle", { name: revoking.name })}
               alert={true}
               body={[<p>{t.t("settings.apiKeys.revokeBody")}</p>]}
@@ -1668,7 +1818,7 @@ const viewApiKeys = (model: Model, ctx: PageContext, _h: Html.H<Message>): Marku
                 />,
                 <Button
                   label={t.t("common.action.revoke")}
-                  variant="danger"
+                  variant={"danger"}
                   onClick={Message.ClickedConfirmRevokeApiKey()}
                 />,
               ]}
@@ -1682,11 +1832,83 @@ const viewApiKeys = (model: Model, ctx: PageContext, _h: Html.H<Message>): Marku
 
 // --- Section 10: Connected MCP Apps -------------------------------------------------------------
 
-const viewConnectedApps = (
+const viewConnectedAppsList = (
   model: Model,
   ctx: PageContext,
   _h: Html.H<Message>,
-): Markup<Message> => {
+  t: ReturnType<typeof translator>,
+  editable: boolean,
+  rows: ReadonlyArray<ConnectedAppView>,
+): Markup<Message> => (
+  <Card>
+    <CardTitle title={t.t("settings.connectedApps.title")} />
+    <p class={ui.muted}>{t.t("settings.connectedApps.intro")}</p>
+    {model.connectedApps._tag === "Loading"
+      ? [<Skeleton width={"100%"} height={"48px"} />]
+      : rows.length === 0
+        ? [<EmptyState title={t.t("settings.connectedApps.empty")} />]
+        : [
+            <Table
+              caption={t.t("settings.connectedApps.title")}
+              rows={rows}
+              rowKey={(g) => g.grantId}
+              columns={[
+                {
+                  header: sCopy(ctx.locale, "mcp.client"),
+                  cell: (g) => (
+                    <div class={ui.stack}>
+                      <strong>{g.client.name}</strong>
+                      <span class={cn(ui.small, ui.muted)}>
+                        {t.t("settings.connectedApps.member", { name: g.member.name })}
+                      </span>
+                    </div>
+                  ),
+                },
+                {
+                  header: sCopy(ctx.locale, "mcp.host"),
+                  cell: (g) => <span class={ui.mono}>{g.client.redirectHost}</span>,
+                },
+                {
+                  header: sCopy(ctx.locale, "api.scopes"),
+                  cell: (g) => (
+                    <ScopeSummaryBadges
+                      t={t}
+                      areas={ViewModels.describeAccess({ access: g.access, scopes: g.scopes })}
+                    />
+                  ),
+                },
+                {
+                  header: t.t("common.field.lastUsed"),
+                  cell: (g) => (
+                    <span class={ui.mono}>
+                      {g.lastUsedAt === null
+                        ? sCopy(ctx.locale, "api.never")
+                        : Str.slice(0, 10)(g.lastUsedAt)}
+                    </span>
+                  ),
+                },
+                {
+                  header: "",
+                  align: "end",
+                  cell: (g) =>
+                    editable ? (
+                      <Button
+                        label={t.t("common.action.revoke")}
+                        small={true}
+                        variant={"danger"}
+                        onClick={Message.ClickedAskRevokeApp({ grantId: g.grantId })}
+                      />
+                    ) : (
+                      ""
+                    ),
+                },
+              ]}
+            />,
+          ]}
+  </Card>
+);
+
+const viewConnectedApps = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
   const t = translator(ctx.locale);
   const editable = canEditSettings(ctx);
   const rows = Remote.dataOf(model.connectedApps) ?? [];
@@ -1699,76 +1921,11 @@ const viewConnectedApps = (
 
   return (
     <div class={ui.stack}>
-      <Card>
-        <CardTitle title={t.t("settings.connectedApps.title")} />
-        <p class={ui.muted}>{t.t("settings.connectedApps.intro")}</p>
-        {model.connectedApps._tag === "Loading"
-          ? [<Skeleton width="100%" height="48px" />]
-          : rows.length === 0
-            ? [<EmptyState title={t.t("settings.connectedApps.empty")} />]
-            : [
-                <Table
-                  caption={t.t("settings.connectedApps.title")}
-                  rows={rows}
-                  rowKey={(g) => g.grantId}
-                  columns={[
-                    {
-                      header: sCopy(ctx.locale, "mcp.client"),
-                      cell: (g) => (
-                        <div class={ui.stack}>
-                          <strong>{g.client.name}</strong>
-                          <span class={cn(ui.small, ui.muted)}>
-                            {t.t("settings.connectedApps.member", { name: g.member.name })}
-                          </span>
-                        </div>
-                      ),
-                    },
-                    {
-                      header: sCopy(ctx.locale, "mcp.host"),
-                      cell: (g) => <span class={ui.mono}>{g.client.redirectHost}</span>,
-                    },
-                    {
-                      header: sCopy(ctx.locale, "api.scopes"),
-                      cell: (g) => (
-                        <ScopeSummaryBadges
-                          t={t}
-                          areas={ViewModels.describeAccess({ access: g.access, scopes: g.scopes })}
-                        />
-                      ),
-                    },
-                    {
-                      header: t.t("common.field.lastUsed"),
-                      cell: (g) => (
-                        <span class={ui.mono}>
-                          {g.lastUsedAt === null
-                            ? sCopy(ctx.locale, "api.never")
-                            : Str.slice(0, 10)(g.lastUsedAt)}
-                        </span>
-                      ),
-                    },
-                    {
-                      header: "",
-                      align: "end",
-                      cell: (g) =>
-                        editable ? (
-                          <Button
-                            label={t.t("common.action.revoke")}
-                            small={true}
-                            variant="danger"
-                            onClick={Message.ClickedAskRevokeApp({ grantId: g.grantId })}
-                          />
-                        ) : (
-                          ""
-                        ),
-                    },
-                  ]}
-                />,
-              ]}
-      </Card>
+      {viewConnectedAppsList(model, ctx, h, t, editable, rows)}
       {revoking !== undefined
         ? [
             <Dialog
-              id="kb-revoke-app-dialog"
+              id={"kb-revoke-app-dialog"}
               title={t.t("settings.connectedApps.revokeTitle", { name: revoking.client.name })}
               alert={true}
               body={[<p>{t.t("settings.connectedApps.revokeBody")}</p>]}
@@ -1779,7 +1936,7 @@ const viewConnectedApps = (
                 />,
                 <Button
                   label={t.t("common.action.revoke")}
-                  variant="danger"
+                  variant={"danger"}
                   onClick={Message.ClickedConfirmRevokeApp()}
                 />,
               ]}
@@ -1902,6 +2059,20 @@ const viewDangerZone = (model: Model, ctx: PageContext, _h: Html.H<Message>): Ma
 
 // --- Page Entrypoint ----------------------------------------------------------------------------
 
+const sectionViews = {
+  issuingEntity: viewIssuingEntity,
+  taxRegime: viewTaxRegime,
+  bankAccounts: viewBankAccounts,
+  branding: viewBranding,
+  numbering: viewNumbering,
+  documentDefaults: viewDocumentDefaults,
+  reminders: viewReminders,
+  team: viewTeam,
+  apiKeys: viewApiKeys,
+  connectedApps: viewConnectedApps,
+  dangerZone: viewDangerZone,
+};
+
 export const viewSettingsPage: {
   (ctx: PageContext, h: Html.H<Message>): (model: Model) => Markup<Message>;
   (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message>;
@@ -1915,28 +2086,7 @@ export const viewSettingsPage: {
   const editable = canEditSettings(ctx);
   const subtitle = workspace === null ? undefined : { subtitle: workspace.name };
 
-  const body =
-    section === "issuingEntity"
-      ? viewIssuingEntity(model, ctx, h)
-      : section === "taxRegime"
-        ? viewTaxRegime(model, ctx, h)
-        : section === "bankAccounts"
-          ? viewBankAccounts(model, ctx, h)
-          : section === "branding"
-            ? viewBranding(model, ctx, h)
-            : section === "numbering"
-              ? viewNumbering(model, ctx, h)
-              : section === "documentDefaults"
-                ? viewDocumentDefaults(model, ctx, h)
-                : section === "reminders"
-                  ? viewReminders(model, ctx, h)
-                  : section === "team"
-                    ? viewTeam(model, ctx, h)
-                    : section === "apiKeys"
-                      ? viewApiKeys(model, ctx, h)
-                      : section === "connectedApps"
-                        ? viewConnectedApps(model, ctx, h)
-                        : viewDangerZone(model, ctx, h);
+  const body = sectionViews[section](model, ctx, h);
 
   return (
     <Page>

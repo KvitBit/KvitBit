@@ -356,7 +356,6 @@ const activeTabId = (q: Route["query"]): string => {
 
 const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
   const { locale } = ctx;
-  const t = translator(locale);
   const route = model.route;
   const ws = ctx.workspace;
   if (ws === null) {
@@ -369,14 +368,52 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
   const slug = ws.slug;
   const canCreateDraft = canRole(ws.role, "document.draft");
   const q = route.query;
-  const hasFilters =
-    q.kind !== undefined ||
-    q.status !== undefined ||
-    q.settlement !== undefined ||
-    q.overdue === true ||
-    (q.text !== undefined && q.text !== "");
+  const hasFilters = hasDocumentFilters(q);
+  return (
+    <Page>
+      <PageHeader
+        title={txt(locale, "title")}
+        subtitle={txt(locale, "subtitle")}
+        actions={
+          canCreateDraft
+            ? [
+                <LinkButton
+                  label={txt(locale, "newProforma")}
+                  href={href({ _tag: "DocumentNew", ws: slug, kind: "proforma" })}
+                />,
+                <LinkButton
+                  label={txt(locale, "newInvoice")}
+                  href={href({ _tag: "DocumentNew", ws: slug, kind: "invoice" })}
+                  variant="primary"
+                />,
+              ]
+            : []
+        }
+      />
+      <Tabs
+        label={txt(locale, "tabsLabel")}
+        items={documentTabs(locale, slug)}
+        selected={activeTabId(q)}
+      />
+      {renderFilters(h, locale, model, hasFilters)}
+      {renderList(h, locale, slug, model, hasFilters, canCreateDraft)}
+    </Page>
+  );
+};
 
-  const tabItems = [
+const hasDocumentFilters = (q: Route["query"]): boolean =>
+  q.kind !== undefined ||
+  q.status !== undefined ||
+  q.settlement !== undefined ||
+  q.overdue === true ||
+  (q.text !== undefined && q.text !== "");
+
+const documentTabs = (
+  locale: PageContext["locale"],
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+) => {
+  const t = translator(locale);
+  return [
     {
       id: "all",
       label: textOf(t, I18n.enumText({ name: "documentTab", value: "all" })),
@@ -408,7 +445,115 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
       href: href({ _tag: "Documents", ws: slug, query: { kind: "credit_note" } }),
     },
   ];
+};
 
+const renderFilters = (
+  _h: Html.H<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+  hasFilters: boolean,
+) => {
+  const t = translator(locale);
+  const q = model.route.query;
+  return (
+    <div class="flex flex-wrap items-end justify-between gap-2.5">
+      <form
+        use={(builder) => builder.on("submit", Message.SubmittedSearch(), { preventDefault: true })}
+        class="flex flex-1 flex-wrap items-center gap-2"
+      >
+        {[
+          <div class="min-w-[220px] max-w-[360px] flex-[1_1_240px]">
+            <SearchInput
+              value={model.searchInput}
+              placeholder={txt(locale, "searchPlaceholder")}
+              ariaLabel={txt(locale, "searchLabel")}
+              onInput={(value) => Message.ChangedSearch({ value })}
+            />
+          </div>,
+          <Select
+            id="docs-status"
+            label={txt(locale, "statusLabel")}
+            value={q.status ?? ""}
+            className="w-auto min-w-[150px]"
+            onChange={(value) => Message.SelectedStatus({ value })}
+            options={[
+              { value: "", label: txt(locale, "allStatuses") },
+              {
+                value: "draft",
+                label: textOf(t, I18n.enumText({ name: "documentStatus", value: "draft" })),
+              },
+              {
+                value: "issued",
+                label: textOf(t, I18n.enumText({ name: "documentStatus", value: "issued" })),
+              },
+              {
+                value: "cancelled",
+                label: textOf(t, I18n.enumText({ name: "documentStatus", value: "cancelled" })),
+              },
+            ]}
+          />,
+          <Select
+            id="docs-settlement"
+            label={txt(locale, "settlementLabel")}
+            value={q.settlement ?? ""}
+            className="w-auto min-w-[150px]"
+            onChange={(value) => Message.SelectedSettlement({ value })}
+            options={[
+              { value: "", label: txt(locale, "allSettlements") },
+              {
+                value: "unpaid",
+                label: textOf(t, I18n.enumText({ name: "settlement", value: "unpaid" })),
+              },
+              {
+                value: "partially_paid",
+                label: textOf(t, I18n.enumText({ name: "settlement", value: "partially_paid" })),
+              },
+              {
+                value: "paid",
+                label: textOf(t, I18n.enumText({ name: "settlement", value: "paid" })),
+              },
+              {
+                value: "overpaid",
+                label: textOf(t, I18n.enumText({ name: "settlement", value: "overpaid" })),
+              },
+              {
+                value: "credited",
+                label: textOf(t, I18n.enumText({ name: "settlement", value: "credited" })),
+              },
+            ]}
+          />,
+          <Checkbox
+            id="docs-overdue"
+            label={txt(locale, "overdueOnly")}
+            checked={q.overdue === true}
+            onToggle={(checked) => Message.ToggledOverdue({ checked })}
+          />,
+          <Button label={txt(locale, "applySearch")} type="submit" small={true} />,
+          ...(hasFilters
+            ? [
+                <Button
+                  label={txt(locale, "clearFilters")}
+                  onClick={Message.ClickedClearFilters()}
+                  variant="ghost"
+                  small={true}
+                />,
+              ]
+            : []),
+        ]}
+      </form>
+    </div>
+  );
+};
+
+const renderList = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+  model: Model,
+  hasFilters: boolean,
+  canCreateDraft: boolean,
+) => {
+  const t = translator(locale);
   const headers = [
     txt(locale, "colNumber"),
     txt(locale, "colKind"),
@@ -421,232 +566,119 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
 
   const data = Remote.dataOf(model.list);
 
-  const body =
-    model.list._tag === "Failed" ? (
-      <Banner
-        text={textOf(t, model.list.failure.text)}
-        tone="error"
-        action={
-          <Button
-            label={sharedCopy(locale, "retry")}
-            onClick={Message.ClickedRetry()}
-            small={true}
-          />
-        }
-      />
-    ) : data === undefined ? (
-      <SkeletonTable headers={headers} rows={6} />
-    ) : data.items.length === 0 ? (
-      <EmptyState
-        title={hasFilters ? txt(locale, "emptyFiltered") : txt(locale, "emptyTitle")}
-        {...(hasFilters
+  return model.list._tag === "Failed" ? (
+    <Banner
+      text={textOf(t, model.list.failure.text)}
+      tone="error"
+      action={
+        <Button label={sharedCopy(locale, "retry")} onClick={Message.ClickedRetry()} small={true} />
+      }
+    />
+  ) : data === undefined ? (
+    <SkeletonTable headers={headers} rows={6} />
+  ) : data.items.length === 0 ? (
+    <EmptyState
+      title={hasFilters ? txt(locale, "emptyFiltered") : txt(locale, "emptyTitle")}
+      {...(hasFilters
+        ? {
+            action: (
+              <Button label={txt(locale, "clearFilters")} onClick={Message.ClickedClearFilters()} />
+            ),
+          }
+        : canCreateDraft
           ? {
               action: (
-                <Button
-                  label={txt(locale, "clearFilters")}
-                  onClick={Message.ClickedClearFilters()}
-                />
-              ),
-            }
-          : canCreateDraft
-            ? {
-                action: (
-                  <LinkButton
-                    label={txt(locale, "newInvoice")}
-                    href={href({ _tag: "DocumentNew", ws: slug, kind: "invoice" })}
-                    variant="primary"
-                  />
-                ),
-              }
-            : {})}
-      />
-    ) : (
-      <div class={ui.stack}>
-        <Table
-          caption={txt(locale, "caption")}
-          rows={data.items}
-          rowKey={(row) => row.id}
-          onRowClick={(row) => Message.ClickedRow({ id: row.id })}
-          columns={[
-            {
-              header: txt(locale, "colNumber"),
-              cell: (row) => (
-                <a
-                  href={href({ _tag: "Document", ws: slug, id: row.id, tab: "preview" })}
-                  class="font-medium no-underline hover:underline"
-                >
-                  <Mono value={row.number ?? txt(locale, "draftNumber")} />
-                </a>
-              ),
-            },
-            {
-              header: txt(locale, "colKind"),
-              cell: (row) => kindBadge(h, locale, row.kind),
-            },
-            {
-              header: txt(locale, "colContact"),
-              cell: (row) => row.contact.name,
-            },
-            {
-              header: txt(locale, "colIssued"),
-              numeric: true,
-              cell: (row) => fmtDate(locale, row.issuedOn),
-            },
-            {
-              header: txt(locale, "colDue"),
-              numeric: true,
-              cell: (row) => fmtDate(locale, row.dueOn),
-            },
-            {
-              header: txt(locale, "colStatus"),
-              cell: (row) => (
-                <span class="inline-flex flex-wrap items-center gap-1">
-                  {documentBadges(h, locale, row)}
-                </span>
-              ),
-            },
-            {
-              header: txt(locale, "colTotal"),
-              align: "end",
-              numeric: true,
-              cell: (row) => <Amount value={fmtMoney(locale, row.total)} />,
-            },
-          ]}
-        />
-        <div class="flex items-center justify-between gap-3">
-          {[
-            <span class={cn(ui.small, ui.muted, ui.num)}>
-              {txt(locale, "showingCount", { count: data.items.length })}
-            </span>,
-            ...(data.nextCursor === null
-              ? []
-              : [
-                  <Button
-                    label={txt(locale, "loadMore")}
-                    onClick={Message.ClickedLoadMore()}
-                    busy={model.loadingMore}
-                  />,
-                ]),
-          ]}
-        </div>
-      </div>
-    );
-
-  return (
-    <Page>
-      <PageHeader
-        title={txt(locale, "title")}
-        subtitle={txt(locale, "subtitle")}
-        actions={
-          canCreateDraft
-            ? [
-                <LinkButton
-                  label={txt(locale, "newProforma")}
-                  href={href({ _tag: "DocumentNew", ws: slug, kind: "proforma" })}
-                />,
                 <LinkButton
                   label={txt(locale, "newInvoice")}
                   href={href({ _tag: "DocumentNew", ws: slug, kind: "invoice" })}
                   variant="primary"
-                />,
-              ]
-            : []
-        }
-      />
-      <Tabs label={txt(locale, "tabsLabel")} items={tabItems} selected={activeTabId(q)} />
-      <div class="flex flex-wrap items-end justify-between gap-2.5">
-        {/* Keep the submit default cancellation through the JSX builder hook. */}
-        <form
-          use={(builder) =>
-            builder.on("submit", Message.SubmittedSearch(), { preventDefault: true })
-          }
-          class="flex flex-1 flex-wrap items-center gap-2"
-        >
-          {[
-            <div class="min-w-[220px] max-w-[360px] flex-[1_1_240px]">
-              <SearchInput
-                value={model.searchInput}
-                placeholder={txt(locale, "searchPlaceholder")}
-                ariaLabel={txt(locale, "searchLabel")}
-                onInput={(value) => Message.ChangedSearch({ value })}
-              />
-            </div>,
-            <Select
-              id="docs-status"
-              label={txt(locale, "statusLabel")}
-              value={q.status ?? ""}
-              className="w-auto min-w-[150px]"
-              onChange={(value) => Message.SelectedStatus({ value })}
-              options={[
-                { value: "", label: txt(locale, "allStatuses") },
-                {
-                  value: "draft",
-                  label: textOf(t, I18n.enumText({ name: "documentStatus", value: "draft" })),
-                },
-                {
-                  value: "issued",
-                  label: textOf(t, I18n.enumText({ name: "documentStatus", value: "issued" })),
-                },
-                {
-                  value: "cancelled",
-                  label: textOf(t, I18n.enumText({ name: "documentStatus", value: "cancelled" })),
-                },
-              ]}
-            />,
-            <Select
-              id="docs-settlement"
-              label={txt(locale, "settlementLabel")}
-              value={q.settlement ?? ""}
-              className="w-auto min-w-[150px]"
-              onChange={(value) => Message.SelectedSettlement({ value })}
-              options={[
-                { value: "", label: txt(locale, "allSettlements") },
-                {
-                  value: "unpaid",
-                  label: textOf(t, I18n.enumText({ name: "settlement", value: "unpaid" })),
-                },
-                {
-                  value: "partially_paid",
-                  label: textOf(t, I18n.enumText({ name: "settlement", value: "partially_paid" })),
-                },
-                {
-                  value: "paid",
-                  label: textOf(t, I18n.enumText({ name: "settlement", value: "paid" })),
-                },
-                {
-                  value: "overpaid",
-                  label: textOf(t, I18n.enumText({ name: "settlement", value: "overpaid" })),
-                },
-                {
-                  value: "credited",
-                  label: textOf(t, I18n.enumText({ name: "settlement", value: "credited" })),
-                },
-              ]}
-            />,
-            <Checkbox
-              id="docs-overdue"
-              label={txt(locale, "overdueOnly")}
-              checked={q.overdue === true}
-              onToggle={(checked) => Message.ToggledOverdue({ checked })}
-            />,
-            <Button label={txt(locale, "applySearch")} type="submit" small={true} />,
-            ...(hasFilters
-              ? [
-                  <Button
-                    label={txt(locale, "clearFilters")}
-                    onClick={Message.ClickedClearFilters()}
-                    variant="ghost"
-                    small={true}
-                  />,
-                ]
-              : []),
-          ]}
-        </form>
-      </div>
-      {body}
-    </Page>
+                />
+              ),
+            }
+          : {})}
+    />
+  ) : (
+    renderDocumentTable(h, locale, slug, data, model.loadingMore)
   );
 };
+
+const renderDocumentTable = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+  data: DocumentsPageData,
+  loadingMore: boolean,
+) => (
+  <div class={ui.stack}>
+    <Table
+      caption={txt(locale, "caption")}
+      rows={data.items}
+      rowKey={(row) => row.id}
+      onRowClick={(row) => Message.ClickedRow({ id: row.id })}
+      columns={[
+        {
+          header: txt(locale, "colNumber"),
+          cell: (row) => (
+            <a
+              href={href({ _tag: "Document", ws: slug, id: row.id, tab: "preview" })}
+              class="font-medium no-underline hover:underline"
+            >
+              <Mono value={row.number ?? txt(locale, "draftNumber")} />
+            </a>
+          ),
+        },
+        {
+          header: txt(locale, "colKind"),
+          cell: (row) => kindBadge(h, locale, row.kind),
+        },
+        {
+          header: txt(locale, "colContact"),
+          cell: (row) => row.contact.name,
+        },
+        {
+          header: txt(locale, "colIssued"),
+          numeric: true,
+          cell: (row) => fmtDate(locale, row.issuedOn),
+        },
+        {
+          header: txt(locale, "colDue"),
+          numeric: true,
+          cell: (row) => fmtDate(locale, row.dueOn),
+        },
+        {
+          header: txt(locale, "colStatus"),
+          cell: (row) => (
+            <span class="inline-flex flex-wrap items-center gap-1">
+              {documentBadges(h, locale, row)}
+            </span>
+          ),
+        },
+        {
+          header: txt(locale, "colTotal"),
+          align: "end",
+          numeric: true,
+          cell: (row) => <Amount value={fmtMoney(locale, row.total)} />,
+        },
+      ]}
+    />
+    <div class="flex items-center justify-between gap-3">
+      {[
+        <span class={cn(ui.small, ui.muted, ui.num)}>
+          {txt(locale, "showingCount", { count: data.items.length })}
+        </span>,
+        ...(data.nextCursor === null
+          ? []
+          : [
+              <Button
+                label={txt(locale, "loadMore")}
+                onClick={Message.ClickedLoadMore()}
+                busy={loadingMore}
+              />,
+            ]),
+      ]}
+    </div>
+  </div>
+);
 
 export const view: {
   (ctx: PageContext, h: Html.H<Message>): (model: Model) => ReturnType<typeof viewImpl>;

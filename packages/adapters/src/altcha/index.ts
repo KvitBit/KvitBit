@@ -195,79 +195,102 @@ export const makeAltchaBotProtection = (
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const settings = { ...ALTCHA_DEFAULTS, ...options };
-    const secret = Redacted.value(settings.hmacKey);
-    const deriveKey = deriveKeyFor(settings.algorithm);
-    const withSql = Effect.provideService(SqlClient.SqlClient, sql);
-
-    const issue = Effect.fn("BotProtection.issue")(function* (scope: BotScope) {
-      const nowMs = yield* Clock.currentTimeMillis;
-      const challengeOptions = {
-        algorithm: settings.algorithm,
-        cost: settings.cost,
-        keyPrefix: settings.keyPrefix,
-        deriveKey,
-        hmacSignatureSecret: secret,
-        expiresAt: Math.floor(nowMs / 1000) + settings.ttlSeconds,
-        data: { scope },
-      } satisfies CreateChallengeOptions;
-      const signedOptions =
-        settings.algorithm === "ARGON2ID"
-          ? {
-              ...challengeOptions,
-              memoryCost: settings.memoryCost,
-              parallelism: settings.parallelism,
-            }
-          : challengeOptions;
-      return yield* Effect.tryPromise({
-        try: () => createChallenge(signedOptions),
-        catch: (cause) => BotProtectionUnavailable.make({ cause }),
-      });
+    const signing = {
+      algorithm: settings.algorithm,
+      secret: Redacted.value(settings.hmacKey),
+      deriveKey: deriveKeyFor(settings.algorithm),
+    };
+    return BotProtection.of({
+      issue: issueChallenge(settings, signing),
+      verify: verifyChallenge(signing, sql),
     });
-
-    const verify = Effect.fn("BotProtection.verify")(function* (scope: BotScope, raw: string) {
-      if (raw.length === 0) return yield* InvalidBotProof.make({ reason: "missing" });
-      if (raw.length > ALTCHA_HEADER_MAX_LENGTH) {
-        return yield* InvalidBotProof.make({ reason: "malformed" });
-      }
-      const { challenge, solution } = yield* decodePayload(
-        Buffer.from(raw, "base64").toString("utf8"),
-      ).pipe(Effect.mapError(() => InvalidBotProof.make({ reason: "malformed" })));
-      // The algorithm is signed, but only the configured one is accepted, so a stale
-      // challenge from a cheaper configuration cannot be replayed into a new one.
-      if (challenge.parameters.algorithm !== settings.algorithm) {
-        return yield* InvalidBotProof.make({ reason: "malformed" });
-      }
-      const result = yield* Effect.tryPromise({
-        try: () => verifySolution({ challenge, solution, deriveKey, hmacSignatureSecret: secret }),
-        // altcha-lib throws on parameters its KDF rejects: a malformed proof, not an outage.
-        catch: () => InvalidBotProof.make({ reason: "malformed" }),
-      });
-      if (result.expired) return yield* InvalidBotProof.make({ reason: "expired" });
-      if (result.invalidSignature !== false) {
-        return yield* InvalidBotProof.make({ reason: "invalid_signature" });
-      }
-      if (!result.verified) return yield* InvalidBotProof.make({ reason: "invalid_solution" });
-      // Signature verified: the scope and expiry below are the server's own.
-      if (challenge.parameters.data?.["scope"] !== scope) {
-        return yield* InvalidBotProof.make({ reason: "wrong_scope" });
-      }
-      const expiresAtSeconds = challenge.parameters.expiresAt;
-      const nowMs = yield* Clock.currentTimeMillis;
-      if (expiresAtSeconds * 1000 <= nowMs) {
-        return yield* InvalidBotProof.make({ reason: "expired" });
-      }
-      const fresh = yield* consumeChallenge({
-        // The signature is an HMAC over parameters including a random nonce: unique per
-        // challenge and unforgeable, so it is the single-use key.
-        digest: challenge.signature,
-        scope,
-        expiresAt: DateTime.toDateUtc(DateTime.fromEpochSeconds(expiresAtSeconds)),
-      }).pipe(withSql);
-      if (!fresh) return yield* InvalidBotProof.make({ reason: "replayed" });
-    });
-
-    return BotProtection.of({ issue, verify });
   });
+
+interface ChallengeSigning {
+  readonly algorithm: AltchaAlgorithm;
+  readonly secret: string;
+  readonly deriveKey: DeriveKeyFunction;
+}
+
+const issueChallenge = (
+  settings: Required<AltchaOptions>,
+  { deriveKey, secret }: ChallengeSigning,
+) =>
+  Effect.fn("BotProtection.issue")(function* (scope: BotScope) {
+    const nowMs = yield* Clock.currentTimeMillis;
+    const challengeOptions = {
+      algorithm: settings.algorithm,
+      cost: settings.cost,
+      keyPrefix: settings.keyPrefix,
+      deriveKey,
+      hmacSignatureSecret: secret,
+      expiresAt: Math.floor(nowMs / 1000) + settings.ttlSeconds,
+      data: { scope },
+    } satisfies CreateChallengeOptions;
+    const signedOptions =
+      settings.algorithm === "ARGON2ID"
+        ? {
+            ...challengeOptions,
+            memoryCost: settings.memoryCost,
+            parallelism: settings.parallelism,
+          }
+        : challengeOptions;
+    return yield* Effect.tryPromise({
+      try: () => createChallenge(signedOptions),
+      catch: (cause) => BotProtectionUnavailable.make({ cause }),
+    });
+  });
+
+const verifyChallenge = (signing: ChallengeSigning, sql: SqlClient.SqlClient) =>
+  Effect.fn("BotProtection.verify")(function* (scope: BotScope, raw: string) {
+    const challenge = yield* verifySignedProof(signing, raw);
+    // Signature verified: the scope and expiry below are the server's own.
+    if (challenge.parameters.data?.["scope"] !== scope) {
+      return yield* InvalidBotProof.make({ reason: "wrong_scope" });
+    }
+    const expiresAtSeconds = challenge.parameters.expiresAt;
+    const nowMs = yield* Clock.currentTimeMillis;
+    if (expiresAtSeconds * 1000 <= nowMs) {
+      return yield* InvalidBotProof.make({ reason: "expired" });
+    }
+    const fresh = yield* consumeChallenge({
+      // The signature is an HMAC over parameters including a random nonce: unique per
+      // challenge and unforgeable, so it is the single-use key.
+      digest: challenge.signature,
+      scope,
+      expiresAt: DateTime.toDateUtc(DateTime.fromEpochSeconds(expiresAtSeconds)),
+    }).pipe(Effect.provideService(SqlClient.SqlClient, sql));
+    if (!fresh) return yield* InvalidBotProof.make({ reason: "replayed" });
+  });
+
+const verifySignedProof = Effect.fn("verifySignedAltchaProof")(function* (
+  { algorithm, secret, deriveKey }: ChallengeSigning,
+  raw: string,
+) {
+  if (raw.length === 0) return yield* InvalidBotProof.make({ reason: "missing" });
+  if (raw.length > ALTCHA_HEADER_MAX_LENGTH) {
+    return yield* InvalidBotProof.make({ reason: "malformed" });
+  }
+  const { challenge, solution } = yield* decodePayload(
+    Buffer.from(raw, "base64").toString("utf8"),
+  ).pipe(Effect.mapError(() => InvalidBotProof.make({ reason: "malformed" })));
+  // The algorithm is signed, but only the configured one is accepted, so a stale
+  // challenge from a cheaper configuration cannot be replayed into a new one.
+  if (challenge.parameters.algorithm !== algorithm) {
+    return yield* InvalidBotProof.make({ reason: "malformed" });
+  }
+  const result = yield* Effect.tryPromise({
+    try: () => verifySolution({ challenge, solution, deriveKey, hmacSignatureSecret: secret }),
+    // altcha-lib throws on parameters its KDF rejects: a malformed proof, not an outage.
+    catch: () => InvalidBotProof.make({ reason: "malformed" }),
+  });
+  if (result.expired) return yield* InvalidBotProof.make({ reason: "expired" });
+  if (result.invalidSignature !== false) {
+    return yield* InvalidBotProof.make({ reason: "invalid_signature" });
+  }
+  if (!result.verified) return yield* InvalidBotProof.make({ reason: "invalid_solution" });
+  return challenge;
+});
 
 /** `AltchaBotProtection` with explicit options. */
 export const AltchaBotProtection = (

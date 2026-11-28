@@ -1,0 +1,319 @@
+import type { Locale } from "@kvitbit/domain/contract";
+import { enumKey } from "@kvitbit/ui-port/i18n";
+import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
+import { View } from "react-native";
+import { useI18n } from "../../i18n/i18n-provider";
+import { Banner, Card, Section, SegmentedChoice, SwitchRow, Text, TextField } from "../../ui";
+import type { BankAccountOption } from "./codecs";
+import { EditorFxFields, type EditorFxStatus } from "./editor-fx-fields";
+import {
+  COMMON_CURRENCIES,
+  defaultBankAccountId,
+  matchingBankAccounts,
+  matchingSeries,
+  PAYMENT_METHODS,
+} from "./editor-model";
+import type { EditorReferences } from "./editor-references";
+import type { EditorDraftFields } from "./editor-state";
+
+interface PaymentFields extends EditorDraftFields {
+  readonly isIssued: boolean;
+  readonly canAdmin: boolean;
+  readonly hasSavedTerms: boolean;
+  readonly showVat: boolean;
+  readonly bankAccounts: ReadonlyArray<BankAccountOption>;
+  readonly seriesList: EditorReferences["seriesList"];
+  readonly fxStatus: EditorFxStatus;
+}
+
+export function EditorPaymentSection({
+  draft,
+  setDraft,
+  isLocked,
+  isIssued,
+  canAdmin,
+  hasSavedTerms,
+  showVat,
+  bankAccounts,
+  seriesList,
+  fxStatus,
+}: PaymentFields) {
+  const { t } = useI18n();
+  return (
+    <Section title={t("documents.editor.section.payment")}>
+      <Card>
+        <CurrencyChoice
+          draft={draft}
+          setDraft={setDraft}
+          isLocked={isLocked}
+          bankAccounts={bankAccounts}
+        />
+        <EditorFxFields draft={draft} setDraft={setDraft} isLocked={isLocked} status={fxStatus} />
+        <SegmentedChoice
+          label={t("documents.editor.paymentMethod")}
+          value={draft.paymentMethod}
+          choices={Arr.map(PAYMENT_METHODS, (m) => ({
+            value: m,
+            label: t(enumKey({ name: "paymentMethod", value: m })),
+          }))}
+          onChange={(paymentMethod) => {
+            if (!isLocked) setDraft({ ...draft, paymentMethod });
+          }}
+        />
+        <BankAccountChoice
+          draft={draft}
+          setDraft={setDraft}
+          isLocked={isLocked}
+          bankAccounts={bankAccounts}
+        />
+        <NumberingFields
+          draft={draft}
+          setDraft={setDraft}
+          isLocked={isLocked}
+          seriesList={seriesList}
+          isIssued={isIssued}
+          canAdmin={canAdmin}
+          hasSavedTerms={hasSavedTerms}
+        />
+        <SavedTermsFields
+          draft={draft}
+          setDraft={setDraft}
+          isLocked={isLocked}
+          hasSavedTerms={hasSavedTerms}
+          showVat={showVat}
+        />
+        <View className="flex-row gap-2">
+          <View className="flex-1">
+            <TextField
+              label={t("documents.editor.variableSymbol")}
+              value={draft.variableSymbol}
+              onChangeText={(value) => setDraft({ ...draft, variableSymbol: value })}
+              disabled={isLocked}
+            />
+          </View>
+          <View className="flex-1">
+            <TextField
+              label={t("documents.editor.orderNumber")}
+              value={draft.orderNumber}
+              onChangeText={(value) => setDraft({ ...draft, orderNumber: value })}
+              disabled={isLocked}
+            />
+          </View>
+        </View>
+      </Card>
+    </Section>
+  );
+}
+
+type BankAccountFields = EditorDraftFields & {
+  readonly bankAccounts: ReadonlyArray<BankAccountOption>;
+};
+
+function CurrencyChoice({ draft, setDraft, isLocked, bankAccounts }: BankAccountFields) {
+  const { t } = useI18n();
+  return (
+    <SegmentedChoice
+      label={t("documents.editor.currency")}
+      value={draft.currency}
+      choices={Arr.map(COMMON_CURRENCIES, (cur) => ({ value: cur, label: cur }))}
+      onChange={(currency) => {
+        if (isLocked) return;
+        setDraft({
+          ...draft,
+          currency,
+          bankAccountId: defaultBankAccountId(bankAccounts, currency),
+        });
+      }}
+    />
+  );
+}
+
+function BankAccountChoice({ draft, setDraft, isLocked, bankAccounts }: BankAccountFields) {
+  const { t } = useI18n();
+  const currencyBankAccounts = matchingBankAccounts(bankAccounts, draft.currency);
+  if (currencyBankAccounts.length === 0) {
+    return (
+      <Banner
+        tone="warning"
+        text={t("documents.editor.warning.no_bank_account_for_currency", {
+          currency: draft.currency,
+        })}
+      />
+    );
+  }
+  return (
+    <SegmentedChoice
+      label={t("documents.editor.bankAccount")}
+      value={draft.bankAccountId}
+      choices={Arr.map(currencyBankAccounts, (b) => ({
+        value: b.id,
+        label: (b.name ?? "") !== "" ? `${b.name} (${b.iban})` : b.iban,
+      }))}
+      onChange={(bankAccountId) => {
+        if (!isLocked) setDraft({ ...draft, bankAccountId });
+      }}
+    />
+  );
+}
+
+function savedValueChoice(local: ReturnType<typeof useI18n>["local"]) {
+  return {
+    value: "keep" as const,
+    label: local({ cs: "Ponechat uložené", en: "Keep saved value" }),
+  };
+}
+
+function NumberingFields({
+  draft,
+  setDraft,
+  isLocked,
+  seriesList,
+  isIssued,
+  canAdmin,
+  hasSavedTerms,
+}: EditorDraftFields & {
+  readonly seriesList: EditorReferences["seriesList"];
+  readonly isIssued: boolean;
+  readonly canAdmin: boolean;
+  readonly hasSavedTerms: boolean;
+}) {
+  const { t } = useI18n();
+  if (!isIssued) {
+    return (
+      <SeriesChoice
+        draft={draft}
+        setDraft={setDraft}
+        isLocked={isLocked}
+        seriesList={seriesList}
+        hasSavedTerms={hasSavedTerms}
+      />
+    );
+  }
+  if (!canAdmin || isLocked) return null;
+  return (
+    <TextField
+      label={t("documents.editor.overrideNumber")}
+      value={draft.overrideNumber}
+      onChangeText={(value) => setDraft({ ...draft, overrideNumber: value })}
+    />
+  );
+}
+
+function SeriesChoice({
+  draft,
+  setDraft,
+  isLocked,
+  seriesList,
+  hasSavedTerms,
+}: EditorDraftFields & {
+  readonly seriesList: EditorReferences["seriesList"];
+  readonly hasSavedTerms: boolean;
+}) {
+  const { t, local } = useI18n();
+  const kindSeries = matchingSeries(seriesList, draft.kind);
+  if (kindSeries.length === 0) return null;
+  const selectedSeries = Option.getOrNull(
+    Arr.findFirst(kindSeries, (series) => series.id === draft.seriesId),
+  );
+  const keepSaved = savedValueChoice(local);
+  return (
+    <>
+      <SegmentedChoice
+        label={t("documents.editor.series")}
+        value={draft.seriesId ?? (hasSavedTerms ? null : "keep")}
+        choices={[
+          ...(!hasSavedTerms ? [keepSaved] : []),
+          ...Arr.map(kindSeries, (s) => ({ value: s.id, label: s.name })),
+        ]}
+        onChange={(seriesId) => {
+          if (!isLocked) setDraft({ ...draft, seriesId: seriesId === "keep" ? null : seriesId });
+        }}
+      />
+      {selectedSeries !== null ? (
+        <Text variant="meta" color="onSurfaceVariant" numeric>
+          {t("documents.editor.numberHint", { number: selectedSeries.nextNumber })}
+        </Text>
+      ) : null}
+    </>
+  );
+}
+
+function SavedTermsFields({
+  draft,
+  setDraft,
+  isLocked,
+  hasSavedTerms,
+  showVat,
+}: EditorDraftFields & { readonly hasSavedTerms: boolean; readonly showVat: boolean }) {
+  const { t, local } = useI18n();
+  const keepSaved = savedValueChoice(local);
+  return (
+    <>
+      <SegmentedChoice
+        label={t("documents.editor.language")}
+        value={draft.language ?? (hasSavedTerms ? null : "keep")}
+        choices={[
+          ...(!hasSavedTerms ? [keepSaved] : []),
+          { value: "cs", label: t(enumKey({ name: "locale", value: "cs" })) },
+          { value: "en", label: t(enumKey({ name: "locale", value: "en" })) },
+        ]}
+        onChange={(language: Locale | "keep") => {
+          if (!isLocked) setDraft({ ...draft, language: language === "keep" ? null : language });
+        }}
+      />
+      {showVat ? (
+        <VatPricingBasis
+          draft={draft}
+          setDraft={setDraft}
+          isLocked={isLocked}
+          hasSavedTerms={hasSavedTerms}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function VatPricingBasis({
+  draft,
+  setDraft,
+  isLocked,
+  hasSavedTerms,
+}: EditorDraftFields & { readonly hasSavedTerms: boolean }) {
+  const { t, local } = useI18n();
+  if (hasSavedTerms) {
+    return (
+      <SwitchRow
+        label={t("documents.editor.pricesIncludeVat")}
+        value={draft.pricesIncludeVat === true}
+        disabled={isLocked}
+        onChange={(pricesIncludeVat) => setDraft({ ...draft, pricesIncludeVat })}
+      />
+    );
+  }
+  const keepSaved = savedValueChoice(local);
+  return (
+    <SegmentedChoice
+      label={t("documents.editor.pricesIncludeVat")}
+      value={
+        draft.pricesIncludeVat === null
+          ? "keep"
+          : draft.pricesIncludeVat === true
+            ? "inclusive"
+            : "exclusive"
+      }
+      choices={[
+        keepSaved,
+        { value: "inclusive", label: local({ cs: "S DPH", en: "Including VAT" }) },
+        { value: "exclusive", label: local({ cs: "Bez DPH", en: "Excluding VAT" }) },
+      ]}
+      onChange={(basis) => {
+        if (!isLocked)
+          setDraft({
+            ...draft,
+            pricesIncludeVat: basis === "keep" ? null : basis === "inclusive",
+          });
+      }}
+    />
+  );
+}

@@ -1,0 +1,253 @@
+{
+  "schemaVersion": 1,
+  "calibrationFactor": 0.0725,
+  "maxScore": 15,
+  "entries": {
+    "apps/server/src/auth/AuthServerLive.ts::makeAuthServerLayer": {
+      "score": 24.170661011613404
+    },
+    "apps/server/src/auth/PrincipalResolverLive.ts::PrincipalResolverLive": {
+      "score": 45.01324614221993
+    },
+    "apps/server/src/auth/invitationSignUp.ts::makeAuthWithInvitationSignUp": {
+      "score": 18.908565600061586
+    },
+    "apps/server/src/auth/oauthWorkspace.ts::makeWorkspaceAuth": {
+      "score": 133.56417960628107
+    },
+    "apps/server/src/config-contract.ts::collectKvitbitProviderSubtree": {
+      "score": 32.55589817024056
+    },
+    "apps/server/src/config-contract.ts::parseIpv6Words": {
+      "score": 16.686993389717927
+    },
+    "apps/server/src/config-contract.ts::resolveBotProtectionConfigImpl": {
+      "score": 17.73710279445374
+    },
+    "apps/server/src/config-contract.ts::resolveEmailConfigImpl": {
+      "score": 61.20242314479919
+    },
+    "apps/server/src/config-contract.ts::validateServerRuntimeEnvImpl": {
+      "score": 17.315137056679987
+    },
+    "apps/server/src/http/analyticsProxy.ts::AnalyticsProxyRoutesLive": {
+      "score": 17.638298976515873
+    },
+    "apps/server/src/http/edge/middleware.ts::EdgeGuardLive": {
+      "score": 37.878166121765815
+    },
+    "apps/server/src/http/feedback/issue.ts::issueContent": {
+      "score": 17.69631467959602
+    },
+    "apps/server/src/http/groups/apiKeys.ts::ApiKeysGroupLive": {
+      "score": 24.83734913795742
+    },
+    "apps/server/src/http/groups/branding.ts::BrandingGroupLive": {
+      "score": 24.971197431548337
+    },
+    "apps/server/src/http/groups/connectedApps.ts::ConnectedAppsGroupLive": {
+      "score": 15.170948851840677
+    },
+    "apps/server/src/http/groups/documents.ts::DocumentsGroupLive": {
+      "score": 37.84470365681313
+    },
+    "apps/server/src/http/groups/expenses.ts::ExpensesGroupLive": {
+      "score": 17.562113403449032
+    },
+    "apps/server/src/http/groups/me.ts::MeGroupLive": {
+      "score": 65.86773698822672
+    },
+    "apps/server/src/http/groups/oauthConsent.ts::OauthConsentGroupLive": {
+      "score": 53.27649312427154
+    },
+    "apps/server/src/http/groups/templates.ts::TemplatesGroupLive": {
+      "score": 16.424729343906847
+    },
+    "apps/server/src/http/groups/workspace.ts::WorkspaceGroupLive": {
+      "score": 17.5356593494839
+    },
+    "apps/server/src/http/groups/workspace/themeColor.ts::DEFAULT_VC": {
+      "score": 17.502356653672997
+    },
+    "apps/server/src/http/groups/workspace/themeColor.ts::solveToRgb": {
+      "score": 38.811684906470504
+    },
+    "apps/server/src/http/groups/workspace/themeColor.ts::xyzFromCam16": {
+      "score": 17.05061846911598
+    },
+    "apps/server/src/http/groups/workspace/themeResolver.ts::resolveMaterialThemeBuilder": {
+      "score": 17.170635503281325
+    },
+    "apps/server/src/http/groups/workspace/themeResolver.ts::resolveTheme": {
+      "score": 23.83240978130228
+    },
+    "apps/server/src/http/mobile/config.ts::MobileConfigLive": {
+      "score": 69.56406209234896
+    },
+    "apps/server/src/http/mobile/routes.ts::handleManifest": {
+      "score": 17.359226587780523
+    },
+    "apps/server/src/http/mobile/storage.ts::makeGcsMobileStorage": {
+      "score": 52.89086628453915
+    },
+    "apps/server/src/http/mobile/storage.ts::makeLocalMobileStorage": {
+      "score": 52.18062269052463
+    },
+    "apps/server/src/http/static.ts::webHandler": {
+      "score": 18.62378236821241
+    },
+    "apps/server/src/logging/logger.ts::makeServerLogger": {
+      "score": 214.04612932822153
+    },
+    "apps/server/src/logging/redact.ts::sanitizeValue": {
+      "score": 39.56609024009805
+    },
+    "apps/server/src/mcp/confirmation.ts::makeConfirmations": {
+      "score": 36.15732717833002
+    },
+    "apps/server/src/mcp/resources.ts::readResource": {
+      "score": 27.44165737151751
+    },
+    "apps/server/src/mcp/tools.ts::callTool": {
+      "score": 420.4291225297459
+    },
+    "apps/server/src/mcp/transport.ts::handleMcpPost": {
+      "score": 87.23570403480123
+    },
+    "apps/server/src/persistence/CoreStoreSql.ts::makeCoreStoreSql": {
+      "score": 44.03715446647536
+    },
+    "apps/server/src/persistence/repos/contacts.ts::spec": {
+      "score": 20.027978912088468
+    },
+    "apps/server/src/persistence/repos/deliveries.ts::DeliveriesRepoSql": {
+      "score": 25.150063880998662
+    },
+    "apps/server/src/persistence/repos/documents.ts::DocumentsRepoSql": {
+      "score": 156.2791667704719
+    },
+    "apps/server/src/persistence/repos/documents.ts::spec": {
+      "score": 66.79033486949638
+    },
+    "apps/server/src/persistence/repos/expenses.ts::ExpensesRepoSql": {
+      "score": 22.813956137896504
+    },
+    "apps/server/src/persistence/repos/reportArchivePages.ts::archivePages": {
+      "score": 18.410429573758666
+    },
+    "apps/server/src/persistence/repos/sharelinks.ts::ShareLinksRepoSql": {
+      "score": 19.232658917665518
+    },
+    "apps/server/src/persistence/repos/workspaces.ts::WorkspacesRepoSql": {
+      "score": 30.14195605584523
+    },
+    "apps/server/src/persistence/repos/workspaces.ts::workspaceSpec": {
+      "score": 33.74153767809584
+    },
+    "apps/server/src/persistence/table.ts::makeTable": {
+      "score": 32.73775922894656
+    },
+    "apps/server/src/projections/documents.ts::ProjectedDocumentsLive": {
+      "score": 20.299406419369582
+    },
+    "apps/server/src/projections/documents.ts::resolveDocumentFieldsAtRevision": {
+      "score": 19.484043487255217
+    },
+    "apps/server/src/projections/documents.ts::runKeyedProjection": {
+      "score": 16.852301011673752
+    },
+    "apps/server/src/runtime/crons.ts::makeCronHandlers": {
+      "score": 34.5612177792336
+    },
+    "apps/server/src/runtime/workflows.ts::makeWorkflowHandlersLayer": {
+      "score": 78.11143160350841
+    },
+    "apps/server/src/runtime/zip.ts::streamZip": {
+      "score": 178.14687777658918
+    },
+    "apps/server/src/wiring/attachmentInventory.ts::gcsAttachmentInventory": {
+      "score": 40.411013028974736
+    },
+    "apps/server/src/wiring/attachmentInventory.ts::localAttachmentInventory": {
+      "score": 35.23164857923054
+    },
+    "apps/server/src/wiring/email.ts::makeEmailSenderLayerImpl": {
+      "score": 18.88905836053282
+    },
+    "apps/server/src/wiring/pdf.ts::DocumentRendererLive": {
+      "score": 220.41411976963664
+    },
+    "apps/server/src/wiring/pdf.ts::documentViewToRenderModel": {
+      "score": 17.91441775445928
+    },
+    "infra/alchemy/src/bootstrap.ts::declareKvitbitStack": {
+      "score": 32.54137480957952
+    },
+    "infra/alchemy/src/config.ts::collectKvitbitProviderSubtree": {
+      "score": 32.55589817024056
+    },
+    "infra/alchemy/src/config.ts::loadStackConfig": {
+      "score": 158.92244841316676
+    },
+    "infra/alchemy/src/config.ts::validateStackConfigSync": {
+      "score": 236.95472926126948
+    },
+    "infra/alchemy/src/deploy-preflight.ts::parseIpv6Words": {
+      "score": 16.686993389717927
+    },
+    "infra/alchemy/src/deploy-preflight.ts::validateDeployPreflight": {
+      "score": 47.730342699191645
+    },
+    "infra/alchemy/src/google-api.ts::makeGoogleApi": {
+      "score": 31.677139125209134
+    },
+    "infra/alchemy/src/mail-forwarder/mime.ts::renderSegments": {
+      "score": 17.254945538738408
+    },
+    "infra/alchemy/src/mail-forwarder/mime.ts::splitMultipart": {
+      "score": 15.193228048451703
+    },
+    "infra/alchemy/src/mail-forwarder/mime.ts::walkEntity": {
+      "score": 48.890696586492616
+    },
+    "infra/alchemy/src/mail-forwarder/relay.ts::buildResendForwardPayload": {
+      "score": 67.48280018094144
+    },
+    "infra/alchemy/src/mail-forwarder/relay.ts::makeMailRelay": {
+      "score": 41.62756280650226
+    },
+    "infra/alchemy/src/mail-forwarder/smtp.ts::createRawSmtpServer": {
+      "score": 258.40469755657165
+    },
+    "infra/alchemy/src/mail-forwarder/smtp.ts::parseEnvelopePathImpl": {
+      "score": 34.99614397012749
+    },
+    "infra/alchemy/src/resources/dns.ts::declareKvitbitDns": {
+      "score": 47.572570079871234
+    },
+    "infra/alchemy/src/resources/edge-backend-service.ts::EdgeBackendServiceProvider": {
+      "score": 69.89053331667091
+    },
+    "infra/alchemy/src/resources/edge-backend-service.ts::backendServiceDrift": {
+      "score": 34.99654430732922
+    },
+    "infra/alchemy/src/resources/edge-compute-api.ts::makeEdgeComputeApi": {
+      "score": 33.549651151202305
+    },
+    "infra/alchemy/src/resources/edge-security-policy.ts::EdgeSecurityPolicyProvider": {
+      "score": 112.60707867463913
+    },
+    "infra/alchemy/src/resources/edge.ts::declareKvitbitEdge": {
+      "score": 18.33115152725282
+    },
+    "infra/alchemy/src/resources/foundation.ts::declareFoundation": {
+      "score": 24.917978405126284
+    },
+    "infra/alchemy/src/resources/monitoring-provider.ts::makeMonitoringApi": {
+      "score": 16.759909781302284
+    },
+    "infra/alchemy/src/resources/monitoring-provider.ts::monitoringLifecycle": {
+      "score": 110.6823630902764
+    }
+  }
+}

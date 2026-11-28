@@ -69,33 +69,44 @@ export interface SaveOnboardingOptions {
   readonly store?: OnboardingStore;
 }
 
-const save = Effect.fn("Onboarding.save")(function* (
-  api: ApiRunner,
-  input: {
-    readonly workspace: NewWorkspace;
-    readonly issuingEntity: IssuingEntityPatch | null;
-    readonly bank: BankAccountInput | null;
-  },
-  options: SaveOnboardingOptions,
-) {
+interface OnboardingInput {
+  readonly workspace: NewWorkspace;
+  readonly issuingEntity: IssuingEntityPatch | null;
+  readonly bank: BankAccountInput | null;
+}
+
+type SaveStep = "workspace" | "issuer" | "bank";
+
+interface SaveResult {
+  readonly step: SaveStep;
+  readonly result: ApiResult<OnboardingWorkspaceRef>;
+}
+
+const stageFailure = (step: SaveStep, error: UiError) =>
+  ({ _tag: "OnboardingStepFailed", step, error }) as const;
+
+const persistOrFail = <A, E>(step: SaveStep, effect: Effect.Effect<A, E>) =>
+  Effect.mapError(effect, () => stageFailure(step, UiError.offline));
+
+function onboardingCheckpoint(options: SaveOnboardingOptions) {
   const { scope, fields, onProgress } = options;
   const store = options.store ?? onboardingStore;
   const owner = onboardingOwner(scope);
   const persistState = Effect.fn("Onboarding.persistState")(function* (
-    nextProgress: OnboardingProgress | null,
-    nextStep: OnboardingStep,
+    progress: OnboardingProgress | null,
+    step: OnboardingStep,
   ) {
     yield* fromMobilePromise(() =>
       store.write({
         version: 1,
         origin: scope.origin,
         userId: scope.userId,
-        step: nextStep,
-        progress: nextProgress,
+        step,
+        progress,
         fields,
       }),
     );
-    onProgress(nextProgress);
+    onProgress(progress);
   });
 
   const clearState = Effect.fn("Onboarding.clearState")(function* () {
@@ -103,155 +114,170 @@ const save = Effect.fn("Onboarding.save")(function* (
     onProgress(null);
   });
 
-  let progress = options.progress;
-  if (progress === null) {
+  const loadProgress = Effect.fn("Onboarding.loadProgress")(function* () {
+    if (options.progress !== null) return options.progress;
     const persisted = yield* fromMobilePromise(() => store.read(scope.origin, scope.userId));
-    progress = persisted?.progress ?? null;
-  }
-  if (progress !== null && options.progress === null) {
-    onProgress(progress);
-  }
+    const progress = persisted?.progress ?? null;
+    if (progress !== null) onProgress(progress);
+    return progress;
+  });
 
-  if (progress === null) {
-    const persisted = yield* Effect.result(persistState(null, options.step ?? 3));
-    if (Result.isFailure(persisted)) {
-      return { step: "workspace" as const, result: err(UiError.offline) };
-    }
+  return { owner, persistState, clearState, loadProgress };
+}
 
-    const needsIssuer = input.issuingEntity !== null;
-    const needsBank = input.bank !== null;
-    const result = yield* Effect.promise(() =>
-      runRequestIntent(
-        owner,
-        "onboard/workspace",
-        input.workspace,
-        (key) =>
-          api.run((client) =>
-            client.myWorkspaces.create({
-              headers: idempotencyHeaders(key),
-              payload: input.workspace,
-            }),
-          ),
-        (workspace) =>
-          runMobileEffect(
-            toWorkspaceRef(workspace).pipe(
-              Effect.flatMap((ref) => {
-                const next: OnboardingProgress = { workspace: ref, issuerSaved: !needsIssuer };
-                return (needsIssuer || needsBank ? persistState(next, 3) : clearState()).pipe(
-                  Effect.tap(() =>
-                    Effect.sync(() => {
-                      progress = next;
-                    }),
-                  ),
-                );
-              }),
-            ),
-          ),
-      ),
-    );
-    if (result._tag === "Err") {
-      if (!isRequestIntentExpired(result.error) && settlesRequestIntent(result)) {
-        yield* Effect.ignore(clearState());
-      }
-      return { step: "workspace" as const, result };
-    }
-    if (progress === null) {
-      progress = {
-        workspace: yield* toWorkspaceRef(result.value),
-        issuerSaved: !needsIssuer,
-      };
-    }
-  }
+type OnboardingCheckpoint = ReturnType<typeof onboardingCheckpoint>;
 
-  const workspaceId = progress.workspace.id;
-  const issuingEntity = input.issuingEntity;
-  if (!progress.issuerSaved && issuingEntity !== null) {
-    const persisted = yield* Effect.result(persistState(progress, 3));
-    if (Result.isFailure(persisted)) {
-      return { step: "issuer" as const, result: err(UiError.offline) };
-    }
+const createWorkspace = Effect.fn("Onboarding.createWorkspace")(function* (
+  api: ApiRunner,
+  input: OnboardingInput,
+  checkpoint: OnboardingCheckpoint,
+  step: OnboardingStep,
+) {
+  const { owner, persistState, clearState } = checkpoint;
+  yield* persistOrFail("workspace", persistState(null, step));
 
-    const revision = progress.workspace.revision;
-    let result = yield* Effect.promise(() =>
-      api.run((client) =>
-        client.workspace.updateIssuingEntity({
-          params: { workspaceId },
-          headers: ifMatchHeaders(revision),
-          payload: issuingEntity,
-        }),
-      ),
-    );
-    if (result._tag === "Err" && describeError(result.error).staleRevision) {
-      // The PATCH may have committed before its response was lost. Continue only
-      // if the current entity already contains every edit from this attempt.
-      const current = yield* Effect.promise(() =>
-        api.run((client) => client.workspace.current({ params: { workspaceId } })),
-      );
-      if (
-        current._tag === "Ok" &&
-        isJson(current.value["issuingEntity"]) &&
-        isJson(issuingEntity) &&
-        includesPatch(current.value["issuingEntity"], issuingEntity)
-      ) {
-        result = current;
-      }
-    }
-    if (result._tag === "Err") {
-      yield* Effect.ignore(persistState(progress, 1));
-      return { step: "issuer" as const, result };
-    }
-    const next: OnboardingProgress = {
-      workspace: yield* toWorkspaceRef(result.value),
-      issuerSaved: true,
-    };
-    const updated = yield* Effect.result(
-      input.bank === null ? clearState() : persistState(next, 3),
-    );
-    if (Result.isFailure(updated)) {
-      return { step: "issuer" as const, result: err(UiError.offline) };
-    }
+  const issuerSaved = input.issuingEntity === null;
+  const hasFollowup = !issuerSaved || input.bank !== null;
+  let progress: OnboardingProgress | null = null;
+
+  const recordWorkspace = Effect.fn("Onboarding.recordWorkspace")(function* (
+    workspace: WorkspaceView,
+  ) {
+    const ref = yield* toWorkspaceRef(workspace);
+    const next = { workspace: ref, issuerSaved };
+    yield* hasFollowup ? persistState(next, 3) : clearState();
     progress = next;
-  }
+  });
 
-  const bank = input.bank;
-  if (bank !== null) {
-    const persisted = yield* Effect.result(persistState(progress, 3));
-    if (Result.isFailure(persisted)) {
-      return { step: "bank" as const, result: err(UiError.offline) };
+  const result = yield* Effect.promise(() =>
+    runRequestIntent(
+      owner,
+      "onboard/workspace",
+      input.workspace,
+      (key) =>
+        api.run((client) =>
+          client.myWorkspaces.create({
+            headers: idempotencyHeaders(key),
+            payload: input.workspace,
+          }),
+        ),
+      (workspace) => runMobileEffect(recordWorkspace(workspace)),
+    ),
+  );
+  if (result._tag === "Err") {
+    if (!isRequestIntentExpired(result.error) && settlesRequestIntent(result)) {
+      yield* Effect.ignore(clearState());
     }
+    return yield* Effect.fail(stageFailure("workspace", result.error));
+  }
+  return progress ?? { workspace: yield* toWorkspaceRef(result.value), issuerSaved };
+});
 
-    const result = yield* Effect.promise(() =>
-      runRequestIntent(
-        owner,
-        `onboard/bank/${workspaceId}`,
-        bank,
-        (key) =>
-          api.run((client) =>
-            client.workspace.createBankAccount({
-              params: { workspaceId },
-              headers: idempotencyHeaders(key),
-              payload: bank,
-            }),
-          ),
-        () => runMobileEffect(clearState()),
-      ),
-    );
-    if (result._tag === "Err") return { step: "bank" as const, result };
-    return { step: "workspace" as const, result: ok({ value: progress.workspace }) };
+function containsIssuingEntityPatch(workspace: WorkspaceView, patch: IssuingEntityPatch): boolean {
+  const entity = workspace["issuingEntity"];
+  return isJson(entity) && isJson(patch) && includesPatch(entity, patch);
+}
+
+const updateIssuer = Effect.fn("Onboarding.updateIssuer")(function* (
+  api: ApiRunner,
+  workspace: OnboardingWorkspaceRef,
+  patch: IssuingEntityPatch,
+) {
+  const workspaceId = workspace.id;
+  const result = yield* Effect.promise(() =>
+    api.run((client) =>
+      client.workspace.updateIssuingEntity({
+        params: { workspaceId },
+        headers: ifMatchHeaders(workspace.revision),
+        payload: patch,
+      }),
+    ),
+  );
+  if (result._tag === "Ok" || !describeError(result.error).staleRevision) return result;
+
+  // The PATCH may have committed before its response was lost. Continue only
+  // if the current entity already contains every edit from this attempt.
+  const current = yield* Effect.promise(() =>
+    api.run((client) => client.workspace.current({ params: { workspaceId } })),
+  );
+  return current._tag === "Ok" && containsIssuingEntityPatch(current.value, patch)
+    ? current
+    : result;
+});
+
+const saveIssuer = Effect.fn("Onboarding.saveIssuer")(function* (
+  api: ApiRunner,
+  input: OnboardingInput,
+  checkpoint: OnboardingCheckpoint,
+  progress: OnboardingProgress,
+) {
+  const patch = input.issuingEntity;
+  if (progress.issuerSaved || patch === null) return progress;
+
+  const { persistState, clearState } = checkpoint;
+  yield* persistOrFail("issuer", persistState(progress, 3));
+  const result = yield* updateIssuer(api, progress.workspace, patch);
+  if (result._tag === "Err") {
+    yield* Effect.ignore(persistState(progress, 1));
+    return yield* Effect.fail(stageFailure("issuer", result.error));
   }
 
-  yield* Effect.ignore(clearState());
+  const next = { workspace: yield* toWorkspaceRef(result.value), issuerSaved: true };
+  yield* persistOrFail("issuer", input.bank === null ? clearState() : persistState(next, 3));
+  return next;
+});
+
+const saveBank = Effect.fn("Onboarding.saveBank")(function* (
+  api: ApiRunner,
+  bank: BankAccountInput,
+  checkpoint: OnboardingCheckpoint,
+  workspaceId: WorkspaceId,
+  progress: OnboardingProgress,
+) {
+  const { owner, persistState, clearState } = checkpoint;
+  yield* persistOrFail("bank", persistState(progress, 3));
+  const result = yield* Effect.promise(() =>
+    runRequestIntent(
+      owner,
+      `onboard/bank/${workspaceId}`,
+      bank,
+      (key) =>
+        api.run((client) =>
+          client.workspace.createBankAccount({
+            params: { workspaceId },
+            headers: idempotencyHeaders(key),
+            payload: bank,
+          }),
+        ),
+      () => runMobileEffect(clearState()),
+    ),
+  );
+  if (result._tag === "Err") return yield* Effect.fail(stageFailure("bank", result.error));
+});
+
+const save = Effect.fn("Onboarding.save")(function* (
+  api: ApiRunner,
+  input: OnboardingInput,
+  options: SaveOnboardingOptions,
+) {
+  const checkpoint = onboardingCheckpoint(options);
+  const saved = yield* checkpoint.loadProgress();
+  const workspace = saved ?? (yield* createWorkspace(api, input, checkpoint, options.step ?? 3));
+  const progress = yield* saveIssuer(api, input, checkpoint, workspace);
+  if (input.bank === null) {
+    yield* Effect.ignore(checkpoint.clearState());
+  } else {
+    yield* saveBank(api, input.bank, checkpoint, workspace.workspace.id, progress);
+  }
   return { step: "workspace" as const, result: ok({ value: progress.workspace }) };
 });
 
-export const saveOnboarding = (
-  ...args: Parameters<typeof save>
-): Promise<{
-  readonly step: "workspace" | "issuer" | "bank";
-  readonly result: ApiResult<OnboardingWorkspaceRef>;
-}> =>
+export const saveOnboarding = (...args: Parameters<typeof save>): Promise<SaveResult> =>
   runMobileEffect(
     save(...args).pipe(
+      Effect.catchTag("OnboardingStepFailed", ({ step, error }) =>
+        Effect.succeed({ step, result: err(error) }),
+      ),
       Effect.orElseSucceed(() => ({ step: "workspace" as const, result: err(UiError.offline) })),
     ),
   );

@@ -288,64 +288,102 @@ const deductibilityOf = (percent: number): Deductibility =>
 export const taxPointOf = (row: Pick<ExpenseRow, "issuedOn" | "taxableSupplyOn">) =>
   row.taxableSupplyOn ?? row.issuedOn;
 
-const scaleOf = (value: BigDecimal.BigDecimal) => BigDecimal.normalize(value).scale;
-
 /**
  * Required fields and arithmetic of a complete Expense. Returns every issue at once; the
  * supplier's figures are checked, never recalculated (core-ports 4.7).
  */
 export const validateComplete = (row: ExpenseRow): ReadonlyArray<Issue> => {
+  const { issuedOn, currency, total, taxableSupplyOn, vatLines } = row;
+  if (issuedOn === null || currency === null || total === null) return requiredFieldIssues(row);
+
+  const scale = MoneyMath.minorUnitScale(currency);
+  return [
+    ...precisionIssues(total, scale, ["total"]),
+    ...vatBreakdownIssues({ issuedOn, taxableSupplyOn, total, vatLines }, scale),
+  ];
+};
+
+const requiredFieldIssues = (row: ExpenseRow): ReadonlyArray<Issue> => {
   const issues: Array<Issue> = [];
-  const required = (path: string) =>
-    issues.push(issue("request.malformed", [path], { reason: "required" }));
-  if (row.issuedOn === null) required("issuedOn");
-  if (row.currency === null) required("currency");
-  if (row.total === null) required("total");
-  if (row.currency === null || row.total === null || row.issuedOn === null) return issues;
-
-  const scale = MoneyMath.minorUnitScale(row.currency);
-  const tooPrecise = (path: ReadonlyArray<string | number>) =>
-    issues.push(issue("request.malformed", path, { reason: "precision", scale: String(scale) }));
-  if (scaleOf(row.total) > scale) tooPrecise(["total"]);
-
-  const taxPoint = row.taxableSupplyOn ?? row.issuedOn;
-  const lines = row.vatLines ?? [];
-  if (lines.length > 0 && taxPoint < (VAT_RATE_TABLE[0]?.from ?? taxPoint)) {
-    issues.push(
-      issue("request.malformed", [row.taxableSupplyOn === null ? "issuedOn" : "taxableSupplyOn"], {
-        reason: "before_vat_table",
-      }),
-    );
-    return issues;
-  }
-  EffectArray.forEach(lines, (line, i) => {
-    if (scaleOf(line.base) > scale) tooPrecise(["vat", i, "base"]);
-    if (scaleOf(line.vat) > scale) tooPrecise(["vat", i, "vat"]);
-    const rated = BigDecimal.isPositive(VatMath.rateFor(line.treatment, taxPoint));
-    if (!(rated || BigDecimal.isZero(line.vat))) {
-      issues.push(issue("request.malformed", ["vat", i, "vat"], { reason: "vat_not_allowed" }));
-    }
-    if (line.selfAssessed !== null && !SELF_ASSESSED.has(line.treatment)) {
-      issues.push(
-        issue("request.malformed", ["vat", i, "selfAssessed"], {
-          reason: "self_assessment_not_allowed",
-        }),
-      );
-    }
-  });
-  if (lines.length > 0) {
-    const gross = sumAll(EffectArray.map(lines, (l) => BigDecimal.sum(l.base, l.vat)));
-    if (!BigDecimal.equals(gross, row.total)) {
-      issues.push(
-        issue("request.malformed", ["vat"], {
-          reason: "vat_total_mismatch",
-          expected: row.total.pipe(BigDecimal.normalize, BigDecimal.format),
-          actual: gross.pipe(BigDecimal.normalize, BigDecimal.format),
-        }),
-      );
+  for (const field of ["issuedOn", "currency", "total"] as const) {
+    if (row[field] === null) {
+      issues.push(issue("request.malformed", [field], { reason: "required" }));
     }
   }
   return issues;
+};
+
+const precisionIssues = (
+  amount: BigDecimal.BigDecimal,
+  scale: number,
+  path: ReadonlyArray<string | number>,
+): ReadonlyArray<Issue> => {
+  if (BigDecimal.normalize(amount).scale > scale) {
+    return [issue("request.malformed", path, { reason: "precision", scale: String(scale) })];
+  }
+  return [];
+};
+
+const vatBreakdownIssues = (
+  row: Pick<ExpenseRow, "taxableSupplyOn" | "vatLines"> & {
+    readonly issuedOn: IsoDate;
+    readonly total: BigDecimal.BigDecimal;
+  },
+  scale: number,
+): ReadonlyArray<Issue> => {
+  const { issuedOn, taxableSupplyOn, total, vatLines } = row;
+  if (vatLines === null || vatLines.length === 0) return [];
+
+  const taxPoint = taxableSupplyOn ?? issuedOn;
+  if (taxPoint < (VAT_RATE_TABLE[0]?.from ?? taxPoint)) {
+    const path = taxableSupplyOn === null ? "issuedOn" : "taxableSupplyOn";
+    return [issue("request.malformed", [path], { reason: "before_vat_table" })];
+  }
+  const issues: Array<Issue> = [];
+  EffectArray.forEach(vatLines, (line, index) => {
+    issues.push(...vatLineIssues(line, index, taxPoint, scale));
+  });
+  issues.push(...vatTotalIssues(vatLines, total));
+  return issues;
+};
+
+const vatLineIssues = (
+  line: StoredVatLine,
+  index: number,
+  taxPoint: IsoDate,
+  scale: number,
+): ReadonlyArray<Issue> => {
+  const issues = [
+    ...precisionIssues(line.base, scale, ["vat", index, "base"]),
+    ...precisionIssues(line.vat, scale, ["vat", index, "vat"]),
+  ];
+  const rated = BigDecimal.isPositive(VatMath.rateFor(line.treatment, taxPoint));
+  if (!(rated || BigDecimal.isZero(line.vat))) {
+    issues.push(issue("request.malformed", ["vat", index, "vat"], { reason: "vat_not_allowed" }));
+  }
+  if (line.selfAssessed !== null && !SELF_ASSESSED.has(line.treatment)) {
+    issues.push(
+      issue("request.malformed", ["vat", index, "selfAssessed"], {
+        reason: "self_assessment_not_allowed",
+      }),
+    );
+  }
+  return issues;
+};
+
+const vatTotalIssues = (
+  lines: ReadonlyArray<StoredVatLine>,
+  total: BigDecimal.BigDecimal,
+): ReadonlyArray<Issue> => {
+  const gross = sumAll(EffectArray.map(lines, (line) => BigDecimal.sum(line.base, line.vat)));
+  if (BigDecimal.equals(gross, total)) return [];
+  return [
+    issue("request.malformed", ["vat"], {
+      reason: "vat_total_mismatch",
+      expected: total.pipe(BigDecimal.normalize, BigDecimal.format),
+      actual: gross.pipe(BigDecimal.normalize, BigDecimal.format),
+    }),
+  ];
 };
 
 /** Treatments whose recipient self-assesses the VAT. */

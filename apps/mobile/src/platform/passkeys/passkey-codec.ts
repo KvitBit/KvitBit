@@ -45,23 +45,31 @@ export const bytesToBase64Url = (input: ArrayBuffer | Uint8Array): string => {
   return EffectString.replaceAll("/", "_")(EffectString.replaceAll("+", "-")(out));
 };
 
+const base64Index = (character: string): number =>
+  Option.getOrElse(EffectString.indexOf(character)(B64_ALPHA), () => -1);
+
+const decodeBase64Quartet = (padded: string, i: number, out: number[]): boolean => {
+  const c0 = padded[i] ?? "";
+  const c1 = padded[i + 1] ?? "";
+  const c2 = padded[i + 2] ?? "=";
+  const c3 = padded[i + 3] ?? "=";
+  const a = base64Index(c0);
+  const b = base64Index(c1);
+  const c = c2 === "=" ? -1 : base64Index(c2);
+  const d = c3 === "=" ? -1 : base64Index(c3);
+  if (a < 0 || b < 0) return false;
+  out.push((a << 2) | (b >>> 4));
+  if (c >= 0) out.push(((b & 0x0f) << 4) | (c >>> 2));
+  if (d >= 0) out.push(((c & 0x03) << 6) | d);
+  return true;
+};
+
 export const base64UrlToBytes = (value: string): Uint8Array<ArrayBuffer> => {
   const std = EffectString.replaceAll("_", "/")(EffectString.replaceAll("-", "+")(value));
   const padded = std + EffectString.repeat((4 - (std.length % 4)) % 4)("=");
   const out: number[] = [];
   for (let i = 0; i < padded.length; i += 4) {
-    const c0 = padded[i] ?? "";
-    const c1 = padded[i + 1] ?? "";
-    const c2 = padded[i + 2] ?? "=";
-    const c3 = padded[i + 3] ?? "=";
-    const a = Option.getOrElse(EffectString.indexOf(c0)(B64_ALPHA), () => -1);
-    const b = Option.getOrElse(EffectString.indexOf(c1)(B64_ALPHA), () => -1);
-    const c = c2 === "=" ? -1 : Option.getOrElse(EffectString.indexOf(c2)(B64_ALPHA), () => -1);
-    const d = c3 === "=" ? -1 : Option.getOrElse(EffectString.indexOf(c3)(B64_ALPHA), () => -1);
-    if (a < 0 || b < 0) break;
-    out.push((a << 2) | (b >>> 4));
-    if (c >= 0) out.push(((b & 0x0f) << 4) | (c >>> 2));
-    if (d >= 0) out.push(((c & 0x03) << 6) | d);
+    if (!decodeBase64Quartet(padded, i, out)) break;
   }
   return new Uint8Array(out);
 };

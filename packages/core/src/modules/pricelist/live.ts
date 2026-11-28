@@ -93,6 +93,62 @@ const sameContent = (a: PriceListItemRow, b: PriceListItemRow): boolean => {
   );
 };
 
+const create = Effect.fn("create")(function* (
+  repo: Context.Service.Shape<typeof PriceListRepo>,
+  workspaceId: WorkspaceId,
+  fields: PriceListItemSaveFields,
+) {
+  const missing = Option.getOrUndefined(
+    EffectArray.findFirst(
+      ["name", "unitPrice", "currency"] as const,
+      (key) => fields[key] === undefined,
+    ),
+  );
+  if (missing !== undefined) return yield* invalidAt([missing], "request.malformed");
+  const { name, unitPrice, currency } = fields;
+  if (name === undefined || unitPrice === undefined || currency === undefined) {
+    return yield* Effect.die("unreachable: required fields checked above");
+  }
+  const now = yield* nowIso;
+  const row: PriceListItemRow = {
+    id: yield* newId(PriceListItemIdSchema.make),
+    workspaceId,
+    revision: 1,
+    name,
+    description: fields.description ?? null,
+    unit: fields.unit ?? null,
+    unitPrice,
+    currency,
+    vat: fields.vat ?? null,
+    archivedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  return yield* repo.insert(row).pipe(Effect.catchTag("UniqueViolation", Effect.die));
+});
+
+const edit = Effect.fn("edit")(function* (
+  repo: Context.Service.Shape<typeof PriceListRepo>,
+  workspaceId: WorkspaceId,
+  id: PriceListItemId,
+  expectedRevision: number | undefined,
+  fields: PriceListItemSaveFields,
+) {
+  // An edit without expectedRevision is stale by definition (rule C2): report the current one.
+  const current =
+    expectedRevision === undefined
+      ? yield* Effect.flatMap(repo.lock(workspaceId, id), (row) =>
+          Effect.fail(Conflict.make({ reason: "revision_changed", currentRevision: row.revision })),
+        )
+      : yield* repo.getForUpdate(workspaceId, id, expectedRevision);
+  const nowIso_1 = yield* nowIso;
+  const next = applyFields(current, fields, nowIso_1);
+  if (sameContent(current, next)) return current;
+  return yield* repo
+    .update(next, current.revision)
+    .pipe(Effect.catchTag("UniqueViolation", Effect.die));
+});
+
 export const makePriceList: Effect.Effect<
   PriceListImpl,
   never,
@@ -106,62 +162,6 @@ export const makePriceList: Effect.Effect<
     Context.add(IdGenerator, ids),
     Context.add(PriceListRepo, repo),
   );
-
-  const create = Effect.fn("create")(function* (
-    workspaceId: WorkspaceId,
-    fields: PriceListItemSaveFields,
-  ) {
-    const missing = Option.getOrUndefined(
-      EffectArray.findFirst(
-        ["name", "unitPrice", "currency"] as const,
-        (key) => fields[key] === undefined,
-      ),
-    );
-    if (missing !== undefined) return yield* invalidAt([missing], "request.malformed");
-    const { name, unitPrice, currency } = fields;
-    if (name === undefined || unitPrice === undefined || currency === undefined) {
-      return yield* Effect.die("unreachable: required fields checked above");
-    }
-    const now = yield* nowIso;
-    const row: PriceListItemRow = {
-      id: yield* newId(PriceListItemIdSchema.make),
-      workspaceId,
-      revision: 1,
-      name,
-      description: fields.description ?? null,
-      unit: fields.unit ?? null,
-      unitPrice,
-      currency,
-      vat: fields.vat ?? null,
-      archivedAt: null,
-      createdAt: now,
-      updatedAt: now,
-    };
-    return yield* repo.insert(row).pipe(Effect.catchTag("UniqueViolation", Effect.die));
-  });
-
-  const edit = Effect.fn("edit")(function* (
-    workspaceId: WorkspaceId,
-    id: PriceListItemId,
-    expectedRevision: number | undefined,
-    fields: PriceListItemSaveFields,
-  ) {
-    // An edit without expectedRevision is stale by definition (rule C2): report the current one.
-    const current =
-      expectedRevision === undefined
-        ? yield* Effect.flatMap(repo.lock(workspaceId, id), (row) =>
-            Effect.fail(
-              Conflict.make({ reason: "revision_changed", currentRevision: row.revision }),
-            ),
-          )
-        : yield* repo.getForUpdate(workspaceId, id, expectedRevision);
-    const nowIso_1 = yield* nowIso;
-    const next = applyFields(current, fields, nowIso_1);
-    if (sameContent(current, next)) return current;
-    return yield* repo
-      .update(next, current.revision)
-      .pipe(Effect.catchTag("UniqueViolation", Effect.die));
-  });
 
   const impl: PriceListImpl = {
     save: Effect.fn("save")(
@@ -186,8 +186,8 @@ export const makePriceList: Effect.Effect<
           Effect.gen(function* () {
             const saved =
               id === undefined
-                ? yield* create(workspaceId, fields)
-                : yield* edit(workspaceId, id, expectedRevision, fields);
+                ? yield* create(repo, workspaceId, fields)
+                : yield* edit(repo, workspaceId, id, expectedRevision, fields);
             return toPriceListItemView(saved);
           }),
         );

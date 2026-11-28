@@ -69,6 +69,21 @@ const failed = (cause: unknown): PasskeyOutcome<JsonObject> => {
     : { _tag: "Failed", message: classified.message };
 };
 
+const passkeyOutcome = (
+  method: "create" | "get",
+  decoded: ReturnType<typeof decodeNativeResponse>,
+): PasskeyOutcome<JsonObject> => {
+  const normalize =
+    method === "create" ? normalizeRegistrationResponse : normalizeAuthenticationResponse;
+  const normalized = Option.isSome(decoded) ? normalize(decoded.value) : null;
+  if (normalized !== null) return { _tag: "Ok", value: normalized };
+  return {
+    _tag: "Failed",
+    message:
+      method === "create" ? "invalid registration response" : "invalid authentication response",
+  };
+};
+
 export const makeNativePasskeyBridge = (
   load: () => Promise<NativePasskeyModule | null> = loadNativeModule,
 ): PasskeyBridge => {
@@ -90,18 +105,7 @@ export const makeNativePasskeyBridge = (
     return yield* fromMobilePromise(() => native[method](options)).pipe(
       Effect.map((raw): PasskeyOutcome<JsonObject> => {
         if (raw === null || raw === undefined) return { _tag: "Cancelled" };
-        const normalize =
-          method === "create" ? normalizeRegistrationResponse : normalizeAuthenticationResponse;
-        const decoded = decodeNativeResponse(raw);
-        const normalized = Option.isSome(decoded) ? normalize(decoded.value) : null;
-        if (normalized !== null) return { _tag: "Ok", value: normalized };
-        return {
-          _tag: "Failed",
-          message:
-            method === "create"
-              ? "invalid registration response"
-              : "invalid authentication response",
-        };
+        return passkeyOutcome(method, decodeNativeResponse(raw));
       }),
       Effect.catch((error) => Effect.succeed(failed(error.cause))),
     );

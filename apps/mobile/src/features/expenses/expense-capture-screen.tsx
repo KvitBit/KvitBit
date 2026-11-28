@@ -1,5 +1,5 @@
 import type { ExpenseId } from "@kvitbit/domain/contract";
-import { describeError } from "@kvitbit/ui-port/api";
+import { describeError, type UiError } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -11,8 +11,9 @@ import {
   Trash2,
   Upload,
 } from "lucide-react-native";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
+import type { I18n } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { fromMobilePromise } from "../../runtime/request-intent";
@@ -30,7 +31,8 @@ import {
   useOverlay,
 } from "../../ui";
 import { runFeatureEffect, runFeatureSync } from "../ui-effect";
-import { encodeCaptureJournal } from "./capture-journal";
+import { captureIssueText } from "./capture-feedback";
+import { type CaptureFailure, type CaptureFile, encodeCaptureJournal } from "./capture-journal";
 import { defaultReceiptPicker, type PickerOutcome, type ReceiptPicker } from "./capture-picker";
 import {
   type CaptureAccess,
@@ -80,7 +82,8 @@ export function ExpenseCaptureScreen(props: CaptureScreenProps) {
 function CaptureForm(props: CaptureScreenProps & { readonly access: CaptureAccess }) {
   const { access, targetExpenseId = null } = props;
   const picker = props.picker ?? defaultReceiptPicker;
-  const { t, text, local } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   const network = useCaptureNetwork();
   const overlay = useOverlay();
   const [captureId, setCaptureId] = useState(props.captureId);
@@ -89,7 +92,79 @@ function CaptureForm(props: CaptureScreenProps & { readonly access: CaptureAcces
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const busy = useRef(false);
-  const [progress, setProgress] = useState<{ key: string; percent: number } | null>(null);
+  const [progress, setProgress] = useState<CaptureProgress | null>(null);
+  useCaptureJobs(access, t, setJobs, setBannerError);
+  const job = findCaptureJob(jobs, targetExpenseId, captureId);
+  const failure = job?.submission?.failure;
+  const submitted = job?.submission !== undefined;
+  const visibleFields = job?.submission?.fields ?? fields;
+  const actions = {
+    access,
+    targetExpenseId,
+    captureId,
+    setCaptureId,
+    job,
+    fields,
+    submitted,
+    busy,
+    setBannerError,
+    setSubmitting,
+    setProgress,
+    network,
+    overlay,
+    i18n,
+  };
+  const canUpload = job !== undefined && canRetryCapture(job);
+  return (
+    <Screen
+      title={t("expenses.capture.title")}
+      back
+      footer={
+        <CaptureFooter
+          failure={failure}
+          submitting={submitting}
+          disabled={!canUpload}
+          onUpload={() => runFeatureEffect(uploadCapture(actions))}
+        />
+      }
+    >
+      <CaptureFailureNotice
+        failure={failure}
+        bannerError={bannerError}
+        onDiscard={() => runFeatureEffect(discardCapture(actions))}
+      />
+      {submitted ? null : (
+        <CapturePickerButtons
+          picker={picker}
+          pick={(open) => runFeatureEffect(pickReceipts(actions, open))}
+        />
+      )}
+      {job === undefined ? null : (
+        <CapturePages
+          job={job}
+          progress={progress}
+          onRemove={(key) => removeCaptureFile(actions, job.key, key)}
+        />
+      )}
+      {targetExpenseId === null ? (
+        <CaptureQuickDetails
+          visibleFields={visibleFields}
+          submitted={submitted}
+          updateField={(key, value) => {
+            if (!(submitted || busy.current))
+              setFields((previous) => ({ ...previous, [key]: value }));
+          }}
+        />
+      ) : null}
+    </Screen>
+  );
+}
+
+function findCaptureJob(
+  jobs: readonly CaptureJob[],
+  targetExpenseId: ExpenseId | null,
+  captureId: string | undefined,
+) {
   const job = Option.getOrUndefined(
     Arr.findFirst(
       jobs,
@@ -99,11 +174,15 @@ function CaptureForm(props: CaptureScreenProps & { readonly access: CaptureAcces
         (captureId === undefined || item.key === captureId),
     ),
   );
-  const staged = job?.files ?? [];
-  const failure = job?.submission?.failure;
-  const submitted = job?.submission !== undefined;
-  const visibleFields = job?.submission?.fields ?? fields;
+  return job;
+}
 
+function useCaptureJobs(
+  access: CaptureAccess,
+  t: I18n["t"],
+  setJobs: (jobs: readonly CaptureJob[]) => void,
+  setBannerError: (error: string) => void,
+) {
   useEffect(() => {
     let active = true;
     const refresh = () =>
@@ -132,270 +211,434 @@ function CaptureForm(props: CaptureScreenProps & { readonly access: CaptureAcces
       active = false;
       unsubscribe();
     };
-  }, [access, t]);
+  }, [access, setBannerError, setJobs, t]);
+}
 
-  function updateField(key: keyof CaptureFields, value: string) {
-    if (!(submitted || busy.current)) setFields((previous) => ({ ...previous, [key]: value }));
-  }
+interface CaptureProgress {
+  readonly key: string;
+  readonly percent: number;
+}
 
-  const pick = Effect.fn("ExpenseCapture.pick")(function* (open: () => Promise<PickerOutcome>) {
-    if (!access.canWrite() || submitted || busy.current) return;
-    busy.current = true;
-    setBannerError(null);
-    yield* Effect.gen(function* () {
-      const outcome = yield* fromMobilePromise(open);
-      if (!access.canWrite() || outcome._tag === "Cancelled") return;
-      if (outcome._tag === "PermissionDenied") {
-        setBannerError(t("expenses.capture.cameraDenied"));
-        return;
-      }
-      if (outcome._tag === "Error") {
-        setBannerError(outcome.message);
-        return;
-      }
+interface CaptureFormActions {
+  readonly access: CaptureAccess;
+  readonly targetExpenseId: ExpenseId | null;
+  readonly captureId: string | undefined;
+  readonly setCaptureId: (captureId: string | undefined) => void;
+  readonly job: CaptureJob | undefined;
+  readonly fields: CaptureFields;
+  readonly submitted: boolean;
+  readonly busy: RefObject<boolean>;
+  readonly setBannerError: (error: string | null) => void;
+  readonly setSubmitting: (submitting: boolean) => void;
+  readonly setProgress: (progress: CaptureProgress | null) => void;
+  readonly network: ReturnType<typeof useCaptureNetwork>;
+  readonly overlay: ReturnType<typeof useOverlay>;
+  readonly i18n: I18n;
+}
+
+const pickReceipts = Effect.fn("ExpenseCapture.pick")(function* (
+  actions: CaptureFormActions,
+  open: () => Promise<PickerOutcome>,
+) {
+  const {
+    access,
+    submitted,
+    busy,
+    setBannerError,
+    i18n: { t },
+  } = actions;
+  if (!access.canWrite() || submitted || busy.current) return;
+  busy.current = true;
+  setBannerError(null);
+  yield* stagePickedReceipts(actions, open).pipe(
+    Effect.orElseSucceed(() => setBannerError(t("error.unknown"))),
+    Effect.ensuring(
+      Effect.sync(() => {
+        busy.current = false;
+      }),
+    ),
+  );
+});
+
+const stagePickedReceipts = Effect.fn("ExpenseCapture.stage")(function* (
+  actions: CaptureFormActions,
+  open: () => Promise<PickerOutcome>,
+) {
+  const { access, setBannerError, targetExpenseId, captureId, setCaptureId, i18n } = actions;
+  const outcome = yield* fromMobilePromise(open);
+  if (!access.canWrite()) return;
+  switch (outcome._tag) {
+    case "Cancelled":
+      return;
+    case "PermissionDenied":
+      setBannerError(i18n.t("expenses.capture.cameraDenied"));
+      return;
+    case "Error":
+      setBannerError(outcome.message);
+      return;
+    case "Picked": {
       const result = yield* fromMobilePromise(() =>
         captureQueue.stage(access, targetExpenseId, outcome.files),
       );
       if (captureId !== undefined && result.job !== undefined) setCaptureId(result.job.key);
-      for (const issue of result.issues) {
-        if (issue === "too_large") {
-          setBannerError(
-            local({ cs: "Soubor je větší než 20 MB.", en: "File exceeds 20 MB limit." }),
-          );
-        } else if (issue === "unsupported_type") {
-          setBannerError(
-            t("expenses.attachmentViewer.allowedTypes", { types: "PDF, JPEG, PNG, HEIC" }),
-          );
-        } else {
-          setBannerError(t("error.unknown"));
-        }
-      }
-    }).pipe(
-      Effect.orElseSucceed(() => setBannerError(t("error.unknown"))),
-      Effect.ensuring(
-        Effect.sync(() => {
-          busy.current = false;
-        }),
-      ),
-    );
-  }, runFeatureEffect);
+      for (const issue of result.issues) setBannerError(captureIssueText(i18n)(issue));
+    }
+  }
+});
 
-  const uploadAll = Effect.fn("ExpenseCapture.uploadAll")(function* () {
-    if (!access.canWrite() || busy.current || job === undefined || !canRetryCapture(job)) return;
-    busy.current = true;
-    setBannerError(null);
-    setSubmitting(true);
-    yield* Effect.gen(function* () {
-      const result = yield* fromMobilePromise(() =>
-        captureQueue.submit(access, network, job.key, fields, (key, value) =>
-          setProgress({ key, percent: Math.round(value * 100) }),
-        ),
-      );
-      if (result?.done === true && result.expenseId !== null && access.canWrite()) {
-        const rejected = Arr.some(result.files, (receipt) => receipt.result?.kind === "rejected");
-        overlay.toast(t(rejected ? "error.invalid" : "common.toast.saved"));
-        navigate(
-          { _tag: "Expense", ws: access.scope.workspaceSlug, id: result.expenseId, mode: "edit" },
-          { replace: true },
-        );
-      }
-    }).pipe(
-      Effect.orElseSucceed(() => setBannerError(t("error.unknown"))),
-      Effect.ensuring(
-        Effect.sync(() => {
-          setProgress(null);
-          setSubmitting(false);
-          busy.current = false;
-        }),
-      ),
-    );
-  }, runFeatureEffect);
-
-  const discardJob = Effect.fn("ExpenseCapture.discard")(function* () {
-    if (!access.canWrite() || job === undefined || busy.current) return;
-    const confirmed = yield* fromMobilePromise(() =>
-      overlay.confirm({
-        title: local({ cs: "Odstranit místní kopie?", en: "Discard local copies?" }),
-        body: local({
-          cs: "Přijaté účtenky budou z tohoto zařízení odstraněny.",
-          en: "The queued receipts will be removed from this device.",
-        }),
-        confirmLabel: t("common.action.discard"),
-        cancelLabel: t("common.action.cancel"),
-        destructive: true,
+const uploadCapture = Effect.fn("ExpenseCapture.uploadAll")(function* (
+  actions: CaptureFormActions,
+) {
+  const {
+    access,
+    busy,
+    job,
+    setBannerError,
+    setSubmitting,
+    setProgress,
+    i18n: { t },
+  } = actions;
+  if (!access.canWrite() || busy.current || job === undefined || !canRetryCapture(job)) return;
+  busy.current = true;
+  setBannerError(null);
+  setSubmitting(true);
+  yield* submitCapture(actions, job.key).pipe(
+    Effect.orElseSucceed(() => setBannerError(t("error.unknown"))),
+    Effect.ensuring(
+      Effect.sync(() => {
+        setProgress(null);
+        setSubmitting(false);
+        busy.current = false;
       }),
-    );
-    if (!(confirmed && access.canWrite())) return;
-    yield* fromMobilePromise(() => captureQueue.discard(access, job.key)).pipe(
-      Effect.match({
-        onFailure: () => setBannerError(t("error.unknown")),
-        onSuccess: () => {
-          setCaptureId(undefined);
-          setBannerError(null);
-        },
-      }),
-    );
-  }, runFeatureEffect);
+    ),
+  );
+});
 
-  const shownError =
-    bannerError ??
-    (failure === undefined
-      ? null
-      : failure.kind === "expired"
-        ? local({
-            cs: "Uložení se nepodařilo potvrdit. Zkontrolujte, zda už je výdaj v seznamu.",
-            en: "We couldn't confirm the save. Check your Expenses list for this receipt.",
-          })
-        : text(describeError(failure.error).text));
+const submitCapture = Effect.fn("ExpenseCapture.submit")(function* (
+  actions: CaptureFormActions,
+  jobKey: string,
+) {
+  const {
+    access,
+    network,
+    fields,
+    setProgress,
+    overlay,
+    i18n: { t },
+  } = actions;
+  const result = yield* fromMobilePromise(() =>
+    captureQueue.submit(access, network, jobKey, fields, (key, value) =>
+      setProgress({ key, percent: Math.round(value * 100) }),
+    ),
+  );
+  if (result?.done !== true || result.expenseId === null || !access.canWrite()) return;
+  const rejected = Arr.some(result.files, (receipt) => receipt.result?.kind === "rejected");
+  overlay.toast(t(rejected ? "error.invalid" : "common.toast.saved"));
+  navigate(
+    { _tag: "Expense", ws: access.scope.workspaceSlug, id: result.expenseId, mode: "edit" },
+    { replace: true },
+  );
+});
+
+const discardCapture = Effect.fn("ExpenseCapture.discard")(function* (actions: CaptureFormActions) {
+  const {
+    access,
+    job,
+    busy,
+    overlay,
+    setCaptureId,
+    setBannerError,
+    i18n: { t, local },
+  } = actions;
+  if (!access.canWrite() || job === undefined || busy.current) return;
+  const confirmed = yield* fromMobilePromise(() =>
+    overlay.confirm({
+      title: local({ cs: "Odstranit místní kopie?", en: "Discard local copies?" }),
+      body: local({
+        cs: "Přijaté účtenky budou z tohoto zařízení odstraněny.",
+        en: "The queued receipts will be removed from this device.",
+      }),
+      confirmLabel: t("common.action.discard"),
+      cancelLabel: t("common.action.cancel"),
+      destructive: true,
+    }),
+  );
+  if (!(confirmed && access.canWrite())) return;
+  yield* fromMobilePromise(() => captureQueue.discard(access, job.key)).pipe(
+    Effect.match({
+      onFailure: () => setBannerError(t("error.unknown")),
+      onSuccess: () => {
+        setCaptureId(undefined);
+        setBannerError(null);
+      },
+    }),
+  );
+});
+
+function removeCaptureFile(actions: CaptureFormActions, jobKey: string, fileKey: string) {
+  const {
+    access,
+    busy,
+    setBannerError,
+    i18n: { t },
+  } = actions;
+  if (!access.canWrite() || busy.current) return;
+  captureQueue.remove(access, jobKey, fileKey).catch(() => setBannerError(t("error.unknown")));
+}
+
+function CaptureFooter({
+  failure,
+  submitting,
+  disabled,
+  onUpload,
+}: {
+  readonly failure: CaptureFailure | undefined;
+  readonly submitting: boolean;
+  readonly disabled: boolean;
+  readonly onUpload: () => void;
+}) {
+  const { t } = useI18n();
+  const retry = failure !== undefined;
   return (
-    <Screen
-      title={t("expenses.capture.title")}
-      back
-      footer={
-        <Button
-          icon={failure === undefined ? Upload : RefreshCw}
-          label={failure === undefined ? t("common.action.upload") : t("common.action.retry")}
-          busy={submitting}
-          disabled={job === undefined || !canRetryCapture(job)}
-          onPress={() => uploadAll()}
-          testID="capture-upload-btn"
-        />
-      }
-    >
+    <Button
+      icon={retry ? RefreshCw : Upload}
+      label={t(retry ? "common.action.retry" : "common.action.upload")}
+      busy={submitting}
+      disabled={disabled}
+      onPress={onUpload}
+      testID="capture-upload-btn"
+    />
+  );
+}
+
+function CaptureFailureNotice({
+  failure,
+  bannerError,
+  onDiscard,
+}: {
+  readonly failure: CaptureFailure | undefined;
+  readonly bannerError: string | null;
+  readonly onDiscard: () => void;
+}) {
+  const i18n = useI18n();
+  const shownError = bannerError ?? captureFailureText(failure, i18n);
+  return (
+    <>
       {shownError === null ? null : <Banner text={shownError} />}
       {failure?.kind === "blocked" || failure?.kind === "expired" ? (
-        <Button kind="text" label={t("common.action.discard")} onPress={() => discardJob()} />
+        <Button kind="text" label={i18n.t("common.action.discard")} onPress={onDiscard} />
       ) : null}
+    </>
+  );
+}
 
-      {submitted ? null : (
-        <Card>
-          <Text variant="bodyMedium" color="onSurfaceVariant">
-            {t("expenses.capture.edgeHint")}
+function captureFailureText(failure: CaptureFailure | undefined, { local, text }: I18n) {
+  if (failure === undefined) return null;
+  if (failure.kind === "expired")
+    return local({
+      cs: "Uložení se nepodařilo potvrdit. Zkontrolujte, zda už je výdaj v seznamu.",
+      en: "We couldn't confirm the save. Check your Expenses list for this receipt.",
+    });
+  return text(describeError(failure.error).text);
+}
+
+function CapturePickerButtons({
+  picker,
+  pick,
+}: {
+  readonly picker: ReceiptPicker;
+  readonly pick: (open: () => Promise<PickerOutcome>) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <Card>
+      <Text variant="bodyMedium" color="onSurfaceVariant">
+        {t("expenses.capture.edgeHint")}
+      </Text>
+      <View className="flex-row flex-wrap gap-2">
+        <Button
+          icon={Camera}
+          label={t("expenses.capture.takePhoto")}
+          onPress={() => pick(picker.takePhoto)}
+          testID="capture-camera-btn"
+        />
+        <Button
+          kind="tonal"
+          icon={ImageIcon}
+          label={t("expenses.capture.gallery")}
+          onPress={() => pick(picker.pickFromGallery)}
+          testID="capture-gallery-btn"
+        />
+        <Button
+          kind="outlined"
+          icon={FileText}
+          label={t("expenses.capture.files")}
+          onPress={() => pick(picker.pickDocument)}
+          testID="capture-file-btn"
+        />
+      </View>
+    </Card>
+  );
+}
+
+function CapturePages({
+  job,
+  progress,
+  onRemove,
+}: {
+  readonly job: CaptureJob;
+  readonly progress: CaptureProgress | null;
+  readonly onRemove: (key: string) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <Section title={t("expenses.capture.pages", { count: job.files.length })}>
+      {Arr.map(job.files, (item) => (
+        <CapturePage
+          key={item.key}
+          item={item}
+          progress={progress?.key === item.key ? progress.percent : null}
+          submission={job.submission}
+          onRemove={() => onRemove(item.key)}
+        />
+      ))}
+    </Section>
+  );
+}
+
+function capturePageState(
+  item: CaptureFile,
+  progress: number | null,
+  failure: CaptureFailure | undefined,
+) {
+  if (item.result?.kind === "uploaded") return "done";
+  if (item.result?.kind === "rejected") return "failed";
+  if (progress !== null) return "uploading";
+  return failure === undefined ? "queued" : "blocked";
+}
+
+function CapturePage({
+  item,
+  progress,
+  submission,
+  onRemove,
+}: {
+  readonly item: CaptureFile;
+  readonly progress: number | null;
+  readonly submission: CaptureJob["submission"];
+  readonly onRemove: () => void;
+}) {
+  const { t } = useI18n();
+  const state = capturePageState(item, progress, submission?.failure);
+  return (
+    <Card>
+      <View className="flex-row items-center gap-2">
+        <View className="flex-1">
+          <Text variant="row" numberOfLines={1}>
+            {item.file.name}
           </Text>
-          <View className="flex-row flex-wrap gap-2">
-            <Button
-              icon={Camera}
-              label={t("expenses.capture.takePhoto")}
-              onPress={() => pick(picker.takePhoto)}
-              testID="capture-camera-btn"
-            />
-            <Button
-              kind="tonal"
-              icon={ImageIcon}
-              label={t("expenses.capture.gallery")}
-              onPress={() => pick(picker.pickFromGallery)}
-              testID="capture-gallery-btn"
-            />
-            <Button
-              kind="outlined"
-              icon={FileText}
-              label={t("expenses.capture.files")}
-              onPress={() => pick(picker.pickDocument)}
-              testID="capture-file-btn"
-            />
-          </View>
-        </Card>
-      )}
+          <Text variant="meta" color="onSurfaceVariant">
+            {item.file.contentType} · {formatBytes(item.file.size)}
+          </Text>
+          <CapturePageStatus
+            progress={progress}
+            error={item.result?.kind === "rejected" ? item.result.error : null}
+          />
+        </View>
+        <CapturePageBadge state={state} />
+        {submission === undefined ? (
+          <IconButton icon={Trash2} label={t("common.action.remove")} onPress={onRemove} />
+        ) : null}
+      </View>
+    </Card>
+  );
+}
 
-      {job === undefined ? null : (
-        <Section title={t("expenses.capture.pages", { count: staged.length })}>
-          {Arr.map(staged, (item) => {
-            const active = progress?.key === item.key;
-            const state =
-              item.result?.kind === "uploaded"
-                ? "done"
-                : item.result?.kind === "rejected"
-                  ? "failed"
-                  : active
-                    ? "uploading"
-                    : failure === undefined
-                      ? "queued"
-                      : "blocked";
-            return (
-              <Card key={item.key}>
-                <View className="flex-row items-center gap-2">
-                  <View className="flex-1">
-                    <Text variant="row" numberOfLines={1}>
-                      {item.file.name}
-                    </Text>
-                    <Text variant="meta" color="onSurfaceVariant">
-                      {item.file.contentType} · {formatBytes(item.file.size)}
-                    </Text>
-                    {active ? (
-                      <Text variant="meta" color="primary">
-                        {t("common.state.uploadingPercent", { percent: progress.percent })}
-                      </Text>
-                    ) : null}
-                    {item.result?.kind === "rejected" ? (
-                      <Text variant="bodySmall" color="error">
-                        {(() => {
-                          const view = describeError(item.result.error);
-                          return view.issues.length > 0
-                            ? Arr.join(
-                                Arr.map(view.issues, (issue) => text(issue.text)),
-                                " · ",
-                              )
-                            : text(view.text);
-                        })()}
-                      </Text>
-                    ) : null}
-                  </View>
-                  <Badge
-                    label={t(`enum.captureJob.${state}`)}
-                    tone={state === "done" ? "success" : state === "failed" ? "danger" : "info"}
-                  />
-                  {submitted ? null : (
-                    <IconButton
-                      icon={Trash2}
-                      label={t("common.action.remove")}
-                      onPress={() => {
-                        if (!access.canWrite() || busy.current) return;
-                        captureQueue
-                          .remove(access, job.key, item.key)
-                          .catch(() => setBannerError(t("error.unknown")));
-                      }}
-                    />
-                  )}
-                </View>
-              </Card>
-            );
-          })}
-        </Section>
-      )}
+function CapturePageBadge({ state }: { readonly state: ReturnType<typeof capturePageState> }) {
+  const { t } = useI18n();
+  return (
+    <Badge
+      label={t(`enum.captureJob.${state}`)}
+      tone={state === "done" ? "success" : state === "failed" ? "danger" : "info"}
+    />
+  );
+}
 
-      {targetExpenseId !== null ? null : (
-        <Section title={local({ cs: "Rychlé údaje (nepovinné)", en: "Quick details (optional)" })}>
-          <TextField
-            label={t("expenses.editor.supplier")}
-            value={visibleFields.supplierName}
-            disabled={submitted}
-            onChangeText={(value) => updateField("supplierName", value)}
-          />
-          {submitted ? (
-            <Text>{visibleFields.currency}</Text>
-          ) : (
-            <SegmentedChoice
-              label={t("common.field.currency")}
-              value={visibleFields.currency}
-              choices={Arr.map(COMMON_CURRENCIES, (c) => ({ value: c, label: c }))}
-              onChange={(value) => updateField("currency", value)}
-            />
-          )}
-          <TextField
-            label={t("expenses.editor.gross")}
-            keyboardType="decimal-pad"
-            value={visibleFields.total}
-            disabled={submitted}
-            onChangeText={(value) => updateField("total", value)}
-          />
-          <TextField
-            label={t("common.field.note")}
-            value={visibleFields.note}
-            disabled={submitted}
-            onChangeText={(value) => updateField("note", value)}
-          />
-        </Section>
+function CapturePageStatus({
+  progress,
+  error,
+}: {
+  readonly progress: number | null;
+  readonly error: UiError | null;
+}) {
+  const { t, text } = useI18n();
+  return (
+    <>
+      {progress === null ? null : (
+        <Text variant="meta" color="primary">
+          {t("common.state.uploadingPercent", { percent: progress })}
+        </Text>
       )}
-    </Screen>
+      {error === null ? null : (
+        <Text variant="bodySmall" color="error">
+          {capturePageError(error, text)}
+        </Text>
+      )}
+    </>
+  );
+}
+
+function capturePageError(error: UiError, text: I18n["text"]) {
+  const view = describeError(error);
+  return view.issues.length > 0
+    ? Arr.join(
+        Arr.map(view.issues, (issue) => text(issue.text)),
+        " · ",
+      )
+    : text(view.text);
+}
+
+function CaptureQuickDetails({
+  visibleFields,
+  submitted,
+  updateField,
+}: {
+  readonly visibleFields: CaptureFields;
+  readonly submitted: boolean;
+  readonly updateField: (field: keyof CaptureFields, value: string) => void;
+}) {
+  const { t, local } = useI18n();
+  return (
+    <Section title={local({ cs: "Rychlé údaje (nepovinné)", en: "Quick details (optional)" })}>
+      <TextField
+        label={t("expenses.editor.supplier")}
+        value={visibleFields.supplierName}
+        disabled={submitted}
+        onChangeText={(value) => updateField("supplierName", value)}
+      />
+      {submitted ? (
+        <Text>{visibleFields.currency}</Text>
+      ) : (
+        <SegmentedChoice
+          label={t("common.field.currency")}
+          value={visibleFields.currency}
+          choices={Arr.map(COMMON_CURRENCIES, (c) => ({ value: c, label: c }))}
+          onChange={(value) => updateField("currency", value)}
+        />
+      )}
+      <TextField
+        label={t("expenses.editor.gross")}
+        keyboardType="decimal-pad"
+        value={visibleFields.total}
+        disabled={submitted}
+        onChangeText={(value) => updateField("total", value)}
+      />
+      <TextField
+        label={t("common.field.note")}
+        value={visibleFields.note}
+        disabled={submitted}
+        onChangeText={(value) => updateField("note", value)}
+      />
+    </Section>
   );
 }

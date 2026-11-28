@@ -68,8 +68,24 @@ const symbolField = (
 /** Builds the SPAYD string. An invalid IBAN, BIC, amount or symbol is `Invalid`. */
 export const spayd = (input: SpaydInput): Result.Result<string, Invalid> =>
   Result.gen(function* () {
-    const iban = yield* validIban("iban", input.iban);
-    const bic = yield* validBic("bic", input.bic);
+    const acc = yield* spaydAccount(input.iban, input.bic);
+    const amount = yield* validAmount("amount", input.amount, "0.01", "9999999.99");
+    const vs = yield* symbolField("variableSymbol", input.variableSymbol);
+    const ks = yield* symbolField("constantSymbol", input.constantSymbol);
+    const textFields = spaydTextFields(input);
+
+    const fields: Array<string> = ["SPD", "1.0", `ACC:${acc}`, `AM:${amount}`, "CC:CZK"];
+    if (input.dueOn !== undefined) fields.push(`DT:${Str.replaceAll("-", "")(input.dueOn)}`);
+    fields.push(...textFields);
+    if (vs !== undefined) fields.push(`X-VS:${vs}`);
+    if (ks !== undefined) fields.push(`X-KS:${ks}`);
+    return Arr.join(fields, "*");
+  });
+
+const spaydAccount = (rawIban: string, rawBic: string | undefined) =>
+  Result.gen(function* () {
+    const iban = yield* validIban("iban", rawIban);
+    const bic = yield* validBic("bic", rawBic);
     const acc = bic === undefined ? iban : `${iban}+${bic}`;
     if (acc.length > SPAYD_LIMITS.acc) {
       return yield* Result.fail(
@@ -80,17 +96,14 @@ export const spayd = (input: SpaydInput): Result.Result<string, Invalid> =>
         }),
       );
     }
-    const amount = yield* validAmount("amount", input.amount, "0.01", "9999999.99");
-    const vs = yield* symbolField("variableSymbol", input.variableSymbol);
-    const ks = yield* symbolField("constantSymbol", input.constantSymbol);
-    const message = textField(input.message, SPAYD_LIMITS.message);
-    const recipient = textField(input.recipientName, SPAYD_LIMITS.recipientName);
-
-    const fields: Array<string> = ["SPD", "1.0", `ACC:${acc}`, `AM:${amount}`, "CC:CZK"];
-    if (input.dueOn !== undefined) fields.push(`DT:${Str.replaceAll("-", "")(input.dueOn)}`);
-    if (message !== undefined) fields.push(`MSG:${message}`);
-    if (recipient !== undefined) fields.push(`RN:${recipient}`);
-    if (vs !== undefined) fields.push(`X-VS:${vs}`);
-    if (ks !== undefined) fields.push(`X-KS:${ks}`);
-    return Arr.join(fields, "*");
+    return acc;
   });
+
+const spaydTextFields = ({ message, recipientName }: SpaydInput): Array<string> => {
+  const msg = textField(message, SPAYD_LIMITS.message);
+  const recipient = textField(recipientName, SPAYD_LIMITS.recipientName);
+  const fields: Array<string> = [];
+  if (msg !== undefined) fields.push(`MSG:${msg}`);
+  if (recipient !== undefined) fields.push(`RN:${recipient}`);
+  return fields;
+};

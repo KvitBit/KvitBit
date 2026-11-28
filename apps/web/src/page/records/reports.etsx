@@ -415,14 +415,14 @@ const reportBarChart = (
 
   return (
     <Card>
-      <div class="flex flex-col gap-3">
-        <div data-slot="spread" class={ui.spread}>
+      <div class={"flex flex-col gap-3"}>
+        <div data-slot={"spread"} class={ui.spread}>
           <h2>{chartTitle}</h2>
           {legend !== undefined && legend.length > 0
             ? [
-                <div class="flex flex-wrap gap-3.5 text-[0.75rem] text-on-surface-variant">
+                <div class={"flex flex-wrap gap-3.5 text-[0.75rem] text-on-surface-variant"}>
                   {Arr.map(legend, (l) => (
-                    <span class="inline-flex items-center gap-1.5">
+                    <span class={"inline-flex items-center gap-1.5"}>
                       <span class={cn("inline-block h-2.5 w-2.5 rounded-[2px]", l.cls)} />
                       {l.label}
                     </span>
@@ -439,6 +439,71 @@ const reportBarChart = (
 
 // --- Per-report renderers ------------------------------------------------------------------------
 
+const viewAmountReportTable = (
+  _h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  ctx: PageContext,
+  data: RevenueReportRecord | ExpensesReportRecord,
+): Markup<Message> =>
+  data.rows.length === 0 ? (
+    <EmptyState title={tr.t("reports.suite.empty")} />
+  ) : (
+    <Table
+      caption={enumLabel(tr, "reportKind", data.report)}
+      rows={data.rows}
+      rowKey={(r) => r.key}
+      columns={[
+        {
+          header: tLocal(ctx.locale, "groupCol"),
+          cell: (r) =>
+            r.label ??
+            (data.groupBy === "month"
+              ? Format.formatMonth(ctx.locale, r.key)
+              : r.key === ""
+                ? "—"
+                : r.key),
+        },
+        {
+          header: tLocal(ctx.locale, "count"),
+          align: "end",
+          numeric: true,
+          cell: (r) => String(r.count),
+        },
+        ...(data.groupBy === "currency"
+          ? [
+              {
+                header: tLocal(ctx.locale, "original"),
+                align: "end" as const,
+                numeric: true,
+                cell: (r: RevenueReportRecord["rows"][number]) =>
+                  r.original === null
+                    ? "—"
+                    : moneyText(ctx.locale, r.original.amount, r.original.currency),
+              },
+            ]
+          : []),
+        {
+          header: tLocal(ctx.locale, "net"),
+          align: "end",
+          numeric: true,
+          cell: (r) => moneyText(ctx.locale, r.net.amount, r.net.currency),
+        },
+        {
+          header: tLocal(ctx.locale, "vat"),
+          align: "end",
+          numeric: true,
+          cell: (r) => moneyText(ctx.locale, r.vat.amount, r.vat.currency),
+        },
+        {
+          header: tLocal(ctx.locale, "gross"),
+          align: "end",
+          numeric: true,
+          cell: (r) => <strong>{moneyText(ctx.locale, r.gross.amount, r.gross.currency)}</strong>,
+        },
+      ]}
+    />
+  );
+
 const renderAmountReport = (
   h: Html.H<Message>,
   ctx: PageContext,
@@ -447,7 +512,7 @@ const renderAmountReport = (
   const tr = translator(ctx.locale);
   const isExpenses = data.report === "expenses";
   const kpis = (
-    <div class="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
+    <div class={"grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3"}>
       <Kpi
         label={tLocal(ctx.locale, "net")}
         value={moneyText(ctx.locale, data.totals.net.amount, data.totals.net.currency)}
@@ -479,65 +544,7 @@ const renderAmountReport = (
           })),
         );
 
-  const tableEl =
-    data.rows.length === 0 ? (
-      <EmptyState title={tr.t("reports.suite.empty")} />
-    ) : (
-      <Table
-        caption={enumLabel(tr, "reportKind", data.report)}
-        rows={data.rows}
-        rowKey={(r) => r.key}
-        columns={[
-          {
-            header: tLocal(ctx.locale, "groupCol"),
-            cell: (r) =>
-              r.label ??
-              (data.groupBy === "month"
-                ? Format.formatMonth(ctx.locale, r.key)
-                : r.key === ""
-                  ? "—"
-                  : r.key),
-          },
-          {
-            header: tLocal(ctx.locale, "count"),
-            align: "end",
-            numeric: true,
-            cell: (r) => String(r.count),
-          },
-          ...(data.groupBy === "currency"
-            ? [
-                {
-                  header: tLocal(ctx.locale, "original"),
-                  align: "end" as const,
-                  numeric: true,
-                  cell: (r: RevenueReportRecord["rows"][number]) =>
-                    r.original === null
-                      ? "—"
-                      : moneyText(ctx.locale, r.original.amount, r.original.currency),
-                },
-              ]
-            : []),
-          {
-            header: tLocal(ctx.locale, "net"),
-            align: "end",
-            numeric: true,
-            cell: (r) => moneyText(ctx.locale, r.net.amount, r.net.currency),
-          },
-          {
-            header: tLocal(ctx.locale, "vat"),
-            align: "end",
-            numeric: true,
-            cell: (r) => moneyText(ctx.locale, r.vat.amount, r.vat.currency),
-          },
-          {
-            header: tLocal(ctx.locale, "gross"),
-            align: "end",
-            numeric: true,
-            cell: (r) => <strong>{moneyText(ctx.locale, r.gross.amount, r.gross.currency)}</strong>,
-          },
-        ]}
-      />
-    );
+  const tableEl = viewAmountReportTable(h, tr, ctx, data);
 
   return (
     <div class={ui.stack}>
@@ -545,7 +552,7 @@ const renderAmountReport = (
         ? [
             <Banner
               text={tLocal(ctx.locale, "incompleteNotice", { count: data.incomplete })}
-              tone="info"
+              tone={"info"}
             />,
           ]
         : []}
@@ -564,7 +571,7 @@ const renderCashflowReport = (
   const tr = translator(ctx.locale);
   return (
     <div class={ui.stack}>
-      <div class="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
+      <div class={"grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3"}>
         <Kpi
           label={tr.t("reports.suite.cashflow.in")}
           value={moneyText(ctx.locale, data.totals.in.amount, data.totals.in.currency)}
@@ -645,7 +652,7 @@ const renderReceivablesReport = (
 
   return (
     <div class={ui.stack}>
-      <div class="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
+      <div class={"grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3"}>
         <Kpi
           label={tr.t("reports.suite.receivables.unpaid")}
           value={moneyText(ctx.locale, data.total.amount, data.total.currency)}
@@ -700,10 +707,10 @@ const renderReceivablesReport = (
                 d.daysOverdue > 0 ? (
                   <Badge
                     label={tr.t("common.time.daysOverdue", { count: d.daysOverdue })}
-                    tone="overdue"
+                    tone={"overdue"}
                   />
                 ) : (
-                  <Badge label={tLocal(ctx.locale, "notDue")} tone="neutral" />
+                  <Badge label={tLocal(ctx.locale, "notDue")} tone={"neutral"} />
                 ),
             },
             {
@@ -749,24 +756,18 @@ const renderReceivablesReport = (
   );
 };
 
-const renderVatSummaryReport = (
-  h: Html.H<Message>,
+const viewVatThreshold = (
+  _h: Html.H<Message>,
   ctx: PageContext,
-  data: VatSummaryReportRecord,
-): Markup<Message> => {
-  const tr = translator(ctx.locale);
-  const isNonVatPayer = ctx.workspace?.taxRegime === "non_vat_payer";
-  const outputBaseSum = Arr.reduce(
-    data.output,
-    0,
-    (acc, line) => acc + (parseUserDecimal(line.base.amount) ?? 0),
-  );
-  const ratio = Math.min(100, Math.round((outputBaseSum / TURNOVER_THRESHOLD_CZK) * 100));
-
-  const thresholdCard = isNonVatPayer ? (
+  tr: ReturnType<typeof translator>,
+  isNonVatPayer: boolean,
+  ratio: number,
+  outputBaseSum: number,
+): Markup<Message> =>
+  isNonVatPayer ? (
     <Card>
-      <div class="flex flex-col gap-2">
-        <div data-slot="spread" class={ui.spread}>
+      <div class={"flex flex-col gap-2"}>
+        <div data-slot={"spread"} class={ui.spread}>
           <h2>{tLocal(ctx.locale, "thresholdTitle")}</h2>
           <Badge label={`${ratio} %`} tone={ratio >= 80 ? "overdue" : "proforma"} />
         </div>
@@ -776,7 +777,7 @@ const renderVatSummaryReport = (
             threshold: moneyText(ctx.locale, String(TURNOVER_THRESHOLD_CZK), "CZK"),
           })}
         </p>
-        <div class="h-2 w-full overflow-hidden rounded-badge bg-surface-container-high">
+        <div class={"h-2 w-full overflow-hidden rounded-badge bg-surface-container-high"}>
           <div
             class={cn(
               "h-full transition-[width] duration-200 ease-out",
@@ -791,6 +792,22 @@ const renderVatSummaryReport = (
   ) : (
     View.text("")
   );
+
+const renderVatSummaryReport = (
+  h: Html.H<Message>,
+  ctx: PageContext,
+  data: VatSummaryReportRecord,
+): Markup<Message> => {
+  const tr = translator(ctx.locale);
+  const isNonVatPayer = ctx.workspace?.taxRegime === "non_vat_payer";
+  const outputBaseSum = Arr.reduce(
+    data.output,
+    0,
+    (acc, line) => acc + (parseUserDecimal(line.base.amount) ?? 0),
+  );
+  const ratio = Math.min(100, Math.round((outputBaseSum / TURNOVER_THRESHOLD_CZK) * 100));
+
+  const thresholdCard = viewVatThreshold(h, ctx, tr, isNonVatPayer, ratio, outputBaseSum);
 
   const renderLines = (
     sectionTitle: string,
@@ -842,7 +859,7 @@ const renderVatSummaryReport = (
   return (
     <div class={ui.stack}>
       {thresholdCard}
-      <div class="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
+      <div class={"grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3"}>
         <Kpi
           label={tr.t("reports.suite.vat.output")}
           value={moneyText(ctx.locale, data.totals.output.amount, data.totals.output.currency)}
@@ -882,7 +899,7 @@ const renderProfitReport = (
   const tr = translator(ctx.locale);
   return (
     <div class={ui.stack}>
-      <div class="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
+      <div class={"grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3"}>
         <Kpi
           label={tr.t("reports.suite.profit.revenue")}
           value={moneyText(ctx.locale, data.totals.revenue.amount, data.totals.revenue.currency)}
@@ -935,6 +952,166 @@ const renderProfitReport = (
   );
 };
 
+const viewReportControls = (
+  model: Model,
+  ctx: PageContext,
+  _h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  route: Route,
+  groupItems: ReadonlyArray<GroupByLiteral>,
+): Markup<Message> => (
+  <div data-slot={"report-controls"} class={"flex flex-wrap items-center justify-between gap-3"}>
+    <div class={ui.row}>
+      <Select
+        id={"reports-period"}
+        label={tr.t("reports.suite.period")}
+        value={route.period}
+        className={"w-auto min-w-[140px]"}
+        options={periodOptions(route.period, ctx.locale)}
+        onChange={(period) => Message.ChangedPeriod({ period })}
+      />
+      {groupItems.length > 0
+        ? [
+            <Segmented
+              label={tr.t("reports.suite.groupBy")}
+              selected={model.groupBy}
+              items={Arr.map(groupItems, (g) => ({
+                id: g,
+                label: enumLabel(tr, "reportGroupBy", g),
+              }))}
+              onSelect={(id) =>
+                Message.ChangedGroupBy({
+                  groupBy: Schema.is(GroupByLiteral)(id) ? id : model.groupBy,
+                })
+              }
+            />,
+          ]
+        : []}
+    </div>
+    <Button
+      label={tr.t("reports.suite.export")}
+      variant={"primary"}
+      icon={<Icon name={"download"} size={16} />}
+      onClick={Message.OpenedExport()}
+    />
+  </div>
+);
+
+const viewReportBody = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  route: Route,
+  loaded: ReportDataRecord | undefined,
+): Markup<Message> => {
+  if (model.data._tag === "Loading" || model.data._tag === "Idle") {
+    return (
+      <div class={ui.stack}>
+        <div class={"grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3"}>
+          <Card>
+            <Skeleton width={"40%"} height={"0.8rem"} />
+            <Skeleton width={"70%"} height={"1.6rem"} />
+          </Card>
+          <Card>
+            <Skeleton width={"40%"} height={"0.8rem"} />
+            <Skeleton width={"70%"} height={"1.6rem"} />
+          </Card>
+          <Card>
+            <Skeleton width={"40%"} height={"0.8rem"} />
+            <Skeleton width={"70%"} height={"1.6rem"} />
+          </Card>
+        </div>
+        <SkeletonTable
+          headers={[
+            tLocal(ctx.locale, "groupCol"),
+            tLocal(ctx.locale, "net"),
+            tLocal(ctx.locale, "vat"),
+            tLocal(ctx.locale, "gross"),
+          ]}
+          rows={5}
+        />
+      </div>
+    );
+  }
+  if (model.data._tag === "Failed") {
+    return (
+      <Banner
+        text={textOf(tr, model.data.failure.text)}
+        tone={"error"}
+        action={
+          <Button
+            label={tr.t("common.action.retry")}
+            small={true}
+            onClick={Message.ClickedRetry()}
+          />
+        }
+      />
+    );
+  }
+  if (loaded === undefined) return View.text("");
+  switch (loaded.report) {
+    case "revenue":
+    case "expenses":
+      return renderAmountReport(h, ctx, loaded);
+    case "cashflow":
+      return renderCashflowReport(h, ctx, loaded);
+    case "receivables":
+      return renderReceivablesReport(h, ctx, loaded, route.ws);
+    case "vat_summary":
+      return renderVatSummaryReport(h, ctx, loaded);
+    case "profit":
+      return renderProfitReport(h, ctx, loaded);
+  }
+};
+
+const viewExportDialog = (
+  model: Model,
+  ctx: PageContext,
+  _h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  route: Route,
+): Markup<Message> =>
+  !model.exportOpen ? (
+    View.text("")
+  ) : (
+    <Dialog
+      id={"reports-export-dialog"}
+      title={tr.t("reports.export.title")}
+      onClose={Message.ClosedExport()}
+      body={[
+        <p class={ui.muted}>{tLocal(ctx.locale, "exportDesc", { period: route.period })}</p>,
+        ...(model.exportError !== null ? [<Banner text={model.exportError} tone={"error"} />] : []),
+        <div data-slot={"field"} class={ui.field}>
+          <span class={ui.fieldLabel}>{tr.t("reports.export.format")}</span>
+          <Segmented
+            label={tr.t("reports.export.format")}
+            selected={model.exportFormat}
+            items={[
+              { id: "csv", label: enumLabel(tr, "exportFormat", "csv") },
+              { id: "pdf", label: enumLabel(tr, "exportFormat", "pdf") },
+            ]}
+            onSelect={(id) =>
+              Message.SelectedExportFormat({
+                format: Schema.is(ExportFormatLiteral)(id) ? id : model.exportFormat,
+              })
+            }
+          />
+        </div>,
+      ]}
+      actions={[
+        <Button label={tr.t("common.action.cancel")} onClick={Message.ClosedExport()} />,
+        <Button
+          label={tr.t("common.action.download")}
+          variant={"primary"}
+          busy={model.exporting}
+          icon={<Icon name={"download"} size={16} />}
+          onClick={Message.SubmittedExport()}
+        />,
+      ]}
+    />
+  );
+
 export const view: {
   (ctx: PageContext, h: Html.H<Message>): (model: Model) => Markup<Message>;
   (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message>;
@@ -956,144 +1133,11 @@ export const view: {
         ? (["month", "contact", "currency", "category"] as const)
         : [];
 
-  const controls = (
-    <div data-slot="report-controls" class="flex flex-wrap items-center justify-between gap-3">
-      <div class={ui.row}>
-        <Select
-          id="reports-period"
-          label={tr.t("reports.suite.period")}
-          value={route.period}
-          className="w-auto min-w-[140px]"
-          options={periodOptions(route.period, ctx.locale)}
-          onChange={(period) => Message.ChangedPeriod({ period })}
-        />
-        {groupItems.length > 0
-          ? [
-              <Segmented
-                label={tr.t("reports.suite.groupBy")}
-                selected={model.groupBy}
-                items={Arr.map(groupItems, (g) => ({
-                  id: g,
-                  label: enumLabel(tr, "reportGroupBy", g),
-                }))}
-                onSelect={(id) =>
-                  Message.ChangedGroupBy({
-                    groupBy: Schema.is(GroupByLiteral)(id) ? id : model.groupBy,
-                  })
-                }
-              />,
-            ]
-          : []}
-      </div>
-      <Button
-        label={tr.t("reports.suite.export")}
-        variant="primary"
-        icon={<Icon name="download" size={16} />}
-        onClick={Message.OpenedExport()}
-      />
-    </div>
-  );
+  const controls = viewReportControls(model, ctx, h, tr, route, groupItems);
 
-  const body = (() => {
-    if (model.data._tag === "Loading" || model.data._tag === "Idle") {
-      return (
-        <div class={ui.stack}>
-          <div class="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
-            <Card>
-              <Skeleton width="40%" height="0.8rem" />
-              <Skeleton width="70%" height="1.6rem" />
-            </Card>
-            <Card>
-              <Skeleton width="40%" height="0.8rem" />
-              <Skeleton width="70%" height="1.6rem" />
-            </Card>
-            <Card>
-              <Skeleton width="40%" height="0.8rem" />
-              <Skeleton width="70%" height="1.6rem" />
-            </Card>
-          </div>
-          <SkeletonTable
-            headers={[
-              tLocal(ctx.locale, "groupCol"),
-              tLocal(ctx.locale, "net"),
-              tLocal(ctx.locale, "vat"),
-              tLocal(ctx.locale, "gross"),
-            ]}
-            rows={5}
-          />
-        </div>
-      );
-    }
-    if (model.data._tag === "Failed") {
-      return (
-        <Banner
-          text={textOf(tr, model.data.failure.text)}
-          tone="error"
-          action={
-            <Button
-              label={tr.t("common.action.retry")}
-              small={true}
-              onClick={Message.ClickedRetry()}
-            />
-          }
-        />
-      );
-    }
-    if (loaded === undefined) return View.text("");
-    switch (loaded.report) {
-      case "revenue":
-      case "expenses":
-        return renderAmountReport(h, ctx, loaded);
-      case "cashflow":
-        return renderCashflowReport(h, ctx, loaded);
-      case "receivables":
-        return renderReceivablesReport(h, ctx, loaded, route.ws);
-      case "vat_summary":
-        return renderVatSummaryReport(h, ctx, loaded);
-      case "profit":
-        return renderProfitReport(h, ctx, loaded);
-    }
-  })();
+  const body = viewReportBody(model, ctx, h, tr, route, loaded);
 
-  const exportModal = !model.exportOpen ? (
-    View.text("")
-  ) : (
-    <Dialog
-      id="reports-export-dialog"
-      title={tr.t("reports.export.title")}
-      onClose={Message.ClosedExport()}
-      body={[
-        <p class={ui.muted}>{tLocal(ctx.locale, "exportDesc", { period: route.period })}</p>,
-        ...(model.exportError !== null ? [<Banner text={model.exportError} tone="error" />] : []),
-        <div data-slot="field" class={ui.field}>
-          <span class={ui.fieldLabel}>{tr.t("reports.export.format")}</span>
-          <Segmented
-            label={tr.t("reports.export.format")}
-            selected={model.exportFormat}
-            items={[
-              { id: "csv", label: enumLabel(tr, "exportFormat", "csv") },
-              { id: "pdf", label: enumLabel(tr, "exportFormat", "pdf") },
-            ]}
-            onSelect={(id) =>
-              Message.SelectedExportFormat({
-                format: Schema.is(ExportFormatLiteral)(id) ? id : model.exportFormat,
-              })
-            }
-          />
-        </div>,
-      ]}
-      actions={[
-        <Button label={tr.t("common.action.cancel")} onClick={Message.ClosedExport()} />,
-        <Button
-          label={tr.t("common.action.download")}
-          variant="primary"
-          busy={model.exporting}
-          icon={<Icon name="download" size={16} />}
-          onClick={Message.SubmittedExport()}
-        />,
-      ]}
-    />
-  );
+  const exportModal = viewExportDialog(model, ctx, h, tr, route);
 
   return (
     <Page>

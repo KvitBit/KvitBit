@@ -118,25 +118,28 @@ interface ChromeProps {
   readonly ctx: PageContext;
 }
 
+const workspaceMenuItem = (
+  _h: Html.H<Message>,
+  ctx: PageContext,
+  w: { readonly slug: WorkspaceSlug; readonly name: string },
+  active: boolean,
+): Markup<Message> => (
+  <UiMenuItem key={w.slug} value={w.slug} label={w.name} as-child>
+    <a
+      class={ui.menuItem}
+      href={href(ViewModels.switchWorkspace(ctx.route, w.slug))}
+      aria-current={active ? "true" : undefined}
+    >
+      {[<span class="flex-1">{w.name}</span>, ...(active ? [<Icon name="check" />] : [])]}
+    </a>
+  </UiMenuItem>
+);
+
 const Switcher = (_h: Html.H<Message>, { model, ctx }: ChromeProps): Markup<Message, RunApi> => {
   const current = ctx.workspace ?? undefined;
   const workspaces = model.session._tag === "SignedIn" ? model.session.workspaces : [];
-  const workspaceItems = Arr.map(
-    workspaces,
-    (w): Markup<Message> => (
-      <UiMenuItem key={w.slug} value={w.slug} label={w.name} as-child>
-        <a
-          class={ui.menuItem}
-          href={href(ViewModels.switchWorkspace(ctx.route, w.slug))}
-          aria-current={w.slug === current?.slug ? "true" : undefined}
-        >
-          {[
-            <span class="flex-1">{w.name}</span>,
-            ...(w.slug === current?.slug ? [<Icon name="check" />] : []),
-          ]}
-        </a>
-      </UiMenuItem>
-    ),
+  const workspaceItems = Arr.map(workspaces, (workspace) =>
+    workspaceMenuItem(_h, ctx, workspace, workspace.slug === current?.slug),
   );
   return (
     <UiMenu

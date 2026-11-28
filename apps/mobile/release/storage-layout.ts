@@ -332,6 +332,30 @@ export const parseAssetMeta = (json: string): AssetMeta => {
   return { schema: 1, sha256, contentType, size };
 };
 
+const parsePublicationAssets = (parsed: StoredFields) => {
+  if (!isStoredFields(parsed["launchAsset"])) {
+    throw new Error("launchAsset must be an object");
+  }
+  const launchAsset = parseStoredAsset(parsed["launchAsset"], "launchAsset");
+  if (!Arr.isArray(parsed["assets"])) {
+    throw new Error("Publication assets must be an array");
+  }
+  const assets = Arr.map(parsed["assets"], (item, idx) => {
+    const label = `assets[${idx}]`;
+    if (!isStoredFields(item)) {
+      throw new Error(`${label} must be an object`);
+    }
+    return parseStoredAsset(item, label);
+  });
+  const rawMetadata = parsed["metadata"] ?? {};
+  if (!isStoredFields(rawMetadata)) {
+    throw new Error("metadata must be an object");
+  }
+  const metadata = parseMetadata(rawMetadata);
+  const extra = isStoredFields(parsed["extra"]) ? parsed["extra"] : {};
+  return { launchAsset, assets, metadata, extra };
+};
+
 export const parsePublication = (json: string): StoredPublication => {
   const parsed = parseJson(json);
   if (!isStoredFields(parsed)) {
@@ -366,26 +390,6 @@ export const parsePublication = (json: string): StoredPublication => {
   }
 
   if (type === "update") {
-    if (!isStoredFields(parsed["launchAsset"])) {
-      throw new Error("launchAsset must be an object");
-    }
-    const launchAsset = parseStoredAsset(parsed["launchAsset"], "launchAsset");
-    if (!Arr.isArray(parsed["assets"])) {
-      throw new Error("Publication assets must be an array");
-    }
-    const assets = Arr.map(parsed["assets"], (item, idx) => {
-      const label = `assets[${idx}]`;
-      if (!isStoredFields(item)) {
-        throw new Error(`${label} must be an object`);
-      }
-      return parseStoredAsset(item, label);
-    });
-    const rawMetadata = parsed["metadata"] ?? {};
-    if (!isStoredFields(rawMetadata)) {
-      throw new Error("metadata must be an object");
-    }
-    const metadata = parseMetadata(rawMetadata);
-    const extra = isStoredFields(parsed["extra"]) ? parsed["extra"] : {};
     return {
       schema: 1,
       type: "update",
@@ -394,10 +398,7 @@ export const parsePublication = (json: string): StoredPublication => {
       channel,
       platform,
       runtimeVersion,
-      launchAsset,
-      assets,
-      metadata,
-      extra,
+      ...parsePublicationAssets(parsed),
     };
   }
 

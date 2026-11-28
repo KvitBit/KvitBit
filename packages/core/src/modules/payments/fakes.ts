@@ -30,7 +30,7 @@ import { authorizeInWorkspace } from "../../policy/Policy";
 import type { IdGenerator } from "../../shared/ids";
 import { newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
-import { defineCollection, MemoryTables } from "../../store/tables";
+import { type Collection, defineCollection, MemoryTables } from "../../store/tables";
 import { DocumentSender } from "../documents";
 import type { ExpenseSettlement } from "./ports";
 import { ExpensePayables, PaymentSettings } from "./ports";
@@ -105,6 +105,58 @@ export class PaymentFixtures extends Context.Service<
   }
 >()("@kvitbit/core/modules/payments/fakes/PaymentFixtures") {}
 
+const payable = (row: FakeExpense) => ({
+  id: ExpenseId.make(row.id),
+  workspaceId: row.workspaceId,
+  revision: row.revision,
+  status: row.status,
+  currency: row.currency,
+  gross:
+    row.gross === null || row.currency === null ? null : MoneyMath.make(row.gross, row.currency),
+  paid: row.currency === null ? null : MoneyMath.make(row.paid, row.currency),
+  payments: row.payments,
+  settlement: expenseSettlement(row),
+});
+
+const makeDocumentSender = (
+  deliveries: Collection<FakeDelivery>,
+  idGen: Context.Context<IdGenerator>,
+  sendFailure: Ref.Ref<Conflict | Invalid | NotFound | null>,
+) =>
+  DocumentSender.of({
+    send: Effect.fn("DocumentSender.send")(function* (caller, id) {
+      const { workspaceId } = yield* authorizeInWorkspace(caller, "document.send");
+      const deliveryId = yield* Effect.provideContext(newId(DeliveryIdSchema.make), idGen);
+      yield* deliveries
+        .insert({ id: deliveryId, workspaceId, revision: 1, documentId: id })
+        .pipe(Effect.orDie);
+      // A refusal after the delivery row is written: the caller's savepoint must drop it.
+      const failure = yield* Ref.get(sendFailure);
+      if (failure !== null) return yield* failure;
+      return { deliveryId, status: "queued" as const };
+    }),
+    previewSend: Effect.fn("DocumentSender.previewSend")(() =>
+      Effect.die(new Error("previewSend: not faked for Payments")),
+    ),
+  });
+
+const makeExpensePayables = (expenses: Collection<FakeExpense>) =>
+  ExpensePayables.of({
+    lock: Effect.fn("ExpensePayables.lock")((workspaceId, id) =>
+      expenses.lock(workspaceId, id).pipe(
+        Effect.catchTag("NotFound", () => Effect.fail(NotFound.make({ entity: "Expense", id }))),
+        Effect.map(payable),
+      ),
+    ),
+    settle: Effect.fn("ExpensePayables.settle")(function* (workspaceId, id, paid) {
+      const row = yield* expenses.lock(workspaceId, id);
+      const next = yield* expenses
+        .update({ ...row, paid: paid.amount.amount, payments: paid.payments }, row.revision)
+        .pipe(Effect.catchTags({ Conflict: Effect.die, UniqueViolation: Effect.die }));
+      return expenseSettlement(next);
+    }),
+  });
+
 export const PaymentFakesLive: Layer.Layer<
   ExpensePayables | PaymentSettings | DocumentSender | PaymentFixtures,
   never,
@@ -118,43 +170,10 @@ export const PaymentFakesLive: Layer.Layer<
     const deliveries = tables.collection(FakeDeliveriesTable);
     const autoSend = yield* Ref.make(new Map<WorkspaceId, boolean>());
     const sendFailure = yield* Ref.make<Conflict | Invalid | NotFound | null>(null);
-    const missing = (id: string) => NotFound.make({ entity: "Expense", id });
-
-    const payable = (row: FakeExpense) => ({
-      id: ExpenseId.make(row.id),
-      workspaceId: row.workspaceId,
-      revision: row.revision,
-      status: row.status,
-      currency: row.currency,
-      gross:
-        row.gross === null || row.currency === null
-          ? null
-          : MoneyMath.make(row.gross, row.currency),
-      paid: row.currency === null ? null : MoneyMath.make(row.paid, row.currency),
-      payments: row.payments,
-      settlement: expenseSettlement(row),
-    });
 
     const orDie = <A, E>(effect: Effect.Effect<A, E>) => Effect.orDie(effect);
 
-    return Context.make(
-      ExpensePayables,
-      ExpensePayables.of({
-        lock: Effect.fn("ExpensePayables.lock")((workspaceId, id) =>
-          expenses.lock(workspaceId, id).pipe(
-            Effect.catchTag("NotFound", () => Effect.fail(missing(id))),
-            Effect.map(payable),
-          ),
-        ),
-        settle: Effect.fn("ExpensePayables.settle")(function* (workspaceId, id, paid) {
-          const row = yield* expenses.lock(workspaceId, id);
-          const next = yield* expenses
-            .update({ ...row, paid: paid.amount.amount, payments: paid.payments }, row.revision)
-            .pipe(Effect.catchTags({ Conflict: Effect.die, UniqueViolation: Effect.die }));
-          return expenseSettlement(next);
-        }),
-      }),
-    ).pipe(
+    return Context.make(ExpensePayables, makeExpensePayables(expenses)).pipe(
       Context.add(
         PaymentSettings,
         PaymentSettings.of({
@@ -164,25 +183,7 @@ export const PaymentFakesLive: Layer.Layer<
           ),
         }),
       ),
-      Context.add(
-        DocumentSender,
-        DocumentSender.of({
-          send: Effect.fn("DocumentSender.send")(function* (caller, id) {
-            const { workspaceId } = yield* authorizeInWorkspace(caller, "document.send");
-            const deliveryId = yield* Effect.provideContext(newId(DeliveryIdSchema.make), idGen);
-            yield* deliveries
-              .insert({ id: deliveryId, workspaceId, revision: 1, documentId: id })
-              .pipe(Effect.orDie);
-            // A refusal after the delivery row is written: the caller's savepoint must drop it.
-            const failure = yield* Ref.get(sendFailure);
-            if (failure !== null) return yield* failure;
-            return { deliveryId, status: "queued" as const };
-          }),
-          previewSend: Effect.fn("DocumentSender.previewSend")(() =>
-            Effect.die(new Error("previewSend: not faked for Payments")),
-          ),
-        }),
-      ),
+      Context.add(DocumentSender, makeDocumentSender(deliveries, idGen, sendFailure)),
       Context.add(
         PaymentFixtures,
         PaymentFixtures.of({

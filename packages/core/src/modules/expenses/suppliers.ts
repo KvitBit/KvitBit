@@ -54,42 +54,44 @@ export class FakeSupplierDirectory extends Context.Service<
 
 const strip = ({ workspaceId: _ws, ...record }: FakeSupplier): SupplierRecord => record;
 
+const findSupplier = Effect.fn("find")(function* (
+  directory: FakeSupplierDirectory["Service"],
+  caller: Caller,
+  action: "contact.read" | "contact.write",
+  match: (contact: FakeSupplier) => boolean,
+) {
+  yield* authorize(caller, action);
+  const workspaceId =
+    caller._tag === "Member" || caller._tag === "System" ? caller.workspaceId : null;
+  const contacts = yield* Ref.get(directory.contacts);
+  return EffectArray.findFirst(
+    contacts,
+    (contact) => contact.workspaceId === workspaceId && match(contact),
+  );
+});
+
 /** In-memory `ExpenseSuppliers`: Workspace-scoped like Contacts; an unknown IČO fails `ico.checksum`. */
 export const FakeExpenseSuppliers: Layer.Layer<ExpenseSuppliers | FakeSupplierDirectory> =
   Layer.effect(
     ExpenseSuppliers,
-    Effect.map(FakeSupplierDirectory, (dir) => {
-      const find = Effect.fn("find")(function* (
-        caller: Caller,
-        action: "contact.read" | "contact.write",
-        match: (c: FakeSupplier) => boolean,
-      ) {
-        yield* authorize(caller, action);
-        const ws = caller._tag === "Member" || caller._tag === "System" ? caller.workspaceId : null;
-        const value = yield* Ref.get(dir.contacts);
-        return Option.getOrUndefined(
-          EffectArray.findFirst(value, (c) => c.workspaceId === ws && match(c)),
-        );
-      });
-      return {
-        contact: (caller: Caller, id: ContactId) =>
-          Effect.flatMap(
-            find(caller, "contact.read", (c) => c.contactId === id),
-            (found) =>
-              found === undefined
-                ? Effect.fail(NotFound.make({ entity: "Contact", id }))
-                : Effect.succeed(strip(found)),
-          ),
-        fromIco: (caller: Caller, ico: string) =>
-          Effect.flatMap(
-            find(caller, "contact.write", (c) => c.ico === ico),
-            (found) =>
-              found === undefined
-                ? Effect.fail(invalid("ico.checksum", ["supplier", "ico"]))
-                : Effect.succeed(strip(found)),
-          ),
-      };
-    }),
+    Effect.map(FakeSupplierDirectory, (directory) => ({
+      contact: (caller: Caller, id: ContactId) =>
+        Effect.flatMap(
+          findSupplier(directory, caller, "contact.read", (c) => c.contactId === id),
+          (found) =>
+            Option.isNone(found)
+              ? Effect.fail(NotFound.make({ entity: "Contact", id }))
+              : Effect.succeed(strip(found.value)),
+        ),
+      fromIco: (caller: Caller, ico: string) =>
+        Effect.flatMap(
+          findSupplier(directory, caller, "contact.write", (c) => c.ico === ico),
+          (found) =>
+            Option.isNone(found)
+              ? Effect.fail(invalid("ico.checksum", ["supplier", "ico"]))
+              : Effect.succeed(strip(found.value)),
+        ),
+    })),
   ).pipe(
     Layer.provideMerge(
       Layer.effect(

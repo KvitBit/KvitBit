@@ -397,7 +397,7 @@ export const kindBadge: {
 } = Fn.dual(3, kindBadgeImpl);
 
 const documentBadgesImpl = <M,>(
-  _h: Html.H<M>,
+  h: Html.H<M>,
   locale: AppLocale,
   doc: {
     readonly status: DocumentStatus;
@@ -408,54 +408,79 @@ const documentBadgesImpl = <M,>(
   },
 ): ReadonlyArray<Markup<M>> => {
   const t = translator(locale);
-  const out: Array<Markup<M>> = [];
+  return [
+    documentStatusBadge(h, t, doc),
+    ...(doc.locked
+      ? [
+          <Badge
+            label={textOf(t, I18n.enumText({ name: "badge", value: "locked" }))}
+            tone="outline"
+          />,
+        ]
+      : []),
+  ];
+};
+
+const documentStatusBadge = <M,>(
+  h: Html.H<M>,
+  t: ReturnType<typeof translator>,
+  doc: {
+    readonly status: DocumentStatus;
+    readonly settlement: DocumentSettlement;
+    readonly overdue: boolean;
+  },
+): Markup<M> => {
   if (doc.status === "draft") {
-    out.push(
-      <Badge label={textOf(t, I18n.enumText({ name: "badge", value: "draft" }))} tone="draft" />,
-    );
-  } else if (doc.status === "cancelled") {
-    out.push(
-      <Badge
-        label={textOf(t, I18n.enumText({ name: "badge", value: "cancelled" }))}
-        tone="error"
-      />,
-    );
-  } else if (doc.overdue) {
-    out.push(
-      <Badge
-        label={textOf(t, I18n.enumText({ name: "badge", value: "overdue" }))}
-        tone="overdue"
-      />,
-    );
-  } else if (doc.settlement === "paid" || doc.settlement === "overpaid") {
-    out.push(
-      <Badge label={textOf(t, I18n.enumText({ name: "badge", value: "paid" }))} tone="paid" />,
-    );
-  } else if (doc.settlement === "partially_paid") {
-    out.push(
-      <Badge
-        label={textOf(t, I18n.enumText({ name: "badge", value: "partially_paid" }))}
-        tone="proforma"
-      />,
-    );
-  } else if (doc.settlement === "credited") {
-    out.push(
-      <Badge
-        label={textOf(t, I18n.enumText({ name: "badge", value: "credited" }))}
-        tone="neutral"
-      />,
-    );
-  } else {
-    out.push(
-      <Badge label={textOf(t, I18n.enumText({ name: "badge", value: "issued" }))} tone="neutral" />,
+    return (
+      <Badge label={textOf(t, I18n.enumText({ name: "badge", value: "draft" }))} tone="draft" />
     );
   }
-  if (doc.locked) {
-    out.push(
-      <Badge label={textOf(t, I18n.enumText({ name: "badge", value: "locked" }))} tone="outline" />,
+  if (doc.status === "cancelled") {
+    return (
+      <Badge label={textOf(t, I18n.enumText({ name: "badge", value: "cancelled" }))} tone="error" />
     );
   }
-  return out;
+  if (doc.overdue) {
+    return (
+      <Badge label={textOf(t, I18n.enumText({ name: "badge", value: "overdue" }))} tone="overdue" />
+    );
+  }
+  return documentSettlementBadge(h, t, doc.settlement);
+};
+
+const documentSettlementBadge = <M,>(
+  _h: Html.H<M>,
+  t: ReturnType<typeof translator>,
+  settlement: DocumentSettlement,
+): Markup<M> => {
+  switch (settlement) {
+    case "paid":
+    case "overpaid":
+      return (
+        <Badge label={textOf(t, I18n.enumText({ name: "badge", value: "paid" }))} tone="paid" />
+      );
+    case "partially_paid":
+      return (
+        <Badge
+          label={textOf(t, I18n.enumText({ name: "badge", value: "partially_paid" }))}
+          tone="proforma"
+        />
+      );
+    case "credited":
+      return (
+        <Badge
+          label={textOf(t, I18n.enumText({ name: "badge", value: "credited" }))}
+          tone="neutral"
+        />
+      );
+    case "unpaid":
+      return (
+        <Badge
+          label={textOf(t, I18n.enumText({ name: "badge", value: "issued" }))}
+          tone="neutral"
+        />
+      );
+  }
 };
 
 export const documentBadges: {

@@ -1,0 +1,289 @@
+import type {
+  DocumentId,
+  DocumentInput,
+  DocumentPatch,
+  DocumentView,
+} from "@kvitbit/domain/contract";
+import {
+  describeError,
+  idempotencyHeaders,
+  ifMatchHeaders,
+  type UiError,
+} from "@kvitbit/ui-port/api";
+import * as Effect from "effect/Effect";
+import * as EffectRecord from "effect/Record";
+import type { useI18n } from "../../i18n/i18n-provider";
+import { navigate } from "../../navigation/routes";
+import type { useApi } from "../../runtime/api-runtime";
+import { fromMobilePromise } from "../../runtime/request-intent";
+import type { useOverlay } from "../../ui";
+import type { useWorkspace } from "../../workspace/workspace-provider";
+import { runFeatureEffect } from "../ui-effect";
+import {
+  buildDocumentInput,
+  buildDocumentPatch,
+  type EditorDraft,
+  type EditorValidation,
+} from "./editor-model";
+import type { EditorReferences } from "./editor-references";
+import type { DocumentEditorProps, EditorControls } from "./editor-state";
+import {
+  requestErrorText,
+  type useRequestMutation,
+  type useRequestOwner,
+} from "./request-mutation";
+import { recordImportedDraftWrite } from "./template-import";
+
+type WriteIntent = "save" | "issue";
+
+interface EditorWriteContext {
+  mode: DocumentEditorProps["mode"];
+  workspace: ReturnType<typeof useWorkspace>["workspace"];
+  i18n: ReturnType<typeof useI18n>;
+  overlay: ReturnType<typeof useOverlay>;
+  run: ReturnType<typeof useApi>["run"];
+  runMutation: ReturnType<typeof useRequestMutation>;
+  requestOwner: ReturnType<typeof useRequestOwner>;
+  references: EditorReferences;
+  controls: EditorControls;
+}
+
+export function editorWrites({
+  context,
+  draft,
+  validation,
+}: {
+  readonly context: EditorWriteContext;
+  readonly draft: EditorDraft | null;
+  readonly validation: EditorValidation | null;
+}) {
+  const {
+    busyMode,
+    pendingCheckpoint,
+    setBannerError,
+    setBusyMode,
+    setPendingCheckpoint,
+    setServerIssues,
+    setValidationShown,
+    submitting,
+  } = context.controls;
+
+  const finishWrite = Effect.sync(() => {
+    submitting.current = false;
+    setBusyMode(null);
+  });
+
+  const submit = Effect.fn("submitDocument")(function* (intent: WriteIntent) {
+    if (draft === null || validation === null || submitting.current || pendingCheckpoint !== null)
+      return;
+    setValidationShown(true);
+    setBannerError(null);
+    setServerIssues([]);
+    if (validation.hasErrors) return;
+
+    submitting.current = true;
+    setBusyMode(intent);
+    yield* saveOrIssue(context, draft, intent).pipe(Effect.ensuring(finishWrite));
+  }, runFeatureEffect);
+
+  const retryCheckpoint = Effect.fn("retryCheckpoint")(function* () {
+    if (pendingCheckpoint === null || submitting.current) return;
+    submitting.current = true;
+    setBusyMode("save");
+    yield* recordImportedDraftWrite(...pendingCheckpoint).pipe(
+      Effect.tap(() => Effect.sync(() => setPendingCheckpoint(null))),
+      // Keep the acknowledged revision and retry only its local checkpoint.
+      Effect.ignore,
+      Effect.ensuring(finishWrite),
+    );
+  }, runFeatureEffect);
+
+  return { submit, retryCheckpoint, busyMode };
+}
+
+const saveOrIssue = Effect.fn("saveOrIssue")(function* (
+  context: EditorWriteContext,
+  draft: EditorDraft,
+  intent: WriteIntent,
+) {
+  const saved =
+    context.mode === "new"
+      ? yield* createDocument(context, draft, intent)
+      : yield* updateDocument(context, draft, intent);
+  if (saved === null) return;
+
+  const {
+    workspace,
+    i18n: { t },
+    overlay,
+  } = context;
+  overlay.toast(
+    intent === "issue"
+      ? t("documents.issue.done", { number: saved.number ?? "" })
+      : t("common.toast.saved"),
+  );
+  navigate(
+    { _tag: "Document", ws: workspace.slug, id: saved.id, tab: "preview" },
+    { replace: true },
+  );
+});
+
+function applyWriteError(context: EditorWriteContext, error: UiError, requestIntent: boolean) {
+  const described = describeError(error);
+  const { local, text } = context.i18n;
+  context.controls.setBannerError(
+    requestIntent ? requestErrorText(error, { local, text }) : text(described.text),
+  );
+  context.controls.setServerIssues(described.issues);
+}
+
+function writeNewDocument(context: EditorWriteContext, input: DocumentInput, intent: WriteIntent) {
+  const { runMutation, workspace } = context;
+  const params = { workspaceId: workspace.id };
+  if (intent === "issue") {
+    return runMutation("documents.issueFromInput", input, (api, key) =>
+      api.documents.issueFromInput({
+        params,
+        headers: idempotencyHeaders(key),
+        payload: { input },
+      }),
+    );
+  }
+  return runMutation("documents.createDraft", input, (api, key) =>
+    api.documents.createDraft({ params, headers: idempotencyHeaders(key), payload: input }),
+  );
+}
+
+const createDocument = Effect.fnUntraced(function* (
+  context: EditorWriteContext,
+  draft: EditorDraft,
+  intent: WriteIntent,
+) {
+  const input = buildDocumentInput(draft);
+  const result = yield* fromMobilePromise(() => writeNewDocument(context, input, intent));
+  if (result._tag === "Ok") return result.value;
+  applyWriteError(context, result.error, true);
+  return null;
+});
+
+const updateDocument = Effect.fnUntraced(function* (
+  context: EditorWriteContext,
+  draft: EditorDraft,
+  intent: WriteIntent,
+) {
+  const { originalDoc } = context.references;
+  const base = context.controls.savedDraft.current;
+  if (originalDoc === null || base === null) return null;
+  if (base.id !== originalDoc.id || base.revision !== originalDoc.revision) {
+    context.controls.setBannerError(
+      context.i18n.local({
+        cs: "Doklad se během úprav změnil. Otevřete jej znovu a načtěte aktuální verzi.",
+        en: "This document changed while you were editing it. Reopen it to load the current revision.",
+      }),
+    );
+    return null;
+  }
+
+  const patch =
+    base.draft === draft
+      ? {}
+      : buildDocumentPatch(draft, base.draft, originalDoc, context.workspace.role);
+  const edited =
+    EffectRecord.keys<string, DocumentPatch[keyof DocumentPatch]>(patch).length > 0
+      ? yield* editDocument(context, draft, originalDoc, patch)
+      : originalDoc;
+  if (edited === null) return null;
+  return intent === "issue" && edited.status === "draft"
+    ? yield* issueDraft(context, draft, edited)
+    : edited;
+});
+
+const editDocument = Effect.fnUntraced(function* (
+  context: EditorWriteContext,
+  draft: EditorDraft,
+  originalDoc: DocumentView,
+  patch: DocumentPatch,
+) {
+  const { id, revision } = originalDoc;
+  const result = yield* fromMobilePromise(() =>
+    context.run((api) =>
+      api.documents.edit({
+        params: { workspaceId: context.workspace.id, documentId: id },
+        headers: ifMatchHeaders(revision),
+        payload: patch,
+      }),
+    ),
+  );
+  if (result._tag === "Err") {
+    applyWriteError(context, result.error, false);
+    return null;
+  }
+  return yield* acknowledgeWrite(context, draft, result.value, id, revision, patch);
+});
+
+const issueDraft = Effect.fnUntraced(function* (
+  context: EditorWriteContext,
+  draft: EditorDraft,
+  document: DocumentView,
+) {
+  const { id, revision } = document;
+  const result = yield* fromMobilePromise(() =>
+    context.runMutation(`documents.issueDraft:${id}`, { revision }, (api, key) =>
+      api.documents.issueDraft({
+        params: { workspaceId: context.workspace.id, documentId: id },
+        headers: { ...ifMatchHeaders(revision), ...idempotencyHeaders(key) },
+        payload: {},
+      }),
+    ),
+  );
+  if (result._tag === "Err") {
+    applyWriteError(context, result.error, true);
+    return null;
+  }
+  return yield* acknowledgeWrite(context, draft, result.value, id, revision, null);
+});
+
+const acknowledgeWrite = Effect.fnUntraced(function* (
+  context: EditorWriteContext,
+  draft: EditorDraft,
+  updated: DocumentView,
+  originalId: DocumentId,
+  baseRevision: number,
+  patch: DocumentPatch | null,
+) {
+  const { id, revision } = updated;
+  context.references.sourceDocRemote.set(updated);
+  context.controls.savedDraft.current = { draft, id, revision };
+  return (yield* recordWrite(context, originalId, patch, baseRevision, revision)) ? updated : null;
+});
+
+const recordWrite = Effect.fn("recordWrite")(function* (
+  context: EditorWriteContext,
+  documentId: DocumentId,
+  patch: DocumentPatch | null,
+  baseRevision: number,
+  revision: number,
+) {
+  const {
+    requestOwner,
+    references: { cachedTemplate },
+    controls: { setPendingCheckpoint },
+  } = context;
+  if (requestOwner === null || (cachedTemplate?.seed ?? null) === null) return true;
+  const checkpoint: Parameters<typeof recordImportedDraftWrite> = [
+    requestOwner,
+    documentId,
+    patch,
+    baseRevision,
+    revision,
+  ];
+  return yield* recordImportedDraftWrite(...checkpoint).pipe(
+    Effect.match({
+      onSuccess: () => true,
+      onFailure: () => {
+        setPendingCheckpoint(checkpoint);
+        return false;
+      },
+    }),
+  );
+});

@@ -1,0 +1,14 @@
+diff --git a/src/core/parser.ts b/src/core/parser.ts
+index e37cda3741d1c943528f1a8b3ede23e95449ec2d..5b2686bf5fb0a19a3f587d02513c268f4550ca82 100644
+--- a/src/core/parser.ts
++++ b/src/core/parser.ts
+@@ -8,7 +8,8 @@ export interface ParsedSource {
+ 
+ /** Bind one source file without loading its imports, libraries, or ambient types. */
+ export function parseSource(filePath: string, sourceText: string): ParsedSource {
+-  const file = resolve(filePath).replaceAll("\\", "/");
++  const compilerPath = extname(filePath) === ".etsx" ? filePath.slice(0, -5) + ".tsx" : filePath;
++  const file = resolve(compilerPath).replaceAll("\\", "/");
+   const options: ts.CompilerOptions = { noResolve: true, noLib: true, types: [] };
+   const kind = extname(file).toLowerCase() === ".tsx" ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+   const source = ts.createSourceFile(file, sourceText, ts.ScriptTarget.Latest, true, kind);

@@ -39,54 +39,73 @@ class AuthTransportError extends Schema.TaggedError<
 }) {}
 
 const authJson = Schema.fromJsonString(Schema.Unknown);
+const encodeAuthJson = Schema.encodeEffect(authJson);
+const decodeAuthJson = Schema.decodeOption(authJson);
+
+const prepareAuthRequest = Effect.fn("MobileAuth.prepareRequest")(function* (
+  origin: string,
+  token: () => string | null,
+  path: string,
+  request: AuthRequest,
+) {
+  const url = yield* Effect.try({
+    try: () => new URL(`/api/auth${path}`, origin),
+    catch: (cause) => AuthTransportError.make({ cause }),
+  });
+  for (const [key, value] of Rec.toEntries(request.query ?? {})) {
+    url.searchParams.set(key, value);
+  }
+  const headers = new Headers({ accept: "application/json", ...request.headers });
+  const bearer = token();
+  if (bearer !== null) headers.set("authorization", `Bearer ${bearer}`);
+  const body = request.body === undefined ? undefined : yield* encodeAuthJson(request.body);
+  if (body !== undefined) headers.set("content-type", "application/json");
+  return { url, headers, body };
+});
+
+const readAuthResponse = Effect.fn("MobileAuth.readResponse")(function* (response: Response) {
+  const raw = yield* Effect.tryPromise({
+    try: () => response.text(),
+    catch: (cause) => AuthTransportError.make({ cause }),
+  });
+  return {
+    status: response.status,
+    ok: response.ok,
+    body: raw === "" ? null : Option.getOrElse(decodeAuthJson(raw), () => raw),
+    token: response.headers.get("set-auth-token"),
+  };
+});
+
+const requestAuth = Effect.fn("MobileAuth.request")(function* (
+  origin: string,
+  token: () => string | null,
+  fetchImpl: FetchLike | undefined,
+  path: string,
+  request: AuthRequest = {},
+) {
+  const { url, headers, body } = yield* prepareAuthRequest(origin, token, path, request);
+  const fetch = fetchImpl ?? (yield* FetchHttpClient.Fetch);
+  const response = yield* Effect.tryPromise({
+    try: (signal) => {
+      const init = {
+        method: request.method ?? (request.body === undefined ? "GET" : "POST"),
+        headers,
+        credentials: "include",
+        signal,
+      } satisfies RequestInit;
+      return fetch(url, body === undefined ? init : { ...init, body });
+    },
+    catch: (cause) => AuthTransportError.make({ cause }),
+  });
+  return yield* readAuthResponse(response);
+});
 
 export const makeAuthFetch: {
   (token: () => string | null, fetchImpl?: FetchLike): (origin: string) => AuthFetch;
   (origin: string, token: () => string | null, fetchImpl?: FetchLike): AuthFetch;
 } = Fn.dual(
   (args) => Predicate.isString(args[0]),
-  (origin: string, token: () => string | null, fetchImpl?: FetchLike): AuthFetch => {
-    const requestAuth = Effect.fn("MobileAuth.request")(function* (
-      path: string,
-      request: AuthRequest = {},
-    ) {
-      const url = yield* Effect.try({
-        try: () => new URL(`/api/auth${path}`, origin),
-        catch: (cause) => AuthTransportError.make({ cause }),
-      });
-      for (const [key, value] of Rec.toEntries(request.query ?? {})) {
-        url.searchParams.set(key, value);
-      }
-      const headers = new Headers({ accept: "application/json", ...request.headers });
-      const bearer = token();
-      if (bearer !== null) headers.set("authorization", `Bearer ${bearer}`);
-      const body =
-        request.body === undefined ? undefined : yield* Schema.encodeEffect(authJson)(request.body);
-      if (body !== undefined) headers.set("content-type", "application/json");
-      const fetch = fetchImpl ?? (yield* FetchHttpClient.Fetch);
-      const response = yield* Effect.tryPromise({
-        try: (signal) => {
-          const init = {
-            method: request.method ?? (request.body === undefined ? "GET" : "POST"),
-            headers,
-            credentials: "include",
-            signal,
-          } satisfies RequestInit;
-          return fetch(url, body === undefined ? init : { ...init, body });
-        },
-        catch: (cause) => AuthTransportError.make({ cause }),
-      });
-      const raw = yield* Effect.tryPromise({
-        try: () => response.text(),
-        catch: (cause) => AuthTransportError.make({ cause }),
-      });
-      return {
-        status: response.status,
-        ok: response.ok,
-        body: raw === "" ? null : Option.getOrElse(Schema.decodeOption(authJson)(raw), () => raw),
-        token: response.headers.get("set-auth-token"),
-      };
-    });
-    return (path, request) => runMobileEffect(requestAuth(path, request));
-  },
+  (origin: string, token: () => string | null, fetchImpl?: FetchLike): AuthFetch =>
+    (path, request) =>
+      runMobileEffect(requestAuth(origin, token, fetchImpl, path, request)),
 );

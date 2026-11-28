@@ -329,10 +329,10 @@ const parseBigDecimal = (raw: string): BigDecimal.BigDecimal | null => {
   return parsed._tag === "Some" ? parsed.value : null;
 };
 
-export const buildTemplateInput = (
-  form: TemplateFormState,
-): { readonly input: TemplateInput | null; readonly errors: Readonly<Record<string, string>> } => {
-  const errors: Record<string, string> = {};
+type TemplateErrors = Record<string, string>;
+type TemplateLine = TemplateInput["lines"][number];
+
+const templateDetails = (form: TemplateFormState, errors: TemplateErrors) => {
   const name = Str.trim(form.name);
   if (name === "") errors["name"] = "required";
   const contact = asContactId(Str.trim(form.contact));
@@ -341,51 +341,58 @@ export const buildTemplateInput = (
   const currency = asCurrency(currencyCode);
   if (currencyCode !== "" && currency === null) errors["currency"] = "invalid_currency";
 
-  const dueDays =
-    Str.trim(form.dueInDays) === "" ? null : Number.parseInt(Str.trim(form.dueInDays), 10);
-  if (dueDays !== null && (!Number.isInteger(dueDays) || dueDays < 0 || dueDays > 365)) {
+  return { name, contact, currency };
+};
+
+const templateDue = (raw: string, errors: TemplateErrors): TemplateInput["due"] => {
+  if (raw === "") return undefined;
+  const dueDays = Number.parseInt(raw, 10);
+  if (!Number.isInteger(dueDays) || dueDays < 0 || dueDays > 365) {
     errors["dueInDays"] = "invalid_days";
   }
+  return { inDays: dueDays };
+};
 
-  const builtLines: Array<{
-    readonly description: string;
-    readonly quantity: BigDecimal.BigDecimal;
-    readonly unit?: string | undefined;
-    readonly unitPrice: BigDecimal.BigDecimal;
-    readonly vat: VatTreatment;
-  }> = [];
-
-  if (form.lines.length === 0) {
-    errors["lines"] = "required";
-  } else {
-    Arr.forEach(form.lines, (line, i) => {
-      const desc = Str.trim(line.description);
-      const qty = parseBigDecimal(line.quantity);
-      const price = parseBigDecimal(line.unitPrice);
-      const unit = Str.trim(line.unit);
-      if (desc === "") errors[`lines.${i}.description`] = "required";
-      if (qty === null || BigDecimal.isLessThanOrEqualTo(qty, BigDecimal.fromNumberUnsafe(0))) {
-        errors[`lines.${i}.quantity`] = "invalid_number";
-      }
-      if (price === null) errors[`lines.${i}.unitPrice`] = "invalid_number";
-      if (desc !== "" && qty !== null && price !== null) {
-        builtLines.push({
-          description: desc,
-          quantity: qty,
-          unit: unit === "" ? undefined : unit,
-          unitPrice: price,
-          vat: line.vat,
-        });
-      }
-    });
+const templateLine = (
+  line: TemplateLineDraft,
+  index: number,
+  errors: TemplateErrors,
+): Option.Option<TemplateLine> => {
+  const description = Str.trim(line.description);
+  const quantity = parseBigDecimal(line.quantity);
+  const unitPrice = parseBigDecimal(line.unitPrice);
+  if (description === "") errors[`lines.${index}.description`] = "required";
+  if (
+    quantity === null ||
+    BigDecimal.isLessThanOrEqualTo(quantity, BigDecimal.fromNumberUnsafe(0))
+  ) {
+    errors[`lines.${index}.quantity`] = "invalid_number";
   }
+  if (unitPrice === null) errors[`lines.${index}.unitPrice`] = "invalid_number";
+  if (description === "" || quantity === null || unitPrice === null) return Option.none();
 
-  if (contact === null || Rec.keys(errors).length > 0 || builtLines.length === 0) {
+  return Option.some({
+    description,
+    quantity,
+    unit: Str.trim(line.unit) || undefined,
+    unitPrice,
+    vat: line.vat,
+  });
+};
+
+export const buildTemplateInput = (
+  form: TemplateFormState,
+): { readonly input: TemplateInput | null; readonly errors: Readonly<TemplateErrors> } => {
+  const errors: TemplateErrors = {};
+  const { name, contact, currency } = templateDetails(form, errors);
+  const due = templateDue(Str.trim(form.dueInDays), errors);
+  if (form.lines.length === 0) errors["lines"] = "required";
+  const [first, ...rest] = Arr.flatMap(form.lines, (line, index) =>
+    Option.toArray(templateLine(line, index, errors)),
+  );
+  if (contact === null || first === undefined || Rec.keys(errors).length > 0) {
     return { input: null, errors };
   }
-
-  const [first, ...rest] = builtLines;
-  if (first === undefined) return { input: null, errors };
 
   const input: TemplateInput = {
     name,
@@ -394,7 +401,7 @@ export const buildTemplateInput = (
     lines: [first, ...rest],
     currency: currency ?? undefined,
     language: form.language,
-    due: dueDays === null ? undefined : { inDays: dueDays },
+    due,
     paymentMethod: form.paymentMethod,
     note: Str.trim(form.note) || undefined,
   };

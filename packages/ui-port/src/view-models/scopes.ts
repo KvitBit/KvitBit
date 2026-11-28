@@ -39,6 +39,95 @@ export interface ScopePickerState {
   readonly grantable: ReadonlySet<Scope>;
 }
 
+const setArea = (state: ScopePickerState, area: ScopeArea, level: AreaLevel): ScopePickerState => {
+  const max = maxLevel(state.grantable, area);
+  const target = RANK[level] > RANK[max] ? max : level;
+  const selected = new Set(toCustom(state));
+  selected.delete(scopeOf(area, "read"));
+  selected.delete(scopeOf(area, "write"));
+  if (target !== "none") selected.add(scopeOf(area, "read"));
+  if (target === "write") selected.add(scopeOf(area, "write"));
+  return { ...state, mode: "custom", selected };
+};
+
+const toggle = (state: ScopePickerState, scope: Scope): ScopePickerState => {
+  const [areaText, level] = Str.split(scope, ":");
+  const area = Arr.findFirst(SCOPE_AREAS, (candidate) => candidate === areaText);
+  if (Option.isNone(area)) return state;
+  const selectedArea = area.value;
+  const current = levelIn(toCustom(state), selectedArea);
+  const next: AreaLevel =
+    level === "write"
+      ? current === "write"
+        ? "read"
+        : "write"
+      : current === "none"
+        ? "read"
+        : "none";
+  if (RANK[next] > RANK[maxLevel(state.grantable, selectedArea)]) return state;
+  return ScopePicker.setArea(state, selectedArea, next);
+};
+
+export const ScopePicker = {
+  /** API Key create dialog: starts empty in custom mode, capped by `grantable`. */
+  init: (grantable: Iterable<Scope>, initial?: AccessRequest): ScopePickerState => {
+    const ceiling = new Set(grantable);
+    const base: ScopePickerState = { mode: "custom", selected: new Set(), grantable: ceiling };
+    return initial === undefined ? base : ScopePicker.fromRequest(base, initial);
+  },
+  /**
+   * MCP consent: `grantable` becomes the offerable set (expanded request ∩ role cap), preselected
+   * in full, in the requested preset mode when that preset fits, otherwise custom.
+   */
+  forConsent: (requested: GrantedAccess, roleGrantable: Iterable<Scope>): ScopePickerState => {
+    const roleCap = new Set(roleGrantable);
+    const offerable = cap(scopesOf(requested), roleCap);
+    const state: ScopePickerState = { mode: "custom", selected: offerable, grantable: offerable };
+    return requested.access !== "custom" && presetAvailable(state, requested.access)
+      ? { ...state, mode: requested.access }
+      : state;
+  },
+  /** Applies a request (e.g. a stored grant being edited) within the ceiling. */
+  fromRequest: (state: ScopePickerState, request: AccessRequest): ScopePickerState => {
+    if (request.access !== "custom" && presetAvailable(state, request.access)) {
+      return { ...state, mode: request.access, selected: new Set(presetScopes(request.access)) };
+    }
+    return {
+      ...state,
+      mode: "custom",
+      selected: cap(expandAccess(request).scopes, state.grantable),
+    };
+  },
+  /** Picks a preset; ignored when its expansion exceeds `grantable` (the preset is disabled). */
+  choosePreset: (state: ScopePickerState, preset: AccessPreset): ScopePickerState =>
+    presetAvailable(state, preset)
+      ? { ...state, mode: preset, selected: new Set(presetScopes(preset)) }
+      : state,
+  /** Switches to custom, keeping what the current preset grants. */
+  chooseCustom: (state: ScopePickerState): ScopePickerState => ({
+    ...state,
+    mode: "custom",
+    selected: toCustom(state),
+  }),
+  /** Sets an area's level, clamped to what `grantable` allows; switches to custom. */
+  setArea,
+  /**
+   * Checkbox toggle: checking write also checks read; unchecking read also unchecks write.
+   * Scopes outside `grantable` cannot be checked.
+   */
+  toggle,
+  /** One row per area for the matrix view. */
+  rows: (state: ScopePickerState): ReadonlyArray<AreaRow> => {
+    const scopes = new Set(effectiveScopes(state));
+    return Arr.map(SCOPE_AREAS, (area) => ({
+      area,
+      level: levelIn(scopes, area),
+      readEnabled: state.grantable.has(scopeOf(area, "read")),
+      writeEnabled: maxLevel(state.grantable, area) === "write",
+    }));
+  },
+};
+
 const scopeOf = (area: ScopeArea, level: "read" | "write"): Scope => `${area}:${level}`;
 
 /**
@@ -106,91 +195,6 @@ export interface AreaRow {
 
 const toCustom = (state: ScopePickerState): ReadonlySet<Scope> =>
   state.mode === "custom" ? state.selected : cap(presetScopes(state.mode), state.grantable);
-
-export const ScopePicker = {
-  /** API Key create dialog: starts empty in custom mode, capped by `grantable`. */
-  init: (grantable: Iterable<Scope>, initial?: AccessRequest): ScopePickerState => {
-    const ceiling = new Set(grantable);
-    const base: ScopePickerState = { mode: "custom", selected: new Set(), grantable: ceiling };
-    return initial === undefined ? base : ScopePicker.fromRequest(base, initial);
-  },
-  /**
-   * MCP consent: `grantable` becomes the offerable set (expanded request ∩ role cap), preselected
-   * in full, in the requested preset mode when that preset fits, otherwise custom.
-   */
-  forConsent: (requested: GrantedAccess, roleGrantable: Iterable<Scope>): ScopePickerState => {
-    const roleCap = new Set(roleGrantable);
-    const offerable = cap(scopesOf(requested), roleCap);
-    const state: ScopePickerState = { mode: "custom", selected: offerable, grantable: offerable };
-    return requested.access !== "custom" && presetAvailable(state, requested.access)
-      ? { ...state, mode: requested.access }
-      : state;
-  },
-  /** Applies a request (e.g. a stored grant being edited) within the ceiling. */
-  fromRequest: (state: ScopePickerState, request: AccessRequest): ScopePickerState => {
-    if (request.access !== "custom" && presetAvailable(state, request.access)) {
-      return { ...state, mode: request.access, selected: new Set(presetScopes(request.access)) };
-    }
-    return {
-      ...state,
-      mode: "custom",
-      selected: cap(expandAccess(request).scopes, state.grantable),
-    };
-  },
-  /** Picks a preset; ignored when its expansion exceeds `grantable` (the preset is disabled). */
-  choosePreset: (state: ScopePickerState, preset: AccessPreset): ScopePickerState =>
-    presetAvailable(state, preset)
-      ? { ...state, mode: preset, selected: new Set(presetScopes(preset)) }
-      : state,
-  /** Switches to custom, keeping what the current preset grants. */
-  chooseCustom: (state: ScopePickerState): ScopePickerState => ({
-    ...state,
-    mode: "custom",
-    selected: toCustom(state),
-  }),
-  /** Sets an area's level, clamped to what `grantable` allows; switches to custom. */
-  setArea: (state: ScopePickerState, area: ScopeArea, level: AreaLevel): ScopePickerState => {
-    const max = maxLevel(state.grantable, area);
-    const target = RANK[level] > RANK[max] ? max : level;
-    const selected = new Set(toCustom(state));
-    selected.delete(scopeOf(area, "read"));
-    selected.delete(scopeOf(area, "write"));
-    if (target !== "none") selected.add(scopeOf(area, "read"));
-    if (target === "write") selected.add(scopeOf(area, "write"));
-    return { ...state, mode: "custom", selected };
-  },
-  /**
-   * Checkbox toggle: checking write also checks read; unchecking read also unchecks write.
-   * Scopes outside `grantable` cannot be checked.
-   */
-  toggle: (state: ScopePickerState, scope: Scope): ScopePickerState => {
-    const [areaText, level] = Str.split(scope, ":");
-    const area = Arr.findFirst(SCOPE_AREAS, (candidate) => candidate === areaText);
-    if (Option.isNone(area)) return state;
-    const selectedArea = area.value;
-    const current = levelIn(toCustom(state), selectedArea);
-    const next: AreaLevel =
-      level === "write"
-        ? current === "write"
-          ? "read"
-          : "write"
-        : current === "none"
-          ? "read"
-          : "none";
-    if (RANK[next] > RANK[maxLevel(state.grantable, selectedArea)]) return state;
-    return ScopePicker.setArea(state, selectedArea, next);
-  },
-  /** One row per area for the matrix view. */
-  rows: (state: ScopePickerState): ReadonlyArray<AreaRow> => {
-    const scopes = new Set(effectiveScopes(state));
-    return Arr.map(SCOPE_AREAS, (area) => ({
-      area,
-      level: levelIn(scopes, area),
-      readEnabled: state.grantable.has(scopeOf(area, "read")),
-      writeEnabled: maxLevel(state.grantable, area) === "write",
-    }));
-  },
-};
 
 /** The expanded scope list a stored or requested access stands for. */
 const scopesOf = (access: GrantedAccess): ReadonlyArray<Scope> =>

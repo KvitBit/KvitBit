@@ -25,7 +25,7 @@ import * as EffectRecord from "effect/Record";
 import * as EffectString from "effect/String";
 import type { StoreUnavailable, UniqueViolation } from "../../store/CoreStore";
 import { compareScalar } from "../../store/query";
-import type { Query, Scalar } from "../../store/tables";
+import type { Collection, Query, Scalar } from "../../store/tables";
 import { MemoryTables } from "../../store/tables";
 import type { DocumentRecord } from "./record";
 import { DocumentsTable, isOverdue } from "./record";
@@ -176,6 +176,49 @@ const afterCursor = (row: DocumentRecord, after: readonly [Scalar, Scalar]) =>
   compareScalar(row.issuedOn, after[0]) < 0 ||
   (compareScalar(row.issuedOn, after[0]) === 0 && compareScalar(row.id, after[1]) < 0);
 
+const searchQuery = (search: DocumentSearch): Query<DocumentRecord> => {
+  const where: Writable<NonNullable<Query<DocumentRecord>["where"]>> = {};
+  if (search.kind !== undefined) where.kind = search.kind;
+  if (search.status !== undefined) where.status = search.status;
+  if (search.settlement !== undefined) where.settlement = search.settlement;
+  if (search.contactId !== undefined) where.contactId = search.contactId;
+  const issuedOn = EffectRecord.empty<"gte" | "lte", IsoDate>();
+  if (search.from !== undefined) issuedOn["gte"] = search.from;
+  if (search.to !== undefined) issuedOn["lte"] = search.to;
+  return { where, range: { issuedOn } };
+};
+
+const searchDocuments = (table: Collection<DocumentRecord>) =>
+  Effect.fn("DocumentsRepo.search")(
+    (workspaceId: WorkspaceId, search: DocumentSearch, page: DocumentPage) =>
+      Effect.map(table.list(workspaceId, searchQuery(search)), (rows) => {
+        const after = page.after;
+        const sorted = EffectArray.filter(
+          EffectArray.filter(rows, (row) => matchesSearch(row, search)),
+          (row) => after === undefined || afterCursor(row, after),
+        ).sort(listOrder);
+        return { rows: sorted.slice(0, page.limit), more: sorted.length > page.limit };
+      }),
+  );
+
+const reportableDocuments = (table: Collection<DocumentRecord>) =>
+  Effect.fn("DocumentsRepo.reportable")((workspaceId: WorkspaceId, range: ReportableRange) =>
+    range.field === "issuedOn"
+      ? table.list(workspaceId, {
+          whereIn: { status: ["issued", "cancelled"] },
+          range: { issuedOn: { gte: range.from, lte: range.to } },
+        })
+      : // SQL: coalesce(taxable_supply_on, issued_on) between from and to, kind <> 'proforma'.
+        Effect.map(
+          table.list(workspaceId, { whereIn: { status: ["issued", "cancelled"] } }),
+          (rows) =>
+            EffectArray.filter(rows, (row) => {
+              const point = reportTaxPoint(row);
+              return point !== null && range.from <= point && point <= range.to;
+            }),
+        ),
+  );
+
 /** In-memory `DocumentsRepo` on `MemoryTables` (tests). */
 export const DocumentsRepoMemory: Layer.Layer<DocumentsRepo, never, MemoryTables> = Layer.effect(
   DocumentsRepo,
@@ -204,42 +247,10 @@ export const DocumentsRepoMemory: Layer.Layer<DocumentsRepo, never, MemoryTables
           ),
         ),
       ),
-      search: Effect.fn("DocumentsRepo.search")((workspaceId, search, page) => {
-        const where: Writable<NonNullable<Query<DocumentRecord>["where"]>> = {};
-        if (search.kind !== undefined) where.kind = search.kind;
-        if (search.status !== undefined) where.status = search.status;
-        if (search.settlement !== undefined) where.settlement = search.settlement;
-        if (search.contactId !== undefined) where.contactId = search.contactId;
-        const issuedOn = EffectRecord.empty<"gte" | "lte", IsoDate>();
-        if (search.from !== undefined) issuedOn["gte"] = search.from;
-        if (search.to !== undefined) issuedOn["lte"] = search.to;
-        return Effect.map(table.list(workspaceId, { where, range: { issuedOn } }), (rows) => {
-          const after = page.after;
-          const sorted = EffectArray.filter(
-            EffectArray.filter(rows, (row) => matchesSearch(row, search)),
-            (row) => after === undefined || afterCursor(row, after),
-          ).sort(listOrder);
-          return { rows: sorted.slice(0, page.limit), more: sorted.length > page.limit };
-        });
-      }),
+      search: searchDocuments(table),
 
       // ReportsSource reads ---------------------------------------------------------------
-      reportable: Effect.fn("DocumentsRepo.reportable")((workspaceId, range) =>
-        range.field === "issuedOn"
-          ? table.list(workspaceId, {
-              whereIn: { status: ["issued", "cancelled"] },
-              range: { issuedOn: { gte: range.from, lte: range.to } },
-            })
-          : // SQL: coalesce(taxable_supply_on, issued_on) between from and to, kind <> 'proforma'.
-            Effect.map(
-              table.list(workspaceId, { whereIn: { status: ["issued", "cancelled"] } }),
-              (rows) =>
-                EffectArray.filter(rows, (row) => {
-                  const point = reportTaxPoint(row);
-                  return point !== null && range.from <= point && point <= range.to;
-                }),
-            ),
-      ),
+      reportable: reportableDocuments(table),
       receivable: Effect.fn("DocumentsRepo.receivable")((workspaceId) =>
         table.list(workspaceId, {
           where: { status: "issued" },

@@ -440,27 +440,8 @@ export const expenses: {
       EffectArray.filter(records, (e) => period.from <= e.issuedOn && e.issuedOn <= period.to),
       (e): GroupItem => {
         const { net, vat } = sumCzk(fullBucketsCzk(e.totals.buckets, e.currency, e.fx));
-        const supplierKey =
-          e.supplier === null
-            ? ""
-            : (e.supplier.contactId ?? (e.supplier.name === null ? "" : `name:${e.supplier.name}`));
-        const key =
-          groupBy === "month"
-            ? monthOf(e.issuedOn)
-            : groupBy === "currency"
-              ? e.currency
-              : groupBy === "category"
-                ? (e.category ?? "")
-                : supplierKey;
-        const label =
-          groupBy === "contact"
-            ? (e.supplier?.name ?? null)
-            : groupBy === "category"
-              ? e.category
-              : null;
         return {
-          key,
-          label,
+          ...expenseGroup(e, groupBy),
           labelRank: `${e.issuedOn}|${e.id}`,
           net,
           vat,
@@ -473,6 +454,23 @@ export const expenses: {
     return { report: "expenses", period, groupBy, rows, totals: totalsOf(rows), incomplete };
   },
 );
+
+const expenseGroup = (expense: ReportExpense, groupBy: ExpensesView["groupBy"]) => {
+  switch (groupBy) {
+    case "month":
+      return { key: monthOf(expense.issuedOn), label: null };
+    case "currency":
+      return { key: expense.currency, label: null };
+    case "category":
+      return { key: expense.category ?? "", label: expense.category };
+    case "contact": {
+      const { supplier } = expense;
+      if (supplier === null) return { key: "", label: null };
+      const key = supplier.contactId ?? (supplier.name === null ? "" : `name:${supplier.name}`);
+      return { key, label: supplier.name };
+    }
+  }
+};
 
 /** Expense cost per month (`expenseCostCzk` under the regime at each tax point). */
 const costByMonth = (

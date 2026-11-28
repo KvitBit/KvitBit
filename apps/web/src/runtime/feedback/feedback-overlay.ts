@@ -139,42 +139,66 @@ const sendFeedback = Effect.fn("sendFeedback")(function* (submission: FeedbackSu
   );
 });
 
-const installFeedback = (
-  locale: Locale,
-  mode: Prefs["mode"],
-  signal: AbortSignal,
-  enqueue: (effect: Effect.Effect<void, never, HttpClient.HttpClient>) => void,
+type FeedbackControls = ReturnType<typeof renderFeedbackControls>;
+type EnqueueSubmission = (effect: Effect.Effect<void, never, HttpClient.HttpClient>) => void;
+
+const layoutHighlight = (
+  { highlight, highlightTag }: FeedbackControls,
+  hovered: Element | undefined,
 ) => {
-  const host = document.createElement("div");
-  host.dataset["kbVisualFeedback"] = "";
-  host.dataset["mode"] = mode;
-  host.lang = locale;
-  const {
-    highlight,
-    highlightTag,
-    markers,
-    pick,
-    pickLabel,
-    pickError,
-    review,
+  const outline = hovered === undefined ? undefined : visibleRect(hovered);
+  highlight.hidden = outline === undefined;
+  if (outline === undefined || hovered === undefined) return;
+  place(highlight, outline.x, outline.y);
+  highlight.style.width = px(outline.width);
+  highlight.style.height = px(outline.height);
+  highlightTag.textContent = hovered.localName;
+};
+
+const layoutMarker = ({ element, marker }: Pin) => {
+  const box = visibleRect(element);
+  marker.hidden = box === undefined;
+  if (box !== undefined) {
+    place(
+      marker,
+      clamp(box.right - 15, 2, innerWidth - 32),
+      clamp(box.top - 15, 2, innerHeight - 32),
+    );
+  }
+};
+
+const layoutComposer = ({ composer, review }: FeedbackControls, selected: Pin | undefined) => {
+  if (composer.hidden !== false) return;
+  const anchor = (
+    selected?.marker.hidden === false ? selected.marker : review
+  ).getBoundingClientRect();
+  const { width, height } = composer.getBoundingClientRect();
+  const below = anchor.bottom + 8;
+  const x = clamp(anchor.left, 12, innerWidth - width - 12);
+  const y = clamp(
+    below + height + 12 <= innerHeight ? below : anchor.top - height - 8,
+    12,
+    innerHeight - height - 12,
+  );
+  place(composer, x, y);
+};
+
+const initializeControls = (
+  {
     composer,
-    position,
-    selector,
+    pickLabel,
     commentLabel,
-    comment,
+    close,
+    dismiss,
     add,
     remove,
-    close,
     send,
-    error,
-    toast,
-    issue,
-    dismiss,
-    announcement,
-  } = renderFeedbackControls(host.attachShadow({ mode: "open" }));
+    comment,
+  }: FeedbackControls,
+  locale: Locale,
+) => {
   const nativePopover = Predicate.isFunction(composer.showPopover);
   if (nativePopover) composer.setAttribute("popover", "manual");
-
   pickLabel.textContent = text(locale, "pick");
   commentLabel.textContent = text(locale, "comment");
   close.setAttribute("aria-label", text(locale, "close"));
@@ -183,60 +207,92 @@ const installFeedback = (
   remove.textContent = text(locale, "remove");
   send.textContent = text(locale, "submit");
   comment.maxLength = FEEDBACK_LIMITS.comment;
+  return nativePopover;
+};
 
-  const pins: Pin[] = [];
-  let selected: Pin | undefined;
-  let hovered: Element | undefined;
-  let picking = false;
-  let submitting = false;
-  let frame = 0;
+const resolveTheme = (mode: Prefs["mode"]) => {
+  if (mode !== "system") return mode;
+  return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+};
 
-  const layout = () => {
-    const outline = hovered === undefined ? undefined : visibleRect(hovered);
-    highlight.hidden = outline === undefined;
-    if (outline !== undefined && hovered !== undefined) {
-      place(highlight, outline.x, outline.y);
-      highlight.style.width = px(outline.width);
-      highlight.style.height = px(outline.height);
-      highlightTag.textContent = hovered.localName;
-    }
+const stopEvent = (event: Event) => {
+  event.preventDefault();
+  event.stopImmediatePropagation();
+};
 
-    for (const { element, marker } of pins) {
-      const box = visibleRect(element);
-      marker.hidden = box === undefined;
-      if (box !== undefined) {
-        place(
-          marker,
-          clamp(box.right - 15, 2, innerWidth - 32),
-          clamp(box.top - 15, 2, innerHeight - 32),
-        );
-      }
-    }
+class FeedbackOverlay {
+  private readonly host = document.createElement("div");
+  private readonly controls: FeedbackControls;
+  private readonly nativePopover: boolean;
+  private readonly pins: Pin[] = [];
+  private readonly pagePath: string;
+  private readonly pageUrl: ReturnType<typeof sanitizeFeedbackPageUrl>;
+  private readonly url: string;
+  private readonly diagnostics: ReturnType<typeof captureDiagnostics>;
+  private selected: Pin | undefined;
+  private hovered: Element | undefined;
+  private picking: boolean;
+  private submitting: boolean;
+  private frame = 0;
 
-    if (composer.hidden !== false) return;
-    const anchor = (
-      selected?.marker.hidden === false ? selected.marker : review
-    ).getBoundingClientRect();
-    const { width, height } = composer.getBoundingClientRect();
-    const below = anchor.bottom + 8;
-    const x = clamp(anchor.left, 12, innerWidth - width - 12);
-    const y = clamp(
-      below + height + 12 <= innerHeight ? below : anchor.top - height - 8,
-      12,
-      innerHeight - height - 12,
-    );
-    place(composer, x, y);
-  };
+  private readonly locale: Locale;
+  private readonly mode: Prefs["mode"];
+  private readonly signal: AbortSignal;
+  private readonly enqueue: EnqueueSubmission;
 
-  const requestLayout = () => {
-    if (frame !== 0) return;
-    frame = requestAnimationFrame(() => {
-      frame = 0;
-      layout();
+  constructor(
+    locale: Locale,
+    mode: Prefs["mode"],
+    signal: AbortSignal,
+    enqueue: EnqueueSubmission,
+  ) {
+    this.locale = locale;
+    this.mode = mode;
+    this.signal = signal;
+    this.enqueue = enqueue;
+    this.picking = false;
+    this.submitting = false;
+    this.host.dataset["kbVisualFeedback"] = "";
+    this.host.dataset["mode"] = mode;
+    this.host.lang = locale;
+    this.controls = renderFeedbackControls(this.host.attachShadow({ mode: "open" }));
+    this.nativePopover = initializeControls(this.controls, locale);
+
+    this.pagePath = location.pathname;
+    this.pageUrl = sanitizeFeedbackPageUrl(location.href);
+    this.url =
+      this.pageUrl !== undefined && this.pageUrl.url.length <= FEEDBACK_LIMITS.url
+        ? this.pageUrl.url
+        : `${location.origin}/[redacted]`;
+
+    this.listenToControls();
+    this.listenToPage();
+    this.diagnostics = captureDiagnostics(signal);
+    document.body.append(this.host);
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.frame);
+    this.host.remove();
+  }
+
+  private layout() {
+    layoutHighlight(this.controls, this.hovered);
+    for (const pin of this.pins) layoutMarker(pin);
+    layoutComposer(this.controls, this.selected);
+  }
+
+  private requestLayout() {
+    if (this.frame !== 0) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      this.layout();
     });
-  };
+  }
 
-  const refresh = () => {
+  private refresh() {
+    const { pickLabel, pick, review, add, send, close, remove, comment, composer } = this.controls;
+    const { picking, submitting, pins, locale } = this;
     pickLabel.textContent = text(locale, picking ? "stop" : "pick");
     pick.setAttribute("aria-pressed", String(picking));
     pick.disabled = submitting || (!picking && pins.length >= FEEDBACK_LIMITS.pins);
@@ -255,65 +311,62 @@ const installFeedback = (
       marker.setAttribute("aria-label", text(locale, "pin", { number: index + 1 }));
       marker.disabled = submitting;
     }
-  };
+  }
 
-  const closeComposer = () => {
-    if (composer.hidden === false && nativePopover) composer.hidePopover();
+  private closeComposer() {
+    const { composer } = this.controls;
+    if (composer.hidden === false && this.nativePopover) composer.hidePopover();
     composer.hidden = true;
-  };
+  }
 
-  const setPicking = (active: boolean) => {
-    picking = active;
-    hovered = undefined;
+  private setPicking(active: boolean) {
+    const { pickError, error, announcement } = this.controls;
+    this.picking = active;
+    this.hovered = undefined;
     pickError.hidden = true;
     if (active) {
-      closeComposer();
+      this.closeComposer();
       error.hidden = true;
     }
-    announcement.textContent = active ? text(locale, "instructions") : "";
-    refresh();
-    requestLayout();
-  };
+    announcement.textContent = active ? text(this.locale, "instructions") : "";
+    this.refresh();
+    this.requestLayout();
+  }
 
-  const stopPicking = () => {
-    setPicking(false);
-    pick.focus({ preventScroll: true });
-  };
+  private stopPicking() {
+    this.setPicking(false);
+    this.controls.pick.focus({ preventScroll: true });
+  }
 
-  const showComposer = (pin: Pin) => {
-    setPicking(false);
-    selected = pin;
-    position.textContent = text(locale, "position", {
-      number: pins.indexOf(pin) + 1,
-      total: pins.length,
+  private showComposer(pin: Pin) {
+    const { position, selector, composer, comment } = this.controls;
+    this.setPicking(false);
+    this.selected = pin;
+    position.textContent = text(this.locale, "position", {
+      number: this.pins.indexOf(pin) + 1,
+      total: this.pins.length,
     });
     selector.textContent = pin.snapshot.selector;
     if (composer.hidden !== false) {
       composer.hidden = false;
-      if (nativePopover) composer.showPopover();
+      if (this.nativePopover) composer.showPopover();
     }
-    layout();
+    this.layout();
     comment.focus({ preventScroll: true });
-  };
+  }
 
-  const pagePath = location.pathname;
-  const pageUrl = sanitizeFeedbackPageUrl(location.href);
-  const url =
-    pageUrl !== undefined && pageUrl.url.length <= FEEDBACK_LIMITS.url
-      ? pageUrl.url
-      : `${location.origin}/[redacted]`;
-
-  const addPin = (element: Element) => {
+  private addPin(element: Element) {
     const existing = Option.getOrUndefined(
-      Arr.findFirst(pins, (currentPin) => currentPin.element === element),
+      Arr.findFirst(this.pins, (current) => current.element === element),
     );
     if (existing !== undefined) {
-      showComposer(existing);
+      this.showComposer(existing);
       return;
     }
-    const snapshot = capturePin(element, pageUrl?.sensitive !== false);
+    const snapshot = capturePin(element, this.pageUrl?.sensitive !== false);
     if (snapshot === undefined) {
-      pickError.textContent = text(locale, "unavailable");
+      const { pickError, announcement } = this.controls;
+      pickError.textContent = text(this.locale, "unavailable");
       pickError.hidden = false;
       announcement.textContent = pickError.textContent;
       return;
@@ -322,205 +375,220 @@ const installFeedback = (
     marker.type = "button";
     marker.className = "marker";
     const pin = { element, marker, snapshot };
-    pins.push(pin);
-    marker.addEventListener("click", () => showComposer(pin), { signal });
-    markers.append(marker);
-    showComposer(pin);
-  };
+    this.pins.push(pin);
+    marker.addEventListener("click", () => this.showComposer(pin), { signal: this.signal });
+    this.controls.markers.append(marker);
+    this.showComposer(pin);
+  }
 
-  const capture = (event: Event) => {
-    if (!picking || location.pathname !== pagePath) return;
+  private removePin() {
+    const { pick } = this.controls;
+    if (this.selected === undefined) return;
+    this.selected.marker.remove();
+    this.pins.splice(this.pins.indexOf(this.selected), 1);
+    this.selected = undefined;
+    const next = this.pins.at(-1);
+    if (next !== undefined) this.showComposer(next);
+    else {
+      this.closeComposer();
+      this.refresh();
+      pick.focus({ preventScroll: true });
+    }
+  }
+
+  private capture(event: Event) {
+    if (!this.picking || location.pathname !== this.pagePath) return;
     const element = pageTarget(event);
     if (element === undefined) return;
-    event.preventDefault();
-    event.stopImmediatePropagation();
-    if (visibleRect(element) !== undefined) addPin(element);
-  };
+    stopEvent(event);
+    if (visibleRect(element) !== undefined) this.addPin(element);
+  }
 
-  const submit = () => {
+  private completeSubmission(result: Effect.Success<ReturnType<typeof githubIssue>>) {
+    if (this.signal.aborted) return;
+    const { markers, comment, issue, announcement, toast } = this.controls;
+    this.pins.length = 0;
+    markers.replaceChildren();
+    comment.value = "";
+    this.selected = undefined;
+    this.closeComposer();
+    issue.href = result.url;
+    issue.title = result.title;
+    issue.textContent = text(this.locale, "created", { number: result.number });
+    announcement.textContent = issue.textContent;
+    toast.hidden = false;
+    issue.focus({ preventScroll: true });
+  }
+
+  private failSubmission() {
+    if (this.signal.aborted) return;
+    const { error } = this.controls;
+    error.textContent = text(this.locale, "failure");
+    error.hidden = false;
+    this.requestLayout();
+  }
+
+  private finishSubmission() {
+    if (this.signal.aborted) return;
+    this.submitting = false;
+    this.refresh();
+  }
+
+  private submit() {
+    const { comment, error } = this.controls;
     const message = Str.trim(comment.value);
-    if (submitting || message === "" || pins.length === 0 || location.pathname !== pagePath) return;
-    submitting = true;
+    if (
+      this.submitting ||
+      message === "" ||
+      this.pins.length === 0 ||
+      location.pathname !== this.pagePath
+    ) {
+      return;
+    }
+    this.submitting = true;
     error.hidden = true;
-    refresh();
-    const theme =
-      mode === "system"
-        ? matchMedia("(prefers-color-scheme: dark)").matches
-          ? "dark"
-          : "light"
-        : mode;
+    this.refresh();
+    const theme = resolveTheme(this.mode);
     const submission: FeedbackSubmission = {
       comment: message,
-      pins: Arr.map(pins, (pin) => pin.snapshot),
+      pins: Arr.map(this.pins, (pin) => pin.snapshot),
       page: {
-        url,
-        locale,
+        url: this.url,
+        locale: this.locale,
         theme,
         viewport: { width: innerWidth, height: innerHeight },
         dpr: devicePixelRatio,
       },
-      diagnostics: diagnostics(),
+      diagnostics: this.diagnostics(),
     };
-    enqueue(
+    this.enqueue(
       sendFeedback(submission).pipe(
         Effect.match({
-          onSuccess: (result) => {
-            if (signal.aborted) return;
-            pins.length = 0;
-            markers.replaceChildren();
-            comment.value = "";
-            selected = undefined;
-            closeComposer();
-            issue.href = result.url;
-            issue.title = result.title;
-            issue.textContent = text(locale, "created", { number: result.number });
-            announcement.textContent = issue.textContent;
-            toast.hidden = false;
-            issue.focus({ preventScroll: true });
-          },
-          onFailure: () => {
-            if (signal.aborted) return;
-            error.textContent = text(locale, "failure");
-            error.hidden = false;
-            requestLayout();
-          },
+          onSuccess: (result) => this.completeSubmission(result),
+          onFailure: () => this.failSubmission(),
         }),
-        Effect.ensuring(
-          Effect.sync(() => {
-            if (!signal.aborted) {
-              submitting = false;
-              refresh();
-            }
-          }),
-        ),
+        Effect.ensuring(Effect.sync(() => this.finishSubmission())),
       ),
     );
-  };
+  }
 
-  pick.addEventListener("click", () => setPicking(!picking), { signal });
-  review.addEventListener(
-    "click",
-    () => {
-      const pin = selected ?? pins[0];
-      if (pin !== undefined) showComposer(pin);
-    },
-    { signal },
-  );
-  add.addEventListener(
-    "click",
-    () => {
-      setPicking(true);
-      pick.focus({ preventScroll: true });
-    },
-    { signal },
-  );
-  remove.addEventListener(
-    "click",
-    () => {
-      if (selected === undefined) return;
-      selected.marker.remove();
-      pins.splice(pins.indexOf(selected), 1);
-      selected = undefined;
-      const next = pins.at(-1);
-      if (next !== undefined) showComposer(next);
-      else {
-        closeComposer();
-        refresh();
+  private closeAndFocusReview() {
+    this.closeComposer();
+    this.controls.review.focus({ preventScroll: true });
+  }
+
+  private listenToControls() {
+    const { pick, review, add, remove, close, dismiss, toast, comment, composer } = this.controls;
+    const { signal } = this;
+    pick.addEventListener("click", () => this.setPicking(!this.picking), { signal });
+    review.addEventListener(
+      "click",
+      () => {
+        const pin = this.selected ?? this.pins[0];
+        if (pin !== undefined) this.showComposer(pin);
+      },
+      { signal },
+    );
+    add.addEventListener(
+      "click",
+      () => {
+        this.setPicking(true);
         pick.focus({ preventScroll: true });
-      }
-    },
-    { signal },
-  );
-  close.addEventListener(
-    "click",
-    () => {
-      closeComposer();
-      review.focus({ preventScroll: true });
-    },
-    { signal },
-  );
-  dismiss.addEventListener(
-    "click",
-    () => {
-      toast.hidden = true;
-      pick.focus({ preventScroll: true });
-    },
-    { signal },
-  );
-  comment.addEventListener("input", refresh, { signal });
-  composer.addEventListener(
-    "submit",
-    (event) => {
-      event.preventDefault();
-      submit();
-    },
-    { signal },
-  );
-  globalThis.addEventListener("click", capture, { capture: true, signal });
-  const updateHovered = (event: Event) => {
-    if (picking) {
-      hovered = pageTarget(event);
-      requestLayout();
-    }
-  };
-  globalThis.addEventListener("pointerover", updateHovered, { capture: true, signal });
-  globalThis.addEventListener("focusin", updateHovered, { capture: true, signal });
-  globalThis.addEventListener(
-    "pointerout",
-    (event) => {
-      if (picking && event instanceof PointerEvent && event.relatedTarget === null) {
-        hovered = undefined;
-        requestLayout();
-      }
-    },
-    { signal },
-  );
-  globalThis.addEventListener(
-    "keydown",
-    (event) => {
-      if (!(event instanceof KeyboardEvent)) return;
-      if (event.key === "Escape" && (picking || (composer.hidden === false && !submitting))) {
+      },
+      { signal },
+    );
+    remove.addEventListener("click", () => this.removePin(), { signal });
+    close.addEventListener("click", () => this.closeAndFocusReview(), { signal });
+    dismiss.addEventListener(
+      "click",
+      () => {
+        toast.hidden = true;
+        pick.focus({ preventScroll: true });
+      },
+      { signal },
+    );
+    comment.addEventListener("input", () => this.refresh(), { signal });
+    composer.addEventListener(
+      "submit",
+      (event) => {
         event.preventDefault();
-        event.stopImmediatePropagation();
-        if (picking) {
-          stopPicking();
-        } else {
-          closeComposer();
-          review.focus({ preventScroll: true });
-        }
-      } else if ((event.key === "Enter" || event.key === " ") && !event.repeat) {
-        capture(event);
-      }
-    },
-    { capture: true, signal },
-  );
-  globalThis.addEventListener(
-    "keydown",
-    (event) => {
-      if (
-        !(event instanceof KeyboardEvent) ||
-        location.pathname !== pagePath ||
-        pick.disabled ||
-        !isFeedbackShortcut(event, document)
-      ) {
-        return;
-      }
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (picking) stopPicking();
-      else setPicking(true);
-    },
-    { signal },
-  );
-  globalThis.addEventListener("scroll", requestLayout, { capture: true, passive: true, signal });
-  globalThis.addEventListener("resize", requestLayout, { signal });
-  const diagnostics = captureDiagnostics(signal);
-  document.body.append(host);
+        this.submit();
+      },
+      { signal },
+    );
+  }
 
-  return () => {
-    cancelAnimationFrame(frame);
-    host.remove();
-  };
+  private updateHovered(event: Event) {
+    if (this.picking) {
+      this.hovered = pageTarget(event);
+      this.requestLayout();
+    }
+  }
+
+  private clearHoverOutsidePage(event: Event) {
+    if (this.picking && event instanceof PointerEvent && event.relatedTarget === null) {
+      this.hovered = undefined;
+      this.requestLayout();
+    }
+  }
+
+  private handlePageKey(event: Event) {
+    if (!(event instanceof KeyboardEvent)) return;
+    const { composer } = this.controls;
+    if (
+      event.key === "Escape" &&
+      (this.picking || (composer.hidden === false && !this.submitting))
+    ) {
+      stopEvent(event);
+      if (this.picking) this.stopPicking();
+      else this.closeAndFocusReview();
+    } else if ((event.key === "Enter" || event.key === " ") && !event.repeat) {
+      this.capture(event);
+    }
+  }
+
+  private handleShortcut(event: Event) {
+    if (
+      !(event instanceof KeyboardEvent) ||
+      location.pathname !== this.pagePath ||
+      this.controls.pick.disabled ||
+      !isFeedbackShortcut(event, document)
+    ) {
+      return;
+    }
+    stopEvent(event);
+    if (this.picking) this.stopPicking();
+    else this.setPicking(true);
+  }
+
+  private listenToPage() {
+    const { signal } = this;
+    const hoverListener = (event: Event) => this.updateHovered(event);
+    const requestLayout = () => this.requestLayout();
+    globalThis.addEventListener("click", (event) => this.capture(event), { capture: true, signal });
+    globalThis.addEventListener("pointerover", hoverListener, { capture: true, signal });
+    globalThis.addEventListener("focusin", hoverListener, { capture: true, signal });
+    globalThis.addEventListener("pointerout", (event) => this.clearHoverOutsidePage(event), {
+      signal,
+    });
+    globalThis.addEventListener("keydown", (event) => this.handlePageKey(event), {
+      capture: true,
+      signal,
+    });
+    globalThis.addEventListener("keydown", (event) => this.handleShortcut(event), { signal });
+    globalThis.addEventListener("scroll", requestLayout, { capture: true, passive: true, signal });
+    globalThis.addEventListener("resize", requestLayout, { signal });
+  }
+}
+
+const installFeedback = (
+  locale: Locale,
+  mode: Prefs["mode"],
+  signal: AbortSignal,
+  enqueue: EnqueueSubmission,
+) => {
+  const overlay = new FeedbackOverlay(locale, mode, signal, enqueue);
+  return () => overlay.dispose();
 };
 
 export const mountFeedback = ({

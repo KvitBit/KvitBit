@@ -467,24 +467,24 @@ const parseVatBreakdown = (u: WireField): VatBreakdownRecord | null => {
   };
 };
 
-export const normalizeContact = (raw: ContactView): ContactRecord => {
-  const r = asRecord(raw);
-  const addr = asRecord(r["address"]);
-  const def = asRecord(r["defaults"]);
-  const rp = asRecord(def["reminderPolicy"]);
-  const reminderPolicy: ReminderPolicyRecord | undefined =
-    rp["mode"] === "disabled"
-      ? { mode: "disabled" }
-      : rp["mode"] === "custom"
-        ? {
-            mode: "custom",
-            offsetsDays: Arr.isArray(rp["offsetsDays"])
-              ? Arr.map(rp["offsetsDays"], (x) => (readNumber(x) ? Math.trunc(x) : 0))
-              : [],
-          }
-        : rp["mode"] === "inherit"
-          ? { mode: "inherit" }
-          : undefined;
+const parseContactReminders = (value: WireField): ReminderPolicyRecord | undefined => {
+  const rp = asRecord(value);
+  return rp["mode"] === "disabled"
+    ? { mode: "disabled" }
+    : rp["mode"] === "custom"
+      ? {
+          mode: "custom",
+          offsetsDays: Arr.isArray(rp["offsetsDays"])
+            ? Arr.map(rp["offsetsDays"], (x) => (readNumber(x) ? Math.trunc(x) : 0))
+            : [],
+        }
+      : rp["mode"] === "inherit"
+        ? { mode: "inherit" }
+        : undefined;
+};
+
+const parseContactDefaults = (def: ReturnType<typeof asRecord>): ContactDefaultsRecord => {
+  const reminderPolicy = parseContactReminders(def["reminderPolicy"]);
   const seriesRaw = asRecord(def["preferredSeriesByKind"]);
   const seriesEntries = Arr.filter(Rec.toEntries(seriesRaw), (entry): entry is [string, string] =>
     readString(entry[1]),
@@ -504,7 +504,7 @@ export const normalizeContact = (raw: ContactView): ContactRecord => {
       : undefined;
   const note = readString(def["defaultNote"]) ? { defaultNote: def["defaultNote"] } : undefined;
   const reminders = reminderPolicy === undefined ? undefined : { reminderPolicy };
-  const defaults = {
+  return {
     ...currency,
     ...language,
     ...dueDays,
@@ -512,7 +512,12 @@ export const normalizeContact = (raw: ContactView): ContactRecord => {
     ...series,
     ...note,
     ...reminders,
-  } satisfies ContactDefaultsRecord;
+  };
+};
+
+export const normalizeContact = (raw: ContactView): ContactRecord => {
+  const r = asRecord(raw);
+  const addr = asRecord(r["address"]);
   const rolesRaw = Arr.isArray(r["roles"]) ? r["roles"] : ["customer"];
   const roles = Arr.filter(
     rolesRaw,
@@ -536,7 +541,7 @@ export const normalizeContact = (raw: ContactView): ContactRecord => {
       : [],
     phone: optStr(r["phone"]),
     note: optStr(r["note"]),
-    defaults,
+    defaults: parseContactDefaults(asRecord(r["defaults"])),
     registryFetchedAt: optStr(r["registryFetchedAt"]),
     archived: bool(r["archived"]),
     revision: int(r["revision"], 1),
@@ -596,74 +601,81 @@ const normalizeAttachment = Fn.compose(
   }),
 );
 
+const parseExpenseSupplier = (value: WireField): ExpenseSupplierRecord | null => {
+  if (value === null || value === undefined) return null;
+  const supplier = asRecord(value);
+  return {
+    contactId: optStr(supplier["contactId"]),
+    name: optStr(supplier["name"]),
+    ico: optStr(supplier["ico"]),
+    dic: optStr(supplier["dic"]),
+  };
+};
+
+const parseExpenseFx = (value: WireField): ExpenseFxRecord | null => {
+  if (value === null || value === undefined) return null;
+  const fx = asRecord(value);
+  return {
+    rate: decimalToString(fx["rate"]),
+    quantity: int(fx["quantity"], 1),
+    fixingDate: optStr(fx["fixingDate"]),
+    source: fx["source"] === "manual" ? "manual" : "cnb",
+  };
+};
+
+const parseExpenseDeductibility = (value: WireField): DeductibilityRecord => {
+  if (value === "none") return "none";
+  const deduction = asRecord(value);
+  return "partial" in deduction
+    ? { partial: Math.max(1, Math.min(99, int(deduction["partial"], 50))) }
+    : "full";
+};
+
+const parseExpensePayment = (value: WireField): ExpenseViewRecord["payment"] => {
+  const payment = asRecord(value);
+  const settlement = payment["settlement"];
+  return {
+    settlement: Schema.is(ExpenseSettlementLiteral)(settlement) ? settlement : "unpaid",
+    paid: parseOptMoney(payment["paid"]),
+    payments: int(payment["payments"]),
+  };
+};
+
+const parseExpenseVat = (value: WireField): ExpenseViewRecord["vat"] =>
+  Arr.isArray(value)
+    ? Arr.map(value, (line) => {
+        const l = asRecord(line);
+        return {
+          treatment: str(l["treatment"], "standard"),
+          base: decimalToString(l["base"]),
+          vat: decimalToString(l["vat"]),
+          selfAssessed:
+            l["selfAssessed"] === "standard" || l["selfAssessed"] === "reduced"
+              ? l["selfAssessed"]
+              : null,
+        };
+      })
+    : null;
+
 export const normalizeExpenseView = (raw: ExpenseView): ExpenseViewRecord => {
   const r = asRecord(raw);
-  const supRaw =
-    r["supplier"] === null || r["supplier"] === undefined ? null : asRecord(r["supplier"]);
-  const supplier: ExpenseSupplierRecord | null =
-    supRaw === null
-      ? null
-      : {
-          contactId: optStr(supRaw["contactId"]),
-          name: optStr(supRaw["name"]),
-          ico: optStr(supRaw["ico"]),
-          dic: optStr(supRaw["dic"]),
-        };
-  const fxRaw = r["fx"] === null || r["fx"] === undefined ? null : asRecord(r["fx"]);
-  const fx: ExpenseFxRecord | null =
-    fxRaw === null
-      ? null
-      : {
-          rate: decimalToString(fxRaw["rate"]),
-          quantity: int(fxRaw["quantity"], 1),
-          fixingDate: optStr(fxRaw["fixingDate"]),
-          source: fxRaw["source"] === "manual" ? "manual" : "cnb",
-        };
-  const dedRaw = r["deductibility"];
-  const deductibility: DeductibilityRecord =
-    dedRaw === "none"
-      ? "none"
-      : "partial" in asRecord(dedRaw)
-        ? { partial: Math.max(1, Math.min(99, int(asRecord(dedRaw)["partial"], 50))) }
-        : "full";
-  const payRaw = asRecord(r["payment"]);
-  const settlement =
-    payRaw["settlement"] === "paid" ||
-    payRaw["settlement"] === "partially_paid" ||
-    payRaw["settlement"] === "overpaid" ||
-    payRaw["settlement"] === "unpaid"
-      ? payRaw["settlement"]
-      : "unpaid";
   return {
     id: str(r["id"]),
     revision: int(r["revision"], 1),
     status: r["status"] === "incomplete" ? "incomplete" : "complete",
-    supplier,
+    supplier: parseExpenseSupplier(r["supplier"]),
     supplierDocumentNumber: optStr(r["supplierDocumentNumber"]),
     issuedOn: optStr(r["issuedOn"]),
     taxableSupplyOn: optStr(r["taxableSupplyOn"]),
     dueOn: optStr(r["dueOn"]),
     currency: optStr(r["currency"]),
     total: optDecimalToString(r["total"]),
-    vat: Arr.isArray(r["vat"])
-      ? Arr.map(r["vat"], (line) => {
-          const l = asRecord(line);
-          return {
-            treatment: str(l["treatment"], "standard"),
-            base: decimalToString(l["base"]),
-            vat: decimalToString(l["vat"]),
-            selfAssessed:
-              l["selfAssessed"] === "standard" || l["selfAssessed"] === "reduced"
-                ? l["selfAssessed"]
-                : null,
-          };
-        })
-      : null,
+    vat: parseExpenseVat(r["vat"]),
     totals: parseVatBreakdown(r["totals"]),
     selfAssessed: Arr.isArray(r["selfAssessed"]) ? Arr.map(r["selfAssessed"], parseVatBucket) : [],
-    fx,
+    fx: parseExpenseFx(r["fx"]),
     totalCzk: optDecimalToString(r["totalCzk"]),
-    deductibility,
+    deductibility: parseExpenseDeductibility(r["deductibility"]),
     deductibleVat: parseOptMoney(r["deductibleVat"]),
     deductibleVatCzk: optDecimalToString(r["deductibleVatCzk"]),
     category: optStr(r["category"]),
@@ -672,11 +684,7 @@ export const normalizeExpenseView = (raw: ExpenseView): ExpenseViewRecord => {
     attachments: Arr.isArray(r["attachments"])
       ? Arr.map(r["attachments"], normalizeAttachment)
       : [],
-    payment: {
-      settlement,
-      paid: parseOptMoney(payRaw["paid"]),
-      payments: int(payRaw["payments"], 0),
-    },
+    payment: parseExpensePayment(r["payment"]),
     createdAt: str(r["createdAt"]),
     updatedAt: str(r["updatedAt"]),
   };
@@ -737,6 +745,110 @@ const parseVatLine = Fn.compose(asRecord, (r): VatLineRecord => {
   };
 });
 
+const parseReceivableBucket = Fn.compose(
+  asRecord,
+  (br): ReceivablesReportRecord["buckets"][number] => {
+    const bucket =
+      br["bucket"] === "1_30" ||
+      br["bucket"] === "31_60" ||
+      br["bucket"] === "61_90" ||
+      br["bucket"] === "over_90"
+        ? br["bucket"]
+        : "not_due";
+    return {
+      bucket,
+      count: int(br["count"]),
+      total: parseMoney(br["total"]),
+      documents: Arr.isArray(br["documents"])
+        ? Arr.map(br["documents"], (doc) => {
+            const dr = asRecord(doc);
+            const c = asRecord(dr["contact"]);
+            return {
+              id: str(dr["id"]),
+              kind: str(dr["kind"], "invoice"),
+              number: optStr(dr["number"]),
+              contact: { id: optStr(c["id"]), name: str(c["name"]) },
+              currency: str(dr["currency"], "CZK"),
+              dueOn: optStr(dr["dueOn"]),
+              daysOverdue: int(dr["daysOverdue"]),
+              outstanding: parseMoney(dr["outstanding"], str(dr["currency"], "CZK")),
+              outstandingCzk: parseMoney(dr["outstandingCzk"], "CZK"),
+            };
+          })
+        : [],
+    };
+  },
+);
+
+const parseReceivables = (
+  r: ReturnType<typeof asRecord>,
+  period: ReceivablesReportRecord["period"],
+): ReceivablesReportRecord => {
+  const overdueRaw = asRecord(r["overdue"]);
+  return {
+    report: "receivables",
+    period,
+    asOf: str(r["asOf"], period.to),
+    buckets: Arr.isArray(r["buckets"]) ? Arr.map(r["buckets"], parseReceivableBucket) : [],
+    total: parseMoney(r["total"]),
+    overdue: { total: parseMoney(overdueRaw["total"]), count: int(overdueRaw["count"]) },
+  };
+};
+
+const parseProfitReport = (
+  r: ReturnType<typeof asRecord>,
+  period: ProfitReportRecord["period"],
+): ProfitReportRecord => {
+  const totalsRaw = asRecord(r["totals"]);
+  return {
+    report: "profit",
+    period,
+    rows: Arr.isArray(r["rows"])
+      ? Arr.map(r["rows"], (row) => {
+          const rr = asRecord(row);
+          return {
+            month: str(rr["month"]),
+            revenue: parseMoney(rr["revenue"]),
+            expenses: parseMoney(rr["expenses"]),
+            profit: parseMoney(rr["profit"]),
+          };
+        })
+      : [],
+    totals: {
+      revenue: parseMoney(totalsRaw["revenue"]),
+      expenses: parseMoney(totalsRaw["expenses"]),
+      profit: parseMoney(totalsRaw["profit"]),
+    },
+  };
+};
+
+const parseCashflowReport = (
+  r: ReturnType<typeof asRecord>,
+  period: CashflowReportRecord["period"],
+): CashflowReportRecord => {
+  const totalsRaw = asRecord(r["totals"]);
+  return {
+    report: "cashflow",
+    period,
+    points: Arr.isArray(r["points"])
+      ? Arr.map(r["points"], (pt) => {
+          const pr = asRecord(pt);
+          return {
+            month: str(pr["month"]),
+            in: parseMoney(pr["in"]),
+            out: parseMoney(pr["out"]),
+            net: parseMoney(pr["net"]),
+          };
+        })
+      : [],
+    totals: {
+      in: parseMoney(totalsRaw["in"]),
+      out: parseMoney(totalsRaw["out"]),
+      net: parseMoney(totalsRaw["net"]),
+    },
+  };
+};
+
 export const normalizeReport: {
   (fallbackKind: ReportKind): (raw: ReportView) => ReportDataRecord;
   (raw: ReportView, fallbackKind: ReportKind): ReportDataRecord;
@@ -758,96 +870,12 @@ export const normalizeReport: {
         totals: parseAmountTotals(r["totals"]),
         incomplete: int(r["incomplete"]),
       };
-    case "profit": {
-      const totalsRaw = asRecord(r["totals"]);
-      return {
-        report: "profit",
-        period,
-        rows: Arr.isArray(r["rows"])
-          ? Arr.map(r["rows"], (row) => {
-              const rr = asRecord(row);
-              return {
-                month: str(rr["month"]),
-                revenue: parseMoney(rr["revenue"]),
-                expenses: parseMoney(rr["expenses"]),
-                profit: parseMoney(rr["profit"]),
-              };
-            })
-          : [],
-        totals: {
-          revenue: parseMoney(totalsRaw["revenue"]),
-          expenses: parseMoney(totalsRaw["expenses"]),
-          profit: parseMoney(totalsRaw["profit"]),
-        },
-      };
-    }
-    case "cashflow": {
-      const totalsRaw = asRecord(r["totals"]);
-      return {
-        report: "cashflow",
-        period,
-        points: Arr.isArray(r["points"])
-          ? Arr.map(r["points"], (pt) => {
-              const pr = asRecord(pt);
-              return {
-                month: str(pr["month"]),
-                in: parseMoney(pr["in"]),
-                out: parseMoney(pr["out"]),
-                net: parseMoney(pr["net"]),
-              };
-            })
-          : [],
-        totals: {
-          in: parseMoney(totalsRaw["in"]),
-          out: parseMoney(totalsRaw["out"]),
-          net: parseMoney(totalsRaw["net"]),
-        },
-      };
-    }
-    case "receivables": {
-      const overdueRaw = asRecord(r["overdue"]);
-      return {
-        report: "receivables",
-        period,
-        asOf: str(r["asOf"], period.to),
-        buckets: Arr.isArray(r["buckets"])
-          ? Arr.map(r["buckets"], (b) => {
-              const br = asRecord(b);
-              const bucket =
-                br["bucket"] === "1_30" ||
-                br["bucket"] === "31_60" ||
-                br["bucket"] === "61_90" ||
-                br["bucket"] === "over_90"
-                  ? br["bucket"]
-                  : "not_due";
-              return {
-                bucket,
-                count: int(br["count"]),
-                total: parseMoney(br["total"]),
-                documents: Arr.isArray(br["documents"])
-                  ? Arr.map(br["documents"], (doc) => {
-                      const dr = asRecord(doc);
-                      const c = asRecord(dr["contact"]);
-                      return {
-                        id: str(dr["id"]),
-                        kind: str(dr["kind"], "invoice"),
-                        number: optStr(dr["number"]),
-                        contact: { id: optStr(c["id"]), name: str(c["name"]) },
-                        currency: str(dr["currency"], "CZK"),
-                        dueOn: optStr(dr["dueOn"]),
-                        daysOverdue: int(dr["daysOverdue"]),
-                        outstanding: parseMoney(dr["outstanding"], str(dr["currency"], "CZK")),
-                        outstandingCzk: parseMoney(dr["outstandingCzk"], "CZK"),
-                      };
-                    })
-                  : [],
-              };
-            })
-          : [],
-        total: parseMoney(r["total"]),
-        overdue: { total: parseMoney(overdueRaw["total"]), count: int(overdueRaw["count"]) },
-      };
-    }
+    case "profit":
+      return parseProfitReport(r, period);
+    case "cashflow":
+      return parseCashflowReport(r, period);
+    case "receivables":
+      return parseReceivables(r, period);
     case "vat_summary": {
       const totalsRaw = asRecord(r["totals"]);
       return {
@@ -947,6 +975,15 @@ const userDecimal = /^-?\d+(\.\d+)?$/;
 const unsignedInteger = /^\d+$/;
 
 /** Parse a user-typed decimal string (accepts comma or dot). */
+export const trimToNull = (value: string): string | null => Str.trim(value) || null;
+
+export const normalizeOptionalText =
+  (normalize: (value: string) => string) =>
+  (value: string): string | null =>
+    trimToNull(value) === null ? null : normalize(value);
+
+export const textOrEmpty = (value: string | null | undefined): string => value ?? "";
+
 export const parseUserDecimal = (raw: string): number | null => {
   const normalized = Str.replace(",", ".")(Str.replace(whitespace, "")(Str.trim(raw)));
   if (normalized === "" || !userDecimal.test(normalized)) return null;
@@ -983,7 +1020,7 @@ export interface ExpenseMathPreview {
   readonly deductibleVatCzk: number | null;
 }
 
-export const computeExpensePreview = (input: {
+type ExpensePreviewInput = {
   readonly total: string;
   readonly currency: string;
   readonly vatLines: ReadonlyArray<{
@@ -996,11 +1033,13 @@ export const computeExpensePreview = (input: {
   readonly deductibilityPercent: string;
   readonly fxRate: string;
   readonly fxQuantity: number;
-}): ExpenseMathPreview => {
+};
+
+const sumExpenseVat = (vatLines: ExpensePreviewInput["vatLines"]) => {
   let sumBase = 0;
   let sumVat = 0;
   let selfAssessedVat = 0;
-  for (const line of input.vatLines) {
+  for (const line of vatLines) {
     const base = parseUserDecimal(line.base) ?? 0;
     const vat = parseUserDecimal(line.vat) ?? 0;
     sumBase = roundHalfAway(sumBase + base, 2);
@@ -1010,20 +1049,22 @@ export const computeExpensePreview = (input: {
       selfAssessedVat = roundHalfAway(selfAssessedVat + roundHalfAway((base * rate) / 100, 2), 2);
     }
   }
-  const sumGross = roundHalfAway(sumBase + sumVat, 2);
-  const total = parseUserDecimal(input.total);
-  const difference =
-    total === null || input.vatLines.length === 0 ? null : roundHalfAway(total - sumGross, 2);
+  return { sumBase, sumVat, selfAssessedVat };
+};
 
-  const deductiblePercent =
-    input.deductibilityMode === "full"
-      ? 100
-      : input.deductibilityMode === "none"
-        ? 0
-        : Math.max(1, Math.min(99, Math.trunc(parseUserDecimal(input.deductibilityPercent) ?? 50)));
-  const claimableVat = roundHalfAway(sumVat + selfAssessedVat, 2);
-  const deductibleVat = roundHalfAway((claimableVat * deductiblePercent) / 100, 2);
+export const partialDeductibilityPercent = (percent: string): number =>
+  Math.max(1, Math.min(99, Math.trunc(parseUserDecimal(percent) ?? 50)));
 
+const expenseDeductibilityPercent = (
+  mode: ExpensePreviewInput["deductibilityMode"],
+  percent: string,
+): number => (mode === "full" ? 100 : mode === "none" ? 0 : partialDeductibilityPercent(percent));
+
+const expensePreviewCzk = (
+  input: ExpensePreviewInput,
+  total: number | null,
+  deductibleVat: number,
+) => {
   const fxRate = input.currency === "CZK" ? null : parseUserDecimal(input.fxRate);
   const fxQuantity = Math.max(1, input.fxQuantity || 1);
   const totalCzk =
@@ -1041,6 +1082,23 @@ export const computeExpensePreview = (input: {
         ? roundHalfAway((deductibleVat * fxRate) / fxQuantity, 2)
         : null;
 
+  return { fxRate, fxQuantity, totalCzk, deductibleVatCzk };
+};
+
+export const computeExpensePreview = (input: ExpensePreviewInput): ExpenseMathPreview => {
+  const { sumBase, sumVat, selfAssessedVat } = sumExpenseVat(input.vatLines);
+  const sumGross = roundHalfAway(sumBase + sumVat, 2);
+  const total = parseUserDecimal(input.total);
+  const difference =
+    total === null || input.vatLines.length === 0 ? null : roundHalfAway(total - sumGross, 2);
+
+  const deductiblePercent = expenseDeductibilityPercent(
+    input.deductibilityMode,
+    input.deductibilityPercent,
+  );
+  const claimableVat = roundHalfAway(sumVat + selfAssessedVat, 2);
+  const deductibleVat = roundHalfAway((claimableVat * deductiblePercent) / 100, 2);
+
   return {
     sumBase,
     sumVat,
@@ -1049,10 +1107,7 @@ export const computeExpensePreview = (input: {
     difference,
     deductiblePercent,
     deductibleVat,
-    fxRate,
-    fxQuantity,
-    totalCzk,
-    deductibleVatCzk,
+    ...expensePreviewCzk(input, total, deductibleVat),
   };
 };
 
