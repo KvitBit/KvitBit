@@ -79,32 +79,18 @@ const resolveApiHost = ({
 
 const pathnameValue = Schema.is(Schema.String);
 
-export const createPageviewTracker = ({
-  origin,
-  loadConfig,
-  loadSdk = () =>
-    import("posthog-js/dist/module.slim.no-external.js").then((module) => module.default),
-}: {
-  readonly origin: string;
-  readonly loadConfig: () => Promise<AnalyticsConfig | undefined>;
-  readonly loadSdk?: () => Promise<PageviewSdk>;
-}): ((path: string) => void) => {
-  const pageview = (pathname: string): Properties => ({
-    $current_url: origin + pathname,
-    $pathname: pathname,
-  });
-
-  let sdk: PageviewSdk | null | undefined;
-  let lastPath: string | undefined;
-  const pending: string[] = [];
-
-  const capture = (client: PageviewSdk, path: string) =>
-    Effect.try({
-      try: () => client.capture("$pageview", pageview(path)),
-      catch: () => "AnalyticsCaptureFailed" as const,
-    }).pipe(Effect.ignore);
-
-  const initialize = Effect.gen(function* () {
+const initializePageviews = Effect.fn("MobileAnalytics.initialize")(
+  function* ({
+    origin,
+    loadConfig,
+    loadSdk,
+    pageview,
+  }: {
+    readonly origin: string;
+    readonly loadConfig: () => Promise<AnalyticsConfig | undefined>;
+    readonly loadSdk: () => Promise<PageviewSdk>;
+    readonly pageview: (pathname: string) => Properties;
+  }) {
     const config = (yield* fromMobilePromise(loadConfig))?.posthog;
     if (config === undefined || config === null) return null;
 
@@ -155,7 +141,36 @@ export const createPageviewTracker = ({
       catch: () => "AnalyticsInitializationFailed" as const,
     });
     return client;
-  }).pipe(Effect.orElseSucceed(() => null));
+  },
+  Effect.orElseSucceed(() => null),
+);
+
+export const createPageviewTracker = ({
+  origin,
+  loadConfig,
+  loadSdk = () =>
+    import("posthog-js/dist/module.slim.no-external.js").then((module) => module.default),
+}: {
+  readonly origin: string;
+  readonly loadConfig: () => Promise<AnalyticsConfig | undefined>;
+  readonly loadSdk?: () => Promise<PageviewSdk>;
+}): ((path: string) => void) => {
+  const pageview = (pathname: string): Properties => ({
+    $current_url: origin + pathname,
+    $pathname: pathname,
+  });
+
+  let sdk: PageviewSdk | null | undefined;
+  let lastPath: string | undefined;
+  const pending: string[] = [];
+
+  const capture = (client: PageviewSdk, path: string) =>
+    Effect.try({
+      try: () => client.capture("$pageview", pageview(path)),
+      catch: () => "AnalyticsCaptureFailed" as const,
+    }).pipe(Effect.ignore);
+
+  const initialize = initializePageviews({ origin, loadConfig, loadSdk, pageview });
 
   return (path) => {
     const pathname = pathOnly(path);
