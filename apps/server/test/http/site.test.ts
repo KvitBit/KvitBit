@@ -250,3 +250,30 @@ test("server card identity stays bounded when deployed on a long hostname", () =
     appOrigin,
   );
 });
+
+test("public aliases identify the canonical page and other SPA pages are noindex", () =>
+  withSite("production", async (request) => {
+    await Promise.all(
+      Arr.map(
+        [
+          ["/index.html", "/"],
+          ["/docs/mcp/", "/docs/mcp"],
+          ["/android/", "/android"],
+          ["/legal/privacy/", "/legal/privacy"],
+          ["/legal/terms/", "/legal/terms"],
+        ] as const,
+        async ([alias, canonical]) => {
+          const response = await request(alias);
+          expect(response.status).toBe(200);
+          expect(response.headers.get("link")).toContain(
+            `<${origin}${canonical}>; rel="canonical"`,
+          );
+          expect(await response.text()).toContain(`href="${origin}${canonical}"`);
+        },
+      ),
+    );
+    const fallback = await request("/missing-page");
+    expect(fallback.status).toBe(200);
+    expect(fallback.headers.get("x-robots-tag")).toBe("noindex");
+    expect(await fallback.text()).toContain("App shell");
+  }));

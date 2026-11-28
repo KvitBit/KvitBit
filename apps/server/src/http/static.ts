@@ -58,7 +58,8 @@ const webHandler = Effect.fn("serveWeb")(function* (
 ) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const pathname = new URL(request.url, "http://localhost").pathname;
-  const page = Arr.findFirst(publicPages, (entry) => entry.path === pathname);
+  const canonicalPath = canonicalWebPath(pathname);
+  const page = Arr.findFirst(publicPages, (entry) => entry.path === canonicalPath);
   const indexPath = safeResolve(path, rootDir, "index.html");
   if (
     Option.isSome(page) &&
@@ -74,6 +75,11 @@ const webHandler = Effect.fn("serveWeb")(function* (
     webResponseHeaders(pathname, trial, response.headers["content-type"]),
   );
 });
+
+const trailingSlash = /\/$/;
+
+const canonicalWebPath = (pathname: string) =>
+  pathname === "/index.html" || pathname === "/" ? "/" : Str.replace(trailingSlash, "")(pathname);
 
 const webAsset = Effect.fn("serveWebAsset")(function* (
   fs: FileSystem.FileSystem,
@@ -218,8 +224,9 @@ const webCacheControl = (relativePath: string): string => {
 };
 
 const webResponseHeaders = (pathname: string, trial: string, contentType: string | undefined) => {
-  const headers: Record<string, string> = isRestrictedPath(pathname) ? { ...noIndex } : {};
-  if (trial !== "" && Str.startsWith("text/html")(contentType ?? "")) {
+  const html = Str.startsWith("text/html")(contentType ?? "");
+  const headers: Record<string, string> = html || isRestrictedPath(pathname) ? { ...noIndex } : {};
+  if (trial !== "" && html) {
     headers["origin-trial"] = trial;
   }
   if (PUBLIC_SHARE.test(pathname)) {
