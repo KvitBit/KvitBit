@@ -5,8 +5,9 @@ import * as Exit from "effect/Exit";
 import * as Result from "effect/Result";
 import { addNetworkStateListener } from "expo-network";
 import { router, useGlobalSearchParams, usePathname } from "expo-router";
-import { useEffect, useRef } from "react";
+import { type RefObject, useEffect, useRef } from "react";
 import { AppState } from "react-native";
+import type { I18n } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { hrefOf, navigate } from "../../navigation/routes";
 import {
@@ -17,6 +18,8 @@ import {
 import { fromMobilePromise } from "../../runtime/request-intent";
 import { useOverlay } from "../../ui";
 import { runFeatureCallback, runFeatureEffect } from "../ui-effect";
+import { captureIssueText } from "./capture-feedback";
+import type { CaptureAccess, CaptureJob, CaptureNetwork } from "./capture-queue";
 import { captureQueue } from "./capture-queue-instance";
 import { importSharedReceipts } from "./capture-share";
 import { useCaptureAccess, useCaptureNetwork } from "./use-expense-capture";
@@ -37,154 +40,186 @@ export function ExpenseCaptureRuntime() {
   const active = useRef(latest);
   active.current = latest;
 
-  useEffect(() => {
-    if (all.length === 0) return;
-    let disposed = false;
-    let running = false;
-    let requested = false;
-    let reconnect = false;
-    let signedIn = true;
-    let cancelRetry: (() => void) | undefined;
-
-    function drain(online = false) {
-      if (disposed) return;
-      reconnect ||= online;
-      if (running) {
-        requested = true;
-        return;
-      }
-      cancelRetry?.();
-      running = true;
-      const options = { reconnect, signedIn };
-      reconnect = false;
-      signedIn = false;
-      runFeatureEffect(
-        Effect.forEach(
-          all,
-          (candidate) =>
-            fromMobilePromise(() => captureQueue.drain(candidate, network, options)).pipe(
-              Effect.result,
-            ),
-          {
-            concurrency: "unbounded",
-          },
-        ),
-      )
-        .then((results) => {
-          if (disposed) return;
-          let nextAt = Number.POSITIVE_INFINITY;
-          for (const result of results) {
-            if (Result.isFailure(result)) continue;
-            nextAt = Math.min(nextAt, result.success.nextAt ?? Number.POSITIVE_INFINITY);
-            for (const job of result.success.completed) {
-              const { toast, t } = active.current;
-              const rejected = Arr.some(job.files, ({ result: file }) => file?.kind === "rejected");
-              const id = job.expenseId;
-              if (id === null) continue;
-              toast(t(rejected ? "error.invalid" : "common.toast.saved"), {
-                label: t("common.action.open"),
-                onPress: () =>
-                  navigate({ _tag: "Expense", ws: job.scope.workspaceSlug, id, mode: "edit" }),
-              });
-            }
-          }
-          if (nextAt !== Number.POSITIVE_INFINITY) {
-            cancelRetry = runFeatureCallback({
-              effect: Clock.currentTimeMillis.pipe(
-                Effect.flatMap((now) => Effect.sleep(Math.max(0, nextAt - now))),
-              ),
-              onExit: (exit) => {
-                if (Exit.isSuccess(exit)) {
-                  cancelRetry = undefined;
-                  drain();
-                }
-              },
-            });
-          }
-        })
-        .finally(() => {
-          running = false;
-          if (requested) {
-            requested = false;
-            drain();
-          }
-        });
-    }
-
-    const unsubscribe = captureQueue.subscribe(() => drain());
-    const app = AppState.addEventListener("change", (state) => {
-      if (state === "active") drain();
-    });
-    const connection = addNetworkStateListener((state) => {
-      if (state.isConnected === true && state.isInternetReachable !== false) drain(true);
-    });
-    drain();
-
-    return () => {
-      disposed = true;
-      cancelRetry?.();
-      unsubscribe();
-      app.remove();
-      connection.remove();
-    };
-  }, [all, network]);
-
-  useEffect(() => {
-    if (access === null) return;
-    let disposed = false;
-    let running = false;
-    let requested = false;
-    const receive = () => {
-      if (disposed) return;
-      if (running) {
-        requested = true;
-        return;
-      }
-      running = true;
-      importSharedReceipts(access, captureQueue, {
-        list: listPendingSharedFiles,
-        acknowledge: acknowledgeSharedFiles,
-      })
-        .then((staged) => {
-          if (disposed || staged === null || !access.canWrite()) return;
-          const { pathname, captureId, toast, t, local } = active.current;
-          for (const issue of staged.issues) {
-            toast(
-              issue === "too_large"
-                ? local({ cs: "Soubor je větší než 20 MB.", en: "File exceeds 20 MB limit." })
-                : issue === "unsupported_type"
-                  ? t("expenses.attachmentViewer.allowedTypes", { types: "PDF, JPEG, PNG, HEIC" })
-                  : t("error.unknown"),
-            );
-          }
-          if (staged.job === undefined) return;
-          const href = hrefOf({ _tag: "ExpenseCapture", ws: access.scope.workspaceSlug });
-          if (pathname === href && captureId === staged.job.key) return;
-          router.push(`${href}?captureId=${encodeURIComponent(staged.job.key)}`);
-        })
-        .catch(() => {
-          if (!disposed && access.canWrite())
-            active.current.toast(active.current.t("error.unknown"));
-        })
-        .finally(() => {
-          running = false;
-          if (requested) {
-            requested = false;
-            receive();
-          }
-        });
-    };
-    const unsubscribe = subscribeSharedFiles(receive);
-    const app = AppState.addEventListener("change", (state) => {
-      if (state === "active") receive();
-    });
-    receive();
-    return () => {
-      disposed = true;
-      unsubscribe();
-      app.remove();
-    };
-  }, [access]);
+  useEffect(() => subscribeQueueDrains(all, network, active), [all, network]);
+  useEffect(() => subscribeSharedReceiptImports(access, active), [access]);
 
   return null;
+}
+
+interface CaptureRuntimeView {
+  readonly pathname: string;
+  readonly captureId: string | undefined;
+  readonly t: I18n["t"];
+  readonly local: I18n["local"];
+  readonly toast: ReturnType<typeof useOverlay>["toast"];
+}
+
+function subscribeQueueDrains(
+  accesses: readonly CaptureAccess[],
+  network: CaptureNetwork,
+  active: RefObject<CaptureRuntimeView>,
+) {
+  if (accesses.length === 0) return;
+  let disposed = false;
+  let running = false;
+  let requested = false;
+  let reconnect = false;
+  let signedIn = true;
+  let cancelRetry: (() => void) | undefined;
+
+  function drain(online = false) {
+    if (disposed) return;
+    reconnect ||= online;
+    if (running) {
+      requested = true;
+      return;
+    }
+    cancelRetry?.();
+    running = true;
+    const options = { reconnect, signedIn };
+    reconnect = false;
+    signedIn = false;
+    runFeatureEffect(
+      Effect.forEach(
+        accesses,
+        (candidate) =>
+          fromMobilePromise(() => captureQueue.drain(candidate, network, options)).pipe(
+            Effect.result,
+          ),
+        {
+          concurrency: "unbounded",
+        },
+      ),
+    )
+      .then((results) => {
+        if (disposed) return;
+        const nextAt = notifyCompletedCaptures(results, active);
+        if (nextAt !== Number.POSITIVE_INFINITY) {
+          cancelRetry = scheduleCaptureRetry(nextAt, () => {
+            cancelRetry = undefined;
+            drain();
+          });
+        }
+      })
+      .finally(() => {
+        running = false;
+        if (requested) {
+          requested = false;
+          drain();
+        }
+      });
+  }
+
+  const unsubscribe = captureQueue.subscribe(() => drain());
+  const app = AppState.addEventListener("change", (state) => {
+    if (state === "active") drain();
+  });
+  const connection = addNetworkStateListener((state) => {
+    if (state.isConnected === true && state.isInternetReachable !== false) drain(true);
+  });
+  drain();
+
+  return () => {
+    disposed = true;
+    cancelRetry?.();
+    unsubscribe();
+    app.remove();
+    connection.remove();
+  };
+}
+
+function scheduleCaptureRetry(nextAt: number, onRetry: () => void) {
+  return runFeatureCallback({
+    effect: Clock.currentTimeMillis.pipe(
+      Effect.flatMap((now) => Effect.sleep(Math.max(0, nextAt - now))),
+    ),
+    onExit: (exit) => {
+      if (Exit.isSuccess(exit)) onRetry();
+    },
+  });
+}
+
+function subscribeSharedReceiptImports(
+  access: CaptureAccess | null,
+  active: RefObject<CaptureRuntimeView>,
+) {
+  if (access === null) return;
+  let disposed = false;
+  let running = false;
+  let requested = false;
+  const receive = () => {
+    if (disposed) return;
+    if (running) {
+      requested = true;
+      return;
+    }
+    running = true;
+    importSharedReceipts(access, captureQueue, {
+      list: listPendingSharedFiles,
+      acknowledge: acknowledgeSharedFiles,
+    })
+      .then((staged) => {
+        if (disposed || staged === null || !access.canWrite()) return;
+        showSharedReceiptImport(access, staged, active.current);
+      })
+      .catch(() => {
+        if (!disposed && access.canWrite()) active.current.toast(active.current.t("error.unknown"));
+      })
+      .finally(() => {
+        running = false;
+        if (requested) {
+          requested = false;
+          receive();
+        }
+      });
+  };
+  const unsubscribe = subscribeSharedFiles(receive);
+  const app = AppState.addEventListener("change", (state) => {
+    if (state === "active") receive();
+  });
+  receive();
+  return () => {
+    disposed = true;
+    unsubscribe();
+    app.remove();
+  };
+}
+
+type DrainResult = Awaited<ReturnType<typeof captureQueue.drain>>;
+
+function notifyCompletedCaptures(
+  results: readonly Result.Result<DrainResult, unknown>[],
+  active: RefObject<CaptureRuntimeView>,
+) {
+  let nextAt = Number.POSITIVE_INFINITY;
+  for (const result of results) {
+    if (Result.isFailure(result)) continue;
+    nextAt = Math.min(nextAt, result.success.nextAt ?? Number.POSITIVE_INFINITY);
+    for (const job of result.success.completed) showCompletedReceipt(job, active.current);
+  }
+  return nextAt;
+}
+
+function showCompletedReceipt(job: CaptureJob, { t, toast }: CaptureRuntimeView) {
+  const id = job.expenseId;
+  if (id === null) return;
+  const rejected = Arr.some(job.files, ({ result }) => result?.kind === "rejected");
+  toast(t(rejected ? "error.invalid" : "common.toast.saved"), {
+    label: t("common.action.open"),
+    onPress: () => navigate({ _tag: "Expense", ws: job.scope.workspaceSlug, id, mode: "edit" }),
+  });
+}
+
+type StagedShare = NonNullable<Awaited<ReturnType<typeof importSharedReceipts>>>;
+
+function showSharedReceiptImport(
+  access: CaptureAccess,
+  staged: StagedShare,
+  view: CaptureRuntimeView,
+) {
+  for (const issue of staged.issues) view.toast(captureIssueText(view)(issue));
+  if (staged.job === undefined) return;
+  const href = hrefOf({ _tag: "ExpenseCapture", ws: access.scope.workspaceSlug });
+  if (view.pathname === href && view.captureId === staged.job.key) return;
+  router.push(`${href}?captureId=${encodeURIComponent(staged.job.key)}`);
 }
