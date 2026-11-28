@@ -14,7 +14,7 @@ import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { loadKvitbitEnv, loadValidatedAppOrigin } from "../../config-contract";
+import { type KvitbitEnv, loadKvitbitEnv, loadValidatedAppOrigin } from "../../config-contract";
 
 const encodeJsonValue = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown));
 const encodeJson = Fn.flow(encodeJsonValue, Result.getOrThrow);
@@ -93,6 +93,106 @@ const makeMobileConfig = (input: Partial<MobileConfigShape> = {}): MobileConfigS
 
 const failConfig = (message: string) => Effect.fail(configError(message));
 
+interface MobileStorageSettings {
+  readonly mobileBucket: string | undefined;
+  readonly mobileDir: string | undefined;
+  readonly blobDriver: string | undefined;
+  readonly blobBucket: string | undefined;
+  readonly blobDir: string | undefined;
+  readonly gcsEndpoint: string | undefined;
+}
+
+const gcsStorage = (bucket: string, endpoint: string | undefined) =>
+  Effect.succeed({ _tag: "gcs", bucket, endpoint } satisfies MobileStorageConfig);
+
+const localStorage = (dir = DEFAULT_BLOB_DIR) =>
+  Effect.succeed({ _tag: "local", dir } satisfies MobileStorageConfig);
+
+const explicitGcsStorage = ({ blobBucket, gcsEndpoint }: MobileStorageSettings) =>
+  blobBucket === undefined
+    ? failConfig("KVITBIT_BLOB_BUCKET is required when KVITBIT_BLOB_DRIVER=gcs")
+    : gcsStorage(blobBucket, gcsEndpoint);
+
+const productionMobileStorage = (settings: MobileStorageSettings) => {
+  const { blobDriver, mobileBucket, blobBucket, gcsEndpoint } = settings;
+  if (blobDriver !== undefined && blobDriver !== "gcs") {
+    return failConfig(
+      `Non-production KVITBIT_BLOB_DRIVER=${encodeJson(blobDriver)} is forbidden in production`,
+    );
+  }
+  if (mobileBucket !== undefined) return gcsStorage(mobileBucket, gcsEndpoint);
+  if (blobDriver === "gcs" && blobBucket !== undefined) {
+    return gcsStorage(blobBucket, gcsEndpoint);
+  }
+  return failConfig(
+    "KVITBIT_MOBILE_STORAGE_BUCKET (or KVITBIT_BLOB_DRIVER=gcs with KVITBIT_BLOB_BUCKET) is required when KVITBIT_ENV=production",
+  );
+};
+
+const deployedMobileStorage = Effect.fnUntraced(function* (
+  env: "staging" | "preview",
+  settings: MobileStorageSettings,
+) {
+  const { blobDriver, mobileBucket, mobileDir, blobDir, gcsEndpoint } = settings;
+  if (blobDriver !== undefined && blobDriver !== "gcs" && blobDriver !== "local") {
+    return yield* failConfig(`Unsupported KVITBIT_BLOB_DRIVER: ${encodeJson(blobDriver)}`);
+  }
+  if (mobileBucket !== undefined) return yield* gcsStorage(mobileBucket, gcsEndpoint);
+  if (blobDriver === "gcs") return yield* explicitGcsStorage(settings);
+  if (blobDriver === "local") return yield* localStorage(mobileDir ?? blobDir);
+  return yield* failConfig(
+    `Mobile storage must be explicitly configured via KVITBIT_MOBILE_STORAGE_BUCKET or KVITBIT_BLOB_DRIVER ('gcs' or 'local') when KVITBIT_ENV=${env}`,
+  );
+});
+
+const developmentMobileStorage = Effect.fnUntraced(function* (settings: MobileStorageSettings) {
+  const { blobDriver, mobileBucket, mobileDir, blobBucket, blobDir, gcsEndpoint } = settings;
+  if (mobileBucket !== undefined) return yield* gcsStorage(mobileBucket, gcsEndpoint);
+  if (mobileDir !== undefined) return yield* localStorage(mobileDir);
+  if (blobDriver === "gcs") return yield* explicitGcsStorage(settings);
+  if (blobDriver === "local") return yield* localStorage(blobDir);
+  if (blobDriver !== undefined) {
+    return yield* failConfig(`Unsupported KVITBIT_BLOB_DRIVER: ${quote(blobDriver)}`);
+  }
+  if (blobBucket !== undefined) return yield* gcsStorage(blobBucket, gcsEndpoint);
+  return yield* localStorage(blobDir);
+});
+
+const storageSetting = (name: string) => Config.map(nonEmptyOption(name), Option.getOrUndefined);
+
+const loadMobileStorage = Effect.fnUntraced(function* (env: KvitbitEnv) {
+  const settings: MobileStorageSettings = {
+    mobileBucket: yield* storageSetting("KVITBIT_MOBILE_STORAGE_BUCKET"),
+    mobileDir: yield* storageSetting("KVITBIT_MOBILE_STORAGE_DIR"),
+    blobDriver: yield* storageSetting("KVITBIT_BLOB_DRIVER"),
+    blobBucket: yield* storageSetting("KVITBIT_BLOB_BUCKET"),
+    blobDir: yield* storageSetting("KVITBIT_BLOB_DIR"),
+    gcsEndpoint: yield* storageSetting("KVITBIT_GCS_ENDPOINT"),
+  };
+  if (env === "production") return yield* productionMobileStorage(settings);
+  if (env === "staging" || env === "preview") return yield* deployedMobileStorage(env, settings);
+  return yield* developmentMobileStorage(settings);
+});
+
+const loadAssetLinksFingerprints = Effect.gen(function* () {
+  const raw = yield* nonEmptyOption("KVITBIT_ANDROID_ASSETLINKS_SHA256");
+  if (Option.isNone(raw)) return [];
+
+  const fingerprints = new Set<string>();
+  for (const entry of Str.split(raw.value, ",")) {
+    const trimmed = Str.trim(entry);
+    if (trimmed.length === 0) continue;
+    const normalized = normalizeFingerprint(trimmed);
+    if (normalized === undefined) {
+      return yield* failConfig(
+        `Invalid SHA-256 fingerprint in KVITBIT_ANDROID_ASSETLINKS_SHA256: ${quote(trimmed)}`,
+      );
+    }
+    fingerprints.add(normalized);
+  }
+  return Arr.fromIterable(fingerprints);
+});
+
 /** MobileConfig read from process environment variables. */
 export const MobileConfigLive: Layer.Layer<MobileConfig, Config.ConfigError> = Layer.effect(
   MobileConfig,
@@ -103,115 +203,8 @@ export const MobileConfigLive: Layer.Layer<MobileConfig, Config.ConfigError> = L
     const rawSigningKey = yield* nonEmptyOption("KVITBIT_MOBILE_UPDATES_SIGNING_KEY");
     const signingKeyPem = Option.map(rawSigningKey, (pem) => Redacted.make(normalizePem(pem)));
 
-    const mobileBucket = yield* nonEmptyOption("KVITBIT_MOBILE_STORAGE_BUCKET");
-    const mobileDir = yield* nonEmptyOption("KVITBIT_MOBILE_STORAGE_DIR");
-    const blobDriver = yield* nonEmptyOption("KVITBIT_BLOB_DRIVER");
-    const blobBucket = yield* nonEmptyOption("KVITBIT_BLOB_BUCKET");
-    const blobDir = yield* nonEmptyOption("KVITBIT_BLOB_DIR");
-    const rawEndpoint = yield* nonEmptyOption("KVITBIT_GCS_ENDPOINT");
-    const gcsEndpoint = Option.getOrUndefined(rawEndpoint);
-
-    let storage: MobileStorageConfig;
-    if (env === "production") {
-      if (Option.isSome(blobDriver) && blobDriver.value !== "gcs") {
-        return yield* failConfig(
-          `Non-production KVITBIT_BLOB_DRIVER=${encodeJson(blobDriver.value)} is forbidden in production`,
-        );
-      }
-      if (Option.isSome(mobileBucket)) {
-        storage = { _tag: "gcs", bucket: mobileBucket.value, endpoint: gcsEndpoint };
-      } else if (
-        Option.isSome(blobDriver) &&
-        blobDriver.value === "gcs" &&
-        Option.isSome(blobBucket)
-      ) {
-        storage = { _tag: "gcs", bucket: blobBucket.value, endpoint: gcsEndpoint };
-      } else {
-        return yield* failConfig(
-          "KVITBIT_MOBILE_STORAGE_BUCKET (or KVITBIT_BLOB_DRIVER=gcs with KVITBIT_BLOB_BUCKET) is required when KVITBIT_ENV=production",
-        );
-      }
-    } else if (env === "staging" || env === "preview") {
-      if (Option.isSome(blobDriver) && blobDriver.value !== "gcs" && blobDriver.value !== "local") {
-        return yield* failConfig(
-          `Unsupported KVITBIT_BLOB_DRIVER: ${encodeJson(blobDriver.value)}`,
-        );
-      }
-      if (Option.isSome(mobileBucket)) {
-        storage = { _tag: "gcs", bucket: mobileBucket.value, endpoint: gcsEndpoint };
-      } else if (Option.isSome(blobDriver)) {
-        if (blobDriver.value === "gcs") {
-          if (Option.isNone(blobBucket)) {
-            return yield* failConfig(
-              "KVITBIT_BLOB_BUCKET is required when KVITBIT_BLOB_DRIVER=gcs",
-            );
-          }
-          storage = { _tag: "gcs", bucket: blobBucket.value, endpoint: gcsEndpoint };
-        } else {
-          storage = {
-            _tag: "local",
-            dir: Option.getOrElse(mobileDir, () =>
-              Option.getOrElse(blobDir, () => DEFAULT_BLOB_DIR),
-            ),
-          };
-        }
-      } else {
-        return yield* failConfig(
-          `Mobile storage must be explicitly configured via KVITBIT_MOBILE_STORAGE_BUCKET or KVITBIT_BLOB_DRIVER ('gcs' or 'local') when KVITBIT_ENV=${env}`,
-        );
-      }
-    } else if (Option.isSome(mobileBucket)) {
-      storage = { _tag: "gcs", bucket: mobileBucket.value, endpoint: gcsEndpoint };
-    } else if (Option.isSome(mobileDir)) {
-      storage = { _tag: "local", dir: mobileDir.value };
-    } else if (Option.isSome(blobDriver)) {
-      if (blobDriver.value === "gcs") {
-        if (Option.isNone(blobBucket)) {
-          return yield* Effect.fail(
-            configError("KVITBIT_BLOB_BUCKET is required when KVITBIT_BLOB_DRIVER=gcs"),
-          );
-        }
-        storage = { _tag: "gcs", bucket: blobBucket.value, endpoint: gcsEndpoint };
-      } else if (blobDriver.value === "local") {
-        storage = {
-          _tag: "local",
-          dir: Option.getOrElse(blobDir, () => DEFAULT_BLOB_DIR),
-        };
-      } else {
-        return yield* Effect.fail(
-          configError(`Unsupported KVITBIT_BLOB_DRIVER: ${quote(blobDriver.value)}`),
-        );
-      }
-    } else if (Option.isSome(blobBucket)) {
-      storage = { _tag: "gcs", bucket: blobBucket.value, endpoint: gcsEndpoint };
-    } else {
-      storage = {
-        _tag: "local",
-        dir: Option.getOrElse(blobDir, () => DEFAULT_BLOB_DIR),
-      };
-    }
-
-    const rawFingerprints = yield* nonEmptyOption("KVITBIT_ANDROID_ASSETLINKS_SHA256");
-    const androidAssetLinksSha256: Array<string> = [];
-    if (Option.isSome(rawFingerprints)) {
-      const seen = new Set<string>();
-      for (const entry of Str.split(rawFingerprints.value, ",")) {
-        const trimmed = Str.trim(entry);
-        if (trimmed.length === 0) continue;
-        const normalized = normalizeFingerprint(trimmed);
-        if (normalized === undefined) {
-          return yield* Effect.fail(
-            configError(
-              `Invalid SHA-256 fingerprint in KVITBIT_ANDROID_ASSETLINKS_SHA256: ${quote(trimmed)}`,
-            ),
-          );
-        }
-        if (!seen.has(normalized)) {
-          seen.add(normalized);
-          androidAssetLinksSha256.push(normalized);
-        }
-      }
-    }
+    const storage = yield* loadMobileStorage(env);
+    const androidAssetLinksSha256 = yield* loadAssetLinksFingerprints;
 
     return {
       appOrigin,

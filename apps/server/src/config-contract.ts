@@ -175,39 +175,39 @@ const IPV4_LOOPBACK_PATTERN =
 const IPV4_ADDR_PATTERN = /^(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
 const IPV6_HEXTET_PATTERN = /^[0-9a-f]{1,4}$/;
 
+const parseIpv6Side = (side: string, allowIpv4Tail: boolean): Array<number> | undefined => {
+  if (side === "") return [];
+  const parts = Str.split(side, ":");
+  const words: Array<number> = [];
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i] ?? "";
+    if (Str.includes(".")(part)) {
+      if (!allowIpv4Tail || i !== parts.length - 1 || !IPV4_ADDR_PATTERN.test(part)) {
+        return undefined;
+      }
+      const octets = Arr.map(Str.split(part, "."), (o) => Number.parseInt(o, 10));
+      words.push(((octets[0] ?? 0) << 8) | (octets[1] ?? 0));
+      words.push(((octets[2] ?? 0) << 8) | (octets[3] ?? 0));
+    } else {
+      if (!IPV6_HEXTET_PATTERN.test(part)) return undefined;
+      words.push(Number.parseInt(part, 16));
+    }
+  }
+  return words;
+};
+
 const parseIpv6Words = (raw: string): ReadonlyArray<number> | undefined => {
   const withoutZone = Str.split(raw, "%")[0] ?? raw;
   if (!Str.includes(":")(withoutZone)) return undefined;
   const halves = Str.split(withoutZone, "::");
   if (halves.length > 2) return undefined;
 
-  const parseSide = (side: string, allowIpv4Tail: boolean): Array<number> | undefined => {
-    if (side === "") return [];
-    const parts = Str.split(side, ":");
-    const words: Array<number> = [];
-    for (let i = 0; i < parts.length; i++) {
-      const part = parts[i] ?? "";
-      if (Str.includes(".")(part)) {
-        if (!allowIpv4Tail || i !== parts.length - 1 || !IPV4_ADDR_PATTERN.test(part)) {
-          return undefined;
-        }
-        const octets = Arr.map(Str.split(part, "."), (o) => Number.parseInt(o, 10));
-        words.push(((octets[0] ?? 0) << 8) | (octets[1] ?? 0));
-        words.push(((octets[2] ?? 0) << 8) | (octets[3] ?? 0));
-      } else {
-        if (!IPV6_HEXTET_PATTERN.test(part)) return undefined;
-        words.push(Number.parseInt(part, 16));
-      }
-    }
-    return words;
-  };
-
   if (halves.length === 1) {
-    const words = parseSide(halves[0] ?? "", true);
+    const words = parseIpv6Side(halves[0] ?? "", true);
     return words !== undefined && words.length === 8 ? words : undefined;
   }
-  const left = parseSide(halves[0] ?? "", false);
-  const right = parseSide(halves[1] ?? "", true);
+  const left = parseIpv6Side(halves[0] ?? "", false);
+  const right = parseIpv6Side(halves[1] ?? "", true);
   if (left === undefined || right === undefined) return undefined;
   const missing = 8 - (left.length + right.length);
   if (missing < 1) return undefined;
@@ -372,10 +372,88 @@ export interface ResolvedEmailConfig {
   readonly smtpUrl: string | undefined;
 }
 
-/**
- * Resolves and validates email transport configuration.
- * Never returns a runtime reject-stub mode.
- */
+const localRuntime = (env: KvitbitEnv): boolean => env === "development" || env === "test";
+
+const resolveExplicitEmailMode = (
+  env: KvitbitEnv,
+  mode: string,
+): ValidationResult<ResolvedEmailMode> => {
+  if (!isEmailMode(mode)) {
+    return fail(
+      "KVITBIT_EMAIL_MODE",
+      `must be one of ${Arr.join(RESOLVED_EMAIL_MODES, ", ")} (got ${encodeJson(mode)})`,
+    );
+  }
+  if (mode === "disabled") {
+    return fail(
+      "KVITBIT_EMAIL_MODE",
+      "KVITBIT_EMAIL_MODE=disabled is forbidden; configure a real transport (resend, smtp, resend+smtp) or capture/console in non-production",
+    );
+  }
+  if (env === "production" && !isProdEmailMode(mode)) {
+    return fail(
+      "KVITBIT_EMAIL_MODE",
+      `non-production email mode '${mode}' is forbidden when KVITBIT_ENV=production`,
+    );
+  }
+  return ok(mode);
+};
+
+const inferEmailMode = (
+  env: KvitbitEnv,
+  hasResend: boolean,
+  hasSmtp: boolean,
+): ValidationResult<ResolvedEmailMode> => {
+  if (localRuntime(env)) return ok(env === "test" || hasResend || hasSmtp ? "capture" : "console");
+  if (hasResend && hasSmtp) return ok("resend+smtp");
+  if (hasResend) return ok("resend");
+  if (hasSmtp) return ok("smtp");
+  return fail(
+    "KVITBIT_EMAIL_MODE",
+    env === "production"
+      ? "production requires RESEND_API_KEY and/or KVITBIT_SMTP_URL"
+      : `${env} requires RESEND_API_KEY and/or KVITBIT_SMTP_URL unless KVITBIT_EMAIL_MODE=capture or KVITBIT_EMAIL_MODE=console is explicitly set`,
+  );
+};
+
+const validateEmailCredentials = (
+  mode: ResolvedEmailMode,
+  resendApiKey: string | undefined,
+  smtpUrl: string | undefined,
+): ValidationResult<void> => {
+  if ((mode === "resend" || mode === "resend+smtp") && resendApiKey === undefined) {
+    return fail("RESEND_API_KEY", `RESEND_API_KEY is required when KVITBIT_EMAIL_MODE=${mode}`);
+  }
+  if (mode === "smtp" || mode === "resend+smtp") {
+    if (smtpUrl === undefined) {
+      return fail(
+        "KVITBIT_SMTP_URL",
+        `KVITBIT_SMTP_URL is required when KVITBIT_EMAIL_MODE=${mode}`,
+      );
+    }
+    if (!isValidSmtpUrl(smtpUrl)) {
+      return fail("KVITBIT_SMTP_URL", "KVITBIT_SMTP_URL must be a valid smtp:// or smtps:// URL");
+    }
+  }
+  return ok(undefined);
+};
+
+const resolveEmailFrom = (
+  env: KvitbitEnv,
+  mode: ResolvedEmailMode,
+  emailFrom: string | undefined,
+): ValidationResult<string> => {
+  if (emailFrom === undefined) {
+    if (mode === "capture" || mode === "console" || localRuntime(env)) {
+      return ok(DEFAULT_DEV_EMAIL_FROM);
+    }
+    return fail("EMAIL_FROM", `EMAIL_FROM must be explicitly set when KVITBIT_ENV=${env}`);
+  }
+  return isValidEmailFrom(emailFrom)
+    ? ok(emailFrom)
+    : fail("EMAIL_FROM", `invalid EMAIL_FROM address: ${encodeJson(emailFrom)}`);
+};
+
 const resolveEmailConfigImpl = (
   env: KvitbitEnv,
   raw: {
@@ -389,97 +467,17 @@ const resolveEmailConfigImpl = (
   const emailFrom = trimOptional(raw.emailFrom);
   const resendApiKey = trimOptional(raw.resendApiKey);
   const smtpUrl = trimOptional(raw.smtpUrl);
-  const hasResend = resendApiKey !== undefined;
-  const hasSmtp = smtpUrl !== undefined;
+  const mode =
+    rawMode === undefined
+      ? inferEmailMode(env, resendApiKey !== undefined, smtpUrl !== undefined)
+      : resolveExplicitEmailMode(env, rawMode);
+  if (!mode.ok) return mode;
 
-  if (rawMode !== undefined) {
-    if (!isEmailMode(rawMode)) {
-      return fail(
-        "KVITBIT_EMAIL_MODE",
-        `must be one of ${Arr.join(RESOLVED_EMAIL_MODES, ", ")} (got ${encodeJson(rawMode)})`,
-      );
-    }
-    if (rawMode === "disabled") {
-      return fail(
-        "KVITBIT_EMAIL_MODE",
-        "KVITBIT_EMAIL_MODE=disabled is forbidden; configure a real transport (resend, smtp, resend+smtp) or capture/console in non-production",
-      );
-    }
-    if (env === "production" && !isProdEmailMode(rawMode)) {
-      return fail(
-        "KVITBIT_EMAIL_MODE",
-        `non-production email mode '${rawMode}' is forbidden when KVITBIT_ENV=production`,
-      );
-    }
-  }
-
-  let mode: ResolvedEmailMode;
-  if (rawMode !== undefined) {
-    mode = rawMode;
-  } else if (env === "production" || env === "staging" || env === "preview") {
-    if (hasResend && hasSmtp) {
-      mode = "resend+smtp";
-    } else if (hasResend) {
-      mode = "resend";
-    } else if (hasSmtp) {
-      mode = "smtp";
-    } else {
-      return fail(
-        "KVITBIT_EMAIL_MODE",
-        env === "production"
-          ? "production requires RESEND_API_KEY and/or KVITBIT_SMTP_URL"
-          : `${env} requires RESEND_API_KEY and/or KVITBIT_SMTP_URL unless KVITBIT_EMAIL_MODE=capture or KVITBIT_EMAIL_MODE=console is explicitly set`,
-      );
-    }
-  } else if (env === "test") {
-    mode = "capture";
-  } else {
-    mode = !(hasResend || hasSmtp) ? "console" : "capture";
-  }
-
-  if (mode === "capture" || mode === "console") {
-    if (emailFrom !== undefined && !isValidEmailFrom(emailFrom)) {
-      return fail("EMAIL_FROM", `invalid EMAIL_FROM address: ${encodeJson(emailFrom)}`);
-    }
-    return ok({
-      mode,
-      from: emailFrom ?? DEFAULT_DEV_EMAIL_FROM,
-      resendApiKey,
-      smtpUrl,
-    });
-  }
-
-  if ((mode === "resend" || mode === "resend+smtp") && !hasResend) {
-    return fail("RESEND_API_KEY", `RESEND_API_KEY is required when KVITBIT_EMAIL_MODE=${mode}`);
-  }
-  if ((mode === "smtp" || mode === "resend+smtp") && !hasSmtp) {
-    return fail("KVITBIT_SMTP_URL", `KVITBIT_SMTP_URL is required when KVITBIT_EMAIL_MODE=${mode}`);
-  }
-  if ((mode === "smtp" || mode === "resend+smtp") && !isValidSmtpUrl(smtpUrl)) {
-    return fail("KVITBIT_SMTP_URL", "KVITBIT_SMTP_URL must be a valid smtp:// or smtps:// URL");
-  }
-
-  if (emailFrom === undefined) {
-    if (env === "development" || env === "test") {
-      return ok({
-        mode,
-        from: DEFAULT_DEV_EMAIL_FROM,
-        resendApiKey,
-        smtpUrl,
-      });
-    }
-    return fail("EMAIL_FROM", `EMAIL_FROM must be explicitly set when KVITBIT_ENV=${env}`);
-  }
-  if (!isValidEmailFrom(emailFrom)) {
-    return fail("EMAIL_FROM", `invalid EMAIL_FROM address: ${encodeJson(emailFrom)}`);
-  }
-
-  return ok({
-    mode,
-    from: emailFrom,
-    resendApiKey,
-    smtpUrl,
-  });
+  const credentials = validateEmailCredentials(mode.value, resendApiKey, smtpUrl);
+  if (!credentials.ok) return credentials;
+  const from = resolveEmailFrom(env, mode.value, emailFrom);
+  if (!from.ok) return from;
+  return ok({ mode: mode.value, from: from.value, resendApiKey, smtpUrl });
 };
 
 export const resolveEmailConfig: {
@@ -593,25 +591,10 @@ export interface ResolvedBotProtectionConfig {
   readonly hmacKey: string | undefined;
 }
 
-/**
- * Resolves and validates HTTP bot-protection configuration (`KVITBIT_BOT_PROTECTION_MODE` +
- * `ALTCHA_HMAC_KEY`):
- * - `production`: non-empty `ALTCHA_HMAC_KEY` required; `none` / `disabled` are forbidden.
- * - `staging` / `preview`: fail fast if `ALTCHA_HMAC_KEY` is missing/whitespace unless
- *   `KVITBIT_BOT_PROTECTION_MODE=none` is explicitly declared; `disabled` is forbidden.
- * - `development` / `test`: zero-config (`none` when `ALTCHA_HMAC_KEY` is absent/whitespace,
- *   `altcha` when present unless `KVITBIT_BOT_PROTECTION_MODE=none`).
- */
-const resolveBotProtectionConfigImpl = (
+const validateBotProtectionMode = (
   env: KvitbitEnv,
-  raw: {
-    readonly mode?: string | undefined;
-    readonly hmacKey?: string | undefined;
-  },
-): ValidationResult<ResolvedBotProtectionConfig> => {
-  const rawMode = trimOptional(raw.mode);
-  const hmacKey = trimOptional(raw.hmacKey);
-
+  rawMode: string | undefined,
+): ValidationResult<ResolvedBotProtectionMode | undefined> => {
   if (rawMode !== undefined) {
     if (!isBotProtectionMode(rawMode)) {
       return fail(
@@ -632,7 +615,38 @@ const resolveBotProtectionConfigImpl = (
       );
     }
   }
+  return ok(rawMode);
+};
 
+/**
+ * Resolves and validates HTTP bot-protection configuration (`KVITBIT_BOT_PROTECTION_MODE` +
+ * `ALTCHA_HMAC_KEY`):
+ * - `production`: non-empty `ALTCHA_HMAC_KEY` required; `none` / `disabled` are forbidden.
+ * - `staging` / `preview`: fail fast if `ALTCHA_HMAC_KEY` is missing/whitespace unless
+ *   `KVITBIT_BOT_PROTECTION_MODE=none` is explicitly declared; `disabled` is forbidden.
+ * - `development` / `test`: zero-config (`none` when `ALTCHA_HMAC_KEY` is absent/whitespace,
+ *   `altcha` when present unless `KVITBIT_BOT_PROTECTION_MODE=none`).
+ */
+const resolveBotProtectionConfigImpl = (
+  env: KvitbitEnv,
+  raw: {
+    readonly mode?: string | undefined;
+    readonly hmacKey?: string | undefined;
+  },
+): ValidationResult<ResolvedBotProtectionConfig> => {
+  const rawMode = trimOptional(raw.mode);
+  const hmacKey = trimOptional(raw.hmacKey);
+
+  const mode = validateBotProtectionMode(env, rawMode);
+  if (!mode.ok) return mode;
+  return resolveBotProtectionKey(env, mode.value, hmacKey);
+};
+
+function resolveBotProtectionKey(
+  env: KvitbitEnv,
+  rawMode: ResolvedBotProtectionMode | undefined,
+  hmacKey: string | undefined,
+): ValidationResult<ResolvedBotProtectionConfig> {
   if (env === "production") {
     if (hmacKey === undefined) {
       return fail(
@@ -674,7 +688,7 @@ const resolveBotProtectionConfigImpl = (
   return hmacKey !== undefined
     ? ok({ mode: "altcha", hmacKey })
     : ok({ mode: "none", hmacKey: undefined });
-};
+}
 
 export const resolveBotProtectionConfig: {
   (raw: {
@@ -694,27 +708,8 @@ const validateWorkerBotProtectionMode = (
   env: KvitbitEnv,
   rawMode: string | undefined,
 ): ValidationResult<undefined> => {
-  const trimmed = trimOptional(rawMode);
-  if (trimmed === undefined) return ok(undefined);
-  if (!isBotProtectionMode(trimmed)) {
-    return fail(
-      "KVITBIT_BOT_PROTECTION_MODE",
-      `must be one of ${Arr.join(RESOLVED_BOT_PROTECTION_MODES, ", ")} (got ${encodeJson(trimmed)})`,
-    );
-  }
-  if (trimmed === "disabled") {
-    return fail(
-      "KVITBIT_BOT_PROTECTION_MODE",
-      "KVITBIT_BOT_PROTECTION_MODE=disabled is forbidden; configure ALTCHA_HMAC_KEY or KVITBIT_BOT_PROTECTION_MODE=none in non-production",
-    );
-  }
-  if (env === "production" && !isProdBotProtectionMode(trimmed)) {
-    return fail(
-      "KVITBIT_BOT_PROTECTION_MODE",
-      `non-production bot protection mode '${trimmed}' is forbidden when KVITBIT_ENV=production`,
-    );
-  }
-  return ok(undefined);
+  const mode = validateBotProtectionMode(env, trimOptional(rawMode));
+  return mode.ok ? ok(undefined) : mode;
 };
 
 export interface ValidatedRuntimeEnv {
@@ -749,21 +744,13 @@ const findForbiddenOptOutFlag = (
   return undefined;
 };
 
-/**
- * Pure boot-time validation of the full runtime environment map for `apps/server` (`server` or
- * `worker`). Directly exercised by both runtime boot and the Tier 1 exhaustive verification suite.
- */
-const validateServerRuntimeEnvImpl = (
-  envMap: Readonly<Record<string, string | undefined>>,
-  workload: ServerWorkload = "server",
-): ValidationResult<ValidatedRuntimeEnv> => {
-  const envResult = resolveKvitbitEnv({
-    kvitbitEnv: envMap["KVITBIT_ENV"],
-    nodeEnv: envMap["NODE_ENV"],
-  });
-  if (!envResult.ok) return envResult;
-  const env = envResult.value;
+type RuntimeValues = Readonly<Record<string, string | undefined>>;
 
+const validateBootPrerequisites = (
+  env: KvitbitEnv,
+  envMap: RuntimeValues,
+  workload: ServerWorkload,
+): ValidationResult<void> => {
   const forbiddenKey = findForbiddenOptOutFlag(envMap);
   if (forbiddenKey !== undefined) {
     return fail(
@@ -787,6 +774,38 @@ const validateServerRuntimeEnvImpl = (
   if (trimOptional(envMap["BETTER_AUTH_SECRET"]) === undefined) {
     return fail("BETTER_AUTH_SECRET", "BETTER_AUTH_SECRET must be non-empty");
   }
+  return ok(undefined);
+};
+
+const resolveWorkloadBotProtection = (
+  env: KvitbitEnv,
+  envMap: RuntimeValues,
+  workload: ServerWorkload,
+): ValidationResult<ResolvedBotProtectionConfig | undefined> => {
+  const mode = envMap["KVITBIT_BOT_PROTECTION_MODE"];
+  if (workload === "server") {
+    return resolveBotProtectionConfig(env, { mode, hmacKey: envMap["ALTCHA_HMAC_KEY"] });
+  }
+  return validateWorkerBotProtectionMode(env, mode);
+};
+
+/**
+ * Pure boot-time validation of the full runtime environment map for `apps/server` (`server` or
+ * `worker`). Directly exercised by both runtime boot and the Tier 1 exhaustive verification suite.
+ */
+const validateServerRuntimeEnvImpl = (
+  envMap: Readonly<Record<string, string | undefined>>,
+  workload: ServerWorkload = "server",
+): ValidationResult<ValidatedRuntimeEnv> => {
+  const envResult = resolveKvitbitEnv({
+    kvitbitEnv: envMap["KVITBIT_ENV"],
+    nodeEnv: envMap["NODE_ENV"],
+  });
+  if (!envResult.ok) return envResult;
+  const env = envResult.value;
+
+  const prerequisites = validateBootPrerequisites(env, envMap, workload);
+  if (!prerequisites.ok) return prerequisites;
 
   const appOrigin = validateAppOrigin(env, envMap["APP_ORIGIN"]);
   if (!appOrigin.ok) return appOrigin;
@@ -807,21 +826,8 @@ const validateServerRuntimeEnvImpl = (
   });
   if (!blob.ok) return blob;
 
-  let botProtection: ResolvedBotProtectionConfig | undefined;
-  if (workload === "server") {
-    const botProtectionRes = resolveBotProtectionConfig(env, {
-      mode: envMap["KVITBIT_BOT_PROTECTION_MODE"],
-      hmacKey: envMap["ALTCHA_HMAC_KEY"],
-    });
-    if (!botProtectionRes.ok) return botProtectionRes;
-    botProtection = botProtectionRes.value;
-  } else {
-    const workerModeRes = validateWorkerBotProtectionMode(
-      env,
-      envMap["KVITBIT_BOT_PROTECTION_MODE"],
-    );
-    if (!workerModeRes.ok) return workerModeRes;
-  }
+  const botProtection = resolveWorkloadBotProtection(env, envMap, workload);
+  if (!botProtection.ok) return botProtection;
 
   return ok({
     env,
@@ -829,7 +835,7 @@ const validateServerRuntimeEnvImpl = (
     appOrigin: appOrigin.value,
     email: email.value,
     blob: blob.value,
-    botProtection,
+    botProtection: botProtection.value,
   });
 };
 
@@ -986,73 +992,91 @@ const FORBIDDEN_PROVIDER_PROBE_PATHS: ReadonlyArray<ReadonlyArray<string>> = [
   ["KVITBIT", "ALLOW", "LOCAL", "BLOBS"],
 ];
 
-const collectKvitbitProviderSubtree = (
+type ProviderPath = ReadonlyArray<string | number>;
+type ProviderEntry = readonly [string, string];
+
+const providerEnvName = (path: ProviderPath): string => Arr.join(Arr.map(path, String), "_");
+
+const loadProviderNode = (provider: ConfigProvider.ConfigProvider, path: ProviderPath) =>
+  provider.load(path).pipe(Effect.mapError((error) => new Config.ConfigError(error)));
+
+const selectProviderChild = (path: ProviderPath, key: string): boolean =>
+  path.length > 0 || key === "KVITBIT" || Str.startsWith("KVITBIT_")(key);
+
+const inferEmptyProviderEntry = Effect.fnUntraced(function* (
   provider: ConfigProvider.ConfigProvider,
-  path: ReadonlyArray<string | number>,
+  childPath: ProviderPath,
+  entries: Array<ProviderEntry>,
+) {
+  const childName = providerEnvName(childPath);
+  if (FORBIDDEN_OPT_OUT_PATTERN.test(childName)) {
+    entries.push([childName, ""]);
+  } else if (childName === "KVITBIT_ALLOW_LOCAL_BLOBS") {
+    // A container may stand for longer keys such as KVITBIT_ALLOW_LOCAL_BLOBS_EXTRA.
+    const childNode = yield* loadProviderNode(provider, childPath);
+    if (childNode === undefined) entries.push([childName, ""]);
+  }
+});
+
+const collectProviderRecord = Effect.fnUntraced(function* (
+  provider: ConfigProvider.ConfigProvider,
+  path: ProviderPath,
+  keys: ReadonlySet<string>,
   visited: Set<string>,
-): Effect.Effect<Array<readonly [string, string]>, Config.ConfigError> =>
-  Effect.gen(function* () {
+  entries: Array<ProviderEntry>,
+) {
+  for (const key of keys) {
+    if (!selectProviderChild(path, key)) continue;
+    const childPath = [...path, key];
+    const nested = yield* collectKvitbitProviderSubtree(provider, childPath, visited);
+    entries.push(...nested);
+    if (nested.length === 0) yield* inferEmptyProviderEntry(provider, childPath, entries);
+  }
+});
+
+const collectProviderArray = Effect.fnUntraced(function* (
+  provider: ConfigProvider.ConfigProvider,
+  path: ProviderPath,
+  length: number,
+  visited: Set<string>,
+) {
+  const entries: Array<ProviderEntry> = [];
+  const limit = Math.min(length, MAX_ARRAY_DIRECT_SCAN);
+  for (let index = 0; index < limit; index++) {
+    const nested = yield* collectKvitbitProviderSubtree(provider, [...path, index], visited);
+    entries.push(...nested);
+  }
+  if (length > 0 && entries.length === 0) {
+    const lastName = providerEnvName([...path, length - 1]);
+    if (FORBIDDEN_OPT_OUT_PATTERN.test(lastName)) entries.push([lastName, ""]);
+  }
+  return entries;
+});
+
+function collectKvitbitProviderSubtree(
+  provider: ConfigProvider.ConfigProvider,
+  path: ProviderPath,
+  visited: Set<string>,
+): Effect.Effect<Array<ProviderEntry>, Config.ConfigError> {
+  return Effect.gen(function* () {
     const pathKey = Arr.join(Arr.map(path, String), "\0");
     if (visited.has(pathKey)) return [];
     visited.add(pathKey);
 
-    const node = yield* provider
-      .load(path)
-      .pipe(Effect.mapError((error) => new Config.ConfigError(error)));
+    const node = yield* loadProviderNode(provider, path);
     if (node === undefined) return [];
-    const entries: Array<readonly [string, string]> = [];
-    if (node._tag === "Value") {
-      if (path.length > 0) {
-        entries.push([Arr.join(Arr.map(path, String), "_"), node.value]);
-      }
-      return entries;
+    const entries: Array<ProviderEntry> = [];
+    if (node.value !== undefined && path.length > 0) {
+      entries.push([providerEnvName(path), node.value]);
     }
     if (node._tag === "Record") {
-      if (node.value !== undefined && path.length > 0) {
-        entries.push([Arr.join(Arr.map(path, String), "_"), node.value]);
-      }
-      for (const key of node.keys) {
-        if (path.length === 0 && key !== "KVITBIT" && !Str.startsWith("KVITBIT_")(key)) {
-          continue;
-        }
-        const childPath = [...path, key];
-        const nested = yield* collectKvitbitProviderSubtree(provider, childPath, visited);
-        entries.push(...nested);
-        const childName = Arr.join(Arr.map(childPath, String), "_");
-        if (nested.length === 0 && FORBIDDEN_OPT_OUT_PATTERN.test(childName)) {
-          entries.push([childName, ""]);
-        } else if (childName === "KVITBIT_ALLOW_LOCAL_BLOBS" && nested.length === 0) {
-          // Only infer empty KVITBIT_ALLOW_LOCAL_BLOBS when the node itself is absent (not a container for longer keys like KVITBIT_ALLOW_LOCAL_BLOBS_EXTRA).
-          const childNode = yield* provider
-            .load(childPath)
-            .pipe(Effect.mapError((error) => new Config.ConfigError(error)));
-          if (childNode === undefined) {
-            entries.push([childName, ""]);
-          }
-        }
-      }
-      return entries;
-    }
-    if (node._tag === "Array") {
-      if (node.value !== undefined && path.length > 0) {
-        entries.push([Arr.join(Arr.map(path, String), "_"), node.value]);
-      }
-      const arrayEntries: Array<readonly [string, string]> = [];
-      const limit = Math.min(node.length, MAX_ARRAY_DIRECT_SCAN);
-      for (let index = 0; index < limit; index++) {
-        const nested = yield* collectKvitbitProviderSubtree(provider, [...path, index], visited);
-        arrayEntries.push(...nested);
-      }
-      entries.push(...arrayEntries);
-      if (node.length > 0 && arrayEntries.length === 0) {
-        const lastName = Arr.join(Arr.map([...path, node.length - 1], String), "_");
-        if (FORBIDDEN_OPT_OUT_PATTERN.test(lastName)) {
-          entries.push([lastName, ""]);
-        }
-      }
+      yield* collectProviderRecord(provider, path, node.keys, visited, entries);
+    } else if (node._tag === "Array") {
+      entries.push(...(yield* collectProviderArray(provider, path, node.length, visited)));
     }
     return entries;
   });
+}
 
 const collectKvitbitProviderEntries = (
   provider: ConfigProvider.ConfigProvider,

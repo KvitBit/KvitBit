@@ -48,86 +48,106 @@ const statAttachment = (target: string) =>
     ),
   );
 
+const statIfPresent = (fs: FileSystem.FileSystem, target: string) =>
+  fs.lstat(target).pipe(
+    Effect.asSome,
+    Effect.catchIf(isMissing, () => Effect.succeedNone),
+  );
+
+const readEntries = Effect.fn("AttachmentInventory.readEntries")(function* (
+  fs: FileSystem.FileSystem,
+  directory: string,
+  type: FileSystem.File.Type,
+) {
+  const stats = yield* statIfPresent(fs, directory);
+  if (Option.isNone(stats) || stats.value.type !== "Directory") return [];
+  return yield* fs.readDirectoryEntries(directory).pipe(
+    Effect.catchIf(isMissing, () => Effect.succeed<ReadonlyArray<FileSystem.DirectoryEntry>>([])),
+    Effect.map((contents) =>
+      Arr.filter(contents, (entry) => entry.type === type && uuid.test(entry.name)),
+    ),
+  );
+});
+
+const entries = (fs: FileSystem.FileSystem, directory: string, type: FileSystem.File.Type) =>
+  Stream.fromIterableEffect(readEntries(fs, directory, type));
+
+const checkStagedFile = Effect.fn("AttachmentInventory.checkFile")(function* (
+  fs: FileSystem.FileSystem,
+  target: string,
+  key: string,
+  cutoffMs: number,
+) {
+  const file = yield* statIfPresent(fs, target);
+  if (Option.isNone(file) || file.value.type !== "File") return Option.none();
+
+  // Bun retains fractional mtime. Match the non-following stat to reject replacements.
+  const stats = yield* statAttachment(target);
+  if (
+    Option.isNone(stats) ||
+    !stats.value.isFile() ||
+    file.value.dev !== BigInt(stats.value.dev) ||
+    Option.getOrUndefined(file.value.ino) !== BigInt(stats.value.ino) ||
+    !(stats.value.mtimeMs < cutoffMs)
+  ) {
+    return Option.none();
+  }
+  return Option.some(BlobKey.make(key));
+});
+
+interface LocalInventory {
+  readonly fs: FileSystem.FileSystem;
+  readonly path: Path.Path;
+  readonly cutoffMs: number;
+}
+
+const streamLocalExpenses = (
+  { fs, path, cutoffMs }: LocalInventory,
+  workspaces: string,
+  workspace: string,
+) => {
+  const expenses = path.join(workspaces, workspace, "expenses");
+  return entries(fs, expenses, "Directory").pipe(
+    Stream.flatMap((expense) => {
+      const attachments = path.join(expenses, expense.name, "attachments");
+      const prefix = `workspaces/${workspace}/expenses/${expense.name}/attachments`;
+      return entries(fs, attachments, "File").pipe(
+        Stream.mapEffect(
+          (entry) =>
+            checkStagedFile(
+              fs,
+              path.join(attachments, entry.name),
+              `${prefix}/${entry.name}`,
+              cutoffMs,
+            ),
+          { concurrency: 1 },
+        ),
+        Stream.filter(Option.isSome),
+        Stream.map((key) => key.value),
+      );
+    }),
+  );
+};
+
+const streamLocalAttachments = (rootPath: string, inventory: LocalInventory) =>
+  Stream.fromEffect(inventory.fs.realPath(rootPath)).pipe(
+    Stream.flatMap((root) => {
+      const workspaces = inventory.path.join(root, "workspaces");
+      return entries(inventory.fs, workspaces, "Directory").pipe(
+        Stream.flatMap((workspace) => streamLocalExpenses(inventory, workspaces, workspace.name)),
+      );
+    }),
+    Stream.mapError((error) => (error._tag === "BlobUnavailable" ? error : unavailable(error))),
+  );
+
 export const localAttachmentInventory = (rootPath: string): Layer.Layer<AttachmentInventory> =>
   Layer.effect(
     AttachmentInventory,
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const statIfPresent = (target: string) =>
-        fs.lstat(target).pipe(
-          Effect.asSome,
-          Effect.catchIf(isMissing, () => Effect.succeedNone),
-        );
-
-      const readEntries = Effect.fn("AttachmentInventory.readEntries")(function* (
-        directory: string,
-        type: FileSystem.File.Type,
-      ) {
-        const stats = yield* statIfPresent(directory);
-        if (Option.isNone(stats) || stats.value.type !== "Directory") return [];
-        return yield* fs.readDirectoryEntries(directory).pipe(
-          Effect.catchIf(isMissing, () =>
-            Effect.succeed<ReadonlyArray<FileSystem.DirectoryEntry>>([]),
-          ),
-          Effect.map((contents) =>
-            Arr.filter(contents, (entry) => entry.type === type && uuid.test(entry.name)),
-          ),
-        );
-      });
-
-      const entries = (directory: string, type: FileSystem.File.Type) =>
-        Stream.fromIterableEffect(readEntries(directory, type));
-
       return AttachmentInventory.of({
-        olderThan: (cutoffMs) =>
-          Stream.fromEffect(fs.realPath(rootPath)).pipe(
-            Stream.flatMap((root) => {
-              const workspaces = path.join(root, "workspaces");
-              return entries(workspaces, "Directory").pipe(
-                Stream.flatMap((workspace) => {
-                  const expenses = path.join(workspaces, workspace.name, "expenses");
-                  return entries(expenses, "Directory").pipe(
-                    Stream.flatMap((expense) => {
-                      const attachments = path.join(expenses, expense.name, "attachments");
-                      return entries(attachments, "File").pipe(
-                        Stream.mapEffect(
-                          Effect.fn("AttachmentInventory.checkFile")(function* (entry) {
-                            const target = path.join(attachments, entry.name);
-                            const file = yield* statIfPresent(target);
-                            if (Option.isNone(file) || file.value.type !== "File")
-                              return Option.none();
-
-                            // Bun retains fractional mtime. Match the non-following stat to reject replacements.
-                            const stats = yield* statAttachment(target);
-                            if (
-                              Option.isNone(stats) ||
-                              !stats.value.isFile() ||
-                              file.value.dev !== BigInt(stats.value.dev) ||
-                              Option.getOrUndefined(file.value.ino) !== BigInt(stats.value.ino) ||
-                              !(stats.value.mtimeMs < cutoffMs)
-                            )
-                              return Option.none();
-                            return Option.some(
-                              BlobKey.make(
-                                `workspaces/${workspace.name}/expenses/${expense.name}/attachments/${entry.name}`,
-                              ),
-                            );
-                          }),
-                          { concurrency: 1 },
-                        ),
-                        Stream.filter(Option.isSome),
-                        Stream.map((key) => key.value),
-                      );
-                    }),
-                  );
-                }),
-              );
-            }),
-            Stream.mapError((error) =>
-              error._tag === "BlobUnavailable" ? error : unavailable(error),
-            ),
-          ),
+        olderThan: (cutoffMs) => streamLocalAttachments(rootPath, { fs, path, cutoffMs }),
       });
     }),
   ).pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]));
@@ -139,6 +159,68 @@ const GcsAttachmentPage = Schema.Struct({
   nextPageToken: Schema.optional(Schema.String),
 });
 
+const executeGcsList = Effect.fnUntraced(function* (
+  client: HttpClient.HttpClient,
+  tokens: GcsAccessToken["Service"],
+  request: HttpClientRequest.HttpClientRequest,
+) {
+  const token = yield* tokens.get;
+  const response = yield* client.execute(HttpClientRequest.bearerToken(request, token));
+  if (response.status !== 401) return response;
+  yield* Effect.ignore(response.arrayBuffer);
+  yield* tokens.invalidate(token);
+  const freshToken = yield* tokens.get;
+  return yield* client.execute(HttpClientRequest.bearerToken(request, freshToken));
+});
+
+const readGcsPage = Effect.fnUntraced(function* (
+  client: HttpClient.HttpClient,
+  tokens: GcsAccessToken["Service"],
+  url: string,
+  pageToken: string,
+) {
+  const params = UrlParams.fromInput({
+    prefix: "workspaces/",
+    matchGlob: "workspaces/*/expenses/*/attachments/*",
+    fields: "items(name,timeCreated),nextPageToken",
+    pageToken: pageToken === "" ? undefined : pageToken,
+  });
+  const request = HttpClientRequest.get(url).pipe(HttpClientRequest.setUrlParams(params));
+  const response = yield* executeGcsList(client, tokens, request);
+  if (response.status < 200 || response.status >= 300) {
+    yield* Effect.ignore(response.arrayBuffer);
+    return yield* unavailable({ operation: "attachment inventory", status: response.status });
+  }
+  return yield* response.json.pipe(Effect.flatMap(Schema.decodeUnknownEffect(GcsAttachmentPage)));
+});
+
+const streamGcsAttachments = (
+  client: HttpClient.HttpClient,
+  tokens: GcsAccessToken["Service"],
+  url: string,
+  cutoffMs: number,
+) =>
+  Stream.paginate(
+    "",
+    Effect.fn("AttachmentInventory.listPage")(
+      function* (pageToken: string) {
+        const page = yield* readGcsPage(client, tokens, url, pageToken);
+        const keys = Arr.flatMap(page.items ?? [], ({ name, timeCreated }) =>
+          attachmentKey.test(name) && Date.parse(timeCreated) < cutoffMs
+            ? [BlobKey.make(name)]
+            : [],
+        );
+        const next = page.nextPageToken ?? "";
+        if (next !== "" && next === pageToken) {
+          return yield* unavailable("GCS attachment inventory repeated a page token");
+        }
+        return [keys, Option.liftPredicate(Str.isNonEmpty)(next)] as const;
+      },
+      Effect.timeout("30 seconds"),
+      Effect.mapError(unavailable),
+    ),
+  );
+
 export const gcsAttachmentInventory = (bucket: string) =>
   Layer.effect(
     AttachmentInventory,
@@ -147,55 +229,7 @@ export const gcsAttachmentInventory = (bucket: string) =>
       const tokens = yield* GcsAccessToken;
       const url = `https://storage.googleapis.com/storage/v1/b/${encodeURIComponent(bucket)}/o`;
       return AttachmentInventory.of({
-        olderThan: (cutoffMs) =>
-          Stream.paginate(
-            "",
-            Effect.fn("AttachmentInventory.listPage")(
-              function* (pageToken: string) {
-                const params = UrlParams.fromInput({
-                  prefix: "workspaces/",
-                  matchGlob: "workspaces/*/expenses/*/attachments/*",
-                  fields: "items(name,timeCreated),nextPageToken",
-                  pageToken: pageToken === "" ? undefined : pageToken,
-                });
-                const request = HttpClientRequest.get(url).pipe(
-                  HttpClientRequest.setUrlParams(params),
-                );
-                const token = yield* tokens.get;
-                let response = yield* client.execute(HttpClientRequest.bearerToken(request, token));
-                if (response.status === 401) {
-                  yield* Effect.ignore(response.arrayBuffer);
-                  yield* tokens.invalidate(token);
-                  const freshToken = yield* tokens.get;
-                  response = yield* client.execute(
-                    HttpClientRequest.bearerToken(request, freshToken),
-                  );
-                }
-                if (response.status < 200 || response.status >= 300) {
-                  yield* Effect.ignore(response.arrayBuffer);
-                  return yield* unavailable({
-                    operation: "attachment inventory",
-                    status: response.status,
-                  });
-                }
-                const page = yield* response.json.pipe(
-                  Effect.flatMap(Schema.decodeUnknownEffect(GcsAttachmentPage)),
-                );
-                const keys = Arr.flatMap(page.items ?? [], ({ name, timeCreated }) =>
-                  attachmentKey.test(name) && Date.parse(timeCreated) < cutoffMs
-                    ? [BlobKey.make(name)]
-                    : [],
-                );
-                const next = page.nextPageToken ?? "";
-                if (next !== "" && next === pageToken) {
-                  return yield* unavailable("GCS attachment inventory repeated a page token");
-                }
-                return [keys, Option.liftPredicate(Str.isNonEmpty)(next)] as const;
-              },
-              Effect.timeout("30 seconds"),
-              Effect.mapError(unavailable),
-            ),
-          ),
+        olderThan: (cutoffMs) => streamGcsAttachments(client, tokens, url, cutoffMs),
       });
     }),
   );

@@ -1421,7 +1421,7 @@
         },
         {
           "path": "apps/server/src/config-contract.ts",
-          "sha256": "d4b6f2b0675eb731578437212768f49dc31c79d22de6246eff8a548d8be7e584"
+          "sha256": "5c598255b40e15ba3d4d52a9d2251cacafe70cb27a5b2d213c7ace884a3bf73f"
         },
         {
           "path": "apps/server/src/config.ts",
@@ -1445,7 +1445,7 @@
         },
         {
           "path": "apps/server/src/wiring/email.ts",
-          "sha256": "31cfc52b5510482ad9eed1854e006c4173872d02ffa6416a3bbd5040ea75baec"
+          "sha256": "0788c86a1d07a1cf7e458880990ca8ef15a57be45561928365ee3f627310f747"
         },
         {
           "path": "apps/server/src/wiring/blob.ts",
@@ -1453,11 +1453,11 @@
         },
         {
           "path": "apps/server/src/http/mobile/config.ts",
-          "sha256": "ae75ed9de9f0584bd2950433c28a82ef65c0810f45602d25fe6a8b5160771804"
+          "sha256": "4fa0600148d20ec67cd8fe1c8020e68d437e3d67204d9c056ca2e557c745c819"
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "f1aa51393fd2a7824382a4ea67be73d962d05d1dbb6dd5e34eebad07d15394a3"
+          "sha256": "451aecd1248a2d24484b53d75228fc1cb88c25ecfe8b1b80c6c71e5b65c2d5d9"
         },
         {
           "path": "infra/alchemy/src/deploy-preflight.ts",

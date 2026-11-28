@@ -135,85 +135,98 @@ export type LogValue =
 const ownValue = (value: Parameters<typeof Reflect.ownKeys>[0], key: string): unknown =>
   Object.getOwnPropertyDescriptor(value, key)?.value;
 
+type Inspectable = Parameters<typeof Reflect.ownKeys>[0];
+
+type Sanitize = (value: unknown) => LogValue;
+
+const sanitizeCause = (value: Cause.Cause<unknown>, sanitize: Sanitize): LogValue =>
+  Arr.map(Arr.take(value.reasons, MAX_FIELDS), (reason): LogValue => {
+    if (Cause.isFailReason(reason)) return { type: "Fail", error: sanitize(reason.error) };
+    if (Cause.isDieReason(reason)) return { type: "Die", defect: sanitize(reason.defect) };
+    return { type: "Interrupt" };
+  });
+
+const ownLogFields = (value: Inspectable) =>
+  new Set(
+    Arr.take(
+      Arr.filter(
+        Reflect.ownKeys(value),
+        (key) =>
+          Predicate.isString(key) &&
+          Object.getOwnPropertyDescriptor(value, key)?.enumerable === true,
+      ),
+      MAX_FIELDS,
+    ),
+  );
+
+const databaseErrorCode = (value: Error): string | undefined => {
+  const code = ownValue(value, "code");
+  return Predicate.isString(code) &&
+    sanitizeLogValuePattern.test(code) &&
+    Predicate.isString(ownValue(value, "severity"))
+    ? code
+    : undefined;
+};
+
+const sanitizeProperties = (value: Inspectable, sanitize: Sanitize): LogValue => {
+  const properties = ownLogFields(value);
+  const entries: Array<[string, LogValue]> = [];
+  if (value instanceof Error) {
+    const code = databaseErrorCode(value);
+    if (code !== undefined) return { type: "DatabaseError", code };
+    entries.push(["name", sanitize(value.name)]);
+    for (const field of ["message", "stack", "cause", "errors"]) {
+      if (Object.getOwnPropertyDescriptor(value, field) !== undefined) properties.add(field);
+    }
+  }
+  for (const key of properties) {
+    if (!Predicate.isString(key)) continue;
+    entries.push([
+      redactLogText(key),
+      sensitiveKey(key) ? REDACTED : sanitize(ownValue(value, key)),
+    ]);
+  }
+  return EffectRecord.fromEntries(entries);
+};
+
+const sanitizeObject = (value: Inspectable, sanitize: Sanitize): LogValue => {
+  if (Cause.isCause(value)) return sanitizeCause(value, sanitize);
+  // HTTP errors can carry the full request and include its raw path in the stack.
+  if (HttpServerError.isHttpServerError(value))
+    return { type: value._tag, reason: value.reason._tag };
+  // SQL failure messages and stacks can contain unlabeled bound values.
+  if (SqlError.isSqlError(value)) return { type: value._tag, reason: sanitize(value.reason) };
+  if (SqlError.isSqlErrorReason(value)) return { type: value._tag };
+  if (Arr.isArray(value)) {
+    return Array.from({ length: Math.min(value.length, MAX_FIELDS) }, (_, index) =>
+      sanitize(ownValue(value, String(index))),
+    );
+  }
+  if (value instanceof globalThis.URL)
+    return redactLogText(globalThis.URL.prototype.toString.call(value));
+  return sanitizeProperties(value, sanitize);
+};
+
+const sanitizeScalar = (value: unknown): LogValue => {
+  if (value === null || Predicate.isBoolean(value) || Predicate.isNumber(value)) return value;
+  if (Predicate.isString(value)) return redactLogText(value);
+  if (Predicate.isBigInt(value)) return value.toString();
+  if (Predicate.isSymbol(value)) return "[symbol]";
+  if (Predicate.isFunction(value)) return "[function]";
+  return "[undefined]";
+};
+
 const sanitizeValue = (value: unknown, ancestors = new WeakSet<object>(), depth = 0): LogValue => {
   const checked = Result.try({
     try: (): LogValue => {
-      if (value === null || Predicate.isBoolean(value) || Predicate.isNumber(value)) return value;
-      if (Predicate.isString(value)) return redactLogText(value);
-      if (Predicate.isBigInt(value)) return value.toString();
-      if (!Predicate.isObjectOrArray(value)) {
-        if (Predicate.isSymbol(value)) return "[symbol]";
-        if (Predicate.isFunction(value)) return "[function]";
-        return "[undefined]";
-      }
+      if (!Predicate.isObjectOrArray(value)) return sanitizeScalar(value);
       if (Redacted.isRedacted(value)) return REDACTED;
       if (depth >= MAX_DEPTH) return "[Maximum depth]";
       if (ancestors.has(value)) return "[Circular]";
 
       ancestors.add(value);
       const sanitized = Result.try({
-        try: (): LogValue => {
-          const sanitize = (item: unknown) => sanitizeValue(item, ancestors, depth + 1);
-          if (Cause.isCause(value)) {
-            return Arr.map(Arr.take(value.reasons, MAX_FIELDS), (reason) => {
-              if (Cause.isFailReason(reason))
-                return { type: "Fail", error: sanitize(reason.error) };
-              if (Cause.isDieReason(reason))
-                return { type: "Die", defect: sanitize(reason.defect) };
-              return { type: "Interrupt" };
-            });
-          }
-          // HTTP errors can carry the full request and include its raw path in the stack.
-          if (HttpServerError.isHttpServerError(value))
-            return { type: value._tag, reason: value.reason._tag };
-          // SQL failure messages and stacks can contain unlabeled bound values.
-          if (SqlError.isSqlError(value))
-            return { type: value._tag, reason: sanitize(value.reason) };
-          if (SqlError.isSqlErrorReason(value)) return { type: value._tag };
-          if (Arr.isArray(value)) {
-            return Array.from({ length: Math.min(value.length, MAX_FIELDS) }, (_, index) =>
-              sanitize(ownValue(value, String(index))),
-            );
-          }
-          if (value instanceof globalThis.URL)
-            return redactLogText(globalThis.URL.prototype.toString.call(value));
-
-          const properties = new Set(
-            Arr.take(
-              Arr.filter(
-                Reflect.ownKeys(value),
-                (key) =>
-                  Predicate.isString(key) &&
-                  Object.getOwnPropertyDescriptor(value, key)?.enumerable === true,
-              ),
-              MAX_FIELDS,
-            ),
-          );
-          const entries: Array<[string, LogValue]> = [];
-          if (value instanceof Error) {
-            const code = ownValue(value, "code");
-            if (
-              Predicate.isString(code) &&
-              sanitizeLogValuePattern.test(code) &&
-              Predicate.isString(ownValue(value, "severity"))
-            ) {
-              return { type: "DatabaseError", code };
-            }
-            entries.push(["name", sanitize(value.name)]);
-            for (const field of ["message", "stack", "cause", "errors"]) {
-              if (Object.getOwnPropertyDescriptor(value, field) !== undefined)
-                properties.add(field);
-            }
-          }
-          for (const key of properties) {
-            if (!Predicate.isString(key)) continue;
-            entries.push([
-              redactLogText(key),
-              sensitiveKey(key) ? REDACTED : sanitize(ownValue(value, key)),
-            ]);
-          }
-          return EffectRecord.fromEntries(entries);
-        },
+        try: () => sanitizeObject(value, (item) => sanitizeValue(item, ancestors, depth + 1)),
         catch: () => "UnserializableLogValue" as const,
       });
       ancestors.delete(value);
