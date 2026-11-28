@@ -4,15 +4,7 @@
  * documentDefaults, reminders, team, apiKeys, connectedApps, dangerZone, plus Mobile More hub.
  * Contract: src/app/page.ts.
  */
-import {
-  type ApiKeyId,
-  type ApiKeyView,
-  type BrandingView,
-  type ConnectedAppView,
-  READ_SCOPES,
-  ThemePresetId,
-  type ThemeSource,
-} from "@kvitbit/api-contract";
+import { type ApiKeyId, READ_SCOPES, ThemePresetId, type ThemeSource } from "@kvitbit/api-contract";
 import {
   BankAccountId,
   BankAccountInput,
@@ -20,13 +12,10 @@ import {
   type DocumentKind,
   ImageRef,
   type InvitationId,
-  type InvitationView,
   IsoDate,
   IssuingEntityPatch,
   type Locale,
-  type MemberView,
   type NumberingSeriesId,
-  type NumberingSeriesView,
   type PdfTemplate,
   type Role,
   UserId,
@@ -60,7 +49,14 @@ import { href } from "../../app/routing";
 import { sCopy } from "./copy";
 import { BankAccount, WorkspaceDetail } from "./models";
 
-import { canEditSettings, Message, type Model, type Route, scopePickerFromModel } from "./state";
+import {
+  canEditSettings,
+  Message,
+  type Model,
+  type Route,
+  type SettingsSection,
+  scopePickerFromModel,
+} from "./state";
 
 export { Message, Model, Route, SETTINGS_SECTIONS, scopePickerFromModel } from "./state";
 export { viewSettingsPage as view } from "./views";
@@ -664,178 +660,164 @@ const cmdCloseWorkspace = (workspaceId: WorkspaceId, confirmName: string) =>
 
 // --- Init ---------------------------------------------------------------------------------------
 
+const initialSettingsForms = (ctx: PageContext) =>
+  ({
+    entityForm: {
+      name: ctx.workspace?.name ?? "",
+      ico: "",
+      dic: "",
+      legalForm: "",
+      registerEntry: "",
+      street: "",
+      city: "",
+      postalCode: "",
+      country: "CZ",
+      email: "",
+      phone: "",
+      web: "",
+      slug: ctx.workspace?.slug ?? "",
+      lookingUpAres: false,
+      saving: false,
+    },
+    taxForm: {
+      nextRegime: ctx.workspace?.taxRegime ?? "vat_payer",
+      effectiveFrom: "2027-01-01",
+      confirmOpen: false,
+      saving: false,
+    },
+    bankForm: {
+      editingId: null,
+      name: "",
+      iban: "",
+      bic: "",
+      currency: CurrencyCode.make("CZK"),
+      isDefault: false,
+      saving: false,
+      removingId: null,
+      replacementId: "",
+    },
+    brandingForm: {
+      pdfTemplate: "classic",
+      accentColor: "#111111",
+      footerText: "",
+      themeChoice: "",
+      themeSeed: "",
+      previewLocale: ctx.locale,
+      saving: false,
+      uploading: null,
+      previewingPdf: false,
+    },
+    numberingForm: {
+      editingId: null,
+      kind: "invoice",
+      name: "",
+      pattern: "YYYY-NNNN",
+      nextNumber: "1",
+      isDefault: false,
+      saving: false,
+    },
+    defaultsForm: {
+      currency: CurrencyCode.make("CZK"),
+      language: "cs",
+      dueDays: "14",
+      paymentMethod: "bank_transfer",
+      paymentRounding: "whole_unit",
+      defaultNote: "",
+      paymentTaxDocumentAutoSend: true,
+      saving: false,
+    },
+    remindersForm: {
+      enabled: true,
+      proformas: false,
+      offsetsDays: [3, 10, 30],
+      newOffset: "",
+      paymentTaxDocumentAutoSend: true,
+      saving: false,
+    },
+    teamForm: {
+      inviteEmail: "",
+      inviteRole: "member",
+      inviting: false,
+      removingUserId: null,
+      confirmLeave: false,
+    },
+    apiKeysForm: {
+      creating: false,
+      name: "",
+      expiresOn: "",
+      accessMode: "read",
+      selectedScopes: [...READ_SCOPES],
+      saving: false,
+      createdSecret: null,
+      createdKeyName: null,
+      revokingId: null,
+    },
+    connectedAppsForm: {
+      revokingGrantId: null,
+    },
+    dangerForm: {
+      exporting: false,
+      transferToUserId: "",
+      confirmTransfer: false,
+      transferring: false,
+      closeConfirmName: "",
+      closing: false,
+    },
+    actionFailure: null,
+  }) satisfies Pick<
+    Model,
+    | "entityForm"
+    | "taxForm"
+    | "bankForm"
+    | "brandingForm"
+    | "numberingForm"
+    | "defaultsForm"
+    | "remindersForm"
+    | "teamForm"
+    | "apiKeysForm"
+    | "connectedAppsForm"
+    | "dangerForm"
+    | "actionFailure"
+  >;
+
+const workspaceDetailSections: ReadonlyArray<SettingsSection | undefined> = [
+  "issuingEntity",
+  "taxRegime",
+  "documentDefaults",
+  "reminders",
+  "branding",
+  "dangerZone",
+];
+
+const startSettingsLoad =
+  (commands: Array<PageCommand<Message>>, wsId: WorkspaceId | undefined) =>
+  (enabled: boolean, load: (id: WorkspaceId, seq: number) => PageCommand<Message>) => {
+    if (!enabled || wsId === undefined) return Remote.idle;
+    const pending = Remote.load(Remote.idle);
+    commands.push(load(wsId, Remote.seqOf(pending)));
+    return pending;
+  };
+
 export const init: {
   (ctx: PageContext): (route: Route) => PageReturn<Model, Message>;
   (route: Route, ctx: PageContext): PageReturn<Model, Message>;
 } = Fn.dual(2, (route: Route, ctx: PageContext): PageReturn<Model, Message> => {
   const wsId = workspaceIdOf(ctx);
+  const section = route._tag === "Settings" ? route.section : undefined;
   const commands: Array<PageCommand<Message>> = [];
-
-  let workspace: Remote.Remote<WorkspaceDetail> = Remote.idle;
-  let bankAccounts: Remote.Remote<ReadonlyArray<BankAccount>> = Remote.idle;
-  let branding: Remote.Remote<BrandingView> = Remote.idle;
-  let series: Remote.Remote<ReadonlyArray<NumberingSeriesView>> = Remote.idle;
-  let members: Remote.Remote<ReadonlyArray<MemberView>> = Remote.idle;
-  let invitations: Remote.Remote<ReadonlyArray<InvitationView>> = Remote.idle;
-  let apiKeys: Remote.Remote<ReadonlyArray<ApiKeyView>> = Remote.idle;
-  let connectedApps: Remote.Remote<ReadonlyArray<ConnectedAppView>> = Remote.idle;
-
-  if (route._tag === "Settings" && wsId !== undefined) {
-    const s = route.section;
-    if (
-      s === "issuingEntity" ||
-      s === "taxRegime" ||
-      s === "documentDefaults" ||
-      s === "reminders" ||
-      s === "branding" ||
-      s === "dangerZone"
-    ) {
-      workspace = Remote.load(workspace);
-      commands.push(cmdLoadWorkspace(wsId, Remote.seqOf(workspace)));
-    }
-    if (s === "bankAccounts") {
-      bankAccounts = Remote.load(bankAccounts);
-      commands.push(cmdLoadBankAccounts(wsId, Remote.seqOf(bankAccounts)));
-    }
-    if (s === "branding") {
-      branding = Remote.load(branding);
-      commands.push(cmdLoadBranding(wsId, Remote.seqOf(branding)));
-    }
-    if (s === "numbering") {
-      series = Remote.load(series);
-      commands.push(cmdLoadSeries(wsId, Remote.seqOf(series)));
-    }
-    if (s === "team" || s === "dangerZone") {
-      members = Remote.load(members);
-      commands.push(cmdLoadMembers(wsId, Remote.seqOf(members)));
-    }
-    if (s === "team") {
-      invitations = Remote.load(invitations);
-      commands.push(cmdLoadInvitations(wsId, Remote.seqOf(invitations)));
-    }
-    if (s === "apiKeys") {
-      apiKeys = Remote.load(apiKeys);
-      commands.push(cmdLoadApiKeys(wsId, Remote.seqOf(apiKeys)));
-    }
-    if (s === "connectedApps") {
-      connectedApps = Remote.load(connectedApps);
-      commands.push(cmdLoadConnectedApps(wsId, Remote.seqOf(connectedApps)));
-    }
-  }
-
+  const start = startSettingsLoad(commands, wsId);
   return {
     model: {
       route,
-      workspace,
-      bankAccounts,
-      branding,
-      series,
-      members,
-      invitations,
-      apiKeys,
-      connectedApps,
-      entityForm: {
-        name: ctx.workspace?.name ?? "",
-        ico: "",
-        dic: "",
-        legalForm: "",
-        registerEntry: "",
-        street: "",
-        city: "",
-        postalCode: "",
-        country: "CZ",
-        email: "",
-        phone: "",
-        web: "",
-        slug: ctx.workspace?.slug ?? "",
-        lookingUpAres: false,
-        saving: false,
-      },
-      taxForm: {
-        nextRegime: ctx.workspace?.taxRegime ?? "vat_payer",
-        effectiveFrom: "2027-01-01",
-        confirmOpen: false,
-        saving: false,
-      },
-      bankForm: {
-        editingId: null,
-        name: "",
-        iban: "",
-        bic: "",
-        currency: CurrencyCode.make("CZK"),
-        isDefault: false,
-        saving: false,
-        removingId: null,
-        replacementId: "",
-      },
-      brandingForm: {
-        pdfTemplate: "classic",
-        accentColor: "#111111",
-        footerText: "",
-        themeChoice: "",
-        themeSeed: "",
-        previewLocale: ctx.locale,
-        saving: false,
-        uploading: null,
-        previewingPdf: false,
-      },
-      numberingForm: {
-        editingId: null,
-        kind: "invoice",
-        name: "",
-        pattern: "YYYY-NNNN",
-        nextNumber: "1",
-        isDefault: false,
-        saving: false,
-      },
-      defaultsForm: {
-        currency: CurrencyCode.make("CZK"),
-        language: "cs",
-        dueDays: "14",
-        paymentMethod: "bank_transfer",
-        paymentRounding: "whole_unit",
-        defaultNote: "",
-        paymentTaxDocumentAutoSend: true,
-        saving: false,
-      },
-      remindersForm: {
-        enabled: true,
-        proformas: false,
-        offsetsDays: [3, 10, 30],
-        newOffset: "",
-        paymentTaxDocumentAutoSend: true,
-        saving: false,
-      },
-      teamForm: {
-        inviteEmail: "",
-        inviteRole: "member",
-        inviting: false,
-        removingUserId: null,
-        confirmLeave: false,
-      },
-      apiKeysForm: {
-        creating: false,
-        name: "",
-        expiresOn: "",
-        accessMode: "read",
-        selectedScopes: [...READ_SCOPES],
-        saving: false,
-        createdSecret: null,
-        createdKeyName: null,
-        revokingId: null,
-      },
-      connectedAppsForm: {
-        revokingGrantId: null,
-      },
-      dangerForm: {
-        exporting: false,
-        transferToUserId: "",
-        confirmTransfer: false,
-        transferring: false,
-        closeConfirmName: "",
-        closing: false,
-      },
-      actionFailure: null,
+      workspace: start(workspaceDetailSections.includes(section), cmdLoadWorkspace),
+      bankAccounts: start(section === "bankAccounts", cmdLoadBankAccounts),
+      branding: start(section === "branding", cmdLoadBranding),
+      series: start(section === "numbering", cmdLoadSeries),
+      members: start(section === "team" || section === "dangerZone", cmdLoadMembers),
+      invitations: start(section === "team", cmdLoadInvitations),
+      apiKeys: start(section === "apiKeys", cmdLoadApiKeys),
+      connectedApps: start(section === "connectedApps", cmdLoadConnectedApps),
+      ...initialSettingsForms(ctx),
     },
     commands,
   };
@@ -846,15 +828,10 @@ export const init: {
 const currentRevision = (model: Model): number =>
   Remote.dataOf(model.workspace)?.revision ?? Remote.dataOf(model.branding)?.revision ?? 1;
 
-export const update: {
-  (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
-  (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
-} = Fn.dual(3, (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> => {
-  const t = translator(ctx.locale);
-  const wsId = workspaceIdOf(ctx);
+type UpdateHandlers = MessageHandlers<Message, PageReturn<Model, Message>>;
 
-  return Message.match(message, {
-    // Loads
+const pageHandlers = (model: Model, ctx: PageContext) =>
+  ({
     GotWorkspace: ({ seq, data }) => {
       const next = Remote.succeed(model.workspace, seq, data);
       if (next._tag !== "Loaded" || next.seq !== seq)
@@ -923,8 +900,41 @@ export const update: {
     FailedConnectedApps: ({ seq, failure }) => ({
       model: { ...model, connectedApps: Remote.fail(model.connectedApps, seq, failure) },
     }),
+    FailedAction: ({ failure }) => ({
+      model: {
+        ...model,
+        entityForm: { ...model.entityForm, lookingUpAres: false, saving: false },
+        taxForm: { ...model.taxForm, saving: false },
+        bankForm: { ...model.bankForm, saving: false },
+        brandingForm: {
+          ...model.brandingForm,
+          saving: false,
+          uploading: null,
+          previewingPdf: false,
+        },
+        numberingForm: { ...model.numberingForm, saving: false },
+        defaultsForm: { ...model.defaultsForm, saving: false },
+        remindersForm: { ...model.remindersForm, saving: false },
+        teamForm: { ...model.teamForm, inviting: false },
+        apiKeysForm: { ...model.apiKeysForm, saving: false },
+        dangerForm: { ...model.dangerForm, exporting: false, transferring: false, closing: false },
+        actionFailure: failure,
+      },
+    }),
 
-    // Issuing Entity
+    ClickedRetry: () =>
+      model.route._tag === "Settings" || model.route._tag === "More"
+        ? init(model.route, ctx)
+        : { model },
+  }) satisfies Partial<UpdateHandlers>;
+
+const issuingEntityHandlers = (
+  model: Model,
+  ctx: PageContext,
+  t: ReturnType<typeof translator>,
+  wsId: WorkspaceId | undefined,
+) =>
+  ({
     ChangedEntityField: ({ field, value }) => ({
       model: { ...model, entityForm: { ...model.entityForm, [field]: value } },
     }),
@@ -1007,8 +1017,10 @@ export const update: {
       ),
       outMessage: Intent_.toast(t.t("common.toast.saved")),
     }),
+  }) satisfies Partial<UpdateHandlers>;
 
-    // Tax Regime
+const taxRegimeHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
+  ({
     ChangedTaxRegime: ({ regime }) => ({
       model: { ...model, taxForm: { ...model.taxForm, nextRegime: regime } },
     }),
@@ -1039,8 +1051,98 @@ export const update: {
         ],
       };
     },
+  }) satisfies Partial<UpdateHandlers>;
 
-    // Bank Accounts
+const bankAccountRemovalHandlers = (
+  model: Model,
+  t: ReturnType<typeof translator>,
+  wsId: WorkspaceId | undefined,
+) =>
+  ({
+    ClickedAskRemoveBank: ({ id }) => ({
+      model: { ...model, bankForm: { ...model.bankForm, removingId: id, replacementId: "" } },
+    }),
+    ChangedBankReplacement: ({ value }) => ({
+      model: { ...model, bankForm: { ...model.bankForm, replacementId: value } },
+    }),
+    ClickedCancelRemoveBank: () => ({
+      model: { ...model, bankForm: { ...model.bankForm, removingId: null, replacementId: "" } },
+    }),
+    ClickedConfirmRemoveBank: () => {
+      if (wsId === undefined || model.bankForm.removingId === null) return { model };
+      const replacement =
+        model.bankForm.replacementId !== ""
+          ? BankAccountId.make(model.bankForm.replacementId)
+          : undefined;
+      return {
+        model: { ...model, actionFailure: null },
+        commands: [cmdRemoveBankAccount(wsId, model.bankForm.removingId, replacement)],
+      };
+    },
+    RemovedBank: ({ id }) => {
+      const existing = Remote.dataOf(model.bankAccounts) ?? [];
+      return {
+        model: {
+          ...model,
+          bankAccounts: {
+            _tag: "Loaded",
+            seq: Remote.seqOf(model.bankAccounts) + 1,
+            data: Arr.filter(existing, (b) => b.id !== id),
+          },
+          bankForm: { ...model.bankForm, removingId: null, replacementId: "" },
+        },
+        outMessage: Intent_.toast(t.t("common.toast.deleted")),
+      };
+    },
+  }) satisfies Partial<UpdateHandlers>;
+
+const savedBankAccount = (
+  model: Model,
+  item: BankAccount,
+  t: ReturnType<typeof translator>,
+): PageReturn<Model, Message> => {
+  const existing = Remote.dataOf(model.bankAccounts) ?? [];
+  const exists = Arr.some(existing, (b) => b.id === item.id);
+  const next = exists
+    ? Arr.map(existing, (b) =>
+        b.id === item.id
+          ? item
+          : item.isDefault && b.currency === item.currency
+            ? { ...b, isDefault: false }
+            : b,
+      )
+    : [
+        ...(item.isDefault
+          ? Arr.map(existing, (b) =>
+              b.currency === item.currency ? { ...b, isDefault: false } : b,
+            )
+          : existing),
+        item,
+      ];
+  return {
+    model: {
+      ...model,
+      bankAccounts: { _tag: "Loaded", seq: Remote.seqOf(model.bankAccounts) + 1, data: next },
+      bankForm: {
+        ...model.bankForm,
+        editingId: null,
+        name: "",
+        iban: "",
+        bic: "",
+        isDefault: false,
+        saving: false,
+      },
+    },
+    outMessage: Intent_.toast(t.t("common.toast.saved")),
+  };
+};
+
+const bankAccountHandlers = (
+  model: Model,
+  t: ReturnType<typeof translator>,
+  wsId: WorkspaceId | undefined,
+) =>
+  ({
     ChangedBankField: ({ field, value }) => ({
       model: { ...model, bankForm: { ...model.bankForm, [field]: value } },
     }),
@@ -1100,42 +1202,7 @@ export const update: {
         ],
       };
     },
-    SavedBank: ({ item }) => {
-      const existing = Remote.dataOf(model.bankAccounts) ?? [];
-      const exists = Arr.some(existing, (b) => b.id === item.id);
-      const next = exists
-        ? Arr.map(existing, (b) =>
-            b.id === item.id
-              ? item
-              : item.isDefault && b.currency === item.currency
-                ? { ...b, isDefault: false }
-                : b,
-          )
-        : [
-            ...(item.isDefault
-              ? Arr.map(existing, (b) =>
-                  b.currency === item.currency ? { ...b, isDefault: false } : b,
-                )
-              : existing),
-            item,
-          ];
-      return {
-        model: {
-          ...model,
-          bankAccounts: { _tag: "Loaded", seq: Remote.seqOf(model.bankAccounts) + 1, data: next },
-          bankForm: {
-            ...model.bankForm,
-            editingId: null,
-            name: "",
-            iban: "",
-            bic: "",
-            isDefault: false,
-            saving: false,
-          },
-        },
-        outMessage: Intent_.toast(t.t("common.toast.saved")),
-      };
-    },
+    SavedBank: ({ item }) => savedBankAccount(model, item, t),
     ClickedMakeBankDefault: ({ id }) => {
       if (wsId === undefined) return { model };
       const found = Option.getOrUndefined(
@@ -1155,64 +1222,80 @@ export const update: {
         ],
       };
     },
-    ClickedAskRemoveBank: ({ id }) => ({
-      model: { ...model, bankForm: { ...model.bankForm, removingId: id, replacementId: "" } },
-    }),
-    ChangedBankReplacement: ({ value }) => ({
-      model: { ...model, bankForm: { ...model.bankForm, replacementId: value } },
-    }),
-    ClickedCancelRemoveBank: () => ({
-      model: { ...model, bankForm: { ...model.bankForm, removingId: null, replacementId: "" } },
-    }),
-    ClickedConfirmRemoveBank: () => {
-      if (wsId === undefined || model.bankForm.removingId === null) return { model };
-      const replacement =
-        model.bankForm.replacementId !== ""
-          ? BankAccountId.make(model.bankForm.replacementId)
-          : undefined;
-      return {
-        model: { ...model, actionFailure: null },
-        commands: [cmdRemoveBankAccount(wsId, model.bankForm.removingId, replacement)],
-      };
-    },
-    RemovedBank: ({ id }) => {
-      const existing = Remote.dataOf(model.bankAccounts) ?? [];
-      return {
-        model: {
-          ...model,
-          bankAccounts: {
-            _tag: "Loaded",
-            seq: Remote.seqOf(model.bankAccounts) + 1,
-            data: Arr.filter(existing, (b) => b.id !== id),
-          },
-          bankForm: { ...model.bankForm, removingId: null, replacementId: "" },
-        },
-        outMessage: Intent_.toast(t.t("common.toast.deleted")),
-      };
-    },
+    ...bankAccountRemovalHandlers(model, t, wsId),
+  }) satisfies Partial<UpdateHandlers>;
 
-    // Branding
-    SelectedPdfTemplate: ({ template }) => ({
-      model: { ...model, brandingForm: { ...model.brandingForm, pdfTemplate: template } },
-    }),
-    ChangedAccentColor: ({ value }) => ({
-      model: { ...model, brandingForm: { ...model.brandingForm, accentColor: value } },
-    }),
-    ChangedFooterText: ({ value }) => ({
-      model: { ...model, brandingForm: { ...model.brandingForm, footerText: value } },
-    }),
-    SelectedWorkspaceTheme: ({ choice }) => ({
-      model: { ...model, brandingForm: { ...model.brandingForm, themeChoice: choice } },
-    }),
-    ChangedWorkspaceThemeSeed: ({ value }) => ({
+const brandingAccentColor = (value: string): string => {
+  const color = Str.trim(value);
+  return Theme.isHex(color) ? color : "#111111";
+};
+
+const brandingSaveHandlers = (
+  model: Model,
+  ctx: PageContext,
+  t: ReturnType<typeof translator>,
+  wsId: WorkspaceId | undefined,
+) =>
+  ({
+    ClickedSaveBranding: () => {
+      if (wsId === undefined) return { model };
+      const f = model.brandingForm;
+      let theme: ThemeSource | null = null;
+      if (f.themeChoice === "seed") {
+        const hex = Str.toUpperCase(Str.trim(f.themeSeed));
+        if (Theme.isHex(hex)) theme = { _tag: "Seed", seed: hex };
+      } else if (Schema.is(ThemePresetId)(f.themeChoice)) {
+        theme = { _tag: "Preset", id: f.themeChoice };
+      }
+      return {
+        model: { ...model, brandingForm: { ...f, saving: true }, actionFailure: null },
+        commands: [
+          cmdUpdateBranding(wsId, currentRevision(model), {
+            pdfTemplate: f.pdfTemplate,
+            accentColor: brandingAccentColor(f.accentColor),
+            footerText: Str.trim(f.footerText) || null,
+            theme,
+          }),
+        ],
+      };
+    },
+    SavedBranding: ({ data }) => ({
       model: {
         ...model,
-        brandingForm: { ...model.brandingForm, themeChoice: "seed", themeSeed: value },
+        branding: { _tag: "Loaded", seq: Remote.seqOf(model.branding) + 1, data },
+        brandingForm: { ...model.brandingForm, saving: false },
       },
+      outMessage: Intent_.toast(t.t("common.toast.saved")),
     }),
-    SelectedPreviewLocale: ({ locale }) => ({
-      model: { ...model, brandingForm: { ...model.brandingForm, previewLocale: locale } },
+    ClickedPreviewPdf: () => {
+      if (wsId === undefined) return { model };
+      const f = model.brandingForm;
+      return {
+        model: { ...model, brandingForm: { ...f, previewingPdf: true }, actionFailure: null },
+        commands: [
+          cmdPreviewPdf(
+            wsId,
+            f.pdfTemplate,
+            brandingAccentColor(f.accentColor),
+            Str.trim(f.footerText) || null,
+            f.previewLocale,
+          ),
+        ],
+      };
+    },
+    FinishedPreviewPdf: () => ({
+      model: { ...model, brandingForm: { ...model.brandingForm, previewingPdf: false } },
+      outMessage: Intent_.toast(sCopy(ctx.locale, "branding.previewReady")),
     }),
+  }) satisfies Partial<UpdateHandlers>;
+
+const brandingImageHandlers = (
+  model: Model,
+  ctx: PageContext,
+  t: ReturnType<typeof translator>,
+  wsId: WorkspaceId | undefined,
+) =>
+  ({
     SelectedBrandingImage: ({ kind, file }) => {
       if (wsId === undefined) return { model };
       return {
@@ -1268,110 +1351,46 @@ export const update: {
         outMessage: Intent_.toast(t.t("common.toast.deleted")),
       };
     },
-    ClickedSaveBranding: () => {
-      if (wsId === undefined) return { model };
-      const f = model.brandingForm;
-      let theme: ThemeSource | null = null;
-      if (f.themeChoice === "seed") {
-        const hex = Str.toUpperCase(Str.trim(f.themeSeed));
-        if (Theme.isHex(hex)) theme = { _tag: "Seed", seed: hex };
-      } else if (Schema.is(ThemePresetId)(f.themeChoice)) {
-        theme = { _tag: "Preset", id: f.themeChoice };
-      }
-      const accent = Theme.isHex(Str.trim(f.accentColor)) ? Str.trim(f.accentColor) : "#111111";
-      return {
-        model: { ...model, brandingForm: { ...f, saving: true }, actionFailure: null },
-        commands: [
-          cmdUpdateBranding(wsId, currentRevision(model), {
-            pdfTemplate: f.pdfTemplate,
-            accentColor: accent,
-            footerText: Str.trim(f.footerText) || null,
-            theme,
-          }),
-        ],
-      };
-    },
-    SavedBranding: ({ data }) => ({
-      model: {
-        ...model,
-        branding: { _tag: "Loaded", seq: Remote.seqOf(model.branding) + 1, data },
-        brandingForm: { ...model.brandingForm, saving: false },
-      },
-      outMessage: Intent_.toast(t.t("common.toast.saved")),
-    }),
-    ClickedPreviewPdf: () => {
-      if (wsId === undefined) return { model };
-      const f = model.brandingForm;
-      return {
-        model: { ...model, brandingForm: { ...f, previewingPdf: true }, actionFailure: null },
-        commands: [
-          cmdPreviewPdf(
-            wsId,
-            f.pdfTemplate,
-            Theme.isHex(Str.trim(f.accentColor)) ? Str.trim(f.accentColor) : "#111111",
-            Str.trim(f.footerText) || null,
-            f.previewLocale,
-          ),
-        ],
-      };
-    },
-    FinishedPreviewPdf: () => ({
-      model: { ...model, brandingForm: { ...model.brandingForm, previewingPdf: false } },
-      outMessage: Intent_.toast(sCopy(ctx.locale, "branding.previewReady")),
-    }),
+  }) satisfies Partial<UpdateHandlers>;
 
-    // Numbering Series
-    ChangedSeriesKind: ({ kind }) => ({
-      model: { ...model, numberingForm: { ...model.numberingForm, kind } },
+const brandingHandlers = (
+  model: Model,
+  ctx: PageContext,
+  t: ReturnType<typeof translator>,
+  wsId: WorkspaceId | undefined,
+) =>
+  ({
+    SelectedPdfTemplate: ({ template }) => ({
+      model: { ...model, brandingForm: { ...model.brandingForm, pdfTemplate: template } },
     }),
-    ChangedSeriesField: ({ field, value }) => ({
-      model: { ...model, numberingForm: { ...model.numberingForm, [field]: value } },
+    ChangedAccentColor: ({ value }) => ({
+      model: { ...model, brandingForm: { ...model.brandingForm, accentColor: value } },
     }),
-    ClickedInsertToken: ({ token }) => ({
+    ChangedFooterText: ({ value }) => ({
+      model: { ...model, brandingForm: { ...model.brandingForm, footerText: value } },
+    }),
+    SelectedWorkspaceTheme: ({ choice }) => ({
+      model: { ...model, brandingForm: { ...model.brandingForm, themeChoice: choice } },
+    }),
+    ChangedWorkspaceThemeSeed: ({ value }) => ({
       model: {
         ...model,
-        numberingForm: {
-          ...model.numberingForm,
-          pattern: `${model.numberingForm.pattern}${token}`,
-        },
+        brandingForm: { ...model.brandingForm, themeChoice: "seed", themeSeed: value },
       },
     }),
-    ToggledSeriesDefault: ({ checked }) => ({
-      model: { ...model, numberingForm: { ...model.numberingForm, isDefault: checked } },
+    SelectedPreviewLocale: ({ locale }) => ({
+      model: { ...model, brandingForm: { ...model.brandingForm, previewLocale: locale } },
     }),
-    ClickedEditSeries: ({ id }) => {
-      const found = Option.getOrUndefined(
-        Arr.findFirst(Remote.dataOf(model.series) ?? [], (s) => s.id === id),
-      );
-      if (found === undefined) return { model };
-      return {
-        model: {
-          ...model,
-          numberingForm: {
-            ...model.numberingForm,
-            editingId: found.id,
-            kind: found.kind,
-            name: found.name,
-            pattern: found.pattern,
-            nextNumber: String(found.nextCounter),
-            isDefault: found.isDefault,
-          },
-        },
-      };
-    },
-    ClickedResetSeriesForm: () => ({
-      model: {
-        ...model,
-        numberingForm: {
-          ...model.numberingForm,
-          editingId: null,
-          name: "",
-          pattern: "YYYY-NNNN",
-          nextNumber: "1",
-          isDefault: false,
-        },
-      },
-    }),
+    ...brandingImageHandlers(model, ctx, t, wsId),
+    ...brandingSaveHandlers(model, ctx, t, wsId),
+  }) satisfies Partial<UpdateHandlers>;
+
+const saveNumberingSeriesHandlers = (
+  model: Model,
+  t: ReturnType<typeof translator>,
+  wsId: WorkspaceId | undefined,
+) =>
+  ({
     ClickedSaveSeries: () => {
       if (wsId === undefined) return { model };
       const f = model.numberingForm;
@@ -1444,8 +1463,70 @@ export const update: {
         ],
       };
     },
+  }) satisfies Partial<UpdateHandlers>;
 
-    // Document Defaults
+const numberingHandlers = (
+  model: Model,
+  t: ReturnType<typeof translator>,
+  wsId: WorkspaceId | undefined,
+) =>
+  ({
+    ChangedSeriesKind: ({ kind }) => ({
+      model: { ...model, numberingForm: { ...model.numberingForm, kind } },
+    }),
+    ChangedSeriesField: ({ field, value }) => ({
+      model: { ...model, numberingForm: { ...model.numberingForm, [field]: value } },
+    }),
+    ClickedInsertToken: ({ token }) => ({
+      model: {
+        ...model,
+        numberingForm: {
+          ...model.numberingForm,
+          pattern: `${model.numberingForm.pattern}${token}`,
+        },
+      },
+    }),
+    ToggledSeriesDefault: ({ checked }) => ({
+      model: { ...model, numberingForm: { ...model.numberingForm, isDefault: checked } },
+    }),
+    ClickedEditSeries: ({ id }) => {
+      const found = Option.getOrUndefined(
+        Arr.findFirst(Remote.dataOf(model.series) ?? [], (s) => s.id === id),
+      );
+      if (found === undefined) return { model };
+      return {
+        model: {
+          ...model,
+          numberingForm: {
+            ...model.numberingForm,
+            editingId: found.id,
+            kind: found.kind,
+            name: found.name,
+            pattern: found.pattern,
+            nextNumber: String(found.nextCounter),
+            isDefault: found.isDefault,
+          },
+        },
+      };
+    },
+    ClickedResetSeriesForm: () => ({
+      model: {
+        ...model,
+        numberingForm: {
+          ...model.numberingForm,
+          editingId: null,
+          name: "",
+          pattern: "YYYY-NNNN",
+          nextNumber: "1",
+          isDefault: false,
+        },
+      },
+    }),
+    ...saveNumberingSeriesHandlers(model, t, wsId),
+  }) satisfies Partial<UpdateHandlers>;
+
+const documentDefaultsHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
+  ({
     ChangedDefaultCurrency: ({ currency }) => ({
       model: {
         ...model,
@@ -1500,8 +1581,10 @@ export const update: {
         ],
       };
     },
+  }) satisfies Partial<UpdateHandlers>;
 
-    // Reminders
+const remindersHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
+  ({
     ToggledRemindersEnabled: ({ checked }) => ({
       model: { ...model, remindersForm: { ...model.remindersForm, enabled: checked } },
     }),
@@ -1560,68 +1643,10 @@ export const update: {
         ],
       };
     },
+  }) satisfies Partial<UpdateHandlers>;
 
-    // Team
-    ChangedInviteEmail: ({ value }) => ({
-      model: { ...model, teamForm: { ...model.teamForm, inviteEmail: value } },
-    }),
-    ChangedInviteRole: ({ role }) => ({
-      model: { ...model, teamForm: { ...model.teamForm, inviteRole: role } },
-    }),
-    ClickedSendInvite: () => {
-      if (wsId === undefined || !Str.includes("@")(model.teamForm.inviteEmail)) return { model };
-      return {
-        model: {
-          ...model,
-          teamForm: { ...model.teamForm, inviting: true },
-          actionFailure: null,
-        },
-        commands: [
-          cmdInviteMember(wsId, Str.trim(model.teamForm.inviteEmail), model.teamForm.inviteRole),
-        ],
-      };
-    },
-    SentInvite: ({ item }) => {
-      const existing = Remote.dataOf(model.invitations) ?? [];
-      return {
-        model: {
-          ...model,
-          invitations: {
-            _tag: "Loaded",
-            seq: Remote.seqOf(model.invitations) + 1,
-            data: [item, ...existing],
-          },
-          teamForm: { ...model.teamForm, inviting: false, inviteEmail: "" },
-        },
-        outMessage: Intent_.toast(t.t("settings.team.inviteSent", { email: item.email })),
-      };
-    },
-    ClickedResendInvite: ({ id }) => {
-      if (wsId === undefined) return { model };
-      return { model: { ...model, actionFailure: null }, commands: [cmdResendInvite(wsId, id)] };
-    },
-    ResentInvite: () => ({
-      model,
-      outMessage: Intent_.toast(sCopy(ctx.locale, "team.invitationResent")),
-    }),
-    ClickedRevokeInvite: ({ id }) => {
-      if (wsId === undefined) return { model };
-      return { model: { ...model, actionFailure: null }, commands: [cmdRevokeInvite(wsId, id)] };
-    },
-    RevokedInvite: ({ id }) => {
-      const existing = Remote.dataOf(model.invitations) ?? [];
-      return {
-        model: {
-          ...model,
-          invitations: {
-            _tag: "Loaded",
-            seq: Remote.seqOf(model.invitations) + 1,
-            data: Arr.filter(existing, (i) => i.id !== id),
-          },
-        },
-        outMessage: Intent_.toast(sCopy(ctx.locale, "team.invitationRevoked")),
-      };
-    },
+const teamMembershipHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId | undefined) =>
+  ({
     ChangedMemberRole: ({ userId, role }) => {
       if (wsId === undefined) return { model };
       return {
@@ -1692,8 +1717,80 @@ export const update: {
       model,
       outMessage: Intent_.reloadSession(),
     }),
+  }) satisfies Partial<UpdateHandlers>;
 
-    // API Keys + 10-area Granular Scope Matrix
+const teamHandlers = (
+  model: Model,
+  ctx: PageContext,
+  t: ReturnType<typeof translator>,
+  wsId: WorkspaceId | undefined,
+) =>
+  ({
+    ChangedInviteEmail: ({ value }) => ({
+      model: { ...model, teamForm: { ...model.teamForm, inviteEmail: value } },
+    }),
+    ChangedInviteRole: ({ role }) => ({
+      model: { ...model, teamForm: { ...model.teamForm, inviteRole: role } },
+    }),
+    ClickedSendInvite: () => {
+      if (wsId === undefined || !Str.includes("@")(model.teamForm.inviteEmail)) return { model };
+      return {
+        model: {
+          ...model,
+          teamForm: { ...model.teamForm, inviting: true },
+          actionFailure: null,
+        },
+        commands: [
+          cmdInviteMember(wsId, Str.trim(model.teamForm.inviteEmail), model.teamForm.inviteRole),
+        ],
+      };
+    },
+    SentInvite: ({ item }) => {
+      const existing = Remote.dataOf(model.invitations) ?? [];
+      return {
+        model: {
+          ...model,
+          invitations: {
+            _tag: "Loaded",
+            seq: Remote.seqOf(model.invitations) + 1,
+            data: [item, ...existing],
+          },
+          teamForm: { ...model.teamForm, inviting: false, inviteEmail: "" },
+        },
+        outMessage: Intent_.toast(t.t("settings.team.inviteSent", { email: item.email })),
+      };
+    },
+    ClickedResendInvite: ({ id }) => {
+      if (wsId === undefined) return { model };
+      return { model: { ...model, actionFailure: null }, commands: [cmdResendInvite(wsId, id)] };
+    },
+    ResentInvite: () => ({
+      model,
+      outMessage: Intent_.toast(sCopy(ctx.locale, "team.invitationResent")),
+    }),
+    ClickedRevokeInvite: ({ id }) => {
+      if (wsId === undefined) return { model };
+      return { model: { ...model, actionFailure: null }, commands: [cmdRevokeInvite(wsId, id)] };
+    },
+    RevokedInvite: ({ id }) => {
+      const existing = Remote.dataOf(model.invitations) ?? [];
+      return {
+        model: {
+          ...model,
+          invitations: {
+            _tag: "Loaded",
+            seq: Remote.seqOf(model.invitations) + 1,
+            data: Arr.filter(existing, (i) => i.id !== id),
+          },
+        },
+        outMessage: Intent_.toast(sCopy(ctx.locale, "team.invitationRevoked")),
+      };
+    },
+    ...teamMembershipHandlers(model, ctx, wsId),
+  }) satisfies Partial<UpdateHandlers>;
+
+const apiKeyHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId | undefined) =>
+  ({
     ClickedToggleCreateApiKey: () => ({
       model: {
         ...model,
@@ -1829,8 +1926,10 @@ export const update: {
         outMessage: Intent_.toast(sCopy(ctx.locale, "api.revoked")),
       };
     },
+  }) satisfies Partial<UpdateHandlers>;
 
-    // Connected Apps
+const connectedAppsHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId | undefined) =>
+  ({
     ClickedAskRevokeApp: ({ grantId }) => ({
       model: { ...model, connectedAppsForm: { revokingGrantId: grantId } },
     }),
@@ -1859,8 +1958,10 @@ export const update: {
         outMessage: Intent_.toast(sCopy(ctx.locale, "mcp.revoked")),
       };
     },
+  }) satisfies Partial<UpdateHandlers>;
 
-    // Danger Zone
+const dangerZoneHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId | undefined) =>
+  ({
     ClickedStartExport: () => {
       if (wsId === undefined) return { model };
       return {
@@ -1925,35 +2026,29 @@ export const update: {
         true,
       ),
     }),
+  }) satisfies Partial<UpdateHandlers>;
 
-    // Shared
-    FailedAction: ({ failure }) => ({
-      model: {
-        ...model,
-        entityForm: { ...model.entityForm, lookingUpAres: false, saving: false },
-        taxForm: { ...model.taxForm, saving: false },
-        bankForm: { ...model.bankForm, saving: false },
-        brandingForm: {
-          ...model.brandingForm,
-          saving: false,
-          uploading: null,
-          previewingPdf: false,
-        },
-        numberingForm: { ...model.numberingForm, saving: false },
-        defaultsForm: { ...model.defaultsForm, saving: false },
-        remindersForm: { ...model.remindersForm, saving: false },
-        teamForm: { ...model.teamForm, inviting: false },
-        apiKeysForm: { ...model.apiKeysForm, saving: false },
-        dangerForm: { ...model.dangerForm, exporting: false, transferring: false, closing: false },
-        actionFailure: failure,
-      },
-    }),
+export const update: {
+  (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
+  (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
+} = Fn.dual(3, (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> => {
+  const t = translator(ctx.locale);
+  const wsId = workspaceIdOf(ctx);
 
-    ClickedRetry: () =>
-      model.route._tag === "Settings" || model.route._tag === "More"
-        ? init(model.route, ctx)
-        : { model },
-  } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
+  return Message.match(message, {
+    ...pageHandlers(model, ctx),
+    ...issuingEntityHandlers(model, ctx, t, wsId),
+    ...taxRegimeHandlers(model, wsId),
+    ...bankAccountHandlers(model, t, wsId),
+    ...brandingHandlers(model, ctx, t, wsId),
+    ...numberingHandlers(model, t, wsId),
+    ...documentDefaultsHandlers(model, wsId),
+    ...remindersHandlers(model, wsId),
+    ...teamHandlers(model, ctx, t, wsId),
+    ...apiKeyHandlers(model, ctx, wsId),
+    ...connectedAppsHandlers(model, ctx, wsId),
+    ...dangerZoneHandlers(model, ctx, wsId),
+  } satisfies UpdateHandlers);
 });
 
 // --- Title & View -------------------------------------------------------------------------------
