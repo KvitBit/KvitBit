@@ -20,6 +20,7 @@ import {
   CoreStore,
   DocumentsModule,
   DocumentsRepo,
+  makeRequestOutcome,
   ShareLinksRepo,
   type StoreUnavailable,
 } from "@kvitbit/core";
@@ -53,7 +54,6 @@ import * as Fn from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
-import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -325,6 +325,60 @@ export const projectDocumentFromSql = Effect.fn("projectDocumentFromSql")(functi
   };
 });
 
+type DocumentTextFields = Omit<ResolvedDocumentFields, "amountDue">;
+
+const auditTextField = Schema.is(Schema.Literals(["variableSymbol", "orderNumber", "note"]));
+
+const documentTextAtRevision = (
+  fields: DocumentTextFields,
+  entries: ReadonlyArray<AuditEntry>,
+  revision: number,
+): DocumentTextFields => {
+  const result = { ...fields };
+  const laterEdits = Fn.pipe(
+    entries,
+    Arr.filter(
+      (entry) => entry.revision !== null && entry.revision > revision && entry.changes.length > 0,
+    ),
+    Arr.sort(Order.mapInput(Order.flip(Order.Number), (entry: AuditEntry) => entry.revision ?? 0)),
+  );
+  for (const entry of laterEdits) {
+    for (const change of entry.changes) {
+      if (auditTextField(change.path)) {
+        result[change.path] = Option.getOrNull(nullableAuditText(change.before));
+      }
+    }
+  }
+  return result;
+};
+
+const currentAmountDue = Effect.fnUntraced(function* (
+  workspaceId: WorkspaceId,
+  record: DocumentsModule.DocumentRecord,
+  documentsRepo: DocumentsRepo["Service"],
+) {
+  if (record.status === "draft") {
+    return record.kind === "invoice" || record.kind === "proforma"
+      ? record.totals.gross.amount
+      : ZERO;
+  }
+  const creditIds = Arr.map(
+    Arr.filter(record.links, (link) => link.relation === "corrected_by"),
+    (link) => link.id,
+  );
+  const creditNotes =
+    creditIds.length === 0 ? [] : yield* documentsRepo.getMany(workspaceId, creditIds);
+  return DocumentsModule.outstandingOf(record, creditNotes);
+});
+
+const historicalAmountDue = (view: DocumentView) =>
+  view.status === "cancelled" ||
+  view.settlement === "paid" ||
+  view.settlement === "overpaid" ||
+  view.settlement === "credited"
+    ? ZERO
+    : view.totals.gross.amount;
+
 /**
  * Resolves `variableSymbol`, `orderNumber`, `note`, and `amountDue` for `view` as of
  * `view.revision`. Propagates `StoreUnavailable` on failed credit or audit lookups so callers
@@ -339,68 +393,28 @@ export const resolveDocumentFieldsAtRevision = (params: {
 }): Effect.Effect<ResolvedDocumentFields, StoreUnavailable> =>
   Effect.gen(function* () {
     const { workspaceId, view, record, documentsRepo, coreStore } = params;
-    let variableSymbol: string | null = record.variableSymbol;
-    let orderNumber: string | null = record.orderNumber;
-    let note: string | null = record.note;
-
+    const { variableSymbol, orderNumber, note } = record;
+    const fields = { variableSymbol, orderNumber, note };
     if (record.revision === view.revision) {
-      if (record.status === "draft") {
-        const amountDue =
-          record.kind === "invoice" || record.kind === "proforma"
-            ? record.totals.gross.amount
-            : ZERO;
-        return { variableSymbol, orderNumber, note, amountDue };
-      }
-      const creditIds = Arr.map(
-        Arr.filter(record.links, (link) => link.relation === "corrected_by"),
-        (link) => link.id,
-      );
-      const creditNotes =
-        creditIds.length === 0 ? [] : yield* documentsRepo.getMany(workspaceId, creditIds);
-      const amountDue = DocumentsModule.outstandingOf(record, creditNotes);
-      return { variableSymbol, orderNumber, note, amountDue };
+      const amountDue = yield* currentAmountDue(workspaceId, record, documentsRepo);
+      return { ...fields, amountDue };
     }
-
-    if (coreStore !== undefined) {
-      const entries = yield* coreStore.audit.history(workspaceId, {
-        entity: "Document",
-        id: record.id,
-      });
-      const laterEdits = Fn.pipe(
-        entries,
-        Arr.filter(
-          (entry) =>
-            entry.revision !== null && entry.revision > view.revision && entry.changes.length > 0,
-        ),
-        Arr.sort(
-          Order.mapInput(Order.flip(Order.Number), (entry: AuditEntry) => entry.revision ?? 0),
-        ),
-      );
-      for (const entry of laterEdits) {
-        for (const change of entry.changes) {
-          if (change.path === "variableSymbol") {
-            variableSymbol = Option.getOrNull(nullableAuditText(change.before));
-          } else if (change.path === "orderNumber") {
-            orderNumber = Option.getOrNull(nullableAuditText(change.before));
-          } else if (change.path === "note") {
-            note = Option.getOrNull(nullableAuditText(change.before));
-          }
-        }
-      }
-    } else {
-      variableSymbol = resolveVariableSymbol(null, view.number);
-      orderNumber = null;
-      note = null;
+    if (coreStore === undefined) {
+      return {
+        variableSymbol: resolveVariableSymbol(null, view.number),
+        orderNumber: null,
+        note: null,
+        amountDue: historicalAmountDue(view),
+      };
     }
-
-    const amountDue =
-      view.status === "cancelled" ||
-      view.settlement === "paid" ||
-      view.settlement === "overpaid" ||
-      view.settlement === "credited"
-        ? ZERO
-        : view.totals.gross.amount;
-    return { variableSymbol, orderNumber, note, amountDue };
+    const entries = yield* coreStore.audit.history(workspaceId, {
+      entity: "Document",
+      id: record.id,
+    });
+    return {
+      ...documentTextAtRevision(fields, entries, view.revision),
+      amountDue: historicalAmountDue(view),
+    };
   });
 
 /** Enriches a `DocumentView` with the canonical `paymentQr` if not already populated. */
@@ -479,6 +493,11 @@ export const documentPdfCacheKey = (params: {
 
 const toDbUnavailable = () => Unavailable.make({ dependency: "database" });
 
+const getRequestOutcome = Effect.flatMap(
+  Effect.serviceOption(RequestOutcome),
+  Option.match({ onNone: () => makeRequestOutcome, onSome: Effect.succeed }),
+);
+
 const runKeyedProjection = <A extends object, E, R>(params: {
   readonly caller: Caller;
   readonly method: string;
@@ -503,29 +522,21 @@ const runKeyedProjection = <A extends object, E, R>(params: {
     return execute.pipe(Effect.flatMap((val) => project(val, false)));
   }
   return Effect.gen(function* () {
-    const existing = yield* Effect.serviceOption(RequestOutcome);
-    const localFlag = yield* Ref.make(false);
-    const outcome = Option.isSome(existing)
-      ? existing.value
-      : RequestOutcome.of({
-          markReplayed: Ref.set(localFlag, true),
-          replayed: Ref.get(localFlag),
-        });
-    const raw = yield* Option.isSome(existing)
-      ? execute
-      : Effect.provideService(execute, RequestOutcome, outcome);
+    const outcome = yield* getRequestOutcome;
+    const raw = yield* Effect.provideService(execute, RequestOutcome, outcome);
     const wasReplayed = yield* outcome.replayed;
+    if (wasReplayed && hasSqlRequestLog) return raw;
+
     const cacheKey =
-      caller._tag === "Member"
+      caller._tag === "Member" && !hasSqlRequestLog
         ? `${caller.workspaceId}:${method}:${requestKey}:${identityOf(raw)}`
         : undefined;
-    if (wasReplayed) {
-      if (hasSqlRequestLog) return raw;
-      const cached = cacheKey === undefined ? undefined : memoryReplays.get(cacheKey);
+    if (wasReplayed && cacheKey !== undefined) {
+      const cached = memoryReplays.get(cacheKey);
       if (cached !== undefined) return cached;
     }
     const projected = yield* project(raw, wasReplayed);
-    if (!hasSqlRequestLog && cacheKey !== undefined) {
+    if (cacheKey !== undefined) {
       memoryReplays.set(cacheKey, projected);
     }
     return projected;
@@ -584,6 +595,153 @@ const projectMemberDocumentView = (
     return enrichDocumentView(view, fields.variableSymbol, fields.amountDue);
   });
 
+type ProjectDocumentView = (
+  caller: Caller,
+  view: DocumentView,
+  wasReplayed?: boolean,
+) => Effect.Effect<DocumentView, Unavailable>;
+
+type CancelResult = Effect.Success<ReturnType<Documents["Service"]["cancel"]>>;
+
+const viewIdentity = (view: DocumentView) => `${view.id}:${view.revision}`;
+
+const cancelIdentity = ({ document, creditNote }: CancelResult) =>
+  `${viewIdentity(document)}:${creditNote === null ? "none" : viewIdentity(creditNote)}`;
+
+const projectCancellation = Effect.fn("Documents.projectCancellation")(function* (
+  projectView: ProjectDocumentView,
+  caller: Caller,
+  result: CancelResult,
+  wasReplayed: boolean,
+) {
+  const document = yield* projectView(caller, result.document, wasReplayed);
+  const creditNote =
+    result.creditNote === null ? null : yield* projectView(caller, result.creditNote, wasReplayed);
+  return { document, creditNote };
+});
+
+const projectKeyedDocumentWrites = (
+  baseDocuments: Documents["Service"],
+  projectView: ProjectDocumentView,
+  hasSqlRequestLog: boolean,
+): Pick<
+  Documents["Service"],
+  "createDraft" | "issue" | "cancel" | "correct" | "issueFinalInvoice"
+> => {
+  const memoryViewReplays = new Map<string, DocumentView>();
+  const memoryCancelReplays = new Map<string, CancelResult>();
+
+  const projectKeyedView = <E>(
+    caller: Caller,
+    method: string,
+    requestKey: string | undefined,
+    execute: Effect.Effect<DocumentView, E>,
+  ) =>
+    runKeyedProjection({
+      caller,
+      method,
+      requestKey,
+      hasSqlRequestLog,
+      memoryReplays: memoryViewReplays,
+      identityOf: viewIdentity,
+      execute,
+      project: (view, wasReplayed) => projectView(caller, view, wasReplayed),
+    });
+
+  return {
+    createDraft: Effect.fn("Documents.createDraft")((caller, input, opts) =>
+      projectKeyedView(
+        caller,
+        "createDraft",
+        opts?.requestKey,
+        baseDocuments.createDraft(caller, input, opts),
+      ),
+    ),
+    issue: Effect.fn("Documents.issue")((caller, from, opts) =>
+      projectKeyedView(caller, "issue", opts?.requestKey, baseDocuments.issue(caller, from, opts)),
+    ),
+    cancel: Effect.fn("Documents.cancel")((caller, id, input, opts) =>
+      runKeyedProjection({
+        caller,
+        method: "cancel",
+        requestKey: opts?.requestKey,
+        hasSqlRequestLog,
+        memoryReplays: memoryCancelReplays,
+        identityOf: cancelIdentity,
+        execute: baseDocuments.cancel(caller, id, input, opts),
+        project: (result, wasReplayed) =>
+          projectCancellation(projectView, caller, result, wasReplayed),
+      }),
+    ),
+    correct: Effect.fn("Documents.correct")((caller, id, input, opts) =>
+      projectKeyedView(
+        caller,
+        "correct",
+        opts?.requestKey,
+        baseDocuments.correct(caller, id, input, opts),
+      ),
+    ),
+    issueFinalInvoice: Effect.fn("Documents.issueFinalInvoice")((caller, proforma, input, opts) =>
+      projectKeyedView(
+        caller,
+        "issueFinalInvoice",
+        opts?.requestKey,
+        baseDocuments.issueFinalInvoice(caller, proforma, input, opts),
+      ),
+    ),
+  };
+};
+
+const projectDocumentOperations = (
+  baseDocuments: Documents["Service"],
+  projectView: ProjectDocumentView,
+): Pick<
+  Documents["Service"],
+  | "preview"
+  | "edit"
+  | "lock"
+  | "unlock"
+  | "previewFinalInvoice"
+  | "previewCorrection"
+  | "get"
+  | "pdf"
+> => ({
+  preview: Effect.fn("Documents.preview")((caller, input) =>
+    baseDocuments
+      .preview(caller, input)
+      .pipe(Effect.map((view) => enrichDocumentView(view, input.variableSymbol ?? null))),
+  ),
+  edit: Effect.fn("Documents.edit")((caller, id, patch, expectedRevision) =>
+    baseDocuments
+      .edit(caller, id, patch, expectedRevision)
+      .pipe(Effect.flatMap((v) => projectView(caller, v))),
+  ),
+  lock: Effect.fn("Documents.lock")((caller, id) =>
+    baseDocuments.lock(caller, id).pipe(Effect.flatMap((v) => projectView(caller, v))),
+  ),
+  unlock: Effect.fn("Documents.unlock")((caller, id, reason) =>
+    baseDocuments.unlock(caller, id, reason).pipe(Effect.flatMap((v) => projectView(caller, v))),
+  ),
+  previewFinalInvoice: Effect.fn("Documents.previewFinalInvoice")((caller, proforma, input) =>
+    baseDocuments
+      .previewFinalInvoice(caller, proforma, input)
+      .pipe(Effect.map((view) => enrichDocumentView(view, input?.patch?.variableSymbol ?? null))),
+  ),
+  previewCorrection: Effect.fn("Documents.previewCorrection")((caller, id, input) =>
+    baseDocuments
+      .previewCorrection(caller, id, input)
+      .pipe(Effect.map((view) => enrichDocumentView(view, null))),
+  ),
+  get: Effect.fn("Documents.get")((caller, id) =>
+    baseDocuments.get(caller, id).pipe(Effect.flatMap((view) => projectView(caller, view))),
+  ),
+  pdf: Effect.fn("Documents.pdf")((caller, id, opts) =>
+    baseDocuments
+      .pdf(caller, id, opts)
+      .pipe(Effect.provideService(ExplicitPdfTemplate, opts?.template !== undefined)),
+  ),
+});
+
 const ProjectedDocumentsLive: Layer.Layer<Documents, never, Documents | CoreStore | DocumentsRepo> =
   Layer.effect(
     Documents,
@@ -593,13 +751,7 @@ const ProjectedDocumentsLive: Layer.Layer<Documents, never, Documents | CoreStor
       const documentsRepo = yield* DocumentsRepo;
       const sqlClient = yield* Effect.serviceOption(SqlClient.SqlClient);
       const hasSqlRequestLog = Option.isSome(sqlClient);
-      const memoryViewReplays = new Map<string, DocumentView>();
-      const memoryCancelReplays = new Map<
-        string,
-        { readonly document: DocumentView; readonly creditNote: DocumentView | null }
-      >();
-
-      const projectView = (caller: Caller, view: DocumentView, wasReplayed = false) =>
+      const projectView: ProjectDocumentView = (caller, view, wasReplayed) =>
         projectMemberDocumentView(
           caller,
           view,
@@ -609,121 +761,10 @@ const ProjectedDocumentsLive: Layer.Layer<Documents, never, Documents | CoreStor
           wasReplayed,
         );
 
-      const viewIdentity = (v: DocumentView) => `${v.id}:${v.revision}`;
-      const cancelIdentity = (res: {
-        readonly document: DocumentView;
-        readonly creditNote: DocumentView | null;
-      }) =>
-        `${res.document.id}:${res.document.revision}:${res.creditNote === null ? "none" : `${res.creditNote.id}:${res.creditNote.revision}`}`;
-
       return Documents.of({
         ...baseDocuments,
-        preview: Effect.fn("Documents.preview")((caller, input) =>
-          baseDocuments
-            .preview(caller, input)
-            .pipe(Effect.map((view) => enrichDocumentView(view, input.variableSymbol ?? null))),
-        ),
-        createDraft: Effect.fn("Documents.createDraft")((caller, input, opts) =>
-          runKeyedProjection({
-            caller,
-            method: "createDraft",
-            requestKey: opts?.requestKey,
-            hasSqlRequestLog,
-            memoryReplays: memoryViewReplays,
-            identityOf: viewIdentity,
-            execute: baseDocuments.createDraft(caller, input, opts),
-            project: (view, wasReplayed) => projectView(caller, view, wasReplayed),
-          }),
-        ),
-        issue: Effect.fn("Documents.issue")((caller, from, opts) =>
-          runKeyedProjection({
-            caller,
-            method: "issue",
-            requestKey: opts?.requestKey,
-            hasSqlRequestLog,
-            memoryReplays: memoryViewReplays,
-            identityOf: viewIdentity,
-            execute: baseDocuments.issue(caller, from, opts),
-            project: (view, wasReplayed) => projectView(caller, view, wasReplayed),
-          }),
-        ),
-        edit: Effect.fn("Documents.edit")((caller, id, patch, expectedRevision) =>
-          baseDocuments
-            .edit(caller, id, patch, expectedRevision)
-            .pipe(Effect.flatMap((v) => projectView(caller, v))),
-        ),
-        lock: Effect.fn("Documents.lock")((caller, id) =>
-          baseDocuments.lock(caller, id).pipe(Effect.flatMap((v) => projectView(caller, v))),
-        ),
-        unlock: Effect.fn("Documents.unlock")((caller, id, reason) =>
-          baseDocuments
-            .unlock(caller, id, reason)
-            .pipe(Effect.flatMap((v) => projectView(caller, v))),
-        ),
-        cancel: Effect.fn("Documents.cancel")((caller, id, input, opts) =>
-          runKeyedProjection({
-            caller,
-            method: "cancel",
-            requestKey: opts?.requestKey,
-            hasSqlRequestLog,
-            memoryReplays: memoryCancelReplays,
-            identityOf: cancelIdentity,
-            execute: baseDocuments.cancel(caller, id, input, opts),
-            project: Effect.fn("Documents.projectCancellation")(function* (res, wasReplayed) {
-              const document = yield* projectView(caller, res.document, wasReplayed);
-              const creditNote =
-                res.creditNote === null
-                  ? null
-                  : yield* projectView(caller, res.creditNote, wasReplayed);
-              return { document, creditNote };
-            }),
-          }),
-        ),
-        correct: Effect.fn("Documents.correct")((caller, id, input, opts) =>
-          runKeyedProjection({
-            caller,
-            method: "correct",
-            requestKey: opts?.requestKey,
-            hasSqlRequestLog,
-            memoryReplays: memoryViewReplays,
-            identityOf: viewIdentity,
-            execute: baseDocuments.correct(caller, id, input, opts),
-            project: (view, wasReplayed) => projectView(caller, view, wasReplayed),
-          }),
-        ),
-        issueFinalInvoice: Effect.fn("Documents.issueFinalInvoice")(
-          (caller, proforma, input, opts) =>
-            runKeyedProjection({
-              caller,
-              method: "issueFinalInvoice",
-              requestKey: opts?.requestKey,
-              hasSqlRequestLog,
-              memoryReplays: memoryViewReplays,
-              identityOf: viewIdentity,
-              execute: baseDocuments.issueFinalInvoice(caller, proforma, input, opts),
-              project: (view, wasReplayed) => projectView(caller, view, wasReplayed),
-            }),
-        ),
-        previewFinalInvoice: Effect.fn("Documents.previewFinalInvoice")((caller, proforma, input) =>
-          baseDocuments
-            .previewFinalInvoice(caller, proforma, input)
-            .pipe(
-              Effect.map((view) => enrichDocumentView(view, input?.patch?.variableSymbol ?? null)),
-            ),
-        ),
-        previewCorrection: Effect.fn("Documents.previewCorrection")((caller, id, input) =>
-          baseDocuments
-            .previewCorrection(caller, id, input)
-            .pipe(Effect.map((view) => enrichDocumentView(view, null))),
-        ),
-        get: Effect.fn("Documents.get")((caller, id) =>
-          baseDocuments.get(caller, id).pipe(Effect.flatMap((v) => projectView(caller, v))),
-        ),
-        pdf: Effect.fn("Documents.pdf")((caller, id, opts) =>
-          baseDocuments
-            .pdf(caller, id, opts)
-            .pipe(Effect.provideService(ExplicitPdfTemplate, opts?.template !== undefined)),
-        ),
+        ...projectDocumentOperations(baseDocuments, projectView),
+        ...projectKeyedDocumentWrites(baseDocuments, projectView, hasSqlRequestLog),
       });
     }),
   );

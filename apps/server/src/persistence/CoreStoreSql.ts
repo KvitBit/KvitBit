@@ -136,11 +136,13 @@ const EncodedView = Schema.Struct({
 });
 const isEncodedView = Schema.is(EncodedView);
 
-const makeCoreStoreSql = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  /** The adapter primitives read `SqlClient` from context; they join the caller's transaction. */
-  const db = <A, E>(self: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+/** The adapter primitives read `SqlClient` from context to join the caller's transaction. */
+const withStoreSql =
+  (sql: SqlClient.SqlClient) =>
+  <A, E>(self: Effect.Effect<A, E, SqlClient.SqlClient>) =>
     unavailable(Effect.provideService(self, SqlClient.SqlClient, sql));
+
+const transactionOperations = (sql: SqlClient.SqlClient) => {
   const inTransaction = Effect.map(Effect.serviceOption(sql.transactionService), Option.isSome);
 
   const requireTransaction = (operation: string) =>
@@ -170,6 +172,85 @@ const makeCoreStoreSql = Effect.gen(function* () {
             ).pipe(Effect.retry({ while: isLockConflict, times: LOCK_RETRIES })),
     );
 
+  return { transaction, requireTransaction };
+};
+
+type RequestLog = CoreStoreShape["requestLog"];
+
+const claimLoggedRequest = (db: ReturnType<typeof withStoreSql>): RequestLog["claim"] =>
+  Effect.fn("claim")(function* (scope, key, now) {
+    const outcome = yield* db(claimRequest(adapterScope(scope), key, { now }));
+    const hook = yield* Effect.serviceOption(RequestClaimCheck);
+    if (
+      Option.isSome(hook) &&
+      scope._tag === "Workspace" &&
+      hook.value.workspaceId === scope.workspaceId &&
+      hook.value.requestKey === key
+    ) {
+      yield* hook.value.check(outcome._tag === "Existing");
+    }
+    if (outcome._tag === "Claimed") return outcome;
+    const createdAt = DateTime.makeUnsafe(outcome.entry.createdAt);
+    const entry: RequestLogEntry = {
+      scope,
+      key,
+      method: outcome.entry.method,
+      fingerprint: outcome.entry.payloadHash,
+      result: outcome.entry.result,
+      createdAt: DateTime.formatIso(createdAt),
+      expiresAt: DateTime.formatIso(DateTime.addDuration(createdAt, TTL_MS)),
+    };
+    return { _tag: "Existing" as const, entry };
+  });
+
+const enrichEncodedView = Effect.fn("enrichEncodedView")(function* (
+  sql: SqlClient.SqlClient,
+  workspaceId: WorkspaceId,
+  candidate: typeof EncodedView.Type,
+) {
+  const projected = yield* projectDocumentFromSql(sql, workspaceId, candidate.id, {
+    kind: candidate.kind,
+    status: candidate.status,
+    number: isString(candidate.number) ? candidate.number : null,
+    currency: candidate.totals.gross.currency,
+    issuer: candidate.issuer,
+    dueOn: isIsoDate(candidate.dates.dueOn) ? candidate.dates.dueOn : null,
+  });
+  return projected === undefined || projected.paymentQr === null
+    ? candidate
+    : { ...candidate, paymentQr: projected.paymentQr };
+});
+
+const completeLoggedRequest = (
+  sql: SqlClient.SqlClient,
+  db: ReturnType<typeof withStoreSql>,
+): RequestLog["complete"] =>
+  Effect.fn("complete")(function* (entry) {
+    let result: unknown = entry.result === undefined ? null : entry.result;
+    if (entry.scope._tag === "Workspace" && isRecord(result)) {
+      const wsId = entry.scope.workspaceId;
+      if (isEncodedView(result["document"])) {
+        result = {
+          ...result,
+          document: yield* enrichEncodedView(sql, wsId, result["document"]),
+        };
+      } else if (!isRecord(result["document"]) && isEncodedView(result)) {
+        result = yield* enrichEncodedView(sql, wsId, result);
+      }
+    }
+    yield* completeRequest(adapterScope(entry.scope), {
+      requestKey: entry.key,
+      method: entry.method,
+      payloadHash: entry.fingerprint,
+      result,
+    });
+  }, db);
+
+const makeCoreStoreSql = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const db = withStoreSql(sql);
+  const { transaction, requireTransaction } = transactionOperations(sql);
+
   const store: CoreStoreShape = {
     transaction,
     afterCommit: (effect) =>
@@ -196,68 +277,7 @@ const makeCoreStoreSql = Effect.gen(function* () {
         return db(tryReserveNumber(seriesId === null ? required : { ...required, seriesId }));
       },
     },
-    requestLog: {
-      claim: Effect.fn("claim")(function* (scope, key, now) {
-        const outcome = yield* db(claimRequest(adapterScope(scope), key, { now }));
-        const hook = yield* Effect.serviceOption(RequestClaimCheck);
-        if (
-          Option.isSome(hook) &&
-          scope._tag === "Workspace" &&
-          hook.value.workspaceId === scope.workspaceId &&
-          hook.value.requestKey === key
-        ) {
-          yield* hook.value.check(outcome._tag === "Existing");
-        }
-        if (outcome._tag === "Claimed") return outcome;
-        const createdAt = DateTime.makeUnsafe(outcome.entry.createdAt);
-        const entry: RequestLogEntry = {
-          scope,
-          key,
-          method: outcome.entry.method,
-          fingerprint: outcome.entry.payloadHash,
-          result: outcome.entry.result,
-          createdAt: DateTime.formatIso(createdAt),
-          expiresAt: DateTime.formatIso(DateTime.addDuration(createdAt, TTL_MS)),
-        };
-        return { _tag: "Existing" as const, entry };
-      }),
-      complete: Effect.fn("complete")(function* (entry) {
-        let result: unknown = entry.result === undefined ? null : entry.result;
-        if (entry.scope._tag === "Workspace" && isRecord(result)) {
-          const wsId = entry.scope.workspaceId;
-          const enrichEncodedView = Effect.fn("enrichEncodedView")(function* (
-            candidate: typeof EncodedView.Type,
-          ) {
-            const projected = yield* projectDocumentFromSql(sql, wsId, candidate.id, {
-              kind: candidate.kind,
-              status: candidate.status,
-              number: isString(candidate.number) ? candidate.number : null,
-              currency: candidate.totals.gross.currency,
-              issuer: candidate.issuer,
-              dueOn: isIsoDate(candidate.dates.dueOn) ? candidate.dates.dueOn : null,
-            });
-            return projected === undefined || projected.paymentQr === null
-              ? candidate
-              : { ...candidate, paymentQr: projected.paymentQr };
-          });
-
-          if (isEncodedView(result["document"])) {
-            result = {
-              ...result,
-              document: yield* enrichEncodedView(result["document"]),
-            };
-          } else if (!isRecord(result["document"]) && isEncodedView(result)) {
-            result = yield* enrichEncodedView(result);
-          }
-        }
-        yield* completeRequest(adapterScope(entry.scope), {
-          requestKey: entry.key,
-          method: entry.method,
-          payloadHash: entry.fingerprint,
-          result,
-        });
-      }, db),
-    },
+    requestLog: { claim: claimLoggedRequest(db), complete: completeLoggedRequest(sql, db) },
     audit: {
       append: (workspaceId, entry) =>
         Effect.andThen(

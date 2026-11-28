@@ -74,6 +74,206 @@ const decodeRole = decodeStored(Role);
 const decodeTheme = decodeBranding(ThemeSource);
 const decodeImageRef = decodeBranding(ImageRef);
 
+const writeWorkspaceChildren: NonNullable<TableSpec<WorkspaceRow>["writeChildren"]> = Effect.fn(
+  "WorkspacesRepo.writeWorkspaceChildren",
+)(function* (row: WorkspaceRow, mode: "insert" | "update") {
+  const sql = yield* SqlClient.SqlClient;
+  const ie = {
+    workspace_id: row.id,
+    legal_name: row.issuingEntity.name,
+    legal_form: row.issuingEntity.legalForm,
+    ico: row.issuingEntity.ico,
+    dic: row.issuingEntity.dic,
+    street: row.issuingEntity.address.street,
+    city: row.issuingEntity.address.city,
+    postal_code: row.issuingEntity.address.postalCode,
+    country: row.issuingEntity.address.country,
+    commercial_register: row.issuingEntity.registerEntry,
+    email: row.issuingEntity.email,
+    phone: row.issuingEntity.phone,
+    web: row.issuingEntity.web,
+  };
+  if (mode === "insert") {
+    yield* sql`insert into issuing_entities ${sql.insert(ie)}`;
+  } else {
+    const { workspace_id: _ws, ...patch } = ie;
+    yield* sql`
+          insert into issuing_entities ${sql.insert(ie)}
+          on conflict (workspace_id) do update set ${sql.update(patch)}
+        `;
+    yield* sql`delete from tax_regime_periods where workspace_id = ${row.id}`;
+  }
+  if (Arr.isReadonlyArrayNonEmpty(row.taxRegimes)) {
+    const regimeRows = Arr.map(row.taxRegimes, (p) => ({
+      workspace_id: row.id,
+      effective_from: p.effectiveFrom,
+      regime: p.regime,
+    }));
+    yield* sql`insert into tax_regime_periods ${sql.insert(regimeRows)}`;
+  }
+  if (mode === "update") {
+    const defaultIds = EffectRecord.values(row.bankAccountByCurrency);
+    yield* sql`
+          update bank_accounts set is_default = false
+          where workspace_id = ${row.id} and is_default = true
+        `;
+    if (defaultIds.length > 0) {
+      yield* sql`
+            update bank_accounts set is_default = true
+            where workspace_id = ${row.id} and id in ${sql.in(defaultIds)} and archived_at is null
+          `;
+    }
+  }
+});
+
+const encodeWorkspace: TableSpec<WorkspaceRow>["encode"] = (row) => ({
+  id: row.id,
+  slug: row.slug,
+  name: row.name,
+  default_currency: row.defaults.currency,
+  default_language: row.defaults.language,
+  default_due_days: row.defaults.dueDays,
+  default_note: row.defaults.defaultNote,
+  default_payment_method: row.defaults.paymentMethod,
+  payment_rounding: row.defaults.paymentRounding,
+  auto_send_payment_tax_document: row.defaults.paymentTaxDocumentAutoSend,
+  reminders_enabled: row.reminders.enabled,
+  reminders_for_proformas: row.reminders.proformas,
+  reminder_offsets_days: [...row.reminders.offsetsDays],
+  pdf_template: row.branding.pdfTemplate,
+  accent_color: row.branding.accentColor,
+  footer_text: row.branding.footerText,
+  theme_source: toJsonb(row.branding.theme),
+  logo: toJsonb(row.branding.logo),
+  stamp: toJsonb(row.branding.stamp),
+  closed_at: row.closed ? (row.closedAt ?? DateTime.formatIso(DateTime.nowUnsafe())) : null,
+  created_at: row.createdAt,
+});
+
+const decodeWorkspace = (
+  row: DbRow,
+  id: WorkspaceId,
+  ie: DbRow,
+  taxRegimes: WorkspaceRow["taxRegimes"],
+  bankAccountByCurrency: WorkspaceRow["bankAccountByCurrency"],
+): WorkspaceRow => {
+  const closedAt = decodeNullableString(row["closed_at"] ?? null);
+  const name = decodeString(row["name"]);
+  return {
+    id,
+    workspaceId: id,
+    revision: Number(row["revision"]),
+    slug: WorkspaceSlug.make(decodeString(row["slug"])),
+    name,
+    closed: closedAt !== null,
+    closedAt,
+    createdAt: decodeString(row["created_at"]),
+    issuingEntity: {
+      name: decodeString(ie["legal_name"] ?? name),
+      ico: decodeNullableString(ie["ico"] ?? null),
+      dic: decodeNullableString(ie["dic"] ?? null),
+      address: {
+        street: decodeString(ie["street"] ?? ""),
+        city: decodeString(ie["city"] ?? ""),
+        postalCode: decodeString(ie["postal_code"] ?? ""),
+        country: decodeString(ie["country"] ?? "CZ"),
+      },
+      legalForm: decodeNullableString(ie["legal_form"] ?? null),
+      registerEntry: decodeNullableString(ie["commercial_register"] ?? null),
+      email: decodeNullableString(ie["email"] ?? null),
+      phone: decodeNullableString(ie["phone"] ?? null),
+      web: decodeNullableString(ie["web"] ?? null),
+    },
+    taxRegimes,
+    defaults: {
+      currency: CurrencyCode.make(decodeString(row["default_currency"])),
+      language: decodeLocale(row["default_language"]),
+      dueDays: Number(row["default_due_days"]),
+      paymentMethod: decodePaymentMethod(row["default_payment_method"]),
+      defaultNote: decodeNullableString(row["default_note"] ?? null),
+      paymentRounding: decodePaymentRounding(row["payment_rounding"]),
+      paymentTaxDocumentAutoSend: Boolean(row["auto_send_payment_tax_document"]),
+    },
+    bankAccountByCurrency,
+    reminders: {
+      enabled: Boolean(row["reminders_enabled"]),
+      proformas: Boolean(row["reminders_for_proformas"]),
+      offsetsDays: asNumberArray(row["reminder_offsets_days"]),
+    },
+    branding: {
+      pdfTemplate: decodePdfTemplate(row["pdf_template"]),
+      accentColor: Hex.make(
+        decodeString(row["accent_color"] ?? WorkspacesModule.DEFAULT_BRANDING.accentColor),
+      ),
+      footerText: decodeNullableString(row["footer_text"] ?? null),
+      theme: row["theme_source"] === null ? null : decodeTheme(row["theme_source"]),
+      logo: row["logo"] === null ? null : decodeImageRef(row["logo"]),
+      stamp: row["stamp"] === null ? null : decodeImageRef(row["stamp"]),
+    },
+  };
+};
+
+const decodeWorkspaces: TableSpec<WorkspaceRow>["decode"] = Effect.fn(
+  "WorkspacesRepo.decodeWorkspaces",
+)(function* (rows: ReadonlyArray<DbRow>) {
+  const sql = yield* SqlClient.SqlClient;
+  const ids = Arr.map(rows, (r) => decodeString(r["id"]));
+  const [entities, regimes, defaults] = yield* Effect.all(
+    [
+      sql<DbRow>`
+          select workspace_id, legal_name, legal_form, ico, dic, street, city, postal_code,
+            country, commercial_register, email, phone, web
+          from issuing_entities
+          where workspace_id in ${sql.in(ids)}
+        `,
+      sql<DbRow>`
+          select workspace_id, ${sql.unsafe(col.date("effective_from"))}, regime
+          from tax_regime_periods
+          where workspace_id in ${sql.in(ids)}
+          order by effective_from asc
+        `,
+      sql<DbRow>`
+          select workspace_id, currency, id
+          from bank_accounts
+          where workspace_id in ${sql.in(ids)} and is_default = true and archived_at is null
+        `,
+    ],
+    { concurrency: 1 },
+  );
+
+  const entityByWs = new Map<string, DbRow>(
+    Arr.map(entities, (e) => [decodeString(e["workspace_id"]), e] as const),
+  );
+  const regimesByWs = new Map<string, Array<{ regime: TaxRegime; effectiveFrom: IsoDate }>>();
+  for (const r of regimes) {
+    const ws = decodeString(r["workspace_id"]);
+    const list = regimesByWs.get(ws) ?? [];
+    list.push({
+      regime: decodeTaxRegime(r["regime"]),
+      effectiveFrom: IsoDate.make(decodeString(r["effective_from"])),
+    });
+    regimesByWs.set(ws, list);
+  }
+  const bankByWs = new Map<string, Record<string, BankAccountId>>();
+  for (const b of defaults) {
+    const ws = decodeString(b["workspace_id"]);
+    const map = bankByWs.get(ws) ?? {};
+    map[CurrencyCode.make(decodeString(b["currency"]))] = BankAccountId.make(decodeString(b["id"]));
+    bankByWs.set(ws, map);
+  }
+
+  return Arr.map(rows, (row) => {
+    const id = decodeWorkspaceId(row["id"]);
+    return decodeWorkspace(
+      row,
+      id,
+      entityByWs.get(id) ?? {},
+      regimesByWs.get(id) ?? [],
+      bankByWs.get(id) ?? {},
+    );
+  });
+});
+
 const workspaceSpec: TableSpec<WorkspaceRow> = {
   table: "workspaces",
   collection: "workspaces",
@@ -106,189 +306,9 @@ const workspaceSpec: TableSpec<WorkspaceRow> = {
     ],
     ", ",
   ),
-  decode: Effect.fn("WorkspacesRepo.decodeWorkspaces")(function* (rows: ReadonlyArray<DbRow>) {
-    const sql = yield* SqlClient.SqlClient;
-    const ids = Arr.map(rows, (r) => decodeString(r["id"]));
-    const [entities, regimes, defaults] = yield* Effect.all(
-      [
-        sql<DbRow>`
-          select workspace_id, legal_name, legal_form, ico, dic, street, city, postal_code,
-            country, commercial_register, email, phone, web
-          from issuing_entities
-          where workspace_id in ${sql.in(ids)}
-        `,
-        sql<DbRow>`
-          select workspace_id, ${sql.unsafe(col.date("effective_from"))}, regime
-          from tax_regime_periods
-          where workspace_id in ${sql.in(ids)}
-          order by effective_from asc
-        `,
-        sql<DbRow>`
-          select workspace_id, currency, id
-          from bank_accounts
-          where workspace_id in ${sql.in(ids)} and is_default = true and archived_at is null
-        `,
-      ],
-      { concurrency: 1 },
-    );
-
-    const entityByWs = new Map<string, DbRow>(
-      Arr.map(entities, (e) => [decodeString(e["workspace_id"]), e] as const),
-    );
-    const regimesByWs = new Map<string, Array<{ regime: TaxRegime; effectiveFrom: IsoDate }>>();
-    for (const r of regimes) {
-      const ws = decodeString(r["workspace_id"]);
-      const list = regimesByWs.get(ws) ?? [];
-      list.push({
-        regime: decodeTaxRegime(r["regime"]),
-        effectiveFrom: IsoDate.make(decodeString(r["effective_from"])),
-      });
-      regimesByWs.set(ws, list);
-    }
-    const bankByWs = new Map<string, Record<string, BankAccountId>>();
-    for (const b of defaults) {
-      const ws = decodeString(b["workspace_id"]);
-      const map = bankByWs.get(ws) ?? {};
-      map[CurrencyCode.make(decodeString(b["currency"]))] = BankAccountId.make(
-        decodeString(b["id"]),
-      );
-      bankByWs.set(ws, map);
-    }
-
-    return Arr.map(rows, (row): WorkspaceRow => {
-      const id = decodeWorkspaceId(row["id"]);
-      const ie = entityByWs.get(id) ?? {};
-      const closedAt = decodeNullableString(row["closed_at"] ?? null);
-      const name = decodeString(row["name"]);
-      return {
-        id,
-        workspaceId: id,
-        revision: Number(row["revision"]),
-        slug: WorkspaceSlug.make(decodeString(row["slug"])),
-        name,
-        closed: closedAt !== null,
-        closedAt,
-        createdAt: decodeString(row["created_at"]),
-        issuingEntity: {
-          name: decodeString(ie["legal_name"] ?? name),
-          ico: decodeNullableString(ie["ico"] ?? null),
-          dic: decodeNullableString(ie["dic"] ?? null),
-          address: {
-            street: decodeString(ie["street"] ?? ""),
-            city: decodeString(ie["city"] ?? ""),
-            postalCode: decodeString(ie["postal_code"] ?? ""),
-            country: decodeString(ie["country"] ?? "CZ"),
-          },
-          legalForm: decodeNullableString(ie["legal_form"] ?? null),
-          registerEntry: decodeNullableString(ie["commercial_register"] ?? null),
-          email: decodeNullableString(ie["email"] ?? null),
-          phone: decodeNullableString(ie["phone"] ?? null),
-          web: decodeNullableString(ie["web"] ?? null),
-        },
-        taxRegimes: regimesByWs.get(id) ?? [],
-        defaults: {
-          currency: CurrencyCode.make(decodeString(row["default_currency"])),
-          language: decodeLocale(row["default_language"]),
-          dueDays: Number(row["default_due_days"]),
-          paymentMethod: decodePaymentMethod(row["default_payment_method"]),
-          defaultNote: decodeNullableString(row["default_note"] ?? null),
-          paymentRounding: decodePaymentRounding(row["payment_rounding"]),
-          paymentTaxDocumentAutoSend: Boolean(row["auto_send_payment_tax_document"]),
-        },
-        bankAccountByCurrency: bankByWs.get(id) ?? {},
-        reminders: {
-          enabled: Boolean(row["reminders_enabled"]),
-          proformas: Boolean(row["reminders_for_proformas"]),
-          offsetsDays: asNumberArray(row["reminder_offsets_days"]),
-        },
-        branding: {
-          pdfTemplate: decodePdfTemplate(row["pdf_template"]),
-          accentColor: Hex.make(
-            decodeString(row["accent_color"] ?? WorkspacesModule.DEFAULT_BRANDING.accentColor),
-          ),
-          footerText: decodeNullableString(row["footer_text"] ?? null),
-          theme: row["theme_source"] === null ? null : decodeTheme(row["theme_source"]),
-          logo: row["logo"] === null ? null : decodeImageRef(row["logo"]),
-          stamp: row["stamp"] === null ? null : decodeImageRef(row["stamp"]),
-        },
-      };
-    });
-  }),
-  encode: (row) => ({
-    id: row.id,
-    slug: row.slug,
-    name: row.name,
-    default_currency: row.defaults.currency,
-    default_language: row.defaults.language,
-    default_due_days: row.defaults.dueDays,
-    default_note: row.defaults.defaultNote,
-    default_payment_method: row.defaults.paymentMethod,
-    payment_rounding: row.defaults.paymentRounding,
-    auto_send_payment_tax_document: row.defaults.paymentTaxDocumentAutoSend,
-    reminders_enabled: row.reminders.enabled,
-    reminders_for_proformas: row.reminders.proformas,
-    reminder_offsets_days: [...row.reminders.offsetsDays],
-    pdf_template: row.branding.pdfTemplate,
-    accent_color: row.branding.accentColor,
-    footer_text: row.branding.footerText,
-    theme_source: toJsonb(row.branding.theme),
-    logo: toJsonb(row.branding.logo),
-    stamp: toJsonb(row.branding.stamp),
-    closed_at: row.closed ? (row.closedAt ?? DateTime.formatIso(DateTime.nowUnsafe())) : null,
-    created_at: row.createdAt,
-  }),
-  writeChildren: Effect.fn("WorkspacesRepo.writeWorkspaceChildren")(function* (
-    row: WorkspaceRow,
-    mode: "insert" | "update",
-  ) {
-    const sql = yield* SqlClient.SqlClient;
-    const ie = {
-      workspace_id: row.id,
-      legal_name: row.issuingEntity.name,
-      legal_form: row.issuingEntity.legalForm,
-      ico: row.issuingEntity.ico,
-      dic: row.issuingEntity.dic,
-      street: row.issuingEntity.address.street,
-      city: row.issuingEntity.address.city,
-      postal_code: row.issuingEntity.address.postalCode,
-      country: row.issuingEntity.address.country,
-      commercial_register: row.issuingEntity.registerEntry,
-      email: row.issuingEntity.email,
-      phone: row.issuingEntity.phone,
-      web: row.issuingEntity.web,
-    };
-    if (mode === "insert") {
-      yield* sql`insert into issuing_entities ${sql.insert(ie)}`;
-    } else {
-      const { workspace_id: _ws, ...patch } = ie;
-      yield* sql`
-          insert into issuing_entities ${sql.insert(ie)}
-          on conflict (workspace_id) do update set ${sql.update(patch)}
-        `;
-      yield* sql`delete from tax_regime_periods where workspace_id = ${row.id}`;
-    }
-    if (Arr.isReadonlyArrayNonEmpty(row.taxRegimes)) {
-      const regimeRows = Arr.map(row.taxRegimes, (p) => ({
-        workspace_id: row.id,
-        effective_from: p.effectiveFrom,
-        regime: p.regime,
-      }));
-      yield* sql`insert into tax_regime_periods ${sql.insert(regimeRows)}`;
-    }
-    if (mode === "update") {
-      const defaultIds = EffectRecord.values(row.bankAccountByCurrency);
-      yield* sql`
-          update bank_accounts set is_default = false
-          where workspace_id = ${row.id} and is_default = true
-        `;
-      if (defaultIds.length > 0) {
-        yield* sql`
-            update bank_accounts set is_default = true
-            where workspace_id = ${row.id} and id in ${sql.in(defaultIds)} and archived_at is null
-          `;
-      }
-    }
-  }),
+  decode: decodeWorkspaces,
+  encode: encodeWorkspace,
+  writeChildren: writeWorkspaceChildren,
 };
 
 const invitationSpec: TableSpec<InvitationRow> = {
@@ -445,6 +465,204 @@ const decodeSlugAlias = (row: DbRow): SlugAliasRow => {
   };
 };
 
+const missedMemberCas = (
+  sql: SqlClient.SqlClient,
+  workspaceId: WorkspaceId,
+  userId: UserId,
+  id: string,
+) =>
+  Effect.flatMap(
+    unavailable(
+      sql<{ revision: number }>`
+              select revision from memberships
+              where workspace_id = ${workspaceId} and user_id = ${userId}
+            `,
+    ),
+    (rows): Effect.Effect<never, NotFound | Conflict> =>
+      rows[0] !== undefined
+        ? Effect.fail(
+            Conflict.make({
+              reason: "revision_changed",
+              currentRevision: Number(rows[0].revision),
+            }),
+          )
+        : Effect.fail(NotFound.make({ entity: "Member", id })),
+  );
+
+const membershipOperations = (
+  sql: SqlClient.SqlClient,
+): Pick<
+  WorkspacesRepo["Service"],
+  | "findMembership"
+  | "findMembershipRecord"
+  | "listMembers"
+  | "listMembershipsOfUser"
+  | "insertMembership"
+  | "updateMembership"
+  | "removeMembership"
+> => {
+  const memberWriteErrors = writeErrors("memberships", (c) =>
+    c === "memberships_pkey" ? MEMBERSHIP_USER_UNIQUE : c,
+  );
+
+  return {
+    findMembership: Effect.fn("WorkspacesRepo.findMembership")((workspaceId, userId) =>
+      Effect.map(
+        unavailable(
+          sql<DbRow>`
+                select ${sql.unsafe(MEMBERSHIP_SELECT)} from memberships
+                where workspace_id = ${workspaceId} and user_id = ${userId} and removed_at is null
+              `,
+        ),
+        (rows) => (rows[0] === undefined ? Option.none() : Option.some(decodeMembership(rows[0]))),
+      ),
+    ),
+    findMembershipRecord: Effect.fn("WorkspacesRepo.findMembershipRecord")((workspaceId, userId) =>
+      Effect.map(
+        unavailable(
+          sql<DbRow>`
+                select ${sql.unsafe(MEMBERSHIP_SELECT)} from memberships
+                where workspace_id = ${workspaceId} and user_id = ${userId}
+              `,
+        ),
+        (rows) => (rows[0] === undefined ? Option.none() : Option.some(decodeMembership(rows[0]))),
+      ),
+    ),
+    listMembers: Effect.fn("WorkspacesRepo.listMembers")((workspaceId) =>
+      Effect.map(
+        unavailable(
+          sql<DbRow>`
+                select ${sql.unsafe(MEMBERSHIP_SELECT)} from memberships
+                where workspace_id = ${workspaceId} and removed_at is null
+                order by joined_at asc, user_id asc
+              `,
+        ),
+        (rows) => Arr.map(rows, decodeMembership),
+      ),
+    ),
+    listMembershipsOfUser: Effect.fn("WorkspacesRepo.listMembershipsOfUser")((userId) =>
+      Effect.map(
+        unavailable(
+          sql<DbRow>`
+                select ${sql.unsafe(MEMBERSHIP_SELECT)} from memberships
+                where user_id = ${userId} and removed_at is null
+                order by joined_at asc, workspace_id asc
+              `,
+        ),
+        (rows) => Arr.map(rows, decodeMembership),
+      ),
+    ),
+    insertMembership: Effect.fn("WorkspacesRepo.insertMembership")((row) =>
+      sql
+        .withTransaction(
+          sql`insert into memberships ${sql.insert({
+            workspace_id: row.workspaceId,
+            user_id: row.userId,
+            role: row.role,
+            joined_at: row.joinedAt,
+            removed_at: row.removedAt,
+            revision: 1,
+          })}`,
+        )
+        .pipe(
+          memberWriteErrors,
+          remapPrimary(MEMBERSHIP_USER_UNIQUE),
+          Effect.as({ ...row, revision: 1 }),
+        ),
+    ),
+    updateMembership: Effect.fn("WorkspacesRepo.updateMembership")(
+      function* (next, expectedRevision) {
+        const rows = yield* sql
+          .withTransaction(
+            sql<{ user_id: string }>`
+                  update memberships
+                  set role = ${next.role}, joined_at = ${next.joinedAt},
+                      removed_at = ${next.removedAt}, revision = ${expectedRevision + 1}
+                  where workspace_id = ${next.workspaceId} and user_id = ${next.userId}
+                    and revision = ${expectedRevision}
+                  returning user_id
+                `,
+          )
+          .pipe(memberWriteErrors, remapPrimary(MEMBERSHIP_USER_UNIQUE));
+        if (rows.length === 0) {
+          return yield* missedMemberCas(sql, next.workspaceId, next.userId, next.id);
+        }
+        return { ...next, revision: expectedRevision + 1 };
+      },
+    ),
+    removeMembership: Effect.fn("WorkspacesRepo.removeMembership")(function* (row, removedAt) {
+      const rows = yield* unavailable(
+        sql<{ user_id: string }>`
+                update memberships
+                set removed_at = ${removedAt}, revision = ${row.revision + 1}
+                where workspace_id = ${row.workspaceId} and user_id = ${row.userId}
+                  and revision = ${row.revision}
+                returning user_id
+              `,
+      );
+      if (rows.length === 0) {
+        return yield* missedMemberCas(sql, row.workspaceId, row.userId, row.id);
+      }
+    }),
+  };
+};
+
+const slugAliasOperations = (
+  sql: SqlClient.SqlClient,
+): Pick<WorkspacesRepo["Service"], "findSlugAlias" | "removeSlugAlias" | "insertSlugAlias"> => {
+  const aliasWriteErrors = writeErrors("workspace_slug_aliases", (c) =>
+    c === "workspace_slug_aliases_pkey" ? SLUG_ALIAS_UNIQUE : c,
+  );
+  return {
+    findSlugAlias: Effect.fn("WorkspacesRepo.findSlugAlias")((slug) =>
+      Effect.map(
+        unavailable(
+          sql<DbRow>`
+                select slug, workspace_id, ${sql.unsafe(col.instant("expires_at"))}
+                from workspace_slug_aliases
+                where slug = ${slug}
+              `,
+        ),
+        (rows) => (rows[0] === undefined ? Option.none() : Option.some(decodeSlugAlias(rows[0]))),
+      ),
+    ),
+    removeSlugAlias: Effect.fn("WorkspacesRepo.removeSlugAlias")(function* (row) {
+      const deleted = yield* unavailable(
+        sql<{ slug: string }>`
+                delete from workspace_slug_aliases
+                where workspace_id = ${row.workspaceId} and slug = ${row.slug}
+                returning slug
+              `,
+      );
+      if (deleted.length === 0) {
+        return yield* NotFound.make({ entity: "Workspace", id: row.id });
+      }
+    }),
+    insertSlugAlias: Effect.fn("WorkspacesRepo.insertSlugAlias")((row) =>
+      sql
+        .withTransaction(
+          sql`insert into workspace_slug_aliases ${sql.insert({
+            slug: row.slug,
+            workspace_id: row.workspaceId,
+            expires_at: row.expiresAt,
+          })}`,
+        )
+        .pipe(
+          aliasWriteErrors,
+          remapPrimary(SLUG_ALIAS_UNIQUE),
+          Effect.as({ ...row, revision: 1 }),
+        ),
+    ),
+  };
+};
+
+const remapPrimary = (target: string) =>
+  Effect.mapError((err: StoreUnavailable | UniqueViolation) =>
+    err._tag === "UniqueViolation" && err.constraint === "primary"
+      ? UniqueViolation.make({ collection: err.collection, constraint: target })
+      : err,
+  );
+
 export const WorkspacesRepoSql: Layer.Layer<WorkspacesRepo, never, SqlClient.SqlClient> =
   Layer.effect(
     WorkspacesRepo,
@@ -453,39 +671,6 @@ export const WorkspacesRepoSql: Layer.Layer<WorkspacesRepo, never, SqlClient.Sql
       const workspaces = makeTable(sql, workspaceSpec);
       const invitations = makeTable(sql, invitationSpec);
       const bankAccounts = makeTable(sql, bankAccountSpec);
-
-      const aliasWriteErrors = writeErrors("workspace_slug_aliases", (c) =>
-        c === "workspace_slug_aliases_pkey" ? SLUG_ALIAS_UNIQUE : c,
-      );
-      const memberWriteErrors = writeErrors("memberships", (c) =>
-        c === "memberships_pkey" ? MEMBERSHIP_USER_UNIQUE : c,
-      );
-
-      const remapPrimary = (target: string) =>
-        Effect.mapError((err: StoreUnavailable | UniqueViolation) =>
-          err._tag === "UniqueViolation" && err.constraint === "primary"
-            ? UniqueViolation.make({ collection: err.collection, constraint: target })
-            : err,
-        );
-
-      const missedMemberCas = (workspaceId: WorkspaceId, userId: UserId, id: string) =>
-        Effect.flatMap(
-          unavailable(
-            sql<{ revision: number }>`
-              select revision from memberships
-              where workspace_id = ${workspaceId} and user_id = ${userId}
-            `,
-          ),
-          (rows): Effect.Effect<never, NotFound | Conflict> =>
-            rows[0] !== undefined
-              ? Effect.fail(
-                  Conflict.make({
-                    reason: "revision_changed",
-                    currentRevision: Number(rows[0].revision),
-                  }),
-                )
-              : Effect.fail(NotFound.make({ entity: "Member", id })),
-        );
 
       return WorkspacesRepo.of({
         getWorkspace: Effect.fn("WorkspacesRepo.getWorkspace")((id) => workspaces.get(id, id)),
@@ -499,148 +684,9 @@ export const WorkspacesRepoSql: Layer.Layer<WorkspacesRepo, never, SqlClient.Sql
           workspaces.firstGlobal(sql`slug = ${slug}`),
         ),
 
-        findSlugAlias: Effect.fn("WorkspacesRepo.findSlugAlias")((slug) =>
-          Effect.map(
-            unavailable(
-              sql<DbRow>`
-                select slug, workspace_id, ${sql.unsafe(col.instant("expires_at"))}
-                from workspace_slug_aliases
-                where slug = ${slug}
-              `,
-            ),
-            (rows) =>
-              rows[0] === undefined ? Option.none() : Option.some(decodeSlugAlias(rows[0])),
-          ),
-        ),
-        removeSlugAlias: Effect.fn("WorkspacesRepo.removeSlugAlias")(function* (row) {
-          const deleted = yield* unavailable(
-            sql<{ slug: string }>`
-                delete from workspace_slug_aliases
-                where workspace_id = ${row.workspaceId} and slug = ${row.slug}
-                returning slug
-              `,
-          );
-          if (deleted.length === 0) {
-            return yield* NotFound.make({ entity: "Workspace", id: row.id });
-          }
-        }),
-        insertSlugAlias: Effect.fn("WorkspacesRepo.insertSlugAlias")((row) =>
-          sql
-            .withTransaction(
-              sql`insert into workspace_slug_aliases ${sql.insert({
-                slug: row.slug,
-                workspace_id: row.workspaceId,
-                expires_at: row.expiresAt,
-              })}`,
-            )
-            .pipe(
-              aliasWriteErrors,
-              remapPrimary(SLUG_ALIAS_UNIQUE),
-              Effect.as({ ...row, revision: 1 }),
-            ),
-        ),
+        ...slugAliasOperations(sql),
 
-        findMembership: Effect.fn("WorkspacesRepo.findMembership")((workspaceId, userId) =>
-          Effect.map(
-            unavailable(
-              sql<DbRow>`
-                select ${sql.unsafe(MEMBERSHIP_SELECT)} from memberships
-                where workspace_id = ${workspaceId} and user_id = ${userId} and removed_at is null
-              `,
-            ),
-            (rows) =>
-              rows[0] === undefined ? Option.none() : Option.some(decodeMembership(rows[0])),
-          ),
-        ),
-        findMembershipRecord: Effect.fn("WorkspacesRepo.findMembershipRecord")(
-          (workspaceId, userId) =>
-            Effect.map(
-              unavailable(
-                sql<DbRow>`
-                select ${sql.unsafe(MEMBERSHIP_SELECT)} from memberships
-                where workspace_id = ${workspaceId} and user_id = ${userId}
-              `,
-              ),
-              (rows) =>
-                rows[0] === undefined ? Option.none() : Option.some(decodeMembership(rows[0])),
-            ),
-        ),
-        listMembers: Effect.fn("WorkspacesRepo.listMembers")((workspaceId) =>
-          Effect.map(
-            unavailable(
-              sql<DbRow>`
-                select ${sql.unsafe(MEMBERSHIP_SELECT)} from memberships
-                where workspace_id = ${workspaceId} and removed_at is null
-                order by joined_at asc, user_id asc
-              `,
-            ),
-            (rows) => Arr.map(rows, decodeMembership),
-          ),
-        ),
-        listMembershipsOfUser: Effect.fn("WorkspacesRepo.listMembershipsOfUser")((userId) =>
-          Effect.map(
-            unavailable(
-              sql<DbRow>`
-                select ${sql.unsafe(MEMBERSHIP_SELECT)} from memberships
-                where user_id = ${userId} and removed_at is null
-                order by joined_at asc, workspace_id asc
-              `,
-            ),
-            (rows) => Arr.map(rows, decodeMembership),
-          ),
-        ),
-        insertMembership: Effect.fn("WorkspacesRepo.insertMembership")((row) =>
-          sql
-            .withTransaction(
-              sql`insert into memberships ${sql.insert({
-                workspace_id: row.workspaceId,
-                user_id: row.userId,
-                role: row.role,
-                joined_at: row.joinedAt,
-                removed_at: row.removedAt,
-                revision: 1,
-              })}`,
-            )
-            .pipe(
-              memberWriteErrors,
-              remapPrimary(MEMBERSHIP_USER_UNIQUE),
-              Effect.as({ ...row, revision: 1 }),
-            ),
-        ),
-        updateMembership: Effect.fn("WorkspacesRepo.updateMembership")(
-          function* (next, expectedRevision) {
-            const rows = yield* sql
-              .withTransaction(
-                sql<{ user_id: string }>`
-                  update memberships
-                  set role = ${next.role}, joined_at = ${next.joinedAt},
-                      removed_at = ${next.removedAt}, revision = ${expectedRevision + 1}
-                  where workspace_id = ${next.workspaceId} and user_id = ${next.userId}
-                    and revision = ${expectedRevision}
-                  returning user_id
-                `,
-              )
-              .pipe(memberWriteErrors, remapPrimary(MEMBERSHIP_USER_UNIQUE));
-            if (rows.length === 0) {
-              return yield* missedMemberCas(next.workspaceId, next.userId, next.id);
-            }
-            return { ...next, revision: expectedRevision + 1 };
-          },
-        ),
-        removeMembership: Effect.fn("WorkspacesRepo.removeMembership")(function* (row, removedAt) {
-          const rows = yield* unavailable(
-            sql<{ user_id: string }>`
-                update memberships
-                set removed_at = ${removedAt}, revision = ${row.revision + 1}
-                where workspace_id = ${row.workspaceId} and user_id = ${row.userId}
-                  and revision = ${row.revision}
-                returning user_id
-              `,
-          );
-          if (rows.length === 0) {
-            return yield* missedMemberCas(row.workspaceId, row.userId, row.id);
-          }
-        }),
+        ...membershipOperations(sql),
 
         getInvitation: Effect.fn("WorkspacesRepo.getInvitation")((workspaceId, id) =>
           invitations.get(workspaceId, id),
