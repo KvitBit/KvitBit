@@ -214,11 +214,17 @@ const makeMessageRateLimiter = (limits: SmtpLimits, nowFn: () => number) => {
 };
 
 interface SmtpSessionContext {
-  readonly options: SmtpServerOptions;
-  readonly limits: SmtpLimits;
+  readonly options: Pick<
+    SmtpServerOptions,
+    "domain" | "mxHost" | "onMessage" | "tlsCert" | "tlsKey"
+  >;
+  readonly limits: Pick<
+    SmtpLimits,
+    "maxMessageBytes" | "commandTimeoutMs" | "sessionTimeoutMs" | "maxRecipients" | "maxBadCommands"
+  >;
   readonly tlsEnabled: boolean;
   readonly normalizedAllowed: ReadonlySet<string>;
-  readonly connectionLimits: ConnectionLimits;
+  readonly releaseConnection: (ip: string) => void;
   readonly recordAndCheckRateLimit: (ip: string) => boolean;
   readonly run: (effect: Effect.Effect<void>) => void;
 }
@@ -299,7 +305,7 @@ class SmtpSession {
     this.closed = true;
     clearTimeout(this.sessionTimer);
     if (this.idleTimer !== undefined) clearTimeout(this.idleTimer);
-    this.context.connectionLimits.release(this.remoteIp);
+    this.context.releaseConnection(this.remoteIp);
   }
 
   private writeLine(line: string): void {
@@ -627,7 +633,7 @@ const createRawSmtpServer = (
     limits,
     tlsEnabled,
     normalizedAllowed,
-    connectionLimits,
+    releaseConnection: (ip) => connectionLimits.release(ip),
     recordAndCheckRateLimit: makeMessageRateLimiter(limits, nowFn),
     run,
   };
