@@ -8,6 +8,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as EffectRecord from "effect/Record";
@@ -111,6 +112,53 @@ const object = Fn.flow(
   Option.getOrElse<JsonObject>(() => ({})),
 );
 
+type MonitoringFailure = (reason: string, serviceDisabled?: boolean) => MonitoringRequestFailed;
+
+function monitoringErrorResponse(
+  method: HttpClientRequest.HttpClientRequest["method"],
+  response: HttpClientResponse.HttpClientResponse,
+  failed: MonitoringFailure,
+) {
+  const { status } = response;
+  return response.json.pipe(
+    Effect.orElseSucceed(() => ({})),
+    Effect.flatMap((body) => {
+      const { message, details } = object(object(body)["error"]);
+      const serviceDisabled =
+        method === "GET" &&
+        status === 403 &&
+        Arr.isArray(details) &&
+        Arr.some(details, (detail) => object(detail)["reason"] === "SERVICE_DISABLED");
+      return Effect.fail(
+        failed(
+          Predicate.isString(message) ? `HTTP ${status}: ${message}` : `HTTP ${status}`,
+          serviceDisabled,
+        ),
+      );
+    }),
+  );
+}
+
+function monitoringResponse(
+  method: HttpClientRequest.HttpClientRequest["method"],
+  response: HttpClientResponse.HttpClientResponse,
+  failed: MonitoringFailure,
+): Effect.Effect<JsonObject | undefined, MonitoringRequestFailed> {
+  const { status } = response;
+  if (status === 404 && (method === "DELETE" || method === "GET")) return Effect.undefined;
+  if (status >= 200 && status < 300) {
+    return method === "DELETE"
+      ? Effect.succeed({})
+      : response.json.pipe(
+          Effect.mapBoth({
+            onSuccess: object,
+            onFailure: () => failed("invalid JSON response"),
+          }),
+        );
+  }
+  return monitoringErrorResponse(method, response, failed);
+}
+
 const makeMonitoringApi = Effect.fnUntraced(function* () {
   const api = yield* makeGoogleApi();
 
@@ -135,40 +183,7 @@ const makeMonitoringApi = Effect.fnUntraced(function* () {
         backoff: "500 millis",
         retries: request.method === "POST" ? 0 : 3,
       },
-      handle: (response) => {
-        if (response.status === 404 && (request.method === "DELETE" || request.method === "GET")) {
-          return Effect.undefined;
-        }
-        if (response.status >= 200 && response.status < 300) {
-          return request.method === "DELETE"
-            ? Effect.succeed({})
-            : response.json.pipe(
-                Effect.mapBoth({
-                  onSuccess: object,
-                  onFailure: () => failed("invalid JSON response"),
-                }),
-              );
-        }
-        return response.json.pipe(
-          Effect.orElseSucceed(() => ({})),
-          Effect.flatMap((body) => {
-            const { message, details } = object(object(body)["error"]);
-            const serviceDisabled =
-              request.method === "GET" &&
-              response.status === 403 &&
-              Arr.isArray(details) &&
-              Arr.some(details, (detail) => object(detail)["reason"] === "SERVICE_DISABLED");
-            return Effect.fail(
-              failed(
-                Predicate.isString(message)
-                  ? `HTTP ${response.status}: ${message}`
-                  : `HTTP ${response.status}`,
-                serviceDisabled,
-              ),
-            );
-          }),
-        );
-      },
+      handle: (response) => monitoringResponse(request.method, response, failed),
       retryHandledFailure: (failure) => failure.serviceDisabled === true,
       transientStatus: (status) => failed(`HTTP ${status}`),
       noAnswer: (cause) => failed(cause),
@@ -179,8 +194,11 @@ const makeMonitoringApi = Effect.fnUntraced(function* () {
   return { send };
 });
 
+type MonitoringCollection = "uptimeCheckConfigs" | "alertPolicies" | "notificationChannels";
+type MonitoringApi = Effect.Success<ReturnType<typeof makeMonitoringApi>>;
+
 interface MonitoringDefinition<P extends MonitoringProps> {
-  readonly collection: "uptimeCheckConfigs" | "alertPolicies" | "notificationChannels";
+  readonly collection: MonitoringCollection;
   readonly mutable: (props: P, live?: JsonObject) => JsonObject;
   readonly createFields?: (props: P) => JsonObject;
   readonly immutableMatches?: (props: P, live: JsonObject) => boolean;
@@ -193,256 +211,329 @@ interface MonitoringIdentity {
   readonly instanceId: string;
 }
 
+interface MonitoringSearch<P extends MonitoringProps> {
+  readonly props: P;
+  readonly labels: Record<string, string>;
+  readonly generation: string;
+  readonly previous?: MonitoringAttributes | undefined;
+}
+
+type MatchKind = "exact" | "owned" | "foreign";
+
+const collectionUrl = (project: string, collection: MonitoringCollection) =>
+  `${root}/projects/${project}/${collection}`;
+
+function attributes(
+  collection: MonitoringCollection,
+  project: string,
+  body: JsonObject,
+): Effect.Effect<MonitoringAttributes, MonitoringRequestFailed> {
+  const { name } = body;
+  if (Predicate.isString(name)) {
+    const match = projectsPattern.exec(name);
+    const resourceId = match?.[2];
+    if (match?.[1] === collection && resourceId !== undefined && resourceId !== "") {
+      return Effect.succeed({ project, name, resourceId, body });
+    }
+  }
+  return Effect.fail(
+    MonitoringRequestFailed.make({
+      operation: "read",
+      resource: collection,
+      reason: "invalid resource name in response",
+    }),
+  );
+}
+
+function matchKind<P extends MonitoringProps>(
+  definition: MonitoringDefinition<P>,
+  { props, labels, generation, previous }: MonitoringSearch<P>,
+  body: JsonObject,
+): MatchKind | undefined {
+  if (
+    (previous !== undefined && body["name"] === previous.name) ||
+    definition.immutableMatches?.(props, body) === false
+  ) {
+    return;
+  }
+  const liveLabels = object(body["userLabels"]);
+  if (Arr.every(EffectRecord.toEntries(labels), ([key, value]) => liveLabels[key] === value)) {
+    if (liveLabels[generationLabel] === generation) return "exact";
+    return previous === undefined ? "owned" : undefined;
+  }
+  if (body["displayName"] === props.displayName) return "foreign";
+}
+
+function selectMatch(
+  displayName: string,
+  { exact, owned, foreign }: Record<MatchKind, MonitoringAttributes[]>,
+) {
+  const matching = exact.length > 0 ? exact : [...owned, ...foreign];
+  if (matching.length > 1) {
+    return Effect.fail(
+      MonitoringRequestFailed.make({
+        operation: "list",
+        resource: displayName,
+        reason: "multiple resources match the desired identity",
+      }),
+    );
+  }
+  const resource = matching[0];
+  return Effect.succeed(
+    resource === undefined
+      ? undefined
+      : { resource, exact: exact.includes(resource), owned: !foreign.includes(resource) },
+  );
+}
+
+const listMonitoringPage = Effect.fnUntraced(function* (
+  api: MonitoringApi,
+  collection: MonitoringCollection,
+  { project, displayName }: MonitoringProps,
+  pageToken: string | undefined,
+) {
+  const request = HttpClientRequest.get(collectionUrl(project, collection));
+  const page = yield* api.send(
+    pageToken !== undefined && pageToken !== ""
+      ? HttpClientRequest.setUrlParam(request, "pageToken", pageToken)
+      : request,
+    displayName,
+  );
+  if (page === undefined) {
+    return yield* MonitoringRequestFailed.make({
+      operation: "list",
+      resource: collection,
+      reason: "collection not found",
+    });
+  }
+  return page;
+});
+
+const findMonitoring = Effect.fnUntraced(function* <P extends MonitoringProps>(
+  definition: MonitoringDefinition<P>,
+  search: MonitoringSearch<P>,
+) {
+  const { collection } = definition;
+  const api = yield* makeMonitoringApi();
+  let pageToken: string | undefined;
+  const candidates = {
+    exact: Arr.empty<MonitoringAttributes>(),
+    owned: Arr.empty<MonitoringAttributes>(),
+    foreign: Arr.empty<MonitoringAttributes>(),
+  };
+  do {
+    const page: JsonObject = yield* listMonitoringPage(api, collection, search.props, pageToken);
+    const entries = page[collection];
+    for (const entry of Arr.isArray(entries) ? entries : []) {
+      const body = object(entry);
+      const kind = matchKind(definition, search, body);
+      if (kind !== undefined) {
+        const resource = yield* attributes(collection, search.props.project, body);
+        candidates[kind].push(resource);
+      }
+    }
+    pageToken = Predicate.isString(page["nextPageToken"]) ? page["nextPageToken"] : undefined;
+  } while (pageToken);
+  return yield* selectMatch(search.props.displayName, candidates);
+});
+
+const readByName = Effect.fnUntraced(function* (
+  collection: MonitoringCollection,
+  output: MonitoringAttributes,
+) {
+  const api = yield* makeMonitoringApi();
+  const body = yield* api.send(HttpClientRequest.get(`${root}/${output.name}`), output.name);
+  return body === undefined ? undefined : yield* attributes(collection, output.project, body);
+});
+
+const readMonitoring = <P extends MonitoringProps>(definition: MonitoringDefinition<P>) =>
+  Effect.fnUntraced(function* ({
+    olds,
+    output,
+    previous,
+    fqn,
+    instanceId,
+  }: MonitoringIdentity & {
+    olds: P;
+    output: MonitoringAttributes | undefined;
+    previous?: MonitoringAttributes;
+  }) {
+    if (output !== undefined) return yield* readByName(definition.collection, output);
+    const labels = yield* createInternalLabels(fqn);
+    const found = yield* findMonitoring(definition, {
+      props: olds,
+      labels,
+      generation: sanitizeLabelValue(instanceId),
+      previous,
+    });
+    if (found === undefined) return;
+    return found.owned ? found.resource : Unowned(found.resource);
+  });
+
+const mutable = <P extends MonitoringProps>(
+  definition: MonitoringDefinition<P>,
+  props: P,
+  live?: JsonObject,
+) => ({
+  displayName: props.displayName,
+  ...definition.mutable(props, live),
+});
+
+const drifted = <P extends MonitoringProps>(
+  definition: MonitoringDefinition<P>,
+  props: P,
+  live: JsonObject,
+) =>
+  Arr.filter(
+    EffectRecord.toEntries(mutable(definition, props, live)),
+    ([field, value]) => !matches(value, live[field]),
+  );
+
+const invalid = <P extends MonitoringProps>(
+  definition: MonitoringDefinition<P>,
+  body: JsonObject,
+) =>
+  definition.verifyReadback === true &&
+  body["validity"] !== undefined &&
+  object(body["validity"])["code"] !== 0;
+
+function verifyReadback<P extends MonitoringProps>(
+  definition: MonitoringDefinition<P>,
+  resource: MonitoringAttributes,
+  expected: JsonObject,
+): Effect.Effect<MonitoringAttributes, MonitoringRequestFailed> {
+  const body = resource.body;
+  if (
+    definition.verifyReadback === true &&
+    (invalid(definition, body) ||
+      !Arr.every(EffectRecord.toEntries(expected), ([key, value]) => matches(value, body[key])))
+  ) {
+    return Effect.fail(
+      MonitoringRequestFailed.make({
+        operation: "reconcile",
+        resource: resource.name,
+        reason:
+          "alert policy is invalid or its returned configuration differs from the requested policy",
+      }),
+    );
+  }
+  return Effect.succeed(resource);
+}
+
+const diffMonitoring =
+  <P extends MonitoringProps>(definition: MonitoringDefinition<P>) =>
+  ({ olds, news, output }: { olds: P; news: Input<P>; output: MonitoringAttributes | undefined }) =>
+    Effect.sync(() => {
+      const next = object(news);
+      if (
+        (Predicate.isString(next["project"]) && next["project"] !== olds.project) ||
+        definition.immutableChanged?.(olds, next) === true ||
+        (isResolved(news) &&
+          output !== undefined &&
+          definition.immutableMatches?.(news, output.body) === false)
+      ) {
+        return { action: "replace" as const, deleteFirst: false };
+      }
+      if (!isResolved(news)) return;
+      return output !== undefined &&
+        (invalid(definition, output.body) || drifted(definition, news, output.body).length > 0)
+        ? { action: "update" as const }
+        : undefined;
+    });
+
+const createMonitoring = Effect.fnUntraced(function* <P extends MonitoringProps>(
+  api: MonitoringApi,
+  definition: MonitoringDefinition<P>,
+  { props, labels, generation }: MonitoringSearch<P>,
+) {
+  const created = yield* api.send(
+    HttpClientRequest.post(collectionUrl(props.project, definition.collection)).pipe(
+      HttpClientRequest.bodyJsonUnsafe({
+        ...mutable(definition, props),
+        ...definition.createFields?.(props),
+        userLabels: { ...labels, [generationLabel]: generation },
+      }),
+    ),
+    props.displayName,
+  );
+  const resource = yield* attributes(definition.collection, props.project, created ?? {});
+  return yield* verifyReadback(definition, resource, mutable(definition, props, resource.body));
+});
+
+const updateMonitoring = Effect.fnUntraced(function* <P extends MonitoringProps>(
+  api: MonitoringApi,
+  definition: MonitoringDefinition<P>,
+  props: P,
+  existing: MonitoringAttributes,
+) {
+  const changed = drifted(definition, props, existing.body);
+  const expected = mutable(definition, props, existing.body);
+  if (changed.length === 0) return yield* verifyReadback(definition, existing, expected);
+  const patched = yield* api.send(
+    HttpClientRequest.patch(`${root}/${existing.name}`).pipe(
+      HttpClientRequest.setUrlParam(
+        "updateMask",
+        Arr.join(
+          Arr.map(changed, ([field]) => field),
+          ",",
+        ),
+      ),
+      HttpClientRequest.bodyJsonUnsafe({
+        name: existing.name,
+        ...EffectRecord.fromEntries(changed),
+      }),
+    ),
+    existing.name,
+  );
+  const resource = yield* attributes(definition.collection, props.project, patched ?? {});
+  return yield* verifyReadback(definition, resource, expected);
+});
+
+const reconcileMonitoring = Effect.fnUntraced(function* <P extends MonitoringProps>(
+  definition: MonitoringDefinition<P>,
+  {
+    fqn,
+    instanceId,
+    news,
+    output,
+  }: MonitoringIdentity & {
+    news: P;
+    output: MonitoringAttributes | undefined;
+  },
+) {
+  const api = yield* makeMonitoringApi();
+  const labels = yield* createInternalLabels(fqn);
+  const generation = sanitizeLabelValue(instanceId);
+  const search = { props: news, labels, generation };
+  const known = output === undefined ? undefined : yield* readByName(definition.collection, output);
+  const found = known === undefined ? yield* findMonitoring(definition, search) : undefined;
+  const existing = known ?? found?.resource;
+
+  if (existing === undefined) return yield* createMonitoring(api, definition, search);
+  if (
+    (found !== undefined && !found.exact) ||
+    definition.immutableMatches?.(news, existing.body) === false
+  ) {
+    return yield* MonitoringRequestFailed.make({
+      operation: "reconcile",
+      resource: existing.name,
+      reason: "resource does not match the admitted identity",
+    });
+  }
+  return yield* updateMonitoring(api, definition, news, existing);
+});
+
 // Monitoring requires alert-policy writes and channel writes to be serialized per project.
 // Each stack invocation operates on a single project and holds the Alchemy state lease.
 const mutations = Semaphore.makeUnsafe(1);
 
 function monitoringLifecycle<P extends MonitoringProps>(definition: MonitoringDefinition<P>) {
-  const { collection } = definition;
-  const collectionUrl = (project: string) => `${root}/projects/${project}/${collection}`;
-  const attributes = (
-    project: string,
-    body: JsonObject,
-  ): Effect.Effect<MonitoringAttributes, MonitoringRequestFailed> => {
-    const { name } = body;
-    const match = Predicate.isString(name) ? projectsPattern.exec(name) : null;
-    if (
-      !(Predicate.isString(name) && match !== null) ||
-      match[1] !== collection ||
-      !(match[2] !== undefined && match[2] !== "")
-    ) {
-      return Effect.fail(
-        MonitoringRequestFailed.make({
-          operation: "read",
-          resource: collection,
-          reason: "invalid resource name in response",
-        }),
-      );
-    }
-    return Effect.succeed({ project, name, resourceId: match[2], body });
-  };
-  const find = Effect.fnUntraced(function* (
-    props: P,
-    labels: Record<string, string>,
-    instanceId: string,
-    previous?: MonitoringAttributes,
-  ) {
-    const api = yield* makeMonitoringApi();
-    let pageToken: string | undefined;
-    const exact: MonitoringAttributes[] = [];
-    const owned: MonitoringAttributes[] = [];
-    const foreign: MonitoringAttributes[] = [];
-    do {
-      const request = HttpClientRequest.get(collectionUrl(props.project));
-      const page: JsonObject | undefined = yield* api.send(
-        pageToken !== undefined && pageToken !== ""
-          ? HttpClientRequest.setUrlParam(request, "pageToken", pageToken)
-          : request,
-        props.displayName,
-      );
-      if (page === undefined) {
-        return yield* MonitoringRequestFailed.make({
-          operation: "list",
-          resource: collection,
-          reason: "collection not found",
-        });
-      }
-      const entries = page[collection];
-      for (const entry of Arr.isArray(entries) ? entries : []) {
-        const body = object(entry);
-        if (
-          (previous !== undefined && body["name"] === previous.name) ||
-          definition.immutableMatches?.(props, body) === false
-        ) {
-          continue;
-        }
-        const liveLabels = object(body["userLabels"]);
-        if (
-          Arr.every(EffectRecord.toEntries(labels), ([key, value]) => liveLabels[key] === value)
-        ) {
-          if (liveLabels[generationLabel] === instanceId) {
-            const value_1 = yield* attributes(props.project, body);
-            exact.push(value_1);
-          } else if (previous === undefined) {
-            const value_1 = yield* attributes(props.project, body);
-            owned.push(value_1);
-          }
-        } else if (body["displayName"] === props.displayName) {
-          const value_1 = yield* attributes(props.project, body);
-          foreign.push(value_1);
-        }
-      }
-      pageToken = Predicate.isString(page["nextPageToken"]) ? page["nextPageToken"] : undefined;
-    } while (pageToken);
-    const matching = exact.length > 0 ? exact : [...owned, ...foreign];
-    if (matching.length > 1) {
-      return yield* MonitoringRequestFailed.make({
-        operation: "list",
-        resource: props.displayName,
-        reason: "multiple resources match the desired identity",
-      });
-    }
-    const resource = matching[0];
-    return resource === undefined
-      ? undefined
-      : { resource, exact: exact.includes(resource), owned: !foreign.includes(resource) };
-  });
-
-  const readByName = Effect.fnUntraced(function* (output: MonitoringAttributes) {
-    const api = yield* makeMonitoringApi();
-    const body = yield* api.send(HttpClientRequest.get(`${root}/${output.name}`), output.name);
-    return body === undefined ? undefined : yield* attributes(output.project, body);
-  });
-
-  const mutable = (props: P, live?: JsonObject) => ({
-    displayName: props.displayName,
-    ...definition.mutable(props, live),
-  });
-  const drifted = (props: P, live: JsonObject) =>
-    Arr.filter(
-      EffectRecord.toEntries(mutable(props, live)),
-      ([field, value]) => !matches(value, live[field]),
-    );
-
-  const invalid = (body: JsonObject) =>
-    definition.verifyReadback === true &&
-    body["validity"] !== undefined &&
-    object(body["validity"])["code"] !== 0;
-
-  const verify = (
-    resource: MonitoringAttributes,
-    expected: JsonObject,
-  ): Effect.Effect<MonitoringAttributes, MonitoringRequestFailed> => {
-    const body = resource.body;
-    if (
-      definition.verifyReadback === true &&
-      (invalid(body) ||
-        !Arr.every(EffectRecord.toEntries(expected), ([key, value]) => matches(value, body[key])))
-    ) {
-      return Effect.fail(
-        MonitoringRequestFailed.make({
-          operation: "reconcile",
-          resource: resource.name,
-          reason:
-            "alert policy is invalid or its returned configuration differs from the requested policy",
-        }),
-      );
-    }
-    return Effect.succeed(resource);
-  };
-
   return {
     stables: ["project", "name", "resourceId"] satisfies Array<keyof MonitoringAttributes>,
-    read: Effect.fnUntraced(function* ({
-      olds,
-      output,
-      previous,
-      fqn,
-      instanceId,
-    }: MonitoringIdentity & {
-      olds: P;
-      output: MonitoringAttributes | undefined;
-      previous?: MonitoringAttributes;
-    }) {
-      if (output !== undefined) return yield* readByName(output);
-      const labels = yield* createInternalLabels(fqn);
-      const found = yield* find(olds, labels, sanitizeLabelValue(instanceId), previous);
-      if (found === undefined) return;
-      return found.owned ? found.resource : Unowned(found.resource);
-    }),
-    diff: ({
-      olds,
-      news,
-      output,
-    }: {
-      olds: P;
-      news: Input<P>;
-      output: MonitoringAttributes | undefined;
-    }) =>
-      Effect.sync(() => {
-        const next = object(news);
-        if (
-          (Predicate.isString(next["project"]) && next["project"] !== olds.project) ||
-          definition.immutableChanged?.(olds, next) === true ||
-          (isResolved(news) &&
-            output !== undefined &&
-            definition.immutableMatches?.(news, output.body) === false)
-        ) {
-          return { action: "replace" as const, deleteFirst: false };
-        }
-        if (!isResolved(news)) return;
-        return output !== undefined &&
-          (invalid(output.body) || drifted(news, output.body).length > 0)
-          ? { action: "update" as const }
-          : undefined;
-      }),
-    reconcile: ({
-      fqn,
-      instanceId,
-      news,
-      output,
-    }: MonitoringIdentity & {
-      news: P;
-      output: MonitoringAttributes | undefined;
-    }) =>
-      mutations.withPermit(
-        Effect.gen(function* () {
-          const api = yield* makeMonitoringApi();
-          const labels = yield* createInternalLabels(fqn);
-          const generation = sanitizeLabelValue(instanceId);
-          const known = output === undefined ? undefined : yield* readByName(output);
-          const found = known === undefined ? yield* find(news, labels, generation) : undefined;
-          const existing = known ?? found?.resource;
-
-          if (existing === undefined) {
-            const created = yield* api.send(
-              HttpClientRequest.post(collectionUrl(news.project)).pipe(
-                HttpClientRequest.bodyJsonUnsafe({
-                  ...mutable(news),
-                  ...definition.createFields?.(news),
-                  userLabels: { ...labels, [generationLabel]: generation },
-                }),
-              ),
-              news.displayName,
-            );
-            const resource = yield* attributes(news.project, created ?? {});
-            return yield* verify(resource, mutable(news, resource.body));
-          }
-
-          if (
-            (found !== undefined && !found.exact) ||
-            definition.immutableMatches?.(news, existing.body) === false
-          ) {
-            return yield* MonitoringRequestFailed.make({
-              operation: "reconcile",
-              resource: existing.name,
-              reason: "resource does not match the admitted identity",
-            });
-          }
-
-          const changed = drifted(news, existing.body);
-          const expected = mutable(news, existing.body);
-          if (changed.length === 0) return yield* verify(existing, expected);
-          const patched = yield* api.send(
-            HttpClientRequest.patch(`${root}/${existing.name}`).pipe(
-              HttpClientRequest.setUrlParam(
-                "updateMask",
-                Arr.join(
-                  Arr.map(changed, ([field]) => field),
-                  ",",
-                ),
-              ),
-              HttpClientRequest.bodyJsonUnsafe({
-                name: existing.name,
-                ...EffectRecord.fromEntries(changed),
-              }),
-            ),
-            existing.name,
-          );
-          const resource = yield* attributes(news.project, patched ?? {});
-          return yield* verify(resource, expected);
-        }),
-      ),
+    read: readMonitoring(definition),
+    diff: diffMonitoring(definition),
+    reconcile: (input: Parameters<typeof reconcileMonitoring<P>>[1]) =>
+      mutations.withPermit(reconcileMonitoring(definition, input)),
     delete: ({ output }: { output: MonitoringAttributes }) =>
       mutations.withPermit(
         Effect.gen(function* () {
