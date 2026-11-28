@@ -14,6 +14,7 @@ test("loads .etsx directly and renders and interacts with Effect UI", async () =
   expect(html).toContain('<span data-tone="strong">Favorite item</span>');
   expect(html).toContain("Cart: 2");
   expect(html).toContain('<option data-testid="filter-option" value="all">Current filter</option>');
+  expect(html).toContain('<ui-select value="all"></ui-select>');
   expect(html).toContain('<ui-separator orientation="vertical" decorative aria-hidden="true">');
   expect(html).toContain('<ui-separator orientation="horizontal" aria-hidden="false">');
   expect(tracked).toEqual(["like:Star"]);

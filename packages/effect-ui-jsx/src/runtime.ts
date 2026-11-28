@@ -19,20 +19,18 @@ const CONTROLLED_TAGS = {
 } as const satisfies Record<string, readonly HtmlTag[]>;
 const controlledTagsByProp = new Map<string, readonly string[]>(Rec.toEntries(CONTROLLED_TAGS));
 
+type ControlledProp = keyof typeof CONTROLLED_TAGS;
+type ValueAttributeTag = "button" | "data" | "li" | "meter" | "option" | "progress";
+type PropTags<Prop extends ControlledProp> =
+  | (typeof CONTROLLED_TAGS)[Prop][number]
+  | (Prop extends "value" ? ValueAttributeTag : never);
+
+// Keep the unsupported keys in the type so spread props are checked too.
 type ControlledProps<Tag extends HtmlTag> = {
-  readonly [Prop in keyof typeof CONTROLLED_TAGS as Tag extends (typeof CONTROLLED_TAGS)[Prop][number]
-    ? Prop
-    : never]?: (Prop extends "value" ? string : boolean) | undefined;
+  readonly [Prop in ControlledProp]?: Tag extends PropTags<Prop>
+    ? (Prop extends "value" ? string : boolean) | undefined
+    : never;
 };
-type AttributeValueProps<Tag extends HtmlTag> = Tag extends
-  | "button"
-  | "data"
-  | "li"
-  | "meter"
-  | "option"
-  | "progress"
-  ? { readonly value?: string | undefined }
-  : Record<never, never>;
 
 type DomNode<K extends string> = K extends keyof HTMLElementTagNameMap
   ? HTMLElementTagNameMap[K]
@@ -87,7 +85,6 @@ interface CommonHtmlProps<B, Msg, Node> extends DataAriaAttrs {
 
 type TagProps<K extends HtmlTag, Msg> = CommonHtmlProps<TagBuilder<K, Msg>, Msg, DomNode<K>> &
   ControlledProps<K> &
-  AttributeValueProps<K> &
   EventProps<Html.EventsOf<K>, Msg>;
 
 type TagPropsMap<Msg> = { readonly [K in HtmlTag]: TagProps<K, Msg> };
@@ -112,8 +109,9 @@ export type CustomElementProps<
   >,
   keyof P
 > &
-  CustomElementPropAttrs<SchemaTypesOf<P>> &
-  EventProps<Omit<Html.Events, keyof E> & SchemaTypesOf<E>, Msg>;
+  CustomElementPropAttrs<SchemaTypesOf<P>> & {
+    readonly [Prop in Exclude<ControlledProp, keyof P>]?: never;
+  } & EventProps<Omit<Html.Events, keyof E> & SchemaTypesOf<E>, Msg>;
 
 type NonEmptyProps<P> = [keyof P] extends [never] ? Record<never, never> : P;
 

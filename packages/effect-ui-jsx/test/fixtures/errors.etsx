@@ -49,6 +49,12 @@ export const BadView = Html.component({
         {/* ERR_UNDECLARED_CONTROLLED_PROP */}
         <UiButton value="unbound" />
 
+        {/* ERR_NATIVE_CONTROLLED_SPREAD */}
+        <div {...{ id: "forwarded", checked: true }} />
+
+        {/* ERR_UNDECLARED_CONTROLLED_SPREAD */}
+        <UiButton {...{ id: "forwarded", value: "unbound" }} />
+
         {/* ERR_BAD_PAYLOAD: input payload is typed as InputPayload */}
         <input onInput={(e) => Msg.Typed({ value: e.notAField })} />
 
