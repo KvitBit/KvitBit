@@ -233,13 +233,7 @@ const lock = Effect.fn("lock")(function* (workspaceId: WorkspaceId, id: Document
     requested = yield* repo.lock(workspaceId, id);
     proforma = requested.kind === "proforma" ? requested : null;
   }
-  const finalId = proforma === null ? undefined : linksOf(proforma, "final_invoice_for")[0];
-  const finalInvoice =
-    finalId === undefined
-      ? null
-      : finalId === requested.id
-        ? requested
-        : yield* repo.lock(workspaceId, finalId);
+  const finalInvoice = yield* lockFinalInvoice(repo, workspaceId, proforma, requested);
   const settleOn =
     requested.kind === "proforma" && finalInvoice !== null ? finalInvoice : requested;
   return {
@@ -247,6 +241,18 @@ const lock = Effect.fn("lock")(function* (workspaceId: WorkspaceId, id: Document
     settleOn: yield* payable(settleOn),
     proforma: proforma === null ? null : yield* payable(proforma),
   } satisfies PaymentTargets;
+});
+
+const lockFinalInvoice = Effect.fnUntraced(function* (
+  repo: DocumentsRepo["Service"],
+  workspaceId: WorkspaceId,
+  proforma: DocumentRecord | null,
+  requested: DocumentRecord,
+) {
+  const finalId = proforma === null ? undefined : linksOf(proforma, "final_invoice_for")[0];
+  if (finalId === undefined) return null;
+  if (finalId === requested.id) return requested;
+  return yield* repo.lock(workspaceId, finalId);
 });
 
 const malformed = (path: string, reason: string) =>
@@ -426,51 +432,7 @@ const issuePaymentTaxDocument = Effect.fn("issuePaymentTaxDocument")(function* (
   if (!BigDecimal.isPositive(payment.amount)) return yield* malformed("amount", "out_of_range");
   const issuer = yield* (yield* DocumentIssuers).forDocument(caller, workspaceId, payment.paidOn);
   if (issuer.regime !== "vat_payer") return null;
-  // The VAT rate table starts at its first entry; an earlier tax point has no rates.
-  if (payment.paidOn < (VAT_RATE_TABLE[0]?.from ?? payment.paidOn)) {
-    return yield* malformed("paidOn", "out_of_range");
-  }
-  // splitAdvance divides by the buckets' gross (not the rounded total).
-  const bucketGross = EffectArray.reduce(proforma.totals.buckets, ZERO, (sum, b) =>
-    BigDecimal.sum(sum, b.gross),
-  );
-  if (!BigDecimal.isPositive(bucketGross)) return yield* malformed("amount", "out_of_range");
-  // Non-CZK: the CNB fixing valid on the receipt date (carried back), rule P2.
-  const fixing = Fx.needsFixing(proforma.currency, null)
-    ? yield* (yield* FxFixings).fixing(payment.paidOn)
-    : null;
-  const fxResult = Fx.resolve({ currency: proforma.currency, override: null, fixing });
-  if (Result.isFailure(fxResult)) return yield* fxResult.failure;
-  const fx = fxResult.success;
-  const shares = EffectArray.filter(
-    VatMath.splitAdvance(proforma.totals, payment.amount, {
-      fx: fx === null ? null : { rate: fx.rate, quantity: fx.quantity },
-      taxPoint: payment.paidOn,
-    }),
-    (b) => !BigDecimal.isZero(b.gross),
-  );
-  const totals = VatMath.fromBuckets(shares, proforma.currency);
-  const label = proforma.language === "cs" ? "Přijatá záloha k" : "Advance received for";
-  const lines: Array<LineRecord> = [];
-  for (const b of shares) {
-    lines.push({
-      id: yield* newId(LineIdSchema.make),
-      item: null,
-      description: EffectString.trim(`${label} ${proforma.number ?? ""}`),
-      quantity: BigDecimal.fromBigInt(1n),
-      unit: null,
-      unitPrice: b.gross,
-      itemPrice: null,
-      vat: b.treatment,
-      itemVat: null,
-      treatment: b.treatment,
-      ratePercent: b.ratePercent,
-      amount: b.gross,
-      deducts: null,
-      deductedVat: null,
-      deductedVatCzk: null,
-    });
-  }
+  const { fx, lines, totals } = yield* preparePaymentTaxDocumentLines(proforma, payment);
   const id = yield* newId(DocumentIdSchema.make);
   const series = yield* numbering.resolve(workspaceId, "payment_tax_document");
   const record = (number: string | null, seriesId: DocumentRecord["seriesId"]) =>
@@ -527,6 +489,58 @@ const issuePaymentTaxDocument = Effect.fn("issuePaymentTaxDocument")(function* (
     changes: [{ path: "taxDocuments", before: null, after: id }],
   });
   return yield* viewOf(ptd);
+});
+
+const preparePaymentTaxDocumentLines = Effect.fnUntraced(function* (
+  proforma: DocumentRecord,
+  payment: { readonly amount: BigDecimal.BigDecimal; readonly paidOn: IsoDate },
+) {
+  // The VAT rate table starts at its first entry; an earlier tax point has no rates.
+  if (payment.paidOn < (VAT_RATE_TABLE[0]?.from ?? payment.paidOn)) {
+    return yield* malformed("paidOn", "out_of_range");
+  }
+  // splitAdvance divides by the buckets' gross (not the rounded total).
+  const bucketGross = EffectArray.reduce(proforma.totals.buckets, ZERO, (sum, b) =>
+    BigDecimal.sum(sum, b.gross),
+  );
+  if (!BigDecimal.isPositive(bucketGross)) return yield* malformed("amount", "out_of_range");
+  // Non-CZK: the CNB fixing valid on the receipt date (carried back), rule P2.
+  const fixing = Fx.needsFixing(proforma.currency, null)
+    ? yield* (yield* FxFixings).fixing(payment.paidOn)
+    : null;
+  const fxResult = Fx.resolve({ currency: proforma.currency, override: null, fixing });
+  if (Result.isFailure(fxResult)) return yield* fxResult.failure;
+  const fx = fxResult.success;
+  const shares = EffectArray.filter(
+    VatMath.splitAdvance(proforma.totals, payment.amount, {
+      fx: fx === null ? null : { rate: fx.rate, quantity: fx.quantity },
+      taxPoint: payment.paidOn,
+    }),
+    (b) => !BigDecimal.isZero(b.gross),
+  );
+  const totals = VatMath.fromBuckets(shares, proforma.currency);
+  const label = proforma.language === "cs" ? "Přijatá záloha k" : "Advance received for";
+  const lines: Array<LineRecord> = [];
+  for (const b of shares) {
+    lines.push({
+      id: yield* newId(LineIdSchema.make),
+      item: null,
+      description: EffectString.trim(`${label} ${proforma.number ?? ""}`),
+      quantity: BigDecimal.fromBigInt(1n),
+      unit: null,
+      unitPrice: b.gross,
+      itemPrice: null,
+      vat: b.treatment,
+      itemVat: null,
+      treatment: b.treatment,
+      ratePercent: b.ratePercent,
+      amount: b.gross,
+      deducts: null,
+      deductedVat: null,
+      deductedVatCzk: null,
+    });
+  }
+  return { fx, lines, totals };
 });
 
 const removalBlocked = (
