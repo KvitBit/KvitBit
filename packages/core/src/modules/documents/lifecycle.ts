@@ -144,6 +144,54 @@ export type IssueFrom =
 
 const numberTaken = () => Conflict.make({ reason: "duplicate" });
 
+interface IssueTime {
+  readonly today: IsoDate;
+  readonly at: string;
+}
+
+const issueDraft = Effect.fn("issueDraft")(function* (
+  repo: DocumentsRepo["Service"],
+  caller: Caller,
+  workspaceId: WorkspaceId,
+  from: Extract<IssueFrom, { readonly draft: DocumentId }>,
+  { today, at }: IssueTime,
+) {
+  const draft = yield* repo.lock(workspaceId, from.draft);
+  yield* guard(draft, "issue");
+  if (draft.revision !== from.expectedRevision) {
+    return yield* Conflict.make({
+      reason: "revision_changed",
+      currentRevision: draft.revision,
+    });
+  }
+  const composed = yield* compose(caller, workspaceId, specFromRecord(draft), { today });
+  const next = yield* numbered(workspaceId, draft.id, composed);
+  return yield* repo
+    .update({ ...draft, ...next, status: "issued", issuedAt: at, updatedAt: at }, draft.revision)
+    .pipe(Effect.catchTag("UniqueViolation", numberTaken));
+});
+
+const issueFromInput = Effect.fn("issueFromInput")(function* (
+  caller: Caller,
+  workspaceId: WorkspaceId,
+  input: DocumentInput,
+  { today, at }: IssueTime,
+) {
+  const id = yield* newId(DocumentIdSchema.make);
+  const spec = yield* specFromInput(workspaceId, input);
+  const composed = yield* compose(caller, workspaceId, spec, { today });
+  const draft = newDraftRecord(id, workspaceId, composed, at);
+  return yield* insertNumbered(
+    draft,
+    Effect.map(numbered(workspaceId, id, composed), (next) => ({
+      ...draft,
+      ...next,
+      status: "issued" as const,
+      issuedAt: at,
+    })),
+  );
+});
+
 /**
  * Issue (D1, D10): from a draft (row-locked; a document that is no longer a draft fails with
  * `Conflict{illegal_transition}` before the revision check, so a blind retry never numbers
@@ -176,40 +224,11 @@ export const issue = Effect.fn("issue")(
       },
       Effect.gen(function* () {
         const repo = yield* DocumentsRepo;
-        const { today, at } = yield* now;
-        let row: DocumentRecord;
-        if ("draft" in from) {
-          const draft = yield* repo.lock(workspaceId, from.draft);
-          yield* guard(draft, "issue");
-          if (draft.revision !== from.expectedRevision) {
-            return yield* Conflict.make({
-              reason: "revision_changed",
-              currentRevision: draft.revision,
-            });
-          }
-          const composed = yield* compose(caller, workspaceId, specFromRecord(draft), { today });
-          const next = yield* numbered(workspaceId, draft.id, composed);
-          row = yield* repo
-            .update(
-              { ...draft, ...next, status: "issued", issuedAt: at, updatedAt: at },
-              draft.revision,
-            )
-            .pipe(Effect.catchTag("UniqueViolation", numberTaken));
-        } else {
-          const id = yield* newId(DocumentIdSchema.make);
-          const value_1 = yield* specFromInput(workspaceId, from.input);
-          const composed = yield* compose(caller, workspaceId, value_1, { today });
-          const draftRow = newDraftRecord(id, workspaceId, composed, at);
-          row = yield* insertNumbered(
-            draftRow,
-            Effect.map(numbered(workspaceId, id, composed), (next) => ({
-              ...draftRow,
-              ...next,
-              status: "issued" as const,
-              issuedAt: at,
-            })),
-          );
-        }
+        const time = yield* now;
+        const row =
+          "draft" in from
+            ? yield* issueDraft(repo, caller, workspaceId, from, time)
+            : yield* issueFromInput(caller, workspaceId, from.input, time);
         yield* appendAudit(workspaceCaller, {
           workspaceId,
           subject: { entity: "Document", id: row.id },
@@ -220,7 +239,8 @@ export const issue = Effect.fn("issue")(
         if (opts?.send !== undefined) {
           yield* (yield* DocumentSender).send(workspaceCaller, row.id, opts.send);
           // The sender may have written the document (reminder choice, revision).
-          row = yield* repo.get(workspaceId, row.id);
+          const sent = yield* repo.get(workspaceId, row.id);
+          return yield* viewOf(sent);
         }
         return yield* viewOf(row);
       }),
@@ -339,14 +359,8 @@ const patchKeys = (patch: DocumentPatch) =>
 const malformed = (path: string, reason: string) =>
   Invalid.make({ issues: [{ path: [path], code: "request.malformed", params: { reason } }] });
 
-/** The light path: text, dates and payment fields on the stored record; amounts untouched. */
-const lightEdit = Effect.fn("lightEdit")(function* (
-  caller: Caller,
-  row: DocumentRecord,
-  patch: DocumentPatch,
-  number: string | null,
-) {
-  const given = { ...row.given };
+const patchGiven = (current: GivenFields, patch: DocumentPatch): GivenFields => {
+  const given = { ...current };
   if (patch.note !== undefined) given.note = patch.note;
   if (patch.language !== undefined) given.language = patch.language;
   if (patch.paymentMethod !== undefined) given.paymentMethod = patch.paymentMethod;
@@ -354,73 +368,166 @@ const lightEdit = Effect.fn("lightEdit")(function* (
   if (patch.due !== undefined) given.due = patch.due;
   if (patch.issuedOn !== undefined) given.issuedOn = patch.issuedOn;
   if (patch.bankAccount !== undefined) given.bankAccount = patch.bankAccount;
+  return given;
+};
+
+/** Another account of the Workspace in the document currency; its particulars as of now. */
+const issuerWithAccount = Effect.fn("issuerWithAccount")(function* (
+  caller: Caller,
+  row: DocumentRecord,
+  bankAccount: DocumentPatch["bankAccount"],
+) {
+  if (bankAccount === undefined || bankAccount === row.issuer.bankAccount?.id) {
+    return row.issuer;
+  }
+  const workspace = yield* (yield* DocumentIssuers).forDocument(
+    caller,
+    row.workspaceId,
+    row.taxableSupplyOn ?? row.issuedOn,
+  );
+  const account = Option.getOrUndefined(
+    EffectArray.findFirst(workspace.bankAccounts, (a) => a.id === bankAccount),
+  );
+  if (account === undefined) {
+    return yield* NotFound.make({ entity: "BankAccount", id: bankAccount });
+  }
+  if (account.currency !== row.currency) {
+    return yield* Invalid.make({
+      issues: [
+        {
+          path: ["bankAccount"],
+          code: "request.malformed",
+          params: { reason: "currency_mismatch", currency: account.currency },
+        },
+      ],
+    });
+  }
+  return {
+    ...row.issuer,
+    bankAccount: {
+      id: account.id,
+      name: account.name,
+      currency: account.currency,
+      accountNumber: account.accountNumber,
+      iban: account.iban,
+      bic: account.bic,
+    },
+  };
+});
+
+const lightEditDates = Effect.fn("lightEditDates")(function* (
+  row: DocumentRecord,
+  patch: DocumentPatch,
+  given: GivenFields,
+) {
+  const issuedOn = given.issuedOn ?? row.issuedOn;
+  if (patch.due === undefined && patch.issuedOn === undefined) {
+    return { issuedOn, dueOn: row.dueOn };
+  }
+  const due = given.due ?? { inDays: daysBetween(row.issuedOn, row.dueOn) };
+  const dueOn = "on" in due ? due.on : addDaysWithinRange(issuedOn, due.inDays);
+  if (dueOn === null || !isCalendarDate(dueOn)) return yield* malformed("due", "out_of_range");
+  if (dueOn < issuedOn) {
+    return yield* Invalid.make({
+      issues: [{ path: ["due"], code: "document.due_before_issue" }],
+    });
+  }
+  return { issuedOn, dueOn };
+});
+
+/** The light path: text, dates and payment fields on the stored record; amounts untouched. */
+const lightEdit = Effect.fn("lightEdit")(function* (
+  caller: Caller,
+  row: DocumentRecord,
+  patch: DocumentPatch,
+  number: string | null,
+) {
+  const given = patchGiven(row.given, patch);
   if (given.variableSymbol !== undefined && !VARIABLE_SYMBOL.test(given.variableSymbol)) {
     return yield* malformed("variableSymbol", "variable_symbol_invalid");
   }
-  // Another account of the Workspace in the document currency; its particulars as of now.
-  let issuerSnapshot = row.issuer;
-  if (patch.bankAccount !== undefined && patch.bankAccount !== row.issuer.bankAccount?.id) {
-    const workspace = yield* (yield* DocumentIssuers).forDocument(
-      caller,
-      row.workspaceId,
-      row.taxableSupplyOn ?? row.issuedOn,
-    );
-    const account = Option.getOrUndefined(
-      EffectArray.findFirst(workspace.bankAccounts, (a) => a.id === patch.bankAccount),
-    );
-    if (account === undefined) {
-      return yield* NotFound.make({ entity: "BankAccount", id: patch.bankAccount });
-    }
-    if (account.currency !== row.currency) {
-      return yield* Invalid.make({
-        issues: [
-          {
-            path: ["bankAccount"],
-            code: "request.malformed",
-            params: { reason: "currency_mismatch", currency: account.currency },
-          },
-        ],
-      });
-    }
-    issuerSnapshot = {
-      ...row.issuer,
-      bankAccount: {
-        id: account.id,
-        name: account.name,
-        currency: account.currency,
-        accountNumber: account.accountNumber,
-        iban: account.iban,
-        bic: account.bic,
-      },
-    };
-  }
-  const issuedOn = given.issuedOn ?? row.issuedOn;
-  let dueOn = row.dueOn;
-  if (patch.due !== undefined || patch.issuedOn !== undefined) {
-    const due = given.due ?? { inDays: daysBetween(row.issuedOn, row.dueOn) };
-    const nextDueOn = "on" in due ? due.on : addDaysWithinRange(issuedOn, due.inDays);
-    if (nextDueOn === null || !isCalendarDate(nextDueOn))
-      return yield* malformed("due", "out_of_range");
-    if (nextDueOn < issuedOn) {
-      return yield* Invalid.make({
-        issues: [{ path: ["due"], code: "document.due_before_issue" }],
-      });
-    }
-    dueOn = nextDueOn;
-  }
+  const issuer = yield* issuerWithAccount(caller, row, patch.bankAccount);
+  const dates = yield* lightEditDates(row, patch, given);
   return {
     ...row,
     given,
-    issuer: issuerSnapshot,
+    issuer,
     note: patch.note ?? row.note,
     language: patch.language ?? row.language,
     paymentMethod: patch.paymentMethod ?? row.paymentMethod,
     orderNumber: patch.orderNumber ?? row.orderNumber,
-    issuedOn,
-    dueOn,
+    ...dates,
     number,
     variableSymbol: given.variableSymbol ?? digitsOf(number),
   } satisfies DocumentRecord;
+});
+
+const checkIssuedPatch = Effect.fn("checkIssuedPatch")(function* (
+  row: DocumentRecord,
+  patch: DocumentPatch,
+  keys: ReadonlyArray<string>,
+) {
+  const textOnly = row.kind === "payment_tax_document" || row.kind === "credit_note";
+  if (textOnly && EffectArray.some(keys, (k) => !TEXT_FIELDS.has(k))) return yield* illegal();
+  // D3: the series never changes once a number is assigned.
+  if (patch.series !== undefined && patch.series !== row.seriesId) return yield* illegal();
+  const dependents = hasDependents(row);
+  const changesCurrency = patch.currency !== undefined && patch.currency !== row.currency;
+  if (
+    dependents &&
+    (patch.lines !== undefined ||
+      changesCurrency ||
+      (patch.taxableSupplyOn !== undefined && patch.taxableSupplyOn !== row.taxableSupplyOn) ||
+      patch.fx !== undefined)
+  ) {
+    return yield* illegal();
+  }
+  // Recorded payments are in the document currency.
+  if (row.payments > 0 && changesCurrency) return yield* illegal();
+  return dependents;
+});
+
+const recomposeIssued = Effect.fn("recomposeIssued")(function* (
+  caller: Caller,
+  row: DocumentRecord,
+  patch: DocumentPatch,
+  number: string | null,
+  today: IsoDate,
+  dependents: boolean,
+) {
+  const spec = yield* applyPatch(row.workspaceId, specFromRecord(row), {
+    ...patch,
+    series: undefined,
+  });
+  const refresh = patch.refreshParties === true;
+  const composed = yield* compose(caller, row.workspaceId, spec, {
+    today,
+    // Tax results stay frozen even when the parties are refreshed (D6 eligibility,
+    // amounts owed); only the printed particulars follow `refreshParties`.
+    freeze: {
+      contact: !refresh && spec.contactId === row.contactId ? row.contact : undefined,
+      issuer: refresh ? undefined : row.issuer,
+      bankAccount: refresh ? undefined : row.issuer.bankAccount,
+      currency: row.currency,
+      taxableSupplyOn: row.taxableSupplyOn,
+      regime: row.issuer.regime,
+      fx: row.fx,
+      fxOverride: row.fxOverride,
+      paymentRounding: row.paymentRounding,
+    },
+  });
+  // D3a: whatever moved them (prices incl. VAT, rate, Contact, refreshed regime), the
+  // amounts another document relies on stay as issued.
+  if (dependents && encodeTotals(composed.totals) !== encodeTotals(row.totals)) {
+    return yield* illegal();
+  }
+  return {
+    ...row,
+    ...composed,
+    seriesId: row.seriesId,
+    number,
+    variableSymbol: composed.given.variableSymbol ?? digitsOf(number),
+  };
 });
 
 /**
@@ -440,24 +547,7 @@ export const editIssued = Effect.fn("editIssued")(function* (
   const repo = yield* DocumentsRepo;
   const { today, at } = yield* now;
   const keys = patchKeys(patch);
-  const textOnly = row.kind === "payment_tax_document" || row.kind === "credit_note";
-  if (textOnly && EffectArray.some(keys, (k) => !TEXT_FIELDS.has(k))) return yield* illegal();
-  // D3: the series never changes once a number is assigned.
-  if (patch.series !== undefined && patch.series !== row.seriesId) return yield* illegal();
-  const dependents = hasDependents(row);
-  if (
-    dependents &&
-    (patch.lines !== undefined ||
-      (patch.currency !== undefined && patch.currency !== row.currency) ||
-      (patch.taxableSupplyOn !== undefined && patch.taxableSupplyOn !== row.taxableSupplyOn) ||
-      patch.fx !== undefined)
-  ) {
-    return yield* illegal();
-  }
-  // Recorded payments are in the document currency.
-  if (row.payments > 0 && patch.currency !== undefined && patch.currency !== row.currency) {
-    return yield* illegal();
-  }
+  const dependents = yield* checkIssuedPatch(row, patch, keys);
 
   // D4: the new number is reserved for the document; the old one stays reserved.
   let number = row.number;
@@ -470,46 +560,11 @@ export const editIssued = Effect.fn("editIssued")(function* (
     });
   }
 
-  let next: DocumentRecord;
-  if (EffectArray.every(keys, (k) => LIGHT_FIELDS.has(k))) {
-    next = yield* lightEdit(caller, row, patch, number);
-  } else {
-    const spec = yield* applyPatch(row.workspaceId, specFromRecord(row), {
-      ...patch,
-      series: undefined,
-    });
-    const refresh = patch.refreshParties === true;
-    const composed = yield* compose(caller, row.workspaceId, spec, {
-      today,
-      // Tax results stay frozen even when the parties are refreshed (D6 eligibility,
-      // amounts owed); only the printed particulars follow `refreshParties`.
-      freeze: {
-        contact: !refresh && spec.contactId === row.contactId ? row.contact : undefined,
-        issuer: refresh ? undefined : row.issuer,
-        bankAccount: refresh ? undefined : row.issuer.bankAccount,
-        currency: row.currency,
-        taxableSupplyOn: row.taxableSupplyOn,
-        regime: row.issuer.regime,
-        fx: row.fx,
-        fxOverride: row.fxOverride,
-        paymentRounding: row.paymentRounding,
-      },
-    });
-    // D3a: whatever moved them (prices incl. VAT, rate, Contact, refreshed regime), the
-    // amounts another document relies on stay as issued.
-    if (dependents && encodeTotals(composed.totals) !== encodeTotals(row.totals)) {
-      return yield* illegal();
-    }
-    next = {
-      ...row,
-      ...composed,
-      seriesId: row.seriesId,
-      number,
-      variableSymbol: composed.given.variableSymbol ?? digitsOf(number),
-    };
-  }
+  const next = EffectArray.every(keys, (k) => LIGHT_FIELDS.has(k))
+    ? yield* lightEdit(caller, row, patch, number)
+    : yield* recomposeIssued(caller, row, patch, number, today, dependents);
   // With a Credit Note the totals are frozen (D3a), so the stored settlement stands.
-  next = {
+  const updated = {
     ...next,
     settlement:
       dependents && EffectArray.some(row.links, (l) => l.relation === "corrected_by")
@@ -519,7 +574,7 @@ export const editIssued = Effect.fn("editIssued")(function* (
   };
 
   const saved = yield* repo
-    .update(next, row.revision)
+    .update(updated, row.revision)
     .pipe(Effect.catchTag("UniqueViolation", numberTaken));
   yield* appendAudit(caller, {
     workspaceId: row.workspaceId,

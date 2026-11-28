@@ -81,33 +81,33 @@ const enriched = Effect.fn("enriched")(
   (_) => orUnavailable(_),
 );
 
-const make = Effect.gen(function* () {
-  // Only the build dependencies: the build-time context may hold a RequestOutcome
-  // or transaction frame, and providing them per call would override the caller's own.
-  const buildContext = yield* Effect.context<DocumentsDeps>();
-  const context = Context.pick(
-    CoreStore,
-    IdGenerator,
-    DocumentsRepo,
-    NumberingSeries,
-    FxFixings,
-    DocumentContacts,
-    DocumentIssuers,
-    DocumentPriceList,
-    DocumentRenderer,
-    DocumentSender,
-    DocumentActivity,
-  )(buildContext);
-  const sender = yield* DocumentSender;
-  /**
-   * Provides the captured dependencies under the call-time context, which wins: the caller,
-   * `RequestOutcome` and the CoreStore transaction frame of an enclosing transaction (nested
-   * calls, e.g. recurring issuance, run as savepoints) all come from the call site.
-   */
-  const run = <A, E>(effect: Effect.Effect<A, E, DocumentsDeps>) =>
+// Capture only build dependencies so the caller's RequestOutcome and transaction
+// frame always come from the call site, including during nested savepoints.
+const captureDocumentsDeps = Context.pick(
+  CoreStore,
+  IdGenerator,
+  DocumentsRepo,
+  NumberingSeries,
+  FxFixings,
+  DocumentContacts,
+  DocumentIssuers,
+  DocumentPriceList,
+  DocumentRenderer,
+  DocumentSender,
+  DocumentActivity,
+);
+
+const bindDocumentsDeps = Effect.map(Effect.context<DocumentsDeps>(), (buildContext) => {
+  const context = captureDocumentsDeps(buildContext);
+  return <A, E>(effect: Effect.Effect<A, E, DocumentsDeps>) =>
     Effect.flatMap(Effect.context<never>(), (callSite) =>
       Effect.provideContext(effect, Context.merge(context, callSite)),
     );
+});
+
+const make = Effect.gen(function* () {
+  const run = yield* bindDocumentsDeps;
+  const sender = yield* DocumentSender;
   /**
    * Every method's honest error channel fits the domain signature, so there is no cast.
    * DocumentView lacks the resolved language, note and series that rule C4 asks views to echo:
