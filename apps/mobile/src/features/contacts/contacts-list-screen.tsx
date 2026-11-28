@@ -57,9 +57,7 @@ export interface ContactsListContentProps {
 }
 
 export function ContactsListContent(props: ContactsListContentProps) {
-  const { t, text } = useI18n();
-  const ws = props.workspace.slug;
-  const writable = canWriteWorkspace(props.workspace);
+  const { t } = useI18n();
 
   const roleChoices: ReadonlyArray<Choice<RoleFilter>> = useMemo(
     () => [
@@ -69,28 +67,6 @@ export function ContactsListContent(props: ContactsListContentProps) {
     ],
     [t],
   );
-
-  const visible = useMemo(
-    () => filterVisibleContacts(props.paged.items, props.showArchived),
-    [props.paged.items, props.showArchived],
-  );
-
-  const hasFilters =
-    Str.trim(props.searchText) !== "" || props.roleFilter !== "all" || props.showArchived;
-
-  const errorBanner = Option.isSome(props.paged.error)
-    ? (() => {
-        const view = describeError(props.paged.error.value);
-        return (
-          <Banner
-            text={text(view.text)}
-            {...(view.retryable
-              ? { action: { label: t("common.action.retry"), onPress: props.onRetry } }
-              : {})}
-          />
-        );
-      })()
-    : null;
 
   return (
     <View className="gap-4">
@@ -126,68 +102,8 @@ export function ContactsListContent(props: ContactsListContentProps) {
         onChange={props.onChangeShowArchived}
       />
 
-      {errorBanner}
-
-      {props.paged.status === "loading" && visible.length === 0 ? (
-        <Loading label={t("common.state.loading")} />
-      ) : visible.length === 0 ? (
-        <Card>
-          {hasFilters ? (
-            <EmptyState
-              title={t("common.state.noMatches")}
-              body={t("common.state.noMatchesHint")}
-              action={{ label: t("common.action.clearFilters"), onPress: props.onClearFilters }}
-            />
-          ) : (
-            <EmptyState
-              title={t("contacts.list.empty.title")}
-              body={t("contacts.list.empty.body")}
-              {...(writable
-                ? {
-                    action: {
-                      label: t("contacts.list.empty.cta"),
-                      onPress: () =>
-                        props.onNavigate({ _tag: "Contact", ws, id: "new", mode: "edit" }),
-                    },
-                  }
-                : {})}
-            />
-          )}
-        </Card>
-      ) : (
-        <Card className="gap-0 p-1">
-          {Arr.map(visible, (contact) => {
-            const sub = contactSubtitle(contact);
-            return (
-              <ListRow
-                key={contact.id}
-                testID={`contact-row-${contact.id}`}
-                leading={User}
-                title={contact.name}
-                {...(sub !== "" ? { subtitle: sub } : {})}
-                badge={
-                  <View className="flex-row flex-wrap justify-end gap-1">
-                    {Arr.map(contact.roles, (role) => (
-                      <Badge
-                        key={role}
-                        tone={role === "customer" ? "info" : "neutral"}
-                        label={t(enumKey({ name: "contactRole", value: role }))}
-                      />
-                    ))}
-                    {contact.archived ? (
-                      <Badge tone="draft" label={t("common.action.archive")} />
-                    ) : null}
-                  </View>
-                }
-                onPress={() =>
-                  props.onNavigate({ _tag: "Contact", ws, id: contact.id, mode: "view" })
-                }
-              />
-            );
-          })}
-        </Card>
-      )}
-
+      <ContactsSearchError error={props.paged.error} onRetry={props.onRetry} />
+      <ContactsListResults {...props} />
       {Paged.hasMore(props.paged) ? (
         <Button
           kind="outlined"
@@ -197,6 +113,114 @@ export function ContactsListContent(props: ContactsListContentProps) {
         />
       ) : null}
     </View>
+  );
+}
+function ContactsSearchError({
+  error,
+  onRetry,
+}: {
+  readonly error: ContactsListContentProps["paged"]["error"];
+  readonly onRetry: () => void;
+}) {
+  const { t, text } = useI18n();
+  if (Option.isNone(error)) return null;
+  const view = describeError(error.value);
+  return (
+    <Banner
+      text={text(view.text)}
+      {...(view.retryable ? { action: { label: t("common.action.retry"), onPress: onRetry } } : {})}
+    />
+  );
+}
+
+function ContactsListResults(props: ContactsListContentProps) {
+  const { t } = useI18n();
+  const visible = useMemo(
+    () => filterVisibleContacts(props.paged.items, props.showArchived),
+    [props.paged.items, props.showArchived],
+  );
+
+  const hasFilters =
+    Str.trim(props.searchText) !== "" || props.roleFilter !== "all" || props.showArchived;
+  if (visible.length > 0) return <ContactRows {...props} visible={visible} />;
+  if (props.paged.status === "loading") return <Loading label={t("common.state.loading")} />;
+  return <ContactsEmptyState {...props} hasFilters={hasFilters} />;
+}
+
+function ContactsEmptyState(
+  props: Pick<ContactsListContentProps, "workspace" | "onNavigate" | "onClearFilters"> & {
+    readonly hasFilters: boolean;
+  },
+) {
+  const { t } = useI18n();
+  const ws = props.workspace.slug;
+  const writable = canWriteWorkspace(props.workspace);
+  const { hasFilters } = props;
+
+  return (
+    <Card>
+      {hasFilters ? (
+        <EmptyState
+          title={t("common.state.noMatches")}
+          body={t("common.state.noMatchesHint")}
+          action={{ label: t("common.action.clearFilters"), onPress: props.onClearFilters }}
+        />
+      ) : (
+        <EmptyState
+          title={t("contacts.list.empty.title")}
+          body={t("contacts.list.empty.body")}
+          {...(writable
+            ? {
+                action: {
+                  label: t("contacts.list.empty.cta"),
+                  onPress: () => props.onNavigate({ _tag: "Contact", ws, id: "new", mode: "edit" }),
+                },
+              }
+            : {})}
+        />
+      )}
+    </Card>
+  );
+}
+
+function ContactRows(
+  props: Pick<ContactsListContentProps, "workspace" | "onNavigate"> & {
+    readonly visible: ReadonlyArray<ContactRecord>;
+  },
+) {
+  const { t } = useI18n();
+  const ws = props.workspace.slug;
+  const { visible } = props;
+  return (
+    <Card className="gap-0 p-1">
+      {Arr.map(visible, (contact) => {
+        const sub = contactSubtitle(contact);
+        return (
+          <ListRow
+            key={contact.id}
+            testID={`contact-row-${contact.id}`}
+            leading={User}
+            title={contact.name}
+            {...(sub !== "" ? { subtitle: sub } : {})}
+            badge={
+              <View className="flex-row flex-wrap justify-end gap-1">
+                {Arr.map(contact.roles, (role) => (
+                  <Badge
+                    key={role}
+                    tone={role === "customer" ? "info" : "neutral"}
+                    label={t(enumKey({ name: "contactRole", value: role }))}
+                  />
+                ))}
+                {contact.archived ? (
+                  <Badge tone="draft" label={t("common.action.archive")} />
+                ) : null}
+              </View>
+            }
+            onPress={() => props.onNavigate({ _tag: "Contact", ws, id: contact.id, mode: "view" })}
+          />
+        );
+      })}
+    </Card>
   );
 }
 
@@ -211,22 +235,21 @@ export function ContactsListScreen() {
   return <WorkspaceContactsList key={workspace.id} workspace={workspace} />;
 }
 
-function WorkspaceContactsList({ workspace }: { readonly workspace: WorkspaceSummary }) {
+type ContactPageStep = ReturnType<typeof Paged.init<ContactRecord, ContactQuery>>;
+
+function useContactPages(
+  workspaceId: WorkspaceSummary["id"],
+  searchText: string,
+  roleFilter: RoleFilter,
+) {
   const api = useApi();
-  const { t } = useI18n();
-  const writable = canWriteWorkspace(workspace);
-
-  const [searchText, setSearchText] = useState("");
-  const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
-  const [showArchived, setShowArchived] = useState(false);
-
   const [paged, setPaged] = useState<PagedState<ContactRecord, ContactQuery>>(
     () => Paged.init<ContactRecord, ContactQuery>({}).paged,
   );
   const pagedRef = useRef(paged);
 
   const runFetch = useCallback(
-    (step: ReturnType<typeof Paged.init<ContactRecord, ContactQuery>>) =>
+    (step: ContactPageStep) =>
       forkFeatureEffect(
         Effect.gen(function* () {
           setPaged(step.paged);
@@ -236,7 +259,7 @@ function WorkspaceContactsList({ workspace }: { readonly workspace: WorkspaceSum
           const result = yield* Effect.promise(() =>
             api.run((client) =>
               client.contacts.search({
-                params: inWorkspace(workspace.id),
+                params: inWorkspace(workspaceId),
                 query: {
                   text: query.text,
                   role: query.role,
@@ -265,7 +288,7 @@ function WorkspaceContactsList({ workspace }: { readonly workspace: WorkspaceSum
           }
         }),
       ),
-    [api, workspace.id],
+    [api, workspaceId],
   );
 
   useEffect(() => {
@@ -281,6 +304,17 @@ function WorkspaceContactsList({ workspace }: { readonly workspace: WorkspaceSum
   const onLoadMore = useCallback(() => {
     runFetch(Paged.loadMore(pagedRef.current));
   }, [runFetch]);
+
+  return { paged, onRefresh, onLoadMore };
+}
+
+function WorkspaceContactsList({ workspace }: { readonly workspace: WorkspaceSummary }) {
+  const { t } = useI18n();
+  const writable = canWriteWorkspace(workspace);
+  const [searchText, setSearchText] = useState("");
+  const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
+  const [showArchived, setShowArchived] = useState(false);
+  const { paged, onRefresh, onLoadMore } = useContactPages(workspace.id, searchText, roleFilter);
 
   const onClearFilters = useCallback(() => {
     setSearchText("");

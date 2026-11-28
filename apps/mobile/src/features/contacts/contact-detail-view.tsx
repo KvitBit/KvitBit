@@ -1,0 +1,473 @@
+import type { WorkspaceSummary } from "@kvitbit/domain/contract";
+import type { Remote } from "@kvitbit/ui-port/api";
+import { formatDate, formatDateTime, formatMoney, parseIsoDate } from "@kvitbit/ui-port/format";
+import { enumKey } from "@kvitbit/ui-port/i18n";
+import type { Route } from "@kvitbit/ui-port/view-models";
+import * as Arr from "effect/Array";
+import { Archive, FilePlus2, FileText, Pencil, Receipt, RefreshCw } from "lucide-react-native";
+import { View } from "react-native";
+import { useI18n } from "../../i18n/i18n-provider";
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  EmptyState,
+  ListRow,
+  RemoteView,
+  Section,
+  Text,
+} from "../../ui";
+import type { DashboardDocument } from "../dashboard/model";
+import type { ContactExpense } from "./expense-history";
+import {
+  type ContactRecord,
+  canEditContact,
+  type RegistryDiffItem,
+  type RegistryPreview,
+  type summarizeContactReceivables,
+} from "./model";
+
+const formatAddress = (contact: ContactRecord): string =>
+  Arr.join(
+    Arr.filter(
+      [
+        contact.address.street,
+        contact.address.postalCode,
+        contact.address.city,
+        contact.address.country,
+      ],
+      (p): p is string => p !== null && p !== "",
+    ),
+    ", ",
+  );
+
+interface ContactDetailViewProps {
+  readonly workspace: WorkspaceSummary;
+  readonly contact: ContactRecord;
+  readonly documents: Remote<ReadonlyArray<DashboardDocument>>;
+  readonly onRetryDocuments: () => void;
+  readonly receivables: Remote<ReturnType<typeof summarizeContactReceivables> | null>;
+  readonly onRetryReceivables: () => void;
+  readonly expenses: Remote<ReadonlyArray<ContactExpense>>;
+  readonly onRetryExpenses: () => void;
+  readonly onEdit: () => void;
+  readonly onArchive: () => void;
+  readonly archiving: boolean;
+  readonly onRefreshAres: () => void;
+  readonly refreshingAres: boolean;
+  readonly aresDiff: Pick<RegistryPreview, "result" | "items"> | null;
+  readonly onApplyAresDiff: () => void;
+  readonly onDismissAresDiff: () => void;
+  readonly applyingAres: boolean;
+  readonly onNavigate: (route: Route) => void;
+}
+
+export function ContactDetailView(props: ContactDetailViewProps) {
+  const { t, local } = useI18n();
+  const { contact, workspace } = props;
+  const editable = canEditContact(workspace, contact);
+
+  return (
+    <View className="gap-4">
+      {workspace.closed ? <Banner tone="warning" text={t("shell.closedWorkspace")} /> : null}
+      {contact.archived ? (
+        <Banner
+          tone="info"
+          text={local({
+            cs: "Tento kontakt je archivovaný a nezobrazuje se ve výběrech. Jeho doklady zůstávají zachovány.",
+            en: "This contact is archived and hidden from pickers. Its documents remain intact.",
+          })}
+        />
+      ) : null}
+      <ContactOverview {...props} editable={editable} />
+      <RegistryChanges {...props} />
+      <ContactParticulars contact={contact} />
+      <ContactBillingDefaults defaults={contact.defaults} />
+      <ContactDocuments {...props} />
+      <ContactExpenses {...props} />
+      {editable ? <ContactManagementActions {...props} /> : null}
+    </View>
+  );
+}
+
+function ContactOverview(
+  props: Pick<
+    ContactDetailViewProps,
+    "contact" | "workspace" | "onNavigate" | "refreshingAres" | "onRefreshAres"
+  > & { readonly editable: boolean },
+) {
+  const { t, locale, local } = useI18n();
+  const { contact, workspace, editable } = props;
+  const ws = workspace.slug;
+  return (
+    <Card>
+      <View className="flex-row items-center gap-2">
+        <Text variant="titleLarge" className="flex-1">
+          {contact.name}
+        </Text>
+        <View className="flex-row flex-wrap gap-1">
+          {Arr.map(contact.roles, (role) => (
+            <Badge
+              key={role}
+              tone={role === "customer" ? "info" : "neutral"}
+              label={t(enumKey({ name: "contactRole", value: role }))}
+            />
+          ))}
+          {contact.archived ? <Badge tone="draft" label={t("common.action.archive")} /> : null}
+        </View>
+      </View>
+
+      {contact.legalForm !== null ? (
+        <Text variant="bodyMedium" color="onSurfaceVariant">
+          {contact.legalForm}
+        </Text>
+      ) : null}
+
+      {contact.registryFetchedAt !== null ? (
+        <Text variant="meta" color="onSurfaceVariant">
+          {local({
+            cs: `Z ARES (${formatDateTime({ locale, instant: contact.registryFetchedAt })})`,
+            en: `From ARES (${formatDateTime({ locale, instant: contact.registryFetchedAt })})`,
+          })}
+        </Text>
+      ) : null}
+
+      {editable ? (
+        <View className="mt-1 flex-row flex-wrap gap-2">
+          <Button
+            label={t("contacts.detail.newInvoice")}
+            icon={FilePlus2}
+            onPress={() =>
+              props.onNavigate({
+                _tag: "DocumentNew",
+                ws,
+                kind: "invoice",
+                from: { _tag: "Contact", id: contact.id },
+              })
+            }
+          />
+          {contact.ico !== null ? (
+            <Button
+              kind="tonal"
+              label={t("contacts.detail.refreshAres")}
+              icon={RefreshCw}
+              busy={props.refreshingAres}
+              onPress={props.onRefreshAres}
+            />
+          ) : null}
+        </View>
+      ) : null}
+    </Card>
+  );
+}
+
+function RegistryChanges(
+  props: Pick<
+    ContactDetailViewProps,
+    "aresDiff" | "applyingAres" | "onApplyAresDiff" | "onDismissAresDiff"
+  >,
+) {
+  const { t, locale, local } = useI18n();
+  const fieldLabel = (field: RegistryDiffItem["field"]): string => {
+    switch (field) {
+      case "name":
+        return t("common.field.name");
+      case "dic":
+        return t("common.field.dic");
+      case "legalForm":
+        return local({ cs: "Právní forma", en: "Legal form" });
+      case "street":
+        return t("common.field.street");
+      case "city":
+        return t("common.field.city");
+      case "postalCode":
+        return t("common.field.postalCode");
+      case "country":
+        return t("common.field.country");
+    }
+  };
+  if (props.aresDiff === null) return null;
+  return (
+    <Card>
+      <Text variant="titleMedium">{local({ cs: "Změny z ARES", en: "Changes from ARES" })}</Text>
+      {props.aresDiff.result.terminatedOn !== null ? (
+        <Banner
+          tone="warning"
+          text={local({
+            cs: `Subjekt byl ukončen dne ${formatDate({ locale, date: props.aresDiff.result.terminatedOn })}.`,
+            en: `Entity was terminated on ${formatDate({ locale, date: props.aresDiff.result.terminatedOn })}.`,
+          })}
+        />
+      ) : null}
+      {Arr.map(props.aresDiff.items, (item) => (
+        <ListRow
+          key={item.field}
+          title={fieldLabel(item.field)}
+          subtitle={`${item.before ?? t("common.state.notSet")} → ${item.after ?? t("common.state.notSet")}`}
+        />
+      ))}
+      <View className="mt-1 flex-row flex-wrap gap-2">
+        <Button
+          label={t("common.action.apply")}
+          busy={props.applyingAres}
+          onPress={props.onApplyAresDiff}
+        />
+        <Button
+          kind="outlined"
+          label={t("common.action.cancel")}
+          onPress={props.onDismissAresDiff}
+        />
+      </View>
+    </Card>
+  );
+}
+
+function ContactParticulars({ contact }: { readonly contact: ContactRecord }) {
+  const { t } = useI18n();
+  return (
+    <Section title={t("contacts.detail.particulars")}>
+      <Card className="gap-0 p-1">
+        <ListRow title={t("common.field.ico")} trailing={contact.ico ?? t("common.state.notSet")} />
+        <ListRow title={t("common.field.dic")} trailing={contact.dic ?? t("common.state.notSet")} />
+        <ListRow title={t("common.field.address")} subtitle={formatAddress(contact)} />
+        {contact.phone !== null ? (
+          <ListRow title={t("common.field.phone")} trailing={contact.phone} />
+        ) : null}
+        <ListRow
+          title={t("contacts.editor.invoicingEmails")}
+          subtitle={
+            contact.billingEmails.length > 0
+              ? Arr.join(contact.billingEmails, ", ")
+              : t("common.state.notSet")
+          }
+        />
+        {contact.note !== null ? (
+          <ListRow title={t("common.field.note")} subtitle={contact.note} />
+        ) : null}
+      </Card>
+    </Section>
+  );
+}
+
+function ContactBillingDefaults({ defaults }: { readonly defaults: ContactRecord["defaults"] }) {
+  const { t } = useI18n();
+  const reminderLabel =
+    defaults.reminderPolicy === undefined || defaults.reminderPolicy.mode === "inherit"
+      ? t("contacts.override.workspaceDefault")
+      : defaults.reminderPolicy.mode === "disabled"
+        ? t(enumKey({ name: "reminderMode", value: "disabled" }))
+        : `${t(enumKey({ name: "reminderMode", value: "custom" }))} (${Arr.join(Arr.map(defaults.reminderPolicy.offsetsDays, String), ", ")})`;
+  return (
+    <Section title={t("contacts.detail.billingDefaults")}>
+      <Card className="gap-0 p-1">
+        <ListRow
+          title={t("contacts.editor.defaults.currency")}
+          trailing={defaults.currency ?? t("contacts.override.workspaceDefault")}
+          badge={
+            defaults.currency !== undefined ? (
+              <Badge tone="info" label={t("contacts.override.overridden")} />
+            ) : undefined
+          }
+        />
+        <ListRow
+          title={t("contacts.editor.defaults.language")}
+          trailing={
+            defaults.language !== undefined
+              ? t(enumKey({ name: "locale", value: defaults.language }))
+              : t("contacts.override.workspaceDefault")
+          }
+          badge={
+            defaults.language !== undefined ? (
+              <Badge tone="info" label={t("contacts.override.overridden")} />
+            ) : undefined
+          }
+        />
+        <ListRow
+          title={t("contacts.editor.defaults.dueDays")}
+          trailing={
+            defaults.dueDays !== undefined
+              ? t("common.time.days", { count: defaults.dueDays })
+              : t("contacts.override.workspaceDefault")
+          }
+          badge={
+            defaults.dueDays !== undefined ? (
+              <Badge tone="info" label={t("contacts.override.overridden")} />
+            ) : undefined
+          }
+        />
+        <ListRow
+          title={t("contacts.editor.defaults.paymentMethod")}
+          trailing={
+            defaults.paymentMethod !== undefined
+              ? t(enumKey({ name: "paymentMethod", value: defaults.paymentMethod }))
+              : t("contacts.override.workspaceDefault")
+          }
+          badge={
+            defaults.paymentMethod !== undefined ? (
+              <Badge tone="info" label={t("contacts.override.overridden")} />
+            ) : undefined
+          }
+        />
+        <ListRow title={t("contacts.editor.defaults.reminders")} subtitle={reminderLabel} />
+        {defaults.defaultNote !== undefined && defaults.defaultNote !== "" ? (
+          <ListRow title={t("contacts.editor.defaults.note")} subtitle={defaults.defaultNote} />
+        ) : null}
+      </Card>
+    </Section>
+  );
+}
+
+function ContactDocuments(
+  props: Pick<
+    ContactDetailViewProps,
+    | "contact"
+    | "workspace"
+    | "receivables"
+    | "onRetryReceivables"
+    | "documents"
+    | "onRetryDocuments"
+    | "onNavigate"
+  >,
+) {
+  const { t, locale, local } = useI18n();
+  const { contact } = props;
+  const ws = props.workspace.slug;
+  return (
+    <Section
+      title={t("contacts.detail.documents")}
+      action={
+        <Button
+          kind="text"
+          label={t("common.action.view")}
+          onPress={() =>
+            props.onNavigate({ _tag: "Documents", ws, query: { contact: contact.id } })
+          }
+        />
+      }
+    >
+      <RemoteView state={props.receivables} onRetry={props.onRetryReceivables}>
+        {(summary) =>
+          summary === null ? null : (
+            <Card className="gap-0 p-1">
+              <ListRow
+                title={local({ cs: "Dlužná částka", en: "Outstanding balance" })}
+                trailing={formatMoney(locale, summary.outstanding)}
+              />
+              <ListRow
+                title={t("reports.suite.receivables.overdue")}
+                trailing={String(summary.overdueCount)}
+              />
+            </Card>
+          )
+        }
+      </RemoteView>
+      <RemoteView state={props.documents} onRetry={props.onRetryDocuments}>
+        {(docs) =>
+          docs.length === 0 ? (
+            <Card>
+              <EmptyState title={t("common.state.empty")} />
+            </Card>
+          ) : (
+            <Card className="gap-0 p-1">
+              {Arr.map(docs, (doc) => (
+                <ListRow
+                  key={doc.id}
+                  leading={FileText}
+                  title={doc.number ?? t(enumKey({ name: "documentKind", value: doc.kind }))}
+                  subtitle={formatDate({ locale, date: doc.issuedOn })}
+                  trailing={formatMoney(locale, doc.total)}
+                  badge={
+                    doc.overdue ? (
+                      <Badge tone="warning" label={t("enum.badge.overdue")} />
+                    ) : undefined
+                  }
+                  onPress={() =>
+                    props.onNavigate({ _tag: "Document", ws, id: doc.id, tab: "preview" })
+                  }
+                />
+              ))}
+            </Card>
+          )
+        }
+      </RemoteView>
+    </Section>
+  );
+}
+
+function ContactExpenses(
+  props: Pick<ContactDetailViewProps, "workspace" | "expenses" | "onRetryExpenses" | "onNavigate">,
+) {
+  const { t, locale, local } = useI18n();
+  const ws = props.workspace.slug;
+  return (
+    <Section title={t("expenses.list.title")}>
+      <RemoteView state={props.expenses} onRetry={props.onRetryExpenses}>
+        {(expenses) =>
+          expenses.length === 0 ? (
+            <Card>
+              <EmptyState
+                title={local({
+                  cs: "Žádné náklady tohoto kontaktu",
+                  en: "No expenses for this contact",
+                })}
+              />
+            </Card>
+          ) : (
+            <Card className="gap-0 p-1">
+              {Arr.map(expenses, (expense) => (
+                <ListRow
+                  key={expense.id}
+                  leading={Receipt}
+                  title={expense.supplierDocumentNumber ?? t("expenses.editor.title")}
+                  {...(expense.issuedOn !== null && parseIsoDate(expense.issuedOn) !== null
+                    ? { subtitle: formatDate({ locale, date: expense.issuedOn }) }
+                    : {})}
+                  {...(expense.total !== null && expense.currency !== null
+                    ? {
+                        trailing: formatMoney(locale, {
+                          amount: expense.total,
+                          currency: expense.currency,
+                        }),
+                      }
+                    : {})}
+                  badge={
+                    expense.status === "incomplete" ? (
+                      <Badge tone="warning" label={t("enum.badge.incomplete")} />
+                    ) : undefined
+                  }
+                  onPress={() =>
+                    props.onNavigate({ _tag: "Expense", ws, id: expense.id, mode: "view" })
+                  }
+                />
+              ))}
+            </Card>
+          )
+        }
+      </RemoteView>
+    </Section>
+  );
+}
+
+function ContactManagementActions(
+  props: Pick<ContactDetailViewProps, "onEdit" | "archiving" | "onArchive">,
+) {
+  const { t } = useI18n();
+  return (
+    <View className="mt-1 flex-row flex-wrap gap-2">
+      <Button
+        kind="outlined"
+        icon={Pencil}
+        label={t("common.action.edit")}
+        onPress={props.onEdit}
+      />
+      <Button
+        kind="danger"
+        icon={Archive}
+        label={t("common.action.archive")}
+        busy={props.archiving}
+        onPress={props.onArchive}
+      />
+    </View>
+  );
+}
