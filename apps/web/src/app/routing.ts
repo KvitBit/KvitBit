@@ -92,6 +92,7 @@ const resource = { ...workspace, id: Schema.String };
 
 const webRoutes = UiRoute.union({
   Landing: UiRoute.make("/"),
+  McpDocs: UiRoute.make("/docs/mcp"),
   Legal: UiRoute.make("/legal/:page", { params: { page: Schema.String } }),
   SignUp: UiRoute.make("/sign-up", { search: search("invitation") }),
   SignIn: UiRoute.make("/sign-in", { search: search("returnTo", "magic") }),

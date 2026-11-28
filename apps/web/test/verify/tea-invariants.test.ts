@@ -99,6 +99,7 @@ const arbPeriod = fc.oneof(
 
 const arbRoute: fc.Arbitrary<Route> = fc.oneof(
   fc.constant<Route>({ _tag: "Landing" }),
+  fc.constant<Route>({ _tag: "McpDocs" }),
   fc
     .constantFrom("terms" as const, "privacy" as const)
     .map((page): Route => ({ _tag: "Legal", page })),
@@ -285,6 +286,7 @@ const WS_NON_MEMBER = WorkspaceSlug.make("foreign-workspace");
 
 const sampleRoutesFor = (ws: WorkspaceSlug): ReadonlyArray<Route> => [
   { _tag: "Landing" },
+  { _tag: "McpDocs" },
   { _tag: "Legal", page: "terms" },
   { _tag: "SignUp" },
   { _tag: "SignIn" },
@@ -318,6 +320,7 @@ const sampleRoutesFor = (ws: WorkspaceSlug): ReadonlyArray<Route> => [
 
 const expectedScope = {
   Landing: "public",
+  McpDocs: "public",
   Legal: "public",
   SignUp: "public",
   SignIn: "public",

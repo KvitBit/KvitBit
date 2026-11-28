@@ -40,6 +40,13 @@ const currentInvoiceHeadingPattern = /Current invoice$/;
 const earlierInvoiceHeadingPattern = /Earlier invoice$/;
 const overdueLabelPattern = /^(Overdue|Po splatnosti)$/;
 
+const webMcpChunkPattern = /\/assets\/tools-[^/]+\.js$/;
+const mcpLinkPattern = /MCP/;
+const mcpDocsPathPattern = /\/docs\/mcp$/;
+const mcpSiteInfoPattern = /kvitbit_get_site_info/;
+const mcpDraftToolPattern = /kvitbit_create_invoice_draft/;
+const mcpPageContextPattern = /kvitbit_get_page_context/;
+
 const DEMO_WS = "novak-design";
 const paths = Effect.runSync(Path.Path.pipe(Effect.provide(Path.layer)));
 const renderFixture = promisify(execFile);
@@ -959,5 +966,58 @@ if (!("Bun" in globalThis)) {
 
       errors.assertClean();
     });
+  });
+
+  test("loads WebMCP tools only with browser support and revokes workspace access on navigation", async ({
+    page,
+  }) => {
+    const toolRequests: Array<string> = [];
+    page.on("request", (request) => {
+      if (webMcpChunkPattern.test(request.url())) toolRequests.push(request.url());
+    });
+    await page.goto("/");
+    const docs = page.getByRole("link", { name: mcpLinkPattern });
+    await expect(docs).toBeVisible();
+    expect(toolRequests).toEqual([]);
+
+    await page.addInitScript(() => {
+      const active = new Set<string>();
+      const update = () => {
+        let names = "";
+        for (const name of active) names += `${name} `;
+        document.documentElement.setAttribute("data-webmcp-tools", names);
+      };
+      const registerTool = async (tool: { name: string }, { signal }: { signal: AbortSignal }) => {
+        await Promise.resolve();
+        if (signal.aborted) return;
+        if (active.has(tool.name)) throw new DOMException(tool.name, "InvalidStateError");
+        active.add(tool.name);
+        update();
+        signal.addEventListener(
+          "abort",
+          () => {
+            active.delete(tool.name);
+            update();
+          },
+          { once: true },
+        );
+      };
+      Object.defineProperty(document, "modelContext", { value: { registerTool } });
+    });
+    await page.reload();
+    const root = page.locator("html");
+    await expect(root).toHaveAttribute("data-webmcp-tools", mcpSiteInfoPattern);
+    await expect(root).not.toHaveAttribute("data-webmcp-tools", mcpDraftToolPattern);
+    expect(toolRequests.length).toBeGreaterThan(0);
+    await docs.click();
+    await expect(page).toHaveURL(mcpDocsPathPattern);
+    await expect(root).toHaveAttribute("data-webmcp-tools", mcpPageContextPattern);
+
+    await page.goto(`/w/${DEMO_WS}`);
+    await expect(root).toHaveAttribute("data-webmcp-tools", mcpDraftToolPattern);
+    await page.goBack();
+    await expect(page).toHaveURL(mcpDocsPathPattern);
+    await expect(root).toHaveAttribute("data-webmcp-tools", mcpPageContextPattern);
+    await expect(root).not.toHaveAttribute("data-webmcp-tools", mcpDraftToolPattern);
   });
 }

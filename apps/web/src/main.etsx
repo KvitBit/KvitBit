@@ -22,6 +22,9 @@ import { browserDates } from "./app/utc-date";
 import { feedbackSubscription } from "./runtime/feedback-subscription";
 import { matchesShortcut } from "./ui/sdk";
 
+import type { RunTool } from "./webmcp/context";
+import { webMcpSubscriptions } from "./webmcp/subscription";
+
 const macIphoneIpadPattern = /Mac|iPhone|iPad|iPod/i;
 
 export { Flags, Message, Model } from "./app/root";
@@ -306,33 +309,37 @@ const changedDate = Subscription.make(
 
 // Effect UI defines the callable component and its additional runtime properties.
 
-export const App = Html.component({
-  name: "Kvitbit",
-  props: Flags,
-  model: Model,
-  message: Message,
-  restore: false,
-}).make({
-  init: ($) => {
-    const result = init($.props);
-    return $.set(result.model).run(...(result.commands ?? []));
-  },
-  update: ($, message) => {
-    const result = update($.model, message);
-    return $.set(result.model).run(...(result.commands ?? []));
-  },
-  subscriptions: ({ model }) => [
-    Router.subscription(
-      BrowserRoutes,
-      Option.getOrElse(BrowserRoutes.parse(model.path), () =>
-        BrowserRoutes.ErrorPage({ params: { kind: "not-found" } }),
+export const makeApp = (runTool?: RunTool) =>
+  Html.component({
+    name: "Kvitbit",
+    props: Flags,
+    model: Model,
+    message: Message,
+    restore: false,
+  }).make({
+    init: ($) => {
+      const result = init($.props);
+      return $.set(result.model).run(...(result.commands ?? []));
+    },
+    update: ($, message) => {
+      const result = update($.model, message);
+      return $.set(result.model).run(...(result.commands ?? []));
+    },
+    subscriptions: ({ model }) => [
+      Router.subscription(
+        BrowserRoutes,
+        Option.getOrElse(BrowserRoutes.parse(model.path), () =>
+          BrowserRoutes.ErrorPage({ params: { kind: "not-found" } }),
+        ),
+        (route) => Message.ChangedUrl({ path: BrowserRoutes.print(route) }),
       ),
-      (route) => Message.ChangedUrl({ path: BrowserRoutes.print(route) }),
-    ),
-    shortcut,
-    changedDate,
-    ...feedbackSubscription(model),
-  ],
-  view: (_h, model) => <Shell model={model} ctx={contextOf(model)} />,
-  head: ({ model }) => [Head.title("Kvitbit"), HtmlHead.lang(model.prefs.locale)],
-});
+      shortcut,
+      changedDate,
+      ...feedbackSubscription(model),
+      ...webMcpSubscriptions({ run: runTool, page: contextOf(model) }),
+    ],
+    view: (_h, model) => <Shell model={model} ctx={contextOf(model)} />,
+    head: ({ model }) => [Head.title("Kvitbit"), HtmlHead.lang(model.prefs.locale)],
+  });
+
+export const App = makeApp();

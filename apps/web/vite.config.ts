@@ -57,6 +57,19 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    proxy: { "/api": "http://localhost:8080", "/mcp": "http://localhost:8080" },
+    proxy: {
+      "/api": "http://localhost:8080",
+      "/mcp": "http://localhost:8080",
+      "/llms.txt": "http://localhost:8080",
+      "/llms-full.txt": "http://localhost:8080",
+      "/robots.txt": "http://localhost:8080",
+      "/sitemap.xml": "http://localhost:8080",
+      "/.well-known": "http://localhost:8080",
+      "/index.md": "http://localhost:8080",
+      "/docs/mcp.md": "http://localhost:8080",
+      "/android.md": "http://localhost:8080",
+      "/legal/privacy.md": "http://localhost:8080",
+      "/legal/terms.md": "http://localhost:8080",
+    },
   },
 });
