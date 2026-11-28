@@ -1,16 +1,17 @@
-import type { WorkspaceId } from "@kvitbit/domain/contract";
-import { err, Paged, type PagedStep, Remote, UiError } from "@kvitbit/ui-port/api";
+import type { DocumentSummary, Page, WorkspaceId } from "@kvitbit/domain/contract";
+import { type ApiResult, err, Paged, type PagedStep, Remote, UiError } from "@kvitbit/ui-port/api";
 import type { DocumentListQuery } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useApi } from "../../runtime/api-runtime";
+import { type ApiRunner, useApi } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import { runFeatureEffect } from "../ui-effect";
 import { type DocumentSummaryView, parseDocumentSummary } from "./codecs";
 
 type DocumentPageStep = PagedStep<DocumentSummaryView, DocumentListQuery>;
+type DocumentPage = DocumentPageStep["paged"];
 type ReportError = (error: UiError) => void;
 
 interface PageActions {
@@ -18,10 +19,79 @@ interface PageActions {
   readonly loadMore: (reportError: ReportError) => void;
 }
 
+interface DocumentPageScope {
+  readonly run: ApiRunner["run"];
+  readonly workspaceId: WorkspaceId;
+  readonly initial: DocumentPageStep;
+}
+
+interface PageSession {
+  active: boolean;
+  page: DocumentPage;
+  readonly publish: (page: DocumentPage) => void;
+}
+
 const idlePageActions: PageActions = {
   reload: () => undefined,
   loadMore: () => undefined,
 };
+
+function decodePageResponse(
+  response: ApiResult<Page<DocumentSummary>>,
+): ApiResult<Page<DocumentSummaryView>> {
+  if (response._tag === "Err") return response;
+  return {
+    ...response,
+    value: { ...response.value, items: Arr.map(response.value.items, parseDocumentSummary) },
+  };
+}
+
+function publishPageResult(
+  page: DocumentPage,
+  publish: (page: DocumentPage) => void,
+  reportError?: ReportError,
+) {
+  if (reportError !== undefined && Option.isSome(page.error)) {
+    publish({ ...page, status: "ready", error: Option.none() });
+    reportError(page.error.value);
+  } else {
+    publish(page);
+  }
+}
+
+function pageRemote(page: DocumentPage): Remote<ReadonlyArray<DocumentSummaryView>> {
+  if (page.status === "loading") return Remote.load(Remote.idle);
+  if (Option.isSome(page.error)) {
+    const stale = page.items.length === 0 ? Remote.idle : Remote.ready(page.items);
+    return Remote.fail(stale, page.error.value);
+  }
+  return Remote.ready(page.items);
+}
+
+const requestPage = Effect.fn("request")(function* (
+  scope: DocumentPageScope,
+  session: PageSession,
+  step: DocumentPageStep,
+  reportError?: ReportError,
+): Effect.fn.Return<void> {
+  const { fetch } = step;
+  if (fetch === null) return;
+  if (step.paged !== session.page) session.publish(step.paged);
+
+  const response = yield* fromMobilePromise(() =>
+    scope.run((api) =>
+      api.documents.list({ params: { workspaceId: scope.workspaceId }, query: fetch.query }),
+    ),
+  ).pipe(Effect.orElseSucceed(() => err(UiError.unexpected())));
+  if (!session.active || fetch.seq !== session.page.seq) return;
+
+  const received = Paged.receive(session.page, fetch.seq, decodePageResponse(response));
+  if (received.fetch !== null) {
+    yield* requestPage(scope, session, received);
+  } else {
+    publishPageResult(received.paged, session.publish, reportError);
+  }
+});
 
 export function useDocumentPages({
   workspaceId,
@@ -43,79 +113,34 @@ export function useDocumentPages({
   const actions = useRef(idlePageActions);
 
   useLayoutEffect(() => {
-    let active = true;
-    let page = scope.initial.paged;
-    const publish = (next: typeof page) => {
-      page = next;
-      setResult({ scope, page });
+    const session: PageSession = {
+      active: true,
+      page: scope.initial.paged,
+      publish: (next) => {
+        session.page = next;
+        setResult({ scope, page: next });
+      },
     };
-    const request = Effect.fn("request")(function* (
-      step: DocumentPageStep,
-      reportError?: ReportError,
-    ): Effect.fn.Return<void> {
-      const { fetch } = step;
-      if (fetch === null) return;
-      if (step.paged !== page) publish(step.paged);
-
-      const response = yield* fromMobilePromise(() =>
-        scope.run((api) =>
-          api.documents.list({ params: { workspaceId: scope.workspaceId }, query: fetch.query }),
-        ),
-      ).pipe(Effect.orElseSucceed(() => err(UiError.unexpected())));
-      if (!active || fetch.seq !== page.seq) return;
-
-      const received = Paged.receive(
-        page,
-        fetch.seq,
-        response._tag === "Err"
-          ? response
-          : {
-              ...response,
-              value: {
-                ...response.value,
-                items: Arr.map(response.value.items, parseDocumentSummary),
-              },
-            },
-      );
-      if (received.fetch !== null) {
-        yield* request(received);
-      } else if (reportError !== undefined && Option.isSome(received.paged.error)) {
-        publish({ ...received.paged, status: "ready", error: Option.none() });
-        reportError(received.paged.error.value);
-      } else {
-        publish(received.paged);
-      }
-    });
 
     actions.current = {
       reload: () => {
-        runFeatureEffect(request(Paged.refresh(page)));
+        runFeatureEffect(requestPage(scope, session, Paged.refresh(session.page)));
       },
       loadMore: (reportError) => {
-        runFeatureEffect(request(Paged.loadMore(page), reportError));
+        runFeatureEffect(requestPage(scope, session, Paged.loadMore(session.page), reportError));
       },
     };
-    runFeatureEffect(request(scope.initial));
+    runFeatureEffect(requestPage(scope, session, scope.initial));
     return () => {
-      active = false;
+      session.active = false;
       actions.current = idlePageActions;
     };
   }, [scope]);
 
   // A query change immediately hides the previous rows, even before the new request starts.
   const page = result.scope === scope ? result.page : scope.initial.paged;
-  const state: Remote<ReadonlyArray<DocumentSummaryView>> =
-    page.status === "loading"
-      ? Remote.load<ReadonlyArray<DocumentSummaryView>, UiError>(Remote.idle)
-      : Option.isSome(page.error)
-        ? Remote.fail(
-            page.items.length === 0 ? Remote.idle : Remote.ready(page.items),
-            page.error.value,
-          )
-        : Remote.ready(page.items);
-
   return {
-    state,
+    state: pageRemote(page),
     refreshing: page.status === "refreshing",
     hasMore: page.status !== "failed" && Paged.hasMore(page),
     loadingMore: page.status === "loading_more",

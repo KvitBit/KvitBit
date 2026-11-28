@@ -13,7 +13,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useCallback, useRef } from "react";
-import { useApi } from "../../runtime/api-runtime";
+import { type ApiRunner, useApi } from "../../runtime/api-runtime";
 import {
   fromMobilePromise,
   isRequestIntentExpired,
@@ -50,6 +50,39 @@ const encodePaymentTarget = Schema.encodeOption(
   Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String])),
 );
 
+const submitPayment = Effect.fn("submitPayment")(function* <A, E, P>({
+  owner,
+  target,
+  slot,
+  payload,
+  call,
+  run,
+}: {
+  readonly owner: string;
+  readonly target: string;
+  readonly slot: string;
+  readonly payload: P;
+  readonly call: (api: KvitbitApiClient, key: RequestKey) => Effect.Effect<A, E>;
+  readonly run: ApiRunner["run"];
+}) {
+  const scope = yield* fromMobilePromise(() => AsyncStorage.getItem(slot));
+  return yield* fromMobilePromise(() =>
+    runRequestIntent(
+      owner,
+      scope === null ? target : `${target}:${scope}`,
+      payload,
+      (key) => run((api) => call(api, key)),
+      // A failed scope update leaves the original payment key available for replay.
+      () =>
+        runFeatureEffect(
+          Effect.flatMap(uuidV7, (nextScope) =>
+            fromMobilePromise(() => AsyncStorage.setItem(slot, nextScope)),
+          ),
+        ),
+    ),
+  );
+});
+
 /**
  * Payment details can legitimately repeat, so each payment form gets its own request-intent
  * scope. The current scope is stored per target. An unresolved write keeps its exact key in
@@ -70,24 +103,7 @@ export function usePaymentMutation(workspaceId: WorkspaceId) {
           if (Option.isNone(encoded)) return Effect.succeed(err(UiError.unexpected()));
           const slot = `kvitbit.payment-form.v1.${encoded.value}`;
           submitting.current = true;
-          return Effect.gen(function* () {
-            const scope = yield* fromMobilePromise(() => AsyncStorage.getItem(slot));
-            return yield* fromMobilePromise(() =>
-              runRequestIntent(
-                owner,
-                scope === null ? target : `${target}:${scope}`,
-                payload,
-                (key) => run((api) => call(api, key)),
-                // A failed scope update leaves the original payment key available for replay.
-                () =>
-                  runFeatureEffect(
-                    Effect.flatMap(uuidV7, (nextScope) =>
-                      fromMobilePromise(() => AsyncStorage.setItem(slot, nextScope)),
-                    ),
-                  ),
-              ),
-            );
-          }).pipe(
+          return submitPayment({ owner, target, slot, payload, call, run }).pipe(
             Effect.orElseSucceed(() => err(UiError.unexpected())),
             Effect.ensuring(
               Effect.sync(() => {
