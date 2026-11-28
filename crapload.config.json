@@ -34,9 +34,5 @@
   "thresholds": {
     "maxScore": 30,
     "maxComplexity": 15
-  },
-  "baseline": {
-    "file": "crapload-baseline.json",
-    "tolerance": 0.5
   }
 }

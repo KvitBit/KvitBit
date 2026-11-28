@@ -13,6 +13,8 @@ GIT_INDEX_FILE="$scratch/original-index" git diff --cached --raw --no-renames --
 
 run_knip=false
 run_cycles=false
+run_full_crapload=false
+crapload_files=()
 files=()
 biome_files=()
 etsx_files=()
@@ -30,8 +32,21 @@ while IFS= read -r -d '' change && IFS= read -r -d '' path; do
       ;;
   esac
 
+  case "$path" in
+    crapload.config.json|bun.lock)
+      run_full_crapload=true
+      ;;
+  esac
+
   read -r _ mode _ original _ <<< "$change"
   [[ "$mode" == 100* ]] || continue
+  case "$path" in
+    apps/*|packages/*|infra/*)
+      case "$path" in
+        *.ts|*.tsx|*.etsx|*.mts|*.cts) crapload_files+=("$path") ;;
+      esac
+      ;;
+  esac
   case "$path" in
     *.ts|*.tsx|*.etsx|*.mts|*.cts|*.js|*.jsx|*.mjs|*.cjs|*.json|*.jsonc|*.css|*.scss|*.html|*.graphql|*.gql|*.yml|*.yaml)
       if [[ "$path" == *.etsx ]]; then
@@ -46,7 +61,7 @@ while IFS= read -r -d '' change && IFS= read -r -d '' path; do
   esac
 done < "$scratch/changed"
 
-if (( ${#files[@]} == 0 )) && ! "$run_knip"; then
+if (( ${#files[@]} == 0 )) && ! "$run_knip" && ! "$run_full_crapload"; then
   exit 0
 fi
 if ! command -v bun >/dev/null; then
@@ -54,7 +69,7 @@ if ! command -v bun >/dev/null; then
   exit 1
 fi
 
-# Run both checks with the staged sources, configs, and dependency graph.
+# Run checks with the staged sources, configs, and dependency graph.
 snapshot="$scratch/tree"
 mkdir "$snapshot"
 GIT_INDEX_FILE="$scratch/original-index" git checkout-index --all --prefix="$snapshot/"
@@ -72,6 +87,11 @@ GIT_INDEX_FILE="$scratch/original-index" git checkout-index --all --prefix="$sna
   fi
   if "$run_cycles" ; then
     bun run check:cycles
+  fi
+  if "$run_full_crapload"; then
+    bun run crapload
+  elif (( ${#crapload_files[@]} > 0 )); then
+    bun run crapload -- "${crapload_files[@]}"
   fi
   if "$run_knip"; then
     bun run knip:check

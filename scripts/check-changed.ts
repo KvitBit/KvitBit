@@ -35,6 +35,7 @@ const formalManifest = "formal/manifest.json";
 const formalDependencies = /^packages\/(?:api-contract|core|db|domain)\//;
 const scriptsDependencies =
   /^(?:(?:lint|scripts|apps\/mobile\/release)\/|knip\.ts$|packages\/effect-ui-jsx\/(?:package\.json|transform\.d\.mts)$)/;
+const craploadSource = /^(?:apps|packages|infra)\/.*\.(?:[cm]ts|tsx?|etsx)$/s;
 const lintRuleInput = /(?:^|\/)biome\.jsonc?$|^lint\/.*\.grit$|^(?:bun\.lock|package\.json)$/;
 const lintRuleTest = "lint/lint-rules.test.ts";
 const directory = Str.replace(/\/?[^/]*$/, "");
@@ -212,6 +213,12 @@ export const planChecks = (input: {
   }
   if (codeChanged || Arr.some(input.files, (file) => knipInput.test(file))) {
     checks.push({ name: "Knip", args: ["run", "knip:check"] });
+  }
+  const craploadFiles = Arr.filter(input.present, (file) => craploadSource.test(file));
+  if (input.files.includes("crapload.config.json") || input.files.includes("bun.lock")) {
+    checks.push({ name: "Crapload complexity", args: ["run", "crapload"] });
+  } else if (craploadFiles.length > 0) {
+    checks.push({ name: "Crapload complexity", args: ["run", "crapload", "--", ...craploadFiles] });
   }
   const allTypechecks = input.workspaces === undefined || requiresAllTypechecks(input);
   const filters = Fn.pipe(

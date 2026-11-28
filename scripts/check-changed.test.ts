@@ -135,6 +135,7 @@ test("the plan checks surviving files and includes deleted code in Knip, Turbo, 
     ],
     ["run", "check:cycles"],
     ["run", "knip:check"],
+    ["run", "crapload", "--", "packages/domain/src/new.ts"],
     [
       "run",
       "turbo",
@@ -293,6 +294,10 @@ test("routes changed .etsx files through the mirror and selects nearby tests", (
   });
   expect(plan).toContainEqual({ name: "Import cycles", args: ["run", "check:cycles"] });
   expect(plan).toContainEqual({ name: "Knip", args: ["run", "knip:check"] });
+  expect(plan).toContainEqual({
+    name: "Crapload complexity",
+    args: ["run", "crapload", "--", source],
+  });
 });
 
 test("deleting a JavaScript file schedules import cycles in both local gates", () =>
@@ -361,3 +366,15 @@ test("deleting a JavaScript file schedules import cycles in both local gates", (
       ).toContainEqual({ name: "Import cycles", args: ["run", "check:cycles"] });
     }
   }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise));
+test("Crapload checks the entire tree when its config or locked version changes", () => {
+  for (const file of ["crapload.config.json", "bun.lock"]) {
+    const plan = planChecks({
+      files: [file],
+      present: [file],
+      workspaces: [],
+      tests: [],
+      covered: new Set(),
+    });
+    expect(plan).toContainEqual({ name: "Crapload complexity", args: ["run", "crapload"] });
+  }
+});
