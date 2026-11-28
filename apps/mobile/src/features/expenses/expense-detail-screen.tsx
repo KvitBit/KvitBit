@@ -33,7 +33,7 @@ import { usePaymentMutation, useRequestMutation } from "../documents/request-mut
 import { runFeatureEffect } from "../ui-effect";
 import { defaultReceiptPicker, type ReceiptPicker } from "./capture-picker";
 import { ExpenseDetailView, RejectedExpenseReceipts } from "./expense-detail-view";
-import { ExpenseEditor } from "./expense-editor";
+import { ExpenseEditor, ExpenseEditorFooter } from "./expense-editor";
 import {
   buildExpensePayload,
   decodeExpenseDetail,
@@ -96,19 +96,27 @@ export function ExpenseDetailScreen(props: ExpenseDetailScreenProps) {
 
   if (writable && editor.mode === "edit") {
     return (
-      <ExpenseEditor
-        isNew={isNew}
-        form={editor.form}
-        setForm={editor.setForm}
-        errMsg={editor.errMsg}
-        saving={editor.saving}
-        canSave={isNew || loadedDetail !== null}
-        bannerError={editor.bannerError}
-        rejectedReceipts={<RejectedExpenseReceipts writable={writable} {...rejectedReceipts} />}
-        onBack={editor.backFromEdit}
-        onCancel={editor.cancelEdit}
-        onSave={editor.handleSave}
-      />
+      <Screen
+        title={isNew ? t("expenses.list.new") : t("expenses.editor.title")}
+        back={isNew ? true : editor.backFromEdit}
+        footer={
+          <ExpenseEditorFooter
+            isNew={isNew}
+            saving={editor.saving}
+            canSave={isNew || loadedDetail !== null}
+            onCancel={editor.cancelEdit}
+            onSave={editor.handleSave}
+          />
+        }
+      >
+        <ExpenseEditor
+          form={editor.form}
+          setForm={editor.setForm}
+          errMsg={editor.errMsg}
+          bannerError={editor.bannerError}
+          rejectedReceipts={<RejectedExpenseReceipts writable={writable} {...rejectedReceipts} />}
+        />
+      </Screen>
     );
   }
 

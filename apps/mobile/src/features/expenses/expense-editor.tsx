@@ -5,7 +5,7 @@ import { Plus } from "lucide-react-native";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { Banner, Button, Card, Screen, Section, SegmentedChoice, TextField } from "../../ui";
+import { Banner, Button, Card, Section, SegmentedChoice, TextField } from "../../ui";
 import { runFeatureSync } from "../ui-effect";
 import {
   COMMON_CURRENCIES,
@@ -23,33 +23,15 @@ interface FormSectionProps {
 }
 
 interface ExpenseEditorProps extends FormSectionProps {
-  readonly isNew: boolean;
-  readonly saving: boolean;
-  readonly canSave: boolean;
   readonly bannerError: string | null;
   readonly rejectedReceipts: ReactNode;
-  readonly onBack: () => void;
-  readonly onCancel: () => void;
-  readonly onSave: () => void;
 }
 
 export function ExpenseEditor(props: ExpenseEditorProps) {
-  const { isNew, form, setForm, bannerError, rejectedReceipts, onBack } = props;
+  const { form, setForm, bannerError, rejectedReceipts } = props;
   const { t } = useI18n();
   return (
-    <Screen
-      title={isNew ? t("expenses.list.new") : t("expenses.editor.title")}
-      back={isNew ? true : onBack}
-      footer={
-        <ExpenseEditorFooter
-          isNew={isNew}
-          saving={props.saving}
-          canSave={props.canSave}
-          onCancel={props.onCancel}
-          onSave={props.onSave}
-        />
-      }
-    >
+    <>
       {bannerError === null ? null : <Banner text={bannerError} />}
       {rejectedReceipts}
       <SegmentedChoice
@@ -66,17 +48,23 @@ export function ExpenseEditor(props: ExpenseEditorProps) {
       <ExpenseAmountFields form={form} setForm={setForm} errMsg={props.errMsg} />
       <ExpenseVatFields form={form} setForm={setForm} errMsg={props.errMsg} />
       <ExpenseCategoryFields form={form} setForm={setForm} />
-    </Screen>
+    </>
   );
 }
 
-function ExpenseEditorFooter({
+export function ExpenseEditorFooter({
   isNew,
   saving,
   canSave,
   onCancel,
   onSave,
-}: Pick<ExpenseEditorProps, "isNew" | "saving" | "canSave" | "onCancel" | "onSave">) {
+}: {
+  readonly isNew: boolean;
+  readonly saving: boolean;
+  readonly canSave: boolean;
+  readonly onCancel: () => void;
+  readonly onSave: () => void;
+}) {
   const { t } = useI18n();
   return (
     <>
