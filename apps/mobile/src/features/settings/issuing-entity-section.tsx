@@ -1,4 +1,4 @@
-import { IssuingEntityPatch } from "@kvitbit/domain/contract";
+import { IssuingEntityPatch, type WorkspaceId } from "@kvitbit/domain/contract";
 import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
 import { describeError, ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
 import { applyAddressInputChange } from "@kvitbit/ui-port/format";
@@ -9,7 +9,7 @@ import { RefreshCw } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { useApi, useRemote } from "../../runtime/api-runtime";
+import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
 import { Banner, Button, Card, RemoteView, Section, Text, TextField, useOverlay } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { forkFeatureEffect } from "../ui-effect";
@@ -30,6 +30,384 @@ import {
   noFormError,
 } from "./settings-feedback";
 import { type IssuingEntityData, parseWorkspaceView } from "./workspace-data";
+
+/** Settings -> Business details (flow 10.1): Issuing Entity form + ARES refresh with diff preview. */
+export function IssuingEntitySection() {
+  const { workspace, reload: reloadWorkspaces } = useWorkspace();
+  const api = useApi();
+  const i18n = useI18n();
+  const { t } = i18n;
+  const overlay = useOverlay();
+
+  const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
+  const remote = useRemote(
+    useCallback(
+      (client: KvitbitApiClient) => client.workspace.current({ params: inWorkspace(workspace.id) }),
+      [workspace.id],
+    ),
+  );
+
+  const { draft, setDraft, updateField, updateAddress } = useIssuingEntityDraft();
+  const [revision, setRevision] = useState<number>(1);
+  const [saving, setSaving] = useState(false);
+  const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
+  const ares = useAresLookup(draft, setDraft);
+
+  useEffect(() => {
+    if (remote.state._tag !== "Ready") return;
+    const parsed = parseWorkspaceView(remote.state.value);
+    setDraft(parsed.issuingEntity);
+    setRevision(parsed.revision);
+    setErrorState(noFormError);
+  }, [remote.state, setDraft]);
+
+  const handleSave = Effect.fn("issuing-entity-section.handleSave")(function* () {
+    if (!editable || draft === null) return;
+    setSaving(true);
+    setErrorState(noFormError);
+    const result = yield* saveIssuingEntity(api, workspace.id, revision, draft);
+    setSaving(false);
+    if (result._tag === "Ok") {
+      remote.set(result.value);
+      const parsed = parseWorkspaceView(result.value);
+      setDraft(parsed.issuingEntity);
+      setRevision(parsed.revision);
+      ares.reset();
+      reloadWorkspaces();
+      overlay.toast(t("common.toast.saved"));
+    } else {
+      setErrorState(formErrorFrom(result.error, i18n));
+    }
+  });
+
+  return (
+    <RemoteView state={remote.state} onRetry={remote.reload}>
+      {() => (
+        <IssuingEntityForm
+          draft={draft}
+          editable={editable}
+          errorState={errorState}
+          saving={saving}
+          ares={ares}
+          updateField={updateField}
+          updateAddress={updateAddress}
+          onReload={remote.reload}
+          onSave={() => forkFeatureEffect(handleSave())}
+        />
+      )}
+    </RemoteView>
+  );
+}
+
+type UpdateIssuingEntityField = <K extends keyof IssuingEntityData>(
+  key: K,
+  value: IssuingEntityData[K],
+) => void;
+
+type UpdateIssuingEntityAddress = (key: keyof IssuingEntityData["address"], value: string) => void;
+
+function useIssuingEntityDraft() {
+  const [draft, setDraft] = useState<IssuingEntityData | null>(null);
+
+  const updateField: UpdateIssuingEntityField = (key, value) => {
+    setDraft((prev) => (prev === null ? prev : { ...prev, [key]: value }));
+  };
+
+  const updateAddress: UpdateIssuingEntityAddress = (key, value) => {
+    setDraft((prev) => {
+      if (prev === null) return prev;
+      const pasted = applyAddressInputChange(prev.address, key, value, { defaultCountry: "CZ" });
+      return {
+        ...prev,
+        address: pasted ?? { ...prev.address, [key]: value },
+      };
+    });
+  };
+
+  return { draft, setDraft, updateField, updateAddress };
+}
+
+function IssuingEntityForm({
+  draft,
+  editable,
+  errorState,
+  saving,
+  ares,
+  updateField,
+  updateAddress,
+  onReload,
+  onSave,
+}: {
+  draft: IssuingEntityData | null;
+  editable: boolean;
+  errorState: FormErrorState;
+  saving: boolean;
+  ares: ReturnType<typeof useAresLookup>;
+  updateField: UpdateIssuingEntityField;
+  updateAddress: UpdateIssuingEntityAddress;
+  onReload: () => void;
+  onSave: () => void;
+}) {
+  const i18n = useI18n();
+  const { t, local } = i18n;
+  if (draft === null) return null;
+
+  return (
+    <View className="gap-4">
+      {editable ? null : <Banner text={t("settings.readOnly")} tone="info" />}
+      {errorState.banner === null ? null : (
+        <Banner
+          text={errorState.banner}
+          tone="error"
+          {...(errorState.staleRevision
+            ? { action: { label: t("common.action.reload"), onPress: onReload } }
+            : {})}
+        />
+      )}
+
+      <Text variant="bodyMedium" color="onSurfaceVariant">
+        {t("settings.issuingEntity.intro")}
+      </Text>
+
+      <AresLookupCard
+        ico={draft.ico ?? ""}
+        editable={editable}
+        errorState={errorState}
+        ares={ares}
+        onChange={(value) => {
+          updateField("ico", value);
+          ares.editIco(value);
+        }}
+      />
+
+      <Section title={t("settings.issuingEntity.title")}>
+        <Card>
+          <TextField
+            label={t("common.field.name")}
+            value={draft.name}
+            disabled={!editable}
+            error={fieldErrorText(errorState, ["name"], i18n)}
+            onChangeText={(value) => updateField("name", value)}
+          />
+          <TextField
+            label={t("common.field.dic")}
+            value={draft.dic ?? ""}
+            disabled={!editable}
+            error={fieldErrorText(errorState, ["dic"], i18n)}
+            onChangeText={(value) => updateField("dic", value)}
+          />
+          <TextField
+            label={t("settings.issuingEntity.registerEntry")}
+            supporting={t("settings.issuingEntity.registerEntryHint")}
+            value={draft.registerEntry ?? ""}
+            disabled={!editable}
+            multiline
+            error={fieldErrorText(errorState, ["registerEntry"], i18n)}
+            onChangeText={(value) => updateField("registerEntry", value)}
+          />
+        </Card>
+      </Section>
+
+      <Section title={t("common.field.address")}>
+        <Card>
+          <TextField
+            label={t("common.field.street")}
+            value={draft.address.street}
+            disabled={!editable}
+            error={fieldErrorText(errorState, ["address", "street"], i18n)}
+            onChangeText={(value) => updateAddress("street", value)}
+          />
+          <TextField
+            label={t("common.field.city")}
+            value={draft.address.city}
+            disabled={!editable}
+            error={fieldErrorText(errorState, ["address", "city"], i18n)}
+            onChangeText={(value) => updateAddress("city", value)}
+          />
+          <TextField
+            label={t("common.field.postalCode")}
+            value={draft.address.postalCode}
+            disabled={!editable}
+            error={fieldErrorText(errorState, ["address", "postalCode"], i18n)}
+            onChangeText={(value) => updateAddress("postalCode", value)}
+          />
+          <TextField
+            label={t("common.field.country")}
+            value={draft.address.country}
+            disabled={!editable}
+            autoCapitalize="characters"
+            error={fieldErrorText(errorState, ["address", "country"], i18n)}
+            onChangeText={(value) => updateAddress("country", value)}
+          />
+        </Card>
+      </Section>
+
+      <Section title={local({ cs: "Kontaktní údaje", en: "Contact details" })}>
+        <Card>
+          <TextField
+            label={t("common.field.email")}
+            value={draft.email ?? ""}
+            disabled={!editable}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            error={fieldErrorText(errorState, ["email"], i18n)}
+            onChangeText={(value) => updateField("email", value)}
+          />
+          <TextField
+            label={t("common.field.phone")}
+            value={draft.phone ?? ""}
+            disabled={!editable}
+            keyboardType="phone-pad"
+            error={fieldErrorText(errorState, ["phone"], i18n)}
+            onChangeText={(value) => updateField("phone", value)}
+          />
+          <TextField
+            label={t("common.field.website")}
+            value={draft.web ?? ""}
+            disabled={!editable}
+            autoCapitalize="none"
+            error={fieldErrorText(errorState, ["web"], i18n)}
+            onChangeText={(value) => updateField("web", value)}
+          />
+        </Card>
+      </Section>
+
+      {editable ? (
+        <Button
+          testID="issuing-entity-save"
+          kind="filled"
+          label={t("common.action.saveChanges")}
+          busy={saving}
+          onPress={onSave}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+function AresLookupCard({
+  ico,
+  editable,
+  errorState,
+  ares,
+  onChange,
+}: {
+  ico: string;
+  editable: boolean;
+  errorState: FormErrorState;
+  ares: ReturnType<typeof useAresLookup>;
+  onChange: (value: string) => void;
+}) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  return (
+    <Section title={t("common.field.ico")}>
+      <Card>
+        <TextField
+          label={t("common.field.ico")}
+          value={ico}
+          disabled={!editable}
+          keyboardType="number-pad"
+          error={fieldErrorText(errorState, ["ico"], i18n)}
+          onChangeText={onChange}
+        />
+        {editable ? (
+          <View className="flex-row flex-wrap items-center gap-2">
+            <Button
+              testID="ares-refresh-button"
+              kind="tonal"
+              icon={RefreshCw}
+              label={t("settings.issuingEntity.refreshAres")}
+              busy={ares.state._tag === "LookingUp"}
+              disabled={Str.trim(ico) === ""}
+              onPress={ares.lookup}
+            />
+          </View>
+        ) : null}
+
+        <AresLookupFeedback ares={ares.state} onApply={ares.apply} onCancel={ares.reset} />
+      </Card>
+    </Section>
+  );
+}
+
+function AresLookupFeedback({
+  ares,
+  onApply,
+  onCancel,
+}: {
+  ares: AresLookupState;
+  onApply: () => void;
+  onCancel: () => void;
+}) {
+  const i18n = useI18n();
+  const { local } = i18n;
+  if (ares._tag === "Failed") {
+    return <Banner text={i18n.text(describeError(ares.error).text)} tone="error" />;
+  }
+  if (ares._tag !== "Found") return null;
+  const { terminatedOn } = ares.result;
+  return (
+    <View className="gap-2 pt-2">
+      {terminatedOn === null ? null : (
+        <Banner
+          tone="warning"
+          text={local({
+            cs: `Subjekt byl v ARES ukončen dne ${terminatedOn}.`,
+            en: `Entity was terminated in ARES on ${terminatedOn}.`,
+          })}
+        />
+      )}
+      <AresDiffs diffs={ares.diffs} onApply={onApply} onCancel={onCancel} />
+    </View>
+  );
+}
+
+function AresDiffs({
+  diffs,
+  onApply,
+  onCancel,
+}: {
+  diffs: ReadonlyArray<AresFieldDiff>;
+  onApply: () => void;
+  onCancel: () => void;
+}) {
+  const { t, local } = useI18n();
+  if (diffs.length === 0) {
+    return (
+      <Text variant="meta" color="onSurfaceVariant">
+        {local({
+          cs: "Údaje jsou aktuální podle ARES.",
+          en: "Details already match ARES.",
+        })}
+      </Text>
+    );
+  }
+  return (
+    <>
+      <Text variant="titleSmall">{local({ cs: "Změny z ARES", en: "Changes from ARES" })}</Text>
+      {Arr.map(diffs, (diff) => (
+        <View key={diff.field} className="gap-0.5">
+          <Text variant="labelSmall" color="onSurfaceVariant">
+            {diffFieldLabel(diff.field, t)}
+          </Text>
+          <Text variant="meta" color="onSurfaceVariant">
+            {diff.before === "" ? "—" : diff.before} → {diff.after}
+          </Text>
+        </View>
+      ))}
+      <View className="flex-row flex-wrap items-center gap-2">
+        <Button
+          testID="ares-apply-button"
+          kind="filled"
+          label={t("common.action.apply")}
+          onPress={onApply}
+        />
+        <Button kind="text" label={t("common.action.cancel")} onPress={onCancel} />
+      </View>
+    </>
+  );
+}
 
 const diffFieldLabel = (
   field: AresFieldDiff["field"],
@@ -55,50 +433,14 @@ const diffFieldLabel = (
   }
 };
 
-/** Settings -> Business details (flow 10.1): Issuing Entity form + ARES refresh with diff preview. */
-export function IssuingEntitySection() {
-  const { workspace, reload: reloadWorkspaces } = useWorkspace();
+function useAresLookup(
+  draft: IssuingEntityData | null,
+  setDraft: (draft: IssuingEntityData) => void,
+) {
   const api = useApi();
-  const i18n = useI18n();
-  const { t, local } = i18n;
   const overlay = useOverlay();
-
-  const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
-  const remote = useRemote(
-    useCallback(
-      (client: KvitbitApiClient) => client.workspace.current({ params: inWorkspace(workspace.id) }),
-      [workspace.id],
-    ),
-  );
-
-  const [draft, setDraft] = useState<IssuingEntityData | null>(null);
-  const [revision, setRevision] = useState<number>(1);
-  const [saving, setSaving] = useState(false);
-  const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
+  const { local } = useI18n();
   const [ares, setAres] = useState<AresLookupState>(aresIdle);
-
-  useEffect(() => {
-    if (remote.state._tag !== "Ready") return;
-    const parsed = parseWorkspaceView(remote.state.value);
-    setDraft(parsed.issuingEntity);
-    setRevision(parsed.revision);
-    setErrorState(noFormError);
-  }, [remote.state]);
-
-  const updateField = <K extends keyof IssuingEntityData>(key: K, value: IssuingEntityData[K]) => {
-    setDraft((prev) => (prev === null ? prev : { ...prev, [key]: value }));
-  };
-
-  const updateAddress = (key: keyof IssuingEntityData["address"], value: string) => {
-    setDraft((prev) => {
-      if (prev === null) return prev;
-      const pasted = applyAddressInputChange(prev.address, key, value, { defaultCountry: "CZ" });
-      return {
-        ...prev,
-        address: pasted ?? { ...prev.address, [key]: value },
-      };
-    });
-  };
 
   const handleAresLookup = Effect.fn("issuing-entity-section.handleAresLookup")(function* () {
     if (draft === null) return;
@@ -126,259 +468,49 @@ export function IssuingEntitySection() {
     );
   };
 
-  const handleSave = Effect.fn("issuing-entity-section.handleSave")(function* () {
-    if (!editable || draft === null) return;
-    setSaving(true);
-    setErrorState(noFormError);
-    const payload = IssuingEntityPatch.make({
-      name: Str.trim(draft.name),
-      ico: Str.trim(draft.ico ?? "") || null,
-      dic: Str.trim(draft.dic ?? "") || null,
-      address: {
-        street: Str.trim(draft.address.street),
-        city: Str.trim(draft.address.city),
-        postalCode: Str.trim(draft.address.postalCode),
-        country: Str.trim(draft.address.country) || "CZ",
-      },
-      legalForm: Str.trim(draft.legalForm ?? "") || null,
-      registerEntry: Str.trim(draft.registerEntry ?? "") || null,
-      email: Str.trim(draft.email ?? "") || null,
-      phone: Str.trim(draft.phone ?? "") || null,
-      web: Str.trim(draft.web ?? "") || null,
-    });
+  return {
+    state: ares,
+    lookup: () => forkFeatureEffect(handleAresLookup()),
+    apply: handleApplyAres,
+    reset: () => setAres(aresIdle),
+    editIco: (value: string) => setAres((prev) => aresAfterIcoEdit(prev, value)),
+  };
+}
 
-    const result = yield* Effect.promise(() =>
-      api.run((client) =>
-        client.workspace.updateIssuingEntity({
-          params: inWorkspace(workspace.id),
-          headers: ifMatchHeaders(revision),
-          payload,
-        }),
-      ),
-    );
-    setSaving(false);
-    if (result._tag === "Ok") {
-      remote.set(result.value);
-      const parsed = parseWorkspaceView(result.value);
-      setDraft(parsed.issuingEntity);
-      setRevision(parsed.revision);
-      setAres(aresIdle);
-      reloadWorkspaces();
-      overlay.toast(t("common.toast.saved"));
-    } else {
-      setErrorState(formErrorFrom(result.error, i18n));
-    }
-  });
-
-  return (
-    <RemoteView state={remote.state} onRetry={remote.reload}>
-      {() => {
-        if (draft === null) return null;
-        return (
-          <View className="gap-4">
-            {editable ? null : <Banner text={t("settings.readOnly")} tone="info" />}
-            {errorState.banner === null ? null : (
-              <Banner
-                text={errorState.banner}
-                tone="error"
-                {...(errorState.staleRevision
-                  ? { action: { label: t("common.action.reload"), onPress: remote.reload } }
-                  : {})}
-              />
-            )}
-
-            <Text variant="bodyMedium" color="onSurfaceVariant">
-              {t("settings.issuingEntity.intro")}
-            </Text>
-
-            <Section title={t("common.field.ico")}>
-              <Card>
-                <TextField
-                  label={t("common.field.ico")}
-                  value={draft.ico ?? ""}
-                  disabled={!editable}
-                  keyboardType="number-pad"
-                  error={fieldErrorText(errorState, ["ico"], i18n)}
-                  onChangeText={(value) => {
-                    updateField("ico", value);
-                    setAres((prev) => aresAfterIcoEdit(prev, value));
-                  }}
-                />
-                {editable ? (
-                  <View className="flex-row flex-wrap items-center gap-2">
-                    <Button
-                      testID="ares-refresh-button"
-                      kind="tonal"
-                      icon={RefreshCw}
-                      label={t("settings.issuingEntity.refreshAres")}
-                      busy={ares._tag === "LookingUp"}
-                      disabled={Str.trim(draft.ico ?? "") === ""}
-                      onPress={() => forkFeatureEffect(handleAresLookup())}
-                    />
-                  </View>
-                ) : null}
-
-                {ares._tag === "Failed" ? (
-                  <Banner text={i18n.text(describeError(ares.error).text)} tone="error" />
-                ) : null}
-
-                {ares._tag === "Found" ? (
-                  <View className="gap-2 pt-2">
-                    {ares.result.terminatedOn === null ? null : (
-                      <Banner
-                        tone="warning"
-                        text={local({
-                          cs: `Subjekt byl v ARES ukončen dne ${ares.result.terminatedOn}.`,
-                          en: `Entity was terminated in ARES on ${ares.result.terminatedOn}.`,
-                        })}
-                      />
-                    )}
-                    {ares.diffs.length === 0 ? (
-                      <Text variant="meta" color="onSurfaceVariant">
-                        {local({
-                          cs: "Údaje jsou aktuální podle ARES.",
-                          en: "Details already match ARES.",
-                        })}
-                      </Text>
-                    ) : (
-                      <>
-                        <Text variant="titleSmall">
-                          {local({ cs: "Změny z ARES", en: "Changes from ARES" })}
-                        </Text>
-                        {Arr.map(ares.diffs, (diff) => (
-                          <View key={diff.field} className="gap-0.5">
-                            <Text variant="labelSmall" color="onSurfaceVariant">
-                              {diffFieldLabel(diff.field, t)}
-                            </Text>
-                            <Text variant="meta" color="onSurfaceVariant">
-                              {diff.before === "" ? "—" : diff.before} → {diff.after}
-                            </Text>
-                          </View>
-                        ))}
-                        <View className="flex-row flex-wrap items-center gap-2">
-                          <Button
-                            testID="ares-apply-button"
-                            kind="filled"
-                            label={t("common.action.apply")}
-                            onPress={handleApplyAres}
-                          />
-                          <Button
-                            kind="text"
-                            label={t("common.action.cancel")}
-                            onPress={() => setAres(aresIdle)}
-                          />
-                        </View>
-                      </>
-                    )}
-                  </View>
-                ) : null}
-              </Card>
-            </Section>
-
-            <Section title={t("settings.issuingEntity.title")}>
-              <Card>
-                <TextField
-                  label={t("common.field.name")}
-                  value={draft.name}
-                  disabled={!editable}
-                  error={fieldErrorText(errorState, ["name"], i18n)}
-                  onChangeText={(value) => updateField("name", value)}
-                />
-                <TextField
-                  label={t("common.field.dic")}
-                  value={draft.dic ?? ""}
-                  disabled={!editable}
-                  error={fieldErrorText(errorState, ["dic"], i18n)}
-                  onChangeText={(value) => updateField("dic", value)}
-                />
-                <TextField
-                  label={t("settings.issuingEntity.registerEntry")}
-                  supporting={t("settings.issuingEntity.registerEntryHint")}
-                  value={draft.registerEntry ?? ""}
-                  disabled={!editable}
-                  multiline
-                  error={fieldErrorText(errorState, ["registerEntry"], i18n)}
-                  onChangeText={(value) => updateField("registerEntry", value)}
-                />
-              </Card>
-            </Section>
-
-            <Section title={t("common.field.address")}>
-              <Card>
-                <TextField
-                  label={t("common.field.street")}
-                  value={draft.address.street}
-                  disabled={!editable}
-                  error={fieldErrorText(errorState, ["address", "street"], i18n)}
-                  onChangeText={(value) => updateAddress("street", value)}
-                />
-                <TextField
-                  label={t("common.field.city")}
-                  value={draft.address.city}
-                  disabled={!editable}
-                  error={fieldErrorText(errorState, ["address", "city"], i18n)}
-                  onChangeText={(value) => updateAddress("city", value)}
-                />
-                <TextField
-                  label={t("common.field.postalCode")}
-                  value={draft.address.postalCode}
-                  disabled={!editable}
-                  error={fieldErrorText(errorState, ["address", "postalCode"], i18n)}
-                  onChangeText={(value) => updateAddress("postalCode", value)}
-                />
-                <TextField
-                  label={t("common.field.country")}
-                  value={draft.address.country}
-                  disabled={!editable}
-                  autoCapitalize="characters"
-                  error={fieldErrorText(errorState, ["address", "country"], i18n)}
-                  onChangeText={(value) => updateAddress("country", value)}
-                />
-              </Card>
-            </Section>
-
-            <Section title={local({ cs: "Kontaktní údaje", en: "Contact details" })}>
-              <Card>
-                <TextField
-                  label={t("common.field.email")}
-                  value={draft.email ?? ""}
-                  disabled={!editable}
-                  keyboardType="email-address"
-                  autoCapitalize="none"
-                  error={fieldErrorText(errorState, ["email"], i18n)}
-                  onChangeText={(value) => updateField("email", value)}
-                />
-                <TextField
-                  label={t("common.field.phone")}
-                  value={draft.phone ?? ""}
-                  disabled={!editable}
-                  keyboardType="phone-pad"
-                  error={fieldErrorText(errorState, ["phone"], i18n)}
-                  onChangeText={(value) => updateField("phone", value)}
-                />
-                <TextField
-                  label={t("common.field.website")}
-                  value={draft.web ?? ""}
-                  disabled={!editable}
-                  autoCapitalize="none"
-                  error={fieldErrorText(errorState, ["web"], i18n)}
-                  onChangeText={(value) => updateField("web", value)}
-                />
-              </Card>
-            </Section>
-
-            {editable ? (
-              <Button
-                testID="issuing-entity-save"
-                kind="filled"
-                label={t("common.action.saveChanges")}
-                busy={saving}
-                onPress={() => forkFeatureEffect(handleSave())}
-              />
-            ) : null}
-          </View>
-        );
-      }}
-    </RemoteView>
+function saveIssuingEntity(
+  api: ApiRunner,
+  workspaceId: WorkspaceId,
+  revision: number,
+  draft: IssuingEntityData,
+) {
+  const payload = issuingEntityPatch(draft);
+  return Effect.promise(() =>
+    api.run((client) =>
+      client.workspace.updateIssuingEntity({
+        params: inWorkspace(workspaceId),
+        headers: ifMatchHeaders(revision),
+        payload,
+      }),
+    ),
   );
+}
+
+function issuingEntityPatch(draft: IssuingEntityData) {
+  const trimOptional = (value: string | null) => Str.trim(value ?? "") || null;
+  return IssuingEntityPatch.make({
+    name: Str.trim(draft.name),
+    ico: trimOptional(draft.ico),
+    dic: trimOptional(draft.dic),
+    address: {
+      street: Str.trim(draft.address.street),
+      city: Str.trim(draft.address.city),
+      postalCode: Str.trim(draft.address.postalCode),
+      country: Str.trim(draft.address.country) || "CZ",
+    },
+    legalForm: trimOptional(draft.legalForm),
+    registerEntry: trimOptional(draft.registerEntry),
+    email: trimOptional(draft.email),
+    phone: trimOptional(draft.phone),
+    web: trimOptional(draft.web),
+  });
 }
