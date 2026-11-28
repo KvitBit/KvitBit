@@ -56,7 +56,7 @@ const within = (node: ReactElement) => (
   </TestProviders>
 );
 
-const root = clientRoot({ keepFetch: true });
+const root = clientRoot();
 
 const waitFor = (check: () => boolean, label: string) =>
   Effect.runPromise(

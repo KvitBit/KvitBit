@@ -1,36 +1,14 @@
 import type { CurrencyCode, VatTreatment, WorkspaceSummary } from "@kvitbit/domain/contract";
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
-import {
-  describeError,
-  type FieldIssue,
-  idempotencyHeaders,
-  ifMatchHeaders,
-  inWorkspace,
-  issuesAt,
-  optimisticList,
-  partitionIssues,
-  type Remote,
-} from "@kvitbit/ui-port/api";
+import { type FieldIssue, issuesAt, partitionIssues, type Remote } from "@kvitbit/ui-port/api";
 import { formatMoney } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
-import * as Cause from "effect/Cause";
-import * as Effect from "effect/Effect";
-import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import { Archive, Pencil, Plus, Tag, X } from "lucide-react-native";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { useApi, useRemote } from "../../runtime/api-runtime";
-import {
-  acquireRequestKey,
-  completeRequestKey,
-  isRequestIntentExpired,
-  requestIntentFailure,
-  requestIntentReconciliationCopy,
-  settlesRequestIntent,
-} from "../../runtime/request-intent";
+import { useApi } from "../../runtime/api-runtime";
 import { useSession } from "../../session/session-provider";
 import {
   Badge,
@@ -47,29 +25,20 @@ import {
   SwitchRow,
   Text,
   TextField,
-  useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { canWriteWorkspace } from "../dashboard/model";
 import { requestOwner } from "../request-owner";
-import { runFeatureEffect } from "../ui-effect";
 import {
-  buildPriceListInput,
-  emptyPriceListForm,
   PRICE_LIST_CURRENCIES,
   type PriceListFormErrorCode,
   type PriceListFormState,
   type PriceListItemRecord,
-  parsePriceListItem,
-  parsePriceListItems,
-  priceListFormFromItem,
-  reloadPriceListItem,
   VAT_TREATMENTS,
-  validatePriceListForm,
 } from "./model";
+import { usePriceList } from "./use-price-list";
 
 const DEFAULT_VAT = "__default__";
-const listOps = optimisticList<PriceListItemRecord>((item) => item.id);
 
 interface PriceListEditorProps {
   readonly form: PriceListFormState;
@@ -83,6 +52,24 @@ interface PriceListEditorProps {
   readonly onCancel: () => void;
   readonly saving: boolean;
 }
+
+const clientErrorMessage = (
+  local: ReturnType<typeof useI18n>["local"],
+  code: PriceListFormErrorCode | undefined,
+): string | null => {
+  if (code === undefined) return null;
+  switch (code) {
+    case "name_required":
+      return local({ cs: "Zadejte název položky.", en: "Enter an item name." });
+    case "price_invalid":
+      return local({
+        cs: "Zadejte platnou cenu (např. 1500 nebo 49.90).",
+        en: "Enter a valid unit price (e.g. 1500 or 49.90).",
+      });
+    case "currency_invalid":
+      return local({ cs: "Vyberte platnou měnu.", en: "Select a valid currency." });
+  }
+};
 
 function PriceListEditor(props: PriceListEditorProps) {
   const { t, text, local } = useI18n();
@@ -100,23 +87,8 @@ function PriceListEditor(props: PriceListEditorProps) {
     [props.serverIssues, ownedPaths],
   );
 
-  const clientErrorMessage = (code: PriceListFormErrorCode | undefined): string | null => {
-    if (code === undefined) return null;
-    switch (code) {
-      case "name_required":
-        return local({ cs: "Zadejte název položky.", en: "Enter an item name." });
-      case "price_invalid":
-        return local({
-          cs: "Zadejte platnou cenu (např. 1500 nebo 49.90).",
-          en: "Enter a valid unit price (e.g. 1500 or 49.90).",
-        });
-      case "currency_invalid":
-        return local({ cs: "Vyberte platnou měnu.", en: "Select a valid currency." });
-    }
-  };
-
   const fieldError = (path: ReadonlyArray<string>): string | null => {
-    const localMsg = clientErrorMessage(props.clientErrors[Arr.join(path, ".")]);
+    const localMsg = clientErrorMessage(local, props.clientErrors[Arr.join(path, ".")]);
     if (localMsg !== null) return localMsg;
     const server = issuesAt(props.serverIssues, path)[0];
     return server !== undefined ? text(server.text) : null;
@@ -252,8 +224,66 @@ export interface PriceListContentProps {
   readonly onClearFilters: () => void;
 }
 
-export function PriceListContent(props: PriceListContentProps) {
+function PriceListRow({
+  item,
+  writable,
+  ...props
+}: {
+  readonly item: PriceListItemRecord;
+  readonly writable: boolean;
+  readonly onStartEdit: PriceListContentProps["onStartEdit"];
+  readonly onArchive: PriceListContentProps["onArchive"];
+}) {
   const { t, locale } = useI18n();
+  const editable = writable && !item.archived;
+  const vatLabel =
+    item.vat !== null
+      ? t(enumKey({ name: "vatTreatment", value: item.vat }))
+      : t("contacts.override.workspaceDefault");
+  const subtitleParts = Arr.filter(
+    [item.description, vatLabel],
+    (p): p is string => p !== null && p !== "",
+  );
+  const priceText = formatMoney(locale, {
+    amount: item.unitPrice,
+    currency: item.currency,
+  });
+  return (
+    <View className="gap-0">
+      <ListRow
+        testID={`price-list-row-${item.id}`}
+        leading={Tag}
+        title={item.name}
+        subtitle={Arr.join(subtitleParts, " · ")}
+        trailing={priceText}
+        {...(item.unit !== null ? { trailingSub: `/ ${item.unit}` } : {})}
+        badge={
+          item.archived ? <Badge tone="draft" label={t("common.action.archive")} /> : undefined
+        }
+        {...(editable ? { onPress: () => props.onStartEdit(item) } : {})}
+      />
+      {editable ? (
+        <View className="flex-row justify-end gap-1 px-1">
+          <Button
+            kind="text"
+            icon={Pencil}
+            label={t("common.action.edit")}
+            onPress={() => props.onStartEdit(item)}
+          />
+          <Button
+            kind="text"
+            icon={Archive}
+            label={t("common.action.archive")}
+            onPress={() => props.onArchive(item)}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+export function PriceListContent(props: PriceListContentProps) {
+  const { t } = useI18n();
   const writable = canWriteWorkspace(props.workspace);
   const hasFilters = Str.trim(props.searchText) !== "" || props.includeArchived;
 
@@ -307,56 +337,15 @@ export function PriceListContent(props: PriceListContentProps) {
             </Card>
           ) : (
             <Card className="gap-0 p-1">
-              {Arr.map(props.visibleItems, (item) => {
-                const vatLabel =
-                  item.vat !== null
-                    ? t(enumKey({ name: "vatTreatment", value: item.vat }))
-                    : t("contacts.override.workspaceDefault");
-                const subtitleParts = Arr.filter(
-                  [item.description, vatLabel],
-                  (p): p is string => p !== null && p !== "",
-                );
-                const priceText = formatMoney(locale, {
-                  amount: item.unitPrice,
-                  currency: item.currency,
-                });
-                return (
-                  <View key={item.id} className="gap-0">
-                    <ListRow
-                      testID={`price-list-row-${item.id}`}
-                      leading={Tag}
-                      title={item.name}
-                      subtitle={Arr.join(subtitleParts, " · ")}
-                      trailing={priceText}
-                      {...(item.unit !== null ? { trailingSub: `/ ${item.unit}` } : {})}
-                      badge={
-                        item.archived ? (
-                          <Badge tone="draft" label={t("common.action.archive")} />
-                        ) : undefined
-                      }
-                      {...(writable && !item.archived
-                        ? { onPress: () => props.onStartEdit(item) }
-                        : {})}
-                    />
-                    {writable && !item.archived ? (
-                      <View className="flex-row justify-end gap-1 px-1">
-                        <Button
-                          kind="text"
-                          icon={Pencil}
-                          label={t("common.action.edit")}
-                          onPress={() => props.onStartEdit(item)}
-                        />
-                        <Button
-                          kind="text"
-                          icon={Archive}
-                          label={t("common.action.archive")}
-                          onPress={() => props.onArchive(item)}
-                        />
-                      </View>
-                    ) : null}
-                  </View>
-                );
-              })}
+              {Arr.map(props.visibleItems, (item) => (
+                <PriceListRow
+                  key={item.id}
+                  item={item}
+                  writable={writable}
+                  onStartEdit={props.onStartEdit}
+                  onArchive={props.onArchive}
+                />
+              ))}
             </Card>
           )
         }
@@ -365,12 +354,41 @@ export function PriceListContent(props: PriceListContentProps) {
   );
 }
 
+const priceListEditorProps = (
+  draft: ReturnType<typeof usePriceList>["draft"],
+  handleSave: PriceListEditorProps["onSave"],
+  handleReload: PriceListEditorProps["onReload"],
+): PriceListEditorProps | null => {
+  const {
+    form,
+    handleChangeForm,
+    clientErrors,
+    serverIssues,
+    bannerError,
+    staleRevision,
+    closeEditor,
+    saving,
+  } = draft;
+  if (form === null) return null;
+  return {
+    form,
+    onChangeForm: handleChangeForm,
+    clientErrors,
+    serverIssues,
+    bannerError,
+    staleRevision,
+    onReload: handleReload,
+    onSave: handleSave,
+    onCancel: closeEditor,
+    saving,
+  };
+};
+
 export function PriceListScreen() {
   const { workspace } = useWorkspace();
   const api = useApi();
   const session = useSession();
-  const overlay = useOverlay();
-  const { t, text, local } = useI18n();
+  const { t } = useI18n();
   const writable = canWriteWorkspace(workspace);
   const owner =
     session.state.status === "signed-in"
@@ -380,278 +398,9 @@ export function PriceListScreen() {
   const [searchText, setSearchText] = useState("");
   const [includeArchived, setIncludeArchived] = useState<boolean>(false);
 
-  const itemsRemote = useRemote(
-    useCallback(
-      (client: KvitbitApiClient) =>
-        Effect.map(
-          client.priceList.list({
-            params: inWorkspace(workspace.id),
-            query: {
-              text: Str.trim(searchText) || undefined,
-              includeArchived,
-            },
-          }),
-          parsePriceListItems,
-        ),
-      [workspace.id, searchText, includeArchived],
-    ),
-  );
-
-  const [optimistic, setOptimistic] = useState(() => listOps.init([]));
-  const optimisticRef = useRef(optimistic);
-  optimisticRef.current = optimistic;
-
-  useEffect(() => {
-    if (itemsRemote.state._tag === "Ready") {
-      const next = listOps.rebase(optimisticRef.current, itemsRemote.state.value);
-      setOptimistic(next);
-      optimisticRef.current = next;
-    }
-  }, [itemsRemote.state]);
-
-  const [form, setForm] = useState<PriceListFormState | null>(null);
-  const [clientErrors, setClientErrors] = useState<
-    Readonly<Partial<Record<string, PriceListFormErrorCode>>>
-  >({});
-  const [serverIssues, setServerIssues] = useState<ReadonlyArray<FieldIssue>>([]);
-  const [bannerError, setBannerError] = useState<string | null>(null);
-  const [staleRevision, setStaleRevision] = useState<boolean>(false);
-  const [saving, setSaving] = useState<boolean>(false);
-  const savingRef = useRef<boolean>(false);
-
-  const openCreate = useCallback(() => {
-    if (savingRef.current) return;
-    setForm(emptyPriceListForm());
-    setClientErrors({});
-    setServerIssues([]);
-    setBannerError(null);
-    setStaleRevision(false);
-  }, []);
-
-  const openEdit = useCallback((item: PriceListItemRecord) => {
-    if (savingRef.current || item.archived) return;
-    setForm(priceListFormFromItem(item));
-    setClientErrors({});
-    setServerIssues([]);
-    setBannerError(null);
-    setStaleRevision(false);
-  }, []);
-
-  const closeEditor = useCallback(() => {
-    if (savingRef.current) return;
-    setForm(null);
-    setClientErrors({});
-    setServerIssues([]);
-    setBannerError(null);
-    setStaleRevision(false);
-  }, []);
-
-  const handleChangeForm = useCallback(
-    (updater: (prev: PriceListFormState) => PriceListFormState) => {
-      if (savingRef.current) return;
-      setForm((prev) => (prev === null ? null : updater(prev)));
-      setClientErrors({});
-      setServerIssues([]);
-    },
-    [],
-  );
-
-  const handleSave = useCallback(
-    () =>
-      runFeatureEffect(
-        Effect.gen(function* () {
-          if (!writable || form === null || staleRevision || savingRef.current) return;
-          const validation = validatePriceListForm(form);
-          if (Rec.keys(validation).length > 0) {
-            setClientErrors(validation);
-            return;
-          }
-          savingRef.current = true;
-          setSaving(true);
-          setBannerError(null);
-          setServerIssues([]);
-          setStaleRevision(false);
-
-          const payload = buildPriceListInput(form);
-          const editingId = form.editingId;
-          const isCreate = editingId === null;
-          const result = yield* Effect.gen(function* () {
-            if (editingId !== null) {
-              const revision = form.editingRevision;
-              if (revision === null) return null;
-              return yield* Effect.promise(() =>
-                api.run((client) =>
-                  client.priceList.update({
-                    params: inWorkspace(workspace.id, { itemId: editingId }),
-                    headers: ifMatchHeaders(revision),
-                    payload,
-                  }),
-                ),
-              );
-            }
-            if (owner === null) return null;
-            const operation = "priceList.create";
-            const key = yield* Effect.promise(() => acquireRequestKey(owner, operation, payload));
-            const created = yield* Effect.promise(() =>
-              api.run((client) =>
-                client.priceList.create({
-                  params: inWorkspace(workspace.id),
-                  headers: idempotencyHeaders(key),
-                  payload,
-                }),
-              ),
-            );
-            if (settlesRequestIntent(created)) {
-              yield* Effect.promise(() => completeRequestKey(owner, operation, key)).pipe(
-                Effect.catchCause(() => Effect.sync(() => overlay.toast(t("error.unknown")))),
-              );
-            }
-            return created;
-          }).pipe(
-            Effect.catchCause((cause) =>
-              Effect.sync(() => {
-                setBannerError(
-                  cause.pipe(Cause.squash, requestIntentFailure, isRequestIntentExpired)
-                    ? local(requestIntentReconciliationCopy)
-                    : t("error.unknown"),
-                );
-                return null;
-              }),
-            ),
-            Effect.ensuring(
-              Effect.sync(() => {
-                savingRef.current = false;
-                setSaving(false);
-              }),
-            ),
-          );
-          if (result === null) return;
-
-          if (result._tag === "Ok") {
-            const saved = parsePriceListItem(result.value);
-            overlay.toast(t("common.toast.saved"));
-            closeEditor();
-            if (saved !== null && !isCreate) {
-              const next = listOps.rebase(
-                optimisticRef.current,
-                Arr.map(optimisticRef.current.base, (i) => (i.id === saved.id ? saved : i)),
-              );
-              setOptimistic(next);
-              optimisticRef.current = next;
-            }
-            itemsRemote.reload();
-            return;
-          }
-
-          const view = describeError(result.error);
-          if (view.staleRevision) {
-            setStaleRevision(true);
-            return;
-          }
-          if (view.issues.length > 0) {
-            setServerIssues(view.issues);
-            return;
-          }
-          setBannerError(text(view.text));
-        }),
-      ),
-    [
-      api,
-      closeEditor,
-      form,
-      itemsRemote,
-      local,
-      overlay,
-      owner,
-      staleRevision,
-      t,
-      text,
-      workspace.id,
-      writable,
-    ],
-  );
-
-  const handleArchive = useCallback(
-    (item: PriceListItemRecord) =>
-      runFeatureEffect(
-        Effect.gen(function* () {
-          const confirmed = yield* Effect.promise(() =>
-            overlay.confirm({
-              title: `${t("common.action.archive")} ${item.name}?`,
-              body: local({
-                cs: "Položka se skryje z výběru v editoru dokladů.",
-                en: "The item will be hidden from document line pickers.",
-              }),
-              confirmLabel: t("common.action.archive"),
-              cancelLabel: t("common.action.cancel"),
-              destructive: true,
-            }),
-          );
-          if (!confirmed) return;
-
-          const op = includeArchived
-            ? ({ _tag: "Replace", item: { ...item, archived: true } } as const)
-            : ({ _tag: "Remove", id: item.id } as const);
-          const applied = listOps.apply(optimisticRef.current, item.id, op);
-          setOptimistic(applied.state);
-          optimisticRef.current = applied.state;
-
-          const res = yield* Effect.promise(() =>
-            api.run((client) =>
-              client.priceList.archive({ params: inWorkspace(workspace.id, { itemId: item.id }) }),
-            ),
-          );
-          if (res._tag === "Ok") {
-            const confirmedState = listOps.confirm(optimisticRef.current, applied.seq);
-            setOptimistic(confirmedState);
-            optimisticRef.current = confirmedState;
-            overlay.toast(t("common.toast.archived", { name: item.name }));
-            if (form?.editingId === item.id) closeEditor();
-          } else {
-            const rolledBack = listOps.rollback(optimisticRef.current, applied.seq);
-            setOptimistic(rolledBack);
-            optimisticRef.current = rolledBack;
-            overlay.toast(text(describeError(res.error).text));
-          }
-        }),
-      ),
-    [api, closeEditor, form?.editingId, includeArchived, local, overlay, t, text, workspace.id],
-  );
-
-  const handleReload = useCallback(
-    () =>
-      runFeatureEffect(
-        Effect.gen(function* () {
-          const editingId = form?.editingId;
-          if (editingId === null || editingId === undefined || savingRef.current) return;
-          savingRef.current = true;
-          setSaving(true);
-          setBannerError(null);
-          const result = yield* Effect.promise(() =>
-            api
-              .run((client) =>
-                reloadPriceListItem({
-                  priceList: client.priceList,
-                  workspaceId: workspace.id,
-                  editingId,
-                }),
-              )
-              .finally(() => {
-                savingRef.current = false;
-                setSaving(false);
-              }),
-          );
-          if (result._tag === "Err") {
-            overlay.toast(text(describeError(result.error).text));
-            return;
-          }
-          if (result.value === undefined) closeEditor();
-          else openEdit(result.value);
-          itemsRemote.reload();
-        }),
-      ),
-    [api, closeEditor, form?.editingId, itemsRemote, openEdit, overlay, text, workspace.id],
-  );
+  const { itemsRemote, visibleItems, draft, handleSave, handleArchive, handleReload } =
+    usePriceList({ api, workspaceId: workspace.id, owner, writable, searchText, includeArchived });
+  const { openCreate, openEdit } = draft;
 
   return (
     <Screen
@@ -672,24 +421,9 @@ export function PriceListScreen() {
         includeArchived={includeArchived}
         onChangeIncludeArchived={setIncludeArchived}
         itemsRemote={itemsRemote.state}
-        visibleItems={optimistic.value}
+        visibleItems={visibleItems}
         onRetry={itemsRemote.reload}
-        editor={
-          form === null
-            ? null
-            : {
-                form,
-                onChangeForm: handleChangeForm,
-                clientErrors,
-                serverIssues,
-                bannerError,
-                staleRevision,
-                onReload: handleReload,
-                onSave: handleSave,
-                onCancel: closeEditor,
-                saving,
-              }
-        }
+        editor={priceListEditorProps(draft, handleSave, handleReload)}
         onStartCreate={openCreate}
         onStartEdit={openEdit}
         onArchive={handleArchive}

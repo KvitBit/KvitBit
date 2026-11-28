@@ -42,6 +42,52 @@ const expiredAt = (expiresAt: string | null, now: number, marginMs: number): boo
   return !Number.isFinite(ms) || ms - marginMs <= now;
 };
 
+const runChallenge = Effect.fnUntraced(function* (
+  deps: BotProofDeps,
+  run: {
+    readonly signal: AbortSignal;
+    readonly isCurrent: () => boolean;
+    readonly getState: () => BotProofState;
+    readonly setState: (state: BotProofState) => BotProofState;
+    readonly finish: () => void;
+  },
+) {
+  const fetched = yield* Effect.promise(() => deps.fetchChallenge(deps.origin, deps.scope));
+  if (!run.isCurrent()) return run.getState();
+
+  if (fetched._tag === "NotRequired") {
+    run.finish();
+    return run.setState({ _tag: "NotRequired" });
+  }
+  if (fetched._tag === "Err") {
+    run.finish();
+    return run.setState({ _tag: "Failed", error: fetched.error });
+  }
+
+  run.setState({ _tag: "Solving", progress: 0 });
+  const solved = yield* Effect.promise(() =>
+    deps.solveChallenge({
+      challenge: fetched.challenge,
+      signal: run.signal,
+      onProgress: (progress) => {
+        if (run.isCurrent()) run.setState({ _tag: "Solving", progress });
+      },
+    }),
+  );
+  if (!run.isCurrent()) return run.getState();
+
+  run.finish();
+  if (solved._tag === "Aborted") return run.getState();
+  if (solved._tag === "Err") {
+    return run.setState({ _tag: "Failed", error: solved.error });
+  }
+  return run.setState({
+    _tag: "Solved",
+    payload: solved.payload,
+    expiresAt: solved.expiresAt,
+  });
+});
+
 export const makeBotProof = (deps: BotProofDeps): BotProofController => {
   const now = deps.now ?? (() => DateTime.toEpochMillis(DateTime.nowUnsafe()));
   const marginMs = deps.marginMs ?? DEFAULT_MARGIN_MS;
@@ -56,14 +102,17 @@ export const makeBotProof = (deps: BotProofDeps): BotProofController => {
     deps.onState(next);
     return next;
   };
+  const getState = () => state;
+
+  const finish = (): void => {
+    activeController = null;
+    activeRun = null;
+  };
 
   const cancel = (): void => {
     runSeq += 1;
-    if (activeController !== null) {
-      activeController.abort();
-      activeController = null;
-    }
-    activeRun = null;
+    activeController?.abort();
+    finish();
   };
 
   const run = (): Promise<BotProofState> => {
@@ -74,46 +123,12 @@ export const makeBotProof = (deps: BotProofDeps): BotProofController => {
     setState({ _tag: "Fetching" });
 
     const promise = runFeatureEffect(
-      Effect.gen(function* () {
-        const fetched = yield* Effect.promise(() => deps.fetchChallenge(deps.origin, deps.scope));
-        if (mySeq !== runSeq || controller.signal.aborted) return state;
-
-        if (fetched._tag === "NotRequired") {
-          activeController = null;
-          activeRun = null;
-          return setState({ _tag: "NotRequired" });
-        }
-        if (fetched._tag === "Err") {
-          activeController = null;
-          activeRun = null;
-          return setState({ _tag: "Failed", error: fetched.error });
-        }
-
-        setState({ _tag: "Solving", progress: 0 });
-        const solved = yield* Effect.promise(() =>
-          deps.solveChallenge({
-            challenge: fetched.challenge,
-            signal: controller.signal,
-            onProgress: (progress) => {
-              if (mySeq === runSeq && !controller.signal.aborted) {
-                setState({ _tag: "Solving", progress });
-              }
-            },
-          }),
-        );
-        if (mySeq !== runSeq || controller.signal.aborted) return state;
-
-        activeController = null;
-        activeRun = null;
-        if (solved._tag === "Aborted") return state;
-        if (solved._tag === "Err") {
-          return setState({ _tag: "Failed", error: solved.error });
-        }
-        return setState({
-          _tag: "Solved",
-          payload: solved.payload,
-          expiresAt: solved.expiresAt,
-        });
+      runChallenge(deps, {
+        signal: controller.signal,
+        isCurrent: () => mySeq === runSeq && !controller.signal.aborted,
+        getState,
+        setState,
+        finish,
       }),
     );
 
@@ -124,22 +139,15 @@ export const makeBotProof = (deps: BotProofDeps): BotProofController => {
   const checkExpired = (): boolean =>
     state._tag === "Solved" && expiredAt(state.expiresAt, now(), marginMs);
 
+  const freshProof = () =>
+    state._tag === "Solved" && !checkExpired() ? runFeatureEffect(Effect.succeed(state)) : null;
+
   return {
-    start: () => {
-      if (activeRun !== null) return activeRun;
-      if (state._tag === "Solved" && !checkExpired())
-        return runFeatureEffect(Effect.succeed(state));
-      return run();
-    },
-    restart: () => run(),
+    start: () => activeRun ?? freshProof() ?? run(),
+    restart: run,
     cancel,
-    getState: () => state,
+    getState,
     isExpired: checkExpired,
-    ensureFresh: () => {
-      if (state._tag === "Solved" && !checkExpired())
-        return runFeatureEffect(Effect.succeed(state));
-      if (activeRun !== null) return activeRun;
-      return run();
-    },
+    ensureFresh: () => freshProof() ?? activeRun ?? run(),
   };
 };

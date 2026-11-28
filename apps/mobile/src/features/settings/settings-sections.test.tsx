@@ -100,7 +100,7 @@ describe("SettingsScreen & static guards", () => {
 });
 
 describe("Settings sections wired to KvitbitApi", () => {
-  const root = clientRoot({ keepFetch: true });
+  const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
   let origin: string;
   let lastIfMatch: string | null = null;

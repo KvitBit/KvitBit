@@ -1,0 +1,555 @@
+import type { ContactId, WorkspaceSummary } from "@kvitbit/domain/contract";
+import type { UiError } from "@kvitbit/ui-port/api";
+import {
+  describeError,
+  idempotencyHeaders,
+  ifMatchHeaders,
+  inWorkspace,
+} from "@kvitbit/ui-port/api";
+import { formatDate, normalizeIco, validateIco } from "@kvitbit/ui-port/format";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Rec from "effect/Record";
+import * as Result from "effect/Result";
+import * as Str from "effect/String";
+import type { RefObject } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useI18n } from "../../i18n/i18n-provider";
+import { navigate } from "../../navigation/routes";
+import { useApi } from "../../runtime/api-runtime";
+import {
+  acquireRequestKey,
+  completeRequestKey,
+  isRequestIntentExpired,
+  requestIntentFailure,
+  requestIntentReconciliationCopy,
+  settlesRequestIntent,
+} from "../../runtime/request-intent";
+import { useSession } from "../../session/session-provider";
+import { useOverlay } from "../../ui";
+import { requestOwner } from "../request-owner";
+import { runFeatureEffect } from "../ui-effect";
+import type { useContactDetailData } from "./contact-detail-data";
+import type { useContactDraft } from "./contact-draft";
+import {
+  applyRegistryPreview,
+  applyRegistryToForm,
+  buildContactInput,
+  type ContactFormState,
+  contactFormFromRecord,
+  diffContactWithRegistry,
+  findActiveContactByIco,
+  parseContactView,
+  type RegistryPreview,
+  validateContactForm,
+} from "./model";
+
+type ContactRemote = ReturnType<typeof useContactDetailData>["contactRemote"];
+type ContactDraft = ReturnType<typeof useContactDraft>;
+
+interface ContactRequestContext {
+  readonly workspace: WorkspaceSummary;
+  readonly contactId: ContactId | null;
+  readonly editable: boolean;
+  readonly contactRemote: ContactRemote;
+  readonly savingRef: RefObject<boolean>;
+  readonly mounted: RefObject<boolean>;
+}
+
+interface RequestServices {
+  readonly api: ReturnType<typeof useApi>;
+  readonly overlay: ReturnType<typeof useOverlay>;
+  readonly i18n: ReturnType<typeof useI18n>;
+}
+
+export function useContactRequestGuards() {
+  const savingRef = useRef<boolean>(false);
+  const mounted = useRef<boolean>(false);
+  const lookupSequence = useRef(0);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      lookupSequence.current += 1;
+    };
+  }, []);
+  return { savingRef, mounted, lookupSequence };
+}
+
+export function useRegistryLookup(lookupSequence: RefObject<number>) {
+  const [lookingUpAres, setLookingUpAres] = useState<boolean>(false);
+  const [aresNotice, setAresNotice] = useState<{
+    readonly ico: string;
+    readonly tone: "info" | "warning" | "error";
+    readonly text: string;
+  } | null>(null);
+  const invalidateLookup = useCallback(() => {
+    lookupSequence.current += 1;
+    setLookingUpAres(false);
+  }, [lookupSequence]);
+  return {
+    lookingUpAres,
+    aresNotice,
+    setAresNotice,
+    setLookingUpAres,
+    lookupSequence,
+    invalidateLookup,
+  };
+}
+
+type RegistryLookup = ReturnType<typeof useRegistryLookup>;
+type RegistryNotice = NonNullable<RegistryLookup["aresNotice"]>;
+
+export function useContactRequests({
+  context,
+  draft,
+  lookup,
+}: {
+  readonly context: ContactRequestContext;
+  readonly draft: ContactDraft;
+  readonly lookup: RegistryLookup;
+}) {
+  const services = { api: useApi(), overlay: useOverlay(), i18n: useI18n() };
+  const save = useSaveContact(context, draft, lookup.invalidateLookup, services);
+  const archive = useArchiveContact(context, services);
+  const registry = useContactRegistryChanges(context, draft, services);
+
+  return {
+    editor: {
+      ...save,
+      onLookupAres: () => lookupRegistry(context, draft, lookup, services),
+      onOpenContactsSearch: () => openDuplicateContact(context, services, draft.form.ico),
+    },
+    detail: { ...archive, ...registry },
+  };
+}
+
+function lookupRegistry(
+  { editable, savingRef }: ContactRequestContext,
+  { form, setForm, setClientErrors }: ContactDraft,
+  lookup: RegistryLookup,
+  { api, i18n }: RequestServices,
+) {
+  const { lookupSequence, setLookingUpAres, setAresNotice } = lookup;
+  return runFeatureEffect(
+    Effect.gen(function* () {
+      if (!editable || savingRef.current || Str.toUpperCase(Str.trim(form.country)) !== "CZ")
+        return;
+      const check = validateIco(form.ico);
+      if (Result.isFailure(check)) {
+        setClientErrors({
+          ico: check.failure.code === "ico.checksum" ? "ico_checksum" : "ico_format",
+        });
+        return;
+      }
+      const ico = normalizeIco(check.success);
+      const sequence = ++lookupSequence.current;
+      setLookingUpAres(true);
+      setAresNotice(null);
+      setClientErrors({});
+      const res = yield* Effect.promise(() =>
+        api.run((client) => client.registry.lookupCompany({ params: { ico } })),
+      );
+      if (lookupSequence.current !== sequence) return;
+      setLookingUpAres(false);
+      if (res._tag === "Ok") {
+        setForm((prev) =>
+          Str.toUpperCase(Str.trim(prev.country)) === "CZ" && normalizeIco(prev.ico) === ico
+            ? applyRegistryToForm(prev, res.value)
+            : prev,
+        );
+        setAresNotice(registrySuccessNotice(ico, res.value, i18n));
+        return;
+      }
+      setAresNotice(registryFailureNotice(ico, res.error, i18n));
+    }),
+  );
+}
+
+function registrySuccessNotice(
+  ico: string,
+  result: Parameters<typeof applyRegistryToForm>[1],
+  { t, locale, local }: ReturnType<typeof useI18n>,
+): RegistryNotice {
+  if (result.terminatedOn === null) {
+    return { ico, tone: "info", text: t("onboarding.wizard.entity.found") };
+  }
+  return {
+    ico,
+    tone: "warning",
+    text: local({
+      cs: `Subjekt byl ukončen dne ${formatDate({ locale, date: result.terminatedOn })}. Kontakt přesto můžete uložit.`,
+      en: `Entity was terminated on ${formatDate({ locale, date: result.terminatedOn })}. You can still save.`,
+    }),
+  };
+}
+
+function registryFailureNotice(
+  ico: string,
+  error: UiError,
+  { t, text }: ReturnType<typeof useI18n>,
+): RegistryNotice {
+  if (error._tag === "NotFound") {
+    return { ico, tone: "warning", text: t("onboarding.wizard.entity.notFound") };
+  }
+  if (error._tag === "Unavailable") {
+    return { ico, tone: "warning", text: t("onboarding.wizard.entity.aresDown") };
+  }
+  return { ico, tone: "error", text: text(describeError(error).text) };
+}
+
+function useSaveContact(
+  context: ContactRequestContext,
+  draft: ContactDraft,
+  invalidateLookup: () => void,
+  services: RequestServices,
+) {
+  const session = useSession();
+  const owner =
+    session.state.status === "signed-in"
+      ? requestOwner([services.api.origin, session.state.user.id, context.workspace.id])
+      : null;
+  const [saving, setSaving] = useState(false);
+  return {
+    saving,
+    onSave: () => saveContact(context, draft, invalidateLookup, services, owner, setSaving),
+  };
+}
+
+function saveContact(
+  context: ContactRequestContext,
+  draft: ContactDraft,
+  invalidateLookup: () => void,
+  services: RequestServices,
+  owner: ReturnType<typeof requestOwner> | null,
+  setSaving: (saving: boolean) => void,
+) {
+  const { editable, savingRef, mounted } = context;
+  const { form, staleRevision, setBannerError } = draft;
+  const { t, local } = services.i18n;
+  return runFeatureEffect(
+    Effect.gen(function* () {
+      if (!editable || savingRef.current || staleRevision) return;
+      const validation = validateContactForm(form);
+      if (Rec.keys(validation).length > 0) {
+        draft.setClientErrors(validation);
+        return;
+      }
+      savingRef.current = true;
+      invalidateLookup();
+      setSaving(true);
+      setBannerError(null);
+      draft.setServerIssues([]);
+      draft.setStaleRevision(false);
+      draft.setDuplicateIco(false);
+
+      const result = yield* persistContact(context, form, services, owner).pipe(
+        Effect.catchCause((cause) =>
+          Effect.sync(() => {
+            setBannerError(
+              cause.pipe(Cause.squash, requestIntentFailure, isRequestIntentExpired)
+                ? local(requestIntentReconciliationCopy)
+                : t("error.unknown"),
+            );
+            return null;
+          }),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            savingRef.current = false;
+            setSaving(false);
+          }),
+        ),
+      );
+      if (!mounted.current || result === null) return;
+      if (result._tag === "Ok") {
+        contactSaved(context, draft, services, result.value);
+      } else {
+        contactSaveFailed(draft, services.i18n, result.error);
+      }
+    }),
+  );
+}
+
+function persistContact(
+  { contactId, workspace }: ContactRequestContext,
+  form: ContactFormState,
+  { api, overlay, i18n: { t } }: RequestServices,
+  owner: ReturnType<typeof requestOwner> | null,
+) {
+  const payload = buildContactInput(form);
+  return Effect.gen(function* () {
+    if (contactId !== null) {
+      const revision = form.editingRevision;
+      if (revision === null) return null;
+      return yield* Effect.promise(() =>
+        api.run((client) =>
+          client.contacts.update({
+            params: inWorkspace(workspace.id, { contactId }),
+            headers: ifMatchHeaders(revision),
+            payload,
+          }),
+        ),
+      );
+    }
+    if (owner === null) return null;
+    const operation = "contacts.create";
+    const key = yield* Effect.promise(() => acquireRequestKey(owner, operation, payload));
+    const created = yield* Effect.promise(() =>
+      api.run((client) =>
+        client.contacts.create({
+          params: inWorkspace(workspace.id),
+          headers: idempotencyHeaders(key),
+          payload,
+        }),
+      ),
+    );
+    if (settlesRequestIntent(created)) {
+      yield* Effect.promise(() => completeRequestKey(owner, operation, key)).pipe(
+        Effect.catchCause(() => Effect.sync(() => overlay.toast(t("error.unknown")))),
+      );
+    }
+    return created;
+  });
+}
+
+function contactSaved(
+  { contactId, workspace, contactRemote }: ContactRequestContext,
+  { setForm, setMode }: ContactDraft,
+  { overlay, i18n: { t } }: RequestServices,
+  value: Parameters<typeof parseContactView>[0],
+) {
+  const saved = parseContactView(value);
+  overlay.toast(t("common.toast.saved"));
+  if (saved === null) return;
+  if (contactId === null) {
+    navigate(
+      { _tag: "Contact", ws: workspace.slug, id: saved.id, mode: "view" },
+      { replace: true },
+    );
+    return;
+  }
+  contactRemote.set(saved);
+  setForm(contactFormFromRecord(saved));
+  setMode("view");
+}
+
+function contactSaveFailed(
+  { setStaleRevision, setDuplicateIco, setServerIssues, setBannerError }: ContactDraft,
+  { text }: ReturnType<typeof useI18n>,
+  error: UiError,
+) {
+  const view = describeError(error);
+  if (view.staleRevision) {
+    setStaleRevision(true);
+    return;
+  }
+  if (error._tag === "Conflict" && error.reason === "duplicate") {
+    setDuplicateIco(true);
+    return;
+  }
+  if (view.issues.length > 0) {
+    setServerIssues(view.issues);
+    return;
+  }
+  setBannerError(text(view.text));
+}
+
+function useArchiveContact(context: ContactRequestContext, services: RequestServices) {
+  const [archiving, setArchiving] = useState(false);
+  return { archiving, onArchive: () => archiveContact(context, services, setArchiving) };
+}
+
+function archiveContact(
+  { editable, savingRef, contactId, contactRemote, workspace }: ContactRequestContext,
+  { api, overlay, i18n: { t, text, local } }: RequestServices,
+  setArchiving: (value: boolean) => void,
+) {
+  return runFeatureEffect(
+    Effect.gen(function* () {
+      if (
+        !editable ||
+        savingRef.current ||
+        contactId === null ||
+        contactRemote.state._tag !== "Ready" ||
+        contactRemote.state.value === null
+      ) {
+        return;
+      }
+      const archivedContact = contactRemote.state.value;
+      const confirmed = yield* Effect.promise(() =>
+        overlay.confirm({
+          title: `${t("common.action.archive")} ${archivedContact.name}?`,
+          body: local({
+            cs: "Kontakt se skryje z výběrů. Již vystavené doklady zůstanou zachovány.",
+            en: "The contact will be hidden from pickers. Existing documents stay intact.",
+          }),
+          confirmLabel: t("common.action.archive"),
+          cancelLabel: t("common.action.cancel"),
+          destructive: true,
+        }),
+      );
+      if (!confirmed) return;
+      setArchiving(true);
+      const res = yield* Effect.promise(() =>
+        api.run((client) =>
+          client.contacts.archive({ params: inWorkspace(workspace.id, { contactId }) }),
+        ),
+      );
+      setArchiving(false);
+      if (res._tag === "Ok") {
+        overlay.toast(t("common.toast.archived", { name: archivedContact.name }));
+        navigate({ _tag: "Contacts", ws: workspace.slug, query: {} }, { replace: true });
+      } else {
+        overlay.toast(text(describeError(res.error).text));
+      }
+    }),
+  );
+}
+
+function useContactRegistryChanges(
+  context: ContactRequestContext,
+  draft: ContactDraft,
+  services: RequestServices,
+) {
+  const [refreshingAres, setRefreshingAres] = useState(false);
+  const [applyingAres, setApplyingAres] = useState(false);
+  const [aresDiff, setAresDiff] = useState<RegistryPreview | null>(null);
+  return {
+    refreshingAres,
+    applyingAres,
+    aresDiff,
+    onRefreshAres: () => refreshRegistry(context, services, setRefreshingAres, setAresDiff),
+    onApplyAresDiff: () =>
+      applyRegistryChanges(context, services, draft, aresDiff, setApplyingAres, setAresDiff),
+    onDismissAresDiff: () => setAresDiff(null),
+  };
+}
+
+function refreshRegistry(
+  { editable, savingRef, contactRemote }: ContactRequestContext,
+  { api, overlay, i18n: { text, local } }: RequestServices,
+  setRefreshingAres: (value: boolean) => void,
+  setAresDiff: (value: RegistryPreview | null) => void,
+) {
+  return runFeatureEffect(
+    Effect.gen(function* () {
+      if (
+        !editable ||
+        savingRef.current ||
+        contactRemote.state._tag !== "Ready" ||
+        contactRemote.state.value === null
+      )
+        return;
+      const currentContact = contactRemote.state.value;
+      const ico = currentContact.ico;
+      if (ico === null) return;
+      setRefreshingAres(true);
+      const res = yield* Effect.promise(() =>
+        api.run((client) => client.registry.lookupCompany({ params: { ico } })),
+      );
+      setRefreshingAres(false);
+      if (res._tag === "Err") {
+        overlay.toast(text(describeError(res.error).text));
+        return;
+      }
+      const items = diffContactWithRegistry(currentContact, res.value);
+      if (items.length === 0) {
+        overlay.toast(
+          local({
+            cs: "Údaje z ARES jsou aktuální.",
+            en: "Details are already up to date with ARES.",
+          }),
+        );
+        return;
+      }
+      setAresDiff({
+        result: res.value,
+        items,
+        contactId: currentContact.id,
+        revision: currentContact.revision,
+      });
+    }),
+  );
+}
+
+function applyRegistryChanges(
+  { editable, savingRef, contactRemote, workspace }: ContactRequestContext,
+  { api, overlay, i18n: { t, text } }: RequestServices,
+  { setForm }: ContactDraft,
+  aresDiff: RegistryPreview | null,
+  setApplyingAres: (value: boolean) => void,
+  setAresDiff: (value: RegistryPreview | null) => void,
+) {
+  return runFeatureEffect(
+    Effect.gen(function* () {
+      if (!editable || aresDiff === null || savingRef.current) return;
+      savingRef.current = true;
+      setApplyingAres(true);
+      const res = yield* Effect.promise(() =>
+        api
+          .run((client) =>
+            applyRegistryPreview({
+              contacts: client.contacts,
+              workspaceId: workspace.id,
+              preview: aresDiff,
+            }),
+          )
+          .finally(() => {
+            savingRef.current = false;
+            setApplyingAres(false);
+          }),
+      );
+      if (res._tag === "Ok") {
+        const updated = parseContactView(res.value);
+        if (updated !== null) {
+          contactRemote.set(updated);
+          setForm(contactFormFromRecord(updated));
+        }
+        setAresDiff(null);
+        overlay.toast(t("contacts.detail.refreshed"));
+      } else {
+        const error = describeError(res.error);
+        overlay.toast(text(error.text));
+        if (error.staleRevision || res.error._tag === "NotFound") {
+          setAresDiff(null);
+          contactRemote.reload();
+        }
+      }
+    }),
+  );
+}
+
+function openDuplicateContact(
+  { contactId, workspace, mounted }: ContactRequestContext,
+  { api, overlay, i18n: { t, text } }: RequestServices,
+  draftIco: string,
+) {
+  return runFeatureEffect(
+    Effect.gen(function* () {
+      const ico = normalizeIco(draftIco);
+      if (ico === "") return;
+      const result = yield* Effect.promise(() =>
+        api.run((client) =>
+          findActiveContactByIco({
+            ico,
+            excludedId: contactId,
+            loadPage: (cursor) =>
+              client.contacts.search({
+                params: inWorkspace(workspace.id),
+                query: { text: ico, cursor: cursor ?? undefined },
+              }),
+          }),
+        ),
+      );
+      if (!mounted.current) return;
+      if (result._tag === "Err") {
+        overlay.toast(text(describeError(result.error).text));
+      } else if (result.value === null) {
+        overlay.toast(t("error.notFound"));
+      } else {
+        navigate({ _tag: "Contact", ws: workspace.slug, id: result.value.id, mode: "view" });
+      }
+    }),
+  );
+}

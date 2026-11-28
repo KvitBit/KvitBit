@@ -213,7 +213,7 @@ describe("auth screens", () => {
 });
 
 describe("verification link continuation", () => {
-  const root = clientRoot({ keepFetch: true });
+  const root = clientRoot();
 
   test("a verified link without a session offers sign-in with the original destination", async () => {
     replacements.length = 0;

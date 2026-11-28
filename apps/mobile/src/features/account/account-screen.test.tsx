@@ -1,17 +1,21 @@
-import { describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import type { ReactElement } from "react";
+import { act, type ReactElement } from "react";
 import { ApiProvider } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
+import { clientRoot } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import type { AuthClient } from "../auth/auth-port";
+import { reactEventHandler } from "../documents/react-event.test-utils";
+import { uiShim } from "../documents/test-ui-shim";
 import { parseAccountTab } from "./account-tab";
 
 mock.module("expo-router", () => expoRouterStandIn());
 
+const realUi = { ...(await import("../../ui")) };
 const { AccountScreen } = await import("./account-screen");
 
 const fakeAuth: AuthClient = {
@@ -89,5 +93,47 @@ describe("AccountScreen", () => {
       ),
     );
     expect(delBtn?.props.disabled).toBe(true);
+  });
+});
+
+describe("AccountScreen profile draft", () => {
+  const root = clientRoot();
+  beforeAll(() => {
+    mock.module("../../ui", () => uiShim);
+  });
+  afterAll(() => {
+    mock.module("../../ui", () => realUi);
+  });
+
+  test("keeps the email draft across tabs and submits the trimmed address", async () => {
+    const response = Promise.withResolvers<Awaited<ReturnType<AuthClient["changeEmail"]>>>();
+    const changeEmail = mock<AuthClient["changeEmail"]>(() => response.promise);
+    const auth = { ...fakeAuth, changeEmail };
+    const profile = within(<AccountScreen tab="profile" authClient={auth} />);
+    const email = () =>
+      root.container().querySelector<HTMLInputElement>('[data-testid="account-new-email"]');
+    await root.render(profile);
+
+    await act(() => {
+      reactEventHandler(email(), "onChange")({ target: { value: "  new@example.com  " } });
+    });
+    await root.render(within(<AccountScreen tab="appearance" authClient={auth} />));
+    await root.render(profile);
+    expect(email()?.value).toBe("  new@example.com  ");
+
+    await act(() => {
+      const submit = root.container().querySelector('[data-testid="account-change-email"]');
+      reactEventHandler(submit, "onClick")();
+    });
+
+    expect(changeEmail).toHaveBeenCalledWith("new@example.com");
+    expect(email()?.disabled).toBe(true);
+
+    await act(async () => {
+      response.resolve({ _tag: "Ok", value: undefined });
+      await response.promise;
+    });
+    expect(email()?.value).toBe("");
+    expect(email()?.disabled).toBe(false);
   });
 });

@@ -7,11 +7,12 @@ import type {
   DocumentKind,
   DocumentSettlement,
   DocumentStatus,
+  Locale,
   WorkspaceSummary,
 } from "@kvitbit/domain/contract";
 import { cleanFilters, describeError, filterHash } from "@kvitbit/ui-port/api";
 import { formatDate, formatMoney } from "@kvitbit/ui-port/format";
-import { enumKey } from "@kvitbit/ui-port/i18n";
+import { enumKey, type Translator } from "@kvitbit/ui-port/i18n";
 import { DocumentListQuery } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as EffectRecord from "effect/Record";
@@ -19,6 +20,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { router, useLocalSearchParams } from "expo-router";
 import { FilePlus2, Lock, Plus, Search } from "lucide-react-native";
+import type { ReactNode } from "react";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -40,10 +42,12 @@ import {
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { documentStatusBadge, kindBadge, settlementBadge } from "./badges";
+import type { DocumentSummaryView } from "./codecs";
 import { useDocumentPages } from "./list-pages";
 
 type FilterValue<T extends string> = T | "all";
 type DocumentListParams = Partial<Record<keyof DocumentListQuery, string | string[]>>;
+type NewDocumentKind = "invoice" | "proforma" | "credit_note";
 
 const readFilter = <S extends Schema.Constraint>(schema: S, raw: string | string[] | undefined) => {
   const value = param(raw);
@@ -73,15 +77,7 @@ export function DocumentsListScreen() {
   );
 }
 
-function DocumentsList({
-  workspace,
-  initialQuery,
-}: {
-  readonly workspace: WorkspaceSummary;
-  readonly initialQuery: DocumentListQuery;
-}) {
-  const { t, locale, local, text: resolveText } = useI18n();
-  const overlay = useOverlay();
+function useDocumentFilters(initialQuery: DocumentListQuery) {
   const [search, setSearch] = useState(initialQuery.text ?? "");
   const [kind, setKind] = useState<FilterValue<DocumentKind>>(initialQuery.kind ?? "all");
   const [status, setStatus] = useState<FilterValue<DocumentStatus>>(initialQuery.status ?? "all");
@@ -93,7 +89,6 @@ function DocumentsList({
     cleanFilters({ contact: initialQuery.contact, from: initialQuery.from, to: initialQuery.to }),
   );
 
-  const canWrite = workspace.role !== "accountant";
   const trimmedSearch = Str.trim(search);
 
   const query = useMemo<DocumentListQuery>(
@@ -108,7 +103,6 @@ function DocumentsList({
       }),
     [routeFilters, trimmedSearch, kind, status, settlement, overdue],
   );
-  const list = useDocumentPages({ workspaceId: workspace.id, query });
   const hasFilters =
     EffectRecord.keys<string, DocumentListQuery[keyof DocumentListQuery]>(query).length > 0;
 
@@ -120,6 +114,50 @@ function DocumentsList({
     setOverdue(undefined);
     setRouteFilters({});
   };
+
+  return {
+    query,
+    hasFilters,
+    clearFilters,
+    search,
+    setSearch,
+    kind,
+    setKind,
+    status,
+    setStatus,
+    settlement,
+    setSettlement,
+    overdue,
+    setOverdue,
+  };
+}
+
+function DocumentsList({
+  workspace,
+  initialQuery,
+}: {
+  readonly workspace: WorkspaceSummary;
+  readonly initialQuery: DocumentListQuery;
+}) {
+  const { t, locale, local, text: resolveText } = useI18n();
+  const overlay = useOverlay();
+  const {
+    query,
+    hasFilters,
+    clearFilters,
+    search,
+    setSearch,
+    kind,
+    setKind,
+    status,
+    setStatus,
+    settlement,
+    setSettlement,
+    overdue,
+    setOverdue,
+  } = useDocumentFilters(initialQuery);
+  const list = useDocumentPages({ workspaceId: workspace.id, query });
+  const canWrite = workspace.role !== "accountant";
 
   const kindChoices: ReadonlyArray<Choice<FilterValue<DocumentKind>>> = [
     { value: "all", label: t("common.state.all") },
@@ -151,7 +189,7 @@ function DocumentsList({
     { value: "credited", label: t(enumKey({ name: "settlement", value: "credited" })) },
   ];
 
-  const openNew = (newKind: "invoice" | "proforma" | "credit_note") => {
+  const openNew = (newKind: NewDocumentKind) => {
     if (newKind === "credit_note") {
       router.push(`/w/${workspace.slug}/documents/new/credit_note`);
       return;
@@ -176,33 +214,7 @@ function DocumentsList({
         ) : null
       }
     >
-      {canWrite ? (
-        <View className="flex-row flex-wrap gap-2">
-          <Button
-            kind="tonal"
-            icon={FilePlus2}
-            label={t("documents.list.new")}
-            testID="documents-create-invoice"
-            onPress={() => openNew("invoice")}
-          />
-          <Button
-            kind="outlined"
-            icon={FilePlus2}
-            label={t("documents.list.newProforma")}
-            testID="documents-create-proforma"
-            onPress={() => openNew("proforma")}
-          />
-          <Button
-            kind="outlined"
-            icon={FilePlus2}
-            label={local({ cs: "Nový dobropis", en: "New credit note" })}
-            testID="documents-create-credit-note"
-            onPress={() => openNew("credit_note")}
-          />
-        </View>
-      ) : (
-        <Banner tone="info" text={t("common.state.readOnlyHint")} />
-      )}
+      <DocumentCreateActions canWrite={canWrite} openNew={openNew} t={t} local={local} />
 
       <Card>
         <TextField
@@ -248,88 +260,180 @@ function DocumentsList({
       </Card>
 
       <RemoteView state={list.state} onRetry={list.reload}>
-        {(items) => {
-          if (items.length === 0) {
-            return hasFilters ? (
-              <EmptyState
-                title={t("common.state.noMatches")}
-                body={t("common.state.noMatchesHint")}
-                action={{ label: t("common.action.clearFilters"), onPress: clearFilters }}
+        {(items) => (
+          <DocumentListResults
+            items={items}
+            workspaceSlug={workspace.slug}
+            t={t}
+            locale={locale}
+            list={list}
+            loadMore={() =>
+              list.loadMore((error) => overlay.toast(resolveText(describeError(error).text)))
+            }
+            empty={
+              <DocumentListEmpty
+                t={t}
+                hasFilters={hasFilters}
+                clearFilters={clearFilters}
+                canWrite={canWrite}
+                createInvoice={() => openNew("invoice")}
               />
-            ) : (
-              <EmptyState
-                title={t("documents.list.empty.title")}
-                body={t("documents.list.empty.body")}
-                {...(canWrite
-                  ? {
-                      action: {
-                        label: t("documents.list.empty.cta"),
-                        onPress: () => openNew("invoice"),
-                      },
-                    }
-                  : {})}
-              />
-            );
-          }
-
-          return (
-            <View className="gap-3">
-              <Card className="px-2 py-1">
-                {Arr.map(items, (doc) => {
-                  const statusB = documentStatusBadge(doc.status, t);
-                  const settleB = settlementBadge(doc.settlement, doc.overdue, t);
-                  const kindB = kindBadge(doc.kind, t);
-                  const numberLabel = doc.number ?? t("documents.list.draftNumber");
-                  const datePart = `${formatDate({ locale, date: doc.issuedOn })} · ${t("documents.list.column.due")} ${formatDate({ locale, date: doc.dueOn })}`;
-                  return (
-                    <ListRow
-                      key={doc.id}
-                      testID={`document-row-${doc.id}`}
-                      title={numberLabel}
-                      subtitle={`${doc.contact.name} · ${datePart}`}
-                      trailing={formatMoney(locale, doc.total)}
-                      leading={doc.locked ? Lock : Search}
-                      badge={
-                        <View className="flex-row flex-wrap justify-end gap-1">
-                          {doc.kind !== "invoice" ? (
-                            <Badge label={kindB.label} tone={kindB.tone} />
-                          ) : null}
-                          <Badge label={statusB.label} tone={statusB.tone} />
-                          {doc.status === "issued" ? (
-                            <Badge label={settleB.label} tone={settleB.tone} />
-                          ) : null}
-                          {doc.locked ? (
-                            <Badge label={t("enum.badge.locked")} tone="neutral" />
-                          ) : null}
-                        </View>
-                      }
-                      onPress={() =>
-                        navigate({
-                          _tag: "Document",
-                          ws: workspace.slug,
-                          id: doc.id,
-                          tab: "preview",
-                        })
-                      }
-                    />
-                  );
-                })}
-              </Card>
-              {list.hasMore ? (
-                <Button
-                  kind="outlined"
-                  label={t("common.action.loadMore")}
-                  busy={list.loadingMore}
-                  disabled={list.refreshing}
-                  onPress={() =>
-                    list.loadMore((error) => overlay.toast(resolveText(describeError(error).text)))
-                  }
-                />
-              ) : null}
-            </View>
-          );
-        }}
+            }
+          />
+        )}
       </RemoteView>
     </Screen>
+  );
+}
+
+function DocumentListResults({
+  items,
+  workspaceSlug,
+  t,
+  locale,
+  list,
+  loadMore,
+  empty,
+}: {
+  readonly items: ReadonlyArray<DocumentSummaryView>;
+  readonly workspaceSlug: WorkspaceSummary["slug"];
+  readonly t: Translator["t"];
+  readonly locale: Locale;
+  readonly list: Pick<
+    ReturnType<typeof useDocumentPages>,
+    "hasMore" | "loadingMore" | "refreshing"
+  >;
+  readonly loadMore: () => void;
+  readonly empty: ReactNode;
+}) {
+  if (items.length === 0) return empty;
+
+  return (
+    <View className="gap-3">
+      <Card className="px-2 py-1">
+        {Arr.map(items, (doc) => (
+          <DocumentRow key={doc.id} doc={doc} workspaceSlug={workspaceSlug} t={t} locale={locale} />
+        ))}
+      </Card>
+      {list.hasMore ? (
+        <Button
+          kind="outlined"
+          label={t("common.action.loadMore")}
+          busy={list.loadingMore}
+          disabled={list.refreshing}
+          onPress={loadMore}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+function DocumentCreateActions({
+  canWrite,
+  openNew,
+  t,
+  local,
+}: {
+  readonly canWrite: boolean;
+  readonly openNew: (kind: NewDocumentKind) => void;
+  readonly t: Translator["t"];
+  readonly local: ReturnType<typeof useI18n>["local"];
+}) {
+  if (!canWrite) return <Banner tone="info" text={t("common.state.readOnlyHint")} />;
+  return (
+    <View className="flex-row flex-wrap gap-2">
+      <Button
+        kind="tonal"
+        icon={FilePlus2}
+        label={t("documents.list.new")}
+        testID="documents-create-invoice"
+        onPress={() => openNew("invoice")}
+      />
+      <Button
+        kind="outlined"
+        icon={FilePlus2}
+        label={t("documents.list.newProforma")}
+        testID="documents-create-proforma"
+        onPress={() => openNew("proforma")}
+      />
+      <Button
+        kind="outlined"
+        icon={FilePlus2}
+        label={local({ cs: "Nový dobropis", en: "New credit note" })}
+        testID="documents-create-credit-note"
+        onPress={() => openNew("credit_note")}
+      />
+    </View>
+  );
+}
+
+function DocumentListEmpty({
+  t,
+  hasFilters,
+  clearFilters,
+  canWrite,
+  createInvoice,
+}: {
+  readonly t: Translator["t"];
+  readonly hasFilters: boolean;
+  readonly clearFilters: () => void;
+  readonly canWrite: boolean;
+  readonly createInvoice: () => void;
+}) {
+  if (hasFilters) {
+    return (
+      <EmptyState
+        title={t("common.state.noMatches")}
+        body={t("common.state.noMatchesHint")}
+        action={{ label: t("common.action.clearFilters"), onPress: clearFilters }}
+      />
+    );
+  }
+  return (
+    <EmptyState
+      title={t("documents.list.empty.title")}
+      body={t("documents.list.empty.body")}
+      {...(canWrite
+        ? { action: { label: t("documents.list.empty.cta"), onPress: createInvoice } }
+        : {})}
+    />
+  );
+}
+
+function DocumentRow({
+  doc,
+  workspaceSlug,
+  t,
+  locale,
+}: {
+  readonly doc: DocumentSummaryView;
+  readonly workspaceSlug: WorkspaceSummary["slug"];
+  readonly t: Translator["t"];
+  readonly locale: Locale;
+}) {
+  const status = documentStatusBadge(doc.status, t);
+  const settlement = settlementBadge(doc.settlement, doc.overdue, t);
+  const kind = kindBadge(doc.kind, t);
+  const number = doc.number ?? t("documents.list.draftNumber");
+  const dates = `${formatDate({ locale, date: doc.issuedOn })} · ${t("documents.list.column.due")} ${formatDate({ locale, date: doc.dueOn })}`;
+  return (
+    <ListRow
+      testID={`document-row-${doc.id}`}
+      title={number}
+      subtitle={`${doc.contact.name} · ${dates}`}
+      trailing={formatMoney(locale, doc.total)}
+      leading={doc.locked ? Lock : Search}
+      badge={
+        <View className="flex-row flex-wrap justify-end gap-1">
+          {doc.kind !== "invoice" ? <Badge label={kind.label} tone={kind.tone} /> : null}
+          <Badge label={status.label} tone={status.tone} />
+          {doc.status === "issued" ? (
+            <Badge label={settlement.label} tone={settlement.tone} />
+          ) : null}
+          {doc.locked ? <Badge label={t("enum.badge.locked")} tone="neutral" /> : null}
+        </View>
+      }
+      onPress={() => navigate({ _tag: "Document", ws: workspaceSlug, id: doc.id, tab: "preview" })}
+    />
   );
 }

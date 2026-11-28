@@ -2,21 +2,116 @@ import { describeError } from "@kvitbit/ui-port/api";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { useState } from "react";
-import { useI18n } from "../../i18n/i18n-provider";
+import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { Banner, Button, Card, EmptyState, Screen, Text, TextField } from "../../ui";
 import { runFeatureEffect } from "../ui-effect";
 import type { AuthClient } from "./auth-port";
 import { BotProofWidget } from "./bot-proof-widget";
 import { useAuthClient } from "./use-auth-client";
-import { useBotProof } from "./use-bot-proof";
+import { type BotProofHandle, useBotProof } from "./use-bot-proof";
 
 const MIN_PASSWORD_LENGTH = 10;
 
-export function ResetPasswordScreen(props: {
+type SubmitFeedback = Pick<I18n, "t" | "text"> & {
+  readonly auth: AuthClient;
+  readonly setBusy: (busy: boolean) => void;
+  readonly setErrorBanner: (banner: string | null) => void;
+  readonly setFieldError: (error: string | null) => void;
+};
+
+const requestPasswordReset = Effect.fnUntraced(function* ({
+  auth,
+  setBusy,
+  setErrorBanner,
+  setFieldError,
+  t,
+  text,
+  email,
+  bot,
+  setRequested,
+}: SubmitFeedback & {
+  readonly email: string;
+  readonly bot: BotProofHandle;
+  readonly setRequested: (requested: boolean) => void;
+}) {
+  const trimmed = Str.trim(email);
+  if (!Str.includes("@")(trimmed)) {
+    setFieldError(t("issue.form.email_invalid"));
+    return;
+  }
+  setFieldError(null);
+  setErrorBanner(null);
+  setBusy(true);
+  const fresh = yield* Effect.promise(() => bot.ensureFresh());
+  if (fresh._tag === "Failed") {
+    setBusy(false);
+    setErrorBanner(t("auth.botProof.failed"));
+    return;
+  }
+  const proof = fresh._tag === "Solved" ? fresh.payload : null;
+  const res = yield* Effect.promise(() => auth.requestPasswordReset(trimmed, proof));
+  setBusy(false);
+  if (res._tag === "Ok") {
+    setRequested(true);
+    return;
+  }
+  if (res._tag === "Cancelled") return;
+  if (res.error._tag === "InvalidBotProof") bot.restart();
+  setErrorBanner(text(describeError(res.error).text));
+}, runFeatureEffect);
+
+const confirmPasswordReset = Effect.fnUntraced(function* ({
+  auth,
+  setBusy,
+  setErrorBanner,
+  setFieldError,
+  t,
+  text,
+  token,
+  password,
+  confirmPassword,
+  setDone,
+  setExpired,
+}: SubmitFeedback & {
+  readonly token: string | undefined;
+  readonly password: string;
+  readonly confirmPassword: string;
+  readonly setDone: (done: boolean) => void;
+  readonly setExpired: (expired: boolean) => void;
+}) {
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    setFieldError(t("issue.form.password_too_short", { min: MIN_PASSWORD_LENGTH }));
+    return;
+  }
+  if (password !== confirmPassword) {
+    setFieldError(t("issue.form.password_mismatch"));
+    return;
+  }
+  setFieldError(null);
+  setErrorBanner(null);
+  setBusy(true);
+  const res = yield* Effect.promise(() => auth.resetPassword(token ?? "", password));
+  setBusy(false);
+
+  if (res._tag === "Ok") {
+    setDone(true);
+    return;
+  }
+  if (res._tag === "Cancelled") return;
+  if (res.error._tag === "NotFound") {
+    setExpired(true);
+    return;
+  }
+  setErrorBanner(text(describeError(res.error).text));
+}, runFeatureEffect);
+
+interface ResetPasswordScreenProps {
   readonly token?: string;
   readonly authClient?: AuthClient;
-}) {
+}
+
+function useResetPasswordForm(props: ResetPasswordScreenProps) {
   const { t, text } = useI18n();
   const contextAuth = useAuthClient();
   const auth = props.authClient ?? contextAuth;
@@ -38,65 +133,59 @@ export function ResetPasswordScreen(props: {
 
   const bot = useBotProof({ scope: "password_reset", initial: hasToken ? "idle" : "auto" });
 
-  const handleRequest = () =>
-    runFeatureEffect(
-      Effect.gen(function* () {
-        const trimmed = Str.trim(email);
-        if (!Str.includes("@")(trimmed)) {
-          setFieldError(t("issue.form.email_invalid"));
-          return;
-        }
-        setFieldError(null);
-        setErrorBanner(null);
-        setBusy(true);
-        const fresh = yield* Effect.promise(() => bot.ensureFresh());
-        if (fresh._tag === "Failed") {
-          setBusy(false);
-          setErrorBanner(t("auth.botProof.failed"));
-          return;
-        }
-        const proof = fresh._tag === "Solved" ? fresh.payload : null;
-        const res = yield* Effect.promise(() => auth.requestPasswordReset(trimmed, proof));
-        setBusy(false);
-        if (res._tag === "Ok") {
-          setRequested(true);
-          return;
-        }
-        if (res._tag === "Cancelled") return;
-        if (res.error._tag === "InvalidBotProof") bot.restart();
-        setErrorBanner(text(describeError(res.error).text));
-      }),
-    );
-
+  const feedback = { auth, setBusy, setErrorBanner, setFieldError, t, text };
+  const handleRequest = () => requestPasswordReset({ ...feedback, email, bot, setRequested });
   const handleReset = () =>
-    runFeatureEffect(
-      Effect.gen(function* () {
-        if (password.length < MIN_PASSWORD_LENGTH) {
-          setFieldError(t("issue.form.password_too_short", { min: MIN_PASSWORD_LENGTH }));
-          return;
-        }
-        if (password !== confirmPassword) {
-          setFieldError(t("issue.form.password_mismatch"));
-          return;
-        }
-        setFieldError(null);
-        setErrorBanner(null);
-        setBusy(true);
-        const res = yield* Effect.promise(() => auth.resetPassword(props.token ?? "", password));
-        setBusy(false);
+    confirmPasswordReset({
+      ...feedback,
+      token: props.token,
+      password,
+      confirmPassword,
+      setDone,
+      setExpired,
+    });
 
-        if (res._tag === "Ok") {
-          setDone(true);
-          return;
-        }
-        if (res._tag === "Cancelled") return;
-        if (res.error._tag === "NotFound") {
-          setExpired(true);
-          return;
-        }
-        setErrorBanner(text(describeError(res.error).text));
-      }),
-    );
+  return {
+    t,
+    expired,
+    done,
+    errorBanner,
+    hasToken,
+    requested,
+    email,
+    setEmail,
+    password,
+    setPassword,
+    confirmPassword,
+    setConfirmPassword,
+    busy,
+    fieldError,
+    bot,
+    handleRequest,
+    handleReset,
+  };
+}
+
+export function ResetPasswordScreen(props: ResetPasswordScreenProps) {
+  const {
+    t,
+    expired,
+    done,
+    errorBanner,
+    hasToken,
+    requested,
+    email,
+    setEmail,
+    password,
+    setPassword,
+    confirmPassword,
+    setConfirmPassword,
+    busy,
+    fieldError,
+    bot,
+    handleRequest,
+    handleReset,
+  } = useResetPasswordForm(props);
 
   if (expired === true) {
     return (

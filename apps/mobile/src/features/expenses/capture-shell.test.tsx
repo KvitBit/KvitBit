@@ -180,7 +180,7 @@ afterAll(() => {
 });
 
 describe("receipt capture shell badge and rejected receipts UI", () => {
-  const root = clientRoot({ keepFetch: true });
+  const root = clientRoot();
   afterEach(async () => {
     await root.render(null);
   });

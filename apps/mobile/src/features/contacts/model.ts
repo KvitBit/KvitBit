@@ -338,6 +338,20 @@ export const parseReminderOffsets = (text: string): ReadonlyArray<number> | null
   return out;
 };
 
+const validateContactIco = (value: string): ContactFormErrorCode | undefined => {
+  const ico = Str.trim(value);
+  if (ico === "") return undefined;
+  const check = validateIco(ico);
+  if (Result.isSuccess(check)) return undefined;
+  return check.failure.code === "ico.checksum" ? "ico_checksum" : "ico_format";
+};
+
+const invalidReminderOffsets = (form: ContactFormState): boolean => {
+  if (form.overrides.current.reminderPolicy?.mode !== "custom") return false;
+  const offsets = parseReminderOffsets(form.reminderOffsetsText);
+  return offsets === null || offsets.length === 0;
+};
+
 /** Validates client-side contact fields before submitting. */
 export const validateContactForm = (
   form: ContactFormState,
@@ -349,37 +363,20 @@ export const validateContactForm = (
   const country = Str.toUpperCase(Str.trim(form.country));
   if (!COUNTRY_RE.test(country)) errors["address.country"] = "country_invalid";
 
-  const icoTrimmed = Str.trim(form.ico);
-  if (icoTrimmed !== "") {
-    const check = validateIco(icoTrimmed);
-    if (Result.isFailure(check)) {
-      errors["ico"] = check.failure.code === "ico.checksum" ? "ico_checksum" : "ico_format";
-    }
-  }
+  const icoError = validateContactIco(form.ico);
+  if (icoError !== undefined) errors["ico"] = icoError;
 
   const dueTrimmed = Str.trim(form.dueDaysText);
   if (dueTrimmed !== "" && !WHOLE_NUMBER_RE.test(dueTrimmed)) {
     errors["defaults.dueDays"] = "due_days_invalid";
   }
 
-  if (form.overrides.current.reminderPolicy?.mode === "custom") {
-    const offsets = parseReminderOffsets(form.reminderOffsetsText);
-    if (offsets === null || offsets.length === 0) {
-      errors["defaults.reminderPolicy"] = "reminder_offsets_invalid";
-    }
-  }
+  if (invalidReminderOffsets(form)) errors["defaults.reminderPolicy"] = "reminder_offsets_invalid";
 
   return errors;
 };
 
-/** Builds the `ContactInput` wire payload matching core's `ContactSaveFields`. */
-export const buildContactInput = (form: ContactFormState): ContactInput => {
-  const country = Str.toUpperCase(Str.trim(form.country)) || "CZ";
-  const icoRaw = Str.trim(form.ico);
-  const ico = icoRaw === "" ? null : normalizeIco(icoRaw);
-  const dicRaw = Str.trim(form.dic);
-  const dic = dicRaw === "" ? null : normalizeVatId(dicRaw);
-
+const buildContactOverrides = (form: ContactFormState): ContactInput["defaults"] => {
   let overrides = form.overrides;
   const dueTrimmed = Str.trim(form.dueDaysText);
   if (dueTrimmed === "") {
@@ -394,6 +391,17 @@ export const buildContactInput = (form: ContactFormState): ContactInput => {
     overrides = OverrideForm.setReminderPolicy(overrides, policy);
   }
 
+  return OverrideForm.toInput(overrides);
+};
+
+/** Builds the `ContactInput` wire payload matching core's `ContactSaveFields`. */
+export const buildContactInput = (form: ContactFormState): ContactInput => {
+  const country = Str.toUpperCase(Str.trim(form.country)) || "CZ";
+  const icoRaw = Str.trim(form.ico);
+  const ico = icoRaw === "" ? null : normalizeIco(icoRaw);
+  const dicRaw = Str.trim(form.dic);
+  const dic = dicRaw === "" ? null : normalizeVatId(dicRaw);
+  const defaults = buildContactOverrides(form);
   const roles = nonEmptyRoles(Arr.sort(form.roles, Order.String));
 
   return {
@@ -414,7 +422,7 @@ export const buildContactInput = (form: ContactFormState): ContactInput => {
     ),
     phone: emptyToNull(form.phone),
     note: emptyToNull(form.note),
-    defaults: OverrideForm.toInput(overrides),
+    defaults,
   };
 };
 

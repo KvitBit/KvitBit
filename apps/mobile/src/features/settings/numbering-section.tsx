@@ -2,6 +2,7 @@ import type {
   DocumentKind,
   NumberingSeriesId,
   NumberingSeriesView,
+  WorkspaceId,
 } from "@kvitbit/domain/contract";
 import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
 import { idempotencyHeaders, inWorkspace } from "@kvitbit/ui-port/api";
@@ -12,7 +13,7 @@ import { Plus } from "lucide-react-native";
 import { useCallback, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { useApi, useRemote } from "../../runtime/api-runtime";
+import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
 import { runRequestIntent } from "../../runtime/request-intent";
 import { useSession } from "../../session/session-provider";
 import {
@@ -58,21 +59,13 @@ interface SeriesDraft {
   readonly isDefault: boolean;
 }
 
-const emptySeriesDraft = (kind: DocumentKind = "invoice"): SeriesDraft => ({
-  kind,
-  name: "",
-  pattern: "YYYY-NNNN",
-  nextNumber: "1",
-  isDefault: false,
-});
-
 /** Settings -> Numbering series (flow 10.5): per-kind series, pattern tokens, next-3 preview. */
 export function NumberingSection() {
   const { workspace } = useWorkspace();
   const api = useApi();
   const { state: session } = useSession();
   const i18n = useI18n();
-  const { t, local } = i18n;
+  const { t } = i18n;
   const overlay = useOverlay();
 
   const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
@@ -88,86 +81,29 @@ export function NumberingSection() {
   const [saving, setSaving] = useState(false);
   const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
 
-  const openCreate = (kind: DocumentKind = "invoice") => {
-    setDraft(emptySeriesDraft(kind));
-    setErrorState(noFormError);
-  };
-
-  const openEdit = (series: NumberingSeriesView) => {
-    setDraft({
-      id: series.id,
-      kind: series.kind,
-      name: series.name,
-      pattern: series.pattern,
-      nextNumber: String(series.nextCounter),
-      isDefault: series.isDefault,
-    });
+  const openEditor = (nextDraft: SeriesDraft | null) => {
+    setDraft(nextDraft);
     setErrorState(noFormError);
   };
 
   const handleSave = Effect.fn("numbering-section.handleSave")(function* () {
     if (!editable || draft === null || session.status !== "signed-in" || saving === true) return;
     if (!hasCounterToken(draft.pattern)) return;
-    const parsedNext = Number.parseInt(Str.trim(draft.nextNumber), 10);
     const owner = requestOwner([api.origin, session.user.id, workspace.id]);
     if (owner === null) return;
     setSaving(true);
     setErrorState(noFormError);
 
-    interface SeriesInput {
-      kind: DocumentKind;
-      name: string;
-      pattern: string;
-      nextNumber?: number;
-      isDefault: boolean;
-    }
-    const payload: SeriesInput = {
-      kind: draft.kind,
-      name: Str.trim(draft.name),
-      pattern: Str.trim(draft.pattern),
-      isDefault: draft.isDefault,
-    };
-
-    if (Number.isInteger(parsedNext) && parsedNext >= 1) payload.nextNumber = parsedNext;
-    const seriesId = draft.id;
-    const result =
-      seriesId === undefined
-        ? yield* Effect.promise(() =>
-            runRequestIntent(owner, "workspace/createSeries", payload, (key) =>
-              api.run((client) =>
-                client.workspace.createSeries({
-                  params: inWorkspace(workspace.id),
-                  headers: idempotencyHeaders(key),
-                  payload,
-                }),
-              ),
-            ),
-          )
-        : yield* Effect.promise(() =>
-            api.run((client) =>
-              client.workspace.updateSeries({
-                params: inWorkspace(workspace.id, { seriesId }),
-                payload,
-              }),
-            ),
-          );
+    const result = yield* saveSeries(api, workspace.id, owner, draft);
     setSaving(false);
-    if (result._tag === "Ok") {
-      setDraft(null);
-      remote.reload();
-      overlay.toast(t("common.toast.saved"));
-    } else {
+    if (result._tag !== "Ok") {
       setErrorState(formErrorFrom(result.error, i18n));
+      return;
     }
+    setDraft(null);
+    remote.reload();
+    overlay.toast(t("common.toast.saved"));
   });
-
-  const preview =
-    draft === null
-      ? null
-      : previewSeriesNumbers(
-          Str.trim(draft.pattern),
-          Math.max(1, Number.parseInt(Str.trim(draft.nextNumber), 10) || 1),
-        );
 
   return (
     <RemoteView state={remote.state} onRetry={remote.reload}>
@@ -176,146 +112,273 @@ export function NumberingSection() {
           {editable ? null : <Banner text={t("settings.readOnly")} tone="info" />}
           {errorState.banner === null ? null : <Banner text={errorState.banner} tone="error" />}
 
-          {editable ? (
-            <View className="flex-row flex-wrap items-center gap-2">
-              <Button
-                testID="numbering-add"
-                kind="tonal"
-                icon={Plus}
-                label={t("settings.numbering.add")}
-                onPress={() => openCreate()}
-              />
-            </View>
-          ) : null}
-
-          {Arr.map(DOCUMENT_KINDS, (kind) => {
-            const items = Arr.filter(allSeries, (s) => s.kind === kind);
-            if (items.length === 0) return null;
-            return (
-              <Section
-                key={kind}
-                title={t("settings.numbering.forKind", {
-                  kind: t(`enum.documentKindPlural.${kind}`),
-                })}
-              >
-                {Arr.map(items, (series) => (
-                  <Card key={series.id}>
-                    <View className="flex-row items-center gap-2">
-                      <View className="flex-1">
-                        <Text variant="titleSmall">{series.name}</Text>
-                        <Text variant="meta" color="onSurfaceVariant" numeric>
-                          {series.pattern} · {series.nextNumber}
-                        </Text>
-                      </View>
-                      {series.isDefault ? (
-                        <Badge label={t("settings.numbering.default")} tone="success" />
-                      ) : null}
-                    </View>
-                    {editable ? (
-                      <View className="flex-row flex-wrap items-center gap-2">
-                        <Button
-                          kind="outlined"
-                          label={t("common.action.edit")}
-                          onPress={() => openEdit(series)}
-                        />
-                      </View>
-                    ) : null}
-                  </Card>
-                ))}
-              </Section>
-            );
-          })}
+          <NumberingSeriesList
+            allSeries={allSeries}
+            editable={editable}
+            onOpenEditor={openEditor}
+          />
 
           {editable && draft !== null ? (
-            <Section
-              title={draft.id === undefined ? t("settings.numbering.add") : t("common.action.edit")}
-            >
-              <Card>
-                <SegmentedChoice<DocumentKind>
-                  label={t("common.field.type")}
-                  value={draft.kind}
-                  choices={Arr.map(DOCUMENT_KINDS, (kind) => ({
-                    value: kind,
-                    label: t(`enum.documentKind.${kind}`),
-                  }))}
-                  onChange={(kind) => setDraft({ ...draft, kind })}
-                />
-                <TextField
-                  label={t("common.field.name")}
-                  value={draft.name}
-                  error={fieldErrorText(errorState, ["name"], i18n)}
-                  onChangeText={(name) => setDraft({ ...draft, name })}
-                />
-                <TextField
-                  label={t("settings.numbering.pattern")}
-                  supporting={t("settings.numbering.patternHint")}
-                  value={draft.pattern}
-                  autoCapitalize="characters"
-                  error={
-                    !hasCounterToken(draft.pattern)
-                      ? local({
-                          cs: "Formát musí obsahovat alespoň jeden znak N pro pořadové číslo.",
-                          en: "Pattern must include at least one N token for the counter.",
-                        })
-                      : fieldErrorText(errorState, ["pattern"], i18n)
-                  }
-                  onChangeText={(pattern) => setDraft({ ...draft, pattern })}
-                />
-                <View className="flex-row flex-wrap items-center gap-2">
-                  {Arr.map(PATTERN_TOKENS, (tok) => (
-                    <Button
-                      key={tok}
-                      kind="outlined"
-                      label={`+${tok}`}
-                      onPress={() =>
-                        setDraft({
-                          ...draft,
-                          pattern: draft.pattern === "" ? tok : `${draft.pattern}-${tok}`,
-                        })
-                      }
-                    />
-                  ))}
-                </View>
-                <TextField
-                  label={local({ cs: "Další číslo", en: "Next number" })}
-                  value={draft.nextNumber}
-                  keyboardType="number-pad"
-                  error={fieldErrorText(errorState, ["nextNumber"], i18n)}
-                  onChangeText={(nextNumber) => setDraft({ ...draft, nextNumber })}
-                />
-                {preview === null ? null : (
-                  <Text variant="meta" color="onSurfaceVariant" numeric>
-                    {t("settings.numbering.nextNumbers", { numbers: Arr.join(preview, ", ") })}
-                  </Text>
-                )}
-                <SwitchRow
-                  label={t("settings.numbering.makeDefault")}
-                  value={draft.isDefault}
-                  onChange={(isDefault) => setDraft({ ...draft, isDefault })}
-                />
-                <View className="flex-row flex-wrap items-center gap-2">
-                  <Button
-                    testID="numbering-save"
-                    kind="filled"
-                    label={t("common.action.save")}
-                    busy={saving}
-                    disabled={Str.trim(draft.name) === "" || !hasCounterToken(draft.pattern)}
-                    onPress={() => forkFeatureEffect(handleSave())}
-                  />
-                  <Button
-                    kind="text"
-                    label={t("common.action.cancel")}
-                    onPress={() => {
-                      setDraft(null);
-                      setErrorState(noFormError);
-                    }}
-                  />
-                </View>
-              </Card>
-            </Section>
+            <NumberingSeriesEditor
+              draft={draft}
+              saving={saving}
+              errorState={errorState}
+              onChange={setDraft}
+              onSave={() => forkFeatureEffect(handleSave())}
+              onCancel={() => openEditor(null)}
+            />
           ) : null}
         </View>
       )}
     </RemoteView>
   );
+}
+
+function NumberingSeriesList({
+  allSeries,
+  editable,
+  onOpenEditor,
+}: {
+  allSeries: ReadonlyArray<NumberingSeriesView>;
+  editable: boolean;
+  onOpenEditor: (draft: SeriesDraft) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <>
+      {editable ? (
+        <View className="flex-row flex-wrap items-center gap-2">
+          <Button
+            testID="numbering-add"
+            kind="tonal"
+            icon={Plus}
+            label={t("settings.numbering.add")}
+            onPress={() => onOpenEditor(emptySeriesDraft())}
+          />
+        </View>
+      ) : null}
+
+      {Arr.map(DOCUMENT_KINDS, (kind) => (
+        <NumberingSeriesGroup
+          key={kind}
+          kind={kind}
+          items={Arr.filter(allSeries, (series) => series.kind === kind)}
+          editable={editable}
+          onOpenEditor={onOpenEditor}
+        />
+      ))}
+    </>
+  );
+}
+
+function NumberingSeriesGroup({
+  kind,
+  items,
+  editable,
+  onOpenEditor,
+}: {
+  kind: DocumentKind;
+  items: ReadonlyArray<NumberingSeriesView>;
+  editable: boolean;
+  onOpenEditor: (draft: SeriesDraft) => void;
+}) {
+  const { t } = useI18n();
+  if (items.length === 0) return null;
+  return (
+    <Section
+      title={t("settings.numbering.forKind", {
+        kind: t(`enum.documentKindPlural.${kind}`),
+      })}
+    >
+      {Arr.map(items, (series) => (
+        <Card key={series.id}>
+          <View className="flex-row items-center gap-2">
+            <View className="flex-1">
+              <Text variant="titleSmall">{series.name}</Text>
+              <Text variant="meta" color="onSurfaceVariant" numeric>
+                {series.pattern} · {series.nextNumber}
+              </Text>
+            </View>
+            {series.isDefault ? (
+              <Badge label={t("settings.numbering.default")} tone="success" />
+            ) : null}
+          </View>
+          {editable ? (
+            <View className="flex-row flex-wrap items-center gap-2">
+              <Button
+                kind="outlined"
+                label={t("common.action.edit")}
+                onPress={() =>
+                  onOpenEditor({
+                    id: series.id,
+                    kind: series.kind,
+                    name: series.name,
+                    pattern: series.pattern,
+                    nextNumber: String(series.nextCounter),
+                    isDefault: series.isDefault,
+                  })
+                }
+              />
+            </View>
+          ) : null}
+        </Card>
+      ))}
+    </Section>
+  );
+}
+
+function NumberingSeriesEditor({
+  draft,
+  saving,
+  errorState,
+  onChange,
+  onSave,
+  onCancel,
+}: {
+  draft: SeriesDraft;
+  saving: boolean;
+  errorState: FormErrorState;
+  onChange: (draft: SeriesDraft) => void;
+  onSave: () => void;
+  onCancel: () => void;
+}) {
+  const i18n = useI18n();
+  const { t, local } = i18n;
+  const validPattern = hasCounterToken(draft.pattern);
+  const preview: ReadonlyArray<string> | null = previewSeriesNumbers(
+    Str.trim(draft.pattern),
+    Math.max(1, parseNextNumber(draft) || 1),
+  );
+
+  return (
+    <Section title={draft.id === undefined ? t("settings.numbering.add") : t("common.action.edit")}>
+      <Card>
+        <SegmentedChoice<DocumentKind>
+          label={t("common.field.type")}
+          value={draft.kind}
+          choices={Arr.map(DOCUMENT_KINDS, (kind) => ({
+            value: kind,
+            label: t(`enum.documentKind.${kind}`),
+          }))}
+          onChange={(kind) => onChange({ ...draft, kind })}
+        />
+        <TextField
+          label={t("common.field.name")}
+          value={draft.name}
+          error={fieldErrorText(errorState, ["name"], i18n)}
+          onChangeText={(name) => onChange({ ...draft, name })}
+        />
+        <TextField
+          label={t("settings.numbering.pattern")}
+          supporting={t("settings.numbering.patternHint")}
+          value={draft.pattern}
+          autoCapitalize="characters"
+          error={
+            !validPattern
+              ? local({
+                  cs: "Formát musí obsahovat alespoň jeden znak N pro pořadové číslo.",
+                  en: "Pattern must include at least one N token for the counter.",
+                })
+              : fieldErrorText(errorState, ["pattern"], i18n)
+          }
+          onChangeText={(pattern) => onChange({ ...draft, pattern })}
+        />
+        <View className="flex-row flex-wrap items-center gap-2">
+          {Arr.map(PATTERN_TOKENS, (tok) => (
+            <Button
+              key={tok}
+              kind="outlined"
+              label={`+${tok}`}
+              onPress={() =>
+                onChange({
+                  ...draft,
+                  pattern: draft.pattern === "" ? tok : `${draft.pattern}-${tok}`,
+                })
+              }
+            />
+          ))}
+        </View>
+        <TextField
+          label={local({ cs: "Další číslo", en: "Next number" })}
+          value={draft.nextNumber}
+          keyboardType="number-pad"
+          error={fieldErrorText(errorState, ["nextNumber"], i18n)}
+          onChangeText={(nextNumber) => onChange({ ...draft, nextNumber })}
+        />
+        {preview === null ? null : (
+          <Text variant="meta" color="onSurfaceVariant" numeric>
+            {t("settings.numbering.nextNumbers", { numbers: Arr.join(preview, ", ") })}
+          </Text>
+        )}
+        <SwitchRow
+          label={t("settings.numbering.makeDefault")}
+          value={draft.isDefault}
+          onChange={(isDefault) => onChange({ ...draft, isDefault })}
+        />
+        <View className="flex-row flex-wrap items-center gap-2">
+          <Button
+            testID="numbering-save"
+            kind="filled"
+            label={t("common.action.save")}
+            busy={saving}
+            disabled={Str.trim(draft.name) === "" || !validPattern}
+            onPress={onSave}
+          />
+          <Button kind="text" label={t("common.action.cancel")} onPress={onCancel} />
+        </View>
+      </Card>
+    </Section>
+  );
+}
+
+function saveSeries(api: ApiRunner, workspaceId: WorkspaceId, owner: string, draft: SeriesDraft) {
+  const payload = seriesInput(draft);
+  const seriesId = draft.id;
+  if (seriesId === undefined) {
+    return Effect.promise(() =>
+      runRequestIntent(owner, "workspace/createSeries", payload, (key) =>
+        api.run((client) =>
+          client.workspace.createSeries({
+            params: inWorkspace(workspaceId),
+            headers: idempotencyHeaders(key),
+            payload,
+          }),
+        ),
+      ),
+    );
+  }
+  return Effect.promise(() =>
+    api.run((client) =>
+      client.workspace.updateSeries({
+        params: inWorkspace(workspaceId, { seriesId }),
+        payload,
+      }),
+    ),
+  );
+}
+
+function seriesInput(draft: SeriesDraft) {
+  const nextNumber = parseNextNumber(draft);
+  const payload = {
+    kind: draft.kind,
+    name: Str.trim(draft.name),
+    pattern: Str.trim(draft.pattern),
+    isDefault: draft.isDefault,
+  };
+  if (Number.isInteger(nextNumber) && nextNumber >= 1) return { ...payload, nextNumber };
+  return payload;
+}
+
+function parseNextNumber(draft: SeriesDraft) {
+  return Number.parseInt(Str.trim(draft.nextNumber), 10);
+}
+
+function emptySeriesDraft(): SeriesDraft {
+  return {
+    kind: "invoice",
+    name: "",
+    pattern: "YYYY-NNNN",
+    nextNumber: "1",
+    isDefault: false,
+  };
 }

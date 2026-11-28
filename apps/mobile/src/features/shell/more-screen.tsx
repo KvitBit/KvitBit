@@ -67,30 +67,102 @@ const SETTINGS_ICON: Readonly<Record<SettingsSection, IconComponent>> = {
   dangerZone: AlertTriangle,
 };
 
-/** Mobile More tab (M18): workspace switcher, hidden tabs, settings sections, account & sign out. */
-export function MoreScreen() {
-  const { workspace, workspaces, reload } = useWorkspace();
-  const session = useSession();
-  const { t, locale, setLocale, local } = useI18n();
-  const overlay = useOverlay();
-
+function WorkspaceSwitcher() {
+  const { workspace, workspaces } = useWorkspace();
+  const { t } = useI18n();
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const [signingOut, setSigningOut] = useState(false);
 
   const visibleWorkspaces = useMemo(
     () => filterWorkspaces(workspaces, search),
     [workspaces, search],
   );
-  const hiddenTabs = useMemo(() => hiddenTabItems({ ws: workspace.slug }), [workspace.slug]);
-  const isAdminOrOwner = canEditWorkspaceSettings(workspace.role, workspace.closed);
-
   const handleSwitchWorkspace = (targetSlug: typeof workspace.slug) => {
     setSwitcherOpen(false);
     setSearch("");
     if (targetSlug === workspace.slug) return;
     navigate({ _tag: "Dashboard", ws: targetSlug }, { replace: true });
   };
+
+  return (
+    <Section title={t("shell.workspaceSwitcher.title")}>
+      <Card>
+        <ListRow
+          testID="workspace-switcher-toggle"
+          leading={Building2}
+          title={workspace.name}
+          subtitle={`${workspace.slug} · ${t("shell.workspaceSwitcher.role", { role: t(roleLabelKey(workspace.role)) })}`}
+          badge={
+            workspace.closed ? (
+              <Badge label={t("common.state.readOnly")} tone="warning" />
+            ) : (
+              <Badge label={t(roleLabelKey(workspace.role))} tone="info" />
+            )
+          }
+          onPress={() => setSwitcherOpen((open) => !open)}
+          chevron={false}
+          trailing={switcherOpen === true ? "▲" : "▼"}
+        />
+        {switcherOpen === true ? (
+          <View className="gap-2 pt-2">
+            {workspaces.length > 3 ? (
+              <TextField
+                label={t("shell.workspaceSwitcher.search")}
+                value={search}
+                onChangeText={setSearch}
+              />
+            ) : null}
+            {visibleWorkspaces.length === 0 ? (
+              <Text variant="meta" color="onSurfaceVariant">
+                {t("shell.workspaceSwitcher.empty")}
+              </Text>
+            ) : (
+              Arr.map(visibleWorkspaces, (item) => {
+                const isCurrent = item.id === workspace.id;
+                return (
+                  <ListRow
+                    key={item.id}
+                    testID={`workspace-option-${item.slug}`}
+                    leading={isCurrent ? Check : Building2}
+                    title={item.name}
+                    subtitle={t(roleLabelKey(item.role))}
+                    badge={
+                      isCurrent ? (
+                        <Badge label={t("shell.workspaceSwitcher.current")} tone="success" />
+                      ) : undefined
+                    }
+                    onPress={() => handleSwitchWorkspace(item.slug)}
+                  />
+                );
+              })
+            )}
+            <View className="items-start pt-1">
+              <Button
+                testID="workspace-create-button"
+                kind="tonal"
+                icon={Plus}
+                label={t("shell.workspaceSwitcher.create")}
+                onPress={() => navigate({ _tag: "Onboarding" })}
+              />
+            </View>
+          </View>
+        ) : null}
+      </Card>
+    </Section>
+  );
+}
+
+/** Mobile More tab (M18): workspace switcher, hidden tabs, settings sections, account & sign out. */
+export function MoreScreen() {
+  const { workspace, reload } = useWorkspace();
+  const session = useSession();
+  const { t, locale, setLocale, local } = useI18n();
+  const overlay = useOverlay();
+
+  const [signingOut, setSigningOut] = useState(false);
+
+  const hiddenTabs = useMemo(() => hiddenTabItems({ ws: workspace.slug }), [workspace.slug]);
+  const isAdminOrOwner = canEditWorkspaceSettings(workspace.role, workspace.closed);
 
   const handleSignOut = () =>
     forkFeatureEffect(
@@ -123,70 +195,7 @@ export function MoreScreen() {
     <Screen title={t("shell.nav.more")} onRefresh={reload}>
       {workspace.closed ? <Banner text={t("shell.closedWorkspace")} tone="warning" /> : null}
 
-      <Section title={t("shell.workspaceSwitcher.title")}>
-        <Card>
-          <ListRow
-            testID="workspace-switcher-toggle"
-            leading={Building2}
-            title={workspace.name}
-            subtitle={`${workspace.slug} · ${t("shell.workspaceSwitcher.role", { role: t(roleLabelKey(workspace.role)) })}`}
-            badge={
-              workspace.closed ? (
-                <Badge label={t("common.state.readOnly")} tone="warning" />
-              ) : (
-                <Badge label={t(roleLabelKey(workspace.role))} tone="info" />
-              )
-            }
-            onPress={() => setSwitcherOpen((open) => !open)}
-            chevron={false}
-            trailing={switcherOpen === true ? "▲" : "▼"}
-          />
-          {switcherOpen === true ? (
-            <View className="gap-2 pt-2">
-              {workspaces.length > 3 ? (
-                <TextField
-                  label={t("shell.workspaceSwitcher.search")}
-                  value={search}
-                  onChangeText={setSearch}
-                />
-              ) : null}
-              {visibleWorkspaces.length === 0 ? (
-                <Text variant="meta" color="onSurfaceVariant">
-                  {t("shell.workspaceSwitcher.empty")}
-                </Text>
-              ) : (
-                Arr.map(visibleWorkspaces, (item) => {
-                  const isCurrent = item.id === workspace.id;
-                  return (
-                    <ListRow
-                      key={item.id}
-                      testID={`workspace-option-${item.slug}`}
-                      leading={isCurrent ? Check : Building2}
-                      title={item.name}
-                      subtitle={t(roleLabelKey(item.role))}
-                      badge={
-                        isCurrent ? (
-                          <Badge label={t("shell.workspaceSwitcher.current")} tone="success" />
-                        ) : undefined
-                      }
-                      onPress={() => handleSwitchWorkspace(item.slug)}
-                    />
-                  );
-                })
-              )}
-              <View className="items-start pt-1">
-                <Button
-                  testID="workspace-create-button"
-                  kind="tonal"
-                  icon={Plus}
-                  label={t("shell.workspaceSwitcher.create")}
-                  onPress={() => navigate({ _tag: "Onboarding" })}
-                />
-              </View>
-            </View>
-          ) : null}
-        </Card>
-      </Section>
+      <WorkspaceSwitcher />
 
       <Section title={local({ cs: "Agenda", en: "Workspace" })}>
         <Card className="gap-0 px-3 py-1">

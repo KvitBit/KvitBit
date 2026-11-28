@@ -24,6 +24,14 @@ export const checkEmailHref: {
   return `/check-email?${query}`;
 });
 
+const authCallbackDestination = (url: URL, origin: string): string | null => {
+  const callback = new URL(url.searchParams.get("callbackURL") ?? "/", origin);
+  if (callback.origin !== origin) return null;
+  return callback.pathname === "/app/sign-in" && callback.searchParams.get("verified") === "1"
+    ? callback.searchParams.get("returnTo")
+    : `${callback.pathname}${callback.search}${callback.hash}`;
+};
+
 /** Routes an email link from the configured server through the app's bearer-aware client. */
 export const nativeAuthPath: {
   (origin: string): (path: string) => string;
@@ -44,13 +52,7 @@ export const nativeAuthPath: {
         const token = url.searchParams.get("token");
         if (token === null || token === "") return "/sign-in";
         const link = Routes.toPath({ _tag: "AuthLink", kind, token }, "/");
-        const callback = new URL(url.searchParams.get("callbackURL") ?? "/", origin);
-        if (callback.origin !== origin) return link;
-        const destination =
-          callback.pathname === "/app/sign-in" && callback.searchParams.get("verified") === "1"
-            ? callback.searchParams.get("returnTo")
-            : `${callback.pathname}${callback.search}${callback.hash}`;
-        const returnTo = safeReturnTo(destination ?? undefined);
+        const returnTo = safeReturnTo(authCallbackDestination(url, origin) ?? undefined);
         return returnTo === null ? link : `${link}?${new URLSearchParams({ returnTo })}`;
       },
       catch: () => "/sign-in",

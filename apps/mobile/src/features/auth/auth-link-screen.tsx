@@ -12,6 +12,7 @@ import type { AuthClient } from "./auth-port";
 import { useAuthClient } from "./use-auth-client";
 
 export type AuthLinkKind = "verify" | "magic" | "reset";
+type AuthLinkStatus = "verifying" | "expired" | "error";
 
 export function AuthLinkScreen(props: {
   readonly kind: AuthLinkKind;
@@ -19,12 +20,12 @@ export function AuthLinkScreen(props: {
   readonly returnTo?: string;
   readonly authClient?: AuthClient;
 }) {
-  const { t, text } = useI18n();
+  const { text } = useI18n();
   const contextAuth = useAuthClient();
   const auth = props.authClient ?? contextAuth;
   const returnTo = safeReturnTo(props.returnTo);
 
-  const [status, setStatus] = useState<"verifying" | "expired" | "error">("verifying");
+  const [status, setStatus] = useState<AuthLinkStatus>("verifying");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const { kind, token } = props;
@@ -63,6 +64,17 @@ export function AuthLinkScreen(props: {
     };
   }, [auth, kind, token, returnTo, text]);
 
+  return <AuthLinkStatusView status={status} errorMessage={errorMessage} />;
+}
+
+function AuthLinkStatusView({
+  status,
+  errorMessage,
+}: {
+  readonly status: AuthLinkStatus;
+  readonly errorMessage: string | null;
+}) {
+  const { t } = useI18n();
   if (status === "verifying") {
     return (
       <Screen title={t("auth.link.verifying")}>
