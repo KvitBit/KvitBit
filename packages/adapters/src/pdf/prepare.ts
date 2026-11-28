@@ -3,7 +3,7 @@
  * templates. Every string here is plain text: templates escape at interpolation.
  */
 
-import { CurrencyCode, type Locale, type VatTreatment } from "@kvitbit/domain";
+import { CurrencyCode, type Locale, type VatBucket, type VatTreatment } from "@kvitbit/domain";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Base64 from "effect/encoding/Base64";
@@ -22,7 +22,14 @@ import {
 } from "./format";
 import { LABELS, type Labels } from "./labels";
 import { HORIZONTAL_LOCKUP_LIGHT_SVG } from "./lockup";
-import type { DocumentRenderModel, RenderBranding, RenderImage, RenderLine } from "./model";
+import type {
+  DocumentRenderModel,
+  RenderBranding,
+  RenderImage,
+  RenderLine,
+  RenderParty,
+  RenderReference,
+} from "./model";
 import { type PrintedNote, statutoryNotes, statutoryTitle } from "./statutory";
 
 interface LineRow {
@@ -94,6 +101,42 @@ export interface Prepared {
   readonly footer: string;
   readonly brandMark: string;
 }
+
+export const prepare: {
+  (lang: Locale): (model: DocumentRenderModel) => Prepared;
+  (model: DocumentRenderModel, lang: Locale): Prepared;
+} = Fn.dual(2, (model: DocumentRenderModel, lang: Locale): Prepared => {
+  const t = LABELS[lang];
+  const money = formatMoney(model.currency, lang);
+  const deductions = Arr.filter(model.lines, (line) => line.role === "deduction");
+  const final =
+    model.kind === "invoice" && (model.reference?.kind === "settlement" || deductions.length > 0);
+  const treatments = new Set(Arr.map(model.lines, (line) => line.treatment));
+  const showVat =
+    model.regime === "vat_payer" ||
+    Arr.some([...treatments], (treatment) => treatment !== "outside_scope");
+
+  return {
+    lang,
+    t,
+    ...documentDisplay(model, lang, t, final, showVat),
+    final,
+    showVat,
+    lines: Arr.map(model.lines, (line) => lineRow(line, lang, t, money)),
+    ...vatRecap(model.totals, lang, t, money),
+    subtotals: subtotalRows(model.totals, final ? deductions : [], showVat, t, money),
+    ...grandLabels(model.kind, final, t),
+    grand: money(model.totals.gross.amount),
+    ...fxDisclosure(model, lang, t, showVat),
+    ...notesForPrinting(model, treatments, lang),
+    referenceText: referenceText(model.reference, lang, t),
+    meta: documentMetadata(model, lang, t),
+    issuerIds: partyIds(model.issuer, t),
+    customerIds: partyIds(model.customer, t),
+    ...paymentQr(model.paymentQr, t),
+    ...documentBranding(model, t),
+  };
+});
 
 const DEFAULT_ACCENT = "#18181B";
 const ACCENT_COLOR = /^#[0-9a-fA-F]{6}$/;
@@ -169,121 +212,138 @@ const treatmentShort = (line: RenderLine, lang: Locale, t: Labels): string =>
 const sumOf = (xs: ReadonlyArray<BigDecimal.BigDecimal>): BigDecimal.BigDecimal =>
   Arr.reduce(xs, BigDecimal.fromBigInt(0n), BigDecimal.sum);
 
-export const prepare: {
-  (lang: Locale): (model: DocumentRenderModel) => Prepared;
-  (model: DocumentRenderModel, lang: Locale): Prepared;
-} = Fn.dual(2, (model: DocumentRenderModel, lang: Locale): Prepared => {
-  const t = LABELS[lang];
-  const cur = model.currency;
-  const money = (x: BigDecimal.BigDecimal) => formatMoney(x, cur, lang);
-  const czk = (x: BigDecimal.BigDecimal) => formatMoney(x, CZK, lang);
-  const date = (d: Parameters<typeof formatDate>[0]) => formatDate(d, lang);
+type MoneyFormatter = (amount: BigDecimal.BigDecimal) => string;
 
-  const deductions = Arr.filter(model.lines, (l) => l.role === "deduction");
-  const final =
-    model.kind === "invoice" && (model.reference?.kind === "settlement" || deductions.length > 0);
-  const treatments = new Set(Arr.map(model.lines, (l) => l.treatment));
-  const showVat =
-    model.regime === "vat_payer" || Arr.some([...treatments], (tr) => tr !== "outside_scope");
-  const showRecap = showVat && model.taxDocument && model.totals.buckets.length > 0;
+const lineRow = (line: RenderLine, lang: Locale, t: Labels, money: MoneyFormatter): LineRow => {
+  const quantity = formatQuantity(line.quantity, lang);
+  const unit = line.unit !== null && line.unit !== "" ? ` ${line.unit}` : "";
+  return {
+    description: line.description,
+    quantity: quantity + unit,
+    unitPrice: money(line.unitPrice),
+    vat: treatmentShort(line, lang, t),
+    total: money(line.total),
+    deduction: line.role === "deduction",
+    negative: line.role === "item" && BigDecimal.isNegative(line.total),
+  };
+};
 
-  const lines: Array<LineRow> = Arr.map(model.lines, (l) => ({
-    description: l.description,
-    quantity: `${formatQuantity(l.quantity, lang)}${l.unit !== null && l.unit !== "" ? ` ${l.unit}` : ""}`,
-    unitPrice: money(l.unitPrice),
-    vat: treatmentShort(l, lang, t),
-    total: money(l.total),
-    deduction: l.role === "deduction",
-    negative: l.role === "item" && BigDecimal.isNegative(l.total),
-  }));
+const bucketLabel = (bucket: VatBucket, lang: Locale, t: Labels): string =>
+  isRated(bucket.treatment)
+    ? formatPercent(bucket.ratePercent, lang)
+    : t.treatmentsLong[bucket.treatment];
 
-  const bucketLabel = (b: (typeof model.totals.buckets)[number]) =>
-    isRated(b.treatment) ? formatPercent(b.ratePercent, lang) : t.treatmentsLong[b.treatment];
-  const recap = Arr.map(model.totals.buckets, (b) => ({
-    label: bucketLabel(b),
-    base: money(b.base),
-    vat: money(b.vat),
-    gross: money(b.gross),
+const vatRecap = (
+  totals: DocumentRenderModel["totals"],
+  lang: Locale,
+  t: Labels,
+  money: MoneyFormatter,
+): Pick<Prepared, "recap" | "recapTotal" | "vatPerRate"> => {
+  const recap = Arr.map(totals.buckets, (bucket) => ({
+    label: bucketLabel(bucket, lang, t),
+    base: money(bucket.base),
+    vat: money(bucket.vat),
+    gross: money(bucket.gross),
   }));
   const recapTotal =
     recap.length > 1
       ? {
-          base: money(model.totals.net.amount),
-          vat: money(model.totals.vat.amount),
-          gross: money(sumOf(Arr.map(model.totals.buckets, (b) => b.gross))),
+          base: money(totals.net.amount),
+          vat: money(totals.vat.amount),
+          gross: money(sumOf(Arr.map(totals.buckets, (bucket) => bucket.gross))),
         }
       : null;
   const vatPerRate = Arr.map(
-    Arr.filter(model.totals.buckets, (b) => isRated(b.treatment)),
-    (b) => ({
-      label: `${t.vatAt} ${formatPercent(b.ratePercent, lang)}`,
-      value: money(b.vat),
+    Arr.filter(totals.buckets, (bucket) => isRated(bucket.treatment)),
+    (bucket) => ({
+      label: `${t.vatAt} ${formatPercent(bucket.ratePercent, lang)}`,
+      value: money(bucket.vat),
     }),
   );
+  return { recap, recapTotal, vatPerRate };
+};
 
-  const subtotals: Array<{ label: string; value: string; tone?: "deduction" }> = [];
-  const deducted = sumOf(Arr.map(deductions, (l) => l.total));
-  if (final && deductions.length > 0) {
-    subtotals.push({
-      label: t.suppliesTotal,
-      // Gross already includes payment rounding, which prints as its own row below.
-      value: money(
-        BigDecimal.subtract(
-          BigDecimal.subtract(model.totals.gross.amount, model.totals.roundingAdjustment.amount),
-          deducted,
-        ),
-      ),
-    });
-    subtotals.push({ label: t.lessDeposit, value: money(deducted), tone: "deduction" });
+const subtotalRows = (
+  totals: DocumentRenderModel["totals"],
+  deductedLines: ReadonlyArray<RenderLine>,
+  showVat: boolean,
+  t: Labels,
+  money: MoneyFormatter,
+): Prepared["subtotals"] => {
+  const rows: Array<Prepared["subtotals"][number]> = [];
+  const rounding = totals.roundingAdjustment.amount;
+  if (deductedLines.length > 0) {
+    const deducted = sumOf(Arr.map(deductedLines, (line) => line.total));
+    // Gross already includes payment rounding, which prints as its own row below.
+    const supplies = BigDecimal.subtract(
+      BigDecimal.subtract(totals.gross.amount, rounding),
+      deducted,
+    );
+    rows.push({ label: t.suppliesTotal, value: money(supplies) });
+    rows.push({ label: t.lessDeposit, value: money(deducted), tone: "deduction" });
   } else if (showVat) {
-    subtotals.push({ label: t.subtotal, value: money(model.totals.net.amount) });
-    subtotals.push({ label: t.vatTotal, value: money(model.totals.vat.amount) });
+    rows.push({ label: t.subtotal, value: money(totals.net.amount) });
+    rows.push({ label: t.vatTotal, value: money(totals.vat.amount) });
   }
-  if (!BigDecimal.isZero(model.totals.roundingAdjustment.amount)) {
-    subtotals.push({ label: t.rounding, value: money(model.totals.roundingAdjustment.amount) });
+  if (!BigDecimal.isZero(rounding)) {
+    rows.push({ label: t.rounding, value: money(rounding) });
   }
+  return rows;
+};
 
-  const [grandLabel, grandLabelShort] =
-    model.kind === "payment_tax_document"
-      ? [t.grandPaid, t.grandPaid]
-      : model.kind === "credit_note"
-        ? [t.grandCredit, t.grandCreditShort]
-        : final
-          ? [t.grandRemaining, t.grandRemainingShort]
-          : [t.grandDue, t.grandDue];
+const grandLabels = (
+  kind: DocumentRenderModel["kind"],
+  final: boolean,
+  t: Labels,
+): Pick<Prepared, "grandLabel" | "grandLabelShort"> => {
+  if (kind === "payment_tax_document")
+    return { grandLabel: t.grandPaid, grandLabelShort: t.grandPaid };
+  if (kind === "credit_note")
+    return { grandLabel: t.grandCredit, grandLabelShort: t.grandCreditShort };
+  if (final) return { grandLabel: t.grandRemaining, grandLabelShort: t.grandRemainingShort };
+  return { grandLabel: t.grandDue, grandLabelShort: t.grandDue };
+};
 
-  const foreign = cur !== "CZK" && model.fx !== null;
-  let czkEquivalent: string | null = null;
-  let fxNote: string | null = null;
-  if (foreign && model.fx !== null) {
-    const perUnit = BigDecimal.divideUnsafe(
-      model.fx.rate,
-      BigDecimal.fromBigInt(BigInt(model.fx.quantity)),
-    );
-    const source = model.fx.source === "cnb" ? t.cnb : t.manualRate;
-    czkEquivalent = `≈ ${czk(BigDecimal.multiply(model.totals.gross.amount, perUnit))} (${source})`;
-    const pair = `${model.fx.quantity} ${cur} = ${formatRate(model.fx.rate, lang)} ${
-      lang === "cs" ? "Kč" : "CZK"
-    }`;
-    // VAT-specific wording and CZK VAT only on VAT tax documents; others get the plain rate.
-    const vatDisclosure = showVat && model.taxDocument;
-    const perBucket = Arr.map(
-      Arr.filter(model.totals.buckets, (b) => b.vatCzk !== null),
-      (b) => `${bucketLabel(b)}: ${czk(b.vatCzk ?? BigDecimal.fromBigInt(0n))}`,
-    );
-    const totalVatCzk = model.totals.vatCzk === null ? null : czk(model.totals.vatCzk.amount);
-    const parts = [...perBucket];
-    if (totalVatCzk !== null && perBucket.length !== 1) {
-      parts.push(perBucket.length === 0 ? totalVatCzk : `${t.vatSum} ${totalVatCzk}`);
-    }
-    const vatLine =
-      !vatDisclosure || parts.length === 0 ? "" : ` ${t.vatInCzk}: ${Arr.join(parts, "; ")}.`;
-    const fixingDate =
-      model.fx.source === "cnb" && model.fx.fixingDate !== null ? date(model.fx.fixingDate) : null;
-    fxNote =
-      (vatDisclosure ? t.fxDisclosure(fixingDate, pair) : t.fxRate(fixingDate, pair)) + vatLine;
+const vatInCzk = (totals: DocumentRenderModel["totals"], lang: Locale, t: Labels): string => {
+  const czk = formatMoney(CZK, lang);
+  const parts = Arr.flatMap(totals.buckets, (bucket) =>
+    bucket.vatCzk === null ? [] : [`${bucketLabel(bucket, lang, t)}: ${czk(bucket.vatCzk)}`],
+  );
+  if (totals.vatCzk !== null && parts.length !== 1) {
+    const total = czk(totals.vatCzk.amount);
+    parts.push(parts.length === 0 ? total : `${t.vatSum} ${total}`);
   }
+  return parts.length === 0 ? "" : ` ${t.vatInCzk}: ${Arr.join(parts, "; ")}.`;
+};
 
+const fxDisclosure = (
+  model: DocumentRenderModel,
+  lang: Locale,
+  t: Labels,
+  showVat: boolean,
+): Pick<Prepared, "czkEquivalent" | "fxNote"> => {
+  const { currency, fx, totals } = model;
+  if (currency === "CZK" || fx === null) return { czkEquivalent: null, fxNote: null };
+
+  const perUnit = BigDecimal.divideUnsafe(fx.rate, BigDecimal.fromBigInt(BigInt(fx.quantity)));
+  const source = fx.source === "cnb" ? t.cnb : t.manualRate;
+  const converted = formatMoney(BigDecimal.multiply(totals.gross.amount, perUnit), CZK, lang);
+  const pair = `${fx.quantity} ${currency} = ${formatRate(fx.rate, lang)} ${lang === "cs" ? "Kč" : "CZK"}`;
+  const fixingDate =
+    fx.source === "cnb" && fx.fixingDate !== null ? formatDate(fx.fixingDate, lang) : null;
+  // VAT-specific wording and CZK VAT only on VAT tax documents.
+  const fxNote =
+    showVat && model.taxDocument
+      ? t.fxDisclosure(fixingDate, pair) + vatInCzk(totals, lang, t)
+      : t.fxRate(fixingDate, pair);
+  return { czkEquivalent: `≈ ${converted} (${source})`, fxNote };
+};
+
+const notesForPrinting = (
+  model: DocumentRenderModel,
+  treatments: ReadonlySet<VatTreatment>,
+  lang: Locale,
+): Pick<Prepared, "notes" | "registerEntry"> => {
   const allNotes =
     model.statutoryNotes ??
     statutoryNotes({
@@ -293,101 +353,104 @@ export const prepare: {
       issuerRegisterEntry: model.issuer.registerEntry,
       language: lang,
     });
-  const registerEntry =
-    Option.getOrUndefined(Arr.findFirst(allNotes, (n) => n.code === "register_entry"))?.text ??
-    model.issuer.registerEntry ??
-    null;
-  const notes = Arr.filter(allNotes, (n) => n.code !== "register_entry");
-
-  const ref = model.reference;
-  const referenceText =
-    ref === null
-      ? null
-      : ref.kind === "payment"
-        ? t.refPayment(date(ref.receivedOn), ref.proformaNumber)
-        : ref.kind === "correction"
-          ? t.refCorrection(ref.originalNumber, date(ref.originalIssuedOn), ref.reason)
-          : t.refSettlement(
-              Arr.join(ref.proformaNumbers, ", "),
-              Arr.join(ref.paymentTaxDocumentNumbers, ", "),
-            );
-
-  const bank = model.bankAccount;
-  const ibanBic =
-    bank === null || bank.iban === null
-      ? null
-      : bank.bic !== null && bank.bic !== ""
-        ? `${groupIban(bank.iban)} / ${bank.bic}`
-        : groupIban(bank.iban);
-
-  const ids = (p: { companyId: string | null; vatId: string | null }, sep: string) =>
-    Arr.join(
-      Arr.filter(
-        [
-          p.companyId !== null && p.companyId !== "" ? `${t.companyId}${sep}${p.companyId}` : null,
-          p.vatId !== null && p.vatId !== "" ? `${t.vatId}${sep}${p.vatId}` : null,
-        ],
-        (x) => x !== null,
-      ),
-      " · ",
-    );
-
-  const qr = model.paymentQr;
-  const brand = brandingView(model.branding, model.issuer.name);
-
+  const entry = Arr.findFirst(allNotes, (note) => note.code === "register_entry");
   return {
-    lang,
-    t,
-    title: statutoryTitle({
-      kind: model.kind,
-      taxDocument: model.taxDocument,
-      final,
-      language: lang,
-    }),
-    number: model.number ?? t.draftNumber,
-    draft: model.status === "draft",
-    final,
-    showVat,
-    showRecap,
-    lines,
-    recap,
-    recapTotal,
-    subtotals,
-    vatPerRate,
-    grandLabel,
-    grandLabelShort,
-    grand: money(model.totals.gross.amount),
-    czkEquivalent,
-    notes,
-    registerEntry,
-    fxNote,
-    referenceText,
-    meta: {
-      issuedOn: date(model.dates.issuedOn),
-      taxPoint:
-        model.taxDocument && model.dates.taxableSupplyOn !== null
-          ? date(model.dates.taxableSupplyOn)
-          : null,
-      dueOn:
-        model.kind === "payment_tax_document" || model.dates.dueOn === null
-          ? null
-          : date(model.dates.dueOn),
-      paymentMethod: t.paymentMethods[model.paymentMethod],
-      accountNumber: bank?.accountNumber ?? null,
-      ibanBic,
-      variableSymbol: model.variableSymbol,
-      orderNumber: model.orderNumber,
-    },
-    issuerIds: ids(model.issuer, ": "),
-    customerIds: ids(model.customer, ": "),
-    qrSvg: qr === null ? null : toSvg(qr.payload, { margin: 4, color: "#09090B" }),
-    qrCaption: qr?.format === "epc" ? t.qrEpc : t.qrSpayd,
-    accent: brand.accent,
-    tint: brand.tint,
-    logo: brand.logo,
-    stamp: imageTag(model.branding.stamp, "stamp-img", model.issuer.name),
-    initials: brand.initials,
-    footer: model.branding.footerText ?? t.thanks,
-    brandMark: brand.brandMark,
+    notes: Arr.filter(allNotes, (note) => note.code !== "register_entry"),
+    registerEntry: Option.getOrUndefined(entry)?.text ?? model.issuer.registerEntry ?? null,
   };
+};
+
+const referenceText = (ref: RenderReference | null, lang: Locale, t: Labels): string | null => {
+  switch (ref?.kind) {
+    case undefined:
+      return null;
+    case "payment":
+      return t.refPayment(formatDate(ref.receivedOn, lang), ref.proformaNumber);
+    case "correction":
+      return t.refCorrection(
+        ref.originalNumber,
+        formatDate(ref.originalIssuedOn, lang),
+        ref.reason,
+      );
+    case "settlement":
+      return t.refSettlement(
+        Arr.join(ref.proformaNumbers, ", "),
+        Arr.join(ref.paymentTaxDocumentNumbers, ", "),
+      );
+  }
+};
+
+const ibanWithBic = (bank: DocumentRenderModel["bankAccount"]): string | null => {
+  if (bank === null || bank.iban === null) return null;
+  const iban = groupIban(bank.iban);
+  return bank.bic !== null && bank.bic !== "" ? `${iban} / ${bank.bic}` : iban;
+};
+
+const documentMetadata = (
+  model: DocumentRenderModel,
+  lang: Locale,
+  t: Labels,
+): Prepared["meta"] => {
+  const { dates, bankAccount } = model;
+  const date = formatDate(lang);
+  return {
+    issuedOn: date(dates.issuedOn),
+    taxPoint:
+      model.taxDocument && dates.taxableSupplyOn !== null ? date(dates.taxableSupplyOn) : null,
+    dueOn: model.kind === "payment_tax_document" || dates.dueOn === null ? null : date(dates.dueOn),
+    paymentMethod: t.paymentMethods[model.paymentMethod],
+    accountNumber: bankAccount?.accountNumber ?? null,
+    ibanBic: ibanWithBic(bankAccount),
+    variableSymbol: model.variableSymbol,
+    orderNumber: model.orderNumber,
+  };
+};
+
+const partyIds = (party: RenderParty, t: Labels): string => {
+  const { companyId, vatId } = party;
+  return Arr.join(
+    Arr.filter(
+      [
+        companyId !== null && companyId !== "" ? `${t.companyId}: ${companyId}` : null,
+        vatId !== null && vatId !== "" ? `${t.vatId}: ${vatId}` : null,
+      ],
+      (entry) => entry !== null,
+    ),
+    " · ",
+  );
+};
+
+const paymentQr = (
+  qr: DocumentRenderModel["paymentQr"],
+  t: Labels,
+): Pick<Prepared, "qrSvg" | "qrCaption"> => ({
+  qrSvg: qr === null ? null : toSvg(qr.payload, { margin: 4, color: "#09090B" }),
+  qrCaption: qr?.format === "epc" ? t.qrEpc : t.qrSpayd,
+});
+
+const documentBranding = (
+  model: DocumentRenderModel,
+  t: Labels,
+): BrandingView & Pick<Prepared, "stamp" | "footer"> => ({
+  ...brandingView(model.branding, model.issuer.name),
+  stamp: imageTag(model.branding.stamp, "stamp-img", model.issuer.name),
+  footer: model.branding.footerText ?? t.thanks,
+});
+
+const documentDisplay = (
+  model: DocumentRenderModel,
+  lang: Locale,
+  t: Labels,
+  final: boolean,
+  showVat: boolean,
+): Pick<Prepared, "title" | "number" | "draft" | "showRecap"> => ({
+  title: statutoryTitle({
+    kind: model.kind,
+    taxDocument: model.taxDocument,
+    final,
+    language: lang,
+  }),
+  number: model.number ?? t.draftNumber,
+  draft: model.status === "draft",
+  showRecap: showVat && model.taxDocument && model.totals.buckets.length > 0,
 });

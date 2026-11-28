@@ -65,57 +65,13 @@ const kv = (
     ? ""
     : `<div class="meta-kv"><span>${e(label)}</span><${opts.strong === false ? "span" : "strong"} class="${opts.mono === false ? "" : "mono"}${opts.accent === true ? " accent" : ""}">${e(value)}</${opts.strong === false ? "span" : "strong"}></div>`;
 
-export const renderClassic: {
-  (p: Prepared): (model: DocumentRenderModel) => string;
-  (model: DocumentRenderModel, p: Prepared): string;
-} = Fn.dual(2, (model: DocumentRenderModel, p: Prepared): string => {
-  const { t } = p;
-  const lineRows = Arr.join(
-    Arr.map(
-      p.lines,
-      (l) =>
-        `<tr${l.deduction ? ' class="deduct"' : ""}><td>${e(l.description)}</td><td class="r">${e(l.quantity)}</td><td class="r">${e(l.unitPrice)}</td>${p.showVat ? `<td class="r">${e(l.vat)}</td>` : ""}<td class="r${l.negative ? " neg" : ""}"><strong>${e(l.total)}</strong></td></tr>`,
-    ),
-    "",
-  );
-
-  const recap = p.showRecap
-    ? `<table class="vat-tbl" data-section="vat-recap"><thead><tr><th>${e(t.vatRate)}</th><th>${e(t.vatBase)}</th><th>${e(t.vat)}</th><th>${e(t.vatGross)}</th></tr></thead><tbody>${Arr.join(
-        Arr.map(
-          p.recap,
-          (r) =>
-            `<tr><td>${e(r.label)}</td><td>${e(r.base)}</td><td>${e(r.vat)}</td><td>${e(r.gross)}</td></tr>`,
-        ),
-        "",
-      )}${
-        p.recapTotal === null
-          ? ""
-          : `<tr class="sum"><td>${e(t.vatSum)}</td><td>${e(p.recapTotal.base)}</td><td>${e(p.recapTotal.vat)}</td><td>${e(p.recapTotal.gross)}</td></tr>`
-      }</tbody></table>`
-    : "";
-
-  const notes =
-    p.notes.length === 0
-      ? ""
-      : `<div class="stat-note" data-section="statutory">${Arr.join(
-          Arr.map(p.notes, (n) => `<span data-note="${e(n.code)}">${e(n.text)}</span>`),
-          " ",
-        )}</div>`;
-  const fx =
-    p.fxNote === null ? "" : `<div class="stat-note" data-section="fx">${e(p.fxNote)}</div>`;
-  const note =
-    model.note !== null && model.note !== "" ? `<div class="doc-note">${e(model.note)}</div>` : "";
-
-  const issuer = model.issuer;
-  const customer = model.customer;
+const renderHeader = (model: DocumentRenderModel, p: Prepared) => {
+  const { issuer } = model;
   const contact = Arr.join(
     Arr.filter([issuer.email, issuer.phone], (x): x is string => x !== null && x !== ""),
     " · ",
   );
-
-  const body = `${watermark(p.draft, t.watermark)}
-<article class="sheet tnum" data-template="classic" data-kind="${e(model.kind)}">
-<header class="doc-head">
+  return `<header class="doc-head">
   <div class="brand-mark-row">
     ${p.logo ?? `<span class="logo-box">${e(p.initials)}</span>`}
     <div>
@@ -125,10 +81,15 @@ export const renderClassic: {
   </div>
   <div style="text-align:right;">
     <div class="doc-title" data-section="title">${e(p.title)}</div>
-    <div class="mono doc-num">${e(model.number === null ? p.number : `${t.number} ${p.number}`)}</div>
+    <div class="mono doc-num">${e(model.number === null ? p.number : `${p.t.number} ${p.number}`)}</div>
   </div>
-</header>
-<section class="parties">
+</header>`;
+};
+
+const renderParties = (model: DocumentRenderModel, p: Prepared) => {
+  const { issuer, customer } = model;
+  const { t } = p;
+  return `<section class="parties">
   <div class="party">
     <div class="sec-k">${e(t.supplier)}</div>
     <div class="party-name">${e(issuer.name)}</div>
@@ -148,9 +109,12 @@ export const renderClassic: {
     )}
     ${p.customerIds !== "" ? `<div class="mono party-ids">${e(p.customerIds)}</div>` : ""}
   </div>
-</section>
-${p.referenceText === null ? "" : `<div class="ref-banner" data-section="reference">${e(p.referenceText)}</div>`}
-<section class="pay-strip keep">
+</section>`;
+};
+
+const renderPayment = (p: Prepared) => {
+  const { t } = p;
+  return `<section class="pay-strip keep">
   <div class="meta-grid">
     ${kv(t.issuedOn, p.meta.issuedOn)}
     ${kv(t.paymentMethod, p.meta.paymentMethod, { mono: false })}
@@ -166,14 +130,58 @@ ${p.referenceText === null ? "" : `<div class="ref-banner" data-section="referen
       ? ""
       : `<div class="qr-frame" data-section="qr"><div class="qr">${p.qrSvg}</div><span class="mono qr-cap">${e(p.qrCaption)}</span></div>`
   }
-</section>
-<table class="items">
+</section>`;
+};
+
+const renderItems = (p: Prepared) => {
+  const { t } = p;
+  const lineRows = Arr.join(
+    Arr.map(
+      p.lines,
+      (l) =>
+        `<tr${l.deduction ? ' class="deduct"' : ""}><td>${e(l.description)}</td><td class="r">${e(l.quantity)}</td><td class="r">${e(l.unitPrice)}</td>${p.showVat ? `<td class="r">${e(l.vat)}</td>` : ""}<td class="r${l.negative ? " neg" : ""}"><strong>${e(l.total)}</strong></td></tr>`,
+    ),
+    "",
+  );
+  return `<table class="items">
   <thead><tr><th>${e(t.description)}</th><th class="r">${e(t.quantity)}</th><th class="r">${e(t.unitPrice)}</th>${p.showVat ? `<th class="r">${e(t.vat)}</th>` : ""}<th class="r">${e(t.total)}</th></tr></thead>
   <tbody>${lineRows}</tbody>
-</table>
-<section class="bottom-grid">
+</table>`;
+};
+
+const renderVatRecap = (p: Prepared) => {
+  const { t } = p;
+  return p.showRecap
+    ? `<table class="vat-tbl" data-section="vat-recap"><thead><tr><th>${e(t.vatRate)}</th><th>${e(t.vatBase)}</th><th>${e(t.vat)}</th><th>${e(t.vatGross)}</th></tr></thead><tbody>${Arr.join(
+        Arr.map(
+          p.recap,
+          (r) =>
+            `<tr><td>${e(r.label)}</td><td>${e(r.base)}</td><td>${e(r.vat)}</td><td>${e(r.gross)}</td></tr>`,
+        ),
+        "",
+      )}${
+        p.recapTotal === null
+          ? ""
+          : `<tr class="sum"><td>${e(t.vatSum)}</td><td>${e(p.recapTotal.base)}</td><td>${e(p.recapTotal.vat)}</td><td>${e(p.recapTotal.gross)}</td></tr>`
+      }</tbody></table>`
+    : "";
+};
+
+const renderSummary = (model: DocumentRenderModel, p: Prepared) => {
+  const notes =
+    p.notes.length === 0
+      ? ""
+      : `<div class="stat-note" data-section="statutory">${Arr.join(
+          Arr.map(p.notes, (n) => `<span data-note="${e(n.code)}">${e(n.text)}</span>`),
+          " ",
+        )}</div>`;
+  const fx =
+    p.fxNote === null ? "" : `<div class="stat-note" data-section="fx">${e(p.fxNote)}</div>`;
+  const note =
+    model.note !== null && model.note !== "" ? `<div class="doc-note">${e(model.note)}</div>` : "";
+  return `<section class="bottom-grid">
   <div>
-    ${recap}
+    ${renderVatRecap(p)}
     ${notes}
     ${fx}
     ${note}
@@ -191,7 +199,22 @@ ${p.referenceText === null ? "" : `<div class="ref-banner" data-section="referen
     <div class="total-grand"><span class="grand-lbl">${e(p.grandLabel)}</span><span class="hd grand-val" data-section="grand-total">${e(p.grand)}</span></div>
     ${p.czkEquivalent === null ? "" : `<div class="mono czk-eq" data-section="czk-equivalent">${e(p.czkEquivalent)}</div>`}
   </div>
-</section>
+</section>`;
+};
+
+export const renderClassic: {
+  (p: Prepared): (model: DocumentRenderModel) => string;
+  (model: DocumentRenderModel, p: Prepared): string;
+} = Fn.dual(2, (model: DocumentRenderModel, p: Prepared): string => {
+  const { t } = p;
+  const body = `${watermark(p.draft, t.watermark)}
+<article class="sheet tnum" data-template="classic" data-kind="${e(model.kind)}">
+${renderHeader(model, p)}
+${renderParties(model, p)}
+${p.referenceText === null ? "" : `<div class="ref-banner" data-section="reference">${e(p.referenceText)}</div>`}
+${renderPayment(p)}
+${renderItems(p)}
+${renderSummary(model, p)}
 <footer class="doc-footer">
   <span>${e(p.footer)}</span>
   <span class="brand-lockup" data-section="brand">${p.brandMark}</span>

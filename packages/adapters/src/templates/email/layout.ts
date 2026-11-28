@@ -183,21 +183,8 @@ const blockHtml = (block: Block, brand: Brand): string => {
       return `<p style="margin:0 0 12px;">${inlineHtml(block.parts)}</p>`;
     case "Muted":
       return `<p class="kb-muted" style="margin:0 0 12px;color:${palette.muted};font-size:11.5px;">${inlineHtml(block.parts)}</p>`;
-    case "Summary": {
-      const rows: Array<string> = [];
-      for (let i = 0; i < block.items.length; i += 2) {
-        const left = block.items[i];
-        const right = block.items[i + 1];
-        if (left === undefined) continue;
-        rows.push(
-          `<tr>${summaryCell(left)}${right === undefined ? '<td class="kb-col" width="50%" style="width:50%;"></td>' : summaryCell(right)}</tr>`,
-        );
-      }
-      return (
-        `<table role="presentation" class="kb-sub" width="100%" cellpadding="0" cellspacing="0" border="0" ` +
-        `style="${boxStyle}margin:14px 0;padding:9px 7px;border-collapse:separate;"><tbody>${Arr.join(rows, "")}</tbody></table>`
-      );
-    }
+    case "Summary":
+      return summaryHtml(block.items);
     case "Note":
       return (
         `<div class="kb-sub" style="${boxStyle}margin:14px 0;">` +
@@ -224,6 +211,22 @@ const blockHtml = (block: Block, brand: Brand): string => {
         `<a class="kb-link" href="${escapeHtml(safeUrl(block.url))}" target="_blank" style="color:${palette.fg};text-decoration:underline;">${escapeHtml(block.label)}</a></p>`
       );
   }
+};
+
+const summaryHtml = (items: ReadonlyArray<SummaryItem>): string => {
+  const rows: Array<string> = [];
+  for (let i = 0; i < items.length; i += 2) {
+    const left = items[i];
+    const right = items[i + 1];
+    if (left === undefined) continue;
+    rows.push(
+      `<tr>${summaryCell(left)}${right === undefined ? '<td class="kb-col" width="50%" style="width:50%;"></td>' : summaryCell(right)}</tr>`,
+    );
+  }
+  return (
+    `<table role="presentation" class="kb-sub" width="100%" cellpadding="0" cellspacing="0" border="0" ` +
+    `style="${boxStyle}margin:14px 0;padding:9px 7px;border-collapse:separate;"><tbody>${Arr.join(rows, "")}</tbody></table>`
+  );
 };
 
 /** Mobile padding and stacked summary columns; dark surfaces where the client honours it. */

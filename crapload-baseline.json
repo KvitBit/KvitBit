@@ -717,57 +717,6 @@
     "infra/alchemy/src/resources/monitoring-provider.ts::monitoringLifecycle": {
       "score": 110.6823630902764
     },
-    "packages/adapters/src/altcha/index.ts::makeAltchaBotProtection": {
-      "score": 18.84407667554164
-    },
-    "packages/adapters/src/auth/better-auth.ts::guardClientMetadataFetch": {
-      "score": 15.805388693390752
-    },
-    "packages/adapters/src/blob/gcs.ts::make": {
-      "score": 126.43073274878013
-    },
-    "packages/adapters/src/blob/local-disk.ts::makeLocalDiskBlobStorage": {
-      "score": 52.696872827139096
-    },
-    "packages/adapters/src/email/fallback.ts::makeFallbackEmailSender": {
-      "score": 22.558860892675778
-    },
-    "packages/adapters/src/fx/parse.ts::parseDailyTxt": {
-      "score": 26.513062772779094
-    },
-    "packages/adapters/src/pdf/classic.ts::renderClassic": {
-      "score": 55.92324285426695
-    },
-    "packages/adapters/src/pdf/engine.ts::makeChromiumPdfEngine": {
-      "score": 30.367659754958453
-    },
-    "packages/adapters/src/pdf/modern.ts::renderModern": {
-      "score": 247.06731320943095
-    },
-    "packages/adapters/src/pdf/prepare.ts::prepare": {
-      "score": 297.5374084577499
-    },
-    "packages/adapters/src/pdf/report.ts::renderReportHtml": {
-      "score": 23.355762575756028
-    },
-    "packages/adapters/src/qr/document.ts::forDocument": {
-      "score": 19.621070399897498
-    },
-    "packages/adapters/src/qr/epc.ts::epc": {
-      "score": 28.661048042874654
-    },
-    "packages/adapters/src/qr/spayd.ts::spayd": {
-      "score": 23.36953325324951
-    },
-    "packages/adapters/src/sql/request-log.ts::claimRequest": {
-      "score": 20.48770825599532
-    },
-    "packages/adapters/src/templates/email/layout.ts::blockHtml": {
-      "score": 16.18469301315146
-    },
-    "packages/adapters/src/templates/email/templates.ts::e05": {
-      "score": 39.63129252123812
-    },
     "packages/core/src/compose/bankAccounts.ts::BankAccountReferencesLive": {
       "score": 18.600303500352688
     },
@@ -872,69 +821,6 @@
     },
     "packages/core/src/store/query.ts::runQuery": {
       "score": 22.03688602630292
-    },
-    "packages/ui-port/src/api/errors.ts::describeError": {
-      "score": 19.4275
-    },
-    "packages/ui-port/src/api/retry.ts::retryTransient": {
-      "score": 15.81125
-    },
-    "packages/ui-port/src/format/address.ts::applyAddressPasteImpl": {
-      "score": 22.338933623178004
-    },
-    "packages/ui-port/src/format/address.ts::buildResult": {
-      "score": 24.794947485741954
-    },
-    "packages/ui-port/src/format/address.ts::parseMultiSegment": {
-      "score": 240.79998651108127
-    },
-    "packages/ui-port/src/format/address.ts::parseSingleSegment": {
-      "score": 21.06988826157237
-    },
-    "packages/ui-port/src/format/number.ts::formatExact": {
-      "score": 30.293525691714972
-    },
-    "packages/ui-port/src/theme/color/hct.ts::makeViewingConditions": {
-      "score": 19.255700403095307
-    },
-    "packages/ui-port/src/theme/color/hct.ts::solveToRgb": {
-      "score": 32.811684906470504
-    },
-    "packages/ui-port/src/theme/color/hct.ts::xyzFromCam16": {
-      "score": 16.05061846911598
-    },
-    "packages/ui-port/src/theme/contrast-check.ts::exhaustiveColor": {
-      "score": 46.77424329334716
-    },
-    "packages/ui-port/src/theme/contrast-check.ts::feasibleColor": {
-      "score": 19.14112123462618
-    },
-    "packages/ui-port/src/theme/contrast-check.ts::propagate": {
-      "score": 18.354248680252617
-    },
-    "packages/ui-port/src/theme/contrast-check.ts::relax": {
-      "score": 18.36725057426645
-    },
-    "packages/ui-port/src/theme/material-theme-json.ts::decodeWithPreview": {
-      "score": 21.128412629551526
-    },
-    "packages/ui-port/src/view-models/calculation.ts::calculate": {
-      "score": 56.49450229635333
-    },
-    "packages/ui-port/src/view-models/form.ts::Form": {
-      "score": 20.31875
-    },
-    "packages/ui-port/src/view-models/routes.ts::Routes": {
-      "score": 15.07125
-    },
-    "packages/ui-port/src/view-models/routes.ts::fromPath": {
-      "score": 34.73473018119978
-    },
-    "packages/ui-port/src/view-models/routes.ts::rawRoute": {
-      "score": 38.524495644318726
-    },
-    "packages/ui-port/src/view-models/scopes.ts::ScopePicker": {
-      "score": 28.987635594484537
     }
   }
 }

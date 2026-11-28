@@ -104,10 +104,7 @@ export const retryTransient: {
       effect.pipe(
         Effect.catch((error: E) =>
           Effect.flatMap(Random.next, (jitter) => {
-            const uiError = toUiError(error);
-            const delay = isAutoRetryable(uiError)
-              ? retryDelayMillis(uiError, attempt, jitter, backoff)
-              : null;
+            const delay = transientDelay(toUiError(error), attempt, jitter, backoff);
             return delay === null || delay > backoff.maxMillis
               ? Effect.fail(error)
               : Effect.sleep(Duration.millis(delay)).pipe(Effect.andThen(loop(attempt + 1)));
@@ -117,6 +114,14 @@ export const retryTransient: {
     return loop(1);
   },
 );
+
+const transientDelay = (
+  error: UiError,
+  attempt: number,
+  jitter: number,
+  backoff: Backoff,
+): number | null =>
+  isAutoRetryable(error) ? retryDelayMillis(error, attempt, jitter, backoff) : null;
 
 // --- connectivity -------------------------------------------------------------------------------
 

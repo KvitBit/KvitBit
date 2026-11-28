@@ -60,38 +60,8 @@ export const epc = (input: EpcInput): Result.Result<string, Invalid> =>
       return yield* Result.fail(invalid({ path: ["beneficiaryName"], code: "request.malformed" }));
     const amount = yield* validAmount("amount", input.amount, "0.01", "999999999.99");
 
-    let reference = "";
-    let text = "";
-    if ("reference" in input.remittance) {
-      reference = Str.replace(/\s+/g, "")(input.remittance.reference);
-      if (reference === "" || Arr.some(Array.from(reference), isAsciiControl)) {
-        return yield* Result.fail(
-          invalid({ path: ["remittance", "reference"], code: "request.malformed" }),
-        );
-      }
-      if (reference.length > EPC_LIMITS.reference) {
-        return yield* Result.fail(
-          invalid({
-            path: ["remittance", "reference"],
-            code: "qr.field_too_long",
-            params: {
-              max: String(EPC_LIMITS.reference),
-            },
-          }),
-        );
-      }
-    }
-
-    const head = ["BCD", "002", "1", "SCT", bic ?? "", name, iban, `EUR${amount}`, "", reference];
-    if (!("reference" in input.remittance)) {
-      // Free text yields first when multi-byte characters would push the payload over budget.
-      const budget = EPC_LIMITS.payloadBytes - utf8Length(`${Arr.join(head, "\n")}\n`);
-      text = truncateAtWord({
-        max: EPC_LIMITS.text,
-        measure: (s) => (utf8Length(s) > budget ? Number.POSITIVE_INFINITY : Array.from(s).length),
-      })(singleLine(input.remittance.text));
-    }
-    const lines = [...head, text];
+    const head = ["BCD", "002", "1", "SCT", bic ?? "", name, iban, `EUR${amount}`, ""];
+    const lines = yield* epcRemittance(head, input.remittance);
     while (lines.at(-1) === "") lines.pop();
     const payload = Arr.join(lines, "\n");
     if (utf8Length(payload) > EPC_LIMITS.payloadBytes) {
@@ -104,4 +74,42 @@ export const epc = (input: EpcInput): Result.Result<string, Invalid> =>
       );
     }
     return payload;
+  });
+
+const epcRemittance = (head: ReadonlyArray<string>, remittance: EpcInput["remittance"]) =>
+  Result.gen(function* () {
+    if ("reference" in remittance) {
+      const reference = yield* creditorReference(remittance.reference);
+      return [...head, reference];
+    }
+
+    // Free text yields first when multi-byte characters would push the payload over budget.
+    const budget = EPC_LIMITS.payloadBytes - utf8Length(`${Arr.join(head, "\n")}\n\n`);
+    const text = truncateAtWord({
+      max: EPC_LIMITS.text,
+      measure: (s) => (utf8Length(s) > budget ? Number.POSITIVE_INFINITY : Array.from(s).length),
+    })(singleLine(remittance.text));
+    return [...head, "", text];
+  });
+
+const creditorReference = (raw: string) =>
+  Result.gen(function* () {
+    const reference = Str.replace(/\s+/g, "")(raw);
+    if (reference === "" || Arr.some(Array.from(reference), isAsciiControl)) {
+      return yield* Result.fail(
+        invalid({ path: ["remittance", "reference"], code: "request.malformed" }),
+      );
+    }
+    if (reference.length > EPC_LIMITS.reference) {
+      return yield* Result.fail(
+        invalid({
+          path: ["remittance", "reference"],
+          code: "qr.field_too_long",
+          params: {
+            max: String(EPC_LIMITS.reference),
+          },
+        }),
+      );
+    }
+    return reference;
   });

@@ -192,8 +192,16 @@ const isCzk = (currency: CurrencyCode): boolean => currency === "CZK";
 /** `VatMath.calculate` plus the per-line amounts the editor shows beside each line. */
 export const calculate = (input: PreviewInput): Result.Result<LivePreview, VatRateUnavailable> => {
   const fx = isCzk(input.currency) ? null : input.fx;
+  return Result.map(calculateLines(input), (lines) => {
+    const buckets = calculateBuckets(lines, input.pricesIncludeVat, fx);
+    return { lines, breakdown: calculateBreakdown(buckets, input, fx) };
+  });
+};
+
+const calculateLines = (
+  input: PreviewInput,
+): Result.Result<ReadonlyArray<LineAmounts>, VatRateUnavailable> => {
   const lines: Array<LineAmounts> = [];
-  const groups = new Map<VatTreatment, [LineAmounts, ...Array<LineAmounts>]>();
   for (const line of input.lines) {
     const treatment =
       input.direction === "outgoing"
@@ -201,48 +209,66 @@ export const calculate = (input: PreviewInput): Result.Result<LivePreview, VatRa
         : line.treatment;
     const rate = rateFor(treatment, input.taxPoint);
     if (Result.isFailure(rate)) return Result.fail(rate.failure);
-    const amounts = lineAmounts(line, treatment, rate.success, input);
-    lines.push(amounts);
-    const group = groups.get(treatment);
-    if (group === undefined) groups.set(treatment, [amounts]);
-    else group.push(amounts);
+    lines.push(lineAmounts(line, treatment, rate.success, input));
   }
+  return Result.succeed(lines);
+};
 
+const calculateBuckets = (
+  lines: ReadonlyArray<LineAmounts>,
+  pricesIncludeVat: boolean,
+  fx: FxRate | null,
+): ReadonlyArray<VatBucket> => {
+  const groups = Arr.groupBy(lines, (line) => line.treatment);
   const buckets: Array<VatBucket> = [];
   for (const treatment of TREATMENT_ORDER) {
-    const group = groups.get(treatment);
-    if (group === undefined) continue;
-    const [first] = group;
-    const rate = first.ratePercent;
-    let base: BigDecimal.BigDecimal;
-    let vat: BigDecimal.BigDecimal;
-    let gross: BigDecimal.BigDecimal;
-    if (input.pricesIncludeVat) {
-      gross = roundAt(BigDecimal.sumAll(Arr.map(group, (l) => l.gross)), SCALE);
-      vat = roundAt(divide(BigDecimal.multiply(gross, rate), BigDecimal.sum(HUNDRED, rate)), SCALE);
-      base = BigDecimal.subtract(gross, vat);
-    } else {
-      base = roundAt(BigDecimal.sumAll(Arr.map(group, (l) => l.net)), SCALE);
-      vat = roundAt(divide(BigDecimal.multiply(base, rate), HUNDRED), SCALE);
-      gross = BigDecimal.sum(base, vat);
-    }
-    const vatCzk =
-      fx === null
-        ? null
-        : roundAt(
-            divide(BigDecimal.multiply(vat, fx.rate), BigDecimal.fromBigInt(BigInt(fx.quantity))),
-            SCALE,
-          );
-    buckets.push({
-      treatment: first.treatment,
-      ratePercent: rate,
-      base: BigDecimal.normalize(base),
-      vat,
-      gross: BigDecimal.normalize(gross),
-      vatCzk,
-    });
+    const group = groups[treatment];
+    if (group !== undefined) buckets.push(calculateBucket(group, pricesIncludeVat, fx));
   }
+  return buckets;
+};
 
+const calculateBucket = (
+  group: Arr.NonEmptyReadonlyArray<LineAmounts>,
+  pricesIncludeVat: boolean,
+  fx: FxRate | null,
+): VatBucket => {
+  const [first] = group;
+  const rate = first.ratePercent;
+  let base: BigDecimal.BigDecimal;
+  let vat: BigDecimal.BigDecimal;
+  let gross: BigDecimal.BigDecimal;
+  if (pricesIncludeVat) {
+    gross = roundAt(BigDecimal.sumAll(Arr.map(group, (line) => line.gross)), SCALE);
+    vat = roundAt(divide(BigDecimal.multiply(gross, rate), BigDecimal.sum(HUNDRED, rate)), SCALE);
+    base = BigDecimal.subtract(gross, vat);
+  } else {
+    base = roundAt(BigDecimal.sumAll(Arr.map(group, (line) => line.net)), SCALE);
+    vat = roundAt(divide(BigDecimal.multiply(base, rate), HUNDRED), SCALE);
+    gross = BigDecimal.sum(base, vat);
+  }
+  const vatCzk =
+    fx === null
+      ? null
+      : roundAt(
+          divide(BigDecimal.multiply(vat, fx.rate), BigDecimal.fromBigInt(BigInt(fx.quantity))),
+          SCALE,
+        );
+  return {
+    treatment: first.treatment,
+    ratePercent: rate,
+    base: BigDecimal.normalize(base),
+    vat,
+    gross: BigDecimal.normalize(gross),
+    vatCzk,
+  };
+};
+
+const calculateBreakdown = (
+  buckets: ReadonlyArray<VatBucket>,
+  input: PreviewInput,
+  fx: FxRate | null,
+): VatBreakdown => {
   const money = (amount: BigDecimal.BigDecimal): Money =>
     MoneyMath.make(BigDecimal.normalize(amount), input.currency);
   const net = BigDecimal.sumAll(Arr.map(buckets, (b) => b.base));
@@ -256,17 +282,14 @@ export const calculate = (input: PreviewInput): Result.Result<LivePreview, VatRa
           BigDecimal.normalize(BigDecimal.sumAll(Arr.map(buckets, (b) => b.vatCzk ?? ZERO))),
           CurrencyCode.make("CZK"),
         );
-  return Result.succeed({
-    lines,
-    breakdown: {
-      buckets,
-      net: money(net),
-      vat: money(vat),
-      roundingAdjustment: money(BigDecimal.subtract(toPay, exact)),
-      gross: money(toPay),
-      vatCzk,
-    },
-  });
+  return {
+    buckets,
+    net: money(net),
+    vat: money(vat),
+    roundingAdjustment: money(BigDecimal.subtract(toPay, exact)),
+    gross: money(toPay),
+    vatCzk,
+  };
 };
 
 /** Rounds a full-precision line amount for display (rule 1: 2 decimals). */

@@ -43,43 +43,53 @@ export const parseDailyTxt = Effect.fn("parseDailyTxt")(function* (
     (line) => line !== "",
   );
   const [header = "", columns = "", ...rows] = lines;
-
-  const match = HEADER.exec(header);
-  const fixingDate = match === null ? "" : `${match[3]}-${match[2]}-${match[1]}`;
-  if (match === null || !isIsoDate(fixingDate)) {
-    return yield* MalformedFeed.make({ message: `bad header: ${header}` });
-  }
+  const { fixingDate, sequenceText } = yield* parseHeader(header);
   if (columns !== COLUMNS)
     return yield* MalformedFeed.make({ message: `bad column header: ${columns}` });
   if (rows.length === 0) return yield* MalformedFeed.make({ message: "no rates" });
-
-  const sequence = Number(match[4]);
+  const sequence = Number(sequenceText);
   if (!Number.isSafeInteger(sequence))
     return yield* MalformedFeed.make({ message: `bad header: ${header}` });
 
   const seen = new Set<string>();
   const rates: Array<CnbFixing["rates"][number]> = [];
   for (const row of rows) {
-    const cells = Str.split(row, "|");
-    const [, , quantity = "", code = "", rate = ""] = cells;
-    if (
-      cells.length !== 5 ||
-      !isCurrencyCode(code) ||
-      !QUANTITY.test(quantity) ||
-      !Number.isSafeInteger(Number(quantity))
-    ) {
-      return yield* MalformedFeed.make({ message: `bad row: ${row}` });
-    }
-    if (seen.has(code)) return yield* MalformedFeed.make({ message: `duplicate currency: ${row}` });
-    seen.add(code);
-    const value = RATE.test(rate)
-      ? BigDecimal.fromString(Str.replace(",", ".")(rate))
-      : Option.none();
-    if (Option.isNone(value) || !BigDecimal.isPositive(value.value)) {
-      return yield* MalformedFeed.make({ message: `bad rate: ${row}` });
-    }
-    rates.push({ code, quantity: Number(quantity), rate: BigDecimal.normalize(value.value) });
+    const rate = yield* parseRate(row, seen);
+    seen.add(rate.code);
+    rates.push(rate);
   }
 
   return { fixingDate, sequence, rates };
+});
+
+const parseHeader = Effect.fn("parseCnbHeader")(function* (header: string) {
+  const match = HEADER.exec(header);
+  if (match === null) return yield* MalformedFeed.make({ message: `bad header: ${header}` });
+
+  const fixingDate = `${match[3]}-${match[2]}-${match[1]}`;
+  if (!isIsoDate(fixingDate))
+    return yield* MalformedFeed.make({ message: `bad header: ${header}` });
+  return { fixingDate, sequenceText: match[4] };
+});
+
+const parseRate = Effect.fn("parseCnbRate")(function* (row: string, seen: ReadonlySet<string>) {
+  const cells = Str.split(row, "|");
+  const [, , quantity = "", code = "", rate = ""] = cells;
+  const units = Number(quantity);
+  if (
+    cells.length !== 5 ||
+    !isCurrencyCode(code) ||
+    !QUANTITY.test(quantity) ||
+    !Number.isSafeInteger(units)
+  ) {
+    return yield* MalformedFeed.make({ message: `bad row: ${row}` });
+  }
+  if (seen.has(code)) return yield* MalformedFeed.make({ message: `duplicate currency: ${row}` });
+  const value = RATE.test(rate)
+    ? BigDecimal.fromString(Str.replace(",", ".")(rate))
+    : Option.none();
+  if (Option.isNone(value) || !BigDecimal.isPositive(value.value)) {
+    return yield* MalformedFeed.make({ message: `bad rate: ${row}` });
+  }
+  return { code, quantity: units, rate: BigDecimal.normalize(value.value) };
 });

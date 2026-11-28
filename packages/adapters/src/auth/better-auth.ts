@@ -448,6 +448,17 @@ const decodeClientMetadata = Schema.decodeUnknownOption(
   ),
 );
 
+const hasUnsupportedClientAuth = (
+  bytes: Uint8Array,
+  input: Parameters<ClientMetadataResourceFetch>[0],
+) => {
+  const document = decodeClientMetadata(new TextDecoder().decode(bytes));
+  const url = metadataUrl(input);
+  if (Option.isNone(document)) return false;
+  const { client_id: clientId, token_endpoint_auth_method: method } = document.value;
+  return clientId === url && method !== undefined && !acceptsClientAuth(method);
+};
+
 /**
  * Wraps the Client ID Metadata Document transport so a document asking for a client
  * authentication method outside `OAUTH_TOKEN_ENDPOINT_AUTH_METHODS` is refused. The cimd plugin
@@ -485,14 +496,7 @@ export const guardClientMetadataFetch = (
     if (bytes === undefined) {
       return refuseMetadata(413, `Response exceeds ${CLIENT_METADATA_GUARD_MAX_BYTES} bytes`);
     }
-    const document = decodeClientMetadata(new TextDecoder().decode(bytes));
-    const url = metadataUrl(input);
-    if (Option.isSome(document)) {
-      const { client_id: clientId, token_endpoint_auth_method: method } = document.value;
-      if (clientId === url && method !== undefined && !acceptsClientAuth(method)) {
-        return refuseMetadata(400, clientAuthDescription);
-      }
-    }
+    if (hasUnsupportedClientAuth(bytes, input)) return refuseMetadata(400, clientAuthDescription);
     return new Response(bytes, {
       status: response.status,
       statusText: response.statusText,
