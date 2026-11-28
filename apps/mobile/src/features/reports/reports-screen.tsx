@@ -1,8 +1,8 @@
 import type { ExportFormat, ReportGroupBy } from "@kvitbit/api-contract";
-import type { ReportKind } from "@kvitbit/domain/contract";
+import type { ReportKind, WorkspaceId } from "@kvitbit/domain/contract";
 import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
 import { describeError } from "@kvitbit/ui-port/api";
-import { formatDate, formatMoney } from "@kvitbit/ui-port/format";
+import { formatDate } from "@kvitbit/ui-port/format";
 import type { Period } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -14,18 +14,13 @@ import { navigate } from "../../navigation/routes";
 import { useTransfer } from "../../platform/transfer";
 import { useRemote } from "../../runtime/api-runtime";
 import {
-  Badge,
-  type BadgeTone,
   Banner,
   Button,
   Card,
   type Choice,
-  EmptyState,
   IconButton,
-  ListRow,
   RemoteView,
   Screen,
-  Section,
   SegmentedChoice,
   Text,
   useOverlay,
@@ -33,48 +28,118 @@ import {
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { runFeatureEffect } from "../ui-effect";
 import {
-  type AgingBucketKey,
   buildReportExportRequest,
   currentMonthPeriod,
-  type DecodedReport,
   decodeReportView,
   periodPresets,
   periodToRange,
   REPORT_TABS,
   shiftPeriod,
 } from "./model";
+import { ReportBody } from "./report-body";
 
-const agingTone = (bucket: AgingBucketKey): BadgeTone => {
-  if (bucket === "not_due") return "info";
-  if (bucket === "1_30") return "warning";
-  return "danger";
-};
+function reportGrouping(report: ReportKind, groupBy: ReportGroupBy): ReportGroupBy | undefined {
+  if (report === "expenses") return groupBy;
+  if (report === "revenue") return groupBy === "category" ? "month" : groupBy;
+  return undefined;
+}
+
+function ReportExportActions({
+  workspaceId,
+  report,
+  period,
+  groupBy: effectiveGroupBy,
+}: {
+  readonly workspaceId: WorkspaceId;
+  readonly report: ReportKind;
+  readonly period: Period;
+  readonly groupBy: ReportGroupBy | undefined;
+}) {
+  const { t, text } = useI18n();
+  const transfer = useTransfer();
+  const overlay = useOverlay();
+  const [exportBusy, setExportBusy] = useState<ExportFormat | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+
+  const handleExport = useCallback(
+    (format: ExportFormat) =>
+      runFeatureEffect(
+        Effect.gen(function* () {
+          setExportError(null);
+          setExportBusy(format);
+          const req = buildReportExportRequest({
+            workspaceId,
+            report,
+            period,
+            format,
+            groupBy: effectiveGroupBy,
+          });
+          const dl = yield* Effect.promise(() => transfer.download(req));
+          if (dl._tag === "Err") {
+            setExportBusy(null);
+            setExportError(text(describeError(dl.error).text));
+            return;
+          }
+          const shared = yield* Effect.promise(() => transfer.share(dl.value));
+          setExportBusy(null);
+          if (shared._tag === "Err") {
+            setExportError(text(describeError(shared.error).text));
+          } else {
+            overlay.toast(t("reports.export.ready"));
+          }
+        }),
+      ),
+    [effectiveGroupBy, overlay, period, report, t, text, transfer, workspaceId],
+  );
+
+  return (
+    <>
+      {exportError === null ? null : <Banner text={exportError} />}
+
+      <View className="flex-row flex-wrap gap-2">
+        <Button
+          kind="tonal"
+          icon={FileSpreadsheet}
+          label={`${t("reports.suite.export")} ${t("enum.exportFormat.csv")}`}
+          busy={exportBusy === "csv"}
+          disabled={exportBusy !== null && exportBusy !== "csv"}
+          onPress={() => {
+            handleExport("csv");
+          }}
+          testID="report-export-csv"
+        />
+        <Button
+          kind="outlined"
+          icon={FileText}
+          label={`${t("reports.suite.export")} ${t("enum.exportFormat.pdf")}`}
+          busy={exportBusy === "pdf"}
+          disabled={exportBusy !== null && exportBusy !== "pdf"}
+          onPress={() => {
+            handleExport("pdf");
+          }}
+          testID="report-export-pdf"
+        />
+      </View>
+    </>
+  );
+}
 
 export function ReportsScreen(props: {
   readonly report: ReportKind;
   readonly initialPeriod?: Period;
 }) {
   const { workspace } = useWorkspace();
-  const { t, text, locale, local } = useI18n();
-  const transfer = useTransfer();
-  const overlay = useOverlay();
+  const { t, locale } = useI18n();
 
   const [period, setPeriod] = useState<Period>(() => props.initialPeriod ?? currentMonthPeriod());
   const [groupBy, setGroupBy] = useState<ReportGroupBy>("month");
-  const [exportBusy, setExportBusy] = useState<ExportFormat | null>(null);
-  const [exportError, setExportError] = useState<string | null>(null);
 
   const range = useMemo(() => periodToRange(period), [period]);
   const presets = useMemo(() => periodPresets(), []);
   const previousPeriod = shiftPeriod(period, -1);
   const nextPeriod = shiftPeriod(period, 1);
 
-  const supportsGroupBy = props.report === "revenue" || props.report === "expenses";
-  const effectiveGroupBy: ReportGroupBy | undefined = supportsGroupBy
-    ? props.report === "revenue" && groupBy === "category"
-      ? "month"
-      : groupBy
-    : undefined;
+  const effectiveGroupBy = reportGrouping(props.report, groupBy);
 
   const remote = useRemote(
     useCallback(
@@ -98,52 +163,6 @@ export function ReportsScreen(props: {
     [period, workspace.slug],
   );
 
-  const handleExport = useCallback(
-    (format: ExportFormat) =>
-      runFeatureEffect(
-        Effect.gen(function* () {
-          setExportError(null);
-          setExportBusy(format);
-          const req = buildReportExportRequest({
-            workspaceId: workspace.id,
-            report: props.report,
-            period,
-            format,
-            groupBy: effectiveGroupBy,
-          });
-          const dl = yield* Effect.promise(() => transfer.download(req));
-          if (dl._tag === "Err") {
-            setExportBusy(null);
-            setExportError(text(describeError(dl.error).text));
-            return;
-          }
-          const shared = yield* Effect.promise(() => transfer.share(dl.value));
-          setExportBusy(null);
-          if (shared._tag === "Err") {
-            setExportError(text(describeError(shared.error).text));
-          } else {
-            overlay.toast(t("reports.export.ready"));
-          }
-        }),
-      ),
-    [effectiveGroupBy, overlay, period, props.report, t, text, transfer, workspace.id],
-  );
-
-  const agingLabel = (bucket: AgingBucketKey): string => {
-    switch (bucket) {
-      case "not_due":
-        return local({ cs: "Před splatností", en: "Not due" });
-      case "1_30":
-        return local({ cs: "1–30 dní po splatnosti", en: "1–30 days overdue" });
-      case "31_60":
-        return local({ cs: "31–60 dní po splatnosti", en: "31–60 days overdue" });
-      case "61_90":
-        return local({ cs: "61–90 dní po splatnosti", en: "61–90 days overdue" });
-      case "over_90":
-        return local({ cs: "Nad 90 dní po splatnosti", en: "Over 90 days overdue" });
-    }
-  };
-
   const reportChoices: ReadonlyArray<Choice<ReportKind>> = useMemo(
     () => Arr.map(REPORT_TABS, (kind) => ({ value: kind, label: t(`enum.reportKind.${kind}`) })),
     [t],
@@ -164,298 +183,6 @@ export function ReportsScreen(props: {
     ],
     [presets, t],
   );
-
-  const renderBody = (data: DecodedReport) => {
-    switch (data.report) {
-      case "vat_summary":
-        return (
-          <>
-            <Banner
-              tone="info"
-              text={local({
-                cs: "Orientační souhrn DPH v CZK. Nenahrazuje daňové přiznání.",
-                en: "Informational VAT summary in CZK. Not a tax filing.",
-              })}
-            />
-            <View className="flex-row flex-wrap gap-2">
-              <Card className="min-w-[140px] flex-1">
-                <Text variant="labelMedium" color="onSurfaceVariant">
-                  {t("reports.suite.vat.output")}
-                </Text>
-                <Text variant="titleMedium" numeric>
-                  {formatMoney(locale, data.totals.output)}
-                </Text>
-              </Card>
-              <Card className="min-w-[140px] flex-1">
-                <Text variant="labelMedium" color="onSurfaceVariant">
-                  {t("reports.suite.vat.input")}
-                </Text>
-                <Text variant="titleMedium" numeric>
-                  {formatMoney(locale, data.totals.input)}
-                </Text>
-              </Card>
-              <Card className="min-w-[140px] flex-1">
-                <Text variant="labelMedium" color="onSurfaceVariant">
-                  {t("reports.suite.vat.balance")}
-                </Text>
-                <Text variant="titleMedium" numeric>
-                  {formatMoney(locale, data.totals.payable)}
-                </Text>
-              </Card>
-            </View>
-
-            <Section title={t("reports.suite.vat.output")}>
-              {data.output.length === 0 ? (
-                <Text variant="meta" color="onSurfaceVariant">
-                  {t("reports.suite.empty")}
-                </Text>
-              ) : (
-                Arr.map(data.output, (line) => (
-                  <ListRow
-                    key={`out-${line.month}-${line.treatment}-${line.ratePercent}`}
-                    title={`${line.month} · ${t(`enum.vatTreatment.${line.treatment}`)} (${line.ratePercent} %)`}
-                    subtitle={`${t("expenses.editor.base")}: ${formatMoney(locale, line.base)} · ${line.documents.length}×`}
-                    trailing={formatMoney(locale, line.vat)}
-                  />
-                ))
-              )}
-            </Section>
-
-            <Section title={t("reports.suite.vat.input")}>
-              {data.input.length === 0 ? (
-                <Text variant="meta" color="onSurfaceVariant">
-                  {t("reports.suite.empty")}
-                </Text>
-              ) : (
-                Arr.map(data.input, (line) => (
-                  <ListRow
-                    key={`in-${line.month}-${line.treatment}-${line.ratePercent}`}
-                    title={`${line.month} · ${t(`enum.vatTreatment.${line.treatment}`)} (${line.ratePercent} %)`}
-                    subtitle={`${t("expenses.editor.base")}: ${formatMoney(locale, line.base)} · ${line.documents.length}×`}
-                    trailing={formatMoney(locale, line.vat)}
-                  />
-                ))
-              )}
-            </Section>
-          </>
-        );
-
-      case "profit":
-        return (
-          <>
-            <View className="flex-row flex-wrap gap-2">
-              <Card className="min-w-[140px] flex-1">
-                <Text variant="labelMedium" color="onSurfaceVariant">
-                  {t("reports.suite.profit.revenue")}
-                </Text>
-                <Text variant="titleMedium" numeric>
-                  {formatMoney(locale, data.totals.revenue)}
-                </Text>
-              </Card>
-              <Card className="min-w-[140px] flex-1">
-                <Text variant="labelMedium" color="onSurfaceVariant">
-                  {t("reports.suite.profit.expenses")}
-                </Text>
-                <Text variant="titleMedium" numeric>
-                  {formatMoney(locale, data.totals.expenses)}
-                </Text>
-              </Card>
-              <Card className="min-w-[140px] flex-1">
-                <Text variant="labelMedium" color="onSurfaceVariant">
-                  {t("reports.suite.profit.result")}
-                </Text>
-                <Text variant="titleMedium" numeric>
-                  {formatMoney(locale, data.totals.profit)}
-                </Text>
-              </Card>
-            </View>
-            {data.rows.length === 0 ? (
-              <EmptyState title={t("reports.suite.empty")} />
-            ) : (
-              <Section title={t("enum.reportKind.profit")}>
-                {Arr.map(data.rows, (row) => (
-                  <ListRow
-                    key={row.month}
-                    title={row.month}
-                    subtitle={`${t("reports.suite.profit.revenue")}: ${formatMoney(locale, row.revenue)} · ${t("reports.suite.profit.expenses")}: ${formatMoney(locale, row.expenses)}`}
-                    trailing={formatMoney(locale, row.profit)}
-                  />
-                ))}
-              </Section>
-            )}
-          </>
-        );
-
-      case "receivables":
-        return (
-          <>
-            <View className="flex-row flex-wrap gap-2">
-              <Card className="min-w-[140px] flex-1">
-                <Text variant="labelMedium" color="onSurfaceVariant">
-                  {t("reports.suite.receivables.unpaid")}
-                </Text>
-                <Text variant="titleMedium" numeric>
-                  {formatMoney(locale, data.total)}
-                </Text>
-              </Card>
-              <Card className="min-w-[140px] flex-1">
-                <Text variant="labelMedium" color="onSurfaceVariant">
-                  {t("reports.suite.receivables.overdue")}
-                </Text>
-                <Text variant="titleMedium" numeric>
-                  {formatMoney(locale, data.overdue.total)}
-                </Text>
-                <Text variant="meta" color="onSurfaceVariant">
-                  {data.overdue.count}×
-                </Text>
-              </Card>
-            </View>
-
-            {Arr.every(data.buckets, (b) => b.documents.length === 0) ? (
-              <EmptyState title={t("reports.suite.empty")} />
-            ) : (
-              Arr.map(
-                Arr.filter(data.buckets, (b) => b.count > 0),
-                (b) => (
-                  <Section
-                    key={b.bucket}
-                    title={`${agingLabel(b.bucket)} (${b.count})`}
-                    action={
-                      <Badge label={formatMoney(locale, b.total)} tone={agingTone(b.bucket)} />
-                    }
-                  >
-                    {Arr.map(b.documents, (doc) => (
-                      <ListRow
-                        key={doc.id}
-                        title={doc.number ?? doc.id}
-                        subtitle={`${doc.contact.name}${doc.dueOn !== null ? ` · ${formatDate({ locale, date: doc.dueOn })}` : ""}`}
-                        trailing={formatMoney(locale, doc.outstandingCzk)}
-                        {...(doc.currency !== "CZK"
-                          ? { trailingSub: formatMoney(locale, doc.outstanding) }
-                          : {})}
-                        onPress={() =>
-                          navigate({
-                            _tag: "Document",
-                            ws: workspace.slug,
-                            id: doc.id,
-                            tab: "preview",
-                          })
-                        }
-                      />
-                    ))}
-                  </Section>
-                ),
-              )
-            )}
-          </>
-        );
-
-      case "revenue":
-      case "expenses":
-        return (
-          <>
-            {data.report === "expenses" && data.incomplete > 0 ? (
-              <Banner
-                tone="warning"
-                text={local({
-                  cs: `Neúplné náklady mimo součet: ${data.incomplete}`,
-                  en: `Incomplete expenses excluded: ${data.incomplete}`,
-                })}
-              />
-            ) : null}
-            <View className="flex-row flex-wrap gap-2">
-              <Card className="min-w-[140px] flex-1">
-                <Text variant="labelMedium" color="onSurfaceVariant">
-                  {t("expenses.editor.base")}
-                </Text>
-                <Text variant="titleMedium" numeric>
-                  {formatMoney(locale, data.totals.net)}
-                </Text>
-              </Card>
-              <Card className="min-w-[140px] flex-1">
-                <Text variant="labelMedium" color="onSurfaceVariant">
-                  {t("common.field.vat")}
-                </Text>
-                <Text variant="titleMedium" numeric>
-                  {formatMoney(locale, data.totals.vat)}
-                </Text>
-              </Card>
-              <Card className="min-w-[140px] flex-1">
-                <Text variant="labelMedium" color="onSurfaceVariant">
-                  {t("common.field.total")}
-                </Text>
-                <Text variant="titleMedium" numeric>
-                  {formatMoney(locale, data.totals.gross)}
-                </Text>
-              </Card>
-            </View>
-            {data.rows.length === 0 ? (
-              <EmptyState title={t("reports.suite.empty")} />
-            ) : (
-              <Section title={t(`enum.reportKind.${data.report}`)}>
-                {Arr.map(data.rows, (row) => (
-                  <ListRow
-                    key={row.key}
-                    title={row.label ?? (row.key === "" ? t("common.state.none") : row.key)}
-                    subtitle={`${row.count}× · ${t("expenses.editor.base")}: ${formatMoney(locale, row.net)}`}
-                    trailing={formatMoney(locale, row.gross)}
-                    {...(row.original !== null
-                      ? { trailingSub: formatMoney(locale, row.original) }
-                      : {})}
-                  />
-                ))}
-              </Section>
-            )}
-          </>
-        );
-
-      case "cashflow":
-        return (
-          <>
-            <View className="flex-row flex-wrap gap-2">
-              <Card className="min-w-[140px] flex-1">
-                <Text variant="labelMedium" color="onSurfaceVariant">
-                  {t("reports.suite.cashflow.in")}
-                </Text>
-                <Text variant="titleMedium" numeric>
-                  {formatMoney(locale, data.totals.in)}
-                </Text>
-              </Card>
-              <Card className="min-w-[140px] flex-1">
-                <Text variant="labelMedium" color="onSurfaceVariant">
-                  {t("reports.suite.cashflow.out")}
-                </Text>
-                <Text variant="titleMedium" numeric>
-                  {formatMoney(locale, data.totals.out)}
-                </Text>
-              </Card>
-              <Card className="min-w-[140px] flex-1">
-                <Text variant="labelMedium" color="onSurfaceVariant">
-                  {t("reports.suite.cashflow.net")}
-                </Text>
-                <Text variant="titleMedium" numeric>
-                  {formatMoney(locale, data.totals.net)}
-                </Text>
-              </Card>
-            </View>
-            {data.points.length === 0 ? (
-              <EmptyState title={t("reports.suite.empty")} />
-            ) : (
-              <Section title={t("enum.reportKind.cashflow")}>
-                {Arr.map(data.points, (pt) => (
-                  <ListRow
-                    key={pt.month}
-                    title={pt.month}
-                    subtitle={`+ ${formatMoney(locale, pt.in)} / − ${formatMoney(locale, pt.out)}`}
-                    trailing={formatMoney(locale, pt.net)}
-                  />
-                ))}
-              </Section>
-            )}
-          </>
-        );
-    }
-  };
 
   return (
     <Screen
@@ -490,45 +217,27 @@ export function ReportsScreen(props: {
           />
         </View>
         <SegmentedChoice value={period} choices={presetChoices} onChange={setPeriod} />
-        {!supportsGroupBy ? null : (
+        {effectiveGroupBy === undefined ? null : (
           <SegmentedChoice
             label={t("reports.suite.groupBy")}
-            value={effectiveGroupBy ?? "month"}
+            value={effectiveGroupBy}
             choices={groupChoices}
             onChange={setGroupBy}
           />
         )}
       </Card>
 
-      {exportError === null ? null : <Banner text={exportError} />}
-
-      <View className="flex-row flex-wrap gap-2">
-        <Button
-          kind="tonal"
-          icon={FileSpreadsheet}
-          label={`${t("reports.suite.export")} ${t("enum.exportFormat.csv")}`}
-          busy={exportBusy === "csv"}
-          disabled={exportBusy !== null && exportBusy !== "csv"}
-          onPress={() => {
-            handleExport("csv");
-          }}
-          testID="report-export-csv"
-        />
-        <Button
-          kind="outlined"
-          icon={FileText}
-          label={`${t("reports.suite.export")} ${t("enum.exportFormat.pdf")}`}
-          busy={exportBusy === "pdf"}
-          disabled={exportBusy !== null && exportBusy !== "pdf"}
-          onPress={() => {
-            handleExport("pdf");
-          }}
-          testID="report-export-pdf"
-        />
-      </View>
+      <ReportExportActions
+        workspaceId={workspace.id}
+        report={props.report}
+        period={period}
+        groupBy={effectiveGroupBy}
+      />
 
       <RemoteView state={remote.state} onRetry={remote.reload}>
-        {(raw) => renderBody(decodeReportView(raw, props.report))}
+        {(raw) => (
+          <ReportBody data={decodeReportView(raw, props.report)} workspaceSlug={workspace.slug} />
+        )}
       </RemoteView>
     </Screen>
   );
