@@ -190,6 +190,149 @@ export type McpResourceServices =
   | Contacts
   | Expenses;
 
+const readWorkspaceResource = Effect.fnUntraced(function* (uri: string, caller: MemberCaller) {
+  const ws = yield* Workspaces;
+  const view = yield* ws.current(caller);
+  const encoded = yield* encodeWorkspace(jsonizeOpenValue(view));
+  return [yield* jsonContent(uri, encoded)];
+});
+
+const readTemplatesResource = Effect.fnUntraced(function* (uri: string, caller: MemberCaller) {
+  const templates = yield* Templates;
+  const items = yield* templates.list(caller);
+  const encoded = yield* encodeTemplates(Arr.map(items, jsonizeOpenValue));
+  return [yield* jsonContent(uri, encoded)];
+});
+
+const readPriceListResource = Effect.fnUntraced(function* (uri: string, caller: MemberCaller) {
+  const priceList = yield* PriceList;
+  const items = yield* priceList.list(caller);
+  const encoded = yield* encodePriceList(Arr.map(items, jsonizeOpenValue));
+  return [yield* jsonContent(uri, encoded)];
+});
+
+const readDocumentResource = Effect.fnUntraced(function* (
+  uri: string,
+  caller: MemberCaller,
+  documentId: string,
+) {
+  const docId = yield* decodeId(DocumentId, documentId, "documentId");
+  const documents = yield* Documents;
+  const doc = yield* documents.get(caller, docId);
+  const encoded = yield* encodeDocument(prepareDocumentView(doc));
+  return [yield* jsonContent(uri, encoded)];
+});
+
+const readDocumentPdfResource = Effect.fnUntraced(function* (
+  uri: string,
+  caller: MemberCaller,
+  documentId: string,
+  search: URLSearchParams,
+) {
+  const docId = yield* decodeId(DocumentId, documentId, "documentId");
+  const templateParam = search.get("template");
+  const languageParam = search.get("language");
+  const template =
+    templateParam !== null ? yield* decodeId(PdfTemplate, templateParam, "template") : undefined;
+  const language =
+    languageParam !== null ? yield* decodeId(Locale, languageParam, "language") : undefined;
+  const documents = yield* Documents;
+  const download = yield* documents.pdf(caller, docId, {
+    ...(template !== undefined ? { template } : undefined),
+    ...(language !== undefined ? { language } : undefined),
+  });
+  const bytes = yield* collectBoundedBytes(download.bytes, MCP_RESOURCE_BLOB_MAX_BYTES);
+  return [
+    {
+      uri,
+      mimeType: "application/pdf",
+      blob: Buffer.from(bytes).toString("base64"),
+    },
+  ];
+});
+
+const readContactResource = Effect.fnUntraced(function* (
+  uri: string,
+  caller: MemberCaller,
+  id: string,
+) {
+  const contactId = yield* decodeId(ContactId, id, "contactId");
+  const contacts = yield* Contacts;
+  const contact = yield* contacts.get(caller, contactId);
+  const encoded = yield* encodeContact(jsonizeOpenValue(contact));
+  return [yield* jsonContent(uri, encoded)];
+});
+
+const readExpenseResource = Effect.fnUntraced(function* (
+  uri: string,
+  caller: MemberCaller,
+  id: string,
+) {
+  const expenseId = yield* decodeId(ExpenseId, id, "expenseId");
+  const expenses = yield* Expenses;
+  const expense = yield* expenses.get(caller, expenseId);
+  const encoded = yield* encodeExpense(jsonizeOpenValue(expense));
+  return [yield* jsonContent(uri, encoded)];
+});
+
+const readExpenseAttachmentResource = Effect.fnUntraced(function* (
+  uri: string,
+  caller: MemberCaller,
+  expense: string,
+  attachment: string,
+) {
+  const expenseId = yield* decodeId(ExpenseId, expense, "expenseId");
+  const attachmentId = yield* decodeId(AttachmentId, attachment, "attachmentId");
+  const expenses = yield* Expenses;
+  const download = yield* expenses.attachment(caller, expenseId, attachmentId);
+  const bytes = yield* collectBoundedBytes(download.bytes, MCP_RESOURCE_BLOB_MAX_BYTES);
+  return [
+    {
+      uri,
+      mimeType: download.contentType,
+      blob: Buffer.from(bytes).toString("base64"),
+    },
+  ];
+});
+
+const unknownResource = (uri: string) =>
+  ResourceInvalidParams.make({ message: `Unknown resource URI: ${uri}` });
+
+const readTemplatedResource = Effect.fnUntraced(function* (uri: string, caller: MemberCaller) {
+  const parsed = URL.parse(uri);
+  if (parsed === null) return yield* unknownResource(uri);
+  if (parsed.protocol !== "kvitbit:") {
+    return yield* ResourceInvalidParams.make({ message: `Unsupported resource scheme: ${uri}` });
+  }
+
+  const segments = Arr.map(
+    Arr.filter(Str.split(parsed.pathname, "/"), (s) => s.length > 0),
+    decodeURIComponent,
+  );
+  const [id = "", subresource, attachment = ""] = segments;
+  const host = parsed.hostname;
+
+  if (host === "documents" && segments.length === 2 && subresource === "pdf") {
+    return yield* readDocumentPdfResource(uri, caller, id, parsed.searchParams);
+  }
+  if (parsed.search !== "") return yield* unknownResource(uri);
+
+  if (segments.length === 1) {
+    switch (host) {
+      case "documents":
+        return yield* readDocumentResource(uri, caller, id);
+      case "contacts":
+        return yield* readContactResource(uri, caller, id);
+      case "expenses":
+        return yield* readExpenseResource(uri, caller, id);
+    }
+  }
+  if (host === "expenses" && segments.length === 3 && subresource === "attachments") {
+    return yield* readExpenseAttachmentResource(uri, caller, id, attachment);
+  }
+  return yield* unknownResource(uri);
+});
+
 export const readResource = Effect.fn("readMcpResource")(function* (
   uri: string,
   caller: MemberCaller,
@@ -198,123 +341,16 @@ export const readResource = Effect.fn("readMcpResource")(function* (
   ResourceInvalidParams | CoreError,
   McpResourceServices
 > {
-  if (uri === "kvitbit://guide") {
-    return [
-      {
-        uri,
-        mimeType: "text/markdown",
-        text: guideMarkdown(caller.locale),
-      },
-    ];
+  switch (uri) {
+    case "kvitbit://guide":
+      return [{ uri, mimeType: "text/markdown", text: guideMarkdown(caller.locale) }];
+    case "kvitbit://workspace":
+      return yield* readWorkspaceResource(uri, caller);
+    case "kvitbit://templates":
+      return yield* readTemplatesResource(uri, caller);
+    case "kvitbit://price-list":
+      return yield* readPriceListResource(uri, caller);
+    default:
+      return yield* readTemplatedResource(uri, caller);
   }
-
-  if (uri === "kvitbit://workspace") {
-    const ws = yield* Workspaces;
-    const view = yield* ws.current(caller);
-    const encoded = yield* encodeWorkspace(jsonizeOpenValue(view));
-    return [yield* jsonContent(uri, encoded)];
-  }
-
-  if (uri === "kvitbit://templates") {
-    const templates = yield* Templates;
-    const items = yield* templates.list(caller);
-    const encoded = yield* encodeTemplates(Arr.map(items, jsonizeOpenValue));
-    return [yield* jsonContent(uri, encoded)];
-  }
-
-  if (uri === "kvitbit://price-list") {
-    const priceList = yield* PriceList;
-    const items = yield* priceList.list(caller);
-    const encoded = yield* encodePriceList(Arr.map(items, jsonizeOpenValue));
-    return [yield* jsonContent(uri, encoded)];
-  }
-
-  const parsed = URL.parse(uri);
-  if (parsed === null) {
-    return yield* ResourceInvalidParams.make({ message: `Unknown resource URI: ${uri}` });
-  }
-
-  if (parsed.protocol !== "kvitbit:") {
-    return yield* ResourceInvalidParams.make({ message: `Unsupported resource scheme: ${uri}` });
-  }
-
-  const host = parsed.hostname;
-  const segments = Arr.map(
-    Arr.filter(Str.split(parsed.pathname, "/"), (s) => s.length > 0),
-    decodeURIComponent,
-  );
-
-  // kvitbit://documents/{documentId}
-  if (host === "documents" && segments.length === 1 && parsed.search === "") {
-    const docId = yield* decodeId(DocumentId, segments[0] ?? "", "documentId");
-    const documents = yield* Documents;
-    const doc = yield* documents.get(caller, docId);
-    const encoded = yield* encodeDocument(prepareDocumentView(doc));
-    return [yield* jsonContent(uri, encoded)];
-  }
-
-  // kvitbit://documents/{documentId}/pdf{?template,language}
-  if (host === "documents" && segments.length === 2 && segments[1] === "pdf") {
-    const docId = yield* decodeId(DocumentId, segments[0] ?? "", "documentId");
-    const templateParam = parsed.searchParams.get("template");
-    const languageParam = parsed.searchParams.get("language");
-    const template =
-      templateParam !== null ? yield* decodeId(PdfTemplate, templateParam, "template") : undefined;
-    const language =
-      languageParam !== null ? yield* decodeId(Locale, languageParam, "language") : undefined;
-    const documents = yield* Documents;
-    const download = yield* documents.pdf(caller, docId, {
-      ...(template !== undefined ? { template } : undefined),
-      ...(language !== undefined ? { language } : undefined),
-    });
-    const bytes = yield* collectBoundedBytes(download.bytes, MCP_RESOURCE_BLOB_MAX_BYTES);
-    return [
-      {
-        uri,
-        mimeType: "application/pdf",
-        blob: Buffer.from(bytes).toString("base64"),
-      },
-    ];
-  }
-
-  // kvitbit://contacts/{contactId}
-  if (host === "contacts" && segments.length === 1 && parsed.search === "") {
-    const contactId = yield* decodeId(ContactId, segments[0] ?? "", "contactId");
-    const contacts = yield* Contacts;
-    const contact = yield* contacts.get(caller, contactId);
-    const encoded = yield* encodeContact(jsonizeOpenValue(contact));
-    return [yield* jsonContent(uri, encoded)];
-  }
-
-  // kvitbit://expenses/{expenseId}
-  if (host === "expenses" && segments.length === 1 && parsed.search === "") {
-    const expenseId = yield* decodeId(ExpenseId, segments[0] ?? "", "expenseId");
-    const expenses = yield* Expenses;
-    const expense = yield* expenses.get(caller, expenseId);
-    const encoded = yield* encodeExpense(jsonizeOpenValue(expense));
-    return [yield* jsonContent(uri, encoded)];
-  }
-
-  // kvitbit://expenses/{expenseId}/attachments/{attachmentId}
-  if (
-    host === "expenses" &&
-    segments.length === 3 &&
-    segments[1] === "attachments" &&
-    parsed.search === ""
-  ) {
-    const expenseId = yield* decodeId(ExpenseId, segments[0] ?? "", "expenseId");
-    const attachmentId = yield* decodeId(AttachmentId, segments[2] ?? "", "attachmentId");
-    const expenses = yield* Expenses;
-    const download = yield* expenses.attachment(caller, expenseId, attachmentId);
-    const bytes = yield* collectBoundedBytes(download.bytes, MCP_RESOURCE_BLOB_MAX_BYTES);
-    return [
-      {
-        uri,
-        mimeType: download.contentType,
-        blob: Buffer.from(bytes).toString("base64"),
-      },
-    ];
-  }
-
-  return yield* ResourceInvalidParams.make({ message: `Unknown resource URI: ${uri}` });
 });
