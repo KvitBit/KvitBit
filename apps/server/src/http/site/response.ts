@@ -15,6 +15,9 @@ export const skillsIndexPath = "/.well-known/agent-skills/index.json";
 
 export const restrictedPaths = [
   "/app",
+  "/auth",
+  "/check-email",
+  "/onboarding",
   "/w",
   "/account",
   "/i",

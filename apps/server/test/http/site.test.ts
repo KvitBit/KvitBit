@@ -97,7 +97,14 @@ test("discovery routes take precedence over static mounts for GET and HEAD", () 
     }
     const card = await (await request("/mcp/server-card")).json();
     expect(await (await request("/.well-known/mcp/server-card.json")).json()).toEqual(card);
-    expect(card).toMatchObject({ remotes: [{ type: "streamable-http", url: origin + "/mcp" }] });
+    expect(card).toMatchObject({
+      $schema: "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+      name: "public.example/kvitbit",
+      remotes: [{ type: "streamable-http", url: `${origin}/mcp` }],
+    });
+    const guide = await (await request("/docs/mcp.md")).text();
+    expect(guide).toContain("Authorize the client with OAuth");
+    expect(guide).toContain("For workspace REST requests, use a scoped API key.");
     const skills = await (await request("/.well-known/agent-skills/index.json")).json();
     const skill = await (await request(skillPath)).arrayBuffer();
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", skill)).toHex();
@@ -123,7 +130,7 @@ test("public pages negotiate Markdown and publish route metadata", () =>
       expect(body).not.toContain("Default title");
       expect(body).toContain(`<link rel="canonical" href="${origin}${path}">`);
       expect(body).toContain('type="application/ld+json"');
-      expect(Option.getOrUndefined(Str.match(/<title>/g)(body))).toHaveLength(1);
+      expect(Str.match(/<title>/g)(body).pipe(Option.getOrUndefined)).toHaveLength(1);
       const md = await request(path, { headers: { accept: "text/markdown" } });
       expect(md.headers.get("vary")).toBe("Accept");
       expect(md.headers.get("x-robots-tag")).toBe("noindex");
@@ -188,6 +195,9 @@ test("only production advertises public URLs and private routes opt out of index
       "/login",
       "/account/settings",
       "/invite/token",
+      "/auth/verify/example-token",
+      "/check-email?email=example@example.test",
+      "/onboarding",
     ]) {
       expect((await request(path)).headers.get("x-robots-tag")).toBe("noindex");
     }
@@ -197,3 +207,27 @@ test("only production advertises public URLs and private routes opt out of index
     expect(await (await request("/sitemap.xml")).text()).not.toContain("<loc>");
   });
 });
+
+test("both server card URLs support cross-origin conditional requests", () =>
+  withSite("production", async (request) => {
+    await Promise.all(
+      Arr.map(["/mcp/server-card", "/.well-known/mcp/server-card.json"], async (path) => {
+        const client = "https://agent.example";
+        const response = await request(path, { headers: { origin: client } });
+        expect(response.headers.get("access-control-allow-origin")).toBe("*");
+        expect(response.headers.get("access-control-expose-headers")).toBe("ETag");
+        const preflight = await request(path, {
+          method: "OPTIONS",
+          headers: {
+            origin: client,
+            "access-control-request-method": "GET",
+            "access-control-request-headers": "if-none-match",
+          },
+        });
+        expect(preflight.status).toBe(204);
+        expect(preflight.headers.get("access-control-allow-origin")).toBe("*");
+        expect(preflight.headers.get("access-control-allow-methods")).toContain("GET");
+        expect(preflight.headers.get("access-control-allow-headers")).toContain("If-None-Match");
+      }),
+    );
+  }));

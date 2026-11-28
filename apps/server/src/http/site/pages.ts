@@ -39,7 +39,7 @@ Kvitbit supports Czech and English, multiple currencies with CNB exchange rates,
 
 const mcpDocs = (
   origin: string,
-) => `Connect an MCP client using Streamable HTTP at \`${origin}${MCP_PATH}\`. Use OAuth for interactive authorization or a scoped API key for automation. Workspace access and scopes control which operations are available.
+) => `Connect an MCP client using Streamable HTTP at \`${origin}${MCP_PATH}\`. Authorize the client with OAuth for the workspace you want to use. Workspace access and granted scopes control which operations are available. For workspace REST requests, use a scoped API key.
 
 - [OAuth protected resource metadata](${origin}/.well-known/oauth-protected-resource/mcp)
 - [REST API OpenAPI document](${origin}/api/v1/openapi.json)

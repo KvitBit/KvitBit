@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import { loadKvitbitEnv } from "../../config-contract";
 import { HttpConfig } from "../config";
 import { llmsText, pageMarkdown, publicPages, siteDescription } from "./pages";
@@ -28,7 +29,15 @@ class SkillDigestFailed extends Schema.TaggedError<
 const skillName = "kvitbit-invoicing";
 const skillPath = `/.well-known/agent-skills/${skillName}/SKILL.md`;
 const skillDescription = "Work with invoices, contacts, and expenses in a Kvitbit workspace.";
+const invalidCardNamespace = /[^a-zA-Z0-9.-]/g;
 const cardType = "application/mcp-server-card+json";
+const legacyCardPath = "/.well-known/mcp/server-card.json";
+const cardCors = {
+  "access-control-allow-origin": "*",
+  "access-control-allow-methods": "GET, HEAD",
+  "access-control-allow-headers": "Content-Type, If-None-Match",
+  "access-control-expose-headers": "ETag",
+};
 const cache = { "cache-control": "public, max-age=300" };
 
 const skillMarkdown = (origin: string) => `---
@@ -89,9 +98,8 @@ const aiCatalog = (origin: string) => ({
 });
 
 const serverCard = (origin: string, version: string) => ({
-  $schema:
-    "https://raw.githubusercontent.com/modelcontextprotocol/ext-server-card/main/schema.json",
-  name: MCP_SERVER_NAME,
+  $schema: "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+  name: `${Str.replace(invalidCardNamespace, "-")(new URL(origin).hostname)}/${MCP_SERVER_NAME}`,
   title: "Kvitbit",
   description: siteDescription,
   version,
@@ -180,9 +188,7 @@ const discoveryRoutes = Effect.fn("buildSiteDiscovery")(function* (
   ) => HttpServerResponse.jsonUnsafe(body, { contentType, headers });
   const card = json(serverCard(origin, version), `${cardType}; charset=utf-8`, {
     ...cache,
-    "access-control-allow-origin": "*",
-    "access-control-allow-methods": "GET, HEAD",
-    "access-control-allow-headers": "Content-Type, If-None-Match",
+    ...cardCors,
   });
   return [
     [
@@ -194,7 +200,7 @@ const discoveryRoutes = Effect.fn("buildSiteDiscovery")(function* (
     ],
     [aiCatalogPath, json(aiCatalog(origin), "application/ai-catalog+json; charset=utf-8")],
     [serverCardPath, card],
-    ["/.well-known/mcp/server-card.json", card],
+    [legacyCardPath, card],
     [skillsIndexPath, json(skillIndex(origin, digest), "application/json; charset=utf-8")],
     [skillPath, textResponse(markdownType)({ ...cache, ...markdownHeaders })(markdown)],
   ] as const;
@@ -218,6 +224,9 @@ export const SiteDiscoveryRoutesLive = HttpRouter.use(
         textResponse("application/xml; charset=utf-8")(cache)(sitemap(appOrigin, production)),
       ),
     );
+    const preflight = Effect.succeed(HttpServerResponse.empty({ headers: cardCors }));
+    yield* router.add("OPTIONS", serverCardPath, preflight);
+    yield* router.add("OPTIONS", legacyCardPath, preflight);
     const discovery = yield* discoveryRoutes(appOrigin, version);
     for (const [path, response] of [...markdownRoutes(appOrigin), ...discovery]) {
       yield* router.add("GET", path, Effect.succeed(response));
