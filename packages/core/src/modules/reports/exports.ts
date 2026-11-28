@@ -32,7 +32,7 @@ import type * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import type * as Stream from "effect/Stream";
-import type { StoreUnavailable, UniqueViolation } from "../../store/CoreStore";
+import type { CoreStoreShape, StoreUnavailable, UniqueViolation } from "../../store/CoreStore";
 import { CoreStore } from "../../store/CoreStore";
 import { defineCollection, MemoryTables } from "../../store/tables";
 import type { CsvTable } from "./csv";
@@ -252,6 +252,36 @@ const orDieConflict = <A, R>(
   effect: Effect.Effect<A, NotFound | Conflict | UniqueViolation | StoreUnavailable, R>,
 ) => Effect.catchTag(effect, ["Conflict", "UniqueViolation"], (e) => Effect.die(e));
 
+const csv = (name: string, table: CsvTable, locale: Locale): ExportFile => ({
+  name,
+  contentType: CSV_CONTENT_TYPE,
+  bytes: csvStream(table, locale),
+});
+
+const purgeExpired = Effect.fnUntraced(function* (
+  store: CoreStoreShape,
+  repo: Context.Service.Shape<typeof ExportsRepo>,
+  blobs: Context.Service.Shape<typeof BlobStorage>,
+) {
+  const now = yield* Clock.currentTimeMillis;
+  const expired = yield* repo.listExpired(
+    DateTime.formatIso(DateTime.makeUnsafe(now)),
+    DateTime.formatIso(DateTime.makeUnsafe(now - EXPORT_RETENTION_MILLIS)),
+  );
+  for (const row of expired) {
+    // Blob first: a crash in between leaves the row, and the next run retries both.
+    yield* blobs.delete(exportBlobKey(row.workspaceId, row.id));
+    yield* store.transaction(
+      Effect.catchTag(
+        repo.remove(row.workspaceId, row.id, row.revision),
+        ["NotFound", "Conflict"],
+        () => Effect.void,
+      ),
+    );
+  }
+  return expired.length;
+});
+
 export const ExportJobsLive: Layer.Layer<
   ExportJobs,
   never,
@@ -278,12 +308,6 @@ export const ExportJobsLive: Layer.Layer<
           return toExportJobView(value);
         }),
       );
-
-    const csv = (name: string, table: CsvTable, locale: Locale): ExportFile => ({
-      name,
-      contentType: CSV_CONTENT_TYPE,
-      bytes: csvStream(table, locale),
-    });
 
     return {
       reportingTables: Effect.fn("ExportJobs.reportingTables")((workspaceId, locale) =>
@@ -318,25 +342,7 @@ export const ExportJobsLive: Layer.Layer<
       fail: Effect.fn("ExportJobs.fail")((workspaceId, id) =>
         transition(workspaceId, id, (row) => ({ ...row, status: "failed" })),
       ),
-      purgeExpired: Effect.gen(function* () {
-        const now = yield* Clock.currentTimeMillis;
-        const expired = yield* repo.listExpired(
-          DateTime.formatIso(DateTime.makeUnsafe(now)),
-          DateTime.formatIso(DateTime.makeUnsafe(now - EXPORT_RETENTION_MILLIS)),
-        );
-        for (const row of expired) {
-          // Blob first: a crash in between leaves the row, and the next run retries both.
-          yield* blobs.delete(exportBlobKey(row.workspaceId, row.id));
-          yield* store.transaction(
-            Effect.catchTag(
-              repo.remove(row.workspaceId, row.id, row.revision),
-              ["NotFound", "Conflict"],
-              () => Effect.void,
-            ),
-          );
-        }
-        return expired.length;
-      }),
+      purgeExpired: purgeExpired(store, repo, blobs),
     };
   }),
 );

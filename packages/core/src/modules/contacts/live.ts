@@ -40,7 +40,7 @@ import { orUnavailable } from "../../shared/errors";
 import { sha256Hex } from "../../shared/hash";
 import { withIdempotency } from "../../shared/idempotency";
 import { IdGenerator, newId } from "../../shared/ids";
-import type { UniqueViolation } from "../../store/CoreStore";
+import type { CoreStoreShape, UniqueViolation } from "../../store/CoreStore";
 import { CoreStore, StoreUnavailable } from "../../store/CoreStore";
 import { RegistryLookup, validateIco } from "../workspaces/registry";
 import { decodeInput, foldText, invalidAt } from "./input";
@@ -209,6 +209,370 @@ const parseCursor = (
     : { f: match[1], r: Number(match[2]), i: match[3] };
 };
 
+type ContactRepository = Context.Service.Shape<typeof ContactsRepo>;
+type ContactContext = Context.Context<CoreStore | IdGenerator | ContactsRepo>;
+
+/**
+ * Each `preferredSeriesByKind` entry must name a series of this Workspace that numbers that
+ * kind; anything else is `NotFound{NumberingSeries}` (rule R2: another Workspace's series is
+ * not revealed, and a series of another kind is not one the kind can use).
+ */
+const checkSeries = (
+  seriesLookup: Context.Service.Shape<typeof ContactSeriesLookup>,
+  workspaceId: WorkspaceId,
+  fields: ContactSaveFields,
+): Effect.Effect<void, NotFound | StoreUnavailable> =>
+  Effect.gen(function* () {
+    const wanted = EffectArray.flatMap(DocumentKind.literals, (kind) => {
+      const series = fields.defaults?.preferredSeriesByKind?.[kind];
+      return series === undefined ? [] : [[kind, series] as const];
+    });
+    if (wanted.length === 0) return;
+    const kinds = yield* seriesLookup.kindsOf(
+      workspaceId,
+      EffectArray.map(wanted, ([, series]) => series),
+    );
+    for (const [kind, series] of wanted) {
+      if (kinds.get(series) !== kind) {
+        return yield* NotFound.make({ entity: "NumberingSeries", id: series });
+      }
+    }
+  });
+
+/** Fails with `Conflict{duplicate}` when another active Contact holds `row.ico`. */
+const ensureIcoFree = (
+  repo: ContactRepository,
+  row: ContactRow,
+): Effect.Effect<void, Conflict | StoreUnavailable> => {
+  if (row.ico === null || row.archivedAt !== null) return Effect.void;
+  return Effect.flatMap(repo.findActiveByIco(row.workspaceId, row.ico), (holder) =>
+    Effect.fail(duplicateIco).pipe(
+      Effect.when(Effect.succeed(Option.isSome(holder) && holder.value.id !== row.id)),
+      Effect.asVoid,
+    ),
+  );
+};
+
+const audit = (caller: Caller, before: ContactRow | null, after: ContactRow, action: string) =>
+  appendAudit(caller, {
+    workspaceId: after.workspaceId,
+    subject: { entity: "Contact", id: after.id },
+    action,
+    revision: after.revision,
+    changes: changesOf(before === null ? null : toContactView(before), toContactView(after)),
+  });
+
+const create = Effect.fn("create")(function* (
+  repo: ContactRepository,
+  seriesLookup: Context.Service.Shape<typeof ContactSeriesLookup>,
+  caller: Caller,
+  workspaceId: WorkspaceId,
+  fields: ContactSaveFields,
+) {
+  if (fields.name === undefined) return yield* invalidAt(["name"], "request.malformed");
+  const now = yield* nowIso;
+  const row: ContactRow = {
+    id: yield* newId(ContactIdSchema.make),
+    workspaceId,
+    revision: 1,
+    roles: uniqueRoles(fields.roles ?? ["customer"]),
+    name: fields.name,
+    ico: fields.ico ?? null,
+    dic: fields.dic ?? null,
+    legalForm: fields.legalForm ?? null,
+    address: {
+      street: fields.address?.street ?? null,
+      city: fields.address?.city ?? null,
+      postalCode: fields.address?.postalCode ?? null,
+      country: fields.address?.country ?? "CZ",
+    },
+    billingEmails: fields.billingEmails ?? [],
+    phone: fields.phone ?? null,
+    note: fields.note ?? null,
+    defaults: normalizeDefaults(fields.defaults),
+    registryFetchedAt: null,
+    archivedAt: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+  yield* checkSeries(seriesLookup, workspaceId, fields);
+  yield* ensureIcoFree(repo, row);
+  const inserted = yield* repo
+    .insert(row)
+    .pipe(Effect.catchTag("UniqueViolation", onUniqueViolation));
+  yield* audit(caller, null, inserted, "contact.save");
+  return inserted;
+});
+
+const edit = Effect.fn("edit")(function* (
+  repo: ContactRepository,
+  seriesLookup: Context.Service.Shape<typeof ContactSeriesLookup>,
+  caller: Caller,
+  workspaceId: WorkspaceId,
+  id: ContactId,
+  expectedRevision: number | undefined,
+  fields: ContactSaveFields,
+) {
+  // An edit without expectedRevision is stale by definition (rule C2): report the current one.
+  const current =
+    expectedRevision === undefined
+      ? yield* Effect.flatMap(repo.lock(workspaceId, id), (row) =>
+          Effect.fail(Conflict.make({ reason: "revision_changed", currentRevision: row.revision })),
+        )
+      : yield* repo.getForUpdate(workspaceId, id, expectedRevision);
+  // Series are a state-dependent rule: checked after the revision (C2).
+  yield* checkSeries(seriesLookup, workspaceId, fields);
+  const nowIso_1 = yield* nowIso;
+  const next = applyFields(current, fields, nowIso_1);
+  if (sameContent(current, next)) return current;
+  yield* ensureIcoFree(repo, next);
+  const updated = yield* repo
+    .update(next, current.revision)
+    .pipe(Effect.catchTag("UniqueViolation", onUniqueViolation));
+  yield* audit(caller, current, updated, "contact.save");
+  return updated;
+});
+
+/**
+ * fromIco on an existing active Contact: refresh registry particulars, add the role. `None`
+ * when, once locked, the row is no longer the active holder of `ico` (a concurrent archive or
+ * IČO edit between the unlocked lookup and the lock); the caller then looks again.
+ */
+const refresh = Effect.fn("refresh")(function* (
+  repo: ContactRepository,
+  caller: Caller,
+  existing: ContactRow,
+  result: RegistryResult,
+  role: ContactRole | undefined,
+  now: string,
+) {
+  // Contacts are never deleted, so the row just found still exists.
+  const current = yield* repo
+    .lock(existing.workspaceId, existing.id)
+    .pipe(Effect.catchTag("NotFound", Effect.die));
+  if (current.archivedAt !== null || current.ico !== result.ico) {
+    return Option.none<ContactRow>();
+  }
+  const particulars = registryParticulars(result);
+  const next: ContactRow = {
+    ...current,
+    ...particulars,
+    // No DIČ in the registry does not erase one the user entered.
+    dic: particulars.dic ?? current.dic,
+    roles: role === undefined ? current.roles : uniqueRoles([...current.roles, role]),
+    registryFetchedAt: now,
+    updatedAt: now,
+  };
+  if (sameContent(current, next) && current.registryFetchedAt !== null) {
+    return Option.some(current);
+  }
+  // The row is locked (no revision race) and the IČO does not change: all bugs here.
+  const updated = yield* repo.update(next, current.revision).pipe(
+    Effect.catchTags({
+      NotFound: Effect.die,
+      UniqueViolation: Effect.die,
+      Conflict: Effect.die,
+    }),
+  );
+  yield* audit(caller, current, updated, "contact.save");
+  return Option.some(updated);
+});
+
+/** Bounded retries of the upsert when concurrent writers move the IČO under it. */
+const UPSERT_ATTEMPTS = 3;
+
+/** Refreshes the active Contact holding the IČO, else inserts one (inside the transaction). */
+const upsertByIco = (
+  store: CoreStoreShape,
+  repo: ContactRepository,
+  caller: Caller,
+  workspaceId: WorkspaceId,
+  result: RegistryResult,
+  role: ContactRole | undefined,
+  attempt: number,
+): Effect.Effect<ContactRow, StoreUnavailable, CoreStore | IdGenerator | ContactsRepo> =>
+  Effect.gen(function* () {
+    if (attempt > UPSERT_ATTEMPTS) {
+      // Sustained contention is an expected outcome, not a bug: retryable Unavailable{database}.
+      return yield* StoreUnavailable.make({
+        cause: `fromIco: IČO ${result.ico} kept moving under concurrent writes`,
+      });
+    }
+    const again = () => upsertByIco(store, repo, caller, workspaceId, result, role, attempt + 1);
+    const now = yield* nowIso;
+    const existing = yield* repo.findActiveByIco(workspaceId, result.ico);
+    if (Option.isSome(existing)) {
+      const refreshed = yield* refresh(repo, caller, existing.value, result, role, now);
+      return Option.isSome(refreshed) ? refreshed.value : yield* again();
+    }
+    const fresh: ContactRow = {
+      id: yield* newId(ContactIdSchema.make),
+      workspaceId,
+      revision: 1,
+      roles: [role ?? "customer"],
+      ico: result.ico,
+      ...registryParticulars(result),
+      billingEmails: [],
+      phone: null,
+      note: null,
+      defaults: normalizeDefaults(undefined),
+      registryFetchedAt: now,
+      archivedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    // Savepoint: a concurrent fromIco may insert the same IČO first; then look again.
+    return yield* store.transaction(repo.insert(fresh)).pipe(
+      Effect.tap((inserted) => audit(caller, null, inserted, "contact.save")),
+      Effect.catchTag("UniqueViolation", (violation) =>
+        violation.constraint === CONTACTS_ACTIVE_ICO_UNIQUE ? again() : Effect.die(violation),
+      ),
+    );
+  });
+
+const makeFromIco = (
+  context: ContactContext,
+  store: CoreStoreShape,
+  repo: ContactRepository,
+  registry: Context.Service.Shape<typeof RegistryLookup>,
+): ContactsImpl["fromIco"] =>
+  Effect.fn("fromIco")(
+    function* (caller: Caller, ico, opts) {
+      const { workspaceId } = yield* authorizeInWorkspace(caller, "contact.write");
+      // Checksum, cache and serialized registry call, outside the transaction.
+      const result = yield* registry.lookup(ico);
+      if (result === null) return yield* NotFound.make({ entity: "Contact", id: ico });
+      const row = yield* store.transaction(
+        upsertByIco(store, repo, caller, workspaceId, result, opts?.role, 1),
+      );
+      return toContactView(row);
+    },
+    Effect.provide(context),
+    (_) => orUnavailable(_),
+  );
+
+const makeSave = (
+  context: ContactContext,
+  repo: ContactRepository,
+  seriesLookup: Context.Service.Shape<typeof ContactSeriesLookup>,
+): ContactsImpl["save"] =>
+  Effect.fn("save")(
+    function* (caller: Caller, input, opts) {
+      const { workspaceId } = yield* authorizeInWorkspace(caller, "contact.write");
+      // The whole input, strictly: unknown fields, a malformed id or revision are Invalid.
+      const { id, expectedRevision, ...fields } = yield* decodeInput(ContactSaveInput, input);
+      yield* checkFields(fields);
+      const row = yield* withIdempotency(
+        {
+          scope: { _tag: "Workspace", workspaceId },
+          key: opts?.requestKey,
+          method: "Contacts.save",
+          payload: {
+            schema: ContactSavePayload,
+            value: { fields, id, expectedRevision },
+          },
+          result: ContactViewSchema,
+        },
+        Effect.gen(function* () {
+          const saved =
+            id === undefined
+              ? yield* create(repo, seriesLookup, caller, workspaceId, fields)
+              : yield* edit(repo, seriesLookup, caller, workspaceId, id, expectedRevision, fields);
+          return toContactView(saved);
+        }),
+      );
+      return row;
+    },
+    Effect.provide(context),
+    (_) => orUnavailable(_),
+  );
+
+const makeArchive = (
+  context: ContactContext,
+  store: CoreStoreShape,
+  repo: ContactRepository,
+): ContactsImpl["archive"] =>
+  Effect.fn("archive")(
+    function* (caller: Caller, id) {
+      const { workspaceId } = yield* authorizeInWorkspace(caller, "contact.write");
+      yield* store.transaction(
+        Effect.gen(function* () {
+          // Idempotent by state (rule C6): archiving an archived Contact changes nothing.
+          const current = yield* repo.lock(workspaceId, id);
+          if (current.archivedAt !== null) return;
+          const now = yield* nowIso;
+          const updated = yield* repo
+            .update({ ...current, archivedAt: now, updatedAt: now }, current.revision)
+            .pipe(Effect.catchTags({ UniqueViolation: Effect.die, Conflict: Effect.die }));
+          yield* audit(caller, current, updated, "contact.archive");
+        }),
+      );
+    },
+    Effect.provide(context),
+    (_) => orUnavailable(_),
+  );
+
+const makeGet = (context: ContactContext, repo: ContactRepository): ContactsImpl["get"] =>
+  Effect.fn("get")(
+    function* (caller: Caller, id) {
+      const { workspaceId } = yield* authorizeInWorkspace(caller, "contact.read");
+      const value_1 = yield* repo.get(workspaceId, id);
+      return toContactView(value_1);
+    },
+    Effect.provide(context),
+    (_) => orUnavailable(_),
+  );
+
+const makeSearch = (context: ContactContext, repo: ContactRepository): ContactsImpl["search"] =>
+  Effect.fn("search")(
+    function* (caller: Caller, q) {
+      const { workspaceId } = yield* authorizeInWorkspace(caller, "contact.read");
+      const limit = q.limit ?? CONTACT_PAGE_SIZE;
+      if (!Number.isInteger(limit) || limit < 1 || limit > CONTACT_PAGE_MAX) {
+        return yield* invalidAt(["limit"], "request.malformed");
+      }
+      const text = q.text === undefined ? "" : foldText(q.text);
+      const filter = yield* filterHash(text, q.role);
+      const after = yield* searchAnchor(repo, workspaceId, q.cursor, filter);
+      const rows = yield* repo.search(workspaceId, {
+        text: text === "" ? undefined : text,
+        role: q.role,
+        after,
+        limit: limit + 1,
+      });
+      return searchPage(rows, limit, filter);
+    },
+    Effect.provide(context),
+    (_) => orUnavailable(_),
+  );
+
+// Rows are archived, never deleted. A changed revision makes the anchor stale.
+const searchAnchor = Effect.fnUntraced(function* (
+  repo: ContactRepository,
+  workspaceId: WorkspaceId,
+  value: string | undefined,
+  filter: string,
+) {
+  if (value === undefined) return;
+  const cursor = parseCursor(value);
+  const mismatch = invalidAt(["cursor"], "page.cursor_mismatch");
+  if (cursor === null || cursor.f !== filter) return yield* mismatch;
+  const last = yield* repo
+    .get(workspaceId, cursor.i)
+    .pipe(Effect.catchTag("NotFound", () => Effect.fail(mismatch)));
+  if (last.revision !== cursor.r) return yield* mismatch;
+  return [last.name, last.id] as const;
+});
+
+const searchPage = (rows: ReadonlyArray<ContactRow>, limit: number, filter: string) => {
+  const page = rows.slice(0, limit);
+  const last = page.at(-1);
+  return {
+    items: EffectArray.map(page, toContactView),
+    nextCursor: rows.length > limit && last !== undefined ? makeCursor(filter, last) : null,
+  };
+};
+
 export const makeContacts: Effect.Effect<
   ContactsImpl,
   never,
@@ -225,331 +589,13 @@ export const makeContacts: Effect.Effect<
   const registry = yield* RegistryLookup;
   const seriesLookup = yield* ContactSeriesLookup;
 
-  /**
-   * Each `preferredSeriesByKind` entry must name a series of this Workspace that numbers that
-   * kind; anything else is `NotFound{NumberingSeries}` (rule R2: another Workspace's series is
-   * not revealed, and a series of another kind is not one the kind can use).
-   */
-  const checkSeries = (
-    workspaceId: WorkspaceId,
-    fields: ContactSaveFields,
-  ): Effect.Effect<void, NotFound | StoreUnavailable> =>
-    Effect.gen(function* () {
-      const wanted = EffectArray.flatMap(DocumentKind.literals, (kind) => {
-        const series = fields.defaults?.preferredSeriesByKind?.[kind];
-        return series === undefined ? [] : [[kind, series] as const];
-      });
-      if (wanted.length === 0) return;
-      const kinds = yield* seriesLookup.kindsOf(
-        workspaceId,
-        EffectArray.map(wanted, ([, series]) => series),
-      );
-      for (const [kind, series] of wanted) {
-        if (kinds.get(series) !== kind) {
-          return yield* NotFound.make({ entity: "NumberingSeries", id: series });
-        }
-      }
-    });
-
-  /** Fails with `Conflict{duplicate}` when another active Contact holds `row.ico`. */
-  const ensureIcoFree = (row: ContactRow): Effect.Effect<void, Conflict | StoreUnavailable> => {
-    if (row.ico === null || row.archivedAt !== null) return Effect.void;
-    return Effect.flatMap(repo.findActiveByIco(row.workspaceId, row.ico), (holder) =>
-      Effect.fail(duplicateIco).pipe(
-        Effect.when(Effect.succeed(Option.isSome(holder) && holder.value.id !== row.id)),
-        Effect.asVoid,
-      ),
-    );
+  return {
+    fromIco: makeFromIco(context, store, repo, registry),
+    save: makeSave(context, repo, seriesLookup),
+    archive: makeArchive(context, store, repo),
+    get: makeGet(context, repo),
+    search: makeSearch(context, repo),
   };
-
-  const audit = (caller: Caller, before: ContactRow | null, after: ContactRow, action: string) =>
-    appendAudit(caller, {
-      workspaceId: after.workspaceId,
-      subject: { entity: "Contact", id: after.id },
-      action,
-      revision: after.revision,
-      changes: changesOf(before === null ? null : toContactView(before), toContactView(after)),
-    });
-
-  const create = Effect.fn("create")(function* (
-    caller: Caller,
-    workspaceId: WorkspaceId,
-    fields: ContactSaveFields,
-  ) {
-    if (fields.name === undefined) return yield* invalidAt(["name"], "request.malformed");
-    const now = yield* nowIso;
-    const row: ContactRow = {
-      id: yield* newId(ContactIdSchema.make),
-      workspaceId,
-      revision: 1,
-      roles: uniqueRoles(fields.roles ?? ["customer"]),
-      name: fields.name,
-      ico: fields.ico ?? null,
-      dic: fields.dic ?? null,
-      legalForm: fields.legalForm ?? null,
-      address: {
-        street: fields.address?.street ?? null,
-        city: fields.address?.city ?? null,
-        postalCode: fields.address?.postalCode ?? null,
-        country: fields.address?.country ?? "CZ",
-      },
-      billingEmails: fields.billingEmails ?? [],
-      phone: fields.phone ?? null,
-      note: fields.note ?? null,
-      defaults: normalizeDefaults(fields.defaults),
-      registryFetchedAt: null,
-      archivedAt: null,
-      createdAt: now,
-      updatedAt: now,
-    };
-    yield* checkSeries(workspaceId, fields);
-    yield* ensureIcoFree(row);
-    const inserted = yield* repo
-      .insert(row)
-      .pipe(Effect.catchTag("UniqueViolation", onUniqueViolation));
-    yield* audit(caller, null, inserted, "contact.save");
-    return inserted;
-  });
-
-  const edit = Effect.fn("edit")(function* (
-    caller: Caller,
-    workspaceId: WorkspaceId,
-    id: ContactId,
-    expectedRevision: number | undefined,
-    fields: ContactSaveFields,
-  ) {
-    // An edit without expectedRevision is stale by definition (rule C2): report the current one.
-    const current =
-      expectedRevision === undefined
-        ? yield* Effect.flatMap(repo.lock(workspaceId, id), (row) =>
-            Effect.fail(
-              Conflict.make({ reason: "revision_changed", currentRevision: row.revision }),
-            ),
-          )
-        : yield* repo.getForUpdate(workspaceId, id, expectedRevision);
-    // Series are a state-dependent rule: checked after the revision (C2).
-    yield* checkSeries(workspaceId, fields);
-    const nowIso_1 = yield* nowIso;
-    const next = applyFields(current, fields, nowIso_1);
-    if (sameContent(current, next)) return current;
-    yield* ensureIcoFree(next);
-    const updated = yield* repo
-      .update(next, current.revision)
-      .pipe(Effect.catchTag("UniqueViolation", onUniqueViolation));
-    yield* audit(caller, current, updated, "contact.save");
-    return updated;
-  });
-
-  /**
-   * fromIco on an existing active Contact: refresh registry particulars, add the role. `None`
-   * when, once locked, the row is no longer the active holder of `ico` (a concurrent archive or
-   * IČO edit between the unlocked lookup and the lock); the caller then looks again.
-   */
-  const refresh = Effect.fn("refresh")(function* (
-    caller: Caller,
-    existing: ContactRow,
-    result: RegistryResult,
-    role: ContactRole | undefined,
-    now: string,
-  ) {
-    // Contacts are never deleted, so the row just found still exists.
-    const current = yield* repo
-      .lock(existing.workspaceId, existing.id)
-      .pipe(Effect.catchTag("NotFound", Effect.die));
-    if (current.archivedAt !== null || current.ico !== result.ico) {
-      return Option.none<ContactRow>();
-    }
-    const particulars = registryParticulars(result);
-    const next: ContactRow = {
-      ...current,
-      ...particulars,
-      // No DIČ in the registry does not erase one the user entered.
-      dic: particulars.dic ?? current.dic,
-      roles: role === undefined ? current.roles : uniqueRoles([...current.roles, role]),
-      registryFetchedAt: now,
-      updatedAt: now,
-    };
-    if (sameContent(current, next) && current.registryFetchedAt !== null) {
-      return Option.some(current);
-    }
-    // The row is locked (no revision race) and the IČO does not change: all bugs here.
-    const updated = yield* repo.update(next, current.revision).pipe(
-      Effect.catchTags({
-        NotFound: Effect.die,
-        UniqueViolation: Effect.die,
-        Conflict: Effect.die,
-      }),
-    );
-    yield* audit(caller, current, updated, "contact.save");
-    return Option.some(updated);
-  });
-
-  /** Bounded retries of the upsert when concurrent writers move the IČO under it. */
-  const UPSERT_ATTEMPTS = 3;
-
-  /** Refreshes the active Contact holding the IČO, else inserts one (inside the transaction). */
-  const upsertByIco = (
-    caller: Caller,
-    workspaceId: WorkspaceId,
-    result: RegistryResult,
-    role: ContactRole | undefined,
-    attempt: number,
-  ): Effect.Effect<ContactRow, StoreUnavailable, CoreStore | IdGenerator | ContactsRepo> =>
-    Effect.gen(function* () {
-      if (attempt > UPSERT_ATTEMPTS) {
-        // Sustained contention is an expected outcome, not a bug: retryable Unavailable{database}.
-        return yield* StoreUnavailable.make({
-          cause: `fromIco: IČO ${result.ico} kept moving under concurrent writes`,
-        });
-      }
-      const again = () => upsertByIco(caller, workspaceId, result, role, attempt + 1);
-      const now = yield* nowIso;
-      const existing = yield* repo.findActiveByIco(workspaceId, result.ico);
-      if (Option.isSome(existing)) {
-        const refreshed = yield* refresh(caller, existing.value, result, role, now);
-        return Option.isSome(refreshed) ? refreshed.value : yield* again();
-      }
-      const fresh: ContactRow = {
-        id: yield* newId(ContactIdSchema.make),
-        workspaceId,
-        revision: 1,
-        roles: [role ?? "customer"],
-        ico: result.ico,
-        ...registryParticulars(result),
-        billingEmails: [],
-        phone: null,
-        note: null,
-        defaults: normalizeDefaults(undefined),
-        registryFetchedAt: now,
-        archivedAt: null,
-        createdAt: now,
-        updatedAt: now,
-      };
-      // Savepoint: a concurrent fromIco may insert the same IČO first; then look again.
-      return yield* store.transaction(repo.insert(fresh)).pipe(
-        Effect.tap((inserted) => audit(caller, null, inserted, "contact.save")),
-        Effect.catchTag("UniqueViolation", (violation) =>
-          violation.constraint === CONTACTS_ACTIVE_ICO_UNIQUE ? again() : Effect.die(violation),
-        ),
-      );
-    });
-
-  const impl: ContactsImpl = {
-    fromIco: Effect.fn("fromIco")(
-      function* (caller: Caller, ico, opts) {
-        const { workspaceId } = yield* authorizeInWorkspace(caller, "contact.write");
-        // Checksum, cache and serialized registry call, outside the transaction.
-        const result = yield* registry.lookup(ico);
-        if (result === null) return yield* NotFound.make({ entity: "Contact", id: ico });
-        const row = yield* store.transaction(
-          upsertByIco(caller, workspaceId, result, opts?.role, 1),
-        );
-        return toContactView(row);
-      },
-      Effect.provide(context),
-      (_) => orUnavailable(_),
-    ),
-
-    save: Effect.fn("save")(
-      function* (caller: Caller, input, opts) {
-        const { workspaceId } = yield* authorizeInWorkspace(caller, "contact.write");
-        // The whole input, strictly: unknown fields, a malformed id or revision are Invalid.
-        const { id, expectedRevision, ...fields } = yield* decodeInput(ContactSaveInput, input);
-        yield* checkFields(fields);
-        const row = yield* withIdempotency(
-          {
-            scope: { _tag: "Workspace", workspaceId },
-            key: opts?.requestKey,
-            method: "Contacts.save",
-            payload: {
-              schema: ContactSavePayload,
-              value: { fields, id, expectedRevision },
-            },
-            result: ContactViewSchema,
-          },
-          Effect.gen(function* () {
-            const saved =
-              id === undefined
-                ? yield* create(caller, workspaceId, fields)
-                : yield* edit(caller, workspaceId, id, expectedRevision, fields);
-            return toContactView(saved);
-          }),
-        );
-        return row;
-      },
-      Effect.provide(context),
-      (_) => orUnavailable(_),
-    ),
-
-    archive: Effect.fn("archive")(
-      function* (caller: Caller, id) {
-        const { workspaceId } = yield* authorizeInWorkspace(caller, "contact.write");
-        yield* store.transaction(
-          Effect.gen(function* () {
-            // Idempotent by state (rule C6): archiving an archived Contact changes nothing.
-            const current = yield* repo.lock(workspaceId, id);
-            if (current.archivedAt !== null) return;
-            const now = yield* nowIso;
-            const updated = yield* repo
-              .update({ ...current, archivedAt: now, updatedAt: now }, current.revision)
-              .pipe(Effect.catchTags({ UniqueViolation: Effect.die, Conflict: Effect.die }));
-            yield* audit(caller, current, updated, "contact.archive");
-          }),
-        );
-      },
-      Effect.provide(context),
-      (_) => orUnavailable(_),
-    ),
-
-    get: Effect.fn("get")(
-      function* (caller: Caller, id) {
-        const { workspaceId } = yield* authorizeInWorkspace(caller, "contact.read");
-        const value_1 = yield* repo.get(workspaceId, id);
-        return toContactView(value_1);
-      },
-      Effect.provide(context),
-      (_) => orUnavailable(_),
-    ),
-
-    search: Effect.fn("search")(
-      function* (caller: Caller, q) {
-        const { workspaceId } = yield* authorizeInWorkspace(caller, "contact.read");
-        const limit = q.limit ?? CONTACT_PAGE_SIZE;
-        if (!Number.isInteger(limit) || limit < 1 || limit > CONTACT_PAGE_MAX) {
-          return yield* invalidAt(["limit"], "request.malformed");
-        }
-        const text = q.text === undefined ? "" : foldText(q.text);
-        const filter = yield* filterHash(text, q.role);
-        let after: readonly [string, string] | undefined;
-        if (q.cursor !== undefined) {
-          const cursor = parseCursor(q.cursor);
-          const mismatch = invalidAt(["cursor"], "page.cursor_mismatch");
-          if (cursor === null || cursor.f !== filter) return yield* mismatch;
-          // Rows are archived, never deleted; a renamed anchor makes the cursor stale.
-          const last = yield* repo
-            .get(workspaceId, cursor.i)
-            .pipe(Effect.catchTag("NotFound", () => Effect.fail(mismatch)));
-          if (last.revision !== cursor.r) return yield* mismatch;
-          after = [last.name, last.id];
-        }
-        const rows = yield* repo.search(workspaceId, {
-          text: text === "" ? undefined : text,
-          role: q.role,
-          after,
-          limit: limit + 1,
-        });
-        const page = rows.slice(0, limit);
-        const last = page.at(-1);
-        return {
-          items: EffectArray.map(page, toContactView),
-          nextCursor: rows.length > limit && last !== undefined ? makeCursor(filter, last) : null,
-        };
-      },
-      Effect.provide(context),
-      (_) => orUnavailable(_),
-    ),
-  };
-  return impl;
 });
 
 /**

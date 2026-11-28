@@ -23,7 +23,12 @@ import * as Result from "effect/Result";
 import * as EffectString from "effect/String";
 import { Numbering, type NumberPattern } from "../../engines/numbering";
 import { IdGenerator } from "../../shared/ids";
-import { CoreStore, type StoreUnavailable, type UniqueViolation } from "../../store/CoreStore";
+import {
+  CoreStore,
+  type CoreStoreShape,
+  type StoreUnavailable,
+  type UniqueViolation,
+} from "../../store/CoreStore";
 import { reserveNumber } from "../../store/numbering";
 import { DEFAULT_PER_KIND, NumberingSeriesRepo, type SeriesRow } from "./repo";
 
@@ -147,18 +152,17 @@ const nameInvalid = () =>
     issues: [{ path: ["name"], code: "request.malformed", params: { reason: "empty" } }],
   });
 
-const make = Effect.gen(function* () {
-  const store = yield* CoreStore;
-  const ids = yield* IdGenerator;
-  const repo = yield* NumberingSeriesRepo;
+type SeriesRepository = Context.Service.Shape<typeof NumberingSeriesRepo>;
+type IdSource = Context.Service.Shape<typeof IdGenerator>;
 
-  const counterKey = (row: SeriesRow, pattern: NumberPattern, date: IsoDate) => ({
-    workspaceId: row.workspaceId,
-    seriesId: row.id,
-    period: Numbering.periodKey(pattern, date),
-  });
+const counterKey = (row: SeriesRow, pattern: NumberPattern, date: IsoDate) => ({
+  workspaceId: row.workspaceId,
+  seriesId: row.id,
+  period: Numbering.periodKey(pattern, date),
+});
 
-  const view: NumberingSeriesShape["view"] = Effect.fn("view")(function* (row, today) {
+const makeView = (store: CoreStoreShape): NumberingSeriesShape["view"] =>
+  Effect.fn("view")(function* (row, today) {
     const pattern = storedPattern(row);
     const key = counterKey(row, pattern, today);
     const nextCounter = yield* store.counters.peek(key);
@@ -174,144 +178,200 @@ const make = Effect.gen(function* () {
     };
   });
 
-  /** Demotes the kind's current default unless it is `keep`. */
-  const demoteDefault = Effect.fn("demoteDefault")(function* (
-    workspaceId: WorkspaceId,
-    kind: DocumentKind,
-    keep?: NumberingSeriesId,
-  ) {
-    const current = yield* repo.findDefault(workspaceId, kind);
-    if (Option.isNone(current) || current.value.id === keep) return;
-    // Found in this transaction and locked before the update: a miss or a conflict is a defect.
-    const locked = yield* Effect.catchTag(
-      repo.lock(workspaceId, current.value.id),
-      "NotFound",
-      Effect.die,
-    );
-    yield* repo.update({ ...locked, isDefault: false }, locked.revision).pipe(
+/** Demotes the kind's current default unless it is `keep`. */
+const demoteDefault = Effect.fn("demoteDefault")(function* (
+  repo: SeriesRepository,
+  workspaceId: WorkspaceId,
+  kind: DocumentKind,
+  keep?: NumberingSeriesId,
+) {
+  const current = yield* repo.findDefault(workspaceId, kind);
+  if (Option.isNone(current) || current.value.id === keep) return;
+  // Found in this transaction and locked before the update: a miss or a conflict is a defect.
+  const locked = yield* Effect.catchTag(
+    repo.lock(workspaceId, current.value.id),
+    "NotFound",
+    Effect.die,
+  );
+  yield* repo.update({ ...locked, isDefault: false }, locked.revision).pipe(
+    Effect.catchTags({
+      NotFound: Effect.die,
+      Conflict: Effect.die,
+      UniqueViolation: Effect.die,
+    }),
+  );
+});
+
+/**
+ * Runs a write that may promote a default in a savepoint. Under READ COMMITTED two
+ * transactions can both see the old default (or none) and race on the one-default index;
+ * the loser's savepoint rolls back and it retries against the now committed default. Any
+ * other unique violation, or a revision conflict or miss on rows locked in this transaction,
+ * is a defect.
+ */
+const defaultSafe = <A>(
+  store: CoreStoreShape,
+  write: Effect.Effect<A, NotFound | ConflictType | UniqueViolation | StoreUnavailable>,
+): Effect.Effect<A, StoreUnavailable> => {
+  const attempt = (left: number): Effect.Effect<A, StoreUnavailable> =>
+    store.transaction(write).pipe(
       Effect.catchTags({
         NotFound: Effect.die,
         Conflict: Effect.die,
-        UniqueViolation: Effect.die,
+        UniqueViolation: (e) =>
+          e.constraint === DEFAULT_PER_KIND && left > 0 ? attempt(left - 1) : Effect.die(e),
       }),
     );
+  return attempt(3);
+};
+
+const createSeries = Effect.fnUntraced(function* (
+  repo: SeriesRepository,
+  store: CoreStoreShape,
+  ids: IdSource,
+  workspaceId: WorkspaceId,
+  input: ConfigureSeriesInput,
+  name: string,
+) {
+  const next = yield* ids.next;
+  const id = NumberingSeriesId.make(next);
+  return yield* defaultSafe(
+    store,
+    Effect.gen(function* () {
+      // An implicit default can lose the index race. The savepoint retry then
+      // sees the committed default and inserts a non-default.
+      const explicit = input.isDefault === true;
+      const previous = explicit ? Option.none() : yield* repo.findDefault(workspaceId, input.kind);
+      if (explicit) yield* demoteDefault(repo, workspaceId, input.kind);
+      return yield* repo.insert({
+        id,
+        workspaceId,
+        revision: 1,
+        kind: input.kind,
+        name,
+        pattern: input.pattern,
+        isDefault: Option.isNone(previous),
+      });
+    }),
+  );
+});
+
+const editSeries = (
+  repo: SeriesRepository,
+  store: CoreStoreShape,
+  workspaceId: WorkspaceId,
+  locked: SeriesRow,
+  input: ConfigureSeriesInput,
+  name: string,
+) => {
+  const isDefault = locked.isDefault || input.isDefault === true;
+  return defaultSafe(
+    store,
+    Effect.gen(function* () {
+      if (isDefault && !locked.isDefault) {
+        yield* demoteDefault(repo, workspaceId, input.kind, locked.id);
+      }
+      return yield* repo.update(
+        { ...locked, name, pattern: input.pattern, isDefault },
+        locked.revision,
+      );
+    }),
+  );
+};
+
+const configureRow = Effect.fnUntraced(function* (
+  repo: SeriesRepository,
+  store: CoreStoreShape,
+  ids: IdSource,
+  view: NumberingSeriesShape["view"],
+  workspaceId: WorkspaceId,
+  input: ConfigureSeriesInput,
+  name: string,
+  today: IsoDate,
+) {
+  if (input.id === undefined) {
+    const row = yield* createSeries(repo, store, ids, workspaceId, input, name);
+    return { row, before: null };
+  }
+  const locked = yield* repo.lock(workspaceId, input.id);
+  if (locked.kind !== input.kind) return yield* illegal();
+  if (input.isDefault === false && locked.isDefault) return yield* illegal();
+  const before = yield* view(locked, today);
+  const row = yield* editSeries(repo, store, workspaceId, locked, input, name);
+  return { row, before };
+});
+
+const nextNumberTooLong = (field: "nextNumber" | "pattern") =>
+  Invalid.make({
+    issues: [
+      {
+        path: [field],
+        code: "numbering.pattern_invalid",
+        params: { reason: "too_long" },
+      },
+    ],
   });
 
-  /**
-   * Runs a write that may promote a default in a savepoint. Under READ COMMITTED two
-   * transactions can both see the old default (or none) and race on the one-default index;
-   * the loser's savepoint rolls back and it retries against the now committed default. Any
-   * other unique violation, or a revision conflict or miss on rows locked in this transaction,
-   * is a defect.
-   */
-  const defaultSafe = <A>(
-    write: Effect.Effect<A, NotFound | ConflictType | UniqueViolation | StoreUnavailable>,
-  ): Effect.Effect<A, StoreUnavailable> => {
-    const attempt = (left: number): Effect.Effect<A, StoreUnavailable> =>
-      store.transaction(write).pipe(
-        Effect.catchTags({
-          NotFound: Effect.die,
-          Conflict: Effect.die,
-          UniqueViolation: (e) =>
-            e.constraint === DEFAULT_PER_KIND && left > 0 ? attempt(left - 1) : Effect.die(e),
-        }),
-      );
-    return attempt(3);
-  };
+const configureCounter = Effect.fnUntraced(function* (
+  store: CoreStoreShape,
+  row: SeriesRow,
+  pattern: NumberPattern,
+  today: IsoDate,
+  nextNumber: number | undefined,
+) {
+  const key = counterKey(row, pattern, today);
+  if (nextNumber === undefined) {
+    // A pattern edit keeps the period's counter: the next number must still fit.
+    const next = yield* store.counters.peek(key);
+    if (!Numbering.fitsLength(pattern, today, next)) return yield* nextNumberTooLong("pattern");
+    return;
+  }
+  const currentNext = yield* store.counters.lock(key);
+  const requested = yield* Effect.fromResult(Numbering.checkNextCounter(currentNext, nextNumber));
+  if (!Numbering.fitsLength(pattern, today, requested)) {
+    return yield* nextNumberTooLong("nextNumber");
+  }
+  if (requested > currentNext) yield* store.counters.set(key, requested);
+});
 
-  const configure: NumberingSeriesShape["configure"] = Effect.fn("configure")(
-    function* (workspaceId, input, today) {
-      const pattern = yield* Effect.fromResult(Numbering.parsePattern(input.pattern));
-      const name = EffectString.trim(input.name);
-      if (name.length === 0) return yield* nameInvalid();
-      let before: NumberingSeriesView | null = null;
-      let row: SeriesRow;
-      if (input.id !== undefined) {
-        const locked = yield* repo.lock(workspaceId, input.id);
-        if (locked.kind !== input.kind) return yield* illegal();
-        if (input.isDefault === false && locked.isDefault) return yield* illegal();
-        before = yield* view(locked, today);
-        const isDefault = locked.isDefault || input.isDefault === true;
-        row = yield* defaultSafe(
-          Effect.gen(function* () {
-            if (isDefault && !locked.isDefault) {
-              yield* demoteDefault(workspaceId, input.kind, locked.id);
-            }
-            return yield* repo.update(
-              { ...locked, name, pattern: input.pattern, isDefault },
-              locked.revision,
-            );
-          }),
-        );
-      } else {
-        const next_1 = yield* ids.next;
-        const id = NumberingSeriesId.make(next_1);
-        row = yield* defaultSafe(
-          Effect.gen(function* () {
-            // Only an explicit promotion demotes. An implicit default (first of its kind) is
-            // inserted as is: if a concurrent default committed after our read, the index
-            // rejects it and the retry re-reads and inserts a non-default.
-            const explicit = input.isDefault === true;
-            const previous = explicit
-              ? Option.none()
-              : yield* repo.findDefault(workspaceId, input.kind);
-            const isDefault = Option.isNone(previous);
-            if (explicit) yield* demoteDefault(workspaceId, input.kind);
-            return yield* repo.insert({
-              id,
-              workspaceId,
-              revision: 1,
-              kind: input.kind,
-              name,
-              pattern: input.pattern,
-              isDefault,
-            });
-          }),
-        );
-      }
-      if (input.nextNumber !== undefined) {
-        const key = counterKey(row, pattern, today);
-        const currentNext = yield* store.counters.lock(key);
-        const requested = yield* Effect.fromResult(
-          Numbering.checkNextCounter(currentNext, input.nextNumber),
-        );
-        if (!Numbering.fitsLength(pattern, today, requested)) {
-          return yield* Invalid.make({
-            issues: [
-              {
-                path: ["nextNumber"],
-                code: "numbering.pattern_invalid",
-                params: { reason: "too_long" },
-              },
-            ],
-          });
-        }
-        if (requested > currentNext) yield* store.counters.set(key, requested);
-      } else {
-        // A pattern edit keeps the period's counter: the next number must still fit.
-        const next = yield* store.counters.peek(counterKey(row, pattern, today));
-        if (!Numbering.fitsLength(pattern, today, next)) {
-          return yield* Invalid.make({
-            issues: [
-              {
-                path: ["pattern"],
-                code: "numbering.pattern_invalid",
-                params: { reason: "too_long" },
-              },
-            ],
-          });
-        }
-      }
-      return { view: yield* view(row, today), before };
-    },
-  );
+const makeConfigure = (
+  repo: SeriesRepository,
+  store: CoreStoreShape,
+  ids: IdSource,
+  view: NumberingSeriesShape["view"],
+): NumberingSeriesShape["configure"] =>
+  Effect.fn("configure")(function* (workspaceId, input, today) {
+    const pattern = yield* Effect.fromResult(Numbering.parsePattern(input.pattern));
+    const name = EffectString.trim(input.name);
+    if (name.length === 0) return yield* nameInvalid();
+    const { row, before } = yield* configureRow(
+      repo,
+      store,
+      ids,
+      view,
+      workspaceId,
+      input,
+      name,
+      today,
+    );
+    yield* configureCounter(store, row, pattern, today, input.nextNumber);
+    return { view: yield* view(row, today), before };
+  });
 
-  const list: NumberingSeriesShape["list"] = (workspaceId, today) =>
+const makeList =
+  (repo: SeriesRepository, view: NumberingSeriesShape["view"]): NumberingSeriesShape["list"] =>
+  (workspaceId, today) =>
     Effect.flatMap(repo.list(workspaceId), (rows) =>
       Effect.forEach(rows, (row) => view(row, today), { concurrency: 1 }),
     );
 
-  const ensureDefaults: NumberingSeriesShape["ensureDefaults"] = (workspaceId, kinds) =>
+const makeEnsureDefaults =
+  (
+    repo: SeriesRepository,
+    store: CoreStoreShape,
+    ids: IdSource,
+  ): NumberingSeriesShape["ensureDefaults"] =>
+  (workspaceId, kinds) =>
     Effect.forEach(
       kinds,
       Effect.fnUntraced(function* (kind) {
@@ -341,27 +401,28 @@ const make = Effect.gen(function* () {
       { discard: true, concurrency: 1 },
     );
 
-  const resolve: NumberingSeriesShape["resolve"] = Effect.fn("resolve")(
-    function* (workspaceId, kind, seriesId) {
-      if (seriesId !== undefined) {
-        const row = yield* repo.get(workspaceId, seriesId);
-        if (row.kind !== kind) {
-          return yield* NotFound.make({ entity: "NumberingSeries", id: seriesId });
-        }
-        return row;
+const makeResolve = (repo: SeriesRepository): NumberingSeriesShape["resolve"] =>
+  Effect.fn("resolve")(function* (workspaceId, kind, seriesId) {
+    if (seriesId !== undefined) {
+      const row = yield* repo.get(workspaceId, seriesId);
+      if (row.kind !== kind) {
+        return yield* NotFound.make({ entity: "NumberingSeries", id: seriesId });
       }
-      const found = yield* repo.findDefault(workspaceId, kind);
-      if (Option.isNone(found)) {
-        // ensureDefaults runs at Workspace creation; a kind without a default is a defect.
-        return yield* Effect.die(
-          new Error(`no default ${kind} series in Workspace ${workspaceId}`),
-        );
-      }
-      return found.value;
-    },
-  );
+      return row;
+    }
+    const found = yield* repo.findDefault(workspaceId, kind);
+    if (Option.isNone(found)) {
+      // ensureDefaults runs at Workspace creation; a kind without a default is a defect.
+      return yield* Effect.die(new Error(`no default ${kind} series in Workspace ${workspaceId}`));
+    }
+    return found.value;
+  });
 
-  const allocate: NumberingSeriesShape["allocate"] = Effect.fn("allocate")(function* (input) {
+const makeAllocate = (
+  store: CoreStoreShape,
+  resolve: NumberingSeriesShape["resolve"],
+): NumberingSeriesShape["allocate"] =>
+  Effect.fn("allocate")(function* (input) {
     const row = yield* resolve(input.workspaceId, input.kind, input.seriesId);
     const pattern = storedPattern(row);
     const key = counterKey(row, pattern, input.issuedOn);
@@ -389,7 +450,8 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const override: NumberingSeriesShape["override"] = Effect.fn("override")(function* (input) {
+const makeOverride = (store: CoreStoreShape): NumberingSeriesShape["override"] =>
+  Effect.fn("override")(function* (input) {
     const number = yield* Effect.fromResult(Numbering.checkManualNumber(input.number));
     const reserved = yield* reserveNumber({
       workspaceId: input.workspaceId,
@@ -402,7 +464,22 @@ const make = Effect.gen(function* () {
     return number;
   });
 
-  return NumberingSeries.of({ configure, list, ensureDefaults, resolve, allocate, override, view });
+const make = Effect.gen(function* () {
+  const store = yield* CoreStore;
+  const ids = yield* IdGenerator;
+  const repo = yield* NumberingSeriesRepo;
+
+  const view = makeView(store);
+  const resolve = makeResolve(repo);
+  return NumberingSeries.of({
+    view,
+    resolve,
+    configure: makeConfigure(repo, store, ids, view),
+    list: makeList(repo, view),
+    ensureDefaults: makeEnsureDefaults(repo, store, ids),
+    allocate: makeAllocate(store, resolve),
+    override: makeOverride(store),
+  });
 });
 
 export const NumberingSeriesLive: Layer.Layer<

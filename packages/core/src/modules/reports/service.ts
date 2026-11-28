@@ -27,6 +27,7 @@ import {
 } from "@kvitbit/domain/contract";
 import { BlobStorage } from "@kvitbit/domain/ports";
 import * as Clock from "effect/Clock";
+import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -52,7 +53,7 @@ import { orUnavailable } from "../../shared/errors";
 import { FxFixings } from "../../shared/fx";
 import { withIdempotency } from "../../shared/idempotency";
 import { IdGenerator, newId } from "../../shared/ids";
-import { CoreStore, StoreUnavailable } from "../../store/CoreStore";
+import { CoreStore, type CoreStoreShape, StoreUnavailable } from "../../store/CoreStore";
 import * as Compute from "./compute";
 import { CSV_CONTENT_TYPE, csvStream } from "./csv";
 import {
@@ -153,6 +154,269 @@ const localeOf = (caller: { readonly _tag: string; readonly locale?: Locale }): 
 
 const StartExportPayload = Schema.Struct({});
 
+type ReportsData = Context.Service.Shape<typeof ReportsSource>;
+type ExportRepository = Context.Service.Shape<typeof ExportsRepo>;
+type ExportRunner = Context.Service.Shape<typeof ExportWorkflow>;
+
+const today = Effect.map(Clock.currentTimeMillis, pragueDate);
+
+const build = (
+  store: CoreStoreShape,
+  source: ReportsData,
+  workspaceId: WorkspaceId,
+  q: Effect.Success<ReturnType<typeof validateQuery>>,
+): Effect.Effect<ReportViewData, Unavailable> =>
+  orUnavailable(store.transaction(readReport(source, workspaceId, q)));
+
+const readReport = Effect.fnUntraced(function* (
+  source: ReportsData,
+  workspaceId: WorkspaceId,
+  q: Effect.Success<ReturnType<typeof validateQuery>>,
+) {
+  const { period } = q;
+  switch (q.report) {
+    case "revenue": {
+      const docs = yield* source.documents(workspaceId, { ...period, field: "issuedOn" });
+      return Compute.revenue(
+        docs,
+        period,
+        q.groupBy === "contact" || q.groupBy === "currency" ? q.groupBy : "month",
+      );
+    }
+    case "expenses": {
+      const rows = yield* source.expenses(workspaceId, { ...period, field: "issuedOn" });
+      const incomplete = yield* source.incompleteExpenses(workspaceId);
+      return Compute.expenses(rows, period, q.groupBy ?? "month", incomplete);
+    }
+    case "profit": {
+      const docs = yield* source.documents(workspaceId, { ...period, field: "issuedOn" });
+      const rows = yield* source.expenses(workspaceId, { ...period, field: "issuedOn" });
+      const regimes = yield* source.taxRegimes(workspaceId);
+      return Compute.profit(docs, rows, regimes, period);
+    }
+    case "cashflow": {
+      const value_1 = yield* source.payments(workspaceId, period);
+      return Compute.cashflow(value_1, period);
+    }
+    case "receivables": {
+      const value_1 = yield* source.openReceivables(workspaceId);
+      const today_1 = yield* today;
+      return Compute.receivables(value_1, period, today_1);
+    }
+    case "vat_summary": {
+      const docs = yield* source.documents(workspaceId, { ...period, field: "taxPoint" });
+      const rows = yield* source.expenses(workspaceId, { ...period, field: "taxPoint" });
+      const regimes = yield* source.taxRegimes(workspaceId);
+      return Compute.vatSummary(docs, rows, regimes, period);
+    }
+  }
+});
+
+/** A live export row of this Workspace; expired ones are gone (NotFound), as after Housekeeping. */
+const liveExport = Effect.fn("liveExport")(function* (
+  store: CoreStoreShape,
+  repo: ExportRepository,
+  workspaceId: WorkspaceId,
+  id: ExportId,
+) {
+  const row = yield* store.transaction(repo.get(workspaceId, id));
+  const currentTimeMillis_1 = yield* Clock.currentTimeMillis;
+  const now = DateTime.formatIso(DateTime.makeUnsafe(currentTimeMillis_1));
+  if (row.expiresAt !== null && row.expiresAt <= now) return yield* notFoundExport(id);
+  return row;
+});
+
+const makeRun = (store: CoreStoreShape, source: ReportsData): ReportsImpl["run"] =>
+  Effect.fn("run")(function* (caller: Caller, q) {
+    const { workspaceId } = yield* authorizeInWorkspace(caller, "report.run");
+    const value_1 = yield* validateQuery(q);
+    return yield* build(store, source, workspaceId, value_1);
+  });
+
+const makeExport = (
+  store: CoreStoreShape,
+  source: ReportsData,
+  renderer: Context.Service.Shape<typeof ReportPdfRenderer>,
+): ReportsImpl["export"] =>
+  Effect.fn("export")(function* (caller: Caller, q, format) {
+    const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
+      caller,
+      "report.export",
+    );
+    const query = yield* validateQuery(q);
+    const view = yield* build(store, source, workspaceId, query);
+    const base = `${query.report}_${query.period.from}_${query.period.to}`;
+    const locale = localeOf(workspaceCaller);
+    if (format === "csv") {
+      return {
+        filename: `${base}.csv`,
+        contentType: CSV_CONTENT_TYPE,
+        bytes: csvStream(reportTable(view), locale),
+      };
+    }
+    const bytes = yield* renderer.render({ workspaceId, locale, view });
+    return {
+      filename: `${base}.pdf`,
+      contentType: "application/pdf",
+      bytes: Stream.succeed(bytes),
+    };
+  });
+
+const makeDashboard = (store: CoreStoreShape, source: ReportsData): ReportsImpl["dashboard"] =>
+  Effect.fn("dashboard")(function* (caller: Caller, period) {
+    const { workspaceId } = yield* authorizeInWorkspace(caller, "report.run");
+    const valid = yield* validatePeriod(period);
+    const day = yield* today;
+    const window = Compute.twelveMonthsEnding(valid.to);
+    if (window === null) return yield* malformed(["period", "to"], "too_early");
+    return yield* orUnavailable(
+      store.transaction(
+        Effect.gen(function* () {
+          return Compute.dashboard({
+            period: valid,
+            today: day,
+            issued: yield* source.documents(workspaceId, { ...valid, field: "issuedOn" }),
+            open: yield* source.openReceivables(workspaceId),
+            expenses: yield* source.expenses(workspaceId, { ...valid, field: "issuedOn" }),
+            regimes: yield* source.taxRegimes(workspaceId),
+            incompleteExpenses: yield* source.incompleteExpenses(workspaceId),
+            payments: yield* source.payments(workspaceId, { from: window.from, to: valid.to }),
+            months: window.months,
+          });
+        }),
+      ),
+    );
+  });
+
+const makeFxRate = (fx: Context.Service.Shape<typeof FxFixings>): ReportsImpl["fxRate"] =>
+  Effect.fn("fxRate")(function* (caller: Caller, q) {
+    yield* authorizeInWorkspace(caller, "report.run");
+    if (!isIsoDate(q.on)) return yield* malformed(["on"], "date_invalid");
+    const fixing = yield* orUnavailable(fx.fixing(q.on));
+    const rate = yield* Effect.fromResult(Fx.fromFixing(fixing, q.currency));
+    return {
+      currency: q.currency,
+      rate: rate.rate,
+      quantity: rate.quantity,
+      fixingDate: fixing.fixingDate,
+      source: "cnb" as const,
+    };
+  });
+
+const makeStartExport = (
+  store: CoreStoreShape,
+  repo: ExportRepository,
+  workflow: ExportRunner,
+  ids: Context.Service.Shape<typeof IdGenerator>,
+): ReportsImpl["startExport"] =>
+  Effect.fn("startExport")(function* (caller: Caller, opts) {
+    const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
+      caller,
+      "report.export",
+    );
+    // R5: report.export is a read action, but starting a job writes; the DataExport job
+    // itself only reads, so it can never start (or restart) an export.
+    if (workspaceCaller._tag === "System" && workspaceCaller.job._tag === "DataExport") {
+      return yield* ForbiddenError.make({ action: "report.export" });
+    }
+
+    return yield* orUnavailable(
+      withIdempotency(
+        {
+          scope: { _tag: "Workspace", workspaceId },
+          key: opts?.requestKey,
+          method: "Reports.startExport",
+          payload: { schema: StartExportPayload, value: {} },
+          result: ExportJobViewSchema,
+        },
+        startExportAttempt(store, repo, workflow, workspaceCaller, workspaceId, 1),
+      ),
+    ).pipe(Effect.provideService(CoreStore, store), Effect.provideService(IdGenerator, ids));
+  });
+
+const makeGetExport = (store: CoreStoreShape, repo: ExportRepository): ReportsImpl["getExport"] =>
+  Effect.fn("getExport")(function* (caller: Caller, id) {
+    const { workspaceId } = yield* authorizeInWorkspace(caller, "report.export");
+    const value_1 = yield* orUnavailable(liveExport(store, repo, workspaceId, id));
+    return toExportJobView(value_1);
+  });
+
+const makeExportFile = (
+  store: CoreStoreShape,
+  repo: ExportRepository,
+  blobs: Context.Service.Shape<typeof BlobStorage>,
+): ReportsImpl["exportFile"] =>
+  Effect.fn("exportFile")(function* (caller: Caller, id) {
+    const { workspaceId } = yield* authorizeInWorkspace(caller, "report.export");
+    const row = yield* orUnavailable(liveExport(store, repo, workspaceId, id));
+    if (row.status !== "ready") {
+      return yield* Conflict.make({ reason: "illegal_transition", detail: "export.not_ready" });
+    }
+    const bytes = yield* orUnavailable(
+      blobs
+        .get(exportBlobKey(workspaceId, id))
+        .pipe(Effect.catchTag("BlobMissing", () => Effect.fail(notFoundExport(id)))),
+    );
+    return {
+      filename: `kvitbit-export-${EffectString.slice(0, 10)(row.createdAt)}.zip`,
+      contentType: "application/zip",
+      bytes,
+    };
+  });
+
+const insertRunningExport = (store: CoreStoreShape, repo: ExportRepository, row: ExportRow) =>
+  store.transaction(repo.insert(row)).pipe(
+    Effect.asSome,
+    Effect.catchTag("UniqueViolation", (e) =>
+      e.constraint === ONE_RUNNING_EXPORT
+        ? Effect.succeed(Option.none<ExportRow>())
+        : Effect.die(e),
+    ),
+  );
+
+const startExportAttempt = Effect.fnUntraced(function* (
+  store: CoreStoreShape,
+  repo: ExportRepository,
+  workflow: ExportRunner,
+  caller: Caller,
+  workspaceId: WorkspaceId,
+  round: number,
+): Effect.fn.Return<ExportJobView, StoreUnavailable, CoreStore | IdGenerator> {
+  const running = yield* repo.findRunning(workspaceId);
+  if (Option.isSome(running)) return toExportJobView(running.value);
+  const id = yield* newId(ExportIdSchema.make);
+  const createdAt = yield* Effect.map(DateTime.now, DateTime.formatIso);
+  const row: ExportRow = {
+    id,
+    workspaceId,
+    revision: 1,
+    status: "running",
+    createdAt,
+    readyAt: null,
+    expiresAt: null,
+    sizeBytes: null,
+  };
+  // A savepoint keeps the outer transaction usable after a one-running index clash.
+  const inserted = yield* insertRunningExport(store, repo, row);
+  if (Option.isNone(inserted)) {
+    const winner = yield* repo.findRunning(workspaceId);
+    if (Option.isSome(winner)) return toExportJobView(winner.value);
+    // The winner already finished. Retry with a new row, up to three attempts.
+    if (round >= 3) {
+      return yield* StoreUnavailable.make({ cause: "export start contention" });
+    }
+    return yield* startExportAttempt(store, repo, workflow, caller, workspaceId, round + 1);
+  }
+  yield* appendAudit(caller, {
+    workspaceId,
+    subject: { entity: "Export", id },
+    action: "report.export",
+    revision: inserted.value.revision,
+  });
+  yield* store.afterCommit(workflow.start({ workspaceId, exportId: id }));
+  return toExportJobView(inserted.value);
+});
+
 export const makeReports = Effect.gen(function* () {
   const store = yield* CoreStore;
   const source = yield* ReportsSource;
@@ -163,234 +427,15 @@ export const makeReports = Effect.gen(function* () {
   const renderer = yield* ReportPdfRenderer;
   const ids = yield* IdGenerator;
 
-  const today = Effect.map(Clock.currentTimeMillis, pragueDate);
-
-  const build = (
-    workspaceId: WorkspaceId,
-    q: Effect.Success<ReturnType<typeof validateQuery>>,
-  ): Effect.Effect<ReportViewData, Unavailable> =>
-    orUnavailable(
-      store.transaction(
-        Effect.gen(function* () {
-          const { period } = q;
-          switch (q.report) {
-            case "revenue": {
-              const docs = yield* source.documents(workspaceId, { ...period, field: "issuedOn" });
-              return Compute.revenue(
-                docs,
-                period,
-                q.groupBy === "contact" || q.groupBy === "currency" ? q.groupBy : "month",
-              );
-            }
-            case "expenses": {
-              const rows = yield* source.expenses(workspaceId, { ...period, field: "issuedOn" });
-              const incomplete = yield* source.incompleteExpenses(workspaceId);
-              return Compute.expenses(rows, period, q.groupBy ?? "month", incomplete);
-            }
-            case "profit": {
-              const docs = yield* source.documents(workspaceId, { ...period, field: "issuedOn" });
-              const rows = yield* source.expenses(workspaceId, { ...period, field: "issuedOn" });
-              const regimes = yield* source.taxRegimes(workspaceId);
-              return Compute.profit(docs, rows, regimes, period);
-            }
-            case "cashflow": {
-              const value_1 = yield* source.payments(workspaceId, period);
-              return Compute.cashflow(value_1, period);
-            }
-            case "receivables": {
-              const value_1 = yield* source.openReceivables(workspaceId);
-              const today_1 = yield* today;
-              return Compute.receivables(value_1, period, today_1);
-            }
-            case "vat_summary": {
-              const docs = yield* source.documents(workspaceId, { ...period, field: "taxPoint" });
-              const rows = yield* source.expenses(workspaceId, { ...period, field: "taxPoint" });
-              const regimes = yield* source.taxRegimes(workspaceId);
-              return Compute.vatSummary(docs, rows, regimes, period);
-            }
-          }
-        }),
-      ),
-    );
-
-  /** A live export row of this Workspace; expired ones are gone (NotFound), as after Housekeeping. */
-  const liveExport = Effect.fn("liveExport")(function* (workspaceId: WorkspaceId, id: ExportId) {
-    const row = yield* store.transaction(repo.get(workspaceId, id));
-    const currentTimeMillis_1 = yield* Clock.currentTimeMillis;
-    const now = DateTime.formatIso(DateTime.makeUnsafe(currentTimeMillis_1));
-    if (row.expiresAt !== null && row.expiresAt <= now) return yield* notFoundExport(id);
-    return row;
-  });
-
-  const impl: ReportsImpl = {
-    run: Effect.fn("run")(function* (caller: Caller, q) {
-      const { workspaceId } = yield* authorizeInWorkspace(caller, "report.run");
-      const value_1 = yield* validateQuery(q);
-      return yield* build(workspaceId, value_1);
-    }),
-
-    export: Effect.fn("export")(function* (caller: Caller, q, format) {
-      const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
-        caller,
-        "report.export",
-      );
-      const query = yield* validateQuery(q);
-      const view = yield* build(workspaceId, query);
-      const base = `${query.report}_${query.period.from}_${query.period.to}`;
-      const locale = localeOf(workspaceCaller);
-      if (format === "csv") {
-        return {
-          filename: `${base}.csv`,
-          contentType: CSV_CONTENT_TYPE,
-          bytes: csvStream(reportTable(view), locale),
-        };
-      }
-      const bytes = yield* renderer.render({ workspaceId, locale, view });
-      return {
-        filename: `${base}.pdf`,
-        contentType: "application/pdf",
-        bytes: Stream.succeed(bytes),
-      };
-    }),
-
-    dashboard: Effect.fn("dashboard")(function* (caller: Caller, period) {
-      const { workspaceId } = yield* authorizeInWorkspace(caller, "report.run");
-      const valid = yield* validatePeriod(period);
-      const day = yield* today;
-      const window = Compute.twelveMonthsEnding(valid.to);
-      if (window === null) return yield* malformed(["period", "to"], "too_early");
-      return yield* orUnavailable(
-        store.transaction(
-          Effect.gen(function* () {
-            return Compute.dashboard({
-              period: valid,
-              today: day,
-              issued: yield* source.documents(workspaceId, { ...valid, field: "issuedOn" }),
-              open: yield* source.openReceivables(workspaceId),
-              expenses: yield* source.expenses(workspaceId, { ...valid, field: "issuedOn" }),
-              regimes: yield* source.taxRegimes(workspaceId),
-              incompleteExpenses: yield* source.incompleteExpenses(workspaceId),
-              payments: yield* source.payments(workspaceId, { from: window.from, to: valid.to }),
-              months: window.months,
-            });
-          }),
-        ),
-      );
-    }),
-
-    fxRate: Effect.fn("fxRate")(function* (caller: Caller, q) {
-      yield* authorizeInWorkspace(caller, "report.run");
-      if (!isIsoDate(q.on)) return yield* malformed(["on"], "date_invalid");
-      const fixing = yield* orUnavailable(fx.fixing(q.on));
-      const rate = yield* Effect.fromResult(Fx.fromFixing(fixing, q.currency));
-      return {
-        currency: q.currency,
-        rate: rate.rate,
-        quantity: rate.quantity,
-        fixingDate: fixing.fixingDate,
-        source: "cnb" as const,
-      };
-    }),
-
-    startExport: Effect.fn("startExport")(function* (caller: Caller, opts) {
-      const { caller: workspaceCaller, workspaceId } = yield* authorizeInWorkspace(
-        caller,
-        "report.export",
-      );
-      // R5: report.export is a read action, but starting a job writes; the DataExport job
-      // itself only reads, so it can never start (or restart) an export.
-      if (workspaceCaller._tag === "System" && workspaceCaller.job._tag === "DataExport") {
-        return yield* ForbiddenError.make({ action: "report.export" });
-      }
-      const attempt = (
-        round: number,
-      ): Effect.Effect<ExportJobView, StoreUnavailable, CoreStore | IdGenerator> =>
-        Effect.gen(function* () {
-          const running = yield* repo.findRunning(workspaceId);
-          if (Option.isSome(running)) return toExportJobView(running.value);
-          const id = yield* newId(ExportIdSchema.make);
-          const createdAt = yield* Effect.map(DateTime.now, DateTime.formatIso);
-          const row: ExportRow = {
-            id,
-            workspaceId,
-            revision: 1,
-            status: "running",
-            createdAt,
-            readyAt: null,
-            expiresAt: null,
-            sizeBytes: null,
-          };
-          // A savepoint, so a concurrent start's clash on the one-running index leaves the
-          // outer transaction usable and the caller gets the job that won. Any other unique
-          // violation is a bug.
-          const inserted = yield* store.transaction(repo.insert(row)).pipe(
-            Effect.asSome,
-            Effect.catchTag("UniqueViolation", (e) =>
-              e.constraint === ONE_RUNNING_EXPORT
-                ? Effect.succeed(Option.none<ExportRow>())
-                : Effect.die(e),
-            ),
-          );
-          if (Option.isNone(inserted)) {
-            const winner = yield* repo.findRunning(workspaceId);
-            if (Option.isSome(winner)) return toExportJobView(winner.value);
-            // The winner already finished: start afresh (bounded; each round needs a new race).
-            if (round >= 3) {
-              // Contention that outlives every retry: a retryable database failure
-              // (Unavailable{database}), never a defect.
-              return yield* StoreUnavailable.make({ cause: "export start contention" });
-            }
-            return yield* attempt(round + 1);
-          }
-          yield* appendAudit(workspaceCaller, {
-            workspaceId,
-            subject: { entity: "Export", id },
-            action: "report.export",
-            revision: inserted.value.revision,
-          });
-          yield* store.afterCommit(workflow.start({ workspaceId, exportId: id }));
-          return toExportJobView(inserted.value);
-        });
-      const body = attempt(1);
-      return yield* orUnavailable(
-        withIdempotency(
-          {
-            scope: { _tag: "Workspace", workspaceId },
-            key: opts?.requestKey,
-            method: "Reports.startExport",
-            payload: { schema: StartExportPayload, value: {} },
-            result: ExportJobViewSchema,
-          },
-          body,
-        ),
-      ).pipe(Effect.provideService(CoreStore, store), Effect.provideService(IdGenerator, ids));
-    }),
-
-    getExport: Effect.fn("getExport")(function* (caller: Caller, id) {
-      const { workspaceId } = yield* authorizeInWorkspace(caller, "report.export");
-      const value_1 = yield* orUnavailable(liveExport(workspaceId, id));
-      return toExportJobView(value_1);
-    }),
-
-    exportFile: Effect.fn("exportFile")(function* (caller: Caller, id) {
-      const { workspaceId } = yield* authorizeInWorkspace(caller, "report.export");
-      const row = yield* orUnavailable(liveExport(workspaceId, id));
-      if (row.status !== "ready") {
-        return yield* Conflict.make({ reason: "illegal_transition", detail: "export.not_ready" });
-      }
-      const bytes = yield* orUnavailable(
-        blobs
-          .get(exportBlobKey(workspaceId, id))
-          .pipe(Effect.catchTag("BlobMissing", () => Effect.fail(notFoundExport(id)))),
-      );
-      return {
-        filename: `kvitbit-export-${EffectString.slice(0, 10)(row.createdAt)}.zip`,
-        contentType: "application/zip",
-        bytes,
-      };
-    }),
+  return {
+    run: makeRun(store, source),
+    export: makeExport(store, source, renderer),
+    dashboard: makeDashboard(store, source),
+    fxRate: makeFxRate(fx),
+    startExport: makeStartExport(store, repo, workflow, ids),
+    getExport: makeGetExport(store, repo),
+    exportFile: makeExportFile(store, repo, blobs),
   };
-  return impl;
 });
 
 /**

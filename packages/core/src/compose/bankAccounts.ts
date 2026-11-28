@@ -13,7 +13,8 @@
  *
  * Requires DocumentsRepo | RecurringRepo | WorkspacesRepo.
  */
-import type { BankAccountId, WorkspaceId } from "@kvitbit/domain/contract";
+import type { BankAccountId, TemplateId, WorkspaceId } from "@kvitbit/domain/contract";
+import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -44,6 +45,58 @@ const locked = <A, E extends { readonly _tag: string }, R>(effect: Effect.Effect
     (error) => Effect.die(error),
   );
 
+/** The draft with `to` in place of `from`, the issuer snapshot taken from `to` as of now. */
+const moved = (
+  row: DocumentRecord,
+  from: BankAccountId,
+  snapshot: NonNullable<DocumentRecord["issuer"]["bankAccount"]>,
+  at: string,
+): DocumentRecord => ({
+  ...row,
+  given: row.given.bankAccount === from ? { ...row.given, bankAccount: snapshot.id } : row.given,
+  issuer:
+    row.issuer.bankAccount?.id === from ? { ...row.issuer, bankAccount: snapshot } : row.issuer,
+  updatedAt: at,
+});
+
+const reassignDrafts = Effect.fnUntraced(function* (
+  documents: Context.Service.Shape<typeof DocumentsRepo>,
+  workspaceId: WorkspaceId,
+  drafts: ReadonlyArray<Pick<DocumentRecord, "id">>,
+  from: BankAccountId,
+  snapshot: NonNullable<DocumentRecord["issuer"]["bankAccount"]>,
+  at: string,
+) {
+  for (const draft of drafts) {
+    const row = yield* relock(documents.lock(workspaceId, draft.id));
+    // A draft may be discarded, issued, or moved off the account before its lock.
+    if (row === null || row.status !== "draft") continue;
+    if (row.given.bankAccount !== from && row.issuer.bankAccount?.id !== from) continue;
+    yield* locked(documents.update(moved(row, from, snapshot, at), row.revision));
+  }
+});
+
+const reassignTemplates = Effect.fnUntraced(function* (
+  recurring: Context.Service.Shape<typeof RecurringRepo>,
+  workspaceId: WorkspaceId,
+  templates: ReadonlyArray<{ readonly id: TemplateId }>,
+  from: BankAccountId,
+  to: BankAccountId,
+  at: string,
+) {
+  for (const template of templates) {
+    const row = yield* relock(recurring.lockTemplateState(workspaceId, template.id));
+    // A template may be gone, archived, or moved off the account before its lock.
+    if (row === null || row.archivedAt !== null || row.input.bankAccount !== from) continue;
+    yield* locked(
+      recurring.updateTemplate(
+        { ...row, input: { ...row.input, bankAccount: to }, updatedAt: at },
+        row.revision,
+      ),
+    );
+  }
+});
+
 export const BankAccountReferencesLive: Layer.Layer<
   BankAccountReferences,
   never,
@@ -63,21 +116,6 @@ export const BankAccountReferencesLive: Layer.Layer<
         ],
         { concurrency: 1 },
       );
-
-    /** The draft with `to` in place of `from`, the issuer snapshot taken from `to` as of now. */
-    const moved = (
-      row: DocumentRecord,
-      from: BankAccountId,
-      snapshot: NonNullable<DocumentRecord["issuer"]["bankAccount"]>,
-      at: string,
-    ): DocumentRecord => ({
-      ...row,
-      given:
-        row.given.bankAccount === from ? { ...row.given, bankAccount: snapshot.id } : row.given,
-      issuer:
-        row.issuer.bankAccount?.id === from ? { ...row.issuer, bankAccount: snapshot } : row.issuer,
-      updatedAt: at,
-    });
 
     return BankAccountReferences.of({
       count: Effect.fn("BankAccountReferences.count")((workspaceId, id) =>
@@ -102,25 +140,8 @@ export const BankAccountReferencesLive: Layer.Layer<
           iban: account.iban,
           bic: account.bic,
         };
-        for (const draft of drafts) {
-          const row = yield* relock(documents.lock(workspaceId, draft.id));
-          // Discarded, issued or moved off the account between the read and the lock: an
-          // issued document keeps its snapshot (D10), the others have nothing to move.
-          if (row === null || row.status !== "draft") continue;
-          if (row.given.bankAccount !== from && row.issuer.bankAccount?.id !== from) continue;
-          yield* locked(documents.update(moved(row, from, snapshot, at), row.revision));
-        }
-        for (const template of templates) {
-          const row = yield* relock(recurring.lockTemplateState(workspaceId, template.id));
-          // Gone, archived or moved off the account between the read and the lock.
-          if (row === null || row.archivedAt !== null || row.input.bankAccount !== from) continue;
-          yield* locked(
-            recurring.updateTemplate(
-              { ...row, input: { ...row.input, bankAccount: to }, updatedAt: at },
-              row.revision,
-            ),
-          );
-        }
+        yield* reassignDrafts(documents, workspaceId, drafts, from, snapshot, at);
+        yield* reassignTemplates(recurring, workspaceId, templates, from, to, at);
       }),
     });
   }),
