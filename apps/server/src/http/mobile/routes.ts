@@ -38,7 +38,6 @@ import {
   parseAssetMeta,
   parsePublication,
   publicationPrefix,
-  type ReadPublication,
   releaseApkKey,
   releasePrefix,
 } from "./layout";
@@ -60,6 +59,37 @@ const releaseInfoKeyPattern = /^mobile\/releases\/[^/]+\/release\.json$/;
 
 const decodeReleaseInfo = Schema.decodeEffect(Schema.fromJsonString(ReleaseInfo));
 
+const manifestStorageUnavailable = () =>
+  HttpServerResponse.text("Mobile update storage is unavailable", {
+    status: 503,
+    headers: noStoreHeaders,
+  });
+
+const loadManifestPublication = Effect.fnUntraced(function* (
+  storage: MobileStorageShape,
+  prefix: string,
+) {
+  const keys = yield* storage.list(prefix).pipe(Effect.mapError(manifestStorageUnavailable));
+  const latestKey = latestPublicationKey(keys);
+  if (latestKey === undefined) return;
+
+  // An object removed between list and get means there is no update.
+  const json = yield* storage.getText(latestKey).pipe(
+    Effect.catchTag("MobileStorageNotFound", () => Effect.undefined),
+    Effect.mapError(manifestStorageUnavailable),
+  );
+  if (json === undefined) return;
+
+  return yield* parsePublication(json).pipe(
+    Effect.mapError(() =>
+      HttpServerResponse.text("Stored mobile update manifest is malformed", {
+        status: 500,
+        headers: noStoreHeaders,
+      }),
+    ),
+  );
+});
+
 const handleManifest = (config: MobileConfigShape, storage: MobileStorageShape) =>
   Effect.fnUntraced(function* (request: HttpServerRequest.HttpServerRequest) {
     const parsed = readManifestRequest({
@@ -79,45 +109,15 @@ const handleManifest = (config: MobileConfigShape, storage: MobileStorageShape) 
       runtimeVersion: parsed.runtimeVersion,
     });
 
-    const keysResult = yield* Effect.result(storage.list(prefix));
-    if (keysResult._tag === "Failure") {
-      return HttpServerResponse.text("Mobile update storage is unavailable", {
-        status: 503,
-        headers: noStoreHeaders,
-      });
-    }
-
-    const latestKey = latestPublicationKey(keysResult.success);
-    let latest: ReadPublication | undefined;
-    if (latestKey !== undefined) {
-      const jsonResult = yield* Effect.result(storage.getText(latestKey));
-      if (jsonResult._tag === "Failure") {
-        if (jsonResult.failure._tag === "MobileStorageUnavailable") {
-          return HttpServerResponse.text("Mobile update storage is unavailable", {
-            status: 503,
-            headers: noStoreHeaders,
-          });
-        }
-        // Race where object disappeared between list and get: treat as no update.
-        latest = undefined;
-      } else {
-        const publication = yield* Effect.result(parsePublication(jsonResult.success));
-        if (publication._tag === "Failure") {
-          return HttpServerResponse.text("Stored mobile update manifest is malformed", {
-            status: 500,
-            headers: noStoreHeaders,
-          });
-        }
-        latest = publication.success;
-      }
-    }
+    const latest = yield* Effect.result(loadManifestPublication(storage, prefix));
+    if (latest._tag === "Failure") return latest.failure;
 
     const signingKeyPem = Option.getOrUndefined(
       Option.map(config.signingKeyPem, (redacted) => Redacted.value(redacted)),
     );
     const built = yield* buildManifestResponse({
       request: parsed,
-      latest,
+      latest: latest.success,
       origin: config.appOrigin,
       signingKeyPem,
     });

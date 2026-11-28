@@ -53,6 +53,79 @@ const toConnectedAppView = (row: ConnectedAppRow): ConnectedAppView => {
   };
 };
 
+const revokeConnectedAppHandler = (sql: SqlClient.SqlClient, workspaces: Workspaces["Service"]) =>
+  HttpApiBuilder.handler(
+    Api,
+    "connectedApps",
+    "revokeConnectedApp",
+    Effect.fnUntraced(function* ({ params }) {
+      const caller = yield* requireMemberCaller;
+      if (!(can(caller, "grant.revoke.own") || can(caller, "grant.revoke.all"))) {
+        return yield* Forbidden.make({ action: "grant.revoke.own" });
+      }
+
+      yield* dbUnavailable(
+        sql.withTransaction(
+          Effect.gen(function* () {
+            const found = yield* sql<{
+              readonly id: string;
+              readonly client_id: string;
+              readonly user_id: string | null;
+              readonly client_name: string | null;
+            }>`
+                  select
+                    c.id,
+                    c.client_id,
+                    c.user_id,
+                    cl.name as client_name
+                  from auth.oauth_consent c
+                  left join auth.oauth_client cl on cl.client_id = c.client_id
+                  where c.id = ${params.grantId}
+                    and c.workspace_id = ${caller.workspaceId}
+                  for update of c
+                `;
+            const row = found[0];
+            if (row === undefined) {
+              return yield* NotFound.make({ entity: "McpGrant", id: params.grantId });
+            }
+
+            const isOwn = row.user_id === caller.userId;
+            const requiredAction = isOwn ? "grant.revoke.own" : "grant.revoke.all";
+            if (!can(caller, requiredAction)) {
+              return yield* Forbidden.make({ action: requiredAction });
+            }
+
+            yield* sql`
+                  delete from auth.oauth_access_token
+                  where consent_id = ${row.id}
+                `;
+            yield* sql`
+                  delete from auth.oauth_refresh_token
+                  where consent_id = ${row.id}
+                `;
+            yield* sql`
+                  delete from auth.oauth_consent
+                  where id = ${row.id}
+                    and workspace_id = ${caller.workspaceId}
+                `;
+
+            yield* workspaces.recordAccessEvent(caller, {
+              action: "grant.revoke",
+              subject: {
+                entity: "McpGrant",
+                id: row.id,
+                name: row.client_name ?? row.client_id,
+              },
+              ...compact({
+                onBehalfOf: isOwn || row.user_id === null ? undefined : UserId.make(row.user_id),
+              }),
+            });
+          }),
+        ),
+      );
+    }),
+  );
+
 export const ConnectedAppsGroupLive = HttpApiBuilder.group(
   Api,
   "connectedApps",
@@ -118,75 +191,6 @@ export const ConnectedAppsGroupLive = HttpApiBuilder.group(
           return Arr.map(rows, toConnectedAppView);
         }),
       )
-      .handle(
-        "revokeConnectedApp",
-        Effect.fnUntraced(function* ({ params }) {
-          const caller = yield* requireMemberCaller;
-          if (!(can(caller, "grant.revoke.own") || can(caller, "grant.revoke.all"))) {
-            return yield* Forbidden.make({ action: "grant.revoke.own" });
-          }
-
-          yield* dbUnavailable(
-            sql.withTransaction(
-              Effect.gen(function* () {
-                const found = yield* sql<{
-                  readonly id: string;
-                  readonly client_id: string;
-                  readonly user_id: string | null;
-                  readonly client_name: string | null;
-                }>`
-                  select
-                    c.id,
-                    c.client_id,
-                    c.user_id,
-                    cl.name as client_name
-                  from auth.oauth_consent c
-                  left join auth.oauth_client cl on cl.client_id = c.client_id
-                  where c.id = ${params.grantId}
-                    and c.workspace_id = ${caller.workspaceId}
-                  for update of c
-                `;
-                const row = found[0];
-                if (row === undefined) {
-                  return yield* NotFound.make({ entity: "McpGrant", id: params.grantId });
-                }
-
-                const isOwn = row.user_id === caller.userId;
-                const requiredAction = isOwn ? "grant.revoke.own" : "grant.revoke.all";
-                if (!can(caller, requiredAction)) {
-                  return yield* Forbidden.make({ action: requiredAction });
-                }
-
-                yield* sql`
-                  delete from auth.oauth_access_token
-                  where consent_id = ${row.id}
-                `;
-                yield* sql`
-                  delete from auth.oauth_refresh_token
-                  where consent_id = ${row.id}
-                `;
-                yield* sql`
-                  delete from auth.oauth_consent
-                  where id = ${row.id}
-                    and workspace_id = ${caller.workspaceId}
-                `;
-
-                yield* workspaces.recordAccessEvent(caller, {
-                  action: "grant.revoke",
-                  subject: {
-                    entity: "McpGrant",
-                    id: row.id,
-                    name: row.client_name ?? row.client_id,
-                  },
-                  ...compact({
-                    onBehalfOf:
-                      isOwn || row.user_id === null ? undefined : UserId.make(row.user_id),
-                  }),
-                });
-              }),
-            ),
-          );
-        }),
-      );
+      .handle("revokeConnectedApp", revokeConnectedAppHandler(sql, workspaces));
   }),
 );

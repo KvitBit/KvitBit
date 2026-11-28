@@ -50,6 +50,73 @@ const isAllowedOrigin = (
   return hostHeader !== undefined && Str.toLowerCase(parsed.host) === Str.toLowerCase(hostHeader);
 };
 
+const upstreamRequest = (
+  host: string,
+  incomingUrl: URL,
+  subpath: string,
+  request: HttpServerRequest.HttpServerRequest,
+  ip: string,
+) => {
+  const upstreamBase = Str.replace(upstreamBasePattern, "")(host);
+  const upstreamUrl = new URL(`${upstreamBase}${subpath}`);
+  for (const key of ALLOWED_QUERY_PARAMS) {
+    const value = incomingUrl.searchParams.get(key);
+    if (value !== null) upstreamUrl.searchParams.set(key, value);
+  }
+
+  const headers = new Headers();
+  for (const name of FORWARDED_REQUEST_HEADERS) {
+    const value = request.headers[name];
+    if (value !== undefined) headers.set(name, value);
+  }
+  if (ip !== "unknown") {
+    headers.set("x-forwarded-for", ip);
+  }
+  return { upstreamUrl, headers };
+};
+
+const relayUpstream = Effect.fnUntraced(function* (
+  fetch: typeof globalThis.fetch,
+  upstreamUrl: URL,
+  headers: Headers,
+  body: ArrayBuffer,
+) {
+  const upstream = yield* Effect.tryPromise({
+    try: () =>
+      fetch(upstreamUrl.toString(), {
+        method: "POST",
+        headers,
+        body: new Uint8Array(body),
+        redirect: "manual",
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      }),
+    catch: () => "PostHogRequestFailed" as const,
+  }).pipe(Effect.orElseSucceed(() => null));
+  if (upstream === null || (upstream.status >= 300 && upstream.status < 400)) {
+    return badGateway;
+  }
+
+  const responseBytes = yield* Effect.tryPromise({
+    try: () => upstream.arrayBuffer(),
+    catch: () => "PostHogResponseBodyFailed" as const,
+  }).pipe(
+    Effect.map((bytes) => new Uint8Array(bytes)),
+    Effect.orElseSucceed(() => null),
+  );
+  if (responseBytes === null) return badGateway;
+
+  const contentType = upstream.headers.get("content-type");
+  const contentTypeFields = contentType === null ? {} : { "content-type": contentType };
+  return HttpServerResponse.uint8Array(responseBytes, {
+    status: upstream.status,
+    headers: {
+      ...contentTypeFields,
+      "cache-control": "no-store",
+      "x-content-type-options": "nosniff",
+    },
+  });
+});
+
 export const AnalyticsProxyRoutesLive = HttpRouter.use(
   Effect.fn("AnalyticsProxy.register")(function* (router) {
     const config = yield* HttpConfig;
@@ -105,56 +172,14 @@ export const AnalyticsProxyRoutesLive = HttpRouter.use(
             : malformed;
         }
 
-        const upstreamBase = Str.replace(upstreamBasePattern, "")(config.posthog.host);
-        const upstreamUrl = new URL(`${upstreamBase}${subpath}`);
-        for (const key of ALLOWED_QUERY_PARAMS) {
-          const value = incomingUrl.searchParams.get(key);
-          if (value !== null) upstreamUrl.searchParams.set(key, value);
-        }
-
-        const headers = new Headers();
-        for (const name of FORWARDED_REQUEST_HEADERS) {
-          const value = request.headers[name];
-          if (value !== undefined) headers.set(name, value);
-        }
-        if (ip !== "unknown") {
-          headers.set("x-forwarded-for", ip);
-        }
-
-        const upstream = yield* Effect.tryPromise({
-          try: () =>
-            fetch(upstreamUrl.toString(), {
-              method: "POST",
-              headers,
-              body: new Uint8Array(bodyResult.success),
-              redirect: "manual",
-              signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
-            }),
-          catch: () => "PostHogRequestFailed" as const,
-        }).pipe(Effect.orElseSucceed(() => null));
-        if (upstream === null || (upstream.status >= 300 && upstream.status < 400)) {
-          return badGateway;
-        }
-
-        const responseBytes = yield* Effect.tryPromise({
-          try: () => upstream.arrayBuffer(),
-          catch: () => "PostHogResponseBodyFailed" as const,
-        }).pipe(
-          Effect.map((bytes) => new Uint8Array(bytes)),
-          Effect.orElseSucceed(() => null),
+        const { upstreamUrl, headers } = upstreamRequest(
+          config.posthog.host,
+          incomingUrl,
+          subpath,
+          request,
+          ip,
         );
-        if (responseBytes === null) return badGateway;
-
-        const contentType = upstream.headers.get("content-type");
-        const contentTypeFields = contentType === null ? {} : { "content-type": contentType };
-        return HttpServerResponse.uint8Array(responseBytes, {
-          status: upstream.status,
-          headers: {
-            ...contentTypeFields,
-            "cache-control": "no-store",
-            "x-content-type-options": "nosniff",
-          },
-        });
+        return yield* relayUpstream(fetch, upstreamUrl, headers, bodyResult.success);
       }),
     );
   }),

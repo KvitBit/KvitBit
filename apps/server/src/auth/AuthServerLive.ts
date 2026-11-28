@@ -18,7 +18,7 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import { HttpConfig } from "../http/config";
 import { acceptLanguageLocale } from "../http/edge/request";
-import { Analytics } from "../runtime/analytics";
+import { Analytics, type SignUpMethod } from "../runtime/analytics";
 import { AuthServer } from "./AuthServer";
 import { makeAuthEffectRunner, makeDrizzleOverSqlClient } from "./drizzleBridge";
 import { makeAuthWithInvitationSignUp, SIGN_UP_PATH } from "./invitationSignUp";
@@ -34,6 +34,123 @@ export interface AuthServerOverrides {
 
 const requestLocale = (request?: Request): Locale =>
   acceptLanguageLocale(request?.headers.get("accept-language") ?? undefined) ?? "cs";
+
+type AuthEffectRunner = Effect.Success<typeof makeAuthEffectRunner>;
+
+const makeAuthEmailCallbacks = (
+  emailSender: EmailSender["Service"],
+  rpID: string,
+  runAuthEffect: AuthEffectRunner,
+) => {
+  const sendTemplate = Effect.fn("sendAuthTemplate")(function* (
+    to: string,
+    template: EmailTemplate,
+    request?: Request,
+  ) {
+    const rendered = renderEmail(template, requestLocale(request));
+    yield* emailSender.send(
+      {
+        to: [to],
+        replyTo: `noreply@${rpID}`,
+        subject: rendered.subject,
+        html: rendered.html,
+        text: rendered.text,
+        attachments: [],
+        tags: { template: template.id },
+      },
+      { idempotencyKey: `auth:${template.id}:${generateId()}` },
+    );
+  });
+
+  return {
+    sendVerificationEmail: ({ user, url }, request) =>
+      runAuthEffect(
+        sendTemplate(
+          user.email,
+          {
+            id: "E01",
+            variant: "verify",
+            url,
+            validForMinutes: DEFAULT_LINK_VALID_MINUTES,
+          },
+          request,
+        ),
+      ),
+    sendResetPassword: ({ user, url }, request) =>
+      runAuthEffect(
+        sendTemplate(
+          user.email,
+          {
+            id: "E03",
+            email: user.email,
+            url,
+            validForMinutes: DEFAULT_LINK_VALID_MINUTES,
+          },
+          request,
+        ),
+      ),
+    sendMagicLink: ({ email, url }, request) =>
+      runAuthEffect(
+        sendTemplate(
+          email,
+          {
+            id: "E02",
+            email,
+            url,
+            validForMinutes: 15,
+          },
+          request,
+        ),
+      ),
+    sendChangeEmailConfirmation: ({ user, newEmail, url }, request) =>
+      runAuthEffect(
+        sendTemplate(
+          newEmail,
+          {
+            id: "E07",
+            variant: "confirm_new",
+            oldEmail: user.email,
+            newEmail,
+            url,
+            validForMinutes: DEFAULT_LINK_VALID_MINUTES,
+          },
+          request,
+        ),
+      ),
+  } satisfies Pick<
+    AuthConfig,
+    "sendVerificationEmail" | "sendResetPassword" | "sendMagicLink" | "sendChangeEmailConfirmation"
+  >;
+};
+
+const makeSignupObserver = (analytics: Analytics["Service"], runAuthEffect: AuthEffectRunner) => {
+  const createdSignups = new WeakMap<Request, string>();
+  const databaseHooks = {
+    user: {
+      create: {
+        after: (user, ctx) =>
+          runAuthEffect(
+            Effect.sync(() => {
+              if (ctx?.path === SIGN_UP_PATH && ctx.request !== undefined) {
+                createdSignups.set(ctx.request, user.id);
+              }
+            }),
+          ),
+      },
+    },
+  } satisfies NonNullable<BetterAuthOptions["databaseHooks"]>;
+  return {
+    databaseHooks,
+    capture: (request: Request, method: SignUpMethod) =>
+      Effect.suspend(() => {
+        const userId = createdSignups.get(request);
+        createdSignups.delete(request);
+        return userId === undefined
+          ? Effect.void
+          : analytics.capture({ event: "user_signed_up", userId, method });
+      }),
+  };
+};
 
 /** Builds an `AuthServer` layer with optional overrides (e.g. test CIMD fetch transport). */
 export const makeAuthServerLayer = (overrides: AuthServerOverrides = {}) =>
@@ -52,26 +169,6 @@ export const makeAuthServerLayer = (overrides: AuthServerOverrides = {}) =>
 
       const db = makeDrizzleOverSqlClient(sql);
       const rpID = new URL(config.appOrigin).hostname;
-
-      const sendTemplate = Effect.fn("sendAuthTemplate")(function* (
-        to: string,
-        template: EmailTemplate,
-        request?: Request,
-      ) {
-        const rendered = renderEmail(template, requestLocale(request));
-        yield* emailSender.send(
-          {
-            to: [to],
-            replyTo: `noreply@${rpID}`,
-            subject: rendered.subject,
-            html: rendered.html,
-            text: rendered.text,
-            attachments: [],
-            tags: { template: template.id },
-          },
-          { idempotencyKey: `auth:${template.id}:${generateId()}` },
-        );
-      });
 
       const checkAccountDeletion = Effect.fn("checkAccountDeletion")(function* (
         deleted: Parameters<NonNullable<AuthConfig["beforeDeleteUser"]>>[0],
@@ -112,96 +209,21 @@ export const makeAuthServerLayer = (overrides: AuthServerOverrides = {}) =>
         ...(overrides.beforeHooks === undefined
           ? undefined
           : { beforeHooks: overrides.beforeHooks }),
-        sendVerificationEmail: ({ user, url }, request) =>
-          runAuthEffect(
-            sendTemplate(
-              user.email,
-              {
-                id: "E01",
-                variant: "verify",
-                url,
-                validForMinutes: DEFAULT_LINK_VALID_MINUTES,
-              },
-              request,
-            ),
-          ),
-        sendResetPassword: ({ user, url }, request) =>
-          runAuthEffect(
-            sendTemplate(
-              user.email,
-              {
-                id: "E03",
-                email: user.email,
-                url,
-                validForMinutes: DEFAULT_LINK_VALID_MINUTES,
-              },
-              request,
-            ),
-          ),
-        sendMagicLink: ({ email, url }, request) =>
-          runAuthEffect(
-            sendTemplate(
-              email,
-              {
-                id: "E02",
-                email,
-                url,
-                validForMinutes: 15,
-              },
-              request,
-            ),
-          ),
-        sendChangeEmailConfirmation: ({ user, newEmail, url }, request) =>
-          runAuthEffect(
-            sendTemplate(
-              newEmail,
-              {
-                id: "E07",
-                variant: "confirm_new",
-                oldEmail: user.email,
-                newEmail,
-                url,
-                validForMinutes: DEFAULT_LINK_VALID_MINUTES,
-              },
-              request,
-            ),
-          ),
+        ...makeAuthEmailCallbacks(emailSender, rpID, runAuthEffect),
         beforeDeleteUser: (deleted, request) =>
           runAuthEffect(checkAccountDeletion(deleted, request)),
       };
 
-      const createdSignups = new WeakMap<Request, string>();
-      const databaseHooks = {
-        user: {
-          create: {
-            after: (user, ctx) =>
-              runAuthEffect(
-                Effect.sync(() => {
-                  if (ctx?.path === SIGN_UP_PATH && ctx.request !== undefined) {
-                    createdSignups.set(ctx.request, user.id);
-                  }
-                }),
-              ),
-          },
-        },
-      } satisfies NonNullable<BetterAuthOptions["databaseHooks"]>;
-      const auth = yield* makeWorkspaceAuth(sql)(authConfig, databaseHooks).pipe(Effect.orDie);
+      const observer = makeSignupObserver(analytics, runAuthEffect);
+      const auth = yield* makeWorkspaceAuth(sql)(authConfig, observer.databaseHooks).pipe(
+        Effect.orDie,
+      );
       const withInvitations = yield* makeAuthWithInvitationSignUp(
         auth,
         authConfig,
         workspaces,
         clock,
-        {
-          databaseHooks,
-          capture: (request, method) =>
-            Effect.suspend(() => {
-              const userId = createdSignups.get(request);
-              createdSignups.delete(request);
-              return userId === undefined
-                ? Effect.void
-                : analytics.capture({ event: "user_signed_up", userId, method });
-            }),
-        },
+        observer,
       ).pipe(Effect.orDie);
       return AuthServer.of(withInvitations);
     }),

@@ -9,6 +9,33 @@ import { compact, requestOptions, setLocation, withRevision } from "../conventio
 import { jsonizeDocumentView } from "./documents/jsonize";
 import { jsonizeTemplate } from "./records/json";
 
+const createHandler = (templates: Templates["Service"]) =>
+  HttpApiBuilder.handler(Api, "templates", "create", ({ params, headers, payload }) =>
+    Effect.flatMap(RequestCaller, (caller) =>
+      templates.save(caller, payload, requestOptions(headers)).pipe(
+        Effect.map(jsonizeTemplate),
+        Effect.tap((view) => {
+          if (!Predicate.isString(view["id"])) return Effect.void;
+          return setLocation(
+            `${API_PREFIX}/workspaces/${params.workspaceId}/templates/${view["id"]}`,
+          );
+        }),
+      ),
+    ),
+  );
+
+const setScheduleHandler = (templates: Templates["Service"]) =>
+  HttpApiBuilder.handler(Api, "templates", "setSchedule", ({ params, headers, payload }) =>
+    Effect.flatMap(RequestCaller, (caller) =>
+      withRevision(headers["if-match"], (expectedRevision) =>
+        Effect.map(
+          templates.schedule(caller, params.templateId, payload, expectedRevision),
+          jsonizeTemplate,
+        ),
+      ),
+    ),
+  );
+
 export const TemplatesGroupLive = HttpApiBuilder.group(
   Api,
   "templates",
@@ -25,19 +52,7 @@ export const TemplatesGroupLive = HttpApiBuilder.group(
           Effect.map(templates.get(caller, params.templateId), jsonizeTemplate),
         ),
       )
-      .handle("create", ({ params, headers, payload }) =>
-        Effect.flatMap(RequestCaller, (caller) =>
-          templates.save(caller, payload, requestOptions(headers)).pipe(
-            Effect.map(jsonizeTemplate),
-            Effect.tap((view) => {
-              if (!Predicate.isString(view["id"])) return Effect.void;
-              return setLocation(
-                `${API_PREFIX}/workspaces/${params.workspaceId}/templates/${view["id"]}`,
-              );
-            }),
-          ),
-        ),
-      )
+      .handle("create", createHandler(templates))
       .handle("update", ({ params, headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
           withRevision(headers["if-match"], (expectedRevision) =>
@@ -51,16 +66,7 @@ export const TemplatesGroupLive = HttpApiBuilder.group(
       .handle("archive", ({ params }) =>
         Effect.flatMap(RequestCaller, (caller) => templates.archive(caller, params.templateId)),
       )
-      .handle("setSchedule", ({ params, headers, payload }) =>
-        Effect.flatMap(RequestCaller, (caller) =>
-          withRevision(headers["if-match"], (expectedRevision) =>
-            Effect.map(
-              templates.schedule(caller, params.templateId, payload, expectedRevision),
-              jsonizeTemplate,
-            ),
-          ),
-        ),
-      )
+      .handle("setSchedule", setScheduleHandler(templates))
       .handle("removeSchedule", ({ params, headers }) =>
         Effect.flatMap(RequestCaller, (caller) =>
           withRevision(headers["if-match"], (expectedRevision) =>
