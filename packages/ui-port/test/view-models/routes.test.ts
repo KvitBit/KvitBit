@@ -25,6 +25,7 @@ const ID2 = "0193a1b2-c3d4-7e5f-8a6b-1c2d3e4f5a6c";
 /** One or more samples per Route tag, exercising every optional parameter. */
 const SAMPLES: ReadonlyArray<Route> = [
   { _tag: "Landing" },
+  { _tag: "McpDocs" },
   { _tag: "Legal", page: "terms" },
   { _tag: "Legal", page: "privacy" },
   { _tag: "SignUp" },

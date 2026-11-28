@@ -12,6 +12,7 @@ import * as ErrorPage from "../page/public/error.etsx";
 import * as Invitation from "../page/public/invitation.etsx";
 import * as Landing from "../page/public/landing.etsx";
 import * as Legal from "../page/public/legal.etsx";
+import { mcpDocs } from "../page/public/mcpDocs.etsx";
 import * as Onboarding from "../page/public/onboarding.etsx";
 import * as Share from "../page/public/share.etsx";
 import * as Contacts from "../page/records/contacts.etsx";
@@ -32,6 +33,7 @@ const LandingPage = definePage("Landing", {
   view: Landing.view,
   title: Landing.title,
 });
+const McpDocsPage = definePage("McpDocs", mcpDocs);
 const LegalPage = definePage("Legal", {
   Route: Legal.Route,
   Model: Legal.Model,
@@ -219,6 +221,8 @@ export const RoutePage = <Message,>(
   switch (ctx.route._tag) {
     case "Landing":
       return <LandingPage {...options} />;
+    case "McpDocs":
+      return <McpDocsPage {...options} />;
     case "Legal":
       return <LegalPage {...options} />;
     case "SignUp":

@@ -187,3 +187,17 @@ describe("Error pages (Screen 03)", () => {
     expect(retried.outMessage?._tag).toBe("ReloadSession");
   });
 });
+
+describe("MCP documentation", () => {
+  test("renders the public docs in Czech and English without a session", async () => {
+    const cs = await renderPath("/docs/mcp", { locale: "cs", session: anonymous });
+    const en = await renderPath("/docs/mcp", { locale: "en", session: anonymous });
+    expect(cs.title).toContain("Dokumentace MCP");
+    expect(en.title).toContain("MCP documentation");
+    expect(en.html).toContain("/.well-known/oauth-protected-resource/mcp");
+    expect(en.html).toContain("create_draft");
+    expect(en.html).toContain("kvitbit://workspace");
+    expect(en.html).toContain("/api/v1/openapi.json");
+    expect(en.html).toContain("/llms.txt");
+  });
+});

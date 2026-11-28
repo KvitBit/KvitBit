@@ -329,6 +329,7 @@ const PublicChrome = (
         <nav class={ui.row} aria-label="Legal">
           <a href={href({ _tag: "Legal", page: "terms" })}>{text(ctx.locale, "terms")}</a>
           <a href={href({ _tag: "Legal", page: "privacy" })}>{text(ctx.locale, "privacy")}</a>
+          <a href={href({ _tag: "McpDocs" })}>{tr(ctx).t("public.mcp.title")}</a>
           <a href={href({ _tag: "AndroidDownload" })}>{text(ctx.locale, "android")}</a>
         </nav>
       </footer>
