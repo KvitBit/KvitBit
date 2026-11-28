@@ -250,10 +250,11 @@ const splitMultipart = (body: Uint8Array, boundary: string): Array<Uint8Array> =
       continue;
     }
     let partStart = idx + delimiter.length;
-    if (rawStr[partStart] === "-" && rawStr[partStart + 1] === "-") {
+    const suffix = Str.slice(partStart, partStart + 2)(rawStr);
+    if (suffix === "--") {
       break;
     }
-    if (rawStr[partStart] === "\r" && rawStr[partStart + 1] === "\n") {
+    if (suffix === "\r\n") {
       partStart += 2;
     } else if (rawStr[partStart] === "\n") {
       partStart += 1;
@@ -268,10 +269,7 @@ const splitMultipart = (body: Uint8Array, boundary: string): Array<Uint8Array> =
       parts.push(body.subarray(partStart));
       break;
     }
-    let partEnd = nextIdx;
-    if (partEnd > partStart && rawStr[partEnd - 1] === "\r") {
-      partEnd -= 1;
-    }
+    const partEnd = nextIdx > partStart && rawStr[nextIdx - 1] === "\r" ? nextIdx - 1 : nextIdx;
     parts.push(body.subarray(partStart, partEnd));
     searchFrom = nextIdx + 1;
   }
@@ -518,24 +516,18 @@ const renderSegments = (
   const renderedHtmlParts: Array<string> = [];
 
   for (const seg of segments) {
-    if (seg.text !== undefined) {
-      renderedTextParts.push(seg.text);
-    } else if (seg.fallbackText !== undefined) {
-      renderedTextParts.push(seg.fallbackText);
+    const plain = seg.text ?? seg.fallbackText;
+    if (plain !== undefined) {
+      renderedTextParts.push(plain);
     } else if (seg.html !== undefined) {
       const stripped = stripHtmlToText(seg.html);
       if (stripped.length > 0) renderedTextParts.push(stripped);
     }
 
-    if (hasAnyHtml) {
-      if (seg.html !== undefined) {
-        renderedHtmlParts.push(seg.html);
-      } else {
-        const plainSource = seg.text ?? seg.fallbackText;
-        if (plainSource !== undefined) {
-          renderedHtmlParts.push(plainTextToHtml(plainSource));
-        }
-      }
+    if (seg.html !== undefined) {
+      renderedHtmlParts.push(seg.html);
+    } else if (hasAnyHtml && plain !== undefined) {
+      renderedHtmlParts.push(plainTextToHtml(plain));
     }
   }
 
@@ -546,112 +538,113 @@ const renderSegments = (
   };
 };
 
+const decodeFilenameParam = (
+  params: Record<string, string>,
+  key: "filename" | "name",
+): string | undefined => {
+  const name = Option.getOrUndefined(EffectRecord.get(params, key));
+  return (
+    decodeRfc5987Param(params[`${key}*`]) ??
+    (name === undefined || name === "" ? undefined : decodeRfc2047(name))
+  );
+};
+
+const collectLeaf = (
+  body: Uint8Array,
+  headers: Map<string, Array<string>>,
+  mimeType: string,
+  contentParams: Record<string, string>,
+  out: CollectedParts,
+): void => {
+  const disposition = parseHeaderParams(firstHeader(headers, "content-disposition"));
+  const transferEncoding = firstHeader(headers, "content-transfer-encoding");
+  const decodedBytes = decodeTransferBody(body, transferEncoding);
+  const filename =
+    decodeFilenameParam(disposition.params, "filename") ??
+    decodeFilenameParam(contentParams, "name");
+
+  if (
+    disposition.main !== "attachment" &&
+    (mimeType === "text/plain" || mimeType === "text/html")
+  ) {
+    const { charset } = contentParams;
+    const text = decodeCharset(decodedBytes, charset);
+    out.segments.push(mimeType === "text/plain" ? { text } : { html: text });
+    return;
+  }
+
+  const isExplicitAttachment = disposition.main === "attachment" || filename !== undefined;
+  if (!isExplicitAttachment && decodedBytes.byteLength === 0) return;
+  const defaultName = isExplicitAttachment
+    ? "attachment.bin"
+    : `part-${out.attachments.length + 1}.bin`;
+  out.attachments.push({
+    filename: filename === undefined || filename === "" ? defaultName : filename,
+    contentType: mimeType,
+    contentBase64: Buffer.from(decodedBytes).toString("base64"),
+    sizeBytes: decodedBytes.byteLength,
+  });
+};
+
+const collectAlternative = (
+  children: ReadonlyArray<Uint8Array>,
+  out: CollectedParts,
+  childDepth: number,
+): void => {
+  // Render complete children before choosing alternatives (RFC 2046 §5.1.4).
+  // A wholly authored plain-text child takes precedence over text derived from HTML.
+  let authoredText: string | undefined;
+  let fallbackText: string | undefined;
+  let html: string | undefined;
+  const attachments: Array<ParsedAttachment> = [];
+
+  for (const child of children) {
+    const childParts: CollectedParts = { segments: [], attachments: [] };
+    walkEntity(child, childParts, childDepth);
+    const rendered = renderSegments(childParts.segments);
+    if (rendered.isFullyAuthoredText) {
+      authoredText = rendered.text ?? authoredText;
+    } else {
+      fallbackText = rendered.text ?? fallbackText;
+    }
+    html = rendered.html ?? html;
+    attachments.push(...childParts.attachments);
+  }
+
+  if (authoredText !== undefined || fallbackText !== undefined || html !== undefined) {
+    const textFields =
+      authoredText !== undefined
+        ? { text: authoredText }
+        : fallbackText !== undefined
+          ? { fallbackText }
+          : {};
+    const htmlFields = html !== undefined ? { html } : {};
+    out.segments.push({ ...textFields, ...htmlFields });
+  }
+  out.attachments.push(...attachments);
+};
+
 const walkEntity = (raw: Uint8Array, out: CollectedParts, depth: number): void => {
   if (depth > MAX_MIME_DEPTH) return;
   const { headers: headerBlock, body } = splitHeaderAndBody(raw);
   const headers = parseHeaders(headerBlock);
   const contentType = parseHeaderParams(firstHeader(headers, "content-type"));
   const mimeType = contentType.main || "text/plain";
-  const disposition = parseHeaderParams(firstHeader(headers, "content-disposition"));
-  const transferEncoding = firstHeader(headers, "content-transfer-encoding");
-
-  const boundary = Option.getOrUndefined(EffectRecord.get(contentType.params, "boundary"));
-  if (Str.startsWith("multipart/")(mimeType) && boundary !== undefined && boundary !== "") {
-    if (mimeType === "multipart/alternative") {
-      // Per RFC 2046 §5.1.4, render each direct child completely before selecting alternatives.
-      // Only children whose entire representation is authored plain text populate `segment.text`;
-      // HTML-derived or partially-HTML mixed children populate `segment.fallbackText` so they
-      // preserve `\n\n` part boundaries without overwriting an authored plain-text sibling.
-      let authoredPlainText: string | undefined;
-      let fallbackPlainText: string | undefined;
-      let richestHtml: string | undefined;
-      const attachments: Array<ParsedAttachment> = [];
-
-      for (const child of splitMultipart(body, boundary)) {
-        const childBucket: CollectedParts = { segments: [], attachments: [] };
-        walkEntity(child, childBucket, depth + 1);
-        const rendered = renderSegments(childBucket.segments);
-        if (rendered.isFullyAuthoredText && rendered.text !== undefined) {
-          authoredPlainText = rendered.text;
-        } else if (rendered.text !== undefined) {
-          fallbackPlainText = rendered.text;
-        }
-        if (rendered.html !== undefined) {
-          richestHtml = rendered.html;
-        }
-        attachments.push(...childBucket.attachments);
-      }
-
-      if (
-        authoredPlainText !== undefined ||
-        fallbackPlainText !== undefined ||
-        richestHtml !== undefined
-      ) {
-        const textFields = authoredPlainText !== undefined ? { text: authoredPlainText } : {};
-        const fallbackTextFields =
-          authoredPlainText === undefined && fallbackPlainText !== undefined
-            ? { fallbackText: fallbackPlainText }
-            : {};
-        const htmlFields = richestHtml !== undefined ? { html: richestHtml } : {};
-        out.segments.push({
-          ...textFields,
-          ...fallbackTextFields,
-          ...htmlFields,
-        });
-      }
-      out.attachments.push(...attachments);
-      return;
-    }
-    // multipart/mixed, multipart/related, etc.: preserve every independent child in order.
-    for (const child of splitMultipart(body, boundary)) {
-      walkEntity(child, out, depth + 1);
-    }
+  const boundary = Option.getOrElse(EffectRecord.get(contentType.params, "boundary"), () => "");
+  if (boundary === "" || !Str.startsWith("multipart/")(mimeType)) {
+    collectLeaf(body, headers, mimeType, contentType.params, out);
     return;
   }
 
-  const decodedBytes = decodeTransferBody(body, transferEncoding);
-  const attachmentName = Option.getOrUndefined(EffectRecord.get(disposition.params, "filename"));
-  const contentName = Option.getOrUndefined(EffectRecord.get(contentType.params, "name"));
-  const filename =
-    decodeRfc5987Param(disposition.params["filename*"]) ??
-    (attachmentName === undefined || attachmentName === ""
-      ? undefined
-      : decodeRfc2047(attachmentName)) ??
-    decodeRfc5987Param(contentType.params["name*"]) ??
-    (contentName === undefined || contentName === "" ? undefined : decodeRfc2047(contentName));
-
-  const isAttachment =
-    disposition.main === "attachment" ||
-    (filename !== undefined && mimeType !== "text/plain" && mimeType !== "text/html");
-
-  if (isAttachment) {
-    out.attachments.push({
-      filename: filename === undefined || filename === "" ? "attachment.bin" : filename,
-      contentType: mimeType,
-      contentBase64: Buffer.from(decodedBytes).toString("base64"),
-      sizeBytes: decodedBytes.byteLength,
-    });
+  const children = splitMultipart(body, boundary);
+  const childDepth = depth + 1;
+  if (mimeType === "multipart/alternative") {
+    collectAlternative(children, out, childDepth);
     return;
   }
-
-  if (mimeType === "text/plain") {
-    out.segments.push({ text: decodeCharset(decodedBytes, contentType.params["charset"]) });
-    return;
-  }
-  if (mimeType === "text/html") {
-    out.segments.push({ html: decodeCharset(decodedBytes, contentType.params["charset"]) });
-    return;
-  }
-  if (decodedBytes.byteLength > 0) {
-    out.attachments.push({
-      filename:
-        filename === undefined || filename === ""
-          ? `part-${out.attachments.length + 1}.bin`
-          : filename,
-      contentType: mimeType,
-      contentBase64: Buffer.from(decodedBytes).toString("base64"),
-      sizeBytes: decodedBytes.byteLength,
-    });
+  // multipart/mixed, multipart/related, etc.: preserve every independent child in order.
+  for (const child of children) {
+    walkEntity(child, out, childDepth);
   }
 };
 

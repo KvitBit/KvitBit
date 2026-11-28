@@ -200,6 +200,89 @@ const isSameMailbox = (a: string | undefined, b: string | undefined): boolean =>
 const isAsciiResendEmail = (value: string | undefined): value is string =>
   Predicate.isString(value) && value.length <= 254 && zaZaZaPattern.test(value);
 
+const selectForwardedAttachments = (
+  attachments: ParsedEmail["attachments"],
+  maxAttachmentBytes: number,
+) => {
+  const forwarded: Array<{ filename: string; content: string; content_type: string }> = [];
+  const skipped: Array<string> = [];
+  let accumulatedBytes = 0;
+
+  for (const attachment of attachments) {
+    if (accumulatedBytes + attachment.sizeBytes <= maxAttachmentBytes) {
+      forwarded.push({
+        filename: sanitizeHeaderText(attachment.filename, 120) || "attachment.bin",
+        content: attachment.contentBase64,
+        content_type: attachment.contentType,
+      });
+      accumulatedBytes += attachment.sizeBytes;
+    } else {
+      skipped.push(`${attachment.filename} (${attachment.sizeBytes} bytes)`);
+    }
+  }
+
+  return { forwarded, skipped };
+};
+
+const forwardedReplyTo = (parsed: ParsedEmail, mailFrom: string) => {
+  const candidate = parsed.replyToAddress ?? parsed.fromAddress ?? mailFrom;
+  const replyTo = isAsciiResendEmail(candidate) ? candidate : undefined;
+  // Show a distinct Reply-To or a mailbox omitted from Resend's ASCII-only field.
+  const visible =
+    trimAsciiWsp(candidate).length > 0 &&
+    (replyTo === undefined ||
+      (parsed.replyToAddress !== undefined &&
+        !isSameMailbox(parsed.replyToAddress, parsed.fromAddress)))
+      ? candidate
+      : undefined;
+  return { replyTo, visible };
+};
+
+interface ForwardedBodyMetadata {
+  readonly recipientList: string;
+  readonly originalFrom: string;
+  readonly visibleReplyTo: string | undefined;
+  readonly archivePrefixUri: string;
+  readonly skippedAttachments: ReadonlyArray<string>;
+}
+
+const forwardedText = (parsed: ParsedEmail, metadata: ForwardedBodyMetadata): string => {
+  const { recipientList, originalFrom, visibleReplyTo, archivePrefixUri, skippedAttachments } =
+    metadata;
+  const lines = [
+    `Forwarded for: ${recipientList}`,
+    `Original From: ${originalFrom}`,
+    ...(visibleReplyTo === undefined ? [] : [`Original Reply-To: ${visibleReplyTo}`]),
+    ...(parsed.date !== undefined && parsed.date !== "" ? [`Date: ${parsed.date}`] : []),
+    `Archive: ${archivePrefixUri}`,
+  ];
+  if (skippedAttachments.length > 0) {
+    lines.push(
+      `Omitted large attachment(s): ${Arr.join(skippedAttachments, ", ")} (see ${archivePrefixUri})`,
+    );
+  }
+  return `${Arr.join(lines, "\n")}\n---\n\n${parsed.text ?? "(HTML-only or empty plain-text body)"}`;
+};
+
+const forwardedHtmlFields = (html: string | undefined, metadata: ForwardedBodyMetadata) => {
+  if (html === undefined || Str.trim(html).length === 0) return {};
+  const { recipientList, originalFrom, visibleReplyTo, archivePrefixUri, skippedAttachments } =
+    metadata;
+  const banner =
+    `<div style="font-family:system-ui,-apple-system,sans-serif;font-size:12px;color:#475569;` +
+    `background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 12px;margin-bottom:14px;">` +
+    `<strong>To:</strong> ${escapeHtml(recipientList)} &middot; ` +
+    `<strong>From:</strong> ${escapeHtml(originalFrom)}` +
+    (visibleReplyTo === undefined
+      ? ""
+      : ` &middot; <strong>Reply-To:</strong> ${escapeHtml(visibleReplyTo)}`) +
+    (skippedAttachments.length > 0
+      ? ` &middot; <strong>Omitted attachments:</strong> ${escapeHtml(Arr.join(skippedAttachments, ", "))} (${escapeHtml(archivePrefixUri)})`
+      : "") +
+    "</div>";
+  return { html: `${banner}${html}` };
+};
+
 export const buildResendForwardPayload = (params: {
   readonly message: InboundMessage;
   readonly parsed: ParsedEmail;
@@ -226,92 +309,29 @@ export const buildResendForwardPayload = (params: {
   ).pipe(Option.getOrElse(() => "External Sender"));
   const senderLabel = sanitizeHeaderText(sender, 80);
   const from = `"${senderLabel} via Kvitbit" <${forwardFrom}>`;
-  const replyToCandidate = parsed.replyToAddress ?? parsed.fromAddress ?? message.mailFrom;
-  const replyTo = isAsciiResendEmail(replyToCandidate) ? replyToCandidate : undefined;
   const aliasTag = sanitizeHeaderText(aliasTagForRecipients(recipients), 64);
   const cleanSubject = sanitizeHeaderText(parsed.subject || "(no subject)", 200);
   const subject = `[${aliasTag}] ${cleanSubject}`;
-
-  const forwardedAttachments: Array<{
-    filename: string;
-    content: string;
-    content_type: string;
-  }> = [];
-  const skippedAttachments: Array<string> = [];
-  let accumulatedBytes = 0;
-
-  for (const att of parsed.attachments) {
-    if (accumulatedBytes + att.sizeBytes <= maxAttachmentBytes) {
-      forwardedAttachments.push({
-        filename: sanitizeHeaderText(att.filename, 120) || "attachment.bin",
-        content: att.contentBase64,
-        content_type: att.contentType,
-      });
-      accumulatedBytes += att.sizeBytes;
-    } else {
-      skippedAttachments.push(`${att.filename} (${att.sizeBytes} bytes)`);
-    }
-  }
-
   const recipientList = Arr.join(recipients, ", ");
-  const originalFrom = parsed.fromHeader || message.mailFrom || "(empty reverse-path)";
-  // Surface Reply-To explicitly whenever it differs from From (case-sensitive local-part per
-  // RFC 5321 §2.3.11) OR was omitted from Resend's ASCII-only `reply_to` field.
-  const visibleReplyTo =
-    replyToCandidate !== "" &&
-    trimAsciiWsp(replyToCandidate).length > 0 &&
-    (replyTo === undefined ||
-      (parsed.replyToAddress !== undefined &&
-        !isSameMailbox(parsed.replyToAddress, parsed.fromAddress)))
-      ? replyToCandidate
-      : undefined;
-  const skippedNotice =
-    skippedAttachments.length > 0
-      ? `Omitted large attachment(s): ${Arr.join(skippedAttachments, ", ")} (see ${archivePrefixUri})`
-      : undefined;
-
-  const metaLines = [
-    `Forwarded for: ${recipientList}`,
-    `Original From: ${originalFrom}`,
-    ...(visibleReplyTo !== undefined && visibleReplyTo !== ""
-      ? [`Original Reply-To: ${visibleReplyTo}`]
-      : []),
-    ...(parsed.date !== undefined && parsed.date !== "" ? [`Date: ${parsed.date}`] : []),
-    `Archive: ${archivePrefixUri}`,
-    ...(skippedNotice !== undefined && skippedNotice !== "" ? [skippedNotice] : []),
-  ];
-
-  const textBody = `${Arr.join(metaLines, "\n")}\n---\n\n${parsed.text ?? "(HTML-only or empty plain-text body)"}`;
-
-  let htmlBody: string | undefined;
-  if (parsed.html !== undefined && Str.trim(parsed.html).length > 0) {
-    const banner =
-      `<div style="font-family:system-ui,-apple-system,sans-serif;font-size:12px;color:#475569;` +
-      `background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:8px 12px;margin-bottom:14px;">` +
-      `<strong>To:</strong> ${escapeHtml(recipientList)} &middot; ` +
-      `<strong>From:</strong> ${escapeHtml(originalFrom)}` +
-      (visibleReplyTo !== undefined && visibleReplyTo !== ""
-        ? ` &middot; <strong>Reply-To:</strong> ${escapeHtml(visibleReplyTo)}`
-        : "") +
-      (skippedAttachments.length > 0
-        ? ` &middot; <strong>Omitted attachments:</strong> ${escapeHtml(Arr.join(skippedAttachments, ", "))} (${escapeHtml(archivePrefixUri)})`
-        : "") +
-      "</div>";
-    htmlBody = `${banner}${parsed.html}`;
-  }
-
-  const replyToFields = replyTo !== undefined && replyTo !== "" ? { reply_to: replyTo } : {};
-  const htmlFields = htmlBody !== undefined && htmlBody !== "" ? { html: htmlBody } : {};
-  const attachmentsFields =
-    forwardedAttachments.length > 0 ? { attachments: forwardedAttachments } : {};
+  const { forwarded, skipped } = selectForwardedAttachments(parsed.attachments, maxAttachmentBytes);
+  const { replyTo, visible } = forwardedReplyTo(parsed, message.mailFrom);
+  const metadata: ForwardedBodyMetadata = {
+    recipientList,
+    originalFrom: parsed.fromHeader || message.mailFrom || "(empty reverse-path)",
+    visibleReplyTo: visible,
+    archivePrefixUri,
+    skippedAttachments: skipped,
+  };
+  const replyToFields = replyTo === undefined ? {} : { reply_to: replyTo };
+  const attachmentFields = forwarded.length > 0 ? { attachments: forwarded } : {};
   return {
     from,
     to: [forwardTo],
     ...replyToFields,
     subject,
-    text: textBody,
-    ...htmlFields,
-    ...attachmentsFields,
+    text: forwardedText(parsed, metadata),
+    ...forwardedHtmlFields(parsed.html, metadata),
+    ...attachmentFields,
     headers: {
       "X-Kvitbit-Original-To": sanitizeHeaderText(recipientList, 250),
       "X-Kvitbit-Archive-Prefix": sanitizeHeaderText(archivePrefixUri, 250),
@@ -363,6 +383,283 @@ const isTransientResendStatus = (status: number): boolean =>
   status === 425 ||
   status === 429;
 
+const accessToken = (
+  client: HttpClient.HttpClient,
+  metadataUrl: string,
+  timeout: Duration.Input,
+  tokenRef: Ref.Ref<Option.Option<CachedToken>>,
+): Effect.Effect<string, MetadataTokenError> =>
+  Effect.gen(function* () {
+    const nowMs = yield* Clock.currentTimeMillis;
+    const cached = yield* Ref.get(tokenRef);
+    if (Option.isSome(cached) && nowMs < cached.value.expiresAtMs - 60_000) {
+      return cached.value.token;
+    }
+
+    const req = HttpClientRequest.get(metadataUrl).pipe(
+      HttpClientRequest.setHeader("Metadata-Flavor", "Google"),
+    );
+    const responseOpt = yield* client.execute(req).pipe(
+      Effect.mapError((error) => MetadataTokenError.make({ reason: error.reason._tag })),
+      Effect.timeoutOption(timeout),
+    );
+    if (Option.isNone(responseOpt)) {
+      return yield* MetadataTokenError.make({ reason: "timeout" });
+    }
+    const response = responseOpt.value;
+    if (response.status < 200 || response.status >= 300) {
+      return yield* MetadataTokenError.make({
+        reason: `metadata HTTP ${response.status}`,
+      });
+    }
+    const body = yield* response.json.pipe(
+      Effect.mapError(() => MetadataTokenError.make({ reason: "invalid token JSON" })),
+    );
+    if (
+      !(
+        Predicate.isObject(body) &&
+        "access_token" in body &&
+        Predicate.isString(body["access_token"])
+      ) ||
+      body["access_token"].length === 0
+    ) {
+      return yield* MetadataTokenError.make({ reason: "missing access_token" });
+    }
+    const expiresInSec =
+      "expires_in" in body && Predicate.isNumber(body["expires_in"]) ? body["expires_in"] : 300;
+    yield* Ref.set(
+      tokenRef,
+      Option.some({
+        token: body["access_token"],
+        expiresAtMs: nowMs + expiresInSec * 1000,
+      }),
+    );
+    return body["access_token"];
+  });
+
+const makeGcsArchive = (
+  client: HttpClient.HttpClient,
+  config: Pick<MailRelayConfig, "archiveBucket">,
+  gcsBase: string,
+  getAccessToken: Effect.Effect<string, MetadataTokenError>,
+  timeout: Duration.Input,
+) => {
+  const uploadRawToGcs = (
+    rawBytes: Uint8Array,
+    objectName: string,
+  ): Effect.Effect<{ readonly objectName: string; readonly uri: string }, ArchiveUploadError> =>
+    Effect.gen(function* () {
+      const token = yield* getAccessToken.pipe(
+        Effect.mapError((error) => ArchiveUploadError.make({ reason: error.reason })),
+      );
+      const uploadUrl =
+        `${gcsBase}/upload/storage/v1/b/${encodeURIComponent(config.archiveBucket)}` +
+        `/o?uploadType=media&name=${encodeURIComponent(objectName)}`;
+
+      const req = HttpClientRequest.post(uploadUrl).pipe(
+        HttpClientRequest.setHeader("Authorization", `Bearer ${token}`),
+        HttpClientRequest.setBody(HttpBody.uint8Array(rawBytes, "message/rfc822")),
+      );
+      const responseOpt = yield* client.execute(req).pipe(
+        Effect.mapError((error) => ArchiveUploadError.make({ reason: error.reason._tag })),
+        Effect.timeoutOption(timeout),
+      );
+      if (Option.isNone(responseOpt)) {
+        return yield* ArchiveUploadError.make({ reason: "timeout" });
+      }
+      const response = responseOpt.value;
+      if (response.status < 200 || response.status >= 300) {
+        return yield* ArchiveUploadError.make({
+          status: response.status,
+          reason: `GCS upload HTTP ${response.status}`,
+        });
+      }
+      return { objectName, uri: `gs://${config.archiveBucket}/${objectName}` };
+    }).pipe(Effect.withSpan("MailRelay.archiveToGcs"));
+
+  return (
+    rawBytes: Uint8Array,
+    deliveryFingerprint: string,
+    includeAlertsCopy: boolean,
+  ): Effect.Effect<{ readonly objectName: string; readonly uri: string }, ArchiveUploadError> =>
+    Effect.gen(function* () {
+      const nowMs = yield* Clock.currentTimeMillis;
+      const suffixHex = yield* Effect.sync(() => randomBytes(6).toString("hex"));
+      const now = DateTime.toDateUtc(DateTime.makeUnsafe(nowMs));
+      const primary = yield* uploadRawToGcs(
+        rawBytes,
+        buildArchiveObjectName(now, deliveryFingerprint, suffixHex),
+      );
+      if (includeAlertsCopy) {
+        yield* uploadRawToGcs(
+          rawBytes,
+          buildAlertArchiveObjectName(now, deliveryFingerprint, suffixHex),
+        );
+      }
+      return primary;
+    });
+};
+
+const makePostResend =
+  (
+    client: HttpClient.HttpClient,
+    resendBase: string,
+    config: Pick<MailRelayConfig, "resendApiKey">,
+    timeout: Duration.Input,
+  ) =>
+  (payload: Schema.JsonObject, idempotencySeed: string): Effect.Effect<string, ResendRelayError> =>
+    Effect.gen(function* () {
+      if (Option.isNone(config.resendApiKey)) {
+        return yield* ResendRelayError.make({
+          status: 503,
+          transient: true,
+          reason: "RESEND_API_KEY not configured",
+        });
+      }
+      const idempotencyKey = `fwd-${Str.slice(0, 48)(createHash("sha256").update(idempotencySeed).digest("hex"))}`;
+      const req = HttpClientRequest.post(`${resendBase}/emails`).pipe(
+        HttpClientRequest.bearerToken(config.resendApiKey.value),
+        HttpClientRequest.acceptJson,
+        HttpClientRequest.setHeader("Idempotency-Key", idempotencyKey),
+        HttpClientRequest.bodyJsonUnsafe(payload),
+      );
+      const responseOpt = yield* client.execute(req).pipe(
+        Effect.mapError((error) =>
+          ResendRelayError.make({
+            status: 0,
+            transient: true,
+            reason: error.reason._tag,
+          }),
+        ),
+        Effect.timeoutOption(timeout),
+      );
+      if (Option.isNone(responseOpt)) {
+        return yield* ResendRelayError.make({
+          status: 408,
+          transient: true,
+          reason: "timeout",
+        });
+      }
+      const response = responseOpt.value;
+      if (response.status >= 200 && response.status < 300) {
+        const id = yield* response.json.pipe(
+          Effect.map((body) =>
+            Predicate.isObject(body) &&
+            "id" in body &&
+            Predicate.isString(body["id"]) &&
+            body["id"].length > 0
+              ? body["id"]
+              : "accepted",
+          ),
+          Effect.orElseSucceed(() => "accepted"),
+        );
+        return id;
+      }
+      return yield* ResendRelayError.make({
+        status: response.status,
+        transient: isTransientResendStatus(response.status),
+        reason: `Resend HTTP ${response.status}`,
+      });
+    }).pipe(Effect.withSpan("MailRelay.postResend"));
+
+const forwardArchivedMessage = (
+  config: MailRelayConfig,
+  postResend: ReturnType<typeof makePostResend>,
+  message: InboundMessage,
+  parsed: ParsedEmail,
+  deliveryFingerprint: string,
+  archivePath: string,
+  maxAttachmentBytes: number,
+): Effect.Effect<RelayResult> =>
+  Effect.gen(function* () {
+    const payload = buildResendForwardPayload({
+      message,
+      parsed,
+      deliveryFingerprint,
+      archiveBucket: config.archiveBucket,
+      forwardTo: config.forwardTo,
+      forwardFrom: config.forwardFrom,
+      maxAttachmentBytes,
+    });
+    const sendResult = yield* Effect.result(postResend(payload, deliveryFingerprint));
+    if (sendResult._tag === "Success") {
+      yield* Effect.logInfo("mail_forwarded", {
+        remoteIp: message.remoteIp,
+        tls: message.tls,
+        rcptTo: message.rcptTo,
+        sizeBytes: message.rawBytes.byteLength,
+        archivePath,
+        deliveryHash: Str.slice(0, 16)(deliveryFingerprint),
+        resendId: sendResult.success,
+      });
+      return {
+        smtpCode: 250 as const,
+        smtpMessage: "2.0.0 OK forwarded",
+        archivePath,
+        resendId: sendResult.success,
+      };
+    }
+
+    const sendError = sendResult.failure;
+    if (sendError.transient) {
+      yield* Effect.logError("mail_forward_transient_error", {
+        remoteIp: message.remoteIp,
+        rcptTo: message.rcptTo,
+        archivePath,
+        deliveryHash: Str.slice(0, 16)(deliveryFingerprint),
+        resendStatus: sendError.status,
+        reason: sendError.reason,
+      });
+      return {
+        smtpCode: 451 as const,
+        smtpMessage: "4.3.0 Temporary relay failure",
+        archivePath,
+      };
+    }
+
+    // Permanent 4xx payload rejection (e.g. malformed attachment or HTML): send plain notification.
+    const fallback = buildResendFallbackPayload({
+      message,
+      parsed,
+      deliveryFingerprint,
+      archiveBucket: config.archiveBucket,
+      forwardTo: config.forwardTo,
+      forwardFrom: config.forwardFrom,
+      rejectionStatus: sendError.status,
+    });
+    const fallbackResult = yield* Effect.result(
+      postResend(fallback, `${deliveryFingerprint}:fallback`),
+    );
+    if (fallbackResult._tag === "Success") {
+      yield* Effect.logWarning("mail_forwarded_fallback_notice", {
+        remoteIp: message.remoteIp,
+        rcptTo: message.rcptTo,
+        archivePath,
+        originalResendStatus: sendError.status,
+        resendId: fallbackResult.success,
+      });
+      return {
+        smtpCode: 250 as const,
+        smtpMessage: "2.0.0 OK archived and notified",
+        archivePath,
+        resendId: fallbackResult.success,
+      };
+    }
+
+    yield* Effect.logError("mail_forward_fallback_failed", {
+      remoteIp: message.remoteIp,
+      rcptTo: message.rcptTo,
+      archivePath,
+      originalResendStatus: sendError.status,
+      fallbackResendStatus: fallbackResult.failure.status,
+    });
+    return {
+      smtpCode: 451 as const,
+      smtpMessage: "4.3.0 Temporary relay failure",
+      archivePath,
+    };
+  });
+
 const makeMailRelay = (
   config: MailRelayConfig,
 ): Effect.Effect<MailRelayService, never, HttpClient.HttpClient> =>
@@ -382,167 +679,9 @@ const makeMailRelay = (
       config.maxForwardedAttachmentBytes ?? DEFAULT_MAX_FORWARDED_ATTACHMENT_BYTES;
     const timeout = config.requestTimeout ?? DEFAULT_TIMEOUT;
 
-    const getAccessToken: Effect.Effect<string, MetadataTokenError> = Effect.gen(function* () {
-      const nowMs = yield* Clock.currentTimeMillis;
-      const cached = yield* Ref.get(tokenRef);
-      if (Option.isSome(cached) && nowMs < cached.value.expiresAtMs - 60_000) {
-        return cached.value.token;
-      }
-
-      const req = HttpClientRequest.get(metadataUrl).pipe(
-        HttpClientRequest.setHeader("Metadata-Flavor", "Google"),
-      );
-      const responseOpt = yield* client.execute(req).pipe(
-        Effect.mapError((error) => MetadataTokenError.make({ reason: error.reason._tag })),
-        Effect.timeoutOption(timeout),
-      );
-      if (Option.isNone(responseOpt)) {
-        return yield* MetadataTokenError.make({ reason: "timeout" });
-      }
-      const response = responseOpt.value;
-      if (response.status < 200 || response.status >= 300) {
-        return yield* MetadataTokenError.make({
-          reason: `metadata HTTP ${response.status}`,
-        });
-      }
-      const body = yield* response.json.pipe(
-        Effect.mapError(() => MetadataTokenError.make({ reason: "invalid token JSON" })),
-      );
-      if (
-        !(
-          Predicate.isObject(body) &&
-          "access_token" in body &&
-          Predicate.isString(body["access_token"])
-        ) ||
-        body["access_token"].length === 0
-      ) {
-        return yield* MetadataTokenError.make({ reason: "missing access_token" });
-      }
-      const expiresInSec =
-        "expires_in" in body && Predicate.isNumber(body["expires_in"]) ? body["expires_in"] : 300;
-      yield* Ref.set(
-        tokenRef,
-        Option.some({
-          token: body["access_token"],
-          expiresAtMs: nowMs + expiresInSec * 1000,
-        }),
-      );
-      return body["access_token"];
-    });
-
-    const uploadRawToGcs = (
-      rawBytes: Uint8Array,
-      objectName: string,
-    ): Effect.Effect<{ readonly objectName: string; readonly uri: string }, ArchiveUploadError> =>
-      Effect.gen(function* () {
-        const token = yield* getAccessToken.pipe(
-          Effect.mapError((error) => ArchiveUploadError.make({ reason: error.reason })),
-        );
-        const uploadUrl =
-          `${gcsBase}/upload/storage/v1/b/${encodeURIComponent(config.archiveBucket)}` +
-          `/o?uploadType=media&name=${encodeURIComponent(objectName)}`;
-
-        const req = HttpClientRequest.post(uploadUrl).pipe(
-          HttpClientRequest.setHeader("Authorization", `Bearer ${token}`),
-          HttpClientRequest.setBody(HttpBody.uint8Array(rawBytes, "message/rfc822")),
-        );
-        const responseOpt = yield* client.execute(req).pipe(
-          Effect.mapError((error) => ArchiveUploadError.make({ reason: error.reason._tag })),
-          Effect.timeoutOption(timeout),
-        );
-        if (Option.isNone(responseOpt)) {
-          return yield* ArchiveUploadError.make({ reason: "timeout" });
-        }
-        const response = responseOpt.value;
-        if (response.status < 200 || response.status >= 300) {
-          return yield* ArchiveUploadError.make({
-            status: response.status,
-            reason: `GCS upload HTTP ${response.status}`,
-          });
-        }
-        return { objectName, uri: `gs://${config.archiveBucket}/${objectName}` };
-      }).pipe(Effect.withSpan("MailRelay.archiveToGcs"));
-
-    const archiveToGcs = (
-      rawBytes: Uint8Array,
-      deliveryFingerprint: string,
-      includeAlertsCopy: boolean,
-    ): Effect.Effect<{ readonly objectName: string; readonly uri: string }, ArchiveUploadError> =>
-      Effect.gen(function* () {
-        const nowMs = yield* Clock.currentTimeMillis;
-        const suffixHex = yield* Effect.sync(() => randomBytes(6).toString("hex"));
-        const now = DateTime.toDateUtc(DateTime.makeUnsafe(nowMs));
-        const primary = yield* uploadRawToGcs(
-          rawBytes,
-          buildArchiveObjectName(now, deliveryFingerprint, suffixHex),
-        );
-        if (includeAlertsCopy) {
-          yield* uploadRawToGcs(
-            rawBytes,
-            buildAlertArchiveObjectName(now, deliveryFingerprint, suffixHex),
-          );
-        }
-        return primary;
-      });
-
-    const postResend = (
-      payload: Schema.JsonObject,
-      idempotencySeed: string,
-    ): Effect.Effect<string, ResendRelayError> =>
-      Effect.gen(function* () {
-        if (Option.isNone(config.resendApiKey)) {
-          return yield* ResendRelayError.make({
-            status: 503,
-            transient: true,
-            reason: "RESEND_API_KEY not configured",
-          });
-        }
-        const idempotencyKey = `fwd-${Str.slice(0, 48)(createHash("sha256").update(idempotencySeed).digest("hex"))}`;
-        const req = HttpClientRequest.post(`${resendBase}/emails`).pipe(
-          HttpClientRequest.bearerToken(config.resendApiKey.value),
-          HttpClientRequest.acceptJson,
-          HttpClientRequest.setHeader("Idempotency-Key", idempotencyKey),
-          HttpClientRequest.bodyJsonUnsafe(payload),
-        );
-        const responseOpt = yield* client.execute(req).pipe(
-          Effect.mapError((error) =>
-            ResendRelayError.make({
-              status: 0,
-              transient: true,
-              reason: error.reason._tag,
-            }),
-          ),
-          Effect.timeoutOption(timeout),
-        );
-        if (Option.isNone(responseOpt)) {
-          return yield* ResendRelayError.make({
-            status: 408,
-            transient: true,
-            reason: "timeout",
-          });
-        }
-        const response = responseOpt.value;
-        if (response.status >= 200 && response.status < 300) {
-          const id = yield* response.json.pipe(
-            Effect.map((body) =>
-              Predicate.isObject(body) &&
-              "id" in body &&
-              Predicate.isString(body["id"]) &&
-              body["id"].length > 0
-                ? body["id"]
-                : "accepted",
-            ),
-            Effect.orElseSucceed(() => "accepted"),
-          );
-          return id;
-        }
-        return yield* ResendRelayError.make({
-          status: response.status,
-          transient: isTransientResendStatus(response.status),
-          reason: `Resend HTTP ${response.status}`,
-        });
-      }).pipe(Effect.withSpan("MailRelay.postResend"));
-
+    const getAccessToken = accessToken(client, metadataUrl, timeout, tokenRef);
+    const archiveToGcs = makeGcsArchive(client, config, gcsBase, getAccessToken, timeout);
+    const postResend = makePostResend(client, resendBase, config, timeout);
     const alertRecipient = `alerts@${Str.toLowerCase(config.domain)}`;
 
     const handleMessage: MailRelayService["handleMessage"] = Effect.fn("MailRelay.handleMessage")(
@@ -579,92 +718,15 @@ const makeMailRelay = (
           };
         }
 
-        const payload = buildResendForwardPayload({
+        return yield* forwardArchivedMessage(
+          config,
+          postResend,
           message,
           parsed,
           deliveryFingerprint,
-          archiveBucket: config.archiveBucket,
-          forwardTo: config.forwardTo,
-          forwardFrom: config.forwardFrom,
+          archive.uri,
           maxAttachmentBytes,
-        });
-        const sendResult = yield* Effect.result(postResend(payload, deliveryFingerprint));
-        if (sendResult._tag === "Success") {
-          yield* Effect.logInfo("mail_forwarded", {
-            remoteIp: message.remoteIp,
-            tls: message.tls,
-            rcptTo: message.rcptTo,
-            sizeBytes: message.rawBytes.byteLength,
-            archivePath: archive.uri,
-            deliveryHash: Str.slice(0, 16)(deliveryFingerprint),
-            resendId: sendResult.success,
-          });
-          return {
-            smtpCode: 250 as const,
-            smtpMessage: "2.0.0 OK forwarded",
-            archivePath: archive.uri,
-            resendId: sendResult.success,
-          };
-        }
-
-        const sendError = sendResult.failure;
-        if (sendError.transient) {
-          yield* Effect.logError("mail_forward_transient_error", {
-            remoteIp: message.remoteIp,
-            rcptTo: message.rcptTo,
-            archivePath: archive.uri,
-            deliveryHash: Str.slice(0, 16)(deliveryFingerprint),
-            resendStatus: sendError.status,
-            reason: sendError.reason,
-          });
-          return {
-            smtpCode: 451 as const,
-            smtpMessage: "4.3.0 Temporary relay failure",
-            archivePath: archive.uri,
-          };
-        }
-
-        // Permanent 4xx payload rejection (e.g. malformed attachment or HTML): send plain notification.
-        const fallback = buildResendFallbackPayload({
-          message,
-          parsed,
-          deliveryFingerprint,
-          archiveBucket: config.archiveBucket,
-          forwardTo: config.forwardTo,
-          forwardFrom: config.forwardFrom,
-          rejectionStatus: sendError.status,
-        });
-        const fallbackResult = yield* Effect.result(
-          postResend(fallback, `${deliveryFingerprint}:fallback`),
         );
-        if (fallbackResult._tag === "Success") {
-          yield* Effect.logWarning("mail_forwarded_fallback_notice", {
-            remoteIp: message.remoteIp,
-            rcptTo: message.rcptTo,
-            archivePath: archive.uri,
-            originalResendStatus: sendError.status,
-            resendId: fallbackResult.success,
-          });
-          return {
-            smtpCode: 250 as const,
-            smtpMessage: "2.0.0 OK archived and notified",
-            archivePath: archive.uri,
-            resendId: fallbackResult.success,
-          };
-        }
-
-        yield* Effect.logError("mail_forward_fallback_failed", {
-          remoteIp: message.remoteIp,
-          rcptTo: message.rcptTo,
-          archivePath: archive.uri,
-          originalResendStatus: sendError.status,
-          fallbackResendStatus: fallbackResult.failure.status,
-        });
-        return {
-          smtpCode: 451 as const,
-          smtpMessage: "4.3.0 Temporary relay failure",
-          archivePath: archive.uri,
-        };
       },
     );
 

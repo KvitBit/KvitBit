@@ -8,7 +8,12 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
-import { type KvitbitStackConfig, resourceNames, stackLabels } from "../config";
+import {
+  type KvitbitMailConfig,
+  type KvitbitStackConfig,
+  resourceNames,
+  stackLabels,
+} from "../config";
 
 const matchPattern = /^(\d+)\s+(\S+)$/;
 
@@ -64,125 +69,100 @@ export const declareKvitbitDns = Effect.fn("KvitbitStack.declareDns")(function* 
 ) {
   const { prefix } = resourceNames(config);
   const nameServers: Record<string, Output.Output<ReadonlyArray<string>, never>> = {};
-  const edgeAddressData = edgeIpAddress?.pipe(
-    Output.mapEffect((address) =>
-      address === undefined || address === ""
-        ? Effect.die(new Error("EdgeAddress has no IPv4 address for the Cloud DNS A records"))
-        : Effect.succeed([address]),
-    ),
+  const edgeAddressData = addressData(
+    edgeIpAddress,
+    "EdgeAddress has no IPv4 address for the Cloud DNS A records",
   );
-  const mailAddressData = mailIpAddress?.pipe(
-    Output.mapEffect((address) =>
-      address === undefined || address === ""
-        ? Effect.die(
-            new Error("KvitbitMailAddress has no IPv4 address for the Cloud DNS MX A record"),
-          )
-        : Effect.succeed([address]),
-    ),
+  const mailAddressData = addressData(
+    mailIpAddress,
+    "KvitbitMailAddress has no IPv4 address for the Cloud DNS MX A record",
   );
 
   for (const domain of config.dnsZones) {
-    const id = `DnsZone-${domain}`;
-    const dnsName = `${domain}.`;
-    const zone = yield* DNS.ManagedZone(id, {
-      // A fresh plan must wait for API activation before reading or creating the zone.
-      zoneName: dnsApi.state.pipe(Output.map(() => zoneNameFor(prefix, domain))),
-      dnsName,
-      description: `Kvitbit ${config.stage} public DNS for ${domain}`,
-      visibility: "public",
-      labels: stackLabels(config),
-    });
-    nameServers[domain] = zone.nameServers;
-
-    if (edgeAddressData !== undefined) {
-      yield* DNS.ResourceRecordSet(`${id}-ApexA`, {
-        managedZone: zone.zoneName,
-        name: dnsName,
-        type: "A",
-        ttl: 300,
-        rrdatas: edgeAddressData,
-      });
-      yield* DNS.ResourceRecordSet(`${id}-WwwA`, {
-        managedZone: zone.zoneName,
-        name: `www.${dnsName}`,
-        type: "A",
-        ttl: 300,
-        rrdatas: edgeAddressData,
-      });
-      yield* DNS.ResourceRecordSet(`${id}-ApexCaa`, {
-        managedZone: zone.zoneName,
-        name: dnsName,
-        type: "CAA",
-        ttl: 300,
-        rrdatas: ['0 issue "pki.goog"', '0 issue "letsencrypt.org"'],
-      });
-    }
-
-    if (config.mail !== undefined && domain === config.mail.domain) {
-      const { mail } = config;
-      if (mailAddressData !== undefined) {
-        yield* DNS.ResourceRecordSet(`${id}-MailMxA`, {
-          managedZone: zone.zoneName,
-          name: `${mail.mxHost}.`,
-          type: "A",
-          ttl: 300,
-          rrdatas: mailAddressData,
-        });
-        yield* DNS.ResourceRecordSet(`${id}-ApexMx`, {
-          managedZone: zone.zoneName,
-          name: dnsName,
-          type: "MX",
-          ttl: 300,
-          rrdatas: [`10 ${mail.mxHost}.`],
-        });
-      }
-      if (mail.resendDkimTxt !== undefined) {
-        yield* DNS.ResourceRecordSet(`${id}-ResendDkimTxt`, {
-          managedZone: zone.zoneName,
-          name: `resend._domainkey.${dnsName}`,
-          type: "TXT",
-          ttl: 300,
-          rrdatas: [formatCloudDnsTxt(mail.resendDkimTxt)],
-        });
-      }
-      if (mail.resendSendMx !== undefined) {
-        yield* DNS.ResourceRecordSet(`${id}-ResendSendMx`, {
-          managedZone: zone.zoneName,
-          name: `send.${dnsName}`,
-          type: "MX",
-          ttl: 300,
-          rrdatas: [normalizeMxRrdata(mail.resendSendMx)],
-        });
-      }
-      if (mail.resendSendSpfTxt !== undefined) {
-        yield* DNS.ResourceRecordSet(`${id}-ResendSendSpfTxt`, {
-          managedZone: zone.zoneName,
-          name: `send.${dnsName}`,
-          type: "TXT",
-          ttl: 300,
-          rrdatas: [formatCloudDnsTxt(mail.resendSendSpfTxt)],
-        });
-      }
-      if (mail.apexSpfTxt !== undefined) {
-        yield* DNS.ResourceRecordSet(`${id}-ApexSpfTxt`, {
-          managedZone: zone.zoneName,
-          name: dnsName,
-          type: "TXT",
-          ttl: 300,
-          rrdatas: [formatCloudDnsTxt(mail.apexSpfTxt)],
-        });
-      }
-      if (mail.dmarcTxt !== undefined) {
-        yield* DNS.ResourceRecordSet(`${id}-DmarcTxt`, {
-          managedZone: zone.zoneName,
-          name: `_dmarc.${dnsName}`,
-          type: "TXT",
-          ttl: 300,
-          rrdatas: [formatCloudDnsTxt(mail.dmarcTxt)],
-        });
-      }
-    }
+    nameServers[domain] = yield* declareDnsZone(
+      config,
+      domain,
+      dnsApi,
+      prefix,
+      edgeAddressData,
+      mailAddressData,
+    );
   }
-
   return nameServers;
+});
+
+const addressData = (ip: Output.Output<string | undefined> | undefined, missingAddress: string) =>
+  ip?.pipe(
+    Output.mapEffect((address) =>
+      address === undefined || address === ""
+        ? Effect.die(new Error(missingAddress))
+        : Effect.succeed([address]),
+    ),
+  );
+
+type AddressData = ReturnType<typeof addressData>;
+
+const declareDnsZone = Effect.fnUntraced(function* (
+  config: KvitbitStackConfig,
+  domain: string,
+  dnsApi: ProjectService,
+  prefix: string,
+  edgeAddressData: AddressData,
+  mailAddressData: AddressData,
+) {
+  const id = `DnsZone-${domain}`;
+  const dnsName = `${domain}.`;
+  const zone = yield* DNS.ManagedZone(id, {
+    // A fresh plan must wait for API activation before reading or creating the zone.
+    zoneName: dnsApi.state.pipe(Output.map(() => zoneNameFor(prefix, domain))),
+    dnsName,
+    description: `Kvitbit ${config.stage} public DNS for ${domain}`,
+    visibility: "public",
+    labels: stackLabels(config),
+  });
+  const record = zoneRecords(id, zone.zoneName);
+
+  if (edgeAddressData !== undefined) {
+    yield* record("ApexA", dnsName, "A", edgeAddressData);
+    yield* record("WwwA", `www.${dnsName}`, "A", edgeAddressData);
+    yield* record("ApexCaa", dnsName, "CAA", ['0 issue "pki.goog"', '0 issue "letsencrypt.org"']);
+  }
+  if (config.mail !== undefined && domain === config.mail.domain) {
+    yield* declareMailRecords(record, dnsName, config.mail, mailAddressData);
+  }
+  return zone.nameServers;
+});
+
+const zoneRecords =
+  (id: string, managedZone: DNS.ManagedZone["zoneName"]) =>
+  (
+    suffix: string,
+    name: string,
+    type: "A" | "CAA" | "MX" | "TXT",
+    rrdatas: Array<string> | NonNullable<AddressData>,
+  ) =>
+    DNS.ResourceRecordSet(`${id}-${suffix}`, { managedZone, name, type, ttl: 300, rrdatas });
+
+const declareMailRecords = Effect.fnUntraced(function* (
+  record: ReturnType<typeof zoneRecords>,
+  dnsName: string,
+  mail: KvitbitMailConfig,
+  mailAddressData: AddressData,
+) {
+  if (mailAddressData !== undefined) {
+    yield* record("MailMxA", `${mail.mxHost}.`, "A", mailAddressData);
+    yield* record("ApexMx", dnsName, "MX", [`10 ${mail.mxHost}.`]);
+  }
+  const authRecords = [
+    ["ResendDkimTxt", `resend._domainkey.${dnsName}`, "TXT", mail.resendDkimTxt],
+    ["ResendSendMx", `send.${dnsName}`, "MX", mail.resendSendMx],
+    ["ResendSendSpfTxt", `send.${dnsName}`, "TXT", mail.resendSendSpfTxt],
+    ["ApexSpfTxt", dnsName, "TXT", mail.apexSpfTxt],
+    ["DmarcTxt", `_dmarc.${dnsName}`, "TXT", mail.dmarcTxt],
+  ] as const;
+  for (const [suffix, name, type, value] of authRecords) {
+    if (value === undefined) continue;
+    const rrdata = type === "MX" ? normalizeMxRrdata(value) : formatCloudDnsTxt(value);
+    yield* record(suffix, name, type, [rrdata]);
+  }
 });

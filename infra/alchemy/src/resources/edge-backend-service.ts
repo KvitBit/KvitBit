@@ -66,6 +66,7 @@ export interface EdgeBackendServiceProps {
   readonly cdnPolicy?: EdgeCdnPolicy;
 }
 
+/** @public Live attributes returned by the edge backend service provider. */
 export interface EdgeBackendServiceAttributes {
   readonly project: string;
   readonly name: string;
@@ -196,6 +197,21 @@ const desiredBody = (props: EdgeBackendServiceProps, description: string) => {
   return props.cdnPolicy === undefined ? body : { ...body, cdnPolicy: props.cdnPolicy };
 };
 
+const logConfigDrift = (desired: EdgeLogConfig, live: LiveBackendService["logConfig"]) =>
+  (live?.enable === true) !== desired.enable ||
+  (desired.enable && desired.sampleRate !== undefined && live?.sampleRate !== desired.sampleRate);
+
+const cdnPolicyDrift = (desired: EdgeCdnPolicy, live: LiveBackendService["cdnPolicy"]) => {
+  const key = live?.cacheKeyPolicy;
+  return (
+    live?.cacheMode !== desired.cacheMode ||
+    (live?.negativeCaching === true) !== desired.negativeCaching ||
+    (key?.includeHost === true) !== desired.cacheKeyPolicy.includeHost ||
+    (key?.includeProtocol === true) !== desired.cacheKeyPolicy.includeProtocol ||
+    (key?.includeQueryString === true) !== desired.cacheKeyPolicy.includeQueryString
+  );
+};
+
 /** The declared fields the live backend does not match. */
 const backendServiceDrift = (
   props: EdgeBackendServiceProps,
@@ -209,30 +225,12 @@ const backendServiceDrift = (
   if (groups.length !== 1 || groups[0] !== computeResourcePath(props.backendGroup)) {
     drift.push("backends");
   }
-  const logEnabled = live.logConfig?.enable === true;
-  if (
-    logEnabled !== props.logConfig.enable ||
-    (props.logConfig.enable &&
-      props.logConfig.sampleRate !== undefined &&
-      live.logConfig?.sampleRate !== props.logConfig.sampleRate)
-  ) {
-    drift.push("logConfig");
-  }
+  if (logConfigDrift(props.logConfig, live.logConfig)) drift.push("logConfig");
   if ((live.enableCDN === true) !== (props.cdnPolicy !== undefined)) {
     drift.push("enableCDN");
   }
-  const cdn = props.cdnPolicy;
-  if (cdn !== undefined) {
-    const key = live.cdnPolicy?.cacheKeyPolicy;
-    if (
-      live.cdnPolicy?.cacheMode !== cdn.cacheMode ||
-      (live.cdnPolicy?.negativeCaching === true) !== cdn.negativeCaching ||
-      (key?.includeHost === true) !== cdn.cacheKeyPolicy.includeHost ||
-      (key?.includeProtocol === true) !== cdn.cacheKeyPolicy.includeProtocol ||
-      (key?.includeQueryString === true) !== cdn.cacheKeyPolicy.includeQueryString
-    ) {
-      drift.push("cdnPolicy");
-    }
+  if (props.cdnPolicy !== undefined && cdnPolicyDrift(props.cdnPolicy, live.cdnPolicy)) {
+    drift.push("cdnPolicy");
   }
   return drift;
 };
@@ -243,181 +241,241 @@ const securityPolicyDrift = (props: EdgeBackendServiceProps, live: LiveBackendSe
 /** A PATCH under a stale fingerprint is reread and retried this often. */
 const stalePatchRetries = 2;
 
+type BackendServiceHookInput<Hook extends "diff" | "read" | "reconcile" | "delete"> = Parameters<
+  NonNullable<Provider.ProviderService<EdgeBackendService>[Hook]>
+>[0];
+
+const diffBackendService = Effect.fn(function* ({
+  news,
+  olds,
+  output,
+}: BackendServiceHookInput<"diff">) {
+  const previous = olds ?? output;
+  if (previous === undefined) {
+    return;
+  }
+  // Identity fields are plain strings; an unresolved one cannot differ yet.
+  const changed = (key: "project" | "name" | "loadBalancingScheme") =>
+    Option.exists(resolvedStringProp(key)(news), (next) => next !== previous[key]);
+  if (changed("project") || changed("name")) {
+    return { action: "replace" as const, deleteFirst: false };
+  }
+  if (changed("loadBalancingScheme")) {
+    // The same name cannot exist twice, so the old one goes first.
+    return { action: "replace" as const, deleteFirst: true };
+  }
+});
+
+const readBackendService = Effect.fn(function* ({
+  id,
+  olds,
+  output,
+  previous,
+}: BackendServiceHookInput<"read">) {
+  const api = yield* makeEdgeComputeApi();
+  const project = output?.project ?? olds.project;
+  const name = output?.name ?? olds.name;
+  const live = yield* api.get(
+    `Backend service ${name}`,
+    backendServiceUrl(project, name),
+    LiveBackendService,
+  );
+  if (live === undefined) {
+    return;
+  }
+  const attributes = toAttributes(project, live);
+  const owned =
+    (yield* isOwnedDescription({ id, description: live.description })) ||
+    (previous !== undefined && previous.selfLink === live.selfLink);
+  return owned ? attributes : Unowned(attributes);
+});
+
+interface BackendServiceRequest {
+  readonly api: Effect.Success<ReturnType<typeof makeEdgeComputeApi>>;
+  readonly resource: string;
+  readonly url: string;
+  readonly project: string;
+}
+
+const readBackendServiceAfterWrite = (
+  { api, resource, url }: BackendServiceRequest,
+  operation: string,
+  admittedId?: string,
+) =>
+  api.get(resource, url, LiveBackendService).pipe(
+    Effect.flatMap((candidate) => requirePresent({ resource, operation, live: candidate })),
+    Effect.filterOrFail(
+      (candidate) => admittedId === undefined || candidate.id === admittedId,
+      () => EdgeComputeResourceUnowned.make({ resource }),
+    ),
+  );
+
+const admitBackendService = Effect.fnUntraced(function* (
+  context: BackendServiceRequest,
+  id: string,
+  previousId: string | undefined,
+  body: ReturnType<typeof desiredBody>,
+) {
+  const { api, resource, url, project } = context;
+  let live = yield* api.get(resource, url, LiveBackendService);
+  let admittedId = previousId;
+  if (live === undefined) {
+    const inserted = yield* api.insert(
+      resource,
+      `${computeRoot}/projects/${project}/global/backendServices`,
+      body,
+    );
+    // If the insert gives no target ID, admission requires the ownership marker.
+    admittedId =
+      inserted === "conflict"
+        ? undefined
+        : (yield* api.settle(resource, project, inserted)).targetId;
+    live = yield* readBackendServiceAfterWrite(context, "insert");
+  }
+  if (!(yield* isAdmitted({ id, admittedId, live }))) {
+    return yield* EdgeComputeResourceUnowned.make({ resource });
+  }
+  return live;
+});
+
+const patchBackendService = Effect.fnUntraced(function* (
+  context: BackendServiceRequest,
+  news: EdgeBackendServiceProps,
+  body: ReturnType<typeof desiredBody>,
+  admitted: LiveBackendService,
+) {
+  const { api, resource, url, project } = context;
+  const admittedId = admitted.id;
+  let live = admitted;
+  // Only mutable fields, under the fingerprint just read; a concurrent
+  // change (or a retried PATCH that already applied) is reread.
+  const { name: _name, loadBalancingScheme: _scheme, ...mutable } = body;
+  for (let attempt = 0; backendServiceDrift(news, body.description, live).length > 0; attempt++) {
+    const patched = yield* api
+      .mutate(
+        resource,
+        "patch",
+        HttpClientRequest.patch(url).pipe(
+          HttpClientRequest.bodyJsonUnsafe({
+            ...mutable,
+            fingerprint: live.fingerprint,
+          }),
+        ),
+      )
+      .pipe(
+        Effect.map((operation) => ({ operation })),
+        Effect.catchIf(
+          (error) => error.status === 412 && attempt < stalePatchRetries,
+          () => Effect.succeed({ operation: undefined }),
+        ),
+      );
+    if (patched.operation !== undefined) {
+      yield* requireAdmittedTarget({
+        resource,
+        admittedId,
+        settled: yield* api.settle(resource, project, patched.operation),
+      });
+    }
+    live = yield* readBackendServiceAfterWrite(context, "patch", admittedId);
+    if (patched.operation !== undefined) {
+      break;
+    }
+  }
+  return live;
+});
+
+const attachBackendSecurityPolicy = Effect.fnUntraced(function* (
+  context: BackendServiceRequest,
+  news: EdgeBackendServiceProps,
+  live: LiveBackendService,
+  admittedId: string | undefined,
+) {
+  const { api, resource, url, project } = context;
+  if (!securityPolicyDrift(news, live)) {
+    return live;
+  }
+  const attached = yield* api.mutate(
+    resource,
+    "setSecurityPolicy",
+    HttpClientRequest.post(`${url}/setSecurityPolicy`).pipe(
+      HttpClientRequest.bodyJsonUnsafe({
+        securityPolicy: news.securityPolicy,
+      }),
+    ),
+  );
+  yield* requireAdmittedTarget({
+    resource,
+    admittedId,
+    settled: yield* api.settle(resource, project, attached),
+  });
+  return yield* readBackendServiceAfterWrite(context, "setSecurityPolicy", admittedId);
+});
+
+const reconcileBackendService = Effect.fn(function* ({
+  id,
+  news,
+  output,
+}: BackendServiceHookInput<"reconcile">) {
+  const api = yield* makeEdgeComputeApi();
+  const { project, name } = news;
+  const resource = `Backend service ${name}`;
+  const url = backendServiceUrl(project, name);
+  const description = yield* ownedDescription({ id, description: news.description });
+  const body = desiredBody(news, description);
+  const context = { api, resource, project, url };
+  const admitted = yield* admitBackendService(context, id, output?.id, body);
+
+  if (admitted.loadBalancingScheme !== news.loadBalancingScheme) {
+    return yield* EdgeComputeResourceNotConverged.make({
+      resource,
+      fields: ["loadBalancingScheme"],
+    });
+  }
+
+  const patched = yield* patchBackendService(context, news, body, admitted);
+  const live = yield* attachBackendSecurityPolicy(context, news, patched, admitted.id);
+
+  const remaining = [
+    ...backendServiceDrift(news, description, live),
+    ...(securityPolicyDrift(news, live) ? ["securityPolicy"] : []),
+  ];
+  if (remaining.length > 0) {
+    return yield* EdgeComputeResourceNotConverged.make({
+      resource,
+      fields: remaining,
+    });
+  }
+  return toAttributes(project, live);
+});
+
+const deleteBackendService = Effect.fn(function* ({
+  id,
+  output,
+}: BackendServiceHookInput<"delete">) {
+  const api = yield* makeEdgeComputeApi();
+  const resource = `Backend service ${output.name}`;
+  const url = backendServiceUrl(output.project, output.name);
+  // A same-name object someone else recreated is not ours to delete.
+  const live = yield* api.get(resource, url, LiveBackendService);
+  if (live === undefined || !(yield* isAdmitted({ id, admittedId: output.id, live }))) {
+    return;
+  }
+  const deleted = yield* api.delete(resource, url);
+  if (deleted !== "gone") {
+    yield* api.settle(resource, output.project, deleted, {
+      ignore: ["RESOURCE_NOT_FOUND"],
+    });
+  }
+});
+
 /**
  * The provider of `EdgeBackendService`. It uses the stack's GCP
  * credentials and HTTP client, the same ones the native providers use.
  */
 export const EdgeBackendServiceProvider = Provider.succeed(EdgeBackendService, {
   stables: ["project", "name", "id", "selfLink", "creationTimestamp"],
-
-  diff: Effect.fn(function* ({ news, olds, output }) {
-    const previous = olds ?? output;
-    if (previous === undefined) {
-      return;
-    }
-    // Identity fields are plain strings; an unresolved one cannot differ yet.
-    const changed = (key: "project" | "name" | "loadBalancingScheme") =>
-      Option.exists(resolvedStringProp(key)(news), (next) => next !== previous[key]);
-    if (changed("project") || changed("name")) {
-      return { action: "replace" as const, deleteFirst: false };
-    }
-    if (changed("loadBalancingScheme")) {
-      // The same name cannot exist twice, so the old one goes first.
-      return { action: "replace" as const, deleteFirst: true };
-    }
-  }),
-
-  read: Effect.fn(function* ({ id, olds, output, previous }) {
-    const api = yield* makeEdgeComputeApi();
-    const project = output?.project ?? olds.project;
-    const name = output?.name ?? olds.name;
-    const live = yield* api.get(
-      `Backend service ${name}`,
-      backendServiceUrl(project, name),
-      LiveBackendService,
-    );
-    if (live === undefined) {
-      return;
-    }
-    const attributes = toAttributes(project, live);
-    const owned =
-      (yield* isOwnedDescription({ id, description: live.description })) ||
-      (previous !== undefined && previous.selfLink === live.selfLink);
-    return owned ? attributes : Unowned(attributes);
-  }),
-
-  reconcile: Effect.fn(function* ({ id, news, output }) {
-    const api = yield* makeEdgeComputeApi();
-    const { project, name } = news;
-    const resource = `Backend service ${name}`;
-    const url = backendServiceUrl(project, name);
-    const description = yield* ownedDescription({ id, description: news.description });
-    const body = desiredBody(news, description);
-    // Every readback must still be the object admitted below.
-    let admittedId: string | undefined;
-    const read = (operation: string) =>
-      api.get(resource, url, LiveBackendService).pipe(
-        Effect.flatMap((candidate) => requirePresent({ resource, operation, live: candidate })),
-        Effect.filterOrFail(
-          (candidate) => admittedId === undefined || candidate.id === admittedId,
-          () => EdgeComputeResourceUnowned.make({ resource }),
-        ),
-      );
-
-    let live = yield* api.get(resource, url, LiveBackendService);
-    if (live === undefined) {
-      const inserted = yield* api.insert(
-        resource,
-        `${computeRoot}/projects/${project}/global/backendServices`,
-        body,
-      );
-      // Admitted by the insert's own target ID, or else by the marker: a
-      // conflict is ours only after a retried insert that went through.
-      const insertedId =
-        inserted === "conflict"
-          ? undefined
-          : (yield* api.settle(resource, project, inserted)).targetId;
-      live = yield* read("insert");
-      // A conflict is success only if the existing backend is ours, as
-      // after a retried insert whose first attempt went through.
-      if (!(yield* isAdmitted({ id, admittedId: insertedId, live }))) {
-        return yield* EdgeComputeResourceUnowned.make({ resource });
-      }
-    } else if (!(yield* isAdmitted({ id, admittedId: output?.id, live }))) {
-      // Never take over a foreign backend: adoption admits only the object
-      // it read, by ID.
-      return yield* EdgeComputeResourceUnowned.make({ resource });
-    }
-
-    admittedId = live.id;
-
-    if (live.loadBalancingScheme !== news.loadBalancingScheme) {
-      return yield* EdgeComputeResourceNotConverged.make({
-        resource,
-        fields: ["loadBalancingScheme"],
-      });
-    }
-
-    // Only mutable fields, under the fingerprint just read; a concurrent
-    // change (or a retried PATCH that already applied) is reread.
-    const { name: _name, loadBalancingScheme: _scheme, ...mutable } = body;
-    for (let attempt = 0; backendServiceDrift(news, description, live).length > 0; attempt++) {
-      const patched = yield* api
-        .mutate(
-          resource,
-          "patch",
-          HttpClientRequest.patch(url).pipe(
-            HttpClientRequest.bodyJsonUnsafe({
-              ...mutable,
-              fingerprint: live.fingerprint,
-            }),
-          ),
-        )
-        .pipe(
-          Effect.map((operation) => ({ operation })),
-          Effect.catchIf(
-            (error) => error.status === 412 && attempt < stalePatchRetries,
-            () => Effect.succeed({ operation: undefined }),
-          ),
-        );
-      if (patched.operation !== undefined) {
-        yield* requireAdmittedTarget({
-          resource,
-          admittedId,
-          settled: yield* api.settle(resource, project, patched.operation),
-        });
-      }
-      live = yield* read("patch");
-      if (patched.operation !== undefined) {
-        break;
-      }
-    }
-
-    if (securityPolicyDrift(news, live)) {
-      const attached = yield* api.mutate(
-        resource,
-        "setSecurityPolicy",
-        HttpClientRequest.post(`${url}/setSecurityPolicy`).pipe(
-          HttpClientRequest.bodyJsonUnsafe({
-            securityPolicy: news.securityPolicy,
-          }),
-        ),
-      );
-      yield* requireAdmittedTarget({
-        resource,
-        admittedId,
-        settled: yield* api.settle(resource, project, attached),
-      });
-      live = yield* read("setSecurityPolicy");
-    }
-
-    const remaining = [
-      ...backendServiceDrift(news, description, live),
-      ...(securityPolicyDrift(news, live) ? ["securityPolicy"] : []),
-    ];
-    if (remaining.length > 0) {
-      return yield* EdgeComputeResourceNotConverged.make({
-        resource,
-        fields: remaining,
-      });
-    }
-    return toAttributes(project, live);
-  }),
-
-  delete: Effect.fn(function* ({ id, output }) {
-    const api = yield* makeEdgeComputeApi();
-    const resource = `Backend service ${output.name}`;
-    const url = backendServiceUrl(output.project, output.name);
-    // A same-name object someone else recreated is not ours to delete.
-    const live = yield* api.get(resource, url, LiveBackendService);
-    if (live === undefined || !(yield* isAdmitted({ id, admittedId: output.id, live }))) {
-      return;
-    }
-    const deleted = yield* api.delete(resource, url);
-    if (deleted !== "gone") {
-      yield* api.settle(resource, output.project, deleted, {
-        ignore: ["RESOURCE_NOT_FOUND"],
-      });
-    }
-  }),
+  diff: diffBackendService,
+  read: readBackendService,
+  reconcile: reconcileBackendService,
+  delete: deleteBackendService,
 });
