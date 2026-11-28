@@ -24,7 +24,7 @@ import {
 } from "./edge-compute-api";
 import { resolvedStringProp } from "./provider-inputs";
 
-/** One Cloud Armor rule, with only the fields the Kvitbit edge sets. */
+/** @public One Cloud Armor rule, with only the fields the Kvitbit edge sets. */
 export interface EdgeSecurityPolicyRule {
   readonly priority: number;
   readonly action: string;
@@ -60,6 +60,7 @@ export interface EdgeSecurityPolicyProps {
   readonly rules: ReadonlyArray<EdgeSecurityPolicyRule>;
 }
 
+/** @public Live attributes returned by the edge security policy provider. */
 export interface EdgeSecurityPolicyAttributes {
   readonly project: string;
   readonly name: string;
@@ -253,6 +254,251 @@ const ruleBody = (rule: EdgeSecurityPolicyRule, live?: LiveRule) => {
 const policiesUrl = (project: string) =>
   `${computeRoot}/projects/${project}/global/securityPolicies`;
 
+type SecurityPolicyHookInput<Hook extends "diff" | "read" | "reconcile" | "delete"> = Parameters<
+  NonNullable<Provider.ProviderService<EdgeSecurityPolicy>[Hook]>
+>[0];
+
+const diffSecurityPolicy = Effect.fn(function* ({
+  news,
+  olds,
+  output,
+}: SecurityPolicyHookInput<"diff">) {
+  const previous = olds ?? output;
+  if (previous === undefined) {
+    return;
+  }
+  // Identity fields are plain strings; an unresolved one cannot differ yet.
+  const changed = (key: "project" | "name" | "type") =>
+    Option.exists(resolvedStringProp(key)(news), (next) => next !== previous[key]);
+  if (changed("project") || changed("name")) {
+    return { action: "replace" as const, deleteFirst: false };
+  }
+  if (changed("type")) {
+    return { action: "replace" as const, deleteFirst: true };
+  }
+});
+
+const readSecurityPolicy = Effect.fn(function* ({
+  id,
+  olds,
+  output,
+  previous,
+}: SecurityPolicyHookInput<"read">) {
+  const api = yield* makeEdgeComputeApi();
+  const project = output?.project ?? olds.project;
+  const name = output?.name ?? olds.name;
+  const live = yield* api.get(
+    `Security policy ${name}`,
+    `${policiesUrl(project)}/${name}`,
+    LiveSecurityPolicy,
+  );
+  if (live === undefined) {
+    return;
+  }
+  const attributes = toAttributes(project, live);
+  const owned =
+    (yield* isOwnedDescription({ id, description: live.description })) ||
+    (previous !== undefined && previous.selfLink === live.selfLink);
+  return owned ? attributes : Unowned(attributes);
+});
+
+interface SecurityPolicyRequest {
+  readonly api: Effect.Success<ReturnType<typeof makeEdgeComputeApi>>;
+  readonly resource: string;
+  readonly url: string;
+  readonly project: string;
+}
+
+const requireLiveSecurityPolicy = (
+  { api, resource, url }: SecurityPolicyRequest,
+  operation: string,
+  admittedId?: string,
+) =>
+  api.get(resource, url, LiveSecurityPolicy).pipe(
+    Effect.flatMap((candidate) => requirePresent({ resource, operation, live: candidate })),
+    Effect.filterOrFail(
+      (candidate) => admittedId === undefined || candidate.id === admittedId,
+      () => EdgeComputeResourceUnowned.make({ resource }),
+    ),
+  );
+
+const admitSecurityPolicy = Effect.fnUntraced(function* (
+  context: SecurityPolicyRequest,
+  id: string,
+  previousId: string | undefined,
+  news: EdgeSecurityPolicyProps,
+  description: string,
+) {
+  const { api, resource, url, project } = context;
+  let live = yield* api.get(resource, url, LiveSecurityPolicy);
+  let admittedId = previousId;
+  if (live === undefined) {
+    const body = {
+      name: news.name,
+      description,
+      type: news.type,
+      rules: Arr.map(news.rules, (rule) => ruleBody(rule)),
+    };
+    const inserted = yield* api.insert(resource, policiesUrl(project), body);
+    // If the insert gives no target ID, admission requires the ownership marker.
+    admittedId =
+      inserted === "conflict"
+        ? undefined
+        : (yield* api.settle(resource, project, inserted)).targetId;
+    live = yield* requireLiveSecurityPolicy(context, "insert");
+  }
+  if (!(yield* isAdmitted({ id, admittedId, live }))) {
+    return yield* EdgeComputeResourceUnowned.make({ resource });
+  }
+  return live;
+});
+
+const securityPolicyUpdates = (context: SecurityPolicyRequest, admittedId: string | undefined) => {
+  const { api, resource, project } = context;
+  const read = (operation: string) => requireLiveSecurityPolicy(context, operation, admittedId);
+  // Check the policy ID before each mutation, then verify which object it changed.
+  const writeWith =
+    (mutate: typeof api.mutate) =>
+    (operation: string, request: HttpClientRequest.HttpClientRequest) =>
+      read(operation).pipe(
+        Effect.andThen(mutate(resource, operation, request)),
+        Effect.flatMap((pending) => api.settle(resource, project, pending)),
+        Effect.flatMap((settled) => requireAdmittedTarget({ resource, admittedId, settled })),
+      );
+  return { read, write: writeWith(api.mutate), writeRule: writeWith(api.mutateOnce) };
+};
+
+const syncSecurityPolicyRulePass = Effect.fnUntraced(function* (
+  { url }: SecurityPolicyRequest,
+  { read, writeRule }: ReturnType<typeof securityPolicyUpdates>,
+  rules: ReadonlyArray<EdgeSecurityPolicyRule>,
+) {
+  const current = yield* read("rules");
+  const changes = ruleChanges(rules, current.rules ?? []);
+  for (const rule of changes.add) {
+    yield* writeRule(
+      "addRule",
+      HttpClientRequest.post(`${url}/addRule`).pipe(
+        HttpClientRequest.bodyJsonUnsafe(ruleBody(rule)),
+      ),
+    );
+  }
+  for (const rule of changes.patch) {
+    yield* writeRule(
+      "patchRule",
+      HttpClientRequest.post(`${url}/patchRule`).pipe(
+        HttpClientRequest.setUrlParam("priority", String(rule.priority)),
+        HttpClientRequest.bodyJsonUnsafe(
+          ruleBody(
+            rule,
+            Option.getOrUndefined(
+              Arr.findFirst(
+                current.rules ?? [],
+                (candidate) => candidate.priority === rule.priority,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+  for (const priority of changes.remove) {
+    yield* writeRule(
+      "removeRule",
+      HttpClientRequest.post(`${url}/removeRule`).pipe(
+        HttpClientRequest.setUrlParam("priority", String(priority)),
+      ),
+    );
+  }
+});
+
+// Rule methods take no request ID. After a lost answer, read the policy and
+// recompute its pending rule changes before sending any further mutations.
+const syncSecurityPolicyRules = Effect.fnUntraced(function* (
+  context: SecurityPolicyRequest,
+  updates: ReturnType<typeof securityPolicyUpdates>,
+  rules: ReadonlyArray<EdgeSecurityPolicyRule>,
+) {
+  const syncRules = syncSecurityPolicyRulePass(context, updates, rules);
+  for (let pass = 1; ; pass++) {
+    const synced = yield* syncRules.pipe(
+      Effect.as(true),
+      Effect.catchIf(
+        (error) => pass < ruleSyncPasses && isAmbiguousFailure(error),
+        () => Effect.succeed(false),
+      ),
+    );
+    if (synced) {
+      break;
+    }
+  }
+});
+
+const reconcileSecurityPolicy = Effect.fn(function* ({
+  id,
+  news,
+  output,
+}: SecurityPolicyHookInput<"reconcile">) {
+  const api = yield* makeEdgeComputeApi();
+  const { project, name } = news;
+  const resource = `Security policy ${name}`;
+  const url = `${policiesUrl(project)}/${name}`;
+  const description = yield* ownedDescription({ id, description: news.description });
+  const context = { api, resource, project, url };
+  const admitted = yield* admitSecurityPolicy(context, id, output?.id, news, description);
+  if (admitted.type !== news.type) {
+    return yield* EdgeComputeResourceNotConverged.make({
+      resource,
+      fields: ["type"],
+    });
+  }
+
+  const updates = securityPolicyUpdates(context, admitted.id);
+  const { read, write } = updates;
+  if ((admitted.description ?? "") !== description) {
+    yield* write(
+      "patch",
+      HttpClientRequest.patch(url).pipe(
+        HttpClientRequest.bodyJsonUnsafe({
+          description,
+          fingerprint: admitted.fingerprint,
+        }),
+      ),
+    );
+  }
+  yield* syncSecurityPolicyRules(context, updates, news.rules);
+  const live = yield* read("readback");
+
+  const remaining = policyDrift(news, description, live);
+  if (remaining.length > 0) {
+    return yield* EdgeComputeResourceNotConverged.make({
+      resource,
+      fields: remaining,
+    });
+  }
+  return toAttributes(project, live);
+});
+
+const deleteSecurityPolicy = Effect.fn(function* ({
+  id,
+  output,
+}: SecurityPolicyHookInput<"delete">) {
+  const api = yield* makeEdgeComputeApi();
+  const resource = `Security policy ${output.name}`;
+  const url = `${policiesUrl(output.project)}/${output.name}`;
+  // A same-name object someone else recreated is not ours to delete.
+  const live = yield* api.get(resource, url, LiveSecurityPolicy);
+  if (live === undefined || !(yield* isAdmitted({ id, admittedId: output.id, live }))) {
+    return;
+  }
+  const deleted = yield* api.delete(resource, url);
+  if (deleted !== "gone") {
+    yield* api.settle(resource, output.project, deleted, {
+      ignore: ["RESOURCE_NOT_FOUND"],
+    });
+  }
+});
+
 /**
  * The provider of `EdgeSecurityPolicy`: insert with every rule, then keep
  * the description and rules in step with `addRule`, `patchRule` and
@@ -260,197 +506,8 @@ const policiesUrl = (project: string) =>
  */
 export const EdgeSecurityPolicyProvider = Provider.succeed(EdgeSecurityPolicy, {
   stables: ["project", "name", "id", "selfLink", "creationTimestamp"],
-
-  diff: Effect.fn(function* ({ news, olds, output }) {
-    const previous = olds ?? output;
-    if (previous === undefined) {
-      return;
-    }
-    // Identity fields are plain strings; an unresolved one cannot differ yet.
-    const changed = (key: "project" | "name" | "type") =>
-      Option.exists(resolvedStringProp(key)(news), (next) => next !== previous[key]);
-    if (changed("project") || changed("name")) {
-      return { action: "replace" as const, deleteFirst: false };
-    }
-    if (changed("type")) {
-      return { action: "replace" as const, deleteFirst: true };
-    }
-  }),
-
-  read: Effect.fn(function* ({ id, olds, output, previous }) {
-    const api = yield* makeEdgeComputeApi();
-    const project = output?.project ?? olds.project;
-    const name = output?.name ?? olds.name;
-    const live = yield* api.get(
-      `Security policy ${name}`,
-      `${policiesUrl(project)}/${name}`,
-      LiveSecurityPolicy,
-    );
-    if (live === undefined) {
-      return;
-    }
-    const attributes = toAttributes(project, live);
-    const owned =
-      (yield* isOwnedDescription({ id, description: live.description })) ||
-      (previous !== undefined && previous.selfLink === live.selfLink);
-    return owned ? attributes : Unowned(attributes);
-  }),
-
-  reconcile: Effect.fn(function* ({ id, news, output }) {
-    const api = yield* makeEdgeComputeApi();
-    const { project, name } = news;
-    const resource = `Security policy ${name}`;
-    const url = `${policiesUrl(project)}/${name}`;
-    const description = yield* ownedDescription({ id, description: news.description });
-    // Every readback must still be the object admitted below.
-    let admittedId: string | undefined;
-    const read = (operation: string) =>
-      api.get(resource, url, LiveSecurityPolicy).pipe(
-        Effect.flatMap((candidate) => requirePresent({ resource, operation, live: candidate })),
-        Effect.filterOrFail(
-          (candidate) => admittedId === undefined || candidate.id === admittedId,
-          () => EdgeComputeResourceUnowned.make({ resource }),
-        ),
-      );
-    // Each write first checks the policy is still the admitted one, and
-    // afterwards that its operation changed that one.
-    const write = (operation: string, request: HttpClientRequest.HttpClientRequest) =>
-      read(operation).pipe(
-        Effect.andThen(api.mutate(resource, operation, request)),
-        Effect.flatMap((pending) => api.settle(resource, project, pending)),
-        Effect.flatMap((settled) => requireAdmittedTarget({ resource, admittedId, settled })),
-      );
-
-    let live = yield* api.get(resource, url, LiveSecurityPolicy);
-    if (live === undefined) {
-      const body = {
-        name,
-        description,
-        type: news.type,
-        rules: Arr.map(news.rules, (rule) => ruleBody(rule)),
-      };
-      const inserted = yield* api.insert(resource, policiesUrl(project), body);
-      // Admitted by the insert's own target ID, or else by the marker: a
-      // conflict is ours only after a retried insert that went through.
-      const insertedId =
-        inserted === "conflict"
-          ? undefined
-          : (yield* api.settle(resource, project, inserted)).targetId;
-      live = yield* read("insert");
-      if (!(yield* isAdmitted({ id, admittedId: insertedId, live }))) {
-        return yield* EdgeComputeResourceUnowned.make({ resource });
-      }
-    } else if (!(yield* isAdmitted({ id, admittedId: output?.id, live }))) {
-      return yield* EdgeComputeResourceUnowned.make({ resource });
-    }
-
-    admittedId = live.id;
-
-    if (live.type !== news.type) {
-      return yield* EdgeComputeResourceNotConverged.make({
-        resource,
-        fields: ["type"],
-      });
-    }
-
-    if ((live.description ?? "") !== description) {
-      yield* write(
-        "patch",
-        HttpClientRequest.patch(url).pipe(
-          HttpClientRequest.bodyJsonUnsafe({
-            description,
-            fingerprint: live.fingerprint,
-          }),
-        ),
-      );
-    }
-    // Rule methods take no request ID, so each is sent once, after the
-    // policy is confirmed still admitted. A lost answer restarts the pass
-    // from a fresh read of the policy and its rules, so nothing is replayed
-    // blindly against a change that may already apply.
-    const ruleWrite = (operation: string, request: HttpClientRequest.HttpClientRequest) =>
-      read(operation).pipe(
-        Effect.andThen(api.mutateOnce(resource, operation, request)),
-        Effect.flatMap((pending) => api.settle(resource, project, pending)),
-        Effect.flatMap((settled) => requireAdmittedTarget({ resource, admittedId, settled })),
-      );
-    const syncRules = Effect.gen(function* () {
-      const current = yield* read("rules");
-      const changes = ruleChanges(news.rules, current.rules ?? []);
-      for (const rule of changes.add) {
-        yield* ruleWrite(
-          "addRule",
-          HttpClientRequest.post(`${url}/addRule`).pipe(
-            HttpClientRequest.bodyJsonUnsafe(ruleBody(rule)),
-          ),
-        );
-      }
-      for (const rule of changes.patch) {
-        yield* ruleWrite(
-          "patchRule",
-          HttpClientRequest.post(`${url}/patchRule`).pipe(
-            HttpClientRequest.setUrlParam("priority", String(rule.priority)),
-            HttpClientRequest.bodyJsonUnsafe(
-              ruleBody(
-                rule,
-                Option.getOrUndefined(
-                  Arr.findFirst(
-                    current.rules ?? [],
-                    (candidate) => candidate.priority === rule.priority,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      }
-      for (const priority of changes.remove) {
-        yield* ruleWrite(
-          "removeRule",
-          HttpClientRequest.post(`${url}/removeRule`).pipe(
-            HttpClientRequest.setUrlParam("priority", String(priority)),
-          ),
-        );
-      }
-    });
-    for (let pass = 1; ; pass++) {
-      const synced = yield* syncRules.pipe(
-        Effect.as(true),
-        Effect.catchIf(
-          (error) => pass < ruleSyncPasses && isAmbiguousFailure(error),
-          () => Effect.succeed(false),
-        ),
-      );
-      if (synced) {
-        break;
-      }
-    }
-    live = yield* read("readback");
-
-    const remaining = policyDrift(news, description, live);
-    if (remaining.length > 0) {
-      return yield* EdgeComputeResourceNotConverged.make({
-        resource,
-        fields: remaining,
-      });
-    }
-    return toAttributes(project, live);
-  }),
-
-  delete: Effect.fn(function* ({ id, output }) {
-    const api = yield* makeEdgeComputeApi();
-    const resource = `Security policy ${output.name}`;
-    const url = `${policiesUrl(output.project)}/${output.name}`;
-    // A same-name object someone else recreated is not ours to delete.
-    const live = yield* api.get(resource, url, LiveSecurityPolicy);
-    if (live === undefined || !(yield* isAdmitted({ id, admittedId: output.id, live }))) {
-      return;
-    }
-    const deleted = yield* api.delete(resource, url);
-    if (deleted !== "gone") {
-      yield* api.settle(resource, output.project, deleted, {
-        ignore: ["RESOURCE_NOT_FOUND"],
-      });
-    }
-  }),
+  diff: diffSecurityPolicy,
+  read: readSecurityPolicy,
+  reconcile: reconcileSecurityPolicy,
+  delete: deleteSecurityPolicy,
 });
