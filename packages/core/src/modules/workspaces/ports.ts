@@ -42,7 +42,7 @@ import { sha256Hex } from "../../shared/hash";
 import type { IdGenerator } from "../../shared/ids";
 import { newId } from "../../shared/ids";
 import { CoreStore, type StoreUnavailable } from "../../store/CoreStore";
-import { defineCollection, MemoryTables } from "../../store/tables";
+import { type Collection, defineCollection, MemoryTables } from "../../store/tables";
 import type { Branding, IssuingEntity } from "./model";
 import { storeOnly } from "./rules";
 
@@ -202,6 +202,128 @@ const patternInvalid = (params?: Record<string, string>) =>
  * In-memory `WorkspaceSeries` on `MemoryTables` (transactional), approximating the numbering
  * module: one run of N, YYYY/YY/MM tokens, a counter per period that only grows.
  */
+type FakeSeriesRows = Collection<FakeSeriesRow>;
+
+const fakeSeriesView = (row: FakeSeriesRow, today: IsoDate): NumberingSeriesView => {
+  const periodKey = periodKeyOf(row.pattern, today);
+  const nextCounter = row.counters[periodKey] ?? 1;
+  return {
+    id: row.id,
+    kind: row.kind,
+    name: row.name,
+    pattern: row.pattern,
+    isDefault: row.isDefault,
+    periodKey,
+    nextCounter,
+    nextNumber: formatNumber(row.pattern, nextCounter, today),
+  };
+};
+
+const listFakeSeries = (rows: FakeSeriesRows, workspaceId: WorkspaceId) =>
+  rows.list(workspaceId, { orderBy: ["kind"] });
+
+const demoteOtherSeries = Effect.fn("demoteOthers")(function* (
+  rows: FakeSeriesRows,
+  workspaceId: WorkspaceId,
+  kind: DocumentKind,
+  keep: string,
+) {
+  for (const other of yield* listFakeSeries(rows, workspaceId)) {
+    if (other.kind === kind && other.id !== keep && other.isDefault) {
+      yield* storeOnly(rows.update({ ...other, isDefault: false }, other.revision));
+    }
+  }
+});
+
+const createFakeSeries = Effect.fnUntraced(function* (
+  rows: FakeSeriesRows,
+  ids: Context.Context<IdGenerator>,
+  workspaceId: WorkspaceId,
+  input: SeriesInput,
+  today: IsoDate,
+  periodKey: string,
+  all: ReadonlyArray<FakeSeriesRow>,
+) {
+  const first = !EffectArray.some(all, (s) => s.kind === input.kind);
+  const isDefault = first || input.isDefault === true;
+  const id = yield* Effect.provide(newId(NumberingSeriesIdSchema.make), ids);
+  const row = yield* storeOnly(
+    rows.insert({
+      id,
+      workspaceId,
+      revision: 1,
+      kind: input.kind,
+      name: input.name,
+      pattern: input.pattern,
+      isDefault,
+      counters: input.nextNumber === undefined ? {} : { [periodKey]: input.nextNumber },
+    }),
+  );
+  if (isDefault) yield* demoteOtherSeries(rows, workspaceId, input.kind, id);
+  return { view: fakeSeriesView(row, today), before: null };
+});
+
+const updateFakeSeries = Effect.fnUntraced(function* (
+  rows: FakeSeriesRows,
+  workspaceId: WorkspaceId,
+  id: NumberingSeriesId,
+  input: SeriesInput,
+  today: IsoDate,
+  periodKey: string,
+) {
+  const current = yield* rows.lock(workspaceId, id);
+  const before = fakeSeriesView(current, today);
+  if (current.kind !== input.kind) return yield* Conflict.make({ reason: "illegal_transition" });
+  if (input.isDefault === false && current.isDefault) {
+    return yield* Conflict.make({ reason: "illegal_transition" });
+  }
+  const used = current.counters[periodKey] ?? 1;
+  if (input.nextNumber !== undefined && input.nextNumber < used) {
+    return yield* patternInvalid({ reason: "below_used", minimum: String(used) });
+  }
+  const isDefault = current.isDefault || input.isDefault === true;
+  const next = yield* storeOnly(
+    rows.update(
+      {
+        ...current,
+        name: input.name,
+        pattern: input.pattern,
+        isDefault,
+        counters:
+          input.nextNumber === undefined
+            ? current.counters
+            : { ...current.counters, [periodKey]: input.nextNumber },
+      },
+      current.revision,
+    ),
+  );
+  if (isDefault) yield* demoteOtherSeries(rows, workspaceId, input.kind, next.id);
+  return { view: fakeSeriesView(next, today), before };
+});
+
+const configureFakeSeries = Effect.fn("WorkspaceSeries.configure")(function* (
+  rows: FakeSeriesRows,
+  ids: Context.Context<IdGenerator>,
+  workspaceId: WorkspaceId,
+  input: SeriesInput,
+  today: IsoDate,
+) {
+  if (!PATTERN.test(input.pattern)) return yield* patternInvalid();
+  if (
+    input.nextNumber !== undefined &&
+    !(Number.isSafeInteger(input.nextNumber) && input.nextNumber >= 1)
+  ) {
+    return yield* Invalid.make({
+      issues: [{ path: ["nextNumber"], code: "request.malformed" }],
+    });
+  }
+  const periodKey = periodKeyOf(input.pattern, today);
+  const all = yield* listFakeSeries(rows, workspaceId);
+  return input.id === undefined
+    ? yield* createFakeSeries(rows, ids, workspaceId, input, today, periodKey, all)
+    : yield* updateFakeSeries(rows, workspaceId, input.id, input, today, periodKey);
+});
+
 export const WorkspaceSeriesMemory: Layer.Layer<
   WorkspaceSeries,
   never,
@@ -212,101 +334,15 @@ export const WorkspaceSeriesMemory: Layer.Layer<
     const tables = yield* MemoryTables;
     const ids = yield* Effect.context<IdGenerator>();
     const rows = tables.collection(FakeSeries);
-    const view = (row: FakeSeriesRow, today: IsoDate): NumberingSeriesView => {
-      const periodKey = periodKeyOf(row.pattern, today);
-      const nextCounter = row.counters[periodKey] ?? 1;
-      return {
-        id: row.id,
-        kind: row.kind,
-        name: row.name,
-        pattern: row.pattern,
-        isDefault: row.isDefault,
-        periodKey,
-        nextCounter,
-        nextNumber: formatNumber(row.pattern, nextCounter, today),
-      };
-    };
-    const ofWorkspace = (workspaceId: WorkspaceId) => rows.list(workspaceId, { orderBy: ["kind"] });
-    const demoteOthers = Effect.fn("demoteOthers")(function* (
-      workspaceId: WorkspaceId,
-      kind: DocumentKind,
-      keep: string,
-    ) {
-      for (const other of yield* ofWorkspace(workspaceId)) {
-        if (other.kind === kind && other.id !== keep && other.isDefault) {
-          yield* storeOnly(rows.update({ ...other, isDefault: false }, other.revision));
-        }
-      }
-    });
     return {
-      configure: Effect.fn("WorkspaceSeries.configure")(function* (workspaceId, input, today) {
-        if (!PATTERN.test(input.pattern)) return yield* patternInvalid();
-        if (
-          input.nextNumber !== undefined &&
-          !(Number.isSafeInteger(input.nextNumber) && input.nextNumber >= 1)
-        ) {
-          return yield* Invalid.make({
-            issues: [{ path: ["nextNumber"], code: "request.malformed" }],
-          });
-        }
-        const periodKey = periodKeyOf(input.pattern, today);
-        const all = yield* ofWorkspace(workspaceId);
-        if (input.id === undefined) {
-          const first = !EffectArray.some(all, (s) => s.kind === input.kind);
-          const isDefault = first || input.isDefault === true;
-          const id = yield* Effect.provide(newId(NumberingSeriesIdSchema.make), ids);
-          const row = yield* storeOnly(
-            rows.insert({
-              id,
-              workspaceId,
-              revision: 1,
-              kind: input.kind,
-              name: input.name,
-              pattern: input.pattern,
-              isDefault,
-              counters: input.nextNumber === undefined ? {} : { [periodKey]: input.nextNumber },
-            }),
-          );
-          if (isDefault) yield* demoteOthers(workspaceId, input.kind, id);
-          return { view: view(row, today), before: null };
-        }
-        const current = yield* rows.lock(workspaceId, input.id);
-        const before = view(current, today);
-        if (current.kind !== input.kind)
-          return yield* Conflict.make({ reason: "illegal_transition" });
-        if (input.isDefault === false && current.isDefault) {
-          return yield* Conflict.make({ reason: "illegal_transition" });
-        }
-        const used = current.counters[periodKey] ?? 1;
-        if (input.nextNumber !== undefined && input.nextNumber < used) {
-          return yield* patternInvalid({ reason: "below_used", minimum: String(used) });
-        }
-        const isDefault = current.isDefault || input.isDefault === true;
-        const next = yield* storeOnly(
-          rows.update(
-            {
-              ...current,
-              name: input.name,
-              pattern: input.pattern,
-              isDefault,
-              counters:
-                input.nextNumber === undefined
-                  ? current.counters
-                  : { ...current.counters, [periodKey]: input.nextNumber },
-            },
-            current.revision,
-          ),
-        );
-        if (isDefault) yield* demoteOthers(workspaceId, input.kind, next.id);
-        return { view: view(next, today), before };
-      }),
+      configure: configureFakeSeries.bind(undefined, rows, ids),
       list: Effect.fn("WorkspaceSeries.list")((workspaceId, today) =>
-        Effect.map(ofWorkspace(workspaceId), (all) =>
-          EffectArray.map(all, (row) => view(row, today)),
+        Effect.map(listFakeSeries(rows, workspaceId), (all) =>
+          EffectArray.map(all, (row) => fakeSeriesView(row, today)),
         ),
       ),
       ensureDefaults: Effect.fn("WorkspaceSeries.ensureDefaults")(function* (workspaceId, kinds) {
-        const all = yield* ofWorkspace(workspaceId);
+        const all = yield* listFakeSeries(rows, workspaceId);
         for (const kind of kinds) {
           if (EffectArray.some(all, (s) => s.kind === kind)) continue;
           const id = yield* Effect.provide(newId(NumberingSeriesIdSchema.make), ids);

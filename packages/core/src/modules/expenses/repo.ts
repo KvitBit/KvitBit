@@ -19,6 +19,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type * as Option from "effect/Option";
 import type { StoreUnavailable, UniqueViolation } from "../../store/CoreStore";
+import type { Collection } from "../../store/tables";
 import { defineCollection, MemoryTables } from "../../store/tables";
 import { AttachmentRow, ExpenseRow } from "./model";
 
@@ -123,14 +124,55 @@ export class ExpensesRepo extends Context.Service<
   }
 >()("@kvitbit/core/modules/expenses/repo/ExpensesRepo") {}
 
+const pageRows = (
+  expenses: Collection<ExpenseRow>,
+  workspaceId: WorkspaceId,
+  request: ExpensePageRequest,
+) => {
+  const where =
+    request.status === undefined
+      ? { removedAt: null }
+      : { removedAt: null, status: request.status };
+  const query = {
+    where,
+    orderBy: ["id"],
+    direction: "desc",
+    limit: request.limit,
+  } as const;
+  return expenses
+    .list(
+      workspaceId,
+      request.beforeId === undefined
+        ? query
+        : { ...query, range: { id: { lt: request.beforeId } } },
+    )
+    .pipe(Effect.map((rows) => EffectArray.filter(rows, (row) => row.removedAt === null)));
+};
+
+const withAttachmentCounts = (
+  rows: ReadonlyArray<ExpenseRow>,
+  attachments: ReadonlyArray<AttachmentRow>,
+) => {
+  const counts = new Map<ExpenseId, number>();
+  for (const attachment of attachments) {
+    counts.set(attachment.expenseId, (counts.get(attachment.expenseId) ?? 0) + 1);
+  }
+  return EffectArray.map(rows, (row) => ({ row, attachments: counts.get(row.id) ?? 0 }));
+};
+
+type ExpenseReportRange = Parameters<ExpensesRepo["Service"]["completeIn"]>[1];
+
+const fallsInRange = (row: ExpenseRow, range: ExpenseReportRange) => {
+  const date = range.field === "issuedOn" ? row.issuedOn : (row.figures?.taxPoint ?? null);
+  return date !== null && date >= range.from && date <= range.to;
+};
+
 /** In-memory `ExpensesRepo` on `MemoryTables` (tests). */
 export const ExpensesRepoMemory: Layer.Layer<ExpensesRepo, never, MemoryTables> = Layer.effect(
   ExpensesRepo,
   Effect.map(MemoryTables, (tables) => {
     const expenses = tables.collection(ExpensesTable);
     const attachments = tables.collection(AttachmentsTable);
-    const live = (rows: ReadonlyArray<ExpenseRow>) =>
-      EffectArray.filter(rows, (r) => r.removedAt === null);
     const attachmentsOf = (ws: WorkspaceId, expenseIds: ReadonlyArray<ExpenseId>) =>
       expenseIds.length === 0
         ? Effect.succeed<ReadonlyArray<AttachmentRow>>([])
@@ -140,57 +182,22 @@ export const ExpensesRepoMemory: Layer.Layer<ExpensesRepo, never, MemoryTables> 
       lock: (ws, id) => expenses.lock(ws, id),
       insert: expenses.insert,
       update: expenses.update,
-      page: Effect.fn("ExpensesRepo.page")((ws, request) => {
-        const where =
-          request.status === undefined
-            ? { removedAt: null }
-            : { removedAt: null, status: request.status };
-        const query = {
-          where,
-          orderBy: ["id"],
-          direction: "desc",
-          limit: request.limit,
-        } as const;
-        return expenses
-          .list(
-            ws,
-            request.beforeId === undefined
-              ? query
-              : { ...query, range: { id: { lt: request.beforeId } } },
-          )
-          .pipe(
-            Effect.map(live),
-            Effect.flatMap((rows) =>
-              Effect.map(
-                attachmentsOf(
-                  ws,
-                  EffectArray.map(rows, (r) => r.id),
-                ),
-                (atts) => {
-                  const counts = new Map<string, number>();
-                  for (const a of atts) counts.set(a.expenseId, (counts.get(a.expenseId) ?? 0) + 1);
-                  return EffectArray.map(rows, (row) => ({
-                    row,
-                    attachments: counts.get(row.id) ?? 0,
-                  }));
-                },
-              ),
-            ),
-          );
+      page: Effect.fn("ExpensesRepo.page")(function* (ws, request) {
+        const rows = yield* pageRows(expenses, ws, request);
+        const pageAttachments = yield* attachmentsOf(
+          ws,
+          EffectArray.map(rows, (row) => row.id),
+        );
+        return withAttachmentCounts(rows, pageAttachments);
       }),
       detail: (ws, id) =>
         Effect.flatMap(expenses.get(ws, id), (row) =>
           Effect.map(attachmentsOf(ws, [row.id]), (details) => ({ row, attachments: details })),
         ),
       completeIn: (ws, range) =>
-        expenses.list(ws, { where: { status: "complete", removedAt: null } }).pipe(
-          Effect.map((rows) =>
-            EffectArray.filter(rows, (r) => {
-              const date = range.field === "issuedOn" ? r.issuedOn : (r.figures?.taxPoint ?? null);
-              return date !== null && date >= range.from && date <= range.to;
-            }),
-          ),
-        ),
+        expenses
+          .list(ws, { where: { status: "complete", removedAt: null } })
+          .pipe(Effect.map((rows) => EffectArray.filter(rows, (row) => fallsInRange(row, range)))),
       countIncomplete: (ws) =>
         expenses
           .list(ws, { where: { status: "incomplete", removedAt: null } })
