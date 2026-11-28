@@ -235,7 +235,7 @@ describe("expenses model", () => {
 });
 
 describe("expenses screens and API/transfer integration", () => {
-  const root = clientRoot({ keepFetch: true });
+  const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
   let losePaymentResponse = false;
   let paymentConfirmed = false;

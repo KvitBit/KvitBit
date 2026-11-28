@@ -14,20 +14,13 @@ const bunFetchGlobals = {
 };
 
 let domRegistered = false;
-let happyDomFetchGlobals: typeof bunFetchGlobals | null = null;
 
 const ensureDom = () => {
   if (!domRegistered) {
     GlobalRegistrator.register();
+    // Keep Bun's HTTP globals together so fetch accepts the abort signals and Cookie headers.
+    Object.assign(globalThis, bunFetchGlobals);
     domRegistered = true;
-    happyDomFetchGlobals = {
-      AbortController: globalThis.AbortController,
-      AbortSignal: globalThis.AbortSignal,
-      Headers: globalThis.Headers,
-      Request: globalThis.Request,
-      Response: globalThis.Response,
-      fetch: globalThis.fetch,
-    };
   }
 };
 
@@ -36,22 +29,14 @@ const ensureDom = () => {
  * effects. Happy DOM is registered once per process so `react-dom/client` keeps
  * a live `window`/`MessageChannel` scheduler across test files; each file gets
  * a fresh root container that is unmounted in `afterAll`.
- * `keepFetch` keeps Bun's fetch, its Request, Response and Headers, and its
- * abort signals in place of the DOM's, for components that talk to a fake
- * server: the DOM's drop forbidden headers such as Cookie.
  */
-export const clientRoot = ({ keepFetch = false }: { readonly keepFetch?: boolean } = {}) => {
+export const clientRoot = () => {
   let root: Root;
   let container: HTMLElement;
   beforeAll(() =>
     Effect.runPromise(
       Effect.gen(function* () {
         ensureDom();
-        if (keepFetch === true) {
-          Object.assign(globalThis, bunFetchGlobals);
-        } else if (happyDomFetchGlobals !== null) {
-          Object.assign(globalThis, happyDomFetchGlobals);
-        }
         // React reads the act environment flag only once a DOM exists.
         Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
         const { createRoot } = yield* Effect.promise(() => import("react-dom/client"));

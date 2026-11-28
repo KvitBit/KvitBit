@@ -203,7 +203,7 @@ describe("templates & recurring model", () => {
 });
 
 describe("templates screens and API integration", () => {
-  const root = clientRoot({ keepFetch: true });
+  const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
 
   beforeAll(() => {

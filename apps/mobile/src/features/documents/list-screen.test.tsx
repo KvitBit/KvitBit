@@ -64,7 +64,7 @@ const makeWorkspace = (role: WorkspaceSummary["role"] = "member"): WorkspaceSumm
 });
 
 describe("DocumentsListScreen", () => {
-  const root = clientRoot({ keepFetch: true });
+  const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
   let requests: string[] = [];
   let listItems: Array<{

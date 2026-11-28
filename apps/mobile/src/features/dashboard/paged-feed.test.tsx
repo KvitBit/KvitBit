@@ -8,7 +8,7 @@ import { eventually } from "../../testing/eventually";
 import { TestProviders } from "../../testing/providers";
 import { FeedProbe } from "../test-probes";
 
-const root = clientRoot({ keepFetch: true });
+const root = clientRoot();
 
 test("superseding a feed read aborts it and a failed refresh retains the last good result", async () => {
   const requests: Array<{

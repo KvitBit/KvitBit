@@ -207,7 +207,7 @@ const makeWireDoc = (overrides: WireDocOverrides = {}) => ({
 });
 
 describe("DocumentDetailScreen and DocumentEditorScreen", () => {
-  const root = clientRoot({ keepFetch: true });
+  const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
   let wireDoc = makeWireDoc();
   let calls: Array<{
