@@ -279,33 +279,13 @@ export const declareKvitbitEdge = Effect.fn("KvitbitStack.declareKvitbitEdge")(f
   let httpTarget: Input<string>;
   let httpsForwardingRule: Output.Output<string | undefined> | undefined;
   if (edge.enableHttps) {
-    const certificate = yield* Compute.SslCertificate("EdgeCertificate", {
-      sslCertificateName: edgeResourceName(config, "edge-cert"),
-      type: "MANAGED",
-      managed: { domains: [...edge.domains] },
-    });
-    const httpsProxy = yield* Compute.TargetHttpsProxy(edgeProtocolId("Https", "Proxy"), {
-      targetHttpsProxyName: edgeResourceName(config, "edge-https"),
-      urlMap: urlMapLink,
-      sslCertificates: [certificate.selfLink.pipe(declaredLink("EdgeCertificate"))],
-    });
-    const https = yield* Compute.GlobalForwardingRule(edgeProtocolId("Https", "ForwardingRule"), {
+    const https = yield* declareHttpsForwardingRule(config, edge, {
       forwardingRuleName: names.httpsForwardingRule,
-      loadBalancingScheme: "EXTERNAL_MANAGED" as const,
-      ipAddress: addressLink,
-      portRange: "443",
-      target: httpsProxy.selfLink.pipe(declaredLink(edgeProtocolId("Https", "Proxy"))),
+      urlMap: urlMapLink,
+      address: addressLink,
     });
     httpsForwardingRule = https.selfLink;
-    const redirectMap = yield* Compute.UrlMap(
-      edgeProtocolId("Https", "RedirectUrlMap"),
-      edgeHttpsRedirectUrlMapProps(config),
-    );
-    const redirectProxy = yield* Compute.TargetHttpProxy("EdgeHttpsRedirectProxy", {
-      targetHttpProxyName: edgeResourceName(config, "https-redirect"),
-      urlMap: redirectMap.selfLink.pipe(declaredLink(edgeProtocolId("Https", "RedirectUrlMap"))),
-    });
-    httpTarget = redirectProxy.selfLink.pipe(declaredLink("EdgeHttpsRedirectProxy"));
+    httpTarget = yield* declareHttpsRedirect(config);
   } else {
     const httpProxy = yield* Compute.TargetHttpProxy(edgeProtocolId("Http", "Proxy"), {
       targetHttpProxyName: names.httpProxy,
@@ -329,4 +309,46 @@ export const declareKvitbitEdge = Effect.fn("KvitbitStack.declareKvitbitEdge")(f
     securityPolicy: policy.selfLink,
     backendServices: [dynamicBackend.selfLink, staticBackend.selfLink] as const,
   };
+});
+
+const declareHttpsForwardingRule = Effect.fnUntraced(function* (
+  config: KvitbitStackConfig,
+  edge: KvitbitEdgeConfig,
+  {
+    forwardingRuleName,
+    urlMap,
+    address,
+  }: {
+    readonly forwardingRuleName: string;
+    readonly urlMap: Input<string>;
+    readonly address: Input<string>;
+  },
+) {
+  const certificate = yield* Compute.SslCertificate("EdgeCertificate", {
+    sslCertificateName: edgeResourceName(config, "edge-cert"),
+    type: "MANAGED",
+    managed: { domains: [...edge.domains] },
+  });
+  const proxy = yield* Compute.TargetHttpsProxy(edgeProtocolId("Https", "Proxy"), {
+    targetHttpsProxyName: edgeResourceName(config, "edge-https"),
+    urlMap,
+    sslCertificates: [certificate.selfLink.pipe(declaredLink("EdgeCertificate"))],
+  });
+  return yield* Compute.GlobalForwardingRule(edgeProtocolId("Https", "ForwardingRule"), {
+    forwardingRuleName,
+    loadBalancingScheme: "EXTERNAL_MANAGED" as const,
+    ipAddress: address,
+    portRange: "443",
+    target: proxy.selfLink.pipe(declaredLink(edgeProtocolId("Https", "Proxy"))),
+  });
+});
+
+const declareHttpsRedirect = Effect.fnUntraced(function* (config: KvitbitStackConfig) {
+  const urlMapId = edgeProtocolId("Https", "RedirectUrlMap");
+  const urlMap = yield* Compute.UrlMap(urlMapId, edgeHttpsRedirectUrlMapProps(config));
+  const proxy = yield* Compute.TargetHttpProxy("EdgeHttpsRedirectProxy", {
+    targetHttpProxyName: edgeResourceName(config, "https-redirect"),
+    urlMap: urlMap.selfLink.pipe(declaredLink(urlMapId)),
+  });
+  return proxy.selfLink.pipe(declaredLink("EdgeHttpsRedirectProxy"));
 });
