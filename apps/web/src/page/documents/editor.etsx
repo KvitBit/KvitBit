@@ -2375,7 +2375,7 @@ const renderTemplatePicker = (
 ) =>
   route._tag === "DocumentNew" && data.templates.length > 0
     ? [
-        <Card attrs={[]} flat={true}>
+        <Card flat={true}>
           <SelectField
             id="editor-template"
             label={txt(locale, "quickTemplate")}

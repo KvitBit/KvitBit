@@ -20,7 +20,7 @@ import { textOf, translator } from "../../app/i18n";
 import type { PageContext } from "../../app/page";
 import * as Remote from "../../app/remote";
 import { defaultReportRoute, href } from "../../app/routing";
-import { attribute, type Markup } from "../../ui/html";
+import type { Markup } from "../../ui/html";
 import {
   Badge,
   Banner,
@@ -41,14 +41,7 @@ import {
   TextArea,
   TextField,
 } from "../../ui/kit.etsx";
-import {
-  bannerVariants,
-  buttonVariants,
-  cardVariants,
-  cn,
-  selectableCardVariants,
-  ui,
-} from "../../ui/styles";
+import { bannerVariants, buttonVariants, cn, selectableCardVariants, ui } from "../../ui/styles";
 import { sCopy } from "./copy";
 import {
   type BankAccount,
@@ -1976,7 +1969,7 @@ const viewDangerZone = (model: Model, ctx: PageContext, _h: Html.H<Message>): Ma
           />
         </div>
       </Card>
-      <Card attrs={[attribute("class", cn(cardVariants(), "border-error [&_h2]:text-error"))]}>
+      <Card className="border-error [&_h2]:text-error">
         <CardTitle title={t.t("settings.dangerZone.transfer")} />
         <p>{t.t("settings.dangerZone.transferBody")}</p>
         {candidates.length === 0
@@ -2011,7 +2004,7 @@ const viewDangerZone = (model: Model, ctx: PageContext, _h: Html.H<Message>): Ma
               </div>,
             ]}
       </Card>
-      <Card attrs={[attribute("class", cn(cardVariants(), "border-error [&_h2]:text-error"))]}>
+      <Card className="border-error [&_h2]:text-error">
         <CardTitle title={t.t("settings.dangerZone.close")} />
         <p>{t.t("settings.dangerZone.closeBody")}</p>
         <TextField

@@ -44,7 +44,7 @@ import {
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
 import { AttachmentObject } from "../../ui/attachment-object";
-import { attribute, type Markup } from "../../ui/html";
+import type { Markup } from "../../ui/html";
 import { Icon } from "../../ui/icons.etsx";
 import {
   Badge,
@@ -69,7 +69,7 @@ import {
   TextField,
   ToggleChip,
 } from "../../ui/kit.etsx";
-import { buttonVariants, cardVariants, cn, dropzoneVariants, ui } from "../../ui/styles";
+import { buttonVariants, cn, dropzoneVariants, ui } from "../../ui/styles";
 import {
   apiCommand,
   CURRENCIES,
@@ -1901,9 +1901,7 @@ const renderAttachmentViewer = (
       : "";
 
   return (
-    <Card
-      attrs={[attribute("class", cn(cardVariants(), "flex flex-col gap-3 lg:sticky lg:top-4"))]}
-    >
+    <Card className="flex flex-col gap-3 lg:sticky lg:top-4">
       <CardTitle
         title={tr.t("expenses.detail.attachments")}
         actions={[

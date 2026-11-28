@@ -3,7 +3,7 @@ import type { View } from "@effect/ui";
 import type { Html } from "@effect/ui/html";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import { type Attribute, type Markup, withAttributes } from "./html";
+import { type Markup, withAttributes } from "./html";
 import { Icon } from "./icons.etsx";
 import {
   UiAlertDialog,
@@ -63,7 +63,6 @@ import {
  * @kvitbit/ui-port/format.
  */
 
-type Attrs = ReadonlyArray<Attribute>;
 type Child<M> = Markup<M> | string;
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
@@ -464,25 +463,17 @@ export const Badge = <M,>(
 export const Card = <M,>(
   _h: Html.H<M>,
   {
-    attrs = [],
     flat = false,
     className,
+    ...data
   }: {
-    readonly attrs?: Attrs | undefined;
     readonly flat?: boolean | undefined;
     readonly className?: string | undefined;
+    readonly [name: `data-${string}`]: string | undefined;
   },
   ...children: ReadonlyArray<View.Input<M>>
 ): Markup<M> => (
-  <section
-    use={(builder) =>
-      withAttributes(builder.class(), [
-        (element) => element.class(cn(cardVariants({ flat }), className)),
-        (element) => element.attr("data-slot", "card"),
-        ...attrs,
-      ])
-    }
-  >
+  <section class={cn(cardVariants({ flat }), className)} data-slot="card" {...data}>
     {children.flat()}
   </section>
 );
@@ -501,20 +492,10 @@ export const CardTitle = <M,>(
 
 export const Page = <M,>(
   _h: Html.H<M>,
-  { attrs = [] }: { readonly attrs?: Attrs | undefined },
+  _props: Record<never, never>,
   ...children: ReadonlyArray<View.Input<M>>
 ): Markup<M> => (
-  <div
-    use={(builder) =>
-      withAttributes(builder.class(), [
-        (element) =>
-          element.class(
-            "mx-auto flex w-full max-w-[1280px] flex-col gap-5 px-4 pt-4 pb-24 md:px-7 md:pt-6 md:pb-12",
-          ),
-        ...attrs,
-      ])
-    }
-  >
+  <div class="mx-auto flex w-full max-w-[1280px] flex-col gap-5 px-4 pt-4 pb-24 md:px-7 md:pt-6 md:pb-12">
     {children.flat()}
   </div>
 );

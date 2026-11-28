@@ -31,7 +31,7 @@ import type { Locale, Prefs, ThemeChoice } from "../../app/prefs";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
 import { performPasskeyRegistration } from "../../app/webauthn";
-import { attribute, type Markup } from "../../ui/html";
+import type { Markup } from "../../ui/html";
 import {
   Badge,
   Banner,
@@ -49,7 +49,7 @@ import {
   Tabs,
   TextField,
 } from "../../ui/kit.etsx";
-import { cardVariants, cn, controlVariants, selectableCardVariants, ui } from "../../ui/styles";
+import { cn, controlVariants, selectableCardVariants, ui } from "../../ui/styles";
 import { sCopy } from "./copy";
 import { PasskeyItem, SessionItem } from "./models";
 
@@ -1763,7 +1763,7 @@ const viewDanger = (model: Model, ctx: PageContext, _h: Html.H<Message>): Markup
   const canSubmit = !blocked && Str.trim(model.danger.confirmText) === phrase;
 
   return (
-    <Card attrs={[attribute("class", cn(cardVariants(), "border-error [&_h2]:text-error"))]}>
+    <Card className="border-error [&_h2]:text-error">
       <CardTitle title={t.t("account.danger.title")} />
       <p>{t.t("account.danger.body")}</p>
       {Arr.map(blockingWorkspaces, (w) => (
