@@ -1,0 +1,711 @@
+import { UiSchema } from "@effect/ui";
+import type { Html } from "@effect/ui/html";
+/**
+ * Screen 08 — Dashboard: KPIs, 12-month SVG cashflow chart, overdue/unpaid queue, recent activity,
+ * quick actions, and onboarding checklist (CTAs pinned right per screens.md #08).
+ */
+import { DashboardView, type WorkspaceId } from "@kvitbit/domain";
+import * as Arr from "effect/Array";
+import * as BigDecimal from "effect/BigDecimal";
+import * as Fn from "effect/Function";
+import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
+import { Failure } from "../../app/api";
+import type { PageCommand } from "../../app/commands";
+import { type Copy, copy, textOf, translator } from "../../app/i18n";
+import {
+  type MessageHandlers,
+  type PageContext,
+  type PageReturn,
+  RouteCases,
+} from "../../app/page";
+import * as Remote from "../../app/remote";
+import { href } from "../../app/routing";
+import { BarChart } from "../../ui/bars.etsx";
+import type { Markup } from "../../ui/html";
+import { Icon } from "../../ui/icons.etsx";
+import {
+  Amount,
+  Badge,
+  Banner,
+  Button,
+  Card,
+  CardTitle,
+  EmptyState,
+  Kpi,
+  LinkButton,
+  Mono,
+  Page,
+  PageHeader,
+  Skeleton,
+} from "../../ui/kit.etsx";
+import { cn, ui } from "../../ui/styles";
+import {
+  apiCommand,
+  canRole,
+  DocumentSummaryData,
+  documentBadges,
+  fmtDate,
+  fmtMoney,
+  kindBadge,
+  readSummaries,
+  sharedCopy,
+  todayPrague,
+  yearPeriodOf,
+} from "./shared.etsx";
+
+export const Route = RouteCases.Dashboard;
+export type Route = typeof Route.Type;
+
+const CopyTable: Copy<
+  | "title"
+  | "subtitle"
+  | "newInvoice"
+  | "newProforma"
+  | "newTemplate"
+  | "allDocuments"
+  | "kpiRevenue"
+  | "kpiUnpaid"
+  | "kpiOverdue"
+  | "kpiOverdueCount"
+  | "kpiExpenses"
+  | "kpiIncomplete"
+  | "cashflowTitle"
+  | "cashflowAria"
+  | "cashflowIn"
+  | "cashflowOut"
+  | "cashflowEmpty"
+  | "queueTitle"
+  | "queueEmpty"
+  | "recentTitle"
+  | "recentEmpty"
+  | "checklistTitle"
+  | "checklistDismiss"
+  | "checkEntity"
+  | "checkEntitySub"
+  | "checkEntityCta"
+  | "checkBank"
+  | "checkBankSub"
+  | "checkBankCta"
+  | "checkInvoice"
+  | "checkInvoiceSub"
+  | "checkInvoiceCta"
+  | "checkTemplate"
+  | "checkTemplateSub"
+  | "checkTemplateCta"
+  | "dueLabel"
+  | "draftLabel"
+> = {
+  cs: {
+    title: "Přehled",
+    subtitle: "Souhrn fakturace, peněžních toků a dokladů k vyřízení",
+    newInvoice: "Nová faktura",
+    newProforma: "Nová zálohová faktura",
+    newTemplate: "Nová šablona",
+    allDocuments: "Všechny doklady",
+    kpiRevenue: "Tržby za období",
+    kpiUnpaid: "Neuhrazeno",
+    kpiOverdue: "Po splatnosti",
+    kpiOverdueCount: "{count} po splatnosti",
+    kpiExpenses: "Náklady za období",
+    kpiIncomplete: "{count} nedokončených",
+    cashflowTitle: "Peněžní toky (12 měsíců)",
+    cashflowAria: "Sloupcový graf příjmů a výdajů za posledních 12 měsíců",
+    cashflowIn: "Příjmy",
+    cashflowOut: "Výdaje",
+    cashflowEmpty: "Zatím žádná data peněžních toků.",
+    queueTitle: "K úhradě a po splatnosti",
+    queueEmpty: "Žádné neuhrazené doklady.",
+    recentTitle: "Poslední doklady",
+    recentEmpty: "Zatím jste nevystavili žádný doklad.",
+    checklistTitle: "Nastavení pracovního prostoru",
+    checklistDismiss: "Skrýt",
+    checkEntity: "Údaje vystavitele",
+    checkEntitySub: "Zkontrolujte IČO, DIČ a zápis v rejstříku",
+    checkEntityCta: "Upravit",
+    checkBank: "Bankovní účet",
+    checkBankSub: "Přidejte účet pro QR platbu na fakturách",
+    checkBankCta: "Nastavit",
+    checkInvoice: "První faktura",
+    checkInvoiceSub: "Vystavte první fakturu nebo zálohu",
+    checkInvoiceCta: "Vystavit",
+    checkTemplate: "Šablony a pravidelná fakturace",
+    checkTemplateSub: "Uložte opakované faktury jako šablonu",
+    checkTemplateCta: "Otevřít",
+    dueLabel: "Splatnost {date}",
+    draftLabel: "Koncept",
+  },
+  en: {
+    title: "Dashboard",
+    subtitle: "Summary of invoicing, cashflow, and items needing attention",
+    newInvoice: "New invoice",
+    newProforma: "New proforma",
+    newTemplate: "New template",
+    allDocuments: "All documents",
+    kpiRevenue: "Revenue (period)",
+    kpiUnpaid: "Unpaid",
+    kpiOverdue: "Overdue",
+    kpiOverdueCount: "{count} overdue",
+    kpiExpenses: "Expenses (period)",
+    kpiIncomplete: "{count} incomplete",
+    cashflowTitle: "Cashflow (12 months)",
+    cashflowAria: "Bar chart of incoming and outgoing cashflow over the last 12 months",
+    cashflowIn: "Incoming",
+    cashflowOut: "Outgoing",
+    cashflowEmpty: "No cashflow data yet.",
+    queueTitle: "Unpaid and overdue",
+    queueEmpty: "No unpaid documents.",
+    recentTitle: "Recent documents",
+    recentEmpty: "No documents issued yet.",
+    checklistTitle: "Workspace setup",
+    checklistDismiss: "Hide",
+    checkEntity: "Issuing entity details",
+    checkEntitySub: "Verify IČO, DIČ, and commercial register line",
+    checkEntityCta: "Review",
+    checkBank: "Bank account",
+    checkBankSub: "Add an account for payment QR codes on invoices",
+    checkBankCta: "Configure",
+    checkInvoice: "First invoice",
+    checkInvoiceSub: "Issue your first invoice or proforma",
+    checkInvoiceCta: "Create",
+    checkTemplate: "Templates and recurring",
+    checkTemplateSub: "Save recurring invoices as templates",
+    checkTemplateCta: "Open",
+    dueLabel: "Due {date}",
+    draftLabel: "Draft",
+  },
+};
+
+const txt = copy(CopyTable);
+
+export const Model = Schema.Struct({
+  route: Route,
+  dashboard: Remote.remoteSchema(DashboardView),
+  recent: DocumentSummaryData.pipe(Schema.Array, Remote.remoteSchema),
+  checklistHidden: Schema.Boolean,
+});
+export type Model = typeof Model.Type;
+
+export const Message = UiSchema.TaggedEnum({
+  LoadedDashboard: { seq: Remote.Seq, data: DashboardView },
+  FailedDashboard: { seq: Remote.Seq, failure: Failure },
+  LoadedRecent: { seq: Remote.Seq, data: Schema.Array(DocumentSummaryData) },
+  FailedRecent: { seq: Remote.Seq, failure: Failure },
+  ClickedRetry: {},
+  ClickedDismissChecklist: {},
+});
+export type Message = typeof Message.Type;
+
+const loadDashboardCommand = (workspaceId: WorkspaceId, seq: Remote.Seq): PageCommand<Message> => {
+  const period = yearPeriodOf(todayPrague());
+  return apiCommand(
+    Message,
+    "LoadDashboard",
+    (c) =>
+      c.reports.dashboard({
+        params: { workspaceId },
+        query: { from: period.from, to: period.to },
+      }),
+    (data): Message => Message.LoadedDashboard({ seq, data }),
+    (failure): Message => Message.FailedDashboard({ seq, failure }),
+  );
+};
+
+const loadRecentCommand = (workspaceId: WorkspaceId, seq: Remote.Seq): PageCommand<Message> =>
+  apiCommand(
+    Message,
+    "LoadRecentDocuments",
+    (c) => c.documents.list({ params: { workspaceId }, query: { limit: 8 } }),
+    (pageData): Message => Message.LoadedRecent({ seq, data: readSummaries(pageData.items) }),
+    (failure): Message => Message.FailedRecent({ seq, failure }),
+  );
+
+const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> => {
+  const ws = ctx.workspace;
+  if (ws === null) {
+    return {
+      model: {
+        route,
+        dashboard: Remote.idle,
+        recent: Remote.idle,
+        checklistHidden: false,
+      },
+    };
+  }
+  const dashboard = Remote.load(Remote.idle);
+  const recent = Remote.load(Remote.idle);
+  return {
+    model: { route, dashboard, recent, checklistHidden: false },
+    commands: [
+      loadDashboardCommand(ws.id, Remote.seqOf(dashboard)),
+      loadRecentCommand(ws.id, Remote.seqOf(recent)),
+    ],
+  };
+};
+
+export const init: {
+  (ctx: PageContext): (route: Route) => PageReturn<Model, Message>;
+  (route: Route, ctx: PageContext): PageReturn<Model, Message>;
+} = Fn.dual(2, initImpl);
+
+const updateImpl = (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> =>
+  Message.match(message, {
+    LoadedDashboard: ({ seq, data }) => ({
+      model: { ...model, dashboard: Remote.succeed(model.dashboard, seq, data) },
+    }),
+    FailedDashboard: ({ seq, failure }) => ({
+      model: { ...model, dashboard: Remote.fail(model.dashboard, seq, failure) },
+    }),
+    LoadedRecent: ({ seq, data }) => ({
+      model: { ...model, recent: Remote.succeed(model.recent, seq, data) },
+    }),
+    FailedRecent: ({ seq, failure }) => ({
+      model: { ...model, recent: Remote.fail(model.recent, seq, failure) },
+    }),
+    ClickedRetry: () => {
+      const ws = ctx.workspace;
+      if (ws === null) return { model };
+      const dashboard = Remote.load(model.dashboard);
+      const recent = Remote.load(model.recent);
+      return {
+        model: { ...model, dashboard, recent },
+        commands: [
+          loadDashboardCommand(ws.id, Remote.seqOf(dashboard)),
+          loadRecentCommand(ws.id, Remote.seqOf(recent)),
+        ],
+      };
+    },
+    ClickedDismissChecklist: () => ({
+      model: { ...model, checklistHidden: true },
+    }),
+  } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
+
+export const update: {
+  (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
+  (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
+} = Fn.dual(3, updateImpl);
+
+const titleImpl = (_model: Model, ctx: PageContext): string => txt(ctx.locale, "title");
+
+export const title: {
+  (ctx: PageContext): (_model: Model) => string;
+  (_model: Model, ctx: PageContext): string;
+} = Fn.dual(2, titleImpl);
+
+const toNumber = (bd: BigDecimal.BigDecimal): number => {
+  const n = Number(BigDecimal.format(bd));
+  return Number.isFinite(n) ? Math.max(0, n) : 0;
+};
+
+const renderCashflowSvg = (
+  _h: Html.H<Message>,
+  locale: PageContext["locale"],
+  points: DashboardView["cashflow"],
+): Markup<Message> => {
+  if (points.length === 0) {
+    return <p class={cn(ui.muted, ui.small)}>{txt(locale, "cashflowEmpty")}</p>;
+  }
+  const groups = Arr.map(points, (point) => ({
+    label: Str.slice(5)(point.month),
+    bars: [
+      { value: toNumber(point.in.amount), tone: "primary" as const },
+      { value: toNumber(point.out.amount), tone: "secondary" as const },
+    ],
+  }));
+
+  return (
+    <div class={ui.stack}>
+      <BarChart label={txt(locale, "cashflowAria")} groups={groups} />
+      <div class="flex items-center gap-4 text-[0.75rem] text-on-surface-variant">
+        <span>
+          <span class="mr-1.5 inline-block h-2.5 w-2.5 rounded-badge bg-primary align-middle" />
+          {txt(locale, "cashflowIn")}
+        </span>
+        <span>
+          <span class="mr-1.5 inline-block h-2.5 w-2.5 rounded-badge bg-outline align-middle" />
+          {txt(locale, "cashflowOut")}
+        </span>
+      </div>
+    </div>
+  );
+};
+
+const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
+  const { locale } = ctx;
+  const ws = ctx.workspace;
+  if (ws === null) {
+    return (
+      <Page>
+        <Banner text={sharedCopy(locale, "noWorkspace")} tone="error" />
+      </Page>
+    );
+  }
+  const slug = ws.slug;
+  const canCreateDraft = canRole(ws.role, "document.draft");
+  const dashData = Remote.dataOf(model.dashboard);
+  const recentData = Remote.dataOf(model.recent);
+
+  return (
+    <Page>
+      {[
+        <PageHeader
+          title={txt(locale, "title")}
+          subtitle={txt(locale, "subtitle")}
+          actions={
+            canCreateDraft
+              ? [
+                  <LinkButton
+                    label={txt(locale, "newProforma")}
+                    href={href({ _tag: "DocumentNew", ws: slug, kind: "proforma" })}
+                  />,
+                  <LinkButton
+                    label={txt(locale, "newInvoice")}
+                    href={href({ _tag: "DocumentNew", ws: slug, kind: "invoice" })}
+                    variant="primary"
+                  />,
+                ]
+              : []
+          }
+        />,
+        ...renderDashboardError(h, locale, model.dashboard),
+        renderKpis(h, locale, dashData),
+        <div class="grid grid-cols-1 items-start gap-4 min-[1025px]:grid-cols-[minmax(0,1.45fr)_minmax(300px,1fr)]">
+          <div class={ui.stack}>
+            <Card>
+              <CardTitle title={txt(locale, "cashflowTitle")} />
+              {dashData === undefined ? (
+                <Skeleton width="100%" height="180px" />
+              ) : (
+                renderCashflowSvg(h, locale, dashData.cashflow)
+              )}
+            </Card>
+            {renderRecent(h, locale, slug, canCreateDraft, recentData)}
+          </div>
+          <div class={ui.stack}>
+            {[
+              renderQueue(h, locale, slug, recentData),
+              ...(model.checklistHidden
+                ? []
+                : renderChecklist(h, locale, slug, canCreateDraft, recentData)),
+            ]}
+          </div>
+        </div>,
+      ]}
+    </Page>
+  );
+};
+
+const renderKpis = (
+  _h: Html.H<Message>,
+  locale: PageContext["locale"],
+  dashData: DashboardView | undefined,
+) => {
+  const dashKpisClass = "grid grid-cols-1 gap-3 min-[641px]:grid-cols-2 min-[1025px]:grid-cols-4";
+  return dashData === undefined ? (
+    <div class={dashKpisClass} aria-busy={String(true)}>
+      <Card>
+        <Skeleton width="50%" height="0.75rem" />
+        <Skeleton width="75%" height="1.5rem" />
+      </Card>
+      <Card>
+        <Skeleton width="50%" height="0.75rem" />
+        <Skeleton width="75%" height="1.5rem" />
+      </Card>
+      <Card>
+        <Skeleton width="50%" height="0.75rem" />
+        <Skeleton width="75%" height="1.5rem" />
+      </Card>
+      <Card>
+        <Skeleton width="50%" height="0.75rem" />
+        <Skeleton width="75%" height="1.5rem" />
+      </Card>
+    </div>
+  ) : (
+    <div class={dashKpisClass}>
+      <Kpi label={txt(locale, "kpiRevenue")} value={fmtMoney(locale, dashData.revenue)} />
+      <Kpi label={txt(locale, "kpiUnpaid")} value={fmtMoney(locale, dashData.unpaid)} />
+      <Kpi
+        label={txt(locale, "kpiOverdue")}
+        value={fmtMoney(locale, dashData.overdue.total)}
+        {...(dashData.overdue.count > 0
+          ? {
+              note: (
+                <Badge
+                  label={txt(locale, "kpiOverdueCount", { count: dashData.overdue.count })}
+                  tone="overdue"
+                />
+              ),
+            }
+          : {})}
+      />
+      <Kpi
+        label={txt(locale, "kpiExpenses")}
+        value={fmtMoney(locale, dashData.expenses)}
+        {...(dashData.incompleteExpenses > 0
+          ? {
+              note: (
+                <Badge
+                  label={txt(locale, "kpiIncomplete", { count: dashData.incompleteExpenses })}
+                  tone="proforma"
+                />
+              ),
+            }
+          : {})}
+      />
+    </div>
+  );
+};
+
+const renderChecklist = (
+  _h: Html.H<Message>,
+  locale: PageContext["locale"],
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+  canCreateDraft: boolean,
+  recentData: ReadonlyArray<DocumentSummaryData> | undefined,
+) => {
+  const hasIssuedDoc = Arr.some(recentData ?? [], (doc) => doc.status === "issued");
+  return [
+    <Card>
+      <CardTitle
+        title={txt(locale, "checklistTitle")}
+        actions={[
+          <Button
+            label={txt(locale, "checklistDismiss")}
+            onClick={Message.ClickedDismissChecklist()}
+            variant="ghost"
+            small={true}
+          />,
+        ]}
+      />
+      <ul class="m-0 flex list-none flex-col p-0">
+        {Arr.map(
+          [
+            {
+              done: true,
+              title: txt(locale, "checkEntity"),
+              sub: txt(locale, "checkEntitySub"),
+              cta: txt(locale, "checkEntityCta"),
+              to: href({ _tag: "Settings", ws: slug, section: "issuingEntity" }),
+            },
+            {
+              done: true,
+              title: txt(locale, "checkBank"),
+              sub: txt(locale, "checkBankSub"),
+              cta: txt(locale, "checkBankCta"),
+              to: href({ _tag: "Settings", ws: slug, section: "bankAccounts" }),
+            },
+            ...(canCreateDraft
+              ? [
+                  {
+                    done: hasIssuedDoc,
+                    title: txt(locale, "checkInvoice"),
+                    sub: txt(locale, "checkInvoiceSub"),
+                    cta: txt(locale, "checkInvoiceCta"),
+                    to: href({ _tag: "DocumentNew", ws: slug, kind: "invoice" }),
+                  },
+                ]
+              : []),
+            {
+              done: false,
+              title: txt(locale, "checkTemplate"),
+              sub: txt(locale, "checkTemplateSub"),
+              cta: txt(locale, "checkTemplateCta"),
+              to: href({ _tag: "Templates", ws: slug }),
+            },
+          ],
+          (item) => (
+            <li class="flex items-center gap-3 border-b border-outline-variant py-2.5 last:border-b-0 last:pb-0">
+              <span
+                class={cn(
+                  "inline-flex h-5 w-5 flex-none items-center justify-center rounded-badge border",
+                  item.done
+                    ? "border-transparent bg-paid-container text-on-paid-container"
+                    : "border-outline text-on-surface-variant",
+                )}
+              >
+                {item.done ? [<Icon name="check" size={14} />] : []}
+              </span>
+              <div class="flex min-w-0 flex-1 flex-col gap-0.5">
+                <strong>{item.title}</strong>
+                <span class={cn(ui.small, ui.muted)}>{item.sub}</span>
+              </div>
+              <span class="ml-auto flex-none" data-slot="checklist-cta">
+                <LinkButton label={item.cta} href={item.to} small={true} />
+              </span>
+            </li>
+          ),
+        )}
+      </ul>
+    </Card>,
+  ];
+};
+
+const renderQueue = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+  recentData: ReadonlyArray<DocumentSummaryData> | undefined,
+) => {
+  const queueItems = Arr.filter(
+    recentData ?? [],
+    (d) =>
+      d.status === "issued" &&
+      (d.overdue || d.settlement === "unpaid" || d.settlement === "partially_paid"),
+  );
+
+  return (
+    <Card>
+      <CardTitle
+        title={txt(locale, "queueTitle")}
+        actions={[
+          <LinkButton
+            label={txt(locale, "allDocuments")}
+            href={href({ _tag: "Documents", ws: slug, query: { overdue: true } })}
+            variant="ghost"
+            small={true}
+          />,
+        ]}
+      />
+      {recentData === undefined ? (
+        <div class={ui.stack} aria-busy={String(true)}>
+          <Skeleton width="100%" height="2rem" />
+          <Skeleton width="100%" height="2rem" />
+          <Skeleton width="100%" height="2rem" />
+        </div>
+      ) : queueItems.length === 0 ? (
+        <EmptyState title={txt(locale, "queueEmpty")} />
+      ) : (
+        <ul class="m-0 flex list-none flex-col p-0">
+          {Arr.map(queueItems.slice(0, 5), (doc) => (
+            <li
+              key={doc.id}
+              class="flex items-center justify-between gap-3 border-b border-outline-variant py-2.5 last:border-b-0 last:pb-0"
+            >
+              <div class="flex min-w-0 flex-col gap-0.5">
+                <a
+                  class="font-medium no-underline hover:underline"
+                  href={href({ _tag: "Document", ws: slug, id: doc.id, tab: "preview" })}
+                >
+                  {doc.contact.name}
+                </a>
+                <div class={ui.row}>
+                  <Mono value={doc.number ?? txt(locale, "draftLabel")} />
+                  <span class={cn(ui.small, ui.muted, ui.num)}>
+                    {txt(locale, "dueLabel", { date: fmtDate(locale, doc.dueOn) })}
+                  </span>
+                </div>
+              </div>
+              <div class={ui.row}>
+                {[
+                  ...documentBadges(h, locale, doc),
+                  <Amount value={fmtMoney(locale, doc.total)} />,
+                ]}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+};
+
+const renderRecent = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+  canCreateDraft: boolean,
+  recentData: ReadonlyArray<DocumentSummaryData> | undefined,
+) => (
+  <Card>
+    <CardTitle
+      title={txt(locale, "recentTitle")}
+      actions={[
+        <LinkButton
+          label={txt(locale, "allDocuments")}
+          href={href({ _tag: "Documents", ws: slug, query: {} })}
+          variant="ghost"
+          small={true}
+        />,
+      ]}
+    />
+    {recentData === undefined ? (
+      <div class={ui.stack} aria-busy={String(true)}>
+        <Skeleton width="100%" height="2rem" />
+        <Skeleton width="100%" height="2rem" />
+        <Skeleton width="100%" height="2rem" />
+      </div>
+    ) : recentData.length === 0 ? (
+      <EmptyState
+        title={txt(locale, "recentEmpty")}
+        action={
+          canCreateDraft ? (
+            <LinkButton
+              label={txt(locale, "newInvoice")}
+              href={href({ _tag: "DocumentNew", ws: slug, kind: "invoice" })}
+              variant="primary"
+            />
+          ) : undefined
+        }
+      />
+    ) : (
+      <ul class="m-0 flex list-none flex-col p-0">
+        {Arr.map(recentData.slice(0, 6), (doc) => (
+          <li
+            key={doc.id}
+            class="flex items-center justify-between gap-3 border-b border-outline-variant py-2.5 last:border-b-0 last:pb-0"
+          >
+            <div class="flex min-w-0 flex-col gap-0.5">
+              <a
+                class="font-medium no-underline hover:underline"
+                href={href({ _tag: "Document", ws: slug, id: doc.id, tab: "preview" })}
+              >
+                {doc.number !== null
+                  ? `${doc.number} · ${doc.contact.name}`
+                  : `${txt(locale, "draftLabel")} · ${doc.contact.name}`}
+              </a>
+              <div class={ui.row}>
+                {[
+                  kindBadge(h, locale, doc.kind),
+                  <span class={cn(ui.small, ui.muted, ui.num)}>
+                    {fmtDate(locale, doc.issuedOn)}
+                  </span>,
+                ]}
+              </div>
+            </div>
+            <div class={ui.row}>
+              {[...documentBadges(h, locale, doc), <Amount value={fmtMoney(locale, doc.total)} />]}
+            </div>
+          </li>
+        ))}
+      </ul>
+    )}
+  </Card>
+);
+
+const renderDashboardError = (
+  _h: Html.H<Message>,
+  locale: PageContext["locale"],
+  dashboard: Model["dashboard"],
+) => {
+  const t = translator(locale);
+  return dashboard._tag === "Failed"
+    ? [
+        <Banner
+          text={textOf(t, dashboard.failure.text)}
+          tone="error"
+          action={
+            <Button
+              label={sharedCopy(locale, "retry")}
+              onClick={Message.ClickedRetry()}
+              small={true}
+            />
+          }
+        />,
+      ]
+    : [];
+};
+
+export const view: {
+  (ctx: PageContext, h: Html.H<Message>): (model: Model) => ReturnType<typeof viewImpl>;
+  (model: Model, ctx: PageContext, h: Html.H<Message>): ReturnType<typeof viewImpl>;
+} = Fn.dual(3, viewImpl);

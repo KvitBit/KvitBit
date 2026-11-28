@@ -1,0 +1,320 @@
+import { UiSchema } from "@effect/ui";
+import type { Html } from "@effect/ui/html";
+/**
+ * Screen 01 — Public Marketing Landing (Persuade).
+ * K4 lockup, T4 subtle pattern hero, 6 bilingual feature cards, miniature invoice preview,
+ * and CTAs to sign-up, sign-in, Android download, and `/app/` PWA.
+ */
+import { ConfigView } from "@kvitbit/api-contract";
+import { Format } from "@kvitbit/ui-port";
+import * as Arr from "effect/Array";
+import * as Fn from "effect/Function";
+import * as Schema from "effect/Schema";
+import { Failure, getPublicConfig } from "../../app/api";
+import { defineApiCommand } from "../../app/commands";
+import { copy, translator } from "../../app/i18n";
+import {
+  type MessageHandlers,
+  type PageContext,
+  type PageReturn,
+  RouteCases,
+} from "../../app/page";
+import * as Remote from "../../app/remote";
+import { href } from "../../app/routing";
+import { Lockup } from "../../ui/brand.etsx";
+import { Icon, type IconName } from "../../ui/icons.etsx";
+import { Badge, Banner, Card, LinkButton, Separator } from "../../ui/kit.etsx";
+import { buttonVariants, cn, ui } from "../../ui/styles";
+import { callApi } from "./_shared.etsx";
+
+export const Route = RouteCases.Landing;
+export type Route = typeof Route.Type;
+
+const ConfigRemote = Remote.remoteSchema(ConfigView);
+
+export const Model = Schema.Struct({
+  route: Route,
+  config: ConfigRemote,
+});
+export type Model = typeof Model.Type;
+
+export const Message = UiSchema.TaggedEnum({
+  GotConfig: { seq: Remote.Seq, config: ConfigView },
+  FailedConfig: { seq: Remote.Seq, failure: Failure },
+});
+export type Message = typeof Message.Type;
+
+const local = copy({
+  cs: {
+    androidCta: "Aplikace pro Android",
+    pwaCta: "Otevřít mobilní web (/app/)",
+    openDashboard: "Přejít do přehledu",
+    featuresHeading: "Vše, co potřebujete pro bezchybnou fakturaci",
+    previewLabel: "Ukázka dokladu",
+    previewNumber: "Faktura 2026-0042",
+    previewIssuer: "Novák Design s.r.o. · IČO 01234567",
+    previewBuyer: "Ateliér Stromovka a.s.",
+    previewDue: "Splatnost 14 dní · QR Platba",
+    previewStatus: "Zaplaceno",
+    selfHostAction: "Stáhnout Android aplikaci",
+  },
+  en: {
+    androidCta: "Android app",
+    pwaCta: "Open mobile web (/app/)",
+    openDashboard: "Open dashboard",
+    featuresHeading: "Everything you need for compliant invoicing",
+    previewLabel: "Document preview",
+    previewNumber: "Invoice 2026-0042",
+    previewIssuer: "Novák Design s.r.o. · IČO 01234567",
+    previewBuyer: "Ateliér Stromovka a.s.",
+    previewDue: "Due in 14 days · QR Platba",
+    previewStatus: "Paid",
+    selfHostAction: "Get the Android app",
+  },
+});
+
+const FEATURES: ReadonlyArray<{
+  readonly icon: IconName;
+  readonly titleKey:
+    | "public.landing.feature.compliance.title"
+    | "public.landing.feature.ares.title"
+    | "public.landing.feature.qr.title"
+    | "public.landing.feature.fx.title"
+    | "public.landing.feature.mobile.title"
+    | "public.landing.feature.mcp.title";
+  readonly bodyKey:
+    | "public.landing.feature.compliance.body"
+    | "public.landing.feature.ares.body"
+    | "public.landing.feature.qr.body"
+    | "public.landing.feature.fx.body"
+    | "public.landing.feature.mobile.body"
+    | "public.landing.feature.mcp.body";
+}> = [
+  {
+    icon: "documents",
+    titleKey: "public.landing.feature.compliance.title",
+    bodyKey: "public.landing.feature.compliance.body",
+  },
+  {
+    icon: "search",
+    titleKey: "public.landing.feature.ares.title",
+    bodyKey: "public.landing.feature.ares.body",
+  },
+  {
+    icon: "check",
+    titleKey: "public.landing.feature.qr.title",
+    bodyKey: "public.landing.feature.qr.body",
+  },
+  {
+    icon: "reports",
+    titleKey: "public.landing.feature.fx.title",
+    bodyKey: "public.landing.feature.fx.body",
+  },
+  {
+    icon: "expenses",
+    titleKey: "public.landing.feature.mobile.title",
+    bodyKey: "public.landing.feature.mobile.body",
+  },
+  {
+    icon: "key",
+    titleKey: "public.landing.feature.mcp.title",
+    bodyKey: "public.landing.feature.mcp.body",
+  },
+];
+
+const FetchConfig = defineApiCommand({
+  message: Message,
+  name: "PublicLandingFetchConfig",
+  args: { seq: Remote.Seq },
+  execute: ({ seq }) =>
+    callApi(
+      getPublicConfig,
+      (cfg) => Message.GotConfig({ seq, config: cfg }),
+      (failure) => Message.FailedConfig({ seq, failure }),
+    ),
+});
+
+const initImpl = (route: Route, _ctx: PageContext): PageReturn<Model, Message> => {
+  const config = Remote.load(Remote.idle);
+  const seq = Remote.seqOf(config);
+  return {
+    model: { route, config },
+    commands: [FetchConfig({ seq })],
+  };
+};
+
+export const init: {
+  (_ctx: PageContext): (route: Route) => PageReturn<Model, Message>;
+  (route: Route, _ctx: PageContext): PageReturn<Model, Message>;
+} = Fn.dual(2, initImpl);
+
+const updateImpl = (
+  model: Model,
+  message: Message,
+  _ctx: PageContext,
+): PageReturn<Model, Message> =>
+  Message.match(message, {
+    GotConfig: ({ seq, config }) => ({
+      model: { ...model, config: Remote.succeed(model.config, seq, config) },
+    }),
+    FailedConfig: ({ seq, failure }) => ({
+      model: { ...model, config: Remote.fail(model.config, seq, failure) },
+    }),
+  } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
+
+export const update: {
+  (message: Message, _ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
+  (model: Model, message: Message, _ctx: PageContext): PageReturn<Model, Message>;
+} = Fn.dual(3, updateImpl);
+
+const titleImpl = (_model: Model, ctx: PageContext): string =>
+  translator(ctx.locale).t("public.landing.title");
+
+export const title: {
+  (ctx: PageContext): (_model: Model) => string;
+  (_model: Model, ctx: PageContext): string;
+} = Fn.dual(2, titleImpl);
+
+const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
+  const t = translator(ctx.locale);
+  const signUpEnabled = Remote.dataOf(model.config)?.features.signUp ?? true;
+  const firstWs = ctx.session._tag === "SignedIn" ? ctx.session.workspaces[0] : undefined;
+  const sampleAmount = Format.moneyDisplay(ctx.locale, { amount: "48400.00", currency: "CZK" });
+
+  return (
+    <div class="flex flex-col gap-12 pb-16" data-slot="landing">
+      <section
+        class="kb-pattern relative border-b border-outline-variant bg-surface-container-low px-4 py-8 min-[761px]:px-7 min-[761px]:py-14"
+        data-slot="landing-hero"
+      >
+        <div class="mx-auto grid max-w-[1120px] grid-cols-[minmax(0,1fr)] items-center gap-9 min-[761px]:grid-cols-[minmax(0,1.25fr)_minmax(0,0.9fr)]">
+          <div class="flex flex-col gap-4.5 rounded-panel border border-outline-variant bg-[color-mix(in_srgb,var(--md-sys-color-surface)_92%,transparent)] p-7">
+            <div class={ui.row}>
+              <Lockup layout="horizontal" height={32} />
+            </div>
+            <span class={cn(ui.small, ui.muted)} data-slot="landing-tagline">
+              {t.t("app.tagline")}
+            </span>
+            <h1
+              class="font-display text-[clamp(1.85rem,3.4vw,2.5rem)] leading-[1.15] tracking-[-0.02em] text-on-surface"
+              data-slot="landing-title"
+            >
+              {t.t("public.landing.title")}
+            </h1>
+            <p class="max-w-[54ch] text-base leading-normal text-on-surface-variant">
+              {t.t("public.landing.subtitle")}
+            </p>
+            {!signUpEnabled
+              ? [<Banner text={t.t("public.landing.signUpDisabled")} tone="info" />]
+              : []}
+            {landingActions(ctx, h, t, firstWs, signUpEnabled)}
+          </div>
+          <aside
+            class="flex flex-col gap-3.5 rounded-panel border border-outline-variant bg-surface-container-lowest p-5"
+            aria-label={local(ctx.locale, "previewLabel")}
+          >
+            <div class={ui.spread}>
+              <strong>{local(ctx.locale, "previewNumber")}</strong>
+              <Badge label={local(ctx.locale, "previewStatus")} tone="paid" />
+            </div>
+            <span class={cn(ui.small, ui.muted)}>{local(ctx.locale, "previewIssuer")}</span>
+            <Separator />
+            <div class={ui.spread}>
+              <span class={ui.small}>{local(ctx.locale, "previewBuyer")}</span>
+              <span class={cn("font-display text-[1.5rem] leading-[1.875rem]", ui.num)}>
+                {sampleAmount.text}
+              </span>
+            </div>
+            <span class={ui.footnote}>{local(ctx.locale, "previewDue")}</span>
+          </aside>
+        </div>
+      </section>
+      <section class="mx-auto flex w-full max-w-[1120px] flex-col gap-5 px-4 min-[761px]:px-7">
+        <h2>{local(ctx.locale, "featuresHeading")}</h2>
+        <div class="grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-4">
+          {Arr.map(FEATURES, (f) => (
+            <Card>
+              <div class="flex flex-col gap-2">
+                <span class="inline-flex h-9 w-9 items-center justify-center rounded-control bg-surface-container text-primary">
+                  <Icon name={f.icon} size={20} />
+                </span>
+                <h3>{t.t(f.titleKey)}</h3>
+                <p class={ui.muted}>{t.t(f.bodyKey)}</p>
+              </div>
+            </Card>
+          ))}
+        </div>
+      </section>
+      <section class="mx-auto flex w-full max-w-[1120px] flex-col gap-5 px-4 min-[761px]:px-7">
+        <div class="flex flex-wrap items-center justify-between gap-4 rounded-panel border border-outline-variant bg-surface-container-low px-6 py-5">
+          <div class="flex flex-col gap-1">
+            <strong>{t.t("app.name")}</strong>
+            <p class={ui.muted}>{t.t("public.landing.selfHosted")}</p>
+          </div>
+          <div class={ui.row}>
+            <LinkButton
+              label={local(ctx.locale, "selfHostAction")}
+              href={href({ _tag: "AndroidDownload" })}
+              variant="secondary"
+            />
+            <a class={buttonVariants({ variant: "ghost" })} href="/app/">
+              {local(ctx.locale, "pwaCta")}
+            </a>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+};
+
+const landingActions = (
+  ctx: PageContext,
+  _h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  firstWs:
+    | Extract<PageContext["session"], { readonly _tag: "SignedIn" }>["workspaces"][number]
+    | undefined,
+  signUpEnabled: boolean,
+) => (
+  <div class="mt-1 flex flex-wrap items-center gap-2.5">
+    {firstWs !== undefined
+      ? [
+          <LinkButton
+            label={local(ctx.locale, "openDashboard")}
+            href={href({ _tag: "Dashboard", ws: firstWs.slug })}
+            variant="primary"
+          />,
+          <LinkButton
+            label={local(ctx.locale, "androidCta")}
+            href={href({ _tag: "AndroidDownload" })}
+            variant="secondary"
+          />,
+        ]
+      : [
+          ...(signUpEnabled
+            ? [
+                <LinkButton
+                  label={t.t("public.landing.cta.signUp")}
+                  href={href({ _tag: "SignUp" })}
+                  variant="primary"
+                />,
+              ]
+            : []),
+          <LinkButton
+            label={t.t("public.landing.cta.signIn")}
+            href={href({ _tag: "SignIn" })}
+            variant={signUpEnabled ? "secondary" : "primary"}
+          />,
+          <LinkButton
+            label={local(ctx.locale, "androidCta")}
+            href={href({ _tag: "AndroidDownload" })}
+            variant="ghost"
+          />,
+        ]}
+  </div>
+);
+
+export const view: {
+  (ctx: PageContext, h: Html.H<Message>): (model: Model) => ReturnType<typeof viewImpl>;
+  (model: Model, ctx: PageContext, h: Html.H<Message>): ReturnType<typeof viewImpl>;
+} = Fn.dual(3, viewImpl);

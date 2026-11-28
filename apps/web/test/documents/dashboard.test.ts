@@ -4,8 +4,8 @@ import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import * as Dashboard from "../../src/page/documents/dashboard";
-import { DocumentSummaryData } from "../../src/page/documents/shared";
+import * as Dashboard from "../../src/page/documents/dashboard.etsx";
+import { DocumentSummaryData } from "../../src/page/documents/shared.etsx";
 import { ctxFor, renderPath, WS } from "../support";
 import { runCommand, sessionWithRole } from "./fixtures";
 

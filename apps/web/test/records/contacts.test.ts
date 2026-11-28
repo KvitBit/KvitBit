@@ -4,8 +4,8 @@ import { Locator } from "@effect/ui/testing";
 import { ContactId } from "@kvitbit/domain";
 import * as Effect from "effect/Effect";
 import { definePage } from "../../src/app/page";
-import * as Contacts from "../../src/page/records/contacts";
-import type { ContactRecord } from "../../src/page/records/shared";
+import * as Contacts from "../../src/page/records/contacts.etsx";
+import type { ContactRecord } from "../../src/page/records/shared.etsx";
 import { ctxFor, renderPath, WS } from "../support";
 
 const SAMPLE_CONTACT: ContactRecord = {

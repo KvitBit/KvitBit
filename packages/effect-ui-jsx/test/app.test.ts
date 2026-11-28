@@ -1,0 +1,66 @@
+import { expect, test } from "bun:test";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import { _assertPageRequirements, filterRef, LikeButton, Page } from "./app.etsx";
+import { renderDemo } from "./render";
+
+test("loads .etsx directly and renders and interacts with Effect UI", async () => {
+  expect(_assertPageRequirements).toBeTrue();
+  const { html, tracked } = await Effect.runPromise(renderDemo());
+  expect(html).toContain("Effect UI + TS 7.1 Content Mapper");
+  expect(html).toContain('<style id="demo-theme">.page > span { color: inherit; }</style>');
+  expect(html).toContain('<section aria-label="Favorites">');
+  expect(html).toContain("Star (0)");
+  expect(html).toContain('<span data-tone="strong">Favorite item</span>');
+  expect(html).toContain("Cart: 2");
+  expect(html).toContain('<option data-testid="filter-option" value="all">Current filter</option>');
+  expect(html).toContain('<ui-select value="all"></ui-select>');
+  expect(html).toContain('<ui-select data-testid="unset-select"></ui-select>');
+  expect(html).toContain('<ui-separator orientation="vertical" decorative aria-hidden="true">');
+  expect(html).toContain('<ui-separator orientation="horizontal" aria-hidden="false">');
+  expect(tracked).toEqual(["like:Star"]);
+});
+
+test("preserves custom-element properties alongside their reflected attributes", () => {
+  const page = Page.view({ filter: "", lastLikeCount: 0 }, {});
+  if (page._tag !== "Element") throw new Error("Expected Page to render an element");
+  const elements = Arr.filter(page.children, (node) => node._tag === "Element");
+  const separators = Arr.filter(elements, (node) => node.tag === "ui-separator");
+  expect(separators).toMatchObject([
+    {
+      props: { orientation: "vertical", decorative: true },
+      attrs: { orientation: "vertical", decorative: "", "aria-hidden": "true" },
+    },
+    {
+      props: { orientation: "horizontal", decorative: false },
+      attrs: { orientation: "horizontal", "aria-hidden": "false" },
+    },
+  ]);
+  expect(separators[1]?.attrs).not.toHaveProperty("decorative");
+});
+
+test("registers custom events under their declared case-sensitive names", () => {
+  const view = LikeButton.view({ likes: 0 }, { label: "Star" });
+  expect(view).toMatchObject({
+    handlers: { action: expect.any(Function), valueChanged: expect.any(Function) },
+  });
+});
+
+test("forwards refs and issued mounts to Effect UI nodes", () => {
+  const page = Page.view({ filter: "", lastLikeCount: 0 }, {});
+  expect(page._tag).toBe("Element");
+  if (page._tag !== "Element") throw new Error("Expected Page to render an element");
+  const input = Arr.findFirst(page.children, (node) =>
+    node._tag === "Element" && node.tag === "input" ? Option.some(node) : Option.none(),
+  ).pipe(Option.getOrUndefined);
+  expect(input?.refKey).toBe(filterRef.key);
+  expect(input?.mount?.name).toBe("MountFilter");
+
+  const likeButton = LikeButton.view({ likes: 0 }, { label: "Star" });
+  expect(likeButton).toMatchObject({
+    _tag: "Element",
+    tag: "ui-button",
+    mount: { name: "MountLike" },
+  });
+});

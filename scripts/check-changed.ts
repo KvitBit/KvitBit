@@ -22,7 +22,8 @@ class CheckError extends Schema.TaggedError<CheckError, { readonly brand: unique
   },
 ) {}
 
-const codeFile = /\.[cm]?[jt]sx?$/;
+const codeFile = /\.(?:[cm]?[jt]sx?|etsx)$/;
+const etsxFile = /\.etsx$/;
 const testFile = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const workspacePath = /^(?<workspace>(?:apps|infra|packages)\/[^/]+)\//;
 const workspaceManifest = /^(?:apps|infra|packages)\/[^/]+\/package\.json$/;
@@ -32,7 +33,8 @@ const knipInput =
   /\.(?:jsonc?|sh)$|(?:^|\/)(?:\.gitignore|bunfig\.toml)$|^bun\.lock$|^\.github\/(?:workflows\/[^/]+\.ya?ml$|actions\/)/;
 const formalManifest = "formal/manifest.json";
 const formalDependencies = /^packages\/(?:api-contract|core|db|domain)\//;
-const scriptsDependencies = /^(?:lint|scripts|apps\/mobile\/release)\//;
+const scriptsDependencies =
+  /^(?:(?:lint|scripts|apps\/mobile\/release)\/|knip\.ts$|packages\/effect-ui-jsx\/(?:package\.json|transform\.d\.mts)$)/;
 const lintRuleInput = /(?:^|\/)biome\.jsonc?$|^lint\/.*\.grit$|^(?:bun\.lock|package\.json)$/;
 const lintRuleTest = "lint/lint-rules.test.ts";
 const directory = Str.replace(/\/?[^/]*$/, "");
@@ -181,8 +183,10 @@ export const planChecks = (input: {
   readonly covered: ReadonlySet<string>;
 }) => {
   const checks: Check[] = [];
-  if (input.present.length > 0) {
-    const files = ["--error-on-warnings", "--no-errors-on-unmatched", "--", ...input.present];
+  const etsx = Arr.filter(input.present, (file) => etsxFile.test(file));
+  const other = Arr.filter(input.present, (file) => !etsxFile.test(file));
+  if (other.length > 0) {
+    const files = ["--error-on-warnings", "--no-errors-on-unmatched", "--", ...other];
     checks.push(
       { name: "Biome format", args: ["run", "biome", "format", ...files] },
       {
@@ -191,7 +195,22 @@ export const planChecks = (input: {
       },
     );
   }
-  if (Arr.some(input.files, (file) => codeFile.test(file) || knipInput.test(file))) {
+  const mirrorChanged = Arr.some(
+    input.files,
+    (file) => file === "scripts/biome-etsx.mjs" || lintRuleInput.test(file),
+  );
+  if (etsx.length > 0 || mirrorChanged) {
+    const paths = mirrorChanged ? ["."] : etsx;
+    checks.push(
+      { name: "Biome .etsx format", args: ["scripts/biome-etsx.mjs", "format", ...paths] },
+      { name: "Biome .etsx lint", args: ["scripts/biome-etsx.mjs", "check", ...paths] },
+    );
+  }
+  const codeChanged = Arr.some(input.files, (file) => codeFile.test(file));
+  if (codeChanged) {
+    checks.push({ name: "Import cycles", args: ["run", "check:cycles"] });
+  }
+  if (codeChanged || Arr.some(input.files, (file) => knipInput.test(file))) {
     checks.push({ name: "Knip", args: ["run", "knip:check"] });
   }
   const allTypechecks = input.workspaces === undefined || requiresAllTypechecks(input);

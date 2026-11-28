@@ -24,6 +24,7 @@ test("Crapload scores production units and skips colocated test support", () =>
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const root = path.resolve(import.meta.dir, "..");
     const production = "apps/mobile/src/features/expenses/model.ts";
+    const jsxProduction = "apps/web/src/app/shell.etsx";
     const fixtures = [
       "apps/mobile/src/features/documents/test-ui-shim.tsx",
       "apps/mobile/src/features/expenses/capture-shell-fixture.tsx",
@@ -52,6 +53,7 @@ test("Crapload scores production units and skips colocated test support", () =>
           "--format",
           "json",
           production,
+          jsxProduction,
           ...fixtures,
         ],
         { cwd: root, stderr: "inherit" },
@@ -64,5 +66,8 @@ test("Crapload scores production units and skips colocated test support", () =>
     expect(Number(exitCode)).toBe(0);
     const { results } = yield* readReport(stdout);
     expect(results).toContainEqual({ path: production, name: "filterExpenses" });
-    expect(Arr.dedupe(Arr.map(results, (unit) => unit.path))).toEqual([production]);
+    expect(results).toContainEqual({ path: jsxProduction, name: "workspaceMenuItem" });
+    expect(new Set(Arr.map(results, (unit) => unit.path))).toEqual(
+      new Set([production, jsxProduction]),
+    );
   }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise));

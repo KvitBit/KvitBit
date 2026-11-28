@@ -1,8 +1,8 @@
 {
   "include": [
-    "apps/**/*.{ts,tsx,mts,cts}",
-    "packages/**/*.{ts,tsx,mts,cts}",
-    "infra/**/*.{ts,tsx,mts,cts}"
+    "apps/**/*.{ts,tsx,etsx,mts,cts}",
+    "packages/**/*.{ts,tsx,etsx,mts,cts}",
+    "infra/**/*.{ts,tsx,etsx,mts,cts}"
   ],
   "exclude": [
     "**/node_modules/**",
@@ -19,10 +19,10 @@
     "**/__tests__/**",
     "**/__fixtures__/**",
     "**/__mocks__/**",
-    "**/*.{test,spec,integration,contention,testkit,pw,test-utils}.{ts,tsx,mts,cts}",
-    "**/*-{fixture,fixtures,mock,mocks}.{ts,tsx,mts,cts}",
-    "**/test-{probe,probes,shim,*-shim}.{ts,tsx,mts,cts}",
-    "**/{fake,fakes,testing}.{ts,tsx,mts,cts}",
+    "**/*.{test,spec,integration,contention,testkit,pw,test-utils}.{ts,tsx,etsx,mts,cts}",
+    "**/*-{fixture,fixtures,mock,mocks}.{ts,tsx,etsx,mts,cts}",
+    "**/test-{probe,probes,shim,*-shim}.{ts,tsx,etsx,mts,cts}",
+    "**/{fake,fakes,testing}.{ts,tsx,etsx,mts,cts}",
     "apps/mobile/src/features/expenses/expenses-probe.tsx",
     "apps/mobile/src/updates/expo-updates-stand-in.ts",
     "packages/adapters/src/blob/memory.ts",

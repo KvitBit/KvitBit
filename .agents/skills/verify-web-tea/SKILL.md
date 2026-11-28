@@ -197,3 +197,18 @@ The app's static router served the new font URLs as `font/ttf` with immutable
 cache headers. OpenType Sanitizer 9.2.0 reported zero warnings. FontTools
 4.69.1 confirmed the replacements preserve every character mapping and
 glyph advance width.
+
+At `a32fdfebef4c5444c76a7989ba59cbc3a3501f3b`, the integrated Effect UI JSX
+page migration passed the auth, smoke, and feedback suites on desktop and
+mobile Chromium. Playwright 1.65.1 ran all 97 tests with one worker on port
+34181 using Chromium 159.0.8154.6, Bun 1.4.4, and Node 24.18.0. The hydration
+tests verified server-rendered node reuse and handling input through the
+production browser entry. The production build contains `dist/index.html`,
+hashed JavaScript and CSS, brand assets, and fonts.
+
+At `1352cdb562663eb278d6d1ebeeee686d062addde`, the upstream JSX reconciliation
+and Card prop cleanup passed all 97 auth, smoke, and feedback tests on desktop
+and mobile Chromium. Playwright 1.65.1 ran with one worker on port 34182 using
+Chromium 159.0.8154.6, Bun 1.4.4, and Node 24.18.0. The suite exercised
+server-rendered shell node reuse, input through the production entry, and
+keyboard navigation through the workspace menu.

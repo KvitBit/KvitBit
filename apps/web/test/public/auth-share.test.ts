@@ -12,8 +12,8 @@ import jsQR from "jsqr";
 import type { Failure } from "../../src/app/api";
 import { routes as publicDemoRoutes } from "../../src/demo/public";
 import { match } from "../../src/demo/router";
-import * as Auth from "../../src/page/public/auth";
-import * as Share from "../../src/page/public/share";
+import * as Auth from "../../src/page/public/auth.etsx";
+import * as Share from "../../src/page/public/share.etsx";
 import { anonymous, ctxFor, DEMO_WORKSPACE, renderPath } from "../support";
 import { mockWire, run } from "./wire";
 

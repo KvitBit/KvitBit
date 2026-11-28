@@ -1,0 +1,307 @@
+// biome-ignore-all lint/suspicious/noMisplacedAssertion: The test awaits its fixture helper.
+
+import { test } from "bun:test";
+import assert from "node:assert/strict";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { biome, checkout, mirrorConfig, runBiome } from "../../../scripts/biome-etsx.mjs";
+
+const gritExtension = /\.grit$/;
+const etsxExtension = /\.etsx$/;
+const checkDuration = / in \d+(?:\.\d+)?(?:ms|µs|s)\./;
+const leakedMirrorPath = /biome-etsx-|\.tsx:\d+/;
+const unusedVariable = /lint\/correctness\/noUnusedVariables/;
+const oneWarning = /Found 1 warning\./;
+const errorCount = /Found \d+ errors?\./;
+const unsafeTypeAssertion = /lint\/nursery\/noUnsafeTypeAssertion/;
+const organizeImports = /assist\/source\/organizeImports/;
+const unresolvedImports = /noUnresolvedImports/;
+const formatFile = /round-trip\.etsx format/;
+const formattedJsx = /<div id="demo">\s*<span>\{1 \+ 2\}<\/span>\s*<\/div>/;
+const malformedFile = /malformed\.etsx:\d+/;
+const siblingCollision = /sibling .*round-trip\.tsx already exists/;
+
+const rules = {
+  "no-non-jsx-effect-ui": 'export const result = Kit?.["Card"]((h), props);',
+  "no-bare-promises": "Promise [ 'all' ] ( [a] );",
+  "no-chained-type-assertions": 'export const value = ("text" as unknown) as number;',
+  "no-conditional-empty-object-spread":
+    "export const config = { ...base, ...(flag ? { limit: 1 } : {}) };",
+  "no-direct-effect-runs":
+    'import * as Fx from "effect/Effect"; export const result = Fx.runSyncExit(work);',
+  "no-direct-process-env": "export const value = process['env'].NODE_ENV;",
+  "no-known-value-widening": "export const data: object = { count: 1 };",
+  "no-object-parameters": "export const id = (item: object) => item;",
+  "no-repeated-computed-conditional-operand":
+    "export const name = items[key] ? items[key].name : null;",
+  "no-runtime-typeof": 'export const valid = typeof input === "string";',
+  "no-synchronous-subprocess":
+    'import { execFileSync as run } from "node:child_process"; run("git");',
+  "no-throw-in-effect-modules": "export const run = () => { throw new Error('invalid'); };",
+  "no-try-catch": "try { perform(); } finally { cleanup(); }",
+  "no-unknown-parameters": "export const inspect = (input: unknown) => input;",
+  "no-unknown-type-aliases": "export type Item = unknown;",
+  "no-unsafe-dictionary-type": "export type Dictionary = Record<string, unknown>;",
+  "no-useless-alias": "const name = 'Anna'; const alias = name; console.log(alias);",
+  "no-widen-then-assert": "const value: unknown = 1; export const number = value as number;",
+  "prefer-effect-fn": "export const run = () => Effect.gen(function* () { return yield* work; });",
+  "prefer-effect-value": 'export const run = Effect.fn("load")(() => Effect.sync(read));',
+  "prefer-effect-when": "export const run = flag ? work : Effect.void;",
+};
+
+test("mirrors Biome rules, formatting and diagnostics for .etsx", async () => {
+  const config = Bun.JSONC.parse(readFileSync(join(checkout, "biome.jsonc"), "utf8"));
+  const configured = config.plugins.map(({ path }) =>
+    path.split("/").at(-1).replace(gritExtension, ""),
+  );
+  const checkedIn = readdirSync(join(checkout, "lint"))
+    .filter((name) => name.endsWith(".grit"))
+    .map((name) => name.replace(gritExtension, ""));
+  assert.deepEqual(
+    Object.keys(rules).sort((left, right) => left.localeCompare(right)),
+    configured.sort((left, right) => left.localeCompare(right)),
+  );
+  assert.deepEqual(
+    checkedIn.sort((left, right) => left.localeCompare(right)),
+    configured,
+  );
+  const excludesTests = config.plugins
+    .filter(({ includes }) => includes.some((glob) => glob.includes("{test,spec,test-utils}")))
+    .map(({ path }) => path.split("/").at(-1).replace(gritExtension, ""));
+
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), "etsx-biome-test-")));
+  const repoRoot = join(scratch, "repo");
+  const tmp = join(scratch, "mirrors");
+  mkdirSync(repoRoot);
+  mkdirSync(tmp);
+
+  function write(path, contents) {
+    const dest = join(repoRoot, path);
+    mkdirSync(dirname(dest), { recursive: true });
+    writeFileSync(dest, contents);
+  }
+
+  async function run(mode, paths, shouldWrite = false) {
+    const result = await runBiome({
+      repoRoot,
+      cwd: repoRoot,
+      tempRoot: tmp,
+      mode,
+      paths,
+      write: shouldWrite,
+    });
+    assert.deepEqual(readdirSync(tmp), [], "Biome mirror must be removed after the command");
+    return { status: result.status, output: result.stdout + result.stderr };
+  }
+
+  function diagnostics(output, path) {
+    const lines = output.split("\n");
+    return lines.flatMap((line, index) => {
+      if (!line.startsWith(`${path}:`)) return [];
+      const end = lines.findIndex((next, i) => i > index && next.startsWith("  >"));
+      return [lines.slice(index, end < 0 ? index + 1 : end).join("\n")];
+    });
+  }
+
+  try {
+    mirrorConfig(checkout, repoRoot);
+    write("package.json", '{"dependencies":{"effect":"4.1.4"}}');
+    symlinkSync(join(checkout, "node_modules"), join(repoRoot, "node_modules"), "junction");
+    const dir = "apps/web/src/parity";
+    const validJsx = `${dir}/effect-ui-valid.etsx`;
+    write(
+      validJsx,
+      "export const view = (h) => <UiButton>{String(h[`queries`].label)}</UiButton>;\n",
+    );
+    const templateKeyJsx = `${dir}/effect-ui-template-key.etsx`;
+    write(templateKeyJsx, "export const result = Kit[`Card`](h, <div />);\n");
+    const fixtures = [validJsx, templateKeyJsx];
+    for (const [rule, invalid] of Object.entries(rules)) {
+      const regular = `${dir}/${rule}.etsx`;
+      const excluded = `${dir}/${rule}.test.etsx`;
+      const source = `${invalid}\nexport const view = <div />;\n`;
+      write(regular, source);
+      write(excluded, source);
+      fixtures.push(regular, excluded);
+    }
+    const grit = await run("check", fixtures);
+    assert.equal(grit.status, 1, grit.output);
+    for (const rule of configured) {
+      const path = `${dir}/${rule}.etsx`;
+      const testPath = `${dir}/${rule}.test.etsx`;
+      assert.ok(
+        diagnostics(grit.output, path).some((item) => item.includes(`${rule}]`)),
+        grit.output,
+      );
+      assert.equal(
+        diagnostics(grit.output, testPath).some((item) => item.includes(`${rule}]`)),
+        !excludesTests.includes(rule),
+        `${rule} test-file scope differs from root config\n${grit.output}`,
+      );
+    }
+    assert.ok(
+      diagnostics(grit.output, validJsx).every((item) => !item.includes("no-non-jsx-effect-ui]")),
+      grit.output,
+    );
+    assert.ok(
+      diagnostics(grit.output, templateKeyJsx).some((item) =>
+        item.includes("no-non-jsx-effect-ui]"),
+      ),
+      grit.output,
+    );
+    assert.doesNotMatch(grit.output, leakedMirrorPath);
+
+    const warning = `${dir}/warning.etsx`;
+    write(warning, "const unused = 0;\nexport const view = <div />;\n");
+    const strictWarning = await run("check", [warning]);
+    assert.equal(strictWarning.status, 1, strictWarning.output);
+    assert.match(strictWarning.output, unusedVariable);
+    assert.match(strictWarning.output, oneWarning);
+    assert.doesNotMatch(strictWarning.output, errorCount);
+
+    const sources = `${dir}/override.etsx`;
+    const tests = "apps/web/test/parity/override.etsx";
+    const common =
+      'import { join } from "node:path";\nexport const view = <div>{join("a", "b")}</div>;\n';
+    write(sources, common);
+    write(tests, common);
+    const overrides = await run("check", [sources, tests]);
+    assert.equal(overrides.status, 1, overrides.output);
+    assert.ok(
+      diagnostics(overrides.output, sources).some((item) => item.includes("noNodejsModules")),
+      overrides.output,
+    );
+    assert.deepEqual(diagnostics(overrides.output, tests), [], overrides.output);
+
+    const builtins = "apps/web/test/parity/builtins.etsx";
+    write(
+      builtins,
+      'import { join } from "node:path";\nimport { basename } from "node:path";\nconst value = (): string | number => 1;\nexport const view = <div>{join(value() as string, basename("example"))}</div>;\n',
+    );
+    const check = await run("check", [builtins]);
+    assert.equal(check.status, 1, check.output);
+    assert.match(check.output, unsafeTypeAssertion);
+    assert.match(check.output, organizeImports);
+
+    const context = `${dir}/context.etsx`;
+    const imported = `${dir}/local.etsx`;
+    write(imported, 'export const label = "from .etsx";\n');
+    write(
+      context,
+      'import { label } from "./local.etsx";\n\nexport const view = <div>{label}</div>;\n',
+    );
+    assert.equal((await run("check", [context, imported])).status, 0);
+    write(
+      context,
+      'import { label } from "./missing.ts";\n\nexport const view = <div>{label}</div>;\n',
+    );
+    const unresolved = await run("check", [context]);
+    assert.equal(unresolved.status, 1, unresolved.output);
+    assert.match(unresolved.output, unresolvedImports);
+
+    const format = `${dir}/round-trip.etsx`;
+    const unformatted = 'export const view=<div id="demo"><span>{1 + 2}</span></div>\n';
+    write(format, unformatted);
+    const realPath = join(repoRoot, format);
+    const checkFormat = await run("check", [format]);
+    assert.equal(checkFormat.status, 1, checkFormat.output);
+    assert.equal(readFileSync(realPath, "utf8"), unformatted);
+    const formatOnly = await run("format", [format]);
+    assert.equal(formatOnly.status, 1, formatOnly.output);
+    assert.match(formatOnly.output, formatFile);
+    assert.equal(readFileSync(realPath, "utf8"), unformatted);
+    const formatWrite = await run("format", [format], true);
+    assert.equal(formatWrite.status, 0, formatWrite.output);
+    const formatted = readFileSync(realPath, "utf8");
+    assert.match(formatted, formattedJsx);
+    assert.equal((await run("format", [format], true)).status, 0);
+    assert.equal(readFileSync(realPath, "utf8"), formatted);
+    assert.equal((await run("check", [format])).status, 0);
+    assert.equal((await run("format", [format])).status, 0);
+
+    const malformed = `${dir}/malformed.etsx`;
+    write(malformed, "export const view = <div>;");
+    write(format, unformatted);
+    const partial = await run("format", [format, malformed], true);
+    assert.equal(partial.status, 1, partial.output);
+    assert.match(partial.output, malformedFile);
+    assert.equal(readFileSync(realPath, "utf8"), formatted);
+    assert.equal(readFileSync(join(repoRoot, malformed), "utf8"), "export const view = <div>;");
+
+    write(format.replace(etsxExtension, ".tsx"), formatted);
+    await assert.rejects(run("check", [format]), siblingCollision);
+    assert.deepEqual(readdirSync(tmp), []);
+
+    const cli = async (args) => {
+      const proc = Bun.spawn([process.execPath, biome, ...args], {
+        cwd: repoRoot,
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const [status, stdout, stderr] = await Promise.all([
+        proc.exited,
+        new Response(proc.stdout).text(),
+        new Response(proc.stderr).text(),
+      ]);
+      return { status, stdout, stderr };
+    };
+    for (const [etsx, expected] of [
+      [warning, strictWarning],
+      [builtins, check],
+    ]) {
+      const tsx = etsx.replace(etsxExtension, ".tsx");
+      write(tsx, readFileSync(join(repoRoot, etsx), "utf8"));
+      // biome-ignore lint/performance/noAwaitInLoops: Each run uses the fixture files written above.
+      const compare = await cli([
+        "check",
+        "--colors=off",
+        "--error-on-warnings",
+        "--max-diagnostics=none",
+        tsx,
+      ]);
+      assert.equal(compare.status, expected.status);
+      const normalize = (output) => output.replaceAll(tsx, etsx).replace(checkDuration, ".");
+      assert.equal(normalize(compare.stdout + compare.stderr), normalize(expected.output));
+    }
+
+    const graph = (extension) => {
+      const modules = {
+        a: `import { b } from "./b.${extension}";\n\nexport const a = () => b();\n`,
+        b: `import { a } from "./a.${extension}";\n\nexport const b = () => a();\n`,
+        big: "export const count: bigint = 1n;\n",
+        sum: `import { count } from "./big.${extension}";\n\nexport const total = count + 1;\n`,
+      };
+      return Object.entries(modules).map(([name, source]) => {
+        const path = `${dir}/graph-${extension}/${name}.${extension}`;
+        write(path, source);
+        return path;
+      });
+    };
+    const nativeGraph = await cli([
+      "check",
+      "--colors=off",
+      "--error-on-warnings",
+      ...graph("tsx"),
+    ]);
+    const mirroredGraph = await run("check", graph("etsx"));
+    const graphRules = ["noImportCycles", "noUnsafePlusOperands"];
+    assert.equal(nativeGraph.status, 1, nativeGraph.stdout + nativeGraph.stderr);
+    assert.equal(mirroredGraph.status, 0, mirroredGraph.output);
+    for (const rule of graphRules) {
+      assert.ok((nativeGraph.stdout + nativeGraph.stderr).includes(rule), rule);
+      assert.ok(!mirroredGraph.output.includes(rule), rule);
+    }
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}, 30_000);

@@ -1,0 +1,44 @@
+{
+  "name": "@kvitbit/effect-ui-jsx",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./transform.mjs",
+    "./vite": "./vite-plugin.mjs",
+    "./runtime": "./src/runtime.ts",
+    "./preload": "./test/preload.ts"
+  },
+  "typescript": {
+    "contentMapper": {
+      "exec": [
+        "bun",
+        "server.mjs"
+      ],
+      "compilerOptions": [],
+      "dynamicConfig": false
+    }
+  },
+  "scripts": {
+    "lint": "biome check --error-on-warnings . && bun ../../scripts/biome-etsx.mjs check .",
+    "typecheck": "bun --bun effect-tsgo tsc@7.1.0-beta -p tsconfig.json --runExternalCode",
+    "test": "bun test test",
+    "test:suite": ":"
+  },
+  "dependencies": {
+    "@babel/parser": "7.29.15",
+    "@babel/types": "7.29.15",
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@5f8b357",
+    "@jridgewell/gen-mapping": "0.3.13",
+    "effect": "4.1.4",
+    "ts-content-mapper": "0.1.1"
+  },
+  "peerDependencies": {
+    "vite": "8.3.8"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "happy-dom": "20.14.6",
+    "tailwindcss": "4.3.5"
+  }
+}

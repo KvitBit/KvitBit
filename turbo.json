@@ -3,7 +3,7 @@
   "remoteCache": {
     "enabled": true
   },
-  "globalDependencies": ["tsconfig.base.json", "tsconfig.effect.json"],
+  "globalDependencies": ["tsconfig.base.json", "tsconfig.effect.json", "bunfig.toml"],
   "globalEnv": ["NODE_ENV"],
   "tasks": {
     "transit": {
@@ -63,8 +63,11 @@
       "inputs": [
         "biome.jsonc",
         "crapload.config.json",
+        "patches/**",
+        "apps/web/src/app/shell.etsx",
         "package.json",
         "tsconfig.base.json",
+        "tsconfig.effect.json",
         "turbo.json",
         "formal/**",
         "!formal/.cache/**",
@@ -73,7 +76,7 @@
         "!scripts/**/*.tsbuildinfo",
         "!**/*.md",
         "lint/**",
-        "knip.jsonc"
+        "knip.ts"
       ],
       "outputs": []
     },
@@ -351,6 +354,9 @@
     "//#typecheck:scripts": {
       "inputs": [
         "package.json",
+        "knip.ts",
+        "packages/effect-ui-jsx/package.json",
+        "packages/effect-ui-jsx/transform.d.mts",
         "scripts/**",
         "lint/**",
         "formal/**",
@@ -363,8 +369,12 @@
     "//#test:static-checks": {
       "inputs": [
         "scripts/check-changed*.ts",
+        "scripts/biome-etsx.mjs",
+        "scripts/check-import-cycles.mjs",
         "scripts/crapload-config.test.ts",
         "crapload.config.json",
+        "patches/**",
+        "apps/web/src/app/shell.etsx",
         "apps/mobile/src/features/documents/test-ui-shim.tsx",
         "apps/mobile/src/features/expenses/{model.ts,capture-shell-fixture.tsx,expenses-probe.tsx}",
         "apps/mobile/src/features/reports/test-probe.tsx",
@@ -375,7 +385,7 @@
         "package.json",
         "bun.lock",
         "biome.jsonc",
-        "knip.jsonc",
+        "knip.ts",
         "lint/**",
         ".githooks/**"
       ],

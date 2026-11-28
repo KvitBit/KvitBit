@@ -1,0 +1,5 @@
+import type { Html } from "@effect/ui/html";
+import { name } from "./label.ts";
+
+export const used = (_h: Html.H<never>) => <div>{name}</div>;
+export const unusedEtsxExport = true;

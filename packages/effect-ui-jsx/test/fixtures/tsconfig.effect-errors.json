@@ -1,0 +1,6 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "incremental": false },
+  "exclude": [],
+  "include": ["./effect-errors.etsx"]
+}

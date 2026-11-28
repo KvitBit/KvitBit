@@ -2,6 +2,15 @@
   "$schema": "https://turborepo.com/schema.json",
   "extends": ["//"],
   "tasks": {
+    "lint": {
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_ROOT$/scripts/biome-etsx.mjs",
+        "$TURBO_ROOT$/scripts/check-import-cycles.mjs",
+        "$TURBO_ROOT$/packages/effect-ui-jsx/**",
+        "!$TURBO_ROOT$/packages/effect-ui-jsx/*.tsbuildinfo"
+      ]
+    },
     "build": {
       "dependsOn": ["^transit", "^build"],
       "env": ["VITE_*"],
@@ -35,11 +44,12 @@
       "dependsOn": ["^transit"],
       "inputs": [
         "package.json",
+        "bunfig.toml",
         "tsconfig.json",
         "src/app/api.ts",
         "src/app/browser.ts",
         "src/app/commands.ts",
-        "src/page/public/_altcha*.ts",
+        "src/page/public/_altcha*.{ts,etsx}",
         "src/runtime/altcha.worker.ts",
         "test/public/altcha.test.ts",
         "test/public/wire.ts",
@@ -53,7 +63,13 @@
     },
     "test:feedback": {
       "dependsOn": ["^transit"],
-      "inputs": ["package.json", "tsconfig.json", "src/runtime/**", "test/feedback/**"],
+      "inputs": [
+        "package.json",
+        "bunfig.toml",
+        "tsconfig.json",
+        "src/runtime/**",
+        "test/feedback/**"
+      ],
       "env": ["TZ"],
       "passThroughEnv": ["CI"],
       "outputs": []
@@ -62,6 +78,7 @@
       "dependsOn": ["^transit"],
       "inputs": [
         "package.json",
+        "bunfig.toml",
         "tsconfig.json",
         "src/**",
         "test/verify/**",
@@ -77,6 +94,7 @@
       "dependsOn": ["^transit"],
       "inputs": [
         "package.json",
+        "bunfig.toml",
         "tsconfig.json",
         "src/**",
         "test/documents/**",

@@ -4,8 +4,12 @@ import { IsoDate } from "@kvitbit/domain";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 
-import * as Reports from "../../src/page/records/reports";
-import { periodOptions, periodToRange, type ReportDataRecord } from "../../src/page/records/shared";
+import * as Reports from "../../src/page/records/reports.etsx";
+import {
+  periodOptions,
+  periodToRange,
+  type ReportDataRecord,
+} from "../../src/page/records/shared.etsx";
 import { ctxFor, DEMO_WORKSPACES, renderPath, signedIn, WS } from "../support";
 
 const dataSlotBarPattern =

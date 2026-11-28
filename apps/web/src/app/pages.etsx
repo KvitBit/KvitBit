@@ -1,0 +1,271 @@
+// @effect-diagnostics missingPipeableSignature:off
+import type { Html } from "@effect/ui/html";
+import * as Dashboard from "../page/documents/dashboard.etsx";
+import * as DocumentDetail from "../page/documents/detail.etsx";
+import * as Documents from "../page/documents/documents.etsx";
+import * as DocumentEditor from "../page/documents/editor.etsx";
+import * as Templates from "../page/documents/templates.etsx";
+import * as Android from "../page/public/android.etsx";
+import * as Auth from "../page/public/auth.etsx";
+import * as Consent from "../page/public/consent.etsx";
+import * as ErrorPage from "../page/public/error.etsx";
+import * as Invitation from "../page/public/invitation.etsx";
+import * as Landing from "../page/public/landing.etsx";
+import * as Legal from "../page/public/legal.etsx";
+import * as Onboarding from "../page/public/onboarding.etsx";
+import * as Share from "../page/public/share.etsx";
+import * as Contacts from "../page/records/contacts.etsx";
+import * as Expenses from "../page/records/expenses.etsx";
+import * as PriceList from "../page/records/price-list.etsx";
+import * as Reports from "../page/records/reports.etsx";
+import * as Account from "../page/settings/account.etsx";
+import * as Settings from "../page/settings/settings";
+import type { Intent } from "./intent";
+import { definePage, type PageContext } from "./page";
+
+const LandingPage = definePage("Landing", {
+  Route: Landing.Route,
+  Model: Landing.Model,
+  Message: Landing.Message,
+  init: Landing.init,
+  update: Landing.update,
+  view: Landing.view,
+  title: Landing.title,
+});
+const LegalPage = definePage("Legal", {
+  Route: Legal.Route,
+  Model: Legal.Model,
+  Message: Legal.Message,
+  init: Legal.init,
+  update: Legal.update,
+  view: Legal.view,
+  title: Legal.title,
+});
+const AuthPage = definePage("Auth", {
+  Route: Auth.Route,
+  Model: Auth.Model,
+  Message: Auth.Message,
+  init: Auth.init,
+  update: Auth.update,
+  view: Auth.view,
+  title: Auth.title,
+});
+const AndroidPage = definePage("Android", {
+  Route: Android.Route,
+  Model: Android.Model,
+  Message: Android.Message,
+  init: Android.init,
+  update: Android.update,
+  view: Android.view,
+  title: Android.title,
+});
+const SharePage = definePage("Share", {
+  Route: Share.Route,
+  Model: Share.Model,
+  Message: Share.Message,
+  init: Share.init,
+  update: Share.update,
+  view: Share.view,
+  title: Share.title,
+});
+const ConsentPage = definePage("Consent", {
+  Route: Consent.Route,
+  Model: Consent.Model,
+  Message: Consent.Message,
+  init: Consent.init,
+  update: Consent.update,
+  view: Consent.view,
+  title: Consent.title,
+});
+const InvitationPage = definePage("Invitation", {
+  Route: Invitation.Route,
+  Model: Invitation.Model,
+  Message: Invitation.Message,
+  init: Invitation.init,
+  update: Invitation.update,
+  view: Invitation.view,
+  title: Invitation.title,
+});
+const ErrorPagePage = definePage("ErrorPage", {
+  Route: ErrorPage.Route,
+  Model: ErrorPage.Model,
+  Message: ErrorPage.Message,
+  init: ErrorPage.init,
+  update: ErrorPage.update,
+  view: ErrorPage.view,
+  title: ErrorPage.title,
+});
+const OnboardingPage = definePage("Onboarding", {
+  Route: Onboarding.Route,
+  Model: Onboarding.Model,
+  Message: Onboarding.Message,
+  init: Onboarding.init,
+  update: Onboarding.update,
+  view: Onboarding.view,
+  title: Onboarding.title,
+});
+const DashboardPage = definePage("Dashboard", {
+  Route: Dashboard.Route,
+  Model: Dashboard.Model,
+  Message: Dashboard.Message,
+  init: Dashboard.init,
+  update: Dashboard.update,
+  view: Dashboard.view,
+  title: Dashboard.title,
+});
+const DocumentsPage = definePage("Documents", {
+  Route: Documents.Route,
+  Model: Documents.Model,
+  Message: Documents.Message,
+  init: Documents.init,
+  update: Documents.update,
+  view: Documents.view,
+  title: Documents.title,
+});
+const DocumentEditorPage = definePage("DocumentEditor", {
+  Route: DocumentEditor.Route,
+  Model: DocumentEditor.Model,
+  Message: DocumentEditor.Message,
+  init: DocumentEditor.init,
+  update: DocumentEditor.update,
+  view: DocumentEditor.view,
+  title: DocumentEditor.title,
+});
+const DocumentDetailPage = definePage("DocumentDetail", {
+  Route: DocumentDetail.Route,
+  Model: DocumentDetail.Model,
+  Message: DocumentDetail.Message,
+  init: DocumentDetail.init,
+  update: DocumentDetail.update,
+  view: DocumentDetail.view,
+  title: DocumentDetail.title,
+});
+const TemplatesPage = definePage("Templates", {
+  Route: Templates.Route,
+  Model: Templates.Model,
+  Message: Templates.Message,
+  init: Templates.init,
+  update: Templates.update,
+  view: Templates.view,
+  title: Templates.title,
+});
+const ContactsPage = definePage("Contacts", {
+  Route: Contacts.Route,
+  Model: Contacts.Model,
+  Message: Contacts.Message,
+  init: Contacts.init,
+  update: Contacts.update,
+  view: Contacts.view,
+  title: Contacts.title,
+});
+const PriceListPage = definePage("PriceList", {
+  Route: PriceList.Route,
+  Model: PriceList.Model,
+  Message: PriceList.Message,
+  init: PriceList.init,
+  update: PriceList.update,
+  view: PriceList.view,
+  title: PriceList.title,
+});
+const ExpensesPage = definePage("Expenses", {
+  Route: Expenses.Route,
+  Model: Expenses.Model,
+  Message: Expenses.Message,
+  init: Expenses.init,
+  update: Expenses.update,
+  view: Expenses.view,
+  title: Expenses.title,
+});
+const ReportsPage = definePage("Reports", {
+  Route: Reports.Route,
+  Model: Reports.Model,
+  Message: Reports.Message,
+  init: Reports.init,
+  update: Reports.update,
+  view: Reports.view,
+  title: Reports.title,
+});
+const SettingsPage = definePage("Settings", {
+  Route: Settings.Route,
+  Model: Settings.Model,
+  Message: Settings.Message,
+  init: Settings.init,
+  update: Settings.update,
+  view: Settings.view,
+  title: Settings.title,
+});
+const AccountPage = definePage("Account", {
+  Route: Account.Route,
+  Model: Account.Model,
+  Message: Account.Message,
+  init: Account.init,
+  update: Account.update,
+  view: Account.view,
+  title: Account.title,
+});
+export const RoutePage = <Message,>(
+  _h: Html.H<Message>,
+  {
+    ctx,
+    path,
+    onIntent,
+  }: {
+    readonly ctx: PageContext;
+    readonly path: string;
+    readonly onIntent: (intent: Intent) => Message;
+  },
+) => {
+  const options = { ...ctx, key: path, onEmit: onIntent };
+  switch (ctx.route._tag) {
+    case "Landing":
+      return <LandingPage {...options} />;
+    case "Legal":
+      return <LegalPage {...options} />;
+    case "SignUp":
+    case "SignIn":
+    case "CheckEmail":
+    case "AuthLink":
+    case "ResetPassword":
+      return <AuthPage {...options} />;
+    case "AndroidDownload":
+      return <AndroidPage {...options} />;
+    case "Share":
+      return <SharePage {...options} />;
+    case "McpConsent":
+      return <ConsentPage {...options} />;
+    case "Invitation":
+      return <InvitationPage {...options} />;
+    case "Error":
+      return <ErrorPagePage {...options} />;
+    case "Onboarding":
+      return <OnboardingPage {...options} />;
+    case "Dashboard":
+      return <DashboardPage {...options} />;
+    case "Documents":
+      return <DocumentsPage {...options} />;
+    case "DocumentNew":
+    case "DocumentEdit":
+      return <DocumentEditorPage {...options} />;
+    case "Document":
+      return <DocumentDetailPage {...options} />;
+    case "Templates":
+    case "Template":
+      return <TemplatesPage {...options} />;
+    case "Contacts":
+    case "Contact":
+      return <ContactsPage {...options} />;
+    case "PriceList":
+      return <PriceListPage {...options} />;
+    case "Expenses":
+    case "ExpenseCapture":
+    case "Expense":
+      return <ExpensesPage {...options} />;
+    case "Reports":
+      return <ReportsPage {...options} />;
+    case "Settings":
+    case "More":
+      return <SettingsPage {...options} />;
+    case "Account":
+      return <AccountPage {...options} />;
+  }
+};

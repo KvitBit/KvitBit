@@ -13,7 +13,7 @@ import { BrowserRoutes } from "./app/routing";
 import { utcDateAt } from "./app/utc-date";
 import { demoEnabled, demoRoutes } from "./demo";
 import { installDemoFetch } from "./demo/router";
-import { App, browserAnalytics, Flags, Navigate } from "./main";
+import { App, browserAnalytics, Flags, Navigate } from "./main.etsx";
 import { registerUiSdk } from "./ui/sdk";
 
 if (demoEnabled()) installDemoFetch({ routes: demoRoutes, run: Effect.runPromise });

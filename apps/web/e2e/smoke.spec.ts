@@ -49,7 +49,12 @@ const hydrationFixture = Schema.fromJsonString(
 const renderForHydration = async (path: string) => {
   const { stdout } = await renderFixture(
     "bun",
-    [paths.resolve(import.meta.dirname, "render.ts"), path],
+    [
+      "--preload",
+      "@kvitbit/effect-ui-jsx/preload",
+      paths.resolve(import.meta.dirname, "render.ts"),
+      path,
+    ],
     { cwd: paths.resolve(import.meta.dirname, ".."), encoding: "utf8" },
   );
   return Effect.runSync(Schema.decodeEffect(hydrationFixture)(stdout));

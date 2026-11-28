@@ -1,0 +1,70 @@
+// @effect-diagnostics missingPipeableSignature:off
+import type { Html } from "@effect/ui/html";
+/**
+ * Language and colour mode controls shared by the top bar and public header.
+ */
+import { Theme } from "@kvitbit/ui-port";
+import * as Arr from "effect/Array";
+import type { Translator } from "../app/i18n";
+import type { Prefs } from "../app/prefs";
+import type { Markup } from "./html";
+import { Select } from "./kit.etsx";
+
+const LOCALE_LABEL = { cs: "Čeština", en: "English" } as const;
+
+const LocaleSelect = <M,>(
+  _h: Html.H<M>,
+  { prefs, onChange }: { readonly prefs: Prefs; readonly onChange: (p: Prefs) => M },
+): Markup<M> => (
+  <Select
+    {...{
+      id: "kb-locale",
+      label: prefs.locale === "cs" ? "Jazyk" : "Language",
+      value: prefs.locale,
+      options: [
+        { value: "cs", label: LOCALE_LABEL.cs },
+        { value: "en", label: LOCALE_LABEL.en },
+      ],
+      onChange: (v) => onChange({ ...prefs, locale: v === "en" ? "en" : "cs" }),
+      compact: true,
+    }}
+  />
+);
+
+const ModeSelect = <M,>(
+  _h: Html.H<M>,
+  {
+    t,
+    prefs,
+    onChange,
+  }: { readonly t: Translator; readonly prefs: Prefs; readonly onChange: (p: Prefs) => M },
+): Markup<M> => (
+  <Select
+    {...{
+      id: "kb-mode",
+      label: t.t("account.appearance.mode"),
+      value: prefs.mode,
+      options: Arr.map(["system", "light", "dark"] as const, (m) => ({
+        value: m,
+        label: t.translate(Theme.modeNameText(m)),
+      })),
+      onChange: (v) => onChange({ ...prefs, mode: v === "light" || v === "dark" ? v : "system" }),
+      compact: true,
+    }}
+  />
+);
+
+/** Top-bar cluster: language + mode. */
+export const CompactPrefs = <M,>(
+  _h: Html.H<M>,
+  {
+    t,
+    prefs,
+    onChange,
+  }: { readonly t: Translator; readonly prefs: Prefs; readonly onChange: (p: Prefs) => M },
+): Markup<M> => (
+  <div class="flex items-center gap-1.5">
+    <LocaleSelect prefs={prefs} onChange={onChange} />
+    <ModeSelect t={t} prefs={prefs} onChange={onChange} />
+  </div>
+);

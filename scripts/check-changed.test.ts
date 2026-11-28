@@ -7,6 +7,7 @@ import * as Path from "effect/Path";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Result from "effect/Result";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import { planChecks, readChanges, selectTests } from "./check-changed";
 
@@ -132,6 +133,7 @@ test("the plan checks surviving files and includes deleted code in Knip, Turbo, 
       "--",
       "packages/domain/src/new.ts",
     ],
+    ["run", "check:cycles"],
     ["run", "knip:check"],
     [
       "run",
@@ -188,6 +190,18 @@ test("a surviving workspace manifest scopes typecheck to its workspace and depen
       args: ["run", "turbo", "run", "typecheck", "--filter=...@kvitbit/web"],
     },
   ]);
+});
+
+test("Knip config and its local type dependencies schedule scripts typechecking", () => {
+  for (const file of [
+    "knip.ts",
+    "packages/effect-ui-jsx/package.json",
+    "packages/effect-ui-jsx/transform.d.mts",
+  ]) {
+    expect(
+      planChecks({ files: [file], present: [file], workspaces: [], tests: [], covered: new Set() }),
+    ).toContainEqual({ name: "Scripts typecheck", args: ["run", "typecheck:scripts"] });
+  }
 });
 
 test("mobile release changes typecheck the scripts project and run tests from their workspace", () => {
@@ -254,3 +268,96 @@ test("rule and tool configuration changes run the lint fixtures, including delet
   });
   expect(plan).not.toContainEqual({ name: "Lint rule fixtures", args: ["run", "test:lint-rules"] });
 });
+
+test("routes changed .etsx files through the mirror and selects nearby tests", () => {
+  const source = "apps/web/src/card.etsx";
+  const deleted = "apps/web/src/old-card.etsx";
+  const nearby = "apps/web/test/card.test.ts";
+  const files = [source, deleted];
+  const tests = selectTests({ changed: files, candidates: [nearby] });
+  expect(tests).toEqual([nearby]);
+  const plan = planChecks({
+    files,
+    present: [source],
+    tests,
+    covered: new Set(),
+    workspaces: [{ name: "@kvitbit/web", path: "apps/web" }],
+  });
+  expect(plan).toContainEqual({
+    name: "Biome .etsx format",
+    args: ["scripts/biome-etsx.mjs", "format", source],
+  });
+  expect(plan).toContainEqual({
+    name: "Biome .etsx lint",
+    args: ["scripts/biome-etsx.mjs", "check", source],
+  });
+  expect(plan).toContainEqual({ name: "Import cycles", args: ["run", "check:cycles"] });
+  expect(plan).toContainEqual({ name: "Knip", args: ["run", "knip:check"] });
+});
+
+test("deleting a JavaScript file schedules import cycles in both local gates", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "kvitbit-staged-cycles-" });
+    const run = (executable: string, args: string[]) =>
+      spawner
+        .exitCode(ChildProcess.make(executable, args, { cwd: root }))
+        .pipe(Effect.tap((code) => Effect.sync(() => expect(Number(code)).toBe(0))));
+    const write = (file: string, source: string) =>
+      fs.writeFileString(path.join(root, file), source);
+    yield* write(
+      "package.json",
+      JSON.stringify({
+        name: "staged-cycles",
+        scripts: { "check:cycles": "bun cycle.mjs .", "knip:check": ":" },
+      }),
+    );
+    yield* write(
+      "cycle.mjs",
+      `import ${JSON.stringify(import.meta.resolve("./check-import-cycles.mjs"))};`,
+    );
+    yield* write("a.etsx", 'import "./b.jsx";');
+    yield* write("b.tsx", 'import "./a.etsx";');
+    yield* write("b.jsx", "export {};");
+    yield* run("bun", ["install", "--ignore-scripts"]);
+    yield* run("bun", ["run", "check:cycles"]);
+    yield* run("git", ["init"]);
+    yield* run("git", ["add", "."]);
+    yield* run("git", [
+      "-c",
+      "core.hooksPath=/dev/null",
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "-m",
+      "Base",
+    ]);
+    yield* run("git", ["rm", "b.jsx"]);
+
+    const { files } = yield* readChanges(root, "HEAD");
+    expect(files).toEqual(["b.jsx"]);
+    const hook = path.resolve(import.meta.dirname, "../.githooks/pre-commit");
+    const child = yield* spawner.spawn(ChildProcess.make("bash", [hook], { cwd: root }));
+    const { status, stderr } = yield* Effect.all(
+      { status: child.exitCode, stderr: child.stderr.pipe(Stream.decodeText, Stream.mkString) },
+      { concurrency: "unbounded" },
+    );
+    expect(Number(status)).toBe(1);
+    expect(stderr).toContain("Import cycle: a.etsx -> b.tsx -> a.etsx");
+
+    for (const deleted of ["b.js", "b.jsx", "b.mjs", "b.cjs"]) {
+      expect(
+        planChecks({
+          files: [deleted],
+          present: [],
+          workspaces: [],
+          tests: [],
+          covered: new Set(),
+        }),
+      ).toContainEqual({ name: "Import cycles", args: ["run", "check:cycles"] });
+    }
+  }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise));

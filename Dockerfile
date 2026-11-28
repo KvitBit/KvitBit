@@ -9,14 +9,16 @@ FROM oven/bun:${BUN_VERSION}-debian AS builder
 
 WORKDIR /app
 
-# Copy only manifests and lockfile first so source edits reuse the install layer.
+# Copy dependency inputs first so source edits reuse the install layer.
 COPY package.json bun.lock ./
+COPY patches ./patches
 COPY packages/adapters/package.json ./packages/adapters/package.json
 COPY packages/api-contract/package.json ./packages/api-contract/package.json
 COPY packages/brand/package.json ./packages/brand/package.json
 COPY packages/core/package.json ./packages/core/package.json
 COPY packages/db/package.json ./packages/db/package.json
 COPY packages/domain/package.json ./packages/domain/package.json
+COPY packages/effect-ui-jsx/package.json ./packages/effect-ui-jsx/package.json
 COPY packages/ui-port/package.json ./packages/ui-port/package.json
 COPY apps/mobile/package.json ./apps/mobile/package.json
 COPY apps/server/package.json ./apps/server/package.json
@@ -47,12 +49,14 @@ FROM oven/bun:${BUN_VERSION}-debian AS prod-deps
 WORKDIR /app
 
 COPY package.json bun.lock ./
+COPY patches ./patches
 COPY packages/adapters/package.json ./packages/adapters/package.json
 COPY packages/api-contract/package.json ./packages/api-contract/package.json
 COPY packages/brand/package.json ./packages/brand/package.json
 COPY packages/core/package.json ./packages/core/package.json
 COPY packages/db/package.json ./packages/db/package.json
 COPY packages/domain/package.json ./packages/domain/package.json
+COPY packages/effect-ui-jsx/package.json ./packages/effect-ui-jsx/package.json
 COPY packages/ui-port/package.json ./packages/ui-port/package.json
 COPY apps/mobile/package.json ./apps/mobile/package.json
 COPY apps/server/package.json ./apps/server/package.json
