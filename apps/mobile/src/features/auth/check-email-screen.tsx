@@ -14,6 +14,23 @@ import { useAuthClient } from "./use-auth-client";
 
 const RESEND_COOLDOWN_SECONDS = 60;
 
+function useResendCooldown(initialCooldown: number | undefined) {
+  const [cooldown, setCooldown] = useState(initialCooldown ?? RESEND_COOLDOWN_SECONDS);
+
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const interrupt = runFeatureCallback({
+      effect: Effect.sleep("1 second"),
+      onExit: (exit) => {
+        if (Exit.isSuccess(exit)) setCooldown((prev) => Math.max(0, prev - 1));
+      },
+    });
+    return () => interrupt();
+  }, [cooldown]);
+
+  return [cooldown, setCooldown] as const;
+}
+
 export function CheckEmailScreen(props: {
   readonly email: string;
   readonly initialCooldown?: number;
@@ -27,25 +44,15 @@ export function CheckEmailScreen(props: {
   const contextAuth = useAuthClient();
   const auth = props.authClient ?? contextAuth;
 
-  const [cooldown, setCooldown] = useState(props.initialCooldown ?? RESEND_COOLDOWN_SECONDS);
+  const [cooldown, setCooldown] = useResendCooldown(props.initialCooldown);
   const [busy, setBusy] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (cooldown <= 0) return;
-    const interrupt = runFeatureCallback({
-      effect: Effect.sleep("1 second"),
-      onExit: (exit) => {
-        if (Exit.isSuccess(exit)) setCooldown((prev) => Math.max(0, prev - 1));
-      },
-    });
-    return () => interrupt();
-  }, [cooldown]);
+  const resendDisabled = cooldown > 0 || props.email.length === 0;
 
   const handleResend = () =>
     runFeatureEffect(
       Effect.gen(function* () {
-        if (cooldown > 0 || props.email.length === 0) return;
+        if (resendDisabled) return;
         setBusy(true);
         setErrorBanner(null);
         const { resend } = props;
@@ -86,7 +93,7 @@ export function CheckEmailScreen(props: {
           onPress={() => {
             handleResend();
           }}
-          disabled={cooldown > 0 || props.email.length === 0}
+          disabled={resendDisabled}
           busy={busy}
           testID="check-email-resend"
         />

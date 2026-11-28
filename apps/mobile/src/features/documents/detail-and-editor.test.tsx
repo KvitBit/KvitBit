@@ -13,16 +13,19 @@ import {
 import {
   ContactId,
   DocumentId,
-  type DocumentView,
+  DocumentView,
+  LineId,
   WorkspaceId,
   WorkspaceSlug,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Arr from "effect/Array";
+import * as BigDecimal from "effect/BigDecimal";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { act, type ReactNode } from "react";
 import {
@@ -37,6 +40,8 @@ import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { SignedInFixture, TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
+import { parseLineView } from "./codecs";
+import type { CreditNoteFormValues } from "./modals";
 import { reactEventHandler } from "./react-event.test-utils";
 import { uiShim } from "./test-ui-shim";
 
@@ -71,6 +76,7 @@ registerFakeTransfer(transferFake);
 
 const { DocumentDetailScreen } = await import("./detail-screen");
 const { DocumentEditorScreen } = await import("./editor-screen");
+const { CreditNoteModal } = await import("./modals");
 const { default: DocumentNewRoute } = await import("../../../app/w/[ws]/documents/new/[kind]");
 const { default: DocumentEditRoute } = await import("../../../app/w/[ws]/documents/[id]/edit");
 
@@ -201,7 +207,7 @@ const makeWireDoc = (overrides: WireDocOverrides = {}) => ({
 });
 
 describe("DocumentDetailScreen and DocumentEditorScreen", () => {
-  const root = clientRoot({ keepFetch: true });
+  const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
   let wireDoc = makeWireDoc();
   let calls: Array<{
@@ -552,6 +558,80 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         target: { value },
       });
     });
+
+  test("partial credit keeps quantities across mode changes and submits positive lines in order", async () => {
+    const doc = await Schema.decodeEffect(Schema.toCodecJson(DocumentView))(makeWireDoc()).pipe(
+      Effect.runPromise,
+    );
+    const firstLine = Arr.head(doc.lines).pipe(Option.getOrThrow, parseLineView);
+    const parsedLines = Arr.map(Arr.range(1, 6), (index) => ({
+      ...firstLine,
+      id: LineId.make(`01930000-0000-7000-8000-00000000040${index}`),
+      description: `Item ${index}`,
+    }));
+    const onSubmit = mock((_values: CreditNoteFormValues) => undefined);
+    const chooseMode = (label: string) =>
+      act(() => {
+        const buttons = Arr.fromIterable(root.container().querySelectorAll("button"));
+        const button = Option.getOrThrow(
+          Arr.findFirst(buttons, (node) => node.textContent === label),
+        );
+        reactEventHandler(button, "onClick")();
+      });
+    const quantityInputs = () =>
+      root
+        .container()
+        .querySelectorAll<HTMLInputElement>("input:not([data-testid]):not([placeholder])");
+
+    await show(
+      <CreditNoteModal
+        visible
+        doc={doc}
+        parsedLines={parsedLines}
+        busy={false}
+        onClose={() => undefined}
+        onSubmit={onSubmit}
+      />,
+    );
+    await waitFor(
+      () => root.container().querySelector('[data-testid="credit-note-reason"]') !== null,
+      "credit note reason input",
+    );
+    await change("credit-note-reason", "  Correct quantities  ");
+    await act(() => {
+      const date = root.container().querySelector('input[placeholder="YYYY-MM-DD"]');
+      reactEventHandler(date, "onChange")({ target: { value: "" } });
+    });
+    await chooseMode("Partial credit");
+    const quantities = ["2.5", "0", "bad", "3", "-1", ""];
+    await act(() => {
+      const inputs = quantityInputs();
+      expect(inputs).toHaveLength(quantities.length);
+      for (const [index, value] of quantities.entries()) {
+        reactEventHandler(inputs.item(index), "onChange")({ target: { value } });
+      }
+    });
+    await chooseMode("Full credit");
+    expect(quantityInputs()).toHaveLength(0);
+    await chooseMode("Partial credit");
+    expect(Arr.map(Arr.fromIterable(quantityInputs()), (input) => input.value)).toEqual(quantities);
+
+    await click("credit-note-submit");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit).toHaveBeenCalledWith({
+      reason: "Correct quantities",
+      lines: [
+        {
+          line: LineId.make("01930000-0000-7000-8000-000000000401"),
+          quantity: BigDecimal.fromStringUnsafe("2.5"),
+        },
+        {
+          line: LineId.make("01930000-0000-7000-8000-000000000404"),
+          quantity: BigDecimal.fromStringUnsafe("3"),
+        },
+      ],
+    });
+  });
 
   test("detail screen renders VAT/CZK breakdown, chain links, PDF transfer and final invoice", async () => {
     await show(<DocumentDetailScreen />);

@@ -76,6 +76,8 @@ const buildShareFixture = (token: string): unknown | null => {
   const isCreditNote = token === "demo-credit-note";
   const currency = isEur ? "EUR" : "CZK";
 
+  const amounts = shareAmounts(isProforma, isCreditNote, isEur);
+
   const raw = {
     kind: isProforma ? "proforma" : isCreditNote ? "credit_note" : "invoice",
     number: isProforma
@@ -159,73 +161,25 @@ const buildShareFixture = (token: string): unknown | null => {
         {
           treatment: isProforma ? "outside_scope" : "standard",
           ratePercent: isProforma ? "0" : "21",
-          base: isCreditNote ? "-40000.00" : isEur ? "1500.00" : "40000.00",
-          vat: isProforma ? "0.00" : isCreditNote ? "-8400.00" : isEur ? "315.00" : "8400.00",
-          gross: isCreditNote
-            ? "-48400.00"
-            : isEur
-              ? "1815.00"
-              : isProforma
-                ? "40000.00"
-                : "48400.00",
+          base: amounts.net,
+          vat: amounts.vat,
+          gross: amounts.gross,
           vatCzk: isEur ? "7938.00" : null,
         },
       ],
-      net: {
-        amount: isCreditNote ? "-40000.00" : isEur ? "1500.00" : "40000.00",
-        currency,
-      },
-      vat: {
-        amount: isProforma ? "0.00" : isCreditNote ? "-8400.00" : isEur ? "315.00" : "8400.00",
-        currency,
-      },
+      net: { amount: amounts.net, currency },
+      vat: { amount: amounts.vat, currency },
       roundingAdjustment: { amount: "0.00", currency },
-      gross: {
-        amount: isCreditNote
-          ? "-48400.00"
-          : isEur
-            ? "1815.00"
-            : isProforma
-              ? "40000.00"
-              : "48400.00",
-        currency,
-      },
+      gross: { amount: amounts.gross, currency },
       vatCzk: isEur ? { amount: "7938.00", currency: "CZK" } : null,
     },
     statutoryNotes: isProforma
       ? [{ code: "proforma.not_tax_document", text: "Zálohová faktura není daňovým dokladem." }]
       : [],
-    paymentQr:
-      isPaid || isCreditNote
-        ? null
-        : isEur
-          ? {
-              format: "epc",
-              payload: Arr.join(
-                [
-                  "BCD",
-                  "002",
-                  "1",
-                  "SCT",
-                  "FIOBCZPPXXX",
-                  "Novak Design s.r.o.",
-                  "CZ9320100000002000145399",
-                  "EUR1815.00",
-                  "",
-                  "20260043",
-                ],
-                "\n",
-              ),
-            }
-          : {
-              format: "spayd",
-              payload:
-                "SPD*1.0*ACC:CZ9320100000002000145399*AM:48400.00*CC:CZK*X-VS:20260042*MSG:Faktura 2026-0042",
-            },
+    paymentQr: sharePaymentQr(isPaid || isCreditNote, isEur),
     language: isEur ? "en" : "cs",
     amountDue: {
-      amount:
-        isPaid || isCreditNote ? "0.00" : isEur ? "1815.00" : isProforma ? "40000.00" : "48400.00",
+      amount: isPaid || isCreditNote ? "0.00" : amounts.gross,
       currency,
     },
     correctsNumber: isCreditNote ? "2026-0042" : null,
@@ -237,6 +191,40 @@ const buildShareFixture = (token: string): unknown | null => {
 
   return wire(shareCodec, raw);
 };
+
+const shareAmounts = (isProforma: boolean, isCreditNote: boolean, isEur: boolean) => ({
+  net: isCreditNote ? "-40000.00" : isEur ? "1500.00" : "40000.00",
+  vat: isProforma ? "0.00" : isCreditNote ? "-8400.00" : isEur ? "315.00" : "8400.00",
+  gross: isCreditNote ? "-48400.00" : isEur ? "1815.00" : isProforma ? "40000.00" : "48400.00",
+});
+
+const sharePaymentQr = (settled: boolean, isEur: boolean) =>
+  settled
+    ? null
+    : isEur
+      ? {
+          format: "epc",
+          payload: Arr.join(
+            [
+              "BCD",
+              "002",
+              "1",
+              "SCT",
+              "FIOBCZPPXXX",
+              "Novak Design s.r.o.",
+              "CZ9320100000002000145399",
+              "EUR1815.00",
+              "",
+              "20260043",
+            ],
+            "\n",
+          ),
+        }
+      : {
+          format: "spayd",
+          payload:
+            "SPD*1.0*ACC:CZ9320100000002000145399*AM:48400.00*CC:CZK*X-VS:20260042*MSG:Faktura 2026-0042",
+        };
 
 const buildInvitationFixture = (token: string): unknown | null => {
   if (token === "not-found") return null;
@@ -347,7 +335,7 @@ const decodeWorkspace = Schema.decodeUnknownOption(
   }),
 );
 
-export const routes: ReadonlyArray<DemoRoute> = [
+const publicConfigRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/config",
@@ -367,7 +355,9 @@ export const routes: ReadonlyArray<DemoRoute> = [
       signature: "demo-signature",
     }),
   },
-  // Better Auth demo routes
+];
+
+const publicAuthRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "POST",
     path: "/api/auth/sign-up/email",
@@ -438,7 +428,9 @@ export const routes: ReadonlyArray<DemoRoute> = [
     path: "/api/auth/passkey/verify-authentication",
     respond: () => ({ user: DEMO_USER }),
   },
-  // Android releases
+];
+
+const publicResourceRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/mobile/releases/latest",
@@ -473,7 +465,9 @@ export const routes: ReadonlyArray<DemoRoute> = [
     path: "/api/v1/invitations/:token/accept",
     respond: () => DEMO_WORKSPACE,
   },
-  // MCP OAuth 2.1 consent
+];
+
+const consentRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/oauth/consents/:consentId",
@@ -498,7 +492,9 @@ export const routes: ReadonlyArray<DemoRoute> = [
       });
     },
   },
-  // ARES registry lookup
+];
+
+const onboardingRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/registry/companies/:ico",
@@ -537,4 +533,12 @@ export const routes: ReadonlyArray<DemoRoute> = [
       return isStatus(created) ? created : status(201, created);
     },
   },
+];
+
+export const routes: ReadonlyArray<DemoRoute> = [
+  ...publicConfigRoutes,
+  ...publicAuthRoutes,
+  ...publicResourceRoutes,
+  ...consentRoutes,
+  ...onboardingRoutes,
 ];

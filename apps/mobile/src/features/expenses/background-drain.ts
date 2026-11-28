@@ -1,3 +1,4 @@
+import type { WorkspaceSummary } from "@kvitbit/domain/contract";
 import { idempotencyHeaders, UiError } from "@kvitbit/ui-port/api";
 import * as Effect from "effect/Effect";
 import * as MutableRef from "effect/MutableRef";
@@ -42,43 +43,56 @@ const defaultIsOnline = Effect.fn("BackgroundCapture.isOnline")(
   Effect.orElseSucceed(() => true),
 );
 
-const drainInBackground = Effect.fn("BackgroundCapture.drain")(function* (
-  deps: BackgroundDrainDeps = {},
-): Effect.fn.Return<BackgroundDrainOutcome, Effect.Error<ReturnType<typeof fromMobilePromise>>> {
-  const origin = deps.origin ?? apiOrigin();
-  const usesBearer = deps.usesBearer ?? tokenStore.usesBearer;
-  const readToken = deps.readToken ?? (() => tokenStore.read());
-  const checkNetwork = deps.isOnline;
-  const isOnline =
-    checkNetwork === undefined ? defaultIsOnline : () => fromMobilePromise(checkNetwork);
-  const queue = deps.queue ?? captureQueue;
+type ReadToken = NonNullable<BackgroundDrainDeps["readToken"]>;
+type BackgroundError = Effect.Error<ReturnType<typeof fromMobilePromise>>;
+type OnlineCheck = () => Effect.Effect<boolean, BackgroundError>;
+type CaptureQueue = NonNullable<BackgroundDrainDeps["queue"]>;
+type CaptureTransfer = Pick<Transfer, "upload">;
 
-  if (!(yield* isOnline())) {
-    return { status: "offline", drainedWorkspaces: 0, completedCount: 0 };
-  }
+const readStoredToken = () => tokenStore.read();
+const onlineCheck = (check?: BackgroundDrainDeps["isOnline"]): OnlineCheck =>
+  check === undefined ? defaultIsOnline : () => fromMobilePromise(check);
 
+const noWork = (status: BackgroundDrainOutcome["status"]): BackgroundDrainOutcome => ({
+  status,
+  drainedWorkspaces: 0,
+  completedCount: 0,
+});
+
+const readBackgroundSession = Effect.fn("BackgroundCapture.readSession")(function* (
+  origin: string,
+  makeAuth: NonNullable<BackgroundDrainDeps["authFetch"]>,
+  usesBearer: boolean,
+  readToken: ReadToken,
+) {
   const token = usesBearer
     ? yield* fromMobilePromise(readToken).pipe(Effect.orElseSucceed(() => null))
     : null;
   if (usesBearer && token === null) {
-    return { status: "signed_out", drainedWorkspaces: 0, completedCount: 0 };
+    return { status: "signed_out" } as const;
   }
 
-  const auth = (deps.authFetch ?? makeAuthFetch)(origin, () => token);
+  const auth = makeAuth(origin, () => token);
   const sessionResponse = yield* fromMobilePromise(() => auth("/get-session")).pipe(
     Effect.orElseSucceed(() => null),
   );
   if (sessionResponse === null) {
-    return { status: "offline", drainedWorkspaces: 0, completedCount: 0 };
+    return { status: "offline" } as const;
   }
   const user = sessionResponse.ok ? readSessionUser(sessionResponse.body) : null;
   if (user === null) {
-    return { status: "signed_out", drainedWorkspaces: 0, completedCount: 0 };
+    return { status: "signed_out" } as const;
   }
+  const authorization = makeAuthorization(usesBearer, readToken, token);
+  if (!(yield* authorization.verify())) return { status: "account_changed" } as const;
+  return { status: "ok", user, token, authorization } as const;
+});
 
+function makeAuthorization(usesBearer: boolean, readToken: ReadToken, token: string | null) {
   const authorization = MutableRef.make(true);
-  const verifyBearer = Effect.fn("BackgroundCapture.verifyBearer")(function* () {
-    if (!MutableRef.get(authorization)) return false;
+  const isCurrent = () => MutableRef.get(authorization);
+  const verify = Effect.fn("BackgroundCapture.verifyBearer")(function* () {
+    if (!isCurrent()) return false;
     if (!usesBearer) return true;
     const current = yield* fromMobilePromise(readToken).pipe(Effect.orElseSucceed(() => null));
     if (current !== token) {
@@ -87,103 +101,158 @@ const drainInBackground = Effect.fn("BackgroundCapture.drain")(function* (
     }
     return true;
   });
+  return { isCurrent, verify };
+}
 
-  if (!(yield* verifyBearer())) {
-    return { status: "account_changed", drainedWorkspaces: 0, completedCount: 0 };
-  }
+type BackgroundAuthorization = ReturnType<typeof makeAuthorization>;
 
-  const api = (
-    deps.createApi ??
-    ((baseOrigin, bearerToken) =>
-      makeApiRunner(baseOrigin, credentialsFor(bearerToken), () => "en"))
-  )(origin, token);
-  const transfer =
-    deps.createTransfer !== undefined
-      ? deps.createTransfer(origin, token)
-      : (yield* fromMobilePromise(() => import("../../platform/transfer/transfer"))).makeTransfer({
-          origin,
-          credentials: credentialsFor(token),
-        });
+const recordExpense = Effect.fn("BackgroundCapture.recordExpense")(function* (
+  api: ApiRunner,
+  authorization: BackgroundAuthorization,
+  ...[scope, key, payload]: Parameters<CaptureNetwork["record"]>
+) {
+  if (!(yield* authorization.verify())) return { _tag: "Err", error: UiError.offline } as const;
+  const response = yield* fromMobilePromise(() =>
+    api.run((client) =>
+      client.expenses.record({
+        params: { workspaceId: scope.workspaceId },
+        headers: idempotencyHeaders(key),
+        payload,
+      }),
+    ),
+  );
+  if (response._tag === "Err") return response;
+  const expense = decodeExpenseDetail(response.value);
+  return expense === null
+    ? ({ _tag: "Err", error: UiError.unexpected(200) } as const)
+    : ({ _tag: "Ok", value: expense.id } as const);
+});
 
+const uploadReceipt = Effect.fn("BackgroundCapture.uploadReceipt")(function* (
+  transfer: CaptureTransfer,
+  authorization: BackgroundAuthorization,
+  request: Parameters<CaptureNetwork["upload"]>[0],
+) {
+  if (!(yield* authorization.verify())) return { _tag: "Err", error: UiError.offline } as const;
+  return yield* fromMobilePromise(() => transfer.upload(request));
+});
+
+function makeNetwork(
+  api: ApiRunner,
+  transfer: CaptureTransfer,
+  authorization: BackgroundAuthorization,
+  isOnline: OnlineCheck,
+): CaptureNetwork {
+  return {
+    isOnline: () => runFeatureEffect(isOnline()),
+    record: (...request) => runFeatureEffect(recordExpense(api, authorization, ...request)),
+    upload: (request) => runFeatureEffect(uploadReceipt(transfer, authorization, request)),
+  };
+}
+
+function captureAccess(
+  principalId: string,
+  workspace: WorkspaceSummary,
+  authorization: BackgroundAuthorization,
+): CaptureAccess {
+  return {
+    scope: { principalId, workspaceId: workspace.id, workspaceSlug: workspace.slug },
+    canWrite: () => authorization.isCurrent() && mayCapture(principalId, workspace),
+    verifyWrite: () => runFeatureEffect(authorization.verify()),
+  };
+}
+
+const drainWorkspaces = Effect.fn("BackgroundCapture.drainWorkspaces")(function* (
+  principalId: string,
+  workspaces: readonly WorkspaceSummary[],
+  queue: CaptureQueue,
+  network: CaptureNetwork,
+  authorization: BackgroundAuthorization,
+): Effect.fn.Return<BackgroundDrainOutcome, BackgroundError> {
   let drainedWorkspaces = 0;
   let completedCount = 0;
 
-  return yield* Effect.gen(function* (): Effect.fn.Return<
-    BackgroundDrainOutcome,
-    Effect.Error<ReturnType<typeof fromMobilePromise>>
-  > {
-    const workspacesResult = yield* fromMobilePromise(() =>
-      api.run((client) => client.myWorkspaces.listMine()),
+  for (const workspace of workspaces) {
+    if (!mayCapture(principalId, workspace)) continue;
+    if (!(yield* authorization.verify())) break;
+    const access = captureAccess(principalId, workspace, authorization);
+    const result = yield* fromMobilePromise(() =>
+      queue.drain(access, network, { reconnect: true, signedIn: true }),
     );
-    if (workspacesResult._tag !== "Ok") {
-      return {
-        status: workspacesResult.error._tag === "Unauthorized" ? "signed_out" : "error",
-        drainedWorkspaces: 0,
-        completedCount: 0,
-      };
-    }
+    drainedWorkspaces += 1;
+    completedCount += result.completed.length;
+  }
 
-    const network: CaptureNetwork = {
-      isOnline: () => runFeatureEffect(isOnline()),
-      record: (scope, key, payload) =>
-        runFeatureEffect(
-          Effect.gen(function* () {
-            if (!(yield* verifyBearer())) return { _tag: "Err", error: UiError.offline } as const;
-            const response = yield* fromMobilePromise(() =>
-              api.run((client) =>
-                client.expenses.record({
-                  params: { workspaceId: scope.workspaceId },
-                  headers: idempotencyHeaders(key),
-                  payload,
-                }),
-              ),
-            );
-            if (response._tag === "Err") return response;
-            const expense = decodeExpenseDetail(response.value);
-            return expense === null
-              ? ({ _tag: "Err", error: UiError.unexpected(200) } as const)
-              : ({ _tag: "Ok", value: expense.id } as const);
-          }),
-        ),
-      upload: (request) =>
-        runFeatureEffect(
-          Effect.gen(function* () {
-            if (!(yield* verifyBearer())) return { _tag: "Err", error: UiError.offline } as const;
-            return yield* fromMobilePromise(() => transfer.upload(request));
-          }),
-        ),
-    };
+  return {
+    status: authorization.isCurrent() ? "ok" : "account_changed",
+    drainedWorkspaces,
+    completedCount,
+  };
+});
 
-    for (const workspace of workspacesResult.value) {
-      if (!mayCapture(user.id, workspace)) continue;
-      if (!(yield* verifyBearer())) {
-        return { status: "account_changed", drainedWorkspaces, completedCount };
-      }
-      const access: CaptureAccess = {
-        scope: {
-          principalId: user.id,
-          workspaceId: workspace.id,
-          workspaceSlug: workspace.slug,
-        },
-        canWrite: () => MutableRef.get(authorization) && mayCapture(user.id, workspace),
-        verifyWrite: () => runFeatureEffect(verifyBearer()),
-      };
-      const result = yield* fromMobilePromise(() =>
-        queue.drain(access, network, { reconnect: true, signedIn: true }),
-      );
-      drainedWorkspaces += 1;
-      completedCount += result.completed.length;
-    }
+const drainWritableWorkspaces = Effect.fn("BackgroundCapture.drainWritableWorkspaces")(function* (
+  principalId: string,
+  api: ApiRunner,
+  queue: BackgroundDrainDeps["queue"],
+  network: CaptureNetwork,
+  authorization: BackgroundAuthorization,
+) {
+  const result = yield* fromMobilePromise(() =>
+    api.run((client) => client.myWorkspaces.listMine()),
+  );
+  if (result._tag !== "Ok")
+    return noWork(result.error._tag === "Unauthorized" ? "signed_out" : "error");
+  return yield* drainWorkspaces(
+    principalId,
+    result.value,
+    queue ?? captureQueue,
+    network,
+    authorization,
+  );
+});
 
-    return {
-      status: MutableRef.get(authorization) ? "ok" : "account_changed",
-      drainedWorkspaces,
-      completedCount,
-    };
-  }).pipe(
-    Effect.ensuring(
-      fromMobilePromise(() => api.dispose()).pipe(Effect.catch((error) => Effect.die(error.cause))),
-    ),
+const createTransfer = Effect.fn("BackgroundCapture.createTransfer")(function* (
+  deps: BackgroundDrainDeps,
+  origin: string,
+  token: string | null,
+) {
+  if (deps.createTransfer !== undefined) return deps.createTransfer(origin, token);
+  const { makeTransfer } = yield* fromMobilePromise(
+    () => import("../../platform/transfer/transfer"),
+  );
+  return makeTransfer({ origin, credentials: credentialsFor(token) });
+});
+
+const createApi = (origin: string, token: string | null) =>
+  makeApiRunner(origin, credentialsFor(token), () => "en");
+
+const disposeApi = (api: ReturnType<typeof createApi>) =>
+  fromMobilePromise(() => api.dispose()).pipe(Effect.catch((error) => Effect.die(error.cause)));
+
+const drainInBackground = Effect.fn("BackgroundCapture.drain")(function* (
+  deps: BackgroundDrainDeps = {},
+): Effect.fn.Return<BackgroundDrainOutcome, BackgroundError> {
+  const origin = deps.origin ?? apiOrigin();
+  const usesBearer = deps.usesBearer ?? tokenStore.usesBearer;
+  const readToken = deps.readToken ?? readStoredToken;
+  const isOnline = onlineCheck(deps.isOnline);
+  const queue = deps.queue;
+  if (!(yield* isOnline())) return noWork("offline");
+
+  const session = yield* readBackgroundSession(
+    origin,
+    deps.authFetch ?? makeAuthFetch,
+    usesBearer,
+    readToken,
+  );
+  if (session.status !== "ok") return noWork(session.status);
+
+  const { user, token, authorization } = session;
+  const api = (deps.createApi ?? createApi)(origin, token);
+  const transfer = yield* createTransfer(deps, origin, token);
+  const network = makeNetwork(api, transfer, authorization, isOnline);
+  return yield* drainWritableWorkspaces(user.id, api, queue, network, authorization).pipe(
+    Effect.ensuring(disposeApi(api)),
   );
 });
 

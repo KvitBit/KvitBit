@@ -1,6 +1,6 @@
-import { WorkspaceSettingsPatch } from "@kvitbit/domain/contract";
+import { WorkspaceSettingsPatch, type WorkspaceView } from "@kvitbit/domain/contract";
 import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
-import { ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
+import { inWorkspace, type Remote, type UiError } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -8,66 +8,37 @@ import { Plus, X } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { useApi, useRemote } from "../../runtime/api-runtime";
-import {
-  Banner,
-  Button,
-  Card,
-  RemoteView,
-  Section,
-  SwitchRow,
-  Text,
-  TextField,
-  useOverlay,
-} from "../../ui";
+import { useRemote } from "../../runtime/api-runtime";
+import { Button, Card, RemoteView, Section, SwitchRow, Text, TextField } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { forkFeatureEffect } from "../ui-effect";
 import { canEditWorkspaceSettings } from "./permissions";
-import {
-  type FormErrorState,
-  fieldErrorText,
-  formErrorFrom,
-  noFormError,
-} from "./settings-feedback";
+import { type FormErrorState, fieldErrorText, noFormError } from "./settings-feedback";
 import { parseWorkspaceView } from "./workspace-data";
+import { WorkspaceSettingsFeedback } from "./workspace-settings-feedback";
+import { useWorkspaceSettingsSave } from "./workspace-settings-save";
 
 const DIGITS = /^\d+$/;
 
-/** Settings -> Reminders (flow 7.5): overdue reminder schedule with optimistic revision check. */
-export function RemindersSection() {
-  const { workspace } = useWorkspace();
-  const api = useApi();
-  const i18n = useI18n();
-  const { t, local } = i18n;
-  const overlay = useOverlay();
-
-  const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
-  const remote = useRemote(
-    useCallback(
-      (client: KvitbitApiClient) => client.workspace.current({ params: inWorkspace(workspace.id) }),
-      [workspace.id],
-    ),
-  );
-
+function useReminderSchedule(state: Remote<WorkspaceView, UiError>) {
   const [enabled, setEnabled] = useState(true);
   const [proformas, setProformas] = useState(false);
   const [offsets, setOffsets] = useState<ReadonlyArray<number>>([3, 10, 30]);
   const [newOffset, setNewOffset] = useState("");
   const [revision, setRevision] = useState(1);
-  const [saving, setSaving] = useState(false);
   const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
 
   useEffect(() => {
-    if (remote.state._tag !== "Ready") return;
-    const parsed = parseWorkspaceView(remote.state.value);
+    if (state._tag !== "Ready") return;
+    const parsed = parseWorkspaceView(state.value);
     setEnabled(parsed.reminderPolicy.enabled);
     setProformas(parsed.reminderPolicy.proformas);
     setOffsets(parsed.reminderPolicy.offsetsDays);
     setRevision(parsed.revision);
     setErrorState(noFormError);
-  }, [remote.state]);
+  }, [state]);
 
-  const handleAddOffset = () => {
+  const addOffset = () => {
     const parsed = Number.parseInt(Str.trim(newOffset), 10);
     if (!Number.isInteger(parsed) || parsed < 1 || parsed > 365) return;
     if (!offsets.includes(parsed)) {
@@ -76,55 +47,130 @@ export function RemindersSection() {
     setNewOffset("");
   };
 
-  const handleRemoveOffset = (day: number) => {
+  const removeOffset = (day: number) => {
     setOffsets(Arr.filter(offsets, (d) => d !== day));
   };
 
+  return {
+    enabled,
+    setEnabled,
+    proformas,
+    setProformas,
+    offsets,
+    offsetEditor: { newOffset, setNewOffset, addOffset, removeOffset },
+    revision,
+    setRevision,
+    errorState,
+    setErrorState,
+  };
+}
+
+function ReminderOffsets({
+  offsets,
+  offsetEditor: { newOffset, setNewOffset, addOffset, removeOffset },
+  editable,
+  errorState,
+}: Pick<ReturnType<typeof useReminderSchedule>, "offsets" | "offsetEditor" | "errorState"> & {
+  readonly editable: boolean;
+}) {
+  const i18n = useI18n();
+  const { t } = i18n;
+
+  return (
+    <Section title={t("settings.reminders.offsets")}>
+      <Card>
+        {offsets.length === 0 ? (
+          <Text variant="meta" color="onSurfaceVariant">
+            {t("common.state.none")}
+          </Text>
+        ) : (
+          <View className="flex-row flex-wrap gap-2">
+            {Arr.map(offsets, (day) => (
+              <Button
+                key={day}
+                kind="tonal"
+                {...(editable ? { icon: X, disabled: false } : { disabled: true })}
+                label={t("settings.reminders.offset", { count: day })}
+                onPress={() => removeOffset(day)}
+              />
+            ))}
+          </View>
+        )}
+
+        {editable ? (
+          <View className="flex-row items-end gap-2">
+            <View className="flex-1">
+              <TextField
+                label={t("settings.reminders.addOffset")}
+                value={newOffset}
+                keyboardType="number-pad"
+                placeholder="14"
+                error={fieldErrorText(errorState, ["reminderPolicy", "offsetsDays"], i18n)}
+                onChangeText={setNewOffset}
+              />
+            </View>
+            <Button
+              testID="reminder-add-offset"
+              kind="outlined"
+              icon={Plus}
+              label={t("common.action.add")}
+              disabled={!DIGITS.test(Str.trim(newOffset))}
+              onPress={addOffset}
+            />
+          </View>
+        ) : null}
+      </Card>
+    </Section>
+  );
+}
+
+/** Settings -> Reminders (flow 7.5): overdue reminder schedule with optimistic revision check. */
+export function RemindersSection() {
+  const { workspace } = useWorkspace();
+  const i18n = useI18n();
+  const { t, local } = i18n;
+
+  const editable = canEditWorkspaceSettings(workspace.role, workspace.closed);
+  const remote = useRemote(
+    useCallback(
+      (client: KvitbitApiClient) => client.workspace.current({ params: inWorkspace(workspace.id) }),
+      [workspace.id],
+    ),
+  );
+  const schedule = useReminderSchedule(remote.state);
+  const { enabled, setEnabled, proformas, setProformas, offsets, revision, setRevision } = schedule;
+  const { errorState, setErrorState } = schedule;
+  const { saving, save } = useWorkspaceSettingsSave({
+    workspaceId: workspace.id,
+    onSaved: (value) => {
+      remote.set(value);
+      setRevision(value.revision);
+    },
+    setErrorState,
+  });
+
   const handleSave = Effect.fn("reminders-section.handleSave")(function* () {
     if (!editable) return;
-    setSaving(true);
-    setErrorState(noFormError);
-    const payload = WorkspaceSettingsPatch.make({
-      reminderPolicy: {
-        enabled,
-        proformas,
-        offsetsDays: [...offsets],
-      },
-    });
-
-    const result = yield* Effect.promise(() =>
-      api.run((client) =>
-        client.workspace.updateSettings({
-          params: inWorkspace(workspace.id),
-          headers: ifMatchHeaders(revision),
-          payload,
-        }),
-      ),
+    yield* save(revision, () =>
+      WorkspaceSettingsPatch.make({
+        reminderPolicy: {
+          enabled,
+          proformas,
+          offsetsDays: [...offsets],
+        },
+      }),
     );
-    setSaving(false);
-    if (result._tag === "Ok") {
-      remote.set(result.value);
-      setRevision(result.value.revision);
-      overlay.toast(t("common.toast.saved"));
-    } else {
-      setErrorState(formErrorFrom(result.error, i18n));
-    }
   });
 
   return (
     <RemoteView state={remote.state} onRetry={remote.reload}>
       {() => (
         <View className="gap-4">
-          {editable ? null : <Banner text={t("settings.readOnly")} tone="info" />}
-          {errorState.banner === null ? null : (
-            <Banner
-              text={errorState.banner}
-              tone="error"
-              {...(errorState.staleRevision
-                ? { action: { label: t("common.action.reload"), onPress: remote.reload } }
-                : {})}
-            />
-          )}
+          <WorkspaceSettingsFeedback
+            editable={editable}
+            error={errorState}
+            onReload={remote.reload}
+          />
 
           <Section title={t("settings.reminders.title")}>
             <Card>
@@ -146,50 +192,12 @@ export function RemindersSection() {
             </Card>
           </Section>
 
-          <Section title={t("settings.reminders.offsets")}>
-            <Card>
-              {offsets.length === 0 ? (
-                <Text variant="meta" color="onSurfaceVariant">
-                  {t("common.state.none")}
-                </Text>
-              ) : (
-                <View className="flex-row flex-wrap gap-2">
-                  {Arr.map(offsets, (day) => (
-                    <Button
-                      key={day}
-                      kind="tonal"
-                      {...(editable ? { icon: X, disabled: false } : { disabled: true })}
-                      label={t("settings.reminders.offset", { count: day })}
-                      onPress={() => handleRemoveOffset(day)}
-                    />
-                  ))}
-                </View>
-              )}
-
-              {editable ? (
-                <View className="flex-row items-end gap-2">
-                  <View className="flex-1">
-                    <TextField
-                      label={t("settings.reminders.addOffset")}
-                      value={newOffset}
-                      keyboardType="number-pad"
-                      placeholder="14"
-                      error={fieldErrorText(errorState, ["reminderPolicy", "offsetsDays"], i18n)}
-                      onChangeText={setNewOffset}
-                    />
-                  </View>
-                  <Button
-                    testID="reminder-add-offset"
-                    kind="outlined"
-                    icon={Plus}
-                    label={t("common.action.add")}
-                    disabled={!DIGITS.test(Str.trim(newOffset))}
-                    onPress={handleAddOffset}
-                  />
-                </View>
-              ) : null}
-            </Card>
-          </Section>
+          <ReminderOffsets
+            offsets={offsets}
+            offsetEditor={schedule.offsetEditor}
+            editable={editable}
+            errorState={errorState}
+          />
 
           {editable ? (
             <Button

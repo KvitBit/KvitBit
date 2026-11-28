@@ -16,6 +16,7 @@ import { formatMoney, parseIsoDate } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
+import * as Result from "effect/Result";
 import * as Str from "effect/String";
 import { useEffect, useState } from "react";
 import { Modal, ScrollView, View } from "react-native";
@@ -443,6 +444,52 @@ export interface CreditNoteFormValues {
       }>;
 }
 
+function selectedCreditNoteLines(
+  mode: "full" | "partial",
+  lines: ReadonlyArray<LineItemView>,
+  quantities: Readonly<Record<string, string>>,
+): CreditNoteFormValues["lines"] | null {
+  if (mode === "full") return "full";
+
+  const selected: Array<{ readonly line: LineId; readonly quantity: BigDecimal.BigDecimal }> = [];
+  for (const line of lines) {
+    const parsed = parseDecimalInput(quantities[line.id] ?? "");
+    if (parsed !== null && BigDecimal.isGreaterThan(parsed, BigDecimal.fromBigInt(0n))) {
+      selected.push({ line: line.id, quantity: parsed });
+    }
+  }
+  return selected.length === 0 ? null : selected;
+}
+
+const creditNoteErrorCopy = {
+  reason: { cs: "Zadejte důvod opravy.", en: "Enter a correction reason." },
+  date: { cs: "Použijte datum RRRR-MM-DD.", en: "Use YYYY-MM-DD date format." },
+  lines: {
+    cs: "Vyberte alespoň jednu položku s kladným množstvím.",
+    en: "Enter a positive quantity on at least one line.",
+  },
+};
+
+function creditNoteValues(
+  reason: string,
+  correctedOn: string,
+  mode: "full" | "partial",
+  parsedLines: ReadonlyArray<LineItemView>,
+  quantities: Readonly<Record<string, string>>,
+): Result.Result<CreditNoteFormValues, keyof typeof creditNoteErrorCopy> {
+  const trimmedReason = Str.trim(reason);
+  if (trimmedReason === "") return Result.fail("reason");
+
+  const hasCorrectedOn = Str.trim(correctedOn) !== "";
+  if (hasCorrectedOn && parseIsoDate(correctedOn) === undefined) return Result.fail("date");
+
+  const base = { reason: trimmedReason };
+  const values = hasCorrectedOn ? { ...base, correctedOn: IsoDate.make(correctedOn) } : base;
+  const lines = selectedCreditNoteLines(mode, parsedLines, quantities);
+  if (lines === null) return Result.fail("lines");
+  return Result.succeed({ ...values, lines });
+}
+
 export function CreditNoteModal(props: {
   readonly visible: boolean;
   readonly doc: DocumentView;
@@ -473,40 +520,13 @@ export function CreditNoteModal(props: {
   }, [props.visible, props.parsedLines]);
 
   const submit = () => {
-    if (Str.trim(reason) === "") {
-      setError(local({ cs: "Zadejte důvod opravy.", en: "Enter a correction reason." }));
-      return;
-    }
-    if (Str.trim(correctedOn) !== "" && parseIsoDate(correctedOn) === undefined) {
-      setError(local({ cs: "Použijte datum RRRR-MM-DD.", en: "Use YYYY-MM-DD date format." }));
-      return;
-    }
-    const base = { reason: Str.trim(reason) };
-    const values =
-      Str.trim(correctedOn) === "" ? base : { ...base, correctedOn: IsoDate.make(correctedOn) };
-    if (mode === "full") {
-      setError(null);
-      props.onSubmit({ ...values, lines: "full" });
-      return;
-    }
-    const selected: Array<{ readonly line: LineId; readonly quantity: BigDecimal.BigDecimal }> = [];
-    for (const line of props.parsedLines) {
-      const parsed = parseDecimalInput(quantities[line.id] ?? "");
-      if (parsed !== null && BigDecimal.isGreaterThan(parsed, BigDecimal.fromBigInt(0n))) {
-        selected.push({ line: line.id, quantity: parsed });
-      }
-    }
-    if (selected.length === 0) {
-      setError(
-        local({
-          cs: "Vyberte alespoň jednu položku s kladným množstvím.",
-          en: "Enter a positive quantity on at least one line.",
-        }),
-      );
+    const values = creditNoteValues(reason, correctedOn, mode, props.parsedLines, quantities);
+    if (Result.isFailure(values)) {
+      setError(local(creditNoteErrorCopy[values.failure]));
       return;
     }
     setError(null);
-    props.onSubmit({ ...values, lines: selected });
+    props.onSubmit(values.success);
   };
 
   return (

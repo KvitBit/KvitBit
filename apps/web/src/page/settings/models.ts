@@ -176,6 +176,26 @@ const numberingRun = /^[YMN]+$/;
 const numberingTokens = /(YYYY|YY|MM|N+)/;
 const counterToken = /N+/;
 
+const formatNumberingSample = (
+  trimmed: string,
+  counter: number,
+  dateTokens: Readonly<Record<"YYYY" | "YY" | "MM", string>>,
+): string =>
+  Arr.join(
+    Arr.map(Str.split(trimmed, alphaRuns), (word, index) => {
+      if (index % 2 === 0 || !numberingRun.test(word)) return word;
+      return Arr.join(
+        Arr.map(Str.split(word, numberingTokens), (token, tokenIndex) => {
+          if (tokenIndex % 2 === 0) return token;
+          if (token === "YYYY" || token === "YY" || token === "MM") return dateTokens[token];
+          return Str.padStart(token.length, "0")(String(counter));
+        }),
+        "",
+      );
+    }),
+    "",
+  );
+
 export const previewNumberingPattern: {
   (nextCounter: number, refYear?: number, refMonth?: number): (pattern: string) => NumberingPreview;
   (pattern: string, nextCounter: number, refYear?: number, refMonth?: number): NumberingPreview;
@@ -191,22 +211,9 @@ export const previewNumberingPattern: {
     const mm = Str.padStart(2, "0")(String(refMonth));
     const start = Math.max(1, Math.floor(nextCounter));
 
+    const dateTokens = { YYYY: yyyy, YY: yy, MM: mm };
     const formatOne = (counter: number): string =>
-      Arr.join(
-        Arr.map(Str.split(trimmed, alphaRuns), (word, index) => {
-          if (index % 2 === 0 || !numberingRun.test(word)) return word;
-          return Arr.join(
-            Arr.map(Str.split(word, numberingTokens), (token, tokenIndex) => {
-              if (tokenIndex % 2 === 0) return token;
-              if (token === "YYYY") return yyyy;
-              if (token === "YY") return yy;
-              return token === "MM" ? mm : Str.padStart(token.length, "0")(String(counter));
-            }),
-            "",
-          );
-        }),
-        "",
-      );
+      formatNumberingSample(trimmed, counter, dateTokens);
 
     const samples = [formatOne(start), formatOne(start + 1), formatOne(start + 2)];
     const tooLong = Arr.some(samples, (s) => s.length > 20);

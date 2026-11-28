@@ -13,7 +13,7 @@ import * as Str from "effect/String";
 import type { ReactElement } from "react";
 import { ApiProvider, type ApiRunner } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
-import { clientRoot } from "../../testing/client-root";
+import { clientRoot, waitForRender } from "../../testing/client-root";
 import { allText, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
@@ -203,7 +203,7 @@ describe("templates & recurring model", () => {
 });
 
 describe("templates screens and API integration", () => {
-  const root = clientRoot({ keepFetch: true });
+  const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
 
   beforeAll(() => {
@@ -295,6 +295,20 @@ describe("templates screens and API integration", () => {
     expect(newText).toContain("New template");
     expect(newText).toContain("Template name");
     expect(newText).toContain("Due in (days)");
+  });
+
+  test("loads a saved template into the editor", async () => {
+    await root.render(within(<TemplateDetailScreen id={TPL_2} />));
+
+    const nameValue = () =>
+      root.container().querySelector('[testid="template-name"]')?.getAttribute("value");
+    await waitForRender({
+      check: () => Str.includes(pausedTemplateWire.name)(root.container().textContent ?? ""),
+      attempts: 100,
+      label: "the saved template editor",
+    });
+    expect(nameValue()).toBe(pausedTemplateWire.name);
+    expect(root.container().querySelector('[testid="template-issue-now"]')).not.toBeNull();
   });
 
   test("end-to-end API runtime lists templates, updates schedule, resumes, and reads runs", async () => {

@@ -185,7 +185,7 @@ describe("reports model", () => {
 });
 
 describe("reports screen and API/export integration", () => {
-  const root = clientRoot({ keepFetch: true });
+  const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
 
   beforeAll(() => {

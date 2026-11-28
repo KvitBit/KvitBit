@@ -106,6 +106,30 @@ const navItems = (
   );
 };
 
+const workspaceMenuItem = (
+  h: Html.H<Message>,
+  ctx: PageContext,
+  w: { readonly slug: WorkspaceSlug; readonly name: string },
+  active: boolean,
+): Markup<Message, RunApi> =>
+  UiMenuItem(h)
+    .key(w.slug)
+    .value(w.slug)
+    .label(w.name)
+    .attr("value", w.slug)
+    .attr("label", w.name)
+    .attr("as-child", "")
+    .children([
+      withAttributes(h.a.class(), [
+        (element) => element.class(ui.menuItem),
+        (element) => element.attr("href", href(ViewModels.switchWorkspace(ctx.route, w.slug))),
+        (node) => (active ? node.attr("aria-current", "true") : node),
+      ]).children([
+        h.span.class("flex-1").children([w.name]),
+        ...(active ? [icon(h, "check")] : []),
+      ]),
+    ]);
+
 const switcher = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message, RunApi> => {
   const current = ctx.workspace ?? undefined;
   const workspaces = model.session._tag === "SignedIn" ? model.session.workspaces : [];
@@ -154,26 +178,7 @@ const switcher = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Me
         .attr("side-offset", "4")
         .attr("hidden", "")
         .children([
-          ...Arr.map(workspaces, (w) =>
-            UiMenuItem(h)
-              .key(w.slug)
-              .value(w.slug)
-              .label(w.name)
-              .attr("value", w.slug)
-              .attr("label", w.name)
-              .attr("as-child", "")
-              .children([
-                withAttributes(h.a.class(), [
-                  (element) => element.class(ui.menuItem),
-                  (element) =>
-                    element.attr("href", href(ViewModels.switchWorkspace(ctx.route, w.slug))),
-                  (node) => (w.slug === current?.slug ? node.attr("aria-current", "true") : node),
-                ]).children([
-                  h.span.class("flex-1").children([w.name]),
-                  ...(w.slug === current?.slug ? [icon(h, "check")] : []),
-                ]),
-              ]),
-          ),
+          ...Arr.map(workspaces, (w) => workspaceMenuItem(h, ctx, w, w.slug === current?.slug)),
           UiMenuSeparator(h).class(ui.divider),
           UiMenuItem(h)
             .value("create-workspace")

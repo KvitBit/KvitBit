@@ -1,17 +1,20 @@
-import type { DashboardView, WorkspaceSummary } from "@kvitbit/domain/contract";
+import type {
+  DashboardView,
+  ReportKind,
+  WorkspaceSlug,
+  WorkspaceSummary,
+} from "@kvitbit/domain/contract";
 import {
   inWorkspace,
   type KvitbitApiClient,
   type Remote,
   Remote as RemoteOps,
 } from "@kvitbit/ui-port/api";
-import { formatDate, formatDateTime, formatMoney, formatMonth } from "@kvitbit/ui-port/format";
-import { type EnumKey, enumKey } from "@kvitbit/ui-port/i18n";
 import type { Period, Route } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import { useFocusEffect } from "expo-router";
-import { AlertCircle, Camera, FilePlus2, FileText, MailPlus, UserPlus } from "lucide-react-native";
+import { Camera, FilePlus2, MailPlus, UserPlus } from "lucide-react-native";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -19,15 +22,11 @@ import { navigate } from "../../navigation/routes";
 import { useRemote } from "../../runtime/api-runtime";
 import { useSession } from "../../session/session-provider";
 import {
-  Badge,
-  type BadgeTone,
   Banner,
   Button,
   Card,
   type Choice,
-  EmptyState,
   ListRow,
-  RemoteView,
   Screen,
   Section,
   SegmentedChoice,
@@ -36,35 +35,19 @@ import {
 import { useWorkspace } from "../../workspace/workspace-provider";
 import type { ReceivableDocumentRow } from "../reports/model";
 import { canManageInvitations } from "../settings/permissions";
+import { OverdueDocuments, RecentActivity, RecentDocuments } from "./dashboard-feeds";
+import { DashboardOverview } from "./dashboard-overview";
 import { loadOverdueDocuments, loadRecentDocuments, loadWorkspaceActivity } from "./data";
 import {
   canWriteWorkspace,
-  cashflowBarRatio,
   type DashboardActivity,
-  type DashboardDocument,
   type DashboardPeriodPreset,
   isWorkspaceEmpty,
-  maxCashflowAmount,
   periodRange,
   pragueToday,
   type RecentDashboardDocuments,
 } from "./model";
 import { usePagedFeed } from "./paged-feed";
-
-const badgeForDocument = (
-  doc: DashboardDocument,
-): { readonly key: EnumKey<"badge">; readonly tone: BadgeTone } => {
-  if (doc.status === "draft") return { key: "enum.badge.draft", tone: "draft" };
-  if (doc.status === "cancelled") return { key: "enum.badge.cancelled", tone: "neutral" };
-  if (doc.overdue) return { key: "enum.badge.overdue", tone: "warning" };
-  if (doc.settlement === "paid") return { key: "enum.badge.paid", tone: "success" };
-  if (doc.settlement === "partially_paid") {
-    return { key: "enum.badge.partially_paid", tone: "info" };
-  }
-  if (doc.settlement === "credited") return { key: "enum.badge.credited", tone: "neutral" };
-  if (doc.kind === "proforma") return { key: "enum.badge.proforma", tone: "proforma" };
-  return { key: "enum.badge.issued", tone: "info" };
-};
 
 export interface DashboardContentProps {
   readonly workspace: WorkspaceSummary;
@@ -85,13 +68,13 @@ export interface DashboardContentProps {
 }
 
 export function DashboardContent(props: DashboardContentProps) {
-  const { t, locale, local } = useI18n();
-  const { workspace } = props;
+  const { t } = useI18n();
+  const { workspace, userName, onNavigate } = props;
   const ws = workspace.slug;
   const writable = canWriteWorkspace(workspace);
   const empty = writable && isWorkspaceEmpty(props.recentDocs, props.hasExpenses);
-  const openReceivables = () =>
-    props.onNavigate({ _tag: "Reports", ws, report: "receivables", period: props.reportPeriod });
+  const openReport = (report: ReportKind) =>
+    onNavigate({ _tag: "Reports", ws, report, period: props.reportPeriod });
 
   const periodChoices: ReadonlyArray<Choice<DashboardPeriodPreset>> = useMemo(
     () => [
@@ -105,9 +88,9 @@ export function DashboardContent(props: DashboardContentProps) {
 
   const header = (
     <>
-      {props.userName !== null && props.userName !== undefined && props.userName !== "" ? (
+      {userName !== null && userName !== undefined && userName !== "" ? (
         <Text variant="titleMedium" color="onSurfaceVariant">
-          {t("dashboard.greeting", { name: props.userName })}
+          {t("dashboard.greeting", { name: userName })}
         </Text>
       ) : null}
 
@@ -115,368 +98,140 @@ export function DashboardContent(props: DashboardContentProps) {
     </>
   );
 
-  if (empty) {
-    return (
-      <View className="gap-4">
-        {header}
-        <Section title={t("dashboard.quick.title")}>
-          <Card className="gap-0 p-1">
-            <ListRow
-              leading={UserPlus}
-              title={t("dashboard.quick.addContact")}
-              onPress={() => props.onNavigate({ _tag: "Contact", ws, id: "new", mode: "edit" })}
-            />
-            <ListRow
-              leading={FilePlus2}
-              title={t("dashboard.quick.firstInvoice")}
-              onPress={() => props.onNavigate({ _tag: "DocumentNew", ws, kind: "invoice" })}
-            />
-            {canManageInvitations(workspace.role, workspace.closed) ? (
-              <ListRow
-                leading={MailPlus}
-                title={local({
-                  cs: "Pozvěte svou účetní nebo účetního",
-                  en: "Invite your accountant",
-                })}
-                onPress={() => props.onNavigate({ _tag: "Settings", ws, section: "team" })}
-              />
-            ) : null}
-          </Card>
-        </Section>
-      </View>
-    );
-  }
-
   return (
     <View className="gap-4">
       {header}
-
-      <SegmentedChoice
-        label={t("reports.suite.period")}
-        value={props.preset}
-        choices={periodChoices}
-        onChange={props.onSelectPreset}
-      />
-
-      {writable ? (
-        <Section title={local({ cs: "Rychlé akce", en: "Quick actions" })}>
-          <View className="flex-row flex-wrap gap-2">
-            <Button
-              label={t("shell.fab.newInvoice")}
-              icon={FilePlus2}
-              onPress={() => props.onNavigate({ _tag: "DocumentNew", ws, kind: "invoice" })}
-              testID="dashboard-action-new-invoice"
-            />
-            <Button
-              kind="tonal"
-              label={t("shell.fab.snapReceipt")}
-              icon={Camera}
-              onPress={() => props.onNavigate({ _tag: "ExpenseCapture", ws })}
-              testID="dashboard-action-capture-expense"
-            />
-            <Button
-              kind="outlined"
-              label={t("dashboard.quick.addContact")}
-              icon={UserPlus}
-              onPress={() => props.onNavigate({ _tag: "Contact", ws, id: "new", mode: "edit" })}
-              testID="dashboard-action-add-contact"
-            />
-          </View>
-        </Section>
-      ) : null}
-
-      <RemoteView state={props.dashboard} onRetry={props.onRetryDashboard}>
-        {(data) => {
-          const cashflowMax = maxCashflowAmount(data.cashflow);
-          return (
-            <View className="gap-4">
-              <View className="flex-row flex-wrap gap-3">
-                <Card
-                  className="min-w-[148px] grow basis-[45%]"
-                  accessibilityLabel={t("dashboard.tile.revenue")}
-                  onPress={() =>
-                    props.onNavigate({
-                      _tag: "Reports",
-                      ws,
-                      report: "revenue",
-                      period: props.reportPeriod,
-                    })
-                  }
-                >
-                  <Text variant="labelMedium" color="onSurfaceVariant">
-                    {t("dashboard.tile.revenue")}
-                  </Text>
-                  <Text variant="headlineSmall" numeric>
-                    {formatMoney(locale, data.revenue)}
-                  </Text>
-                </Card>
-
-                <Card
-                  className="min-w-[148px] grow basis-[45%]"
-                  accessibilityLabel={t("dashboard.tile.expenses")}
-                  onPress={() =>
-                    props.onNavigate({
-                      _tag: "Reports",
-                      ws,
-                      report: "expenses",
-                      period: props.reportPeriod,
-                    })
-                  }
-                >
-                  <Text variant="labelMedium" color="onSurfaceVariant">
-                    {t("dashboard.tile.expenses")}
-                  </Text>
-                  <Text variant="headlineSmall" numeric>
-                    {formatMoney(locale, data.expenses)}
-                  </Text>
-                </Card>
-
-                <Card
-                  className="min-w-[148px] grow basis-[45%]"
-                  accessibilityLabel={t("dashboard.tile.unpaid")}
-                  onPress={openReceivables}
-                >
-                  <Text variant="labelMedium" color="onSurfaceVariant">
-                    {t("dashboard.tile.unpaid")}
-                  </Text>
-                  <Text variant="headlineSmall" numeric>
-                    {formatMoney(locale, data.unpaid)}
-                  </Text>
-                </Card>
-
-                <Card
-                  className="min-w-[148px] grow basis-[45%]"
-                  accessibilityLabel={t("dashboard.tile.overdue")}
-                  onPress={openReceivables}
-                >
-                  <View className="flex-row items-center justify-between gap-1">
-                    <Text variant="labelMedium" color="onSurfaceVariant">
-                      {t("dashboard.tile.overdue")}
-                    </Text>
-                    {data.overdue.count > 0 ? (
-                      <Badge
-                        tone="warning"
-                        label={t("dashboard.tile.countInvoices", { count: data.overdue.count })}
-                      />
-                    ) : null}
-                  </View>
-                  <Text variant="headlineSmall" numeric>
-                    {formatMoney(locale, data.overdue.total)}
-                  </Text>
-                </Card>
-              </View>
-
-              {data.incompleteExpenses > 0 ? (
-                <Card
-                  accessibilityLabel={local({
-                    cs: "Nedokončené náklady",
-                    en: "Incomplete expenses",
-                  })}
-                  onPress={() =>
-                    props.onNavigate({
-                      _tag: "Expenses",
-                      ws,
-                      query: { incomplete: true },
-                    })
-                  }
-                >
-                  <ListRow
-                    leading={AlertCircle}
-                    title={local({
-                      cs: "Nedokončené náklady",
-                      en: "Incomplete expenses",
-                    })}
-                    subtitle={local({
-                      cs: "Doplňte chybějící údaje pro účetnictví",
-                      en: "Finish missing details for your books",
-                    })}
-                    badge={<Badge tone="warning" label={String(data.incompleteExpenses)} />}
-                  />
-                </Card>
-              ) : null}
-
-              {data.cashflow.length > 0 ? (
-                <Section
-                  title={t("dashboard.cashflow.title")}
-                  action={
-                    <Button
-                      kind="text"
-                      label={t("common.action.view")}
-                      onPress={() =>
-                        props.onNavigate({
-                          _tag: "Reports",
-                          ws,
-                          report: "cashflow",
-                          period: props.reportPeriod,
-                        })
-                      }
-                    />
-                  }
-                >
-                  <Card>
-                    <View className="flex-row gap-4">
-                      <View className="flex-row items-center gap-1">
-                        <View className="h-2.5 w-2.5 rounded-full bg-primary" />
-                        <Text variant="labelSmall" color="onSurfaceVariant">
-                          {t("dashboard.cashflow.income")}
-                        </Text>
-                      </View>
-                      <View className="flex-row items-center gap-1">
-                        <View className="h-2.5 w-2.5 rounded-full bg-tertiary" />
-                        <Text variant="labelSmall" color="onSurfaceVariant">
-                          {t("dashboard.cashflow.outgoing")}
-                        </Text>
-                      </View>
-                    </View>
-                    <View className="gap-3">
-                      {Arr.map(data.cashflow, (point) => {
-                        const inPct = Math.round(
-                          cashflowBarRatio(point.in.amount, cashflowMax) * 100,
-                        );
-                        const outPct = Math.round(
-                          cashflowBarRatio(point.out.amount, cashflowMax) * 100,
-                        );
-                        return (
-                          <View key={point.month} className="gap-1">
-                            <View className="flex-row items-center justify-between">
-                              <Text variant="meta" color="onSurfaceVariant">
-                                {formatMonth(locale, point.month)}
-                              </Text>
-                              <Text variant="meta" numeric>
-                                {formatMoney(locale, point.net, { signed: true })}
-                              </Text>
-                            </View>
-                            <View className="gap-1">
-                              <View
-                                className="h-1.5 rounded-[3px] bg-primary"
-                                style={{ width: `${Math.max(inPct, 2)}%` }}
-                              />
-                              <View
-                                className="h-1.5 rounded-[3px] bg-tertiary"
-                                style={{ width: `${Math.max(outPct, 2)}%` }}
-                              />
-                            </View>
-                          </View>
-                        );
-                      })}
-                    </View>
-                  </Card>
-                </Section>
-              ) : null}
-            </View>
-          );
-        }}
-      </RemoteView>
-
-      <Section
-        title={t("dashboard.overdue.title")}
-        action={<Button kind="text" label={t("common.action.view")} onPress={openReceivables} />}
-      >
-        <RemoteView state={props.overdueDocs} onRetry={props.onRetryOverdue}>
-          {(docs) =>
-            docs.length === 0 ? (
-              <Card>
-                <EmptyState title={t("dashboard.overdue.empty")} />
-              </Card>
-            ) : (
-              <Card className="gap-0 p-1">
-                {Arr.map(docs, (doc) => (
-                  <ListRow
-                    key={doc.id}
-                    leading={FileText}
-                    title={doc.number ?? t(enumKey({ name: "documentKind", value: doc.kind }))}
-                    subtitle={`${doc.contact.name}${doc.dueOn === null ? "" : ` · ${formatDate({ locale, date: doc.dueOn })}`}`}
-                    trailing={formatMoney(locale, doc.outstanding)}
-                    badge={<Badge tone="warning" label={t("enum.badge.overdue")} />}
-                    onPress={() =>
-                      props.onNavigate({ _tag: "Document", ws, id: doc.id, tab: "preview" })
-                    }
-                  />
-                ))}
-              </Card>
-            )
-          }
-        </RemoteView>
-      </Section>
-
-      <Section title={t("dashboard.recent.title")}>
-        <RemoteView state={props.activity} onRetry={props.onRetryActivity}>
-          {(events) =>
-            events.length === 0 ? (
-              <Card>
-                <EmptyState title={t("dashboard.recent.empty")} />
-              </Card>
-            ) : (
-              <Card className="gap-0 p-1">
-                {Arr.map(events, ({ id, document, kind, at }) => (
-                  <ListRow
-                    key={id}
-                    leading={FileText}
-                    title={
-                      document.number ?? t(enumKey({ name: "documentKind", value: document.kind }))
-                    }
-                    subtitle={formatDateTime({ locale, instant: at })}
-                    badge={
-                      <Badge
-                        tone={kind === "paid" ? "success" : "info"}
-                        label={
-                          kind === "paid"
-                            ? local({ cs: "Platba zaznamenána", en: "Payment recorded" })
-                            : t(enumKey({ name: "badge", value: kind }))
-                        }
-                      />
-                    }
-                    onPress={() =>
-                      props.onNavigate({ _tag: "Document", ws, id: document.id, tab: "preview" })
-                    }
-                  />
-                ))}
-              </Card>
-            )
-          }
-        </RemoteView>
-      </Section>
-
-      <Section
-        title={local({ cs: "Poslední doklady", en: "Recent documents" })}
-        action={
-          <Button
-            kind="text"
-            label={t("common.action.view")}
-            onPress={() => props.onNavigate({ _tag: "Documents", ws, query: {} })}
+      {empty ? (
+        <GettingStarted workspace={workspace} onNavigate={onNavigate} />
+      ) : (
+        <>
+          <SegmentedChoice
+            label={t("reports.suite.period")}
+            value={props.preset}
+            choices={periodChoices}
+            onChange={props.onSelectPreset}
           />
-        }
-      >
-        <RemoteView state={props.recentDocs} onRetry={props.onRetryRecent}>
-          {({ items: docs }) =>
-            docs.length === 0 ? (
-              <Card>
-                <EmptyState title={local({ cs: "Zatím žádné doklady", en: "No documents yet" })} />
-              </Card>
-            ) : (
-              <Card className="gap-0 p-1">
-                {Arr.map(docs, (doc) => {
-                  const badge = badgeForDocument(doc);
-                  return (
-                    <ListRow
-                      key={doc.id}
-                      leading={FileText}
-                      title={doc.number ?? t(enumKey({ name: "documentKind", value: doc.kind }))}
-                      subtitle={`${doc.contactName} · ${formatDate({ locale, date: doc.issuedOn })}`}
-                      trailing={formatMoney(locale, doc.total)}
-                      badge={<Badge tone={badge.tone} label={t(badge.key)} />}
-                      onPress={() =>
-                        props.onNavigate({ _tag: "Document", ws, id: doc.id, tab: "preview" })
-                      }
-                    />
-                  );
-                })}
-              </Card>
-            )
-          }
-        </RemoteView>
-      </Section>
+          {writable ? <QuickActions ws={ws} onNavigate={onNavigate} /> : null}
+          <DashboardOverview
+            state={props.dashboard}
+            onRetry={props.onRetryDashboard}
+            onOpenReport={openReport}
+            onOpenIncompleteExpenses={() =>
+              onNavigate({ _tag: "Expenses", ws, query: { incomplete: true } })
+            }
+          />
+          <OverdueDocuments
+            ws={ws}
+            onNavigate={onNavigate}
+            state={props.overdueDocs}
+            onRetry={props.onRetryOverdue}
+            openReceivables={() => openReport("receivables")}
+          />
+          <RecentActivity
+            ws={ws}
+            onNavigate={onNavigate}
+            state={props.activity}
+            onRetry={props.onRetryActivity}
+          />
+          <RecentDocuments
+            ws={ws}
+            onNavigate={onNavigate}
+            state={props.recentDocs}
+            onRetry={props.onRetryRecent}
+          />
+        </>
+      )}
     </View>
+  );
+}
+
+function GettingStarted({
+  workspace,
+  onNavigate,
+}: {
+  readonly workspace: WorkspaceSummary;
+  readonly onNavigate: (route: Route) => void;
+}) {
+  const { t, local } = useI18n();
+  const ws = workspace.slug;
+  return (
+    <Section title={t("dashboard.quick.title")}>
+      <Card className="gap-0 p-1">
+        <ListRow
+          leading={UserPlus}
+          title={t("dashboard.quick.addContact")}
+          onPress={() => onNavigate({ _tag: "Contact", ws, id: "new", mode: "edit" })}
+        />
+        <ListRow
+          leading={FilePlus2}
+          title={t("dashboard.quick.firstInvoice")}
+          onPress={() => onNavigate({ _tag: "DocumentNew", ws, kind: "invoice" })}
+        />
+        {canManageInvitations(workspace.role, workspace.closed) ? (
+          <ListRow
+            leading={MailPlus}
+            title={local({
+              cs: "Pozvěte svou účetní nebo účetního",
+              en: "Invite your accountant",
+            })}
+            onPress={() => onNavigate({ _tag: "Settings", ws, section: "team" })}
+          />
+        ) : null}
+      </Card>
+    </Section>
+  );
+}
+
+function QuickActions({
+  ws,
+  onNavigate,
+}: {
+  readonly ws: WorkspaceSlug;
+  readonly onNavigate: (route: Route) => void;
+}) {
+  const { t, local } = useI18n();
+  return (
+    <Section title={local({ cs: "Rychlé akce", en: "Quick actions" })}>
+      <View className="flex-row flex-wrap gap-2">
+        <Button
+          label={t("shell.fab.newInvoice")}
+          icon={FilePlus2}
+          onPress={() => onNavigate({ _tag: "DocumentNew", ws, kind: "invoice" })}
+          testID="dashboard-action-new-invoice"
+        />
+        <Button
+          kind="tonal"
+          label={t("shell.fab.snapReceipt")}
+          icon={Camera}
+          onPress={() => onNavigate({ _tag: "ExpenseCapture", ws })}
+          testID="dashboard-action-capture-expense"
+        />
+        <Button
+          kind="outlined"
+          label={t("dashboard.quick.addContact")}
+          icon={UserPlus}
+          onPress={() => onNavigate({ _tag: "Contact", ws, id: "new", mode: "edit" })}
+          testID="dashboard-action-add-contact"
+        />
+      </View>
+    </Section>
+  );
+}
+
+function useExpensePresence(workspace: WorkspaceSummary) {
+  const canWrite = canWriteWorkspace(workspace);
+  return useRemote(
+    useMemo(
+      () =>
+        canWrite
+          ? (api: KvitbitApiClient) =>
+              Effect.map(
+                api.expenses.list({ params: inWorkspace(workspace.id), query: { limit: 1 } }),
+                (page) => page.items.length > 0 || page.nextCursor !== null,
+              )
+          : null,
+      [workspace.id, canWrite],
+    ),
   );
 }
 
@@ -525,20 +280,7 @@ function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummar
   );
   const activity = usePagedFeed(loadActivity);
 
-  const canWrite = canWriteWorkspace(workspace);
-  const hasExpenses = useRemote(
-    useMemo(
-      () =>
-        canWrite
-          ? (api: KvitbitApiClient) =>
-              Effect.map(
-                api.expenses.list({ params: inWorkspace(workspace.id), query: { limit: 1 } }),
-                (page) => page.items.length > 0 || page.nextCursor !== null,
-              )
-          : null,
-      [workspace.id, canWrite],
-    ),
-  );
+  const hasExpenses = useExpensePresence(workspace);
 
   const refreshing = Arr.some(
     [dashboard.state, overdueDocs.state, recentDocs.state, hasExpenses.state],

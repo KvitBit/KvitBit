@@ -1,0 +1,351 @@
+import { describeError, type KvitbitApiClient, type UiError } from "@kvitbit/ui-port/api";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Str from "effect/String";
+import { type Dispatch, type SetStateAction, useCallback, useMemo, useState } from "react";
+import { useI18n } from "../../i18n/i18n-provider";
+import { navigate } from "../../navigation/routes";
+import { useRemote } from "../../runtime/api-runtime";
+import { useOverlay } from "../../ui";
+import type { AuthClient, AuthResult, PasskeyView, SessionView } from "../auth/auth-port";
+import { runFeatureEffect } from "../ui-effect";
+import type { AccountTab } from "./account-tab";
+
+const MIN_PASSWORD_LENGTH = 10;
+
+export function useAccountForms({
+  auth,
+  initialName,
+  tab,
+  userId,
+}: {
+  readonly auth: AuthClient;
+  readonly initialName: string;
+  readonly tab: AccountTab;
+  readonly userId: string | undefined;
+}) {
+  const feedback = useAccountFeedback(auth);
+  const profile = useAccountProfile(auth, feedback, initialName);
+  const passkeys = useAccountPasskeys(auth, feedback);
+  const password = useAccountPassword(auth, feedback);
+  const sessions = useAccountSessions(auth, feedback);
+  const danger = useAccountDanger(auth, feedback, tab, userId);
+  return { feedback, profile, passkeys, password, sessions, danger };
+}
+
+function useAccountFeedback(auth: AuthClient) {
+  const { text } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const reportError = useCallback(
+    (error: UiError) => setErrorBanner(text(describeError(error).text)),
+    [text],
+  );
+
+  const mutation = Effect.fn("Account.mutation")(function* <A>(
+    request: () => Promise<AuthResult<A>>,
+    onSuccess: (value: A) => void,
+    onError: (error: UiError) => void = reportError,
+  ) {
+    setBusy(true);
+    setErrorBanner(null);
+    const result = yield* Effect.promise(request);
+    setBusy(false);
+    if (result._tag === "Ok") onSuccess(result.value);
+    else if (result._tag === "Err") onError(result.error);
+  });
+
+  const submit = <A>(request: () => Promise<AuthResult<A>>, onSuccess: (value: A) => void) =>
+    runFeatureEffect(mutation(request, onSuccess));
+
+  const handleSignOut = () =>
+    runFeatureEffect(
+      Effect.gen(function* () {
+        setBusy(true);
+        yield* Effect.promise(() => auth.signOut());
+        setBusy(false);
+        navigate({ _tag: "SignIn" }, { replace: true });
+      }),
+    );
+
+  return { busy, errorBanner, setErrorBanner, reportError, mutation, submit, handleSignOut };
+}
+
+type AccountFeedback = ReturnType<typeof useAccountFeedback>;
+
+function useAccountProfile(auth: AuthClient, feedback: AccountFeedback, initialName: string) {
+  const { t } = useI18n();
+  const overlay = useOverlay();
+  const [name, setName] = useState(initialName);
+  const [newEmail, setNewEmail] = useState("");
+  const [emailChangeSent, setEmailChangeSent] = useState<string | null>(null);
+
+  const handleSaveName = () => {
+    const trimmed = Str.trim(name);
+    if (trimmed.length === 0) return;
+    return feedback.submit(
+      () => auth.updateUser({ name: trimmed }),
+      () => overlay.toast(t("common.state.saved")),
+    );
+  };
+
+  const handleChangeEmail = () => {
+    const trimmed = Str.trim(newEmail);
+    if (!Str.includes("@")(trimmed)) {
+      feedback.setErrorBanner(t("issue.form.email_invalid"));
+      return;
+    }
+    return feedback.submit(
+      () => auth.changeEmail(trimmed),
+      () => {
+        setEmailChangeSent(trimmed);
+        setNewEmail("");
+      },
+    );
+  };
+
+  return {
+    name,
+    setName,
+    newEmail,
+    setNewEmail,
+    emailChangeSent,
+    handleSaveName,
+    handleChangeEmail,
+  };
+}
+
+function useAuthList<A>(
+  load: () => Promise<AuthResult<ReadonlyArray<A>>>,
+  feedback: AccountFeedback,
+) {
+  const [items, setItems] = useState<ReadonlyArray<A> | null>(null);
+  const { reportError } = feedback;
+  const reload = useCallback(
+    () =>
+      runFeatureEffect(
+        Effect.gen(function* () {
+          const res = yield* Effect.promise(load);
+          if (res._tag === "Ok") setItems(res.value);
+          else if (res._tag === "Err") reportError(res.error);
+        }),
+      ),
+    [load, reportError],
+  );
+
+  return { items, setItems, reload };
+}
+
+function useAccountPasskeys(auth: AuthClient, feedback: AccountFeedback) {
+  const { t } = useI18n();
+  const overlay = useOverlay();
+  const fetchPasskeys = useCallback(() => auth.passkeys(), [auth]);
+  const {
+    items: passkeys,
+    setItems: setPasskeys,
+    reload: loadPasskeys,
+  } = useAuthList(fetchPasskeys, feedback);
+  const [newPasskeyName, setNewPasskeyName] = useState("");
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameText, setRenameText] = useState("");
+
+  const startRename = (pk: PasskeyView) => {
+    setRenamingId(pk.id);
+    setRenameText(pk.name);
+  };
+  const cancelRename = () => setRenamingId(null);
+
+  const handleAddPasskey = () => {
+    const label = Str.trim(newPasskeyName) || "Passkey";
+    return feedback.submit(
+      () => auth.passkeyAdd(label),
+      (passkey) => {
+        setNewPasskeyName("");
+        overlay.toast(t("account.security.passkeyAdded"));
+        setPasskeys((prev) => [...(prev ?? []), passkey]);
+      },
+    );
+  };
+
+  const handleRenamePasskey = (id: string) => {
+    const trimmed = Str.trim(renameText);
+    if (trimmed.length === 0) return;
+    return feedback.submit(
+      () => auth.renamePasskey(id, trimmed),
+      () => {
+        cancelRename();
+        setRenameText("");
+        setPasskeys((prev) => renamePasskey(prev, id, trimmed));
+        overlay.toast(t("common.state.saved"));
+      },
+    );
+  };
+
+  const handleRemovePasskey = usePasskeyRemoval(auth, feedback, setPasskeys);
+
+  return {
+    passkeys,
+    loadPasskeys,
+    newPasskeyName,
+    setNewPasskeyName,
+    renamingId,
+    renameText,
+    setRenameText,
+    startRename,
+    cancelRename,
+    handleAddPasskey,
+    handleRenamePasskey,
+    handleRemovePasskey,
+  };
+}
+
+function renamePasskey(passkeys: ReadonlyArray<PasskeyView> | null, id: string, name: string) {
+  if (passkeys === null) return null;
+  return Arr.map(passkeys, (passkey) => (passkey.id === id ? { ...passkey, name } : passkey));
+}
+
+function usePasskeyRemoval(
+  auth: AuthClient,
+  feedback: AccountFeedback,
+  setPasskeys: Dispatch<SetStateAction<ReadonlyArray<PasskeyView> | null>>,
+) {
+  const { t } = useI18n();
+  const overlay = useOverlay();
+  return (pk: PasskeyView) =>
+    runFeatureEffect(
+      Effect.gen(function* () {
+        const confirmed = yield* Effect.promise(() =>
+          overlay.confirm({
+            title: t("account.security.removePasskeyTitle", { name: pk.name }),
+            confirmLabel: t("common.action.remove"),
+            cancelLabel: t("common.action.cancel"),
+            destructive: true,
+          }),
+        );
+        if (!confirmed) return;
+        yield* feedback.mutation(
+          () => auth.removePasskey(pk.id),
+          () =>
+            setPasskeys((prev) => (prev === null ? null : Arr.filter(prev, (p) => p.id !== pk.id))),
+          (error) => {
+            if (error._tag === "Conflict" && error.reason === "illegal_transition") {
+              feedback.setErrorBanner(t("account.security.lastMethod"));
+            } else {
+              feedback.reportError(error);
+            }
+          },
+        );
+      }),
+    );
+}
+
+function useAccountPassword(auth: AuthClient, feedback: AccountFeedback) {
+  const { t } = useI18n();
+  const overlay = useOverlay();
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [nextPassword, setNextPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [revokeOthers, setRevokeOthers] = useState(true);
+
+  const handleChangePassword = () => {
+    if (nextPassword.length < MIN_PASSWORD_LENGTH) {
+      feedback.setErrorBanner(t("issue.form.password_too_short", { min: MIN_PASSWORD_LENGTH }));
+      return;
+    }
+    if (nextPassword !== confirmPassword) {
+      feedback.setErrorBanner(t("issue.form.password_mismatch"));
+      return;
+    }
+    return feedback.submit(
+      () => auth.changePassword(currentPassword, nextPassword, revokeOthers),
+      () => {
+        setCurrentPassword("");
+        setNextPassword("");
+        setConfirmPassword("");
+        overlay.toast(t("account.security.passwordChanged"));
+      },
+    );
+  };
+
+  return {
+    currentPassword,
+    setCurrentPassword,
+    nextPassword,
+    setNextPassword,
+    confirmPassword,
+    setConfirmPassword,
+    revokeOthers,
+    setRevokeOthers,
+    handleChangePassword,
+  };
+}
+
+function useAccountSessions(auth: AuthClient, feedback: AccountFeedback) {
+  const { t } = useI18n();
+  const overlay = useOverlay();
+  const fetchSessions = useCallback(() => auth.sessions(), [auth]);
+  const {
+    items: sessions,
+    setItems: setSessions,
+    reload: loadSessions,
+  } = useAuthList(fetchSessions, feedback);
+
+  const handleRevokeSession = (id: string) =>
+    feedback.submit(
+      () => auth.revokeSession(id),
+      () => {
+        setSessions((prev) => filterSessions(prev, id));
+        overlay.toast(t("common.state.saved"));
+      },
+    );
+
+  return { sessions, loadSessions, handleRevokeSession };
+}
+
+function filterSessions(sessions: ReadonlyArray<SessionView> | null, id: string) {
+  if (sessions === null) return null;
+  if (id === "others") return Arr.filter(sessions, (s) => s.current);
+  return Arr.filter(sessions, (s) => s.id !== id);
+}
+
+function useAccountDanger(
+  auth: AuthClient,
+  feedback: AccountFeedback,
+  tab: AccountTab,
+  userId: string | undefined,
+) {
+  const { t } = useI18n();
+  const workspaces = useRemote(
+    useMemo(
+      () =>
+        tab === "danger" && userId !== undefined
+          ? (api: KvitbitApiClient) => api.myWorkspaces.listMine()
+          : null,
+      [tab, userId],
+    ),
+  );
+  const [deletePhrase, setDeletePhrase] = useState("");
+  const [deletePassword, setDeletePassword] = useState("");
+  const expectedPhrase = t("account.danger.confirmPhrase");
+
+  const handleDeleteAccount = () => {
+    if (Str.trim(deletePhrase) !== expectedPhrase) {
+      feedback.setErrorBanner(t("issue.form.confirmation_mismatch"));
+      return;
+    }
+    return feedback.submit(
+      () => auth.deleteAccount(deletePassword.length > 0 ? { password: deletePassword } : {}),
+      () => navigate({ _tag: "SignIn" }, { replace: true }),
+    );
+  };
+
+  return {
+    workspaces,
+    deletePhrase,
+    setDeletePhrase,
+    deletePassword,
+    setDeletePassword,
+    expectedPhrase,
+    handleDeleteAccount,
+  };
+}

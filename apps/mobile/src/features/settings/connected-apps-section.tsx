@@ -1,4 +1,5 @@
 import type { ConnectedAppView } from "@kvitbit/api-contract";
+import type { WorkspaceId } from "@kvitbit/domain/contract";
 import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
 import { inWorkspace } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
@@ -30,10 +31,7 @@ import { type FormErrorState, formErrorFrom, noFormError } from "./settings-feed
 export function ConnectedAppsSection() {
   const { workspace } = useWorkspace();
   const session = useSession();
-  const api = useApi();
-  const i18n = useI18n();
-  const { t } = i18n;
-  const overlay = useOverlay();
+  const { t } = useI18n();
 
   const currentUserId = session.state.status === "signed-in" ? session.state.user.id : null;
   const remote = useRemote(
@@ -44,6 +42,42 @@ export function ConnectedAppsSection() {
     ),
   );
 
+  const { revokingId, errorState, revoke } = useConnectedAppRevocation(workspace.id, remote.reload);
+
+  return (
+    <View className="gap-4">
+      {errorState.banner === null ? null : <Banner text={errorState.banner} tone="error" />}
+
+      <Text variant="bodyMedium" color="onSurfaceVariant">
+        {t("settings.connectedApps.intro")}
+      </Text>
+
+      <RemoteView state={remote.state} onRetry={remote.reload}>
+        {(apps) => (
+          <ConnectedAppsList
+            apps={apps}
+            revokingId={revokingId}
+            canRevoke={(app) =>
+              canRevokeConnectedApp(
+                workspace.role,
+                app.member.userId,
+                currentUserId,
+                workspace.closed,
+              )
+            }
+            onRevoke={revoke}
+          />
+        )}
+      </RemoteView>
+    </View>
+  );
+}
+
+function useConnectedAppRevocation(workspaceId: WorkspaceId, reload: () => void) {
+  const api = useApi();
+  const i18n = useI18n();
+  const { t } = i18n;
+  const overlay = useOverlay();
   const [revokingId, setRevokingId] = useState<string | null>(null);
   const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
 
@@ -65,81 +99,93 @@ export function ConnectedAppsSection() {
     const result = yield* Effect.promise(() =>
       api.run((client) =>
         client.connectedApps.revokeConnectedApp({
-          params: inWorkspace(workspace.id, { grantId: app.grantId }),
+          params: inWorkspace(workspaceId, { grantId: app.grantId }),
         }),
       ),
     );
     setRevokingId(null);
     if (result._tag === "Ok") {
-      remote.reload();
+      reload();
       overlay.toast(t("common.toast.deleted"));
     } else {
       setErrorState(formErrorFrom(result.error, i18n));
     }
   });
 
+  return {
+    revokingId,
+    errorState,
+    revoke: (app: ConnectedAppView) => forkFeatureEffect(handleRevoke(app)),
+  };
+}
+
+function ConnectedAppsList(props: {
+  readonly apps: ReadonlyArray<ConnectedAppView>;
+  readonly revokingId: string | null;
+  readonly canRevoke: (app: ConnectedAppView) => boolean;
+  readonly onRevoke: (app: ConnectedAppView) => void;
+}) {
+  const { t } = useI18n();
+  if (props.apps.length === 0) {
+    return (
+      <EmptyState
+        title={t("settings.connectedApps.title")}
+        body={t("settings.connectedApps.empty")}
+      />
+    );
+  }
   return (
-    <View className="gap-4">
-      {errorState.banner === null ? null : <Banner text={errorState.banner} tone="error" />}
+    <Section title={t("settings.connectedApps.title")}>
+      {Arr.map(props.apps, (app) => (
+        <ConnectedAppCard
+          key={app.grantId}
+          app={app}
+          revocable={props.canRevoke(app)}
+          busy={props.revokingId === app.grantId}
+          onRevoke={() => props.onRevoke(app)}
+        />
+      ))}
+    </Section>
+  );
+}
 
-      <Text variant="bodyMedium" color="onSurfaceVariant">
-        {t("settings.connectedApps.intro")}
+function ConnectedAppCard(props: {
+  readonly app: ConnectedAppView;
+  readonly revocable: boolean;
+  readonly busy: boolean;
+  readonly onRevoke: () => void;
+}) {
+  const { t } = useI18n();
+  const { app, revocable, busy, onRevoke } = props;
+  return (
+    <Card>
+      <View className="flex-row items-center gap-2">
+        <View className="flex-1">
+          <Text variant="titleSmall">{app.client.name}</Text>
+          <Text variant="meta" color="onSurfaceVariant">
+            {app.client.redirectHost} ·{" "}
+            {t("settings.connectedApps.member", { name: app.member.name })}
+          </Text>
+        </View>
+        <Badge label={t(`enum.accessMode.${app.access}`)} tone="info" />
+      </View>
+      <Text variant="meta" color="onSurfaceVariant">
+        {t("common.field.created")}: {Str.slice(0, 10)(app.createdAt)} ·{" "}
+        {t("common.field.lastUsed")}:{" "}
+        {app.lastUsedAt === null ? t("common.time.never") : Str.slice(0, 10)(app.lastUsedAt)}
       </Text>
-
-      <RemoteView state={remote.state} onRetry={remote.reload}>
-        {(apps) =>
-          apps.length === 0 ? (
-            <EmptyState
-              title={t("settings.connectedApps.title")}
-              body={t("settings.connectedApps.empty")}
-            />
-          ) : (
-            <Section title={t("settings.connectedApps.title")}>
-              {Arr.map(apps, (app) => {
-                const revocable = canRevokeConnectedApp(
-                  workspace.role,
-                  app.member.userId,
-                  currentUserId,
-                  workspace.closed,
-                );
-                return (
-                  <Card key={app.grantId}>
-                    <View className="flex-row items-center gap-2">
-                      <View className="flex-1">
-                        <Text variant="titleSmall">{app.client.name}</Text>
-                        <Text variant="meta" color="onSurfaceVariant">
-                          {app.client.redirectHost} ·{" "}
-                          {t("settings.connectedApps.member", { name: app.member.name })}
-                        </Text>
-                      </View>
-                      <Badge label={t(`enum.accessMode.${app.access}`)} tone="info" />
-                    </View>
-                    <Text variant="meta" color="onSurfaceVariant">
-                      {t("common.field.created")}: {Str.slice(0, 10)(app.createdAt)} ·{" "}
-                      {t("common.field.lastUsed")}:{" "}
-                      {app.lastUsedAt === null
-                        ? t("common.time.never")
-                        : Str.slice(0, 10)(app.lastUsedAt)}
-                    </Text>
-                    {revocable ? (
-                      <View className="flex-row flex-wrap items-center gap-2">
-                        <Button
-                          testID={`revoke-app-${app.grantId}`}
-                          kind="text"
-                          icon={Unplug}
-                          label={t("common.action.revoke")}
-                          busy={revokingId === app.grantId}
-                          onPress={() => forkFeatureEffect(handleRevoke(app))}
-                        />
-                      </View>
-                    ) : null}
-                  </Card>
-                );
-              })}
-            </Section>
-          )
-        }
-      </RemoteView>
-    </View>
+      {revocable ? (
+        <View className="flex-row flex-wrap items-center gap-2">
+          <Button
+            testID={`revoke-app-${app.grantId}`}
+            kind="text"
+            icon={Unplug}
+            label={t("common.action.revoke")}
+            busy={busy}
+            onPress={onRevoke}
+          />
+        </View>
+      ) : null}
+    </Card>
   );
 }

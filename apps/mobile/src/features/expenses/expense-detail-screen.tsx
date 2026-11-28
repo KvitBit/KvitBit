@@ -1,131 +1,188 @@
 import type { RecordPaymentInput } from "@kvitbit/api-contract";
-import type { ExpenseId, PaymentId, PaymentMethod, VatTreatment } from "@kvitbit/domain/contract";
-import { CurrencyCode, IsoDate, MoneyMath } from "@kvitbit/domain/contract";
+import type {
+  ExpenseId,
+  ExpenseView,
+  PaymentId,
+  PaymentMethod,
+  WorkspaceSummary,
+} from "@kvitbit/domain/contract";
+import { IsoDate, MoneyMath } from "@kvitbit/domain/contract";
 import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
 import { describeError, idempotencyHeaders, ifMatchHeaders, UiError } from "@kvitbit/ui-port/api";
-import { formatDate, formatMoney, parseIsoDate } from "@kvitbit/ui-port/format";
+import { parseIsoDate } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import type * as Types from "effect/Types";
-import { Download, Edit3, Paperclip, Plus, Share2, Trash2, Upload } from "lucide-react-native";
+import { Edit3, Trash2 } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { View } from "react-native";
+import type { I18n } from "../../i18n/i18n-context";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
-import { useTransfer } from "../../platform/transfer";
-import { useApi, useRemote } from "../../runtime/api-runtime";
+import { type LocalFile, useTransfer } from "../../platform/transfer";
+import type { RemoteHandle } from "../../runtime/api-client-runtime";
+import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
-import {
-  Badge,
-  type BadgeTone,
-  Banner,
-  Button,
-  Card,
-  IconButton,
-  ListRow,
-  RemoteView,
-  Screen,
-  Section,
-  SegmentedChoice,
-  Text,
-  TextField,
-  useOverlay,
-} from "../../ui";
+import { Banner, IconButton, RemoteView, Screen, useOverlay } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { canWriteWorkspace } from "../dashboard/model";
 import { usePaymentMutation, useRequestMutation } from "../documents/request-mutation";
-import { runFeatureEffect, runFeatureSync } from "../ui-effect";
+import { runFeatureEffect } from "../ui-effect";
 import { defaultReceiptPicker, type ReceiptPicker } from "./capture-picker";
-import type { RejectedReceipt } from "./capture-queue";
+import { ExpenseDetailView, RejectedExpenseReceipts } from "./expense-detail-view";
+import { ExpenseEditor, ExpenseEditorFooter } from "./expense-editor";
 import {
   buildExpensePayload,
-  COMMON_CURRENCIES,
-  type DeductibilityMode,
   decodeExpenseDetail,
-  decodePayment,
-  deductibilityPercent,
-  EXPENSE_VAT_TREATMENTS,
   type ExpenseAttachmentData,
   type ExpenseDetailData,
   type ExpenseFormState,
-  type ExpenseSettlement,
   emptyExpenseForm,
   expenseFormFromDetail,
-  formatBytes,
-  PAYMENT_METHODS,
   remainingAmount,
   todayIsoDate,
   validateAttachmentFile,
-  vatBreakdownDifference,
 } from "./model";
 import { useRejectedReceipts } from "./use-expense-capture";
 
-const settlementTone = (s: ExpenseSettlement): BadgeTone => {
-  switch (s) {
-    case "paid":
-      return "success";
-    case "partially_paid":
-      return "warning";
-    case "overpaid":
-      return "info";
-    case "unpaid":
-      return "neutral";
-  }
-};
+interface ExpenseActionContext {
+  readonly api: ApiRunner;
+  readonly detailRemote: RemoteHandle<ExpenseView>;
+  readonly expenseId: ExpenseId | null;
+  readonly i18n: I18n;
+  readonly overlay: ReturnType<typeof useOverlay>;
+  readonly workspace: WorkspaceSummary;
+  readonly writable: boolean;
+}
 
-export function ExpenseDetailScreen(props: {
+interface ExpenseMutationContext extends ExpenseActionContext {
+  readonly setBannerError: (error: string | null) => void;
+}
+
+interface ExpenseDetailScreenProps {
   readonly expenseId: ExpenseId | "new";
   readonly initialMode?: "view" | "edit";
   readonly picker?: ReceiptPicker;
-}) {
+}
+
+export function ExpenseDetailScreen(props: ExpenseDetailScreenProps) {
   const isNew = props.expenseId === "new";
   const expenseId = isNew ? null : props.expenseId;
-  const picker = props.picker ?? defaultReceiptPicker;
-
   const { workspace } = useWorkspace();
   const writable = canWriteWorkspace(workspace);
-  const { t, text, locale, local } = useI18n();
+  const i18n = useI18n();
   const api = useApi();
-  const runMutation = useRequestMutation(workspace.id);
-  const runPayment = usePaymentMutation(workspace.id);
-  const transfer = useTransfer();
   const overlay = useOverlay();
   const rejectedReceipts = useRejectedReceipts(expenseId);
+  const { detailRemote, paymentsRemote, loadedDetail } = useExpenseRemotes(workspace.id, expenseId);
+  const context = { api, detailRemote, expenseId, i18n, overlay, workspace, writable };
+  const editor = useExpenseEditor(context, { isNew, initialMode: props.initialMode, loadedDetail });
+  const mutationContext = { ...context, setBannerError: editor.setBannerError };
+  const payments = useExpensePayments(mutationContext, paymentsRemote);
+  const attachments = useExpenseAttachments(mutationContext, props.picker ?? defaultReceiptPicker);
+  const handleDeleteExpense = useDeleteExpense(mutationContext, loadedDetail, rejectedReceipts);
+  const { t } = i18n;
 
-  const [mode, setMode] = useState<"view" | "edit">(isNew ? "edit" : (props.initialMode ?? "view"));
-  const [form, setForm] = useState<ExpenseFormState>(() => emptyExpenseForm());
-  const formInitialized = useRef(false);
-  const [fieldErrors, setFieldErrors] = useState<Readonly<Record<string, string>>>({});
-  const [bannerError, setBannerError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  if (isNew && !writable) {
+    return (
+      <Screen title={t("expenses.list.new")} back>
+        <Banner text={t(workspace.closed ? "shell.closedWorkspace" : "error.forbidden")} />
+      </Screen>
+    );
+  }
 
-  // Payments form state
-  const [showPaymentForm, setShowPaymentForm] = useState(false);
-  const [payAmount, setPayAmount] = useState("");
-  const [payDate, setPayDate] = useState<string>(() => todayIsoDate());
-  const [payMethod, setPayMethod] = useState<PaymentMethod>("bank_transfer");
-  const [payNote, setPayNote] = useState("");
-  const [payBusy, setPayBusy] = useState(false);
-  const [removeReason, setRemoveReason] = useState("");
+  if (writable && editor.mode === "edit") {
+    return (
+      <Screen
+        title={isNew ? t("expenses.list.new") : t("expenses.editor.title")}
+        back={isNew ? true : editor.backFromEdit}
+        footer={
+          <ExpenseEditorFooter
+            isNew={isNew}
+            saving={editor.saving}
+            canSave={isNew || loadedDetail !== null}
+            onCancel={editor.cancelEdit}
+            onSave={editor.handleSave}
+          />
+        }
+      >
+        <ExpenseEditor
+          form={editor.form}
+          setForm={editor.setForm}
+          errMsg={editor.errMsg}
+          bannerError={editor.bannerError}
+          rejectedReceipts={<RejectedExpenseReceipts writable={writable} {...rejectedReceipts} />}
+        />
+      </Screen>
+    );
+  }
 
-  // Attachment transfer state
-  const [uploading, setUploading] = useState(false);
-  const [uploadProgress, setUploadProgress] = useState(0);
-  const [transferBusyId, setTransferBusyId] = useState<string | null>(null);
+  return (
+    <Screen
+      title={t("expenses.editor.title")}
+      back
+      onRefresh={() => {
+        detailRemote.reload();
+        paymentsRemote.reload();
+      }}
+      refreshing={detailRemote.state._tag === "Loading"}
+      actions={
+        <ExpenseDetailActions
+          canEdit={writable && loadedDetail !== null}
+          startEdit={editor.startEdit}
+          onDelete={handleDeleteExpense}
+        />
+      }
+    >
+      {editor.bannerError === null ? null : <Banner text={editor.bannerError} />}
+      <RemoteView state={detailRemote.state} onRetry={detailRemote.reload}>
+        {(raw) => (
+          <ExpenseDetailView
+            raw={raw}
+            payments={{ ...payments, writable, paymentsRemote }}
+            attachments={{
+              ...attachments,
+              writable,
+              rejectedReceipts: { ...rejectedReceipts, writable },
+            }}
+          />
+        )}
+      </RemoteView>
+    </Screen>
+  );
+}
 
+function ExpenseDetailActions({
+  canEdit,
+  startEdit,
+  onDelete,
+}: {
+  readonly canEdit: boolean;
+  readonly startEdit: () => void;
+  readonly onDelete: () => void;
+}) {
+  const { t } = useI18n();
+  if (!canEdit) return null;
+  return (
+    <>
+      <IconButton icon={Edit3} label={t("common.action.edit")} onPress={startEdit} />
+      <IconButton icon={Trash2} label={t("common.action.delete")} onPress={onDelete} />
+    </>
+  );
+}
+
+function useExpenseRemotes(workspaceId: WorkspaceSummary["id"], expenseId: ExpenseId | null) {
   const detailRemote = useRemote(
     useMemo(
       () =>
         expenseId === null
           ? null
           : (client: KvitbitApiClient) =>
-              client.expenses.get({ params: { workspaceId: workspace.id, expenseId } }),
-      [workspace.id, expenseId],
+              client.expenses.get({ params: { workspaceId, expenseId } }),
+      [workspaceId, expenseId],
     ),
   );
 
@@ -135,8 +192,8 @@ export function ExpenseDetailScreen(props: {
         expenseId === null
           ? null
           : (client: KvitbitApiClient) =>
-              client.payments.listForExpense({ params: { workspaceId: workspace.id, expenseId } }),
-      [workspace.id, expenseId],
+              client.payments.listForExpense({ params: { workspaceId, expenseId } }),
+      [workspaceId, expenseId],
     ),
   );
 
@@ -145,13 +202,26 @@ export function ExpenseDetailScreen(props: {
       detailRemote.state._tag === "Ready" ? decodeExpenseDetail(detailRemote.state.value) : null,
     [detailRemote.state],
   );
+  return { detailRemote, paymentsRemote, loadedDetail };
+}
 
-  useEffect(() => {
-    if (loadedDetail !== null && (mode === "view" || !formInitialized.current)) {
-      setForm(expenseFormFromDetail(loadedDetail));
-      formInitialized.current = true;
-    }
-  }, [loadedDetail, mode]);
+interface ExpenseEditorOptions {
+  readonly isNew: boolean;
+  readonly initialMode: ExpenseDetailScreenProps["initialMode"];
+  readonly loadedDetail: ExpenseDetailData | null;
+}
+
+function useExpenseEditor(context: ExpenseActionContext, options: ExpenseEditorOptions) {
+  const { writable, workspace } = context;
+  const { isNew, initialMode, loadedDetail } = options;
+  const runMutation = useRequestMutation(workspace.id);
+  const [mode, setMode] = useState<"view" | "edit">(isNew ? "edit" : (initialMode ?? "view"));
+  const [form, setForm] = useState<ExpenseFormState>(() => emptyExpenseForm());
+  const [fieldErrors, setFieldErrors] = useState<Readonly<Record<string, string>>>({});
+  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useSyncExpenseForm(loadedDetail, mode, setForm);
 
   const startEdit = useCallback(() => {
     if (!writable) return;
@@ -160,103 +230,199 @@ export function ExpenseDetailScreen(props: {
     setBannerError(null);
     setMode("edit");
   }, [loadedDetail, writable]);
-
-  const handleSave = useCallback(
-    () =>
-      runFeatureEffect(
-        Effect.gen(function* () {
-          if (!writable || saving === true) return;
-          setBannerError(null);
-          const { payload, errors } = buildExpensePayload(form);
-          if (Rec.keys(errors).length > 0) {
-            setFieldErrors(errors);
-            return;
-          }
-          setFieldErrors({});
-          setSaving(true);
-          if (isNew) {
-            const res = yield* fromMobilePromise(() =>
-              runMutation("expenses.record", payload, (client, key) =>
-                client.expenses.record({
-                  params: { workspaceId: workspace.id },
-                  headers: idempotencyHeaders(key),
-                  payload,
-                }),
-              ),
-            );
-            setSaving(false);
-            if (res._tag === "Ok") {
-              const created = decodeExpenseDetail(res.value);
-              if (created === null) {
-                setBannerError(text(describeError(UiError.unexpected()).text));
-                return;
-              }
-              overlay.toast(t("common.toast.saved"));
-              navigate(
-                { _tag: "Expense", ws: workspace.slug, id: created.id, mode: "view" },
-                { replace: true },
-              );
-            } else {
-              const view = describeError(res.error);
-              setBannerError(text(view.text));
-              const mapped: Record<string, string> = {};
-              for (const issue of view.issues) {
-                const keyPath = Arr.join(Arr.map(issue.path, String), ".");
-                if (keyPath !== "") mapped[keyPath] = text(issue.text);
-              }
-              setFieldErrors(mapped);
-            }
-            return;
-          }
-
-          if (expenseId === null || loadedDetail === null) {
-            setSaving(false);
-            return;
-          }
-          const res = yield* fromMobilePromise(() =>
-            api.run((client) =>
-              client.expenses.edit({
-                params: { workspaceId: workspace.id, expenseId },
-                headers: ifMatchHeaders(loadedDetail.revision),
-                payload,
-              }),
-            ),
-          );
-          setSaving(false);
-          if (res._tag === "Ok") {
-            detailRemote.set(res.value);
-            setMode("view");
-            overlay.toast(t("common.toast.saved"));
-          } else {
-            const view = describeError(res.error);
-            setBannerError(text(view.text));
-            const mapped: Record<string, string> = {};
-            for (const issue of view.issues) {
-              const keyPath = Arr.join(Arr.map(issue.path, String), ".");
-              if (keyPath !== "") mapped[keyPath] = text(issue.text);
-            }
-            setFieldErrors(mapped);
-            if (view.staleRevision) detailRemote.reload();
-          }
-        }),
-      ),
-    [
-      api,
-      detailRemote,
-      expenseId,
+  const handleSave = expenseSaveHandler(
+    { ...context, setBannerError },
+    {
+      ...options,
       form,
-      isNew,
-      loadedDetail,
-      overlay,
-      runMutation,
       saving,
-      t,
-      text,
-      workspace,
-      writable,
-    ],
+      runMutation,
+      setFieldErrors,
+      setSaving,
+      enterView: () => setMode("view"),
+    },
   );
 
+  return {
+    mode,
+    form,
+    setForm,
+    bannerError,
+    setBannerError,
+    saving,
+    startEdit,
+    handleSave,
+    errMsg: (key: string) => expenseFieldError(fieldErrors[key], context.i18n),
+    backFromEdit: () => {
+      setMode("view");
+      setBannerError(null);
+    },
+    cancelEdit: () => setMode("view"),
+  };
+}
+
+function useSyncExpenseForm(
+  loadedDetail: ExpenseDetailData | null,
+  mode: "view" | "edit",
+  setForm: (form: ExpenseFormState) => void,
+) {
+  const formInitialized = useRef(false);
+  useEffect(() => {
+    if (loadedDetail !== null && (mode === "view" || !formInitialized.current)) {
+      setForm(expenseFormFromDetail(loadedDetail));
+      formInitialized.current = true;
+    }
+  }, [loadedDetail, mode, setForm]);
+}
+
+function expenseFieldError(code: string | undefined, { t, local }: I18n): string | null {
+  if (code === undefined) return null;
+  if (code === "required") return t("common.state.required");
+  if (code === "invalid_date") return local({ cs: "Formát RRRR-MM-DD", en: "Use YYYY-MM-DD" });
+  if (code === "invalid_number")
+    return local({ cs: "Zadejte platné číslo", en: "Enter a valid number" });
+  if (code === "invalid_percent") return local({ cs: "Zadejte 1 až 99 %", en: "Enter 1 to 99%" });
+  return code;
+}
+
+interface ExpenseSaveOptions {
+  readonly isNew: boolean;
+  readonly loadedDetail: ExpenseDetailData | null;
+  readonly form: ExpenseFormState;
+  readonly saving: boolean;
+  readonly runMutation: ReturnType<typeof useRequestMutation>;
+  readonly setFieldErrors: (errors: Readonly<Record<string, string>>) => void;
+  readonly setSaving: (saving: boolean) => void;
+  readonly enterView: () => void;
+}
+
+type ExpensePayload = ReturnType<typeof buildExpensePayload>["payload"];
+
+function expenseSaveHandler(context: ExpenseMutationContext, options: ExpenseSaveOptions) {
+  return () => runFeatureEffect(saveExpense(context, options));
+}
+
+const saveExpense = Effect.fn("ExpenseDetail.save")(function* (
+  context: ExpenseMutationContext,
+  options: ExpenseSaveOptions,
+) {
+  if (!context.writable || options.saving) return;
+  context.setBannerError(null);
+  const { payload, errors } = buildExpensePayload(options.form);
+  options.setFieldErrors(errors);
+  if (Rec.keys(errors).length > 0) return;
+  options.setSaving(true);
+  if (options.isNew) yield* recordExpense(context, options, payload);
+  else yield* editExpense(context, options, payload);
+});
+
+const recordExpense = Effect.fn("ExpenseDetail.record")(function* (
+  context: ExpenseMutationContext,
+  options: ExpenseSaveOptions,
+  payload: ExpensePayload,
+) {
+  const {
+    workspace,
+    i18n: { t, text },
+    overlay,
+    setBannerError,
+  } = context;
+  const result = yield* fromMobilePromise(() =>
+    options.runMutation("expenses.record", payload, (client, key) =>
+      client.expenses.record({
+        params: { workspaceId: workspace.id },
+        headers: idempotencyHeaders(key),
+        payload,
+      }),
+    ),
+  );
+  options.setSaving(false);
+  if (result._tag === "Err") {
+    showSaveError(context, options, result.error);
+    return;
+  }
+  const created = decodeExpenseDetail(result.value);
+  if (created === null) {
+    setBannerError(text(describeError(UiError.unexpected()).text));
+    return;
+  }
+  overlay.toast(t("common.toast.saved"));
+  navigate(
+    { _tag: "Expense", ws: workspace.slug, id: created.id, mode: "view" },
+    { replace: true },
+  );
+});
+
+const editExpense = Effect.fn("ExpenseDetail.edit")(function* (
+  context: ExpenseMutationContext,
+  options: ExpenseSaveOptions,
+  payload: ExpensePayload,
+) {
+  const {
+    workspace,
+    expenseId,
+    api,
+    detailRemote,
+    overlay,
+    i18n: { t },
+  } = context;
+  const { loadedDetail } = options;
+  if (expenseId === null || loadedDetail === null) {
+    options.setSaving(false);
+    return;
+  }
+  const result = yield* fromMobilePromise(() =>
+    api.run((client) =>
+      client.expenses.edit({
+        params: { workspaceId: workspace.id, expenseId },
+        headers: ifMatchHeaders(loadedDetail.revision),
+        payload,
+      }),
+    ),
+  );
+  options.setSaving(false);
+  if (result._tag === "Err") {
+    if (showSaveError(context, options, result.error)) detailRemote.reload();
+    return;
+  }
+  detailRemote.set(result.value);
+  options.enterView();
+  overlay.toast(t("common.toast.saved"));
+});
+
+function showSaveError(
+  context: ExpenseMutationContext,
+  options: ExpenseSaveOptions,
+  error: UiError,
+) {
+  const {
+    i18n: { text },
+  } = context;
+  const view = describeError(error);
+  context.setBannerError(text(view.text));
+  const mapped: Record<string, string> = {};
+  for (const issue of view.issues) {
+    const keyPath = Arr.join(Arr.map(issue.path, String), ".");
+    if (keyPath !== "") mapped[keyPath] = text(issue.text);
+  }
+  options.setFieldErrors(mapped);
+  return view.staleRevision;
+}
+
+function useDeleteExpense(
+  context: ExpenseMutationContext,
+  loadedDetail: ExpenseDetailData | null,
+  rejectedReceipts: ReturnType<typeof useRejectedReceipts>,
+) {
+  const {
+    writable,
+    workspace,
+    i18n: { t, text },
+    api,
+    expenseId,
+    overlay,
+    setBannerError,
+  } = context;
   const handleDeleteExpense = useCallback(
     () =>
       runFeatureEffect(
@@ -289,8 +455,35 @@ export function ExpenseDetailScreen(props: {
           }
         }),
       ),
-    [api, expenseId, loadedDetail, overlay, rejectedReceipts, t, text, workspace, writable],
+    [
+      api,
+      expenseId,
+      loadedDetail,
+      overlay,
+      rejectedReceipts,
+      setBannerError,
+      t,
+      text,
+      workspace,
+      writable,
+    ],
   );
+  return handleDeleteExpense;
+}
+
+function useExpensePayments(
+  context: ExpenseMutationContext,
+  paymentsRemote: Pick<RemoteHandle<unknown>, "reload">,
+) {
+  const { writable, workspace } = context;
+  const runPayment = usePaymentMutation(workspace.id);
+  const [showPaymentForm, setShowPaymentForm] = useState(false);
+  const [payAmount, setPayAmount] = useState("");
+  const [payDate, setPayDate] = useState<string>(() => todayIsoDate());
+  const [payMethod, setPayMethod] = useState<PaymentMethod>("bank_transfer");
+  const [payNote, setPayNote] = useState("");
+  const [payBusy, setPayBusy] = useState(false);
+  const [removeReason, setRemoveReason] = useState("");
 
   const openPaymentEditor = useCallback(
     (detail: ExpenseDetailData) => {
@@ -304,77 +497,162 @@ export function ExpenseDetailScreen(props: {
     [writable],
   );
 
-  const handleRecordPayment = useCallback(
-    (detail: ExpenseDetailData) =>
-      runFeatureEffect(
-        Effect.gen(function* () {
-          if (!writable || expenseId === null || payBusy === true) return;
-          setBannerError(null);
-          const cleanedAmount = Str.replace(",", ".")(Str.replace(/\s+/g, "")(Str.trim(payAmount)));
-          const amount = BigDecimal.fromString(cleanedAmount);
-          if (cleanedAmount !== "" && Option.isNone(amount)) {
-            setBannerError(
-              local({ cs: "Zadejte platnou částku.", en: "Enter a valid payment amount." }),
-            );
-            return;
-          }
-          const paidOn = Str.trim(payDate);
-          if (paidOn !== "" && parseIsoDate(paidOn) === undefined) {
-            setBannerError(
-              local({ cs: "Použijte datum RRRR-MM-DD.", en: "Use YYYY-MM-DD date format." }),
-            );
-            return;
-          }
-          const payload: Types.Mutable<RecordPaymentInput> = {
-            target: { expense: expenseId },
-            method: payMethod,
-          };
-          if (cleanedAmount !== "" && Option.isSome(amount) && detail.currency !== null) {
-            payload.amount = MoneyMath.make(amount.value, detail.currency);
-          }
-          if (paidOn !== "") payload.paidOn = IsoDate.make(paidOn);
-          const note = Str.trim(payNote);
-          if (note !== "") payload.note = note;
-          setPayBusy(true);
-          const res = yield* fromMobilePromise(() =>
-            runPayment(`payments.record:expense:${expenseId}`, payload, (client, key) =>
-              client.payments.record({
-                params: { workspaceId: workspace.id },
-                headers: idempotencyHeaders(key),
-                payload,
-              }),
-            ),
-          );
-          setPayBusy(false);
-          if (res._tag === "Ok") {
-            setShowPaymentForm(false);
-            detailRemote.reload();
-            paymentsRemote.reload();
-            overlay.toast(t("common.toast.saved"));
-          } else {
-            setBannerError(text(describeError(res.error).text));
-          }
-        }),
-      ),
-    [
-      detailRemote,
-      expenseId,
-      local,
-      overlay,
-      payAmount,
-      payBusy,
-      payDate,
-      payMethod,
-      payNote,
-      paymentsRemote,
-      runPayment,
-      t,
-      text,
-      workspace.id,
-      writable,
-    ],
+  const handleRecordPayment = recordExpensePaymentHandler(context, paymentsRemote, {
+    payAmount,
+    payDate,
+    payMethod,
+    payNote,
+    payBusy,
+    setPayBusy,
+    setShowPaymentForm,
+    runPayment,
+  });
+  const handleRemovePayment = useRemoveExpensePayment(
+    context,
+    paymentsRemote,
+    removeReason,
+    setRemoveReason,
   );
 
+  return {
+    showPaymentForm,
+    setShowPaymentForm,
+    payAmount,
+    setPayAmount,
+    payDate,
+    setPayDate,
+    payMethod,
+    setPayMethod,
+    payNote,
+    setPayNote,
+    payBusy,
+    openPaymentEditor,
+    handleRecordPayment,
+    handleRemovePayment,
+  };
+}
+
+interface RecordExpensePaymentOptions {
+  readonly payAmount: string;
+  readonly payDate: string;
+  readonly payMethod: PaymentMethod;
+  readonly payNote: string;
+  readonly payBusy: boolean;
+  readonly setPayBusy: (busy: boolean) => void;
+  readonly setShowPaymentForm: (show: boolean) => void;
+  readonly runPayment: ReturnType<typeof usePaymentMutation>;
+}
+
+function paymentPayload(
+  expenseId: ExpenseId,
+  currency: ExpenseDetailData["currency"],
+  options: RecordExpensePaymentOptions,
+) {
+  const cleanedAmount = Str.replace(",", ".")(Str.replace(/\s+/g, "")(Str.trim(options.payAmount)));
+  const amount = BigDecimal.fromString(cleanedAmount);
+  if (cleanedAmount !== "" && Option.isNone(amount)) return { _tag: "InvalidAmount" } as const;
+  const paidOn = Str.trim(options.payDate);
+  if (paidOn !== "" && parseIsoDate(paidOn) === undefined) return { _tag: "InvalidDate" } as const;
+  const payload: Types.Mutable<RecordPaymentInput> = {
+    target: { expense: expenseId },
+    method: options.payMethod,
+  };
+  if (cleanedAmount !== "" && Option.isSome(amount) && currency !== null)
+    payload.amount = MoneyMath.make(amount.value, currency);
+  if (paidOn !== "") payload.paidOn = IsoDate.make(paidOn);
+  const note = Str.trim(options.payNote);
+  if (note !== "") payload.note = note;
+  return { _tag: "Valid", payload } as const;
+}
+
+function recordExpensePaymentHandler(
+  context: ExpenseMutationContext,
+  paymentsRemote: Pick<RemoteHandle<unknown>, "reload">,
+  options: RecordExpensePaymentOptions,
+) {
+  return (detail: ExpenseDetailData) =>
+    runFeatureEffect(recordExpensePayment(context, paymentsRemote, options, detail));
+}
+
+const recordExpensePayment = Effect.fn("ExpenseDetail.recordPayment")(function* (
+  context: ExpenseMutationContext,
+  paymentsRemote: Pick<RemoteHandle<unknown>, "reload">,
+  options: RecordExpensePaymentOptions,
+  detail: ExpenseDetailData,
+) {
+  const {
+    writable,
+    expenseId,
+    setBannerError,
+    i18n: { local },
+  } = context;
+  if (!writable || expenseId === null || options.payBusy) return;
+  setBannerError(null);
+  const result = paymentPayload(expenseId, detail.currency, options);
+  switch (result._tag) {
+    case "InvalidAmount":
+      setBannerError(local({ cs: "Zadejte platnou částku.", en: "Enter a valid payment amount." }));
+      return;
+    case "InvalidDate":
+      setBannerError(
+        local({ cs: "Použijte datum RRRR-MM-DD.", en: "Use YYYY-MM-DD date format." }),
+      );
+      return;
+    case "Valid":
+      yield* submitExpensePayment(context, paymentsRemote, options, expenseId, result.payload);
+  }
+});
+
+const submitExpensePayment = Effect.fn("ExpenseDetail.submitPayment")(function* (
+  context: ExpenseMutationContext,
+  paymentsRemote: Pick<RemoteHandle<unknown>, "reload">,
+  options: RecordExpensePaymentOptions,
+  expenseId: ExpenseId,
+  payload: RecordPaymentInput,
+) {
+  const {
+    workspace,
+    i18n: { t, text },
+    overlay,
+    detailRemote,
+    setBannerError,
+  } = context;
+  options.setPayBusy(true);
+  const response = yield* fromMobilePromise(() =>
+    options.runPayment(`payments.record:expense:${expenseId}`, payload, (client, key) =>
+      client.payments.record({
+        params: { workspaceId: workspace.id },
+        headers: idempotencyHeaders(key),
+        payload,
+      }),
+    ),
+  );
+  options.setPayBusy(false);
+  if (response._tag === "Err") {
+    setBannerError(text(describeError(response.error).text));
+    return;
+  }
+  options.setShowPaymentForm(false);
+  detailRemote.reload();
+  paymentsRemote.reload();
+  overlay.toast(t("common.toast.saved"));
+});
+
+function useRemoveExpensePayment(
+  context: ExpenseMutationContext,
+  paymentsRemote: Pick<RemoteHandle<unknown>, "reload">,
+  removeReason: string,
+  setRemoveReason: (reason: string) => void,
+) {
+  const {
+    writable,
+    workspace,
+    i18n: { t, text, local },
+    api,
+    detailRemote,
+    overlay,
+    setBannerError,
+  } = context;
   const handleRemovePayment = useCallback(
     (paymentId: PaymentId) =>
       runFeatureEffect(
@@ -423,9 +701,50 @@ export function ExpenseDetailScreen(props: {
       text,
       workspace.id,
       writable,
+      setBannerError,
+      setRemoveReason,
     ],
   );
+  return handleRemovePayment;
+}
 
+function useExpenseAttachments(context: ExpenseMutationContext, picker: ReceiptPicker) {
+  const transfer = useTransfer();
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [transferBusyId, setTransferBusyId] = useState<string | null>(null);
+
+  const handleAttachmentAction = useAttachmentAction(context, transfer, setTransferBusyId);
+  const handleDetachAttachment = useDetachAttachment(context);
+  const handleAddAttachment = addExpenseAttachmentHandler(
+    context,
+    picker,
+    transfer,
+    setUploading,
+    setUploadProgress,
+  );
+
+  return {
+    uploading,
+    uploadProgress,
+    transferBusyId,
+    handleAttachmentAction,
+    handleDetachAttachment,
+    handleAddAttachment,
+  };
+}
+
+function useAttachmentAction(
+  context: ExpenseMutationContext,
+  transfer: ReturnType<typeof useTransfer>,
+  setTransferBusyId: (id: string | null) => void,
+) {
+  const {
+    expenseId,
+    workspace,
+    i18n: { text },
+    setBannerError,
+  } = context;
   const handleAttachmentAction = useCallback(
     (att: ExpenseAttachmentData, action: "open" | "share") =>
       runFeatureEffect(
@@ -456,9 +775,23 @@ export function ExpenseDetailScreen(props: {
           }
         }),
       ),
-    [expenseId, text, transfer, workspace.id],
+    [expenseId, setBannerError, setTransferBusyId, text, transfer, workspace.id],
   );
 
+  return handleAttachmentAction;
+}
+
+function useDetachAttachment(context: ExpenseMutationContext) {
+  const {
+    writable,
+    expenseId,
+    workspace,
+    i18n: { t, text },
+    api,
+    detailRemote,
+    overlay,
+    setBannerError,
+  } = context;
   const handleDetachAttachment = useCallback(
     (att: ExpenseAttachmentData) =>
       runFeatureEffect(
@@ -489,652 +822,89 @@ export function ExpenseDetailScreen(props: {
           }
         }),
       ),
-    [api, detailRemote, expenseId, overlay, t, text, workspace.id, writable],
+    [api, detailRemote, expenseId, overlay, setBannerError, t, text, workspace.id, writable],
   );
 
-  const handleAddAttachment = useCallback(
-    () =>
-      runFeatureEffect(
-        Effect.gen(function* () {
-          if (!writable || expenseId === null) return;
-          setBannerError(null);
-          const picked = yield* fromMobilePromise(() => picker.pickDocument());
-          if (picked._tag === "Cancelled") return;
-          if (picked._tag === "PermissionDenied") {
-            setBannerError(t("expenses.capture.cameraDenied"));
-            return;
-          }
-          if (picked._tag === "Error") {
-            setBannerError(picked.message);
-            return;
-          }
-          setUploading(true);
-          setUploadProgress(0);
-          for (const file of picked.files) {
-            const invalid = validateAttachmentFile(file);
-            if (invalid !== null) {
-              setBannerError(
-                invalid === "too_large"
-                  ? local({ cs: "Soubor je větší než 20 MB.", en: "File exceeds 20 MB limit." })
-                  : t("expenses.attachmentViewer.allowedTypes", { types: "PDF, JPEG, PNG, HEIC" }),
-              );
-              continue;
-            }
-            const uploaded = yield* fromMobilePromise(() =>
-              transfer.upload({
-                path: `/workspaces/${workspace.id}/expenses/${expenseId}/attachments`,
-                file,
-                onProgress: (p) => setUploadProgress(Math.round(p * 100)),
-              }),
-            );
-            if (uploaded._tag === "Err") {
-              setBannerError(text(describeError(uploaded.error).text));
-            }
-          }
-          setUploading(false);
-          detailRemote.reload();
-        }),
-      ),
-    [detailRemote, expenseId, local, picker, t, text, transfer, workspace.id, writable],
-  );
-
-  const errMsg = (key: string): string | null => {
-    const code = fieldErrors[key];
-    if (code === undefined) return null;
-    if (code === "required") return t("common.state.required");
-    if (code === "invalid_date") return local({ cs: "Formát RRRR-MM-DD", en: "Use YYYY-MM-DD" });
-    if (code === "invalid_number")
-      return local({ cs: "Zadejte platné číslo", en: "Enter a valid number" });
-    if (code === "invalid_percent") return local({ cs: "Zadejte 1 až 99 %", en: "Enter 1 to 99%" });
-    return code;
-  };
-
-  const renderRejectedReceipt = (item: RejectedReceipt) => {
-    const view = describeError(item.error);
-    const issueText =
-      view.issues.length > 0
-        ? Arr.join(
-            Arr.map(view.issues, (issue) => text(issue.text)),
-            " · ",
-          )
-        : text(view.text);
-    return (
-      <Card key={item.key}>
-        <View className="flex-row items-center gap-2">
-          <Paperclip size={18} />
-          <View className="flex-1">
-            <Text variant="row" numberOfLines={1}>
-              {item.name}
-            </Text>
-            <Text variant="meta" color="onSurfaceVariant">
-              {item.contentType} · {formatBytes(item.size)}
-            </Text>
-            <Text variant="bodySmall" color="error">
-              {issueText}
-            </Text>
-          </View>
-          <Badge label={t("enum.captureJob.failed")} tone="danger" />
-          {writable ? (
-            <IconButton
-              icon={Trash2}
-              label={t("common.action.discard")}
-              onPress={() => rejectedReceipts.dismiss(item.key)}
-            />
-          ) : null}
-        </View>
-      </Card>
-    );
-  };
-
-  if (isNew && !writable) {
-    return (
-      <Screen title={t("expenses.list.new")} back>
-        <Banner text={t(workspace.closed ? "shell.closedWorkspace" : "error.forbidden")} />
-      </Screen>
-    );
-  }
-
-  if (writable && mode === "edit") {
-    const vatDiff = vatBreakdownDifference(form.total, form.vatRows);
-    return (
-      <Screen
-        title={isNew ? t("expenses.list.new") : t("expenses.editor.title")}
-        back={
-          isNew
-            ? true
-            : () => {
-                setMode("view");
-                setBannerError(null);
-              }
-        }
-        footer={
-          <>
-            {isNew ? null : (
-              <Button
-                kind="text"
-                label={t("common.action.cancel")}
-                onPress={() => setMode("view")}
-              />
-            )}
-            <Button
-              label={t("common.action.save")}
-              busy={saving}
-              disabled={!isNew && loadedDetail === null}
-              onPress={() => handleSave()}
-              testID="expense-save"
-            />
-          </>
-        }
-      >
-        {bannerError === null ? null : <Banner text={bannerError} />}
-        {rejectedReceipts.rejected.length === 0 ? null : (
-          <Section title={t("expenses.detail.attachments")}>
-            {Arr.map(rejectedReceipts.rejected, renderRejectedReceipt)}
-          </Section>
-        )}
-
-        <SegmentedChoice
-          label={t("common.field.status")}
-          value={form.status}
-          choices={[
-            { value: "complete", label: t("enum.expenseStatus.complete") },
-            { value: "incomplete", label: t("enum.expenseStatus.incomplete") },
-          ]}
-          onChange={(status) => setForm((f) => ({ ...f, status }))}
-        />
-
-        <Section title={t("expenses.editor.supplier")}>
-          <TextField
-            label={t("common.field.name")}
-            value={form.supplierName}
-            onChangeText={(supplierName) => setForm((f) => ({ ...f, supplierName }))}
-            error={errMsg("supplier.manual.name")}
-          />
-          <TextField
-            label={t("common.field.ico")}
-            value={form.supplierIco}
-            onChangeText={(supplierIco) => setForm((f) => ({ ...f, supplierIco }))}
-            error={errMsg("supplier.ico")}
-          />
-          <TextField
-            label={t("common.field.dic")}
-            value={form.supplierDic}
-            onChangeText={(supplierDic) => setForm((f) => ({ ...f, supplierDic }))}
-          />
-          <TextField
-            label={t("expenses.editor.number")}
-            value={form.supplierDocumentNumber}
-            onChangeText={(supplierDocumentNumber) =>
-              setForm((f) => ({ ...f, supplierDocumentNumber }))
-            }
-          />
-        </Section>
-
-        <Section title={t("common.field.date")}>
-          <TextField
-            label={t("expenses.editor.issueDate")}
-            placeholder="YYYY-MM-DD"
-            value={form.issuedOn}
-            onChangeText={(issuedOn) => setForm((f) => ({ ...f, issuedOn }))}
-            error={errMsg("issuedOn")}
-          />
-          <TextField
-            label={t("expenses.editor.taxableSupplyDate")}
-            placeholder="YYYY-MM-DD"
-            value={form.taxableSupplyOn}
-            onChangeText={(taxableSupplyOn) => setForm((f) => ({ ...f, taxableSupplyOn }))}
-            error={errMsg("taxableSupplyOn")}
-          />
-          <TextField
-            label={t("expenses.editor.dueDate")}
-            placeholder="YYYY-MM-DD"
-            value={form.dueOn}
-            onChangeText={(dueOn) => setForm((f) => ({ ...f, dueOn }))}
-            error={errMsg("dueOn")}
-          />
-        </Section>
-
-        <Section title={t("common.field.amount")}>
-          <SegmentedChoice
-            label={t("common.field.currency")}
-            value={form.currency}
-            choices={Arr.map(COMMON_CURRENCIES, (c) => ({ value: c, label: c }))}
-            onChange={(currency) => setForm((f) => ({ ...f, currency }))}
-          />
-          <TextField
-            label={t("expenses.editor.gross")}
-            keyboardType="decimal-pad"
-            value={form.total}
-            onChangeText={(total) => setForm((f) => ({ ...f, total }))}
-            error={errMsg("total")}
-            testID="expense-total"
-          />
-
-          <SegmentedChoice<DeductibilityMode>
-            label={local({ cs: "Odpočet DPH", en: "VAT deductibility" })}
-            value={form.deductibilityMode}
-            choices={[
-              { value: "full", label: local({ cs: "100 %", en: "Full (100%)" }) },
-              { value: "partial", label: local({ cs: "Částečný", en: "Partial %" }) },
-              { value: "none", label: local({ cs: "0 %", en: "None (0%)" }) },
-            ]}
-            onChange={(deductibilityMode) => setForm((f) => ({ ...f, deductibilityMode }))}
-          />
-          {form.deductibilityMode !== "partial" ? null : (
-            <TextField
-              label={local({ cs: "Procento odpočtu (1–99)", en: "Deductible % (1–99)" })}
-              keyboardType="number-pad"
-              value={form.deductiblePercent}
-              onChangeText={(deductiblePercent) => setForm((f) => ({ ...f, deductiblePercent }))}
-              error={errMsg("deductiblePercent")}
-            />
-          )}
-        </Section>
-
-        <Section
-          title={t("expenses.editor.vatBreakdown")}
-          action={
-            <Button
-              kind="text"
-              icon={Plus}
-              label={t("expenses.editor.addVatRow")}
-              onPress={() =>
-                setForm((f) => ({
-                  ...f,
-                  vatRows: [
-                    ...f.vatRows,
-                    {
-                      id: `vat-${runFeatureSync(Clock.currentTimeMillis)}-${f.vatRows.length}`,
-                      treatment: "standard",
-                      base: "",
-                      vat: "0",
-                    },
-                  ],
-                }))
-              }
-            />
-          }
-        >
-          {Arr.map(form.vatRows, (row, idx) => (
-            <Card key={row.id}>
-              <SegmentedChoice<VatTreatment>
-                value={row.treatment}
-                choices={Arr.map(EXPENSE_VAT_TREATMENTS, (tr) => ({
-                  value: tr,
-                  label: t(`enum.vatTreatment.${tr}`),
-                }))}
-                onChange={(treatment) =>
-                  setForm((f) => ({
-                    ...f,
-                    vatRows: Arr.map(f.vatRows, (r, i) => (i === idx ? { ...r, treatment } : r)),
-                  }))
-                }
-              />
-              <View className="flex-row gap-2">
-                <View className="flex-1">
-                  <TextField
-                    label={t("expenses.editor.base")}
-                    keyboardType="decimal-pad"
-                    value={row.base}
-                    onChangeText={(base) =>
-                      setForm((f) => ({
-                        ...f,
-                        vatRows: Arr.map(f.vatRows, (r, i) => (i === idx ? { ...r, base } : r)),
-                      }))
-                    }
-                    error={errMsg(`vat.${idx}.base`)}
-                  />
-                </View>
-                <View className="flex-1">
-                  <TextField
-                    label={t("expenses.editor.vat")}
-                    keyboardType="decimal-pad"
-                    value={row.vat}
-                    onChangeText={(vat) =>
-                      setForm((f) => ({
-                        ...f,
-                        vatRows: Arr.map(f.vatRows, (r, i) => (i === idx ? { ...r, vat } : r)),
-                      }))
-                    }
-                    error={errMsg(`vat.${idx}.vat`)}
-                  />
-                </View>
-              </View>
-              <Button
-                kind="text"
-                label={t("common.action.remove")}
-                onPress={() =>
-                  setForm((f) => ({ ...f, vatRows: Arr.filter(f.vatRows, (_, i) => i !== idx) }))
-                }
-              />
-            </Card>
-          ))}
-          {vatDiff !== null && vatDiff !== 0 ? (
-            <Banner
-              tone="warning"
-              text={t("expenses.editor.difference", { amount: `${vatDiff} ${form.currency}` })}
-            />
-          ) : null}
-        </Section>
-
-        <Section title={t("common.field.category")}>
-          <TextField
-            label={t("common.field.category")}
-            value={form.category}
-            onChangeText={(category) => setForm((f) => ({ ...f, category }))}
-          />
-          <TextField
-            label={t("common.field.tags")}
-            supporting={t("expenses.editor.tagsHint")}
-            value={form.tags}
-            onChangeText={(tags) => setForm((f) => ({ ...f, tags }))}
-          />
-          <TextField
-            label={t("common.field.note")}
-            multiline
-            value={form.note}
-            onChangeText={(note) => setForm((f) => ({ ...f, note }))}
-          />
-        </Section>
-      </Screen>
-    );
-  }
-
-  return (
-    <Screen
-      title={t("expenses.editor.title")}
-      back
-      onRefresh={() => {
-        detailRemote.reload();
-        paymentsRemote.reload();
-      }}
-      refreshing={detailRemote.state._tag === "Loading"}
-      actions={
-        !writable || loadedDetail === null ? null : (
-          <>
-            <IconButton icon={Edit3} label={t("common.action.edit")} onPress={startEdit} />
-            <IconButton
-              icon={Trash2}
-              label={t("common.action.delete")}
-              onPress={() => handleDeleteExpense()}
-            />
-          </>
-        )
-      }
-    >
-      {bannerError === null ? null : <Banner text={bannerError} />}
-
-      <RemoteView state={detailRemote.state} onRetry={detailRemote.reload}>
-        {(raw) => {
-          const detail = decodeExpenseDetail(raw);
-          if (detail === null) {
-            return <Banner text={text(describeError(UiError.unexpected()).text)} />;
-          }
-          const totalLabel =
-            detail.total !== null && detail.currency !== null
-              ? formatMoney(locale, {
-                  amount: detail.total,
-                  currency: detail.currency,
-                })
-              : (detail.total ?? "—");
-          const czkLabel =
-            detail.totalCzk !== null && detail.currency !== "CZK"
-              ? formatMoney(locale, { amount: detail.totalCzk, currency: CurrencyCode.make("CZK") })
-              : null;
-
-          return (
-            <>
-              <Card>
-                <View className="flex-row items-center gap-2">
-                  <Text variant="headlineSmall" className="flex-1">
-                    {detail.supplier?.name ??
-                      detail.supplierDocumentNumber ??
-                      local({ cs: "Neúplný náklad", en: "Incomplete expense" })}
-                  </Text>
-                  <Badge
-                    label={t(`enum.expenseStatus.${detail.status}`)}
-                    tone={detail.status === "complete" ? "info" : "warning"}
-                  />
-                </View>
-                <Text variant="titleLarge" numeric>
-                  {totalLabel}
-                </Text>
-                {czkLabel === null ? null : (
-                  <Text variant="meta" color="onSurfaceVariant" numeric>
-                    {t("expenses.editor.czkEquivalent", { amount: czkLabel })}
-                  </Text>
-                )}
-                <View className="flex-row flex-wrap gap-2">
-                  <Badge
-                    label={t(`enum.settlement.${detail.payment.settlement}`)}
-                    tone={settlementTone(detail.payment.settlement)}
-                  />
-                  <Badge
-                    label={`${local({ cs: "Odpočet DPH", en: "Deductible" })}: ${deductibilityPercent(detail.deductibility)} %`}
-                    tone="neutral"
-                  />
-                </View>
-                {detail.supplierDocumentNumber === null ? null : (
-                  <Text variant="bodyMedium" color="onSurfaceVariant">
-                    {t("expenses.editor.number")}: {detail.supplierDocumentNumber}
-                  </Text>
-                )}
-                {detail.issuedOn === null ? null : (
-                  <Text variant="bodyMedium" color="onSurfaceVariant">
-                    {t("expenses.editor.issueDate")}:{" "}
-                    {formatDate({ locale, date: detail.issuedOn })}
-                  </Text>
-                )}
-                {detail.dueOn === null ? null : (
-                  <Text variant="bodyMedium" color="onSurfaceVariant">
-                    {t("expenses.editor.dueDate")}: {formatDate({ locale, date: detail.dueOn })}
-                  </Text>
-                )}
-                {detail.category === null ? null : (
-                  <Text variant="bodyMedium" color="onSurfaceVariant">
-                    {t("common.field.category")}: {detail.category}
-                  </Text>
-                )}
-                {detail.note === null ? null : <Text variant="bodyMedium">{detail.note}</Text>}
-              </Card>
-
-              {detail.buckets.length === 0 ? null : (
-                <Section title={t("expenses.editor.vatBreakdown")}>
-                  {Arr.map(detail.buckets, (b) => (
-                    <ListRow
-                      key={`${b.treatment}-${b.ratePercent}`}
-                      title={`${t(`enum.vatTreatment.${b.treatment}`)} (${b.ratePercent} %)`}
-                      subtitle={`${t("expenses.editor.base")}: ${b.base} · ${t("expenses.editor.vat")}: ${b.vat}`}
-                      trailing={
-                        detail.currency !== null
-                          ? formatMoney(locale, {
-                              amount: b.gross,
-                              currency: detail.currency,
-                            })
-                          : b.gross
-                      }
-                    />
-                  ))}
-                </Section>
-              )}
-
-              <Section
-                title={t("enum.scopeArea.payments")}
-                action={
-                  writable ? (
-                    <Button
-                      kind="tonal"
-                      label={
-                        detail.payment.settlement === "unpaid"
-                          ? t("expenses.detail.markPaid")
-                          : t("expenses.detail.partialPayment")
-                      }
-                      onPress={() => openPaymentEditor(detail)}
-                      testID="expense-record-payment-toggle"
-                    />
-                  ) : null
-                }
-              >
-                {!writable || showPaymentForm !== true ? null : (
-                  <Card>
-                    <TextField
-                      label={t("common.field.amount")}
-                      keyboardType="decimal-pad"
-                      value={payAmount}
-                      onChangeText={setPayAmount}
-                    />
-                    <TextField
-                      label={t("common.field.date")}
-                      placeholder="YYYY-MM-DD"
-                      value={payDate}
-                      onChangeText={setPayDate}
-                    />
-                    <SegmentedChoice<PaymentMethod>
-                      value={payMethod}
-                      choices={Arr.map(PAYMENT_METHODS, (m) => ({
-                        value: m,
-                        label: t(`enum.paymentMethod.${m}`),
-                      }))}
-                      onChange={setPayMethod}
-                    />
-                    <TextField
-                      label={t("common.field.note")}
-                      value={payNote}
-                      onChangeText={setPayNote}
-                    />
-                    <View className="flex-row flex-wrap justify-end gap-2">
-                      <Button
-                        kind="text"
-                        label={t("common.action.cancel")}
-                        onPress={() => setShowPaymentForm(false)}
-                      />
-                      <Button
-                        label={t("common.action.confirm")}
-                        busy={payBusy}
-                        onPress={() => handleRecordPayment(detail)}
-                        testID="expense-record-payment-submit"
-                      />
-                    </View>
-                  </Card>
-                )}
-
-                <RemoteView state={paymentsRemote.state} onRetry={paymentsRemote.reload}>
-                  {(rawPayments) => {
-                    const payments = Arr.filter(
-                      Arr.map(rawPayments, (payment) => decodePayment(payment)),
-                      (p): p is NonNullable<typeof p> => p !== null,
-                    );
-                    if (payments.length === 0) {
-                      return (
-                        <Text variant="meta" color="onSurfaceVariant">
-                          {t("common.state.none")}
-                        </Text>
-                      );
-                    }
-                    return (
-                      <>
-                        {Arr.map(payments, (p) => (
-                          <Card key={p.id}>
-                            <View className="flex-row items-center gap-2">
-                              <View className="flex-1">
-                                <Text variant="row" numeric>
-                                  {formatMoney(locale, p.amount)}
-                                </Text>
-                                <Text variant="meta" color="onSurfaceVariant">
-                                  {formatDate({ locale, date: p.paidOn })} ·{" "}
-                                  {t(`enum.paymentMethod.${p.method}`)}
-                                </Text>
-                                {p.note === null ? null : <Text variant="bodySmall">{p.note}</Text>}
-                              </View>
-                              {writable ? (
-                                <IconButton
-                                  icon={Trash2}
-                                  label={t("common.action.remove")}
-                                  onPress={() => handleRemovePayment(p.id)}
-                                />
-                              ) : null}
-                            </View>
-                          </Card>
-                        ))}
-                      </>
-                    );
-                  }}
-                </RemoteView>
-              </Section>
-
-              <Section
-                title={t("expenses.detail.attachments")}
-                action={
-                  writable ? (
-                    <Button
-                      kind="outlined"
-                      icon={Upload}
-                      label={
-                        uploading === true
-                          ? t("common.state.uploadingPercent", { percent: uploadProgress })
-                          : t("expenses.detail.addFiles")
-                      }
-                      busy={uploading}
-                      onPress={() => handleAddAttachment()}
-                      testID="expense-add-attachment"
-                    />
-                  ) : null
-                }
-              >
-                {detail.attachments.length === 0 && rejectedReceipts.rejected.length === 0 ? (
-                  <Text variant="meta" color="onSurfaceVariant">
-                    {t("common.state.none")}
-                  </Text>
-                ) : (
-                  <>
-                    {Arr.map(rejectedReceipts.rejected, renderRejectedReceipt)}
-                    {Arr.map(detail.attachments, (att) => (
-                      <Card key={att.id}>
-                        <View className="flex-row items-center gap-2">
-                          <Paperclip size={18} />
-                          <View className="flex-1">
-                            <Text variant="row" numberOfLines={1}>
-                              {att.name}
-                            </Text>
-                            <Text variant="meta" color="onSurfaceVariant">
-                              {att.contentType} · {formatBytes(att.bytes)}
-                            </Text>
-                          </View>
-                        </View>
-                        <View className="flex-row flex-wrap justify-end gap-2">
-                          <Button
-                            kind="tonal"
-                            icon={Download}
-                            label={t("common.action.open")}
-                            busy={transferBusyId === att.id}
-                            onPress={() => handleAttachmentAction(att, "open")}
-                            testID={`attachment-open-${att.id}`}
-                          />
-                          <Button
-                            kind="outlined"
-                            icon={Share2}
-                            label={t("common.action.share")}
-                            disabled={transferBusyId === att.id}
-                            onPress={() => handleAttachmentAction(att, "share")}
-                            testID={`attachment-share-${att.id}`}
-                          />
-                          {writable ? (
-                            <IconButton
-                              icon={Trash2}
-                              label={t("expenses.attachmentViewer.detach")}
-                              onPress={() => handleDetachAttachment(att)}
-                            />
-                          ) : null}
-                        </View>
-                      </Card>
-                    ))}
-                  </>
-                )}
-              </Section>
-            </>
-          );
-        }}
-      </RemoteView>
-    </Screen>
-  );
+  return handleDetachAttachment;
 }
+
+function addExpenseAttachmentHandler(
+  context: ExpenseMutationContext,
+  picker: ReceiptPicker,
+  transfer: ReturnType<typeof useTransfer>,
+  setUploading: (uploading: boolean) => void,
+  setUploadProgress: (percent: number) => void,
+) {
+  return () =>
+    runFeatureEffect(
+      addExpenseAttachment(context, picker, transfer, setUploading, setUploadProgress),
+    );
+}
+
+const addExpenseAttachment = Effect.fn("ExpenseDetail.addAttachment")(function* (
+  context: ExpenseMutationContext,
+  picker: ReceiptPicker,
+  transfer: ReturnType<typeof useTransfer>,
+  setUploading: (uploading: boolean) => void,
+  setUploadProgress: (percent: number) => void,
+) {
+  const {
+    writable,
+    expenseId,
+    i18n: { t },
+    detailRemote,
+    setBannerError,
+  } = context;
+  if (!writable || expenseId === null) return;
+  setBannerError(null);
+  const picked = yield* fromMobilePromise(() => picker.pickDocument());
+  switch (picked._tag) {
+    case "Cancelled":
+      return;
+    case "PermissionDenied":
+      setBannerError(t("expenses.capture.cameraDenied"));
+      return;
+    case "Error":
+      setBannerError(picked.message);
+      return;
+    case "Picked":
+      setUploading(true);
+      setUploadProgress(0);
+      for (const file of picked.files) {
+        yield* uploadExpenseAttachment(context, transfer, expenseId, file, setUploadProgress);
+      }
+      setUploading(false);
+      detailRemote.reload();
+  }
+});
+
+const uploadExpenseAttachment = Effect.fn("ExpenseDetail.uploadAttachment")(function* (
+  context: ExpenseMutationContext,
+  transfer: ReturnType<typeof useTransfer>,
+  expenseId: ExpenseId,
+  file: LocalFile,
+  setUploadProgress: (percent: number) => void,
+) {
+  const {
+    workspace,
+    i18n: { t, local, text },
+    setBannerError,
+  } = context;
+  const invalid = validateAttachmentFile(file);
+  if (invalid !== null) {
+    setBannerError(
+      invalid === "too_large"
+        ? local({ cs: "Soubor je větší než 20 MB.", en: "File exceeds 20 MB limit." })
+        : t("expenses.attachmentViewer.allowedTypes", { types: "PDF, JPEG, PNG, HEIC" }),
+    );
+    return;
+  }
+  const uploaded = yield* fromMobilePromise(() =>
+    transfer.upload({
+      path: `/workspaces/${workspace.id}/expenses/${expenseId}/attachments`,
+      file,
+      onProgress: (p) => setUploadProgress(Math.round(p * 100)),
+    }),
+  );
+  if (uploaded._tag === "Err") setBannerError(text(describeError(uploaded.error).text));
+});

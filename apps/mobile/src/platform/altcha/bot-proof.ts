@@ -226,16 +226,44 @@ const deriveSha256 = (
 
 const encodePayload = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
-const solve = Effect.fn("BotProof.solve")(function* (
+const packageSolution = Effect.fn("BotProof.packageSolution")(function* ({
+  challenge,
+  counter,
+  derivedKey,
+  startedAt,
+  expiresAt,
+}: {
+  readonly challenge: ChallengeJson;
+  readonly counter: number;
+  readonly derivedKey: string;
+  readonly startedAt: number;
+  readonly expiresAt: ParsedParameters["expiresAt"];
+}): Effect.fn.Return<SolveOutcome, never> {
+  const now = yield* Clock.currentTimeMillis;
+  const encoded = yield* encodePayload({
+    challenge,
+    solution: { counter, derivedKey, time: Math.max(0, now - startedAt) },
+  }).pipe(Effect.option);
+  if (Option.isNone(encoded)) return { _tag: "Err", error: UiError.unexpected() };
+  return { _tag: "Solved", payload: utf8ToBase64(encoded.value), expiresAt };
+});
+
+const reportSolveProgress = Effect.fn("BotProof.reportProgress")(function* (
+  attempts: number,
+  chunkSize: number,
+  expectedAttempts: number,
+  options: SolveOptions | undefined,
+) {
+  if (attempts % chunkSize !== 0) return;
+  options?.onProgress?.(Math.min(0.99, 1 - Math.exp(-attempts / expectedAttempts)));
+  yield* Effect.sleep(1);
+});
+
+const solveParsed = Effect.fn("BotProof.solveParsed")(function* (
   challenge: ChallengeJson,
+  parsed: ParsedParameters,
   options?: SolveOptions,
 ): Effect.fn.Return<SolveOutcome, never> {
-  const aborted = () => options?.signal?.aborted === true;
-  if (aborted()) return { _tag: "Aborted" };
-
-  const parsed = parseParameters(challenge);
-  if (parsed === null) return { _tag: "Err", error: UiError.unexpected() };
-
   const password = new Uint8Array(parsed.nonce.length + 4);
   password.set(parsed.nonce, 0);
   const passwordView = new DataView(password.buffer);
@@ -250,7 +278,7 @@ const solve = Effect.fn("BotProof.solve")(function* (
   };
 
   for (let counter = 0; counter <= maxCounter; counter++) {
-    if (aborted()) return { _tag: "Aborted" };
+    if (options?.signal?.aborted === true) return { _tag: "Aborted" };
     passwordView.setUint32(parsed.nonce.length, counter, false);
 
     const derived = yield* derive(password, parsed, deriveWithWorkspace).pipe(Effect.option);
@@ -258,23 +286,31 @@ const solve = Effect.fn("BotProof.solve")(function* (
     const derivedHex = bytesToHex(derived.value);
     if (EffectString.startsWith(parsed.keyPrefix)(derivedHex)) {
       options?.onProgress?.(1);
-      const now = yield* Clock.currentTimeMillis;
-      const encoded = yield* encodePayload({
+      return yield* packageSolution({
         challenge,
-        solution: { counter, derivedKey: derivedHex, time: Math.max(0, now - startedAt) },
-      }).pipe(Effect.option);
-      if (Option.isNone(encoded)) return { _tag: "Err", error: UiError.unexpected() };
-      return { _tag: "Solved", payload: utf8ToBase64(encoded.value), expiresAt: parsed.expiresAt };
+        counter,
+        derivedKey: derivedHex,
+        startedAt,
+        expiresAt: parsed.expiresAt,
+      });
     }
 
-    const attempts = counter + 1;
-    if (attempts % chunkSize === 0) {
-      options?.onProgress?.(Math.min(0.99, 1 - Math.exp(-attempts / expectedAttempts)));
-      yield* Effect.sleep(1);
-    }
+    yield* reportSolveProgress(counter + 1, chunkSize, expectedAttempts, options);
   }
 
   return { _tag: "Err", error: UiError.unexpected() };
+});
+
+const solve = Effect.fn("BotProof.solve")(function* (
+  challenge: ChallengeJson,
+  options?: SolveOptions,
+): Effect.fn.Return<SolveOutcome, never> {
+  if (options?.signal?.aborted === true) return { _tag: "Aborted" };
+
+  const parsed = parseParameters(challenge);
+  if (parsed === null) return { _tag: "Err", error: UiError.unexpected() };
+
+  return yield* solveParsed(challenge, parsed, options);
 });
 
 const derive = Effect.fn("BotProof.derive")(function* (

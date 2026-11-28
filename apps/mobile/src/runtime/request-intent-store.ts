@@ -77,7 +77,7 @@ const withLocalLock = <A, E>(slot: string, work: Effect.Effect<A, E>) =>
       }),
   );
 
-export const makeRequestIntentStore = <E, L>(options: {
+interface RequestIntentOptions<E, L> {
   readonly storage: IntentStorage<E>;
   readonly digest: (value: string) => Effect.Effect<string, E>;
   readonly mint: Effect.Effect<RequestKey, E>;
@@ -86,8 +86,25 @@ export const makeRequestIntentStore = <E, L>(options: {
     slot: string,
     work: Effect.Effect<A, F>,
   ) => Effect.Effect<A, F | L> | undefined;
-}) => {
-  const { storage, digest, mint, now = Clock.currentTimeMillis, withWebLock } = options;
+}
+
+const reusableKey = Effect.fn("MobileRequestIntent.reusableKey")(function* (
+  record: typeof intent.Type | RequestKey,
+  now: Effect.Effect<number>,
+) {
+  const { key, firstAttemptAt } = readRecord(record);
+  const currentTime = yield* now;
+  if (!requestKeyReplayWindowOpen(firstAttemptAt, currentTime)) {
+    return yield* RequestIntentExpired.make({});
+  }
+  return key;
+});
+
+const requestIntentAccess = <E, L>({
+  storage,
+  digest,
+  withWebLock,
+}: Omit<RequestIntentOptions<E, L>, "mint" | "now">) => {
   const readKeys = Effect.fn("MobileRequestIntent.readKeys")(function* (slot: string) {
     const stored = yield* storage.getItem(slot);
     return stored === null ? {} : yield* Schema.decodeEffect(storedIntents)(stored);
@@ -98,16 +115,6 @@ export const makeRequestIntentStore = <E, L>(options: {
   ) {
     const encoded = yield* Schema.encodeEffect(storedIntents)(keys);
     yield* storage.setItem(slot, encoded);
-  });
-  const reusableKey = Effect.fn("MobileRequestIntent.reusableKey")(function* (
-    record: typeof intent.Type | RequestKey,
-  ) {
-    const { key, firstAttemptAt } = readRecord(record);
-    const currentTime = yield* now;
-    if (!requestKeyReplayWindowOpen(firstAttemptAt, currentTime)) {
-      return yield* RequestIntentExpired.make({});
-    }
-    return key;
   });
   const inSlot = Effect.fnUntraced(function* <A, F>(
     owner: string,
@@ -126,6 +133,35 @@ export const makeRequestIntentStore = <E, L>(options: {
       ? digest("")
       : Schema.encodeEffect(payloadJson)(payload).pipe(Effect.flatMap(digest));
 
+  const completeRequestKey = Effect.fn("MobileRequestIntent.complete")(function* (
+    owner: string,
+    operation: string,
+    key: RequestKey,
+  ) {
+    yield* inSlot(
+      owner,
+      operation,
+      Effect.fnUntraced(function* (slot: string) {
+        const stored = yield* readKeys(slot);
+        const keys = Record.toEntries(stored);
+        const remaining = Arr.filter(keys, ([, candidate]) => readRecord(candidate).key !== key);
+        if (remaining.length === keys.length) return;
+        if (remaining.length === 0) yield* storage.removeItem(slot);
+        else yield* writeKeys(slot, Record.fromEntries(remaining));
+      }),
+    );
+  });
+
+  return { readKeys, writeKeys, inSlot, fingerprint, completeRequestKey };
+};
+
+export const makeRequestIntentStore = <E, L>(options: RequestIntentOptions<E, L>) => {
+  const { storage, digest, mint, now = Clock.currentTimeMillis, withWebLock } = options;
+  const { readKeys, writeKeys, inSlot, fingerprint, completeRequestKey } = requestIntentAccess<
+    E,
+    L
+  >({ storage, digest, withWebLock });
+
   return {
     acquireRequestKey: Effect.fn("MobileRequestIntent.acquire")(function* <P>(
       owner: string,
@@ -139,7 +175,7 @@ export const makeRequestIntentStore = <E, L>(options: {
         Effect.fnUntraced(function* (slot: string) {
           const keys = yield* readKeys(slot);
           const previous = keys[hash];
-          if (previous !== undefined) return yield* reusableKey(previous);
+          if (previous !== undefined) return yield* reusableKey(previous, now);
           const key = yield* mint;
           yield* writeKeys(slot, { ...keys, [hash]: { key, firstAttemptAt: yield* now } });
           return key;
@@ -161,28 +197,11 @@ export const makeRequestIntentStore = <E, L>(options: {
           if (previous === undefined || readRecord(previous).key !== key) {
             return yield* RequestIntentExpired.make({});
           }
-          return yield* reusableKey(previous);
+          return yield* reusableKey(previous, now);
         }),
       );
     }),
-    completeRequestKey: Effect.fn("MobileRequestIntent.complete")(function* (
-      owner: string,
-      operation: string,
-      key: RequestKey,
-    ) {
-      yield* inSlot(
-        owner,
-        operation,
-        Effect.fnUntraced(function* (slot: string) {
-          const stored = yield* readKeys(slot);
-          const keys = Record.toEntries(stored);
-          const remaining = Arr.filter(keys, ([, candidate]) => readRecord(candidate).key !== key);
-          if (remaining.length === keys.length) return;
-          if (remaining.length === 0) yield* storage.removeItem(slot);
-          else yield* writeKeys(slot, Record.fromEntries(remaining));
-        }),
-      );
-    }),
+    completeRequestKey,
   };
 };
 

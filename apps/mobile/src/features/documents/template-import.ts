@@ -158,6 +158,34 @@ const resolveSeed = Effect.fn("TemplateImport.resolveSeed")(function* (
 
 const payloadFor = (patch: TemplateSeed) => ({ as: "draft" as const, patch });
 
+const prepareTemplateImport = Effect.fn("TemplateImport.prepare")(function* (
+  pending: typeof Pending.Type | null,
+  owner: string,
+  slot: string,
+  workspace: WorkspaceSummary,
+  templateId: TemplateId,
+  run: ApiRunner["run"],
+) {
+  if (pending !== null) {
+    // A stored import may already have created its draft. Retry only within the replay window.
+    const { operation, seed, key } = pending;
+    yield* fromMobilePromise(() => reuseRequestKey(owner, operation, payloadFor(seed), key));
+    return ok({ value: pending });
+  }
+
+  const resolved = yield* resolveSeed(run, workspace, templateId);
+  if (resolved._tag === "Err") return resolved;
+  const requestId = yield* uuidV7;
+  const operation = `templates.use:${templateId}:${requestId}`;
+  const key = yield* fromMobilePromise(() =>
+    acquireRequestKey(owner, operation, payloadFor(resolved.value)),
+  );
+  const created = { seed: resolved.value, key, operation, document: null };
+  const serialized = yield* encodePending(created);
+  yield* fromMobilePromise(() => AsyncStorage.setItem(slot, serialized));
+  return ok({ value: created });
+});
+
 export const importTemplate = Effect.fn("TemplateImport.import")(
   function* (
     owner: string,
@@ -169,25 +197,19 @@ export const importTemplate = Effect.fn("TemplateImport.import")(
     return yield* locked(
       slot,
       Effect.gen(function* () {
-        let pending = yield* readPending(slot);
+        const pending = yield* readPending(slot);
         if (pending !== null && pending.document !== null) return ok({ value: pending.document });
-        if (pending === null) {
-          const resolved = yield* resolveSeed(run, workspace, templateId);
-          if (resolved._tag === "Err") return resolved;
-          const requestId = yield* uuidV7;
-          const operation = `templates.use:${templateId}:${requestId}`;
-          const key = yield* fromMobilePromise(() =>
-            acquireRequestKey(owner, operation, payloadFor(resolved.value)),
-          );
-          pending = { seed: resolved.value, key, operation, document: null };
-          const serialized = yield* encodePending(pending);
-          yield* fromMobilePromise(() => AsyncStorage.setItem(slot, serialized));
-        } else {
-          // A stored import may already have created its draft. Retry only within the replay window.
-          const { operation, seed, key } = pending;
-          yield* fromMobilePromise(() => reuseRequestKey(owner, operation, payloadFor(seed), key));
-        }
-        const { seed, key, operation } = pending;
+        const prepared = yield* prepareTemplateImport(
+          pending,
+          owner,
+          slot,
+          workspace,
+          templateId,
+          run,
+        );
+        if (prepared._tag === "Err") return prepared;
+
+        const { seed, key, operation } = prepared.value;
         const result = yield* fromMobilePromise(() =>
           run((api) =>
             api.templates.use({
@@ -202,7 +224,7 @@ export const importTemplate = Effect.fn("TemplateImport.import")(
         const snapshotSlot = yield* draftSlot(owner, id);
         const snapshot = yield* encodeStored({ seed, revision, templateId });
         yield* fromMobilePromise(() => AsyncStorage.setItem(snapshotSlot, snapshot));
-        const completed = yield* encodePending({ ...pending, document: { id, revision } });
+        const completed = yield* encodePending({ ...prepared.value, document: { id, revision } });
         yield* fromMobilePromise(() => AsyncStorage.setItem(slot, completed));
         yield* Effect.ignore(fromMobilePromise(() => completeRequestKey(owner, operation, key)));
         return ok({ value: { id, revision } });

@@ -29,6 +29,146 @@ export interface BrandingPreviewProps {
   readonly previewLocale: Locale;
 }
 
+const classicBrandingPreview = <M>(
+  h: Html.H<M>,
+  p: BrandingPreviewProps,
+  company: string,
+  ico: string,
+  dic: string,
+  reg: string,
+): Markup<M> => {
+  const loc = p.previewLocale;
+  return h.div
+    .attr("data-slot", "pdf-mini-classic")
+    .class(
+      "flex flex-col gap-3 rounded-panel border border-outline-variant bg-surface-container-lowest p-4 text-[0.75rem] leading-[1.35] text-on-surface",
+    )
+    .attr("data-template", "classic")
+    .style({ "--kb-preview-accent": p.accentColor })
+    .children([
+      h.div
+        .class(
+          "flex items-center justify-between border-b-2 border-[var(--kb-preview-accent,var(--md-sys-color-primary))] pb-2",
+        )
+        .children([
+          h.div
+            .class("flex items-center gap-2")
+            .children([
+              ...(p.hasLogo
+                ? [
+                    h.span
+                      .class(
+                        "inline-flex items-center justify-center border border-[var(--kb-preview-accent,var(--md-sys-color-primary))] px-1.5 py-0.5 text-[0.625rem] font-bold tracking-[0.06em] text-[var(--kb-preview-accent,var(--md-sys-color-primary))]",
+                      )
+                      .children([sCopy(loc, "preview.logo")]),
+                  ]
+                : []),
+              h.strong.children([sCopy(loc, "preview.invoiceLabel")]),
+            ]),
+          h.span.class(cn(ui.mono, "font-semibold")).children(["2026-0042"]),
+        ]),
+      h.div
+        .class("grid grid-cols-2 gap-2")
+        .children([
+          h.div
+            .class("flex flex-col gap-0.5 border border-outline-variant p-2")
+            .children([
+              h.span
+                .class("text-[0.625rem] uppercase tracking-[0.05em] text-on-surface-variant")
+                .children([sCopy(loc, "preview.supplier")]),
+              h.strong.children([company]),
+              h.span.class(ui.mono).children([`IČO ${ico} · DIČ ${dic}`]),
+              h.span.class("text-[0.6875rem] text-on-surface-variant").children([reg]),
+            ]),
+          h.div
+            .class("flex flex-col gap-0.5 border border-outline-variant p-2")
+            .children([
+              h.span
+                .class("text-[0.625rem] uppercase tracking-[0.05em] text-on-surface-variant")
+                .children([sCopy(loc, "preview.customer")]),
+              h.strong.children(["Alza.cz a.s."]),
+              h.span.class(ui.mono).children(["IČO 27082440"]),
+              h.span
+                .class("text-[0.6875rem] text-on-surface-variant")
+                .children(["Jankovcova 1522/53, Praha 7"]),
+            ]),
+        ]),
+      h.table
+        .class(
+          "w-full border-collapse text-[0.75rem] [&_td]:border [&_td]:border-outline-variant [&_td]:px-1.5 [&_td]:py-[5px] [&_th]:border [&_th]:border-outline-variant [&_th]:bg-surface-container-low [&_th]:px-1.5 [&_th]:py-[5px] [&_th]:font-semibold",
+        )
+        .children([
+          h.thead.children([
+            h.tr.children([
+              h.th.class("text-left").children([sCopy(loc, "preview.item")]),
+              h.th.class("text-right").children([sCopy(loc, "preview.qty")]),
+              h.th.class("text-right").children([sCopy(loc, "preview.vat")]),
+              h.th.class("text-right").children([sCopy(loc, "preview.total")]),
+            ]),
+          ]),
+          h.tbody.children([
+            h.tr.children([
+              h.td.class("text-left").children([sCopy(loc, "preview.sampleItem1")]),
+              h.td.class(cn("text-right", ui.num)).children(["1"]),
+              h.td.class(cn("text-right", ui.num)).children(["21 %"]),
+              h.td.class(cn("text-right", ui.num)).children(["36 300 Kč"]),
+            ]),
+            h.tr.children([
+              h.td.class("text-left").children([sCopy(loc, "preview.sampleItem2")]),
+              h.td.class(cn("text-right", ui.num)).children(["4 h"]),
+              h.td.class(cn("text-right", ui.num)).children(["21 %"]),
+              h.td.class(cn("text-right", ui.num)).children(["12 100 Kč"]),
+            ]),
+          ]),
+        ]),
+      h.div
+        .class("flex items-end justify-between gap-3 border-t border-outline-variant pt-2")
+        .children([
+          h.div
+            .class("flex items-center gap-2")
+            .children([
+              h.span
+                .class(
+                  "inline-flex h-9 w-9 items-center justify-center border border-outline font-mono text-[0.625rem] font-bold",
+                )
+                .children(["QR"]),
+              h.div.children([
+                h.div
+                  .class("text-[0.625rem] uppercase tracking-[0.05em] text-on-surface-variant")
+                  .children([sCopy(loc, "preview.qr")]),
+                h.div.class(ui.mono).children([`${sCopy(loc, "preview.vs")}: 20260042`]),
+              ]),
+            ]),
+          h.div
+            .class("flex flex-col items-end gap-[3px]")
+            .children([
+              h.span
+                .class("text-[0.625rem] uppercase tracking-[0.05em] text-on-surface-variant")
+                .children([sCopy(loc, "preview.totalDue")]),
+              h.strong.class(ui.num).children(["48 400,00 Kč"]),
+              ...(p.hasStamp
+                ? [
+                    h.span
+                      .class(
+                        "mt-1 border border-dashed border-[var(--kb-preview-accent,var(--md-sys-color-primary))] px-2 py-0.5 text-[0.625rem] uppercase text-[var(--kb-preview-accent,var(--md-sys-color-primary))]",
+                      )
+                      .children([sCopy(loc, "preview.stamp")]),
+                  ]
+                : []),
+            ]),
+        ]),
+      ...(Str.trim(p.footerText) !== ""
+        ? [
+            h.div
+              .class(
+                "border-t border-outline-variant pt-1.5 text-[0.6875rem] text-on-surface-variant",
+              )
+              .children([Str.trim(p.footerText)]),
+          ]
+        : []),
+    ]);
+};
+
 /**
  * Renders a distinct miniature invoice preview for either `classic` (Classic Czech ledger grid)
  * or `modern_minimal` (Modern Minimal airy layout with accent stripe).
@@ -44,137 +184,7 @@ export const brandingMiniPreview: {
   const reg = Str.trim(p.registerEntry) || "C 123456, Městský soud v Praze";
   const isClassic = p.template === "classic";
 
-  if (isClassic) {
-    return h.div
-      .attr("data-slot", "pdf-mini-classic")
-      .class(
-        "flex flex-col gap-3 rounded-panel border border-outline-variant bg-surface-container-lowest p-4 text-[0.75rem] leading-[1.35] text-on-surface",
-      )
-      .attr("data-template", "classic")
-      .style({ "--kb-preview-accent": p.accentColor })
-      .children([
-        h.div
-          .class(
-            "flex items-center justify-between border-b-2 border-[var(--kb-preview-accent,var(--md-sys-color-primary))] pb-2",
-          )
-          .children([
-            h.div
-              .class("flex items-center gap-2")
-              .children([
-                ...(p.hasLogo
-                  ? [
-                      h.span
-                        .class(
-                          "inline-flex items-center justify-center border border-[var(--kb-preview-accent,var(--md-sys-color-primary))] px-1.5 py-0.5 text-[0.625rem] font-bold tracking-[0.06em] text-[var(--kb-preview-accent,var(--md-sys-color-primary))]",
-                        )
-                        .children([sCopy(loc, "preview.logo")]),
-                    ]
-                  : []),
-                h.strong.children([sCopy(loc, "preview.invoiceLabel")]),
-              ]),
-            h.span.class(cn(ui.mono, "font-semibold")).children(["2026-0042"]),
-          ]),
-        h.div
-          .class("grid grid-cols-2 gap-2")
-          .children([
-            h.div
-              .class("flex flex-col gap-0.5 border border-outline-variant p-2")
-              .children([
-                h.span
-                  .class("text-[0.625rem] uppercase tracking-[0.05em] text-on-surface-variant")
-                  .children([sCopy(loc, "preview.supplier")]),
-                h.strong.children([company]),
-                h.span.class(ui.mono).children([`IČO ${ico} · DIČ ${dic}`]),
-                h.span.class("text-[0.6875rem] text-on-surface-variant").children([reg]),
-              ]),
-            h.div
-              .class("flex flex-col gap-0.5 border border-outline-variant p-2")
-              .children([
-                h.span
-                  .class("text-[0.625rem] uppercase tracking-[0.05em] text-on-surface-variant")
-                  .children([sCopy(loc, "preview.customer")]),
-                h.strong.children(["Alza.cz a.s."]),
-                h.span.class(ui.mono).children(["IČO 27082440"]),
-                h.span
-                  .class("text-[0.6875rem] text-on-surface-variant")
-                  .children(["Jankovcova 1522/53, Praha 7"]),
-              ]),
-          ]),
-        h.table
-          .class(
-            "w-full border-collapse text-[0.75rem] [&_td]:border [&_td]:border-outline-variant [&_td]:px-1.5 [&_td]:py-[5px] [&_th]:border [&_th]:border-outline-variant [&_th]:bg-surface-container-low [&_th]:px-1.5 [&_th]:py-[5px] [&_th]:font-semibold",
-          )
-          .children([
-            h.thead.children([
-              h.tr.children([
-                h.th.class("text-left").children([sCopy(loc, "preview.item")]),
-                h.th.class("text-right").children([sCopy(loc, "preview.qty")]),
-                h.th.class("text-right").children([sCopy(loc, "preview.vat")]),
-                h.th.class("text-right").children([sCopy(loc, "preview.total")]),
-              ]),
-            ]),
-            h.tbody.children([
-              h.tr.children([
-                h.td.class("text-left").children([sCopy(loc, "preview.sampleItem1")]),
-                h.td.class(cn("text-right", ui.num)).children(["1"]),
-                h.td.class(cn("text-right", ui.num)).children(["21 %"]),
-                h.td.class(cn("text-right", ui.num)).children(["36 300 Kč"]),
-              ]),
-              h.tr.children([
-                h.td.class("text-left").children([sCopy(loc, "preview.sampleItem2")]),
-                h.td.class(cn("text-right", ui.num)).children(["4 h"]),
-                h.td.class(cn("text-right", ui.num)).children(["21 %"]),
-                h.td.class(cn("text-right", ui.num)).children(["12 100 Kč"]),
-              ]),
-            ]),
-          ]),
-        h.div
-          .class("flex items-end justify-between gap-3 border-t border-outline-variant pt-2")
-          .children([
-            h.div
-              .class("flex items-center gap-2")
-              .children([
-                h.span
-                  .class(
-                    "inline-flex h-9 w-9 items-center justify-center border border-outline font-mono text-[0.625rem] font-bold",
-                  )
-                  .children(["QR"]),
-                h.div.children([
-                  h.div
-                    .class("text-[0.625rem] uppercase tracking-[0.05em] text-on-surface-variant")
-                    .children([sCopy(loc, "preview.qr")]),
-                  h.div.class(ui.mono).children([`${sCopy(loc, "preview.vs")}: 20260042`]),
-                ]),
-              ]),
-            h.div
-              .class("flex flex-col items-end gap-[3px]")
-              .children([
-                h.span
-                  .class("text-[0.625rem] uppercase tracking-[0.05em] text-on-surface-variant")
-                  .children([sCopy(loc, "preview.totalDue")]),
-                h.strong.class(ui.num).children(["48 400,00 Kč"]),
-                ...(p.hasStamp
-                  ? [
-                      h.span
-                        .class(
-                          "mt-1 border border-dashed border-[var(--kb-preview-accent,var(--md-sys-color-primary))] px-2 py-0.5 text-[0.625rem] uppercase text-[var(--kb-preview-accent,var(--md-sys-color-primary))]",
-                        )
-                        .children([sCopy(loc, "preview.stamp")]),
-                    ]
-                  : []),
-              ]),
-          ]),
-        ...(Str.trim(p.footerText) !== ""
-          ? [
-              h.div
-                .class(
-                  "border-t border-outline-variant pt-1.5 text-[0.6875rem] text-on-surface-variant",
-                )
-                .children([Str.trim(p.footerText)]),
-            ]
-          : []),
-      ]);
-  }
+  if (isClassic) return classicBrandingPreview(h, p, company, ico, dic, reg);
 
   return h.div
     .attr("data-slot", "pdf-mini-modern")

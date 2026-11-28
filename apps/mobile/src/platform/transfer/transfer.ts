@@ -44,75 +44,79 @@ const header = (headers: Record<string, string>, name: string): string | null =>
   return key === undefined ? null : (headers[key] ?? null);
 };
 
-export const makeTransfer = (target: TransferTarget): Transfer => {
-  const upload = Effect.fn("NativeTransfer.upload")(function* (req: UploadRequest) {
-    const task = yield* tryPlatform(() =>
-      createUploadTask(
-        apiUrl(target.origin, req.path),
-        req.file.ref,
-        {
-          httpMethod: "POST",
-          uploadType: FileSystemUploadType.MULTIPART,
-          fieldName: "file",
-          mimeType: req.file.contentType,
-          headers: {
-            accept: "application/json",
-            ...authHeaders(target.credentials),
-            ...req.headers,
-          },
+const upload = Effect.fn("NativeTransfer.upload")(function* (
+  target: TransferTarget,
+  req: UploadRequest,
+) {
+  const task = yield* tryPlatform(() =>
+    createUploadTask(
+      apiUrl(target.origin, req.path),
+      req.file.ref,
+      {
+        httpMethod: "POST",
+        uploadType: FileSystemUploadType.MULTIPART,
+        fieldName: "file",
+        mimeType: req.file.contentType,
+        headers: {
+          accept: "application/json",
+          ...authHeaders(target.credentials),
+          ...req.headers,
         },
-        (progress) => {
-          if (progress.totalBytesExpectedToSend > 0)
-            req.onProgress?.(progress.totalBytesSent / progress.totalBytesExpectedToSend);
-        },
-      ),
+      },
+      (progress) => {
+        if (progress.totalBytesExpectedToSend > 0)
+          req.onProgress?.(progress.totalBytesSent / progress.totalBytesExpectedToSend);
+      },
+    ),
+  );
+  const response = yield* fromMobilePromise(() => task.uploadAsync());
+  if (response === undefined || response === null) return failed(UiError.cancelled);
+  const body = parseJson(response.body);
+  if (isSuccess(response.status)) return done(body);
+  return failed(
+    errorFromResponse({
+      status: response.status,
+      body,
+      requestId: header(response.headers, "x-request-id"),
+    }),
+  );
+});
+
+const download = Effect.fn("NativeTransfer.download")(function* (
+  target: TransferTarget,
+  req: DownloadRequest,
+) {
+  const now = yield* Clock.currentTimeMillis;
+  const uri = `${cacheDirectory ?? ""}${now}-${safeFileName(req.filename)}`;
+  const response = yield* fromMobilePromise(() =>
+    downloadAsync(apiUrl(target.origin, req.path, req.query), uri, {
+      headers: authHeaders(target.credentials),
+    }),
+  );
+  if (!isSuccess(response.status)) {
+    const text = yield* fromMobilePromise(() => readAsStringAsync(response.uri)).pipe(
+      Effect.orElseSucceed(() => ""),
     );
-    const response = yield* fromMobilePromise(() => task.uploadAsync());
-    if (response === undefined || response === null) return failed(UiError.cancelled);
-    const body = parseJson(response.body);
-    if (isSuccess(response.status)) return done(body);
+    yield* Effect.ignore(fromMobilePromise(() => deleteAsync(response.uri, { idempotent: true })));
     return failed(
       errorFromResponse({
         status: response.status,
-        body,
+        body: parseJson(text),
         requestId: header(response.headers, "x-request-id"),
       }),
     );
+  }
+  const info = yield* fromMobilePromise(() => getInfoAsync(response.uri));
+  return done({
+    ref: response.uri,
+    name: req.filename,
+    contentType:
+      header(response.headers, "content-type") ?? req.contentType ?? "application/octet-stream",
+    size: info.exists ? info.size : 0,
   });
+});
 
-  const download = Effect.fn("NativeTransfer.download")(function* (req: DownloadRequest) {
-    const now = yield* Clock.currentTimeMillis;
-    const uri = `${cacheDirectory ?? ""}${now}-${safeFileName(req.filename)}`;
-    const response = yield* fromMobilePromise(() =>
-      downloadAsync(apiUrl(target.origin, req.path, req.query), uri, {
-        headers: authHeaders(target.credentials),
-      }),
-    );
-    if (!isSuccess(response.status)) {
-      const text = yield* fromMobilePromise(() => readAsStringAsync(response.uri)).pipe(
-        Effect.orElseSucceed(() => ""),
-      );
-      yield* Effect.ignore(
-        fromMobilePromise(() => deleteAsync(response.uri, { idempotent: true })),
-      );
-      return failed(
-        errorFromResponse({
-          status: response.status,
-          body: parseJson(text),
-          requestId: header(response.headers, "x-request-id"),
-        }),
-      );
-    }
-    const info = yield* fromMobilePromise(() => getInfoAsync(response.uri));
-    return done({
-      ref: response.uri,
-      name: req.filename,
-      contentType:
-        header(response.headers, "content-type") ?? req.contentType ?? "application/octet-stream",
-      size: info.exists ? info.size : 0,
-    });
-  });
-
+export const makeTransfer = (target: TransferTarget): Transfer => {
   const share = (file: SavedFile) =>
     runMobileEffect(
       fromMobilePromise(() =>
@@ -124,9 +128,13 @@ export const makeTransfer = (target: TransferTarget): Transfer => {
     );
   return {
     upload: (req) =>
-      runMobileEffect(upload(req).pipe(Effect.orElseSucceed(() => failed(UiError.offline)))),
+      runMobileEffect(
+        upload(target, req).pipe(Effect.orElseSucceed(() => failed(UiError.offline))),
+      ),
     download: (req) =>
-      runMobileEffect(download(req).pipe(Effect.orElseSucceed(() => failed(UiError.offline)))),
+      runMobileEffect(
+        download(target, req).pipe(Effect.orElseSucceed(() => failed(UiError.offline))),
+      ),
     open: share,
     share,
   };

@@ -214,13 +214,16 @@ describe("headless Android background capture drain", () => {
           recordedWorkspaces.push(wsId);
           return expenseId;
         }),
-      createTransfer: () => ({
-        upload: (req) =>
-          Effect.sync(() => {
-            uploadedPaths.push(req.path);
-            return done({});
-          }).pipe(Effect.runPromise),
-      }),
+      createTransfer() {
+        expect(this.origin).toBe("https://kvitbit.cz");
+        return {
+          upload: (req) =>
+            Effect.sync(() => {
+              uploadedPaths.push(req.path);
+              return done({});
+            }).pipe(Effect.runPromise),
+        };
+      },
       queue,
     });
 

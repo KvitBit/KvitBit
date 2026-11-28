@@ -69,6 +69,48 @@ const readDefaultAndroidDynamicColorEnv = (): AndroidDynamicColorEnv => {
   };
 };
 
+const paletteRoles = (
+  primary: Hex,
+  secondary: Hex | null,
+  tertiary: Hex | null,
+  surface: Hex | null,
+) => {
+  const roles: Partial<Record<"primary" | "secondary" | "tertiary" | "surface", Hex>> = {
+    primary,
+  };
+  if (secondary !== null) roles.secondary = secondary;
+  if (tertiary !== null) roles.tertiary = tertiary;
+  if (surface !== null) roles.surface = surface;
+  return roles;
+};
+
+const interpretDynamicPalette = (
+  palette: AndroidDynamicPalette | null,
+): DynamicColorInput | null => {
+  const read = (key: keyof AndroidDynamicPalette): Hex | null => {
+    const value = palette?.[key];
+    return Predicate.isNumber(value) ? argbToHex(value) : null;
+  };
+
+  const lightPrimary = read("system_accent1_600");
+  const darkPrimary = read("system_accent1_200");
+  const lightSurface = read("system_neutral1_10");
+  const darkSurface = read("system_neutral1_900");
+  const lightSecondary = read("system_accent2_600");
+  const darkSecondary = read("system_accent2_200");
+  const lightTertiary = read("system_accent3_600");
+  const darkTertiary = read("system_accent3_200");
+
+  if (lightPrimary !== null && darkPrimary !== null) {
+    const light = paletteRoles(lightPrimary, lightSecondary, lightTertiary, lightSurface);
+    const dark = paletteRoles(darkPrimary, darkSecondary, darkTertiary, darkSurface);
+    return { _tag: "Roles" as const, light, dark };
+  }
+
+  const seed = read("system_accent1_500");
+  return seed === null ? null : { _tag: "Seed" as const, seed };
+};
+
 /**
  * Reads the Android 12+ Material You Monet palette. Prefers mapping the key system tonal roles
  * (`system_accent1_*`, `system_neutral1_*`) so `dynamicRoles` keeps the OS palette; falls back to
@@ -89,36 +131,7 @@ export const makeAndroidDynamicColorReader = (
         ? null
         : yield* fromMobilePromise(getPalette).pipe(Effect.orElseSucceed(() => null));
 
-    const read = (key: keyof AndroidDynamicPalette): Hex | null => {
-      const value = palette?.[key];
-      return Predicate.isNumber(value) ? argbToHex(value) : null;
-    };
-
-    const lightPrimary = read("system_accent1_600");
-    const darkPrimary = read("system_accent1_200");
-    const lightSurface = read("system_neutral1_10");
-    const darkSurface = read("system_neutral1_900");
-    const lightSecondary = read("system_accent2_600");
-    const darkSecondary = read("system_accent2_200");
-    const lightTertiary = read("system_accent3_600");
-    const darkTertiary = read("system_accent3_200");
-
-    if (lightPrimary !== null && darkPrimary !== null) {
-      const light: Partial<Record<"primary" | "secondary" | "tertiary" | "surface", Hex>> = {
-        primary: lightPrimary,
-      };
-      if (lightSecondary !== null) light.secondary = lightSecondary;
-      if (lightTertiary !== null) light.tertiary = lightTertiary;
-      if (lightSurface !== null) light.surface = lightSurface;
-      const dark: typeof light = { primary: darkPrimary };
-      if (darkSecondary !== null) dark.secondary = darkSecondary;
-      if (darkTertiary !== null) dark.tertiary = darkTertiary;
-      if (darkSurface !== null) dark.surface = darkSurface;
-      return { _tag: "Roles" as const, light, dark };
-    }
-
-    const seed = read("system_accent1_500");
-    return seed === null ? null : { _tag: "Seed" as const, seed };
+    return interpretDynamicPalette(palette);
   });
   return (): Promise<DynamicColorInput | null> => runMobileEffect(readColor());
 };
