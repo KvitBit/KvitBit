@@ -12,7 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import type { StoreUnavailable, UniqueViolation } from "../../store/CoreStore";
-import { MemoryTables } from "../../store/tables";
+import { type Collection, MemoryTables } from "../../store/tables";
 import type { ShareLink, ShareLinkId, ShareViewEventRow } from "./record";
 import {
   SHARE_ONE_ACTIVE_PER_DOCUMENT,
@@ -89,6 +89,42 @@ const withoutRevision = <A extends { readonly revision: number }>({
   ...rest
 }: A): Omit<A, "revision"> => rest;
 
+const makeLockByTokenHash = (links: Collection<ShareLink & { readonly revision: number }>) =>
+  Effect.fn("shareLinks.lockHash")((tokenHash: string) =>
+    Effect.flatMap(links.findUnique(SHARE_TOKEN_HASH_UNIQUE, [tokenHash]), (found) =>
+      Option.isNone(found)
+        ? Effect.succeedNone
+        : links.lock(found.value.workspaceId, found.value.id).pipe(
+            Effect.map((row) => Option.some(withoutRevision(row))),
+            Effect.catchTag("NotFound", () => Effect.succeed(Option.none<ShareLink>())),
+          ),
+    ),
+  );
+
+const makeEvents = (
+  links: Collection<ShareLink & { readonly revision: number }>,
+  views: Collection<ShareViewEventRow & { readonly revision: number }>,
+): Context.Service.Shape<typeof ShareLinksRepo>["events"] =>
+  Effect.fn("ShareLinksRepo.events")(function* (workspaceId, documentId, page) {
+    const ofDocument = yield* links.list(workspaceId, { where: { documentId } });
+    if (ofDocument.length === 0) return { rows: [], more: false };
+    const query = {
+      whereIn: { shareLinkId: EffectArray.map(ofDocument, (link) => link.id) },
+      orderBy: ["at"],
+      direction: "desc",
+      limit: page.limit + 1,
+    } as const;
+    const rows = yield* views.list(
+      workspaceId,
+      page.after === undefined ? query : { ...query, after: page.after },
+    );
+
+    return {
+      rows: EffectArray.map(rows.slice(0, page.limit), withoutRevision),
+      more: rows.length > page.limit,
+    };
+  });
+
 /** In-memory `ShareLinksRepo` on `MemoryTables` (tests). */
 export const ShareLinksRepoMemory: Layer.Layer<ShareLinksRepo, never, MemoryTables> = Layer.effect(
   ShareLinksRepo,
@@ -118,16 +154,7 @@ export const ShareLinksRepoMemory: Layer.Layer<ShareLinksRepo, never, MemoryTabl
           Option.map(withoutRevision),
         ),
       ),
-      lockByTokenHash: Effect.fn("shareLinks.lockHash")((tokenHash) =>
-        Effect.flatMap(links.findUnique(SHARE_TOKEN_HASH_UNIQUE, [tokenHash]), (found) =>
-          Option.isNone(found)
-            ? Effect.succeedNone
-            : links.lock(found.value.workspaceId, found.value.id).pipe(
-                Effect.map((row) => Option.some(withoutRevision(row))),
-                Effect.catchTag("NotFound", () => Effect.succeed(Option.none<ShareLink>())),
-              ),
-        ),
-      ),
+      lockByTokenHash: makeLockByTokenHash(links),
       insert: Effect.fn("ShareLinksRepo.insert")((link) =>
         Effect.asVoid(links.insert({ ...link, revision: 1 })),
       ),
@@ -165,25 +192,7 @@ export const ShareLinksRepoMemory: Layer.Layer<ShareLinksRepo, never, MemoryTabl
             (rows) => rows.length > 0,
           ),
       ),
-      events: Effect.fn("ShareLinksRepo.events")(function* (workspaceId, documentId, page) {
-        const ofDocument = yield* links.list(workspaceId, { where: { documentId } });
-        if (ofDocument.length === 0) return { rows: [], more: false };
-        const query = {
-          whereIn: { shareLinkId: EffectArray.map(ofDocument, (link) => link.id) },
-          orderBy: ["at"],
-          direction: "desc",
-          limit: page.limit + 1,
-        } as const;
-        const rows = yield* views.list(
-          workspaceId,
-          page.after === undefined ? query : { ...query, after: page.after },
-        );
-
-        return {
-          rows: EffectArray.map(rows.slice(0, page.limit), withoutRevision),
-          more: rows.length > page.limit,
-        };
-      }),
+      events: makeEvents(links, views),
 
       // DocumentView.share ---------------------------------------------------------------------
       viewStats: Effect.fn("ShareLinksRepo.viewStats")((workspaceId, link) =>

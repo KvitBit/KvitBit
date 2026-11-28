@@ -11,6 +11,7 @@ import {
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Cause from "effect/Cause";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -639,38 +640,44 @@ describe("in-memory CoreStore: council regressions", () => {
   test("a transaction that ends with a savepoint still open dies and rolls back", async () => {
     const exit = await run(({ store, notes }) =>
       Effect.gen(function* () {
-        const release = yield* Ref.make(false);
-        const opened = yield* Ref.make(false);
+        const release = yield* Deferred.make<void>();
+        const opened = yield* Deferred.make<void>();
+        const childExited = yield* Deferred.make<boolean>();
         const outer = yield* Effect.exit(
           store.transaction(
             Effect.gen(function* () {
               yield* notes.insert(note("outer"));
-              const child = yield* Effect.forkDetach(
-                store.transaction(
-                  Effect.gen(function* () {
-                    yield* Ref.set(opened, true);
-                    while (!(yield* Ref.get(release))) yield* Effect.yieldNow;
-                    return yield* notes.insert(note("late"));
-                  }),
-                ),
+              yield* Effect.forkDetach(
+                store
+                  .transaction(
+                    Effect.gen(function* () {
+                      yield* Deferred.succeed(opened, undefined);
+                      yield* Deferred.await(release);
+                      return yield* notes.insert(note("late"));
+                    }),
+                  )
+                  .pipe(
+                    Effect.exit,
+                    Effect.flatMap((result) => Deferred.succeed(childExited, isDefect(result))),
+                  ),
               );
-              while (!(yield* Ref.get(opened))) yield* Effect.yieldNow;
-              return child;
+              yield* Deferred.await(opened);
             }),
           ),
         );
-        yield* Ref.set(release, true);
-        yield* Effect.yieldNow;
-        // A later transaction is unaffected by the dead savepoint finishing.
+        // Commit a row before releasing the child so a stale rollback would erase it.
         yield* store.transaction(notes.insert(note("next")));
+        yield* Deferred.succeed(release, undefined);
+        const child = yield* Deferred.await(childExited);
         const rows = yield* notes.list(WORKSPACE_A);
         return {
           outer: isDefect(outer),
+          child,
           ids: EffectArray.map(rows, (n) => n.id),
         };
       }),
     );
-    expect(exit).toEqual(Exit.succeed({ outer: true, ids: ["next"] }));
+    expect(exit).toEqual(Exit.succeed({ outer: true, child: true, ids: ["next"] }));
   });
 
   test("concurrent child fibers updating one row: the stale writer gets revision_changed", async () => {

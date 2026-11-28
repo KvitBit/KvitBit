@@ -72,18 +72,7 @@ export const formatDecimal: {
 } = Fn.dual(
   (args) => BigDecimal.isBigDecimal(args[0]),
   (value: BigDecimal.BigDecimal, decimal: "." | ",", scale?: number): string => {
-    let digits: bigint;
-    let places: number;
-    if (scale === undefined) {
-      const n = BigDecimal.normalize(value);
-      digits = n.value;
-      places = Math.max(0, n.scale);
-      if (n.scale < 0) digits = n.value * 10n ** BigInt(-n.scale);
-    } else {
-      const r = roundAt(value, scale);
-      places = scale;
-      digits = r.scale <= scale ? r.value * 10n ** BigInt(scale - r.scale) : r.value;
-    }
+    const { digits, places } = decimalDigits(value, scale);
     const negative = digits < 0n;
     const abs = EffectString.padStart(places + 1, "0")((negative ? -digits : digits).toString());
     const whole = EffectString.slice(0, abs.length - places)(abs);
@@ -92,6 +81,25 @@ export const formatDecimal: {
     return negative ? `-${body}` : body;
   },
 );
+
+const decimalDigits = (value: BigDecimal.BigDecimal, scale: number | undefined) => {
+  if (scale === undefined) {
+    const normalized = BigDecimal.normalize(value);
+    return {
+      digits:
+        normalized.scale < 0
+          ? normalized.value * 10n ** BigInt(-normalized.scale)
+          : normalized.value,
+      places: Math.max(0, normalized.scale),
+    };
+  }
+  const rounded = roundAt(value, scale);
+  return {
+    digits:
+      rounded.scale <= scale ? rounded.value * 10n ** BigInt(scale - rounded.scale) : rounded.value,
+    places: scale,
+  };
+};
 
 const FORMULA_START = /^[=+\-@\t\r]/;
 

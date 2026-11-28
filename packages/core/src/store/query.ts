@@ -70,6 +70,29 @@ export const matches: {
   return true;
 });
 
+const compareTuples = (
+  a: ReadonlyArray<Scalar | undefined>,
+  b: ReadonlyArray<Scalar | undefined>,
+  sign: number,
+): number => {
+  for (let i = 0; i < a.length; i++) {
+    const comparison = compareScalar(a[i], b[i]);
+    if (comparison !== 0) return comparison * sign;
+  }
+  return 0;
+};
+
+const pageRows = <A extends Row>(
+  rows: ReadonlyArray<A>,
+  query: Query<A>,
+  compareCursor: (row: A, cursor: ReadonlyArray<Scalar>) => number,
+): ReadonlyArray<A> => {
+  const after = query.after;
+  const page =
+    after === undefined ? rows : EffectArray.filter(rows, (row) => compareCursor(row, after) > 0);
+  return query.limit === undefined ? page : page.slice(0, query.limit);
+};
+
 export const runQuery: {
   <A extends Row>(rows: Iterable<A>, query?: Query<A>): ReadonlyArray<A>;
   <A extends Row>(query?: Query<A>): (rows: Iterable<A>) => ReadonlyArray<A>;
@@ -79,21 +102,8 @@ export const runQuery: {
     const keys: ReadonlyArray<string> = [...(query.orderBy ?? []), "id"];
     const sign = query.direction === "desc" ? -1 : 1;
     const tuple = (row: A) => EffectArray.map(keys, (k) => field(row, k));
-    const compareTuples = (
-      a: ReadonlyArray<Scalar | undefined>,
-      b: ReadonlyArray<Scalar | undefined>,
-    ) => {
-      for (let i = 0; i < keys.length; i++) {
-        const c = compareScalar(a[i], b[i]);
-        if (c !== 0) return c * sign;
-      }
-      return 0;
-    };
-    let result = EffectArray.filter([...rows], (row) => matches(row, query));
-    result.sort((a, b) => compareTuples(tuple(a), tuple(b)));
-    const after = query.after;
-    if (after !== undefined)
-      result = EffectArray.filter(result, (row) => compareTuples(tuple(row), after) > 0);
-    return query.limit === undefined ? result : result.slice(0, query.limit);
+    const result = EffectArray.filter([...rows], (row) => matches(row, query));
+    result.sort((a, b) => compareTuples(tuple(a), tuple(b), sign));
+    return pageRows(result, query, (row, cursor) => compareTuples(tuple(row), cursor, sign));
   },
 );

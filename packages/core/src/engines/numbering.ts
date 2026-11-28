@@ -84,10 +84,7 @@ const renderedLength = (tokens: ReadonlyArray<PatternToken>): number =>
             : 2),
   );
 
-export const parsePattern = (pattern: string): Result.Result<NumberPattern, Invalid> => {
-  if (pattern.length === 0) return Result.fail(patternInvalid("empty"));
-  if (hasControl(pattern)) return Result.fail(patternInvalid("control_character"));
-  if (EffectString.trim(pattern) !== pattern) return Result.fail(patternInvalid("whitespace_edge"));
+const tokenizePattern = (pattern: string): Result.Result<ReadonlyArray<PatternToken>, Invalid> => {
   const tokens: Array<PatternToken> = [];
   let literal = "";
   const flush = () => {
@@ -115,6 +112,12 @@ export const parsePattern = (pattern: string): Result.Result<NumberPattern, Inva
     }
   }
   flush();
+  return Result.succeed(tokens);
+};
+
+const validateTokens = (
+  tokens: ReadonlyArray<PatternToken>,
+): Result.Result<NumberPattern, Invalid> => {
   const counters = EffectArray.filter(tokens, (t) => t._tag === "Counter").length;
   if (counters === 0) return Result.fail(patternInvalid("counter_missing"));
   if (counters > 1) return Result.fail(patternInvalid("counter_repeated"));
@@ -123,6 +126,13 @@ export const parsePattern = (pattern: string): Result.Result<NumberPattern, Inva
   if (hasMonth && !hasYear) return Result.fail(patternInvalid("month_without_year"));
   if (renderedLength(tokens) > MAX_NUMBER_LENGTH) return Result.fail(patternInvalid("too_long"));
   return Result.succeed({ tokens, reset: hasMonth ? "monthly" : hasYear ? "yearly" : "never" });
+};
+
+export const parsePattern = (pattern: string): Result.Result<NumberPattern, Invalid> => {
+  if (pattern.length === 0) return Result.fail(patternInvalid("empty"));
+  if (hasControl(pattern)) return Result.fail(patternInvalid("control_character"));
+  if (EffectString.trim(pattern) !== pattern) return Result.fail(patternInvalid("whitespace_edge"));
+  return Result.flatMap(tokenizePattern(pattern), validateTokens);
 };
 
 /** Counter partition for a date: "2026" (yearly), "2026-11" (monthly) or "all" (never). */

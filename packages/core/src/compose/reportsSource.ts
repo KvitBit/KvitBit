@@ -22,6 +22,7 @@
 import type { DocumentId, DocumentKind, ExpenseId, WorkspaceId } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
+import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -32,7 +33,7 @@ import { reportFigures } from "../modules/documents/reports";
 import type { ExpenseRecord } from "../modules/expenses/records";
 import { ExpenseRecords } from "../modules/expenses/records";
 import { ExpensesRepo } from "../modules/expenses/repo";
-import { reportPayment } from "../modules/payments/record";
+import { type PaymentRecord, reportPayment } from "../modules/payments/record";
 import { PaymentsRepo } from "../modules/payments/repo";
 import type {
   ReportDocument,
@@ -143,6 +144,85 @@ const toReportExpense = (workspaceId: WorkspaceId, e: ExpenseRecord): ReportExpe
 });
 
 /** `ReportsSource` on the documents, payments, expenses and workspaces repositories. */
+const expenseFxById = Effect.fnUntraced(function* (
+  expenses: Context.Service.Shape<typeof ExpensesRepo>,
+  workspaceId: WorkspaceId,
+  ids: ReadonlyArray<ExpenseId>,
+) {
+  const byId = new Map<ExpenseId, StoredFx | null>();
+  for (const id of ids) {
+    const expense = yield* expenses
+      .get(workspaceId, id)
+      .pipe(Effect.catchTag("NotFound", Effect.die));
+    byId.set(id, storedFx(expense.figures?.fx ?? null));
+  }
+  return byId;
+});
+
+const paymentWithFx = (
+  workspaceId: WorkspaceId,
+  row: PaymentRecord,
+  documents: ReadonlyMap<DocumentId, StoredFx | null>,
+  expenses: ReadonlyMap<ExpenseId, StoredFx | null>,
+) => {
+  const fx =
+    row.documentId !== null
+      ? documents.get(row.documentId)
+      : row.expenseId !== null
+        ? expenses.get(row.expenseId)
+        : undefined;
+  if (fx === undefined) return Effect.die(new Error(`payment ${row.id}: target not found`));
+  return Effect.succeed<ReportPayment>({ ...reportPayment(row, fx), workspaceId });
+};
+
+const makePayments = (
+  payments: Context.Service.Shape<typeof PaymentsRepo>,
+  documents: Context.Service.Shape<typeof DocumentsRepo>,
+  expenses: Context.Service.Shape<typeof ExpensesRepo>,
+): ReportsSourceShape["payments"] =>
+  Effect.fn("payments")(function* (workspaceId, range) {
+    const rows = yield* payments.paidBetween(workspaceId, range);
+    const documentIds = unique(
+      EffectArray.flatMap(rows, (p) => (p.documentId === null ? [] : [p.documentId])),
+    );
+    const expenseIds = unique(
+      EffectArray.flatMap(rows, (p) => (p.expenseId === null ? [] : [p.expenseId])),
+    );
+    const found = yield* documents.getMany(workspaceId, documentIds);
+    const documentFx = new Map(EffectArray.map(found, (d) => [d.id, storedFx(d.fx)] as const));
+    const expenseFx = yield* expenseFxById(expenses, workspaceId, expenseIds);
+    return yield* Effect.forEach(
+      rows,
+      (row) => paymentWithFx(workspaceId, row, documentFx, expenseFx),
+      { concurrency: 1 },
+    );
+  });
+
+/** The rows' Credit Notes, corrected originals and deducted documents, by id (one read). */
+const relatedOf = (
+  documentsRepo: Context.Service.Shape<typeof DocumentsRepo>,
+  workspaceId: WorkspaceId,
+  rows: ReadonlyArray<DocumentRecord>,
+) =>
+  Effect.map(
+    documentsRepo.getMany(
+      workspaceId,
+      unique([...linked(rows, "corrected_by"), ...linked(rows, "corrects"), ...deducted(rows)]),
+    ),
+    (found) => new Map(EffectArray.map(found, (d) => [d.id, d] as const)),
+  );
+
+const toReportDocuments = (
+  documentsRepo: Context.Service.Shape<typeof DocumentsRepo>,
+  workspaceId: WorkspaceId,
+  rows: ReadonlyArray<DocumentRecord>,
+) => {
+  const reportable = EffectArray.filter(rows, isReportable);
+  return Effect.flatMap(relatedOf(documentsRepo, workspaceId, reportable), (related) =>
+    Effect.forEach(reportable, (row) => toReportDocument(row, related), { concurrency: 1 }),
+  );
+};
+
 export const ReportsSourceLive: Layer.Layer<
   ReportsSource,
   never,
@@ -156,23 +236,6 @@ export const ReportsSourceLive: Layer.Layer<
     const expenseRecords = yield* ExpenseRecords;
     const workspacesRepo = yield* WorkspacesRepo;
 
-    /** The rows' Credit Notes, corrected originals and deducted documents, by id (one read). */
-    const relatedOf = (workspaceId: WorkspaceId, rows: ReadonlyArray<DocumentRecord>) =>
-      Effect.map(
-        documentsRepo.getMany(
-          workspaceId,
-          unique([...linked(rows, "corrected_by"), ...linked(rows, "corrects"), ...deducted(rows)]),
-        ),
-        (found) => new Map(EffectArray.map(found, (d) => [d.id, d] as const)),
-      );
-
-    const toReportDocuments = (workspaceId: WorkspaceId, rows: ReadonlyArray<DocumentRecord>) => {
-      const reportable = EffectArray.filter(rows, isReportable);
-      return Effect.flatMap(relatedOf(workspaceId, reportable), (related) =>
-        Effect.forEach(reportable, (row) => toReportDocument(row, related), { concurrency: 1 }),
-      );
-    };
-
     const documents: ReportsSourceShape["documents"] = (workspaceId, range) =>
       Effect.flatMap(
         documentsRepo.reportable(workspaceId, {
@@ -180,52 +243,16 @@ export const ReportsSourceLive: Layer.Layer<
           from: range.from,
           to: range.to,
         }),
-        (rows) => toReportDocuments(workspaceId, rows),
+        (rows) => toReportDocuments(documentsRepo, workspaceId, rows),
       );
 
     const openReceivables: ReportsSourceShape["openReceivables"] = (workspaceId) =>
       Effect.map(
         Effect.flatMap(documentsRepo.receivable(workspaceId), (rows) =>
-          toReportDocuments(workspaceId, rows),
+          toReportDocuments(documentsRepo, workspaceId, rows),
         ),
         (docs) => EffectArray.filter(docs, (d) => BigDecimal.isPositive(d.outstanding)),
       );
-
-    const payments: ReportsSourceShape["payments"] = Effect.fn("payments")(
-      function* (workspaceId, range) {
-        const rows = yield* paymentsRepo.paidBetween(workspaceId, range);
-        const documentIds = unique(
-          EffectArray.flatMap(rows, (p) => (p.documentId === null ? [] : [p.documentId])),
-        );
-        const expenseIds = unique(
-          EffectArray.flatMap(rows, (p) => (p.expenseId === null ? [] : [p.expenseId])),
-        );
-        const value = yield* documentsRepo.getMany(workspaceId, documentIds);
-        const docFx = new Map(EffectArray.map(value, (d) => [d.id, storedFx(d.fx)] as const));
-        const expenseFx = new Map<ExpenseId, StoredFx | null>();
-        for (const id of expenseIds) {
-          const expense = yield* expensesRepo
-            .get(workspaceId, id)
-            .pipe(Effect.catchTag("NotFound", (e) => Effect.die(e)));
-          expenseFx.set(id, storedFx(expense.figures?.fx ?? null));
-        }
-        return yield* Effect.forEach(
-          rows,
-          (row) => {
-            const fx =
-              row.documentId !== null
-                ? docFx.get(row.documentId)
-                : row.expenseId !== null
-                  ? expenseFx.get(row.expenseId)
-                  : undefined;
-            return fx === undefined
-              ? Effect.die(new Error(`payment ${row.id}: target not found`))
-              : Effect.succeed<ReportPayment>({ ...reportPayment(row, fx), workspaceId });
-          },
-          { concurrency: 1 },
-        );
-      },
-    );
 
     const expenses: ReportsSourceShape["expenses"] = (workspaceId, range) =>
       Effect.map(
@@ -251,7 +278,7 @@ export const ReportsSourceLive: Layer.Layer<
     return ReportsSource.of({
       documents,
       openReceivables,
-      payments,
+      payments: makePayments(paymentsRepo, documentsRepo, expensesRepo),
       expenses,
       incompleteExpenses: Effect.fn("ReportsSource.incompleteExpenses")((workspaceId) =>
         expenseRecords.incompleteCount(workspaceId),
