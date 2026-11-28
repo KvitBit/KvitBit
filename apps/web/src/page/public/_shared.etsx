@@ -62,7 +62,7 @@ export const fieldIssue: {
 } = Fn.dual(3, fieldIssueImpl);
 
 /** Browser clipboard copy wrapped in a never-failing Effect for Effect UI Commands. */
-const copyToClipboardImpl = <M>(value: string, onDone: (ok: boolean) => M): Effect.Effect<M> =>
+const copyToClipboardImpl = <M,>(value: string, onDone: (ok: boolean) => M): Effect.Effect<M> =>
   writeClipboard(value).pipe(Effect.map(onDone));
 
 export const copyToClipboard: {
@@ -71,7 +71,7 @@ export const copyToClipboard: {
 } = Fn.dual(2, copyToClipboardImpl);
 
 /** Browser hard redirect (used after OAuth consent decision returns an external `redirectTo`). */
-const redirectLocationImpl = <M>(url: string, onDone: () => M): Effect.Effect<M> =>
+const redirectLocationImpl = <M,>(url: string, onDone: () => M): Effect.Effect<M> =>
   Effect.sync(() => {
     globalThis.location?.assign(url);
     return onDone();

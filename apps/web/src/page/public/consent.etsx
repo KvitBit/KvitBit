@@ -31,21 +31,21 @@ import {
 } from "../../app/page";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
-import { withAttributes } from "../../ui/html";
-import { icon } from "../../ui/icons.etsx";
+
+import { Icon } from "../../ui/icons.etsx";
 import {
-  badge,
-  banner,
-  button,
-  card,
-  cardTitle,
-  linkButton,
-  segmented,
-  selectField,
-  skeleton,
+  Badge,
+  Banner,
+  Button,
+  Card,
+  CardTitle,
+  LinkButton,
+  Segmented,
+  SelectField,
+  Skeleton,
 } from "../../ui/kit.etsx";
 import { cn, ui } from "../../ui/styles";
-import { callApi, failureMessage, redirectLocation } from "./_shared";
+import { callApi, failureMessage, redirectLocation } from "./_shared.etsx";
 
 export const Route = RouteCases.McpConsent;
 export type Route = typeof Route.Type;
@@ -307,51 +307,58 @@ export const title: {
   (model: Model, ctx: PageContext): string;
 } = Fn.dual(2, titleImpl);
 
-const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
+const viewImpl = (model: Model, ctx: PageContext, _h: Html.H<Message>) => {
   const t = translator(ctx.locale);
 
   const consentShellClass = "mx-auto flex w-full max-w-[680px] flex-col gap-4.5 px-5 pt-7 pb-16";
 
   if (model.redirectingTo !== null) {
-    return h.div
-      .class(consentShellClass)
-      .attr("aria-busy", String(true))
-      .children([card(h, [h.p.children([local(ctx.locale, "redirecting")])])]);
+    return (
+      <div class={consentShellClass} aria-busy={String(true)}>
+        <Card>
+          <p>{local(ctx.locale, "redirecting")}</p>
+        </Card>
+      </div>
+    );
   }
 
   if (model.consent._tag === "Loading" || model.consent._tag === "Idle") {
-    return h.div
-      .class(consentShellClass)
-      .attr("aria-busy", String(true))
-      .children([card(h, [skeleton(h, "60%", "1.5rem"), skeleton(h, "100%", "12rem")])]);
+    return (
+      <div class={consentShellClass} aria-busy={String(true)}>
+        <Card>
+          <Skeleton width="60%" height="1.5rem" />
+          <Skeleton width="100%" height="12rem" />
+        </Card>
+      </div>
+    );
   }
 
   if (model.consent._tag === "Failed") {
     const expired = model.consent.failure.tag === "NotFound";
-    return h.div.class(consentShellClass).children([
-      card(h, [
-        h.div.class(ui.stack).children([
-          h.div
-            .class(ui.row)
-            .children([
-              icon(h, "alert", 20),
-              h.h1.children([expired ? t.t("mcp.consent.expired") : t.t("common.state.error")]),
-            ]),
-          ...(!expired
-            ? [
-                h.p.class(ui.muted).children([failureMessage(t, model.consent.failure)]),
-                h.div.class(ui.row).children([
-                  button(h, {
-                    label: t.t("common.action.retry"),
-                    onClick: Message.ClickedRetry(),
-                    variant: "primary",
-                  }),
-                ]),
-              ]
-            : []),
-        ]),
-      ]),
-    ]);
+    return (
+      <div class={consentShellClass}>
+        <Card>
+          <div class={ui.stack}>
+            <div class={ui.row}>
+              <Icon name="alert" size={20} />
+              <h1>{expired ? t.t("mcp.consent.expired") : t.t("common.state.error")}</h1>
+            </div>
+            {!expired
+              ? [
+                  <p class={ui.muted}>{failureMessage(t, model.consent.failure)}</p>,
+                  <div class={ui.row}>
+                    <Button
+                      label={t.t("common.action.retry")}
+                      onClick={Message.ClickedRetry()}
+                      variant="primary"
+                    />
+                  </div>,
+                ]
+              : []}
+          </div>
+        </Card>
+      </div>
+    );
   }
 
   const consent = model.consent.data;
@@ -370,199 +377,184 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
     (m) => m === "custom" || ViewModels.presetAvailable(picker, m),
   );
 
-  return h.div.class(consentShellClass).children([
-    card(h, [
-      h.div.class("flex items-center gap-3.5").children([
-        h.span
-          .class(
-            "inline-flex h-11 w-11 flex-none items-center justify-center rounded-control bg-primary-container font-display text-[1.125rem] text-on-primary-container",
-          )
-          .attr("aria-hidden", String(true))
-          .children([Str.toUpperCase(Str.slice(0, 1)(consent.client.name))]),
-        h.div
-          .class("flex flex-col gap-0.5")
-          .children([
-            h.h1.children([t.t("mcp.consent.title", { client: consent.client.name })]),
-            h.p
-              .class(cn(ui.small, ui.muted))
-              .children([t.t("mcp.consent.redirectHost", { host: consent.client.redirectHost })]),
-          ]),
-      ]),
-    ]),
-    ...(model.submitFailure !== null
-      ? [banner(h, { text: failureMessage(t, model.submitFailure), tone: "error" })]
-      : []),
-    ...(consent.workspaces.length === 0
-      ? [
-          card(h, [
-            h.div.class(ui.stack).children([
-              banner(h, { text: t.t("mcp.consent.noWorkspace"), tone: "info" }),
-              h.div.class(ui.row).children([
-                linkButton(h, {
-                  label: local(ctx.locale, "createWorkspace"),
-                  href: href({ _tag: "Onboarding" }),
-                  variant: "primary",
-                }),
-                button(h, {
-                  label: t.t("mcp.consent.deny"),
-                  onClick: Message.ClickedDeny(),
-                  variant: "ghost",
-                }),
-              ]),
-            ]),
-          ]),
-        ]
-      : [
-          card(h, [
-            h.div.class(ui.stack).children([
-              selectField(h, {
-                id: "consent-workspace",
-                label: t.t("mcp.consent.workspace"),
-                hint: t.t("mcp.consent.pickWorkspace"),
-                value: model.selectedWorkspaceId ?? "",
-                options: Arr.map(consent.workspaces, (ws) => ({
-                  value: ws.id,
-                  label: `${ws.name} (${t.translate(I18n.enumText({ name: "role", value: ws.role }))})`,
-                })),
-                onChange: (workspaceId) =>
-                  Message.SelectedWorkspace({ workspaceId: WorkspaceId.make(workspaceId) }),
-              }),
-              ...(currentWs?.role === "accountant"
-                ? [banner(h, { text: t.t("mcp.consent.accountantReadOnly"), tone: "info" })]
-                : []),
-              ...(currentWs !== undefined && currentWs.offerableScopes.length === 0
-                ? [banner(h, { text: t.t("mcp.consent.roleCannotGrant"), tone: "error" })]
-                : []),
-            ]),
-          ]),
-          card(h, [
-            cardTitle(h, t.t("mcp.consent.permissions"), [
-              ...(currentWs !== undefined
-                ? [
-                    badge(
-                      h,
-                      t.translate(I18n.enumText({ name: "role", value: currentWs.role })),
-                      "outline",
-                    ),
-                  ]
-                : []),
-            ]),
-            h.div.class(ui.stack).children([
-              segmented(h, {
-                label: t.t("mcp.consent.permissions"),
-                selected: model.accessMode,
-                items: Arr.map(presetItems, (m) => ({
-                  id: m,
-                  label: t.translate(I18n.enumText({ name: "accessMode", value: m })),
-                })),
-                onSelect: (id) =>
-                  Message.SelectedPreset({
-                    mode: id === "read" || id === "read_write" || id === "custom" ? id : "custom",
-                  }),
-              }),
-              h.table
-                .class("w-full border-collapse text-[0.8125rem]")
-                .attr("data-slot", "scope-matrix")
-                .children([
-                  h.thead.children([
-                    h.tr.children([
-                      h.th
-                        .class("border-b border-outline-variant px-2.5 py-2 text-left")
-                        .attr("scope", "col")
-                        .children([local(ctx.locale, "areaColumn")]),
-                      h.th
-                        .class("w-[84px] border-b border-outline-variant px-2.5 py-2 text-center")
-                        .attr("scope", "col")
-                        .children([local(ctx.locale, "readColumn")]),
-                      h.th
-                        .class("w-[84px] border-b border-outline-variant px-2.5 py-2 text-center")
-                        .attr("scope", "col")
-                        .children([local(ctx.locale, "writeColumn")]),
-                    ]),
-                  ]),
-                  h.tbody.children(
-                    Arr.map(rows, (row) => {
+  return (
+    <div class={consentShellClass}>
+      <Card>
+        <div class="flex items-center gap-3.5">
+          <span
+            class="inline-flex h-11 w-11 flex-none items-center justify-center rounded-control bg-primary-container font-display text-[1.125rem] text-on-primary-container"
+            aria-hidden={String(true)}
+          >
+            {Str.toUpperCase(Str.slice(0, 1)(consent.client.name))}
+          </span>
+          <div class="flex flex-col gap-0.5">
+            <h1>{t.t("mcp.consent.title", { client: consent.client.name })}</h1>
+            <p class={cn(ui.small, ui.muted)}>
+              {t.t("mcp.consent.redirectHost", { host: consent.client.redirectHost })}
+            </p>
+          </div>
+        </div>
+      </Card>
+      {model.submitFailure !== null
+        ? [<Banner text={failureMessage(t, model.submitFailure)} tone="error" />]
+        : []}
+      {consent.workspaces.length === 0
+        ? [
+            <Card>
+              <div class={ui.stack}>
+                <Banner text={t.t("mcp.consent.noWorkspace")} tone="info" />
+                <div class={ui.row}>
+                  <LinkButton
+                    label={local(ctx.locale, "createWorkspace")}
+                    href={href({ _tag: "Onboarding" })}
+                    variant="primary"
+                  />
+                  <Button
+                    label={t.t("mcp.consent.deny")}
+                    onClick={Message.ClickedDeny()}
+                    variant="ghost"
+                  />
+                </div>
+              </div>
+            </Card>,
+          ]
+        : [
+            <Card>
+              <div class={ui.stack}>
+                <SelectField
+                  id="consent-workspace"
+                  label={t.t("mcp.consent.workspace")}
+                  hint={t.t("mcp.consent.pickWorkspace")}
+                  value={model.selectedWorkspaceId ?? ""}
+                  options={Arr.map(consent.workspaces, (ws) => ({
+                    value: ws.id,
+                    label: `${ws.name} (${t.translate(I18n.enumText({ name: "role", value: ws.role }))})`,
+                  }))}
+                  onChange={(workspaceId) =>
+                    Message.SelectedWorkspace({ workspaceId: WorkspaceId.make(workspaceId) })
+                  }
+                />
+                {currentWs?.role === "accountant"
+                  ? [<Banner text={t.t("mcp.consent.accountantReadOnly")} tone="info" />]
+                  : []}
+                {currentWs !== undefined && currentWs.offerableScopes.length === 0
+                  ? [<Banner text={t.t("mcp.consent.roleCannotGrant")} tone="error" />]
+                  : []}
+              </div>
+            </Card>,
+            <Card>
+              <CardTitle
+                title={t.t("mcp.consent.permissions")}
+                actions={[
+                  ...(currentWs !== undefined
+                    ? [
+                        <Badge
+                          label={t.translate(
+                            I18n.enumText({ name: "role", value: currentWs.role }),
+                          )}
+                          tone="outline"
+                        />,
+                      ]
+                    : []),
+                ]}
+              />
+              <div class={ui.stack}>
+                <Segmented
+                  label={t.t("mcp.consent.permissions")}
+                  selected={model.accessMode}
+                  items={Arr.map(presetItems, (m) => ({
+                    id: m,
+                    label: t.translate(I18n.enumText({ name: "accessMode", value: m })),
+                  }))}
+                  onSelect={(id) =>
+                    Message.SelectedPreset({
+                      mode: id === "read" || id === "read_write" || id === "custom" ? id : "custom",
+                    })
+                  }
+                />
+                <table class="w-full border-collapse text-[0.8125rem]" data-slot="scope-matrix">
+                  <thead>
+                    <tr>
+                      <th
+                        class="border-b border-outline-variant px-2.5 py-2 text-left"
+                        {...{ scope: "col" }}
+                      >
+                        {local(ctx.locale, "areaColumn")}
+                      </th>
+                      <th
+                        class="w-[84px] border-b border-outline-variant px-2.5 py-2 text-center"
+                        {...{ scope: "col" }}
+                      >
+                        {local(ctx.locale, "readColumn")}
+                      </th>
+                      <th
+                        class="w-[84px] border-b border-outline-variant px-2.5 py-2 text-center"
+                        {...{ scope: "col" }}
+                      >
+                        {local(ctx.locale, "writeColumn")}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {Arr.map(rows, (row) => {
                       const areaLabel = t.translate(
                         I18n.enumText({ name: "scopeArea", value: row.area }),
                       );
                       const readScope: Scope = `${row.area}:read`;
                       const writeScope: Scope = `${row.area}:write`;
-                      return h.tr
-                        .key(row.area)
-                        .class("[&:last-child>td]:border-b-0")
-                        .children([
-                          h.td
-                            .class("border-b border-outline-variant px-2.5 py-2 text-left")
-                            .children([areaLabel]),
-                          h.td
-                            .class(
-                              "w-[84px] border-b border-outline-variant px-2.5 py-2 text-center",
-                            )
-                            .children([
-                              withAttributes(h.input.class(), [
-                                (element) => element.class("h-4 w-4 accent-primary"),
-                                (element) => element.attr("type", "checkbox"),
-                                (element) =>
-                                  element.attr(
-                                    "aria-label",
-                                    `${areaLabel} — ${local(ctx.locale, "readColumn")}`,
-                                  ),
-                                (element) =>
-                                  element.checked(row.level === "read" || row.level === "write"),
-                                (node) => (row.readEnabled ? node : node.disabled(true)),
-                                (element) =>
-                                  element.on("change", () =>
-                                    Message.ToggledScope({ scope: readScope }),
-                                  ),
-                              ]),
-                            ]),
-                          h.td
-                            .class(
-                              "w-[84px] border-b border-outline-variant px-2.5 py-2 text-center",
-                            )
-                            .children([
-                              withAttributes(h.input.class(), [
-                                (element) => element.class("h-4 w-4 accent-primary"),
-                                (element) => element.attr("type", "checkbox"),
-                                (element) =>
-                                  element.attr(
-                                    "aria-label",
-                                    `${areaLabel} — ${local(ctx.locale, "writeColumn")}`,
-                                  ),
-                                (element) => element.checked(row.level === "write"),
-                                (node) => (row.writeEnabled ? node : node.disabled(true)),
-                                (element) =>
-                                  element.on("change", () =>
-                                    Message.ToggledScope({ scope: writeScope }),
-                                  ),
-                              ]),
-                            ]),
-                        ]);
-                    }),
-                  ),
-                ]),
-              h.p.class(ui.footnote).children([t.t("mcp.consent.revokeHint")]),
-              h.div.class(ui.spread).children([
-                button(h, {
-                  label: t.t("mcp.consent.deny"),
-                  onClick: Message.ClickedDeny(),
-                  variant: "secondary",
-                  disabled: model.submitting,
-                  testId: "consent-deny",
-                }),
-                button(h, {
-                  label: t.t("mcp.consent.approve"),
-                  onClick: Message.ClickedApprove(),
-                  variant: "primary",
-                  busy: model.submitting,
-                  disabled: !canApprove,
-                  testId: "consent-approve",
-                }),
-              ]),
-            ]),
-          ]),
-        ]),
-  ]);
+                      return (
+                        <tr key={row.area} class={"[&:last-child>td]:border-b-0"}>
+                          <td class="border-b border-outline-variant px-2.5 py-2 text-left">
+                            {areaLabel}
+                          </td>
+                          <td class="w-[84px] border-b border-outline-variant px-2.5 py-2 text-center">
+                            <input
+                              class="h-4 w-4 accent-primary"
+                              type="checkbox"
+                              aria-label={`${areaLabel} — ${local(ctx.locale, "readColumn")}`}
+                              checked={row.level === "read" || row.level === "write"}
+                              disabled={!row.readEnabled}
+                              onChange={() => Message.ToggledScope({ scope: readScope })}
+                            />
+                          </td>
+                          <td class="w-[84px] border-b border-outline-variant px-2.5 py-2 text-center">
+                            <input
+                              class="h-4 w-4 accent-primary"
+                              type="checkbox"
+                              aria-label={`${areaLabel} — ${local(ctx.locale, "writeColumn")}`}
+                              checked={row.level === "write"}
+                              disabled={!row.writeEnabled}
+                              onChange={() => Message.ToggledScope({ scope: writeScope })}
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                <p class={ui.footnote}>{t.t("mcp.consent.revokeHint")}</p>
+                <div class={ui.spread}>
+                  <Button
+                    label={t.t("mcp.consent.deny")}
+                    onClick={Message.ClickedDeny()}
+                    variant="secondary"
+                    disabled={model.submitting}
+                    testId="consent-deny"
+                  />
+                  <Button
+                    label={t.t("mcp.consent.approve")}
+                    onClick={Message.ClickedApprove()}
+                    variant="primary"
+                    busy={model.submitting}
+                    disabled={!canApprove}
+                    testId="consent-approve"
+                  />
+                </div>
+              </div>
+            </Card>,
+          ]}
+    </div>
+  );
 };
 
 export const view: {

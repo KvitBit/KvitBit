@@ -5,10 +5,10 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
 import type { Failure } from "../../src/app/api";
-import * as Android from "../../src/page/public/android";
-import * as ErrorPage from "../../src/page/public/error";
-import * as Landing from "../../src/page/public/landing";
-import * as Legal from "../../src/page/public/legal";
+import * as Android from "../../src/page/public/android.etsx";
+import * as ErrorPage from "../../src/page/public/error.etsx";
+import * as Landing from "../../src/page/public/landing.etsx";
+import * as Legal from "../../src/page/public/legal.etsx";
 import { anonymous, ctxFor, renderPath, signedIn } from "../support";
 
 const sampleFailure = (tag = "Unavailable"): Failure => ({
