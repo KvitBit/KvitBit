@@ -10,6 +10,7 @@ import { CorsLive } from "./edge/cors";
 import { RequestIdsLive } from "./edge/requestId";
 import { FeedbackRoutesLive } from "./feedback/routes";
 import { HealthRoutesLive } from "./health";
+import { SiteDiscoveryRoutesLive } from "./site/routes";
 import { StaticRoutesLive } from "./static";
 
 export { HttpConfigLive, HttpConfigTest } from "./config";
@@ -23,5 +24,6 @@ export const HttpRoutesLive = Layer.mergeAll(
   FeedbackRoutesLive,
   AnalyticsProxyRoutesLive,
   HealthRoutesLive,
+  SiteDiscoveryRoutesLive,
   StaticRoutesLive,
 );

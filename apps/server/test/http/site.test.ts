@@ -1,0 +1,199 @@
+import { expect, test } from "bun:test";
+import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
+import * as Arr from "effect/Array";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Str from "effect/String";
+import { HttpConfigTest } from "../../src/http/config";
+import { injectHead } from "../../src/http/site/head";
+import { SiteDiscoveryRoutesLive } from "../../src/http/site/routes";
+import { StaticRoutesLive } from "../../src/http/static";
+
+const origin = "https://public.example";
+const fixture =
+  '<html><head><title>Default title</title><meta name="description" content="Default"><link href="/index.md" type="text/markdown" rel="alternate"></head><body>App shell</body></html>';
+
+const withSite = async (
+  env: string,
+  run: (request: (path: string, init?: RequestInit) => Promise<Response>) => Promise<void>,
+) => {
+  const files = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem>) =>
+    Effect.runPromise(effect.pipe(Effect.provide(BunFileSystem.layer)));
+  const directory = await files(FileSystem.FileSystem.use((fs) => fs.makeTempDirectory()));
+  await files(
+    FileSystem.FileSystem.use((fs) => fs.writeFileString(`${directory}/index.html`, fixture)),
+  );
+  const app = HttpRouter.toWebHandler(
+    Layer.merge(SiteDiscoveryRoutesLive, StaticRoutesLive).pipe(
+      Layer.provide(
+        HttpConfigTest({
+          appOrigin: origin,
+          pwaDir: Option.some(directory),
+          webDir: Option.some(directory),
+        }),
+      ),
+      Layer.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({
+            env: { KVITBIT_ENV: env, WEBMCP_ORIGIN_TRIAL_TOKENS: "abc=, def==" },
+          }),
+        ),
+      ),
+    ),
+    { disableLogger: true },
+  );
+  try {
+    await run((path, init) => app.handler(new Request(origin + path, init)));
+  } finally {
+    await app.dispose();
+    await files(
+      FileSystem.FileSystem.use((fs) => fs.remove(directory, { recursive: true, force: true })),
+    );
+  }
+};
+
+const pages = ["/", "/docs/mcp", "/android", "/legal/privacy", "/legal/terms"];
+const markdown = [
+  "/index.md",
+  "/docs/mcp.md",
+  "/android.md",
+  "/legal/privacy.md",
+  "/legal/terms.md",
+];
+const skillPath = "/.well-known/agent-skills/kvitbit-invoicing/SKILL.md";
+const endpoints = [
+  ...Arr.map(markdown, (path) => [path, "text/markdown"] as const),
+  ["/llms.txt", "text/markdown"],
+  ["/llms-full.txt", "text/markdown"],
+  ["/robots.txt", "text/plain"],
+  ["/sitemap.xml", "application/xml"],
+  ["/.well-known/api-catalog", "application/linkset+json"],
+  ["/.well-known/ai-catalog.json", "application/ai-catalog+json"],
+  ["/mcp/server-card", "application/mcp-server-card+json"],
+  ["/.well-known/mcp/server-card.json", "application/mcp-server-card+json"],
+  ["/.well-known/agent-skills/index.json", "application/json"],
+  [skillPath, "text/markdown"],
+] as const;
+
+test("discovery routes take precedence over static mounts for GET and HEAD", () =>
+  withSite("production", async (request) => {
+    for (const [path, type] of endpoints) {
+      const get = await request(path);
+      const head = await request(path, { method: "HEAD" });
+      expect(get.status).toBe(200);
+      expect(get.headers.get("content-type")).toContain(type);
+      expect(await get.text()).not.toContain("App shell");
+      expect(head.status).toBe(200);
+      expect(head.headers.get("content-type")).toBe(get.headers.get("content-type"));
+      expect(head.headers.get("content-length")).toBe(get.headers.get("content-length"));
+      expect(await head.text()).toBe("");
+    }
+    for (const path of ["/api/missing", "/mcp/missing", "/.well-known/missing"]) {
+      expect((await request(path)).status).toBe(404);
+    }
+    const card = await (await request("/mcp/server-card")).json();
+    expect(await (await request("/.well-known/mcp/server-card.json")).json()).toEqual(card);
+    expect(card).toMatchObject({ remotes: [{ type: "streamable-http", url: origin + "/mcp" }] });
+    const skills = await (await request("/.well-known/agent-skills/index.json")).json();
+    const skill = await (await request(skillPath)).arrayBuffer();
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", skill)).toHex();
+    expect(skills).toMatchObject({
+      $schema: "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
+      skills: [{ url: origin + skillPath, digest: `sha256:${digest}` }],
+    });
+    expect(await (await request("/llms.txt")).text()).toContain(`Base URL: ${origin}/`);
+    expect(await (await request("/llms-full.txt")).text()).toContain(
+      "kvitbit_create_invoice_draft",
+    );
+  }));
+
+test("public pages negotiate Markdown and publish route metadata", () =>
+  withSite("production", async (request) => {
+    for (const [index, path] of pages.entries()) {
+      const html = await request(path);
+      expect(html.headers.get("vary")).toBe("Accept");
+      expect(html.headers.get("origin-trial")).toBe("abc=, def==");
+      expect(html.headers.get("link")).toContain(`<${origin}${path}>; rel="canonical"`);
+      expect(html.headers.get("link")).toContain('rel="api-catalog"');
+      const body = await html.text();
+      expect(body).not.toContain("Default title");
+      expect(body).toContain(`<link rel="canonical" href="${origin}${path}">`);
+      expect(body).toContain('type="application/ld+json"');
+      expect(Option.getOrUndefined(Str.match(/<title>/g)(body))).toHaveLength(1);
+      const md = await request(path, { headers: { accept: "text/markdown" } });
+      expect(md.headers.get("vary")).toBe("Accept");
+      expect(md.headers.get("x-robots-tag")).toBe("noindex");
+      expect(md.headers.get("origin-trial")).toBeNull();
+      expect(await md.text()).toBe(await (await request(markdown[index] ?? "")).text());
+    }
+    const cases = [
+      ["text/html,application/xhtml+xml,*/*;q=0.8", "text/html"],
+      ["*/*", "text/html"],
+      ["text/*", "text/html"],
+      ["text/markdown;q=0.8,text/html;q=0.8", "text/html"],
+      ["text/markdown;q=0.8,text/html;q=0.4", "text/markdown"],
+      ["text/markdown;q=0,*/*;q=1", "text/html"],
+      ["text/markdown;q=0.2,text/html;q=0,*/*", "text/markdown"],
+      ["text/markdown;charset=utf-8,text/html;q=0.5", "text/markdown"],
+      ["text/markdown;charset=ascii,text/html;q=0.5", "text/html"],
+    ] as const;
+    for (const [accept, type] of cases) {
+      const response = await request("/", { method: "HEAD", headers: { accept } });
+      expect(response.headers.get("content-type")).toContain(type);
+      expect(await response.text()).toBe("");
+    }
+  }));
+
+test("head markers replace defaults and JSON-LD safely represents less-than signs", async () => {
+  const html = await Effect.runPromise(
+    injectHead(
+      '<head><meta charset="utf-8"><!-- kvitbit:head-meta:start --><title>Default</title><!-- kvitbit:head-meta:end --></head>',
+      {
+        title: "</script>$&",
+        description: "A < B",
+        path: "/",
+        mirror: "/index.md",
+        schemaType: "WebApplication",
+        content: () => "",
+      },
+      origin,
+    ),
+  );
+  expect(html).toContain('<meta charset="utf-8">');
+  expect(html).not.toContain("Default");
+  expect(html).toContain("<title>&lt;/script&gt;$&amp;</title>");
+  expect(html).toContain('"name":"\\u003c/script>$&"');
+});
+
+test("only production advertises public URLs and private routes opt out of indexing", async () => {
+  await withSite("production", async (request) => {
+    const robots = await (await request("/robots.txt")).text();
+    expect(robots).toContain(`Sitemap: ${origin}/sitemap.xml`);
+    expect(robots).toContain("Content-Signal: ai-train=yes, search=yes, ai-input=yes");
+    const sitemap = await (await request("/sitemap.xml")).text();
+    for (const page of pages) expect(sitemap).toContain(`<loc>${origin}${page}</loc>`);
+    for (const path of ["/i/token", "/s/token"]) {
+      const response = await request(path);
+      expect(response.headers.get("cache-control")).toBe("private, no-store");
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(response.headers.get("x-robots-tag")).toBe("noindex");
+    }
+    for (const path of [
+      "/w/workspace",
+      "/app/page",
+      "/login",
+      "/account/settings",
+      "/invite/token",
+    ]) {
+      expect((await request(path)).headers.get("x-robots-tag")).toBe("noindex");
+    }
+  });
+  await withSite("preview", async (request) => {
+    expect(await (await request("/robots.txt")).text()).toBe("User-agent: *\nDisallow: /\n");
+    expect(await (await request("/sitemap.xml")).text()).not.toContain("<loc>");
+  });
+});
