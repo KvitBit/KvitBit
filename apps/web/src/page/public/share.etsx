@@ -664,7 +664,7 @@ const unavailableShare = (
   const gone = failure.tag === "NotFound" || failure.tag === "Forbidden";
   return (
     <div class="grid flex-1 place-items-center px-4 pt-10 pb-16">
-      <Card className="flex w-[min(520px,100%)] flex-col gap-3.5 p-7">
+      <Card class="flex w-[min(520px,100%)] flex-col gap-3.5 p-7">
         <div class={ui.row}>
           <Icon name="alert" size={20} />
           <h1>{gone ? t.t("share.view.gone.title") : t.t("common.state.error")}</h1>

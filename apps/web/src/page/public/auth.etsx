@@ -1363,7 +1363,7 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
 
   return (
     <div class="grid flex-1 place-items-center px-4 pt-8 pb-14">
-      <Card className="flex w-[min(440px,100%)] flex-col gap-4.5 p-6">
+      <Card class="flex w-[min(440px,100%)] flex-col gap-4.5 p-6">
         <div class={ui.row}>
           <Lockup layout="horizontal" height={22} />
         </div>

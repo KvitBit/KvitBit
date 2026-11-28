@@ -2229,7 +2229,7 @@ const renderLinesCard = (
                     id="editor-add-pricelist"
                     label={txt(locale, "addFromPriceList")}
                     value=""
-                    className="w-auto min-w-[150px]"
+                    class="w-auto min-w-[150px]"
                     searchable={true}
                     searchPlaceholder={txt(locale, "addFromPriceList")}
                     onChange={(itemId) => Message.AddedPriceListItem({ itemId })}

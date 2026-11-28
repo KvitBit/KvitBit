@@ -1685,7 +1685,7 @@ const numberingStep = (
 ) => {
   const series = eligibleSeries(model.taxRegime);
   return (
-    <Card className="p-4 min-[761px]:p-6">
+    <Card class="p-4 min-[761px]:p-6">
       <div class="mb-5 flex flex-col gap-1 [&_[data-slot=card-title]]:mb-0">
         <CardTitle title={local(ctx.locale, "step4Title")} />
         <p class={ui.muted}>{t.t("onboarding.wizard.numbering.intro")}</p>
