@@ -225,35 +225,39 @@ export const loadForCredit = Effect.fn("loadForCredit")(function* (
   return { row, deductedBy };
 });
 
-/**
- * The Credit Note `correct` would issue: state and kind checks (D5, D7, D8, D13), the input
- * checks, the spec and D7's cap. `original` is the (locked, for `correct`) stored row;
- * `deductedBy` a live Final Invoice deducting it (a PTD), which must be reversed first.
- */
-const plan = Effect.fn("plan")(function* (
+/** A partial credit closes whole-unit rounding only when no bucket or deduction remains. */
+const closePartialRounding = (
   original: DocumentRecord,
-  deductedBy: DocumentRecord | null,
-  input: CorrectionInput,
-  today: IsoDate,
+  earlier: ReadonlyArray<DocumentRecord>,
+  remaining: ReadonlyArray<VatBucket>,
+  partial: CreditSpec,
+): CreditSpec => {
+  const after = mergeBuckets(remaining, partial.totals.buckets);
+  const closes =
+    !deductionsOpen(original, earlier) &&
+    EffectArray.every(
+      after,
+      (b) =>
+        BigDecimal.isZero(b.base) &&
+        BigDecimal.isZero(b.vat) &&
+        BigDecimal.isZero(b.gross) &&
+        (b.vatCzk === null || BigDecimal.isZero(b.vatCzk)),
+    );
+  return closes
+    ? {
+        ...partial,
+        totals: withRounding(partial.totals, neg(roundingLeft([original, ...earlier]))),
+      }
+    : partial;
+};
+
+const planPartialCredit = Effect.fnUntraced(function* (
+  original: DocumentRecord,
+  earlier: ReadonlyArray<DocumentRecord>,
+  remaining: ReadonlyArray<VatBucket>,
+  picks: Exclude<CorrectionInput["lines"], "full">,
 ) {
-  yield* guard(original, "correct");
-  if (original.kind !== "invoice" && original.kind !== "payment_tax_document") {
-    return yield* Conflict.make({ reason: "illegal_transition" });
-  }
-  // Nothing is left to credit (D6/D7); a deducted PTD is corrected after its Final Invoice.
-  if (original.settlement === "credited" || deductedBy !== null) {
-    return yield* Conflict.make({ reason: "illegal_transition" });
-  }
-  const { reason, correctedOn } = yield* checkInput(original, input, today);
-  const earlier = yield* (yield* DocumentsRepo).getMany(
-    original.workspaceId,
-    linksOf(original, "corrected_by"),
-  );
-  const remaining = remainingBuckets(original, earlier);
-  if (input.lines === "full") {
-    return { reason, correctedOn, credit: remainderSpec(original, earlier) };
-  }
-  const partial = yield* partialSpec(original, input.lines);
+  const partial = yield* partialSpec(original, picks);
   // Partial credits touch supply lines only, so they are capped by the uncredited supply
   // (a Final Invoice's open deductions added back): a prepaid Final Invoice stays creditable.
   // As for any invoice, its CZK VAT is the supply's CZK VAT less what earlier Credit Notes
@@ -281,24 +285,38 @@ const plan = Effect.fn("plan")(function* (
   ) {
     return yield* malformed(["lines"], "zero_effect");
   }
-  // A partial credit that closes every bucket also closes the whole-unit rounding (rule 7).
-  const after = mergeBuckets(remaining, partial.totals.buckets);
-  const closes =
-    !deductionsOpen(original, earlier) &&
-    EffectArray.every(
-      after,
-      (b) =>
-        BigDecimal.isZero(b.base) &&
-        BigDecimal.isZero(b.vat) &&
-        BigDecimal.isZero(b.gross) &&
-        (b.vatCzk === null || BigDecimal.isZero(b.vatCzk)),
-    );
-  const credit = closes
-    ? {
-        ...partial,
-        totals: withRounding(partial.totals, neg(roundingLeft([original, ...earlier]))),
-      }
-    : partial;
+  return closePartialRounding(original, earlier, remaining, partial);
+});
+
+/**
+ * The Credit Note `correct` would issue: state and kind checks (D5, D7, D8, D13), the input
+ * checks, the spec and D7's cap. `original` is the (locked, for `correct`) stored row;
+ * `deductedBy` a live Final Invoice deducting it (a PTD), which must be reversed first.
+ */
+const plan = Effect.fn("plan")(function* (
+  original: DocumentRecord,
+  deductedBy: DocumentRecord | null,
+  input: CorrectionInput,
+  today: IsoDate,
+) {
+  yield* guard(original, "correct");
+  if (original.kind !== "invoice" && original.kind !== "payment_tax_document") {
+    return yield* Conflict.make({ reason: "illegal_transition" });
+  }
+  // Nothing is left to credit (D6/D7); a deducted PTD is corrected after its Final Invoice.
+  if (original.settlement === "credited" || deductedBy !== null) {
+    return yield* Conflict.make({ reason: "illegal_transition" });
+  }
+  const { reason, correctedOn } = yield* checkInput(original, input, today);
+  const earlier = yield* (yield* DocumentsRepo).getMany(
+    original.workspaceId,
+    linksOf(original, "corrected_by"),
+  );
+  const remaining = remainingBuckets(original, earlier);
+  const credit =
+    input.lines === "full"
+      ? remainderSpec(original, earlier)
+      : yield* planPartialCredit(original, earlier, remaining, input.lines);
   return { reason, correctedOn, credit };
 });
 

@@ -11,7 +11,13 @@
  * (`non_vat_payer`, `identified_person`), one `outside_scope` line for the amount paid.
  */
 
-import type { Caller, DocumentId, DocumentPatch, RequestOptions } from "@kvitbit/domain/contract";
+import type {
+  Caller,
+  DocumentId,
+  DocumentPatch,
+  RequestOptions,
+  VatBucket,
+} from "@kvitbit/domain/contract";
 import {
   Conflict,
   DocumentId as DocumentIdSchema,
@@ -51,6 +57,50 @@ const linked = (row: DocumentRecord, relation: LinkRecord["relation"]) =>
     (l) => l.id,
   );
 
+const deductibleBucket = (b: VatBucket) =>
+  nonZero(b.base) || nonZero(b.vat) || (b.vatCzk !== null && nonZero(b.vatCzk));
+
+const deductionLine = (
+  source: DocumentRecord,
+  label: string,
+  bucket: Pick<VatBucket, "treatment" | "ratePercent" | "base" | "vat" | "vatCzk">,
+): LineSpec => ({
+  id: null,
+  item: null,
+  description: EffectString.trim(`${label} ${source.number ?? ""}`),
+  quantity: MINUS_ONE,
+  unit: null,
+  unitPrice: bucket.base,
+  vat: bucket.treatment,
+  itemVat: null,
+  itemPrice: null,
+  deducts: source.id,
+  deduction: {
+    currency: source.currency,
+    treatment: bucket.treatment,
+    ratePercent: bucket.ratePercent,
+    base: neg(bucket.base),
+    vat: neg(bucket.vat),
+    vatCzk: bucket.vatCzk === null ? null : neg(bucket.vatCzk),
+  },
+});
+
+const uncoveredCashDeduction = (
+  proforma: DocumentRecord,
+  label: string,
+  covered: BigDecimal.BigDecimal,
+) => {
+  const cash = BigDecimal.normalize(BigDecimal.subtract(proforma.paidAmount, covered));
+  if (!BigDecimal.isPositive(cash)) return null;
+  return deductionLine(proforma, label, {
+    treatment: "outside_scope",
+    ratePercent: ZERO,
+    base: cash,
+    vat: ZERO,
+    vatCzk: null,
+  });
+};
+
 /**
  * The deduction line specs (D8). Each Payment Tax Document of the Proforma: one line per
  * bucket it has left uncredited, its VAT as stored. Cash the PTDs do not cover (paid without
@@ -67,60 +117,18 @@ const deductionLines = Effect.fn("deductionLines")(function* (
   let covered = ZERO;
   for (const ptdId of linked(proforma, "tax_document_for")) {
     // S4: the root (Proforma) first, then its dependents.
-    const ptd = lock
-      ? yield* repo.lock(proforma.workspaceId, ptdId)
-      : yield* repo.get(proforma.workspaceId, ptdId);
+    const ptd = yield* lock
+      ? repo.lock(proforma.workspaceId, ptdId)
+      : repo.get(proforma.workspaceId, ptdId);
     const credits = yield* repo.getMany(proforma.workspaceId, linked(ptd, "corrected_by"));
-    for (const b of remainingBuckets(ptd, credits)) {
-      if (!(nonZero(b.base) || nonZero(b.vat)) && (b.vatCzk === null || !nonZero(b.vatCzk))) {
-        continue;
-      }
+    const buckets = EffectArray.filter(remainingBuckets(ptd, credits), deductibleBucket);
+    for (const b of buckets) {
       covered = BigDecimal.sum(covered, b.gross);
-      lines.push({
-        id: null,
-        item: null,
-        description: EffectString.trim(`${label} ${ptd.number ?? ""}`),
-        quantity: MINUS_ONE,
-        unit: null,
-        unitPrice: b.base,
-        vat: b.treatment,
-        itemVat: null,
-        itemPrice: null,
-        deducts: ptd.id,
-        deduction: {
-          currency: ptd.currency,
-          treatment: b.treatment,
-          ratePercent: b.ratePercent,
-          base: neg(b.base),
-          vat: neg(b.vat),
-          vatCzk: b.vatCzk === null ? null : neg(b.vatCzk),
-        },
-      });
+      lines.push(deductionLine(ptd, label, b));
     }
   }
-  const cash = BigDecimal.normalize(BigDecimal.subtract(proforma.paidAmount, covered));
-  if (BigDecimal.isPositive(cash)) {
-    lines.push({
-      id: null,
-      item: null,
-      description: EffectString.trim(`${label} ${proforma.number ?? ""}`),
-      quantity: MINUS_ONE,
-      unit: null,
-      unitPrice: cash,
-      vat: "outside_scope",
-      itemVat: null,
-      itemPrice: null,
-      deducts: proforma.id,
-      deduction: {
-        currency: proforma.currency,
-        treatment: "outside_scope",
-        ratePercent: ZERO,
-        base: neg(cash),
-        vat: ZERO,
-        vatCzk: null,
-      },
-    });
-  }
+  const cashDeduction = uncoveredCashDeduction(proforma, label, covered);
+  if (cashDeduction !== null) lines.push(cashDeduction);
   return lines;
 });
 
