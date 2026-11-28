@@ -83,19 +83,50 @@ class DemoFetchError extends Schema.TaggedError<
   cause: Schema.Unknown,
 }) {}
 
+const createRequest = (input: RequestInfo | URL, init?: RequestInit) =>
+  input instanceof Request
+    ? Effect.succeed(input)
+    : Effect.try({
+        try: () => new Request(input, init),
+        catch: (cause) => DemoFetchError.make({ message: "Create request", cause }),
+      });
+
+const readDemoBody = Effect.fn("readDemoBody")(function* (req: Request) {
+  if (req.method === "GET" || req.method === "HEAD") return null;
+  const text = yield* Effect.tryPromise({
+    try: () => req.text(),
+    catch: (cause) => DemoFetchError.make({ message: "Read request body", cause }),
+  });
+  return text === "" ? null : Option.getOrElse(parseJson(text), () => text);
+});
+
+const respond = (
+  found: RouteMatch | undefined,
+  req: Request,
+  url: URL,
+  body: DemoRequest["body"],
+) => {
+  if (found === undefined) {
+    return Response.json({ _tag: "NotFound", entity: "Route", id: url.pathname }, { status: 404 });
+  }
+  const out = found.route.respond({
+    method: req.method,
+    path: url.pathname,
+    params: found.params,
+    query: url.searchParams,
+    body,
+  });
+  if (isStatus(out)) return Response.json(out.body, { status: out.status });
+  return out === undefined ? new Response(null, { status: 204 }) : Response.json(out);
+};
+
 /** Replaces `globalThis.fetch` for same-origin `/api/*` calls; everything else passes through. */
 export const installDemoFetch = ({ routes, run, latencyMs = 120 }: DemoFetchOptions): void => {
   const original = globalThis.fetch.bind(globalThis);
   const demoFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> =>
     run(
       Effect.gen(function* () {
-        const req =
-          input instanceof Request
-            ? input
-            : yield* Effect.try({
-                try: () => new Request(input, init),
-                catch: (cause) => DemoFetchError.make({ message: "Create request", cause }),
-              });
+        const req = yield* createRequest(input, init);
         const url = new URL(req.url, location.origin);
         if (url.origin !== location.origin || !isApiPath(url.pathname)) {
           return yield* Effect.tryPromise({
@@ -103,31 +134,10 @@ export const installDemoFetch = ({ routes, run, latencyMs = 120 }: DemoFetchOpti
             catch: (cause) => DemoFetchError.make({ message: "Forward request", cause }),
           });
         }
-        const text =
-          req.method === "GET" || req.method === "HEAD"
-            ? ""
-            : yield* Effect.tryPromise({
-                try: () => req.text(),
-                catch: (cause) => DemoFetchError.make({ message: "Read request body", cause }),
-              });
-        const body = text === "" ? null : Option.getOrElse(parseJson(text), () => text);
+        const body = yield* readDemoBody(req);
         const found = match(routes, req.method, url.pathname);
         yield* Effect.sleep(latencyMs);
-        if (found === undefined) {
-          return Response.json(
-            { _tag: "NotFound", entity: "Route", id: url.pathname },
-            { status: 404 },
-          );
-        }
-        const out = found.route.respond({
-          method: req.method,
-          path: url.pathname,
-          params: found.params,
-          query: url.searchParams,
-          body,
-        });
-        if (isStatus(out)) return Response.json(out.body, { status: out.status });
-        return out === undefined ? new Response(null, { status: 204 }) : Response.json(out);
+        return respond(found, req, url, body);
       }),
     );
   globalThis.fetch = Object.assign(demoFetch, { preconnect: () => undefined });
