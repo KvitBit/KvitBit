@@ -1,0 +1,51 @@
+import type { WorkspaceId, WorkspaceSettingsPatch, WorkspaceView } from "@kvitbit/domain/contract";
+import { ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
+import * as Effect from "effect/Effect";
+import { useState } from "react";
+import { useI18n } from "../../i18n/i18n-provider";
+import { useApi } from "../../runtime/api-runtime";
+import { useOverlay } from "../../ui";
+import { type FormErrorState, formErrorFrom, noFormError } from "./settings-feedback";
+
+export function useWorkspaceSettingsSave({
+  workspaceId,
+  onSaved,
+  setErrorState,
+}: {
+  readonly workspaceId: WorkspaceId;
+  readonly onSaved: (workspace: WorkspaceView) => void;
+  readonly setErrorState: (error: FormErrorState) => void;
+}) {
+  const api = useApi();
+  const i18n = useI18n();
+  const overlay = useOverlay();
+  const [saving, setSaving] = useState(false);
+
+  const save = Effect.fn("workspace-settings.save")(function* (
+    revision: number,
+    makePatch: () => WorkspaceSettingsPatch,
+  ) {
+    setSaving(true);
+    setErrorState(noFormError);
+    const payload = makePatch();
+
+    const result = yield* Effect.promise(() =>
+      api.run((client) =>
+        client.workspace.updateSettings({
+          params: inWorkspace(workspaceId),
+          headers: ifMatchHeaders(revision),
+          payload,
+        }),
+      ),
+    );
+    setSaving(false);
+    if (result._tag === "Ok") {
+      onSaved(result.value);
+      overlay.toast(i18n.t("common.toast.saved"));
+    } else {
+      setErrorState(formErrorFrom(result.error, i18n));
+    }
+  });
+
+  return { saving, save };
+}
