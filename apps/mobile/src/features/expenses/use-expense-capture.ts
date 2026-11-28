@@ -3,7 +3,7 @@ import { idempotencyHeaders, UiError } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import { useTransfer } from "../../platform/transfer";
 import { useApi } from "../../runtime/api-runtime";
 import { fromMobilePromise } from "../../runtime/request-intent";
@@ -14,6 +14,7 @@ import {
   type CaptureAccess,
   type CaptureNetwork,
   type CaptureQueueSummary,
+  type CaptureScope,
   mayCapture,
   type RejectedReceipt,
   summarizeCaptureJobs,
@@ -37,35 +38,65 @@ export function useCaptureAccess() {
     };
   }, []);
 
-  const accesses = useMemo(() => {
-    function accessFor(item: WorkspaceSummary): CaptureAccess | null {
-      if (principalId === null || !mayCapture(principalId, item)) return null;
-      return {
-        scope: { principalId, workspaceId: item.id, workspaceSlug: item.slug },
-        canWrite: () => {
-          const current = authorization.current;
-          const found = Option.getOrUndefined(
-            Arr.findFirst(current.workspaces, ({ id }) => id === item.id),
-          );
-          return (
-            mounted.current === true &&
-            current.principalId === principalId &&
-            found !== undefined &&
-            mayCapture(current.principalId, found)
-          );
-        },
-      };
-    }
+  return useMemo(() => {
+    const accessFor = (item: WorkspaceSummary) =>
+      makeCaptureAccess(item, principalId, authorization, mounted);
     return {
       current: accessFor(workspace),
-      all: Arr.flatMap(workspaces, (item) => {
-        const access = accessFor(item);
-        return access === null ? [] : [access];
-      }),
+      all: Arr.flatMap(workspaces, (item) => Option.toArray(Option.fromNullOr(accessFor(item)))),
     };
   }, [principalId, workspace, workspaces]);
-  return accesses;
 }
+
+type CapturePrincipal = CaptureScope["principalId"];
+
+function makeCaptureAccess(
+  item: WorkspaceSummary,
+  principalId: CapturePrincipal | null,
+  authorization: RefObject<{
+    principalId: CapturePrincipal | null;
+    workspaces: readonly WorkspaceSummary[];
+  }>,
+  mounted: RefObject<boolean>,
+): CaptureAccess | null {
+  if (principalId === null || !mayCapture(principalId, item)) return null;
+  return {
+    scope: { principalId, workspaceId: item.id, workspaceSlug: item.slug },
+    canWrite: () => canStillCapture(item.id, principalId, authorization.current, mounted.current),
+  };
+}
+
+function canStillCapture(
+  workspaceId: WorkspaceSummary["id"],
+  principalId: CapturePrincipal,
+  current: { principalId: CapturePrincipal | null; workspaces: readonly WorkspaceSummary[] },
+  mounted: boolean,
+) {
+  const found = Option.getOrUndefined(
+    Arr.findFirst(current.workspaces, ({ id }) => id === workspaceId),
+  );
+  return (
+    mounted &&
+    current.principalId === principalId &&
+    found !== undefined &&
+    mayCapture(current.principalId, found)
+  );
+}
+
+const loadQueueSummary = Effect.fn("CaptureQueueSummary.load")(function* (
+  principalId: CapturePrincipal,
+  workspaces: readonly WorkspaceSummary[],
+) {
+  const entries = yield* Effect.forEach(
+    workspaces,
+    (item) =>
+      fromMobilePromise(() =>
+        captureQueue.load({ principalId, workspaceId: item.id, workspaceSlug: item.slug }),
+      ).pipe(Effect.map((jobs) => ({ jobs, canWrite: mayCapture(principalId, item) }))),
+    { concurrency: "unbounded" },
+  );
+  return summarizeCaptureJobs(entries);
+});
 
 export function useCaptureQueueSummary(): CaptureQueueSummary {
   const { workspaces } = useWorkspace();
@@ -78,38 +109,11 @@ export function useCaptureQueueSummary(): CaptureQueueSummary {
       setSummary(EMPTY_SUMMARY);
       return;
     }
-    let active = true;
-    let generation = 0;
-
-    const refresh = Effect.fn("CaptureQueueSummary.refresh")(
-      function* () {
-        const currentGeneration = ++generation;
-        const entries = yield* Effect.forEach(
-          workspaces,
-          (item) =>
-            fromMobilePromise(() =>
-              captureQueue.load({
-                principalId,
-                workspaceId: item.id,
-                workspaceSlug: item.slug,
-              }),
-            ).pipe(Effect.map((jobs) => ({ jobs, canWrite: mayCapture(principalId, item) }))),
-          { concurrency: "unbounded" },
-        );
-        if (active && currentGeneration === generation) setSummary(summarizeCaptureJobs(entries));
-      },
-      Effect.ignore,
-      runFeatureEffect,
+    return watchCaptureQueue(
+      (scope) => scope.principalId === principalId,
+      loadQueueSummary(principalId, workspaces),
+      setSummary,
     );
-
-    const unsubscribe = captureQueue.subscribe((scope) => {
-      if (scope.principalId === principalId) refresh();
-    });
-    refresh();
-    return () => {
-      active = false;
-      unsubscribe();
-    };
   }, [principalId, workspaces]);
 
   return summary;
@@ -127,42 +131,51 @@ export function useRejectedReceipts(expenseId: ExpenseId | null) {
       setRejected([]);
       return;
     }
-    let active = true;
-    let generation = 0;
     const scope = { principalId, workspaceId: workspace.id, workspaceSlug: workspace.slug };
-
-    const refresh = Effect.fn("RejectedReceipts.refresh")(
-      function* () {
-        const currentGeneration = ++generation;
-        const items = yield* fromMobilePromise(() => captureQueue.loadRejected(scope, expenseId));
-        if (active && currentGeneration === generation) setRejected(items);
-      },
-      Effect.ignore,
-      runFeatureEffect,
+    return watchCaptureQueue(
+      (changed) => changed.principalId === principalId && changed.workspaceId === workspace.id,
+      fromMobilePromise(() => captureQueue.loadRejected(scope, expenseId)),
+      setRejected,
     );
-
-    const unsubscribe = captureQueue.subscribe((changed) => {
-      if (changed.principalId === principalId && changed.workspaceId === workspace.id) {
-        refresh();
-      }
-    });
-    refresh();
-    return () => {
-      active = false;
-      unsubscribe();
-    };
   }, [expenseId, principalId, workspace.id, workspace.slug]);
 
+  return { rejected, ...rejectedReceiptActions(current, expenseId) };
+}
+
+function rejectedReceiptActions(current: CaptureAccess | null, expenseId: ExpenseId | null) {
+  if (current === null || expenseId === null) {
+    const noop = () => runFeatureEffect(Effect.void);
+    return { dismiss: noop, clearAll: noop };
+  }
   return {
-    rejected,
-    dismiss: (fileKey: string) =>
-      current === null || expenseId === null
-        ? runFeatureEffect(Effect.void)
-        : captureQueue.dismissRejected(current, expenseId, fileKey),
-    clearAll: () =>
-      current === null || expenseId === null
-        ? runFeatureEffect(Effect.void)
-        : captureQueue.clearRejected(current, expenseId),
+    dismiss: (fileKey: string) => captureQueue.dismissRejected(current, expenseId, fileKey),
+    clearAll: () => captureQueue.clearRejected(current, expenseId),
+  };
+}
+
+function watchCaptureQueue<A, E>(
+  matches: (scope: CaptureScope) => boolean,
+  load: Effect.Effect<A, E>,
+  publish: (value: A) => void,
+) {
+  let active = true;
+  let generation = 0;
+  const refresh = Effect.fn("CaptureQueue.refresh")(
+    function* () {
+      const currentGeneration = ++generation;
+      const value = yield* load;
+      if (active && currentGeneration === generation) publish(value);
+    },
+    Effect.ignore,
+    runFeatureEffect,
+  );
+  const unsubscribe = captureQueue.subscribe((scope) => {
+    if (matches(scope)) refresh();
+  });
+  refresh();
+  return () => {
+    active = false;
+    unsubscribe();
   };
 }
 

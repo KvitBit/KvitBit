@@ -265,91 +265,113 @@ export const decodeExpenseSummary = (r: ExpenseSummary): ExpenseSummaryData | nu
   };
 };
 
-export const decodeExpenseDetail = (r: ExpenseView): ExpenseDetailData | null => {
-  const id = asExpenseId(r["id"]);
-  if (id === null) return null;
-  const supplierRec = Option.getOrNull(Schema.decodeUnknownOption(WireRecord)(r["supplier"]));
-  const paymentRec = asRecord(r["payment"]);
+function decodeExpenseSupplier(
+  supplier: ReturnType<typeof asRecord> | null,
+): ExpenseSupplierData | null {
+  if (supplier === null) return null;
+  return {
+    contactId: asContactId(supplier["contactId"]),
+    name: asString(supplier["name"]),
+    ico: asString(supplier["ico"]),
+    dic: asString(supplier["dic"]),
+  };
+}
+
+function decodeExpenseVatLine(line: ReturnType<typeof asRecord>): ExpenseVatLineData {
+  const selfAssessed = line["selfAssessed"];
+  return {
+    treatment: asVatTreatment(line["treatment"]),
+    base: asDecimalString(line["base"]) ?? "0",
+    vat: asDecimalString(line["vat"]) ?? "0",
+    selfAssessed: selfAssessed === "standard" || selfAssessed === "reduced" ? selfAssessed : null,
+  };
+}
+
+function decodeExpenseFx(fx: ReturnType<typeof asRecord> | null): ExpenseFxData | null {
+  if (fx === null) return null;
+  return {
+    rate: asDecimalString(fx["rate"]) ?? "1",
+    quantity: asNumber(fx["quantity"]) ?? 1,
+    fixingDate: asDate(fx["fixingDate"]),
+    source: fx["source"] === "manual" ? "manual" : "cnb",
+  };
+}
+
+function decodeExpenseDeductibility(
+  partial: number | null,
+  value: string | null,
+): ExpenseDeductibility {
+  return partial !== null && partial >= 1 && partial <= 99
+    ? { partial: Math.round(partial) }
+    : decodeDeductibility(value);
+}
+
+function decodeExpenseAttachments(items: readonly unknown[]) {
+  return Arr.filter(
+    Arr.map(items, (raw) => decodeAttachment(asRecord(raw))),
+    (attachment): attachment is ExpenseAttachmentData => attachment !== null,
+  );
+}
+
+function decodeExpensePayment(payment: ReturnType<typeof asRecord>): ExpenseDetailData["payment"] {
+  return {
+    settlement: asSettlement(payment["settlement"]),
+    paid: decodeMoney(asRecord(payment["paid"])),
+    payments: asNumber(payment["payments"]) ?? 0,
+  };
+}
+
+function decodeExpenseVatBucket(bucket: ReturnType<typeof asRecord>): ExpenseVatBucketData {
+  return {
+    treatment: asVatTreatment(bucket["treatment"]),
+    ratePercent: asDecimalString(bucket["ratePercent"]) ?? "0",
+    base: asDecimalString(bucket["base"]) ?? "0",
+    vat: asDecimalString(bucket["vat"]) ?? "0",
+    gross: asDecimalString(bucket["gross"]) ?? "0",
+    vatCzk: asDecimalString(bucket["vatCzk"]),
+  };
+}
+
+function decodeExpenseTaxDetails(r: ExpenseView) {
   const totalsRec = asRecord(r["totals"]);
   const fxRec = Option.getOrNull(Schema.decodeUnknownOption(WireRecord)(r["fx"]));
   const rawVat = asList(r["vat"]);
   const rawBuckets = asList(totalsRec["buckets"]) ?? [];
-  const rawAttachments = asList(r["attachments"]) ?? [];
+  return {
+    vat: rawVat === null ? null : Arr.map(rawVat, (entry) => decodeExpenseVatLine(asRecord(entry))),
+    buckets: Arr.map(rawBuckets, (entry) => decodeExpenseVatBucket(asRecord(entry))),
+    fx: decodeExpenseFx(fxRec),
+    totalCzk: asDecimalString(r["totalCzk"]),
+    deductibility: decodeExpenseDeductibility(
+      asNumber(asRecord(r["deductibility"])["partial"]),
+      asString(r["deductibility"]),
+    ),
+    deductibleVat: decodeMoney(asRecord(r["deductibleVat"])),
+    deductibleVatCzk: asDecimalString(r["deductibleVatCzk"]),
+  };
+}
+
+export const decodeExpenseDetail = (r: ExpenseView): ExpenseDetailData | null => {
+  const id = asExpenseId(r["id"]);
+  if (id === null) return null;
+  const supplierRec = Option.getOrNull(Schema.decodeUnknownOption(WireRecord)(r["supplier"]));
   return {
     id,
     revision: asNumber(r.revision) ?? 1,
     status: r.status,
-    supplier:
-      supplierRec === null
-        ? null
-        : {
-            contactId: asContactId(supplierRec["contactId"]),
-            name: asString(supplierRec["name"]),
-            ico: asString(supplierRec["ico"]),
-            dic: asString(supplierRec["dic"]),
-          },
+    supplier: decodeExpenseSupplier(supplierRec),
     supplierDocumentNumber: asString(r["supplierDocumentNumber"]),
     issuedOn: asDate(r["issuedOn"]),
     taxableSupplyOn: asDate(r["taxableSupplyOn"]),
     dueOn: asDate(r["dueOn"]),
     currency: asCurrency(r["currency"]),
     total: asDecimalString(r["total"]),
-    vat:
-      rawVat === null
-        ? null
-        : Arr.map(rawVat, (entry) => {
-            const line = asRecord(entry);
-            return {
-              treatment: asVatTreatment(line["treatment"]),
-              base: asDecimalString(line["base"]) ?? "0",
-              vat: asDecimalString(line["vat"]) ?? "0",
-              selfAssessed:
-                line["selfAssessed"] === "standard" || line["selfAssessed"] === "reduced"
-                  ? line["selfAssessed"]
-                  : null,
-            };
-          }),
-    buckets: Arr.map(rawBuckets, (entry) => {
-      const b = asRecord(entry);
-      return {
-        treatment: asVatTreatment(b["treatment"]),
-        ratePercent: asDecimalString(b["ratePercent"]) ?? "0",
-        base: asDecimalString(b["base"]) ?? "0",
-        vat: asDecimalString(b["vat"]) ?? "0",
-        gross: asDecimalString(b["gross"]) ?? "0",
-        vatCzk: asDecimalString(b["vatCzk"]),
-      };
-    }),
-    fx:
-      fxRec === null
-        ? null
-        : {
-            rate: asDecimalString(fxRec["rate"]) ?? "1",
-            quantity: asNumber(fxRec["quantity"]) ?? 1,
-            fixingDate: asDate(fxRec["fixingDate"]),
-            source: fxRec["source"] === "manual" ? "manual" : "cnb",
-          },
-    totalCzk: asDecimalString(r["totalCzk"]),
-    deductibility: (() => {
-      const partial = asNumber(asRecord(r["deductibility"])["partial"]);
-      return partial !== null && partial >= 1 && partial <= 99
-        ? { partial: Math.round(partial) }
-        : decodeDeductibility(asString(r["deductibility"]));
-    })(),
-    deductibleVat: decodeMoney(asRecord(r["deductibleVat"])),
-    deductibleVatCzk: asDecimalString(r["deductibleVatCzk"]),
+    ...decodeExpenseTaxDetails(r),
     category: asString(r["category"]),
     tags: asTags(r["tags"]),
     note: asString(r["note"]),
-    attachments: Arr.filter(
-      Arr.map(rawAttachments, (raw) => decodeAttachment(asRecord(raw))),
-      (a): a is ExpenseAttachmentData => a !== null,
-    ),
-    payment: {
-      settlement: asSettlement(paymentRec["settlement"]),
-      paid: decodeMoney(asRecord(paymentRec["paid"])),
-      payments: asNumber(paymentRec["payments"]) ?? 0,
-    },
+    attachments: decodeExpenseAttachments(asList(r["attachments"]) ?? []),
+    payment: decodeExpensePayment(asRecord(r["payment"])),
     createdAt: asString(r["createdAt"]) ?? "",
     updatedAt: asString(r["updatedAt"]) ?? "",
   };
@@ -570,107 +592,112 @@ export interface BuiltExpensePayload {
   readonly errors: Readonly<Record<string, string>>;
 }
 
+type ExpenseFieldErrors = Record<string, string>;
+
+const trimmedOrNull = (value: string): string | null => Str.trim(value) || null;
+
+function expenseSupplier(form: ExpenseFormState) {
+  const name = Str.trim(form.supplierName);
+  const ico = trimmedOrNull(form.supplierIco);
+  if (name !== "") {
+    return { manual: { name, ico, dic: trimmedOrNull(form.supplierDic) } };
+  }
+  return ico === null ? null : { ico };
+}
+
+function writeExpenseDate(
+  payload: ExpenseDraftPayload,
+  errors: ExpenseFieldErrors,
+  field: "issuedOn" | "taxableSupplyOn" | "dueOn",
+  raw: string,
+  required = false,
+) {
+  const date = trimmedOrNull(raw);
+  if (date === null) {
+    if (required) errors[field] = "required";
+    payload[field] = null;
+  } else if (!datePattern.test(date)) {
+    errors[field] = "invalid_date";
+  } else {
+    payload[field] = date;
+  }
+}
+
+function writeExpenseTotal(
+  payload: ExpenseDraftPayload,
+  errors: ExpenseFieldErrors,
+  raw: string,
+  required: boolean,
+) {
+  const total = trimmedOrNull(raw);
+  if (total === null) {
+    if (required) errors["total"] = "required";
+    payload.total = null;
+    return;
+  }
+  const normalized = normalizeDecimal(total);
+  if (normalized === null || Number(normalized) < 0) errors["total"] = "invalid_number";
+  else payload.total = normalized;
+}
+
+function expenseVatLine(row: VatRowDraft, index: number, errors: ExpenseFieldErrors) {
+  const base = normalizeDecimal(row.base);
+  const vat = Str.trim(row.vat) === "" ? "0" : normalizeDecimal(row.vat);
+  if (base === null) errors[`vat.${index}.base`] = "invalid_number";
+  if (vat === null) errors[`vat.${index}.vat`] = "invalid_number";
+  return base === null || vat === null ? null : { treatment: row.treatment, base, vat };
+}
+
+function expenseVatLines(rows: ExpenseFormState["vatRows"], errors: ExpenseFieldErrors) {
+  if (rows.length === 0) return null;
+  const lines: NonNullable<ExpenseDraftPayload["vat"]> = [];
+  for (let index = 0; index < rows.length; index++) {
+    const row = rows[index];
+    if (row === undefined) continue;
+    const line = expenseVatLine(row, index, errors);
+    if (line !== null) lines.push(line);
+  }
+  return lines;
+}
+
+function writeExpenseDeductibility(
+  payload: ExpenseDraftPayload,
+  errors: ExpenseFieldErrors,
+  form: ExpenseFormState,
+) {
+  if (form.deductibilityMode === "full" || form.deductibilityMode === "none") {
+    payload.deductibility = form.deductibilityMode;
+    return;
+  }
+  const pct = Number.parseInt(Str.trim(form.deductiblePercent), 10);
+  if (!Number.isInteger(pct) || pct < 1 || pct > 99)
+    errors["deductiblePercent"] = "invalid_percent";
+  else payload.deductibility = { partial: pct };
+}
+
 /** Builds a strict ExpenseFields wire payload and returns client-side validation errors if any. */
 export const buildExpensePayload = (form: ExpenseFormState): BuiltExpensePayload => {
-  const errors: Record<string, string> = {};
+  const errors: ExpenseFieldErrors = {};
   const isComplete = form.status === "complete";
-  const payload: ExpenseDraftPayload = { status: form.status };
-
-  const name = Str.trim(form.supplierName);
-  const ico = Str.trim(form.supplierIco);
-  const dic = Str.trim(form.supplierDic);
-  if (name !== "") {
-    payload.supplier = {
-      manual: {
-        name,
-        ico: ico === "" ? null : ico,
-        dic: dic === "" ? null : dic,
-      },
-    };
-  } else if (ico !== "") {
-    payload.supplier = { ico };
-  } else {
-    payload.supplier = null;
-  }
-
-  payload.supplierDocumentNumber =
-    Str.trim(form.supplierDocumentNumber) === "" ? null : Str.trim(form.supplierDocumentNumber);
-
-  const issuedOn = Str.trim(form.issuedOn);
-  if (issuedOn === "") {
-    if (isComplete) errors["issuedOn"] = "required";
-    payload.issuedOn = null;
-  } else if (!datePattern.test(issuedOn)) {
-    errors["issuedOn"] = "invalid_date";
-  } else {
-    payload.issuedOn = issuedOn;
-  }
-
-  const taxableSupplyOn = Str.trim(form.taxableSupplyOn);
-  if (taxableSupplyOn === "") payload.taxableSupplyOn = null;
-  else if (!datePattern.test(taxableSupplyOn)) errors["taxableSupplyOn"] = "invalid_date";
-  else payload.taxableSupplyOn = taxableSupplyOn;
-
-  const dueOn = Str.trim(form.dueOn);
-  if (dueOn === "") payload.dueOn = null;
-  else if (!datePattern.test(dueOn)) errors["dueOn"] = "invalid_date";
-  else payload.dueOn = dueOn;
-
-  const currency = Str.toUpperCase(Str.trim(form.currency));
-  if (currency === "") {
-    if (isComplete) errors["currency"] = "required";
-    payload.currency = null;
-  } else {
-    payload.currency = currency;
-  }
-
-  const totalRaw = Str.trim(form.total);
-  if (totalRaw === "") {
-    if (isComplete) errors["total"] = "required";
-    payload.total = null;
-  } else {
-    const normalized = normalizeDecimal(totalRaw);
-    if (normalized === null || Number(normalized) < 0) errors["total"] = "invalid_number";
-    else payload.total = normalized;
-  }
-
-  if (form.vatRows.length === 0) {
-    payload.vat = null;
-  } else {
-    const vatLines: NonNullable<ExpenseDraftPayload["vat"]> = [];
-    for (let i = 0; i < form.vatRows.length; i++) {
-      const row = form.vatRows[i];
-      if (row === undefined) continue;
-      const base = normalizeDecimal(row.base);
-      const vat = Str.trim(row.vat) === "" ? "0" : normalizeDecimal(row.vat);
-      if (base === null) errors[`vat.${i}.base`] = "invalid_number";
-      if (vat === null) errors[`vat.${i}.vat`] = "invalid_number";
-      if (base !== null && vat !== null) {
-        vatLines.push({ treatment: row.treatment, base, vat });
-      }
-    }
-    payload.vat = vatLines;
-  }
-
-  if (form.deductibilityMode === "full") {
-    payload.deductibility = "full";
-  } else if (form.deductibilityMode === "none") {
-    payload.deductibility = "none";
-  } else {
-    const pct = Number.parseInt(Str.trim(form.deductiblePercent), 10);
-    if (!Number.isInteger(pct) || pct < 1 || pct > 99) {
-      errors["deductiblePercent"] = "invalid_percent";
-    } else {
-      payload.deductibility = { partial: pct };
-    }
-  }
-
-  payload.category = Str.trim(form.category) === "" ? null : Str.trim(form.category);
+  const payload: ExpenseDraftPayload = {
+    status: form.status,
+    supplier: expenseSupplier(form),
+    supplierDocumentNumber: trimmedOrNull(form.supplierDocumentNumber),
+  };
+  writeExpenseDate(payload, errors, "issuedOn", form.issuedOn, isComplete);
+  writeExpenseDate(payload, errors, "taxableSupplyOn", form.taxableSupplyOn);
+  writeExpenseDate(payload, errors, "dueOn", form.dueOn);
+  payload.currency = Str.toUpperCase(Str.trim(form.currency)) || null;
+  if (isComplete && payload.currency === null) errors["currency"] = "required";
+  writeExpenseTotal(payload, errors, form.total, isComplete);
+  payload.vat = expenseVatLines(form.vatRows, errors);
+  writeExpenseDeductibility(payload, errors, form);
+  payload.category = trimmedOrNull(form.category);
   payload.tags = Arr.filter(
     Arr.map(Str.split(",")(form.tags), (tag) => Str.trim(tag)),
     (tag) => tag !== "",
   );
-  payload.note = Str.trim(form.note) === "" ? null : Str.trim(form.note);
+  payload.note = trimmedOrNull(form.note);
 
   return { payload, errors };
 };

@@ -467,6 +467,20 @@ describe("expenses screens and API/transfer integration", () => {
     expect(attempts[1]?.idempotencyKey).toBe(attempts[0]?.idempotencyKey);
   });
 
+  test("entering edit mode preserves the mounted detail screen", async () => {
+    await root.render(within(<ExpenseDetailScreen expenseId={EXP_1} />));
+    await waitForScreen(() => root.container().querySelector('[aria-label="Edit"]') !== null);
+    const screen = root.container().querySelector("h1")?.parentElement;
+    const edit = root.container().querySelector<HTMLButtonElement>('[aria-label="Edit"]');
+    expect(screen).toBeDefined();
+    expect(edit).not.toBeNull();
+
+    await act(async () => edit?.click());
+
+    expect(element("expense-save")).not.toBeNull();
+    expect(root.container().querySelector("h1")?.parentElement === screen).toBe(true);
+  });
+
   test("end-to-end API + Transfer runtime loads, edits, pays, uploads and downloads attachments", async () => {
     installFakeTransfer(transferFake);
     transferFake.uploads.length = 0;
