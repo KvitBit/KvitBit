@@ -246,18 +246,11 @@ export const declareKvitbitStack = Effect.fn("declareKvitbitStack")(function* (
   }
 
   if (config.bootstrapFeedbackSecret ?? false) {
-    const targetId = feedbackSecretFqn(config.stage);
-    const feedbackDecl = Option.getOrUndefined(
-      Arr.findFirst(secretDeclarations(config), (decl) => decl.id === targetId),
+    const secret = yield* declareBootstrapSecret(
+      config,
+      feedbackSecretFqn(config.stage),
+      "KVITBIT_BOOTSTRAP_FEEDBACK_SECRET",
     );
-    if (feedbackDecl === undefined) {
-      return yield* BootstrapSelectionError.make({
-        flagName: "KVITBIT_BOOTSTRAP_FEEDBACK_SECRET",
-        expectedInclude: targetId,
-        observedIncludes: [],
-      });
-    }
-    const secret = yield* SecretManager.Secret(feedbackDecl.id, feedbackDecl.props);
     return {
       stage: config.stage,
       bootstrapFoundation: false as const,
@@ -269,18 +262,11 @@ export const declareKvitbitStack = Effect.fn("declareKvitbitStack")(function* (
   }
 
   if (config.bootstrapAltchaSecret ?? false) {
-    const targetId = altchaSecretFqn(config.stage);
-    const altchaDecl = Option.getOrUndefined(
-      Arr.findFirst(secretDeclarations(config), (decl) => decl.id === targetId),
+    const secret = yield* declareBootstrapSecret(
+      config,
+      altchaSecretFqn(config.stage),
+      "KVITBIT_BOOTSTRAP_ALTCHA_SECRET",
     );
-    if (altchaDecl === undefined) {
-      return yield* BootstrapSelectionError.make({
-        flagName: "KVITBIT_BOOTSTRAP_ALTCHA_SECRET",
-        expectedInclude: targetId,
-        observedIncludes: [],
-      });
-    }
-    const secret = yield* SecretManager.Secret(altchaDecl.id, altchaDecl.props);
     return {
       stage: config.stage,
       bootstrapFoundation: false as const,
@@ -292,18 +278,11 @@ export const declareKvitbitStack = Effect.fn("declareKvitbitStack")(function* (
   }
 
   if (config.bootstrapResendSecret ?? false) {
-    const targetId = resendSecretFqn(config.stage);
-    const resendDecl = Option.getOrUndefined(
-      Arr.findFirst(secretDeclarations(config), (decl) => decl.id === targetId),
+    const secret = yield* declareBootstrapSecret(
+      config,
+      resendSecretFqn(config.stage),
+      "KVITBIT_BOOTSTRAP_RESEND_SECRET",
     );
-    if (resendDecl === undefined) {
-      return yield* BootstrapSelectionError.make({
-        flagName: "KVITBIT_BOOTSTRAP_RESEND_SECRET",
-        expectedInclude: targetId,
-        observedIncludes: [],
-      });
-    }
-    const secret = yield* SecretManager.Secret(resendDecl.id, resendDecl.props);
     return {
       stage: config.stage,
       bootstrapFoundation: false as const,
@@ -315,18 +294,11 @@ export const declareKvitbitStack = Effect.fn("declareKvitbitStack")(function* (
   }
 
   if (config.bootstrapTurboCacheSecret ?? false) {
-    const targetId = turboCacheSecretFqn(config.stage);
-    const turboDecl = Option.getOrUndefined(
-      Arr.findFirst(secretDeclarations(config), (decl) => decl.id === targetId),
+    const secret = yield* declareBootstrapSecret(
+      config,
+      turboCacheSecretFqn(config.stage),
+      "KVITBIT_BOOTSTRAP_TURBO_CACHE_SECRET",
     );
-    if (turboDecl === undefined) {
-      return yield* BootstrapSelectionError.make({
-        flagName: "KVITBIT_BOOTSTRAP_TURBO_CACHE_SECRET",
-        expectedInclude: targetId,
-        observedIncludes: [],
-      });
-    }
-    const secret = yield* SecretManager.Secret(turboDecl.id, turboDecl.props);
     return {
       stage: config.stage,
       bootstrapFoundation: false as const,
@@ -338,22 +310,7 @@ export const declareKvitbitStack = Effect.fn("declareKvitbitStack")(function* (
   }
 
   if (config.bootstrapFoundation) {
-    // Stack.build supplies State at runtime even though StackServices omits it.
-    // Reuse that service so inspection shares the deploy's lease.
-    const state = yield* Effect.serviceOption(State.State);
-    if (Option.isNone(state)) {
-      return yield* BootstrapPopulatedStateError.make({
-        stackName: KVITBIT_STACK_NAME,
-        stage,
-        unexpectedResources: ["<state-inspection-unavailable>"],
-      });
-    }
-    yield* assertBootstrapSafeState({
-      stackName: KVITBIT_STACK_NAME,
-      stage,
-      allowedFoundationIds: foundationResourceIds(config),
-      state: yield* state.value,
-    });
+    yield* checkFoundationBootstrap(config);
   }
 
   const foundation = yield* declareFoundation(config);
@@ -372,6 +329,54 @@ export const declareKvitbitStack = Effect.fn("declareKvitbitStack")(function* (
     };
   }
 
+  return yield* declareWorkloadStack(config, foundation, tokenRouteExclusion);
+});
+
+const declareBootstrapSecret = Effect.fn("declareBootstrapSecret")(function* (
+  config: KvitbitStackConfig,
+  targetId: string,
+  flagName: string,
+) {
+  const declaration = Option.getOrUndefined(
+    Arr.findFirst(secretDeclarations(config), (decl) => decl.id === targetId),
+  );
+  if (declaration === undefined) {
+    return yield* BootstrapSelectionError.make({
+      flagName,
+      expectedInclude: targetId,
+      observedIncludes: [],
+    });
+  }
+  return yield* SecretManager.Secret(declaration.id, declaration.props);
+});
+
+const checkFoundationBootstrap = Effect.fn("checkFoundationBootstrap")(function* (
+  config: KvitbitStackConfig,
+) {
+  const stage = config.stage;
+  // Stack.build supplies State at runtime even though StackServices omits it.
+  // Reuse that service so inspection shares the deploy's lease.
+  const state = yield* Effect.serviceOption(State.State);
+  if (Option.isNone(state)) {
+    return yield* BootstrapPopulatedStateError.make({
+      stackName: KVITBIT_STACK_NAME,
+      stage,
+      unexpectedResources: ["<state-inspection-unavailable>"],
+    });
+  }
+  yield* assertBootstrapSafeState({
+    stackName: KVITBIT_STACK_NAME,
+    stage,
+    allowedFoundationIds: foundationResourceIds(config),
+    state: yield* state.value,
+  });
+});
+
+const declareWorkloadStack = Effect.fn("declareWorkloadStack")(function* (
+  config: KvitbitStackConfig,
+  foundation: Effect.Success<ReturnType<typeof declareFoundation>>,
+  tokenRouteExclusion: Effect.Success<ReturnType<typeof declareTokenRouteLogExclusion>>,
+) {
   const network = yield* declareNetworkAndRunners(config, {
     runnerServiceAccountEmail: foundation.runnerServiceAccountEmail,
     blobsBucketName: config.blobsBucket,
