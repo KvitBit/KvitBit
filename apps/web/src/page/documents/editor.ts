@@ -717,13 +717,15 @@ const resolveEffective = (model: Model): ViewModels.EffectiveBilling => {
   const contact = Arr.findFirst(data?.contacts ?? [], (c) => c.id === model.contactId).pipe(
     Option.getOrUndefined,
   );
-  const wsDefaults = data?.workspace?.defaults;
-  const seriesByKind: Partial<Record<"invoice" | "proforma", NumberingSeriesId>> = {};
-  for (const s of data?.series ?? []) {
-    if (s.isDefault && (s.kind === "invoice" || s.kind === "proforma")) {
-      seriesByKind[s.kind] = s.id;
-    }
-  }
+  return ViewModels.resolveBilling({
+    kind: model.kind,
+    document: documentBillingOverrides(model),
+    contact: contact?.defaults,
+    workspace: workspaceBillingDefaults(data),
+  });
+};
+
+const documentBillingOverrides = (model: Model): ViewModels.DocumentBillingValues => {
   const parsedDue =
     model.dueDaysOverride !== null && wholeNumberText.test(model.dueDaysOverride)
       ? Number(model.dueDaysOverride)
@@ -738,7 +740,19 @@ const resolveEffective = (model: Model): ViewModels.EffectiveBilling => {
   if (model.seriesOverride !== null)
     docValues.series = NumberingSeriesId.make(model.seriesOverride);
   if (model.noteOverride !== null) docValues.note = model.noteOverride;
+  return docValues;
+};
 
+const workspaceBillingDefaults = (
+  data: typeof LookupsData.Type | undefined,
+): ViewModels.WorkspaceBillingDefaults => {
+  const wsDefaults = data?.workspace?.defaults;
+  const seriesByKind: Partial<Record<"invoice" | "proforma", NumberingSeriesId>> = {};
+  for (const s of data?.series ?? []) {
+    if (s.isDefault && (s.kind === "invoice" || s.kind === "proforma")) {
+      seriesByKind[s.kind] = s.id;
+    }
+  }
   const wsValues: Types.Mutable<ViewModels.WorkspaceBillingDefaults> = { seriesByKind };
   if (wsDefaults !== undefined) {
     wsValues.currency = wsDefaults.currency;
@@ -747,13 +761,7 @@ const resolveEffective = (model: Model): ViewModels.EffectiveBilling => {
     wsValues.paymentMethod = wsDefaults.paymentMethod;
     if (wsDefaults.defaultNote !== null) wsValues.defaultNote = wsDefaults.defaultNote;
   }
-
-  return ViewModels.resolveBilling({
-    kind: model.kind,
-    document: docValues,
-    contact: contact?.defaults,
-    workspace: wsValues,
-  });
+  return wsValues;
 };
 
 const buildDocumentInput = (
@@ -763,32 +771,13 @@ const buildDocumentInput = (
   | { readonly ok: true; readonly input: DocumentInput }
   | { readonly ok: false; readonly error: string } => {
   if (model.contactId === "") return { ok: false, error: txt(locale, "needContact") };
-  const validLines: Array<LineInput> = [];
-  for (const line of model.lines) {
-    if (Str.trim(line.description) === "") continue;
-    const qty = parseDecimalText(line.quantity);
-    const price = parseDecimalText(line.unitPrice);
-    if (qty === undefined || price === undefined)
-      return { ok: false, error: txt(locale, "needLines") };
-    const entry: Types.Mutable<LineInput> = {
-      description: Str.trim(line.description),
-      quantity: qty,
-      unitPrice: price,
-      vat: line.vat,
-    };
-    if (line.itemId !== null) entry.item = PriceListItemId.make(line.itemId);
-    const unit = Str.trim(line.unit);
-    if (unit !== "") entry.unit = unit;
-    validLines.push(entry);
-  }
-  if (!Arr.isArrayNonEmpty(validLines)) return { ok: false, error: txt(locale, "needLines") };
+  const validLines = buildInputLines(model.lines);
+  if (validLines === null || !Arr.isArrayNonEmpty(validLines))
+    return { ok: false, error: txt(locale, "needLines") };
 
   const effective = resolveEffective(model);
   const issuedOn = isIsoDateString(model.issuedOn) ? model.issuedOn : todayPrague();
   const taxableSupplyOn = isIsoDateString(model.taxableSupplyOn) ? model.taxableSupplyOn : issuedOn;
-
-  const fxRate = model.manualFx ? parseDecimalText(model.fxRateInput) : undefined;
-  const fxQty = Number.parseInt(model.fxQuantityInput, 10);
 
   const input: Types.Mutable<DocumentInput> = {
     kind: model.kind,
@@ -802,6 +791,15 @@ const buildDocumentInput = (
     pricesIncludeVat: model.pricesIncludeVat,
     paymentMethod: effective.paymentMethod.value,
   };
+  applyDocumentInputOverrides(input, model, effective);
+  return { ok: true, input };
+};
+
+const applyDocumentInputOverrides = (
+  input: Types.Mutable<DocumentInput>,
+  model: Model,
+  effective: ViewModels.EffectiveBilling,
+): void => {
   if (effective.series.value !== null) input.series = effective.series.value;
   if (model.bankAccountId !== "") input.bankAccount = BankAccountId.make(model.bankAccountId);
   const variableSymbol = Str.trim(model.variableSymbol);
@@ -809,10 +807,29 @@ const buildDocumentInput = (
   const orderNumber = Str.trim(model.orderNumber);
   if (orderNumber !== "") input.orderNumber = orderNumber;
   if (effective.note.value !== "") input.note = effective.note.value;
-  if (model.manualFx && fxRate !== undefined && Number.isInteger(fxQty) && fxQty >= 1) {
-    input.fx = { manual: { rate: fxRate, quantity: fxQty } };
+  const fx = manualFxRate(model);
+  if (fx !== null) input.fx = { manual: fx };
+};
+
+const buildInputLines = (lines: ReadonlyArray<EditorLine>): Array<LineInput> | null => {
+  const validLines: Array<LineInput> = [];
+  for (const line of lines) {
+    if (Str.trim(line.description) === "") continue;
+    const qty = parseDecimalText(line.quantity);
+    const price = parseDecimalText(line.unitPrice);
+    if (qty === undefined || price === undefined) return null;
+    const entry: Types.Mutable<LineInput> = {
+      description: Str.trim(line.description),
+      quantity: qty,
+      unitPrice: price,
+      vat: line.vat,
+    };
+    if (line.itemId !== null) entry.item = PriceListItemId.make(line.itemId);
+    const unit = Str.trim(line.unit);
+    if (unit !== "") entry.unit = unit;
+    validLines.push(entry);
   }
-  return { ok: true, input };
+  return validLines;
 };
 
 const PREVIEW_DEBOUNCE_MS = 400;
@@ -941,44 +958,49 @@ const runDraftWrite = (
   const headers = key === undefined ? {} : idempotencyHeaders(key);
   return {
     model: next,
-    commands: [
-      apiCommand(
-        Message,
-        "WriteDraft",
-        (c) => {
-          switch (operation._tag) {
-            case "Edit":
-              return c.documents.edit({
-                params: { workspaceId, documentId: operation.id },
-                headers: ifMatch(operation.revision),
-                payload: operation.patch,
-              });
-            case "Create":
-              return c.documents.createDraft({
-                params: { workspaceId },
-                headers,
-                payload: operation.input,
-              });
-            case "IssueNew":
-              return c.documents.issueFromInput({
-                params: { workspaceId },
-                headers,
-                payload: { input: operation.input },
-              });
-            case "IssueDraft":
-              return c.documents.issueDraft({
-                params: { workspaceId, documentId: operation.id },
-                headers: { ...headers, ...ifMatch(operation.revision) },
-                payload: {},
-              });
-          }
-        },
-        (doc): Message => Message.DraftWriteSucceeded({ doc }),
-        (failure): Message => Message.DraftWriteFailed({ failure }),
-      ),
-    ],
+    commands: [draftWriteCommand(operation, workspaceId, headers)],
   };
 };
+
+const draftWriteCommand = (
+  operation: typeof DraftOperation.Type,
+  workspaceId: WorkspaceId,
+  headers: Partial<ReturnType<typeof idempotencyHeaders>>,
+) =>
+  apiCommand(
+    Message,
+    "WriteDraft",
+    (c) => {
+      switch (operation._tag) {
+        case "Edit":
+          return c.documents.edit({
+            params: { workspaceId, documentId: operation.id },
+            headers: ifMatch(operation.revision),
+            payload: operation.patch,
+          });
+        case "Create":
+          return c.documents.createDraft({
+            params: { workspaceId },
+            headers,
+            payload: operation.input,
+          });
+        case "IssueNew":
+          return c.documents.issueFromInput({
+            params: { workspaceId },
+            headers,
+            payload: { input: operation.input },
+          });
+        case "IssueDraft":
+          return c.documents.issueDraft({
+            params: { workspaceId, documentId: operation.id },
+            headers: { ...headers, ...ifMatch(operation.revision) },
+            payload: {},
+          });
+      }
+    },
+    (doc): Message => Message.DraftWriteSucceeded({ doc }),
+    (failure): Message => Message.DraftWriteFailed({ failure }),
+  );
 
 const retainedVariableSymbol = (model: Model): string | undefined =>
   Str.trim(model.variableSymbol) === "" ? model.savedInput?.variableSymbol : undefined;
@@ -1109,28 +1131,7 @@ const updateImpl = (
   if (writeFreezesForm(model) && editedFieldTag.test(message._tag)) return { model };
 
   return Message.match(message, {
-    LoadedLookups: ({ seq, data }) => {
-      const lookups = Remote.succeed(model.lookups, seq, data);
-      let next: Model = { ...model, lookups };
-      if (lookups === model.lookups) return { model };
-      if (route._tag === "DocumentEdit" && data.existingDoc !== null) {
-        next = hydrateFromDocument(next, data.existingDoc, true);
-        const input = buildDocumentInput(next, ctx.locale);
-        if (input.ok) next = { ...next, savedInput: input.input };
-      } else if (
-        route._tag === "DocumentNew" &&
-        route.from?._tag === "Duplicate" &&
-        data.existingDoc !== null
-      ) {
-        next = hydrateFromDocument(next, data.existingDoc, false);
-      } else if (route._tag === "DocumentNew" && route.from?._tag === "Template") {
-        const tpl = Arr.findFirst(data.templates, (t) => t.id === route.from?.id).pipe(
-          Option.getOrUndefined,
-        );
-        if (tpl !== undefined) next = applyTemplateToModel(next, tpl);
-      }
-      return maybeLoadFx(next, ws?.id);
-    },
+    LoadedLookups: (reply) => onLoadedLookups(model, route, ctx, ws, reply),
     FailedLookups: ({ seq, failure }) => ({
       model: { ...model, lookups: Remote.fail(model.lookups, seq, failure) },
     }),
@@ -1140,147 +1141,46 @@ const updateImpl = (
     FailedFx: ({ seq, failure }) => ({
       model: { ...model, fxLookup: Remote.fail(model.fxLookup, seq, failure) },
     }),
-    SelectedTemplate: ({ templateId }) => {
-      const data = Remote.dataOf(model.lookups);
-      const tpl = Arr.findFirst(data?.templates ?? [], (t) => t.id === templateId).pipe(
-        Option.getOrUndefined,
-      );
-      if (tpl === undefined) return { model };
-      const fxRes = maybeLoadFx(applyTemplateToModel(model, tpl), ws?.id);
-      return scheduleAfterEdit(fxRes.model, ws?.id, fxRes.commands);
-    },
-    SelectedContact: ({ contactId }) => {
-      const fxRes = maybeLoadFx({ ...model, contactId, submitError: null }, ws?.id);
-      return scheduleAfterEdit(fxRes.model, ws?.id, fxRes.commands);
-    },
+    SelectedTemplate: (reply) => onSelectedTemplate(model, ws, reply),
+    SelectedContact: (reply) => onSelectedContact(model, ws, reply),
     ToggledAres: () => ({
       model: { ...model, aresOpen: !model.aresOpen, aresError: null },
     }),
     ChangedAresIco: ({ value }) => ({ model: { ...model, aresIco: value, aresError: null } }),
-    SubmittedAres: () => {
-      if (
-        ws === null ||
-        model.aresBusy ||
-        writeFreezesForm(model) ||
-        !canRole(ws.role, "document.draft")
-      )
-        return { model };
-      const ico = Str.trim(model.aresIco);
-      return {
-        model: { ...model, aresBusy: true, aresError: null },
-        commands: [
-          apiCommand(
-            Message,
-            "AresQuickAdd",
-            (c) =>
-              c.contacts.fromIco({
-                params: { workspaceId: ws.id },
-                payload: { ico, role: "customer" },
-              }),
-            (raw): Message => {
-              const contact = readContact(raw);
-              if (contact === undefined) {
-                return Message.AresFailed({
-                  failure: {
-                    tag: "Unexpected",
-                    surface: "inline",
-                    text: { key: "error.unknown" },
-                    issues: [],
-                    retryable: true,
-                    staleRevision: false,
-                    freshBotProof: false,
-                    requestId: null,
-                  },
-                });
-              }
-              return Message.AresSucceeded({ contact });
-            },
-            (failure): Message => Message.AresFailed({ failure }),
-          ),
-        ],
-      };
-    },
-    AresSucceeded: ({ contact }) => {
-      const data = Remote.dataOf(model.lookups);
-      const nextLookups =
-        data === undefined || model.lookups._tag !== "Loaded"
-          ? model.lookups
-          : {
-              ...model.lookups,
-              data: {
-                ...data,
-                contacts: [
-                  contact,
-                  ...Arr.filter(data.contacts, (existing) => existing.id !== contact.id),
-                ],
-              },
-            };
-      const fx = maybeLoadFx(
+    SubmittedAres: () => onSubmittedAres(ws, model),
+    AresSucceeded: (reply) => onAresSucceeded(model, ws, ctx, reply),
+    AresFailed: (reply) => onAresFailed(model, ctx, reply),
+    ...editorBillingHandlers(model, ws),
+    ChangedFxRate: ({ value }) => scheduleAfterEdit({ ...model, fxRateInput: value }, ws?.id),
+    ChangedFxQuantity: ({ value }) =>
+      scheduleAfterEdit({ ...model, fxQuantityInput: value }, ws?.id),
+    AddedLine: () =>
+      scheduleAfterEdit(
         {
           ...model,
-          lookups: nextLookups,
-          contactId: contact.id,
-          aresOpen: false,
-          aresIco: "",
-          aresBusy: false,
-          aresError: null,
+          lines: [...model.lines, emptyLine(model.nextLineKey, regime)],
+          nextLineKey: model.nextLineKey + 1,
         },
         ws?.id,
-      );
-      return {
-        ...scheduleAfterEdit(fx.model, ws?.id, fx.commands),
-        outMessage: Intent_.toast(txt(ctx.locale, "aresAdded")),
-      };
-    },
-    AresFailed: ({ failure }) => ({
-      model: {
-        ...model,
-        aresBusy: false,
-        aresError: textOf(translator(ctx.locale), failure.text),
-      },
-    }),
-    ChangedIssuedOn: ({ value }) => {
-      const fxRes = maybeLoadFx({ ...model, issuedOn: value }, ws?.id);
-      return scheduleAfterEdit(fxRes.model, ws?.id, fxRes.commands);
-    },
-    ChangedTaxableSupplyOn: ({ value }) => {
-      const fxRes = maybeLoadFx({ ...model, taxableSupplyOn: value }, ws?.id);
-      return scheduleAfterEdit(fxRes.model, ws?.id, fxRes.commands);
-    },
+      ),
+    ...editorLineHandlers(model, ws, regime),
+    ...editorWriteHandlers(model, ctx, ws, regime),
+    ClickedRetry: () => onClickedRetry(ws, model, route),
+  } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
+};
+
+const editorBillingHandlers = (model: Model, ws: PageContext["workspace"]) =>
+  ({
+    ChangedIssuedOn: (reply) => onChangedIssuedOn(model, ws, reply),
+    ChangedTaxableSupplyOn: (reply) => onChangedTaxableSupplyOn(model, ws, reply),
     ChangedDueDays: ({ value }) =>
       scheduleAfterEdit({ ...model, dueDaysOverride: value === "" ? null : value }, ws?.id),
     ClearedDueDays: () => scheduleAfterEdit({ ...model, dueDaysOverride: null }, ws?.id),
-    ChangedCurrency: ({ value }) => {
-      const fxRes = maybeLoadFx(
-        { ...model, currencyOverride: value === "" ? null : value },
-        ws?.id,
-      );
-      return scheduleAfterEdit(fxRes.model, ws?.id, fxRes.commands);
-    },
-    ClearedCurrency: () => {
-      const fxRes = maybeLoadFx({ ...model, currencyOverride: null }, ws?.id);
-      return scheduleAfterEdit(fxRes.model, ws?.id, fxRes.commands);
-    },
-    ChangedLanguage: ({ value }) =>
-      scheduleAfterEdit(
-        {
-          ...model,
-          languageOverride: value === "cs" || value === "en" ? value : null,
-        },
-        ws?.id,
-      ),
+    ChangedCurrency: (reply) => onChangedCurrency(model, ws, reply),
+    ClearedCurrency: () => onClearedCurrency(model, ws),
+    ChangedLanguage: (reply) => onChangedLanguage(model, ws, reply),
     ClearedLanguage: () => scheduleAfterEdit({ ...model, languageOverride: null }, ws?.id),
-    ChangedPaymentMethod: ({ value }) =>
-      scheduleAfterEdit(
-        {
-          ...model,
-          paymentMethodOverride:
-            value === "bank_transfer" || value === "cash" || value === "card" || value === "other"
-              ? value
-              : null,
-        },
-        ws?.id,
-      ),
+    ChangedPaymentMethod: (reply) => onChangedPaymentMethod(model, ws, reply),
     ClearedPaymentMethod: () =>
       scheduleAfterEdit({ ...model, paymentMethodOverride: null }, ws?.id),
     ChangedSeries: ({ value }) =>
@@ -1294,309 +1194,618 @@ const updateImpl = (
     ChangedNote: ({ value }) =>
       scheduleAfterEdit({ ...model, noteOverride: value === "" ? null : value }, ws?.id),
     ClearedNote: () => scheduleAfterEdit({ ...model, noteOverride: null }, ws?.id),
-    ChangedNumberOverride: ({ value }) =>
-      canRole(ws?.role, "document.overrideNumber") && model.savedDoc?.status === "issued"
-        ? scheduleAfterEdit({ ...model, numberOverride: value }, ws?.id)
-        : { model },
+    ChangedNumberOverride: (reply) => onChangedNumberOverride(ws, model, reply),
     ToggledRefreshParties: ({ checked }) =>
       scheduleAfterEdit({ ...model, refreshParties: checked }, ws?.id),
     ToggledPricesIncludeVat: ({ checked }) =>
       scheduleAfterEdit({ ...model, pricesIncludeVat: checked }, ws?.id),
-    ToggledManualFx: ({ checked }) => {
-      const fxRes = maybeLoadFx({ ...model, manualFx: checked }, ws?.id);
-      return scheduleAfterEdit(fxRes.model, ws?.id, fxRes.commands);
-    },
-    ChangedFxRate: ({ value }) => scheduleAfterEdit({ ...model, fxRateInput: value }, ws?.id),
-    ChangedFxQuantity: ({ value }) =>
-      scheduleAfterEdit({ ...model, fxQuantityInput: value }, ws?.id),
-    AddedLine: () =>
-      scheduleAfterEdit(
-        {
-          ...model,
-          lines: [...model.lines, emptyLine(model.nextLineKey, regime)],
-          nextLineKey: model.nextLineKey + 1,
-        },
-        ws?.id,
-      ),
-    AddedPriceListItem: ({ itemId }) => {
-      const data = Remote.dataOf(model.lookups);
-      const item = Arr.findFirst(data?.priceList ?? [], (p) => p.id === itemId).pipe(
-        Option.getOrUndefined,
-      );
-      if (item === undefined) return { model };
-      const line: EditorLine = {
-        key: `l${model.nextLineKey}`,
-        itemId: item.id,
-        description:
-          item.description !== null && item.description !== ""
-            ? `${item.name} — ${item.description}`
-            : item.name,
-        quantity: "1",
-        unit: item.unit ?? "ks",
-        unitPrice: decimalToInput(item.unitPrice),
-        vat: item.vat ?? (regime === "vat_payer" ? "standard" : "outside_scope"),
-      };
-      return scheduleAfterEdit(
-        {
-          ...model,
-          lines: [...model.lines, line],
-          nextLineKey: model.nextLineKey + 1,
-        },
-        ws?.id,
-      );
-    },
-    UpdatedLineField: ({ key, field, value }) =>
-      scheduleAfterEdit(
-        {
-          ...model,
-          lines: Arr.map(model.lines, (l) => (l.key === key ? { ...l, [field]: value } : l)),
-        },
-        ws?.id,
-      ),
-    MovedLine: ({ key, direction }) => {
-      const idx = Option.getOrElse(
-        Arr.findFirstIndex(model.lines, (l) => l.key === key),
-        () => -1,
-      );
-      if (idx < 0) return { model };
-      const swap = direction === "up" ? idx - 1 : idx + 1;
-      if (swap < 0 || swap >= model.lines.length) return { model };
-      const copyLines = [...model.lines];
-      const current = copyLines[idx];
-      const target = copyLines[swap];
-      if (current === undefined || target === undefined) return { model };
-      copyLines[idx] = target;
-      copyLines[swap] = current;
-      return scheduleAfterEdit({ ...model, lines: copyLines }, ws?.id);
-    },
-    RemovedLine: ({ key }) =>
-      scheduleAfterEdit(
-        {
-          ...model,
-          lines:
-            model.lines.length <= 1
-              ? [emptyLine(model.nextLineKey, regime)]
-              : Arr.filter(model.lines, (l) => l.key !== key),
-          nextLineKey: model.lines.length <= 1 ? model.nextLineKey + 1 : model.nextLineKey,
-        },
-        ws?.id,
-      ),
-    DebouncedPreview: ({ seq }) => {
-      if (ws === null || seq !== model.previewSeq || model.serverPreview._tag !== "Idle") {
-        return { model };
-      }
-      const built = buildDocumentInput(model, ctx.locale);
-      if (!built.ok) return { model };
-      return {
-        model: { ...model, serverPreview: { _tag: "Loading", seq } },
-        commands: [
-          apiCommand(
-            Message,
-            "PreviewDocument",
-            (c) =>
-              c.documents.preview({
-                params: { workspaceId: ws.id },
-                payload: built.input,
-              }),
-            (doc): Message => Message.GotPreview({ seq, doc }),
-            (failure): Message => Message.FailedPreview({ seq, failure }),
-          ),
-        ],
-      };
-    },
-    GotPreview: ({ seq, doc }) => {
-      const serverPreview = Remote.succeed(model.serverPreview, seq, doc);
-      if (serverPreview === model.serverPreview) return { model };
-      const local = computePreview(model, regime);
-      return {
-        model: {
-          ...model,
-          serverPreview,
-          calcDrift: local !== null && !ViewModels.sameBreakdown(local.breakdown, doc.totals),
-        },
-      };
-    },
+    ToggledManualFx: (reply) => onToggledManualFx(model, ws, reply),
+  }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
+
+const editorLineHandlers = (model: Model, ws: PageContext["workspace"], regime: TaxRegime) =>
+  ({
+    AddedPriceListItem: (reply) => onAddedPriceListItem(model, regime, ws, reply),
+    UpdatedLineField: (reply) => onUpdatedLineField(model, ws, reply),
+    MovedLine: (reply) => onMovedLine(model, ws, reply),
+    RemovedLine: (reply) => onRemovedLine(model, regime, ws, reply),
+  }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
+
+const editorWriteHandlers = (
+  model: Model,
+  ctx: PageContext,
+  ws: PageContext["workspace"],
+  regime: TaxRegime,
+) =>
+  ({
+    DebouncedPreview: (reply) => onDebouncedPreview(ws, model, ctx, reply),
+    GotPreview: (reply) => onGotPreview(model, regime, reply),
     FailedPreview: ({ seq, failure }) => ({
       model: { ...model, serverPreview: Remote.fail(model.serverPreview, seq, failure) },
     }),
-    AutosaveDue: ({ seq }) => {
-      if (
-        ws === null ||
-        seq !== model.previewSeq ||
-        !model.dirty ||
-        !canWriteDraft(model, "autosave", ws)
-      ) {
-        return { model };
-      }
-      const ready = { ...model, autosaveReady: true };
-      return model.draftWrite === null ? startDraftWrite(ready, "autosave", ctx) : { model: ready };
-    },
-    ClickedRetryAutosave: () =>
-      model.dirty && model.autosaveError !== null
-        ? startDraftWrite(model, "autosave", ctx)
-        : { model },
-    GotRequestKey: ({ key }) => {
-      const write = model.draftWrite;
-      if (ws === null || write === null || !write.running) return { model };
-      const operation = write.operation;
-      if (operation._tag === "Edit" || operation.key !== null) return { model };
-      if (!canWriteDraft(model, write.intent, ws)) return { model: { ...model, draftWrite: null } };
-      return runDraftWrite(model, { ...write, operation: { ...operation, key } }, ws.id);
-    },
-    DraftWriteSucceeded: ({ doc }) => {
-      const write = model.draftWrite;
-      if (write === null || !write.running) return { model };
-      const saved: Model = {
-        ...model,
-        savedDoc: doc,
-        savedInput: "input" in write.operation ? write.operation.input : model.savedInput,
-        draftWrite: null,
-        dirty: write.seq !== model.previewSeq,
-        revisionState: "current",
-        revisionChanges: [],
-        autosaveError: null,
-        submitError: null,
-      };
-      if (write.intent === "issue" && write.operation._tag === "Edit") {
-        if (ws === null || saved.dirty || !canWriteDraft(saved, "issue", ws))
-          return { model: saved };
-        return runDraftWrite(
-          saved,
-          {
-            ...write,
-            operation: { _tag: "IssueDraft", id: doc.id, revision: doc.revision, key: null },
-          },
-          ws.id,
-        );
-      }
-      if (write.intent !== "autosave") return showSavedDocument(saved, doc);
-      return saved.dirty && saved.autosaveReady
-        ? startDraftWrite(saved, "autosave", ctx)
-        : { model: saved };
-    },
-    DraftWriteFailed: ({ failure }) => {
-      const write = model.draftWrite;
-      if (write === null || !write.running) return { model };
-      const error = textOf(translator(ctx.locale), failure.text);
-      const draftWrite = preserveRequestKey(failure) ? { ...write, running: false } : null;
-      const failed: Model = {
-        ...model,
-        draftWrite,
-        revisionState: failure.staleRevision ? "stale" : model.revisionState,
-        ...(write.intent === "autosave" ? { autosaveError: error } : { submitError: error }),
-      };
-      return write.intent === "autosave" &&
-        draftWrite === null &&
-        !failure.staleRevision &&
-        write.seq !== model.previewSeq &&
-        model.autosaveReady
-        ? startDraftWrite(failed, "autosave", ctx)
-        : { model: failed };
-    },
+    AutosaveDue: (reply) => onAutosaveDue(ws, model, ctx, reply),
+    ClickedRetryAutosave: () => onClickedRetryAutosave(model, ctx),
+    GotRequestKey: (reply) => onGotRequestKey(model, ws, reply),
+    DraftWriteSucceeded: (reply) => onDraftWriteSucceeded(model, ws, ctx, reply),
+    DraftWriteFailed: (reply) => onDraftWriteFailed(model, ctx, reply),
     ClickedSaveDraft: () => startDraftWrite(model, "save_draft", ctx),
     ClickedIssue: () => startDraftWrite(model, "issue", ctx),
-    ClickedSaveIssued: () => {
-      if (
-        ws === null ||
-        model.submitting ||
-        model.savedDoc?.status !== "issued" ||
-        retainedVariableSymbol(model) !== undefined ||
-        model.savedDoc.locked ||
-        model.aresBusy ||
-        (model.revisionState !== "current" && model.revisionState !== "review") ||
-        !canRole(ws.role, "document.edit")
-      ) {
-        return { model };
-      }
-      const built = buildDocumentInput(model, ctx.locale);
-      if (!built.ok) return { model: { ...model, submitError: built.error } };
-      const allowNumberOverride = canRole(ws.role, "document.overrideNumber");
-      const { series: _draftSeries, ...changes } = buildDraftPatch(built.input, model.savedInput);
-      const patch: Types.Mutable<DocumentPatch> = changes;
-      const number = Str.trim(model.numberOverride);
-      if (allowNumberOverride && number !== "" && number !== model.savedDoc.number)
-        patch.number = number;
-      if (model.refreshParties) patch.refreshParties = true;
-      const { id: editId, revision: editRev } = model.savedDoc;
-      return {
-        model: { ...model, submitting: true, submitError: null },
-        commands: [
-          apiCommand(
-            Message,
-            "SaveIssuedEdit",
-            (c) =>
-              c.documents.edit({
-                params: { workspaceId: ws.id, documentId: editId },
-                headers: ifMatch(editRev),
-                payload: patch,
-              }),
-            (doc): Message => Message.SavedDocument({ doc }),
-            (failure): Message => Message.FailedSubmit({ failure }),
-          ),
-        ],
-      };
-    },
+    ClickedSaveIssued: () => onClickedSaveIssued(ws, model, ctx),
     SavedDocument: ({ doc }) => (model.submitting ? showSavedDocument(model, doc) : { model }),
-    FailedSubmit: ({ failure }) => ({
-      model: {
-        ...model,
-        submitting: false,
-        submitError: textOf(translator(ctx.locale), failure.text),
-        revisionState: failure.staleRevision ? "stale" : model.revisionState,
-      },
-    }),
-    ClickedReloadRevision: () => {
-      const doc = model.savedDoc;
-      if (ws === null || doc === null || model.revisionState !== "stale") return { model };
-      return {
-        model: { ...model, revisionState: "loading" },
-        commands: [
-          apiCommand(
-            Message,
-            "ReloadDocumentRevision",
-            (c) => c.documents.get({ params: { workspaceId: ws.id, documentId: doc.id } }),
-            (loadedDoc): Message => Message.LoadedRevision({ doc: loadedDoc }),
-            (failure): Message => Message.FailedRevision({ failure }),
-          ),
-        ],
-      };
+    FailedSubmit: (reply) => onFailedSubmit(model, ctx, reply),
+    ClickedReloadRevision: () => onClickedReloadRevision(model, ws),
+    LoadedRevision: (reply) => onLoadedRevision(model, ctx, reply),
+    FailedRevision: (reply) => onFailedRevision(model, ctx, reply),
+  }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
+
+const onAresFailed = (
+  model: Model,
+  ctx: PageContext,
+  { failure }: Extract<Message, { readonly _tag: "AresFailed" }>,
+) => ({
+  model: {
+    ...model,
+    aresBusy: false,
+    aresError: textOf(translator(ctx.locale), failure.text),
+  },
+});
+
+const onChangedLanguage = (
+  model: Model,
+  ws: PageContext["workspace"],
+  { value }: Extract<Message, { readonly _tag: "ChangedLanguage" }>,
+) =>
+  scheduleAfterEdit(
+    {
+      ...model,
+      languageOverride: value === "cs" || value === "en" ? value : null,
     },
-    LoadedRevision: ({ doc }) => {
-      const previous = model.savedDoc;
-      if (previous === null || model.revisionState !== "loading" || previous.id !== doc.id) {
-        return { model };
-      }
-      const canContinue = previous.status === doc.status && !doc.locked;
-      return {
+    ws?.id,
+  );
+
+const onChangedPaymentMethod = (
+  model: Model,
+  ws: PageContext["workspace"],
+  { value }: Extract<Message, { readonly _tag: "ChangedPaymentMethod" }>,
+) =>
+  scheduleAfterEdit(
+    {
+      ...model,
+      paymentMethodOverride:
+        value === "bank_transfer" || value === "cash" || value === "card" || value === "other"
+          ? value
+          : null,
+    },
+    ws?.id,
+  );
+
+const onChangedNumberOverride = (
+  ws: PageContext["workspace"],
+  model: Model,
+  { value }: Extract<Message, { readonly _tag: "ChangedNumberOverride" }>,
+) =>
+  canRole(ws?.role, "document.overrideNumber") && model.savedDoc?.status === "issued"
+    ? scheduleAfterEdit({ ...model, numberOverride: value }, ws?.id)
+    : { model };
+
+const onUpdatedLineField = (
+  model: Model,
+  ws: PageContext["workspace"],
+  { key, field, value }: Extract<Message, { readonly _tag: "UpdatedLineField" }>,
+) =>
+  scheduleAfterEdit(
+    {
+      ...model,
+      lines: Arr.map(model.lines, (l) => (l.key === key ? { ...l, [field]: value } : l)),
+    },
+    ws?.id,
+  );
+
+const onRemovedLine = (
+  model: Model,
+  regime: TaxRegime,
+  ws: PageContext["workspace"],
+  { key }: Extract<Message, { readonly _tag: "RemovedLine" }>,
+) =>
+  scheduleAfterEdit(
+    {
+      ...model,
+      lines:
+        model.lines.length <= 1
+          ? [emptyLine(model.nextLineKey, regime)]
+          : Arr.filter(model.lines, (l) => l.key !== key),
+      nextLineKey: model.lines.length <= 1 ? model.nextLineKey + 1 : model.nextLineKey,
+    },
+    ws?.id,
+  );
+
+const onClickedRetryAutosave = (model: Model, ctx: PageContext) =>
+  model.dirty && model.autosaveError !== null ? startDraftWrite(model, "autosave", ctx) : { model };
+
+const onFailedSubmit = (
+  model: Model,
+  ctx: PageContext,
+  { failure }: Extract<Message, { readonly _tag: "FailedSubmit" }>,
+) => ({
+  model: {
+    ...model,
+    submitting: false,
+    submitError: textOf(translator(ctx.locale), failure.text),
+    revisionState: failure.staleRevision ? "stale" : model.revisionState,
+  },
+});
+
+const onFailedRevision = (
+  model: Model,
+  ctx: PageContext,
+  { failure }: Extract<Message, { readonly _tag: "FailedRevision" }>,
+): PageReturn<Model, Message> =>
+  model.revisionState === "loading"
+    ? {
         model: {
           ...model,
-          savedDoc: doc,
-          revisionState: canContinue ? "review" : "blocked",
-          revisionChanges: changedDocumentFields(previous, doc, ctx.locale),
-          submitError: null,
-          autosaveError: null,
+          revisionState: "stale",
+          submitError: textOf(translator(ctx.locale), failure.text),
         },
-      };
-    },
-    FailedRevision: ({ failure }) =>
-      model.revisionState === "loading"
-        ? {
-            model: {
-              ...model,
-              revisionState: "stale",
-              submitError: textOf(translator(ctx.locale), failure.text),
-            },
+      }
+    : { model };
+
+const onLoadedLookups = (
+  model: Model,
+  route: Route,
+  ctx: PageContext,
+  ws: PageContext["workspace"],
+  { seq, data }: Extract<Message, { readonly _tag: "LoadedLookups" }>,
+) => {
+  const lookups = Remote.succeed(model.lookups, seq, data);
+  let next: Model = { ...model, lookups };
+  if (lookups === model.lookups) return { model };
+  if (route._tag === "DocumentEdit" && data.existingDoc !== null) {
+    next = hydrateFromDocument(next, data.existingDoc, true);
+    const input = buildDocumentInput(next, ctx.locale);
+    if (input.ok) next = { ...next, savedInput: input.input };
+  } else if (
+    route._tag === "DocumentNew" &&
+    route.from?._tag === "Duplicate" &&
+    data.existingDoc !== null
+  ) {
+    next = hydrateFromDocument(next, data.existingDoc, false);
+  } else if (route._tag === "DocumentNew" && route.from?._tag === "Template") {
+    const tpl = Arr.findFirst(data.templates, (t) => t.id === route.from?.id).pipe(
+      Option.getOrUndefined,
+    );
+    if (tpl !== undefined) next = applyTemplateToModel(next, tpl);
+  }
+  return maybeLoadFx(next, ws?.id);
+};
+
+const onSelectedTemplate = (
+  model: Model,
+  ws: PageContext["workspace"],
+  { templateId }: Extract<Message, { readonly _tag: "SelectedTemplate" }>,
+) => {
+  const data = Remote.dataOf(model.lookups);
+  const tpl = Arr.findFirst(data?.templates ?? [], (t) => t.id === templateId).pipe(
+    Option.getOrUndefined,
+  );
+  if (tpl === undefined) return { model };
+  const fxRes = maybeLoadFx(applyTemplateToModel(model, tpl), ws?.id);
+  return scheduleAfterEdit(fxRes.model, ws?.id, fxRes.commands);
+};
+
+const onSelectedContact = (
+  model: Model,
+  ws: PageContext["workspace"],
+  { contactId }: Extract<Message, { readonly _tag: "SelectedContact" }>,
+) => {
+  const fxRes = maybeLoadFx({ ...model, contactId, submitError: null }, ws?.id);
+  return scheduleAfterEdit(fxRes.model, ws?.id, fxRes.commands);
+};
+
+const onSubmittedAres = (ws: PageContext["workspace"], model: Model) => {
+  if (
+    ws === null ||
+    model.aresBusy ||
+    writeFreezesForm(model) ||
+    !canRole(ws.role, "document.draft")
+  )
+    return { model };
+  const ico = Str.trim(model.aresIco);
+  return {
+    model: { ...model, aresBusy: true, aresError: null },
+    commands: [
+      apiCommand(
+        Message,
+        "AresQuickAdd",
+        (c) =>
+          c.contacts.fromIco({
+            params: { workspaceId: ws.id },
+            payload: { ico, role: "customer" },
+          }),
+        (raw): Message => {
+          const contact = readContact(raw);
+          if (contact === undefined) {
+            return Message.AresFailed({
+              failure: {
+                tag: "Unexpected",
+                surface: "inline",
+                text: { key: "error.unknown" },
+                issues: [],
+                retryable: true,
+                staleRevision: false,
+                freshBotProof: false,
+                requestId: null,
+              },
+            });
           }
-        : { model },
-    ClickedRetry: () => {
-      if (ws === null) return { model };
-      const lookups = Remote.load(model.lookups);
-      return {
-        model: { ...model, lookups },
-        commands: [loadLookupsCommand(ws.id, route, Remote.seqOf(lookups))],
-      };
+          return Message.AresSucceeded({ contact });
+        },
+        (failure): Message => Message.AresFailed({ failure }),
+      ),
+    ],
+  };
+};
+
+const onAresSucceeded = (
+  model: Model,
+  ws: PageContext["workspace"],
+  ctx: PageContext,
+  { contact }: Extract<Message, { readonly _tag: "AresSucceeded" }>,
+) => {
+  const data = Remote.dataOf(model.lookups);
+  const nextLookups =
+    data === undefined || model.lookups._tag !== "Loaded"
+      ? model.lookups
+      : {
+          ...model.lookups,
+          data: {
+            ...data,
+            contacts: [
+              contact,
+              ...Arr.filter(data.contacts, (existing) => existing.id !== contact.id),
+            ],
+          },
+        };
+  const fx = maybeLoadFx(
+    {
+      ...model,
+      lookups: nextLookups,
+      contactId: contact.id,
+      aresOpen: false,
+      aresIco: "",
+      aresBusy: false,
+      aresError: null,
     },
-  } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
+    ws?.id,
+  );
+  return {
+    ...scheduleAfterEdit(fx.model, ws?.id, fx.commands),
+    outMessage: Intent_.toast(txt(ctx.locale, "aresAdded")),
+  };
+};
+
+const onChangedIssuedOn = (
+  model: Model,
+  ws: PageContext["workspace"],
+  { value }: Extract<Message, { readonly _tag: "ChangedIssuedOn" }>,
+) => {
+  const fxRes = maybeLoadFx({ ...model, issuedOn: value }, ws?.id);
+  return scheduleAfterEdit(fxRes.model, ws?.id, fxRes.commands);
+};
+
+const onChangedTaxableSupplyOn = (
+  model: Model,
+  ws: PageContext["workspace"],
+  { value }: Extract<Message, { readonly _tag: "ChangedTaxableSupplyOn" }>,
+) => {
+  const fxRes = maybeLoadFx({ ...model, taxableSupplyOn: value }, ws?.id);
+  return scheduleAfterEdit(fxRes.model, ws?.id, fxRes.commands);
+};
+
+const onChangedCurrency = (
+  model: Model,
+  ws: PageContext["workspace"],
+  { value }: Extract<Message, { readonly _tag: "ChangedCurrency" }>,
+) => {
+  const fxRes = maybeLoadFx({ ...model, currencyOverride: value === "" ? null : value }, ws?.id);
+  return scheduleAfterEdit(fxRes.model, ws?.id, fxRes.commands);
+};
+
+const onClearedCurrency = (model: Model, ws: PageContext["workspace"]) => {
+  const fxRes = maybeLoadFx({ ...model, currencyOverride: null }, ws?.id);
+  return scheduleAfterEdit(fxRes.model, ws?.id, fxRes.commands);
+};
+
+const onToggledManualFx = (
+  model: Model,
+  ws: PageContext["workspace"],
+  { checked }: Extract<Message, { readonly _tag: "ToggledManualFx" }>,
+) => {
+  const fxRes = maybeLoadFx({ ...model, manualFx: checked }, ws?.id);
+  return scheduleAfterEdit(fxRes.model, ws?.id, fxRes.commands);
+};
+
+const onAddedPriceListItem = (
+  model: Model,
+  regime: TaxRegime,
+  ws: PageContext["workspace"],
+  { itemId }: Extract<Message, { readonly _tag: "AddedPriceListItem" }>,
+) => {
+  const data = Remote.dataOf(model.lookups);
+  const item = Arr.findFirst(data?.priceList ?? [], (p) => p.id === itemId).pipe(
+    Option.getOrUndefined,
+  );
+  if (item === undefined) return { model };
+  const line: EditorLine = {
+    key: `l${model.nextLineKey}`,
+    itemId: item.id,
+    description:
+      item.description !== null && item.description !== ""
+        ? `${item.name} — ${item.description}`
+        : item.name,
+    quantity: "1",
+    unit: item.unit ?? "ks",
+    unitPrice: decimalToInput(item.unitPrice),
+    vat: item.vat ?? (regime === "vat_payer" ? "standard" : "outside_scope"),
+  };
+  return scheduleAfterEdit(
+    {
+      ...model,
+      lines: [...model.lines, line],
+      nextLineKey: model.nextLineKey + 1,
+    },
+    ws?.id,
+  );
+};
+
+const onMovedLine = (
+  model: Model,
+  ws: PageContext["workspace"],
+  { key, direction }: Extract<Message, { readonly _tag: "MovedLine" }>,
+) => {
+  const idx = Option.getOrElse(
+    Arr.findFirstIndex(model.lines, (l) => l.key === key),
+    () => -1,
+  );
+  if (idx < 0) return { model };
+  const swap = direction === "up" ? idx - 1 : idx + 1;
+  if (swap < 0 || swap >= model.lines.length) return { model };
+  const copyLines = [...model.lines];
+  const current = copyLines[idx];
+  const target = copyLines[swap];
+  if (current === undefined || target === undefined) return { model };
+  copyLines[idx] = target;
+  copyLines[swap] = current;
+  return scheduleAfterEdit({ ...model, lines: copyLines }, ws?.id);
+};
+
+const onDebouncedPreview = (
+  ws: PageContext["workspace"],
+  model: Model,
+  ctx: PageContext,
+  { seq }: Extract<Message, { readonly _tag: "DebouncedPreview" }>,
+): PageReturn<Model, Message> => {
+  if (ws === null || seq !== model.previewSeq || model.serverPreview._tag !== "Idle") {
+    return { model };
+  }
+  const built = buildDocumentInput(model, ctx.locale);
+  if (!built.ok) return { model };
+  return {
+    model: { ...model, serverPreview: { _tag: "Loading", seq } },
+    commands: [
+      apiCommand(
+        Message,
+        "PreviewDocument",
+        (c) =>
+          c.documents.preview({
+            params: { workspaceId: ws.id },
+            payload: built.input,
+          }),
+        (doc): Message => Message.GotPreview({ seq, doc }),
+        (failure): Message => Message.FailedPreview({ seq, failure }),
+      ),
+    ],
+  };
+};
+
+const onGotPreview = (
+  model: Model,
+  regime: TaxRegime,
+  { seq, doc }: Extract<Message, { readonly _tag: "GotPreview" }>,
+) => {
+  const serverPreview = Remote.succeed(model.serverPreview, seq, doc);
+  if (serverPreview === model.serverPreview) return { model };
+  const local = computePreview(model, regime);
+  return {
+    model: {
+      ...model,
+      serverPreview,
+      calcDrift: local !== null && !ViewModels.sameBreakdown(local.breakdown, doc.totals),
+    },
+  };
+};
+
+const onAutosaveDue = (
+  ws: PageContext["workspace"],
+  model: Model,
+  ctx: PageContext,
+  { seq }: Extract<Message, { readonly _tag: "AutosaveDue" }>,
+) => {
+  if (
+    ws === null ||
+    seq !== model.previewSeq ||
+    !model.dirty ||
+    !canWriteDraft(model, "autosave", ws)
+  ) {
+    return { model };
+  }
+  const ready = { ...model, autosaveReady: true };
+  return model.draftWrite === null ? startDraftWrite(ready, "autosave", ctx) : { model: ready };
+};
+
+const onGotRequestKey = (
+  model: Model,
+  ws: PageContext["workspace"],
+  { key }: Extract<Message, { readonly _tag: "GotRequestKey" }>,
+) => {
+  const write = model.draftWrite;
+  if (ws === null || write === null || !write.running) return { model };
+  const operation = write.operation;
+  if (operation._tag === "Edit" || operation.key !== null) return { model };
+  if (!canWriteDraft(model, write.intent, ws)) return { model: { ...model, draftWrite: null } };
+  return runDraftWrite(model, { ...write, operation: { ...operation, key } }, ws.id);
+};
+
+const onDraftWriteSucceeded = (
+  model: Model,
+  ws: PageContext["workspace"],
+  ctx: PageContext,
+  { doc }: Extract<Message, { readonly _tag: "DraftWriteSucceeded" }>,
+) => {
+  const write = model.draftWrite;
+  if (write === null || !write.running) return { model };
+  const saved: Model = {
+    ...model,
+    savedDoc: doc,
+    savedInput: "input" in write.operation ? write.operation.input : model.savedInput,
+    draftWrite: null,
+    dirty: write.seq !== model.previewSeq,
+    revisionState: "current",
+    revisionChanges: [],
+    autosaveError: null,
+    submitError: null,
+  };
+  if (write.intent === "issue" && write.operation._tag === "Edit") {
+    if (ws === null || saved.dirty || !canWriteDraft(saved, "issue", ws)) return { model: saved };
+    return runDraftWrite(
+      saved,
+      {
+        ...write,
+        operation: { _tag: "IssueDraft", id: doc.id, revision: doc.revision, key: null },
+      },
+      ws.id,
+    );
+  }
+  if (write.intent !== "autosave") return showSavedDocument(saved, doc);
+  return saved.dirty && saved.autosaveReady
+    ? startDraftWrite(saved, "autosave", ctx)
+    : { model: saved };
+};
+
+const onDraftWriteFailed = (
+  model: Model,
+  ctx: PageContext,
+  { failure }: Extract<Message, { readonly _tag: "DraftWriteFailed" }>,
+) => {
+  const write = model.draftWrite;
+  if (write === null || !write.running) return { model };
+  const error = textOf(translator(ctx.locale), failure.text);
+  const draftWrite = preserveRequestKey(failure) ? { ...write, running: false } : null;
+  const failed: Model = {
+    ...model,
+    draftWrite,
+    revisionState: failure.staleRevision ? "stale" : model.revisionState,
+    ...(write.intent === "autosave" ? { autosaveError: error } : { submitError: error }),
+  };
+  return write.intent === "autosave" &&
+    draftWrite === null &&
+    !failure.staleRevision &&
+    write.seq !== model.previewSeq &&
+    model.autosaveReady
+    ? startDraftWrite(failed, "autosave", ctx)
+    : { model: failed };
+};
+
+const onClickedSaveIssued = (ws: PageContext["workspace"], model: Model, ctx: PageContext) => {
+  if (
+    ws === null ||
+    model.submitting ||
+    model.savedDoc?.status !== "issued" ||
+    retainedVariableSymbol(model) !== undefined ||
+    model.savedDoc.locked ||
+    model.aresBusy ||
+    (model.revisionState !== "current" && model.revisionState !== "review") ||
+    !canRole(ws.role, "document.edit")
+  ) {
+    return { model };
+  }
+  const built = buildDocumentInput(model, ctx.locale);
+  if (!built.ok) return { model: { ...model, submitError: built.error } };
+  const allowNumberOverride = canRole(ws.role, "document.overrideNumber");
+  const { series: _draftSeries, ...changes } = buildDraftPatch(built.input, model.savedInput);
+  const patch: Types.Mutable<DocumentPatch> = changes;
+  const number = Str.trim(model.numberOverride);
+  if (allowNumberOverride && number !== "" && number !== model.savedDoc.number)
+    patch.number = number;
+  if (model.refreshParties) patch.refreshParties = true;
+  const { id: editId, revision: editRev } = model.savedDoc;
+  return {
+    model: { ...model, submitting: true, submitError: null },
+    commands: [
+      apiCommand(
+        Message,
+        "SaveIssuedEdit",
+        (c) =>
+          c.documents.edit({
+            params: { workspaceId: ws.id, documentId: editId },
+            headers: ifMatch(editRev),
+            payload: patch,
+          }),
+        (doc): Message => Message.SavedDocument({ doc }),
+        (failure): Message => Message.FailedSubmit({ failure }),
+      ),
+    ],
+  };
+};
+
+const onClickedReloadRevision = (
+  model: Model,
+  ws: PageContext["workspace"],
+): PageReturn<Model, Message> => {
+  const doc = model.savedDoc;
+  if (ws === null || doc === null || model.revisionState !== "stale") return { model };
+  return {
+    model: { ...model, revisionState: "loading" },
+    commands: [
+      apiCommand(
+        Message,
+        "ReloadDocumentRevision",
+        (c) => c.documents.get({ params: { workspaceId: ws.id, documentId: doc.id } }),
+        (loadedDoc): Message => Message.LoadedRevision({ doc: loadedDoc }),
+        (failure): Message => Message.FailedRevision({ failure }),
+      ),
+    ],
+  };
+};
+
+const onLoadedRevision = (
+  model: Model,
+  ctx: PageContext,
+  { doc }: Extract<Message, { readonly _tag: "LoadedRevision" }>,
+): PageReturn<Model, Message> => {
+  const previous = model.savedDoc;
+  if (previous === null || model.revisionState !== "loading" || previous.id !== doc.id) {
+    return { model };
+  }
+  const canContinue = previous.status === doc.status && !doc.locked;
+  return {
+    model: {
+      ...model,
+      savedDoc: doc,
+      revisionState: canContinue ? "review" : "blocked",
+      revisionChanges: changedDocumentFields(previous, doc, ctx.locale),
+      submitError: null,
+      autosaveError: null,
+    },
+  };
+};
+
+const onClickedRetry = (ws: PageContext["workspace"], model: Model, route: Route) => {
+  if (ws === null) return { model };
+  const lookups = Remote.load(model.lookups);
+  return {
+    model: { ...model, lookups },
+    commands: [loadLookupsCommand(ws.id, route, Remote.seqOf(lookups))],
+  };
 };
 
 export const update: {
@@ -1623,18 +1832,6 @@ const computePreview = (model: Model, regime: TaxRegime): ViewModels.LivePreview
   const effective = resolveEffective(model);
   const data = Remote.dataOf(model.lookups);
   const taxPoint = isIsoDateString(model.taxableSupplyOn) ? model.taxableSupplyOn : todayPrague();
-  const cnbFx = Remote.dataOf(model.fxLookup);
-  const manualRate = model.manualFx ? parseDecimalText(model.fxRateInput) : undefined;
-  const manualQty = Number.parseInt(model.fxQuantityInput, 10);
-  const fx: ViewModels.FxRate | null =
-    effective.currency.value === "CZK"
-      ? null
-      : model.manualFx && manualRate !== undefined && Number.isInteger(manualQty) && manualQty >= 1
-        ? { rate: manualRate, quantity: manualQty }
-        : cnbFx !== undefined
-          ? { rate: cnbFx.rate, quantity: cnbFx.quantity }
-          : null;
-
   const previewLines: Array<ViewModels.PreviewLine> = Arr.map(model.lines, (l) => ({
     quantity: parseDecimalText(l.quantity) ?? BigDecimal.fromBigInt(0n),
     unitPrice: parseDecimalText(l.unitPrice) ?? BigDecimal.fromBigInt(0n),
@@ -1646,7 +1843,7 @@ const computePreview = (model: Model, regime: TaxRegime): ViewModels.LivePreview
     currency: effective.currency.value,
     taxPoint,
     pricesIncludeVat: model.pricesIncludeVat,
-    fx,
+    fx: previewFx(model, effective.currency.value),
     paymentRounding: data?.workspace?.defaults?.paymentRounding ?? "none",
     direction: "outgoing",
     taxRegime: regime,
@@ -1655,59 +1852,74 @@ const computePreview = (model: Model, regime: TaxRegime): ViewModels.LivePreview
   return Result.isSuccess(res) ? res.success : null;
 };
 
+const previewFx = (model: Model, currency: CurrencyCode): ViewModels.FxRate | null => {
+  if (currency === "CZK") return null;
+  const cnbFx = Remote.dataOf(model.fxLookup);
+  const manual = manualFxRate(model);
+  if (manual !== null) return manual;
+  return cnbFx === undefined ? null : { rate: cnbFx.rate, quantity: cnbFx.quantity };
+};
+
+const manualFxRate = (model: Model): ViewModels.FxRate | null => {
+  if (!model.manualFx) return null;
+  const rate = parseDecimalText(model.fxRateInput);
+  const quantity = Number.parseInt(model.fxQuantityInput, 10);
+  return rate !== undefined && Number.isInteger(quantity) && quantity >= 1
+    ? { rate, quantity }
+    : null;
+};
+
 const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
   const { locale } = ctx;
-  const t = translator(locale);
   const ws = ctx.workspace;
-  const route = model.route;
   if (ws === null) {
     return page(h, [banner(h, { text: sharedCopy(locale, "noWorkspace"), tone: "error" })]);
   }
-  const regime = ws.taxRegime;
+
   const data = Remote.dataOf(model.lookups);
-  const effective = resolveEffective(model);
-  const preview = computePreview(model, regime);
-  const serverDoc = Remote.dataOf(model.serverPreview) ?? (model.dirty ? null : model.savedDoc);
-  const displayBuckets = serverDoc?.totals.buckets ?? preview?.breakdown.buckets ?? [];
-  const displayTotals =
-    serverDoc !== null
-      ? {
-          net: serverDoc.totals.net,
-          vat: serverDoc.totals.vat,
-          gross: serverDoc.totals.gross,
-          vatCzk: serverDoc.totals.vatCzk,
-          roundingAdjustment: serverDoc.totals.roundingAdjustment,
-        }
-      : preview !== null
-        ? {
-            net: preview.breakdown.net,
-            vat: preview.breakdown.vat,
-            gross: preview.breakdown.gross,
-            vatCzk: preview.breakdown.vatCzk,
-            roundingAdjustment: preview.breakdown.roundingAdjustment,
-          }
-        : null;
-  const isIssuedEdit = model.savedDoc?.status === "issued";
-  const selectedContact = Arr.findFirst(data?.contacts ?? [], (c) => c.id === model.contactId).pipe(
-    Option.getOrUndefined,
-  );
-  const cnbFx = Remote.dataOf(model.fxLookup);
-
   const issuedIso = isIsoDateString(model.issuedOn) ? model.issuedOn : todayPrague();
-  const computedDue = addDaysIso(issuedIso, effective.dueDays.value);
-
   const mayEdit =
     canRole(ws.role, "document.edit") &&
     (model.savedDoc === null ||
       (!model.savedDoc.locked && model.savedDoc.status !== "cancelled")) &&
     model.revisionState !== "blocked";
-  const activeWrite = model.draftWrite?.running === true;
   const retainedSymbol = retainedVariableSymbol(model);
-  const blockedFor = (intent: WriteIntent) =>
-    retainedSymbol !== undefined ||
-    model.aresBusy ||
-    (model.draftWrite !== null && (model.draftWrite.running || model.draftWrite.intent !== intent));
-  const headerActions = [
+
+  return page(h, [
+    pageHeader(h, {
+      title: title(model, ctx),
+      subtitle: txt(locale, "subtitle"),
+      actions: renderEditorActions(h, locale, model, ws, mayEdit, retainedSymbol),
+    }),
+    ...renderEditorError(h, locale, model),
+    ...(mayEdit ? [] : [banner(h, { text: txt(locale, "readOnly"), tone: "info" })]),
+    ...renderRevisionNotice(h, locale, model),
+    ...renderDraftStatus(h, locale, model),
+    ...renderRegimeNotice(h, locale, ws.taxRegime),
+    h.div
+      .class(
+        "grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.95fr)]",
+      )
+      .children([
+        h.fieldset
+          .style({ border: "0", padding: "0", margin: "0", minInlineSize: "0" })
+          .disabled(!mayEdit || writeFreezesForm(model))
+          .children([renderEditorForm(h, locale, model, data, ws, issuedIso, retainedSymbol)]),
+        renderEditorPreview(h, locale, model, data, ws.taxRegime, issuedIso),
+      ]),
+  ]);
+};
+
+const renderEditorActions = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+  ws: NonNullable<PageContext["workspace"]>,
+  mayEdit: boolean,
+  retainedSymbol: string | undefined,
+) => {
+  const isIssuedEdit = model.savedDoc?.status === "issued";
+  return [
     linkButton(h, {
       label: txt(locale, "backToList"),
       href:
@@ -1716,22 +1928,48 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
           : href({ _tag: "Documents", ws: ws.slug, query: {} }),
       variant: "ghost",
     }),
-    ...(isIssuedEdit && mayEdit
-      ? [
-          button(h, {
-            label: txt(locale, "saveChanges"),
-            onClick: Message.ClickedSaveIssued(),
-            variant: "primary",
-            busy: model.submitting,
-            disabled:
-              model.submitting ||
-              retainedSymbol !== undefined ||
-              model.aresBusy ||
-              model.revisionState === "stale" ||
-              model.revisionState === "loading",
-          }),
-        ]
-      : []),
+    ...renderSaveChangesAction(h, locale, model, isIssuedEdit && mayEdit, retainedSymbol),
+    ...renderDraftActions(h, locale, model, ws, retainedSymbol),
+  ];
+};
+
+const renderSaveChangesAction = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+  show: boolean,
+  retainedSymbol: string | undefined,
+) =>
+  show
+    ? [
+        button(h, {
+          label: txt(locale, "saveChanges"),
+          onClick: Message.ClickedSaveIssued(),
+          variant: "primary",
+          busy: model.submitting,
+          disabled:
+            model.submitting ||
+            retainedSymbol !== undefined ||
+            model.aresBusy ||
+            model.revisionState === "stale" ||
+            model.revisionState === "loading",
+        }),
+      ]
+    : [];
+
+const renderDraftActions = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+  ws: NonNullable<PageContext["workspace"]>,
+  retainedSymbol: string | undefined,
+) => {
+  const activeWrite = model.draftWrite?.running === true;
+  const blockedFor = (intent: WriteIntent) =>
+    retainedSymbol !== undefined ||
+    model.aresBusy ||
+    (model.draftWrite !== null && (model.draftWrite.running || model.draftWrite.intent !== intent));
+  return [
     ...(canWriteDraft(model, "save_draft", ws)
       ? [
           button(h, {
@@ -1754,796 +1992,998 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
         ]
       : []),
   ];
+};
 
+const renderEditorError = (h: Html.H<Message>, locale: PageContext["locale"], model: Model) => {
+  const t = translator(locale);
   const error = model.submitError ?? model.autosaveError;
-  const errorBanner =
-    model.lookups._tag === "Failed"
+  return model.lookups._tag === "Failed"
+    ? [
+        banner(h, {
+          text: textOf(t, model.lookups.failure.text),
+          tone: "error",
+          action: button(h, {
+            label: sharedCopy(locale, "retry"),
+            onClick: Message.ClickedRetry(),
+            small: true,
+          }),
+        }),
+      ]
+    : error !== null
       ? [
           banner(h, {
-            text: textOf(t, model.lookups.failure.text),
+            text: error,
             tone: "error",
-            action: button(h, {
-              label: sharedCopy(locale, "retry"),
-              onClick: Message.ClickedRetry(),
-              small: true,
-            }),
-          }),
-        ]
-      : error !== null
-        ? [
-            banner(h, {
-              text: error,
-              tone: "error",
-              ...(model.revisionState === "stale" || model.revisionState === "loading"
+            ...(model.revisionState === "stale" || model.revisionState === "loading"
+              ? {
+                  action: button(h, {
+                    label: txt(locale, "reloadRevision"),
+                    onClick: Message.ClickedReloadRevision(),
+                    small: true,
+                    disabled: model.revisionState === "loading",
+                  }),
+                }
+              : model.autosaveError !== null && model.submitError === null
                 ? {
                     action: button(h, {
-                      label: txt(locale, "reloadRevision"),
-                      onClick: Message.ClickedReloadRevision(),
+                      label: sharedCopy(locale, "retry"),
+                      onClick: Message.ClickedRetryAutosave(),
                       small: true,
-                      disabled: model.revisionState === "loading",
                     }),
                   }
-                : model.autosaveError !== null && model.submitError === null
-                  ? {
-                      action: button(h, {
-                        label: sharedCopy(locale, "retry"),
-                        onClick: Message.ClickedRetryAutosave(),
-                        small: true,
-                      }),
-                    }
-                  : {}),
-            }),
-          ]
-        : [];
+                : {}),
+          }),
+        ]
+      : [];
+};
 
+const renderDraftStatus = (h: Html.H<Message>, locale: PageContext["locale"], model: Model) => {
+  const activeWrite = model.draftWrite?.running === true;
   const draftStatus =
     activeWrite && model.draftWrite?.intent === "autosave"
       ? txt(locale, "savingDraft")
       : !model.dirty && model.savedDoc?.status === "draft" && model.revisionState === "current"
         ? txt(locale, "draftSaved")
         : "";
+  return draftStatus === ""
+    ? []
+    : [h.p.class(cn(ui.small, ui.muted)).attr("role", "status").children([draftStatus])];
+};
 
-  const regimeBanner =
-    regime === "non_vat_payer"
-      ? [banner(h, { text: txt(locale, "regimeNonVat"), tone: "info" })]
-      : regime === "identified_person"
-        ? [banner(h, { text: txt(locale, "regimeIdentified"), tone: "info" })]
-        : [];
+const renderRegimeNotice = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  regime: TaxRegime,
+) =>
+  regime === "non_vat_payer"
+    ? [banner(h, { text: txt(locale, "regimeNonVat"), tone: "info" })]
+    : regime === "identified_person"
+      ? [banner(h, { text: txt(locale, "regimeIdentified"), tone: "info" })]
+      : [];
 
-  const vatOptions: ReadonlyArray<{ readonly value: VatTreatment; readonly label: string }> =
-    regime === "vat_payer"
-      ? [
-          {
-            value: "standard",
-            label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "standard" })),
-          },
-          {
-            value: "reduced",
-            label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "reduced" })),
-          },
-          {
-            value: "reverse_charge",
-            label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "reverse_charge" })),
-          },
-          {
-            value: "exempt_intra_eu_goods",
-            label: textOf(
-              t,
-              I18n.enumText({ name: "vatTreatment", value: "exempt_intra_eu_goods" }),
-            ),
-          },
-          {
-            value: "outside_scope",
-            label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "outside_scope" })),
-          },
-        ]
-      : [
-          {
-            value: "outside_scope",
-            label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "outside_scope" })),
-          },
-          ...(regime === "identified_person"
-            ? [
-                {
-                  value: "reverse_charge" as const,
-                  label: textOf(
-                    t,
-                    I18n.enumText({ name: "vatTreatment", value: "reverse_charge" }),
-                  ),
-                },
-              ]
-            : []),
-        ];
+const editorVatOptions = (
+  locale: PageContext["locale"],
+  regime: TaxRegime,
+): ReadonlyArray<{ readonly value: VatTreatment; readonly label: string }> => {
+  const t = translator(locale);
+  return regime === "vat_payer"
+    ? [
+        {
+          value: "standard",
+          label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "standard" })),
+        },
+        {
+          value: "reduced",
+          label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "reduced" })),
+        },
+        {
+          value: "reverse_charge",
+          label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "reverse_charge" })),
+        },
+        {
+          value: "exempt_intra_eu_goods",
+          label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "exempt_intra_eu_goods" })),
+        },
+        {
+          value: "outside_scope",
+          label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "outside_scope" })),
+        },
+      ]
+    : [
+        {
+          value: "outside_scope",
+          label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "outside_scope" })),
+        },
+        ...(regime === "identified_person"
+          ? [
+              {
+                value: "reverse_charge" as const,
+                label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "reverse_charge" })),
+              },
+            ]
+          : []),
+      ];
+};
 
-  const formColumn =
-    data === undefined
-      ? card(h, [
-          h.div
-            .class(ui.stack)
-            .attr("aria-busy", String(true))
-            .children([
-              skeleton(h, "40%", "1.2rem"),
-              skeleton(h, "100%", "2.5rem"),
-              skeleton(h, "100%", "6rem"),
-            ]),
-        ])
-      : h.div.class(ui.stack).children([
-          // Quick template start (only for new documents)
-          ...(route._tag === "DocumentNew" && data.templates.length > 0
-            ? [
-                card(
-                  h,
-                  [
-                    selectField(h, {
-                      id: "editor-template",
-                      label: txt(locale, "quickTemplate"),
-                      value: "",
-                      onChange: (templateId) => Message.SelectedTemplate({ templateId }),
-                      options: [
-                        { value: "", label: txt(locale, "quickTemplateNone") },
-                        ...Arr.map(data.templates, (tpl) => ({ value: tpl.id, label: tpl.name })),
-                      ],
-                    }),
-                  ],
-                  [],
-                  true,
-                ),
-              ]
-            : []),
-          // Customer + ARES quick-add
-          card(h, [
-            cardTitle(h, txt(locale, "sectionCustomer"), [
-              button(h, {
-                label: txt(locale, "aresToggle"),
-                onClick: Message.ToggledAres(),
-                small: true,
-              }),
-            ]),
-            selectField(h, {
-              id: "editor-contact",
-              label: txt(locale, "customerLabel"),
-              value: model.contactId,
+const renderEditorForm = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+  data: typeof LookupsData.Type | undefined,
+  ws: NonNullable<PageContext["workspace"]>,
+  issuedIso: IsoDate,
+  retainedSymbol: string | undefined,
+) => {
+  const effective = resolveEffective(model);
+  const computedDue = addDaysIso(issuedIso, effective.dueDays.value);
+  return data === undefined
+    ? card(h, [
+        h.div
+          .class(ui.stack)
+          .attr("aria-busy", String(true))
+          .children([
+            skeleton(h, "40%", "1.2rem"),
+            skeleton(h, "100%", "2.5rem"),
+            skeleton(h, "100%", "6rem"),
+          ]),
+      ])
+    : h.div.class(ui.stack).children([
+        // Quick template start (only for new documents)
+        ...renderTemplatePicker(model.route, data, h, locale),
+        // Customer + ARES quick-add
+        renderCustomerCard(h, locale, model, data),
+        // Dates
+        renderDatesCard(h, locale, model, effective, computedDue),
+        // Billing details with override source badges
+        renderBillingCard(h, locale, model, data, ws, effective, retainedSymbol),
+        // Line items
+        renderLinesCard(h, locale, model, data.priceList, ws.taxRegime),
+        // Printed note
+        renderNoteCard(h, locale, effective, model),
+      ]);
+};
+
+const renderBillingCard = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+  data: typeof LookupsData.Type,
+  ws: NonNullable<PageContext["workspace"]>,
+  effective: ViewModels.EffectiveBilling,
+  retainedSymbol: string | undefined,
+) => {
+  const t = translator(locale);
+  const regime = ws.taxRegime;
+  const isIssuedEdit = model.savedDoc?.status === "issued";
+  const cnbFx = Remote.dataOf(model.fxLookup);
+  return card(h, [
+    cardTitle(h, txt(locale, "sectionBilling")),
+    h.div.class(ui.formGrid).children([
+      // Currency
+      renderCurrencyField(h, locale, effective),
+      // Language
+      renderLanguageField(h, locale, effective, t),
+      // Payment method
+      renderPaymentMethodField(h, locale, effective, t),
+      // Numbering series (drafts only)
+      ...renderNumberingField(isIssuedEdit, h, locale, model, ws, effective, data),
+      // Bank account
+      renderBankAccountField(h, locale, model, data),
+      renderVariableSymbolField(h, locale, model, retainedSymbol),
+      textField(h, {
+        id: "editor-order",
+        label: txt(locale, "orderNumber"),
+        value: model.orderNumber,
+        onInput: (value) => Message.ChangedOrderNumber({ value }),
+        mono: true,
+      }),
+    ]),
+    renderBillingToggles(h, regime, locale, model, isIssuedEdit),
+    // FX section for non-CZK
+    ...renderFxFields(effective, h, locale, model, cnbFx),
+  ]);
+};
+
+const renderLinesCard = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+  priceList: (typeof LookupsData.Type)["priceList"],
+  regime: TaxRegime,
+) => {
+  const vatOptions = editorVatOptions(locale, regime);
+  return card(h, [
+    cardTitle(h, txt(locale, "sectionLines"), [
+      ...(priceList.length > 0
+        ? [
+            select(h, {
+              id: "editor-add-pricelist",
+              label: txt(locale, "addFromPriceList"),
+              value: "",
+              className: "w-auto min-w-[150px]",
               searchable: true,
-              searchPlaceholder: txt(locale, "customerPlaceholder"),
-              onChange: (contactId) => Message.SelectedContact({ contactId }),
+              searchPlaceholder: txt(locale, "addFromPriceList"),
+              onChange: (itemId) => Message.AddedPriceListItem({ itemId }),
               options: [
-                { value: "", label: txt(locale, "customerPlaceholder") },
-                ...Arr.map(data.contacts, (c) => ({
-                  value: c.id,
-                  label: c.ico !== null ? `${c.name} (${c.ico})` : c.name,
+                { value: "", label: txt(locale, "addFromPriceList") },
+                ...Arr.map(priceList, (p) => ({
+                  value: p.id,
+                  label: `${p.name} (${fmtNum(locale, p.unitPrice)} ${p.currency})`,
                 })),
               ],
             }),
-            ...(model.aresOpen
-              ? [
-                  h.div
-                    .class(
-                      "flex flex-col gap-2.5 rounded-control border border-outline-variant bg-surface-container-low p-3",
-                    )
-                    .children([
-                      h.div.class(ui.row).children([
-                        textField(h, {
-                          id: "editor-ares-ico",
-                          label: txt(locale, "aresIcoLabel"),
-                          value: model.aresIco,
-                          onInput: (value) => Message.ChangedAresIco({ value }),
-                          placeholder: txt(locale, "aresIcoPlaceholder"),
-                          mono: true,
-                          error: model.aresError ?? undefined,
-                        }),
-                        button(h, {
-                          label: txt(locale, "aresLookup"),
-                          onClick: Message.SubmittedAres(),
-                          variant: "primary",
-                          busy: model.aresBusy,
-                        }),
-                      ]),
-                    ]),
-                ]
-              : []),
+          ]
+        : []),
+      button(h, {
+        label: txt(locale, "addLine"),
+        onClick: Message.AddedLine(),
+        small: true,
+      }),
+    ]),
+    ...Arr.map(model.lines, (line, index) =>
+      renderEditorLine(h, line, locale, vatOptions, index, model),
+    ),
+  ]);
+};
+
+const renderEditorPreview = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+  data: typeof LookupsData.Type | undefined,
+  regime: TaxRegime,
+  issuedIso: IsoDate,
+) => {
+  const t = translator(locale);
+  const preview = computePreview(model, regime);
+  const serverDoc = Remote.dataOf(model.serverPreview) ?? (model.dirty ? null : model.savedDoc);
+  const displayBuckets = serverDoc?.totals.buckets ?? preview?.breakdown.buckets ?? [];
+  const displayTotals =
+    serverDoc !== null
+      ? {
+          net: serverDoc.totals.net,
+          vat: serverDoc.totals.vat,
+          gross: serverDoc.totals.gross,
+          vatCzk: serverDoc.totals.vatCzk,
+          roundingAdjustment: serverDoc.totals.roundingAdjustment,
+        }
+      : preview !== null
+        ? {
+            net: preview.breakdown.net,
+            vat: preview.breakdown.vat,
+            gross: preview.breakdown.gross,
+            vatCzk: preview.breakdown.vatCzk,
+            roundingAdjustment: preview.breakdown.roundingAdjustment,
+          }
+        : null;
+  const selectedContact = Arr.findFirst(data?.contacts ?? [], (c) => c.id === model.contactId).pipe(
+    Option.getOrUndefined,
+  );
+  return h.aside
+    .class("flex flex-col gap-3 lg:sticky lg:top-4")
+    .children([
+      card(h, [
+        cardTitle(h, txt(locale, "previewTitle"), [
+          badge(
+            h,
+            textOf(t, I18n.enumText({ name: "documentKind", value: model.kind })),
+            model.kind === "proforma" ? "proforma" : "outline",
+          ),
+        ]),
+        h.div
+          .class(ui.spread)
+          .children([
+            mono(h, model.numberOverride || txt(locale, "draftPreviewNumber")),
+            h.span.class(cn(ui.small, ui.muted, ui.num)).children([fmtDate(locale, issuedIso)]),
           ]),
-          // Dates
-          card(h, [
-            cardTitle(h, txt(locale, "sectionDates")),
-            h.div.class(ui.formGrid3).children([
-              textField(h, {
-                id: "editor-issued-on",
-                label: txt(locale, "issuedOn"),
-                type: "date",
-                value: model.issuedOn,
-                onInput: (value) => Message.ChangedIssuedOn({ value }),
-              }),
-              textField(h, {
-                id: "editor-duzp",
-                label: txt(locale, "taxableSupplyOn"),
-                type: "date",
-                value: model.taxableSupplyOn,
-                onInput: (value) => Message.ChangedTaxableSupplyOn({ value }),
-              }),
-              h.div.class(ui.stack).children([
-                h.div.class("flex items-center justify-between gap-1.5").children([
-                  h.label
-                    .class(ui.fieldLabel)
-                    .attr("for", "editor-due-days")
-                    .children([txt(locale, "dueDays")]),
-                  sourceBadge(h, locale, effective.dueDays.source),
-                ]),
-                UiInput(h)
-                  .value(model.dueDaysOverride ?? String(effective.dueDays.value))
-                  .on("valuechange", ({ value }) => Message.ChangedDueDays({ value }))
-                  .children([
-                    h.input
-                      .class(cn(controlVariants({ kind: "input" }), ui.num))
-                      .id("editor-due-days")
-                      .attr("type", "number")
-                      .value(model.dueDaysOverride ?? String(effective.dueDays.value)),
-                  ]),
-                h.span
-                  .class(cn(ui.fieldHint, ui.num))
-                  .children([txt(locale, "dueDateHint", { date: fmtDate(locale, computedDue) })]),
+        separator(h),
+        renderPreviewCustomer(h, selectedContact, locale),
+        separator(h),
+        h.h3.children([txt(locale, "vatSummaryTitle")]),
+        ...renderPreviewTotals(displayTotals, regime, displayBuckets, h, locale),
+        ...renderPreviewFx(serverDoc, h, locale),
+        ...renderPreviewNotes(serverDoc, h),
+        ...renderPreviewQr(serverDoc, h, locale),
+      ]),
+    ]);
+};
+
+const renderPreviewNotes = (serverDoc: DocumentView | null, h: Html.H<Message>) =>
+  Arr.map(serverDoc?.statutoryNotes ?? [], (note) =>
+    h.p.class(cn(ui.small, ui.muted)).children([note.text]),
+  );
+
+const renderPreviewFx = (
+  serverDoc: DocumentView | null,
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+) =>
+  serverDoc === null || serverDoc.fx === null
+    ? []
+    : [
+        h.p
+          .class(cn(ui.small, ui.muted))
+          .children([
+            `${txt(locale, "fxRate")} ${serverDoc.fx.quantity} ${serverDoc.totals.gross.currency} = ${fmtNum(locale, serverDoc.fx.rate, 3)} CZK`,
+          ]),
+      ];
+
+const renderPreviewQr = (
+  serverDoc: DocumentView | null,
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+) =>
+  serverDoc === null || serverDoc.paymentQr === null
+    ? []
+    : [
+        h.img
+          .attr("src", svgImage(renderSVG(serverDoc.paymentQr.payload, { border: 4 })))
+          .attr("alt", txt(locale, "previewQr"))
+          .attr("width", "120")
+          .attr("height", "120"),
+      ];
+
+const renderRevisionNotice = (h: Html.H<Message>, locale: PageContext["locale"], model: Model) =>
+  model.revisionState === "review"
+    ? [
+        banner(h, {
+          text:
+            model.revisionChanges.length === 0
+              ? txt(locale, "reviewRevision")
+              : `${txt(locale, "reviewRevision")} ${txt(locale, "changedFields")}: ${Arr.join(model.revisionChanges, ", ")}.`,
+          tone: "info",
+        }),
+      ]
+    : [];
+
+const renderTemplatePicker = (
+  route: Route,
+  data: typeof LookupsData.Type,
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+) =>
+  route._tag === "DocumentNew" && data.templates.length > 0
+    ? [
+        card(
+          h,
+          [
+            selectField(h, {
+              id: "editor-template",
+              label: txt(locale, "quickTemplate"),
+              value: "",
+              onChange: (templateId) => Message.SelectedTemplate({ templateId }),
+              options: [
+                { value: "", label: txt(locale, "quickTemplateNone") },
+                ...Arr.map(data.templates, (tpl) => ({ value: tpl.id, label: tpl.name })),
+              ],
+            }),
+          ],
+          [],
+          true,
+        ),
+      ]
+    : [];
+
+const renderCustomerCard = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+  data: typeof LookupsData.Type,
+) =>
+  card(h, [
+    cardTitle(h, txt(locale, "sectionCustomer"), [
+      button(h, {
+        label: txt(locale, "aresToggle"),
+        onClick: Message.ToggledAres(),
+        small: true,
+      }),
+    ]),
+    selectField(h, {
+      id: "editor-contact",
+      label: txt(locale, "customerLabel"),
+      value: model.contactId,
+      searchable: true,
+      searchPlaceholder: txt(locale, "customerPlaceholder"),
+      onChange: (contactId) => Message.SelectedContact({ contactId }),
+      options: [
+        { value: "", label: txt(locale, "customerPlaceholder") },
+        ...Arr.map(data.contacts, (c) => ({
+          value: c.id,
+          label: c.ico !== null ? `${c.name} (${c.ico})` : c.name,
+        })),
+      ],
+    }),
+    ...(model.aresOpen
+      ? [
+          h.div
+            .class(
+              "flex flex-col gap-2.5 rounded-control border border-outline-variant bg-surface-container-low p-3",
+            )
+            .children([
+              h.div.class(ui.row).children([
+                textField(h, {
+                  id: "editor-ares-ico",
+                  label: txt(locale, "aresIcoLabel"),
+                  value: model.aresIco,
+                  onInput: (value) => Message.ChangedAresIco({ value }),
+                  placeholder: txt(locale, "aresIcoPlaceholder"),
+                  mono: true,
+                  error: model.aresError ?? undefined,
+                }),
+                button(h, {
+                  label: txt(locale, "aresLookup"),
+                  onClick: Message.SubmittedAres(),
+                  variant: "primary",
+                  busy: model.aresBusy,
+                }),
               ]),
             ]),
+        ]
+      : []),
+  ]);
+
+const renderDatesCard = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+  effective: ViewModels.EffectiveBilling,
+  computedDue: IsoDate,
+) =>
+  card(h, [
+    cardTitle(h, txt(locale, "sectionDates")),
+    h.div.class(ui.formGrid3).children([
+      textField(h, {
+        id: "editor-issued-on",
+        label: txt(locale, "issuedOn"),
+        type: "date",
+        value: model.issuedOn,
+        onInput: (value) => Message.ChangedIssuedOn({ value }),
+      }),
+      textField(h, {
+        id: "editor-duzp",
+        label: txt(locale, "taxableSupplyOn"),
+        type: "date",
+        value: model.taxableSupplyOn,
+        onInput: (value) => Message.ChangedTaxableSupplyOn({ value }),
+      }),
+      h.div.class(ui.stack).children([
+        h.div.class("flex items-center justify-between gap-1.5").children([
+          h.label
+            .class(ui.fieldLabel)
+            .attr("for", "editor-due-days")
+            .children([txt(locale, "dueDays")]),
+          sourceBadge(h, locale, effective.dueDays.source),
+        ]),
+        UiInput(h)
+          .value(model.dueDaysOverride ?? String(effective.dueDays.value))
+          .on("valuechange", ({ value }) => Message.ChangedDueDays({ value }))
+          .children([
+            h.input
+              .class(cn(controlVariants({ kind: "input" }), ui.num))
+              .id("editor-due-days")
+              .attr("type", "number")
+              .value(model.dueDaysOverride ?? String(effective.dueDays.value)),
           ]),
-          // Billing details with override source badges
-          card(h, [
-            cardTitle(h, txt(locale, "sectionBilling")),
-            h.div.class(ui.formGrid).children([
-              // Currency
-              h.div
-                .attr("data-slot", "field")
-                .class(ui.field)
-                .children([
-                  h.div.class("flex items-center justify-between gap-1.5").children([
-                    h.label
-                      .class(ui.fieldLabel)
-                      .attr("for", "editor-currency")
-                      .children([txt(locale, "currency")]),
-                    h.div.class(ui.row).children([
-                      sourceBadge(h, locale, effective.currency.source),
-                      ...(effective.currency.overridden
-                        ? [
-                            button(h, {
-                              label: txt(locale, "clearOverride"),
-                              onClick: Message.ClearedCurrency(),
-                              variant: "ghost",
-                              small: true,
-                            }),
-                          ]
-                        : []),
-                    ]),
-                  ]),
-                  select(h, {
-                    id: "editor-currency",
-                    label: txt(locale, "currency"),
-                    value: effective.currency.value,
-                    onChange: (value) => Message.ChangedCurrency({ value }),
-                    options: [
-                      { value: "CZK", label: "CZK" },
-                      { value: "EUR", label: "EUR" },
-                      { value: "USD", label: "USD" },
-                      { value: "GBP", label: "GBP" },
-                    ],
-                  }),
-                ]),
-              // Language
-              h.div
-                .attr("data-slot", "field")
-                .class(ui.field)
-                .children([
-                  h.div.class("flex items-center justify-between gap-1.5").children([
-                    h.label
-                      .class(ui.fieldLabel)
-                      .attr("for", "editor-language")
-                      .children([txt(locale, "language")]),
-                    sourceBadge(h, locale, effective.language.source),
-                  ]),
-                  select(h, {
-                    id: "editor-language",
-                    label: txt(locale, "language"),
-                    value: effective.language.value,
-                    onChange: (value) => Message.ChangedLanguage({ value }),
-                    options: [
-                      {
-                        value: "cs",
-                        label: textOf(t, I18n.enumText({ name: "locale", value: "cs" })),
-                      },
-                      {
-                        value: "en",
-                        label: textOf(t, I18n.enumText({ name: "locale", value: "en" })),
-                      },
-                    ],
-                  }),
-                ]),
-              // Payment method
-              h.div
-                .attr("data-slot", "field")
-                .class(ui.field)
-                .children([
-                  h.div.class("flex items-center justify-between gap-1.5").children([
-                    h.label
-                      .class(ui.fieldLabel)
-                      .attr("for", "editor-pm")
-                      .children([txt(locale, "paymentMethod")]),
-                    sourceBadge(h, locale, effective.paymentMethod.source),
-                  ]),
-                  select(h, {
-                    id: "editor-pm",
-                    label: txt(locale, "paymentMethod"),
-                    value: effective.paymentMethod.value,
-                    onChange: (value) => Message.ChangedPaymentMethod({ value }),
-                    options: [
-                      {
-                        value: "bank_transfer",
-                        label: textOf(
-                          t,
-                          I18n.enumText({ name: "paymentMethod", value: "bank_transfer" }),
-                        ),
-                      },
-                      {
-                        value: "cash",
-                        label: textOf(t, I18n.enumText({ name: "paymentMethod", value: "cash" })),
-                      },
-                      {
-                        value: "card",
-                        label: textOf(t, I18n.enumText({ name: "paymentMethod", value: "card" })),
-                      },
-                      {
-                        value: "other",
-                        label: textOf(t, I18n.enumText({ name: "paymentMethod", value: "other" })),
-                      },
-                    ],
-                  }),
-                ]),
-              // Numbering series (drafts only)
-              ...(isIssuedEdit
-                ? [
-                    textField(h, {
-                      id: "editor-number-override",
-                      label: txt(locale, "numberOverride"),
-                      value: model.numberOverride,
-                      onInput: (value) => Message.ChangedNumberOverride({ value }),
-                      mono: true,
-                      disabled: !canRole(ws.role, "document.overrideNumber"),
-                    }),
-                  ]
-                : [
-                    h.div
-                      .attr("data-slot", "field")
-                      .class(ui.field)
-                      .children([
-                        h.div.class("flex items-center justify-between gap-1.5").children([
-                          h.label
-                            .class(ui.fieldLabel)
-                            .attr("for", "editor-series")
-                            .children([txt(locale, "series")]),
-                          sourceBadge(h, locale, effective.series.source),
-                        ]),
-                        select(h, {
-                          id: "editor-series",
-                          label: txt(locale, "series"),
-                          value: effective.series.value ?? "",
-                          onChange: (value) => Message.ChangedSeries({ value }),
-                          options: [
-                            { value: "", label: txt(locale, "seriesDefault") },
-                            ...Arr.map(
-                              Arr.filter(data.series, (s) => s.kind === model.kind),
-                              (s) => ({
-                                value: s.id,
-                                label: `${s.name} (${s.nextNumber})`,
-                              }),
-                            ),
-                          ],
-                        }),
-                      ]),
-                  ]),
-              // Bank account
-              selectField(h, {
-                id: "editor-bank",
-                label: txt(locale, "bankAccount"),
-                value: model.bankAccountId,
-                onChange: (value) => Message.ChangedBankAccount({ value }),
-                options: [
-                  { value: "", label: txt(locale, "bankAccountAuto") },
-                  ...Arr.map(data.bankAccounts, (b) => ({
-                    value: b.id,
-                    label: `${b.name ?? b.iban ?? b.accountNumber ?? b.id} (${b.currency})`,
-                  })),
-                ],
-              }),
-              textField(h, {
-                id: "editor-vs",
-                label: txt(locale, "variableSymbol"),
-                value: model.variableSymbol,
-                onInput: (value) => Message.ChangedVariableSymbol({ value }),
-                ...(retainedSymbol !== undefined
-                  ? { error: txt(locale, "variableSymbolRetained", { symbol: retainedSymbol }) }
-                  : model.savedDoc !== null
-                    ? { hint: txt(locale, "variableSymbolUnchanged") }
-                    : {}),
-                mono: true,
-              }),
-              textField(h, {
-                id: "editor-order",
-                label: txt(locale, "orderNumber"),
-                value: model.orderNumber,
-                onInput: (value) => Message.ChangedOrderNumber({ value }),
-                mono: true,
-              }),
-            ]),
-            h.div.class(ui.row).children([
-              ...(regime === "vat_payer"
-                ? [
-                    checkbox(h, {
-                      id: "editor-incl-vat",
-                      label: txt(locale, "pricesIncludeVat"),
-                      checked: model.pricesIncludeVat,
-                      onToggle: (checked) => Message.ToggledPricesIncludeVat({ checked }),
-                    }),
-                  ]
-                : []),
-              ...(isIssuedEdit
-                ? [
-                    checkbox(h, {
-                      id: "editor-refresh-parties",
-                      label: txt(locale, "refreshParties"),
-                      checked: model.refreshParties,
-                      onToggle: (checked) => Message.ToggledRefreshParties({ checked }),
-                    }),
-                  ]
-                : []),
-            ]),
-            // FX section for non-CZK
-            ...(effective.currency.value !== "CZK"
-              ? [
-                  separator(h),
-                  h.div.class(ui.stack).children([
-                    h.div.class(ui.spread).children([
-                      h.strong.children([txt(locale, "fxSection")]),
-                      checkbox(h, {
-                        id: "editor-manual-fx",
-                        label: txt(locale, "fxManualToggle"),
-                        checked: model.manualFx,
-                        onToggle: (checked) => Message.ToggledManualFx({ checked }),
-                      }),
-                    ]),
-                    ...(model.manualFx
-                      ? [
-                          h.div.class(ui.formGrid).children([
-                            textField(h, {
-                              id: "editor-fx-rate",
-                              label: txt(locale, "fxRate"),
-                              value: model.fxRateInput,
-                              onInput: (value) => Message.ChangedFxRate({ value }),
-                              mono: true,
-                            }),
-                            textField(h, {
-                              id: "editor-fx-qty",
-                              label: txt(locale, "fxQuantity"),
-                              type: "number",
-                              value: model.fxQuantityInput,
-                              onInput: (value) => Message.ChangedFxQuantity({ value }),
-                              mono: true,
-                            }),
-                          ]),
-                        ]
-                      : cnbFx !== undefined
-                        ? [
-                            h.p.class(cn(ui.small, ui.muted, ui.num)).children([
-                              txt(locale, "fxCnbNote", {
-                                date: fmtDate(locale, cnbFx.fixingDate),
-                                qty: cnbFx.quantity,
-                                cur: cnbFx.currency,
-                                rate: fmtNum(locale, cnbFx.rate, 3),
-                              }),
-                            ]),
-                          ]
-                        : []),
-                  ]),
-                ]
-              : []),
-          ]),
-          // Line items
-          card(h, [
-            cardTitle(h, txt(locale, "sectionLines"), [
-              ...(data.priceList.length > 0
-                ? [
-                    select(h, {
-                      id: "editor-add-pricelist",
-                      label: txt(locale, "addFromPriceList"),
-                      value: "",
-                      className: "w-auto min-w-[150px]",
-                      searchable: true,
-                      searchPlaceholder: txt(locale, "addFromPriceList"),
-                      onChange: (itemId) => Message.AddedPriceListItem({ itemId }),
-                      options: [
-                        { value: "", label: txt(locale, "addFromPriceList") },
-                        ...Arr.map(data.priceList, (p) => ({
-                          value: p.id,
-                          label: `${p.name} (${fmtNum(locale, p.unitPrice)} ${p.currency})`,
-                        })),
-                      ],
-                    }),
-                  ]
-                : []),
-              button(h, {
-                label: txt(locale, "addLine"),
-                onClick: Message.AddedLine(),
-                small: true,
-              }),
-            ]),
-            ...Arr.map(model.lines, (line, index) =>
-              h.div
-                .key(line.key)
-                .class(
-                  "grid grid-cols-2 items-start gap-2 border-b border-outline-variant py-2.5 last:border-b-0 lg:grid-cols-[minmax(0,2.2fr)_76px_76px_110px_140px_auto]",
-                )
-                .children([
-                  textField(h, {
-                    id: `line-desc-${line.key}`,
-                    label: txt(locale, "lineDesc"),
-                    value: line.description,
-                    onInput: (value) =>
-                      Message.UpdatedLineField({ key: line.key, field: "description", value }),
-                  }),
-                  textField(h, {
-                    id: `line-qty-${line.key}`,
-                    label: txt(locale, "lineQty"),
-                    value: line.quantity,
-                    onInput: (value) =>
-                      Message.UpdatedLineField({ key: line.key, field: "quantity", value }),
-                    mono: true,
-                  }),
-                  textField(h, {
-                    id: `line-unit-${line.key}`,
-                    label: txt(locale, "lineUnit"),
-                    value: line.unit,
-                    onInput: (value) =>
-                      Message.UpdatedLineField({ key: line.key, field: "unit", value }),
-                  }),
-                  textField(h, {
-                    id: `line-price-${line.key}`,
-                    label: txt(locale, "linePrice"),
-                    value: line.unitPrice,
-                    onInput: (value) =>
-                      Message.UpdatedLineField({ key: line.key, field: "unitPrice", value }),
-                    mono: true,
-                  }),
-                  selectField(h, {
-                    id: `line-vat-${line.key}`,
-                    label: txt(locale, "lineVat"),
-                    value: line.vat,
-                    onChange: (value) =>
-                      Message.UpdatedLineField({ key: line.key, field: "vat", value }),
-                    options: vatOptions,
-                  }),
-                  h.div.class("flex items-center gap-1 pt-[22px]").children([
-                    button(h, {
-                      label: "↑",
-                      ariaLabel: txt(locale, "moveUp"),
-                      onClick: Message.MovedLine({ key: line.key, direction: "up" }),
-                      disabled: index === 0,
-                      small: true,
-                    }),
-                    button(h, {
-                      label: "↓",
-                      ariaLabel: txt(locale, "moveDown"),
-                      onClick: Message.MovedLine({ key: line.key, direction: "down" }),
-                      disabled: index === model.lines.length - 1,
-                      small: true,
-                    }),
-                    button(h, {
-                      label: "×",
-                      ariaLabel: txt(locale, "removeLine"),
-                      onClick: Message.RemovedLine({ key: line.key }),
-                      variant: "ghost",
-                      small: true,
-                    }),
-                  ]),
-                ]),
-            ),
-          ]),
-          // Printed note
-          card(h, [
+        h.span
+          .class(cn(ui.fieldHint, ui.num))
+          .children([txt(locale, "dueDateHint", { date: fmtDate(locale, computedDue) })]),
+      ]),
+    ]),
+  ]);
+
+const renderCurrencyField = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  effective: ViewModels.EffectiveBilling,
+) =>
+  h.div
+    .attr("data-slot", "field")
+    .class(ui.field)
+    .children([
+      h.div.class("flex items-center justify-between gap-1.5").children([
+        h.label
+          .class(ui.fieldLabel)
+          .attr("for", "editor-currency")
+          .children([txt(locale, "currency")]),
+        h.div.class(ui.row).children([
+          sourceBadge(h, locale, effective.currency.source),
+          ...(effective.currency.overridden
+            ? [
+                button(h, {
+                  label: txt(locale, "clearOverride"),
+                  onClick: Message.ClearedCurrency(),
+                  variant: "ghost",
+                  small: true,
+                }),
+              ]
+            : []),
+        ]),
+      ]),
+      select(h, {
+        id: "editor-currency",
+        label: txt(locale, "currency"),
+        value: effective.currency.value,
+        onChange: (value) => Message.ChangedCurrency({ value }),
+        options: [
+          { value: "CZK", label: "CZK" },
+          { value: "EUR", label: "EUR" },
+          { value: "USD", label: "USD" },
+          { value: "GBP", label: "GBP" },
+        ],
+      }),
+    ]);
+
+const renderLanguageField = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  effective: ViewModels.EffectiveBilling,
+  t: ReturnType<typeof translator>,
+) =>
+  h.div
+    .attr("data-slot", "field")
+    .class(ui.field)
+    .children([
+      h.div.class("flex items-center justify-between gap-1.5").children([
+        h.label
+          .class(ui.fieldLabel)
+          .attr("for", "editor-language")
+          .children([txt(locale, "language")]),
+        sourceBadge(h, locale, effective.language.source),
+      ]),
+      select(h, {
+        id: "editor-language",
+        label: txt(locale, "language"),
+        value: effective.language.value,
+        onChange: (value) => Message.ChangedLanguage({ value }),
+        options: [
+          {
+            value: "cs",
+            label: textOf(t, I18n.enumText({ name: "locale", value: "cs" })),
+          },
+          {
+            value: "en",
+            label: textOf(t, I18n.enumText({ name: "locale", value: "en" })),
+          },
+        ],
+      }),
+    ]);
+
+const renderPaymentMethodField = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  effective: ViewModels.EffectiveBilling,
+  t: ReturnType<typeof translator>,
+) =>
+  h.div
+    .attr("data-slot", "field")
+    .class(ui.field)
+    .children([
+      h.div.class("flex items-center justify-between gap-1.5").children([
+        h.label
+          .class(ui.fieldLabel)
+          .attr("for", "editor-pm")
+          .children([txt(locale, "paymentMethod")]),
+        sourceBadge(h, locale, effective.paymentMethod.source),
+      ]),
+      select(h, {
+        id: "editor-pm",
+        label: txt(locale, "paymentMethod"),
+        value: effective.paymentMethod.value,
+        onChange: (value) => Message.ChangedPaymentMethod({ value }),
+        options: [
+          {
+            value: "bank_transfer",
+            label: textOf(t, I18n.enumText({ name: "paymentMethod", value: "bank_transfer" })),
+          },
+          {
+            value: "cash",
+            label: textOf(t, I18n.enumText({ name: "paymentMethod", value: "cash" })),
+          },
+          {
+            value: "card",
+            label: textOf(t, I18n.enumText({ name: "paymentMethod", value: "card" })),
+          },
+          {
+            value: "other",
+            label: textOf(t, I18n.enumText({ name: "paymentMethod", value: "other" })),
+          },
+        ],
+      }),
+    ]);
+
+const renderNumberingField = (
+  isIssuedEdit: boolean,
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+  ws: NonNullable<PageContext["workspace"]>,
+  effective: ViewModels.EffectiveBilling,
+  data: typeof LookupsData.Type,
+) =>
+  isIssuedEdit
+    ? [
+        textField(h, {
+          id: "editor-number-override",
+          label: txt(locale, "numberOverride"),
+          value: model.numberOverride,
+          onInput: (value) => Message.ChangedNumberOverride({ value }),
+          mono: true,
+          disabled: !canRole(ws.role, "document.overrideNumber"),
+        }),
+      ]
+    : [
+        h.div
+          .attr("data-slot", "field")
+          .class(ui.field)
+          .children([
             h.div.class("flex items-center justify-between gap-1.5").children([
               h.label
                 .class(ui.fieldLabel)
-                .attr("for", "editor-note")
-                .children([txt(locale, "noteLabel")]),
-              sourceBadge(h, locale, effective.note.source),
+                .attr("for", "editor-series")
+                .children([txt(locale, "series")]),
+              sourceBadge(h, locale, effective.series.source),
             ]),
-            textArea(h, {
-              id: "editor-note",
-              label: "",
-              value: model.noteOverride ?? effective.note.value,
-              onInput: (value) => Message.ChangedNote({ value }),
+            select(h, {
+              id: "editor-series",
+              label: txt(locale, "series"),
+              value: effective.series.value ?? "",
+              onChange: (value) => Message.ChangedSeries({ value }),
+              options: [
+                { value: "", label: txt(locale, "seriesDefault") },
+                ...Arr.map(
+                  Arr.filter(data.series, (s) => s.kind === model.kind),
+                  (s) => ({
+                    value: s.id,
+                    label: `${s.name} (${s.nextNumber})`,
+                  }),
+                ),
+              ],
             }),
           ]),
-        ]);
+      ];
 
-  const previewColumn = h.aside.class("flex flex-col gap-3 lg:sticky lg:top-4").children([
-    card(h, [
-      cardTitle(h, txt(locale, "previewTitle"), [
-        badge(
-          h,
-          textOf(t, I18n.enumText({ name: "documentKind", value: model.kind })),
-          model.kind === "proforma" ? "proforma" : "outline",
-        ),
-      ]),
-      h.div
-        .class(ui.spread)
-        .children([
-          mono(h, model.numberOverride || txt(locale, "draftPreviewNumber")),
-          h.span.class(cn(ui.small, ui.muted, ui.num)).children([fmtDate(locale, issuedIso)]),
-        ]),
-      separator(h),
-      h.div
-        .class(ui.stack)
-        .children([
-          h.strong.children([selectedContact?.name ?? txt(locale, "customerPlaceholder")]),
-          ...(selectedContact?.ico !== null && selectedContact?.ico !== undefined
+const renderBankAccountField = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+  data: typeof LookupsData.Type,
+) =>
+  selectField(h, {
+    id: "editor-bank",
+    label: txt(locale, "bankAccount"),
+    value: model.bankAccountId,
+    onChange: (value) => Message.ChangedBankAccount({ value }),
+    options: [
+      { value: "", label: txt(locale, "bankAccountAuto") },
+      ...Arr.map(data.bankAccounts, (b) => ({
+        value: b.id,
+        label: `${b.name ?? b.iban ?? b.accountNumber ?? b.id} (${b.currency})`,
+      })),
+    ],
+  });
+
+const renderVariableSymbolField = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+  retainedSymbol: string | undefined,
+) =>
+  textField(h, {
+    id: "editor-vs",
+    label: txt(locale, "variableSymbol"),
+    value: model.variableSymbol,
+    onInput: (value) => Message.ChangedVariableSymbol({ value }),
+    ...(retainedSymbol !== undefined
+      ? { error: txt(locale, "variableSymbolRetained", { symbol: retainedSymbol }) }
+      : model.savedDoc !== null
+        ? { hint: txt(locale, "variableSymbolUnchanged") }
+        : {}),
+    mono: true,
+  });
+
+const renderBillingToggles = (
+  h: Html.H<Message>,
+  regime: "non_vat_payer" | "vat_payer" | "identified_person",
+  locale: PageContext["locale"],
+  model: Model,
+  isIssuedEdit: boolean,
+) =>
+  h.div.class(ui.row).children([
+    ...(regime === "vat_payer"
+      ? [
+          checkbox(h, {
+            id: "editor-incl-vat",
+            label: txt(locale, "pricesIncludeVat"),
+            checked: model.pricesIncludeVat,
+            onToggle: (checked) => Message.ToggledPricesIncludeVat({ checked }),
+          }),
+        ]
+      : []),
+    ...(isIssuedEdit
+      ? [
+          checkbox(h, {
+            id: "editor-refresh-parties",
+            label: txt(locale, "refreshParties"),
+            checked: model.refreshParties,
+            onToggle: (checked) => Message.ToggledRefreshParties({ checked }),
+          }),
+        ]
+      : []),
+  ]);
+
+const renderFxFields = (
+  effective: ViewModels.EffectiveBilling,
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+  cnbFx: FxRateView | undefined,
+) =>
+  effective.currency.value !== "CZK"
+    ? [
+        separator(h),
+        h.div.class(ui.stack).children([
+          h.div.class(ui.spread).children([
+            h.strong.children([txt(locale, "fxSection")]),
+            checkbox(h, {
+              id: "editor-manual-fx",
+              label: txt(locale, "fxManualToggle"),
+              checked: model.manualFx,
+              onToggle: (checked) => Message.ToggledManualFx({ checked }),
+            }),
+          ]),
+          ...(model.manualFx
             ? [
-                h.span
-                  .class(cn(ui.small, ui.muted, ui.mono))
-                  .children([`IČO ${selectedContact.ico}`]),
+                h.div.class(ui.formGrid).children([
+                  textField(h, {
+                    id: "editor-fx-rate",
+                    label: txt(locale, "fxRate"),
+                    value: model.fxRateInput,
+                    onInput: (value) => Message.ChangedFxRate({ value }),
+                    mono: true,
+                  }),
+                  textField(h, {
+                    id: "editor-fx-qty",
+                    label: txt(locale, "fxQuantity"),
+                    type: "number",
+                    value: model.fxQuantityInput,
+                    onInput: (value) => Message.ChangedFxQuantity({ value }),
+                    mono: true,
+                  }),
+                ]),
               ]
-            : []),
-          ...(selectedContact?.dic !== null && selectedContact?.dic !== undefined
-            ? [
-                h.span
-                  .class(cn(ui.small, ui.muted, ui.mono))
-                  .children([`DIČ ${selectedContact.dic}`]),
-              ]
-            : []),
-        ]),
-      separator(h),
-      h.h3.children([txt(locale, "vatSummaryTitle")]),
-      ...(displayTotals === null
-        ? []
-        : [
-            ...(regime === "vat_payer" && displayBuckets.length > 0
+            : cnbFx !== undefined
               ? [
-                  h.table
-                    .class(
-                      "w-full border-collapse text-[0.8125rem] kb-num [&_td]:border-b [&_td]:border-outline-variant [&_td]:px-2 [&_td]:py-1.5 [&_th]:border-b [&_th]:border-outline-variant [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-[0.75rem] [&_th]:font-medium [&_th]:text-on-surface-variant",
-                    )
+                  h.p.class(cn(ui.small, ui.muted, ui.num)).children([
+                    txt(locale, "fxCnbNote", {
+                      date: fmtDate(locale, cnbFx.fixingDate),
+                      qty: cnbFx.quantity,
+                      cur: cnbFx.currency,
+                      rate: fmtNum(locale, cnbFx.rate, 3),
+                    }),
+                  ]),
+                ]
+              : []),
+        ]),
+      ]
+    : [];
+
+const renderEditorLine = (
+  h: Html.H<Message>,
+  line: EditorLine,
+  locale: PageContext["locale"],
+  vatOptions: ReadonlyArray<{ readonly value: VatTreatment; readonly label: string }>,
+  index: number,
+  model: Model,
+) =>
+  h.div
+    .key(line.key)
+    .class(
+      "grid grid-cols-2 items-start gap-2 border-b border-outline-variant py-2.5 last:border-b-0 lg:grid-cols-[minmax(0,2.2fr)_76px_76px_110px_140px_auto]",
+    )
+    .children([
+      textField(h, {
+        id: `line-desc-${line.key}`,
+        label: txt(locale, "lineDesc"),
+        value: line.description,
+        onInput: (value) =>
+          Message.UpdatedLineField({ key: line.key, field: "description", value }),
+      }),
+      textField(h, {
+        id: `line-qty-${line.key}`,
+        label: txt(locale, "lineQty"),
+        value: line.quantity,
+        onInput: (value) => Message.UpdatedLineField({ key: line.key, field: "quantity", value }),
+        mono: true,
+      }),
+      textField(h, {
+        id: `line-unit-${line.key}`,
+        label: txt(locale, "lineUnit"),
+        value: line.unit,
+        onInput: (value) => Message.UpdatedLineField({ key: line.key, field: "unit", value }),
+      }),
+      textField(h, {
+        id: `line-price-${line.key}`,
+        label: txt(locale, "linePrice"),
+        value: line.unitPrice,
+        onInput: (value) => Message.UpdatedLineField({ key: line.key, field: "unitPrice", value }),
+        mono: true,
+      }),
+      selectField(h, {
+        id: `line-vat-${line.key}`,
+        label: txt(locale, "lineVat"),
+        value: line.vat,
+        onChange: (value) => Message.UpdatedLineField({ key: line.key, field: "vat", value }),
+        options: vatOptions,
+      }),
+      h.div.class("flex items-center gap-1 pt-[22px]").children([
+        button(h, {
+          label: "↑",
+          ariaLabel: txt(locale, "moveUp"),
+          onClick: Message.MovedLine({ key: line.key, direction: "up" }),
+          disabled: index === 0,
+          small: true,
+        }),
+        button(h, {
+          label: "↓",
+          ariaLabel: txt(locale, "moveDown"),
+          onClick: Message.MovedLine({ key: line.key, direction: "down" }),
+          disabled: index === model.lines.length - 1,
+          small: true,
+        }),
+        button(h, {
+          label: "×",
+          ariaLabel: txt(locale, "removeLine"),
+          onClick: Message.RemovedLine({ key: line.key }),
+          variant: "ghost",
+          small: true,
+        }),
+      ]),
+    ]);
+
+const renderNoteCard = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  effective: ViewModels.EffectiveBilling,
+  model: Model,
+) =>
+  card(h, [
+    h.div.class("flex items-center justify-between gap-1.5").children([
+      h.label
+        .class(ui.fieldLabel)
+        .attr("for", "editor-note")
+        .children([txt(locale, "noteLabel")]),
+      sourceBadge(h, locale, effective.note.source),
+    ]),
+    textArea(h, {
+      id: "editor-note",
+      label: "",
+      value: model.noteOverride ?? effective.note.value,
+      onInput: (value) => Message.ChangedNote({ value }),
+    }),
+  ]);
+
+const renderPreviewCustomer = (
+  h: Html.H<Message>,
+  selectedContact: ContactOptionData | undefined,
+  locale: PageContext["locale"],
+) =>
+  h.div
+    .class(ui.stack)
+    .children([
+      h.strong.children([selectedContact?.name ?? txt(locale, "customerPlaceholder")]),
+      ...(selectedContact?.ico !== null && selectedContact?.ico !== undefined
+        ? [h.span.class(cn(ui.small, ui.muted, ui.mono)).children([`IČO ${selectedContact.ico}`])]
+        : []),
+      ...(selectedContact?.dic !== null && selectedContact?.dic !== undefined
+        ? [h.span.class(cn(ui.small, ui.muted, ui.mono)).children([`DIČ ${selectedContact.dic}`])]
+        : []),
+    ]);
+
+const renderPreviewTotals = (
+  displayTotals: Pick<
+    DocumentView["totals"],
+    "net" | "vat" | "gross" | "vatCzk" | "roundingAdjustment"
+  > | null,
+  regime: "non_vat_payer" | "vat_payer" | "identified_person",
+  displayBuckets: DocumentView["totals"]["buckets"],
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+) =>
+  displayTotals === null
+    ? []
+    : [
+        ...renderVatTable(regime, displayBuckets, h, locale),
+        h.div
+          .class(ui.stack)
+          .children([
+            h.div
+              .class("flex items-baseline justify-between gap-3 py-1.5 kb-num")
+              .children([
+                h.span.class(ui.muted).children([txt(locale, "netTotal")]),
+                amount(h, fmtMoney(locale, displayTotals.net)),
+              ]),
+            ...(regime === "vat_payer"
+              ? [
+                  h.div
+                    .class("flex items-baseline justify-between gap-3 py-1.5 kb-num")
                     .children([
-                      h.thead.children([
-                        h.tr.children([
-                          h.th.class("text-left").children([txt(locale, "vatColRate")]),
-                          h.th.class("text-right").children([txt(locale, "vatColBase")]),
-                          h.th.class("text-right").children([txt(locale, "vatColVat")]),
-                          h.th.class("text-right").children([txt(locale, "vatColTotal")]),
-                        ]),
-                      ]),
-                      h.tbody.children(
-                        Arr.map(displayBuckets, (b) =>
-                          h.tr.children([
-                            h.td.children([fmtVatRate(locale, b.ratePercent)]),
-                            h.td.class("text-right").children([fmtNum(locale, b.base, 2)]),
-                            h.td.class("text-right").children([fmtNum(locale, b.vat, 2)]),
-                            h.td.class("text-right").children([fmtNum(locale, b.gross, 2)]),
-                          ]),
-                        ),
-                      ),
+                      h.span.class(ui.muted).children([txt(locale, "vatTotal")]),
+                      amount(h, fmtMoney(locale, displayTotals.vat)),
+                    ]),
+                ]
+              : []),
+            ...(displayTotals.roundingAdjustment !== null &&
+            !BigDecimal.isZero(displayTotals.roundingAdjustment.amount)
+              ? [
+                  h.div
+                    .class("flex items-baseline justify-between gap-3 py-1.5 kb-num")
+                    .children([
+                      h.span.class(ui.muted).children([txt(locale, "roundingAdj")]),
+                      amount(h, fmtMoney(locale, displayTotals.roundingAdjustment)),
                     ]),
                 ]
               : []),
             h.div
-              .class(ui.stack)
+              .class(
+                "mt-1 flex items-baseline justify-between gap-3 border-t border-outline-variant pt-2.5 pb-1.5 font-display text-[1.125rem] [font-weight:var(--kb-font-display-weight)] kb-num",
+              )
               .children([
-                h.div
-                  .class("flex items-baseline justify-between gap-3 py-1.5 kb-num")
-                  .children([
-                    h.span.class(ui.muted).children([txt(locale, "netTotal")]),
-                    amount(h, fmtMoney(locale, displayTotals.net)),
-                  ]),
-                ...(regime === "vat_payer"
-                  ? [
-                      h.div
-                        .class("flex items-baseline justify-between gap-3 py-1.5 kb-num")
-                        .children([
-                          h.span.class(ui.muted).children([txt(locale, "vatTotal")]),
-                          amount(h, fmtMoney(locale, displayTotals.vat)),
-                        ]),
-                    ]
-                  : []),
-                ...(displayTotals.roundingAdjustment !== null &&
-                !BigDecimal.isZero(displayTotals.roundingAdjustment.amount)
-                  ? [
-                      h.div
-                        .class("flex items-baseline justify-between gap-3 py-1.5 kb-num")
-                        .children([
-                          h.span.class(ui.muted).children([txt(locale, "roundingAdj")]),
-                          amount(h, fmtMoney(locale, displayTotals.roundingAdjustment)),
-                        ]),
-                    ]
-                  : []),
-                h.div
-                  .class(
-                    "mt-1 flex items-baseline justify-between gap-3 border-t border-outline-variant pt-2.5 pb-1.5 font-display text-[1.125rem] [font-weight:var(--kb-font-display-weight)] kb-num",
-                  )
-                  .children([
-                    h.span.children([txt(locale, "grandTotal")]),
-                    amount(h, fmtMoney(locale, displayTotals.gross)),
-                  ]),
-                ...(displayTotals.vatCzk !== null
-                  ? [
-                      h.div
-                        .class(
-                          cn(
-                            "flex items-baseline justify-between gap-3 py-1.5 kb-num",
-                            ui.small,
-                            ui.muted,
-                          ),
-                        )
-                        .children([
-                          h.span.children([txt(locale, "vatCzkTotal")]),
-                          amount(h, fmtMoney(locale, displayTotals.vatCzk)),
-                        ]),
-                    ]
-                  : []),
+                h.span.children([txt(locale, "grandTotal")]),
+                amount(h, fmtMoney(locale, displayTotals.gross)),
               ]),
+            ...(displayTotals.vatCzk !== null
+              ? [
+                  h.div
+                    .class(
+                      cn(
+                        "flex items-baseline justify-between gap-3 py-1.5 kb-num",
+                        ui.small,
+                        ui.muted,
+                      ),
+                    )
+                    .children([
+                      h.span.children([txt(locale, "vatCzkTotal")]),
+                      amount(h, fmtMoney(locale, displayTotals.vatCzk)),
+                    ]),
+                ]
+              : []),
           ]),
-      ...(serverDoc === null || serverDoc.fx === null
-        ? []
-        : [
-            h.p
-              .class(cn(ui.small, ui.muted))
-              .children([
-                `${txt(locale, "fxRate")} ${serverDoc.fx.quantity} ${serverDoc.totals.gross.currency} = ${fmtNum(locale, serverDoc.fx.rate, 3)} CZK`,
-              ]),
-          ]),
-      ...Arr.map(serverDoc?.statutoryNotes ?? [], (note) =>
-        h.p.class(cn(ui.small, ui.muted)).children([note.text]),
-      ),
-      ...(serverDoc === null || serverDoc.paymentQr === null
-        ? []
-        : [
-            h.img
-              .attr("src", svgImage(renderSVG(serverDoc.paymentQr.payload, { border: 4 })))
-              .attr("alt", txt(locale, "previewQr"))
-              .attr("width", "120")
-              .attr("height", "120"),
-          ]),
-    ]),
-  ]);
+      ];
 
-  return page(h, [
-    pageHeader(h, {
-      title: title(model, ctx),
-      subtitle: txt(locale, "subtitle"),
-      actions: headerActions,
-    }),
-    ...errorBanner,
-    ...(mayEdit ? [] : [banner(h, { text: txt(locale, "readOnly"), tone: "info" })]),
-    ...(model.revisionState === "review"
-      ? [
-          banner(h, {
-            text:
-              model.revisionChanges.length === 0
-                ? txt(locale, "reviewRevision")
-                : `${txt(locale, "reviewRevision")} ${txt(locale, "changedFields")}: ${Arr.join(model.revisionChanges, ", ")}.`,
-            tone: "info",
-          }),
-        ]
-      : []),
-    ...(draftStatus === ""
-      ? []
-      : [h.p.class(cn(ui.small, ui.muted)).attr("role", "status").children([draftStatus])]),
-    ...regimeBanner,
-    h.div
-      .class(
-        "grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.95fr)]",
-      )
-      .children([
-        h.fieldset
-          .style({ border: "0", padding: "0", margin: "0", minInlineSize: "0" })
-          .disabled(!mayEdit || writeFreezesForm(model))
-          .children([formColumn]),
-        previewColumn,
-      ]),
-  ]);
-};
+const renderVatTable = (
+  regime: "non_vat_payer" | "vat_payer" | "identified_person",
+  displayBuckets: DocumentView["totals"]["buckets"],
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+) =>
+  regime === "vat_payer" && displayBuckets.length > 0
+    ? [
+        h.table
+          .class(
+            "w-full border-collapse text-[0.8125rem] kb-num [&_td]:border-b [&_td]:border-outline-variant [&_td]:px-2 [&_td]:py-1.5 [&_th]:border-b [&_th]:border-outline-variant [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-[0.75rem] [&_th]:font-medium [&_th]:text-on-surface-variant",
+          )
+          .children([
+            h.thead.children([
+              h.tr.children([
+                h.th.class("text-left").children([txt(locale, "vatColRate")]),
+                h.th.class("text-right").children([txt(locale, "vatColBase")]),
+                h.th.class("text-right").children([txt(locale, "vatColVat")]),
+                h.th.class("text-right").children([txt(locale, "vatColTotal")]),
+              ]),
+            ]),
+            h.tbody.children(
+              Arr.map(displayBuckets, (b) =>
+                h.tr.children([
+                  h.td.children([fmtVatRate(locale, b.ratePercent)]),
+                  h.td.class("text-right").children([fmtNum(locale, b.base, 2)]),
+                  h.td.class("text-right").children([fmtNum(locale, b.vat, 2)]),
+                  h.td.class("text-right").children([fmtNum(locale, b.gross, 2)]),
+                ]),
+              ),
+            ),
+          ]),
+      ]
+    : [];
 
 export const view: {
   (ctx: PageContext, h: Html.H<Message>): (model: Model) => ReturnType<typeof viewImpl>;
