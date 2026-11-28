@@ -10,7 +10,7 @@ Use `.etsx` for web modules that contain Effect UI JSX. The TypeScript 7.1 conte
 
 Put JSX in a view or helper whose parameter list includes `h` or `_h`. Give helpers a typed HTML handle as their first parameter. The mapper uses the nearest enclosing function with such a parameter to supply the factory automatically. The generated calls return Effect UI nodes and children, so the view still renders state and sends intents through Effect UI. Use the explicit extension in relative imports and re-exports, for example `./view.etsx`. TypeScript and Bun require it for these modules.
 
-Keep Bun test entry points in `.test.ts` and import `.etsx` modules from them. The root, web workspace, and JSX workspace each have a `bunfig.toml` that registers the test preload. Bun reads the local config when tests run from a workspace directory.
+Keep Bun test entry points in `.test.ts` and import `.etsx` modules from them. The root, web workspace, and JSX workspace each have a `bunfig.toml` that registers the test preload. Bun reads the local config when tests run from a workspace directory. The browser smoke suite passes `--preload @kvitbit/effect-ui-jsx/preload` to its separate Bun renderer.
 
 Keep custom element bindings in a TypeScript module such as `kit.ts`. When a binding needs initial properties represented in server-rendered markup, call `reflectCustomAttributes` on it once and list the HTML attribute name for each scalar property to reflect. For example, `decorative: true` produces a presence attribute and `aria-hidden: false` produces the string `"false"`. The runtime also preserves the declared property values for hydration.
 

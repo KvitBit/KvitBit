@@ -43,6 +43,12 @@ export const BadView = Html.component({
           wrong msg
         </button>
 
+        {/* ERR_NATIVE_CONTROLLED_PROP */}
+        <div checked />
+
+        {/* ERR_UNDECLARED_CONTROLLED_PROP */}
+        <UiButton value="unbound" />
+
         {/* ERR_BAD_PAYLOAD: input payload is typed as InputPayload */}
         <input onInput={(e) => Msg.Typed({ value: e.notAField })} />
 

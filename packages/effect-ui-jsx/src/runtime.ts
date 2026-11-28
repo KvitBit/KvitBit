@@ -10,6 +10,29 @@ import * as Str from "effect/String";
 import type * as Types from "effect/Types";
 
 type HtmlTag = Html.ContainerTag | Html.VoidTag;
+const CONTROLLED_TAGS = {
+  value: ["input", "textarea", "select"],
+  checked: ["input"],
+  selected: ["option"],
+  open: ["details", "dialog"],
+  modal: ["dialog"],
+} as const satisfies Record<string, readonly HtmlTag[]>;
+const controlledTagsByProp = new Map<string, readonly string[]>(Rec.toEntries(CONTROLLED_TAGS));
+
+type ControlledProps<Tag extends HtmlTag> = {
+  readonly [Prop in keyof typeof CONTROLLED_TAGS as Tag extends (typeof CONTROLLED_TAGS)[Prop][number]
+    ? Prop
+    : never]?: (Prop extends "value" ? string : boolean) | undefined;
+};
+type AttributeValueProps<Tag extends HtmlTag> = Tag extends
+  | "button"
+  | "data"
+  | "li"
+  | "meter"
+  | "option"
+  | "progress"
+  ? { readonly value?: string | undefined }
+  : Record<never, never>;
 
 type DomNode<K extends string> = K extends keyof HTMLElementTagNameMap
   ? HTMLElementTagNameMap[K]
@@ -57,17 +80,14 @@ interface CommonHtmlProps<B, Msg, Node> extends DataAriaAttrs {
   readonly tabIndex?: number | undefined;
   readonly hidden?: boolean | undefined;
   readonly disabled?: boolean | undefined;
-  readonly value?: string | undefined;
-  readonly checked?: boolean | undefined;
-  readonly selected?: boolean | undefined;
-  readonly open?: boolean | undefined;
-  readonly modal?: boolean | undefined;
   readonly onMount?: Mount.Issued<Msg | Component.Noop, unknown, Node, never> | undefined;
   readonly ref?: Renderer.Ref<Node> | undefined;
   readonly use?: ((builder: B) => UseResult<B, Msg>) | undefined;
 }
 
 type TagProps<K extends HtmlTag, Msg> = CommonHtmlProps<TagBuilder<K, Msg>, Msg, DomNode<K>> &
+  ControlledProps<K> &
+  AttributeValueProps<K> &
   EventProps<Html.EventsOf<K>, Msg>;
 
 type TagPropsMap<Msg> = { readonly [K in HtmlTag]: TagProps<K, Msg> };
@@ -269,11 +289,6 @@ const BUILDER_PROPS: ReadonlySet<string> = new Set([
   "id",
   "key",
   "disabled",
-  "value",
-  "checked",
-  "selected",
-  "open",
-  "modal",
   "onMount",
   "ref",
 ]);
@@ -315,6 +330,10 @@ function applyHtmlProp(
     return applyBuilder(builder, name, Arr.isArray(value) ? value : [value]);
   }
   if (BUILDER_PROPS.has(name)) return applyBuilder(builder, name, [value]);
+  const tags = controlledTagsByProp.get(name);
+  if (tags !== undefined && Arr.contains(tags, builder.tag)) {
+    return applyBuilder(builder, name, [value]);
+  }
   if (name === "hidden") return value === true ? builder.attr("hidden", "") : builder;
   if (name === "tabIndex") return builder.attr("tabindex", String(value));
   const first = name[2];

@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -77,7 +78,7 @@ test("mirrors Biome rules, formatting and diagnostics for .etsx", async () => {
     .filter(({ includes }) => includes.some((glob) => glob.includes("{test,spec,test-utils}")))
     .map(({ path }) => path.split("/").at(-1).replace(gritExtension, ""));
 
-  const scratch = mkdtempSync(join(tmpdir(), "etsx-biome-test-"));
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), "etsx-biome-test-")));
   const repoRoot = join(scratch, "repo");
   const tmp = join(scratch, "mirrors");
   mkdirSync(repoRoot);

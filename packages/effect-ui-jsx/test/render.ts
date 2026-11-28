@@ -19,6 +19,7 @@ export const renderDemo = Effect.fn("renderDemo")(function* () {
     const rendered = yield* HtmlServer.renderToHtml(Page, {});
     const play = yield* HtmlPlay.make(Page, {});
     yield* play.type(HtmlLocator.placeholder("Filter"), "hello");
+    yield* play.expect(Locator.testId("filter-option")).toHaveAttribute("value", "hello");
     yield* play.click(HtmlLocator.role("button", { name: "Star (0)" }));
     yield* play.expect(HtmlLocator.role("button", { name: "Star (1)" })).toExist();
     yield* play.expect(Locator.testId("summary")).toHaveText("Filter=hello Likes=1");

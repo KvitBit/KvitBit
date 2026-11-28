@@ -75,6 +75,8 @@ async function verifyDiagnostics(fixture, expected) {
 test("maps TypeScript and Effect diagnostics to their original .etsx tokens", async () => {
   const types = await verifyDiagnostics("errors", [
     ["WRONG_MSG", "onClick", ["TS2322"]],
+    ["NATIVE_CONTROLLED_PROP", "checked", ["TS2353"]],
+    ["UNDECLARED_CONTROLLED_PROP", "value", ["TS2353"]],
     ["BAD_PAYLOAD", "notAField", ["TS2339"]],
     ["VOID_CHILDREN", "cannot have children", ["TS2554"]],
     ["MISSING_PROP", "LikeButton", ["TS2345"]],
@@ -128,6 +130,18 @@ test("Knip follows .etsx imports and finds unused exports in them", async () => 
     })),
   ).toEqual([{ file: "test/fixtures/knip/view.etsx", exports: ["unusedEtsxExport"], files: [] }]);
 }, 30_000);
+
+test("renders .etsx from a plain Bun process with the preload", async () => {
+  const output = await bun([
+    "--preload",
+    "@kvitbit/effect-ui-jsx/preload",
+    "--eval",
+    'import * as Effect from "effect/Effect"; import { renderDemo } from "./test/render.ts"; console.log((await Effect.runPromise(renderDemo())).html);',
+  ]);
+  expect(output).toContain(
+    '<option data-testid="filter-option" value="all">Current filter</option>',
+  );
+});
 
 test("renders and drives the Vite SSR bundle with Tailwind classes from .etsx", async () => {
   // Keep the output under the workspace so its external imports resolve.

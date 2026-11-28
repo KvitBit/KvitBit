@@ -179,6 +179,11 @@ export const Page = Html.component({
           ref={filterRef}
           onInput={(e) => PageMessage.UpdatedFilter({ value: e.value })}
         />
+        <select aria-label="Filter options">
+          <option data-testid="filter-option" value={model.filter || "all"}>
+            Current filter
+          </option>
+        </select>
         <Card title="Favorites">{favorite}</Card>
         <UiSeparator orientation="vertical" decorative aria-hidden />
         <UiSeparator orientation="horizontal" decorative={false} aria-hidden={false} />
