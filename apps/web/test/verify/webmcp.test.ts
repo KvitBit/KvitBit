@@ -226,7 +226,12 @@ test("calls the typed workspace API and only saves an invoice draft before openi
       },
     );
     expect(await context.active.get("kvitbit_list_contacts")?.execute({})).toHaveProperty("items");
-    expect(await context.active.get("kvitbit_list_expenses")?.execute({})).toHaveProperty("items");
+    const expenses = context.active.get("kvitbit_list_expenses");
+    if (expenses === undefined) throw new Error("Missing expense listing tool");
+    expect(expenses.inputSchema).toMatchObject({ additionalProperties: false });
+    expect(expenses.inputSchema).not.toHaveProperty("properties.supplier");
+    await expect(expenses.execute({ supplier: "example" })).rejects.toBeDefined();
+    expect(await expenses.execute({})).toHaveProperty("items");
     expect(
       await context.active.get("kvitbit_lookup_ares")?.execute({ ico: "27082440" }),
     ).toMatchObject({

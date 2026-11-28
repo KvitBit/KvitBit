@@ -10,6 +10,7 @@ import {
   MCP_TOOLS,
   NoArgs,
   reportKindFromMcp,
+  toolJsonSchema,
 } from "@kvitbit/api-contract";
 import {
   ContactView,
@@ -65,11 +66,13 @@ const workspaceTools = (
     input: Schema.Codec<Input, unknown, never, never>,
     output: Schema.Codec<Value, unknown, never, never>,
     request: (client: Client, args: Input) => Effect.Effect<Value, Failure>,
+    inputSchema?: ReturnType<typeof toolJsonSchema>,
   ) =>
     tool({
       name,
       description,
       input,
+      inputSchema,
       annotations: content,
       execute: (args) => call((client) => request(client, args)).pipe(wire(output)),
     });
@@ -118,6 +121,8 @@ const workspaceTools = (
       ListExpensesArgs,
       Page(ExpenseSummary),
       (client, query) => client.expenses.list({ params, query }),
+      // The decoder checks unknown filters explicitly. Advertise the contract’s closed shape.
+      toolJsonSchema(ListExpensesArgs),
     ),
     read(
       "kvitbit_get_report",

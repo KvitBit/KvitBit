@@ -25,6 +25,7 @@ export const registerTool = <Input, Failure>({
     readonly name: string;
     readonly description: string;
     readonly input: Schema.Codec<Input, unknown, never, never>;
+    readonly inputSchema?: ModelContextTool["inputSchema"];
     readonly annotations: NonNullable<ModelContextTool["annotations"]>;
     readonly execute: (input: Input) => Effect.Effect<unknown, Failure, Api.KvitbitApi>;
   };
@@ -46,7 +47,7 @@ export const registerTool = <Input, Failure>({
                 {
                   name: definition.name,
                   description: definition.description,
-                  inputSchema: { ...schema, $defs: definitions },
+                  inputSchema: definition.inputSchema ?? { ...schema, $defs: definitions },
                   annotations: definition.annotations,
                   execute: (input, options) => {
                     const signal =
