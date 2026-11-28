@@ -262,10 +262,9 @@ const errorReason = (body: string) =>
  * `undefined` for an answer it does not accept, which fails with the
  * answer's status and Google's error message.
  */
-export const makeEdgeComputeApi = Effect.fnUntraced(function* () {
-  const googleApi = yield* makeGoogleApi();
-
-  const send = <A>(
+const makeComputeSender =
+  (googleApi: Effect.Success<ReturnType<typeof makeGoogleApi>>) =>
+  <A>(
     resource: string,
     operation: string,
     request: HttpClientRequest.HttpClientRequest,
@@ -291,28 +290,107 @@ export const makeEdgeComputeApi = Effect.fnUntraced(function* () {
     });
   };
 
-  /** Decode a JSON answer; an unreadable one fails the request. */
-  const decodeJson =
-    <A>(body: Schema.Decoder<A>, resource: string, operation: string) =>
-    (response: HttpClientResponse.HttpClientResponse) =>
-      response.json.pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(body)),
-        Effect.mapError(() =>
-          EdgeComputeRequestFailed.make({
-            resource,
-            operation,
-            status: response.status,
-            reason: "unreadable Compute answer",
-          }),
-        ),
-      );
+type ComputeSender = ReturnType<typeof makeComputeSender>;
 
-  /** An operation answer on 200, else `undefined`. */
-  const operationAnswer =
-    (resource: string, operation: string) => (response: HttpClientResponse.HttpClientResponse) =>
-      response.status === 200
-        ? decodeJson(ComputeOperation, resource, operation)(response)
-        : undefined;
+/** Decode a JSON answer; an unreadable one fails the request. */
+const decodeJson =
+  <A>(body: Schema.Decoder<A>, resource: string, operation: string) =>
+  (response: HttpClientResponse.HttpClientResponse) =>
+    response.json.pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(body)),
+      Effect.mapError(() =>
+        EdgeComputeRequestFailed.make({
+          resource,
+          operation,
+          status: response.status,
+          reason: "unreadable Compute answer",
+        }),
+      ),
+    );
+
+/** An operation answer on 200, else `undefined`. */
+const operationAnswer =
+  (resource: string, operation: string) => (response: HttpClientResponse.HttpClientResponse) =>
+    response.status === 200
+      ? decodeJson(ComputeOperation, resource, operation)(response)
+      : undefined;
+
+const pollOperation = (send: ComputeSender, resource: string, project: string, name: string) =>
+  send(
+    resource,
+    "wait",
+    HttpClientRequest.get(`${computeRoot}/projects/${project}/global/operations/${name}`),
+    operationAnswer(resource, "wait"),
+  ).pipe(
+    Effect.retry({
+      while: (error) => error.status === 404,
+      times: 5,
+      schedule: Schedule.exponential("250 millis"),
+    }),
+    Effect.filterOrFail(
+      (current) => current.status === "DONE",
+      () => EdgeComputeOperationPending.make(),
+    ),
+    Effect.catchTag("EdgeComputeRequestFailed", (error) =>
+      Effect.fail(
+        EdgeComputeOperationUnreadable.make({
+          resource,
+          operation: name,
+          reason: error.message,
+        }),
+      ),
+    ),
+    Effect.retry({
+      while: (error) => error._tag === "EdgeComputeOperationPending",
+      schedule: Schedule.spaced(operationInterval),
+    }),
+    Effect.timeoutOrElse({
+      duration: operationBudget,
+      orElse: () => Effect.fail(EdgeComputeOperationTimedOut.make({ resource, operation: name })),
+    }),
+  );
+
+/**
+ * Wait for a global operation to finish. A freshly started operation can
+ * 404 for a moment; an operation finished with an error fails with
+ * `EdgeComputeOperationFailed` unless one of its error codes is in
+ * `ignore`, which means the desired state already holds.
+ */
+const makeOperationSettler = (send: ComputeSender) =>
+  Effect.fnUntraced(function* (
+    resource: string,
+    project: string,
+    operation: ComputeOperation,
+    options?: { readonly ignore?: ReadonlyArray<string> },
+  ) {
+    const name = operation.name ?? "";
+    const poll = pollOperation(send, resource, project, name);
+    if (operation.status !== "DONE" && name === "") {
+      return yield* EdgeComputeOperationUnreadable.make({
+        resource,
+        operation: name,
+        reason: "Compute answered an unfinished operation without a name",
+      });
+    }
+    const settled = operation.status === "DONE" ? operation : yield* poll;
+    const failure = operationFailure(resource, settled);
+    const ignore = options?.ignore ?? [];
+    if (
+      failure !== undefined &&
+      !Arr.some(operationErrorCodes(settled), (code) => ignore.includes(code))
+    ) {
+      return yield* failure;
+    }
+    return {
+      name: settled.name,
+      status: settled.status,
+      targetId: settled.targetId ?? operation.targetId,
+    } satisfies ComputeOperation;
+  });
+
+export const makeEdgeComputeApi = Effect.fnUntraced(function* () {
+  const googleApi = yield* makeGoogleApi();
+  const send = makeComputeSender(googleApi);
 
   /** A GET whose 404 means the object does not exist. */
   const get = <A>(resource: string, url: string, body: Schema.Decoder<A>) =>
@@ -345,80 +423,11 @@ export const makeEdgeComputeApi = Effect.fnUntraced(function* () {
       retries: 0,
     });
 
-  /**
-   * Wait for a global operation to finish. A freshly started operation can
-   * 404 for a moment; an operation finished with an error fails with
-   * `EdgeComputeOperationFailed` unless one of its error codes is in
-   * `ignore`, which means the desired state already holds.
-   */
-  const settle = Effect.fnUntraced(function* (
-    resource: string,
-    project: string,
-    operation: ComputeOperation,
-    options?: { readonly ignore?: ReadonlyArray<string> },
-  ) {
-    const name = operation.name ?? "";
-    const poll = send(
-      resource,
-      "wait",
-      HttpClientRequest.get(`${computeRoot}/projects/${project}/global/operations/${name}`),
-      operationAnswer(resource, "wait"),
-    ).pipe(
-      Effect.retry({
-        while: (error) => error.status === 404,
-        times: 5,
-        schedule: Schedule.exponential("250 millis"),
-      }),
-      Effect.filterOrFail(
-        (current) => current.status === "DONE",
-        () => EdgeComputeOperationPending.make(),
-      ),
-      Effect.catchTag("EdgeComputeRequestFailed", (error) =>
-        Effect.fail(
-          EdgeComputeOperationUnreadable.make({
-            resource,
-            operation: name,
-            reason: error.message,
-          }),
-        ),
-      ),
-      Effect.retry({
-        while: (error) => error._tag === "EdgeComputeOperationPending",
-        schedule: Schedule.spaced(operationInterval),
-      }),
-      Effect.timeoutOrElse({
-        duration: operationBudget,
-        orElse: () => Effect.fail(EdgeComputeOperationTimedOut.make({ resource, operation: name })),
-      }),
-    );
-    if (operation.status !== "DONE" && name === "") {
-      return yield* EdgeComputeOperationUnreadable.make({
-        resource,
-        operation: name,
-        reason: "Compute answered an unfinished operation without a name",
-      });
-    }
-    const settled = operation.status === "DONE" ? operation : yield* poll;
-    const failure = operationFailure(resource, settled);
-    const ignore = options?.ignore ?? [];
-    if (
-      failure !== undefined &&
-      !Arr.some(operationErrorCodes(settled), (code) => ignore.includes(code))
-    ) {
-      return yield* failure;
-    }
-    return {
-      name: settled.name,
-      status: settled.status,
-      targetId: settled.targetId ?? operation.targetId,
-    } satisfies ComputeOperation;
-  });
-
   return {
     get,
     mutate,
     mutateOnce,
-    settle,
+    settle: makeOperationSettler(send),
     /** An insert's operation, or `conflict` when the name is taken. */
     insert: <Body extends ComputeResourceBody>(resource: string, url: string, body: Body) =>
       send<"conflict" | ComputeOperation>(

@@ -165,37 +165,12 @@ export const declareFoundation = Effect.fn("KvitbitStack.declareFoundation")(fun
     member: Output.interpolate`serviceAccount:${runnerSa.email}`,
   });
 
-  // Secret Manager containers (operator populates secret versions out-of-band)
-  const secretResources = new Map<string, SecretManager.Secret>();
-  for (const decl of secretDeclarations(config)) {
-    const secret = yield* SecretManager.Secret(decl.id, decl.props);
-    secretResources.set(decl.secretId, secret);
-  }
-
-  // Per-workload secretAccessor bindings
-  const secretGrants = new Map<string, IAM.Member>();
-  const serverSecretGrants: Array<IAM.Member> = [];
-  const runnerSecretGrants: Array<IAM.Member> = [];
-  for (const grant of secretAccessorGrants(config)) {
-    const secretResource = secretResources.get(grant.secretId);
-    const sa = grant.workload === "server" ? serverSa : runnerSa;
-    const member = yield* IAM.Member(grant.id, {
-      ...grant.props,
-      name: secretResource !== undefined ? secretResource.name : grant.props.name,
-      member: Output.interpolate`serviceAccount:${sa.email}`,
-    });
-    secretGrants.set(`${grant.secretId}|${grant.workload}`, member);
-    if (grant.workload === "server") {
-      serverSecretGrants.push(member);
-    } else {
-      runnerSecretGrants.push(member);
-    }
-  }
-
-  const resendSecret = secretResources.get(`${resourceNames(config).prefix}-resend-api-key`);
-  const turboCacheTokenSecret = secretResources.get(
-    `${resourceNames(config).prefix}-turbo-cache-token`,
-  );
+  const secretResources = yield* declareSecretResources(config);
+  const secrets = yield* declareSecretGrants(config, secretResources, {
+    server: serverSa,
+    runner: runnerSa,
+  });
+  const { prefix } = resourceNames(config);
 
   return {
     dnsApi,
@@ -205,18 +180,49 @@ export const declareFoundation = Effect.fn("KvitbitStack.declareFoundation")(fun
     mobileAssetsBucketName: mobileAssetsBucket.bucketName,
     serverServiceAccountEmail: serverSa.email,
     runnerServiceAccountEmail: runnerSa.email,
-    resendSecretName: resendSecret?.name,
-    turboCacheTokenSecretName: turboCacheTokenSecret?.name,
-    secretGrants,
+    resendSecretName: secretResources.get(`${prefix}-resend-api-key`)?.name,
+    turboCacheTokenSecretName: secretResources.get(`${prefix}-turbo-cache-token`)?.name,
+    secretGrants: secrets.grants,
     serverDependencies: [
       serverBlobsAdmin.member,
       serverMobileAssetsViewer.member,
-      ...Arr.map(serverSecretGrants, (grant) => grant.member),
+      ...Arr.map(secrets.byWorkload.server, (grant) => grant.member),
     ] as const,
     runnerDependencies: [
       runnerBlobsAdmin.member,
       runnerArtifactReader.member,
-      ...Arr.map(runnerSecretGrants, (grant) => grant.member),
+      ...Arr.map(secrets.byWorkload.runner, (grant) => grant.member),
     ] as const,
   };
+});
+
+// The operator populates secret versions out-of-band.
+const declareSecretResources = Effect.fnUntraced(function* (config: KvitbitStackConfig) {
+  const secrets = new Map<string, SecretManager.Secret>();
+  for (const decl of secretDeclarations(config)) {
+    const secret = yield* SecretManager.Secret(decl.id, decl.props);
+    secrets.set(decl.secretId, secret);
+  }
+  return secrets;
+});
+
+const declareSecretGrants = Effect.fnUntraced(function* (
+  config: KvitbitStackConfig,
+  secrets: ReadonlyMap<string, SecretManager.Secret>,
+  accounts: { readonly server: IAM.ServiceAccount; readonly runner: IAM.ServiceAccount },
+) {
+  const grants = new Map<string, IAM.Member>();
+  const byWorkload = { server: Arr.empty<IAM.Member>(), runner: Arr.empty<IAM.Member>() };
+  for (const grant of secretAccessorGrants(config)) {
+    const workload = grant.workload === "server" ? "server" : "runner";
+    const secret = secrets.get(grant.secretId);
+    const member = yield* IAM.Member(grant.id, {
+      ...grant.props,
+      name: secret !== undefined ? secret.name : grant.props.name,
+      member: Output.interpolate`serviceAccount:${accounts[workload].email}`,
+    });
+    grants.set(`${grant.secretId}|${grant.workload}`, member);
+    byWorkload[workload].push(member);
+  }
+  return { grants, byWorkload };
 });
