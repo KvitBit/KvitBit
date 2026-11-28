@@ -77,10 +77,13 @@ import {
   newIdempotencyKey,
   normalizeContact,
   normalizeExpenseSummary,
+  normalizeOptionalText,
   optInt,
   PAYMENT_METHODS,
   settlementTone,
+  textOrEmpty,
   toDomainContactDefaults,
+  trimToNull,
 } from "./shared";
 
 export const Route = Schema.Union([RouteCases.Contacts, RouteCases.Contact]);
@@ -369,6 +372,8 @@ const RelatedDocumentFields = Schema.Struct({
 });
 const decodeRelatedDocument = Schema.decodeUnknownOption(RelatedDocumentFields);
 
+const nullIfMissing = (value: string | null | undefined): string | null => value ?? null;
+
 const loadRelatedDocsCommand = (
   workspaceId: string,
   contactId: string,
@@ -389,12 +394,12 @@ const loadRelatedDocsCommand = (
           docs: Arr.map(pageRes.items, (item) => {
             const r = Option.getOrUndefined(decodeRelatedDocument(item));
             return {
-              id: r?.id ?? "",
-              number: r?.number ?? null,
+              id: textOrEmpty(r?.id),
+              number: nullIfMissing(r?.number),
               kind: r?.kind ?? "invoice",
               status: r?.status ?? "issued",
               settlement: r?.settlement ?? "unpaid",
-              issuedOn: r?.dates?.issuedOn ?? null,
+              issuedOn: nullIfMissing(r?.dates?.issuedOn),
               totalAmount: decimalToString(r?.totals?.gross?.amount),
               currency: r?.totals?.gross?.currency ?? "CZK",
             };
@@ -458,11 +463,7 @@ const refreshAresCommand = (workspaceId: string, ico: string): PageCommand<Messa
     ),
   );
 
-const buildContactPayload = (ed: ContactEditor): ContactInput => {
-  const roles: Array<ContactRoleLiteral> = [];
-  if (ed.isCustomer) roles.push("customer");
-  if (ed.isSupplier) roles.push("supplier");
-
+const contactDefaultsFromEditor = (ed: ContactEditor): ContactDefaults => {
   const dueDaysOpt = optInt(ed.dueDaysOverride);
   const offsets = Arr.filter(
     Arr.map(Str.split(ed.reminderOffsets, ","), (s) => Number(Str.trim(s))),
@@ -488,34 +489,40 @@ const buildContactPayload = (ed: ContactEditor): ContactInput => {
     : undefined;
   const note = Str.trim(ed.defaultNoteOverride);
   const defaultNote = note === "" ? undefined : { defaultNote: note };
-  const defaults = {
+  return {
     ...currency,
     ...language,
     ...dueDays,
     ...method,
     ...defaultNote,
     reminderPolicy,
-  } satisfies ContactDefaults;
+  };
+};
+
+const buildContactPayload = (ed: ContactEditor): ContactInput => {
+  const roles: Array<ContactRoleLiteral> = [];
+  if (ed.isCustomer) roles.push("customer");
+  if (ed.isSupplier) roles.push("supplier");
 
   return ContactInput.make({
     roles: roles.length > 0 ? roles : ["customer"],
     name: Str.trim(ed.name),
-    ico: Str.trim(ed.ico) === "" ? null : Format.normalizeIco(ed.ico),
-    dic: Str.trim(ed.dic) === "" ? null : Format.normalizeVatId(ed.dic),
-    legalForm: Str.trim(ed.legalForm) === "" ? null : Str.trim(ed.legalForm),
+    ico: normalizeOptionalText(Format.normalizeIco)(ed.ico),
+    dic: normalizeOptionalText(Format.normalizeVatId)(ed.dic),
+    legalForm: trimToNull(ed.legalForm),
     address: {
-      street: Str.trim(ed.street) === "" ? null : Str.trim(ed.street),
-      city: Str.trim(ed.city) === "" ? null : Str.trim(ed.city),
-      postalCode: Str.trim(ed.postalCode) === "" ? null : Str.trim(ed.postalCode),
+      street: trimToNull(ed.street),
+      city: trimToNull(ed.city),
+      postalCode: trimToNull(ed.postalCode),
       country: Str.slice(0, 2)(Str.toUpperCase(Str.trim(ed.country) || "CZ")),
     },
     billingEmails: Arr.filter(
       Arr.map(ed.billingEmails, (e) => Str.trim(e)),
       (e) => e !== "",
     ),
-    phone: Str.trim(ed.phone) === "" ? null : Str.trim(ed.phone),
-    note: Str.trim(ed.note) === "" ? null : Str.trim(ed.note),
-    defaults,
+    phone: trimToNull(ed.phone),
+    note: trimToNull(ed.note),
+    defaults: contactDefaultsFromEditor(ed),
   });
 };
 
@@ -602,28 +609,28 @@ const editorFromContact = (c: ContactRecord): ContactEditor => {
   return {
     id: c.id,
     revision: c.revision,
-    icoLookup: c.ico ?? "",
+    icoLookup: textOrEmpty(c.ico),
     aresBusy: false,
     aresSeq: 0,
     aresError: null,
     isCustomer: c.roles.includes("customer"),
     isSupplier: c.roles.includes("supplier"),
     name: c.name,
-    ico: c.ico ?? "",
-    dic: c.dic ?? "",
-    legalForm: c.legalForm ?? "",
-    street: c.address.street ?? "",
-    city: c.address.city ?? "",
-    postalCode: c.address.postalCode ?? "",
+    ico: textOrEmpty(c.ico),
+    dic: textOrEmpty(c.dic),
+    legalForm: textOrEmpty(c.legalForm),
+    street: textOrEmpty(c.address.street),
+    city: textOrEmpty(c.address.city),
+    postalCode: textOrEmpty(c.address.postalCode),
     country: c.address.country,
     billingEmails: c.billingEmails.length > 0 ? c.billingEmails : [""],
-    phone: c.phone ?? "",
-    note: c.note ?? "",
-    currencyOverride: c.defaults.currency ?? "",
-    languageOverride: c.defaults.language ?? "",
+    phone: textOrEmpty(c.phone),
+    note: textOrEmpty(c.note),
+    currencyOverride: textOrEmpty(c.defaults.currency),
+    languageOverride: textOrEmpty(c.defaults.language),
     dueDaysOverride: c.defaults.dueDays === undefined ? "" : String(c.defaults.dueDays),
-    paymentMethodOverride: c.defaults.paymentMethod ?? "",
-    defaultNoteOverride: c.defaults.defaultNote ?? "",
+    paymentMethodOverride: textOrEmpty(c.defaults.paymentMethod),
+    defaultNoteOverride: textOrEmpty(c.defaults.defaultNote),
     reminderMode: rp.mode,
     reminderOffsets:
       rp.mode === "custom" ? Arr.join(Arr.map(rp.offsetsDays, String), ", ") : "7, 14",
@@ -713,15 +720,10 @@ export const init: {
   };
 });
 
-export const update: {
-  (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
-  (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
-} = Fn.dual(3, (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> => {
-  const tr = translator(ctx.locale);
-  const route = model.route;
-  const wsId = ctx.workspace?.id;
+type UpdateHandlers = MessageHandlers<Message, PageReturn<Model, Message>>;
 
-  return Message.match(message, {
+const contactListHandlers = (model: Model, wsId: string | undefined) =>
+  ({
     LoadedList: ({ seq, contacts }) => ({
       model: { ...model, list: Remote.succeed(model.list, seq, contacts) },
     }),
@@ -766,7 +768,15 @@ export const update: {
             : [loadListCommand(wsId, Remote.seqOf(nextList), model.search, model.roleFilter)],
       };
     },
+  }) satisfies Partial<UpdateHandlers>;
 
+const contactDetailHandlers = (
+  model: Model,
+  tr: ReturnType<typeof translator>,
+  route: Route,
+  wsId: string | undefined,
+) =>
+  ({
     LoadedDetail: ({ seq, contact }) => {
       const nextDetail = Remote.succeed(model.detail, seq, contact);
       const shouldEdit = route._tag === "Contact" && route.mode === "edit";
@@ -830,7 +840,10 @@ export const update: {
       model: { ...model, refreshingAres: false },
       outMessage: Intent_.toast(textOf(tr, failure.text), "error"),
     }),
+  }) satisfies Partial<UpdateHandlers>;
 
+const contactEditorFieldsHandlers = (model: Model) =>
+  ({
     ChangedEditorField: ({ field, value }) => {
       if (model.editor === null) return { model };
       return {
@@ -915,7 +928,15 @@ export const update: {
         model: { ...model, editor: { ...model.editor, [field]: "" } },
       };
     },
+  }) satisfies Partial<UpdateHandlers>;
 
+const contactLookupHandlers = (
+  model: Model,
+  ctx: PageContext,
+  tr: ReturnType<typeof translator>,
+  wsId: string | undefined,
+) =>
+  ({
     ClickedLookupAres: () => {
       if (model.editor === null || wsId === undefined) return { model };
       const normalized = Format.normalizeIco(model.editor.icoLookup);
@@ -973,7 +994,16 @@ export const update: {
         },
       };
     },
+  }) satisfies Partial<UpdateHandlers>;
 
+const contactSaveHandlers = (
+  model: Model,
+  ctx: PageContext,
+  tr: ReturnType<typeof translator>,
+  route: Route,
+  wsId: string | undefined,
+) =>
+  ({
     SubmittedEditor: () => {
       if (model.editor === null || model.editor.saving || wsId === undefined) return { model };
       if (Str.trim(model.editor.name) === "") {
@@ -1025,7 +1055,15 @@ export const update: {
         model: { ...model, editor: { ...model.editor, saving: false, error: msg } },
       };
     },
+  }) satisfies Partial<UpdateHandlers>;
 
+const contactArchiveHandlers = (
+  model: Model,
+  tr: ReturnType<typeof translator>,
+  route: Route,
+  wsId: string | undefined,
+) =>
+  ({
     RequestedArchive: () => ({
       model: { ...model, confirmArchive: true },
     }),
@@ -1051,7 +1089,24 @@ export const update: {
       model: { ...model, archiving: false, confirmArchive: false },
       outMessage: Intent_.toast(textOf(tr, failure.text), "error"),
     }),
-  } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
+  }) satisfies Partial<UpdateHandlers>;
+
+export const update: {
+  (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
+  (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
+} = Fn.dual(3, (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> => {
+  const tr = translator(ctx.locale);
+  const route = model.route;
+  const wsId = ctx.workspace?.id;
+
+  return Message.match(message, {
+    ...contactListHandlers(model, wsId),
+    ...contactDetailHandlers(model, tr, route, wsId),
+    ...contactEditorFieldsHandlers(model),
+    ...contactLookupHandlers(model, ctx, tr, wsId),
+    ...contactSaveHandlers(model, ctx, tr, route, wsId),
+    ...contactArchiveHandlers(model, tr, route, wsId),
+  } satisfies UpdateHandlers);
 });
 
 export const title: {
@@ -1068,624 +1123,948 @@ export const title: {
 
 // --- View ----------------------------------------------------------------------------------------
 
-export const view: {
-  (ctx: PageContext, h: Html.H<Message>): (model: Model) => Markup<Message>;
-  (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message>;
-} = Fn.dual(3, (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
-  const tr = translator(ctx.locale);
-  const route = model.route;
-  const writable = canWrite(ctx);
-
-  // --- List view ---
-  if (route._tag === "Contacts") {
-    const rawContacts = Remote.dataOf(model.list);
-    const visibleContacts =
-      rawContacts === undefined
-        ? undefined
-        : model.showArchived
-          ? rawContacts
-          : Arr.filter(rawContacts, (c) => !c.archived);
-
-    const headers = [
-      tLocal(ctx.locale, "colName"),
-      tLocal(ctx.locale, "colRoles"),
-      tLocal(ctx.locale, "colIds"),
-      tLocal(ctx.locale, "colLocation"),
-      tLocal(ctx.locale, "colEmail"),
-    ];
-
-    const listBody = (() => {
-      if (model.list._tag === "Loading" || model.list._tag === "Idle") {
-        return skeletonTable(h, headers, 6);
-      }
-      if (model.list._tag === "Failed") {
-        return banner(h, {
-          text: textOf(tr, model.list.failure.text),
-          tone: "error",
-          action: button(h, {
-            label: tr.t("common.action.retry"),
-            small: true,
-            onClick: Message.ClickedRetryList(),
-          }),
-        });
-      }
-      if (visibleContacts === undefined || visibleContacts.length === 0) {
-        const action = writable
-          ? {
-              action: linkButton(h, {
-                label: tr.t("contacts.list.empty.cta"),
-                href: href({ _tag: "Contact", ws: route.ws, id: "new", mode: "edit" }),
-                variant: "primary",
-              }),
-            }
-          : undefined;
-        return emptyState(h, {
-          title: tr.t("contacts.list.empty.title"),
-          body: tr.t("contacts.list.empty.body"),
-          ...action,
-        });
-      }
-      return table(h, {
-        caption: tr.t("contacts.list.title"),
-        rows: visibleContacts,
-        rowKey: (c) => c.id,
-        columns: [
-          {
-            header: tLocal(ctx.locale, "colName"),
-            cell: (c) =>
-              h.div
-                .class(cn(ui.stack, c.archived && "opacity-65"))
-                .style({ "--kb-gap": "2px" })
-                .children([
-                  h.a
-                    .attr(
-                      "href",
-                      href({
-                        _tag: "Contact",
-                        ws: route.ws,
-                        id: ContactId.make(c.id),
-                        mode: "view",
-                      }),
-                    )
-                    .children([h.strong.children([c.name])]),
-                  ...(c.legalForm !== null
-                    ? [h.span.class(cn(ui.small, ui.muted)).children([c.legalForm])]
-                    : []),
-                ]),
-          },
-          {
-            header: tLocal(ctx.locale, "colRoles"),
-            cell: (c) =>
-              h.div
-                .class(ui.row)
-                .children([
-                  ...Arr.map(c.roles, (r) =>
-                    badge(
-                      h,
-                      enumLabel(tr, "contactRole", r),
-                      r === "customer" ? "proforma" : "neutral",
-                    ),
-                  ),
-                  ...(c.archived
-                    ? [badge(h, ctx.locale === "cs" ? "Archivovaný" : "Archived", "outline")]
-                    : []),
-                ]),
-          },
-          {
-            header: tLocal(ctx.locale, "colIds"),
-            cell: (c) =>
-              h.div
-                .class(ui.stack)
-                .style({ "--kb-gap": "2px" })
-                .children([
-                  c.ico !== null ? mono(h, c.ico) : h.span.class(ui.muted).children(["—"]),
-                  ...(c.dic !== null
-                    ? [h.span.class(cn(ui.small, ui.mono, ui.muted)).children([c.dic])]
-                    : []),
-                ]),
-          },
-          {
-            header: tLocal(ctx.locale, "colLocation"),
-            cell: (c) =>
-              h.span.class(ui.muted).children([
-                Arr.join(
-                  Arr.filter(
-                    [c.address.city, c.address.country],
-                    (x): x is string => x !== null && x !== "",
-                  ),
-                  ", ",
-                ) || "—",
-              ]),
-          },
-          {
-            header: tLocal(ctx.locale, "colEmail"),
-            cell: (c) => h.span.class(ui.muted).children([c.billingEmails[0] ?? "—"]),
-          },
-        ],
-      });
-    })();
-
-    return page(h, [
-      pageHeader(h, {
-        title: tr.t("contacts.list.title"),
-        subtitle: tLocal(ctx.locale, "subtitle"),
-        actions: writable
-          ? [
-              linkButton(h, {
-                label: tr.t("contacts.list.new"),
-                href: href({ _tag: "Contact", ws: route.ws, id: "new", mode: "edit" }),
-                variant: "primary",
-              }),
-            ]
-          : [],
-      }),
-      h.div
-        .attr("data-slot", "rec-toolbar")
-        .class("flex flex-wrap items-center justify-between gap-3")
-        .children([
-          h.div.class("relative max-w-[380px] flex-[1_1_240px]").children([
-            h.span
-              .class(
-                "pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant",
-              )
-              .children([icon(h, "search", 16)]),
-            searchInput(h, {
-              value: model.search,
-              placeholder: tr.t("contacts.list.search"),
-              ariaLabel: tr.t("contacts.list.search"),
-              inputClassName: "pl-[34px]",
-              onInput: (value) => Message.ChangedSearch({ value }),
-            }),
-          ]),
-          h.div.class("flex flex-wrap items-center gap-1.5").children([
-            toggleChip(h, {
-              label: tLocal(ctx.locale, "allRoles"),
-              pressed: model.roleFilter === null,
-              onPress: Message.SelectedRoleFilter({ role: null }),
-            }),
-            toggleChip(h, {
-              label: tLocal(ctx.locale, "customers"),
-              pressed: model.roleFilter === "customer",
-              onPress: Message.SelectedRoleFilter({ role: "customer" }),
-            }),
-            toggleChip(h, {
-              label: tLocal(ctx.locale, "suppliers"),
-              pressed: model.roleFilter === "supplier",
-              onPress: Message.SelectedRoleFilter({ role: "supplier" }),
-            }),
-            checkbox(h, {
-              id: "contacts-show-archived",
-              label: tr.t("contacts.list.showArchived"),
-              checked: model.showArchived,
-              onToggle: (checked) => Message.ToggledShowArchived({ checked }),
-            }),
-          ]),
-        ]),
-      listBody,
-    ]);
+const viewContactListBody = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  writable: boolean,
+  route: Extract<Route, { _tag: "Contacts" }>,
+  headers: ReadonlyArray<string>,
+  visibleContacts: ReadonlyArray<ContactRecord> | undefined,
+): Markup<Message> => {
+  if (model.list._tag === "Loading" || model.list._tag === "Idle") {
+    return skeletonTable(h, headers, 6);
   }
-
-  // --- Editor view (new or edit) ---
-  if (route.id === "new" || route.mode === "edit") {
-    const ed = model.editor;
-    if (ed === null) {
-      return page(h, [
-        pageHeader(h, { title: tr.t("contacts.editor.title") }),
-        card(h, [skeleton(h, "60%", "1.2rem"), skeleton(h, "100%", "10rem")]),
-      ]);
-    }
-    const cancelHref =
-      route.id === "new"
-        ? href({ _tag: "Contacts", ws: route.ws, query: {} })
-        : href({ _tag: "Contact", ws: route.ws, id: route.id, mode: "view" });
-    const pasteAddress = (field: Format.AddressField) => (text: string) => {
-      const next = Format.applyAddressPaste(
-        { street: ed.street, city: ed.city, postalCode: ed.postalCode, country: ed.country },
-        field,
-        text,
-        { defaultCountry: "CZ" },
-      );
-      return next === undefined ? undefined : Message.PastedEditorAddress(next);
-    };
-
-    return page(h, [
-      pageHeader(h, {
-        title:
-          route.id === "new"
-            ? tr.t("contacts.list.new")
-            : ed.name === ""
-              ? tr.t("contacts.editor.title")
-              : ed.name,
-        eyebrow: linkButton(h, {
-          label: tLocal(ctx.locale, "backToList"),
-          href: href({ _tag: "Contacts", ws: route.ws, query: {} }),
-          variant: "ghost",
-          small: true,
-        }),
-        actions: [
-          linkButton(h, { label: tr.t("common.action.cancel"), href: cancelHref }),
-          button(h, {
-            label: tr.t("common.action.save"),
-            variant: "primary",
-            busy: ed.saving,
-            onClick: Message.SubmittedEditor(),
-          }),
-        ],
+  if (model.list._tag === "Failed") {
+    return banner(h, {
+      text: textOf(tr, model.list.failure.text),
+      tone: "error",
+      action: button(h, {
+        label: tr.t("common.action.retry"),
+        small: true,
+        onClick: Message.ClickedRetryList(),
       }),
-      card(h, [
-        cardTitle(h, "ARES"),
-        h.p.class(cn(ui.small, ui.muted)).children([tr.t("contacts.editor.icoFirst")]),
-        ...(ed.aresError !== null ? [banner(h, { text: ed.aresError, tone: "error" })] : []),
-        h.div.class("flex items-end gap-2 [&>[data-slot=field]]:flex-1").children([
-          textField(h, {
-            id: "contact-ares-ico",
-            label: tr.t("common.field.ico"),
-            value: ed.icoLookup,
-            mono: true,
-            placeholder: "27082440",
-            onInput: (value) => Message.ChangedEditorField({ field: "icoLookup", value }),
+    });
+  }
+  if (visibleContacts === undefined || visibleContacts.length === 0) {
+    const action = writable
+      ? {
+          action: linkButton(h, {
+            label: tr.t("contacts.list.empty.cta"),
+            href: href({ _tag: "Contact", ws: route.ws, id: "new", mode: "edit" }),
+            variant: "primary",
           }),
-          button(h, {
-            label: tr.t("contacts.editor.lookup"),
-            busy: ed.aresBusy,
-            onClick: Message.ClickedLookupAres(),
+        }
+      : undefined;
+    return emptyState(h, {
+      title: tr.t("contacts.list.empty.title"),
+      body: tr.t("contacts.list.empty.body"),
+      ...action,
+    });
+  }
+  return table(h, {
+    caption: tr.t("contacts.list.title"),
+    rows: visibleContacts,
+    rowKey: (c) => c.id,
+    columns: [
+      {
+        header: tLocal(ctx.locale, "colName"),
+        cell: (c) =>
+          h.div
+            .class(cn(ui.stack, c.archived && "opacity-65"))
+            .style({ "--kb-gap": "2px" })
+            .children([
+              h.a
+                .attr(
+                  "href",
+                  href({
+                    _tag: "Contact",
+                    ws: route.ws,
+                    id: ContactId.make(c.id),
+                    mode: "view",
+                  }),
+                )
+                .children([h.strong.children([c.name])]),
+              ...(c.legalForm !== null
+                ? [h.span.class(cn(ui.small, ui.muted)).children([c.legalForm])]
+                : []),
+            ]),
+      },
+      {
+        header: tLocal(ctx.locale, "colRoles"),
+        cell: (c) =>
+          h.div
+            .class(ui.row)
+            .children([
+              ...Arr.map(c.roles, (r) =>
+                badge(
+                  h,
+                  enumLabel(tr, "contactRole", r),
+                  r === "customer" ? "proforma" : "neutral",
+                ),
+              ),
+              ...(c.archived
+                ? [badge(h, ctx.locale === "cs" ? "Archivovaný" : "Archived", "outline")]
+                : []),
+            ]),
+      },
+      {
+        header: tLocal(ctx.locale, "colIds"),
+        cell: (c) =>
+          h.div
+            .class(ui.stack)
+            .style({ "--kb-gap": "2px" })
+            .children([
+              c.ico !== null ? mono(h, c.ico) : h.span.class(ui.muted).children(["—"]),
+              ...(c.dic !== null
+                ? [h.span.class(cn(ui.small, ui.mono, ui.muted)).children([c.dic])]
+                : []),
+            ]),
+      },
+      {
+        header: tLocal(ctx.locale, "colLocation"),
+        cell: (c) =>
+          h.span.class(ui.muted).children([
+            Arr.join(
+              Arr.filter(
+                [c.address.city, c.address.country],
+                (x): x is string => x !== null && x !== "",
+              ),
+              ", ",
+            ) || "—",
+          ]),
+      },
+      {
+        header: tLocal(ctx.locale, "colEmail"),
+        cell: (c) => h.span.class(ui.muted).children([c.billingEmails[0] ?? "—"]),
+      },
+    ],
+  });
+};
+
+const viewContactList = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  writable: boolean,
+  route: Extract<Route, { _tag: "Contacts" }>,
+): Markup<Message> => {
+  const rawContacts = Remote.dataOf(model.list);
+  const visibleContacts =
+    rawContacts === undefined
+      ? undefined
+      : model.showArchived
+        ? rawContacts
+        : Arr.filter(rawContacts, (c) => !c.archived);
+
+  const headers = [
+    tLocal(ctx.locale, "colName"),
+    tLocal(ctx.locale, "colRoles"),
+    tLocal(ctx.locale, "colIds"),
+    tLocal(ctx.locale, "colLocation"),
+    tLocal(ctx.locale, "colEmail"),
+  ];
+
+  const listBody = viewContactListBody(
+    model,
+    ctx,
+    h,
+    tr,
+    writable,
+    route,
+    headers,
+    visibleContacts,
+  );
+
+  return page(h, [
+    pageHeader(h, {
+      title: tr.t("contacts.list.title"),
+      subtitle: tLocal(ctx.locale, "subtitle"),
+      actions: writable
+        ? [
+            linkButton(h, {
+              label: tr.t("contacts.list.new"),
+              href: href({ _tag: "Contact", ws: route.ws, id: "new", mode: "edit" }),
+              variant: "primary",
+            }),
+          ]
+        : [],
+    }),
+    h.div
+      .attr("data-slot", "rec-toolbar")
+      .class("flex flex-wrap items-center justify-between gap-3")
+      .children([
+        h.div.class("relative max-w-[380px] flex-[1_1_240px]").children([
+          h.span
+            .class(
+              "pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant",
+            )
+            .children([icon(h, "search", 16)]),
+          searchInput(h, {
+            value: model.search,
+            placeholder: tr.t("contacts.list.search"),
+            ariaLabel: tr.t("contacts.list.search"),
+            inputClassName: "pl-[34px]",
+            onInput: (value) => Message.ChangedSearch({ value }),
+          }),
+        ]),
+        h.div.class("flex flex-wrap items-center gap-1.5").children([
+          toggleChip(h, {
+            label: tLocal(ctx.locale, "allRoles"),
+            pressed: model.roleFilter === null,
+            onPress: Message.SelectedRoleFilter({ role: null }),
+          }),
+          toggleChip(h, {
+            label: tLocal(ctx.locale, "customers"),
+            pressed: model.roleFilter === "customer",
+            onPress: Message.SelectedRoleFilter({ role: "customer" }),
+          }),
+          toggleChip(h, {
+            label: tLocal(ctx.locale, "suppliers"),
+            pressed: model.roleFilter === "supplier",
+            onPress: Message.SelectedRoleFilter({ role: "supplier" }),
+          }),
+          checkbox(h, {
+            id: "contacts-show-archived",
+            label: tr.t("contacts.list.showArchived"),
+            checked: model.showArchived,
+            onToggle: (checked) => Message.ToggledShowArchived({ checked }),
           }),
         ]),
       ]),
-      h.form
-        .class(ui.stack)
-        .on("submit", Message.SubmittedEditor(), { preventDefault: true })
-        .children([
-          ...(ed.error !== null ? [banner(h, { text: ed.error, tone: "error" })] : []),
-          card(h, [
-            cardTitle(h, tr.t("contacts.detail.particulars")),
-            h.div.class(ui.row).children([
-              checkbox(h, {
-                id: "contact-role-customer",
-                label: enumLabel(tr, "contactRole", "customer"),
-                checked: ed.isCustomer,
-                onToggle: (checked) => Message.ToggledRole({ role: "customer", checked }),
-              }),
-              checkbox(h, {
-                id: "contact-role-supplier",
-                label: enumLabel(tr, "contactRole", "supplier"),
-                checked: ed.isSupplier,
-                onToggle: (checked) => Message.ToggledRole({ role: "supplier", checked }),
-              }),
-            ]),
-            h.div
-              .attr("data-slot", "form-grid")
-              .class(ui.formGrid)
-              .children([
-                h.div.class("col-span-full").children([
-                  textField(h, {
-                    id: "contact-name",
-                    label: tr.t("contacts.editor.companyName"),
-                    value: ed.name,
-                    required: true,
-                    onInput: (value) => Message.ChangedEditorField({ field: "name", value }),
-                  }),
-                ]),
-                textField(h, {
-                  id: "contact-ico",
-                  label: tr.t("common.field.ico"),
-                  value: ed.ico,
-                  mono: true,
-                  onInput: (value) => Message.ChangedEditorField({ field: "ico", value }),
-                }),
-                textField(h, {
-                  id: "contact-dic",
-                  label: tr.t("common.field.dic"),
-                  value: ed.dic,
-                  mono: true,
-                  onInput: (value) => Message.ChangedEditorField({ field: "dic", value }),
-                }),
-                textField(h, {
-                  id: "contact-legal-form",
-                  label: tLocal(ctx.locale, "legalForm"),
-                  value: ed.legalForm,
-                  onInput: (value) => Message.ChangedEditorField({ field: "legalForm", value }),
-                }),
-                textField(h, {
-                  id: "contact-phone",
-                  label: tr.t("common.field.phone"),
-                  value: ed.phone,
-                  onInput: (value) => Message.ChangedEditorField({ field: "phone", value }),
-                }),
-                textField(h, {
-                  id: "contact-street",
-                  label: tr.t("common.field.street"),
-                  value: ed.street,
-                  onInput: (value) => Message.ChangedEditorField({ field: "street", value }),
-                  onPaste: pasteAddress("street"),
-                }),
-                textField(h, {
-                  id: "contact-city",
-                  label: tr.t("common.field.city"),
-                  value: ed.city,
-                  onInput: (value) => Message.ChangedEditorField({ field: "city", value }),
-                  onPaste: pasteAddress("city"),
-                }),
-                textField(h, {
-                  id: "contact-postal",
-                  label: tr.t("common.field.postalCode"),
-                  value: ed.postalCode,
-                  mono: true,
-                  onInput: (value) => Message.ChangedEditorField({ field: "postalCode", value }),
-                  onPaste: pasteAddress("postalCode"),
-                }),
-                textField(h, {
-                  id: "contact-country",
-                  label: tr.t("common.field.country"),
-                  value: ed.country,
-                  mono: true,
-                  onInput: (value) => Message.ChangedEditorField({ field: "country", value }),
-                  onPaste: pasteAddress("country"),
-                }),
-              ]),
-            h.div.class(ui.stack).children([
-              h.span.class(ui.fieldLabel).children([tr.t("contacts.editor.invoicingEmails")]),
-              h.div.class("flex flex-col gap-2").children(
-                Arr.map(ed.billingEmails, (email, idx) =>
-                  h.div.class("flex items-end gap-2 [&>[data-slot=field]]:flex-1").children([
-                    textField(h, {
-                      id: `contact-email-${idx}`,
-                      label: `${tr.t("common.field.email")} #${idx + 1}`,
-                      type: "email",
-                      value: email,
-                      onInput: (value) => Message.ChangedEmail({ index: idx, value }),
-                    }),
-                    ...(ed.billingEmails.length > 1
-                      ? [
-                          button(h, {
-                            label: tr.t("common.action.remove"),
-                            variant: "ghost",
-                            small: true,
-                            onClick: Message.ClickedRemoveEmail({ index: idx }),
-                          }),
-                        ]
-                      : []),
-                  ]),
-                ),
-              ),
-              h.div.class(ui.row).children([
-                button(h, {
-                  label: tr.t("contacts.editor.addEmail"),
-                  small: true,
-                  icon: icon(h, "plus", 14),
-                  onClick: Message.ClickedAddEmail(),
-                }),
-              ]),
-            ]),
-            textArea(h, {
-              id: "contact-note",
-              label: tr.t("common.field.note"),
-              value: ed.note,
-              onInput: (value) => Message.ChangedEditorField({ field: "note", value }),
-            }),
-          ]),
-          card(h, [
-            cardTitle(h, tr.t("contacts.editor.defaults.title")),
-            h.p.class(cn(ui.small, ui.muted)).children([tr.t("contacts.editor.defaults.intro")]),
-            h.div
-              .class(
-                "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 sm:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]",
-              )
-              .children([
-                h.div
-                  .class("flex flex-col gap-0.5")
-                  .children([
-                    h.strong.children([tr.t("contacts.editor.defaults.currency")]),
-                    badge(
-                      h,
-                      ed.currencyOverride === ""
-                        ? tr.t("contacts.override.inherited")
-                        : tr.t("contacts.override.overridden"),
-                      ed.currencyOverride === "" ? "neutral" : "proforma",
-                    ),
-                  ]),
-                selectField(h, {
-                  id: "contact-def-currency",
-                  label: tr.t("contacts.editor.defaults.currency"),
-                  value: ed.currencyOverride,
-                  options: [
-                    { value: "", label: tr.t("contacts.override.workspaceDefault") },
-                    ...Arr.map(CURRENCIES, (c) => ({ value: c, label: c })),
-                  ],
-                  onChange: (value) =>
-                    Message.ChangedEditorField({ field: "currencyOverride", value }),
-                }),
-                ed.currencyOverride !== ""
-                  ? button(h, {
-                      label: tLocal(ctx.locale, "overrideClear"),
-                      variant: "ghost",
-                      small: true,
-                      onClick: Message.ClearedOverride({ field: "currencyOverride" }),
-                    })
-                  : h.text(""),
-              ]),
-            h.div
-              .class(
-                "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 sm:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]",
-              )
-              .children([
-                h.div
-                  .class("flex flex-col gap-0.5")
-                  .children([
-                    h.strong.children([tr.t("contacts.editor.defaults.language")]),
-                    badge(
-                      h,
-                      ed.languageOverride === ""
-                        ? tr.t("contacts.override.inherited")
-                        : tr.t("contacts.override.overridden"),
-                      ed.languageOverride === "" ? "neutral" : "proforma",
-                    ),
-                  ]),
-                selectField(h, {
-                  id: "contact-def-language",
-                  label: tr.t("contacts.editor.defaults.language"),
-                  value: ed.languageOverride,
-                  options: [
-                    { value: "", label: tr.t("contacts.override.workspaceDefault") },
-                    { value: "cs", label: enumLabel(tr, "locale", "cs") },
-                    { value: "en", label: enumLabel(tr, "locale", "en") },
-                  ],
-                  onChange: (value) =>
-                    Message.ChangedEditorField({ field: "languageOverride", value }),
-                }),
-                ed.languageOverride !== ""
-                  ? button(h, {
-                      label: tLocal(ctx.locale, "overrideClear"),
-                      variant: "ghost",
-                      small: true,
-                      onClick: Message.ClearedOverride({ field: "languageOverride" }),
-                    })
-                  : h.text(""),
-              ]),
-            h.div
-              .class(
-                "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 sm:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]",
-              )
-              .children([
-                h.div
-                  .class("flex flex-col gap-0.5")
-                  .children([
-                    h.strong.children([tr.t("contacts.editor.defaults.dueDays")]),
-                    badge(
-                      h,
-                      ed.dueDaysOverride === ""
-                        ? tr.t("contacts.override.inherited")
-                        : tr.t("contacts.override.overridden"),
-                      ed.dueDaysOverride === "" ? "neutral" : "proforma",
-                    ),
-                  ]),
-                textField(h, {
-                  id: "contact-def-due",
-                  label: tr.t("contacts.editor.defaults.dueDays"),
-                  type: "number",
-                  value: ed.dueDaysOverride,
-                  placeholder: "14",
-                  onInput: (value) =>
-                    Message.ChangedEditorField({ field: "dueDaysOverride", value }),
-                }),
-                ed.dueDaysOverride !== ""
-                  ? button(h, {
-                      label: tLocal(ctx.locale, "overrideClear"),
-                      variant: "ghost",
-                      small: true,
-                      onClick: Message.ClearedOverride({ field: "dueDaysOverride" }),
-                    })
-                  : h.text(""),
-              ]),
-            h.div
-              .class(
-                "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 sm:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]",
-              )
-              .children([
-                h.div
-                  .class("flex flex-col gap-0.5")
-                  .children([
-                    h.strong.children([tr.t("contacts.editor.defaults.paymentMethod")]),
-                    badge(
-                      h,
-                      ed.paymentMethodOverride === ""
-                        ? tr.t("contacts.override.inherited")
-                        : tr.t("contacts.override.overridden"),
-                      ed.paymentMethodOverride === "" ? "neutral" : "proforma",
-                    ),
-                  ]),
-                selectField(h, {
-                  id: "contact-def-payment",
-                  label: tr.t("contacts.editor.defaults.paymentMethod"),
-                  value: ed.paymentMethodOverride,
-                  options: [
-                    { value: "", label: tr.t("contacts.override.workspaceDefault") },
-                    ...Arr.map(PAYMENT_METHODS, (pm) => ({
-                      value: pm,
-                      label: enumLabel(tr, "paymentMethod", pm),
-                    })),
-                  ],
-                  onChange: (value) =>
-                    Message.ChangedEditorField({ field: "paymentMethodOverride", value }),
-                }),
-                ed.paymentMethodOverride !== ""
-                  ? button(h, {
-                      label: tLocal(ctx.locale, "overrideClear"),
-                      variant: "ghost",
-                      small: true,
-                      onClick: Message.ClearedOverride({ field: "paymentMethodOverride" }),
-                    })
-                  : h.text(""),
-              ]),
-            h.div
-              .class(
-                "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 sm:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]",
-              )
-              .children([
-                h.div
-                  .class("flex flex-col gap-0.5")
-                  .children([
-                    h.strong.children([tr.t("contacts.editor.defaults.reminders")]),
-                    badge(
-                      h,
-                      ed.reminderMode === "inherit"
-                        ? tr.t("contacts.override.inherited")
-                        : tr.t("contacts.override.overridden"),
-                      ed.reminderMode === "inherit" ? "neutral" : "proforma",
-                    ),
-                  ]),
-                h.div.class(ui.stack).children([
-                  selectField<
-                    Message,
-                    ReadonlyArray<{
-                      readonly value: ContactEditor["reminderMode"];
-                      readonly label: string;
-                    }>
-                  >(h, {
-                    id: "contact-def-reminders",
-                    label: tr.t("contacts.editor.defaults.reminders"),
-                    value: ed.reminderMode,
-                    options: Arr.map(
-                      ["inherit", "disabled", "custom"] as const,
-                      (value) =>
-                        ({
-                          value,
-                          label: enumLabel(tr, "reminderMode", value),
-                        }) as const,
-                    ),
-                    onChange: (value) =>
-                      Message.ChangedReminderMode({
-                        mode: value,
-                      }),
-                  }),
-                  ...(ed.reminderMode === "custom"
-                    ? [
-                        textField(h, {
-                          id: "contact-def-reminder-offsets",
-                          label: tr.t("contacts.editor.defaults.reminderOffsets"),
-                          value: ed.reminderOffsets,
-                          placeholder: tLocal(ctx.locale, "reminderOffsetsPlaceholder"),
-                          onInput: (value) =>
-                            Message.ChangedEditorField({ field: "reminderOffsets", value }),
-                        }),
-                      ]
-                    : []),
-                ]),
-                h.text(""),
-              ]),
-            textArea(h, {
-              id: "contact-def-note",
-              label: tr.t("contacts.editor.defaults.note"),
-              value: ed.defaultNoteOverride,
-              onInput: (value) =>
-                Message.ChangedEditorField({ field: "defaultNoteOverride", value }),
-            }),
-          ]),
+    listBody,
+  ]);
+};
+
+const viewContactEditParticulars = (
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  ed: ContactEditor,
+  pasteAddress: (field: Format.AddressField) => (text: string) => Message | undefined,
+): Markup<Message> =>
+  card(h, [
+    cardTitle(h, tr.t("contacts.detail.particulars")),
+    h.div.class(ui.row).children([
+      checkbox(h, {
+        id: "contact-role-customer",
+        label: enumLabel(tr, "contactRole", "customer"),
+        checked: ed.isCustomer,
+        onToggle: (checked) => Message.ToggledRole({ role: "customer", checked }),
+      }),
+      checkbox(h, {
+        id: "contact-role-supplier",
+        label: enumLabel(tr, "contactRole", "supplier"),
+        checked: ed.isSupplier,
+        onToggle: (checked) => Message.ToggledRole({ role: "supplier", checked }),
+      }),
+    ]),
+    h.div
+      .attr("data-slot", "form-grid")
+      .class(ui.formGrid)
+      .children([
+        h.div.class("col-span-full").children([
+          textField(h, {
+            id: "contact-name",
+            label: tr.t("contacts.editor.companyName"),
+            value: ed.name,
+            required: true,
+            onInput: (value) => Message.ChangedEditorField({ field: "name", value }),
+          }),
         ]),
+        textField(h, {
+          id: "contact-ico",
+          label: tr.t("common.field.ico"),
+          value: ed.ico,
+          mono: true,
+          onInput: (value) => Message.ChangedEditorField({ field: "ico", value }),
+        }),
+        textField(h, {
+          id: "contact-dic",
+          label: tr.t("common.field.dic"),
+          value: ed.dic,
+          mono: true,
+          onInput: (value) => Message.ChangedEditorField({ field: "dic", value }),
+        }),
+        textField(h, {
+          id: "contact-legal-form",
+          label: tLocal(ctx.locale, "legalForm"),
+          value: ed.legalForm,
+          onInput: (value) => Message.ChangedEditorField({ field: "legalForm", value }),
+        }),
+        textField(h, {
+          id: "contact-phone",
+          label: tr.t("common.field.phone"),
+          value: ed.phone,
+          onInput: (value) => Message.ChangedEditorField({ field: "phone", value }),
+        }),
+        textField(h, {
+          id: "contact-street",
+          label: tr.t("common.field.street"),
+          value: ed.street,
+          onInput: (value) => Message.ChangedEditorField({ field: "street", value }),
+          onPaste: pasteAddress("street"),
+        }),
+        textField(h, {
+          id: "contact-city",
+          label: tr.t("common.field.city"),
+          value: ed.city,
+          onInput: (value) => Message.ChangedEditorField({ field: "city", value }),
+          onPaste: pasteAddress("city"),
+        }),
+        textField(h, {
+          id: "contact-postal",
+          label: tr.t("common.field.postalCode"),
+          value: ed.postalCode,
+          mono: true,
+          onInput: (value) => Message.ChangedEditorField({ field: "postalCode", value }),
+          onPaste: pasteAddress("postalCode"),
+        }),
+        textField(h, {
+          id: "contact-country",
+          label: tr.t("common.field.country"),
+          value: ed.country,
+          mono: true,
+          onInput: (value) => Message.ChangedEditorField({ field: "country", value }),
+          onPaste: pasteAddress("country"),
+        }),
+      ]),
+    h.div.class(ui.stack).children([
+      h.span.class(ui.fieldLabel).children([tr.t("contacts.editor.invoicingEmails")]),
+      h.div.class("flex flex-col gap-2").children(
+        Arr.map(ed.billingEmails, (email, idx) =>
+          h.div.class("flex items-end gap-2 [&>[data-slot=field]]:flex-1").children([
+            textField(h, {
+              id: `contact-email-${idx}`,
+              label: `${tr.t("common.field.email")} #${idx + 1}`,
+              type: "email",
+              value: email,
+              onInput: (value) => Message.ChangedEmail({ index: idx, value }),
+            }),
+            ...(ed.billingEmails.length > 1
+              ? [
+                  button(h, {
+                    label: tr.t("common.action.remove"),
+                    variant: "ghost",
+                    small: true,
+                    onClick: Message.ClickedRemoveEmail({ index: idx }),
+                  }),
+                ]
+              : []),
+          ]),
+        ),
+      ),
+      h.div.class(ui.row).children([
+        button(h, {
+          label: tr.t("contacts.editor.addEmail"),
+          small: true,
+          icon: icon(h, "plus", 14),
+          onClick: Message.ClickedAddEmail(),
+        }),
+      ]),
+    ]),
+    textArea(h, {
+      id: "contact-note",
+      label: tr.t("common.field.note"),
+      value: ed.note,
+      onInput: (value) => Message.ChangedEditorField({ field: "note", value }),
+    }),
+  ]);
+
+const viewContactEditBilling = (
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  ed: ContactEditor,
+): Markup<Message> =>
+  card(h, [
+    cardTitle(h, tr.t("contacts.editor.defaults.title")),
+    h.p.class(cn(ui.small, ui.muted)).children([tr.t("contacts.editor.defaults.intro")]),
+    h.div
+      .class(
+        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 sm:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]",
+      )
+      .children([
+        h.div
+          .class("flex flex-col gap-0.5")
+          .children([
+            h.strong.children([tr.t("contacts.editor.defaults.currency")]),
+            badge(
+              h,
+              ed.currencyOverride === ""
+                ? tr.t("contacts.override.inherited")
+                : tr.t("contacts.override.overridden"),
+              ed.currencyOverride === "" ? "neutral" : "proforma",
+            ),
+          ]),
+        selectField(h, {
+          id: "contact-def-currency",
+          label: tr.t("contacts.editor.defaults.currency"),
+          value: ed.currencyOverride,
+          options: [
+            { value: "", label: tr.t("contacts.override.workspaceDefault") },
+            ...Arr.map(CURRENCIES, (c) => ({ value: c, label: c })),
+          ],
+          onChange: (value) => Message.ChangedEditorField({ field: "currencyOverride", value }),
+        }),
+        ed.currencyOverride !== ""
+          ? button(h, {
+              label: tLocal(ctx.locale, "overrideClear"),
+              variant: "ghost",
+              small: true,
+              onClick: Message.ClearedOverride({ field: "currencyOverride" }),
+            })
+          : h.text(""),
+      ]),
+    h.div
+      .class(
+        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 sm:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]",
+      )
+      .children([
+        h.div
+          .class("flex flex-col gap-0.5")
+          .children([
+            h.strong.children([tr.t("contacts.editor.defaults.language")]),
+            badge(
+              h,
+              ed.languageOverride === ""
+                ? tr.t("contacts.override.inherited")
+                : tr.t("contacts.override.overridden"),
+              ed.languageOverride === "" ? "neutral" : "proforma",
+            ),
+          ]),
+        selectField(h, {
+          id: "contact-def-language",
+          label: tr.t("contacts.editor.defaults.language"),
+          value: ed.languageOverride,
+          options: [
+            { value: "", label: tr.t("contacts.override.workspaceDefault") },
+            { value: "cs", label: enumLabel(tr, "locale", "cs") },
+            { value: "en", label: enumLabel(tr, "locale", "en") },
+          ],
+          onChange: (value) => Message.ChangedEditorField({ field: "languageOverride", value }),
+        }),
+        ed.languageOverride !== ""
+          ? button(h, {
+              label: tLocal(ctx.locale, "overrideClear"),
+              variant: "ghost",
+              small: true,
+              onClick: Message.ClearedOverride({ field: "languageOverride" }),
+            })
+          : h.text(""),
+      ]),
+    h.div
+      .class(
+        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 sm:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]",
+      )
+      .children([
+        h.div
+          .class("flex flex-col gap-0.5")
+          .children([
+            h.strong.children([tr.t("contacts.editor.defaults.dueDays")]),
+            badge(
+              h,
+              ed.dueDaysOverride === ""
+                ? tr.t("contacts.override.inherited")
+                : tr.t("contacts.override.overridden"),
+              ed.dueDaysOverride === "" ? "neutral" : "proforma",
+            ),
+          ]),
+        textField(h, {
+          id: "contact-def-due",
+          label: tr.t("contacts.editor.defaults.dueDays"),
+          type: "number",
+          value: ed.dueDaysOverride,
+          placeholder: "14",
+          onInput: (value) => Message.ChangedEditorField({ field: "dueDaysOverride", value }),
+        }),
+        ed.dueDaysOverride !== ""
+          ? button(h, {
+              label: tLocal(ctx.locale, "overrideClear"),
+              variant: "ghost",
+              small: true,
+              onClick: Message.ClearedOverride({ field: "dueDaysOverride" }),
+            })
+          : h.text(""),
+      ]),
+    h.div
+      .class(
+        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 sm:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]",
+      )
+      .children([
+        h.div
+          .class("flex flex-col gap-0.5")
+          .children([
+            h.strong.children([tr.t("contacts.editor.defaults.paymentMethod")]),
+            badge(
+              h,
+              ed.paymentMethodOverride === ""
+                ? tr.t("contacts.override.inherited")
+                : tr.t("contacts.override.overridden"),
+              ed.paymentMethodOverride === "" ? "neutral" : "proforma",
+            ),
+          ]),
+        selectField(h, {
+          id: "contact-def-payment",
+          label: tr.t("contacts.editor.defaults.paymentMethod"),
+          value: ed.paymentMethodOverride,
+          options: [
+            { value: "", label: tr.t("contacts.override.workspaceDefault") },
+            ...Arr.map(PAYMENT_METHODS, (pm) => ({
+              value: pm,
+              label: enumLabel(tr, "paymentMethod", pm),
+            })),
+          ],
+          onChange: (value) =>
+            Message.ChangedEditorField({ field: "paymentMethodOverride", value }),
+        }),
+        ed.paymentMethodOverride !== ""
+          ? button(h, {
+              label: tLocal(ctx.locale, "overrideClear"),
+              variant: "ghost",
+              small: true,
+              onClick: Message.ClearedOverride({ field: "paymentMethodOverride" }),
+            })
+          : h.text(""),
+      ]),
+    h.div
+      .class(
+        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 sm:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]",
+      )
+      .children([
+        h.div
+          .class("flex flex-col gap-0.5")
+          .children([
+            h.strong.children([tr.t("contacts.editor.defaults.reminders")]),
+            badge(
+              h,
+              ed.reminderMode === "inherit"
+                ? tr.t("contacts.override.inherited")
+                : tr.t("contacts.override.overridden"),
+              ed.reminderMode === "inherit" ? "neutral" : "proforma",
+            ),
+          ]),
+        h.div.class(ui.stack).children([
+          selectField<
+            Message,
+            ReadonlyArray<{
+              readonly value: ContactEditor["reminderMode"];
+              readonly label: string;
+            }>
+          >(h, {
+            id: "contact-def-reminders",
+            label: tr.t("contacts.editor.defaults.reminders"),
+            value: ed.reminderMode,
+            options: Arr.map(
+              ["inherit", "disabled", "custom"] as const,
+              (value) =>
+                ({
+                  value,
+                  label: enumLabel(tr, "reminderMode", value),
+                }) as const,
+            ),
+            onChange: (value) =>
+              Message.ChangedReminderMode({
+                mode: value,
+              }),
+          }),
+          ...(ed.reminderMode === "custom"
+            ? [
+                textField(h, {
+                  id: "contact-def-reminder-offsets",
+                  label: tr.t("contacts.editor.defaults.reminderOffsets"),
+                  value: ed.reminderOffsets,
+                  placeholder: tLocal(ctx.locale, "reminderOffsetsPlaceholder"),
+                  onInput: (value) =>
+                    Message.ChangedEditorField({ field: "reminderOffsets", value }),
+                }),
+              ]
+            : []),
+        ]),
+        h.text(""),
+      ]),
+    textArea(h, {
+      id: "contact-def-note",
+      label: tr.t("contacts.editor.defaults.note"),
+      value: ed.defaultNoteOverride,
+      onInput: (value) => Message.ChangedEditorField({ field: "defaultNoteOverride", value }),
+    }),
+  ]);
+
+const viewContactEditor = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  route: Extract<Route, { _tag: "Contact" }>,
+): Markup<Message> => {
+  const ed = model.editor;
+  if (ed === null) {
+    return page(h, [
+      pageHeader(h, { title: tr.t("contacts.editor.title") }),
+      card(h, [skeleton(h, "60%", "1.2rem"), skeleton(h, "100%", "10rem")]),
     ]);
   }
+  const cancelHref =
+    route.id === "new"
+      ? href({ _tag: "Contacts", ws: route.ws, query: {} })
+      : href({ _tag: "Contact", ws: route.ws, id: route.id, mode: "view" });
+  const pasteAddress = (field: Format.AddressField) => (text: string) => {
+    const next = Format.applyAddressPaste(
+      { street: ed.street, city: ed.city, postalCode: ed.postalCode, country: ed.country },
+      field,
+      text,
+      { defaultCountry: "CZ" },
+    );
+    return next === undefined ? undefined : Message.PastedEditorAddress(next);
+  };
 
-  // --- Detail view ---
+  return page(h, [
+    pageHeader(h, {
+      title:
+        route.id === "new"
+          ? tr.t("contacts.list.new")
+          : ed.name === ""
+            ? tr.t("contacts.editor.title")
+            : ed.name,
+      eyebrow: linkButton(h, {
+        label: tLocal(ctx.locale, "backToList"),
+        href: href({ _tag: "Contacts", ws: route.ws, query: {} }),
+        variant: "ghost",
+        small: true,
+      }),
+      actions: [
+        linkButton(h, { label: tr.t("common.action.cancel"), href: cancelHref }),
+        button(h, {
+          label: tr.t("common.action.save"),
+          variant: "primary",
+          busy: ed.saving,
+          onClick: Message.SubmittedEditor(),
+        }),
+      ],
+    }),
+    card(h, [
+      cardTitle(h, "ARES"),
+      h.p.class(cn(ui.small, ui.muted)).children([tr.t("contacts.editor.icoFirst")]),
+      ...(ed.aresError !== null ? [banner(h, { text: ed.aresError, tone: "error" })] : []),
+      h.div.class("flex items-end gap-2 [&>[data-slot=field]]:flex-1").children([
+        textField(h, {
+          id: "contact-ares-ico",
+          label: tr.t("common.field.ico"),
+          value: ed.icoLookup,
+          mono: true,
+          placeholder: "27082440",
+          onInput: (value) => Message.ChangedEditorField({ field: "icoLookup", value }),
+        }),
+        button(h, {
+          label: tr.t("contacts.editor.lookup"),
+          busy: ed.aresBusy,
+          onClick: Message.ClickedLookupAres(),
+        }),
+      ]),
+    ]),
+    h.form
+      .class(ui.stack)
+      .on("submit", Message.SubmittedEditor(), { preventDefault: true })
+      .children([
+        ...(ed.error !== null ? [banner(h, { text: ed.error, tone: "error" })] : []),
+        viewContactEditParticulars(ctx, h, tr, ed, pasteAddress),
+        viewContactEditBilling(ctx, h, tr, ed),
+      ]),
+  ]);
+};
+
+const viewContactBilling = (
+  contact: ContactRecord,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  resolvedBilling: ReturnType<typeof ViewModels.resolveBilling>,
+  resolvedReminders: ReturnType<typeof ViewModels.resolveReminders>,
+  sourceBadge: (source: ViewModels.SettingSource) => Markup<Message>,
+): Markup<Message> =>
+  card(h, [
+    cardTitle(h, tr.t("contacts.detail.billingDefaults")),
+    dl(h, [
+      [
+        tr.t("contacts.editor.defaults.currency"),
+        h.div
+          .class(ui.row)
+          .children([
+            h.strong.children([resolvedBilling.currency.value]),
+            sourceBadge(resolvedBilling.currency.source),
+          ]),
+      ],
+      [
+        tr.t("contacts.editor.defaults.language"),
+        h.div
+          .class(ui.row)
+          .children([
+            h.strong.children([enumLabel(tr, "locale", resolvedBilling.language.value)]),
+            sourceBadge(resolvedBilling.language.source),
+          ]),
+      ],
+      [
+        tr.t("contacts.editor.defaults.dueDays"),
+        h.div
+          .class(ui.row)
+          .children([
+            h.strong
+              .class(ui.num)
+              .children([tLocal(ctx.locale, "daysUnit", { days: resolvedBilling.dueDays.value })]),
+            sourceBadge(resolvedBilling.dueDays.source),
+          ]),
+      ],
+      [
+        tr.t("contacts.editor.defaults.paymentMethod"),
+        h.div
+          .class(ui.row)
+          .children([
+            h.strong.children([
+              enumLabel(tr, "paymentMethod", resolvedBilling.paymentMethod.value),
+            ]),
+            sourceBadge(resolvedBilling.paymentMethod.source),
+          ]),
+      ],
+      [
+        tr.t("contacts.editor.defaults.reminders"),
+        h.div.class(ui.row).children([
+          h.strong.children([
+            contact.defaults.reminderPolicy?.mode === "disabled"
+              ? tLocal(ctx.locale, "remindersDisabled")
+              : resolvedReminders.source === "contact"
+                ? tLocal(ctx.locale, "remindersCustom", {
+                    offsets: Arr.join(Arr.map(resolvedReminders.value, String), ", "),
+                  })
+                : tLocal(ctx.locale, "remindersInherit"),
+          ]),
+          sourceBadge(resolvedReminders.source),
+        ]),
+      ],
+    ]),
+  ]);
+
+const viewContactDocuments = (
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  route: Extract<Route, { _tag: "Contact" }>,
+  docs: ReadonlyArray<RelatedDocumentRecord>,
+): Markup<Message> =>
+  card(h, [
+    cardTitle(h, tr.t("contacts.detail.documents")),
+    docs.length === 0
+      ? h.p.class(ui.muted).children([tLocal(ctx.locale, "noDocuments")])
+      : table(h, {
+          caption: tr.t("contacts.detail.documents"),
+          rows: docs,
+          rowKey: (d) => d.id,
+          columns: [
+            {
+              header: tLocal(ctx.locale, "docNumber"),
+              cell: (d) =>
+                h.a
+                  .attr(
+                    "href",
+                    href({
+                      _tag: "Document",
+                      ws: route.ws,
+                      id: DocumentId.make(d.id),
+                      tab: "preview",
+                    }),
+                  )
+                  .children([mono(h, d.number ?? Str.slice(0, 8)(d.id))]),
+            },
+            {
+              header: tLocal(ctx.locale, "docDate"),
+              cell: (d) => dateText(ctx.locale, d.issuedOn),
+            },
+            {
+              header: tLocal(ctx.locale, "docStatus"),
+              cell: (d) => badge(h, d.settlement, "neutral"),
+            },
+            {
+              header: tLocal(ctx.locale, "docTotal"),
+              align: "end",
+              numeric: true,
+              cell: (d) => moneyText(ctx.locale, d.totalAmount, d.currency),
+            },
+          ],
+        }),
+  ]);
+
+const viewContactExpenses = (
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  route: Extract<Route, { _tag: "Contact" }>,
+  expenses: ReadonlyArray<ExpenseSummaryRecord>,
+): Markup<Message> =>
+  card(h, [
+    cardTitle(h, tr.t("contacts.detail.expenses")),
+    expenses.length === 0
+      ? h.p.class(ui.muted).children([tLocal(ctx.locale, "noExpenses")])
+      : table(h, {
+          caption: tr.t("contacts.detail.expenses"),
+          rows: expenses,
+          rowKey: (ex) => ex.id,
+          columns: [
+            {
+              header: tLocal(ctx.locale, "docNumber"),
+              cell: (ex) =>
+                h.a
+                  .attr(
+                    "href",
+                    href({
+                      _tag: "Expense",
+                      ws: route.ws,
+                      id: ExpenseId.make(ex.id),
+                      mode: "view",
+                    }),
+                  )
+                  .children([mono(h, ex.supplierDocumentNumber ?? Str.slice(0, 8)(ex.id))]),
+            },
+            {
+              header: tLocal(ctx.locale, "docDate"),
+              cell: (ex) => dateText(ctx.locale, ex.issuedOn),
+            },
+            {
+              header: tLocal(ctx.locale, "docStatus"),
+              cell: (ex) =>
+                badge(h, enumLabel(tr, "settlement", ex.settlement), settlementTone(ex.settlement)),
+            },
+            {
+              header: tLocal(ctx.locale, "docTotal"),
+              align: "end",
+              numeric: true,
+              cell: (ex) =>
+                ex.total !== null && ex.currency !== null
+                  ? moneyText(ctx.locale, ex.total, ex.currency)
+                  : "—",
+            },
+          ],
+        }),
+  ]);
+
+const viewContactParticulars = (
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  contact: ContactRecord,
+): Markup<Message> => {
+  const addressLine = Arr.join(
+    Arr.filter(
+      [
+        contact.address.street,
+        Arr.join(
+          Arr.filter(
+            [contact.address.postalCode, contact.address.city],
+            (value): value is string => value !== null && value !== "",
+          ),
+          " ",
+        ),
+        contact.address.country,
+      ],
+      (p): p is string => p !== null && p !== "",
+    ),
+    ", ",
+  );
+
+  return card(h, [
+    cardTitle(h, tr.t("contacts.detail.particulars")),
+    dl(h, [
+      [tr.t("common.field.ico"), contact.ico !== null ? mono(h, contact.ico) : "—"],
+      [tr.t("common.field.dic"), contact.dic !== null ? mono(h, contact.dic) : "—"],
+      [tLocal(ctx.locale, "legalForm"), contact.legalForm ?? "—"],
+      [tr.t("common.field.address"), addressLine || "—"],
+      [
+        tr.t("contacts.editor.invoicingEmails"),
+        contact.billingEmails.length > 0 ? Arr.join(contact.billingEmails, ", ") : "—",
+      ],
+      [tr.t("common.field.phone"), contact.phone ?? "—"],
+      [tr.t("common.field.note"), contact.note ?? "—"],
+      [
+        tLocal(ctx.locale, "registrySynced"),
+        contact.registryFetchedAt !== null
+          ? Format.formatDateTime({ locale: ctx.locale, instant: contact.registryFetchedAt })
+          : "—",
+      ],
+    ]),
+  ]);
+};
+
+const viewContactDetailHeader = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  writable: boolean,
+  route: Extract<Route, { _tag: "Contact" }>,
+  contact: ContactRecord,
+): Markup<Message> =>
+  pageHeader(h, {
+    title: contact.name,
+    eyebrow: linkButton(h, {
+      label: tLocal(ctx.locale, "backToList"),
+      href: href({ _tag: "Contacts", ws: route.ws, query: {} }),
+      variant: "ghost",
+      small: true,
+    }),
+    actions: [
+      ...(writable
+        ? [
+            linkButton(h, {
+              label: tr.t("contacts.detail.newInvoice"),
+              href: href({
+                _tag: "DocumentNew",
+                ws: route.ws,
+                kind: "invoice",
+                from: { _tag: "Contact", id: ContactId.make(contact.id) },
+              }),
+              variant: "primary",
+            }),
+            ...(contact.ico !== null
+              ? [
+                  button(h, {
+                    label: tr.t("contacts.detail.refreshAres"),
+                    busy: model.refreshingAres,
+                    onClick: Message.ClickedRefreshAres(),
+                  }),
+                ]
+              : []),
+            linkButton(h, {
+              label: tr.t("common.action.edit"),
+              href: href({
+                _tag: "Contact",
+                ws: route.ws,
+                id: ContactId.make(contact.id),
+                mode: "edit",
+              }),
+            }),
+            ...(!contact.archived
+              ? [
+                  button(h, {
+                    label: tr.t("common.action.archive"),
+                    variant: "danger",
+                    onClick: Message.RequestedArchive(),
+                  }),
+                ]
+              : []),
+          ]
+        : []),
+    ],
+  });
+
+const viewContactDetail = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  writable: boolean,
+  route: Extract<Route, { _tag: "Contact" }>,
+): Markup<Message> => {
   const contact = Remote.dataOf(model.detail);
   if (model.detail._tag === "Loading" || model.detail._tag === "Idle") {
     return page(h, [
@@ -1737,77 +2116,8 @@ export const view: {
   const sourceBadge = (source: ViewModels.SettingSource) =>
     badge(h, enumLabel(tr, "settingSource", source), source === "contact" ? "proforma" : "neutral");
 
-  const addressLine = Arr.join(
-    Arr.filter(
-      [
-        contact.address.street,
-        Arr.join(
-          Arr.filter(
-            [contact.address.postalCode, contact.address.city],
-            (value): value is string => value !== null && value !== "",
-          ),
-          " ",
-        ),
-        contact.address.country,
-      ],
-      (p): p is string => p !== null && p !== "",
-    ),
-    ", ",
-  );
-
   return page(h, [
-    pageHeader(h, {
-      title: contact.name,
-      eyebrow: linkButton(h, {
-        label: tLocal(ctx.locale, "backToList"),
-        href: href({ _tag: "Contacts", ws: route.ws, query: {} }),
-        variant: "ghost",
-        small: true,
-      }),
-      actions: [
-        ...(writable
-          ? [
-              linkButton(h, {
-                label: tr.t("contacts.detail.newInvoice"),
-                href: href({
-                  _tag: "DocumentNew",
-                  ws: route.ws,
-                  kind: "invoice",
-                  from: { _tag: "Contact", id: ContactId.make(contact.id) },
-                }),
-                variant: "primary",
-              }),
-              ...(contact.ico !== null
-                ? [
-                    button(h, {
-                      label: tr.t("contacts.detail.refreshAres"),
-                      busy: model.refreshingAres,
-                      onClick: Message.ClickedRefreshAres(),
-                    }),
-                  ]
-                : []),
-              linkButton(h, {
-                label: tr.t("common.action.edit"),
-                href: href({
-                  _tag: "Contact",
-                  ws: route.ws,
-                  id: ContactId.make(contact.id),
-                  mode: "edit",
-                }),
-              }),
-              ...(!contact.archived
-                ? [
-                    button(h, {
-                      label: tr.t("common.action.archive"),
-                      variant: "danger",
-                      onClick: Message.RequestedArchive(),
-                    }),
-                  ]
-                : []),
-            ]
-          : []),
-      ],
-    }),
+    viewContactDetailHeader(model, ctx, h, tr, writable, route, contact),
     h.div
       .class(ui.row)
       .children([
@@ -1821,180 +2131,11 @@ export const view: {
     h.div
       .class("grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,1fr)]")
       .children([
-        card(h, [
-          cardTitle(h, tr.t("contacts.detail.particulars")),
-          dl(h, [
-            [tr.t("common.field.ico"), contact.ico !== null ? mono(h, contact.ico) : "—"],
-            [tr.t("common.field.dic"), contact.dic !== null ? mono(h, contact.dic) : "—"],
-            [tLocal(ctx.locale, "legalForm"), contact.legalForm ?? "—"],
-            [tr.t("common.field.address"), addressLine || "—"],
-            [
-              tr.t("contacts.editor.invoicingEmails"),
-              contact.billingEmails.length > 0 ? Arr.join(contact.billingEmails, ", ") : "—",
-            ],
-            [tr.t("common.field.phone"), contact.phone ?? "—"],
-            [tr.t("common.field.note"), contact.note ?? "—"],
-            [
-              tLocal(ctx.locale, "registrySynced"),
-              contact.registryFetchedAt !== null
-                ? Format.formatDateTime({ locale: ctx.locale, instant: contact.registryFetchedAt })
-                : "—",
-            ],
-          ]),
-        ]),
-        card(h, [
-          cardTitle(h, tr.t("contacts.detail.billingDefaults")),
-          dl(h, [
-            [
-              tr.t("contacts.editor.defaults.currency"),
-              h.div
-                .class(ui.row)
-                .children([
-                  h.strong.children([resolvedBilling.currency.value]),
-                  sourceBadge(resolvedBilling.currency.source),
-                ]),
-            ],
-            [
-              tr.t("contacts.editor.defaults.language"),
-              h.div
-                .class(ui.row)
-                .children([
-                  h.strong.children([enumLabel(tr, "locale", resolvedBilling.language.value)]),
-                  sourceBadge(resolvedBilling.language.source),
-                ]),
-            ],
-            [
-              tr.t("contacts.editor.defaults.dueDays"),
-              h.div
-                .class(ui.row)
-                .children([
-                  h.strong
-                    .class(ui.num)
-                    .children([
-                      tLocal(ctx.locale, "daysUnit", { days: resolvedBilling.dueDays.value }),
-                    ]),
-                  sourceBadge(resolvedBilling.dueDays.source),
-                ]),
-            ],
-            [
-              tr.t("contacts.editor.defaults.paymentMethod"),
-              h.div
-                .class(ui.row)
-                .children([
-                  h.strong.children([
-                    enumLabel(tr, "paymentMethod", resolvedBilling.paymentMethod.value),
-                  ]),
-                  sourceBadge(resolvedBilling.paymentMethod.source),
-                ]),
-            ],
-            [
-              tr.t("contacts.editor.defaults.reminders"),
-              h.div.class(ui.row).children([
-                h.strong.children([
-                  contact.defaults.reminderPolicy?.mode === "disabled"
-                    ? tLocal(ctx.locale, "remindersDisabled")
-                    : resolvedReminders.source === "contact"
-                      ? tLocal(ctx.locale, "remindersCustom", {
-                          offsets: Arr.join(Arr.map(resolvedReminders.value, String), ", "),
-                        })
-                      : tLocal(ctx.locale, "remindersInherit"),
-                ]),
-                sourceBadge(resolvedReminders.source),
-              ]),
-            ],
-          ]),
-        ]),
+        viewContactParticulars(ctx, h, tr, contact),
+        viewContactBilling(contact, ctx, h, tr, resolvedBilling, resolvedReminders, sourceBadge),
       ]),
-    card(h, [
-      cardTitle(h, tr.t("contacts.detail.documents")),
-      docs.length === 0
-        ? h.p.class(ui.muted).children([tLocal(ctx.locale, "noDocuments")])
-        : table(h, {
-            caption: tr.t("contacts.detail.documents"),
-            rows: docs,
-            rowKey: (d) => d.id,
-            columns: [
-              {
-                header: tLocal(ctx.locale, "docNumber"),
-                cell: (d) =>
-                  h.a
-                    .attr(
-                      "href",
-                      href({
-                        _tag: "Document",
-                        ws: route.ws,
-                        id: DocumentId.make(d.id),
-                        tab: "preview",
-                      }),
-                    )
-                    .children([mono(h, d.number ?? Str.slice(0, 8)(d.id))]),
-              },
-              {
-                header: tLocal(ctx.locale, "docDate"),
-                cell: (d) => dateText(ctx.locale, d.issuedOn),
-              },
-              {
-                header: tLocal(ctx.locale, "docStatus"),
-                cell: (d) => badge(h, d.settlement, "neutral"),
-              },
-              {
-                header: tLocal(ctx.locale, "docTotal"),
-                align: "end",
-                numeric: true,
-                cell: (d) => moneyText(ctx.locale, d.totalAmount, d.currency),
-              },
-            ],
-          }),
-    ]),
-    card(h, [
-      cardTitle(h, tr.t("contacts.detail.expenses")),
-      expenses.length === 0
-        ? h.p.class(ui.muted).children([tLocal(ctx.locale, "noExpenses")])
-        : table(h, {
-            caption: tr.t("contacts.detail.expenses"),
-            rows: expenses,
-            rowKey: (ex) => ex.id,
-            columns: [
-              {
-                header: tLocal(ctx.locale, "docNumber"),
-                cell: (ex) =>
-                  h.a
-                    .attr(
-                      "href",
-                      href({
-                        _tag: "Expense",
-                        ws: route.ws,
-                        id: ExpenseId.make(ex.id),
-                        mode: "view",
-                      }),
-                    )
-                    .children([mono(h, ex.supplierDocumentNumber ?? Str.slice(0, 8)(ex.id))]),
-              },
-              {
-                header: tLocal(ctx.locale, "docDate"),
-                cell: (ex) => dateText(ctx.locale, ex.issuedOn),
-              },
-              {
-                header: tLocal(ctx.locale, "docStatus"),
-                cell: (ex) =>
-                  badge(
-                    h,
-                    enumLabel(tr, "settlement", ex.settlement),
-                    settlementTone(ex.settlement),
-                  ),
-              },
-              {
-                header: tLocal(ctx.locale, "docTotal"),
-                align: "end",
-                numeric: true,
-                cell: (ex) =>
-                  ex.total !== null && ex.currency !== null
-                    ? moneyText(ctx.locale, ex.total, ex.currency)
-                    : "—",
-              },
-            ],
-          }),
-    ]),
+    viewContactDocuments(ctx, h, tr, route, docs),
+    viewContactExpenses(ctx, h, tr, route, expenses),
     model.confirmArchive
       ? dialog(h, {
           id: "contact-archive-dialog",
@@ -2017,4 +2158,23 @@ export const view: {
         })
       : h.text(""),
   ]);
+};
+
+export const view: {
+  (ctx: PageContext, h: Html.H<Message>): (model: Model) => Markup<Message>;
+  (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message>;
+} = Fn.dual(3, (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
+  const tr = translator(ctx.locale);
+  const route = model.route;
+  const writable = canWrite(ctx);
+
+  // --- List view ---
+  if (route._tag === "Contacts") return viewContactList(model, ctx, h, tr, writable, route);
+
+  // --- Editor view (new or edit) ---
+  if (route.id === "new" || route.mode === "edit")
+    return viewContactEditor(model, ctx, h, tr, route);
+
+  // --- Detail view ---
+  return viewContactDetail(model, ctx, h, tr, writable, route);
 });

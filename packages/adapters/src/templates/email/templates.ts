@@ -582,52 +582,6 @@ const e04 = (t: E04Invitation, locale: Locale): EmailContent => {
 const e05 = (t: E05DocumentDelivery, locale: Locale): EmailContent => {
   const kind = kindCopy(t.documentKind, locale);
   const amount = formatMoney(t.amount, locale);
-  const defaultMessage: Block = by(
-    locale,
-    p(
-      "Dobrý den,",
-      br,
-      `${t.attachment === undefined ? "zasíláme" : "v příloze zasíláme"} ${kind.object} ${t.documentNumber}. ` +
-        (t.paymentQr === "spayd"
-          ? "Online náhled včetně QR Platby je dostupný na odkazu níže."
-          : t.paymentQr === "epc"
-            ? "Online náhled včetně QR kódu pro platbu je dostupný na odkazu níže."
-            : kind.payable
-              ? "Online náhled s platebními údaji je dostupný na odkazu níže."
-              : "Online náhled je dostupný na odkazu níže."),
-    ),
-    p(
-      "Hello,",
-      br,
-      `${t.attachment === undefined ? "Here is your" : "Please find attached your"} ${kind.object} ${t.documentNumber}. ` +
-        (t.paymentQr !== undefined
-          ? "You can also view payment details and the QR code online:"
-          : kind.payable
-            ? "You can also view payment details online:"
-            : "You can also view it online:"),
-    ),
-  );
-  const summary: Array<{ label: string; value: string; mono?: boolean; emphasis?: boolean }> = [
-    { label: kind.amountLabel, value: amount, emphasis: true },
-  ];
-  if (t.dueDate !== undefined)
-    summary.push({
-      label: by(locale, "Datum splatnosti", "Due date"),
-      value: formatDate(t.dueDate, locale),
-      mono: true,
-    });
-  if (t.variableSymbol !== undefined)
-    summary.push({
-      label: by(locale, "Variabilní symbol", "Variable symbol"),
-      value: t.variableSymbol,
-      mono: true,
-    });
-  if (t.bankAccount !== undefined)
-    summary.push({
-      label: by(locale, "Bankovní účet", "Bank account"),
-      value: t.bankAccount,
-      mono: true,
-    });
   return {
     locale,
     brand: workspaceBrand(t.workspace),
@@ -642,8 +596,8 @@ const e05 = (t: E05DocumentDelivery, locale: Locale): EmailContent => {
           `${kind.name} ${t.documentNumber}`,
         ),
       ),
-      ...(nonBlank(t.message) === undefined ? [defaultMessage] : messageBlocks(t.message ?? "")),
-      { _tag: "Summary", items: summary },
+      ...deliveryMessage(t, locale, kind),
+      deliverySummary(t, locale, kind.amountLabel, amount),
       ...(t.attachment === undefined
         ? []
         : [
@@ -664,6 +618,76 @@ const e05 = (t: E05DocumentDelivery, locale: Locale): EmailContent => {
     ],
     footer: issuerFooter(locale, t.workspace, t.footer),
   };
+};
+
+const deliveryMessage = (
+  t: E05DocumentDelivery,
+  locale: Locale,
+  kind: KindCopy,
+): ReadonlyArray<Block> => {
+  const message = nonBlank(t.message);
+  if (message !== undefined) return messageBlocks(message);
+
+  return [
+    by(
+      locale,
+      p(
+        "Dobrý den,",
+        br,
+        `${t.attachment === undefined ? "zasíláme" : "v příloze zasíláme"} ${kind.object} ${t.documentNumber}. ` +
+          deliveryPreviewCs(t.paymentQr, kind.payable),
+      ),
+      p(
+        "Hello,",
+        br,
+        `${t.attachment === undefined ? "Here is your" : "Please find attached your"} ${kind.object} ${t.documentNumber}. ` +
+          deliveryPreviewEn(t.paymentQr, kind.payable),
+      ),
+    ),
+  ];
+};
+
+const deliveryPreviewCs = (qr: E05DocumentDelivery["paymentQr"], payable: boolean): string => {
+  if (qr === "spayd") return "Online náhled včetně QR Platby je dostupný na odkazu níže.";
+  if (qr === "epc") return "Online náhled včetně QR kódu pro platbu je dostupný na odkazu níže.";
+  if (payable) return "Online náhled s platebními údaji je dostupný na odkazu níže.";
+  return "Online náhled je dostupný na odkazu níže.";
+};
+
+const deliveryPreviewEn = (qr: E05DocumentDelivery["paymentQr"], payable: boolean): string => {
+  if (qr !== undefined) return "You can also view payment details and the QR code online:";
+  if (payable) return "You can also view payment details online:";
+  return "You can also view it online:";
+};
+
+const deliverySummary = (
+  t: E05DocumentDelivery,
+  locale: Locale,
+  amountLabel: string,
+  amount: string,
+): Block => {
+  const summary: Array<{ label: string; value: string; mono?: boolean; emphasis?: boolean }> = [
+    { label: amountLabel, value: amount, emphasis: true },
+  ];
+  if (t.dueDate !== undefined)
+    summary.push({
+      label: by(locale, "Datum splatnosti", "Due date"),
+      value: formatDate(t.dueDate, locale),
+      mono: true,
+    });
+  if (t.variableSymbol !== undefined)
+    summary.push({
+      label: by(locale, "Variabilní symbol", "Variable symbol"),
+      value: t.variableSymbol,
+      mono: true,
+    });
+  if (t.bankAccount !== undefined)
+    summary.push({
+      label: by(locale, "Bankovní účet", "Bank account"),
+      value: t.bankAccount,
+      mono: true,
+    });
+  return { _tag: "Summary", items: summary };
 };
 
 const e06 = (t: E06OverdueReminder, locale: Locale): EmailContent => {

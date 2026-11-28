@@ -256,6 +256,54 @@ const ToastEntry = Schema.Struct({
   tone: Schema.Literals(["info", "error"]),
 });
 
+type WebToaster = ReturnType<typeof createToaster<string>>;
+
+const syncToasts = (
+  toaster: WebToaster,
+  active: Map<number, string>,
+  toasts: ReadonlyArray<typeof ToastEntry.Type>,
+  dismissLabel: string,
+  onDismiss: (id: number) => void,
+) => {
+  const wanted = new Set(Arr.map(toasts, (t) => t.id));
+  for (const [id, toastId] of active) {
+    if (!wanted.has(id)) {
+      active.delete(id);
+      toaster.dismiss(toastId);
+    }
+  }
+  for (const toast of toasts) {
+    if (active.has(toast.id)) continue;
+    const toastId = `kb-toast-${toast.id}`;
+    active.set(toast.id, toastId);
+    const show = toast.tone === "error" ? toaster.error : toaster.info;
+    show(toast.text, {
+      id: toastId,
+      cancel: { label: dismissLabel },
+      onDismiss: () => onDismiss(toast.id),
+    });
+  }
+};
+
+const attachToaster = Effect.fn("attachToaster")(function* (
+  node: HTMLElement,
+  toaster: WebToaster,
+  isDisposed: () => boolean,
+) {
+  if (globalThis.customElements === undefined) return;
+  const attach = () => {
+    if (!isDisposed()) Reflect.set(node, "toaster", toaster);
+  };
+  if (globalThis.customElements.get("ui-toast-region") !== undefined) {
+    attach();
+    return;
+  }
+  yield* Effect.promise(() => globalThis.customElements.whenDefined("ui-toast-region")).pipe(
+    Effect.tap(() => Effect.sync(attach)),
+    Effect.forkScoped,
+  );
+});
+
 export const SyncToasts = Mount.makeStream(
   "SyncToasts",
   {
@@ -267,58 +315,18 @@ export const SyncToasts = Mount.makeStream(
   (node: HTMLElement, initial, changes) =>
     Stream.callback<number>(
       Effect.fn("SyncToasts.observe")(function* (queue) {
-        const toaster = createToaster({ duration: 5000 });
+        const toaster = createToaster<string>({ duration: 5000 });
         const active = new Map<number, string>();
         let disposed = false;
 
         // Defer property assignment until hydration finishes registering custom elements.
-        const attach = () => {
-          if (!disposed) Reflect.set(node, "toaster", toaster);
-        };
-        if (
-          globalThis.customElements !== undefined &&
-          globalThis.customElements.get("ui-toast-region") !== undefined
-        ) {
-          attach();
-        } else if (globalThis.customElements !== undefined) {
-          yield* Effect.promise(() =>
-            globalThis.customElements.whenDefined("ui-toast-region"),
-          ).pipe(
-            Effect.tap(() => Effect.sync(attach)),
-            Effect.forkScoped,
-          );
-        }
+        yield* attachToaster(node, toaster, () => disposed);
 
-        const sync = (
-          toasts: ReadonlyArray<{
-            readonly id: number;
-            readonly text: string;
-            readonly tone: "info" | "error";
-          }>,
-          dismissLabel: string,
-        ) => {
-          const wanted = new Set(Arr.map(toasts, (t) => t.id));
-          for (const [id, toastId] of active) {
-            if (!wanted.has(id)) {
-              active.delete(id);
-              toaster.dismiss(toastId);
-            }
-          }
-          const onDismiss = (id: number) => {
-            if (active.delete(id) && !disposed) Queue.offerUnsafe(queue, id);
-          };
-          for (const toast of toasts) {
-            if (active.has(toast.id)) continue;
-            const toastId = `kb-toast-${toast.id}`;
-            active.set(toast.id, toastId);
-            const show = toast.tone === "error" ? toaster.error : toaster.info;
-            show(toast.text, {
-              id: toastId,
-              cancel: { label: dismissLabel },
-              onDismiss: () => onDismiss(toast.id),
-            });
-          }
+        const onDismiss = (id: number) => {
+          if (active.delete(id) && !disposed) Queue.offerUnsafe(queue, id);
         };
+        const sync = (toasts: ReadonlyArray<typeof ToastEntry.Type>, dismissLabel: string) =>
+          syncToasts(toaster, active, toasts, dismissLabel, onDismiss);
 
         sync(initial.toasts, initial.dismissLabel);
 

@@ -338,7 +338,6 @@ const renderCashflowSvg = (
 
 const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
   const { locale } = ctx;
-  const t = translator(locale);
   const ws = ctx.workspace;
   if (ws === null) {
     return page(h, [banner(h, { text: sharedCopy(locale, "noWorkspace"), tone: "error" })]);
@@ -348,68 +347,199 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
   const dashData = Remote.dataOf(model.dashboard);
   const recentData = Remote.dataOf(model.recent);
 
-  const errorBanner =
-    model.dashboard._tag === "Failed"
-      ? [
-          banner(h, {
-            text: textOf(t, model.dashboard.failure.text),
-            tone: "error",
-            action: button(h, {
-              label: sharedCopy(locale, "retry"),
-              onClick: Message.ClickedRetry(),
-              small: true,
+  return page(h, [
+    pageHeader(h, {
+      title: txt(locale, "title"),
+      subtitle: txt(locale, "subtitle"),
+      actions: canCreateDraft
+        ? [
+            linkButton(h, {
+              label: txt(locale, "newProforma"),
+              href: href({ _tag: "DocumentNew", ws: slug, kind: "proforma" }),
             }),
-          }),
-        ]
-      : [];
-
-  const dashKpisClass = "grid grid-cols-1 gap-3 min-[641px]:grid-cols-2 min-[1025px]:grid-cols-4";
-  const kpiRow =
-    dashData === undefined
-      ? h.div
-          .class(dashKpisClass)
-          .attr("aria-busy", String(true))
+            linkButton(h, {
+              label: txt(locale, "newInvoice"),
+              href: href({ _tag: "DocumentNew", ws: slug, kind: "invoice" }),
+              variant: "primary",
+            }),
+          ]
+        : [],
+    }),
+    ...renderDashboardError(h, locale, model.dashboard),
+    renderKpis(h, locale, dashData),
+    h.div
+      .class(
+        "grid grid-cols-1 items-start gap-4 min-[1025px]:grid-cols-[minmax(0,1.45fr)_minmax(300px,1fr)]",
+      )
+      .children([
+        h.div
+          .class(ui.stack)
           .children([
-            card(h, [skeleton(h, "50%", "0.75rem"), skeleton(h, "75%", "1.5rem")]),
-            card(h, [skeleton(h, "50%", "0.75rem"), skeleton(h, "75%", "1.5rem")]),
-            card(h, [skeleton(h, "50%", "0.75rem"), skeleton(h, "75%", "1.5rem")]),
-            card(h, [skeleton(h, "50%", "0.75rem"), skeleton(h, "75%", "1.5rem")]),
-          ])
-      : h.div.class(dashKpisClass).children([
-          kpi(h, {
-            label: txt(locale, "kpiRevenue"),
-            value: fmtMoney(locale, dashData.revenue),
-          }),
-          kpi(h, {
-            label: txt(locale, "kpiUnpaid"),
-            value: fmtMoney(locale, dashData.unpaid),
-          }),
-          kpi(h, {
-            label: txt(locale, "kpiOverdue"),
-            value: fmtMoney(locale, dashData.overdue.total),
-            note:
-              dashData.overdue.count > 0
-                ? badge(
-                    h,
-                    txt(locale, "kpiOverdueCount", { count: dashData.overdue.count }),
-                    "overdue",
-                  )
-                : undefined,
-          }),
-          kpi(h, {
-            label: txt(locale, "kpiExpenses"),
-            value: fmtMoney(locale, dashData.expenses),
-            note:
-              dashData.incompleteExpenses > 0
-                ? badge(
-                    h,
-                    txt(locale, "kpiIncomplete", { count: dashData.incompleteExpenses }),
-                    "proforma",
-                  )
-                : undefined,
-          }),
-        ]);
+            card(h, [
+              cardTitle(h, txt(locale, "cashflowTitle")),
+              dashData === undefined
+                ? skeleton(h, "100%", "180px")
+                : renderCashflowSvg(h, locale, dashData.cashflow),
+            ]),
+            renderRecent(h, locale, slug, canCreateDraft, recentData),
+          ]),
+        h.div
+          .class(ui.stack)
+          .children([
+            renderQueue(h, locale, slug, recentData),
+            ...(model.checklistHidden
+              ? []
+              : renderChecklist(h, locale, slug, canCreateDraft, recentData)),
+          ]),
+      ]),
+  ]);
+};
 
+const renderKpis = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  dashData: DashboardView | undefined,
+) => {
+  const dashKpisClass = "grid grid-cols-1 gap-3 min-[641px]:grid-cols-2 min-[1025px]:grid-cols-4";
+  return dashData === undefined
+    ? h.div
+        .class(dashKpisClass)
+        .attr("aria-busy", String(true))
+        .children([
+          card(h, [skeleton(h, "50%", "0.75rem"), skeleton(h, "75%", "1.5rem")]),
+          card(h, [skeleton(h, "50%", "0.75rem"), skeleton(h, "75%", "1.5rem")]),
+          card(h, [skeleton(h, "50%", "0.75rem"), skeleton(h, "75%", "1.5rem")]),
+          card(h, [skeleton(h, "50%", "0.75rem"), skeleton(h, "75%", "1.5rem")]),
+        ])
+    : h.div.class(dashKpisClass).children([
+        kpi(h, {
+          label: txt(locale, "kpiRevenue"),
+          value: fmtMoney(locale, dashData.revenue),
+        }),
+        kpi(h, {
+          label: txt(locale, "kpiUnpaid"),
+          value: fmtMoney(locale, dashData.unpaid),
+        }),
+        kpi(h, {
+          label: txt(locale, "kpiOverdue"),
+          value: fmtMoney(locale, dashData.overdue.total),
+          note:
+            dashData.overdue.count > 0
+              ? badge(
+                  h,
+                  txt(locale, "kpiOverdueCount", { count: dashData.overdue.count }),
+                  "overdue",
+                )
+              : undefined,
+        }),
+        kpi(h, {
+          label: txt(locale, "kpiExpenses"),
+          value: fmtMoney(locale, dashData.expenses),
+          note:
+            dashData.incompleteExpenses > 0
+              ? badge(
+                  h,
+                  txt(locale, "kpiIncomplete", { count: dashData.incompleteExpenses }),
+                  "proforma",
+                )
+              : undefined,
+        }),
+      ]);
+};
+
+const renderChecklist = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+  canCreateDraft: boolean,
+  recentData: ReadonlyArray<DocumentSummaryData> | undefined,
+) => {
+  const hasIssuedDoc = Arr.some(recentData ?? [], (doc) => doc.status === "issued");
+  return [
+    card(h, [
+      cardTitle(h, txt(locale, "checklistTitle"), [
+        button(h, {
+          label: txt(locale, "checklistDismiss"),
+          onClick: Message.ClickedDismissChecklist(),
+          variant: "ghost",
+          small: true,
+        }),
+      ]),
+      h.ul.class("m-0 flex list-none flex-col p-0").children(
+        Arr.map(
+          [
+            {
+              done: true,
+              title: txt(locale, "checkEntity"),
+              sub: txt(locale, "checkEntitySub"),
+              cta: txt(locale, "checkEntityCta"),
+              to: href({ _tag: "Settings", ws: slug, section: "issuingEntity" }),
+            },
+            {
+              done: true,
+              title: txt(locale, "checkBank"),
+              sub: txt(locale, "checkBankSub"),
+              cta: txt(locale, "checkBankCta"),
+              to: href({ _tag: "Settings", ws: slug, section: "bankAccounts" }),
+            },
+            ...(canCreateDraft
+              ? [
+                  {
+                    done: hasIssuedDoc,
+                    title: txt(locale, "checkInvoice"),
+                    sub: txt(locale, "checkInvoiceSub"),
+                    cta: txt(locale, "checkInvoiceCta"),
+                    to: href({ _tag: "DocumentNew", ws: slug, kind: "invoice" }),
+                  },
+                ]
+              : []),
+            {
+              done: false,
+              title: txt(locale, "checkTemplate"),
+              sub: txt(locale, "checkTemplateSub"),
+              cta: txt(locale, "checkTemplateCta"),
+              to: href({ _tag: "Templates", ws: slug }),
+            },
+          ],
+          (item) =>
+            h.li
+              .class(
+                "flex items-center gap-3 border-b border-outline-variant py-2.5 last:border-b-0 last:pb-0",
+              )
+              .children([
+                h.span
+                  .class(
+                    cn(
+                      "inline-flex h-5 w-5 flex-none items-center justify-center rounded-badge border",
+                      item.done
+                        ? "border-transparent bg-paid-container text-on-paid-container"
+                        : "border-outline text-on-surface-variant",
+                    ),
+                  )
+                  .children(item.done ? [icon(h, "check", 14)] : []),
+                h.div
+                  .class("flex min-w-0 flex-1 flex-col gap-0.5")
+                  .children([
+                    h.strong.children([item.title]),
+                    h.span.class(cn(ui.small, ui.muted)).children([item.sub]),
+                  ]),
+                h.span
+                  .class("ml-auto flex-none")
+                  .attr("data-slot", "checklist-cta")
+                  .children([linkButton(h, { label: item.cta, href: item.to, small: true })]),
+              ]),
+        ),
+      ),
+    ]),
+  ];
+};
+
+const renderQueue = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+  recentData: ReadonlyArray<DocumentSummaryData> | undefined,
+) => {
   const queueItems = Arr.filter(
     recentData ?? [],
     (d) =>
@@ -417,89 +547,7 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
       (d.overdue || d.settlement === "unpaid" || d.settlement === "partially_paid"),
   );
 
-  const hasIssuedDoc = Arr.some(recentData ?? [], (d) => d.status === "issued");
-
-  const checklistCard = model.checklistHidden
-    ? []
-    : [
-        card(h, [
-          cardTitle(h, txt(locale, "checklistTitle"), [
-            button(h, {
-              label: txt(locale, "checklistDismiss"),
-              onClick: Message.ClickedDismissChecklist(),
-              variant: "ghost",
-              small: true,
-            }),
-          ]),
-          h.ul.class("m-0 flex list-none flex-col p-0").children(
-            Arr.map(
-              [
-                {
-                  done: true,
-                  title: txt(locale, "checkEntity"),
-                  sub: txt(locale, "checkEntitySub"),
-                  cta: txt(locale, "checkEntityCta"),
-                  to: href({ _tag: "Settings", ws: slug, section: "issuingEntity" }),
-                },
-                {
-                  done: true,
-                  title: txt(locale, "checkBank"),
-                  sub: txt(locale, "checkBankSub"),
-                  cta: txt(locale, "checkBankCta"),
-                  to: href({ _tag: "Settings", ws: slug, section: "bankAccounts" }),
-                },
-                ...(canCreateDraft
-                  ? [
-                      {
-                        done: hasIssuedDoc,
-                        title: txt(locale, "checkInvoice"),
-                        sub: txt(locale, "checkInvoiceSub"),
-                        cta: txt(locale, "checkInvoiceCta"),
-                        to: href({ _tag: "DocumentNew", ws: slug, kind: "invoice" }),
-                      },
-                    ]
-                  : []),
-                {
-                  done: false,
-                  title: txt(locale, "checkTemplate"),
-                  sub: txt(locale, "checkTemplateSub"),
-                  cta: txt(locale, "checkTemplateCta"),
-                  to: href({ _tag: "Templates", ws: slug }),
-                },
-              ],
-              (item) =>
-                h.li
-                  .class(
-                    "flex items-center gap-3 border-b border-outline-variant py-2.5 last:border-b-0 last:pb-0",
-                  )
-                  .children([
-                    h.span
-                      .class(
-                        cn(
-                          "inline-flex h-5 w-5 flex-none items-center justify-center rounded-badge border",
-                          item.done
-                            ? "border-transparent bg-paid-container text-on-paid-container"
-                            : "border-outline text-on-surface-variant",
-                        ),
-                      )
-                      .children(item.done ? [icon(h, "check", 14)] : []),
-                    h.div
-                      .class("flex min-w-0 flex-1 flex-col gap-0.5")
-                      .children([
-                        h.strong.children([item.title]),
-                        h.span.class(cn(ui.small, ui.muted)).children([item.sub]),
-                      ]),
-                    h.span
-                      .class("ml-auto flex-none")
-                      .attr("data-slot", "checklist-cta")
-                      .children([linkButton(h, { label: item.cta, href: item.to, small: true })]),
-                  ]),
-            ),
-          ),
-        ]),
-      ];
-
-  const queueCard = card(h, [
+  return card(h, [
     cardTitle(h, txt(locale, "queueTitle"), [
       linkButton(h, {
         label: txt(locale, "allDocuments"),
@@ -556,8 +604,16 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
             ),
           ),
   ]);
+};
 
-  const recentCard = card(h, [
+const renderRecent = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+  canCreateDraft: boolean,
+  recentData: ReadonlyArray<DocumentSummaryData> | undefined,
+) =>
+  card(h, [
     cardTitle(h, txt(locale, "recentTitle"), [
       linkButton(h, {
         label: txt(locale, "allDocuments"),
@@ -626,45 +682,25 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
           ),
   ]);
 
-  return page(h, [
-    pageHeader(h, {
-      title: txt(locale, "title"),
-      subtitle: txt(locale, "subtitle"),
-      actions: canCreateDraft
-        ? [
-            linkButton(h, {
-              label: txt(locale, "newProforma"),
-              href: href({ _tag: "DocumentNew", ws: slug, kind: "proforma" }),
-            }),
-            linkButton(h, {
-              label: txt(locale, "newInvoice"),
-              href: href({ _tag: "DocumentNew", ws: slug, kind: "invoice" }),
-              variant: "primary",
-            }),
-          ]
-        : [],
-    }),
-    ...errorBanner,
-    kpiRow,
-    h.div
-      .class(
-        "grid grid-cols-1 items-start gap-4 min-[1025px]:grid-cols-[minmax(0,1.45fr)_minmax(300px,1fr)]",
-      )
-      .children([
-        h.div
-          .class(ui.stack)
-          .children([
-            card(h, [
-              cardTitle(h, txt(locale, "cashflowTitle")),
-              dashData === undefined
-                ? skeleton(h, "100%", "180px")
-                : renderCashflowSvg(h, locale, dashData.cashflow),
-            ]),
-            recentCard,
-          ]),
-        h.div.class(ui.stack).children([queueCard, ...checklistCard]),
-      ]),
-  ]);
+const renderDashboardError = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  dashboard: Model["dashboard"],
+) => {
+  const t = translator(locale);
+  return dashboard._tag === "Failed"
+    ? [
+        banner(h, {
+          text: textOf(t, dashboard.failure.text),
+          tone: "error",
+          action: button(h, {
+            label: sharedCopy(locale, "retry"),
+            onClick: Message.ClickedRetry(),
+            small: true,
+          }),
+        }),
+      ]
+    : [];
 };
 
 export const view: {

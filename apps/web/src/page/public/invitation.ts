@@ -324,79 +324,90 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
           ...(model.acceptFailure !== null
             ? [banner(h, { text: failureMessage(t, model.acceptFailure), tone: "error" })]
             : []),
-          ...(model.declined
-            ? [
-                banner(h, { text: local(ctx.locale, "declinedNotice"), tone: "neutral" }),
-                linkButton(h, {
-                  label: local(ctx.locale, "backHome"),
-                  href: href({ _tag: "Landing" }),
-                  variant: "secondary",
-                }),
-              ]
-            : peek.status === "expired"
-              ? [banner(h, { text: t.t("invitation.landing.expired"), tone: "error" })]
-              : peek.status === "revoked"
-                ? [banner(h, { text: t.t("invitation.landing.revoked"), tone: "error" })]
-                : peek.status === "accepted"
-                  ? [
-                      banner(h, { text: t.t("invitation.landing.accepted"), tone: "info" }),
-                      linkButton(h, {
-                        label: local(ctx.locale, "backHome"),
-                        href: href({ _tag: "Landing" }),
-                        variant: "secondary",
-                      }),
-                    ]
-                  : ctx.session._tag === "Anonymous"
-                    ? [
-                        h.div.class(ui.row).children([
-                          linkButton(h, {
-                            label: t.t("invitation.landing.signUpToAccept"),
-                            href: href({ _tag: "SignUp", invitation: model.token }),
-                            variant: "primary",
-                          }),
-                          linkButton(h, {
-                            label: t.t("invitation.landing.signInToAccept"),
-                            href: href({ _tag: "SignIn", returnTo: href(model.route) }),
-                            variant: "secondary",
-                          }),
-                        ]),
-                      ]
-                    : wrongAccount
-                      ? [
-                          banner(h, {
-                            text: t.t("invitation.landing.wrongAccount", { email: peek.email }),
-                            tone: "error",
-                          }),
-                          linkButton(h, {
-                            label: local(ctx.locale, "switchAccount"),
-                            href: href({ _tag: "SignIn", returnTo: href(model.route) }),
-                            variant: "secondary",
-                          }),
-                        ]
-                      : [
-                          h.div.class(ui.spread).children([
-                            button(h, {
-                              label: local(ctx.locale, "decline"),
-                              onClick: Message.ClickedDecline(),
-                              variant: "ghost",
-                              disabled: model.accepting,
-                            }),
-                            button(h, {
-                              label: t.t("invitation.landing.accept"),
-                              onClick: Message.ClickedAccept(),
-                              variant: "primary",
-                              busy: model.accepting,
-                              disabled: model.accepting,
-                              testId: "invitation-accept",
-                            }),
-                          ]),
-                        ]),
+          ...invitationActions(model, ctx, h, t, peek, wrongAccount),
         ],
         [],
         false,
         inviteCardClass,
       ),
     ]);
+};
+
+const invitationActions = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  peek: InvitationPeek,
+  wrongAccount: boolean,
+) => {
+  if (model.declined)
+    return [
+      banner(h, { text: local(ctx.locale, "declinedNotice"), tone: "neutral" }),
+      linkButton(h, {
+        label: local(ctx.locale, "backHome"),
+        href: href({ _tag: "Landing" }),
+        variant: "secondary",
+      }),
+    ];
+  if (peek.status === "expired")
+    return [banner(h, { text: t.t("invitation.landing.expired"), tone: "error" })];
+  if (peek.status === "revoked")
+    return [banner(h, { text: t.t("invitation.landing.revoked"), tone: "error" })];
+  if (peek.status === "accepted")
+    return [
+      banner(h, { text: t.t("invitation.landing.accepted"), tone: "info" }),
+      linkButton(h, {
+        label: local(ctx.locale, "backHome"),
+        href: href({ _tag: "Landing" }),
+        variant: "secondary",
+      }),
+    ];
+  if (ctx.session._tag === "Anonymous")
+    return [
+      h.div.class(ui.row).children([
+        linkButton(h, {
+          label: t.t("invitation.landing.signUpToAccept"),
+          href: href({ _tag: "SignUp", invitation: model.token }),
+          variant: "primary",
+        }),
+        linkButton(h, {
+          label: t.t("invitation.landing.signInToAccept"),
+          href: href({ _tag: "SignIn", returnTo: href(model.route) }),
+          variant: "secondary",
+        }),
+      ]),
+    ];
+  if (wrongAccount)
+    return [
+      banner(h, {
+        text: t.t("invitation.landing.wrongAccount", { email: peek.email }),
+        tone: "error",
+      }),
+      linkButton(h, {
+        label: local(ctx.locale, "switchAccount"),
+        href: href({ _tag: "SignIn", returnTo: href(model.route) }),
+        variant: "secondary",
+      }),
+    ];
+  return [
+    h.div.class(ui.spread).children([
+      button(h, {
+        label: local(ctx.locale, "decline"),
+        onClick: Message.ClickedDecline(),
+        variant: "ghost",
+        disabled: model.accepting,
+      }),
+      button(h, {
+        label: t.t("invitation.landing.accept"),
+        onClick: Message.ClickedAccept(),
+        variant: "primary",
+        busy: model.accepting,
+        disabled: model.accepting,
+        testId: "invitation-accept",
+      }),
+    ]),
+  ];
 };
 
 export const view: {

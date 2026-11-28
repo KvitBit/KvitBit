@@ -248,76 +248,15 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
       ]);
   }
 
-  if (model.doc._tag === "Failed") {
-    const gone = model.doc.failure.tag === "NotFound" || model.doc.failure.tag === "Forbidden";
-    return h.div.class("grid flex-1 place-items-center px-4 pt-10 pb-16").children([
-      card(
-        h,
-        [
-          h.div
-            .class(ui.row)
-            .children([
-              icon(h, "alert", 20),
-              h.h1.children([gone ? t.t("share.view.gone.title") : t.t("common.state.error")]),
-            ]),
-          h.p
-            .class(ui.muted)
-            .children([gone ? t.t("share.view.gone.body") : failureMessage(t, model.doc.failure)]),
-          ...(!gone
-            ? [
-                h.div.class(ui.row).children([
-                  button(h, {
-                    label: t.t("common.action.retry"),
-                    onClick: Message.ClickedRetry(),
-                    variant: "primary",
-                  }),
-                ]),
-              ]
-            : []),
-        ],
-        [],
-        false,
-        "flex w-[min(520px,100%)] flex-col gap-3.5 p-7",
-      ),
-    ]);
-  }
+  if (model.doc._tag === "Failed") return unavailableShare(h, t, model.doc.failure);
 
   const doc = model.doc.data;
   const issuer = parseIssuer(doc.issuer);
   const contact = parseContact(doc.contact);
-  const accountNumber = issuer?.bankAccount?.accountNumber ?? "";
-  const iban = issuer?.bankAccount?.iban ?? "";
-  const bic = issuer?.bankAccount?.bic ?? "";
-  const lines = Arr.map(doc.lines, (raw, i) => ({ raw, parsed: parseLine(raw), key: `l-${i}` }));
-  const kindLabel = t.translate(I18n.enumText({ name: "documentKind", value: doc.kind }));
-  const settlementLabel = t.translate(I18n.enumText({ name: "settlement", value: doc.settlement }));
-  const statusLabel = t.translate(I18n.enumText({ name: "documentStatus", value: doc.status }));
-  const amountDueDisplay = Format.moneyDisplay(ctx.locale, {
-    amount: doc.amountDue.amount,
-    currency: doc.amountDue.currency,
-  });
-  const netDisplay = Format.moneyDisplay(ctx.locale, {
-    amount: doc.totals.net.amount,
-    currency: doc.totals.net.currency,
-  });
-  const vatDisplay = Format.moneyDisplay(ctx.locale, {
-    amount: doc.totals.vat.amount,
-    currency: doc.totals.vat.currency,
-  });
-  const grossDisplay = Format.moneyDisplay(ctx.locale, {
-    amount: doc.totals.gross.amount,
-    currency: doc.totals.gross.currency,
-  });
-  const isOverdue =
-    doc.status === "issued" &&
-    (doc.settlement === "unpaid" || doc.settlement === "partially_paid") &&
-    doc.dates.dueOn < ctx.today;
-  const showPayBlock =
-    doc.status === "issued" &&
-    doc.kind !== "credit_note" &&
-    (doc.settlement === "unpaid" || doc.settlement === "partially_paid");
-  const vs = digitsOf(doc.number);
-  const pdfHref = `${doc.pdfUrl}${Str.includes("?")(doc.pdfUrl) ? "&" : "?"}language=${model.pdfLanguage}`;
+  const amountDueDisplay = Format.moneyDisplay(ctx.locale, doc.amountDue);
+  const payable = awaitingPayment(doc);
+  const isOverdue = payable && doc.dates.dueOn < ctx.today;
+  const showPayBlock = payable && doc.kind !== "credit_note";
   const brandCss = scopedBrandCss(doc);
 
   return withAttributes(h.div.class(), [
@@ -327,336 +266,446 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
     (node) => (doc.branding.theme !== null ? node.attr("data-branded", "1") : node),
   ]).children([
     h.el("style").attr("id", "kb-share-brand-theme").children([brandCss]),
-    ...(doc.viewerIsIssuer
-      ? [banner(h, { text: t.t("share.view.issuerPreview"), tone: "info" })]
-      : []),
-    ...(doc.status === "cancelled"
-      ? [banner(h, { text: t.t("share.view.cancelled"), tone: "error" })]
-      : []),
-    ...(doc.settlement === "paid"
-      ? [banner(h, { text: t.t("share.view.paidThanks"), tone: "info" })]
-      : []),
-    ...(doc.kind === "proforma"
-      ? [banner(h, { text: t.t("share.view.notTaxDocument"), tone: "neutral" })]
-      : []),
-    ...(doc.kind === "credit_note" && doc.correctsNumber !== null
-      ? [
-          banner(h, {
-            text: t.t("share.view.creditNoteFor", { number: doc.correctsNumber }),
-            tone: "neutral",
-          }),
-        ]
-      : []),
-    h.article.class(sharePaperClass).children([
-      h.header
-        .class(
-          "flex flex-wrap items-start justify-between gap-5 border-b border-outline-variant pb-4.5",
-        )
-        .children([
-          h.div.class("flex flex-col gap-1.5").children([
-            h.div
-              .class(ui.row)
-              .children([
-                h.h1.children([t.t("share.view.title", { kind: kindLabel, number: doc.number })]),
-                badge(h, settlementLabel, settlementTone(doc.settlement)),
-                ...(doc.status !== "issued" ? [badge(h, statusLabel, statusTone(doc.status))] : []),
-                ...(isOverdue ? [badge(h, local(ctx.locale, "overdue"), "overdue")] : []),
-              ]),
-            ...(issuer !== undefined
-              ? [h.p.class(ui.muted).children([t.t("share.view.from", { issuer: issuer.name })])]
-              : []),
-            h.div.class(cn(ui.row, ui.small, ui.muted)).children([
-              h.span.children([
-                t.t("share.view.issuedOn", {
-                  date: Format.formatDate({ locale: ctx.locale, date: doc.dates.issuedOn }),
-                }),
-              ]),
-              ...(doc.dates.taxableSupplyOn !== null
-                ? [
-                    h.span.children([
-                      `${local(ctx.locale, "taxableSupply")}: ${Format.formatDate({ locale: ctx.locale, date: doc.dates.taxableSupplyOn })}`,
-                    ]),
-                  ]
-                : []),
-              h.span.children([
-                t.t("share.view.dueOn", {
-                  date: Format.formatDate({ locale: ctx.locale, date: doc.dates.dueOn }),
-                }),
-              ]),
-            ]),
-            ...(doc.updatedAt !== null
-              ? [
-                  h.span.class(ui.footnote).children([
-                    local(ctx.locale, "updatedOn", {
-                      date: Format.formatDate({
-                        locale: ctx.locale,
-                        date: Str.slice(0, 10)(doc.updatedAt),
-                      }),
-                    }),
-                  ]),
-                ]
-              : []),
-          ]),
-          h.div.class("flex flex-col items-start gap-1 min-[761px]:items-end").children([
-            h.span.class(cn(ui.small, ui.muted)).children([t.t("share.view.amountDue")]),
-            h.span
-              .class(cn("font-display text-[1.75rem] leading-[2.125rem]", ui.num))
-              .children([amountDueDisplay.text]),
-            h.div.class(cn(ui.row, "mt-1.5")).children([
-              segmented(h, {
-                label: t.t("share.view.language"),
-                selected: model.pdfLanguage,
-                items: [
-                  { id: "cs", label: "CS" },
-                  { id: "en", label: "EN" },
-                ],
-                onSelect: (id) =>
-                  Message.SelectedPdfLanguage({ language: id === "en" ? "en" : "cs" }),
-              }),
-              h.a
-                .class(buttonVariants({ variant: "primary", size: "small" }))
-                .attr("href", pdfHref)
-                .attr("download", "")
-                .children([icon(h, "download", 16), t.t("common.action.downloadPdf")]),
-            ]),
-          ]),
-        ]),
-      ...(showPayBlock
-        ? [
-            h.section
-              .class(
-                "grid grid-cols-[minmax(0,1fr)] items-center gap-6 rounded-panel border border-outline-variant bg-surface-container-low p-4.5 min-[761px]:grid-cols-[auto_minmax(0,1fr)]",
-              )
-              .attr("aria-label", t.t("share.view.bankDetails"))
-              .children([
-                ...(doc.paymentQr !== null
-                  ? [
-                      h.div
-                        .class("flex flex-col items-center gap-1.5")
-                        .children([
-                          paymentQrView(
-                            h,
-                            doc.paymentQr.payload,
-                            t.translate(
-                              I18n.enumText({ name: "qrFormat", value: doc.paymentQr.format }),
-                            ),
-                          ),
-                          h.span
-                            .class(ui.small)
-                            .children([
-                              t.translate(
-                                I18n.enumText({ name: "qrFormat", value: doc.paymentQr.format }),
-                              ),
-                            ]),
-                          h.span.class(ui.footnote).children([t.t("share.view.scanHint")]),
-                        ]),
-                    ]
-                  : [h.text("")]),
-                h.div.class(ui.stack).children([
-                  h.h2.children([t.t("share.view.bankDetails")]),
-                  dl(h, [
-                    ...(accountNumber !== ""
-                      ? [[local(ctx.locale, "account"), mono(h, accountNumber)] as const]
-                      : []),
-                    ...(iban !== ""
-                      ? [[t.t("common.field.iban"), mono(h, Format.formatIban(iban))] as const]
-                      : []),
-                    ...(bic !== "" ? [[t.t("common.field.bic"), mono(h, bic)] as const] : []),
-                    ...(vs !== ""
-                      ? [[t.t("common.field.variableSymbol"), mono(h, vs)] as const]
-                      : []),
-                    [t.t("share.view.amountDue"), amount(h, amountDueDisplay.text)],
-                  ]),
-                  h.div.class(ui.row).children([
-                    ...(iban !== ""
-                      ? [
-                          button(h, {
-                            label: t.t("share.view.copyIban"),
-                            onClick: Message.ClickedCopy({
-                              value: iban,
-                            }),
-                            small: true,
-                          }),
-                        ]
-                      : []),
-                    ...(vs !== ""
-                      ? [
-                          button(h, {
-                            label: t.t("share.view.copyVs"),
-                            onClick: Message.ClickedCopy({ value: vs }),
-                            small: true,
-                          }),
-                        ]
-                      : []),
-                    button(h, {
-                      label: t.t("share.view.copyAmount"),
-                      onClick: Message.ClickedCopy({
-                        value: String(doc.amountDue.amount),
-                      }),
-                      small: true,
-                    }),
-                  ]),
-                ]),
-              ]),
-          ]
-        : []),
-      h.section
-        .class("grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-5")
-        .children([
-          h.div
-            .class("flex flex-col gap-1")
-            .children([
-              h.span.class(cn(ui.small, ui.muted)).children([local(ctx.locale, "issuer")]),
-              h.strong.children([issuer?.name ?? ""]),
-              ...(issuer?.address !== undefined
-                ? [h.span.class(ui.small).children([formatAddressLine(issuer.address)])]
-                : []),
-              ...(issuer?.ico !== undefined && issuer?.ico !== null && issuer?.ico !== ""
-                ? [h.span.class(cn(ui.small, ui.muted)).children([`IČO: ${issuer.ico}`])]
-                : []),
-              ...(issuer?.dic !== undefined && issuer?.dic !== null && issuer?.dic !== ""
-                ? [h.span.class(cn(ui.small, ui.muted)).children([`DIČ: ${issuer.dic}`])]
-                : []),
-              ...(issuer?.registerEntry !== undefined &&
-              issuer?.registerEntry !== null &&
-              issuer?.registerEntry !== ""
-                ? [h.span.class(ui.footnote).children([issuer.registerEntry])]
-                : []),
-            ]),
-          h.div
-            .class("flex flex-col gap-1")
-            .children([
-              h.span.class(cn(ui.small, ui.muted)).children([local(ctx.locale, "buyer")]),
-              h.strong.children([contact?.name ?? ""]),
-              ...(contact?.address !== undefined
-                ? [h.span.class(ui.small).children([formatAddressLine(contact.address)])]
-                : []),
-              ...(contact?.ico !== undefined && contact?.ico !== null && contact?.ico !== ""
-                ? [h.span.class(cn(ui.small, ui.muted)).children([`IČO: ${contact.ico}`])]
-                : []),
-              ...(contact?.dic !== undefined && contact?.dic !== null && contact?.dic !== ""
-                ? [h.span.class(cn(ui.small, ui.muted)).children([`DIČ: ${contact.dic}`])]
-                : []),
-            ]),
-        ]),
-      table(h, {
-        caption: local(ctx.locale, "linesCaption"),
-        rowKey: (row) => row.key,
-        rows: lines,
-        columns: [
-          {
-            header: t.t("common.field.description"),
-            cell: (r) => r.parsed?.description ?? "",
-          },
-          {
-            header: t.t("common.field.quantity"),
-            align: "end",
-            numeric: true,
-            cell: (r) =>
-              r.parsed !== undefined
-                ? Format.formatQuantity({
-                    locale: ctx.locale,
-                    value: r.parsed.quantity,
-                    unit: r.parsed.unit ?? undefined,
-                  })
-                : "",
-          },
-          {
-            header: t.t("common.field.unitPrice"),
-            align: "end",
-            numeric: true,
-            cell: (r) =>
-              r.parsed !== undefined
-                ? Format.moneyDisplay(ctx.locale, {
-                    amount: r.parsed.unitPrice,
-                    currency: doc.totals.gross.currency,
-                  }).text
-                : "",
-          },
-          ...(doc.taxDocument
-            ? [
-                {
-                  header: t.t("common.field.vatRate"),
-                  align: "end" as const,
-                  numeric: true,
-                  cell: (r: (typeof lines)[number]) =>
-                    r.parsed?.ratePercent !== undefined
-                      ? Format.formatVatRate(ctx.locale, Number(r.parsed.ratePercent))
-                      : "—",
-                },
-              ]
-            : []),
-          {
-            header: t.t("common.field.total"),
-            align: "end",
-            numeric: true,
-            cell: (r) =>
-              r.parsed !== undefined
-                ? Format.moneyDisplay(ctx.locale, {
-                    amount: r.parsed.amount,
-                    currency: doc.totals.gross.currency,
-                  }).text
-                : "",
-          },
-        ],
-      }),
-      h.div.class("flex min-w-[min(320px,100%)] flex-col gap-1.5 self-end").children([
-        h.div
-          .class("flex justify-between gap-6 text-[0.875rem]")
-          .children([
-            h.span.class(ui.muted).children([t.t("common.field.subtotal")]),
-            amount(h, netDisplay.text),
-          ]),
-        ...(doc.taxDocument
-          ? [
-              h.div
-                .class("flex justify-between gap-6 text-[0.875rem]")
-                .children([
-                  h.span.class(ui.muted).children([t.t("common.field.vat")]),
-                  amount(h, vatDisplay.text),
-                ]),
-            ]
-          : []),
-        ...(doc.totals.vatCzk !== null
-          ? [
-              h.div.class(cn("flex justify-between gap-6", ui.small)).children([
-                h.span.class(ui.muted).children([local(ctx.locale, "vatCzk")]),
-                amount(
-                  h,
-                  Format.moneyDisplay(ctx.locale, {
-                    amount: doc.totals.vatCzk.amount,
-                    currency: doc.totals.vatCzk.currency,
-                  }).text,
-                ),
-              ]),
-            ]
-          : []),
-        h.div
-          .class(
-            "flex justify-between gap-6 border-t border-outline-variant pt-2 font-display text-[1.125rem]",
-          )
-          .children([h.span.children([t.t("common.field.total")]), amount(h, grossDisplay.text)]),
+    ...shareNotices(doc, h, t),
+    h.article
+      .class(sharePaperClass)
+      .children([
+        shareDocumentHeader(model, ctx, h, t, doc, issuer, isOverdue, amountDueDisplay),
+        ...sharePaymentSection(ctx, h, t, doc, issuer, amountDueDisplay, showPayBlock),
+        shareParties(ctx, h, issuer, contact),
+        shareLineItems(ctx, h, t, doc),
+        shareTotals(ctx, h, t, doc),
+        ...shareNotes(h, doc),
       ]),
-      ...(doc.note !== null || doc.statutoryNotes.length > 0 || doc.branding.footerText !== null
-        ? [
-            separator(h),
-            h.div
-              .class("flex flex-col gap-1.5")
-              .children([
-                ...(doc.note !== null ? [h.p.class(ui.small).children([doc.note])] : []),
-                ...Arr.map(doc.statutoryNotes, (n) => h.p.class(ui.footnote).children([n.text])),
-                ...(doc.branding.footerText !== null
-                  ? [h.p.class(ui.footnote).children([doc.branding.footerText])]
-                  : []),
-              ]),
-          ]
-        : []),
-    ]),
     h.div
       .class("flex items-center justify-center gap-2 pt-2 text-[0.75rem] text-on-surface-variant")
       .children([mark(h, 14), h.span.children([t.t("share.view.poweredBy")])]),
   ]);
 };
+
+const shareDocumentHeader = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  doc: SharedDocumentView,
+  issuer: ReturnType<typeof parseIssuer>,
+  isOverdue: boolean,
+  amountDueDisplay: ReturnType<typeof Format.moneyDisplay>,
+) => {
+  const kindLabel = t.translate(I18n.enumText({ name: "documentKind", value: doc.kind }));
+  const settlementLabel = t.translate(I18n.enumText({ name: "settlement", value: doc.settlement }));
+  const statusLabel = t.translate(I18n.enumText({ name: "documentStatus", value: doc.status }));
+  const pdfHref = `${doc.pdfUrl}${Str.includes("?")(doc.pdfUrl) ? "&" : "?"}language=${model.pdfLanguage}`;
+  return h.header
+    .class(
+      "flex flex-wrap items-start justify-between gap-5 border-b border-outline-variant pb-4.5",
+    )
+    .children([
+      h.div.class("flex flex-col gap-1.5").children([
+        h.div
+          .class(ui.row)
+          .children([
+            h.h1.children([t.t("share.view.title", { kind: kindLabel, number: doc.number })]),
+            badge(h, settlementLabel, settlementTone(doc.settlement)),
+            ...(doc.status !== "issued" ? [badge(h, statusLabel, statusTone(doc.status))] : []),
+            ...(isOverdue ? [badge(h, local(ctx.locale, "overdue"), "overdue")] : []),
+          ]),
+        ...(issuer !== undefined
+          ? [h.p.class(ui.muted).children([t.t("share.view.from", { issuer: issuer.name })])]
+          : []),
+        h.div.class(cn(ui.row, ui.small, ui.muted)).children([
+          h.span.children([
+            t.t("share.view.issuedOn", {
+              date: Format.formatDate({ locale: ctx.locale, date: doc.dates.issuedOn }),
+            }),
+          ]),
+          ...(doc.dates.taxableSupplyOn !== null
+            ? [
+                h.span.children([
+                  `${local(ctx.locale, "taxableSupply")}: ${Format.formatDate({ locale: ctx.locale, date: doc.dates.taxableSupplyOn })}`,
+                ]),
+              ]
+            : []),
+          h.span.children([
+            t.t("share.view.dueOn", {
+              date: Format.formatDate({ locale: ctx.locale, date: doc.dates.dueOn }),
+            }),
+          ]),
+        ]),
+        ...(doc.updatedAt !== null
+          ? [
+              h.span.class(ui.footnote).children([
+                local(ctx.locale, "updatedOn", {
+                  date: Format.formatDate({
+                    locale: ctx.locale,
+                    date: Str.slice(0, 10)(doc.updatedAt),
+                  }),
+                }),
+              ]),
+            ]
+          : []),
+      ]),
+      h.div.class("flex flex-col items-start gap-1 min-[761px]:items-end").children([
+        h.span.class(cn(ui.small, ui.muted)).children([t.t("share.view.amountDue")]),
+        h.span
+          .class(cn("font-display text-[1.75rem] leading-[2.125rem]", ui.num))
+          .children([amountDueDisplay.text]),
+        h.div.class(cn(ui.row, "mt-1.5")).children([
+          segmented(h, {
+            label: t.t("share.view.language"),
+            selected: model.pdfLanguage,
+            items: [
+              { id: "cs", label: "CS" },
+              { id: "en", label: "EN" },
+            ],
+            onSelect: (id) => Message.SelectedPdfLanguage({ language: id === "en" ? "en" : "cs" }),
+          }),
+          h.a
+            .class(buttonVariants({ variant: "primary", size: "small" }))
+            .attr("href", pdfHref)
+            .attr("download", "")
+            .children([icon(h, "download", 16), t.t("common.action.downloadPdf")]),
+        ]),
+      ]),
+    ]);
+};
+
+const sharePaymentSection = (
+  ctx: PageContext,
+  h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  doc: SharedDocumentView,
+  issuer: ReturnType<typeof parseIssuer>,
+  amountDueDisplay: ReturnType<typeof Format.moneyDisplay>,
+  showPayBlock: boolean,
+) => {
+  if (!showPayBlock) return [];
+
+  const accountNumber = issuer?.bankAccount?.accountNumber ?? "";
+  const iban = issuer?.bankAccount?.iban ?? "";
+  const bic = issuer?.bankAccount?.bic ?? "";
+  const vs = digitsOf(doc.number);
+  return [
+    h.section
+      .class(
+        "grid grid-cols-[minmax(0,1fr)] items-center gap-6 rounded-panel border border-outline-variant bg-surface-container-low p-4.5 min-[761px]:grid-cols-[auto_minmax(0,1fr)]",
+      )
+      .attr("aria-label", t.t("share.view.bankDetails"))
+      .children([
+        ...(doc.paymentQr !== null
+          ? [
+              h.div
+                .class("flex flex-col items-center gap-1.5")
+                .children([
+                  paymentQrView(
+                    h,
+                    doc.paymentQr.payload,
+                    t.translate(I18n.enumText({ name: "qrFormat", value: doc.paymentQr.format })),
+                  ),
+                  h.span
+                    .class(ui.small)
+                    .children([
+                      t.translate(I18n.enumText({ name: "qrFormat", value: doc.paymentQr.format })),
+                    ]),
+                  h.span.class(ui.footnote).children([t.t("share.view.scanHint")]),
+                ]),
+            ]
+          : [h.text("")]),
+        h.div.class(ui.stack).children([
+          h.h2.children([t.t("share.view.bankDetails")]),
+          dl(h, [
+            ...(accountNumber !== ""
+              ? [[local(ctx.locale, "account"), mono(h, accountNumber)] as const]
+              : []),
+            ...(iban !== ""
+              ? [[t.t("common.field.iban"), mono(h, Format.formatIban(iban))] as const]
+              : []),
+            ...(bic !== "" ? [[t.t("common.field.bic"), mono(h, bic)] as const] : []),
+            ...(vs !== "" ? [[t.t("common.field.variableSymbol"), mono(h, vs)] as const] : []),
+            [t.t("share.view.amountDue"), amount(h, amountDueDisplay.text)],
+          ]),
+          h.div.class(ui.row).children([
+            ...(iban !== ""
+              ? [
+                  button(h, {
+                    label: t.t("share.view.copyIban"),
+                    onClick: Message.ClickedCopy({
+                      value: iban,
+                    }),
+                    small: true,
+                  }),
+                ]
+              : []),
+            ...(vs !== ""
+              ? [
+                  button(h, {
+                    label: t.t("share.view.copyVs"),
+                    onClick: Message.ClickedCopy({ value: vs }),
+                    small: true,
+                  }),
+                ]
+              : []),
+            button(h, {
+              label: t.t("share.view.copyAmount"),
+              onClick: Message.ClickedCopy({
+                value: String(doc.amountDue.amount),
+              }),
+              small: true,
+            }),
+          ]),
+        ]),
+      ]),
+  ];
+};
+
+const shareParties = (
+  ctx: PageContext,
+  h: Html.H<Message>,
+  issuer: ReturnType<typeof parseIssuer>,
+  contact: ReturnType<typeof parseContact>,
+) =>
+  h.section
+    .class("grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-5")
+    .children([
+      h.div
+        .class("flex flex-col gap-1")
+        .children([
+          h.span.class(cn(ui.small, ui.muted)).children([local(ctx.locale, "issuer")]),
+          h.strong.children([issuer?.name ?? ""]),
+          ...(issuer?.address !== undefined
+            ? [h.span.class(ui.small).children([formatAddressLine(issuer.address)])]
+            : []),
+          ...(issuer?.ico !== undefined && issuer?.ico !== null && issuer?.ico !== ""
+            ? [h.span.class(cn(ui.small, ui.muted)).children([`IČO: ${issuer.ico}`])]
+            : []),
+          ...(issuer?.dic !== undefined && issuer?.dic !== null && issuer?.dic !== ""
+            ? [h.span.class(cn(ui.small, ui.muted)).children([`DIČ: ${issuer.dic}`])]
+            : []),
+          ...(issuer?.registerEntry !== undefined &&
+          issuer?.registerEntry !== null &&
+          issuer?.registerEntry !== ""
+            ? [h.span.class(ui.footnote).children([issuer.registerEntry])]
+            : []),
+        ]),
+      h.div
+        .class("flex flex-col gap-1")
+        .children([
+          h.span.class(cn(ui.small, ui.muted)).children([local(ctx.locale, "buyer")]),
+          h.strong.children([contact?.name ?? ""]),
+          ...(contact?.address !== undefined
+            ? [h.span.class(ui.small).children([formatAddressLine(contact.address)])]
+            : []),
+          ...(contact?.ico !== undefined && contact?.ico !== null && contact?.ico !== ""
+            ? [h.span.class(cn(ui.small, ui.muted)).children([`IČO: ${contact.ico}`])]
+            : []),
+          ...(contact?.dic !== undefined && contact?.dic !== null && contact?.dic !== ""
+            ? [h.span.class(cn(ui.small, ui.muted)).children([`DIČ: ${contact.dic}`])]
+            : []),
+        ]),
+    ]);
+
+const shareLineItems = (
+  ctx: PageContext,
+  h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  doc: SharedDocumentView,
+) => {
+  const lines = Arr.map(doc.lines, (raw, i) => ({ raw, parsed: parseLine(raw), key: `l-${i}` }));
+  return table(h, {
+    caption: local(ctx.locale, "linesCaption"),
+    rowKey: (row) => row.key,
+    rows: lines,
+    columns: [
+      {
+        header: t.t("common.field.description"),
+        cell: (r) => r.parsed?.description ?? "",
+      },
+      {
+        header: t.t("common.field.quantity"),
+        align: "end",
+        numeric: true,
+        cell: (r) =>
+          r.parsed !== undefined
+            ? Format.formatQuantity({
+                locale: ctx.locale,
+                value: r.parsed.quantity,
+                unit: r.parsed.unit ?? undefined,
+              })
+            : "",
+      },
+      {
+        header: t.t("common.field.unitPrice"),
+        align: "end",
+        numeric: true,
+        cell: (r) =>
+          r.parsed !== undefined
+            ? Format.moneyDisplay(ctx.locale, {
+                amount: r.parsed.unitPrice,
+                currency: doc.totals.gross.currency,
+              }).text
+            : "",
+      },
+      ...(doc.taxDocument
+        ? [
+            {
+              header: t.t("common.field.vatRate"),
+              align: "end" as const,
+              numeric: true,
+              cell: (r: (typeof lines)[number]) =>
+                r.parsed?.ratePercent !== undefined
+                  ? Format.formatVatRate(ctx.locale, Number(r.parsed.ratePercent))
+                  : "—",
+            },
+          ]
+        : []),
+      {
+        header: t.t("common.field.total"),
+        align: "end",
+        numeric: true,
+        cell: (r) =>
+          r.parsed !== undefined
+            ? Format.moneyDisplay(ctx.locale, {
+                amount: r.parsed.amount,
+                currency: doc.totals.gross.currency,
+              }).text
+            : "",
+      },
+    ],
+  });
+};
+
+const shareTotals = (
+  ctx: PageContext,
+  h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  doc: SharedDocumentView,
+) => {
+  const netDisplay = Format.moneyDisplay(ctx.locale, doc.totals.net);
+  const vatDisplay = Format.moneyDisplay(ctx.locale, doc.totals.vat);
+  const grossDisplay = Format.moneyDisplay(ctx.locale, doc.totals.gross);
+  return h.div.class("flex min-w-[min(320px,100%)] flex-col gap-1.5 self-end").children([
+    h.div
+      .class("flex justify-between gap-6 text-[0.875rem]")
+      .children([
+        h.span.class(ui.muted).children([t.t("common.field.subtotal")]),
+        amount(h, netDisplay.text),
+      ]),
+    ...(doc.taxDocument
+      ? [
+          h.div
+            .class("flex justify-between gap-6 text-[0.875rem]")
+            .children([
+              h.span.class(ui.muted).children([t.t("common.field.vat")]),
+              amount(h, vatDisplay.text),
+            ]),
+        ]
+      : []),
+    ...(doc.totals.vatCzk !== null
+      ? [
+          h.div.class(cn("flex justify-between gap-6", ui.small)).children([
+            h.span.class(ui.muted).children([local(ctx.locale, "vatCzk")]),
+            amount(
+              h,
+              Format.moneyDisplay(ctx.locale, {
+                amount: doc.totals.vatCzk.amount,
+                currency: doc.totals.vatCzk.currency,
+              }).text,
+            ),
+          ]),
+        ]
+      : []),
+    h.div
+      .class(
+        "flex justify-between gap-6 border-t border-outline-variant pt-2 font-display text-[1.125rem]",
+      )
+      .children([h.span.children([t.t("common.field.total")]), amount(h, grossDisplay.text)]),
+  ]);
+};
+
+const shareNotes = (h: Html.H<Message>, doc: SharedDocumentView) =>
+  doc.note !== null || doc.statutoryNotes.length > 0 || doc.branding.footerText !== null
+    ? [
+        separator(h),
+        h.div
+          .class("flex flex-col gap-1.5")
+          .children([
+            ...(doc.note !== null ? [h.p.class(ui.small).children([doc.note])] : []),
+            ...Arr.map(doc.statutoryNotes, (n) => h.p.class(ui.footnote).children([n.text])),
+            ...(doc.branding.footerText !== null
+              ? [h.p.class(ui.footnote).children([doc.branding.footerText])]
+              : []),
+          ]),
+      ]
+    : [];
+
+const shareNotices = (
+  doc: SharedDocumentView,
+  h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+) => [
+  ...(doc.viewerIsIssuer
+    ? [banner(h, { text: t.t("share.view.issuerPreview"), tone: "info" })]
+    : []),
+  ...(doc.status === "cancelled"
+    ? [banner(h, { text: t.t("share.view.cancelled"), tone: "error" })]
+    : []),
+  ...(doc.settlement === "paid"
+    ? [banner(h, { text: t.t("share.view.paidThanks"), tone: "info" })]
+    : []),
+  ...(doc.kind === "proforma"
+    ? [banner(h, { text: t.t("share.view.notTaxDocument"), tone: "neutral" })]
+    : []),
+  ...(doc.kind === "credit_note" && doc.correctsNumber !== null
+    ? [
+        banner(h, {
+          text: t.t("share.view.creditNoteFor", { number: doc.correctsNumber }),
+          tone: "neutral",
+        }),
+      ]
+    : []),
+];
+
+const unavailableShare = (
+  h: Html.H<Message>,
+  t: ReturnType<typeof translator>,
+  failure: Failure,
+) => {
+  const gone = failure.tag === "NotFound" || failure.tag === "Forbidden";
+  return h.div.class("grid flex-1 place-items-center px-4 pt-10 pb-16").children([
+    card(
+      h,
+      [
+        h.div
+          .class(ui.row)
+          .children([
+            icon(h, "alert", 20),
+            h.h1.children([gone ? t.t("share.view.gone.title") : t.t("common.state.error")]),
+          ]),
+        h.p
+          .class(ui.muted)
+          .children([gone ? t.t("share.view.gone.body") : failureMessage(t, failure)]),
+        ...(!gone
+          ? [
+              h.div.class(ui.row).children([
+                button(h, {
+                  label: t.t("common.action.retry"),
+                  onClick: Message.ClickedRetry(),
+                  variant: "primary",
+                }),
+              ]),
+            ]
+          : []),
+      ],
+      [],
+      false,
+      "flex w-[min(520px,100%)] flex-col gap-3.5 p-7",
+    ),
+  ]);
+};
+
+const awaitingPayment = (doc: SharedDocumentView): boolean =>
+  doc.status === "issued" && (doc.settlement === "unpaid" || doc.settlement === "partially_paid");
 
 export const view: {
   (ctx: PageContext, h: Html.H<Message>): (model: Model) => ReturnType<typeof viewImpl>;

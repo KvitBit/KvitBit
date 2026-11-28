@@ -172,29 +172,19 @@ interface ServerIssue {
   readonly params?: Readonly<Record<string, string>> | undefined;
 }
 
-/** Joins a server issue's path with "." and keeps its code and params. */
-const fromServerIssue = (issue: ServerIssue): FieldIssue =>
-  issue.params === undefined
-    ? { path: Arr.join(Arr.map(issue.path, String), "."), code: issue.code }
-    : { path: Arr.join(Arr.map(issue.path, String), "."), code: issue.code, params: issue.params };
-
-const isFieldIssue = (issue: ServerIssue | FieldIssue): issue is FieldIssue =>
-  Predicate.isString(issue.path);
-
-/** `path` equals `prefix` or lies below it ("lines.2.vat" is under "lines.2"). */
-const isUnder: {
-  (prefix: FieldPath): (path: FieldPath) => boolean;
-  (path: FieldPath, prefix: FieldPath): boolean;
-} = Fn.dual(
-  2,
-  (path: FieldPath, prefix: FieldPath): boolean =>
-    path === prefix || Fn.pipe(path, Str.startsWith(`${prefix}.`)),
-);
-
-const withoutKey = <E>(submit: SubmitState<E>): SubmitState<E> =>
-  submit._tag === "Idle" ? submit : { ...submit, requestKey: Option.none() };
-
-const dedupe = (paths: ReadonlyArray<FieldPath>): ReadonlyArray<FieldPath> => [...new Set(paths)];
+const issuesAt = <D, E>(
+  form: Form<D, E>,
+  path: FieldPath,
+  opts?: { readonly showUntouched?: boolean },
+): ReadonlyArray<FieldIssue> => {
+  const visible =
+    opts?.showUntouched === true ||
+    form.submitted ||
+    Arr.some(form.touched, (t) => isUnder(t, path));
+  return visible
+    ? Arr.filter([...form.clientIssues, ...form.serverIssues], (i) => isUnder(i.path, path))
+    : [];
+};
 
 export const Form = {
   init: <D, E = unknown>(draft: D, baseRevision?: number): Form<D, E> => ({
@@ -307,19 +297,7 @@ export const Form = {
     baseRevision: revision === undefined ? form.baseRevision : Option.some(revision),
   }),
   /** Issues to show at `path`: exact path or below it (F4). Untouched fields stay quiet (F2). */
-  issuesAt: <D, E>(
-    form: Form<D, E>,
-    path: FieldPath,
-    opts?: { readonly showUntouched?: boolean },
-  ): ReadonlyArray<FieldIssue> => {
-    const visible =
-      opts?.showUntouched === true ||
-      form.submitted ||
-      Arr.some(form.touched, (t) => isUnder(t, path));
-    return visible
-      ? Arr.filter([...form.clientIssues, ...form.serverIssues], (i) => isUnder(i.path, path))
-      : [];
-  },
+  issuesAt,
   /** First issue path in `fieldOrder` to focus after a failed submit (F3). */
   firstErrorPath: <D, E>(
     form: Form<D, E>,
@@ -333,6 +311,30 @@ export const Form = {
     );
   },
 };
+
+/** Joins a server issue's path with "." and keeps its code and params. */
+const fromServerIssue = (issue: ServerIssue): FieldIssue =>
+  issue.params === undefined
+    ? { path: Arr.join(Arr.map(issue.path, String), "."), code: issue.code }
+    : { path: Arr.join(Arr.map(issue.path, String), "."), code: issue.code, params: issue.params };
+
+const isFieldIssue = (issue: ServerIssue | FieldIssue): issue is FieldIssue =>
+  Predicate.isString(issue.path);
+
+/** `path` equals `prefix` or lies below it ("lines.2.vat" is under "lines.2"). */
+const isUnder: {
+  (prefix: FieldPath): (path: FieldPath) => boolean;
+  (path: FieldPath, prefix: FieldPath): boolean;
+} = Fn.dual(
+  2,
+  (path: FieldPath, prefix: FieldPath): boolean =>
+    path === prefix || Fn.pipe(path, Str.startsWith(`${prefix}.`)),
+);
+
+const withoutKey = <E>(submit: SubmitState<E>): SubmitState<E> =>
+  submit._tag === "Idle" ? submit : { ...submit, requestKey: Option.none() };
+
+const dedupe = (paths: ReadonlyArray<FieldPath>): ReadonlyArray<FieldPath> => [...new Set(paths)];
 
 /**
  * Maps server issues onto the fields a screen shows (F4): exact path, else the longest shown

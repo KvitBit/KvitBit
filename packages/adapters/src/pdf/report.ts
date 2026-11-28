@@ -7,7 +7,7 @@ import { escapeHtml as e, formatDateTime, formatMoney } from "./format";
 import { LABELS } from "./labels";
 import type { ReportCell, ReportRenderModel } from "./model";
 import { MODERN_CSS } from "./modern";
-import { brandingView } from "./prepare";
+import { type BrandingView, brandingView } from "./prepare";
 import { page } from "./shell";
 
 const REPORT_CSS = `
@@ -25,30 +25,47 @@ const cell = (c: ReportCell, align: "left" | "right", lang: Locale): string => {
   return `<td${cls}>${e(formatMoney(c.money.amount, c.money.currency, lang))}</td>`;
 };
 
-export const renderReportHtml: {
-  (lang: Locale): (model: ReportRenderModel) => string;
-  (model: ReportRenderModel, lang: Locale): string;
-} = Fn.dual(2, (model: ReportRenderModel, lang: Locale): string => {
+const reportHeader = (model: ReportRenderModel, brand: BrandingView, lang: Locale): string => {
   const t = LABELS[lang];
-  const brand = brandingView(model.branding, model.workspace.name);
+  const { companyId, vatId, name } = model.workspace;
   const ids = Arr.join(
     Arr.filter(
       [
-        model.workspace.companyId !== null && model.workspace.companyId !== ""
-          ? `${t.companyId} ${model.workspace.companyId}`
-          : null,
-        model.workspace.vatId !== null && model.workspace.vatId !== ""
-          ? `${t.vatId} ${model.workspace.vatId}`
-          : null,
+        companyId !== null && companyId !== "" ? `${t.companyId} ${companyId}` : null,
+        vatId !== null && vatId !== "" ? `${t.vatId} ${vatId}` : null,
       ],
       (x) => x !== null,
     ),
     " · ",
   );
-  const columns = model.table.columns;
-  const rows = Arr.join(
+  return `<header class="mo-top">
+  <div>
+    <div class="eyebrow">${e(model.periodLabel)}</div>
+    <div class="big-num" style="font-size:21px;">${e(model.title)}</div>
+  </div>
+  <div class="issuer-top">
+    <div><div class="name">${e(name)}</div>${ids !== "" ? `<div class="mono ids">${e(ids)}</div>` : ""}</div>
+    ${brand.logo ?? `<span class="logo-pill">${e(brand.initials)}</span>`}
+  </div>
+</header>`;
+};
+
+const reportKpis = (kpis: ReportRenderModel["kpis"], lang: Locale): string => {
+  if (kpis.length === 0) return "";
+  return `<div class="rep-kpis keep">${Arr.join(
     Arr.map(
-      model.table.rows,
+      kpis,
+      (k) =>
+        `<div class="rk"><div class="k-lbl">${e(k.label)}</div><div class="rk-v${k.emphasis === true ? " accent" : ""}">${e(formatMoney(k.value.amount, k.value.currency, lang))}</div></div>`,
+    ),
+    "",
+  )}</div>`;
+};
+
+const reportTable = ({ columns, rows }: ReportRenderModel["table"], lang: Locale): string => {
+  const body = Arr.join(
+    Arr.map(
+      rows,
       (row) =>
         `<tr${row.tone === "deduction" ? ' class="deduct"' : ""}>${Arr.join(
           Arr.map(row.cells, (c, i) => cell(c, columns[i]?.align ?? "left", lang)),
@@ -57,9 +74,23 @@ export const renderReportHtml: {
     ),
     "",
   );
+  return `<table class="mo-items">
+  <thead><tr>${Arr.join(
+    Arr.map(columns, (c) => `<th${c.align === "right" ? ' class="r"' : ""}>${e(c.label)}</th>`),
+    "",
+  )}</tr></thead>
+  <tbody>${body}</tbody>
+</table>`;
+};
+
+export const renderReportHtml: {
+  (lang: Locale): (model: ReportRenderModel) => string;
+  (model: ReportRenderModel, lang: Locale): string;
+} = Fn.dual(2, (model: ReportRenderModel, lang: Locale): string => {
+  const brand = brandingView(model.branding, model.workspace.name);
   const footer = Arr.join(
     Arr.filter(
-      [model.footerNote, `${t.generated} ${formatDateTime(model.generatedAt, lang)}`],
+      [model.footerNote, `${LABELS[lang].generated} ${formatDateTime(model.generatedAt, lang)}`],
       (x) => x !== null,
     ),
     " · ",
@@ -68,35 +99,9 @@ export const renderReportHtml: {
   const body = `<article class="sheet tnum" data-template="report">
 <div class="rail"></div>
 <div class="inner">
-<header class="mo-top">
-  <div>
-    <div class="eyebrow">${e(model.periodLabel)}</div>
-    <div class="big-num" style="font-size:21px;">${e(model.title)}</div>
-  </div>
-  <div class="issuer-top">
-    <div><div class="name">${e(model.workspace.name)}</div>${ids !== "" ? `<div class="mono ids">${e(ids)}</div>` : ""}</div>
-    ${brand.logo ?? `<span class="logo-pill">${e(brand.initials)}</span>`}
-  </div>
-</header>
-${
-  model.kpis.length === 0
-    ? ""
-    : `<div class="rep-kpis keep">${Arr.join(
-        Arr.map(
-          model.kpis,
-          (k) =>
-            `<div class="rk"><div class="k-lbl">${e(k.label)}</div><div class="rk-v${k.emphasis === true ? " accent" : ""}">${e(formatMoney(k.value.amount, k.value.currency, lang))}</div></div>`,
-        ),
-        "",
-      )}</div>`
-}
-<table class="mo-items">
-  <thead><tr>${Arr.join(
-    Arr.map(columns, (c) => `<th${c.align === "right" ? ' class="r"' : ""}>${e(c.label)}</th>`),
-    "",
-  )}</tr></thead>
-  <tbody>${rows}</tbody>
-</table>
+${reportHeader(model, brand, lang)}
+${reportKpis(model.kpis, lang)}
+${reportTable(model.table, lang)}
 ${
   model.total === null
     ? ""

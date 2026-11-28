@@ -35,12 +35,23 @@ export interface ViewingConditions {
   readonly z: number;
 }
 
+const adaptedWhiteResponse = (white: Vec3, fl: number, rgbD: Vec3, nbb: number) => {
+  const adapt = (v: number) => {
+    const p = ((fl * v) / 100) ** 0.42;
+    return (400 * p) / (p + 27.13);
+  };
+  const rA = adapt(rgbD[0] * white[0]);
+  const gA = adapt(rgbD[1] * white[1]);
+  const bA = adapt(rgbD[2] * white[2]);
+  return (2 * rA + gA + 0.05 * bA) * nbb;
+};
+
 const makeViewingConditions = (
-  whitePoint: Vec3 = WHITE_POINT_D65,
-  adaptingLuminance = ((200 / Math.PI) * yFromLstar(50)) / 100,
-  backgroundLstar = 50,
-  surround = 2,
-  discountingIlluminant = false,
+  whitePoint: Vec3,
+  adaptingLuminance: number,
+  backgroundLstar: number,
+  surround: number,
+  discountingIlluminant: boolean,
 ): ViewingConditions => {
   const [x, y, zw] = whitePoint;
   const rW = x * 0.401288 + y * 0.650173 + zw * -0.051461;
@@ -61,18 +72,17 @@ const makeViewingConditions = (
   const n = yFromLstar(backgroundLstar) / whitePoint[1];
   const z = 1.48 + Math.sqrt(n);
   const nbb = 0.725 / n ** 0.2;
-  const adapt = (v: number) => {
-    const p = ((fl * v) / 100) ** 0.42;
-    return (400 * p) / (p + 27.13);
-  };
-  const rA = adapt(rgbD[0] * rW);
-  const gA = adapt(rgbD[1] * gW);
-  const bA = adapt(rgbD[2] * bW);
-  const aw = (2 * rA + gA + 0.05 * bA) * nbb;
+  const aw = adaptedWhiteResponse([rW, gW, bW], fl, rgbD, nbb);
   return { n, aw, nbb, ncb: nbb, c, nc: f, rgbD, fl, fLRoot: fl ** 0.25, z };
 };
 
-const DEFAULT_VIEWING_CONDITIONS: ViewingConditions = makeViewingConditions();
+const DEFAULT_VIEWING_CONDITIONS = makeViewingConditions(
+  WHITE_POINT_D65,
+  ((200 / Math.PI) * yFromLstar(50)) / 100,
+  50,
+  2,
+  false,
+);
 
 export interface Cam16 {
   readonly hue: number;
@@ -110,12 +120,11 @@ const cam16FromXyz = (xyz: Vec3, vc: ViewingConditions = DEFAULT_VIEWING_CONDITI
 
 export const cam16FromRgb = (rgb: Rgb): Cam16 => cam16FromXyz(xyzFromRgb(rgb));
 
-/** CAM16 (J, C, h) to XYZ under `vc`. */
-const xyzFromCam16 = (
+const adaptedCam16Responses = (
   j: number,
   chroma: number,
   hue: number,
-  vc: ViewingConditions = DEFAULT_VIEWING_CONDITIONS,
+  vc: ViewingConditions,
 ): Vec3 => {
   const alpha = chroma === 0 || j === 0 ? 0 : chroma / Math.sqrt(j / 100);
   const t = (alpha / (1.64 - 0.29 ** vc.n) ** 0.73) ** (1 / 0.9);
@@ -129,16 +138,24 @@ const xyzFromCam16 = (
   const gamma = (23 * (p2 + 0.305) * t) / (23 * p1 + 11 * t * hCos + 108 * t * hSin);
   const a = gamma * hCos;
   const b = gamma * hSin;
-  const rA = (460 * p2 + 451 * a + 288 * b) / 1403;
-  const gA = (460 * p2 - 891 * a - 261 * b) / 1403;
-  const bA = (460 * p2 - 220 * a - 6300 * b) / 1403;
+  return [
+    (460 * p2 + 451 * a + 288 * b) / 1403,
+    (460 * p2 - 891 * a - 261 * b) / 1403,
+    (460 * p2 - 220 * a - 6300 * b) / 1403,
+  ];
+};
+
+/** CAM16 (J, C, h) to XYZ under the default viewing conditions. */
+const xyzFromCam16 = (j: number, chroma: number, hue: number): Vec3 => {
+  const [rA, gA, bA] = adaptedCam16Responses(j, chroma, hue, DEFAULT_VIEWING_CONDITIONS);
+  const { fl, rgbD } = DEFAULT_VIEWING_CONDITIONS;
   const unadapt = (v: number) => {
     const base = Math.max(0, (27.13 * Math.abs(v)) / (400 - Math.abs(v)));
-    return signum(v) * (100 / vc.fl) * base ** (1 / 0.42);
+    return signum(v) * (100 / fl) * base ** (1 / 0.42);
   };
-  const rF = unadapt(rA) / vc.rgbD[0];
-  const gF = unadapt(gA) / vc.rgbD[1];
-  const bF = unadapt(bA) / vc.rgbD[2];
+  const rF = unadapt(rA) / rgbD[0];
+  const gF = unadapt(gA) / rgbD[1];
+  const bF = unadapt(bA) / rgbD[2];
   return [
     1.86206786 * rF - 1.01125463 * gF + 0.14918677 * bF,
     0.38752654 * rF + 0.62144744 * gF - 0.00897398 * bF,
@@ -177,18 +194,9 @@ const solveJ = (chroma: number, hue: number, tone: number, targetY: number): Vec
 const linrgbInGamut = (lin: Vec3): boolean =>
   Arr.every(lin, (c) => c >= -GAMUT_EPSILON && c <= 100 + GAMUT_EPSILON);
 
-/** The sRGB colour with `hue` and `tone` and the largest in-gamut chroma at or below `chroma`. */
-const solveToRgb = (hue: number, chroma: number, rawTone: number): Rgb => {
-  // Non-finite input never reaches the solver: NaN tone is black, NaN hue is 0, NaN chroma grey.
-  const tone = Number.isFinite(rawTone) ? clamp(0, 100, rawTone) : 0;
-  if (!(chroma >= 1e-4) || tone < 1e-4 || tone > 99.9999) return rgbFromLstar(tone);
-  const h = Number.isFinite(hue) ? sanitizeDegrees(hue) : 0;
-  const targetY = yFromLstar(tone);
-  const linAt = (c: number): Vec3 => matrixMultiply(solveJ(c, h, tone, targetY), XYZ_TO_SRGB);
-  const requested = linAt(Number.isFinite(chroma) ? Math.min(chroma, 200) : 0);
-  if (linrgbInGamut(requested)) return rgbFromLinrgb(requested);
+const searchInGamutChroma = (maxChroma: number, linAt: (chroma: number) => Vec3) => {
   let lo = 0;
-  let hi = Math.min(chroma, 200);
+  let hi = maxChroma;
   let best: Vec3 | undefined;
   for (let i = 0; i < 18; i++) {
     const mid = (lo + hi) / 2;
@@ -198,15 +206,17 @@ const solveToRgb = (hue: number, chroma: number, rawTone: number): Rgb => {
       best = lin;
     } else hi = mid;
   }
-  if (best !== undefined) return rgbFromLinrgb(best);
+  return best;
+};
+
+const clipTowardGrey = (requested: Vec3, targetY: number): Vec3 => {
   // Near black and white even CAM16 chroma 0 can sit outside sRGB (CAM16's neutral axis is not
   // sRGB grey). Clip toward the grey of the same luminance instead, as mcu's bisectToLimit does:
   // linear mixing keeps Y, so the tone stays exact while the hue stays close.
-  const grey: Vec3 = [targetY, targetY, targetY];
   const mix = (t: number): Vec3 => [
-    grey[0] + t * (requested[0] - grey[0]),
-    grey[1] + t * (requested[1] - grey[1]),
-    grey[2] + t * (requested[2] - grey[2]),
+    targetY + t * (requested[0] - targetY),
+    targetY + t * (requested[1] - targetY),
+    targetY + t * (requested[2] - targetY),
   ];
   let tLo = 0;
   let tHi = 1;
@@ -215,7 +225,21 @@ const solveToRgb = (hue: number, chroma: number, rawTone: number): Rgb => {
     if (linrgbInGamut(mix(mid))) tLo = mid;
     else tHi = mid;
   }
-  return rgbFromLinrgb(mix(tLo));
+  return mix(tLo);
+};
+
+/** The sRGB colour with `hue` and `tone` and the largest in-gamut chroma at or below `chroma`. */
+const solveToRgb = (hue: number, chroma: number, rawTone: number): Rgb => {
+  // Non-finite input never reaches the solver: NaN tone is black, NaN hue is 0, NaN chroma grey.
+  const tone = Number.isFinite(rawTone) ? clamp(0, 100, rawTone) : 0;
+  if (!(chroma >= 1e-4) || tone < 1e-4 || tone > 99.9999) return rgbFromLstar(tone);
+  const h = Number.isFinite(hue) ? sanitizeDegrees(hue) : 0;
+  const targetY = yFromLstar(tone);
+  const linAt = (c: number): Vec3 => matrixMultiply(solveJ(c, h, tone, targetY), XYZ_TO_SRGB);
+  const maxChroma = Math.min(chroma, 200);
+  const requested = linAt(Number.isFinite(chroma) ? maxChroma : 0);
+  if (linrgbInGamut(requested)) return rgbFromLinrgb(requested);
+  return rgbFromLinrgb(searchInGamutChroma(maxChroma, linAt) ?? clipTowardGrey(requested, targetY));
 };
 
 /** A colour in HCT. Immutable; construct with `Hct.fromRgb` or `Hct.from`. */

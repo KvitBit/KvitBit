@@ -56,123 +56,23 @@ table.mo-vat td { text-align: right; padding: 3px 4px; white-space: nowrap; bord
 .doc-footer { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid #ECECEF; font-size: 8.5px; color: #71717A; break-inside: avoid; }
 `;
 
-export const renderModern: {
-  (p: Prepared): (model: DocumentRenderModel) => string;
-  (model: DocumentRenderModel, p: Prepared): string;
-} = Fn.dual(2, (model: DocumentRenderModel, p: Prepared): string => {
-  const { t } = p;
-  const issuer = model.issuer;
-  const customer = model.customer;
-  const sep = " ";
-  const idsCompact = Arr.join(
+const partyIds = (party: DocumentRenderModel["customer"], t: Prepared["t"]) =>
+  Arr.join(
     Arr.filter(
       [
-        issuer.companyId !== null && issuer.companyId !== ""
-          ? `${t.companyId}${sep}${issuer.companyId}`
+        party.companyId !== null && party.companyId !== ""
+          ? `${t.companyId} ${party.companyId}`
           : null,
-        issuer.vatId !== null && issuer.vatId !== "" ? `${t.vatId}${sep}${issuer.vatId}` : null,
-      ],
-      (x) => x !== null,
-    ),
-    " · ",
-  );
-  const customerIds = Arr.join(
-    Arr.filter(
-      [
-        customer.companyId !== null && customer.companyId !== ""
-          ? `${t.companyId}${sep}${customer.companyId}`
-          : null,
-        customer.vatId !== null && customer.vatId !== ""
-          ? `${t.vatId}${sep}${customer.vatId}`
-          : null,
+        party.vatId !== null && party.vatId !== "" ? `${t.vatId} ${party.vatId}` : null,
       ],
       (x) => x !== null,
     ),
     " · ",
   );
 
-  const issuedLabel = p.meta.taxPoint === null ? t.issuedOn : t.issuedTaxPoint;
-  const issuedValue =
-    p.meta.taxPoint === null || p.meta.taxPoint === p.meta.issuedOn
-      ? p.meta.issuedOn
-      : `${p.meta.issuedOn} / ${p.meta.taxPoint}`;
-  const dueValue = model.kind === "payment_tax_document" ? t.paid : (p.meta.dueOn ?? "–");
-
-  const lineRows = Arr.join(
-    Arr.map(
-      p.lines,
-      (l) =>
-        `<tr${l.deduction ? ' class="deduct"' : ""}><td>${e(l.description)}</td><td class="r">${e(l.quantity)}</td><td class="r">${e(l.unitPrice)}</td>${p.showVat ? `<td class="r">${e(l.vat)}</td>` : ""}<td class="r${l.negative ? " neg" : ""}"><strong>${e(l.total)}</strong></td></tr>`,
-    ),
-    "",
-  );
-
-  const sums: Array<string> = [];
-  if (p.final) {
-    for (const s of p.subtotals) {
-      sums.push(
-        `<div class="sum-row${s.tone === "deduction" ? " deduct" : ""}"><span>${e(s.label)}</span><span>${e(s.value)}</span></div>`,
-      );
-    }
-  } else if (p.showVat) {
-    const net = p.subtotals[0];
-    if (net !== undefined) {
-      sums.push(
-        `<div class="sum-row"><span>${e(t.netSubtotal)}</span><span>${e(net.value)}</span></div>`,
-      );
-    }
-    const vatTotal = p.subtotals[1];
-    const vatRows =
-      p.vatPerRate.length > 0 || vatTotal === undefined
-        ? p.vatPerRate
-        : [{ label: t.vatTotal, value: vatTotal.value }];
-    for (const v of vatRows) {
-      sums.push(`<div class="sum-row"><span>${e(v.label)}</span><span>${e(v.value)}</span></div>`);
-    }
-    for (const s of p.subtotals.slice(2)) {
-      sums.push(`<div class="sum-row"><span>${e(s.label)}</span><span>${e(s.value)}</span></div>`);
-    }
-  } else {
-    for (const s of p.subtotals) {
-      sums.push(`<div class="sum-row"><span>${e(s.label)}</span><span>${e(s.value)}</span></div>`);
-    }
-  }
-
-  // §29(1): base and VAT per rate. The mockup's sum lines cover a single rate; a Final Invoice
-  // or several rates get the per-rate recap.
-  const recap =
-    p.showRecap && (p.final || p.recap.length > 1)
-      ? `<table class="mo-vat" data-section="vat-recap"><thead><tr><th>${e(t.vatRate)}</th><th>${e(t.vatBase)}</th><th>${e(t.vat)}</th><th>${e(t.vatGross)}</th></tr></thead><tbody>${Arr.join(
-          Arr.map(
-            p.recap,
-            (r) =>
-              `<tr><td>${e(r.label)}</td><td>${e(r.base)}</td><td>${e(r.vat)}</td><td>${e(r.gross)}</td></tr>`,
-          ),
-          "",
-        )}</tbody></table>`
-      : "";
-
-  const statText = Arr.join(
-    Arr.map(p.notes, (n) => `<span data-note="${e(n.code)}">${e(n.text)}</span>`),
-    " ",
-  );
-  const accountLines = Arr.filter([p.meta.accountNumber, p.meta.ibanBic], (x) => x !== null);
-  // The payment method always prints (core-ports 1, PaymentMethod), with or without QR or account.
-  const payTitle =
-    p.qrSvg === null ? p.meta.paymentMethod : `${p.qrCaption} · ${p.meta.paymentMethod}`;
-  const payCard = `<div class="pay-card"${p.qrSvg === null ? "" : ' data-section="qr"'}>${p.qrSvg === null ? "" : `<div class="qr">${p.qrSvg}</div>`}<div><div class="title" data-section="payment-method">${e(payTitle)}</div>${Arr.join(
-    Arr.map(
-      accountLines,
-      (a, i) => `<div class="mono"${i > 0 ? ' style="font-size:8px;"' : ""}>${e(a)}</div>`,
-    ),
-    "",
-  )}</div></div>`;
-
-  const body = `${watermark(p.draft, t.watermark)}
-<article class="sheet tnum" data-template="modern_minimal" data-kind="${e(model.kind)}">
-<div class="rail"></div>
-<div class="inner">
-<header class="mo-top">
+const renderHeader = (issuer: DocumentRenderModel["issuer"], p: Prepared) => {
+  const idsCompact = partyIds(issuer, p.t);
+  return `<header class="mo-top">
   <div>
     <div class="eyebrow" data-section="title">${e(p.title)}</div>
     <div class="big-num">${e(p.number)}</div>
@@ -181,15 +81,30 @@ export const renderModern: {
     <div><div class="name">${e(issuer.name)}</div>${idsCompact !== "" ? `<div class="mono ids">${e(idsCompact)}</div>` : ""}</div>
     ${p.logo ?? `<span class="logo-pill">${e(p.initials)}</span>`}
   </div>
-</header>
-<section class="hero-strip keep">
+</header>`;
+};
+
+const renderHighlights = (kind: DocumentRenderModel["kind"], p: Prepared) => {
+  const { t } = p;
+  const issuedLabel = p.meta.taxPoint === null ? t.issuedOn : t.issuedTaxPoint;
+  const issuedValue =
+    p.meta.taxPoint === null || p.meta.taxPoint === p.meta.issuedOn
+      ? p.meta.issuedOn
+      : `${p.meta.issuedOn} / ${p.meta.taxPoint}`;
+  const dueValue = kind === "payment_tax_document" ? t.paid : (p.meta.dueOn ?? "–");
+  return `<section class="hero-strip keep">
   <div><div class="k-lbl">${e(p.grandLabel)}</div><div class="hd" style="font-size:16px;color:var(--p-accent);white-space:nowrap;">${e(p.grand)}</div></div>
   <div><div class="k-lbl">${e(t.due)}</div><div class="mono hero-val">${e(dueValue)}</div></div>
   <div><div class="k-lbl">${e(t.variableSymbol)}</div><div class="mono hero-val">${e(p.meta.variableSymbol ?? "–")}</div></div>
   <div><div class="k-lbl">${e(issuedLabel)}</div><div class="mono" style="font-size:10.5px;">${e(issuedValue)}</div></div>
-</section>
-${p.referenceText === null ? "" : `<div class="ref-pill" data-section="reference">${e(p.referenceText)}</div>`}
-<section class="mo-parties keep">
+</section>`;
+};
+
+const renderParties = (model: DocumentRenderModel, p: Prepared) => {
+  const { issuer, customer } = model;
+  const { t } = p;
+  const customerIds = partyIds(customer, t);
+  return `<section class="mo-parties keep">
   <div>
     <div class="k-lbl">${e(t.from)}</div>
     <div class="p-name">${e(issuer.name)}</div>
@@ -202,26 +117,133 @@ ${p.referenceText === null ? "" : `<div class="ref-pill" data-section="reference
     <div class="p-addr">${e(Arr.join(customer.addressLines, ", "))}</div>
     ${customerIds !== "" ? `<div class="mono p-small">${e(customerIds)}</div>` : ""}
   </div>
-</section>
-<table class="mo-items">
+</section>`;
+};
+
+const renderItems = (p: Prepared) => {
+  const { t } = p;
+  const lineRows = Arr.join(
+    Arr.map(
+      p.lines,
+      (l) =>
+        `<tr${l.deduction ? ' class="deduct"' : ""}><td>${e(l.description)}</td><td class="r">${e(l.quantity)}</td><td class="r">${e(l.unitPrice)}</td>${p.showVat ? `<td class="r">${e(l.vat)}</td>` : ""}<td class="r${l.negative ? " neg" : ""}"><strong>${e(l.total)}</strong></td></tr>`,
+    ),
+    "",
+  );
+  return `<table class="mo-items">
   <thead><tr><th>${e(t.descriptionShort)}</th><th class="r">${e(t.quantityShort)}</th><th class="r">${e(t.unitPrice)}</th>${p.showVat ? `<th class="r">${e(t.vat)}</th>` : ""}<th class="r">${e(t.total)}</th></tr></thead>
   <tbody>${lineRows}</tbody>
-</table>
-<section class="mo-bottom">
+</table>`;
+};
+
+const renderVatRecap = (p: Prepared) => {
+  const { t } = p;
+  // §29(1): base and VAT per rate. The mockup's sum lines cover a single rate; a Final Invoice
+  // or several rates get the per-rate recap.
+  return p.showRecap && (p.final || p.recap.length > 1)
+    ? `<table class="mo-vat" data-section="vat-recap"><thead><tr><th>${e(t.vatRate)}</th><th>${e(t.vatBase)}</th><th>${e(t.vat)}</th><th>${e(t.vatGross)}</th></tr></thead><tbody>${Arr.join(
+        Arr.map(
+          p.recap,
+          (r) =>
+            `<tr><td>${e(r.label)}</td><td>${e(r.base)}</td><td>${e(r.vat)}</td><td>${e(r.gross)}</td></tr>`,
+        ),
+        "",
+      )}</tbody></table>`
+    : "";
+};
+
+const renderPayment = (p: Prepared) => {
+  const accountLines = Arr.filter([p.meta.accountNumber, p.meta.ibanBic], (x) => x !== null);
+  // The payment method always prints (core-ports 1, PaymentMethod), with or without QR or account.
+  const payTitle =
+    p.qrSvg === null ? p.meta.paymentMethod : `${p.qrCaption} · ${p.meta.paymentMethod}`;
+  return `<div class="pay-card"${p.qrSvg === null ? "" : ' data-section="qr"'}>${p.qrSvg === null ? "" : `<div class="qr">${p.qrSvg}</div>`}<div><div class="title" data-section="payment-method">${e(payTitle)}</div>${Arr.join(
+    Arr.map(
+      accountLines,
+      (a, i) => `<div class="mono"${i > 0 ? ' style="font-size:8px;"' : ""}>${e(a)}</div>`,
+    ),
+    "",
+  )}</div></div>`;
+};
+
+const sumRow = (label: string, value: string) =>
+  `<div class="sum-row"><span>${e(label)}</span><span>${e(value)}</span></div>`;
+
+const renderVatSubtotals = (p: Prepared) => {
+  const { t } = p;
+  const [net, vatTotal, ...remaining] = p.subtotals;
+  const vatRows =
+    p.vatPerRate.length > 0 || vatTotal === undefined
+      ? p.vatPerRate
+      : [{ label: t.vatTotal, value: vatTotal.value }];
+  return (
+    (net === undefined ? "" : sumRow(t.netSubtotal, net.value)) +
+    Arr.join(
+      Arr.map(vatRows, (vat) => sumRow(vat.label, vat.value)),
+      "",
+    ) +
+    Arr.join(
+      Arr.map(remaining, (subtotal) => sumRow(subtotal.label, subtotal.value)),
+      "",
+    )
+  );
+};
+
+const renderSubtotals = (p: Prepared) => {
+  if (p.final) {
+    return Arr.join(
+      Arr.map(
+        p.subtotals,
+        (subtotal) =>
+          `<div class="sum-row${subtotal.tone === "deduction" ? " deduct" : ""}"><span>${e(subtotal.label)}</span><span>${e(subtotal.value)}</span></div>`,
+      ),
+      "",
+    );
+  }
+  if (p.showVat) return renderVatSubtotals(p);
+  return Arr.join(
+    Arr.map(p.subtotals, (subtotal) => sumRow(subtotal.label, subtotal.value)),
+    "",
+  );
+};
+
+const renderSummary = (model: DocumentRenderModel, p: Prepared) => {
+  const statText = Arr.join(
+    Arr.map(p.notes, (n) => `<span data-note="${e(n.code)}">${e(n.text)}</span>`),
+    " ",
+  );
+  return `<section class="mo-bottom">
   <div>
-    ${payCard}
-    ${recap}
+    ${renderPayment(p)}
+    ${renderVatRecap(p)}
     ${statText === "" ? "" : `<div class="stat" data-section="statutory">${statText}</div>`}
     ${p.fxNote === null ? "" : `<div class="stat" data-section="fx">${e(p.fxNote)}</div>`}
     ${model.note !== null && model.note !== "" ? `<div class="doc-note">${e(model.note)}</div>` : ""}
     ${p.stamp ?? ""}
   </div>
   <div class="sum-lines">
-    ${Arr.join(sums, "")}
+    ${renderSubtotals(p)}
     <div class="sum-grand"><span class="lbl">${e(p.grandLabelShort)}</span><span class="hd val" data-section="grand-total">${e(p.grand)}</span></div>
     ${p.czkEquivalent === null ? "" : `<div class="mono czk-eq" data-section="czk-equivalent">${e(p.czkEquivalent)}</div>`}
   </div>
-</section>
+</section>`;
+};
+
+export const renderModern: {
+  (p: Prepared): (model: DocumentRenderModel) => string;
+  (model: DocumentRenderModel, p: Prepared): string;
+} = Fn.dual(2, (model: DocumentRenderModel, p: Prepared): string => {
+  const { t } = p;
+  const body = `${watermark(p.draft, t.watermark)}
+<article class="sheet tnum" data-template="modern_minimal" data-kind="${e(model.kind)}">
+<div class="rail"></div>
+<div class="inner">
+${renderHeader(model.issuer, p)}
+${renderHighlights(model.kind, p)}
+${p.referenceText === null ? "" : `<div class="ref-pill" data-section="reference">${e(p.referenceText)}</div>`}
+${renderParties(model, p)}
+${renderItems(p)}
+${renderSummary(model, p)}
 <footer class="doc-footer">
   <span>${e(p.footer)}</span>
   <span class="brand-lockup" data-section="brand">${p.brandMark}</span>

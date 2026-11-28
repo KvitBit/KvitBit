@@ -87,12 +87,16 @@ import {
   normalizeContact,
   normalizeExpenseSummary,
   normalizeExpenseView,
+  normalizeOptionalText,
   normalizePayment,
   PAYMENT_METHODS,
   PaymentRecord,
   parseUserDecimal,
+  partialDeductibilityPercent,
   settlementTone,
+  textOrEmpty,
   todayIso,
+  trimToNull,
   uploadAttachment,
   VAT_TREATMENTS,
   vatRatePercent,
@@ -566,47 +570,40 @@ const createCaptureExpenseCommand = (
     ),
   );
 
+const expenseSupplierPayload = (ed: ExpenseEditorDraft) => {
+  if (ed.supplierContactId !== null) return { contact: ed.supplierContactId };
+  const name = trimToNull(ed.supplierName);
+  if (name === null) return null;
+  return {
+    manual: {
+      name,
+      ico: normalizeOptionalText(Format.normalizeIco)(ed.supplierIco),
+      dic: normalizeOptionalText(Format.normalizeVatId)(ed.supplierDic),
+    },
+  };
+};
+
+const expenseVatPayload = (ed: ExpenseEditorDraft) =>
+  ed.vatLines.length === 0
+    ? null
+    : Arr.map(ed.vatLines, (row) => {
+        const amounts = {
+          treatment: row.treatment,
+          base: formatDecimalFixed(parseUserDecimal(row.base) ?? 0, 2),
+          vat: formatDecimalFixed(parseUserDecimal(row.vat) ?? 0, 2),
+        };
+        return row.selfAssessed === null ? amounts : { ...amounts, selfAssessed: row.selfAssessed };
+      });
+
+const expenseDeductibilityPayload = (ed: ExpenseEditorDraft) => {
+  if (ed.deductibilityMode === "partial") {
+    return { partial: partialDeductibilityPercent(ed.deductibilityPercent) };
+  }
+  return ed.deductibilityMode;
+};
+
 const buildExpensePayload = (ed: ExpenseEditorDraft) => {
-  const supplier =
-    ed.supplierContactId !== null
-      ? { contact: ed.supplierContactId }
-      : Str.trim(ed.supplierName) !== ""
-        ? {
-            manual: {
-              name: Str.trim(ed.supplierName),
-              ico: Str.trim(ed.supplierIco) === "" ? null : Format.normalizeIco(ed.supplierIco),
-              dic: Str.trim(ed.supplierDic) === "" ? null : Format.normalizeVatId(ed.supplierDic),
-            },
-          }
-        : null;
-
   const totalNum = parseUserDecimal(ed.total);
-  const vat =
-    ed.vatLines.length === 0
-      ? null
-      : Arr.map(ed.vatLines, (row) => {
-          const amounts = {
-            treatment: row.treatment,
-            base: formatDecimalFixed(parseUserDecimal(row.base) ?? 0, 2),
-            vat: formatDecimalFixed(parseUserDecimal(row.vat) ?? 0, 2),
-          };
-          return row.selfAssessed === null
-            ? amounts
-            : { ...amounts, selfAssessed: row.selfAssessed };
-        });
-
-  const deductibility =
-    ed.deductibilityMode === "full"
-      ? "full"
-      : ed.deductibilityMode === "none"
-        ? "none"
-        : {
-            partial: Math.max(
-              1,
-              Math.min(99, Math.trunc(parseUserDecimal(ed.deductibilityPercent) ?? 50)),
-            ),
-          };
-
   const tags = Arr.filter(
     Arr.map(Str.split(ed.tagsText, ","), (t) => Str.trim(t)),
     (t) => t !== "",
@@ -614,19 +611,18 @@ const buildExpensePayload = (ed: ExpenseEditorDraft) => {
 
   return {
     status: ed.status,
-    supplier,
-    supplierDocumentNumber:
-      Str.trim(ed.supplierDocumentNumber) === "" ? null : Str.trim(ed.supplierDocumentNumber),
-    issuedOn: Str.trim(ed.issuedOn) === "" ? null : Str.trim(ed.issuedOn),
-    taxableSupplyOn: Str.trim(ed.taxableSupplyOn) === "" ? null : Str.trim(ed.taxableSupplyOn),
-    dueOn: Str.trim(ed.dueOn) === "" ? null : Str.trim(ed.dueOn),
+    supplier: expenseSupplierPayload(ed),
+    supplierDocumentNumber: trimToNull(ed.supplierDocumentNumber),
+    issuedOn: trimToNull(ed.issuedOn),
+    taxableSupplyOn: trimToNull(ed.taxableSupplyOn),
+    dueOn: trimToNull(ed.dueOn),
     currency: ed.currency,
     total: totalNum === null ? null : formatDecimalFixed(totalNum, 2),
-    vat,
-    deductibility,
-    category: Str.trim(ed.category) === "" ? null : Str.trim(ed.category),
+    vat: expenseVatPayload(ed),
+    deductibility: expenseDeductibilityPayload(ed),
+    category: trimToNull(ed.category),
     tags,
-    note: Str.trim(ed.note) === "" ? null : Str.trim(ed.note),
+    note: trimToNull(ed.note),
   };
 };
 
@@ -801,32 +797,38 @@ const emptyEditor = (): ExpenseEditorDraft => {
   };
 };
 
+const expenseSupplierDraft = (supplier: ExpenseViewRecord["supplier"]) => ({
+  supplierContactId: supplier?.contactId ?? null,
+  supplierIco: textOrEmpty(supplier?.ico),
+  supplierName: textOrEmpty(supplier?.name),
+  supplierDic: textOrEmpty(supplier?.dic),
+});
+
+const expenseFxDraft = (fx: ExpenseViewRecord["fx"]) => ({
+  fxRate: textOrEmpty(fx?.rate),
+  fxQuantity: fx?.quantity ?? 1,
+  fxFixingDate: fx?.fixingDate ?? null,
+});
+
 const editorFromExpense = (e: ExpenseViewRecord): ExpenseEditorDraft => {
-  const dedMode =
-    e.deductibility === "full" ? "full" : e.deductibility === "none" ? "none" : "partial";
+  const deduction = e.deductibility;
+  const dedMode = deduction === "full" || deduction === "none" ? deduction : "partial";
   const dedPct =
-    e.deductibility === "full"
-      ? "100"
-      : e.deductibility === "none"
-        ? "0"
-        : String(e.deductibility.partial);
+    deduction === "full" ? "100" : deduction === "none" ? "0" : String(deduction.partial);
   return {
     id: e.id,
     revision: e.revision,
     status: e.status,
-    supplierContactId: e.supplier?.contactId ?? null,
-    supplierIco: e.supplier?.ico ?? "",
-    supplierName: e.supplier?.name ?? "",
-    supplierDic: e.supplier?.dic ?? "",
+    ...expenseSupplierDraft(e.supplier),
     aresBusy: false,
     aresSeq: 0,
     aresError: null,
-    supplierDocumentNumber: e.supplierDocumentNumber ?? "",
+    supplierDocumentNumber: textOrEmpty(e.supplierDocumentNumber),
     issuedOn: e.issuedOn ?? todayIso(),
     taxableSupplyOn: e.taxableSupplyOn ?? e.issuedOn ?? todayIso(),
-    dueOn: e.dueOn ?? "",
+    dueOn: textOrEmpty(e.dueOn),
     currency: e.currency ?? "CZK",
-    total: e.total ?? "",
+    total: textOrEmpty(e.total),
     vatLines:
       e.vat !== null && e.vat.length > 0
         ? Arr.map(e.vat, (v) => ({
@@ -838,14 +840,12 @@ const editorFromExpense = (e: ExpenseViewRecord): ExpenseEditorDraft => {
         : [],
     deductibilityMode: dedMode,
     deductibilityPercent: dedPct,
-    fxRate: e.fx?.rate ?? "",
-    fxQuantity: e.fx?.quantity ?? 1,
-    fxFixingDate: e.fx?.fixingDate ?? null,
+    ...expenseFxDraft(e.fx),
     fxBusy: false,
     fxSeq: 0,
-    category: e.category ?? "",
+    category: textOrEmpty(e.category),
     tagsText: Arr.join(e.tags, ", "),
-    note: e.note ?? "",
+    note: textOrEmpty(e.note),
     idempotencyKey: newIdempotencyKey("exp"),
     saving: false,
     error: null,
@@ -954,15 +954,10 @@ export const init: {
   };
 });
 
-export const update: {
-  (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
-  (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
-} = Fn.dual(3, (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> => {
-  const tr = translator(ctx.locale);
-  const route = model.route;
-  const wsId = ctx.workspace?.id;
+type UpdateHandlers = MessageHandlers<Message, PageReturn<Model, Message>>;
 
-  return Message.match(message, {
+const expenseListHandlers = (model: Model, wsId: string | undefined) =>
+  ({
     LoadedList: ({ seq, items }) => ({
       model: { ...model, list: Remote.succeed(model.list, seq, items) },
     }),
@@ -996,7 +991,16 @@ export const update: {
             : [loadListCommand(wsId, Remote.seqOf(nextList), model.filter === "incomplete")],
       };
     },
+  }) satisfies Partial<UpdateHandlers>;
 
+const expenseCaptureHandlers = (
+  model: Model,
+  ctx: PageContext,
+  tr: ReturnType<typeof translator>,
+  route: Route,
+  wsId: string | undefined,
+) =>
+  ({
     DraggedEnter: () => ({ model: { ...model, dragActive: true } }),
     DraggedLeave: () => ({ model: { ...model, dragActive: false } }),
 
@@ -1086,7 +1090,15 @@ export const update: {
       },
       outMessage: Intent_.toast(textOf(tr, failure.text), "error"),
     }),
+  }) satisfies Partial<UpdateHandlers>;
 
+const expenseDetailHandlers = (
+  model: Model,
+  ctx: PageContext,
+  route: Route,
+  wsId: string | undefined,
+) =>
+  ({
     LoadedDetail: ({ seq, expense }) => {
       const nextDetail = Remote.succeed(model.detail, seq, expense);
       const shouldEdit = route._tag === "Expense" && route.mode === "edit" && canWrite(ctx);
@@ -1121,7 +1133,88 @@ export const update: {
     FailedPayments: ({ seq, failure }) => ({
       model: { ...model, payments: Remote.fail(model.payments, seq, failure) },
     }),
+  }) satisfies Partial<UpdateHandlers>;
 
+const changeExpenseVatRow = (
+  row: typeof VatRowDraft.Type,
+  field: Extract<Message, { _tag: "ChangedVatRow" }>["field"],
+  value: string,
+): typeof VatRowDraft.Type => {
+  if (field === "treatment") {
+    const isSelfAssessed = value === "reverse_charge" || value === "exempt_intra_eu_goods";
+    const rate = vatRatePercent(value);
+    const baseNum = parseUserDecimal(row.base);
+    const computedVat =
+      rate === 0
+        ? "0.00"
+        : baseNum !== null
+          ? formatDecimalFixed((baseNum * rate) / 100, 2)
+          : row.vat;
+    return {
+      ...row,
+      treatment: value,
+      vat: computedVat,
+      selfAssessed: isSelfAssessed ? ("standard" as const) : null,
+    };
+  }
+  if (field === "selfAssessed") {
+    return {
+      ...row,
+      selfAssessed: value === "reduced" ? ("reduced" as const) : ("standard" as const),
+    };
+  }
+  if (field === "base") {
+    const rate = vatRatePercent(row.treatment);
+    const baseNum = parseUserDecimal(value);
+    const autoVat =
+      baseNum !== null && rate > 0
+        ? formatDecimalFixed((baseNum * rate) / 100, 2)
+        : rate === 0
+          ? "0.00"
+          : row.vat;
+    return { ...row, base: value, vat: autoVat };
+  }
+  return { ...row, vat: value };
+};
+
+const updateExpenseEditorFx = (
+  model: Model,
+  nextEd: ExpenseEditorDraft,
+  wsId: string | undefined,
+  field: Extract<Message, { _tag: "ChangedEditorField" }>["field"],
+  value: string,
+): PageReturn<Model, Message> => {
+  const needsFx =
+    wsId !== undefined &&
+    (field === "currency" || field === "taxableSupplyOn" || field === "issuedOn") &&
+    nextEd.currency !== "CZK";
+  if (needsFx) {
+    const nextFxSeq = nextEd.fxSeq + 1;
+    return {
+      model: { ...model, editor: { ...nextEd, fxBusy: true, fxSeq: nextFxSeq } },
+      commands: [
+        fetchFxCommand(
+          wsId,
+          nextEd.currency,
+          nextEd.taxableSupplyOn || nextEd.issuedOn || todayIso(),
+          nextFxSeq,
+        ),
+      ],
+    };
+  }
+  if (field === "currency" && value === "CZK") {
+    return {
+      model: {
+        ...model,
+        editor: { ...nextEd, fxRate: "", fxQuantity: 1, fxFixingDate: null, fxBusy: false },
+      },
+    };
+  }
+  return { model: { ...model, editor: nextEd } };
+};
+
+const expenseEditorFieldsHandlers = (model: Model, wsId: string | undefined) =>
+  ({
     ChangedEditorField: ({ field, value }) => {
       if (model.editor === null) return { model };
       const nextEd: ExpenseEditorDraft = {
@@ -1134,33 +1227,7 @@ export const update: {
         error: null,
         aresError: null,
       };
-      const needsFx =
-        wsId !== undefined &&
-        (field === "currency" || field === "taxableSupplyOn" || field === "issuedOn") &&
-        nextEd.currency !== "CZK";
-      if (needsFx) {
-        const nextFxSeq = nextEd.fxSeq + 1;
-        return {
-          model: { ...model, editor: { ...nextEd, fxBusy: true, fxSeq: nextFxSeq } },
-          commands: [
-            fetchFxCommand(
-              wsId,
-              nextEd.currency,
-              nextEd.taxableSupplyOn || nextEd.issuedOn || todayIso(),
-              nextFxSeq,
-            ),
-          ],
-        };
-      }
-      if (field === "currency" && value === "CZK") {
-        return {
-          model: {
-            ...model,
-            editor: { ...nextEd, fxRate: "", fxQuantity: 1, fxFixingDate: null, fxBusy: false },
-          },
-        };
-      }
-      return { model: { ...model, editor: nextEd } };
+      return updateExpenseEditorFx(model, nextEd, wsId, field, value);
     },
 
     ChangedExpenseStatus: ({ status }) => {
@@ -1213,47 +1280,20 @@ export const update: {
 
     ChangedVatRow: ({ index, field, value }) => {
       if (model.editor === null) return { model };
-      const vatLines = Arr.map(model.editor.vatLines, (row, i) => {
-        if (i !== index) return row;
-        if (field === "treatment") {
-          const isSelfAssessed = value === "reverse_charge" || value === "exempt_intra_eu_goods";
-          const rate = vatRatePercent(value);
-          const baseNum = parseUserDecimal(row.base);
-          const computedVat =
-            rate === 0
-              ? "0.00"
-              : baseNum !== null
-                ? formatDecimalFixed((baseNum * rate) / 100, 2)
-                : row.vat;
-          return {
-            ...row,
-            treatment: value,
-            vat: computedVat,
-            selfAssessed: isSelfAssessed ? ("standard" as const) : null,
-          };
-        }
-        if (field === "selfAssessed") {
-          return {
-            ...row,
-            selfAssessed: value === "reduced" ? ("reduced" as const) : ("standard" as const),
-          };
-        }
-        if (field === "base") {
-          const rate = vatRatePercent(row.treatment);
-          const baseNum = parseUserDecimal(value);
-          const autoVat =
-            baseNum !== null && rate > 0
-              ? formatDecimalFixed((baseNum * rate) / 100, 2)
-              : rate === 0
-                ? "0.00"
-                : row.vat;
-          return { ...row, base: value, vat: autoVat };
-        }
-        return { ...row, vat: value };
-      });
+      const vatLines = Arr.map(model.editor.vatLines, (row, i) =>
+        i === index ? changeExpenseVatRow(row, field, value) : row,
+      );
       return { model: { ...model, editor: { ...model.editor, vatLines, error: null } } };
     },
+  }) satisfies Partial<UpdateHandlers>;
 
+const expenseLookupHandlers = (
+  model: Model,
+  ctx: PageContext,
+  tr: ReturnType<typeof translator>,
+  wsId: string | undefined,
+) =>
+  ({
     ClickedAresLookup: () => {
       if (model.editor === null || wsId === undefined) return { model };
       const normalized = Format.normalizeIco(model.editor.supplierIco);
@@ -1325,7 +1365,16 @@ export const update: {
         model: { ...model, editor: { ...model.editor, fxBusy: false } },
       };
     },
+  }) satisfies Partial<UpdateHandlers>;
 
+const expenseSaveHandlers = (
+  model: Model,
+  ctx: PageContext,
+  tr: ReturnType<typeof translator>,
+  route: Route,
+  wsId: string | undefined,
+) =>
+  ({
     SubmittedEditor: () => {
       if (model.editor === null || model.editor.saving || wsId === undefined) return { model };
       if (model.editor.status === "complete") {
@@ -1387,7 +1436,15 @@ export const update: {
         model: { ...model, editor: { ...model.editor, saving: false, error: msg } },
       };
     },
+  }) satisfies Partial<UpdateHandlers>;
 
+const expenseAttachmentHandlers = (
+  model: Model,
+  ctx: PageContext,
+  tr: ReturnType<typeof translator>,
+  wsId: string | undefined,
+) =>
+  ({
     SelectedAttachment: ({ id }) => ({
       model: { ...model, selectedAttachmentId: id },
     }),
@@ -1470,7 +1527,15 @@ export const update: {
       model,
       outMessage: Intent_.toast(textOf(tr, failure.text), "error"),
     }),
+  }) satisfies Partial<UpdateHandlers>;
 
+const expenseDetachHandlers = (
+  model: Model,
+  ctx: PageContext,
+  tr: ReturnType<typeof translator>,
+  wsId: string | undefined,
+) =>
+  ({
     RequestedDetach: ({ id }) => ({ model: { ...model, confirmDetachId: id } }),
     CancelledDetach: () => ({ model: { ...model, confirmDetachId: null } }),
 
@@ -1514,7 +1579,15 @@ export const update: {
       model: { ...model, detaching: false, confirmDetachId: null },
       outMessage: Intent_.toast(textOf(tr, failure.text), "error"),
     }),
+  }) satisfies Partial<UpdateHandlers>;
 
+const expenseRemoveHandlers = (
+  model: Model,
+  tr: ReturnType<typeof translator>,
+  route: Route,
+  wsId: string | undefined,
+) =>
+  ({
     RequestedRemove: () => ({ model: { ...model, confirmRemove: true } }),
     CancelledRemove: () => ({ model: { ...model, confirmRemove: false } }),
 
@@ -1536,7 +1609,15 @@ export const update: {
       model: { ...model, removing: false, confirmRemove: false },
       outMessage: Intent_.toast(textOf(tr, failure.text), "error"),
     }),
+  }) satisfies Partial<UpdateHandlers>;
 
+const expenseRecordPaymentHandlers = (
+  model: Model,
+  ctx: PageContext,
+  tr: ReturnType<typeof translator>,
+  wsId: string | undefined,
+) =>
+  ({
     OpenedPaymentDialog: ({ presetFull }) => {
       const expense = Remote.dataOf(model.detail);
       if (expense === undefined) return { model };
@@ -1620,7 +1701,15 @@ export const update: {
         },
       };
     },
+  }) satisfies Partial<UpdateHandlers>;
 
+const expenseRemovePaymentHandlers = (
+  model: Model,
+  ctx: PageContext,
+  tr: ReturnType<typeof translator>,
+  wsId: string | undefined,
+) =>
+  ({
     RequestedRemovePayment: ({ id }) => ({
       model: { ...model, confirmRemovePaymentId: id, removePaymentReason: "" },
     }),
@@ -1667,7 +1756,29 @@ export const update: {
       model: { ...model, removingPayment: false, confirmRemovePaymentId: null },
       outMessage: Intent_.toast(textOf(tr, failure.text), "error"),
     }),
-  } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
+  }) satisfies Partial<UpdateHandlers>;
+
+export const update: {
+  (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
+  (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
+} = Fn.dual(3, (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> => {
+  const tr = translator(ctx.locale);
+  const route = model.route;
+  const wsId = ctx.workspace?.id;
+
+  return Message.match(message, {
+    ...expenseListHandlers(model, wsId),
+    ...expenseCaptureHandlers(model, ctx, tr, route, wsId),
+    ...expenseDetailHandlers(model, ctx, route, wsId),
+    ...expenseEditorFieldsHandlers(model, wsId),
+    ...expenseLookupHandlers(model, ctx, tr, wsId),
+    ...expenseSaveHandlers(model, ctx, tr, route, wsId),
+    ...expenseAttachmentHandlers(model, ctx, tr, wsId),
+    ...expenseDetachHandlers(model, ctx, tr, wsId),
+    ...expenseRemoveHandlers(model, tr, route, wsId),
+    ...expenseRecordPaymentHandlers(model, ctx, tr, wsId),
+    ...expenseRemovePaymentHandlers(model, ctx, tr, wsId),
+  } satisfies UpdateHandlers);
 });
 
 export const title: {
@@ -1684,6 +1795,98 @@ export const title: {
 });
 
 // --- Attachment Viewer Helper --------------------------------------------------------------------
+
+const viewSelectedAttachment = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  writable: boolean,
+  selected: ExpenseAttachmentRecord,
+  inlineUrl: string,
+  attachments: ReadonlyArray<ExpenseAttachmentRecord>,
+): Markup<Message> =>
+  h.div.class(ui.stack).children([
+    h.div
+      .attr("data-slot", "spread")
+      .class(ui.spread)
+      .children([
+        h.span.class(cn(ui.small, ui.mono)).children([selected.name]),
+        h.div.class(ui.row).children([
+          button(h, {
+            label: "−",
+            small: true,
+            ariaLabel: "Zoom out",
+            onClick: Message.ChangedZoom({ delta: -25 }),
+          }),
+          h.span.class(cn(ui.small, ui.num)).children([`${model.viewerZoom} %`]),
+          button(h, {
+            label: "+",
+            small: true,
+            ariaLabel: "Zoom in",
+            onClick: Message.ChangedZoom({ delta: 25 }),
+          }),
+          button(h, {
+            label: tr.t("common.action.download"),
+            small: true,
+            icon: icon(h, "download", 14),
+            onClick: Message.ClickedDownloadAttachment({ attachment: selected }),
+          }),
+          ...(writable
+            ? [
+                button(h, {
+                  label: tr.t("common.action.remove"),
+                  variant: "ghost",
+                  small: true,
+                  onClick: Message.RequestedDetach({ id: selected.id }),
+                }),
+              ]
+            : []),
+        ]),
+      ]),
+    h.div
+      .class(
+        "flex min-h-[320px] flex-col items-center justify-center gap-2.5 overflow-hidden rounded-control border border-outline-variant bg-surface-container-low p-4 [&_iframe]:min-h-[400px] [&_iframe]:w-full [&_iframe]:rounded-control [&_iframe]:border-0 [&_iframe]:bg-surface-container-lowest [&_img]:max-h-[440px] [&_img]:w-auto [&_img]:rounded-control [&_img]:object-contain [&_object]:min-h-[400px] [&_object]:w-full [&_object]:rounded-control [&_object]:border-0 [&_object]:bg-surface-container-lowest",
+      )
+      .children([
+        Str.startsWith("image/")(selected.contentType)
+          ? h.img
+              .attr("src", inlineUrl)
+              .attr("alt", selected.name)
+              .style({ transform: `scale(${model.viewerZoom / 100})` })
+          : h
+              .el("object")
+              .attr("data", inlineUrl)
+              .attr("type", selected.contentType)
+              .children([
+                h.p
+                  .class(ui.muted)
+                  .children([tLocal(ctx.locale, "previewFallback", { name: selected.name })]),
+              ]),
+      ]),
+    ...(attachments.length > 1
+      ? [
+          h.div
+            .class("flex flex-wrap gap-2")
+            .children(
+              Arr.map(attachments, (att) =>
+                withAttributes(h.button.class(), [
+                  (element) =>
+                    element.class(
+                      "inline-flex cursor-pointer items-center gap-1.5 rounded-control border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-[0.75rem] aria-[current=true]:border-primary aria-[current=true]:bg-primary-container aria-[current=true]:text-on-primary-container",
+                    ),
+                  (element) => element.attr("type", "button"),
+                  (node) => (att.id === selected.id ? node.attr("aria-current", "true") : node),
+                  (element) => element.on("click", Message.SelectedAttachment({ id: att.id })),
+                ]).children([
+                  h.span.class(ui.mono).children([att.name]),
+                  h.span.class(ui.muted).children([formatBytes(att.bytes)]),
+                ]),
+              ),
+            ),
+        ]
+      : []),
+  ]);
 
 const renderAttachmentViewer = (
   h: Html.H<Message>,
@@ -1729,91 +1932,7 @@ const renderAttachmentViewer = (
               "flex min-h-[320px] flex-col items-center justify-center gap-2.5 overflow-hidden rounded-control border border-outline-variant bg-surface-container-low p-4",
             )
             .children([h.p.class(ui.muted).children([tLocal(ctx.locale, "noAttachments")])])
-        : h.div.class(ui.stack).children([
-            h.div
-              .attr("data-slot", "spread")
-              .class(ui.spread)
-              .children([
-                h.span.class(cn(ui.small, ui.mono)).children([selected.name]),
-                h.div.class(ui.row).children([
-                  button(h, {
-                    label: "−",
-                    small: true,
-                    ariaLabel: "Zoom out",
-                    onClick: Message.ChangedZoom({ delta: -25 }),
-                  }),
-                  h.span.class(cn(ui.small, ui.num)).children([`${model.viewerZoom} %`]),
-                  button(h, {
-                    label: "+",
-                    small: true,
-                    ariaLabel: "Zoom in",
-                    onClick: Message.ChangedZoom({ delta: 25 }),
-                  }),
-                  button(h, {
-                    label: tr.t("common.action.download"),
-                    small: true,
-                    icon: icon(h, "download", 14),
-                    onClick: Message.ClickedDownloadAttachment({ attachment: selected }),
-                  }),
-                  ...(writable
-                    ? [
-                        button(h, {
-                          label: tr.t("common.action.remove"),
-                          variant: "ghost",
-                          small: true,
-                          onClick: Message.RequestedDetach({ id: selected.id }),
-                        }),
-                      ]
-                    : []),
-                ]),
-              ]),
-            h.div
-              .class(
-                "flex min-h-[320px] flex-col items-center justify-center gap-2.5 overflow-hidden rounded-control border border-outline-variant bg-surface-container-low p-4 [&_iframe]:min-h-[400px] [&_iframe]:w-full [&_iframe]:rounded-control [&_iframe]:border-0 [&_iframe]:bg-surface-container-lowest [&_img]:max-h-[440px] [&_img]:w-auto [&_img]:rounded-control [&_img]:object-contain [&_object]:min-h-[400px] [&_object]:w-full [&_object]:rounded-control [&_object]:border-0 [&_object]:bg-surface-container-lowest",
-              )
-              .children([
-                Str.startsWith("image/")(selected.contentType)
-                  ? h.img
-                      .attr("src", inlineUrl)
-                      .attr("alt", selected.name)
-                      .style({ transform: `scale(${model.viewerZoom / 100})` })
-                  : h
-                      .el("object")
-                      .attr("data", inlineUrl)
-                      .attr("type", selected.contentType)
-                      .children([
-                        h.p
-                          .class(ui.muted)
-                          .children([
-                            tLocal(ctx.locale, "previewFallback", { name: selected.name }),
-                          ]),
-                      ]),
-              ]),
-            ...(attachments.length > 1
-              ? [
-                  h.div
-                    .class("flex flex-wrap gap-2")
-                    .children(
-                      Arr.map(attachments, (att) =>
-                        withAttributes(h.button.class(), [
-                          (element) =>
-                            element.class(
-                              "inline-flex cursor-pointer items-center gap-1.5 rounded-control border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-[0.75rem] aria-[current=true]:border-primary aria-[current=true]:bg-primary-container aria-[current=true]:text-on-primary-container",
-                            ),
-                          (element) => element.attr("type", "button"),
-                          (node) =>
-                            att.id === selected.id ? node.attr("aria-current", "true") : node,
-                          (element) =>
-                            element.on("click", Message.SelectedAttachment({ id: att.id })),
-                        ]).children([
-                          h.span.class(ui.mono).children([att.name]),
-                          h.span.class(ui.muted).children([formatBytes(att.bytes)]),
-                        ]),
-                      ),
-                    ),
-                ]
-              : []),
-          ]),
+        : viewSelectedAttachment(model, ctx, h, tr, writable, selected, inlineUrl, attachments),
     ],
     [attribute("class", cn(cardVariants(), "flex flex-col gap-3 lg:sticky lg:top-4"))],
   );
@@ -1821,289 +1940,207 @@ const renderAttachmentViewer = (
 
 // --- Main View -----------------------------------------------------------------------------------
 
-export const view: {
-  (ctx: PageContext, h: Html.H<Message>): (model: Model) => Markup<Message>;
-  (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message>;
-} = Fn.dual(3, (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
-  const tr = translator(ctx.locale);
-  const route = model.route;
-  const writable = canWrite(ctx);
-
-  // --- Screen 13: Expenses List ---
-  if (route._tag === "Expenses") {
-    const allItems = Remote.dataOf(model.list) ?? [];
-    const incompleteCount = Arr.filter(allItems, (i) => i.status === "incomplete").length;
-    const query = Str.toLowerCase(Str.trim(model.search));
-    const filtered = Arr.filter(allItems, (item) => {
-      if (model.filter === "incomplete" && item.status !== "incomplete") return false;
-      if (
-        model.filter === "unpaid" &&
-        item.settlement !== "unpaid" &&
-        item.settlement !== "partially_paid"
-      )
-        return false;
-      if (model.filter === "paid" && item.settlement !== "paid" && item.settlement !== "overpaid")
-        return false;
-      if (query === "") return true;
-      return (
-        Str.includes(query)(Str.toLowerCase(item.supplierName ?? "")) ||
-        Str.includes(query)(Str.toLowerCase(item.supplierDocumentNumber ?? "")) ||
-        Str.includes(query)(Str.toLowerCase(item.category ?? ""))
-      );
-    });
-
-    const headers = [
-      tr.t("expenses.list.column.supplier"),
-      tr.t("expenses.list.column.date"),
-      tLocal(ctx.locale, "colCategory"),
-      tLocal(ctx.locale, "colStatus"),
-      tr.t("expenses.list.column.total"),
-    ];
-
-    const listBody = (() => {
-      if (model.list._tag === "Loading" || model.list._tag === "Idle") {
-        return skeletonTable(h, headers, 6);
-      }
-      if (model.list._tag === "Failed") {
-        return banner(h, {
-          text: textOf(tr, model.list.failure.text),
-          tone: "error",
-          action: button(h, {
-            label: tr.t("common.action.retry"),
-            small: true,
-            onClick: Message.ClickedRetryList(),
-          }),
-        });
-      }
-      if (filtered.length === 0) {
-        const action = writable
-          ? {
-              action: linkButton(h, {
-                label: tr.t("expenses.list.new"),
-                href: href({ _tag: "Expense", ws: route.ws, id: "new", mode: "edit" }),
-                variant: "primary",
-              }),
-            }
-          : undefined;
-        return emptyState(h, {
-          title: tr.t("expenses.list.empty.title"),
-          body: tr.t("expenses.list.empty.web"),
-          ...action,
-        });
-      }
-      return table(h, {
-        caption: tr.t("expenses.list.title"),
-        rows: filtered,
-        rowKey: (item) => item.id,
-        columns: [
-          {
-            header: tr.t("expenses.list.column.supplier"),
-            cell: (item) =>
-              h.div
-                .class(ui.stack)
-                .style({ "--kb-gap": "2px" })
-                .children([
-                  h.a
-                    .attr(
-                      "href",
-                      href({
-                        _tag: "Expense",
-                        ws: route.ws,
-                        id: ExpenseId.make(item.id),
-                        mode: item.status === "incomplete" && writable ? "edit" : "view",
-                      }),
-                    )
-                    .children([
-                      h.strong.children([item.supplierName ?? tr.t("common.state.unknown")]),
-                    ]),
-                  ...(item.supplierDocumentNumber !== null
-                    ? [
-                        h.span
-                          .class(cn(ui.small, ui.mono, ui.muted))
-                          .children([item.supplierDocumentNumber]),
-                      ]
-                    : []),
-                ]),
-          },
-          {
-            header: tr.t("expenses.list.column.date"),
-            cell: (item) => dateText(ctx.locale, item.issuedOn),
-          },
-          {
-            header: tLocal(ctx.locale, "colCategory"),
-            cell: (item) => h.span.class(ui.muted).children([item.category ?? "—"]),
-          },
-          {
-            header: tLocal(ctx.locale, "colStatus"),
-            cell: (item) =>
-              h.div
-                .class(ui.row)
-                .children([
-                  ...(item.status === "incomplete"
-                    ? [badge(h, enumLabel(tr, "badge", "incomplete"), "proforma")]
-                    : []),
-                  badge(
-                    h,
-                    enumLabel(tr, "settlement", item.settlement),
-                    settlementTone(item.settlement),
-                  ),
-                  ...(item.attachments > 0 ? [badge(h, `${item.attachments} 📎`, "outline")] : []),
-                ]),
-          },
-          {
-            header: tr.t("expenses.list.column.total"),
-            align: "end",
-            numeric: true,
-            cell: (item) =>
-              item.total !== null && item.currency !== null
-                ? h.strong.children([moneyText(ctx.locale, item.total, item.currency)])
-                : h.span.class(ui.muted).children(["—"]),
-          },
-        ],
-      });
-    })();
-
-    return page(h, [
-      pageHeader(h, {
-        title: tr.t("expenses.list.title"),
-        subtitle: tLocal(ctx.locale, "subtitle"),
-        actions: writable
-          ? [
-              linkButton(h, {
-                label: tLocal(ctx.locale, "snapUpload"),
-                href: href({ _tag: "ExpenseCapture", ws: route.ws }),
-              }),
-              linkButton(h, {
-                label: tr.t("expenses.list.new"),
-                href: href({ _tag: "Expense", ws: route.ws, id: "new", mode: "edit" }),
-                variant: "primary",
-              }),
-            ]
-          : [],
-      }),
-      ...(writable
-        ? [
-            h.div
-              .attr("data-slot", "dropzone")
-              .class(dropzoneVariants({ active: model.dragActive }))
-              .on("dragenter", Message.DraggedEnter(), { preventDefault: true })
-              .on("dragleave", Message.DraggedLeave())
-              .on("drop", ({ files }) => Message.SelectedCaptureFiles({ files }), {
-                preventDefault: true,
-              })
-              .children([
-                h.div.class("flex min-w-0 items-center gap-3").children([
-                  h.span
-                    .class(
-                      "grid h-10 w-10 flex-none place-items-center rounded-control bg-surface-container-high text-on-surface",
-                    )
-                    .children([icon(h, "upload", 20)]),
-                  h.div
-                    .class(ui.stack)
-                    .style({ "--kb-gap": "2px" })
-                    .children([
-                      h.strong.children([tLocal(ctx.locale, "dropTitle")]),
-                      h.span
-                        .class(cn(ui.small, ui.muted))
-                        .children([tLocal(ctx.locale, "dropSub")]),
-                    ]),
-                ]),
-                h.label
-                  .class(cn(buttonVariants({ size: "small" }), "relative overflow-hidden"))
-                  .children([
-                    tr.t("expenses.capture.files"),
-                    h.input
-                      .class("absolute inset-0 cursor-pointer opacity-0")
-                      .attr("type", "file")
-                      .attr("accept", ALLOWED_MIME_TYPES)
-                      .attr("multiple", "")
-                      .on("change", ({ files }) => Message.SelectedCaptureFiles({ files })),
-                  ]),
-              ]),
-          ]
-        : []),
-      h.div
-        .attr("data-slot", "rec-toolbar")
-        .class("flex flex-wrap items-center justify-between gap-3")
-        .children([
-          h.div.class("relative max-w-[380px] flex-[1_1_240px]").children([
-            h.span
-              .class(
-                "pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant",
-              )
-              .children([icon(h, "search", 16)]),
-            searchInput(h, {
-              value: model.search,
-              placeholder: tr.t("expenses.list.search"),
-              ariaLabel: tr.t("expenses.list.search"),
-              inputClassName: "pl-[34px]",
-              onInput: (value) => Message.ChangedSearch({ value }),
-            }),
-          ]),
-          h.div.class("flex flex-wrap items-center gap-1.5").children([
-            toggleChip(h, {
-              label: tLocal(ctx.locale, "filterAll", { count: allItems.length }),
-              pressed: model.filter === "all",
-              onPress: Message.SelectedFilter({ filter: "all" }),
-            }),
-            toggleChip(h, {
-              label: tLocal(ctx.locale, "filterIncomplete", { count: incompleteCount }),
-              pressed: model.filter === "incomplete",
-              onPress: Message.SelectedFilter({ filter: "incomplete" }),
-            }),
-            toggleChip(h, {
-              label: tLocal(ctx.locale, "filterUnpaid"),
-              pressed: model.filter === "unpaid",
-              onPress: Message.SelectedFilter({ filter: "unpaid" }),
-            }),
-            toggleChip(h, {
-              label: tLocal(ctx.locale, "filterPaid"),
-              pressed: model.filter === "paid",
-              onPress: Message.SelectedFilter({ filter: "paid" }),
-            }),
-          ]),
-        ]),
-      listBody,
-    ]);
+const viewExpenseListBody = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  writable: boolean,
+  route: Extract<Route, { _tag: "Expenses" }>,
+  headers: ReadonlyArray<string>,
+  filtered: ReadonlyArray<ExpenseSummaryRecord>,
+): Markup<Message> => {
+  if (model.list._tag === "Loading" || model.list._tag === "Idle") {
+    return skeletonTable(h, headers, 6);
   }
-
-  // --- Screen 13: Quick Capture ---
-  if (route._tag === "ExpenseCapture") {
-    return page(h, [
-      pageHeader(h, {
-        title: tr.t("expenses.capture.title"),
-        subtitle: tLocal(ctx.locale, "captureSubtitle"),
-        eyebrow: linkButton(h, {
-          label: tLocal(ctx.locale, "backToList"),
-          href: href({ _tag: "Expenses", ws: route.ws, query: {} }),
-          variant: "ghost",
-          small: true,
-        }),
+  if (model.list._tag === "Failed") {
+    return banner(h, {
+      text: textOf(tr, model.list.failure.text),
+      tone: "error",
+      action: button(h, {
+        label: tr.t("common.action.retry"),
+        small: true,
+        onClick: Message.ClickedRetryList(),
       }),
-      h.div
-        .class("grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]")
-        .children([
+    });
+  }
+  if (filtered.length === 0) {
+    const action = writable
+      ? {
+          action: linkButton(h, {
+            label: tr.t("expenses.list.new"),
+            href: href({ _tag: "Expense", ws: route.ws, id: "new", mode: "edit" }),
+            variant: "primary",
+          }),
+        }
+      : undefined;
+    return emptyState(h, {
+      title: tr.t("expenses.list.empty.title"),
+      body: tr.t("expenses.list.empty.web"),
+      ...action,
+    });
+  }
+  return table(h, {
+    caption: tr.t("expenses.list.title"),
+    rows: filtered,
+    rowKey: (item) => item.id,
+    columns: [
+      {
+        header: tr.t("expenses.list.column.supplier"),
+        cell: (item) =>
           h.div
-            .attr("data-slot", "capture-stage")
-            .class(
-              cn(
-                "flex min-h-[280px] flex-col items-center justify-center gap-3 rounded-panel border border-dashed px-5 py-7 text-center transition-[background-color,border-color] duration-150 ease-out",
-                model.dragActive
-                  ? "border-primary bg-primary-container text-on-primary-container"
-                  : "border-outline bg-surface-container-low",
+            .class(ui.stack)
+            .style({ "--kb-gap": "2px" })
+            .children([
+              h.a
+                .attr(
+                  "href",
+                  href({
+                    _tag: "Expense",
+                    ws: route.ws,
+                    id: ExpenseId.make(item.id),
+                    mode: item.status === "incomplete" && writable ? "edit" : "view",
+                  }),
+                )
+                .children([h.strong.children([item.supplierName ?? tr.t("common.state.unknown")])]),
+              ...(item.supplierDocumentNumber !== null
+                ? [
+                    h.span
+                      .class(cn(ui.small, ui.mono, ui.muted))
+                      .children([item.supplierDocumentNumber]),
+                  ]
+                : []),
+            ]),
+      },
+      {
+        header: tr.t("expenses.list.column.date"),
+        cell: (item) => dateText(ctx.locale, item.issuedOn),
+      },
+      {
+        header: tLocal(ctx.locale, "colCategory"),
+        cell: (item) => h.span.class(ui.muted).children([item.category ?? "—"]),
+      },
+      {
+        header: tLocal(ctx.locale, "colStatus"),
+        cell: (item) =>
+          h.div
+            .class(ui.row)
+            .children([
+              ...(item.status === "incomplete"
+                ? [badge(h, enumLabel(tr, "badge", "incomplete"), "proforma")]
+                : []),
+              badge(
+                h,
+                enumLabel(tr, "settlement", item.settlement),
+                settlementTone(item.settlement),
               ),
-            )
+              ...(item.attachments > 0 ? [badge(h, `${item.attachments} 📎`, "outline")] : []),
+            ]),
+      },
+      {
+        header: tr.t("expenses.list.column.total"),
+        align: "end",
+        numeric: true,
+        cell: (item) =>
+          item.total !== null && item.currency !== null
+            ? h.strong.children([moneyText(ctx.locale, item.total, item.currency)])
+            : h.span.class(ui.muted).children(["—"]),
+      },
+    ],
+  });
+};
+
+const filterExpenseList = (
+  model: Model,
+  allItems: ReadonlyArray<ExpenseSummaryRecord>,
+  query: string,
+): ReadonlyArray<ExpenseSummaryRecord> =>
+  Arr.filter(allItems, (item) => {
+    if (model.filter === "incomplete" && item.status !== "incomplete") return false;
+    if (
+      model.filter === "unpaid" &&
+      item.settlement !== "unpaid" &&
+      item.settlement !== "partially_paid"
+    )
+      return false;
+    if (model.filter === "paid" && item.settlement !== "paid" && item.settlement !== "overpaid")
+      return false;
+    if (query === "") return true;
+    return (
+      Str.includes(query)(Str.toLowerCase(item.supplierName ?? "")) ||
+      Str.includes(query)(Str.toLowerCase(item.supplierDocumentNumber ?? "")) ||
+      Str.includes(query)(Str.toLowerCase(item.category ?? ""))
+    );
+  });
+
+const viewExpenseList = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  writable: boolean,
+  route: Extract<Route, { _tag: "Expenses" }>,
+): Markup<Message> => {
+  const allItems = Remote.dataOf(model.list) ?? [];
+  const incompleteCount = Arr.filter(allItems, (i) => i.status === "incomplete").length;
+  const query = Str.toLowerCase(Str.trim(model.search));
+  const filtered = filterExpenseList(model, allItems, query);
+
+  const headers = [
+    tr.t("expenses.list.column.supplier"),
+    tr.t("expenses.list.column.date"),
+    tLocal(ctx.locale, "colCategory"),
+    tLocal(ctx.locale, "colStatus"),
+    tr.t("expenses.list.column.total"),
+  ];
+
+  const listBody = viewExpenseListBody(model, ctx, h, tr, writable, route, headers, filtered);
+
+  return page(h, [
+    pageHeader(h, {
+      title: tr.t("expenses.list.title"),
+      subtitle: tLocal(ctx.locale, "subtitle"),
+      actions: writable
+        ? [
+            linkButton(h, {
+              label: tLocal(ctx.locale, "snapUpload"),
+              href: href({ _tag: "ExpenseCapture", ws: route.ws }),
+            }),
+            linkButton(h, {
+              label: tr.t("expenses.list.new"),
+              href: href({ _tag: "Expense", ws: route.ws, id: "new", mode: "edit" }),
+              variant: "primary",
+            }),
+          ]
+        : [],
+    }),
+    ...(writable
+      ? [
+          h.div
+            .attr("data-slot", "dropzone")
+            .class(dropzoneVariants({ active: model.dragActive }))
             .on("dragenter", Message.DraggedEnter(), { preventDefault: true })
             .on("dragleave", Message.DraggedLeave())
             .on("drop", ({ files }) => Message.SelectedCaptureFiles({ files }), {
               preventDefault: true,
             })
             .children([
-              icon(h, "upload", 28),
-              h.strong.children([tLocal(ctx.locale, "dropTitle")]),
-              h.p.class(cn(ui.small, ui.muted)).children([tr.t("expenses.capture.edgeHint")]),
+              h.div.class("flex min-w-0 items-center gap-3").children([
+                h.span
+                  .class(
+                    "grid h-10 w-10 flex-none place-items-center rounded-control bg-surface-container-high text-on-surface",
+                  )
+                  .children([icon(h, "upload", 20)]),
+                h.div
+                  .class(ui.stack)
+                  .style({ "--kb-gap": "2px" })
+                  .children([
+                    h.strong.children([tLocal(ctx.locale, "dropTitle")]),
+                    h.span.class(cn(ui.small, ui.muted)).children([tLocal(ctx.locale, "dropSub")]),
+                  ]),
+              ]),
               h.label
-                .class(cn(buttonVariants({ variant: "primary" }), "relative overflow-hidden"))
+                .class(cn(buttonVariants({ size: "small" }), "relative overflow-hidden"))
                 .children([
                   tr.t("expenses.capture.files"),
                   h.input
@@ -2114,467 +2151,759 @@ export const view: {
                     .on("change", ({ files }) => Message.SelectedCaptureFiles({ files })),
                 ]),
             ]),
-          card(h, [
-            cardTitle(h, tLocal(ctx.locale, "captureQueue")),
-            model.captureJobs.length === 0
-              ? h.p.class(ui.muted).children([tLocal(ctx.locale, "captureEmpty")])
-              : h.div.class(ui.stack).children(
-                  Arr.map(model.captureJobs, (job) =>
-                    h.div
-                      .attr("data-slot", "spread")
-                      .class(ui.spread)
-                      .children([
-                        h.div
-                          .class(ui.stack)
-                          .style({ "--kb-gap": "2px" })
-                          .children([
-                            h.span.class(ui.mono).children([job.fileName]),
-                            h.span
-                              .class(cn(ui.small, ui.muted))
-                              .children([formatBytes(job.fileSize)]),
-                            ...(job.error !== null
-                              ? [h.span.class(ui.fieldError).children([job.error])]
-                              : []),
-                          ]),
-                        h.div.class(ui.row).children([
-                          badge(
-                            h,
-                            job.status === "done"
-                              ? enumLabel(tr, "captureJob", "done")
-                              : job.status === "failed"
-                                ? enumLabel(tr, "captureJob", "failed")
-                                : enumLabel(tr, "captureJob", "uploading"),
-                            job.status === "done"
-                              ? "paid"
-                              : job.status === "failed"
-                                ? "error"
-                                : "proforma",
-                          ),
-                          ...(job.expenseId !== null
-                            ? [
-                                linkButton(h, {
-                                  label: tr.t("expenses.capture.openJob"),
-                                  href: href({
-                                    _tag: "Expense",
-                                    ws: route.ws,
-                                    id: ExpenseId.make(job.expenseId),
-                                    mode: "edit",
-                                  }),
-                                  small: true,
-                                }),
-                              ]
-                            : []),
-                        ]),
-                      ]),
-                  ),
-                ),
-          ]),
-        ]),
-    ]);
-  }
-
-  // --- Screen 14: Expense Editor / Detail ---
-  const loadedExpense = Remote.dataOf(model.detail);
-
-  if (route.id !== "new" && (model.detail._tag === "Loading" || model.detail._tag === "Idle")) {
-    return page(h, [
-      pageHeader(h, { title: tr.t("expenses.editor.title") }),
-      card(h, [skeleton(h, "45%", "1.4rem"), skeleton(h, "100%", "14rem")]),
-    ]);
-  }
-
-  if (route.id !== "new" && model.detail._tag === "Failed") {
-    return page(h, [
-      pageHeader(h, { title: tr.t("expenses.editor.title") }),
-      banner(h, {
-        text: textOf(tr, model.detail.failure.text),
-        tone: "error",
-        action: button(h, {
-          label: tr.t("common.action.retry"),
-          small: true,
-          onClick: Message.ClickedRetryDetail(),
-        }),
-      }),
-    ]);
-  }
-
-  // Editor mode
-  if ((route.id === "new" || route.mode === "edit") && model.editor !== null && writable) {
-    const ed = model.editor;
-    const preview = computeExpensePreview(ed);
-    const cancelHref =
-      route.id === "new"
-        ? href({ _tag: "Expenses", ws: route.ws, query: {} })
-        : href({ _tag: "Expense", ws: route.ws, id: route.id, mode: "view" });
-
-    return page(h, [
-      pageHeader(h, {
-        title:
-          route.id === "new"
-            ? tr.t("expenses.list.new")
-            : ed.supplierName === ""
-              ? tr.t("expenses.editor.title")
-              : ed.supplierName,
-        eyebrow: linkButton(h, {
-          label: tLocal(ctx.locale, "backToList"),
-          href: href({ _tag: "Expenses", ws: route.ws, query: {} }),
-          variant: "ghost",
-          small: true,
-        }),
-        actions: [
-          linkButton(h, { label: tr.t("common.action.cancel"), href: cancelHref }),
-          button(h, {
-            label: tr.t("common.action.save"),
-            variant: "primary",
-            busy: ed.saving,
-            onClick: Message.SubmittedEditor(),
+        ]
+      : []),
+    h.div
+      .attr("data-slot", "rec-toolbar")
+      .class("flex flex-wrap items-center justify-between gap-3")
+      .children([
+        h.div.class("relative max-w-[380px] flex-[1_1_240px]").children([
+          h.span
+            .class(
+              "pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant",
+            )
+            .children([icon(h, "search", 16)]),
+          searchInput(h, {
+            value: model.search,
+            placeholder: tr.t("expenses.list.search"),
+            ariaLabel: tr.t("expenses.list.search"),
+            inputClassName: "pl-[34px]",
+            onInput: (value) => Message.ChangedSearch({ value }),
           }),
-        ],
+        ]),
+        h.div.class("flex flex-wrap items-center gap-1.5").children([
+          toggleChip(h, {
+            label: tLocal(ctx.locale, "filterAll", { count: allItems.length }),
+            pressed: model.filter === "all",
+            onPress: Message.SelectedFilter({ filter: "all" }),
+          }),
+          toggleChip(h, {
+            label: tLocal(ctx.locale, "filterIncomplete", { count: incompleteCount }),
+            pressed: model.filter === "incomplete",
+            onPress: Message.SelectedFilter({ filter: "incomplete" }),
+          }),
+          toggleChip(h, {
+            label: tLocal(ctx.locale, "filterUnpaid"),
+            pressed: model.filter === "unpaid",
+            onPress: Message.SelectedFilter({ filter: "unpaid" }),
+          }),
+          toggleChip(h, {
+            label: tLocal(ctx.locale, "filterPaid"),
+            pressed: model.filter === "paid",
+            onPress: Message.SelectedFilter({ filter: "paid" }),
+          }),
+        ]),
+      ]),
+    listBody,
+  ]);
+};
+
+const viewExpenseCapture = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  route: Extract<Route, { _tag: "ExpenseCapture" }>,
+): Markup<Message> =>
+  page(h, [
+    pageHeader(h, {
+      title: tr.t("expenses.capture.title"),
+      subtitle: tLocal(ctx.locale, "captureSubtitle"),
+      eyebrow: linkButton(h, {
+        label: tLocal(ctx.locale, "backToList"),
+        href: href({ _tag: "Expenses", ws: route.ws, query: {} }),
+        variant: "ghost",
+        small: true,
       }),
-      h.div
-        .attr("data-slot", "expense-split")
-        .class(
-          "grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(280px,0.95fr)_minmax(0,1.35fr)]",
-        )
-        .children([
-          renderAttachmentViewer(h, ctx, model, loadedExpense, writable),
-          h.form
-            .class(ui.stack)
-            .on("submit", Message.SubmittedEditor(), { preventDefault: true })
-            .children([
-              ...(ed.error !== null ? [banner(h, { text: ed.error, tone: "error" })] : []),
-              ...(ed.aresError !== null ? [banner(h, { text: ed.aresError, tone: "error" })] : []),
-              card(h, [
-                cardTitle(h, tr.t("expenses.editor.supplier")),
-                h.div
-                  .attr("data-slot", "form-grid")
-                  .class(ui.formGrid)
-                  .children([
-                    h.div.class("flex items-end gap-2 [&>[data-slot=field]]:flex-1").children([
-                      textField(h, {
-                        id: "exp-supplier-ico",
-                        label: tLocal(ctx.locale, "supplierIco"),
-                        value: ed.supplierIco,
-                        mono: true,
-                        placeholder: "27082440",
-                        onInput: (value) =>
-                          Message.ChangedEditorField({ field: "supplierIco", value }),
-                      }),
-                      button(h, {
-                        label: tLocal(ctx.locale, "aresLookup"),
-                        busy: ed.aresBusy,
-                        small: true,
-                        onClick: Message.ClickedAresLookup(),
-                      }),
-                    ]),
-                    textField(h, {
-                      id: "exp-doc-number",
-                      label: tr.t("expenses.editor.number"),
-                      value: ed.supplierDocumentNumber,
-                      mono: true,
-                      onInput: (value) =>
-                        Message.ChangedEditorField({ field: "supplierDocumentNumber", value }),
-                    }),
-                    textField(h, {
-                      id: "exp-supplier-name",
-                      label: tLocal(ctx.locale, "supplierName"),
-                      value: ed.supplierName,
-                      onInput: (value) =>
-                        Message.ChangedEditorField({ field: "supplierName", value }),
-                    }),
-                    textField(h, {
-                      id: "exp-supplier-dic",
-                      label: tLocal(ctx.locale, "supplierDic"),
-                      value: ed.supplierDic,
-                      mono: true,
-                      onInput: (value) =>
-                        Message.ChangedEditorField({ field: "supplierDic", value }),
-                    }),
-                  ]),
+    }),
+    h.div
+      .class("grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)]")
+      .children([
+        h.div
+          .attr("data-slot", "capture-stage")
+          .class(
+            cn(
+              "flex min-h-[280px] flex-col items-center justify-center gap-3 rounded-panel border border-dashed px-5 py-7 text-center transition-[background-color,border-color] duration-150 ease-out",
+              model.dragActive
+                ? "border-primary bg-primary-container text-on-primary-container"
+                : "border-outline bg-surface-container-low",
+            ),
+          )
+          .on("dragenter", Message.DraggedEnter(), { preventDefault: true })
+          .on("dragleave", Message.DraggedLeave())
+          .on("drop", ({ files }) => Message.SelectedCaptureFiles({ files }), {
+            preventDefault: true,
+          })
+          .children([
+            icon(h, "upload", 28),
+            h.strong.children([tLocal(ctx.locale, "dropTitle")]),
+            h.p.class(cn(ui.small, ui.muted)).children([tr.t("expenses.capture.edgeHint")]),
+            h.label
+              .class(cn(buttonVariants({ variant: "primary" }), "relative overflow-hidden"))
+              .children([
+                tr.t("expenses.capture.files"),
+                h.input
+                  .class("absolute inset-0 cursor-pointer opacity-0")
+                  .attr("type", "file")
+                  .attr("accept", ALLOWED_MIME_TYPES)
+                  .attr("multiple", "")
+                  .on("change", ({ files }) => Message.SelectedCaptureFiles({ files })),
               ]),
-              card(h, [
-                cardTitle(h, tr.t("expenses.editor.title")),
-                h.div
-                  .attr("data-slot", "form-grid")
-                  .class(ui.formGrid3)
-                  .children([
-                    textField(h, {
-                      id: "exp-issued-on",
-                      label: tr.t("expenses.editor.issueDate"),
-                      type: "date",
-                      value: ed.issuedOn,
-                      onInput: (value) => Message.ChangedEditorField({ field: "issuedOn", value }),
-                    }),
-                    textField(h, {
-                      id: "exp-duzp",
-                      label: tr.t("expenses.editor.taxableSupplyDate"),
-                      type: "date",
-                      value: ed.taxableSupplyOn,
-                      onInput: (value) =>
-                        Message.ChangedEditorField({ field: "taxableSupplyOn", value }),
-                    }),
-                    textField(h, {
-                      id: "exp-due-on",
-                      label: tr.t("expenses.editor.dueDate"),
-                      type: "date",
-                      value: ed.dueOn,
-                      onInput: (value) => Message.ChangedEditorField({ field: "dueOn", value }),
-                    }),
-                  ]),
-                h.div
-                  .attr("data-slot", "form-grid")
-                  .class(ui.formGrid)
-                  .children([
-                    textField(h, {
-                      id: "exp-total",
-                      label: tr.t("expenses.editor.gross"),
-                      value: ed.total,
-                      mono: true,
-                      onInput: (value) => Message.ChangedEditorField({ field: "total", value }),
-                    }),
-                    selectField(h, {
-                      id: "exp-currency",
-                      label: tr.t("common.field.currency"),
-                      value: ed.currency,
-                      options: Arr.map(CURRENCIES, (c) => ({ value: c, label: c })),
-                      onChange: (value) => Message.ChangedEditorField({ field: "currency", value }),
-                    }),
-                  ]),
-                ...(ed.currency !== "CZK"
-                  ? [
-                      banner(h, {
-                        tone: "info",
-                        text: ed.fxBusy
-                          ? tLocal(ctx.locale, "fxLoading")
-                          : ed.fxRate !== ""
-                            ? tLocal(ctx.locale, "fxFixingNote", {
-                                date: dateText(ctx.locale, ed.fxFixingDate),
-                                qty: ed.fxQuantity,
-                                currency: ed.currency,
-                                rate: ed.fxRate,
-                              })
-                            : tLocal(ctx.locale, "fxRateLabel", { currency: ed.currency }),
-                      }),
-                    ]
-                  : []),
-                h.div.class(ui.stack).children([
+          ]),
+        card(h, [
+          cardTitle(h, tLocal(ctx.locale, "captureQueue")),
+          model.captureJobs.length === 0
+            ? h.p.class(ui.muted).children([tLocal(ctx.locale, "captureEmpty")])
+            : h.div.class(ui.stack).children(
+                Arr.map(model.captureJobs, (job) =>
                   h.div
                     .attr("data-slot", "spread")
                     .class(ui.spread)
                     .children([
-                      h.h3.children([tr.t("expenses.editor.vatBreakdown")]),
-                      button(h, {
-                        label: tr.t("expenses.editor.addVatRow"),
-                        small: true,
-                        icon: icon(h, "plus", 14),
-                        onClick: Message.AddedVatRow(),
-                      }),
-                    ]),
-                  h.div.class("flex flex-col gap-2").children(
-                    Arr.map(ed.vatLines, (row, idx) =>
                       h.div
-                        .class(
-                          "grid grid-cols-1 items-end gap-2 sm:grid-cols-[minmax(140px,1.3fr)_minmax(90px,1fr)_minmax(90px,1fr)_auto]",
-                        )
+                        .class(ui.stack)
+                        .style({ "--kb-gap": "2px" })
                         .children([
-                          selectField(h, {
-                            id: `exp-vat-tr-${idx}`,
-                            label: tr.t("common.field.vatRate"),
-                            value: row.treatment,
-                            options: Arr.map(VAT_TREATMENTS, (v) => ({
-                              value: v,
-                              label: enumLabel(tr, "vatTreatment", v),
-                            })),
-                            onChange: (value) =>
-                              Message.ChangedVatRow({ index: idx, field: "treatment", value }),
-                          }),
-                          textField(h, {
-                            id: `exp-vat-base-${idx}`,
-                            label: tr.t("expenses.editor.base"),
-                            value: row.base,
-                            mono: true,
-                            onInput: (value) =>
-                              Message.ChangedVatRow({ index: idx, field: "base", value }),
-                          }),
-                          textField(h, {
-                            id: `exp-vat-tax-${idx}`,
-                            label: tr.t("expenses.editor.vat"),
-                            value: row.vat,
-                            mono: true,
-                            onInput: (value) =>
-                              Message.ChangedVatRow({ index: idx, field: "vat", value }),
-                          }),
-                          button(h, {
-                            label: tr.t("common.action.remove"),
-                            variant: "ghost",
-                            small: true,
-                            onClick: Message.RemovedVatRow({ index: idx }),
-                          }),
+                          h.span.class(ui.mono).children([job.fileName]),
+                          h.span
+                            .class(cn(ui.small, ui.muted))
+                            .children([formatBytes(job.fileSize)]),
+                          ...(job.error !== null
+                            ? [h.span.class(ui.fieldError).children([job.error])]
+                            : []),
                         ]),
-                    ),
-                  ),
-                ]),
-                h.div
-                  .attr("data-slot", "form-grid")
-                  .class(ui.formGrid)
-                  .children([
-                    h.div
-                      .attr("data-slot", "field")
-                      .class(ui.field)
-                      .children([
-                        h.span.class(ui.fieldLabel).children([tLocal(ctx.locale, "deductibility")]),
-                        segmented(h, {
-                          label: tLocal(ctx.locale, "deductibility"),
-                          selected: ed.deductibilityMode,
-                          items: [
-                            { id: "full", label: tLocal(ctx.locale, "dedFull") },
-                            { id: "partial", label: tLocal(ctx.locale, "dedPartial") },
-                            { id: "none", label: tLocal(ctx.locale, "dedNone") },
-                          ],
-                          onSelect: (id) =>
-                            Message.ChangedDeductibilityMode({
-                              mode: id,
-                            }),
-                        }),
-                      ]),
-                    ...(ed.deductibilityMode === "partial"
-                      ? [
-                          textField(h, {
-                            id: "exp-ded-pct",
-                            label: tLocal(ctx.locale, "dedPercent"),
-                            type: "number",
-                            value: ed.deductibilityPercent,
-                            mono: true,
-                            onInput: (value) =>
-                              Message.ChangedEditorField({ field: "deductibilityPercent", value }),
-                          }),
-                        ]
-                      : []),
-                  ]),
-                h.div
-                  .class(
-                    "flex flex-wrap justify-between gap-4 rounded-control border border-outline-variant bg-surface-container-low px-3.5 py-3",
-                  )
-                  .children([
-                    h.div
-                      .class("flex flex-col gap-0.5")
-                      .children([
-                        h.span
-                          .class("text-[0.75rem] text-on-surface-variant")
-                          .children([tr.t("expenses.editor.base")]),
-                        h.span
-                          .class("font-semibold kb-num")
-                          .children([
-                            moneyText(
-                              ctx.locale,
-                              formatDecimalFixed(preview.sumBase, 2),
-                              ed.currency,
-                            ),
-                          ]),
-                      ]),
-                    h.div
-                      .class("flex flex-col gap-0.5")
-                      .children([
-                        h.span
-                          .class("text-[0.75rem] text-on-surface-variant")
-                          .children([tLocal(ctx.locale, "deductibleVat")]),
-                        h.span
-                          .class("font-semibold kb-num")
-                          .children([
-                            moneyText(
-                              ctx.locale,
-                              formatDecimalFixed(preview.deductibleVat, 2),
-                              ed.currency,
-                            ),
-                          ]),
-                      ]),
-                    ...(preview.totalCzk !== null && ed.currency !== "CZK"
-                      ? [
-                          h.div.class("flex flex-col gap-0.5").children([
-                            h.span
-                              .class("text-[0.75rem] text-on-surface-variant")
-                              .children(["CZK"]),
-                            h.span.class("font-semibold kb-num").children([
-                              tr.t("expenses.editor.czkEquivalent", {
-                                amount: moneyText(
-                                  ctx.locale,
-                                  formatDecimalFixed(preview.totalCzk, 2),
-                                  "CZK",
-                                ),
+                      h.div.class(ui.row).children([
+                        badge(
+                          h,
+                          job.status === "done"
+                            ? enumLabel(tr, "captureJob", "done")
+                            : job.status === "failed"
+                              ? enumLabel(tr, "captureJob", "failed")
+                              : enumLabel(tr, "captureJob", "uploading"),
+                          job.status === "done"
+                            ? "paid"
+                            : job.status === "failed"
+                              ? "error"
+                              : "proforma",
+                        ),
+                        ...(job.expenseId !== null
+                          ? [
+                              linkButton(h, {
+                                label: tr.t("expenses.capture.openJob"),
+                                href: href({
+                                  _tag: "Expense",
+                                  ws: route.ws,
+                                  id: ExpenseId.make(job.expenseId),
+                                  mode: "edit",
+                                }),
+                                small: true,
                               }),
-                            ]),
-                          ]),
-                        ]
-                      : []),
-                    ...(preview.difference !== null && Math.abs(preview.difference) > 0.001
-                      ? [
-                          badge(
-                            h,
-                            tr.t("expenses.editor.difference", {
-                              amount: moneyText(
-                                ctx.locale,
-                                formatDecimalFixed(preview.difference, 2),
-                                ed.currency,
-                              ),
-                            }),
-                            "error",
-                          ),
-                        ]
-                      : []),
-                  ]),
-                h.div
-                  .attr("data-slot", "form-grid")
-                  .class(ui.formGrid)
-                  .children([
-                    textField(h, {
-                      id: "exp-category",
-                      label: tr.t("common.field.category"),
-                      value: ed.category,
-                      onInput: (value) => Message.ChangedEditorField({ field: "category", value }),
-                    }),
-                    textField(h, {
-                      id: "exp-tags",
-                      label: tr.t("common.field.tags"),
-                      value: ed.tagsText,
-                      hint: tr.t("expenses.editor.tagsHint"),
-                      onInput: (value) => Message.ChangedEditorField({ field: "tagsText", value }),
-                    }),
-                  ]),
-                textArea(h, {
-                  id: "exp-note",
-                  label: tr.t("common.field.note"),
-                  value: ed.note,
-                  onInput: (value) => Message.ChangedEditorField({ field: "note", value }),
-                }),
-                h.div
-                  .attr("data-slot", "spread")
-                  .class(ui.spread)
-                  .children([
-                    segmented(h, {
-                      label: tr.t("common.field.status"),
-                      selected: ed.status,
-                      items: [
-                        { id: "complete", label: tLocal(ctx.locale, "statusComplete") },
-                        { id: "incomplete", label: tLocal(ctx.locale, "statusIncomplete") },
-                      ],
-                      onSelect: (id) => Message.ChangedExpenseStatus({ status: id }),
-                    }),
-                    button(h, {
-                      label: tr.t("common.action.save"),
-                      variant: "primary",
-                      type: "submit",
-                      busy: ed.saving,
-                    }),
-                  ]),
-              ]),
-            ]),
+                            ]
+                          : []),
+                      ]),
+                    ]),
+                ),
+              ),
         ]),
-    ]);
-  }
+      ]),
+  ]);
 
-  // Detail (read-only / accountant view)
-  if (loadedExpense === undefined)
-    return page(h, [pageHeader(h, { title: tr.t("expenses.editor.title") })]);
+const viewExpenseSupplierForm = (
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  ed: ExpenseEditorDraft,
+): Markup<Message> =>
+  card(h, [
+    cardTitle(h, tr.t("expenses.editor.supplier")),
+    h.div
+      .attr("data-slot", "form-grid")
+      .class(ui.formGrid)
+      .children([
+        h.div.class("flex items-end gap-2 [&>[data-slot=field]]:flex-1").children([
+          textField(h, {
+            id: "exp-supplier-ico",
+            label: tLocal(ctx.locale, "supplierIco"),
+            value: ed.supplierIco,
+            mono: true,
+            placeholder: "27082440",
+            onInput: (value) => Message.ChangedEditorField({ field: "supplierIco", value }),
+          }),
+          button(h, {
+            label: tLocal(ctx.locale, "aresLookup"),
+            busy: ed.aresBusy,
+            small: true,
+            onClick: Message.ClickedAresLookup(),
+          }),
+        ]),
+        textField(h, {
+          id: "exp-doc-number",
+          label: tr.t("expenses.editor.number"),
+          value: ed.supplierDocumentNumber,
+          mono: true,
+          onInput: (value) =>
+            Message.ChangedEditorField({ field: "supplierDocumentNumber", value }),
+        }),
+        textField(h, {
+          id: "exp-supplier-name",
+          label: tLocal(ctx.locale, "supplierName"),
+          value: ed.supplierName,
+          onInput: (value) => Message.ChangedEditorField({ field: "supplierName", value }),
+        }),
+        textField(h, {
+          id: "exp-supplier-dic",
+          label: tLocal(ctx.locale, "supplierDic"),
+          value: ed.supplierDic,
+          mono: true,
+          onInput: (value) => Message.ChangedEditorField({ field: "supplierDic", value }),
+        }),
+      ]),
+  ]);
+
+const viewExpenseDetailsForm = (
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  ed: ExpenseEditorDraft,
+  preview: ReturnType<typeof computeExpensePreview>,
+): Markup<Message> =>
+  card(h, [
+    cardTitle(h, tr.t("expenses.editor.title")),
+    h.div
+      .attr("data-slot", "form-grid")
+      .class(ui.formGrid3)
+      .children([
+        textField(h, {
+          id: "exp-issued-on",
+          label: tr.t("expenses.editor.issueDate"),
+          type: "date",
+          value: ed.issuedOn,
+          onInput: (value) => Message.ChangedEditorField({ field: "issuedOn", value }),
+        }),
+        textField(h, {
+          id: "exp-duzp",
+          label: tr.t("expenses.editor.taxableSupplyDate"),
+          type: "date",
+          value: ed.taxableSupplyOn,
+          onInput: (value) => Message.ChangedEditorField({ field: "taxableSupplyOn", value }),
+        }),
+        textField(h, {
+          id: "exp-due-on",
+          label: tr.t("expenses.editor.dueDate"),
+          type: "date",
+          value: ed.dueOn,
+          onInput: (value) => Message.ChangedEditorField({ field: "dueOn", value }),
+        }),
+      ]),
+    h.div
+      .attr("data-slot", "form-grid")
+      .class(ui.formGrid)
+      .children([
+        textField(h, {
+          id: "exp-total",
+          label: tr.t("expenses.editor.gross"),
+          value: ed.total,
+          mono: true,
+          onInput: (value) => Message.ChangedEditorField({ field: "total", value }),
+        }),
+        selectField(h, {
+          id: "exp-currency",
+          label: tr.t("common.field.currency"),
+          value: ed.currency,
+          options: Arr.map(CURRENCIES, (c) => ({ value: c, label: c })),
+          onChange: (value) => Message.ChangedEditorField({ field: "currency", value }),
+        }),
+      ]),
+    ...(ed.currency !== "CZK"
+      ? [
+          banner(h, {
+            tone: "info",
+            text: ed.fxBusy
+              ? tLocal(ctx.locale, "fxLoading")
+              : ed.fxRate !== ""
+                ? tLocal(ctx.locale, "fxFixingNote", {
+                    date: dateText(ctx.locale, ed.fxFixingDate),
+                    qty: ed.fxQuantity,
+                    currency: ed.currency,
+                    rate: ed.fxRate,
+                  })
+                : tLocal(ctx.locale, "fxRateLabel", { currency: ed.currency }),
+          }),
+        ]
+      : []),
+    h.div.class(ui.stack).children([
+      h.div
+        .attr("data-slot", "spread")
+        .class(ui.spread)
+        .children([
+          h.h3.children([tr.t("expenses.editor.vatBreakdown")]),
+          button(h, {
+            label: tr.t("expenses.editor.addVatRow"),
+            small: true,
+            icon: icon(h, "plus", 14),
+            onClick: Message.AddedVatRow(),
+          }),
+        ]),
+      h.div.class("flex flex-col gap-2").children(
+        Arr.map(ed.vatLines, (row, idx) =>
+          h.div
+            .class(
+              "grid grid-cols-1 items-end gap-2 sm:grid-cols-[minmax(140px,1.3fr)_minmax(90px,1fr)_minmax(90px,1fr)_auto]",
+            )
+            .children([
+              selectField(h, {
+                id: `exp-vat-tr-${idx}`,
+                label: tr.t("common.field.vatRate"),
+                value: row.treatment,
+                options: Arr.map(VAT_TREATMENTS, (v) => ({
+                  value: v,
+                  label: enumLabel(tr, "vatTreatment", v),
+                })),
+                onChange: (value) =>
+                  Message.ChangedVatRow({ index: idx, field: "treatment", value }),
+              }),
+              textField(h, {
+                id: `exp-vat-base-${idx}`,
+                label: tr.t("expenses.editor.base"),
+                value: row.base,
+                mono: true,
+                onInput: (value) => Message.ChangedVatRow({ index: idx, field: "base", value }),
+              }),
+              textField(h, {
+                id: `exp-vat-tax-${idx}`,
+                label: tr.t("expenses.editor.vat"),
+                value: row.vat,
+                mono: true,
+                onInput: (value) => Message.ChangedVatRow({ index: idx, field: "vat", value }),
+              }),
+              button(h, {
+                label: tr.t("common.action.remove"),
+                variant: "ghost",
+                small: true,
+                onClick: Message.RemovedVatRow({ index: idx }),
+              }),
+            ]),
+        ),
+      ),
+    ]),
+    h.div
+      .attr("data-slot", "form-grid")
+      .class(ui.formGrid)
+      .children([
+        h.div
+          .attr("data-slot", "field")
+          .class(ui.field)
+          .children([
+            h.span.class(ui.fieldLabel).children([tLocal(ctx.locale, "deductibility")]),
+            segmented(h, {
+              label: tLocal(ctx.locale, "deductibility"),
+              selected: ed.deductibilityMode,
+              items: [
+                { id: "full", label: tLocal(ctx.locale, "dedFull") },
+                { id: "partial", label: tLocal(ctx.locale, "dedPartial") },
+                { id: "none", label: tLocal(ctx.locale, "dedNone") },
+              ],
+              onSelect: (id) =>
+                Message.ChangedDeductibilityMode({
+                  mode: id,
+                }),
+            }),
+          ]),
+        ...(ed.deductibilityMode === "partial"
+          ? [
+              textField(h, {
+                id: "exp-ded-pct",
+                label: tLocal(ctx.locale, "dedPercent"),
+                type: "number",
+                value: ed.deductibilityPercent,
+                mono: true,
+                onInput: (value) =>
+                  Message.ChangedEditorField({ field: "deductibilityPercent", value }),
+              }),
+            ]
+          : []),
+      ]),
+    h.div
+      .class(
+        "flex flex-wrap justify-between gap-4 rounded-control border border-outline-variant bg-surface-container-low px-3.5 py-3",
+      )
+      .children([
+        h.div
+          .class("flex flex-col gap-0.5")
+          .children([
+            h.span
+              .class("text-[0.75rem] text-on-surface-variant")
+              .children([tr.t("expenses.editor.base")]),
+            h.span
+              .class("font-semibold kb-num")
+              .children([
+                moneyText(ctx.locale, formatDecimalFixed(preview.sumBase, 2), ed.currency),
+              ]),
+          ]),
+        h.div
+          .class("flex flex-col gap-0.5")
+          .children([
+            h.span
+              .class("text-[0.75rem] text-on-surface-variant")
+              .children([tLocal(ctx.locale, "deductibleVat")]),
+            h.span
+              .class("font-semibold kb-num")
+              .children([
+                moneyText(ctx.locale, formatDecimalFixed(preview.deductibleVat, 2), ed.currency),
+              ]),
+          ]),
+        ...(preview.totalCzk !== null && ed.currency !== "CZK"
+          ? [
+              h.div.class("flex flex-col gap-0.5").children([
+                h.span.class("text-[0.75rem] text-on-surface-variant").children(["CZK"]),
+                h.span.class("font-semibold kb-num").children([
+                  tr.t("expenses.editor.czkEquivalent", {
+                    amount: moneyText(ctx.locale, formatDecimalFixed(preview.totalCzk, 2), "CZK"),
+                  }),
+                ]),
+              ]),
+            ]
+          : []),
+        ...(preview.difference !== null && Math.abs(preview.difference) > 0.001
+          ? [
+              badge(
+                h,
+                tr.t("expenses.editor.difference", {
+                  amount: moneyText(
+                    ctx.locale,
+                    formatDecimalFixed(preview.difference, 2),
+                    ed.currency,
+                  ),
+                }),
+                "error",
+              ),
+            ]
+          : []),
+      ]),
+    h.div
+      .attr("data-slot", "form-grid")
+      .class(ui.formGrid)
+      .children([
+        textField(h, {
+          id: "exp-category",
+          label: tr.t("common.field.category"),
+          value: ed.category,
+          onInput: (value) => Message.ChangedEditorField({ field: "category", value }),
+        }),
+        textField(h, {
+          id: "exp-tags",
+          label: tr.t("common.field.tags"),
+          value: ed.tagsText,
+          hint: tr.t("expenses.editor.tagsHint"),
+          onInput: (value) => Message.ChangedEditorField({ field: "tagsText", value }),
+        }),
+      ]),
+    textArea(h, {
+      id: "exp-note",
+      label: tr.t("common.field.note"),
+      value: ed.note,
+      onInput: (value) => Message.ChangedEditorField({ field: "note", value }),
+    }),
+    h.div
+      .attr("data-slot", "spread")
+      .class(ui.spread)
+      .children([
+        segmented(h, {
+          label: tr.t("common.field.status"),
+          selected: ed.status,
+          items: [
+            { id: "complete", label: tLocal(ctx.locale, "statusComplete") },
+            { id: "incomplete", label: tLocal(ctx.locale, "statusIncomplete") },
+          ],
+          onSelect: (id) => Message.ChangedExpenseStatus({ status: id }),
+        }),
+        button(h, {
+          label: tr.t("common.action.save"),
+          variant: "primary",
+          type: "submit",
+          busy: ed.saving,
+        }),
+      ]),
+  ]);
+
+const viewExpenseEditor = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  writable: boolean,
+  route: Extract<Route, { _tag: "Expense" }>,
+  loadedExpense: ExpenseViewRecord | undefined,
+  ed: ExpenseEditorDraft,
+): Markup<Message> => {
+  const preview = computeExpensePreview(ed);
+  const cancelHref =
+    route.id === "new"
+      ? href({ _tag: "Expenses", ws: route.ws, query: {} })
+      : href({ _tag: "Expense", ws: route.ws, id: route.id, mode: "view" });
+
+  return page(h, [
+    pageHeader(h, {
+      title:
+        route.id === "new"
+          ? tr.t("expenses.list.new")
+          : ed.supplierName === ""
+            ? tr.t("expenses.editor.title")
+            : ed.supplierName,
+      eyebrow: linkButton(h, {
+        label: tLocal(ctx.locale, "backToList"),
+        href: href({ _tag: "Expenses", ws: route.ws, query: {} }),
+        variant: "ghost",
+        small: true,
+      }),
+      actions: [
+        linkButton(h, { label: tr.t("common.action.cancel"), href: cancelHref }),
+        button(h, {
+          label: tr.t("common.action.save"),
+          variant: "primary",
+          busy: ed.saving,
+          onClick: Message.SubmittedEditor(),
+        }),
+      ],
+    }),
+    h.div
+      .attr("data-slot", "expense-split")
+      .class(
+        "grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(280px,0.95fr)_minmax(0,1.35fr)]",
+      )
+      .children([
+        renderAttachmentViewer(h, ctx, model, loadedExpense, writable),
+        h.form
+          .class(ui.stack)
+          .on("submit", Message.SubmittedEditor(), { preventDefault: true })
+          .children([
+            ...(ed.error !== null ? [banner(h, { text: ed.error, tone: "error" })] : []),
+            ...(ed.aresError !== null ? [banner(h, { text: ed.aresError, tone: "error" })] : []),
+            viewExpenseSupplierForm(ctx, h, tr, ed),
+            viewExpenseDetailsForm(ctx, h, tr, ed, preview),
+          ]),
+      ]),
+  ]);
+};
+
+const viewExpenseDetailCards = (
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  writable: boolean,
+  loadedExpense: ExpenseViewRecord,
+  payments: ReadonlyArray<PaymentRecord>,
+): Markup<Message> =>
+  h.div.class(ui.stack).children([
+    card(h, [
+      cardTitle(h, tr.t("expenses.editor.title")),
+      dl(h, [
+        [tr.t("expenses.editor.supplier"), loadedExpense.supplier?.name ?? "—"],
+        [
+          tr.t("common.field.ico"),
+          loadedExpense.supplier?.ico !== null && loadedExpense.supplier?.ico !== undefined
+            ? mono(h, loadedExpense.supplier.ico)
+            : "—",
+        ],
+        [
+          tr.t("expenses.editor.number"),
+          loadedExpense.supplierDocumentNumber !== null
+            ? mono(h, loadedExpense.supplierDocumentNumber)
+            : "—",
+        ],
+        [tr.t("expenses.editor.issueDate"), dateText(ctx.locale, loadedExpense.issuedOn)],
+        [
+          tr.t("expenses.editor.taxableSupplyDate"),
+          dateText(ctx.locale, loadedExpense.taxableSupplyOn),
+        ],
+        [tr.t("expenses.editor.dueDate"), dateText(ctx.locale, loadedExpense.dueOn)],
+        [
+          tr.t("expenses.editor.gross"),
+          loadedExpense.total !== null && loadedExpense.currency !== null
+            ? h.strong.children([
+                moneyText(ctx.locale, loadedExpense.total, loadedExpense.currency),
+              ])
+            : "—",
+        ],
+        ...(loadedExpense.totalCzk !== null && loadedExpense.currency !== "CZK"
+          ? [["CZK", moneyText(ctx.locale, loadedExpense.totalCzk, "CZK")] as const]
+          : []),
+        [
+          tLocal(ctx.locale, "deductibleVat"),
+          loadedExpense.deductibleVat !== null
+            ? moneyText(
+                ctx.locale,
+                loadedExpense.deductibleVat.amount,
+                loadedExpense.deductibleVat.currency,
+              )
+            : "—",
+        ],
+        [tr.t("common.field.category"), loadedExpense.category ?? "—"],
+        [
+          tr.t("common.field.tags"),
+          loadedExpense.tags.length > 0 ? Arr.join(loadedExpense.tags, ", ") : "—",
+        ],
+        [tr.t("common.field.note"), loadedExpense.note ?? "—"],
+      ]),
+    ]),
+    card(h, [
+      cardTitle(
+        h,
+        tLocal(ctx.locale, "paymentsTitle"),
+        writable && loadedExpense.status === "complete"
+          ? [
+              button(h, {
+                label: tr.t("expenses.detail.partialPayment"),
+                small: true,
+                onClick: Message.OpenedPaymentDialog({ presetFull: false }),
+              }),
+            ]
+          : [],
+      ),
+      payments.length === 0
+        ? h.p.class(ui.muted).children([tLocal(ctx.locale, "paymentsEmpty")])
+        : table(h, {
+            caption: tLocal(ctx.locale, "paymentsTitle"),
+            rows: payments,
+            rowKey: (p) => p.id,
+            columns: [
+              {
+                header: tLocal(ctx.locale, "paidOn"),
+                cell: (p) => dateText(ctx.locale, p.paidOn),
+              },
+              {
+                header: tLocal(ctx.locale, "method"),
+                cell: (p) => enumLabel(tr, "paymentMethod", p.method),
+              },
+              {
+                header: tr.t("common.field.amount"),
+                align: "end",
+                numeric: true,
+                cell: (p) => moneyText(ctx.locale, p.amount.amount, p.amount.currency),
+              },
+              {
+                header: "",
+                align: "end",
+                cell: (p) =>
+                  writable
+                    ? button(h, {
+                        label: tr.t("common.action.remove"),
+                        variant: "ghost",
+                        small: true,
+                        onClick: Message.RequestedRemovePayment({ id: p.id }),
+                      })
+                    : h.text(""),
+              },
+            ],
+          }),
+    ]),
+  ]);
+
+const viewExpensePaymentDialog = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+): Markup<Message> =>
+  model.paymentDialog !== null
+    ? dialog(h, {
+        id: "expense-payment-dialog",
+        title: tLocal(ctx.locale, "recordPaymentTitle"),
+        onClose: Message.ClosedPaymentDialog(),
+        body: [
+          ...(model.paymentDialog.error !== null
+            ? [banner(h, { text: model.paymentDialog.error, tone: "error" })]
+            : []),
+          textField(h, {
+            id: "pay-amount",
+            label: tr.t("common.field.amount"),
+            value: model.paymentDialog.amount,
+            mono: true,
+            onInput: (value) => Message.ChangedPaymentField({ field: "amount", value }),
+          }),
+          textField(h, {
+            id: "pay-date",
+            label: tLocal(ctx.locale, "paidOn"),
+            type: "date",
+            value: model.paymentDialog.paidOn,
+            onInput: (value) => Message.ChangedPaymentField({ field: "paidOn", value }),
+          }),
+          selectField(h, {
+            id: "pay-method",
+            label: tLocal(ctx.locale, "method"),
+            value: model.paymentDialog.method,
+            options: Arr.map(PAYMENT_METHODS, (pm) => ({
+              value: pm,
+              label: enumLabel(tr, "paymentMethod", pm),
+            })),
+            onChange: (value) => Message.ChangedPaymentField({ field: "method", value }),
+          }),
+          textField(h, {
+            id: "pay-note",
+            label: tr.t("common.field.note"),
+            value: model.paymentDialog.note,
+            onInput: (value) => Message.ChangedPaymentField({ field: "note", value }),
+          }),
+        ],
+        actions: [
+          button(h, {
+            label: tr.t("common.action.cancel"),
+            onClick: Message.ClosedPaymentDialog(),
+          }),
+          button(h, {
+            label: tr.t("common.action.confirm"),
+            variant: "primary",
+            busy: model.paymentDialog.submitting,
+            onClick: Message.SubmittedPayment(),
+          }),
+        ],
+      })
+    : h.text("");
+
+const viewRemoveExpensePaymentDialog = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+): Markup<Message> =>
+  model.confirmRemovePaymentId !== null
+    ? dialog(h, {
+        id: "expense-remove-payment-dialog",
+        title: tLocal(ctx.locale, "removePaymentTitle"),
+        onClose: Message.CancelledRemovePayment(),
+        alert: true,
+        body: [
+          textField(h, {
+            id: "pay-remove-reason",
+            label: tLocal(ctx.locale, "removePaymentReason"),
+            value: model.removePaymentReason,
+            onInput: (value) => Message.ChangedRemovePaymentReason({ value }),
+          }),
+        ],
+        actions: [
+          button(h, {
+            label: tr.t("common.action.cancel"),
+            onClick: Message.CancelledRemovePayment(),
+          }),
+          button(h, {
+            label: tr.t("common.action.remove"),
+            variant: "danger",
+            busy: model.removingPayment,
+            onClick: Message.ConfirmedRemovePayment(),
+          }),
+        ],
+      })
+    : h.text("");
+
+const viewExpenseDetail = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  writable: boolean,
+  route: Extract<Route, { _tag: "Expense" }>,
+  loadedExpense: ExpenseViewRecord,
+): Markup<Message> => {
   const payments = Remote.dataOf(model.payments) ?? [];
 
   return page(h, [
@@ -2638,110 +2967,7 @@ export const view: {
       )
       .children([
         renderAttachmentViewer(h, ctx, model, loadedExpense, writable),
-        h.div.class(ui.stack).children([
-          card(h, [
-            cardTitle(h, tr.t("expenses.editor.title")),
-            dl(h, [
-              [tr.t("expenses.editor.supplier"), loadedExpense.supplier?.name ?? "—"],
-              [
-                tr.t("common.field.ico"),
-                loadedExpense.supplier?.ico !== null && loadedExpense.supplier?.ico !== undefined
-                  ? mono(h, loadedExpense.supplier.ico)
-                  : "—",
-              ],
-              [
-                tr.t("expenses.editor.number"),
-                loadedExpense.supplierDocumentNumber !== null
-                  ? mono(h, loadedExpense.supplierDocumentNumber)
-                  : "—",
-              ],
-              [tr.t("expenses.editor.issueDate"), dateText(ctx.locale, loadedExpense.issuedOn)],
-              [
-                tr.t("expenses.editor.taxableSupplyDate"),
-                dateText(ctx.locale, loadedExpense.taxableSupplyOn),
-              ],
-              [tr.t("expenses.editor.dueDate"), dateText(ctx.locale, loadedExpense.dueOn)],
-              [
-                tr.t("expenses.editor.gross"),
-                loadedExpense.total !== null && loadedExpense.currency !== null
-                  ? h.strong.children([
-                      moneyText(ctx.locale, loadedExpense.total, loadedExpense.currency),
-                    ])
-                  : "—",
-              ],
-              ...(loadedExpense.totalCzk !== null && loadedExpense.currency !== "CZK"
-                ? [["CZK", moneyText(ctx.locale, loadedExpense.totalCzk, "CZK")] as const]
-                : []),
-              [
-                tLocal(ctx.locale, "deductibleVat"),
-                loadedExpense.deductibleVat !== null
-                  ? moneyText(
-                      ctx.locale,
-                      loadedExpense.deductibleVat.amount,
-                      loadedExpense.deductibleVat.currency,
-                    )
-                  : "—",
-              ],
-              [tr.t("common.field.category"), loadedExpense.category ?? "—"],
-              [
-                tr.t("common.field.tags"),
-                loadedExpense.tags.length > 0 ? Arr.join(loadedExpense.tags, ", ") : "—",
-              ],
-              [tr.t("common.field.note"), loadedExpense.note ?? "—"],
-            ]),
-          ]),
-          card(h, [
-            cardTitle(
-              h,
-              tLocal(ctx.locale, "paymentsTitle"),
-              writable && loadedExpense.status === "complete"
-                ? [
-                    button(h, {
-                      label: tr.t("expenses.detail.partialPayment"),
-                      small: true,
-                      onClick: Message.OpenedPaymentDialog({ presetFull: false }),
-                    }),
-                  ]
-                : [],
-            ),
-            payments.length === 0
-              ? h.p.class(ui.muted).children([tLocal(ctx.locale, "paymentsEmpty")])
-              : table(h, {
-                  caption: tLocal(ctx.locale, "paymentsTitle"),
-                  rows: payments,
-                  rowKey: (p) => p.id,
-                  columns: [
-                    {
-                      header: tLocal(ctx.locale, "paidOn"),
-                      cell: (p) => dateText(ctx.locale, p.paidOn),
-                    },
-                    {
-                      header: tLocal(ctx.locale, "method"),
-                      cell: (p) => enumLabel(tr, "paymentMethod", p.method),
-                    },
-                    {
-                      header: tr.t("common.field.amount"),
-                      align: "end",
-                      numeric: true,
-                      cell: (p) => moneyText(ctx.locale, p.amount.amount, p.amount.currency),
-                    },
-                    {
-                      header: "",
-                      align: "end",
-                      cell: (p) =>
-                        writable
-                          ? button(h, {
-                              label: tr.t("common.action.remove"),
-                              variant: "ghost",
-                              small: true,
-                              onClick: Message.RequestedRemovePayment({ id: p.id }),
-                            })
-                          : h.text(""),
-                    },
-                  ],
-                }),
-          ]),
-        ]),
+        viewExpenseDetailCards(ctx, h, tr, writable, loadedExpense, payments),
       ]),
     model.confirmDetachId !== null
       ? dialog(h, {
@@ -2779,87 +3005,56 @@ export const view: {
           ],
         })
       : h.text(""),
-    model.paymentDialog !== null
-      ? dialog(h, {
-          id: "expense-payment-dialog",
-          title: tLocal(ctx.locale, "recordPaymentTitle"),
-          onClose: Message.ClosedPaymentDialog(),
-          body: [
-            ...(model.paymentDialog.error !== null
-              ? [banner(h, { text: model.paymentDialog.error, tone: "error" })]
-              : []),
-            textField(h, {
-              id: "pay-amount",
-              label: tr.t("common.field.amount"),
-              value: model.paymentDialog.amount,
-              mono: true,
-              onInput: (value) => Message.ChangedPaymentField({ field: "amount", value }),
-            }),
-            textField(h, {
-              id: "pay-date",
-              label: tLocal(ctx.locale, "paidOn"),
-              type: "date",
-              value: model.paymentDialog.paidOn,
-              onInput: (value) => Message.ChangedPaymentField({ field: "paidOn", value }),
-            }),
-            selectField(h, {
-              id: "pay-method",
-              label: tLocal(ctx.locale, "method"),
-              value: model.paymentDialog.method,
-              options: Arr.map(PAYMENT_METHODS, (pm) => ({
-                value: pm,
-                label: enumLabel(tr, "paymentMethod", pm),
-              })),
-              onChange: (value) => Message.ChangedPaymentField({ field: "method", value }),
-            }),
-            textField(h, {
-              id: "pay-note",
-              label: tr.t("common.field.note"),
-              value: model.paymentDialog.note,
-              onInput: (value) => Message.ChangedPaymentField({ field: "note", value }),
-            }),
-          ],
-          actions: [
-            button(h, {
-              label: tr.t("common.action.cancel"),
-              onClick: Message.ClosedPaymentDialog(),
-            }),
-            button(h, {
-              label: tr.t("common.action.confirm"),
-              variant: "primary",
-              busy: model.paymentDialog.submitting,
-              onClick: Message.SubmittedPayment(),
-            }),
-          ],
-        })
-      : h.text(""),
-    model.confirmRemovePaymentId !== null
-      ? dialog(h, {
-          id: "expense-remove-payment-dialog",
-          title: tLocal(ctx.locale, "removePaymentTitle"),
-          onClose: Message.CancelledRemovePayment(),
-          alert: true,
-          body: [
-            textField(h, {
-              id: "pay-remove-reason",
-              label: tLocal(ctx.locale, "removePaymentReason"),
-              value: model.removePaymentReason,
-              onInput: (value) => Message.ChangedRemovePaymentReason({ value }),
-            }),
-          ],
-          actions: [
-            button(h, {
-              label: tr.t("common.action.cancel"),
-              onClick: Message.CancelledRemovePayment(),
-            }),
-            button(h, {
-              label: tr.t("common.action.remove"),
-              variant: "danger",
-              busy: model.removingPayment,
-              onClick: Message.ConfirmedRemovePayment(),
-            }),
-          ],
-        })
-      : h.text(""),
+    viewExpensePaymentDialog(model, ctx, h, tr),
+    viewRemoveExpensePaymentDialog(model, ctx, h, tr),
   ]);
+};
+
+export const view: {
+  (ctx: PageContext, h: Html.H<Message>): (model: Model) => Markup<Message>;
+  (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message>;
+} = Fn.dual(3, (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
+  const tr = translator(ctx.locale);
+  const route = model.route;
+  const writable = canWrite(ctx);
+
+  // --- Screen 13: Expenses List ---
+  if (route._tag === "Expenses") return viewExpenseList(model, ctx, h, tr, writable, route);
+
+  // --- Screen 13: Quick Capture ---
+  if (route._tag === "ExpenseCapture") return viewExpenseCapture(model, ctx, h, tr, route);
+
+  // --- Screen 14: Expense Editor / Detail ---
+  const loadedExpense = Remote.dataOf(model.detail);
+
+  if (route.id !== "new" && (model.detail._tag === "Loading" || model.detail._tag === "Idle")) {
+    return page(h, [
+      pageHeader(h, { title: tr.t("expenses.editor.title") }),
+      card(h, [skeleton(h, "45%", "1.4rem"), skeleton(h, "100%", "14rem")]),
+    ]);
+  }
+
+  if (route.id !== "new" && model.detail._tag === "Failed") {
+    return page(h, [
+      pageHeader(h, { title: tr.t("expenses.editor.title") }),
+      banner(h, {
+        text: textOf(tr, model.detail.failure.text),
+        tone: "error",
+        action: button(h, {
+          label: tr.t("common.action.retry"),
+          small: true,
+          onClick: Message.ClickedRetryDetail(),
+        }),
+      }),
+    ]);
+  }
+
+  // Editor mode
+  if ((route.id === "new" || route.mode === "edit") && model.editor !== null && writable)
+    return viewExpenseEditor(model, ctx, h, tr, writable, route, loadedExpense, model.editor);
+
+  // Detail (read-only / accountant view)
+  if (loadedExpense === undefined)
+    return page(h, [pageHeader(h, { title: tr.t("expenses.editor.title") })]);
+  return viewExpenseDetail(model, ctx, h, tr, writable, route, loadedExpense);
 });

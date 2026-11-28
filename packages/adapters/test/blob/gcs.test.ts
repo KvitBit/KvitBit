@@ -432,9 +432,10 @@ describe("GcsBlobStorage resumable uploads", () => {
 
   test("a body over the limit mid-upload cancels the session and creates no object", async () => {
     const fake = fakeGcs();
+    const body = Stream.fromEffectRepeat(Effect.succeed(new Uint8Array(quarterMiB)));
     const error = await run(
       layerFor(fake, opts),
-      withStore((store) => Effect.flip(store.put(key("ws/huge"), endless, meta(3 * quarterMiB)))),
+      withStore((store) => Effect.flip(store.put(key("ws/huge"), body, meta(3 * quarterMiB)))),
     );
     expect(error).toBeInstanceOf(BlobTooLarge);
     expect(fake.objects.has("ws/huge")).toBe(false);
@@ -518,6 +519,34 @@ describe("GcsBlobStorage review fixes", () => {
       withStore((store) => store.put(key("ws/once"), Stream.make(data), meta(10 ** 7))),
     );
     expect(fake.objects.get("ws/once")).toEqual(data);
+  });
+
+  test("a 308 with no progress spends a retry and cancels when retries run out", async () => {
+    const fake = fakeGcs(
+      [],
+      [
+        { persist: 0, status: 308 },
+        { persist: 0, status: 308 },
+      ],
+    );
+    const error = await run(
+      layerFor(fake, { ...opts, retries: 1 }),
+      withStore((store) =>
+        Effect.flip(store.put(key("ws/stalled"), Stream.make(data), meta(10 ** 7))),
+      ),
+    );
+    expect(error).toMatchObject({
+      _tag: "BlobUnavailable",
+      cause: "resumable upload made no progress",
+    });
+    expect(Arr.map(fake.seen, (request) => request.contentRange ?? request.method)).toEqual([
+      "POST",
+      `bytes 0-${quarterMiB - 1}/*`,
+      `bytes 0-${quarterMiB - 1}/*`,
+      "DELETE",
+    ]);
+    expect(fake.sessions.size).toBe(0);
+    expect(fake.objects.has("ws/stalled")).toBe(false);
   });
 
   test("errors never carry the resumable session id", async () => {

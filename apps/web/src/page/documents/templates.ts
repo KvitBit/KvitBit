@@ -593,25 +593,11 @@ const updateImpl = (
   const loaded = Remote.dataOf(model.data);
 
   return Message.match(message, {
-    Loaded: ({ seq, data }) => {
-      const nextData = Remote.succeed(model.data, seq, data);
-      let next: Model = { ...model, data: nextData };
-      if (data.activeTemplate !== null) {
-        next = hydrateTemplateForm(next, data.activeTemplate);
-      }
-      return { model: next };
-    },
+    Loaded: (reply) => onLoaded(model, reply),
     Failed: ({ seq, failure }) => ({
       model: { ...model, data: Remote.fail(model.data, seq, failure) },
     }),
-    ClickedRetry: () => {
-      if (ws === null) return { model };
-      const data = Remote.load(model.data);
-      return {
-        model: { ...model, data },
-        commands: [loadCommand(ws.id, route, Remote.seqOf(data))],
-      };
-    },
+    ClickedRetry: () => onClickedRetry(ws, model, route),
     ChangedName: ({ value }) => ({ model: { ...model, name: value, formError: null } }),
     ChangedKind: ({ value }) => ({
       model: { ...model, kind: value === "proforma" ? "proforma" : "invoice" },
@@ -651,72 +637,10 @@ const updateImpl = (
         nextLineKey: model.lines.length <= 1 ? model.nextLineKey + 1 : model.nextLineKey,
       },
     }),
-    SubmittedTemplate: () => {
-      if (ws === null || model.busy) return { model };
-      const payload = buildTemplateInput(model);
-      if (payload === null) {
-        return { model: { ...model, formError: txt(ctx.locale, "needNameAndContact") } };
-      }
-      const existing = loaded?.activeTemplate ?? null;
-      return {
-        model: { ...model, busy: true, formError: null },
-        commands: [
-          apiCommand(
-            Message,
-            "SaveTemplate",
-            (c) =>
-              existing !== null
-                ? c.templates.update({
-                    params: { workspaceId: ws.id, templateId: existing.id },
-                    headers: ifMatch(existing.revision),
-                    payload,
-                  })
-                : withIdempotencyKey((headers) =>
-                    c.templates.create({
-                      params: { workspaceId: ws.id },
-                      headers,
-                      payload,
-                    }),
-                  ),
-            (savedRaw): Message => {
-              const saved = readTemplate(savedRaw);
-              const nav =
-                existing === null && saved !== undefined
-                  ? href({ _tag: "Template", ws: route.ws, id: saved.id, tab: "template" })
-                  : undefined;
-              const result = { toast: txt(ctx.locale, "toastSaved"), reload: existing !== null };
-              return Message.MutationSucceeded(
-                nav === undefined ? result : { ...result, navigateTo: nav },
-              );
-            },
-            (failure): Message => Message.MutationFailed({ failure }),
-          ),
-        ],
-      };
-    },
+    SubmittedTemplate: () => onSubmittedTemplate(ws, model, ctx, loaded, route),
     OpenedArchiveDialog: () => ({ model: { ...model, archiveDialogOpen: true } }),
     ClosedArchiveDialog: () => ({ model: { ...model, archiveDialogOpen: false } }),
-    ConfirmedArchive: () => {
-      const existing = loaded?.activeTemplate ?? null;
-      if (ws === null || existing === null || model.busy) return { model };
-      return {
-        model: { ...model, busy: true, archiveDialogOpen: false },
-        commands: [
-          apiCommand(
-            Message,
-            "ArchiveTemplate",
-            (c) => c.templates.archive({ params: { workspaceId: ws.id, templateId: existing.id } }),
-            (): Message =>
-              Message.MutationSucceeded({
-                toast: txt(ctx.locale, "toastArchived"),
-                navigateTo: href({ _tag: "Templates", ws: route.ws }),
-                reload: false,
-              }),
-            (failure): Message => Message.MutationFailed({ failure }),
-          ),
-        ],
-      };
-    },
+    ConfirmedArchive: () => onConfirmedArchive(loaded, ws, model, ctx, route),
     ChangedCadenceCount: ({ value }) => ({ model: { ...model, cadenceCount: value } }),
     ChangedCadenceUnit: ({ value }) => ({
       model: {
@@ -730,111 +654,11 @@ const updateImpl = (
       model: { ...model, issueAs: value === "proforma" ? "proforma" : "invoice" },
     }),
     ToggledAutoSend: ({ checked }) => ({ model: { ...model, autoSend: checked } }),
-    SubmittedSchedule: () => {
-      const existing = loaded?.activeTemplate ?? null;
-      if (ws === null || existing === null || model.busy) return { model };
-      const count = Math.max(1, Number.parseInt(model.cadenceCount, 10) || 1);
-      const every =
-        model.cadenceUnit === "weeks"
-          ? ({ weeks: count } as const)
-          : model.cadenceUnit === "years"
-            ? ({ years: count } as const)
-            : ({ months: count } as const);
-      const startOn = isIsoDateString(model.startOn) ? model.startOn : todayPrague();
-      const endOn = isIsoDateString(model.endOn) ? model.endOn : undefined;
-      return {
-        model: { ...model, busy: true, formError: null },
-        commands: [
-          apiCommand(
-            Message,
-            "SaveSchedule",
-            (client) => {
-              const schedule = { every, startOn, issueAs: model.issueAs, autoSend: model.autoSend };
-              return client.templates.setSchedule({
-                params: { workspaceId: ws.id, templateId: existing.id },
-                headers: ifMatch(existing.revision),
-                payload: endOn === undefined ? schedule : { ...schedule, endOn },
-              });
-            },
-            (): Message =>
-              Message.MutationSucceeded({
-                toast: txt(ctx.locale, "toastScheduleSaved"),
-                reload: true,
-              }),
-            (failure): Message => Message.MutationFailed({ failure }),
-          ),
-        ],
-      };
-    },
-    ClickedRemoveSchedule: () => {
-      const existing = loaded?.activeTemplate ?? null;
-      if (ws === null || existing === null || model.busy) return { model };
-      return {
-        model: { ...model, busy: true, formError: null },
-        commands: [
-          apiCommand(
-            Message,
-            "RemoveSchedule",
-            (c) =>
-              c.templates.removeSchedule({
-                params: { workspaceId: ws.id, templateId: existing.id },
-                headers: ifMatch(existing.revision),
-              }),
-            (): Message =>
-              Message.MutationSucceeded({
-                toast: txt(ctx.locale, "toastScheduleRemoved"),
-                reload: true,
-              }),
-            (failure): Message => Message.MutationFailed({ failure }),
-          ),
-        ],
-      };
-    },
-    ClickedResumeSchedule: ({ templateId }) => {
-      if (ws === null || model.busy) return { model };
-      return {
-        model: { ...model, busy: true, formError: null },
-        commands: [
-          apiCommand(
-            Message,
-            "ResumeSchedule",
-            (c) =>
-              c.templates.resume({
-                params: { workspaceId: ws.id, templateId: TemplateId.make(templateId) },
-              }),
-            (): Message =>
-              Message.MutationSucceeded({
-                toast: txt(ctx.locale, "toastResumed"),
-                reload: true,
-              }),
-            (failure): Message => Message.MutationFailed({ failure }),
-          ),
-        ],
-      };
-    },
-    ClickedUseTemplate: ({ templateId }) => {
-      if (ws === null || model.busy || !canRole(ws.role, "document.draft")) return { model };
-      if (model.pendingUse !== null && model.pendingUse.templateId !== templateId) return { model };
-      const key = model.pendingUse?.key ?? null;
-      return key === null
-        ? {
-            model: { ...model, busy: true, formError: null, pendingUse: { templateId, key } },
-            commands: [
-              mintRequestKeyCommand("MintTemplateUseKey", (requestKey) =>
-                Message.GotTemplateUseKey({ key: requestKey }),
-              ),
-            ],
-          }
-        : useTemplate(model, ws.id, templateId, key);
-    },
-    GotTemplateUseKey: ({ key }) => {
-      if (!model.busy || model.pendingUse === null || model.pendingUse.key !== null)
-        return { model };
-      if (ws === null || !canRole(ws.role, "document.draft")) {
-        return { model: { ...model, busy: false, pendingUse: null } };
-      }
-      return useTemplate(model, ws.id, model.pendingUse.templateId, key);
-    },
+    SubmittedSchedule: () => onSubmittedSchedule(loaded, ws, model, ctx),
+    ClickedRemoveSchedule: () => onClickedRemoveSchedule(loaded, ws, model, ctx),
+    ClickedResumeSchedule: (reply) => onClickedResumeSchedule(ws, model, ctx, reply),
+    ClickedUseTemplate: (reply) => onClickedUseTemplate(ws, model, reply),
+    GotTemplateUseKey: (reply) => onGotTemplateUseKey(model, ws, reply),
     UsedTemplate: ({ id }) => ({
       model: { ...model, busy: false, pendingUse: null, formError: null },
       outMessage: Intent_.navigate(href({ _tag: "DocumentEdit", ws: route.ws, id })),
@@ -847,21 +671,7 @@ const updateImpl = (
         formError: textOf(translator(ctx.locale), failure.text),
       },
     }),
-    MutationSucceeded: ({ toast, navigateTo, reload }) => {
-      const nextBase: Model = { ...model, busy: false, formError: null };
-      if (navigateTo !== undefined) {
-        return { model: nextBase, outMessage: Intent_.navigate(navigateTo) };
-      }
-      if (reload && ws !== null) {
-        const nextData = Remote.load(model.data);
-        return {
-          model: { ...nextBase, data: nextData },
-          commands: [loadCommand(ws.id, route, Remote.seqOf(nextData))],
-          outMessage: Intent_.toast(toast),
-        };
-      }
-      return { model: nextBase, outMessage: Intent_.toast(toast) };
-    },
+    MutationSucceeded: (reply) => onMutationSucceeded(model, ws, route, reply),
     MutationFailed: ({ failure }) => ({
       model: {
         ...model,
@@ -870,6 +680,255 @@ const updateImpl = (
       },
     }),
   } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
+};
+
+const onLoaded = (model: Model, { seq, data }: Extract<Message, { readonly _tag: "Loaded" }>) => {
+  const nextData = Remote.succeed(model.data, seq, data);
+  let next: Model = { ...model, data: nextData };
+  if (data.activeTemplate !== null) {
+    next = hydrateTemplateForm(next, data.activeTemplate);
+  }
+  return { model: next };
+};
+
+const onClickedRetry = (ws: PageContext["workspace"], model: Model, route: Route) => {
+  if (ws === null) return { model };
+  const data = Remote.load(model.data);
+  return {
+    model: { ...model, data },
+    commands: [loadCommand(ws.id, route, Remote.seqOf(data))],
+  };
+};
+
+const onSubmittedTemplate = (
+  ws: PageContext["workspace"],
+  model: Model,
+  ctx: PageContext,
+  loaded: typeof TemplatesData.Type | undefined,
+  route: Route,
+) => {
+  if (ws === null || model.busy) return { model };
+  const payload = buildTemplateInput(model);
+  if (payload === null) {
+    return { model: { ...model, formError: txt(ctx.locale, "needNameAndContact") } };
+  }
+  const existing = loaded?.activeTemplate ?? null;
+  return {
+    model: { ...model, busy: true, formError: null },
+    commands: [
+      apiCommand(
+        Message,
+        "SaveTemplate",
+        (c) =>
+          existing !== null
+            ? c.templates.update({
+                params: { workspaceId: ws.id, templateId: existing.id },
+                headers: ifMatch(existing.revision),
+                payload,
+              })
+            : withIdempotencyKey((headers) =>
+                c.templates.create({
+                  params: { workspaceId: ws.id },
+                  headers,
+                  payload,
+                }),
+              ),
+        (savedRaw): Message => {
+          const saved = readTemplate(savedRaw);
+          const nav =
+            existing === null && saved !== undefined
+              ? href({ _tag: "Template", ws: route.ws, id: saved.id, tab: "template" })
+              : undefined;
+          const result = { toast: txt(ctx.locale, "toastSaved"), reload: existing !== null };
+          return Message.MutationSucceeded(
+            nav === undefined ? result : { ...result, navigateTo: nav },
+          );
+        },
+        (failure): Message => Message.MutationFailed({ failure }),
+      ),
+    ],
+  };
+};
+
+const onConfirmedArchive = (
+  loaded: typeof TemplatesData.Type | undefined,
+  ws: PageContext["workspace"],
+  model: Model,
+  ctx: PageContext,
+  route: Route,
+) => {
+  const existing = loaded?.activeTemplate ?? null;
+  if (ws === null || existing === null || model.busy) return { model };
+  return {
+    model: { ...model, busy: true, archiveDialogOpen: false },
+    commands: [
+      apiCommand(
+        Message,
+        "ArchiveTemplate",
+        (c) => c.templates.archive({ params: { workspaceId: ws.id, templateId: existing.id } }),
+        (): Message =>
+          Message.MutationSucceeded({
+            toast: txt(ctx.locale, "toastArchived"),
+            navigateTo: href({ _tag: "Templates", ws: route.ws }),
+            reload: false,
+          }),
+        (failure): Message => Message.MutationFailed({ failure }),
+      ),
+    ],
+  };
+};
+
+const onSubmittedSchedule = (
+  loaded: typeof TemplatesData.Type | undefined,
+  ws: PageContext["workspace"],
+  model: Model,
+  ctx: PageContext,
+) => {
+  const existing = loaded?.activeTemplate ?? null;
+  if (ws === null || existing === null || model.busy) return { model };
+  const count = Math.max(1, Number.parseInt(model.cadenceCount, 10) || 1);
+  const every =
+    model.cadenceUnit === "weeks"
+      ? ({ weeks: count } as const)
+      : model.cadenceUnit === "years"
+        ? ({ years: count } as const)
+        : ({ months: count } as const);
+  const startOn = isIsoDateString(model.startOn) ? model.startOn : todayPrague();
+  const endOn = isIsoDateString(model.endOn) ? model.endOn : undefined;
+  return {
+    model: { ...model, busy: true, formError: null },
+    commands: [
+      apiCommand(
+        Message,
+        "SaveSchedule",
+        (client) => {
+          const schedule = { every, startOn, issueAs: model.issueAs, autoSend: model.autoSend };
+          return client.templates.setSchedule({
+            params: { workspaceId: ws.id, templateId: existing.id },
+            headers: ifMatch(existing.revision),
+            payload: endOn === undefined ? schedule : { ...schedule, endOn },
+          });
+        },
+        (): Message =>
+          Message.MutationSucceeded({
+            toast: txt(ctx.locale, "toastScheduleSaved"),
+            reload: true,
+          }),
+        (failure): Message => Message.MutationFailed({ failure }),
+      ),
+    ],
+  };
+};
+
+const onClickedRemoveSchedule = (
+  loaded: typeof TemplatesData.Type | undefined,
+  ws: PageContext["workspace"],
+  model: Model,
+  ctx: PageContext,
+) => {
+  const existing = loaded?.activeTemplate ?? null;
+  if (ws === null || existing === null || model.busy) return { model };
+  return {
+    model: { ...model, busy: true, formError: null },
+    commands: [
+      apiCommand(
+        Message,
+        "RemoveSchedule",
+        (c) =>
+          c.templates.removeSchedule({
+            params: { workspaceId: ws.id, templateId: existing.id },
+            headers: ifMatch(existing.revision),
+          }),
+        (): Message =>
+          Message.MutationSucceeded({
+            toast: txt(ctx.locale, "toastScheduleRemoved"),
+            reload: true,
+          }),
+        (failure): Message => Message.MutationFailed({ failure }),
+      ),
+    ],
+  };
+};
+
+const onClickedResumeSchedule = (
+  ws: PageContext["workspace"],
+  model: Model,
+  ctx: PageContext,
+  { templateId }: Extract<Message, { readonly _tag: "ClickedResumeSchedule" }>,
+) => {
+  if (ws === null || model.busy) return { model };
+  return {
+    model: { ...model, busy: true, formError: null },
+    commands: [
+      apiCommand(
+        Message,
+        "ResumeSchedule",
+        (c) =>
+          c.templates.resume({
+            params: { workspaceId: ws.id, templateId: TemplateId.make(templateId) },
+          }),
+        (): Message =>
+          Message.MutationSucceeded({
+            toast: txt(ctx.locale, "toastResumed"),
+            reload: true,
+          }),
+        (failure): Message => Message.MutationFailed({ failure }),
+      ),
+    ],
+  };
+};
+
+const onClickedUseTemplate = (
+  ws: PageContext["workspace"],
+  model: Model,
+  { templateId }: Extract<Message, { readonly _tag: "ClickedUseTemplate" }>,
+) => {
+  if (ws === null || model.busy || !canRole(ws.role, "document.draft")) return { model };
+  if (model.pendingUse !== null && model.pendingUse.templateId !== templateId) return { model };
+  const key = model.pendingUse?.key ?? null;
+  return key === null
+    ? {
+        model: { ...model, busy: true, formError: null, pendingUse: { templateId, key } },
+        commands: [
+          mintRequestKeyCommand("MintTemplateUseKey", (requestKey) =>
+            Message.GotTemplateUseKey({ key: requestKey }),
+          ),
+        ],
+      }
+    : useTemplate(model, ws.id, templateId, key);
+};
+
+const onGotTemplateUseKey = (
+  model: Model,
+  ws: PageContext["workspace"],
+  { key }: Extract<Message, { readonly _tag: "GotTemplateUseKey" }>,
+) => {
+  if (!model.busy || model.pendingUse === null || model.pendingUse.key !== null) return { model };
+  if (ws === null || !canRole(ws.role, "document.draft")) {
+    return { model: { ...model, busy: false, pendingUse: null } };
+  }
+  return useTemplate(model, ws.id, model.pendingUse.templateId, key);
+};
+
+const onMutationSucceeded = (
+  model: Model,
+  ws: PageContext["workspace"],
+  route: Route,
+  { toast, navigateTo, reload }: Extract<Message, { readonly _tag: "MutationSucceeded" }>,
+) => {
+  const nextBase: Model = { ...model, busy: false, formError: null };
+  if (navigateTo !== undefined) {
+    return { model: nextBase, outMessage: Intent_.navigate(navigateTo) };
+  }
+  if (reload && ws !== null) {
+    const nextData = Remote.load(model.data);
+    return {
+      model: { ...nextBase, data: nextData },
+      commands: [loadCommand(ws.id, route, Remote.seqOf(nextData))],
+      outMessage: Intent_.toast(toast),
+    };
+  }
+  return { model: nextBase, outMessage: Intent_.toast(toast) };
 };
 
 export const update: {
@@ -892,7 +951,7 @@ export const title: {
 
 const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
   const { locale } = ctx;
-  const t = translator(locale);
+
   const ws = ctx.workspace;
   const route = model.route;
   if (ws === null) {
@@ -902,184 +961,18 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
   const loaded = Remote.dataOf(model.data);
 
   if (model.data._tag === "Failed") {
-    return page(h, [
-      pageHeader(h, { title: txt(locale, "listTitle") }),
-      banner(h, {
-        text: textOf(t, model.data.failure.text),
-        tone: "error",
-        action: button(h, {
-          label: sharedCopy(locale, "retry"),
-          onClick: Message.ClickedRetry(),
-          small: true,
-        }),
-      }),
-    ]);
+    return renderTemplatesFailure(h, locale, model.data.failure);
   }
 
   // --- List view (/w/:ws/templates) ---
   if (route._tag === "Templates") {
-    const templates = loaded?.templates ?? [];
-    const pausedTemplates = Arr.filter(templates, (tpl) => tpl.schedule?.paused === true);
-
-    return page(h, [
-      pageHeader(h, {
-        title: txt(locale, "listTitle"),
-        subtitle: txt(locale, "listSubtitle"),
-        actions: [
-          linkButton(h, {
-            label: txt(locale, "newTemplate"),
-            href: href({ _tag: "Template", ws: slug, id: "new", tab: "template" }),
-            variant: "primary",
-          }),
-        ],
-      }),
-      ...(model.formError === null
-        ? []
-        : [
-            banner(h, {
-              text: model.formError,
-              tone: "error",
-              action:
-                model.pendingUse !== null && canRole(ws.role, "document.draft")
-                  ? button(h, {
-                      label: sharedCopy(locale, "retry"),
-                      onClick: Message.ClickedUseTemplate({
-                        templateId: model.pendingUse.templateId,
-                      }),
-                      small: true,
-                    })
-                  : undefined,
-            }),
-          ]),
-      ...(pausedTemplates.length > 0
-        ? [
-            banner(h, {
-              text: txt(locale, "attentionBanner", { count: pausedTemplates.length }),
-              tone: "error",
-            }),
-          ]
-        : []),
-      loaded === undefined
-        ? h.div
-            .class("grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4")
-            .attr("aria-busy", String(true))
-            .children([
-              card(h, [skeleton(h, "60%", "1.2rem"), skeleton(h, "90%", "1rem")]),
-              card(h, [skeleton(h, "60%", "1.2rem"), skeleton(h, "90%", "1rem")]),
-            ])
-        : templates.length === 0
-          ? emptyState(h, {
-              title: txt(locale, "emptyTitle"),
-              body: txt(locale, "emptyBody"),
-              action: linkButton(h, {
-                label: txt(locale, "newTemplate"),
-                href: href({ _tag: "Template", ws: slug, id: "new", tab: "template" }),
-                variant: "primary",
-              }),
-            })
-          : h.div.class("grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4").children(
-              Arr.map(templates, (tpl) => {
-                const contactName =
-                  Arr.findFirst(loaded.contacts, (c) => c.id === tpl.input.contact).pipe(
-                    Option.getOrUndefined,
-                  )?.name ?? "—";
-                const sched = tpl.schedule;
-                const schedBadge =
-                  sched === null
-                    ? badge(h, txt(locale, "scheduleNone"), "outline")
-                    : sched.paused
-                      ? badge(h, txt(locale, "schedulePaused"), "error")
-                      : sched.nextOccurrence === null
-                        ? badge(h, txt(locale, "scheduleEnded"), "neutral")
-                        : badge(h, txt(locale, "scheduleActive"), "paid");
-
-                return card(h, [
-                  h.div.class("flex flex-col gap-3").children([
-                    h.div
-                      .class(ui.spread)
-                      .children([
-                        h.strong.children([tpl.name]),
-                        h.div
-                          .class(ui.row)
-                          .children([kindBadge(h, locale, tpl.input.kind), schedBadge]),
-                      ]),
-                    h.span.class(cn(ui.small, ui.muted)).children([contactName]),
-                    ...(sched !== null && sched.nextOccurrence !== null
-                      ? [
-                          h.span.class(cn(ui.small, ui.num)).children([
-                            txt(locale, "nextRun", {
-                              date: fmtDate(locale, sched.nextOccurrence),
-                            }),
-                          ]),
-                        ]
-                      : []),
-                    ...(sched?.paused === true
-                      ? [
-                          banner(h, {
-                            text: txt(locale, "pausedAlert", {
-                              reason: sched.pausedReason ?? sched.pausedError ?? "error",
-                            }),
-                            tone: "error",
-                            action: button(h, {
-                              label: txt(locale, "resumeSchedule"),
-                              onClick: Message.ClickedResumeSchedule({ templateId: tpl.id }),
-                              small: true,
-                              busy: model.busy,
-                            }),
-                          }),
-                        ]
-                      : []),
-                    h.div.class(ui.row).children([
-                      button(h, {
-                        label: txt(locale, "useDraft"),
-                        onClick: Message.ClickedUseTemplate({ templateId: tpl.id }),
-                        disabled:
-                          !canRole(ws.role, "document.draft") ||
-                          (model.pendingUse !== null && model.pendingUse.templateId !== tpl.id),
-                        variant: "primary",
-                        small: true,
-                        busy: model.busy,
-                      }),
-                      linkButton(h, {
-                        label: txt(locale, "openTemplate"),
-                        href: href({ _tag: "Template", ws: slug, id: tpl.id, tab: "template" }),
-                        small: true,
-                      }),
-                    ]),
-                  ]),
-                ]);
-              }),
-            ),
-    ]);
+    return renderTemplateList(h, locale, model, ws, loaded);
   }
 
   // --- Detail/Editor view (/w/:ws/templates/:id) ---
   const isNew = route.id === "new";
   const existing = loaded?.activeTemplate ?? null;
   const runs = loaded?.runs ?? [];
-
-  const vatOptions: ReadonlyArray<{ readonly value: VatTreatment; readonly label: string }> = [
-    {
-      value: "standard",
-      label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "standard" })),
-    },
-    {
-      value: "reduced",
-      label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "reduced" })),
-    },
-    {
-      value: "reverse_charge",
-      label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "reverse_charge" })),
-    },
-    {
-      value: "exempt_intra_eu_goods",
-      label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "exempt_intra_eu_goods" })),
-    },
-    {
-      value: "outside_scope",
-      label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "outside_scope" })),
-    },
-  ];
 
   const tabBar = isNew
     ? []
@@ -1107,7 +1000,286 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
         }),
       ];
 
-  const templateTab = card(h, [
+  const templateTab = renderTemplateForm(h, locale, model, loaded, isNew);
+
+  const scheduleTab = renderScheduleTab(h, locale, model, existing);
+
+  const runsTab = renderRunsTab(h, locale, slug, runs);
+
+  const activeTab =
+    route.tab === "schedule" ? scheduleTab : route.tab === "runs" ? runsTab : templateTab;
+
+  return page(h, [
+    pageHeader(h, {
+      title: isNew
+        ? txt(locale, "newTemplate")
+        : model.name === ""
+          ? txt(locale, "listTitle")
+          : model.name,
+      actions: [
+        linkButton(h, {
+          label: txt(locale, "backToList"),
+          href: href({ _tag: "Templates", ws: slug }),
+          variant: "ghost",
+        }),
+      ],
+    }),
+    ...(model.formError !== null ? [banner(h, { text: model.formError, tone: "error" })] : []),
+    ...tabBar,
+    activeTab,
+    ...renderArchiveDialog(model, h, locale),
+  ]);
+};
+
+const renderArchiveDialog = (model: Model, h: Html.H<Message>, locale: PageContext["locale"]) =>
+  model.archiveDialogOpen
+    ? [
+        dialog(h, {
+          id: "dlg-archive-template",
+          title: txt(locale, "archiveDialogTitle"),
+          alert: true,
+          onClose: Message.ClosedArchiveDialog(),
+          body: [h.p.children([txt(locale, "archiveDialogBody")])],
+          actions: [
+            button(h, {
+              label: sharedCopy(locale, "cancel"),
+              onClick: Message.ClosedArchiveDialog(),
+            }),
+            button(h, {
+              label: txt(locale, "archiveConfirm"),
+              onClick: Message.ConfirmedArchive(),
+              variant: "danger",
+              busy: model.busy,
+            }),
+          ],
+        }),
+      ]
+    : [];
+
+const renderTemplatesFailure = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  failure: Failure,
+) =>
+  page(h, [
+    pageHeader(h, { title: txt(locale, "listTitle") }),
+    banner(h, {
+      text: textOf(translator(locale), failure.text),
+      tone: "error",
+      action: button(h, {
+        label: sharedCopy(locale, "retry"),
+        onClick: Message.ClickedRetry(),
+        small: true,
+      }),
+    }),
+  ]);
+
+const renderTemplateList = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+  ws: NonNullable<PageContext["workspace"]>,
+  loaded: typeof TemplatesData.Type | undefined,
+) => {
+  const slug = ws.slug;
+  const templates = loaded?.templates ?? [];
+  const pausedTemplates = Arr.filter(templates, (tpl) => tpl.schedule?.paused === true);
+
+  return page(h, [
+    pageHeader(h, {
+      title: txt(locale, "listTitle"),
+      subtitle: txt(locale, "listSubtitle"),
+      actions: [
+        linkButton(h, {
+          label: txt(locale, "newTemplate"),
+          href: href({ _tag: "Template", ws: slug, id: "new", tab: "template" }),
+          variant: "primary",
+        }),
+      ],
+    }),
+    ...renderTemplateUseError(model, h, ws, locale),
+    ...(pausedTemplates.length > 0
+      ? [
+          banner(h, {
+            text: txt(locale, "attentionBanner", { count: pausedTemplates.length }),
+            tone: "error",
+          }),
+        ]
+      : []),
+    loaded === undefined
+      ? h.div
+          .class("grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4")
+          .attr("aria-busy", String(true))
+          .children([
+            card(h, [skeleton(h, "60%", "1.2rem"), skeleton(h, "90%", "1rem")]),
+            card(h, [skeleton(h, "60%", "1.2rem"), skeleton(h, "90%", "1rem")]),
+          ])
+      : templates.length === 0
+        ? emptyState(h, {
+            title: txt(locale, "emptyTitle"),
+            body: txt(locale, "emptyBody"),
+            action: linkButton(h, {
+              label: txt(locale, "newTemplate"),
+              href: href({ _tag: "Template", ws: slug, id: "new", tab: "template" }),
+              variant: "primary",
+            }),
+          })
+        : h.div
+            .class("grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4")
+            .children(
+              Arr.map(templates, (tpl) => renderTemplateCard(h, locale, model, ws, loaded, tpl)),
+            ),
+  ]);
+};
+
+const renderTemplateCard = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+  ws: NonNullable<PageContext["workspace"]>,
+  loaded: typeof TemplatesData.Type,
+  tpl: TemplateViewData,
+) => {
+  const slug = ws.slug;
+  const contactName =
+    Arr.findFirst(loaded.contacts, (c) => c.id === tpl.input.contact).pipe(Option.getOrUndefined)
+      ?.name ?? "—";
+  const sched = tpl.schedule;
+  const schedBadge = scheduleBadge(sched, h, locale);
+
+  return card(h, [
+    h.div.class("flex flex-col gap-3").children([
+      h.div
+        .class(ui.spread)
+        .children([
+          h.strong.children([tpl.name]),
+          h.div.class(ui.row).children([kindBadge(h, locale, tpl.input.kind), schedBadge]),
+        ]),
+      h.span.class(cn(ui.small, ui.muted)).children([contactName]),
+      ...(sched !== null && sched.nextOccurrence !== null
+        ? [
+            h.span.class(cn(ui.small, ui.num)).children([
+              txt(locale, "nextRun", {
+                date: fmtDate(locale, sched.nextOccurrence),
+              }),
+            ]),
+          ]
+        : []),
+      ...renderPausedSchedule(sched, h, locale, tpl, model),
+      h.div.class(ui.row).children([
+        button(h, {
+          label: txt(locale, "useDraft"),
+          onClick: Message.ClickedUseTemplate({ templateId: tpl.id }),
+          disabled:
+            !canRole(ws.role, "document.draft") ||
+            (model.pendingUse !== null && model.pendingUse.templateId !== tpl.id),
+          variant: "primary",
+          small: true,
+          busy: model.busy,
+        }),
+        linkButton(h, {
+          label: txt(locale, "openTemplate"),
+          href: href({ _tag: "Template", ws: slug, id: tpl.id, tab: "template" }),
+          small: true,
+        }),
+      ]),
+    ]),
+  ]);
+};
+
+const scheduleBadge = (
+  sched: TemplateViewData["schedule"],
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+) =>
+  sched === null
+    ? badge(h, txt(locale, "scheduleNone"), "outline")
+    : sched.paused
+      ? badge(h, txt(locale, "schedulePaused"), "error")
+      : sched.nextOccurrence === null
+        ? badge(h, txt(locale, "scheduleEnded"), "neutral")
+        : badge(h, txt(locale, "scheduleActive"), "paid");
+
+const renderPausedSchedule = (
+  sched: TemplateViewData["schedule"],
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  tpl: TemplateViewData,
+  model: Model,
+) =>
+  sched?.paused === true
+    ? [
+        banner(h, {
+          text: txt(locale, "pausedAlert", {
+            reason: sched.pausedReason ?? sched.pausedError ?? "error",
+          }),
+          tone: "error",
+          action: button(h, {
+            label: txt(locale, "resumeSchedule"),
+            onClick: Message.ClickedResumeSchedule({ templateId: tpl.id }),
+            small: true,
+            busy: model.busy,
+          }),
+        }),
+      ]
+    : [];
+
+const renderTemplateUseError = (
+  model: Model,
+  h: Html.H<Message>,
+  ws: NonNullable<PageContext["workspace"]>,
+  locale: PageContext["locale"],
+) =>
+  model.formError === null
+    ? []
+    : [
+        banner(h, {
+          text: model.formError,
+          tone: "error",
+          action:
+            model.pendingUse !== null && canRole(ws.role, "document.draft")
+              ? button(h, {
+                  label: sharedCopy(locale, "retry"),
+                  onClick: Message.ClickedUseTemplate({
+                    templateId: model.pendingUse.templateId,
+                  }),
+                  small: true,
+                })
+              : undefined,
+        }),
+      ];
+
+const renderTemplateForm = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+  loaded: typeof TemplatesData.Type | undefined,
+  isNew: boolean,
+) => {
+  const t = translator(locale);
+  const vatOptions: ReadonlyArray<{ readonly value: VatTreatment; readonly label: string }> = [
+    {
+      value: "standard",
+      label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "standard" })),
+    },
+    {
+      value: "reduced",
+      label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "reduced" })),
+    },
+    {
+      value: "reverse_charge",
+      label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "reverse_charge" })),
+    },
+    {
+      value: "exempt_intra_eu_goods",
+      label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "exempt_intra_eu_goods" })),
+    },
+    {
+      value: "outside_scope",
+      label: textOf(t, I18n.enumText({ name: "vatTreatment", value: "outside_scope" })),
+    },
+  ];
+  return card(h, [
     h.div.class(ui.stack).children([
       h.div.class(ui.formGrid).children([
         textField(h, {
@@ -1272,119 +1444,134 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
       ]),
     ]),
   ]);
+};
 
-  const scheduleTab =
-    existing === null
-      ? banner(h, { text: txt(locale, "saveFirstForSchedule"), tone: "info" })
-      : card(h, [
-          cardTitle(h, txt(locale, "scheduleTitle")),
-          ...(existing.schedule?.paused === true
-            ? [
-                banner(h, {
-                  text: txt(locale, "pausedAlert", {
-                    reason:
-                      existing.schedule.pausedReason ?? existing.schedule.pausedError ?? "error",
-                  }),
-                  tone: "error",
-                  action: button(h, {
-                    label: txt(locale, "resumeSchedule"),
-                    onClick: Message.ClickedResumeSchedule({ templateId: existing.id }),
-                    variant: "primary",
-                    small: true,
-                    busy: model.busy,
-                  }),
+const renderScheduleTab = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+  existing: TemplateViewData | null,
+) => {
+  const t = translator(locale);
+  return existing === null
+    ? banner(h, { text: txt(locale, "saveFirstForSchedule"), tone: "info" })
+    : card(h, [
+        cardTitle(h, txt(locale, "scheduleTitle")),
+        ...(existing.schedule?.paused === true
+          ? [
+              banner(h, {
+                text: txt(locale, "pausedAlert", {
+                  reason:
+                    existing.schedule.pausedReason ?? existing.schedule.pausedError ?? "error",
                 }),
-              ]
-            : []),
-          h.div.class(ui.stack).children([
-            h.div.class("grid grid-cols-[110px_1fr] items-end gap-2.5").children([
-              textField(h, {
-                id: "sched-count",
-                label: txt(locale, "cadenceCount"),
-                type: "number",
-                value: model.cadenceCount,
-                onInput: (value) => Message.ChangedCadenceCount({ value }),
-                mono: true,
+                tone: "error",
+                action: button(h, {
+                  label: txt(locale, "resumeSchedule"),
+                  onClick: Message.ClickedResumeSchedule({ templateId: existing.id }),
+                  variant: "primary",
+                  small: true,
+                  busy: model.busy,
+                }),
               }),
-              selectField(h, {
-                id: "sched-unit",
-                label: txt(locale, "cadenceUnit"),
-                value: model.cadenceUnit,
-                onChange: (value) => Message.ChangedCadenceUnit({ value }),
-                options: [
-                  {
-                    value: "weeks",
-                    label: textOf(t, I18n.enumText({ name: "cadenceUnit", value: "weeks" })),
-                  },
-                  {
-                    value: "months",
-                    label: textOf(t, I18n.enumText({ name: "cadenceUnit", value: "months" })),
-                  },
-                  {
-                    value: "years",
-                    label: textOf(t, I18n.enumText({ name: "cadenceUnit", value: "years" })),
-                  },
-                ],
-              }),
-            ]),
-            h.div.class(ui.formGrid).children([
-              textField(h, {
-                id: "sched-start",
-                label: txt(locale, "startOn"),
-                type: "date",
-                value: model.startOn,
-                onInput: (value) => Message.ChangedStartOn({ value }),
-              }),
-              textField(h, {
-                id: "sched-end",
-                label: txt(locale, "endOn"),
-                type: "date",
-                value: model.endOn,
-                onInput: (value) => Message.ChangedEndOn({ value }),
-              }),
-              selectField(h, {
-                id: "sched-issue-as",
-                label: txt(locale, "issueAs"),
-                value: model.issueAs,
-                onChange: (value) => Message.ChangedIssueAs({ value }),
-                options: [
-                  {
-                    value: "invoice",
-                    label: textOf(t, I18n.enumText({ name: "issueAs", value: "invoice" })),
-                  },
-                  {
-                    value: "proforma",
-                    label: textOf(t, I18n.enumText({ name: "issueAs", value: "proforma" })),
-                  },
-                ],
-              }),
-            ]),
-            checkbox(h, {
-              id: "sched-autosend",
-              label: txt(locale, "autoSend"),
-              checked: model.autoSend,
-              onToggle: (checked) => Message.ToggledAutoSend({ checked }),
+            ]
+          : []),
+        h.div.class(ui.stack).children([
+          h.div.class("grid grid-cols-[110px_1fr] items-end gap-2.5").children([
+            textField(h, {
+              id: "sched-count",
+              label: txt(locale, "cadenceCount"),
+              type: "number",
+              value: model.cadenceCount,
+              onInput: (value) => Message.ChangedCadenceCount({ value }),
+              mono: true,
             }),
-            h.div.class(ui.spread).children([
-              existing.schedule !== null
-                ? button(h, {
-                    label: txt(locale, "removeSchedule"),
-                    onClick: Message.ClickedRemoveSchedule(),
-                    variant: "danger",
-                    busy: model.busy,
-                  })
-                : h.span.children([]),
-              button(h, {
-                label: txt(locale, "saveSchedule"),
-                onClick: Message.SubmittedSchedule(),
-                variant: "primary",
-                busy: model.busy,
-              }),
-            ]),
+            selectField(h, {
+              id: "sched-unit",
+              label: txt(locale, "cadenceUnit"),
+              value: model.cadenceUnit,
+              onChange: (value) => Message.ChangedCadenceUnit({ value }),
+              options: [
+                {
+                  value: "weeks",
+                  label: textOf(t, I18n.enumText({ name: "cadenceUnit", value: "weeks" })),
+                },
+                {
+                  value: "months",
+                  label: textOf(t, I18n.enumText({ name: "cadenceUnit", value: "months" })),
+                },
+                {
+                  value: "years",
+                  label: textOf(t, I18n.enumText({ name: "cadenceUnit", value: "years" })),
+                },
+              ],
+            }),
           ]),
-        ]);
+          h.div.class(ui.formGrid).children([
+            textField(h, {
+              id: "sched-start",
+              label: txt(locale, "startOn"),
+              type: "date",
+              value: model.startOn,
+              onInput: (value) => Message.ChangedStartOn({ value }),
+            }),
+            textField(h, {
+              id: "sched-end",
+              label: txt(locale, "endOn"),
+              type: "date",
+              value: model.endOn,
+              onInput: (value) => Message.ChangedEndOn({ value }),
+            }),
+            selectField(h, {
+              id: "sched-issue-as",
+              label: txt(locale, "issueAs"),
+              value: model.issueAs,
+              onChange: (value) => Message.ChangedIssueAs({ value }),
+              options: [
+                {
+                  value: "invoice",
+                  label: textOf(t, I18n.enumText({ name: "issueAs", value: "invoice" })),
+                },
+                {
+                  value: "proforma",
+                  label: textOf(t, I18n.enumText({ name: "issueAs", value: "proforma" })),
+                },
+              ],
+            }),
+          ]),
+          checkbox(h, {
+            id: "sched-autosend",
+            label: txt(locale, "autoSend"),
+            checked: model.autoSend,
+            onToggle: (checked) => Message.ToggledAutoSend({ checked }),
+          }),
+          h.div.class(ui.spread).children([
+            existing.schedule !== null
+              ? button(h, {
+                  label: txt(locale, "removeSchedule"),
+                  onClick: Message.ClickedRemoveSchedule(),
+                  variant: "danger",
+                  busy: model.busy,
+                })
+              : h.span.children([]),
+            button(h, {
+              label: txt(locale, "saveSchedule"),
+              onClick: Message.SubmittedSchedule(),
+              variant: "primary",
+              busy: model.busy,
+            }),
+          ]),
+        ]),
+      ]);
+};
 
-  const runsTab = card(h, [
+const renderRunsTab = (
+  h: Html.H<Message>,
+  locale: PageContext["locale"],
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+  runs: NonNullable<typeof TemplatesData.Type>["runs"],
+) => {
+  const t = translator(locale);
+  return card(h, [
     cardTitle(h, txt(locale, "runsTitle")),
     runs.length === 0
       ? emptyState(h, { title: txt(locale, "runsEmpty") })
@@ -1445,52 +1632,6 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
             },
           ],
         }),
-  ]);
-
-  const activeTab =
-    route.tab === "schedule" ? scheduleTab : route.tab === "runs" ? runsTab : templateTab;
-
-  return page(h, [
-    pageHeader(h, {
-      title: isNew
-        ? txt(locale, "newTemplate")
-        : model.name === ""
-          ? txt(locale, "listTitle")
-          : model.name,
-      actions: [
-        linkButton(h, {
-          label: txt(locale, "backToList"),
-          href: href({ _tag: "Templates", ws: slug }),
-          variant: "ghost",
-        }),
-      ],
-    }),
-    ...(model.formError !== null ? [banner(h, { text: model.formError, tone: "error" })] : []),
-    ...tabBar,
-    activeTab,
-    ...(model.archiveDialogOpen
-      ? [
-          dialog(h, {
-            id: "dlg-archive-template",
-            title: txt(locale, "archiveDialogTitle"),
-            alert: true,
-            onClose: Message.ClosedArchiveDialog(),
-            body: [h.p.children([txt(locale, "archiveDialogBody")])],
-            actions: [
-              button(h, {
-                label: sharedCopy(locale, "cancel"),
-                onClick: Message.ClosedArchiveDialog(),
-              }),
-              button(h, {
-                label: txt(locale, "archiveConfirm"),
-                onClick: Message.ConfirmedArchive(),
-                variant: "danger",
-                busy: model.busy,
-              }),
-            ],
-          }),
-        ]
-      : []),
   ]);
 };
 

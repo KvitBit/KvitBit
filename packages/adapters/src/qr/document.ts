@@ -47,23 +47,7 @@ export const forDocument = (doc: QrSource): Result.Result<PaymentQrPayload | nul
     return Result.succeed(null);
   }
   const bic = doc.bankAccount?.bic;
-  if (doc.currency === "CZK") {
-    const input: Types.Mutable<SpaydInput> = {
-      iban,
-      amount: doc.amount,
-      recipientName: doc.recipientName,
-      message: doc.message,
-    };
-    if (bic !== null && bic !== undefined) input.bic = bic;
-    if (doc.variableSymbol !== null && doc.variableSymbol !== undefined) {
-      input.variableSymbol = doc.variableSymbol;
-    }
-    if (doc.constantSymbol !== null && doc.constantSymbol !== undefined) {
-      input.constantSymbol = doc.constantSymbol;
-    }
-    if (doc.dueOn !== null && doc.dueOn !== undefined) input.dueOn = doc.dueOn;
-    return Result.map(spayd(input), (payload) => ({ format: "spayd" as const, payload }));
-  }
+  if (doc.currency === "CZK") return spaydForDocument(doc, iban, bic);
   if (doc.currency === "EUR") {
     const input: Types.Mutable<EpcInput> = {
       iban,
@@ -75,4 +59,22 @@ export const forDocument = (doc: QrSource): Result.Result<PaymentQrPayload | nul
     return Result.map(epc(input), (payload) => ({ format: "epc" as const, payload }));
   }
   return Result.succeed(null);
+};
+
+const spaydForDocument = (doc: QrSource, iban: string, bic: string | null | undefined) => {
+  const input: Types.Mutable<SpaydInput> = {
+    iban,
+    amount: doc.amount,
+    recipientName: doc.recipientName,
+    message: doc.message,
+  };
+  if (bic !== null && bic !== undefined) input.bic = bic;
+  if (doc.variableSymbol !== null && doc.variableSymbol !== undefined) {
+    input.variableSymbol = doc.variableSymbol;
+  }
+  if (doc.constantSymbol !== null && doc.constantSymbol !== undefined) {
+    input.constantSymbol = doc.constantSymbol;
+  }
+  if (doc.dueOn !== null && doc.dueOn !== undefined) input.dueOn = doc.dueOn;
+  return Result.map(spayd(input), (payload) => ({ format: "spayd" as const, payload }));
 };
