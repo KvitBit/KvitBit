@@ -148,99 +148,41 @@ export interface SqlTable<A extends StoredRow> {
   ) => Effect.Effect<Option.Option<A>, StoreUnavailable, never>;
 }
 
-/**
- * The table's operations over `sql`. Build it once in the repository layer; the operations join
- * whatever transaction the calling fiber has open.
- */
-export const makeTable: {
-  <A extends StoredRow>(spec: TableSpec<A>): (sql: SqlClient.SqlClient) => SqlTable<A>;
-  <A extends StoredRow>(sql: SqlClient.SqlClient, spec: TableSpec<A>): SqlTable<A>;
-} = Fn.dual(2, <A extends StoredRow>(sql: SqlClient.SqlClient, spec: TableSpec<A>): SqlTable<A> => {
-  const withSql = <X, E>(self: Effect.Effect<X, E, Sql>) =>
-    Effect.provideService(self, SqlClient.SqlClient, sql);
-  /** Runs `self` in a savepoint (or a transaction when none is open). */
-  const savepoint = <X, E>(self: Effect.Effect<X, E, Sql>) => sql.withTransaction(withSql(self));
-  const scope = spec.scope ?? "workspace_id";
-  const rename = (constraint: string) => spec.constraints?.[constraint] ?? constraint;
-  const writeFailure = writeErrors(spec.collection, rename);
-  const notFound = (id: string) => NotFound.make({ entity: spec.entity, id });
+const revisionChanged = (currentRevision: number) =>
+  Effect.fail(Conflict.make({ reason: "revision_changed", currentRevision }));
 
-  const run = (
-    build: (sql: SqlClient.SqlClient) => Effect.Effect<ReadonlyArray<DbRow>, SqlError.SqlError>,
-  ): Effect.Effect<ReadonlyArray<A>, StoreUnavailable> =>
-    unavailable(
-      Effect.gen(function* () {
-        const rows = yield* build(sql);
-        return rows.length === 0 ? [] : yield* withSql(spec.decode(rows));
-      }),
-    );
-
-  const byId = (workspaceId: WorkspaceId, id: string, lock: boolean) =>
-    Effect.map(
-      run(
-        (client) =>
-          client`select ${client.unsafe(spec.select)} from ${client(spec.table)}
-            where ${client(scope)} = ${workspaceId} and id = ${id}${lock ? client` for update` : client``}`,
-      ),
-      (rows) => Option.fromUndefinedOr(rows[0]),
-    );
-
-  const required = (
-    workspaceId: WorkspaceId,
-    id: string,
-    lock: boolean,
-  ): Effect.Effect<A, NotFound | StoreUnavailable> =>
-    Effect.flatMap(byId(workspaceId, id, lock), (row) =>
-      Effect.fromOption(row).pipe(Effect.mapError(() => notFound(id))),
-    );
-
-  const checked = (row: A, expectedRevision: number): Effect.Effect<A, Conflict> =>
-    row.revision === expectedRevision
-      ? Effect.succeed(row)
-      : Effect.fail(Conflict.make({ reason: "revision_changed", currentRevision: row.revision }));
-
-  /** After a CAS that matched no row: the reason (missing row or stale revision). */
-  const missedCas = (
+/** After a CAS that matched no row: the reason (missing row or stale revision). */
+const makeMissedCas =
+  <A extends StoredRow>(find: SqlTable<A>["find"], notFound: (id: string) => NotFound) =>
+  (
     workspaceId: WorkspaceId,
     id: string,
   ): Effect.Effect<never, NotFound | Conflict | StoreUnavailable> =>
     Effect.flatMap(
-      byId(workspaceId, id, false),
+      find(workspaceId, id),
       (row): Effect.Effect<never, NotFound | Conflict> =>
-        Option.isSome(row)
-          ? Effect.fail(
-              Conflict.make({ reason: "revision_changed", currentRevision: row.value.revision }),
-            )
-          : Effect.fail(notFound(id)),
+        Option.isSome(row) ? revisionChanged(row.value.revision) : Effect.fail(notFound(id)),
     );
 
+const writeOperations = <A extends StoredRow>(
+  sql: SqlClient.SqlClient,
+  spec: TableSpec<A>,
+  scope: string,
+  missedCas: ReturnType<typeof makeMissedCas<A>>,
+): Pick<SqlTable<A>, "insert" | "update" | "remove"> => {
+  /** Runs `self` in a savepoint (or a transaction when none is open). */
+  const savepoint = <X, E>(self: Effect.Effect<X, E, Sql>) =>
+    sql.withTransaction(Effect.provideService(self, SqlClient.SqlClient, sql));
+  const writeFailure = writeErrors(
+    spec.collection,
+    (constraint) => spec.constraints?.[constraint] ?? constraint,
+  );
   const columnsOf = (row: A) => {
     const { revision: _ignored, ...columns } = spec.encode(row);
     return columns;
   };
 
-  const select: SqlTable<A>["select"] = (workspaceId, where, tail) =>
-    run(
-      (client) =>
-        client`select ${client.unsafe(spec.select)} from ${client(spec.table)}
-          where ${client(scope)} = ${workspaceId}${where === undefined ? client`` : client` and (${where})`}
-          ${tail ?? client``}`,
-    );
-
-  const selectGlobal: SqlTable<A>["selectGlobal"] = (where, tail) =>
-    run(
-      (client) =>
-        client`select ${client.unsafe(spec.select)} from ${client(spec.table)}
-          ${where === undefined ? client`` : client`where ${where}`} ${tail ?? client``}`,
-    );
-
   return {
-    spec,
-    get: (workspaceId, id) => required(workspaceId, id, false),
-    find: (workspaceId, id) => byId(workspaceId, id, false),
-    lock: (workspaceId, id) => required(workspaceId, id, true),
-    getForUpdate: (workspaceId, id, expectedRevision) =>
-      Effect.flatMap(required(workspaceId, id, true), (row) => checked(row, expectedRevision)),
     insert: Effect.fn("insert")(function* (row) {
       const stored = { ...row, revision: 1 };
       yield* savepoint(
@@ -253,7 +195,7 @@ export const makeTable: {
     }),
     update: Effect.fn("update")(function* (next, expectedRevision) {
       const stored = { ...next, revision: expectedRevision + 1 };
-      const { id: _id, [scope === "id" ? "id" : scope]: _scope, ...columns } = columnsOf(stored);
+      const { id: _id, [scope]: _scope, ...columns } = columnsOf(stored);
       const updated = yield* savepoint(
         Effect.gen(function* () {
           const rows = yield* sql`update ${sql(spec.table)}
@@ -278,11 +220,98 @@ export const makeTable: {
       );
       if (rows.length === 0) return yield* missedCas(workspaceId, id);
     }),
+  };
+};
+
+const makeRowReader =
+  <A extends StoredRow>(sql: SqlClient.SqlClient, spec: TableSpec<A>) =>
+  (
+    build: (sql: SqlClient.SqlClient) => Effect.Effect<ReadonlyArray<DbRow>, SqlError.SqlError>,
+  ): Effect.Effect<ReadonlyArray<A>, StoreUnavailable> =>
+    unavailable(
+      Effect.gen(function* () {
+        const rows = yield* build(sql);
+        return rows.length === 0
+          ? []
+          : yield* Effect.provideService(spec.decode(rows), SqlClient.SqlClient, sql);
+      }),
+    );
+
+const firstRow = <A>(rows: ReadonlyArray<A>): Option.Option<A> => Option.fromUndefinedOr(rows[0]);
+
+const selectOperations = <A extends StoredRow>(
+  spec: TableSpec<A>,
+  scope: string,
+  run: ReturnType<typeof makeRowReader<A>>,
+): Pick<SqlTable<A>, "select" | "selectGlobal" | "first" | "firstGlobal"> => {
+  const select: SqlTable<A>["select"] = (workspaceId, where, tail) =>
+    run(
+      (client) =>
+        client`select ${client.unsafe(spec.select)} from ${client(spec.table)}
+          where ${client(scope)} = ${workspaceId}${where === undefined ? client`` : client` and (${where})`}
+          ${tail ?? client``}`,
+    );
+
+  const selectGlobal: SqlTable<A>["selectGlobal"] = (where, tail) =>
+    run(
+      (client) =>
+        client`select ${client.unsafe(spec.select)} from ${client(spec.table)}
+          ${where === undefined ? client`` : client`where ${where}`} ${tail ?? client``}`,
+    );
+
+  return {
     select,
     selectGlobal,
-    first: (workspaceId, where, tail) =>
-      Effect.map(select(workspaceId, where, tail), (rows) => Option.fromUndefinedOr(rows[0])),
-    firstGlobal: (where, tail) =>
-      Effect.map(selectGlobal(where, tail), (rows) => Option.fromUndefinedOr(rows[0])),
+    first: (workspaceId, where, tail) => Effect.map(select(workspaceId, where, tail), firstRow),
+    firstGlobal: (where, tail) => Effect.map(selectGlobal(where, tail), firstRow),
+  };
+};
+
+/**
+ * The table's operations over `sql`. Build it once in the repository layer; the operations join
+ * whatever transaction the calling fiber has open.
+ */
+export const makeTable: {
+  <A extends StoredRow>(spec: TableSpec<A>): (sql: SqlClient.SqlClient) => SqlTable<A>;
+  <A extends StoredRow>(sql: SqlClient.SqlClient, spec: TableSpec<A>): SqlTable<A>;
+} = Fn.dual(2, <A extends StoredRow>(sql: SqlClient.SqlClient, spec: TableSpec<A>): SqlTable<A> => {
+  const scope = spec.scope ?? "workspace_id";
+  const notFound = (id: string) => NotFound.make({ entity: spec.entity, id });
+
+  const run = makeRowReader(sql, spec);
+
+  const byId = (workspaceId: WorkspaceId, id: string, lock: boolean) =>
+    Effect.map(
+      run(
+        (client) =>
+          client`select ${client.unsafe(spec.select)} from ${client(spec.table)}
+            where ${client(scope)} = ${workspaceId} and id = ${id}${lock ? client` for update` : client``}`,
+      ),
+      firstRow,
+    );
+
+  const required = (
+    workspaceId: WorkspaceId,
+    id: string,
+    lock: boolean,
+  ): Effect.Effect<A, NotFound | StoreUnavailable> =>
+    Effect.flatMap(byId(workspaceId, id, lock), (row) =>
+      Effect.fromOption(row).pipe(Effect.mapError(() => notFound(id))),
+    );
+
+  const find: SqlTable<A>["find"] = (workspaceId, id) => byId(workspaceId, id, false);
+
+  const checked = (row: A, expectedRevision: number): Effect.Effect<A, Conflict> =>
+    row.revision === expectedRevision ? Effect.succeed(row) : revisionChanged(row.revision);
+
+  return {
+    spec,
+    get: (workspaceId, id) => required(workspaceId, id, false),
+    find,
+    lock: (workspaceId, id) => required(workspaceId, id, true),
+    getForUpdate: (workspaceId, id, expectedRevision) =>
+      Effect.flatMap(required(workspaceId, id, true), (row) => checked(row, expectedRevision)),
+    ...writeOperations(sql, spec, scope, makeMissedCas(find, notFound)),
+    ...selectOperations(spec, scope, run),
   };
 });

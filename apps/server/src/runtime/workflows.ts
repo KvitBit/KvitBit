@@ -190,24 +190,13 @@ const isTerminalDelivery = (status: string): status is DeliveryOutcome =>
 
 // 4. Workflow handler layers ------------------------------------------------------------------
 
-/**
- * Registers handlers for all 4 Kvitbit workflows (`DocumentDelivery`, `RecurringIssuance`,
- * `DataExport`, `MemberInvitation`).
- */
-export const makeWorkflowHandlersLayer = (options: WorkflowHandlerOptions = {}) => {
-  const retrySchedule = options.deliveryRetrySchedule ?? DEFAULT_DELIVERY_RETRY_SCHEDULE;
-  const normalizedOrigin = Str.replace(
-    TRAILING_SLASHES,
-    "",
-  )(options.appOrigin ?? "http://localhost:8080");
+const DeliveryRetryError = Schema.TaggedStruct("DeliveryRetry", {
+  deliveryId: DeliveryId,
+  cause: Schema.Literals(["not_accepted", "outcome_unknown", "retry_window_closed"]),
+});
 
-  const DeliveryRetryError = Schema.TaggedStruct("DeliveryRetry", {
-    deliveryId: DeliveryId,
-    cause: Schema.Literals(["not_accepted", "outcome_unknown", "retry_window_closed"]),
-  });
-
-  // 1. DocumentDelivery
-  const documentDeliveryLayer = DocumentDeliveryWorkflow.toLayer(
+const documentDeliveryLayer = (retrySchedule: Schedule.Schedule<unknown, unknown>) =>
+  DocumentDeliveryWorkflow.toLayer(
     Effect.fn("handleDocumentDelivery")(function* ({ workspaceId, deliveryId }) {
       const claimed = yield* Activity.make({
         name: "claim",
@@ -222,11 +211,11 @@ export const makeWorkflowHandlersLayer = (options: WorkflowHandlerOptions = {}) 
           const sql = yield* SqlClient.SqlClient;
           const now = yield* Clock.currentTimeMillis;
           const [timing] = yield* sql<{ readonly started_ms: number }>`
-            UPDATE deliveries
-            SET workflow_started_at = COALESCE(workflow_started_at, ${DateTime.toDateUtc(DateTime.makeUnsafe(now))})
-            WHERE workspace_id = ${workspaceId} AND id = ${deliveryId}
-            RETURNING EXTRACT(EPOCH FROM workflow_started_at)::double precision * 1000 AS started_ms
-          `.pipe(Effect.orDie);
+          UPDATE deliveries
+          SET workflow_started_at = COALESCE(workflow_started_at, ${DateTime.toDateUtc(DateTime.makeUnsafe(now))})
+          WHERE workspace_id = ${workspaceId} AND id = ${deliveryId}
+          RETURNING EXTRACT(EPOCH FROM workflow_started_at)::double precision * 1000 AS started_ms
+        `.pipe(Effect.orDie);
           return { status, deadline: (timing?.started_ms ?? now) + DELIVERY_RETRY_WINDOW_MS };
         }),
       });
@@ -291,165 +280,179 @@ export const makeWorkflowHandlersLayer = (options: WorkflowHandlerOptions = {}) 
     }),
   );
 
-  // 2. RecurringIssuance
-  const recurringIssuanceLayer = RecurringIssuanceWorkflow.toLayer(
-    ({ workspaceId, scheduleId, occurrence }) =>
-      Activity.make({
-        name: "run",
-        success: RecurringOutcome,
-        execute: recurringJob.run(workspaceId, scheduleId, occurrence).pipe(
-          Effect.map((res): RecurringOutcome => {
-            switch (res.issue._tag) {
-              case "Issued":
-                return "issued";
-              case "Paused":
-                return "paused";
-              case "Skipped":
-                return "skipped";
-              default:
-                return "skipped";
-            }
-          }),
-          Effect.orDie,
-        ),
-      }),
+const recurringIssuanceLayer = () =>
+  RecurringIssuanceWorkflow.toLayer(({ workspaceId, scheduleId, occurrence }) =>
+    Activity.make({
+      name: "run",
+      success: RecurringOutcome,
+      execute: recurringJob.run(workspaceId, scheduleId, occurrence).pipe(
+        Effect.map((res): RecurringOutcome => {
+          switch (res.issue._tag) {
+            case "Issued":
+              return "issued";
+            case "Paused":
+              return "paused";
+            case "Skipped":
+              return "skipped";
+            default:
+              return "skipped";
+          }
+        }),
+        Effect.orDie,
+      ),
+    }),
   );
 
-  // 3. DataExport
-  const dataExportLayer = DataExportWorkflow.toLayer(
+const getReportingFiles = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  workspaceId: WorkspaceId,
+) {
+  // Determine workspace locale (fallback "cs")
+  const wsRows = yield* sql<{ readonly default_language: string }>`
+    SELECT default_language FROM workspaces WHERE id = ${workspaceId}
+  `;
+  const locale: Locale = wsRows[0]?.default_language === "en" ? "en" : "cs";
+
+  return yield* exportJob.reportingFiles(workspaceId, locale, (table, read) =>
+    archivePages(sql, workspaceId, table, sql`id`, (rows) =>
+      withReportArchivePage(read, { table, ids: Arr.map(rows, ({ id }) => id) }),
+    ),
+  );
+});
+
+const tableCsvFiles = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  workspaceId: WorkspaceId,
+) {
+  const tableColumns = yield* sql<{
+    readonly table_name: string;
+    readonly headers: ReadonlyArray<string>;
+  }>`
+    SELECT table_name, array_agg(column_name::text ORDER BY ordinal_position) AS headers
+    FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = ANY(${[...EXPORT_TABLES]}::text[])
+    GROUP BY table_name
+  `;
+  const headersByTable = new Map(
+    Arr.map(tableColumns, ({ table_name, headers }) => [table_name, headers]),
+  );
+  const entries: Array<ZipEntry<unknown, Documents>> = [];
+  for (const table of EXPORT_TABLES) {
+    const workspaceColumn = table === "workspaces" ? "id" : "workspace_id";
+    const headers = headersByTable.get(table);
+    if (headers === undefined) {
+      return yield* Effect.die(new Error(`Missing export table permissions: ${table}`));
+    }
+    // Text at the PostgreSQL boundary keeps decimals exact and avoids unregistered enum array types.
+    const rows = sql.unsafe<{ readonly data: CsvRow }>(
+      `SELECT (SELECT jsonb_object_agg(key, value) FROM jsonb_each_text(to_jsonb(source_row))) AS data
+       FROM ${table} AS source_row
+       WHERE ${workspaceColumn} = $1
+       ORDER BY data`,
+      [workspaceId],
+    ).stream;
+    entries.push({
+      name: `tables/${table}.csv`,
+      bytes: Stream.concat(
+        Stream.succeed(csvLine(headers)),
+        rows.pipe(Stream.map(({ data }) => csvLine(Arr.map(headers, (name) => data[name])))),
+      ),
+    });
+  }
+  return entries;
+});
+
+const archiveAttachments = (
+  sql: SqlClient.SqlClient,
+  blobs: BlobStorage["Service"],
+  workspaceId: WorkspaceId,
+) =>
+  // Fetch entry names in pages and release the SQL connection before opening a blob or PDF.
+  archivePages(
+    sql,
+    workspaceId,
+    "attachments",
+    sql`id, file_name, blob_key`,
+    Effect.succeed<
+      ReadonlyArray<{
+        readonly id: string;
+        readonly file_name: string | null;
+        readonly blob_key: string;
+      }>
+    >,
+    sql`expense_id is not null`,
+  ).pipe(
+    Stream.flattenIterable,
+    Stream.map((att) => {
+      const safeName = Str.replace(/[/\\]/g, "_")(att.file_name || "attachment");
+      return {
+        name: `attachments/${att.id}-${safeName}`,
+        bytes: Stream.unwrap(blobs.get(BlobKey.make(att.blob_key))),
+      };
+    }),
+  );
+
+const archivePdfs = (sql: SqlClient.SqlClient, workspaceId: WorkspaceId, exportId: ExportId) =>
+  archivePages(
+    sql,
+    workspaceId,
+    "documents",
+    sql`id, number`,
+    Effect.succeed<
+      ReadonlyArray<{
+        readonly id: DocumentId;
+        readonly number: string | null;
+      }>
+    >,
+  ).pipe(
+    Stream.flattenIterable,
+    Stream.map((doc) => {
+      const number =
+        doc.number === null
+          ? "draft"
+          : Str.replace(UNSAFE_DOCUMENT_NUMBER_CHARACTERS, "-")(doc.number);
+      const pdf = exportJob.documentPdf(workspaceId, exportId, doc.id);
+      return {
+        name: `pdfs/${number}-${doc.id}.pdf`,
+        bytes: Stream.unwrap(Effect.map(pdf, (file) => file.bytes)),
+      };
+    }),
+  );
+
+const buildExport = Effect.fnUntraced(function* (workspaceId: WorkspaceId, exportId: ExportId) {
+  const sql = yield* SqlClient.SqlClient;
+  const blobs = yield* BlobStorage;
+  const reportingFiles = yield* getReportingFiles(sql, workspaceId);
+  const entries: Array<ZipEntry<unknown, Documents>> = Arr.map(
+    reportingFiles,
+    ({ name, bytes }) => ({ name, bytes }),
+  );
+  entries.push(...(yield* tableCsvFiles(sql, workspaceId)));
+  const attachments = archiveAttachments(sql, blobs, workspaceId);
+  const pdfs = archivePdfs(sql, workspaceId, exportId);
+  const services = yield* Effect.context<Documents>();
+  const archiveEntries = Stream.fromIterable(entries).pipe(
+    Stream.concat(attachments),
+    Stream.concat(pdfs),
+  );
+  const archive = streamZip(archiveEntries).pipe(Stream.provideContext(services), Stream.orDie);
+  const blobKey = ReportsModule.exportBlobKey(workspaceId, exportId);
+  const stored = yield* blobs.put(blobKey, archive, {
+    contentType: "application/zip",
+    maxBytes: MAX_ZIP_BYTES,
+  });
+
+  return { sizeBytes: stored.bytes };
+});
+
+const dataExportLayer = () =>
+  DataExportWorkflow.toLayer(
     Effect.fn("handleDataExport")(function* ({ workspaceId, exportId }) {
       const buildOutcome = yield* Activity.make({
         name: "build",
         success: Schema.Struct({ sizeBytes: Schema.Int }),
         error: Schema.Struct({ reason: Schema.String }),
-        execute: Effect.gen(function* () {
-          const sql = yield* SqlClient.SqlClient;
-          const blobs = yield* BlobStorage;
-          const entries: Array<ZipEntry<unknown, Documents>> = [];
-
-          // Determine workspace locale (fallback "cs")
-          const wsRows = yield* sql<{ readonly default_language: string }>`
-            SELECT default_language FROM workspaces WHERE id = ${workspaceId}
-          `;
-          const locale: Locale = wsRows[0]?.default_language === "en" ? "en" : "cs";
-
-          const reportingFiles = yield* exportJob.reportingFiles(
-            workspaceId,
-            locale,
-            (table, read) =>
-              archivePages(sql, workspaceId, table, sql`id`, (rows) =>
-                withReportArchivePage(read, { table, ids: Arr.map(rows, ({ id }) => id) }),
-              ),
-          );
-          for (const file of reportingFiles) {
-            entries.push({ name: file.name, bytes: file.bytes });
-          }
-
-          // Full workspace tables as CSVs
-          const tableColumns = yield* sql<{
-            readonly table_name: string;
-            readonly headers: ReadonlyArray<string>;
-          }>`
-            SELECT table_name, array_agg(column_name::text ORDER BY ordinal_position) AS headers
-            FROM information_schema.columns
-            WHERE table_schema = 'public' AND table_name = ANY(${[...EXPORT_TABLES]}::text[])
-            GROUP BY table_name
-          `;
-          const headersByTable = new Map(
-            Arr.map(tableColumns, ({ table_name, headers }) => [table_name, headers]),
-          );
-          for (const table of EXPORT_TABLES) {
-            const workspaceColumn = table === "workspaces" ? "id" : "workspace_id";
-            const headers = headersByTable.get(table);
-            if (headers === undefined) {
-              return yield* Effect.die(new Error(`Missing export table permissions: ${table}`));
-            }
-            // Text at the PostgreSQL boundary keeps decimals exact and avoids unregistered enum array types.
-            const rows = sql.unsafe<{ readonly data: CsvRow }>(
-              `SELECT (SELECT jsonb_object_agg(key, value) FROM jsonb_each_text(to_jsonb(source_row))) AS data
-               FROM ${table} AS source_row
-               WHERE ${workspaceColumn} = $1
-               ORDER BY data`,
-              [workspaceId],
-            ).stream;
-            entries.push({
-              name: `tables/${table}.csv`,
-              bytes: Stream.concat(
-                Stream.succeed(csvLine(headers)),
-                rows.pipe(
-                  Stream.map(({ data }) => csvLine(Arr.map(headers, (name) => data[name]))),
-                ),
-              ),
-            });
-          }
-
-          // Fetch entry names in pages and release the SQL connection before opening a blob or PDF.
-          const attachments = archivePages(
-            sql,
-            workspaceId,
-            "attachments",
-            sql`id, file_name, blob_key`,
-            Effect.succeed<
-              ReadonlyArray<{
-                readonly id: string;
-                readonly file_name: string | null;
-                readonly blob_key: string;
-              }>
-            >,
-            sql`expense_id is not null`,
-          ).pipe(
-            Stream.flattenIterable,
-            Stream.map((att) => {
-              const safeName = Str.replace(/[/\\]/g, "_")(att.file_name || "attachment");
-              return {
-                name: `attachments/${att.id}-${safeName}`,
-                bytes: Stream.unwrap(blobs.get(BlobKey.make(att.blob_key))),
-              };
-            }),
-          );
-          const pdfs = archivePages(
-            sql,
-            workspaceId,
-            "documents",
-            sql`id, number`,
-            Effect.succeed<
-              ReadonlyArray<{
-                readonly id: DocumentId;
-                readonly number: string | null;
-              }>
-            >,
-          ).pipe(
-            Stream.flattenIterable,
-            Stream.map((doc) => {
-              const number =
-                doc.number === null
-                  ? "draft"
-                  : Str.replace(UNSAFE_DOCUMENT_NUMBER_CHARACTERS, "-")(doc.number);
-              const pdf = exportJob.documentPdf(workspaceId, exportId, doc.id);
-              return {
-                name: `pdfs/${number}-${doc.id}.pdf`,
-                bytes: Stream.unwrap(Effect.map(pdf, (file) => file.bytes)),
-              };
-            }),
-          );
-
-          const services = yield* Effect.context<Documents>();
-          const archiveEntries = Stream.fromIterable(entries).pipe(
-            Stream.concat(attachments),
-            Stream.concat(pdfs),
-          );
-          const archive = streamZip(archiveEntries).pipe(
-            Stream.provideContext(services),
-            Stream.orDie,
-          );
-          const blobKey = ReportsModule.exportBlobKey(workspaceId, exportId);
-          const stored = yield* blobs.put(blobKey, archive, {
-            contentType: "application/zip",
-            maxBytes: MAX_ZIP_BYTES,
-          });
-
-          return { sizeBytes: stored.bytes };
-        }).pipe(
+        execute: buildExport(workspaceId, exportId).pipe(
           Effect.catchCause((cause) =>
             Cause.hasInterrupts(cause)
               ? Effect.interrupt
@@ -476,8 +479,11 @@ export const makeWorkflowHandlersLayer = (options: WorkflowHandlerOptions = {}) 
     }),
   );
 
-  // 4. MemberInvitation
-  const memberInvitationLayer = MemberInvitationWorkflow.toLayer(
+const memberInvitationLayer = (
+  normalizedOrigin: string,
+  expiryDuration: Duration.Input | undefined,
+) =>
+  MemberInvitationWorkflow.toLayer(
     Effect.fn("handleMemberInvitation")(function* ({ workspaceId, invitationId, epoch }) {
       const sent = yield* Activity.make({
         name: "send",
@@ -554,7 +560,7 @@ export const makeWorkflowHandlersLayer = (options: WorkflowHandlerOptions = {}) 
         return "skipped" as const;
       }
 
-      const sleepDuration = options.invitationExpiryDuration ?? Duration.millis(sent.sleepMillis);
+      const sleepDuration = expiryDuration ?? Duration.millis(sent.sleepMillis);
       yield* DurableClock.sleep({ name: "expiry", duration: sleepDuration });
 
       yield* Activity.make({
@@ -572,11 +578,22 @@ export const makeWorkflowHandlersLayer = (options: WorkflowHandlerOptions = {}) 
     }),
   );
 
+/**
+ * Registers handlers for all 4 Kvitbit workflows (`DocumentDelivery`, `RecurringIssuance`,
+ * `DataExport`, `MemberInvitation`).
+ */
+export const makeWorkflowHandlersLayer = (options: WorkflowHandlerOptions = {}) => {
+  const retrySchedule = options.deliveryRetrySchedule ?? DEFAULT_DELIVERY_RETRY_SCHEDULE;
+  const normalizedOrigin = Str.replace(
+    TRAILING_SLASHES,
+    "",
+  )(options.appOrigin ?? "http://localhost:8080");
+
   return Layer.mergeAll(
-    documentDeliveryLayer,
-    recurringIssuanceLayer,
-    dataExportLayer,
-    memberInvitationLayer,
+    documentDeliveryLayer(retrySchedule),
+    recurringIssuanceLayer(),
+    dataExportLayer(),
+    memberInvitationLayer(normalizedOrigin, options.invitationExpiryDuration),
   );
 };
 

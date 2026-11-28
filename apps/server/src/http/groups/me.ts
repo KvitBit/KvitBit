@@ -18,6 +18,7 @@ import { Conflict, type Invalid, type Locale } from "@kvitbit/domain/contract";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import type * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -80,185 +81,213 @@ const withResolvedTheme = (
         resolvedTheme,
       }));
 
+type PreferencesUpdate = HttpApiEndpoint.Request<
+  typeof Api.groups.me.endpoints.updatePreferences
+>["payload"];
+
+const readRow = (sql: SqlClient.SqlClient, userId: string) =>
+  sql<UserPreferencesRow>`
+    select
+      locale,
+      theme_mode,
+      theme_style,
+      theme_contrast,
+      dynamic_color,
+      theme_source,
+      revision
+    from user_preferences
+    where user_id = ${userId}
+  `.pipe(Effect.map((rows) => rows[0]));
+
+const storedThemeSource = (source: ThemePreference["source"]) =>
+  source === null ? Effect.succeed(null) : encodeStoredSource(source).pipe(Effect.orDie);
+
+const resolveIncomingTheme = (theme: PreferencesUpdate["theme"]) => {
+  if (theme === undefined) return Effect.undefined;
+  return theme.source === null ? Effect.succeed(null) : resolveTheme(theme.source);
+};
+
+const insertPreferences = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  userId: string,
+  now: Date,
+  payload: PreferencesUpdate,
+  expectedRevision: number,
+) {
+  if (expectedRevision !== 1) {
+    return yield* Conflict.make({
+      reason: "revision_changed",
+      currentRevision: 1,
+    });
+  }
+  const nextLocale = payload.locale ?? null;
+  const nextTheme = payload.theme ?? DEFAULT_THEME_PREFERENCE;
+  const themeSourceJson = yield* storedThemeSource(nextTheme.source);
+  const inserted = yield* sql<UserPreferencesRow>`
+      insert into user_preferences (
+        user_id,
+        locale,
+        theme_mode,
+        theme_style,
+        theme_contrast,
+        dynamic_color,
+        theme_source,
+        revision,
+        updated_at
+      ) values (
+        ${userId},
+        ${nextLocale},
+        ${nextTheme.mode},
+        ${nextTheme.style},
+        ${nextTheme.contrast},
+        ${nextTheme.dynamicColor},
+        ${themeSourceJson}::jsonb,
+        2,
+        ${now}
+      )
+      on conflict (user_id) do nothing
+      returning
+        locale,
+        theme_mode,
+        theme_style,
+        theme_contrast,
+        dynamic_color,
+        theme_source,
+        revision
+    `;
+  const row = inserted[0];
+  if (row === undefined) {
+    const current = yield* readRow(sql, userId);
+    return yield* Conflict.make({
+      reason: "revision_changed",
+      currentRevision: current?.revision ?? 1,
+    });
+  }
+  return row;
+});
+
+const updatePreferences = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  userId: string,
+  now: Date,
+  payload: PreferencesUpdate,
+  expectedRevision: number,
+  existing: UserPreferencesRow,
+) {
+  if (existing.revision !== expectedRevision) {
+    return yield* Conflict.make({
+      reason: "revision_changed",
+      currentRevision: existing.revision,
+    });
+  }
+
+  const current = rowToStoredPreferences(existing);
+  const nextLocale = payload.locale === undefined ? current.locale : payload.locale;
+  const nextTheme = payload.theme ?? current.theme;
+  const themeSourceJson = yield* storedThemeSource(nextTheme.source);
+
+  const updated = yield* sql<UserPreferencesRow>`
+      update user_preferences
+      set
+        locale = ${nextLocale},
+        theme_mode = ${nextTheme.mode},
+        theme_style = ${nextTheme.style},
+        theme_contrast = ${nextTheme.contrast},
+        dynamic_color = ${nextTheme.dynamicColor},
+        theme_source = ${themeSourceJson}::jsonb,
+        revision = revision + 1,
+        updated_at = ${now}
+      where user_id = ${userId}
+        and revision = ${expectedRevision}
+      returning
+        locale,
+        theme_mode,
+        theme_style,
+        theme_contrast,
+        dynamic_color,
+        theme_source,
+        revision
+    `;
+  const row = updated[0];
+  if (row === undefined) {
+    const latest = yield* readRow(sql, userId);
+    return yield* Conflict.make({
+      reason: "revision_changed",
+      currentRevision: latest?.revision ?? existing.revision,
+    });
+  }
+  return row;
+});
+
+const savePreferences = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  userId: string,
+  now: Date,
+  payload: PreferencesUpdate,
+  expectedRevision: number,
+) {
+  const locked = yield* sql<UserPreferencesRow>`
+      select
+        locale,
+        theme_mode,
+        theme_style,
+        theme_contrast,
+        dynamic_color,
+        theme_source,
+        revision
+      from user_preferences
+      where user_id = ${userId}
+      for update
+    `;
+  const existing = locked[0];
+  return yield* existing === undefined
+    ? insertPreferences(sql, userId, now, payload, expectedRevision)
+    : updatePreferences(sql, userId, now, payload, expectedRevision, existing);
+});
+
+const changePreferences = Effect.fnUntraced(function* (
+  sql: SqlClient.SqlClient,
+  payload: PreferencesUpdate,
+  expectedRevision: number,
+) {
+  const principal = yield* CurrentPrincipal;
+  const now = yield* DateTime.nowAsDate;
+  // Validate and resolve the incoming theme source before writing to Postgres.
+  const incomingResolved = yield* resolveIncomingTheme(payload.theme);
+  const saved = yield* sql
+    .withTransaction(savePreferences(sql, principal.userId, now, payload, expectedRevision))
+    .pipe(
+      Effect.catchIf(
+        (error) => !isConflict(error),
+        (error) => Effect.die(error),
+      ),
+    );
+
+  const stored = rowToStoredPreferences(saved);
+  if (incomingResolved !== undefined) {
+    return { ...stored, resolvedTheme: incomingResolved };
+  }
+  return yield* withResolvedTheme(stored);
+});
+
 export const MeGroupLive = HttpApiBuilder.group(
   Api,
   "me",
   Effect.fnUntraced(function* (handlers) {
     const sql = yield* SqlClient.SqlClient;
 
-    const readRow = (userId: string) =>
-      sql<UserPreferencesRow>`
-        select
-          locale,
-          theme_mode,
-          theme_style,
-          theme_contrast,
-          dynamic_color,
-          theme_source,
-          revision
-        from user_preferences
-        where user_id = ${userId}
-      `.pipe(Effect.map((rows) => rows[0]));
-
     return handlers
       .handle(
         "getPreferences",
         Effect.fnUntraced(function* () {
           const principal = yield* CurrentPrincipal;
-          const row = yield* readRow(principal.userId).pipe(Effect.orDie);
+          const row = yield* readRow(sql, principal.userId).pipe(Effect.orDie);
           return yield* withResolvedTheme(rowToStoredPreferences(row));
         }),
       )
       .handle("updatePreferences", ({ headers, payload }) =>
-        withRevision(
-          headers["if-match"],
-          Effect.fnUntraced(function* (expectedRevision) {
-            const principal = yield* CurrentPrincipal;
-            const now = yield* DateTime.nowAsDate;
-
-            // Validate and resolve the incoming theme source before writing to Postgres.
-            const incomingResolved =
-              payload.theme === undefined
-                ? undefined
-                : payload.theme.source === null
-                  ? null
-                  : yield* resolveTheme(payload.theme.source);
-
-            const saved = yield* sql
-              .withTransaction(
-                Effect.gen(function* () {
-                  const locked = yield* sql<UserPreferencesRow>`
-                    select
-                      locale,
-                      theme_mode,
-                      theme_style,
-                      theme_contrast,
-                      dynamic_color,
-                      theme_source,
-                      revision
-                    from user_preferences
-                    where user_id = ${principal.userId}
-                    for update
-                  `;
-                  const existing = locked[0];
-
-                  if (existing === undefined) {
-                    if (expectedRevision !== 1) {
-                      return yield* Conflict.make({
-                        reason: "revision_changed",
-                        currentRevision: 1,
-                      });
-                    }
-                    const nextLocale = payload.locale ?? null;
-                    const nextTheme = payload.theme ?? DEFAULT_THEME_PREFERENCE;
-                    const themeSourceJson =
-                      nextTheme.source === null
-                        ? null
-                        : yield* encodeStoredSource(nextTheme.source).pipe(Effect.orDie);
-                    const inserted = yield* sql<UserPreferencesRow>`
-                      insert into user_preferences (
-                        user_id,
-                        locale,
-                        theme_mode,
-                        theme_style,
-                        theme_contrast,
-                        dynamic_color,
-                        theme_source,
-                        revision,
-                        updated_at
-                      ) values (
-                        ${principal.userId},
-                        ${nextLocale},
-                        ${nextTheme.mode},
-                        ${nextTheme.style},
-                        ${nextTheme.contrast},
-                        ${nextTheme.dynamicColor},
-                        ${themeSourceJson}::jsonb,
-                        2,
-                        ${now}
-                      )
-                      on conflict (user_id) do nothing
-                      returning
-                        locale,
-                        theme_mode,
-                        theme_style,
-                        theme_contrast,
-                        dynamic_color,
-                        theme_source,
-                        revision
-                    `;
-                    const row = inserted[0];
-                    if (row === undefined) {
-                      const current = yield* readRow(principal.userId);
-                      return yield* Conflict.make({
-                        reason: "revision_changed",
-                        currentRevision: current?.revision ?? 1,
-                      });
-                    }
-                    return row;
-                  }
-
-                  if (existing.revision !== expectedRevision) {
-                    return yield* Conflict.make({
-                      reason: "revision_changed",
-                      currentRevision: existing.revision,
-                    });
-                  }
-
-                  const current = rowToStoredPreferences(existing);
-                  const nextLocale = payload.locale === undefined ? current.locale : payload.locale;
-                  const nextTheme = payload.theme ?? current.theme;
-                  const themeSourceJson =
-                    nextTheme.source === null
-                      ? null
-                      : yield* encodeStoredSource(nextTheme.source).pipe(Effect.orDie);
-
-                  const updated = yield* sql<UserPreferencesRow>`
-                    update user_preferences
-                    set
-                      locale = ${nextLocale},
-                      theme_mode = ${nextTheme.mode},
-                      theme_style = ${nextTheme.style},
-                      theme_contrast = ${nextTheme.contrast},
-                      dynamic_color = ${nextTheme.dynamicColor},
-                      theme_source = ${themeSourceJson}::jsonb,
-                      revision = revision + 1,
-                      updated_at = ${now}
-                    where user_id = ${principal.userId}
-                      and revision = ${expectedRevision}
-                    returning
-                      locale,
-                      theme_mode,
-                      theme_style,
-                      theme_contrast,
-                      dynamic_color,
-                      theme_source,
-                      revision
-                  `;
-                  const row = updated[0];
-                  if (row === undefined) {
-                    const latest = yield* readRow(principal.userId);
-                    return yield* Conflict.make({
-                      reason: "revision_changed",
-                      currentRevision: latest?.revision ?? existing.revision,
-                    });
-                  }
-                  return row;
-                }),
-              )
-              .pipe(
-                Effect.catchIf(
-                  (e) => !isConflict(e),
-                  (e) => Effect.die(e),
-                ),
-              );
-
-            const stored = rowToStoredPreferences(saved);
-            if (incomingResolved !== undefined) {
-              return { ...stored, resolvedTheme: incomingResolved };
-            }
-            return yield* withResolvedTheme(stored);
-          }),
+        withRevision(headers["if-match"], (expectedRevision) =>
+          changePreferences(sql, payload, expectedRevision),
         ).pipe(Effect.catchTag("Conflict", (e) => Effect.die(e))),
       );
   }),

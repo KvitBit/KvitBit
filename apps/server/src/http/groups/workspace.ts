@@ -30,6 +30,26 @@ const bankAccountWithId = (
   return { ...BankAccountInput.make(fields), id };
 };
 
+const createBankAccountHandler = (workspaces: Workspaces["Service"]) =>
+  HttpApiBuilder.handler(Api, "workspace", "createBankAccount", ({ params, headers, payload }) =>
+    Effect.flatMap(RequestCaller, (caller) =>
+      Effect.tap(workspaces.saveBankAccount(caller, payload, requestOptions(headers)), (view) => {
+        const id = bankAccountIdOf(view);
+        if (id === undefined) return Effect.void;
+        return setLocation(`${API_PREFIX}/workspaces/${params.workspaceId}/bank-accounts/${id}`);
+      }),
+    ),
+  );
+
+const createSeriesHandler = (workspaces: Workspaces["Service"]) =>
+  HttpApiBuilder.handler(Api, "workspace", "createSeries", ({ params, headers, payload }) =>
+    Effect.flatMap(RequestCaller, (caller) =>
+      Effect.tap(workspaces.configureSeries(caller, payload, requestOptions(headers)), (view) =>
+        setLocation(`${API_PREFIX}/workspaces/${params.workspaceId}/numbering-series/${view.id}`),
+      ),
+    ),
+  );
+
 export const WorkspaceGroupLive = HttpApiBuilder.group(
   Api,
   "workspace",
@@ -60,20 +80,7 @@ export const WorkspaceGroupLive = HttpApiBuilder.group(
           ),
         ),
       )
-      .handle("createBankAccount", ({ params, headers, payload }) =>
-        Effect.flatMap(RequestCaller, (caller) =>
-          Effect.tap(
-            workspaces.saveBankAccount(caller, payload, requestOptions(headers)),
-            (view) => {
-              const id = bankAccountIdOf(view);
-              if (id === undefined) return Effect.void;
-              return setLocation(
-                `${API_PREFIX}/workspaces/${params.workspaceId}/bank-accounts/${id}`,
-              );
-            },
-          ),
-        ),
-      )
+      .handle("createBankAccount", createBankAccountHandler(workspaces))
       .handle("updateBankAccount", ({ params, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
           workspaces.saveBankAccount(caller, bankAccountWithId(payload, params.bankAccountId)),
@@ -85,15 +92,7 @@ export const WorkspaceGroupLive = HttpApiBuilder.group(
         ),
       )
       .handle("listSeries", () => Effect.flatMap(RequestCaller, workspaces.listSeries))
-      .handle("createSeries", ({ params, headers, payload }) =>
-        Effect.flatMap(RequestCaller, (caller) =>
-          Effect.tap(workspaces.configureSeries(caller, payload, requestOptions(headers)), (view) =>
-            setLocation(
-              `${API_PREFIX}/workspaces/${params.workspaceId}/numbering-series/${view.id}`,
-            ),
-          ),
-        ),
-      )
+      .handle("createSeries", createSeriesHandler(workspaces))
       .handle("updateSeries", ({ params, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
           workspaces.configureSeries(caller, { ...payload, id: params.seriesId }),

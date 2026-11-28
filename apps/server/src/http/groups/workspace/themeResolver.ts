@@ -540,6 +540,7 @@ const MaterialThemeJson = Schema.Struct({
   palettes: Schema.optional(Schema.Unknown),
 });
 type MaterialThemeJson = typeof MaterialThemeJson.Type;
+type MaterialThemeSource = Extract<ThemeSource, { _tag: "MaterialThemeBuilder" }>;
 
 const FILE_SCHEME_KEY = {
   light: "light",
@@ -576,10 +577,9 @@ const pickRoles = (
   return { roles, missing };
 };
 
-const resolveMaterialThemeBuilder = (
-  source: Extract<ThemeSource, { _tag: "MaterialThemeBuilder" }>,
-): Effect.Effect<ResolvedTheme, Invalid> => {
-  const { json } = source;
+const decodeMaterialThemeJson = ({
+  json,
+}: MaterialThemeSource): Effect.Effect<MaterialThemeJson, Invalid> => {
   const encoded = encodeJson(json);
   if (Exit.isFailure(encoded)) {
     return Effect.fail(invalid(issue("theme.json_invalid", ["source", "json"])));
@@ -598,7 +598,13 @@ const resolveMaterialThemeBuilder = (
   if (Exit.isFailure(exit)) {
     return Effect.fail(invalid(issue("theme.json_invalid", ["source", "json"])));
   }
-  const file = exit.value;
+  return Effect.succeed(exit.value);
+};
+
+const resolveMaterialThemeBuilder = (
+  source: MaterialThemeSource,
+  file: MaterialThemeJson,
+): Effect.Effect<ResolvedTheme, Invalid> => {
   const roles: Partial<Record<SchemeVariant, RoleMap>> = {};
   const missingIssues: Issue[] = [];
   for (const variant of SCHEME_VARIANTS) {
@@ -665,6 +671,26 @@ const cacheSet = (key: string, value: ResolvedTheme): void => {
   resolvedCache.set(key, value);
 };
 
+const computeTheme = (source: ThemeSource): Effect.Effect<ResolvedTheme, Invalid> => {
+  switch (source._tag) {
+    case "Preset": {
+      const recipe = PRESET_RECIPES[source.id];
+      return Effect.succeed(withContrastWarnings(source, schemesOf(recipe)));
+    }
+    case "Seed": {
+      if (!isHex(source.seed)) {
+        return Effect.fail(invalid(issue("theme.seed_invalid", ["source", "seed"])));
+      }
+      const seed = Str.toUpperCase(source.seed);
+      return Effect.succeed(withContrastWarnings(source, schemesOf({ seed })));
+    }
+    case "MaterialThemeBuilder":
+      return Effect.flatMap(decodeMaterialThemeJson(source), (file) =>
+        resolveMaterialThemeBuilder(source, file),
+      );
+  }
+};
+
 /** Resolves any `ThemeSource` into a six-scheme `ResolvedTheme`, cached by content hash (T1–T3). */
 export const resolveTheme = Effect.fn("ThemeResolver.resolveTheme")(function* (
   source: ThemeSource,
@@ -674,24 +700,7 @@ export const resolveTheme = Effect.fn("ThemeResolver.resolveTheme")(function* (
     const hit = cacheGet(key);
     if (hit !== undefined) return hit;
   }
-  const compute: Effect.Effect<ResolvedTheme, Invalid> = (() => {
-    switch (source._tag) {
-      case "Preset": {
-        const recipe = PRESET_RECIPES[source.id];
-        return Effect.succeed(withContrastWarnings(source, schemesOf(recipe)));
-      }
-      case "Seed": {
-        if (!isHex(source.seed)) {
-          return Effect.fail(invalid(issue("theme.seed_invalid", ["source", "seed"])));
-        }
-        const seed = Str.toUpperCase(source.seed);
-        return Effect.succeed(withContrastWarnings(source, schemesOf({ seed })));
-      }
-      case "MaterialThemeBuilder":
-        return resolveMaterialThemeBuilder(source);
-    }
-  })();
-  const resolved = yield* compute;
+  const resolved = yield* computeTheme(source);
   if (key !== undefined) cacheSet(key, resolved);
   return resolved;
 });

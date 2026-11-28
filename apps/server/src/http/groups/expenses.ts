@@ -18,6 +18,36 @@ import {
 } from "../conventions";
 import { streamSingleFile } from "./records/multipart";
 
+const attachHandler = (expenses: Expenses["Service"], analytics: Analytics["Service"]) =>
+  HttpApiBuilder.handler(Api, "expenses", "attach", ({ params, payload }) =>
+    Effect.flatMap(RequestCaller, (caller) =>
+      Effect.tap(
+        streamSingleFile(payload, ATTACHMENT_MAX_BYTES, (file) =>
+          expenses.attach(caller, params.expenseId, file),
+        ),
+        (view) => {
+          if (!(Predicate.hasProperty(view, "id") && Predicate.isString(view.id)))
+            return Effect.void;
+          return setLocation(
+            `${API_PREFIX}/workspaces/${params.workspaceId}/expenses/${params.expenseId}/attachments/${view.id}`,
+          );
+        },
+      ).pipe(
+        Effect.tap(
+          Effect.fn("Analytics.captureReceipt")(function* () {
+            if (caller._tag === "Member") {
+              yield* analytics.capture({
+                event: "expense_receipt_uploaded",
+                userId: caller.userId,
+                workspaceId: params.workspaceId,
+              });
+            }
+          }),
+        ),
+      ),
+    ),
+  );
+
 export const ExpensesGroupLive = HttpApiBuilder.group(
   Api,
   "expenses",
@@ -55,34 +85,7 @@ export const ExpensesGroupLive = HttpApiBuilder.group(
           ),
         ),
       )
-      .handle("attach", ({ params, payload }) =>
-        Effect.flatMap(RequestCaller, (caller) =>
-          Effect.tap(
-            streamSingleFile(payload, ATTACHMENT_MAX_BYTES, (file) =>
-              expenses.attach(caller, params.expenseId, file),
-            ),
-            (view) => {
-              if (!(Predicate.hasProperty(view, "id") && Predicate.isString(view.id)))
-                return Effect.void;
-              return setLocation(
-                `${API_PREFIX}/workspaces/${params.workspaceId}/expenses/${params.expenseId}/attachments/${view.id}`,
-              );
-            },
-          ).pipe(
-            Effect.tap(
-              Effect.fn("Analytics.captureReceipt")(function* () {
-                if (caller._tag === "Member") {
-                  yield* analytics.capture({
-                    event: "expense_receipt_uploaded",
-                    userId: caller.userId,
-                    workspaceId: params.workspaceId,
-                  });
-                }
-              }),
-            ),
-          ),
-        ),
-      )
+      .handle("attach", attachHandler(expenses, analytics))
       .handle("attachment", ({ params, query }) =>
         Effect.flatMap(RequestCaller, (caller) =>
           Effect.map(

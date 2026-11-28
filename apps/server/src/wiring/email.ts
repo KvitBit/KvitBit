@@ -34,6 +34,7 @@ import {
   type KvitbitEnv,
   liftValidation,
   loadKvitbitEnv,
+  type ResolvedEmailConfig,
   resolveEmailConfig,
   resolveKvitbitEnv,
 } from "../config-contract";
@@ -122,6 +123,27 @@ const acquireSmtpSender = (rawUrl: string, from: string) => {
   );
 };
 
+const acquireResendSender = ({ resendApiKey, from }: ResolvedEmailConfig) =>
+  makeResendEmailSender({ apiKey: Redacted.make(resendApiKey ?? ""), from });
+
+const acquireEmailSender = Effect.fnUntraced(function* (resolved: ResolvedEmailConfig) {
+  switch (resolved.mode) {
+    case "console":
+      return makeConsoleEmailSender();
+    case "capture":
+      return yield* makeCaptureEmailSender;
+    case "resend":
+      return yield* acquireResendSender(resolved);
+    case "smtp":
+      return yield* acquireSmtpSender(resolved.smtpUrl ?? "", resolved.from);
+    case "resend+smtp": {
+      const resend = yield* acquireResendSender(resolved);
+      const smtp = yield* acquireSmtpSender(resolved.smtpUrl ?? "", resolved.from);
+      return makeFallbackEmailSender({ primary: resend, secondary: smtp });
+    }
+  }
+});
+
 /**
  * Builds an `EmailSender` layer from explicit config and environment (used by live wiring and
  * tests). Fails fast with `Config.ConfigError` whenever the typed-mode contract is violated.
@@ -145,34 +167,8 @@ const makeEmailSenderLayerImpl = (
         }),
       );
 
-      const wrap = (sender: EmailSender["Service"]) =>
-        env === "production" ? logDeliveryFailures(sender) : sender;
-
-      switch (resolved.mode) {
-        case "console":
-          return makeConsoleEmailSender();
-        case "capture":
-          return yield* makeCaptureEmailSender;
-        case "resend": {
-          const resend = yield* makeResendEmailSender({
-            apiKey: Redacted.make(resolved.resendApiKey ?? ""),
-            from: resolved.from,
-          });
-          return wrap(resend);
-        }
-        case "smtp": {
-          const smtp = yield* acquireSmtpSender(resolved.smtpUrl ?? "", resolved.from);
-          return wrap(smtp);
-        }
-        case "resend+smtp": {
-          const resend = yield* makeResendEmailSender({
-            apiKey: Redacted.make(resolved.resendApiKey ?? ""),
-            from: resolved.from,
-          });
-          const smtp = yield* acquireSmtpSender(resolved.smtpUrl ?? "", resolved.from);
-          return wrap(makeFallbackEmailSender({ primary: resend, secondary: smtp }));
-        }
-      }
+      const sender = yield* acquireEmailSender(resolved);
+      return env === "production" ? logDeliveryFailures(sender) : sender;
     }),
   ).pipe(Layer.provide(FetchHttpClient.layer));
 
