@@ -717,57 +717,6 @@
     "infra/alchemy/src/resources/monitoring-provider.ts::monitoringLifecycle": {
       "score": 110.6823630902764
     },
-    "packages/adapters/src/altcha/index.ts::makeAltchaBotProtection": {
-      "score": 18.84407667554164
-    },
-    "packages/adapters/src/auth/better-auth.ts::guardClientMetadataFetch": {
-      "score": 15.805388693390752
-    },
-    "packages/adapters/src/blob/gcs.ts::make": {
-      "score": 126.43073274878013
-    },
-    "packages/adapters/src/blob/local-disk.ts::makeLocalDiskBlobStorage": {
-      "score": 52.696872827139096
-    },
-    "packages/adapters/src/email/fallback.ts::makeFallbackEmailSender": {
-      "score": 22.558860892675778
-    },
-    "packages/adapters/src/fx/parse.ts::parseDailyTxt": {
-      "score": 26.513062772779094
-    },
-    "packages/adapters/src/pdf/classic.ts::renderClassic": {
-      "score": 55.92324285426695
-    },
-    "packages/adapters/src/pdf/engine.ts::makeChromiumPdfEngine": {
-      "score": 30.367659754958453
-    },
-    "packages/adapters/src/pdf/modern.ts::renderModern": {
-      "score": 247.06731320943095
-    },
-    "packages/adapters/src/pdf/prepare.ts::prepare": {
-      "score": 297.5374084577499
-    },
-    "packages/adapters/src/pdf/report.ts::renderReportHtml": {
-      "score": 23.355762575756028
-    },
-    "packages/adapters/src/qr/document.ts::forDocument": {
-      "score": 19.621070399897498
-    },
-    "packages/adapters/src/qr/epc.ts::epc": {
-      "score": 28.661048042874654
-    },
-    "packages/adapters/src/qr/spayd.ts::spayd": {
-      "score": 23.36953325324951
-    },
-    "packages/adapters/src/sql/request-log.ts::claimRequest": {
-      "score": 20.48770825599532
-    },
-    "packages/adapters/src/templates/email/layout.ts::blockHtml": {
-      "score": 16.18469301315146
-    },
-    "packages/adapters/src/templates/email/templates.ts::e05": {
-      "score": 39.63129252123812
-    },
     "packages/core/src/compose/bankAccounts.ts::BankAccountReferencesLive": {
       "score": 18.600303500352688
     },

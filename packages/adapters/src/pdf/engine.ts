@@ -12,7 +12,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import type { LaunchOptions } from "playwright-core";
+import type { BrowserContext, LaunchOptions } from "playwright-core";
 
 export class PdfEngineError extends Schema.TaggedError<
   PdfEngineError,
@@ -37,6 +37,34 @@ export interface ChromiumOptions {
   readonly timeoutMs?: number;
 }
 
+const renderPromise = <A>(run: () => PromiseLike<A>) =>
+  Effect.tryPromise({
+    try: run,
+    catch: (cause) => PdfEngineError.make({ stage: "render", cause }),
+  });
+
+const renderPage = Effect.fnUntraced(function* (
+  context: BrowserContext,
+  html: string,
+  timeout: number,
+) {
+  const page = yield* renderPromise(() => context.newPage());
+  yield* Effect.try({
+    try: () => page.setDefaultTimeout(timeout),
+    catch: (cause) => PdfEngineError.make({ stage: "render", cause }),
+  });
+  yield* renderPromise(() =>
+    page.route("**/*", (route) =>
+      Str.startsWith("data:")(route.request().url()) ? route.continue() : route.abort(),
+    ),
+  );
+  yield* renderPromise(() => page.setContent(html, { waitUntil: "load", timeout }));
+  const pdf = yield* renderPromise(() =>
+    page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true }),
+  );
+  return new Uint8Array(pdf);
+});
+
 /**
  * Launches one headless browser for the scope's lifetime; each render gets a fresh context
  * with JavaScript disabled and every network request blocked (templates are self-contained).
@@ -59,31 +87,10 @@ export const makeChromiumPdfEngine = Effect.fn("makeChromiumPdfEngine")(function
     (b) => Effect.promise(() => b.close()).pipe(Effect.ignore),
   );
 
-  const renderPromise = <A>(run: () => PromiseLike<A>) =>
-    Effect.tryPromise({
-      try: run,
-      catch: (cause) => PdfEngineError.make({ stage: "render", cause }),
-    });
   const htmlToPdf = (html: string) =>
     Effect.acquireUseRelease(
       renderPromise(() => browser.newContext({ javaScriptEnabled: false, offline: true })),
-      Effect.fnUntraced(function* (context) {
-        const page = yield* renderPromise(() => context.newPage());
-        yield* Effect.try({
-          try: () => page.setDefaultTimeout(timeout),
-          catch: (cause) => PdfEngineError.make({ stage: "render", cause }),
-        });
-        yield* renderPromise(() =>
-          page.route("**/*", (route) =>
-            Str.startsWith("data:")(route.request().url()) ? route.continue() : route.abort(),
-          ),
-        );
-        yield* renderPromise(() => page.setContent(html, { waitUntil: "load", timeout }));
-        const pdf = yield* renderPromise(() =>
-          page.pdf({ format: "A4", printBackground: true, preferCSSPageSize: true }),
-        );
-        return new Uint8Array(pdf);
-      }),
+      (context) => renderPage(context, html, timeout),
       (context) => renderPromise(() => context.close()),
     );
 

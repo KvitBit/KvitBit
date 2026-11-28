@@ -59,68 +59,24 @@ export function makeFallbackEmailSender({
   readonly primary: EmailSenderService;
   readonly secondary: EmailSenderService;
 }): EmailSenderService {
-  const retentionMillis = Duration.toMillis(Duration.fromInputUnsafe(deliveredRetention));
-  const holders = new Map<string, Holder>();
-  const locks = new Map<string, { readonly semaphore: Semaphore.Semaphore; users: number }>();
+  const { holderFor, record } = makeHolderStore(deliveredRetention);
+  const serialized = makeKeyLocks();
 
-  /**
-   * Sets a key's holder and forgets delivered keys older than the retention. Entries are kept
-   * in the order they were recorded, so the sweep stops at the first delivered key that is
-   * still fresh; unknown keys are skipped, never removed.
-   */
-  const record = (key: string, holder: Holder) => {
-    holders.delete(key);
-    holders.set(key, holder);
-    for (const [oldKey, entry] of holders) {
-      if (entry.state !== "delivered") continue;
-      if (holder.at - entry.at < retentionMillis) break;
-      holders.delete(oldKey);
-    }
-  };
-
-  /** Runs `effect` holding the key's lock; the lock is dropped once no send uses it. */
-  const serialized = <A, E>(key: string, effect: Effect.Effect<A, E>) =>
-    Effect.acquireUseRelease(
-      Effect.sync(() => {
-        const lock = locks.get(key) ?? { semaphore: Semaphore.makeUnsafe(1), users: 0 };
-        lock.users++;
-        locks.set(key, lock);
-        return lock;
-      }),
-      (lock) => Semaphore.withPermit(lock.semaphore, effect),
-      (lock) =>
-        Effect.sync(() => {
-          lock.users--;
-          if (lock.users === 0) locks.delete(key);
-        }),
-    );
-
-  type Message = OutboundEmail;
   type Opts = Parameters<EmailSenderService["send"]>[1];
 
   /** One send to `provider`, recording what its outcome says about where the message is. */
-  const attempt = (provider: Provider, message: Message, opts: Opts) =>
+  const attempt = (provider: Provider, message: OutboundEmail, opts: Opts) =>
     (provider === "primary" ? primary : secondary).send(message, opts).pipe(
       Effect.onExit((exit) =>
         Effect.flatMap(Clock.currentTimeMillis, (at) =>
           Effect.sync(() => {
             const key = opts.idempotencyKey;
-            if (Exit.isSuccess(exit)) return record(key, { provider, state: "delivered", at });
-            const tags = Arr.map(exit.cause.reasons, (reason) =>
-              "error" in reason ? reason.error._tag : reason._tag,
-            );
-            if (Arr.some(tags, (tag) => mayHaveSent.has(tag))) {
-              // An attempt that may have sent pins the key with no expiry, even over an
-              // earlier delivery whose retention is running out.
-              record(key, { provider, state: "unknown", at });
-            }
-            // EmailNotAccepted and EmailRejected leave an earlier holder in place.
+            const state = holderState(exit);
+            if (state !== undefined) record(key, { provider, state, at });
           }),
         ),
       ),
     );
-
-  const mayHaveSent = new Set(["EmailOutcomeUnknown", "Interrupt", "Die"]);
 
   const stillUnknown = (cause: EmailNotAccepted) =>
     EmailOutcomeUnknown.make({ cause: { retryRefused: cause, earlierAttemptMayHaveSent: true } });
@@ -130,7 +86,7 @@ export function makeFallbackEmailSender({
       serialized(
         opts.idempotencyKey,
         Effect.suspend(() => {
-          const held = holders.get(opts.idempotencyKey);
+          const held = holderFor(opts.idempotencyKey);
           if (held !== undefined) {
             return attempt(held.provider, message, opts).pipe(
               Effect.catchTag("EmailNotAccepted", (error) => error.pipe(stillUnknown, Effect.fail)),
@@ -159,3 +115,59 @@ export function makeFallbackEmailSender({
     ),
   });
 }
+
+const mayHaveSent = new Set(["EmailOutcomeUnknown", "Interrupt", "Die"]);
+
+/** Definite refusals leave an earlier holder in place. */
+const holderState = (
+  exit: Exit.Exit<unknown, { readonly _tag: string }>,
+): Holder["state"] | undefined => {
+  if (Exit.isSuccess(exit)) return "delivered";
+
+  const tags = Arr.map(exit.cause.reasons, (reason) =>
+    "error" in reason ? reason.error._tag : reason._tag,
+  );
+  return Arr.some(tags, (tag) => mayHaveSent.has(tag)) ? "unknown" : undefined;
+};
+
+const makeHolderStore = (deliveredRetention: Duration.Input) => {
+  const retentionMillis = Duration.toMillis(Duration.fromInputUnsafe(deliveredRetention));
+  const holders = new Map<string, Holder>();
+
+  /**
+   * Sets a key's holder and forgets delivered keys older than the retention. Entries are kept
+   * in the order they were recorded, so the sweep stops at the first delivered key that is
+   * still fresh; unknown keys are skipped, never removed.
+   */
+  const record = (key: string, holder: Holder) => {
+    holders.delete(key);
+    holders.set(key, holder);
+    for (const [oldKey, entry] of holders) {
+      if (entry.state !== "delivered") continue;
+      if (holder.at - entry.at < retentionMillis) break;
+      holders.delete(oldKey);
+    }
+  };
+  return { holderFor: (key: string) => holders.get(key), record };
+};
+
+const makeKeyLocks = () => {
+  const locks = new Map<string, { readonly semaphore: Semaphore.Semaphore; users: number }>();
+
+  /** Runs `effect` holding the key's lock; the lock is dropped once no send uses it. */
+  return <A, E>(key: string, effect: Effect.Effect<A, E>) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        const lock = locks.get(key) ?? { semaphore: Semaphore.makeUnsafe(1), users: 0 };
+        lock.users++;
+        locks.set(key, lock);
+        return lock;
+      }),
+      (lock) => Semaphore.withPermit(lock.semaphore, effect),
+      (lock) =>
+        Effect.sync(() => {
+          lock.users--;
+          if (lock.users === 0) locks.delete(key);
+        }),
+    );
+};
