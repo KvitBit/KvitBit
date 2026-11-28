@@ -38,33 +38,30 @@ interface ParsedParameters {
 const toBytesOrUtf8 = (value: string): Uint8Array =>
   hexToBytes(value) ?? new TextEncoder().encode(value);
 
+const readString = (value: Schema.Json | undefined, fallback: string): string =>
+  isString(value) ? value : fallback;
+
+const readCost = (value: Schema.Json | undefined, minimum: number, fallback: number): number =>
+  isNumber(value) && value >= minimum ? Math.trunc(value) : fallback;
+
 const parseParameters = (challenge: AltchaChallenge): ParsedParameters | AltchaSolveError => {
   const nested = isRecord(challenge["parameters"]) ? challenge["parameters"] : challenge;
-  const rawAlgo = isString(nested["algorithm"]) ? nested["algorithm"] : "ARGON2ID";
+  const rawAlgo = readString(nested["algorithm"], "ARGON2ID");
   if (!isAlgorithm(rawAlgo)) {
     return AltchaSolveError.make({ reason: `Unsupported ALTCHA algorithm: ${rawAlgo}` });
   }
-  const nonceStr = isString(nested["nonce"]) ? nested["nonce"] : "";
-  const saltStr = isString(nested["salt"]) ? nested["salt"] : nonceStr;
+  const nonceStr = readString(nested["nonce"], "");
+  const saltStr = readString(nested["salt"], nonceStr);
   if (nonceStr === "" || saltStr === "") {
     return AltchaSolveError.make({ reason: "Malformed ALTCHA challenge: missing nonce or salt" });
   }
   const nonce = toBytesOrUtf8(nonceStr);
   const salt = toBytesOrUtf8(saltStr);
-  const cost = isNumber(nested["cost"]) && nested["cost"] >= 1 ? Math.trunc(nested["cost"]) : 1;
-  const keyLength =
-    isNumber(nested["keyLength"]) && nested["keyLength"] >= 1
-      ? Math.trunc(nested["keyLength"])
-      : 32;
-  const memoryCost =
-    isNumber(nested["memoryCost"]) && nested["memoryCost"] >= 8
-      ? Math.trunc(nested["memoryCost"])
-      : 19_456;
-  const parallelism =
-    isNumber(nested["parallelism"]) && nested["parallelism"] >= 1
-      ? Math.trunc(nested["parallelism"])
-      : 1;
-  const keyPrefix = Str.toLowerCase(isString(nested["keyPrefix"]) ? nested["keyPrefix"] : "0");
+  const cost = readCost(nested["cost"], 1, 1);
+  const keyLength = readCost(nested["keyLength"], 1, 32);
+  const memoryCost = readCost(nested["memoryCost"], 8, 19_456);
+  const parallelism = readCost(nested["parallelism"], 1, 1);
+  const keyPrefix = Str.toLowerCase(readString(nested["keyPrefix"], "0"));
   return {
     algorithm: rawAlgo,
     nonce,
@@ -125,6 +122,69 @@ const makeArgon2id = Effect.fnUntraced(function* (params: ParsedParameters) {
     });
 });
 
+const encodeSolution = Effect.fnUntraced(function* (
+  challenge: AltchaChallenge,
+  counter: number,
+  derivedKey: string,
+  started: number,
+) {
+  const elapsed = (yield* Clock.currentTimeMillis) - started;
+  const payload = {
+    challenge,
+    solution: {
+      counter,
+      derivedKey,
+      time: Math.max(0, elapsed),
+    },
+  };
+  return yield* Schema.encodeEffect(ProofJson)(payload).pipe(Effect.map(utf8ToBase64));
+});
+
+const deriveLegacyKey = Effect.fnUntraced(function* (
+  params: ParsedParameters,
+  password: Uint8Array,
+) {
+  return params.algorithm === "PBKDF2/SHA-256"
+    ? yield* pbkdf2Sha256({
+        password,
+        salt: params.salt,
+        iterations: params.cost,
+        keyLength: params.keyLength,
+      })
+    : deriveSha256(params.salt, password, params.cost, params.keyLength);
+});
+
+const searchChallenge = Effect.fnUntraced(function* (
+  challenge: AltchaChallenge,
+  params: ParsedParameters,
+  deriveArgon2id: Effect.Success<ReturnType<typeof makeArgon2id>> | undefined,
+) {
+  const password = new Uint8Array(params.nonce.length + 4);
+  password.set(params.nonce, 0);
+  const passwordView = new DataView(password.buffer);
+  const chunkSize = params.algorithm === "ARGON2ID" ? 1 : 8;
+  const maxAttempts = 50_000;
+  const started = yield* Clock.currentTimeMillis;
+
+  for (let counter = 0; counter < maxAttempts; counter++) {
+    passwordView.setUint32(params.nonce.length, counter, false);
+    const derived =
+      deriveArgon2id !== undefined
+        ? yield* deriveArgon2id(password)
+        : yield* deriveLegacyKey(params, password);
+
+    const derivedKey = bytesToHex(derived);
+    if (Str.startsWith(params.keyPrefix)(derivedKey)) {
+      return yield* encodeSolution(challenge, counter, derivedKey, started);
+    }
+
+    if ((counter + 1) % chunkSize === 0) {
+      yield* Effect.sleep(1);
+    }
+  }
+  return yield* AltchaSolveError.make({ reason: "Unable to complete verification challenge" });
+});
+
 /**
  * Solves an ALTCHA PoW v2 challenge on-device and returns the base64 `X-Altcha` header value.
  * Matches `altcha-lib` for ARGON2ID, PBKDF2/SHA-256, and SHA-256.
@@ -135,46 +195,7 @@ export const solveAltchaChallenge = Effect.fn("solveAltchaChallenge")(
     if ("reason" in params) return yield* params;
     const deriveArgon2id =
       params.algorithm === "ARGON2ID" ? yield* makeArgon2id(params) : undefined;
-    const password = new Uint8Array(params.nonce.length + 4);
-    password.set(params.nonce, 0);
-    const passwordView = new DataView(password.buffer);
-    const chunkSize = params.algorithm === "ARGON2ID" ? 1 : 8;
-    const maxAttempts = 50_000;
-    const started = yield* Clock.currentTimeMillis;
-
-    for (let counter = 0; counter < maxAttempts; counter++) {
-      passwordView.setUint32(params.nonce.length, counter, false);
-      const derived =
-        deriveArgon2id !== undefined
-          ? yield* deriveArgon2id(password)
-          : params.algorithm === "PBKDF2/SHA-256"
-            ? yield* pbkdf2Sha256({
-                password,
-                salt: params.salt,
-                iterations: params.cost,
-                keyLength: params.keyLength,
-              })
-            : deriveSha256(params.salt, password, params.cost, params.keyLength);
-
-      const derivedKey = bytesToHex(derived);
-      if (Str.startsWith(params.keyPrefix)(derivedKey)) {
-        const elapsed = (yield* Clock.currentTimeMillis) - started;
-        const payload = {
-          challenge,
-          solution: {
-            counter,
-            derivedKey,
-            time: Math.max(0, elapsed),
-          },
-        };
-        return yield* Schema.encodeEffect(ProofJson)(payload).pipe(Effect.map(utf8ToBase64));
-      }
-
-      if ((counter + 1) % chunkSize === 0) {
-        yield* Effect.sleep(1);
-      }
-    }
-    return yield* AltchaSolveError.make({ reason: "Unable to complete verification challenge" });
+    return yield* searchChallenge(challenge, params, deriveArgon2id);
   },
   Effect.catchDefect(() =>
     AltchaSolveError.make({ reason: "Unable to complete verification challenge" }),

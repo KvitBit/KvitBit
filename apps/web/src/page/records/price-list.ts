@@ -282,16 +282,16 @@ export const init: {
   };
 });
 
-export const update: {
-  (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
-  (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
-} = Fn.dual(3, (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> => {
-  const tr = translator(ctx.locale);
-  const wsId = ctx.workspace?.id;
-  const route = model.route;
-  const committedSearch = route.text ?? "";
+type UpdateHandlers = MessageHandlers<Message, PageReturn<Model, Message>>;
 
-  return Message.match(message, {
+const listHandlers = (
+  model: Model,
+  ctx: PageContext,
+  wsId: string | undefined,
+  route: Route,
+  committedSearch: string,
+) =>
+  ({
     LoadedItems: ({ seq, items }) => ({
       model: { ...model, items: Remote.succeed(model.items, seq, items) },
     }),
@@ -341,7 +341,15 @@ export const update: {
               ],
       };
     },
+  }) satisfies Partial<UpdateHandlers>;
 
+const editorHandlers = (
+  model: Model,
+  ctx: PageContext,
+  tr: ReturnType<typeof translator>,
+  wsId: string | undefined,
+) =>
+  ({
     ClickedNew: () => ({
       model: { ...model, editor: emptyDraft() },
     }),
@@ -417,7 +425,14 @@ export const update: {
         model: { ...model, editor: { ...model.editor, saving: false, error: msg } },
       };
     },
+  }) satisfies Partial<UpdateHandlers>;
 
+const archiveHandlers = (
+  model: Model,
+  tr: ReturnType<typeof translator>,
+  wsId: string | undefined,
+) =>
+  ({
     RequestedArchive: ({ item }) => ({
       model: { ...model, confirmArchive: item },
     }),
@@ -456,7 +471,22 @@ export const update: {
       model: { ...model, archiving: false, confirmArchive: null },
       outMessage: Intent_.toast(textOf(tr, failure.text), "error"),
     }),
-  } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
+  }) satisfies Partial<UpdateHandlers>;
+
+export const update: {
+  (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
+  (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
+} = Fn.dual(3, (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> => {
+  const tr = translator(ctx.locale);
+  const wsId = ctx.workspace?.id;
+  const route = model.route;
+  const committedSearch = route.text ?? "";
+
+  return Message.match(message, {
+    ...listHandlers(model, ctx, wsId, route, committedSearch),
+    ...editorHandlers(model, ctx, tr, wsId),
+    ...archiveHandlers(model, tr, wsId),
+  } satisfies UpdateHandlers);
 });
 
 export const title: {
@@ -478,23 +508,14 @@ const formatVatLabel = (locale: PageContext["locale"], treatment: string | null)
   });
 };
 
-export const view: {
-  (ctx: PageContext, h: Html.H<Message>): (model: Model) => Markup<Message>;
-  (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message>;
-} = Fn.dual(3, (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
-  const tr = translator(ctx.locale);
-  const writable = canWrite(ctx);
-  const items = Remote.dataOf(model.items);
-  const headers = [
-    tr.t("priceList.column.name"),
-    tr.t("priceList.column.unit"),
-    tr.t("priceList.column.price"),
-    tr.t("priceList.column.vat"),
-    tr.t("common.field.status"),
-    "",
-  ];
-
-  const toolbar = h.div
+const viewPriceListToolbar = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  items: ReadonlyArray<PriceListItemRecord> | undefined,
+): Markup<Message> =>
+  h.div
     .attr("data-slot", "rec-toolbar")
     .class("flex flex-wrap items-center justify-between gap-3")
     .children([
@@ -539,240 +560,292 @@ export const view: {
       ]),
     ]);
 
-  const listBody = (() => {
-    if (model.items._tag === "Loading" || model.items._tag === "Idle") {
-      return skeletonTable(h, headers, 6);
-    }
-    if (model.items._tag === "Failed") {
-      return banner(h, {
-        text: textOf(tr, model.items.failure.text),
-        tone: "error",
-        action: button(h, {
-          label: tr.t("common.action.retry"),
-          small: true,
-          onClick: Message.ClickedRetry(),
-        }),
-      });
-    }
-    if (items === undefined || items.length === 0) {
-      const action = writable
-        ? {
-            action: button(h, {
-              label: tr.t("priceList.empty.cta"),
-              variant: "primary",
-              icon: icon(h, "plus", 16),
-              onClick: Message.ClickedNew(),
-            }),
-          }
-        : undefined;
-      return emptyState(h, {
-        title: tr.t("priceList.empty.title"),
-        body: tLocal(ctx.locale, "subtitle"),
-        ...action,
-      });
-    }
-    const rowAction = writable
-      ? { onRowClick: (item: PriceListItemRecord) => Message.ClickedEdit({ item }) }
-      : undefined;
-    return table<PriceListItemRecord, Message>(h, {
-      caption: tr.t("priceList.title"),
-      rows: items,
-      rowKey: (item) => item.id,
-      ...rowAction,
-      columns: [
-        {
-          header: tr.t("priceList.column.name"),
-          cell: (item) =>
-            h.div
-              .class(cn(ui.stack, item.archived && "opacity-65"))
-              .style({ "--kb-gap": "2px" })
-              .children([
-                h.strong.children([item.name]),
-                ...(item.description !== null && item.description !== ""
-                  ? [h.span.class(cn(ui.small, ui.muted)).children([item.description])]
-                  : []),
-              ]),
-        },
-        {
-          header: tr.t("priceList.column.unit"),
-          cell: (item) => h.span.class(ui.muted).children([item.unit ?? "—"]),
-        },
-        {
-          header: tr.t("priceList.column.price"),
-          align: "end",
-          numeric: true,
-          cell: (item) => moneyText(ctx.locale, item.unitPrice, item.currency),
-        },
-        {
-          header: tr.t("priceList.column.vat"),
-          cell: (item) => formatVatLabel(ctx.locale, item.vat),
-        },
-        {
-          header: tr.t("common.field.status"),
-          cell: (item) =>
-            item.archived
-              ? badge(h, tLocal(ctx.locale, "archivedBadge"), "outline")
-              : badge(h, tLocal(ctx.locale, "activeBadge"), "paid"),
-        },
-        {
-          header: "",
-          align: "end",
-          cell: (item) =>
-            writable
-              ? button(h, {
-                  label: tr.t("common.action.edit"),
-                  variant: "ghost",
-                  small: true,
-                  onClick: Message.ClickedEdit({ item }),
-                })
-              : h.text(""),
-        },
-      ],
-    });
-  })();
+const viewPriceListItemName = (h: Html.H<Message>, item: PriceListItemRecord): Markup<Message> =>
+  h.div
+    .class(cn(ui.stack, item.archived && "opacity-65"))
+    .style({ "--kb-gap": "2px" })
+    .children([
+      h.strong.children([item.name]),
+      ...(item.description !== null && item.description !== ""
+        ? [h.span.class(cn(ui.small, ui.muted)).children([item.description])]
+        : []),
+    ]);
 
-  const editorPanel =
-    model.editor === null
-      ? h.text("")
-      : card(h, [
-          cardTitle(
-            h,
-            model.editor.id === null
-              ? tLocal(ctx.locale, "newItem")
-              : tLocal(ctx.locale, "editItem"),
-            [
-              button(h, {
-                label: tr.t("common.action.close"),
+const viewPriceListTable = (
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  writable: boolean,
+  items: ReadonlyArray<PriceListItemRecord>,
+): Markup<Message> => {
+  const rowAction = writable
+    ? { onRowClick: (item: PriceListItemRecord) => Message.ClickedEdit({ item }) }
+    : undefined;
+  return table<PriceListItemRecord, Message>(h, {
+    caption: tr.t("priceList.title"),
+    rows: items,
+    rowKey: (item) => item.id,
+    ...rowAction,
+    columns: [
+      {
+        header: tr.t("priceList.column.name"),
+        cell: (item) => viewPriceListItemName(h, item),
+      },
+      {
+        header: tr.t("priceList.column.unit"),
+        cell: (item) => h.span.class(ui.muted).children([item.unit ?? "—"]),
+      },
+      {
+        header: tr.t("priceList.column.price"),
+        align: "end",
+        numeric: true,
+        cell: (item) => moneyText(ctx.locale, item.unitPrice, item.currency),
+      },
+      {
+        header: tr.t("priceList.column.vat"),
+        cell: (item) => formatVatLabel(ctx.locale, item.vat),
+      },
+      {
+        header: tr.t("common.field.status"),
+        cell: (item) =>
+          item.archived
+            ? badge(h, tLocal(ctx.locale, "archivedBadge"), "outline")
+            : badge(h, tLocal(ctx.locale, "activeBadge"), "paid"),
+      },
+      {
+        header: "",
+        align: "end",
+        cell: (item) =>
+          writable
+            ? button(h, {
+                label: tr.t("common.action.edit"),
                 variant: "ghost",
                 small: true,
-                onClick: Message.ClickedCloseEditor(),
-              }),
-            ],
-          ),
-          h.form
-            .class(ui.stack)
-            .on("submit", Message.SubmittedEditor(), { preventDefault: true })
-            .children([
-              ...(model.editor.error !== null
-                ? [banner(h, { text: model.editor.error, tone: "error" })]
-                : []),
-              textField(h, {
-                id: "pli-name",
-                label: tr.t("priceList.column.name"),
-                value: model.editor.name,
-                required: true,
-                onInput: (value) => Message.ChangedField({ field: "name", value }),
-              }),
-              textArea(h, {
-                id: "pli-desc",
-                label: tr.t("common.field.description"),
-                value: model.editor.description,
-                onInput: (value) => Message.ChangedField({ field: "description", value }),
-              }),
-              h.div
-                .attr("data-slot", "form-grid")
-                .class(ui.formGrid)
-                .children([
-                  textField(h, {
-                    id: "pli-price",
-                    label: tr.t("common.field.unitPrice"),
-                    value: model.editor.unitPrice,
-                    required: true,
-                    mono: true,
-                    onInput: (value) => Message.ChangedField({ field: "unitPrice", value }),
-                  }),
-                  selectField(h, {
-                    id: "pli-currency",
-                    label: tr.t("common.field.currency"),
-                    value: model.editor.currency,
-                    options: Arr.map(CURRENCIES, (c) => ({ value: c, label: c })),
-                    onChange: (value) => Message.ChangedField({ field: "currency", value }),
-                  }),
-                  textField(h, {
-                    id: "pli-unit",
-                    label: tr.t("common.field.unit"),
-                    value: model.editor.unit,
-                    placeholder: tr.t("common.unit.hour"),
-                    onInput: (value) => Message.ChangedField({ field: "unit", value }),
-                  }),
-                  selectField(h, {
-                    id: "pli-vat",
-                    label: tr.t("common.field.vat"),
-                    value: model.editor.vat,
-                    options: [
-                      { value: "", label: tLocal(ctx.locale, "vatDefault") },
-                      ...Arr.map(VAT_TREATMENTS, (v) => ({
-                        value: v,
-                        label: formatVatLabel(ctx.locale, v),
-                      })),
-                    ],
-                    onChange: (value) => Message.ChangedField({ field: "vat", value }),
-                  }),
-                ]),
-              h.div
-                .attr("data-slot", "spread")
-                .class(ui.spread)
-                .children([
-                  model.editor.id !== null
-                    ? button(h, {
-                        label: tr.t("common.action.archive"),
-                        variant: "danger",
-                        small: true,
-                        onClick: Message.RequestedArchive({
-                          item: {
-                            id: model.editor.id,
-                            name: model.editor.name,
-                            description: model.editor.description || null,
-                            unit: model.editor.unit || null,
-                            unitPrice: model.editor.unitPrice,
-                            currency: model.editor.currency,
-                            vat: model.editor.vat || null,
-                            archived: false,
-                            revision: model.editor.revision ?? 1,
-                          },
-                        }),
-                      })
-                    : h.span.children([]),
-                  h.div.class(ui.row).children([
-                    button(h, {
-                      label: tr.t("common.action.cancel"),
-                      onClick: Message.ClickedCloseEditor(),
-                    }),
-                    button(h, {
-                      label: tr.t("common.action.save"),
-                      variant: "primary",
-                      type: "submit",
-                      busy: model.editor.saving,
-                    }),
-                  ]),
-                ]),
-            ]),
-        ]);
+                onClick: Message.ClickedEdit({ item }),
+              })
+            : h.text(""),
+      },
+    ],
+  });
+};
 
-  const archiveModal =
-    model.confirmArchive === null
-      ? h.text("")
-      : dialog(h, {
-          id: "pricelist-archive-dialog",
-          title: tLocal(ctx.locale, "archiveTitle"),
-          onClose: Message.CancelledArchive(),
-          alert: true,
-          body: [
-            h.p.children([tLocal(ctx.locale, "archiveBody", { name: model.confirmArchive.name })]),
-          ],
-          actions: [
+const viewPriceListItems = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  writable: boolean,
+  headers: ReadonlyArray<string>,
+  items: ReadonlyArray<PriceListItemRecord> | undefined,
+): Markup<Message> => {
+  if (model.items._tag === "Loading" || model.items._tag === "Idle") {
+    return skeletonTable(h, headers, 6);
+  }
+  if (model.items._tag === "Failed") {
+    return banner(h, {
+      text: textOf(tr, model.items.failure.text),
+      tone: "error",
+      action: button(h, {
+        label: tr.t("common.action.retry"),
+        small: true,
+        onClick: Message.ClickedRetry(),
+      }),
+    });
+  }
+  if (items === undefined || items.length === 0) {
+    const action = writable
+      ? {
+          action: button(h, {
+            label: tr.t("priceList.empty.cta"),
+            variant: "primary",
+            icon: icon(h, "plus", 16),
+            onClick: Message.ClickedNew(),
+          }),
+        }
+      : undefined;
+    return emptyState(h, {
+      title: tr.t("priceList.empty.title"),
+      body: tLocal(ctx.locale, "subtitle"),
+      ...action,
+    });
+  }
+  return viewPriceListTable(ctx, h, tr, writable, items);
+};
+
+const viewPriceListEditor = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+): Markup<Message> =>
+  model.editor === null
+    ? h.text("")
+    : card(h, [
+        cardTitle(
+          h,
+          model.editor.id === null ? tLocal(ctx.locale, "newItem") : tLocal(ctx.locale, "editItem"),
+          [
             button(h, {
-              label: tr.t("common.action.cancel"),
-              onClick: Message.CancelledArchive(),
-            }),
-            button(h, {
-              label: tr.t("common.action.archive"),
-              variant: "danger",
-              busy: model.archiving,
-              onClick: Message.ConfirmedArchive(),
+              label: tr.t("common.action.close"),
+              variant: "ghost",
+              small: true,
+              onClick: Message.ClickedCloseEditor(),
             }),
           ],
-        });
+        ),
+        h.form
+          .class(ui.stack)
+          .on("submit", Message.SubmittedEditor(), { preventDefault: true })
+          .children([
+            ...(model.editor.error !== null
+              ? [banner(h, { text: model.editor.error, tone: "error" })]
+              : []),
+            textField(h, {
+              id: "pli-name",
+              label: tr.t("priceList.column.name"),
+              value: model.editor.name,
+              required: true,
+              onInput: (value) => Message.ChangedField({ field: "name", value }),
+            }),
+            textArea(h, {
+              id: "pli-desc",
+              label: tr.t("common.field.description"),
+              value: model.editor.description,
+              onInput: (value) => Message.ChangedField({ field: "description", value }),
+            }),
+            h.div
+              .attr("data-slot", "form-grid")
+              .class(ui.formGrid)
+              .children([
+                textField(h, {
+                  id: "pli-price",
+                  label: tr.t("common.field.unitPrice"),
+                  value: model.editor.unitPrice,
+                  required: true,
+                  mono: true,
+                  onInput: (value) => Message.ChangedField({ field: "unitPrice", value }),
+                }),
+                selectField(h, {
+                  id: "pli-currency",
+                  label: tr.t("common.field.currency"),
+                  value: model.editor.currency,
+                  options: Arr.map(CURRENCIES, (c) => ({ value: c, label: c })),
+                  onChange: (value) => Message.ChangedField({ field: "currency", value }),
+                }),
+                textField(h, {
+                  id: "pli-unit",
+                  label: tr.t("common.field.unit"),
+                  value: model.editor.unit,
+                  placeholder: tr.t("common.unit.hour"),
+                  onInput: (value) => Message.ChangedField({ field: "unit", value }),
+                }),
+                selectField(h, {
+                  id: "pli-vat",
+                  label: tr.t("common.field.vat"),
+                  value: model.editor.vat,
+                  options: [
+                    { value: "", label: tLocal(ctx.locale, "vatDefault") },
+                    ...Arr.map(VAT_TREATMENTS, (v) => ({
+                      value: v,
+                      label: formatVatLabel(ctx.locale, v),
+                    })),
+                  ],
+                  onChange: (value) => Message.ChangedField({ field: "vat", value }),
+                }),
+              ]),
+            h.div
+              .attr("data-slot", "spread")
+              .class(ui.spread)
+              .children([
+                model.editor.id !== null
+                  ? button(h, {
+                      label: tr.t("common.action.archive"),
+                      variant: "danger",
+                      small: true,
+                      onClick: Message.RequestedArchive({
+                        item: {
+                          id: model.editor.id,
+                          name: model.editor.name,
+                          description: model.editor.description || null,
+                          unit: model.editor.unit || null,
+                          unitPrice: model.editor.unitPrice,
+                          currency: model.editor.currency,
+                          vat: model.editor.vat || null,
+                          archived: false,
+                          revision: model.editor.revision ?? 1,
+                        },
+                      }),
+                    })
+                  : h.span.children([]),
+                h.div.class(ui.row).children([
+                  button(h, {
+                    label: tr.t("common.action.cancel"),
+                    onClick: Message.ClickedCloseEditor(),
+                  }),
+                  button(h, {
+                    label: tr.t("common.action.save"),
+                    variant: "primary",
+                    type: "submit",
+                    busy: model.editor.saving,
+                  }),
+                ]),
+              ]),
+          ]),
+      ]);
+
+const viewArchiveDialog = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+): Markup<Message> =>
+  model.confirmArchive === null
+    ? h.text("")
+    : dialog(h, {
+        id: "pricelist-archive-dialog",
+        title: tLocal(ctx.locale, "archiveTitle"),
+        onClose: Message.CancelledArchive(),
+        alert: true,
+        body: [
+          h.p.children([tLocal(ctx.locale, "archiveBody", { name: model.confirmArchive.name })]),
+        ],
+        actions: [
+          button(h, {
+            label: tr.t("common.action.cancel"),
+            onClick: Message.CancelledArchive(),
+          }),
+          button(h, {
+            label: tr.t("common.action.archive"),
+            variant: "danger",
+            busy: model.archiving,
+            onClick: Message.ConfirmedArchive(),
+          }),
+        ],
+      });
+
+export const view: {
+  (ctx: PageContext, h: Html.H<Message>): (model: Model) => Markup<Message>;
+  (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message>;
+} = Fn.dual(3, (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
+  const tr = translator(ctx.locale);
+  const writable = canWrite(ctx);
+  const items = Remote.dataOf(model.items);
+  const headers = [
+    tr.t("priceList.column.name"),
+    tr.t("priceList.column.unit"),
+    tr.t("priceList.column.price"),
+    tr.t("priceList.column.vat"),
+    tr.t("common.field.status"),
+    "",
+  ];
+
+  const toolbar = viewPriceListToolbar(model, ctx, h, tr, items);
+
+  const listBody = viewPriceListItems(model, ctx, h, tr, writable, headers, items);
+
+  const editorPanel = viewPriceListEditor(model, ctx, h, tr);
+
+  const archiveModal = viewArchiveDialog(model, ctx, h, tr);
 
   return page(h, [
     pageHeader(h, {

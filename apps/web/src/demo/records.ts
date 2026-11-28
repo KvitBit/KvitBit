@@ -769,25 +769,57 @@ const buildDemoReport = (report: string, from: string, to: string, groupBy?: str
 
 // --- Routes --------------------------------------------------------------------------------------
 
-export const routes: ReadonlyArray<DemoRoute> = [
-  // Contacts
+const listContacts: DemoRoute["respond"] = (req) => {
+  const text = Str.toLowerCase(Str.trim(req.query.get("text") ?? ""));
+  const role = req.query.get("role");
+  const items = Arr.filter(contacts, (c) => {
+    if (role !== null && !Arr.some(c.roles, (value) => value === role)) return false;
+    if (text === "") return true;
+    return (
+      Str.includes(text)(Str.toLowerCase(c.name)) ||
+      Str.includes(text)(c.ico ?? "") ||
+      Arr.some(c.billingEmails, (e) => Str.includes(text)(Str.toLowerCase(e)))
+    );
+  });
+  return { items, nextCursor: null };
+};
+
+const createContact: DemoRoute["respond"] = (req) => {
+  const decoded = decodeContact(req.body ?? {});
+  if (decoded._tag === "Failure") return malformedBody();
+  const body = decoded.success;
+  const created: DemoContact = {
+    id: nextId(),
+    roles: body.roles ?? ["customer"],
+    name: body.name ?? "Nový kontakt",
+    ico: body.ico ?? null,
+    dic: body.dic ?? null,
+    legalForm: body.legalForm ?? null,
+    address: {
+      street: body.address?.street ?? null,
+      city: body.address?.city ?? null,
+      postalCode: body.address?.postalCode ?? null,
+      country: body.address?.country ?? "CZ",
+    },
+    billingEmails: body.billingEmails ?? [],
+    phone: body.phone ?? null,
+    note: body.note ?? null,
+    defaults: body.defaults ?? {
+      reminderPolicy: { mode: "inherit" },
+    },
+    registryFetchedAt: null,
+    archived: false,
+    revision: 1,
+  };
+  contacts.unshift(created);
+  return status(201, created);
+};
+
+const contactRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/contacts",
-    respond: (req) => {
-      const text = Str.toLowerCase(Str.trim(req.query.get("text") ?? ""));
-      const role = req.query.get("role");
-      const items = Arr.filter(contacts, (c) => {
-        if (role !== null && !Arr.some(c.roles, (value) => value === role)) return false;
-        if (text === "") return true;
-        return (
-          Str.includes(text)(Str.toLowerCase(c.name)) ||
-          Str.includes(text)(c.ico ?? "") ||
-          Arr.some(c.billingEmails, (e) => Str.includes(text)(Str.toLowerCase(e)))
-        );
-      });
-      return { items, nextCursor: null };
-    },
+    respond: listContacts,
   },
   {
     method: "GET",
@@ -804,36 +836,7 @@ export const routes: ReadonlyArray<DemoRoute> = [
   {
     method: "POST",
     path: "/api/v1/workspaces/:workspaceId/contacts",
-    respond: (req) => {
-      const decoded = decodeContact(req.body ?? {});
-      if (decoded._tag === "Failure") return malformedBody();
-      const body = decoded.success;
-      const created: DemoContact = {
-        id: nextId(),
-        roles: body.roles ?? ["customer"],
-        name: body.name ?? "Nový kontakt",
-        ico: body.ico ?? null,
-        dic: body.dic ?? null,
-        legalForm: body.legalForm ?? null,
-        address: {
-          street: body.address?.street ?? null,
-          city: body.address?.city ?? null,
-          postalCode: body.address?.postalCode ?? null,
-          country: body.address?.country ?? "CZ",
-        },
-        billingEmails: body.billingEmails ?? [],
-        phone: body.phone ?? null,
-        note: body.note ?? null,
-        defaults: body.defaults ?? {
-          reminderPolicy: { mode: "inherit" },
-        },
-        registryFetchedAt: null,
-        archived: false,
-        revision: 1,
-      };
-      contacts.unshift(created);
-      return status(201, created);
-    },
+    respond: createContact,
   },
   {
     method: "PUT",
@@ -933,23 +936,26 @@ export const routes: ReadonlyArray<DemoRoute> = [
       found.archived = true;
     },
   },
+];
 
-  // Price List
+const listPriceListItems: DemoRoute["respond"] = (req) => {
+  const text = Str.toLowerCase(Str.trim(req.query.get("text") ?? ""));
+  const includeArchived = req.query.get("includeArchived") === "true";
+  return Arr.filter(priceListItems, (item) => {
+    if (!includeArchived && item.archived) return false;
+    if (text === "") return true;
+    return (
+      Str.includes(text)(Str.toLowerCase(item.name)) ||
+      Str.includes(text)(Str.toLowerCase(item.description ?? ""))
+    );
+  });
+};
+
+const priceListRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/price-list-items",
-    respond: (req) => {
-      const text = Str.toLowerCase(Str.trim(req.query.get("text") ?? ""));
-      const includeArchived = req.query.get("includeArchived") === "true";
-      return Arr.filter(priceListItems, (item) => {
-        if (!includeArchived && item.archived) return false;
-        if (text === "") return true;
-        return (
-          Str.includes(text)(Str.toLowerCase(item.name)) ||
-          Str.includes(text)(Str.toLowerCase(item.description ?? ""))
-        );
-      });
-    },
+    respond: listPriceListItems,
   },
   {
     method: "POST",
@@ -1022,8 +1028,54 @@ export const routes: ReadonlyArray<DemoRoute> = [
       found.archived = true;
     },
   },
+];
 
-  // Expenses
+const createExpense: DemoRoute["respond"] = (req) => {
+  const decoded = decodeExpense(req.body ?? {});
+  if (decoded._tag === "Failure") return malformedBody();
+  const body = decoded.success;
+  const now = nowIso();
+  const { total = null } = body;
+  const created: DemoExpense = {
+    id: nextId(),
+    revision: 1,
+    status: body.status ?? "complete",
+    supplier: expenseSupplier(body.supplier),
+    supplierDocumentNumber: body.supplierDocumentNumber ?? null,
+    issuedOn: body.issuedOn ?? null,
+    taxableSupplyOn: body.taxableSupplyOn ?? null,
+    dueOn: body.dueOn ?? null,
+    currency: body.currency ?? null,
+    total,
+    vat:
+      body.vat === null || body.vat === undefined
+        ? null
+        : Arr.map(body.vat, ({ treatment, base, vat = "0.00", selfAssessed = null }) => ({
+            treatment,
+            base,
+            vat,
+            selfAssessed,
+          })),
+    totals: null,
+    selfAssessed: [],
+    fx: null,
+    totalCzk: total,
+    deductibility: body.deductibility ?? "full",
+    deductibleVat: null,
+    deductibleVatCzk: null,
+    category: body.category ?? null,
+    tags: body.tags ?? [],
+    note: body.note ?? null,
+    attachments: [],
+    payment: { settlement: "unpaid", paid: null, payments: 0 },
+    createdAt: now,
+    updatedAt: now,
+  };
+  expenses.unshift(created);
+  return status(201, created);
+};
+
+const expenseRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/expenses",
@@ -1039,50 +1091,7 @@ export const routes: ReadonlyArray<DemoRoute> = [
   {
     method: "POST",
     path: "/api/v1/workspaces/:workspaceId/expenses",
-    respond: (req) => {
-      const decoded = decodeExpense(req.body ?? {});
-      if (decoded._tag === "Failure") return malformedBody();
-      const body = decoded.success;
-      const now = nowIso();
-      const { total = null } = body;
-      const created: DemoExpense = {
-        id: nextId(),
-        revision: 1,
-        status: body.status ?? "complete",
-        supplier: expenseSupplier(body.supplier),
-        supplierDocumentNumber: body.supplierDocumentNumber ?? null,
-        issuedOn: body.issuedOn ?? null,
-        taxableSupplyOn: body.taxableSupplyOn ?? null,
-        dueOn: body.dueOn ?? null,
-        currency: body.currency ?? null,
-        total,
-        vat:
-          body.vat === null || body.vat === undefined
-            ? null
-            : Arr.map(body.vat, ({ treatment, base, vat = "0.00", selfAssessed = null }) => ({
-                treatment,
-                base,
-                vat,
-                selfAssessed,
-              })),
-        totals: null,
-        selfAssessed: [],
-        fx: null,
-        totalCzk: total,
-        deductibility: body.deductibility ?? "full",
-        deductibleVat: null,
-        deductibleVatCzk: null,
-        category: body.category ?? null,
-        tags: body.tags ?? [],
-        note: body.note ?? null,
-        attachments: [],
-        payment: { settlement: "unpaid", paid: null, payments: 0 },
-        createdAt: now,
-        updatedAt: now,
-      };
-      expenses.unshift(created);
-      return status(201, created);
-    },
+    respond: createExpense,
   },
   {
     method: "GET",
@@ -1154,6 +1163,9 @@ export const routes: ReadonlyArray<DemoRoute> = [
       expenses.splice(idx, 1);
     },
   },
+];
+
+const expenseAttachmentRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "POST",
     path: "/api/v1/workspaces/:workspaceId/expenses/:expenseId/attachments",
@@ -1196,8 +1208,38 @@ export const routes: ReadonlyArray<DemoRoute> = [
       exp.attachments = Arr.filter(exp.attachments, (a) => a.id !== req.params["attachmentId"]);
     },
   },
+];
 
-  // Expense payments
+const recordExpensePayment: DemoRoute["respond"] = (req) => {
+  const decoded = decodePayment(req.body);
+  if (decoded._tag === "Failure") return malformedBody();
+  const { target, amount, paidOn, method, note } = decoded.success;
+  const expenseId = "expense" in target ? target.expense : "";
+  const exp = Option.getOrUndefined(Arr.findFirst(expenses, (e) => e.id === expenseId));
+  if (exp === undefined) {
+    return status(404, { _tag: "NotFound", entity: "Expense", id: expenseId });
+  }
+  const payment: DemoPayment = {
+    id: nextId(),
+    revision: 1,
+    target: { expense: exp.id },
+    amount: amount ?? { amount: exp.total ?? "0.00", currency: exp.currency ?? "CZK" },
+    paidOn: paidOn ?? Str.slice(0, 10)(nowIso()),
+    method: method ?? "bank_transfer",
+    note: note ?? null,
+    taxDocument: null,
+    createdAt: nowIso(),
+  };
+  expensePayments.unshift(payment);
+  recomputeExpensePayment(exp);
+  return status(201, {
+    payment,
+    settlement: exp.payment.settlement === "unpaid" ? "paid" : exp.payment.settlement,
+    issued: [],
+  });
+};
+
+const expensePaymentRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/expenses/:expenseId/payments",
@@ -1207,34 +1249,7 @@ export const routes: ReadonlyArray<DemoRoute> = [
   {
     method: "POST",
     path: "/api/v1/workspaces/:workspaceId/payments",
-    respond: (req) => {
-      const decoded = decodePayment(req.body);
-      if (decoded._tag === "Failure") return malformedBody();
-      const { target, amount, paidOn, method, note } = decoded.success;
-      const expenseId = "expense" in target ? target.expense : "";
-      const exp = Option.getOrUndefined(Arr.findFirst(expenses, (e) => e.id === expenseId));
-      if (exp === undefined) {
-        return status(404, { _tag: "NotFound", entity: "Expense", id: expenseId });
-      }
-      const payment: DemoPayment = {
-        id: nextId(),
-        revision: 1,
-        target: { expense: exp.id },
-        amount: amount ?? { amount: exp.total ?? "0.00", currency: exp.currency ?? "CZK" },
-        paidOn: paidOn ?? Str.slice(0, 10)(nowIso()),
-        method: method ?? "bank_transfer",
-        note: note ?? null,
-        taxDocument: null,
-        createdAt: nowIso(),
-      };
-      expensePayments.unshift(payment);
-      recomputeExpensePayment(exp);
-      return status(201, {
-        payment,
-        settlement: exp.payment.settlement === "unpaid" ? "paid" : exp.payment.settlement,
-        issued: [],
-      });
-    },
+    respond: recordExpensePayment,
   },
   {
     method: "POST",
@@ -1255,8 +1270,9 @@ export const routes: ReadonlyArray<DemoRoute> = [
       if (exp !== undefined) recomputeExpensePayment(exp);
     },
   },
+];
 
-  // Reports & CNB FX
+const reportRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/reports/:report",
@@ -1298,4 +1314,13 @@ export const routes: ReadonlyArray<DemoRoute> = [
       };
     },
   },
+];
+
+export const routes: ReadonlyArray<DemoRoute> = [
+  ...contactRoutes,
+  ...priceListRoutes,
+  ...expenseRoutes,
+  ...expenseAttachmentRoutes,
+  ...expensePaymentRoutes,
+  ...reportRoutes,
 ];

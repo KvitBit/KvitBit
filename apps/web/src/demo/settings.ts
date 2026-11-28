@@ -403,7 +403,7 @@ const demoSeriesNumber = (pattern: string, counter: number) =>
     Arr.join(""),
   );
 
-export const routes: ReadonlyArray<DemoRoute> = [
+const workspaceSettingsRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId",
@@ -486,6 +486,39 @@ export const routes: ReadonlyArray<DemoRoute> = [
       return wire(RegistryResult, result);
     },
   },
+];
+
+const updateBankAccount: DemoRoute["respond"] = ({ params, body }) => {
+  const id = params["bankAccountId"] ?? "";
+  const found = Arr.findFirst(workspaceState.bankAccounts, (b) => b.id === id);
+  if (Option.isNone(found)) return status(404, { _tag: "NotFound", entity: "BankAccount", id });
+  const decoded = Schema.decodeOption(BankAccountPatch)(body ?? {});
+  if (Option.isNone(decoded)) return invalidBody();
+  const existing = found.value;
+  const input = decoded.value;
+  const currency = input.currency ?? existing.currency;
+  const makeDefault = input.isDefault ?? existing.isDefault;
+  const updated: BankAccount = {
+    ...existing,
+    name: input.name !== undefined ? input.name : existing.name,
+    iban: input.iban === undefined ? existing.iban : normalizeIban(input.iban),
+    bic: input.bic !== undefined ? input.bic : existing.bic,
+    currency,
+    isDefault: makeDefault,
+    revision: existing.revision + 1,
+  };
+  workspaceState = {
+    ...workspaceState,
+    bankAccounts: Arr.map(workspaceState.bankAccounts, (b) => {
+      if (b.id === id) return updated;
+      if (makeDefault && b.currency === currency) return { ...b, isDefault: false };
+      return b;
+    }),
+  };
+  return updated;
+};
+
+const bankAccountRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/bank-accounts",
@@ -523,35 +556,7 @@ export const routes: ReadonlyArray<DemoRoute> = [
   {
     method: "PUT",
     path: "/api/v1/workspaces/:workspaceId/bank-accounts/:bankAccountId",
-    respond: ({ params, body }) => {
-      const id = params["bankAccountId"] ?? "";
-      const found = Arr.findFirst(workspaceState.bankAccounts, (b) => b.id === id);
-      if (Option.isNone(found)) return status(404, { _tag: "NotFound", entity: "BankAccount", id });
-      const decoded = Schema.decodeOption(BankAccountPatch)(body ?? {});
-      if (Option.isNone(decoded)) return invalidBody();
-      const existing = found.value;
-      const input = decoded.value;
-      const currency = input.currency ?? existing.currency;
-      const makeDefault = input.isDefault ?? existing.isDefault;
-      const updated: BankAccount = {
-        ...existing,
-        name: input.name !== undefined ? input.name : existing.name,
-        iban: input.iban === undefined ? existing.iban : normalizeIban(input.iban),
-        bic: input.bic !== undefined ? input.bic : existing.bic,
-        currency,
-        isDefault: makeDefault,
-        revision: existing.revision + 1,
-      };
-      workspaceState = {
-        ...workspaceState,
-        bankAccounts: Arr.map(workspaceState.bankAccounts, (b) => {
-          if (b.id === id) return updated;
-          if (makeDefault && b.currency === currency) return { ...b, isDefault: false };
-          return b;
-        }),
-      };
-      return updated;
-    },
+    respond: updateBankAccount,
   },
   {
     method: "DELETE",
@@ -566,6 +571,9 @@ export const routes: ReadonlyArray<DemoRoute> = [
       };
     },
   },
+];
+
+const brandingRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/branding",
@@ -620,6 +628,36 @@ export const routes: ReadonlyArray<DemoRoute> = [
     path: "/api/v1/workspaces/:workspaceId/branding/preview-pdf",
     respond: () => new Uint8Array([0x25, 0x50, 0x44, 0x46]),
   },
+];
+
+const updateNumberingSeries: DemoRoute["respond"] = ({ params, body }) => {
+  const found = Arr.findFirst(seriesState, (s) => s.id === params["seriesId"]);
+  if (Option.isNone(found)) {
+    return status(404, { _tag: "NotFound", entity: "NumberingSeries", id: params["seriesId"] });
+  }
+  const decoded = Schema.decodeUnknownOption(SeriesInput)(body);
+  if (Option.isNone(decoded)) return invalidBody();
+  const existing = found.value;
+  const input = decoded.value;
+  const counter = input.nextNumber ?? existing.nextCounter;
+  const isDefault = input.isDefault ?? existing.isDefault;
+  const updated: NumberingSeriesView = {
+    ...existing,
+    name: input.name,
+    pattern: input.pattern,
+    isDefault,
+    nextCounter: counter,
+    nextNumber: demoSeriesNumber(input.pattern, counter),
+  };
+  seriesState = Arr.map(seriesState, (s) => {
+    if (s.id === existing.id) return updated;
+    if (isDefault && s.kind === existing.kind) return { ...s, isDefault: false };
+    return s;
+  });
+  return wire(NumberingSeriesView, updated);
+};
+
+const numberingSeriesRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/numbering-series",
@@ -657,33 +695,11 @@ export const routes: ReadonlyArray<DemoRoute> = [
   {
     method: "PUT",
     path: "/api/v1/workspaces/:workspaceId/numbering-series/:seriesId",
-    respond: ({ params, body }) => {
-      const found = Arr.findFirst(seriesState, (s) => s.id === params["seriesId"]);
-      if (Option.isNone(found)) {
-        return status(404, { _tag: "NotFound", entity: "NumberingSeries", id: params["seriesId"] });
-      }
-      const decoded = Schema.decodeUnknownOption(SeriesInput)(body);
-      if (Option.isNone(decoded)) return invalidBody();
-      const existing = found.value;
-      const input = decoded.value;
-      const counter = input.nextNumber ?? existing.nextCounter;
-      const isDefault = input.isDefault ?? existing.isDefault;
-      const updated: NumberingSeriesView = {
-        ...existing,
-        name: input.name,
-        pattern: input.pattern,
-        isDefault,
-        nextCounter: counter,
-        nextNumber: demoSeriesNumber(input.pattern, counter),
-      };
-      seriesState = Arr.map(seriesState, (s) => {
-        if (s.id === existing.id) return updated;
-        if (isDefault && s.kind === existing.kind) return { ...s, isDefault: false };
-        return s;
-      });
-      return wire(NumberingSeriesView, updated);
-    },
+    respond: updateNumberingSeries,
   },
+];
+
+const membershipRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/members",
@@ -713,6 +729,9 @@ export const routes: ReadonlyArray<DemoRoute> = [
     path: "/api/v1/workspaces/:workspaceId/members/me/leave",
     respond: () => undefined,
   },
+];
+
+const workspaceInvitationRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/invitations",
@@ -751,6 +770,9 @@ export const routes: ReadonlyArray<DemoRoute> = [
     path: "/api/v1/workspaces/:workspaceId/invitations/:invitationId/resend",
     respond: () => status(202, null),
   },
+];
+
+const workspaceAdministrationRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "POST",
     path: "/api/v1/workspaces/:workspaceId/ownership-transfer",
@@ -783,6 +805,9 @@ export const routes: ReadonlyArray<DemoRoute> = [
         downloadUrl: null,
       }),
   },
+];
+
+const workspaceAccessRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/api-keys",
@@ -832,6 +857,9 @@ export const routes: ReadonlyArray<DemoRoute> = [
       connectedAppsState = Arr.filter(connectedAppsState, (g) => g.grantId !== params["grantId"]);
     },
   },
+];
+
+const preferenceRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/me/preferences",
@@ -853,7 +881,9 @@ export const routes: ReadonlyArray<DemoRoute> = [
       return wire(AccountPreferences, preferencesState);
     },
   },
-  // Better Auth demo endpoints for Account & Security
+];
+
+const accountRoutes: ReadonlyArray<DemoRoute> = [
   { method: "POST", path: "/api/auth/update-user", respond: () => ({ status: true }) },
   { method: "POST", path: "/api/auth/change-email", respond: () => ({ status: true }) },
   { method: "POST", path: "/api/auth/change-password", respond: () => ({ status: true }) },
@@ -862,6 +892,9 @@ export const routes: ReadonlyArray<DemoRoute> = [
     path: "/api/auth/list-accounts",
     respond: () => [{ id: "acc-cred-1", providerId: "credential" }],
   },
+];
+
+const passkeyRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/auth/passkey/list-user-passkeys",
@@ -915,6 +948,9 @@ export const routes: ReadonlyArray<DemoRoute> = [
       return { status: true };
     },
   },
+];
+
+const sessionRoutes: ReadonlyArray<DemoRoute> = [
   { method: "GET", path: "/api/auth/list-sessions", respond: () => sessionsState },
   {
     method: "POST",
@@ -935,4 +971,19 @@ export const routes: ReadonlyArray<DemoRoute> = [
     },
   },
   { method: "POST", path: "/api/auth/delete-user", respond: () => ({ status: true }) },
+];
+
+export const routes: ReadonlyArray<DemoRoute> = [
+  ...workspaceSettingsRoutes,
+  ...bankAccountRoutes,
+  ...brandingRoutes,
+  ...numberingSeriesRoutes,
+  ...membershipRoutes,
+  ...workspaceInvitationRoutes,
+  ...workspaceAdministrationRoutes,
+  ...workspaceAccessRoutes,
+  ...preferenceRoutes,
+  ...accountRoutes,
+  ...passkeyRoutes,
+  ...sessionRoutes,
 ];

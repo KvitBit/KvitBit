@@ -77,34 +77,23 @@ const resolveApiHost = ({
 
 const pathnameValue = Schema.is(Schema.String);
 
-export const createPageviewTracker = ({
-  origin,
-  loadConfig,
-  loadSdk = Effect.tryPromise({
-    try: () => import("posthog-js/dist/module.slim.no-external.js"),
-    catch: () => "AnalyticsImportFailed" as const,
-  }).pipe(Effect.map((module) => module.default)),
-}: {
-  readonly origin: string;
-  readonly loadConfig: Effect.Effect<AnalyticsConfig | undefined>;
-  readonly loadSdk?: Effect.Effect<PageviewSdk, "AnalyticsImportFailed">;
-}) => {
-  const pageview = (pathname: string): Properties => ({
-    $current_url: origin + pathname,
-    $pathname: pathname,
-  });
+const pageview = (origin: string, pathname: string): Properties => ({
+  $current_url: origin + pathname,
+  $pathname: pathname,
+});
 
-  let sdk: PageviewSdk | null | undefined;
-  let lastPath: string | undefined;
-  const pending: string[] = [];
+const capture = (client: PageviewSdk, origin: string, path: string) =>
+  Effect.try({
+    try: () => client.capture("$pageview", pageview(origin, path)),
+    catch: () => "AnalyticsCaptureFailed" as const,
+  }).pipe(Effect.ignore);
 
-  const capture = (client: PageviewSdk, path: string) =>
-    Effect.try({
-      try: () => client.capture("$pageview", pageview(path)),
-      catch: () => "AnalyticsCaptureFailed" as const,
-    }).pipe(Effect.ignore);
-
-  const initialize = Effect.gen(function* () {
+const initializeSdk = Effect.fn("initializeSdk")(
+  function* (
+    loadConfig: Effect.Effect<AnalyticsConfig | undefined>,
+    loadSdk: Effect.Effect<PageviewSdk, "AnalyticsImportFailed">,
+    origin: string,
+  ) {
     const config = (yield* loadConfig)?.posthog;
     if (config === undefined || config === null) return null;
 
@@ -113,6 +102,7 @@ export const createPageviewTracker = ({
     // Keep only the pageview and the fields required for cookieless ingestion.
     const sanitize = (properties: Properties): Properties => ({
       ...pageview(
+        origin,
         analyticsPathname(pathnameValue(properties["$pathname"]) ? properties["$pathname"] : ""),
       ),
       token: config.apiKey,
@@ -155,7 +145,37 @@ export const createPageviewTracker = ({
       catch: () => "AnalyticsInitializationFailed" as const,
     });
     return client;
-  }).pipe(Effect.orElseSucceed(() => null));
+  },
+  Effect.orElseSucceed(() => null),
+);
+
+export const createPageviewTracker = ({
+  origin,
+  loadConfig,
+  loadSdk = Effect.tryPromise({
+    try: () => import("posthog-js/dist/module.slim.no-external.js"),
+    catch: () => "AnalyticsImportFailed" as const,
+  }).pipe(Effect.map((module) => module.default)),
+}: {
+  readonly origin: string;
+  readonly loadConfig: Effect.Effect<AnalyticsConfig | undefined>;
+  readonly loadSdk?: Effect.Effect<PageviewSdk, "AnalyticsImportFailed">;
+}) => {
+  let sdk: PageviewSdk | null | undefined;
+  let lastPath: string | undefined;
+  const pending: string[] = [];
+
+  const initializeAndFlush = Effect.gen(function* () {
+    const client = yield* initializeSdk(loadConfig, loadSdk, origin);
+    sdk = client;
+    const queued = pending.splice(0);
+    if (client !== null) {
+      yield* Effect.forEach(queued, (pendingPath) => capture(client, origin, pendingPath), {
+        discard: true,
+        concurrency: 1,
+      });
+    }
+  });
 
   return Effect.fnUntraced(function* (path: string) {
     const pathname = pathOnly(path);
@@ -163,24 +183,12 @@ export const createPageviewTracker = ({
     lastPath = pathname;
     const safePath = analyticsPathname(pathname);
     if (sdk !== undefined) {
-      yield* capture(sdk, safePath);
+      yield* capture(sdk, origin, safePath);
       return;
     }
 
     const start = pending.length === 0;
     if (pending.length < MAX_PENDING_PAGEVIEWS) pending.push(safePath);
-    if (start) {
-      yield* Effect.gen(function* () {
-        const client = yield* initialize;
-        sdk = client;
-        const queued = pending.splice(0);
-        if (client !== null) {
-          yield* Effect.forEach(queued, (pendingPath) => capture(client, pendingPath), {
-            discard: true,
-            concurrency: 1,
-          });
-        }
-      }).pipe(Effect.forkDetach);
-    }
+    if (start) yield* initializeAndFlush.pipe(Effect.forkDetach);
   });
 };

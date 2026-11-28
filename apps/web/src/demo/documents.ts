@@ -656,8 +656,7 @@ const dashboardFixture = {
   ],
 };
 
-export const routes: ReadonlyArray<DemoRoute> = [
-  // Dashboard & FX
+const dashboardAndFxRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/reports/dashboard",
@@ -675,7 +674,9 @@ export const routes: ReadonlyArray<DemoRoute> = [
       source: "cnb",
     }),
   },
-  // Workspace lookups needed by editor
+];
+
+const documentEditorLookupRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId",
@@ -753,98 +754,104 @@ export const routes: ReadonlyArray<DemoRoute> = [
     path: "/api/v1/workspaces/:workspaceId/price-list-items",
     respond: () => priceList,
   },
-  // Documents CRUD & lifecycle
+];
+
+const listDocuments: DemoRoute["respond"] = ({ query }) => {
+  const kind = query.get("kind");
+  const docStatus = query.get("status");
+  const settlement = query.get("settlement");
+  const overdue = query.get("overdue");
+  const text = Str.trim(Str.toLowerCase(query.get("text") ?? ""));
+  const filtered = Arr.filter(documents, (d) => {
+    if (kind !== null && d.kind !== kind) return false;
+    if (docStatus !== null && d.status !== docStatus) return false;
+    if (settlement !== null && d.settlement !== settlement) return false;
+    if (overdue === "true" && !d.overdue) return false;
+    if (
+      text !== "" &&
+      !Str.includes(text)(Str.toLowerCase(d.number ?? "")) &&
+      !Str.includes(text)(Str.toLowerCase(d.contact.name))
+    ) {
+      return false;
+    }
+    return true;
+  });
+  return { items: Arr.map(filtered, toSummary), nextCursor: null };
+};
+
+const createDraft: DemoRoute["respond"] = ({ body }) => {
+  const input = Option.getOrUndefined(decodeDocumentInput(body));
+  const contact =
+    Option.getOrUndefined(Arr.findFirst(contacts, (c) => c.id === input?.contact)) ?? contacts[0];
+  const id = nextId();
+  const created: DemoDocument = {
+    ...(documents[0] ?? documentFixtures[0]),
+    id,
+    kind: input?.kind ?? "invoice",
+    number: null,
+    status: "draft",
+    locked: false,
+    settlement: "unpaid",
+    overdue: false,
+    revision: 1,
+    contact: toContactSnapshot(contact),
+    dates: {
+      issuedOn: input?.issuedOn ?? "2026-11-24",
+      taxableSupplyOn: input?.taxableSupplyOn ?? input?.issuedOn ?? "2026-11-24",
+      dueOn: "2026-12-08",
+    },
+    related: [],
+    share: null,
+    deliveries: [],
+  };
+  documents.unshift(created);
+  return status(201, created);
+};
+
+const issueNewDocument: DemoRoute["respond"] = ({ body }) => {
+  const input = Option.getOrUndefined(decodeIssueInput(body))?.input;
+  const contact =
+    Option.getOrUndefined(Arr.findFirst(contacts, (c) => c.id === input?.contact)) ?? contacts[0];
+  const id = nextId();
+  const created: DemoDocument = {
+    ...(documents[0] ?? documentFixtures[0]),
+    id,
+    kind: input?.kind ?? "invoice",
+    number: input?.kind === "proforma" ? `ZF-2026-00${nextSeq}` : `2026-00${nextSeq}`,
+    status: "issued",
+    locked: false,
+    settlement: "unpaid",
+    overdue: false,
+    revision: 1,
+    contact: toContactSnapshot(contact),
+    dates: {
+      issuedOn: input?.issuedOn ?? "2026-11-24",
+      taxableSupplyOn: input?.taxableSupplyOn ?? input?.issuedOn ?? "2026-11-24",
+      dueOn: "2026-12-08",
+    },
+    related: [],
+    share: null,
+    deliveries: [],
+  };
+  documents.unshift(created);
+  return status(201, created);
+};
+
+const documentCrudRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/documents",
-    respond: ({ query }) => {
-      const kind = query.get("kind");
-      const docStatus = query.get("status");
-      const settlement = query.get("settlement");
-      const overdue = query.get("overdue");
-      const text = Str.trim(Str.toLowerCase(query.get("text") ?? ""));
-      const filtered = Arr.filter(documents, (d) => {
-        if (kind !== null && d.kind !== kind) return false;
-        if (docStatus !== null && d.status !== docStatus) return false;
-        if (settlement !== null && d.settlement !== settlement) return false;
-        if (overdue === "true" && !d.overdue) return false;
-        if (
-          text !== "" &&
-          !Str.includes(text)(Str.toLowerCase(d.number ?? "")) &&
-          !Str.includes(text)(Str.toLowerCase(d.contact.name))
-        ) {
-          return false;
-        }
-        return true;
-      });
-      return { items: Arr.map(filtered, toSummary), nextCursor: null };
-    },
+    respond: listDocuments,
   },
   {
     method: "POST",
     path: "/api/v1/workspaces/:workspaceId/documents",
-    respond: ({ body }) => {
-      const input = Option.getOrUndefined(decodeDocumentInput(body));
-      const contact =
-        Option.getOrUndefined(Arr.findFirst(contacts, (c) => c.id === input?.contact)) ??
-        contacts[0];
-      const id = nextId();
-      const created: DemoDocument = {
-        ...(documents[0] ?? documentFixtures[0]),
-        id,
-        kind: input?.kind ?? "invoice",
-        number: null,
-        status: "draft",
-        locked: false,
-        settlement: "unpaid",
-        overdue: false,
-        revision: 1,
-        contact: toContactSnapshot(contact),
-        dates: {
-          issuedOn: input?.issuedOn ?? "2026-11-24",
-          taxableSupplyOn: input?.taxableSupplyOn ?? input?.issuedOn ?? "2026-11-24",
-          dueOn: "2026-12-08",
-        },
-        related: [],
-        share: null,
-        deliveries: [],
-      };
-      documents.unshift(created);
-      return status(201, created);
-    },
+    respond: createDraft,
   },
   {
     method: "POST",
     path: "/api/v1/workspaces/:workspaceId/documents/issue",
-    respond: ({ body }) => {
-      const input = Option.getOrUndefined(decodeIssueInput(body))?.input;
-      const contact =
-        Option.getOrUndefined(Arr.findFirst(contacts, (c) => c.id === input?.contact)) ??
-        contacts[0];
-      const id = nextId();
-      const created: DemoDocument = {
-        ...(documents[0] ?? documentFixtures[0]),
-        id,
-        kind: input?.kind ?? "invoice",
-        number: input?.kind === "proforma" ? `ZF-2026-00${nextSeq}` : `2026-00${nextSeq}`,
-        status: "issued",
-        locked: false,
-        settlement: "unpaid",
-        overdue: false,
-        revision: 1,
-        contact: toContactSnapshot(contact),
-        dates: {
-          issuedOn: input?.issuedOn ?? "2026-11-24",
-          taxableSupplyOn: input?.taxableSupplyOn ?? input?.issuedOn ?? "2026-11-24",
-          dueOn: "2026-12-08",
-        },
-        related: [],
-        share: null,
-        deliveries: [],
-      };
-      documents.unshift(created);
-      return status(201, created);
-    },
+    respond: issueNewDocument,
   },
   {
     method: "GET",
@@ -884,21 +891,26 @@ export const routes: ReadonlyArray<DemoRoute> = [
       if (idx !== undefined) documents.splice(idx, 1);
     },
   },
+];
+
+const issueDraft: DemoRoute["respond"] = ({ params }) => {
+  const found = Option.getOrUndefined(
+    Arr.findFirst(documents, (d) => d.id === params["documentId"]),
+  );
+  if (found === undefined) {
+    return status(404, { _tag: "NotFound", entity: "Document", id: params["documentId"] });
+  }
+  found.status = "issued";
+  found.number = found.kind === "proforma" ? `ZF-2026-00${++nextSeq}` : `2026-00${++nextSeq}`;
+  found.revision += 1;
+  return found;
+};
+
+const documentLifecycleRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "POST",
     path: "/api/v1/workspaces/:workspaceId/documents/:documentId/issue",
-    respond: ({ params }) => {
-      const found = Option.getOrUndefined(
-        Arr.findFirst(documents, (d) => d.id === params["documentId"]),
-      );
-      if (found === undefined) {
-        return status(404, { _tag: "NotFound", entity: "Document", id: params["documentId"] });
-      }
-      found.status = "issued";
-      found.number = found.kind === "proforma" ? `ZF-2026-00${++nextSeq}` : `2026-00${++nextSeq}`;
-      found.revision += 1;
-      return found;
-    },
+    respond: issueDraft,
   },
   {
     method: "POST",
@@ -1019,6 +1031,9 @@ export const routes: ReadonlyArray<DemoRoute> = [
       return status(201, fi);
     },
   },
+];
+
+const deliveryAndHistoryRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "POST",
     path: "/api/v1/workspaces/:workspaceId/documents/:documentId/deliveries",
@@ -1059,7 +1074,9 @@ export const routes: ReadonlyArray<DemoRoute> = [
       },
     ],
   },
-  // Share links
+];
+
+const documentShareRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "PUT",
     path: "/api/v1/workspaces/:workspaceId/documents/:documentId/share-link",
@@ -1093,7 +1110,54 @@ export const routes: ReadonlyArray<DemoRoute> = [
       nextCursor: null,
     }),
   },
-  // Payments
+];
+
+const recordDocumentPayment: DemoRoute["respond"] = ({ body }) => {
+  const input = Option.getOrUndefined(decodePayment(body));
+  const docId =
+    input !== undefined && "document" in input.target ? input.target.document : undefined;
+  const doc = Option.getOrUndefined(Arr.findFirst(documents, (d) => d.id === docId));
+  const amount = input?.amount;
+  const payment: DemoPayment = {
+    id: nextId(),
+    revision: 1,
+    target: { document: docId },
+    amount:
+      amount === undefined
+        ? (doc?.totals.gross ?? { amount: "1000", currency: "CZK" })
+        : { amount: BigDecimal.format(amount.amount), currency: amount.currency },
+    paidOn: input?.paidOn ?? "2026-11-24",
+    method: input?.method ?? "bank_transfer",
+    note: input?.note ?? null,
+    taxDocument: null,
+    createdAt: "2026-11-24T13:10:00Z",
+  };
+  const issued: Array<DemoDocument> = [];
+  if (doc !== undefined) {
+    doc.settlement = "paid";
+    doc.overdue = false;
+    doc.revision += 1;
+    if (doc.kind === "proforma") {
+      const ptd: DemoDocument = {
+        ...doc,
+        id: nextId(),
+        kind: "payment_tax_document",
+        number: `DD-2026-00${++nextSeq}`,
+        taxDocument: true,
+        related: [
+          { relation: "advance_of", id: doc.id, kind: "proforma", number: doc.number ?? "" },
+        ],
+      };
+      payment.taxDocument = ptd.id;
+      documents.unshift(ptd);
+      issued.push(ptd);
+    }
+  }
+  payments.unshift(payment);
+  return status(201, { payment, settlement: "paid", issued });
+};
+
+const documentPaymentRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/documents/:documentId/payments",
@@ -1103,50 +1167,7 @@ export const routes: ReadonlyArray<DemoRoute> = [
   {
     method: "POST",
     path: "/api/v1/workspaces/:workspaceId/payments",
-    respond: ({ body }) => {
-      const input = Option.getOrUndefined(decodePayment(body));
-      const docId =
-        input !== undefined && "document" in input.target ? input.target.document : undefined;
-      const doc = Option.getOrUndefined(Arr.findFirst(documents, (d) => d.id === docId));
-      const amount = input?.amount;
-      const payment: DemoPayment = {
-        id: nextId(),
-        revision: 1,
-        target: { document: docId },
-        amount:
-          amount === undefined
-            ? (doc?.totals.gross ?? { amount: "1000", currency: "CZK" })
-            : { amount: BigDecimal.format(amount.amount), currency: amount.currency },
-        paidOn: input?.paidOn ?? "2026-11-24",
-        method: input?.method ?? "bank_transfer",
-        note: input?.note ?? null,
-        taxDocument: null,
-        createdAt: "2026-11-24T13:10:00Z",
-      };
-      const issued: Array<DemoDocument> = [];
-      if (doc !== undefined) {
-        doc.settlement = "paid";
-        doc.overdue = false;
-        doc.revision += 1;
-        if (doc.kind === "proforma") {
-          const ptd: DemoDocument = {
-            ...doc,
-            id: nextId(),
-            kind: "payment_tax_document",
-            number: `DD-2026-00${++nextSeq}`,
-            taxDocument: true,
-            related: [
-              { relation: "advance_of", id: doc.id, kind: "proforma", number: doc.number ?? "" },
-            ],
-          };
-          payment.taxDocument = ptd.id;
-          documents.unshift(ptd);
-          issued.push(ptd);
-        }
-      }
-      payments.unshift(payment);
-      return status(201, { payment, settlement: "paid", issued });
-    },
+    respond: recordDocumentPayment,
   },
   {
     method: "POST",
@@ -1158,7 +1179,9 @@ export const routes: ReadonlyArray<DemoRoute> = [
       if (idx !== undefined) payments.splice(idx, 1);
     },
   },
-  // Templates & Recurring
+];
+
+const templateRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
     path: "/api/v1/workspaces/:workspaceId/templates",
@@ -1220,6 +1243,9 @@ export const routes: ReadonlyArray<DemoRoute> = [
       if (found !== undefined) found.archived = true;
     },
   },
+];
+
+const recurringTemplateRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "PUT",
     path: "/api/v1/workspaces/:workspaceId/templates/:templateId/schedule",
@@ -1294,4 +1320,16 @@ export const routes: ReadonlyArray<DemoRoute> = [
     path: "/api/v1/workspaces/:workspaceId/templates/:templateId/documents",
     respond: () => status(201, documents[3] ?? documents[0]),
   },
+];
+
+export const routes: ReadonlyArray<DemoRoute> = [
+  ...dashboardAndFxRoutes,
+  ...documentEditorLookupRoutes,
+  ...documentCrudRoutes,
+  ...documentLifecycleRoutes,
+  ...deliveryAndHistoryRoutes,
+  ...documentShareRoutes,
+  ...documentPaymentRoutes,
+  ...templateRoutes,
+  ...recurringTemplateRoutes,
 ];

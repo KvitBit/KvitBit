@@ -58,6 +58,55 @@ const SHA256_K = new Uint32Array([
 
 const rotr32 = (x: number, n: number): number => (x >>> n) | (x << (32 - n));
 
+type Sha256State = [number, number, number, number, number, number, number, number];
+
+const sha256Schedule = (view: DataView, offset: number, w: Uint32Array): void => {
+  for (let i = 0; i < 16; i++) w[i] = view.getUint32(offset + i * 4, false);
+  for (let i = 16; i < 64; i++) {
+    const w15 = w[i - 15] ?? 0;
+    const w2 = w[i - 2] ?? 0;
+    const s0 = rotr32(w15, 7) ^ rotr32(w15, 18) ^ (w15 >>> 3);
+    const s1 = rotr32(w2, 17) ^ rotr32(w2, 19) ^ (w2 >>> 10);
+    w[i] = ((w[i - 16] ?? 0) + s0 + (w[i - 7] ?? 0) + s1) >>> 0;
+  }
+};
+
+const sha256Compress = (state: Sha256State, w: Uint32Array): void => {
+  const [h0, h1, h2, h3, h4, h5, h6, h7] = state;
+  let a = h0;
+  let b = h1;
+  let c = h2;
+  let d = h3;
+  let e = h4;
+  let f = h5;
+  let g = h6;
+  let h = h7;
+  for (let i = 0; i < 64; i++) {
+    const S1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25);
+    const ch = (e & f) ^ (~e & g);
+    const t1 = (h + S1 + ch + (SHA256_K[i] ?? 0) + (w[i] ?? 0)) >>> 0;
+    const S0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22);
+    const maj = (a & b) ^ (a & c) ^ (b & c);
+    const t2 = (S0 + maj) >>> 0;
+    h = g;
+    g = f;
+    f = e;
+    e = (d + t1) >>> 0;
+    d = c;
+    c = b;
+    b = a;
+    a = (t1 + t2) >>> 0;
+  }
+  state[0] = (h0 + a) >>> 0;
+  state[1] = (h1 + b) >>> 0;
+  state[2] = (h2 + c) >>> 0;
+  state[3] = (h3 + d) >>> 0;
+  state[4] = (h4 + e) >>> 0;
+  state[5] = (h5 + f) >>> 0;
+  state[6] = (h6 + g) >>> 0;
+  state[7] = (h7 + h) >>> 0;
+};
+
 export const sha256 = (data: Uint8Array): Uint8Array => {
   const bitLen = data.length * 8;
   const padLen = ((data.length + 9 + 63) >>> 6) << 6;
@@ -68,69 +117,25 @@ export const sha256 = (data: Uint8Array): Uint8Array => {
   view.setUint32(padLen - 8, Math.floor(bitLen / 0x100000000), false);
   view.setUint32(padLen - 4, bitLen >>> 0, false);
 
-  let h0 = 0x6a09e667;
-  let h1 = 0xbb67ae85;
-  let h2 = 0x3c6ef372;
-  let h3 = 0xa54ff53a;
-  let h4 = 0x510e527f;
-  let h5 = 0x9b05688c;
-  let h6 = 0x1f83d9ab;
-  let h7 = 0x5be0cd19;
+  const state: Sha256State = [
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+  ];
   const w = new Uint32Array(64);
-
   for (let offset = 0; offset < padLen; offset += 64) {
-    for (let i = 0; i < 16; i++) w[i] = view.getUint32(offset + i * 4, false);
-    for (let i = 16; i < 64; i++) {
-      const w15 = w[i - 15] ?? 0;
-      const w2 = w[i - 2] ?? 0;
-      const s0 = rotr32(w15, 7) ^ rotr32(w15, 18) ^ (w15 >>> 3);
-      const s1 = rotr32(w2, 17) ^ rotr32(w2, 19) ^ (w2 >>> 10);
-      w[i] = ((w[i - 16] ?? 0) + s0 + (w[i - 7] ?? 0) + s1) >>> 0;
-    }
-    let a = h0;
-    let b = h1;
-    let c = h2;
-    let d = h3;
-    let e = h4;
-    let f = h5;
-    let g = h6;
-    let h = h7;
-    for (let i = 0; i < 64; i++) {
-      const S1 = rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25);
-      const ch = (e & f) ^ (~e & g);
-      const t1 = (h + S1 + ch + (SHA256_K[i] ?? 0) + (w[i] ?? 0)) >>> 0;
-      const S0 = rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22);
-      const maj = (a & b) ^ (a & c) ^ (b & c);
-      const t2 = (S0 + maj) >>> 0;
-      h = g;
-      g = f;
-      f = e;
-      e = (d + t1) >>> 0;
-      d = c;
-      c = b;
-      b = a;
-      a = (t1 + t2) >>> 0;
-    }
-    h0 = (h0 + a) >>> 0;
-    h1 = (h1 + b) >>> 0;
-    h2 = (h2 + c) >>> 0;
-    h3 = (h3 + d) >>> 0;
-    h4 = (h4 + e) >>> 0;
-    h5 = (h5 + f) >>> 0;
-    h6 = (h6 + g) >>> 0;
-    h7 = (h7 + h) >>> 0;
+    sha256Schedule(view, offset, w);
+    sha256Compress(state, w);
   }
 
   const out = new Uint8Array(32);
   const outView = new DataView(out.buffer);
-  outView.setUint32(0, h0, false);
-  outView.setUint32(4, h1, false);
-  outView.setUint32(8, h2, false);
-  outView.setUint32(12, h3, false);
-  outView.setUint32(16, h4, false);
-  outView.setUint32(20, h5, false);
-  outView.setUint32(24, h6, false);
-  outView.setUint32(28, h7, false);
+  outView.setUint32(0, state[0], false);
+  outView.setUint32(4, state[1], false);
+  outView.setUint32(8, state[2], false);
+  outView.setUint32(12, state[3], false);
+  outView.setUint32(16, state[4], false);
+  outView.setUint32(20, state[5], false);
+  outView.setUint32(24, state[6], false);
+  outView.setUint32(28, state[7], false);
   return out;
 };
 
@@ -267,6 +272,43 @@ const b2bG = (
   v[b + 1] = ((xHi << 1) | (xLo >>> 31)) >>> 0;
 };
 
+const messageWordOffset = (index: number) => (BLAKE2B_SIGMA[index] ?? 0) * 2;
+
+const blake2bRounds = (v: Uint32Array, m: Uint32Array): void => {
+  for (let r = 0; r < 12; r++) {
+    const s = r * 16;
+    b2bG(v, m, 0, 8, 16, 24, messageWordOffset(s), messageWordOffset(s + 1));
+    b2bG(v, m, 2, 10, 18, 26, messageWordOffset(s + 2), messageWordOffset(s + 3));
+    b2bG(v, m, 4, 12, 20, 28, messageWordOffset(s + 4), messageWordOffset(s + 5));
+    b2bG(v, m, 6, 14, 22, 30, messageWordOffset(s + 6), messageWordOffset(s + 7));
+    b2bG(v, m, 0, 10, 20, 30, messageWordOffset(s + 8), messageWordOffset(s + 9));
+    b2bG(v, m, 2, 12, 22, 24, messageWordOffset(s + 10), messageWordOffset(s + 11));
+    b2bG(v, m, 4, 14, 16, 26, messageWordOffset(s + 12), messageWordOffset(s + 13));
+    b2bG(v, m, 6, 8, 18, 28, messageWordOffset(s + 14), messageWordOffset(s + 15));
+  }
+};
+
+const blake2bCompress = (
+  h: Uint32Array,
+  v: Uint32Array,
+  m: Uint32Array,
+  blockView: DataView,
+  bytesRead: number,
+  isLast: boolean,
+): void => {
+  for (let i = 0; i < 16; i++) v[i] = h[i] ?? 0;
+  for (let i = 0; i < 16; i++) v[16 + i] = BLAKE2B_IV[i] ?? 0;
+  v[24] = (v[24] ?? 0) ^ (bytesRead >>> 0);
+  v[25] = (v[25] ?? 0) ^ (Math.floor(bytesRead / 0x100000000) >>> 0);
+  if (isLast) {
+    v[28] = (v[28] ?? 0) ^ 0xffffffff;
+    v[29] = (v[29] ?? 0) ^ 0xffffffff;
+  }
+  for (let i = 0; i < 32; i++) m[i] = blockView.getUint32(i * 4, true);
+  blake2bRounds(v, m);
+  for (let i = 0; i < 16; i++) h[i] = (h[i] ?? 0) ^ ((v[i] ?? 0) ^ (v[i + 16] ?? 0));
+};
+
 const blake2b = (input: Uint8Array, outLen: number): Uint8Array => {
   const h = new Uint32Array(BLAKE2B_IV);
   h[0] = (h[0] ?? 0) ^ (0x01010000 ^ outLen);
@@ -275,39 +317,15 @@ const blake2b = (input: Uint8Array, outLen: number): Uint8Array => {
   const block = new Uint8Array(128);
   const blockView = new DataView(block.buffer);
 
-  const compress = (bytesRead: number, isLast: boolean) => {
-    for (let i = 0; i < 16; i++) v[i] = h[i] ?? 0;
-    for (let i = 0; i < 16; i++) v[16 + i] = BLAKE2B_IV[i] ?? 0;
-    v[24] = (v[24] ?? 0) ^ (bytesRead >>> 0);
-    v[25] = (v[25] ?? 0) ^ (Math.floor(bytesRead / 0x100000000) >>> 0);
-    if (isLast) {
-      v[28] = (v[28] ?? 0) ^ 0xffffffff;
-      v[29] = (v[29] ?? 0) ^ 0xffffffff;
-    }
-    for (let i = 0; i < 32; i++) m[i] = blockView.getUint32(i * 4, true);
-    for (let r = 0; r < 12; r++) {
-      const s = r * 16;
-      b2bG(v, m, 0, 8, 16, 24, (BLAKE2B_SIGMA[s] ?? 0) * 2, (BLAKE2B_SIGMA[s + 1] ?? 0) * 2);
-      b2bG(v, m, 2, 10, 18, 26, (BLAKE2B_SIGMA[s + 2] ?? 0) * 2, (BLAKE2B_SIGMA[s + 3] ?? 0) * 2);
-      b2bG(v, m, 4, 12, 20, 28, (BLAKE2B_SIGMA[s + 4] ?? 0) * 2, (BLAKE2B_SIGMA[s + 5] ?? 0) * 2);
-      b2bG(v, m, 6, 14, 22, 30, (BLAKE2B_SIGMA[s + 6] ?? 0) * 2, (BLAKE2B_SIGMA[s + 7] ?? 0) * 2);
-      b2bG(v, m, 0, 10, 20, 30, (BLAKE2B_SIGMA[s + 8] ?? 0) * 2, (BLAKE2B_SIGMA[s + 9] ?? 0) * 2);
-      b2bG(v, m, 2, 12, 22, 24, (BLAKE2B_SIGMA[s + 10] ?? 0) * 2, (BLAKE2B_SIGMA[s + 11] ?? 0) * 2);
-      b2bG(v, m, 4, 14, 16, 26, (BLAKE2B_SIGMA[s + 12] ?? 0) * 2, (BLAKE2B_SIGMA[s + 13] ?? 0) * 2);
-      b2bG(v, m, 6, 8, 18, 28, (BLAKE2B_SIGMA[s + 14] ?? 0) * 2, (BLAKE2B_SIGMA[s + 15] ?? 0) * 2);
-    }
-    for (let i = 0; i < 16; i++) h[i] = (h[i] ?? 0) ^ ((v[i] ?? 0) ^ (v[i + 16] ?? 0));
-  };
-
   let offset = 0;
   while (input.length - offset > 128) {
     block.set(input.subarray(offset, offset + 128), 0);
     offset += 128;
-    compress(offset, false);
+    blake2bCompress(h, v, m, blockView, offset, false);
   }
   block.fill(0);
   block.set(input.subarray(offset), 0);
-  compress(input.length, true);
+  blake2bCompress(h, v, m, blockView, input.length, true);
 
   const out = new Uint8Array(64);
   const outView = new DataView(out.buffer);
@@ -495,8 +513,7 @@ export interface Argon2idParams {
   readonly keyLength: number;
 }
 
-/** Create a workspace for serial derivations with the same challenge parameters. */
-export const createArgon2id = (params: Argon2idParams) => {
+const allocateArgon2id = (params: Argon2idParams) => {
   const p = Math.max(1, params.parallelism);
   const t = Math.max(1, params.cost);
   const tagLen = Math.max(4, params.keyLength);
@@ -515,128 +532,235 @@ export const createArgon2id = (params: Argon2idParams) => {
   const finalBytes = new Uint8Array(1024);
   const finalView = new DataView(finalBytes.buffer);
 
-  const writeBytesToBlock = (bytes: Uint8Array, blockIndex: number) => {
-    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const base = blockIndex * BLOCK_U32;
-    for (let i = 0; i < BLOCK_U32; i++) mem[base + i] = view.getUint32(i * 4, true);
+  return {
+    p,
+    t,
+    tagLen,
+    m,
+    segmentLength,
+    laneLength,
+    totalBlocks,
+    mem,
+    zeroBlock,
+    inputBlock,
+    addrBlock,
+    tmpR,
+    tmpZ,
+    seedBuf,
+    seedView,
+    finalBytes,
+    finalView,
   };
+};
 
-  return (password: Uint8Array, salt: Uint8Array): Uint8Array => {
-    // H0
-    const h0Input = new Uint8Array(40 + password.length + salt.length);
-    const h0View = new DataView(h0Input.buffer);
-    let pos = 0;
-    h0View.setUint32(pos, p, true);
-    pos += 4;
-    h0View.setUint32(pos, tagLen, true);
-    pos += 4;
-    h0View.setUint32(pos, m, true);
-    pos += 4;
-    h0View.setUint32(pos, t, true);
-    pos += 4;
-    h0View.setUint32(pos, ARGON2_VERSION, true);
-    pos += 4;
-    h0View.setUint32(pos, ARGON2_TYPE_ID, true);
-    pos += 4;
-    h0View.setUint32(pos, password.length, true);
-    pos += 4;
-    h0Input.set(password, pos);
-    pos += password.length;
-    h0View.setUint32(pos, salt.length, true);
-    pos += 4;
-    h0Input.set(salt, pos);
-    pos += salt.length;
-    h0View.setUint32(pos, 0, true); // secret length
-    pos += 4;
-    h0View.setUint32(pos, 0, true); // associated data length
+type Argon2idWorkspace = ReturnType<typeof allocateArgon2id>;
 
-    seedBuf.set(blake2b(h0Input, 64));
+const writeBytesToBlock = (mem: Uint32Array, bytes: Uint8Array, blockIndex: number) => {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const base = blockIndex * BLOCK_U32;
+  for (let i = 0; i < BLOCK_U32; i++) mem[base + i] = view.getUint32(i * 4, true);
+};
 
-    // The seeds and first pass overwrite every block before any previous-pass XOR.
-    for (let lane = 0; lane < p; lane++) {
-      seedView.setUint32(64, 0, true);
-      seedView.setUint32(68, lane, true);
-      writeBytesToBlock(blake2bLong(seedBuf, 1024), lane * laneLength);
+const argon2InitialDigest = (
+  { p, tagLen, m, t }: Argon2idWorkspace,
+  password: Uint8Array,
+  salt: Uint8Array,
+): Uint8Array => {
+  // H0
+  const h0Input = new Uint8Array(40 + password.length + salt.length);
+  const h0View = new DataView(h0Input.buffer);
+  let pos = 0;
+  h0View.setUint32(pos, p, true);
+  pos += 4;
+  h0View.setUint32(pos, tagLen, true);
+  pos += 4;
+  h0View.setUint32(pos, m, true);
+  pos += 4;
+  h0View.setUint32(pos, t, true);
+  pos += 4;
+  h0View.setUint32(pos, ARGON2_VERSION, true);
+  pos += 4;
+  h0View.setUint32(pos, ARGON2_TYPE_ID, true);
+  pos += 4;
+  h0View.setUint32(pos, password.length, true);
+  pos += 4;
+  h0Input.set(password, pos);
+  pos += password.length;
+  h0View.setUint32(pos, salt.length, true);
+  pos += 4;
+  h0Input.set(salt, pos);
+  pos += salt.length;
+  h0View.setUint32(pos, 0, true); // secret length
+  pos += 4;
+  h0View.setUint32(pos, 0, true); // associated data length
 
-      seedView.setUint32(64, 1, true);
-      seedView.setUint32(68, lane, true);
-      writeBytesToBlock(blake2bLong(seedBuf, 1024), lane * laneLength + 1);
-    }
+  return blake2b(h0Input, 64);
+};
 
-    for (let pass = 0; pass < t; pass++) {
-      for (let slice = 0; slice < ARGON2_SYNC_POINTS; slice++) {
-        for (let lane = 0; lane < p; lane++) {
-          const dataIndependent = pass === 0 && slice < 2;
-          let addrCounter = 0;
-          if (dataIndependent) {
-            inputBlock.fill(0);
-            inputBlock[0] = pass;
-            inputBlock[2] = lane;
-            inputBlock[4] = slice;
-            inputBlock[6] = totalBlocks;
-            inputBlock[8] = t;
-            inputBlock[10] = ARGON2_TYPE_ID;
-          }
-          const startIdx = pass === 0 && slice === 0 ? 2 : 0;
-          for (let idx = startIdx; idx < segmentLength; idx++) {
-            const currCol = slice * segmentLength + idx;
-            const prevCol = currCol === 0 ? laneLength - 1 : currCol - 1;
-            let j1: number;
-            let j2: number;
-            if (dataIndependent) {
-              const addrPos = idx % 128;
-              if (addrPos === 0 || (idx === startIdx && startIdx === 2)) {
-                // Generate address block on 0, 128, ... (and first time at idx=2 for pass 0 slice 0)
-                if (addrCounter === 0 || addrPos === 0) {
-                  addrCounter++;
-                  inputBlock[12] = addrCounter;
-                  fillBlock(zeroBlock, 0, inputBlock, 0, addrBlock, 0, false, tmpR, tmpZ);
-                  fillBlock(zeroBlock, 0, addrBlock, 0, addrBlock, 0, false, tmpR, tmpZ);
-                }
-              }
-              j1 = addrBlock[addrPos * 2] ?? 0;
-              j2 = addrBlock[addrPos * 2 + 1] ?? 0;
-            } else {
-              const prevOff = (lane * laneLength + prevCol) * BLOCK_U32;
-              j1 = mem[prevOff] ?? 0;
-              j2 = mem[prevOff + 1] ?? 0;
-            }
+const seedArgon2Lanes = (
+  { p, laneLength, mem, seedBuf, seedView }: Argon2idWorkspace,
+  digest: Uint8Array,
+): void => {
+  seedBuf.set(digest);
 
-            const refLane = pass === 0 && slice === 0 ? lane : j2 % p;
-            let refAreaSize: number;
-            if (pass === 0) {
-              if (slice === 0) refAreaSize = idx - 1;
-              else if (refLane === lane) refAreaSize = slice * segmentLength + idx - 1;
-              else refAreaSize = slice * segmentLength - (idx === 0 ? 1 : 0);
-            } else if (refLane === lane) {
-              refAreaSize = laneLength - segmentLength + idx - 1;
-            } else {
-              refAreaSize = laneLength - segmentLength - (idx === 0 ? 1 : 0);
-            }
+  // The seeds and first pass overwrite every block before any previous-pass XOR.
+  for (let lane = 0; lane < p; lane++) {
+    seedView.setUint32(64, 0, true);
+    seedView.setUint32(68, lane, true);
+    writeBytesToBlock(mem, blake2bLong(seedBuf, 1024), lane * laneLength);
 
-            const x = mulHighU32(j1, j1);
-            const y = mulHighU32(refAreaSize, x);
-            const relPos = refAreaSize - 1 - y;
-            const startPos = pass === 0 || slice === 3 ? 0 : (slice + 1) * segmentLength;
-            const refCol = (startPos + relPos) % laneLength;
+    seedView.setUint32(64, 1, true);
+    seedView.setUint32(68, lane, true);
+    writeBytesToBlock(mem, blake2bLong(seedBuf, 1024), lane * laneLength + 1);
+  }
+};
 
-            const prevOff = (lane * laneLength + prevCol) * BLOCK_U32;
-            const refOff = (refLane * laneLength + refCol) * BLOCK_U32;
-            const currOff = (lane * laneLength + currCol) * BLOCK_U32;
-            fillBlock(mem, prevOff, mem, refOff, mem, currOff, pass > 0, tmpR, tmpZ);
-          }
-        }
+const referenceAreaSize = (
+  pass: number,
+  slice: number,
+  idx: number,
+  sameLane: boolean,
+  { segmentLength, laneLength }: Argon2idWorkspace,
+): number => {
+  if (pass === 0) {
+    if (slice === 0) return idx - 1;
+    if (sameLane) return slice * segmentLength + idx - 1;
+    return slice * segmentLength - (idx === 0 ? 1 : 0);
+  }
+  if (sameLane) {
+    return laneLength - segmentLength + idx - 1;
+  }
+  return laneLength - segmentLength - (idx === 0 ? 1 : 0);
+};
+
+const refreshAddressBlock = (
+  { inputBlock, addrBlock, zeroBlock, tmpR, tmpZ }: Argon2idWorkspace,
+  idx: number,
+  startIdx: number,
+): number => {
+  const addrPos = idx % 128;
+  if (addrPos === 0 || (idx === 2 && startIdx === 2)) {
+    // Generate address block on 0, 128, ... (and first time at idx=2 for pass 0 slice 0)
+    inputBlock[12] = (inputBlock[12] ?? 0) + 1;
+    fillBlock(zeroBlock, 0, inputBlock, 0, addrBlock, 0, false, tmpR, tmpZ);
+    fillBlock(zeroBlock, 0, addrBlock, 0, addrBlock, 0, false, tmpR, tmpZ);
+  }
+  return addrPos * 2;
+};
+
+interface Argon2Segment {
+  readonly pass: number;
+  readonly slice: number;
+  readonly lane: number;
+  readonly startIdx: number;
+  readonly dataIndependent: boolean;
+}
+
+const fillArgon2Segment = (
+  workspace: Argon2idWorkspace,
+  pass: number,
+  slice: number,
+  lane: number,
+): void => {
+  const dataIndependent = pass === 0 && slice < 2;
+  if (dataIndependent) initializeAddressBlock(workspace, pass, slice, lane);
+  const startIdx = pass === 0 && slice === 0 ? 2 : 0;
+  const segment = { pass, slice, lane, startIdx, dataIndependent };
+  for (let idx = startIdx; idx < workspace.segmentLength; idx++) {
+    fillArgon2SegmentBlock(workspace, segment, idx);
+  }
+};
+
+const fillArgon2SegmentBlock = (
+  workspace: Argon2idWorkspace,
+  segment: Argon2Segment,
+  idx: number,
+): void => {
+  const { segmentLength, laneLength, mem, addrBlock, tmpR, tmpZ } = workspace;
+  const { pass, slice, lane, startIdx, dataIndependent } = segment;
+  const currCol = slice * segmentLength + idx;
+  const prevCol = currCol === 0 ? laneLength - 1 : currCol - 1;
+  const laneStart = lane * laneLength;
+  const prevOff = (laneStart + prevCol) * BLOCK_U32;
+  const currOff = (laneStart + currCol) * BLOCK_U32;
+  const addresses = dataIndependent ? addrBlock : mem;
+  const offset = dataIndependent ? refreshAddressBlock(workspace, idx, startIdx) : prevOff;
+  const refOff = referenceOffset(workspace, segment, idx, addresses, offset);
+  fillBlock(mem, prevOff, mem, refOff, mem, currOff, pass > 0, tmpR, tmpZ);
+};
+
+const initializeAddressBlock = (
+  { inputBlock, totalBlocks, t }: Argon2idWorkspace,
+  pass: number,
+  slice: number,
+  lane: number,
+): void => {
+  inputBlock.fill(0);
+  inputBlock[0] = pass;
+  inputBlock[2] = lane;
+  inputBlock[4] = slice;
+  inputBlock[6] = totalBlocks;
+  inputBlock[8] = t;
+  inputBlock[10] = ARGON2_TYPE_ID;
+};
+
+const referenceOffset = (
+  workspace: Argon2idWorkspace,
+  { pass, slice, lane }: Argon2Segment,
+  idx: number,
+  addresses: Uint32Array,
+  offset: number,
+): number => {
+  const { p, segmentLength, laneLength } = workspace;
+  const j1 = addresses[offset] ?? 0;
+  const j2 = addresses[offset + 1] ?? 0;
+  const refLane = pass === 0 && slice === 0 ? lane : j2 % p;
+  const refAreaSize = referenceAreaSize(pass, slice, idx, refLane === lane, workspace);
+  const x = mulHighU32(j1, j1);
+  const y = mulHighU32(refAreaSize, x);
+  const relPos = refAreaSize - 1 - y;
+  const startPos = pass === 0 || slice === 3 ? 0 : (slice + 1) * segmentLength;
+  const refCol = (startPos + relPos) % laneLength;
+  return (refLane * laneLength + refCol) * BLOCK_U32;
+};
+
+const fillArgon2Memory = (workspace: Argon2idWorkspace): void => {
+  const { p, t } = workspace;
+  for (let pass = 0; pass < t; pass++) {
+    for (let slice = 0; slice < ARGON2_SYNC_POINTS; slice++) {
+      for (let lane = 0; lane < p; lane++) {
+        fillArgon2Segment(workspace, pass, slice, lane);
       }
     }
+  }
+};
 
-    // Final block C = XOR of last column across all lanes
-    tmpR.fill(0);
-    for (let lane = 0; lane < p; lane++) {
-      const off = (lane * laneLength + (laneLength - 1)) * BLOCK_U32;
-      for (let i = 0; i < BLOCK_U32; i++) tmpR[i] = (tmpR[i] ?? 0) ^ (mem[off + i] ?? 0);
-    }
-    for (let i = 0; i < BLOCK_U32; i++) finalView.setUint32(i * 4, tmpR[i] ?? 0, true);
-    return blake2bLong(finalBytes, tagLen);
+const finalizeArgon2 = ({
+  p,
+  laneLength,
+  mem,
+  tmpR,
+  finalBytes,
+  finalView,
+  tagLen,
+}: Argon2idWorkspace): Uint8Array => {
+  // Final block C = XOR of last column across all lanes
+  tmpR.fill(0);
+  for (let lane = 0; lane < p; lane++) {
+    const off = (lane * laneLength + (laneLength - 1)) * BLOCK_U32;
+    for (let i = 0; i < BLOCK_U32; i++) tmpR[i] = (tmpR[i] ?? 0) ^ (mem[off + i] ?? 0);
+  }
+  for (let i = 0; i < BLOCK_U32; i++) finalView.setUint32(i * 4, tmpR[i] ?? 0, true);
+  return blake2bLong(finalBytes, tagLen);
+};
+
+/** Create a workspace for serial derivations with the same challenge parameters. */
+export const createArgon2id = (params: Argon2idParams) => {
+  const workspace = allocateArgon2id(params);
+  return (password: Uint8Array, salt: Uint8Array): Uint8Array => {
+    seedArgon2Lanes(workspace, argon2InitialDigest(workspace, password, salt));
+    fillArgon2Memory(workspace);
+    return finalizeArgon2(workspace);
   };
 };
 
