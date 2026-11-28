@@ -1,10 +1,10 @@
 // @effect-diagnostics missingPipeableSignature:off
 import type { Html } from "@effect/ui/html";
-import * as Dashboard from "../page/documents/dashboard";
-import * as DocumentDetail from "../page/documents/detail";
-import * as Documents from "../page/documents/documents";
-import * as DocumentEditor from "../page/documents/editor";
-import * as Templates from "../page/documents/templates";
+import * as Dashboard from "../page/documents/dashboard.etsx";
+import * as DocumentDetail from "../page/documents/detail.etsx";
+import * as Documents from "../page/documents/documents.etsx";
+import * as DocumentEditor from "../page/documents/editor.etsx";
+import * as Templates from "../page/documents/templates.etsx";
 import * as Android from "../page/public/android";
 import * as Auth from "../page/public/auth";
 import * as Consent from "../page/public/consent";

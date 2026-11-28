@@ -21,7 +21,7 @@ import type {
   ContactSnapshotData,
   PaymentViewData,
   TemplateViewData,
-} from "../page/documents/shared";
+} from "../page/documents/shared.etsx";
 import type { DemoRoute } from "./router";
 import { status } from "./router";
 import { DEMO_WORKSPACE, demoId } from "./shell";

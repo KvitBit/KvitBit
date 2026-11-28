@@ -11,8 +11,8 @@ import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
 import { RunApi } from "../../src/app/commands";
-import * as Editor from "../../src/page/documents/editor";
-import { ContactOptionData } from "../../src/page/documents/shared";
+import * as Editor from "../../src/page/documents/editor.etsx";
+import { ContactOptionData } from "../../src/page/documents/shared.etsx";
 import { ctxFor, renderPath, WS } from "../support";
 import {
   commandEffect,

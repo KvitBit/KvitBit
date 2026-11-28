@@ -3,7 +3,7 @@ import { Html, HtmlServer } from "@effect/ui/html";
 import type { DocumentView } from "@kvitbit/domain";
 import * as Effect from "effect/Effect";
 
-import * as Detail from "../../src/page/documents/detail";
+import * as Detail from "../../src/page/documents/detail.etsx";
 import { ctxFor, renderPath, WS } from "../support";
 import { DOC_ID, runCommand, sampleProforma, sessionWithRole } from "./fixtures";
 

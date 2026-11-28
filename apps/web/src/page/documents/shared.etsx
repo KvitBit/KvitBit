@@ -46,7 +46,7 @@ import { browserCommand, type PageCommand, apiCommand as runApi } from "../../ap
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import type { Locale as AppLocale } from "../../app/prefs";
 import type { Markup } from "../../ui/html";
-import { type BadgeTone, badge } from "../../ui/kit.etsx";
+import { Badge, type BadgeTone } from "../../ui/kit.etsx";
 
 // --- Concrete wire schemas for domain placeholders -----------------------------------------------
 
@@ -221,7 +221,7 @@ export type WorkspaceInfoData = typeof WorkspaceInfoData.Type;
 // --- Safe runtime decoders for opaque domain placeholders ----------------------------------------
 
 // Opaque API fields bypass nested schema decoding, so these amounts can still be wire strings.
-const decodeWithWireAmounts = <A>(schema: Schema.Codec<A, unknown, never, never>) =>
+const decodeWithWireAmounts = <A,>(schema: Schema.Codec<A, unknown, never, never>) =>
   Schema.decodeUnknownOption(Schema.Union([schema, Schema.toCodecJson(schema)]));
 
 const decodeSummary = decodeWithWireAmounts(DocumentSummaryData);
@@ -384,11 +384,11 @@ export const formatAddress = (addr: AddressData): string =>
 
 // --- Status & kind badges ------------------------------------------------------------------------
 
-const kindBadgeImpl = <M>(h: Html.H<M>, locale: AppLocale, kind: DocumentKind): Markup<M> => {
+const kindBadgeImpl = <M,>(_h: Html.H<M>, locale: AppLocale, kind: DocumentKind): Markup<M> => {
   const t = translator(locale);
   const label = textOf(t, I18n.enumText({ name: "documentKind", value: kind }));
   const tone: BadgeTone = kind === "proforma" ? "proforma" : "outline";
-  return badge(h, label, tone);
+  return <Badge label={label} tone={tone} />;
 };
 
 export const kindBadge: {
@@ -396,8 +396,8 @@ export const kindBadge: {
   <M>(h: Html.H<M>, locale: AppLocale, kind: DocumentKind): Markup<M>;
 } = Fn.dual(3, kindBadgeImpl);
 
-const documentBadgesImpl = <M>(
-  h: Html.H<M>,
+const documentBadgesImpl = <M,>(
+  _h: Html.H<M>,
   locale: AppLocale,
   doc: {
     readonly status: DocumentStatus;
@@ -410,24 +410,50 @@ const documentBadgesImpl = <M>(
   const t = translator(locale);
   const out: Array<Markup<M>> = [];
   if (doc.status === "draft") {
-    out.push(badge(h, textOf(t, I18n.enumText({ name: "badge", value: "draft" })), "draft"));
+    out.push(
+      <Badge label={textOf(t, I18n.enumText({ name: "badge", value: "draft" }))} tone="draft" />,
+    );
   } else if (doc.status === "cancelled") {
-    out.push(badge(h, textOf(t, I18n.enumText({ name: "badge", value: "cancelled" })), "error"));
+    out.push(
+      <Badge
+        label={textOf(t, I18n.enumText({ name: "badge", value: "cancelled" }))}
+        tone="error"
+      />,
+    );
   } else if (doc.overdue) {
-    out.push(badge(h, textOf(t, I18n.enumText({ name: "badge", value: "overdue" })), "overdue"));
+    out.push(
+      <Badge
+        label={textOf(t, I18n.enumText({ name: "badge", value: "overdue" }))}
+        tone="overdue"
+      />,
+    );
   } else if (doc.settlement === "paid" || doc.settlement === "overpaid") {
-    out.push(badge(h, textOf(t, I18n.enumText({ name: "badge", value: "paid" })), "paid"));
+    out.push(
+      <Badge label={textOf(t, I18n.enumText({ name: "badge", value: "paid" }))} tone="paid" />,
+    );
   } else if (doc.settlement === "partially_paid") {
     out.push(
-      badge(h, textOf(t, I18n.enumText({ name: "badge", value: "partially_paid" })), "proforma"),
+      <Badge
+        label={textOf(t, I18n.enumText({ name: "badge", value: "partially_paid" }))}
+        tone="proforma"
+      />,
     );
   } else if (doc.settlement === "credited") {
-    out.push(badge(h, textOf(t, I18n.enumText({ name: "badge", value: "credited" })), "neutral"));
+    out.push(
+      <Badge
+        label={textOf(t, I18n.enumText({ name: "badge", value: "credited" }))}
+        tone="neutral"
+      />,
+    );
   } else {
-    out.push(badge(h, textOf(t, I18n.enumText({ name: "badge", value: "issued" })), "neutral"));
+    out.push(
+      <Badge label={textOf(t, I18n.enumText({ name: "badge", value: "issued" }))} tone="neutral" />,
+    );
   }
   if (doc.locked) {
-    out.push(badge(h, textOf(t, I18n.enumText({ name: "badge", value: "locked" })), "outline"));
+    out.push(
+      <Badge label={textOf(t, I18n.enumText({ name: "badge", value: "locked" }))} tone="outline" />,
+    );
   }
   return out;
 };
@@ -456,8 +482,8 @@ export const documentBadges: {
   ): ReadonlyArray<Markup<M>>;
 } = Fn.dual(3, documentBadgesImpl);
 
-const sourceBadgeImpl = <M>(
-  h: Html.H<M>,
+const sourceBadgeImpl = <M,>(
+  _h: Html.H<M>,
   locale: AppLocale,
   source: ViewModels.SettingSource,
 ): Markup<M> => {
@@ -465,7 +491,7 @@ const sourceBadgeImpl = <M>(
   const label = textOf(t, I18n.enumText({ name: "settingSource", value: source }));
   const tone: BadgeTone =
     source === "document" ? "proforma" : source === "contact" ? "paid" : "outline";
-  return badge(h, label, tone);
+  return <Badge label={label} tone={tone} />;
 };
 
 export const sourceBadge: {
@@ -499,7 +525,7 @@ export const apiCommand: {
   ): PageCommand<M>;
 } = Fn.dual(5, apiCommandImpl);
 
-const copyTextCommandImpl = <M>(text: string, onResult: (ok: boolean) => M): PageCommand<M> =>
+const copyTextCommandImpl = <M,>(text: string, onResult: (ok: boolean) => M): PageCommand<M> =>
   browserCommand("CopyText", writeClipboard(text).pipe(Effect.map(onResult)));
 
 export const copyTextCommand: {
@@ -514,7 +540,7 @@ export const withIdempotencyKey = <A, E, R>(
 export const idempotencyHeaders = (key: string): { readonly "idempotency-key": string } =>
   Api.idempotencyHeaders(key);
 
-const mintRequestKeyCommandImpl = <M>(name: string, onKey: (key: string) => M): PageCommand<M> =>
+const mintRequestKeyCommandImpl = <M,>(name: string, onKey: (key: string) => M): PageCommand<M> =>
   browserCommand(name, Api.uuidV7.pipe(Effect.map(onKey)));
 
 export const mintRequestKeyCommand: {
@@ -522,7 +548,7 @@ export const mintRequestKeyCommand: {
   <M>(name: string, onKey: (key: string) => M): PageCommand<M>;
 } = Fn.dual(2, mintRequestKeyCommandImpl);
 
-const delayCommandImpl = <M>(name: string, ms: number, message: M): PageCommand<M> =>
+const delayCommandImpl = <M,>(name: string, ms: number, message: M): PageCommand<M> =>
   Command.make(name, { args: {}, mode: "switch" }, () =>
     Effect.as(Effect.sleep(ms), message),
   ).make();

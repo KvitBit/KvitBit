@@ -37,25 +37,25 @@ import {
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
 import {
-  badge,
-  banner,
-  button,
-  card,
-  cardTitle,
-  checkbox,
-  dialog,
-  emptyState,
-  linkButton,
-  mono,
-  page,
-  pageHeader,
-  selectField,
-  separator,
-  skeleton,
-  table,
-  tabs,
-  textArea,
-  textField,
+  Badge,
+  Banner,
+  Button,
+  Card,
+  CardTitle,
+  Checkbox,
+  Dialog,
+  EmptyState,
+  LinkButton,
+  Mono,
+  Page,
+  PageHeader,
+  SelectField,
+  Separator,
+  Skeleton,
+  Table,
+  Tabs,
+  TextArea,
+  TextField,
 } from "../../ui/kit.etsx";
 import { cn, ui } from "../../ui/styles";
 import {
@@ -80,7 +80,7 @@ import {
   TemplateViewData,
   todayPrague,
   withIdempotencyKey,
-} from "./shared";
+} from "./shared.etsx";
 
 export const Route = Schema.Union([RouteCases.Templates, RouteCases.Template]);
 export type Route = typeof Route.Type;
@@ -896,24 +896,32 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
   const ws = ctx.workspace;
   const route = model.route;
   if (ws === null) {
-    return page(h, [banner(h, { text: sharedCopy(locale, "noWorkspace"), tone: "error" })]);
+    return (
+      <Page>
+        <Banner text={sharedCopy(locale, "noWorkspace")} tone="error" />
+      </Page>
+    );
   }
   const slug = ws.slug;
   const loaded = Remote.dataOf(model.data);
 
   if (model.data._tag === "Failed") {
-    return page(h, [
-      pageHeader(h, { title: txt(locale, "listTitle") }),
-      banner(h, {
-        text: textOf(t, model.data.failure.text),
-        tone: "error",
-        action: button(h, {
-          label: sharedCopy(locale, "retry"),
-          onClick: Message.ClickedRetry(),
-          small: true,
-        }),
-      }),
-    ]);
+    return (
+      <Page>
+        <PageHeader title={txt(locale, "listTitle")} />
+        <Banner
+          text={textOf(t, model.data.failure.text)}
+          tone="error"
+          action={
+            <Button
+              label={sharedCopy(locale, "retry")}
+              onClick={Message.ClickedRetry()}
+              small={true}
+            />
+          }
+        />
+      </Page>
+    );
   }
 
   // --- List view (/w/:ws/templates) ---
@@ -921,136 +929,158 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
     const templates = loaded?.templates ?? [];
     const pausedTemplates = Arr.filter(templates, (tpl) => tpl.schedule?.paused === true);
 
-    return page(h, [
-      pageHeader(h, {
-        title: txt(locale, "listTitle"),
-        subtitle: txt(locale, "listSubtitle"),
-        actions: [
-          linkButton(h, {
-            label: txt(locale, "newTemplate"),
-            href: href({ _tag: "Template", ws: slug, id: "new", tab: "template" }),
-            variant: "primary",
-          }),
-        ],
-      }),
-      ...(model.formError === null
-        ? []
-        : [
-            banner(h, {
-              text: model.formError,
-              tone: "error",
-              action:
-                model.pendingUse !== null && canRole(ws.role, "document.draft")
-                  ? button(h, {
-                      label: sharedCopy(locale, "retry"),
-                      onClick: Message.ClickedUseTemplate({
-                        templateId: model.pendingUse.templateId,
-                      }),
-                      small: true,
-                    })
-                  : undefined,
-            }),
-          ]),
-      ...(pausedTemplates.length > 0
-        ? [
-            banner(h, {
-              text: txt(locale, "attentionBanner", { count: pausedTemplates.length }),
-              tone: "error",
-            }),
-          ]
-        : []),
-      loaded === undefined
-        ? h.div
-            .class("grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4")
-            .attr("aria-busy", String(true))
-            .children([
-              card(h, [skeleton(h, "60%", "1.2rem"), skeleton(h, "90%", "1rem")]),
-              card(h, [skeleton(h, "60%", "1.2rem"), skeleton(h, "90%", "1rem")]),
-            ])
-        : templates.length === 0
-          ? emptyState(h, {
-              title: txt(locale, "emptyTitle"),
-              body: txt(locale, "emptyBody"),
-              action: linkButton(h, {
-                label: txt(locale, "newTemplate"),
-                href: href({ _tag: "Template", ws: slug, id: "new", tab: "template" }),
-                variant: "primary",
-              }),
-            })
-          : h.div.class("grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4").children(
-              Arr.map(templates, (tpl) => {
+    return (
+      <Page>
+        {[
+          <PageHeader
+            title={txt(locale, "listTitle")}
+            subtitle={txt(locale, "listSubtitle")}
+            actions={[
+              <LinkButton
+                label={txt(locale, "newTemplate")}
+                href={href({ _tag: "Template", ws: slug, id: "new", tab: "template" })}
+                variant="primary"
+              />,
+            ]}
+          />,
+          ...(model.formError === null
+            ? []
+            : [
+                <Banner
+                  text={model.formError}
+                  tone="error"
+                  action={
+                    model.pendingUse !== null && canRole(ws.role, "document.draft") ? (
+                      <Button
+                        label={sharedCopy(locale, "retry")}
+                        onClick={Message.ClickedUseTemplate({
+                          templateId: model.pendingUse.templateId,
+                        })}
+                        small={true}
+                      />
+                    ) : undefined
+                  }
+                />,
+              ]),
+          ...(pausedTemplates.length > 0
+            ? [
+                <Banner
+                  text={txt(locale, "attentionBanner", { count: pausedTemplates.length })}
+                  tone="error"
+                />,
+              ]
+            : []),
+          loaded === undefined ? (
+            <div
+              class="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4"
+              aria-busy={String(true)}
+            >
+              <Card>
+                <Skeleton width="60%" height="1.2rem" />
+                <Skeleton width="90%" height="1rem" />
+              </Card>
+              <Card>
+                <Skeleton width="60%" height="1.2rem" />
+                <Skeleton width="90%" height="1rem" />
+              </Card>
+            </div>
+          ) : templates.length === 0 ? (
+            <EmptyState
+              title={txt(locale, "emptyTitle")}
+              body={txt(locale, "emptyBody")}
+              action={
+                <LinkButton
+                  label={txt(locale, "newTemplate")}
+                  href={href({ _tag: "Template", ws: slug, id: "new", tab: "template" })}
+                  variant="primary"
+                />
+              }
+            />
+          ) : (
+            <div class="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4">
+              {Arr.map(templates, (tpl) => {
                 const contactName =
                   Arr.findFirst(loaded.contacts, (c) => c.id === tpl.input.contact).pipe(
                     Option.getOrUndefined,
                   )?.name ?? "—";
                 const sched = tpl.schedule;
                 const schedBadge =
-                  sched === null
-                    ? badge(h, txt(locale, "scheduleNone"), "outline")
-                    : sched.paused
-                      ? badge(h, txt(locale, "schedulePaused"), "error")
-                      : sched.nextOccurrence === null
-                        ? badge(h, txt(locale, "scheduleEnded"), "neutral")
-                        : badge(h, txt(locale, "scheduleActive"), "paid");
+                  sched === null ? (
+                    <Badge label={txt(locale, "scheduleNone")} tone="outline" />
+                  ) : sched.paused ? (
+                    <Badge label={txt(locale, "schedulePaused")} tone="error" />
+                  ) : sched.nextOccurrence === null ? (
+                    <Badge label={txt(locale, "scheduleEnded")} tone="neutral" />
+                  ) : (
+                    <Badge label={txt(locale, "scheduleActive")} tone="paid" />
+                  );
 
-                return card(h, [
-                  h.div.class("flex flex-col gap-3").children([
-                    h.div
-                      .class(ui.spread)
-                      .children([
-                        h.strong.children([tpl.name]),
-                        h.div
-                          .class(ui.row)
-                          .children([kindBadge(h, locale, tpl.input.kind), schedBadge]),
-                      ]),
-                    h.span.class(cn(ui.small, ui.muted)).children([contactName]),
-                    ...(sched !== null && sched.nextOccurrence !== null
-                      ? [
-                          h.span.class(cn(ui.small, ui.num)).children([
-                            txt(locale, "nextRun", {
-                              date: fmtDate(locale, sched.nextOccurrence),
-                            }),
-                          ]),
-                        ]
-                      : []),
-                    ...(sched?.paused === true
-                      ? [
-                          banner(h, {
-                            text: txt(locale, "pausedAlert", {
-                              reason: sched.pausedReason ?? sched.pausedError ?? "error",
-                            }),
-                            tone: "error",
-                            action: button(h, {
-                              label: txt(locale, "resumeSchedule"),
-                              onClick: Message.ClickedResumeSchedule({ templateId: tpl.id }),
-                              small: true,
-                              busy: model.busy,
-                            }),
-                          }),
-                        ]
-                      : []),
-                    h.div.class(ui.row).children([
-                      button(h, {
-                        label: txt(locale, "useDraft"),
-                        onClick: Message.ClickedUseTemplate({ templateId: tpl.id }),
-                        disabled:
-                          !canRole(ws.role, "document.draft") ||
-                          (model.pendingUse !== null && model.pendingUse.templateId !== tpl.id),
-                        variant: "primary",
-                        small: true,
-                        busy: model.busy,
-                      }),
-                      linkButton(h, {
-                        label: txt(locale, "openTemplate"),
-                        href: href({ _tag: "Template", ws: slug, id: tpl.id, tab: "template" }),
-                        small: true,
-                      }),
-                    ]),
-                  ]),
-                ]);
-              }),
-            ),
-    ]);
+                return (
+                  <Card>
+                    <div class="flex flex-col gap-3">
+                      {[
+                        <div class={ui.spread}>
+                          <strong>{tpl.name}</strong>
+                          <div class={ui.row}>
+                            {[kindBadge(h, locale, tpl.input.kind), schedBadge]}
+                          </div>
+                        </div>,
+                        <span class={cn(ui.small, ui.muted)}>{contactName}</span>,
+                        ...(sched !== null && sched.nextOccurrence !== null
+                          ? [
+                              <span class={cn(ui.small, ui.num)}>
+                                {txt(locale, "nextRun", {
+                                  date: fmtDate(locale, sched.nextOccurrence),
+                                })}
+                              </span>,
+                            ]
+                          : []),
+                        ...(sched?.paused === true
+                          ? [
+                              <Banner
+                                text={txt(locale, "pausedAlert", {
+                                  reason: sched.pausedReason ?? sched.pausedError ?? "error",
+                                })}
+                                tone="error"
+                                action={
+                                  <Button
+                                    label={txt(locale, "resumeSchedule")}
+                                    onClick={Message.ClickedResumeSchedule({ templateId: tpl.id })}
+                                    small={true}
+                                    busy={model.busy}
+                                  />
+                                }
+                              />,
+                            ]
+                          : []),
+                        <div class={ui.row}>
+                          <Button
+                            label={txt(locale, "useDraft")}
+                            onClick={Message.ClickedUseTemplate({ templateId: tpl.id })}
+                            disabled={
+                              !canRole(ws.role, "document.draft") ||
+                              (model.pendingUse !== null && model.pendingUse.templateId !== tpl.id)
+                            }
+                            variant="primary"
+                            small={true}
+                            busy={model.busy}
+                          />
+                          <LinkButton
+                            label={txt(locale, "openTemplate")}
+                            href={href({ _tag: "Template", ws: slug, id: tpl.id, tab: "template" })}
+                            small={true}
+                          />
+                        </div>,
+                      ]}
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          ),
+        ]}
+      </Page>
+    );
   }
 
   // --- Detail/Editor view (/w/:ws/templates/:id) ---
@@ -1084,10 +1114,10 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
   const tabBar = isNew
     ? []
     : [
-        tabs(h, {
-          label: txt(locale, "tabsLabel"),
-          selected: route.tab,
-          items: [
+        <Tabs
+          label={txt(locale, "tabsLabel")}
+          selected={route.tab}
+          items={[
             {
               id: "template",
               label: txt(locale, "tabTemplate"),
@@ -1103,215 +1133,234 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
               label: `${txt(locale, "tabRuns")} (${runs.length})`,
               href: href({ _tag: "Template", ws: slug, id: route.id, tab: "runs" }),
             },
-          ],
-        }),
+          ]}
+        />,
       ];
 
-  const templateTab = card(h, [
-    h.div.class(ui.stack).children([
-      h.div.class(ui.formGrid).children([
-        textField(h, {
-          id: "tpl-name",
-          label: txt(locale, "nameLabel"),
-          value: model.name,
-          onInput: (value) => Message.ChangedName({ value }),
-          required: true,
-        }),
-        selectField(h, {
-          id: "tpl-kind",
-          label: txt(locale, "kindLabel"),
-          value: model.kind,
-          onChange: (value) => Message.ChangedKind({ value }),
-          options: [
-            {
-              value: "invoice",
-              label: textOf(t, I18n.enumText({ name: "documentKind", value: "invoice" })),
-            },
-            {
-              value: "proforma",
-              label: textOf(t, I18n.enumText({ name: "documentKind", value: "proforma" })),
-            },
-          ],
-        }),
-        selectField(h, {
-          id: "tpl-contact",
-          label: txt(locale, "contactLabel"),
-          value: model.contactId,
-          onChange: (value) => Message.ChangedContact({ value }),
-          options: [
-            { value: "", label: txt(locale, "contactPlaceholder") },
-            ...Arr.map(loaded?.contacts ?? [], (c) => ({ value: c.id, label: c.name })),
-          ],
-        }),
-        selectField(h, {
-          id: "tpl-currency",
-          label: txt(locale, "currencyLabel"),
-          value: model.currency,
-          onChange: (value) => Message.ChangedCurrency({ value }),
-          options: [
-            { value: "CZK", label: "CZK" },
-            { value: "EUR", label: "EUR" },
-            { value: "USD", label: "USD" },
-          ],
-        }),
-        textField(h, {
-          id: "tpl-due-days",
-          label: txt(locale, "dueDaysLabel"),
-          type: "number",
-          value: model.dueDays,
-          onInput: (value) => Message.ChangedDueDays({ value }),
-          mono: true,
-        }),
-        selectField(h, {
-          id: "tpl-pm",
-          label: txt(locale, "paymentMethodLabel"),
-          value: model.paymentMethod,
-          onChange: (value) => Message.ChangedPaymentMethod({ value }),
-          options: [
-            {
-              value: "bank_transfer",
-              label: textOf(t, I18n.enumText({ name: "paymentMethod", value: "bank_transfer" })),
-            },
-            {
-              value: "cash",
-              label: textOf(t, I18n.enumText({ name: "paymentMethod", value: "cash" })),
-            },
-            {
-              value: "card",
-              label: textOf(t, I18n.enumText({ name: "paymentMethod", value: "card" })),
-            },
-            {
-              value: "other",
-              label: textOf(t, I18n.enumText({ name: "paymentMethod", value: "other" })),
-            },
-          ],
-        }),
-      ]),
-      checkbox(h, {
-        id: "tpl-incl-vat",
-        label: txt(locale, "pricesIncludeVat"),
-        checked: model.pricesIncludeVat,
-        onToggle: (checked) => Message.ToggledPricesIncludeVat({ checked }),
-      }),
-      separator(h),
-      cardTitle(h, txt(locale, "linesTitle"), [
-        button(h, { label: txt(locale, "addLine"), onClick: Message.AddedLine(), small: true }),
-      ]),
-      ...Arr.map(model.lines, (line) =>
-        h.div
-          .key(line.key)
-          .class(
-            "grid grid-cols-2 items-start gap-2 border-b border-outline-variant py-2.5 last:border-b-0 lg:grid-cols-[minmax(0,2.2fr)_76px_76px_110px_140px_auto]",
-          )
-          .children([
-            textField(h, {
-              id: `tl-desc-${line.key}`,
-              label: txt(locale, "lineDesc"),
-              value: line.description,
-              onInput: (value) =>
-                Message.UpdatedLine({ key: line.key, field: "description", value }),
-            }),
-            textField(h, {
-              id: `tl-qty-${line.key}`,
-              label: txt(locale, "lineQty"),
-              value: line.quantity,
-              onInput: (value) => Message.UpdatedLine({ key: line.key, field: "quantity", value }),
-              mono: true,
-            }),
-            textField(h, {
-              id: `tl-unit-${line.key}`,
-              label: txt(locale, "lineUnit"),
-              value: line.unit,
-              onInput: (value) => Message.UpdatedLine({ key: line.key, field: "unit", value }),
-            }),
-            textField(h, {
-              id: `tl-price-${line.key}`,
-              label: txt(locale, "linePrice"),
-              value: line.unitPrice,
-              onInput: (value) => Message.UpdatedLine({ key: line.key, field: "unitPrice", value }),
-              mono: true,
-            }),
-            selectField(h, {
-              id: `tl-vat-${line.key}`,
-              label: txt(locale, "lineVat"),
-              value: line.vat,
-              onChange: (value) => Message.UpdatedLine({ key: line.key, field: "vat", value }),
-              options: vatOptions,
-            }),
-            h.div.class("flex items-center gap-1 pt-[22px]").children([
-              button(h, {
-                label: "×",
-                ariaLabel: txt(locale, "removeLine"),
-                onClick: Message.RemovedLine({ key: line.key }),
-                variant: "ghost",
-                small: true,
-              }),
-            ]),
-          ]),
-      ),
-      textArea(h, {
-        id: "tpl-note",
-        label: txt(locale, "noteLabel"),
-        value: model.note,
-        onInput: (value) => Message.ChangedNote({ value }),
-      }),
-      h.div.class(ui.spread).children([
-        isNew
-          ? h.span.children([])
-          : button(h, {
-              label: txt(locale, "archiveTemplate"),
-              onClick: Message.OpenedArchiveDialog(),
-              variant: "danger",
-            }),
-        button(h, {
-          label: txt(locale, "saveTemplate"),
-          onClick: Message.SubmittedTemplate(),
-          variant: "primary",
-          busy: model.busy,
-        }),
-      ]),
-    ]),
-  ]);
+  const templateTab = (
+    <Card>
+      <div class={ui.stack}>
+        {[
+          <div class={ui.formGrid}>
+            <TextField
+              id="tpl-name"
+              label={txt(locale, "nameLabel")}
+              value={model.name}
+              onInput={(value) => Message.ChangedName({ value })}
+              required={true}
+            />
+            <SelectField
+              id="tpl-kind"
+              label={txt(locale, "kindLabel")}
+              value={model.kind}
+              onChange={(value) => Message.ChangedKind({ value })}
+              options={[
+                {
+                  value: "invoice",
+                  label: textOf(t, I18n.enumText({ name: "documentKind", value: "invoice" })),
+                },
+                {
+                  value: "proforma",
+                  label: textOf(t, I18n.enumText({ name: "documentKind", value: "proforma" })),
+                },
+              ]}
+            />
+            <SelectField
+              id="tpl-contact"
+              label={txt(locale, "contactLabel")}
+              value={model.contactId}
+              onChange={(value) => Message.ChangedContact({ value })}
+              options={[
+                { value: "", label: txt(locale, "contactPlaceholder") },
+                ...Arr.map(loaded?.contacts ?? [], (c) => ({ value: c.id, label: c.name })),
+              ]}
+            />
+            <SelectField
+              id="tpl-currency"
+              label={txt(locale, "currencyLabel")}
+              value={model.currency}
+              onChange={(value) => Message.ChangedCurrency({ value })}
+              options={[
+                { value: "CZK", label: "CZK" },
+                { value: "EUR", label: "EUR" },
+                { value: "USD", label: "USD" },
+              ]}
+            />
+            <TextField
+              id="tpl-due-days"
+              label={txt(locale, "dueDaysLabel")}
+              type="number"
+              value={model.dueDays}
+              onInput={(value) => Message.ChangedDueDays({ value })}
+              mono={true}
+            />
+            <SelectField
+              id="tpl-pm"
+              label={txt(locale, "paymentMethodLabel")}
+              value={model.paymentMethod}
+              onChange={(value) => Message.ChangedPaymentMethod({ value })}
+              options={[
+                {
+                  value: "bank_transfer",
+                  label: textOf(
+                    t,
+                    I18n.enumText({ name: "paymentMethod", value: "bank_transfer" }),
+                  ),
+                },
+                {
+                  value: "cash",
+                  label: textOf(t, I18n.enumText({ name: "paymentMethod", value: "cash" })),
+                },
+                {
+                  value: "card",
+                  label: textOf(t, I18n.enumText({ name: "paymentMethod", value: "card" })),
+                },
+                {
+                  value: "other",
+                  label: textOf(t, I18n.enumText({ name: "paymentMethod", value: "other" })),
+                },
+              ]}
+            />
+          </div>,
+          <Checkbox
+            id="tpl-incl-vat"
+            label={txt(locale, "pricesIncludeVat")}
+            checked={model.pricesIncludeVat}
+            onToggle={(checked) => Message.ToggledPricesIncludeVat({ checked })}
+          />,
+          <Separator />,
+          <CardTitle
+            title={txt(locale, "linesTitle")}
+            actions={[
+              <Button label={txt(locale, "addLine")} onClick={Message.AddedLine()} small={true} />,
+            ]}
+          />,
+          ...Arr.map(model.lines, (line) => (
+            <div
+              key={line.key}
+              class="grid grid-cols-2 items-start gap-2 border-b border-outline-variant py-2.5 last:border-b-0 lg:grid-cols-[minmax(0,2.2fr)_76px_76px_110px_140px_auto]"
+            >
+              <TextField
+                id={`tl-desc-${line.key}`}
+                label={txt(locale, "lineDesc")}
+                value={line.description}
+                onInput={(value) =>
+                  Message.UpdatedLine({ key: line.key, field: "description", value })
+                }
+              />
+              <TextField
+                id={`tl-qty-${line.key}`}
+                label={txt(locale, "lineQty")}
+                value={line.quantity}
+                onInput={(value) =>
+                  Message.UpdatedLine({ key: line.key, field: "quantity", value })
+                }
+                mono={true}
+              />
+              <TextField
+                id={`tl-unit-${line.key}`}
+                label={txt(locale, "lineUnit")}
+                value={line.unit}
+                onInput={(value) => Message.UpdatedLine({ key: line.key, field: "unit", value })}
+              />
+              <TextField
+                id={`tl-price-${line.key}`}
+                label={txt(locale, "linePrice")}
+                value={line.unitPrice}
+                onInput={(value) =>
+                  Message.UpdatedLine({ key: line.key, field: "unitPrice", value })
+                }
+                mono={true}
+              />
+              <SelectField
+                id={`tl-vat-${line.key}`}
+                label={txt(locale, "lineVat")}
+                value={line.vat}
+                onChange={(value) => Message.UpdatedLine({ key: line.key, field: "vat", value })}
+                options={vatOptions}
+              />
+              <div class="flex items-center gap-1 pt-[22px]">
+                <Button
+                  label="×"
+                  ariaLabel={txt(locale, "removeLine")}
+                  onClick={Message.RemovedLine({ key: line.key })}
+                  variant="ghost"
+                  small={true}
+                />
+              </div>
+            </div>
+          )),
+          <TextArea
+            id="tpl-note"
+            label={txt(locale, "noteLabel")}
+            value={model.note}
+            onInput={(value) => Message.ChangedNote({ value })}
+          />,
+          <div class={ui.spread}>
+            {isNew ? (
+              <span />
+            ) : (
+              <Button
+                label={txt(locale, "archiveTemplate")}
+                onClick={Message.OpenedArchiveDialog()}
+                variant="danger"
+              />
+            )}
+            <Button
+              label={txt(locale, "saveTemplate")}
+              onClick={Message.SubmittedTemplate()}
+              variant="primary"
+              busy={model.busy}
+            />
+          </div>,
+        ]}
+      </div>
+    </Card>
+  );
 
   const scheduleTab =
-    existing === null
-      ? banner(h, { text: txt(locale, "saveFirstForSchedule"), tone: "info" })
-      : card(h, [
-          cardTitle(h, txt(locale, "scheduleTitle")),
+    existing === null ? (
+      <Banner text={txt(locale, "saveFirstForSchedule")} tone="info" />
+    ) : (
+      <Card>
+        {[
+          <CardTitle title={txt(locale, "scheduleTitle")} />,
           ...(existing.schedule?.paused === true
             ? [
-                banner(h, {
-                  text: txt(locale, "pausedAlert", {
+                <Banner
+                  text={txt(locale, "pausedAlert", {
                     reason:
                       existing.schedule.pausedReason ?? existing.schedule.pausedError ?? "error",
-                  }),
-                  tone: "error",
-                  action: button(h, {
-                    label: txt(locale, "resumeSchedule"),
-                    onClick: Message.ClickedResumeSchedule({ templateId: existing.id }),
-                    variant: "primary",
-                    small: true,
-                    busy: model.busy,
-                  }),
-                }),
+                  })}
+                  tone="error"
+                  action={
+                    <Button
+                      label={txt(locale, "resumeSchedule")}
+                      onClick={Message.ClickedResumeSchedule({ templateId: existing.id })}
+                      variant="primary"
+                      small={true}
+                      busy={model.busy}
+                    />
+                  }
+                />,
               ]
             : []),
-          h.div.class(ui.stack).children([
-            h.div.class("grid grid-cols-[110px_1fr] items-end gap-2.5").children([
-              textField(h, {
-                id: "sched-count",
-                label: txt(locale, "cadenceCount"),
-                type: "number",
-                value: model.cadenceCount,
-                onInput: (value) => Message.ChangedCadenceCount({ value }),
-                mono: true,
-              }),
-              selectField(h, {
-                id: "sched-unit",
-                label: txt(locale, "cadenceUnit"),
-                value: model.cadenceUnit,
-                onChange: (value) => Message.ChangedCadenceUnit({ value }),
-                options: [
+          <div class={ui.stack}>
+            <div class="grid grid-cols-[110px_1fr] items-end gap-2.5">
+              <TextField
+                id="sched-count"
+                label={txt(locale, "cadenceCount")}
+                type="number"
+                value={model.cadenceCount}
+                onInput={(value) => Message.ChangedCadenceCount({ value })}
+                mono={true}
+              />
+              <SelectField
+                id="sched-unit"
+                label={txt(locale, "cadenceUnit")}
+                value={model.cadenceUnit}
+                onChange={(value) => Message.ChangedCadenceUnit({ value })}
+                options={[
                   {
                     value: "weeks",
                     label: textOf(t, I18n.enumText({ name: "cadenceUnit", value: "weeks" })),
@@ -1324,30 +1373,30 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
                     value: "years",
                     label: textOf(t, I18n.enumText({ name: "cadenceUnit", value: "years" })),
                   },
-                ],
-              }),
-            ]),
-            h.div.class(ui.formGrid).children([
-              textField(h, {
-                id: "sched-start",
-                label: txt(locale, "startOn"),
-                type: "date",
-                value: model.startOn,
-                onInput: (value) => Message.ChangedStartOn({ value }),
-              }),
-              textField(h, {
-                id: "sched-end",
-                label: txt(locale, "endOn"),
-                type: "date",
-                value: model.endOn,
-                onInput: (value) => Message.ChangedEndOn({ value }),
-              }),
-              selectField(h, {
-                id: "sched-issue-as",
-                label: txt(locale, "issueAs"),
-                value: model.issueAs,
-                onChange: (value) => Message.ChangedIssueAs({ value }),
-                options: [
+                ]}
+              />
+            </div>
+            <div class={ui.formGrid}>
+              <TextField
+                id="sched-start"
+                label={txt(locale, "startOn")}
+                type="date"
+                value={model.startOn}
+                onInput={(value) => Message.ChangedStartOn({ value })}
+              />
+              <TextField
+                id="sched-end"
+                label={txt(locale, "endOn")}
+                type="date"
+                value={model.endOn}
+                onInput={(value) => Message.ChangedEndOn({ value })}
+              />
+              <SelectField
+                id="sched-issue-as"
+                label={txt(locale, "issueAs")}
+                value={model.issueAs}
+                onChange={(value) => Message.ChangedIssueAs({ value })}
+                options={[
                   {
                     value: "invoice",
                     label: textOf(t, I18n.enumText({ name: "issueAs", value: "invoice" })),
@@ -1356,43 +1405,49 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
                     value: "proforma",
                     label: textOf(t, I18n.enumText({ name: "issueAs", value: "proforma" })),
                   },
-                ],
-              }),
-            ]),
-            checkbox(h, {
-              id: "sched-autosend",
-              label: txt(locale, "autoSend"),
-              checked: model.autoSend,
-              onToggle: (checked) => Message.ToggledAutoSend({ checked }),
-            }),
-            h.div.class(ui.spread).children([
-              existing.schedule !== null
-                ? button(h, {
-                    label: txt(locale, "removeSchedule"),
-                    onClick: Message.ClickedRemoveSchedule(),
-                    variant: "danger",
-                    busy: model.busy,
-                  })
-                : h.span.children([]),
-              button(h, {
-                label: txt(locale, "saveSchedule"),
-                onClick: Message.SubmittedSchedule(),
-                variant: "primary",
-                busy: model.busy,
-              }),
-            ]),
-          ]),
-        ]);
+                ]}
+              />
+            </div>
+            <Checkbox
+              id="sched-autosend"
+              label={txt(locale, "autoSend")}
+              checked={model.autoSend}
+              onToggle={(checked) => Message.ToggledAutoSend({ checked })}
+            />
+            <div class={ui.spread}>
+              {existing.schedule !== null ? (
+                <Button
+                  label={txt(locale, "removeSchedule")}
+                  onClick={Message.ClickedRemoveSchedule()}
+                  variant="danger"
+                  busy={model.busy}
+                />
+              ) : (
+                <span />
+              )}
+              <Button
+                label={txt(locale, "saveSchedule")}
+                onClick={Message.SubmittedSchedule()}
+                variant="primary"
+                busy={model.busy}
+              />
+            </div>
+          </div>,
+        ]}
+      </Card>
+    );
 
-  const runsTab = card(h, [
-    cardTitle(h, txt(locale, "runsTitle")),
-    runs.length === 0
-      ? emptyState(h, { title: txt(locale, "runsEmpty") })
-      : table(h, {
-          caption: txt(locale, "runsCaption"),
-          rows: runs,
-          rowKey: (r) => `${r.occurrence}-${r.at}`,
-          columns: [
+  const runsTab = (
+    <Card>
+      <CardTitle title={txt(locale, "runsTitle")} />
+      {runs.length === 0 ? (
+        <EmptyState title={txt(locale, "runsEmpty")} />
+      ) : (
+        <Table
+          caption={txt(locale, "runsCaption")}
+          rows={runs}
+          rowKey={(r) => `${r.occurrence}-${r.at}`}
+          columns={[
             {
               header: txt(locale, "runColOccurrence"),
               numeric: true,
@@ -1400,12 +1455,14 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
             },
             {
               header: txt(locale, "runColOutcome"),
-              cell: (r) =>
-                badge(
-                  h,
-                  textOf(t, I18n.enumText({ name: "scheduleRunOutcome", value: r.outcome })),
-                  r.outcome === "issued" ? "paid" : r.outcome === "failed" ? "error" : "outline",
-                ),
+              cell: (r) => (
+                <Badge
+                  label={textOf(t, I18n.enumText({ name: "scheduleRunOutcome", value: r.outcome }))}
+                  tone={
+                    r.outcome === "issued" ? "paid" : r.outcome === "failed" ? "error" : "outline"
+                  }
+                />
+              ),
             },
             {
               header: txt(locale, "runColFinished"),
@@ -1415,83 +1472,93 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
             {
               header: txt(locale, "runColDocument"),
               cell: (r) =>
-                r.document === null
-                  ? "—"
-                  : h.a
-                      .class("font-medium no-underline hover:underline")
-                      .attr(
-                        "href",
-                        href({ _tag: "Document", ws: slug, id: r.document.id, tab: "preview" }),
-                      )
-                      .children([mono(h, r.document.number)]),
+                r.document === null ? (
+                  "—"
+                ) : (
+                  <a
+                    class="font-medium no-underline hover:underline"
+                    href={href({ _tag: "Document", ws: slug, id: r.document.id, tab: "preview" })}
+                  >
+                    <Mono value={r.document.number} />
+                  </a>
+                ),
             },
             {
               header: txt(locale, "runColDelivery"),
               cell: (r) =>
-                r.delivery === null
-                  ? "—"
-                  : badge(
-                      h,
-                      textOf(
-                        t,
-                        I18n.enumText({ name: "deliveryStatus", value: r.delivery.status }),
-                      ),
-                      "outline",
-                    ),
+                r.delivery === null ? (
+                  "—"
+                ) : (
+                  <Badge
+                    label={textOf(
+                      t,
+                      I18n.enumText({ name: "deliveryStatus", value: r.delivery.status }),
+                    )}
+                    tone="outline"
+                  />
+                ),
             },
             {
               header: txt(locale, "runColFailure"),
-              cell: (r) => (r.failure === null ? "—" : mono(h, r.failure)),
+              cell: (r) => (r.failure === null ? "—" : <Mono value={r.failure} />),
             },
-          ],
-        }),
-  ]);
+          ]}
+        />
+      )}
+    </Card>
+  );
 
   const activeTab =
     route.tab === "schedule" ? scheduleTab : route.tab === "runs" ? runsTab : templateTab;
 
-  return page(h, [
-    pageHeader(h, {
-      title: isNew
-        ? txt(locale, "newTemplate")
-        : model.name === ""
-          ? txt(locale, "listTitle")
-          : model.name,
-      actions: [
-        linkButton(h, {
-          label: txt(locale, "backToList"),
-          href: href({ _tag: "Templates", ws: slug }),
-          variant: "ghost",
-        }),
-      ],
-    }),
-    ...(model.formError !== null ? [banner(h, { text: model.formError, tone: "error" })] : []),
-    ...tabBar,
-    activeTab,
-    ...(model.archiveDialogOpen
-      ? [
-          dialog(h, {
-            id: "dlg-archive-template",
-            title: txt(locale, "archiveDialogTitle"),
-            alert: true,
-            onClose: Message.ClosedArchiveDialog(),
-            body: [h.p.children([txt(locale, "archiveDialogBody")])],
-            actions: [
-              button(h, {
-                label: sharedCopy(locale, "cancel"),
-                onClick: Message.ClosedArchiveDialog(),
-              }),
-              button(h, {
-                label: txt(locale, "archiveConfirm"),
-                onClick: Message.ConfirmedArchive(),
-                variant: "danger",
-                busy: model.busy,
-              }),
-            ],
-          }),
-        ]
-      : []),
-  ]);
+  return (
+    <Page>
+      {[
+        <PageHeader
+          title={
+            isNew
+              ? txt(locale, "newTemplate")
+              : model.name === ""
+                ? txt(locale, "listTitle")
+                : model.name
+          }
+          actions={[
+            <LinkButton
+              label={txt(locale, "backToList")}
+              href={href({ _tag: "Templates", ws: slug })}
+              variant="ghost"
+            />,
+          ]}
+        />,
+        ...(model.formError !== null ? [<Banner text={model.formError} tone="error" />] : []),
+        ...tabBar,
+        activeTab,
+        ...(model.archiveDialogOpen
+          ? [
+              <Dialog
+                id="dlg-archive-template"
+                title={txt(locale, "archiveDialogTitle")}
+                alert={true}
+                onClose={Message.ClosedArchiveDialog()}
+                body={[<p>{txt(locale, "archiveDialogBody")}</p>]}
+                actions={[
+                  <Button
+                    label={sharedCopy(locale, "cancel")}
+                    onClick={Message.ClosedArchiveDialog()}
+                  />,
+                  <Button
+                    label={txt(locale, "archiveConfirm")}
+                    onClick={Message.ConfirmedArchive()}
+                    variant="danger"
+                    busy={model.busy}
+                  />,
+                ]}
+              />,
+            ]
+          : []),
+      ]}
+    </Page>
+  );
 };
 
 export const view: {

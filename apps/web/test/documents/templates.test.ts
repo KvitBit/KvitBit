@@ -7,8 +7,8 @@ import * as Schema from "effect/Schema";
 import { routes as demoRoutes } from "../../src/demo/documents";
 import { match } from "../../src/demo/router";
 import { DEMO_WORKSPACE } from "../../src/demo/shell";
-import { TemplateViewData } from "../../src/page/documents/shared";
-import * as Templates from "../../src/page/documents/templates";
+import { TemplateViewData } from "../../src/page/documents/shared.etsx";
+import * as Templates from "../../src/page/documents/templates.etsx";
 import { ctxFor, renderPath, WS } from "../support";
 import { jsonDocument, runCommand, sampleProforma, sessionWithRole } from "./fixtures";
 

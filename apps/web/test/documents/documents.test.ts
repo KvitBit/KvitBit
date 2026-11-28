@@ -3,8 +3,8 @@ import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import * as Documents from "../../src/page/documents/documents";
-import { DocumentSummaryData } from "../../src/page/documents/shared";
+import * as Documents from "../../src/page/documents/documents.etsx";
+import { DocumentSummaryData } from "../../src/page/documents/shared.etsx";
 import { ctxFor, renderPath, WS } from "../support";
 
 const items = Effect.runSync(
