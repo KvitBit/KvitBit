@@ -1471,6 +1471,7 @@ const viewImpl = (model: Model, ctx: PageContext, _h: Html.H<Message>) => {
                               onInput={({ value }) =>
                                 Message.ChangedField({ field: pattern, value })
                               }
+                              aria-invalid={patternInvalid ? "true" : undefined}
                               aria-describedby={patternInvalid ? rowPreviewId : undefined}
                             />
                           </div>
@@ -1493,6 +1494,7 @@ const viewImpl = (model: Model, ctx: PageContext, _h: Html.H<Message>) => {
                               {...{ inputmode: "numeric", min: "1", step: "1" }}
                               value={startValue}
                               onInput={({ value }) => Message.ChangedField({ field: start, value })}
+                              aria-invalid={startInvalid ? "true" : undefined}
                               aria-describedby={startInvalid ? rowPreviewId : undefined}
                             />
                           </div>
