@@ -9,8 +9,9 @@ FROM oven/bun:${BUN_VERSION}-debian AS builder
 
 WORKDIR /app
 
-# Copy only manifests and lockfile first so source edits reuse the install layer.
+# Copy dependency inputs first so source edits reuse the install layer.
 COPY package.json bun.lock ./
+COPY patches ./patches
 COPY packages/adapters/package.json ./packages/adapters/package.json
 COPY packages/api-contract/package.json ./packages/api-contract/package.json
 COPY packages/brand/package.json ./packages/brand/package.json
@@ -48,6 +49,7 @@ FROM oven/bun:${BUN_VERSION}-debian AS prod-deps
 WORKDIR /app
 
 COPY package.json bun.lock ./
+COPY patches ./patches
 COPY packages/adapters/package.json ./packages/adapters/package.json
 COPY packages/api-contract/package.json ./packages/api-contract/package.json
 COPY packages/brand/package.json ./packages/brand/package.json
