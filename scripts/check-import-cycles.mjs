@@ -40,16 +40,19 @@ function collectSources(path, files) {
   }
 }
 
-function sourceFile(path) {
-  if (isIgnored(path)) return;
+function isFile(path) {
   try {
-    if (statSync(path, { throwIfNoEntry: false })?.isFile() !== true) return;
-    const source = realpathSync(path);
-    if (!isIgnored(source)) return source;
+    return statSync(path, { throwIfNoEntry: false })?.isFile() === true;
   } catch (error) {
-    if (error.code === "ENOTDIR") return;
+    if (error.code === "ENOTDIR") return false;
     throw error;
   }
+}
+
+function sourceFile(path) {
+  if (isIgnored(path) || !isFile(path)) return;
+  const source = realpathSync(path);
+  if (!isIgnored(source)) return source;
 }
 
 function resolveImport(file, specifier) {
@@ -61,6 +64,8 @@ function resolveImport(file, specifier) {
   if (!directorySpecifier.test(specifier)) {
     if (extensions.includes(extension)) fileCandidates = [target];
     else if (mapped !== undefined) {
+      // Bun and Vite use the explicit JavaScript file before any TypeScript fallback.
+      if (isFile(target)) return;
       const stem = target.slice(0, -extension.length);
       fileCandidates = mapped.map((suffix) => stem + suffix);
     } else {

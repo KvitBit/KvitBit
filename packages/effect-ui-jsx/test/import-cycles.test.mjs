@@ -95,6 +95,22 @@ test("checks runtime import cycles involving .etsx and TypeScript", async () => 
       1,
       "Import cycle: a.etsx -> b.tsx -> a.etsx",
     );
+    for (const [explicit, fallback] of [
+      [".js", ".ts"],
+      [".jsx", ".tsx"],
+      [".mjs", ".mts"],
+      [".cjs", ".cts"],
+    ]) {
+      await verify(
+        `an explicit ${explicit} file takes precedence over its ${fallback} sibling`,
+        {
+          "a.etsx": `import "./b${explicit}";`,
+          [`b${explicit}`]: "export const valid = 1;",
+          [`b${fallback}`]: 'import "./a.etsx";',
+        },
+        0,
+      );
+    }
     await verify(
       "TypeScript import assignments",
       {
