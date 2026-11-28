@@ -20,6 +20,7 @@ const fixture =
 const withSite = async (
   env: string,
   run: (request: (path: string, init?: RequestInit) => Promise<Response>) => Promise<void>,
+  appOrigin = origin,
 ) => {
   const files = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem>) =>
     Effect.runPromise(effect.pipe(Effect.provide(BunFileSystem.layer)));
@@ -31,7 +32,7 @@ const withSite = async (
     Layer.merge(SiteDiscoveryRoutesLive, StaticRoutesLive).pipe(
       Layer.provide(
         HttpConfigTest({
-          appOrigin: origin,
+          appOrigin,
           pwaDir: Option.some(directory),
           webDir: Option.some(directory),
         }),
@@ -47,7 +48,7 @@ const withSite = async (
     { disableLogger: true },
   );
   try {
-    await run((path, init) => app.handler(new Request(origin + path, init)));
+    await run((path, init) => app.handler(new Request(appOrigin + path, init)));
   } finally {
     await app.dispose();
     await files(
@@ -99,7 +100,7 @@ test("discovery routes take precedence over static mounts for GET and HEAD", () 
     expect(await (await request("/.well-known/mcp/server-card.json")).json()).toEqual(card);
     expect(card).toMatchObject({
       $schema: "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
-      name: "public.example/kvitbit",
+      name: "cz.kvitbit/kvitbit",
       remotes: [{ type: "streamable-http", url: `${origin}/mcp` }],
     });
     const guide = await (await request("/docs/mcp.md")).text();
@@ -231,3 +232,21 @@ test("both server card URLs support cross-origin conditional requests", () =>
       }),
     );
   }));
+
+test("server card identity stays bounded when deployed on a long hostname", () => {
+  const label = Str.repeat(63)("a");
+  const appOrigin = `https://${label}.${label}.${label}.example`;
+  return withSite(
+    "production",
+    async (request) => {
+      const response = await request("/mcp/server-card");
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        name: "cz.kvitbit/kvitbit",
+        websiteUrl: `${appOrigin}/`,
+        remotes: [{ url: `${appOrigin}/mcp` }],
+      });
+    },
+    appOrigin,
+  );
+});

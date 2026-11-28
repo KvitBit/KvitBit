@@ -4,7 +4,6 @@ import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Schema from "effect/Schema";
-import * as Str from "effect/String";
 import { loadKvitbitEnv } from "../../config-contract";
 import { HttpConfig } from "../config";
 import { llmsText, pageMarkdown, publicPages, siteDescription } from "./pages";
@@ -29,7 +28,6 @@ class SkillDigestFailed extends Schema.TaggedError<
 const skillName = "kvitbit-invoicing";
 const skillPath = `/.well-known/agent-skills/${skillName}/SKILL.md`;
 const skillDescription = "Work with invoices, contacts, and expenses in a Kvitbit workspace.";
-const invalidCardNamespace = /[^a-zA-Z0-9.-]/g;
 const cardType = "application/mcp-server-card+json";
 const legacyCardPath = "/.well-known/mcp/server-card.json";
 const cardCors = {
@@ -99,7 +97,7 @@ const aiCatalog = (origin: string) => ({
 
 const serverCard = (origin: string, version: string) => ({
   $schema: "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
-  name: `${Str.replace(invalidCardNamespace, "-")(new URL(origin).hostname)}/${MCP_SERVER_NAME}`,
+  name: `cz.kvitbit/${MCP_SERVER_NAME}`,
   title: "Kvitbit",
   description: siteDescription,
   version,
