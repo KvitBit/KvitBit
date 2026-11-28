@@ -256,7 +256,7 @@ const authorizeConsent = Effect.fn("authorizeWorkspaceConsent")(function* () {
   }
 });
 
-const configureWorkspaceProvider = Effect.fn("configureWorkspaceProvider")(function* (
+const configureWorkspaceProvider = Effect.fnUntraced(function* (
   options: WorkspaceAuthOptions,
   consentPage: string,
   runAuthEffect: AuthEffectRunner,

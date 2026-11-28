@@ -95,10 +95,7 @@ const cnbFixing = Effect.gen(function* () {
     );
 });
 
-const reconcileExports = Effect.fn("reconcileExports")(function* (
-  sql: SqlClient.SqlClient,
-  cutoffIso: string,
-) {
+const reconcileExports = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, cutoffIso: string) {
   // 3. Stale running exports
   const staleExports = yield* sql<{
     readonly id: ExportId;
@@ -150,7 +147,7 @@ const reconcileExports = Effect.fn("reconcileExports")(function* (
   }
 });
 
-const recoverInvitation = Effect.fn("recoverInvitation")(function* (payload: {
+const recoverInvitation = Effect.fnUntraced(function* (payload: {
   readonly workspaceId: WorkspaceId;
   readonly invitationId: InvitationId;
   readonly epoch: number;
@@ -165,7 +162,7 @@ const recoverInvitation = Effect.fn("recoverInvitation")(function* (payload: {
   }
 });
 
-const reconcileInvitations = Effect.fn("reconcileInvitations")(function* (
+const reconcileInvitations = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,
   cutoffIso: string,
   nowMs: number,
@@ -219,7 +216,7 @@ const reconcileInvitations = Effect.fn("reconcileInvitations")(function* (
   }
 });
 
-const reconcileOutbox = Effect.fn("reconcileOutbox")(function* (staleThresholdMs: number) {
+const reconcileOutbox = Effect.fnUntraced(function* (staleThresholdMs: number) {
   const sql = yield* SqlClient.SqlClient;
   const nowMs = yield* Clock.currentTimeMillis;
   const cutoffIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs - staleThresholdMs));
@@ -250,7 +247,7 @@ const reconcileOutbox = Effect.fn("reconcileOutbox")(function* (staleThresholdMs
   yield* reconcileInvitations(sql, cutoffIso, nowMs);
 });
 
-const runHousekeeping = Effect.fn("runHousekeeping")(function* (requestLogRetentionMs: number) {
+const runHousekeeping = Effect.fnUntraced(function* (requestLogRetentionMs: number) {
   const sql = yield* SqlClient.SqlClient;
   const nowMs = yield* Clock.currentTimeMillis;
   const nowIso = DateTime.formatIso(DateTime.makeUnsafe(nowMs));
