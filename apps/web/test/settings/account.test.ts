@@ -8,7 +8,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { type PageCommand, RunApi } from "../../src/app/commands";
-import * as Account from "../../src/page/settings/account";
+import * as Account from "../../src/page/settings/account.etsx";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, renderPath, signedIn } from "../support";
 
 const disabledRemoveButtonPattern = /<button[^>]*disabled[^>]*>Remove<\/button>/;

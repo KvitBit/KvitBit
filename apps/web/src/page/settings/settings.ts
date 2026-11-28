@@ -63,7 +63,7 @@ import { BankAccount, WorkspaceDetail } from "./models";
 import { canEditSettings, Message, type Model, type Route, scopePickerFromModel } from "./state";
 
 export { Message, Model, Route, SETTINGS_SECTIONS, scopePickerFromModel } from "./state";
-export { viewSettingsPage as view } from "./views";
+export { viewSettingsPage as view } from "./views.etsx";
 
 const parseWorkspaceDetail = Schema.decodeUnknownOption(WorkspaceDetail);
 const parseBankAccount = Schema.decodeUnknownOption(BankAccount);
