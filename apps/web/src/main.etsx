@@ -22,7 +22,7 @@ import { browserDates } from "./app/utc-date";
 import { feedbackSubscription } from "./runtime/feedback-subscription";
 import { matchesShortcut } from "./ui/sdk";
 
-import type { RunTool } from "./webmcp/context";
+import type { BrowserTools } from "./webmcp/context";
 import { webMcpSubscriptions } from "./webmcp/subscription";
 
 const macIphoneIpadPattern = /Mac|iPhone|iPad|iPod/i;
@@ -309,7 +309,7 @@ const changedDate = Subscription.make(
 
 // Effect UI defines the callable component and its additional runtime properties.
 
-export const makeApp = (runTool?: RunTool) =>
+export const makeApp = (browserTools?: BrowserTools) =>
   Html.component({
     name: "Kvitbit",
     props: Flags,
@@ -336,7 +336,7 @@ export const makeApp = (runTool?: RunTool) =>
       shortcut,
       changedDate,
       ...feedbackSubscription(model),
-      ...webMcpSubscriptions({ run: runTool, page: contextOf(model) }),
+      ...webMcpSubscriptions({ browser: browserTools, page: contextOf(model) }),
     ],
     view: (_h, model) => <Shell model={model} ctx={contextOf(model)} />,
     head: ({ model }) => [Head.title("Kvitbit"), HtmlHead.lang(model.prefs.locale)],

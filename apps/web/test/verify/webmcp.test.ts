@@ -11,7 +11,7 @@ import { demoId } from "../../src/demo/shell";
 import { detectModelContext, type ModelContextTool, type RunTool } from "../../src/webmcp/context";
 import { webMcpSubscriptions } from "../../src/webmcp/subscription";
 import { mountTools } from "../../src/webmcp/tools";
-import { anonymous, ctxFor, DEMO_WORKSPACE, DEMO_WORKSPACES } from "../support";
+import { anonymous, ctxFor, DEMO_WORKSPACE, DEMO_WORKSPACES, signedIn } from "../support";
 
 const registry = () => {
   const active = new Map<string, ModelContextTool>();
@@ -29,6 +29,7 @@ const publicPage = {
   locale: "cs",
   workspaceId: null,
   workspaceSlug: null,
+  canDraft: false,
 };
 const run: RunTool = (effect, options) =>
   effect.pipe(
@@ -58,7 +59,12 @@ test("detects document.modelContext and starts its subscription only on a suppor
   expect(detectModelContext(undefined)).toBeUndefined();
   expect(detectModelContext({})).toBeUndefined();
   expect(detectModelContext({ modelContext: {} })).toBeUndefined();
-  expect(webMcpSubscriptions({ run, page })).toEqual([]);
+  expect(
+    webMcpSubscriptions({
+      browser: { run, navigation: { sequence: () => 0, open: () => undefined } },
+      page,
+    }),
+  ).toEqual([]);
   const context = registry();
   const restore = Object.getOwnPropertyDescriptor(globalThis, "document");
   Object.defineProperty(globalThis, "document", {
@@ -66,7 +72,10 @@ test("detects document.modelContext and starts its subscription only on a suppor
     value: { modelContext: context },
   });
   try {
-    const [subscription] = webMcpSubscriptions({ run, page });
+    const [subscription] = webMcpSubscriptions({
+      browser: { run, navigation: { sequence: () => 0, open: () => undefined } },
+      page,
+    });
     if (subscription === undefined) throw new Error("Missing WebMCP subscription");
     expect(context.active.size).toBe(0);
     const fiber = subscription.stream.pipe(Stream.runDrain, Effect.runFork);
@@ -82,10 +91,32 @@ test("detects document.modelContext and starts its subscription only on a suppor
   }
 });
 
+test("changes the tool registration key when the active workspace loses draft eligibility", () => {
+  const restore = Object.getOwnPropertyDescriptor(globalThis, "document");
+  Object.defineProperty(globalThis, "document", {
+    configurable: true,
+    value: { modelContext: registry() },
+  });
+  const browser = { run, navigation: { sequence: () => 0, open: () => undefined } };
+  const route = { _tag: "Dashboard", ws: DEMO_WORKSPACE.slug } as const;
+  const key = (workspace: typeof DEMO_WORKSPACE) => {
+    const session = { ...signedIn, workspaces: [workspace] } as const;
+    return webMcpSubscriptions({ browser, page: ctxFor({ route, session }) })[0]?.key;
+  };
+  try {
+    expect(key(DEMO_WORKSPACE)).toBeDefined();
+    expect(key({ ...DEMO_WORKSPACE, role: "accountant" })).not.toBe(key(DEMO_WORKSPACE));
+    expect(key({ ...DEMO_WORKSPACE, closed: true })).not.toBe(key(DEMO_WORKSPACE));
+  } finally {
+    if (restore === undefined) Reflect.deleteProperty(globalThis, "document");
+    else Object.defineProperty(globalThis, "document", restore);
+  }
+});
+
 test("serializes overlapping mounts and revokes callbacks across locale and workspace changes", async () => {
   const context = registry();
-  const navigate = () => undefined;
-  const first = Effect.runFork(mountTools({ context, run, page: publicPage, navigate }));
+  const navigation = { sequence: () => 0, open: () => undefined };
+  const first = Effect.runFork(mountTools({ context, run, page: publicPage, navigation }));
   await ready(context.active, 4);
   const previous = context.active.get("kvitbit_get_page_context");
   const second = Effect.runFork(
@@ -97,13 +128,15 @@ test("serializes overlapping mounts and revokes callbacks across locale and work
         locale: "en",
         workspaceId: DEMO_WORKSPACE.id,
         workspaceSlug: DEMO_WORKSPACE.slug,
+        canDraft: false,
       },
-      navigate,
+      navigation,
     }),
   );
   try {
     await first.pipe(Fiber.interrupt, Effect.runPromise);
-    await ready(context.active, 13);
+    await ready(context.active, 12);
+    expect(context.active.has("kvitbit_create_invoice_draft")).toBe(false);
     expect(await context.active.get("kvitbit_get_page_context")?.execute({})).toEqual({
       route: "Landing",
       locale: "en",
@@ -125,8 +158,11 @@ test("returns direct JSON from public tools and restricts navigation to public p
       context,
       run,
       page: publicPage,
-      navigate: (path) => {
-        navigations.push(path);
+      navigation: {
+        sequence: () => 0,
+        open: (path) => {
+          navigations.push(path);
+        },
       },
     }),
   );
@@ -202,9 +238,12 @@ test("calls the typed workspace API and only saves an invoice draft before openi
     mountTools({
       context,
       run: runner,
-      page: { route: "DocumentCreate", locale: "cs", workspaceId, workspaceSlug },
-      navigate: (path) => {
-        navigations.push(path);
+      page: { route: "DocumentCreate", locale: "cs", workspaceId, workspaceSlug, canDraft: true },
+      navigation: {
+        sequence: () => 0,
+        open: (path) => {
+          navigations.push(path);
+        },
       },
     }),
   );

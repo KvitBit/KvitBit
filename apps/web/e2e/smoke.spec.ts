@@ -987,11 +987,23 @@ if (!("Bun" in globalThis)) {
         for (const name of active) names += `${name} `;
         document.documentElement.setAttribute("data-webmcp-tools", names);
       };
-      const registerTool = async (tool: { name: string }, { signal }: { signal: AbortSignal }) => {
+      const registerTool = async (
+        tool: {
+          name: string;
+          execute: (input: {
+            contact: string;
+            lines: ReadonlyArray<{ description: string; unitPrice: string }>;
+          }) => Promise<object>;
+        },
+        { signal }: { signal: AbortSignal },
+      ) => {
         await Promise.resolve();
         if (signal.aborted) return;
         if (active.has(tool.name)) throw new DOMException(tool.name, "InvalidStateError");
         active.add(tool.name);
+        if (tool.name === "kvitbit_create_invoice_draft") {
+          Reflect.set(globalThis, "testExecuteDraft", tool.execute);
+        }
         update();
         signal.addEventListener(
           "abort",
@@ -1015,6 +1027,21 @@ if (!("Bun" in globalThis)) {
 
     await page.goto(`/w/${DEMO_WS}`);
     await expect(root).toHaveAttribute("data-webmcp-tools", mcpDraftToolPattern);
+    await page.evaluate(() => Reflect.set(globalThis, "testSameDocument", true));
+    const draft = await page.evaluate(() =>
+      Reflect.get(
+        globalThis,
+        "testExecuteDraft",
+      )({
+        contact: "0193a000-0000-7000-8000-0000000000c9",
+        lines: [{ description: "Design", unitPrice: "42" }],
+      }),
+    );
+    expect(draft).toMatchObject({ kind: "invoice", status: "draft" });
+    await expect(page).toHaveURL(`/w/${DEMO_WS}/documents/${draft.id}/edit`);
+    expect(await page.evaluate(() => Reflect.get(globalThis, "testSameDocument"))).toBe(true);
+    await page.goBack();
+    await expect(page).toHaveURL(`/w/${DEMO_WS}`);
     await page.goBack();
     await expect(page).toHaveURL(mcpDocsPathPattern);
     await expect(root).toHaveAttribute("data-webmcp-tools", mcpPageContextPattern);

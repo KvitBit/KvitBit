@@ -31,7 +31,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { Client } from "../app/api";
 import { href } from "../app/routing";
-import type { ModelContext, RunTool } from "./context";
+import type { ModelContext, RunTool, ToolNavigation } from "./context";
 import { registerTool } from "./register";
 
 const PublicPath = Schema.Literals([
@@ -51,13 +51,15 @@ interface ToolPage {
   readonly locale: string;
   readonly workspaceId: WorkspaceId | null;
   readonly workspaceSlug: WorkspaceSlug | null;
+  readonly canDraft: boolean;
 }
 
 const workspaceTools = (
   tool: ReturnType<typeof registrar>,
   workspaceId: WorkspaceId,
   ws: WorkspaceSlug,
-  navigate: (path: string) => void,
+  canDraft: boolean,
+  navigation: ToolNavigation,
 ) => {
   const params = { workspaceId };
   const read = <Input, Value, Failure>(
@@ -132,27 +134,36 @@ const workspaceTools = (
       (client, { report, ...query }) =>
         client.reports.run({ params: { ...params, report: reportKindFromMcp(report) }, query }),
     ),
-    tool({
-      name: "kvitbit_create_invoice_draft",
-      description: "Save an unissued invoice draft and open its editor for review.",
-      input: DraftInput,
-      annotations: { readOnlyHint: false, consequentialHint: true, untrustedContentHint: true },
-      execute: (args) => createInvoiceDraft({ args, workspaceId, ws, navigate }),
-    }),
+    ...(canDraft ? [invoiceDraftTool(tool, workspaceId, ws, navigation)] : []),
   ];
 };
+
+const invoiceDraftTool = (
+  tool: ReturnType<typeof registrar>,
+  workspaceId: WorkspaceId,
+  ws: WorkspaceSlug,
+  navigation: ToolNavigation,
+) =>
+  tool({
+    name: "kvitbit_create_invoice_draft",
+    description: "Save an unissued invoice draft and open its editor for review.",
+    input: DraftInput,
+    annotations: { readOnlyHint: false, consequentialHint: true, untrustedContentHint: true },
+    execute: (args) => createInvoiceDraft({ args, workspaceId, ws, navigation }),
+  });
 
 const createInvoiceDraft = Effect.fn("WebMcp.createInvoiceDraft")(function* ({
   args: { idempotencyKey, ...input },
   workspaceId,
   ws,
-  navigate,
+  navigation,
 }: {
   readonly args: typeof DraftInput.Type;
   readonly workspaceId: WorkspaceId;
   readonly ws: WorkspaceSlug;
-  readonly navigate: (path: string) => void;
+  readonly navigation: ToolNavigation;
 }) {
+  const expectedSequence = yield* Effect.sync(navigation.sequence);
   const client = yield* Api.KvitbitApi;
   const draft = yield* client.documents.createDraft({
     params: { workspaceId },
@@ -160,7 +171,9 @@ const createInvoiceDraft = Effect.fn("WebMcp.createInvoiceDraft")(function* ({
     payload: { ...input, kind: "invoice" },
   });
   const result = yield* Schema.encodeEffect(Schema.toCodecJson(DocumentView))(draft);
-  yield* Effect.sync(() => navigate(href({ _tag: "DocumentEdit", ws, id: draft.id })));
+  yield* Effect.sync(() =>
+    navigation.open(href({ _tag: "DocumentEdit", ws, id: draft.id }), expectedSequence),
+  );
   return result;
 });
 
@@ -168,12 +181,12 @@ export const mountTools = ({
   context,
   run,
   page,
-  navigate,
+  navigation,
 }: {
   readonly context: ModelContext;
   readonly run: RunTool;
   readonly page: ToolPage;
-  readonly navigate: (path: string) => void;
+  readonly navigation: ToolNavigation;
 }) => {
   const tool = registrar(context, run);
   return Effect.all(
@@ -208,7 +221,7 @@ export const mountTools = ({
         annotations: { readOnlyHint: false, consequentialHint: false },
         execute: ({ path }) =>
           Effect.sync(() => {
-            navigate(path);
+            navigation.open(path, navigation.sequence());
             return { path };
           }),
       }),
@@ -225,7 +238,7 @@ export const mountTools = ({
       }),
       ...(page.workspaceId === null || page.workspaceSlug === null
         ? []
-        : workspaceTools(tool, page.workspaceId, page.workspaceSlug, navigate)),
+        : workspaceTools(tool, page.workspaceId, page.workspaceSlug, page.canDraft, navigation)),
     ],
     { concurrency: "unbounded", discard: true },
   );

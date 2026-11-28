@@ -31,7 +31,25 @@ const state = readBootstrap(document.querySelector("#kb-state")?.textContent);
 const host = Layer.unwrap(
   Effect.gen(function* () {
     const services = yield* Effect.context<Api.KvitbitApi>();
-    const App = makeApp(Effect.runPromiseWith(services));
+    const router = yield* Router.Router;
+    const fork = Effect.runForkWith(services);
+    const App = makeApp({
+      run: Effect.runPromiseWith(services),
+      navigation: {
+        sequence: () => router.location().seq,
+        open: (path, expectedSequence) => {
+          // Let the tool return its result before a route change ends its registration.
+          Effect.sleep(1).pipe(
+            Effect.andThen(
+              router
+                .navigate(path)
+                .pipe(Effect.when(Effect.sync(() => router.location().seq === expectedSequence))),
+            ),
+            fork,
+          );
+        },
+      },
+    });
     const container = document.querySelector<HTMLDivElement>("#root");
     if (container === null) return yield* Effect.die("Missing #root for the application");
     if (Option.isSome(state)) {
@@ -45,7 +63,6 @@ const host = Layer.unwrap(
       );
     }
     yield* registerUiSdk;
-    const router = yield* Router.Router;
     const prefs = yield* loadBrowserPrefs;
     const now = yield* Clock.currentTimeMillis;
     document.documentElement.lang = prefs.locale;

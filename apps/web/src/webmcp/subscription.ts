@@ -2,31 +2,31 @@ import { Subscription } from "@effect/ui";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import type { PageContext } from "../app/page";
-import { detectModelContext, type RunTool } from "./context";
+import { type BrowserTools, detectModelContext } from "./context";
 
 export const webMcpSubscriptions = ({
-  run,
+  browser,
   page,
 }: {
-  run: RunTool | undefined;
+  browser: BrowserTools | undefined;
   page: PageContext;
 }) => {
   const context = detectModelContext(globalThis.document);
-  if (run === undefined || context === undefined) return [];
+  if (browser === undefined || context === undefined) return [];
   const workspace = page.session._tag === "SignedIn" ? page.workspace : null;
   return [
     Subscription.make(
       "webmcp",
       [
-        page.path,
         page.route._tag,
         page.locale,
         page.session._tag,
         page.session._tag === "SignedIn" ? page.session.user.id : null,
         workspace?.id ?? null,
         workspace?.slug ?? null,
+        workspace !== null && !workspace.closed && workspace.role !== "accountant",
       ] as const,
-      ([, route, locale, , , workspaceId, workspaceSlug]) =>
+      ([route, locale, , , workspaceId, workspaceSlug, canDraft]) =>
         Stream.fromEffect(
           Effect.tryPromise({
             try: () => import("./tools"),
@@ -35,9 +35,9 @@ export const webMcpSubscriptions = ({
             Effect.flatMap(({ mountTools }) =>
               mountTools({
                 context,
-                run,
-                page: { route, locale, workspaceId, workspaceSlug },
-                navigate: (path) => globalThis.location.assign(path),
+                run: browser.run,
+                page: { route, locale, workspaceId, workspaceSlug, canDraft },
+                navigation: browser.navigation,
               }),
             ),
           ),

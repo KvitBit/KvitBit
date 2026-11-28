@@ -44,6 +44,16 @@ export type RunTool = <Value, Failure>(
   options: { readonly signal: AbortSignal },
 ) => Promise<Value>;
 
+export interface ToolNavigation {
+  readonly sequence: () => number;
+  readonly open: (path: string, expectedSequence: number) => void;
+}
+
+export interface BrowserTools {
+  readonly run: RunTool;
+  readonly navigation: ToolNavigation;
+}
+
 declare global {
   interface Document extends WebMcpDocument {}
 }
