@@ -446,6 +446,70 @@ const reportBarChart = (
 
 // --- Per-report renderers ------------------------------------------------------------------------
 
+const viewAmountReportTable = (
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  ctx: PageContext,
+  data: RevenueReportRecord | ExpensesReportRecord,
+): Markup<Message> =>
+  data.rows.length === 0
+    ? emptyState(h, { title: tr.t("reports.suite.empty") })
+    : table(h, {
+        caption: enumLabel(tr, "reportKind", data.report),
+        rows: data.rows,
+        rowKey: (r) => r.key,
+        columns: [
+          {
+            header: tLocal(ctx.locale, "groupCol"),
+            cell: (r) =>
+              r.label ??
+              (data.groupBy === "month"
+                ? Format.formatMonth(ctx.locale, r.key)
+                : r.key === ""
+                  ? "—"
+                  : r.key),
+          },
+          {
+            header: tLocal(ctx.locale, "count"),
+            align: "end",
+            numeric: true,
+            cell: (r) => String(r.count),
+          },
+          ...(data.groupBy === "currency"
+            ? [
+                {
+                  header: tLocal(ctx.locale, "original"),
+                  align: "end" as const,
+                  numeric: true,
+                  cell: (r: RevenueReportRecord["rows"][number]) =>
+                    r.original === null
+                      ? "—"
+                      : moneyText(ctx.locale, r.original.amount, r.original.currency),
+                },
+              ]
+            : []),
+          {
+            header: tLocal(ctx.locale, "net"),
+            align: "end",
+            numeric: true,
+            cell: (r) => moneyText(ctx.locale, r.net.amount, r.net.currency),
+          },
+          {
+            header: tLocal(ctx.locale, "vat"),
+            align: "end",
+            numeric: true,
+            cell: (r) => moneyText(ctx.locale, r.vat.amount, r.vat.currency),
+          },
+          {
+            header: tLocal(ctx.locale, "gross"),
+            align: "end",
+            numeric: true,
+            cell: (r) =>
+              h.strong.children([moneyText(ctx.locale, r.gross.amount, r.gross.currency)]),
+          },
+        ],
+      });
+
 const renderAmountReport = (
   h: Html.H<Message>,
   ctx: PageContext,
@@ -484,64 +548,7 @@ const renderAmountReport = (
           })),
         );
 
-  const tableEl =
-    data.rows.length === 0
-      ? emptyState(h, { title: tr.t("reports.suite.empty") })
-      : table(h, {
-          caption: enumLabel(tr, "reportKind", data.report),
-          rows: data.rows,
-          rowKey: (r) => r.key,
-          columns: [
-            {
-              header: tLocal(ctx.locale, "groupCol"),
-              cell: (r) =>
-                r.label ??
-                (data.groupBy === "month"
-                  ? Format.formatMonth(ctx.locale, r.key)
-                  : r.key === ""
-                    ? "—"
-                    : r.key),
-            },
-            {
-              header: tLocal(ctx.locale, "count"),
-              align: "end",
-              numeric: true,
-              cell: (r) => String(r.count),
-            },
-            ...(data.groupBy === "currency"
-              ? [
-                  {
-                    header: tLocal(ctx.locale, "original"),
-                    align: "end" as const,
-                    numeric: true,
-                    cell: (r: RevenueReportRecord["rows"][number]) =>
-                      r.original === null
-                        ? "—"
-                        : moneyText(ctx.locale, r.original.amount, r.original.currency),
-                  },
-                ]
-              : []),
-            {
-              header: tLocal(ctx.locale, "net"),
-              align: "end",
-              numeric: true,
-              cell: (r) => moneyText(ctx.locale, r.net.amount, r.net.currency),
-            },
-            {
-              header: tLocal(ctx.locale, "vat"),
-              align: "end",
-              numeric: true,
-              cell: (r) => moneyText(ctx.locale, r.vat.amount, r.vat.currency),
-            },
-            {
-              header: tLocal(ctx.locale, "gross"),
-              align: "end",
-              numeric: true,
-              cell: (r) =>
-                h.strong.children([moneyText(ctx.locale, r.gross.amount, r.gross.currency)]),
-            },
-          ],
-        });
+  const tableEl = viewAmountReportTable(h, tr, ctx, data);
 
   return h.div.class(ui.stack).children([
     ...(isExpenses && data.incomplete > 0
@@ -733,21 +740,15 @@ const renderReceivablesReport = (
   ]);
 };
 
-const renderVatSummaryReport = (
+const viewVatThreshold = (
   h: Html.H<Message>,
   ctx: PageContext,
-  data: VatSummaryReportRecord,
-): Markup<Message> => {
-  const tr = translator(ctx.locale);
-  const isNonVatPayer = ctx.workspace?.taxRegime === "non_vat_payer";
-  const outputBaseSum = Arr.reduce(
-    data.output,
-    0,
-    (acc, line) => acc + (parseUserDecimal(line.base.amount) ?? 0),
-  );
-  const ratio = Math.min(100, Math.round((outputBaseSum / TURNOVER_THRESHOLD_CZK) * 100));
-
-  const thresholdCard = isNonVatPayer
+  tr: ReturnType<typeof translator>,
+  isNonVatPayer: boolean,
+  ratio: number,
+  outputBaseSum: number,
+): Markup<Message> =>
+  isNonVatPayer
     ? card(h, [
         h.div.class("flex flex-col gap-2").children([
           h.div
@@ -780,6 +781,22 @@ const renderVatSummaryReport = (
         ]),
       ])
     : h.text("");
+
+const renderVatSummaryReport = (
+  h: Html.H<Message>,
+  ctx: PageContext,
+  data: VatSummaryReportRecord,
+): Markup<Message> => {
+  const tr = translator(ctx.locale);
+  const isNonVatPayer = ctx.workspace?.taxRegime === "non_vat_payer";
+  const outputBaseSum = Arr.reduce(
+    data.output,
+    0,
+    (acc, line) => acc + (parseUserDecimal(line.base.amount) ?? 0),
+  );
+  const ratio = Math.min(100, Math.round((outputBaseSum / TURNOVER_THRESHOLD_CZK) * 100));
+
+  const thresholdCard = viewVatThreshold(h, ctx, tr, isNonVatPayer, ratio, outputBaseSum);
 
   const renderLines = (
     sectionTitle: string,
@@ -915,28 +932,15 @@ const renderProfitReport = (
   ]);
 };
 
-export const view: {
-  (ctx: PageContext, h: Html.H<Message>): (model: Model) => Markup<Message>;
-  (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message>;
-} = Fn.dual(3, (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
-  const tr = translator(ctx.locale);
-  const route = model.route;
-  const loaded = Remote.dataOf(model.data);
-
-  const tabItems = Arr.map(REPORT_TABS, (kind) => ({
-    id: kind,
-    label: enumLabel(tr, "reportKind", kind),
-    href: href({ _tag: "Reports", ws: route.ws, report: kind, period: route.period }),
-  }));
-
-  const groupItems =
-    route.report === "revenue"
-      ? (["month", "contact", "currency"] as const)
-      : route.report === "expenses"
-        ? (["month", "contact", "currency", "category"] as const)
-        : [];
-
-  const controls = h.div
+const viewReportControls = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  route: Route,
+  groupItems: ReadonlyArray<GroupByLiteral>,
+): Markup<Message> =>
+  h.div
     .attr("data-slot", "report-controls")
     .class("flex flex-wrap items-center justify-between gap-3")
     .children([
@@ -974,58 +978,72 @@ export const view: {
       }),
     ]);
 
-  const body = (() => {
-    if (model.data._tag === "Loading" || model.data._tag === "Idle") {
-      return h.div
-        .class(ui.stack)
-        .children([
-          h.div
-            .class("grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3")
-            .children([
-              card(h, [skeleton(h, "40%", "0.8rem"), skeleton(h, "70%", "1.6rem")]),
-              card(h, [skeleton(h, "40%", "0.8rem"), skeleton(h, "70%", "1.6rem")]),
-              card(h, [skeleton(h, "40%", "0.8rem"), skeleton(h, "70%", "1.6rem")]),
-            ]),
-          skeletonTable(
-            h,
-            [
-              tLocal(ctx.locale, "groupCol"),
-              tLocal(ctx.locale, "net"),
-              tLocal(ctx.locale, "vat"),
-              tLocal(ctx.locale, "gross"),
-            ],
-            5,
-          ),
-        ]);
-    }
-    if (model.data._tag === "Failed") {
-      return banner(h, {
-        text: textOf(tr, model.data.failure.text),
-        tone: "error",
-        action: button(h, {
-          label: tr.t("common.action.retry"),
-          small: true,
-          onClick: Message.ClickedRetry(),
-        }),
-      });
-    }
-    if (loaded === undefined) return h.text("");
-    switch (loaded.report) {
-      case "revenue":
-      case "expenses":
-        return renderAmountReport(h, ctx, loaded);
-      case "cashflow":
-        return renderCashflowReport(h, ctx, loaded);
-      case "receivables":
-        return renderReceivablesReport(h, ctx, loaded, route.ws);
-      case "vat_summary":
-        return renderVatSummaryReport(h, ctx, loaded);
-      case "profit":
-        return renderProfitReport(h, ctx, loaded);
-    }
-  })();
+const viewReportBody = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  route: Route,
+  loaded: ReportDataRecord | undefined,
+): Markup<Message> => {
+  if (model.data._tag === "Loading" || model.data._tag === "Idle") {
+    return h.div
+      .class(ui.stack)
+      .children([
+        h.div
+          .class("grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3")
+          .children([
+            card(h, [skeleton(h, "40%", "0.8rem"), skeleton(h, "70%", "1.6rem")]),
+            card(h, [skeleton(h, "40%", "0.8rem"), skeleton(h, "70%", "1.6rem")]),
+            card(h, [skeleton(h, "40%", "0.8rem"), skeleton(h, "70%", "1.6rem")]),
+          ]),
+        skeletonTable(
+          h,
+          [
+            tLocal(ctx.locale, "groupCol"),
+            tLocal(ctx.locale, "net"),
+            tLocal(ctx.locale, "vat"),
+            tLocal(ctx.locale, "gross"),
+          ],
+          5,
+        ),
+      ]);
+  }
+  if (model.data._tag === "Failed") {
+    return banner(h, {
+      text: textOf(tr, model.data.failure.text),
+      tone: "error",
+      action: button(h, {
+        label: tr.t("common.action.retry"),
+        small: true,
+        onClick: Message.ClickedRetry(),
+      }),
+    });
+  }
+  if (loaded === undefined) return h.text("");
+  switch (loaded.report) {
+    case "revenue":
+    case "expenses":
+      return renderAmountReport(h, ctx, loaded);
+    case "cashflow":
+      return renderCashflowReport(h, ctx, loaded);
+    case "receivables":
+      return renderReceivablesReport(h, ctx, loaded, route.ws);
+    case "vat_summary":
+      return renderVatSummaryReport(h, ctx, loaded);
+    case "profit":
+      return renderProfitReport(h, ctx, loaded);
+  }
+};
 
-  const exportModal = !model.exportOpen
+const viewExportDialog = (
+  model: Model,
+  ctx: PageContext,
+  h: Html.H<Message>,
+  tr: ReturnType<typeof translator>,
+  route: Route,
+): Markup<Message> =>
+  !model.exportOpen
     ? h.text("")
     : dialog(h, {
         id: "reports-export-dialog",
@@ -1071,6 +1089,33 @@ export const view: {
           }),
         ],
       });
+
+export const view: {
+  (ctx: PageContext, h: Html.H<Message>): (model: Model) => Markup<Message>;
+  (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message>;
+} = Fn.dual(3, (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
+  const tr = translator(ctx.locale);
+  const route = model.route;
+  const loaded = Remote.dataOf(model.data);
+
+  const tabItems = Arr.map(REPORT_TABS, (kind) => ({
+    id: kind,
+    label: enumLabel(tr, "reportKind", kind),
+    href: href({ _tag: "Reports", ws: route.ws, report: kind, period: route.period }),
+  }));
+
+  const groupItems =
+    route.report === "revenue"
+      ? (["month", "contact", "currency"] as const)
+      : route.report === "expenses"
+        ? (["month", "contact", "currency", "category"] as const)
+        : [];
+
+  const controls = viewReportControls(model, ctx, h, tr, route, groupItems);
+
+  const body = viewReportBody(model, ctx, h, tr, route, loaded);
+
+  const exportModal = viewExportDialog(model, ctx, h, tr, route);
 
   return page(h, [
     pageHeader(h, {
