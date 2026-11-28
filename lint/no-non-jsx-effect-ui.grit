@@ -48,7 +48,11 @@ pattern component_reference() {
       $name <: r"^[A-Z][\w$]*$",
       $name <: not r"^(?:Array|BigInt|Boolean|Date|Error|Function|Number|Object|RegExp|String|Symbol)$"
     },
-    JsStaticMemberExpression(member=r"^[A-Z][\w$]*$")
+    JsStaticMemberExpression(member=r"^[A-Z][\w$]*$"),
+    JsComputedMemberExpression(member= or {
+      JsStringLiteralExpression(),
+      JsTemplateExpression()
+    } as $key where { $key <: r"^[\x22'\x60][A-Z][\w$]*[\x22'\x60]$" })
   } until not JsParenthesizedExpression()
 }
 

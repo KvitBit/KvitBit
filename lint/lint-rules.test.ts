@@ -163,6 +163,8 @@ const scopeCases = [
       "Kit?.Card(h, props)",
       "Button((h), props)",
       "Kit.Card<Props>(h, props)",
+      'Kit["Card"](h, props)',
+      "Kit?.[`Card`](_h, props)",
     ],
     (source, index) => ({
       file: `apps/web/src/effect-ui-invalid-${index}.ts`,

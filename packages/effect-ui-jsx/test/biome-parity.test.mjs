@@ -32,7 +32,7 @@ const malformedFile = /malformed\.etsx:\d+/;
 const siblingCollision = /sibling .*round-trip\.tsx already exists/;
 
 const rules = {
-  "no-non-jsx-effect-ui": "export const result = Kit?.Card((h), props);",
+  "no-non-jsx-effect-ui": 'export const result = Kit?.["Card"]((h), props);',
   "no-bare-promises": "Promise [ 'all' ] ( [a] );",
   "no-chained-type-assertions": 'export const value = ("text" as unknown) as number;',
   "no-conditional-empty-object-spread":
@@ -123,7 +123,9 @@ test("mirrors Biome rules, formatting and diagnostics for .etsx", async () => {
       validJsx,
       "export const view = (h) => <UiButton>{String(h[`queries`].label)}</UiButton>;\n",
     );
-    const fixtures = [validJsx];
+    const templateKeyJsx = `${dir}/effect-ui-template-key.etsx`;
+    write(templateKeyJsx, "export const result = Kit[`Card`](h, <div />);\n");
+    const fixtures = [validJsx, templateKeyJsx];
     for (const [rule, invalid] of Object.entries(rules)) {
       const regular = `${dir}/${rule}.etsx`;
       const excluded = `${dir}/${rule}.test.etsx`;
@@ -149,6 +151,12 @@ test("mirrors Biome rules, formatting and diagnostics for .etsx", async () => {
     }
     assert.ok(
       diagnostics(grit.output, validJsx).every((item) => !item.includes("no-non-jsx-effect-ui]")),
+      grit.output,
+    );
+    assert.ok(
+      diagnostics(grit.output, templateKeyJsx).some((item) =>
+        item.includes("no-non-jsx-effect-ui]"),
+      ),
       grit.output,
     );
     assert.doesNotMatch(grit.output, leakedMirrorPath);
