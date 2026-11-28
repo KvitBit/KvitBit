@@ -1,4 +1,4 @@
-import type { InvitationView, MemberView } from "@kvitbit/domain/contract";
+import type { InvitationView, MemberView, WorkspaceSummary } from "@kvitbit/domain/contract";
 import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
 import { idempotencyHeaders, inWorkspace } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
@@ -8,8 +8,8 @@ import { router } from "expo-router";
 import { MailPlus, RefreshCw, Trash2, UserMinus } from "lucide-react-native";
 import { useCallback, useMemo, useState } from "react";
 import { View } from "react-native";
-import { useI18n } from "../../i18n/i18n-provider";
-import { useApi, useRemote } from "../../runtime/api-runtime";
+import { type I18n, useI18n } from "../../i18n/i18n-provider";
+import { type ApiRunner, useApi, useRemote } from "../../runtime/api-runtime";
 import { runRequestIntent } from "../../runtime/request-intent";
 import { useSession } from "../../session/session-provider";
 import {
@@ -41,357 +41,521 @@ import {
   noFormError,
 } from "./settings-feedback";
 
+type TeamLists = ReturnType<typeof useTeamLists>;
+type InviteDraft = ReturnType<typeof useInviteDraft>;
+type TeamMutation = ReturnType<typeof useTeamMutation>;
+interface TeamActions {
+  readonly workspace: WorkspaceSummary;
+  readonly overlay: ReturnType<typeof useOverlay>;
+  readonly t: I18n["t"];
+  readonly mutate: TeamMutation["mutate"];
+}
+type RoleChoices = ReadonlyArray<{ readonly value: InvitationRole; readonly label: string }>;
+
 /** Settings -> Team (flows 2.4, 2.6, 2.7): members, role changes, invitations, leave workspace. */
 export function TeamSection() {
   const { workspace, reload: reloadWorkspaces } = useWorkspace();
   const session = useSession();
   const api = useApi();
   const i18n = useI18n();
-  const { t } = i18n;
   const overlay = useOverlay();
 
   const currentUserId = session.state.status === "signed-in" ? session.state.user.id : null;
   const canInvite = canManageInvitations(workspace.role, workspace.closed);
-  const invitableRoles = invitableRolesFor(workspace.role);
+  const lists = useTeamLists(workspace.id, canInvite);
+  const draft = useInviteDraft();
+  const mutation = useTeamMutation(api, i18n);
+  const actions = { workspace, overlay, t: i18n.t, mutate: mutation.mutate };
+  const choices = Arr.map(invitableRolesFor(workspace.role), (role) => ({
+    value: role,
+    label: i18n.t(`enum.role.${role}`),
+  }));
 
-  const membersRemote = useRemote(
+  return (
+    <View className="gap-4">
+      {canInvite ? null : <Banner text={i18n.t("settings.readOnly")} tone="info" />}
+      {mutation.errorState.banner === null ? null : (
+        <Banner text={mutation.errorState.banner} tone="error" />
+      )}
+      {canInvite ? (
+        <InviteForm
+          draft={draft}
+          choices={choices}
+          i18n={i18n}
+          error={mutation.errorState}
+          onSubmit={() =>
+            forkFeatureEffect(
+              handleInvite({
+                api,
+                workspaceId: workspace.id,
+                overlay,
+                i18n,
+                draft,
+                canInvite,
+                currentUserId,
+                reload: lists.invitations.reload,
+                setErrorState: mutation.setErrorState,
+              }),
+            )
+          }
+        />
+      ) : null}
+      <TeamMembers
+        remote={lists.members}
+        actions={actions}
+        currentUserId={currentUserId}
+        choices={choices}
+        busyId={mutation.busyId}
+      />
+      {canInvite ? (
+        <TeamInvitations remote={lists.invitations} actions={actions} busyId={mutation.busyId} />
+      ) : null}
+      <LeaveWorkspace
+        actions={actions}
+        busy={mutation.busyId === "leave"}
+        reloadWorkspaces={reloadWorkspaces}
+      />
+    </View>
+  );
+}
+
+function useTeamLists(workspaceId: WorkspaceSummary["id"], canInvite: boolean) {
+  const members = useRemote(
     useCallback(
-      (client: KvitbitApiClient) => client.team.listMembers({ params: inWorkspace(workspace.id) }),
-      [workspace.id],
+      (client: KvitbitApiClient) => client.team.listMembers({ params: inWorkspace(workspaceId) }),
+      [workspaceId],
     ),
   );
-  const invitationsRemote = useRemote(
+  const invitations = useRemote(
     useMemo(
       () =>
         canInvite
           ? (client: KvitbitApiClient) =>
-              client.team.listInvitations({ params: inWorkspace(workspace.id) })
+              client.team.listInvitations({ params: inWorkspace(workspaceId) })
           : null,
-      [workspace.id, canInvite],
+      [workspaceId, canInvite],
     ),
   );
+  return { members, invitations };
+}
 
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviteRole, setInviteRole] = useState<InvitationRole>("member");
+function useInviteDraft() {
+  const [email, setEmail] = useState("");
+  const [role, setRole] = useState<InvitationRole>("member");
   const [inviting, setInviting] = useState(false);
+  return { email, setEmail, role, setRole, inviting, setInviting };
+}
+
+function useTeamMutation(api: ApiRunner, i18n: I18n) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [errorState, setErrorState] = useState<FormErrorState>(noFormError);
 
-  const handleInvite = Effect.fn("team-section.handleInvite")(function* () {
-    if (!canInvite || currentUserId === null || inviting === true) return;
-    const email = Str.trim(inviteEmail);
-    if (email === "") return;
-    const owner = requestOwner([api.origin, currentUserId, workspace.id]);
-    if (owner === null) return;
-    setInviting(true);
-    setErrorState(noFormError);
-    const payload = { email, role: inviteRole };
-    const result = yield* Effect.promise(() =>
-      runRequestIntent(owner, "workspace/invite", payload, (key) =>
-        api.run((client) =>
-          client.team.invite({
-            params: inWorkspace(workspace.id),
-            headers: idempotencyHeaders(key),
-            payload,
-          }),
-        ),
-      ),
-    );
-    setInviting(false);
-    if (result._tag === "Ok") {
-      setInviteEmail("");
-      invitationsRemote.reload();
-      overlay.toast(t("settings.team.inviteSent", { email }));
-    } else {
-      setErrorState(formErrorFrom(result.error, i18n));
-    }
-  });
-
-  const handleSetRole = Effect.fn("team-section.handleSetRole")(function* (
-    member: MemberView,
-    role: InvitationRole,
+  const mutate = Effect.fnUntraced(function* <A, E>(
+    id: string,
+    call: (client: KvitbitApiClient) => Effect.Effect<A, E>,
+    onSuccess: () => void,
   ) {
-    if (member.role === role) return;
-    setBusyId(member.userId);
+    setBusyId(id);
     setErrorState(noFormError);
-    const result = yield* Effect.promise(() =>
-      api.run((client) =>
-        client.team.setRole({
-          params: inWorkspace(workspace.id, { userId: member.userId }),
-          payload: { role },
-        }),
-      ),
-    );
+    const result = yield* Effect.promise(() => api.run(call));
     setBusyId(null);
     if (result._tag === "Ok") {
-      membersRemote.reload();
-      overlay.toast(t("common.toast.saved"));
+      onSuccess();
     } else {
       setErrorState(formErrorFrom(result.error, i18n));
     }
   });
+  return { busyId, errorState, setErrorState, mutate };
+}
 
-  const handleRemoveMember = Effect.fn("team-section.handleRemoveMember")(function* (
-    member: MemberView,
-  ) {
-    const confirmed = yield* Effect.promise(() =>
-      overlay.confirm({
-        title: t("settings.team.removeTitle", { name: member.name }),
-        body: t("settings.team.removeBody"),
-        confirmLabel: t("settings.team.remove"),
-        cancelLabel: t("common.action.cancel"),
-        destructive: true,
+const handleInvite = Effect.fn("team-section.handleInvite")(function* (input: {
+  readonly api: ApiRunner;
+  readonly workspaceId: WorkspaceSummary["id"];
+  readonly overlay: TeamActions["overlay"];
+  readonly i18n: I18n;
+  readonly draft: InviteDraft;
+  readonly canInvite: boolean;
+  readonly currentUserId: string | null;
+  readonly reload: () => void;
+  readonly setErrorState: TeamMutation["setErrorState"];
+}) {
+  const {
+    api,
+    workspaceId,
+    overlay,
+    i18n,
+    draft,
+    canInvite,
+    currentUserId,
+    reload,
+    setErrorState,
+  } = input;
+  if (!canInvite || currentUserId === null || draft.inviting === true) return;
+  const email = Str.trim(draft.email);
+  if (email === "") return;
+  const owner = requestOwner([api.origin, currentUserId, workspaceId]);
+  if (owner === null) return;
+  draft.setInviting(true);
+  setErrorState(noFormError);
+  const payload = { email, role: draft.role };
+  const result = yield* Effect.promise(() =>
+    runRequestIntent(owner, "workspace/invite", payload, (key) =>
+      api.run((client) =>
+        client.team.invite({
+          params: inWorkspace(workspaceId),
+          headers: idempotencyHeaders(key),
+          payload,
+        }),
+      ),
+    ),
+  );
+  draft.setInviting(false);
+  if (result._tag === "Ok") {
+    draft.setEmail("");
+    reload();
+    overlay.toast(i18n.t("settings.team.inviteSent", { email }));
+  } else {
+    setErrorState(formErrorFrom(result.error, i18n));
+  }
+});
+
+const handleSetRole = Effect.fn("team-section.handleSetRole")(function* (
+  actions: TeamActions,
+  reload: () => void,
+  member: MemberView,
+  role: InvitationRole,
+) {
+  if (member.role === role) return;
+  yield* actions.mutate(
+    member.userId,
+    (client) =>
+      client.team.setRole({
+        params: inWorkspace(actions.workspace.id, { userId: member.userId }),
+        payload: { role },
       }),
-    );
-    if (!confirmed) return;
-    setBusyId(member.userId);
-    setErrorState(noFormError);
-    const result = yield* Effect.promise(() =>
-      api.run((client) =>
-        client.team.removeMember({
-          params: inWorkspace(workspace.id, { userId: member.userId }),
-        }),
-      ),
-    );
-    setBusyId(null);
-    if (result._tag === "Ok") {
-      membersRemote.reload();
-      overlay.toast(t("common.toast.deleted"));
-    } else {
-      setErrorState(formErrorFrom(result.error, i18n));
-    }
-  });
+    () => {
+      reload();
+      actions.overlay.toast(actions.t("common.toast.saved"));
+    },
+  );
+});
 
-  const handleResendInvitation = Effect.fn("team-section.handleResendInvitation")(function* (
-    inv: InvitationView,
-  ) {
-    setBusyId(inv.id);
-    setErrorState(noFormError);
-    const result = yield* Effect.promise(() =>
-      api.run((client) =>
-        client.team.resendInvitation({
-          params: inWorkspace(workspace.id, { invitationId: inv.id }),
-        }),
-      ),
-    );
-    setBusyId(null);
-    if (result._tag === "Ok") {
-      invitationsRemote.reload();
-      overlay.toast(t("settings.team.inviteSent", { email: inv.email }));
-    } else {
-      setErrorState(formErrorFrom(result.error, i18n));
-    }
-  });
-
-  const handleRevokeInvitation = Effect.fn("team-section.handleRevokeInvitation")(function* (
-    inv: InvitationView,
-  ) {
-    setBusyId(inv.id);
-    setErrorState(noFormError);
-    const result = yield* Effect.promise(() =>
-      api.run((client) =>
-        client.team.revokeInvitation({
-          params: inWorkspace(workspace.id, { invitationId: inv.id }),
-        }),
-      ),
-    );
-    setBusyId(null);
-    if (result._tag === "Ok") {
-      invitationsRemote.reload();
-      overlay.toast(t("common.toast.deleted"));
-    } else {
-      setErrorState(formErrorFrom(result.error, i18n));
-    }
-  });
-
-  const handleLeave = Effect.fn("team-section.handleLeave")(function* () {
-    if (!canLeaveWorkspace(workspace.role)) return;
-    const confirmed = yield* Effect.promise(() =>
-      overlay.confirm({
-        title: t("settings.team.leaveTitle", { workspace: workspace.name }),
-        body: t("settings.team.leaveBody"),
-        confirmLabel: t("settings.team.leave"),
-        cancelLabel: t("common.action.cancel"),
-        destructive: true,
+const handleRemoveMember = Effect.fn("team-section.handleRemoveMember")(function* (
+  actions: TeamActions,
+  reload: () => void,
+  member: MemberView,
+) {
+  const { t, overlay } = actions;
+  const confirmed = yield* Effect.promise(() =>
+    overlay.confirm({
+      title: t("settings.team.removeTitle", { name: member.name }),
+      body: t("settings.team.removeBody"),
+      confirmLabel: t("settings.team.remove"),
+      cancelLabel: t("common.action.cancel"),
+      destructive: true,
+    }),
+  );
+  if (!confirmed) return;
+  yield* actions.mutate(
+    member.userId,
+    (client) =>
+      client.team.removeMember({
+        params: inWorkspace(actions.workspace.id, { userId: member.userId }),
       }),
-    );
-    if (!confirmed) return;
-    setBusyId("leave");
-    setErrorState(noFormError);
-    const result = yield* Effect.promise(() =>
-      api.run((client) => client.team.leave({ params: inWorkspace(workspace.id) })),
-    );
-    setBusyId(null);
-    if (result._tag === "Ok") {
+    () => {
+      reload();
+      overlay.toast(t("common.toast.deleted"));
+    },
+  );
+});
+
+const handleResendInvitation = Effect.fn("team-section.handleResendInvitation")(function* (
+  actions: TeamActions,
+  reload: () => void,
+  inv: InvitationView,
+) {
+  yield* actions.mutate(
+    inv.id,
+    (client) =>
+      client.team.resendInvitation({
+        params: inWorkspace(actions.workspace.id, { invitationId: inv.id }),
+      }),
+    () => {
+      reload();
+      actions.overlay.toast(actions.t("settings.team.inviteSent", { email: inv.email }));
+    },
+  );
+});
+
+const handleRevokeInvitation = Effect.fn("team-section.handleRevokeInvitation")(function* (
+  actions: TeamActions,
+  reload: () => void,
+  inv: InvitationView,
+) {
+  yield* actions.mutate(
+    inv.id,
+    (client) =>
+      client.team.revokeInvitation({
+        params: inWorkspace(actions.workspace.id, { invitationId: inv.id }),
+      }),
+    () => {
+      reload();
+      actions.overlay.toast(actions.t("common.toast.deleted"));
+    },
+  );
+});
+
+const handleLeave = Effect.fn("team-section.handleLeave")(function* (
+  actions: TeamActions,
+  reloadWorkspaces: () => void,
+) {
+  const { workspace, t, overlay } = actions;
+  if (!canLeaveWorkspace(workspace.role)) return;
+  const confirmed = yield* Effect.promise(() =>
+    overlay.confirm({
+      title: t("settings.team.leaveTitle", { workspace: workspace.name }),
+      body: t("settings.team.leaveBody"),
+      confirmLabel: t("settings.team.leave"),
+      cancelLabel: t("common.action.cancel"),
+      destructive: true,
+    }),
+  );
+  if (!confirmed) return;
+  yield* actions.mutate(
+    "leave",
+    (client) => client.team.leave({ params: inWorkspace(workspace.id) }),
+    () => {
       reloadWorkspaces();
       router.replace("/");
-    } else {
-      setErrorState(formErrorFrom(result.error, i18n));
-    }
-  });
+    },
+  );
+});
 
+function InviteForm(props: {
+  readonly draft: InviteDraft;
+  readonly choices: RoleChoices;
+  readonly i18n: I18n;
+  readonly error: FormErrorState;
+  readonly onSubmit: () => void;
+}) {
+  const { draft, i18n } = props;
+  const { t } = i18n;
   return (
-    <View className="gap-4">
-      {canInvite ? null : <Banner text={t("settings.readOnly")} tone="info" />}
-      {errorState.banner === null ? null : <Banner text={errorState.banner} tone="error" />}
+    <Section title={t("settings.team.invite")}>
+      <Card>
+        <TextField
+          label={t("settings.team.inviteEmail")}
+          value={draft.email}
+          keyboardType="email-address"
+          autoCapitalize="none"
+          error={fieldErrorText(props.error, ["email"], i18n)}
+          onChangeText={draft.setEmail}
+        />
+        <SegmentedChoice<InvitationRole>
+          label={t("settings.team.inviteRole")}
+          value={draft.role}
+          choices={props.choices}
+          onChange={draft.setRole}
+        />
+        <Text variant="meta" color="onSurfaceVariant">
+          {t(`enum.roleHint.${draft.role}`)}
+        </Text>
+        <Button
+          testID="team-invite-submit"
+          kind="filled"
+          icon={MailPlus}
+          label={t("settings.team.invite")}
+          busy={draft.inviting}
+          disabled={Str.trim(draft.email) === ""}
+          onPress={props.onSubmit}
+        />
+      </Card>
+    </Section>
+  );
+}
 
-      {canInvite ? (
-        <Section title={t("settings.team.invite")}>
-          <Card>
-            <TextField
-              label={t("settings.team.inviteEmail")}
-              value={inviteEmail}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              error={fieldErrorText(errorState, ["email"], i18n)}
-              onChangeText={setInviteEmail}
-            />
-            <SegmentedChoice<InvitationRole>
-              label={t("settings.team.inviteRole")}
-              value={inviteRole}
-              choices={Arr.map(invitableRoles, (r) => ({ value: r, label: t(`enum.role.${r}`) }))}
-              onChange={setInviteRole}
-            />
-            <Text variant="meta" color="onSurfaceVariant">
-              {t(`enum.roleHint.${inviteRole}`)}
-            </Text>
-            <Button
-              testID="team-invite-submit"
-              kind="filled"
-              icon={MailPlus}
-              label={t("settings.team.invite")}
-              busy={inviting}
-              disabled={Str.trim(inviteEmail) === ""}
-              onPress={() => forkFeatureEffect(handleInvite())}
-            />
-          </Card>
-        </Section>
-      ) : null}
+function TeamMembers(props: {
+  readonly remote: TeamLists["members"];
+  readonly actions: TeamActions;
+  readonly currentUserId: string | null;
+  readonly choices: RoleChoices;
+  readonly busyId: string | null;
+}) {
+  return (
+    <Section title={props.actions.t("settings.team.members")}>
+      <RemoteView state={props.remote.state} onRetry={props.remote.reload}>
+        {(members) => (
+          <View className="gap-4">
+            {Arr.map(members, (member) => (
+              <TeamMember
+                key={member.userId}
+                member={member}
+                actions={props.actions}
+                currentUserId={props.currentUserId}
+                choices={props.choices}
+                busy={props.busyId === member.userId}
+                reload={props.remote.reload}
+              />
+            ))}
+          </View>
+        )}
+      </RemoteView>
+    </Section>
+  );
+}
 
-      <Section title={t("settings.team.members")}>
-        <RemoteView state={membersRemote.state} onRetry={membersRemote.reload}>
-          {(members) => (
-            <View className="gap-4">
-              {Arr.map(members, (member) => {
-                const isSelf = currentUserId !== null && member.userId === currentUserId;
-                const manageable =
-                  !isSelf && canManageMember(workspace.role, member.role, workspace.closed);
-                return (
-                  <Card key={member.userId}>
-                    <View className="flex-row flex-wrap items-center gap-2">
-                      <View className="flex-1">
-                        <Text variant="titleSmall">{member.name}</Text>
-                        <Text variant="meta" color="onSurfaceVariant">
-                          {member.email}
-                        </Text>
-                      </View>
-                      {isSelf ? <Badge label={t("settings.team.you")} tone="info" /> : null}
-                      <Badge label={t(`enum.role.${member.role}`)} tone="neutral" />
-                    </View>
-                    {manageable ? (
-                      <View className="gap-2 pt-1">
-                        <SegmentedChoice<InvitationRole>
-                          label={t("settings.team.changeRole")}
-                          value={member.role === "owner" ? null : member.role}
-                          choices={Arr.map(invitableRoles, (r) => ({
-                            value: r,
-                            label: t(`enum.role.${r}`),
-                          }))}
-                          onChange={(nextRole) =>
-                            forkFeatureEffect(handleSetRole(member, nextRole))
-                          }
-                        />
-                        <Button
-                          kind="text"
-                          icon={UserMinus}
-                          label={t("settings.team.remove")}
-                          busy={busyId === member.userId}
-                          onPress={() => forkFeatureEffect(handleRemoveMember(member))}
-                        />
-                      </View>
-                    ) : null}
-                  </Card>
-                );
-              })}
-            </View>
-          )}
-        </RemoteView>
-      </Section>
-
-      {canInvite ? (
-        <Section title={t("settings.team.invitations")}>
-          <RemoteView state={invitationsRemote.state} onRetry={invitationsRemote.reload}>
-            {(invitations) =>
-              invitations.length === 0 ? (
-                <Card>
-                  <Text variant="meta" color="onSurfaceVariant">
-                    {t("common.state.empty")}
-                  </Text>
-                </Card>
-              ) : (
-                <View className="gap-4">
-                  {Arr.map(invitations, (inv) => (
-                    <Card key={inv.id}>
-                      <View className="flex-row flex-wrap items-center gap-2">
-                        <View className="flex-1">
-                          <Text variant="titleSmall">{inv.email}</Text>
-                          <Text variant="meta" color="onSurfaceVariant">
-                            {t("settings.team.invitedBy", { name: inv.invitedBy.name })} ·{" "}
-                            {t("settings.team.expiresOn", {
-                              date: Str.slice(0, 10)(inv.expiresAt),
-                            })}
-                          </Text>
-                        </View>
-                        <Badge label={t(`enum.role.${inv.role}`)} tone="neutral" />
-                        <Badge
-                          label={t(`enum.invitationStatus.${inv.status}`)}
-                          tone={inv.status === "pending" ? "info" : "warning"}
-                        />
-                      </View>
-                      {inv.status === "pending" ? (
-                        <View className="flex-row flex-wrap items-center gap-2">
-                          <Button
-                            kind="outlined"
-                            icon={RefreshCw}
-                            label={t("settings.team.resend")}
-                            busy={busyId === inv.id}
-                            onPress={() => forkFeatureEffect(handleResendInvitation(inv))}
-                          />
-                          <Button
-                            kind="text"
-                            icon={Trash2}
-                            label={t("settings.team.revoke")}
-                            busy={busyId === inv.id}
-                            onPress={() => forkFeatureEffect(handleRevokeInvitation(inv))}
-                          />
-                        </View>
-                      ) : null}
-                    </Card>
-                  ))}
-                </View>
-              )
+function TeamMember(props: {
+  readonly member: MemberView;
+  readonly actions: TeamActions;
+  readonly currentUserId: string | null;
+  readonly choices: RoleChoices;
+  readonly busy: boolean;
+  readonly reload: () => void;
+}) {
+  const { member, actions, currentUserId, reload } = props;
+  const { workspace, t } = actions;
+  const isSelf = currentUserId !== null && member.userId === currentUserId;
+  const manageable = !isSelf && canManageMember(workspace.role, member.role, workspace.closed);
+  return (
+    <Card>
+      <View className="flex-row flex-wrap items-center gap-2">
+        <View className="flex-1">
+          <Text variant="titleSmall">{member.name}</Text>
+          <Text variant="meta" color="onSurfaceVariant">
+            {member.email}
+          </Text>
+        </View>
+        {isSelf ? <Badge label={t("settings.team.you")} tone="info" /> : null}
+        <Badge label={t(`enum.role.${member.role}`)} tone="neutral" />
+      </View>
+      {manageable ? (
+        <View className="gap-2 pt-1">
+          <SegmentedChoice<InvitationRole>
+            label={t("settings.team.changeRole")}
+            value={member.role === "owner" ? null : member.role}
+            choices={props.choices}
+            onChange={(nextRole) =>
+              forkFeatureEffect(handleSetRole(actions, reload, member, nextRole))
             }
-          </RemoteView>
-        </Section>
+          />
+          <Button
+            kind="text"
+            icon={UserMinus}
+            label={t("settings.team.remove")}
+            busy={props.busy}
+            onPress={() => forkFeatureEffect(handleRemoveMember(actions, reload, member))}
+          />
+        </View>
       ) : null}
+    </Card>
+  );
+}
 
-      <Section title={t("settings.team.leave")}>
-        <Card>
-          {canLeaveWorkspace(workspace.role) ? (
-            <Button
-              testID="team-leave-button"
-              kind="danger"
-              label={t("settings.team.leave")}
-              busy={busyId === "leave"}
-              onPress={() => forkFeatureEffect(handleLeave())}
-            />
+function TeamInvitations(props: {
+  readonly remote: TeamLists["invitations"];
+  readonly actions: TeamActions;
+  readonly busyId: string | null;
+}) {
+  return (
+    <Section title={props.actions.t("settings.team.invitations")}>
+      <RemoteView state={props.remote.state} onRetry={props.remote.reload}>
+        {(invitations) =>
+          invitations.length === 0 ? (
+            <Card>
+              <Text variant="meta" color="onSurfaceVariant">
+                {props.actions.t("common.state.empty")}
+              </Text>
+            </Card>
           ) : (
-            <Text variant="meta" color="onSurfaceVariant">
-              {t("settings.team.lastOwner")}
-            </Text>
-          )}
-        </Card>
-      </Section>
-    </View>
+            <View className="gap-4">
+              {Arr.map(invitations, (inv) => (
+                <TeamInvitation
+                  key={inv.id}
+                  inv={inv}
+                  actions={props.actions}
+                  busy={props.busyId === inv.id}
+                  reload={props.remote.reload}
+                />
+              ))}
+            </View>
+          )
+        }
+      </RemoteView>
+    </Section>
+  );
+}
+
+function TeamInvitation(props: {
+  readonly inv: InvitationView;
+  readonly actions: TeamActions;
+  readonly busy: boolean;
+  readonly reload: () => void;
+}) {
+  const { inv, actions, busy, reload } = props;
+  const { t } = actions;
+  const pending = inv.status === "pending";
+  return (
+    <Card>
+      <View className="flex-row flex-wrap items-center gap-2">
+        <View className="flex-1">
+          <Text variant="titleSmall">{inv.email}</Text>
+          <Text variant="meta" color="onSurfaceVariant">
+            {t("settings.team.invitedBy", { name: inv.invitedBy.name })} ·{" "}
+            {t("settings.team.expiresOn", { date: Str.slice(0, 10)(inv.expiresAt) })}
+          </Text>
+        </View>
+        <Badge label={t(`enum.role.${inv.role}`)} tone="neutral" />
+        <Badge
+          label={t(`enum.invitationStatus.${inv.status}`)}
+          tone={pending ? "info" : "warning"}
+        />
+      </View>
+      {pending ? (
+        <View className="flex-row flex-wrap items-center gap-2">
+          <Button
+            kind="outlined"
+            icon={RefreshCw}
+            label={t("settings.team.resend")}
+            busy={busy}
+            onPress={() => forkFeatureEffect(handleResendInvitation(actions, reload, inv))}
+          />
+          <Button
+            kind="text"
+            icon={Trash2}
+            label={t("settings.team.revoke")}
+            busy={busy}
+            onPress={() => forkFeatureEffect(handleRevokeInvitation(actions, reload, inv))}
+          />
+        </View>
+      ) : null}
+    </Card>
+  );
+}
+
+function LeaveWorkspace(props: {
+  readonly actions: TeamActions;
+  readonly busy: boolean;
+  readonly reloadWorkspaces: () => void;
+}) {
+  const { actions } = props;
+  const { workspace, t } = actions;
+  return (
+    <Section title={t("settings.team.leave")}>
+      <Card>
+        {canLeaveWorkspace(workspace.role) ? (
+          <Button
+            testID="team-leave-button"
+            kind="danger"
+            label={t("settings.team.leave")}
+            busy={props.busy}
+            onPress={() => forkFeatureEffect(handleLeave(actions, props.reloadWorkspaces))}
+          />
+        ) : (
+          <Text variant="meta" color="onSurfaceVariant">
+            {t("settings.team.lastOwner")}
+          </Text>
+        )}
+      </Card>
+    </Section>
   );
 }
