@@ -17,7 +17,7 @@ import * as Runtime from "effect/Runtime";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type LogValue, redactLogText, sanitizeLogValue } from "./redact";
-import { RequestLogContext } from "./trace";
+import { type parseCloudTrace, RequestLogContext } from "./trace";
 
 const encodeJsonValue = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown));
 const encodeJson = Fn.flow(encodeJsonValue, Result.getOrThrow);
@@ -119,6 +119,140 @@ const writeStdout = (line: string): void => {
   Result.try({ try: () => stdout.write(line, done), catch: failStdout });
 };
 
+type Severity = (typeof cloudSeverity)[LogLevel.LogLevel];
+
+const logMessage = (first: Logger.Options<unknown>["message"]): string => {
+  if (Predicate.isString(first)) return redactLogText(first);
+  if (first === undefined) return "Effect log";
+  const sanitized = sanitizeLogValue(first);
+  return Predicate.isObjectOrArray(first) ? encodeJson(sanitized) : String(sanitized);
+};
+
+const traceFields = (trace: ReturnType<typeof parseCloudTrace>, projectId: string | undefined) => {
+  if (trace === undefined) return {};
+  const traceId =
+    projectId !== undefined && projectId !== ""
+      ? { "logging.googleapis.com/trace": `projects/${projectId}/traces/${trace.traceId}` }
+      : { traceId: trace.traceId };
+  const span = trace.spanId === undefined ? {} : { "logging.googleapis.com/spanId": trace.spanId };
+  const sampled =
+    trace.sampled === undefined ? {} : { "logging.googleapis.com/trace_sampled": trace.sampled };
+  return { ...traceId, ...span, ...sampled };
+};
+
+const logAnnotations = (annotations: LogValue, route: string | undefined): LogValue => {
+  if (route === undefined) return annotations;
+  const fields: Readonly<Record<string, LogValue>> = Predicate.isObject(annotations)
+    ? annotations
+    : {};
+  return { ...fields, "http.route": route };
+};
+
+const elapsedSpans = ({ date, fiber }: Logger.Options<unknown>) =>
+  EffectRecord.fromEntries(
+    Arr.map(fiber.getRef(References.CurrentLogSpans), ([label, start]) => [label, +date - start]),
+  );
+
+const readLogContext = ({ fiber }: Logger.Options<unknown>) => {
+  const {
+    requestId,
+    "http.url": rawRequestPath,
+    ...annotations
+  } = fiber.getRef(References.CurrentLogAnnotations);
+  const correlation = fiber.getRef(RequestLogContext);
+  const route = rawRequestPath === undefined ? undefined : (correlation?.route ?? "<unmatched>");
+  return { id: correlation?.requestId ?? requestId, trace: correlation?.trace, route, annotations };
+};
+
+const logDetails = (details: ReadonlyArray<unknown>, cause: Cause.Cause<unknown>) => {
+  const detailsFields = details.length > 0 ? { details: sanitizeLogValue(details) } : {};
+  const causeFields = cause.reasons.length > 0 ? { cause: sanitizeLogValue(cause) } : {};
+  return { ...detailsFields, ...causeFields };
+};
+
+const buildLogEntry = (
+  options: Logger.Options<unknown>,
+  severity: Severity,
+  projectId?: string,
+) => {
+  const timestamp = options.date.toISOString();
+  const { id, trace, route, annotations } = readLogContext(options);
+  const annotated = sanitizeLogValue(annotations);
+  const spans = elapsedSpans(options);
+  const [first, ...details] = Arr.isArray(options.message) ? options.message : [options.message];
+  const requestIdFields = Predicate.isString(id) ? { requestId: redactLogText(id) } : {};
+  const headline = {
+    severity,
+    message: logMessage(first),
+    timestamp,
+    ...requestIdFields,
+    ...traceFields(trace, projectId),
+  };
+  const detailsFields = logDetails(details, options.cause);
+  const entry = {
+    ...headline,
+    annotations: logAnnotations(annotated, route),
+    spans: sanitizeLogValue(spans),
+    ...detailsFields,
+  };
+  return {
+    headline,
+    entry,
+    showAnnotations: EffectRecord.keys(annotations).length > 0,
+    showSpans: EffectRecord.keys(spans).length > 0,
+  };
+};
+
+type LogEntry = ReturnType<typeof buildLogEntry>;
+
+const formatJsonLog = ({ entry, headline }: LogEntry): string => {
+  const serialized = encodeJson(entry);
+  const line =
+    Buffer.byteLength(serialized) <= MAX_JSON_BYTES
+      ? serialized
+      : encodeJson({ ...headline, message: "Log entry exceeded the size limit" });
+  return `${line}\n`;
+};
+
+const prettyContext = ({ entry, showAnnotations, showSpans }: LogEntry): string => {
+  const {
+    message: _message,
+    timestamp: _timestamp,
+    severity: _severity,
+    annotations,
+    spans,
+    ...metadata
+  } = entry;
+  const context = Object.assign(
+    EffectRecord.empty<string, LogValue>(),
+    metadata,
+    showAnnotations ? { annotations } : {},
+    showSpans ? { spans } : {},
+  );
+  return EffectRecord.keys(context).length > 0
+    ? `\n${escapeControls(encodePrettyJson(context), prettyMetadataControls)}`
+    : "";
+};
+
+const formatPrettyLog = (log: LogEntry): string => {
+  const { timestamp, severity, message } = log.headline;
+  return `[${timestamp}] ${severity} ${escapeControls(message, prettyLineControls)}${prettyContext(log)}\n`;
+};
+
+const writeFallbackLog = (write: (line: string) => void, format: LogFormat, severity: Severity) =>
+  Result.try({
+    try: () => {
+      const timestamp = DateTime.formatIso(DateTime.nowUnsafe());
+      const message = "Unable to write log details";
+      write(
+        format === "json"
+          ? `${encodeJson({ severity, timestamp, message })}\n`
+          : `[${timestamp}] ${severity} ${message}\n`,
+      );
+    },
+    catch: () => "LogSinkUnavailable" as const,
+  });
+
 export const makeServerLogger = ({
   format,
   projectId,
@@ -127,128 +261,20 @@ export const makeServerLogger = ({
   readonly format: LogFormat;
   readonly projectId?: string | undefined;
   readonly write?: (line: string) => void;
-}) =>
-  Logger.make(({ cause, date, fiber, logLevel, message }) => {
-    const severity = cloudSeverity[logLevel];
+}) => {
+  const render = format === "json" ? formatJsonLog : formatPrettyLog;
+  return Logger.make((options) => {
+    const severity = cloudSeverity[options.logLevel];
     const formatted = Result.try({
-      try: () => {
-        const timestamp = date.toISOString();
-        const {
-          requestId,
-          "http.url": rawRequestPath,
-          ...annotations
-        } = fiber.getRef(References.CurrentLogAnnotations);
-        const correlation = fiber.getRef(RequestLogContext);
-        const route =
-          rawRequestPath === undefined ? undefined : (correlation?.route ?? "<unmatched>");
-        const annotated = sanitizeLogValue(annotations);
-        const trace = correlation?.trace;
-        const id = correlation?.requestId ?? requestId;
-        const spans = EffectRecord.fromEntries(
-          Arr.map(fiber.getRef(References.CurrentLogSpans), ([label, start]) => [
-            label,
-            +date - start,
-          ]),
-        );
-        const [first, ...details] = Arr.isArray(message) ? message : [message];
-        const requestIdFields = Predicate.isString(id) ? { requestId: redactLogText(id) } : {};
-        const loggingGoogleapisComSpanIdFields =
-          trace?.spanId === undefined ? {} : { "logging.googleapis.com/spanId": trace.spanId };
-        const loggingGoogleapisComTraceSampledFields =
-          trace?.sampled === undefined
-            ? {}
-            : { "logging.googleapis.com/trace_sampled": trace.sampled };
-        const headline = {
-          severity,
-          message: Predicate.isString(first)
-            ? redactLogText(first)
-            : first === undefined
-              ? "Effect log"
-              : Predicate.isObjectOrArray(first)
-                ? encodeJson(sanitizeLogValue(first))
-                : String(sanitizeLogValue(first)),
-          timestamp,
-          ...requestIdFields,
-          ...(trace !== undefined && projectId !== undefined && projectId !== ""
-            ? { "logging.googleapis.com/trace": `projects/${projectId}/traces/${trace.traceId}` }
-            : trace !== undefined
-              ? { traceId: trace.traceId }
-              : {}),
-          ...loggingGoogleapisComSpanIdFields,
-          ...loggingGoogleapisComTraceSampledFields,
-        };
-        const annotatedFields: Readonly<Record<string, LogValue>> = Predicate.isObject(annotated)
-          ? annotated
-          : {};
-        const detailsFields = details.length > 0 ? { details: sanitizeLogValue(details) } : {};
-        const causeFields = cause.reasons.length > 0 ? { cause: sanitizeLogValue(cause) } : {};
-        const entry = {
-          ...headline,
-          annotations:
-            route === undefined
-              ? annotated
-              : {
-                  ...annotatedFields,
-                  "http.route": route,
-                },
-          spans: sanitizeLogValue(spans),
-          ...detailsFields,
-          ...causeFields,
-        };
-        if (format === "json") {
-          const serialized = encodeJson(entry);
-          write(
-            `${
-              Buffer.byteLength(serialized) <= MAX_JSON_BYTES
-                ? serialized
-                : encodeJson({ ...headline, message: "Log entry exceeded the size limit" })
-            }\n`,
-          );
-        } else {
-          const {
-            message: loggedMessage,
-            timestamp: loggedAt,
-            severity: loggedSeverity,
-            annotations: fields,
-            spans: timings,
-            ...metadata
-          } = entry;
-          const annotationsFields =
-            EffectRecord.keys(annotations).length > 0 ? { annotations: fields } : {};
-          const spansFields = EffectRecord.keys(spans).length > 0 ? { spans: timings } : {};
-          const context = Object.assign(
-            EffectRecord.empty<string, LogValue>(),
-            metadata,
-            annotationsFields,
-            spansFields,
-          );
-          const expanded =
-            EffectRecord.keys(context).length > 0
-              ? `\n${escapeControls(encodePrettyJson(context), prettyMetadataControls)}`
-              : "";
-          write(
-            `[${loggedAt}] ${loggedSeverity} ${escapeControls(loggedMessage, prettyLineControls)}${expanded}\n`,
-          );
-        }
-      },
+      try: () => write(render(buildLogEntry(options, severity, projectId))),
       catch: () => "LogFormattingFailed" as const,
     });
     if (Result.isFailure(formatted)) {
       // A formatting or sink failure must never fail the Effect that is logging.
-      Result.try({
-        try: () => {
-          const timestamp = DateTime.formatIso(DateTime.nowUnsafe());
-          const fallbackMessage = "Unable to write log details";
-          write(
-            format === "json"
-              ? `${encodeJson({ severity, timestamp, message: fallbackMessage })}\n`
-              : `[${timestamp}] ${severity} ${fallbackMessage}\n`,
-          );
-        },
-        catch: () => "LogSinkUnavailable" as const,
-      });
+      writeFallbackLog(write, format, severity);
     }
   });
+};
 
 const withServerLogging = Effect.fn("withServerLogging")(function* <A, E>(
   program: Effect.Effect<A, E>,

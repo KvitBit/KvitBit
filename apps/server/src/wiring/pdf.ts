@@ -52,6 +52,8 @@ import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import {
   computeDocumentPaymentQr,
+  type DeliveryBrandingSnapshot,
+  type DeliveryRenderSnapshot,
   documentPdfCacheKey,
   ExplicitPdfTemplate,
   readDeliverySnapshot,
@@ -192,6 +194,35 @@ const buildReference = (
   return null;
 };
 
+const resolveRenderPaymentQr = (
+  view: DocumentView,
+  issuer: typeof DocumentsModule.DocumentViewData.fields.issuer.Type,
+  variableSymbol: string | null,
+  context: DocumentRenderContext | undefined,
+): DocumentRenderModel["paymentQr"] => {
+  const qrAmount =
+    context?.amountDue !== undefined
+      ? context.amountDue
+      : view.settlement === "paid" ||
+          view.settlement === "overpaid" ||
+          view.settlement === "credited"
+        ? BigDecimal.fromStringUnsafe("0")
+        : view.totals.gross.amount;
+  return context?.paymentQr !== undefined
+    ? context.paymentQr
+    : (view.paymentQr ??
+        computeDocumentPaymentQr({
+          kind: view.kind,
+          status: view.status,
+          number: view.number,
+          currency: view.totals.gross.currency,
+          amount: qrAmount,
+          issuer,
+          variableSymbol,
+          dueOn: view.dates.dueOn,
+        }));
+};
+
 /** Maps a `DocumentView` to `@kvitbit/adapters/pdf`'s `DocumentRenderModel`. */
 export const documentViewToRenderModel: {
   (context?: DocumentRenderContext): (view: DocumentView) => DocumentRenderModel;
@@ -224,28 +255,7 @@ export const documentViewToRenderModel: {
     };
 
     const variableSymbol = resolveVariableSymbol(context?.variableSymbol, view.number);
-    const qrAmount =
-      context?.amountDue !== undefined
-        ? context.amountDue
-        : view.settlement === "paid" ||
-            view.settlement === "overpaid" ||
-            view.settlement === "credited"
-          ? BigDecimal.fromStringUnsafe("0")
-          : view.totals.gross.amount;
-    const paymentQr =
-      context?.paymentQr !== undefined
-        ? context.paymentQr
-        : (view.paymentQr ??
-          computeDocumentPaymentQr({
-            kind: view.kind,
-            status: view.status,
-            number: view.number,
-            currency: view.totals.gross.currency,
-            amount: qrAmount,
-            issuer,
-            variableSymbol,
-            dueOn: view.dates.dueOn,
-          }));
+    const paymentQr = resolveRenderPaymentQr(view, issuer, variableSymbol, context);
 
     const model: DocumentRenderModel = {
       kind: view.kind,
@@ -620,191 +630,290 @@ const PdfEngineLive: Layer.Layer<PdfEngine, Config.ConfigError> = Layer.effect(
   ),
 );
 
+interface DocumentRenderServices {
+  readonly blobs: BlobStorage["Service"] | undefined;
+  readonly documents: DocumentsRepo["Service"] | undefined;
+  readonly workspaces: WorkspacesRepo["Service"] | undefined;
+  readonly coreStore: CoreStore["Service"] | undefined;
+  readonly sql: SqlClient.SqlClient | undefined;
+}
+
+const resolveWorkspaceId = Effect.fn("DocumentRenderer.resolveWorkspaceId")(function* (
+  sql: SqlClient.SqlClient | undefined,
+  documentId: DocumentView["id"],
+) {
+  if (sql === undefined) return;
+  const rows = yield* sql<{ readonly workspace_id: WorkspaceId }>`
+    SELECT workspace_id FROM documents WHERE id = ${documentId} LIMIT 1
+  `.pipe(Effect.orElseSucceed((): ReadonlyArray<{ readonly workspace_id: WorkspaceId }> => []));
+  return rows[0]?.workspace_id;
+});
+
+const getRenderWorkspace = (
+  workspaces: WorkspacesRepo["Service"] | undefined,
+  workspaceId: WorkspaceId | undefined,
+) =>
+  workspaces !== undefined && workspaceId !== undefined
+    ? workspaces.getWorkspace(workspaceId).pipe(Effect.orElseSucceed(() => undefined))
+    : Effect.undefined;
+
+const getRenderRecord = (
+  documents: DocumentsRepo["Service"] | undefined,
+  workspaceId: WorkspaceId | undefined,
+  view: DocumentView,
+) =>
+  documents !== undefined && workspaceId !== undefined
+    ? documents.get(workspaceId, view.id).pipe(
+        Effect.catchTag("NotFound", () => Effect.undefined),
+        Effect.orDie,
+      )
+    : Effect.undefined;
+
+const loadCorrection = Effect.fnUntraced(function* (
+  documents: DocumentsRepo["Service"] | undefined,
+  workspaceId: WorkspaceId | undefined,
+  creditRecord: DocumentsModule.DocumentRecord | undefined,
+) {
+  const originalLink = Arr.findFirst(
+    creditRecord?.links ?? [],
+    (link) => link.relation === "corrects",
+  );
+  const originalId = Option.getOrUndefined(originalLink)?.id;
+  if (
+    creditRecord === undefined ||
+    workspaceId === undefined ||
+    originalId === undefined ||
+    documents === undefined
+  ) {
+    return yield* Effect.die(new Error("Credit Note correction reference is unavailable"));
+  }
+  // An unavailable original cannot be replaced by the Credit Note's own date.
+  const original = yield* documents.get(workspaceId, originalId).pipe(Effect.orDie);
+  const originalNumber = creditRecord.correctedNumber ?? original.number;
+  if (originalNumber === null) {
+    return yield* Effect.die(new Error("Credit Note original document has no number"));
+  }
+  return {
+    originalNumber,
+    originalIssuedOn: original.issuedOn,
+    reason: creditRecord.reason ?? "",
+  };
+});
+
+const readPdfCache = (blobs: BlobStorage["Service"], key: BlobKey) =>
+  blobs.get(key).pipe(
+    Effect.flatMap((stream) => Stream.runCollect(stream)),
+    Effect.map((chunks) => Option.some(concatBytes(chunks))),
+    Effect.orElseSucceed(() => Option.none()),
+  );
+
+const writePdfCache = (blobs: BlobStorage["Service"], key: BlobKey, bytes: Uint8Array) =>
+  blobs
+    .put(key, Stream.succeed(bytes), {
+      contentType: "application/pdf",
+      maxBytes: MAX_PDF_CACHE_BYTES,
+    })
+    .pipe(Effect.ignore);
+
+const resolveRenderFields = Effect.fnUntraced(function* (
+  services: DocumentRenderServices,
+  workspaceId: WorkspaceId | undefined,
+  view: DocumentView,
+  snapshot: DeliveryRenderSnapshot | undefined,
+  record: DocumentsModule.DocumentRecord | undefined,
+) {
+  if (snapshot !== undefined) {
+    return {
+      variableSymbol: snapshot.variableSymbol,
+      orderNumber: snapshot.orderNumber,
+      note: snapshot.note,
+      amountDue: snapshot.amountDue,
+    };
+  }
+  const { documents, coreStore } = services;
+  if (workspaceId === undefined || record === undefined || documents === undefined) {
+    return;
+  }
+  return yield* resolveDocumentFieldsAtRevision({
+    workspaceId,
+    view,
+    record,
+    documentsRepo: documents,
+    coreStore,
+  }).pipe(Effect.orDie);
+});
+
+type RenderBrandingSource = Pick<
+  DeliveryBrandingSnapshot,
+  "accentColor" | "footerText" | "logo" | "stamp"
+>;
+
+const loadDocumentBranding = Effect.fnUntraced(function* (
+  blobs: BlobStorage["Service"] | undefined,
+  workspaceId: WorkspaceId | undefined,
+  source: RenderBrandingSource | undefined,
+) {
+  if (workspaceId === undefined || source === undefined) {
+    return { branding: undefined, complete: true };
+  }
+  const [logo, stamp] =
+    blobs !== undefined
+      ? yield* Effect.all(
+          [
+            loadBrandingImage(blobs, workspaceId, "logo", source.logo),
+            loadBrandingImage(blobs, workspaceId, "stamp", source.stamp),
+          ],
+          { concurrency: 1 },
+        )
+      : ([
+          { image: null, complete: source.logo === null },
+          { image: null, complete: source.stamp === null },
+        ] as const);
+  return {
+    complete: logo.complete && stamp.complete,
+    branding: {
+      accentColor: source.accentColor,
+      footerText: source.footerText,
+      logo: logo.image,
+      stamp: stamp.image,
+    },
+  };
+});
+
+const prepareDocumentRender = Effect.fnUntraced(function* (
+  services: DocumentRenderServices,
+  view: DocumentView,
+  options: DocumentsModule.RenderOptions,
+  knownWorkspaceId: WorkspaceId | undefined,
+) {
+  // Legacy queued deliveries cannot recover enqueue-time branding, template, or balance (J3).
+  if (readLegacyDeliveryInfo(view) !== undefined) {
+    return yield* Effect.die(
+      new Error("delivery.snapshot_missing: legacy queued delivery missing frozen snapshot"),
+    );
+  }
+  const workspaceId = knownWorkspaceId ?? (yield* resolveWorkspaceId(services.sql, view.id));
+  const snapshot = readDeliverySnapshot(view);
+  const explicitOpt = yield* Effect.serviceOption(ExplicitPdfTemplate);
+  const isExplicit = Option.getOrElse(explicitOpt, () => false);
+  const workspace = yield* getRenderWorkspace(services.workspaces, workspaceId);
+  const template =
+    snapshot !== undefined
+      ? snapshot.template
+      : isExplicit || options.template !== "classic" || workspace === undefined
+        ? options.template
+        : workspace.branding.pdfTemplate;
+  return { workspaceId, snapshot, workspace, template };
+});
+
+const loadDocumentRenderInput = Effect.fnUntraced(function* (
+  services: DocumentRenderServices,
+  view: DocumentView,
+  options: DocumentsModule.RenderOptions,
+  knownWorkspaceId: WorkspaceId | undefined,
+) {
+  const prepared = yield* prepareDocumentRender(services, view, options, knownWorkspaceId);
+  const { workspaceId } = prepared;
+  const loadRecord = getRenderRecord(services.documents, workspaceId, view);
+  const isCorrection = view.kind === "credit_note";
+  const creditRecord = isCorrection ? yield* loadRecord : undefined;
+  const correction = isCorrection
+    ? yield* loadCorrection(services.documents, workspaceId, creditRecord)
+    : undefined;
+  const cache = documentCache(services.blobs, view, options, prepared, correction);
+  return { prepared, loadRecord, creditRecord, correction, cache };
+});
+
+type DocumentRenderInput = Effect.Success<ReturnType<typeof loadDocumentRenderInput>>;
+
+const buildDocumentModel = Effect.fnUntraced(function* (
+  services: DocumentRenderServices,
+  view: DocumentView,
+  { prepared, loadRecord, creditRecord, correction }: DocumentRenderInput,
+) {
+  const { workspaceId, snapshot, workspace } = prepared;
+  const record = creditRecord ?? (yield* loadRecord);
+  const fields = yield* resolveRenderFields(services, workspaceId, view, snapshot, record);
+  const { branding, complete } = yield* loadDocumentBranding(
+    services.blobs,
+    workspaceId,
+    snapshot?.branding ?? workspace?.branding,
+  );
+  return {
+    complete,
+    model: documentViewToRenderModel(view, {
+      branding,
+      variableSymbol: fields?.variableSymbol,
+      orderNumber: fields?.orderNumber,
+      note: fields?.note,
+      amountDue: fields?.amountDue,
+      correction,
+    }),
+  };
+});
+
+const renderDocument = (
+  engine: PdfEngine["Service"],
+  services: DocumentRenderServices,
+): DocumentRenderer["Service"]["render"] =>
+  Effect.fn("DocumentRenderer.render")(function* (view, options, knownWorkspaceId) {
+    const input = yield* loadDocumentRenderInput(services, view, options, knownWorkspaceId);
+    const { cache } = input;
+    if (cache !== undefined) {
+      const cached = yield* readPdfCache(cache.blobs, cache.key);
+      if (Option.isSome(cached)) return cached.value;
+    }
+
+    const { model, complete } = yield* buildDocumentModel(services, view, input);
+    const bytes = yield* renderDocumentPdf(model, input.prepared.template, options.language).pipe(
+      Effect.provideService(PdfEngine, engine),
+      Effect.orDie,
+    );
+    if (complete && cache !== undefined) yield* writePdfCache(cache.blobs, cache.key, bytes);
+    return bytes;
+  });
+
+type PreparedRender = Effect.Success<ReturnType<typeof prepareDocumentRender>>;
+
+function documentCache(
+  blobs: BlobStorage["Service"] | undefined,
+  view: DocumentView,
+  options: DocumentsModule.RenderOptions,
+  { workspaceId, snapshot, workspace, template }: PreparedRender,
+  correction: DocumentRenderContext["correction"],
+) {
+  const revision = snapshot?.branding?.workspaceRevision ?? workspace?.revision;
+  if (blobs === undefined || workspaceId === undefined || revision === undefined) return;
+  return {
+    blobs,
+    key: documentPdfCacheKey({
+      workspaceId,
+      documentId: view.id,
+      documentRevision: view.revision,
+      workspaceRevision: revision,
+      template,
+      language: options.language,
+      correctionReference: correction?.originalIssuedOn,
+    }),
+  };
+}
+
 const DocumentRendererLive: Layer.Layer<DocumentRenderer, never, PdfEngine> = Layer.effect(
   DocumentRenderer,
   Effect.gen(function* () {
     const engine = yield* PdfEngine;
-    const blobsOpt = yield* Effect.serviceOption(BlobStorage);
-    const documentsRepoOpt = yield* Effect.serviceOption(DocumentsRepo);
-    const workspacesRepoOpt = yield* Effect.serviceOption(WorkspacesRepo);
-    const coreStoreOpt = yield* Effect.serviceOption(CoreStore);
-    const sqlOpt = yield* Effect.serviceOption(SqlClient.SqlClient);
-
-    const resolveWorkspaceId = Effect.fn("DocumentRenderer.resolveWorkspaceId")(function* (
-      documentId: DocumentView["id"],
-    ) {
-      if (Option.isSome(sqlOpt)) {
-        const rows = yield* sqlOpt.value<{ readonly workspace_id: WorkspaceId }>`
-            SELECT workspace_id FROM documents WHERE id = ${documentId} LIMIT 1
-          `.pipe(
-          Effect.orElseSucceed((): ReadonlyArray<{ readonly workspace_id: WorkspaceId }> => []),
-        );
-        if (rows[0] !== undefined) return rows[0].workspace_id;
-      }
-    });
-
+    const blobs = yield* Effect.serviceOption(BlobStorage);
+    const documents = yield* Effect.serviceOption(DocumentsRepo);
+    const workspaces = yield* Effect.serviceOption(WorkspacesRepo);
+    const coreStore = yield* Effect.serviceOption(CoreStore);
+    const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
     return DocumentRenderer.of({
-      render: Effect.fn("DocumentRenderer.render")(function* (view, options, knownWorkspaceId) {
-        // Legacy delivery rows without a frozen __snapshot cannot recover enqueue-time branding,
-        // template, or balance; refuse before consulting cache (J3).
-        const legacyDelivery = readLegacyDeliveryInfo(view);
-        if (legacyDelivery !== undefined) {
-          return yield* Effect.die(
-            new Error("delivery.snapshot_missing: legacy queued delivery missing frozen snapshot"),
-          );
-        }
-
-        const workspaceId = knownWorkspaceId ?? (yield* resolveWorkspaceId(view.id));
-        const deliverySnapshot = readDeliverySnapshot(view);
-        const explicitOpt = yield* Effect.serviceOption(ExplicitPdfTemplate);
-        const isExplicitTemplate = Option.getOrElse(explicitOpt, () => false);
-        const workspace =
-          workspaceId !== undefined && Option.isSome(workspacesRepoOpt)
-            ? yield* workspacesRepoOpt.value
-                .getWorkspace(workspaceId)
-                .pipe(Effect.orElseSucceed(() => undefined))
-            : undefined;
-
-        const effectiveTemplate =
-          deliverySnapshot !== undefined
-            ? deliverySnapshot.template
-            : isExplicitTemplate || options.template !== "classic" || workspace === undefined
-              ? options.template
-              : workspace.branding.pdfTemplate;
-
-        const effectiveWorkspaceRevision =
-          deliverySnapshot?.branding?.workspaceRevision ?? workspace?.revision;
-
-        const loadRecord =
-          workspaceId !== undefined && Option.isSome(documentsRepoOpt)
-            ? documentsRepoOpt.value.get(workspaceId, view.id).pipe(
-                Effect.catchTag("NotFound", () => Effect.undefined),
-                Effect.orDie,
-              )
-            : Effect.undefined;
-        const creditRecord = view.kind === "credit_note" ? yield* loadRecord : undefined;
-        let correction: DocumentRenderContext["correction"];
-        if (view.kind === "credit_note") {
-          const originalLink = Arr.findFirst(
-            creditRecord?.links ?? [],
-            (link) => link.relation === "corrects",
-          );
-          const originalId = Option.getOrUndefined(originalLink)?.id;
-          if (
-            creditRecord === undefined ||
-            workspaceId === undefined ||
-            originalId === undefined ||
-            Option.isNone(documentsRepoOpt)
-          ) {
-            return yield* Effect.die(new Error("Credit Note correction reference is unavailable"));
-          }
-          // An unavailable original cannot be replaced by the Credit Note's own date.
-          const original = yield* documentsRepoOpt.value
-            .get(workspaceId, originalId)
-            .pipe(Effect.orDie);
-          const originalNumber = creditRecord.correctedNumber ?? original.number;
-          if (originalNumber === null) {
-            return yield* Effect.die(new Error("Credit Note original document has no number"));
-          }
-          correction = {
-            originalNumber,
-            originalIssuedOn: original.issuedOn,
-            reason: creditRecord.reason ?? "",
-          };
-        }
-
-        const cacheKey =
-          workspaceId !== undefined &&
-          effectiveWorkspaceRevision !== undefined &&
-          Option.isSome(blobsOpt)
-            ? documentPdfCacheKey({
-                workspaceId,
-                documentId: view.id,
-                documentRevision: view.revision,
-                workspaceRevision: effectiveWorkspaceRevision,
-                template: effectiveTemplate,
-                language: options.language,
-                correctionReference: correction?.originalIssuedOn,
-              })
-            : undefined;
-
-        if (cacheKey !== undefined && Option.isSome(blobsOpt)) {
-          const cached = yield* blobsOpt.value.get(cacheKey).pipe(
-            Effect.flatMap((stream) => Stream.runCollect(stream)),
-            Effect.map((chunks) => Option.some(concatBytes(chunks))),
-            Effect.orElseSucceed(() => Option.none()),
-          );
-          if (Option.isSome(cached)) return cached.value;
-        }
-
-        const record = creditRecord ?? (yield* loadRecord);
-
-        const resolvedFields =
-          deliverySnapshot !== undefined
-            ? {
-                variableSymbol: deliverySnapshot.variableSymbol,
-                orderNumber: deliverySnapshot.orderNumber,
-                note: deliverySnapshot.note,
-                amountDue: deliverySnapshot.amountDue,
-              }
-            : workspaceId !== undefined && record !== undefined && Option.isSome(documentsRepoOpt)
-              ? yield* resolveDocumentFieldsAtRevision({
-                  workspaceId,
-                  view,
-                  record,
-                  documentsRepo: documentsRepoOpt.value,
-                  coreStore: Option.getOrUndefined(coreStoreOpt),
-                }).pipe(Effect.orDie)
-              : undefined;
-
-        let branding: RenderBranding | undefined;
-        let brandingComplete = true;
-        const brandingSource = deliverySnapshot?.branding ?? workspace?.branding;
-        if (workspaceId !== undefined && brandingSource !== undefined) {
-          const [logoResult, stampResult] = Option.isSome(blobsOpt)
-            ? yield* Effect.all(
-                [
-                  loadBrandingImage(blobsOpt.value, workspaceId, "logo", brandingSource.logo),
-                  loadBrandingImage(blobsOpt.value, workspaceId, "stamp", brandingSource.stamp),
-                ],
-                { concurrency: 1 },
-              )
-            : ([
-                { image: null, complete: brandingSource.logo === null },
-                { image: null, complete: brandingSource.stamp === null },
-              ] as const);
-          brandingComplete = logoResult.complete && stampResult.complete;
-          branding = {
-            accentColor: brandingSource.accentColor,
-            footerText: brandingSource.footerText,
-            logo: logoResult.image,
-            stamp: stampResult.image,
-          };
-        }
-
-        const model = documentViewToRenderModel(view, {
-          branding,
-          variableSymbol: resolvedFields?.variableSymbol,
-          orderNumber: resolvedFields?.orderNumber,
-          note: resolvedFields?.note,
-          amountDue: resolvedFields?.amountDue,
-          correction,
-        });
-        const bytes = yield* renderDocumentPdf(model, effectiveTemplate, options.language).pipe(
-          Effect.provideService(PdfEngine, engine),
-          Effect.orDie,
-        );
-
-        if (brandingComplete && cacheKey !== undefined && Option.isSome(blobsOpt)) {
-          yield* blobsOpt.value
-            .put(cacheKey, Stream.succeed(bytes), {
-              contentType: "application/pdf",
-              maxBytes: MAX_PDF_CACHE_BYTES,
-            })
-            .pipe(Effect.ignore);
-        }
-
-        return bytes;
+      render: renderDocument(engine, {
+        blobs: Option.getOrUndefined(blobs),
+        documents: Option.getOrUndefined(documents),
+        workspaces: Option.getOrUndefined(workspaces),
+        coreStore: Option.getOrUndefined(coreStore),
+        sql: Option.getOrUndefined(sql),
       }),
     });
   }),
