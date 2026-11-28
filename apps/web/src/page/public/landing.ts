@@ -21,9 +21,9 @@ import {
 } from "../../app/page";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
-import { lockup } from "../../ui/brand";
-import { type IconName, icon } from "../../ui/icons";
-import { badge, banner, card, linkButton, separator } from "../../ui/kit";
+import { lockup } from "../../ui/brand.etsx";
+import { type IconName, icon } from "../../ui/icons.etsx";
+import { badge, banner, card, linkButton, separator } from "../../ui/kit.etsx";
 import { buttonVariants, cn, ui } from "../../ui/styles";
 import { callApi } from "./_shared";
 

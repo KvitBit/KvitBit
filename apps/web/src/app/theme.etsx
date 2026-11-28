@@ -1,3 +1,4 @@
+// @effect-diagnostics missingPipeableSignature:off
 import type { Html } from "@effect/ui/html";
 /**
  * Live Material 3 theme injection. The resolved HCT tonal schemes (light, dark, medium and high
@@ -34,27 +35,6 @@ export const themeCss: {
   (choice: ThemeChoice, style: Prefs["style"]): string;
 } = Fn.dual(2, themeCssImpl);
 
-/** Attributes for the `.kb-root` element: `data-theme` only when the viewer forces a mode. */
-const rootNodeImpl = <M>(prefs: Prefs, h: Html.H<M>) =>
-  h.div
-    .class("kb-root")
-    .attr("data-style", prefs.style)
-    .attr("data-contrast", prefs.contrast)
-    .attr("data-theme", prefs.mode === "system" ? undefined : prefs.mode)
-    .attr("lang", prefs.locale);
-
-export const rootNode: {
-  <M>(h: Html.H<M>): (prefs: Prefs) => ReturnType<typeof rootNodeImpl<M>>;
-  <M>(prefs: Prefs, h: Html.H<M>): ReturnType<typeof rootNodeImpl<M>>;
-} = Fn.dual(2, rootNodeImpl);
-
-const themeStyleImpl = <M>(prefs: Prefs, h: Html.H<M>): Markup<M> =>
-  h
-    .el("style")
-    .attr("id", "kb-theme-vars")
-    .children([themeCss(prefs.theme, prefs.style)]);
-
-export const themeStyle: {
-  <M>(h: Html.H<M>): (prefs: Prefs) => Markup<M>;
-  <M>(prefs: Prefs, h: Html.H<M>): Markup<M>;
-} = Fn.dual(2, themeStyleImpl);
+export const ThemeStyle = <M,>(_h: Html.H<M>, { prefs }: { readonly prefs: Prefs }): Markup<M> => (
+  <style id="kb-theme-vars">{themeCss(prefs.theme, prefs.style)}</style>
+);

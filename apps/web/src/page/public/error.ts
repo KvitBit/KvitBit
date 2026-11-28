@@ -17,8 +17,8 @@ import {
 } from "../../app/page";
 import { href } from "../../app/routing";
 import { attribute } from "../../ui/html";
-import { icon } from "../../ui/icons";
-import { button, card, linkButton, separator } from "../../ui/kit";
+import { icon } from "../../ui/icons.etsx";
+import { button, card, linkButton, separator } from "../../ui/kit.etsx";
 import { cn, ui } from "../../ui/styles";
 
 export const Route = RouteCases.Error;

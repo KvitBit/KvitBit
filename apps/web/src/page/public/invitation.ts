@@ -22,8 +22,8 @@ import {
 } from "../../app/page";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
-import { icon } from "../../ui/icons";
-import { badge, banner, button, card, dl, linkButton, skeleton } from "../../ui/kit";
+import { icon } from "../../ui/icons.etsx";
+import { badge, banner, button, card, dl, linkButton, skeleton } from "../../ui/kit.etsx";
 import { ui } from "../../ui/styles";
 import { callApi, failureMessage } from "./_shared";
 

@@ -74,13 +74,14 @@ async function verifyDiagnostics(fixture, expected) {
 
 test("maps TypeScript and Effect diagnostics to their original .etsx tokens", async () => {
   const types = await verifyDiagnostics("errors", [
-    ["WRONG_MSG", "onClick", ["TS2322"]],
+    ["WRONG_MSG", "onClick", ["TS2769"]],
+    ["NESTED_ARRAY", "[[", ["TS2769"]],
     ["NATIVE_CONTROLLED_PROP", "checked", ["TS2322"]],
     ["UNDECLARED_CONTROLLED_PROP", "value", ["TS2322"]],
     ["NATIVE_CONTROLLED_SPREAD", " {...", ["TS2345"]],
     ["UNDECLARED_CONTROLLED_SPREAD", " {...", ["TS2345"]],
     ["BAD_PAYLOAD", "notAField", ["TS2339"]],
-    ["VOID_CHILDREN", "cannot have children", ["TS2554"]],
+    ["VOID_CHILDREN", "cannot have children", ["TS2769"]],
     ["MISSING_PROP", "LikeButton", ["TS2345"]],
     ["CHILD_ONEMIT", "ForeignMsg", ["TS2322"]],
     ["CUSTOM_EL_PROP", "disabled", ["TS2322"]],

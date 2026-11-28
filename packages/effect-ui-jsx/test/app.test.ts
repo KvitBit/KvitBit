@@ -9,12 +9,14 @@ test("loads .etsx directly and renders and interacts with Effect UI", async () =
   expect(_assertPageRequirements).toBeTrue();
   const { html, tracked } = await Effect.runPromise(renderDemo());
   expect(html).toContain("Effect UI + TS 7.1 Content Mapper");
+  expect(html).toContain('<style id="demo-theme">.page > span { color: inherit; }</style>');
   expect(html).toContain('<section aria-label="Favorites">');
   expect(html).toContain("Star (0)");
   expect(html).toContain('<span data-tone="strong">Favorite item</span>');
   expect(html).toContain("Cart: 2");
   expect(html).toContain('<option data-testid="filter-option" value="all">Current filter</option>');
   expect(html).toContain('<ui-select value="all"></ui-select>');
+  expect(html).toContain('<ui-select data-testid="unset-select"></ui-select>');
   expect(html).toContain('<ui-separator orientation="vertical" decorative aria-hidden="true">');
   expect(html).toContain('<ui-separator orientation="horizontal" aria-hidden="false">');
   expect(tracked).toEqual(["like:Star"]);

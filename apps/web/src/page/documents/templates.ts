@@ -56,7 +56,7 @@ import {
   tabs,
   textArea,
   textField,
-} from "../../ui/kit";
+} from "../../ui/kit.etsx";
 import { cn, ui } from "../../ui/styles";
 import {
   apiCommand,

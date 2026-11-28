@@ -17,7 +17,7 @@ import { type Prefs, persistPrefs } from "./app/prefs";
 import { Flags, Message, Model, type Toast } from "./app/root";
 import { BrowserRoutes, gate, href, magicSignInCallback, routeFromPath } from "./app/routing";
 import { fetchSession, workspaceBySlug } from "./app/session";
-import { shellView } from "./app/shell";
+import { Shell } from "./app/shell.etsx";
 import { browserDates } from "./app/utc-date";
 import { feedbackSubscription } from "./runtime/feedback-subscription";
 import { matchesShortcut } from "./ui/sdk";
@@ -333,6 +333,6 @@ export const App = Html.component({
     changedDate,
     ...feedbackSubscription(model),
   ],
-  view: (h, model) => shellView(model, contextOf(model), h),
+  view: (_h, model) => <Shell model={model} ctx={contextOf(model)} />,
   head: ({ model }) => [Head.title("Kvitbit"), HtmlHead.lang(model.prefs.locale)],
 });

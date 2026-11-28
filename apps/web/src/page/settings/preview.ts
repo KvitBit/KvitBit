@@ -12,7 +12,7 @@ import * as Fn from "effect/Function";
 import * as Str from "effect/String";
 import type { Locale } from "../../app/prefs";
 import { type Markup, withAttributes } from "../../ui/html";
-import { badge, segmented } from "../../ui/kit";
+import { badge, segmented } from "../../ui/kit.etsx";
 import { cn, ui } from "../../ui/styles";
 import { sCopy } from "./copy";
 

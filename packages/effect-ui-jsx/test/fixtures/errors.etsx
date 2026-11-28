@@ -43,6 +43,9 @@ export const BadView = Html.component({
           wrong msg
         </button>
 
+        {/* ERR_NESTED_ARRAY */}
+        <div>{[["nested"]]}</div>
+
         {/* ERR_NATIVE_CONTROLLED_PROP */}
         <div checked />
 

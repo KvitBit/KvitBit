@@ -12,7 +12,7 @@ import * as Str from "effect/String";
 import { type Client, type Failure, request, type WebServices } from "../../app/api";
 import { writeClipboard } from "../../app/browser";
 import type { Translator } from "../../app/i18n";
-import type { BadgeTone } from "../../ui/kit";
+import type { BadgeTone } from "../../ui/kit.etsx";
 
 /** Typed wrapper over `app/api.ts#request` allowing distinct success and failure Message types. */
 const callApiImpl = <A, E, M1, M2>(

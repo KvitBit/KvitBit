@@ -48,7 +48,7 @@ import {
   table,
   tabs,
   textField,
-} from "../../ui/kit";
+} from "../../ui/kit.etsx";
 import { cardVariants, cn, controlVariants, selectableCardVariants, ui } from "../../ui/styles";
 import { sCopy } from "./copy";
 import { PasskeyItem, SessionItem } from "./models";

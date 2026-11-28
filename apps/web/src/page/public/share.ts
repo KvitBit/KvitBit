@@ -25,9 +25,9 @@ import {
   RouteCases,
 } from "../../app/page";
 import * as Remote from "../../app/remote";
-import { mark } from "../../ui/brand";
+import { mark } from "../../ui/brand.etsx";
 import { withAttributes } from "../../ui/html";
-import { icon } from "../../ui/icons";
+import { icon } from "../../ui/icons.etsx";
 import {
   amount,
   badge,
@@ -40,7 +40,7 @@ import {
   separator,
   skeleton,
   table,
-} from "../../ui/kit";
+} from "../../ui/kit.etsx";
 import { buttonVariants, cn, ui } from "../../ui/styles";
 import { paymentQrView } from "./_qr";
 import {

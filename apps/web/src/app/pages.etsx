@@ -1,5 +1,5 @@
+// @effect-diagnostics missingPipeableSignature:off
 import type { Html } from "@effect/ui/html";
-import * as Fn from "effect/Function";
 import * as Dashboard from "../page/documents/dashboard";
 import * as DocumentDetail from "../page/documents/detail";
 import * as Documents from "../page/documents/documents";
@@ -203,77 +203,69 @@ const AccountPage = definePage("Account", {
   view: Account.view,
   title: Account.title,
 });
-const viewPageImpl = <Message>(
-  h: Html.H<Message>,
-  ctx: PageContext,
-  key: string,
-  onEmit: (intent: Intent) => Message,
+export const RoutePage = <Message,>(
+  _h: Html.H<Message>,
+  {
+    ctx,
+    path,
+    onIntent,
+  }: {
+    readonly ctx: PageContext;
+    readonly path: string;
+    readonly onIntent: (intent: Intent) => Message;
+  },
 ) => {
-  const options = { props: ctx, key, onEmit };
+  const options = { ...ctx, key: path, onEmit: onIntent };
   switch (ctx.route._tag) {
     case "Landing":
-      return LandingPage(h, options);
+      return <LandingPage {...options} />;
     case "Legal":
-      return LegalPage(h, options);
+      return <LegalPage {...options} />;
     case "SignUp":
     case "SignIn":
     case "CheckEmail":
     case "AuthLink":
     case "ResetPassword":
-      return AuthPage(h, options);
+      return <AuthPage {...options} />;
     case "AndroidDownload":
-      return AndroidPage(h, options);
+      return <AndroidPage {...options} />;
     case "Share":
-      return SharePage(h, options);
+      return <SharePage {...options} />;
     case "McpConsent":
-      return ConsentPage(h, options);
+      return <ConsentPage {...options} />;
     case "Invitation":
-      return InvitationPage(h, options);
+      return <InvitationPage {...options} />;
     case "Error":
-      return ErrorPagePage(h, options);
+      return <ErrorPagePage {...options} />;
     case "Onboarding":
-      return OnboardingPage(h, options);
+      return <OnboardingPage {...options} />;
     case "Dashboard":
-      return DashboardPage(h, options);
+      return <DashboardPage {...options} />;
     case "Documents":
-      return DocumentsPage(h, options);
+      return <DocumentsPage {...options} />;
     case "DocumentNew":
     case "DocumentEdit":
-      return DocumentEditorPage(h, options);
+      return <DocumentEditorPage {...options} />;
     case "Document":
-      return DocumentDetailPage(h, options);
+      return <DocumentDetailPage {...options} />;
     case "Templates":
     case "Template":
-      return TemplatesPage(h, options);
+      return <TemplatesPage {...options} />;
     case "Contacts":
     case "Contact":
-      return ContactsPage(h, options);
+      return <ContactsPage {...options} />;
     case "PriceList":
-      return PriceListPage(h, options);
+      return <PriceListPage {...options} />;
     case "Expenses":
     case "ExpenseCapture":
     case "Expense":
-      return ExpensesPage(h, options);
+      return <ExpensesPage {...options} />;
     case "Reports":
-      return ReportsPage(h, options);
+      return <ReportsPage {...options} />;
     case "Settings":
     case "More":
-      return SettingsPage(h, options);
+      return <SettingsPage {...options} />;
     case "Account":
-      return AccountPage(h, options);
+      return <AccountPage {...options} />;
   }
 };
-
-export const viewPage: {
-  <Message>(
-    ctx: PageContext,
-    key: string,
-    onEmit: (intent: Intent) => Message,
-  ): (h: Html.H<Message>) => ReturnType<typeof viewPageImpl<Message>>;
-  <Message>(
-    h: Html.H<Message>,
-    ctx: PageContext,
-    key: string,
-    onEmit: (intent: Intent) => Message,
-  ): ReturnType<typeof viewPageImpl<Message>>;
-} = Fn.dual(4, viewPageImpl);

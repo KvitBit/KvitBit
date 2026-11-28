@@ -9,7 +9,7 @@ import type * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type * as Types from "effect/Types";
 
-type HtmlTag = Html.ContainerTag | Html.VoidTag;
+type HtmlTag = Html.ContainerTag | Html.VoidTag | "style";
 const CONTROLLED_TAGS = {
   value: ["input", "textarea", "select"],
   checked: ["input"],
@@ -72,7 +72,9 @@ interface CommonHtmlProps<B, Msg, Node> extends DataAriaAttrs {
   readonly href?: string | undefined;
   readonly src?: string | undefined;
   readonly alt?: string | undefined;
+  readonly height?: string | number | undefined;
   readonly name?: string | undefined;
+  readonly lang?: string | undefined;
   readonly for?: string | undefined;
   readonly placeholder?: string | undefined;
   readonly tabIndex?: number | undefined;
@@ -110,6 +112,8 @@ export type CustomElementProps<
   keyof P
 > &
   CustomElementPropAttrs<SchemaTypesOf<P>> & {
+    readonly "as-child"?: boolean | undefined;
+  } & {
     readonly [Prop in Exclude<ControlledProp, keyof P>]?: never;
   } & EventProps<Omit<Html.Events, keyof E> & SchemaTypesOf<E>, Msg>;
 
@@ -126,6 +130,9 @@ type NullableIfEmpty<P> = Record<never, never> extends P ? P | null : P;
 
 type ChildReqs<C extends ReadonlyArray<unknown>> = View.Requirements<C[number]>;
 
+type CheckedChildren<C, Msg> =
+  NoInfer<C> extends ReadonlyArray<View.Input<Msg, unknown>> ? unknown : never;
+
 type PropSchemas = Readonly<Record<string, Schema.Top>>;
 type EventSchemas = Readonly<Record<string, Schema.Decoder<unknown>>>;
 type CustomTarget = Pick<
@@ -136,13 +143,16 @@ type CustomTarget = Pick<
 type ComponentTarget = Component.Any | Component.Headless.Any;
 
 type AttributeNames = Readonly<Partial<Record<string, string>>>;
-type ScalarProps<T extends CustomTarget> = {
-  readonly [K in keyof T["properties"] as SchemaTypesOf<T["properties"]>[K] extends
-    | string
-    | number
-    | boolean
+type ReflectableKey<P, K extends keyof P> = [NonNullable<P[K]>] extends [never]
+  ? never
+  : NonNullable<P[K]> extends string | number | boolean
     ? K
-    : never]?: string;
+    : never;
+type ScalarProps<T extends CustomTarget> = {
+  readonly [K in keyof T["properties"] as ReflectableKey<
+    SchemaTypesOf<T["properties"]>,
+    K
+  >]?: string;
 };
 const reflectedAttributes = new WeakMap<WeakKey, AttributeNames>();
 
@@ -233,32 +243,40 @@ export interface EffectUiJsx<Msg> {
     ...children: C
   ) => View.Children<Msg, ChildReqs<C>>;
 
-  readonly tag: <
-    Tag extends HtmlTag,
-    RM = never,
-    RU = never,
-    const C extends NoInfer<Tag> extends Html.VoidTag
-      ? readonly []
-      : ReadonlyArray<View.Input<Msg, unknown>> = readonly [],
-  >(
-    tag: Tag,
-    props:
-      | (TagPropsMap<Msg>[NoInfer<Tag>] &
-          ModifierRequirements<BuilderMap<Msg>[NoInfer<Tag>], Msg, RM, RU>)
-      | null,
-    ...children: C
-  ) => Tag extends Html.VoidTag
-    ? Html.VoidElement<Msg, RM | RU, Html.EventsOf<Tag>, DomNode<Tag>, Tag>
-    : Html.Element<Msg, RM | RU | ChildReqs<C>, Html.EventsOf<Tag>, DomNode<Tag>, Tag>;
+  readonly tag: {
+    <
+      Tag extends Exclude<HtmlTag, Html.VoidTag>,
+      Child extends View.Children<Msg, unknown>[number],
+      RM = never,
+      RU = never,
+    >(
+      tag: Tag,
+      props:
+        | (TagPropsMap<Msg>[NoInfer<Tag>] &
+            ModifierRequirements<BuilderMap<Msg>[NoInfer<Tag>], Msg, RM, RU>)
+        | null,
+      child: ReadonlyArray<Child>,
+    ): Html.Element<Msg, RM | RU | View.Requirements<Child>, Html.EventsOf<Tag>, DomNode<Tag>, Tag>;
+    <Tag extends HtmlTag, const C extends ReadonlyArray<unknown>, RM = never, RU = never>(
+      tag: Tag,
+      props:
+        | (TagPropsMap<Msg>[NoInfer<Tag>] &
+            ModifierRequirements<BuilderMap<Msg>[NoInfer<Tag>], Msg, RM, RU>)
+        | null,
+      ...children: C & CheckedChildren<C, Msg> & (Tag extends Html.VoidTag ? readonly [] : unknown)
+    ): Tag extends Html.VoidTag
+      ? Html.VoidElement<Msg, RM | RU, Html.EventsOf<Tag>, DomNode<Tag>, Tag>
+      : Html.Element<Msg, RM | RU | ChildReqs<C>, Html.EventsOf<Tag>, DomNode<Tag>, Tag>;
+  };
 
   readonly comp: {
     <Target extends CustomTarget>(
       target: Target,
-    ): <const C extends CompChildren<NoInfer<Target>, Msg> = never, RM = never, RU = never>(
+    ): <const C extends ReadonlyArray<unknown>, RM = never, RU = never>(
       h: Html.H<Msg>,
       props: CompProps<NoInfer<Target>, Msg> &
         (ModifierRequirements<CustomBuilder<NoInfer<Target>, Msg>, Msg, RM, RU> | null),
-      ...children: C
+      ...children: C & CheckedChildren<C, Msg>
     ) => CompReturn<Target, Msg, C, RM | RU>;
 
     <Target extends ComponentTarget>(
@@ -402,7 +420,7 @@ export function createJsx<Msg>(h: Html.H<Msg>): unknown {
   const frag = (...children: ReadonlyArray<unknown>) => children.flat(Number.POSITIVE_INFINITY);
 
   const tag = (name: string, props: RuntimeProps | null, ...children: ReadonlyArray<unknown>) => {
-    const base = Html.tags[name];
+    const base = name === "style" ? new Html.Element("style") : Html.tags[name];
     if (base === undefined) {
       throw new TypeError(`Unknown @effect/ui HTML tag: <${name}>`);
     }

@@ -46,7 +46,7 @@ import { browserCommand, type PageCommand, apiCommand as runApi } from "../../ap
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import type { Locale as AppLocale } from "../../app/prefs";
 import type { Markup } from "../../ui/html";
-import { type BadgeTone, badge } from "../../ui/kit";
+import { type BadgeTone, badge } from "../../ui/kit.etsx";
 
 // --- Concrete wire schemas for domain placeholders -----------------------------------------------
 

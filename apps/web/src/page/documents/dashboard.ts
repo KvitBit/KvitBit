@@ -21,9 +21,9 @@ import {
 } from "../../app/page";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
-import { barChart } from "../../ui/bars";
+import { barChart } from "../../ui/bars.etsx";
 import type { Markup } from "../../ui/html";
-import { icon } from "../../ui/icons";
+import { icon } from "../../ui/icons.etsx";
 import {
   amount,
   badge,
@@ -38,7 +38,7 @@ import {
   page,
   pageHeader,
   skeleton,
-} from "../../ui/kit";
+} from "../../ui/kit.etsx";
 import { cn, ui } from "../../ui/styles";
 import {
   apiCommand,

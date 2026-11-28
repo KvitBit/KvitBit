@@ -69,7 +69,7 @@ import {
   skeleton,
   textArea,
   textField,
-} from "../../ui/kit";
+} from "../../ui/kit.etsx";
 import { UiInput } from "../../ui/sdk";
 import { cn, controlVariants, ui } from "../../ui/styles";
 import {

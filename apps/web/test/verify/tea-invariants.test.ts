@@ -58,7 +58,7 @@ import {
 } from "../../src/app/routing";
 import type { SessionState } from "../../src/app/session";
 import { DEMO_USER, DEMO_WORKSPACE, DEMO_WORKSPACES, demoId } from "../../src/demo/shell";
-import { init, Message, type Model, Navigate, update } from "../../src/main";
+import { init, Message, type Model, Navigate, update } from "../../src/main.etsx";
 
 const { join, relative, resolve } = Path.Path.pipe(Effect.provide(Path.layer), Effect.runSync);
 const WEB_SRC = resolve(import.meta.dirname, "../../src");

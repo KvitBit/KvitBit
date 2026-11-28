@@ -38,7 +38,7 @@ import {
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
 import type { Markup } from "../../ui/html";
-import { icon } from "../../ui/icons";
+import { icon } from "../../ui/icons.etsx";
 import {
   badge,
   banner,
@@ -61,7 +61,7 @@ import {
   textArea,
   textField,
   toggleChip,
-} from "../../ui/kit";
+} from "../../ui/kit.etsx";
 import { cn, ui } from "../../ui/styles";
 import {
   apiCommand,

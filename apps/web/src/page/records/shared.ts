@@ -33,7 +33,7 @@ import { type Failure, failureFromUnknown } from "../../app/api";
 import { browserOrigin, downloadFile, fetchBrowserOk } from "../../app/browser";
 import type { Translator } from "../../app/i18n";
 import type { PageContext } from "../../app/page";
-import type { BadgeTone } from "../../ui/kit";
+import type { BadgeTone } from "../../ui/kit.etsx";
 
 export { apiCommand } from "../../app/commands";
 

@@ -18,7 +18,7 @@ import {
   textArea,
   textField,
   toggleChip,
-} from "../../src/ui/kit";
+} from "../../src/ui/kit.etsx";
 import { ariaKeyshortcuts, formatShortcut, matchesShortcut, registerUiSdk } from "../../src/ui/sdk";
 
 const matchPattern = /K/;
@@ -88,6 +88,7 @@ const Harness = Html.component({
       textField(h, {
         id: "h-name",
         label: "Workspace name",
+        error: "Required",
         value: model.name,
         onInput: (value) => HarnessMessage.ChangedName({ value }),
       }),
@@ -305,7 +306,9 @@ describe("@ui-sdk/core and @ui-sdk/web integration", () => {
 
   test("hydrates SSR custom elements in place and upgrades them without node replacement", async () => {
     const rendered = await Effect.runPromise(HtmlServer.renderToHtml(Harness, {}));
-    expect(rendered.html).toContain("<ui-field");
+    expect(rendered.html).toContain(
+      '<ui-field class="flex min-w-0 flex-col gap-1" data-slot="field" name="h-name" invalid>',
+    );
     expect(rendered.html).toContain("<ui-select");
     expect(rendered.html).toContain("<ui-segmented-control");
     expect(rendered.html).toContain("<ui-checkbox");

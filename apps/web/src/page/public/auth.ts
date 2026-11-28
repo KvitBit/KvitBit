@@ -29,10 +29,10 @@ import {
 import * as Remote from "../../app/remote";
 import { href, magicSignInCallback, safeReturnTo } from "../../app/routing";
 import { performPasskeyAuthentication } from "../../app/webauthn";
-import { lockup } from "../../ui/brand";
+import { lockup } from "../../ui/brand.etsx";
 import type { Markup } from "../../ui/html";
-import { icon } from "../../ui/icons";
-import { banner, button, card, checkbox, segmented, textField } from "../../ui/kit";
+import { icon } from "../../ui/icons.etsx";
+import { banner, button, card, checkbox, segmented, textField } from "../../ui/kit.etsx";
 import { botProofVariants, buttonVariants, cn, ui } from "../../ui/styles";
 import {
   BotProofState,

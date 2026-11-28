@@ -60,7 +60,7 @@ import {
   table,
   tabs,
   textField,
-} from "../../ui/kit";
+} from "../../ui/kit.etsx";
 import { buttonVariants, cn, ui } from "../../ui/styles";
 import {
   apiCommand,

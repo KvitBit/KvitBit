@@ -34,7 +34,7 @@ import {
   tabs,
   textArea,
   textField,
-} from "../../ui/kit";
+} from "../../ui/kit.etsx";
 import {
   bannerVariants,
   buttonVariants,

@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema";
 import { copy, translator } from "../../app/i18n";
 import { type PageContext, type PageReturn, RouteCases } from "../../app/page";
 import { href } from "../../app/routing";
-import { card, linkButton, pageHeader, tabs } from "../../ui/kit";
+import { card, linkButton, pageHeader, tabs } from "../../ui/kit.etsx";
 
 export const Route = RouteCases.Legal;
 export type Route = typeof Route.Type;

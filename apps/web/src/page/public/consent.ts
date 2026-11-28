@@ -32,7 +32,7 @@ import {
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
 import { withAttributes } from "../../ui/html";
-import { icon } from "../../ui/icons";
+import { icon } from "../../ui/icons.etsx";
 import {
   badge,
   banner,
@@ -43,7 +43,7 @@ import {
   segmented,
   selectField,
   skeleton,
-} from "../../ui/kit";
+} from "../../ui/kit.etsx";
 import { cn, ui } from "../../ui/styles";
 import { callApi, failureMessage, redirectLocation } from "./_shared";
 

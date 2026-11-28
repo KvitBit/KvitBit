@@ -285,7 +285,7 @@
           },
           {
             // Effect UI defines App's callable signature and attaches runtime properties.
-            "include": ["apps/web/src/main.ts"],
+            "include": ["apps/web/src/main.etsx"],
             "options": { "diagnosticSeverity": { "missingPipeableSignature": "off" } }
           },
           {

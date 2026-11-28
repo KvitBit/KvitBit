@@ -24,7 +24,7 @@ import {
 } from "../../app/page";
 import * as Remote from "../../app/remote";
 import { svgImage } from "../../ui/html";
-import { icon } from "../../ui/icons";
+import { icon } from "../../ui/icons.etsx";
 import {
   badge,
   banner,
@@ -35,7 +35,7 @@ import {
   mono,
   pageHeader,
   skeleton,
-} from "../../ui/kit";
+} from "../../ui/kit.etsx";
 import { buttonVariants, cn, ui } from "../../ui/styles";
 import { copyToClipboard, formatBytes } from "./_shared";
 

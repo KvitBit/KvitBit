@@ -43,7 +43,7 @@ import {
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
 import { withAttributes } from "../../ui/html";
-import { icon } from "../../ui/icons";
+import { icon } from "../../ui/icons.etsx";
 import {
   amount,
   badge,
@@ -57,7 +57,7 @@ import {
   selectField,
   separator,
   textField,
-} from "../../ui/kit";
+} from "../../ui/kit.etsx";
 import { cn, controlVariants, ui } from "../../ui/styles";
 import { callApi, failureMessage, slugifyName } from "./_shared";
 
