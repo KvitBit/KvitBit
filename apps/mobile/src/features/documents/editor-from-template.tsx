@@ -1,0 +1,151 @@
+import type { TemplateId } from "@kvitbit/domain/contract";
+import { UiError } from "@kvitbit/ui-port/api";
+import * as Effect from "effect/Effect";
+import { useEffect, useState } from "react";
+import { type I18n, useI18n } from "../../i18n/i18n-provider";
+import { navigate } from "../../navigation/routes";
+import { useApi, useReloadSignal } from "../../runtime/api-runtime";
+import {
+  fromMobilePromise,
+  isRequestIntentExpired,
+  requestIntentFailure,
+} from "../../runtime/request-intent";
+import { Banner, Button, Loading, type Overlay, Screen, useOverlay } from "../../ui";
+import { useWorkspace } from "../../workspace/workspace-provider";
+import { canWriteWorkspace } from "../dashboard/model";
+import { runFeatureEffect } from "../ui-effect";
+import { requestErrorText, useRequestOwner } from "./request-mutation";
+import { discardExpiredTemplateImport, importTemplate } from "./template-import";
+
+export function DocumentFromTemplateScreen({ templateId }: { readonly templateId: TemplateId }) {
+  const { workspace } = useWorkspace();
+  const i18n = useI18n();
+  const { t, local, text } = i18n;
+  const { run } = useApi();
+  const overlay = useOverlay();
+  const requestOwner = useRequestOwner(workspace.id);
+  const writable = canWriteWorkspace(workspace);
+  const [failure, setFailure] = useState<UiError | null>(null);
+  const [importSignal, reloadImport] = useReloadSignal();
+  const retry = () => {
+    setFailure(null);
+    reloadImport();
+  };
+  const { restarting, startNewImport } = useTemplateImportRestart({
+    requestOwner,
+    templateId,
+    i18n,
+    overlay,
+    retry,
+    setFailure,
+  });
+  const expired = failure !== null && isRequestIntentExpired(failure);
+
+  useEffect(() => {
+    if (!writable || requestOwner === null || importSignal.aborted) return;
+    let active = true;
+    runFeatureEffect(importTemplate(requestOwner, workspace, templateId, run)).then((result) => {
+      if (!active || importSignal.aborted) return;
+      if (result._tag === "Err") {
+        setFailure(result.error);
+      } else {
+        navigate(
+          { _tag: "DocumentEdit", ws: workspace.slug, id: result.value.id },
+          { replace: true },
+        );
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [importSignal, requestOwner, run, templateId, workspace, writable]);
+
+  return (
+    <Screen title={t("documents.editor.titleDraft")} back>
+      {!writable ? (
+        <Banner text={t(workspace.closed ? "shell.closedWorkspace" : "error.forbidden")} />
+      ) : failure === null ? (
+        <Loading label={t("common.state.loading")} />
+      ) : (
+        <>
+          <Banner text={requestErrorText(failure, { local, text })} />
+          {expired ? (
+            <>
+              <Button
+                kind="outlined"
+                label={local({ cs: "Zkontrolovat doklady", en: "Review documents" })}
+                testID="template-import-review-documents"
+                disabled={restarting}
+                onPress={() =>
+                  navigate({ _tag: "Documents", ws: workspace.slug, query: {} }, { replace: true })
+                }
+              />
+              <Button
+                label={local({ cs: "Zahájit nový import", en: "Start new import" })}
+                testID="template-import-start-new"
+                busy={restarting}
+                onPress={() => startNewImport()}
+              />
+            </>
+          ) : (
+            <Button
+              label={t("common.action.retry")}
+              testID="template-import-retry"
+              onPress={retry}
+            />
+          )}
+        </>
+      )}
+    </Screen>
+  );
+}
+
+function useTemplateImportRestart({
+  requestOwner,
+  templateId,
+  i18n: { local, t },
+  overlay,
+  retry,
+  setFailure,
+}: {
+  readonly requestOwner: string | null;
+  readonly templateId: TemplateId;
+  readonly i18n: I18n;
+  readonly overlay: Overlay;
+  readonly retry: () => void;
+  readonly setFailure: (failure: UiError) => void;
+}) {
+  const [restarting, setRestarting] = useState(false);
+  const startNewImport = Effect.fn("startNewImport")(function* () {
+    if (requestOwner === null || restarting === true) return;
+    setRestarting(true);
+    const label = local({ cs: "Zahájit nový import", en: "Start new import" });
+    yield* Effect.gen(function* () {
+      const confirmed = yield* fromMobilePromise(() =>
+        overlay.confirm({
+          title: label,
+          body: local({
+            cs: "Zkontrolujte, zda už předchozí import nevytvořil koncept. Pokračováním vytvoříte nový koncept.",
+            en: "Check whether the earlier import already created a draft. Continuing will start a new draft.",
+          }),
+          confirmLabel: label,
+          cancelLabel: t("common.action.cancel"),
+        }),
+      );
+      if (!confirmed) return;
+      yield* discardExpiredTemplateImport(requestOwner, templateId);
+      retry();
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.sync(() =>
+          setFailure(
+            error._tag === "SchemaError" ? UiError.offline : requestIntentFailure(error.cause),
+          ),
+        ),
+      ),
+      Effect.ensuring(Effect.sync(() => setRestarting(false))),
+    );
+  }, runFeatureEffect);
+
+  return { restarting, startNewImport };
+}
