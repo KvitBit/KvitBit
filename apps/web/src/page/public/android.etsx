@@ -24,20 +24,20 @@ import {
 } from "../../app/page";
 import * as Remote from "../../app/remote";
 import { svgImage } from "../../ui/html";
-import { icon } from "../../ui/icons.etsx";
+import { Icon } from "../../ui/icons.etsx";
 import {
-  badge,
-  banner,
-  button,
-  card,
-  cardTitle,
-  dl,
-  mono,
-  pageHeader,
-  skeleton,
+  Badge,
+  Banner,
+  Button,
+  Card,
+  CardTitle,
+  Dl,
+  Mono,
+  PageHeader,
+  Skeleton,
 } from "../../ui/kit.etsx";
 import { buttonVariants, cn, ui } from "../../ui/styles";
-import { copyToClipboard, formatBytes } from "./_shared";
+import { copyToClipboard, formatBytes } from "./_shared.etsx";
 
 export const Route = RouteCases.AndroidDownload;
 export type Route = typeof Route.Type;
@@ -177,170 +177,160 @@ export const title: {
   (_model: Model, ctx: PageContext): string;
 } = Fn.dual(2, titleImpl);
 
-const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
+const viewImpl = (model: Model, ctx: PageContext, _h: Html.H<Message>) => {
   const t = translator(ctx.locale);
   const release = Remote.dataOf(model.release);
   const obtainiumHref = release?.obtainiumUrl ?? local(ctx.locale, "defaultObtainium");
 
-  return h.div.class("mx-auto flex w-full max-w-[920px] flex-col gap-5 px-6 pt-7 pb-16").children([
-    pageHeader(h, {
-      title: t.t("public.androidDownload.title"),
-      subtitle: t.t("public.androidDownload.subtitle"),
-    }),
-    ...(model.release._tag === "Failed"
-      ? [
-          banner(h, {
-            text: t.t("public.androidDownload.releaseFailed"),
-            tone: "error",
-            action: button(h, {
-              label: t.t("common.action.retry"),
-              onClick: Message.ClickedRetry(),
-              small: true,
-            }),
-          }),
-        ]
-      : []),
-    h.div.class("grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-4").children([
-      card(h, [
-        cardTitle(
-          h,
-          local(ctx.locale, "directTitle"),
-          release !== undefined
-            ? [
-                badge(
-                  h,
-                  t.t("public.androidDownload.version", { version: release.version }),
-                  "paid",
-                ),
-              ]
-            : [],
-        ),
-        h.div.class(ui.stack).children([
-          h.p.class(ui.muted).children([local(ctx.locale, "directBody")]),
-          ...(model.release._tag === "Loading"
-            ? [skeleton(h, "60%", "1.25rem"), skeleton(h, "45%", "2.25rem")]
-            : release !== undefined
+  return (
+    <div class="mx-auto flex w-full max-w-[920px] flex-col gap-5 px-6 pt-7 pb-16">
+      <PageHeader
+        title={t.t("public.androidDownload.title")}
+        subtitle={t.t("public.androidDownload.subtitle")}
+      />
+      {model.release._tag === "Failed"
+        ? [
+            <Banner
+              text={t.t("public.androidDownload.releaseFailed")}
+              tone="error"
+              action={
+                <Button
+                  label={t.t("common.action.retry")}
+                  onClick={Message.ClickedRetry()}
+                  small={true}
+                />
+              }
+            />,
+          ]
+        : []}
+      <div class="grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-4">
+        <Card>
+          <CardTitle
+            title={local(ctx.locale, "directTitle")}
+            actions={
+              release !== undefined
+                ? [
+                    <Badge
+                      label={t.t("public.androidDownload.version", { version: release.version })}
+                      tone="paid"
+                    />,
+                  ]
+                : []
+            }
+          />
+          <div class={ui.stack}>
+            <p class={ui.muted}>{local(ctx.locale, "directBody")}</p>
+            {model.release._tag === "Loading"
               ? [
-                  dl(h, [
-                    [
-                      Str.trim(t.t("public.androidDownload.version", { version: "" })),
-                      mono(h, `${release.version} (${release.versionCode})`),
-                    ],
-                    [
-                      Str.trim(t.t("public.androidDownload.size", { size: "" })),
-                      formatBytes(release.sizeBytes),
-                    ],
-                    [
-                      local(ctx.locale, "releasedOn"),
-                      Format.formatDate({
-                        locale: ctx.locale,
-                        date: Str.slice(0, 10)(release.releasedAt),
-                      }),
-                    ],
-                    [local(ctx.locale, "minSdk"), `API ${release.minAndroidSdk}+`],
-                  ]),
-                  h.div.class(ui.row).children([
-                    h.a
-                      .class(buttonVariants({ variant: "primary" }))
-                      .attr("href", release.apkUrl)
-                      .attr("download", `kvitbit-${release.version}.apk`)
-                      .children([icon(h, "download", 16), t.t("public.androidDownload.download")]),
-                  ]),
+                  <Skeleton width="60%" height="1.25rem" />,
+                  <Skeleton width="45%" height="2.25rem" />,
                 ]
-              : []),
-        ]),
-      ]),
-      card(h, [
-        h.div
-          .class(ui.row)
-          .children([
-            h.img
-              .class(
-                "inline-flex h-9 w-9 flex-none items-center justify-center rounded-control bg-primary-container text-on-primary-container",
-              )
-              .attr("src", svgImage(OBTAINIUM_MARK_SVG))
-              .attr("alt", ""),
-            h.h2.children([t.t("public.androidDownload.obtainium.title")]),
-          ]),
-        h.div.class(cn(ui.stack, "mt-3")).children([
-          h.p.class(ui.muted).children([t.t("public.androidDownload.obtainium.body")]),
-          h.div
-            .class("flex flex-col gap-1")
-            .children([
-              h.strong.class(ui.small).children([local(ctx.locale, "obtainiumStepsTitle")]),
-              h.span.class(cn(ui.small, ui.muted)).children([local(ctx.locale, "obtainiumStep1")]),
-              h.span.class(cn(ui.small, ui.muted)).children([local(ctx.locale, "obtainiumStep2")]),
-              h.span.class(cn(ui.small, ui.muted)).children([local(ctx.locale, "obtainiumStep3")]),
-            ]),
-          h.div.class(ui.row).children([
-            h.a
-              .class(buttonVariants({ variant: "primary" }))
-              .attr("href", obtainiumHref)
-              .children([t.t("public.androidDownload.obtainium.cta")]),
-          ]),
-        ]),
-      ]),
-    ]),
-    ...(release !== undefined
-      ? [
-          card(h, [
-            cardTitle(h, local(ctx.locale, "verifyTitle")),
-            h.div.class(ui.stack).children([
-              h.div.class(ui.field).children([
-                h.span.class(ui.fieldLabel).children([t.t("public.androidDownload.checksum")]),
-                h.div
-                  .class(
-                    "flex items-center justify-between gap-2.5 break-all rounded-control border border-outline-variant bg-surface-container-low px-2.5 py-2",
-                  )
-                  .children([
-                    mono(h, release.apkSha256),
-                    button(h, {
-                      label: t.t("public.androidDownload.copyChecksum"),
-                      onClick: Message.ClickedCopy({ value: release.apkSha256 }),
-                      small: true,
-                    }),
-                  ]),
-              ]),
-              h.div.class(ui.field).children([
-                h.span.class(ui.fieldLabel).children([t.t("public.androidDownload.signingCert")]),
-                h.div
-                  .class(
-                    "flex items-center justify-between gap-2.5 break-all rounded-control border border-outline-variant bg-surface-container-low px-2.5 py-2",
-                  )
-                  .children([
-                    mono(h, release.signingCertSha256),
-                    button(h, {
-                      label: local(ctx.locale, "copyCert"),
-                      onClick: Message.ClickedCopy({ value: release.signingCertSha256 }),
-                      small: true,
-                    }),
-                  ]),
-              ]),
-            ]),
-          ]),
-        ]
-      : []),
-    card(
-      h,
-      [
-        h.div.class(ui.spread).children([
-          h.div
-            .class("flex flex-col gap-1")
-            .children([
-              h.h2.children([local(ctx.locale, "pwaTitle")]),
-              h.p.class(ui.muted).children([local(ctx.locale, "pwaBody")]),
-            ]),
-          h.a
-            .class(buttonVariants({ variant: "secondary" }))
-            .attr("href", "/app/")
-            .attr("rel", "external")
-            .children([local(ctx.locale, "pwaCta")]),
-        ]),
-      ],
-      [],
-      true,
-    ),
-  ]);
+              : release !== undefined
+                ? [
+                    <Dl
+                      rows={[
+                        [
+                          Str.trim(t.t("public.androidDownload.version", { version: "" })),
+                          <Mono value={`${release.version} (${release.versionCode})`} />,
+                        ],
+                        [
+                          Str.trim(t.t("public.androidDownload.size", { size: "" })),
+                          formatBytes(release.sizeBytes),
+                        ],
+                        [
+                          local(ctx.locale, "releasedOn"),
+                          Format.formatDate({
+                            locale: ctx.locale,
+                            date: Str.slice(0, 10)(release.releasedAt),
+                          }),
+                        ],
+                        [local(ctx.locale, "minSdk"), `API ${release.minAndroidSdk}+`],
+                      ]}
+                    />,
+                    <div class={ui.row}>
+                      <a
+                        class={buttonVariants({ variant: "primary" })}
+                        href={release.apkUrl}
+                        {...{ download: `kvitbit-${release.version}.apk` }}
+                      >
+                        <Icon name="download" size={16} />
+                        {t.t("public.androidDownload.download")}
+                      </a>
+                    </div>,
+                  ]
+                : []}
+          </div>
+        </Card>
+        <Card>
+          <div class={ui.row}>
+            {/* biome-ignore lint/performance/noImgElement: This local icon uses an SVG data URL. */}
+            <img
+              class="inline-flex h-9 w-9 flex-none items-center justify-center rounded-control bg-primary-container text-on-primary-container"
+              src={svgImage(OBTAINIUM_MARK_SVG)}
+              alt=""
+            />
+            <h2>{t.t("public.androidDownload.obtainium.title")}</h2>
+          </div>
+          <div class={cn(ui.stack, "mt-3")}>
+            <p class={ui.muted}>{t.t("public.androidDownload.obtainium.body")}</p>
+            <div class="flex flex-col gap-1">
+              <strong class={ui.small}>{local(ctx.locale, "obtainiumStepsTitle")}</strong>
+              <span class={cn(ui.small, ui.muted)}>{local(ctx.locale, "obtainiumStep1")}</span>
+              <span class={cn(ui.small, ui.muted)}>{local(ctx.locale, "obtainiumStep2")}</span>
+              <span class={cn(ui.small, ui.muted)}>{local(ctx.locale, "obtainiumStep3")}</span>
+            </div>
+            <div class={ui.row}>
+              <a class={buttonVariants({ variant: "primary" })} href={obtainiumHref}>
+                {t.t("public.androidDownload.obtainium.cta")}
+              </a>
+            </div>
+          </div>
+        </Card>
+      </div>
+      {release !== undefined
+        ? [
+            <Card>
+              <CardTitle title={local(ctx.locale, "verifyTitle")} />
+              <div class={ui.stack}>
+                <div class={ui.field}>
+                  <span class={ui.fieldLabel}>{t.t("public.androidDownload.checksum")}</span>
+                  <div class="flex items-center justify-between gap-2.5 break-all rounded-control border border-outline-variant bg-surface-container-low px-2.5 py-2">
+                    <Mono value={release.apkSha256} />
+                    <Button
+                      label={t.t("public.androidDownload.copyChecksum")}
+                      onClick={Message.ClickedCopy({ value: release.apkSha256 })}
+                      small={true}
+                    />
+                  </div>
+                </div>
+                <div class={ui.field}>
+                  <span class={ui.fieldLabel}>{t.t("public.androidDownload.signingCert")}</span>
+                  <div class="flex items-center justify-between gap-2.5 break-all rounded-control border border-outline-variant bg-surface-container-low px-2.5 py-2">
+                    <Mono value={release.signingCertSha256} />
+                    <Button
+                      label={local(ctx.locale, "copyCert")}
+                      onClick={Message.ClickedCopy({ value: release.signingCertSha256 })}
+                      small={true}
+                    />
+                  </div>
+                </div>
+              </div>
+            </Card>,
+          ]
+        : []}
+      <Card flat={true}>
+        <div class={ui.spread}>
+          <div class="flex flex-col gap-1">
+            <h2>{local(ctx.locale, "pwaTitle")}</h2>
+            <p class={ui.muted}>{local(ctx.locale, "pwaBody")}</p>
+          </div>
+          <a class={buttonVariants({ variant: "secondary" })} href="/app/" {...{ rel: "external" }}>
+            {local(ctx.locale, "pwaCta")}
+          </a>
+        </div>
+      </Card>
+    </div>
+  );
 };
 
 export const view: {

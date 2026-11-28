@@ -1,7 +1,6 @@
+// @effect-diagnostics missingPipeableSignature:off
 import type { Html } from "@effect/ui/html";
 import * as Arr from "effect/Array";
-import * as Fn from "effect/Function";
-import * as Predicate from "effect/Predicate";
 import { type Markup, svgImage } from "../../ui/html";
 /**
  * ISO/IEC 18004 SVG QR renderer for SPAYD / EPC payment payloads (via `uqr`).
@@ -31,21 +30,20 @@ const qrSvgMarkup = (payload: string, sizePx = 168): string => {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${sizePx}" height="${sizePx}" viewBox="0 0 ${viewBox} ${viewBox}" fill="black" shape-rendering="crispEdges" focusable="false" aria-hidden="true"><rect width="${viewBox}" height="${viewBox}" fill="white"/>${Arr.join(rects, "")}</svg>`;
 };
 
-const paymentQrViewImpl = <M>(
-  h: Html.H<M>,
-  payload: string,
-  ariaLabel: string,
-  sizePx = 168,
-): Markup<M> =>
-  h.div
-    .class(
-      "inline-flex rounded-control border border-outline-variant bg-surface-container-lowest p-2.5 text-on-surface",
-    )
-    .attr("role", "img")
-    .attr("aria-label", ariaLabel)
-    .children([h.img.attr("src", svgImage(qrSvgMarkup(payload, sizePx))).attr("alt", "")]);
-
-export const paymentQrView: {
-  <M>(payload: string, ariaLabel: string, sizePx?: number): (h: Html.H<M>) => Markup<M>;
-  <M>(h: Html.H<M>, payload: string, ariaLabel: string, sizePx?: number): Markup<M>;
-} = Fn.dual((args) => Predicate.isObject(args[0]), paymentQrViewImpl);
+export const PaymentQrView = <M,>(
+  _h: Html.H<M>,
+  {
+    payload,
+    ariaLabel,
+    sizePx = 168,
+  }: { readonly payload: string; readonly ariaLabel: string; readonly sizePx?: number | undefined },
+): Markup<M> => (
+  <div
+    class="inline-flex rounded-control border border-outline-variant bg-surface-container-lowest p-2.5 text-on-surface"
+    role="img"
+    aria-label={ariaLabel}
+  >
+    {/* biome-ignore lint/performance/noImgElement: The QR code is generated as an SVG data URL. */}
+    <img src={svgImage(qrSvgMarkup(payload, sizePx))} alt="" />
+  </div>
+);

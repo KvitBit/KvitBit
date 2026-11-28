@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema";
 import { copy, translator } from "../../app/i18n";
 import { type PageContext, type PageReturn, RouteCases } from "../../app/page";
 import { href } from "../../app/routing";
-import { card, linkButton, pageHeader, tabs } from "../../ui/kit.etsx";
+import { Card, LinkButton, PageHeader, Tabs } from "../../ui/kit.etsx";
 
 export const Route = RouteCases.Legal;
 export type Route = typeof Route.Type;
@@ -117,7 +117,7 @@ export const title: {
   (model: Model, ctx: PageContext): string;
 } = Fn.dual(2, titleImpl);
 
-const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
+const viewImpl = (model: Model, ctx: PageContext, _h: Html.H<Message>) => {
   const t = translator(ctx.locale);
   const heading = model.kind === "terms" ? t.t("public.legal.terms") : t.t("public.legal.privacy");
   const sections =
@@ -155,51 +155,51 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
           },
         ];
 
-  return h.div.class("mx-auto flex w-full max-w-[780px] flex-col gap-5 px-6 pt-7 pb-16").children([
-    pageHeader(h, {
-      title: heading,
-      subtitle: local(ctx.locale, "updated"),
-      actions: [
-        linkButton(h, {
-          label: local(ctx.locale, "backHome"),
-          href: href({ _tag: "Landing" }),
-          variant: "ghost",
-          small: true,
-        }),
-      ],
-    }),
-    tabs(h, {
-      label: local(ctx.locale, "navLabel"),
-      selected: model.kind,
-      items: [
-        {
-          id: "terms",
-          label: t.t("public.legal.terms"),
-          href: href({ _tag: "Legal", page: "terms" }),
-        },
-        {
-          id: "privacy",
-          label: t.t("public.legal.privacy"),
-          href: href({ _tag: "Legal", page: "privacy" }),
-        },
-      ],
-    }),
-    card(h, [
-      h.article
-        .class("flex flex-col gap-5")
-        .children([
-          h.p.children([local(ctx.locale, model.kind === "terms" ? "termsIntro" : "privacyIntro")]),
-          ...Arr.map(sections, (s) =>
-            h.section
-              .class("flex flex-col gap-2")
-              .children([
-                h.h2.children([s.title]),
-                h.p.class("leading-relaxed text-on-surface-variant").children([s.body]),
-              ]),
-          ),
-        ]),
-    ]),
-  ]);
+  return (
+    <div class="mx-auto flex w-full max-w-[780px] flex-col gap-5 px-6 pt-7 pb-16">
+      <PageHeader
+        title={heading}
+        subtitle={local(ctx.locale, "updated")}
+        actions={[
+          <LinkButton
+            label={local(ctx.locale, "backHome")}
+            href={href({ _tag: "Landing" })}
+            variant="ghost"
+            small={true}
+          />,
+        ]}
+      />
+      <Tabs
+        label={local(ctx.locale, "navLabel")}
+        selected={model.kind}
+        items={[
+          {
+            id: "terms",
+            label: t.t("public.legal.terms"),
+            href: href({ _tag: "Legal", page: "terms" }),
+          },
+          {
+            id: "privacy",
+            label: t.t("public.legal.privacy"),
+            href: href({ _tag: "Legal", page: "privacy" }),
+          },
+        ]}
+      />
+      <Card>
+        <article class="flex flex-col gap-5">
+          {[
+            <p>{local(ctx.locale, model.kind === "terms" ? "termsIntro" : "privacyIntro")}</p>,
+            ...Arr.map(sections, (s) => (
+              <section class="flex flex-col gap-2">
+                <h2>{s.title}</h2>
+                <p class="leading-relaxed text-on-surface-variant">{s.body}</p>
+              </section>
+            )),
+          ]}
+        </article>
+      </Card>
+    </div>
+  );
 };
 
 export const view: {

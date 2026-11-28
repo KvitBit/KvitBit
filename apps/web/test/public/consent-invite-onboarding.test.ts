@@ -13,9 +13,9 @@ import type { Failure } from "../../src/app/api";
 import { definePage } from "../../src/app/page";
 import { routes as publicDemoRoutes } from "../../src/demo/public";
 import { match } from "../../src/demo/router";
-import * as Consent from "../../src/page/public/consent";
-import * as Invitation from "../../src/page/public/invitation";
-import * as Onboarding from "../../src/page/public/onboarding";
+import * as Consent from "../../src/page/public/consent.etsx";
+import * as Invitation from "../../src/page/public/invitation.etsx";
+import * as Onboarding from "../../src/page/public/onboarding.etsx";
 import { anonymous, ctxFor, DEMO_WORKSPACE, renderPath, signedIn } from "../support";
 import { mockWire, run } from "./wire";
 
