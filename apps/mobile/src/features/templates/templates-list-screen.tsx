@@ -1,4 +1,4 @@
-import type { TemplateId } from "@kvitbit/domain/contract";
+import type { TemplateId, TemplateView } from "@kvitbit/domain/contract";
 import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
 import { formatDate } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
@@ -28,6 +28,7 @@ import {
   type ScheduleState,
   scheduleStateOf,
   type TemplateFilter,
+  type TemplateViewData,
 } from "./model";
 
 const scheduleTone = (state: ScheduleState): BadgeTone => {
@@ -43,9 +44,97 @@ const scheduleTone = (state: ScheduleState): BadgeTone => {
   }
 };
 
+const decodeListItem = (raw: TemplateView): ReadonlyArray<TemplateViewData> => {
+  const template = decodeTemplate(raw);
+  return template === null ? [] : [template];
+};
+
+function TemplateBadge({ template }: { readonly template: TemplateViewData }) {
+  const { t, local } = useI18n();
+  if (template.archived) return <Badge label={t("enum.badge.archived")} tone="neutral" />;
+  const state = scheduleStateOf(template.schedule);
+  if (state === "none") {
+    return <Badge label={local({ cs: "Šablona", en: "Template" })} tone="draft" />;
+  }
+  return <Badge label={t(`enum.scheduleState.${state}`)} tone={scheduleTone(state)} />;
+}
+
+function TemplateRow({
+  template,
+  onOpen,
+}: {
+  readonly template: TemplateViewData;
+  readonly onOpen: (id: TemplateId) => void;
+}) {
+  const { t, locale } = useI18n();
+  const { schedule } = template;
+  const meta = [t(`enum.documentKind.${template.kind}`)];
+  if (template.currency !== null) meta.push(template.currency);
+  if (schedule !== null) {
+    const { unit, count } = cadenceParts(schedule.every);
+    meta.push(`${count}× ${t(`enum.cadenceUnit.${unit}`)}`);
+    if (schedule.nextOccurrence !== null) {
+      meta.push(
+        t("templates.list.nextRun", {
+          date: formatDate({ locale, date: schedule.nextOccurrence }),
+        }),
+      );
+    }
+  }
+
+  return (
+    <ListRow
+      testID={`template-row-${template.id}`}
+      leading={schedule !== null ? CalendarClock : FileText}
+      title={template.name}
+      subtitle={Arr.join(meta, " · ")}
+      badge={<TemplateBadge template={template} />}
+      onPress={() => onOpen(template.id)}
+    />
+  );
+}
+
+function TemplateListResults(props: {
+  readonly items: ReadonlyArray<TemplateView>;
+  readonly filter: TemplateFilter;
+  readonly onNew: () => void;
+  readonly onOpen: (id: TemplateId) => void;
+  readonly onClearFilter: () => void;
+}) {
+  const { t } = useI18n();
+  const all = Arr.flatMap(props.items, decodeListItem);
+  if (all.length === 0) {
+    return (
+      <EmptyState
+        title={t("templates.list.empty.title")}
+        body={t("templates.list.empty.body")}
+        action={{ label: t("templates.list.empty.cta"), onPress: props.onNew }}
+      />
+    );
+  }
+
+  const visible = filterTemplates(all, props.filter);
+  if (visible.length === 0) {
+    return (
+      <EmptyState
+        title={t("common.state.noMatches")}
+        action={{ label: t("common.action.clearFilters"), onPress: props.onClearFilter }}
+      />
+    );
+  }
+
+  return (
+    <Section>
+      {Arr.map(visible, (template) => (
+        <TemplateRow key={template.id} template={template} onOpen={props.onOpen} />
+      ))}
+    </Section>
+  );
+}
+
 export function TemplatesListScreen() {
   const { workspace } = useWorkspace();
-  const { t, locale, local } = useI18n();
+  const { t, local } = useI18n();
   const [filter, setFilter] = useState<TemplateFilter>("all");
 
   const remote = useRemote(
@@ -90,72 +179,15 @@ export function TemplatesListScreen() {
       </View>
 
       <RemoteView state={remote.state} onRetry={remote.reload}>
-        {(rawItems) => {
-          const all = Arr.flatMap(rawItems, (raw) => {
-            const template = decodeTemplate(raw);
-            return template === null ? [] : [template];
-          });
-          if (all.length === 0) {
-            return (
-              <EmptyState
-                title={t("templates.list.empty.title")}
-                body={t("templates.list.empty.body")}
-                action={{ label: t("templates.list.empty.cta"), onPress: openNew }}
-              />
-            );
-          }
-
-          const visible = filterTemplates(all, filter);
-          if (visible.length === 0) {
-            return (
-              <EmptyState
-                title={t("common.state.noMatches")}
-                action={{ label: t("common.action.clearFilters"), onPress: () => setFilter("all") }}
-              />
-            );
-          }
-
-          return (
-            <Section>
-              {Arr.map(visible, (tpl) => {
-                const state = scheduleStateOf(tpl.schedule);
-                const metaParts: Array<string> = [t(`enum.documentKind.${tpl.kind}`)];
-                if (tpl.currency !== null) metaParts.push(tpl.currency);
-                if (tpl.schedule !== null) {
-                  const { unit, count } = cadenceParts(tpl.schedule.every);
-                  metaParts.push(`${count}× ${t(`enum.cadenceUnit.${unit}`)}`);
-                  if (tpl.schedule.nextOccurrence !== null) {
-                    metaParts.push(
-                      t("templates.list.nextRun", {
-                        date: formatDate({ locale, date: tpl.schedule.nextOccurrence }),
-                      }),
-                    );
-                  }
-                }
-
-                const badge = tpl.archived ? (
-                  <Badge label={t("enum.badge.archived")} tone="neutral" />
-                ) : state === "none" ? (
-                  <Badge label={local({ cs: "Šablona", en: "Template" })} tone="draft" />
-                ) : (
-                  <Badge label={t(`enum.scheduleState.${state}`)} tone={scheduleTone(state)} />
-                );
-
-                return (
-                  <ListRow
-                    key={tpl.id}
-                    testID={`template-row-${tpl.id}`}
-                    leading={tpl.schedule !== null ? CalendarClock : FileText}
-                    title={tpl.name}
-                    subtitle={Arr.join(metaParts, " · ")}
-                    badge={badge}
-                    onPress={() => openDetail(tpl.id)}
-                  />
-                );
-              })}
-            </Section>
-          );
-        }}
+        {(items) => (
+          <TemplateListResults
+            items={items}
+            filter={filter}
+            onNew={openNew}
+            onOpen={openDetail}
+            onClearFilter={() => setFilter("all")}
+          />
+        )}
       </RemoteView>
     </Screen>
   );
