@@ -71,6 +71,70 @@ const toBrandingView = (
     };
   });
 
+const updateBrandingHandler = (workspaces: Workspaces["Service"]) =>
+  HttpApiBuilder.handler(Api, "branding", "updateBranding", ({ headers, payload }) =>
+    Effect.flatMap(RequestCaller, (caller) =>
+      withRevision(
+        headers["if-match"],
+        Effect.fnUntraced(function* (expectedRevision) {
+          const preResolved =
+            payload.theme === undefined
+              ? undefined
+              : payload.theme === null
+                ? null
+                : yield* resolveTheme(payload.theme);
+          const view = yield* workspaces.updateSettings(
+            caller,
+            { branding: payload },
+            expectedRevision,
+          );
+          return yield* toBrandingView(view, preResolved);
+        }),
+      ),
+    ),
+  );
+
+const putImageHandler = (workspaces: Workspaces["Service"]) =>
+  HttpApiBuilder.handler(
+    Api,
+    "branding",
+    "putImage",
+    Effect.fnUntraced(function* ({ params, payload }) {
+      const caller = yield* RequestCaller;
+      let uploaded: ImageRef | undefined;
+      yield* Stream.runForEach(
+        payload,
+        Effect.fnUntraced(function* (part) {
+          if (part._tag !== "File" || part.key !== "file" || uploaded !== undefined) {
+            return yield* Invalid.make({
+              issues: [{ path: ["file"], code: "request.malformed" }],
+            });
+          }
+          const bytes = part.content.pipe(
+            Stream.catch((err) => Stream.die(new MultipartStreamDefect(err))),
+          );
+          uploaded = yield* workspaces
+            .setBrandingImage(caller, params.image, { contentType: part.contentType, bytes })
+            .pipe(
+              Effect.catchDefect((defect) =>
+                defect instanceof MultipartStreamDefect
+                  ? defect.error.pipe(mapMultipartError, Effect.fail)
+                  : Effect.die(defect),
+              ),
+            );
+        }),
+      ).pipe(
+        Effect.catchTag("MultipartError", (error) => error.pipe(mapMultipartError, Effect.fail)),
+      );
+      if (uploaded === undefined) {
+        return yield* Invalid.make({
+          issues: [{ path: ["file"], code: "request.malformed" }],
+        });
+      }
+      return uploaded;
+    }),
+  );
+
 export const BrandingGroupLive = HttpApiBuilder.group(
   Api,
   "branding",
@@ -82,27 +146,7 @@ export const BrandingGroupLive = HttpApiBuilder.group(
           Effect.flatMap(workspaces.current(caller), (view) => toBrandingView(view)),
         ),
       )
-      .handle("updateBranding", ({ headers, payload }) =>
-        Effect.flatMap(RequestCaller, (caller) =>
-          withRevision(
-            headers["if-match"],
-            Effect.fnUntraced(function* (expectedRevision) {
-              const preResolved =
-                payload.theme === undefined
-                  ? undefined
-                  : payload.theme === null
-                    ? null
-                    : yield* resolveTheme(payload.theme);
-              const view = yield* workspaces.updateSettings(
-                caller,
-                { branding: payload },
-                expectedRevision,
-              );
-              return yield* toBrandingView(view, preResolved);
-            }),
-          ),
-        ),
-      )
+      .handle("updateBranding", updateBrandingHandler(workspaces))
       .handle("previewPdf", ({ payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
           Effect.map(workspaces.previewBranding(caller, payload), (file) =>
@@ -110,45 +154,7 @@ export const BrandingGroupLive = HttpApiBuilder.group(
           ),
         ),
       )
-      .handle(
-        "putImage",
-        Effect.fnUntraced(function* ({ params, payload }) {
-          const caller = yield* RequestCaller;
-          let uploaded: ImageRef | undefined;
-          yield* Stream.runForEach(
-            payload,
-            Effect.fnUntraced(function* (part) {
-              if (part._tag !== "File" || part.key !== "file" || uploaded !== undefined) {
-                return yield* Invalid.make({
-                  issues: [{ path: ["file"], code: "request.malformed" }],
-                });
-              }
-              const bytes = part.content.pipe(
-                Stream.catch((err) => Stream.die(new MultipartStreamDefect(err))),
-              );
-              uploaded = yield* workspaces
-                .setBrandingImage(caller, params.image, { contentType: part.contentType, bytes })
-                .pipe(
-                  Effect.catchDefect((defect) =>
-                    defect instanceof MultipartStreamDefect
-                      ? defect.error.pipe(mapMultipartError, Effect.fail)
-                      : Effect.die(defect),
-                  ),
-                );
-            }),
-          ).pipe(
-            Effect.catchTag("MultipartError", (error) =>
-              error.pipe(mapMultipartError, Effect.fail),
-            ),
-          );
-          if (uploaded === undefined) {
-            return yield* Invalid.make({
-              issues: [{ path: ["file"], code: "request.malformed" }],
-            });
-          }
-          return uploaded;
-        }),
-      )
+      .handle("putImage", putImageHandler(workspaces))
       .handle(
         "getImage",
         Effect.fnUntraced(function* ({ params }) {
