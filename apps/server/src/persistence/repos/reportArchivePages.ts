@@ -58,6 +58,40 @@ export const selectReportRows: {
     ),
 );
 
+const readArchivePage = <Row extends { readonly id: string }, A, E, R>(
+  sql: SqlClient.SqlClient,
+  columns: Statement.Fragment,
+  source: Statement.Fragment,
+  project: (rows: ReadonlyArray<Row>) => Effect.Effect<ReadonlyArray<A>, E, R>,
+  lastId: string,
+  after: string | null,
+) =>
+  sql
+    .withTransaction(
+      Effect.gen(function* () {
+        const cursor = after === null ? sql`` : sql`and id > ${after}::uuid`;
+        const rows = yield* sql<Row>`
+                    select ${columns} ${source} and id <= ${lastId}::uuid ${cursor}
+                    order by id limit ${ARCHIVE_PAGE_SIZE}
+                  `;
+        const end = rows.at(-1);
+        if (end === undefined) return [[], Option.none()] as const;
+        const projected = yield* project(rows);
+        // Report filters can discard the entire page. Advance by the selected IDs.
+        const next =
+          rows.length === ARCHIVE_PAGE_SIZE && end.id !== lastId
+            ? Option.some(end.id)
+            : Option.none();
+        return [[projected], next] as const;
+      }),
+    )
+    .pipe(
+      Effect.provideService(
+        SqlClient.BeginTransaction,
+        "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
+      ),
+    );
+
 /** Bound the scan at its first pull and release the transaction before emitting a page. */
 export const archivePages: {
   <Row extends { readonly id: string }, A, E, R>(
@@ -95,32 +129,7 @@ export const archivePages: {
             ? Stream.empty
             : Stream.paginate<string | null, ReadonlyArray<A>, E | SqlError.SqlError, R>(
                 null,
-                (after) =>
-                  sql
-                    .withTransaction(
-                      Effect.gen(function* () {
-                        const cursor = after === null ? sql`` : sql`and id > ${after}::uuid`;
-                        const rows = yield* sql<Row>`
-                    select ${columns} ${source} and id <= ${last.id}::uuid ${cursor}
-                    order by id limit ${ARCHIVE_PAGE_SIZE}
-                  `;
-                        const end = rows.at(-1);
-                        if (end === undefined) return [[], Option.none()] as const;
-                        const projected = yield* project(rows);
-                        // Report filters can discard the entire page. Advance by the selected IDs.
-                        const next =
-                          rows.length === ARCHIVE_PAGE_SIZE && end.id !== last.id
-                            ? Option.some(end.id)
-                            : Option.none();
-                        return [[projected], next] as const;
-                      }),
-                    )
-                    .pipe(
-                      Effect.provideService(
-                        SqlClient.BeginTransaction,
-                        "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY",
-                      ),
-                    ),
+                (after) => readArchivePage(sql, columns, source, project, last.id, after),
               ),
       ),
     );

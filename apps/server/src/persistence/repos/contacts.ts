@@ -88,6 +88,124 @@ const decodeDefaults = (
   return defaults;
 };
 
+const writeContactPreferredSeries: NonNullable<TableSpec<ContactRow>["writeChildren"]> = Effect.fn(
+  "ContactsRepo.writeChildren",
+)(function* (row, mode) {
+  const sql = yield* SqlClient.SqlClient;
+  if (mode === "update") {
+    yield* sql`
+          delete from contact_preferred_series
+          where workspace_id = ${row.workspaceId} and contact_id = ${row.id}
+        `;
+  }
+  const preferred = row.defaults.preferredSeriesByKind;
+  if (preferred === undefined) return;
+  const entries = Arr.filter(
+    EffectRecord.toEntries<string, NumberingSeriesId>(preferred),
+    ([, v]) => v !== undefined,
+  );
+  const rowsToInsert = Arr.map(entries, ([kind, seriesId]) => ({
+    workspace_id: row.workspaceId,
+    contact_id: row.id,
+    kind,
+    series_id: seriesId,
+  }));
+  if (!Arr.isArrayNonEmpty(rowsToInsert)) return;
+  yield* sql`insert into contact_preferred_series ${sql.insert(rowsToInsert)}`;
+});
+
+const encodeContact: TableSpec<ContactRow>["encode"] = (row) => {
+  const policy = row.defaults.reminderPolicy;
+  const mode = policy?.mode ?? "inherit";
+  const offsets = mode === "custom" && policy?.mode === "custom" ? [...policy.offsetsDays] : null;
+  return {
+    id: row.id,
+    workspace_id: row.workspaceId,
+    roles: toPgArray(row.roles),
+    name: row.name,
+    ico: row.ico,
+    dic: row.dic,
+    legal_form: row.legalForm,
+    street: row.address.street,
+    city: row.address.city,
+    postal_code: row.address.postalCode,
+    country: row.address.country,
+    billing_emails: [...row.billingEmails],
+    phone: row.phone,
+    note: row.note,
+    registry_fetched_at: row.registryFetchedAt,
+    default_currency: row.defaults.currency ?? null,
+    default_language: row.defaults.language ?? null,
+    default_due_days: row.defaults.dueDays ?? null,
+    default_payment_method: row.defaults.paymentMethod ?? null,
+    default_note: row.defaults.defaultNote ?? null,
+    reminder_policy_mode: mode,
+    reminder_offsets_days: offsets,
+    archived_at: row.archivedAt,
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+  };
+};
+
+const decodeContact = (
+  row: typeof StoredContactRow.Type,
+  preferredSeries: Partial<Record<DocumentKind, NumberingSeriesId>>,
+): ContactRow => ({
+  id: ContactId.make(row.id),
+  workspaceId: decodeWorkspaceId(row.workspace_id),
+  revision: Number(row.revision),
+  roles: row.roles,
+  name: row.name,
+  ico: row.ico ?? null,
+  dic: row.dic ?? null,
+  legalForm: row.legal_form ?? null,
+  address: {
+    street: row.street ?? null,
+    city: row.city ?? null,
+    postalCode: row.postal_code ?? null,
+    country: row.country,
+  },
+  billingEmails: asStringArray(row.billing_emails),
+  phone: row.phone ?? null,
+  note: row.note ?? null,
+  defaults: decodeDefaults(row, preferredSeries),
+  registryFetchedAt: row.registry_fetched_at ?? null,
+  archivedAt: row.archived_at ?? null,
+  createdAt: row.created_at,
+  updatedAt: row.updated_at,
+});
+
+const decodeContacts: TableSpec<ContactRow>["decode"] = Effect.fn("ContactsRepo.decode")(function* (
+  rows: ReadonlyArray<DbRow>,
+) {
+  const stored = Arr.map(rows, (row) =>
+    Option.getOrThrow(decodeRow({ ...row, roles: asStringArray(row["roles"]) })),
+  );
+  if (!Arr.isArrayNonEmpty(stored)) return [];
+  const sql = yield* SqlClient.SqlClient;
+  const ids = Arr.map(stored, (row) => row.id);
+  const workspaceId = stored[0].workspace_id;
+  const prefRows = yield* sql<{
+    contact_id: string;
+    kind: DocumentKind;
+    series_id: string;
+  }>`
+        select contact_id, kind, series_id
+        from contact_preferred_series
+        where workspace_id = ${workspaceId} and contact_id in ${sql.in(ids)}
+      `;
+  const byContact = new Map<string, Partial<Record<DocumentKind, NumberingSeriesId>>>();
+  for (const p of prefRows) {
+    let map = byContact.get(p.contact_id);
+    if (map === undefined) {
+      map = {};
+      byContact.set(p.contact_id, map);
+    }
+    map[p.kind] = NumberingSeriesId.make(p.series_id);
+  }
+  return Arr.map(stored, (row) => decodeContact(row, byContact.get(row.id) ?? {}));
+});
+
 const spec: TableSpec<ContactRow> = {
   table: "contacts",
   collection: "contacts",
@@ -123,115 +241,9 @@ const spec: TableSpec<ContactRow> = {
     ],
     ", ",
   ),
-  decode: Effect.fn("ContactsRepo.decode")(function* (rows: ReadonlyArray<DbRow>) {
-    const stored = Arr.map(rows, (row) =>
-      Option.getOrThrow(decodeRow({ ...row, roles: asStringArray(row["roles"]) })),
-    );
-    if (!Arr.isArrayNonEmpty(stored)) return [];
-    const sql = yield* SqlClient.SqlClient;
-    const ids = Arr.map(stored, (row) => row.id);
-    const workspaceId = stored[0].workspace_id;
-    const prefRows = yield* sql<{
-      contact_id: string;
-      kind: DocumentKind;
-      series_id: string;
-    }>`
-        select contact_id, kind, series_id
-        from contact_preferred_series
-        where workspace_id = ${workspaceId} and contact_id in ${sql.in(ids)}
-      `;
-    const byContact = new Map<string, Partial<Record<DocumentKind, NumberingSeriesId>>>();
-    for (const p of prefRows) {
-      let map = byContact.get(p.contact_id);
-      if (map === undefined) {
-        map = {};
-        byContact.set(p.contact_id, map);
-      }
-      map[p.kind] = NumberingSeriesId.make(p.series_id);
-    }
-    return Arr.map(
-      stored,
-      (row): ContactRow => ({
-        id: ContactId.make(row.id),
-        workspaceId: decodeWorkspaceId(row.workspace_id),
-        revision: Number(row.revision),
-        roles: row.roles,
-        name: row.name,
-        ico: row.ico ?? null,
-        dic: row.dic ?? null,
-        legalForm: row.legal_form ?? null,
-        address: {
-          street: row.street ?? null,
-          city: row.city ?? null,
-          postalCode: row.postal_code ?? null,
-          country: row.country,
-        },
-        billingEmails: asStringArray(row.billing_emails),
-        phone: row.phone ?? null,
-        note: row.note ?? null,
-        defaults: decodeDefaults(row, byContact.get(row.id) ?? {}),
-        registryFetchedAt: row.registry_fetched_at ?? null,
-        archivedAt: row.archived_at ?? null,
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-      }),
-    );
-  }),
-  encode: (row) => {
-    const policy = row.defaults.reminderPolicy;
-    const mode = policy?.mode ?? "inherit";
-    const offsets = mode === "custom" && policy?.mode === "custom" ? [...policy.offsetsDays] : null;
-    return {
-      id: row.id,
-      workspace_id: row.workspaceId,
-      roles: toPgArray(row.roles),
-      name: row.name,
-      ico: row.ico,
-      dic: row.dic,
-      legal_form: row.legalForm,
-      street: row.address.street,
-      city: row.address.city,
-      postal_code: row.address.postalCode,
-      country: row.address.country,
-      billing_emails: [...row.billingEmails],
-      phone: row.phone,
-      note: row.note,
-      registry_fetched_at: row.registryFetchedAt,
-      default_currency: row.defaults.currency ?? null,
-      default_language: row.defaults.language ?? null,
-      default_due_days: row.defaults.dueDays ?? null,
-      default_payment_method: row.defaults.paymentMethod ?? null,
-      default_note: row.defaults.defaultNote ?? null,
-      reminder_policy_mode: mode,
-      reminder_offsets_days: offsets,
-      archived_at: row.archivedAt,
-      created_at: row.createdAt,
-      updated_at: row.updatedAt,
-    };
-  },
-  writeChildren: Effect.fn("ContactsRepo.writeChildren")(function* (row, mode) {
-    const sql = yield* SqlClient.SqlClient;
-    if (mode === "update") {
-      yield* sql`
-          delete from contact_preferred_series
-          where workspace_id = ${row.workspaceId} and contact_id = ${row.id}
-        `;
-    }
-    const preferred = row.defaults.preferredSeriesByKind;
-    if (preferred === undefined) return;
-    const entries = Arr.filter(
-      EffectRecord.toEntries<string, NumberingSeriesId>(preferred),
-      ([, v]) => v !== undefined,
-    );
-    const rowsToInsert = Arr.map(entries, ([kind, seriesId]) => ({
-      workspace_id: row.workspaceId,
-      contact_id: row.id,
-      kind,
-      series_id: seriesId,
-    }));
-    if (!Arr.isArrayNonEmpty(rowsToInsert)) return;
-    yield* sql`insert into contact_preferred_series ${sql.insert(rowsToInsert)}`;
-  }),
+  decode: decodeContacts,
+  encode: encodeContact,
+  writeChildren: writeContactPreferredSeries,
 };
 
 export const ContactsRepoSql: Layer.Layer<ContactsRepo, never, SqlClient.SqlClient> = Layer.effect(

@@ -34,7 +34,15 @@ import {
   VatBucketJson,
 } from "../codec";
 import { unavailable } from "../errors";
-import { col, type DbRow, type DbValue, decodeEach, makeTable, type TableSpec } from "../table";
+import {
+  col,
+  type DbRow,
+  type DbValue,
+  decodeEach,
+  makeTable,
+  type SqlTable,
+  type TableSpec,
+} from "../table";
 import { selectReportRows } from "./reportArchivePages";
 
 const readNullableContactId = decodeStored(Schema.NullOr(ContactId));
@@ -296,6 +304,34 @@ const attachmentSpec: TableSpec<AttachmentRow> = {
   }),
 };
 
+const pageExpenses = (
+  sql: SqlClient.SqlClient,
+  expenses: SqlTable<ExpenseRow>,
+): ExpensesRepo["Service"]["page"] =>
+  Effect.fn("ExpensesRepo.page")(function* (ws, request) {
+    const conditions = [sql`removed_at is null`];
+    if (request.status !== undefined) conditions.push(sql`status = ${request.status}`);
+    if (request.beforeId !== undefined) {
+      conditions.push(sql`id < ${request.beforeId}::uuid`);
+    }
+    const rows = yield* expenses.select(
+      ws,
+      sql.and(conditions),
+      sql`order by id desc limit ${request.limit}`,
+    );
+    if (rows.length === 0) return [];
+    const countRows = yield* unavailable(
+      sql<{ expense_id: string; n: string }>`
+              select expense_id, count(*)::text as n
+              from attachments
+              where workspace_id = ${ws} and expense_id in ${sql.in(Arr.map(rows, (r) => r.id))}
+              group by expense_id
+            `,
+    );
+    const counts = new Map(Arr.map(countRows, (c) => [c.expense_id, Number(c.n)] as const));
+    return Arr.map(rows, (row) => ({ row, attachments: counts.get(row.id) ?? 0 }));
+  });
+
 export const ExpensesRepoSql: Layer.Layer<ExpensesRepo, never, SqlClient.SqlClient> = Layer.effect(
   ExpensesRepo,
   Effect.gen(function* () {
@@ -317,29 +353,7 @@ export const ExpensesRepoSql: Layer.Layer<ExpensesRepo, never, SqlClient.SqlClie
       lock: Effect.fn("ExpensesRepo.lock")((ws, id) => expenses.lock(ws, id)),
       insert: expenses.insert,
       update: expenses.update,
-      page: Effect.fn("ExpensesRepo.page")(function* (ws, request) {
-        const conditions = [sql`removed_at is null`];
-        if (request.status !== undefined) conditions.push(sql`status = ${request.status}`);
-        if (request.beforeId !== undefined) {
-          conditions.push(sql`id < ${request.beforeId}::uuid`);
-        }
-        const rows = yield* expenses.select(
-          ws,
-          sql.and(conditions),
-          sql`order by id desc limit ${request.limit}`,
-        );
-        if (rows.length === 0) return [];
-        const countRows = yield* unavailable(
-          sql<{ expense_id: string; n: string }>`
-              select expense_id, count(*)::text as n
-              from attachments
-              where workspace_id = ${ws} and expense_id in ${sql.in(Arr.map(rows, (r) => r.id))}
-              group by expense_id
-            `,
-        );
-        const counts = new Map(Arr.map(countRows, (c) => [c.expense_id, Number(c.n)] as const));
-        return Arr.map(rows, (row) => ({ row, attachments: counts.get(row.id) ?? 0 }));
-      }),
+      page: pageExpenses(sql, expenses),
       detail: Effect.fn("ExpensesRepo.detail")(function* (ws, id) {
         const row = yield* expenses.get(ws, id);
         const atts = yield* attachmentsOf(ws, [row.id]);
