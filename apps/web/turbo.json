@@ -44,6 +44,7 @@
       "dependsOn": ["^transit"],
       "inputs": [
         "package.json",
+        "bunfig.toml",
         "tsconfig.json",
         "src/app/api.ts",
         "src/app/browser.ts",
@@ -62,7 +63,13 @@
     },
     "test:feedback": {
       "dependsOn": ["^transit"],
-      "inputs": ["package.json", "tsconfig.json", "src/runtime/**", "test/feedback/**"],
+      "inputs": [
+        "package.json",
+        "bunfig.toml",
+        "tsconfig.json",
+        "src/runtime/**",
+        "test/feedback/**"
+      ],
       "env": ["TZ"],
       "passThroughEnv": ["CI"],
       "outputs": []
@@ -71,6 +78,7 @@
       "dependsOn": ["^transit"],
       "inputs": [
         "package.json",
+        "bunfig.toml",
         "tsconfig.json",
         "src/**",
         "test/verify/**",
@@ -86,6 +94,7 @@
       "dependsOn": ["^transit"],
       "inputs": [
         "package.json",
+        "bunfig.toml",
         "tsconfig.json",
         "src/**",
         "test/documents/**",

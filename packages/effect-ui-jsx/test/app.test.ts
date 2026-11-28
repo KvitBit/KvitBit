@@ -36,6 +36,13 @@ test("preserves custom-element properties alongside their reflected attributes",
   expect(separators[1]?.attrs).not.toHaveProperty("decorative");
 });
 
+test("registers custom events under their declared case-sensitive names", () => {
+  const view = LikeButton.view({ likes: 0 }, { label: "Star" });
+  expect(view).toMatchObject({
+    handlers: { action: expect.any(Function), valueChanged: expect.any(Function) },
+  });
+});
+
 test("forwards refs and issued mounts to Effect UI nodes", () => {
   const page = Page.view({ filter: "", lastLikeCount: 0 }, {});
   expect(page._tag).toBe("Element");

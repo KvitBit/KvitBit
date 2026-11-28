@@ -12,7 +12,7 @@ import {
   Page,
   UiButton,
 } from "../app.etsx";
-import { Card, LabeledButton } from "../kit";
+import { Card, DemoHeading, LabeledButton } from "../kit";
 
 const Msg = UiSchema.TaggedEnum({
   ClickedOk: {},
@@ -64,6 +64,12 @@ export const BadView = Html.component({
         {/* ERR_PLAIN_PROP */}
         <Card title={42} />
 
+        {/* ERR_PLAIN_MISSING_PROP */}
+        <Card />
+
+        {/* ERR_HANDLE_ONLY_PROP */}
+        <DemoHeading title="unexpected" />
+
         {/* ERR_PLAIN_MSG */}
         <LabeledButton label="wrong" onClick={ForeignMsg.WrongOne()} />
 
@@ -106,6 +112,8 @@ export const missingService = () => Effect.runPromise(HtmlServer.renderToHtml(Pa
 // ERR_MISPLACED_READER_R: MisplacedBadge still requires CartProvider's shared context
 export const misplacedReader = () => Effect.runPromise(HtmlServer.renderToHtml(MisplacedBadge, {}));
 
+const MountedInput = <Msg,>(_h: Html.H<Msg>) => <input onMount={MountFilter()} />;
+
 // @effect-diagnostics-next-line missingPipeableSignature:off
 export const MountOnly = Html.component({
   name: "MountOnly",
@@ -114,7 +122,7 @@ export const MountOnly = Html.component({
 }).make({
   init: () => null,
   update: ($) => $.model,
-  view: (_h) => <input onMount={MountFilter()} />,
+  view: (_h) => <MountedInput />,
 });
 
 // ERR_MISSING_MOUNT_R

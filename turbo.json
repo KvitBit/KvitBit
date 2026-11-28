@@ -351,6 +351,9 @@
     "//#typecheck:scripts": {
       "inputs": [
         "package.json",
+        "knip.ts",
+        "packages/effect-ui-jsx/package.json",
+        "packages/effect-ui-jsx/transform.d.mts",
         "scripts/**",
         "lint/**",
         "formal/**",

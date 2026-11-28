@@ -78,6 +78,24 @@ test("checks runtime import cycles involving .etsx and TypeScript", async () => 
       "Import cycle: a.ts -> b.etsx -> a.ts",
     );
     await verify(
+      "dynamic import with a template literal and no substitutions",
+      {
+        "a.etsx": "export const load = () => import(`./b.ts`);",
+        "b.ts": 'import "./a.etsx";',
+      },
+      1,
+      "Import cycle: a.etsx -> b.ts -> a.etsx",
+    );
+    await verify(
+      "Bun resolves a .jsx import to a .tsx file",
+      {
+        "a.etsx": 'import "./b.jsx";',
+        "b.tsx": 'import "./a.etsx";',
+      },
+      1,
+      "Import cycle: a.etsx -> b.tsx -> a.etsx",
+    );
+    await verify(
       "TypeScript import assignments",
       {
         "a.cts": 'import b = require("./b.cjs"); export const a = () => b.b();',
@@ -107,6 +125,10 @@ test("checks runtime import cycles involving .etsx and TypeScript", async () => 
       [
         "nonliteral dynamic import",
         'const path = "./b.etsx"; export const load = () => import(path);',
+      ],
+      [
+        "dynamic import with a template substitution",
+        `const name = "b"; export const load = () => import(\`./\${name}.etsx\`);`,
       ],
     ]) {
       await verify(

@@ -4,7 +4,7 @@ import { reflectCustomAttributes } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { Badge, Card, LabeledButton } from "./kit";
+import { Badge, Card, DemoHeading, LabeledButton } from "./kit";
 
 // 1. Effect service + Command.Service (to prove `R` propagates through JSX)
 export class Analytics extends Context.Service<
@@ -45,6 +45,7 @@ export const UiButton = Html.customElement({
   },
   events: {
     action: Schema.Struct({}),
+    valueChanged: Schema.Struct({}),
   },
 });
 
@@ -83,7 +84,12 @@ export const LikeButton = Html.component({
     CompletedTrack: ($) => $.model,
   },
   view: (h, model) => (
-    <UiButton disabled={false} onAction={LikeMessage.ClickedLike()} onMount={MountLike()}>
+    <UiButton
+      disabled={false}
+      onAction={LikeMessage.ClickedLike()}
+      onValueChanged={LikeMessage.ClickedLike()}
+      onMount={MountLike()}
+    >
       <button
         class={["btn", model.likes > 0 && "btn-liked"]}
         type="button"
@@ -141,8 +147,6 @@ export const MountFilter = Mount.make("MountFilter", { args: {} }, (_node: HTMLI
   ),
 );
 
-const heading = <Msg,>(title: string, _h: Html.H<Msg>) => <h1>{title}</h1>;
-
 // @effect-diagnostics-next-line missingPipeableSignature:off
 export const Page = Html.component({
   name: "Page",
@@ -154,7 +158,7 @@ export const Page = Html.component({
     UpdatedFilter: ($, { value }) => $.evolve({ filter: value }),
     NotedLike: ($, { count }) => $.evolve({ lastLikeCount: count }),
   },
-  view: (h, model) => {
+  view: (_h, model) => {
     const favorite = (
       <>
         <LikeButton
@@ -166,7 +170,7 @@ export const Page = Html.component({
     );
     return (
       <main class="page bg-emerald-700 gap-3.5">
-        {heading("Effect UI + TS 7.1 Content Mapper", h)}
+        <DemoHeading />
         <input
           type="text"
           placeholder="Filter"

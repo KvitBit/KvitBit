@@ -191,6 +191,18 @@ test("a surviving workspace manifest scopes typecheck to its workspace and depen
   ]);
 });
 
+test("Knip config and its local type dependencies schedule scripts typechecking", () => {
+  for (const file of [
+    "knip.ts",
+    "packages/effect-ui-jsx/package.json",
+    "packages/effect-ui-jsx/transform.d.mts",
+  ]) {
+    expect(
+      planChecks({ files: [file], present: [file], workspaces: [], tests: [], covered: new Set() }),
+    ).toContainEqual({ name: "Scripts typecheck", args: ["run", "typecheck:scripts"] });
+  }
+});
+
 test("mobile release changes typecheck the scripts project and run tests from their workspace", () => {
   const plan = planChecks({
     files: ["apps/mobile/release/storage-layout.ts"],

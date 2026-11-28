@@ -1,6 +1,7 @@
 import { Component, type Mount, type Renderer, type View } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -250,9 +251,15 @@ export interface EffectUiJsx<Msg> {
       ...children: C
     ) => CompReturn<Target, Msg, C, never>;
 
+    // JSX always passes a props object. Handle-only helpers accept only the empty object.
     <Target extends (h: Html.H<Msg>, ...args: never[]) => View.Content<Msg, unknown>>(
       target: Target,
-    ): Target;
+    ): Parameters<Target>["length"] extends 1
+      ? (
+          h: Html.H<Msg>,
+          props: Record<string, never>,
+        ) => View.Content<Msg, View.Requirements<ReturnType<Target>>>
+      : Target;
   };
 }
 
@@ -298,7 +305,11 @@ function setAttribute(builder: Builder, [name, value]: Entry): Builder {
   );
 }
 
-function applyHtmlProp(builder: Builder, [name, value]: Entry): Builder {
+function applyHtmlProp(
+  builder: Builder,
+  [name, value]: Entry,
+  eventNames: readonly string[],
+): Builder {
   if (value === undefined) return builder;
   if (name === "class") {
     return applyBuilder(builder, name, Arr.isArray(value) ? value : [value]);
@@ -308,7 +319,12 @@ function applyHtmlProp(builder: Builder, [name, value]: Entry): Builder {
   if (name === "tabIndex") return builder.attr("tabindex", String(value));
   const first = name[2];
   if (first !== undefined && Str.startsWith("on")(name) && first === Str.toUpperCase(first)) {
-    return applyBuilder(builder, "on", [Str.toLowerCase(Str.slice(2)(name)), value]);
+    const event = Arr.findFirst(
+      eventNames,
+      (declaredName) => `on${Str.capitalize(declaredName)}` === name,
+    );
+    const eventName = Option.getOrElse(event, () => Str.toLowerCase(Str.slice(2)(name)));
+    return applyBuilder(builder, "on", [eventName, value]);
   }
   return setAttribute(builder, [name, value]);
 }
@@ -319,6 +335,7 @@ function buildHtmlElement(
   children: ReadonlyArray<unknown>,
   declaredProps?: RuntimeProps,
   attributes?: AttributeNames,
+  eventNames: readonly string[] = [],
 ): Builder {
   let builder = base;
   const props = rawProps ?? {};
@@ -344,7 +361,7 @@ function buildHtmlElement(
         }
       }
     } else {
-      builder = applyHtmlProp(builder, [name, value]);
+      builder = applyHtmlProp(builder, [name, value], eventNames);
     }
   }
   return children.length === 0 ? builder : applyBuilder(builder, "children", children);
@@ -390,16 +407,18 @@ export function createJsx<Msg>(h: Html.H<Msg>): unknown {
     }
     if ("tag" in target && "properties" in target && "events" in target) {
       const declaredProps = target.properties;
+      const events = target.events;
       const attributes = reflectedAttributes.get(target);
       return (scope: Html.H<Msg>, props: RuntimeProps, ...children: ReadonlyArray<unknown>) => {
         const base = target(scope);
         if (
           base instanceof Html.VoidElement === false ||
-          Predicate.isObject(declaredProps) === false
+          Predicate.isObject(declaredProps) === false ||
+          Predicate.isObject(events) === false
         ) {
           throw new TypeError("Invalid custom element binding");
         }
-        return buildHtmlElement(base, props, children, declaredProps, attributes);
+        return buildHtmlElement(base, props, children, declaredProps, attributes, Rec.keys(events));
       };
     }
     return target;

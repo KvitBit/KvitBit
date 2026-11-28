@@ -2,6 +2,9 @@
 import type { View } from "@effect/ui";
 import type { Html } from "@effect/ui/html";
 
+export const DemoHeading = <Msg>(h: Html.H<Msg>) =>
+  h.h1.children("Effect UI + TS 7.1 Content Mapper");
+
 const card = <Msg, R>(
   h: Html.H<Msg>,
   children: View.Children<Msg, R>,

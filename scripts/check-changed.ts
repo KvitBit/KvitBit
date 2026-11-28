@@ -34,7 +34,8 @@ const knipInput =
   /\.(?:jsonc?|sh)$|(?:^|\/)(?:\.gitignore|bunfig\.toml)$|^bun\.lock$|^\.github\/(?:workflows\/[^/]+\.ya?ml$|actions\/)/;
 const formalManifest = "formal/manifest.json";
 const formalDependencies = /^packages\/(?:api-contract|core|db|domain)\//;
-const scriptsDependencies = /^(?:lint|scripts|apps\/mobile\/release)\//;
+const scriptsDependencies =
+  /^(?:(?:lint|scripts|apps\/mobile\/release)\/|knip\.ts$|packages\/effect-ui-jsx\/(?:package\.json|transform\.d\.mts)$)/;
 const lintRuleInput = /(?:^|\/)biome\.jsonc?$|^lint\/.*\.grit$|^(?:bun\.lock|package\.json)$/;
 const lintRuleTest = "lint/lint-rules.test.ts";
 const directory = Str.replace(/\/?[^/]*$/, "");

@@ -2,6 +2,7 @@
 import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { SourceMap } from "node:module";
 import { join, resolve } from "node:path";
 import * as Effect from "effect/Effect";
 
@@ -12,6 +13,13 @@ const gapClass = /\.gap-3\\\.5\{gap:calc\(var\(--spacing\)\s*\*\s*3\.5\)/;
 const diagnosticLine = /\b(?:error|warning) TS\d+/;
 const diagnosticFields = /^(.+?)\((\d+),(\d+)\): error (TS\d+): (.*)$/;
 const diagnosticMarker = /ERR_[A-Z_]+/;
+
+function positionOf(source, token) {
+  const offset = source.indexOf(token);
+  assert.notEqual(offset, -1, `Missing ${token}`);
+  const preceding = source.slice(0, offset).split("\n");
+  return [preceding.length - 1, preceding.at(-1).length];
+}
 
 async function bun(args, expectedStatus = 0) {
   const proc = Bun.spawn([process.execPath, ...args], {
@@ -74,6 +82,8 @@ test("maps TypeScript and Effect diagnostics to their original .etsx tokens", as
     ["CUSTOM_EL_PROP", "disabled", ["TS2322"]],
     ["CUSTOM_EL_MSG", "onAction", ["TS2322"]],
     ["PLAIN_PROP", "title", ["TS2322"]],
+    ["PLAIN_MISSING_PROP", "Card", ["TS2741"]],
+    ["HANDLE_ONLY_PROP", "title", ["TS2322"]],
     ["PLAIN_MSG", "onClick", ["TS2322"]],
     ["MOUNT_NODE", "onMount", ["TS2322"]],
     ["CUSTOM_MOUNT_NODE", "onMount", ["TS2322"]],
@@ -129,6 +139,17 @@ test("renders and drives the Vite SSR bundle with Tailwind classes from .etsx", 
     const css = readFileSync(join(outDir, "assets", asset), "utf8");
     expect(css).toMatch(emeraldClass);
     expect(css).toMatch(gapClass);
+
+    const code = readFileSync(join(outDir, "vite-entry.js"), "utf8");
+    const sourceMap = new SourceMap(
+      JSON.parse(readFileSync(join(outDir, "vite-entry.js.map"), "utf8")),
+    );
+    const origin = sourceMap.findEntry(...positionOf(code, '"Clear filter"'));
+    const source = readFileSync(join(root, "test/app.etsx"), "utf8");
+    expect(origin.originalSource).toEndWith("/test/app.etsx");
+    expect([origin.originalLine, origin.originalColumn]).toEqual(
+      positionOf(source, '"Clear filter"'),
+    );
 
     const { renderDemo } = await import(join(outDir, "vite-entry.js"));
     const { html, tracked } = await Effect.runPromise(renderDemo());

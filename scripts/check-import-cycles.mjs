@@ -9,6 +9,7 @@ const checkout = resolve(import.meta.dirname, "..");
 const extensions = [".ts", ".tsx", ".etsx", ".mts", ".cts"];
 const substitutions = new Map([
   [".js", [".ts", ".tsx", ".etsx"]],
+  [".jsx", [".tsx"]],
   [".mjs", [".mts"]],
   [".cjs", [".cts"]],
 ]);
@@ -91,8 +92,12 @@ function moduleSpecifier(node) {
     if (specifiers?.length > 0 && specifiers.every((item) => item.exportKind === "type")) return;
     return node.source?.value;
   }
-  if (node.type === "ImportExpression" && node.source.type === "StringLiteral") {
-    return node.source.value;
+  if (node.type === "ImportExpression") {
+    const { source } = node;
+    if (source.type === "StringLiteral") return source.value;
+    if (source.type === "TemplateLiteral" && source.expressions.length === 0) {
+      return source.quasis[0]?.value.cooked ?? undefined;
+    }
   }
 }
 
