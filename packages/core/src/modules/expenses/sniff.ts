@@ -28,6 +28,19 @@ const HEIC_BRANDS: ReadonlySet<string> = new Set(["heic", "heix", "heim", "heis"
 
 const HEIC = "image/heic";
 
+const isHeicBrand = (bytes: ReadonlyArray<number>) =>
+  HEIC_BRANDS.has(String.fromCharCode(...bytes));
+
+const readHeicHeader = (head: ReadonlyArray<number>) => {
+  const size =
+    (head[0] ?? 0) * 2 ** 24 + ((head[1] ?? 0) << 16) + ((head[2] ?? 0) << 8) + (head[3] ?? 0);
+  if (String.fromCharCode(...head.slice(4, 8)) !== "ftyp" || size < 16 || size % 4 !== 0) {
+    return { size, verdict: false };
+  }
+  if (isHeicBrand(head.slice(8, 12))) return { size, verdict: true };
+  return { size, verdict: size === 16 ? false : undefined };
+};
+
 /** Content types the sniffer knows; an allowed type outside this list is never accepted. */
 export const SNIFFABLE_TYPES: ReadonlyArray<string> = [...EffectRecord.keys(PREFIXES), HEIC];
 
@@ -56,7 +69,8 @@ const prefixSniffer = (signature: ReadonlyArray<number>): Sniffer => {
 /**
  * `image/heic`: the file starts with an `ftyp` box whose major brand or one of its 4-byte
  * aligned compatible brands (up to the end of the box) is a HEIC still-image brand. Generic HEIF
- * (`mif1` alone) and image sequences (`msf1`, `hevc`) are not HEIC. Keeps at most 16 bytes.
+ * (`mif1` alone) and image sequences (`msf1`, `hevc`) are not HEIC. Keeps the 16-byte header
+ * and one compatible brand.
  */
 const heicSniffer = (): Sniffer => {
   const head: Array<number> = []; // the first 16 bytes: size, "ftyp", major, minor
@@ -64,28 +78,18 @@ const heicSniffer = (): Sniffer => {
   let pos = 0; // bytes consumed
   let brand: Array<number> = [];
   let verdict: boolean | undefined;
-  const isHeic = (bytes: ReadonlyArray<number>) => HEIC_BRANDS.has(String.fromCharCode(...bytes));
-  const onHead = () => {
-    size =
-      (head[0] ?? 0) * 2 ** 24 + ((head[1] ?? 0) << 16) + ((head[2] ?? 0) << 8) + (head[3] ?? 0);
-    if (String.fromCharCode(...head.slice(4, 8)) !== "ftyp" || size < 16 || size % 4 !== 0) {
-      return false;
-    }
-    if (isHeic(head.slice(8, 12))) return true;
-    return size === 16 ? false : undefined;
-  };
   return {
     feed: (chunk) => {
       for (let i = 0; i < chunk.length && verdict === undefined; i++, pos++) {
         const byte = chunk[i] ?? 0;
         if (pos < 16) {
           head.push(byte);
-          if (pos === 15) verdict = onHead();
+          if (head.length === 16) ({ size, verdict } = readHeicHeader(head));
           continue;
         }
         brand.push(byte);
         if (brand.length === 4) {
-          if (isHeic(brand)) verdict = true;
+          if (isHeicBrand(brand)) verdict = true;
           brand = [];
         }
         if (verdict === undefined && pos + 1 >= size) verdict = false;
