@@ -1969,7 +1969,7 @@ const viewDangerZone = (model: Model, ctx: PageContext, _h: Html.H<Message>): Ma
           />
         </div>
       </Card>
-      <Card className="border-error [&_h2]:text-error">
+      <Card class="border-error [&_h2]:text-error">
         <CardTitle title={t.t("settings.dangerZone.transfer")} />
         <p>{t.t("settings.dangerZone.transferBody")}</p>
         {candidates.length === 0
@@ -2004,7 +2004,7 @@ const viewDangerZone = (model: Model, ctx: PageContext, _h: Html.H<Message>): Ma
               </div>,
             ]}
       </Card>
-      <Card className="border-error [&_h2]:text-error">
+      <Card class="border-error [&_h2]:text-error">
         <CardTitle title={t.t("settings.dangerZone.close")} />
         <p>{t.t("settings.dangerZone.closeBody")}</p>
         <TextField
