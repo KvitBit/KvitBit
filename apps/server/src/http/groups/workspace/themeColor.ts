@@ -29,7 +29,6 @@ export const clamp: {
   (hi: number, x: number): (lo: number) => number;
   (lo: number, hi: number, x: number): number;
 } = Fn.dual(3, (lo: number, hi: number, x: number): number => Math.min(hi, Math.max(lo, x)));
-const lerp = (a: number, b: number, t: number): number => (1 - t) * a + t * b;
 const signum = (x: number): number => (x < 0 ? -1 : x > 0 ? 1 : 0);
 
 const sanitizeDegrees = (deg: number): number => {
@@ -124,13 +123,13 @@ interface ViewingConditions {
 const DEFAULT_VC: ViewingConditions = (() => {
   const adaptingLuminance = ((200 / Math.PI) * yFromLstar(50)) / 100;
   const backgroundLstar = 50;
-  const surround = 2;
   const [x, y, zw] = WHITE_POINT_D65;
   const rW = x * 0.401288 + y * 0.650173 + zw * -0.051461;
   const gW = x * -0.250268 + y * 1.204414 + zw * 0.045854;
   const bW = x * -0.002079 + y * 0.048952 + zw * 0.953127;
-  const f = 0.8 + surround / 10;
-  const c = f >= 0.9 ? lerp(0.59, 0.69, (f - 0.9) * 10) : lerp(0.525, 0.59, (f - 0.8) * 10);
+  // CAM16's average surround, with surround set to 2.
+  const f = 1;
+  const c = 0.69;
   const d = clamp(0, 1, f * (1 - (1 / 3.6) * Math.exp((-adaptingLuminance - 42) / 92)));
   const rgbD: Vec3 = [d * (100 / rW) + 1 - d, d * (100 / gW) + 1 - d, d * (100 / bW) + 1 - d];
   const k = 1 / (5 * adaptingLuminance + 1);
@@ -179,6 +178,11 @@ const cam16FromRgb = (rgb: Rgb) => {
   return { hue, chroma, j };
 };
 
+const inverseChromaticAdaptation = (v: number): number => {
+  const base = Math.max(0, (27.13 * Math.abs(v)) / (400 - Math.abs(v)));
+  return signum(v) * (100 / DEFAULT_VC.fl) * base ** (1 / 0.42);
+};
+
 const xyzFromCam16 = (j: number, chroma: number, hue: number): Vec3 => {
   const alpha = chroma === 0 || j === 0 ? 0 : chroma / Math.sqrt(j / 100);
   const t = (alpha / (1.64 - 0.29 ** DEFAULT_VC.n) ** 0.73) ** (1 / 0.9);
@@ -195,13 +199,9 @@ const xyzFromCam16 = (j: number, chroma: number, hue: number): Vec3 => {
   const rA = (460 * p2 + 451 * a + 288 * b) / 1403;
   const gA = (460 * p2 - 891 * a - 261 * b) / 1403;
   const bA = (460 * p2 - 220 * a - 6300 * b) / 1403;
-  const unadapt = (v: number) => {
-    const base = Math.max(0, (27.13 * Math.abs(v)) / (400 - Math.abs(v)));
-    return signum(v) * (100 / DEFAULT_VC.fl) * base ** (1 / 0.42);
-  };
-  const rF = unadapt(rA) / DEFAULT_VC.rgbD[0];
-  const gF = unadapt(gA) / DEFAULT_VC.rgbD[1];
-  const bF = unadapt(bA) / DEFAULT_VC.rgbD[2];
+  const rF = inverseChromaticAdaptation(rA) / DEFAULT_VC.rgbD[0];
+  const gF = inverseChromaticAdaptation(gA) / DEFAULT_VC.rgbD[1];
+  const bF = inverseChromaticAdaptation(bA) / DEFAULT_VC.rgbD[2];
   return [
     1.86206786 * rF - 1.01125463 * gF + 0.14918677 * bF,
     0.38752654 * rF + 0.62144744 * gF - 0.00897398 * bF,
@@ -242,10 +242,19 @@ const solveToRgb = (hue: number, chroma: number, rawTone: number): Rgb => {
   const h = Number.isFinite(hue) ? sanitizeDegrees(hue) : 0;
   const targetY = yFromLstar(tone);
   const linAt = (c: number): Vec3 => matrixMultiply(solveJ(c, h, tone, targetY), XYZ_TO_SRGB);
-  const requested = linAt(Number.isFinite(chroma) ? Math.min(chroma, 200) : 0);
-  if (linrgbInGamut(requested)) return rgbFromLinrgb(requested);
+  return rgbFromLinrgb(fitChromaToGamut(chroma, targetY, linAt));
+};
+
+const fitChromaToGamut = (
+  chroma: number,
+  targetY: number,
+  linAt: (chroma: number) => Vec3,
+): Vec3 => {
+  const maxChroma = Math.min(chroma, 200);
+  const requested = linAt(Number.isFinite(chroma) ? maxChroma : 0);
+  if (linrgbInGamut(requested)) return requested;
   let lo = 0;
-  let hi = Math.min(chroma, 200);
+  let hi = maxChroma;
   let best: Vec3 | undefined;
   for (let i = 0; i < 18; i++) {
     const mid = (lo + hi) / 2;
@@ -255,7 +264,10 @@ const solveToRgb = (hue: number, chroma: number, rawTone: number): Rgb => {
       best = lin;
     } else hi = mid;
   }
-  if (best !== undefined) return rgbFromLinrgb(best);
+  return best ?? mixTowardsGrey(requested, targetY);
+};
+
+const mixTowardsGrey = (requested: Vec3, targetY: number): Vec3 => {
   const grey: Vec3 = [targetY, targetY, targetY];
   const mix = (t: number): Vec3 => [
     grey[0] + t * (requested[0] - grey[0]),
@@ -269,7 +281,7 @@ const solveToRgb = (hue: number, chroma: number, rawTone: number): Rgb => {
     if (linrgbInGamut(mix(mid))) tLo = mid;
     else tHi = mid;
   }
-  return rgbFromLinrgb(mix(tLo));
+  return mix(tLo);
 };
 
 export class Hct {
