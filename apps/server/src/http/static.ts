@@ -157,6 +157,17 @@ const pwaHandler = Effect.fn("servePwa")(function* (
   return notFound;
 });
 
+const webCacheControl = (relativePath: string): string => {
+  if (relativePath === "index.html") return "no-cache";
+  if (
+    (Str.startsWith("assets/")(relativePath) && !Str.startsWith("assets/brand/")(relativePath)) ||
+    isHashedAsset(relativePath)
+  ) {
+    return "public, max-age=31536000, immutable";
+  }
+  return "public, max-age=300";
+};
+
 const webHandler = Effect.fn("serveWeb")(function* (
   fs: FileSystem.FileSystem,
   path: Path.Path,
@@ -169,15 +180,7 @@ const webHandler = Effect.fn("serveWeb")(function* (
   const candidate = safeResolve(path, rootDir, rel);
 
   if (candidate !== undefined && (yield* isPathType(fs, candidate, "File"))) {
-    const cacheControl =
-      rel === "index.html"
-        ? "no-cache"
-        : Str.startsWith("assets/")(rel) && !Str.startsWith("assets/brand/")(rel)
-          ? "public, max-age=31536000, immutable"
-          : isHashedAsset(rel)
-            ? "public, max-age=31536000, immutable"
-            : "public, max-age=300";
-    return yield* serveFile(fs, path, candidate, cacheControl, headOnly);
+    return yield* serveFile(fs, path, candidate, webCacheControl(rel), headOnly);
   }
 
   if (isWebFallbackExcluded(pathname)) {

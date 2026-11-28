@@ -44,6 +44,31 @@ const quote = Schema.encodeOption(Schema.fromJsonString(Schema.String));
 const field = (label: string, value: string) =>
   `${label}: ${Option.getOrElse(quote(plainText(value)), () => '""')}`;
 
+const renderPin = (pin: FeedbackSubmission["pins"][number], index: number, sensitive: boolean) => {
+  const { selector, domPath, tag, role, accessibleName, text, rect, styles } = pin;
+  const fields = codeBlock(
+    Arr.join(
+      [
+        field("Selector", !sensitive || structuralSelector.test(selector) ? selector : ""),
+        field("DOM path", !sensitive || structuralSelector.test(domPath) ? domPath : ""),
+        field("Tag", tag),
+        field("Accessible name", sensitive ? "" : accessibleName),
+        field("Role", role),
+        `Rect: x=${rect.x}, y=${rect.y}, width=${rect.width}, height=${rect.height}`,
+        field("Text", sensitive ? "" : text),
+        field("Display", styles.display),
+        field("Position", styles.position),
+        field("Color", styles.color),
+        field("Background color", styles.backgroundColor),
+        field("Font size", styles.fontSize),
+        field("Font weight", styles.fontWeight),
+      ],
+      "\n",
+    ),
+  );
+  return `### ${index + 1}. Element\n\n${fields}`;
+};
+
 const issueContent = (
   submission: FeedbackSubmission,
   page: { readonly url: string; readonly sensitive: boolean },
@@ -69,30 +94,7 @@ const issueContent = (
     ),
   );
 
-  const pins = Arr.map(submission.pins, (pin, index) => {
-    const { selector, domPath, tag, role, accessibleName, text, rect, styles } = pin;
-    const fields = codeBlock(
-      Arr.join(
-        [
-          field("Selector", !page.sensitive || structuralSelector.test(selector) ? selector : ""),
-          field("DOM path", !page.sensitive || structuralSelector.test(domPath) ? domPath : ""),
-          field("Tag", tag),
-          field("Accessible name", page.sensitive ? "" : accessibleName),
-          field("Role", role),
-          `Rect: x=${rect.x}, y=${rect.y}, width=${rect.width}, height=${rect.height}`,
-          field("Text", page.sensitive ? "" : text),
-          field("Display", styles.display),
-          field("Position", styles.position),
-          field("Color", styles.color),
-          field("Background color", styles.backgroundColor),
-          field("Font size", styles.fontSize),
-          field("Font weight", styles.fontWeight),
-        ],
-        "\n",
-      ),
-    );
-    return `### ${index + 1}. Element\n\n${fields}`;
-  });
+  const pins = Arr.map(submission.pins, (pin, index) => renderPin(pin, index, page.sensitive));
 
   const diagnostics = Arr.map(
     submission.diagnostics,

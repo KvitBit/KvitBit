@@ -46,7 +46,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { PrincipalResolver } from "../../auth/PrincipalResolver";
 import { HttpConfig } from "../config";
-import { RATE_LIMITS, RateLimiter, type RateRule } from "./RateLimiter";
+import { RATE_LIMITS, RateLimiter, type RateLimiterShape, type RateRule } from "./RateLimiter";
 import {
   acceptLanguageLocale,
   bearerToken,
@@ -131,61 +131,81 @@ const originOf = (value: string | undefined): string | undefined =>
 const isCookieSession = (principal: Principal) =>
   principal.credential._tag === "Session" && principal.channel === "web";
 
+const checkWriteOrigin = (
+  request: HttpServerRequest.HttpServerRequest,
+  principal: Principal,
+  trustedOrigins: ReadonlySet<string>,
+) => {
+  if (SAFE_METHODS.has(request.method) || !isCookieSession(principal)) return Effect.void;
+  const origin = originOf(request.headers["origin"]) ?? originOf(request.headers["referer"]);
+  return origin !== undefined && trustedOrigins.has(origin)
+    ? Effect.void
+    : Effect.fail(OriginRejected.make());
+};
+
+const consumeRateLimit = (limiter: RateLimiterShape, key: string, rule: RateRule) =>
+  Effect.flatMap(limiter.consume(key, rule), (decision) => {
+    if (decision.allowed) return Effect.void;
+    return Effect.fail(RateLimited.make({ retryAfterSeconds: decision.retryAfterSeconds }));
+  });
+
+const checkRateLimits = Effect.fnUntraced(function* (
+  limiter: RateLimiterShape,
+  principal: Principal,
+  endpointKey: string,
+) {
+  // 2.5: per credential, then the endpoint's own limit.
+  const credential = principal.credential;
+  if (credential._tag === "ApiKey") {
+    yield* consumeRateLimit(limiter, `api-key:${credential.keyId}`, RATE_LIMITS.apiKey);
+  } else {
+    yield* consumeRateLimit(limiter, `user:${principal.userId}`, RATE_LIMITS.session);
+  }
+  const special = ENDPOINT_LIMITS[endpointKey];
+  if (special !== undefined) {
+    yield* consumeRateLimit(limiter, `${special.name}:${principal.userId}`, special.rule);
+  }
+});
+
+const withBodyLimit = <A, E, R>(
+  handler: Effect.Effect<A, E, R>,
+  request: HttpServerRequest.HttpServerRequest,
+  endpointKey: string,
+) => {
+  // Section 1: declared bodies over the limit get 413 before the handler runs.
+  const limitBytes = bodyLimitFor(endpointKey, request.headers["content-type"]);
+  const declared = request.headers["content-length"];
+  if (declared !== undefined && Number(declared) > limitBytes) {
+    return Effect.fail(PayloadTooLarge.make({ limitBytes }));
+  }
+  // Streamed bodies that outgrow a payload limit while decoding.
+  return handler.pipe(
+    Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(limitBytes)),
+    Effect.catchIf(HttpApiError.HttpApiPayloadTooLarge.is, () =>
+      Effect.fail(PayloadTooLarge.make({ limitBytes })),
+    ),
+    Effect.catchDefect((defect) =>
+      HttpServerError.isHttpServerError(defect) && isRequestBodyTooLarge(defect)
+        ? Effect.fail(PayloadTooLarge.make({ limitBytes }))
+        : Effect.die(defect),
+    ),
+  );
+};
+
 const EdgeGuardLive = Layer.effect(
   EdgeGuard,
   Effect.gen(function* () {
     const config = yield* HttpConfig;
     const limiter = yield* RateLimiter;
-    const limit = (key: string, rule: RateRule) =>
-      Effect.flatMap(limiter.consume(key, rule), (decision) => {
-        if (decision.allowed) return Effect.void;
-        return Effect.fail(RateLimited.make({ retryAfterSeconds: decision.retryAfterSeconds }));
-      });
     return EdgeGuard.of(
       Effect.fnUntraced(function* (handler, { endpoint, group }) {
         const principal = yield* CurrentPrincipal;
         const request = yield* HttpServerRequest.HttpServerRequest;
         const endpointKey = `${group.identifier}.${endpoint.name}`;
 
-        // A5: cookie writes need a trusted Origin, else Referer.
-        if (!SAFE_METHODS.has(request.method) && isCookieSession(principal)) {
-          const origin =
-            originOf(request.headers["origin"]) ?? originOf(request.headers["referer"]);
-          if (origin === undefined || !config.trustedOrigins.has(origin)) {
-            return yield* OriginRejected.make();
-          }
-        }
-
-        // 2.5: per credential, then the endpoint's own limit.
-        const credential = principal.credential;
-        if (credential._tag === "ApiKey") {
-          yield* limit(`api-key:${credential.keyId}`, RATE_LIMITS.apiKey);
-        } else {
-          yield* limit(`user:${principal.userId}`, RATE_LIMITS.session);
-        }
-        const special = ENDPOINT_LIMITS[endpointKey];
-        if (special !== undefined) {
-          yield* limit(`${special.name}:${principal.userId}`, special.rule);
-        }
-
-        // Section 1: declared bodies over the limit get 413 before the handler runs.
-        const limitBytes = bodyLimitFor(endpointKey, request.headers["content-type"]);
-        const declared = request.headers["content-length"];
-        if (declared !== undefined && Number(declared) > limitBytes) {
-          return yield* PayloadTooLarge.make({ limitBytes });
-        }
-        // Streamed bodies that outgrow a payload limit while decoding.
-        return yield* handler.pipe(
-          Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(limitBytes)),
-          Effect.catchIf(HttpApiError.HttpApiPayloadTooLarge.is, () =>
-            Effect.fail(PayloadTooLarge.make({ limitBytes })),
-          ),
-          Effect.catchDefect((defect) =>
-            HttpServerError.isHttpServerError(defect) && isRequestBodyTooLarge(defect)
-              ? Effect.fail(PayloadTooLarge.make({ limitBytes }))
-              : Effect.die(defect),
-          ),
-        );
+        yield* checkWriteOrigin(request, principal, config.trustedOrigins);
+        yield* checkRateLimits(limiter, principal, endpointKey);
+        return yield* withBodyLimit(handler, request, endpointKey);
       }),
     );
   }),
