@@ -352,37 +352,13 @@ export const describeError = (error: UiError): UiErrorView => {
     case "NotFound":
       return view(error, "page", text("error.notFound"));
     case "Invalid":
-      return isCursorMismatch(error)
-        ? view(error, "silent", text("error.invalid"))
-        : view(error, "fields", text("error.invalid"), {
-            issues: fieldIssues(error.issues),
-            freshBotProof: Arr.some<Issue | AuthIssue>(error.issues, (issue) =>
-              BOT_PROOF_CODES.has(issue.code),
-            ),
-          });
+      return describeInvalid(error);
     case "PreconditionFailed":
       return view(error, "banner", text("error.conflict.revision_changed"), {
         staleRevision: true,
       });
     case "Conflict":
-      switch (error.reason) {
-        case "revision_changed":
-          return view(error, "banner", text("error.conflict.revision_changed"), {
-            staleRevision: true,
-          });
-        case "document_locked":
-          return view(error, "banner", text("error.conflict.document_locked"));
-        case "idempotency_mismatch":
-          return view(error, "banner", unknownText(409, null), { clearRequestKey: true });
-        default:
-          return view(
-            error,
-            "inline",
-            error.detail === undefined
-              ? text(`error.conflict.${error.reason}`)
-              : text(`issue.${error.detail}`),
-          );
-      }
+      return describeConflict(error);
     case "PreconditionRequired":
       // ui-port always sends If-Match: a client defect, shown as Unexpected.
       return view(error, "banner", unknownText(428, null));
@@ -423,6 +399,37 @@ export const describeError = (error: UiError): UiErrorView => {
       return view(error, "banner", unknownText(error.status, error.requestId), {
         requestId: error.requestId,
       });
+  }
+};
+
+const describeInvalid = (error: Extract<UiError, { _tag: "Invalid" }>): UiErrorView =>
+  isCursorMismatch(error)
+    ? view(error, "silent", text("error.invalid"))
+    : view(error, "fields", text("error.invalid"), {
+        issues: fieldIssues(error.issues),
+        freshBotProof: Arr.some<Issue | AuthIssue>(error.issues, (issue) =>
+          BOT_PROOF_CODES.has(issue.code),
+        ),
+      });
+
+const describeConflict = (error: Extract<UiError, { _tag: "Conflict" }>): UiErrorView => {
+  switch (error.reason) {
+    case "revision_changed":
+      return view(error, "banner", text("error.conflict.revision_changed"), {
+        staleRevision: true,
+      });
+    case "document_locked":
+      return view(error, "banner", text("error.conflict.document_locked"));
+    case "idempotency_mismatch":
+      return view(error, "banner", unknownText(409, null), { clearRequestKey: true });
+    default:
+      return view(
+        error,
+        "inline",
+        error.detail === undefined
+          ? text(`error.conflict.${error.reason}`)
+          : text(`issue.${error.detail}`),
+      );
   }
 };
 

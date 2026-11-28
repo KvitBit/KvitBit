@@ -872,69 +872,6 @@
     },
     "packages/core/src/store/query.ts::runQuery": {
       "score": 22.03688602630292
-    },
-    "packages/ui-port/src/api/errors.ts::describeError": {
-      "score": 19.4275
-    },
-    "packages/ui-port/src/api/retry.ts::retryTransient": {
-      "score": 15.81125
-    },
-    "packages/ui-port/src/format/address.ts::applyAddressPasteImpl": {
-      "score": 22.338933623178004
-    },
-    "packages/ui-port/src/format/address.ts::buildResult": {
-      "score": 24.794947485741954
-    },
-    "packages/ui-port/src/format/address.ts::parseMultiSegment": {
-      "score": 240.79998651108127
-    },
-    "packages/ui-port/src/format/address.ts::parseSingleSegment": {
-      "score": 21.06988826157237
-    },
-    "packages/ui-port/src/format/number.ts::formatExact": {
-      "score": 30.293525691714972
-    },
-    "packages/ui-port/src/theme/color/hct.ts::makeViewingConditions": {
-      "score": 19.255700403095307
-    },
-    "packages/ui-port/src/theme/color/hct.ts::solveToRgb": {
-      "score": 32.811684906470504
-    },
-    "packages/ui-port/src/theme/color/hct.ts::xyzFromCam16": {
-      "score": 16.05061846911598
-    },
-    "packages/ui-port/src/theme/contrast-check.ts::exhaustiveColor": {
-      "score": 46.77424329334716
-    },
-    "packages/ui-port/src/theme/contrast-check.ts::feasibleColor": {
-      "score": 19.14112123462618
-    },
-    "packages/ui-port/src/theme/contrast-check.ts::propagate": {
-      "score": 18.354248680252617
-    },
-    "packages/ui-port/src/theme/contrast-check.ts::relax": {
-      "score": 18.36725057426645
-    },
-    "packages/ui-port/src/theme/material-theme-json.ts::decodeWithPreview": {
-      "score": 21.128412629551526
-    },
-    "packages/ui-port/src/view-models/calculation.ts::calculate": {
-      "score": 56.49450229635333
-    },
-    "packages/ui-port/src/view-models/form.ts::Form": {
-      "score": 20.31875
-    },
-    "packages/ui-port/src/view-models/routes.ts::Routes": {
-      "score": 15.07125
-    },
-    "packages/ui-port/src/view-models/routes.ts::fromPath": {
-      "score": 34.73473018119978
-    },
-    "packages/ui-port/src/view-models/routes.ts::rawRoute": {
-      "score": 38.524495644318726
-    },
-    "packages/ui-port/src/view-models/scopes.ts::ScopePicker": {
-      "score": 28.987635594484537
     }
   }
 }

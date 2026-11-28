@@ -19,11 +19,14 @@ import { type Text, text } from "../text";
 import { contrastRatio, relativeLuminance } from "./color/contrast";
 import { Hct } from "./color/hct";
 import {
+  blueOf,
   clamp,
+  greenOf,
   hexFromRgb,
   linearized,
   lstarFromRgb,
   lstarFromY,
+  redOf,
   rgbFromComponents,
   rgbFromHex,
 } from "./color/utils";
@@ -183,13 +186,21 @@ export const nearestPassing: {
 
 type Interval = readonly [number, number];
 
+interface ContrastPartner {
+  readonly color: string;
+  readonly required: number;
+}
+
+interface ColorCandidate {
+  readonly rgb: number;
+  readonly distance: number;
+}
+
 /**
  * WCAG luminance ranges (0..1) a colour may take to reach every partner's requirement: each
  * partner allows "dark enough" or "light enough", and the ranges intersect.
  */
-export const feasibleLuminance = (
-  partners: ReadonlyArray<{ readonly color: string; readonly required: number }>,
-): Interval[] => {
+export const feasibleLuminance = (partners: ReadonlyArray<ContrastPartner>): Interval[] => {
   let ranges: Interval[] = [[0, 1]];
   for (const p of partners) {
     const l = relativeLuminance(rgbFromHex(p.color));
@@ -208,37 +219,48 @@ export const feasibleLuminance = (
   return ranges;
 };
 
+const contrastTest = (partners: ReadonlyArray<ContrastPartner>) => (rgb: number) =>
+  Arr.every(partners, (p) => contrastRatio(rgb, rgbFromHex(p.color)) >= p.required);
+
+const closestNearbyColor = (
+  base: number,
+  ownTone: number,
+  passes: (rgb: number) => boolean,
+  best: ColorCandidate | undefined,
+): ColorCandidate | undefined => {
+  const r = redOf(base);
+  const g = greenOf(base);
+  const b = blueOf(base);
+  let closest = best;
+  for (let dr = -4; dr <= 4; dr++)
+    for (let dg = -2; dg <= 2; dg++)
+      for (let db = -4; db <= 4; db++) {
+        const rgb = rgbFromComponents(
+          clamp(0, 255, r + dr),
+          clamp(0, 255, g + dg),
+          clamp(0, 255, b + db),
+        );
+        if (!passes(rgb)) continue;
+        const distance = Math.abs(lstarFromRgb(rgb) - ownTone);
+        if (closest === undefined || distance < closest.distance) closest = { rgb, distance };
+      }
+  return closest;
+};
+
 /**
  * Exact fallback when tone sampling misses a narrow feasible band: aim at the middle of each
  * feasible luminance range, then nudge 8-bit channels until one candidate passes. Prefers the
  * candidate closest in tone to `own`.
  */
-const feasibleColor = (
-  own: Hct,
-  partners: ReadonlyArray<{ readonly color: string; readonly required: number }>,
-): string | undefined => {
-  const passes = (rgb: number) =>
-    Arr.every(partners, (p) => contrastRatio(rgb, rgbFromHex(p.color)) >= p.required);
+const feasibleColor = (own: Hct, partners: ReadonlyArray<ContrastPartner>): string | undefined => {
   const ranges = feasibleLuminance(partners);
   if (ranges.length === 0) return undefined;
-  let best: { rgb: number; distance: number } | undefined;
+  const passes = contrastTest(partners);
+  let best: ColorCandidate | undefined;
   for (const [lo, hi] of ranges) {
     const tone = lstarFromY(((lo + hi) / 2) * 100);
-    for (const base of [Hct.from(own.hue, own.chroma, tone).rgb, Hct.from(0, 0, tone).rgb]) {
-      const [r, g, b] = [(base >> 16) & 0xff, (base >> 8) & 0xff, base & 0xff];
-      for (let dr = -4; dr <= 4; dr++)
-        for (let dg = -2; dg <= 2; dg++)
-          for (let db = -4; db <= 4; db++) {
-            const rgb = rgbFromComponents(
-              clamp(0, 255, r + dr),
-              clamp(0, 255, g + dg),
-              clamp(0, 255, b + db),
-            );
-            if (!passes(rgb)) continue;
-            const distance = Math.abs(lstarFromRgb(rgb) - own.tone);
-            if (best === undefined || distance < best.distance) best = { rgb, distance };
-          }
-    }
+    for (const base of [Hct.from(own.hue, own.chroma, tone).rgb, Hct.from(0, 0, tone).rgb])
+      best = closestNearbyColor(base, own.tone, passes, best);
   }
   if (best !== undefined) return hexFromRgb(best.rgb);
   return exhaustiveColor(own, partners);
@@ -247,6 +269,43 @@ const feasibleColor = (
 /** Linear sRGB channel (0..1) per 8-bit value, for the exhaustive search. */
 const LINEAR = Array.from({ length: 256 }, (_, v) => linearized(v) / 100);
 
+const firstBlueAtLuminance = (need: number): number => {
+  let low = 0;
+  let high = 255;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if ((LINEAR[mid] ?? 0) < need) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+};
+
+const closestWithBlue = (
+  r: number,
+  g: number,
+  ranges: ReadonlyArray<Interval>,
+  ownTone: number,
+  passes: (rgb: number) => boolean,
+  best: ColorCandidate | undefined,
+): ColorCandidate | undefined => {
+  let closest = best;
+  const base = 0.2126 * (LINEAR[r] ?? 0) + 0.7152 * (LINEAR[g] ?? 0);
+  for (const [lo, hi] of ranges) {
+    const need = (lo - base) / 0.0722;
+    if ((hi - base) / 0.0722 < 0 || need > 1) continue;
+    const first = firstBlueAtLuminance(need);
+    const last = Math.min(first + 1, 255);
+    for (let b = first; b <= last; b++) {
+      const rgb = rgbFromComponents(r, g, b);
+      if (!passes(rgb)) continue;
+      const y = base + 0.0722 * (LINEAR[b] ?? 0);
+      const distance = Math.abs(lstarFromY(y * 100) - ownTone);
+      if (closest === undefined || distance < closest.distance) closest = { rgb, distance };
+    }
+  }
+  return closest;
+};
+
 /**
  * Complete fallback: every red / green pair, with the blue channel binary-searched into each
  * feasible luminance range (luminance grows with blue). Finds a passing 8-bit colour whenever one
@@ -254,55 +313,75 @@ const LINEAR = Array.from({ length: 256 }, (_, v) => linearized(v) / 100);
  */
 export const exhaustiveColor: {
   (
-    partners: ReadonlyArray<{ readonly color: string; readonly required: number }>,
+    partners: ReadonlyArray<ContrastPartner>,
     probe?: { visited: number },
   ): (own: Hct) => string | undefined;
   (
     own: Hct,
-    partners: ReadonlyArray<{ readonly color: string; readonly required: number }>,
+    partners: ReadonlyArray<ContrastPartner>,
     probe?: { visited: number },
   ): string | undefined;
 } = Fn.dual(
   (args) => args.length > 0 && !Arr.isArray(args[0]),
   (
     own: Hct,
-    partners: ReadonlyArray<{ readonly color: string; readonly required: number }>,
+    partners: ReadonlyArray<ContrastPartner>,
     /** Test probe: counts the red / green pairs visited. */
     probe?: { visited: number },
   ): string | undefined => {
     const ranges = feasibleLuminance(partners);
     // No luminance can satisfy every partner: nothing to search.
     if (ranges.length === 0) return undefined;
-    const passes = (rgb: number) =>
-      Arr.every(partners, (p) => contrastRatio(rgb, rgbFromHex(p.color)) >= p.required);
-    let best: { rgb: number; distance: number } | undefined;
+    const passes = contrastTest(partners);
+    let best: ColorCandidate | undefined;
     for (let r = 0; r < 256; r++)
       for (let g = 0; g < 256; g++) {
         if (probe !== undefined) probe.visited++;
-        const base = 0.2126 * (LINEAR[r] ?? 0) + 0.7152 * (LINEAR[g] ?? 0);
-        for (const [lo, hi] of ranges) {
-          const need = (lo - base) / 0.0722;
-          if ((hi - base) / 0.0722 < 0 || need > 1) continue;
-          let a = 0;
-          let z = 255;
-          while (a < z) {
-            const m = (a + z) >> 1;
-            if ((LINEAR[m] ?? 0) < need) a = m + 1;
-            else z = m;
-          }
-          for (const b of [a, a + 1]) {
-            if (b > 255) continue;
-            const rgb = rgbFromComponents(r, g, b);
-            if (!passes(rgb)) continue;
-            const y = base + 0.0722 * (LINEAR[b] ?? 0);
-            const distance = Math.abs(lstarFromY(y * 100) - own.tone);
-            if (best === undefined || distance < best.distance) best = { rgb, distance };
-          }
-        }
+        best = closestWithBlue(r, g, ranges, own.tone, passes, best);
       }
     return best === undefined ? undefined : hexFromRgb(best.rgb);
   },
 );
+
+const indexPairsByRole = () => {
+  const pairsByRole = new Map<M3ColorRole, RolePair[]>();
+  for (const pair of CHECKED_ROLE_PAIRS)
+    for (const role of [pair.foreground, pair.background])
+      pairsByRole.set(role, [...(pairsByRole.get(role) ?? []), pair]);
+  return pairsByRole;
+};
+
+const otherRole = (p: RolePair, role: M3ColorRole) =>
+  p.foreground === role ? p.background : p.foreground;
+
+const repairPair = (
+  roles: Readonly<Record<M3ColorRole, string>>,
+  fixed: ReadonlySet<M3ColorRole>,
+  pairsByRole: ReadonlyMap<M3ColorRole, ReadonlyArray<RolePair>>,
+  pair: RolePair,
+) => {
+  const partners = (role: M3ColorRole, onlyFixed: boolean) =>
+    Arr.map(
+      Arr.filter(pairsByRole.get(role) ?? [], (p) => !onlyFixed || fixed.has(otherRole(p, role))),
+      (p) => ({ color: roles[otherRole(p, role)], required: p.required }),
+    );
+  const movable = Arr.filter([pair.foreground, pair.background], (role) => !fixed.has(role));
+  const candidates = Arr.map(movable, (role) => ({
+    role,
+    color: nearestPassing(roles[role], partners(role, false)),
+  }));
+  const full = Arr.findFirst(candidates, ({ role, color }) =>
+    Arr.every(partners(role, false), (p) => ratioOf(color, p.color) >= p.required),
+  );
+  if (Option.isSome(full)) return full.value;
+  const [fallbackRole] = movable;
+  if (fallbackRole === undefined) return;
+  const fallbackColor = nearestPassing(roles[fallbackRole], [
+    ...partners(fallbackRole, true),
+    { color: roles[otherRole(pair, fallbackRole)], required: pair.required },
+  ]);
+  return { role: fallbackRole, color: fallbackColor };
+};
 
 /**
  * Constraint propagation pass of `repairContrast`, changing only roles outside `fixed` (colours the
@@ -318,49 +397,18 @@ const propagate = (
 ): Record<M3ColorRole, string> => {
   const out = { ...roles };
   const settled = new Set<M3ColorRole>(fixed);
-  const pairsOf = new Map<M3ColorRole, RolePair[]>();
-  for (const pair of CHECKED_ROLE_PAIRS)
-    for (const role of [pair.foreground, pair.background])
-      pairsOf.set(role, [...(pairsOf.get(role) ?? []), pair]);
-  const other = (p: RolePair, role: M3ColorRole) =>
-    p.foreground === role ? p.background : p.foreground;
-  const partners = (role: M3ColorRole, onlySettled: boolean) =>
-    Arr.map(
-      Arr.filter(pairsOf.get(role) ?? [], (p) => !onlySettled || settled.has(other(p, role))),
-      (p) => ({ color: out[other(p, role)], required: p.required }),
-    );
-  const passes = (color: string, ps: ReturnType<typeof partners>) =>
-    Arr.every(ps, (p) => ratioOf(color, p.color) >= p.required);
-  const failing = (p: RolePair) => ratioOf(out[p.foreground], out[p.background]) < p.required;
+  const pairsByRole = indexPairsByRole();
   while (settled.size < M3_COLOR_ROLES.length) {
-    const open = Arr.filter(
-      CHECKED_ROLE_PAIRS,
-      (p) => failing(p) && !(settled.has(p.foreground) && settled.has(p.background)),
-    );
+    const open = repairable(out, settled);
     const pair =
       Option.getOrUndefined(
         Arr.findFirst(open, (p) => settled.has(p.foreground) || settled.has(p.background)),
       ) ?? open[0];
     if (pair === undefined) return out;
-    const movable = Arr.filter([pair.foreground, pair.background], (r) => !settled.has(r));
-    const full = Option.getOrUndefined(
-      Arr.findFirst(
-        Arr.map(movable, (candidateRole) => ({
-          role: candidateRole,
-          color: nearestPassing(out[candidateRole], partners(candidateRole, false)),
-        })),
-        (c) => passes(c.color, partners(c.role, false)),
-      ),
-    );
-    const role = full?.role ?? movable[0];
-    if (role === undefined) return out;
-    out[role] =
-      full?.color ??
-      nearestPassing(out[role], [
-        ...partners(role, true),
-        { color: out[other(pair, role)], required: pair.required },
-      ]);
-    settled.add(role);
+    const repair = repairPair(out, settled, pairsByRole, pair);
+    if (repair === undefined) return out;
+    out[repair.role] = repair.color;
+    settled.add(repair.role);
   }
   return out;
 };
@@ -375,41 +423,15 @@ const relax = (
   fixed: ReadonlySet<M3ColorRole>,
 ): Record<M3ColorRole, string> => {
   const out = { ...roles };
-  const pairsOf = new Map<M3ColorRole, RolePair[]>();
-  for (const pair of CHECKED_ROLE_PAIRS)
-    for (const role of [pair.foreground, pair.background])
-      pairsOf.set(role, [...(pairsOf.get(role) ?? []), pair]);
-  const other = (p: RolePair, role: M3ColorRole) =>
-    p.foreground === role ? p.background : p.foreground;
-  const partners = (role: M3ColorRole, onlyFixed: boolean) =>
-    Arr.map(
-      Arr.filter(pairsOf.get(role) ?? [], (p) => !onlyFixed || fixed.has(other(p, role))),
-      (p) => ({ color: out[other(p, role)], required: p.required }),
-    );
+  const pairsByRole = indexPairsByRole();
   const open = () => repairable(out, fixed);
   let best = { ...out };
   let bestCount = open().length;
   for (let pass = 0; pass < 24 && bestCount > 0; pass++) {
     for (const pair of open()) {
       if (ratioOf(out[pair.foreground], out[pair.background]) >= pair.required) continue;
-      const movable = Arr.filter([pair.foreground, pair.background], (r) => !fixed.has(r));
-      const full = Option.getOrUndefined(
-        Arr.findFirst(
-          Arr.map(movable, (candidateRole) => ({
-            role: candidateRole,
-            color: nearestPassing(out[candidateRole], partners(candidateRole, false)),
-          })),
-          (c) => Arr.every(partners(c.role, false), (p) => ratioOf(c.color, p.color) >= p.required),
-        ),
-      );
-      const role = full?.role ?? movable[0];
-      if (role === undefined) continue;
-      out[role] =
-        full?.color ??
-        nearestPassing(out[role], [
-          ...partners(role, true),
-          { color: out[other(pair, role)], required: pair.required },
-        ]);
+      const repair = repairPair(out, fixed, pairsByRole, pair);
+      if (repair !== undefined) out[repair.role] = repair.color;
     }
     const count = open().length;
     if (count < bestCount) {
