@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
 import type { DocumentView } from "@kvitbit/domain";
+import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Effect from "effect/Effect";
 
 import * as Detail from "../../src/page/documents/detail.etsx";
@@ -27,6 +28,7 @@ describe("DocumentDetail page (Screen 11)", () => {
   };
 
   const renderDetail = (model: Detail.Model, ctx: ReturnType<typeof ctxFor>) => {
+    const send = createSend<Detail.Message>(Symbol("DetailTest"));
     const component = Html.component({
       name: "DetailTest",
       model: Detail.Model,
@@ -34,7 +36,7 @@ describe("DocumentDetail page (Screen 11)", () => {
     }).make({
       init: () => model,
       update: ($) => $.model,
-      view: (h, current) => Detail.view(current, ctx, h),
+      view: (h, current) => renderActions(h, Detail.view(current, ctx, send)),
     });
     return Effect.runPromise(HtmlServer.renderToHtml(component, {}));
   };
