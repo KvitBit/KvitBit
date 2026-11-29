@@ -1,0 +1,33 @@
+import * as Predicate from "effect/Predicate";
+
+declare const ActionTypeId: unique symbol;
+
+export interface Action {
+  readonly [ActionTypeId]: true;
+}
+export type Send<Message> = (message: Message) => Action;
+
+const owners = new WeakMap<object, symbol>();
+
+export function createSend<Message>(owner: symbol): Send<Message>;
+export function createSend<Message>(owner: symbol): (message: Message) => Message {
+  // Action preserves the original message identity for the Effect UI dispatcher.
+  return function send(message) {
+    if (Predicate.isObject(message)) {
+      assertActionOwner(owner, message);
+      owners.set(message, owner);
+    }
+    return message;
+  };
+}
+
+// @effect-diagnostics-next-line missingPipeableSignature:off
+export function assertActionOwner<Message>(owner: symbol, message: Message): void {
+  if (Predicate.isObject(message)) {
+    const recordedOwner = owners.get(message);
+    if (recordedOwner !== undefined && recordedOwner !== owner) {
+      // biome-ignore lint/plugin: Reject foreign messages synchronously at the update boundary.
+      throw new Error("Action belongs to a different component");
+    }
+  }
+}

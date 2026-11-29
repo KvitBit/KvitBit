@@ -9,6 +9,8 @@ import type * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type * as Types from "effect/Types";
 
+export { type Action, assertActionOwner, createSend, type Send } from "./action";
+
 type HtmlTag = Html.ContainerTag | Html.VoidTag | "style";
 const CONTROLLED_TAGS = {
   value: ["input", "textarea", "select"],
