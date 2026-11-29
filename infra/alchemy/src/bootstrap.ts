@@ -38,6 +38,9 @@ export const resendSecretFqn = (stage: KvitbitStackConfig["stage"]): string =>
 export const turboCacheSecretFqn = (stage: KvitbitStackConfig["stage"]): string =>
   `Secret-kvitbit-${stage}-turbo-cache-token`;
 
+export const mobileSigningKeySecretFqn = (stage: KvitbitStackConfig["stage"]): string =>
+  `Secret-kvitbit-${stage}-mobile-updates-signing-key`;
+
 export class BootstrapSelectionError extends Schema.TaggedError<
   BootstrapSelectionError,
   { readonly brand: unique symbol }
@@ -75,6 +78,34 @@ const parseIncludeArgs = (argv: ReadonlyArray<string>): ReadonlyArray<string> =>
   return includes;
 };
 
+const TARGETED_SECRET_BOOTSTRAPS = [
+  {
+    isActive: (config: KvitbitStackConfig) => config.bootstrapFeedbackSecret ?? false,
+    flagName: "KVITBIT_BOOTSTRAP_FEEDBACK_SECRET",
+    fqn: feedbackSecretFqn,
+  },
+  {
+    isActive: (config: KvitbitStackConfig) => config.bootstrapAltchaSecret ?? false,
+    flagName: "KVITBIT_BOOTSTRAP_ALTCHA_SECRET",
+    fqn: altchaSecretFqn,
+  },
+  {
+    isActive: (config: KvitbitStackConfig) => config.bootstrapResendSecret ?? false,
+    flagName: "KVITBIT_BOOTSTRAP_RESEND_SECRET",
+    fqn: resendSecretFqn,
+  },
+  {
+    isActive: (config: KvitbitStackConfig) => config.bootstrapTurboCacheSecret ?? false,
+    flagName: "KVITBIT_BOOTSTRAP_TURBO_CACHE_SECRET",
+    fqn: turboCacheSecretFqn,
+  },
+  {
+    isActive: (config: KvitbitStackConfig) => config.bootstrapMobileSigningKeySecret ?? false,
+    flagName: "KVITBIT_BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET",
+    fqn: mobileSigningKeySecretFqn,
+  },
+] as const;
+
 /**
  * Enforces that a targeted secret-bootstrap CLI invocation explicitly selects ONLY the single
  * target secret container.
@@ -83,37 +114,19 @@ const assertTargetedSecretSelectionImpl = (
   config: KvitbitStackConfig,
   argv: ReadonlyArray<string>,
 ): Effect.Effect<void, BootstrapSelectionError> => {
-  const target =
-    (config.bootstrapFeedbackSecret ?? false)
-      ? {
-          flagName: "KVITBIT_BOOTSTRAP_FEEDBACK_SECRET",
-          expectedInclude: feedbackSecretFqn(config.stage),
-        }
-      : (config.bootstrapAltchaSecret ?? false)
-        ? {
-            flagName: "KVITBIT_BOOTSTRAP_ALTCHA_SECRET",
-            expectedInclude: altchaSecretFqn(config.stage),
-          }
-        : (config.bootstrapResendSecret ?? false)
-          ? {
-              flagName: "KVITBIT_BOOTSTRAP_RESEND_SECRET",
-              expectedInclude: resendSecretFqn(config.stage),
-            }
-          : (config.bootstrapTurboCacheSecret ?? false)
-            ? {
-                flagName: "KVITBIT_BOOTSTRAP_TURBO_CACHE_SECRET",
-                expectedInclude: turboCacheSecretFqn(config.stage),
-              }
-            : undefined;
-  if (target === undefined) {
+  const entry = Option.getOrUndefined(
+    Arr.findFirst(TARGETED_SECRET_BOOTSTRAPS, (item) => item.isActive(config)),
+  );
+  if (entry === undefined) {
     return Effect.void;
   }
+  const expectedInclude = entry.fqn(config.stage);
   const observedIncludes = parseIncludeArgs(argv);
-  if (observedIncludes.length !== 1 || observedIncludes[0] !== target.expectedInclude) {
+  if (observedIncludes.length !== 1 || observedIncludes[0] !== expectedInclude) {
     return Effect.fail(
       BootstrapSelectionError.make({
-        flagName: target.flagName,
-        expectedInclude: target.expectedInclude,
+        flagName: entry.flagName,
+        expectedInclude,
         observedIncludes,
       }),
     );
@@ -245,68 +258,9 @@ export const declareKvitbitStack = Effect.fn("declareKvitbitStack")(function* (
     });
   }
 
-  if (config.bootstrapFeedbackSecret ?? false) {
-    const secret = yield* declareBootstrapSecret(
-      config,
-      feedbackSecretFqn(config.stage),
-      "KVITBIT_BOOTSTRAP_FEEDBACK_SECRET",
-    );
-    return {
-      stage: config.stage,
-      bootstrapFoundation: false as const,
-      bootstrapFeedbackSecret: true as const,
-      projectId: config.projectId,
-      region: config.region,
-      feedbackSecretId: secret.secretId,
-    };
-  }
-
-  if (config.bootstrapAltchaSecret ?? false) {
-    const secret = yield* declareBootstrapSecret(
-      config,
-      altchaSecretFqn(config.stage),
-      "KVITBIT_BOOTSTRAP_ALTCHA_SECRET",
-    );
-    return {
-      stage: config.stage,
-      bootstrapFoundation: false as const,
-      bootstrapAltchaSecret: true as const,
-      projectId: config.projectId,
-      region: config.region,
-      altchaSecretId: secret.secretId,
-    };
-  }
-
-  if (config.bootstrapResendSecret ?? false) {
-    const secret = yield* declareBootstrapSecret(
-      config,
-      resendSecretFqn(config.stage),
-      "KVITBIT_BOOTSTRAP_RESEND_SECRET",
-    );
-    return {
-      stage: config.stage,
-      bootstrapFoundation: false as const,
-      bootstrapResendSecret: true as const,
-      projectId: config.projectId,
-      region: config.region,
-      resendSecretId: secret.secretId,
-    };
-  }
-
-  if (config.bootstrapTurboCacheSecret ?? false) {
-    const secret = yield* declareBootstrapSecret(
-      config,
-      turboCacheSecretFqn(config.stage),
-      "KVITBIT_BOOTSTRAP_TURBO_CACHE_SECRET",
-    );
-    return {
-      stage: config.stage,
-      bootstrapFoundation: false as const,
-      bootstrapTurboCacheSecret: true as const,
-      projectId: config.projectId,
-      region: config.region,
-      turboCacheSecretId: secret.secretId,
-    };
+  const targeted = yield* declareTargetedBootstrapSecret(config);
+  if (targeted !== undefined) {
+    return targeted;
   }
 
   if (config.bootstrapFoundation) {
@@ -330,6 +284,67 @@ export const declareKvitbitStack = Effect.fn("declareKvitbitStack")(function* (
   }
 
   return yield* declareWorkloadStack(config, foundation, tokenRouteExclusion);
+});
+
+const bootstrapSecretBase = (config: KvitbitStackConfig) => ({
+  stage: config.stage,
+  bootstrapFoundation: false as const,
+  projectId: config.projectId,
+  region: config.region,
+});
+
+const declareTargetedBootstrapSecret = Effect.fn("declareTargetedBootstrapSecret")(function* (
+  config: KvitbitStackConfig,
+) {
+  const base = bootstrapSecretBase(config);
+  if (config.bootstrapFeedbackSecret ?? false) {
+    const secret = yield* declareBootstrapSecret(
+      config,
+      feedbackSecretFqn(config.stage),
+      "KVITBIT_BOOTSTRAP_FEEDBACK_SECRET",
+    );
+    return { ...base, bootstrapFeedbackSecret: true as const, feedbackSecretId: secret.secretId };
+  }
+  if (config.bootstrapAltchaSecret ?? false) {
+    const secret = yield* declareBootstrapSecret(
+      config,
+      altchaSecretFqn(config.stage),
+      "KVITBIT_BOOTSTRAP_ALTCHA_SECRET",
+    );
+    return { ...base, bootstrapAltchaSecret: true as const, altchaSecretId: secret.secretId };
+  }
+  if (config.bootstrapResendSecret ?? false) {
+    const secret = yield* declareBootstrapSecret(
+      config,
+      resendSecretFqn(config.stage),
+      "KVITBIT_BOOTSTRAP_RESEND_SECRET",
+    );
+    return { ...base, bootstrapResendSecret: true as const, resendSecretId: secret.secretId };
+  }
+  if (config.bootstrapTurboCacheSecret ?? false) {
+    const secret = yield* declareBootstrapSecret(
+      config,
+      turboCacheSecretFqn(config.stage),
+      "KVITBIT_BOOTSTRAP_TURBO_CACHE_SECRET",
+    );
+    return {
+      ...base,
+      bootstrapTurboCacheSecret: true as const,
+      turboCacheSecretId: secret.secretId,
+    };
+  }
+  if (config.bootstrapMobileSigningKeySecret ?? false) {
+    const secret = yield* declareBootstrapSecret(
+      config,
+      mobileSigningKeySecretFqn(config.stage),
+      "KVITBIT_BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET",
+    );
+    return {
+      ...base,
+      bootstrapMobileSigningKeySecret: true as const,
+      mobileSigningKeySecretId: secret.secretId,
+    };
+  }
 });
 
 const declareBootstrapSecret = Effect.fn("declareBootstrapSecret")(function* (

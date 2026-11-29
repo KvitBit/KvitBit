@@ -91,6 +91,7 @@ export interface KvitbitStackConfig {
   readonly bootstrapAltchaSecret?: boolean | undefined;
   readonly bootstrapResendSecret?: boolean | undefined;
   readonly bootstrapTurboCacheSecret?: boolean | undefined;
+  readonly bootstrapMobileSigningKeySecret?: boolean | undefined;
   readonly projectId: string;
   readonly projectNumber: string;
   readonly region: string;
@@ -460,6 +461,12 @@ const targetedBootstraps = [
     binding: "TURBO_TOKEN",
     consumers: undefined,
   },
+  {
+    flag: "bootstrapMobileSigningKeySecret",
+    enable: "KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET",
+    binding: "KVITBIT_MOBILE_UPDATES_SIGNING_KEY",
+    consumers: ["server"],
+  },
 ] as const;
 
 const validateBootstrapSelection = (
@@ -470,7 +477,7 @@ const validateBootstrapSelection = (
   if (active > 1) {
     return failStack(
       targets.at(-1)?.flag ?? "bootstrapFeedbackSecret",
-      "cannot combine bootstrapFoundation, bootstrapFeedbackSecret, bootstrapAltchaSecret, bootstrapResendSecret, and bootstrapTurboCacheSecret",
+      "cannot combine bootstrapFoundation, bootstrapFeedbackSecret, bootstrapAltchaSecret, bootstrapResendSecret, bootstrapTurboCacheSecret, and bootstrapMobileSigningKeySecret",
     );
   }
   return undefined;
@@ -1334,12 +1341,17 @@ const loadBootstrapFlags = Effect.fn("Alchemy.loadBootstrapFlags")(function* () 
     "KVITBIT_BOOTSTRAP_TURBO_CACHE_SECRET",
     false,
   );
+  const bootstrapMobileSigningKeySecret = yield* optionalBoolean(
+    "KVITBIT_BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET",
+    false,
+  );
   return {
     bootstrapFoundation,
     bootstrapFeedbackSecret,
     bootstrapAltchaSecret,
     bootstrapResendSecret,
     bootstrapTurboCacheSecret,
+    bootstrapMobileSigningKeySecret,
   };
 });
 

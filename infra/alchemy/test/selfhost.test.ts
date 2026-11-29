@@ -1042,6 +1042,11 @@ describe("Self-hosting and CI deploy artifacts", () => {
       type: "boolean",
       default: false,
     });
+    expect(workflow.on.workflow_dispatch.inputs["bootstrap_mobile_signing_key_secret"]).toEqual({
+      description: expect.any(String),
+      type: "boolean",
+      default: false,
+    });
     expect(getStep("Guard bootstrap against populated production workloads")?.if).toBe(
       "env.BOOTSTRAP_FOUNDATION == 'true'",
     );
@@ -1059,6 +1064,7 @@ describe("Self-hosting and CI deploy artifacts", () => {
       expect(getStep(name)?.if).toContain("env.BOOTSTRAP_ALTCHA_SECRET != 'true'");
       expect(getStep(name)?.if).toContain("env.BOOTSTRAP_RESEND_SECRET != 'true'");
       expect(getStep(name)?.if).toContain("env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true'");
+      expect(getStep(name)?.if).toContain("env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'");
     }
 
     const sandbox = await Effect.runPromise(
@@ -1079,6 +1085,9 @@ case "$1 $2 $3" in
     elif [ "$8" = 'kvitbit-prod-altcha-hmac-key' ]; then
       [ -n "$ALTCHA_VERSION_STATE" ] || exit 1
       printf '%s\\n' "$ALTCHA_VERSION_STATE"
+    elif [ "$8" = 'kvitbit-prod-mobile-updates-signing-key' ]; then
+      [ -n "$MOBILE_SIGNING_KEY_VERSION_STATE" ] || exit 1
+      printf '%s\\n' "$MOBILE_SIGNING_KEY_VERSION_STATE"
     else
       printf 'ENABLED\\n'
     fi ;;
@@ -1113,12 +1122,15 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
             KVITBIT_IMAGE_DIGEST: `sha256:${Str.repeat(64)("b")}`,
             KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET: "false",
             KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "false",
+            KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET: "false",
             BOOTSTRAP_FOUNDATION: "false",
             BOOTSTRAP_FEEDBACK_SECRET: "false",
             BOOTSTRAP_ALTCHA_SECRET: "false",
+            BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET: "false",
             DRY_RUN: "false",
             FEEDBACK_VERSION_STATE: "",
             ALTCHA_VERSION_STATE: "",
+            MOBILE_SIGNING_KEY_VERSION_STATE: "",
             ...env,
           },
         });
@@ -1189,6 +1201,46 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
       }
       expect(
         (await run(preflight, { ...altchaEnabled, ALTCHA_VERSION_STATE: "ENABLED" })).exitCode,
+      ).toBe(0);
+
+      // Mobile updates signing key secret bootstrap follows the same targeted single-secret path.
+      const mobileKeyEnabled = { KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET: "true" };
+      for (const state of ["", "DISABLED", "DESTROYED"]) {
+        const failed = await run(preflight, {
+          ...mobileKeyEnabled,
+          MOBILE_SIGNING_KEY_VERSION_STATE: state,
+        });
+        expect(failed.exitCode).toBe(1);
+        expect(failed.stdout.toString()).toContain("bootstrap_mobile_signing_key_secret=true");
+      }
+      const mobileKeyBootstrap = {
+        BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET: "true",
+        KVITBIT_IMAGE_DIGEST: "",
+      };
+      const disabledMobileKeyBootstrap = await run(deploy, mobileKeyBootstrap);
+      expect(disabledMobileKeyBootstrap.exitCode).toBe(1);
+      expect(disabledMobileKeyBootstrap.stdout.toString()).toContain(
+        "Set the KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET repository variable to true",
+      );
+      for (const [dryRun, command] of [
+        ["false", "deploy --yes"],
+        ["true", "plan"],
+      ] as const) {
+        const result = await run(deploy, {
+          ...mobileKeyBootstrap,
+          ...mobileKeyEnabled,
+          DRY_RUN: dryRun,
+        });
+        expect(result.exitCode).toBe(0);
+        const [, digest, args] = Str.split(Str.trim(result.stdout.toString()), "\n");
+        expect(digest).toMatch(matchPattern);
+        expect(args).toBe(
+          `alchemy ${command} --stage prod --include Secret-kvitbit-prod-mobile-updates-signing-key`,
+        );
+      }
+      expect(
+        (await run(preflight, { ...mobileKeyEnabled, MOBILE_SIGNING_KEY_VERSION_STATE: "ENABLED" }))
+          .exitCode,
       ).toBe(0);
 
       const conflicting = await run("Validate GCP deployment variables", {
