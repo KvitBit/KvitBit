@@ -29,6 +29,7 @@ const addBankAccountPattern = /^(Add bank account|Přidat bankovní účet)$/;
 const inviteMemberPattern = /^(Invite member|Pozvat člena)$/;
 const changePasswordPattern = /^(Change password|Změnit heslo)$/;
 const addReminderOffsetPattern = /^(Add day|Přidat den)$/;
+const apiKeysTabPattern = /API keys|API klíče/;
 const createApiKeyPattern = /^(Create API key|Vytvořit API klíč)$/;
 const exportExportovatPattern = /^(Export|Exportovat)$/;
 const posthogPhPattern = /posthog|^ph_/i;
@@ -1561,5 +1562,81 @@ if (!("Bun" in globalThis)) {
     );
     await page.reload();
     await expect(page.locator('#main [role="alert"]')).toBeVisible();
+  });
+
+  test("settings tab bar preserves horizontal scroll and has no vertical scroll", async ({
+    page,
+    isMobile,
+  }) => {
+    if (!isMobile) {
+      await page.setViewportSize({ width: 830, height: 718 });
+    }
+    await page.goto(`/w/${DEMO_WS}/settings/issuing-entity`);
+    const list = page.locator("ui-tabs-list");
+    await expect(list).toBeVisible();
+
+    const initialMetrics = await list.evaluate((el) => {
+      el.scrollTop = 10;
+      return {
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+        scrollTop: el.scrollTop,
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+      };
+    });
+    expect(initialMetrics.scrollHeight).toBeLessThanOrEqual(initialMetrics.clientHeight);
+    expect(initialMetrics.scrollTop).toBe(0);
+    expect(initialMetrics.scrollWidth).toBeGreaterThan(initialMetrics.clientWidth);
+
+    const scrolledLeft = await list.evaluate((el) => {
+      el.scrollLeft = el.scrollWidth;
+      return el.scrollLeft;
+    });
+    expect(scrolledLeft).toBeGreaterThan(0);
+
+    await list.locator("a", { hasText: apiKeysTabPattern }).click();
+    await expect(page).toHaveURL(`/w/${DEMO_WS}/settings/api-keys`);
+
+    const afterClick = await list.evaluate((el) => {
+      const active = el.querySelector('a[aria-selected="true"]');
+      const lr = el.getBoundingClientRect();
+      const ar = active?.getBoundingClientRect();
+      return {
+        scrollLeft: el.scrollLeft,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+        listLeft: lr.left,
+        listRight: lr.right,
+        activeLeft: ar?.left ?? -1,
+        activeRight: ar?.right ?? -1,
+      };
+    });
+    // The click remounts the tab bar; losing the saved offset drops scrollLeft well below this.
+    expect(Math.abs(afterClick.scrollLeft - scrolledLeft)).toBeLessThanOrEqual(1);
+    expect(afterClick.scrollHeight).toBeLessThanOrEqual(afterClick.clientHeight);
+    expect(afterClick.activeLeft).toBeGreaterThanOrEqual(afterClick.listLeft - 1);
+    expect(afterClick.activeRight).toBeLessThanOrEqual(afterClick.listRight + 1);
+
+    await page.goto(`/w/${DEMO_WS}/settings/api-keys`);
+    await expect(list).toBeVisible();
+    const afterDirectNav = await list.evaluate((el) => {
+      const active = el.querySelector('a[aria-selected="true"]');
+      const lr = el.getBoundingClientRect();
+      const ar = active?.getBoundingClientRect();
+      return {
+        scrollLeft: el.scrollLeft,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+        listLeft: lr.left,
+        listRight: lr.right,
+        activeLeft: ar?.left ?? -1,
+        activeRight: ar?.right ?? -1,
+      };
+    });
+    expect(afterDirectNav.scrollLeft).toBeGreaterThan(0);
+    expect(afterDirectNav.scrollHeight).toBeLessThanOrEqual(afterDirectNav.clientHeight);
+    expect(afterDirectNav.activeLeft).toBeGreaterThanOrEqual(afterDirectNav.listLeft - 1);
+    expect(afterDirectNav.activeRight).toBeLessThanOrEqual(afterDirectNav.listRight + 1);
   });
 }

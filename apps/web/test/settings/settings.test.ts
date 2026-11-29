@@ -39,6 +39,7 @@ import {
 } from "../../src/page/settings/models";
 import * as Settings from "../../src/page/settings/settings";
 import type { Markup } from "../../src/ui/html";
+import { SyncTabsScroll } from "../../src/ui/sdk";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, renderPath, signedIn, WS } from "../support";
 
 const renderText = async (view: (send: Send<Settings.Message>) => Markup): Promise<string> => {
@@ -218,6 +219,13 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       const scene = yield* HtmlScene.make(SettingsPage, ctx);
       scene
         .given(loadedModel)
+        .expectMount(
+          SyncTabsScroll({
+            tabKey:
+              "issuingEntity\0taxRegime\0bankAccounts\0branding\0numbering\0documentDefaults\0reminders\0team\0apiKeys\0connectedApps\0dangerZone",
+            selected: "issuingEntity",
+          }),
+        )
         .fire(streetInput, "paste", { text: "Friedrichstraße 123, 10117 Berlin, Germany" })
         .expectDefaultPrevented()
         .expect(streetInput)
