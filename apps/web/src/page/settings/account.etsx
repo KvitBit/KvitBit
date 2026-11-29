@@ -1381,22 +1381,22 @@ const viewAppearance = (model: Model, ctx: PageContext, send: Send<Message>): Ma
             : []}
         </div>
         {viewThemePresets(send, t, activePreset)}
-        <div class={"flex flex-wrap items-end gap-2.5 [&>[data-slot=field]]:flex-[1_1_200px]"}>
-          <TextField
-            id={"kb-account-seed"}
-            label={t.t("account.appearance.seed")}
-            hint={t.t("account.appearance.seedHint")}
-            placeholder={sCopy(ctx.locale, "account.appearance.seedPlaceholder")}
-            value={model.appearance.seedInput}
-            error={model.appearance.seedError ?? undefined}
-            mono={true}
-            onInput={(value) => send(Message.ChangedSeedInput({ value }))}
-          />
-          <Button
-            label={sCopy(ctx.locale, "account.appearance.applySeed")}
-            onClick={send(Message.ClickedApplySeed())}
-          />
-        </div>
+        <TextField
+          id={"kb-account-seed"}
+          label={t.t("account.appearance.seed")}
+          hint={t.t("account.appearance.seedHint")}
+          placeholder={sCopy(ctx.locale, "account.appearance.seedPlaceholder")}
+          value={model.appearance.seedInput}
+          error={model.appearance.seedError ?? undefined}
+          mono={true}
+          onInput={(value) => send(Message.ChangedSeedInput({ value }))}
+          action={
+            <Button
+              label={sCopy(ctx.locale, "account.appearance.applySeed")}
+              onClick={send(Message.ClickedApplySeed())}
+            />
+          }
+        />
         {viewThemePreferences(ctx, send, t)}
       </Card>
       {viewAppearancePreview(t)}

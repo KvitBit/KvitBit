@@ -720,6 +720,71 @@ if (!("Bun" in globalThis)) {
       errors.assertClean();
     });
 
+    test("aligns the custom colour Apply button with its input across hint and error states", async ({
+      page,
+    }, testInfo) => {
+      const errors = attachErrorGuards(page);
+      if (testInfo.project.name === "desktop") {
+        await page.setViewportSize({ width: 830, height: 718 });
+      }
+      await page.goto("/account/appearance", { waitUntil: "domcontentloaded" });
+
+      const rectOf = (locator: Locator) =>
+        locator.evaluate((node) => {
+          const box = node.getBoundingClientRect();
+          return {
+            top: box.top,
+            bottom: box.bottom,
+            left: box.left,
+            right: box.right,
+            height: box.height,
+          };
+        });
+
+      const seedInput = page.locator("#kb-account-seed");
+      const applyButton = page.getByRole("button", { name: "Apply", exact: true });
+      const hint = page.locator("#kb-account-seed-hint");
+
+      await expect(seedInput).toBeVisible();
+      await expect(applyButton).toBeVisible();
+      await expect(hint).toBeVisible();
+
+      const inputBox = await rectOf(seedInput);
+      const buttonBox = await rectOf(applyButton);
+      const hintBox = await rectOf(hint);
+
+      expect(buttonBox.left).toBeGreaterThanOrEqual(inputBox.right);
+      expect(Math.abs(buttonBox.top - inputBox.top)).toBeLessThanOrEqual(1);
+      expect(Math.abs(buttonBox.bottom - inputBox.bottom)).toBeLessThanOrEqual(1);
+      expect(hintBox.top).toBeGreaterThanOrEqual(inputBox.bottom);
+      expect(hintBox.top).toBeGreaterThanOrEqual(buttonBox.bottom);
+
+      await page.locator('[name="kb-account-seed"] ui-field-label').click();
+      await expect(seedInput).toBeFocused();
+
+      await seedInput.fill("not-a-hex");
+      await applyButton.click();
+
+      const error = page.locator("#kb-account-seed-error");
+      await expect(error).toBeVisible();
+      const inputBoxErr = await rectOf(seedInput);
+      const buttonBoxErr = await rectOf(applyButton);
+      const errorBox = await rectOf(error);
+
+      expect(Math.abs(buttonBoxErr.top - inputBoxErr.top)).toBeLessThanOrEqual(1);
+      expect(Math.abs(buttonBoxErr.bottom - inputBoxErr.bottom)).toBeLessThanOrEqual(1);
+      expect(Math.abs(buttonBoxErr.top - buttonBox.top)).toBeLessThanOrEqual(1);
+      expect(errorBox.top).toBeGreaterThanOrEqual(inputBoxErr.bottom);
+      expect(errorBox.top).toBeGreaterThanOrEqual(buttonBoxErr.bottom);
+
+      await seedInput.fill("#1D4ED8");
+      await applyButton.click();
+      await expect(error).toHaveCount(0);
+      await expect(hint).toBeVisible();
+
+      errors.assertClean();
+    });
+
     test("hydrates server-rendered shell nodes and handles input through the browser entry", async ({
       page,
     }) => {

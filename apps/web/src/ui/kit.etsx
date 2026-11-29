@@ -151,6 +151,7 @@ export interface FieldOptions {
   readonly mono?: boolean;
   readonly autocomplete?: string;
   readonly inputMode?: string;
+  readonly action?: Markup;
 }
 
 const FieldShell = ({
@@ -163,6 +164,7 @@ const FieldShell = ({
     readonly hint?: string;
     readonly error?: string | undefined;
     readonly disabled?: boolean;
+    readonly action?: Markup;
   };
   readonly control: Markup;
 }): Markup => (
@@ -176,7 +178,17 @@ const FieldShell = ({
   >
     {[
       <UiFieldLabel class={ui.fieldLabel}>{o.label}</UiFieldLabel>,
-      control,
+      o.action === undefined ? (
+        control
+      ) : (
+        <div
+          data-slot="field-control"
+          class="flex flex-wrap items-center gap-2.5 [&>*:first-child]:w-auto [&>*:first-child]:min-w-0 [&>*:first-child]:flex-[1_1_200px]"
+        >
+          {control}
+          {o.action}
+        </div>
+      ),
       ...(o.error !== undefined
         ? [
             <UiFieldError
