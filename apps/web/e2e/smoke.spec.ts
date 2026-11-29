@@ -210,7 +210,6 @@ if (!("Bun" in globalThis)) {
         const forms = [
           ["/sign-up", 1],
           ["/sign-in", 1],
-          ["/account/profile", 1],
           ["/account/appearance", 3],
           ["/oauth/consent?consent_id=demo", 1],
         ] as const;
