@@ -4,6 +4,7 @@ import { Api } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Stream from "effect/Stream";
 import { demoRoutes } from "../../src/demo";
 import { isStatus, match } from "../../src/demo/router";
@@ -199,8 +200,7 @@ test("calls the typed workspace API and only saves an invoice draft before openi
     credentials: Api.sessionCookie,
     acceptLanguage: () => "cs",
   });
-  const fetch = globalThis.fetch;
-  globalThis.fetch = Object.assign(
+  const fetchFixture = Object.assign(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const request = new Request(input, init);
       const url = new URL(request.url);
@@ -230,10 +230,13 @@ test("calls the typed workspace API and only saves an invoice draft before openi
         ? Response.json(result.body, { status: result.status })
         : Response.json(result ?? { items: [], nextCursor: null });
     },
-    { preconnect: fetch.preconnect },
+    { preconnect: () => undefined },
   );
   const runner: RunTool = (effect, options) =>
-    Effect.runPromise(effect.pipe(Effect.provide(api)), options);
+    Effect.runPromise(
+      effect.pipe(Effect.provide(api), Effect.provideService(FetchHttpClient.Fetch, fetchFixture)),
+      options,
+    );
   const fiber = Effect.runFork(
     mountTools({
       context,
@@ -309,6 +312,5 @@ test("calls the typed workspace API and only saves an invoice draft before openi
     ]);
   } finally {
     await fiber.pipe(Fiber.interrupt, Effect.runPromise);
-    globalThis.fetch = fetch;
   }
 });
