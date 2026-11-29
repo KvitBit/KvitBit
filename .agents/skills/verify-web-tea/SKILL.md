@@ -83,6 +83,15 @@ that record in a verification commit after the product changes.
 
 ## Verification record
 
+At `f92450d5bb5db5693fef9cb16505fa654160b0ab` (rebased cleanly from `c978828f`
+onto `9e4ecc6e`), moving the Save profile button into the Profile card header
+passed all 105 auth, smoke, and feedback Playwright tests across desktop and
+mobile Chromium (one worker on port 34199 with Playwright 1.65.1, Chromium
+159.0.8154.6, Bun 1.4.4, and Node 24.18.0; re-verified the 4 `account profile
+layout` cases on port 34198). The web unit suite passed all 247 tests across 29
+files, `bun run check:changed` passed, and the static build contains
+`dist/index.html`, hashed assets, `dist/assets/brand`, and `dist/fonts`.
+
 At `9f34b7d7fe0718ede838ec23f5890f5dda43e455`, the appearance custom colour
 `Apply` alignment fix passed all 103 Playwright cases across desktop and
 mobile Chromium (`auth.spec.ts`, `smoke.spec.ts`, `feedback.spec.ts`). The

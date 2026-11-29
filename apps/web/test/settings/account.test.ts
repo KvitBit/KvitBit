@@ -536,6 +536,25 @@ describe("Account & Security page (Screen 22)", () => {
     expect(done.outMessage).toEqual({ _tag: "SignedOut" });
   });
 
+  test("places Save profile in the Profile card header in cs and en", async () => {
+    const route: Account.Route = { _tag: "Account", tab: "profile" };
+    for (const [locale, label] of [
+      ["en", "Save profile"],
+      ["cs", "Uložit profil"],
+    ] as const) {
+      const ctx = ctxFor({ route, locale });
+      const { model } = Account.init(route, ctx);
+      const html = await renderText((send) => Account.view(model, ctx, send));
+      const headerStart = Option.getOrElse(Str.indexOf('data-slot="card-title"')(html), () => -1);
+      const formGridStart = Option.getOrElse(Str.indexOf('data-slot="form-grid"')(html), () => -1);
+      const buttonIndex = Option.getOrElse(Str.indexOf(label)(html), () => -1);
+      expect(headerStart).toBeGreaterThan(-1);
+      expect(formGridStart).toBeGreaterThan(headerStart);
+      expect(buttonIndex).toBeGreaterThan(headerStart);
+      expect(buttonIndex).toBeLessThan(formGridStart);
+    }
+  });
+
   test("server-renders Account tabs cleanly via SSR", async () => {
     const res = await renderPath("/account/appearance", { locale: "en", session: signedIn });
     expect(res.html).toContain("Graphite Atelier");
