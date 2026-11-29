@@ -69,6 +69,9 @@ const brandAssets = (): Plugin => ({
 
 export default defineConfig({
   plugins: [effectUiJsx(), tailwindcss(), brandAssets()],
+  ssr: {
+    noExternal: true,
+  },
   build: {
     outDir: "dist",
     emptyOutDir: true,
