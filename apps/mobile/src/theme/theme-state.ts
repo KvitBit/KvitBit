@@ -20,6 +20,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import type { Theme as NavigationTheme } from "expo-router";
 
 export interface ThemePreference {
   readonly mode: ThemeMode;
@@ -92,3 +93,23 @@ export const appTheme = (state: ThemeState): AppTheme => {
   const effective = effectiveTheme(state);
   return { effective, native: nativeTheme(effective) };
 };
+
+/** Maps Kvitbit's active palette onto Expo Router / React Navigation's theme contract. */
+export const navigationTheme = ({
+  native,
+  base,
+}: {
+  readonly native: NativeTheme;
+  readonly base: NavigationTheme;
+}): NavigationTheme => ({
+  ...base,
+  dark: native.dark,
+  colors: {
+    primary: native.colors.primary,
+    background: native.colors.surface,
+    card: native.colors.surfaceContainer,
+    text: native.colors.onSurface,
+    border: native.colors.outlineVariant,
+    notification: native.colors.error,
+  },
+});

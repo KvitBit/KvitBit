@@ -8,7 +8,7 @@ import { forkFeatureEffect } from "../src/features/ui-effect";
 import { hrefOf } from "../src/navigation/routes";
 import { useRemote } from "../src/runtime/api-runtime";
 import { useSession } from "../src/session/session-provider";
-import { Loading } from "../src/ui/surface";
+import { ScreenSkeleton } from "../src/ui/skeleton";
 import { lastWorkspace, pickWorkspace } from "../src/workspace/last-workspace";
 
 interface PendingOnboarding {
@@ -95,10 +95,10 @@ function launchDestination({
 }) {
   if (!signedIn) return <Redirect href="/sign-in" />;
   if (pendingOnboarding === undefined || pendingOnboarding.key !== onboardingScopeKey) {
-    return <Loading />;
+    return <ScreenSkeleton />;
   }
   if (pendingOnboarding.pending) return <Redirect href="/onboarding" />;
-  if (workspaces._tag !== "Ready" || remembered === undefined) return <Loading />;
+  if (workspaces._tag !== "Ready" || remembered === undefined) return <ScreenSkeleton />;
   const target = pickWorkspace(workspaces.value, remembered);
   if (target === null) return <Redirect href="/onboarding" />;
   return <Redirect href={hrefOf({ _tag: "Dashboard", ws: target.slug })} />;

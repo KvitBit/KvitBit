@@ -1,8 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
 import type { ReactElement } from "react";
-import { allText, find, hostTree } from "../testing/element-tree";
+import { allText, find, findAll, hostTree } from "../testing/element-tree";
 import { TestProviders } from "../testing/providers";
 import { Button } from "./button";
+import { RemoteView } from "./remote-view";
+import { DashboardOverviewSkeleton, ListSkeleton, ScreenSkeleton } from "./skeleton";
 import { Badge, ListRow } from "./surface";
 
 const within = (node: ReactElement) => <TestProviders>{node}</TestProviders>;
@@ -32,5 +36,53 @@ describe("ui kit", () => {
     press(false);
     press(true);
     expect(pressed).toBe(1);
+  });
+
+  test("skeleton components expose progressbar role and shimmer placeholders", () => {
+    const listTree = hostTree(<ListSkeleton rows={3} label="Loading contacts" />, within);
+    const listProgress = Option.getOrUndefined(
+      Arr.findFirst(
+        findAll<{ accessibilityRole?: string; accessibilityLabel?: string }>(listTree, "View"),
+        (node) => node.props.accessibilityRole === "progressbar",
+      ),
+    );
+    expect(listProgress?.props.accessibilityLabel).toBe("Loading contacts");
+    expect(findAll(listTree, "Animated.View").length).toBeGreaterThanOrEqual(9);
+
+    const dashboardTree = hostTree(<DashboardOverviewSkeleton label="Loading dashboard" />, within);
+    expect(
+      Arr.some(
+        findAll<{ accessibilityRole?: string }>(dashboardTree, "View"),
+        (node) => node.props.accessibilityRole === "progressbar",
+      ),
+    ).toBe(true);
+
+    const screenTree = hostTree(<ScreenSkeleton label="Loading app" />, within);
+    expect(
+      Arr.some(
+        findAll<{ accessibilityRole?: string }>(screenTree, "SafeAreaView"),
+        (node) => node.props.accessibilityRole === "progressbar",
+      ),
+    ).toBe(true);
+  });
+
+  test("RemoteView renders custom loading skeleton when provided", () => {
+    const tree = hostTree(
+      <RemoteView
+        state={{ _tag: "Loading", stale: Option.none() }}
+        loading={<ListSkeleton rows={2} label="Skeleton" />}
+      >
+        {() => null}
+      </RemoteView>,
+      within,
+    );
+    const progress = Option.getOrUndefined(
+      Arr.findFirst(
+        findAll<{ accessibilityRole?: string; accessibilityLabel?: string }>(tree, "View"),
+        (node) => node.props.accessibilityRole === "progressbar",
+      ),
+    );
+    expect(progress?.props.accessibilityLabel).toBe("Skeleton");
+    expect(find(tree, "ActivityIndicator")).toBeUndefined();
   });
 });

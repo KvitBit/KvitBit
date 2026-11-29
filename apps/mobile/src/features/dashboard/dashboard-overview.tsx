@@ -5,7 +5,16 @@ import * as Arr from "effect/Array";
 import { AlertCircle } from "lucide-react-native";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { Badge, Button, Card, ListRow, RemoteView, Section, Text } from "../../ui";
+import {
+  Badge,
+  Button,
+  Card,
+  DashboardOverviewSkeleton,
+  ListRow,
+  RemoteView,
+  Section,
+  Text,
+} from "../../ui";
 import { cashflowBarRatio, maxCashflowAmount } from "./model";
 
 export function DashboardOverview({
@@ -19,8 +28,13 @@ export function DashboardOverview({
   readonly onOpenReport: (report: ReportKind) => void;
   readonly onOpenIncompleteExpenses: () => void;
 }) {
+  const { t } = useI18n();
   return (
-    <RemoteView state={state} onRetry={onRetry}>
+    <RemoteView
+      state={state}
+      onRetry={onRetry}
+      loading={<DashboardOverviewSkeleton label={t("common.state.loading")} />}
+    >
       {(data) => (
         <View className="gap-4">
           <DashboardTiles data={data} onOpenReport={onOpenReport} />

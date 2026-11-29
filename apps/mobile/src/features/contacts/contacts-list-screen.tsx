@@ -21,7 +21,7 @@ import {
   EmptyState,
   IconButton,
   ListRow,
-  Loading,
+  ListSkeleton,
   Screen,
   SegmentedChoice,
   SwitchRow,
@@ -143,7 +143,9 @@ function ContactsListResults(props: ContactsListContentProps) {
   const hasFilters =
     Str.trim(props.searchText) !== "" || props.roleFilter !== "all" || props.showArchived;
   if (visible.length > 0) return <ContactRows {...props} visible={visible} />;
-  if (props.paged.status === "loading") return <Loading label={t("common.state.loading")} />;
+  if (props.paged.status === "loading") {
+    return <ListSkeleton rows={5} label={t("common.state.loading")} />;
+  }
   return <ContactsEmptyState {...props} hasFilters={hasFilters} />;
 }
 

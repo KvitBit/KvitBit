@@ -56,7 +56,7 @@
     },
     "experiments": { "baseUrl": "/app", "typedRoutes": false },
     "plugins": [
-      "expo-router",
+      ["expo-router", { "asyncRoutes": false }],
       "expo-localization",
       "expo-system-ui",
       "expo-secure-store",

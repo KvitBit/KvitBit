@@ -1,8 +1,14 @@
 import "../global.css";
 import * as Effect from "effect/Effect";
-import { Stack, usePathname } from "expo-router";
+import {
+  DarkTheme,
+  DefaultTheme,
+  ThemeProvider as NavigationThemeProvider,
+  Stack,
+  usePathname,
+} from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { forkFeatureEffect } from "../src/features/ui-effect";
@@ -15,12 +21,18 @@ import { trackWebPageview } from "../src/runtime/analytics-platform";
 import { ApiProvider } from "../src/runtime/api-runtime";
 import { SessionProvider, useSession } from "../src/session/session-provider";
 import { ThemeProvider, useAppTheme } from "../src/theme/theme-provider";
+import { navigationTheme } from "../src/theme/theme-state";
 import { OverlayProvider } from "../src/ui/overlay";
+import { ScreenSkeleton } from "../src/ui/skeleton";
 import { UpdateBanner } from "../src/updates";
 
 function Navigator() {
   const session = useSession();
   const { native } = useAppTheme();
+  const navTheme = useMemo(
+    () => navigationTheme({ native, base: native.dark ? DarkTheme : DefaultTheme }),
+    [native],
+  );
   useEffect(() => {
     if (session.state.status === "signed-in") {
       forkFeatureEffect(Effect.promise(() => registerBackgroundCaptureDrain()));
@@ -28,21 +40,25 @@ function Navigator() {
       forkFeatureEffect(Effect.promise(() => unregisterBackgroundCaptureDrain()));
     }
   }, [session.state.status]);
-  if (session.state.status === "restoring") return null;
+  if (session.state.status === "restoring") {
+    return <ScreenSkeleton />;
+  }
   const token = session.state.status === "signed-in" ? session.state.token : null;
   return (
-    <ApiProvider token={token}>
-      <OverlayProvider>
-        <StatusBar style={native.dark ? "light" : "dark"} />
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: native.colors.surface },
-          }}
-        />
-        <UpdateBanner />
-      </OverlayProvider>
-    </ApiProvider>
+    <NavigationThemeProvider value={navTheme}>
+      <ApiProvider token={token}>
+        <OverlayProvider>
+          <StatusBar style={native.dark ? "light" : "dark"} />
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: native.colors.surface },
+            }}
+          />
+          <UpdateBanner />
+        </OverlayProvider>
+      </ApiProvider>
+    </NavigationThemeProvider>
   );
 }
 
