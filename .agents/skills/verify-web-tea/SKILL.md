@@ -85,6 +85,15 @@ that record in a verification commit after the product changes.
 
 ## Verification record
 
+At `5a36432553bc219bc69dd5da5e52a41c670ab1f8` (rebased cleanly from `3f28e3e2`
+onto `530f0ff0`), clearing the captured area
+screenshot and pending comment when dismissing the visual feedback dialog via
+Close or Escape (or removing the last pin or screenshot) passed all 27
+Playwright tests in `feedback.spec.ts` across desktop and mobile Chromium (one
+worker on port 34193 with Playwright 1.65.1, Chromium 159.0.8154.6, Bun 1.4.4,
+and Node 24.18.0). `bun run crapload`, `bun run check:changed`, and the
+`apps/web` production Vite build passed.
+
 At `dc9840e9f2cc36a7d63fcf0a9056db0a799fca81` (rebased cleanly from `b4cd0209`
 onto `e5a35982`; PR CI passed on `05282b9c`), removing unused
 `missingPipeableSignature:off` directives, converting remaining multi-arg

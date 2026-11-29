@@ -739,7 +739,7 @@ class FeedbackOverlay {
   }
 
   private removePin() {
-    const { pick } = this.controls;
+    const { pick, comment, error } = this.controls;
     if (this.selected === undefined) return;
     this.selected.marker.remove();
     this.pins.splice(this.pins.indexOf(this.selected), 1);
@@ -748,6 +748,8 @@ class FeedbackOverlay {
     if (next !== undefined) this.showComposer(next);
     else if (this.screenshot !== undefined) this.showComposer(undefined);
     else {
+      comment.value = "";
+      error.hidden = true;
       this.closeComposer();
       this.refresh();
       pick.focus({ preventScroll: true });
@@ -761,6 +763,8 @@ class FeedbackOverlay {
       this.showComposer(this.selected ?? this.pins.at(-1));
       return;
     }
+    this.controls.comment.value = "";
+    this.controls.error.hidden = true;
     this.closeComposer();
     this.refresh();
     this.controls.area.focus({ preventScroll: true });
@@ -918,8 +922,15 @@ class FeedbackOverlay {
   }
 
   private closeAndFocusReview() {
+    if (this.screenshot !== undefined) {
+      this.screenshot = undefined;
+      this.controls.comment.value = "";
+      this.controls.error.hidden = true;
+    }
     this.closeComposer();
-    this.controls.review.focus({ preventScroll: true });
+    this.refresh();
+    const target = this.hasFeedbackTarget() ? this.controls.review : this.controls.area;
+    target.focus({ preventScroll: true });
   }
 
   private handleScrimPointerDown(event: PointerEvent) {

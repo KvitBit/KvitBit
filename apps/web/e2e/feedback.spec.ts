@@ -323,6 +323,58 @@ if (!("Bun" in globalThis)) {
     expect(combined.submission.screenshot).toBeDefined();
   });
 
+  test("clears the screenshot and pending comment when dismissing the area dialog", async ({
+    page,
+  }) => {
+    await session(page, true);
+    await page.goto(dashboard);
+    const picker = page.locator(overlay);
+    const selectArea = picker.getByRole("button", { name: "Select area", exact: true });
+    const preview = picker.getByRole("img", { name: "Selected screen area preview" });
+    const comment = picker.getByRole("textbox", { name: "What should change?" });
+    const reviewScreenshot = picker.getByRole("button", { name: "Review screenshot", exact: true });
+
+    const heading = page.locator("#main h1");
+    const box = await heading.boundingBox();
+    if (box === null) throw new Error("Missing dashboard heading bounds");
+    const startX = Math.max(8, Math.round(box.x) - 12);
+    const startY = Math.max(8, Math.round(box.y) - 12);
+    const endX = Math.round(box.x + Math.max(box.width, 140)) + 16;
+    const endY = Math.round(box.y + Math.max(box.height, 48)) + 32;
+
+    const dragArea = async () => {
+      await selectArea.click();
+      await page.mouse.move(startX, startY);
+      await page.mouse.down();
+      await page.mouse.move(endX, endY, { steps: 4 });
+      await page.mouse.up();
+      await expect(preview).toBeVisible();
+    };
+
+    // Dismissing with the Close button discards the screenshot and pending comment.
+    await dragArea();
+    await comment.fill("Draft comment before clicking close");
+    await picker.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(comment).toBeHidden();
+    await expect(reviewScreenshot).toBeHidden();
+    await expect(selectArea).toBeFocused();
+
+    // Selecting a new area starts with an empty comment, and Escape discards it too.
+    await dragArea();
+    await expect(comment).toHaveValue("");
+    await comment.fill("Draft comment before pressing Escape");
+    await page.keyboard.press("Escape");
+    await expect(comment).toBeHidden();
+    await expect(reviewScreenshot).toBeHidden();
+    await expect(selectArea).toBeFocused();
+
+    // Pinning afterwards also starts with an empty comment and no leftover screenshot.
+    await picker.getByRole("button", { name: "Visual feedback", exact: true }).click();
+    await heading.click();
+    await expect(comment).toHaveValue("");
+    await expect(preview).toBeHidden();
+  });
+
   test("lets an owner pick multiple elements and send feedback to GitHub", async ({
     page,
   }, info) => {
