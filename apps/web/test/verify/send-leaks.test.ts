@@ -174,36 +174,58 @@ function findLeaks(program: ts.Program, files: ts.SourceFile[], send: ts.Symbol)
   return leaks;
 }
 
+function factoryReferences(program: ts.Program, files: readonly ts.SourceFile[]) {
+  const checker = program.getTypeChecker();
+  const createSend = moduleExport(program, action, "createSend");
+  const imports: string[] = [];
+  for (const file of files) {
+    const scan = (node: ts.Node): void => {
+      const namedImport =
+        ts.isImportSpecifier(node) && (node.propertyName ?? node.name).text === createSend.name;
+      const propertyAccess =
+        ts.isPropertyAccessExpression(node) && node.name.getText(file) === createSend.name;
+      let symbol: ts.Symbol | undefined;
+      if (namedImport || propertyAccess) symbol = checker.getSymbolAtLocation(node.name);
+      if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+        const key = node.propertyName ?? node.name;
+        const declaration = node.parent.parent;
+        if (
+          (ts.isIdentifier(key) || ts.isStringLiteral(key)) &&
+          key.text === createSend.name &&
+          ts.isVariableDeclaration(declaration) &&
+          declaration.initializer !== undefined
+        ) {
+          symbol = checker.getPropertyOfType(
+            checker.getTypeAtLocation(declaration.initializer),
+            key.text,
+          );
+        }
+      }
+      const target =
+        symbol === undefined || (symbol.flags & ts.SymbolFlags.Alias) === 0
+          ? symbol
+          : checker.getAliasedSymbol(symbol);
+      if (target === createSend) imports.push(file.fileName);
+      ts.forEachChild(node, scan);
+    };
+    scan(file);
+  }
+  return imports;
+}
+
 test("web exports and function returns keep Send private", () => {
   const paths = ts.sys.readDirectory(`${web}src`, [".ts", ".tsx", ".etsx"]);
   const program = programFor([...paths, action]);
   const files = Arr.filter(program.getSourceFiles(), (file) =>
     Str.startsWith(`${web}src/`)(file.fileName),
   );
-  const checker = program.getTypeChecker();
-  const createSend = moduleExport(program, action, "createSend");
   const allowed = new Set([`${web}src/app/page.ts`, `${web}src/main.etsx.ts`]);
-  const imports: string[] = [];
-  for (const file of files) {
-    if (allowed.has(file.fileName)) continue;
-    const scan = (node: ts.Node): void => {
-      const namedImport =
-        ts.isImportSpecifier(node) && (node.propertyName ?? node.name).text === createSend.name;
-      const propertyAccess =
-        ts.isPropertyAccessExpression(node) && node.name.getText(file) === createSend.name;
-      if (namedImport || propertyAccess) {
-        const symbol = checker.getSymbolAtLocation(node.name);
-        const target =
-          symbol === undefined || (symbol.flags & ts.SymbolFlags.Alias) === 0
-            ? symbol
-            : checker.getAliasedSymbol(symbol);
-        if (target === createSend) imports.push(file.fileName);
-      }
-      ts.forEachChild(node, scan);
-    };
-    scan(file);
-  }
-  expect(imports).toEqual([]);
+  expect(
+    factoryReferences(
+      program,
+      Arr.filter(files, (file) => !allowed.has(file.fileName)),
+    ),
+  ).toEqual([]);
   expect(findLeaks(program, files, moduleExport(program, action, "Send"))).toEqual([]);
 }, 120_000);
 
@@ -239,4 +261,23 @@ test("detects a nested aliased Send in exports and inferred local returns", () =
     `${view}.ts exports exposed`,
     `${view}.ts:5 returns Send`,
   ]);
+});
+
+test("resolves a destructured factory from the runtime namespace", () => {
+  const path = `${web}src/factory-fixture.etsx`;
+  const source = Arr.join(
+    [
+      'import * as runtime from "@kvitbit/effect-ui-jsx/runtime";',
+      "const { createSend: make } = runtime;",
+      'make(Symbol("owner"));',
+      "const { createSend: unrelated } = { createSend: () => 0 };",
+      "unrelated();",
+    ],
+    "\n",
+  );
+  const program = programFor([path, action], (file) =>
+    file === path ? source : ts.sys.readFile(file),
+  );
+  const files = Arr.filter(program.getSourceFiles(), (file) => file.fileName === `${path}.ts`);
+  expect(factoryReferences(program, files)).toEqual([`${path}.ts`]);
 });

@@ -4,6 +4,8 @@ language js(typescript, jsx)
 or {
   JsNamedImportSpecifier(name=r"^createSend$"),
   JsShorthandNamedImportSpecifier(local_name=r"^createSend$"),
+  JsObjectBindingPatternShorthandProperty(identifier=r"^createSend$"),
+  JsObjectBindingPatternProperty(member=r"^[\x22']?createSend[\x22']?$"),
   JsCallExpression(callee=or {
     JsIdentifierExpression() as $name where { $name <: r"^createSend$" },
     JsStaticMemberExpression(member=r"^createSend$"),

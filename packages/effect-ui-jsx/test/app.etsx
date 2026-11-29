@@ -327,3 +327,11 @@ export const _assertSiblingRequirements: [SiblingRequirements] extends [Analytic
     ? true
     : never
   : never = true;
+
+const emptyFragment = <></>;
+const textFragment = <>text</>;
+const textCard = <Card title="Text">text</Card>;
+
+export const serviceFreeChildren: readonly import("@effect/ui").View.Input<
+  import("@kvitbit/effect-ui-jsx/runtime").Action
+>[] = [emptyFragment, textFragment, textCard];

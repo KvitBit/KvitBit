@@ -1,6 +1,11 @@
 import { Mount, UiSchema } from "@effect/ui";
 import { Html, HtmlServer } from "@effect/ui/html";
-import { createSend, reflectCustomAttributes, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
+import {
+  comp,
+  createSend,
+  reflectCustomAttributes,
+  renderActions,
+} from "@kvitbit/effect-ui-jsx/runtime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
@@ -12,7 +17,7 @@ import {
   Page,
   UiButton,
 } from "../app.etsx";
-import { Card, DemoHeading, LabeledButton } from "../kit";
+import { Badge, Card, DemoHeading, LabeledButton } from "../kit";
 
 const Msg = UiSchema.TaggedEnum({
   ClickedOk: {},
@@ -171,3 +176,6 @@ export const invalidReflection = reflectCustomAttributes({
     missing: "missing",
   },
 });
+
+// ERR_LEAF_CHILDREN
+export const invalidLeafChildren = comp(Badge, { label: "Visible", children: "Discarded" });

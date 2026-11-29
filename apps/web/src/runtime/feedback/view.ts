@@ -38,7 +38,7 @@ export const renderFeedbackControls = (root: ShadowRoot) => {
   const comment = create("textarea", { id: "comment", rows: "3", required: "" });
   const add = create("button", { type: "button" });
   const remove = create("button", { type: "button" });
-  const send = create("button", { type: "submit", class: "primary" });
+  const sendButton = create("button", { type: "submit", class: "primary" });
   const error = create("p", { class: "error", role: "alert", hidden: "" });
   const composer = create(
     "form",
@@ -47,7 +47,7 @@ export const renderFeedbackControls = (root: ShadowRoot) => {
     selector,
     commentLabel,
     comment,
-    create("div", { class: "actions" }, add, remove, send),
+    create("div", { class: "actions" }, add, remove, sendButton),
     error,
   );
   const issue = create("a", { target: "_blank", rel: "noopener noreferrer" });
@@ -72,7 +72,7 @@ export const renderFeedbackControls = (root: ShadowRoot) => {
     add,
     remove,
     close,
-    send,
+    send: sendButton,
     error,
     toast,
     issue,

@@ -207,7 +207,7 @@ type CompReturn<Target, Msg, RV> = Target extends {
     ? View.Child<Msg, R>
     : never;
 
-export function frag<R>(...children: readonly Children<R>[]): View.Children<Action, R>;
+export function frag<R = never>(...children: readonly Children<R>[]): View.Children<Action, R>;
 export function frag<const C extends readonly Children<unknown>[]>(
   ...children: C
 ): View.Children<Action, View.Requirements<C[number]>>;
@@ -276,7 +276,9 @@ type StatefulChildren<T, RV> = T extends {
 type Container<P> = <R>(props: P & { readonly children: Children<R> }) => View.Content<Action, R>;
 
 type ContainerTarget = (...args: never[]) => View.Content<Action, unknown>;
-type ContainerProps<T extends ContainerTarget> = Omit<Parameters<T>[0], "children">;
+type ContainerProps<T extends ContainerTarget> = "children" extends keyof Parameters<T>[0]
+  ? Omit<Parameters<T>[0], "children">
+  : never;
 
 export function comp<
   Tag extends string,
@@ -334,9 +336,9 @@ export function comp<T extends ComponentTarget, Msg, RV = never>(
   target: T,
   props: CompProps<NoInfer<T>, Msg> & StatefulChildren<NoInfer<T>, RV>,
 ): CompReturn<T, Action, RV>;
-export function comp<P, R>(
-  target: Container<P>,
-  props: P & { readonly children: Children<R> },
+export function comp<T extends ContainerTarget, R = never>(
+  target: T & Container<ContainerProps<NoInfer<T>>>,
+  props: ContainerProps<NoInfer<T>> & { readonly children: Children<R> },
 ): View.Content<Action, R>;
 export function comp<T extends ContainerTarget, const C extends Children<unknown>>(
   target: T & Container<ContainerProps<NoInfer<T>>>,
@@ -348,7 +350,7 @@ export function comp<P, R>(
     readonly [Component.TypeId]?: never;
     readonly [Component.HeadlessTypeId]?: never;
   },
-  props: P,
+  props: NoInfer<P> & ("children" extends keyof P ? unknown : { readonly children?: never }),
 ): R;
 export function comp<P>(target: (...args: never[]) => unknown, props: P): unknown {
   if (!Predicate.isObject(props)) return Reflect.apply(target, undefined, [props]);

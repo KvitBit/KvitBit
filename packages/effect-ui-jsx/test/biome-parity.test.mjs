@@ -33,7 +33,7 @@ const siblingCollision = /sibling .*round-trip\.tsx already exists/;
 
 const rules = {
   "no-leaked-send": "export const capture = () => ({ send });",
-  "no-create-send": "createSend(owner);",
+  "no-create-send": "const { createSend: make } = runtime; make(owner);",
   "no-non-jsx-effect-ui": 'export const result = Kit?.["Card"]((h), props);',
   "no-bare-promises": "Promise [ 'all' ] ( [a] );",
   "no-chained-type-assertions": 'export const value = ("text" as unknown) as number;',

@@ -1,9 +1,7 @@
 engine biome(1.0)
 language js(typescript, jsx)
 
-pattern send_value() {
-  JsIdentifierExpression() as $name where { $name <: r"^send$" }
-}
+pattern send_value() { JsIdentifierExpression() as $name where { $name <: r"^send$" } }
 
 pattern carried_send() {
   or {

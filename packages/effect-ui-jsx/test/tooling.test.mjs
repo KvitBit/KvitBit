@@ -100,6 +100,7 @@ test("maps TypeScript and Effect diagnostics to their original .etsx tokens", as
     ["UNRESOLVED_ETSX_IMPORT", '"./missing.etsx"', ["TS2307"]],
     ["MISSING_USE_R", "HtmlServer", ["TS2379", "TS377004"]],
     ["UNDECLARED_REFLECTION", "missing", ["TS2353"]],
+    ["LEAF_CHILDREN", "children", ["TS2769"]],
   ]);
   const effectRules = await verifyDiagnostics("effect-errors", [
     ["FLOATING_EFFECT", "Effect.succeed", ["TS377001"]],
