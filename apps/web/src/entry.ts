@@ -28,28 +28,32 @@ const Bootstrap = Schema.fromJsonString(
 const readBootstrap = Schema.decodeUnknownOption(Bootstrap);
 const state = readBootstrap(document.querySelector("#kb-state")?.textContent);
 
+const makeBrowserApp = Effect.fn(function* (router: Router.Router) {
+  const services = yield* Effect.context<Api.KvitbitApi>();
+  const fork = Effect.runForkWith(services);
+  return makeApp({
+    run: Effect.runPromiseWith(services),
+    navigation: {
+      sequence: () => router.location().seq,
+      open: (path, expectedSequence) => {
+        // Let the tool return its result before a route change ends its registration.
+        Effect.sleep(1).pipe(
+          Effect.andThen(
+            router
+              .navigate(path)
+              .pipe(Effect.when(Effect.sync(() => router.location().seq === expectedSequence))),
+          ),
+          fork,
+        );
+      },
+    },
+  });
+});
+
 const host = Layer.unwrap(
   Effect.gen(function* () {
-    const services = yield* Effect.context<Api.KvitbitApi>();
     const router = yield* Router.Router;
-    const fork = Effect.runForkWith(services);
-    const App = makeApp({
-      run: Effect.runPromiseWith(services),
-      navigation: {
-        sequence: () => router.location().seq,
-        open: (path, expectedSequence) => {
-          // Let the tool return its result before a route change ends its registration.
-          Effect.sleep(1).pipe(
-            Effect.andThen(
-              router
-                .navigate(path)
-                .pipe(Effect.when(Effect.sync(() => router.location().seq === expectedSequence))),
-            ),
-            fork,
-          );
-        },
-      },
-    });
+    const App = yield* makeBrowserApp(router);
     const container = document.querySelector<HTMLDivElement>("#root");
     if (container === null) return yield* Effect.die("Missing #root for the application");
     if (Option.isSome(state)) {
@@ -74,11 +78,11 @@ const host = Layer.unwrap(
   }),
 );
 
-const router = BrowserRouter.layer({ routes: BrowserRoutes });
+const routerLayer = BrowserRouter.layer({ routes: BrowserRoutes });
 const webServices = StartupConfig.layer.pipe(Layer.provideMerge(WebServicesLive));
 const layers = Layer.mergeAll(
   RunApi.fromClient,
   Navigate.layer,
   browserAnalytics(location.origin),
-).pipe(Layer.provideMerge(webServices), Layer.provideMerge(router));
+).pipe(Layer.provideMerge(webServices), Layer.provideMerge(routerLayer));
 host.pipe(Layer.provide(layers), Layer.launch, Effect.runFork);
