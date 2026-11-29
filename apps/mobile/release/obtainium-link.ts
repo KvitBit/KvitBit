@@ -2,7 +2,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
-export const KVITBIT_ANDROID_PACKAGE = "cz.kvitbit.app";
+export const KVITBIT_ANDROID_PACKAGE = "com.kvitbit.app";
 export const OBTAINIUM_REDIRECT_ORIGIN = "https://apps.obtainium.imranr.dev/redirect";
 export const OBTAINIUM_APK_FILTER_REGEX = "/releases/[0-9]+\\.[0-9]+\\.[0-9]+/apk$";
 export const OBTAINIUM_VERSION_EXTRACTION_REGEX = "/releases/([0-9]+\\.[0-9]+\\.[0-9]+)/apk$";
@@ -43,7 +43,7 @@ export const obtainiumAppLink = (origin: string): string => {
 };
 
 /**
- * Adds Kvitbit (`cz.kvitbit.app`) to Obtainium via Obtainium's redirect page,
+ * Adds Kvitbit (`com.kvitbit.app`) to Obtainium via Obtainium's redirect page,
  * which opens the `obtainium://` link or offers to install Obtainium.
  */
 export const obtainiumImportUrl = (origin: string): string => {

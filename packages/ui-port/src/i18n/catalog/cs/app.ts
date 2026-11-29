@@ -37,6 +37,9 @@ export const app = {
   "shell.closedWorkspace": "Tento pracovní prostor je uzavřený. Vše je jen pro čtení.",
   "shell.updateAvailable": "Je k dispozici nová verze.",
   "shell.updateReload": "Načíst znovu",
+  "shell.updateNativeAvailable": "Je k dispozici Kvitbit {version} pro Android.",
+  "shell.updateDownload": "Stáhnout APK",
+  "shell.updateDismiss": "Později",
   "shell.skipToContent": "Přeskočit na obsah",
 
   "shell.workspaceSwitcher.title": "Pracovní prostory",

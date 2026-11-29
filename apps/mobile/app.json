@@ -10,7 +10,7 @@
     "icon": "../../assets/brand/mobile/icon-1024.png",
     "runtimeVersion": { "policy": "fingerprint" },
     "android": {
-      "package": "cz.kvitbit.app",
+      "package": "com.kvitbit.app",
       "adaptiveIcon": {
         "foregroundImage": "../../assets/brand/mobile/adaptive-foreground-1024.png",
         "monochromeImage": "./assets/brand/adaptive-monochrome-1024.png",

@@ -28,10 +28,12 @@
         "bunfig.toml",
         "app.config.ts",
         "app.json",
+        "code-signing/**",
         "plugins/**",
         "release/**",
         "$TURBO_ROOT$/.github/workflows/mobile-release.yml",
-        "$TURBO_ROOT$/scripts/release/mobile-release.ts"
+        "$TURBO_ROOT$/scripts/release/mobile-release.ts",
+        "$TURBO_ROOT$/scripts/release/mobile-auto-release.ts"
       ],
       "env": ["TZ", "ANDROID_HOME", "ANDROID_SDK_ROOT"],
       "passThroughEnv": ["CI"],

@@ -64,6 +64,8 @@ export const publicScreens = {
   "public.androidDownload.obtainium.body":
     "Přidejte si Kvitbit do Obtainia a aktualizace dostanete hned po vydání.",
   "public.androidDownload.obtainium.cta": "Přidat do Obtainia",
+  "public.androidDownload.notPublished":
+    "Zatím nebyla vydána žádná verze pro Android. Použijte mobilní webovou aplikaci níže, nebo si přidejte Kvitbit do Obtainia, abyste první verzi dostali automaticky.",
   "public.androidDownload.releaseFailed":
     "Informace o verzi teď nejsou k dispozici. Obtainium můžete použít i tak.",
 

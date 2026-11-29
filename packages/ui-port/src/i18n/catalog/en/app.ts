@@ -32,6 +32,9 @@ export const app = {
   "shell.closedWorkspace": "This workspace is closed. Everything is read only.",
   "shell.updateAvailable": "A new version is available.",
   "shell.updateReload": "Reload",
+  "shell.updateNativeAvailable": "Kvitbit {version} for Android is available.",
+  "shell.updateDownload": "Download APK",
+  "shell.updateDismiss": "Later",
   "shell.skipToContent": "Skip to content",
 
   "shell.workspaceSwitcher.title": "Workspaces",

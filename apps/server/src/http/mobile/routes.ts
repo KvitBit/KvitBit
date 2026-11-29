@@ -9,8 +9,7 @@
  *   GET /api/mobile/releases/:version/apk
  *   GET /.well-known/assetlinks.json
  */
-import { ReleaseInfo } from "@kvitbit/api-contract";
-import * as Arr from "effect/Array";
+import type { ReleaseInfo } from "@kvitbit/api-contract";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Signature from "effect/crypto/Signature";
 import * as Effect from "effect/Effect";
@@ -21,7 +20,6 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
-import * as Schema from "effect/Schema";
 import { MobileConfig, type MobileConfigShape } from "./config";
 import {
   androidPackage,
@@ -33,15 +31,14 @@ import {
   isValidReleaseVersion,
   isValidSha256,
   latestPublicationKey,
-  latestRelease,
   obtainiumImportUrl,
   parseAssetMeta,
   parsePublication,
   publicationPrefix,
   releaseApkKey,
-  releasePrefix,
 } from "./layout";
 import { buildManifestResponse, type HeaderReader, readManifestRequest } from "./manifest";
+import { loadLatestRelease } from "./releases";
 import { MobileStorage, type MobileStorageShape } from "./storage";
 
 const textEncoder = new TextEncoder();
@@ -54,10 +51,6 @@ const headerReaderOf = (request: HttpServerRequest.HttpServerRequest): HeaderRea
 
 const searchParamsOf = (request: HttpServerRequest.HttpServerRequest, origin: string) =>
   new URL(request.url, origin).searchParams;
-
-const releaseInfoKeyPattern = /^mobile\/releases\/[^/]+\/release\.json$/;
-
-const decodeReleaseInfo = Schema.decodeEffect(Schema.fromJsonString(ReleaseInfo));
 
 const manifestStorageUnavailable = () =>
   HttpServerResponse.text("Mobile update storage is unavailable", {
@@ -185,46 +178,20 @@ const handleUpdateAsset = (storage: MobileStorageShape) =>
 
 const handleLatestRelease = (config: MobileConfigShape, storage: MobileStorageShape) =>
   Effect.fnUntraced(function* () {
-    const keysResult = yield* Effect.result(storage.list(releasePrefix));
-    if (keysResult._tag === "Failure") {
+    const lookup = yield* loadLatestRelease(storage);
+    if (lookup._tag === "Unavailable") {
       return HttpServerResponse.text("Mobile release storage is unavailable", {
         status: 503,
         headers: noStoreHeaders,
       });
     }
-
-    const releaseKeys = Arr.filter(keysResult.success, (key) => releaseInfoKeyPattern.test(key));
-    if (releaseKeys.length === 0) {
-      return HttpServerResponse.jsonUnsafe(
-        { error: "No Android release published" },
-        { status: 404, headers: noStoreHeaders },
-      );
+    if (lookup._tag === "Malformed") {
+      return HttpServerResponse.text("Stored Android release metadata is malformed", {
+        status: 500,
+        headers: noStoreHeaders,
+      });
     }
-
-    const releases: Array<ReleaseInfo> = [];
-    for (const key of releaseKeys) {
-      const jsonResult = yield* Effect.result(storage.getText(key));
-      if (jsonResult._tag === "Failure") {
-        if (jsonResult.failure._tag === "MobileStorageUnavailable") {
-          return HttpServerResponse.text("Mobile release storage is unavailable", {
-            status: 503,
-            headers: noStoreHeaders,
-          });
-        }
-        continue;
-      }
-      const decoded = yield* Effect.result(decodeReleaseInfo(jsonResult.success));
-      if (decoded._tag === "Failure") {
-        return HttpServerResponse.text("Stored Android release metadata is malformed", {
-          status: 500,
-          headers: noStoreHeaders,
-        });
-      }
-      releases.push(decoded.success);
-    }
-
-    const newest = latestRelease(releases);
-    if (newest === undefined) {
+    if (lookup._tag === "Empty") {
       return HttpServerResponse.jsonUnsafe(
         { error: "No Android release published" },
         { status: 404, headers: noStoreHeaders },
@@ -232,7 +199,7 @@ const handleLatestRelease = (config: MobileConfigShape, storage: MobileStorageSh
     }
 
     const payload: ReleaseInfo = {
-      ...newest,
+      ...lookup.release,
       obtainiumUrl: obtainiumImportUrl(config.appOrigin),
     };
 

@@ -1,6 +1,7 @@
 import type { ReleaseInfo } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
+import * as Fn from "effect/Function";
 import * as Num from "effect/Number";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
@@ -74,6 +75,14 @@ export interface StoredRollback {
 }
 
 export type StoredPublication = StoredUpdate | StoredRollback;
+
+/** Runtime fingerprint metadata stored alongside each APK at `mobile/releases/<version>/runtime.json`. */
+export interface ReleaseRuntimeMeta {
+  readonly schema: 1;
+  readonly version: string;
+  readonly versionCode: number;
+  readonly runtimeVersion: string;
+}
 
 export interface AppVersion {
   readonly major: number;
@@ -153,6 +162,25 @@ export const androidVersionCode = (version: string): number => {
   return code;
 };
 
+/**
+ * Computes the next strictly monotonic Android release version when app core changes:
+ * uses `appJsonVersion` if it is already newer than `publishedVersion`, otherwise increments
+ * the patch component (rolling over to minor/major at 999 to preserve the versionCode invariant).
+ */
+export const nextAutoReleaseVersion: {
+  (appJsonVersion: string): (publishedVersion: string) => string;
+  (publishedVersion: string, appJsonVersion: string): string;
+} = Fn.dual(2, (publishedVersion: string, appJsonVersion: string): string => {
+  if (androidVersionCode(appJsonVersion) > androidVersionCode(publishedVersion)) {
+    return appJsonVersion;
+  }
+  const { major, minor, patch } = parseAppVersion(publishedVersion);
+  if (patch + 1 < COMPONENT_LIMIT) return `${major}.${minor}.${patch + 1}`;
+  if (minor + 1 < COMPONENT_LIMIT) return `${major}.${minor + 1}.0`;
+  if (major + 1 < MAJOR_LIMIT) return `${major + 1}.0.0`;
+  throw new Error(`Cannot increment app version past ${publishedVersion}.`);
+});
+
 /** Formats an ISO timestamp or `Date` as compact UTC `yyyymmddThhmmssmmmZ` for lexicographic sort. */
 export const formatPublicationTimestamp = (value: Date | string): string => {
   const date = DateTime.make(value instanceof Date ? value : Date.parse(value));
@@ -216,6 +244,11 @@ export const apkObjectKey = (version: string): string => {
 export const releaseInfoObjectKey = (version: string): string => {
   parseAppVersion(version);
   return `mobile/releases/${version}/release.json`;
+};
+
+export const releaseRuntimeObjectKey = (version: string): string => {
+  parseAppVersion(version);
+  return `mobile/releases/${version}/runtime.json`;
 };
 
 // --- Public HTTP route paths ---
@@ -437,4 +470,22 @@ export const parseReleaseInfo = (json: string): ReleaseInfo => {
     minAndroidSdk,
     obtainiumUrl,
   };
+};
+
+export const parseReleaseRuntimeMeta = (json: string): ReleaseRuntimeMeta => {
+  const parsed = parseJson(json);
+  if (!isStoredFields(parsed)) {
+    throw new Error("ReleaseRuntimeMeta must be a JSON object");
+  }
+  if (parsed["schema"] !== 1) {
+    throw new Error(`Unsupported ReleaseRuntimeMeta schema: ${String(parsed["schema"])}`);
+  }
+  const version = requireString(parsed, "version");
+  parseAppVersion(version);
+  const versionCode = requireNonNegativeInt(parsed, "versionCode");
+  if (versionCode < 1) {
+    throw new Error("ReleaseRuntimeMeta.versionCode must be a positive integer");
+  }
+  const runtimeVersion = assertRuntimeVersion(requireString(parsed, "runtimeVersion"));
+  return { schema: 1, version, versionCode, runtimeVersion };
 };

@@ -674,7 +674,7 @@ describe("android assetlinks.json route", () => {
     }
   });
 
-  test("returns cz.kvitbit.app statement with configured SHA-256 fingerprints", async () => {
+  test("returns com.kvitbit.app statement with configured SHA-256 fingerprints", async () => {
     const fp1 = Arr.join(
       Array.from({ length: 32 }, () => "AA"),
       ":",
@@ -692,7 +692,7 @@ describe("android assetlinks.json route", () => {
           relation: ["delegate_permission/common.handle_all_urls"],
           target: {
             namespace: "android_app",
-            package_name: "cz.kvitbit.app",
+            package_name: "com.kvitbit.app",
             sha256_cert_fingerprints: [fp1, fp2],
           },
         },

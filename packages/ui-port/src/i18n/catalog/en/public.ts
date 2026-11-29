@@ -62,6 +62,8 @@ export const publicScreens = {
   "public.androidDownload.obtainium.body":
     "Add Kvitbit in Obtainium to get updates as soon as they are released.",
   "public.androidDownload.obtainium.cta": "Add to Obtainium",
+  "public.androidDownload.notPublished":
+    "No Android release has been published yet. Use the mobile web app below, or add Kvitbit in Obtainium to receive the first release automatically.",
   "public.androidDownload.releaseFailed":
     "Release details are not available right now. You can still use Obtainium.",
 

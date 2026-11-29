@@ -206,7 +206,7 @@ test("serves Android App Links alongside the PWA", async () => {
     "public, max-age=3600",
   );
   expect(await links.json()).toMatchObject([
-    { target: { package_name: "cz.kvitbit.app", sha256_cert_fingerprints: [fingerprint] } },
+    { target: { package_name: "com.kvitbit.app", sha256_cert_fingerprints: [fingerprint] } },
   ]);
 });
 
