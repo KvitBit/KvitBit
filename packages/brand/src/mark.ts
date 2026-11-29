@@ -1,5 +1,5 @@
 import * as Arr from "effect/Array";
-import { escapeXmlText } from "./svg";
+import { assertAllowedFill, assertPositiveSize, escapeXmlText } from "./svg";
 import { brandColors } from "./tokens";
 
 /** N2 Dual-Bit Notch mark grid: 256×256 with 32 units of built-in padding. */
@@ -73,17 +73,15 @@ export type MarkSvgOptions = {
 
 /** Standalone mark SVG in the same shape as the committed `kvitbit-mark-*.svg` files. */
 export const markSvg = (options: MarkSvgOptions): string => {
-  const fill = options.fill ?? markDefaultFill[options.master];
-  const allowed: readonly string[] = markFills[options.master];
-  if (!allowed.includes(fill)) {
-    throw new TypeError(
-      `Invalid fill "${fill}" for the ${options.master} master: expected one of ${Arr.join(allowed, ", ")}`,
-    );
-  }
-  const size = options.size ?? MARK_GRID_SIZE;
-  if (!Number.isFinite(size) || size <= 0) {
-    throw new RangeError(`Invalid mark size ${size}: expected a positive number`);
-  }
+  const fill = assertAllowedFill({
+    master: options.master,
+    fill: options.fill ?? markDefaultFill[options.master],
+    allowed: markFills[options.master],
+  });
+  const size = assertPositiveSize({
+    label: "mark size",
+    size: options.size ?? MARK_GRID_SIZE,
+  });
   const title = escapeXmlText(options.title ?? "Kvitbit");
   const paths = Arr.map(markMasters[options.master].paths, (d) => `    <path d="${d}"/>`);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${MARK_VIEW_BOX}" width="${size}" height="${size}" role="img" aria-labelledby="title">
