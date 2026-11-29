@@ -1,5 +1,5 @@
 import { UiSchema } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
+import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 /**
  * Screen 03 — Error pages (404 Not Found, 403 No Access, 500 Server Error, Offline)
  * with context-aware recovery links.
@@ -16,6 +16,7 @@ import {
   RouteCases,
 } from "../../app/page";
 import { href } from "../../app/routing";
+import type { Markup } from "../../ui/html";
 import { Icon } from "../../ui/icons.etsx";
 import { Button, Card, LinkButton, Separator } from "../../ui/kit.etsx";
 import { cn, ui } from "../../ui/styles";
@@ -104,7 +105,6 @@ export const title: {
 const availableWorkspaces = (
   model: Model,
   ctx: PageContext,
-  _h: Html.H<Message>,
   workspaces: Extract<PageContext["session"], { readonly _tag: "SignedIn" }>["workspaces"],
 ) =>
   model.kind === "no_access" && workspaces.length > 0
@@ -127,7 +127,7 @@ const availableWorkspaces = (
 const errorActions = (
   model: Model,
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   firstWs:
     | Extract<PageContext["session"], { readonly _tag: "SignedIn" }>["workspaces"][number]
@@ -138,7 +138,7 @@ const errorActions = (
       ? [
           <Button
             label={t.t("common.action.retry")}
-            onClick={Message.ClickedRetry()}
+            onClick={send(Message.ClickedRetry())}
             variant="primary"
           />,
         ]
@@ -179,7 +179,8 @@ const errorActions = (
   </div>
 );
 
-const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
+// @effect-diagnostics-next-line missingPipeableSignature:off
+export const view = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const heading = title(model, ctx);
   const body =
@@ -205,14 +206,9 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
         </div>
         <h1>{heading}</h1>
         <p class={ui.muted}>{body}</p>
-        {availableWorkspaces(model, ctx, h, workspaces)}
-        {errorActions(model, ctx, h, t, firstWs)}
+        {availableWorkspaces(model, ctx, workspaces)}
+        {errorActions(model, ctx, send, t, firstWs)}
       </Card>
     </div>
   );
 };
-
-export const view: {
-  (ctx: PageContext, h: Html.H<Message>): (model: Model) => ReturnType<typeof viewImpl>;
-  (model: Model, ctx: PageContext, h: Html.H<Message>): ReturnType<typeof viewImpl>;
-} = Fn.dual(3, viewImpl);

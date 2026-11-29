@@ -1,5 +1,4 @@
 // @effect-diagnostics missingPipeableSignature:off
-import type { Html } from "@effect/ui/html";
 import * as Arr from "effect/Array";
 import { type Markup, svgImage } from "../../ui/html";
 /**
@@ -30,14 +29,15 @@ const qrSvgMarkup = (payload: string, sizePx = 168): string => {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${sizePx}" height="${sizePx}" viewBox="0 0 ${viewBox} ${viewBox}" fill="black" shape-rendering="crispEdges" focusable="false" aria-hidden="true"><rect width="${viewBox}" height="${viewBox}" fill="white"/>${Arr.join(rects, "")}</svg>`;
 };
 
-export const PaymentQrView = <M,>(
-  _h: Html.H<M>,
-  {
-    payload,
-    ariaLabel,
-    sizePx = 168,
-  }: { readonly payload: string; readonly ariaLabel: string; readonly sizePx?: number | undefined },
-): Markup<M> => (
+export const PaymentQrView = ({
+  payload,
+  ariaLabel,
+  sizePx = 168,
+}: {
+  readonly payload: string;
+  readonly ariaLabel: string;
+  readonly sizePx?: number | undefined;
+}): Markup => (
   <div
     class="inline-flex rounded-control border border-outline-variant bg-surface-container-lowest p-2.5 text-on-surface"
     role="img"

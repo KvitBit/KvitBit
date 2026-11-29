@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { SharedDocumentView, ShareToken } from "@kvitbit/domain";
+import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -67,7 +68,7 @@ describe("Auth page (Screen 02)", () => {
     }).make({
       init: ($) => $.set($.props),
       update: ($) => $.set($.model),
-      view: (h, model) => Auth.view(model, ctx, h),
+      view: (h, model) => renderActions(h, Auth.view(model, ctx, createSend(Symbol("test")))),
     });
 
     const pendingHtml = (await Effect.runPromise(HtmlServer.renderToHtml(component, pending))).html;
@@ -535,7 +536,11 @@ const renderLoadedShare = async (
   }).make({
     init: ($) => $.set($.props),
     update: ($) => $.set($.model),
-    view: (h, current) => Share.view({ ...current, pdfLanguage: "en" }, ctx, h),
+    view: (h, current) =>
+      renderActions(
+        h,
+        Share.view({ ...current, pdfLanguage: "en" }, ctx, createSend(Symbol("test"))),
+      ),
   });
   return (await Effect.runPromise(HtmlServer.renderToHtml(component, model))).html;
 };

@@ -1,9 +1,9 @@
 import { UiSchema } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
 import { MCP_RESOURCES, MCP_TOOLS, OAUTH_SCOPES_SUPPORTED } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import { translator } from "../../app/i18n";
 import { type PageContext, RouteCases } from "../../app/page";
+import type { Markup } from "../../ui/html";
 import { Card, PageHeader } from "../../ui/kit.etsx";
 
 const Route = RouteCases.McpDocs;
@@ -15,11 +15,7 @@ const update = (model: typeof Model.Type) => ({ model });
 const title = (_model: typeof Model.Type, ctx: PageContext) =>
   translator(ctx.locale).t("public.mcp.title");
 
-const view = (
-  _model: typeof Model.Type,
-  { locale }: PageContext,
-  _h: Html.H<typeof Message.Type>,
-) => {
+const view = (_model: typeof Model.Type, { locale }: PageContext): Markup => {
   const { t } = translator(locale);
   return (
     <div class="mx-auto w-full max-w-4xl space-y-6 px-4 py-8 md:px-8">

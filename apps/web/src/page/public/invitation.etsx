@@ -1,11 +1,11 @@
 import { UiSchema } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
 /**
  * Screen 05 — Workspace Invitation Landing (/invite/:token).
  * Previews workspace, inviter, role, and invited email; supports accept/decline for signed-in
  * matching users, wrong-account guidance, and sign-in/sign-up redirects when anonymous.
  */
 import { InvitationPeek, InvitationToken, WorkspaceSummary } from "@kvitbit/domain";
+import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format, I18n } from "@kvitbit/ui-port";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
@@ -22,6 +22,7 @@ import {
 } from "../../app/page";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
+import type { Markup } from "../../ui/html";
 import { Icon } from "../../ui/icons.etsx";
 import { Badge, Banner, Button, Card, Dl, LinkButton, Skeleton } from "../../ui/kit.etsx";
 import { ui } from "../../ui/styles";
@@ -187,7 +188,8 @@ export const title: {
   (model: Model, ctx: PageContext): string;
 } = Fn.dual(2, titleImpl);
 
-const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
+// @effect-diagnostics-next-line missingPipeableSignature:off
+export const view = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
 
   const inviteShellClass = "grid flex-1 place-items-center px-4 pt-9 pb-16";
@@ -220,7 +222,7 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
                 <div class={ui.row}>
                   <Button
                     label={t.t("common.action.retry")}
-                    onClick={Message.ClickedRetry()}
+                    onClick={send(Message.ClickedRetry())}
                     variant="primary"
                   />
                 </div>,
@@ -294,7 +296,7 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
         {model.acceptFailure !== null
           ? [<Banner text={failureMessage(t, model.acceptFailure)} tone="error" />]
           : []}
-        {invitationActions(model, ctx, h, t, peek, wrongAccount)}
+        {invitationActions(model, ctx, send, t, peek, wrongAccount)}
       </Card>
     </div>
   );
@@ -303,7 +305,7 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
 const invitationActions = (
   model: Model,
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   peek: InvitationPeek,
   wrongAccount: boolean,
@@ -358,13 +360,13 @@ const invitationActions = (
     <div class={ui.spread}>
       <Button
         label={local(ctx.locale, "decline")}
-        onClick={Message.ClickedDecline()}
+        onClick={send(Message.ClickedDecline())}
         variant="ghost"
         disabled={model.accepting}
       />
       <Button
         label={t.t("invitation.landing.accept")}
-        onClick={Message.ClickedAccept()}
+        onClick={send(Message.ClickedAccept())}
         variant="primary"
         busy={model.accepting}
         disabled={model.accepting}
@@ -373,8 +375,3 @@ const invitationActions = (
     </div>,
   ];
 };
-
-export const view: {
-  (ctx: PageContext, h: Html.H<Message>): (model: Model) => ReturnType<typeof viewImpl>;
-  (model: Model, ctx: PageContext, h: Html.H<Message>): ReturnType<typeof viewImpl>;
-} = Fn.dual(3, viewImpl);

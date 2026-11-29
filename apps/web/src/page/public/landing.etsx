@@ -1,11 +1,11 @@
 import { UiSchema } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
 /**
  * Screen 01 — Public Marketing Landing (Persuade).
  * K4 lockup, T4 subtle pattern hero, 6 bilingual feature cards, miniature invoice preview,
  * and CTAs to sign-up, sign-in, Android download, and `/app/` PWA.
  */
 import { ConfigView } from "@kvitbit/api-contract";
+import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
@@ -22,6 +22,7 @@ import {
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
 import { Lockup } from "../../ui/brand.etsx";
+import type { Markup } from "../../ui/html";
 import { Icon, type IconName } from "../../ui/icons.etsx";
 import { Badge, Banner, Card, LinkButton, Separator } from "../../ui/kit.etsx";
 import { buttonVariants, cn, ui } from "../../ui/styles";
@@ -175,7 +176,8 @@ export const title: {
   (_model: Model, ctx: PageContext): string;
 } = Fn.dual(2, titleImpl);
 
-const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
+// @effect-diagnostics-next-line missingPipeableSignature:off
+export const view = (model: Model, ctx: PageContext, _send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const signUpEnabled = Remote.dataOf(model.config)?.features.signUp ?? true;
   const firstWs = ctx.session._tag === "SignedIn" ? ctx.session.workspaces[0] : undefined;
@@ -207,7 +209,7 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
             {!signUpEnabled
               ? [<Banner text={t.t("public.landing.signUpDisabled")} tone="info" />]
               : []}
-            {landingActions(ctx, h, t, firstWs, signUpEnabled)}
+            {landingActions(ctx, t, firstWs, signUpEnabled)}
           </div>
           <aside
             class="flex flex-col gap-3.5 rounded-panel border border-outline-variant bg-surface-container-lowest p-5"
@@ -269,7 +271,6 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
 
 const landingActions = (
   ctx: PageContext,
-  _h: Html.H<Message>,
   t: ReturnType<typeof translator>,
   firstWs:
     | Extract<PageContext["session"], { readonly _tag: "SignedIn" }>["workspaces"][number]
@@ -313,8 +314,3 @@ const landingActions = (
         ]}
   </div>
 );
-
-export const view: {
-  (ctx: PageContext, h: Html.H<Message>): (model: Model) => ReturnType<typeof viewImpl>;
-  (model: Model, ctx: PageContext, h: Html.H<Message>): ReturnType<typeof viewImpl>;
-} = Fn.dual(3, viewImpl);

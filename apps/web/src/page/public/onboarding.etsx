@@ -1,5 +1,4 @@
 import { UiSchema } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
 /**
  * Screen 07 — 5-Step Workspace Onboarding Wizard (/onboarding).
  * Step 1: Issuing Entity + IČO ARES auto-fill
@@ -21,6 +20,7 @@ import {
   WorkspaceSlug,
   WorkspaceView,
 } from "@kvitbit/domain";
+import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Api, Format, I18n } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -43,6 +43,7 @@ import {
 } from "../../app/page";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
+import type { Markup } from "../../ui/html";
 
 import { Icon } from "../../ui/icons.etsx";
 import {
@@ -1197,7 +1198,8 @@ export const title: {
   (_model: Model, ctx: PageContext): string;
 } = Fn.dual(2, titleImpl);
 
-const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
+// @effect-diagnostics-next-line missingPipeableSignature:off
+export const view = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const steps = [
     { num: 1, label: t.t("onboarding.wizard.step.entity") },
@@ -1217,19 +1219,19 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
   const stepContent = (() => {
     switch (model.step) {
       case 1:
-        return entityStep(model, ctx, h, t, workspaceCreated);
+        return entityStep(model, ctx, send, t, workspaceCreated);
 
       case 2:
-        return taxStep(model, h, t);
+        return taxStep(model, send, t);
 
       case 3:
-        return bankStep(model, ctx, h, t);
+        return bankStep(model, ctx, send, t);
 
       case 4:
-        return numberingStep(model, ctx, h, t, workspaceCreated);
+        return numberingStep(model, ctx, send, t, workspaceCreated);
 
       default:
-        return previewStep(model, ctx, h, t);
+        return previewStep(model, ctx, t);
     }
   })();
 
@@ -1252,7 +1254,7 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
             class="flex cursor-pointer items-center gap-2 rounded-control border border-outline-variant bg-surface-container-low px-2.5 py-2 text-left text-[0.75rem] text-on-surface-variant aria-[current=step]:border-primary aria-[current=step]:bg-primary-container aria-[current=step]:font-semibold aria-[current=step]:text-on-primary-container"
             aria-current={s.num === model.step ? "step" : undefined}
             disabled={model.submitting}
-            onClick={Message.ClickedStep({ step: s.num })}
+            onClick={send(Message.ClickedStep({ step: s.num }))}
           >
             <span class="inline-flex h-5 w-5 flex-none items-center justify-center rounded-badge border border-current text-[0.6875rem]">
               {String(s.num)}
@@ -1268,7 +1270,7 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
       <fieldset class="m-0 min-w-0 border-0 p-0" disabled={disableStepFields}>
         {stepContent}
       </fieldset>
-      {wizardStepActions(model, ctx, h, t, workspaceCreated)}
+      {wizardStepActions(model, ctx, send, t, workspaceCreated)}
     </div>
   );
 };
@@ -1276,7 +1278,7 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
 const entityStep = (
   model: Model,
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   workspaceCreated: boolean,
 ) => {
@@ -1294,11 +1296,13 @@ const entityStep = (
     );
     return next === undefined
       ? undefined
-      : Message.PastedAddress({
-          street: next.street,
-          city: next.city,
-          postalCode: next.postalCode,
-        });
+      : send(
+          Message.PastedAddress({
+            street: next.street,
+            city: next.city,
+            postalCode: next.postalCode,
+          }),
+        );
   };
   const aresBusy = Remote.isPending(model.ares);
   const aresData = Remote.dataOf(model.ares);
@@ -1315,7 +1319,7 @@ const entityStep = (
               value={model.ico}
               mono={true}
               placeholder="01234567"
-              onInput={(value) => Message.ChangedField({ field: "ico", value })}
+              onInput={(value) => send(Message.ChangedField({ field: "ico", value }))}
             />
           </div>
           <Button
@@ -1324,7 +1328,7 @@ const entityStep = (
                 ? t.t("onboarding.wizard.entity.lookingUp")
                 : t.t("onboarding.wizard.entity.lookup")
             }
-            onClick={Message.ClickedLookupAres()}
+            onClick={send(Message.ClickedLookupAres())}
             variant="secondary"
             icon={<Icon name="search" size={16} />}
             busy={aresBusy}
@@ -1363,14 +1367,14 @@ const entityStep = (
             label={t.t("onboarding.wizard.entity.legalName")}
             value={model.legalName}
             required={true}
-            onInput={(value) => Message.ChangedField({ field: "legalName", value })}
+            onInput={(value) => send(Message.ChangedField({ field: "legalName", value }))}
           />
           <TextField
             id="onb-ws-name"
             disabled={workspaceCreated}
             label={t.t("onboarding.wizard.entity.workspaceName")}
             value={model.workspaceName}
-            onInput={(value) => Message.ChangedField({ field: "workspaceName", value })}
+            onInput={(value) => send(Message.ChangedField({ field: "workspaceName", value }))}
           />
           <TextField
             id="onb-slug"
@@ -1378,27 +1382,27 @@ const entityStep = (
             label={t.t("onboarding.wizard.entity.slug")}
             value={model.slug}
             mono={true}
-            onInput={(value) => Message.ChangedField({ field: "slug", value })}
+            onInput={(value) => send(Message.ChangedField({ field: "slug", value }))}
           />
           <TextField
             id="onb-dic"
             label={t.t("common.field.dic")}
             value={model.dic}
             mono={true}
-            onInput={(value) => Message.ChangedField({ field: "dic", value })}
+            onInput={(value) => send(Message.ChangedField({ field: "dic", value }))}
           />
           <TextField
             id="onb-street"
             label={t.t("common.field.street")}
             value={model.street}
-            onInput={(value) => Message.ChangedField({ field: "street", value })}
+            onInput={(value) => send(Message.ChangedField({ field: "street", value }))}
             onPaste={pasteAddress("street")}
           />
           <TextField
             id="onb-city"
             label={t.t("common.field.city")}
             value={model.city}
-            onInput={(value) => Message.ChangedField({ field: "city", value })}
+            onInput={(value) => send(Message.ChangedField({ field: "city", value }))}
             onPaste={pasteAddress("city")}
           />
           <TextField
@@ -1406,21 +1410,21 @@ const entityStep = (
             label={t.t("common.field.postalCode")}
             value={model.postalCode}
             mono={true}
-            onInput={(value) => Message.ChangedField({ field: "postalCode", value })}
+            onInput={(value) => send(Message.ChangedField({ field: "postalCode", value }))}
             onPaste={pasteAddress("postalCode")}
           />
           <TextField
             id="onb-legal-form"
             label={local(ctx.locale, "legalForm")}
             value={model.legalForm}
-            onInput={(value) => Message.ChangedField({ field: "legalForm", value })}
+            onInput={(value) => send(Message.ChangedField({ field: "legalForm", value }))}
           />
           <TextField
             id="onb-register"
             label={t.t("onboarding.wizard.entity.registerEntry")}
             hint={t.t("onboarding.wizard.entity.registerEntryHint")}
             value={model.registerEntry}
-            onInput={(value) => Message.ChangedField({ field: "registerEntry", value })}
+            onInput={(value) => send(Message.ChangedField({ field: "registerEntry", value }))}
           />
         </div>
       </div>
@@ -1428,7 +1432,7 @@ const entityStep = (
   );
 };
 
-const taxStep = (model: Model, _h: Html.H<Message>, t: ReturnType<typeof translator>) => (
+const taxStep = (model: Model, send: Send<Message>, t: ReturnType<typeof translator>) => (
   <Card>
     <CardTitle title={t.t("onboarding.wizard.step.tax")} />
     <div class={ui.stack}>
@@ -1439,7 +1443,7 @@ const taxStep = (model: Model, _h: Html.H<Message>, t: ReturnType<typeof transla
             type="button"
             class="flex cursor-pointer flex-col gap-1.5 rounded-panel border border-outline-variant bg-surface-container-lowest p-3.5 text-left aria-[pressed=true]:border-primary aria-[pressed=true]:bg-primary-container aria-[pressed=true]:text-on-primary-container"
             aria-pressed={String(model.taxRegime === regime ? "true" : "false")}
-            onClick={Message.SelectedTaxRegime({ regime })}
+            onClick={send(Message.SelectedTaxRegime({ regime }))}
           >
             <strong>{t.translate(I18n.enumText({ name: "taxRegime", value: regime }))}</strong>
             <span class={ui.small}>{t.t(`enum.taxRegimeHint.${regime}`)}</span>
@@ -1455,7 +1459,7 @@ const taxStep = (model: Model, _h: Html.H<Message>, t: ReturnType<typeof transla
                 value={model.dic}
                 mono={true}
                 placeholder="CZ01234567"
-                onInput={(value) => Message.ChangedField({ field: "dic", value })}
+                onInput={(value) => send(Message.ChangedField({ field: "dic", value }))}
               />,
             ]
           : []}
@@ -1467,7 +1471,7 @@ const taxStep = (model: Model, _h: Html.H<Message>, t: ReturnType<typeof transla
 const bankStep = (
   model: Model,
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
 ) => (
   <Card>
@@ -1484,7 +1488,7 @@ const bankStep = (
           hint={local(ctx.locale, "czechAccountHint")}
           value={model.czechAccount}
           mono={true}
-          onInput={(value) => Message.ChangedField({ field: "czechAccount", value })}
+          onInput={(value) => send(Message.ChangedField({ field: "czechAccount", value }))}
         />
         <TextField
           id="onb-iban"
@@ -1492,7 +1496,7 @@ const bankStep = (
           value={model.iban}
           mono={true}
           placeholder="CZ65 0800 0000 1920 0014 5399"
-          onInput={(value) => Message.ChangedField({ field: "iban", value })}
+          onInput={(value) => send(Message.ChangedField({ field: "iban", value }))}
         />
         <TextField
           id="onb-bic"
@@ -1500,7 +1504,7 @@ const bankStep = (
           value={model.bic}
           mono={true}
           placeholder="GIBACZPX"
-          onInput={(value) => Message.ChangedField({ field: "bic", value })}
+          onInput={(value) => send(Message.ChangedField({ field: "bic", value }))}
         />
         <SelectField
           id="onb-bank-currency"
@@ -1511,9 +1515,9 @@ const bankStep = (
             { value: "EUR", label: "EUR" },
           ]}
           onChange={(v) =>
-            Message.SelectedBankCurrency({
-              currency: CurrencyCode.make(v === "EUR" ? "EUR" : "CZK"),
-            })
+            v === "EUR" || v === "CZK"
+              ? send(Message.SelectedBankCurrency({ currency: CurrencyCode.make(v) }))
+              : undefined
           }
         />
       </div>
@@ -1525,7 +1529,7 @@ const bankStep = (
 const numberingSeriesRow = (
   model: Model,
   ctx: PageContext,
-  h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   { kind, pattern, start }: (typeof setupSeries)[number],
 ) => {
@@ -1560,15 +1564,15 @@ const numberingSeriesRow = (
           {titleText}
         </span>
       </div>
-      {seriesPatternInput(h, t, kind, pattern, patternValue, patternInvalid, rowPreviewId)}
-      {seriesStartInput(ctx, h, kind, start, startValue, startInvalid, rowPreviewId)}
-      {seriesRowPreview(ctx, h, rowPreviewId, issue, trimmedPattern, startValue)}
+      {seriesPatternInput(send, t, kind, pattern, patternValue, patternInvalid, rowPreviewId)}
+      {seriesStartInput(ctx, send, kind, start, startValue, startInvalid, rowPreviewId)}
+      {seriesRowPreview(ctx, rowPreviewId, issue, trimmedPattern, startValue)}
     </div>
   );
 };
 
 const seriesPatternInput = (
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   kind: (typeof setupSeries)[number]["kind"],
   pattern: (typeof setupSeries)[number]["pattern"],
@@ -1590,7 +1594,7 @@ const seriesPatternInput = (
       type="text"
       {...{ spellcheck: "false", autocomplete: "off" }}
       value={patternValue}
-      onInput={({ value }) => Message.ChangedField({ field: pattern, value })}
+      onInput={({ value }) => send(Message.ChangedField({ field: pattern, value }))}
       aria-invalid={patternInvalid ? "true" : undefined}
       aria-describedby={patternInvalid ? rowPreviewId : undefined}
     />
@@ -1599,7 +1603,7 @@ const seriesPatternInput = (
 
 const seriesStartInput = (
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   kind: (typeof setupSeries)[number]["kind"],
   start: (typeof setupSeries)[number]["start"],
   startValue: string,
@@ -1620,7 +1624,7 @@ const seriesStartInput = (
       type="number"
       {...{ inputmode: "numeric", min: "1", step: "1" }}
       value={startValue}
-      onInput={({ value }) => Message.ChangedField({ field: start, value })}
+      onInput={({ value }) => send(Message.ChangedField({ field: start, value }))}
       aria-invalid={startInvalid ? "true" : undefined}
       aria-describedby={startInvalid ? rowPreviewId : undefined}
     />
@@ -1635,7 +1639,6 @@ const seriesIssueCopy = {
 
 const seriesRowPreview = (
   ctx: PageContext,
-  h: Html.H<Message>,
   rowPreviewId: string,
   issue: SeriesValidationIssue,
   pattern: string,
@@ -1647,13 +1650,12 @@ const seriesRowPreview = (
     data-slot="series-row-preview"
     aria-live="polite"
   >
-    {seriesPreviewContent(ctx, h, issue, pattern, start)}
+    {seriesPreviewContent(ctx, issue, pattern, start)}
   </div>
 );
 
 const seriesPreviewContent = (
   ctx: PageContext,
-  _h: Html.H<Message>,
   issue: SeriesValidationIssue,
   pattern: string,
   start: string,
@@ -1679,7 +1681,7 @@ const seriesPreviewContent = (
 const numberingStep = (
   model: Model,
   ctx: PageContext,
-  h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   workspaceCreated: boolean,
 ) => {
@@ -1710,7 +1712,7 @@ const numberingStep = (
                 <span>{local(ctx.locale, "startNumber")}</span>
                 <span class="text-right">{local(ctx.locale, "firstNumbers")}</span>
               </div>,
-              ...Arr.map(series, (entry) => numberingSeriesRow(model, ctx, h, t, entry)),
+              ...Arr.map(series, (entry) => numberingSeriesRow(model, ctx, send, t, entry)),
             ]}
           </div>
         </section>
@@ -1734,9 +1736,9 @@ const numberingStep = (
                 { value: "EUR", label: "EUR" },
               ]}
               onChange={(v) =>
-                Message.SelectedDefaultCurrency({
-                  currency: CurrencyCode.make(v === "EUR" ? "EUR" : "CZK"),
-                })
+                v === "EUR" || v === "CZK"
+                  ? send(Message.SelectedDefaultCurrency({ currency: CurrencyCode.make(v) }))
+                  : undefined
               }
             />
             <SelectField
@@ -1749,7 +1751,9 @@ const numberingStep = (
                 { value: "en", label: "English" },
               ]}
               onChange={(v) =>
-                Message.SelectedDefaultLanguage({ language: v === "en" ? "en" : "cs" })
+                v === "en" || v === "cs"
+                  ? send(Message.SelectedDefaultLanguage({ language: v }))
+                  : undefined
               }
             />
           </div>
@@ -1759,12 +1763,7 @@ const numberingStep = (
   );
 };
 
-const previewStep = (
-  model: Model,
-  ctx: PageContext,
-  _h: Html.H<Message>,
-  t: ReturnType<typeof translator>,
-) => {
+const previewStep = (model: Model, ctx: PageContext, t: ReturnType<typeof translator>) => {
   const sampleNumber = formatPatternSample(
     model.invoicePattern || "YYYY-NNNN",
     Number(model.invoiceStart) || 1,
@@ -1848,7 +1847,7 @@ const previewStep = (
 const wizardStepActions = (
   model: Model,
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   workspaceCreated: boolean,
 ) => (
@@ -1856,7 +1855,7 @@ const wizardStepActions = (
     {model.step > 1 ? (
       <Button
         label={t.t("common.action.back")}
-        onClick={Message.ClickedBack()}
+        onClick={send(Message.ClickedBack())}
         variant="secondary"
         disabled={model.submitting}
       />
@@ -1868,7 +1867,7 @@ const wizardStepActions = (
         ? [
             <Button
               label={t.t("common.action.skip")}
-              onClick={Message.ClickedNext()}
+              onClick={send(Message.ClickedNext())}
               variant="ghost"
             />,
           ]
@@ -1876,7 +1875,7 @@ const wizardStepActions = (
       {model.step < 5 ? (
         <Button
           label={t.t("common.action.next")}
-          onClick={Message.ClickedNext()}
+          onClick={send(Message.ClickedNext())}
           variant="primary"
           testId="onboarding-next"
         />
@@ -1889,7 +1888,7 @@ const wizardStepActions = (
                 ? local(ctx.locale, "resume")
                 : t.t("onboarding.wizard.submit")
           }
-          onClick={Message.ClickedCreateWorkspace()}
+          onClick={send(Message.ClickedCreateWorkspace())}
           variant="primary"
           busy={model.submitting}
           disabled={model.submitting}
@@ -1899,8 +1898,3 @@ const wizardStepActions = (
     </div>
   </div>
 );
-
-export const view: {
-  (ctx: PageContext, h: Html.H<Message>): (model: Model) => ReturnType<typeof viewImpl>;
-  (model: Model, ctx: PageContext, h: Html.H<Message>): ReturnType<typeof viewImpl>;
-} = Fn.dual(3, viewImpl);
