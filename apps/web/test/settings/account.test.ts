@@ -6,6 +6,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import { type PageCommand, RunApi } from "../../src/app/commands";
 import * as Account from "../../src/page/settings/account.etsx";
 import type { Markup } from "../../src/ui/html";
@@ -540,5 +541,35 @@ describe("Account & Security page (Screen 22)", () => {
     expect(res.html).toContain("Graphite Atelier");
     expect(res.html).toContain("Banknote Emerald");
     expect(res.html).toContain("Prague Ledger");
+  });
+
+  test("places the appearance Apply button in the seed field control row ahead of hint and error", async () => {
+    const pos = (needle: string, haystack: string) =>
+      Option.getOrElse(Str.indexOf(needle)(haystack), () => -1);
+    const route: Account.Route = { _tag: "Account", tab: "appearance" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const initial = Account.init(route, ctx).model;
+    const withHint = await renderText((send) => Account.view(initial, ctx, send));
+    const controlStart = pos('data-slot="field-control"', withHint);
+    const inputAt = pos('id="kb-account-seed"', withHint);
+    const applyAt = pos(">Apply</button>", withHint);
+    const hintAt = pos('id="kb-account-seed-hint"', withHint);
+    expect(controlStart).toBeGreaterThan(-1);
+    expect(inputAt).toBeGreaterThan(controlStart);
+    expect(applyAt).toBeGreaterThan(inputAt);
+    expect(hintAt).toBeGreaterThan(applyAt);
+
+    const invalid = Account.update(
+      Account.update(initial, Account.Message.ChangedSeedInput({ value: "nope" }), ctx).model,
+      Account.Message.ClickedApplySeed(),
+      ctx,
+    ).model;
+    const withError = await renderText((send) => Account.view(invalid, ctx, send));
+    const errorControlStart = pos('data-slot="field-control"', withError);
+    const errorApplyAt = pos(">Apply</button>", withError);
+    const errorAt = pos('id="kb-account-seed-error"', withError);
+    expect(errorControlStart).toBeGreaterThan(-1);
+    expect(errorApplyAt).toBeGreaterThan(errorControlStart);
+    expect(errorAt).toBeGreaterThan(errorApplyAt);
   });
 });

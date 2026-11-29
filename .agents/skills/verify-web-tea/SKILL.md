@@ -83,6 +83,17 @@ that record in a verification commit after the product changes.
 
 ## Verification record
 
+At `9f34b7d7fe0718ede838ec23f5890f5dda43e455`, the appearance custom colour
+`Apply` alignment fix passed all 103 Playwright cases across desktop and
+mobile Chromium (`auth.spec.ts`, `smoke.spec.ts`, `feedback.spec.ts`). The
+run used one worker on port 34195 with Playwright 1.65.1, Chromium
+159.0.8154.6, Bun 1.4.4, and Node 24.18.0. The web production build passed
+and emitted `dist/index.html`, hashed assets, `dist/assets/brand`, and
+`dist/fonts`. The new smoke case verified that `#kb-account-seed` and the
+`Apply` button stay aligned on the same row at `830 × 718` desktop and
+`390 × 844` mobile across hint and invalid-hex error states, while label
+clicks still focus the input.
+
 At `1f06017e2f2ab1c8233a2e34c635ba08414aca46`, the Action and Send
 migration passed all 101 Playwright cases across desktop and mobile
 Chromium. The run used one worker on port 34182 with Playwright 1.65.1,
