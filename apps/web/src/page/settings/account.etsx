@@ -1164,7 +1164,17 @@ const viewProfile = (model: Model, ctx: PageContext, send: Send<Message>): Marku
   return (
     <div class={ui.stack}>
       <Card>
-        <CardTitle title={t.t("account.profile.title")} />
+        <CardTitle
+          title={t.t("account.profile.title")}
+          actions={[
+            <Button
+              label={sCopy(ctx.locale, "account.profile.save")}
+              variant="primary"
+              busy={model.profile.savingProfile}
+              onClick={send(Message.ClickedSaveProfile())}
+            />,
+          ]}
+        />
         <div data-slot="form-grid" class={ui.formGridAuto}>
           <TextField
             id="kb-account-name"
@@ -1187,14 +1197,6 @@ const viewProfile = (model: Model, ctx: PageContext, send: Send<Message>): Marku
               }
             />
           </div>
-        </div>
-        <div class={ui.row}>
-          <Button
-            label={sCopy(ctx.locale, "account.profile.save")}
-            variant="primary"
-            busy={model.profile.savingProfile}
-            onClick={send(Message.ClickedSaveProfile())}
-          />
         </div>
       </Card>
       <Card>

@@ -23,6 +23,7 @@ const postHogUpload = Schema.decodeUnknownResult(
 const encodeJsonValue = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown));
 const encodeJson = Fn.flow(encodeJsonValue, Result.getOrThrow);
 
+const saveProfileLabelPattern = /^(Save profile|Uložit profil)$/;
 const createApiKeyPattern = /^(Create API key|Vytvořit API klíč)$/;
 const exportExportovatPattern = /^(Export|Exportovat)$/;
 const posthogPhPattern = /posthog|^ph_/i;
@@ -205,6 +206,49 @@ if (!("Bun" in globalThis)) {
           page.getByRole("dialog").locator("ui-segmented-control"),
           "stretched",
         );
+      });
+    });
+
+    test.describe(`account profile layout in ${locale}`, () => {
+      test.use({ locale });
+
+      test("places Save profile in the Profile card header above the form grid", async ({
+        page,
+      }) => {
+        await page.goto("/account/profile");
+        await expect(page.locator(".kb-root")).toHaveAttribute("lang", locale);
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+
+        const card = page.locator('main [data-slot="card"]').first();
+        const header = card.locator('[data-slot="card-title"]');
+        const heading = header.locator("h2");
+        const button = header.getByRole("button", { name: saveProfileLabelPattern });
+        const formGrid = card.locator('[data-slot="form-grid"]');
+
+        await expect(button).toBeVisible();
+        const boxes = {
+          card: await card.boundingBox(),
+          heading: await heading.boundingBox(),
+          button: await button.boundingBox(),
+          formGrid: await formGrid.boundingBox(),
+        };
+        expect(boxes.card).not.toBeNull();
+        expect(boxes.heading).not.toBeNull();
+        expect(boxes.button).not.toBeNull();
+        expect(boxes.formGrid).not.toBeNull();
+        if (
+          boxes.card === null ||
+          boxes.heading === null ||
+          boxes.button === null ||
+          boxes.formGrid === null
+        ) {
+          return;
+        }
+        expect(boxes.button.x).toBeGreaterThan(boxes.heading.x + boxes.heading.width);
+        expect(boxes.button.x + boxes.button.width).toBeLessThanOrEqual(
+          boxes.card.x + boxes.card.width,
+        );
+        expect(boxes.formGrid.y - (boxes.button.y + boxes.button.height)).toBeGreaterThanOrEqual(8);
       });
     });
   }
