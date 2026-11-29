@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { CurrencyCode, type DocumentView, IsoDate, LineView, StatutoryNote } from "@kvitbit/domain";
+import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import { ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -109,6 +110,7 @@ const preparedEditor = (
 };
 
 const renderEditor = (model: Editor.Model, ctx: ReturnType<typeof ctxFor>) => {
+  const send = createSend<Editor.Message>(Symbol("EditorTest"));
   const component = Html.component({
     name: "EditorTest",
     model: Editor.Model,
@@ -116,7 +118,7 @@ const renderEditor = (model: Editor.Model, ctx: ReturnType<typeof ctxFor>) => {
   }).make({
     init: () => model,
     update: ($) => $.model,
-    view: (h, current) => Editor.view(current, ctx, h),
+    view: (h, current) => renderActions(h, Editor.view(current, ctx, send)),
   });
   return Effect.runPromise(HtmlServer.renderToHtml(component, {}));
 };
