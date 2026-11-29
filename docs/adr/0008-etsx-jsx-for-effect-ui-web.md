@@ -12,7 +12,7 @@ JSX builds markup carrying opaque `Action` values. A root or page view creates a
 
 Mount a stateful `@effect/ui` Component with an explicit `handle={h}` prop. At the root and page boundaries, `renderActions` converts action markup into the view's message type for Effect UI. Use explicit extensions in relative imports and re-exports, for example `./view.etsx`.
 
-Keep each `send` local to its render path. [`lint/no-leaked-send.grit`](../../lint/no-leaked-send.grit) rejects source patterns that let it escape. [`send-leaks.test.ts`](../../apps/web/test/verify/send-leaks.test.ts) checks the web source for additional escape patterns. At runtime, `assertActionOwner` rejects an action owned by another view.
+Keep each `send` local to its render path. [`lint/no-leaked-send.grit`](../../lint/no-leaked-send.grit) rejects source patterns that let it escape. [`send-leaks.test.ts`](../../apps/web/test/verify/send-leaks.test.ts) checks the web source for additional escape patterns. At runtime, `assertActionOwner` rejects object messages stamped by a different owner. Primitive messages pass through.
 
 Keep Bun test entry points in `.test.ts` and import `.etsx` modules from them. The root, web workspace, and JSX workspace each have a `bunfig.toml` that registers the test preload. Bun reads the local config when tests run from a workspace directory. The browser smoke suite passes `--preload @kvitbit/effect-ui-jsx/preload` to its separate Bun renderer.
 
