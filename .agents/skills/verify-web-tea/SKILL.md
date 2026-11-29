@@ -83,6 +83,19 @@ that record in a verification commit after the product changes.
 
 ## Verification record
 
+At `afae634d24900f917cacbcad1b49a8ddd10d021d`, switching `Mark` and the Vite
+brand asset copy to the fixed-ink `kvitbit-mark-light.svg` and
+`kvitbit-mark-dark.svg` optical masters passed all 109 auth, smoke, and
+feedback Playwright tests across desktop and mobile Chromium (one worker on
+port 34203 with Playwright 1.65.1, Chromium 159.0.8154.6, Bun 1.4.4, and Node
+24.18.0). The new workspace header brand mark test verified rasterized `#FAFAFA`
+ink in system dark and explicit dark modes and `#111111` ink in explicit light
+mode at `830 × 718` desktop and `390 × 844` mobile. The web unit suite passed
+all 249 tests across 29 files, `bun run check:changed` and
+`bun run --filter @kvitbit/web lint` passed, and the static build emits
+`dist/index.html`, hashed assets, `dist/assets/brand/kvitbit-mark-{light,dark}.svg`,
+and `dist/fonts`.
+
 At `f92450d5bb5db5693fef9cb16505fa654160b0ab` (rebased cleanly from `c978828f`
 onto `9e4ecc6e`), moving the Save profile button into the Profile card header
 passed all 105 auth, smoke, and feedback Playwright tests across desktop and
