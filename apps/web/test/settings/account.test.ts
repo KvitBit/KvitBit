@@ -1,14 +1,14 @@
 import { describe, expect, spyOn, it as test } from "bun:test";
-import type { View } from "@effect/ui";
 import { Html, HtmlServer } from "@effect/ui/html";
+import { createSend, renderActions, type Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Theme } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-
 import { type PageCommand, RunApi } from "../../src/app/commands";
 import * as Account from "../../src/page/settings/account.etsx";
+import type { Markup } from "../../src/ui/html";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, renderPath, signedIn } from "../support";
 
 const disabledRemoveButtonPattern = /<button[^>]*disabled[^>]*>Remove<\/button>/;
@@ -19,9 +19,7 @@ const operationName = (command: PageCommand<Account.Message>) =>
     ? command.args.name
     : command.name;
 
-const renderText = async (
-  view: (h: Html.H<Account.Message>) => View.Content<Account.Message>,
-): Promise<string> => {
+const renderText = async (view: (send: Send<Account.Message>) => Markup): Promise<string> => {
   const fixture = Html.component({
     name: "AccountViewFixture",
     model: Schema.Null,
@@ -29,7 +27,7 @@ const renderText = async (
   }).make({
     init: () => null,
     update: () => null,
-    view,
+    view: (h) => renderActions(h, view(createSend(Symbol("test")))),
   });
   return (await Effect.runPromise(HtmlServer.renderToHtml(fixture, {}))).html;
 };
@@ -88,7 +86,7 @@ describe("Account & Security page (Screen 22)", () => {
           const route: Account.Route = { _tag: "Account", tab };
           const ctx = ctxFor({ route, locale });
           const { model } = Account.init(route, ctx);
-          const html = await renderText((h) => Account.view(model, ctx, h));
+          const html = await renderText((send) => Account.view(model, ctx, send));
           return { html, title: Account.title(model, ctx) };
         }),
       ),
@@ -193,7 +191,7 @@ describe("Account & Security page (Screen 22)", () => {
       }),
       ctx,
     ).model;
-    expect(await renderText((h) => Account.view(model, ctx, h))).toContain("MacBook");
+    expect(await renderText((send) => Account.view(model, ctx, send))).toContain("MacBook");
 
     // Rename passkey
     model = Account.update(
@@ -211,7 +209,7 @@ describe("Account & Security page (Screen 22)", () => {
       Account.Message.RenamedPasskey({ id: "pk-1", name: "Work MacBook" }),
       ctx,
     ).model;
-    expect(await renderText((h) => Account.view(model, ctx, h))).toContain("Work MacBook");
+    expect(await renderText((send) => Account.view(model, ctx, send))).toContain("Work MacBook");
 
     // Password too short
     model = Account.update(
@@ -281,7 +279,7 @@ describe("Account & Security page (Screen 22)", () => {
       model = Account.update(model, passwordless, ctx).model;
       expect(model.security.hasPassword).toMatchObject({ _tag: "Loaded", data: false });
       expect(Account.update(model, ask, ctx).model.security.removingId).toBeNull();
-      const rendered = await renderText((h) => Account.view(model, ctx, h));
+      const rendered = await renderText((send) => Account.view(model, ctx, send));
       expect(rendered).toMatch(disabledRemoveButtonPattern);
 
       accounts = [{ providerId: "credential" }];
@@ -511,7 +509,7 @@ describe("Account & Security page (Screen 22)", () => {
     // Default signedIn session owns a 1-member workspace (jana-osvc) -> shows blocker
     const blockedCtx = ctxFor({ route, locale: "en" });
     const { model: blockedModel } = Account.init(route, blockedCtx);
-    const blockedHtml = await renderText((h) => Account.view(blockedModel, blockedCtx, h));
+    const blockedHtml = await renderText((send) => Account.view(blockedModel, blockedCtx, send));
     expect(blockedHtml).toContain("Jana Nováková (OSVČ)");
 
     // Session with no sole-owned open workspaces

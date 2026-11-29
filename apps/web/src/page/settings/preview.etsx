@@ -1,5 +1,4 @@
 // @effect-diagnostics missingPipeableSignature:off
-import type { Html } from "@effect/ui/html";
 /**
  * Shared visual components private to Settings:
  * - Distinct Classic Czech vs Modern Minimal miniature invoice preview cards (Screen 18)
@@ -7,6 +6,7 @@ import type { Html } from "@effect/ui/html";
  */
 import type { Scope, ScopeArea } from "@kvitbit/api-contract";
 import type { PdfTemplate } from "@kvitbit/domain";
+import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
@@ -29,14 +29,13 @@ export interface BrandingPreviewProps {
   readonly previewLocale: Locale;
 }
 
-const classicBrandingPreview = <M,>(
-  _h: Html.H<M>,
+const classicBrandingPreview = (
   p: BrandingPreviewProps,
   company: string,
   ico: string,
   dic: string,
   reg: string,
-): Markup<M> => {
+): Markup => {
   const loc = p.previewLocale;
   return (
     <div
@@ -169,7 +168,7 @@ const classicBrandingPreview = <M,>(
  * Renders a distinct miniature invoice preview for either `classic` (Classic Czech ledger grid)
  * or `modern_minimal` (Modern Minimal airy layout with accent stripe).
  */
-export const BrandingMiniPreview = <M,>(h: Html.H<M>, p: BrandingPreviewProps): Markup<M> => {
+export const BrandingMiniPreview = (p: BrandingPreviewProps): Markup => {
   const loc = p.previewLocale;
   const company = Str.trim(p.companyName) || "Novák Design s.r.o.";
   const ico = Str.trim(p.ico) || "27082440";
@@ -177,7 +176,7 @@ export const BrandingMiniPreview = <M,>(h: Html.H<M>, p: BrandingPreviewProps): 
   const reg = Str.trim(p.registerEntry) || "C 123456, Městský soud v Praze";
   const isClassic = p.template === "classic";
 
-  if (isClassic) return classicBrandingPreview(h, p, company, ico, dic, reg);
+  if (isClassic) return classicBrandingPreview(p, company, ico, dic, reg);
 
   return (
     <div
@@ -248,16 +247,16 @@ export const BrandingMiniPreview = <M,>(h: Html.H<M>, p: BrandingPreviewProps): 
   );
 };
 
-export interface ScopeMatrixProps<M> {
+export interface ScopeMatrixProps {
   readonly state: ViewModels.ScopePickerState;
   readonly t: I18n.Translator;
-  readonly onPreset: (preset: "read" | "read_write") => M;
-  readonly onCustom: M;
-  readonly onToggle: (scope: Scope) => M;
+  readonly onPreset: (preset: "read" | "read_write") => Action;
+  readonly onCustom: Action;
+  readonly onToggle: (scope: Scope) => Action;
 }
 
 /** Interactive 10-area Read/Write scope picker (API key creation). */
-export const ScopeMatrixEditor = <M,>(_h: Html.H<M>, o: ScopeMatrixProps<M>): Markup<M> => {
+export const ScopeMatrixEditor = (o: ScopeMatrixProps): Markup => {
   const rows = ViewModels.ScopePicker.rows(o.state);
   const canRead = ViewModels.presetAvailable(o.state, "read");
   const canWrite = ViewModels.presetAvailable(o.state, "read_write");
@@ -272,7 +271,13 @@ export const ScopeMatrixEditor = <M,>(_h: Html.H<M>, o: ScopeMatrixProps<M>): Ma
           ...(canWrite ? [{ id: "read_write", label: o.t.t("scopePicker.presetReadWrite") }] : []),
           { id: "custom", label: o.t.t("scopePicker.custom") },
         ]}
-        onSelect={(id) => (id === "read" || id === "read_write" ? o.onPreset(id) : o.onCustom)}
+        onSelect={(id) =>
+          id === "read" || id === "read_write"
+            ? o.onPreset(id)
+            : id === "custom"
+              ? o.onCustom
+              : undefined
+        }
       />
       <p class={cn(ui.small, ui.muted)}>{o.t.t("scopePicker.writeImpliesRead")}</p>
       <div class="overflow-x-auto rounded-panel border border-outline-variant bg-surface-container-lowest">
@@ -334,19 +339,16 @@ export const ScopeMatrixEditor = <M,>(_h: Html.H<M>, o: ScopeMatrixProps<M>): Ma
 };
 
 /** Compact read-only scope badges for an existing API Key or Connected MCP App. */
-export const ScopeSummaryBadges = <M,>(
-  _h: Html.H<M>,
-  {
-    t,
-    areas,
-  }: {
-    readonly t: I18n.Translator;
-    readonly areas: ReadonlyArray<{
-      readonly area: ScopeArea;
-      readonly level: ViewModels.AreaLevel;
-    }>;
-  },
-): Markup<M> => {
+export const ScopeSummaryBadges = ({
+  t,
+  areas,
+}: {
+  readonly t: I18n.Translator;
+  readonly areas: ReadonlyArray<{
+    readonly area: ScopeArea;
+    readonly level: ViewModels.AreaLevel;
+  }>;
+}): Markup => {
   const active = Arr.filter(areas, (a) => a.level !== "none");
   if (active.length === 0)
     return <Badge label={t.translate(I18n.enumText({ name: "scopeLevel", value: "none" }))} />;
