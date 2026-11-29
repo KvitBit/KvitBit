@@ -1,4 +1,9 @@
-import { FeedbackSubmission, STRICT_REQUEST, sanitizeFeedbackPageUrl } from "@kvitbit/api-contract";
+import {
+  decodeFeedbackScreenshotBytes,
+  FeedbackSubmission,
+  STRICT_REQUEST,
+  sanitizeFeedbackPageUrl,
+} from "@kvitbit/api-contract";
 import * as ByteSize from "effect/ByteSize";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -19,13 +24,74 @@ import { HttpConfig } from "../config";
 import { RATE_LIMITS, RateLimiter } from "../edge/RateLimiter";
 import { isRequestBodyTooLarge } from "../edge/request";
 import { canSubmitFeedback, feedbackSessionCookie } from "./access";
-import { createFeedbackIssue } from "./issue";
+import { createFeedbackIssue, type FeedbackScreenshotUpload } from "./issue";
 
-const BODY_MAX_BYTES = 256 * 1024;
+const BODY_MAX_BYTES = 3 * 1024 * 1024;
 const forbidden = HttpServerResponse.empty({ status: 403 });
 const malformed = HttpServerResponse.empty({ status: 400 });
 const oversized = HttpServerResponse.empty({ status: 413 });
 const decode = Schema.decodeUnknownEffect(FeedbackSubmission, STRICT_REQUEST);
+
+const parseScreenshotUpload = (
+  submission: FeedbackSubmission,
+):
+  | { readonly ok: true; readonly upload: FeedbackScreenshotUpload | undefined }
+  | { readonly ok: false } => {
+  if (submission.screenshot === undefined) return { ok: true, upload: undefined };
+  const bytes = decodeFeedbackScreenshotBytes(submission.screenshot);
+  if (bytes === undefined) return { ok: false };
+  return {
+    ok: true,
+    upload: {
+      mimeType: submission.screenshot.mimeType,
+      bytes,
+      width: submission.screenshot.width,
+      height: submission.screenshot.height,
+      rect: submission.screenshot.rect,
+    },
+  };
+};
+
+const parseFeedbackRequest = Effect.fnUntraced(function* (
+  request: HttpServerRequest.HttpServerRequest,
+  origin: string,
+) {
+  const mediaType = Str.split(request.headers["content-type"] ?? "", ";")[0];
+  if (Str.toLowerCase(Str.trim(mediaType)) !== "application/json") {
+    return { _tag: "Error" as const, response: malformed };
+  }
+  if (Number(request.headers["content-length"]) > BODY_MAX_BYTES) {
+    return { _tag: "Error" as const, response: oversized };
+  }
+  const json = yield* request.json.pipe(
+    Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(BODY_MAX_BYTES)),
+    Effect.result,
+  );
+  if (json._tag === "Failure") {
+    return {
+      _tag: "Error" as const,
+      response: isRequestBodyTooLarge(json.failure) ? oversized : malformed,
+    };
+  }
+  const submission = yield* decode(json.success).pipe(Effect.result);
+  if (submission._tag === "Failure") {
+    return { _tag: "Error" as const, response: malformed };
+  }
+  const page = sanitizeFeedbackPageUrl(submission.success.page.url);
+  if (page === undefined || new URL(page.url).origin !== origin) {
+    return { _tag: "Error" as const, response: malformed };
+  }
+  const parsedScreenshot = parseScreenshotUpload(submission.success);
+  if (!parsedScreenshot.ok) {
+    return { _tag: "Error" as const, response: malformed };
+  }
+  return {
+    _tag: "Ok" as const,
+    submission: submission.success,
+    page,
+    screenshotUpload: parsedScreenshot.upload,
+  };
+});
 
 export const FeedbackRoutesLive = HttpRouter.use(
   Effect.fnUntraced(function* (router) {
@@ -70,23 +136,8 @@ export const FeedbackRoutesLive = HttpRouter.use(
         )
           return forbidden;
 
-        const mediaType = Str.split(request.headers["content-type"] ?? "", ";")[0];
-        const contentType = Str.toLowerCase(Str.trim(mediaType));
-        if (contentType !== "application/json") return malformed;
-        if (Number(request.headers["content-length"]) > BODY_MAX_BYTES) return oversized;
-
-        const json = yield* request.json.pipe(
-          Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(BODY_MAX_BYTES)),
-          Effect.result,
-        );
-        if (json._tag === "Failure") {
-          return isRequestBodyTooLarge(json.failure) ? oversized : malformed;
-        }
-
-        const submission = yield* decode(json.success).pipe(Effect.result);
-        if (submission._tag === "Failure") return malformed;
-        const page = sanitizeFeedbackPageUrl(submission.success.page.url);
-        if (page === undefined || new URL(page.url).origin !== origin) return malformed;
+        const parsed = yield* parseFeedbackRequest(request, origin);
+        if (parsed._tag === "Error") return parsed.response;
 
         const decision = yield* limiter
           .consume(`feedback:${session.user.id}`, RATE_LIMITS.feedback)
@@ -101,14 +152,16 @@ export const FeedbackRoutesLive = HttpRouter.use(
         const issue = yield* createFeedbackIssue(
           client,
           config.feedback,
-          submission.success,
-          page,
+          parsed.submission,
+          parsed.page,
+          parsed.screenshotUpload,
         ).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
         if (issue === undefined) return HttpServerResponse.empty({ status: 502 });
         yield* analytics.capture({
           event: "feedback_submitted",
           userId: session.user.id,
-          hasPin: submission.success.pins.length > 0,
+          hasPin: parsed.submission.pins.length > 0,
+          hasScreenshot: parsed.screenshotUpload !== undefined,
         });
         return HttpServerResponse.jsonUnsafe(issue, {
           status: 201,

@@ -1,4 +1,8 @@
-import { FEEDBACK_LIMITS, FeedbackSubmission } from "@kvitbit/api-contract";
+import {
+  decodeFeedbackScreenshotBytes,
+  FEEDBACK_LIMITS,
+  FeedbackSubmission,
+} from "@kvitbit/api-contract";
 import { expect, type Page, test } from "@playwright/test";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -194,11 +198,129 @@ if (!("Bun" in globalThis)) {
       await expect(
         picker.getByRole("button", { name: "Vizuální zpětná vazba", exact: true }),
       ).toHaveAttribute("aria-keyshortcuts", "k");
+      await expect(
+        picker.getByRole("button", { name: "Vybrat oblast", exact: true }),
+      ).toHaveAttribute("aria-pressed", "false");
       await page.keyboard.press("k");
       await expect(
         picker.getByRole("button", { name: "Ukončit výběr", exact: true }),
       ).toHaveAttribute("aria-pressed", "true");
+      await picker.getByRole("button", { name: "Vybrat oblast", exact: true }).click();
+      await expect(
+        picker.getByRole("button", { name: "Zrušit oblast", exact: true }),
+      ).toHaveAttribute("aria-pressed", "true");
     });
+  });
+
+  test("lets an owner select a screen area and send a screenshot with or without pins", async ({
+    page,
+  }) => {
+    await session(page, true);
+    await page.goto(dashboard);
+    const picker = page.locator(overlay);
+    const selectArea = picker.getByRole("button", { name: "Select area", exact: true });
+    await expect(selectArea).toBeVisible();
+
+    await selectArea.click();
+    await expect(picker.getByRole("button", { name: "Cancel area", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await page.keyboard.press("Escape");
+    await expect(selectArea).toHaveAttribute("aria-pressed", "false");
+    await expect(selectArea).toBeFocused();
+
+    await selectArea.click();
+    const heading = page.locator("#main h1");
+    const box = await heading.boundingBox();
+    if (box === null) throw new Error("Missing dashboard heading bounds");
+    const startX = Math.max(8, Math.round(box.x) - 12);
+    const startY = Math.max(8, Math.round(box.y) - 12);
+    const endX = Math.round(box.x + Math.max(box.width, 140)) + 16;
+    const endY = Math.round(box.y + Math.max(box.height, 48)) + 32;
+
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(endX, endY, { steps: 6 });
+    await expect(picker.locator("#area-selection")).toBeVisible();
+    await page.mouse.up();
+
+    const preview = picker.getByRole("img", { name: "Selected screen area preview" });
+    await expect(preview).toBeVisible();
+    await expect
+      .poll(() =>
+        preview.evaluate(
+          (node) => node instanceof HTMLImageElement && node.complete && node.naturalWidth > 0,
+        ),
+      )
+      .toBe(true);
+    await expect(picker.getByText("Area screenshot")).toBeVisible();
+
+    const { submission } = await captureSubmission(page, "Tighten spacing in this header area.");
+    expect(submission.pins).toEqual([]);
+    expect(submission.screenshot).toBeDefined();
+    if (submission.screenshot === undefined) throw new Error("Missing screenshot in submission");
+    expect(submission.screenshot.rect).toEqual({
+      x: startX,
+      y: startY,
+      width: endX - startX,
+      height: endY - startY,
+    });
+    expect(submission.screenshot.width).toBeGreaterThanOrEqual(endX - startX);
+    expect(submission.screenshot.height).toBeGreaterThanOrEqual(endY - startY);
+    const decodedBytes = decodeFeedbackScreenshotBytes(submission.screenshot);
+    expect(decodedBytes).toBeDefined();
+    expect(decodedBytes?.byteLength ?? 0).toBeGreaterThan(200);
+
+    // Verify the rendered image contains non-uniform pixels from the real page.
+    const distinctColors = await page.evaluate(
+      async ({ mimeType, dataBase64 }) => {
+        const img = new Image();
+        img.src = `data:${mimeType};base64,${dataBase64}`;
+        await img.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        const ctx = canvas.getContext("2d");
+        if (ctx === null) return 0;
+        ctx.drawImage(img, 0, 0);
+        const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        const colors = new Set<number>();
+        for (let i = 0; i < data.length; i += 16) {
+          colors.add(((data[i] ?? 0) << 16) | ((data[i + 1] ?? 0) << 8) | (data[i + 2] ?? 0));
+          if (colors.size > 4) break;
+        }
+        return colors.size;
+      },
+      { mimeType: submission.screenshot.mimeType, dataBase64: submission.screenshot.dataBase64 },
+    );
+    expect(distinctColors).toBeGreaterThan(1);
+
+    // Pin an element, attach a screenshot from the composer, then remove and re-attach via drag in picking mode.
+    await picker.getByRole("button", { name: "Visual feedback", exact: true }).click();
+    await heading.click();
+    await expect(picker.getByText("Pin 1 of 1")).toBeVisible();
+    await picker.getByRole("button", { name: "Attach area", exact: true }).click();
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(endX, endY, { steps: 4 });
+    await page.mouse.up();
+    await expect(preview).toBeVisible();
+    await expect(picker.getByText("Pin 1 of 1")).toBeVisible();
+
+    await picker.getByRole("button", { name: "Remove screenshot", exact: true }).click();
+    await expect(preview).toBeHidden();
+    await expect(picker.getByRole("button", { name: "Attach area", exact: true })).toBeVisible();
+
+    await picker.getByRole("button", { name: "Add a pin", exact: true }).click();
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(endX, endY, { steps: 6 });
+    await page.mouse.up();
+    await expect(preview).toBeVisible();
+    const combined = await captureSubmission(page, "Pin plus dragged screenshot.");
+    expect(combined.submission.pins).toHaveLength(1);
+    expect(combined.submission.screenshot).toBeDefined();
   });
 
   test("lets an owner pick multiple elements and send feedback to GitHub", async ({
