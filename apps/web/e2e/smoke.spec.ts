@@ -24,6 +24,11 @@ const encodeJsonValue = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown
 const encodeJson = Fn.flow(encodeJsonValue, Result.getOrThrow);
 
 const saveProfileLabelPattern = /^(Save profile|Uložit profil)$/;
+const scheduleTaxRegimePattern = /^(Schedule regime change|Naplánovat změnu režimu)$/;
+const addBankAccountPattern = /^(Add bank account|Přidat bankovní účet)$/;
+const inviteMemberPattern = /^(Invite member|Pozvat člena)$/;
+const changePasswordPattern = /^(Change password|Změnit heslo)$/;
+const addReminderOffsetPattern = /^(Add day|Přidat den)$/;
 const createApiKeyPattern = /^(Create API key|Vytvořit API klíč)$/;
 const exportExportovatPattern = /^(Export|Exportovat)$/;
 const posthogPhPattern = /posthog|^ph_/i;
@@ -246,7 +251,7 @@ if (!("Bun" in globalThis)) {
           "stretched",
         );
         await expectFilledSegments(
-          page.locator('[data-slot="spread"] > ui-segmented-control'),
+          page.locator('[data-slot="card-actions"] > ui-segmented-control'),
           "inline",
         );
 
@@ -303,6 +308,115 @@ if (!("Bun" in globalThis)) {
           boxes.card.x + boxes.card.width,
         );
         expect(boxes.formGrid.y - (boxes.button.y + boxes.button.height)).toBeGreaterThanOrEqual(8);
+      });
+    });
+
+    test.describe(`card form actions layout in ${locale}`, () => {
+      test.use({ locale });
+
+      const measureCardFooterAction = async (
+        page: Page,
+        path: string,
+        buttonName: RegExp,
+      ): Promise<{
+        readonly footerGap: number;
+        readonly buttonGap: number;
+        readonly rightEdgeDelta: number;
+        readonly overflowsCard: boolean;
+      }> => {
+        await page.goto(path);
+        await expect(page.locator(".kb-root")).toHaveAttribute("lang", locale);
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+
+        const button = page.getByRole("button", { name: buttonName });
+        await expect(button).toBeVisible();
+        const footer = page.locator('[data-slot="card-actions"]').filter({ has: button });
+        const card = page.locator('main [data-slot="card"]').filter({ has: footer });
+        const formGrid = card.locator('[data-slot="form-grid"]');
+
+        const cardBox = await card.boundingBox();
+        const gridBox = await formGrid.boundingBox();
+        const footerBox = await footer.boundingBox();
+        const buttonBox = await button.boundingBox();
+        if (cardBox === null || gridBox === null || footerBox === null || buttonBox === null) {
+          throw new Error(`Missing bounding boxes for card footer action on ${path}`);
+        }
+        return {
+          footerGap: footerBox.y - (gridBox.y + gridBox.height),
+          buttonGap: buttonBox.y - (gridBox.y + gridBox.height),
+          rightEdgeDelta: Math.abs(buttonBox.x + buttonBox.width - (footerBox.x + footerBox.width)),
+          overflowsCard: buttonBox.x + buttonBox.width > cardBox.x + cardBox.width,
+        };
+      };
+
+      test("separates and right-aligns submit actions in form card footers", async ({ page }) => {
+        const tax = await measureCardFooterAction(
+          page,
+          `/w/${DEMO_WS}/settings/tax-regime`,
+          scheduleTaxRegimePattern,
+        );
+        const bank = await measureCardFooterAction(
+          page,
+          `/w/${DEMO_WS}/settings/bank-accounts`,
+          addBankAccountPattern,
+        );
+        const team = await measureCardFooterAction(
+          page,
+          `/w/${DEMO_WS}/settings/team`,
+          inviteMemberPattern,
+        );
+        const security = await measureCardFooterAction(
+          page,
+          "/account/security",
+          changePasswordPattern,
+        );
+        for (const m of [tax, bank, team, security]) {
+          expect(m.footerGap).toBeGreaterThanOrEqual(12);
+          expect(m.buttonGap).toBeGreaterThanOrEqual(20);
+          expect(m.rightEdgeDelta).toBeLessThanOrEqual(2);
+          expect(m.overflowsCard).toBe(false);
+        }
+      });
+
+      test("stacks reminder checkboxes vertically and aligns inline Add day button", async ({
+        page,
+      }) => {
+        await page.goto(`/w/${DEMO_WS}/settings/reminders`);
+        await expect(page.locator(".kb-root")).toHaveAttribute("lang", locale);
+        await page.evaluate(() => document.fonts.ready.then(() => undefined));
+
+        const cardBox = await page.locator('main [data-slot="card"]').first().boundingBox();
+        const firstLabelBox = await page
+          .locator("label", { has: page.locator("#kb-reminders-enabled") })
+          .boundingBox();
+        const firstBox = await page.locator("#kb-reminders-enabled").boundingBox();
+        const secondBox = await page.locator("#kb-reminders-proformas").boundingBox();
+        const inputBox = await page.locator("#kb-reminders-new-offset").boundingBox();
+        const addBox = await page
+          .getByRole("button", { name: addReminderOffsetPattern })
+          .boundingBox();
+        expect(cardBox).not.toBeNull();
+        expect(firstLabelBox).not.toBeNull();
+        expect(firstBox).not.toBeNull();
+        expect(secondBox).not.toBeNull();
+        expect(inputBox).not.toBeNull();
+        expect(addBox).not.toBeNull();
+        if (
+          cardBox === null ||
+          firstLabelBox === null ||
+          firstBox === null ||
+          secondBox === null ||
+          inputBox === null ||
+          addBox === null
+        ) {
+          return;
+        }
+        expect(firstLabelBox.width).toBeLessThan(cardBox.width - 32);
+        expect(secondBox.y - (firstBox.y + firstBox.height)).toBeGreaterThanOrEqual(6);
+        expect(addBox.x).toBeGreaterThanOrEqual(inputBox.x + inputBox.width);
+        expect(
+          Math.abs(inputBox.y + inputBox.height / 2 - (addBox.y + addBox.height / 2)),
+        ).toBeLessThanOrEqual(2);
       });
     });
   }

@@ -37,6 +37,7 @@ import {
   Banner,
   Button,
   Card,
+  CardActions,
   CardTitle,
   Checkbox,
   Dialog,
@@ -766,44 +767,43 @@ const viewPriceListEditor = (
             onChange={(value) => send(Message.ChangedField({ field: "vat", value }))}
           />
         </div>
-        <div data-slot={"spread"} class={ui.spread}>
-          {model.editor.id !== null ? (
-            <Button
-              label={tr.t("common.action.archive")}
-              variant={"danger"}
-              small={true}
-              onClick={send(
-                Message.RequestedArchive({
-                  item: {
-                    id: model.editor.id,
-                    name: model.editor.name,
-                    description: model.editor.description || null,
-                    unit: model.editor.unit || null,
-                    unitPrice: model.editor.unitPrice,
-                    currency: model.editor.currency,
-                    vat: model.editor.vat || null,
-                    archived: false,
-                    revision: model.editor.revision ?? 1,
-                  },
-                }),
-              )}
-            />
-          ) : (
-            <span />
-          )}
-          <div class={ui.row}>
-            <Button
-              label={tr.t("common.action.cancel")}
-              onClick={send(Message.ClickedCloseEditor())}
-            />
-            <Button
-              label={tr.t("common.action.save")}
-              variant={"primary"}
-              type={"submit"}
-              busy={model.editor.saving}
-            />
-          </div>
-        </div>
+        <CardActions
+          start={
+            model.editor.id !== null ? (
+              <Button
+                label={tr.t("common.action.archive")}
+                variant={"danger"}
+                small={true}
+                onClick={send(
+                  Message.RequestedArchive({
+                    item: {
+                      id: model.editor.id,
+                      name: model.editor.name,
+                      description: model.editor.description || null,
+                      unit: model.editor.unit || null,
+                      unitPrice: model.editor.unitPrice,
+                      currency: model.editor.currency,
+                      vat: model.editor.vat || null,
+                      archived: false,
+                      revision: model.editor.revision ?? 1,
+                    },
+                  }),
+                )}
+              />
+            ) : undefined
+          }
+        >
+          <Button
+            label={tr.t("common.action.cancel")}
+            onClick={send(Message.ClickedCloseEditor())}
+          />
+          <Button
+            label={tr.t("common.action.save")}
+            variant={"primary"}
+            type={"submit"}
+            busy={model.editor.saving}
+          />
+        </CardActions>
       </form>
     </Card>
   );

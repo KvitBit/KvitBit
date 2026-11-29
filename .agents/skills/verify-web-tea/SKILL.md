@@ -83,6 +83,18 @@ that record in a verification commit after the product changes.
 
 ## Verification record
 
+At `d9347ef0d0a233dcc939f479e6607fe139e6f11d` (rebased cleanly from `d77ace9b`
+onto `54b777bb`), standardizing `Card` vertical flex spacing, adding `CardActions`
+footers across form cards, and moving remaining inline field buttons into
+`TextField.action` passed all 115 auth, smoke, and feedback Playwright tests
+across desktop and mobile Chromium (one worker on port 34207 with Playwright
+1.65.1, Chromium 159.0.8154.6, Bun 1.4.4, and Node 24.18.0; re-verified all 18
+card form actions, profile header, appearance Apply, and inline segmented
+control cases on port 34209 after rebase). `bun run check:changed`, `bun test
+apps/web`, and `bun run verify:formal --check-digests` passed, and the static
+build emits `dist/index.html`, hashed assets, `dist/assets/brand`, and
+`dist/fonts`.
+
 At `cbaf8c4b` (rebased cleanly from `84e21674f27756eb59ec4616764de0df389cea32`
 onto `622acf93`), the `/android` release state fix and `com.kvitbit.app`
 updates passed all 113 Playwright cases across desktop and mobile Chromium
