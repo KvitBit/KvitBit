@@ -226,8 +226,7 @@ const scopedBrandCss = (doc: SharedDocumentView): string => {
 
 const digitsOf = (value: string): string => Str.slice(0, 10)(Str.replace(/\D/g, "")(value));
 
-// @effect-diagnostics-next-line missingPipeableSignature:off
-export const view = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
+const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
 
   const shareWrapClass = "mx-auto flex w-full max-w-[960px] flex-col gap-4 px-5 pt-6 pb-16";
@@ -292,6 +291,11 @@ export const view = (model: Model, ctx: PageContext, send: Send<Message>): Marku
     </div>
   );
 };
+
+export const view: {
+  (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
+  (model: Model, ctx: PageContext, send: Send<Message>): Markup;
+} = Fn.dual(3, viewImpl);
 
 const shareDocumentHeader = (
   model: Model,

@@ -1,4 +1,3 @@
-// @effect-diagnostics missingPipeableSignature:off
 import type { Action, Children } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";

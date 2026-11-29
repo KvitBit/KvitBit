@@ -1,4 +1,3 @@
-// @effect-diagnostics missingPipeableSignature:off
 import { type Action, type Children, tag } from "@kvitbit/effect-ui-jsx/runtime";
 
 export const DemoHeading = (_props: Readonly<Record<string, never>>) =>

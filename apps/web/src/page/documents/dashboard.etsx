@@ -1,5 +1,3 @@
-// @effect-diagnostics missingPipeableSignature:off
-
 import { UiSchema } from "@effect/ui";
 /**
  * Screen 08 — Dashboard: KPIs, 12-month SVG cashflow chart, overdue/unpaid queue, recent activity,
@@ -331,7 +329,7 @@ const renderCashflowSvg = (
   );
 };
 
-export const view = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
+const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const { locale } = ctx;
   const ws = ctx.workspace;
   if (ws === null) {
@@ -402,6 +400,11 @@ export const view = (model: Model, ctx: PageContext, send: Send<Message>): Marku
     </Page>
   );
 };
+
+export const view: {
+  (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
+  (model: Model, ctx: PageContext, send: Send<Message>): Markup;
+} = Fn.dual(3, viewImpl);
 
 const renderKpis = (locale: PageContext["locale"], dashData: DashboardView | undefined) => {
   const dashKpisClass = "grid grid-cols-1 gap-3 min-[641px]:grid-cols-2 min-[1025px]:grid-cols-4";

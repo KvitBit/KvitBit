@@ -1,4 +1,3 @@
-// @effect-diagnostics missingPipeableSignature:off
 import { UiSchema } from "@effect/ui";
 /**
  * Screen 10 — Document Editor (Draft & Issued-edit): split-screen editor with VAT/FX preview
@@ -51,7 +50,7 @@ import {
 } from "../../app/page";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
-import { svgImage } from "../../ui/html";
+import { type Markup, svgImage } from "../../ui/html";
 import {
   Amount,
   Badge,
@@ -1870,7 +1869,7 @@ const manualFxRate = (model: Model): ViewModels.FxRate | null => {
     : null;
 };
 
-export const view = (model: Model, ctx: PageContext, send: Send<Message>) => {
+const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const { locale } = ctx;
   const ws = ctx.workspace;
   if (ws === null) {
@@ -1916,6 +1915,11 @@ export const view = (model: Model, ctx: PageContext, send: Send<Message>) => {
     </Page>
   );
 };
+
+export const view: {
+  (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
+  (model: Model, ctx: PageContext, send: Send<Message>): Markup;
+} = Fn.dual(3, viewImpl);
 
 const renderEditorActions = (
   send: Send<Message>,

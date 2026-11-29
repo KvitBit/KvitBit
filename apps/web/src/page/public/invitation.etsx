@@ -189,8 +189,7 @@ export const title: {
   (model: Model, ctx: PageContext): string;
 } = Fn.dual(2, titleImpl);
 
-// @effect-diagnostics-next-line missingPipeableSignature:off
-export const view = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
+const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
 
   const inviteShellClass = "grid flex-1 place-items-center px-4 pt-9 pb-16";
@@ -304,6 +303,11 @@ export const view = (model: Model, ctx: PageContext, send: Send<Message>): Marku
     </div>
   );
 };
+
+export const view: {
+  (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
+  (model: Model, ctx: PageContext, send: Send<Message>): Markup;
+} = Fn.dual(3, viewImpl);
 
 const invitationActions = (
   model: Model,

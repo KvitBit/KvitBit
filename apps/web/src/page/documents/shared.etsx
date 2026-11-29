@@ -1,4 +1,3 @@
-// @effect-diagnostics missingPipeableSignature:off
 import { Command } from "@effect/ui";
 /**
  * Private shared schemas, decoders, formatting and Command helpers for src/page/documents/*.
@@ -384,23 +383,27 @@ export const formatAddress = (addr: AddressData): string =>
 
 // --- Status & kind badges ------------------------------------------------------------------------
 
-export const kindBadge = (locale: AppLocale, kind: DocumentKind): Markup => {
+const kindBadgeImpl = (locale: AppLocale, kind: DocumentKind): Markup => {
   const t = translator(locale);
   const label = textOf(t, I18n.enumText({ name: "documentKind", value: kind }));
   const tone: BadgeTone = kind === "proforma" ? "proforma" : "outline";
   return <Badge label={label} tone={tone} />;
 };
 
-export const documentBadges = (
-  locale: AppLocale,
-  doc: {
-    readonly status: DocumentStatus;
-    readonly settlement: DocumentSettlement;
-    readonly overdue: boolean;
-    readonly locked: boolean;
-    readonly kind: DocumentKind;
-  },
-): ReadonlyArray<Markup> => {
+export const kindBadge: {
+  (kind: DocumentKind): (locale: AppLocale) => Markup;
+  (locale: AppLocale, kind: DocumentKind): Markup;
+} = Fn.dual(2, kindBadgeImpl);
+
+interface DocumentBadgeInput {
+  readonly status: DocumentStatus;
+  readonly settlement: DocumentSettlement;
+  readonly overdue: boolean;
+  readonly locked: boolean;
+  readonly kind: DocumentKind;
+}
+
+const documentBadgesImpl = (locale: AppLocale, doc: DocumentBadgeInput): ReadonlyArray<Markup> => {
   const t = translator(locale);
   return [
     documentStatusBadge(t, doc),
@@ -414,6 +417,11 @@ export const documentBadges = (
       : []),
   ];
 };
+
+export const documentBadges: {
+  (doc: DocumentBadgeInput): (locale: AppLocale) => ReadonlyArray<Markup>;
+  (locale: AppLocale, doc: DocumentBadgeInput): ReadonlyArray<Markup>;
+} = Fn.dual(2, documentBadgesImpl);
 
 const documentStatusBadge = (
   t: ReturnType<typeof translator>,
@@ -475,13 +483,18 @@ const documentSettlementBadge = (
   }
 };
 
-export const sourceBadge = (locale: AppLocale, source: ViewModels.SettingSource): Markup => {
+const sourceBadgeImpl = (locale: AppLocale, source: ViewModels.SettingSource): Markup => {
   const t = translator(locale);
   const label = textOf(t, I18n.enumText({ name: "settingSource", value: source }));
   const tone: BadgeTone =
     source === "document" ? "proforma" : source === "contact" ? "paid" : "outline";
   return <Badge label={label} tone={tone} />;
 };
+
+export const sourceBadge: {
+  (source: ViewModels.SettingSource): (locale: AppLocale) => Markup;
+  (locale: AppLocale, source: ViewModels.SettingSource): Markup;
+} = Fn.dual(2, sourceBadgeImpl);
 
 // --- Commands for browser-only side effects & idempotent writes ----------------------------------
 
