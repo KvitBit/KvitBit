@@ -330,8 +330,20 @@ export const _assertSiblingRequirements: [SiblingRequirements] extends [Analytic
 
 const emptyFragment = <></>;
 const textFragment = <>text</>;
+const emptyCard = <Card title="Empty" />;
 const textCard = <Card title="Text">text</Card>;
 
 export const serviceFreeChildren: readonly import("@effect/ui").View.Input<
   import("@kvitbit/effect-ui-jsx/runtime").Action
->[] = [emptyFragment, textFragment, textCard];
+>[] = [emptyFragment, textFragment, emptyCard, textCard];
+
+const Choice = (
+  props:
+    | { readonly kind: "text"; readonly children: string }
+    | { readonly kind: "empty"; readonly label: string },
+) => <span>{props.kind === "text" ? props.children : props.label}</span>;
+
+export const unionChoices = [
+  <Choice kind="text">Visible</Choice>,
+  <Choice kind="empty" label="Empty" />,
+];

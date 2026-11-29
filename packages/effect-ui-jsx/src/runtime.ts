@@ -280,6 +280,12 @@ type ContainerProps<T extends ContainerTarget> = "children" extends keyof Parame
   ? Omit<Parameters<T>[0], "children">
   : never;
 
+type PlainProps<P> = P extends unknown
+  ? "children" extends keyof P
+    ? P
+    : P & { readonly children?: never }
+  : never;
+
 export function comp<
   Tag extends string,
   P extends PropSchemas,
@@ -344,13 +350,21 @@ export function comp<T extends ContainerTarget, const C extends Children<unknown
   target: T & Container<ContainerProps<NoInfer<T>>>,
   props: ContainerProps<NoInfer<T>> & { readonly children: C },
 ): View.Content<Action, View.Requirements<C>>;
+export function comp<T extends ContainerTarget>(
+  target: T &
+    (<R>(
+      props: ContainerProps<NoInfer<T>> & { readonly children?: Children<R> },
+    ) => View.Content<Action, R>),
+  props: ContainerProps<NoInfer<T>> & { readonly children?: never },
+): View.Content<Action>;
+
 export function comp<P, R>(
   target: ((props: P) => R) & {
     readonly tag?: never;
     readonly [Component.TypeId]?: never;
     readonly [Component.HeadlessTypeId]?: never;
   },
-  props: NoInfer<P> & ("children" extends keyof P ? unknown : { readonly children?: never }),
+  props: NoInfer<PlainProps<P>>,
 ): R;
 export function comp<P>(target: (...args: never[]) => unknown, props: P): unknown {
   if (!Predicate.isObject(props)) return Reflect.apply(target, undefined, [props]);
