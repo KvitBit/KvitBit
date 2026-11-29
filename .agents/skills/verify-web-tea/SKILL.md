@@ -83,6 +83,17 @@ that record in a verification commit after the product changes.
 
 ## Verification record
 
+At `6c6f24e4e2322ebdf843345a48da139ff87757b2` (rebased from `f614d013` onto
+`8750cd8c`, keeping both new `account.test.ts` cases), the `/account/profile`
+App language dropdown change passed `bun run check:changed` (Biome format/lint,
+Crapload, `@kvitbit/web:typecheck`, and `apps/web/test/settings/account.test.ts`
+with 12 passing tests) and all 113 Playwright cases across desktop and mobile
+Chromium (`auth.spec.ts`, `smoke.spec.ts`, `feedback.spec.ts`). The run used one
+worker on port `34217` with Playwright 1.65.1, Chromium 159.0.8154.6, Bun 1.4.4,
+and Node 24.18.0. The production web build (`bun run --cwd apps/web build`)
+passed and included `dist/index.html`, hashed JS/CSS assets, `dist/assets/brand`,
+and `dist/fonts`.
+
 At `450661ede06a77b332c85b70df20e45bc2828fae`, moving `[data-slot="bottom-nav"]`
 into the workspace main column with `sticky bottom-0` after `<main class="grow">`
 and updating mobile page bottom padding from `pb-24` to `pb-8` passed all 113
