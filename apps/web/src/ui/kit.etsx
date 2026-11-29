@@ -5,6 +5,7 @@ import * as Option from "effect/Option";
 import { type Markup, withAttributes } from "./html";
 import { Icon } from "./icons.etsx";
 import {
+  SyncTabsScroll,
   UiAlertDialog,
   UiAlertDialogBackdrop,
   UiAlertDialogContent,
@@ -727,7 +728,7 @@ export const Tabs = (o: {
       <UiTabsTab key={it.id} value={it.id}>
         {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: The tab custom element supplies the role on the link. */}
         <a
-          class="-mb-px cursor-pointer whitespace-nowrap border-0 border-b-2 border-transparent bg-transparent px-3.5 py-2.5 font-medium text-on-surface-variant no-underline hover:text-on-surface aria-[selected=true]:text-on-surface data-[selected]:text-on-surface [&[aria-selected=true]:not([data-selected])]:border-b-primary"
+          class="cursor-pointer whitespace-nowrap border-0 border-b-2 border-transparent bg-transparent px-3.5 py-2.5 font-medium text-on-surface-variant no-underline hover:text-on-surface focus-visible:-outline-offset-2 aria-[selected=true]:text-on-surface data-[selected]:text-on-surface [&[aria-selected=true]:not([data-selected])]:border-b-primary"
           href={it.href}
           aria-selected={it.id === o.selected}
           aria-current={it.id === o.selected ? "page" : undefined}
@@ -737,14 +738,21 @@ export const Tabs = (o: {
       </UiTabsTab>
     ),
   );
+  const tabKey = Arr.join(
+    Arr.map(o.items, (it) => it.id),
+    "\0",
+  );
   return (
     <UiTabs class="block" value={o.selected}>
       <UiTabsList
         use={(builder) =>
           builder
-            .class("relative flex gap-0.5 overflow-x-auto border-b border-outline-variant")
+            .class(
+              "relative flex gap-0.5 overflow-x-auto overflow-y-hidden border-b border-outline-variant",
+            )
             .attr("data-slot", "tabs")
             .attr("aria-label", o.label)
+            .onMount(SyncTabsScroll({ tabKey, selected: o.selected }))
         }
       >
         {items}

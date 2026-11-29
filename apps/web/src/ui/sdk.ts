@@ -1,4 +1,4 @@
-import { Mount } from "@effect/ui";
+import { Component, Mount } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { reflectCustomAttributes } from "@kvitbit/effect-ui-jsx/runtime";
 import { matchesShortcut } from "@ui-sdk/core";
@@ -394,4 +394,91 @@ export const SyncToasts = Mount.makeStream(
         );
       }),
     ),
+);
+
+const tabScrollPositions = new Map<string, number>();
+
+export const computeTabScrollLeft = (input: {
+  readonly scrollLeft: number;
+  readonly listLeft: number;
+  readonly listRight: number;
+  readonly tabLeft: number;
+  readonly tabRight: number;
+}): number => {
+  if (input.listRight <= input.listLeft || input.tabRight <= input.tabLeft) {
+    return input.scrollLeft;
+  }
+  if (input.tabLeft < input.listLeft) {
+    return Math.max(0, input.scrollLeft - (input.listLeft - input.tabLeft));
+  }
+  if (input.tabRight > input.listRight) {
+    return input.scrollLeft + (input.tabRight - input.listRight);
+  }
+  return input.scrollLeft;
+};
+
+const ensureActiveTabVisible = (node: HTMLElement, tabKey: string) => {
+  const activeTab = node.querySelector('[aria-selected="true"]');
+  if (activeTab !== null) {
+    const listRect = node.getBoundingClientRect();
+    const tabRect = activeTab.getBoundingClientRect();
+    const nextScrollLeft = computeTabScrollLeft({
+      scrollLeft: node.scrollLeft,
+      listLeft: listRect.left,
+      listRight: listRect.right,
+      tabLeft: tabRect.left,
+      tabRight: tabRect.right,
+    });
+    if (nextScrollLeft !== node.scrollLeft) {
+      node.scrollLeft = nextScrollLeft;
+    }
+  }
+  tabScrollPositions.set(tabKey, node.scrollLeft);
+};
+
+const TabScrollArgs = {
+  tabKey: Schema.String,
+  selected: Schema.String,
+} as const;
+
+interface TabScrollInput {
+  readonly tabKey: string;
+  readonly selected: string;
+}
+
+const observeTabsScroll = Effect.fn("SyncTabsScroll.observe")(function* (
+  node: HTMLElement,
+  initial: TabScrollInput,
+  changes: Stream.Stream<TabScrollInput>,
+) {
+  let currentKey = initial.tabKey;
+  const saved = tabScrollPositions.get(currentKey);
+  if (saved !== undefined) {
+    node.scrollLeft = saved;
+  }
+  ensureActiveTabVisible(node, currentKey);
+
+  const onScroll = () => {
+    tabScrollPositions.set(currentKey, node.scrollLeft);
+  };
+  node.addEventListener("scroll", onScroll, { passive: true });
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      node.removeEventListener("scroll", onScroll);
+    }),
+  );
+
+  yield* Stream.runForEach(changes, (next) =>
+    Effect.sync(() => {
+      currentKey = next.tabKey;
+      ensureActiveTabVisible(node, currentKey);
+    }),
+  );
+  return Component.noop;
+});
+
+export const SyncTabsScroll = Mount.make(
+  "SyncTabsScroll",
+  { args: TabScrollArgs },
+  (node: HTMLElement, initial, changes) => Effect.scoped(observeTabsScroll(node, initial, changes)),
 );
