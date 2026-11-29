@@ -118,6 +118,7 @@ export interface KvitbitStackConfig {
   readonly trustedProxyHops: number;
   readonly shareKeyVersion: number;
   readonly androidAssetlinksSha256: string | undefined;
+  readonly webmcpOriginTrialTokens?: string | undefined;
   readonly feedbackGitHubRepo: string | undefined;
   readonly feedbackOwnerEmails: string | undefined;
   readonly secrets: ReadonlyArray<KvitbitSecretBinding>;
@@ -1261,6 +1262,7 @@ export const loadStackConfig: Effect.Effect<
     trustedProxyHops: network.trustedProxyHops,
     shareKeyVersion: integrations.shareKeyVersion,
     androidAssetlinksSha256: integrations.androidAssetlinksSha256,
+    webmcpOriginTrialTokens: integrations.webmcpOriginTrialTokens,
     feedbackGitHubRepo: integrations.feedbackGitHubRepo,
     feedbackOwnerEmails: integrations.feedbackOwnerEmails,
     secrets: defaultSecretBindings(stage, secrets),
@@ -1422,6 +1424,7 @@ const loadIntegrationConfig = Effect.fn("Alchemy.loadIntegrationConfig")(functio
     "KVITBIT_ANDROID_ASSETLINKS_SHA256",
   );
   const feedbackGitHubRepo = yield* optionalNonEmptyString("KVITBIT_FEEDBACK_GITHUB_REPO");
+  const webmcpOriginTrialTokens = yield* optionalNonEmptyString("WEBMCP_ORIGIN_TRIAL_TOKENS");
   const feedbackOwnerEmails = yield* optionalNonEmptyString("KVITBIT_FEEDBACK_OWNER_EMAILS");
   const shareKeyVersion = yield* optionalInt(
     "KVITBIT_SHARE_KEY_VERSION",
@@ -1432,6 +1435,7 @@ const loadIntegrationConfig = Effect.fn("Alchemy.loadIntegrationConfig")(functio
     posthogKey,
     posthogHost,
     androidAssetlinksSha256,
+    webmcpOriginTrialTokens,
     feedbackGitHubRepo,
     feedbackOwnerEmails,
     shareKeyVersion,

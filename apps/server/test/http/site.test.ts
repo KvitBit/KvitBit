@@ -28,6 +28,15 @@ const withSite = async (
   await files(
     FileSystem.FileSystem.use((fs) => fs.writeFileString(`${directory}/index.html`, fixture)),
   );
+  await files(
+    FileSystem.FileSystem.use((fs) =>
+      Effect.forEach(
+        ["main.js", "main.css", "main.woff2"],
+        (name) => fs.writeFileString(`${directory}/${name}`, "asset"),
+        { concurrency: 1 },
+      ),
+    ),
+  );
   const app = HttpRouter.toWebHandler(
     Layer.merge(SiteDiscoveryRoutesLive, StaticRoutesLive).pipe(
       Layer.provide(
@@ -276,4 +285,28 @@ test("public aliases identify the canonical page and other SPA pages are noindex
     expect(fallback.status).toBe(200);
     expect(fallback.headers.get("x-robots-tag")).toBe("noindex");
     expect(await fallback.text()).toContain("App shell");
+  }));
+
+test("WebMCP origin trial headers accompany HTML for GET and HEAD", () =>
+  withSite("production", async (request) => {
+    for (const method of ["GET", "HEAD"]) {
+      for (const path of [...pages, "/w/example", "/app/", "/app/documents"]) {
+        const response = await request(path, { method });
+        expect(response.status).toBe(200);
+        expect(response.headers.get("content-type")).toContain("text/html");
+        expect(response.headers.get("origin-trial")).toBe("abc=, def==");
+      }
+      for (const path of [
+        "/api/missing",
+        "/mcp",
+        "/mcp/server-card",
+        "/docs/mcp.md",
+        "/main.js",
+        "/main.css",
+        "/main.woff2",
+        "/app/main.js",
+      ]) {
+        expect((await request(path, { method })).headers.has("origin-trial")).toBe(false);
+      }
+    }
   }));

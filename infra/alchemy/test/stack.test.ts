@@ -90,6 +90,8 @@ import { fixtureFileSystem, fixturePath, runCommand, systemPath } from "./proces
 const { join, resolve } = fixturePath;
 
 const kvitbitPosthogKeyPattern = /KVITBIT_POSTHOG_KEY: \$\{\{ vars\.KVITBIT_POSTHOG_KEY \}\}/;
+const webmcpOriginTrialTokensPattern =
+  /WEBMCP_ORIGIN_TRIAL_TOKENS: \$\{\{ vars\.WEBMCP_ORIGIN_TRIAL_TOKENS \}\}/;
 const kvitbitPosthogHostPattern = /KVITBIT_POSTHOG_HOST: \$\{\{ vars\.KVITBIT_POSTHOG_HOST \}\}/;
 const matchPattern = /^sha256:[a-f0-9]{64}$/;
 const catReconcileVarPattern =
@@ -810,6 +812,31 @@ describe("PostHog deployment configuration", () => {
     }
   });
 
+  test.each([undefined, "", "abc=, def=="])(
+    "loads optional WebMCP tokens (%s) for Cloud Run only",
+    async (tokens) => {
+      const provider = ConfigProvider.fromEnv({
+        env:
+          tokens === undefined
+            ? PROD_REQUIRED_ENV
+            : { ...PROD_REQUIRED_ENV, WEBMCP_ORIGIN_TRIAL_TOKENS: tokens },
+      });
+      const config = await Effect.runPromise(
+        loadStackConfig.pipe(Effect.provide(ConfigProvider.layer(provider))),
+      );
+      const server = serverPlainEnv({
+        config,
+        buckets: { blobsBucket: "blobs", mobileAssetsBucket: "mobile" },
+      });
+      const runner = runnerPlainEnv({ config, blobsBucket: "blobs" });
+      const name = "WEBMCP_ORIGIN_TRIAL_TOKENS";
+      expect(
+        Option.getOrUndefined(Arr.findFirst(server, (entry) => entry.name === name))?.value,
+      ).toBe(tokens || undefined);
+      expect(Arr.some(runner, (entry) => entry.name === name)).toBe(false);
+    },
+  );
+
   test("passes the repository variables to the Alchemy deploy step", async () => {
     const workflow = await Effect.runPromise(
       fixtureFileSystem.readFileString(
@@ -823,6 +850,7 @@ describe("PostHog deployment configuration", () => {
     );
     expect(deployStep).toMatch(kvitbitPosthogKeyPattern);
     expect(deployStep).toMatch(kvitbitPosthogHostPattern);
+    expect(deployStep).toMatch(webmcpOriginTrialTokensPattern);
   });
 });
 

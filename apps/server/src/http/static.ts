@@ -223,17 +223,17 @@ const webCacheControl = (relativePath: string): string => {
   return "public, max-age=300";
 };
 
+const originTrialHeaders = (trial: string, contentType: string | undefined) =>
+  trial !== "" && Str.startsWith("text/html")(contentType ?? "") ? { "origin-trial": trial } : {};
+
 const webResponseHeaders = (pathname: string, trial: string, contentType: string | undefined) => {
   const html = Str.startsWith("text/html")(contentType ?? "");
   const headers: Record<string, string> = html || isRestrictedPath(pathname) ? { ...noIndex } : {};
-  if (trial !== "" && html) {
-    headers["origin-trial"] = trial;
-  }
   if (PUBLIC_SHARE.test(pathname)) {
     headers["cache-control"] = "private, no-store";
     headers["referrer-policy"] = "no-referrer";
   }
-  return headers;
+  return { ...headers, ...originTrialHeaders(trial, contentType) };
 };
 
 /** Registers optional PWA (`/app/*`) and Web (`/*`) static mounts from `HttpConfig`. */
@@ -243,23 +243,28 @@ export const StaticRoutesLive = HttpRouter.use(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
 
+    const rawTokens = yield* Config.String("WEBMCP_ORIGIN_TRIAL_TOKENS").pipe(
+      Config.withDefault(""),
+    );
+    const trial = originTrialTokens(rawTokens);
+
     if (Option.isSome(pwaDir) && (yield* isPathType(fs, pwaDir.value, "Directory"))) {
       yield* router.add(
         "GET",
         "/app/*",
-        pwaHandler(fs, path, pwaDir.value).pipe(Effect.map(HttpServerResponse.setHeaders(noIndex))),
+        pwaHandler(fs, path, pwaDir.value).pipe(
+          Effect.map((response) =>
+            HttpServerResponse.setHeaders(response, {
+              ...noIndex,
+              ...originTrialHeaders(trial, response.headers["content-type"]),
+            }),
+          ),
+        ),
       );
     }
 
     if (Option.isSome(webDir) && (yield* isPathType(fs, webDir.value, "Directory"))) {
-      const rawTokens = yield* Config.String("WEBMCP_ORIGIN_TRIAL_TOKENS").pipe(
-        Config.withDefault(""),
-      );
-      yield* router.add(
-        "GET",
-        "/*",
-        webHandler(fs, path, webDir.value, appOrigin, originTrialTokens(rawTokens)),
-      );
+      yield* router.add("GET", "/*", webHandler(fs, path, webDir.value, appOrigin, trial));
     }
   }),
 ).pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]));

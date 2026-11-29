@@ -114,6 +114,9 @@ export const serverPlainEnv = ({
       value: config.androidAssetlinksSha256,
     });
   }
+  if (config.webmcpOriginTrialTokens !== undefined) {
+    vars.push({ name: "WEBMCP_ORIGIN_TRIAL_TOKENS", value: config.webmcpOriginTrialTokens });
+  }
   if (config.feedbackGitHubRepo !== undefined) {
     vars.push({ name: "KVITBIT_FEEDBACK_GITHUB_REPO", value: config.feedbackGitHubRepo });
   }
