@@ -1,5 +1,4 @@
 import { UiSchema, View } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
 /**
  * Reports Suite screen (Screen 17, route `Reports`).
  * Tabs: Revenue, Expenses, Cashflow, Receivables, VAT Summary (+ non-VAT payer turnover threshold
@@ -13,6 +12,7 @@ import {
   WorkspaceId,
   WorkspaceSlug,
 } from "@kvitbit/domain/contract";
+import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
@@ -389,7 +389,6 @@ export const title: {
 // --- Report charts ------------------------
 
 const reportBarChart = (
-  _h: Html.H<Message>,
   chartTitle: string,
   items: ReadonlyArray<{
     readonly label: string;
@@ -398,7 +397,7 @@ const reportBarChart = (
     readonly tone?: "primary" | "secondary" | "overdue";
   }>,
   legend?: ReadonlyArray<{ readonly label: string; readonly cls: string }>,
-): Markup<Message> => {
+): Markup => {
   const groups = Arr.map(items, (item) => ({
     label: item.label,
     bars: [
@@ -440,15 +439,14 @@ const reportBarChart = (
 // --- Per-report renderers ------------------------------------------------------------------------
 
 const viewAmountReportTable = (
-  _h: Html.H<Message>,
   tr: ReturnType<typeof translator>,
   ctx: PageContext,
   data: RevenueReportRecord | ExpensesReportRecord,
-): Markup<Message> =>
+): Markup =>
   data.rows.length === 0 ? (
     <EmptyState title={tr.t("reports.suite.empty")} />
   ) : (
-    <Table
+    <Table<(RevenueReportRecord | ExpensesReportRecord)["rows"][number]>
       caption={enumLabel(tr, "reportKind", data.report)}
       rows={data.rows}
       rowKey={(r) => r.key}
@@ -505,10 +503,9 @@ const viewAmountReportTable = (
   );
 
 const renderAmountReport = (
-  h: Html.H<Message>,
   ctx: PageContext,
   data: RevenueReportRecord | ExpensesReportRecord,
-): Markup<Message> => {
+): Markup => {
   const tr = translator(ctx.locale);
   const isExpenses = data.report === "expenses";
   const kpis = (
@@ -535,7 +532,6 @@ const renderAmountReport = (
     data.rows.length === 0
       ? View.text("")
       : reportBarChart(
-          h,
           tLocal(ctx.locale, isExpenses ? "chartTitleExpenses" : "chartTitleRevenue"),
           Arr.map(data.rows.slice(0, 12), (r) => ({
             label: r.label ?? r.key,
@@ -544,7 +540,7 @@ const renderAmountReport = (
           })),
         );
 
-  const tableEl = viewAmountReportTable(h, tr, ctx, data);
+  const tableEl = viewAmountReportTable(tr, ctx, data);
 
   return (
     <div class={ui.stack}>
@@ -563,11 +559,7 @@ const renderAmountReport = (
   );
 };
 
-const renderCashflowReport = (
-  h: Html.H<Message>,
-  ctx: PageContext,
-  data: CashflowReportRecord,
-): Markup<Message> => {
+const renderCashflowReport = (ctx: PageContext, data: CashflowReportRecord): Markup => {
   const tr = translator(ctx.locale);
   return (
     <div class={ui.stack}>
@@ -589,7 +581,6 @@ const renderCashflowReport = (
         <EmptyState title={tr.t("reports.suite.empty")} />
       ) : (
         reportBarChart(
-          h,
           tLocal(ctx.locale, "chartTitleCashflow"),
           Arr.map(data.points, (pt) => ({
             label: pt.month,
@@ -605,7 +596,7 @@ const renderCashflowReport = (
       {data.points.length === 0 ? (
         View.text("")
       ) : (
-        <Table
+        <Table<CashflowReportRecord["points"][number]>
           caption={enumLabel(tr, "reportKind", "cashflow")}
           rows={data.points}
           rowKey={(p) => p.month}
@@ -640,11 +631,10 @@ const renderCashflowReport = (
 };
 
 const renderReceivablesReport = (
-  h: Html.H<Message>,
   ctx: PageContext,
   data: ReceivablesReportRecord,
   wsSlug: string,
-): Markup<Message> => {
+): Markup => {
   const tr = translator(ctx.locale);
   const allDocs = Arr.flatMap(data.buckets, (b) => b.documents);
   const bucketLabel = (b: ReceivablesReportRecord["buckets"][number]["bucket"]): string =>
@@ -666,7 +656,6 @@ const renderReceivablesReport = (
       {data.buckets.length === 0
         ? View.text("")
         : reportBarChart(
-            h,
             tLocal(ctx.locale, "chartTitleReceivables"),
             Arr.map(data.buckets, (b) => ({
               label: bucketLabel(b.bucket),
@@ -677,7 +666,7 @@ const renderReceivablesReport = (
       {allDocs.length === 0 ? (
         <EmptyState title={tr.t("reports.suite.empty")} />
       ) : (
-        <Table
+        <Table<(typeof allDocs)[number]>
           caption={enumLabel(tr, "reportKind", "receivables")}
           rows={allDocs}
           rowKey={(d) => d.id}
@@ -757,13 +746,12 @@ const renderReceivablesReport = (
 };
 
 const viewVatThreshold = (
-  _h: Html.H<Message>,
   ctx: PageContext,
   tr: ReturnType<typeof translator>,
   isNonVatPayer: boolean,
   ratio: number,
   outputBaseSum: number,
-): Markup<Message> =>
+): Markup =>
   isNonVatPayer ? (
     <Card>
       <div class={"flex flex-col gap-2"}>
@@ -793,11 +781,7 @@ const viewVatThreshold = (
     View.text("")
   );
 
-const renderVatSummaryReport = (
-  h: Html.H<Message>,
-  ctx: PageContext,
-  data: VatSummaryReportRecord,
-): Markup<Message> => {
+const renderVatSummaryReport = (ctx: PageContext, data: VatSummaryReportRecord): Markup => {
   const tr = translator(ctx.locale);
   const isNonVatPayer = ctx.workspace?.taxRegime === "non_vat_payer";
   const outputBaseSum = Arr.reduce(
@@ -807,18 +791,15 @@ const renderVatSummaryReport = (
   );
   const ratio = Math.min(100, Math.round((outputBaseSum / TURNOVER_THRESHOLD_CZK) * 100));
 
-  const thresholdCard = viewVatThreshold(h, ctx, tr, isNonVatPayer, ratio, outputBaseSum);
+  const thresholdCard = viewVatThreshold(ctx, tr, isNonVatPayer, ratio, outputBaseSum);
 
-  const renderLines = (
-    sectionTitle: string,
-    lines: VatSummaryReportRecord["output"],
-  ): Markup<Message> => (
+  const renderLines = (sectionTitle: string, lines: VatSummaryReportRecord["output"]): Markup => (
     <Card>
       <CardTitle title={sectionTitle} />
       {lines.length === 0 ? (
         <p class={ui.muted}>{tr.t("reports.suite.empty")}</p>
       ) : (
-        <Table
+        <Table<VatSummaryReportRecord["output"][number]>
           caption={sectionTitle}
           rows={lines}
           rowKey={(l) => `${l.month}-${l.treatment}-${l.ratePercent}`}
@@ -873,7 +854,7 @@ const renderVatSummaryReport = (
           value={moneyText(ctx.locale, data.totals.payable.amount, data.totals.payable.currency)}
         />
       </div>
-      {reportBarChart(h, tLocal(ctx.locale, "chartTitleVat"), [
+      {reportBarChart(tLocal(ctx.locale, "chartTitleVat"), [
         {
           label: tr.t("reports.suite.vat.output"),
           value: parseUserDecimal(data.totals.output.amount) ?? 0,
@@ -891,11 +872,7 @@ const renderVatSummaryReport = (
   );
 };
 
-const renderProfitReport = (
-  _h: Html.H<Message>,
-  ctx: PageContext,
-  data: ProfitReportRecord,
-): Markup<Message> => {
+const renderProfitReport = (ctx: PageContext, data: ProfitReportRecord): Markup => {
   const tr = translator(ctx.locale);
   return (
     <div class={ui.stack}>
@@ -916,7 +893,7 @@ const renderProfitReport = (
       {data.rows.length === 0 ? (
         <EmptyState title={tr.t("reports.suite.empty")} />
       ) : (
-        <Table
+        <Table<ProfitReportRecord["rows"][number]>
           caption={enumLabel(tr, "reportKind", "profit")}
           rows={data.rows}
           rowKey={(r) => r.month}
@@ -955,11 +932,11 @@ const renderProfitReport = (
 const viewReportControls = (
   model: Model,
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   tr: ReturnType<typeof translator>,
   route: Route,
   groupItems: ReadonlyArray<GroupByLiteral>,
-): Markup<Message> => (
+): Markup => (
   <div data-slot={"report-controls"} class={"flex flex-wrap items-center justify-between gap-3"}>
     <div class={ui.row}>
       <Select
@@ -968,7 +945,7 @@ const viewReportControls = (
         value={route.period}
         class={"w-auto min-w-[140px]"}
         options={periodOptions(route.period, ctx.locale)}
-        onChange={(period) => Message.ChangedPeriod({ period })}
+        onChange={(period) => send(Message.ChangedPeriod({ period }))}
       />
       {groupItems.length > 0
         ? [
@@ -980,9 +957,9 @@ const viewReportControls = (
                 label: enumLabel(tr, "reportGroupBy", g),
               }))}
               onSelect={(id) =>
-                Message.ChangedGroupBy({
-                  groupBy: Schema.is(GroupByLiteral)(id) ? id : model.groupBy,
-                })
+                Schema.is(GroupByLiteral)(id)
+                  ? send(Message.ChangedGroupBy({ groupBy: id }))
+                  : undefined
               }
             />,
           ]
@@ -992,7 +969,7 @@ const viewReportControls = (
       label={tr.t("reports.suite.export")}
       variant={"primary"}
       icon={<Icon name={"download"} size={16} />}
-      onClick={Message.OpenedExport()}
+      onClick={send(Message.OpenedExport())}
     />
   </div>
 );
@@ -1000,11 +977,11 @@ const viewReportControls = (
 const viewReportBody = (
   model: Model,
   ctx: PageContext,
-  h: Html.H<Message>,
+  send: Send<Message>,
   tr: ReturnType<typeof translator>,
   route: Route,
   loaded: ReportDataRecord | undefined,
-): Markup<Message> => {
+): Markup => {
   if (model.data._tag === "Loading" || model.data._tag === "Idle") {
     return (
       <div class={ui.stack}>
@@ -1043,7 +1020,7 @@ const viewReportBody = (
           <Button
             label={tr.t("common.action.retry")}
             small={true}
-            onClick={Message.ClickedRetry()}
+            onClick={send(Message.ClickedRetry())}
           />
         }
       />
@@ -1053,32 +1030,32 @@ const viewReportBody = (
   switch (loaded.report) {
     case "revenue":
     case "expenses":
-      return renderAmountReport(h, ctx, loaded);
+      return renderAmountReport(ctx, loaded);
     case "cashflow":
-      return renderCashflowReport(h, ctx, loaded);
+      return renderCashflowReport(ctx, loaded);
     case "receivables":
-      return renderReceivablesReport(h, ctx, loaded, route.ws);
+      return renderReceivablesReport(ctx, loaded, route.ws);
     case "vat_summary":
-      return renderVatSummaryReport(h, ctx, loaded);
+      return renderVatSummaryReport(ctx, loaded);
     case "profit":
-      return renderProfitReport(h, ctx, loaded);
+      return renderProfitReport(ctx, loaded);
   }
 };
 
 const viewExportDialog = (
   model: Model,
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   tr: ReturnType<typeof translator>,
   route: Route,
-): Markup<Message> =>
+): Markup =>
   !model.exportOpen ? (
     View.text("")
   ) : (
     <Dialog
       id={"reports-export-dialog"}
       title={tr.t("reports.export.title")}
-      onClose={Message.ClosedExport()}
+      onClose={send(Message.ClosedExport())}
       body={[
         <p class={ui.muted}>{tLocal(ctx.locale, "exportDesc", { period: route.period })}</p>,
         ...(model.exportError !== null ? [<Banner text={model.exportError} tone={"error"} />] : []),
@@ -1092,30 +1069,30 @@ const viewExportDialog = (
               { id: "pdf", label: enumLabel(tr, "exportFormat", "pdf") },
             ]}
             onSelect={(id) =>
-              Message.SelectedExportFormat({
-                format: Schema.is(ExportFormatLiteral)(id) ? id : model.exportFormat,
-              })
+              Schema.is(ExportFormatLiteral)(id)
+                ? send(Message.SelectedExportFormat({ format: id }))
+                : undefined
             }
           />
         </div>,
       ]}
       actions={[
-        <Button label={tr.t("common.action.cancel")} onClick={Message.ClosedExport()} />,
+        <Button label={tr.t("common.action.cancel")} onClick={send(Message.ClosedExport())} />,
         <Button
           label={tr.t("common.action.download")}
           variant={"primary"}
           busy={model.exporting}
           icon={<Icon name={"download"} size={16} />}
-          onClick={Message.SubmittedExport()}
+          onClick={send(Message.SubmittedExport())}
         />,
       ]}
     />
   );
 
 export const view: {
-  (ctx: PageContext, h: Html.H<Message>): (model: Model) => Markup<Message>;
-  (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message>;
-} = Fn.dual(3, (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
+  (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
+  (model: Model, ctx: PageContext, send: Send<Message>): Markup;
+} = Fn.dual(3, (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const tr = translator(ctx.locale);
   const route = model.route;
   const loaded = Remote.dataOf(model.data);
@@ -1133,11 +1110,11 @@ export const view: {
         ? (["month", "contact", "currency", "category"] as const)
         : [];
 
-  const controls = viewReportControls(model, ctx, h, tr, route, groupItems);
+  const controls = viewReportControls(model, ctx, send, tr, route, groupItems);
 
-  const body = viewReportBody(model, ctx, h, tr, route, loaded);
+  const body = viewReportBody(model, ctx, send, tr, route, loaded);
 
-  const exportModal = viewExportDialog(model, ctx, h, tr, route);
+  const exportModal = viewExportDialog(model, ctx, send, tr, route);
 
   return (
     <Page>

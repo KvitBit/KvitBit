@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test";
+import { HtmlScene } from "@effect/ui/html/testing";
+import { Locator } from "@effect/ui/testing";
 import { ExpenseId } from "@kvitbit/domain";
+import * as Effect from "effect/Effect";
+import { definePage } from "../../src/app/page";
 import * as Expenses from "../../src/page/records/expenses.etsx";
 import {
   computeExpensePreview,
@@ -244,6 +248,22 @@ describe("Expenses page TEA", () => {
     const submitted = Expenses.update(opened.model, Expenses.Message.SubmittedPayment(), ctx);
     expect(submitted.commands?.length).toBe(1);
     expect(submitted.model.paymentDialog?.submitting).toBe(true);
+  });
+
+  // biome-ignore lint/suspicious/useExpect: HtmlScene asserts the rendered input value.
+  test("expense editor dispatches supplier name input", async () => {
+    const route: Expenses.Route = { _tag: "Expense", ws: WS, id: "new", mode: "edit" };
+    const ctx = ctxFor({ route });
+    const page = definePage("ExpenseEditorFixture", Expenses);
+    const supplierInput = Locator.attr("id", "exp-supplier-name");
+
+    await Effect.gen(function* () {
+      const scene = yield* HtmlScene.make(page, ctx);
+      scene
+        .fire(supplierInput, "input", { value: "Alza.cz a.s." })
+        .expect(supplierInput)
+        .toHaveValue("Alza.cz a.s.");
+    }).pipe(Effect.scoped, Effect.runPromise);
   });
 
   test("SSR renders expenses list, capture, and editor routes in cs and en", async () => {

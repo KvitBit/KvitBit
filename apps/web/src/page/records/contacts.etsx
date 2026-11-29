@@ -1,5 +1,4 @@
 import { UiSchema, View } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
 /**
  * Contacts screen (Screen 15, routes `Contacts` | `Contact`).
  * - List with live search, role filters (customer/supplier), archived toggle, zero-CLS shimmer
@@ -18,6 +17,7 @@ import {
   PaymentMethod,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
+import type { Action, Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
@@ -1126,13 +1126,13 @@ export const title: {
 const viewContactListBody = (
   model: Model,
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   tr: ReturnType<typeof translator>,
   writable: boolean,
   route: Extract<Route, { _tag: "Contacts" }>,
   headers: ReadonlyArray<string>,
   visibleContacts: ReadonlyArray<ContactRecord> | undefined,
-): Markup<Message> => {
+): Markup => {
   if (model.list._tag === "Loading" || model.list._tag === "Idle") {
     return <SkeletonTable headers={headers} rows={6} />;
   }
@@ -1145,7 +1145,7 @@ const viewContactListBody = (
           <Button
             label={tr.t("common.action.retry")}
             small={true}
-            onClick={Message.ClickedRetryList()}
+            onClick={send(Message.ClickedRetryList())}
           />
         }
       />
@@ -1172,7 +1172,7 @@ const viewContactListBody = (
     );
   }
   return (
-    <Table
+    <Table<ContactRecord>
       caption={tr.t("contacts.list.title")}
       rows={visibleContacts}
       rowKey={(c) => c.id}
@@ -1204,7 +1204,7 @@ const viewContactListBody = (
               {[
                 ...Arr.map(
                   c.roles,
-                  (r): Markup<Message> => (
+                  (r): Markup => (
                     <Badge
                       label={enumLabel(tr, "contactRole", r)}
                       tone={r === "customer" ? "proforma" : "neutral"}
@@ -1258,11 +1258,11 @@ const viewContactListBody = (
 const viewContactList = (
   model: Model,
   ctx: PageContext,
-  h: Html.H<Message>,
+  send: Send<Message>,
   tr: ReturnType<typeof translator>,
   writable: boolean,
   route: Extract<Route, { _tag: "Contacts" }>,
-): Markup<Message> => {
+): Markup => {
   const rawContacts = Remote.dataOf(model.list);
   const visibleContacts =
     rawContacts === undefined
@@ -1282,7 +1282,7 @@ const viewContactList = (
   const listBody = viewContactListBody(
     model,
     ctx,
-    h,
+    send,
     tr,
     writable,
     route,
@@ -1321,30 +1321,30 @@ const viewContactList = (
             placeholder={tr.t("contacts.list.search")}
             ariaLabel={tr.t("contacts.list.search")}
             inputClassName={"pl-[34px]"}
-            onInput={(value) => Message.ChangedSearch({ value })}
+            onInput={(value) => send(Message.ChangedSearch({ value }))}
           />
         </div>
         <div class={"flex flex-wrap items-center gap-1.5"}>
           <ToggleChip
             label={tLocal(ctx.locale, "allRoles")}
             pressed={model.roleFilter === null}
-            onPress={Message.SelectedRoleFilter({ role: null })}
+            onPress={send(Message.SelectedRoleFilter({ role: null }))}
           />
           <ToggleChip
             label={tLocal(ctx.locale, "customers")}
             pressed={model.roleFilter === "customer"}
-            onPress={Message.SelectedRoleFilter({ role: "customer" })}
+            onPress={send(Message.SelectedRoleFilter({ role: "customer" }))}
           />
           <ToggleChip
             label={tLocal(ctx.locale, "suppliers")}
             pressed={model.roleFilter === "supplier"}
-            onPress={Message.SelectedRoleFilter({ role: "supplier" })}
+            onPress={send(Message.SelectedRoleFilter({ role: "supplier" }))}
           />
           <Checkbox
             id={"contacts-show-archived"}
             label={tr.t("contacts.list.showArchived")}
             checked={model.showArchived}
-            onToggle={(checked) => Message.ToggledShowArchived({ checked })}
+            onToggle={(checked) => send(Message.ToggledShowArchived({ checked }))}
           />
         </div>
       </div>
@@ -1355,11 +1355,11 @@ const viewContactList = (
 
 const viewContactEditParticulars = (
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   tr: ReturnType<typeof translator>,
   ed: ContactEditor,
-  pasteAddress: (field: Format.AddressField) => (text: string) => Message | undefined,
-): Markup<Message> => (
+  pasteAddress: (field: Format.AddressField) => (text: string) => Action | undefined,
+): Markup => (
   <Card>
     <CardTitle title={tr.t("contacts.detail.particulars")} />
     <div class={ui.row}>
@@ -1367,13 +1367,13 @@ const viewContactEditParticulars = (
         id={"contact-role-customer"}
         label={enumLabel(tr, "contactRole", "customer")}
         checked={ed.isCustomer}
-        onToggle={(checked) => Message.ToggledRole({ role: "customer", checked })}
+        onToggle={(checked) => send(Message.ToggledRole({ role: "customer", checked }))}
       />
       <Checkbox
         id={"contact-role-supplier"}
         label={enumLabel(tr, "contactRole", "supplier")}
         checked={ed.isSupplier}
-        onToggle={(checked) => Message.ToggledRole({ role: "supplier", checked })}
+        onToggle={(checked) => send(Message.ToggledRole({ role: "supplier", checked }))}
       />
     </div>
     <div data-slot={"form-grid"} class={ui.formGrid}>
@@ -1383,7 +1383,7 @@ const viewContactEditParticulars = (
           label={tr.t("contacts.editor.companyName")}
           value={ed.name}
           required={true}
-          onInput={(value) => Message.ChangedEditorField({ field: "name", value })}
+          onInput={(value) => send(Message.ChangedEditorField({ field: "name", value }))}
         />
       </div>
       <TextField
@@ -1391,39 +1391,39 @@ const viewContactEditParticulars = (
         label={tr.t("common.field.ico")}
         value={ed.ico}
         mono={true}
-        onInput={(value) => Message.ChangedEditorField({ field: "ico", value })}
+        onInput={(value) => send(Message.ChangedEditorField({ field: "ico", value }))}
       />
       <TextField
         id={"contact-dic"}
         label={tr.t("common.field.dic")}
         value={ed.dic}
         mono={true}
-        onInput={(value) => Message.ChangedEditorField({ field: "dic", value })}
+        onInput={(value) => send(Message.ChangedEditorField({ field: "dic", value }))}
       />
       <TextField
         id={"contact-legal-form"}
         label={tLocal(ctx.locale, "legalForm")}
         value={ed.legalForm}
-        onInput={(value) => Message.ChangedEditorField({ field: "legalForm", value })}
+        onInput={(value) => send(Message.ChangedEditorField({ field: "legalForm", value }))}
       />
       <TextField
         id={"contact-phone"}
         label={tr.t("common.field.phone")}
         value={ed.phone}
-        onInput={(value) => Message.ChangedEditorField({ field: "phone", value })}
+        onInput={(value) => send(Message.ChangedEditorField({ field: "phone", value }))}
       />
       <TextField
         id={"contact-street"}
         label={tr.t("common.field.street")}
         value={ed.street}
-        onInput={(value) => Message.ChangedEditorField({ field: "street", value })}
+        onInput={(value) => send(Message.ChangedEditorField({ field: "street", value }))}
         onPaste={pasteAddress("street")}
       />
       <TextField
         id={"contact-city"}
         label={tr.t("common.field.city")}
         value={ed.city}
-        onInput={(value) => Message.ChangedEditorField({ field: "city", value })}
+        onInput={(value) => send(Message.ChangedEditorField({ field: "city", value }))}
         onPaste={pasteAddress("city")}
       />
       <TextField
@@ -1431,7 +1431,7 @@ const viewContactEditParticulars = (
         label={tr.t("common.field.postalCode")}
         value={ed.postalCode}
         mono={true}
-        onInput={(value) => Message.ChangedEditorField({ field: "postalCode", value })}
+        onInput={(value) => send(Message.ChangedEditorField({ field: "postalCode", value }))}
         onPaste={pasteAddress("postalCode")}
       />
       <TextField
@@ -1439,7 +1439,7 @@ const viewContactEditParticulars = (
         label={tr.t("common.field.country")}
         value={ed.country}
         mono={true}
-        onInput={(value) => Message.ChangedEditorField({ field: "country", value })}
+        onInput={(value) => send(Message.ChangedEditorField({ field: "country", value }))}
         onPaste={pasteAddress("country")}
       />
     </div>
@@ -1453,7 +1453,7 @@ const viewContactEditParticulars = (
               label={`${tr.t("common.field.email")} #${idx + 1}`}
               type={"email"}
               value={email}
-              onInput={(value) => Message.ChangedEmail({ index: idx, value })}
+              onInput={(value) => send(Message.ChangedEmail({ index: idx, value }))}
             />
             {ed.billingEmails.length > 1
               ? [
@@ -1461,7 +1461,7 @@ const viewContactEditParticulars = (
                     label={tr.t("common.action.remove")}
                     variant={"ghost"}
                     small={true}
-                    onClick={Message.ClickedRemoveEmail({ index: idx })}
+                    onClick={send(Message.ClickedRemoveEmail({ index: idx }))}
                   />,
                 ]
               : []}
@@ -1473,7 +1473,7 @@ const viewContactEditParticulars = (
           label={tr.t("contacts.editor.addEmail")}
           small={true}
           icon={<Icon name={"plus"} size={14} />}
-          onClick={Message.ClickedAddEmail()}
+          onClick={send(Message.ClickedAddEmail())}
         />
       </div>
     </div>
@@ -1481,17 +1481,17 @@ const viewContactEditParticulars = (
       id={"contact-note"}
       label={tr.t("common.field.note")}
       value={ed.note}
-      onInput={(value) => Message.ChangedEditorField({ field: "note", value })}
+      onInput={(value) => send(Message.ChangedEditorField({ field: "note", value }))}
     />
   </Card>
 );
 
 const viewContactEditBilling = (
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   tr: ReturnType<typeof translator>,
   ed: ContactEditor,
-): Markup<Message> => (
+): Markup => (
   <Card>
     <CardTitle title={tr.t("contacts.editor.defaults.title")} />
     <p class={cn(ui.small, ui.muted)}>{tr.t("contacts.editor.defaults.intro")}</p>
@@ -1519,14 +1519,14 @@ const viewContactEditBilling = (
           { value: "", label: tr.t("contacts.override.workspaceDefault") },
           ...Arr.map(CURRENCIES, (c) => ({ value: c, label: c })),
         ]}
-        onChange={(value) => Message.ChangedEditorField({ field: "currencyOverride", value })}
+        onChange={(value) => send(Message.ChangedEditorField({ field: "currencyOverride", value }))}
       />
       {ed.currencyOverride !== "" ? (
         <Button
           label={tLocal(ctx.locale, "overrideClear")}
           variant={"ghost"}
           small={true}
-          onClick={Message.ClearedOverride({ field: "currencyOverride" })}
+          onClick={send(Message.ClearedOverride({ field: "currencyOverride" }))}
         />
       ) : (
         View.text("")
@@ -1557,14 +1557,14 @@ const viewContactEditBilling = (
           { value: "cs", label: enumLabel(tr, "locale", "cs") },
           { value: "en", label: enumLabel(tr, "locale", "en") },
         ]}
-        onChange={(value) => Message.ChangedEditorField({ field: "languageOverride", value })}
+        onChange={(value) => send(Message.ChangedEditorField({ field: "languageOverride", value }))}
       />
       {ed.languageOverride !== "" ? (
         <Button
           label={tLocal(ctx.locale, "overrideClear")}
           variant={"ghost"}
           small={true}
-          onClick={Message.ClearedOverride({ field: "languageOverride" })}
+          onClick={send(Message.ClearedOverride({ field: "languageOverride" }))}
         />
       ) : (
         View.text("")
@@ -1592,14 +1592,14 @@ const viewContactEditBilling = (
         type={"number"}
         value={ed.dueDaysOverride}
         placeholder={"14"}
-        onInput={(value) => Message.ChangedEditorField({ field: "dueDaysOverride", value })}
+        onInput={(value) => send(Message.ChangedEditorField({ field: "dueDaysOverride", value }))}
       />
       {ed.dueDaysOverride !== "" ? (
         <Button
           label={tLocal(ctx.locale, "overrideClear")}
           variant={"ghost"}
           small={true}
-          onClick={Message.ClearedOverride({ field: "dueDaysOverride" })}
+          onClick={send(Message.ClearedOverride({ field: "dueDaysOverride" }))}
         />
       ) : (
         View.text("")
@@ -1632,14 +1632,16 @@ const viewContactEditBilling = (
             label: enumLabel(tr, "paymentMethod", pm),
           })),
         ]}
-        onChange={(value) => Message.ChangedEditorField({ field: "paymentMethodOverride", value })}
+        onChange={(value) =>
+          send(Message.ChangedEditorField({ field: "paymentMethodOverride", value }))
+        }
       />
       {ed.paymentMethodOverride !== "" ? (
         <Button
           label={tLocal(ctx.locale, "overrideClear")}
           variant={"ghost"}
           small={true}
-          onClick={Message.ClearedOverride({ field: "paymentMethodOverride" })}
+          onClick={send(Message.ClearedOverride({ field: "paymentMethodOverride" }))}
         />
       ) : (
         View.text("")
@@ -1662,10 +1664,7 @@ const viewContactEditBilling = (
         />
       </div>
       <div class={ui.stack}>
-        <SelectField<
-          Message,
-          ReadonlyArray<{ value: ContactEditor["reminderMode"]; label: string }>
-        >
+        <SelectField
           id={"contact-def-reminders"}
           label={tr.t("contacts.editor.defaults.reminders")}
           value={ed.reminderMode}
@@ -1678,9 +1677,9 @@ const viewContactEditBilling = (
               }) as const,
           )}
           onChange={(value) =>
-            Message.ChangedReminderMode({
-              mode: value,
-            })
+            value === "inherit" || value === "disabled" || value === "custom"
+              ? send(Message.ChangedReminderMode({ mode: value }))
+              : undefined
           }
         />
         {ed.reminderMode === "custom"
@@ -1690,7 +1689,9 @@ const viewContactEditBilling = (
                 label={tr.t("contacts.editor.defaults.reminderOffsets")}
                 value={ed.reminderOffsets}
                 placeholder={tLocal(ctx.locale, "reminderOffsetsPlaceholder")}
-                onInput={(value) => Message.ChangedEditorField({ field: "reminderOffsets", value })}
+                onInput={(value) =>
+                  send(Message.ChangedEditorField({ field: "reminderOffsets", value }))
+                }
               />,
             ]
           : []}
@@ -1701,7 +1702,7 @@ const viewContactEditBilling = (
       id={"contact-def-note"}
       label={tr.t("contacts.editor.defaults.note")}
       value={ed.defaultNoteOverride}
-      onInput={(value) => Message.ChangedEditorField({ field: "defaultNoteOverride", value })}
+      onInput={(value) => send(Message.ChangedEditorField({ field: "defaultNoteOverride", value }))}
     />
   </Card>
 );
@@ -1709,10 +1710,10 @@ const viewContactEditBilling = (
 const viewContactEditor = (
   model: Model,
   ctx: PageContext,
-  h: Html.H<Message>,
+  send: Send<Message>,
   tr: ReturnType<typeof translator>,
   route: Extract<Route, { _tag: "Contact" }>,
-): Markup<Message> => {
+): Markup => {
   const ed = model.editor;
   if (ed === null) {
     return (
@@ -1736,7 +1737,7 @@ const viewContactEditor = (
       text,
       { defaultCountry: "CZ" },
     );
-    return next === undefined ? undefined : Message.PastedEditorAddress(next);
+    return next === undefined ? undefined : send(Message.PastedEditorAddress(next));
   };
 
   return (
@@ -1763,7 +1764,7 @@ const viewContactEditor = (
             label={tr.t("common.action.save")}
             variant={"primary"}
             busy={ed.saving}
-            onClick={Message.SubmittedEditor()}
+            onClick={send(Message.SubmittedEditor())}
           />,
         ]}
       />
@@ -1778,22 +1779,24 @@ const viewContactEditor = (
             value={ed.icoLookup}
             mono={true}
             placeholder={"27082440"}
-            onInput={(value) => Message.ChangedEditorField({ field: "icoLookup", value })}
+            onInput={(value) => send(Message.ChangedEditorField({ field: "icoLookup", value }))}
           />
           <Button
             label={tr.t("contacts.editor.lookup")}
             busy={ed.aresBusy}
-            onClick={Message.ClickedLookupAres()}
+            onClick={send(Message.ClickedLookupAres())}
           />
         </div>
       </Card>
       <form
         class={ui.stack}
-        use={(element) => element.on("submit", Message.SubmittedEditor(), { preventDefault: true })}
+        use={(element) =>
+          element.on("submit", send(Message.SubmittedEditor()), { preventDefault: true })
+        }
       >
         {ed.error !== null ? [<Banner text={ed.error} tone={"error"} />] : []}
-        {viewContactEditParticulars(ctx, h, tr, ed, pasteAddress)}
-        {viewContactEditBilling(ctx, h, tr, ed)}
+        {viewContactEditParticulars(ctx, send, tr, ed, pasteAddress)}
+        {viewContactEditBilling(ctx, send, tr, ed)}
       </form>
     </Page>
   );
@@ -1802,12 +1805,11 @@ const viewContactEditor = (
 const viewContactBilling = (
   contact: ContactRecord,
   ctx: PageContext,
-  _h: Html.H<Message>,
   tr: ReturnType<typeof translator>,
   resolvedBilling: ReturnType<typeof ViewModels.resolveBilling>,
   resolvedReminders: ReturnType<typeof ViewModels.resolveReminders>,
-  sourceBadge: (source: ViewModels.SettingSource) => Markup<Message>,
-): Markup<Message> => (
+  sourceBadge: (source: ViewModels.SettingSource) => Markup,
+): Markup => (
   <Card>
     <CardTitle title={tr.t("contacts.detail.billingDefaults")} />
     <Dl
@@ -1864,17 +1866,16 @@ const viewContactBilling = (
 
 const viewContactDocuments = (
   ctx: PageContext,
-  _h: Html.H<Message>,
   tr: ReturnType<typeof translator>,
   route: Extract<Route, { _tag: "Contact" }>,
   docs: ReadonlyArray<RelatedDocumentRecord>,
-): Markup<Message> => (
+): Markup => (
   <Card>
     <CardTitle title={tr.t("contacts.detail.documents")} />
     {docs.length === 0 ? (
       <p class={ui.muted}>{tLocal(ctx.locale, "noDocuments")}</p>
     ) : (
-      <Table
+      <Table<RelatedDocumentRecord>
         caption={tr.t("contacts.detail.documents")}
         rows={docs}
         rowKey={(d) => d.id}
@@ -1916,17 +1917,16 @@ const viewContactDocuments = (
 
 const viewContactExpenses = (
   ctx: PageContext,
-  _h: Html.H<Message>,
   tr: ReturnType<typeof translator>,
   route: Extract<Route, { _tag: "Contact" }>,
   expenses: ReadonlyArray<ExpenseSummaryRecord>,
-): Markup<Message> => (
+): Markup => (
   <Card>
     <CardTitle title={tr.t("contacts.detail.expenses")} />
     {expenses.length === 0 ? (
       <p class={ui.muted}>{tLocal(ctx.locale, "noExpenses")}</p>
     ) : (
-      <Table
+      <Table<ExpenseSummaryRecord>
         caption={tr.t("contacts.detail.expenses")}
         rows={expenses}
         rowKey={(ex) => ex.id}
@@ -1976,10 +1976,9 @@ const viewContactExpenses = (
 
 const viewContactParticulars = (
   ctx: PageContext,
-  _h: Html.H<Message>,
   tr: ReturnType<typeof translator>,
   contact: ContactRecord,
-): Markup<Message> => {
+): Markup => {
   const addressLine = Arr.join(
     Arr.filter(
       [
@@ -2028,12 +2027,12 @@ const viewContactParticulars = (
 const viewContactDetailHeader = (
   model: Model,
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   tr: ReturnType<typeof translator>,
   writable: boolean,
   route: Extract<Route, { _tag: "Contact" }>,
   contact: ContactRecord,
-): Markup<Message> => (
+): Markup => (
   <PageHeader
     title={contact.name}
     eyebrow={
@@ -2062,7 +2061,7 @@ const viewContactDetailHeader = (
                   <Button
                     label={tr.t("contacts.detail.refreshAres")}
                     busy={model.refreshingAres}
-                    onClick={Message.ClickedRefreshAres()}
+                    onClick={send(Message.ClickedRefreshAres())}
                   />,
                 ]
               : []),
@@ -2080,7 +2079,7 @@ const viewContactDetailHeader = (
                   <Button
                     label={tr.t("common.action.archive")}
                     variant={"danger"}
-                    onClick={Message.RequestedArchive()}
+                    onClick={send(Message.RequestedArchive())}
                   />,
                 ]
               : []),
@@ -2093,11 +2092,11 @@ const viewContactDetailHeader = (
 const viewContactDetail = (
   model: Model,
   ctx: PageContext,
-  h: Html.H<Message>,
+  send: Send<Message>,
   tr: ReturnType<typeof translator>,
   writable: boolean,
   route: Extract<Route, { _tag: "Contact" }>,
-): Markup<Message> => {
+): Markup => {
   const contact = Remote.dataOf(model.detail);
   if (model.detail._tag === "Loading" || model.detail._tag === "Idle") {
     return (
@@ -2125,7 +2124,7 @@ const viewContactDetail = (
             <Button
               label={tr.t("common.action.retry")}
               small={true}
-              onClick={Message.ClickedRetryDetail()}
+              onClick={send(Message.ClickedRetryDetail())}
             />
           }
         />
@@ -2165,12 +2164,12 @@ const viewContactDetail = (
 
   return (
     <Page>
-      {viewContactDetailHeader(model, ctx, h, tr, writable, route, contact)}
+      {viewContactDetailHeader(model, ctx, send, tr, writable, route, contact)}
       <div class={ui.row}>
         {[
           ...Arr.map(
             contact.roles,
-            (r): Markup<Message> => (
+            (r): Markup => (
               <Badge
                 label={enumLabel(tr, "contactRole", r)}
                 tone={r === "customer" ? "proforma" : "neutral"}
@@ -2187,25 +2186,28 @@ const viewContactDetail = (
           "grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,1fr)]"
         }
       >
-        {viewContactParticulars(ctx, h, tr, contact)}
-        {viewContactBilling(contact, ctx, h, tr, resolvedBilling, resolvedReminders, sourceBadge)}
+        {viewContactParticulars(ctx, tr, contact)}
+        {viewContactBilling(contact, ctx, tr, resolvedBilling, resolvedReminders, sourceBadge)}
       </div>
-      {viewContactDocuments(ctx, h, tr, route, docs)}
-      {viewContactExpenses(ctx, h, tr, route, expenses)}
+      {viewContactDocuments(ctx, tr, route, docs)}
+      {viewContactExpenses(ctx, tr, route, expenses)}
       {model.confirmArchive ? (
         <Dialog
           id={"contact-archive-dialog"}
           title={tLocal(ctx.locale, "archiveTitle")}
           alert={true}
-          onClose={Message.CancelledArchive()}
+          onClose={send(Message.CancelledArchive())}
           body={[<p>{tLocal(ctx.locale, "archiveBody", { name: contact.name })}</p>]}
           actions={[
-            <Button label={tr.t("common.action.cancel")} onClick={Message.CancelledArchive()} />,
+            <Button
+              label={tr.t("common.action.cancel")}
+              onClick={send(Message.CancelledArchive())}
+            />,
             <Button
               label={tr.t("common.action.archive")}
               variant={"danger"}
               busy={model.archiving}
-              onClick={Message.ConfirmedArchive()}
+              onClick={send(Message.ConfirmedArchive())}
             />,
           ]}
         />
@@ -2217,20 +2219,20 @@ const viewContactDetail = (
 };
 
 export const view: {
-  (ctx: PageContext, h: Html.H<Message>): (model: Model) => Markup<Message>;
-  (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message>;
-} = Fn.dual(3, (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
+  (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
+  (model: Model, ctx: PageContext, send: Send<Message>): Markup;
+} = Fn.dual(3, (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const tr = translator(ctx.locale);
   const route = model.route;
   const writable = canWrite(ctx);
 
   // --- List view ---
-  if (route._tag === "Contacts") return viewContactList(model, ctx, h, tr, writable, route);
+  if (route._tag === "Contacts") return viewContactList(model, ctx, send, tr, writable, route);
 
   // --- Editor view (new or edit) ---
   if (route.id === "new" || route.mode === "edit")
-    return viewContactEditor(model, ctx, h, tr, route);
+    return viewContactEditor(model, ctx, send, tr, route);
 
   // --- Detail view ---
-  return viewContactDetail(model, ctx, h, tr, writable, route);
+  return viewContactDetail(model, ctx, send, tr, writable, route);
 });
