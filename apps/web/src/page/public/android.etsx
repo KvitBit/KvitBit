@@ -1,9 +1,9 @@
 import { UiSchema } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
 /**
  * Screen 03 — /android download & Obtainium instructions + /app/ PWA link.
  */
 import { ReleaseInfo } from "@kvitbit/api-contract";
+import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format } from "@kvitbit/ui-port";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -23,6 +23,7 @@ import {
   RouteCases,
 } from "../../app/page";
 import * as Remote from "../../app/remote";
+import type { Markup } from "../../ui/html";
 import { svgImage } from "../../ui/html";
 import { Icon } from "../../ui/icons.etsx";
 import {
@@ -177,7 +178,8 @@ export const title: {
   (_model: Model, ctx: PageContext): string;
 } = Fn.dual(2, titleImpl);
 
-const viewImpl = (model: Model, ctx: PageContext, _h: Html.H<Message>) => {
+// @effect-diagnostics-next-line missingPipeableSignature:off
+export const view = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const release = Remote.dataOf(model.release);
   const obtainiumHref = release?.obtainiumUrl ?? local(ctx.locale, "defaultObtainium");
@@ -196,7 +198,7 @@ const viewImpl = (model: Model, ctx: PageContext, _h: Html.H<Message>) => {
               action={
                 <Button
                   label={t.t("common.action.retry")}
-                  onClick={Message.ClickedRetry()}
+                  onClick={send(Message.ClickedRetry())}
                   small={true}
                 />
               }
@@ -298,7 +300,7 @@ const viewImpl = (model: Model, ctx: PageContext, _h: Html.H<Message>) => {
                     <Mono value={release.apkSha256} />
                     <Button
                       label={t.t("public.androidDownload.copyChecksum")}
-                      onClick={Message.ClickedCopy({ value: release.apkSha256 })}
+                      onClick={send(Message.ClickedCopy({ value: release.apkSha256 }))}
                       small={true}
                     />
                   </div>
@@ -309,7 +311,7 @@ const viewImpl = (model: Model, ctx: PageContext, _h: Html.H<Message>) => {
                     <Mono value={release.signingCertSha256} />
                     <Button
                       label={local(ctx.locale, "copyCert")}
-                      onClick={Message.ClickedCopy({ value: release.signingCertSha256 })}
+                      onClick={send(Message.ClickedCopy({ value: release.signingCertSha256 }))}
                       small={true}
                     />
                   </div>
@@ -332,8 +334,3 @@ const viewImpl = (model: Model, ctx: PageContext, _h: Html.H<Message>) => {
     </div>
   );
 };
-
-export const view: {
-  (ctx: PageContext, h: Html.H<Message>): (model: Model) => ReturnType<typeof viewImpl>;
-  (model: Model, ctx: PageContext, h: Html.H<Message>): ReturnType<typeof viewImpl>;
-} = Fn.dual(3, viewImpl);

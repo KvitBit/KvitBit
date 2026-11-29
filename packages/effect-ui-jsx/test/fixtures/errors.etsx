@@ -1,6 +1,11 @@
 import { Mount, UiSchema } from "@effect/ui";
 import { Html, HtmlServer } from "@effect/ui/html";
-import { reflectCustomAttributes } from "@kvitbit/effect-ui-jsx/runtime";
+import {
+  comp,
+  createSend,
+  reflectCustomAttributes,
+  renderActions,
+} from "@kvitbit/effect-ui-jsx/runtime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
@@ -12,12 +17,14 @@ import {
   Page,
   UiButton,
 } from "../app.etsx";
-import { Card, DemoHeading, LabeledButton } from "../kit";
+import { Badge, Card, DemoHeading, LabeledButton } from "../kit";
 
 const Msg = UiSchema.TaggedEnum({
   ClickedOk: {},
   Typed: { value: Schema.String },
 });
+
+const send = createSend<typeof Msg.Type>(Symbol("fixture"));
 
 const ForeignMsg = UiSchema.TaggedEnum({
   WrongOne: {},
@@ -35,16 +42,14 @@ export const BadView = Html.component({
 }).make({
   init: () => null,
   update: ($) => $.model,
-  view: (_h) => {
-    return (
+  view: (h) =>
+    renderActions(
+      h,
       <div>
         {/* ERR_WRONG_MSG: lowercase button rejects foreign message */}
         <button type="button" onClick={ForeignMsg.WrongOne()}>
           wrong msg
         </button>
-
-        {/* ERR_NESTED_ARRAY */}
-        <div>{[["nested"]]}</div>
 
         {/* ERR_NATIVE_CONTROLLED_PROP */}
         <div checked />
@@ -59,7 +64,7 @@ export const BadView = Html.component({
         <UiButton {...{ id: "forwarded", value: "unbound" }} />
 
         {/* ERR_BAD_PAYLOAD: input payload is typed as InputPayload */}
-        <input onInput={(e) => Msg.Typed({ value: e.notAField })} />
+        <input onInput={(e) => send(Msg.Typed({ value: e.notAField }))} />
 
         {/* biome-ignore lint/correctness/noVoidElementsWithChildren: Intentional TypeScript diagnostic. ERR_VOID_CHILDREN */}
         <input>cannot have children</input>
@@ -67,8 +72,11 @@ export const BadView = Html.component({
         {/* ERR_MISSING_PROP: child component requires label */}
         <LikeButton />
 
+        {/* ERR_MISSING_HANDLE */}
+        <LikeButton label="ok" />
+
         {/* ERR_CHILD_ONEMIT: child onEmit rejects foreign message */}
-        <LikeButton label="ok" onEmit={{ Liked: () => ForeignMsg.WrongOne() }} />
+        <LikeButton handle={h} label="ok" onEmit={{ Liked: () => ForeignMsg.WrongOne() }} />
 
         {/* ERR_CUSTOM_EL_PROP: UiButton disabled expects boolean */}
         <UiButton disabled="yes">bad prop</UiButton>
@@ -99,9 +107,8 @@ export const BadView = Html.component({
 
         {/* ERR_REF_NODE */}
         <button type="button" ref={filterRef} />
-      </div>
-    );
-  },
+      </div>,
+    ),
 });
 
 // ERR_UNPROVIDED_PROVIDER: CartBadge placed OUTSIDE CartProvider keeps its shared requirement
@@ -113,12 +120,14 @@ export const MisplacedBadge = Html.component({
 }).make({
   init: () => null,
   update: ($) => $.model,
-  view: (_h) => (
-    <main>
-      <CartBadge />
-      <CartProvider>{() => <p>empty</p>}</CartProvider>
-    </main>
-  ),
+  view: (h) =>
+    renderActions(
+      h,
+      <main>
+        <CartBadge handle={h} />
+        <CartProvider handle={h}>{() => <p>empty</p>}</CartProvider>
+      </main>,
+    ),
 });
 
 // ERR_MISSING_SERVICE_R: Page requires TrackLike, so Effect.runPromise rejects it without providing TrackLike
@@ -127,7 +136,7 @@ export const missingService = () => Effect.runPromise(HtmlServer.renderToHtml(Pa
 // ERR_MISPLACED_READER_R: MisplacedBadge still requires CartProvider's shared context
 export const misplacedReader = () => Effect.runPromise(HtmlServer.renderToHtml(MisplacedBadge, {}));
 
-const MountedInput = <Msg,>(_h: Html.H<Msg>) => <input onMount={MountFilter()} />;
+const MountedInput = () => <input onMount={MountFilter()} />;
 
 // @effect-diagnostics-next-line missingPipeableSignature:off
 export const MountOnly = Html.component({
@@ -137,7 +146,7 @@ export const MountOnly = Html.component({
 }).make({
   init: () => null,
   update: ($) => $.model,
-  view: (_h) => <MountedInput />,
+  view: (h) => renderActions(h, <MountedInput />),
 });
 
 // ERR_MISSING_MOUNT_R
@@ -154,7 +163,7 @@ export const ViaUse = Html.component({
 }).make({
   init: () => null,
   update: ($) => $.model,
-  view: (_h) => <input use={(builder) => builder.onMount(MountFilter())} />,
+  view: (h) => renderActions(h, <input use={(builder) => builder.onMount(MountFilter())} />),
 });
 
 // ERR_MISSING_USE_R
@@ -167,3 +176,6 @@ export const invalidReflection = reflectCustomAttributes({
     missing: "missing",
   },
 });
+
+// ERR_LEAF_CHILDREN
+export const invalidLeafChildren = comp(Badge, { label: "Visible", children: "Discarded" });

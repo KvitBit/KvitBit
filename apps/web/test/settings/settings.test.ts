@@ -1,5 +1,4 @@
 import { describe, expect, it as test } from "bun:test";
-import type { View } from "@effect/ui";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
@@ -15,29 +14,32 @@ import {
 import {
   BankAccountId,
   CurrencyCode,
-  InvitationId,
+  InvitationView,
   IsoDate,
-  NumberingSeriesId,
+  MemberView,
+  NumberingSeriesView,
   UserId,
   WorkspaceId,
   WorkspaceSlug,
 } from "@kvitbit/domain";
+import { createSend, renderActions, type Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { definePage } from "../../src/app/page";
+import { demoRoutes } from "../../src/demo";
+import { match } from "../../src/demo/router";
 import {
   czechAccountFromIban,
   previewNumberingPattern,
   type WorkspaceDetail,
 } from "../../src/page/settings/models";
 import * as Settings from "../../src/page/settings/settings";
+import type { Markup } from "../../src/ui/html";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, renderPath, signedIn, WS } from "../support";
 
-const renderText = async (
-  view: (h: Html.H<Settings.Message>) => View.Content<Settings.Message>,
-): Promise<string> => {
+const renderText = async (view: (send: Send<Settings.Message>) => Markup): Promise<string> => {
   const fixture = Html.component({
     name: "SettingsViewFixture",
     model: Schema.Null,
@@ -45,9 +47,26 @@ const renderText = async (
   }).make({
     init: () => null,
     update: () => null,
-    view,
+    view: (h) => renderActions(h, view(createSend(Symbol("test")))),
   });
   return (await Effect.runPromise(HtmlServer.renderToHtml(fixture, {}))).html;
+};
+
+const workspaceFixture = <A>(endpoint: string, schema: Schema.Decoder<A>) => {
+  const path = `/api/v1/workspaces/${DEMO_WORKSPACE.id}/${endpoint}`;
+  const fixture = match(demoRoutes, "GET", path);
+  if (fixture === undefined) throw new Error(`Missing fixture for ${path}`);
+  return Effect.runSync(
+    Schema.decodeUnknownEffect(schema)(
+      fixture.route.respond({
+        method: "GET",
+        path,
+        params: fixture.params,
+        query: new URLSearchParams(),
+        body: null,
+      }),
+    ),
+  );
 };
 
 const sampleWorkspace: WorkspaceDetail = {
@@ -105,7 +124,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
           const route: Settings.Route = { _tag: "Settings", ws: WS, section };
           const ctx = ctxFor({ route, locale });
           const { model } = Settings.init(route, ctx);
-          const html = await renderText((h) => Settings.view(model, ctx, h));
+          const html = await renderText((send) => Settings.view(model, ctx, send));
           return { html, title: Settings.title(model, ctx) };
         }),
       ),
@@ -123,7 +142,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     const { model } = Settings.init(route, ctxCs);
     expect(Settings.title(model, ctxCs)).toBe("Více");
     expect(Settings.title(model, ctxEn)).toBe("More");
-    const html = await renderText((h) => Settings.view(model, ctxEn, h));
+    const html = await renderText((send) => Settings.view(model, ctxEn, send));
     expect(html).toContain(`/w/${WS}/settings/issuing-entity`);
     expect(html).toContain("/account/profile");
     expect(html).toContain(`/w/${WS}/templates`);
@@ -254,7 +273,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     ).model;
     model = Settings.update(model, Settings.Message.ClickedAskChangeTaxRegime(), ctx).model;
     expect(model.taxForm.confirmOpen).toBe(true);
-    expect(await renderText((h) => Settings.view(model, ctx, h))).toContain(
+    expect(await renderText((send) => Settings.view(model, ctx, send))).toContain(
       "kb-tax-confirm-dialog",
     );
 
@@ -289,12 +308,14 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       }),
       ctx,
     ).model;
-    const html = await renderText((h) => Settings.view(model, ctx, h));
+    const html = await renderText((send) => Settings.view(model, ctx, send));
     expect(html).toContain("19-2000145399/0800");
     expect(html).toContain("GIBACZPX");
 
     model = Settings.update(model, Settings.Message.ClickedEditBank({ id: accId }), ctx).model;
     expect(model.bankForm.editingId).toBe(accId);
+    const editing = await renderText((send) => Settings.view(model, ctx, send));
+    expect(editing).toContain("Save changes");
     model = Settings.update(model, Settings.Message.ClickedAskRemoveBank({ id: accId }), ctx).model;
     expect(model.bankForm.removingId).toBe(accId);
   });
@@ -304,7 +325,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     const ctx = ctxFor({ route, locale: "en" });
     let { model } = Settings.init(route, ctx);
 
-    const classicHtml = await renderText((h) => Settings.view(model, ctx, h));
+    const classicHtml = await renderText((send) => Settings.view(model, ctx, send));
     expect(classicHtml).toContain('data-slot="pdf-mini-classic"');
     expect(classicHtml).not.toContain('data-slot="pdf-mini-modern"');
 
@@ -313,7 +334,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       Settings.Message.SelectedPdfTemplate({ template: "modern_minimal" }),
       ctx,
     ).model;
-    const modernHtml = await renderText((h) => Settings.view(model, ctx, h));
+    const modernHtml = await renderText((send) => Settings.view(model, ctx, send));
     expect(modernHtml).toContain('data-slot="pdf-mini-modern"');
     expect(modernHtml).not.toContain('data-slot="pdf-mini-classic"');
 
@@ -344,8 +365,13 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       ctx,
     ).model;
     expect(model.numberingForm.pattern).toBe("YYYY-NNNN-MM");
-    const html = await renderText((h) => Settings.view(model, ctx, h));
+    const html = await renderText((send) => Settings.view(model, ctx, send));
     expect(html).toContain("2026-0001-11");
+
+    const items = workspaceFixture("numbering-series", Schema.Array(NumberingSeriesView));
+    model = Settings.update(model, Settings.Message.GotSeries({ seq: 1, items }), ctx).model;
+    const loaded = await renderText((send) => Settings.view(model, ctx, send));
+    for (const series of items) expect(loaded).toContain(series.name);
   });
 
   test("updates Document Defaults and Overdue Reminders offsets + auto-send PTD", () => {
@@ -418,7 +444,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     }
 
     // Verify all 10 areas appear in the rendered scope matrix
-    const matrixHtml = await renderText((h) => Settings.view(model, ctx, h));
+    const matrixHtml = await renderText((send) => Settings.view(model, ctx, send));
     expect(matrixHtml).toContain('data-slot="scope-matrix"');
     expect(matrixHtml).toContain("Documents");
     expect(matrixHtml).toContain("Share links");
@@ -451,7 +477,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       ctx,
     ).model;
     expect(model.apiKeysForm.createdSecret).toBe(secret);
-    expect(await renderText((h) => Settings.view(model, ctx, h))).toContain(secret);
+    expect(await renderText((send) => Settings.view(model, ctx, send))).toContain(secret);
 
     model = Settings.update(model, Settings.Message.ClickedDismissApiKeySecret(), ctx).model;
     expect(model.apiKeysForm.createdSecret).toBeNull();
@@ -475,7 +501,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       Settings.Message.GotConnectedApps({ seq: 1, items: [app] }),
       ctx,
     ).model;
-    const html = await renderText((h) => Settings.view(model, ctx, h));
+    const html = await renderText((send) => Settings.view(model, ctx, send));
     expect(html).toContain("Claude Desktop");
     expect(html).toContain("claude.ai");
 
@@ -520,10 +546,12 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     expect(res.model.dangerForm.closing).toBe(true);
   });
 
-  test("handles Team invitations and role changes", () => {
+  test("renders Team members and invitations and submits a new invitation", async () => {
     const route: Settings.Route = { _tag: "Settings", ws: WS, section: "team" };
-    const ctx = ctxFor({ route, locale: "cs" });
+    const ctx = ctxFor({ route, locale: "en", session: signedIn });
     let { model } = Settings.init(route, ctx);
+    const initial = await renderText((send) => Settings.view(model, ctx, send));
+    expect(initial).toContain(">Members<");
     model = Settings.update(
       model,
       Settings.Message.ChangedInviteEmail({ value: "ucetni@example.cz" }),
@@ -537,10 +565,21 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     const sent = Settings.update(model, Settings.Message.ClickedSendInvite(), ctx);
     expect(sent.commands?.length).toBe(1);
 
-    const invId = InvitationId.make("0193a000-0000-7000-8000-000000000401");
-    const seriesId = NumberingSeriesId.make("0193a000-0000-7000-8000-000000000301");
-    expect(invId).toBeTruthy();
-    expect(seriesId).toBeTruthy();
+    const members = workspaceFixture("members", Schema.Array(MemberView));
+    const invitations = workspaceFixture("invitations", Schema.Array(InvitationView));
+    model = Settings.update(
+      model,
+      Settings.Message.GotMembers({ seq: 1, items: members }),
+      ctx,
+    ).model;
+    model = Settings.update(
+      model,
+      Settings.Message.GotInvitations({ seq: 1, items: invitations }),
+      ctx,
+    ).model;
+    const html = await renderText((send) => Settings.view(model, ctx, send));
+    expect(html).toContain("petr.dvorak@example.cz");
+    expect(html).toContain("tomas.kral@example.cz");
   });
 
   test("server-renders Settings and More routes cleanly via SSR", async () => {

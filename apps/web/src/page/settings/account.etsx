@@ -1,5 +1,4 @@
 import { UiSchema } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
 /**
  * Account & Security Settings page (Screen 22, route `Account`).
  * Tabs: profile, appearance, security (passkeys + password), sessions, danger (soft-delete).
@@ -10,6 +9,7 @@ import {
   type AccountPreferencesPatch,
   type ThemeSource,
 } from "@kvitbit/api-contract";
+import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Api, I18n, Theme } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -1157,7 +1157,7 @@ export const title: {
 
 const tabLabel = (locale: Locale, tab: AccountTab): string => sCopy(locale, `account.nav.${tab}`);
 
-const viewProfile = (model: Model, ctx: PageContext, _h: Html.H<Message>): Markup<Message> => {
+const viewProfile = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const currentEmail = ctx.session._tag === "SignedIn" ? ctx.session.user.email : "";
 
@@ -1170,7 +1170,7 @@ const viewProfile = (model: Model, ctx: PageContext, _h: Html.H<Message>): Marku
             id="kb-account-name"
             label={t.t("account.profile.name")}
             value={model.profile.name}
-            onInput={(value) => Message.ChangedName({ value })}
+            onInput={(value) => send(Message.ChangedName({ value }))}
             autocomplete="name"
           />
           <div data-slot="field" class={ui.field}>
@@ -1182,7 +1182,9 @@ const viewProfile = (model: Model, ctx: PageContext, _h: Html.H<Message>): Marku
                 { id: "cs", label: "Čeština" },
                 { id: "en", label: "English" },
               ]}
-              onSelect={(id) => Message.ChangedLocale({ locale: id === "en" ? "en" : "cs" })}
+              onSelect={(id) =>
+                id === "en" || id === "cs" ? send(Message.ChangedLocale({ locale: id })) : undefined
+              }
             />
           </div>
         </div>
@@ -1191,7 +1193,7 @@ const viewProfile = (model: Model, ctx: PageContext, _h: Html.H<Message>): Marku
             label={sCopy(ctx.locale, "account.profile.save")}
             variant="primary"
             busy={model.profile.savingProfile}
-            onClick={Message.ClickedSaveProfile()}
+            onClick={send(Message.ClickedSaveProfile())}
           />
         </div>
       </Card>
@@ -1212,13 +1214,13 @@ const viewProfile = (model: Model, ctx: PageContext, _h: Html.H<Message>): Marku
             label={sCopy(ctx.locale, "account.profile.newEmail")}
             type="email"
             value={model.profile.newEmail}
-            onInput={(value) => Message.ChangedNewEmail({ value })}
+            onInput={(value) => send(Message.ChangedNewEmail({ value }))}
             autocomplete="email"
           />
           <Button
             label={t.t("account.profile.changeEmail")}
             busy={model.profile.savingEmail}
-            onClick={Message.ClickedChangeEmail()}
+            onClick={send(Message.ClickedChangeEmail())}
           />
         </div>
       </Card>
@@ -1226,10 +1228,7 @@ const viewProfile = (model: Model, ctx: PageContext, _h: Html.H<Message>): Marku
   );
 };
 
-const viewAppearancePreview = (
-  _h: Html.H<Message>,
-  t: ReturnType<typeof translator>,
-): Markup<Message> => (
+const viewAppearancePreview = (t: ReturnType<typeof translator>): Markup => (
   <Card>
     <CardTitle title={t.t("account.appearance.preview")} />
     <div
@@ -1264,10 +1263,10 @@ const viewAppearancePreview = (
 );
 
 const viewThemePresets = (
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   activePreset: (typeof Theme.PRESET_IDS)[number] | null,
-): Markup<Message> => (
+): Markup => (
   <div class={"flex flex-col gap-3"}>
     <h3>{t.t("account.appearance.presets")}</h3>
     <div class={"grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-2.5"}>
@@ -1279,7 +1278,7 @@ const viewThemePresets = (
             class={selectableCardVariants({ layout: "row", selected: activePreset === id })}
             aria-pressed={String(activePreset === id ? "true" : "false")}
             data-preset={id}
-            onClick={Message.SelectedPreset({ preset: id })}
+            onClick={send(Message.SelectedPreset({ preset: id }))}
           >
             <span
               class={
@@ -1297,9 +1296,9 @@ const viewThemePresets = (
 
 const viewThemePreferences = (
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
-): Markup<Message> => (
+): Markup => (
   <div data-slot={"form-grid"} class={ui.formGridAuto}>
     <div data-slot={"field"} class={ui.field}>
       <span class={ui.fieldLabel}>{t.t("account.appearance.style")}</span>
@@ -1311,7 +1310,9 @@ const viewThemePreferences = (
           id: s,
           label: t.translate(Theme.styleNameText(s)),
         }))}
-        onSelect={(id) => Message.SelectedStyle({ style: id === "cozy" ? "cozy" : "elegant" })}
+        onSelect={(id) =>
+          id === "cozy" || id === "elegant" ? send(Message.SelectedStyle({ style: id })) : undefined
+        }
       />
       <span class={ui.fieldHint}>
         {t.translate(I18n.enumText({ name: "themeStyleHint", value: ctx.prefs.style }))}
@@ -1328,9 +1329,9 @@ const viewThemePreferences = (
           label: t.translate(Theme.modeNameText(m)),
         }))}
         onSelect={(id) =>
-          Message.SelectedMode({
-            mode: id === "light" || id === "dark" ? id : "system",
-          })
+          id === "light" || id === "dark" || id === "system"
+            ? send(Message.SelectedMode({ mode: id }))
+            : undefined
         }
       />
     </div>
@@ -1345,16 +1346,16 @@ const viewThemePreferences = (
           label: t.translate(Theme.contrastNameText(c)),
         }))}
         onSelect={(id) =>
-          Message.SelectedContrast({
-            contrast: id === "medium" || id === "high" ? id : "standard",
-          })
+          id === "medium" || id === "high" || id === "standard"
+            ? send(Message.SelectedContrast({ contrast: id }))
+            : undefined
         }
       />
     </div>
   </div>
 );
 
-const viewAppearance = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
+const viewAppearance = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const activePreset = ctx.prefs.theme._tag === "Preset" ? ctx.prefs.theme.id : null;
 
@@ -1370,7 +1371,7 @@ const viewAppearance = (model: Model, ctx: PageContext, h: Html.H<Message>): Mar
               label={sCopy(ctx.locale, "account.appearance.savePrefs")}
               variant={"primary"}
               busy={model.appearance.saving}
-              onClick={Message.ClickedSaveAppearance()}
+              onClick={send(Message.ClickedSaveAppearance())}
             />,
           ]}
         />
@@ -1379,7 +1380,7 @@ const viewAppearance = (model: Model, ctx: PageContext, h: Html.H<Message>): Mar
             ? [<Banner tone={"info"} text={t.t("account.appearance.unsaved")} />]
             : []}
         </div>
-        {viewThemePresets(h, t, activePreset)}
+        {viewThemePresets(send, t, activePreset)}
         <div class={"flex flex-wrap items-end gap-2.5 [&>[data-slot=field]]:flex-[1_1_200px]"}>
           <TextField
             id={"kb-account-seed"}
@@ -1389,27 +1390,27 @@ const viewAppearance = (model: Model, ctx: PageContext, h: Html.H<Message>): Mar
             value={model.appearance.seedInput}
             error={model.appearance.seedError ?? undefined}
             mono={true}
-            onInput={(value) => Message.ChangedSeedInput({ value })}
+            onInput={(value) => send(Message.ChangedSeedInput({ value }))}
           />
           <Button
             label={sCopy(ctx.locale, "account.appearance.applySeed")}
-            onClick={Message.ClickedApplySeed()}
+            onClick={send(Message.ClickedApplySeed())}
           />
         </div>
-        {viewThemePreferences(ctx, h, t)}
+        {viewThemePreferences(ctx, send, t)}
       </Card>
-      {viewAppearancePreview(h, t)}
+      {viewAppearancePreview(t)}
     </div>
   );
 };
 
 const viewPasskeyTable = (
   model: Model,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   passkeys: ReadonlyArray<PasskeyItem> | undefined,
-): Markup<Message> => (
-  <Table
+): Markup => (
+  <Table<PasskeyItem>
     caption={t.t("account.security.passkeys")}
     rows={passkeys ?? []}
     rowKey={(row) => row.id}
@@ -1423,19 +1424,19 @@ const viewPasskeyTable = (
                 class={controlVariants({ kind: "input" })}
                 value={model.security.renameValue}
                 aria-label={t.t("account.security.passkeyName")}
-                onInput={({ value }) => Message.ChangedRenamePasskey({ value })}
+                onInput={({ value }) => send(Message.ChangedRenamePasskey({ value }))}
               />
               <Button
                 label={t.t("common.action.save")}
                 small={true}
                 variant={"primary"}
-                onClick={Message.ClickedConfirmRenamePasskey()}
+                onClick={send(Message.ClickedConfirmRenamePasskey())}
               />
               <Button
                 label={t.t("common.action.cancel")}
                 small={true}
                 variant={"ghost"}
-                onClick={Message.ClickedCancelRenamePasskey()}
+                onClick={send(Message.ClickedCancelRenamePasskey())}
               />
             </div>
           ) : (
@@ -1455,17 +1456,19 @@ const viewPasskeyTable = (
               label={t.t("common.action.rename")}
               small={true}
               variant={"ghost"}
-              onClick={Message.ClickedStartRenamePasskey({
-                id: row.id,
-                currentName: row.name,
-              })}
+              onClick={send(
+                Message.ClickedStartRenamePasskey({
+                  id: row.id,
+                  currentName: row.name,
+                }),
+              )}
             />
             <Button
               label={t.t("common.action.remove")}
               small={true}
               variant={"danger"}
               disabled={!canRemovePasskey(model.security, row.id)}
-              onClick={Message.ClickedAskRemovePasskey({ id: row.id })}
+              onClick={send(Message.ClickedAskRemovePasskey({ id: row.id }))}
             />
           </div>
         ),
@@ -1477,10 +1480,10 @@ const viewPasskeyTable = (
 const viewSecurityPasskeys = (
   model: Model,
   ctx: PageContext,
-  h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   passkeys: ReadonlyArray<PasskeyItem> | undefined,
-): Markup<Message> => (
+): Markup => (
   <Card>
     <CardTitle title={t.t("account.security.passkeys")} />
     <div class={"flex flex-wrap items-end gap-2.5 [&>[data-slot=field]]:flex-[1_1_200px]"}>
@@ -1489,13 +1492,13 @@ const viewSecurityPasskeys = (
         label={t.t("account.security.passkeyName")}
         placeholder={sCopy(ctx.locale, "account.security.passkeyPlaceholder")}
         value={model.security.newPasskeyName}
-        onInput={(value) => Message.ChangedNewPasskeyName({ value })}
+        onInput={(value) => send(Message.ChangedNewPasskeyName({ value }))}
       />
       <Button
         label={t.t("account.security.addPasskey")}
         variant={"primary"}
         busy={model.security.addingPasskey}
-        onClick={Message.ClickedAddPasskey()}
+        onClick={send(Message.ClickedAddPasskey())}
       />
     </div>
     {model.security.hasPassword._tag === "Failed" && model.security.passkeys._tag !== "Failed"
@@ -1507,7 +1510,7 @@ const viewSecurityPasskeys = (
               <Button
                 label={t.t("common.action.retry")}
                 small={true}
-                onClick={Message.ClickedRetry()}
+                onClick={send(Message.ClickedRetry())}
               />
             }
           />,
@@ -1524,23 +1527,23 @@ const viewSecurityPasskeys = (
                 <Button
                   label={t.t("common.action.retry")}
                   small={true}
-                  onClick={Message.ClickedRetry()}
+                  onClick={send(Message.ClickedRetry())}
                 />
               }
             />,
           ]
         : passkeys !== undefined && passkeys.length === 0
           ? [<EmptyState title={t.t("account.security.noPasskeys")} />]
-          : [viewPasskeyTable(model, h, t, passkeys)]}
+          : [viewPasskeyTable(model, send, t, passkeys)]}
   </Card>
 );
 
 const viewSecurityPassword = (
   ctx: PageContext,
   model: Model,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
-): Markup<Message> => (
+): Markup => (
   <Card>
     <CardTitle title={t.t("account.security.changePassword")} />
     {model.security.passwordError !== null
@@ -1553,7 +1556,7 @@ const viewSecurityPassword = (
         type={"password"}
         value={model.security.currentPassword}
         autocomplete={"current-password"}
-        onInput={(value) => Message.ChangedCurrentPassword({ value })}
+        onInput={(value) => send(Message.ChangedCurrentPassword({ value }))}
       />
       <TextField
         id={"kb-pw-new"}
@@ -1561,7 +1564,7 @@ const viewSecurityPassword = (
         type={"password"}
         value={model.security.newPassword}
         autocomplete={"new-password"}
-        onInput={(value) => Message.ChangedNewPassword({ value })}
+        onInput={(value) => send(Message.ChangedNewPassword({ value }))}
       />
       <TextField
         id={"kb-pw-confirm"}
@@ -1569,21 +1572,21 @@ const viewSecurityPassword = (
         type={"password"}
         value={model.security.confirmPassword}
         autocomplete={"new-password"}
-        onInput={(value) => Message.ChangedConfirmPassword({ value })}
+        onInput={(value) => send(Message.ChangedConfirmPassword({ value }))}
       />
     </div>
     <Checkbox
       id={"kb-pw-signout-others"}
       label={t.t("account.security.signOutOthers")}
       checked={model.security.signOutOthers}
-      onToggle={(checked) => Message.ToggledSignOutOthers({ checked })}
+      onToggle={(checked) => send(Message.ToggledSignOutOthers({ checked }))}
     />
     <div class={ui.row}>
       <Button
         label={t.t("account.security.changePassword")}
         variant={"primary"}
         busy={model.security.savingPassword}
-        onClick={Message.ClickedChangePassword()}
+        onClick={send(Message.ClickedChangePassword())}
       />
     </div>
   </Card>
@@ -1591,10 +1594,10 @@ const viewSecurityPassword = (
 
 const viewRemovePasskeyDialog = (
   model: Model,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   removing: PasskeyItem | undefined,
-): ReadonlyArray<Markup<Message>> =>
+): ReadonlyArray<Markup> =>
   removing !== undefined
     ? [
         <Dialog
@@ -1606,22 +1609,22 @@ const viewRemovePasskeyDialog = (
             <Button
               label={t.t("common.action.cancel")}
               disabled={model.security.removingPasskey}
-              onClick={Message.ClickedCancelRemovePasskey()}
+              onClick={send(Message.ClickedCancelRemovePasskey())}
             />,
             <Button
               label={t.t("common.action.remove")}
               variant={"danger"}
               busy={model.security.removingPasskey}
               disabled={!canRemovePasskey(model.security, removing.id)}
-              onClick={Message.ClickedConfirmRemovePasskey()}
+              onClick={send(Message.ClickedConfirmRemovePasskey())}
             />,
           ]}
-          onClose={Message.ClickedCancelRemovePasskey()}
+          onClose={send(Message.ClickedCancelRemovePasskey())}
         />,
       ]
     : [];
 
-const viewSecurity = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
+const viewSecurity = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const passkeys = Remote.dataOf(model.security.passkeys);
   const removing =
@@ -1633,20 +1636,20 @@ const viewSecurity = (model: Model, ctx: PageContext, h: Html.H<Message>): Marku
 
   return (
     <div class={ui.stack}>
-      {viewSecurityPasskeys(model, ctx, h, t, passkeys)}
-      {viewSecurityPassword(ctx, model, h, t)}
-      {viewRemovePasskeyDialog(model, h, t, removing)}
+      {viewSecurityPasskeys(model, ctx, send, t, passkeys)}
+      {viewSecurityPassword(ctx, model, send, t)}
+      {viewRemovePasskeyDialog(model, send, t, removing)}
     </div>
   );
 };
 
 const viewSessionTable = (
   model: Model,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   rows: ReadonlyArray<SessionItem> | undefined,
-): Markup<Message> => (
-  <Table
+): Markup => (
+  <Table<SessionItem>
     caption={t.t("account.security.sessions")}
     rows={rows ?? []}
     rowKey={(s) => s.id}
@@ -1687,7 +1690,7 @@ const viewSessionTable = (
               variant={"danger"}
               busy={model.sessions.revokingId === s.id}
               disabled={model.sessions.revokingOthers || model.sessions.revokingId !== null}
-              onClick={Message.ClickedRevokeSession({ id: s.id })}
+              onClick={send(Message.ClickedRevokeSession({ id: s.id }))}
             />
           ),
       },
@@ -1698,10 +1701,10 @@ const viewSessionTable = (
 const viewSessionRows = (
   model: Model,
   ctx: PageContext,
-  h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   rows: ReadonlyArray<SessionItem> | undefined,
-): ReadonlyArray<Markup<Message>> =>
+): ReadonlyArray<Markup> =>
   model.sessions.list._tag === "Loading"
     ? [<Skeleton width={"100%"} height={"48px"} />, <Skeleton width={"100%"} height={"48px"} />]
     : model.sessions.list._tag === "Failed"
@@ -1713,16 +1716,16 @@ const viewSessionRows = (
               <Button
                 label={t.t("common.action.retry")}
                 small={true}
-                onClick={Message.ClickedRetry()}
+                onClick={send(Message.ClickedRetry())}
               />
             }
           />,
         ]
       : rows !== undefined && rows.length === 0
         ? [<EmptyState title={sCopy(ctx.locale, "account.sessions.empty")} />]
-        : [viewSessionTable(model, h, t, rows)];
+        : [viewSessionTable(model, send, t, rows)];
 
-const viewSessions = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
+const viewSessions = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const rows = Remote.dataOf(model.sessions.list);
 
@@ -1739,17 +1742,17 @@ const viewSessions = (model: Model, ctx: PageContext, h: Html.H<Message>): Marku
               model.sessions.revokingId !== null ||
               !Arr.some(rows ?? [], (session) => !session.current)
             }
-            onClick={Message.ClickedRevokeOtherSessions()}
+            onClick={send(Message.ClickedRevokeOtherSessions())}
           />,
         ]}
       />
       <p class={ui.muted}>{sCopy(ctx.locale, "account.sessions.subtitle")}</p>
-      {viewSessionRows(model, ctx, h, t, rows)}
+      {viewSessionRows(model, ctx, send, t, rows)}
     </Card>
   );
 };
 
-const viewDanger = (model: Model, ctx: PageContext, _h: Html.H<Message>): Markup<Message> => {
+const viewDanger = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const phrase = t.t("account.danger.confirmPhrase");
   const blockingWorkspaces =
@@ -1775,7 +1778,7 @@ const viewDanger = (model: Model, ctx: PageContext, _h: Html.H<Message>): Markup
         value={model.danger.confirmText}
         disabled={blocked}
         mono={true}
-        onInput={(value) => Message.ChangedDeleteConfirm({ value })}
+        onInput={(value) => send(Message.ChangedDeleteConfirm({ value }))}
       />
       <div class={ui.row}>
         <Button
@@ -1783,7 +1786,7 @@ const viewDanger = (model: Model, ctx: PageContext, _h: Html.H<Message>): Markup
           variant="danger"
           disabled={!canSubmit}
           busy={model.danger.deleting}
-          onClick={Message.ClickedDeleteAccount()}
+          onClick={send(Message.ClickedDeleteAccount())}
         />
       </div>
     </Card>
@@ -1799,13 +1802,13 @@ const accountTabViews = {
 };
 
 export const view: {
-  (ctx: PageContext, h: Html.H<Message>): (model: Model) => Markup<Message>;
-  (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message>;
-} = Fn.dual(3, (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
+  (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
+  (model: Model, ctx: PageContext, send: Send<Message>): Markup;
+} = Fn.dual(3, (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const activeTab: AccountTab = model.route._tag === "Account" ? model.route.tab : "profile";
 
-  const body = accountTabViews[activeTab](model, ctx, h);
+  const body = accountTabViews[activeTab](model, ctx, send);
 
   const subtitle =
     ctx.session._tag === "SignedIn" ? { subtitle: ctx.session.user.email } : undefined;

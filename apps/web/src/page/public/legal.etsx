@@ -1,5 +1,5 @@
 import { UiSchema } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
+import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 /**
  * Screen 01 — Legal pages (Terms of Service & Privacy Policy).
  * Route kind `terms | privacy`, full bilingual cs/en copy.
@@ -10,6 +10,7 @@ import * as Schema from "effect/Schema";
 import { copy, translator } from "../../app/i18n";
 import { type PageContext, type PageReturn, RouteCases } from "../../app/page";
 import { href } from "../../app/routing";
+import type { Markup } from "../../ui/html";
 import { Card, LinkButton, PageHeader, Tabs } from "../../ui/kit.etsx";
 
 export const Route = RouteCases.Legal;
@@ -117,7 +118,8 @@ export const title: {
   (model: Model, ctx: PageContext): string;
 } = Fn.dual(2, titleImpl);
 
-const viewImpl = (model: Model, ctx: PageContext, _h: Html.H<Message>) => {
+// @effect-diagnostics-next-line missingPipeableSignature:off
+export const view = (model: Model, ctx: PageContext, _send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const heading = model.kind === "terms" ? t.t("public.legal.terms") : t.t("public.legal.privacy");
   const sections =
@@ -201,8 +203,3 @@ const viewImpl = (model: Model, ctx: PageContext, _h: Html.H<Message>) => {
     </div>
   );
 };
-
-export const view: {
-  (ctx: PageContext, h: Html.H<Message>): (model: Model) => ReturnType<typeof viewImpl>;
-  (model: Model, ctx: PageContext, h: Html.H<Message>): ReturnType<typeof viewImpl>;
-} = Fn.dual(3, viewImpl);

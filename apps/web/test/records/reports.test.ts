@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { IsoDate } from "@kvitbit/domain";
+import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 
@@ -232,7 +233,8 @@ describe("Reports Suite page TEA", () => {
     }).make({
       init: () => loaded.model,
       update: ($) => $.model,
-      view: (h, current) => Reports.view(current, ctx, h),
+      view: (h, current) =>
+        renderActions(h, Reports.view(current, ctx, createSend(Symbol("test")))),
     });
     const { html } = await Effect.runPromise(HtmlServer.renderToHtml(report, {}));
     expect(html).toMatch(dataSlotBarPattern);

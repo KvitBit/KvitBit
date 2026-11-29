@@ -1,0 +1,29 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+pattern send_value() { JsIdentifierExpression() as $name where { $name <: r"^send$" } }
+
+pattern carried_send() {
+  or {
+    send_value(),
+    JsShorthandPropertyObjectMember(name=r"^send$"),
+    JsParenthesizedExpression(expression=carried_send()),
+    JsObjectExpression(members=some carried_send()),
+    JsPropertyObjectMember(value=carried_send()),
+    JsArrayExpression(elements=some carried_send()),
+    JsSpread(argument=carried_send())
+  }
+}
+
+or {
+  JsExport(export_clause=JsVariableDeclarationClause(declaration=JsVariableDeclaration(declarators=some JsVariableDeclarator(id=r"^send$")))) as $use,
+  JsExportNamedSpecifier(local_name=r"^send$") as $use,
+  JsExportNamedShorthandSpecifier(name=r"^send$") as $use,
+  JsExportDefaultExpressionClause(expression=carried_send()) as $use,
+  JsReturnStatement(argument=carried_send()) as $use,
+  JsArrowFunctionExpression(body=carried_send()) as $use,
+  JsVariableDeclarator(initializer=JsInitializerClause(expression=carried_send())) as $use,
+  JsAssignmentExpression(right=carried_send()) as $use
+} where {
+  register_diagnostic(span=$use, message="[no-leaked-send] Keep send local to rendering and call it to construct an Action.", severity="error")
+}

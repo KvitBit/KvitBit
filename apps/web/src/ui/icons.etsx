@@ -1,5 +1,4 @@
 // @effect-diagnostics missingPipeableSignature:off
-import type { Html } from "@effect/ui/html";
 import { type Markup, svgImage } from "./html";
 
 /** Minimal 24px stroke icon set (inline SVG, currentColor). */
@@ -35,10 +34,13 @@ const PATHS = {
 
 export type IconName = keyof typeof PATHS;
 
-export const Icon = <M,>(
-  _h: Html.H<M>,
-  { name, size = 18 }: { readonly name: IconName; readonly size?: number | undefined },
-): Markup<M> => {
+export const Icon = ({
+  name,
+  size = 18,
+}: {
+  readonly name: IconName;
+  readonly size?: number | undefined;
+}): Markup => {
   const image = svgImage(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${PATHS[name]}</svg>`,
   );

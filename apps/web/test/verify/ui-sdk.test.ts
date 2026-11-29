@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { UiSchema } from "@effect/ui";
 import { BrowserHost, Html, HtmlHydrate, HtmlServer } from "@effect/ui/html";
+import { createSend, renderActions, tag } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -46,6 +47,8 @@ const HarnessMessage = UiSchema.TaggedEnum({
   ClickedAction: {},
 });
 
+const send = createSend<typeof HarnessMessage.Type>(Symbol("UiSdkHarness"));
+
 const Harness = Html.component({
   name: "UiSdkHarness",
   model: HarnessModel,
@@ -84,92 +87,97 @@ const Harness = Html.component({
     }
   },
   view: (h, model) =>
-    h.div.children([
-      TextField(h, {
-        id: "h-name",
-        label: "Workspace name",
-        error: "Required",
-        value: model.name,
-        onInput: (value) => HarnessMessage.ChangedName({ value }),
-      }),
-      TextArea(h, {
-        id: "h-notes",
-        label: "Invoice notes",
-        value: model.notes,
-        onInput: (value) => HarnessMessage.ChangedNotes({ value }),
-      }),
-      SelectField(h, {
-        id: "h-status",
-        label: "Document status",
-        value: model.status,
-        options: [
-          { value: "", label: "All statuses" },
-          { value: "draft", label: "Draft" },
-          { value: "issued", label: "Issued" },
-        ],
-        onChange: (value) => HarnessMessage.ChangedStatus({ value }),
-      }),
-      Select(h, {
-        id: "h-bare-locale",
-        label: "Language",
-        value: "cs",
-        options: [
-          { value: "cs", label: "Čeština" },
-          { value: "en", label: "English" },
-        ],
-        onChange: (value) => HarnessMessage.ChangedMode({ value }),
-      }),
-      Segmented(h, {
-        label: "Style profile",
-        selected: model.mode,
-        items: [
-          { id: "elegant", label: "Elegant" },
-          { id: "cozy", label: "Cozy" },
-        ],
-        onSelect: (value) => HarnessMessage.ChangedMode({ value }),
-      }),
-      Checkbox(h, {
-        id: "h-archived",
-        label: "Show archived",
-        checked: model.archived,
-        onToggle: (checked) => HarnessMessage.ToggledArchived({ checked }),
-      }),
-      ToggleChip(h, {
-        label: "Unpaid only",
-        pressed: model.chipOn,
-        onPress: HarnessMessage.ToggledChip(),
-      }),
-      Tabs(h, {
-        label: "Document sections",
-        selected: "preview",
-        items: [
-          { id: "preview", label: "Preview", href: "#preview" },
-          { id: "payments", label: "Payments", href: "#payments" },
-        ],
-      }),
-      Separator(h),
-      Button(h, {
-        label: "Save changes",
-        variant: "primary",
-        onClick: HarnessMessage.ClickedAction(),
-      }),
-      Button(h, {
-        label: "Open confirmation",
-        onClick: HarnessMessage.OpenedDialog(),
-      }),
-      ...(model.dialogOpen
-        ? [
-            Dialog(h, {
-              id: "h-dialog",
-              title: "Confirm action",
-              alert: true,
-              body: [h.p.children(["Proceed with archiving?"])],
-              actions: [Button(h, { label: "Cancel", onClick: HarnessMessage.ClosedDialog() })],
-              onClose: HarnessMessage.ClosedDialog(),
-            }),
-          ]
-        : []),
-    ]),
+    renderActions(
+      h,
+      tag("div", null, [
+        TextField({
+          id: "h-name",
+          label: "Workspace name",
+          error: "Required",
+          value: model.name,
+          onInput: (value) => send(HarnessMessage.ChangedName({ value })),
+        }),
+        TextArea({
+          id: "h-notes",
+          label: "Invoice notes",
+          value: model.notes,
+          onInput: (value) => send(HarnessMessage.ChangedNotes({ value })),
+        }),
+        SelectField({
+          id: "h-status",
+          label: "Document status",
+          value: model.status,
+          options: [
+            { value: "", label: "All statuses" },
+            { value: "draft", label: "Draft" },
+            { value: "issued", label: "Issued" },
+          ],
+          onChange: (value) => send(HarnessMessage.ChangedStatus({ value })),
+        }),
+        Select({
+          id: "h-bare-locale",
+          label: "Language",
+          value: "cs",
+          options: [
+            { value: "cs", label: "Čeština" },
+            { value: "en", label: "English" },
+          ],
+          onChange: (value) => send(HarnessMessage.ChangedMode({ value })),
+        }),
+        Segmented({
+          label: "Style profile",
+          selected: model.mode,
+          items: [
+            { id: "elegant", label: "Elegant" },
+            { id: "cozy", label: "Cozy" },
+          ],
+          onSelect: (value) => send(HarnessMessage.ChangedMode({ value })),
+        }),
+        Checkbox({
+          id: "h-archived",
+          label: "Show archived",
+          checked: model.archived,
+          onToggle: (checked) => send(HarnessMessage.ToggledArchived({ checked })),
+        }),
+        ToggleChip({
+          label: "Unpaid only",
+          pressed: model.chipOn,
+          onPress: send(HarnessMessage.ToggledChip()),
+        }),
+        Tabs({
+          label: "Document sections",
+          selected: "preview",
+          items: [
+            { id: "preview", label: "Preview", href: "#preview" },
+            { id: "payments", label: "Payments", href: "#payments" },
+          ],
+        }),
+        Separator(),
+        Button({
+          label: "Save changes",
+          variant: "primary",
+          onClick: send(HarnessMessage.ClickedAction()),
+        }),
+        Button({
+          label: "Open confirmation",
+          onClick: send(HarnessMessage.OpenedDialog()),
+        }),
+        ...(model.dialogOpen
+          ? [
+              Dialog({
+                id: "h-dialog",
+                title: "Confirm action",
+                alert: true,
+                body: [tag("p", null, "Proceed with archiving?")],
+                actions: [
+                  Button({ label: "Cancel", onClick: send(HarnessMessage.ClosedDialog()) }),
+                ],
+                onClose: send(HarnessMessage.ClosedDialog()),
+              }),
+            ]
+          : []),
+      ]),
+    ),
 });
 
 describe("@ui-sdk/core and @ui-sdk/web integration", () => {

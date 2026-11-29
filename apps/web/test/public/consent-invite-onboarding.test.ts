@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { Html, HtmlServer } from "@effect/ui/html";
 import { HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
 import { ConsentResult, ConsentView, SCOPE_AREAS } from "@kvitbit/api-contract";
 import { InvitationPeek, RegistryResult, WorkspaceSummary, WorkspaceView } from "@kvitbit/domain";
+import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Rec from "effect/Record";
@@ -131,7 +133,7 @@ describe("MCP OAuth 2.1 Consent page (Screen 05)", () => {
 });
 
 describe("Workspace Invitation Landing page (Screen 05)", () => {
-  test("peeks invitation, handles accept -> ReloadSession, decline, and stale-seq", () => {
+  test("peeks invitation, handles accept -> ReloadSession, decline, and stale-seq", async () => {
     const route: Invitation.Route = { _tag: "Invitation", token: "demo-pending" };
     const ctx = ctxFor({ route, locale: "en", session: signedIn });
     const first = Invitation.init(route, ctx);
@@ -174,6 +176,28 @@ describe("Workspace Invitation Landing page (Screen 05)", () => {
     );
     expect(accepted.model.acceptedWorkspace?.slug).toBe(DEMO_WORKSPACE.slug);
     expect(accepted.outMessage?._tag).toBe("ReloadSession");
+
+    const fixture = Html.component({
+      name: "InvitationViewFixture",
+      props: Invitation.Model,
+      model: Invitation.Model,
+      message: Invitation.Message,
+    }).make({
+      init: ($) => $.set($.props),
+      update: ($) => $.set($.model),
+      view: (h, model) => renderActions(h, Invitation.view(model, ctx, createSend(Symbol("test")))),
+    });
+    const render = (model: Invitation.Model) =>
+      Effect.runPromise(HtmlServer.renderToHtml(fixture, model));
+    expect((await render(loaded.model)).html).toContain(peek.email);
+    expect((await render(declined.model)).html).toContain("You declined this invitation");
+    expect((await render(accepted.model)).html).toContain(`Joined ${ws.name}`);
+    const failed = Invitation.update(
+      first.model,
+      Invitation.Message.FailedPeek({ seq: 1, failure: sampleFailure("Unavailable") }),
+      ctx,
+    );
+    expect((await render(failed.model)).html).toContain(">Try again<");
   });
 
   test("SSR renders /invite/:token for anonymous viewers", async () => {

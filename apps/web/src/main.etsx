@@ -1,5 +1,6 @@
 import { Command, type Component, Head, Router, Subscription } from "@effect/ui";
 import { Html, HtmlHead } from "@effect/ui/html";
+import { assertActionOwner, createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -309,8 +310,10 @@ const changedDate = Subscription.make(
 
 // Effect UI defines the callable component and its additional runtime properties.
 
-export const makeApp = (browserTools?: BrowserTools) =>
-  Html.component({
+export const makeApp = (browserTools?: BrowserTools) => {
+  const owner = Symbol("App");
+  const send = createSend<Message>(owner);
+  return Html.component({
     name: "Kvitbit",
     props: Flags,
     model: Model,
@@ -322,6 +325,7 @@ export const makeApp = (browserTools?: BrowserTools) =>
       return $.set(result.model).run(...(result.commands ?? []));
     },
     update: ($, message) => {
+      assertActionOwner(owner, message);
       const result = update($.model, message);
       return $.set(result.model).run(...(result.commands ?? []));
     },
@@ -338,8 +342,10 @@ export const makeApp = (browserTools?: BrowserTools) =>
       ...feedbackSubscription(model),
       ...webMcpSubscriptions({ browser: browserTools, page: contextOf(model) }),
     ],
-    view: (_h, model) => <Shell model={model} ctx={contextOf(model)} />,
+    view: (h, model) =>
+      renderActions(h, <Shell handle={h} model={model} ctx={contextOf(model)} send={send} />),
     head: ({ model }) => [Head.title("Kvitbit"), HtmlHead.lang(model.prefs.locale)],
   });
+};
 
 export const App = makeApp();

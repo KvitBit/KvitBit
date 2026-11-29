@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { HtmlServer } from "@effect/ui/html";
 import { HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
 import { ContactId } from "@kvitbit/domain";
 import * as Effect from "effect/Effect";
+import { RunApi } from "../../src/app/commands";
 import { definePage } from "../../src/app/page";
 import * as Contacts from "../../src/page/records/contacts.etsx";
 import type { ContactRecord } from "../../src/page/records/shared.etsx";
@@ -159,5 +161,34 @@ describe("Contacts page TEA", () => {
         .expect(countryInput)
         .toHaveValue("SK");
     }).pipe(Effect.scoped, Effect.runPromise);
+  });
+
+  test("renders a loaded contact in the list and on its detail page", async () => {
+    const listRoute: Contacts.Route = { _tag: "Contacts", ws: WS, query: {} };
+    const detailRoute: Contacts.Route = {
+      _tag: "Contact",
+      ws: WS,
+      id: ContactId.make(SAMPLE_CONTACT.id),
+      mode: "view",
+    };
+    const page = definePage("LoadedContactsFixture", {
+      ...Contacts,
+      init(route, ctx) {
+        const { model } = Contacts.init(route, ctx);
+        const message =
+          route._tag === "Contacts"
+            ? Contacts.Message.LoadedList({ seq: 1, contacts: [SAMPLE_CONTACT] })
+            : Contacts.Message.LoadedDetail({ seq: 1, contact: SAMPLE_CONTACT });
+        return { model: Contacts.update(model, message, ctx).model };
+      },
+    });
+    const list = HtmlServer.renderToHtml(page, ctxFor({ route: listRoute }));
+    const detail = HtmlServer.renderToHtml(page, ctxFor({ route: detailRoute }));
+    const rendered = await Effect.runPromise(
+      Effect.all([list, detail], { concurrency: 2 }).pipe(Effect.provide(RunApi.layer)),
+    );
+    for (const { html } of rendered) {
+      expect(html).toContain(SAMPLE_CONTACT.name);
+    }
   });
 });

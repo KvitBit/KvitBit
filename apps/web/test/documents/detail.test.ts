@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
-import type { DocumentView } from "@kvitbit/domain";
+import { type DocumentView, IsoDate, PaymentId } from "@kvitbit/domain";
+import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Effect from "effect/Effect";
 
 import * as Detail from "../../src/page/documents/detail.etsx";
+import type { PaymentViewData } from "../../src/page/documents/shared.etsx";
 import { ctxFor, renderPath, WS } from "../support";
 import { DOC_ID, runCommand, sampleProforma, sessionWithRole } from "./fixtures";
 
@@ -12,21 +14,26 @@ const requestKeyPattern = /^[0-9a-f-]{36}$/;
 describe("DocumentDetail page (Screen 11)", () => {
   const route: Detail.Route = { _tag: "Document", ws: WS, id: DOC_ID, tab: "preview" };
 
-  const loadedDetail = (doc: DocumentView, ctx = ctxFor({ route, locale: "en" })) => {
+  const loadedDetail = (
+    doc: DocumentView,
+    ctx = ctxFor({ route, locale: "en" }),
+    payments: ReadonlyArray<PaymentViewData> = [],
+  ) => {
     const update = (current: Detail.Model, message: Detail.Message) =>
       Detail.update(current, message, ctx);
-    const initial = Detail.init(route, ctx).model;
+    const initial = Detail.init(ctx.route._tag === "Document" ? ctx.route : route, ctx).model;
     const { model } = update(
       initial,
       Detail.Message.LoadedDetail({
         seq: 1,
-        data: { doc, payments: [], history: [], shareViews: [] },
+        data: { doc, payments, history: [], shareViews: [] },
       }),
     );
     return { model, update, ctx };
   };
 
   const renderDetail = (model: Detail.Model, ctx: ReturnType<typeof ctxFor>) => {
+    const send = createSend<Detail.Message>(Symbol("DetailTest"));
     const component = Html.component({
       name: "DetailTest",
       model: Detail.Model,
@@ -34,7 +41,7 @@ describe("DocumentDetail page (Screen 11)", () => {
     }).make({
       init: () => model,
       update: ($) => $.model,
-      view: (h, current) => Detail.view(current, ctx, h),
+      view: (h, current) => renderActions(h, Detail.view(current, ctx, send)),
     });
     return Effect.runPromise(HtmlServer.renderToHtml(component, {}));
   };
@@ -218,6 +225,49 @@ describe("DocumentDetail page (Screen 11)", () => {
     };
     expect(member.update(unlock, Detail.Message.SubmittedUnlock()).commands).toBeUndefined();
     expect(admin.update(unlock, Detail.Message.SubmittedUnlock()).commands?.length).toBe(1);
+  });
+
+  test("renders recorded payments with their tax document and remove action", async () => {
+    const ctx = ctxFor({ route: { ...route, tab: "payments" }, locale: "en" });
+    const { model: empty } = loadedDetail(sampleProforma, ctx);
+    expect((await renderDetail(empty, ctx)).html).toContain("No payments recorded");
+
+    const { model } = loadedDetail(sampleProforma, ctx, [
+      {
+        id: PaymentId.make("0193a000-0000-7000-8000-000000000701"),
+        revision: 1,
+        target: { document: DOC_ID },
+        amount: sampleProforma.totals.gross,
+        method: "bank_transfer",
+        note: "November settlement",
+        paidOn: IsoDate.make("2026-11-10"),
+        createdAt: "2026-11-10T00:00:00Z",
+        taxDocument: DOC_ID,
+      },
+    ]);
+    const { html } = await renderDetail(model, ctx);
+    expect(html).toContain("November settlement");
+    expect(html).toContain(">Remove<");
+    expect(html).toContain("Tax document");
+  });
+
+  test("renders the sharing controls for an active link", async () => {
+    const ctx = ctxFor({ route: { ...route, tab: "share" }, locale: "en" });
+    const { model: empty } = loadedDetail(sampleProforma, ctx);
+    expect((await renderDetail(empty, ctx)).html).toContain("No active share link yet.");
+
+    const url = "https://example.test/shared-document";
+    const { model } = loadedDetail(
+      {
+        ...sampleProforma,
+        share: { url, views: 2, lastViewedAt: null },
+      },
+      ctx,
+    );
+    const { html } = await renderDetail(model, ctx);
+    expect(html).toContain(url);
+    expect(html).toContain("Copy link");
+    expect(html).toContain("Revoke link");
   });
 
   test("renders cs and en via SSR", async () => {

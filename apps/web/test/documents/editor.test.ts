@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
 import { CurrencyCode, type DocumentView, IsoDate, LineView, StatutoryNote } from "@kvitbit/domain";
+import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import { ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -109,6 +110,7 @@ const preparedEditor = (
 };
 
 const renderEditor = (model: Editor.Model, ctx: ReturnType<typeof ctxFor>) => {
+  const send = createSend<Editor.Message>(Symbol("EditorTest"));
   const component = Html.component({
     name: "EditorTest",
     model: Editor.Model,
@@ -116,7 +118,7 @@ const renderEditor = (model: Editor.Model, ctx: ReturnType<typeof ctxFor>) => {
   }).make({
     init: () => model,
     update: ($) => $.model,
-    view: (h, current) => Editor.view(current, ctx, h),
+    view: (h, current) => renderActions(h, Editor.view(current, ctx, send)),
   });
   return Effect.runPromise(HtmlServer.renderToHtml(component, {}));
 };
@@ -437,7 +439,7 @@ describe("DocumentEditor page (Screen 10)", () => {
   });
 
   test("serializes autosave creation and newer edits, and replays the exact attempt after a lost reply", async () => {
-    const { update, model, describeLine } = preparedEditor(null);
+    const { update, model, describeLine, ctx } = preparedEditor(null);
     const first = describeLine(model, "First version");
     const mint = update(first.model, Editor.Message.AutosaveDue({ seq: first.model.previewSeq }));
     const create = update(mint.model, await runCommand({ commands: mint.commands }));
@@ -467,6 +469,7 @@ describe("DocumentEditor page (Screen 10)", () => {
       return jsonDocument({ ...draft, revision: 20 });
     };
     const failed = update(ready.model, await runCommand({ commands: create.commands, fetch }));
+    expect((await renderEditor(failed.model, ctx)).html).toContain("Zkusit znovu");
     const retry = update(failed.model, Editor.Message.ClickedRetryAutosave());
     const patch = update(retry.model, await runCommand({ commands: retry.commands, fetch }));
     const saved = update(patch.model, await runCommand({ commands: patch.commands, fetch }));
@@ -485,7 +488,7 @@ describe("DocumentEditor page (Screen 10)", () => {
   });
 
   test("a stale draft stops issuance and autosave, and reload keeps local edits for review", async () => {
-    const { update, describeLine, model } = preparedEditor(draft);
+    const { update, describeLine, model, ctx } = preparedEditor(draft);
     const edited = describeLine(model, "Keep this local");
     const save = update(edited.model, Editor.Message.ClickedIssue());
     const conflict = update(
@@ -498,6 +501,7 @@ describe("DocumentEditor page (Screen 10)", () => {
     );
     expect(conflict.model.revisionState).toBe("stale");
     expect(conflict.commands).toBeUndefined();
+    expect((await renderEditor(conflict.model, ctx)).html).toContain("Načíst aktuální verzi");
     expect(update(conflict.model, Editor.Message.ClickedIssue()).commands).toBeUndefined();
 
     const reload = update(conflict.model, Editor.Message.ClickedReloadRevision());

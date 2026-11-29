@@ -1,5 +1,5 @@
+// @effect-diagnostics missingPipeableSignature:off
 import { UiSchema } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
 /**
  * Screen 10 — Document Editor (Draft & Issued-edit): split-screen editor with VAT/FX preview
  * via @kvitbit/ui-port ViewModels.calculate, Tax Regime variants, ARES quick-add contact,
@@ -24,6 +24,7 @@ import {
   type VatTreatment,
   type WorkspaceId,
 } from "@kvitbit/domain";
+import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -1869,7 +1870,7 @@ const manualFxRate = (model: Model): ViewModels.FxRate | null => {
     : null;
 };
 
-const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
+export const view = (model: Model, ctx: PageContext, send: Send<Message>) => {
   const { locale } = ctx;
   const ws = ctx.workspace;
   if (ws === null) {
@@ -1895,21 +1896,21 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
         <PageHeader
           title={title(model, ctx)}
           subtitle={txt(locale, "subtitle")}
-          actions={renderEditorActions(h, locale, model, ws, mayEdit, retainedSymbol)}
+          actions={renderEditorActions(send, locale, model, ws, mayEdit, retainedSymbol)}
         />,
-        ...renderEditorError(h, locale, model),
+        ...renderEditorError(send, locale, model),
         ...(mayEdit ? [] : [<Banner text={txt(locale, "readOnly")} tone="info" />]),
-        ...renderRevisionNotice(h, locale, model),
-        ...renderDraftStatus(h, locale, model),
-        ...renderRegimeNotice(h, locale, ws.taxRegime),
+        ...renderRevisionNotice(locale, model),
+        ...renderDraftStatus(locale, model),
+        ...renderRegimeNotice(locale, ws.taxRegime),
         <div class="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.95fr)]">
           <fieldset
             style={{ border: "0", padding: "0", margin: "0", minInlineSize: "0" }}
             disabled={!mayEdit || writeFreezesForm(model)}
           >
-            {renderEditorForm(h, locale, model, data, ws, issuedIso, retainedSymbol)}
+            {renderEditorForm(send, locale, model, data, ws, issuedIso, retainedSymbol)}
           </fieldset>
-          {renderEditorPreview(h, locale, model, data, ws.taxRegime, issuedIso)}
+          {renderEditorPreview(locale, model, data, ws.taxRegime, issuedIso)}
         </div>,
       ]}
     </Page>
@@ -1917,7 +1918,7 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
 };
 
 const renderEditorActions = (
-  h: Html.H<Message>,
+  send: Send<Message>,
   locale: PageContext["locale"],
   model: Model,
   ws: NonNullable<PageContext["workspace"]>,
@@ -1935,13 +1936,13 @@ const renderEditorActions = (
       }
       variant="ghost"
     />,
-    ...renderSaveChangesAction(h, locale, model, isIssuedEdit && mayEdit, retainedSymbol),
-    ...renderDraftActions(h, locale, model, ws, retainedSymbol),
+    ...renderSaveChangesAction(send, locale, model, isIssuedEdit && mayEdit, retainedSymbol),
+    ...renderDraftActions(send, locale, model, ws, retainedSymbol),
   ];
 };
 
 const renderSaveChangesAction = (
-  _h: Html.H<Message>,
+  send: Send<Message>,
   locale: PageContext["locale"],
   model: Model,
   show: boolean,
@@ -1951,7 +1952,7 @@ const renderSaveChangesAction = (
     ? [
         <Button
           label={txt(locale, "saveChanges")}
-          onClick={Message.ClickedSaveIssued()}
+          onClick={send(Message.ClickedSaveIssued())}
           variant="primary"
           busy={model.submitting}
           disabled={
@@ -1966,7 +1967,7 @@ const renderSaveChangesAction = (
     : [];
 
 const renderDraftActions = (
-  _h: Html.H<Message>,
+  send: Send<Message>,
   locale: PageContext["locale"],
   model: Model,
   ws: NonNullable<PageContext["workspace"]>,
@@ -1982,7 +1983,7 @@ const renderDraftActions = (
       ? [
           <Button
             label={txt(locale, "saveDraft")}
-            onClick={Message.ClickedSaveDraft()}
+            onClick={send(Message.ClickedSaveDraft())}
             busy={activeWrite && model.draftWrite?.intent === "save_draft"}
             disabled={blockedFor("save_draft")}
           />,
@@ -1992,7 +1993,7 @@ const renderDraftActions = (
       ? [
           <Button
             label={txt(locale, "issue")}
-            onClick={Message.ClickedIssue()}
+            onClick={send(Message.ClickedIssue())}
             variant="primary"
             busy={activeWrite && model.draftWrite?.intent === "issue"}
             disabled={blockedFor("issue")}
@@ -2002,7 +2003,7 @@ const renderDraftActions = (
   ];
 };
 
-const renderEditorError = (_h: Html.H<Message>, locale: PageContext["locale"], model: Model) => {
+const renderEditorError = (send: Send<Message>, locale: PageContext["locale"], model: Model) => {
   const t = translator(locale);
   const error = model.submitError ?? model.autosaveError;
   return model.lookups._tag === "Failed"
@@ -2013,7 +2014,7 @@ const renderEditorError = (_h: Html.H<Message>, locale: PageContext["locale"], m
           action={
             <Button
               label={sharedCopy(locale, "retry")}
-              onClick={Message.ClickedRetry()}
+              onClick={send(Message.ClickedRetry())}
               small={true}
             />
           }
@@ -2029,7 +2030,7 @@ const renderEditorError = (_h: Html.H<Message>, locale: PageContext["locale"], m
                   action: (
                     <Button
                       label={txt(locale, "reloadRevision")}
-                      onClick={Message.ClickedReloadRevision()}
+                      onClick={send(Message.ClickedReloadRevision())}
                       small={true}
                       disabled={model.revisionState === "loading"}
                     />
@@ -2040,7 +2041,7 @@ const renderEditorError = (_h: Html.H<Message>, locale: PageContext["locale"], m
                     action: (
                       <Button
                         label={sharedCopy(locale, "retry")}
-                        onClick={Message.ClickedRetryAutosave()}
+                        onClick={send(Message.ClickedRetryAutosave())}
                         small={true}
                       />
                     ),
@@ -2051,7 +2052,7 @@ const renderEditorError = (_h: Html.H<Message>, locale: PageContext["locale"], m
       : [];
 };
 
-const renderDraftStatus = (_h: Html.H<Message>, locale: PageContext["locale"], model: Model) => {
+const renderDraftStatus = (locale: PageContext["locale"], model: Model) => {
   const activeWrite = model.draftWrite?.running === true;
   const draftStatus =
     activeWrite && model.draftWrite?.intent === "autosave"
@@ -2068,11 +2069,7 @@ const renderDraftStatus = (_h: Html.H<Message>, locale: PageContext["locale"], m
       ];
 };
 
-const renderRegimeNotice = (
-  _h: Html.H<Message>,
-  locale: PageContext["locale"],
-  regime: TaxRegime,
-) =>
+const renderRegimeNotice = (locale: PageContext["locale"], regime: TaxRegime) =>
   regime === "non_vat_payer"
     ? [<Banner text={txt(locale, "regimeNonVat")} tone="info" />]
     : regime === "identified_person"
@@ -2124,7 +2121,7 @@ const editorVatOptions = (
 };
 
 const renderEditorForm = (
-  h: Html.H<Message>,
+  send: Send<Message>,
   locale: PageContext["locale"],
   model: Model,
   data: typeof LookupsData.Type | undefined,
@@ -2146,24 +2143,24 @@ const renderEditorForm = (
     <div class={ui.stack}>
       {[
         // Quick template start (only for new documents)
-        ...renderTemplatePicker(model.route, data, h, locale),
+        ...renderTemplatePicker(model.route, data, send, locale),
         // Customer + ARES quick-add
-        renderCustomerCard(h, locale, model, data),
+        renderCustomerCard(send, locale, model, data),
         // Dates
-        renderDatesCard(h, locale, model, effective, computedDue),
+        renderDatesCard(send, locale, model, effective, computedDue),
         // Billing details with override source badges
-        renderBillingCard(h, locale, model, data, ws, effective, retainedSymbol),
+        renderBillingCard(send, locale, model, data, ws, effective, retainedSymbol),
         // Line items
-        renderLinesCard(h, locale, model, data.priceList, ws.taxRegime),
+        renderLinesCard(send, locale, model, data.priceList, ws.taxRegime),
         // Printed note
-        renderNoteCard(h, locale, effective, model),
+        renderNoteCard(send, locale, effective, model),
       ]}
     </div>
   );
 };
 
 const renderBillingCard = (
-  h: Html.H<Message>,
+  send: Send<Message>,
   locale: PageContext["locale"],
   model: Model,
   data: typeof LookupsData.Type,
@@ -2182,35 +2179,35 @@ const renderBillingCard = (
         <div class={ui.formGrid}>
           {[
             // Currency
-            renderCurrencyField(h, locale, effective),
+            renderCurrencyField(send, locale, effective),
             // Language
-            renderLanguageField(h, locale, effective, t),
+            renderLanguageField(send, locale, effective, t),
             // Payment method
-            renderPaymentMethodField(h, locale, effective, t),
+            renderPaymentMethodField(send, locale, effective, t),
             // Numbering series (drafts only)
-            ...renderNumberingField(isIssuedEdit, h, locale, model, ws, effective, data),
+            ...renderNumberingField(isIssuedEdit, send, locale, model, ws, effective, data),
             // Bank account
-            renderBankAccountField(h, locale, model, data),
-            renderVariableSymbolField(h, locale, model, retainedSymbol),
+            renderBankAccountField(send, locale, model, data),
+            renderVariableSymbolField(send, locale, model, retainedSymbol),
             <TextField
               id="editor-order"
               label={txt(locale, "orderNumber")}
               value={model.orderNumber}
-              onInput={(value) => Message.ChangedOrderNumber({ value })}
+              onInput={(value) => send(Message.ChangedOrderNumber({ value }))}
               mono={true}
             />,
           ]}
         </div>,
-        renderBillingToggles(h, regime, locale, model, isIssuedEdit),
+        renderBillingToggles(send, regime, locale, model, isIssuedEdit),
         // FX section for non-CZK
-        ...renderFxFields(effective, h, locale, model, cnbFx),
+        ...renderFxFields(effective, send, locale, model, cnbFx),
       ]}
     </Card>
   );
 };
 
 const renderLinesCard = (
-  h: Html.H<Message>,
+  send: Send<Message>,
   locale: PageContext["locale"],
   model: Model,
   priceList: (typeof LookupsData.Type)["priceList"],
@@ -2232,7 +2229,7 @@ const renderLinesCard = (
                     class="w-auto min-w-[150px]"
                     searchable={true}
                     searchPlaceholder={txt(locale, "addFromPriceList")}
-                    onChange={(itemId) => Message.AddedPriceListItem({ itemId })}
+                    onChange={(itemId) => send(Message.AddedPriceListItem({ itemId }))}
                     options={[
                       { value: "", label: txt(locale, "addFromPriceList") },
                       ...Arr.map(priceList, (p) => ({
@@ -2243,11 +2240,15 @@ const renderLinesCard = (
                   />,
                 ]
               : []),
-            <Button label={txt(locale, "addLine")} onClick={Message.AddedLine()} small={true} />,
+            <Button
+              label={txt(locale, "addLine")}
+              onClick={send(Message.AddedLine())}
+              small={true}
+            />,
           ]}
         />,
         ...Arr.map(model.lines, (line, index) =>
-          renderEditorLine(h, line, locale, vatOptions, index, model),
+          renderEditorLine(send, line, locale, vatOptions, index, model),
         ),
       ]}
     </Card>
@@ -2255,7 +2256,6 @@ const renderLinesCard = (
 };
 
 const renderEditorPreview = (
-  h: Html.H<Message>,
   locale: PageContext["locale"],
   model: Model,
   data: typeof LookupsData.Type | undefined,
@@ -2305,29 +2305,25 @@ const renderEditorPreview = (
             <span class={cn(ui.small, ui.muted, ui.num)}>{fmtDate(locale, issuedIso)}</span>
           </div>,
           <Separator />,
-          renderPreviewCustomer(h, selectedContact, locale),
+          renderPreviewCustomer(selectedContact, locale),
           <Separator />,
           <h3>{txt(locale, "vatSummaryTitle")}</h3>,
-          ...renderPreviewTotals(displayTotals, regime, displayBuckets, h, locale),
-          ...renderPreviewFx(serverDoc, h, locale),
-          ...renderPreviewNotes(serverDoc, h),
-          ...renderPreviewQr(serverDoc, h, locale),
+          ...renderPreviewTotals(displayTotals, regime, displayBuckets, locale),
+          ...renderPreviewFx(serverDoc, locale),
+          ...renderPreviewNotes(serverDoc),
+          ...renderPreviewQr(serverDoc, locale),
         ]}
       </Card>
     </aside>
   );
 };
 
-const renderPreviewNotes = (serverDoc: DocumentView | null, _h: Html.H<Message>) =>
+const renderPreviewNotes = (serverDoc: DocumentView | null) =>
   Arr.map(serverDoc?.statutoryNotes ?? [], (note) => (
     <p class={cn(ui.small, ui.muted)}>{note.text}</p>
   ));
 
-const renderPreviewFx = (
-  serverDoc: DocumentView | null,
-  _h: Html.H<Message>,
-  locale: PageContext["locale"],
-) =>
+const renderPreviewFx = (serverDoc: DocumentView | null, locale: PageContext["locale"]) =>
   serverDoc === null || serverDoc.fx === null
     ? []
     : [
@@ -2336,11 +2332,7 @@ const renderPreviewFx = (
         >{`${txt(locale, "fxRate")} ${serverDoc.fx.quantity} ${serverDoc.totals.gross.currency} = ${fmtNum(locale, serverDoc.fx.rate, 3)} CZK`}</p>,
       ];
 
-const renderPreviewQr = (
-  serverDoc: DocumentView | null,
-  _h: Html.H<Message>,
-  locale: PageContext["locale"],
-) =>
+const renderPreviewQr = (serverDoc: DocumentView | null, locale: PageContext["locale"]) =>
   serverDoc === null || serverDoc.paymentQr === null
     ? []
     : [
@@ -2353,7 +2345,7 @@ const renderPreviewQr = (
         />,
       ];
 
-const renderRevisionNotice = (_h: Html.H<Message>, locale: PageContext["locale"], model: Model) =>
+const renderRevisionNotice = (locale: PageContext["locale"], model: Model) =>
   model.revisionState === "review"
     ? [
         <Banner
@@ -2370,7 +2362,7 @@ const renderRevisionNotice = (_h: Html.H<Message>, locale: PageContext["locale"]
 const renderTemplatePicker = (
   route: Route,
   data: typeof LookupsData.Type,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   locale: PageContext["locale"],
 ) =>
   route._tag === "DocumentNew" && data.templates.length > 0
@@ -2380,7 +2372,7 @@ const renderTemplatePicker = (
             id="editor-template"
             label={txt(locale, "quickTemplate")}
             value=""
-            onChange={(templateId) => Message.SelectedTemplate({ templateId })}
+            onChange={(templateId) => send(Message.SelectedTemplate({ templateId }))}
             options={[
               { value: "", label: txt(locale, "quickTemplateNone") },
               ...Arr.map(data.templates, (tpl) => ({ value: tpl.id, label: tpl.name })),
@@ -2391,7 +2383,7 @@ const renderTemplatePicker = (
     : [];
 
 const renderCustomerCard = (
-  _h: Html.H<Message>,
+  send: Send<Message>,
   locale: PageContext["locale"],
   model: Model,
   data: typeof LookupsData.Type,
@@ -2401,7 +2393,11 @@ const renderCustomerCard = (
       <CardTitle
         title={txt(locale, "sectionCustomer")}
         actions={[
-          <Button label={txt(locale, "aresToggle")} onClick={Message.ToggledAres()} small={true} />,
+          <Button
+            label={txt(locale, "aresToggle")}
+            onClick={send(Message.ToggledAres())}
+            small={true}
+          />,
         ]}
       />,
       <SelectField
@@ -2410,7 +2406,7 @@ const renderCustomerCard = (
         value={model.contactId}
         searchable={true}
         searchPlaceholder={txt(locale, "customerPlaceholder")}
-        onChange={(contactId) => Message.SelectedContact({ contactId })}
+        onChange={(contactId) => send(Message.SelectedContact({ contactId }))}
         options={[
           { value: "", label: txt(locale, "customerPlaceholder") },
           ...Arr.map(data.contacts, (c) => ({
@@ -2427,14 +2423,14 @@ const renderCustomerCard = (
                   id="editor-ares-ico"
                   label={txt(locale, "aresIcoLabel")}
                   value={model.aresIco}
-                  onInput={(value) => Message.ChangedAresIco({ value })}
+                  onInput={(value) => send(Message.ChangedAresIco({ value }))}
                   placeholder={txt(locale, "aresIcoPlaceholder")}
                   mono={true}
                   error={model.aresError ?? undefined}
                 />
                 <Button
                   label={txt(locale, "aresLookup")}
-                  onClick={Message.SubmittedAres()}
+                  onClick={send(Message.SubmittedAres())}
                   variant="primary"
                   busy={model.aresBusy}
                 />
@@ -2447,7 +2443,7 @@ const renderCustomerCard = (
 );
 
 const renderDatesCard = (
-  h: Html.H<Message>,
+  send: Send<Message>,
   locale: PageContext["locale"],
   model: Model,
   effective: ViewModels.EffectiveBilling,
@@ -2461,14 +2457,14 @@ const renderDatesCard = (
         label={txt(locale, "issuedOn")}
         type="date"
         value={model.issuedOn}
-        onInput={(value) => Message.ChangedIssuedOn({ value })}
+        onInput={(value) => send(Message.ChangedIssuedOn({ value }))}
       />
       <TextField
         id="editor-duzp"
         label={txt(locale, "taxableSupplyOn")}
         type="date"
         value={model.taxableSupplyOn}
-        onInput={(value) => Message.ChangedTaxableSupplyOn({ value })}
+        onInput={(value) => send(Message.ChangedTaxableSupplyOn({ value }))}
       />
       <div class={ui.stack}>
         <div class="flex items-center justify-between gap-1.5">
@@ -2476,12 +2472,14 @@ const renderDatesCard = (
             <label class={ui.fieldLabel} for="editor-due-days">
               {txt(locale, "dueDays")}
             </label>,
-            sourceBadge(h, locale, effective.dueDays.source),
+            sourceBadge(locale, effective.dueDays.source),
           ]}
         </div>
         <UiInput
           value={model.dueDaysOverride ?? String(effective.dueDays.value)}
-          onValuechange={({ value }) => Message.ChangedDueDays({ value })}
+          onValuechange={({ value }: { readonly value: string }) =>
+            send(Message.ChangedDueDays({ value }))
+          }
         >
           <input
             class={cn(controlVariants({ kind: "input" }), ui.num)}
@@ -2499,7 +2497,7 @@ const renderDatesCard = (
 );
 
 const renderCurrencyField = (
-  h: Html.H<Message>,
+  send: Send<Message>,
   locale: PageContext["locale"],
   effective: ViewModels.EffectiveBilling,
 ) => (
@@ -2510,12 +2508,12 @@ const renderCurrencyField = (
       </label>
       <div class={ui.row}>
         {[
-          sourceBadge(h, locale, effective.currency.source),
+          sourceBadge(locale, effective.currency.source),
           ...(effective.currency.overridden
             ? [
                 <Button
                   label={txt(locale, "clearOverride")}
-                  onClick={Message.ClearedCurrency()}
+                  onClick={send(Message.ClearedCurrency())}
                   variant="ghost"
                   small={true}
                 />,
@@ -2528,7 +2526,7 @@ const renderCurrencyField = (
       id="editor-currency"
       label={txt(locale, "currency")}
       value={effective.currency.value}
-      onChange={(value) => Message.ChangedCurrency({ value })}
+      onChange={(value) => send(Message.ChangedCurrency({ value }))}
       options={[
         { value: "CZK", label: "CZK" },
         { value: "EUR", label: "EUR" },
@@ -2540,7 +2538,7 @@ const renderCurrencyField = (
 );
 
 const renderLanguageField = (
-  h: Html.H<Message>,
+  send: Send<Message>,
   locale: PageContext["locale"],
   effective: ViewModels.EffectiveBilling,
   t: ReturnType<typeof translator>,
@@ -2551,14 +2549,14 @@ const renderLanguageField = (
         <label class={ui.fieldLabel} for="editor-language">
           {txt(locale, "language")}
         </label>,
-        sourceBadge(h, locale, effective.language.source),
+        sourceBadge(locale, effective.language.source),
       ]}
     </div>
     <Select
       id="editor-language"
       label={txt(locale, "language")}
       value={effective.language.value}
-      onChange={(value) => Message.ChangedLanguage({ value })}
+      onChange={(value) => send(Message.ChangedLanguage({ value }))}
       options={[
         {
           value: "cs",
@@ -2574,7 +2572,7 @@ const renderLanguageField = (
 );
 
 const renderPaymentMethodField = (
-  h: Html.H<Message>,
+  send: Send<Message>,
   locale: PageContext["locale"],
   effective: ViewModels.EffectiveBilling,
   t: ReturnType<typeof translator>,
@@ -2585,14 +2583,14 @@ const renderPaymentMethodField = (
         <label class={ui.fieldLabel} for="editor-pm">
           {txt(locale, "paymentMethod")}
         </label>,
-        sourceBadge(h, locale, effective.paymentMethod.source),
+        sourceBadge(locale, effective.paymentMethod.source),
       ]}
     </div>
     <Select
       id="editor-pm"
       label={txt(locale, "paymentMethod")}
       value={effective.paymentMethod.value}
-      onChange={(value) => Message.ChangedPaymentMethod({ value })}
+      onChange={(value) => send(Message.ChangedPaymentMethod({ value }))}
       options={[
         {
           value: "bank_transfer",
@@ -2617,7 +2615,7 @@ const renderPaymentMethodField = (
 
 const renderNumberingField = (
   isIssuedEdit: boolean,
-  h: Html.H<Message>,
+  send: Send<Message>,
   locale: PageContext["locale"],
   model: Model,
   ws: NonNullable<PageContext["workspace"]>,
@@ -2630,7 +2628,7 @@ const renderNumberingField = (
           id="editor-number-override"
           label={txt(locale, "numberOverride")}
           value={model.numberOverride}
-          onInput={(value) => Message.ChangedNumberOverride({ value })}
+          onInput={(value) => send(Message.ChangedNumberOverride({ value }))}
           mono={true}
           disabled={!canRole(ws.role, "document.overrideNumber")}
         />,
@@ -2642,14 +2640,14 @@ const renderNumberingField = (
               <label class={ui.fieldLabel} for="editor-series">
                 {txt(locale, "series")}
               </label>,
-              sourceBadge(h, locale, effective.series.source),
+              sourceBadge(locale, effective.series.source),
             ]}
           </div>
           <Select
             id="editor-series"
             label={txt(locale, "series")}
             value={effective.series.value ?? ""}
-            onChange={(value) => Message.ChangedSeries({ value })}
+            onChange={(value) => send(Message.ChangedSeries({ value }))}
             options={[
               { value: "", label: txt(locale, "seriesDefault") },
               ...Arr.map(
@@ -2665,7 +2663,7 @@ const renderNumberingField = (
       ];
 
 const renderBankAccountField = (
-  _h: Html.H<Message>,
+  send: Send<Message>,
   locale: PageContext["locale"],
   model: Model,
   data: typeof LookupsData.Type,
@@ -2674,7 +2672,7 @@ const renderBankAccountField = (
     id="editor-bank"
     label={txt(locale, "bankAccount")}
     value={model.bankAccountId}
-    onChange={(value) => Message.ChangedBankAccount({ value })}
+    onChange={(value) => send(Message.ChangedBankAccount({ value }))}
     options={[
       { value: "", label: txt(locale, "bankAccountAuto") },
       ...Arr.map(data.bankAccounts, (b) => ({
@@ -2686,7 +2684,7 @@ const renderBankAccountField = (
 );
 
 const renderVariableSymbolField = (
-  _h: Html.H<Message>,
+  send: Send<Message>,
   locale: PageContext["locale"],
   model: Model,
   retainedSymbol: string | undefined,
@@ -2695,7 +2693,7 @@ const renderVariableSymbolField = (
     id="editor-vs"
     label={txt(locale, "variableSymbol")}
     value={model.variableSymbol}
-    onInput={(value) => Message.ChangedVariableSymbol({ value })}
+    onInput={(value) => send(Message.ChangedVariableSymbol({ value }))}
     {...(retainedSymbol !== undefined
       ? { error: txt(locale, "variableSymbolRetained", { symbol: retainedSymbol }) }
       : model.savedDoc !== null
@@ -2706,7 +2704,7 @@ const renderVariableSymbolField = (
 );
 
 const renderBillingToggles = (
-  _h: Html.H<Message>,
+  send: Send<Message>,
   regime: "non_vat_payer" | "vat_payer" | "identified_person",
   locale: PageContext["locale"],
   model: Model,
@@ -2720,7 +2718,7 @@ const renderBillingToggles = (
               id="editor-incl-vat"
               label={txt(locale, "pricesIncludeVat")}
               checked={model.pricesIncludeVat}
-              onToggle={(checked) => Message.ToggledPricesIncludeVat({ checked })}
+              onToggle={(checked) => send(Message.ToggledPricesIncludeVat({ checked }))}
             />,
           ]
         : []),
@@ -2730,7 +2728,7 @@ const renderBillingToggles = (
               id="editor-refresh-parties"
               label={txt(locale, "refreshParties")}
               checked={model.refreshParties}
-              onToggle={(checked) => Message.ToggledRefreshParties({ checked })}
+              onToggle={(checked) => send(Message.ToggledRefreshParties({ checked }))}
             />,
           ]
         : []),
@@ -2740,7 +2738,7 @@ const renderBillingToggles = (
 
 const renderFxFields = (
   effective: ViewModels.EffectiveBilling,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   locale: PageContext["locale"],
   model: Model,
   cnbFx: FxRateView | undefined,
@@ -2756,7 +2754,7 @@ const renderFxFields = (
                 id="editor-manual-fx"
                 label={txt(locale, "fxManualToggle")}
                 checked={model.manualFx}
-                onToggle={(checked) => Message.ToggledManualFx({ checked })}
+                onToggle={(checked) => send(Message.ToggledManualFx({ checked }))}
               />
             </div>,
             ...(model.manualFx
@@ -2766,7 +2764,7 @@ const renderFxFields = (
                       id="editor-fx-rate"
                       label={txt(locale, "fxRate")}
                       value={model.fxRateInput}
-                      onInput={(value) => Message.ChangedFxRate({ value })}
+                      onInput={(value) => send(Message.ChangedFxRate({ value }))}
                       mono={true}
                     />
                     <TextField
@@ -2774,7 +2772,7 @@ const renderFxFields = (
                       label={txt(locale, "fxQuantity")}
                       type="number"
                       value={model.fxQuantityInput}
-                      onInput={(value) => Message.ChangedFxQuantity({ value })}
+                      onInput={(value) => send(Message.ChangedFxQuantity({ value }))}
                       mono={true}
                     />
                   </div>,
@@ -2797,7 +2795,7 @@ const renderFxFields = (
     : [];
 
 const renderEditorLine = (
-  _h: Html.H<Message>,
+  send: Send<Message>,
   line: EditorLine,
   locale: PageContext["locale"],
   vatOptions: ReadonlyArray<{ readonly value: VatTreatment; readonly label: string }>,
@@ -2812,54 +2810,60 @@ const renderEditorLine = (
       id={`line-desc-${line.key}`}
       label={txt(locale, "lineDesc")}
       value={line.description}
-      onInput={(value) => Message.UpdatedLineField({ key: line.key, field: "description", value })}
+      onInput={(value) =>
+        send(Message.UpdatedLineField({ key: line.key, field: "description", value }))
+      }
     />
     <TextField
       id={`line-qty-${line.key}`}
       label={txt(locale, "lineQty")}
       value={line.quantity}
-      onInput={(value) => Message.UpdatedLineField({ key: line.key, field: "quantity", value })}
+      onInput={(value) =>
+        send(Message.UpdatedLineField({ key: line.key, field: "quantity", value }))
+      }
       mono={true}
     />
     <TextField
       id={`line-unit-${line.key}`}
       label={txt(locale, "lineUnit")}
       value={line.unit}
-      onInput={(value) => Message.UpdatedLineField({ key: line.key, field: "unit", value })}
+      onInput={(value) => send(Message.UpdatedLineField({ key: line.key, field: "unit", value }))}
     />
     <TextField
       id={`line-price-${line.key}`}
       label={txt(locale, "linePrice")}
       value={line.unitPrice}
-      onInput={(value) => Message.UpdatedLineField({ key: line.key, field: "unitPrice", value })}
+      onInput={(value) =>
+        send(Message.UpdatedLineField({ key: line.key, field: "unitPrice", value }))
+      }
       mono={true}
     />
     <SelectField
       id={`line-vat-${line.key}`}
       label={txt(locale, "lineVat")}
       value={line.vat}
-      onChange={(value) => Message.UpdatedLineField({ key: line.key, field: "vat", value })}
+      onChange={(value) => send(Message.UpdatedLineField({ key: line.key, field: "vat", value }))}
       options={vatOptions}
     />
     <div class="flex items-center gap-1 pt-[22px]">
       <Button
         label="↑"
         ariaLabel={txt(locale, "moveUp")}
-        onClick={Message.MovedLine({ key: line.key, direction: "up" })}
+        onClick={send(Message.MovedLine({ key: line.key, direction: "up" }))}
         disabled={index === 0}
         small={true}
       />
       <Button
         label="↓"
         ariaLabel={txt(locale, "moveDown")}
-        onClick={Message.MovedLine({ key: line.key, direction: "down" })}
+        onClick={send(Message.MovedLine({ key: line.key, direction: "down" }))}
         disabled={index === model.lines.length - 1}
         small={true}
       />
       <Button
         label="×"
         ariaLabel={txt(locale, "removeLine")}
-        onClick={Message.RemovedLine({ key: line.key })}
+        onClick={send(Message.RemovedLine({ key: line.key }))}
         variant="ghost"
         small={true}
       />
@@ -2868,7 +2872,7 @@ const renderEditorLine = (
 );
 
 const renderNoteCard = (
-  h: Html.H<Message>,
+  send: Send<Message>,
   locale: PageContext["locale"],
   effective: ViewModels.EffectiveBilling,
   model: Model,
@@ -2879,20 +2883,19 @@ const renderNoteCard = (
         <label class={ui.fieldLabel} for="editor-note">
           {txt(locale, "noteLabel")}
         </label>,
-        sourceBadge(h, locale, effective.note.source),
+        sourceBadge(locale, effective.note.source),
       ]}
     </div>
     <TextArea
       id="editor-note"
       label=""
       value={model.noteOverride ?? effective.note.value}
-      onInput={(value) => Message.ChangedNote({ value })}
+      onInput={(value) => send(Message.ChangedNote({ value }))}
     />
   </Card>
 );
 
 const renderPreviewCustomer = (
-  _h: Html.H<Message>,
   selectedContact: ContactOptionData | undefined,
   locale: PageContext["locale"],
 ) => (
@@ -2916,13 +2919,12 @@ const renderPreviewTotals = (
   > | null,
   regime: "non_vat_payer" | "vat_payer" | "identified_person",
   displayBuckets: DocumentView["totals"]["buckets"],
-  h: Html.H<Message>,
   locale: PageContext["locale"],
 ) =>
   displayTotals === null
     ? []
     : [
-        ...renderVatTable(regime, displayBuckets, h, locale),
+        ...renderVatTable(regime, displayBuckets, locale),
         <div class={ui.stack}>
           {[
             <div class="flex items-baseline justify-between gap-3 py-1.5 kb-num">
@@ -2971,7 +2973,6 @@ const renderPreviewTotals = (
 const renderVatTable = (
   regime: "non_vat_payer" | "vat_payer" | "identified_person",
   displayBuckets: DocumentView["totals"]["buckets"],
-  _h: Html.H<Message>,
   locale: PageContext["locale"],
 ) =>
   regime === "vat_payer" && displayBuckets.length > 0
@@ -2998,11 +2999,6 @@ const renderVatTable = (
         </table>,
       ]
     : [];
-
-export const view: {
-  (ctx: PageContext, h: Html.H<Message>): (model: Model) => ReturnType<typeof viewImpl>;
-  (model: Model, ctx: PageContext, h: Html.H<Message>): ReturnType<typeof viewImpl>;
-} = Fn.dual(3, viewImpl);
 
 const wholeNumberText = /^\d+$/;
 const editedFieldTag = /^(Changed|Cleared|Selected|Added|Moved|Removed|Updated|Toggled)/;

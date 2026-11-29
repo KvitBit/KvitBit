@@ -1,5 +1,5 @@
+import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
 // @effect-diagnostics missingPipeableSignature:off
-import type { Html } from "@effect/ui/html";
 /**
  * Language and colour mode controls shared by the top bar and public header.
  */
@@ -12,10 +12,13 @@ import { Select } from "./kit.etsx";
 
 const LOCALE_LABEL = { cs: "Čeština", en: "English" } as const;
 
-const LocaleSelect = <M,>(
-  _h: Html.H<M>,
-  { prefs, onChange }: { readonly prefs: Prefs; readonly onChange: (p: Prefs) => M },
-): Markup<M> => (
+const LocaleSelect = ({
+  prefs,
+  onChange,
+}: {
+  readonly prefs: Prefs;
+  readonly onChange: (p: Prefs) => Action;
+}): Markup => (
   <Select
     {...{
       id: "kb-locale",
@@ -25,20 +28,21 @@ const LocaleSelect = <M,>(
         { value: "cs", label: LOCALE_LABEL.cs },
         { value: "en", label: LOCALE_LABEL.en },
       ],
-      onChange: (v) => onChange({ ...prefs, locale: v === "en" ? "en" : "cs" }),
+      onChange: (v: string) => onChange({ ...prefs, locale: v === "en" ? "en" : "cs" }),
       compact: true,
     }}
   />
 );
 
-const ModeSelect = <M,>(
-  _h: Html.H<M>,
-  {
-    t,
-    prefs,
-    onChange,
-  }: { readonly t: Translator; readonly prefs: Prefs; readonly onChange: (p: Prefs) => M },
-): Markup<M> => (
+const ModeSelect = ({
+  t,
+  prefs,
+  onChange,
+}: {
+  readonly t: Translator;
+  readonly prefs: Prefs;
+  readonly onChange: (p: Prefs) => Action;
+}): Markup => (
   <Select
     {...{
       id: "kb-mode",
@@ -48,21 +52,23 @@ const ModeSelect = <M,>(
         value: m,
         label: t.translate(Theme.modeNameText(m)),
       })),
-      onChange: (v) => onChange({ ...prefs, mode: v === "light" || v === "dark" ? v : "system" }),
+      onChange: (v: string) =>
+        onChange({ ...prefs, mode: v === "light" || v === "dark" ? v : "system" }),
       compact: true,
     }}
   />
 );
 
 /** Top-bar cluster: language + mode. */
-export const CompactPrefs = <M,>(
-  _h: Html.H<M>,
-  {
-    t,
-    prefs,
-    onChange,
-  }: { readonly t: Translator; readonly prefs: Prefs; readonly onChange: (p: Prefs) => M },
-): Markup<M> => (
+export const CompactPrefs = ({
+  t,
+  prefs,
+  onChange,
+}: {
+  readonly t: Translator;
+  readonly prefs: Prefs;
+  readonly onChange: (p: Prefs) => Action;
+}): Markup => (
   <div class="flex items-center gap-1.5">
     <LocaleSelect prefs={prefs} onChange={onChange} />
     <ModeSelect t={t} prefs={prefs} onChange={onChange} />

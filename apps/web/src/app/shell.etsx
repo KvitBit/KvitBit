@@ -7,6 +7,7 @@ import type { Html } from "@effect/ui/html";
  * navigation bar. The theme stylesheet is rendered here (app/theme.etsx).
  */
 import { WorkspaceSlug } from "@kvitbit/domain";
+import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
@@ -31,6 +32,7 @@ import {
 import { cn, ui } from "../ui/styles";
 import type { RunApi } from "./commands";
 import { copy, type Translator, textOf, translator } from "./i18n";
+import type { Intent } from "./intent";
 import type { PageContext } from "./page";
 import { RoutePage } from "./pages.etsx";
 import { Message, type Model } from "./root";
@@ -86,20 +88,17 @@ const sectionHref = (section: ViewModels.NavSection, ws: string, ctx: PageContex
     onSome: href,
   });
 
-const NavItem = (
-  _h: Html.H<Message>,
-  {
-    ctx,
-    ws,
-    section,
-    platform,
-  }: {
-    readonly ctx: PageContext;
-    readonly ws: string;
-    readonly section: ViewModels.NavSection;
-    readonly platform: "web" | "mobile";
-  },
-): Markup<Message> => {
+const NavItem = ({
+  ctx,
+  ws,
+  section,
+  platform,
+}: {
+  readonly ctx: PageContext;
+  readonly ws: string;
+  readonly section: ViewModels.NavSection;
+  readonly platform: "web" | "mobile";
+}): Markup => {
   const active = Option.getOrUndefined(ViewModels.activeSection(ctx.route, platform));
   return (
     <a
@@ -116,14 +115,14 @@ const NavItem = (
 interface ChromeProps {
   readonly model: Model;
   readonly ctx: PageContext;
+  readonly send: Send<Message>;
 }
 
 const workspaceMenuItem = (
-  _h: Html.H<Message>,
   ctx: PageContext,
   w: { readonly slug: WorkspaceSlug; readonly name: string },
   active: boolean,
-): Markup<Message> => (
+): Markup => (
   <UiMenuItem key={w.slug} value={w.slug} label={w.name} as-child>
     <a
       class={ui.menuItem}
@@ -135,19 +134,19 @@ const workspaceMenuItem = (
   </UiMenuItem>
 );
 
-const Switcher = (_h: Html.H<Message>, { model, ctx }: ChromeProps): Markup<Message, RunApi> => {
+const Switcher = ({ model, ctx, send }: ChromeProps): Markup<RunApi> => {
   const current = ctx.workspace ?? undefined;
   const workspaces = model.session._tag === "SignedIn" ? model.session.workspaces : [];
   const workspaceItems = Arr.map(workspaces, (workspace) =>
-    workspaceMenuItem(_h, ctx, workspace, workspace.slug === current?.slug),
+    workspaceMenuItem(ctx, workspace, workspace.slug === current?.slug),
   );
   return (
     <UiMenu
       class="relative block"
       open={model.switcherOpen}
-      onOpenchange={({ value }) => {
+      onOpenchange={({ value }: { readonly value: boolean }) => {
         if (value === model.switcherOpen) return;
-        return value ? Message.ToggledSwitcher() : Message.ClosedSwitcher();
+        return send(value ? Message.ToggledSwitcher() : Message.ClosedSwitcher());
       }}
     >
       <UiMenuTrigger>
@@ -200,10 +199,15 @@ const Switcher = (_h: Html.H<Message>, { model, ctx }: ChromeProps): Markup<Mess
   );
 };
 
-const ToastRegion = (
-  _h: Html.H<Message>,
-  { model, locale }: { readonly model: Model; readonly locale: PageContext["locale"] },
-): Markup<Message, RunApi> => (
+const ToastRegion = ({
+  model,
+  locale,
+  send,
+}: {
+  readonly model: Model;
+  readonly locale: PageContext["locale"];
+  readonly send: Send<Message>;
+}): Markup<RunApi> => (
   <UiToastRegion
     use={(builder) =>
       builder
@@ -216,7 +220,7 @@ const ToastRegion = (
           SyncToasts({
             toasts: model.toasts,
             dismissLabel: text(locale, "dismiss"),
-          }).pipe(Mount.map((id) => Message.DismissedToast({ id }))),
+          }).pipe(Mount.map((id) => send(Message.DismissedToast({ id })))),
         )
     }
     maxVisible={3}
@@ -224,22 +228,28 @@ const ToastRegion = (
   />
 );
 
-const PageOrSplash = (_h: Html.H<Message>, { model, ctx }: ChromeProps): Markup<Message, RunApi> =>
+const PageOrSplash = ({
+  model,
+  ctx,
+  send,
+  handle,
+}: ChromeProps & { readonly handle: Html.H<Message> }): Markup<RunApi> =>
   !model.waitingForSession && model.pendingNav !== null && model.session._tag === "Unavailable" ? (
     <div class="mx-auto flex w-full max-w-[1280px] flex-col gap-3 px-4 pt-4 pb-24 md:px-7 md:pt-6 md:pb-12">
       <p role="alert">{textOf(tr(ctx), model.session.failure.text)}</p>
       <Button
         {...{
           label: tr(ctx).t("common.action.retry"),
-          onClick: Message.ClickedRetrySession(),
+          onClick: send(Message.ClickedRetrySession()),
         }}
       />
     </div>
   ) : !model.waitingForSession ? (
     <RoutePage
+      handle={handle}
       ctx={ctx}
       path={model.path}
-      onIntent={(intent) => Message.PageIntent({ path: model.path, intent })}
+      onIntent={(intent: Intent) => Message.PageIntent({ path: model.path, intent })}
     />
   ) : (
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: Preserve the existing loading announcement.
@@ -253,10 +263,12 @@ const PageOrSplash = (_h: Html.H<Message>, { model, ctx }: ChromeProps): Markup<
     </div>
   );
 
-const PublicChrome = (
-  _h: Html.H<Message>,
-  { model, ctx, main }: ChromeProps & { readonly main: Markup<Message, RunApi> },
-): Markup<Message, RunApi> => {
+const PublicChrome = ({
+  model,
+  ctx,
+  main,
+  send,
+}: ChromeProps & { readonly main: Markup<RunApi> }): Markup<RunApi> => {
   const signedIn = model.session._tag === "SignedIn";
   const firstWs = model.session._tag === "SignedIn" ? model.session.workspaces[0] : undefined;
   return (
@@ -273,7 +285,7 @@ const PublicChrome = (
             <CompactPrefs
               t={tr(ctx)}
               prefs={ctx.prefs}
-              onChange={(prefs) => Message.ChangedPrefs({ prefs })}
+              onChange={(prefs) => send(Message.ChangedPrefs({ prefs }))}
             />,
             ...(signedIn
               ? [
@@ -288,7 +300,7 @@ const PublicChrome = (
                   <Button
                     {...{
                       label: text(ctx.locale, "signOut"),
-                      onClick: Message.ClickedSignOut(),
+                      onClick: send(Message.ClickedSignOut()),
                       small: true,
                     }}
                   />,
@@ -337,15 +349,13 @@ const PublicChrome = (
   );
 };
 
-const WorkspaceChrome = (
-  _h: Html.H<Message>,
-  {
-    model,
-    ctx,
-    ws,
-    main,
-  }: ChromeProps & { readonly ws: string; readonly main: Markup<Message, RunApi> },
-): Markup<Message, RunApi> => (
+const WorkspaceChrome = ({
+  model,
+  ctx,
+  ws,
+  main,
+  send,
+}: ChromeProps & { readonly ws: string; readonly main: Markup<RunApi> }): Markup<RunApi> => (
   <div
     class="grid min-h-dvh grid-cols-[minmax(0,1fr)] min-[901px]:grid-cols-[248px_minmax(0,1fr)]"
     data-slot="app"
@@ -359,7 +369,7 @@ const WorkspaceChrome = (
           <Lockup layout="horizontal" height={20} />
         </a>
       </div>
-      <Switcher model={model} ctx={ctx} />
+      <Switcher send={send} model={model} ctx={ctx} />
       <nav class="flex flex-col gap-0.5" aria-label={text(ctx.locale, "mainNav")}>
         {Arr.map(ViewModels.WEB_NAV, (section) => (
           <NavItem ctx={ctx} ws={ws} section={section} platform="web" />
@@ -372,7 +382,7 @@ const WorkspaceChrome = (
             ? model.session.user.name
             : text(ctx.locale, "account")}
         </a>
-        <UiButton use={(builder) => builder.on("action", Message.ClickedSignOut())}>
+        <UiButton use={(builder) => builder.on("action", send(Message.ClickedSignOut()))}>
           <button class={cn(ui.navItem, "cursor-pointer border-0 bg-transparent")} type="button">
             <Icon name="logout" />
             {text(ctx.locale, "signOut")}
@@ -389,7 +399,7 @@ const WorkspaceChrome = (
         <CompactPrefs
           t={tr(ctx)}
           prefs={ctx.prefs}
-          onChange={(prefs) => Message.ChangedPrefs({ prefs })}
+          onChange={(prefs) => send(Message.ChangedPrefs({ prefs }))}
         />
       </header>
       <main id="main">{main}</main>
@@ -406,16 +416,18 @@ const WorkspaceChrome = (
   </div>
 );
 
-export const Shell = (
-  _h: Html.H<Message>,
-  { model, ctx }: ChromeProps,
-): Markup<Message, RunApi> => {
-  const main = <PageOrSplash model={model} ctx={ctx} />;
+export const Shell = ({
+  model,
+  ctx,
+  send,
+  handle,
+}: ChromeProps & { readonly handle: Html.H<Message> }): Markup<RunApi> => {
+  const main = <PageOrSplash handle={handle} send={send} model={model} ctx={ctx} />;
   const chrome =
     "ws" in ctx.route ? (
-      <WorkspaceChrome model={model} ctx={ctx} ws={ctx.route.ws} main={main} />
+      <WorkspaceChrome send={send} model={model} ctx={ctx} ws={ctx.route.ws} main={main} />
     ) : (
-      <PublicChrome model={model} ctx={ctx} main={main} />
+      <PublicChrome send={send} model={model} ctx={ctx} main={main} />
     );
   return (
     <div
@@ -430,7 +442,7 @@ export const Shell = (
         {tr(ctx).t("shell.skipToContent")}
       </a>
       {chrome}
-      <ToastRegion model={model} locale={ctx.locale} />
+      <ToastRegion send={send} model={model} locale={ctx.locale} />
     </div>
   );
 };

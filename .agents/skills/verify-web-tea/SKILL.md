@@ -39,7 +39,9 @@ The TypeScript syntax scan inspects web code and tests for forbidden
 dependencies and the page modules for imperative DOM access. It checks
 static and dynamic imports, property access, and string-keyed access. It
 is limited to the syntax in each file. Page side effects run in Commands
-through Effect services.
+through Effect services. The Send leak test checks that exports and function
+returns keep `Send` local to rendering. See [ADR-0008](../../../docs/adr/0008-etsx-jsx-for-effect-ui-web.md)
+for the lint and runtime guards.
 
 `HtmlServer` smoke tests render route groups in cs and en. Playwright
 hydrates server markup through the production browser entry, asserts DOM
@@ -80,6 +82,15 @@ that record in a verification commit after the product changes.
 [ADR-0005](../../../docs/adr/0005-formal-verification.md)
 
 ## Verification record
+
+At `1f06017e2f2ab1c8233a2e34c635ba08414aca46`, the Action and Send
+migration passed all 101 Playwright cases across desktop and mobile
+Chromium. The run used one worker on port 34182 with Playwright 1.65.1,
+Chromium 159.0.8154.6, Bun 1.4.4, and Node 24.18.0. The web production
+build passed and included the static entry, hashed assets, brand assets,
+and fonts. Server-rendered HTML matched main on the sampled routes.
+The new-expense route generated a fresh idempotency key in its hydration
+state. The other sampled hydration states matched.
 
 At `5cc565003a2dbaabb860d264f93c23eabaec8d00`, the Tailwind CSS v4 + CVA + `cn`
 web migration and Uniwind mobile migration passed PR CI on `15f4d712` (`check`,

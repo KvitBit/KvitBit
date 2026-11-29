@@ -1,4 +1,5 @@
 engine biome(1.0)
+// The handle exposes helper operations, while JSX owns builder and child calls.
 language js(typescript, jsx)
 
 pattern helper_reference() {

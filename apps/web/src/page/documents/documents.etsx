@@ -1,5 +1,6 @@
+// @effect-diagnostics missingPipeableSignature:off
+
 import { UiSchema } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
 /**
  * Screen 09 — Documents List: Invoices, Proformas, Payment Tax Documents, Credit Notes.
  * Kind/status/settlement/overdue/search filters, badges, cursor pagination, zero-CLS loading
@@ -12,6 +13,7 @@ import {
   DocumentStatus,
   type WorkspaceId,
 } from "@kvitbit/domain";
+import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n } from "@kvitbit/ui-port";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
@@ -30,6 +32,7 @@ import {
 } from "../../app/page";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
+import type { Markup } from "../../ui/html";
 import {
   Amount,
   Banner,
@@ -354,7 +357,7 @@ const activeTabId = (q: Route["query"]): string => {
   return "all";
 };
 
-const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
+export const view = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const { locale } = ctx;
   const route = model.route;
   const ws = ctx.workspace;
@@ -395,8 +398,8 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
         items={documentTabs(locale, slug)}
         selected={activeTabId(q)}
       />
-      {renderFilters(h, locale, model, hasFilters)}
-      {renderList(h, locale, slug, model, hasFilters, canCreateDraft)}
+      {renderFilters(send, locale, model, hasFilters)}
+      {renderList(send, locale, slug, model, hasFilters, canCreateDraft)}
     </Page>
   );
 };
@@ -448,7 +451,7 @@ const documentTabs = (
 };
 
 const renderFilters = (
-  _h: Html.H<Message>,
+  send: Send<Message>,
   locale: PageContext["locale"],
   model: Model,
   hasFilters: boolean,
@@ -458,7 +461,9 @@ const renderFilters = (
   return (
     <div class="flex flex-wrap items-end justify-between gap-2.5">
       <form
-        use={(builder) => builder.on("submit", Message.SubmittedSearch(), { preventDefault: true })}
+        use={(builder) =>
+          builder.on("submit", send(Message.SubmittedSearch()), { preventDefault: true })
+        }
         class="flex flex-1 flex-wrap items-center gap-2"
       >
         {[
@@ -467,7 +472,7 @@ const renderFilters = (
               value={model.searchInput}
               placeholder={txt(locale, "searchPlaceholder")}
               ariaLabel={txt(locale, "searchLabel")}
-              onInput={(value) => Message.ChangedSearch({ value })}
+              onInput={(value) => send(Message.ChangedSearch({ value }))}
             />
           </div>,
           <Select
@@ -475,7 +480,11 @@ const renderFilters = (
             label={txt(locale, "statusLabel")}
             value={q.status ?? ""}
             class="w-auto min-w-[150px]"
-            onChange={(value) => Message.SelectedStatus({ value })}
+            onChange={(value) =>
+              value === "" || Schema.is(DocumentStatus)(value)
+                ? send(Message.SelectedStatus({ value }))
+                : undefined
+            }
             options={[
               { value: "", label: txt(locale, "allStatuses") },
               {
@@ -497,7 +506,11 @@ const renderFilters = (
             label={txt(locale, "settlementLabel")}
             value={q.settlement ?? ""}
             class="w-auto min-w-[150px]"
-            onChange={(value) => Message.SelectedSettlement({ value })}
+            onChange={(value) =>
+              value === "" || Schema.is(DocumentSettlement)(value)
+                ? send(Message.SelectedSettlement({ value }))
+                : undefined
+            }
             options={[
               { value: "", label: txt(locale, "allSettlements") },
               {
@@ -526,14 +539,14 @@ const renderFilters = (
             id="docs-overdue"
             label={txt(locale, "overdueOnly")}
             checked={q.overdue === true}
-            onToggle={(checked) => Message.ToggledOverdue({ checked })}
+            onToggle={(checked) => send(Message.ToggledOverdue({ checked }))}
           />,
           <Button label={txt(locale, "applySearch")} type="submit" small={true} />,
           ...(hasFilters
             ? [
                 <Button
                   label={txt(locale, "clearFilters")}
-                  onClick={Message.ClickedClearFilters()}
+                  onClick={send(Message.ClickedClearFilters())}
                   variant="ghost"
                   small={true}
                 />,
@@ -546,7 +559,7 @@ const renderFilters = (
 };
 
 const renderList = (
-  h: Html.H<Message>,
+  send: Send<Message>,
   locale: PageContext["locale"],
   slug: NonNullable<PageContext["workspace"]>["slug"],
   model: Model,
@@ -571,7 +584,11 @@ const renderList = (
       text={textOf(t, model.list.failure.text)}
       tone="error"
       action={
-        <Button label={sharedCopy(locale, "retry")} onClick={Message.ClickedRetry()} small={true} />
+        <Button
+          label={sharedCopy(locale, "retry")}
+          onClick={send(Message.ClickedRetry())}
+          small={true}
+        />
       }
     />
   ) : data === undefined ? (
@@ -582,7 +599,10 @@ const renderList = (
       {...(hasFilters
         ? {
             action: (
-              <Button label={txt(locale, "clearFilters")} onClick={Message.ClickedClearFilters()} />
+              <Button
+                label={txt(locale, "clearFilters")}
+                onClick={send(Message.ClickedClearFilters())}
+              />
             ),
           }
         : canCreateDraft
@@ -598,23 +618,23 @@ const renderList = (
           : {})}
     />
   ) : (
-    renderDocumentTable(h, locale, slug, data, model.loadingMore)
+    renderDocumentTable(send, locale, slug, data, model.loadingMore)
   );
 };
 
 const renderDocumentTable = (
-  h: Html.H<Message>,
+  send: Send<Message>,
   locale: PageContext["locale"],
   slug: NonNullable<PageContext["workspace"]>["slug"],
   data: DocumentsPageData,
   loadingMore: boolean,
 ) => (
   <div class={ui.stack}>
-    <Table
+    <Table<DocumentsPageData["items"][number]>
       caption={txt(locale, "caption")}
       rows={data.items}
       rowKey={(row) => row.id}
-      onRowClick={(row) => Message.ClickedRow({ id: row.id })}
+      onRowClick={(row) => send(Message.ClickedRow({ id: row.id }))}
       columns={[
         {
           header: txt(locale, "colNumber"),
@@ -629,7 +649,7 @@ const renderDocumentTable = (
         },
         {
           header: txt(locale, "colKind"),
-          cell: (row) => kindBadge(h, locale, row.kind),
+          cell: (row) => kindBadge(locale, row.kind),
         },
         {
           header: txt(locale, "colContact"),
@@ -649,7 +669,7 @@ const renderDocumentTable = (
           header: txt(locale, "colStatus"),
           cell: (row) => (
             <span class="inline-flex flex-wrap items-center gap-1">
-              {documentBadges(h, locale, row)}
+              {documentBadges(locale, row)}
             </span>
           ),
         },
@@ -671,7 +691,7 @@ const renderDocumentTable = (
           : [
               <Button
                 label={txt(locale, "loadMore")}
-                onClick={Message.ClickedLoadMore()}
+                onClick={send(Message.ClickedLoadMore())}
                 busy={loadingMore}
               />,
             ]),
@@ -679,8 +699,3 @@ const renderDocumentTable = (
     </div>
   </div>
 );
-
-export const view: {
-  (ctx: PageContext, h: Html.H<Message>): (model: Model) => ReturnType<typeof viewImpl>;
-  (model: Model, ctx: PageContext, h: Html.H<Message>): ReturnType<typeof viewImpl>;
-} = Fn.dual(3, viewImpl);

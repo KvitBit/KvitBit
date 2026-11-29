@@ -1,5 +1,4 @@
 // @effect-diagnostics missingPipeableSignature:off
-import type { Html } from "@effect/ui/html";
 import * as Arr from "effect/Array";
 import type { Markup } from "./html";
 import { barToneVariants } from "./styles";
@@ -10,10 +9,13 @@ export interface BarGroup {
   readonly bars: ReadonlyArray<{ readonly value: number; readonly tone: BarTone }>;
 }
 
-export const BarChart = <M,>(
-  _h: Html.H<M>,
-  { label, groups }: { readonly label: string; readonly groups: ReadonlyArray<BarGroup> },
-): Markup<M> => {
+export const BarChart = ({
+  label,
+  groups,
+}: {
+  readonly label: string;
+  readonly groups: ReadonlyArray<BarGroup>;
+}): Markup => {
   const maximum = Math.max(
     1,
     ...Arr.flatMap(groups, (group) => Arr.map(group.bars, (bar) => Math.abs(bar.value))),

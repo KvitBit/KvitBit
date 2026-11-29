@@ -1,5 +1,4 @@
 import { UiSchema, View } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
 /**
  * Expenses screen (Screens 13 & 14, routes `Expenses` | `ExpenseCapture` | `Expense`).
  * Czech term: Náklady (#171).
@@ -22,6 +21,7 @@ import {
   PaymentMethod,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
+import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -224,6 +224,8 @@ const tLocal = copy({
   },
 });
 
+const ExpenseStatusLiteral = Schema.Literals(["complete", "incomplete"]);
+const DeductibilityModeLiteral = Schema.Literals(["full", "none", "partial"]);
 const ListFilterLiteral = Schema.Literals(["all", "incomplete", "unpaid", "paid"]);
 type ListFilterLiteral = typeof ListFilterLiteral.Type;
 
@@ -247,7 +249,7 @@ const VatRowDraft = Schema.Struct({
 const ExpenseEditorDraft = Schema.Struct({
   id: Schema.NullOr(Schema.String),
   revision: Schema.NullOr(Schema.Int),
-  status: Schema.Literals(["complete", "incomplete"]),
+  status: ExpenseStatusLiteral,
   supplierContactId: Schema.NullOr(Schema.String),
   supplierIco: Schema.String,
   supplierName: Schema.String,
@@ -262,7 +264,7 @@ const ExpenseEditorDraft = Schema.Struct({
   currency: Schema.String,
   total: Schema.String,
   vatLines: Schema.Array(VatRowDraft),
-  deductibilityMode: Schema.Literals(["full", "none", "partial"]),
+  deductibilityMode: DeductibilityModeLiteral,
   deductibilityPercent: Schema.String,
   fxRate: Schema.String,
   fxQuantity: Schema.Int,
@@ -354,8 +356,8 @@ export const Message = UiSchema.TaggedEnum({
     ]),
     value: Schema.String,
   },
-  ChangedExpenseStatus: { status: Schema.Literals(["complete", "incomplete"]) },
-  ChangedDeductibilityMode: { mode: Schema.Literals(["full", "none", "partial"]) },
+  ChangedExpenseStatus: { status: ExpenseStatusLiteral },
+  ChangedDeductibilityMode: { mode: DeductibilityModeLiteral },
   AddedVatRow: {},
   RemovedVatRow: { index: Schema.Int },
   ChangedVatRow: {
@@ -1800,13 +1802,13 @@ export const title: {
 const viewSelectedAttachment = (
   model: Model,
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   tr: ReturnType<typeof translator>,
   writable: boolean,
   selected: ExpenseAttachmentRecord,
   inlineUrl: string,
   attachments: ReadonlyArray<ExpenseAttachmentRecord>,
-): Markup<Message> => (
+): Markup => (
   <div class={ui.stack}>
     <div data-slot={"spread"} class={ui.spread}>
       <span class={cn(ui.small, ui.mono)}>{selected.name}</span>
@@ -1815,20 +1817,20 @@ const viewSelectedAttachment = (
           label={"−"}
           small={true}
           ariaLabel={"Zoom out"}
-          onClick={Message.ChangedZoom({ delta: -25 })}
+          onClick={send(Message.ChangedZoom({ delta: -25 }))}
         />
         <span class={cn(ui.small, ui.num)}>{`${model.viewerZoom} %`}</span>
         <Button
           label={"+"}
           small={true}
           ariaLabel={"Zoom in"}
-          onClick={Message.ChangedZoom({ delta: 25 })}
+          onClick={send(Message.ChangedZoom({ delta: 25 }))}
         />
         <Button
           label={tr.t("common.action.download")}
           small={true}
           icon={<Icon name={"download"} size={14} />}
-          onClick={Message.ClickedDownloadAttachment({ attachment: selected })}
+          onClick={send(Message.ClickedDownloadAttachment({ attachment: selected }))}
         />
         {writable
           ? [
@@ -1836,7 +1838,7 @@ const viewSelectedAttachment = (
                 label={tr.t("common.action.remove")}
                 variant={"ghost"}
                 small={true}
-                onClick={Message.RequestedDetach({ id: selected.id })}
+                onClick={send(Message.RequestedDetach({ id: selected.id }))}
               />,
             ]
           : []}
@@ -1870,7 +1872,7 @@ const viewSelectedAttachment = (
                 }
                 type={"button"}
                 aria-current={att.id === selected.id ? "true" : undefined}
-                onClick={Message.SelectedAttachment({ id: att.id })}
+                onClick={send(Message.SelectedAttachment({ id: att.id }))}
               >
                 <span class={ui.mono}>{att.name}</span>
                 <span class={ui.muted}>{formatBytes(att.bytes)}</span>
@@ -1883,12 +1885,12 @@ const viewSelectedAttachment = (
 );
 
 const renderAttachmentViewer = (
-  h: Html.H<Message>,
+  send: Send<Message>,
   ctx: PageContext,
   model: Model,
   expense: ExpenseViewRecord | undefined,
   writable: boolean,
-): Markup<Message> => {
+): Markup => {
   const tr = translator(ctx.locale);
   const attachments = expense?.attachments ?? [];
   const selected =
@@ -1914,7 +1916,7 @@ const renderAttachmentViewer = (
                     class={"absolute inset-0 cursor-pointer opacity-0"}
                     type={"file"}
                     {...{ accept: ALLOWED_MIME_TYPES }}
-                    onChange={({ files }) => Message.SelectedDetailFiles({ files })}
+                    onChange={({ files }) => send(Message.SelectedDetailFiles({ files }))}
                   />
                 </label>,
               ]
@@ -1930,7 +1932,7 @@ const renderAttachmentViewer = (
           <p class={ui.muted}>{tLocal(ctx.locale, "noAttachments")}</p>
         </div>
       ) : (
-        viewSelectedAttachment(model, ctx, h, tr, writable, selected, inlineUrl, attachments)
+        viewSelectedAttachment(model, ctx, send, tr, writable, selected, inlineUrl, attachments)
       )}
     </Card>
   );
@@ -1941,13 +1943,13 @@ const renderAttachmentViewer = (
 const viewExpenseListBody = (
   model: Model,
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   tr: ReturnType<typeof translator>,
   writable: boolean,
   route: Extract<Route, { _tag: "Expenses" }>,
   headers: ReadonlyArray<string>,
   filtered: ReadonlyArray<ExpenseSummaryRecord>,
-): Markup<Message> => {
+): Markup => {
   if (model.list._tag === "Loading" || model.list._tag === "Idle") {
     return <SkeletonTable headers={headers} rows={6} />;
   }
@@ -1960,7 +1962,7 @@ const viewExpenseListBody = (
           <Button
             label={tr.t("common.action.retry")}
             small={true}
-            onClick={Message.ClickedRetryList()}
+            onClick={send(Message.ClickedRetryList())}
           />
         }
       />
@@ -1987,7 +1989,7 @@ const viewExpenseListBody = (
     );
   }
   return (
-    <Table
+    <Table<ExpenseSummaryRecord>
       caption={tr.t("expenses.list.title")}
       rows={filtered}
       rowKey={(item) => item.id}
@@ -2083,11 +2085,11 @@ const filterExpenseList = (
 const viewExpenseList = (
   model: Model,
   ctx: PageContext,
-  h: Html.H<Message>,
+  send: Send<Message>,
   tr: ReturnType<typeof translator>,
   writable: boolean,
   route: Extract<Route, { _tag: "Expenses" }>,
-): Markup<Message> => {
+): Markup => {
   const allItems = Remote.dataOf(model.list) ?? [];
   const incompleteCount = Arr.filter(allItems, (i) => i.status === "incomplete").length;
   const query = Str.toLowerCase(Str.trim(model.search));
@@ -2101,7 +2103,7 @@ const viewExpenseList = (
     tr.t("expenses.list.column.total"),
   ];
 
-  const listBody = viewExpenseListBody(model, ctx, h, tr, writable, route, headers, filtered);
+  const listBody = viewExpenseListBody(model, ctx, send, tr, writable, route, headers, filtered);
 
   return (
     <Page>
@@ -2131,9 +2133,9 @@ const viewExpenseList = (
               class={dropzoneVariants({ active: model.dragActive })}
               use={(element) =>
                 element
-                  .on("dragenter", Message.DraggedEnter(), { preventDefault: true })
-                  .on("dragleave", Message.DraggedLeave())
-                  .on("drop", ({ files }) => Message.SelectedCaptureFiles({ files }), {
+                  .on("dragenter", send(Message.DraggedEnter()), { preventDefault: true })
+                  .on("dragleave", send(Message.DraggedLeave()))
+                  .on("drop", ({ files }) => send(Message.SelectedCaptureFiles({ files })), {
                     preventDefault: true,
                   })
               }
@@ -2158,7 +2160,7 @@ const viewExpenseList = (
                   type={"file"}
                   {...{ accept: ALLOWED_MIME_TYPES }}
                   {...{ multiple: "" }}
-                  onChange={({ files }) => Message.SelectedCaptureFiles({ files })}
+                  onChange={({ files }) => send(Message.SelectedCaptureFiles({ files }))}
                 />
               </label>
             </div>,
@@ -2178,29 +2180,29 @@ const viewExpenseList = (
             placeholder={tr.t("expenses.list.search")}
             ariaLabel={tr.t("expenses.list.search")}
             inputClassName={"pl-[34px]"}
-            onInput={(value) => Message.ChangedSearch({ value })}
+            onInput={(value) => send(Message.ChangedSearch({ value }))}
           />
         </div>
         <div class={"flex flex-wrap items-center gap-1.5"}>
           <ToggleChip
             label={tLocal(ctx.locale, "filterAll", { count: allItems.length })}
             pressed={model.filter === "all"}
-            onPress={Message.SelectedFilter({ filter: "all" })}
+            onPress={send(Message.SelectedFilter({ filter: "all" }))}
           />
           <ToggleChip
             label={tLocal(ctx.locale, "filterIncomplete", { count: incompleteCount })}
             pressed={model.filter === "incomplete"}
-            onPress={Message.SelectedFilter({ filter: "incomplete" })}
+            onPress={send(Message.SelectedFilter({ filter: "incomplete" }))}
           />
           <ToggleChip
             label={tLocal(ctx.locale, "filterUnpaid")}
             pressed={model.filter === "unpaid"}
-            onPress={Message.SelectedFilter({ filter: "unpaid" })}
+            onPress={send(Message.SelectedFilter({ filter: "unpaid" }))}
           />
           <ToggleChip
             label={tLocal(ctx.locale, "filterPaid")}
             pressed={model.filter === "paid"}
-            onPress={Message.SelectedFilter({ filter: "paid" })}
+            onPress={send(Message.SelectedFilter({ filter: "paid" }))}
           />
         </div>
       </div>
@@ -2212,10 +2214,10 @@ const viewExpenseList = (
 const viewExpenseCapture = (
   model: Model,
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   tr: ReturnType<typeof translator>,
   route: Extract<Route, { _tag: "ExpenseCapture" }>,
-): Markup<Message> => (
+): Markup => (
   <Page>
     <PageHeader
       title={tr.t("expenses.capture.title")}
@@ -2240,9 +2242,9 @@ const viewExpenseCapture = (
         )}
         use={(element) =>
           element
-            .on("dragenter", Message.DraggedEnter(), { preventDefault: true })
-            .on("dragleave", Message.DraggedLeave())
-            .on("drop", ({ files }) => Message.SelectedCaptureFiles({ files }), {
+            .on("dragenter", send(Message.DraggedEnter()), { preventDefault: true })
+            .on("dragleave", send(Message.DraggedLeave()))
+            .on("drop", ({ files }) => send(Message.SelectedCaptureFiles({ files })), {
               preventDefault: true,
             })
         }
@@ -2257,7 +2259,7 @@ const viewExpenseCapture = (
             type={"file"}
             {...{ accept: ALLOWED_MIME_TYPES }}
             {...{ multiple: "" }}
-            onChange={({ files }) => Message.SelectedCaptureFiles({ files })}
+            onChange={({ files }) => send(Message.SelectedCaptureFiles({ files }))}
           />
         </label>
       </div>
@@ -2317,10 +2319,10 @@ const viewExpenseCapture = (
 
 const viewExpenseSupplierForm = (
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   tr: ReturnType<typeof translator>,
   ed: ExpenseEditorDraft,
-): Markup<Message> => (
+): Markup => (
   <Card>
     <CardTitle title={tr.t("expenses.editor.supplier")} />
     <div data-slot={"form-grid"} class={ui.formGrid}>
@@ -2331,13 +2333,13 @@ const viewExpenseSupplierForm = (
           value={ed.supplierIco}
           mono={true}
           placeholder={"27082440"}
-          onInput={(value) => Message.ChangedEditorField({ field: "supplierIco", value })}
+          onInput={(value) => send(Message.ChangedEditorField({ field: "supplierIco", value }))}
         />
         <Button
           label={tLocal(ctx.locale, "aresLookup")}
           busy={ed.aresBusy}
           small={true}
-          onClick={Message.ClickedAresLookup()}
+          onClick={send(Message.ClickedAresLookup())}
         />
       </div>
       <TextField
@@ -2345,20 +2347,22 @@ const viewExpenseSupplierForm = (
         label={tr.t("expenses.editor.number")}
         value={ed.supplierDocumentNumber}
         mono={true}
-        onInput={(value) => Message.ChangedEditorField({ field: "supplierDocumentNumber", value })}
+        onInput={(value) =>
+          send(Message.ChangedEditorField({ field: "supplierDocumentNumber", value }))
+        }
       />
       <TextField
         id={"exp-supplier-name"}
         label={tLocal(ctx.locale, "supplierName")}
         value={ed.supplierName}
-        onInput={(value) => Message.ChangedEditorField({ field: "supplierName", value })}
+        onInput={(value) => send(Message.ChangedEditorField({ field: "supplierName", value }))}
       />
       <TextField
         id={"exp-supplier-dic"}
         label={tLocal(ctx.locale, "supplierDic")}
         value={ed.supplierDic}
         mono={true}
-        onInput={(value) => Message.ChangedEditorField({ field: "supplierDic", value })}
+        onInput={(value) => send(Message.ChangedEditorField({ field: "supplierDic", value }))}
       />
     </div>
   </Card>
@@ -2366,11 +2370,11 @@ const viewExpenseSupplierForm = (
 
 const viewExpenseDetailsForm = (
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   tr: ReturnType<typeof translator>,
   ed: ExpenseEditorDraft,
   preview: ReturnType<typeof computeExpensePreview>,
-): Markup<Message> => (
+): Markup => (
   <Card>
     <CardTitle title={tr.t("expenses.editor.title")} />
     <div data-slot={"form-grid"} class={ui.formGrid3}>
@@ -2379,21 +2383,21 @@ const viewExpenseDetailsForm = (
         label={tr.t("expenses.editor.issueDate")}
         type={"date"}
         value={ed.issuedOn}
-        onInput={(value) => Message.ChangedEditorField({ field: "issuedOn", value })}
+        onInput={(value) => send(Message.ChangedEditorField({ field: "issuedOn", value }))}
       />
       <TextField
         id={"exp-duzp"}
         label={tr.t("expenses.editor.taxableSupplyDate")}
         type={"date"}
         value={ed.taxableSupplyOn}
-        onInput={(value) => Message.ChangedEditorField({ field: "taxableSupplyOn", value })}
+        onInput={(value) => send(Message.ChangedEditorField({ field: "taxableSupplyOn", value }))}
       />
       <TextField
         id={"exp-due-on"}
         label={tr.t("expenses.editor.dueDate")}
         type={"date"}
         value={ed.dueOn}
-        onInput={(value) => Message.ChangedEditorField({ field: "dueOn", value })}
+        onInput={(value) => send(Message.ChangedEditorField({ field: "dueOn", value }))}
       />
     </div>
     <div data-slot={"form-grid"} class={ui.formGrid}>
@@ -2402,14 +2406,14 @@ const viewExpenseDetailsForm = (
         label={tr.t("expenses.editor.gross")}
         value={ed.total}
         mono={true}
-        onInput={(value) => Message.ChangedEditorField({ field: "total", value })}
+        onInput={(value) => send(Message.ChangedEditorField({ field: "total", value }))}
       />
       <SelectField
         id={"exp-currency"}
         label={tr.t("common.field.currency")}
         value={ed.currency}
         options={Arr.map(CURRENCIES, (c) => ({ value: c, label: c }))}
-        onChange={(value) => Message.ChangedEditorField({ field: "currency", value })}
+        onChange={(value) => send(Message.ChangedEditorField({ field: "currency", value }))}
       />
     </div>
     {ed.currency !== "CZK"
@@ -2438,7 +2442,7 @@ const viewExpenseDetailsForm = (
           label={tr.t("expenses.editor.addVatRow")}
           small={true}
           icon={<Icon name={"plus"} size={14} />}
-          onClick={Message.AddedVatRow()}
+          onClick={send(Message.AddedVatRow())}
         />
       </div>
       <div class={"flex flex-col gap-2"}>
@@ -2456,27 +2460,29 @@ const viewExpenseDetailsForm = (
                 value: v,
                 label: enumLabel(tr, "vatTreatment", v),
               }))}
-              onChange={(value) => Message.ChangedVatRow({ index: idx, field: "treatment", value })}
+              onChange={(value) =>
+                send(Message.ChangedVatRow({ index: idx, field: "treatment", value }))
+              }
             />
             <TextField
               id={`exp-vat-base-${idx}`}
               label={tr.t("expenses.editor.base")}
               value={row.base}
               mono={true}
-              onInput={(value) => Message.ChangedVatRow({ index: idx, field: "base", value })}
+              onInput={(value) => send(Message.ChangedVatRow({ index: idx, field: "base", value }))}
             />
             <TextField
               id={`exp-vat-tax-${idx}`}
               label={tr.t("expenses.editor.vat")}
               value={row.vat}
               mono={true}
-              onInput={(value) => Message.ChangedVatRow({ index: idx, field: "vat", value })}
+              onInput={(value) => send(Message.ChangedVatRow({ index: idx, field: "vat", value }))}
             />
             <Button
               label={tr.t("common.action.remove")}
               variant={"ghost"}
               small={true}
-              onClick={Message.RemovedVatRow({ index: idx })}
+              onClick={send(Message.RemovedVatRow({ index: idx }))}
             />
           </div>
         ))}
@@ -2494,9 +2500,9 @@ const viewExpenseDetailsForm = (
             { id: "none", label: tLocal(ctx.locale, "dedNone") },
           ]}
           onSelect={(id) =>
-            Message.ChangedDeductibilityMode({
-              mode: id,
-            })
+            Schema.is(DeductibilityModeLiteral)(id)
+              ? send(Message.ChangedDeductibilityMode({ mode: id }))
+              : undefined
           }
         />
       </div>
@@ -2509,7 +2515,7 @@ const viewExpenseDetailsForm = (
               value={ed.deductibilityPercent}
               mono={true}
               onInput={(value) =>
-                Message.ChangedEditorField({ field: "deductibilityPercent", value })
+                send(Message.ChangedEditorField({ field: "deductibilityPercent", value }))
               }
             />,
           ]
@@ -2566,52 +2572,65 @@ const viewExpenseDetailsForm = (
         id={"exp-category"}
         label={tr.t("common.field.category")}
         value={ed.category}
-        onInput={(value) => Message.ChangedEditorField({ field: "category", value })}
+        onInput={(value) => send(Message.ChangedEditorField({ field: "category", value }))}
       />
       <TextField
         id={"exp-tags"}
         label={tr.t("common.field.tags")}
         value={ed.tagsText}
         hint={tr.t("expenses.editor.tagsHint")}
-        onInput={(value) => Message.ChangedEditorField({ field: "tagsText", value })}
+        onInput={(value) => send(Message.ChangedEditorField({ field: "tagsText", value }))}
       />
     </div>
     <TextArea
       id={"exp-note"}
       label={tr.t("common.field.note")}
       value={ed.note}
-      onInput={(value) => Message.ChangedEditorField({ field: "note", value })}
+      onInput={(value) => send(Message.ChangedEditorField({ field: "note", value }))}
     />
-    <div data-slot={"spread"} class={ui.spread}>
-      <Segmented
-        label={tr.t("common.field.status")}
-        selected={ed.status}
-        items={[
-          { id: "complete", label: tLocal(ctx.locale, "statusComplete") },
-          { id: "incomplete", label: tLocal(ctx.locale, "statusIncomplete") },
-        ]}
-        onSelect={(id) => Message.ChangedExpenseStatus({ status: id })}
-      />
-      <Button
-        label={tr.t("common.action.save")}
-        variant={"primary"}
-        type={"submit"}
-        busy={ed.saving}
-      />
-    </div>
+    {viewExpenseEditorActions(ctx, tr, ed, send)}
   </Card>
+);
+
+const viewExpenseEditorActions = (
+  ctx: PageContext,
+  tr: ReturnType<typeof translator>,
+  ed: ExpenseEditorDraft,
+  send: Send<Message>,
+): Markup => (
+  <div data-slot={"spread"} class={ui.spread}>
+    <Segmented
+      label={tr.t("common.field.status")}
+      selected={ed.status}
+      items={[
+        { id: "complete", label: tLocal(ctx.locale, "statusComplete") },
+        { id: "incomplete", label: tLocal(ctx.locale, "statusIncomplete") },
+      ]}
+      onSelect={(id) =>
+        Schema.is(ExpenseStatusLiteral)(id)
+          ? send(Message.ChangedExpenseStatus({ status: id }))
+          : undefined
+      }
+    />
+    <Button
+      label={tr.t("common.action.save")}
+      variant={"primary"}
+      type={"submit"}
+      busy={ed.saving}
+    />
+  </div>
 );
 
 const viewExpenseEditor = (
   model: Model,
   ctx: PageContext,
-  h: Html.H<Message>,
+  send: Send<Message>,
   tr: ReturnType<typeof translator>,
   writable: boolean,
   route: Extract<Route, { _tag: "Expense" }>,
   loadedExpense: ExpenseViewRecord | undefined,
   ed: ExpenseEditorDraft,
-): Markup<Message> => {
+): Markup => {
   const preview = computeExpensePreview(ed);
   const cancelHref =
     route.id === "new"
@@ -2642,7 +2661,7 @@ const viewExpenseEditor = (
             label={tr.t("common.action.save")}
             variant={"primary"}
             busy={ed.saving}
-            onClick={Message.SubmittedEditor()}
+            onClick={send(Message.SubmittedEditor())}
           />,
         ]}
       />
@@ -2652,17 +2671,17 @@ const viewExpenseEditor = (
           "grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(280px,0.95fr)_minmax(0,1.35fr)]"
         }
       >
-        {renderAttachmentViewer(h, ctx, model, loadedExpense, writable)}
+        {renderAttachmentViewer(send, ctx, model, loadedExpense, writable)}
         <form
           class={ui.stack}
           use={(element) =>
-            element.on("submit", Message.SubmittedEditor(), { preventDefault: true })
+            element.on("submit", send(Message.SubmittedEditor()), { preventDefault: true })
           }
         >
           {ed.error !== null ? [<Banner text={ed.error} tone={"error"} />] : []}
           {ed.aresError !== null ? [<Banner text={ed.aresError} tone={"error"} />] : []}
-          {viewExpenseSupplierForm(ctx, h, tr, ed)}
-          {viewExpenseDetailsForm(ctx, h, tr, ed, preview)}
+          {viewExpenseSupplierForm(ctx, send, tr, ed)}
+          {viewExpenseDetailsForm(ctx, send, tr, ed, preview)}
         </form>
       </div>
     </Page>
@@ -2671,12 +2690,12 @@ const viewExpenseEditor = (
 
 const viewExpenseDetailCards = (
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   tr: ReturnType<typeof translator>,
   writable: boolean,
   loadedExpense: ExpenseViewRecord,
   payments: ReadonlyArray<PaymentRecord>,
-): Markup<Message> => (
+): Markup => (
   <div class={ui.stack}>
     <Card>
       <CardTitle title={tr.t("expenses.editor.title")} />
@@ -2744,7 +2763,7 @@ const viewExpenseDetailCards = (
                 <Button
                   label={tr.t("expenses.detail.partialPayment")}
                   small={true}
-                  onClick={Message.OpenedPaymentDialog({ presetFull: false })}
+                  onClick={send(Message.OpenedPaymentDialog({ presetFull: false }))}
                 />,
               ]
             : []
@@ -2753,7 +2772,7 @@ const viewExpenseDetailCards = (
       {payments.length === 0 ? (
         <p class={ui.muted}>{tLocal(ctx.locale, "paymentsEmpty")}</p>
       ) : (
-        <Table
+        <Table<PaymentRecord>
           caption={tLocal(ctx.locale, "paymentsTitle")}
           rows={payments}
           rowKey={(p) => p.id}
@@ -2781,7 +2800,7 @@ const viewExpenseDetailCards = (
                     label={tr.t("common.action.remove")}
                     variant={"ghost"}
                     small={true}
-                    onClick={Message.RequestedRemovePayment({ id: p.id })}
+                    onClick={send(Message.RequestedRemovePayment({ id: p.id }))}
                   />
                 ) : (
                   View.text("")
@@ -2797,14 +2816,14 @@ const viewExpenseDetailCards = (
 const viewExpensePaymentDialog = (
   model: Model,
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   tr: ReturnType<typeof translator>,
-): Markup<Message> =>
+): Markup =>
   model.paymentDialog !== null ? (
     <Dialog
       id={"expense-payment-dialog"}
       title={tLocal(ctx.locale, "recordPaymentTitle")}
-      onClose={Message.ClosedPaymentDialog()}
+      onClose={send(Message.ClosedPaymentDialog())}
       body={[
         ...(model.paymentDialog.error !== null
           ? [<Banner text={model.paymentDialog.error} tone={"error"} />]
@@ -2814,14 +2833,14 @@ const viewExpensePaymentDialog = (
           label={tr.t("common.field.amount")}
           value={model.paymentDialog.amount}
           mono={true}
-          onInput={(value) => Message.ChangedPaymentField({ field: "amount", value })}
+          onInput={(value) => send(Message.ChangedPaymentField({ field: "amount", value }))}
         />,
         <TextField
           id={"pay-date"}
           label={tLocal(ctx.locale, "paidOn")}
           type={"date"}
           value={model.paymentDialog.paidOn}
-          onInput={(value) => Message.ChangedPaymentField({ field: "paidOn", value })}
+          onInput={(value) => send(Message.ChangedPaymentField({ field: "paidOn", value }))}
         />,
         <SelectField
           id={"pay-method"}
@@ -2831,22 +2850,25 @@ const viewExpensePaymentDialog = (
             value: pm,
             label: enumLabel(tr, "paymentMethod", pm),
           }))}
-          onChange={(value) => Message.ChangedPaymentField({ field: "method", value })}
+          onChange={(value) => send(Message.ChangedPaymentField({ field: "method", value }))}
         />,
         <TextField
           id={"pay-note"}
           label={tr.t("common.field.note")}
           value={model.paymentDialog.note}
-          onInput={(value) => Message.ChangedPaymentField({ field: "note", value })}
+          onInput={(value) => send(Message.ChangedPaymentField({ field: "note", value }))}
         />,
       ]}
       actions={[
-        <Button label={tr.t("common.action.cancel")} onClick={Message.ClosedPaymentDialog()} />,
+        <Button
+          label={tr.t("common.action.cancel")}
+          onClick={send(Message.ClosedPaymentDialog())}
+        />,
         <Button
           label={tr.t("common.action.confirm")}
           variant={"primary"}
           busy={model.paymentDialog.submitting}
-          onClick={Message.SubmittedPayment()}
+          onClick={send(Message.SubmittedPayment())}
         />,
       ]}
     />
@@ -2857,30 +2879,33 @@ const viewExpensePaymentDialog = (
 const viewRemoveExpensePaymentDialog = (
   model: Model,
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   tr: ReturnType<typeof translator>,
-): Markup<Message> =>
+): Markup =>
   model.confirmRemovePaymentId !== null ? (
     <Dialog
       id={"expense-remove-payment-dialog"}
       title={tLocal(ctx.locale, "removePaymentTitle")}
-      onClose={Message.CancelledRemovePayment()}
+      onClose={send(Message.CancelledRemovePayment())}
       alert={true}
       body={[
         <TextField
           id={"pay-remove-reason"}
           label={tLocal(ctx.locale, "removePaymentReason")}
           value={model.removePaymentReason}
-          onInput={(value) => Message.ChangedRemovePaymentReason({ value })}
+          onInput={(value) => send(Message.ChangedRemovePaymentReason({ value }))}
         />,
       ]}
       actions={[
-        <Button label={tr.t("common.action.cancel")} onClick={Message.CancelledRemovePayment()} />,
+        <Button
+          label={tr.t("common.action.cancel")}
+          onClick={send(Message.CancelledRemovePayment())}
+        />,
         <Button
           label={tr.t("common.action.remove")}
           variant={"danger"}
           busy={model.removingPayment}
-          onClick={Message.ConfirmedRemovePayment()}
+          onClick={send(Message.ConfirmedRemovePayment())}
         />,
       ]}
     />
@@ -2891,12 +2916,12 @@ const viewRemoveExpensePaymentDialog = (
 const viewExpenseDetail = (
   model: Model,
   ctx: PageContext,
-  h: Html.H<Message>,
+  send: Send<Message>,
   tr: ReturnType<typeof translator>,
   writable: boolean,
   route: Extract<Route, { _tag: "Expense" }>,
   loadedExpense: ExpenseViewRecord,
-): Markup<Message> => {
+): Markup => {
   const payments = Remote.dataOf(model.payments) ?? [];
 
   return (
@@ -2924,7 +2949,7 @@ const viewExpenseDetail = (
                       <Button
                         label={tr.t("expenses.detail.markPaid")}
                         variant={"primary"}
-                        onClick={Message.OpenedPaymentDialog({ presetFull: true })}
+                        onClick={send(Message.OpenedPaymentDialog({ presetFull: true }))}
                       />,
                     ]
                   : []),
@@ -2940,7 +2965,7 @@ const viewExpenseDetail = (
                 <Button
                   label={tr.t("common.action.delete")}
                   variant={"danger"}
-                  onClick={Message.RequestedRemove()}
+                  onClick={send(Message.RequestedRemove())}
                 />,
               ]
             : [<Badge label={tLocal(ctx.locale, "readOnlyBadge")} tone={"outline"} />]
@@ -2962,23 +2987,26 @@ const viewExpenseDetail = (
           "grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(280px,0.95fr)_minmax(0,1.35fr)]"
         }
       >
-        {renderAttachmentViewer(h, ctx, model, loadedExpense, writable)}
-        {viewExpenseDetailCards(ctx, h, tr, writable, loadedExpense, payments)}
+        {renderAttachmentViewer(send, ctx, model, loadedExpense, writable)}
+        {viewExpenseDetailCards(ctx, send, tr, writable, loadedExpense, payments)}
       </div>
       {model.confirmDetachId !== null ? (
         <Dialog
           id={"expense-detach-dialog"}
           title={tr.t("expenses.attachmentViewer.detachTitle")}
-          onClose={Message.CancelledDetach()}
+          onClose={send(Message.CancelledDetach())}
           alert={true}
           body={[<p>{tr.t("expenses.attachmentViewer.detach")}</p>]}
           actions={[
-            <Button label={tr.t("common.action.cancel")} onClick={Message.CancelledDetach()} />,
+            <Button
+              label={tr.t("common.action.cancel")}
+              onClick={send(Message.CancelledDetach())}
+            />,
             <Button
               label={tr.t("common.action.remove")}
               variant={"danger"}
               busy={model.detaching}
-              onClick={Message.ConfirmedDetach()}
+              onClick={send(Message.ConfirmedDetach())}
             />,
           ]}
         />
@@ -2989,41 +3017,44 @@ const viewExpenseDetail = (
         <Dialog
           id={"expense-remove-dialog"}
           title={tr.t("expenses.detail.removeTitle")}
-          onClose={Message.CancelledRemove()}
+          onClose={send(Message.CancelledRemove())}
           alert={true}
           body={[<p>{tr.t("expenses.detail.removeBody")}</p>]}
           actions={[
-            <Button label={tr.t("common.action.cancel")} onClick={Message.CancelledRemove()} />,
+            <Button
+              label={tr.t("common.action.cancel")}
+              onClick={send(Message.CancelledRemove())}
+            />,
             <Button
               label={tr.t("common.action.delete")}
               variant={"danger"}
               busy={model.removing}
-              onClick={Message.ConfirmedRemove()}
+              onClick={send(Message.ConfirmedRemove())}
             />,
           ]}
         />
       ) : (
         View.text("")
       )}
-      {viewExpensePaymentDialog(model, ctx, h, tr)}
-      {viewRemoveExpensePaymentDialog(model, ctx, h, tr)}
+      {viewExpensePaymentDialog(model, ctx, send, tr)}
+      {viewRemoveExpensePaymentDialog(model, ctx, send, tr)}
     </Page>
   );
 };
 
 export const view: {
-  (ctx: PageContext, h: Html.H<Message>): (model: Model) => Markup<Message>;
-  (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message>;
-} = Fn.dual(3, (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
+  (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
+  (model: Model, ctx: PageContext, send: Send<Message>): Markup;
+} = Fn.dual(3, (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const tr = translator(ctx.locale);
   const route = model.route;
   const writable = canWrite(ctx);
 
   // --- Screen 13: Expenses List ---
-  if (route._tag === "Expenses") return viewExpenseList(model, ctx, h, tr, writable, route);
+  if (route._tag === "Expenses") return viewExpenseList(model, ctx, send, tr, writable, route);
 
   // --- Screen 13: Quick Capture ---
-  if (route._tag === "ExpenseCapture") return viewExpenseCapture(model, ctx, h, tr, route);
+  if (route._tag === "ExpenseCapture") return viewExpenseCapture(model, ctx, send, tr, route);
 
   // --- Screen 14: Expense Editor / Detail ---
   const loadedExpense = Remote.dataOf(model.detail);
@@ -3051,7 +3082,7 @@ export const view: {
             <Button
               label={tr.t("common.action.retry")}
               small={true}
-              onClick={Message.ClickedRetryDetail()}
+              onClick={send(Message.ClickedRetryDetail())}
             />
           }
         />
@@ -3061,7 +3092,7 @@ export const view: {
 
   // Editor mode
   if ((route.id === "new" || route.mode === "edit") && model.editor !== null && writable)
-    return viewExpenseEditor(model, ctx, h, tr, writable, route, loadedExpense, model.editor);
+    return viewExpenseEditor(model, ctx, send, tr, writable, route, loadedExpense, model.editor);
 
   // Detail (read-only / accountant view)
   if (loadedExpense === undefined)
@@ -3070,5 +3101,5 @@ export const view: {
         <PageHeader title={tr.t("expenses.editor.title")} />
       </Page>
     );
-  return viewExpenseDetail(model, ctx, h, tr, writable, route, loadedExpense);
+  return viewExpenseDetail(model, ctx, send, tr, writable, route, loadedExpense);
 });

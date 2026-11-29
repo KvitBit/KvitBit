@@ -1,4 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { HtmlServer } from "@effect/ui/html";
+import * as Effect from "effect/Effect";
+import { RunApi } from "../../src/app/commands";
+import { definePage } from "../../src/app/page";
 import * as PriceList from "../../src/page/records/price-list.etsx";
 import type { PriceListItemRecord } from "../../src/page/records/shared.etsx";
 import { ctxFor, renderPath, WS } from "../support";
@@ -129,5 +133,25 @@ describe("PriceList page TEA", () => {
 
     const en = await renderPath(`/w/${WS}/price-list`, { locale: "en" });
     expect(en.title).toContain("Price list");
+  });
+
+  test("renders a loaded price list and the selected item's editor", async () => {
+    const page = definePage("LoadedPriceListFixture", {
+      ...PriceList,
+      init(route, ctx) {
+        const { model } = PriceList.init(route, ctx);
+        const loaded = PriceList.Message.LoadedItems({ seq: 1, items: [SAMPLE_ITEM] });
+        const list = PriceList.update(model, loaded, ctx).model;
+        const edit = PriceList.Message.ClickedEdit({ item: SAMPLE_ITEM });
+        return { model: PriceList.update(list, edit, ctx).model };
+      },
+    });
+    const renderContext = ctxFor({ route: { _tag: "PriceList", ws: WS } });
+    const { html } = await Effect.runPromise(
+      HtmlServer.renderToHtml(page, renderContext).pipe(Effect.provide(RunApi.layer)),
+    );
+    expect(html).toContain("UX &amp; produktový design");
+    expect(html).toContain('id="pli-price"');
+    expect(html).toContain('value="1850.00"');
   });
 });

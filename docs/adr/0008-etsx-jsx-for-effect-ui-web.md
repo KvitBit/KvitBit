@@ -2,13 +2,17 @@
 
 Accepted 2026-11-28.
 
-[ADR-0006](0006-effect-ui-web-adapter.md) puts rendering and state transitions in Effect UI. Its HTML builder types carry message types, child events, and Effect service requirements through the view. The web app can use JSX syntax and retain those types by compiling JSX to calls on the builder associated with each view.
+[ADR-0006](0006-effect-ui-web-adapter.md) puts rendering and state transitions in Effect UI. Its HTML builder types carry message types, child events, and Effect service requirements through the view. The web app can use JSX syntax and retain those types through a typed JSX runtime that builds Effect UI nodes.
 
 ## Compiler and runtime
 
 Use `.etsx` for web modules that contain Effect UI JSX. The TypeScript 7.1 content mapper in [`@kvitbit/effect-ui-jsx`](../../packages/effect-ui-jsx) lowers markup to typed calls and maps diagnostics back to the original prop or child. Vite, the Bun test preload, and Knip use the same transform.
 
-Put JSX in a view or helper whose parameter list includes `h` or `_h`. Give helpers a typed HTML handle as their first parameter. The mapper uses the nearest enclosing function with such a parameter to supply the factory automatically. The generated calls return Effect UI nodes and children, so the view still renders state and sends intents through Effect UI. Use the explicit extension in relative imports and re-exports, for example `./view.etsx`. TypeScript and Bun require it for these modules.
+JSX builds markup carrying opaque `Action` values. A root or page view creates a typed `Send<Message>` for its owner and passes it to render functions that need to bind events. Calling `send(message)` constructs an action. Effect UI dispatches the message when the event fires. Function components receive one props object, and nested JSX is supplied as `props.children`. The runtime preserves the full Effect `R` of props and children, including event and lifecycle effects.
+
+Mount a stateful `@effect/ui` Component with an explicit `handle={h}` prop. At the root and page boundaries, `renderActions` converts action markup into the view's message type for Effect UI. Use explicit extensions in relative imports and re-exports, for example `./view.etsx`.
+
+Keep each `send` local to its render path. [`lint/no-leaked-send.grit`](../../lint/no-leaked-send.grit) rejects source patterns that let it escape. [`send-leaks.test.ts`](../../apps/web/test/verify/send-leaks.test.ts) checks the web source for additional escape patterns. At runtime, `assertActionOwner` rejects object messages stamped by a different owner. Primitive messages pass through.
 
 Keep Bun test entry points in `.test.ts` and import `.etsx` modules from them. The root, web workspace, and JSX workspace each have a `bunfig.toml` that registers the test preload. Bun reads the local config when tests run from a workspace directory. The browser smoke suite passes `--preload @kvitbit/effect-ui-jsx/preload` to its separate Bun renderer.
 

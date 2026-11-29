@@ -1,3 +1,4 @@
+// @effect-diagnostics missingPipeableSignature:off
 import { Component, type Mount, type Renderer, type View } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import * as Arr from "effect/Array";
@@ -8,6 +9,10 @@ import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type * as Types from "effect/Types";
+
+import type { Action } from "./action";
+
+export { type Action, assertActionOwner, createSend, type Send } from "./action";
 
 type HtmlTag = Html.ContainerTag | Html.VoidTag | "style";
 const CONTROLLED_TAGS = {
@@ -119,19 +124,22 @@ export type CustomElementProps<
 
 type NonEmptyProps<P> = [keyof P] extends [never] ? Record<never, never> : P;
 
-type ComponentJsxProps<Props, Events, Msg, RF = never> = NonEmptyProps<Props> &
+type ComponentJsxProps<Props, Events, Msg, RF> = NonEmptyProps<Props> &
   Omit<View.Child.Options<Props, Events, Msg>, "props"> & {
+    readonly handle: Html.H<Msg>;
     readonly fallback?:
-      | ((result: AsyncResult.Failure<never, unknown>) => View.Content<Msg, RF>)
+      | ((result: AsyncResult.Failure<never, unknown>) => View.Content<Action, RF>)
       | undefined;
   };
 
-type NullableIfEmpty<P> = Record<never, never> extends P ? P | null : P;
-
-type ChildReqs<C extends ReadonlyArray<unknown>> = View.Requirements<C[number]>;
-
-type CheckedChildren<C, Msg> =
-  NoInfer<C> extends ReadonlyArray<View.Input<Msg, unknown>> ? unknown : never;
+export type Children<R = never> =
+  | View.Content<Action, R>
+  | undefined
+  | null
+  | boolean
+  | string
+  | number
+  | readonly Children<R>[];
 
 type PropSchemas = Readonly<Record<string, Schema.Top>>;
 type EventSchemas = Readonly<Record<string, Schema.Decoder<unknown>>>;
@@ -168,135 +176,227 @@ export function reflectCustomAttributes<T extends CustomTarget>({
   return binding;
 }
 
-type CompProps<Target, Msg> =
-  Target extends Html.CustomElementBinding<
-    infer Tag,
-    infer P extends PropSchemas,
-    infer E extends EventSchemas
-  >
-    ? CustomElementProps<Msg, P, E, Tag> | null
-    : Target extends {
-          readonly [Component.HeadlessTypeId]: {
-            readonly _Props: Types.Invariant<infer Props>;
-            readonly _Events: Types.Covariant<infer Events>;
-          };
-        }
-      ? NullableIfEmpty<ComponentJsxProps<Props, Events, Msg>>
-      : Target extends {
-            readonly [Component.TypeId]: {
-              readonly _Props: Types.Invariant<infer Props>;
-              readonly _Events: Types.Covariant<infer Events>;
-            };
-          }
-        ? NullableIfEmpty<ComponentJsxProps<Props, Events, Msg>>
-        : never;
-
-type CustomBuilder<Target, Msg> =
-  Target extends Html.CustomElementBinding<infer Tag, infer P, infer E>
-    ? Html.CustomElement<Msg, never, SchemaTypesOf<P>, SchemaTypesOf<E>, Tag>
-    : never;
-
-type CompChildren<Target, Msg> = Target extends CustomTarget
-  ? ReadonlyArray<View.Input<Msg, unknown>>
+type CompProps<Target, Msg, RF> = Target extends {
+  readonly [Component.HeadlessTypeId]: {
+    readonly _Props: Types.Invariant<infer Props>;
+    readonly _Events: Types.Covariant<infer Events>;
+  };
+}
+  ? ComponentJsxProps<Props, Events, Msg, RF>
   : Target extends {
-        readonly [Component.HeadlessTypeId]: {
-          readonly _Parts: Types.Covariant<infer Parts>;
+        readonly [Component.TypeId]: {
+          readonly _Props: Types.Invariant<infer Props>;
+          readonly _Events: Types.Covariant<infer Events>;
         };
       }
-    ? readonly [(parts: Parts) => View.Content<Msg, unknown>]
-    : Target extends { readonly [Component.TypeId]: unknown }
-      ? readonly []
-      : never;
+    ? ComponentJsxProps<Props, Events, Msg, RF>
+    : never;
 
-type CompReturn<Target, Msg, C extends ReadonlyArray<unknown>, RM> =
-  Target extends Html.CustomElementBinding<
-    infer Tag,
-    infer P extends PropSchemas,
-    infer E extends EventSchemas
-  >
-    ? Html.CustomElement<Msg, RM | ChildReqs<C>, SchemaTypesOf<P>, SchemaTypesOf<E>, Tag>
-    : Target extends {
-          readonly [Component.HeadlessTypeId]: {
-            readonly _R: Types.Covariant<infer R>;
-            readonly _Sh: Types.Contravariant<infer Sh>;
-          };
-        }
-      ? C extends readonly [(parts: never) => View.Content<Msg, infer RV>]
-        ? View.Child<Msg, R | Exclude<RV, Sh>>
-        : View.Child<Msg, R>
-      : Target extends {
-            readonly [Component.TypeId]: {
-              readonly _R: Types.Covariant<infer R>;
-            };
-          }
-        ? View.Child<Msg, R>
-        : never;
-
-/**
- * The factory selects a component's callable signature before checking its
- * props and children, so diagnostics point at the offending JSX expression.
- */
-export interface EffectUiJsx<Msg> {
-  readonly h: Html.H<Msg>;
-
-  readonly frag: <const C extends ReadonlyArray<View.Input<Msg, unknown>>>(
-    ...children: C
-  ) => View.Children<Msg, ChildReqs<C>>;
-
-  readonly tag: {
-    <
-      Tag extends Exclude<HtmlTag, Html.VoidTag>,
-      Child extends View.Children<Msg, unknown>[number],
-      RM = never,
-      RU = never,
-    >(
-      tag: Tag,
-      props:
-        | (TagPropsMap<Msg>[NoInfer<Tag>] &
-            ModifierRequirements<BuilderMap<Msg>[NoInfer<Tag>], Msg, RM, RU>)
-        | null,
-      child: ReadonlyArray<Child>,
-    ): Html.Element<Msg, RM | RU | View.Requirements<Child>, Html.EventsOf<Tag>, DomNode<Tag>, Tag>;
-    <Tag extends HtmlTag, const C extends ReadonlyArray<unknown>, RM = never, RU = never>(
-      tag: Tag,
-      props:
-        | (TagPropsMap<Msg>[NoInfer<Tag>] &
-            ModifierRequirements<BuilderMap<Msg>[NoInfer<Tag>], Msg, RM, RU>)
-        | null,
-      ...children: C & CheckedChildren<C, Msg> & (Tag extends Html.VoidTag ? readonly [] : unknown)
-    ): Tag extends Html.VoidTag
-      ? Html.VoidElement<Msg, RM | RU, Html.EventsOf<Tag>, DomNode<Tag>, Tag>
-      : Html.Element<Msg, RM | RU | ChildReqs<C>, Html.EventsOf<Tag>, DomNode<Tag>, Tag>;
+type CompReturn<Target, Msg, RV, RF> = Target extends {
+  readonly [Component.HeadlessTypeId]: {
+    readonly _R: Types.Covariant<infer R>;
+    readonly _Sh: Types.Contravariant<infer Sh>;
   };
+}
+  ? View.Child<Msg, R | Exclude<RV, Sh> | RF>
+  : Target extends {
+        readonly [Component.TypeId]: {
+          readonly _R: Types.Covariant<infer R>;
+        };
+      }
+    ? View.Child<Msg, R | RF>
+    : never;
 
-  readonly comp: {
-    <Target extends CustomTarget>(
-      target: Target,
-    ): <const C extends ReadonlyArray<unknown>, RM = never, RU = never>(
-      h: Html.H<Msg>,
-      props: CompProps<NoInfer<Target>, Msg> &
-        (ModifierRequirements<CustomBuilder<NoInfer<Target>, Msg>, Msg, RM, RU> | null),
-      ...children: C & CheckedChildren<C, Msg>
-    ) => CompReturn<Target, Msg, C, RM | RU>;
+export function frag<R = never>(...children: readonly Children<R>[]): View.Children<Action, R>;
+export function frag<const C extends readonly Children<unknown>[]>(
+  ...children: C
+): View.Children<Action, View.Requirements<C[number]>>;
+export function frag(...children: readonly unknown[]): unknown {
+  return normalizeChildren(children);
+}
 
-    <Target extends ComponentTarget>(
-      target: Target,
-    ): <const C extends CompChildren<NoInfer<Target>, Msg> = never>(
-      h: Html.H<Msg>,
-      props: CompProps<NoInfer<Target>, Msg>,
-      ...children: C
-    ) => CompReturn<Target, Msg, C, never>;
+export function tag<Tag extends HtmlTag, R = never, RM = never, RU = never>(
+  name: Tag,
+  props:
+    | (TagPropsMap<Action>[NoInfer<Tag>] &
+        ModifierRequirements<BuilderMap<Action>[NoInfer<Tag>], Action, RM, RU>)
+    | null,
+  ...children: Tag extends Html.VoidTag ? readonly [] : readonly Children<R>[]
+): Tag extends Html.VoidTag
+  ? Html.VoidElement<Action, NoInfer<RM | RU>, Html.EventsOf<Tag>, DomNode<Tag>, Tag>
+  : Html.Element<Action, NoInfer<RM | RU | R>, Html.EventsOf<Tag>, DomNode<Tag>, Tag>;
+export function tag<
+  Tag extends Exclude<HtmlTag, Html.VoidTag>,
+  const C extends readonly Children<unknown>[],
+  RM = never,
+  RU = never,
+>(
+  name: Tag,
+  props:
+    | (TagPropsMap<Action>[NoInfer<Tag>] &
+        ModifierRequirements<BuilderMap<Action>[NoInfer<Tag>], Action, RM, RU>)
+    | null,
+  ...children: C
+): Html.Element<
+  Action,
+  NoInfer<RM | RU | View.Requirements<C[number]>>,
+  Html.EventsOf<Tag>,
+  DomNode<Tag>,
+  Tag
+>;
+export function tag(
+  name: string,
+  props: RuntimeProps | null,
+  ...children: readonly unknown[]
+): unknown {
+  const base = name === "style" ? new Html.Element("style") : Html.tags[name];
+  if (base === undefined) {
+    throw new TypeError(`Unknown @effect/ui HTML tag: <${name}>`);
+  }
+  return buildHtmlElement(base, props, children);
+}
 
-    // JSX always passes a props object. Handle-only helpers accept only the empty object.
-    <Target extends (h: Html.H<Msg>, ...args: never[]) => View.Content<Msg, unknown>>(
-      target: Target,
-    ): Parameters<Target>["length"] extends 1
-      ? (
-          h: Html.H<Msg>,
-          props: Record<string, never>,
-        ) => View.Content<Msg, View.Requirements<ReturnType<Target>>>
-      : Target;
+// The dispatcher receives the original message object stamped by createSend.
+export function renderActions<Msg, R>(
+  handle: Html.H<Msg>,
+  content: View.Content<Action, R>,
+): View.Content<Msg, R>;
+export function renderActions<Handle, Content>(_handle: Handle, content: Content): Content {
+  return content;
+}
+
+type StatefulChildren<T, RV> = T extends {
+  readonly [Component.HeadlessTypeId]: {
+    readonly _Parts: Types.Covariant<infer Parts>;
   };
+}
+  ? { readonly children: (parts: Parts) => View.Content<Action, RV> }
+  : { readonly children?: never };
+
+type Container<P> = <R>(props: P & { readonly children: Children<R> }) => View.Content<Action, R>;
+
+type ContainerTarget = (...args: never[]) => View.Content<Action, unknown>;
+type ContainerProps<T extends ContainerTarget> = "children" extends keyof Parameters<T>[0]
+  ? Omit<Parameters<T>[0], "children">
+  : never;
+
+type PlainProps<P> = P extends unknown
+  ? "children" extends keyof P
+    ? P
+    : P & { readonly children?: never }
+  : never;
+
+export function comp<
+  Tag extends string,
+  P extends PropSchemas,
+  E extends EventSchemas,
+  R = never,
+  RM = never,
+  RU = never,
+>(
+  target: Html.CustomElementBinding<Tag, P, E>,
+  props: CustomElementProps<Action, NoInfer<P>, NoInfer<E>, NoInfer<Tag>> &
+    ModifierRequirements<
+      Html.CustomElement<
+        Action,
+        never,
+        SchemaTypesOf<NoInfer<P>>,
+        SchemaTypesOf<NoInfer<E>>,
+        NoInfer<Tag>
+      >,
+      Action,
+      RM,
+      RU
+    > & { readonly children?: Children<R> },
+): Html.CustomElement<Action, NoInfer<RM | RU | R>, SchemaTypesOf<P>, SchemaTypesOf<E>, Tag>;
+export function comp<
+  Tag extends string,
+  P extends PropSchemas,
+  E extends EventSchemas,
+  const C extends Children<unknown>,
+  RM = never,
+  RU = never,
+>(
+  target: Html.CustomElementBinding<Tag, P, E>,
+  props: CustomElementProps<Action, NoInfer<P>, NoInfer<E>, NoInfer<Tag>> &
+    ModifierRequirements<
+      Html.CustomElement<
+        Action,
+        never,
+        SchemaTypesOf<NoInfer<P>>,
+        SchemaTypesOf<NoInfer<E>>,
+        NoInfer<Tag>
+      >,
+      Action,
+      RM,
+      RU
+    > & { readonly children: C },
+): Html.CustomElement<
+  Action,
+  NoInfer<RM | RU | View.Requirements<C>>,
+  SchemaTypesOf<P>,
+  SchemaTypesOf<E>,
+  Tag
+>;
+export function comp<T extends ComponentTarget, Msg, RV = never, RF = never>(
+  target: T,
+  props: CompProps<NoInfer<T>, Msg, RF> & StatefulChildren<NoInfer<T>, RV>,
+): CompReturn<T, Action, RV, RF>;
+export function comp<T extends ContainerTarget, R = never>(
+  target: T & Container<ContainerProps<NoInfer<T>>>,
+  props: ContainerProps<NoInfer<T>> & { readonly children: Children<R> },
+): View.Content<Action, R>;
+export function comp<T extends ContainerTarget, const C extends Children<unknown>>(
+  target: T & Container<ContainerProps<NoInfer<T>>>,
+  props: ContainerProps<NoInfer<T>> & { readonly children: C },
+): View.Content<Action, View.Requirements<C>>;
+export function comp<T extends ContainerTarget>(
+  target: T &
+    (<R>(
+      props: ContainerProps<NoInfer<T>> & { readonly children?: Children<R> },
+    ) => View.Content<Action, R>),
+  props: ContainerProps<NoInfer<T>> & { readonly children?: never },
+): ReturnType<T> extends View.Content<Action> ? ReturnType<T> : View.Content<Action>;
+
+export function comp<P, R>(
+  target: ((props: P) => R) & {
+    readonly tag?: never;
+    readonly [Component.TypeId]?: never;
+    readonly [Component.HeadlessTypeId]?: never;
+  },
+  props: NoInfer<PlainProps<P>>,
+): R;
+export function comp<P>(target: (...args: never[]) => unknown, props: P): unknown {
+  if (!Predicate.isObject(props)) return Reflect.apply(target, undefined, [props]);
+  if (Component.HeadlessTypeId in target || Component.TypeId in target) {
+    const { handle, children, ...rest } = props;
+    return Reflect.apply(target, undefined, [handle, splitComponentOptions(rest, [children])]);
+  }
+  if ("tag" in target && "properties" in target && "events" in target) {
+    const base: unknown = Reflect.apply(target, undefined, []);
+    if (
+      base instanceof Html.VoidElement === false ||
+      Predicate.isObject(target.properties) === false ||
+      Predicate.isObject(target.events) === false
+    ) {
+      throw new TypeError("Invalid custom element binding");
+    }
+    return buildHtmlElement(
+      base,
+      props,
+      [Reflect.get(props, "children")],
+      target.properties,
+      reflectedAttributes.get(target),
+      Rec.keys(target.events),
+    );
+  }
+  return Reflect.apply(target, undefined, [props]);
+}
+
+function normalizeChildren(children: readonly unknown[]): readonly unknown[] {
+  return Arr.map(children.flat(Number.POSITIVE_INFINITY), (child) =>
+    Predicate.isNumber(child) ? String(child) : child === true ? false : child,
+  );
 }
 
 const RESERVED_CHILD_PROPS = new Set(["key", "onEmit", "onFailure", "fallback", "slots"]);
@@ -390,7 +490,9 @@ function buildHtmlElement(
       builder = applyHtmlProp(builder, [name, value], eventNames);
     }
   }
-  return children.length === 0 ? builder : applyBuilder(builder, "children", children);
+  return children.length === 0
+    ? builder
+    : applyBuilder(builder, "children", normalizeChildren(children));
 }
 
 function applyDeclaredProp(
@@ -418,51 +520,4 @@ function splitComponentOptions(rawProps: RuntimeProps, children: ReadonlyArray<u
   if (own.length > 0) options.push(["props", Rec.fromEntries(own)]);
   if (children[0] !== undefined) options.push(["view", children[0]]);
   return Rec.fromEntries(options);
-}
-
-export function createJsx<Msg>(h: Html.H<Msg>): EffectUiJsx<Msg>;
-export function createJsx<Msg>(h: Html.H<Msg>): unknown {
-  const frag = (...children: ReadonlyArray<unknown>) => children.flat(Number.POSITIVE_INFINITY);
-
-  const tag = (name: string, props: RuntimeProps | null, ...children: ReadonlyArray<unknown>) => {
-    const base = name === "style" ? new Html.Element("style") : Html.tags[name];
-    if (base === undefined) {
-      throw new TypeError(`Unknown @effect/ui HTML tag: <${name}>`);
-    }
-    return buildHtmlElement(base, props, children);
-  };
-
-  const comp = (target: (scope: Html.H<Msg>, ...args: never[]) => unknown) => {
-    if (Predicate.isFunction(target) === false) {
-      throw new TypeError(`Unsupported JSX component target: ${String(target)}`);
-    }
-    if (Component.HeadlessTypeId in target || Component.TypeId in target) {
-      return (scope: Html.H<Msg>, props: RuntimeProps, ...children: ReadonlyArray<unknown>) => {
-        const child: unknown = Reflect.apply(target, undefined, [
-          scope,
-          splitComponentOptions(props, children),
-        ]);
-        return child;
-      };
-    }
-    if ("tag" in target && "properties" in target && "events" in target) {
-      const declaredProps = target.properties;
-      const events = target.events;
-      const attributes = reflectedAttributes.get(target);
-      return (scope: Html.H<Msg>, props: RuntimeProps, ...children: ReadonlyArray<unknown>) => {
-        const base = target(scope);
-        if (
-          base instanceof Html.VoidElement === false ||
-          Predicate.isObject(declaredProps) === false ||
-          Predicate.isObject(events) === false
-        ) {
-          throw new TypeError("Invalid custom element binding");
-        }
-        return buildHtmlElement(base, props, children, declaredProps, attributes, Rec.keys(events));
-      };
-    }
-    return target;
-  };
-
-  return { h, frag, tag, comp };
 }

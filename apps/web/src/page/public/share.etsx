@@ -1,5 +1,4 @@
 import { UiSchema } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
 /**
  * Screen 04 — Tokenized Public Share Link (/i/:token).
  * Renders unpaid CZK/EUR documents with SPAYD/EPC QR block, bank details, copy helpers,
@@ -7,6 +6,7 @@ import type { Html } from "@effect/ui/html";
  * Workspace branding theme override when provided.
  */
 import { SharedDocumentView, ShareToken, ThemeSource } from "@kvitbit/domain";
+import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format, I18n, Theme } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
@@ -26,6 +26,7 @@ import {
 } from "../../app/page";
 import * as Remote from "../../app/remote";
 import { Mark } from "../../ui/brand.etsx";
+import type { Markup } from "../../ui/html";
 
 import { Icon } from "../../ui/icons.etsx";
 import {
@@ -225,7 +226,8 @@ const scopedBrandCss = (doc: SharedDocumentView): string => {
 
 const digitsOf = (value: string): string => Str.slice(0, 10)(Str.replace(/\D/g, "")(value));
 
-const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
+// @effect-diagnostics-next-line missingPipeableSignature:off
+export const view = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
 
   const shareWrapClass = "mx-auto flex w-full max-w-[960px] flex-col gap-4 px-5 pt-6 pb-16";
@@ -244,7 +246,7 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
     );
   }
 
-  if (model.doc._tag === "Failed") return unavailableShare(h, t, model.doc.failure);
+  if (model.doc._tag === "Failed") return unavailableShare(send, t, model.doc.failure);
 
   const doc = model.doc.data;
   const issuer = parseIssuer(doc.issuer);
@@ -263,14 +265,14 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
       data-branded={doc.branding.theme !== null ? "1" : undefined}
     >
       <style id="kb-share-brand-theme">{brandCss}</style>
-      {shareNotices(doc, h, t)}
+      {shareNotices(doc, t)}
       <article class={sharePaperClass}>
-        {shareDocumentHeader(model, ctx, h, t, doc, issuer, isOverdue, amountDueDisplay)}
-        {sharePaymentSection(ctx, h, t, doc, issuer, amountDueDisplay, showPayBlock)}
-        {shareParties(ctx, h, issuer, contact)}
-        {shareLineItems(ctx, h, t, doc)}
-        {shareTotals(ctx, h, t, doc)}
-        {shareNotes(h, doc)}
+        {shareDocumentHeader(model, ctx, send, t, doc, issuer, isOverdue, amountDueDisplay)}
+        {sharePaymentSection(ctx, send, t, doc, issuer, amountDueDisplay, showPayBlock)}
+        {shareParties(ctx, issuer, contact)}
+        {shareLineItems(ctx, t, doc)}
+        {shareTotals(ctx, t, doc)}
+        {shareNotes(doc)}
       </article>
       <div class="flex items-center justify-center gap-2 pt-2 text-[0.75rem] text-on-surface-variant">
         <Mark size={14} />
@@ -283,7 +285,7 @@ const viewImpl = (model: Model, ctx: PageContext, h: Html.H<Message>) => {
 const shareDocumentHeader = (
   model: Model,
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   doc: SharedDocumentView,
   issuer: ReturnType<typeof parseIssuer>,
@@ -353,7 +355,11 @@ const shareDocumentHeader = (
               { id: "cs", label: "CS" },
               { id: "en", label: "EN" },
             ]}
-            onSelect={(id) => Message.SelectedPdfLanguage({ language: id === "en" ? "en" : "cs" })}
+            onSelect={(id) =>
+              id === "en" || id === "cs"
+                ? send(Message.SelectedPdfLanguage({ language: id }))
+                : undefined
+            }
           />
           <a
             class={buttonVariants({ variant: "primary", size: "small" })}
@@ -371,7 +377,7 @@ const shareDocumentHeader = (
 
 const sharePaymentSection = (
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   doc: SharedDocumentView,
   issuer: ReturnType<typeof parseIssuer>,
@@ -427,9 +433,11 @@ const sharePaymentSection = (
             ? [
                 <Button
                   label={t.t("share.view.copyIban")}
-                  onClick={Message.ClickedCopy({
-                    value: iban,
-                  })}
+                  onClick={send(
+                    Message.ClickedCopy({
+                      value: iban,
+                    }),
+                  )}
                   small={true}
                 />,
               ]
@@ -438,16 +446,18 @@ const sharePaymentSection = (
             ? [
                 <Button
                   label={t.t("share.view.copyVs")}
-                  onClick={Message.ClickedCopy({ value: vs })}
+                  onClick={send(Message.ClickedCopy({ value: vs }))}
                   small={true}
                 />,
               ]
             : []}
           <Button
             label={t.t("share.view.copyAmount")}
-            onClick={Message.ClickedCopy({
-              value: String(doc.amountDue.amount),
-            })}
+            onClick={send(
+              Message.ClickedCopy({
+                value: String(doc.amountDue.amount),
+              }),
+            )}
             small={true}
           />
         </div>
@@ -458,7 +468,6 @@ const sharePaymentSection = (
 
 const shareParties = (
   ctx: PageContext,
-  _h: Html.H<Message>,
   issuer: ReturnType<typeof parseIssuer>,
   contact: ReturnType<typeof parseContact>,
 ) => (
@@ -499,13 +508,12 @@ const shareParties = (
 
 const shareLineItems = (
   ctx: PageContext,
-  _h: Html.H<Message>,
   t: ReturnType<typeof translator>,
   doc: SharedDocumentView,
 ) => {
   const lines = Arr.map(doc.lines, (raw, i) => ({ raw, parsed: parseLine(raw), key: `l-${i}` }));
   return (
-    <Table
+    <Table<(typeof lines)[number]>
       caption={local(ctx.locale, "linesCaption")}
       rowKey={(row) => row.key}
       rows={lines}
@@ -571,7 +579,6 @@ const shareLineItems = (
 
 const shareTotals = (
   ctx: PageContext,
-  _h: Html.H<Message>,
   t: ReturnType<typeof translator>,
   doc: SharedDocumentView,
 ) => {
@@ -615,7 +622,7 @@ const shareTotals = (
   );
 };
 
-const shareNotes = (_h: Html.H<Message>, doc: SharedDocumentView) =>
+const shareNotes = (doc: SharedDocumentView) =>
   doc.note !== null || doc.statutoryNotes.length > 0 || doc.branding.footerText !== null
     ? [
         <Separator />,
@@ -631,11 +638,7 @@ const shareNotes = (_h: Html.H<Message>, doc: SharedDocumentView) =>
       ]
     : [];
 
-const shareNotices = (
-  doc: SharedDocumentView,
-  _h: Html.H<Message>,
-  t: ReturnType<typeof translator>,
-) => [
+const shareNotices = (doc: SharedDocumentView, t: ReturnType<typeof translator>) => [
   ...(doc.viewerIsIssuer ? [<Banner text={t.t("share.view.issuerPreview")} tone="info" />] : []),
   ...(doc.status === "cancelled"
     ? [<Banner text={t.t("share.view.cancelled")} tone="error" />]
@@ -657,7 +660,7 @@ const shareNotices = (
 ];
 
 const unavailableShare = (
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   failure: Failure,
 ) => {
@@ -675,7 +678,7 @@ const unavailableShare = (
               <div class={ui.row}>
                 <Button
                   label={t.t("common.action.retry")}
-                  onClick={Message.ClickedRetry()}
+                  onClick={send(Message.ClickedRetry())}
                   variant="primary"
                 />
               </div>,
@@ -688,8 +691,3 @@ const unavailableShare = (
 
 const awaitingPayment = (doc: SharedDocumentView): boolean =>
   doc.status === "issued" && (doc.settlement === "unpaid" || doc.settlement === "partially_paid");
-
-export const view: {
-  (ctx: PageContext, h: Html.H<Message>): (model: Model) => ReturnType<typeof viewImpl>;
-  (model: Model, ctx: PageContext, h: Html.H<Message>): ReturnType<typeof viewImpl>;
-} = Fn.dual(3, viewImpl);
