@@ -106,6 +106,24 @@ case verified that HTTP 404 renders the unpublished notice without the error
 alert, HTTP 200 renders release metadata and download links for
 `com.kvitbit.app`, and HTTP 503 renders the error alert with `Try again`.
 
+At `9235f52e` (rebased from `33027e4e` onto `595a1a44`; the smoke spec conflict
+kept main's new button-label patterns beside `apiKeysTabPattern`; re-verified the
+tab bar cases on port 34308). Earlier, at `33027e4e` (rebased from `c1054f0c` onto `54b777bb`; the smoke spec conflict
+kept main's `/android` test beside the tab bar test; re-verified the tab bar
+cases on port 34307). Earlier, at `c1054f0c` (rebased from `acc1f8a9` onto
+`622acf93`; re-verified on port 34306), and at `acc1f8a9` (rebased from `528a9829` onto
+`ee8758c2`; the smoke spec conflict kept main's manifest and sticky bottom
+navigation tests beside the new tab bar test), preserving tab bar horizontal
+scroll across route remounts (`SyncTabsScroll`) and removing vertical overflow
+on `ui-tabs-list` passed all 115 auth, smoke, and feedback Playwright tests
+across desktop and mobile Chromium (one worker on port 34305 with Playwright
+1.65.1, Chromium 159.0.8154.6, Bun 1.4.4, and Node 24.18.0). The smoke test
+requires `scrollLeft` after a tab click to stay within 1px of the offset before
+it; with the restore step removed it fails by 258px. The web unit suite passed
+all 251 tests across 29 files, `bun run check:changed` passed, and
+the static build contains `dist/index.html`, hashed assets, `dist/assets/brand`,
+and `dist/fonts`.
+
 At `6c6f24e4e2322ebdf843345a48da139ff87757b2` (rebased from `f614d013` onto
 `8750cd8c`, keeping both new `account.test.ts` cases), the `/account/profile`
 App language dropdown change passed `bun run check:changed` (Biome format/lint,
