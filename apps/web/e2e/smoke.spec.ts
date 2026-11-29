@@ -90,6 +90,38 @@ const selectUiOption = async (selectRoot: Locator, value: string) => {
   await selectRoot.locator(`ui-select-item[value="${value}"]`).click();
 };
 
+const sampleMarkInk = (img: Locator) =>
+  img.evaluate((node) => {
+    if (!(node instanceof HTMLImageElement && node.complete && node.naturalWidth > 0)) {
+      return null;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = 64;
+    canvas.height = 64;
+    const ctx = canvas.getContext("2d");
+    if (ctx === null) return null;
+    ctx.drawImage(node, 0, 0, 64, 64);
+    const pixels = ctx.getImageData(0, 0, 64, 64).data;
+    let opaquePixels = 0;
+    let totalLuma = 0;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if ((pixels[i + 3] ?? 0) > 200) {
+        opaquePixels += 1;
+        totalLuma += ((pixels[i] ?? 0) + (pixels[i + 1] ?? 0) + (pixels[i + 2] ?? 0)) / 3;
+      }
+    }
+    return {
+      src: new URL(node.src).pathname,
+      opaquePixels,
+      meanLuma: opaquePixels > 0 ? totalLuma / opaquePixels : -1,
+    };
+  });
+
+const waitMarkInk = async (img: Locator) => {
+  await expect.poll(() => sampleMarkInk(img)).not.toBeNull();
+  return sampleMarkInk(img);
+};
+
 const expectFilledSegments = async (
   group: Locator,
   placement: "stretched" | "inline",
@@ -270,6 +302,49 @@ if (!("Bun" in globalThis)) {
       expect(Arr.some(modes, (button) => button.lineCount > 1)).toBe(true);
       const contrasts = await expectFilledSegments(contrast, "stretched");
       expect(Arr.every(contrasts, (button) => button.lineCount === 1)).toBe(true);
+    });
+  });
+
+  test.describe("workspace header brand mark", () => {
+    test.use({ colorScheme: "dark", locale: "en" });
+
+    test("renders light ink on dark headers and dark ink on light headers", async ({
+      page,
+    }, testInfo) => {
+      const errors = attachErrorGuards(page);
+      if (testInfo.project.name === "desktop") {
+        await page.setViewportSize({ width: 830, height: 718 });
+      }
+      await page.goto(`/w/${DEMO_WS}`);
+
+      const mark = page.locator("header").getByRole("img", { name: "Kvitbit" });
+      const lightImg = mark.locator("img.kb-only-light");
+      const darkImg = mark.locator("img.kb-only-dark");
+
+      await expect(darkImg).toBeVisible();
+      await expect(lightImg).toBeHidden();
+      const systemDark = await waitMarkInk(darkImg);
+      expect(systemDark?.src).toBe("/assets/brand/kvitbit-mark-dark.svg");
+      expect(systemDark?.opaquePixels).toBeGreaterThan(0);
+      expect(systemDark?.meanLuma).toBeGreaterThan(240);
+
+      await selectUiOption(page.locator("#kb-mode"), "light");
+      await expect(lightImg).toBeVisible();
+      await expect(darkImg).toBeHidden();
+      const explicitLight = await waitMarkInk(lightImg);
+      expect(explicitLight?.src).toBe("/assets/brand/kvitbit-mark-light.svg");
+      expect(explicitLight?.opaquePixels).toBeGreaterThan(0);
+      expect(explicitLight?.meanLuma).toBeGreaterThanOrEqual(10);
+      expect(explicitLight?.meanLuma).toBeLessThanOrEqual(30);
+
+      await selectUiOption(page.locator("#kb-mode"), "dark");
+      await expect(darkImg).toBeVisible();
+      await expect(lightImg).toBeHidden();
+      const explicitDark = await waitMarkInk(darkImg);
+      expect(explicitDark?.src).toBe("/assets/brand/kvitbit-mark-dark.svg");
+      expect(explicitDark?.meanLuma).toBeGreaterThan(240);
+
+      errors.assertClean();
     });
   });
 
