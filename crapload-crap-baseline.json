@@ -1,0 +1,520 @@
+{
+  "schemaVersion": 1,
+  "calibrationFactor": 0.0725,
+  "maxScore": 30,
+  "entries": {
+    "apps/mobile/app/_layout.tsx::Navigator": {
+      "score": 30.59822214470051
+    },
+    "apps/mobile/app/passkey-setup.tsx::PasskeySetupRoute": {
+      "score": 99.59074526656235
+    },
+    "apps/mobile/src/features/account/account-forms.ts::usePasskeyRemoval": {
+      "score": 54.234753246026884
+    },
+    "apps/mobile/src/features/auth/invite-screen.tsx::InviteScreen": {
+      "score": 138.9997870316871
+    },
+    "apps/mobile/src/features/auth/reset-password-screen.tsx::requestPasswordReset": {
+      "score": 46.0989561553552
+    },
+    "apps/mobile/src/features/auth/sign-in-screen.tsx::submitMagicLink": {
+      "score": 44.27773934975452
+    },
+    "apps/mobile/src/features/auth/sign-in-screen.tsx::submitPassword": {
+      "score": 157.11347333187325
+    },
+    "apps/mobile/src/features/auth/sign-up-screen.tsx::submitWithPassword": {
+      "score": 174.10274771608627
+    },
+    "apps/mobile/src/features/auth/sign-up-screen.tsx::validateSignUp": {
+      "score": 30.742477084505555
+    },
+    "apps/mobile/src/features/contacts/contact-detail-requests.ts::applyRegistryChanges": {
+      "score": 48.28908298304283
+    },
+    "apps/mobile/src/features/contacts/contact-detail-requests.ts::archiveContact": {
+      "score": 33.787289644537694
+    },
+    "apps/mobile/src/features/contacts/contact-detail-requests.ts::lookupRegistry": {
+      "score": 69.16942678181849
+    },
+    "apps/mobile/src/features/contacts/contact-detail-requests.ts::openDuplicateContact": {
+      "score": 33.03935746600877
+    },
+    "apps/mobile/src/features/contacts/contact-detail-requests.ts::persistContact": {
+      "score": 73.78586025348598
+    },
+    "apps/mobile/src/features/contacts/contact-detail-requests.ts::saveContact": {
+      "score": 67.88928785833093
+    },
+    "apps/mobile/src/features/contacts/contacts-list-screen.tsx::useContactPages": {
+      "score": 94.98453668843784
+    },
+    "apps/mobile/src/features/dashboard/dashboard-screen.tsx::WorkspaceDashboard": {
+      "score": 138.7115614076907
+    },
+    "apps/mobile/src/features/documents/detail-actions.ts::handleCancel": {
+      "score": 66.74696451196968
+    },
+    "apps/mobile/src/features/documents/detail-actions.ts::handleCreateCreditNote": {
+      "score": 63.37865469586093
+    },
+    "apps/mobile/src/features/documents/detail-actions.ts::handleDiscard": {
+      "score": 32.53064277575365
+    },
+    "apps/mobile/src/features/documents/detail-actions.ts::handleLock": {
+      "score": 33.59697939326783
+    },
+    "apps/mobile/src/features/documents/detail-actions.ts::handleSendEmail": {
+      "score": 57.978267647288725
+    },
+    "apps/mobile/src/features/documents/detail-history.tsx::HistoryRow": {
+      "score": 74.70787640694779
+    },
+    "apps/mobile/src/features/documents/editor-credit-note.tsx::CreditNoteCreatorScreen": {
+      "score": 73.94680671105151
+    },
+    "apps/mobile/src/features/documents/editor-credit-note.tsx::useCreditNoteSubmission": {
+      "score": 209.81144882349227
+    },
+    "apps/mobile/src/features/expenses/expense-capture-screen.tsx::discardCapture": {
+      "score": 30.252249060104745
+    },
+    "apps/mobile/src/features/expenses/expense-capture-screen.tsx::stagePickedReceipts": {
+      "score": 62.7367838526448
+    },
+    "apps/mobile/src/features/expenses/expense-detail-screen.tsx::useAttachmentAction": {
+      "score": 52.23923349046769
+    },
+    "apps/mobile/src/features/expenses/expense-detail-screen.tsx::useDeleteExpense": {
+      "score": 30.341668144828173
+    },
+    "apps/mobile/src/features/expenses/expense-detail-screen.tsx::useDetachAttachment": {
+      "score": 30.90378484275847
+    },
+    "apps/mobile/src/features/expenses/expense-detail-screen.tsx::useRemoveExpensePayment": {
+      "score": 49.88194037586531
+    },
+    "apps/mobile/src/features/expenses/expenses-list-screen.tsx::expenseSubtitle": {
+      "score": 57.712942710479865
+    },
+    "apps/mobile/src/features/price-list/price-list-screen.tsx::PriceListScreen": {
+      "score": 32.19804754381154
+    },
+    "apps/mobile/src/features/price-list/use-price-list.ts::persistPriceListItem": {
+      "score": 58.411581952005456
+    },
+    "apps/mobile/src/features/price-list/use-price-list.ts::useArchivePriceListItem": {
+      "score": 139.39984596893893
+    },
+    "apps/mobile/src/features/price-list/use-price-list.ts::usePriceListDraft": {
+      "score": 138.45247152129122
+    },
+    "apps/mobile/src/features/price-list/use-price-list.ts::useReloadPriceListItem": {
+      "score": 95.12432855254269
+    },
+    "apps/mobile/src/features/price-list/use-price-list.ts::useSavePriceListItem": {
+      "score": 122.50997490597653
+    },
+    "apps/mobile/src/features/reports/report-body.tsx::ReceivablesReportBody": {
+      "score": 51.72909975474858
+    },
+    "apps/mobile/src/features/settings/api-keys-section.tsx::ApiKeyList": {
+      "score": 80.16605625
+    },
+    "apps/mobile/src/features/settings/api-keys-section.tsx::CustomScopeChoices": {
+      "score": 34.82600624999999
+    },
+    "apps/mobile/src/features/settings/api-keys-section.tsx::useApiKeyCreation": {
+      "score": 38.00515495326682
+    },
+    "apps/mobile/src/features/settings/api-keys-section.tsx::useApiKeyRevocation": {
+      "score": 39.80438805716545
+    },
+    "apps/mobile/src/features/settings/bank-accounts-section.tsx::BankAccountsSection": {
+      "score": 36.024859518759804
+    },
+    "apps/mobile/src/features/settings/bank-accounts-section.tsx::ReplacementCard": {
+      "score": 31.39241284899191
+    },
+    "apps/mobile/src/features/settings/bank-accounts-section.tsx::useBankAccountEditor": {
+      "score": 176.50804282734492
+    },
+    "apps/mobile/src/features/settings/bank-accounts-section.tsx::useBankAccountRemoval": {
+      "score": 152.09361757358144
+    },
+    "apps/mobile/src/features/settings/branding-section.tsx::useBrandingImages": {
+      "score": 139.18547069647596
+    },
+    "apps/mobile/src/features/settings/branding-section.tsx::useSyncAccountPreferences": {
+      "score": 123.31233871884851
+    },
+    "apps/mobile/src/features/settings/connected-apps-section.tsx::useConnectedAppRevocation": {
+      "score": 91.65940370227845
+    },
+    "apps/mobile/src/features/settings/danger-zone-section.tsx::DangerZoneSection": {
+      "score": 87.41684736303142
+    },
+    "apps/mobile/src/features/settings/danger-zone-section.tsx::useOwnershipTransfer": {
+      "score": 43.24235831941759
+    },
+    "apps/mobile/src/features/settings/document-defaults-section.tsx::DocumentDefaultsFields": {
+      "score": 40.23936492654257
+    },
+    "apps/mobile/src/features/settings/document-defaults-section.tsx::DocumentDefaultsSection": {
+      "score": 93.12171858019559
+    },
+    "apps/mobile/src/features/settings/issuing-entity-section.tsx::useAresLookup": {
+      "score": 36.14859188392586
+    },
+    "apps/mobile/src/features/settings/numbering-section.tsx::NumberingSection": {
+      "score": 231.06570616126118
+    },
+    "apps/mobile/src/features/settings/numbering-section.tsx::NumberingSeriesEditor": {
+      "score": 37.52528005729774
+    },
+    "apps/mobile/src/features/settings/platform-helpers.ts::pickBrandingImage": {
+      "score": 35.223628488079854
+    },
+    "apps/mobile/src/features/settings/platform-helpers.ts::uploadBrandingImage": {
+      "score": 141.1028542848023
+    },
+    "apps/mobile/src/features/settings/reminders-section.tsx::RemindersSection": {
+      "score": 102.66885215011564
+    },
+    "apps/mobile/src/features/settings/reminders-section.tsx::useReminderSchedule": {
+      "score": 121.46741490472951
+    },
+    "apps/mobile/src/features/settings/tax-regime-section.tsx::useTaxRegimeSettings": {
+      "score": 169.3053034304414
+    },
+    "apps/mobile/src/features/settings/team-section.tsx::TeamSection": {
+      "score": 65.72314809313347
+    },
+    "apps/mobile/src/features/settings/team-section.tsx::handleInvite": {
+      "score": 63.97363343128319
+    },
+    "apps/mobile/src/features/settings/workspace-settings-save.ts::useWorkspaceSettingsSave": {
+      "score": 45.07378281889251
+    },
+    "apps/mobile/src/features/templates/templates-list-screen.tsx::TemplateRow": {
+      "score": 61.35602162844243
+    },
+    "apps/mobile/src/platform/altcha/kdf.ts::pbkdf2Portable": {
+      "score": 30.56491066146591
+    },
+    "apps/mobile/src/platform/capture/capture-storage.web.ts::captureStorage": {
+      "score": 96.56159578340497
+    },
+    "apps/mobile/src/platform/capture/indexed-db.web.ts::inIndexedStore": {
+      "score": 33.12950625
+    },
+    "apps/mobile/src/platform/capture/indexed-db.web.ts::openIndexedStore": {
+      "score": 48.881819428632326
+    },
+    "apps/mobile/src/platform/passkeys/passkey-bridge.native.ts::loadNativeModule": {
+      "score": 85.91631304171112
+    },
+    "apps/mobile/src/platform/passkeys/passkey-bridge.web.ts::decodeExtensions": {
+      "score": 55.94924259483428
+    },
+    "apps/mobile/src/platform/transfer/transfer.ts::download": {
+      "score": 34.89356551605466
+    },
+    "apps/mobile/src/platform/transfer/transfer.ts::makeTransfer": {
+      "score": 39.0057640625
+    },
+    "apps/mobile/src/platform/transfer/transfer.web.ts::download": {
+      "score": 32.968315314629805
+    },
+    "apps/mobile/src/platform/transfer/transfer.web.ts::makeTransfer": {
+      "score": 52.42660156249999
+    },
+    "apps/mobile/src/platform/transfer/transfer.web.ts::share": {
+      "score": 54.898011324228676
+    },
+    "apps/mobile/src/platform/transfer/transfer.web.ts::upload": {
+      "score": 155.4386547045507
+    },
+    "apps/mobile/src/ui/overlay-view.tsx::OverlayProvider": {
+      "score": 126.0351812398254
+    },
+    "apps/server/src/logging/logger.ts::withServerLogging": {
+      "score": 48.85478095457539
+    },
+    "apps/server/src/logging/logger.ts::writeStdout": {
+      "score": 65.93573252293339
+    },
+    "apps/server/src/persistence/repos/sharelinks.ts::shareViewEventOperations": {
+      "score": 30.801607588279484
+    },
+    "apps/server/src/persistence/repos/workspaces.ts::membershipOperations": {
+      "score": 32.753198948118346
+    },
+    "apps/server/src/runtime/crons.ts::reconcileExports": {
+      "score": 30.603478509727452
+    },
+    "apps/server/src/runtime/crons.ts::reconcileInvitations": {
+      "score": 44.01749806023293
+    },
+    "apps/server/src/runtime/workflows.ts::memberInvitationLayer": {
+      "score": 149.17011479356864
+    },
+    "apps/server/src/wiring/pdf.ts::ReportPdfRendererLive": {
+      "score": 47.11655025783122
+    },
+    "apps/web/src/app/browser.ts::downloadFile": {
+      "score": 48.624790058294835
+    },
+    "apps/web/src/app/prefs.ts::loadBrowserPrefs": {
+      "score": 31.835437792968747
+    },
+    "apps/web/src/app/webauthn.ts::decodeExtensions": {
+      "score": 51.43879123490756
+    },
+    "apps/web/src/demo/documents.ts::documentLifecycleRoutes": {
+      "score": 121.274217280411
+    },
+    "apps/web/src/demo/documents.ts::listDocuments": {
+      "score": 69.02627003038518
+    },
+    "apps/web/src/demo/documents.ts::recordDocumentPayment": {
+      "score": 137.44679571046447
+    },
+    "apps/web/src/demo/documents.ts::recurringTemplateRoutes": {
+      "score": 77.44584234650574
+    },
+    "apps/web/src/demo/documents.ts::templateRoutes": {
+      "score": 74.21693265198341
+    },
+    "apps/web/src/demo/records.ts::buildDemoReport": {
+      "score": 96.52640624999998
+    },
+    "apps/web/src/demo/records.ts::contactRoutes": {
+      "score": 138.450633417647
+    },
+    "apps/web/src/demo/records.ts::expenseAttachmentRoutes": {
+      "score": 35.76489911992814
+    },
+    "apps/web/src/demo/records.ts::expenseRoutes": {
+      "score": 94.10865880723362
+    },
+    "apps/web/src/demo/records.ts::listContacts": {
+      "score": 36.78914457446087
+    },
+    "apps/web/src/demo/records.ts::priceListRoutes": {
+      "score": 81.81817395484792
+    },
+    "apps/web/src/demo/records.ts::recordExpensePayment": {
+      "score": 50.9725762568305
+    },
+    "apps/web/src/demo/router.ts::installDemoFetch": {
+      "score": 42.18377549645858
+    },
+    "apps/web/src/demo/settings.ts::bankAccountRoutes": {
+      "score": 48.626637534020375
+    },
+    "apps/web/src/demo/settings.ts::numberingSeriesRoutes": {
+      "score": 42.54708637663146
+    },
+    "apps/web/src/demo/settings.ts::passkeyRoutes": {
+      "score": 42.122177071516106
+    },
+    "apps/web/src/demo/settings.ts::updateBankAccount": {
+      "score": 94.98956213425919
+    },
+    "apps/web/src/demo/settings.ts::workspaceSettingsRoutes": {
+      "score": 32.747902650575185
+    },
+    "apps/web/src/page/documents/detail.etsx::renderActiveDialog": {
+      "score": 54.6185729710111
+    },
+    "apps/web/src/page/documents/detail.etsx::renderPaymentsTab": {
+      "score": 46.49271484216138
+    },
+    "apps/web/src/page/documents/templates.etsx::buildTemplateInput": {
+      "score": 40.83265892201622
+    },
+    "apps/web/src/page/documents/templates.etsx::onSubmittedSchedule": {
+      "score": 109.64409317123646
+    },
+    "apps/web/src/page/documents/templates.etsx::onSubmittedTemplate": {
+      "score": 42.00650389400887
+    },
+    "apps/web/src/page/documents/templates.etsx::renderRunsTab": {
+      "score": 56.517809720705074
+    },
+    "apps/web/src/page/documents/templates.etsx::renderScheduleTab": {
+      "score": 64.35923884616159
+    },
+    "apps/web/src/page/documents/templates.etsx::renderTemplateForm": {
+      "score": 69.06618752510776
+    },
+    "apps/web/src/page/documents/templates.etsx::viewImpl": {
+      "score": 61.70867319860018
+    },
+    "apps/web/src/page/public/_altcha_kdf.ts::allocateArgon2id": {
+      "score": 30.474208592911108
+    },
+    "apps/web/src/page/public/_altcha_kdf.ts::b2bG": {
+      "score": 30.983374418093604
+    },
+    "apps/web/src/page/public/_altcha_kdf.ts::blake2bCompress": {
+      "score": 38.57049911747684
+    },
+    "apps/web/src/page/public/_altcha_kdf.ts::blake2bRounds": {
+      "score": 50.88409367314091
+    },
+    "apps/web/src/page/public/_altcha_kdf.ts::fillArgon2SegmentBlock": {
+      "score": 34.25949887077297
+    },
+    "apps/web/src/page/public/_altcha_kdf.ts::fillBlock": {
+      "score": 88.33114002878077
+    },
+    "apps/web/src/page/public/_altcha_kdf.ts::pbkdf2Fallback": {
+      "score": 30.56491066146591
+    },
+    "apps/web/src/page/public/invitation.etsx::viewImpl": {
+      "score": 52.5546214888921
+    },
+    "apps/web/src/page/records/contacts.etsx::buildContactPayload": {
+      "score": 67.58276563775344
+    },
+    "apps/web/src/page/records/contacts.etsx::contactDefaultsFromEditor": {
+      "score": 74.68383208655223
+    },
+    "apps/web/src/page/records/contacts.etsx::contactSaveHandlers": {
+      "score": 30.67731389004581
+    },
+    "apps/web/src/page/records/contacts.etsx::viewContactDetail": {
+      "score": 59.99348386244308
+    },
+    "apps/web/src/page/records/contacts.etsx::viewContactExpenses": {
+      "score": 33.05898269335512
+    },
+    "apps/web/src/page/records/contacts.etsx::viewContactListBody": {
+      "score": 73.62089596244564
+    },
+    "apps/web/src/page/records/expenses.etsx::changeExpenseVatRow": {
+      "score": 44.99599141664484
+    },
+    "apps/web/src/page/records/expenses.etsx::editorFromExpense": {
+      "score": 77.78269328118591
+    },
+    "apps/web/src/page/records/expenses.etsx::expenseAttachmentHandlers": {
+      "score": 70.92665771170951
+    },
+    "apps/web/src/page/records/expenses.etsx::expenseCaptureHandlers": {
+      "score": 125.53123960312345
+    },
+    "apps/web/src/page/records/expenses.etsx::expenseSaveHandlers": {
+      "score": 67.51655768311265
+    },
+    "apps/web/src/page/records/expenses.etsx::filterExpenseList": {
+      "score": 43.5249516
+    },
+    "apps/web/src/page/records/expenses.etsx::viewExpenseDetail": {
+      "score": 32.83460151060375
+    },
+    "apps/web/src/page/records/expenses.etsx::viewExpenseDetailCards": {
+      "score": 50.08347104467163
+    },
+    "apps/web/src/page/records/expenses.etsx::viewExpenseListBody": {
+      "score": 51.33797067086078
+    },
+    "apps/web/src/page/records/price-list.etsx::viewPriceListEditor": {
+      "score": 58.18176952470304
+    },
+    "apps/web/src/page/records/price-list.etsx::viewPriceListTable": {
+      "score": 58.63247089456236
+    },
+    "apps/web/src/page/records/reports.etsx::renderCashflowReport": {
+      "score": 33.98767334064634
+    },
+    "apps/web/src/page/records/reports.etsx::renderReceivablesReport": {
+      "score": 106.45158053504733
+    },
+    "apps/web/src/page/records/reports.etsx::renderVatSummaryReport": {
+      "score": 77.91366153808022
+    },
+    "apps/web/src/page/records/shared.etsx::normalizeContact": {
+      "score": 44.50377249331447
+    },
+    "apps/web/src/page/records/shared.etsx::normalizeReport": {
+      "score": 52.41430945886617
+    },
+    "apps/web/src/page/records/shared.etsx::parseContactDefaults": {
+      "score": 69.81332455774836
+    },
+    "apps/web/src/page/records/shared.etsx::parseReceivableBucket": {
+      "score": 80.6794390625
+    },
+    "apps/web/src/page/settings/settings.ts::cmdCreateApiKey": {
+      "score": 43.66745543274353
+    },
+    "apps/web/src/page/settings/settings.ts::pageHandlers": {
+      "score": 47.700070904389776
+    },
+    "apps/web/src/page/settings/settings.ts::saveNumberingSeriesHandlers": {
+      "score": 141.9144342584589
+    },
+    "apps/web/src/page/settings/settings.ts::teamMembershipHandlers": {
+      "score": 34.15464435244694
+    },
+    "apps/web/src/page/settings/views.etsx::viewTeamMembers": {
+      "score": 51.231427961089906
+    },
+    "apps/web/src/runtime/feedback/capture.ts::accessibleName": {
+      "score": 113.0215533434264
+    },
+    "apps/web/src/runtime/feedback/feedback-overlay.ts::FeedbackOverlay.listenToControls": {
+      "score": 50.319849095524916
+    },
+    "apps/web/src/runtime/feedback/feedback-overlay.ts::FeedbackOverlay.refresh": {
+      "score": 134.9008731651012
+    },
+    "apps/web/src/runtime/feedback/feedback-overlay.ts::mountFeedback": {
+      "score": 32.0680140625
+    },
+    "apps/web/src/runtime/feedback/view.ts::renderFeedbackControls": {
+      "score": 64.40757844327896
+    },
+    "apps/web/src/ui/sdk.ts::SyncToasts": {
+      "score": 59.33309813309394
+    },
+    "apps/web/vite.config.ts::brandAssets": {
+      "score": 97.70238624955122
+    },
+    "infra/alchemy/src/mail-forwarder/mime.ts::decodeRfc5987Param": {
+      "score": 55.38082350070106
+    },
+    "infra/alchemy/src/resources/edge-backend-service.ts::admitBackendService": {
+      "score": 32.88392225711981
+    },
+    "infra/alchemy/src/resources/edge-backend-service.ts::backendServiceDrift": {
+      "score": 127.70351240203533
+    },
+    "infra/alchemy/src/resources/edge-backend-service.ts::patchBackendService": {
+      "score": 67.09144394800518
+    },
+    "infra/alchemy/src/resources/edge-backend-service.ts::reconcileBackendService": {
+      "score": 34.95729601927947
+    },
+    "infra/alchemy/src/resources/edge-compute-api.ts::makeEdgeComputeApi": {
+      "score": 103.82616447430048
+    },
+    "infra/alchemy/src/resources/edge-compute-api.ts::makeOperationSettler": {
+      "score": 72.80478105786825
+    },
+    "infra/alchemy/src/resources/edge-security-policy.ts::admitSecurityPolicy": {
+      "score": 44.82076273231759
+    },
+    "infra/alchemy/src/resources/edge-security-policy.ts::reconcileSecurityPolicy": {
+      "score": 54.13725456776668
+    },
+    "infra/alchemy/src/resources/edge-security-policy.ts::syncSecurityPolicyRulePass": {
+      "score": 57.45862696383502
+    }
+  }
+}

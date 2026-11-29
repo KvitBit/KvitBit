@@ -51,6 +51,26 @@ jobs:
       - name: Lint rule fixtures and workspace tests
         run: bun run test --concurrency=2
 
+  coverage:
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+      - run: bun install --frozen-lockfile
+      - run: bun run coverage
+      - run: bun run crapload:crap
+
   static-mounts:
     runs-on: blacksmith-4vcpu-ubuntu-2404
     timeout-minutes: 15

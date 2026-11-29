@@ -38,6 +38,8 @@ A path in several rows needs every listed skill. `formal/manifest.json` is the e
 
 ## Verifying
 
+- Keep each scored TypeScript unit at or below 15 static complexity. CI checks the full tree, and local checks score changed files. Use the Bun version pinned in `package.json` for `bun run coverage && bun run crapload:crap`. The coverage baseline uses that version’s line instrumentation. Each new unit must score at or below 30, and existing scores above 30 must stay within their recorded limits. Reduce complexity or add coverage to fix failures. Do not add production exclusions or raise baseline limits to pass a check.
+
 - Before pushing, run `bun run check:changed`. Use repo-wide checks when requested or required by the formal router. CI runs the full suite.
 - During iteration, run `bun test <path>` and `bun run --filter @kvitbit/<package> typecheck`. For root scripts, run `bun run typecheck:scripts`.
 - For a guarded change, follow its verification skill and run `bun run verify:formal` as directed above.

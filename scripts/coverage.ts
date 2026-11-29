@@ -1,9 +1,11 @@
 import * as BunRuntime from "@effect/platform-bun/BunRuntime";
 import * as BunServices from "@effect/platform-bun/BunServices";
+import { transformEtsx } from "@kvitbit/effect-ui-jsx";
 import * as Arr from "effect/Array";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -28,12 +30,21 @@ const WORKSPACES: readonly WorkspaceTarget[] = [
   { path: "packages/brand", testArgs: ["--pass-with-no-tests"] },
   { path: "packages/db", testArgs: ["--pass-with-no-tests"] },
   { path: "packages/ui-port", testArgs: ["--pass-with-no-tests"] },
+  { path: "packages/effect-ui-jsx", testArgs: ["test"] },
   { path: "packages/adapters", testArgs: ["--pass-with-no-tests"] },
   { path: "packages/core", testArgs: ["--pass-with-no-tests"] },
   { path: "apps/server", testArgs: ["--pass-with-no-tests"] },
   { path: "apps/web", testArgs: ["test"] },
   { path: "apps/mobile", testArgs: [] },
-  { path: "infra/alchemy", testArgs: ["--pass-with-no-tests"] },
+  {
+    path: "infra/alchemy",
+    // The Docker role sandbox exercises shell scripts and SQL. CI runs it in the regular test job.
+    testArgs: [
+      "--pass-with-no-tests",
+      "--test-name-pattern",
+      "^(?!.*PostgreSQL 17 (?:init and reconcile|rejects runtime ownership|allows inactive|revokes database CREATE))",
+    ],
+  },
 ];
 
 const rewriteLcovPaths = (
@@ -54,6 +65,84 @@ const rewriteLcovPaths = (
   return Arr.join(rewritten, "\n");
 };
 
+const lcovLineHit = /^DA:(\d+),(\d+)(?:,.*)?$/;
+const lcovLineFields = /^(?:DA|LF|LH):/;
+const lcovRecordEnd = /^end_of_record$/m;
+
+const lineStarts = (text: string) => [
+  0,
+  ...Array.from(
+    Str.matchAll(/\r\n|[\n\r\u2028\u2029]/g)(text),
+    (match) => (match.index ?? 0) + match[0].length,
+  ),
+];
+
+const lineAt = (starts: readonly number[], offset: number): number => {
+  let first = 0;
+  let last = starts.length;
+  while (first + 1 < last) {
+    const middle = Math.floor((first + last) / 2);
+    if ((starts[middle] ?? Number.POSITIVE_INFINITY) <= offset) first = middle;
+    else last = middle;
+  }
+  return first + 1;
+};
+
+export const mapEtsxLineHits = (input: {
+  readonly source: string;
+  readonly fileName: string;
+  readonly hits: ReadonlyMap<number, number>;
+}) => {
+  const { source, fileName, hits } = input;
+  const transformed = transformEtsx(source, { fileName });
+  const generatedLines = lineStarts(transformed.text);
+  const originalLines = lineStarts(source);
+  const mapped = new Map<number, number>();
+  // Kind 0 is a verbatim span in the content mapper protocol.
+  for (const [start, length, original, , kind] of transformed.mappings ?? []) {
+    for (let offset = start; offset < start + length; offset++) {
+      const count = hits.get(lineAt(generatedLines, offset));
+      if (count === undefined) continue;
+      const line = lineAt(originalLines, kind === 0 ? original + offset - start : original);
+      mapped.set(line, Math.max(count, mapped.get(line) ?? 0));
+    }
+  }
+  return mapped;
+};
+
+const mapEtsxCoverage = Effect.fn("Coverage.mapEtsx")(function* (record: string, root: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const lines = Str.split("\n")(record);
+  const source = Option.getOrUndefined(
+    Option.map(Arr.findFirst(lines, Str.startsWith("SF:")), Str.slice(3)),
+  );
+  if (source === undefined || !Str.endsWith(".etsx")(source)) return record;
+  const contents = yield* fs.readFileString(path.resolve(root, source));
+  const hits = new Map<number, number>();
+  for (const line of lines) {
+    const match = lcovLineHit.exec(line);
+    if (match !== null) {
+      hits.set(Number(match[1]), Number(match[2]));
+    } else if (Str.startsWith("DA:")(line)) {
+      return yield* CoverageError.make({
+        message: `Invalid .etsx coverage record in ${source}: ${line}`,
+      });
+    }
+  }
+  const mapped = mapEtsxLineHits({ source: contents, fileName: source, hits });
+  const entries = [...mapped].sort(([a], [b]) => a - b);
+  return Arr.join(
+    [
+      ...Arr.filter(lines, (line) => !lcovLineFields.test(line)),
+      ...Arr.map(entries, ([line, count]) => `DA:${line},${count}`),
+      `LF:${entries.length}`,
+      `LH:${Arr.filter(entries, ([, count]) => count > 0).length}`,
+    ],
+    "\n",
+  );
+});
+
 const collectWorkspaceCoverage = Effect.fn("Coverage.collectWorkspace")(function* (
   root: string,
   tempDir: string,
@@ -68,7 +157,7 @@ const collectWorkspaceCoverage = Effect.fn("Coverage.collectWorkspace")(function
   yield* Console.log(`> coverage: ${target.path}`);
   const exitCode = yield* spawner.exitCode(
     ChildProcess.make(
-      "bun",
+      process.execPath,
       [
         "test",
         ...target.testArgs,
@@ -86,9 +175,24 @@ const collectWorkspaceCoverage = Effect.fn("Coverage.collectWorkspace")(function
   }
 
   const lcovPath = pathApi.join(outDir, "lcov.info");
-  if (!(yield* fs.exists(lcovPath))) return "";
+  if (!(yield* fs.exists(lcovPath))) {
+    return yield* CoverageError.make({ message: `Bun produced no LCOV report in ${target.path}.` });
+  }
   const raw = yield* fs.readFileString(lcovPath);
-  return rewriteLcovPaths(raw, root, workspaceDir, pathApi);
+  if (Str.isEmpty(Str.trim(raw))) {
+    return yield* CoverageError.make({
+      message: `Bun produced an empty LCOV report in ${target.path}.`,
+    });
+  }
+  const rewritten = rewriteLcovPaths(raw, root, workspaceDir, pathApi);
+  const records = Str.split(lcovRecordEnd)(Str.trimEnd(rewritten));
+  records.pop();
+  const mapped = yield* Effect.forEach(
+    records,
+    (record) => mapEtsxCoverage(Str.trim(record), root),
+    { concurrency: 1 },
+  );
+  return `${Arr.join(mapped, "\nend_of_record\n")}\nend_of_record\n`;
 });
 
 const collectAllCoverage = Effect.fn("Coverage.run")(function* (filter: readonly string[]) {
@@ -112,15 +216,13 @@ const collectAllCoverage = Effect.fn("Coverage.run")(function* (filter: readonly
   const chunks: Array<string> = [];
   for (const target of selected) {
     const chunk = yield* collectWorkspaceCoverage(root, tempDir, target);
-    if (Str.isNonEmpty(Str.trim(chunk))) {
-      chunks.push(Str.trimEnd(chunk));
-    }
+    chunks.push(Str.trimEnd(chunk));
   }
 
   const coverageDir = pathApi.join(root, "coverage");
   yield* fs.makeDirectory(coverageDir, { recursive: true });
   const mergedPath = pathApi.join(coverageDir, "lcov.info");
-  const content = chunks.length === 0 ? "" : `${Arr.join(chunks, "\n")}\n`;
+  const content = `${Arr.join(chunks, "\n")}\n`;
   yield* fs.writeFileString(mergedPath, content);
   yield* Console.log(`Wrote merged LCOV coverage to ${mergedPath}`);
 });

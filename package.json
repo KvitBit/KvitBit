@@ -10,7 +10,7 @@
   ],
   "scripts": {
     "lint": "turbo run lint //#lint:root && bun run check:cycles",
-    "lint:root": "biome check --error-on-warnings biome.jsonc crapload.config.json knip.ts package.json tsconfig.base.json tsconfig.effect.json turbo.json formal scripts lint && bun scripts/biome-etsx.mjs check formal scripts lint",
+    "lint:root": "biome check --error-on-warnings biome.jsonc crapload.config.json crapload-crap-baseline.json knip.ts package.json tsconfig.base.json tsconfig.effect.json turbo.json formal scripts lint && bun scripts/biome-etsx.mjs check formal scripts lint",
     "format": "biome format --write . && bun scripts/biome-etsx.mjs format --write .",
     "format:check": "biome format . && bun scripts/biome-etsx.mjs format .",
     "typecheck": "turbo run typecheck //#typecheck:formal //#typecheck:scripts",
@@ -52,10 +52,9 @@
     "knip:check:files": "bun --bun knip --files --dependencies",
     "knip:check:exports": "bun --bun knip --exports",
     "knip:check": "bun run --parallel --no-exit-on-error knip:check:files knip:check:exports",
-    "crapload": "bun node_modules/crapload/src/cli.ts --no-coverage --baseline crapload-baseline.json",
-    "crapload:changed": "bun node_modules/crapload/src/cli.ts --no-coverage --baseline crapload-baseline.json --changed",
-    "crapload:baseline": "bun node_modules/crapload/src/cli.ts baseline --no-coverage",
-    "crapload:crap": "bun node_modules/crapload/src/cli.ts --coverage coverage/lcov.info",
+    "crapload": "bun node_modules/crapload/src/cli.ts --config crapload.config.json --no-coverage",
+    "crapload:changed": "bun node_modules/crapload/src/cli.ts --config crapload.config.json --no-coverage --changed",
+    "crapload:crap": "bun scripts/crapload-crap.ts",
     "prepare": "if [ -f .githooks/install.sh ]; then sh .githooks/install.sh; fi",
     "test:static-checks": "bun test scripts/check-changed.test.ts scripts/crapload-config.test.ts",
     "check:cycles": "bun scripts/check-import-cycles.mjs apps packages infra formal scripts lint"
