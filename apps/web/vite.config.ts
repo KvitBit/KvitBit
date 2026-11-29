@@ -11,7 +11,6 @@ import * as Str from "effect/String";
 import { defineConfig, type Plugin } from "vite";
 
 const brandRoot = resolve(import.meta.dirname, "../../assets/brand");
-const webManifestPath = join(brandRoot, "web/site.webmanifest");
 
 const MIME: Readonly<Record<string, string>> = {
   ".svg": "image/svg+xml",
@@ -19,16 +18,6 @@ const MIME: Readonly<Record<string, string>> = {
   ".ico": "image/x-icon",
   ".webmanifest": "application/manifest+json",
   ".woff2": "font/woff2",
-};
-
-const serveWebManifest = (req: IncomingMessage, res: ServerResponse, next: () => void) => {
-  const pathname = Str.split(req.url ?? "/", "?")[0] ?? "/";
-  if (pathname !== "/" && pathname !== "") {
-    next();
-    return;
-  }
-  res.setHeader("content-type", "application/manifest+json; charset=utf-8");
-  res.end(readFileSync(webManifestPath));
 };
 
 const resolveBrandFile = (rawUrl: string | undefined): string | undefined => {
@@ -60,7 +49,6 @@ const copyBrandBundle = (out: string) => {
   ]) {
     cpSync(join(brandRoot, mark), join(out, "assets/brand", mark));
   }
-  cpSync(webManifestPath, join(out, "manifest.webmanifest"));
 };
 
 /**
@@ -70,7 +58,6 @@ const copyBrandBundle = (out: string) => {
 const brandAssets = (): Plugin => ({
   name: "kvitbit-brand-assets",
   configureServer(server) {
-    server.middlewares.use("/manifest.webmanifest", serveWebManifest);
     server.middlewares.use("/assets/brand", serveBrandAsset);
   },
   writeBundle(options) {

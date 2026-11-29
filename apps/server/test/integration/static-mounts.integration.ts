@@ -162,17 +162,10 @@ const bundleByteLength = async (html: string, script: RegExp) => {
   return (await bundle.arrayBuffer()).byteLength;
 };
 
-test("serves the built web shell, installable manifest, and hashed JavaScript", async () => {
+test("serves the built web shell, links the /app/ PWA manifest, and hashed JavaScript", async () => {
   const html = await (await get("/", "text/html", "no-cache")).text();
-  expect(html).toContain('href="/manifest.webmanifest"');
+  expect(html).toContain('href="/app/manifest.webmanifest"');
   expect(await bundleByteLength(html, webBundleScript)).toBeGreaterThan(0);
-  const manifest = await get("/manifest.webmanifest", "application/manifest+json", "no-cache");
-  expect(await manifest.json()).toMatchObject({
-    id: "/",
-    start_url: "/",
-    scope: "/",
-    display: "standalone",
-  });
 });
 
 test("redirects /app into the /app/ PWA scope", async () => {
