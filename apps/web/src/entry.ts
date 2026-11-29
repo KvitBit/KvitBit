@@ -1,6 +1,7 @@
 import "./styles/index.css";
 import { Router } from "@effect/ui";
 import { BrowserHost, BrowserRouter, HtmlHydrate } from "@effect/ui/html";
+import type { Api } from "@kvitbit/ui-port";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -13,7 +14,7 @@ import { BrowserRoutes } from "./app/routing";
 import { utcDateAt } from "./app/utc-date";
 import { demoEnabled, demoRoutes } from "./demo";
 import { installDemoFetch } from "./demo/router";
-import { App, browserAnalytics, Flags, Navigate } from "./main.etsx";
+import { browserAnalytics, Flags, makeApp, Navigate } from "./main.etsx";
 import { registerUiSdk } from "./ui/sdk";
 
 if (demoEnabled()) installDemoFetch({ routes: demoRoutes, run: Effect.runPromise });
@@ -29,6 +30,26 @@ const state = readBootstrap(document.querySelector("#kb-state")?.textContent);
 
 const host = Layer.unwrap(
   Effect.gen(function* () {
+    const services = yield* Effect.context<Api.KvitbitApi>();
+    const router = yield* Router.Router;
+    const fork = Effect.runForkWith(services);
+    const App = makeApp({
+      run: Effect.runPromiseWith(services),
+      navigation: {
+        sequence: () => router.location().seq,
+        open: (path, expectedSequence) => {
+          // Let the tool return its result before a route change ends its registration.
+          Effect.sleep(1).pipe(
+            Effect.andThen(
+              router
+                .navigate(path)
+                .pipe(Effect.when(Effect.sync(() => router.location().seq === expectedSequence))),
+            ),
+            fork,
+          );
+        },
+      },
+    });
     const container = document.querySelector<HTMLDivElement>("#root");
     if (container === null) return yield* Effect.die("Missing #root for the application");
     if (Option.isSome(state)) {
@@ -42,7 +63,6 @@ const host = Layer.unwrap(
       );
     }
     yield* registerUiSdk;
-    const router = yield* Router.Router;
     const prefs = yield* loadBrowserPrefs;
     const now = yield* Clock.currentTimeMillis;
     document.documentElement.lang = prefs.locale;

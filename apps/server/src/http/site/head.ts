@@ -1,0 +1,73 @@
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
+import type { PublicPage } from "./pages";
+
+const marker = /<!-- kvitbit:head-meta:start -->[\s\S]*?<!-- kvitbit:head-meta:end -->/;
+const headPattern = /<head\b[^>]*>[\s\S]*?<\/head\s*>/i;
+const headEnd = /<\/head\s*>/i;
+const titleTag = /<title\b[^>]*>[\s\S]*?<\/title\s*>/gi;
+const metaTag =
+  /<meta\b[^>]*\b(?:name|property)\s*=\s*["'](?:description|og:[^"']*|twitter:[^"']*)["'][^>]*>/gi;
+const managedLink = /<link\b(?=[^>]*\brel\s*=\s*["'](?:canonical|describedby)["'])[^>]*>/gi;
+const markdownLink =
+  /<link\b(?=[^>]*\brel\s*=\s*["']alternate["'])(?=[^>]*\btype\s*=\s*["']text\/markdown["'])[^>]*>/gi;
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+const escapeHtml = (text: string) =>
+  Str.replaceAll(
+    '"',
+    "&quot;",
+  )(Str.replaceAll(">", "&gt;")(Str.replaceAll("<", "&lt;")(Str.replaceAll("&", "&amp;")(text))));
+
+const metadata = Effect.fn("encodePageMetadata")(function* (page: PublicPage, origin: string) {
+  const url = origin + page.path;
+  const encoded = yield* Effect.orDie(
+    encodeJson({
+      "@context": "https://schema.org",
+      "@type": page.schemaType,
+      name: page.title,
+      description: page.description,
+      url,
+    }),
+  );
+  const json = Str.replaceAll("<", "\\u003c")(encoded);
+  return Arr.join(
+    [
+      `<title>${escapeHtml(page.title)}</title>`,
+      `<meta name="description" content="${escapeHtml(page.description)}">`,
+      `<link rel="canonical" href="${escapeHtml(url)}">`,
+      `<link rel="describedby" type="text/markdown" href="${escapeHtml(origin)}/llms.txt">`,
+      `<link rel="alternate" type="text/markdown" href="${escapeHtml(origin + page.mirror)}">`,
+      '<meta property="og:type" content="website">',
+      `<meta property="og:title" content="${escapeHtml(page.title)}">`,
+      `<meta property="og:description" content="${escapeHtml(page.description)}">`,
+      `<meta property="og:url" content="${escapeHtml(url)}">`,
+      '<meta name="twitter:card" content="summary">',
+      `<meta name="twitter:title" content="${escapeHtml(page.title)}">`,
+      `<meta name="twitter:description" content="${escapeHtml(page.description)}">`,
+      `<script type="application/ld+json">${json}</script>`,
+    ],
+    "\n",
+  );
+});
+
+const escapeReplacement = Str.replaceAll("$", "$$$$");
+
+export const injectHead = Effect.fn("injectPageMetadata")(function* (
+  html: string,
+  page: PublicPage,
+  origin: string,
+) {
+  const tags = yield* metadata(page, origin);
+  if (marker.test(html)) return Str.replace(marker, escapeReplacement(tags))(html);
+  const head = headPattern.exec(html)?.[0];
+  if (head === undefined) return html;
+  const cleaned = Str.replace(
+    markdownLink,
+    "",
+  )(Str.replace(managedLink, "")(Str.replace(metaTag, "")(Str.replace(titleTag, "")(head))));
+  const updated = Str.replace(headEnd, escapeReplacement(`${tags}\n</head>`))(cleaned);
+  return Str.replace(head, escapeReplacement(updated))(html);
+});

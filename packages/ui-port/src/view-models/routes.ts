@@ -105,6 +105,7 @@ const opt = Schema.optionalKey;
 export const Route = Schema.Union([
   // Public
   Schema.TaggedStruct("Landing", {}),
+  Schema.TaggedStruct("McpDocs", {}),
   Schema.TaggedStruct("Legal", { page: Schema.Literals(["terms", "privacy"]) }),
   Schema.TaggedStruct("SignUp", { invitation: opt(Schema.String) }),
   Schema.TaggedStruct("SignIn", { returnTo: opt(Schema.String) }),
@@ -212,21 +213,13 @@ const withQuery = (path: string, query: Query): string => {
 const bool = (value: boolean | undefined): string | undefined =>
   value === undefined ? undefined : String(value);
 
-const sourceQuery = (from: EditorSource | undefined): Query =>
-  from === undefined
-    ? []
-    : [
-        [
-          from._tag === "Contact" ? "contact" : from._tag === "Template" ? "template" : "duplicate",
-          from.id,
-        ],
-      ];
-
 /** Path below the base, starting with "/". */
 const pathOf = (r: Route): string => {
   switch (r._tag) {
     case "Landing":
       return "/";
+    case "McpDocs":
+      return "/docs/mcp";
     case "Legal":
       return `/legal/${r.page}`;
     case "SignUp":
@@ -320,6 +313,16 @@ const pathOf = (r: Route): string => {
   }
 };
 
+const sourceQuery = (from: EditorSource | undefined): Query =>
+  from === undefined
+    ? []
+    : [
+        [
+          from._tag === "Contact" ? "contact" : from._tag === "Template" ? "template" : "duplicate",
+          from.id,
+        ],
+      ];
+
 const parseQuery = (search: string): Map<string, string> | undefined => {
   const out = new Map<string, string>();
   if (search === "") return out;
@@ -396,6 +399,8 @@ const twoSegmentRoute = (
   query: Map<string, string>,
 ): unknown => {
   switch (section) {
+    case "docs":
+      return value === "mcp" ? { _tag: "McpDocs" } : undefined;
     case "legal":
       return { _tag: "Legal", page: value };
     case "i":
@@ -531,6 +536,7 @@ const decodeRoute = Schema.decodeUnknownOption(Route);
 
 const PUBLIC_TAGS: ReadonlySet<RouteTag> = new Set<RouteTag>([
   "Landing",
+  "McpDocs",
   "Legal",
   "SignUp",
   "SignIn",

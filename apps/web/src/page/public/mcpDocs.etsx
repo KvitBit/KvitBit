@@ -1,0 +1,100 @@
+import { UiSchema } from "@effect/ui";
+import type { Html } from "@effect/ui/html";
+import { MCP_RESOURCES, MCP_TOOLS, OAUTH_SCOPES_SUPPORTED } from "@kvitbit/api-contract";
+import * as Arr from "effect/Array";
+import { translator } from "../../app/i18n";
+import { type PageContext, RouteCases } from "../../app/page";
+import { Card, PageHeader } from "../../ui/kit.etsx";
+
+const Route = RouteCases.McpDocs;
+const Model = Route;
+const Message = UiSchema.TaggedEnum({});
+
+const init = (route: typeof Route.Type) => ({ model: route });
+const update = (model: typeof Model.Type) => ({ model });
+const title = (_model: typeof Model.Type, ctx: PageContext) =>
+  translator(ctx.locale).t("public.mcp.title");
+
+const view = (
+  _model: typeof Model.Type,
+  { locale }: PageContext,
+  _h: Html.H<typeof Message.Type>,
+) => {
+  const { t } = translator(locale);
+  return (
+    <div class="mx-auto w-full max-w-4xl space-y-6 px-4 py-8 md:px-8">
+      <PageHeader title={t("public.mcp.title")} />
+      <Card>
+        <section class="space-y-3">
+          <h2 class="text-lg font-semibold">{t("public.mcp.remote")}</h2>
+          <p>{t("public.mcp.connect")}</p>
+          <ul class="list-disc space-y-1 pl-5">
+            <li>
+              <a href="/mcp">/mcp</a>
+            </li>
+            <li>
+              <a href="/.well-known/oauth-protected-resource/mcp">{t("public.mcp.oauth")}</a>
+            </li>
+            <li>
+              <a href="/mcp/server-card">{t("public.mcp.serverCard")}</a>
+            </li>
+          </ul>
+          <h3 class="font-semibold">{t("public.mcp.scopes")}</h3>
+          <ul class="flex flex-wrap gap-x-4 gap-y-1">
+            {Arr.map(OAUTH_SCOPES_SUPPORTED, (scope) => (
+              <li>
+                <code>{scope}</code>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </Card>
+      <Card>
+        <div class="grid gap-6 md:grid-cols-2">
+          <section>
+            <h2 class="mb-2 text-lg font-semibold">{t("public.mcp.tools")}</h2>
+            <ul class="space-y-1">
+              {Arr.map(MCP_TOOLS, ({ name, scope }) => (
+                <li>
+                  <code>{name}</code> <span class="text-on-surface-variant">({scope})</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+          <section>
+            <h2 class="mb-2 text-lg font-semibold">{t("public.mcp.resources")}</h2>
+            <ul class="space-y-1 break-all">
+              {Arr.map(MCP_RESOURCES, ({ uri }) => (
+                <li>
+                  <code>{uri}</code>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+      </Card>
+      <Card>
+        <section class="space-y-3">
+          <h2 class="text-lg font-semibold">{t("public.mcp.other")}</h2>
+          <ul class="list-disc space-y-1 pl-5">
+            <li>
+              <a href="/api/v1/docs">{t("public.mcp.rest")}</a> (
+              <a href="/api/v1/openapi.json">OpenAPI JSON</a>)
+            </li>
+            <li>
+              <a href="/llms.txt">llms.txt</a>
+            </li>
+            <li>
+              <a href="/docs/mcp.md">{t("public.mcp.markdown")}</a>
+            </li>
+          </ul>
+          <h3 class="font-semibold">WebMCP</h3>
+          <p>{t("public.mcp.browser")}</p>
+          <p>{t("public.mcp.workspace")}</p>
+        </section>
+      </Card>
+    </div>
+  );
+};
+
+export const mcpDocs = { Route, Model, Message, init, update, title, view };

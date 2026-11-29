@@ -10,8 +10,10 @@
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as BunPath from "@effect/platform-bun/BunPath";
 import * as Arr from "effect/Array";
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Headers from "effect/http/Headers";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -21,6 +23,9 @@ import * as Path from "effect/Path";
 import * as Str from "effect/String";
 import { POSTHOG_PROXY_PATH } from "./analyticsProxy";
 import { HttpConfig } from "./config";
+import { publicPages } from "./site/pages";
+import { publicPageResponse } from "./site/publicResponse";
+import { isRestrictedPath, noIndex, originTrialTokens } from "./site/response";
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".html": "text/html; charset=utf-8",
@@ -44,6 +49,56 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".map": "application/json; charset=utf-8",
 };
 
+const webHandler = Effect.fn("serveWeb")(function* (
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  rootDir: string,
+  origin: string,
+  trial: string,
+) {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const pathname = new URL(request.url, "http://localhost").pathname;
+  const canonicalPath = canonicalWebPath(pathname);
+  const page = Arr.findFirst(publicPages, (entry) => entry.path === canonicalPath);
+  const indexPath = safeResolve(path, rootDir, "index.html");
+  if (
+    Option.isSome(page) &&
+    indexPath !== undefined &&
+    (yield* isPathType(fs, indexPath, "File"))
+  ) {
+    const accept = Option.getOrUndefined(Headers.get(request.headers, "accept"));
+    return yield* publicPageResponse(fs, indexPath, page.value, origin, trial, accept);
+  }
+  const response = yield* webAsset(fs, path, rootDir, pathname, request.method === "HEAD");
+  return HttpServerResponse.setHeaders(
+    response,
+    webResponseHeaders(pathname, trial, response.headers["content-type"]),
+  );
+});
+
+const trailingSlash = /\/$/;
+
+const canonicalWebPath = (pathname: string) =>
+  pathname === "/index.html" || pathname === "/" ? "/" : Str.replace(trailingSlash, "")(pathname);
+
+const webAsset = Effect.fn("serveWebAsset")(function* (
+  fs: FileSystem.FileSystem,
+  path: Path.Path,
+  rootDir: string,
+  pathname: string,
+  headOnly: boolean,
+) {
+  const rel = pathname === "/" ? "index.html" : Str.slice(1)(pathname);
+  const candidate = safeResolve(path, rootDir, rel);
+  if (candidate !== undefined && (yield* isPathType(fs, candidate, "File"))) {
+    return yield* serveFile(fs, path, candidate, webCacheControl(rel), headOnly);
+  }
+  if (isWebFallbackExcluded(pathname)) return notFound;
+  const index = safeResolve(path, rootDir, "index.html");
+  if (index === undefined || !(yield* isPathType(fs, index, "File"))) return notFound;
+  return yield* serveFile(fs, path, index, "no-cache", headOnly);
+});
+
 const isPathType = (fs: FileSystem.FileSystem, filePath: string, type: FileSystem.File.Type) =>
   fs
     .stat(filePath)
@@ -52,7 +107,7 @@ const isPathType = (fs: FileSystem.FileSystem, filePath: string, type: FileSyste
 const decodePath = Option.liftThrowable(decodeURIComponent);
 const LEADING_SLASHES = /^\/+/;
 const HASHED_ASSET = /[.-][0-9a-f]{8,}\.[a-z0-9]+$/i;
-const PUBLIC_SHARE = /^\/i\/[^/]+\/?$/;
+const PUBLIC_SHARE = /^\/(?:i|s)\/[^/]+\/?$/;
 
 /** Resolves `relativePath` strictly inside `rootDir`; returns undefined on traversal. */
 const safeResolve = (
@@ -168,52 +223,43 @@ const webCacheControl = (relativePath: string): string => {
   return "public, max-age=300";
 };
 
-const webHandler = Effect.fn("serveWeb")(function* (
-  fs: FileSystem.FileSystem,
-  path: Path.Path,
-  rootDir: string,
-) {
-  const request = yield* HttpServerRequest.HttpServerRequest;
-  const headOnly = Str.toUpperCase(request.method) === "HEAD";
-  const pathname = new URL(request.url, "http://localhost").pathname;
-  const rel = pathname === "/" ? "index.html" : Str.slice(1)(pathname);
-  const candidate = safeResolve(path, rootDir, rel);
-
-  if (candidate !== undefined && (yield* isPathType(fs, candidate, "File"))) {
-    return yield* serveFile(fs, path, candidate, webCacheControl(rel), headOnly);
+const webResponseHeaders = (pathname: string, trial: string, contentType: string | undefined) => {
+  const html = Str.startsWith("text/html")(contentType ?? "");
+  const headers: Record<string, string> = html || isRestrictedPath(pathname) ? { ...noIndex } : {};
+  if (trial !== "" && html) {
+    headers["origin-trial"] = trial;
   }
-
-  if (isWebFallbackExcluded(pathname)) {
-    return notFound;
+  if (PUBLIC_SHARE.test(pathname)) {
+    headers["cache-control"] = "private, no-store";
+    headers["referrer-policy"] = "no-referrer";
   }
-
-  const indexPath = safeResolve(path, rootDir, "index.html");
-  if (indexPath !== undefined && (yield* isPathType(fs, indexPath, "File"))) {
-    if (PUBLIC_SHARE.test(pathname)) {
-      const page = yield* serveFile(fs, path, indexPath, "private, no-store", headOnly);
-      return HttpServerResponse.setHeaders(page, {
-        "referrer-policy": "no-referrer",
-        "x-robots-tag": "noindex",
-      });
-    }
-    return yield* serveFile(fs, path, indexPath, "no-cache", headOnly);
-  }
-  return notFound;
-});
+  return headers;
+};
 
 /** Registers optional PWA (`/app/*`) and Web (`/*`) static mounts from `HttpConfig`. */
 export const StaticRoutesLive = HttpRouter.use(
   Effect.fn("mountStaticRoutes")(function* (router: HttpRouter.HttpRouter) {
-    const { pwaDir, webDir } = yield* HttpConfig;
+    const { appOrigin, pwaDir, webDir } = yield* HttpConfig;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
 
     if (Option.isSome(pwaDir) && (yield* isPathType(fs, pwaDir.value, "Directory"))) {
-      yield* router.add("GET", "/app/*", pwaHandler(fs, path, pwaDir.value));
+      yield* router.add(
+        "GET",
+        "/app/*",
+        pwaHandler(fs, path, pwaDir.value).pipe(Effect.map(HttpServerResponse.setHeaders(noIndex))),
+      );
     }
 
     if (Option.isSome(webDir) && (yield* isPathType(fs, webDir.value, "Directory"))) {
-      yield* router.add("GET", "/*", webHandler(fs, path, webDir.value));
+      const rawTokens = yield* Config.String("WEBMCP_ORIGIN_TRIAL_TOKENS").pipe(
+        Config.withDefault(""),
+      );
+      yield* router.add(
+        "GET",
+        "/*",
+        webHandler(fs, path, webDir.value, appOrigin, originTrialTokens(rawTokens)),
+      );
     }
   }),
 ).pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]));

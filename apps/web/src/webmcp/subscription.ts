@@ -1,0 +1,50 @@
+import { Subscription } from "@effect/ui";
+import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
+import type { PageContext } from "../app/page";
+import { type BrowserTools, detectModelContext } from "./context";
+
+export const webMcpSubscriptions = ({
+  browser,
+  page,
+}: {
+  browser: BrowserTools | undefined;
+  page: PageContext;
+}) => {
+  const context = detectModelContext(globalThis.document);
+  if (browser === undefined || context === undefined) return [];
+  const workspace = page.session._tag === "SignedIn" ? page.workspace : null;
+  return [
+    Subscription.make(
+      "webmcp",
+      [
+        page.route._tag,
+        page.locale,
+        page.session._tag,
+        page.session._tag === "SignedIn" ? page.session.user.id : null,
+        workspace?.id ?? null,
+        workspace?.slug ?? null,
+        workspace !== null && !workspace.closed && workspace.role !== "accountant",
+      ] as const,
+      ([route, locale, , , workspaceId, workspaceSlug, canDraft]) =>
+        Stream.fromEffect(
+          Effect.tryPromise({
+            try: () => import("./tools"),
+            catch: () => "webmcp-load-failed" as const,
+          }).pipe(
+            Effect.flatMap(({ mountTools }) =>
+              mountTools({
+                context,
+                run: browser.run,
+                page: { route, locale, workspaceId, workspaceSlug, canDraft },
+                navigation: browser.navigation,
+              }),
+            ),
+          ),
+        ).pipe(
+          Stream.drain,
+          Stream.catchCause(() => Stream.empty),
+        ),
+    ),
+  ];
+};
