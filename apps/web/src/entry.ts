@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { StartupConfig, WebServicesLive } from "./app/api";
 import { RunApi } from "./app/commands";
+import { loadLastWorkspace } from "./app/last-workspace";
 import { loadBrowserPrefs } from "./app/prefs";
 import { BrowserRoutes } from "./app/routing";
 import { utcDateAt } from "./app/utc-date";
@@ -68,11 +69,18 @@ const host = Layer.unwrap(
     }
     yield* registerUiSdk;
     const prefs = yield* loadBrowserPrefs;
+    const lastWorkspace = yield* loadLastWorkspace;
     const now = yield* Clock.currentTimeMillis;
     document.documentElement.lang = prefs.locale;
     return BrowserHost.mount(
       App,
-      { path: router.location().url, today: utcDateAt(now), prefs, session: { _tag: "Unknown" } },
+      {
+        path: router.location().url,
+        today: utcDateAt(now),
+        prefs,
+        session: { _tag: "Unknown" },
+        lastWorkspace,
+      },
       container,
     );
   }),

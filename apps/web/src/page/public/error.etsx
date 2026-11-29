@@ -124,14 +124,13 @@ const availableWorkspaces = (
       ]
     : [];
 
+/** Home is Landing; the routing gate sends a signed-in viewer on to their last active Workspace. */
 const errorActions = (
   model: Model,
   ctx: PageContext,
   send: Send<Message>,
   t: ReturnType<typeof translator>,
-  firstWs:
-    | Extract<PageContext["session"], { readonly _tag: "SignedIn" }>["workspaces"][number]
-    | undefined,
+  hasWorkspace: boolean,
 ) => (
   <div class={cn(ui.row, "mt-1.5")}>
     {model.kind === "server" || model.kind === "offline"
@@ -143,21 +142,11 @@ const errorActions = (
           />,
         ]
       : []}
-    {firstWs !== undefined
-      ? [
-          <LinkButton
-            label={t.t("common.action.goHome")}
-            href={href({ _tag: "Dashboard", ws: firstWs.slug })}
-            variant={model.kind === "not_found" ? "primary" : "secondary"}
-          />,
-        ]
-      : [
-          <LinkButton
-            label={local(ctx.locale, "backHome")}
-            href={href({ _tag: "Landing" })}
-            variant={model.kind === "not_found" ? "primary" : "secondary"}
-          />,
-        ]}
+    <LinkButton
+      label={hasWorkspace ? t.t("common.action.goHome") : local(ctx.locale, "backHome")}
+      href={href({ _tag: "Landing" })}
+      variant={model.kind === "not_found" ? "primary" : "secondary"}
+    />
     {model.kind === "no_access" && ctx.session._tag === "Anonymous"
       ? [
           <LinkButton
@@ -193,7 +182,6 @@ export const view = (model: Model, ctx: PageContext, send: Send<Message>): Marku
           : t.t("public.error.offline.body");
 
   const workspaces = ctx.session._tag === "SignedIn" ? ctx.session.workspaces : [];
-  const firstWs = workspaces[0];
 
   return (
     <div class="grid flex-1 place-items-center px-4 pt-10 pb-16">
@@ -207,7 +195,7 @@ export const view = (model: Model, ctx: PageContext, send: Send<Message>): Marku
         <h1>{heading}</h1>
         <p class={ui.muted}>{body}</p>
         {availableWorkspaces(model, ctx, workspaces)}
-        {errorActions(model, ctx, send, t, firstWs)}
+        {errorActions(model, ctx, send, t, workspaces.length > 0)}
       </Card>
     </div>
   );

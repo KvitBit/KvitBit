@@ -48,7 +48,9 @@ hydrates server markup through the production browser entry, asserts DOM
 node reuse, and changes a preference through the adopted control. It also
 covers in-app focus and Back scroll restoration, Price List search history,
 sign-in from a filtered Price List URL, native mobile-app navigation,
-public PDF downloads, and appearance changes. It covers default and explicit
+public PDF downloads, and appearance changes. It also covers a signed-in `/`
+that is replaced by the last active Workspace or onboarding, and keeps Landing
+for signed-out visitors. It covers default and explicit
 magic-link callbacks that recover from a failed membership request, and
 open shares that update after UTC midnight via a timer or a visibility
 event. Auth coverage measures submit position across challenge outcomes and
@@ -82,6 +84,22 @@ that record in a verification commit after the product changes.
 [ADR-0005](../../../docs/adr/0005-formal-verification.md)
 
 ## Verification record
+
+At `50a05b87ba3c17a49cc57819a345395cd87d04ee` (rebased from `7c4380f3` onto
+`2be216e4`), the change that sends a signed-in visitor of `/` to their
+dashboard passed all 133 Playwright cases. The run covered desktop and mobile
+Chromium (`auth.spec.ts`, `smoke.spec.ts`, `feedback.spec.ts`) with one worker
+on port 34231, using Playwright 1.65.1, Chromium 159.0.8154.6, Bun 1.4.4, and
+Node 24.18.0. `bun run check:changed` and `bun test apps/web` (261 tests)
+passed. The web production build passed and emitted `dist/index.html`, hashed
+assets, `dist/assets/brand`, and `dist/fonts`. The new smoke cases verified
+four behaviours:
+- A cold signed-in `/` is replaced by `/w/novak-design`. Back returns to the
+  previous page and Forward to the dashboard.
+- In-app navigation to `/` and the public brand link open the remembered
+  `jana-osvc` Workspace.
+- A viewer with no Workspace goes to `/onboarding`.
+- A signed-out `/` answers 200 and shows Landing with no busy state.
 
 At `6e64bb6d809374c3e26ecbb44625ba98402b2faa` (rebased cleanly from `126ed401`
 onto `fa4cec2f`, aligning `SkeletonTabs` with PR #104's `overflow-y-hidden`

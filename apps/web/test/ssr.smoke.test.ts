@@ -20,7 +20,8 @@ interface RouteCase {
 }
 
 const ROUTE_GROUPS: ReadonlyArray<RouteCase> = [
-  { name: "landing", path: "/", expectedChrome: "public" },
+  // A signed-in viewer of / gets the Workspace dashboard (flow 1.1); anonymous Landing is below.
+  { name: "landing redirect", path: "/", expectedChrome: "workspace" },
   { name: "legal terms", path: "/legal/terms", expectedChrome: "public" },
   { name: "legal privacy", path: "/legal/privacy", expectedChrome: "public" },
   { name: "sign-in", path: "/sign-in", expectedChrome: "public" },
@@ -136,6 +137,19 @@ describe("server render smoke (all route groups × cs/en)", () => {
     expect(inspected.unexpectedMarkup).toEqual([]);
     expect(inspected.title).toContain("Kvitbit");
     expect(html).not.toContain('data-slot="sidebar"');
+  });
+
+  test.each([
+    ["anonymous", anonymous],
+    ["unresolved", { _tag: "Unknown" }],
+  ] as const)("%s viewer of / gets Landing without a loading state", async (_label, session) => {
+    const { html, title } = await renderPath("/", { locale: "en", session });
+    const inspected = inspectSsr(html, title, "en", "public");
+    expect(inspected.missingMarkup).toEqual([]);
+    expect(inspected.unexpectedMarkup).toEqual([]);
+    expect(html).toContain('data-slot="landing-hero"');
+    expect(html).not.toContain('data-slot="sidebar"');
+    expect(html).not.toContain('aria-busy="true"');
   });
 
   test("anonymous viewer of an account route redirects to public chrome (sign-in)", async () => {

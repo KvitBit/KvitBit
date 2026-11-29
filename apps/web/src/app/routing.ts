@@ -12,6 +12,7 @@ import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { pickWorkspace } from "./last-workspace";
 import type { Route } from "./page";
 import type { SessionState } from "./session";
 
@@ -52,8 +53,32 @@ export type Gate =
   | { readonly _tag: "Retry" }
   | { readonly _tag: "Redirect"; readonly route: Route };
 
-/** What the Shell does with a route given the session (pure). */
-const gateImpl = (route: Route, session: SessionState, path: string): Gate => {
+type SignedInWorkspaces = Extract<SessionState, { readonly _tag: "SignedIn" }>["workspaces"];
+
+const signedInHomeImpl = (workspaces: SignedInWorkspaces, remembered: string | null): Route =>
+  Option.match(pickWorkspace(workspaces, remembered), {
+    onNone: (): Route => ({ _tag: "Onboarding" }),
+    onSome: (w): Route => ({ _tag: "Dashboard", ws: w.slug }),
+  });
+
+/** Where a signed-in user lands: the chosen Workspace dashboard, else onboarding (flows 1.1, 1.3). */
+export const signedInHome: {
+  (remembered: string | null): (workspaces: SignedInWorkspaces) => Route;
+  (workspaces: SignedInWorkspaces, remembered: string | null): Route;
+} = Fn.dual(2, signedInHomeImpl);
+
+/**
+ * What the Shell does with a route given the session (pure). Landing stays public for anonymous and
+ * unresolved sessions; a signed-in viewer goes to `signedInHome` instead.
+ */
+const gateImpl = (
+  route: Route,
+  session: SessionState,
+  path: string,
+  remembered: string | null,
+): Gate => {
+  if (route._tag === "Landing" && session._tag === "SignedIn")
+    return { _tag: "Redirect", route: signedInHome(session.workspaces, remembered) };
   const needs = ViewModels.Routes.requires(route);
   if (needs === "public") return { _tag: "Allow" };
   switch (session._tag) {
@@ -78,9 +103,9 @@ const gateImpl = (route: Route, session: SessionState, path: string): Gate => {
 };
 
 export const gate: {
-  (session: SessionState, path: string): (route: Route) => Gate;
-  (route: Route, session: SessionState, path: string): Gate;
-} = Fn.dual(3, gateImpl);
+  (session: SessionState, path: string, remembered: string | null): (route: Route) => Gate;
+  (route: Route, session: SessionState, path: string, remembered: string | null): Gate;
+} = Fn.dual(4, gateImpl);
 
 const search = <const Key extends string>(...keys: ReadonlyArray<Key>) =>
   EffectRecord.fromEntries(Arr.map(keys, (key) => [key, Schema.optionalKey(Schema.String)]));

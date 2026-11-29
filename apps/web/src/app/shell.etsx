@@ -37,7 +37,7 @@ import type { PageContext } from "./page";
 import { RoutePage } from "./pages.etsx";
 import { Message, type Model } from "./root";
 import { RouteSkeleton } from "./route-skeleton.etsx";
-import { defaultReportRoute, href } from "./routing";
+import { defaultReportRoute, href, signedInHome } from "./routing";
 import { ThemeStyle } from "./theme.etsx";
 
 const text = copy({
@@ -263,14 +263,14 @@ const PublicChrome = ({
   send,
 }: ChromeProps & { readonly main: Markup<RunApi> }): Markup<RunApi> => {
   const signedIn = model.session._tag === "SignedIn";
-  const firstWs = model.session._tag === "SignedIn" ? model.session.workspaces[0] : undefined;
+  const home =
+    model.session._tag === "SignedIn"
+      ? href(signedInHome(model.session.workspaces, model.lastWorkspace))
+      : "/";
   return (
     <div class="flex min-h-dvh flex-col" data-slot="public">
       <header class="flex items-center justify-between gap-3 border-b border-outline-variant px-4 py-3 md:px-7 md:py-3.5">
-        <a
-          href={firstWs === undefined ? "/" : href({ _tag: "Dashboard", ws: firstWs.slug })}
-          aria-label="Kvitbit"
-        >
+        <a href={home} aria-label="Kvitbit">
           <Lockup layout="horizontal" height={22} />
         </a>
         <div class={ui.row}>

@@ -93,6 +93,12 @@ const attachErrorGuards = (page: Page) => {
   };
 };
 
+/** Landing is signed-out only; the demo fixtures sign every visitor in. */
+const signOutVisitor = (page: Page, signedOut: () => boolean = () => true) =>
+  page.route("**/api/auth/get-session", (route) =>
+    signedOut() ? route.fulfill({ json: null }) : route.continue(),
+  );
+
 const selectUiOption = async (selectRoot: Locator, value: string) => {
   await selectRoot.locator("ui-select-trigger button").click();
   await selectRoot.locator(`ui-select-item[value="${value}"]`).click();
@@ -539,6 +545,7 @@ if (!("Bun" in globalThis)) {
         });
       });
 
+      await signOutVisitor(page);
       await page.goto("/?email=private@example.test#private");
       await expect.poll(() => uploads.length).toBe(1);
       await page.locator('a[href="/legal/privacy"]').first().click();
@@ -825,6 +832,7 @@ if (!("Bun" in globalThis)) {
       page,
     }) => {
       const errors = attachErrorGuards(page);
+      await signOutVisitor(page);
       await page.goto("/");
       const privacy = page.locator('footer a[href^="/legal/privacy"]');
       await privacy.evaluate((link) => {
@@ -928,6 +936,67 @@ if (!("Bun" in globalThis)) {
         await expect(page.locator("#main").getByRole("alert")).toHaveCount(0);
       });
     }
+
+    test("replaces / with the dashboard for a signed-in visitor without a Back loop", async ({
+      page,
+    }) => {
+      const errors = attachErrorGuards(page);
+      await page.goto("/legal/terms");
+      await expect(page.locator("#main h1")).toBeVisible();
+      await page.goto("/");
+      await expect(page).toHaveURL(`/w/${DEMO_WS}`);
+      await expect(page.locator("#main h1")).toBeVisible();
+      await expect(page.locator('[data-slot="landing"]')).toHaveCount(0);
+      expect(await page.evaluate(() => localStorage.getItem("kvitbit.last-workspace"))).toBe(
+        DEMO_WS,
+      );
+
+      await page.goBack();
+      await expect(page).toHaveURL(termsPathPattern);
+      await page.goForward();
+      await expect(page).toHaveURL(`/w/${DEMO_WS}`);
+      errors.assertClean();
+    });
+
+    test("sends in-app navigation to / to the last active Workspace", async ({ page }) => {
+      await page.addInitScript(() => localStorage.setItem("kvitbit.last-workspace", "jana-osvc"));
+      const errors = attachErrorGuards(page);
+      await page.goto("/legal/terms");
+      await expect(page.locator("#main h1")).toBeVisible();
+      await expect(page.locator('header a[aria-label="Kvitbit"]')).toHaveAttribute(
+        "href",
+        "/w/jana-osvc",
+      );
+      await page.locator('#main a[href="/"]').click();
+      await expect(page).toHaveURL("/w/jana-osvc");
+      await expect(page.locator("#main h1")).toBeVisible();
+      await expect(page.locator('[data-slot="landing"]')).toHaveCount(0);
+      await page.goBack();
+      await expect(page).toHaveURL(termsPathPattern);
+      errors.assertClean();
+    });
+
+    test("sends a signed-in visitor without a Workspace from / to onboarding", async ({ page }) => {
+      await page.route(
+        (url) => url.pathname === "/api/v1/workspaces",
+        (route) =>
+          route.request().method() === "GET" ? route.fulfill({ json: [] }) : route.continue(),
+      );
+      await page.goto("/");
+      await expect(page).toHaveURL("/onboarding");
+      await expect(page.locator('[data-slot="landing"]')).toHaveCount(0);
+    });
+
+    test("keeps Landing for a signed-out visitor of /", async ({ page }) => {
+      const errors = attachErrorGuards(page);
+      await signOutVisitor(page);
+      const response = await page.goto("/");
+      expect(response?.status()).toBe(200);
+      await expect(page.locator('[data-slot="landing-hero"]')).toBeVisible();
+      await expect(page).toHaveURL(rootPathPattern);
+      await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+      errors.assertClean();
+    });
 
     test("toggles light/dark colour mode and locale cleanly", async ({ page }) => {
       const errors = attachErrorGuards(page);
@@ -1146,6 +1215,7 @@ if (!("Bun" in globalThis)) {
         },
         { shareToken: token },
       );
+      await signOutVisitor(page);
       await page.goto("/", { waitUntil: "domcontentloaded" });
       await expect(page.locator('[data-slot="landing"]')).toBeVisible();
 
@@ -1177,6 +1247,7 @@ if (!("Bun" in globalThis)) {
     });
 
     test("follows the mobile app link as a native document navigation", async ({ page }) => {
+      await signOutVisitor(page);
       await page.goto("/", { waitUntil: "domcontentloaded" });
       const native = page.waitForRequest(
         (request) => request.isNavigationRequest() && new URL(request.url()).pathname === "/app/",
@@ -1297,6 +1368,8 @@ if (!("Bun" in globalThis)) {
     page.on("request", (request) => {
       if (webMcpChunkPattern.test(request.url())) toolRequests.push(request.url());
     });
+    let signedOut = true;
+    await signOutVisitor(page, () => signedOut);
     await page.goto("/");
     const docs = page.getByRole("link", { name: mcpLinkPattern });
     await expect(docs).toBeVisible();
@@ -1347,6 +1420,7 @@ if (!("Bun" in globalThis)) {
     await expect(page).toHaveURL(mcpDocsPathPattern);
     await expect(root).toHaveAttribute("data-webmcp-tools", mcpPageContextPattern);
 
+    signedOut = false;
     await page.goto(`/w/${DEMO_WS}`);
     await expect(root).toHaveAttribute("data-webmcp-tools", mcpDraftToolPattern);
     await page.evaluate(() => Reflect.set(globalThis, "testSameDocument", true));
