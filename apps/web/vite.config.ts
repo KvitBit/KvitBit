@@ -52,7 +52,12 @@ const copyBrandBundle = (out: string) => {
   for (const dir of ["web", "lockup", "pattern"]) {
     cpSync(join(brandRoot, dir), join(out, "assets/brand", dir), { recursive: true });
   }
-  for (const mark of ["kvitbit-mark-light.svg", "kvitbit-mark-dark.svg"]) {
+  for (const mark of [
+    "kvitbit-mark-light.svg",
+    "kvitbit-mark-dark.svg",
+    "kvitbit-loader-light.svg",
+    "kvitbit-loader-dark.svg",
+  ]) {
     cpSync(join(brandRoot, mark), join(out, "assets/brand", mark));
   }
   cpSync(webManifestPath, join(out, "manifest.webmanifest"));

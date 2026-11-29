@@ -29,7 +29,7 @@ import {
 import * as Remote from "../../app/remote";
 import { href, magicSignInCallback, safeReturnTo } from "../../app/routing";
 import { performPasskeyAuthentication } from "../../app/webauthn";
-import { Lockup } from "../../ui/brand.etsx";
+import { Lockup, MarkLoader } from "../../ui/brand.etsx";
 import type { Markup } from "../../ui/html";
 import { Icon } from "../../ui/icons.etsx";
 import { Banner, Button, Card, Checkbox, Segmented, TextField } from "../../ui/kit.etsx";
@@ -1217,6 +1217,7 @@ const authLinkView = (model: Model, ctx: PageContext, t: ReturnType<typeof trans
   }
   return (
     <div class={authFormClass} data-slot="auth-form" aria-busy={String(true)}>
+      <MarkLoader height={32} label={t.t("auth.link.verifying")} />
       <h1>{t.t("auth.link.verifying")}</h1>
     </div>
   );

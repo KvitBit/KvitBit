@@ -50,6 +50,7 @@ class AnimatedValue {
   }
   readonly interpolate = interpolate;
   readonly addListener = emptyListener;
+  readonly removeListener = noop;
   readonly removeAllListeners = noop;
   readonly stopAnimation = noop;
   valueOf() {
@@ -223,6 +224,7 @@ mock.module("react-native-svg", () => ({
   G: svgElement("G"),
   Line: svgElement("Line"),
   LinearGradient: svgElement("LinearGradient"),
+  Mask: svgElement("Mask"),
   Path: svgElement("Path"),
   Polygon: svgElement("Polygon"),
   Polyline: svgElement("Polyline"),
