@@ -356,8 +356,17 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
       const pwaDir = yield* fs.makeTempDirectory({ prefix: "kvitbit-pwa-" });
       tempDirs.push(pwaDir);
 
-      yield* fs.makeDirectory(path.join(webDir, "assets"), { recursive: true });
+      yield* fs.makeDirectory(path.join(webDir, "assets", "brand", "web"), { recursive: true });
       yield* fs.writeFileString(path.join(webDir, "index.html"), "<html>web-spa</html>");
+      yield* fs.writeFileString(path.join(webDir, "manifest.webmanifest"), '{"start_url":"/"}');
+      yield* fs.writeFileString(
+        path.join(webDir, "assets", "brand", "web", "site.webmanifest"),
+        '{"start_url":"/"}',
+      );
+      yield* fs.writeFileString(
+        path.join(webDir, "assets", "brand", "web", "icon-192.png"),
+        "png-bytes",
+      );
       yield* fs.writeFileString(
         path.join(webDir, "assets", "main-deadbeef.js"),
         "console.log('web');",
@@ -392,16 +401,40 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
     expect(sharePage.headers.get("referrer-policy")).toBe("no-referrer");
     expect(sharePage.headers.get("x-robots-tag")).toBe("noindex");
 
-    // Web hashed asset is immutable
+    // Web hashed asset is immutable; manifests revalidate; unhashed brand assets stay short-lived
     const webAsset = await harness.fetch("/assets/main-deadbeef.js");
     expect(webAsset.status).toBe(200);
     expect(webAsset.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+
+    const webManifest = await harness.fetch("/manifest.webmanifest");
+    expect(webManifest.status).toBe(200);
+    expect(webManifest.headers.get("content-type")).toBe(
+      "application/manifest+json; charset=utf-8",
+    );
+    expect(webManifest.headers.get("cache-control")).toBe("no-cache");
+
+    const brandManifest = await harness.fetch("/assets/brand/web/site.webmanifest");
+    expect(brandManifest.status).toBe(200);
+    expect(brandManifest.headers.get("content-type")).toBe(
+      "application/manifest+json; charset=utf-8",
+    );
+    expect(brandManifest.headers.get("cache-control")).toBe("no-cache");
+
+    const brandIcon = await harness.fetch("/assets/brand/web/icon-192.png");
+    expect(brandIcon.status).toBe(200);
+    expect(brandIcon.headers.get("cache-control")).toBe("public, max-age=300");
 
     // Excluded paths do NOT fall back to index.html
     expect((await harness.fetch("/assets/missing.js")).status).toBe(404);
     expect((await harness.fetch("/.well-known/unknown")).status).toBe(404);
     expect((await harness.fetch("/api/does-not-exist")).status).toBe(404);
     expect((await harness.fetch(`${POSTHOG_PROXY_PATH}/e/`)).status).toBe(404);
+
+    // Bare /app redirects into the /app/ PWA scope while preserving query parameters
+    const bareApp = await harness.fetch("/app?from=android");
+    expect(bareApp.status).toBe(308);
+    expect(bareApp.headers.get("location")).toBe("/app/?from=android");
+    expect(bareApp.headers.get("cache-control")).toBe("no-cache");
 
     // PWA routes under /app/
     const pwaSpa = await harness.fetch("/app/w/123/invoices");

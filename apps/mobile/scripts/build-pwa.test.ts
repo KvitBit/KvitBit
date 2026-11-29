@@ -97,6 +97,7 @@ describe("index.html injection", () => {
       0,
       Option.getOrThrow(EffectString.indexOf("</head>")(injected)),
     )(injected);
+    expect(head).toContain('location.pathname === "/app" || location.pathname.startsWith("/app/")');
     expect(head).toContain('navigator.serviceWorker.register("/app/sw.js", { scope: "/app/" })');
   });
 

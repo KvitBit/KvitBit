@@ -402,6 +402,7 @@ describe("route round-trip & Shell access gate invariants", () => {
       "/mcp",
       "/mcp/server-card",
       "/.well-known/oauth-protected-resource/mcp",
+      "/manifest.webmanifest",
       "/llms.txt",
       "/llms-full.txt",
       "/robots.txt",

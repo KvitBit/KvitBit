@@ -161,4 +161,41 @@ describe("asset manifest", () => {
   test("paths are unique", () => {
     expect(new Set(brandAssetPaths).size).toBe(brandAssetPaths.length);
   });
+
+  test("site.webmanifest satisfies web PWA installability fields and icon sizes", async () => {
+    const manifest = await assetFile(brandAssets.web.manifest).json();
+    expect(manifest).toMatchObject({
+      id: "/",
+      name: "Kvitbit",
+      short_name: "Kvitbit",
+      start_url: "/",
+      scope: "/",
+      display: "standalone",
+    });
+    const pngDimensions = async (repoPath: string) => {
+      const view = new DataView(await assetFile(repoPath).arrayBuffer());
+      return `${view.getUint32(16)}x${view.getUint32(20)}`;
+    };
+    const expectedIcons = [
+      {
+        src: "/assets/brand/web/icon-192.png",
+        sizes: await pngDimensions(brandAssets.web.icon192),
+        type: "image/png",
+        purpose: "any",
+      },
+      {
+        src: "/assets/brand/web/icon-512.png",
+        sizes: await pngDimensions(brandAssets.web.icon512),
+        type: "image/png",
+        purpose: "any",
+      },
+      {
+        src: "/assets/brand/web/maskable-512.png",
+        sizes: await pngDimensions(brandAssets.web.maskable512),
+        type: "image/png",
+        purpose: "maskable",
+      },
+    ];
+    expect(manifest.icons).toEqual(expectedIcons);
+  });
 });
