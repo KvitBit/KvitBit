@@ -284,10 +284,19 @@ const WorkspaceMemberLive = Layer.effect(
  * `VisitorHash` (core ids): HMAC of IP and user agent under a key that rotates daily (UTC), so
  * views of one visitor collapse within a day and cannot be linked across days.
  */
-const visitorHash = (secret: string, day: string, ip: string, userAgent: string) => {
-  const dayKey = new Bun.CryptoHasher("sha256", secret).update(`kvitbit-visitor:${day}`).digest();
+export const visitorHash = (input: {
+  readonly secret: string;
+  readonly day: string;
+  readonly ip: string;
+  readonly userAgent: string;
+}) => {
+  const dayKey = new Bun.CryptoHasher("sha256", input.secret)
+    .update(`kvitbit-visitor:${input.day}`)
+    .digest();
   return VisitorHash.make(
-    new Bun.CryptoHasher("sha256", dayKey).update(`${ip}\n${userAgent}`).digest("base64url"),
+    new Bun.CryptoHasher("sha256", dayKey)
+      .update(`${input.ip}\n${input.userAgent}`)
+      .digest("base64url"),
   );
 };
 
@@ -322,7 +331,12 @@ const ShareLinkVisitorLive = Layer.effect(
           : Option.none();
         const visitor = {
           token: ShareToken.make(route.params["token"] ?? ""),
-          visitor: visitorHash(secret, day, ip, request.headers["user-agent"] ?? ""),
+          visitor: visitorHash({
+            secret,
+            day,
+            ip,
+            userAgent: request.headers["user-agent"] ?? "",
+          }),
           locale: acceptLanguageLocale(request.headers["accept-language"]) ?? "cs",
         };
         const caller = Caller.shareLinkVisitor(

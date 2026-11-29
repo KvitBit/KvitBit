@@ -105,6 +105,7 @@ const contextOf = (model: Model): PageContext => ({
   session: model.session,
   workspace:
     "ws" in model.route ? Option.getOrNull(workspaceBySlug(model.session, model.route.ws)) : null,
+  initialData: model.initialData,
 });
 
 /** A mounted or redirected-to workspace route is a member's, so it becomes the remembered one. */
@@ -238,6 +239,7 @@ export const init = (flags: Flags): UpdateReturn => {
       pendingNav: null,
       switcherOpen: false,
       lastWorkspace: flags.lastWorkspace ?? null,
+      initialData: flags.initialData ?? null,
       toasts: [],
       nextToastId: 1,
     },
@@ -263,7 +265,7 @@ const updateImpl = (model: Model, message: Message): UpdateReturn => {
     case "ChangedUrl":
       return message.path === model.path
         ? { model }
-        : mountRoute({ ...model, pendingNav: null }, message.path);
+        : mountRoute({ ...model, pendingNav: null, initialData: null }, message.path);
     case "PageIntent":
       return !model.waitingForSession && message.path === model.path
         ? applyIntent(model, message.intent)

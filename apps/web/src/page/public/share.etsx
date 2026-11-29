@@ -134,6 +134,16 @@ const CopyShare = defineApiCommand({
 });
 
 const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> => {
+  if (ctx.initialData?._tag === "Share" && ctx.initialData.token === route.token) {
+    return {
+      model: {
+        route,
+        token: route.token,
+        doc: Remote.loaded(ctx.initialData.doc),
+        pdfLanguage: ctx.initialData.doc.language,
+      },
+    };
+  }
   const doc = Remote.load(Remote.idle);
   const seq = Remote.seqOf(doc);
   return {

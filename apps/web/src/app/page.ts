@@ -13,6 +13,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type { Markup } from "../ui/html";
 import type { PageCommand } from "./commands";
+import { InitialPageData } from "./initial-data";
 import { Intent } from "./intent";
 import { Locale, Prefs } from "./prefs";
 import { SessionState } from "./session";
@@ -29,6 +30,7 @@ export const PageContext = Schema.Struct({
   locale: Locale,
   session: SessionState,
   workspace: Schema.NullOr(WorkspaceSummary),
+  initialData: InitialPageData.pipe(Schema.NullOr, Schema.optionalKey),
 });
 export type PageContext = typeof PageContext.Type;
 

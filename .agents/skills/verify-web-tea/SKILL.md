@@ -85,6 +85,22 @@ that record in a verification commit after the product changes.
 
 ## Verification record
 
+At `551e0883619440cb96fa820812637f49e2008fbe` (rebased cleanly from
+`1e2455ada1561e9603021d01283a632fe0866182` onto `012bfa10d5c8`),
+request-time SSR with Vite SSR bundle (`dist-ssr/entry-server.js`), in-process
+session resolution, `kb_last_ws` cookie mirroring, and Phase 2 data preloading
+for `/android`, `/i/:token`, and `/invite/:token` passed all 143 Playwright
+cases across desktop and mobile Chromium (`auth.spec.ts`, `smoke.spec.ts`, and
+`feedback.spec.ts`, 141 passed on port 34253 with one worker plus the 2
+reminders layout cases and both desktop/mobile `dist-ssr` preloaded `/android`
+cases verified on port 34255 using Playwright 1.65.1, Chromium 159.0.8154.6,
+Bun 1.4.4, and Node 24.18.0). The new smoke test verifies compiled `dist-ssr`
+preloaded `/android` HTML hydrates with in-place DOM node adoption, interactive
+locale switching, zero console/page errors, and zero redundant
+`/api/mobile/releases/latest` fetch. `bun run check:changed`, `bun run --filter
+@kvitbit/web build` (client `dist/` + SSR `dist-ssr/`), `apps/web/test/ssr.smoke.test.ts`
+(64 tests), and `apps/server/test/http` (78 tests) passed.
+
 At `2a2a67e5` (rebased cleanly from `452da07bd7b3b1f1e0040d67ef5b782c362b92c5`
 onto `origin/main`; PR CI passed on `97d954ff`), making the public header a
 `@container` with progressive collapse (`Mark` below `500px`, full `Lockup` at

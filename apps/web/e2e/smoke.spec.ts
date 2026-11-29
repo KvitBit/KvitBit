@@ -1156,6 +1156,76 @@ if (!("Bun" in globalThis)) {
       errors.assertClean();
     });
 
+    test("hydrates compiled dist-ssr preloaded /android markup without redundant release fetch", async ({
+      page,
+    }) => {
+      const errors = attachErrorGuards(page);
+      const { stdout } = await renderFixture(
+        "bun",
+        [
+          "-e",
+          `import { renderSsr } from "./dist-ssr/entry-server.js";
+           const out = await renderSsr({
+             path: "/android",
+             today: "2026-11-29",
+             acceptLanguage: "en",
+             session: { _tag: "Anonymous" },
+             initialData: {
+               _tag: "AndroidRelease",
+               release: {
+                 version: "2.1.0",
+                 versionCode: 20100,
+                 releasedAt: "2026-11-29T10:00:00.000Z",
+                 apkUrl: "/api/mobile/releases/2.1.0/apk",
+                 apkSha256: "a".repeat(64),
+                 sizeBytes: 5120000,
+                 signingCertSha256: "AA:BB:CC",
+                 minAndroidSdk: 28,
+                 obtainiumUrl: "https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2Fkvitbit",
+               },
+             },
+           });
+           process.stdout.write(JSON.stringify({ html: out.html, hydration: out.hydration }));`,
+        ],
+        { cwd: paths.resolve(import.meta.dirname, ".."), encoding: "utf8" },
+      );
+      const rendered = Effect.runSync(Schema.decodeEffect(hydrationFixture)(stdout));
+      const state = Str.replaceAll("<", "\\u003c")(rendered.hydration);
+      let releaseRequests = 0;
+      await page.route("**/api/mobile/releases/latest", async (route) => {
+        releaseRequests += 1;
+        await route.continue();
+      });
+      await page.route(
+        (url) => url.pathname === "/android",
+        async (route) => {
+          const response = await route.fetch();
+          const html = Str.replace(
+            '<div id="root"></div>',
+            `<div id="root">${rendered.html}</div>
+           <script type="application/json" id="kb-state">${state}</script>
+           <script>window.kbServerAndroidLink = globalThis.document.querySelector('a[href="/api/mobile/releases/2.1.0/apk"]')</script>`,
+          )(await response.text());
+          await route.fulfill({ response, body: html });
+        },
+      );
+      await page.goto("/android", { waitUntil: "domcontentloaded" });
+      await expect(page.getByText("Version 2.1.0")).toBeVisible();
+      await expect(page.locator('a[href="/api/mobile/releases/2.1.0/apk"]')).toBeVisible();
+      await expect(page.locator("#kb-locale")).toBeVisible();
+      await selectUiOption(page.locator("#kb-locale"), "cs");
+      await expect(page.locator(".kb-root")).toHaveAttribute("lang", "cs");
+      expect(
+        await page.evaluate(
+          () =>
+            Reflect.get(globalThis, "kbServerAndroidLink") ===
+            globalThis.document.querySelector('a[href="/api/mobile/releases/2.1.0/apk"]'),
+        ),
+      ).toBe(true);
+      expect(releaseRequests).toBe(0);
+      errors.assertClean();
+    });
+
     test("supports keyboard navigation on ui-sdk segmented controls, dialogs, and workspace menu", async ({
       page,
     }, testInfo) => {

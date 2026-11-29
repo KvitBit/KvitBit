@@ -61,7 +61,9 @@ const brandAssets = (): Plugin => ({
     server.middlewares.use("/assets/brand", serveBrandAsset);
   },
   writeBundle(options) {
-    copyBrandBundle(options.dir ?? resolve(import.meta.dirname, "dist"));
+    const out = options.dir ?? resolve(import.meta.dirname, "dist");
+    if (Str.endsWith("dist-ssr")(out)) return;
+    copyBrandBundle(out);
   },
 });
 

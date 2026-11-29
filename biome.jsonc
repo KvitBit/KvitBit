@@ -140,6 +140,7 @@
         "!apps/server/src/runtime/analytics.ts",
         "!infra/alchemy/src/mail-forwarder/smtp.ts",
         "!apps/web/src/entry.ts",
+        "!apps/web/src/entry-server.ts",
         "!apps/mobile/src/runtime/request-intent.ts"
       ]
     },
