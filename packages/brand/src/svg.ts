@@ -1,3 +1,4 @@
+import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Str from "effect/String";
 
@@ -11,6 +12,31 @@ export const assertPaint = (paint: string): string => {
     );
   }
   return paint;
+};
+
+/** Rejects fills outside a master's shipped inks. */
+export const assertAllowedFill = (input: {
+  readonly master: string;
+  readonly fill: string;
+  readonly allowed: readonly string[];
+}): string => {
+  if (!input.allowed.includes(input.fill)) {
+    throw new TypeError(
+      `Invalid fill "${input.fill}" for the ${input.master} master: expected one of ${Arr.join(input.allowed, ", ")}`,
+    );
+  }
+  return input.fill;
+};
+
+/** Rejects non-finite or non-positive SVG pixel dimensions. */
+export const assertPositiveSize = (input: {
+  readonly label: string;
+  readonly size: number;
+}): number => {
+  if (!Number.isFinite(input.size) || input.size <= 0) {
+    throw new RangeError(`Invalid ${input.label} ${input.size}: expected a positive number`);
+  }
+  return input.size;
 };
 
 export const escapeXmlText = (text: string): string =>

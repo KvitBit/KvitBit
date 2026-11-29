@@ -11,6 +11,10 @@ export const brandAssets = {
     white: "assets/brand/kvitbit-mark-white.svg",
     currentDark: "assets/brand/kvitbit-mark-current-dark.svg",
   },
+  loader: {
+    light: "assets/brand/kvitbit-loader-light.svg",
+    dark: "assets/brand/kvitbit-loader-dark.svg",
+  },
   lockup: {
     horizontalLight: "assets/brand/lockup/kvitbit-lockup-horizontal-light.svg",
     horizontalDark: "assets/brand/lockup/kvitbit-lockup-horizontal-dark.svg",

@@ -1,7 +1,8 @@
 import { ChevronRight } from "lucide-react-native";
 import type { ReactNode } from "react";
-import { ActivityIndicator, Pressable, View, type ViewStyle } from "react-native";
+import { Pressable, View, type ViewStyle } from "react-native";
 import { useTheme } from "../theme/theme-provider";
+import { MarkLoader } from "./brand-loader";
 import { Button } from "./button";
 import { Icon, type IconComponent } from "./icon";
 import { badgeTextVariants, badgeVariants, bannerVariants, cardVariants, cn } from "./styles";
@@ -144,14 +145,9 @@ export function Badge(props: { readonly label: string; readonly tone?: BadgeTone
 }
 
 export function Loading(props: { readonly label?: string }) {
-  const theme = useTheme();
   return (
-    <View
-      className="items-center justify-center gap-3 p-6"
-      accessibilityLabel={props.label}
-      accessibilityRole="progressbar"
-    >
-      <ActivityIndicator color={theme.colors.primary} />
+    <View className="items-center justify-center gap-3 p-6">
+      <MarkLoader height={36} label={props.label} />
     </View>
   );
 }

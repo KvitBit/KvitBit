@@ -6,11 +6,19 @@ import {
   brandAssetPaths,
   brandAssets,
   brandColors,
+  LOADER_BEAT_MS,
+  LOADER_GRID_HEIGHT,
+  LOADER_GRID_WIDTH,
+  LOADER_VIEW_BOX,
+  type LoaderSvgOptions,
+  loaderMasters,
+  loaderSvg,
   MARK_VIEW_BOX,
   type MarkSvgOptions,
   markMasters,
   markSvg,
   PATTERN_TILE_SIZE,
+  sampleLoaderFrame,
   t4PatternDef,
   t4PatternSvg,
 } from "../src/index";
@@ -71,6 +79,61 @@ describe("N2 mark masters", () => {
     expect(() => markSvg({ master: "dark", fill: "#111111" })).toThrow(TypeError);
     expect(() => markSvg({ master: "light", size: 0 })).toThrow(RangeError);
     expect(markSvg({ master: "light", title: "<K&B>" })).toContain("&lt;K&amp;B&gt;");
+  });
+});
+
+describe("Push-Fuse 2:1 brand loader", () => {
+  const files: ReadonlyArray<LoaderSvgOptions & { readonly path: string }> = [
+    { master: "light", fill: "#111111", path: brandAssets.loader.light },
+    { master: "dark", fill: "#FAFAFA", path: brandAssets.loader.dark },
+  ];
+
+  test.each(files)("loaderSvg reproduces $path byte for byte", async (file) => {
+    const svg = await assetFile(file.path).text();
+    expect(loaderSvg(file)).toBe(svg);
+    expect(viewBox(svg)).toBe(LOADER_VIEW_BOX);
+    expect(svg).toContain("@media (prefers-reduced-motion: reduce)");
+  });
+
+  test("default fills match brand inks and height scales width proportionally", async () => {
+    expect(loaderSvg({ master: "light" })).toBe(await assetFile(brandAssets.loader.light).text());
+    expect(loaderSvg({ master: "dark" })).toBe(await assetFile(brandAssets.loader.dark).text());
+    const scaled = loaderSvg({ master: "dark", height: 64, title: "Sync <1>" });
+    expect(scaled).toContain(
+      `width="${Math.round((64 * LOADER_GRID_WIDTH) / LOADER_GRID_HEIGHT)}" height="64"`,
+    );
+    expect(scaled).toContain("Sync &lt;1&gt;");
+  });
+
+  test("rejects invalid fills and non-positive heights", () => {
+    // @ts-expect-error not a shipped ink
+    expect(() => loaderSvg({ master: "light", fill: "#FF0000" })).toThrow(TypeError);
+    // @ts-expect-error dark master ink is never used on light master
+    expect(() => loaderSvg({ master: "light", fill: "#FAFAFA" })).toThrow(TypeError);
+    expect(() => loaderSvg({ master: "dark", height: 0 })).toThrow(RangeError);
+  });
+
+  test("sampleLoaderFrame preserves uniform 68u pitch on outgoing cubes and exact strike contact", () => {
+    for (const master of ["light", "dark"] as const) {
+      const m = loaderMasters[master];
+      const hit = sampleLoaderFrame({ master, elapsedMs: 0 });
+      expect(hit.chevronX).toBe(m.strikeX);
+      expect(hit.stemRecoilX).toBe(-2.5);
+
+      // Right after Punch 2 finishes welding unit 0 (26.67% of 6 beats), unit 0 sits at 0u,
+      // unit 1 at 68u, and unit 2 at 136u, maintaining an exact 68u pitch while advancing.
+      const weldMs = LOADER_BEAT_MS * 6 * 0.2667;
+      for (const offsetMs of [0, 80, 160, 240, 320]) {
+        const frame = sampleLoaderFrame({ master, elapsedMs: weldMs + offsetMs });
+        expect(frame.units[1].rideX - frame.units[0].rideX).toBeCloseTo(68, 3);
+        expect(frame.units[0].half1X).toBe(0);
+        expect(frame.units[0].half2X).toBe(0);
+      }
+
+      // Negative elapsed times wrap cleanly without NaN.
+      const wrapped = sampleLoaderFrame({ master, elapsedMs: -LOADER_BEAT_MS });
+      expect(wrapped.chevronX).toBe(m.strikeX);
+    }
   });
 });
 
