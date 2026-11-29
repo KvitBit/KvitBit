@@ -24,7 +24,8 @@ import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
 import type { Markup } from "../../ui/html";
 import { Icon } from "../../ui/icons.etsx";
-import { Badge, Banner, Button, Card, Dl, LinkButton, Skeleton } from "../../ui/kit.etsx";
+import { Badge, Banner, Button, Card, Dl, LinkButton } from "../../ui/kit.etsx";
+import { SkeletonInvitationCard } from "../../ui/skeletons.etsx";
 import { ui } from "../../ui/styles";
 import { callApi, failureMessage } from "./_shared.etsx";
 
@@ -198,11 +199,13 @@ export const view = (model: Model, ctx: PageContext, send: Send<Message>): Marku
   if (model.peek._tag === "Loading" || model.peek._tag === "Idle") {
     return (
       <div class={inviteShellClass} data-slot="invite-shell" aria-busy={String(true)}>
-        <Card class={inviteCardClass}>
-          <Skeleton width="65%" height="1.5rem" />
-          <Skeleton width="100%" height="4rem" />
-          <Skeleton width="50%" height="2.25rem" />
-        </Card>
+        <SkeletonInvitationCard
+          labels={[
+            local(ctx.locale, "invitedEmail"),
+            local(ctx.locale, "roleLabel"),
+            local(ctx.locale, "expiresLabel"),
+          ]}
+        />
       </div>
     );
   }

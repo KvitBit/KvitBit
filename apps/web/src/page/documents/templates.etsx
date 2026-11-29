@@ -55,12 +55,12 @@ import {
   PageHeader,
   SelectField,
   Separator,
-  Skeleton,
   Table,
   Tabs,
   TextArea,
   TextField,
 } from "../../ui/kit.etsx";
+import { SkeletonTemplateCards } from "../../ui/skeletons.etsx";
 import { cn, ui } from "../../ui/styles";
 import {
   apiCommand,
@@ -1126,19 +1126,7 @@ const renderTemplateList = (
             ]
           : []),
         loaded === undefined ? (
-          <div
-            class="grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4"
-            aria-busy={String(true)}
-          >
-            <Card>
-              <Skeleton width="60%" height="1.2rem" />
-              <Skeleton width="90%" height="1rem" />
-            </Card>
-            <Card>
-              <Skeleton width="60%" height="1.2rem" />
-              <Skeleton width="90%" height="1rem" />
-            </Card>
-          </div>
+          <SkeletonTemplateCards cards={3} />
         ) : templates.length === 0 ? (
           <EmptyState
             title={txt(locale, "emptyTitle")}

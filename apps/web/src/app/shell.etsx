@@ -15,7 +15,7 @@ import * as Str from "effect/String";
 import { Lockup, Mark } from "../ui/brand.etsx";
 import type { Markup } from "../ui/html";
 import { Icon, type IconName } from "../ui/icons.etsx";
-import { Button, LinkButton, Skeleton } from "../ui/kit.etsx";
+import { Button, LinkButton } from "../ui/kit.etsx";
 import { CompactPrefs } from "../ui/prefs-controls.etsx";
 import {
   ariaKeyshortcuts,
@@ -36,6 +36,7 @@ import type { Intent } from "./intent";
 import type { PageContext } from "./page";
 import { RoutePage } from "./pages.etsx";
 import { Message, type Model } from "./root";
+import { RouteSkeleton } from "./route-skeleton.etsx";
 import { defaultReportRoute, href } from "./routing";
 import { ThemeStyle } from "./theme.etsx";
 
@@ -252,15 +253,7 @@ const PageOrSplash = ({
       onIntent={(intent: Intent) => Message.PageIntent({ path: model.path, intent })}
     />
   ) : (
-    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: Preserve the existing loading announcement.
-    <div
-      class="mx-auto flex w-full max-w-[1280px] flex-col gap-5 px-4 pt-4 pb-8 md:px-7 md:pt-6 md:pb-12"
-      aria-busy={String(true)}
-      aria-label={tr(ctx).t("shell.splash")}
-    >
-      <Skeleton width="40%" height="1.5rem" />
-      <Skeleton width="100%" height="12rem" />
-    </div>
+    <RouteSkeleton ctx={ctx} />
   );
 
 const PublicChrome = ({

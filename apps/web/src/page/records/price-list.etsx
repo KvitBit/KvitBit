@@ -46,6 +46,7 @@ import {
   PageHeader,
   SearchInput,
   SelectField,
+  type SkeletonHeader,
   SkeletonTable,
   Table,
   TextArea,
@@ -642,7 +643,7 @@ const viewPriceListItems = (
   send: Send<Message>,
   tr: ReturnType<typeof translator>,
   writable: boolean,
-  headers: ReadonlyArray<string>,
+  headers: ReadonlyArray<SkeletonHeader>,
   items: ReadonlyArray<PriceListItemRecord> | undefined,
 ): Markup => {
   if (model.items._tag === "Loading" || model.items._tag === "Idle") {
@@ -842,13 +843,13 @@ export const view: {
   const tr = translator(ctx.locale);
   const writable = canWrite(ctx);
   const items = Remote.dataOf(model.items);
-  const headers = [
+  const headers: ReadonlyArray<SkeletonHeader> = [
     tr.t("priceList.column.name"),
     tr.t("priceList.column.unit"),
-    tr.t("priceList.column.price"),
-    tr.t("priceList.column.vat"),
+    { label: tr.t("priceList.column.price"), align: "end" },
+    { label: tr.t("priceList.column.vat"), align: "end" },
     tr.t("common.field.status"),
-    "",
+    { label: "", align: "end" },
   ];
 
   const toolbar = viewPriceListToolbar(model, ctx, send, tr, items);

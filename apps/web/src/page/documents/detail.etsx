@@ -57,10 +57,17 @@ import {
   SelectField,
   Separator,
   Skeleton,
+  SkeletonTable,
   Table,
   Tabs,
   TextField,
 } from "../../ui/kit.etsx";
+import {
+  SkeletonAuditList,
+  SkeletonDocumentPreview,
+  SkeletonPageHeader,
+  SkeletonTabs,
+} from "../../ui/skeletons.etsx";
 import { buttonVariants, cn, ui } from "../../ui/styles";
 import {
   apiCommand,
@@ -1771,7 +1778,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>) => {
   }
 
   if (bundle === undefined) {
-    return renderDetailLoading(locale);
+    return renderDetailLoading(locale, route);
   }
 
   const { doc, payments } = bundle;
@@ -1983,16 +1990,84 @@ const renderDetailFailure = (
   </Page>
 );
 
-const renderDetailLoading = (locale: PageContext["locale"]) => (
+const DETAIL_LOADING_TABS = ["preview", "payments", "share", "history"] as const;
+
+const renderDetailTabLoading = (locale: PageContext["locale"], tab: Route["tab"]): Markup => {
+  if (tab === "payments") {
+    return (
+      <Card>
+        <CardTitle title={txt(locale, "tabPayments")} />
+        <SkeletonTable
+          headers={[
+            txt(locale, "payColDate"),
+            txt(locale, "payColMethod"),
+            { label: txt(locale, "payColAmount"), align: "end" },
+            txt(locale, "payColNote"),
+            txt(locale, "payColTaxDoc"),
+          ]}
+          rows={3}
+        />
+      </Card>
+    );
+  }
+  if (tab === "share") {
+    return (
+      <Card>
+        <CardTitle title={txt(locale, "shareTitle")} />
+        <div class={ui.stack} aria-busy={String(true)}>
+          <Skeleton width="100%" height="2.75rem" class="rounded-control" />
+          <Skeleton width="10rem" height="1rem" />
+          <SkeletonAuditList rows={3} />
+        </div>
+      </Card>
+    );
+  }
+  if (tab === "history") {
+    return (
+      <Card>
+        <CardTitle title={txt(locale, "tabHistory")} />
+        <SkeletonAuditList rows={5} />
+      </Card>
+    );
+  }
+  return (
+    <SkeletonDocumentPreview
+      lineHeaders={[
+        txt(locale, "colDesc"),
+        { label: txt(locale, "colQty"), align: "end" },
+        { label: txt(locale, "colPrice"), align: "end" },
+        { label: txt(locale, "colVat"), align: "end" },
+        { label: txt(locale, "colTotal"), align: "end" },
+      ]}
+      detailsTitle={txt(locale, "title")}
+      relatedTitle={txt(locale, "relatedDocs")}
+    />
+  );
+};
+
+const renderDetailLoading = (locale: PageContext["locale"], route: Route) => (
   <Page>
-    <PageHeader title={txt(locale, "title")} />
-    <Card>
-      <div class={ui.stack} aria-busy={String(true)}>
-        <Skeleton width="35%" height="1.5rem" />
-        <Skeleton width="100%" height="8rem" />
-        <Skeleton width="100%" height="10rem" />
-      </div>
-    </Card>
+    <SkeletonPageHeader
+      eyebrow={
+        <div class={ui.row}>
+          <Skeleton width="4.5rem" height="1.25rem" />
+          <Skeleton width="4rem" height="1.25rem" />
+        </div>
+      }
+      titleWidth="10rem"
+      subtitleWidth="13rem"
+      actionWidths={["7rem", "6rem", "5.5rem"]}
+    />
+    <SkeletonTabs
+      items={[
+        txt(locale, "tabPreview"),
+        txt(locale, "tabPayments"),
+        txt(locale, "tabShare"),
+        txt(locale, "tabHistory"),
+      ]}
+      selectedIndex={Math.max(0, DETAIL_LOADING_TABS.indexOf(route.tab))}
+    />
+    {renderDetailTabLoading(locale, route.tab)}
   </Page>
 );
 
