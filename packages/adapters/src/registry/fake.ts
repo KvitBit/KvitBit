@@ -44,13 +44,14 @@ export const defaultFakeRecords: FakeRegistryRecords = {
     registerEntry: "C 123456/MSPH",
     terminatedOn: null,
   },
-  // Sole trader without DIČ or register entry.
+  // Sole trader without DIČ or commercial register entry.
   "10079190": {
     name: "Jana Ukázková",
     address: { street: "Masarykova 12", city: "Brno", postalCode: "60200", country: "CZ" },
     dic: null,
     legalForm: "101",
     registerEntry: null,
+    tradeRegister: true,
     terminatedOn: null,
   },
   // Dissolved company.

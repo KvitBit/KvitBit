@@ -69,9 +69,25 @@ const SAMPLE_COMPANY = {
   terminatedOn: null,
 };
 
+const SAMPLE_TRADER = {
+  ico: "10079190",
+  name: "Jana Ukázková",
+  address: {
+    street: "Masarykova 12",
+    city: "Brno",
+    postalCode: "60200",
+    country: "CZ",
+  },
+  dic: null,
+  legalForm: "101",
+  registerEntry: null,
+  tradeRegister: true,
+  terminatedOn: null,
+};
+
 beforeEach(() => {
   h = makeHarness({
-    registry: { "25596641": SAMPLE_COMPANY },
+    registry: { "25596641": SAMPLE_COMPANY, "10079190": SAMPLE_TRADER },
   });
   owner = h.addUser("Olga");
 });
@@ -164,6 +180,36 @@ describe("registry group", () => {
       headers: as.mobile(owner),
     });
     expect(notFound.status).toBe(404);
+  });
+
+  test("lookupCompany prefills localized trade-register text for unregistered sole traders", async () => {
+    const csRes = await h.fetch("/api/v1/registry/companies/10079190", {
+      headers: { ...as.mobile(owner), "accept-language": "cs" },
+    });
+    expect(csRes.status).toBe(200);
+    expect(await csRes.json()).toEqual({
+      ico: "10079190",
+      name: SAMPLE_TRADER.name,
+      address: SAMPLE_TRADER.address,
+      dic: null,
+      legalForm: "101",
+      registerEntry: "Fyzická osoba zapsaná v živnostenském rejstříku.",
+      terminatedOn: null,
+    });
+
+    const enRes = await h.fetch("/api/v1/registry/companies/10079190", {
+      headers: { ...as.mobile(owner), "accept-language": "en" },
+    });
+    expect(enRes.status).toBe(200);
+    expect(await enRes.json()).toEqual({
+      ico: "10079190",
+      name: SAMPLE_TRADER.name,
+      address: SAMPLE_TRADER.address,
+      dic: null,
+      legalForm: "101",
+      registerEntry: "Natural person registered in the Trade Register.",
+      terminatedOn: null,
+    });
   });
 });
 

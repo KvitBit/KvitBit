@@ -4,9 +4,14 @@
  * exact legal wording; English strings are product translations, not official ones.
  */
 
-import type { DocumentKind, Locale, TaxRegime, VatTreatment } from "@kvitbit/domain";
+import {
+  type DocumentKind,
+  type Locale,
+  localizeRegisterEntry,
+  type TaxRegime,
+  type VatTreatment,
+} from "@kvitbit/domain";
 import * as Arr from "effect/Array";
-import * as Str from "effect/String";
 
 export type StatutoryNoteCode =
   | "not_tax_document"
@@ -87,8 +92,9 @@ export const statutoryNotes = (input: {
     code,
     text: NOTES[code][input.language],
   }));
-  if (input.issuerRegisterEntry !== null && Str.trim(input.issuerRegisterEntry) !== "") {
-    notes.push({ code: "register_entry", text: input.issuerRegisterEntry });
+  const register = localizeRegisterEntry(input.issuerRegisterEntry, input.language);
+  if (register !== null) {
+    notes.push({ code: "register_entry", text: register });
   }
   return notes;
 };

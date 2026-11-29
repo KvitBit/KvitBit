@@ -3,7 +3,13 @@
  * templates. Every string here is plain text: templates escape at interpolation.
  */
 
-import { CurrencyCode, type Locale, type VatBucket, type VatTreatment } from "@kvitbit/domain";
+import {
+  CurrencyCode,
+  type Locale,
+  localizeRegisterEntry,
+  type VatBucket,
+  type VatTreatment,
+} from "@kvitbit/domain";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Base64 from "effect/encoding/Base64";
@@ -339,6 +345,9 @@ const fxDisclosure = (
   return { czkEquivalent: `≈ ${converted} (${source})`, fxNote };
 };
 
+const isRegisterEntryNote = (note: { readonly code: string }): boolean =>
+  note.code === "register_entry" || note.code === "commercial_register";
+
 const notesForPrinting = (
   model: DocumentRenderModel,
   treatments: ReadonlySet<VatTreatment>,
@@ -353,10 +362,13 @@ const notesForPrinting = (
       issuerRegisterEntry: model.issuer.registerEntry,
       language: lang,
     });
-  const entry = Arr.findFirst(allNotes, (note) => note.code === "register_entry");
+  const entry = Arr.findFirst(allNotes, isRegisterEntryNote);
   return {
-    notes: Arr.filter(allNotes, (note) => note.code !== "register_entry"),
-    registerEntry: Option.getOrUndefined(entry)?.text ?? model.issuer.registerEntry ?? null,
+    notes: Arr.filter(allNotes, (note) => !isRegisterEntryNote(note)),
+    registerEntry: localizeRegisterEntry(
+      Option.getOrUndefined(entry)?.text ?? model.issuer.registerEntry,
+      lang,
+    ),
   };
 };
 
