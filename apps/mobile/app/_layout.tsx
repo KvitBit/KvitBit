@@ -33,13 +33,7 @@ function Navigator() {
     () => navigationTheme({ native, base: native.dark ? DarkTheme : DefaultTheme }),
     [native],
   );
-  useEffect(() => {
-    if (session.state.status === "signed-in") {
-      forkFeatureEffect(Effect.promise(() => registerBackgroundCaptureDrain()));
-    } else if (session.state.status === "signed-out") {
-      forkFeatureEffect(Effect.promise(() => unregisterBackgroundCaptureDrain()));
-    }
-  }, [session.state.status]);
+  useCaptureDrain(session.state.status);
   if (session.state.status === "restoring") {
     return <ScreenSkeleton />;
   }
@@ -60,6 +54,16 @@ function Navigator() {
       </ApiProvider>
     </NavigationThemeProvider>
   );
+}
+
+function useCaptureDrain(status: ReturnType<typeof useSession>["state"]["status"]) {
+  useEffect(() => {
+    if (status === "signed-in") {
+      forkFeatureEffect(Effect.promise(() => registerBackgroundCaptureDrain()));
+    } else if (status === "signed-out") {
+      forkFeatureEffect(Effect.promise(() => unregisterBackgroundCaptureDrain()));
+    }
+  }, [status]);
 }
 
 function WebPageviews() {
