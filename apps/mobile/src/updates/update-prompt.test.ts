@@ -1,8 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { nextReadyUpdate, selectUpdatePrompt } from "./update-prompt";
+import {
+  dismissUpdatePrompt,
+  nextReadyUpdate,
+  noUpdatePromptDismissals,
+  selectUpdatePrompt,
+} from "./update-prompt";
 
 const update = (updateId: string) => ({ kind: "update", updateId }) as const;
 const embedded = { kind: "embedded" } as const;
+const native = { version: "0.2.0", versionCode: 2000, apkUrl: "/api/mobile/releases/0.2.0/apk" };
 
 describe("selectUpdatePrompt", () => {
   test("shows nothing while no update is ready", () => {
@@ -11,20 +17,56 @@ describe("selectUpdatePrompt", () => {
     ).toBeUndefined();
   });
 
-  test("offers a reload for a downloaded update", () => {
-    expect(selectUpdatePrompt({ readyUpdate: update("a"), runsEmbeddedUpdate: true })).toEqual({
+  test("prefers a native APK release over a ready OTA update or rollback", () => {
+    expect(
+      selectUpdatePrompt({
+        nativeUpdate: native,
+        readyUpdate: update("a"),
+        runsEmbeddedUpdate: false,
+      }),
+    ).toEqual({ kind: "native-release", ...native });
+  });
+
+  test("falls through to OTA update once a native release prompt is dismissed", () => {
+    const dismissed = dismissUpdatePrompt(noUpdatePromptDismissals, {
+      kind: "native-release",
+      ...native,
+    });
+    expect(
+      selectUpdatePrompt({
+        nativeUpdate: native,
+        readyUpdate: update("a"),
+        runsEmbeddedUpdate: false,
+        dismissals: dismissed,
+      }),
+    ).toEqual({ kind: "ota-update", updateId: "a" });
+  });
+
+  test("hides a dismissed OTA update until a newer updateId arrives", () => {
+    const dismissed = dismissUpdatePrompt(noUpdatePromptDismissals, {
       kind: "ota-update",
       updateId: "a",
     });
+    expect(
+      selectUpdatePrompt({
+        readyUpdate: update("a"),
+        runsEmbeddedUpdate: true,
+        dismissals: dismissed,
+      }),
+    ).toBeUndefined();
+    expect(
+      selectUpdatePrompt({
+        readyUpdate: update("b"),
+        runsEmbeddedUpdate: true,
+        dismissals: dismissed,
+      }),
+    ).toEqual({ kind: "ota-update", updateId: "b" });
   });
 
   test("offers a reload into the embedded update after a rollback while an update runs", () => {
     expect(selectUpdatePrompt({ readyUpdate: embedded, runsEmbeddedUpdate: false })).toEqual({
       kind: "roll-back",
     });
-  });
-
-  test("offers nothing after a rollback when the app already runs its embedded update", () => {
     expect(selectUpdatePrompt({ readyUpdate: embedded, runsEmbeddedUpdate: true })).toBeUndefined();
   });
 });

@@ -23,8 +23,10 @@ import * as Path from "effect/Path";
 import * as Str from "effect/String";
 import { POSTHOG_PROXY_PATH } from "./analyticsProxy";
 import { HttpConfig } from "./config";
+import { loadLatestRelease } from "./mobile/releases";
+import { MobileStorage, type MobileStorageShape } from "./mobile/storage";
 import { publicPages } from "./site/pages";
-import { publicPageResponse } from "./site/publicResponse";
+import { type AndroidReleaseLink, publicPageResponse } from "./site/publicResponse";
 import { isRestrictedPath, noIndex, originTrialTokens } from "./site/response";
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
@@ -49,12 +51,24 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".map": "application/json; charset=utf-8",
 };
 
+const androidReleaseLink = Effect.fnUntraced(function* (
+  path: string,
+  mobileStorage: Option.Option<MobileStorageShape>,
+): Effect.fn.Return<AndroidReleaseLink | undefined> {
+  if (path !== "/android" || Option.isNone(mobileStorage)) return undefined;
+  const lookup = yield* loadLatestRelease(mobileStorage.value);
+  return lookup._tag === "Found"
+    ? { version: lookup.release.version, apkUrl: lookup.release.apkUrl }
+    : undefined;
+});
+
 const webHandler = Effect.fn("serveWeb")(function* (
   fs: FileSystem.FileSystem,
   path: Path.Path,
   rootDir: string,
   origin: string,
   trial: string,
+  mobileStorage: Option.Option<MobileStorageShape>,
 ) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const pathname = new URL(request.url, "http://localhost").pathname;
@@ -67,7 +81,8 @@ const webHandler = Effect.fn("serveWeb")(function* (
     (yield* isPathType(fs, indexPath, "File"))
   ) {
     const accept = Option.getOrUndefined(Headers.get(request.headers, "accept"));
-    return yield* publicPageResponse(fs, indexPath, page.value, origin, trial, accept);
+    const release = yield* androidReleaseLink(page.value.path, mobileStorage);
+    return yield* publicPageResponse(fs, indexPath, page.value, origin, trial, accept, release);
   }
   const response = yield* webAsset(fs, path, rootDir, pathname, request.method === "HEAD");
   return HttpServerResponse.setHeaders(
@@ -269,8 +284,13 @@ export const StaticRoutesLive = HttpRouter.use(
       );
     }
 
+    const mobileStorage = yield* Effect.serviceOption(MobileStorage);
     if (Option.isSome(webDir) && (yield* isPathType(fs, webDir.value, "Directory"))) {
-      yield* router.add("GET", "/*", webHandler(fs, path, webDir.value, appOrigin, trial));
+      yield* router.add(
+        "GET",
+        "/*",
+        webHandler(fs, path, webDir.value, appOrigin, trial, mobileStorage),
+      );
     }
   }),
 ).pipe(Layer.provide([BunFileSystem.layer, BunPath.layer]));

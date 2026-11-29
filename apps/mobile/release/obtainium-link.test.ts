@@ -29,7 +29,7 @@ const settingsJson = Schema.fromJsonString(
 );
 
 describe("obtainium-link", () => {
-  test("builds Obtainium redirect URL targeting cz.kvitbit.app and /android", () => {
+  test("builds Obtainium redirect URL targeting com.kvitbit.app and /android", () => {
     const importUrl = obtainiumImportUrl("https://kvitbit.cz/");
     const parsed = new URL(importUrl);
     expect(parsed.origin).toBe("https://apps.obtainium.imranr.dev");

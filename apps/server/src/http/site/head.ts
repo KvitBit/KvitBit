@@ -1,5 +1,6 @@
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { PublicPage } from "./pages";
@@ -7,6 +8,7 @@ import type { PublicPage } from "./pages";
 const marker = /<!-- kvitbit:head-meta:start -->[\s\S]*?<!-- kvitbit:head-meta:end -->/;
 const headPattern = /<head\b[^>]*>[\s\S]*?<\/head\s*>/i;
 const headEnd = /<\/head\s*>/i;
+const bodyEnd = /<\/body\s*>/i;
 const titleTag = /<title\b[^>]*>[\s\S]*?<\/title\s*>/gi;
 const metaTag =
   /<meta\b[^>]*\b(?:name|property)\s*=\s*["'](?:description|og:[^"']*|twitter:[^"']*)["'][^>]*>/gi;
@@ -71,3 +73,16 @@ export const injectHead = Effect.fn("injectPageMetadata")(function* (
   const updated = Str.replace(headEnd, escapeReplacement(`${tags}\n</head>`))(cleaned);
   return Str.replace(head, escapeReplacement(updated))(html);
 });
+
+/** Injects a static `<noscript>` link before `</body>` so non-JS clients (e.g. Obtainium) see it. */
+export const injectAndroidApkLink: {
+  (release: { readonly version: string; readonly apkUrl: string }): (html: string) => string;
+  (html: string, release: { readonly version: string; readonly apkUrl: string }): string;
+} = Fn.dual(
+  2,
+  (html: string, release: { readonly version: string; readonly apkUrl: string }): string => {
+    if (!bodyEnd.test(html)) return html;
+    const tag = `<noscript><a href="${escapeHtml(release.apkUrl)}">Download Kvitbit ${escapeHtml(release.version)} APK</a></noscript>`;
+    return Str.replace(bodyEnd, escapeReplacement(`${tag}\n</body>`))(html);
+  },
+);

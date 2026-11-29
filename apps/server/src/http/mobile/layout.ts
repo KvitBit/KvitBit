@@ -19,7 +19,7 @@ export type UpdatePlatform = typeof UpdatePlatform.Type;
 
 export const defaultChannel = "production";
 
-export const androidPackage = "cz.kvitbit.app";
+export const androidPackage = "com.kvitbit.app";
 
 /** Stored update files and APKs never change, so apps and CDNs may cache them for a year. */
 export const immutableCacheControl = "public, max-age=31536000, immutable";

@@ -29,6 +29,7 @@ const exportExportovatPattern = /^(Export|Exportovat)$/;
 const posthogPhPattern = /posthog|^ph_/i;
 const kvitbitPattern = /Kvitbit/;
 
+const androidNotPublishedPattern = /No Android release has been published yet|Zatím nebyla vydána/;
 const appTitlePattern = /Kvitbit/;
 const privacyAnchorPattern = /\/legal\/privacy#main$/;
 const rootPathPattern = /\/$/;
@@ -1325,5 +1326,52 @@ if (!("Bun" in globalThis)) {
     expect(Math.abs(shortPage.navBottom - shortPage.viewportHeight)).toBeLessThanOrEqual(1);
 
     errors.assertClean();
+  });
+
+  test("/android renders unpublished 404 cleanly without an error alert and shows published release details", async ({
+    page,
+  }) => {
+    await page.route("**/api/mobile/releases/latest", (route) =>
+      route.fulfill({
+        status: 404,
+        contentType: "application/json",
+        body: encodeJson({ error: "No Android release published" }),
+      }),
+    );
+    await page.goto("/android");
+    await expect(page.getByText(androidNotPublishedPattern)).toBeVisible();
+    await expect(page.locator('#main [role="alert"]')).toHaveCount(0);
+    const obtainium = page.locator('a[href^="https://apps.obtainium.imranr.dev/redirect"]');
+    await expect(obtainium).toBeVisible();
+
+    await page.unroute("**/api/mobile/releases/latest");
+    await page.route("**/api/mobile/releases/latest", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: encodeJson({
+          version: "0.1.0",
+          versionCode: 1000,
+          releasedAt: "2026-11-29T16:00:00.000Z",
+          apkUrl: "/api/mobile/releases/0.1.0/apk",
+          apkSha256: Str.repeat(64)("a"),
+          sizeBytes: 42_000_000,
+          signingCertSha256: "14:97:17:DB",
+          minAndroidSdk: 28,
+          obtainiumUrl: "https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2Ftest",
+        }),
+      }),
+    );
+    await page.reload();
+    await expect(page.getByText("0.1.0 (1000)")).toBeVisible();
+    await expect(page.locator('a[href="/api/mobile/releases/0.1.0/apk"]')).toBeVisible();
+    await expect(page.locator('#main [role="alert"]')).toHaveCount(0);
+
+    await page.unroute("**/api/mobile/releases/latest");
+    await page.route("**/api/mobile/releases/latest", (route) =>
+      route.fulfill({ status: 503, contentType: "text/plain", body: "unavailable" }),
+    );
+    await page.reload();
+    await expect(page.locator('#main [role="alert"]')).toBeVisible();
   });
 }

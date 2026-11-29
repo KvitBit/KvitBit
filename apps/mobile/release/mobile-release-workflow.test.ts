@@ -21,6 +21,7 @@ const workflowSchema = Schema.Struct({
   jobs: Schema.Record(
     Schema.String,
     Schema.Struct({
+      environment: Schema.optional(Schema.String),
       permissions: Schema.optional(Schema.Record(Schema.String, Schema.String)),
       steps: Schema.Array(stepSchema),
     }),
@@ -40,16 +41,33 @@ const { fileSystem, path } = Effect.runSync(
   ),
 );
 
-test("every workload-identity release job can request a GitHub OIDC token", () => {
+test("every workload-identity release job can request a GitHub OIDC token and sets up gcloud", () => {
   const authenticated = Arr.filter(Rec.toEntries(workflow.jobs), ([, job]) =>
     Arr.some(job.steps, (step) => Str.startsWith("google-github-actions/auth@")(step.uses ?? "")),
   );
   expect(Arr.map(authenticated, ([name]) => name)).toEqual([
+    "plan-auto",
     "build-and-publish-apk",
     "publish-ota",
     "rollback",
   ]);
-  for (const [, job] of authenticated) expect(job.permissions?.["id-token"]).toBe("write");
+  for (const [, job] of authenticated) {
+    expect(job.permissions?.["id-token"]).toBe("write");
+    expect(
+      Arr.some(job.steps, (step) =>
+        Str.startsWith("google-github-actions/setup-gcloud@")(step.uses ?? ""),
+      ),
+    ).toBe(true);
+  }
+});
+
+test("keeps the Android signing keystore isolated to build-and-publish-apk", () => {
+  expect(Rec.get(workflow.jobs, "build-and-publish-apk").pipe(Option.getOrThrow).environment).toBe(
+    "mobile-release",
+  );
+  for (const name of ["plan-auto", "publish-ota", "rollback"] as const) {
+    expect(Rec.get(workflow.jobs, name).pipe(Option.getOrThrow).environment).toBe("mobile-ota");
+  }
 });
 
 test("release mode validates dispatch values loaded through the step environment", async () => {

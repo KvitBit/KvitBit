@@ -7,8 +7,12 @@ import * as FileSystem from "effect/FileSystem";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { HttpConfigTest } from "../../src/http/config";
+import { obtainiumImportUrl, releaseInfoKey } from "../../src/http/mobile/layout";
+import { MobileStorageLocal } from "../../src/http/mobile/storage";
 import { injectHead } from "../../src/http/site/head";
 import { SiteDiscoveryRoutesLive } from "../../src/http/site/routes";
 import { StaticRoutesLive } from "../../src/http/static";
@@ -310,3 +314,77 @@ test("WebMCP origin trial headers accompany HTML for GET and HEAD", () =>
       }
     }
   }));
+
+test("/android HTML exposes the latest APK link for Obtainium when a release is published", async () => {
+  const files = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem>) =>
+    Effect.runPromise(effect.pipe(Effect.provide(BunFileSystem.layer)));
+  const directory = await files(FileSystem.FileSystem.use((fs) => fs.makeTempDirectory()));
+  const mobileDir = await files(FileSystem.FileSystem.use((fs) => fs.makeTempDirectory()));
+  try {
+    await files(
+      FileSystem.FileSystem.use((fs) => fs.writeFileString(`${directory}/index.html`, fixture)),
+    );
+    const app = HttpRouter.toWebHandler(
+      Layer.merge(SiteDiscoveryRoutesLive, StaticRoutesLive).pipe(
+        Layer.provide(
+          HttpConfigTest({
+            appOrigin: origin,
+            pwaDir: Option.some(directory),
+            webDir: Option.some(directory),
+          }),
+        ),
+        Layer.provide(MobileStorageLocal(mobileDir)),
+        Layer.provide(
+          ConfigProvider.layer(ConfigProvider.fromEnv({ env: { KVITBIT_ENV: "production" } })),
+        ),
+      ),
+      { disableLogger: true },
+    );
+    try {
+      const before = await (await app.handler(new Request(`${origin}/android`))).text();
+      expect(before).not.toContain("/api/mobile/releases/");
+
+      const infoPath = `${mobileDir}/${releaseInfoKey("0.1.0")}`;
+      const encodeJson = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown));
+      await files(
+        FileSystem.FileSystem.use((fs) =>
+          fs.makeDirectory(`${mobileDir}/mobile/releases/0.1.0`, { recursive: true }).pipe(
+            Effect.andThen(
+              fs.writeFileString(
+                infoPath,
+                Result.getOrThrow(
+                  encodeJson({
+                    version: "0.1.0",
+                    versionCode: 1000,
+                    releasedAt: "2026-11-29T16:00:00.000Z",
+                    apkUrl: "/api/mobile/releases/0.1.0/apk",
+                    apkSha256: Str.repeat(64)("a"),
+                    sizeBytes: 12345,
+                    signingCertSha256: "AA:BB",
+                    minAndroidSdk: 28,
+                    obtainiumUrl: obtainiumImportUrl(origin),
+                  }),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      const after = await (await app.handler(new Request(`${origin}/android`))).text();
+      expect(after).toContain(
+        '<noscript><a href="/api/mobile/releases/0.1.0/apk">Download Kvitbit 0.1.0 APK</a></noscript>',
+      );
+    } finally {
+      await app.dispose();
+    }
+  } finally {
+    await files(
+      FileSystem.FileSystem.use((fs) =>
+        fs
+          .remove(directory, { recursive: true, force: true })
+          .pipe(Effect.andThen(fs.remove(mobileDir, { recursive: true, force: true }))),
+      ),
+    );
+  }
+});

@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import { prefersMarkdown } from "./accept";
-import { injectHead } from "./head";
+import { injectAndroidApkLink, injectHead } from "./head";
 import { type PublicPage, pageMarkdown } from "./pages";
 import {
   contentSignal,
@@ -14,6 +14,11 @@ import {
   textResponse,
 } from "./response";
 
+export interface AndroidReleaseLink {
+  readonly version: string;
+  readonly apkUrl: string;
+}
+
 export const publicPageResponse = Effect.fn("servePublicPage")(function* (
   fs: FileSystem.FileSystem,
   filePath: string,
@@ -21,6 +26,7 @@ export const publicPageResponse = Effect.fn("servePublicPage")(function* (
   origin: string,
   trial: string,
   accept: string | undefined,
+  androidRelease?: AndroidReleaseLink | undefined,
 ) {
   const headers = {
     vary: "Accept",
@@ -35,7 +41,9 @@ export const publicPageResponse = Effect.fn("servePublicPage")(function* (
     })(pageMarkdown(origin)(page));
   }
   const html = yield* Effect.orDie(fs.readFileString(filePath));
-  const pageHtml = yield* injectHead(html, page, origin);
+  const withHead = yield* injectHead(html, page, origin);
+  const pageHtml =
+    androidRelease === undefined ? withHead : injectAndroidApkLink(withHead, androidRelease);
   const htmlHeaders = {
     ...headers,
     "content-signal": contentSignal,

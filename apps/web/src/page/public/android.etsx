@@ -9,10 +9,11 @@ import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { Failure, failureFromUnknown } from "../../app/api";
-import { browserOrigin, fetchBrowserOk } from "../../app/browser";
+import { browserOrigin, fetchBrowser } from "../../app/browser";
 import { defineApiCommand } from "../../app/commands";
 import { copy, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
@@ -43,7 +44,8 @@ import { copyToClipboard, formatBytes } from "./_shared.etsx";
 export const Route = RouteCases.AndroidDownload;
 export type Route = typeof Route.Type;
 
-const ReleaseRemote = Remote.remoteSchema(ReleaseInfo);
+const NullableReleaseInfo = Schema.NullOr(ReleaseInfo);
+const ReleaseRemote = Remote.remoteSchema(NullableReleaseInfo);
 
 export const Model = Schema.Struct({
   route: Route,
@@ -53,12 +55,46 @@ export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
   GotRelease: { seq: Remote.Seq, release: ReleaseInfo },
+  NoRelease: { seq: Remote.Seq },
   FailedRelease: { seq: Remote.Seq, failure: Failure },
   ClickedRetry: {},
   ClickedCopy: { value: Schema.String },
   CopiedValue: { ok: Schema.Boolean },
 });
 export type Message = typeof Message.Type;
+
+const PRODUCTION_ORIGIN = "https://kvitbit.cz";
+const ANDROID_PACKAGE = "com.kvitbit.app";
+const OBTAINIUM_SOURCE_SETTINGS = {
+  customLinkFilterRegex: "/api/mobile/releases/[0-9]+\\.[0-9]+\\.[0-9]+/apk$",
+  versionExtractionRegEx: "/api/mobile/releases/([0-9]+\\.[0-9]+\\.[0-9]+)/apk",
+  matchGroupToUse: "1",
+} as const;
+
+const encodeJson = Fn.flow(
+  Schema.encodeResult(Schema.fromJsonString(Schema.Unknown)),
+  Result.getOrThrow,
+);
+
+const obtainiumImportUrl = (origin: string): string => {
+  const appLink = `obtainium://app/${encodeURIComponent(
+    encodeJson({
+      id: ANDROID_PACKAGE,
+      url: new URL("/android", origin).href,
+      author: "Kvitbit",
+      name: "Kvitbit",
+      additionalSettings: encodeJson(OBTAINIUM_SOURCE_SETTINGS),
+    }),
+  )}`;
+  const url = new URL("https://apps.obtainium.imranr.dev/redirect");
+  url.searchParams.set("r", appLink);
+  return url.href;
+};
+
+const fallbackObtainiumOrigin = (): string => {
+  const origin = browserOrigin();
+  return origin === "http://localhost" ? PRODUCTION_ORIGIN : origin;
+};
 
 const local = copy({
   cs: {
@@ -77,7 +113,6 @@ const local = copy({
     pwaBody:
       "Používáte iPhone nebo nechcete instalovat APK? Otevřete mobilní rozhraní Kvitbit přímo v prohlížeči a přidejte si ho na plochu.",
     pwaCta: "Otevřít /app/",
-    defaultObtainium: "obtainium://add/https://kvitbit.cz/api/mobile/releases/latest",
   },
   en: {
     directTitle: "Direct APK download",
@@ -94,7 +129,6 @@ const local = copy({
     pwaBody:
       "On iPhone or prefer not to install an APK? Open the mobile Kvitbit web app directly in your browser and add it to your home screen.",
     pwaCta: "Open /app/",
-    defaultObtainium: "obtainium://add/https://kvitbit.cz/api/mobile/releases/latest",
   },
 });
 
@@ -103,10 +137,17 @@ const OBTAINIUM_MARK_SVG =
 
 const decodeRelease = HttpClientResponse.schemaBodyJson(ReleaseInfo);
 const fetchLatestRelease = (seq: Remote.Seq) =>
-  fetchBrowserOk(HttpClientRequest.get(`${browserOrigin()}/api/mobile/releases/latest`)).pipe(
-    Effect.flatMap(decodeRelease),
+  fetchBrowser({
+    request: HttpClientRequest.get(`${browserOrigin()}/api/mobile/releases/latest`),
+  }).pipe(
+    Effect.flatMap((response) =>
+      response.status === 404
+        ? Effect.succeed<ReleaseInfo | null>(null)
+        : HttpClientResponse.filterStatusOk(response).pipe(Effect.flatMap(decodeRelease)),
+    ),
     Effect.match({
-      onSuccess: (release) => Message.GotRelease({ seq, release }),
+      onSuccess: (release) =>
+        release === null ? Message.NoRelease({ seq }) : Message.GotRelease({ seq, release }),
       onFailure: (error) => Message.FailedRelease({ seq, failure: failureFromUnknown(error) }),
     }),
   );
@@ -144,6 +185,9 @@ const updateImpl = (model: Model, message: Message, ctx: PageContext): PageRetur
     GotRelease: ({ seq, release }) => ({
       model: { ...model, release: Remote.succeed(model.release, seq, release) },
     }),
+    NoRelease: ({ seq }) => ({
+      model: { ...model, release: Remote.succeed(model.release, seq, null) },
+    }),
     FailedRelease: ({ seq, failure }) => ({
       model: { ...model, release: Remote.fail(model.release, seq, failure) },
     }),
@@ -178,11 +222,56 @@ export const title: {
   (_model: Model, ctx: PageContext): string;
 } = Fn.dual(2, titleImpl);
 
+const directDownloadContent = (
+  remote: Model["release"],
+  ctx: PageContext,
+): ReadonlyArray<Markup> => {
+  const t = translator(ctx.locale);
+  if (remote._tag === "Loading") {
+    return [<Skeleton width="60%" height="1.25rem" />, <Skeleton width="45%" height="2.25rem" />];
+  }
+  const data = Remote.dataOf(remote);
+  if (data === null) {
+    return [<p class={ui.muted}>{t.t("public.androidDownload.notPublished")}</p>];
+  }
+  if (data === undefined) return [];
+  return [
+    <Dl
+      rows={[
+        [
+          Str.trim(t.t("public.androidDownload.version", { version: "" })),
+          <Mono value={`${data.version} (${data.versionCode})`} />,
+        ],
+        [Str.trim(t.t("public.androidDownload.size", { size: "" })), formatBytes(data.sizeBytes)],
+        [
+          local(ctx.locale, "releasedOn"),
+          Format.formatDate({
+            locale: ctx.locale,
+            date: Str.slice(0, 10)(data.releasedAt),
+          }),
+        ],
+        [local(ctx.locale, "minSdk"), `API ${data.minAndroidSdk}+`],
+      ]}
+    />,
+    <div class={ui.row}>
+      <a
+        class={buttonVariants({ variant: "primary" })}
+        href={data.apkUrl}
+        {...{ download: `kvitbit-${data.version}.apk` }}
+      >
+        <Icon name="download" size={16} />
+        {t.t("public.androidDownload.download")}
+      </a>
+    </div>,
+  ];
+};
+
 // @effect-diagnostics-next-line missingPipeableSignature:off
 export const view = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
-  const release = Remote.dataOf(model.release);
-  const obtainiumHref = release?.obtainiumUrl ?? local(ctx.locale, "defaultObtainium");
+  const data = Remote.dataOf(model.release);
+  const release = data ?? undefined;
+  const obtainiumHref = release?.obtainiumUrl ?? obtainiumImportUrl(fallbackObtainiumOrigin());
 
   return (
     <div class="mx-auto flex w-full max-w-[920px] flex-col gap-5 px-6 pt-7 pb-16">
@@ -222,45 +311,7 @@ export const view = (model: Model, ctx: PageContext, send: Send<Message>): Marku
           />
           <div class={ui.stack}>
             <p class={ui.muted}>{local(ctx.locale, "directBody")}</p>
-            {model.release._tag === "Loading"
-              ? [
-                  <Skeleton width="60%" height="1.25rem" />,
-                  <Skeleton width="45%" height="2.25rem" />,
-                ]
-              : release !== undefined
-                ? [
-                    <Dl
-                      rows={[
-                        [
-                          Str.trim(t.t("public.androidDownload.version", { version: "" })),
-                          <Mono value={`${release.version} (${release.versionCode})`} />,
-                        ],
-                        [
-                          Str.trim(t.t("public.androidDownload.size", { size: "" })),
-                          formatBytes(release.sizeBytes),
-                        ],
-                        [
-                          local(ctx.locale, "releasedOn"),
-                          Format.formatDate({
-                            locale: ctx.locale,
-                            date: Str.slice(0, 10)(release.releasedAt),
-                          }),
-                        ],
-                        [local(ctx.locale, "minSdk"), `API ${release.minAndroidSdk}+`],
-                      ]}
-                    />,
-                    <div class={ui.row}>
-                      <a
-                        class={buttonVariants({ variant: "primary" })}
-                        href={release.apkUrl}
-                        {...{ download: `kvitbit-${release.version}.apk` }}
-                      >
-                        <Icon name="download" size={16} />
-                        {t.t("public.androidDownload.download")}
-                      </a>
-                    </div>,
-                  ]
-                : []}
+            {directDownloadContent(model.release, ctx)}
           </div>
         </Card>
         <Card>

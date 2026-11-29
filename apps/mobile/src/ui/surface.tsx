@@ -181,6 +181,7 @@ export function Banner(props: {
   readonly text: string;
   readonly tone?: "error" | "info" | "warning";
   readonly action?: { readonly label: string; readonly onPress: () => void };
+  readonly secondaryAction?: { readonly label: string; readonly onPress: () => void };
 }) {
   const tone = props.tone ?? "error";
   const fg =
@@ -198,6 +199,9 @@ export function Banner(props: {
       <Text variant="bodyMedium" color={fg} className="flex-1">
         {props.text}
       </Text>
+      {props.secondaryAction === undefined ? null : (
+        <Button kind="text" {...props.secondaryAction} />
+      )}
       {props.action === undefined ? null : <Button kind="text" {...props.action} />}
     </View>
   );

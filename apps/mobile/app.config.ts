@@ -23,7 +23,7 @@ const VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const MAJOR_LIMIT = 2100;
 const COMPONENT_LIMIT = 1000;
 const PRODUCTION_API_ORIGIN = "https://kvitbit.cz";
-const ANDROID_PACKAGE = "cz.kvitbit.app";
+const ANDROID_PACKAGE = "com.kvitbit.app";
 const PLAIN_HTTP_HOSTS = new Set(["localhost", "127.0.0.1", "10.0.2.2"]);
 
 export const deriveAndroidVersionCode = (version: string | undefined): number => {
@@ -117,7 +117,9 @@ export const buildAppConfig = ({
   if (!plugins.includes("./plugins/with-android-platform-modules.cjs")) {
     plugins.push("./plugins/with-android-platform-modules.cjs");
   }
-  return {
+  const configuredVersion = EffectString.trim(env["KVITBIT_MOBILE_APP_VERSION"] ?? "");
+  const version = configuredVersion === "" ? config.version : configuredVersion;
+  const resolved: ExpoConfig = {
     ...config,
     name: config.name ?? "Kvitbit",
     slug: config.slug ?? "kvitbit",
@@ -125,7 +127,7 @@ export const buildAppConfig = ({
     android: {
       ...config.android,
       package: config.android?.package ?? ANDROID_PACKAGE,
-      versionCode: deriveAndroidVersionCode(config.version),
+      versionCode: deriveAndroidVersionCode(version),
     },
     updates: {
       ...config.updates,
@@ -136,6 +138,10 @@ export const buildAppConfig = ({
       ...updatesCodeSigning(env, projectRoot),
     },
   };
+  if (version !== undefined) {
+    return { ...resolved, version };
+  }
+  return resolved;
 };
 
 const optionalEnv = (name: string) =>
@@ -146,6 +152,7 @@ export default (context: ConfigContext): ExpoConfig => {
     Effect.all(
       {
         EXPO_PUBLIC_API_ORIGIN: optionalEnv("EXPO_PUBLIC_API_ORIGIN"),
+        KVITBIT_MOBILE_APP_VERSION: optionalEnv("KVITBIT_MOBILE_APP_VERSION"),
         MOBILE_UPDATES_CODE_SIGNING: optionalEnv("MOBILE_UPDATES_CODE_SIGNING"),
         MOBILE_UPDATES_CODE_SIGNING_CERTIFICATE: optionalEnv(
           "MOBILE_UPDATES_CODE_SIGNING_CERTIFICATE",

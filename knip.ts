@@ -20,6 +20,7 @@ export default {
         "scripts/check-import-cycles.mjs",
         "scripts/**/*.test.ts",
         "scripts/prepare-bun-tarball-cache.ts",
+        "scripts/release/mobile-auto-release.ts",
         "scripts/issue-pool/service.ts",
         "formal/**/*.replay.test.ts",
         "formal/**/*.replay-fixture.ts",

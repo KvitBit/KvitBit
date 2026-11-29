@@ -7,23 +7,30 @@ import type { UpdatePrompt } from "./update-prompt";
 import { useUpdatePrompt } from "./use-update-prompt";
 
 /**
- * The reload offer for a downloaded over-the-air update, floating over the
- * bottom of every screen where toasts appear, above the tab bar, without
- * blocking the screen behind it. Mount it once in the root layout.
+ * The update offer for a newer Android APK or a downloaded over-the-air update,
+ * floating over the bottom of every screen above the tab bar without blocking
+ * the screen behind it. Mount once in the root layout.
  */
 export function UpdateBanner() {
-  const { prompt, reload } = useUpdatePrompt();
-  return <UpdateBannerView prompt={prompt} onReload={reload} />;
+  const { prompt, accept, dismiss } = useUpdatePrompt();
+  return <UpdateBannerView prompt={prompt} onAccept={accept} onDismiss={dismiss} />;
 }
 
 /** The banner for `prompt`, or nothing when no update is ready. */
 export function UpdateBannerView(props: {
   readonly prompt: UpdatePrompt | undefined;
-  readonly onReload: () => void;
+  readonly onAccept: () => void;
+  readonly onDismiss: () => void;
 }) {
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
   if (props.prompt === undefined) return null;
+  const text =
+    props.prompt.kind === "native-release"
+      ? t("shell.updateNativeAvailable", { version: props.prompt.version })
+      : t("shell.updateAvailable");
+  const actionLabel =
+    props.prompt.kind === "native-release" ? t("shell.updateDownload") : t("shell.updateReload");
   return (
     <View
       className="pointer-events-box-none absolute"
@@ -35,8 +42,9 @@ export function UpdateBannerView(props: {
     >
       <Banner
         tone="info"
-        text={t("shell.updateAvailable")}
-        action={{ label: t("shell.updateReload"), onPress: props.onReload }}
+        text={text}
+        secondaryAction={{ label: t("shell.updateDismiss"), onPress: props.onDismiss }}
+        action={{ label: actionLabel, onPress: props.onAccept }}
       />
     </View>
   );

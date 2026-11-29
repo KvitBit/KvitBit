@@ -2,11 +2,12 @@
 // Expo config plugin: installs Kvitbit's Android native modules for:
 // 1. Material You (Monet) dynamic color resolution on API 31+ (reads real ARGB ints via ContextCompat.getColor)
 // 2. Android Share Sheet (ACTION_SEND / ACTION_SEND_MULTIPLE) receipt intake for image/* and application/pdf.
+// 3. Installed app version code and install-source package name for native APK update checks.
 const fs = require("node:fs");
 const path = require("node:path");
 const { withDangerousMod, withMainApplication, withMainActivity } = require("expo/config-plugins");
 
-const DYNAMIC_COLOR_MODULE_KT = `package cz.kvitbit.app
+const DYNAMIC_COLOR_MODULE_KT = `package com.kvitbit.app
 
 import android.os.Build
 import androidx.core.content.ContextCompat
@@ -51,7 +52,7 @@ class KvitbitDynamicColorModule(private val reactContext: ReactApplicationContex
 }
 `;
 
-const SHARE_INTENT_MODULE_KT = `package cz.kvitbit.app
+const SHARE_INTENT_MODULE_KT = `package com.kvitbit.app
 
 import android.content.Context
 import android.content.Intent
@@ -247,7 +248,51 @@ class KvitbitShareIntentModule(private val reactContext: ReactApplicationContext
 }
 `;
 
-const PLATFORM_PACKAGE_KT = `package cz.kvitbit.app
+const APP_INFO_MODULE_KT = `package com.kvitbit.app
+
+import android.content.pm.PackageManager
+import android.os.Build
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactContextBaseJavaModule
+
+class KvitbitAppInfoModule(private val reactContext: ReactApplicationContext) :
+  ReactContextBaseJavaModule(reactContext) {
+
+  override fun getName(): String = "KvitbitAppInfo"
+
+  override fun getConstants(): Map<String, Any?> {
+    val packageManager = reactContext.packageManager
+    val packageName = reactContext.packageName
+    val versionCode = try {
+      val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+      } else {
+        @Suppress("DEPRECATION")
+        packageManager.getPackageInfo(packageName, 0)
+      }
+      info.longVersionCode.toString()
+    } catch (_: PackageManager.NameNotFoundException) {
+      null
+    }
+    val installingPackageName = try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        packageManager.getInstallSourceInfo(packageName).installingPackageName
+      } else {
+        @Suppress("DEPRECATION")
+        packageManager.getInstallerPackageName(packageName)
+      }
+    } catch (_: PackageManager.NameNotFoundException) {
+      null
+    }
+    return mapOf(
+      "versionCode" to versionCode,
+      "installingPackageName" to installingPackageName
+    )
+  }
+}
+`;
+
+const PLATFORM_PACKAGE_KT = `package com.kvitbit.app
 
 import com.facebook.react.ReactPackage
 import com.facebook.react.bridge.NativeModule
@@ -258,7 +303,8 @@ class KvitbitPlatformPackage : ReactPackage {
   override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> =
     listOf(
       KvitbitDynamicColorModule(reactContext),
-      KvitbitShareIntentModule(reactContext)
+      KvitbitShareIntentModule(reactContext),
+      KvitbitAppInfoModule(reactContext)
     )
 
   override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
@@ -301,11 +347,12 @@ const withAndroidPlatformModules = (config) => {
     (mod) => {
       const pkgDir = path.join(
         mod.modRequest.platformProjectRoot,
-        "app/src/main/java/cz/kvitbit/app",
+        "app/src/main/java/com/kvitbit/app",
       );
       fs.mkdirSync(pkgDir, { recursive: true });
       fs.writeFileSync(path.join(pkgDir, "KvitbitDynamicColorModule.kt"), DYNAMIC_COLOR_MODULE_KT);
       fs.writeFileSync(path.join(pkgDir, "KvitbitShareIntentModule.kt"), SHARE_INTENT_MODULE_KT);
+      fs.writeFileSync(path.join(pkgDir, "KvitbitAppInfoModule.kt"), APP_INFO_MODULE_KT);
       fs.writeFileSync(path.join(pkgDir, "KvitbitPlatformPackage.kt"), PLATFORM_PACKAGE_KT);
       return mod;
     },

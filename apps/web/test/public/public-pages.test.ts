@@ -152,12 +152,20 @@ describe("Android Download page (Screen 03)", () => {
 
     const copied = Android.update(loaded.model, Android.Message.CopiedValue({ ok: true }), ctx);
     expect(copied.outMessage?._tag).toBe("Toast");
+
+    // 404 NoRelease resolves cleanly to Loaded(null) without entering Failed state
+    const empty = Android.update(first.model, Android.Message.NoRelease({ seq: 1 }), ctx);
+    expect(empty.model.release._tag).toBe("Loaded");
+    if (empty.model.release._tag !== "Loaded") throw new Error("Expected Loaded");
+    expect(empty.model.release.data).toBeNull();
   });
 
-  test("SSR renders /android with Obtainium and /app/ PWA link", async () => {
+  test("SSR renders /android with Obtainium redirect URL targeting com.kvitbit.app and /app/ PWA link", async () => {
     const { html, title } = await renderPath("/android", { locale: "en", session: anonymous });
     expect(title).toContain("Kvitbit for Android");
     expect(html).toContain("Obtainium");
+    expect(html).toContain("https://apps.obtainium.imranr.dev/redirect?r=");
+    expect(html).toContain("com.kvitbit.app");
     expect(html).toContain('href="/app/"');
   });
 });

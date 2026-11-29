@@ -83,6 +83,17 @@ that record in a verification commit after the product changes.
 
 ## Verification record
 
+At `cbaf8c4b` (rebased cleanly from `84e21674f27756eb59ec4616764de0df389cea32`
+onto `622acf93`), the `/android` release state fix and `com.kvitbit.app`
+updates passed all 113 Playwright cases across desktop and mobile Chromium
+(`auth.spec.ts`, `smoke.spec.ts`, `feedback.spec.ts`). The run used one worker
+on port 34199 with Playwright 1.65.1, Chromium 159.0.8154.6, Bun 1.4.4, and
+Node 24.18.0. The web production build passed and emitted `dist/index.html`,
+hashed assets, `dist/assets/brand`, and `dist/fonts`. The new `/android` smoke
+case verified that HTTP 404 renders the unpublished notice without the error
+alert, HTTP 200 renders release metadata and download links for
+`com.kvitbit.app`, and HTTP 503 renders the error alert with `Try again`.
+
 At `6c6f24e4e2322ebdf843345a48da139ff87757b2` (rebased from `f614d013` onto
 `8750cd8c`, keeping both new `account.test.ts` cases), the `/account/profile`
 App language dropdown change passed `bun run check:changed` (Biome format/lint,

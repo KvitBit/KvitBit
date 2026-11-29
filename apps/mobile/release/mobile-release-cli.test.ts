@@ -184,7 +184,7 @@ describe("app.config.ts", () => {
       },
     });
 
-    expect(resolved.android?.package).toBe("cz.kvitbit.app");
+    expect(resolved.android?.package).toBe("com.kvitbit.app");
     expect(resolved.android?.versionCode).toBe(1000);
     expect(resolved.updates?.url).toBe("https://preview.kvitbit.cz/api/mobile/updates/manifest");
     expect(resolved.updates?.codeSigningCertificate).toBeUndefined();

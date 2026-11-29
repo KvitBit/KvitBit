@@ -68,11 +68,14 @@ import {
   parseAssetMeta,
   parsePublication,
   parseReleaseInfo,
+  parseReleaseRuntimeMeta,
   publicationObjectKey,
   publicationPrefix,
   type ReleaseInfo,
+  type ReleaseRuntimeMeta,
   releaseInfoObjectKey,
   releasePrefix,
+  releaseRuntimeObjectKey,
   type StoredPublication,
   type StoredRollback,
   type StoredUpdate,
@@ -681,6 +684,7 @@ const cmdBuild = Effect.fn("MobileRelease.cmdBuild")(function* (argv: readonly s
     options: {
       project: { type: "string", default: resolve(import.meta.dir, "../../apps/mobile") },
       tag: { type: "string" },
+      version: { type: "string" },
       signing: { type: "string", default: "release" },
       origin: { type: "string", default: DEFAULT_ORIGIN },
       "out-dir": { type: "string" },
@@ -693,7 +697,15 @@ const cmdBuild = Effect.fn("MobileRelease.cmdBuild")(function* (argv: readonly s
     });
   }
   const projectDir = resolve(values.project);
-  const meta = yield* readAppMeta(projectDir, values.tag);
+  const appMeta = yield* readAppMeta(projectDir, values.tag);
+  const targetVersion = hasText(values.version) ? values.version : appMeta.version;
+  parseAppVersion(targetVersion);
+  const meta = {
+    ...appMeta,
+    version: targetVersion,
+    versionCode: androidVersionCode(targetVersion),
+    apkName: apkFileName(targetVersion),
+  };
   const outDir = hasText(values["out-dir"])
     ? resolve(values["out-dir"])
     : join(projectDir, "dist/release");
@@ -758,6 +770,7 @@ const cmdBuild = Effect.fn("MobileRelease.cmdBuild")(function* (argv: readonly s
   const baseBuildEnv = {
     ...Bun.env,
     EXPO_PUBLIC_API_ORIGIN: values.origin,
+    KVITBIT_MOBILE_APP_VERSION: meta.version,
     MOBILE_UPDATES_CODE_SIGNING: values.signing === "release" ? "required" : "",
     EXPO_UPDATES_WORKFLOW_OVERRIDE: "managed",
   };
@@ -854,6 +867,7 @@ const cmdPublishApk = Effect.fn("MobileRelease.cmdPublishApk")(function* (argv: 
       project: { type: "string", default: resolve(import.meta.dir, "../../apps/mobile") },
       apk: { type: "string" },
       version: { type: "string" },
+      "runtime-version": { type: "string" },
       origin: { type: "string", default: DEFAULT_ORIGIN },
       "signing-cert-sha256": { type: "string" },
       "storage-dir": { type: "string" },
@@ -927,17 +941,24 @@ const cmdPublishApk = Effect.fn("MobileRelease.cmdPublishApk")(function* (argv: 
 
   const apkKey = apkObjectKey(version);
   const infoKey = releaseInfoObjectKey(version);
+  const runtimeVersionArg = Str.trim(values["runtime-version"] ?? "");
+  const runtimeMeta: ReleaseRuntimeMeta | undefined = hasText(runtimeVersionArg)
+    ? {
+        schema: 1,
+        version,
+        versionCode,
+        runtimeVersion: assertRuntimeVersion(runtimeVersionArg),
+      }
+    : undefined;
+  const runtimeKey = runtimeMeta === undefined ? undefined : releaseRuntimeObjectKey(version);
 
   if (dryRun) {
-    writeStdout(
-      prettyJson({
-        dryRun: true,
-        command: "publish-apk",
-        target,
-        objects: [apkKey, infoKey],
-        releaseInfo,
-      }),
-    );
+    const objects = runtimeKey === undefined ? [apkKey, infoKey] : [apkKey, infoKey, runtimeKey];
+    const plan =
+      runtimeMeta === undefined
+        ? { dryRun: true, command: "publish-apk", target, objects, releaseInfo }
+        : { dryRun: true, command: "publish-apk", target, objects, releaseInfo, runtimeMeta };
+    writeStdout(prettyJson(plan));
     return;
   }
 
@@ -986,15 +1007,39 @@ const cmdPublishApk = Effect.fn("MobileRelease.cmdPublishApk")(function* (argv: 
     publishedReleaseInfo = existing;
   }
 
-  writeStdout(
-    prettyJson({
-      command: "publish-apk",
+  if (runtimeMeta !== undefined && runtimeKey !== undefined) {
+    const runtimeOutcome = yield* writeCreateOnly(
       target,
-      apkKey,
-      infoKey,
-      releaseInfo: publishedReleaseInfo,
-    }),
-  );
+      runtimeKey,
+      new TextEncoder().encode(`${prettyJson(runtimeMeta)}\n`),
+      {
+        contentType: "application/json; charset=utf-8",
+        allowExisting: true,
+      },
+    );
+    if (runtimeOutcome === "exists") {
+      const existingBytes = yield* readStorageObject(target, runtimeKey);
+      const existingRuntime = parseReleaseRuntimeMeta(new TextDecoder().decode(existingBytes));
+      if (existingRuntime.runtimeVersion !== runtimeMeta.runtimeVersion) {
+        return yield* ReleaseError.make({
+          message: `Object ${runtimeKey} already exists with different runtimeVersion (${existingRuntime.runtimeVersion} vs ${runtimeMeta.runtimeVersion}).`,
+        });
+      }
+    }
+  }
+
+  const summary =
+    runtimeKey === undefined
+      ? { command: "publish-apk", target, apkKey, infoKey, releaseInfo: publishedReleaseInfo }
+      : {
+          command: "publish-apk",
+          target,
+          apkKey,
+          infoKey,
+          runtimeKey,
+          releaseInfo: publishedReleaseInfo,
+        };
+  writeStdout(prettyJson(summary));
 });
 
 const hasRuntimeVersion = Schema.is(Schema.Struct({ runtimeVersion: Schema.NonEmptyString }));

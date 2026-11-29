@@ -3,8 +3,9 @@ import type { AppStateStatus } from "react-native";
 import {
   type AppStateSource,
   isUpdateCheckDue,
-  otaUpdatesApply,
+  planUpdateCheck,
   scheduleUpdateChecks,
+  type UpdateCheckPlan,
   updateCheckIntervalMs,
 } from "./update-check";
 
@@ -22,16 +23,54 @@ describe("update timing", () => {
   });
 });
 
-describe("otaUpdatesApply", () => {
-  test("applies on native release builds with expo-updates enabled", () => {
-    expect(otaUpdatesApply({ platform: "android", updatesEnabled: true, dev: false })).toBe(true);
-    expect(otaUpdatesApply({ platform: "ios", updatesEnabled: true, dev: false })).toBe(true);
+describe("planUpdateCheck", () => {
+  test("enables OTA and native APK checks on direct Android release builds", () => {
+    expect(
+      planUpdateCheck({
+        platform: "android",
+        otaUpdatesEnabled: true,
+        dev: false,
+        installingPackageName: null,
+      }),
+    ).toEqual({ otaUpdate: true, nativeRelease: true });
   });
 
-  test("never applies on web, in dev or with expo-updates disabled", () => {
-    expect(otaUpdatesApply({ platform: "web", updatesEnabled: true, dev: false })).toBe(false);
-    expect(otaUpdatesApply({ platform: "android", updatesEnabled: true, dev: true })).toBe(false);
-    expect(otaUpdatesApply({ platform: "android", updatesEnabled: false, dev: false })).toBe(false);
+  test("skips native APK prompt when Obtainium or a store installed the app", () => {
+    expect(
+      planUpdateCheck({
+        platform: "android",
+        otaUpdatesEnabled: true,
+        dev: false,
+        installingPackageName: "dev.imranr.obtainium",
+      }),
+    ).toEqual({ otaUpdate: true, nativeRelease: false });
+  });
+
+  test("disables native APK checks on iOS and disables all checks on web or dev", () => {
+    expect(
+      planUpdateCheck({
+        platform: "ios",
+        otaUpdatesEnabled: true,
+        dev: false,
+        installingPackageName: null,
+      }),
+    ).toEqual({ otaUpdate: true, nativeRelease: false });
+    expect(
+      planUpdateCheck({
+        platform: "web",
+        otaUpdatesEnabled: true,
+        dev: false,
+        installingPackageName: null,
+      }),
+    ).toEqual({ otaUpdate: false, nativeRelease: false });
+    expect(
+      planUpdateCheck({
+        platform: "android",
+        otaUpdatesEnabled: true,
+        dev: true,
+        installingPackageName: null,
+      }),
+    ).toEqual({ otaUpdate: false, nativeRelease: false });
   });
 });
 
@@ -52,54 +91,57 @@ const fakeAppState = () => {
   };
 };
 
-const schedule = () => {
+const schedule = (plan: UpdateCheckPlan = { otaUpdate: true, nativeRelease: true }) => {
   const source = fakeAppState();
   const clock = { now: 0 };
-  let checks = 0;
+  const calls: UpdateCheckPlan[] = [];
   const stop = scheduleUpdateChecks({
+    plan,
     appState: source.appState,
     now: () => clock.now,
-    check: () => {
-      checks += 1;
+    check: (checks) => {
+      calls.push(checks);
     },
   });
-  return { ...source, clock, checks: () => checks, stop };
+  return { ...source, clock, calls, stop };
 };
 
 describe("scheduleUpdateChecks", () => {
-  test("checks on launch", () => {
-    expect(schedule().checks()).toBe(1);
+  test("checks only for a newer native APK on boot (expo-updates already checked OTA ON_LOAD)", () => {
+    expect(schedule({ otaUpdate: true, nativeRelease: true }).calls).toEqual([
+      { otaUpdate: false, nativeRelease: true },
+    ]);
+    expect(schedule({ otaUpdate: true, nativeRelease: false }).calls).toEqual([]);
   });
 
-  test("waits fifteen minutes after launch before checking on a return", () => {
+  test("waits fifteen minutes after launch before running full checks on foreground return", () => {
     const s = schedule();
     s.clock.now = minutes(14);
     s.emit("active");
-    expect(s.checks()).toBe(1);
+    expect(s.calls).toHaveLength(1);
     s.clock.now = minutes(15);
     s.emit("active");
-    expect(s.checks()).toBe(2);
+    expect(s.calls).toEqual([
+      { otaUpdate: false, nativeRelease: true },
+      { otaUpdate: true, nativeRelease: true },
+    ]);
     s.clock.now = minutes(20);
     s.emit("active");
-    expect(s.checks()).toBe(2);
+    expect(s.calls).toHaveLength(2);
   });
 
-  test("checks only when the app becomes active", () => {
+  test("checks only when the app becomes active and stops cleanly", () => {
     const s = schedule();
     s.clock.now = minutes(60);
     s.emit("background");
     s.emit("inactive");
-    expect(s.checks()).toBe(1);
+    expect(s.calls).toHaveLength(1);
     s.emit("active");
-    expect(s.checks()).toBe(2);
-  });
-
-  test("checks nothing once stopped", () => {
-    const s = schedule();
+    expect(s.calls).toHaveLength(2);
     s.stop();
     expect(s.listening()).toBe(0);
-    s.clock.now = minutes(60);
+    s.clock.now = minutes(120);
     s.emit("active");
-    expect(s.checks()).toBe(1);
+    expect(s.calls).toHaveLength(2);
   });
 });
