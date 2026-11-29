@@ -33,6 +33,7 @@ describe("Fake company registry", () => {
     expect(sro?.registerEntry).toBe("C 123456/MSPH");
     expect(trader?.dic).toBeNull();
     expect(trader?.registerEntry).toBeNull();
+    expect(trader?.tradeRegister).toBe(true);
     expect<unknown>(dissolved?.terminatedOn).toBe("2024-06-30");
     expect(FakeCompanyRegistry.defaultFakeRecords["10047514"]).toEqual(sro ?? record);
   });

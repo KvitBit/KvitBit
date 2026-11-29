@@ -237,6 +237,22 @@ function Loading(props: { readonly label?: string }) {
   return <div>{props.label ?? "Loading"}</div>;
 }
 
+function Skeleton() {
+  return <div aria-hidden="true" />;
+}
+
+function ListSkeleton(props: { readonly label?: string }) {
+  return <div role="progressbar" aria-label={props.label} />;
+}
+
+function DashboardOverviewSkeleton(props: { readonly label?: string }) {
+  return <div role="progressbar" aria-label={props.label} />;
+}
+
+function ScreenSkeleton(props: { readonly label?: string }) {
+  return <div role="progressbar" aria-label={props.label} />;
+}
+
 function Section(props: {
   readonly title?: string;
   readonly children: ReactNode;
@@ -272,7 +288,11 @@ export const uiShim = {
   Card,
   EmptyState,
   ListRow,
+  ListSkeleton,
   Loading,
+  DashboardOverviewSkeleton,
+  ScreenSkeleton,
+  Skeleton,
   Section,
   Text,
   textStyle: () => ({}),

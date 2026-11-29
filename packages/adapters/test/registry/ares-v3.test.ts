@@ -90,11 +90,12 @@ describe("AresV3 lookup", () => {
       dic: "CZ10047514",
       legalForm: "112",
       registerEntry: "C 123456/MSPH",
+      tradeRegister: false,
       terminatedOn: null,
     });
   });
 
-  test("maps a sole trader without DIČ or register entry", async () => {
+  test("maps a sole trader without DIČ or commercial register entry as trade-register", async () => {
     const record = await expectRecord(lookup("10079190", () => json(soleTrader)));
     expect(record).toEqual({
       name: "Jana Ukázková",
@@ -102,8 +103,117 @@ describe("AresV3 lookup", () => {
       dic: null,
       legalForm: "101",
       registerEntry: null,
+      tradeRegister: true,
       terminatedOn: null,
     });
+  });
+
+  test("classifies trade-register natural persons without misclassifying companies or special-law freelancers", async () => {
+    const base = { ico: "10079190", obchodniJmeno: "Jana Ukázková" };
+
+    // Natural person with ROS code 100 and active RŽP registration.
+    const rosTrader = await expectRecord(
+      lookup("10079190", () =>
+        json({
+          ...base,
+          pravniForma: "100",
+          seznamRegistraci: { stavZdrojeVr: "NEEXISTUJICI", stavZdrojeRzp: "AKTIVNI" },
+        }),
+      ),
+    );
+    expect(rosTrader?.tradeRegister).toBe(true);
+
+    // Missing pravniForma, falling back to pravniFormaRos "100" + active RŽP.
+    const rosOnly = await expectRecord(
+      lookup("10079190", () =>
+        json({
+          ...base,
+          pravniFormaRos: "100",
+          seznamRegistraci: { stavZdrojeRzp: "AKTIVNI" },
+        }),
+      ),
+    );
+    expect(rosOnly?.tradeRegister).toBe(true);
+
+    // Minimal 101 record without seznamRegistraci still counts as trade-register.
+    const minimal101 = await expectRecord(
+      lookup("10079190", () => json({ ...base, pravniForma: "101" })),
+    );
+    expect(minimal101?.tradeRegister).toBe(true);
+
+    // Explicit stavZdrojeRzp: NEEXISTUJICI overrides pravniForma 101.
+    const notInRzp = await expectRecord(
+      lookup("10079190", () =>
+        json({
+          ...base,
+          pravniForma: "101",
+          seznamRegistraci: { stavZdrojeRzp: "NEEXISTUJICI" },
+        }),
+      ),
+    );
+    expect(notInRzp?.tradeRegister).toBe(false);
+
+    // Special-law freelancer (105): false without RŽP, true when also active in RŽP.
+    const lawyerOnly = await expectRecord(
+      lookup("10079190", () =>
+        json({
+          ...base,
+          pravniForma: "105",
+          seznamRegistraci: { stavZdrojeRzp: "NEEXISTUJICI" },
+        }),
+      ),
+    );
+    expect(lawyerOnly?.tradeRegister).toBe(false);
+
+    const lawyerWithTrade = await expectRecord(
+      lookup("10079190", () =>
+        json({
+          ...base,
+          pravniForma: "105",
+          seznamRegistraci: { stavZdrojeRzp: "AKTIVNI" },
+        }),
+      ),
+    );
+    expect(lawyerWithTrade?.tradeRegister).toBe(true);
+
+    // Sole trader registered in the Commercial Register (102) keeps spisovaZnacka.
+    const registeredTrader = await expectRecord(
+      lookup("10079190", () =>
+        json({
+          ...base,
+          pravniForma: "102",
+          seznamRegistraci: { stavZdrojeVr: "AKTIVNI", stavZdrojeRzp: "AKTIVNI" },
+          dalsiUdaje: [{ datovyZdroj: "vr", spisovaZnacka: "A 1234/MSPH" }],
+        }),
+      ),
+    );
+    expect(registeredTrader?.registerEntry).toBe("A 1234/MSPH");
+    expect(registeredTrader?.tradeRegister).toBe(false);
+
+    // Active VR without spisovaZnacka is not treated as an unregistered contractor.
+    const vrWithoutMark = await expectRecord(
+      lookup("10079190", () =>
+        json({
+          ...base,
+          pravniForma: "102",
+          seznamRegistraci: { stavZdrojeVr: "AKTIVNI", stavZdrojeRzp: "AKTIVNI" },
+        }),
+      ),
+    );
+    expect(vrWithoutMark?.tradeRegister).toBe(false);
+
+    // Legal entity (112) without spisovaZnacka is never classified as a natural person.
+    const sroWithoutMark = await expectRecord(
+      lookup("10047514", () =>
+        json({
+          ico: "10047514",
+          obchodniJmeno: "Firma s.r.o.",
+          pravniForma: "112",
+          seznamRegistraci: { stavZdrojeRzp: "AKTIVNI" },
+        }),
+      ),
+    );
+    expect(sroWithoutMark?.tradeRegister).toBe(false);
   });
 
   test("maps datumZaniku to terminatedOn", async () => {
@@ -384,6 +494,7 @@ describe("AresV3 address mapping", () => {
       dic: null,
       legalForm: "",
       registerEntry: null,
+      tradeRegister: false,
       terminatedOn: null,
     });
   });

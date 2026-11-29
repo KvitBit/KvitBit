@@ -163,6 +163,36 @@ describe("statutory text per Tax Regime", () => {
       expect(html).toContain('data-note="register_entry"');
     }
   });
+
+  test("trade-register entry follows the invoice render language and is not duplicated from core notes", () => {
+    const base = czkModel();
+    const traderModel = {
+      ...base,
+      issuer: {
+        ...base.issuer,
+        registerEntry: "Fyzická osoba zapsaná v živnostenském rejstříku.",
+      },
+      statutoryNotes: [
+        {
+          code: "commercial_register",
+          text: "Fyzická osoba zapsaná v živnostenském rejstříku.",
+        },
+      ],
+    };
+    for (const [, html] of both(traderModel, "en")) {
+      expect(html).toContain(
+        'data-note="register_entry">Natural person registered in the Trade Register.<',
+      );
+      expect(html).not.toContain("Fyzická osoba zapsaná v živnostenském rejstříku.");
+      expect(html).not.toContain('data-note="commercial_register"');
+    }
+    for (const [, html] of both(traderModel, "cs")) {
+      expect(html).toContain(
+        'data-note="register_entry">Fyzická osoba zapsaná v živnostenském rejstříku.<',
+      );
+      expect(html).not.toContain('data-note="commercial_register"');
+    }
+  });
 });
 
 describe("Draft watermark", () => {

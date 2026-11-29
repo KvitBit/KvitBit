@@ -18,6 +18,7 @@ import { useTheme } from "../../../src/theme/theme-provider";
 import type { IconComponent } from "../../../src/ui/icon";
 import { RemoteView } from "../../../src/ui/remote-view";
 import { Screen } from "../../../src/ui/screen";
+import { ScreenSkeleton } from "../../../src/ui/skeleton";
 import { EmptyState } from "../../../src/ui/surface";
 import { lastWorkspace } from "../../../src/workspace/last-workspace";
 import { WorkspaceProvider } from "../../../src/workspace/workspace-provider";
@@ -49,6 +50,7 @@ function WorkspaceTabs() {
       <Tabs
         screenOptions={{
           headerShown: false,
+          sceneStyle: { backgroundColor: theme.colors.surface },
           tabBarActiveTintColor: theme.colors.onSecondaryContainer,
           tabBarInactiveTintColor: theme.colors.onSurfaceVariant,
           tabBarStyle: {
@@ -122,7 +124,11 @@ export default function WorkspaceLayout() {
     return <Redirect href={signInHref} />;
   }
   return (
-    <RemoteView state={workspaces.state} onRetry={workspaces.reload}>
+    <RemoteView
+      state={workspaces.state}
+      onRetry={workspaces.reload}
+      loading={<ScreenSkeleton label={t("common.state.loading")} />}
+    >
       {(all) => {
         const workspace = Option.getOrUndefined(Arr.findFirst(all, (w) => w.slug === slug));
         if (workspace === undefined)

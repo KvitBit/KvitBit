@@ -317,4 +317,50 @@ describe("Workspaces.lookupCompany", () => {
         expect(failureResult3).toEqual(Unavailable.make({ dependency: "company_registry" }));
       }),
     ));
+
+  test("fills the §435 trade-register line in caller or workspace language for unregistered sole traders", () =>
+    scenario(
+      Effect.gen(function* () {
+        const ws = yield* W;
+        const registry = yield* FakeCompanyRegistry;
+        const traderIco = "10079190";
+        yield* Ref.update(registry.records, (all) =>
+          new Map(all).set(traderIco, {
+            name: "Jana Ukázková",
+            address: { street: "Masarykova 12", city: "Brno", postalCode: "60200", country: "CZ" },
+            dic: null,
+            legalForm: "101",
+            registerEntry: null,
+            tradeRegister: true,
+            terminatedOn: null,
+          }),
+        );
+
+        const csCaller = { ...accountOf(OWNER), locale: "cs" as const };
+        const enCaller = { ...accountOf(OUTSIDER), locale: "en" as const };
+
+        const csLookup = yield* as(csCaller)(ws.lookupCompany(csCaller, traderIco));
+        const enLookup = yield* as(enCaller)(ws.lookupCompany(enCaller, traderIco));
+        expect(csLookup.registerEntry).toBe("Fyzická osoba zapsaná v živnostenském rejstříku.");
+        expect(enLookup.registerEntry).toBe("Natural person registered in the Trade Register.");
+
+        const csMember = yield* as(csCaller)(ws.create(csCaller, { ico: traderIco }));
+        const csView = yield* as(csMember)(ws.current(csMember)).pipe(
+          Effect.flatMap(workspaceView),
+        );
+        expect(csView.issuingEntity.registerEntry).toBe(
+          "Fyzická osoba zapsaná v živnostenském rejstříku.",
+        );
+
+        const enMember = yield* as(csCaller)(
+          ws.create(csCaller, { ico: traderIco, defaults: { language: "en" } }),
+        );
+        const enView = yield* as(enMember)(ws.current(enMember)).pipe(
+          Effect.flatMap(workspaceView),
+        );
+        expect(enView.issuingEntity.registerEntry).toBe(
+          "Natural person registered in the Trade Register.",
+        );
+      }),
+    ));
 });

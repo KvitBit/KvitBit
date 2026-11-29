@@ -13,6 +13,7 @@ import {
   Card,
   EmptyState,
   ListRow,
+  ListSkeleton,
   RemoteView,
   Section,
 } from "../../ui";
@@ -53,7 +54,11 @@ export function OverdueDocuments({
       title={t("dashboard.overdue.title")}
       action={<Button kind="text" label={t("common.action.view")} onPress={openReceivables} />}
     >
-      <RemoteView state={state} onRetry={onRetry}>
+      <RemoteView
+        state={state}
+        onRetry={onRetry}
+        loading={<ListSkeleton rows={3} label={t("common.state.loading")} />}
+      >
         {(docs) =>
           docs.length === 0 ? (
             <Card>
@@ -94,7 +99,11 @@ export function RecentActivity({
   const { t, locale, local } = useI18n();
   return (
     <Section title={t("dashboard.recent.title")}>
-      <RemoteView state={state} onRetry={onRetry}>
+      <RemoteView
+        state={state}
+        onRetry={onRetry}
+        loading={<ListSkeleton rows={3} label={t("common.state.loading")} />}
+      >
         {(events) =>
           events.length === 0 ? (
             <Card>
@@ -156,7 +165,11 @@ export function RecentDocuments({
         />
       }
     >
-      <RemoteView state={state} onRetry={onRetry}>
+      <RemoteView
+        state={state}
+        onRetry={onRetry}
+        loading={<ListSkeleton rows={3} label={t("common.state.loading")} />}
+      >
         {({ items: docs }) =>
           docs.length === 0 ? (
             <Card>

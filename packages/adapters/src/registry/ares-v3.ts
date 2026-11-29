@@ -32,6 +32,7 @@ export interface AresV3Config {
 const defaultTimeout: Duration.Input = "5 seconds";
 
 const OptionalString = Schema.optionalKey(Schema.String);
+const OptionalNullableString = Schema.String.pipe(Schema.NullOr, Schema.optionalKey);
 const OptionalInt = Schema.optionalKey(Schema.Number.check(Schema.isInt()));
 
 /** Subset of ARES `Adresa`. */
@@ -57,6 +58,12 @@ const AresExtra = Schema.Struct({
   datovyZdroj: OptionalString,
 });
 
+/** Subset of ARES `SeznamRegistraci`. */
+const AresRegistrations = Schema.Struct({
+  stavZdrojeVr: OptionalNullableString,
+  stavZdrojeRzp: OptionalNullableString,
+});
+
 /** Subset of ARES `EkonomickySubjekt`. */
 export const AresSubject = Schema.Struct({
   ico: Schema.String,
@@ -67,13 +74,16 @@ export const AresSubject = Schema.Struct({
   ),
   sidlo: Schema.optionalKey(AresAddress),
   pravniForma: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^\d{3}$/u))),
+  pravniFormaRos: OptionalNullableString,
   dic: OptionalString,
   datumZaniku: Schema.optionalKey(IsoDate),
+  primarniZdroj: OptionalNullableString,
+  seznamRegistraci: AresRegistrations.pipe(Schema.NullOr, Schema.optionalKey),
   dalsiUdaje: AresExtra.pipe(Schema.Array, Schema.optionalKey),
 });
 export type AresSubject = typeof AresSubject.Type;
 
-const nonBlank = (value: string | undefined): string | undefined => {
+const nonBlank = (value: string | null | undefined): string | undefined => {
   const trimmed = Str.trim(value ?? "");
   return trimmed.length === 0 ? undefined : trimmed;
 };
@@ -157,15 +167,57 @@ const registerEntry = (subject: AresSubject): string | null => {
   return nonBlank(Option.getOrUndefined(entry)?.spisovaZnacka) ?? null;
 };
 
+// ČSÚ legal-form codes for natural-person entrepreneurs (100–108 domestic, 424 foreign).
+const NATURAL_PERSON_LEGAL_FORMS: ReadonlySet<string> = new Set([
+  "100",
+  "101",
+  "102",
+  "103",
+  "104",
+  "105",
+  "106",
+  "107",
+  "108",
+  "424",
+]);
+
+const isNaturalPerson = (subject: AresSubject): boolean => {
+  const legalForm = nonBlank(subject.pravniForma);
+  return legalForm !== undefined
+    ? NATURAL_PERSON_LEGAL_FORMS.has(legalForm)
+    : nonBlank(subject.pravniFormaRos) === "100";
+};
+
+/**
+ * True when ARES describes a natural person registered in the Trade Register (RŽP) without a
+ * Commercial Register (VR) entry, so core can prefill the localized §435 statement.
+ */
+const isTradeRegisterNaturalPerson = (
+  subject: AresSubject,
+  commercialEntry: string | null,
+): boolean => {
+  if (commercialEntry !== null) return false;
+  const regs = subject.seznamRegistraci ?? undefined;
+  if (nonBlank(regs?.stavZdrojeVr) === "AKTIVNI" || !isNaturalPerson(subject)) return false;
+  const rzpState = nonBlank(regs?.stavZdrojeRzp);
+  if (rzpState === "AKTIVNI") return true;
+  if (rzpState === "NEEXISTUJICI") return false;
+  return nonBlank(subject.primarniZdroj) === "rzp" || nonBlank(subject.pravniForma) === "101";
+};
+
 /** Maps a decoded ARES subject to the port record. Pure; exported for tests. */
-export const toRegistryRecord = (subject: AresSubject): RegistryRecord => ({
-  name: Str.trim(subject.obchodniJmeno),
-  address: toAddress(subject.sidlo),
-  dic: nonBlank(subject.dic) ?? null,
-  legalForm: nonBlank(subject.pravniForma) ?? "",
-  registerEntry: registerEntry(subject),
-  terminatedOn: subject.datumZaniku ?? null,
-});
+export const toRegistryRecord = (subject: AresSubject): RegistryRecord => {
+  const entry = registerEntry(subject);
+  return {
+    name: Str.trim(subject.obchodniJmeno),
+    address: toAddress(subject.sidlo),
+    dic: nonBlank(subject.dic) ?? null,
+    legalForm: nonBlank(subject.pravniForma) ?? "",
+    registerEntry: entry,
+    tradeRegister: isTradeRegisterNaturalPerson(subject, entry),
+    terminatedOn: subject.datumZaniku ?? null,
+  };
+};
 
 const decodeSubject = HttpClientResponse.schemaBodyJson(AresSubject);
 

@@ -28,6 +28,7 @@ import {
   IssuerSnapshot,
   LineView as Line,
   LineId,
+  localizeRegisterEntry,
   Money,
   PriceListItemId,
   DocumentSummary as Summary,
@@ -129,9 +130,10 @@ export const toLineView = (line: DocumentRecord["lines"][number]): LineView =>
 export const toView: {
   (ctx: ViewContext): (row: DocumentRecord) => DocumentView;
   (row: DocumentRecord, ctx: ViewContext): DocumentView;
-} = Fn.dual(
-  2,
-  (row: DocumentRecord, ctx: ViewContext): DocumentView => ({
+} = Fn.dual(2, (row: DocumentRecord, ctx: ViewContext): DocumentView => {
+  const language = ctx.language ?? row.language;
+  const registerEntry = localizeRegisterEntry(row.issuer.registerEntry, language);
+  return {
     id: row.id,
     kind: row.kind,
     number: row.number,
@@ -142,7 +144,7 @@ export const toView: {
     revision: row.revision,
     taxDocument: row.taxDocument,
     contact: ContactSnapshot.make(row.contact),
-    issuer: IssuerSnapshot.make(row.issuer),
+    issuer: IssuerSnapshot.make({ ...row.issuer, registerEntry }),
     dates: { issuedOn: row.issuedOn, taxableSupplyOn: row.taxableSupplyOn, dueOn: row.dueOn },
     paymentMethod: row.paymentMethod,
     lines: EffectArray.map(row.lines, toLineView),
@@ -158,16 +160,16 @@ export const toView: {
           (l) => l.treatment,
         ),
       ),
-      issuerRegisterEntry: row.issuer.registerEntry,
-      language: ctx.language ?? row.language,
+      issuerRegisterEntry: registerEntry,
+      language,
     }),
     // Rule D12 waits on the PaymentQr engine (core-ports 5.3, src/engines): null until it lands.
     paymentQr: null,
     related: ctx.related ?? [],
     share: ctx.share ?? null,
     deliveries: ctx.deliveries ?? [],
-  }),
-);
+  };
+});
 
 export const toSummary: {
   (today: IsoDate): (row: DocumentRecord) => DocumentSummary;

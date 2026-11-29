@@ -1,5 +1,5 @@
 import * as Effect from "effect/Effect";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { AccessibilityInfo, AppState, useColorScheme } from "react-native";
 import { forkMobileEffect, fromMobilePromise } from "../runtime/request-intent";
 import { readDynamicColor } from "./dynamic-color";
@@ -79,7 +79,7 @@ export function ThemeProvider(props: {
       },
     };
   }, [scheme, highContrast, dynamic, preference, onPreferenceChange]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     syncUniwindTheme(value);
   }, [value]);
   return <ThemeContext.Provider value={value}>{props.children}</ThemeContext.Provider>;

@@ -19,6 +19,7 @@ import {
   EmptyState,
   IconButton,
   ListRow,
+  ListSkeleton,
   RemoteView,
   Screen,
   SegmentedChoice,
@@ -316,7 +317,11 @@ export function PriceListContent(props: PriceListContentProps) {
         onChange={props.onChangeIncludeArchived}
       />
 
-      <RemoteView state={props.itemsRemote} onRetry={props.onRetry}>
+      <RemoteView
+        state={props.itemsRemote}
+        onRetry={props.onRetry}
+        loading={<ListSkeleton rows={5} label={t("common.state.loading")} />}
+      >
         {() =>
           props.visibleItems.length === 0 ? (
             <Card>

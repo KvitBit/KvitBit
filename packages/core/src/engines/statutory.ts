@@ -12,8 +12,7 @@ import type {
   TaxRegime,
   VatTreatment,
 } from "@kvitbit/domain/contract";
-import { StatutoryCode } from "@kvitbit/domain/contract";
-import * as EffectString from "effect/String";
+import { localizeRegisterEntry, StatutoryCode } from "@kvitbit/domain/contract";
 
 export type { StatutoryNote } from "@kvitbit/domain/contract";
 
@@ -106,8 +105,8 @@ const notes = (input: {
   }
   if (input.treatments.has("reverse_charge")) add("reverse_charge");
   if (input.treatments.has("exempt_intra_eu_goods")) add("exempt_intra_eu_goods");
-  const register = EffectString.trim(input.issuerRegisterEntry ?? "");
-  if (register !== "") out.push(note("commercial_register", register));
+  const register = localizeRegisterEntry(input.issuerRegisterEntry, input.language);
+  if (register !== null) out.push(note("commercial_register", register));
   return out;
 };
 

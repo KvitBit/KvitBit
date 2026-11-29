@@ -30,7 +30,11 @@ interface TabBadgeOptions {
   readonly tabBarBadge?: number | string;
   readonly tabBarBadgeStyle?: { readonly backgroundColor?: string };
 }
+interface TabsScreenOptions {
+  readonly sceneStyle?: { readonly backgroundColor?: string };
+}
 const capturedTabOptions = new Map<string, TabBadgeOptions>();
+let capturedTabsScreenOptions: TabsScreenOptions | undefined;
 let layoutWsSlug = "acme";
 let activeUserId = "user-shell-1";
 
@@ -39,11 +43,19 @@ const recordTabOptions = (props: { readonly name: string; readonly options?: Tab
   return null;
 };
 
+const recordTabs = (props: {
+  readonly children?: ReactElement;
+  readonly screenOptions?: TabsScreenOptions;
+}) => {
+  capturedTabsScreenOptions = props.screenOptions;
+  return TabsMock({ children: props.children });
+};
+
 mock.module("expo-router", () => ({
   ...expoRouterStandIn({
     useLocalSearchParams: () => ({ ws: layoutWsSlug }),
   }),
-  Tabs: Object.assign(TabsMock, { Screen: recordTabOptions }),
+  Tabs: Object.assign(recordTabs, { Screen: recordTabOptions }),
   Redirect: RedirectMock,
   router: {
     back: () => undefined,
@@ -171,6 +183,7 @@ beforeAll(() => {
 
 afterEach(async () => {
   capturedTabOptions.clear();
+  capturedTabsScreenOptions = undefined;
   await tokenStore.clear();
 });
 
@@ -253,6 +266,7 @@ describe("receipt capture shell badge and rejected receipts UI", () => {
       await Effect.runPromise(
         eventually(() => capturedTabOptions.get("expenses")?.tabBarBadge === 2),
       );
+      expect(capturedTabsScreenOptions?.sceneStyle?.backgroundColor).toBeDefined();
       const nonBlockedStyle = capturedTabOptions.get("expenses")?.tabBarBadgeStyle;
       expect(nonBlockedStyle?.backgroundColor).toBeDefined();
 

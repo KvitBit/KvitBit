@@ -27,6 +27,11 @@ export interface RegistryRecord {
   readonly dic: string | null;
   readonly legalForm: string;
   readonly registerEntry: string | null;
+  /**
+   * True when the registry confirms a natural person in the Trade Register (RŽP) without a
+   * commercial-register file mark; core uses this to prefill the localized §435 line.
+   */
+  readonly tradeRegister?: boolean;
   /** Dissolution date; feeds RegistryResult.terminatedOn (core-ports 4.1). */
   readonly terminatedOn: IsoDate | null;
 }
