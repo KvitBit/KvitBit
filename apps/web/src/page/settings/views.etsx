@@ -1,15 +1,10 @@
-import type { Html } from "@effect/ui/html";
 /**
  * View renderers for Workspace Settings (Screens 18–21) and Mobile More hub.
- * Split from settings.ts for readability; pure Effect UI HtmlBuilder views only.
+ * Split from settings.ts for readability; pure Effect UI views only.
  */
 import type { ApiKeyView, BrandingView, ConnectedAppView } from "@kvitbit/api-contract";
-import {
-  CurrencyCode,
-  type InvitationView,
-  type MemberView,
-  type NumberingSeriesView,
-} from "@kvitbit/domain";
+import type { InvitationView, MemberView, NumberingSeriesView } from "@kvitbit/domain";
+import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format, I18n, Theme, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
@@ -67,7 +62,7 @@ const sectionLabel = (t: I18n.Translator, s: SettingsSection): string => t.t(`se
 
 // --- Mobile More Hub ----------------------------------------------------------------------------
 
-const viewMoreHub = (ctx: PageContext, _h: Html.H<Message>): Markup<Message> => {
+const viewMoreHub = (ctx: PageContext): Markup => {
   const t = translator(ctx.locale);
   const ws = ctx.workspace?.slug;
   if (ws === undefined)
@@ -137,11 +132,7 @@ const viewMoreHub = (ctx: PageContext, _h: Html.H<Message>): Markup<Message> => 
 
 // --- Section 1: Issuing Entity ------------------------------------------------------------------
 
-const viewIssuingEntity = (
-  model: Model,
-  ctx: PageContext,
-  _h: Html.H<Message>,
-): Markup<Message> => {
+const viewIssuingEntity = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const editable = canEditSettings(ctx);
   const f = model.entityForm;
@@ -165,7 +156,7 @@ const viewIssuingEntity = (
       text,
       { defaultCountry: "CZ" },
     );
-    return next === undefined ? undefined : Message.PastedEntityAddress(next);
+    return next === undefined ? undefined : send(Message.PastedEntityAddress(next));
   };
 
   return (
@@ -179,7 +170,7 @@ const viewIssuingEntity = (
                   label={t.t("common.action.saveChanges")}
                   variant="primary"
                   busy={f.saving}
-                  onClick={Message.ClickedSaveEntity()}
+                  onClick={send(Message.ClickedSaveEntity())}
                 />,
               ]
             : []),
@@ -194,13 +185,13 @@ const viewIssuingEntity = (
           value={f.ico}
           mono={true}
           disabled={!editable}
-          onInput={(value) => Message.ChangedEntityField({ field: "ico", value })}
+          onInput={(value) => send(Message.ChangedEntityField({ field: "ico", value }))}
         />
         <Button
           label={t.t("settings.issuingEntity.refreshAres")}
           disabled={!editable || Str.trim(f.ico) === ""}
           busy={f.lookingUpAres}
-          onClick={Message.ClickedAresLookup()}
+          onClick={send(Message.ClickedAresLookup())}
         />
       </div>
       <div data-slot="form-grid" class={ui.formGridAuto}>
@@ -210,7 +201,7 @@ const viewIssuingEntity = (
           value={f.name}
           required={true}
           disabled={!editable}
-          onInput={(value) => Message.ChangedEntityField({ field: "name", value })}
+          onInput={(value) => send(Message.ChangedEntityField({ field: "name", value }))}
         />
         <TextField
           id="kb-entity-dic"
@@ -218,14 +209,14 @@ const viewIssuingEntity = (
           value={f.dic}
           mono={true}
           disabled={!editable}
-          onInput={(value) => Message.ChangedEntityField({ field: "dic", value })}
+          onInput={(value) => send(Message.ChangedEntityField({ field: "dic", value }))}
         />
         <TextField
           id="kb-entity-legal-form"
           label={sCopy(ctx.locale, "entity.legalForm")}
           value={f.legalForm}
           disabled={!editable}
-          onInput={(value) => Message.ChangedEntityField({ field: "legalForm", value })}
+          onInput={(value) => send(Message.ChangedEntityField({ field: "legalForm", value }))}
         />
         <TextField
           id="kb-entity-slug"
@@ -233,7 +224,7 @@ const viewIssuingEntity = (
           value={f.slug}
           mono={true}
           disabled={true}
-          onInput={(value) => Message.ChangedEntityField({ field: "slug", value })}
+          onInput={(value) => send(Message.ChangedEntityField({ field: "slug", value }))}
         />
       </div>
       <TextField
@@ -242,7 +233,7 @@ const viewIssuingEntity = (
         hint={t.t("settings.issuingEntity.registerEntryHint")}
         value={f.registerEntry}
         disabled={!editable}
-        onInput={(value) => Message.ChangedEntityField({ field: "registerEntry", value })}
+        onInput={(value) => send(Message.ChangedEntityField({ field: "registerEntry", value }))}
       />
       <div data-slot="form-grid" class={ui.formGridAuto}>
         <TextField
@@ -250,7 +241,7 @@ const viewIssuingEntity = (
           label={t.t("common.field.street")}
           value={f.street}
           disabled={!editable}
-          onInput={(value) => Message.ChangedEntityField({ field: "street", value })}
+          onInput={(value) => send(Message.ChangedEntityField({ field: "street", value }))}
           onPaste={pasteAddress("street")}
         />
         <TextField
@@ -258,7 +249,7 @@ const viewIssuingEntity = (
           label={t.t("common.field.city")}
           value={f.city}
           disabled={!editable}
-          onInput={(value) => Message.ChangedEntityField({ field: "city", value })}
+          onInput={(value) => send(Message.ChangedEntityField({ field: "city", value }))}
           onPaste={pasteAddress("city")}
         />
         <TextField
@@ -267,7 +258,7 @@ const viewIssuingEntity = (
           value={f.postalCode}
           mono={true}
           disabled={!editable}
-          onInput={(value) => Message.ChangedEntityField({ field: "postalCode", value })}
+          onInput={(value) => send(Message.ChangedEntityField({ field: "postalCode", value }))}
           onPaste={pasteAddress("postalCode")}
         />
         <TextField
@@ -276,7 +267,7 @@ const viewIssuingEntity = (
           value={f.country}
           mono={true}
           disabled={!editable}
-          onInput={(value) => Message.ChangedEntityField({ field: "country", value })}
+          onInput={(value) => send(Message.ChangedEntityField({ field: "country", value }))}
           onPaste={pasteAddress("country")}
         />
         <TextField
@@ -285,21 +276,21 @@ const viewIssuingEntity = (
           type="email"
           value={f.email}
           disabled={!editable}
-          onInput={(value) => Message.ChangedEntityField({ field: "email", value })}
+          onInput={(value) => send(Message.ChangedEntityField({ field: "email", value }))}
         />
         <TextField
           id="kb-entity-phone"
           label={t.t("common.field.phone")}
           value={f.phone}
           disabled={!editable}
-          onInput={(value) => Message.ChangedEntityField({ field: "phone", value })}
+          onInput={(value) => send(Message.ChangedEntityField({ field: "phone", value }))}
         />
         <TextField
           id="kb-entity-web"
           label={t.t("common.field.website")}
           value={f.web}
           disabled={!editable}
-          onInput={(value) => Message.ChangedEntityField({ field: "web", value })}
+          onInput={(value) => send(Message.ChangedEntityField({ field: "web", value }))}
         />
       </div>
     </Card>
@@ -308,7 +299,7 @@ const viewIssuingEntity = (
 
 // --- Section 2: Tax Regime ----------------------------------------------------------------------
 
-const viewTaxRegime = (model: Model, ctx: PageContext, _h: Html.H<Message>): Markup<Message> => {
+const viewTaxRegime = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const editable = canEditSettings(ctx);
   const ws = Remote.dataOf(model.workspace);
@@ -347,7 +338,12 @@ const viewTaxRegime = (model: Model, ctx: PageContext, _h: Html.H<Message>): Mar
                   label={sCopy(ctx.locale, "tax.regime")}
                   value={model.taxForm.nextRegime}
                   options={regimeOptions}
-                  onChange={(value) => Message.ChangedTaxRegime({ regime: value })}
+                  onChange={(value) =>
+                    Option.map(
+                      Arr.findFirst(TAX_REGIMES, (option) => option === value),
+                      (regime) => send(Message.ChangedTaxRegime({ regime })),
+                    ).pipe(Option.getOrUndefined)
+                  }
                 />
                 <TextField
                   id="kb-tax-effective"
@@ -355,7 +351,7 @@ const viewTaxRegime = (model: Model, ctx: PageContext, _h: Html.H<Message>): Mar
                   type="date"
                   mono={true}
                   value={model.taxForm.effectiveFrom}
-                  onInput={(value) => Message.ChangedTaxEffectiveFrom({ value })}
+                  onInput={(value) => send(Message.ChangedTaxEffectiveFrom({ value }))}
                 />
               </div>,
               <div class={ui.row}>
@@ -363,7 +359,7 @@ const viewTaxRegime = (model: Model, ctx: PageContext, _h: Html.H<Message>): Mar
                   label={sCopy(ctx.locale, "tax.schedule")}
                   variant="primary"
                   busy={model.taxForm.saving}
-                  onClick={Message.ClickedAskChangeTaxRegime()}
+                  onClick={send(Message.ClickedAskChangeTaxRegime())}
                 />
               </div>,
             ]
@@ -374,7 +370,7 @@ const viewTaxRegime = (model: Model, ctx: PageContext, _h: Html.H<Message>): Mar
         {history.length === 0
           ? [<EmptyState title={sCopy(ctx.locale, "tax.noHistory")} />]
           : [
-              <Table
+              <Table<(typeof history)[number]>
                 caption={sCopy(ctx.locale, "tax.history")}
                 rows={history}
                 rowKey={(row) => `${row.effectiveFrom}-${row.regime}`}
@@ -409,15 +405,15 @@ const viewTaxRegime = (model: Model, ctx: PageContext, _h: Html.H<Message>): Mar
               actions={[
                 <Button
                   label={t.t("common.action.cancel")}
-                  onClick={Message.ClickedCancelTaxRegime()}
+                  onClick={send(Message.ClickedCancelTaxRegime())}
                 />,
                 <Button
                   label={t.t("common.action.confirm")}
                   variant="primary"
-                  onClick={Message.ClickedConfirmTaxRegime()}
+                  onClick={send(Message.ClickedConfirmTaxRegime())}
                 />,
               ]}
-              onClose={Message.ClickedCancelTaxRegime()}
+              onClose={send(Message.ClickedCancelTaxRegime())}
             />,
           ]
         : []}
@@ -428,12 +424,12 @@ const viewTaxRegime = (model: Model, ctx: PageContext, _h: Html.H<Message>): Mar
 // --- Section 3: Bank Accounts -------------------------------------------------------------------
 
 const viewBankAccountTable = (
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   editable: boolean,
   rows: ReadonlyArray<BankAccount>,
-): Markup<Message> => (
-  <Table
+): Markup => (
+  <Table<BankAccount>
     caption={t.t("settings.bankAccounts.title")}
     rows={rows}
     rowKey={(b) => b.id}
@@ -488,7 +484,7 @@ const viewBankAccountTable = (
                       })}
                       small={true}
                       variant={"ghost"}
-                      onClick={Message.ClickedMakeBankDefault({ id: b.id })}
+                      onClick={send(Message.ClickedMakeBankDefault({ id: b.id }))}
                     />,
                   ]
                 : []}
@@ -496,13 +492,13 @@ const viewBankAccountTable = (
                 label={t.t("common.action.edit")}
                 small={true}
                 variant={"ghost"}
-                onClick={Message.ClickedEditBank({ id: b.id })}
+                onClick={send(Message.ClickedEditBank({ id: b.id }))}
               />
               <Button
                 label={t.t("common.action.remove")}
                 small={true}
                 variant={"danger"}
-                onClick={Message.ClickedAskRemoveBank({ id: b.id })}
+                onClick={send(Message.ClickedAskRemoveBank({ id: b.id }))}
               />
             </div>
           ) : (
@@ -515,28 +511,28 @@ const viewBankAccountTable = (
 
 const viewBankAccountList = (
   model: Model,
-  h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   editable: boolean,
   rows: ReadonlyArray<BankAccount>,
-): Markup<Message> => (
+): Markup => (
   <Card>
     <CardTitle title={t.t("settings.bankAccounts.title")} />
     {model.bankAccounts._tag === "Loading"
       ? [<Skeleton width={"100%"} height={"48px"} />, <Skeleton width={"100%"} height={"48px"} />]
       : rows.length === 0
         ? [<EmptyState title={t.t("settings.bankAccounts.empty")} />]
-        : [viewBankAccountTable(h, t, editable, rows)]}
+        : [viewBankAccountTable(send, t, editable, rows)]}
   </Card>
 );
 
 const viewBankAccountForm = (
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   editable: boolean,
   f: Model["bankForm"],
-): ReadonlyArray<Markup<Message>> =>
+): ReadonlyArray<Markup> =>
   editable
     ? [
         <Card>
@@ -549,7 +545,7 @@ const viewBankAccountForm = (
                       label={t.t("common.action.cancel")}
                       small={true}
                       variant={"ghost"}
-                      onClick={Message.ClickedResetBankForm()}
+                      onClick={send(Message.ClickedResetBankForm())}
                     />,
                   ]
                 : []
@@ -560,7 +556,7 @@ const viewBankAccountForm = (
               id={"kb-bank-name"}
               label={t.t("settings.bankAccounts.label")}
               value={f.name}
-              onInput={(value) => Message.ChangedBankField({ field: "name", value })}
+              onInput={(value) => send(Message.ChangedBankField({ field: "name", value }))}
             />
             <TextField
               id={"kb-bank-iban"}
@@ -569,7 +565,7 @@ const viewBankAccountForm = (
               value={f.iban}
               mono={true}
               required={true}
-              onInput={(value) => Message.ChangedBankField({ field: "iban", value })}
+              onInput={(value) => send(Message.ChangedBankField({ field: "iban", value }))}
             />
             <TextField
               id={"kb-bank-bic"}
@@ -577,7 +573,7 @@ const viewBankAccountForm = (
               placeholder={sCopy(ctx.locale, "bank.bicPlaceholder")}
               value={f.bic}
               mono={true}
-              onInput={(value) => Message.ChangedBankField({ field: "bic", value })}
+              onInput={(value) => send(Message.ChangedBankField({ field: "bic", value }))}
             />
             <SelectField
               id={"kb-bank-currency"}
@@ -585,7 +581,10 @@ const viewBankAccountForm = (
               value={f.currency}
               options={Arr.map(CURRENCY_OPTIONS, (c) => ({ value: c, label: c }))}
               onChange={(value) =>
-                Message.ChangedBankCurrency({ currency: CurrencyCode.make(value) })
+                Option.map(
+                  Arr.findFirst(CURRENCY_OPTIONS, (currency) => currency === value),
+                  (currency) => send(Message.ChangedBankCurrency({ currency })),
+                ).pipe(Option.getOrUndefined)
               }
             />
           </div>
@@ -593,7 +592,7 @@ const viewBankAccountForm = (
             id={"kb-bank-default"}
             label={sCopy(ctx.locale, "bank.defaultFor", { currency: f.currency })}
             checked={f.isDefault}
-            onToggle={(checked) => Message.ToggledBankDefault({ checked })}
+            onToggle={(checked) => send(Message.ToggledBankDefault({ checked }))}
           />
           <div class={ui.row}>
             <Button
@@ -604,7 +603,7 @@ const viewBankAccountForm = (
               }
               variant={"primary"}
               busy={f.saving}
-              onClick={Message.ClickedSaveBank()}
+              onClick={send(Message.ClickedSaveBank())}
             />
           </div>
         </Card>,
@@ -613,12 +612,12 @@ const viewBankAccountForm = (
 
 const viewBankAccountRemoval = (
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   f: Model["bankForm"],
   removing: BankAccount | undefined,
   rows: ReadonlyArray<BankAccount>,
-): ReadonlyArray<Markup<Message>> =>
+): ReadonlyArray<Markup> =>
   removing !== undefined
     ? [
         <Dialog
@@ -642,26 +641,26 @@ const viewBankAccountRemoval = (
                   (b) => ({ value: b.id, label: `${b.name ?? b.iban} (${b.currency})` }),
                 ),
               ]}
-              onChange={(value) => Message.ChangedBankReplacement({ value })}
+              onChange={(value) => send(Message.ChangedBankReplacement({ value }))}
             />,
           ]}
           actions={[
             <Button
               label={t.t("common.action.cancel")}
-              onClick={Message.ClickedCancelRemoveBank()}
+              onClick={send(Message.ClickedCancelRemoveBank())}
             />,
             <Button
               label={t.t("common.action.remove")}
               variant={"danger"}
-              onClick={Message.ClickedConfirmRemoveBank()}
+              onClick={send(Message.ClickedConfirmRemoveBank())}
             />,
           ]}
-          onClose={Message.ClickedCancelRemoveBank()}
+          onClose={send(Message.ClickedCancelRemoveBank())}
         />,
       ]
     : [];
 
-const viewBankAccounts = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
+const viewBankAccounts = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const editable = canEditSettings(ctx);
   const rows = Remote.dataOf(model.bankAccounts) ?? [];
@@ -673,9 +672,9 @@ const viewBankAccounts = (model: Model, ctx: PageContext, h: Html.H<Message>): M
 
   return (
     <div class={ui.stack}>
-      {viewBankAccountList(model, h, t, editable, rows)}
-      {viewBankAccountForm(ctx, h, t, editable, f)}
-      {viewBankAccountRemoval(ctx, h, t, f, removing, rows)}
+      {viewBankAccountList(model, send, t, editable, rows)}
+      {viewBankAccountForm(ctx, send, t, editable, f)}
+      {viewBankAccountRemoval(ctx, send, t, f, removing, rows)}
     </div>
   );
 };
@@ -684,11 +683,11 @@ const viewBankAccounts = (model: Model, ctx: PageContext, h: Html.H<Message>): M
 
 const viewBrandingTemplate = (
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   editable: boolean,
   f: Model["brandingForm"],
-): Markup<Message> => (
+): Markup => (
   <Card>
     <CardTitle
       title={sCopy(ctx.locale, "branding.templateSection")}
@@ -699,7 +698,7 @@ const viewBrandingTemplate = (
                 label={t.t("common.action.saveChanges")}
                 variant={"primary"}
                 busy={f.saving}
-                onClick={Message.ClickedSaveBranding()}
+                onClick={send(Message.ClickedSaveBranding())}
               />,
             ]
           : []),
@@ -712,7 +711,7 @@ const viewBrandingTemplate = (
           class={selectableCardVariants({ layout: "column", selected: f.pdfTemplate === tpl })}
           aria-pressed={String(f.pdfTemplate === tpl)}
           data-template-option={tpl}
-          onClick={editable ? Message.SelectedPdfTemplate({ template: tpl }) : undefined}
+          onClick={editable ? send(Message.SelectedPdfTemplate({ template: tpl })) : undefined}
           disabled={!editable}
         >
           <strong>{t.translate(I18n.enumText({ name: "pdfTemplate", value: tpl }))}</strong>
@@ -729,7 +728,7 @@ const viewBrandingTemplate = (
         value={f.accentColor}
         mono={true}
         disabled={!editable}
-        onInput={(value) => Message.ChangedAccentColor({ value })}
+        onInput={(value) => send(Message.ChangedAccentColor({ value }))}
       />
       <SelectField
         id={"kb-branding-theme"}
@@ -745,7 +744,7 @@ const viewBrandingTemplate = (
           })),
           { value: "seed", label: sCopy(ctx.locale, "branding.themeCustomSeed") },
         ]}
-        onChange={(choice) => Message.SelectedWorkspaceTheme({ choice })}
+        onChange={(choice) => send(Message.SelectedWorkspaceTheme({ choice }))}
       />
     </div>
     {f.themeChoice === "seed"
@@ -756,7 +755,7 @@ const viewBrandingTemplate = (
             value={f.themeSeed}
             mono={true}
             disabled={!editable}
-            onInput={(value) => Message.ChangedWorkspaceThemeSeed({ value })}
+            onInput={(value) => send(Message.ChangedWorkspaceThemeSeed({ value }))}
           />,
         ]
       : []}
@@ -765,19 +764,19 @@ const viewBrandingTemplate = (
       label={t.t("settings.branding.footer")}
       value={f.footerText}
       disabled={!editable}
-      onInput={(value) => Message.ChangedFooterText({ value })}
+      onInput={(value) => send(Message.ChangedFooterText({ value }))}
     />
   </Card>
 );
 
 const viewBrandingImages = (
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   editable: boolean,
   brandingData: BrandingView | undefined,
   ws: WorkspaceDetail | undefined,
-): Markup<Message> => (
+): Markup => (
   <Card>
     <CardTitle title={sCopy(ctx.locale, "branding.images")} />
     <p class={cn(ui.small, ui.muted)}>{t.t("settings.branding.uploadHint")}</p>
@@ -813,7 +812,7 @@ const viewBrandingImages = (
                       onChange={({ files }) =>
                         files[0] === undefined
                           ? undefined
-                          : Message.SelectedBrandingImage({ kind, file: files[0] })
+                          : send(Message.SelectedBrandingImage({ kind, file: files[0] }))
                       }
                     />
                   </label>,
@@ -825,7 +824,7 @@ const viewBrandingImages = (
                     label={t.t("common.action.remove")}
                     small={true}
                     variant={"danger"}
-                    onClick={Message.ClickedRemoveBrandingImage({ kind })}
+                    onClick={send(Message.ClickedRemoveBrandingImage({ kind }))}
                   />,
                 ]
               : []}
@@ -839,12 +838,12 @@ const viewBrandingImages = (
 const viewBrandingPreview = (
   model: Model,
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   f: Model["brandingForm"],
   brandingData: BrandingView | undefined,
   ws: WorkspaceDetail | undefined,
-): Markup<Message> => (
+): Markup => (
   <Card>
     <CardTitle
       title={t.t("settings.branding.pdfPreview")}
@@ -856,7 +855,11 @@ const viewBrandingPreview = (
             { id: "cs", label: "CS" },
             { id: "en", label: "EN" },
           ]}
-          onSelect={(id) => Message.SelectedPreviewLocale({ locale: id === "en" ? "en" : "cs" })}
+          onSelect={(id) =>
+            id === "en" || id === "cs"
+              ? send(Message.SelectedPreviewLocale({ locale: id }))
+              : undefined
+          }
         />,
       ]}
     />
@@ -877,13 +880,13 @@ const viewBrandingPreview = (
         label={sCopy(ctx.locale, "branding.previewPdf")}
         small={true}
         busy={f.previewingPdf}
-        onClick={Message.ClickedPreviewPdf()}
+        onClick={send(Message.ClickedPreviewPdf())}
       />
     </div>
   </Card>
 );
 
-const viewBranding = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
+const viewBranding = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const editable = canEditSettings(ctx);
   const f = model.brandingForm;
@@ -895,10 +898,10 @@ const viewBranding = (model: Model, ctx: PageContext, h: Html.H<Message>): Marku
       class={"grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(300px,420px)]"}
     >
       <div class={ui.stack}>
-        {viewBrandingTemplate(ctx, h, t, editable, f)}
-        {viewBrandingImages(ctx, h, t, editable, brandingData, ws)}
+        {viewBrandingTemplate(ctx, send, t, editable, f)}
+        {viewBrandingImages(ctx, send, t, editable, brandingData, ws)}
       </div>
-      {viewBrandingPreview(model, ctx, h, t, f, brandingData, ws)}
+      {viewBrandingPreview(model, ctx, send, t, f, brandingData, ws)}
     </div>
   );
 };
@@ -908,17 +911,17 @@ const viewBranding = (model: Model, ctx: PageContext, h: Html.H<Message>): Marku
 const viewNumberingList = (
   model: Model,
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   editable: boolean,
   rows: ReadonlyArray<NumberingSeriesView>,
-): Markup<Message> => (
+): Markup => (
   <Card>
     <CardTitle title={t.t("settings.numbering.title")} />
     {model.series._tag === "Loading"
       ? [<Skeleton width={"100%"} height={"48px"} />, <Skeleton width={"100%"} height={"48px"} />]
       : [
-          <Table
+          <Table<NumberingSeriesView>
             caption={t.t("settings.numbering.title")}
             rows={rows}
             rowKey={(s) => s.id}
@@ -958,7 +961,7 @@ const viewNumberingList = (
                               label={t.t("settings.numbering.makeDefault")}
                               small={true}
                               variant={"ghost"}
-                              onClick={Message.ClickedMakeSeriesDefault({ id: s.id })}
+                              onClick={send(Message.ClickedMakeSeriesDefault({ id: s.id }))}
                             />,
                           ]
                         : []}
@@ -966,7 +969,7 @@ const viewNumberingList = (
                         label={t.t("common.action.edit")}
                         small={true}
                         variant={"ghost"}
-                        onClick={Message.ClickedEditSeries({ id: s.id })}
+                        onClick={send(Message.ClickedEditSeries({ id: s.id }))}
                       />
                     </div>
                   ) : (
@@ -979,7 +982,7 @@ const viewNumberingList = (
   </Card>
 );
 
-const viewNumbering = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
+const viewNumbering = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const editable = canEditSettings(ctx);
   const rows = Remote.dataOf(model.series) ?? [];
@@ -996,7 +999,7 @@ const viewNumbering = (model: Model, ctx: PageContext, h: Html.H<Message>): Mark
 
   return (
     <div class={ui.stack}>
-      {viewNumberingList(model, ctx, h, t, editable, rows)}
+      {viewNumberingList(model, ctx, send, t, editable, rows)}
       {editable
         ? [
             <Card>
@@ -1009,7 +1012,7 @@ const viewNumbering = (model: Model, ctx: PageContext, h: Html.H<Message>): Mark
                           label={t.t("common.action.cancel")}
                           small={true}
                           variant={"ghost"}
-                          onClick={Message.ClickedResetSeriesForm()}
+                          onClick={send(Message.ClickedResetSeriesForm())}
                         />,
                       ]
                     : []
@@ -1022,14 +1025,19 @@ const viewNumbering = (model: Model, ctx: PageContext, h: Html.H<Message>): Mark
                   value={f.kind}
                   disabled={f.editingId !== null}
                   options={kindOptions}
-                  onChange={(value) => Message.ChangedSeriesKind({ kind: value })}
+                  onChange={(value) =>
+                    Option.map(
+                      Arr.findFirst(DOCUMENT_KINDS, (option) => option === value),
+                      (kind) => send(Message.ChangedSeriesKind({ kind })),
+                    ).pipe(Option.getOrUndefined)
+                  }
                 />
                 <TextField
                   id={"kb-series-name"}
                   label={sCopy(ctx.locale, "numbering.name")}
                   value={f.name}
                   required={true}
-                  onInput={(value) => Message.ChangedSeriesField({ field: "name", value })}
+                  onInput={(value) => send(Message.ChangedSeriesField({ field: "name", value }))}
                 />
                 <TextField
                   id={"kb-series-pattern"}
@@ -1039,7 +1047,7 @@ const viewNumbering = (model: Model, ctx: PageContext, h: Html.H<Message>): Mark
                   value={f.pattern}
                   mono={true}
                   required={true}
-                  onInput={(value) => Message.ChangedSeriesField({ field: "pattern", value })}
+                  onInput={(value) => send(Message.ChangedSeriesField({ field: "pattern", value }))}
                 />
                 <TextField
                   id={"kb-series-next"}
@@ -1047,7 +1055,9 @@ const viewNumbering = (model: Model, ctx: PageContext, h: Html.H<Message>): Mark
                   type={"number"}
                   mono={true}
                   value={f.nextNumber}
-                  onInput={(value) => Message.ChangedSeriesField({ field: "nextNumber", value })}
+                  onInput={(value) =>
+                    send(Message.ChangedSeriesField({ field: "nextNumber", value }))
+                  }
                 />
               </div>
               <div class={"flex flex-wrap items-center gap-1.5"}>
@@ -1057,12 +1067,12 @@ const viewNumbering = (model: Model, ctx: PageContext, h: Html.H<Message>): Mark
                   </span>,
                   ...Arr.map(
                     ["YYYY", "YY", "MM", "NNNN"] as const,
-                    (token): Markup<Message> => (
+                    (token): Markup => (
                       <Button
                         label={token}
                         small={true}
                         variant={"ghost"}
-                        onClick={Message.ClickedInsertToken({ token })}
+                        onClick={send(Message.ClickedInsertToken({ token }))}
                       />
                     ),
                   ),
@@ -1081,7 +1091,7 @@ const viewNumbering = (model: Model, ctx: PageContext, h: Html.H<Message>): Mark
                 id={"kb-series-default"}
                 label={t.t("settings.numbering.makeDefault")}
                 checked={f.isDefault}
-                onToggle={(checked) => Message.ToggledSeriesDefault({ checked })}
+                onToggle={(checked) => send(Message.ToggledSeriesDefault({ checked }))}
               />
               <div class={ui.row}>
                 <Button
@@ -1093,7 +1103,7 @@ const viewNumbering = (model: Model, ctx: PageContext, h: Html.H<Message>): Mark
                   variant={"primary"}
                   disabled={!preview.valid}
                   busy={f.saving}
-                  onClick={Message.ClickedSaveSeries()}
+                  onClick={send(Message.ClickedSaveSeries())}
                 />
               </div>
             </Card>,
@@ -1105,11 +1115,7 @@ const viewNumbering = (model: Model, ctx: PageContext, h: Html.H<Message>): Mark
 
 // --- Section 6: Document Defaults ---------------------------------------------------------------
 
-const viewDocumentDefaults = (
-  model: Model,
-  ctx: PageContext,
-  _h: Html.H<Message>,
-): Markup<Message> => {
+const viewDocumentDefaults = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const editable = canEditSettings(ctx);
   const f = model.defaultsForm;
@@ -1133,7 +1139,7 @@ const viewDocumentDefaults = (
                   label={t.t("common.action.saveChanges")}
                   variant="primary"
                   busy={f.saving}
-                  onClick={Message.ClickedSaveDefaults()}
+                  onClick={send(Message.ClickedSaveDefaults())}
                 />,
               ]
             : []),
@@ -1148,7 +1154,10 @@ const viewDocumentDefaults = (
           disabled={!editable}
           options={Arr.map(CURRENCY_OPTIONS, (c) => ({ value: c, label: c }))}
           onChange={(value) =>
-            Message.ChangedDefaultCurrency({ currency: CurrencyCode.make(value) })
+            Option.map(
+              Arr.findFirst(CURRENCY_OPTIONS, (currency) => currency === value),
+              (currency) => send(Message.ChangedDefaultCurrency({ currency })),
+            ).pipe(Option.getOrUndefined)
           }
         />
         <SelectField
@@ -1161,7 +1170,9 @@ const viewDocumentDefaults = (
             { value: "en", label: "English" },
           ]}
           onChange={(value) =>
-            Message.ChangedDefaultLanguage({ language: value === "en" ? "en" : "cs" })
+            value === "en" || value === "cs"
+              ? send(Message.ChangedDefaultLanguage({ language: value }))
+              : undefined
           }
         />
         <TextField
@@ -1171,7 +1182,7 @@ const viewDocumentDefaults = (
           mono={true}
           value={f.dueDays}
           disabled={!editable}
-          onInput={(value) => Message.ChangedDefaultDueDays({ value })}
+          onInput={(value) => send(Message.ChangedDefaultDueDays({ value }))}
         />
         <SelectField
           id="kb-defaults-payment-method"
@@ -1179,7 +1190,12 @@ const viewDocumentDefaults = (
           value={f.paymentMethod}
           disabled={!editable}
           options={methodOptions}
-          onChange={(value) => Message.ChangedDefaultPaymentMethod({ method: value })}
+          onChange={(value) =>
+            Option.map(
+              Arr.findFirst(PAYMENT_METHODS, (option) => option === value),
+              (method) => send(Message.ChangedDefaultPaymentMethod({ method })),
+            ).pipe(Option.getOrUndefined)
+          }
         />
         <SelectField
           id="kb-defaults-rounding"
@@ -1190,7 +1206,11 @@ const viewDocumentDefaults = (
             { value: "none", label: sCopy(ctx.locale, "defaults.roundingNone") },
             { value: "whole_unit", label: sCopy(ctx.locale, "defaults.roundingWhole") },
           ]}
-          onChange={(value) => Message.ChangedDefaultRounding({ rounding: value })}
+          onChange={(value) =>
+            value === "none" || value === "whole_unit"
+              ? send(Message.ChangedDefaultRounding({ rounding: value }))
+              : undefined
+          }
         />
       </div>
       <TextArea
@@ -1198,14 +1218,14 @@ const viewDocumentDefaults = (
         label={sCopy(ctx.locale, "defaults.defaultNote")}
         value={f.defaultNote}
         disabled={!editable}
-        onInput={(value) => Message.ChangedDefaultNote({ value })}
+        onInput={(value) => send(Message.ChangedDefaultNote({ value }))}
       />
       <Checkbox
         id="kb-defaults-auto-ptd"
         label={sCopy(ctx.locale, "defaults.autoSendPtd")}
         checked={f.paymentTaxDocumentAutoSend}
         disabled={!editable}
-        onToggle={(checked) => Message.ToggledDefaultAutoSendPtd({ checked })}
+        onToggle={(checked) => send(Message.ToggledDefaultAutoSendPtd({ checked }))}
       />
     </Card>
   );
@@ -1213,7 +1233,7 @@ const viewDocumentDefaults = (
 
 // --- Section 7: Overdue Reminders ---------------------------------------------------------------
 
-const viewReminders = (model: Model, ctx: PageContext, _h: Html.H<Message>): Markup<Message> => {
+const viewReminders = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const editable = canEditSettings(ctx);
   const f = model.remindersForm;
@@ -1229,7 +1249,7 @@ const viewReminders = (model: Model, ctx: PageContext, _h: Html.H<Message>): Mar
                   label={t.t("common.action.saveChanges")}
                   variant="primary"
                   busy={f.saving}
-                  onClick={Message.ClickedSaveReminders()}
+                  onClick={send(Message.ClickedSaveReminders())}
                 />,
               ]
             : []),
@@ -1240,14 +1260,14 @@ const viewReminders = (model: Model, ctx: PageContext, _h: Html.H<Message>): Mar
         label={t.t("settings.reminders.enable")}
         checked={f.enabled}
         disabled={!editable}
-        onToggle={(checked) => Message.ToggledRemindersEnabled({ checked })}
+        onToggle={(checked) => send(Message.ToggledRemindersEnabled({ checked }))}
       />
       <Checkbox
         id="kb-reminders-proformas"
         label={sCopy(ctx.locale, "reminders.proformas")}
         checked={f.proformas}
         disabled={!(editable && f.enabled)}
-        onToggle={(checked) => Message.ToggledRemindersProformas({ checked })}
+        onToggle={(checked) => send(Message.ToggledRemindersProformas({ checked }))}
       />
       <div class="flex flex-col gap-3">
         <h3>{t.t("settings.reminders.offsets")}</h3>
@@ -1263,7 +1283,7 @@ const viewReminders = (model: Model, ctx: PageContext, _h: Html.H<Message>): Mar
                     <button
                       type="button"
                       aria-label={`${t.t("common.action.remove")} +${day}`}
-                      onClick={Message.ClickedRemoveReminderOffset({ day })}
+                      onClick={send(Message.ClickedRemoveReminderOffset({ day }))}
                     >
                       ×
                     </button>,
@@ -1283,12 +1303,12 @@ const viewReminders = (model: Model, ctx: PageContext, _h: Html.H<Message>): Mar
                   mono={true}
                   value={f.newOffset}
                   disabled={f.offsetsDays.length >= 10}
-                  onInput={(value) => Message.ChangedNewReminderOffset({ value })}
+                  onInput={(value) => send(Message.ChangedNewReminderOffset({ value }))}
                 />
                 <Button
                   label={t.t("settings.reminders.addOffset")}
                   disabled={f.offsetsDays.length >= 10 || Str.trim(f.newOffset) === ""}
-                  onClick={Message.ClickedAddReminderOffset()}
+                  onClick={send(Message.ClickedAddReminderOffset())}
                 />
               </div>,
             ]
@@ -1300,7 +1320,7 @@ const viewReminders = (model: Model, ctx: PageContext, _h: Html.H<Message>): Mar
         label={sCopy(ctx.locale, "reminders.autoSendPtd")}
         checked={f.paymentTaxDocumentAutoSend}
         disabled={!editable}
-        onToggle={(checked) => Message.ToggledRemindersAutoSendPtd({ checked })}
+        onToggle={(checked) => send(Message.ToggledRemindersAutoSendPtd({ checked }))}
       />
       <p class={cn(ui.small, ui.muted)}>{sCopy(ctx.locale, "reminders.autoSendPtdHint")}</p>
     </Card>
@@ -1312,7 +1332,7 @@ const viewReminders = (model: Model, ctx: PageContext, _h: Html.H<Message>): Mar
 const viewTeamMembers = (
   model: Model,
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   editable: boolean,
   members: ReadonlyArray<MemberView>,
@@ -1322,7 +1342,7 @@ const viewTeamMembers = (
     readonly value: "admin" | "member" | "accountant";
     readonly label: string;
   }>,
-): Markup<Message> => (
+): Markup => (
   <Card>
     <CardTitle
       title={t.t("settings.team.members")}
@@ -1332,7 +1352,7 @@ const viewTeamMembers = (
           small={true}
           variant={"ghost"}
           disabled={isOwner}
-          onClick={Message.ClickedAskLeave()}
+          onClick={send(Message.ClickedAskLeave())}
         />,
       ]}
     />
@@ -1340,7 +1360,7 @@ const viewTeamMembers = (
     {model.members._tag === "Loading"
       ? [<Skeleton width={"100%"} height={"48px"} />, <Skeleton width={"100%"} height={"48px"} />]
       : [
-          <Table
+          <Table<MemberView>
             caption={t.t("settings.team.members")}
             rows={members}
             rowKey={(m) => m.userId}
@@ -1370,10 +1390,14 @@ const viewTeamMembers = (
                       value={m.role}
                       options={roleOptions}
                       onChange={(value) =>
-                        Message.ChangedMemberRole({
-                          userId: m.userId,
-                          role: value,
-                        })
+                        value === "admin" || value === "member" || value === "accountant"
+                          ? send(
+                              Message.ChangedMemberRole({
+                                userId: m.userId,
+                                role: value,
+                              }),
+                            )
+                          : undefined
                       }
                     />
                   ) : (
@@ -1396,7 +1420,7 @@ const viewTeamMembers = (
                       label={t.t("common.action.remove")}
                       small={true}
                       variant={"danger"}
-                      onClick={Message.ClickedAskRemoveMember({ userId: m.userId })}
+                      onClick={send(Message.ClickedAskRemoveMember({ userId: m.userId }))}
                     />
                   ) : (
                     ""
@@ -1410,14 +1434,14 @@ const viewTeamMembers = (
 
 const viewTeamInvite = (
   model: Model,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   editable: boolean,
   inviteRoleOptions: ReadonlyArray<{
     readonly value: "admin" | "member" | "accountant";
     readonly label: string;
   }>,
-): ReadonlyArray<Markup<Message>> =>
+): ReadonlyArray<Markup> =>
   editable
     ? [
         <Card>
@@ -1428,7 +1452,7 @@ const viewTeamInvite = (
               label={t.t("settings.team.inviteEmail")}
               type={"email"}
               value={model.teamForm.inviteEmail}
-              onInput={(value) => Message.ChangedInviteEmail({ value })}
+              onInput={(value) => send(Message.ChangedInviteEmail({ value }))}
             />
             <SelectField
               id={"kb-invite-role"}
@@ -1436,9 +1460,13 @@ const viewTeamInvite = (
               value={model.teamForm.inviteRole}
               options={inviteRoleOptions}
               onChange={(value) =>
-                Message.ChangedInviteRole({
-                  role: value,
-                })
+                value === "admin" || value === "member" || value === "accountant"
+                  ? send(
+                      Message.ChangedInviteRole({
+                        role: value,
+                      }),
+                    )
+                  : undefined
               }
             />
           </div>
@@ -1447,7 +1475,7 @@ const viewTeamInvite = (
               label={t.t("settings.team.invite")}
               variant={"primary"}
               busy={model.teamForm.inviting}
-              onClick={Message.ClickedSendInvite()}
+              onClick={send(Message.ClickedSendInvite())}
             />
           </div>
         </Card>,
@@ -1456,17 +1484,17 @@ const viewTeamInvite = (
 
 const viewTeamInvitations = (
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   editable: boolean,
   invitations: ReadonlyArray<InvitationView>,
-): Markup<Message> => (
+): Markup => (
   <Card>
     <CardTitle title={t.t("settings.team.invitations")} />
     {invitations.length === 0
       ? [<EmptyState title={sCopy(ctx.locale, "team.noInvitations")} />]
       : [
-          <Table
+          <Table<InvitationView>
             caption={t.t("settings.team.invitations")}
             rows={invitations}
             rowKey={(i) => i.id}
@@ -1501,13 +1529,13 @@ const viewTeamInvitations = (
                         label={t.t("common.action.resend")}
                         small={true}
                         variant={"ghost"}
-                        onClick={Message.ClickedResendInvite({ id: i.id })}
+                        onClick={send(Message.ClickedResendInvite({ id: i.id }))}
                       />
                       <Button
                         label={t.t("common.action.revoke")}
                         small={true}
                         variant={"danger"}
-                        onClick={Message.ClickedRevokeInvite({ id: i.id })}
+                        onClick={send(Message.ClickedRevokeInvite({ id: i.id }))}
                       />
                     </div>
                   ) : (
@@ -1521,10 +1549,10 @@ const viewTeamInvitations = (
 );
 
 const viewRemoveMember = (
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   removing: MemberView | undefined,
-): ReadonlyArray<Markup<Message>> =>
+): ReadonlyArray<Markup> =>
   removing !== undefined
     ? [
         <Dialog
@@ -1535,15 +1563,15 @@ const viewRemoveMember = (
           actions={[
             <Button
               label={t.t("common.action.cancel")}
-              onClick={Message.ClickedCancelRemoveMember()}
+              onClick={send(Message.ClickedCancelRemoveMember())}
             />,
             <Button
               label={t.t("common.action.remove")}
               variant={"danger"}
-              onClick={Message.ClickedConfirmRemoveMember()}
+              onClick={send(Message.ClickedConfirmRemoveMember())}
             />,
           ]}
-          onClose={Message.ClickedCancelRemoveMember()}
+          onClose={send(Message.ClickedCancelRemoveMember())}
         />,
       ]
     : [];
@@ -1551,9 +1579,9 @@ const viewRemoveMember = (
 const viewLeaveWorkspace = (
   model: Model,
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
-): ReadonlyArray<Markup<Message>> =>
+): ReadonlyArray<Markup> =>
   model.teamForm.confirmLeave
     ? [
         <Dialog
@@ -1562,19 +1590,22 @@ const viewLeaveWorkspace = (
           alert={true}
           body={[<p>{t.t("settings.team.leaveBody")}</p>]}
           actions={[
-            <Button label={t.t("common.action.cancel")} onClick={Message.ClickedCancelLeave()} />,
+            <Button
+              label={t.t("common.action.cancel")}
+              onClick={send(Message.ClickedCancelLeave())}
+            />,
             <Button
               label={t.t("settings.team.leave")}
               variant={"danger"}
-              onClick={Message.ClickedConfirmLeave()}
+              onClick={send(Message.ClickedConfirmLeave())}
             />,
           ]}
-          onClose={Message.ClickedCancelLeave()}
+          onClose={send(Message.ClickedCancelLeave())}
         />,
       ]
     : [];
 
-const viewTeam = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
+const viewTeam = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const editable = canEditSettings(ctx);
   const inviteRoleOptions = Arr.map(
@@ -1606,11 +1637,11 @@ const viewTeam = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Me
 
   return (
     <div class={ui.stack}>
-      {viewTeamMembers(model, ctx, h, t, editable, members, currentUserId, isOwner, roleOptions)}
-      {viewTeamInvite(model, h, t, editable, inviteRoleOptions)}
-      {viewTeamInvitations(ctx, h, t, editable, invitations)}
-      {viewRemoveMember(h, t, removing)}
-      {viewLeaveWorkspace(model, ctx, h, t)}
+      {viewTeamMembers(model, ctx, send, t, editable, members, currentUserId, isOwner, roleOptions)}
+      {viewTeamInvite(model, send, t, editable, inviteRoleOptions)}
+      {viewTeamInvitations(ctx, send, t, editable, invitations)}
+      {viewRemoveMember(send, t, removing)}
+      {viewLeaveWorkspace(model, ctx, send, t)}
     </div>
   );
 };
@@ -1620,12 +1651,12 @@ const viewTeam = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Me
 const viewApiKeyList = (
   model: Model,
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   editable: boolean,
   f: Model["apiKeysForm"],
   rows: ReadonlyArray<ApiKeyView>,
-): Markup<Message> => (
+): Markup => (
   <Card>
     <CardTitle
       title={t.t("settings.apiKeys.title")}
@@ -1635,7 +1666,7 @@ const viewApiKeyList = (
               <Button
                 label={f.creating ? t.t("common.action.cancel") : t.t("settings.apiKeys.create")}
                 variant={f.creating ? "ghost" : "primary"}
-                onClick={Message.ClickedToggleCreateApiKey()}
+                onClick={send(Message.ClickedToggleCreateApiKey())}
               />,
             ]
           : []),
@@ -1647,7 +1678,7 @@ const viewApiKeyList = (
       : rows.length === 0
         ? [<EmptyState title={t.t("settings.apiKeys.empty")} />]
         : [
-            <Table
+            <Table<ApiKeyView>
               caption={t.t("settings.apiKeys.title")}
               rows={rows}
               rowKey={(k) => k.id}
@@ -1685,7 +1716,7 @@ const viewApiKeyList = (
                         label={t.t("common.action.revoke")}
                         small={true}
                         variant={"danger"}
-                        onClick={Message.ClickedAskRevokeApiKey({ id: k.id })}
+                        onClick={send(Message.ClickedAskRevokeApiKey({ id: k.id }))}
                       />
                     ) : (
                       ""
@@ -1699,12 +1730,12 @@ const viewApiKeyList = (
 
 const viewApiKeyCreation = (
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   editable: boolean,
   f: Model["apiKeysForm"],
   picker: ReturnType<typeof scopePickerFromModel>,
-): ReadonlyArray<Markup<Message>> =>
+): ReadonlyArray<Markup> =>
   f.creating && editable
     ? [
         <Card>
@@ -1716,7 +1747,7 @@ const viewApiKeyCreation = (
               label={t.t("settings.apiKeys.name")}
               value={f.name}
               required={true}
-              onInput={(value) => Message.ChangedApiKeyName({ value })}
+              onInput={(value) => send(Message.ChangedApiKeyName({ value }))}
             />
             <TextField
               id={"kb-apikey-expires"}
@@ -1725,15 +1756,15 @@ const viewApiKeyCreation = (
               type={"date"}
               mono={true}
               value={f.expiresOn}
-              onInput={(value) => Message.ChangedApiKeyExpires({ value })}
+              onInput={(value) => send(Message.ChangedApiKeyExpires({ value }))}
             />
           </div>
           <ScopeMatrixEditor
             state={picker}
             t={t}
-            onPreset={(preset) => Message.SelectedApiKeyPreset({ preset })}
-            onCustom={Message.SelectedApiKeyCustom()}
-            onToggle={(scope) => Message.ToggledApiKeyScope({ scope })}
+            onPreset={(preset) => send(Message.SelectedApiKeyPreset({ preset }))}
+            onCustom={send(Message.SelectedApiKeyCustom())}
+            onToggle={(scope) => send(Message.ToggledApiKeyScope({ scope }))}
           />
           <div class={ui.row}>
             <Button
@@ -1743,14 +1774,14 @@ const viewApiKeyCreation = (
                 Str.trim(f.name) === "" || Option.isNone(ViewModels.toAccessRequest(picker))
               }
               busy={f.saving}
-              onClick={Message.ClickedCreateApiKey()}
+              onClick={send(Message.ClickedCreateApiKey())}
             />
           </div>
         </Card>,
       ]
     : [];
 
-const viewApiKeys = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
+const viewApiKeys = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const editable = canEditSettings(ctx);
   const rows = Remote.dataOf(model.apiKeys) ?? [];
@@ -1763,8 +1794,8 @@ const viewApiKeys = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup
 
   return (
     <div class={ui.stack}>
-      {viewApiKeyList(model, ctx, h, t, editable, f, rows)}
-      {viewApiKeyCreation(ctx, h, t, editable, f, picker)}
+      {viewApiKeyList(model, ctx, send, t, editable, f, rows)}
+      {viewApiKeyCreation(ctx, send, t, editable, f, picker)}
       {f.createdSecret !== null
         ? [
             <Dialog
@@ -1785,15 +1816,15 @@ const viewApiKeys = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup
               actions={[
                 <Button
                   label={t.t("common.action.copy")}
-                  onClick={Message.ClickedCopyApiKeySecret()}
+                  onClick={send(Message.ClickedCopyApiKeySecret())}
                 />,
                 <Button
                   label={t.t("settings.apiKeys.storedIt")}
                   variant={"primary"}
-                  onClick={Message.ClickedDismissApiKeySecret()}
+                  onClick={send(Message.ClickedDismissApiKeySecret())}
                 />,
               ]}
-              onClose={Message.ClickedDismissApiKeySecret()}
+              onClose={send(Message.ClickedDismissApiKeySecret())}
             />,
           ]
         : []}
@@ -1807,15 +1838,15 @@ const viewApiKeys = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup
               actions={[
                 <Button
                   label={t.t("common.action.cancel")}
-                  onClick={Message.ClickedCancelRevokeApiKey()}
+                  onClick={send(Message.ClickedCancelRevokeApiKey())}
                 />,
                 <Button
                   label={t.t("common.action.revoke")}
                   variant={"danger"}
-                  onClick={Message.ClickedConfirmRevokeApiKey()}
+                  onClick={send(Message.ClickedConfirmRevokeApiKey())}
                 />,
               ]}
-              onClose={Message.ClickedCancelRevokeApiKey()}
+              onClose={send(Message.ClickedCancelRevokeApiKey())}
             />,
           ]
         : []}
@@ -1828,11 +1859,11 @@ const viewApiKeys = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup
 const viewConnectedAppsList = (
   model: Model,
   ctx: PageContext,
-  _h: Html.H<Message>,
+  send: Send<Message>,
   t: ReturnType<typeof translator>,
   editable: boolean,
   rows: ReadonlyArray<ConnectedAppView>,
-): Markup<Message> => (
+): Markup => (
   <Card>
     <CardTitle title={t.t("settings.connectedApps.title")} />
     <p class={ui.muted}>{t.t("settings.connectedApps.intro")}</p>
@@ -1841,7 +1872,7 @@ const viewConnectedAppsList = (
       : rows.length === 0
         ? [<EmptyState title={t.t("settings.connectedApps.empty")} />]
         : [
-            <Table
+            <Table<ConnectedAppView>
               caption={t.t("settings.connectedApps.title")}
               rows={rows}
               rowKey={(g) => g.grantId}
@@ -1889,7 +1920,7 @@ const viewConnectedAppsList = (
                         label={t.t("common.action.revoke")}
                         small={true}
                         variant={"danger"}
-                        onClick={Message.ClickedAskRevokeApp({ grantId: g.grantId })}
+                        onClick={send(Message.ClickedAskRevokeApp({ grantId: g.grantId }))}
                       />
                     ) : (
                       ""
@@ -1901,7 +1932,7 @@ const viewConnectedAppsList = (
   </Card>
 );
 
-const viewConnectedApps = (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
+const viewConnectedApps = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const editable = canEditSettings(ctx);
   const rows = Remote.dataOf(model.connectedApps) ?? [];
@@ -1914,7 +1945,7 @@ const viewConnectedApps = (model: Model, ctx: PageContext, h: Html.H<Message>): 
 
   return (
     <div class={ui.stack}>
-      {viewConnectedAppsList(model, ctx, h, t, editable, rows)}
+      {viewConnectedAppsList(model, ctx, send, t, editable, rows)}
       {revoking !== undefined
         ? [
             <Dialog
@@ -1925,15 +1956,15 @@ const viewConnectedApps = (model: Model, ctx: PageContext, h: Html.H<Message>): 
               actions={[
                 <Button
                   label={t.t("common.action.cancel")}
-                  onClick={Message.ClickedCancelRevokeApp()}
+                  onClick={send(Message.ClickedCancelRevokeApp())}
                 />,
                 <Button
                   label={t.t("common.action.revoke")}
                   variant={"danger"}
-                  onClick={Message.ClickedConfirmRevokeApp()}
+                  onClick={send(Message.ClickedConfirmRevokeApp())}
                 />,
               ]}
-              onClose={Message.ClickedCancelRevokeApp()}
+              onClose={send(Message.ClickedCancelRevokeApp())}
             />,
           ]
         : []}
@@ -1943,7 +1974,7 @@ const viewConnectedApps = (model: Model, ctx: PageContext, h: Html.H<Message>): 
 
 // --- Section 11: Danger Zone --------------------------------------------------------------------
 
-const viewDangerZone = (model: Model, ctx: PageContext, _h: Html.H<Message>): Markup<Message> => {
+const viewDangerZone = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const isOwner = ctx.workspace?.role === "owner" && !ctx.workspace.closed;
   const members = Remote.dataOf(model.members) ?? [];
@@ -1965,7 +1996,7 @@ const viewDangerZone = (model: Model, ctx: PageContext, _h: Html.H<Message>): Ma
           <Button
             label={t.t("settings.dangerZone.export")}
             busy={model.dangerForm.exporting}
-            onClick={Message.ClickedStartExport()}
+            onClick={send(Message.ClickedStartExport())}
           />
         </div>
       </Card>
@@ -1991,7 +2022,11 @@ const viewDangerZone = (model: Model, ctx: PageContext, _h: Html.H<Message>): Ma
                     label: `${m.name} (${m.email})`,
                   })),
                 ]}
-                onChange={(userId) => Message.ChangedTransferTarget({ userId })}
+                onChange={(userId) =>
+                  userId === "" || Arr.some(candidates, (member) => member.userId === userId)
+                    ? send(Message.ChangedTransferTarget({ userId }))
+                    : undefined
+                }
               />,
               <div class={ui.row}>
                 <Button
@@ -1999,7 +2034,7 @@ const viewDangerZone = (model: Model, ctx: PageContext, _h: Html.H<Message>): Ma
                   variant="danger"
                   disabled={!isOwner || model.dangerForm.transferToUserId === ""}
                   busy={model.dangerForm.transferring}
-                  onClick={Message.ClickedAskTransfer()}
+                  onClick={send(Message.ClickedAskTransfer())}
                 />
               </div>,
             ]}
@@ -2012,7 +2047,7 @@ const viewDangerZone = (model: Model, ctx: PageContext, _h: Html.H<Message>): Ma
           label={t.t("settings.dangerZone.closeConfirm", { name: wsName })}
           value={model.dangerForm.closeConfirmName}
           disabled={!isOwner}
-          onInput={(value) => Message.ChangedCloseConfirm({ value })}
+          onInput={(value) => send(Message.ChangedCloseConfirm({ value }))}
         />
         <div class={ui.row}>
           <Button
@@ -2020,7 +2055,7 @@ const viewDangerZone = (model: Model, ctx: PageContext, _h: Html.H<Message>): Ma
             variant="danger"
             disabled={!canClose}
             busy={model.dangerForm.closing}
-            onClick={Message.ClickedCloseWorkspace()}
+            onClick={send(Message.ClickedCloseWorkspace())}
           />
         </div>
       </Card>
@@ -2034,15 +2069,15 @@ const viewDangerZone = (model: Model, ctx: PageContext, _h: Html.H<Message>): Ma
               actions={[
                 <Button
                   label={t.t("common.action.cancel")}
-                  onClick={Message.ClickedCancelTransfer()}
+                  onClick={send(Message.ClickedCancelTransfer())}
                 />,
                 <Button
                   label={t.t("common.action.confirm")}
                   variant="danger"
-                  onClick={Message.ClickedConfirmTransfer()}
+                  onClick={send(Message.ClickedConfirmTransfer())}
                 />,
               ]}
-              onClose={Message.ClickedCancelTransfer()}
+              onClose={send(Message.ClickedCancelTransfer())}
             />,
           ]
         : []}
@@ -2067,10 +2102,10 @@ const sectionViews = {
 };
 
 export const viewSettingsPage: {
-  (ctx: PageContext, h: Html.H<Message>): (model: Model) => Markup<Message>;
-  (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message>;
-} = Fn.dual(3, (model: Model, ctx: PageContext, h: Html.H<Message>): Markup<Message> => {
-  if (model.route._tag === "More") return viewMoreHub(ctx, h);
+  (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
+  (model: Model, ctx: PageContext, send: Send<Message>): Markup;
+} = Fn.dual(3, (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
+  if (model.route._tag === "More") return viewMoreHub(ctx);
 
   const t = translator(ctx.locale);
   const workspace = ctx.workspace;
@@ -2079,7 +2114,7 @@ export const viewSettingsPage: {
   const editable = canEditSettings(ctx);
   const subtitle = workspace === null ? undefined : { subtitle: workspace.name };
 
-  const body = sectionViews[section](model, ctx, h);
+  const body = sectionViews[section](model, ctx, send);
 
   return (
     <Page>
