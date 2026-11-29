@@ -85,6 +85,21 @@ that record in a verification commit after the product changes.
 
 ## Verification record
 
+At `2a2a67e5` (rebased cleanly from `452da07bd7b3b1f1e0040d67ef5b782c362b92c5`
+onto `origin/main`; PR CI passed on `97d954ff`), making the public header a
+`@container` with progressive collapse (`Mark` below `500px`, full `Lockup` at
+`500px+`, and `Account` icon + label at `580px+` with the `user` icon always
+visible) and migrating component/page responsive breakpoints across
+`apps/web/src` from viewport media queries to container queries passed all 115
+auth, smoke, and feedback Playwright tests across desktop and mobile Chromium
+(one worker on ports 34189 and 34190 with Playwright 1.65.1, Chromium
+159.0.8154.6, Bun 1.4.4, and Node 24.18.0). The new smoke test verifies a
+single-line public header with zero horizontal overflow at `432 × 809` and
+`390 × 844`, full `Lockup` with icon-only Account at `540 × 809`, and full
+`Lockup` plus Account text at `640 × 809`. `bun run check:changed`,
+`bun run verify:formal --check-digests`, and the static web build
+(`dist/index.html`, hashed assets, `dist/assets/brand`, `dist/fonts`) passed.
+
 At `5a36432553bc219bc69dd5da5e52a41c670ab1f8` (rebased cleanly from `3f28e3e2`
 onto `530f0ff0`), clearing the captured area
 screenshot and pending comment when dismissing the visual feedback dialog via

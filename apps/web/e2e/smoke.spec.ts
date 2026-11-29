@@ -1674,4 +1674,55 @@ if (!("Bun" in globalThis)) {
 
     errors.assertClean();
   });
+
+  test("keeps the public header on one line with progressive container-query collapse", async ({
+    page,
+  }) => {
+    const errors = attachErrorGuards(page);
+    await page.setViewportSize({ width: 432, height: 809 });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+
+    const header = page.locator('[data-slot="public"] > header');
+    const brandMark = header.locator('[data-slot="brand-mark"]');
+    const brandLockup = header.locator('[data-slot="brand-lockup"]');
+    const accountLink = header.locator('a[href="/account/profile"]');
+    const accountIcon = accountLink.locator('span[aria-hidden="true"]');
+    const accountText = accountLink.locator("span:not([aria-hidden])");
+
+    await expect(accountLink).toBeVisible();
+
+    // 432px and 390px: single-line header, mark only, account icon only.
+    for (const width of [432, 390]) {
+      await page.setViewportSize({ width, height: 809 });
+      await expect(brandMark).toBeVisible();
+      await expect(brandLockup).toBeHidden();
+      await expect(accountIcon).toBeVisible();
+      await expect(accountText).toBeHidden();
+      const box = await header.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box?.height ?? 999).toBeLessThan(64);
+      const overflow = await header.evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(overflow).toBeLessThanOrEqual(1);
+    }
+
+    // 540px: full lockup returns before account text so space is used progressively.
+    await page.setViewportSize({ width: 540, height: 809 });
+    await expect(brandMark).toBeHidden();
+    await expect(brandLockup).toBeVisible();
+    await expect(accountIcon).toBeVisible();
+    await expect(accountText).toBeHidden();
+    const midBox = await header.boundingBox();
+    expect(midBox?.height ?? 999).toBeLessThan(64);
+
+    // 640px: full lockup and account icon + text label both visible.
+    await page.setViewportSize({ width: 640, height: 809 });
+    await expect(brandMark).toBeHidden();
+    await expect(brandLockup).toBeVisible();
+    await expect(accountIcon).toBeVisible();
+    await expect(accountText).toBeVisible();
+    const wideBox = await header.boundingBox();
+    expect(wideBox?.height ?? 999).toBeLessThan(64);
+
+    errors.assertClean();
+  });
 }

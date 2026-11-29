@@ -1422,7 +1422,7 @@ const renderTemplateForm = (
           ...Arr.map(model.lines, (line) => (
             <div
               key={line.key}
-              class="grid grid-cols-2 items-start gap-2 border-b border-outline-variant py-2.5 last:border-b-0 lg:grid-cols-[minmax(0,2.2fr)_76px_76px_110px_140px_auto]"
+              class="grid grid-cols-2 items-start gap-2 border-b border-outline-variant py-2.5 last:border-b-0 @[760px]:grid-cols-[minmax(0,2.2fr)_76px_76px_110px_140px_auto]"
             >
               <TextField
                 id={`tl-desc-${line.key}`}

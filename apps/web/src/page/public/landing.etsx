@@ -182,10 +182,10 @@ const viewImpl = (model: Model, ctx: PageContext, _send: Send<Message>): Markup 
   return (
     <div class="flex flex-col gap-12 pb-16" data-slot="landing">
       <section
-        class="kb-pattern relative border-b border-outline-variant bg-surface-container-low px-4 py-8 min-[761px]:px-7 min-[761px]:py-14"
+        class="kb-pattern relative border-b border-outline-variant bg-surface-container-low px-4 py-8 @[761px]:px-7 @[761px]:py-14"
         data-slot="landing-hero"
       >
-        <div class="mx-auto grid max-w-[1120px] grid-cols-[minmax(0,1fr)] items-center gap-9 min-[761px]:grid-cols-[minmax(0,1.25fr)_minmax(0,0.9fr)]">
+        <div class="mx-auto grid max-w-[1120px] grid-cols-[minmax(0,1fr)] items-center gap-9 @[761px]:grid-cols-[minmax(0,1.25fr)_minmax(0,0.9fr)]">
           <div class="flex flex-col gap-4.5 rounded-panel border border-outline-variant bg-[color-mix(in_srgb,var(--md-sys-color-surface)_92%,transparent)] p-7">
             <div class={ui.row}>
               <Lockup layout="horizontal" height={32} />
@@ -227,7 +227,7 @@ const viewImpl = (model: Model, ctx: PageContext, _send: Send<Message>): Markup 
           </aside>
         </div>
       </section>
-      <section class="mx-auto flex w-full max-w-[1120px] flex-col gap-5 px-4 min-[761px]:px-7">
+      <section class="mx-auto flex w-full max-w-[1120px] flex-col gap-5 px-4 @[761px]:px-7">
         <h2>{local(ctx.locale, "featuresHeading")}</h2>
         <div class="grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-4">
           {Arr.map(FEATURES, (f) => (
@@ -243,7 +243,7 @@ const viewImpl = (model: Model, ctx: PageContext, _send: Send<Message>): Markup 
           ))}
         </div>
       </section>
-      <section class="mx-auto flex w-full max-w-[1120px] flex-col gap-5 px-4 min-[761px]:px-7">
+      <section class="mx-auto flex w-full max-w-[1120px] flex-col gap-5 px-4 @[761px]:px-7">
         <div class="flex flex-wrap items-center justify-between gap-4 rounded-panel border border-outline-variant bg-surface-container-low px-6 py-5">
           <div class="flex flex-col gap-1">
             <strong>{t.t("app.name")}</strong>
