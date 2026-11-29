@@ -273,6 +273,11 @@ type StatefulChildren<T, RV> = T extends {
   ? { readonly children: (parts: Parts) => View.Content<Action, RV> }
   : { readonly children?: never };
 
+type Container<P> = <R>(props: P & { readonly children: Children<R> }) => View.Content<Action, R>;
+
+type ContainerTarget = (...args: never[]) => View.Content<Action, unknown>;
+type ContainerProps<T extends ContainerTarget> = Omit<Parameters<T>[0], "children">;
+
 export function comp<
   Tag extends string,
   P extends PropSchemas,
@@ -330,11 +335,13 @@ export function comp<T extends ComponentTarget, Msg, RV = never>(
   props: CompProps<NoInfer<T>, Msg> & StatefulChildren<NoInfer<T>, RV>,
 ): CompReturn<T, Action, RV>;
 export function comp<P, R>(
-  target: <ChildR>(
-    props: P & { readonly children?: Children<ChildR> },
-  ) => View.Content<Action, ChildR>,
+  target: Container<P>,
   props: P & { readonly children: Children<R> },
 ): View.Content<Action, R>;
+export function comp<T extends ContainerTarget, const C extends Children<unknown>>(
+  target: T & Container<ContainerProps<NoInfer<T>>>,
+  props: ContainerProps<NoInfer<T>> & { readonly children: C },
+): View.Content<Action, View.Requirements<C>>;
 export function comp<P, R>(
   target: ((props: P) => R) & {
     readonly tag?: never;

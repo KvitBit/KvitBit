@@ -308,9 +308,22 @@ const mixedRequirements = (
   </div>
 );
 const wrappedRequirements = <Card title="Services">{mixedRequirements}</Card>;
+const siblingRequirements = (
+  <Card title="Services">
+    <input onMount={MountFilter()} />
+    <span onMount={OtherMount()} />
+  </Card>
+);
 type MixedRequirements = import("@effect/ui").View.Requirements<typeof wrappedRequirements>;
 export const _assertMixedRequirements: [MixedRequirements] extends [Analytics | OTHER]
   ? [Analytics | OTHER] extends [MixedRequirements]
+    ? true
+    : never
+  : never = true;
+
+type SiblingRequirements = import("@effect/ui").View.Requirements<typeof siblingRequirements>;
+export const _assertSiblingRequirements: [SiblingRequirements] extends [Analytics | OTHER]
+  ? [Analytics | OTHER] extends [SiblingRequirements]
     ? true
     : never
   : never = true;
