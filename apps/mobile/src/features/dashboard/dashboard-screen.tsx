@@ -26,6 +26,7 @@ import {
   Button,
   Card,
   type Choice,
+  DashboardOverviewSkeleton,
   ListRow,
   Screen,
   Section,
@@ -42,7 +43,7 @@ import {
   canWriteWorkspace,
   type DashboardActivity,
   type DashboardPeriodPreset,
-  isWorkspaceEmpty,
+  dashboardViewMode,
   periodRange,
   pragueToday,
   type RecentDashboardDocuments,
@@ -72,7 +73,11 @@ export function DashboardContent(props: DashboardContentProps) {
   const { workspace, userName, onNavigate } = props;
   const ws = workspace.slug;
   const writable = canWriteWorkspace(workspace);
-  const empty = writable && isWorkspaceEmpty(props.recentDocs, props.hasExpenses);
+  const mode = dashboardViewMode({
+    workspace,
+    documents: props.recentDocs,
+    hasExpenses: props.hasExpenses,
+  });
   const openReport = (report: ReportKind) =>
     onNavigate({ _tag: "Reports", ws, report, period: props.reportPeriod });
 
@@ -98,49 +103,54 @@ export function DashboardContent(props: DashboardContentProps) {
     </>
   );
 
+  const body =
+    mode === "empty" ? (
+      <GettingStarted workspace={workspace} onNavigate={onNavigate} />
+    ) : mode === "loading" ? (
+      <DashboardOverviewSkeleton label={t("common.state.loading")} />
+    ) : (
+      <>
+        <SegmentedChoice
+          label={t("reports.suite.period")}
+          value={props.preset}
+          choices={periodChoices}
+          onChange={props.onSelectPreset}
+        />
+        {writable ? <QuickActions ws={ws} onNavigate={onNavigate} /> : null}
+        <DashboardOverview
+          state={props.dashboard}
+          onRetry={props.onRetryDashboard}
+          onOpenReport={openReport}
+          onOpenIncompleteExpenses={() =>
+            onNavigate({ _tag: "Expenses", ws, query: { incomplete: true } })
+          }
+        />
+        <OverdueDocuments
+          ws={ws}
+          onNavigate={onNavigate}
+          state={props.overdueDocs}
+          onRetry={props.onRetryOverdue}
+          openReceivables={() => openReport("receivables")}
+        />
+        <RecentActivity
+          ws={ws}
+          onNavigate={onNavigate}
+          state={props.activity}
+          onRetry={props.onRetryActivity}
+        />
+        <RecentDocuments
+          ws={ws}
+          onNavigate={onNavigate}
+          state={props.recentDocs}
+          onRetry={props.onRetryRecent}
+        />
+      </>
+    );
+
   return (
     <View className="gap-4">
       {header}
-      {empty ? (
-        <GettingStarted workspace={workspace} onNavigate={onNavigate} />
-      ) : (
-        <>
-          <SegmentedChoice
-            label={t("reports.suite.period")}
-            value={props.preset}
-            choices={periodChoices}
-            onChange={props.onSelectPreset}
-          />
-          {writable ? <QuickActions ws={ws} onNavigate={onNavigate} /> : null}
-          <DashboardOverview
-            state={props.dashboard}
-            onRetry={props.onRetryDashboard}
-            onOpenReport={openReport}
-            onOpenIncompleteExpenses={() =>
-              onNavigate({ _tag: "Expenses", ws, query: { incomplete: true } })
-            }
-          />
-          <OverdueDocuments
-            ws={ws}
-            onNavigate={onNavigate}
-            state={props.overdueDocs}
-            onRetry={props.onRetryOverdue}
-            openReceivables={() => openReport("receivables")}
-          />
-          <RecentActivity
-            ws={ws}
-            onNavigate={onNavigate}
-            state={props.activity}
-            onRetry={props.onRetryActivity}
-          />
-          <RecentDocuments
-            ws={ws}
-            onNavigate={onNavigate}
-            state={props.recentDocs}
-            onRetry={props.onRetryRecent}
-          />
-        </>
-      )}
+      {body}
     </View>
   );
 }
