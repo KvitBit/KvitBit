@@ -1,5 +1,4 @@
 // @effect-diagnostics missingPipeableSignature:off
-import type { Html } from "@effect/ui/html";
 /**
  * Live Material 3 theme injection. The resolved HCT tonal schemes (light, dark, medium and high
  * contrast) are serialized by @kvitbit/ui-port into `--md-sys-color-*`, `--kb-color-*` and the
@@ -35,6 +34,6 @@ export const themeCss: {
   (choice: ThemeChoice, style: Prefs["style"]): string;
 } = Fn.dual(2, themeCssImpl);
 
-export const ThemeStyle = <M,>(_h: Html.H<M>, { prefs }: { readonly prefs: Prefs }): Markup<M> => (
+export const ThemeStyle = ({ prefs }: { readonly prefs: Prefs }): Markup => (
   <style id="kb-theme-vars">{themeCss(prefs.theme, prefs.style)}</style>
 );

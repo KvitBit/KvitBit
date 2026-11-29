@@ -26,6 +26,18 @@ const rootEffectImport = 'import * as Lib from "effect";';
 
 const ruleCases: readonly RuleCase[] = [
   {
+    rule: "no-leaked-send",
+    directory: "apps/web/src",
+    invalid: "const alias = send;",
+    valid: "const action = send(message);",
+  },
+  {
+    rule: "no-create-send",
+    directory: "apps/web/src",
+    invalid: "createSend(owner);",
+    valid: "send(message);",
+  },
+  {
     rule: "no-non-jsx-effect-ui",
     directory: "apps/web/src",
     invalid: "UiButton(h);",
@@ -142,6 +154,46 @@ const serverEntryCases = Arr.map(["main", "migrate", "worker"], (entry) => ({
 }));
 
 const scopeCases = [
+  ...Arr.map(
+    [
+      "export const send = make();",
+      "export let send = make();",
+      "export var send = make();",
+      "export { send };",
+      "export { send as dispatch };",
+      "export default send;",
+      "function f() { return send; }",
+      "const f = () => send;",
+      "const f = () => ({ send });",
+      "function f() { return [{ nested: send }]; }",
+      "const s = send;",
+      "let s = send;",
+      "var s = send;",
+      "s = send;",
+      "obj.x = send;",
+    ],
+    (source, index) => ({
+      file: `apps/web/src/send-invalid-${index}.ts`,
+      source,
+      rules: ["no-leaked-send"],
+    }),
+  ),
+  {
+    file: "apps/web/src/send-valid.ts",
+    source: "const f = () => ({ send: send(msg), nested: [send(msg)] });",
+    rules: [],
+  },
+  ...Arr.map(["apps/web/src/app/page.ts", "apps/web/src/main.tsx"], (file) => ({
+    file,
+    source:
+      "import { createSend } from 'jsx'; export const render = () => { const send = createSend(owner); return send(msg); };",
+    rules: [],
+  })),
+  {
+    file: "apps/web/src/send-factory.ts",
+    source: "import { createSend as make } from 'jsx'; make(owner); jsx.createSend(owner);",
+    rules: ["no-create-send", "no-create-send"],
+  },
   ...Arr.map(
     [
       "h.div",

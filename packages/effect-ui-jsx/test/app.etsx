@@ -1,6 +1,6 @@
 import { Command, Component, Mount, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
-import { reflectCustomAttributes } from "@kvitbit/effect-ui-jsx/runtime";
+import { createSend, reflectCustomAttributes, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -17,6 +17,8 @@ const LikeMessage = UiSchema.TaggedEnum({
   ClickedLike: {},
   CompletedTrack: {},
 });
+
+const sendLike = createSend<typeof LikeMessage.Type>(Symbol("like"));
 
 const LikeEvents = UiSchema.TaggedEnum({
   Liked: { count: Schema.Finite },
@@ -92,22 +94,24 @@ export const LikeButton = Html.component({
     },
     CompletedTrack: ($) => $.model,
   },
-  view: (h, model) => (
-    <UiButton
-      disabled={false}
-      onAction={LikeMessage.ClickedLike()}
-      onValueChanged={LikeMessage.ClickedLike()}
-      onMount={MountLike()}
-    >
-      <button
-        class={["btn", model.likes > 0 && "btn-liked"]}
-        type="button"
-        onClick={LikeMessage.ClickedLike()}
+  view: (h, model) =>
+    renderActions(
+      h,
+      <UiButton
+        disabled={false}
+        onAction={sendLike(LikeMessage.ClickedLike())}
+        onValueChanged={sendLike(LikeMessage.ClickedLike())}
+        onMount={MountLike()}
       >
-        {`${h.props.label} (${model.likes})`}
-      </button>
-    </UiButton>
-  ),
+        <button
+          class={["btn", model.likes > 0 && "btn-liked"]}
+          type="button"
+          onClick={sendLike(LikeMessage.ClickedLike())}
+        >
+          {`${h.props.label} (${model.likes})`}
+        </button>
+      </UiButton>,
+    ),
 });
 
 // 4. Shared-state Provider + Reader (to prove `reads`/`shares` nesting survives JSX)
@@ -140,7 +144,8 @@ export const CartBadge = Html.component({
 }).make({
   init: () => null,
   update: ($) => $.model,
-  view: (h) => <span data-testid="cart-badge">{`Cart: ${h.reads.cart.items}`}</span>,
+  view: (h) =>
+    renderActions(h, <span data-testid="cart-badge">{`Cart: ${h.reads.cart.items}`}</span>),
 });
 
 // 5. Parent Page combining lowercase HTML, custom elements, child component, provider, and fragment
@@ -148,6 +153,8 @@ const PageMessage = UiSchema.TaggedEnum({
   UpdatedFilter: { value: Schema.String },
   NotedLike: { count: Schema.Finite },
 });
+
+const sendPage = createSend<typeof PageMessage.Type>(Symbol("page"));
 
 export const filterRef = Html.ref("filter", "input");
 export const MountFilter = Mount.make("MountFilter", { args: {} }, (_node: HTMLInputElement) =>
@@ -167,17 +174,19 @@ export const Page = Html.component({
     UpdatedFilter: ($, { value }) => $.evolve({ filter: value }),
     NotedLike: ($, { count }) => $.evolve({ lastLikeCount: count }),
   },
-  view: (_h, model) => {
+  view: (h, model) => {
     const favorite = (
       <>
         <LikeButton
+          handle={h}
           label="Star"
           onEmit={{ Liked: ({ count }) => PageMessage.NotedLike({ count }) }}
         />
         <Badge label="Favorite item" tone="strong" />
       </>
     );
-    return (
+    return renderActions(
+      h,
       <main class="page bg-emerald-700 gap-3.5">
         <style id="demo-theme">{".page > span { color: inherit; }"}</style>
         <DemoHeading />
@@ -187,7 +196,7 @@ export const Page = Html.component({
           value={model.filter}
           onMount={MountFilter()}
           ref={filterRef}
-          onInput={(e) => PageMessage.UpdatedFilter({ value: e.value })}
+          onInput={(e) => sendPage(PageMessage.UpdatedFilter({ value: e.value }))}
         />
         <select aria-label="Filter options">
           {Arr.map([model.filter || "all"], (value) => (
@@ -201,16 +210,19 @@ export const Page = Html.component({
         <Card title="Favorites">{favorite}</Card>
         <UiSeparator orientation="vertical" decorative aria-hidden />
         <UiSeparator orientation="horizontal" decorative={false} aria-hidden={false} />
-        <LabeledButton label="Clear filter" onClick={PageMessage.UpdatedFilter({ value: "" })} />
-        <CartProvider>
+        <LabeledButton
+          label="Clear filter"
+          onClick={sendPage(PageMessage.UpdatedFilter({ value: "" }))}
+        />
+        <CartProvider handle={h}>
           {() => (
             <aside>
-              <CartBadge />
+              <CartBadge handle={h} />
             </aside>
           )}
         </CartProvider>
         <p data-testid="summary">{`Filter=${model.filter} Likes=${model.lastLikeCount}`}</p>
-      </main>
+      </main>,
     );
   },
 });
@@ -237,13 +249,15 @@ const MappedChildren = Html.component({
     UpdatedFilter: ($) => $.model,
     NotedLike: ($) => $.model,
   },
-  view: (_h, labels) => (
-    <div>
-      {Arr.map(labels, (label) => (
-        <LikeButton label={label} />
-      ))}
-    </div>
-  ),
+  view: (h, labels) =>
+    renderActions(
+      h,
+      <div>
+        {Arr.map(labels, (label) => (
+          <LikeButton handle={h} label={label} />
+        ))}
+      </div>,
+    ),
 });
 
 type MappedRequirements = typeof MappedChildren extends {
@@ -259,3 +273,44 @@ export const _assertMappedRequirements: IsAny<MappedRequirements> extends true
       ? true
       : never
     : never = true;
+
+const ChildShape = (props: {
+  readonly children?: import("@kvitbit/effect-ui-jsx/runtime").Children;
+}) => props;
+
+export const childShapes = {
+  absent: <ChildShape />,
+  single: <ChildShape>{0}</ChildShape>,
+  many: (
+    <ChildShape>
+      {false}
+      {null}
+      {[["nested"], true]}
+    </ChildShape>
+  ),
+  fragment: (
+    <>
+      {false}
+      {null}
+      {[["nested"], 0, true]}
+    </>
+  ),
+};
+
+export class OTHER extends Context.Service<OTHER, { readonly ok: boolean }>()(
+  "@kvitbit/effect-ui-jsx/test/app/OTHER",
+) {}
+const OtherMount = Mount.make("OtherMount", { args: {} }, () => Effect.as(OTHER, Component.noop));
+const mixedRequirements = (
+  <div>
+    <input onMount={MountFilter()} />
+    <span onMount={OtherMount()} />
+  </div>
+);
+const wrappedRequirements = <Card title="Services">{mixedRequirements}</Card>;
+type MixedRequirements = import("@effect/ui").View.Requirements<typeof wrappedRequirements>;
+export const _assertMixedRequirements: [MixedRequirements] extends [Analytics | OTHER]
+  ? [Analytics | OTHER] extends [MixedRequirements]
+    ? true
+    : never
+  : never = true;

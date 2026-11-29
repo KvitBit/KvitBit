@@ -3,8 +3,7 @@ import * as t from "@babel/types";
 import { encodedLength, MappedCodeBuilder, stringIndexToPosition } from "ts-content-mapper";
 
 /**
- * Bind a JSX factory to the surrounding view's typed HTML handle. The
- * generated calls retain their individual prop and child source spans.
+ * Lower JSX to runtime calls and preserve prop and child source spans.
  * @param {string} content
  * @param {{fileName?: string, positionEncoding?: import("ts-content-mapper").PositionEncoding}} options
  * @returns {import("ts-content-mapper").TransformResult}
@@ -43,18 +42,10 @@ export function transformEtsx(content, options = {}) {
   if (diagnostics.length > 0) return { ...builder.build(".ts"), diagnostics };
 
   const jsxNodes = [];
-  const scopes = [];
   const identifiers = new Set();
   t.traverseFast(ast, (node) => {
     if (t.isJSXElement(node) || t.isJSXFragment(node)) jsxNodes.push(node);
     if (t.isIdentifier(node)) identifiers.add(node.name);
-    if (t.isFunction(node)) {
-      const handle = node.params.find(
-        (param) => t.isIdentifier(param) && (param.name === "h" || param.name === "_h"),
-      );
-      if (handle !== undefined)
-        scopes.push({ body: node.body, end: node.end, handle: handle.name });
-    }
   });
 
   if (jsxNodes.length === 0) {
@@ -63,69 +54,28 @@ export function transformEtsx(content, options = {}) {
 
   const startOf = (node) => node.start;
   const endOf = (node) => node.end;
-  scopes.sort(
-    (left, right) => left.body.end - left.body.start - (right.body.end - right.body.start),
-  );
-  const owners = new Set();
-  for (const node of jsxNodes) {
-    const owner = scopes.find(({ body }) => body.start <= node.start && node.end <= body.end);
-    if (owner !== undefined) owners.add(owner);
-    else {
-      diagnostics.push({
-        messageText: "JSX needs an enclosing view or helper with an h or _h parameter.",
-        start: stringIndexToPosition(content, node.start, positionEncoding),
-        length: encodedLength("<", positionEncoding),
-        code: 3,
-      });
-    }
-  }
-  if (diagnostics.length > 0) return { ...builder.build(".ts"), diagnostics };
-
   const freshName = (prefix) => {
     let name = prefix;
     while (identifiers.has(name)) name += "_";
     identifiers.add(name);
     return name;
   };
-  const factory = freshName("__effectUiJsx");
-  const create = freshName("__createEffectUiJsx");
-  const insertions = new Map();
-  const insert = (at, text) => insertions.set(at, (insertions.get(at) ?? "") + text);
-  for (const { body, end, handle } of owners) {
-    const binding = `const ${factory} = ${create}(${handle}); `;
-    if (t.isBlockStatement(body)) {
-      insert(body.directives.at(-1)?.end ?? body.start + 1, `\n${binding}`);
-    } else {
-      insert(body.extra?.parenStart ?? body.start, `{ ${binding}return `);
-      insert(end, "; }");
-    }
-  }
-  builder.append(`import { createJsx as ${create} } from "@kvitbit/effect-ui-jsx/runtime";\n`);
-
-  const appendVerbatim = (start, end) => {
-    let cursor = start;
-    for (const [position, value] of insertions) {
-      if (position < cursor || position > end) continue;
-      builder.appendVerbatim(cursor, position);
-      builder.append(value);
-      insertions.delete(position);
-      cursor = position;
-    }
-    builder.appendVerbatim(cursor, end);
-  };
-  const inOrder = [...insertions].sort(([left], [right]) => left - right);
-  insertions.clear();
-  for (const [position, value] of inOrder) insertions.set(position, value);
+  const tagName = freshName("__effectUiTag");
+  const compName = freshName("__effectUiComp");
+  const fragName = freshName("__effectUiFrag");
+  builder.append(
+    `import { tag as ${tagName}, comp as ${compName}, frag as ${fragName} } from "@kvitbit/effect-ui-jsx/runtime";\n`,
+  );
 
   const emitRange = (start, end) => {
     let cursor = start;
     for (const node of jsxNodes) {
       if (startOf(node) < cursor || endOf(node) > end) continue;
-      appendVerbatim(cursor, startOf(node));
+      builder.appendVerbatim(cursor, startOf(node));
       emitJsx(node);
       cursor = endOf(node);
     }
-    appendVerbatim(cursor, end);
+    builder.appendVerbatim(cursor, end);
   };
 
   const emitExpression = (node) => {
@@ -174,12 +124,8 @@ export function transformEtsx(content, options = {}) {
     }
   };
 
-  const emitProps = (node, isIntrinsic) => {
-    if (t.isJSXFragment(node)) {
-      builder.append("null");
-      return;
-    }
-    if (node.openingElement.attributes.length === 0) {
+  const emitProps = (node, isIntrinsic, children) => {
+    if (node.openingElement.attributes.length === 0 && children.length === 0) {
       builder.appendAtom(
         isIntrinsic ? "null" : "{}",
         startOf(node.openingElement.name),
@@ -216,13 +162,22 @@ export function transformEtsx(content, options = {}) {
       }
       builder.append(", ");
     }
+    if (children.length > 0) {
+      builder.append("children: ");
+      if (children.length > 1) builder.append("[");
+      children.forEach((child, index) => {
+        if (index > 0) builder.append(", ");
+        emitChild(child);
+      });
+      if (children.length > 1) builder.append("]");
+    }
     builder.append("}");
   };
 
   const emitJsx = (node) => {
     const children = getChildren(node);
     if (t.isJSXFragment(node)) {
-      builder.append(`${factory}.frag(`);
+      builder.append(`${fragName}(`);
       children.forEach((child, index) => {
         if (index > 0) builder.append(", ");
         emitChild(child);
@@ -235,22 +190,22 @@ export function transformEtsx(content, options = {}) {
     const isIntrinsic =
       t.isJSXNamespacedName(name) || (t.isJSXIdentifier(name) && t.react.isCompatTag(name.name));
     if (isIntrinsic) {
-      builder.append(`${factory}.tag(`);
+      builder.append(`${tagName}(`);
       const tag = t.isJSXNamespacedName(name)
         ? `${name.namespace.name}:${name.name.name}`
         : name.name;
       builder.appendAlias(JSON.stringify(tag), startOf(name), endOf(name));
     } else {
-      builder.append(`${factory}.comp(`);
+      builder.append(`${compName}(`);
       builder.appendVerbatim(startOf(name), endOf(name));
       if (opening.typeParameters) {
         builder.appendVerbatim(startOf(opening.typeParameters), endOf(opening.typeParameters));
       }
-      builder.append(`)(${factory}.h, `);
+      builder.append(", ");
     }
     if (isIntrinsic) builder.append(", ");
-    emitProps(node, isIntrinsic);
-    for (const child of children) {
+    emitProps(node, isIntrinsic, isIntrinsic ? [] : children);
+    for (const child of isIntrinsic ? children : []) {
       builder.append(", ");
       emitChild(child);
     }

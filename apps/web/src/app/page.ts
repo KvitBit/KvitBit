@@ -1,6 +1,12 @@
 import { Head } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { WorkspaceSummary } from "@kvitbit/domain";
+import {
+  assertActionOwner,
+  createSend,
+  renderActions,
+  type Send,
+} from "@kvitbit/effect-ui-jsx/runtime";
 import { ViewModels } from "@kvitbit/ui-port";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
@@ -42,15 +48,17 @@ interface PageDefinition<Model, Message, PageRoute extends Route> {
   readonly Message: Schema.Codec<Message, unknown, never, never>;
   readonly init: (route: PageRoute, ctx: PageContext) => PageReturn<Model, Message>;
   readonly update: (model: Model, message: Message, ctx: PageContext) => PageReturn<Model, Message>;
-  readonly view: (model: Model, ctx: PageContext, h: Html.H<Message>) => Markup<Message>;
+  readonly view: (model: Model, ctx: PageContext, send: Send<Message>) => Markup;
   readonly title: (model: Model, ctx: PageContext) => string;
 }
 
 const definePageImpl = <const Name extends string, Model, Message, PageRoute extends Route>(
   name: Name,
   page: PageDefinition<Model, Message, PageRoute>,
-) =>
-  Html.component({
+) => {
+  const owner = Symbol(name);
+  const send = createSend<Message>(owner);
+  return Html.component({
     name,
     props: PageContext,
     model: page.Model,
@@ -72,13 +80,15 @@ const definePageImpl = <const Name extends string, Model, Message, PageRoute ext
       return result.outMessage === undefined ? step : step.emit(result.outMessage);
     },
     update: ($, message) => {
+      assertActionOwner(owner, message);
       const result = page.update($.model, message, $.props);
       const step = $.set(result.model).run(...(result.commands ?? []));
       return result.outMessage === undefined ? step : step.emit(result.outMessage);
     },
-    view: (h, model) => page.view(model, h.props, h),
+    view: (h, model) => renderActions(h, page.view(model, h.props, send)),
     head: ({ model, props }) => [Head.title(`${page.title(model, props)} · Kvitbit`)],
   });
+};
 
 export const definePage: {
   <const Name extends string, Model, Message, PageRoute extends Route>(

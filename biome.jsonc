@@ -27,6 +27,14 @@
   },
   "plugins": [
     {
+      "path": "./lint/no-leaked-send.grit",
+      "includes": ["apps/web/src/**"]
+    },
+    {
+      "path": "./lint/no-create-send.grit",
+      "includes": ["apps/web/src/**", "!apps/web/src/app/page.ts", "!apps/web/src/main.tsx"]
+    },
+    {
       "path": "./lint/no-non-jsx-effect-ui.grit",
       "includes": ["apps/web/src/**"]
     },

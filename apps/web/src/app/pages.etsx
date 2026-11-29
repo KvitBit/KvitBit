@@ -205,71 +205,70 @@ const AccountPage = definePage("Account", {
   view: Account.view,
   title: Account.title,
 });
-export const RoutePage = <Message,>(
-  _h: Html.H<Message>,
-  {
-    ctx,
-    path,
-    onIntent,
-  }: {
-    readonly ctx: PageContext;
-    readonly path: string;
-    readonly onIntent: (intent: Intent) => Message;
-  },
-) => {
+export const RoutePage = <Message,>({
+  ctx,
+  handle,
+  path,
+  onIntent,
+}: {
+  readonly ctx: PageContext;
+  readonly handle: Html.H<Message>;
+  readonly path: string;
+  readonly onIntent: (intent: Intent) => Message;
+}) => {
   const options = { ...ctx, key: path, onEmit: onIntent };
   switch (ctx.route._tag) {
     case "Landing":
-      return <LandingPage {...options} />;
+      return <LandingPage handle={handle} {...options} />;
     case "McpDocs":
-      return <McpDocsPage {...options} />;
+      return <McpDocsPage handle={handle} {...options} />;
     case "Legal":
-      return <LegalPage {...options} />;
+      return <LegalPage handle={handle} {...options} />;
     case "SignUp":
     case "SignIn":
     case "CheckEmail":
     case "AuthLink":
     case "ResetPassword":
-      return <AuthPage {...options} />;
+      return <AuthPage handle={handle} {...options} />;
     case "AndroidDownload":
-      return <AndroidPage {...options} />;
+      return <AndroidPage handle={handle} {...options} />;
     case "Share":
-      return <SharePage {...options} />;
+      return <SharePage handle={handle} {...options} />;
     case "McpConsent":
-      return <ConsentPage {...options} />;
+      return <ConsentPage handle={handle} {...options} />;
     case "Invitation":
-      return <InvitationPage {...options} />;
+      return <InvitationPage handle={handle} {...options} />;
     case "Error":
-      return <ErrorPagePage {...options} />;
+      return <ErrorPagePage handle={handle} {...options} />;
     case "Onboarding":
-      return <OnboardingPage {...options} />;
+      return <OnboardingPage handle={handle} {...options} />;
     case "Dashboard":
-      return <DashboardPage {...options} />;
+      return <DashboardPage handle={handle} {...options} />;
     case "Documents":
-      return <DocumentsPage {...options} />;
+      return <DocumentsPage handle={handle} {...options} />;
     case "DocumentNew":
     case "DocumentEdit":
-      return <DocumentEditorPage {...options} />;
+      return <DocumentEditorPage handle={handle} {...options} />;
     case "Document":
-      return <DocumentDetailPage {...options} />;
+      return <DocumentDetailPage handle={handle} {...options} />;
     case "Templates":
     case "Template":
-      return <TemplatesPage {...options} />;
+      return <TemplatesPage handle={handle} {...options} />;
     case "Contacts":
     case "Contact":
-      return <ContactsPage {...options} />;
+      return <ContactsPage handle={handle} {...options} />;
     case "PriceList":
-      return <PriceListPage {...options} />;
+      return <PriceListPage handle={handle} {...options} />;
     case "Expenses":
     case "ExpenseCapture":
     case "Expense":
-      return <ExpensesPage {...options} />;
+      return <ExpensesPage handle={handle} {...options} />;
     case "Reports":
-      return <ReportsPage {...options} />;
+      return <ReportsPage handle={handle} {...options} />;
     case "Settings":
     case "More":
-      return <SettingsPage {...options} />;
+      return <SettingsPage handle={handle} {...options} />;
     case "Account":
-      return <AccountPage {...options} />;
+      return <AccountPage handle={handle} {...options} />;
   }
 };

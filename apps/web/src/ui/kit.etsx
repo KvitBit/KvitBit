@@ -1,6 +1,5 @@
 // @effect-diagnostics missingPipeableSignature:off
-import type { View } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
+import type { Action, Children } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { type Markup, withAttributes } from "./html";
@@ -56,32 +55,32 @@ import {
 } from "./styles";
 
 /**
- * Shared view helpers over Effect UI’s `h` builder and `@ui-sdk/web` custom elements. Pages
+ * Shared JSX components backed by Effect UI and `@ui-sdk/web` custom elements. Pages
  * compose these instead of re-styling raw elements, so every control carries the same Tailwind v4
  * + CVA Material 3 roles, keyboard/focus behavior, ARIA attributes, and agent discoverability.
  * Helpers take already-translated strings; money and dates come pre-formatted from
  * @kvitbit/ui-port/format.
  */
 
-type Child<M> = Markup<M> | string;
+type Child<R = never> = Markup<R> | string;
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 
-export interface ButtonOptions<M> {
+export interface ButtonOptions {
   readonly label: string;
-  readonly onClick?: M | undefined;
+  readonly onClick?: Action | undefined;
   readonly variant?: ButtonVariant;
   readonly small?: boolean;
   readonly disabled?: boolean;
   readonly busy?: boolean;
   readonly type?: "button" | "submit";
-  readonly icon?: Markup<M>;
+  readonly icon?: Markup;
   readonly ariaLabel?: string;
   readonly testId?: string;
   readonly class?: string;
 }
 
-export const Button = <M,>(_h: Html.H<M>, o: ButtonOptions<M>): Markup<M> => {
+export const Button = (o: ButtonOptions): Markup => {
   const variant = o.variant ?? "secondary";
   const inactive = o.disabled === true || o.busy === true;
   return (
@@ -110,16 +109,13 @@ export const Button = <M,>(_h: Html.H<M>, o: ButtonOptions<M>): Markup<M> => {
 };
 
 /** An in-app link styled as a button; the Shell intercepts the click (internal navigation). */
-export const LinkButton = <M,>(
-  _h: Html.H<M>,
-  o: {
-    readonly label: string;
-    readonly href: string;
-    readonly variant?: ButtonVariant;
-    readonly small?: boolean;
-    readonly class?: string;
-  },
-): Markup<M> => {
+export const LinkButton = (o: {
+  readonly label: string;
+  readonly href: string;
+  readonly variant?: ButtonVariant;
+  readonly small?: boolean;
+  readonly class?: string;
+}): Markup => {
   const variant = o.variant ?? "secondary";
   return (
     <UiButton>
@@ -140,12 +136,12 @@ export const LinkButton = <M,>(
   );
 };
 
-export interface FieldOptions<M> {
+export interface FieldOptions {
   readonly id: string;
   readonly label: string;
   readonly value: string;
-  readonly onInput: (value: string) => M;
-  readonly onPaste?: (text: string) => M | undefined;
+  readonly onInput: (value: string) => Action;
+  readonly onPaste?: (text: string) => Action | undefined;
   readonly type?: string;
   readonly placeholder?: string;
   readonly hint?: string;
@@ -157,22 +153,19 @@ export interface FieldOptions<M> {
   readonly inputMode?: string;
 }
 
-const FieldShell = <M,>(
-  _h: Html.H<M>,
-  {
-    options: o,
-    control,
-  }: {
-    readonly options: {
-      readonly id: string;
-      readonly label: string;
-      readonly hint?: string;
-      readonly error?: string | undefined;
-      readonly disabled?: boolean;
-    };
-    readonly control: Markup<M>;
-  },
-): Markup<M> => (
+const FieldShell = ({
+  options: o,
+  control,
+}: {
+  readonly options: {
+    readonly id: string;
+    readonly label: string;
+    readonly hint?: string;
+    readonly error?: string | undefined;
+    readonly disabled?: boolean;
+  };
+  readonly control: Markup;
+}): Markup => (
   <UiField
     use={(builder) => (o.error === undefined ? builder.invalid(undefined) : builder)}
     class={ui.field}
@@ -210,13 +203,15 @@ const FieldShell = <M,>(
   </UiField>
 );
 
-export const TextField = <M,>(_h: Html.H<M>, o: FieldOptions<M>): Markup<M> => (
+export const TextField = (o: FieldOptions): Markup => (
   <FieldShell
     options={o}
     control={
       <UiInput
         value={o.value}
-        onValuechange={({ value }) => (value === o.value ? undefined : o.onInput(value))}
+        onValuechange={({ value }: { readonly value: string }) =>
+          value === o.value ? undefined : o.onInput(value)
+        }
       >
         <input
           use={(builder) =>
@@ -256,13 +251,15 @@ export const TextField = <M,>(_h: Html.H<M>, o: FieldOptions<M>): Markup<M> => (
   />
 );
 
-export const TextArea = <M,>(_h: Html.H<M>, o: FieldOptions<M>): Markup<M> => (
+export const TextArea = (o: FieldOptions): Markup => (
   <FieldShell
     options={o}
     control={
       <UiTextarea
         value={o.value}
-        onValuechange={({ value }) => (value === o.value ? undefined : o.onInput(value))}
+        onValuechange={({ value }: { readonly value: string }) =>
+          value === o.value ? undefined : o.onInput(value)
+        }
       >
         <textarea
           use={(builder) =>
@@ -296,12 +293,12 @@ interface SelectEntry {
   readonly label: string;
 }
 
-interface SelectOptions<M, Options extends ReadonlyArray<SelectEntry>> {
+interface SelectOptions {
   readonly id: string;
   readonly label: string;
   readonly value: string;
-  readonly options: Options;
-  readonly onChange: (value: NoInfer<Options[number]["value"]>) => M;
+  readonly options: ReadonlyArray<SelectEntry>;
+  readonly onChange: (value: string) => Action;
   readonly hint?: string;
   readonly error?: string | undefined;
   readonly disabled?: boolean;
@@ -318,21 +315,17 @@ const encodeSelectValue = (value: string): string => (value === "" ? EMPTY_SELEC
 const decodeSelectValue = (value: string | null): string =>
   value === null || value === EMPTY_SELECT_VALUE ? "" : value;
 
-export const SelectField = <M, const Options extends ReadonlyArray<SelectEntry>>(
-  _h: Html.H<M>,
-  o: SelectOptions<M, Options>,
-): Markup<M> => <FieldShell options={o} control={<Select {...o} />} />;
+export const SelectField = (o: SelectOptions): Markup => (
+  <FieldShell options={o} control={<Select {...o} />} />
+);
 
 /** A bare select (no label wrapper), e.g. for toolbars. Needs an accessible name via `label`. */
-export const Select = <M, const Options extends ReadonlyArray<SelectEntry>>(
-  _h: Html.H<M>,
-  o: SelectOptions<M, Options>,
-): Markup<M> => {
+export const Select = (o: SelectOptions): Markup => {
   const encoded = encodeSelectValue(o.value);
   const current = Option.getOrUndefined(
     Arr.findFirst(o.options, (option) => option.value === o.value),
   );
-  const items = Arr.map<ReadonlyArray<SelectEntry>, Markup<M>>(o.options, (option) => {
+  const items = Arr.map<ReadonlyArray<SelectEntry>, Markup>(o.options, (option) => {
     const itemValue = encodeSelectValue(option.value);
     return (
       <UiSelectItem
@@ -357,7 +350,7 @@ export const Select = <M, const Options extends ReadonlyArray<SelectEntry>>(
       name={o.id}
       value={encoded}
       disabled={o.disabled === true}
-      onValuechange={({ value }) => {
+      onValuechange={({ value }: { readonly value: string | null }) => {
         const decoded = decodeSelectValue(value);
         const match = Option.getOrUndefined(
           Arr.findFirst(o.options, (entry) => entry.value === decoded),
@@ -420,16 +413,13 @@ export const Select = <M, const Options extends ReadonlyArray<SelectEntry>>(
   );
 };
 
-export const Checkbox = <M,>(
-  _h: Html.H<M>,
-  o: {
-    readonly id: string;
-    readonly label: string;
-    readonly checked: boolean;
-    readonly onToggle: (checked: boolean) => M;
-    readonly disabled?: boolean;
-  },
-): Markup<M> => (
+export const Checkbox = (o: {
+  readonly id: string;
+  readonly label: string;
+  readonly checked: boolean;
+  readonly onToggle: (checked: boolean) => Action;
+  readonly disabled?: boolean;
+}): Markup => (
   // biome-ignore lint/a11y/noLabelWithoutControl: UiCheckbox supplies the control.
   <label class="inline-flex cursor-pointer items-center gap-2">
     <UiCheckbox
@@ -440,7 +430,7 @@ export const Checkbox = <M,>(
       aria-checked={o.checked}
       aria-labelledby={`${o.id}-label`}
       disabled={o.disabled === true}
-      onCheckedchange={({ value }) => {
+      onCheckedchange={({ value }: { readonly value: boolean | "indeterminate" }) => {
         const next = value === true;
         return next === o.checked ? undefined : o.onToggle(next);
       }}
@@ -455,60 +445,54 @@ export const Checkbox = <M,>(
 
 export type BadgeTone = "neutral" | "paid" | "proforma" | "overdue" | "draft" | "error" | "outline";
 
-export const Badge = <M,>(
-  _h: Html.H<M>,
-  { label, tone = "neutral" }: { readonly label: string; readonly tone?: BadgeTone | undefined },
-): Markup<M> => <span class={badgeVariants({ tone })}>{label}</span>;
+export const Badge = ({
+  label,
+  tone = "neutral",
+}: {
+  readonly label: string;
+  readonly tone?: BadgeTone | undefined;
+}): Markup => <span class={badgeVariants({ tone })}>{label}</span>;
 
-export const Card = <M,>(
-  _h: Html.H<M>,
-  {
-    flat = false,
-    class: cardClass,
-    ...data
-  }: {
-    readonly flat?: boolean | undefined;
-    readonly class?: string | undefined;
-    readonly [name: `data-${string}`]: string | undefined;
-  },
-  ...children: ReadonlyArray<View.Input<M>>
-): Markup<M> => (
+export const Card = <R = never>({
+  flat = false,
+  class: cardClass,
+  children,
+  ...data
+}: {
+  readonly children?: Children<R>;
+  readonly flat?: boolean | undefined;
+  readonly class?: string | undefined;
+  readonly [name: `data-${string}`]: string | undefined;
+}): Markup<R> => (
   <section class={cn(cardVariants({ flat }), cardClass)} data-slot="card" {...data}>
-    {children.flat()}
+    {children}
   </section>
 );
 
-export const CardTitle = <M,>(
-  _h: Html.H<M>,
-  {
-    title,
-    actions = [],
-  }: { readonly title: string; readonly actions?: ReadonlyArray<Child<M>> | undefined },
-): Markup<M> => (
+export const CardTitle = ({
+  title,
+  actions = [],
+}: {
+  readonly title: string;
+  readonly actions?: ReadonlyArray<Child> | undefined;
+}): Markup => (
   <div class="mb-3 flex items-center justify-between gap-2" data-slot="card-title">
     {[<h2>{title}</h2>, ...(actions.length === 0 ? [] : [<div class={ui.row}>{actions}</div>])]}
   </div>
 );
 
-export const Page = <M,>(
-  _h: Html.H<M>,
-  _props: Record<never, never>,
-  ...children: ReadonlyArray<View.Input<M>>
-): Markup<M> => (
+export const Page = <R = never>({ children }: { readonly children?: Children<R> }): Markup<R> => (
   <div class="mx-auto flex w-full max-w-[1280px] flex-col gap-5 px-4 pt-4 pb-24 md:px-7 md:pt-6 md:pb-12">
-    {children.flat()}
+    {children}
   </div>
 );
 
-export const PageHeader = <M,>(
-  _h: Html.H<M>,
-  o: {
-    readonly title: string;
-    readonly subtitle?: string;
-    readonly actions?: ReadonlyArray<Child<M>>;
-    readonly eyebrow?: Markup<M>;
-  },
-): Markup<M> => (
+export const PageHeader = (o: {
+  readonly title: string;
+  readonly subtitle?: string;
+  readonly actions?: ReadonlyArray<Child>;
+  readonly eyebrow?: Markup;
+}): Markup => (
   <header class="flex flex-wrap items-end justify-between gap-3">
     {[
       <div class="flex flex-col gap-1">
@@ -525,23 +509,20 @@ export const PageHeader = <M,>(
   </header>
 );
 
-export interface Column<Row, M> {
+export interface Column<Row, R = never> {
   readonly header: string;
-  readonly cell: (row: Row) => Child<M>;
+  readonly cell: (row: Row) => Child<R>;
   readonly align?: "start" | "end";
   readonly numeric?: boolean;
 }
 
-export const Table = <Row, M>(
-  _h: Html.H<M>,
-  o: {
-    readonly caption: string;
-    readonly columns: ReadonlyArray<Column<Row, M>>;
-    readonly rows: ReadonlyArray<Row>;
-    readonly rowKey: (row: Row) => string;
-    readonly onRowClick?: (row: Row) => M;
-  },
-): Markup<M> => (
+export const Table = <Row, R = never>(o: {
+  readonly caption: string;
+  readonly columns: ReadonlyArray<Column<Row, R>>;
+  readonly rows: ReadonlyArray<Row>;
+  readonly rowKey: (row: Row) => string;
+  readonly onRowClick?: (row: Row) => Action;
+}): Markup<R> => (
   <div class="overflow-x-auto rounded-panel border border-outline-variant bg-surface-container-lowest">
     <table class="w-full border-collapse text-[0.8125rem]">
       <caption class="sr-only">{o.caption}</caption>
@@ -606,13 +587,13 @@ export const Table = <Row, M>(
 );
 
 /** A loading table that mirrors the loaded chrome (zero-CLS): same headers, same row height. */
-export const SkeletonTable = <M,>(
-  _h: Html.H<M>,
-  {
-    headers,
-    rows = 6,
-  }: { readonly headers: ReadonlyArray<string>; readonly rows?: number | undefined },
-): Markup<M> => (
+export const SkeletonTable = ({
+  headers,
+  rows = 6,
+}: {
+  readonly headers: ReadonlyArray<string>;
+  readonly rows?: number | undefined;
+}): Markup => (
   <div
     class="overflow-x-auto rounded-panel border border-outline-variant bg-surface-container-lowest"
     aria-busy={String(true)}
@@ -650,27 +631,24 @@ export const SkeletonTable = <M,>(
   </div>
 );
 
-export const Skeleton = <M,>(
-  _h: Html.H<M>,
-  {
-    width = "100%",
-    height = "1em",
-  }: { readonly width?: string | undefined; readonly height?: string | undefined },
-): Markup<M> => (
+export const Skeleton = ({
+  width = "100%",
+  height = "1em",
+}: {
+  readonly width?: string | undefined;
+  readonly height?: string | undefined;
+}): Markup => (
   <span class="kb-skeleton block" style={{ width, height }} aria-hidden={String(true)}>
     {"\u00A0"}
   </span>
 );
 
-export const EmptyState = <M,>(
-  _h: Html.H<M>,
-  o: {
-    readonly title: string;
-    readonly body?: string;
-    readonly action?: Markup<M> | undefined;
-    readonly art?: Markup<M>;
-  },
-): Markup<M> => (
+export const EmptyState = (o: {
+  readonly title: string;
+  readonly body?: string;
+  readonly action?: Markup | undefined;
+  readonly art?: Markup;
+}): Markup => (
   <div class="flex flex-col items-center gap-2 px-4 py-12 text-center text-on-surface-variant">
     {[
       ...(o.art === undefined ? [] : [o.art]),
@@ -681,14 +659,11 @@ export const EmptyState = <M,>(
   </div>
 );
 
-export const Banner = <M,>(
-  _h: Html.H<M>,
-  o: {
-    readonly text: string;
-    readonly tone?: "neutral" | "error" | "info";
-    readonly action?: Markup<M> | undefined;
-  },
-): Markup<M> => (
+export const Banner = (o: {
+  readonly text: string;
+  readonly tone?: "neutral" | "error" | "info";
+  readonly action?: Markup | undefined;
+}): Markup => (
   <div
     class={bannerVariants({ tone: o.tone ?? "neutral" })}
     role={o.tone === "error" ? "alert" : "status"}
@@ -697,21 +672,18 @@ export const Banner = <M,>(
   </div>
 );
 
-export const Tabs = <M,>(
-  _h: Html.H<M>,
-  o: {
+export const Tabs = (o: {
+  readonly label: string;
+  readonly items: ReadonlyArray<{
+    readonly id: string;
     readonly label: string;
-    readonly items: ReadonlyArray<{
-      readonly id: string;
-      readonly label: string;
-      readonly href: string;
-    }>;
-    readonly selected: string;
-  },
-): Markup<M> => {
+    readonly href: string;
+  }>;
+  readonly selected: string;
+}): Markup => {
   const items = Arr.map(
     o.items,
-    (it): Markup<M> => (
+    (it): Markup => (
       <UiTabsTab key={it.id} value={it.id}>
         {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: The tab custom element supplies the role on the link. */}
         <a
@@ -747,20 +719,17 @@ interface SegmentChoice {
   readonly label: string;
 }
 
-interface SegmentedOptions<M, Items extends ReadonlyArray<SegmentChoice>> {
+interface SegmentedOptions {
   readonly label: string;
-  readonly items: Items;
+  readonly items: ReadonlyArray<SegmentChoice>;
   readonly selected: string;
-  readonly onSelect: (id: NoInfer<Items[number]["id"]>) => M;
+  readonly onSelect: (id: string) => Action;
   readonly fill?: boolean;
   readonly sizing?: "equal" | "auto";
   readonly class?: string;
 }
 
-export const Segmented = <M, const Items extends ReadonlyArray<SegmentChoice>>(
-  _h: Html.H<M>,
-  o: SegmentedOptions<M, Items>,
-): Markup<M> => (
+export const Segmented = (o: SegmentedOptions): Markup => (
   <UiSegmentedControl
     class={cn(
       "relative isolate inline-flex max-w-full overflow-hidden rounded-control border border-outline-variant bg-surface-container-lowest",
@@ -769,7 +738,7 @@ export const Segmented = <M, const Items extends ReadonlyArray<SegmentChoice>>(
     )}
     aria-label={o.label}
     value={o.selected}
-    onValuechange={({ value }) => {
+    onValuechange={({ value }: { readonly value: string | null }) => {
       const item = Option.getOrUndefined(
         Arr.findFirst(o.items, (candidate) => candidate.id === value),
       );
@@ -778,7 +747,7 @@ export const Segmented = <M, const Items extends ReadonlyArray<SegmentChoice>>(
   >
     {[
       <UiSegmentedControlIndicator class="pointer-events-none absolute top-[var(--segmented-control-indicator-top,0)] left-[var(--segmented-control-indicator-left,0)] -z-10 h-[var(--segmented-control-indicator-height,0)] w-[var(--segmented-control-indicator-width,0)] bg-primary-container transition-[top,left,width,height] duration-[180ms] ease-out data-[activation-direction=none]:transition-none" />,
-      ...Arr.map<ReadonlyArray<SegmentChoice>, Markup<M>>(o.items, (it) => (
+      ...Arr.map<ReadonlyArray<SegmentChoice>, Markup>(o.items, (it) => (
         <UiSegmentedControlItem
           key={it.id}
           class={segmentedButtonVariants({ sizing: o.sizing ?? "equal" })}
@@ -793,15 +762,12 @@ export const Segmented = <M, const Items extends ReadonlyArray<SegmentChoice>>(
   </UiSegmentedControl>
 );
 
-export const ToggleChip = <M,>(
-  _h: Html.H<M>,
-  o: {
-    readonly label: string;
-    readonly pressed: boolean;
-    readonly onPress: M;
-    readonly disabled?: boolean;
-  },
-): Markup<M> => (
+export const ToggleChip = (o: {
+  readonly label: string;
+  readonly pressed: boolean;
+  readonly onPress: Action;
+  readonly disabled?: boolean;
+}): Markup => (
   <UiToggle
     pressed={o.pressed}
     disabled={o.disabled === true}
@@ -818,18 +784,15 @@ export const ToggleChip = <M,>(
   </UiToggle>
 );
 
-export const SearchInput = <M,>(
-  _h: Html.H<M>,
-  o: {
-    readonly value: string;
-    readonly placeholder: string;
-    readonly onInput: (value: string) => M;
-    readonly name?: string;
-    readonly ariaLabel?: string;
-    readonly class?: string;
-    readonly inputClassName?: string;
-  },
-): Markup<M> => (
+export const SearchInput = (o: {
+  readonly value: string;
+  readonly placeholder: string;
+  readonly onInput: (value: string) => Action;
+  readonly name?: string;
+  readonly ariaLabel?: string;
+  readonly class?: string;
+  readonly inputClassName?: string;
+}): Markup => (
   <UiInput
     use={(builder) =>
       builder
@@ -858,7 +821,7 @@ type SeparatorOptions = {
   readonly decorative?: boolean;
 };
 
-export const Separator = <M,>(_h: Html.H<M>, o: SeparatorOptions = {}): Markup<M> => (
+export const Separator = (o: SeparatorOptions = {}): Markup => (
   <UiSeparator
     class={ui.divider}
     orientation={o.orientation}
@@ -866,11 +829,12 @@ export const Separator = <M,>(_h: Html.H<M>, o: SeparatorOptions = {}): Markup<M
   />
 );
 
-export const Kpi = <M,>(
-  _h: Html.H<M>,
-  o: { readonly label: string; readonly value: string; readonly note?: Markup<M> | string },
-): Markup<M> => (
-  <Card>
+export const Kpi = (o: {
+  readonly label: string;
+  readonly value: string;
+  readonly note?: Markup | string;
+}): Markup => (
+  <Card<never>>
     <div class="flex flex-col gap-1.5">
       {[
         <span class="text-[0.75rem] text-on-surface-variant">{o.label}</span>,
@@ -881,10 +845,11 @@ export const Kpi = <M,>(
   </Card>
 );
 
-export const Dl = <M,>(
-  _h: Html.H<M>,
-  { rows }: { readonly rows: ReadonlyArray<readonly [string, Child<M>]> },
-): Markup<M> => (
+export const Dl = ({
+  rows,
+}: {
+  readonly rows: ReadonlyArray<readonly [string, Child]>;
+}): Markup => (
   <dl class="grid grid-cols-[minmax(120px,max-content)_1fr] gap-x-4 gap-y-1.5 text-[0.8125rem]">
     {Arr.flatMap(rows, ([k, v]) => [
       <dt class="text-on-surface-variant">{k}</dt>,
@@ -901,23 +866,22 @@ const DIALOG_TITLE_CLASS =
   "mb-3 block font-display text-[0.9375rem] leading-5 font-[var(--kb-font-display-weight)] tracking-[-0.01em]";
 
 /** A modal dialog powered by `@ui-sdk/web/dialog` (or `alert-dialog` when `alert` is true). */
-export const Dialog = <M,>(
-  _h: Html.H<M>,
-  o: {
-    readonly id: string;
-    readonly title: string;
-    readonly body: ReadonlyArray<Child<M>>;
-    readonly actions: ReadonlyArray<Markup<M>>;
-    readonly onClose: M;
-    readonly alert?: boolean;
-  },
-): Markup<M> => {
+export const Dialog = (o: {
+  readonly id: string;
+  readonly title: string;
+  readonly body: ReadonlyArray<Child>;
+  readonly actions: ReadonlyArray<Markup>;
+  readonly onClose: Action;
+  readonly alert?: boolean;
+}): Markup => {
   if (o.alert === true) {
     return (
       <UiAlertDialog
         id={`${o.id}-root`}
         open
-        onOpenchange={({ value }) => (value === false ? o.onClose : undefined)}
+        onOpenchange={({ value }: { readonly value: boolean }) =>
+          value === false ? o.onClose : undefined
+        }
       >
         <UiAlertDialogBackdrop class={DIALOG_BACKDROP_CLASS} />
         <UiAlertDialogContent
@@ -943,7 +907,9 @@ export const Dialog = <M,>(
     <UiDialog
       id={`${o.id}-root`}
       open
-      onOpenchange={({ value }) => (value === false ? o.onClose : undefined)}
+      onOpenchange={({ value }: { readonly value: boolean }) =>
+        value === false ? o.onClose : undefined
+      }
     >
       <UiDialogBackdrop class={DIALOG_BACKDROP_CLASS} />
       <UiDialogContent
@@ -966,10 +932,10 @@ export const Dialog = <M,>(
   );
 };
 
-export const Mono = <M,>(_h: Html.H<M>, { value }: { readonly value: string }): Markup<M> => (
+export const Mono = ({ value }: { readonly value: string }): Markup => (
   <span class={ui.mono}>{value}</span>
 );
 
-export const Amount = <M,>(_h: Html.H<M>, { value }: { readonly value: string }): Markup<M> => (
+export const Amount = ({ value }: { readonly value: string }): Markup => (
   <span class={ui.num}>{value}</span>
 );
