@@ -10,7 +10,7 @@ import * as EffectString from "effect/String";
 import appJson from "../app.json" with { type: "json" };
 import { decorateExport, exportVersion, pwaEntryFiles } from "./build-pwa";
 import { assetUrls, injectPwaHead, staticAssetUrls, urlsOutsideBase } from "./pwa/html";
-import { appleTouchIcon, pwaColors, pwaIcons, pwaManifest } from "./pwa/manifest";
+import { appleTouchIcon, pwaIcons, pwaManifest, pwaThemeColors } from "./pwa/manifest";
 import { CACHE_PREFIX, serviceWorkerSource } from "./pwa/service-worker";
 
 const { fs, path } = Effect.runSync(
@@ -33,6 +33,7 @@ const expoShell = `<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
     <title>Kvitbit</title>
   <meta name="theme-color" content="#000000">
 <link rel="icon" href="/app/favicon.ico"/></head>
@@ -78,18 +79,48 @@ describe("manifest", () => {
 });
 
 describe("index.html injection", () => {
-  const injected = injectPwaHead(expoShell, { themeColor: pwaColors.theme });
+  const injected = injectPwaHead(expoShell, pwaThemeColors);
 
   test("links the manifest and the apple-touch-icon under /app/", () => {
     expect(injected).toContain('<link rel="manifest" href="/app/manifest.webmanifest">');
     expect(injected).toContain(`<link rel="apple-touch-icon" href="/app/icons/${appleTouchIcon}">`);
   });
 
-  test("replaces Expo's theme-color with exactly one brand theme-color", () => {
-    expect(EffectString.match(/name="theme-color"/g)(injected).pipe(Option.getOrNull)).toHaveLength(
-      1,
+  test("enables viewport-fit=cover on Expo's viewport meta and adds one when absent", () => {
+    expect(injected).toContain(
+      '<meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover" />',
     );
-    expect(injected).toContain(`<meta name="theme-color" content="${pwaColors.theme}">`);
+    expect(EffectString.match(/name="viewport"/g)(injected).pipe(Option.getOrNull)).toHaveLength(1);
+
+    const withoutViewport = injectPwaHead(
+      "<!doctype html><html><head><title>Kvitbit</title></head><body></body></html>",
+      pwaThemeColors,
+    );
+    expect(withoutViewport).toContain("viewport-fit=cover");
+
+    const alreadyCovered = injectPwaHead(
+      '<!doctype html><html><head><meta name="viewport" content="width=device-width, viewport-fit=cover"></head><body></body></html>',
+      pwaThemeColors,
+    );
+    expect(
+      EffectString.match(/viewport-fit=cover/g)(alreadyCovered).pipe(Option.getOrNull),
+    ).toHaveLength(1);
+  });
+
+  test("replaces Expo's theme-color with adaptive light/dark theme-color, color-scheme, and boot surface CSS", () => {
+    expect(EffectString.match(/name="theme-color"/g)(injected).pipe(Option.getOrNull)).toHaveLength(
+      2,
+    );
+    expect(injected).toContain('<meta name="color-scheme" content="light dark">');
+    expect(injected).toContain(
+      `<meta name="theme-color" content="${pwaThemeColors.light}" media="(prefers-color-scheme: light)">`,
+    );
+    expect(injected).toContain(
+      `<meta name="theme-color" content="${pwaThemeColors.dark}" media="(prefers-color-scheme: dark)">`,
+    );
+    expect(injected).toContain(
+      `<style id="pwa-theme-boot">html,body{color-scheme:light dark;background-color:${pwaThemeColors.light}}@media (prefers-color-scheme:dark){html,body{background-color:${pwaThemeColors.dark}}}</style>`,
+    );
   });
 
   test("registers the worker with scope /app/ inside the head", () => {
@@ -110,10 +141,8 @@ describe("index.html injection", () => {
   });
 
   test("refuses a shell without </head> or one injected twice", () => {
-    expect(() => injectPwaHead("<html><body></body></html>", { themeColor: "#111111" })).toThrow(
-      "</head>",
-    );
-    expect(() => injectPwaHead(injected, { themeColor: "#111111" })).toThrow("already");
+    expect(() => injectPwaHead("<html><body></body></html>", pwaThemeColors)).toThrow("</head>");
+    expect(() => injectPwaHead(injected, pwaThemeColors)).toThrow("already");
   });
 });
 
@@ -127,7 +156,7 @@ describe("asset URL verification", () => {
   });
 
   test("accepts a shell whose URLs all sit under /app/", () => {
-    expect(urlsOutsideBase(injectPwaHead(expoShell, { themeColor: "#111111" }))).toEqual([]);
+    expect(urlsOutsideBase(injectPwaHead(expoShell, pwaThemeColors))).toEqual([]);
   });
 
   test("flags root-relative, relative, sibling-prefix and cross-origin URLs", () => {

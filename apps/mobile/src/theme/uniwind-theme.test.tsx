@@ -27,7 +27,18 @@ describe("Uniwind theme contract", () => {
     }
   });
 
-  test("syncUniwindTheme pushes active theme and CSS variables into Uniwind", () => {
+  test("syncUniwindTheme pushes active theme, CSS variables, and PWA head metas", () => {
+    const lightMeta = document.createElement("meta");
+    lightMeta.setAttribute("name", "theme-color");
+    lightMeta.setAttribute("media", "(prefers-color-scheme: light)");
+    lightMeta.setAttribute("content", "#F4F4F5");
+    const darkMeta = document.createElement("meta");
+    darkMeta.setAttribute("name", "theme-color");
+    darkMeta.setAttribute("media", "(prefers-color-scheme: dark)");
+    darkMeta.setAttribute("content", "#09090B");
+    document.head.appendChild(lightMeta);
+    document.head.appendChild(darkMeta);
+
     const lightTheme = appTheme(
       themeStateOf(
         { scheme: "light", highContrast: false, dynamic: null },
@@ -44,6 +55,13 @@ describe("Uniwind theme contract", () => {
     );
     expect(Option.getOrUndefined(EffectRecord.get(state.vars, "light"))?.["--radius-panel"]).toBe(
       "4px",
+    );
+    const lightThemeMetas = document.head.querySelectorAll('meta[name="theme-color"]');
+    expect(lightThemeMetas).toHaveLength(1);
+    expect(lightThemeMetas[0]?.getAttribute("content")).toBe(lightTheme.native.colors.surface);
+    expect(lightThemeMetas[0]?.getAttribute("media")).toBeNull();
+    expect(document.head.querySelector('meta[name="color-scheme"]')?.getAttribute("content")).toBe(
+      "light",
     );
 
     const cozyDark = appTheme(
@@ -65,6 +83,12 @@ describe("Uniwind theme contract", () => {
     expect(document.documentElement.style.backgroundColor).not.toBe("");
     expect(document.body.style.backgroundColor).toBe(
       document.documentElement.style.backgroundColor,
+    );
+    const darkThemeMetas = document.head.querySelectorAll('meta[name="theme-color"]');
+    expect(darkThemeMetas).toHaveLength(1);
+    expect(darkThemeMetas[0]?.getAttribute("content")).toBe(cozyDark.native.colors.surface);
+    expect(document.head.querySelector('meta[name="color-scheme"]')?.getAttribute("content")).toBe(
+      "dark",
     );
   });
 });
