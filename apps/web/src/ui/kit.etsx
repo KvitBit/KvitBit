@@ -494,7 +494,7 @@ export const CardTitle = ({
 );
 
 export const Page = <R = never>({ children }: { readonly children?: Children<R> }): Markup<R> => (
-  <div class="mx-auto flex w-full max-w-[1280px] flex-col gap-5 px-4 pt-4 pb-24 md:px-7 md:pt-6 md:pb-12">
+  <div class="mx-auto flex w-full max-w-[1280px] flex-col gap-5 px-4 pt-4 pb-8 md:px-7 md:pt-6 md:pb-12">
     {children}
   </div>
 );
