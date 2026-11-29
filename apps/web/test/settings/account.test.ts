@@ -591,4 +591,19 @@ describe("Account & Security page (Screen 22)", () => {
     expect(errorApplyAt).toBeGreaterThan(errorControlStart);
     expect(errorAt).toBeGreaterThan(errorApplyAt);
   });
+
+  test("renders App language on /account/profile as a ui-select dropdown in en and cs", async () => {
+    const enRes = await renderPath("/account/profile", { locale: "en", session: signedIn });
+    expect(enRes.html).toContain('id="kb-account-language"');
+    expect(enRes.html).toContain("<ui-select");
+    expect(enRes.html).toContain('aria-label="App language"');
+    expect(enRes.html).toContain("Čeština");
+    expect(enRes.html).toContain("English");
+    expect(enRes.html).not.toContain("<ui-segmented-control");
+
+    const csRes = await renderPath("/account/profile", { locale: "cs", session: signedIn });
+    expect(csRes.html).toContain('id="kb-account-language"');
+    expect(csRes.html).toContain('aria-label="Jazyk aplikace"');
+    expect(csRes.html).not.toContain("<ui-segmented-control");
+  });
 });

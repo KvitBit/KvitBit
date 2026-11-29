@@ -44,6 +44,7 @@ import {
   Page,
   PageHeader,
   Segmented,
+  SelectField,
   Skeleton,
   Table,
   Tabs,
@@ -1183,20 +1184,20 @@ const viewProfile = (model: Model, ctx: PageContext, send: Send<Message>): Marku
             onInput={(value) => send(Message.ChangedName({ value }))}
             autocomplete="name"
           />
-          <div data-slot="field" class={ui.field}>
-            <span class={ui.fieldLabel}>{t.t("account.profile.language")}</span>
-            <Segmented
-              label={t.t("account.profile.language")}
-              selected={ctx.prefs.locale}
-              items={[
-                { id: "cs", label: "Čeština" },
-                { id: "en", label: "English" },
-              ]}
-              onSelect={(id) =>
-                id === "en" || id === "cs" ? send(Message.ChangedLocale({ locale: id })) : undefined
-              }
-            />
-          </div>
+          <SelectField
+            id="kb-account-language"
+            label={t.t("account.profile.language")}
+            value={ctx.prefs.locale}
+            options={[
+              { value: "cs", label: "Čeština" },
+              { value: "en", label: "English" },
+            ]}
+            onChange={(value) =>
+              value === "en" || value === "cs"
+                ? send(Message.ChangedLocale({ locale: value }))
+                : undefined
+            }
+          />
         </div>
       </Card>
       <Card>
