@@ -234,4 +234,40 @@ if (globalThis.Bun === undefined) {
     await expect(page.getByTestId("auth-signup-submit")).toBeEnabled();
     await expect.poll(() => workerCounts(page)).toEqual({ started: 3, active: 0 });
   });
+
+  test("shipped brand loader SVGs stop motion and pulse under reduced motion", async ({ page }) => {
+    const readStyles = () =>
+      page.evaluate(() => {
+        const read = (selector: string) => {
+          const el = document.querySelector(selector);
+          if (el === null) return null;
+          const style = getComputedStyle(el);
+          return { animationName: style.animationName, opacity: style.opacity };
+        };
+        return {
+          chevron: read(".kv-chevron"),
+          root: read(".kv-root"),
+          u1: read(".kv-u1"),
+          u2: read(".kv-u2"),
+        };
+      });
+
+    const assertMaster = async (asset: string) => {
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.goto(asset);
+      const animated = await readStyles();
+      expect(animated.chevron?.animationName).toBe("kv-chevron");
+      expect(animated.root?.animationName).toBe("none");
+
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const reduced = await readStyles();
+      expect(reduced.chevron?.animationName).toBe("none");
+      expect(reduced.root?.animationName).toBe("kv-pulse");
+      expect(reduced.u1?.opacity).toBe("0");
+      expect(reduced.u2?.opacity).toBe("0");
+    };
+
+    await assertMaster("/assets/brand/kvitbit-loader-light.svg");
+    await assertMaster("/assets/brand/kvitbit-loader-dark.svg");
+  });
 }

@@ -25,30 +25,30 @@
     }
     @keyframes kv-divot {
       0% { transform: translate(0px, -140px); animation-timing-function: linear; }
-      51% { transform: translate(0px, 2.8px); }
+      51% { transform: translate(0px, 2.8px); animation-timing-function: step-end; }
       51.2%, 100% { transform: translate(40px, -140px); }
     }
     @keyframes kv-notch {
       0%, 46% { transform: translate(34px, -11.2px); animation-timing-function: linear; }
       50% { transform: translate(0px, 0px); animation-timing-function: linear; }
-      99% { transform: translate(0px, 137.2px); }
+      99% { transform: translate(0px, 137.2px); animation-timing-function: step-end; }
       99.2%, 100% { transform: translate(34px, -11.2px); }
     }
     @keyframes kv-ride {
       0%, 26.67% { transform: translateX(0px); animation-timing-function: linear; }
-      98.67% { transform: translateX(146.88px); }
+      98.67% { transform: translateX(146.88px); animation-timing-function: step-end; }
       99%, 100% { transform: translateX(0px); }
     }
     @keyframes kv-h1 {
       0% { transform: translateX(-85px); animation-timing-function: cubic-bezier(0.22, 0.88, 0.34, 1); }
       11.5% { transform: translateX(-21px); }
       16.67% { transform: translateX(-21px); animation-timing-function: cubic-bezier(0.22, 0.72, 0.52, 1); }
-      26.67%, 98.67% { transform: translateX(0px); }
+      26.67%, 98.67% { transform: translateX(0px); animation-timing-function: step-end; }
       99%, 100% { transform: translateX(-85px); }
     }
     @keyframes kv-h2 {
       0%, 16.67% { transform: translateX(-68px); animation-timing-function: cubic-bezier(0.22, 0.72, 0.52, 1); }
-      26.67%, 98.67% { transform: translateX(0px); }
+      26.67%, 98.67% { transform: translateX(0px); animation-timing-function: step-end; }
       99%, 100% { transform: translateX(-68px); }
     }
     @keyframes kv-pulse {

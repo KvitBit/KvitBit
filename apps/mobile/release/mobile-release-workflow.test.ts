@@ -16,6 +16,7 @@ const stepSchema = Schema.Struct({
   uses: Schema.optional(Schema.String),
   run: Schema.optional(Schema.String),
   env: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+  with: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
 });
 const workflowSchema = Schema.Struct({
   jobs: Schema.Record(
@@ -34,6 +35,7 @@ const workflow = Schema.decodeUnknownOption(workflowSchema)(
 const channelInput = /^\$\{\{ inputs\.channel \}\}$/;
 const runtimeInput = /^\$\{\{ inputs\.runtime_version \}\}$/;
 const shellInterpolation = /\$\{\{\s*(?:inputs\.|needs\.prepare\.outputs\.)/;
+const falsyTernary = /&&\s*(?:0|false|''|"")\s*\|\|/;
 
 const { fileSystem, path } = Effect.runSync(
   Effect.all({ fileSystem: FileSystem.FileSystem, path: Path.Path }, { concurrency: 1 }).pipe(
@@ -115,5 +117,24 @@ test("release mode validates dispatch values loaded through the step environment
     expect(await Bun.file(output).text()).toContain(Arr.join(expected, "\n"));
   } finally {
     await Effect.runPromise(fileSystem.remove(dir, { recursive: true, force: true }));
+  }
+});
+
+test("checkout fetch-depth expressions avoid the GitHub Actions falsy-zero ternary trap", () => {
+  const withStrings = Arr.flatMap(Rec.values(workflow.jobs), (job) =>
+    Arr.flatMap(job.steps, (step) =>
+      Arr.filter(Rec.values(step.with ?? {}), Schema.is(Schema.String)),
+    ),
+  );
+  expect(withStrings.length).toBeGreaterThan(0);
+  for (const value of withStrings) {
+    expect(value).not.toMatch(falsyTernary);
+  }
+  for (const jobName of ["prepare", "publish-ota"] as const) {
+    const job = Rec.get(workflow.jobs, jobName).pipe(Option.getOrThrow);
+    const checkout = Arr.findFirst(job.steps, (step) =>
+      Str.startsWith("actions/checkout@")(step.uses ?? ""),
+    ).pipe(Option.getOrThrow);
+    expect(String(checkout.with?.["fetch-depth"] ?? "")).toContain("&& '0' || '1'");
   }
 });
