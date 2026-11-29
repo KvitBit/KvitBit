@@ -184,7 +184,7 @@ describe("server render smoke (all route groups × cs/en)", () => {
       locale: "en",
       session: signedIn,
     });
-    expect(html).toContain('<main class="grow" id="main">');
+    expect(html).toContain('<main class="@container grow" id="main">');
     expect(html).toContain("sticky bottom-0 z-25");
     expect(html).toContain('data-slot="bottom-nav"');
     expect(html).not.toContain("fixed right-0 bottom-0 left-0");
