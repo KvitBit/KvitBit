@@ -2318,7 +2318,7 @@ const renderPreviewTab = (
   const contact = readContactSnapshot(doc.contact);
   const lines = readLines(doc.lines);
   return (
-    <div class="grid grid-cols-1 items-start gap-4 min-[1025px]:grid-cols-[minmax(0,1.6fr)_minmax(280px,0.85fr)]">
+    <div class="grid grid-cols-1 items-start gap-4 @[760px]:grid-cols-[minmax(0,1.6fr)_minmax(280px,0.85fr)]">
       <section class="flex flex-col gap-4 rounded-panel border border-outline-variant bg-surface-container-lowest p-5">
         {[
           <div class={ui.spread}>
@@ -2480,7 +2480,7 @@ const renderDocumentParties = (
   issuer: ReturnType<typeof readIssuerSnapshot>,
   contact: ReturnType<typeof readContactSnapshot>,
 ) => (
-  <div class="grid grid-cols-1 gap-4 border-y border-outline-variant py-3 min-[641px]:grid-cols-2">
+  <div class="grid grid-cols-1 gap-4 border-y border-outline-variant py-3 @[540px]:grid-cols-2">
     <div class="flex flex-col gap-1">
       {[
         <span class="text-[0.6875rem] uppercase tracking-[0.04em] text-on-surface-variant">

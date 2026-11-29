@@ -357,7 +357,7 @@ const shareDocumentHeader = (
             ]
           : []}
       </div>
-      <div class="flex flex-col items-start gap-1 min-[761px]:items-end">
+      <div class="flex flex-col items-start gap-1 @[761px]:items-end">
         <span class={cn(ui.small, ui.muted)}>{t.t("share.view.amountDue")}</span>
         <span class={cn("font-display text-[1.75rem] leading-[2.125rem]", ui.num)}>
           {amountDueDisplay.text}
@@ -407,7 +407,7 @@ const sharePaymentSection = (
   const vs = digitsOf(doc.number);
   return [
     <section
-      class="grid grid-cols-[minmax(0,1fr)] items-center gap-6 rounded-panel border border-outline-variant bg-surface-container-low p-4.5 min-[761px]:grid-cols-[auto_minmax(0,1fr)]"
+      class="grid grid-cols-[minmax(0,1fr)] items-center gap-6 rounded-panel border border-outline-variant bg-surface-container-low p-4.5 @[761px]:grid-cols-[auto_minmax(0,1fr)]"
       aria-label={t.t("share.view.bankDetails")}
     >
       {doc.paymentQr !== null

@@ -28,7 +28,7 @@ import {
   UiMenuTrigger,
   UiToastRegion,
 } from "../ui/sdk";
-import { cn, ui } from "../ui/styles";
+import { buttonVariants, cn, ui } from "../ui/styles";
 import type { RunApi } from "./commands";
 import { copy, type Translator, textOf, translator } from "./i18n";
 import type { Intent } from "./intent";
@@ -235,7 +235,7 @@ const PageOrSplash = ({
   handle,
 }: ChromeProps & { readonly handle: Html.H<Message> }): Markup<RunApi> =>
   !model.waitingForSession && model.pendingNav !== null && model.session._tag === "Unavailable" ? (
-    <div class="mx-auto flex w-full max-w-[1280px] flex-col gap-3 px-4 pt-4 pb-8 md:px-7 md:pt-6 md:pb-12">
+    <div class="mx-auto flex w-full max-w-[1280px] flex-col gap-3 px-4 pt-4 pb-8 @[768px]:px-7 @[768px]:pt-6 @[768px]:pb-12">
       <p role="alert">{textOf(tr(ctx), model.session.failure.text)}</p>
       <Button
         {...{
@@ -267,12 +267,17 @@ const PublicChrome = ({
       ? href(signedInHome(model.session.workspaces, model.lastWorkspace))
       : "/";
   return (
-    <div class="flex min-h-dvh flex-col" data-slot="public">
-      <header class="flex items-center justify-between gap-3 border-b border-outline-variant px-4 py-3 md:px-7 md:py-3.5">
-        <a href={home} aria-label="Kvitbit">
-          <Lockup layout="horizontal" height={22} />
+    <div class="@container flex min-h-dvh flex-col" data-slot="public">
+      <header class="@container flex items-center justify-between gap-2 border-b border-outline-variant px-3 py-3 @[480px]:gap-3 @[480px]:px-4 @[768px]:px-7 @[768px]:py-3.5">
+        <a class="inline-flex shrink-0 items-center" href={home} aria-label="Kvitbit">
+          <span class="inline-flex @[500px]:hidden" data-slot="brand-mark">
+            <Mark size={22} />
+          </span>
+          <span class="hidden @[500px]:inline-flex" data-slot="brand-lockup">
+            <Lockup layout="horizontal" height={22} />
+          </span>
         </a>
-        <div class={ui.row}>
+        <div class="flex shrink-0 flex-nowrap items-center gap-1.5 @[480px]:gap-2">
           {[
             <CompactPrefs
               t={tr(ctx)}
@@ -281,14 +286,20 @@ const PublicChrome = ({
             />,
             ...(signedIn
               ? [
-                  <LinkButton
-                    {...{
-                      label: text(ctx.locale, "account"),
-                      href: href({ _tag: "Account", tab: "profile" }),
-                      variant: "ghost",
-                      small: true,
-                    }}
-                  />,
+                  <UiButton>
+                    <a
+                      class={cn(
+                        buttonVariants({ variant: "ghost", size: "small" }),
+                        "px-2 @[580px]:px-2.5",
+                      )}
+                      data-variant="ghost"
+                      href={href({ _tag: "Account", tab: "profile" })}
+                      aria-label={text(ctx.locale, "account")}
+                    >
+                      <Icon name="user" />
+                      <span class="hidden @[580px]:inline">{text(ctx.locale, "account")}</span>
+                    </a>
+                  </UiButton>,
                   <Button
                     {...{
                       label: text(ctx.locale, "signOut"),
@@ -318,12 +329,12 @@ const PublicChrome = ({
           ]}
         </div>
       </header>
-      <main class="flex flex-1 flex-col" id="main">
+      <main class="@container flex flex-1 flex-col" id="main">
         {main}
       </main>
       <footer
         class={
-          "flex flex-wrap justify-between gap-4 border-t border-outline-variant px-4 py-3 text-[0.75rem] text-on-surface-variant md:px-7 md:py-5 [&_a]:text-inherit"
+          "flex flex-wrap justify-between gap-4 border-t border-outline-variant px-4 py-3 text-[0.75rem] text-on-surface-variant @[768px]:px-7 @[768px]:py-5 [&_a]:text-inherit"
         }
       >
         <span class={ui.row}>
@@ -382,8 +393,8 @@ const WorkspaceChrome = ({
         </UiButton>
       </div>
     </aside>
-    <div class="flex min-w-0 flex-col">
-      <header class="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-outline-variant bg-[color-mix(in_srgb,var(--md-sys-color-surface)_92%,transparent)] px-4 py-2.5 backdrop-blur-sm min-[901px]:px-7">
+    <div class="@container flex min-w-0 flex-col">
+      <header class="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-outline-variant bg-[color-mix(in_srgb,var(--md-sys-color-surface)_92%,transparent)] px-4 py-2.5 backdrop-blur-sm @[768px]:px-7">
         <span class={ui.row}>
           <Mark size={22} />
           <strong>{ctx.workspace?.name ?? ""}</strong>
@@ -394,7 +405,7 @@ const WorkspaceChrome = ({
           onChange={(prefs) => send(Message.ChangedPrefs({ prefs }))}
         />
       </header>
-      <main class="grow" id="main">
+      <main class="@container grow" id="main">
         {main}
       </main>
       <nav

@@ -368,7 +368,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
         />,
         ...renderDashboardError(send, locale, model.dashboard),
         renderKpis(locale, dashData),
-        <div class="grid grid-cols-1 items-start gap-4 min-[1025px]:grid-cols-[minmax(0,1.45fr)_minmax(300px,1fr)]">
+        <div class="grid grid-cols-1 items-start gap-4 @[760px]:grid-cols-[minmax(0,1.45fr)_minmax(300px,1fr)]">
           <div class={ui.stack}>
             <Card>
               <CardTitle title={txt(locale, "cashflowTitle")} />
@@ -407,7 +407,7 @@ export const view: {
 } = Fn.dual(3, viewImpl);
 
 const renderKpis = (locale: PageContext["locale"], dashData: DashboardView | undefined) => {
-  const dashKpisClass = "grid grid-cols-1 gap-3 min-[641px]:grid-cols-2 min-[1025px]:grid-cols-4";
+  const dashKpisClass = "grid grid-cols-1 gap-3 @[520px]:grid-cols-2 @[760px]:grid-cols-4";
   return dashData === undefined ? (
     <div class={dashKpisClass} aria-busy={String(true)}>
       <SkeletonKpi label={txt(locale, "kpiRevenue")} />

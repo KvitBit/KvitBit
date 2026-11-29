@@ -883,7 +883,7 @@ export const view: {
         class={
           model.editor === null
             ? "grid grid-cols-1 gap-4"
-            : "grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.9fr)]"
+            : "grid grid-cols-1 items-start gap-4 @[760px]:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.9fr)]"
         }
       >
         {listBody}

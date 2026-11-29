@@ -1499,7 +1499,7 @@ const viewContactEditBilling = (
     <p class={cn(ui.small, ui.muted)}>{tr.t("contacts.editor.defaults.intro")}</p>
     <div
       class={
-        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 sm:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]"
+        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 @[540px]:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]"
       }
     >
       <div class={"flex flex-col gap-0.5"}>
@@ -1536,7 +1536,7 @@ const viewContactEditBilling = (
     </div>
     <div
       class={
-        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 sm:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]"
+        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 @[540px]:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]"
       }
     >
       <div class={"flex flex-col gap-0.5"}>
@@ -1574,7 +1574,7 @@ const viewContactEditBilling = (
     </div>
     <div
       class={
-        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 sm:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]"
+        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 @[540px]:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]"
       }
     >
       <div class={"flex flex-col gap-0.5"}>
@@ -1609,7 +1609,7 @@ const viewContactEditBilling = (
     </div>
     <div
       class={
-        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 sm:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]"
+        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 @[540px]:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]"
       }
     >
       <div class={"flex flex-col gap-0.5"}>
@@ -1651,7 +1651,7 @@ const viewContactEditBilling = (
     </div>
     <div
       class={
-        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 sm:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]"
+        "grid grid-cols-1 items-center gap-2.5 border-b border-outline-variant py-2.5 last:border-b-0 @[540px]:grid-cols-[minmax(140px,1fr)_minmax(0,1.4fr)_auto]"
       }
     >
       <div class={"flex flex-col gap-0.5"}>
@@ -2222,7 +2222,7 @@ const viewContactDetail = (
       </div>
       <div
         class={
-          "grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,1fr)]"
+          "grid grid-cols-1 items-start gap-4 @[760px]:grid-cols-[minmax(0,1.4fr)_minmax(280px,1fr)]"
         }
       >
         {viewContactParticulars(ctx, tr, contact)}

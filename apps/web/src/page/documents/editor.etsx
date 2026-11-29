@@ -1902,7 +1902,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
         ...renderRevisionNotice(locale, model),
         ...renderDraftStatus(locale, model),
         ...renderRegimeNotice(locale, ws.taxRegime),
-        <div class="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.95fr)]">
+        <div class="grid grid-cols-1 items-start gap-5 @[760px]:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.95fr)]">
           <fieldset
             style={{ border: "0", padding: "0", margin: "0", minInlineSize: "0" }}
             disabled={!mayEdit || writeFreezesForm(model)}
@@ -2291,7 +2291,7 @@ const renderEditorPreview = (
     Option.getOrUndefined,
   );
   return (
-    <aside class="flex flex-col gap-3 lg:sticky lg:top-4">
+    <aside class="flex flex-col gap-3 @[760px]:sticky @[760px]:top-4">
       <Card>
         {[
           <CardTitle
@@ -2807,7 +2807,7 @@ const renderEditorLine = (
 ) => (
   <div
     key={line.key}
-    class="grid grid-cols-2 items-start gap-2 border-b border-outline-variant py-2.5 last:border-b-0 lg:grid-cols-[minmax(0,2.2fr)_76px_76px_110px_140px_auto]"
+    class="grid grid-cols-2 items-start gap-2 border-b border-outline-variant py-2.5 last:border-b-0 @[760px]:grid-cols-[minmax(0,2.2fr)_76px_76px_110px_140px_auto]"
   >
     <TextField
       id={`line-desc-${line.key}`}
