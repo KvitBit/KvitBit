@@ -10,7 +10,7 @@ import {
   type ShareViewEvent,
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
-import type { Remote } from "@kvitbit/ui-port/api";
+import { type Remote, Remote as RemoteOps } from "@kvitbit/ui-port/api";
 import { BUSINESS_TIME_ZONE, parseIsoDate } from "@kvitbit/ui-port/format";
 import { Period } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
@@ -251,6 +251,17 @@ export const maxCashflowAmount = (points: DashboardView["cashflow"]): BigDecimal
   return max;
 };
 
+type DashboardViewMode = "loading" | "empty" | "dashboard";
+
+const isInitialLoad = <A>(remote: Remote<A>): boolean =>
+  remote._tag === "Idle" || (remote._tag === "Loading" && Option.isNone(remote.stale));
+
+const hasKnownValue = <A>(remote: Remote<A>, predicate: (value: A) => boolean): boolean =>
+  Option.match(RemoteOps.value(remote), {
+    onNone: () => false,
+    onSome: predicate,
+  });
+
 export const isWorkspaceEmpty: {
   (hasExpenses: Remote<boolean>): (documents: Remote<RecentDashboardDocuments>) => boolean;
   (documents: Remote<RecentDashboardDocuments>, hasExpenses: Remote<boolean>): boolean;
@@ -258,12 +269,37 @@ export const isWorkspaceEmpty: {
   2,
   (documents: Remote<RecentDashboardDocuments>, hasExpenses: Remote<boolean>): boolean =>
     documents._tag === "Ready" &&
-    !documents.refreshing &&
     !documents.value.hasDocuments &&
     hasExpenses._tag === "Ready" &&
-    !hasExpenses.refreshing &&
     !hasExpenses.value,
 );
+
+/**
+ * Resolves whether the dashboard renders the empty-workspace checklist, an initial
+ * loading placeholder while emptiness is still unknown, or the full dashboard.
+ * Keeps `empty` stable during background refreshes so tab switches do not flash tiles.
+ */
+export const dashboardViewMode = ({
+  workspace,
+  documents,
+  hasExpenses,
+}: {
+  readonly workspace: WorkspaceSummary;
+  readonly documents: Remote<RecentDashboardDocuments>;
+  readonly hasExpenses: Remote<boolean>;
+}): DashboardViewMode => {
+  if (!canWriteWorkspace(workspace)) return "dashboard";
+  if (
+    hasKnownValue(documents, (value) => value.hasDocuments) ||
+    hasKnownValue(hasExpenses, Boolean)
+  ) {
+    return "dashboard";
+  }
+  if (isWorkspaceEmpty(documents, hasExpenses)) return "empty";
+  if (documents._tag === "Failed" || hasExpenses._tag === "Failed") return "dashboard";
+  if (isInitialLoad(documents) || isInitialLoad(hasExpenses)) return "loading";
+  return "dashboard";
+};
 
 export const canWriteWorkspace = (workspace: WorkspaceSummary): boolean =>
   !workspace.closed && workspace.role !== "accountant";

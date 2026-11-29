@@ -28,6 +28,7 @@ import {
   canWriteWorkspace,
   cashflowBarRatio,
   type DashboardDocument,
+  dashboardViewMode,
   documentActivity,
   isWorkspaceEmpty,
   maxCashflowAmount,
@@ -325,14 +326,107 @@ describe("dashboard model", () => {
     );
   });
 
-  test("requires successful unfiltered document and expense reads before showing the checklist", () => {
+  test("requires successful unfiltered document and expense reads before showing the checklist and keeps it across refreshes", () => {
     const noExpenses = RemoteOps.ready(false);
     expect(isWorkspaceEmpty(noDocuments, noExpenses)).toBe(true);
+    expect(isWorkspaceEmpty(RemoteOps.load(noDocuments), noExpenses)).toBe(true);
+    expect(isWorkspaceEmpty(noDocuments, RemoteOps.load(noExpenses))).toBe(true);
+    expect(isWorkspaceEmpty(RemoteOps.load(noDocuments), RemoteOps.load(noExpenses))).toBe(true);
     expect(isWorkspaceEmpty(recentDocuments, noExpenses)).toBe(false);
     expect(isWorkspaceEmpty(noDocuments, RemoteOps.ready(true))).toBe(false);
-    expect(isWorkspaceEmpty(RemoteOps.load(noDocuments), noExpenses)).toBe(false);
     expect(isWorkspaceEmpty(noDocuments, RemoteOps.load(RemoteOps.idle))).toBe(false);
     expect(isWorkspaceEmpty(noDocuments, RemoteOps.fail(noExpenses, UiError.offline))).toBe(false);
+  });
+
+  test("resolves dashboard view mode without flashing tiles on initial load or refresh", () => {
+    const noExpenses = RemoteOps.ready(false);
+    const loading = RemoteOps.load<never, never>(RemoteOps.idle);
+    const failedEmptyDocs = RemoteOps.fail(noDocuments, UiError.offline);
+
+    expect(
+      dashboardViewMode({
+        workspace: { ...baseWorkspace, closed: true },
+        documents: noDocuments,
+        hasExpenses: noExpenses,
+      }),
+    ).toBe("dashboard");
+    expect(
+      dashboardViewMode({
+        workspace: { ...baseWorkspace, role: "accountant" },
+        documents: noDocuments,
+        hasExpenses: RemoteOps.idle,
+      }),
+    ).toBe("dashboard");
+    expect(
+      dashboardViewMode({
+        workspace: baseWorkspace,
+        documents: noDocuments,
+        hasExpenses: noExpenses,
+      }),
+    ).toBe("empty");
+    expect(
+      dashboardViewMode({
+        workspace: baseWorkspace,
+        documents: RemoteOps.load(noDocuments),
+        hasExpenses: RemoteOps.load(noExpenses),
+      }),
+    ).toBe("empty");
+    expect(
+      dashboardViewMode({
+        workspace: baseWorkspace,
+        documents: loading,
+        hasExpenses: loading,
+      }),
+    ).toBe("loading");
+    expect(
+      dashboardViewMode({
+        workspace: baseWorkspace,
+        documents: noDocuments,
+        hasExpenses: loading,
+      }),
+    ).toBe("loading");
+    expect(
+      dashboardViewMode({
+        workspace: baseWorkspace,
+        documents: RemoteOps.idle,
+        hasExpenses: noExpenses,
+      }),
+    ).toBe("loading");
+    expect(
+      dashboardViewMode({
+        workspace: baseWorkspace,
+        documents: recentDocuments,
+        hasExpenses: loading,
+      }),
+    ).toBe("dashboard");
+    expect(
+      dashboardViewMode({
+        workspace: baseWorkspace,
+        documents: loading,
+        hasExpenses: RemoteOps.ready(true),
+      }),
+    ).toBe("dashboard");
+    expect(
+      dashboardViewMode({
+        workspace: baseWorkspace,
+        documents: failedEmptyDocs,
+        hasExpenses: noExpenses,
+      }),
+    ).toBe("dashboard");
+    expect(
+      dashboardViewMode({
+        workspace: baseWorkspace,
+        documents: noDocuments,
+        hasExpenses: RemoteOps.fail(noExpenses, UiError.offline),
+      }),
+    ).toBe("dashboard");
+    expect(
+      dashboardViewMode({
+        workspace: baseWorkspace,
+        documents: RemoteOps.load(failedEmptyDocs),
+        hasExpenses: noExpenses,
+      }),
+    ).toBe("dashboard");
   });
 
   test("ranks open receivables across all aging buckets before taking the oldest five", () => {
@@ -454,7 +548,19 @@ describe("DashboardContent", () => {
       { _tag: "DocumentNew", ws, kind: "invoice" },
       { _tag: "Settings", ws, section: "team" },
     ]);
-    expect(allText(renderDashboard({ hasExpenses: RemoteOps.idle }))).not.toContain("Get started");
+    const pendingTree = renderDashboard({ hasExpenses: RemoteOps.idle });
+    expect(allText(pendingTree)).not.toContain("Get started");
+    expect(allText(pendingTree)).not.toContain("Revenue");
+    expect(allText(pendingTree)).not.toContain("Quick actions");
+
+    const refreshingEmptyTree = renderDashboard({
+      recentDocs: RemoteOps.load(noDocuments),
+      hasExpenses: RemoteOps.load(RemoteOps.ready(false)),
+    });
+    expect(allText(refreshingEmptyTree)).toContain("Get started");
+    expect(allText(refreshingEmptyTree)).not.toContain("Revenue");
+    expect(allText(refreshingEmptyTree)).not.toContain("Quick actions");
+
     expect(
       allText(
         renderDashboard({
