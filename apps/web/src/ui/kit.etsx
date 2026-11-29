@@ -298,7 +298,7 @@ interface SelectOptions {
   readonly label: string;
   readonly value: string;
   readonly options: ReadonlyArray<SelectEntry>;
-  readonly onChange: (value: string) => Action;
+  readonly onChange: (value: string) => Action | undefined;
   readonly hint?: string;
   readonly error?: string | undefined;
   readonly disabled?: boolean;
@@ -723,7 +723,7 @@ interface SegmentedOptions {
   readonly label: string;
   readonly items: ReadonlyArray<SegmentChoice>;
   readonly selected: string;
-  readonly onSelect: (id: string) => Action;
+  readonly onSelect: (id: string) => Action | undefined;
   readonly fill?: boolean;
   readonly sizing?: "equal" | "auto";
   readonly class?: string;

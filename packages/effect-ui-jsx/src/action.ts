@@ -1,11 +1,15 @@
 import * as Predicate from "effect/Predicate";
 
 declare const ActionTypeId: unique symbol;
+declare const SendTypeId: unique symbol;
 
 export interface Action {
   readonly [ActionTypeId]: true;
 }
-export type Send<Message> = (message: Message) => Action;
+export interface Send<in Message> {
+  (message: Message): Action;
+  readonly [SendTypeId]: true;
+}
 
 const owners = new WeakMap<object, symbol>();
 

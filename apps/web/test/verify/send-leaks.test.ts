@@ -230,18 +230,13 @@ test("web exports and function returns keep Send private", () => {
 }, 120_000);
 
 test("detects a nested aliased Send in exports and inferred local returns", () => {
-  const definition = `${web}send-fixture.ts`;
   const view = `${web}view-fixture.etsx`;
   const sources = new Map([
-    [
-      definition,
-      "declare const brand: unique symbol; export type Send<M> = { (message: M): void; [brand]: true };",
-    ],
     [
       view,
       Arr.join(
         [
-          'import type { Send as Dispatch } from "./send-fixture";',
+          'import type { Send as Dispatch } from "@kvitbit/effect-ui-jsx/runtime";',
           "type Alias = Dispatch<string>;",
           "declare const dispatch: Alias;",
           "export const exposed = [{ dispatch }];",
@@ -252,12 +247,9 @@ test("detects a nested aliased Send in exports and inferred local returns", () =
       ),
     ],
   ]);
-  const program = programFor(
-    [definition, view],
-    (file) => sources.get(file) ?? ts.sys.readFile(file),
-  );
+  const program = programFor([action, view], (file) => sources.get(file) ?? ts.sys.readFile(file));
   const files = Arr.filter(program.getSourceFiles(), (file) => file.fileName === `${view}.ts`);
-  expect(findLeaks(program, files, moduleExport(program, definition, "Send"))).toEqual([
+  expect(findLeaks(program, files, moduleExport(program, action, "Send"))).toEqual([
     `${view}.ts exports exposed`,
     `${view}.ts:5 returns Send`,
   ]);

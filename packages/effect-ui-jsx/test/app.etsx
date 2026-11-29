@@ -254,7 +254,7 @@ const MappedChildren = Html.component({
       h,
       <div>
         {Arr.map(labels, (label) => (
-          <LikeButton handle={h} label={label} />
+          <LikeButton handle={h} label={label} fallback={() => <span onMount={OtherMount()} />} />
         ))}
       </div>,
     ),
@@ -268,8 +268,8 @@ type MappedRequirements = typeof MappedChildren extends {
 type IsAny<T> = 0 extends 1 & T ? true : false;
 export const _assertMappedRequirements: IsAny<MappedRequirements> extends true
   ? never
-  : [MappedRequirements] extends [TrackLike | Analytics]
-    ? [TrackLike | Analytics] extends [MappedRequirements]
+  : [MappedRequirements] extends [TrackLike | Analytics | OTHER]
+    ? [TrackLike | Analytics | OTHER] extends [MappedRequirements]
       ? true
       : never
     : never = true;
@@ -315,18 +315,22 @@ const siblingRequirements = (
   </Card>
 );
 type MixedRequirements = import("@effect/ui").View.Requirements<typeof wrappedRequirements>;
-export const _assertMixedRequirements: [MixedRequirements] extends [Analytics | OTHER]
-  ? [Analytics | OTHER] extends [MixedRequirements]
-    ? true
-    : never
-  : never = true;
+export const _assertMixedRequirements: IsAny<MixedRequirements> extends true
+  ? never
+  : [MixedRequirements] extends [Analytics | OTHER]
+    ? [Analytics | OTHER] extends [MixedRequirements]
+      ? true
+      : never
+    : never = true;
 
 type SiblingRequirements = import("@effect/ui").View.Requirements<typeof siblingRequirements>;
-export const _assertSiblingRequirements: [SiblingRequirements] extends [Analytics | OTHER]
-  ? [Analytics | OTHER] extends [SiblingRequirements]
-    ? true
-    : never
-  : never = true;
+export const _assertSiblingRequirements: IsAny<SiblingRequirements> extends true
+  ? never
+  : [SiblingRequirements] extends [Analytics | OTHER]
+    ? [Analytics | OTHER] extends [SiblingRequirements]
+      ? true
+      : never
+    : never = true;
 
 const emptyFragment = <></>;
 const textFragment = <>text</>;

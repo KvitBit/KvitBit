@@ -124,11 +124,11 @@ export type CustomElementProps<
 
 type NonEmptyProps<P> = [keyof P] extends [never] ? Record<never, never> : P;
 
-type ComponentJsxProps<Props, Events, Msg, RF = never> = NonEmptyProps<Props> &
+type ComponentJsxProps<Props, Events, Msg, RF> = NonEmptyProps<Props> &
   Omit<View.Child.Options<Props, Events, Msg>, "props"> & {
     readonly handle: Html.H<Msg>;
     readonly fallback?:
-      | ((result: AsyncResult.Failure<never, unknown>) => View.Content<Msg, RF>)
+      | ((result: AsyncResult.Failure<never, unknown>) => View.Content<Action, RF>)
       | undefined;
   };
 
@@ -176,35 +176,35 @@ export function reflectCustomAttributes<T extends CustomTarget>({
   return binding;
 }
 
-type CompProps<Target, Msg> = Target extends {
+type CompProps<Target, Msg, RF> = Target extends {
   readonly [Component.HeadlessTypeId]: {
     readonly _Props: Types.Invariant<infer Props>;
     readonly _Events: Types.Covariant<infer Events>;
   };
 }
-  ? ComponentJsxProps<Props, Events, Msg>
+  ? ComponentJsxProps<Props, Events, Msg, RF>
   : Target extends {
         readonly [Component.TypeId]: {
           readonly _Props: Types.Invariant<infer Props>;
           readonly _Events: Types.Covariant<infer Events>;
         };
       }
-    ? ComponentJsxProps<Props, Events, Msg>
+    ? ComponentJsxProps<Props, Events, Msg, RF>
     : never;
 
-type CompReturn<Target, Msg, RV> = Target extends {
+type CompReturn<Target, Msg, RV, RF> = Target extends {
   readonly [Component.HeadlessTypeId]: {
     readonly _R: Types.Covariant<infer R>;
     readonly _Sh: Types.Contravariant<infer Sh>;
   };
 }
-  ? View.Child<Msg, R | Exclude<RV, Sh>>
+  ? View.Child<Msg, R | Exclude<RV, Sh> | RF>
   : Target extends {
         readonly [Component.TypeId]: {
           readonly _R: Types.Covariant<infer R>;
         };
       }
-    ? View.Child<Msg, R>
+    ? View.Child<Msg, R | RF>
     : never;
 
 export function frag<R = never>(...children: readonly Children<R>[]): View.Children<Action, R>;
@@ -338,10 +338,10 @@ export function comp<
   SchemaTypesOf<E>,
   Tag
 >;
-export function comp<T extends ComponentTarget, Msg, RV = never>(
+export function comp<T extends ComponentTarget, Msg, RV = never, RF = never>(
   target: T,
-  props: CompProps<NoInfer<T>, Msg> & StatefulChildren<NoInfer<T>, RV>,
-): CompReturn<T, Action, RV>;
+  props: CompProps<NoInfer<T>, Msg, RF> & StatefulChildren<NoInfer<T>, RV>,
+): CompReturn<T, Action, RV, RF>;
 export function comp<T extends ContainerTarget, R = never>(
   target: T & Container<ContainerProps<NoInfer<T>>>,
   props: ContainerProps<NoInfer<T>> & { readonly children: Children<R> },
