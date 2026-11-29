@@ -43,6 +43,7 @@ export const DEPLOY_MODES = [
   "bootstrap_altcha_secret",
   "bootstrap_resend_secret",
   "bootstrap_turbo_cache_secret",
+  "bootstrap_mobile_signing_key_secret",
 ] as const;
 type DeployMode = (typeof DEPLOY_MODES)[number];
 
@@ -407,6 +408,13 @@ const bootstrapFlags = [
     reason:
       "Set the KVITBIT_ENABLE_TURBO_CACHE repository variable to true before bootstrapping the Turborepo cache token container.",
   },
+  {
+    field: "BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET",
+    deployMode: "bootstrap_mobile_signing_key_secret",
+    requiredFlag: "KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET",
+    reason:
+      "Set the KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET repository variable to true before bootstrapping the mobile updates signing key container.",
+  },
 ] as const;
 
 type BootstrapFlag = (typeof bootstrapFlags)[number];
@@ -465,7 +473,7 @@ const parseBootstrapMode = (
   if (active.length > 1) {
     return failPreflight(
       active.at(-1)?.field ?? "BOOTSTRAP_FEEDBACK_SECRET",
-      "Select only one of bootstrap_foundation, bootstrap_feedback_secret, bootstrap_altcha_secret, bootstrap_resend_secret, and bootstrap_turbo_cache_secret.",
+      "Select only one of bootstrap_foundation, bootstrap_feedback_secret, bootstrap_altcha_secret, bootstrap_resend_secret, bootstrap_turbo_cache_secret, and bootstrap_mobile_signing_key_secret.",
     );
   }
   return { ok: true, target: active[0] };

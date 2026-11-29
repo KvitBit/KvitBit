@@ -32,6 +32,7 @@ import {
   feedbackSecretFqn,
   foundationResourceIds,
   KVITBIT_STACK_NAME,
+  mobileSigningKeySecretFqn,
   resendSecretFqn,
   turboCacheSecretFqn,
 } from "../src/bootstrap";
@@ -1153,6 +1154,19 @@ describe("Bootstrap state safety guard", () => {
         emailFrom: undefined,
         edge: undefined,
         secrets: defaultSecretBindings("prod", { enableTurboCache: true }),
+      }),
+    },
+    {
+      label: "Mobile Signing Key",
+      secretId: "kvitbit-prod-mobile-updates-signing-key",
+      fqn: mobileSigningKeySecretFqn("prod"),
+      unrelatedFqn: turboCacheSecretFqn("prod"),
+      config: sampleProdConfig({
+        bootstrapMobileSigningKeySecret: true,
+        appOrigin: undefined,
+        emailFrom: undefined,
+        edge: undefined,
+        secrets: defaultSecretBindings("prod", { enableMobileSigningKey: true }),
       }),
     },
   ])(
@@ -2773,13 +2787,7 @@ describe("Pure-Alchemy Cloud DNS", () => {
       upstream[id] = { nameServers };
       expectedNameServers[domain] = nameServers;
     }
-    if (
-      compiled.output.bootstrapFoundation ||
-      ("bootstrapFeedbackSecret" in compiled.output && compiled.output.bootstrapFeedbackSecret) ||
-      ("bootstrapAltchaSecret" in compiled.output && compiled.output.bootstrapAltchaSecret) ||
-      ("bootstrapResendSecret" in compiled.output && compiled.output.bootstrapResendSecret) ||
-      ("bootstrapTurboCacheSecret" in compiled.output && compiled.output.bootstrapTurboCacheSecret)
-    ) {
+    if (!("dnsNameServers" in compiled.output)) {
       throw new Error("Expected a full stack");
     }
     const names = await resolveOutputs(compiled.output.dnsNameServers, upstream);
