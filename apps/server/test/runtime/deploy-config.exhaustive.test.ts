@@ -332,6 +332,7 @@ describe("verify-deploy-config: finite domain size guards", () => {
       "bootstrap_altcha_secret",
       "bootstrap_resend_secret",
       "bootstrap_turbo_cache_secret",
+      "bootstrap_mobile_signing_key_secret",
     ]);
     expect(SECRET_FLAG_ENV_VARS.length).toBe(6);
     expect(REQUIRED_GCP_VARS.length).toBe(7);
@@ -1433,7 +1434,7 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
     expect(crossLayerVerified).toBe(prodNormalAccepted + stagingNormalAccepted);
   }, 30_000);
 
-  test("validateStackConfigSync exhaustively verifies bot protection & all bootstrap modes across 3,712 states with cross-layer server+worker soundness", () => {
+  test("validateStackConfigSync exhaustively verifies bot protection & all bootstrap modes across 6,784 states with cross-layer server+worker soundness", () => {
     const deployModeCases = [
       {
         label: "normal",
@@ -1649,28 +1650,31 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
     expect(total).toBe(2_688);
     expect(normalVerified).toBeGreaterThan(0);
 
-    // Exhaustive 2^5 bootstrap-flag combinations x 2 stages x 2^4 targeted secret flags = 1,024 states.
+    // Exhaustive 2^6 bootstrap-flag combinations x 2 stages x 2^5 targeted secret flags = 4,096 states.
     let bootstrapMatrixChecked = 0;
     const bootstrapFailures: string[] = [];
     for (const stage of DEPLOY_STAGES) {
-      for (let mask = 0; mask < 32; mask++) {
+      for (let mask = 0; mask < 64; mask++) {
         const bootstrapFoundation = (mask & 1) !== 0;
         const bootstrapFeedbackSecret = (mask & 2) !== 0;
         const bootstrapAltchaSecret = (mask & 4) !== 0;
         const bootstrapResendSecret = (mask & 8) !== 0;
         const bootstrapTurboCacheSecret = (mask & 16) !== 0;
+        const bootstrapMobileSigningKeySecret = (mask & 32) !== 0;
         const activeCount =
           Number(bootstrapFoundation) +
           Number(bootstrapFeedbackSecret) +
           Number(bootstrapAltchaSecret) +
           Number(bootstrapResendSecret) +
-          Number(bootstrapTurboCacheSecret);
+          Number(bootstrapTurboCacheSecret) +
+          Number(bootstrapMobileSigningKeySecret);
 
-        for (let secretMask = 0; secretMask < 16; secretMask++) {
+        for (let secretMask = 0; secretMask < 32; secretMask++) {
           const enableFeedback = (secretMask & 1) !== 0;
           const enableAltcha = (secretMask & 2) !== 0;
           const enableResend = (secretMask & 4) !== 0;
           const enableTurboCache = (secretMask & 8) !== 0;
+          const enableMobileSigningKey = (secretMask & 16) !== 0;
           bootstrapMatrixChecked++;
 
           const config: KvitbitStackConfig = {
@@ -1680,6 +1684,7 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
             bootstrapAltchaSecret,
             bootstrapResendSecret,
             bootstrapTurboCacheSecret,
+            bootstrapMobileSigningKeySecret,
             projectId: KVITBIT_PROD_DEFAULTS.projectId,
             projectNumber: KVITBIT_PROD_DEFAULTS.projectNumber,
             region: KVITBIT_PROD_DEFAULTS.region,
@@ -1710,6 +1715,7 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
               enableFeedbackGitHubToken: enableFeedback,
               enableAltchaHmacKey: enableAltcha,
               enableTurboCache,
+              enableMobileSigningKey,
             }),
             dnsZones: [],
             edge: VALID_EDGE,
@@ -1721,6 +1727,7 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
           else if (bootstrapAltchaSecret) expOk = enableAltcha;
           else if (bootstrapResendSecret) expOk = enableResend;
           else if (bootstrapTurboCacheSecret) expOk = enableTurboCache;
+          else if (bootstrapMobileSigningKeySecret) expOk = enableMobileSigningKey;
           else if (bootstrapFoundation) expOk = true;
           else expOk = enableResend && enableAltcha;
 
@@ -1734,7 +1741,7 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
       }
     }
     expect(bootstrapFailures).toEqual([]);
-    expect(bootstrapMatrixChecked).toBe(1_024);
+    expect(bootstrapMatrixChecked).toBe(4_096);
   }, 30_000);
 
   test("rejects missing core secret consumers and dynamic forbidden flags in live loadStackConfig", async () => {
@@ -2214,7 +2221,7 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
     expect(prodNormalAccepted).toBeGreaterThan(0);
   }, 30_000);
 
-  test("validateDeployPreflight exhaustively verifies bot protection & all bootstrap modes across 4,384 states with 3-layer soundness", () => {
+  test("validateDeployPreflight exhaustively verifies bot protection & all bootstrap modes across 7,456 states with 3-layer soundness", () => {
     const deployModes = [
       { label: "normal", foundation: "false", feedback: "false", altcha: "false" },
       { label: "bootstrap_foundation", foundation: "true", feedback: "false", altcha: "false" },
@@ -2415,28 +2422,31 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
     expect(total).toBe(3_360);
     expect(normalAccepted).toBeGreaterThan(0);
 
-    // Exhaustive 2^5 bootstrap-flag combinations x 2 stages x 2^4 targeted secret flags = 1,024 states.
+    // Exhaustive 2^6 bootstrap-flag combinations x 2 stages x 2^5 targeted secret flags = 4,096 states.
     let bootstrapMatrixChecked = 0;
     const bootstrapFailures: string[] = [];
     for (const stage of DEPLOY_STAGES) {
-      for (let mask = 0; mask < 32; mask++) {
+      for (let mask = 0; mask < 64; mask++) {
         const bootstrapFoundation = (mask & 1) !== 0;
         const bootstrapFeedbackSecret = (mask & 2) !== 0;
         const bootstrapAltchaSecret = (mask & 4) !== 0;
         const bootstrapResendSecret = (mask & 8) !== 0;
         const bootstrapTurboCacheSecret = (mask & 16) !== 0;
+        const bootstrapMobileSigningKeySecret = (mask & 32) !== 0;
         const activeCount =
           Number(bootstrapFoundation) +
           Number(bootstrapFeedbackSecret) +
           Number(bootstrapAltchaSecret) +
           Number(bootstrapResendSecret) +
-          Number(bootstrapTurboCacheSecret);
+          Number(bootstrapTurboCacheSecret) +
+          Number(bootstrapMobileSigningKeySecret);
 
-        for (let secretMask = 0; secretMask < 16; secretMask++) {
+        for (let secretMask = 0; secretMask < 32; secretMask++) {
           const enableFeedback = (secretMask & 1) !== 0;
           const enableAltcha = (secretMask & 2) !== 0;
           const enableResend = (secretMask & 4) !== 0;
           const enableTurboCache = (secretMask & 8) !== 0;
+          const enableMobileSigningKey = (secretMask & 16) !== 0;
           bootstrapMatrixChecked++;
 
           const env = {
@@ -2447,9 +2457,10 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
             BOOTSTRAP_ALTCHA_SECRET: bootstrapAltchaSecret ? "true" : "false",
             BOOTSTRAP_RESEND_SECRET: bootstrapResendSecret ? "true" : "false",
             BOOTSTRAP_TURBO_CACHE_SECRET: bootstrapTurboCacheSecret ? "true" : "false",
+            BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET: bootstrapMobileSigningKeySecret ? "true" : "false",
             KVITBIT_ENABLE_RESEND_SECRET: enableResend ? "true" : "false",
             KVITBIT_ENABLE_SMTP_SECRET: "false",
-            KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET: "false",
+            KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET: enableMobileSigningKey ? "true" : "false",
             KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET: enableFeedback ? "true" : "false",
             KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: enableAltcha ? "true" : "false",
             KVITBIT_ENABLE_TURBO_CACHE: enableTurboCache ? "true" : "false",
@@ -2465,6 +2476,7 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
           else if (bootstrapAltchaSecret) expOk = enableAltcha;
           else if (bootstrapResendSecret) expOk = enableResend;
           else if (bootstrapTurboCacheSecret) expOk = enableTurboCache;
+          else if (bootstrapMobileSigningKeySecret) expOk = enableMobileSigningKey;
           else if (bootstrapFoundation) expOk = true;
           else expOk = enableResend && enableAltcha;
 
@@ -2478,7 +2490,7 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
       }
     }
     expect(bootstrapFailures).toEqual([]);
-    expect(bootstrapMatrixChecked).toBe(1_024);
+    expect(bootstrapMatrixChecked).toBe(4_096);
   }, 30_000);
 
   test("preflight exhaustively verifies GCP repo vars, boolean normalization, and opt-out rejection", () => {
