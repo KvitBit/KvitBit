@@ -3,7 +3,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import type * as HttpClient from "effect/http/HttpClient";
 import * as Linking from "expo-linking";
 import * as Updates from "expo-updates";
-import { useEffect, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { apiOrigin } from "../config/env";
 import { forkMobileEffect, fromMobilePromise } from "../runtime/request-intent";
@@ -26,24 +26,37 @@ import {
   noUpdatePromptDismissals,
   selectUpdatePrompt,
   type UpdatePrompt,
+  type UpdatePromptDismissals,
 } from "./update-prompt";
 
-// The one runtime edge for update work: it runs in the background and never
-// reports a failure to the user.
-const runInBackground = <A, E>(
-  effect: Effect.Effect<A, E, HttpClient.HttpClient>,
-  httpClientLayer = FetchHttpClient.layer,
-): void => {
-  forkMobileEffect(
-    effect.pipe(
-      Effect.catchCause((cause) => Effect.logWarning("Update work failed", cause)),
-      // @effect-diagnostics-next-line strictEffectProvide:off
-      Effect.provide(httpClientLayer),
-    ),
-  );
-};
+/**
+ * The update prompt to show, if any, with accept (reload or download APK) and
+ * per-session dismiss actions.
+ */
+export function useUpdatePrompt(): {
+  readonly prompt: UpdatePrompt | undefined;
+  readonly accept: () => void;
+  readonly dismiss: () => void;
+} {
+  const [readyUpdate, setReadyUpdate] = useState<ReadyUpdate>();
+  const [nativeUpdate, setNativeUpdate] = useState<NativeUpdateOffer>();
+  const [dismissals, setDismissals] = useState(noUpdatePromptDismissals);
 
-const resolveApkUrl = (origin: string, apkUrl: string): string => new URL(apkUrl, origin).href;
+  useEffect(() => startSessionUpdateChecks(setReadyUpdate, setNativeUpdate), []);
+
+  const prompt = selectUpdatePrompt({
+    nativeUpdate,
+    readyUpdate,
+    runsEmbeddedUpdate: Updates.isEmbeddedLaunch,
+    dismissals,
+  });
+
+  return {
+    prompt,
+    accept: () => acceptUpdatePrompt(prompt),
+    dismiss: () => dismissVisiblePrompt(prompt, setDismissals),
+  };
+}
 
 /**
  * Starts the update checks this app session runs: a native APK release check
@@ -82,7 +95,7 @@ export const startUpdateChecks = ({
     dev,
     installingPackageName,
   });
-  if (!(plan.otaUpdate || plan.nativeRelease)) {
+  if (!plan.otaUpdate && !plan.nativeRelease) {
     return () => undefined;
   }
   return scheduleUpdateChecks({
@@ -104,58 +117,58 @@ export const startUpdateChecks = ({
   });
 };
 
-/**
- * The update prompt to show, if any, with accept (reload or download APK) and
- * per-session dismiss actions.
- */
-export function useUpdatePrompt(): {
-  readonly prompt: UpdatePrompt | undefined;
-  readonly accept: () => void;
-  readonly dismiss: () => void;
-} {
-  const [readyUpdate, setReadyUpdate] = useState<ReadyUpdate>();
-  const [nativeUpdate, setNativeUpdate] = useState<NativeUpdateOffer>();
-  const [dismissals, setDismissals] = useState(noUpdatePromptDismissals);
-
-  useEffect(() => {
-    const origin = apiOrigin();
-    const appInfo = readAndroidAppInfo({ platform: Platform.OS });
-    return startUpdateChecks({
-      platform: Platform.OS,
-      updates: Updates,
-      dev: Reflect.get(globalThis, "__DEV__") === true,
-      installingPackageName: appInfo.installingPackageName,
-      installedBuildVersion: appInfo.versionCode,
-      latestReleaseUrl: `${origin}/api/mobile/releases/latest`,
-      appState: AppState,
-      now: Date.now,
-      onReadyUpdate: (found) => setReadyUpdate((previous) => nextReadyUpdate(previous, found)),
-      onNativeRelease: (check) => setNativeUpdate((previous) => nextNativeUpdate(previous, check)),
-    });
-  }, []);
-
-  const prompt = selectUpdatePrompt({
-    nativeUpdate,
-    readyUpdate,
-    runsEmbeddedUpdate: Updates.isEmbeddedLaunch,
-    dismissals,
+function startSessionUpdateChecks(
+  setReadyUpdate: Dispatch<SetStateAction<ReadyUpdate | undefined>>,
+  setNativeUpdate: Dispatch<SetStateAction<NativeUpdateOffer | undefined>>,
+): () => void {
+  const appInfo = readAndroidAppInfo({ platform: Platform.OS });
+  return startUpdateChecks({
+    platform: Platform.OS,
+    updates: Updates,
+    dev: Reflect.get(globalThis, "__DEV__") === true,
+    installingPackageName: appInfo.installingPackageName,
+    installedBuildVersion: appInfo.versionCode,
+    latestReleaseUrl: `${apiOrigin()}/api/mobile/releases/latest`,
+    appState: AppState,
+    now: Date.now,
+    onReadyUpdate: (found) => setReadyUpdate((previous) => nextReadyUpdate(previous, found)),
+    onNativeRelease: (check) => setNativeUpdate((previous) => nextNativeUpdate(previous, check)),
   });
+}
 
-  return {
-    prompt,
-    accept: () => {
-      if (prompt === undefined) return;
-      if (prompt.kind === "native-release") {
-        const target = resolveApkUrl(apiOrigin(), prompt.apkUrl);
-        runInBackground(fromMobilePromise(() => Linking.openURL(target)));
-        return;
-      }
-      runInBackground(fromMobilePromise(() => Updates.reloadAsync()));
-    },
-    dismiss: () => {
-      if (prompt !== undefined) {
-        setDismissals((current) => dismissUpdatePrompt(current, prompt));
-      }
-    },
-  };
+function acceptUpdatePrompt(prompt: UpdatePrompt | undefined): void {
+  if (prompt === undefined) return;
+  if (prompt.kind === "native-release") {
+    const target = resolveApkUrl(apiOrigin(), prompt.apkUrl);
+    runInBackground(fromMobilePromise(() => Linking.openURL(target)));
+    return;
+  }
+  runInBackground(fromMobilePromise(() => Updates.reloadAsync()));
+}
+
+function dismissVisiblePrompt(
+  prompt: UpdatePrompt | undefined,
+  setDismissals: Dispatch<SetStateAction<UpdatePromptDismissals>>,
+): void {
+  if (prompt === undefined) return;
+  setDismissals((current) => dismissUpdatePrompt(current, prompt));
+}
+
+// The one runtime edge for update work: it runs in the background and never
+// reports a failure to the user.
+function runInBackground<A, E>(
+  effect: Effect.Effect<A, E, HttpClient.HttpClient>,
+  httpClientLayer = FetchHttpClient.layer,
+): void {
+  forkMobileEffect(
+    effect.pipe(
+      Effect.catchCause((cause) => Effect.logWarning("Update work failed", cause)),
+      // @effect-diagnostics-next-line strictEffectProvide:off
+      Effect.provide(httpClientLayer),
+    ),
+  );
+}
+
+function resolveApkUrl(origin: string, apkUrl: string): string {
+  return new URL(apkUrl, origin).href;
 }
