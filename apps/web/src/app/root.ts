@@ -22,6 +22,7 @@ export const Model = Schema.Struct({
   sessionSeq: Schema.Int,
   pendingNav: Schema.NullOr(PendingNavigation),
   switcherOpen: Schema.Boolean,
+  lastWorkspace: Schema.NullOr(Schema.String),
   toasts: Schema.Array(Toast),
   nextToastId: Schema.Int,
 });
@@ -32,6 +33,7 @@ export const Flags = Schema.Struct({
   today: Schema.String,
   prefs: Prefs,
   session: SessionState,
+  lastWorkspace: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
 });
 export type Flags = typeof Flags.Type;
 

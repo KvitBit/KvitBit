@@ -53,6 +53,7 @@ import {
   type Gate,
   gate,
   href,
+  magicSignInCallback,
   NOT_FOUND,
   routeFromPath,
 } from "../../src/app/routing";
@@ -453,16 +454,18 @@ describe("route round-trip & Shell access gate invariants", () => {
     for (const route of memberRoutes) {
       const scope = expectedScope[route._tag];
       for (const session of sessions) {
-        const result = gate(route, session, href(route));
+        const result = gate(route, session, href(route), null);
         checks += 1;
         const expected: Gate =
-          scope === "public" || session._tag === "SignedIn"
-            ? { _tag: "Allow" }
-            : session._tag === "Unknown"
-              ? { _tag: "Wait" }
-              : session._tag === "Unavailable"
-                ? { _tag: "Retry" }
-                : { _tag: "Redirect", route: { _tag: "SignIn", returnTo: href(route) } };
+          route._tag === "Landing" && session._tag === "SignedIn"
+            ? { _tag: "Redirect", route: { _tag: "Dashboard", ws: WS_MEMBER } }
+            : scope === "public" || session._tag === "SignedIn"
+              ? { _tag: "Allow" }
+              : session._tag === "Unknown"
+                ? { _tag: "Wait" }
+                : session._tag === "Unavailable"
+                  ? { _tag: "Retry" }
+                  : { _tag: "Redirect", route: { _tag: "SignIn", returnTo: href(route) } };
         expect(result).toEqual(expected);
       }
     }
@@ -470,16 +473,62 @@ describe("route round-trip & Shell access gate invariants", () => {
     // Signed-in non-member on every workspace route must redirect to no_access
     for (const route of nonMemberRoutes) {
       const scope = expectedScope[route._tag];
-      const result = gate(route, signedInSession, href(route));
+      const result = gate(route, signedInSession, href(route), null);
       checks += 1;
       const expected: Gate =
-        scope === "workspace"
-          ? { _tag: "Redirect", route: { _tag: "Error", kind: "no_access" } }
-          : { _tag: "Allow" };
+        route._tag === "Landing"
+          ? { _tag: "Redirect", route: { _tag: "Dashboard", ws: WS_MEMBER } }
+          : scope === "workspace"
+            ? { _tag: "Redirect", route: { _tag: "Error", kind: "no_access" } }
+            : { _tag: "Allow" };
       expect(result).toEqual(expected);
     }
 
     expect(checks).toBe(Rec.keys(expectedScope).length * 5);
+  });
+
+  test("signed-in Landing goes to the remembered, first open or first Workspace, else onboarding", () => {
+    const summary = (slug: string, closed: boolean) => ({
+      ...DEMO_WORKSPACE,
+      slug: WorkspaceSlug.make(slug),
+      closed,
+    });
+    const open = summary("open-co", false);
+    const shut = summary("shut-co", true);
+    const other = summary("other-co", false);
+    const cases: ReadonlyArray<readonly [ReadonlyArray<typeof open>, string | null, Route]> = [
+      [[open, other], "other-co", { _tag: "Dashboard", ws: other.slug }],
+      [[open, shut], "shut-co", { _tag: "Dashboard", ws: shut.slug }],
+      [[shut, open], "removed-co", { _tag: "Dashboard", ws: open.slug }],
+      [[shut, open], null, { _tag: "Dashboard", ws: open.slug }],
+      [[shut], null, { _tag: "Dashboard", ws: shut.slug }],
+      [[], "removed-co", { _tag: "Onboarding" }],
+    ];
+    for (const [workspaces, remembered, home] of cases) {
+      const session: SessionState = { _tag: "SignedIn", user: { ...DEMO_USER }, workspaces };
+      expect(gate({ _tag: "Landing" }, session, "/", remembered)).toEqual({
+        _tag: "Redirect",
+        route: home,
+      });
+      expect(href(home)).not.toBe("/");
+    }
+    // Every other public route, including auth and invite callbacks, stays reachable signed in.
+    const signedInSession: SessionState = {
+      _tag: "SignedIn",
+      user: { ...DEMO_USER },
+      workspaces: DEMO_WORKSPACES,
+    };
+    for (const path of [
+      magicSignInCallback,
+      "/sign-in?returnTo=%2Fw%2Fnovak-design",
+      "/auth/verify/tok1",
+      "/invite/inv1",
+      "/oauth/consent?consent_id=c1",
+    ]) {
+      const route = routeFromPath(path);
+      expect(route._tag).not.toBe("Landing");
+      expect(gate(route, signedInSession, path, null)).toEqual({ _tag: "Allow" });
+    }
   });
 });
 
@@ -648,6 +697,85 @@ describe("Shell update & prefs invariants", () => {
     }
   });
 
+  test("Landing renders at once and is replaced by the dashboard once the session is signed in", () => {
+    const cold = init({
+      path: "/",
+      prefs: defaultPrefs("cs"),
+      session: { _tag: "Unknown" },
+      today: "2026-11-26",
+    });
+    expect(cold.model).toMatchObject({
+      path: "/",
+      route: { _tag: "Landing" },
+      waitingForSession: false,
+    });
+    expect(cold.commands).toHaveLength(1);
+    const seq = cold.model.sessionSeq;
+    for (const state of [
+      { _tag: "Anonymous" },
+      { _tag: "Unavailable", failure: mkFailure() },
+    ] as const) {
+      const settled = update(cold.model, Message.LoadedSession({ seq, state }));
+      expect(settled.model).toMatchObject({ path: "/", route: { _tag: "Landing" } });
+      expect(settled.commands ?? []).toEqual([]);
+    }
+    for (const [state, destination] of [
+      [signedInSession, `/w/${WS_MEMBER}`],
+      [{ ...signedInSession, workspaces: [] }, "/onboarding"],
+    ] as const) {
+      const settled = update(cold.model, Message.LoadedSession({ seq, state }));
+      expect(settled.model.path).toBe(destination);
+      expect(settled.commands?.[0]).toMatchObject({ args: { path: destination, replace: true } });
+      expect(settled.model.lastWorkspace).toBe(destination === "/onboarding" ? null : WS_MEMBER);
+    }
+  });
+
+  test("visiting a Workspace remembers it for later visits to / and plain sign-ins", () => {
+    const other = DEMO_WORKSPACES[1]?.slug ?? WS_MEMBER;
+    expect(other).not.toBe(WS_MEMBER);
+    const onOther = bootModel(`/w/${other}/documents`, signedInSession);
+    expect(onOther.lastWorkspace).toBe(other);
+    const booted = init({
+      path: `/w/${other}/documents`,
+      prefs: defaultPrefs("cs"),
+      session: signedInSession,
+      today: "2026-11-26",
+    });
+    expect(booted.commands).toHaveLength(1);
+    expect(booted.commands?.[0]).toMatchObject({ name: "PersistLastWorkspace" });
+    const sameAgain = update(onOther, Message.ChangedUrl({ path: `/w/${other}` }));
+    expect(sameAgain.model.lastWorkspace).toBe(other);
+    expect(sameAgain.commands ?? []).toEqual([]);
+
+    const home = update(onOther, Message.ChangedUrl({ path: "/" }));
+    expect(home.model).toMatchObject({
+      path: `/w/${other}`,
+      route: { _tag: "Dashboard", ws: other },
+    });
+    expect(home.commands).toHaveLength(1);
+    expect(home.commands?.[0]).toMatchObject({ args: { path: `/w/${other}`, replace: true } });
+
+    const signIn = init({
+      path: "/sign-in",
+      prefs: defaultPrefs("cs"),
+      session: { _tag: "Anonymous" },
+      today: "2026-11-26",
+      lastWorkspace: other,
+    }).model;
+    const refresh = update(
+      signIn,
+      Message.PageIntent({
+        path: "/sign-in",
+        intent: Intent_.reloadSession({ _tag: "DefaultSignedIn" }),
+      }),
+    );
+    const loaded = update(
+      refresh.model,
+      Message.LoadedSession({ seq: refresh.model.sessionSeq, state: signedInSession }),
+    );
+    expect(loaded.commands?.[0]).toMatchObject({ args: { path: `/w/${other}`, replace: true } });
+  });
+
   test("ignores intents from other routes and while the protected shell waits", () => {
     const path = `/w/${WS_MEMBER}/documents`;
     const intent = Intent_.toast("stale", "info");
@@ -702,8 +830,10 @@ describe("Shell update & prefs invariants", () => {
     expect(afterNav.switcherOpen).toBe(false);
 
     // Shortcut is a no-op on public/account routes
-    const publicModel = bootModel("/", signedInSession);
-    expect(update(publicModel, Message.PressedSwitcherShortcut()).model.switcherOpen).toBe(false);
+    for (const path of ["/legal/terms", "/account/profile"]) {
+      const publicModel = bootModel(path, signedInSession);
+      expect(update(publicModel, Message.PressedSwitcherShortcut()).model.switcherOpen).toBe(false);
+    }
   });
 
   test("prefs serialize/parse round-trip exhaustively across all 216 preset combinations", () => {

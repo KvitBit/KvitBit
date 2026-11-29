@@ -13,10 +13,18 @@ import { createPageviewTracker } from "./app/analytics";
 import { authFetch, StartupConfig } from "./app/api";
 import { apiCommand, browserCommand, type RunApi } from "./app/commands";
 import type { Intent, PendingNavigation } from "./app/intent";
+import { persistLastWorkspace } from "./app/last-workspace";
 import type { PageContext } from "./app/page";
 import { type Prefs, persistPrefs } from "./app/prefs";
 import { Flags, Message, Model, type Toast } from "./app/root";
-import { BrowserRoutes, gate, href, magicSignInCallback, routeFromPath } from "./app/routing";
+import {
+  BrowserRoutes,
+  gate,
+  href,
+  magicSignInCallback,
+  routeFromPath,
+  signedInHome,
+} from "./app/routing";
 import { fetchSession, workspaceBySlug } from "./app/session";
 import { Shell } from "./app/shell.etsx";
 import { browserDates } from "./app/utc-date";
@@ -99,9 +107,21 @@ const contextOf = (model: Model): PageContext => ({
     "ws" in model.route ? Option.getOrNull(workspaceBySlug(model.session, model.route.ws)) : null,
 });
 
+/** A mounted or redirected-to workspace route is a member's, so it becomes the remembered one. */
+const rememberWorkspace = (model: Model): UpdateReturn => {
+  const route = model.route;
+  if (!("ws" in route) || route.ws === model.lastWorkspace) return { model };
+  return {
+    model: { ...model, lastWorkspace: route.ws },
+    commands: [
+      Command.asNoop(browserCommand("PersistLastWorkspace", persistLastWorkspace(route.ws))),
+    ],
+  };
+};
+
 const mountRoute = (model: Model, path: string): UpdateReturn => {
   const route = routeFromPath(path);
-  const access = gate(route, model.session, path);
+  const access = gate(route, model.session, path, model.lastWorkspace);
   if (access._tag === "Wait") return { model: { ...model, path, route, waitingForSession: true } };
   if (access._tag === "Retry") {
     return {
@@ -117,18 +137,25 @@ const mountRoute = (model: Model, path: string): UpdateReturn => {
   }
   if (access._tag === "Redirect") {
     const target = href(access.route);
+    const remembered = rememberWorkspace({
+      ...model,
+      path: target,
+      route: access.route,
+      waitingForSession: false,
+      switcherOpen: false,
+    });
     return {
-      model: {
-        ...model,
-        path: target,
-        route: access.route,
-        waitingForSession: false,
-        switcherOpen: false,
-      },
-      commands: [navigate(target, true)],
+      model: remembered.model,
+      commands: [navigate(target, true), ...(remembered.commands ?? [])],
     };
   }
-  return { model: { ...model, path, route, waitingForSession: false, switcherOpen: false } };
+  return rememberWorkspace({
+    ...model,
+    path,
+    route,
+    waitingForSession: false,
+    switcherOpen: false,
+  });
 };
 
 const pushToast = (model: Model, text: string, tone: Toast["tone"]): Model => ({
@@ -171,11 +198,10 @@ const settleSession = (model: Model, session: Model["session"]): UpdateReturn =>
   }
   const next = { ...model, session, pendingNav: null };
   if (session._tag !== "SignedIn" || pendingNav === null) return mountRoute(next, model.path);
-  const first = session.workspaces[0];
   const path =
     pendingNav._tag === "Path"
       ? pendingNav.path
-      : href(first === undefined ? { _tag: "Onboarding" } : { _tag: "Dashboard", ws: first.slug });
+      : href(signedInHome(session.workspaces, model.lastWorkspace));
   return path === model.path
     ? mountRoute(next, path)
     : {
@@ -211,6 +237,7 @@ export const init = (flags: Flags): UpdateReturn => {
       sessionSeq: 1,
       pendingNav: null,
       switcherOpen: false,
+      lastWorkspace: flags.lastWorkspace ?? null,
       toasts: [],
       nextToastId: 1,
     },
