@@ -356,7 +356,7 @@ export function comp<T extends ContainerTarget>(
       props: ContainerProps<NoInfer<T>> & { readonly children?: Children<R> },
     ) => View.Content<Action, R>),
   props: ContainerProps<NoInfer<T>> & { readonly children?: never },
-): View.Content<Action>;
+): ReturnType<T> extends View.Content<Action> ? ReturnType<T> : View.Content<Action>;
 
 export function comp<P, R>(
   target: ((props: P) => R) & {

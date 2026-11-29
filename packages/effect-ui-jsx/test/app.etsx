@@ -1,4 +1,4 @@
-import { Command, Component, Mount, UiSchema } from "@effect/ui";
+import { Command, Component, Mount, UiSchema, View } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { createSend, reflectCustomAttributes, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
@@ -347,3 +347,9 @@ export const unionChoices = [
   <Choice kind="text">Visible</Choice>,
   <Choice kind="empty" label="Empty" />,
 ];
+
+const TextWrapper = (props: { readonly text: string; readonly children?: string }) =>
+  View.text(props.children ?? props.text);
+
+const wrappedText = <TextWrapper text="Visible" />;
+export const concreteText: string = wrappedText.text;
