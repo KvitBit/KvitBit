@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { Html, HtmlServer } from "@effect/ui/html";
 import { TemplateId } from "@kvitbit/domain";
+import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -55,6 +57,20 @@ const sampleTemplate = Effect.runSync(
   }),
 );
 
+const renderTemplates = (model: Templates.Model, ctx: ReturnType<typeof ctxFor>) => {
+  const send = createSend<Templates.Message>(Symbol("TemplatesTest"));
+  const component = Html.component({
+    name: "TemplatesTest",
+    model: Templates.Model,
+    message: Templates.Message,
+  }).make({
+    init: () => model,
+    update: ($) => $.model,
+    view: (h, current) => renderActions(h, Templates.view(current, ctx, send)),
+  });
+  return Effect.runPromise(HtmlServer.renderToHtml(component, {}));
+};
+
 describe("Templates & Recurring page (Screen 12)", () => {
   const listRoute: Templates.Route = { _tag: "Templates", ws: WS };
   const editRoute: Templates.Route = { _tag: "Template", ws: WS, id: TPL_ID, tab: "schedule" };
@@ -69,7 +85,7 @@ describe("Templates & Recurring page (Screen 12)", () => {
     expect(Templates.title(res.model, ctxEn)).toBe("Templates & Recurring");
   });
 
-  test("stale-seq safety, template hydration, schedule update and resume", () => {
+  test("stale-seq safety, template hydration, schedule update and resume", async () => {
     const ctx = ctxFor({ route: editRoute, locale: "en" });
     const { model } = Templates.init(editRoute, ctx);
     const stale = Templates.update(
@@ -103,6 +119,23 @@ describe("Templates & Recurring page (Screen 12)", () => {
     expect(loaded.model.name).toBe("Měsíční podpora webu");
     expect(loaded.model.cadenceUnit).toBe("months");
     expect(loaded.model.autoSend).toBe(true);
+
+    const schedule = await renderTemplates(loaded.model, ctx);
+    expect(schedule.html).toContain("fx.rate_missing");
+    expect(schedule.html).toContain("Resume schedule");
+    expect(schedule.html).toContain("Remove schedule");
+    expect(schedule.html).toContain('value="2026-01-01"');
+
+    const form = await renderTemplates(
+      {
+        ...loaded.model,
+        route: { ...editRoute, tab: "template" },
+      },
+      ctx,
+    );
+    expect(form.html).toContain('value="Měsíční podpora webu"');
+    expect(form.html).toContain('value="Podpora"');
+    expect(form.html).toContain("Save template");
 
     const resumed = Templates.update(
       loaded.model,

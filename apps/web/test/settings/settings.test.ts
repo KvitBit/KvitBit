@@ -14,9 +14,10 @@ import {
 import {
   BankAccountId,
   CurrencyCode,
-  InvitationId,
+  InvitationView,
   IsoDate,
-  NumberingSeriesId,
+  MemberView,
+  NumberingSeriesView,
   UserId,
   WorkspaceId,
   WorkspaceSlug,
@@ -27,6 +28,8 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { definePage } from "../../src/app/page";
+import { demoRoutes } from "../../src/demo";
+import { match } from "../../src/demo/router";
 import {
   czechAccountFromIban,
   previewNumberingPattern,
@@ -47,6 +50,23 @@ const renderText = async (view: (send: Send<Settings.Message>) => Markup): Promi
     view: (h) => renderActions(h, view(createSend(Symbol("test")))),
   });
   return (await Effect.runPromise(HtmlServer.renderToHtml(fixture, {}))).html;
+};
+
+const workspaceFixture = <A>(endpoint: string, schema: Schema.Decoder<A>) => {
+  const path = `/api/v1/workspaces/${DEMO_WORKSPACE.id}/${endpoint}`;
+  const fixture = match(demoRoutes, "GET", path);
+  if (fixture === undefined) throw new Error(`Missing fixture for ${path}`);
+  return Effect.runSync(
+    Schema.decodeUnknownEffect(schema)(
+      fixture.route.respond({
+        method: "GET",
+        path,
+        params: fixture.params,
+        query: new URLSearchParams(),
+        body: null,
+      }),
+    ),
+  );
 };
 
 const sampleWorkspace: WorkspaceDetail = {
@@ -294,6 +314,8 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
 
     model = Settings.update(model, Settings.Message.ClickedEditBank({ id: accId }), ctx).model;
     expect(model.bankForm.editingId).toBe(accId);
+    const editing = await renderText((send) => Settings.view(model, ctx, send));
+    expect(editing).toContain("Save changes");
     model = Settings.update(model, Settings.Message.ClickedAskRemoveBank({ id: accId }), ctx).model;
     expect(model.bankForm.removingId).toBe(accId);
   });
@@ -345,6 +367,11 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     expect(model.numberingForm.pattern).toBe("YYYY-NNNN-MM");
     const html = await renderText((send) => Settings.view(model, ctx, send));
     expect(html).toContain("2026-0001-11");
+
+    const items = workspaceFixture("numbering-series", Schema.Array(NumberingSeriesView));
+    model = Settings.update(model, Settings.Message.GotSeries({ seq: 1, items }), ctx).model;
+    const loaded = await renderText((send) => Settings.view(model, ctx, send));
+    for (const series of items) expect(loaded).toContain(series.name);
   });
 
   test("updates Document Defaults and Overdue Reminders offsets + auto-send PTD", () => {
@@ -519,10 +546,12 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     expect(res.model.dangerForm.closing).toBe(true);
   });
 
-  test("handles Team invitations and role changes", () => {
+  test("renders Team members and invitations and submits a new invitation", async () => {
     const route: Settings.Route = { _tag: "Settings", ws: WS, section: "team" };
-    const ctx = ctxFor({ route, locale: "cs" });
+    const ctx = ctxFor({ route, locale: "en", session: signedIn });
     let { model } = Settings.init(route, ctx);
+    const initial = await renderText((send) => Settings.view(model, ctx, send));
+    expect(initial).toContain(">Members<");
     model = Settings.update(
       model,
       Settings.Message.ChangedInviteEmail({ value: "ucetni@example.cz" }),
@@ -536,10 +565,21 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     const sent = Settings.update(model, Settings.Message.ClickedSendInvite(), ctx);
     expect(sent.commands?.length).toBe(1);
 
-    const invId = InvitationId.make("0193a000-0000-7000-8000-000000000401");
-    const seriesId = NumberingSeriesId.make("0193a000-0000-7000-8000-000000000301");
-    expect(invId).toBeTruthy();
-    expect(seriesId).toBeTruthy();
+    const members = workspaceFixture("members", Schema.Array(MemberView));
+    const invitations = workspaceFixture("invitations", Schema.Array(InvitationView));
+    model = Settings.update(
+      model,
+      Settings.Message.GotMembers({ seq: 1, items: members }),
+      ctx,
+    ).model;
+    model = Settings.update(
+      model,
+      Settings.Message.GotInvitations({ seq: 1, items: invitations }),
+      ctx,
+    ).model;
+    const html = await renderText((send) => Settings.view(model, ctx, send));
+    expect(html).toContain("petr.dvorak@example.cz");
+    expect(html).toContain("tomas.kral@example.cz");
   });
 
   test("server-renders Settings and More routes cleanly via SSR", async () => {

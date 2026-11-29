@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { HtmlServer } from "@effect/ui/html";
 import { HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
 import { ExpenseId } from "@kvitbit/domain";
 import * as Effect from "effect/Effect";
+import { RunApi } from "../../src/app/commands";
 import { definePage } from "../../src/app/page";
 import * as Expenses from "../../src/page/records/expenses.etsx";
 import {
@@ -279,5 +281,42 @@ describe("Expenses page TEA", () => {
 
     const newExp = await renderPath(`/w/${WS}/expenses/new?mode=edit`, { locale: "en" });
     expect(newExp.html).toContain('data-slot="expense-split"');
+  });
+
+  test("renders a loaded expense in the list and the payment amount on its detail page", async () => {
+    const listRoute: Expenses.Route = { _tag: "Expenses", ws: WS, query: {} };
+    const detailRoute: Expenses.Route = {
+      _tag: "Expense",
+      ws: WS,
+      id: ExpenseId.make(SAMPLE_VIEW.id),
+      mode: "view",
+    };
+    const page = definePage("LoadedExpensesFixture", {
+      ...Expenses,
+      init(route, ctx) {
+        const { model } = Expenses.init(route, ctx);
+        if (route._tag === "Expenses") {
+          const loaded = Expenses.Message.LoadedList({ seq: 1, items: [SAMPLE_SUMMARY] });
+          return { model: Expenses.update(model, loaded, ctx).model };
+        }
+        const loaded = Expenses.Message.LoadedDetail({ seq: 1, expense: SAMPLE_VIEW });
+        const detail = Expenses.update(model, loaded, ctx).model;
+        const opened = Expenses.Message.OpenedPaymentDialog({ presetFull: true });
+        return { model: Expenses.update(detail, opened, ctx).model };
+      },
+    });
+    const list = await Effect.runPromise(
+      HtmlServer.renderToHtml(page, ctxFor({ route: listRoute })).pipe(
+        Effect.provide(RunApi.layer),
+      ),
+    );
+    expect(list.html).toContain("2026-ALZ-1");
+    const detail = await Effect.runPromise(
+      HtmlServer.renderToHtml(page, ctxFor({ route: detailRoute })).pipe(
+        Effect.provide(RunApi.layer),
+      ),
+    );
+    expect(detail.html).toContain('id="pay-amount"');
+    expect(detail.html).toContain('value="24200.00"');
   });
 });
