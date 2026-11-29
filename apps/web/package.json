@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && bun run build:ssr",
+    "build:ssr": "vite build --ssr src/entry-server.ts --outDir dist-ssr",
     "preview": "vite preview",
     "lint": "biome check --error-on-warnings . && bun ../../scripts/biome-etsx.mjs check . && bun ../../scripts/check-import-cycles.mjs .",
     "typecheck": "bun --bun effect-tsgo tsc@7.1.0-beta -p tsconfig.json --runExternalCode",

@@ -30,6 +30,8 @@ export type Remote<A> =
 
 export const idle: Remote<never> = { _tag: "Idle" };
 
+export const loaded = <A>(data: A): Remote<A> => ({ _tag: "Loaded", seq: 1, data });
+
 export const seqOf = (r: Remote<unknown>): Seq => (r._tag === "Idle" ? 0 : r.seq);
 
 /** Next load: keeps shown data while refreshing (zero-CLS), else shows the skeleton. */

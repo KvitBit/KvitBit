@@ -167,7 +167,12 @@ const CopyCmd = defineApiCommand({
   execute: ({ value }) => copyToClipboard(value, (ok) => Message.CopiedValue({ ok })),
 });
 
-const initImpl = (route: Route, _ctx: PageContext): PageReturn<Model, Message> => {
+const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> => {
+  if (ctx.initialData?._tag === "AndroidRelease") {
+    return {
+      model: { route, release: Remote.loaded(ctx.initialData.release) },
+    };
+  }
   const release = Remote.load(Remote.idle);
   const seq = Remote.seqOf(release);
   return {

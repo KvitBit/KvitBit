@@ -162,10 +162,16 @@ const bundleByteLength = async (html: string, script: RegExp) => {
   return (await bundle.arrayBuffer()).byteLength;
 };
 
-test("serves the built web shell, links the /app/ PWA manifest, and hashed JavaScript", async () => {
+test("serves the built web shell with SSR markup, links the /app/ PWA manifest, and hashed JavaScript", async () => {
   const html = await (await get("/", "text/html", "no-cache")).text();
   expect(html).toContain('href="/app/manifest.webmanifest"');
+  expect(html).toContain('class="kb-root"');
+  expect(html).toContain('id="kb-state"');
   expect(await bundleByteLength(html, webBundleScript)).toBeGreaterThan(0);
+
+  const signInHtml = await (await get("/sign-in", "text/html", "no-cache")).text();
+  expect(signInHtml).toContain('class="kb-root"');
+  expect(signInHtml).toContain('id="kb-state"');
 });
 
 test("redirects /app into the /app/ PWA scope", async () => {

@@ -27,7 +27,14 @@ import { loadLatestRelease } from "./mobile/releases";
 import { MobileStorage, type MobileStorageShape } from "./mobile/storage";
 import { publicPages } from "./site/pages";
 import { type AndroidReleaseLink, publicPageResponse } from "./site/publicResponse";
-import { isRestrictedPath, noIndex, originTrialTokens } from "./site/response";
+import { isRestrictedPath, noIndex, originTrialTokens, textResponse } from "./site/response";
+import {
+  collectSsrDeps,
+  loadSsrRenderer,
+  renderSsrIntoTemplate,
+  type SsrRenderer,
+  type SsrSessionDeps,
+} from "./site/ssr";
 
 const CONTENT_TYPES: Readonly<Record<string, string>> = {
   ".html": "text/html; charset=utf-8",
@@ -54,12 +61,17 @@ const CONTENT_TYPES: Readonly<Record<string, string>> = {
 const androidReleaseLink = Effect.fnUntraced(function* (
   path: string,
   mobileStorage: Option.Option<MobileStorageShape>,
-): Effect.fn.Return<AndroidReleaseLink | undefined> {
-  if (path !== "/android" || Option.isNone(mobileStorage)) return undefined;
+): Effect.fn.Return<{
+  readonly link: AndroidReleaseLink | undefined;
+  readonly preload: AndroidReleaseLink | null | undefined;
+}> {
+  if (path !== "/android" || Option.isNone(mobileStorage)) {
+    return { link: undefined, preload: undefined };
+  }
   const lookup = yield* loadLatestRelease(mobileStorage.value);
-  return lookup._tag === "Found"
-    ? { version: lookup.release.version, apkUrl: lookup.release.apkUrl }
-    : undefined;
+  if (lookup._tag === "Found") return { link: lookup.release, preload: lookup.release };
+  if (lookup._tag === "Empty") return { link: undefined, preload: null };
+  return { link: undefined, preload: undefined };
 });
 
 const webHandler = Effect.fn("serveWeb")(function* (
@@ -69,6 +81,8 @@ const webHandler = Effect.fn("serveWeb")(function* (
   origin: string,
   trial: string,
   mobileStorage: Option.Option<MobileStorageShape>,
+  ssrRenderer: Option.Option<SsrRenderer>,
+  ssrDeps: SsrSessionDeps,
 ) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const pathname = new URL(request.url, "http://localhost").pathname;
@@ -82,9 +96,23 @@ const webHandler = Effect.fn("serveWeb")(function* (
   ) {
     const accept = Option.getOrUndefined(Headers.get(request.headers, "accept"));
     const release = yield* androidReleaseLink(page.value.path, mobileStorage);
-    return yield* publicPageResponse(fs, indexPath, page.value, origin, trial, accept, release);
+    return yield* publicPageResponse(
+      fs,
+      indexPath,
+      page.value,
+      origin,
+      trial,
+      accept,
+      release.link,
+      {
+        renderer: ssrRenderer,
+        request,
+        deps: ssrDeps,
+        androidRelease: release.preload,
+      },
+    );
   }
-  const response = yield* webAsset(fs, path, rootDir, pathname, request.method === "HEAD");
+  const response = yield* webAsset(fs, path, rootDir, pathname, request, ssrRenderer, ssrDeps);
   return HttpServerResponse.setHeaders(
     response,
     webResponseHeaders(pathname, trial, response.headers["content-type"]),
@@ -96,13 +124,43 @@ const trailingSlash = /\/$/;
 const canonicalWebPath = (pathname: string) =>
   pathname === "/index.html" || pathname === "/" ? "/" : Str.replace(trailingSlash, "")(pathname);
 
+const serveSsrIndex = Effect.fn("serveSsrIndex")(function* (
+  fs: FileSystem.FileSystem,
+  indexPath: string,
+  request: HttpServerRequest.HttpServerRequest,
+  ssrRenderer: Option.Option<SsrRenderer>,
+  ssrDeps: SsrSessionDeps,
+) {
+  const template = yield* Effect.orDie(fs.readFileString(indexPath));
+  const { html, personalized } = yield* renderSsrIntoTemplate(
+    ssrRenderer,
+    template,
+    request,
+    ssrDeps,
+  );
+  const headers = personalized
+    ? {
+        "cache-control": "private, no-cache",
+        "x-content-type-options": "nosniff",
+        vary: "Cookie",
+      }
+    : {
+        "cache-control": "no-cache",
+        "x-content-type-options": "nosniff",
+      };
+  return textResponse("text/html; charset=utf-8")(headers)(html);
+});
+
 const webAsset = Effect.fn("serveWebAsset")(function* (
   fs: FileSystem.FileSystem,
   path: Path.Path,
   rootDir: string,
   pathname: string,
-  headOnly: boolean,
+  request: HttpServerRequest.HttpServerRequest,
+  ssrRenderer: Option.Option<SsrRenderer>,
+  ssrDeps: SsrSessionDeps,
 ) {
+  const headOnly = request.method === "HEAD";
   const rel = pathname === "/" ? "index.html" : Str.slice(1)(pathname);
   const candidate = safeResolve(path, rootDir, rel);
   if (candidate !== undefined && (yield* isPathType(fs, candidate, "File"))) {
@@ -111,7 +169,10 @@ const webAsset = Effect.fn("serveWebAsset")(function* (
   if (isWebFallbackExcluded(pathname)) return notFound;
   const index = safeResolve(path, rootDir, "index.html");
   if (index === undefined || !(yield* isPathType(fs, index, "File"))) return notFound;
-  return yield* serveFile(fs, path, index, "no-cache", headOnly);
+  if (headOnly || Option.isNone(ssrRenderer)) {
+    return yield* serveFile(fs, path, index, "no-cache", headOnly);
+  }
+  return yield* serveSsrIndex(fs, index, request, ssrRenderer, ssrDeps);
 });
 
 const isPathType = (fs: FileSystem.FileSystem, filePath: string, type: FileSystem.File.Type) =>
@@ -260,7 +321,8 @@ const webResponseHeaders = (pathname: string, trial: string, contentType: string
 /** Registers optional PWA (`/app/*`) and Web (`/*`) static mounts from `HttpConfig`. */
 export const StaticRoutesLive = HttpRouter.use(
   Effect.fn("mountStaticRoutes")(function* (router: HttpRouter.HttpRouter) {
-    const { appOrigin, pwaDir, webDir } = yield* HttpConfig;
+    const config = yield* HttpConfig;
+    const { appOrigin, pwaDir, webDir } = config;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
 
@@ -286,10 +348,12 @@ export const StaticRoutesLive = HttpRouter.use(
 
     const mobileStorage = yield* Effect.serviceOption(MobileStorage);
     if (Option.isSome(webDir) && (yield* isPathType(fs, webDir.value, "Directory"))) {
+      const ssrRenderer = yield* loadSsrRenderer(fs, path, webDir.value);
+      const ssrDeps = yield* collectSsrDeps(config);
       yield* router.add(
         "GET",
         "/*",
-        webHandler(fs, path, webDir.value, appOrigin, trial, mobileStorage),
+        webHandler(fs, path, webDir.value, appOrigin, trial, mobileStorage, ssrRenderer, ssrDeps),
       );
     }
   }),
