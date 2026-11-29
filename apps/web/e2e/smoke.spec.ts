@@ -90,6 +90,28 @@ const selectUiOption = async (selectRoot: Locator, value: string) => {
   await selectRoot.locator(`ui-select-item[value="${value}"]`).click();
 };
 
+const measureBottomNavLayout = (page: Page) =>
+  page.evaluate(() => {
+    const nav = document.querySelector('[data-slot="bottom-nav"]');
+    const main = document.querySelector("#main");
+    const lastLink = document.querySelector('#main a[href="/account/danger"]');
+    const lastCard = document.querySelector("#main > div > section:last-of-type");
+    if (nav === null || main === null || lastLink === null || lastCard === null) return null;
+    const style = getComputedStyle(nav);
+    const navRect = nav.getBoundingClientRect();
+    return {
+      position: style.position,
+      bottom: style.bottom,
+      navTop: navRect.top,
+      navBottom: navRect.bottom,
+      mainBottom: main.getBoundingClientRect().bottom,
+      lastLinkBottom: lastLink.getBoundingClientRect().bottom,
+      lastCardBottom: lastCard.getBoundingClientRect().bottom,
+      viewportHeight: window.innerHeight,
+      scrollHeight: document.documentElement.scrollHeight,
+    };
+  });
+
 const sampleMarkInk = (img: Locator) =>
   img.evaluate((node) => {
     if (!(node instanceof HTMLImageElement && node.complete && node.naturalWidth > 0)) {
@@ -1266,5 +1288,43 @@ if (!("Bun" in globalThis)) {
       expect(iconResponse.ok()).toBe(true);
       expect(iconResponse.headers()["content-type"]).toContain("image/png");
     }
+  });
+
+  test("keeps sticky bottom navigation below the last workspace item across narrow viewports", async ({
+    page,
+  }) => {
+    const errors = attachErrorGuards(page);
+    for (const viewport of [
+      { width: 830, height: 718 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await page.goto(`/w/${DEMO_WS}/more`, { waitUntil: "domcontentloaded" });
+      await expect(page.locator('#main a[href="/account/danger"]')).toBeVisible();
+
+      const atTop = await measureBottomNavLayout(page);
+      expect(atTop).not.toBeNull();
+      if (atTop === null) return;
+      expect(atTop.position).toBe("sticky");
+      expect(atTop.bottom).toBe("0px");
+      expect(Math.abs(atTop.navBottom - atTop.viewportHeight)).toBeLessThanOrEqual(1);
+
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      const atBottom = await measureBottomNavLayout(page);
+      expect(atBottom).not.toBeNull();
+      if (atBottom === null) return;
+      expect(atBottom.mainBottom).toBeLessThanOrEqual(atBottom.navTop + 1);
+      expect(atBottom.lastCardBottom).toBeLessThanOrEqual(atBottom.navTop - 16);
+      expect(atBottom.lastLinkBottom).toBeLessThan(atBottom.navTop);
+    }
+
+    await page.setViewportSize({ width: 830, height: 1400 });
+    const shortPage = await measureBottomNavLayout(page);
+    expect(shortPage).not.toBeNull();
+    if (shortPage === null) return;
+    expect(shortPage.scrollHeight).toBeLessThanOrEqual(1400);
+    expect(Math.abs(shortPage.navBottom - shortPage.viewportHeight)).toBeLessThanOrEqual(1);
+
+    errors.assertClean();
   });
 }

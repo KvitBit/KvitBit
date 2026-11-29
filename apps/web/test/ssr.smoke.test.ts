@@ -164,4 +164,16 @@ describe("server render smoke (all route groups × cs/en)", () => {
     expect(inspected.title).toContain("Kvitbit");
     expect(html).not.toContain('data-slot="sidebar"');
   });
+
+  test("workspace shell renders sticky bottom navigation in flow after main", async () => {
+    const { html } = await renderPath(`/w/${WS}/more`, {
+      locale: "en",
+      session: signedIn,
+    });
+    expect(html).toContain('<main class="grow" id="main">');
+    expect(html).toContain("sticky bottom-0 z-25");
+    expect(html).toContain('data-slot="bottom-nav"');
+    expect(html).not.toContain("fixed right-0 bottom-0 left-0");
+    expect(html).toContain("</main><nav");
+  });
 });

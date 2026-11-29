@@ -235,7 +235,7 @@ const PageOrSplash = ({
   handle,
 }: ChromeProps & { readonly handle: Html.H<Message> }): Markup<RunApi> =>
   !model.waitingForSession && model.pendingNav !== null && model.session._tag === "Unavailable" ? (
-    <div class="mx-auto flex w-full max-w-[1280px] flex-col gap-3 px-4 pt-4 pb-24 md:px-7 md:pt-6 md:pb-12">
+    <div class="mx-auto flex w-full max-w-[1280px] flex-col gap-3 px-4 pt-4 pb-8 md:px-7 md:pt-6 md:pb-12">
       <p role="alert">{textOf(tr(ctx), model.session.failure.text)}</p>
       <Button
         {...{
@@ -254,7 +254,7 @@ const PageOrSplash = ({
   ) : (
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: Preserve the existing loading announcement.
     <div
-      class="mx-auto flex w-full max-w-[1280px] flex-col gap-5 px-4 pt-4 pb-24 md:px-7 md:pt-6 md:pb-12"
+      class="mx-auto flex w-full max-w-[1280px] flex-col gap-5 px-4 pt-4 pb-8 md:px-7 md:pt-6 md:pb-12"
       aria-busy={String(true)}
       aria-label={tr(ctx).t("shell.splash")}
     >
@@ -402,17 +402,19 @@ const WorkspaceChrome = ({
           onChange={(prefs) => send(Message.ChangedPrefs({ prefs }))}
         />
       </header>
-      <main id="main">{main}</main>
+      <main class="grow" id="main">
+        {main}
+      </main>
+      <nav
+        class="sticky bottom-0 z-25 grid grid-cols-5 border-t border-outline-variant bg-surface-container px-1 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] min-[901px]:hidden"
+        data-slot="bottom-nav"
+        aria-label={text(ctx.locale, "mainNav")}
+      >
+        {Arr.map(ViewModels.MOBILE_NAV, (section) => (
+          <NavItem ctx={ctx} ws={ws} section={section} platform="mobile" />
+        ))}
+      </nav>
     </div>
-    <nav
-      class="fixed right-0 bottom-0 left-0 z-25 grid grid-cols-5 border-t border-outline-variant bg-surface-container px-1 pt-1.5 pb-[calc(6px+env(safe-area-inset-bottom))] min-[901px]:hidden"
-      data-slot="bottom-nav"
-      aria-label={text(ctx.locale, "mainNav")}
-    >
-      {Arr.map(ViewModels.MOBILE_NAV, (section) => (
-        <NavItem ctx={ctx} ws={ws} section={section} platform="mobile" />
-      ))}
-    </nav>
   </div>
 );
 
