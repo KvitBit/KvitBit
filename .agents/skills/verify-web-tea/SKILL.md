@@ -83,6 +83,16 @@ that record in a verification commit after the product changes.
 
 ## Verification record
 
+At `52fd72051d2b2980902f4a69244f2e76cd5fe235` (rebased cleanly from `b48b0a54`
+onto `595a1a44`), adding area-selection screenshot capture to the visual
+feedback tool passed all 25 Playwright tests in `feedback.spec.ts` across
+desktop and mobile Chromium (one worker on port 34189 with Playwright 1.65.1,
+Chromium 159.0.8154.6, Bun 1.4.4, and Node 24.18.0), verifying live area
+selection, non-empty rendered PNG pixels, screenshot-only and pin+screenshot
+submissions, drag-to-capture from picking mode, removal, Escape cancellation,
+and Czech labels. `bun run crapload`, `bun run check:changed`, and the
+`apps/web` production Vite build passed.
+
 At `d9347ef0d0a233dcc939f479e6607fe139e6f11d` (rebased cleanly from `d77ace9b`
 onto `54b777bb`), standardizing `Card` vertical flex spacing, adding `CardActions`
 footers across form cards, and moving remaining inline field buttons into
