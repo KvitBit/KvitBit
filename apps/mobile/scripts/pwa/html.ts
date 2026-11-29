@@ -9,8 +9,9 @@ const assetReference = /\s(?:src|href)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
 const THEME_COLOR = /<meta\s+name=["']theme-color["'][^>]*>\s*/gi;
 
 /** Registers the worker only where it is served: the export under `/app/`, not `expo start`. */
+const APP_PATH_NO_SLASH = EffectString.slice(0, -1)(APP_BASE);
 const serviceWorkerRegistration = `<script>
-if ("serviceWorker" in navigator && location.pathname.startsWith(${jsonLiteral(APP_BASE)})) {
+if ("serviceWorker" in navigator && (location.pathname === ${jsonLiteral(APP_PATH_NO_SLASH)} || location.pathname.startsWith(${jsonLiteral(APP_BASE)}))) {
   addEventListener("load", () => {
     navigator.serviceWorker.register(${jsonLiteral(`${APP_BASE}sw.js`)}, { scope: ${jsonLiteral(APP_BASE)} }).catch(() => {});
   });

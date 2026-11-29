@@ -1241,4 +1241,30 @@ if (!("Bun" in globalThis)) {
     expect((await response).ok()).toBe(true);
     await expect(page.getByText("# Kvitbit discovery")).toBeVisible();
   });
+
+  test("serves an installable web manifest and its declared icons on /android", async ({
+    page,
+  }) => {
+    await page.goto("/android");
+    const href = await page.locator('link[rel="manifest"]').getAttribute("href");
+    expect(href).toBe("/manifest.webmanifest");
+
+    const manifestResponse = await page.request.get(href ?? "");
+    expect(manifestResponse.ok()).toBe(true);
+    expect(manifestResponse.headers()["content-type"]).toContain("application/manifest+json");
+    const manifest = await manifestResponse.json();
+    expect(manifest).toMatchObject({
+      id: "/",
+      name: "Kvitbit",
+      short_name: "Kvitbit",
+      start_url: "/",
+      scope: "/",
+      display: "standalone",
+    });
+    for (const icon of manifest.icons) {
+      const iconResponse = await page.request.get(icon.src);
+      expect(iconResponse.ok()).toBe(true);
+      expect(iconResponse.headers()["content-type"]).toContain("image/png");
+    }
+  });
 }

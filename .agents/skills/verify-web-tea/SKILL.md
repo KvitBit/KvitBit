@@ -83,6 +83,19 @@ that record in a verification commit after the product changes.
 
 ## Verification record
 
+At `b5e21a200a785f55492f84169869fbb4afd3a9f0` (rebased cleanly from `84c2d02e`
+onto `6d49b48a`), making the web manifest installable (`id`, `start_url`,
+`scope`, and root `/manifest.webmanifest` with `no-cache` headers) and
+normalizing `/app` to `/app/` passed all 109 auth, smoke, and feedback
+Playwright tests across desktop and mobile Chromium (one worker on port 34185
+with Playwright 1.65.1, Chromium 159.0.8154.6, Bun 1.4.4, and Node 24.18.0;
+re-verified the manifest and brand-mark smoke cases after rebase). `bun run
+check:changed` and `bun run formal:digests` passed, and the static build emits
+`dist/index.html`, `dist/manifest.webmanifest`, hashed assets,
+`dist/assets/brand/kvitbit-mark-{light,dark}.svg`, and `dist/fonts`. Chrome CDP
+`Page.getInstallabilityErrors` reported zero errors and `beforeinstallprompt`
+fired on `/`, `/android`, `/app/`, and `/app` served through `StaticRoutesLive`.
+
 At `afae634d24900f917cacbcad1b49a8ddd10d021d`, switching `Mark` and the Vite
 brand asset copy to the fixed-ink `kvitbit-mark-light.svg` and
 `kvitbit-mark-dark.svg` optical masters passed all 109 auth, smoke, and

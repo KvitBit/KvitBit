@@ -184,11 +184,15 @@ const pwaHandler = Effect.fn("servePwa")(function* (
 ) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const headOnly = Str.toUpperCase(request.method) === "HEAD";
-  const pathname = new URL(request.url, "http://localhost").pathname;
-  const rel =
-    pathname === "/app" || pathname === "/app/"
-      ? "index.html"
-      : Str.slice("/app/".length)(pathname);
+  const url = new URL(request.url, "http://localhost");
+  const pathname = url.pathname;
+  if (pathname === "/app") {
+    return HttpServerResponse.empty({
+      status: 308,
+      headers: { location: `/app/${url.search}`, "cache-control": "no-cache" },
+    });
+  }
+  const rel = pathname === "/app/" ? "index.html" : Str.slice("/app/".length)(pathname);
   const candidate = safeResolve(path, rootDir, rel);
 
   if (candidate !== undefined && (yield* isPathType(fs, candidate, "File"))) {
@@ -212,12 +216,14 @@ const pwaHandler = Effect.fn("servePwa")(function* (
   return notFound;
 });
 
+const isWebHashedAsset = (rel: string): boolean =>
+  !Str.startsWith("assets/brand/")(rel) && isHashedAsset(rel);
+
 const webCacheControl = (relativePath: string): string => {
-  if (relativePath === "index.html") return "no-cache";
-  if (
-    (Str.startsWith("assets/")(relativePath) && !Str.startsWith("assets/brand/")(relativePath)) ||
-    isHashedAsset(relativePath)
-  ) {
+  if (relativePath === "index.html" || Str.endsWith(".webmanifest")(relativePath)) {
+    return "no-cache";
+  }
+  if (isWebHashedAsset(relativePath)) {
     return "public, max-age=31536000, immutable";
   }
   return "public, max-age=300";
