@@ -39,8 +39,8 @@ import {
   Mono,
   Page,
   PageHeader,
-  Skeleton,
 } from "../../ui/kit.etsx";
+import { SkeletonBarChart, SkeletonDocList, SkeletonKpi } from "../../ui/skeletons.etsx";
 import { cn, ui } from "../../ui/styles";
 import {
   apiCommand,
@@ -375,7 +375,14 @@ export const view = (model: Model, ctx: PageContext, send: Send<Message>): Marku
             <Card>
               <CardTitle title={txt(locale, "cashflowTitle")} />
               {dashData === undefined ? (
-                <Skeleton width="100%" height="180px" />
+                <SkeletonBarChart
+                  columns={12}
+                  paired={true}
+                  legend={[
+                    { label: txt(locale, "cashflowIn"), cls: "bg-primary" },
+                    { label: txt(locale, "cashflowOut"), cls: "bg-outline" },
+                  ]}
+                />
               ) : (
                 renderCashflowSvg(locale, dashData.cashflow)
               )}
@@ -400,22 +407,10 @@ const renderKpis = (locale: PageContext["locale"], dashData: DashboardView | und
   const dashKpisClass = "grid grid-cols-1 gap-3 min-[641px]:grid-cols-2 min-[1025px]:grid-cols-4";
   return dashData === undefined ? (
     <div class={dashKpisClass} aria-busy={String(true)}>
-      <Card>
-        <Skeleton width="50%" height="0.75rem" />
-        <Skeleton width="75%" height="1.5rem" />
-      </Card>
-      <Card>
-        <Skeleton width="50%" height="0.75rem" />
-        <Skeleton width="75%" height="1.5rem" />
-      </Card>
-      <Card>
-        <Skeleton width="50%" height="0.75rem" />
-        <Skeleton width="75%" height="1.5rem" />
-      </Card>
-      <Card>
-        <Skeleton width="50%" height="0.75rem" />
-        <Skeleton width="75%" height="1.5rem" />
-      </Card>
+      <SkeletonKpi label={txt(locale, "kpiRevenue")} />
+      <SkeletonKpi label={txt(locale, "kpiUnpaid")} />
+      <SkeletonKpi label={txt(locale, "kpiOverdue")} />
+      <SkeletonKpi label={txt(locale, "kpiExpenses")} />
     </div>
   ) : (
     <div class={dashKpisClass}>
@@ -563,11 +558,7 @@ const renderQueue = (
         ]}
       />
       {recentData === undefined ? (
-        <div class={ui.stack} aria-busy={String(true)}>
-          <Skeleton width="100%" height="2rem" />
-          <Skeleton width="100%" height="2rem" />
-          <Skeleton width="100%" height="2rem" />
-        </div>
+        <SkeletonDocList rows={3} />
       ) : queueItems.length === 0 ? (
         <EmptyState title={txt(locale, "queueEmpty")} />
       ) : (
@@ -621,11 +612,7 @@ const renderRecent = (
       ]}
     />
     {recentData === undefined ? (
-      <div class={ui.stack} aria-busy={String(true)}>
-        <Skeleton width="100%" height="2rem" />
-        <Skeleton width="100%" height="2rem" />
-        <Skeleton width="100%" height="2rem" />
-      </div>
+      <SkeletonDocList rows={4} />
     ) : recentData.length === 0 ? (
       <EmptyState
         title={txt(locale, "recentEmpty")}

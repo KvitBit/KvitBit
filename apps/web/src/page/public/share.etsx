@@ -39,9 +39,9 @@ import {
   Mono,
   Segmented,
   Separator,
-  Skeleton,
   Table,
 } from "../../ui/kit.etsx";
+import { SkeletonSharePaper } from "../../ui/skeletons.etsx";
 import { buttonVariants, cn, ui } from "../../ui/styles";
 import { PaymentQrView } from "./_qr.etsx";
 import {
@@ -237,10 +237,21 @@ export const view = (model: Model, ctx: PageContext, send: Send<Message>): Marku
   if (model.doc._tag === "Loading" || model.doc._tag === "Idle") {
     return (
       <div class={shareWrapClass} data-slot="share-wrap" aria-busy={String(true)}>
-        <div class={sharePaperClass}>
-          <Skeleton width="45%" height="1.75rem" />
-          <Skeleton width="100%" height="7rem" />
-          <Skeleton width="100%" height="10rem" />
+        <SkeletonSharePaper
+          bankDetailsTitle={t.t("share.view.bankDetails")}
+          issuerLabel={local(ctx.locale, "issuer")}
+          buyerLabel={local(ctx.locale, "buyer")}
+          lineHeaders={[
+            t.t("common.field.description"),
+            { label: t.t("common.field.quantity"), align: "end" },
+            { label: t.t("common.field.unitPrice"), align: "end" },
+            { label: t.t("common.field.vatRate"), align: "end" },
+            { label: t.t("common.field.total"), align: "end" },
+          ]}
+        />
+        <div class="flex items-center justify-center gap-2 pt-2 text-[0.75rem] text-on-surface-variant">
+          <Mark size={14} />
+          <span>{t.t("share.view.poweredBy")}</span>
         </div>
       </div>
     );

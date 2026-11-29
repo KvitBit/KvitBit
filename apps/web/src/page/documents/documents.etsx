@@ -574,7 +574,7 @@ const renderList = (
     txt(locale, "colIssued"),
     txt(locale, "colDue"),
     txt(locale, "colStatus"),
-    txt(locale, "colTotal"),
+    { label: txt(locale, "colTotal"), align: "end" as const },
   ];
 
   const data = Remote.dataOf(model.list);

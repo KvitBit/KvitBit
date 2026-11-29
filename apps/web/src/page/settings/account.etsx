@@ -46,7 +46,7 @@ import {
   PageHeader,
   Segmented,
   SelectField,
-  Skeleton,
+  SkeletonTable,
   Table,
   Tabs,
   TextField,
@@ -1521,7 +1521,16 @@ const viewSecurityPasskeys = (
         ]
       : []}
     {model.security.passkeys._tag === "Loading"
-      ? [<Skeleton width={"100%"} height={"48px"} />, <Skeleton width={"100%"} height={"48px"} />]
+      ? [
+          <SkeletonTable
+            headers={[
+              t.t("common.field.name"),
+              t.t("common.field.created"),
+              { label: "", align: "end" },
+            ]}
+            rows={2}
+          />,
+        ]
       : model.security.passkeys._tag === "Failed"
         ? [
             <Banner
@@ -1710,7 +1719,17 @@ const viewSessionRows = (
   rows: ReadonlyArray<SessionItem> | undefined,
 ): ReadonlyArray<Markup> =>
   model.sessions.list._tag === "Loading"
-    ? [<Skeleton width={"100%"} height={"48px"} />, <Skeleton width={"100%"} height={"48px"} />]
+    ? [
+        <SkeletonTable
+          headers={[
+            t.t("common.field.name"),
+            "IP",
+            t.t("common.field.updated"),
+            { label: "", align: "end" },
+          ]}
+          rows={3}
+        />,
+      ]
     : model.sessions.list._tag === "Failed"
       ? [
           <Banner

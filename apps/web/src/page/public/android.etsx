@@ -38,6 +38,7 @@ import {
   PageHeader,
   Skeleton,
 } from "../../ui/kit.etsx";
+import { SkeletonButton, SkeletonDl } from "../../ui/skeletons.etsx";
 import { buttonVariants, cn, ui } from "../../ui/styles";
 import { copyToClipboard, formatBytes } from "./_shared.etsx";
 
@@ -228,7 +229,19 @@ const directDownloadContent = (
 ): ReadonlyArray<Markup> => {
   const t = translator(ctx.locale);
   if (remote._tag === "Loading") {
-    return [<Skeleton width="60%" height="1.25rem" />, <Skeleton width="45%" height="2.25rem" />];
+    return [
+      <SkeletonDl
+        labels={[
+          Str.trim(t.t("public.androidDownload.version", { version: "" })),
+          Str.trim(t.t("public.androidDownload.size", { size: "" })),
+          local(ctx.locale, "releasedOn"),
+          local(ctx.locale, "minSdk"),
+        ]}
+      />,
+      <div class={ui.row}>
+        <SkeletonButton width="10rem" />
+      </div>,
+    ];
   }
   const data = Remote.dataOf(remote);
   if (data === null) {
@@ -340,37 +353,49 @@ export const view = (model: Model, ctx: PageContext, send: Send<Message>): Marku
           </div>
         </Card>
       </div>
-      {release !== undefined
+      {model.release._tag === "Loading"
         ? [
             <Card>
               <CardTitle title={local(ctx.locale, "verifyTitle")} />
-              <div class={ui.stack}>
+              <div class={ui.stack} aria-busy={String(true)}>
                 <div class={ui.field}>
                   <span class={ui.fieldLabel}>{t.t("public.androidDownload.checksum")}</span>
-                  <div class="flex items-center justify-between gap-2.5 break-all rounded-control border border-outline-variant bg-surface-container-low px-2.5 py-2">
-                    <Mono value={release.apkSha256} />
-                    <Button
-                      label={t.t("public.androidDownload.copyChecksum")}
-                      onClick={send(Message.ClickedCopy({ value: release.apkSha256 }))}
-                      small={true}
-                    />
-                  </div>
-                </div>
-                <div class={ui.field}>
-                  <span class={ui.fieldLabel}>{t.t("public.androidDownload.signingCert")}</span>
-                  <div class="flex items-center justify-between gap-2.5 break-all rounded-control border border-outline-variant bg-surface-container-low px-2.5 py-2">
-                    <Mono value={release.signingCertSha256} />
-                    <Button
-                      label={local(ctx.locale, "copyCert")}
-                      onClick={send(Message.ClickedCopy({ value: release.signingCertSha256 }))}
-                      small={true}
-                    />
-                  </div>
+                  <Skeleton width="100%" height="2.75rem" class="rounded-control" />
                 </div>
               </div>
             </Card>,
           ]
-        : []}
+        : release !== undefined
+          ? [
+              <Card>
+                <CardTitle title={local(ctx.locale, "verifyTitle")} />
+                <div class={ui.stack}>
+                  <div class={ui.field}>
+                    <span class={ui.fieldLabel}>{t.t("public.androidDownload.checksum")}</span>
+                    <div class="flex items-center justify-between gap-2.5 break-all rounded-control border border-outline-variant bg-surface-container-low px-2.5 py-2">
+                      <Mono value={release.apkSha256} />
+                      <Button
+                        label={t.t("public.androidDownload.copyChecksum")}
+                        onClick={send(Message.ClickedCopy({ value: release.apkSha256 }))}
+                        small={true}
+                      />
+                    </div>
+                  </div>
+                  <div class={ui.field}>
+                    <span class={ui.fieldLabel}>{t.t("public.androidDownload.signingCert")}</span>
+                    <div class="flex items-center justify-between gap-2.5 break-all rounded-control border border-outline-variant bg-surface-container-low px-2.5 py-2">
+                      <Mono value={release.signingCertSha256} />
+                      <Button
+                        label={local(ctx.locale, "copyCert")}
+                        onClick={send(Message.ClickedCopy({ value: release.signingCertSha256 }))}
+                        small={true}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </Card>,
+            ]
+          : []}
       <Card flat={true}>
         <div class={ui.spread}>
           <div class="flex flex-col gap-1">

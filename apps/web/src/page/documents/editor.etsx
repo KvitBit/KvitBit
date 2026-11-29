@@ -67,11 +67,11 @@ import {
   Select,
   SelectField,
   Separator,
-  Skeleton,
   TextArea,
   TextField,
 } from "../../ui/kit.etsx";
 import { UiInput } from "../../ui/sdk";
+import { SkeletonDocumentEditorForm } from "../../ui/skeletons.etsx";
 import { cn, controlVariants, ui } from "../../ui/styles";
 import {
   addDaysIso,
@@ -2132,13 +2132,12 @@ const renderEditorForm = (
   const effective = resolveEffective(model);
   const computedDue = addDaysIso(issuedIso, effective.dueDays.value);
   return data === undefined ? (
-    <Card>
-      <div class={ui.stack} aria-busy={String(true)}>
-        <Skeleton width="40%" height="1.2rem" />
-        <Skeleton width="100%" height="2.5rem" />
-        <Skeleton width="100%" height="6rem" />
-      </div>
-    </Card>
+    <SkeletonDocumentEditorForm
+      customerTitle={txt(locale, "sectionCustomer")}
+      datesTitle={txt(locale, "sectionDates")}
+      billingTitle={txt(locale, "sectionBilling")}
+      linesTitle={txt(locale, "sectionLines")}
+    />
   ) : (
     <div class={ui.stack}>
       {[
