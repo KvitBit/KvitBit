@@ -20,7 +20,13 @@ import {
   TextField,
   ToggleChip,
 } from "../../src/ui/kit.etsx";
-import { ariaKeyshortcuts, formatShortcut, matchesShortcut, registerUiSdk } from "../../src/ui/sdk";
+import {
+  ariaKeyshortcuts,
+  computeTabScrollLeft,
+  formatShortcut,
+  matchesShortcut,
+  registerUiSdk,
+} from "../../src/ui/sdk";
 
 const matchPattern = /K/;
 
@@ -329,6 +335,7 @@ describe("@ui-sdk/core and @ui-sdk/web integration", () => {
     document.body.appendChild(container);
     const serverLocale = container.querySelector("#h-bare-locale");
     const serverCheckbox = container.querySelector<HTMLElement>("#h-archived");
+    const serverTabsList = container.querySelector("ui-tabs-list");
 
     try {
       await Effect.gen(function* () {
@@ -338,6 +345,9 @@ describe("@ui-sdk/core and @ui-sdk/web integration", () => {
         yield* Effect.sleep(30);
         expect(container.querySelector("#h-bare-locale")).toBe(serverLocale);
         expect(container.querySelector("#h-archived")).toBe(serverCheckbox);
+        expect(container.querySelector("ui-tabs-list")).toBe(serverTabsList);
+        expect(serverTabsList?.className).toContain("overflow-y-hidden");
+        expect(serverTabsList?.querySelector("a")?.className).not.toContain("-mb-px");
         expect(serverCheckbox?.getAttribute("role")).toBe("checkbox");
         expect(container.querySelector("ui-segmented-control")?.getAttribute("role")).toBe(
           "radiogroup",
@@ -409,5 +419,57 @@ describe("@ui-sdk/core and @ui-sdk/web integration", () => {
     } finally {
       container.remove();
     }
+  });
+
+  test("computeTabScrollLeft preserves visible tabs and scrolls clipped tabs into view", () => {
+    expect(
+      computeTabScrollLeft({
+        scrollLeft: 320,
+        listLeft: 28,
+        listRight: 802,
+        tabLeft: 455,
+        tabRight: 544,
+      }),
+    ).toBe(320);
+
+    expect(
+      computeTabScrollLeft({
+        scrollLeft: 0,
+        listLeft: 28,
+        listRight: 802,
+        tabLeft: 939,
+        tabRight: 1028,
+      }),
+    ).toBe(226);
+
+    expect(
+      computeTabScrollLeft({
+        scrollLeft: 484,
+        listLeft: 28,
+        listRight: 802,
+        tabLeft: -120,
+        tabRight: -20,
+      }),
+    ).toBe(336);
+
+    expect(
+      computeTabScrollLeft({
+        scrollLeft: 10,
+        listLeft: 28,
+        listRight: 802,
+        tabLeft: 0,
+        tabRight: 80,
+      }),
+    ).toBe(0);
+
+    expect(
+      computeTabScrollLeft({
+        scrollLeft: 120,
+        listLeft: 0,
+        listRight: 0,
+        tabLeft: 10,
+        tabRight: 90,
+      }),
+    ).toBe(120);
   });
 });
