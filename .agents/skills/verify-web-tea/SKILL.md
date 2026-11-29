@@ -83,6 +83,18 @@ that record in a verification commit after the product changes.
 
 ## Verification record
 
+At `450661ede06a77b332c85b70df20e45bc2828fae`, moving `[data-slot="bottom-nav"]`
+into the workspace main column with `sticky bottom-0` after `<main class="grow">`
+and updating mobile page bottom padding from `pb-24` to `pb-8` passed all 113
+auth, smoke, and feedback Playwright tests across desktop and mobile Chromium
+(one worker on port 34185 with Playwright 1.65.1, Chromium 159.0.8154.6, Bun
+1.4.4, and Node 24.18.0). The new smoke test verifies `position: sticky` and
+`bottom: 0px`, bottom viewport pinning at scroll top and on short viewports
+(`830 × 1400`), and bottom clearance above the navigation bar on `/w/novak-design/more`
+at `830 × 718` and `390 × 844`. `bun run check:changed`, `bun test apps/web`,
+`bun run verify:formal --check-digests`, and the static web build
+(`dist/index.html`, hashed assets, `dist/assets/brand`, `dist/fonts`) passed.
+
 At `b5e21a200a785f55492f84169869fbb4afd3a9f0` (rebased cleanly from `84c2d02e`
 onto `6d49b48a`), making the web manifest installable (`id`, `start_url`,
 `scope`, and root `/manifest.webmanifest` with `no-cache` headers) and
