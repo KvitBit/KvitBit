@@ -90,6 +90,23 @@ describe("server render smoke (all route groups × cs/en)", () => {
     expect(en).toContain("personal data to PostHog.");
   });
 
+  test("renders fixed-ink light and dark mark assets in workspace and public chrome", async () => {
+    const { html: workspaceHtml } = await renderPath(`/w/${WS}`, {
+      locale: "en",
+      session: signedIn,
+    });
+    const { html: publicHtml } = await renderPath("/", {
+      locale: "en",
+      session: anonymous,
+    });
+
+    for (const html of [workspaceHtml, publicHtml]) {
+      expect(html).toContain('class="kb-only-light" src="/assets/brand/kvitbit-mark-light.svg"');
+      expect(html).toContain('class="kb-only-dark" src="/assets/brand/kvitbit-mark-dark.svg"');
+      expect(html).not.toContain("kvitbit-mark-current-");
+    }
+  });
+
   test("covers all 22 route cases across both locales", () => {
     expect(ROUTE_GROUPS.length).toBe(22);
     expect(LOCALES).toEqual(["cs", "en"]);

@@ -41,7 +41,7 @@ const brandAssets = (): Plugin => ({
     for (const dir of ["web", "lockup", "pattern"]) {
       cpSync(join(brandRoot, dir), join(out, "assets/brand", dir), { recursive: true });
     }
-    for (const mark of ["kvitbit-mark-current-light.svg", "kvitbit-mark-current-dark.svg"]) {
+    for (const mark of ["kvitbit-mark-light.svg", "kvitbit-mark-dark.svg"]) {
       cpSync(join(brandRoot, mark), join(out, "assets/brand", mark));
     }
   },

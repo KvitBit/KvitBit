@@ -8,8 +8,9 @@
  */
 import type { Markup } from "./html";
 
-const MARK_LIGHT = "/assets/brand/kvitbit-mark-current-light.svg";
-const MARK_DARK = "/assets/brand/kvitbit-mark-current-dark.svg";
+// Fixed-ink optical masters: external <img> SVGs cannot inherit CSS currentColor.
+const MARK_LIGHT = "/assets/brand/kvitbit-mark-light.svg";
+const MARK_DARK = "/assets/brand/kvitbit-mark-dark.svg";
 
 /** The mark alone (minimum 16px). `size` sets the rendered square in px. */
 export const Mark = ({
