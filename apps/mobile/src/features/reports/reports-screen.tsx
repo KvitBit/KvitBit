@@ -19,6 +19,7 @@ import {
   Card,
   type Choice,
   IconButton,
+  ListSkeleton,
   RemoteView,
   Screen,
   SegmentedChoice,
@@ -234,7 +235,11 @@ export function ReportsScreen(props: {
         groupBy={effectiveGroupBy}
       />
 
-      <RemoteView state={remote.state} onRetry={remote.reload}>
+      <RemoteView
+        state={remote.state}
+        onRetry={remote.reload}
+        loading={<ListSkeleton rows={5} label={t("common.state.loading")} />}
+      >
         {(raw) => (
           <ReportBody data={decodeReportView(raw, props.report)} workspaceSlug={workspace.slug} />
         )}

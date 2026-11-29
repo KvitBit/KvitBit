@@ -33,6 +33,7 @@ import {
   type Choice,
   EmptyState,
   ListRow,
+  ListSkeleton,
   RemoteView,
   Screen,
   SegmentedChoice,
@@ -259,7 +260,11 @@ function DocumentsList({
         ) : null}
       </Card>
 
-      <RemoteView state={list.state} onRetry={list.reload}>
+      <RemoteView
+        state={list.state}
+        onRetry={list.reload}
+        loading={<ListSkeleton rows={5} label={t("common.state.loading")} />}
+      >
         {(items) => (
           <DocumentListResults
             items={items}

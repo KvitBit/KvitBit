@@ -19,6 +19,7 @@ import {
   EmptyState,
   IconButton,
   ListRow,
+  ListSkeleton,
   RemoteView,
   Screen,
   Section,
@@ -114,7 +115,11 @@ export function ExpensesListScreen(props: {
         <ExpenseStatusChoice status={statusFilter} onChange={handleStatusChange} />
       </View>
 
-      <RemoteView state={remote.state} onRetry={handleRefresh}>
+      <RemoteView
+        state={remote.state}
+        onRetry={handleRefresh}
+        loading={<ListSkeleton rows={5} label={t("common.state.loading")} />}
+      >
         {(page) => (
           <ExpenseListPage
             page={page}

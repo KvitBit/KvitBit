@@ -1,0 +1,272 @@
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import { type ComponentRef, useCallback, useEffect, useRef, useState } from "react";
+import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
+  type LayoutChangeEvent,
+  Platform,
+  useWindowDimensions,
+  View,
+  type ViewStyle,
+} from "react-native";
+import { SafeAreaView as RNSafeAreaView } from "react-native-safe-area-context";
+import { withUniwind } from "uniwind";
+import { forkMobileEffect, fromMobilePromise } from "../runtime/request-intent";
+import { useTheme } from "../theme/theme-provider";
+import { cn } from "./styles";
+import { Card } from "./surface";
+
+const SafeAreaView = withUniwind(RNSafeAreaView);
+
+/** Viewport-synchronized left-to-right shimmer parameters (DESIGN.md). */
+const SHIMMER_DURATION_MS = 1150;
+const SHIMMER_BAND_RATIO = 0.18;
+
+const shimmerProgress = new Animated.Value(0);
+let shimmerSubscribers = 0;
+let shimmerAnimation: Animated.CompositeAnimation | null = null;
+
+const acquireShimmer = (): (() => void) => {
+  shimmerSubscribers += 1;
+  if (shimmerSubscribers === 1) {
+    shimmerProgress.setValue(0);
+    shimmerAnimation = Animated.loop(
+      Animated.timing(shimmerProgress, {
+        toValue: 1,
+        duration: SHIMMER_DURATION_MS,
+        easing: Easing.linear,
+        useNativeDriver: Platform.OS !== "web",
+      }),
+    );
+    shimmerAnimation.start();
+  }
+  return () => {
+    shimmerSubscribers = Math.max(0, shimmerSubscribers - 1);
+    if (shimmerSubscribers === 0 && shimmerAnimation !== null) {
+      shimmerAnimation.stop();
+      shimmerAnimation = null;
+    }
+  };
+};
+
+const initialWebReducedMotion = (): boolean =>
+  globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+
+const useReducedMotion = (): boolean => {
+  const [reduced, setReduced] = useState(initialWebReducedMotion);
+  useEffect(() => {
+    let live = true;
+    fromMobilePromise(() => AccessibilityInfo.isReduceMotionEnabled()).pipe(
+      Effect.tap((enabled) =>
+        Effect.sync(() => {
+          if (live) setReduced(enabled || initialWebReducedMotion());
+        }),
+      ),
+      Effect.ignore,
+      forkMobileEffect,
+    );
+    const sub = AccessibilityInfo.addEventListener("reduceMotionChanged", (enabled) => {
+      if (live) setReduced(enabled);
+    });
+    return () => {
+      live = false;
+      sub.remove();
+    };
+  }, []);
+  return reduced;
+};
+
+const useShimmerActive = (active: boolean): void => {
+  useEffect(() => {
+    if (!active) return;
+    return acquireShimmer();
+  }, [active]);
+};
+
+export interface SkeletonProps {
+  readonly className?: string;
+  readonly style?: ViewStyle;
+}
+
+/** Single shimmering placeholder block sharing the viewport-synchronized wave. */
+export function Skeleton(props: SkeletonProps) {
+  const theme = useTheme();
+  const { width: windowWidth } = useWindowDimensions();
+  const reducedMotion = useReducedMotion();
+  useShimmerActive(!reducedMotion);
+  const viewRef = useRef<ComponentRef<typeof View> | null>(null);
+  const [originX, setOriginX] = useState(0);
+
+  const handleLayout = useCallback((event: LayoutChangeEvent) => {
+    const fallbackX = event.nativeEvent.layout.x;
+    const node = viewRef.current;
+    if (node !== null) {
+      node.measureInWindow((x) => {
+        setOriginX(Number.isFinite(x) ? x : fallbackX);
+      });
+      return;
+    }
+    setOriginX(fallbackX);
+  }, []);
+
+  const viewportWidth = Math.max(windowWidth, 320);
+  const bandWidth = Math.max(48, Math.round(viewportWidth * SHIMMER_BAND_RATIO));
+  const translateX = shimmerProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-bandWidth - originX, viewportWidth - originX],
+  });
+
+  return (
+    <View
+      ref={viewRef}
+      onLayout={handleLayout}
+      importantForAccessibility="no-hide-descendants"
+      className={cn("overflow-hidden rounded-badge bg-surface-container-high", props.className)}
+      style={props.style}
+    >
+      {reducedMotion ? null : (
+        <Animated.View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: 0,
+            width: bandWidth,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: theme.colors.surfaceContainerLowest,
+            opacity: 0.22,
+            transform: [{ translateX }],
+          }}
+        >
+          <View
+            style={{
+              width: "50%",
+              height: "100%",
+              backgroundColor: theme.colors.surfaceContainerLowest,
+              opacity: 0.45,
+            }}
+          />
+        </Animated.View>
+      )}
+    </View>
+  );
+}
+
+const TITLE_WIDTHS = ["w-3/5", "w-1/2", "w-2/3", "w-7/12", "w-5/12"] as const;
+const SUBTITLE_WIDTHS = ["w-2/5", "w-1/3", "w-5/12", "w-1/3", "w-2/5"] as const;
+
+export interface ListSkeletonProps {
+  readonly rows?: number;
+  readonly label?: string;
+  readonly showLeading?: boolean;
+  readonly showTrailing?: boolean;
+}
+
+/** Zero-CLS skeleton matching a Card of `ListRow` entries (`min-h-16`). */
+export function ListSkeleton(props: ListSkeletonProps) {
+  const rows = props.rows ?? 5;
+  const showLeading = props.showLeading ?? true;
+  const showTrailing = props.showTrailing ?? true;
+  const indices = Arr.makeBy(rows, (i) => i);
+
+  return (
+    <View accessibilityRole="progressbar" accessibilityLabel={props.label}>
+      <Card className="gap-0 p-1">
+        {Arr.map(indices, (index) => (
+          <View
+            key={index}
+            className={cn(
+              "min-h-16 flex-row items-center gap-3 px-1 py-2",
+              index < rows - 1 ? "border-b border-outline-variant" : undefined,
+            )}
+          >
+            {showLeading ? <Skeleton className="h-5 w-5 rounded-badge" /> : null}
+            <View className="flex-1 gap-2">
+              <Skeleton className={cn("h-3.5", TITLE_WIDTHS[index % TITLE_WIDTHS.length])} />
+              <Skeleton className={cn("h-3", SUBTITLE_WIDTHS[index % SUBTITLE_WIDTHS.length])} />
+            </View>
+            {showTrailing ? (
+              <View className="items-end gap-1.5">
+                <Skeleton className="h-3.5 w-16" />
+                <Skeleton className="h-5 w-14 rounded-badge" />
+              </View>
+            ) : null}
+          </View>
+        ))}
+      </Card>
+    </View>
+  );
+}
+
+const CASHFLOW_BARS = [
+  { id: "m1", height: "h-10" },
+  { id: "m2", height: "h-16" },
+  { id: "m3", height: "h-12" },
+  { id: "m4", height: "h-20" },
+  { id: "m5", height: "h-14" },
+  { id: "m6", height: "h-18" },
+] as const;
+
+/** Zero-CLS skeleton mirroring `DashboardOverview` (2x2 metric tiles + cashflow card). */
+export function DashboardOverviewSkeleton(props: { readonly label?: string }) {
+  return (
+    <View className="gap-4" accessibilityRole="progressbar" accessibilityLabel={props.label}>
+      <View className="flex-row flex-wrap gap-3">
+        {Arr.makeBy(4, (tile) => (
+          <Card key={`tile-${tile}`} className="min-w-[148px] grow basis-[45%] gap-2">
+            <Skeleton className="h-3 w-20" />
+            <Skeleton className="h-7 w-28" />
+          </Card>
+        ))}
+      </View>
+      <View className="gap-2">
+        <Skeleton className="h-4 w-28" />
+        <Card className="gap-3">
+          <View className="h-24 flex-row items-end justify-between gap-2 pt-2">
+            {Arr.map(CASHFLOW_BARS, (bar) => (
+              <View key={bar.id} className="flex-1 flex-row items-end justify-center gap-1">
+                <Skeleton className={cn("w-2.5", bar.height)} />
+                <Skeleton className="h-8 w-2.5" />
+              </View>
+            ))}
+          </View>
+        </Card>
+      </View>
+    </View>
+  );
+}
+
+/** Full-screen skeleton matching `Screen` chrome (AppBar + metric tiles + list rows). */
+export function ScreenSkeleton(props: { readonly label?: string }) {
+  return (
+    <SafeAreaView
+      edges={["top", "left", "right"]}
+      className="flex-1 bg-surface"
+      accessibilityRole="progressbar"
+      accessibilityLabel={props.label}
+    >
+      <View className="min-h-16 flex-row items-center bg-surface px-4">
+        <Skeleton className="h-5 w-36" />
+      </View>
+      <View className="items-center p-4">
+        <View className="w-full max-w-[720px] gap-4">
+          <View className="flex-row flex-wrap gap-3">
+            <Card className="min-w-[148px] grow basis-[45%] gap-2">
+              <Skeleton className="h-3 w-20" />
+              <Skeleton className="h-7 w-28" />
+            </Card>
+            <Card className="min-w-[148px] grow basis-[45%] gap-2">
+              <Skeleton className="h-3 w-20" />
+              <Skeleton className="h-7 w-28" />
+            </Card>
+          </View>
+          <ListSkeleton rows={4} />
+        </View>
+      </View>
+    </SafeAreaView>
+  );
+}

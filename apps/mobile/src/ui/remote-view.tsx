@@ -4,10 +4,11 @@ import type { ReactNode } from "react";
 import { useI18n } from "../i18n/i18n-provider";
 import { Banner, Loading } from "./surface";
 
-/** Renders a Remote: spinner first, the value (stale while reloading), a retryable banner on failure. */
+/** Renders a Remote: loading fallback (skeleton or spinner), the value (stale while reloading), or a retryable banner on failure. */
 export function RemoteView<A>(props: {
   readonly state: Remote<A, UiError>;
   readonly onRetry?: () => void;
+  readonly loading?: ReactNode;
   readonly children: (value: A) => ReactNode;
 }) {
   const { text, t } = useI18n();
@@ -18,7 +19,9 @@ export function RemoteView<A>(props: {
     case "Ready":
       return <>{props.children(state.value)}</>;
     case "Loading":
-      return Option.isSome(state.stale) ? props.children(state.stale.value) : <Loading />;
+      return Option.isSome(state.stale)
+        ? props.children(state.stale.value)
+        : (props.loading ?? <Loading />);
     case "Failed": {
       const view = describeError(state.error);
       const banner = (

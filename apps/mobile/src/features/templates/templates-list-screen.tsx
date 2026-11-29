@@ -15,6 +15,7 @@ import {
   EmptyState,
   IconButton,
   ListRow,
+  ListSkeleton,
   RemoteView,
   Screen,
   Section,
@@ -178,7 +179,11 @@ export function TemplatesListScreen() {
         <SegmentedChoice value={filter} choices={filterChoices} onChange={setFilter} />
       </View>
 
-      <RemoteView state={remote.state} onRetry={remote.reload}>
+      <RemoteView
+        state={remote.state}
+        onRetry={remote.reload}
+        loading={<ListSkeleton rows={4} label={t("common.state.loading")} />}
+      >
         {(items) => (
           <TemplateListResults
             items={items}

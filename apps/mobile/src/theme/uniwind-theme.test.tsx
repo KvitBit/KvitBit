@@ -7,11 +7,13 @@ import {
 import { effectiveTheme, initialThemeState } from "@kvitbit/ui-port/theme";
 import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
+import { clientRoot } from "../testing/client-root";
 import { uniwindState as state } from "../testing/native-modules.preload";
 import { syncUniwindTheme } from "./theme-provider";
 import { appTheme, themeStateOf } from "./theme-state";
 
 describe("Uniwind theme contract", () => {
+  clientRoot();
   test("global.css declares @theme, --color-*: initial, and every shared color & radius token for light and dark", async () => {
     const css = await Bun.file(new URL("../../global.css", import.meta.url)).text();
     expect(css).toContain('@import "tailwindcss";');
@@ -58,6 +60,11 @@ describe("Uniwind theme contract", () => {
     );
     expect(Option.getOrUndefined(EffectRecord.get(state.vars, "dark"))?.["--radius-panel"]).toBe(
       `${cozyDark.effective.tokens.shape.panel}px`,
+    );
+    expect(document.documentElement.style.colorScheme).toBe("dark");
+    expect(document.documentElement.style.backgroundColor).not.toBe("");
+    expect(document.body.style.backgroundColor).toBe(
+      document.documentElement.style.backgroundColor,
     );
   });
 });
