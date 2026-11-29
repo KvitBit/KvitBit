@@ -231,6 +231,13 @@ describe("Auth page (Screen 02)", () => {
     expect(vFail.model.linkState).toBe("expired");
   });
 
+  test("SSR renders /auth/verify/:token with both Push-Fuse 2:1 brand loader masters", async () => {
+    const verifying = await renderPath("/auth/verify/tok-1", { locale: "en", session: anonymous });
+    expect(verifying.html).toContain("/assets/brand/kvitbit-loader-light.svg");
+    expect(verifying.html).toContain("/assets/brand/kvitbit-loader-dark.svg");
+    expect(verifying.html).toContain('role="status"');
+  });
+
   test("SSR renders /sign-up and /sign-in with jargon-free human check copy (no PoW)", async () => {
     const signUp = await renderPath("/sign-up", { locale: "en", session: anonymous });
     expect(signUp.html).toContain("Create your account");

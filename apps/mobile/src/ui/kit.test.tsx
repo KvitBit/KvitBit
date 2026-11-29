@@ -1,13 +1,15 @@
 import { describe, expect, test } from "bun:test";
+import { brandColors, LOADER_VIEW_BOX } from "@kvitbit/brand";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import type { ReactElement } from "react";
 import { allText, find, findAll, hostTree } from "../testing/element-tree";
 import { TestProviders } from "../testing/providers";
+import { MarkLoader } from "./brand-loader";
 import { Button } from "./button";
 import { RemoteView } from "./remote-view";
 import { DashboardOverviewSkeleton, ListSkeleton, ScreenSkeleton } from "./skeleton";
-import { Badge, ListRow } from "./surface";
+import { Badge, ListRow, Loading } from "./surface";
 
 const within = (node: ReactElement) => <TestProviders>{node}</TestProviders>;
 
@@ -84,5 +86,19 @@ describe("ui kit", () => {
     );
     expect(progress?.props.accessibilityLabel).toBe("Skeleton");
     expect(find(tree, "ActivityIndicator")).toBeUndefined();
+  });
+
+  test("Loading renders the Push-Fuse 2:1 MarkLoader with the active optical master ink", () => {
+    const lightTree = hostTree(<Loading label="Loading" />, within);
+    const svg = find<{ viewBox: string; width: number; height: number }>(lightTree, "Svg");
+    const lightGroup = find<{ fill?: string }>(lightTree, "G");
+    expect(svg?.props.viewBox).toBe(LOADER_VIEW_BOX);
+    expect(svg?.props.height).toBe(36);
+    expect(svg?.props.width).toBe(49);
+    expect(lightGroup?.props.fill).toBe(brandColors.inkOnLight);
+
+    const darkTree = hostTree(<MarkLoader master="dark" height={48} label="Syncing" />, within);
+    const darkGroup = find<{ fill?: string }>(darkTree, "G");
+    expect(darkGroup?.props.fill).toBe(brandColors.inkOnDark);
   });
 });

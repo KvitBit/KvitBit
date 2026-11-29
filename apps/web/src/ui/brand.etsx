@@ -11,6 +11,8 @@ import type { Markup } from "./html";
 // Fixed-ink optical masters: external <img> SVGs cannot inherit CSS currentColor.
 const MARK_LIGHT = "/assets/brand/kvitbit-mark-light.svg";
 const MARK_DARK = "/assets/brand/kvitbit-mark-dark.svg";
+const LOADER_LIGHT = "/assets/brand/kvitbit-loader-light.svg";
+const LOADER_DARK = "/assets/brand/kvitbit-loader-dark.svg";
 
 /** The mark alone (minimum 16px). `size` sets the rendered square in px. */
 export const Mark = ({
@@ -30,6 +32,27 @@ export const Mark = ({
     <img class="kb-only-light" src={MARK_LIGHT} alt="" />
     {/* biome-ignore lint/performance/noImgElement: These local SVGs use the browser image element. */}
     <img class="kb-only-dark" src={MARK_DARK} alt="" />
+  </span>
+);
+
+/** Animated N2 Push-Fuse 2:1 brand loader (DESIGN.md). `height` sets the rendered height in px. */
+export const MarkLoader = ({
+  height = 28,
+  label = "Loading",
+}: {
+  readonly height?: number | undefined;
+  readonly label?: string | undefined;
+}): Markup => (
+  <span
+    class="inline-flex items-center [&_img]:h-[var(--kb-loader-height,28px)] [&_img]:w-auto"
+    role="status"
+    aria-label={label}
+    style={{ "--kb-loader-height": `${height}px` }}
+  >
+    {/* biome-ignore lint/performance/noImgElement: These local SVGs use the browser image element. */}
+    <img class="kb-only-light" src={LOADER_LIGHT} alt="" />
+    {/* biome-ignore lint/performance/noImgElement: These local SVGs use the browser image element. */}
+    <img class="kb-only-dark" src={LOADER_DARK} alt="" />
   </span>
 );
 
