@@ -1,5 +1,3 @@
-// @effect-diagnostics missingPipeableSignature:off
-
 import { UiSchema } from "@effect/ui";
 /**
  * Screen 09 — Documents List: Invoices, Proformas, Payment Tax Documents, Credit Notes.
@@ -357,7 +355,7 @@ const activeTabId = (q: Route["query"]): string => {
   return "all";
 };
 
-export const view = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
+const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const { locale } = ctx;
   const route = model.route;
   const ws = ctx.workspace;
@@ -403,6 +401,11 @@ export const view = (model: Model, ctx: PageContext, send: Send<Message>): Marku
     </Page>
   );
 };
+
+export const view: {
+  (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
+  (model: Model, ctx: PageContext, send: Send<Message>): Markup;
+} = Fn.dual(3, viewImpl);
 
 const hasDocumentFilters = (q: Route["query"]): boolean =>
   q.kind !== undefined ||

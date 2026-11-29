@@ -1,5 +1,3 @@
-// @effect-diagnostics missingPipeableSignature:off
-
 import { UiSchema } from "@effect/ui";
 /**
  * Screen 12 — Invoice Templates & Recurring Schedules: lists, Template editor, Recurring Schedule
@@ -953,7 +951,7 @@ export const title: {
   (model: Model, ctx: PageContext): string;
 } = Fn.dual(2, titleImpl);
 
-export const view = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
+const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const { locale } = ctx;
 
   const ws = ctx.workspace;
@@ -1044,6 +1042,11 @@ export const view = (model: Model, ctx: PageContext, send: Send<Message>): Marku
     </Page>
   );
 };
+
+export const view: {
+  (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
+  (model: Model, ctx: PageContext, send: Send<Message>): Markup;
+} = Fn.dual(3, viewImpl);
 
 const renderArchiveDialog = (model: Model, send: Send<Message>, locale: PageContext["locale"]) =>
   model.archiveDialogOpen

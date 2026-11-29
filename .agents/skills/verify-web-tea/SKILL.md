@@ -85,6 +85,24 @@ that record in a verification commit after the product changes.
 
 ## Verification record
 
+At `dc9840e9f2cc36a7d63fcf0a9056db0a799fca81` (rebased cleanly from `b4cd0209`
+onto `e5a35982`; PR CI passed on `05282b9c`), removing unused
+`missingPipeableSignature:off` directives, converting remaining multi-arg
+`view`, badge, `withAttributes`, `assertActionOwner`, and `renderActions`
+exports to `Fn.dual`, moving `App = makeApp()` out of `apps/web/src/main.etsx`
+into test support, and narrowing `packages/effect-ui-jsx/src/runtime.ts` to a
+single `next-line` directive on `comp` passed all 137 Playwright cases across
+desktop and mobile Chromium (`auth.spec.ts`, `smoke.spec.ts`, and
+`feedback.spec.ts`) with one worker on port 34191 (136 passed on the initial
+pass; the mobile reminder-checkbox layout flake passed 4/4 on re-run on port
+34192; Playwright 1.65.1, Chromium 159.0.8154.6, Bun 1.4.4, and Node 24.18.0).
+`bun run check:changed` (Biome, Crapload, all 12 workspace typechecks, scripts
+and formal typechecks), `bun run --filter @kvitbit/effect-ui-jsx test`,
+`bun test apps/web` (270 tests), `bun run knip:check`,
+`bun run verify:formal --check-digests`, and the `apps/web` production build
+(`dist/index.html`, hashed assets, `dist/assets/brand`, and `dist/fonts`)
+passed.
+
 At `50a05b87ba3c17a49cc57819a345395cd87d04ee` (rebased from `7c4380f3` onto
 `2be216e4`), the change that sends a signed-in visitor of `/` to their
 dashboard passed all 133 Playwright cases. The run covered desktop and mobile

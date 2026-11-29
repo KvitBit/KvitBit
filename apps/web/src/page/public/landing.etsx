@@ -174,8 +174,7 @@ export const title: {
   (_model: Model, ctx: PageContext): string;
 } = Fn.dual(2, titleImpl);
 
-// @effect-diagnostics-next-line missingPipeableSignature:off
-export const view = (model: Model, ctx: PageContext, _send: Send<Message>): Markup => {
+const viewImpl = (model: Model, ctx: PageContext, _send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const signUpEnabled = Remote.dataOf(model.config)?.features.signUp ?? true;
   const sampleAmount = Format.moneyDisplay(ctx.locale, { amount: "48400.00", currency: "CZK" });
@@ -265,6 +264,11 @@ export const view = (model: Model, ctx: PageContext, _send: Send<Message>): Mark
     </div>
   );
 };
+
+export const view: {
+  (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
+  (model: Model, ctx: PageContext, send: Send<Message>): Markup;
+} = Fn.dual(3, viewImpl);
 
 const landingActions = (
   ctx: PageContext,

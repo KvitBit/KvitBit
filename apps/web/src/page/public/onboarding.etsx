@@ -1198,8 +1198,7 @@ export const title: {
   (_model: Model, ctx: PageContext): string;
 } = Fn.dual(2, titleImpl);
 
-// @effect-diagnostics-next-line missingPipeableSignature:off
-export const view = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
+const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const steps = [
     { num: 1, label: t.t("onboarding.wizard.step.entity") },
@@ -1274,6 +1273,11 @@ export const view = (model: Model, ctx: PageContext, send: Send<Message>): Marku
     </div>
   );
 };
+
+export const view: {
+  (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
+  (model: Model, ctx: PageContext, send: Send<Message>): Markup;
+} = Fn.dual(3, viewImpl);
 
 const entityStep = (
   model: Model,

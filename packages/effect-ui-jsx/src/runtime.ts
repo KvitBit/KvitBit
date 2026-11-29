@@ -1,7 +1,7 @@
-// @effect-diagnostics missingPipeableSignature:off
 import { Component, type Mount, type Renderer, type View } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import * as Arr from "effect/Array";
+import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Rec from "effect/Record";
@@ -257,13 +257,18 @@ export function tag(
 }
 
 // The dispatcher receives the original message object stamped by createSend.
-export function renderActions<Msg, R>(
+function renderActionsImpl<Msg, R>(
   handle: Html.H<Msg>,
   content: View.Content<Action, R>,
 ): View.Content<Msg, R>;
-export function renderActions<Handle, Content>(_handle: Handle, content: Content): Content {
+function renderActionsImpl<Handle, Content>(_handle: Handle, content: Content): Content {
   return content;
 }
+
+export const renderActions: {
+  <R>(content: View.Content<Action, R>): <Msg>(handle: Html.H<Msg>) => View.Content<Msg, R>;
+  <Msg, R>(handle: Html.H<Msg>, content: View.Content<Action, R>): View.Content<Msg, R>;
+} = Fn.dual(2, renderActionsImpl);
 
 type StatefulChildren<T, RV> = T extends {
   readonly [Component.HeadlessTypeId]: {
@@ -286,6 +291,8 @@ type PlainProps<P> = P extends unknown
     : P & { readonly children?: never }
   : never;
 
+// Compiler-emitted JSX runtime helper; callers never invoke comp in pipes.
+// @effect-diagnostics-next-line missingPipeableSignature:off
 export function comp<
   Tag extends string,
   P extends PropSchemas,

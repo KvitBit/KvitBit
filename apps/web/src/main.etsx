@@ -335,8 +335,6 @@ const changedDate = Subscription.make(
   browserDates.pipe(Stream.map((today) => Message.ChangedDate({ today }))),
 );
 
-// Effect UI defines the callable component and its additional runtime properties.
-
 export const makeApp = (browserTools?: BrowserTools) => {
   const owner = Symbol("App");
   const send = createSend<Message>(owner);
@@ -374,5 +372,3 @@ export const makeApp = (browserTools?: BrowserTools) => {
     head: ({ model }) => [Head.title("Kvitbit"), HtmlHead.lang(model.prefs.locale)],
   });
 };
-
-export const App = makeApp();
