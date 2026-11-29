@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as Arr from "effect/Array";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -12,6 +12,12 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { parseDeployWorkflow } from "./deploy-workflow";
+import {
+  createContainerCleanupRegistry,
+  dockerRmArgs,
+  ownerLabelArg,
+  reapAbandonedContainers,
+} from "./docker-sandbox-cleanup";
 import { runCommand, runSerial, systemPath } from "./process-fixture";
 
 const encodeJsonValue = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown));
@@ -392,6 +398,17 @@ describe("Self-hosting and CI deploy artifacts", () => {
     expect(compose).toContain("KVITBIT_RUNNER_MODE: single");
   });
 
+  const roleSandboxCleanup = createContainerCleanupRegistry();
+
+  beforeAll(async () => {
+    roleSandboxCleanup.installSignalHandlers();
+    await reapAbandonedContainers();
+  });
+
+  afterAll(async () => {
+    await roleSandboxCleanup.cleanupAll();
+  });
+
   const makePostgresRoleSandbox = (container: string) => {
     const owner = "kvitbit";
     const ownerPassword = "synthetic-pg-owner";
@@ -442,6 +459,8 @@ describe("Self-hosting and CI deploy artifacts", () => {
           "--rm",
           "--name",
           container,
+          "--label",
+          ownerLabelArg(),
           "--env",
           `POSTGRES_USER=${owner}`,
           "--env",
@@ -498,7 +517,7 @@ describe("Self-hosting and CI deploy artifacts", () => {
       });
     return {
       start,
-      stop: () => runDocker(["rm", "-f", container]),
+      stop: () => runDocker(dockerRmArgs([container])),
       logs: () => runDocker(["logs", container]),
       init,
       reconcile,
@@ -516,12 +535,15 @@ describe("Self-hosting and CI deploy artifacts", () => {
   const withPostgresRoleSandbox = async (
     run: (fixture: ReturnType<typeof makePostgresRoleSandbox>) => Promise<void>,
   ) => {
-    const fixture = makePostgresRoleSandbox(`kvitbit-pg-roles-${SecureRandom.uuidV4Unsafe()}`);
+    const containerName = `kvitbit-pg-roles-${SecureRandom.uuidV4Unsafe()}`;
+    const fixture = makePostgresRoleSandbox(containerName);
+    roleSandboxCleanup.track(containerName);
     try {
       await fixture.start();
       await run(fixture);
     } finally {
       await fixture.stop();
+      roleSandboxCleanup.untrack(containerName);
     }
   };
 
