@@ -31,12 +31,13 @@ import {
   Segmented,
   SelectField,
   Separator,
-  Skeleton,
+  SkeletonTable,
   Table,
   Tabs,
   TextArea,
   TextField,
 } from "../../ui/kit.etsx";
+import { SkeletonButton, SkeletonField, SkeletonFieldGrid } from "../../ui/skeletons.etsx";
 import { bannerVariants, buttonVariants, cn, selectableCardVariants, ui } from "../../ui/styles";
 import { sCopy } from "./copy";
 import {
@@ -141,10 +142,19 @@ const viewIssuingEntity = (model: Model, ctx: PageContext, send: Send<Message>):
   if (model.workspace._tag === "Loading") {
     return (
       <Card>
-        <CardTitle title={t.t("settings.issuingEntity.title")} />
-        <Skeleton width="100%" height="40px" />
-        <Skeleton width="100%" height="40px" />
-        <Skeleton width="80%" height="40px" />
+        <CardTitle
+          title={t.t("settings.issuingEntity.title")}
+          actions={editable ? [<SkeletonButton width="8rem" />] : []}
+        />
+        <p class={ui.muted}>{t.t("settings.issuingEntity.intro")}</p>
+        <div
+          class="flex flex-wrap items-end gap-2.5 [&>[data-slot=field]]:flex-[1_1_200px]"
+          aria-busy={String(true)}
+        >
+          <SkeletonField labelWidth="25%" />
+          <SkeletonButton width="9rem" />
+        </div>
+        <SkeletonFieldGrid fields={9} gridClass={ui.formGridAuto} />
       </Card>
     );
   }
@@ -522,7 +532,18 @@ const viewBankAccountList = (
   <Card>
     <CardTitle title={t.t("settings.bankAccounts.title")} />
     {model.bankAccounts._tag === "Loading"
-      ? [<Skeleton width={"100%"} height={"48px"} />, <Skeleton width={"100%"} height={"48px"} />]
+      ? [
+          <SkeletonTable
+            headers={[
+              t.t("settings.bankAccounts.label"),
+              t.t("common.field.iban"),
+              t.t("common.field.bic"),
+              t.t("common.field.currency"),
+              { label: "", align: "end" },
+            ]}
+            rows={2}
+          />,
+        ]
       : rows.length === 0
         ? [<EmptyState title={t.t("settings.bankAccounts.empty")} />]
         : [viewBankAccountTable(send, t, editable, rows)]}
@@ -919,7 +940,18 @@ const viewNumberingList = (
   <Card>
     <CardTitle title={t.t("settings.numbering.title")} />
     {model.series._tag === "Loading"
-      ? [<Skeleton width={"100%"} height={"48px"} />, <Skeleton width={"100%"} height={"48px"} />]
+      ? [
+          <SkeletonTable
+            headers={[
+              sCopy(ctx.locale, "numbering.kind"),
+              sCopy(ctx.locale, "numbering.name"),
+              t.t("settings.numbering.pattern"),
+              sCopy(ctx.locale, "numbering.nextCounter"),
+              { label: "", align: "end" },
+            ]}
+            rows={4}
+          />,
+        ]
       : [
           <Table<NumberingSeriesView>
             caption={t.t("settings.numbering.title")}
@@ -1361,7 +1393,18 @@ const viewTeamMembers = (
     />
     {isOwner ? [<p class={cn(ui.small, ui.muted)}>{t.t("settings.team.lastOwner")}</p>] : []}
     {model.members._tag === "Loading"
-      ? [<Skeleton width={"100%"} height={"48px"} />, <Skeleton width={"100%"} height={"48px"} />]
+      ? [
+          <SkeletonTable
+            headers={[
+              t.t("common.field.name"),
+              t.t("common.field.email"),
+              t.t("common.field.role"),
+              sCopy(ctx.locale, "team.joined"),
+              { label: "", align: "end" },
+            ]}
+            rows={3}
+          />,
+        ]
       : [
           <Table<MemberView>
             caption={t.t("settings.team.members")}
@@ -1677,7 +1720,18 @@ const viewApiKeyList = (
     />
     <p class={ui.muted}>{t.t("settings.apiKeys.intro")}</p>
     {model.apiKeys._tag === "Loading"
-      ? [<Skeleton width={"100%"} height={"48px"} />, <Skeleton width={"100%"} height={"48px"} />]
+      ? [
+          <SkeletonTable
+            headers={[
+              t.t("common.field.name"),
+              sCopy(ctx.locale, "api.prefix"),
+              sCopy(ctx.locale, "api.scopes"),
+              t.t("common.field.expires"),
+              { label: "", align: "end" },
+            ]}
+            rows={2}
+          />,
+        ]
       : rows.length === 0
         ? [<EmptyState title={t.t("settings.apiKeys.empty")} />]
         : [
@@ -1871,7 +1925,18 @@ const viewConnectedAppsList = (
     <CardTitle title={t.t("settings.connectedApps.title")} />
     <p class={ui.muted}>{t.t("settings.connectedApps.intro")}</p>
     {model.connectedApps._tag === "Loading"
-      ? [<Skeleton width={"100%"} height={"48px"} />]
+      ? [
+          <SkeletonTable
+            headers={[
+              sCopy(ctx.locale, "mcp.client"),
+              sCopy(ctx.locale, "mcp.host"),
+              sCopy(ctx.locale, "api.scopes"),
+              t.t("common.field.lastUsed"),
+              { label: "", align: "end" },
+            ]}
+            rows={2}
+          />,
+        ]
       : rows.length === 0
         ? [<EmptyState title={t.t("settings.connectedApps.empty")} />]
         : [

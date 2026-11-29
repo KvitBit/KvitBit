@@ -64,12 +64,14 @@ import {
   Segmented,
   SelectField,
   Skeleton,
+  type SkeletonHeader,
   SkeletonTable,
   Table,
   TextArea,
   TextField,
   ToggleChip,
 } from "../../ui/kit.etsx";
+import { SkeletonExpenseSplit, SkeletonPageHeader } from "../../ui/skeletons.etsx";
 import { buttonVariants, cn, dropzoneVariants, ui } from "../../ui/styles";
 import {
   apiCommand,
@@ -1948,7 +1950,7 @@ const viewExpenseListBody = (
   tr: ReturnType<typeof translator>,
   writable: boolean,
   route: Extract<Route, { _tag: "Expenses" }>,
-  headers: ReadonlyArray<string>,
+  headers: ReadonlyArray<SkeletonHeader>,
   filtered: ReadonlyArray<ExpenseSummaryRecord>,
 ): Markup => {
   if (model.list._tag === "Loading" || model.list._tag === "Idle") {
@@ -2096,12 +2098,12 @@ const viewExpenseList = (
   const query = Str.toLowerCase(Str.trim(model.search));
   const filtered = filterExpenseList(model, allItems, query);
 
-  const headers = [
+  const headers: ReadonlyArray<SkeletonHeader> = [
     tr.t("expenses.list.column.supplier"),
     tr.t("expenses.list.column.date"),
     tLocal(ctx.locale, "colCategory"),
     tLocal(ctx.locale, "colStatus"),
-    tr.t("expenses.list.column.total"),
+    { label: tr.t("expenses.list.column.total"), align: "end" },
   ];
 
   const listBody = viewExpenseListBody(model, ctx, send, tr, writable, route, headers, filtered);
@@ -3064,13 +3066,38 @@ export const view: {
   const loadedExpense = Remote.dataOf(model.detail);
 
   if (route.id !== "new" && (model.detail._tag === "Loading" || model.detail._tag === "Idle")) {
+    const isEdit = route.mode === "edit" && writable;
     return (
       <Page>
-        <PageHeader title={tr.t("expenses.editor.title")} />
-        <Card>
-          <Skeleton width={"45%"} height={"1.4rem"} />
-          <Skeleton width={"100%"} height={"14rem"} />
-        </Card>
+        <SkeletonPageHeader
+          eyebrow={
+            <LinkButton
+              label={tLocal(ctx.locale, "backToList")}
+              href={href({ _tag: "Expenses", ws: route.ws, query: {} })}
+              variant={"ghost"}
+              small={true}
+            />
+          }
+          titleWidth="13rem"
+          actionWidths={
+            isEdit ? ["5.5rem", "6.5rem"] : writable ? ["7.5rem", "5.5rem", "5.5rem"] : []
+          }
+        />
+        {isEdit
+          ? []
+          : [
+              <div class={ui.row}>
+                <Skeleton width="5rem" height="1.25rem" />
+                <Skeleton width="5.5rem" height="1.25rem" />
+              </div>,
+            ]}
+        <SkeletonExpenseSplit
+          attachmentTitle={tr.t("expenses.detail.attachments")}
+          supplierTitle={tr.t("expenses.editor.supplier")}
+          detailsTitle={tr.t("expenses.editor.title")}
+          paymentsTitle={isEdit ? undefined : tLocal(ctx.locale, "paymentsTitle")}
+          editMode={isEdit}
+        />
       </Page>
     );
   }

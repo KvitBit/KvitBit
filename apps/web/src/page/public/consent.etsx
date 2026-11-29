@@ -44,8 +44,8 @@ import {
   LinkButton,
   Segmented,
   SelectField,
-  Skeleton,
 } from "../../ui/kit.etsx";
+import { SkeletonConsentCards } from "../../ui/skeletons.etsx";
 import { cn, ui } from "../../ui/styles";
 import { callApi, failureMessage, redirectLocation } from "./_shared.etsx";
 
@@ -531,10 +531,14 @@ export const view = (model: Model, ctx: PageContext, send: Send<Message>): Marku
   if (model.consent._tag === "Loading" || model.consent._tag === "Idle") {
     return (
       <div class={consentShellClass} aria-busy={String(true)}>
-        <Card>
-          <Skeleton width="60%" height="1.5rem" />
-          <Skeleton width="100%" height="12rem" />
-        </Card>
+        <SkeletonConsentCards
+          permissionsTitle={t.t("mcp.consent.permissions")}
+          tableHeaders={[
+            local(ctx.locale, "areaColumn"),
+            local(ctx.locale, "readColumn"),
+            local(ctx.locale, "writeColumn"),
+          ]}
+        />
       </div>
     );
   }

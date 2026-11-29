@@ -3,6 +3,7 @@ import { promisify } from "node:util";
 import { gunzipSync } from "node:zlib";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import * as Arr from "effect/Array";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Path from "effect/Path";
@@ -1638,5 +1639,59 @@ if (!("Bun" in globalThis)) {
     expect(afterDirectNav.scrollHeight).toBeLessThanOrEqual(afterDirectNav.clientHeight);
     expect(afterDirectNav.activeLeft).toBeGreaterThanOrEqual(afterDirectNav.listLeft - 1);
     expect(afterDirectNav.activeRight).toBeLessThanOrEqual(afterDirectNav.listRight + 1);
+  });
+
+  test("Dashboard session splash and loading skeletons match the loaded layout", async ({
+    page,
+  }) => {
+    const errors = attachErrorGuards(page);
+    const sessionGate = Deferred.makeUnsafe<void>();
+    const dashboardGate = Deferred.makeUnsafe<void>();
+
+    await page.route("**/api/auth/get-session", async (route) => {
+      await sessionGate.pipe(Deferred.await, Effect.runPromise);
+      await route.continue();
+    });
+    await page.route("**/api/v1/workspaces/*/reports/dashboard*", async (route) => {
+      await dashboardGate.pipe(Deferred.await, Effect.runPromise);
+      await route.continue();
+    });
+
+    await page.goto(`/w/${DEMO_WS}`, { waitUntil: "domcontentloaded" });
+
+    // Stage 1: waitingForSession route splash
+    const splash = page.locator('#main > div[aria-busy="true"]');
+    await expect(splash).toBeVisible();
+    const chart = page.locator('[data-slot="bar-chart"]');
+    await expect(chart).toBeVisible();
+    await expect(page.locator('#main [data-slot="card"]')).toHaveCount(8);
+    const splashBox = await chart.boundingBox();
+    expect(splashBox).not.toBeNull();
+
+    // Stage 2: session loaded, dashboard data still loading
+    Deferred.succeed(sessionGate, undefined).pipe(Effect.runSync);
+    await expect(splash).toHaveCount(0);
+    await expect(chart).toBeVisible();
+    await expect(page.locator('#main [data-slot="card"]')).toHaveCount(8);
+    const loadingBox = await chart.boundingBox();
+    expect(loadingBox).not.toBeNull();
+
+    // Stage 3: dashboard data loaded
+    Deferred.succeed(dashboardGate, undefined).pipe(Effect.runSync);
+    await expect(
+      page.locator('#main [data-slot="bar-chart"] [data-slot="bar-chart-label"]'),
+    ).not.toHaveCount(0);
+    const loadedBox = await chart.boundingBox();
+    expect(loadedBox).not.toBeNull();
+
+    expect(Math.abs((splashBox?.y ?? -999) - (loadingBox?.y ?? 999))).toBeLessThanOrEqual(8);
+    expect(Math.abs((splashBox?.height ?? -999) - (loadedBox?.height ?? 999))).toBeLessThanOrEqual(
+      4,
+    );
+    expect(Math.abs((loadingBox?.height ?? -999) - (loadedBox?.height ?? 999))).toBeLessThanOrEqual(
+      4,
+    );
+
+    errors.assertClean();
   });
 }

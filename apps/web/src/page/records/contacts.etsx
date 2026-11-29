@@ -55,13 +55,17 @@ import {
   PageHeader,
   SearchInput,
   SelectField,
-  Skeleton,
   SkeletonTable,
   Table,
   TextArea,
   TextField,
   ToggleChip,
 } from "../../ui/kit.etsx";
+import {
+  SkeletonContactDetail,
+  SkeletonContactEditor,
+  SkeletonPageHeader,
+} from "../../ui/skeletons.etsx";
 import { cn, ui } from "../../ui/styles";
 import {
   apiCommand,
@@ -1716,11 +1720,23 @@ const viewContactEditor = (
   if (ed === null) {
     return (
       <Page>
-        <PageHeader title={tr.t("contacts.editor.title")} />
-        <Card>
-          <Skeleton width={"60%"} height={"1.2rem"} />
-          <Skeleton width={"100%"} height={"10rem"} />
-        </Card>
+        <SkeletonPageHeader
+          eyebrow={
+            <LinkButton
+              label={tLocal(ctx.locale, "backToList")}
+              href={href({ _tag: "Contacts", ws: route.ws, query: {} })}
+              variant={"ghost"}
+              small={true}
+            />
+          }
+          title={tr.t("contacts.editor.title")}
+          actionWidths={["5.5rem", "6.5rem"]}
+        />
+        <SkeletonContactEditor
+          identityTitle={tr.t("contacts.detail.particulars")}
+          addressTitle={tr.t("common.field.address")}
+          billingTitle={tr.t("contacts.editor.defaults.title")}
+        />
       </Page>
     );
   }
@@ -2099,11 +2115,36 @@ const viewContactDetail = (
   if (model.detail._tag === "Loading" || model.detail._tag === "Idle") {
     return (
       <Page>
-        <PageHeader title={tr.t("contacts.editor.title")} />
-        <Card>
-          <Skeleton width="45%" height="1.4rem" />
-          <Skeleton width="100%" height="8rem" />
-        </Card>
+        <SkeletonPageHeader
+          eyebrow={
+            <LinkButton
+              label={tLocal(ctx.locale, "backToList")}
+              href={href({ _tag: "Contacts", ws: route.ws, query: {} })}
+              variant={"ghost"}
+              small={true}
+            />
+          }
+          titleWidth="13rem"
+          actionWidths={writable ? ["7.5rem", "5.5rem", "6rem"] : []}
+        />
+        <SkeletonContactDetail
+          particularsTitle={tr.t("contacts.detail.particulars")}
+          billingTitle={tr.t("contacts.detail.billingDefaults")}
+          documentsTitle={tr.t("contacts.detail.documents")}
+          expensesTitle={tr.t("contacts.detail.expenses")}
+          docHeaders={[
+            tr.t("documents.list.column.number"),
+            tr.t("documents.list.column.issued"),
+            tr.t("documents.list.column.status"),
+            { label: tr.t("documents.list.column.total"), align: "end" },
+          ]}
+          expenseHeaders={[
+            tr.t("expenses.list.column.date"),
+            tr.t("expenses.list.column.number"),
+            tr.t("common.field.status"),
+            { label: tr.t("expenses.list.column.total"), align: "end" },
+          ]}
+        />
       </Page>
     );
   }

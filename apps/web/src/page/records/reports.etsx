@@ -49,11 +49,12 @@ import {
   PageHeader,
   Segmented,
   Select,
-  Skeleton,
+  type SkeletonHeader,
   SkeletonTable,
   Table,
   Tabs,
 } from "../../ui/kit.etsx";
+import { SkeletonBarChart, SkeletonKpi } from "../../ui/skeletons.etsx";
 import { cn, ui } from "../../ui/styles";
 import {
   apiCommand,
@@ -974,6 +975,154 @@ const viewReportControls = (
   </div>
 );
 
+const REPORT_SKELETON_KPI_GRID = "grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3";
+
+const renderAmountReportSkeleton = (ctx: PageContext): Markup => (
+  <div class={ui.stack} aria-busy={String(true)}>
+    <div class={REPORT_SKELETON_KPI_GRID}>
+      <SkeletonKpi label={tLocal(ctx.locale, "net")} />
+      <SkeletonKpi label={tLocal(ctx.locale, "vat")} />
+      <SkeletonKpi label={tLocal(ctx.locale, "gross")} />
+    </div>
+    <Card>
+      <SkeletonBarChart columns={6} />
+    </Card>
+    <SkeletonTable
+      headers={[
+        tLocal(ctx.locale, "groupCol"),
+        { label: tLocal(ctx.locale, "net"), align: "end" },
+        { label: tLocal(ctx.locale, "vat"), align: "end" },
+        { label: tLocal(ctx.locale, "gross"), align: "end" },
+      ]}
+      rows={5}
+    />
+  </div>
+);
+
+const renderCashflowReportSkeleton = (
+  ctx: PageContext,
+  tr: ReturnType<typeof translator>,
+): Markup => (
+  <div class={ui.stack} aria-busy={String(true)}>
+    <div class={REPORT_SKELETON_KPI_GRID}>
+      <SkeletonKpi label={tr.t("reports.suite.cashflow.in")} />
+      <SkeletonKpi label={tr.t("reports.suite.cashflow.out")} />
+      <SkeletonKpi label={tr.t("reports.suite.cashflow.net")} />
+    </div>
+    <Card>
+      <SkeletonBarChart
+        columns={12}
+        paired={true}
+        legend={[
+          { label: tr.t("reports.suite.cashflow.in"), cls: "bg-primary" },
+          { label: tr.t("reports.suite.cashflow.out"), cls: "bg-tertiary" },
+        ]}
+      />
+    </Card>
+    <SkeletonTable
+      headers={[
+        tLocal(ctx.locale, "monthCol"),
+        { label: tr.t("reports.suite.cashflow.in"), align: "end" },
+        { label: tr.t("reports.suite.cashflow.out"), align: "end" },
+        { label: tr.t("reports.suite.cashflow.net"), align: "end" },
+      ]}
+      rows={5}
+    />
+  </div>
+);
+
+const renderReceivablesReportSkeleton = (
+  ctx: PageContext,
+  tr: ReturnType<typeof translator>,
+): Markup => (
+  <div class={ui.stack} aria-busy={String(true)}>
+    <div class={REPORT_SKELETON_KPI_GRID}>
+      <SkeletonKpi label={tr.t("reports.suite.receivables.unpaid")} />
+      <SkeletonKpi label={tr.t("reports.suite.receivables.overdue")} />
+    </div>
+    <Card>
+      <SkeletonBarChart columns={5} />
+    </Card>
+    <SkeletonTable
+      headers={[
+        tLocal(ctx.locale, "docCol"),
+        tLocal(ctx.locale, "customerCol"),
+        tLocal(ctx.locale, "agingCol"),
+        { label: tLocal(ctx.locale, "dueCol"), align: "end" },
+        { label: tLocal(ctx.locale, "dueCzkCol"), align: "end" },
+        { label: "", align: "end" },
+      ]}
+      rows={5}
+    />
+  </div>
+);
+
+const renderVatSummaryReportSkeleton = (
+  ctx: PageContext,
+  tr: ReturnType<typeof translator>,
+): Markup => {
+  const vatHeaders: ReadonlyArray<SkeletonHeader> = [
+    tLocal(ctx.locale, "monthCol"),
+    tLocal(ctx.locale, "vatRateCol"),
+    { label: tLocal(ctx.locale, "vatBaseCol"), align: "end" },
+    { label: tLocal(ctx.locale, "vatTaxCol"), align: "end" },
+    { label: tLocal(ctx.locale, "vatSourcesCol"), align: "end" },
+  ];
+  return (
+    <div class={ui.stack} aria-busy={String(true)}>
+      <div class={REPORT_SKELETON_KPI_GRID}>
+        <SkeletonKpi label={tr.t("reports.suite.vat.output")} />
+        <SkeletonKpi label={tr.t("reports.suite.vat.input")} />
+        <SkeletonKpi label={tr.t("reports.suite.vat.balance")} />
+      </div>
+      <Card>
+        <SkeletonBarChart columns={2} />
+      </Card>
+      <Card>
+        <CardTitle title={tLocal(ctx.locale, "vatOutputTitle")} />
+        <SkeletonTable headers={vatHeaders} rows={3} />
+      </Card>
+      <Card>
+        <CardTitle title={tLocal(ctx.locale, "vatInputTitle")} />
+        <SkeletonTable headers={vatHeaders} rows={3} />
+      </Card>
+    </div>
+  );
+};
+
+const renderProfitReportSkeleton = (
+  ctx: PageContext,
+  tr: ReturnType<typeof translator>,
+): Markup => (
+  <div class={ui.stack} aria-busy={String(true)}>
+    <div class={REPORT_SKELETON_KPI_GRID}>
+      <SkeletonKpi label={tr.t("reports.suite.profit.revenue")} />
+      <SkeletonKpi label={tr.t("reports.suite.profit.expenses")} />
+      <SkeletonKpi label={tr.t("reports.suite.profit.result")} />
+    </div>
+    <SkeletonTable
+      headers={[
+        tLocal(ctx.locale, "monthCol"),
+        { label: tr.t("reports.suite.profit.revenue"), align: "end" },
+        { label: tr.t("reports.suite.profit.expenses"), align: "end" },
+        { label: tr.t("reports.suite.profit.result"), align: "end" },
+      ]}
+      rows={5}
+    />
+  </div>
+);
+
+const REPORT_SKELETONS: Readonly<
+  Record<Route["report"], (ctx: PageContext, tr: ReturnType<typeof translator>) => Markup>
+> = {
+  revenue: (ctx) => renderAmountReportSkeleton(ctx),
+  expenses: (ctx) => renderAmountReportSkeleton(ctx),
+  cashflow: renderCashflowReportSkeleton,
+  receivables: renderReceivablesReportSkeleton,
+  vat_summary: renderVatSummaryReportSkeleton,
+  profit: renderProfitReportSkeleton,
+};
+
 const viewReportBody = (
   model: Model,
   ctx: PageContext,
@@ -983,33 +1132,7 @@ const viewReportBody = (
   loaded: ReportDataRecord | undefined,
 ): Markup => {
   if (model.data._tag === "Loading" || model.data._tag === "Idle") {
-    return (
-      <div class={ui.stack}>
-        <div class={"grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3"}>
-          <Card>
-            <Skeleton width={"40%"} height={"0.8rem"} />
-            <Skeleton width={"70%"} height={"1.6rem"} />
-          </Card>
-          <Card>
-            <Skeleton width={"40%"} height={"0.8rem"} />
-            <Skeleton width={"70%"} height={"1.6rem"} />
-          </Card>
-          <Card>
-            <Skeleton width={"40%"} height={"0.8rem"} />
-            <Skeleton width={"70%"} height={"1.6rem"} />
-          </Card>
-        </div>
-        <SkeletonTable
-          headers={[
-            tLocal(ctx.locale, "groupCol"),
-            tLocal(ctx.locale, "net"),
-            tLocal(ctx.locale, "vat"),
-            tLocal(ctx.locale, "gross"),
-          ]}
-          rows={5}
-        />
-      </div>
-    );
+    return REPORT_SKELETONS[route.report](ctx, tr);
   }
   if (model.data._tag === "Failed") {
     return (

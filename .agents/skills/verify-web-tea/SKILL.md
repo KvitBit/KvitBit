@@ -101,6 +101,20 @@ four behaviours:
 - A viewer with no Workspace goes to `/onboarding`.
 - A signed-out `/` answers 200 and shows Landing with no busy state.
 
+At `6e64bb6d809374c3e26ecbb44625ba98402b2faa` (rebased cleanly from `126ed401`
+onto `fa4cec2f`, aligning `SkeletonTabs` with PR #104's `overflow-y-hidden`
+tab bar), the route-matched session splash and layout-matched page
+loading skeletons passed all 103 Playwright cases across desktop and mobile
+Chromium (`auth.spec.ts`, `smoke.spec.ts`, and `feedback.spec.ts`) on `126ed401`
+(one worker on port 34183 with Playwright 1.65.1, Chromium 159.0.8154.6, Bun
+1.4.4, and Node 24.18.0; re-verified the Dashboard skeleton and sticky bottom
+nav smoke cases after rebase) and passed PR CI (`check`, `coverage`,
+`static-mounts`, `formal`, `changes` on `c32d4628`). The web production build
+passed and emitted `dist/index.html`, hashed JavaScript and CSS chunks,
+`dist/assets/brand`, and `dist/fonts`. `bun run check:changed`,
+`bun run knip:check`, `bun run verify:formal --check-digests`, and
+`apps/web/test/app/route-skeleton.test.ts` passed.
+
 At `52fd72051d2b2980902f4a69244f2e76cd5fe235` (rebased cleanly from `b48b0a54`
 onto `595a1a44`), adding area-selection screenshot capture to the visual
 feedback tool passed all 25 Playwright tests in `feedback.spec.ts` across
