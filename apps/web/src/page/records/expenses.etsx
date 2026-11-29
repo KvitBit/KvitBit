@@ -51,6 +51,7 @@ import {
   Banner,
   Button,
   Card,
+  CardActions,
   CardTitle,
   Dialog,
   Dl,
@@ -2326,22 +2327,22 @@ const viewExpenseSupplierForm = (
   <Card>
     <CardTitle title={tr.t("expenses.editor.supplier")} />
     <div data-slot={"form-grid"} class={ui.formGrid}>
-      <div class={"flex items-end gap-2 [&>[data-slot=field]]:flex-1"}>
-        <TextField
-          id={"exp-supplier-ico"}
-          label={tLocal(ctx.locale, "supplierIco")}
-          value={ed.supplierIco}
-          mono={true}
-          placeholder={"27082440"}
-          onInput={(value) => send(Message.ChangedEditorField({ field: "supplierIco", value }))}
-        />
-        <Button
-          label={tLocal(ctx.locale, "aresLookup")}
-          busy={ed.aresBusy}
-          small={true}
-          onClick={send(Message.ClickedAresLookup())}
-        />
-      </div>
+      <TextField
+        id={"exp-supplier-ico"}
+        label={tLocal(ctx.locale, "supplierIco")}
+        value={ed.supplierIco}
+        mono={true}
+        placeholder={"27082440"}
+        onInput={(value) => send(Message.ChangedEditorField({ field: "supplierIco", value }))}
+        action={
+          <Button
+            label={tLocal(ctx.locale, "aresLookup")}
+            busy={ed.aresBusy}
+            small={true}
+            onClick={send(Message.ClickedAresLookup())}
+          />
+        }
+      />
       <TextField
         id={"exp-doc-number"}
         label={tr.t("expenses.editor.number")}
@@ -2598,27 +2599,30 @@ const viewExpenseEditorActions = (
   ed: ExpenseEditorDraft,
   send: Send<Message>,
 ): Markup => (
-  <div data-slot={"spread"} class={ui.spread}>
-    <Segmented
-      label={tr.t("common.field.status")}
-      selected={ed.status}
-      items={[
-        { id: "complete", label: tLocal(ctx.locale, "statusComplete") },
-        { id: "incomplete", label: tLocal(ctx.locale, "statusIncomplete") },
-      ]}
-      onSelect={(id) =>
-        Schema.is(ExpenseStatusLiteral)(id)
-          ? send(Message.ChangedExpenseStatus({ status: id }))
-          : undefined
-      }
-    />
+  <CardActions
+    start={
+      <Segmented
+        label={tr.t("common.field.status")}
+        selected={ed.status}
+        items={[
+          { id: "complete", label: tLocal(ctx.locale, "statusComplete") },
+          { id: "incomplete", label: tLocal(ctx.locale, "statusIncomplete") },
+        ]}
+        onSelect={(id) =>
+          Schema.is(ExpenseStatusLiteral)(id)
+            ? send(Message.ChangedExpenseStatus({ status: id }))
+            : undefined
+        }
+      />
+    }
+  >
     <Button
       label={tr.t("common.action.save")}
       variant={"primary"}
       type={"submit"}
       busy={ed.saving}
     />
-  </div>
+  </CardActions>
 );
 
 const viewExpenseEditor = (

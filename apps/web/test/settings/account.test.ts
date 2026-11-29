@@ -606,4 +606,42 @@ describe("Account & Security page (Screen 22)", () => {
     expect(csRes.html).toContain('aria-label="Jazyk aplikace"');
     expect(csRes.html).not.toContain("<ui-segmented-control");
   });
+
+  test("places account form submit buttons in CardActions and inline actions in field-control", async () => {
+    const pos = (needle: string, haystack: string) =>
+      Option.getOrElse(Str.indexOf(needle)(haystack), () => -1);
+    for (const [tab, locale, fieldMarker, buttonLabel] of [
+      ["security", "en", 'id="kb-pw-confirm"', ">Change password</button>"],
+      ["security", "cs", 'id="kb-pw-confirm"', ">Změnit heslo</button>"],
+      ["danger", "en", 'id="kb-delete-account-confirm"', ">Delete my account</button>"],
+      ["danger", "cs", 'id="kb-delete-account-confirm"', ">Smazat můj účet</button>"],
+    ] as const) {
+      const route: Account.Route = { _tag: "Account", tab };
+      const ctx = ctxFor({ route, locale });
+      const { model } = Account.init(route, ctx);
+      const html = await renderText((send) => Account.view(model, ctx, send));
+      const fieldAt = pos(fieldMarker, html);
+      const actionsAt = pos('data-slot="card-actions"', html);
+      const buttonAt = pos(buttonLabel, html);
+      expect(fieldAt).toBeGreaterThan(-1);
+      expect(actionsAt).toBeGreaterThan(fieldAt);
+      expect(buttonAt).toBeGreaterThan(actionsAt);
+    }
+
+    for (const [tab, inputId, buttonLabel] of [
+      ["profile", 'id="kb-account-new-email"', ">Change email</button>"],
+      ["security", 'id="kb-passkey-name"', ">Add passkey</button>"],
+    ] as const) {
+      const route: Account.Route = { _tag: "Account", tab };
+      const ctx = ctxFor({ route, locale: "en" });
+      const { model } = Account.init(route, ctx);
+      const html = await renderText((send) => Account.view(model, ctx, send));
+      const controlAt = pos('data-slot="field-control"', html);
+      const inputAt = pos(inputId, html);
+      const buttonAt = pos(buttonLabel, html);
+      expect(controlAt).toBeGreaterThan(-1);
+      expect(inputAt).toBeGreaterThan(controlAt);
+      expect(buttonAt).toBeGreaterThan(inputAt);
+    }
+  });
 });

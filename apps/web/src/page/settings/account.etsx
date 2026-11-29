@@ -37,6 +37,7 @@ import {
   Banner,
   Button,
   Card,
+  CardActions,
   CardTitle,
   Checkbox,
   Dialog,
@@ -1211,21 +1212,21 @@ const viewProfile = (model: Model, ctx: PageContext, send: Send<Message>): Marku
               />,
             ]
           : []}
-        <div class="flex flex-wrap items-end gap-2.5 [&>[data-slot=field]]:flex-[1_1_200px]">
-          <TextField
-            id="kb-account-new-email"
-            label={sCopy(ctx.locale, "account.profile.newEmail")}
-            type="email"
-            value={model.profile.newEmail}
-            onInput={(value) => send(Message.ChangedNewEmail({ value }))}
-            autocomplete="email"
-          />
-          <Button
-            label={t.t("account.profile.changeEmail")}
-            busy={model.profile.savingEmail}
-            onClick={send(Message.ClickedChangeEmail())}
-          />
-        </div>
+        <TextField
+          id="kb-account-new-email"
+          label={sCopy(ctx.locale, "account.profile.newEmail")}
+          type="email"
+          value={model.profile.newEmail}
+          onInput={(value) => send(Message.ChangedNewEmail({ value }))}
+          autocomplete="email"
+          action={
+            <Button
+              label={t.t("account.profile.changeEmail")}
+              busy={model.profile.savingEmail}
+              onClick={send(Message.ClickedChangeEmail())}
+            />
+          }
+        />
       </Card>
     </div>
   );
@@ -1489,21 +1490,21 @@ const viewSecurityPasskeys = (
 ): Markup => (
   <Card>
     <CardTitle title={t.t("account.security.passkeys")} />
-    <div class={"flex flex-wrap items-end gap-2.5 [&>[data-slot=field]]:flex-[1_1_200px]"}>
-      <TextField
-        id={"kb-passkey-name"}
-        label={t.t("account.security.passkeyName")}
-        placeholder={sCopy(ctx.locale, "account.security.passkeyPlaceholder")}
-        value={model.security.newPasskeyName}
-        onInput={(value) => send(Message.ChangedNewPasskeyName({ value }))}
-      />
-      <Button
-        label={t.t("account.security.addPasskey")}
-        variant={"primary"}
-        busy={model.security.addingPasskey}
-        onClick={send(Message.ClickedAddPasskey())}
-      />
-    </div>
+    <TextField
+      id={"kb-passkey-name"}
+      label={t.t("account.security.passkeyName")}
+      placeholder={sCopy(ctx.locale, "account.security.passkeyPlaceholder")}
+      value={model.security.newPasskeyName}
+      onInput={(value) => send(Message.ChangedNewPasskeyName({ value }))}
+      action={
+        <Button
+          label={t.t("account.security.addPasskey")}
+          variant={"primary"}
+          busy={model.security.addingPasskey}
+          onClick={send(Message.ClickedAddPasskey())}
+        />
+      }
+    />
     {model.security.hasPassword._tag === "Failed" && model.security.passkeys._tag !== "Failed"
       ? [
           <Banner
@@ -1584,14 +1585,14 @@ const viewSecurityPassword = (
       checked={model.security.signOutOthers}
       onToggle={(checked) => send(Message.ToggledSignOutOthers({ checked }))}
     />
-    <div class={ui.row}>
+    <CardActions>
       <Button
         label={t.t("account.security.changePassword")}
         variant={"primary"}
         busy={model.security.savingPassword}
         onClick={send(Message.ClickedChangePassword())}
       />
-    </div>
+    </CardActions>
   </Card>
 );
 
@@ -1783,7 +1784,7 @@ const viewDanger = (model: Model, ctx: PageContext, send: Send<Message>): Markup
         mono={true}
         onInput={(value) => send(Message.ChangedDeleteConfirm({ value }))}
       />
-      <div class={ui.row}>
+      <CardActions>
         <Button
           label={t.t("account.danger.submit")}
           variant="danger"
@@ -1791,7 +1792,7 @@ const viewDanger = (model: Model, ctx: PageContext, send: Send<Message>): Markup
           busy={model.danger.deleting}
           onClick={send(Message.ClickedDeleteAccount())}
         />
-      </div>
+      </CardActions>
     </Card>
   );
 };

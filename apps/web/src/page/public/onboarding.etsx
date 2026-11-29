@@ -1311,31 +1311,29 @@ const entityStep = (
       <CardTitle title={t.t("onboarding.wizard.step.entity")} />
       <div class={ui.stack}>
         <p class={ui.muted}>{t.t("onboarding.wizard.entity.intro")}</p>
-        <div class={cn(ui.row, "items-end")}>
-          <div class="min-w-[200px] flex-1">
-            <TextField
-              id="onb-ico"
-              label={t.t("common.field.ico")}
-              value={model.ico}
-              mono={true}
-              placeholder="01234567"
-              onInput={(value) => send(Message.ChangedField({ field: "ico", value }))}
+        <TextField
+          id="onb-ico"
+          label={t.t("common.field.ico")}
+          value={model.ico}
+          mono={true}
+          placeholder="01234567"
+          onInput={(value) => send(Message.ChangedField({ field: "ico", value }))}
+          action={
+            <Button
+              label={
+                aresBusy
+                  ? t.t("onboarding.wizard.entity.lookingUp")
+                  : t.t("onboarding.wizard.entity.lookup")
+              }
+              onClick={send(Message.ClickedLookupAres())}
+              variant="secondary"
+              icon={<Icon name="search" size={16} />}
+              busy={aresBusy}
+              disabled={aresBusy || workspaceCreated}
+              testId="onboarding-ares-lookup"
             />
-          </div>
-          <Button
-            label={
-              aresBusy
-                ? t.t("onboarding.wizard.entity.lookingUp")
-                : t.t("onboarding.wizard.entity.lookup")
-            }
-            onClick={send(Message.ClickedLookupAres())}
-            variant="secondary"
-            icon={<Icon name="search" size={16} />}
-            busy={aresBusy}
-            disabled={aresBusy || workspaceCreated}
-            testId="onboarding-ares-lookup"
-          />
-        </div>
+          }
+        />
         {model.ares._tag === "Loaded"
           ? [<Banner text={t.t("onboarding.wizard.entity.found")} tone="info" />]
           : []}
@@ -1687,8 +1685,8 @@ const numberingStep = (
 ) => {
   const series = eligibleSeries(model.taxRegime);
   return (
-    <Card class="p-4 min-[761px]:p-6">
-      <div class="mb-5 flex flex-col gap-1 [&_[data-slot=card-title]]:mb-0">
+    <Card class="gap-5 p-4 min-[761px]:p-6">
+      <div class="flex flex-col gap-1">
         <CardTitle title={local(ctx.locale, "step4Title")} />
         <p class={ui.muted}>{t.t("onboarding.wizard.numbering.intro")}</p>
       </div>

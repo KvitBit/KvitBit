@@ -26,7 +26,9 @@ import { createSend, renderActions, type Send } from "@kvitbit/effect-ui-jsx/run
 import { ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import { definePage } from "../../src/app/page";
 import { demoRoutes } from "../../src/demo";
 import { match } from "../../src/demo/router";
@@ -580,6 +582,95 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     const html = await renderText((send) => Settings.view(model, ctx, send));
     expect(html).toContain("petr.dvorak@example.cz");
     expect(html).toContain("tomas.kral@example.cz");
+  });
+
+  test("places settings form submit buttons inside CardActions footers in cs and en", async () => {
+    const pos = (needle: string, haystack: string) =>
+      Option.getOrElse(Str.indexOf(needle)(haystack), () => -1);
+    const cases = [
+      ["taxRegime", "en", "Schedule regime change"],
+      ["taxRegime", "cs", "Naplánovat změnu režimu"],
+      ["bankAccounts", "en", "Add bank account"],
+      ["bankAccounts", "cs", "Přidat bankovní účet"],
+      ["numbering", "en", "Add series"],
+      ["numbering", "cs", "Přidat řadu"],
+      ["team", "en", "Invite member"],
+      ["team", "cs", "Pozvat člena"],
+    ] as const;
+
+    for (const [section, locale, label] of cases) {
+      const route: Settings.Route = { _tag: "Settings", ws: WS, section };
+      const ctx = ctxFor({ route, locale, session: signedIn });
+      const { model } = Settings.init(route, ctx);
+      const html = await renderText((send) => Settings.view(model, ctx, send));
+      const formGridAt = pos('data-slot="form-grid"', html);
+      const actionsAt = pos('data-slot="card-actions"', html);
+      const buttonAt = pos(`>${label}</button>`, html);
+      expect(formGridAt).toBeGreaterThan(-1);
+      expect(actionsAt).toBeGreaterThan(formGridAt);
+      expect(buttonAt).toBeGreaterThan(actionsAt);
+    }
+
+    // Edit-mode Cancel button sits inside CardActions alongside Save changes
+    const bankRoute: Settings.Route = { _tag: "Settings", ws: WS, section: "bankAccounts" };
+    const bankCtx = ctxFor({ route: bankRoute, locale: "en", session: signedIn });
+    const bankId = BankAccountId.make("0193a000-0000-7000-8000-0000000000b1");
+    let bankModel = Settings.init(bankRoute, bankCtx).model;
+    bankModel = Settings.update(
+      bankModel,
+      Settings.Message.GotBankAccounts({
+        seq: 1,
+        items: [
+          {
+            id: bankId,
+            name: "Main CZK",
+            iban: "CZ6508000000192000145399",
+            bic: "GIBACZPX",
+            currency: CurrencyCode.make("CZK"),
+            isDefault: true,
+            revision: 1,
+          },
+        ],
+      }),
+      bankCtx,
+    ).model;
+    bankModel = Settings.update(
+      bankModel,
+      Settings.Message.ClickedEditBank({ id: bankId }),
+      bankCtx,
+    ).model;
+    const bankEditHtml = await renderText((send) => Settings.view(bankModel, bankCtx, send));
+    const bankActionsAt = pos('data-slot="card-actions"', bankEditHtml);
+    const bankCancelAt = pos(">Cancel</button>", bankEditHtml);
+    const bankSaveAt = pos(">Save changes</button>", bankEditHtml);
+    expect(bankActionsAt).toBeGreaterThan(-1);
+    expect(bankCancelAt).toBeGreaterThan(bankActionsAt);
+    expect(bankSaveAt).toBeGreaterThan(bankCancelAt);
+  });
+
+  test("places inline field action buttons inside field-control in Business details and Reminders", async () => {
+    const pos = (needle: string, haystack: string) =>
+      Option.getOrElse(Str.indexOf(needle)(haystack), () => -1);
+    for (const [section, inputId, buttonLabel] of [
+      ["issuingEntity", 'id="kb-entity-ico"', ">Refresh from ARES</button>"],
+      ["reminders", 'id="kb-reminders-new-offset"', ">Add day</button>"],
+    ] as const) {
+      const route: Settings.Route = { _tag: "Settings", ws: WS, section };
+      const ctx = ctxFor({ route, locale: "en", session: signedIn });
+      const initial = Settings.init(route, ctx).model;
+      const model = Settings.update(
+        initial,
+        Settings.Message.GotWorkspace({ seq: 1, data: sampleWorkspace }),
+        ctx,
+      ).model;
+      const html = await renderText((send) => Settings.view(model, ctx, send));
+      const controlAt = pos('data-slot="field-control"', html);
+      const inputAt = pos(inputId, html);
+      const buttonAt = pos(buttonLabel, html);
+      expect(controlAt).toBeGreaterThan(-1);
+      expect(inputAt).toBeGreaterThan(controlAt);
+      expect(buttonAt).toBeGreaterThan(inputAt);
+    }
   });
 
   test("server-renders Settings and More routes cleanly via SSR", async () => {

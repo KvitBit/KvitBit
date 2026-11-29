@@ -21,6 +21,7 @@ import {
   Banner,
   Button,
   Card,
+  CardActions,
   CardTitle,
   Checkbox,
   Dialog,
@@ -177,23 +178,23 @@ const viewIssuingEntity = (model: Model, ctx: PageContext, send: Send<Message>):
         ]}
       />
       <p class={ui.muted}>{t.t("settings.issuingEntity.intro")}</p>
-      <div class="flex flex-wrap items-end gap-2.5 [&>[data-slot=field]]:flex-[1_1_200px]">
-        <TextField
-          id="kb-entity-ico"
-          label={t.t("common.field.ico")}
-          placeholder={sCopy(ctx.locale, "entity.aresPlaceholder")}
-          value={f.ico}
-          mono={true}
-          disabled={!editable}
-          onInput={(value) => send(Message.ChangedEntityField({ field: "ico", value }))}
-        />
-        <Button
-          label={t.t("settings.issuingEntity.refreshAres")}
-          disabled={!editable || Str.trim(f.ico) === ""}
-          busy={f.lookingUpAres}
-          onClick={send(Message.ClickedAresLookup())}
-        />
-      </div>
+      <TextField
+        id="kb-entity-ico"
+        label={t.t("common.field.ico")}
+        placeholder={sCopy(ctx.locale, "entity.aresPlaceholder")}
+        value={f.ico}
+        mono={true}
+        disabled={!editable}
+        onInput={(value) => send(Message.ChangedEntityField({ field: "ico", value }))}
+        action={
+          <Button
+            label={t.t("settings.issuingEntity.refreshAres")}
+            disabled={!editable || Str.trim(f.ico) === ""}
+            busy={f.lookingUpAres}
+            onClick={send(Message.ClickedAresLookup())}
+          />
+        }
+      />
       <div data-slot="form-grid" class={ui.formGridAuto}>
         <TextField
           id="kb-entity-name"
@@ -326,10 +327,12 @@ const viewTaxRegime = (model: Model, ctx: PageContext, send: Send<Message>): Mar
             />,
           ]}
         />
-        <p class={ui.muted}>
-          {t.translate(I18n.enumText({ name: "taxRegimeHint", value: currentRegime }))}
-        </p>
-        <p class={cn(ui.small, ui.muted)}>{t.t("settings.taxRegime.keepsOld")}</p>
+        <div class="flex flex-col gap-1">
+          <p class={ui.muted}>
+            {t.translate(I18n.enumText({ name: "taxRegimeHint", value: currentRegime }))}
+          </p>
+          <p class={cn(ui.small, ui.muted)}>{t.t("settings.taxRegime.keepsOld")}</p>
+        </div>
         {editable
           ? [
               <div data-slot="form-grid" class={ui.formGridAuto}>
@@ -354,14 +357,14 @@ const viewTaxRegime = (model: Model, ctx: PageContext, send: Send<Message>): Mar
                   onInput={(value) => send(Message.ChangedTaxEffectiveFrom({ value }))}
                 />
               </div>,
-              <div class={ui.row}>
+              <CardActions>
                 <Button
                   label={sCopy(ctx.locale, "tax.schedule")}
                   variant="primary"
                   busy={model.taxForm.saving}
                   onClick={send(Message.ClickedAskChangeTaxRegime())}
                 />
-              </div>,
+              </CardActions>,
             ]
           : []}
       </Card>
@@ -536,21 +539,7 @@ const viewBankAccountForm = (
   editable
     ? [
         <Card>
-          <CardTitle
-            title={sCopy(ctx.locale, f.editingId === null ? "bank.new" : "bank.edit")}
-            actions={
-              f.editingId !== null
-                ? [
-                    <Button
-                      label={t.t("common.action.cancel")}
-                      small={true}
-                      variant={"ghost"}
-                      onClick={send(Message.ClickedResetBankForm())}
-                    />,
-                  ]
-                : []
-            }
-          />
+          <CardTitle title={sCopy(ctx.locale, f.editingId === null ? "bank.new" : "bank.edit")} />
           <div data-slot={"form-grid"} class={ui.formGridAuto}>
             <TextField
               id={"kb-bank-name"}
@@ -594,18 +583,29 @@ const viewBankAccountForm = (
             checked={f.isDefault}
             onToggle={(checked) => send(Message.ToggledBankDefault({ checked }))}
           />
-          <div class={ui.row}>
-            <Button
-              label={
-                f.editingId === null
-                  ? t.t("settings.bankAccounts.add")
-                  : t.t("common.action.saveChanges")
-              }
-              variant={"primary"}
-              busy={f.saving}
-              onClick={send(Message.ClickedSaveBank())}
-            />
-          </div>
+          <CardActions>
+            {[
+              ...(f.editingId !== null
+                ? [
+                    <Button
+                      label={t.t("common.action.cancel")}
+                      variant={"ghost"}
+                      onClick={send(Message.ClickedResetBankForm())}
+                    />,
+                  ]
+                : []),
+              <Button
+                label={
+                  f.editingId === null
+                    ? t.t("settings.bankAccounts.add")
+                    : t.t("common.action.saveChanges")
+                }
+                variant={"primary"}
+                busy={f.saving}
+                onClick={send(Message.ClickedSaveBank())}
+              />,
+            ]}
+          </CardActions>
         </Card>,
       ]
     : [];
@@ -875,14 +875,14 @@ const viewBrandingPreview = (
       hasStamp={(brandingData?.stamp ?? ws?.branding.stamp ?? null) !== null}
       previewLocale={f.previewLocale}
     />
-    <div class={ui.row}>
+    <CardActions>
       <Button
         label={sCopy(ctx.locale, "branding.previewPdf")}
         small={true}
         busy={f.previewingPdf}
         onClick={send(Message.ClickedPreviewPdf())}
       />
-    </div>
+    </CardActions>
   </Card>
 );
 
@@ -1005,18 +1005,6 @@ const viewNumbering = (model: Model, ctx: PageContext, send: Send<Message>): Mar
             <Card>
               <CardTitle
                 title={sCopy(ctx.locale, f.editingId === null ? "numbering.new" : "numbering.edit")}
-                actions={
-                  f.editingId !== null
-                    ? [
-                        <Button
-                          label={t.t("common.action.cancel")}
-                          small={true}
-                          variant={"ghost"}
-                          onClick={send(Message.ClickedResetSeriesForm())}
-                        />,
-                      ]
-                    : []
-                }
               />
               <div data-slot={"form-grid"} class={ui.formGridAuto}>
                 <SelectField
@@ -1093,19 +1081,30 @@ const viewNumbering = (model: Model, ctx: PageContext, send: Send<Message>): Mar
                 checked={f.isDefault}
                 onToggle={(checked) => send(Message.ToggledSeriesDefault({ checked }))}
               />
-              <div class={ui.row}>
-                <Button
-                  label={
-                    f.editingId === null
-                      ? t.t("settings.numbering.add")
-                      : t.t("common.action.saveChanges")
-                  }
-                  variant={"primary"}
-                  disabled={!preview.valid}
-                  busy={f.saving}
-                  onClick={send(Message.ClickedSaveSeries())}
-                />
-              </div>
+              <CardActions>
+                {[
+                  ...(f.editingId !== null
+                    ? [
+                        <Button
+                          label={t.t("common.action.cancel")}
+                          variant={"ghost"}
+                          onClick={send(Message.ClickedResetSeriesForm())}
+                        />,
+                      ]
+                    : []),
+                  <Button
+                    label={
+                      f.editingId === null
+                        ? t.t("settings.numbering.add")
+                        : t.t("common.action.saveChanges")
+                    }
+                    variant={"primary"}
+                    disabled={!preview.valid}
+                    busy={f.saving}
+                    onClick={send(Message.ClickedSaveSeries())}
+                  />,
+                ]}
+              </CardActions>
             </Card>,
           ]
         : []}
@@ -1255,20 +1254,22 @@ const viewReminders = (model: Model, ctx: PageContext, send: Send<Message>): Mar
             : []),
         ]}
       />
-      <Checkbox
-        id="kb-reminders-enabled"
-        label={t.t("settings.reminders.enable")}
-        checked={f.enabled}
-        disabled={!editable}
-        onToggle={(checked) => send(Message.ToggledRemindersEnabled({ checked }))}
-      />
-      <Checkbox
-        id="kb-reminders-proformas"
-        label={sCopy(ctx.locale, "reminders.proformas")}
-        checked={f.proformas}
-        disabled={!(editable && f.enabled)}
-        onToggle={(checked) => send(Message.ToggledRemindersProformas({ checked }))}
-      />
+      <div class="flex flex-col gap-2">
+        <Checkbox
+          id="kb-reminders-enabled"
+          label={t.t("settings.reminders.enable")}
+          checked={f.enabled}
+          disabled={!editable}
+          onToggle={(checked) => send(Message.ToggledRemindersEnabled({ checked }))}
+        />
+        <Checkbox
+          id="kb-reminders-proformas"
+          label={sCopy(ctx.locale, "reminders.proformas")}
+          checked={f.proformas}
+          disabled={!(editable && f.enabled)}
+          onToggle={(checked) => send(Message.ToggledRemindersProformas({ checked }))}
+        />
+      </div>
       <div class="flex flex-col gap-3">
         <h3>{t.t("settings.reminders.offsets")}</h3>
         <p class={cn(ui.small, ui.muted)}>
@@ -1294,35 +1295,37 @@ const viewReminders = (model: Model, ctx: PageContext, send: Send<Message>): Mar
         </div>
         {editable
           ? [
-              <div class="flex flex-wrap items-end gap-2.5 [&>[data-slot=field]]:flex-[1_1_200px]">
-                <TextField
-                  id="kb-reminders-new-offset"
-                  label={t.t("settings.reminders.addOffset")}
-                  placeholder={sCopy(ctx.locale, "reminders.newOffsetPlaceholder")}
-                  type="number"
-                  mono={true}
-                  value={f.newOffset}
-                  disabled={f.offsetsDays.length >= 10}
-                  onInput={(value) => send(Message.ChangedNewReminderOffset({ value }))}
-                />
-                <Button
-                  label={t.t("settings.reminders.addOffset")}
-                  disabled={f.offsetsDays.length >= 10 || Str.trim(f.newOffset) === ""}
-                  onClick={send(Message.ClickedAddReminderOffset())}
-                />
-              </div>,
+              <TextField
+                id="kb-reminders-new-offset"
+                label={t.t("settings.reminders.addOffset")}
+                placeholder={sCopy(ctx.locale, "reminders.newOffsetPlaceholder")}
+                type="number"
+                mono={true}
+                value={f.newOffset}
+                disabled={f.offsetsDays.length >= 10}
+                onInput={(value) => send(Message.ChangedNewReminderOffset({ value }))}
+                action={
+                  <Button
+                    label={t.t("settings.reminders.addOffset")}
+                    disabled={f.offsetsDays.length >= 10 || Str.trim(f.newOffset) === ""}
+                    onClick={send(Message.ClickedAddReminderOffset())}
+                  />
+                }
+              />,
             ]
           : []}
       </div>
       <Separator />
-      <Checkbox
-        id="kb-reminders-auto-ptd"
-        label={sCopy(ctx.locale, "reminders.autoSendPtd")}
-        checked={f.paymentTaxDocumentAutoSend}
-        disabled={!editable}
-        onToggle={(checked) => send(Message.ToggledRemindersAutoSendPtd({ checked }))}
-      />
-      <p class={cn(ui.small, ui.muted)}>{sCopy(ctx.locale, "reminders.autoSendPtdHint")}</p>
+      <div class="flex flex-col gap-1">
+        <Checkbox
+          id="kb-reminders-auto-ptd"
+          label={sCopy(ctx.locale, "reminders.autoSendPtd")}
+          checked={f.paymentTaxDocumentAutoSend}
+          disabled={!editable}
+          onToggle={(checked) => send(Message.ToggledRemindersAutoSendPtd({ checked }))}
+        />
+        <p class={cn(ui.small, ui.muted)}>{sCopy(ctx.locale, "reminders.autoSendPtdHint")}</p>
+      </div>
     </Card>
   );
 };
@@ -1470,14 +1473,14 @@ const viewTeamInvite = (
               }
             />
           </div>
-          <div class={ui.row}>
+          <CardActions>
             <Button
               label={t.t("settings.team.invite")}
               variant={"primary"}
               busy={model.teamForm.inviting}
               onClick={send(Message.ClickedSendInvite())}
             />
-          </div>
+          </CardActions>
         </Card>,
       ]
     : [];
@@ -1766,7 +1769,7 @@ const viewApiKeyCreation = (
             onCustom={send(Message.SelectedApiKeyCustom())}
             onToggle={(scope) => send(Message.ToggledApiKeyScope({ scope }))}
           />
-          <div class={ui.row}>
+          <CardActions>
             <Button
               label={t.t("settings.apiKeys.create")}
               variant={"primary"}
@@ -1776,7 +1779,7 @@ const viewApiKeyCreation = (
               busy={f.saving}
               onClick={send(Message.ClickedCreateApiKey())}
             />
-          </div>
+          </CardActions>
         </Card>,
       ]
     : [];
@@ -1990,15 +1993,17 @@ const viewDangerZone = (model: Model, ctx: PageContext, send: Send<Message>): Ma
     <div class={ui.stack}>
       <Card>
         <CardTitle title={t.t("settings.dangerZone.export")} />
-        <p>{t.t("settings.dangerZone.retention")}</p>
-        <p class={cn(ui.small, ui.muted)}>{sCopy(ctx.locale, "danger.exportDesc")}</p>
-        <div class={ui.row}>
+        <div class="flex flex-col gap-1">
+          <p>{t.t("settings.dangerZone.retention")}</p>
+          <p class={cn(ui.small, ui.muted)}>{sCopy(ctx.locale, "danger.exportDesc")}</p>
+        </div>
+        <CardActions>
           <Button
             label={t.t("settings.dangerZone.export")}
             busy={model.dangerForm.exporting}
             onClick={send(Message.ClickedStartExport())}
           />
-        </div>
+        </CardActions>
       </Card>
       <Card class="border-error [&_h2]:text-error">
         <CardTitle title={t.t("settings.dangerZone.transfer")} />
@@ -2028,7 +2033,7 @@ const viewDangerZone = (model: Model, ctx: PageContext, send: Send<Message>): Ma
                     : undefined
                 }
               />,
-              <div class={ui.row}>
+              <CardActions>
                 <Button
                   label={t.t("settings.dangerZone.transfer")}
                   variant="danger"
@@ -2036,7 +2041,7 @@ const viewDangerZone = (model: Model, ctx: PageContext, send: Send<Message>): Ma
                   busy={model.dangerForm.transferring}
                   onClick={send(Message.ClickedAskTransfer())}
                 />
-              </div>,
+              </CardActions>,
             ]}
       </Card>
       <Card class="border-error [&_h2]:text-error">
@@ -2049,7 +2054,7 @@ const viewDangerZone = (model: Model, ctx: PageContext, send: Send<Message>): Ma
           disabled={!isOwner}
           onInput={(value) => send(Message.ChangedCloseConfirm({ value }))}
         />
-        <div class={ui.row}>
+        <CardActions>
           <Button
             label={t.t("settings.dangerZone.close")}
             variant="danger"
@@ -2057,7 +2062,7 @@ const viewDangerZone = (model: Model, ctx: PageContext, send: Send<Message>): Ma
             busy={model.dangerForm.closing}
             onClick={send(Message.ClickedCloseWorkspace())}
           />
-        </div>
+        </CardActions>
       </Card>
       {model.dangerForm.confirmTransfer && targetMember !== undefined
         ? [

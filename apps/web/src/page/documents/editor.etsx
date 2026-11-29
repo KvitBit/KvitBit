@@ -2418,23 +2418,23 @@ const renderCustomerCard = (
       ...(model.aresOpen
         ? [
             <div class="flex flex-col gap-2.5 rounded-control border border-outline-variant bg-surface-container-low p-3">
-              <div class={ui.row}>
-                <TextField
-                  id="editor-ares-ico"
-                  label={txt(locale, "aresIcoLabel")}
-                  value={model.aresIco}
-                  onInput={(value) => send(Message.ChangedAresIco({ value }))}
-                  placeholder={txt(locale, "aresIcoPlaceholder")}
-                  mono={true}
-                  error={model.aresError ?? undefined}
-                />
-                <Button
-                  label={txt(locale, "aresLookup")}
-                  onClick={send(Message.SubmittedAres())}
-                  variant="primary"
-                  busy={model.aresBusy}
-                />
-              </div>
+              <TextField
+                id="editor-ares-ico"
+                label={txt(locale, "aresIcoLabel")}
+                value={model.aresIco}
+                onInput={(value) => send(Message.ChangedAresIco({ value }))}
+                placeholder={txt(locale, "aresIcoPlaceholder")}
+                mono={true}
+                error={model.aresError ?? undefined}
+                action={
+                  <Button
+                    label={txt(locale, "aresLookup")}
+                    onClick={send(Message.SubmittedAres())}
+                    variant="primary"
+                    busy={model.aresBusy}
+                  />
+                }
+              />
             </div>,
           ]
         : []),

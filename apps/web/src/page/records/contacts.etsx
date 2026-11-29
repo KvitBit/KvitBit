@@ -1447,25 +1447,23 @@ const viewContactEditParticulars = (
       <span class={ui.fieldLabel}>{tr.t("contacts.editor.invoicingEmails")}</span>
       <div class={"flex flex-col gap-2"}>
         {Arr.map(ed.billingEmails, (email, idx) => (
-          <div class={"flex items-end gap-2 [&>[data-slot=field]]:flex-1"}>
-            <TextField
-              id={`contact-email-${idx}`}
-              label={`${tr.t("common.field.email")} #${idx + 1}`}
-              type={"email"}
-              value={email}
-              onInput={(value) => send(Message.ChangedEmail({ index: idx, value }))}
-            />
-            {ed.billingEmails.length > 1
-              ? [
-                  <Button
-                    label={tr.t("common.action.remove")}
-                    variant={"ghost"}
-                    small={true}
-                    onClick={send(Message.ClickedRemoveEmail({ index: idx }))}
-                  />,
-                ]
-              : []}
-          </div>
+          <TextField
+            id={`contact-email-${idx}`}
+            label={`${tr.t("common.field.email")} #${idx + 1}`}
+            type={"email"}
+            value={email}
+            onInput={(value) => send(Message.ChangedEmail({ index: idx, value }))}
+            action={
+              ed.billingEmails.length > 1 ? (
+                <Button
+                  label={tr.t("common.action.remove")}
+                  variant={"ghost"}
+                  small={true}
+                  onClick={send(Message.ClickedRemoveEmail({ index: idx }))}
+                />
+              ) : undefined
+            }
+          />
         ))}
       </div>
       <div class={ui.row}>
@@ -1772,21 +1770,21 @@ const viewContactEditor = (
         <CardTitle title={"ARES"} />
         <p class={cn(ui.small, ui.muted)}>{tr.t("contacts.editor.icoFirst")}</p>
         {ed.aresError !== null ? [<Banner text={ed.aresError} tone={"error"} />] : []}
-        <div class={"flex items-end gap-2 [&>[data-slot=field]]:flex-1"}>
-          <TextField
-            id={"contact-ares-ico"}
-            label={tr.t("common.field.ico")}
-            value={ed.icoLookup}
-            mono={true}
-            placeholder={"27082440"}
-            onInput={(value) => send(Message.ChangedEditorField({ field: "icoLookup", value }))}
-          />
-          <Button
-            label={tr.t("contacts.editor.lookup")}
-            busy={ed.aresBusy}
-            onClick={send(Message.ClickedLookupAres())}
-          />
-        </div>
+        <TextField
+          id={"contact-ares-ico"}
+          label={tr.t("common.field.ico")}
+          value={ed.icoLookup}
+          mono={true}
+          placeholder={"27082440"}
+          onInput={(value) => send(Message.ChangedEditorField({ field: "icoLookup", value }))}
+          action={
+            <Button
+              label={tr.t("contacts.editor.lookup")}
+              busy={ed.aresBusy}
+              onClick={send(Message.ClickedLookupAres())}
+            />
+          }
+        />
       </Card>
       <form
         class={ui.stack}

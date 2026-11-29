@@ -39,6 +39,7 @@ import {
   Banner,
   Button,
   Card,
+  CardActions,
   CardTitle,
   LinkButton,
   Segmented,
@@ -489,14 +490,17 @@ const consentScopePicker = (
       />
       {scopeTable(ctx, send, t, rows)}
       <p class={ui.footnote}>{t.t("mcp.consent.revokeHint")}</p>
-      <div class={ui.spread}>
-        <Button
-          label={t.t("mcp.consent.deny")}
-          onClick={send(Message.ClickedDeny())}
-          variant="secondary"
-          disabled={model.submitting}
-          testId="consent-deny"
-        />
+      <CardActions
+        start={
+          <Button
+            label={t.t("mcp.consent.deny")}
+            onClick={send(Message.ClickedDeny())}
+            variant="secondary"
+            disabled={model.submitting}
+            testId="consent-deny"
+          />
+        }
+      >
         <Button
           label={t.t("mcp.consent.approve")}
           onClick={send(Message.ClickedApprove())}
@@ -505,7 +509,7 @@ const consentScopePicker = (
           disabled={!canApprove}
           testId="consent-approve"
         />
-      </div>
+      </CardActions>
     </div>
   </Card>
 );

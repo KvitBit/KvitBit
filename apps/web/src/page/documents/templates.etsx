@@ -44,6 +44,7 @@ import {
   Banner,
   Button,
   Card,
+  CardActions,
   CardTitle,
   Checkbox,
   Dialog,
@@ -1494,23 +1495,24 @@ const renderTemplateForm = (
             value={model.note}
             onInput={(value) => send(Message.ChangedNote({ value }))}
           />,
-          <div class={ui.spread}>
-            {isNew ? (
-              <span />
-            ) : (
-              <Button
-                label={txt(locale, "archiveTemplate")}
-                onClick={send(Message.OpenedArchiveDialog())}
-                variant="danger"
-              />
-            )}
+          <CardActions
+            start={
+              isNew ? undefined : (
+                <Button
+                  label={txt(locale, "archiveTemplate")}
+                  onClick={send(Message.OpenedArchiveDialog())}
+                  variant="danger"
+                />
+              )
+            }
+          >
             <Button
               label={txt(locale, "saveTemplate")}
               onClick={send(Message.SubmittedTemplate())}
               variant="primary"
               busy={model.busy}
             />
-          </div>,
+          </CardActions>,
         ]}
       </div>
     </Card>
@@ -1627,24 +1629,25 @@ const renderScheduleTab = (
             checked={model.autoSend}
             onToggle={(checked) => send(Message.ToggledAutoSend({ checked }))}
           />
-          <div class={ui.spread}>
-            {existing.schedule !== null ? (
-              <Button
-                label={txt(locale, "removeSchedule")}
-                onClick={send(Message.ClickedRemoveSchedule())}
-                variant="danger"
-                busy={model.busy}
-              />
-            ) : (
-              <span />
-            )}
+          <CardActions
+            start={
+              existing.schedule !== null ? (
+                <Button
+                  label={txt(locale, "removeSchedule")}
+                  onClick={send(Message.ClickedRemoveSchedule())}
+                  variant="danger"
+                  busy={model.busy}
+                />
+              ) : undefined
+            }
+          >
             <Button
               label={txt(locale, "saveSchedule")}
               onClick={send(Message.SubmittedSchedule())}
               variant="primary"
               busy={model.busy}
             />
-          </div>
+          </CardActions>
         </div>,
       ]}
     </Card>

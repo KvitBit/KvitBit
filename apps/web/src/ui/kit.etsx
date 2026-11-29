@@ -151,7 +151,7 @@ export interface FieldOptions {
   readonly mono?: boolean;
   readonly autocomplete?: string;
   readonly inputMode?: string;
-  readonly action?: Markup;
+  readonly action?: Markup | undefined;
 }
 
 const FieldShell = ({
@@ -164,7 +164,7 @@ const FieldShell = ({
     readonly hint?: string;
     readonly error?: string | undefined;
     readonly disabled?: boolean;
-    readonly action?: Markup;
+    readonly action?: Markup | undefined;
   };
   readonly control: Markup;
 }): Markup => (
@@ -183,7 +183,7 @@ const FieldShell = ({
       ) : (
         <div
           data-slot="field-control"
-          class="flex flex-wrap items-center gap-2.5 [&>*:first-child]:w-auto [&>*:first-child]:min-w-0 [&>*:first-child]:flex-[1_1_200px]"
+          class="flex flex-wrap items-center gap-2.5 [&>*:first-child]:w-auto [&>*:first-child]:min-w-0 [&>*:first-child]:flex-[1_1_160px]"
         >
           {control}
           {o.action}
@@ -433,7 +433,7 @@ export const Checkbox = (o: {
   readonly disabled?: boolean;
 }): Markup => (
   // biome-ignore lint/a11y/noLabelWithoutControl: UiCheckbox supplies the control.
-  <label class="inline-flex cursor-pointer items-center gap-2">
+  <label class="inline-flex w-fit cursor-pointer items-center gap-2">
     <UiCheckbox
       class="group inline-flex h-[18px] w-[18px] flex-none cursor-pointer items-center justify-center rounded-[4px] border-[1.5px] border-outline bg-surface-container-lowest text-on-primary transition-[background-color,border-color] duration-120 ease-out aria-[checked=true]:border-primary aria-[checked=true]:bg-primary data-[checked]:border-primary data-[checked]:bg-primary data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45"
       id={o.id}
@@ -488,10 +488,38 @@ export const CardTitle = ({
   readonly title: string;
   readonly actions?: ReadonlyArray<Child> | undefined;
 }): Markup => (
-  <div class="mb-3 flex items-center justify-between gap-2" data-slot="card-title">
+  <div class="flex items-center justify-between gap-2" data-slot="card-title">
     {[<h2>{title}</h2>, ...(actions.length === 0 ? [] : [<div class={ui.row}>{actions}</div>])]}
   </div>
 );
+
+export const CardActions = ({
+  children,
+  start,
+}: {
+  readonly children?: Children<never>;
+  readonly start?: Markup | undefined;
+}): Markup => {
+  if (start === undefined) {
+    return (
+      <div
+        data-slot="card-actions"
+        class="mt-1 flex flex-wrap items-center justify-end gap-2 border-t border-outline-variant pt-3"
+      >
+        {children}
+      </div>
+    );
+  }
+  return (
+    <div
+      data-slot="card-actions"
+      class="mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-outline-variant pt-3"
+    >
+      {start}
+      <div class={ui.row}>{children}</div>
+    </div>
+  );
+};
 
 export const Page = <R = never>({ children }: { readonly children?: Children<R> }): Markup<R> => (
   <div class="mx-auto flex w-full max-w-[1280px] flex-col gap-5 px-4 pt-4 pb-8 md:px-7 md:pt-6 md:pb-12">

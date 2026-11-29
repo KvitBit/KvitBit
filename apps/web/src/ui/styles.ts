@@ -40,7 +40,7 @@ export const buttonVariants = cva(
 );
 
 export const cardVariants = cva(
-  "rounded-panel border-[length:var(--kb-panel-border-width,1px)] border-outline-variant p-4",
+  "flex flex-col gap-3 rounded-panel border-[length:var(--kb-panel-border-width,1px)] border-outline-variant p-4",
   {
     variants: {
       flat: {
