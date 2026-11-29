@@ -19,6 +19,13 @@ import { fetchBrowser } from "../../app/browser";
 import { copy } from "../../app/i18n";
 import type { Locale, Prefs } from "../../app/prefs";
 import { captureDiagnostics, capturePin } from "./capture";
+import {
+  type AreaPoint,
+  type AreaRect,
+  type CapturedScreenshot,
+  captureAreaScreenshot,
+  normalizeAreaRect,
+} from "./screenshot";
 import { isFeedbackShortcut } from "./shortcut";
 import { renderFeedbackControls } from "./view";
 
@@ -26,9 +33,23 @@ const text = copy({
   cs: {
     pick: "Vizuální zpětná vazba",
     stop: "Ukončit výběr",
+    selectArea: "Vybrat oblast",
+    cancelArea: "Zrušit oblast",
+    attachArea: "Přidat oblast",
+    retakeArea: "Vybrat znovu",
+    removeScreenshot: "Odebrat snímek",
+    screenshotHeading: "Snímek oblasti",
+    screenshotAlt: "Náhled vybrané oblasti obrazovky",
     review: "Zobrazit piny ({total})",
+    reviewScreenshot: "Zobrazit snímek",
+    reviewBoth: "Zobrazit piny ({total}) + snímek",
     instructions:
-      "Vyberte prvek kliknutím nebo klávesami Tab a Enter. Výběr ukončíte klávesou Escape.",
+      "Vyberte prvek kliknutím nebo přetažením vyberte oblast pro snímek. Výběr ukončíte klávesou Escape.",
+    areaInstructions:
+      "Přetažením vyberte oblast obrazovky pro snímek. Výběr zrušíte klávesou Escape.",
+    areaTooSmall: "Vyberte větší oblast obrazovky.",
+    captureFailure: "Snímek oblasti se nepodařilo vytvořit. Zkuste to znovu.",
+    capturing: "Ukládání snímku…",
     unavailable: "Prvek nelze jednoznačně určit. Vyberte jiný prvek.",
     pin: "Pin {number}",
     position: "Pin {number} z {total}",
@@ -44,8 +65,22 @@ const text = copy({
   en: {
     pick: "Visual feedback",
     stop: "Stop picking",
+    selectArea: "Select area",
+    cancelArea: "Cancel area",
+    attachArea: "Attach area",
+    retakeArea: "Retake",
+    removeScreenshot: "Remove screenshot",
+    screenshotHeading: "Area screenshot",
+    screenshotAlt: "Selected screen area preview",
     review: "Review pins ({total})",
-    instructions: "Click an element, or use Tab and Enter to pick it. Press Escape to stop.",
+    reviewScreenshot: "Review screenshot",
+    reviewBoth: "Review pins ({total}) + screenshot",
+    instructions:
+      "Click an element to pin it, drag to capture an area screenshot, or use Tab and Enter. Press Escape to stop.",
+    areaInstructions: "Drag to select an area of the screen. Press Escape to cancel.",
+    areaTooSmall: "Select a larger area of the screen.",
+    captureFailure: "Could not capture the selected area. Try again.",
+    capturing: "Capturing…",
     unavailable: "This element cannot be identified uniquely. Pick another element.",
     pin: "Pin {number}",
     position: "Pin {number} of {total}",
@@ -59,6 +94,8 @@ const text = copy({
     created: "GitHub issue #{number} created",
   },
 });
+
+const PICK_DRAG_THRESHOLD = 12;
 
 interface Pin {
   readonly element: Element;
@@ -167,11 +204,38 @@ const layoutMarker = ({ element, marker }: Pin) => {
   }
 };
 
-const layoutComposer = ({ composer, review }: FeedbackControls, selected: Pin | undefined) => {
+const layoutAreaSelection = (
+  { areaSelection, areaSize }: FeedbackControls,
+  rect: AreaRect | undefined,
+) => {
+  areaSelection.hidden = rect === undefined;
+  if (rect === undefined) return;
+  place(areaSelection, rect.x, rect.y);
+  areaSelection.style.width = px(rect.width);
+  areaSelection.style.height = px(rect.height);
+  areaSize.textContent = `${rect.width} × ${rect.height}`;
+};
+
+const composerAnchor = (
+  review: HTMLButtonElement,
+  selected: Pin | undefined,
+  screenshot: CapturedScreenshot | undefined,
+) => {
+  if (selected?.marker.hidden === false) return selected.marker.getBoundingClientRect();
+  if (screenshot !== undefined) {
+    const { x, y, height } = screenshot.screenshot.rect;
+    return { left: x, top: y, bottom: y + height };
+  }
+  return review.getBoundingClientRect();
+};
+
+const layoutComposer = (
+  { composer, review }: FeedbackControls,
+  selected: Pin | undefined,
+  screenshot: CapturedScreenshot | undefined,
+) => {
   if (composer.hidden !== false) return;
-  const anchor = (
-    selected?.marker.hidden === false ? selected.marker : review
-  ).getBoundingClientRect();
+  const anchor = composerAnchor(review, selected, screenshot);
   const { width, height } = composer.getBoundingClientRect();
   const below = anchor.bottom + 8;
   const x = clamp(anchor.left, 12, innerWidth - width - 12);
@@ -186,11 +250,16 @@ const layoutComposer = ({ composer, review }: FeedbackControls, selected: Pin | 
 const initializeControls = (
   {
     composer,
+    area,
     pickLabel,
+    screenshotImage,
+    retakeArea,
+    removeScreenshot,
     commentLabel,
     close,
     dismiss,
     add,
+    attachArea,
     remove,
     send,
     comment,
@@ -199,11 +268,16 @@ const initializeControls = (
 ) => {
   const nativePopover = Predicate.isFunction(composer.showPopover);
   if (nativePopover) composer.setAttribute("popover", "manual");
+  area.textContent = text(locale, "selectArea");
   pickLabel.textContent = text(locale, "pick");
+  screenshotImage.alt = text(locale, "screenshotAlt");
+  retakeArea.textContent = text(locale, "retakeArea");
+  removeScreenshot.textContent = text(locale, "removeScreenshot");
   commentLabel.textContent = text(locale, "comment");
   close.setAttribute("aria-label", text(locale, "close"));
   dismiss.setAttribute("aria-label", text(locale, "close"));
   add.textContent = text(locale, "add");
+  attachArea.textContent = text(locale, "attachArea");
   remove.textContent = text(locale, "remove");
   send.textContent = text(locale, "submit");
   comment.maxLength = FEEDBACK_LIMITS.comment;
@@ -230,8 +304,16 @@ class FeedbackOverlay {
   private readonly url: string;
   private readonly diagnostics: ReturnType<typeof captureDiagnostics>;
   private selected: Pin | undefined;
+  private screenshot: CapturedScreenshot | undefined;
   private hovered: Element | undefined;
+  private dragStart: AreaPoint | undefined;
+  private dragCurrent: AreaPoint | undefined;
+  private dragPointerId: number | undefined;
+  private dragFromPicking: boolean;
+  private suppressNextClick: boolean;
   private picking: boolean;
+  private selectingArea: boolean;
+  private capturing: boolean;
   private submitting: boolean;
   private frame = 0;
 
@@ -251,7 +333,11 @@ class FeedbackOverlay {
     this.signal = signal;
     this.enqueue = enqueue;
     this.picking = false;
+    this.selectingArea = false;
+    this.capturing = false;
     this.submitting = false;
+    this.dragFromPicking = false;
+    this.suppressNextClick = false;
     this.host.dataset["kbVisualFeedback"] = "";
     this.host.dataset["mode"] = mode;
     this.host.lang = locale;
@@ -276,10 +362,151 @@ class FeedbackOverlay {
     this.host.remove();
   }
 
+  private listenToControls() {
+    this.listenToToolbarControls();
+    this.listenToAreaScrim();
+    this.listenToScreenshotControls();
+    this.listenToComposerControls();
+  }
+
+  private listenToPage() {
+    const { signal } = this;
+    const hoverListener = (event: Event) => this.updateHovered(event);
+    const requestLayout = () => this.requestLayout();
+    globalThis.addEventListener("click", (event) => this.capture(event), { capture: true, signal });
+    globalThis.addEventListener("pointerover", hoverListener, { capture: true, signal });
+    globalThis.addEventListener("focusin", hoverListener, { capture: true, signal });
+    globalThis.addEventListener("pointerout", (event) => this.clearHoverOutsidePage(event), {
+      signal,
+    });
+    globalThis.addEventListener("keydown", (event) => this.handlePageKey(event), {
+      capture: true,
+      signal,
+    });
+    globalThis.addEventListener("keydown", (event) => this.handleShortcut(event), { signal });
+    globalThis.addEventListener("scroll", requestLayout, { capture: true, passive: true, signal });
+    globalThis.addEventListener("resize", requestLayout, { signal });
+    this.listenToPagePointer();
+  }
+
+  private listenToPagePointer() {
+    const { signal } = this;
+    globalThis.addEventListener("pointerdown", (event) => this.handlePagePointerDown(event), {
+      capture: true,
+      signal,
+    });
+    globalThis.addEventListener("pointermove", (event) => this.handlePagePointerMove(event), {
+      capture: true,
+      signal,
+    });
+    globalThis.addEventListener("pointerup", (event) => this.handlePagePointerUp(event), {
+      capture: true,
+      signal,
+    });
+    globalThis.addEventListener("pointercancel", () => this.cancelPickingDrag(), {
+      capture: true,
+      signal,
+    });
+  }
+
+  private cancelPickingDrag() {
+    if (!this.dragFromPicking) return;
+    this.clearDrag();
+    this.requestLayout();
+  }
+
+  private listenToToolbarControls() {
+    const { area, pick, review, dismiss, toast } = this.controls;
+    const { signal } = this;
+    area.addEventListener("click", () => this.setSelectingArea(!this.selectingArea), { signal });
+    pick.addEventListener("click", () => this.setPicking(!this.picking), { signal });
+    review.addEventListener(
+      "click",
+      () => {
+        if (!this.hasFeedbackTarget()) return;
+        this.showComposer(this.selected ?? this.pins[0]);
+      },
+      { signal },
+    );
+    dismiss.addEventListener(
+      "click",
+      () => {
+        toast.hidden = true;
+        pick.focus({ preventScroll: true });
+      },
+      { signal },
+    );
+  }
+
+  private listenToAreaScrim() {
+    const { areaScrim } = this.controls;
+    const { signal } = this;
+    areaScrim.addEventListener("pointerdown", (event) => this.handleScrimPointerDown(event), {
+      signal,
+    });
+    areaScrim.addEventListener("pointermove", (event) => this.handleScrimPointerMove(event), {
+      signal,
+    });
+    areaScrim.addEventListener("pointerup", (event) => this.handleScrimPointerUp(event), {
+      signal,
+    });
+    areaScrim.addEventListener("pointercancel", (event) => this.handleScrimPointerCancel(event), {
+      signal,
+    });
+  }
+
+  private listenToScreenshotControls() {
+    const { attachArea, retakeArea, removeScreenshot } = this.controls;
+    const { signal } = this;
+    attachArea.addEventListener("click", () => this.setSelectingArea(true), { signal });
+    retakeArea.addEventListener("click", () => this.setSelectingArea(true), { signal });
+    removeScreenshot.addEventListener("click", () => this.removeScreenshot(), { signal });
+  }
+
+  private listenToComposerControls() {
+    const { pick, add, remove, close, comment, composer } = this.controls;
+    const { signal } = this;
+    add.addEventListener(
+      "click",
+      () => {
+        this.setPicking(true);
+        pick.focus({ preventScroll: true });
+      },
+      { signal },
+    );
+    remove.addEventListener("click", () => this.removePin(), { signal });
+    close.addEventListener("click", () => this.closeAndFocusReview(), { signal });
+    comment.addEventListener("input", () => this.refresh(), { signal });
+    composer.addEventListener(
+      "submit",
+      (event) => {
+        event.preventDefault();
+        this.submit();
+      },
+      { signal },
+    );
+  }
+
+  private dragRect(): AreaRect | undefined {
+    if (this.dragStart === undefined || this.dragCurrent === undefined) return undefined;
+    const x1 = clamp(this.dragStart.x, 0, innerWidth);
+    const y1 = clamp(this.dragStart.y, 0, innerHeight);
+    const x2 = clamp(this.dragCurrent.x, 0, innerWidth);
+    const y2 = clamp(this.dragCurrent.y, 0, innerHeight);
+    const x = Math.round(Math.min(x1, x2));
+    const y = Math.round(Math.min(y1, y2));
+    const width = Math.round(Math.max(x1, x2)) - x;
+    const height = Math.round(Math.max(y1, y2)) - y;
+    if (width <= 0 || height <= 0) return undefined;
+    return { x, y, width, height };
+  }
+
   private layout() {
-    layoutHighlight(this.controls, this.hovered);
+    const dragging = this.dragStart !== undefined && this.dragCurrent !== undefined;
+    layoutHighlight(this.controls, dragging ? undefined : this.hovered);
+    layoutAreaSelection(this.controls, dragging ? this.dragRect() : undefined);
     for (const pin of this.pins) layoutMarker(pin);
-    layoutComposer(this.controls, this.selected);
+    layoutComposer(this.controls, this.selected, this.screenshot);
   }
 
   private requestLayout() {
@@ -291,25 +518,126 @@ class FeedbackOverlay {
   }
 
   private refresh() {
-    const { pickLabel, pick, review, add, send, close, remove, comment, composer } = this.controls;
-    const { picking, submitting, pins, locale } = this;
-    pickLabel.textContent = text(locale, picking ? "stop" : "pick");
-    pick.setAttribute("aria-pressed", String(picking));
-    pick.disabled = submitting || (!picking && pins.length >= FEEDBACK_LIMITS.pins);
-    review.hidden = pins.length === 0;
-    review.disabled = submitting;
-    review.textContent = text(locale, "review", { total: pins.length });
-    add.disabled = submitting || pins.length >= FEEDBACK_LIMITS.pins;
-    send.disabled = submitting || Str.trim(comment.value) === "";
-    close.disabled = submitting;
-    remove.disabled = submitting;
-    comment.readOnly = submitting;
-    composer.setAttribute("aria-busy", String(submitting));
-    send.textContent = text(locale, submitting ? "sending" : "submit");
-    for (const [index, { marker }] of pins.entries()) {
+    const busy = this.submitting || this.capturing;
+    this.refreshToolbar(busy);
+    this.refreshComposerHeader();
+    this.refreshScreenshotPreview();
+    this.refreshComposerActions(busy);
+    this.refreshMarkers(busy);
+  }
+
+  private hasFeedbackTarget() {
+    return this.pins.length > 0 || this.screenshot !== undefined;
+  }
+
+  private reviewLabel() {
+    if (this.pins.length > 0 && this.screenshot !== undefined) {
+      return text(this.locale, "reviewBoth", { total: this.pins.length });
+    }
+    if (this.pins.length > 0) {
+      return text(this.locale, "review", { total: this.pins.length });
+    }
+    return text(this.locale, "reviewScreenshot");
+  }
+
+  private refreshToolbar(busy: boolean) {
+    this.refreshPickButton(busy);
+    this.refreshAreaButton(busy);
+    this.refreshReviewButton(busy);
+  }
+
+  private refreshPickButton(busy: boolean) {
+    const { pickLabel, pick } = this.controls;
+    pickLabel.textContent = text(this.locale, this.picking ? "stop" : "pick");
+    pick.setAttribute("aria-pressed", String(this.picking));
+    pick.disabled = busy || (!this.picking && this.pins.length >= FEEDBACK_LIMITS.pins);
+  }
+
+  private refreshAreaButton(busy: boolean) {
+    const { area, areaScrim } = this.controls;
+    const labelKey = this.capturing
+      ? "capturing"
+      : this.selectingArea
+        ? "cancelArea"
+        : "selectArea";
+    area.textContent = text(this.locale, labelKey);
+    area.setAttribute("aria-pressed", String(this.selectingArea));
+    area.disabled = busy;
+    areaScrim.hidden = !this.selectingArea;
+    areaScrim.dataset["dragging"] = String(
+      this.dragStart !== undefined && this.dragCurrent !== undefined,
+    );
+  }
+
+  private refreshReviewButton(busy: boolean) {
+    const { review } = this.controls;
+    review.hidden = !this.hasFeedbackTarget();
+    review.disabled = busy;
+    review.textContent = this.reviewLabel();
+  }
+
+  private refreshComposerHeader() {
+    const { selector, position } = this.controls;
+    if (this.selected === undefined) {
+      position.textContent = text(this.locale, "screenshotHeading");
+      selector.textContent = "";
+      selector.hidden = true;
+      return;
+    }
+    position.textContent = text(this.locale, "position", {
+      number: this.pins.indexOf(this.selected) + 1,
+      total: this.pins.length,
+    });
+    selector.textContent = this.selected.snapshot.selector;
+    selector.hidden = false;
+  }
+
+  private refreshScreenshotPreview() {
+    const { screenshotBox, screenshotImage, screenshotMeta } = this.controls;
+    if (this.screenshot === undefined) {
+      screenshotBox.hidden = true;
+      screenshotImage.removeAttribute("src");
+      screenshotMeta.textContent = "";
+      return;
+    }
+    screenshotBox.hidden = false;
+    if (screenshotImage.src !== this.screenshot.previewUrl) {
+      screenshotImage.src = this.screenshot.previewUrl;
+    }
+    screenshotMeta.textContent = `${this.screenshot.screenshot.width} × ${this.screenshot.screenshot.height}`;
+  }
+
+  private refreshComposerActions(busy: boolean) {
+    const {
+      add,
+      attachArea,
+      retakeArea,
+      removeScreenshot,
+      remove,
+      send,
+      close,
+      comment,
+      composer,
+    } = this.controls;
+    add.disabled = busy || this.pins.length >= FEEDBACK_LIMITS.pins;
+    attachArea.hidden = this.screenshot !== undefined;
+    attachArea.disabled = busy;
+    retakeArea.disabled = busy;
+    removeScreenshot.disabled = busy;
+    remove.hidden = this.selected === undefined;
+    remove.disabled = busy;
+    send.disabled = busy || !this.hasFeedbackTarget() || Str.trim(comment.value) === "";
+    close.disabled = busy;
+    comment.readOnly = busy;
+    composer.setAttribute("aria-busy", String(busy));
+    send.textContent = text(this.locale, this.submitting ? "sending" : "submit");
+  }
+
+  private refreshMarkers(busy: boolean) {
+    for (const [index, { marker }] of this.pins.entries()) {
       marker.textContent = String(index + 1);
-      marker.setAttribute("aria-label", text(locale, "pin", { number: index + 1 }));
-      marker.disabled = submitting;
+      marker.setAttribute("aria-label", text(this.locale, "pin", { number: index + 1 }));
+      marker.disabled = busy;
     }
   }
 
@@ -319,16 +647,41 @@ class FeedbackOverlay {
     composer.hidden = true;
   }
 
+  private clearDrag() {
+    this.dragStart = undefined;
+    this.dragCurrent = undefined;
+    this.dragPointerId = undefined;
+    this.dragFromPicking = false;
+  }
+
   private setPicking(active: boolean) {
     const { pickError, error, announcement } = this.controls;
     this.picking = active;
-    this.hovered = undefined;
-    pickError.hidden = true;
     if (active) {
+      this.selectingArea = false;
       this.closeComposer();
       error.hidden = true;
     }
+    this.clearDrag();
+    this.hovered = undefined;
+    pickError.hidden = true;
     announcement.textContent = active ? text(this.locale, "instructions") : "";
+    this.refresh();
+    this.requestLayout();
+  }
+
+  private setSelectingArea(active: boolean) {
+    const { pickError, error, announcement } = this.controls;
+    this.selectingArea = active;
+    if (active) {
+      this.picking = false;
+      this.closeComposer();
+      error.hidden = true;
+    }
+    this.clearDrag();
+    this.hovered = undefined;
+    pickError.hidden = true;
+    announcement.textContent = active ? text(this.locale, "areaInstructions") : "";
     this.refresh();
     this.requestLayout();
   }
@@ -338,15 +691,19 @@ class FeedbackOverlay {
     this.controls.pick.focus({ preventScroll: true });
   }
 
-  private showComposer(pin: Pin) {
-    const { position, selector, composer, comment } = this.controls;
-    this.setPicking(false);
+  private stopSelectingArea() {
+    this.setSelectingArea(false);
+    this.controls.area.focus({ preventScroll: true });
+  }
+
+  private showComposer(pin: Pin | undefined) {
+    const { composer, comment } = this.controls;
+    this.picking = false;
+    this.selectingArea = false;
+    this.clearDrag();
+    this.hovered = undefined;
     this.selected = pin;
-    position.textContent = text(this.locale, "position", {
-      number: this.pins.indexOf(pin) + 1,
-      total: this.pins.length,
-    });
-    selector.textContent = pin.snapshot.selector;
+    this.refresh();
     if (composer.hidden !== false) {
       composer.hidden = false;
       if (this.nativePopover) composer.showPopover();
@@ -389,6 +746,7 @@ class FeedbackOverlay {
     this.selected = undefined;
     const next = this.pins.at(-1);
     if (next !== undefined) this.showComposer(next);
+    else if (this.screenshot !== undefined) this.showComposer(undefined);
     else {
       this.closeComposer();
       this.refresh();
@@ -396,12 +754,136 @@ class FeedbackOverlay {
     }
   }
 
+  private removeScreenshot() {
+    if (this.screenshot === undefined) return;
+    this.screenshot = undefined;
+    if (this.pins.length > 0) {
+      this.showComposer(this.selected ?? this.pins.at(-1));
+      return;
+    }
+    this.closeComposer();
+    this.refresh();
+    this.controls.area.focus({ preventScroll: true });
+  }
+
+  private beginAreaCapture() {
+    this.selectingArea = false;
+    this.picking = false;
+    this.clearDrag();
+    this.hovered = undefined;
+    this.capturing = true;
+    this.controls.pickError.hidden = true;
+    this.refresh();
+    this.layout();
+  }
+
+  private completeAreaCapture(captured: CapturedScreenshot) {
+    if (this.signal.aborted) return;
+    this.capturing = false;
+    this.screenshot = captured;
+    this.showComposer(this.selected ?? this.pins.at(-1));
+  }
+
+  private failAreaCapture() {
+    if (this.signal.aborted) return;
+    const { pickError, announcement } = this.controls;
+    this.capturing = false;
+    pickError.textContent = text(this.locale, "captureFailure");
+    pickError.hidden = false;
+    announcement.textContent = pickError.textContent;
+    this.refresh();
+  }
+
+  private captureArea(rect: AreaRect) {
+    if (this.capturing || this.submitting || location.pathname !== this.pagePath) return;
+    this.beginAreaCapture();
+    const sensitive = this.pageUrl?.sensitive !== false;
+    this.enqueue(
+      captureAreaScreenshot(rect, sensitive).pipe(
+        Effect.match({
+          onSuccess: (captured) => this.completeAreaCapture(captured),
+          onFailure: () => this.failAreaCapture(),
+        }),
+      ),
+    );
+  }
+
+  private finishAreaDrag(end: AreaPoint, keepSelectingOnSmall: boolean) {
+    const start = this.dragStart;
+    this.clearDrag();
+    this.requestLayout();
+    if (start === undefined) return;
+    const rect = normalizeAreaRect({
+      start,
+      end,
+      viewport: { width: innerWidth, height: innerHeight },
+    });
+    if (rect === undefined) {
+      if (keepSelectingOnSmall) {
+        const { pickError, announcement } = this.controls;
+        pickError.textContent = text(this.locale, "areaTooSmall");
+        pickError.hidden = false;
+        announcement.textContent = pickError.textContent;
+      }
+      this.refresh();
+      return;
+    }
+    this.captureArea(rect);
+  }
+
   private capture(event: Event) {
+    if (this.suppressNextClick && event.type === "click") {
+      this.suppressNextClick = false;
+      stopEvent(event);
+      return;
+    }
     if (!this.picking || location.pathname !== this.pagePath) return;
     const element = pageTarget(event);
     if (element === undefined) return;
     stopEvent(event);
     if (visibleRect(element) !== undefined) this.addPin(element);
+  }
+
+  private buildSubmission(message: string): FeedbackSubmission {
+    const baseSubmission: FeedbackSubmission = {
+      comment: message,
+      pins: Arr.map(this.pins, (pin) => pin.snapshot),
+      page: {
+        url: this.url,
+        locale: this.locale,
+        theme: resolveTheme(this.mode),
+        viewport: { width: innerWidth, height: innerHeight },
+        dpr: devicePixelRatio,
+      },
+      diagnostics: this.diagnostics(),
+    };
+    return this.screenshot === undefined
+      ? baseSubmission
+      : { ...baseSubmission, screenshot: this.screenshot.screenshot };
+  }
+
+  private canSubmit(message: string): boolean {
+    if (this.submitting || this.capturing) return false;
+    if (message === "" || !this.hasFeedbackTarget()) return false;
+    return location.pathname === this.pagePath;
+  }
+
+  private submit() {
+    const message = Str.trim(this.controls.comment.value);
+    if (!this.canSubmit(message)) return;
+    this.submitting = true;
+    this.controls.error.hidden = true;
+    this.refresh();
+    const submission = this.buildSubmission(message);
+    this.enqueue(
+      sendFeedback(submission).pipe(
+        Effect.match({
+          onSuccess: (result) => this.completeSubmission(result),
+          onFailure: () => this.failSubmission(),
+        }),
+        Effect.ensuring(Effect.sync(() => this.finishSubmission())),
+      ),
+    );
   }
 
   private completeSubmission(result: Effect.Success<ReturnType<typeof githubIssue>>) {
@@ -411,6 +893,7 @@ class FeedbackOverlay {
     markers.replaceChildren();
     comment.value = "";
     this.selected = undefined;
+    this.screenshot = undefined;
     this.closeComposer();
     issue.href = result.url;
     issue.title = result.title;
@@ -434,92 +917,103 @@ class FeedbackOverlay {
     this.refresh();
   }
 
-  private submit() {
-    const { comment, error } = this.controls;
-    const message = Str.trim(comment.value);
-    if (
-      this.submitting ||
-      message === "" ||
-      this.pins.length === 0 ||
-      location.pathname !== this.pagePath
-    ) {
-      return;
-    }
-    this.submitting = true;
-    error.hidden = true;
-    this.refresh();
-    const theme = resolveTheme(this.mode);
-    const submission: FeedbackSubmission = {
-      comment: message,
-      pins: Arr.map(this.pins, (pin) => pin.snapshot),
-      page: {
-        url: this.url,
-        locale: this.locale,
-        theme,
-        viewport: { width: innerWidth, height: innerHeight },
-        dpr: devicePixelRatio,
-      },
-      diagnostics: this.diagnostics(),
-    };
-    this.enqueue(
-      sendFeedback(submission).pipe(
-        Effect.match({
-          onSuccess: (result) => this.completeSubmission(result),
-          onFailure: () => this.failSubmission(),
-        }),
-        Effect.ensuring(Effect.sync(() => this.finishSubmission())),
-      ),
-    );
-  }
-
   private closeAndFocusReview() {
     this.closeComposer();
     this.controls.review.focus({ preventScroll: true });
   }
 
-  private listenToControls() {
-    const { pick, review, add, remove, close, dismiss, toast, comment, composer } = this.controls;
-    const { signal } = this;
-    pick.addEventListener("click", () => this.setPicking(!this.picking), { signal });
-    review.addEventListener(
-      "click",
-      () => {
-        const pin = this.selected ?? this.pins[0];
-        if (pin !== undefined) this.showComposer(pin);
-      },
-      { signal },
-    );
-    add.addEventListener(
-      "click",
-      () => {
-        this.setPicking(true);
-        pick.focus({ preventScroll: true });
-      },
-      { signal },
-    );
-    remove.addEventListener("click", () => this.removePin(), { signal });
-    close.addEventListener("click", () => this.closeAndFocusReview(), { signal });
-    dismiss.addEventListener(
-      "click",
-      () => {
-        toast.hidden = true;
-        pick.focus({ preventScroll: true });
-      },
-      { signal },
-    );
-    comment.addEventListener("input", () => this.refresh(), { signal });
-    composer.addEventListener(
-      "submit",
-      (event) => {
-        event.preventDefault();
-        this.submit();
-      },
-      { signal },
-    );
+  private handleScrimPointerDown(event: PointerEvent) {
+    if (!this.selectingArea || event.button !== 0 || location.pathname !== this.pagePath) return;
+    stopEvent(event);
+    this.controls.pickError.hidden = true;
+    this.dragPointerId = event.pointerId;
+    this.dragFromPicking = false;
+    this.dragStart = { x: event.clientX, y: event.clientY };
+    this.dragCurrent = this.dragStart;
+    if (Predicate.isFunction(this.controls.areaScrim.setPointerCapture)) {
+      this.controls.areaScrim.setPointerCapture(event.pointerId);
+    }
+    this.refresh();
+    this.requestLayout();
+  }
+
+  private handleScrimPointerMove(event: PointerEvent) {
+    if (!this.selectingArea || this.dragPointerId !== event.pointerId) return;
+    stopEvent(event);
+    this.dragCurrent = { x: event.clientX, y: event.clientY };
+    this.requestLayout();
+  }
+
+  private handleScrimPointerUp(event: PointerEvent) {
+    if (!this.selectingArea || this.dragPointerId !== event.pointerId) return;
+    stopEvent(event);
+    this.finishAreaDrag({ x: event.clientX, y: event.clientY }, true);
+  }
+
+  private handleScrimPointerCancel(event: PointerEvent) {
+    if (this.dragPointerId !== event.pointerId) return;
+    this.clearDrag();
+    this.refresh();
+    this.requestLayout();
+  }
+
+  private handlePagePointerDown(event: Event) {
+    if (
+      !this.picking ||
+      this.selectingArea ||
+      !(event instanceof PointerEvent) ||
+      event.button !== 0 ||
+      location.pathname !== this.pagePath
+    ) {
+      return;
+    }
+    if (pageTarget(event) === undefined) return;
+    this.dragPointerId = event.pointerId;
+    this.dragFromPicking = true;
+    this.dragStart = { x: event.clientX, y: event.clientY };
+    this.dragCurrent = undefined;
+  }
+
+  private handlePagePointerMove(event: Event) {
+    if (
+      !this.dragFromPicking ||
+      !(event instanceof PointerEvent) ||
+      this.dragPointerId !== event.pointerId ||
+      this.dragStart === undefined
+    ) {
+      return;
+    }
+    const dx = event.clientX - this.dragStart.x;
+    const dy = event.clientY - this.dragStart.y;
+    if (this.dragCurrent === undefined && Math.hypot(dx, dy) < PICK_DRAG_THRESHOLD) return;
+    stopEvent(event);
+    this.dragCurrent = { x: event.clientX, y: event.clientY };
+    this.requestLayout();
+  }
+
+  private handlePagePointerUp(event: Event) {
+    if (
+      !this.dragFromPicking ||
+      !(event instanceof PointerEvent) ||
+      this.dragPointerId !== event.pointerId
+    ) {
+      return;
+    }
+    const wasDragging = this.dragCurrent !== undefined;
+    if (!wasDragging) {
+      this.clearDrag();
+      return;
+    }
+    stopEvent(event);
+    this.suppressNextClick = true;
+    queueMicrotask(() => {
+      this.suppressNextClick = false;
+    });
+    this.finishAreaDrag({ x: event.clientX, y: event.clientY }, false);
   }
 
   private updateHovered(event: Event) {
-    if (this.picking) {
+    if (this.picking && this.dragCurrent === undefined) {
       this.hovered = pageTarget(event);
       this.requestLayout();
     }
@@ -537,10 +1031,13 @@ class FeedbackOverlay {
     const { composer } = this.controls;
     if (
       event.key === "Escape" &&
-      (this.picking || (composer.hidden === false && !this.submitting))
+      (this.picking ||
+        this.selectingArea ||
+        (composer.hidden === false && !this.submitting && !this.capturing))
     ) {
       stopEvent(event);
-      if (this.picking) this.stopPicking();
+      if (this.selectingArea) this.stopSelectingArea();
+      else if (this.picking) this.stopPicking();
       else this.closeAndFocusReview();
     } else if ((event.key === "Enter" || event.key === " ") && !event.repeat) {
       this.capture(event);
@@ -559,25 +1056,6 @@ class FeedbackOverlay {
     stopEvent(event);
     if (this.picking) this.stopPicking();
     else this.setPicking(true);
-  }
-
-  private listenToPage() {
-    const { signal } = this;
-    const hoverListener = (event: Event) => this.updateHovered(event);
-    const requestLayout = () => this.requestLayout();
-    globalThis.addEventListener("click", (event) => this.capture(event), { capture: true, signal });
-    globalThis.addEventListener("pointerover", hoverListener, { capture: true, signal });
-    globalThis.addEventListener("focusin", hoverListener, { capture: true, signal });
-    globalThis.addEventListener("pointerout", (event) => this.clearHoverOutsidePage(event), {
-      signal,
-    });
-    globalThis.addEventListener("keydown", (event) => this.handlePageKey(event), {
-      capture: true,
-      signal,
-    });
-    globalThis.addEventListener("keydown", (event) => this.handleShortcut(event), { signal });
-    globalThis.addEventListener("scroll", requestLayout, { capture: true, passive: true, signal });
-    globalThis.addEventListener("resize", requestLayout, { signal });
   }
 }
 

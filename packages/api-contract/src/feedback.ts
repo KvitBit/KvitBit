@@ -1,5 +1,6 @@
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -18,6 +19,9 @@ export const FEEDBACK_LIMITS = {
   url: 2_048,
   locale: 64,
   theme: 64,
+  screenshotMaxBytes: 2 * 1024 * 1024,
+  screenshotMaxBase64: Math.ceil((2 * 1024 * 1024) / 3) * 4,
+  screenshotMaxDimension: 4_096,
 } as const;
 
 const boundedString = (maxLength: number) => Schema.String.check(Schema.isMaxLength(maxLength));
@@ -26,6 +30,70 @@ const boundedNumber = (minimum: number, maximum: number) =>
 const extent = boundedNumber(0, 10_000_000);
 const coordinate = boundedNumber(-10_000_000, 10_000_000);
 const style = boundedString(FEEDBACK_LIMITS.style);
+const screenshotDimension = Schema.Int.check(
+  Schema.isBetween({ minimum: 1, maximum: FEEDBACK_LIMITS.screenshotMaxDimension }),
+);
+const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
+
+export const FeedbackScreenshotMimeType = Schema.Literals(["image/png", "image/webp"]);
+export type FeedbackScreenshotMimeType = typeof FeedbackScreenshotMimeType.Type;
+
+export const FeedbackScreenshot = Schema.Struct({
+  mimeType: FeedbackScreenshotMimeType,
+  dataBase64: Schema.String.check(
+    Schema.isMinLength(1),
+    Schema.isMaxLength(FEEDBACK_LIMITS.screenshotMaxBase64),
+    Schema.isPattern(BASE64_PATTERN),
+  ),
+  width: screenshotDimension,
+  height: screenshotDimension,
+  rect: Schema.Struct({ x: coordinate, y: coordinate, width: extent, height: extent }),
+});
+export type FeedbackScreenshot = typeof FeedbackScreenshot.Type;
+
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
+const RIFF_SIGNATURE = [0x52, 0x49, 0x46, 0x46] as const;
+const WEBP_SIGNATURE = [0x57, 0x45, 0x42, 0x50] as const;
+
+const matchesSignature = (bytes: Uint8Array, offset: number, expected: ReadonlyArray<number>) =>
+  bytes.byteLength >= offset + expected.length &&
+  Arr.every(expected, (byte, index) => bytes[offset + index] === byte);
+
+/** Decodes a feedback screenshot's base64 payload and verifies its byte limit and image magic bytes. */
+export const decodeFeedbackScreenshotBytes = (
+  screenshot: Pick<FeedbackScreenshot, "mimeType" | "dataBase64">,
+): Uint8Array | undefined => {
+  if (
+    screenshot.dataBase64.length === 0 ||
+    screenshot.dataBase64.length > FEEDBACK_LIMITS.screenshotMaxBase64 ||
+    screenshot.dataBase64.length % 4 !== 0 ||
+    !BASE64_PATTERN.test(screenshot.dataBase64)
+  ) {
+    return undefined;
+  }
+  const binary = Result.try(() => globalThis.atob(screenshot.dataBase64));
+  if (Result.isFailure(binary)) return undefined;
+  const decoded = binary.success;
+  if (decoded.length === 0 || decoded.length > FEEDBACK_LIMITS.screenshotMaxBytes) {
+    return undefined;
+  }
+  const bytes = new Uint8Array(decoded.length);
+  for (let index = 0; index < decoded.length; index++) {
+    bytes[index] = Str.charCodeAt(index)(decoded).pipe(Option.getOrElse(() => 0));
+  }
+  const validHeader =
+    screenshot.mimeType === "image/png"
+      ? matchesSignature(bytes, 0, PNG_SIGNATURE)
+      : matchesSignature(bytes, 0, RIFF_SIGNATURE) && matchesSignature(bytes, 8, WEBP_SIGNATURE);
+  return validHeader ? bytes : undefined;
+};
+
+const hasFeedbackTarget = Schema.makeFilter<{
+  readonly pins: ReadonlyArray<unknown>;
+  readonly screenshot?: FeedbackScreenshot | undefined;
+}>((submission) => submission.pins.length > 0 || submission.screenshot !== undefined, {
+  expected: "at least one pin or a screenshot",
+});
 
 export const FeedbackSubmission = Schema.Struct({
   comment: boundedString(FEEDBACK_LIMITS.comment).check(Schema.isPattern(/[^\s\p{C}]/u)),
@@ -47,7 +115,8 @@ export const FeedbackSubmission = Schema.Struct({
         fontWeight: style,
       }),
     }),
-  ).check(Schema.isMinLength(1), Schema.isMaxLength(FEEDBACK_LIMITS.pins)),
+  ).check(Schema.isMaxLength(FEEDBACK_LIMITS.pins)),
+  screenshot: Schema.optionalKey(FeedbackScreenshot),
   page: Schema.Struct({
     url: boundedString(FEEDBACK_LIMITS.url),
     locale: boundedString(FEEDBACK_LIMITS.locale),
@@ -61,7 +130,7 @@ export const FeedbackSubmission = Schema.Struct({
       timestamp: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 8_640_000_000_000_000 })),
     }),
   ).check(Schema.isMaxLength(FEEDBACK_LIMITS.diagnostics)),
-});
+}).pipe(Schema.check(hasFeedbackTarget));
 export type FeedbackSubmission = typeof FeedbackSubmission.Type;
 
 export const FeedbackIssue = Schema.Struct({

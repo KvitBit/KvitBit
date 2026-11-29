@@ -152,6 +152,7 @@ button:disabled {
 
 .primary,
 #pick[aria-pressed="true"],
+#area[aria-pressed="true"],
 .marker {
   background: var(--accent);
   color: var(--on-accent);
@@ -161,14 +162,48 @@ button:disabled {
 
 .primary:active:enabled,
 #pick[aria-pressed="true"]:active:enabled,
+#area[aria-pressed="true"]:active:enabled,
 .marker:active:enabled {
   background: var(--accent);
   opacity: 0.88;
 }
 
 #highlight,
+#area-scrim,
+#area-selection,
 .marker {
   position: fixed;
+}
+
+#area-scrim {
+  inset: 0;
+  pointer-events: auto;
+  cursor: crosshair;
+  touch-action: none;
+  background: rgb(0 0 0 / 22%);
+}
+
+#area-scrim[data-dragging="true"] {
+  background: transparent;
+}
+
+#area-selection {
+  pointer-events: none;
+  border: 2px solid var(--accent);
+  border-radius: 4px;
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 35%);
+}
+
+#area-selection span {
+  display: inline-block;
+  margin: 4px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font:
+    12px / 1.5 ui-monospace,
+    monospace;
 }
 
 #highlight {
@@ -239,6 +274,46 @@ button:disabled {
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
+}
+
+.screenshot {
+  display: grid;
+  gap: 6px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--ink) 4%, var(--surface));
+}
+
+.screenshot-image {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: 160px;
+  margin-inline: auto;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  object-fit: contain;
+}
+
+.screenshot-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.screenshot-meta {
+  font:
+    12px / 1.4 ui-monospace,
+    monospace;
+  opacity: 0.8;
+  margin-inline-end: auto;
+}
+
+.composer .screenshot-bar > button {
+  padding: 4px 8px;
+  min-block-size: 30px;
+  font-size: 12px;
 }
 
 .composer label {

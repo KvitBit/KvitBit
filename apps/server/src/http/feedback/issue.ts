@@ -1,5 +1,6 @@
 import {
   type FeedbackIssue,
+  type FeedbackScreenshot,
   type FeedbackSubmission,
   redactFeedbackApiKeys,
   redactFeedbackUrls,
@@ -12,9 +13,18 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { FeedbackConfig } from "./access";
+
+export interface FeedbackScreenshotUpload {
+  readonly mimeType: FeedbackScreenshot["mimeType"];
+  readonly bytes: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+  readonly rect: FeedbackScreenshot["rect"];
+}
 
 const plainText = (value: string) =>
   redactFeedbackApiKeys(
@@ -72,6 +82,12 @@ const renderPin = (pin: FeedbackSubmission["pins"][number], index: number, sensi
 const issueContent = (
   submission: FeedbackSubmission,
   page: { readonly url: string; readonly sensitive: boolean },
+  screenshot?: {
+    readonly url: string;
+    readonly width: number;
+    readonly height: number;
+    readonly rect: FeedbackScreenshot["rect"];
+  },
 ) => {
   const comment = plainText(submission.comment);
   const summary = Str.split(Str.trim(comment), "\n")[0];
@@ -101,14 +117,32 @@ const issueContent = (
     ({ kind, timestamp }) => `- ${kind} at ${DateTime.formatIso(DateTime.makeUnsafe(timestamp))}`,
   );
 
+  const screenshotSection =
+    screenshot === undefined
+      ? []
+      : [
+          "## Screenshot",
+          `![Selected area screenshot](${screenshot.url})`,
+          codeBlock(
+            Arr.join(
+              [
+                `Area: x=${screenshot.rect.x}, y=${screenshot.rect.y}, width=${screenshot.rect.width}, height=${screenshot.rect.height}`,
+                `Image: ${screenshot.width} × ${screenshot.height} px`,
+              ],
+              "\n",
+            ),
+          ),
+        ];
+
   const body = Arr.join(
     [
       "## Feedback",
       codeBlock(comment),
+      ...screenshotSection,
       "## Page",
       context,
       "## Pins",
-      ...pins,
+      ...(pins.length === 0 ? ["None."] : pins),
       "## Diagnostics",
       diagnostics.length === 0 ? "None recorded." : Arr.join(diagnostics, "\n"),
     ],
@@ -117,8 +151,86 @@ const issueContent = (
   return { title, body, labels: ["visual-feedback"] };
 };
 
-const GitHubIssueNumber = Schema.Struct({
-  number: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })),
+const PositiveInt = Schema.Int.check(
+  Schema.isBetween({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }),
+);
+const GitHubIssueNumber = Schema.Struct({ number: PositiveInt });
+const GitHubRepository = Schema.Struct({ id: PositiveInt });
+const GitHubAttachment = Schema.Struct({ url: Schema.String });
+const attachmentPath = /^\/user-attachments\/assets\/[a-zA-Z0-9_-]+$/;
+
+const validatedAttachmentUrl = (rawUrl: string): string | undefined => {
+  const parsed = Result.try(() => new URL(rawUrl));
+  if (Result.isFailure(parsed)) return undefined;
+  const url = parsed.success;
+  if (
+    url.origin !== "https://github.com" ||
+    url.username !== "" ||
+    url.password !== "" ||
+    url.search !== "" ||
+    url.hash !== "" ||
+    !attachmentPath.test(url.pathname)
+  ) {
+    return undefined;
+  }
+  return url.href;
+};
+
+const uploadFeedbackScreenshot = Effect.fnUntraced(function* (
+  client: HttpClient.HttpClient,
+  config: FeedbackConfig,
+  screenshot: FeedbackScreenshotUpload,
+) {
+  const scopedClient = HttpClient.withScope(client);
+  const token = Redacted.value(config.token);
+  const repoResponse = yield* scopedClient.execute(
+    HttpClientRequest.get(`https://api.github.com/repos/${config.repository}`).pipe(
+      HttpClientRequest.setHeaders({
+        accept: "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+      }),
+      HttpClientRequest.bearerToken(token),
+    ),
+  );
+  if (repoResponse.status !== 200) {
+    yield* Effect.logWarning("Feedback screenshot repository lookup failed", {
+      status: repoResponse.status,
+    });
+    return;
+  }
+  const rawRepo = yield* repoResponse.json;
+  const { id: repositoryId } = yield* Schema.decodeUnknownEffect(GitHubRepository)(rawRepo);
+
+  const extension = screenshot.mimeType === "image/webp" ? "webp" : "png";
+  const uploadUrl = new URL("https://uploads.github.com/user-attachments/assets");
+  uploadUrl.searchParams.set("name", `feedback-screenshot.${extension}`);
+  uploadUrl.searchParams.set("content_type", screenshot.mimeType);
+  uploadUrl.searchParams.set("repository_id", String(repositoryId));
+
+  const uploadResponse = yield* scopedClient.execute(
+    HttpClientRequest.post(uploadUrl.href).pipe(
+      HttpClientRequest.setHeaders({
+        accept: "application/vnd.github+json",
+        "x-github-api-version": "2022-11-28",
+      }),
+      HttpClientRequest.bearerToken(token),
+      HttpClientRequest.bodyUint8Array(screenshot.bytes, "application/octet-stream"),
+    ),
+  );
+  if (uploadResponse.status !== 200 && uploadResponse.status !== 201) {
+    yield* Effect.logWarning("Feedback screenshot upload failed", {
+      status: uploadResponse.status,
+    });
+    return;
+  }
+  const rawAttachment = yield* uploadResponse.json;
+  const { url } = yield* Schema.decodeUnknownEffect(GitHubAttachment)(rawAttachment);
+  const safeUrl = validatedAttachmentUrl(url);
+  if (safeUrl === undefined) {
+    yield* Effect.logWarning("Feedback screenshot upload returned an unexpected URL");
+    return;
+  }
+  return safeUrl;
 });
 
 export const createFeedbackIssue = Effect.fnUntraced(
@@ -127,8 +239,21 @@ export const createFeedbackIssue = Effect.fnUntraced(
     config: FeedbackConfig,
     submission: FeedbackSubmission,
     page: Parameters<typeof issueContent>[1],
+    screenshot?: FeedbackScreenshotUpload,
   ) {
-    const issue = issueContent(submission, page);
+    let uploadedScreenshot: Parameters<typeof issueContent>[2];
+    if (screenshot !== undefined) {
+      const screenshotUrl = yield* uploadFeedbackScreenshot(client, config, screenshot);
+      if (screenshotUrl === undefined) return;
+      uploadedScreenshot = {
+        url: screenshotUrl,
+        width: screenshot.width,
+        height: screenshot.height,
+        rect: screenshot.rect,
+      };
+    }
+
+    const issue = issueContent(submission, page, uploadedScreenshot);
     const response = yield* HttpClient.withScope(client).execute(
       HttpClientRequest.post(`https://api.github.com/repos/${config.repository}/issues`).pipe(
         HttpClientRequest.setHeaders({
@@ -150,6 +275,6 @@ export const createFeedbackIssue = Effect.fnUntraced(
   },
   Effect.scoped,
   Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
-  Effect.timeout("10 seconds"),
+  Effect.timeout("20 seconds"),
   Effect.orElseSucceed(() => undefined),
 );

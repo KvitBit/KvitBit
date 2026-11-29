@@ -64,7 +64,12 @@ type AnalyticsEvent =
       readonly report: ReportKind;
       readonly format: ExportFormat;
     }
-  | { readonly event: "feedback_submitted"; readonly userId: string; readonly hasPin: boolean };
+  | {
+      readonly event: "feedback_submitted";
+      readonly userId: string;
+      readonly hasPin: boolean;
+      readonly hasScreenshot: boolean;
+    };
 
 export class Analytics extends Context.Service<
   Analytics,
@@ -170,7 +175,14 @@ const toPostHogEvent = (input: AnalyticsEvent): EventMessage | undefined => {
           }
         : undefined;
     case "feedback_submitted":
-      return { event, distinctId, properties: { hasPin: input.hasPin === true } };
+      return {
+        event,
+        distinctId,
+        properties: {
+          hasPin: input.hasPin === true,
+          hasScreenshot: input.hasScreenshot === true,
+        },
+      };
   }
 };
 
