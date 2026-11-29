@@ -1,5 +1,5 @@
+// @effect-diagnostics missingPipeableSignature:off
 import { Command } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
 /**
  * Private shared schemas, decoders, formatting and Command helpers for src/page/documents/*.
  * Mirrors the concrete wire shapes produced by @kvitbit/core behind @kvitbit/domain placeholders.
@@ -384,20 +384,14 @@ export const formatAddress = (addr: AddressData): string =>
 
 // --- Status & kind badges ------------------------------------------------------------------------
 
-const kindBadgeImpl = <M,>(_h: Html.H<M>, locale: AppLocale, kind: DocumentKind): Markup<M> => {
+export const kindBadge = (locale: AppLocale, kind: DocumentKind): Markup => {
   const t = translator(locale);
   const label = textOf(t, I18n.enumText({ name: "documentKind", value: kind }));
   const tone: BadgeTone = kind === "proforma" ? "proforma" : "outline";
   return <Badge label={label} tone={tone} />;
 };
 
-export const kindBadge: {
-  <M>(locale: AppLocale, kind: DocumentKind): (h: Html.H<M>) => Markup<M>;
-  <M>(h: Html.H<M>, locale: AppLocale, kind: DocumentKind): Markup<M>;
-} = Fn.dual(3, kindBadgeImpl);
-
-const documentBadgesImpl = <M,>(
-  h: Html.H<M>,
+export const documentBadges = (
   locale: AppLocale,
   doc: {
     readonly status: DocumentStatus;
@@ -406,10 +400,10 @@ const documentBadgesImpl = <M,>(
     readonly locked: boolean;
     readonly kind: DocumentKind;
   },
-): ReadonlyArray<Markup<M>> => {
+): ReadonlyArray<Markup> => {
   const t = translator(locale);
   return [
-    documentStatusBadge(h, t, doc),
+    documentStatusBadge(t, doc),
     ...(doc.locked
       ? [
           <Badge
@@ -421,15 +415,14 @@ const documentBadgesImpl = <M,>(
   ];
 };
 
-const documentStatusBadge = <M,>(
-  h: Html.H<M>,
+const documentStatusBadge = (
   t: ReturnType<typeof translator>,
   doc: {
     readonly status: DocumentStatus;
     readonly settlement: DocumentSettlement;
     readonly overdue: boolean;
   },
-): Markup<M> => {
+): Markup => {
   if (doc.status === "draft") {
     return (
       <Badge label={textOf(t, I18n.enumText({ name: "badge", value: "draft" }))} tone="draft" />
@@ -445,14 +438,13 @@ const documentStatusBadge = <M,>(
       <Badge label={textOf(t, I18n.enumText({ name: "badge", value: "overdue" }))} tone="overdue" />
     );
   }
-  return documentSettlementBadge(h, t, doc.settlement);
+  return documentSettlementBadge(t, doc.settlement);
 };
 
-const documentSettlementBadge = <M,>(
-  _h: Html.H<M>,
+const documentSettlementBadge = (
   t: ReturnType<typeof translator>,
   settlement: DocumentSettlement,
-): Markup<M> => {
+): Markup => {
   switch (settlement) {
     case "paid":
     case "overpaid":
@@ -483,46 +475,13 @@ const documentSettlementBadge = <M,>(
   }
 };
 
-export const documentBadges: {
-  <M>(
-    locale: AppLocale,
-    doc: {
-      readonly status: DocumentStatus;
-      readonly settlement: DocumentSettlement;
-      readonly overdue: boolean;
-      readonly locked: boolean;
-      readonly kind: DocumentKind;
-    },
-  ): (h: Html.H<M>) => ReadonlyArray<Markup<M>>;
-  <M>(
-    h: Html.H<M>,
-    locale: AppLocale,
-    doc: {
-      readonly status: DocumentStatus;
-      readonly settlement: DocumentSettlement;
-      readonly overdue: boolean;
-      readonly locked: boolean;
-      readonly kind: DocumentKind;
-    },
-  ): ReadonlyArray<Markup<M>>;
-} = Fn.dual(3, documentBadgesImpl);
-
-const sourceBadgeImpl = <M,>(
-  _h: Html.H<M>,
-  locale: AppLocale,
-  source: ViewModels.SettingSource,
-): Markup<M> => {
+export const sourceBadge = (locale: AppLocale, source: ViewModels.SettingSource): Markup => {
   const t = translator(locale);
   const label = textOf(t, I18n.enumText({ name: "settingSource", value: source }));
   const tone: BadgeTone =
     source === "document" ? "proforma" : source === "contact" ? "paid" : "outline";
   return <Badge label={label} tone={tone} />;
 };
-
-export const sourceBadge: {
-  <M>(locale: AppLocale, source: ViewModels.SettingSource): (h: Html.H<M>) => Markup<M>;
-  <M>(h: Html.H<M>, locale: AppLocale, source: ViewModels.SettingSource): Markup<M>;
-} = Fn.dual(3, sourceBadgeImpl);
 
 // --- Commands for browser-only side effects & idempotent writes ----------------------------------
 
