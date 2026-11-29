@@ -753,6 +753,7 @@ const createBody = Effect.fn("createBody")(function* (
 const resolveWorkspaceRegistry = Effect.fnUntraced(function* (
   services: Pick<WorkspaceServices, "registry">,
   ico: string | undefined,
+  locale: Locale,
   idempotency: IdempotencyOptions<MemberCaller, NewWorkspaceFields>,
 ) {
   if (ico === undefined || ico === "") return { _tag: "Create", record: null } as const;
@@ -766,7 +767,7 @@ const resolveWorkspaceRegistry = Effect.fnUntraced(function* (
     if (probe._tag === "Success") return { _tag: "Replay", caller: probe.success } as const;
     if (probe.failure._tag !== "RegistryNeeded") return yield* probe.failure;
   }
-  const record = yield* services.registry.lookup(ico);
+  const record = yield* services.registry.lookup(ico, locale);
   return { _tag: "Create", record } as const;
 });
 
@@ -788,7 +789,8 @@ const create = Effect.fnUntraced(function* (
     payload: { schema: NewWorkspaceFields, value: fields },
     result: MemberCallerSchema,
   };
-  const resolved = yield* resolveWorkspaceRegistry(services, ico, idempotency);
+  const registryLocale = fields.defaults?.language ?? caller.locale;
+  const resolved = yield* resolveWorkspaceRegistry(services, ico, registryLocale, idempotency);
   const created =
     resolved._tag === "Replay"
       ? resolved.caller
@@ -982,7 +984,8 @@ const lookupCompany = Effect.fnUntraced(function* (
   // R1e: Account callers hold registry.lookup; Members need contact.read.
   yield* authorize(caller, caller._tag === "Member" ? "contact.read" : "registry.lookup");
   const trimmed = EffectString.trim(ico);
-  const result = yield* services.registry.lookup(trimmed);
+  const locale: Locale = caller._tag === "System" ? "cs" : caller.locale;
+  const result = yield* services.registry.lookup(trimmed, locale);
   if (result === null) return yield* NotFound.make({ entity: "Contact", id: trimmed });
   return result;
 });

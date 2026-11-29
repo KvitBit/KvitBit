@@ -69,4 +69,19 @@ describe("statutoryNotes", () => {
     ]);
     expect(notes({ issuerRegisterEntry: "  " })).toEqual([]);
   });
+
+  test("localizes the standard trade-register entry to the render language", () => {
+    expect(
+      notes({
+        issuerRegisterEntry: "Fyzická osoba zapsaná v živnostenském rejstříku.",
+        language: "en",
+      }),
+    ).toEqual(["register_entry: Natural person registered in the Trade Register."]);
+    expect(
+      notes({
+        issuerRegisterEntry: "Natural person registered in the Trade Register.",
+        language: "cs",
+      }),
+    ).toEqual(["register_entry: Fyzická osoba zapsaná v živnostenském rejstříku."]);
+  });
 });

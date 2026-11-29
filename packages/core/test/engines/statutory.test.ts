@@ -83,4 +83,21 @@ describe("StatutoryText.notes", () => {
       notes({ treatments: new Set(["standard", "reduced"]), issuerRegisterEntry: "  " }),
     ).toEqual([]);
   });
+
+  test("localizes the standard trade-register line to the document language", () => {
+    expect(
+      notes({
+        treatments: new Set(["standard"]),
+        issuerRegisterEntry: "Fyzická osoba zapsaná v živnostenském rejstříku.",
+        language: "en",
+      }),
+    ).toEqual([["commercial_register", "Natural person registered in the Trade Register."]]);
+    expect(
+      notes({
+        treatments: new Set(["standard"]),
+        issuerRegisterEntry: "Natural person registered in the Trade Register.",
+        language: "cs",
+      }),
+    ).toEqual([["commercial_register", "Fyzická osoba zapsaná v živnostenském rejstříku."]]);
+  });
 });

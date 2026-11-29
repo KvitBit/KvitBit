@@ -6,6 +6,7 @@
  */
 import type { Scope, ScopeArea } from "@kvitbit/api-contract";
 import type { PdfTemplate } from "@kvitbit/domain";
+import { localizeRegisterEntry } from "@kvitbit/domain/contract";
 import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
@@ -173,7 +174,7 @@ export const BrandingMiniPreview = (p: BrandingPreviewProps): Markup => {
   const company = Str.trim(p.companyName) || "Novák Design s.r.o.";
   const ico = Str.trim(p.ico) || "27082440";
   const dic = Str.trim(p.dic) || "CZ27082440";
-  const reg = Str.trim(p.registerEntry) || "C 123456, Městský soud v Praze";
+  const reg = localizeRegisterEntry(p.registerEntry, loc) ?? "C 123456, Městský soud v Praze";
   const isClassic = p.template === "classic";
 
   if (isClassic) return classicBrandingPreview(p, company, ico, dic, reg);

@@ -10,7 +10,11 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
-import { isValidIco, RegistryLookup } from "../../../src/modules/workspaces/registry";
+import {
+  isValidIco,
+  RegistryLookup,
+  TRADE_REGISTER_ENTRY,
+} from "../../../src/modules/workspaces/registry";
 import { FakeCompanyRegistry } from "../../../src/testing";
 
 const record: RegistryRecord = {
@@ -125,5 +129,67 @@ describe("RegistryLookup", () => {
     );
     expect(result.whileGated).toEqual(["27074358"]);
     expect(result.all).toEqual(["27074358", "25596641"]);
+  });
+
+  test("prefills localized trade-register text for unregistered sole traders without poisoning the cache", async () => {
+    const trader: RegistryRecord = {
+      name: "Jana Ukázková",
+      address: { street: "Masarykova 12", city: "Brno", postalCode: "60200", country: "CZ" },
+      dic: null,
+      legalForm: "101",
+      registerEntry: null,
+      tradeRegister: true,
+      terminatedOn: null,
+    };
+    const { tradeRegister: _, ...baseTrader } = trader;
+    const fallback101: RegistryRecord = {
+      ...baseTrader,
+      name: "Petr Živnostník",
+    };
+    const excluded101: RegistryRecord = {
+      ...trader,
+      name: "Karel Mimo RŽP",
+      tradeRegister: false,
+    };
+    const registeredTrader: RegistryRecord = {
+      ...trader,
+      name: "Eva Zapsaná",
+      registerEntry: "A 1234/MSPH",
+      tradeRegister: true,
+    };
+    const fixtures = {
+      "10079190": trader,
+      "25596641": fallback101,
+      "27082440": excluded101,
+      "45274649": registeredTrader,
+    };
+
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        const lookup = yield* RegistryLookup;
+        const fake = yield* FakeCompanyRegistry;
+        const cs = yield* lookup.lookup("10079190", "cs");
+        const en = yield* lookup.lookup("10079190", "en");
+        const fallback = yield* lookup.lookup("25596641", "en");
+        const excluded = yield* lookup.lookup("27082440", "cs");
+        const registered = yield* lookup.lookup("45274649", "en");
+        return { cs, en, fallback, excluded, registered, lookups: yield* Ref.get(fake.lookups) };
+      }).pipe(
+        Effect.provide(
+          Layer.merge(
+            RegistryLookup.layer.pipe(Layer.provideMerge(FakeCompanyRegistry.layer(fixtures))),
+            TestClock.layer(),
+          ),
+        ),
+      ),
+    );
+
+    expect(result.cs?.registerEntry).toBe(TRADE_REGISTER_ENTRY.cs);
+    expect(result.en?.registerEntry).toBe(TRADE_REGISTER_ENTRY.en);
+    // Same IČO looked up in cs then en hits the cache once.
+    expect(result.lookups).toEqual(["10079190", "25596641", "27082440", "45274649"]);
+    expect(result.fallback?.registerEntry).toBe(TRADE_REGISTER_ENTRY.en);
+    expect(result.excluded?.registerEntry).toBeNull();
+    expect(result.registered?.registerEntry).toBe("A 1234/MSPH");
   });
 });

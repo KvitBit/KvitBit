@@ -54,6 +54,7 @@ import {
   fixing,
   ITEM,
   invoiceInput,
+  issuer,
   scenario,
   seed,
   str,
@@ -366,6 +367,63 @@ describe("pdf", () => {
     expect(noteTexts(stored)).toContain("Nejedná se o daňový doklad.");
     expect(rendered?.options.language).toBe("en");
     expect(noteTexts(rendered?.view ?? stored)).toContain("This is not a tax document.");
+  });
+
+  test("the trade-register line follows each invoice's language and PDF language override", async () => {
+    const [csDoc, enDoc, pdfInEn] = ok(
+      await scenario(
+        Effect.gen(function* () {
+          const testCaller = yield* TestCaller;
+          const docs = yield* Documents;
+          const fixtures = yield* DocumentFixtures;
+          const baseIssuer = issuer(WS, "non_vat_payer");
+          yield* fixtures.putIssuer({
+            party: {
+              ...baseIssuer.party,
+              registerEntry: "Fyzická osoba zapsaná v živnostenském rejstříku.",
+            },
+            regime: baseIssuer.regime,
+            bankAccounts: baseIssuer.bankAccounts,
+            billing: baseIssuer.billing,
+            reminders: baseIssuer.reminders,
+            paymentRounding: baseIssuer.paymentRounding,
+            revision: baseIssuer.revision,
+          });
+          const cs = yield* docs.createDraft(
+            testCaller,
+            invoiceInput({
+              language: "cs",
+              lines: [{ description: "Služba", unitPrice: dec("1000"), vat: "outside_scope" }],
+            }),
+          );
+          const en = yield* docs.createDraft(
+            testCaller,
+            invoiceInput({
+              language: "en",
+              lines: [{ description: "Service", unitPrice: dec("1000"), vat: "outside_scope" }],
+            }),
+          );
+          yield* docs.pdf(testCaller, cs.id, { language: "en" });
+          const [render] = yield* Ref.get(fixtures.renders);
+          return [cs, en, render] as const;
+        }),
+        { regimeA: "non_vat_payer" },
+      ),
+    );
+    expect(concreteView(csDoc).issuer.registerEntry).toBe(
+      "Fyzická osoba zapsaná v živnostenském rejstříku.",
+    );
+    expect(noteTexts(csDoc)).toContain("Fyzická osoba zapsaná v živnostenském rejstříku.");
+    expect(concreteView(enDoc).issuer.registerEntry).toBe(
+      "Natural person registered in the Trade Register.",
+    );
+    expect(noteTexts(enDoc)).toContain("Natural person registered in the Trade Register.");
+    expect(concreteView(pdfInEn?.view ?? csDoc).issuer.registerEntry).toBe(
+      "Natural person registered in the Trade Register.",
+    );
+    expect(noteTexts(pdfInEn?.view ?? csDoc)).toContain(
+      "Natural person registered in the Trade Register.",
+    );
   });
 });
 

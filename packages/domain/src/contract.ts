@@ -15,6 +15,7 @@ export * from "./modules/payments";
 export * from "./modules/reports";
 export * from "./modules/workspaces";
 export * as MoneyMath from "./money";
+export * from "./registerEntry";
 export * from "./scope";
 export * from "./shared";
 export * from "./theme";

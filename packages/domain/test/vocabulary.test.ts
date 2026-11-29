@@ -10,6 +10,7 @@ import {
   DocumentKind,
   DocumentStatus,
   IsoDate,
+  localizeRegisterEntry,
   Money,
   PageRequest,
   ReminderPolicy,
@@ -20,6 +21,7 @@ import {
   ThemePreference,
   ThemePresetId,
   ThemeSource,
+  TRADE_REGISTER_ENTRY,
   WorkspaceId,
   WorkspaceSlug,
 } from "../src/index";
@@ -187,5 +189,22 @@ describe("Theme", () => {
     expect(accepts(ThemePreference, { ...base, style: "elegant" })).toBe(true);
     expect(accepts(ThemePreference, { ...base, style: "cozy" })).toBe(true);
     expect(accepts(ThemePreference, { ...base, style: "playful" })).toBe(false);
+  });
+});
+
+describe("localizeRegisterEntry", () => {
+  test("translates the standard trade-register line in both directions and preserves custom text", () => {
+    expect(localizeRegisterEntry(TRADE_REGISTER_ENTRY.cs, "en")).toBe(TRADE_REGISTER_ENTRY.en);
+    expect(localizeRegisterEntry("en")(TRADE_REGISTER_ENTRY.cs)).toBe(TRADE_REGISTER_ENTRY.en);
+    expect(localizeRegisterEntry(TRADE_REGISTER_ENTRY.en, "cs")).toBe(TRADE_REGISTER_ENTRY.cs);
+    expect(localizeRegisterEntry("  Fyzická osoba zapsaná v živnostenském rejstříku  ", "en")).toBe(
+      TRADE_REGISTER_ENTRY.en,
+    );
+    expect(localizeRegisterEntry("Natural person registered in the Trade Register", "cs")).toBe(
+      TRADE_REGISTER_ENTRY.cs,
+    );
+    expect(localizeRegisterEntry(" C 12345/MSPH ", "en")).toBe("C 12345/MSPH");
+    expect(localizeRegisterEntry("   ", "cs")).toBeNull();
+    expect(localizeRegisterEntry(null, "en")).toBeNull();
   });
 });
