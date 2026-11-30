@@ -71,7 +71,7 @@ import {
   apiCommand,
   ContactRecord,
   type ContactRoleLiteral,
-  CURRENCIES,
+  CURRENCY_SELECT_OPTIONS,
   canWrite,
   dateText,
   decimalToString,
@@ -1519,8 +1519,11 @@ const viewContactEditBilling = (
         value={ed.currencyOverride}
         options={[
           { value: "", label: tr.t("contacts.override.workspaceDefault") },
-          ...Arr.map(CURRENCIES, (c) => ({ value: c, label: c })),
+          ...CURRENCY_SELECT_OPTIONS,
         ]}
+        searchable={true}
+        searchPlaceholder={tr.t("common.action.search")}
+        emptyText={tr.t("common.state.noMatches")}
         onChange={(value) => send(Message.ChangedEditorField({ field: "currencyOverride", value }))}
       />
       {ed.currencyOverride !== "" ? (

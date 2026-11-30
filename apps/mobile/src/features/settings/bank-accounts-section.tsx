@@ -16,6 +16,7 @@ import {
   Banner,
   Button,
   Card,
+  CurrencySelect,
   EmptyState,
   RemoteView,
   Section,
@@ -36,8 +37,6 @@ import {
   noFormError,
 } from "./settings-feedback";
 import { type BankAccountData, parseBankAccountView } from "./workspace-data";
-
-const COMMON_CURRENCIES = ["CZK", "EUR", "USD", "GBP"] as const;
 
 interface BankAccountDraft {
   readonly id?: BankAccountId;
@@ -497,14 +496,9 @@ function BankAccountForm({
           error={fieldErrorText(errorState, ["bic"], i18n)}
           onChangeText={(bic) => setDraft({ ...draft, bic })}
         />
-        <SegmentedChoice<string>
+        <CurrencySelect
           label={t("common.field.currency")}
-          value={
-            Arr.some(COMMON_CURRENCIES, (currency) => currency === draft.currency)
-              ? draft.currency
-              : null
-          }
-          choices={Arr.map(COMMON_CURRENCIES, (c) => ({ value: c, label: c }))}
+          value={draft.currency}
           onChange={(currency) => setDraft({ ...draft, currency })}
         />
         <SwitchRow
