@@ -56,7 +56,7 @@ concurrency:
 jobs:
   deploy:
     name: Deploy (prod)
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 45
     permissions:
       contents: read
@@ -232,9 +232,11 @@ jobs:
         if: env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
         run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
 
-      - name: Set up Docker Buildx
+      - name: Set up Blacksmith Docker Builder
         if: env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
-        uses: docker/setup-buildx-action@v3
+        uses: useblacksmith/setup-docker-builder@v2
+        with:
+          cache-key: Dockerfile
 
       - name: Build and push Kvitbit OCI image
         id: image
@@ -248,11 +250,10 @@ jobs:
 
           docker buildx build \
             --file Dockerfile \
-            --cache-from type=gha \
-            --cache-to type=gha,mode=max \
             --load \
             --tag "${IMAGE_REPO}:${IMAGE_TAG}" \
             .
+          docker buildx prune --keep-storage=10GB --force || true
 
           if [ "$DRY_RUN" = "true" ]; then
             DIGEST="sha256:$(printf '%s' "${GITHUB_SHA}" | sha256sum | awk '{print $1}')"

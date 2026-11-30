@@ -14,7 +14,8 @@
     "test:infra": "bun test test/bootstrap-stage.test.ts test/monitoring-provider.test.ts test/turbo-cache.test.ts",
     "plan": "bunx alchemy plan",
     "deploy": "bunx alchemy deploy",
-    "destroy": "bunx alchemy destroy"
+    "destroy": "bunx alchemy destroy",
+    "coverage": "bun ../../scripts/coverage.ts --workspace infra/alchemy"
   },
   "dependencies": {
     "@alchemy.run/gcp": "2.0.0-beta.87",

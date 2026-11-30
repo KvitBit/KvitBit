@@ -10,7 +10,8 @@
     "lint": "biome check --error-on-warnings .",
     "typecheck": "effect-tsgo tsc -p tsconfig.json",
     "test": "bun test --pass-with-no-tests",
-    "test:suite": ":"
+    "test:suite": ":",
+    "coverage": "bun ../../scripts/coverage.ts --workspace packages/brand"
   },
   "dependencies": {
     "effect": "4.1.4"
