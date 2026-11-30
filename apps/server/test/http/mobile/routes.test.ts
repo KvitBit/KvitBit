@@ -13,6 +13,7 @@ import * as PlatformError from "effect/PlatformError";
 import * as Predicate from "effect/Predicate";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import {
   assetKey,
@@ -655,6 +656,39 @@ describe("android releases routes", () => {
 
       const missing = await handler(new Request(`${ORIGIN}/api/mobile/releases/9.9.9/apk`));
       expect(missing.status).toBe(404);
+    } finally {
+      await dispose();
+    }
+  });
+
+  test("omits content-length on large APK and update asset streams for chunked Cloud Run streaming", async () => {
+    const apkBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04]);
+    const assetHash = sha256Hex(apkBytes);
+    const largeSize = 111_143_434;
+    const largeStorageLayer = Layer.succeed(MobileStorage, {
+      list: () => Effect.succeed([]),
+      getText: () => Effect.fail(MobileStorageUnavailable.make({ cause: "unused" })),
+      getStream: () =>
+        Effect.succeed({
+          stream: Stream.succeed(apkBytes),
+          size: largeSize,
+          contentType: "application/octet-stream",
+        }),
+    });
+
+    const { handler, dispose } = makeWebHandler({ storageLayer: largeStorageLayer });
+    try {
+      const apkRes = await handler(new Request(`${ORIGIN}/api/mobile/releases/0.1.0/apk`));
+      expect(apkRes.status).toBe(200);
+      expect(apkRes.headers.get("content-length")).toBeNull();
+      expect(new Uint8Array(await apkRes.arrayBuffer())).toEqual(apkBytes);
+
+      const assetRes = await handler(
+        new Request(`${ORIGIN}/api/mobile/updates/assets/${assetHash}`),
+      );
+      expect(assetRes.status).toBe(200);
+      expect(assetRes.headers.get("content-length")).toBeNull();
+      expect(new Uint8Array(await assetRes.arrayBuffer())).toEqual(apkBytes);
     } finally {
       await dispose();
     }
