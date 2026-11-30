@@ -105,6 +105,17 @@ describe("security notices", () => {
     expect(sent).toEqual([{ event: "passkey_added", user: USER }]);
   });
 
+  test("passkey registration with createSession still sends passkey_added", async () => {
+    const { sent, config } = harness();
+    await runAfterHook(config, "/passkey/verify-registration", {
+      id: "pk",
+      userId: USER.id,
+      session: { token: "t" },
+      user: USER_JSON,
+    });
+    expect(sent).toEqual([{ event: "passkey_added", user: USER }]);
+  });
+
   test("a failed endpoint or unknown passkey owner sends nothing", async () => {
     const { sent, config } = harness();
     await runAfterHook(config, "/change-password", { code: "INVALID_PASSWORD" });

@@ -931,8 +931,8 @@ const SECURITY_COPY: Readonly<
     heading: ["Účet byl smazán", "Account deleted"],
     body: ["Účet ", "The account "],
     advice: [
-      " byl smazán i se všemi přihlašovacími údaji. Pokud jste to nebyli vy, kontaktujte nás odpovědí na tento e-mail.",
-      " and its sign-in credentials were deleted. If this wasn't you, contact us by replying to this email.",
+      " byl smazán i se všemi přihlašovacími údaji. Pokud jste to nebyli vy, ihned kontaktujte podporu Kvitbitu.",
+      " and its sign-in credentials were deleted. If this wasn't you, contact Kvitbit support immediately.",
     ],
   },
 };
@@ -944,11 +944,18 @@ const e09 = (t: E09SecurityNotice, locale: Locale): EmailContent => {
     locale,
     brand: kvitbitBrand,
     subject: pick(copy.subject),
-    preheader: by(
-      locale,
-      "Pokud jste to nebyli vy, zabezpečte účet.",
-      "If this wasn't you, secure your account.",
-    ),
+    preheader:
+      t.variant === "account_deleted"
+        ? by(
+            locale,
+            "Pokud jste to nebyli vy, kontaktujte podporu.",
+            "If this wasn't you, contact support.",
+          )
+        : by(
+            locale,
+            "Pokud jste to nebyli vy, zabezpečte účet.",
+            "If this wasn't you, secure your account.",
+          ),
     blocks: [
       { _tag: "Pill", tone: "warn", text: by(locale, "Bezpečnostní upozornění", "Security alert") },
       h(pick(copy.heading)),

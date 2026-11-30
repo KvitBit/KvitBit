@@ -541,7 +541,7 @@ const ChangedPassword = Schema.Struct({
 });
 const RegisteredPasskey = Schema.Struct({ userId: Schema.String });
 const decodeReturned = Schema.decodeUnknownOption(
-  Schema.Union([ChangedPassword, RegisteredPasskey]),
+  Schema.Union([RegisteredPasskey, ChangedPassword]),
 );
 type FindUser = (id: string) => Promise<SecurityNotice["user"] | null>;
 
@@ -551,10 +551,12 @@ const securityNoticeOf = Effect.fn("securityNoticeOf")(function* (
   findUser: FindUser,
 ) {
   let notice: SecurityNotice | undefined;
-  if ("user" in returned) {
-    if (path === "/change-password") notice = { event: "password_changed", user: returned.user };
+  // Branch on the path: `createSession` makes the passkey response carry a `user` too.
+  if (path === "/change-password") {
+    if ("user" in returned) notice = { event: "password_changed", user: returned.user };
     return notice;
   }
+  if (!("userId" in returned)) return notice;
   const owner = yield* Effect.tryPromise({
     try: () => findUser(returned.userId),
     catch: (cause) => ({ cause }),
