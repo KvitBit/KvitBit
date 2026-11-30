@@ -76,7 +76,7 @@ const sanitizeHeaderLineValue = (value: string): string =>
  * bytes. Unsigned top-level Content-Type, Content-Disposition, or Content-Transfer-Encoding
  * headers are ignored in favor of safe defaults (`text/plain; charset="utf-8"`, inline, identity).
  */
-const renderVerifiedAlertBodyText = (verified: DkimVerified): string => {
+export const renderVerifiedAlertBodyText = (verified: DkimVerified): string => {
   const headers: Array<string> = [
     `Content-Type: ${
       verified.signedContentType !== undefined && verified.signedContentType !== ""
