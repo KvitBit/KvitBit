@@ -1,0 +1,301 @@
+import { describe, expect, test } from "bun:test";
+import { Documents, Expenses } from "@kvitbit/domain/contract";
+import * as EffectArray from "effect/Array";
+import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+import { fixing, onboard, registry } from "../../../core/test/e2e/documents-fixtures";
+import { account, asCaller, runCore } from "../../../core/test/helpers";
+import {
+  executeImportBundle,
+  IMPORT_PROVIDERS,
+  inspectImportFiles,
+  previewImportBundle,
+} from "../../src/importers";
+
+const ok = <A, E>(exit: Exit.Exit<A, E>): A => {
+  if (Exit.isFailure(exit)) {
+    throw new Error(`Expected import to succeed:\n${Cause.pretty(exit.cause)}`);
+  }
+  return exit.value;
+};
+
+const FAKTUROID_SUBJECTS_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<subjects>
+  <subject>
+    <id>101</id>
+    <type>customer</type>
+    <name>Odběratel Fakturoid s.r.o.</name>
+    <street>Vodičkova 12</street>
+    <city>Praha</city>
+    <zip>11000</zip>
+    <country>CZ</country>
+    <registration_no>25596641</registration_no>
+    <vat_no>CZ25596641</vat_no>
+    <email>fakturace@odberatel.cz</email>
+    <currency>CZK</currency>
+    <language>cz</language>
+    <due>14</due>
+  </subject>
+  <subject>
+    <id>202</id>
+    <type>supplier</type>
+    <name>Cloud Hosting a.s.</name>
+    <registration_no>27074358</registration_no>
+    <vat_no>CZ27074358</vat_no>
+    <country>CZ</country>
+    <email>billing@cloudhosting.cz</email>
+  </subject>
+</subjects>`;
+
+const FAKTUROID_INVOICES_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<invoices>
+  <invoice>
+    <id>1001</id>
+    <document_type>invoice</document_type>
+    <number>2025-0042</number>
+    <status>paid</status>
+    <subject_id>101</subject_id>
+    <issued_on>2025-05-10</issued_on>
+    <taxable_fulfillment_due>2025-05-10</taxable_fulfillment_due>
+    <due_on>2025-05-24</due_on>
+    <currency>CZK</currency>
+    <language>cz</language>
+    <vat_price_mode>without_vat</vat_price_mode>
+    <payment_method>bank</payment_method>
+    <variable_symbol>20250042</variable_symbol>
+    <lines>
+      <line>
+        <name>Vývoj software</name>
+        <quantity>10</quantity>
+        <unit_name>hod</unit_name>
+        <unit_price>1500</unit_price>
+        <vat_rate>21</vat_rate>
+      </line>
+    </lines>
+    <payments>
+      <payment>
+        <id>5001</id>
+        <paid_on>2025-05-15</paid_on>
+        <amount>18150</amount>
+        <currency>CZK</currency>
+      </payment>
+    </payments>
+  </invoice>
+  <invoice>
+    <id>1003</id>
+    <document_type>correction</document_type>
+    <number>2025-0043</number>
+    <subject_id>101</subject_id>
+    <issued_on>2025-05-20</issued_on>
+    <due_on>2025-06-03</due_on>
+    <currency>CZK</currency>
+    <total>-1210</total>
+  </invoice>
+</invoices>`;
+
+const FAKTUROID_EXPENSES_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<expenses>
+  <expense>
+    <id>3001</id>
+    <original_number>FV-2025-998</original_number>
+    <subject_id>202</subject_id>
+    <issued_on>2025-05-05</issued_on>
+    <taxable_fulfillment_due>2025-05-05</taxable_fulfillment_due>
+    <due_on>2025-05-19</due_on>
+    <currency>CZK</currency>
+    <total>2420</total>
+    <lines>
+      <line>
+        <name>Managed Postgres</name>
+        <unit_price>2000</unit_price>
+        <vat_rate>21</vat_rate>
+        <total_price_without_vat>2000</total_price_without_vat>
+        <total_vat>420</total_vat>
+      </line>
+    </lines>
+    <payments>
+      <payment>
+        <id>6001</id>
+        <paid_on>2025-05-08</paid_on>
+        <amount>2420</amount>
+      </payment>
+    </payments>
+  </expense>
+</expenses>`;
+
+const POHODA_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<dat:dataPack xmlns:dat="http://www.stormware.cz/schema/version_2/data.xsd" xmlns:inv="http://www.stormware.cz/schema/version_2/invoice.xsd" xmlns:typ="http://www.stormware.cz/schema/version_2/type.xsd">
+  <dat:dataPackItem id="1">
+    <inv:invoice version="2.0">
+      <inv:invoiceHeader>
+        <inv:invoiceType>issuedInvoice</inv:invoiceType>
+        <inv:number><typ:numberRequested>2025-1001</typ:numberRequested></inv:number>
+        <inv:symVar>20251001</inv:symVar>
+        <inv:date>2025-06-01</inv:date>
+        <inv:dateTax>2025-06-01</inv:dateTax>
+        <inv:dateDue>2025-06-15</inv:dateDue>
+        <inv:partnerIdentity>
+          <typ:address>
+            <typ:company>Pohoda Klient s.r.o.</typ:company>
+            <typ:city>Brno</typ:city>
+            <typ:street>Česká 5</typ:street>
+            <typ:zip>60200</typ:zip>
+            <typ:ico>25596641</typ:ico>
+            <typ:dic>CZ25596641</typ:dic>
+          </typ:address>
+        </inv:partnerIdentity>
+      </inv:invoiceHeader>
+      <inv:invoiceDetail>
+        <inv:invoiceItem>
+          <inv:text>Konzultace</inv:text>
+          <inv:quantity>2</inv:quantity>
+          <inv:unit>hod</inv:unit>
+          <inv:rateVAT>high</inv:rateVAT>
+          <inv:homeCurrency><typ:unitPrice>2000</typ:unitPrice></inv:homeCurrency>
+        </inv:invoiceItem>
+      </inv:invoiceDetail>
+    </inv:invoice>
+  </dat:dataPackItem>
+</dat:dataPack>`;
+
+const ISDOC_XML = `<?xml version="1.0" encoding="UTF-8"?>
+<Invoice xmlns="http://isdoc.cz/namespace/2013" version="6.0.2">
+  <DocumentType>1</DocumentType>
+  <ID>ISDOC-2025-01</ID>
+  <UUID>11111111-2222-3333-4444-555555555555</UUID>
+  <IssueDate>2025-07-01</IssueDate>
+  <TaxPointDate>2025-07-01</TaxPointDate>
+  <LocalCurrencyCode>CZK</LocalCurrencyCode>
+  <AccountingCustomerParty>
+    <Party>
+      <PartyIdentification><ID>25596641</ID></PartyIdentification>
+      <PartyName><Name>ISDOC Buyer a.s.</Name></PartyName>
+      <PostalAddress>
+        <StreetName>Nádražní 10</StreetName>
+        <CityName>Ostrava</CityName>
+        <PostalZone>70200</PostalZone>
+        <Country><IdentificationCode>CZ</IdentificationCode></Country>
+      </PostalAddress>
+      <PartyTaxScheme><CompanyID>CZ25596641</CompanyID></PartyTaxScheme>
+    </Party>
+  </AccountingCustomerParty>
+  <InvoiceLines>
+    <InvoiceLine>
+      <InvoicedQuantity>1</InvoicedQuantity>
+      <UnitPrice>5000</UnitPrice>
+      <ClassifiedTaxCategory><Percent>21</Percent></ClassifiedTaxCategory>
+      <Item><Description>Audit</Description></Item>
+    </InvoiceLine>
+  </InvoiceLines>
+  <PaymentMeans><Payment><Details><PaymentDueDate>2025-07-15</PaymentDueDate><VariableSymbol>202501</VariableSymbol></Details></Payment></PaymentMeans>
+</Invoice>`;
+
+describe("export-only provider importers", () => {
+  test("catalog lists all 6 Czech providers plus other", () => {
+    expect(EffectArray.map(IMPORT_PROVIDERS, (p) => p.id)).toEqual([
+      "fakturoid",
+      "idoklad",
+      "vyfakturuj",
+      "mpohoda",
+      "superfaktura",
+      "fakturaonline",
+      "other",
+    ]);
+  });
+
+  test("detects lossy Fakturoid Invoices CSV and emits warning dialog payload", () => {
+    const csv = "Číslo;Odběratel;Splatnost;Celkem\n2025-001;Acme;2025-05-24;12100";
+    const inspected = inspectImportFiles({
+      provider: "fakturoid",
+      files: [{ name: "fakturoid-faktury-2025.csv", content: csv }],
+    });
+    expect(inspected.detectedFiles[0]?.lossy).toBe(true);
+    expect(inspected.lossyWarnings.length).toBe(1);
+    expect(inspected.lossyWarnings[0]?.missing.length).toBeGreaterThan(0);
+  });
+
+  test("parses Pohoda XML, ISDOC XML, CSV Contacts, and vCard (.vcf)", () => {
+    const inspected = inspectImportFiles({
+      provider: "other",
+      files: [
+        { name: "pohoda.xml", content: POHODA_XML },
+        { name: "inv.isdoc", content: ISDOC_XML },
+        { name: "contacts.csv", content: "name;ico;email\nNovák s.r.o.;12345678;info@novak.cz" },
+        {
+          name: "addressbook.vcf",
+          content:
+            "BEGIN:VCARD\nFN:Jan Svoboda\nORG:Svoboda Studio\nEMAIL:jan@svoboda.cz\nEND:VCARD",
+        },
+      ],
+    });
+
+    expect(EffectArray.map(inspected.bundle.documents, (d) => d.number)).toEqual([
+      "2025-1001",
+      "ISDOC-2025-01",
+    ]);
+    expect(inspected.bundle.contacts.length).toBe(4);
+    expect(EffectArray.map(inspected.detectedFiles, (f) => f.format)).toEqual([
+      "pohoda_xml",
+      "isdoc_xml",
+      "contacts_csv",
+      "vcard",
+    ]);
+  });
+
+  test("previews and idempotently executes a Fakturoid XML bundle against @kvitbit/core", async () => {
+    const inspected = inspectImportFiles({
+      provider: "fakturoid",
+      files: [
+        { name: "kontakty.xml", content: FAKTUROID_SUBJECTS_XML },
+        { name: "faktury.xml", content: FAKTUROID_INVOICES_XML },
+        { name: "naklady.xml", content: FAKTUROID_EXPENSES_XML },
+      ],
+    });
+
+    const outcome = ok(
+      await runCore(
+        account(),
+        Effect.gen(function* () {
+          const { owner } = yield* onboard(account(), "vat_payer");
+          return yield* asCaller(
+            owner,
+            Effect.gen(function* () {
+              const preview = yield* previewImportBundle({
+                caller: owner,
+                bundle: inspected.bundle,
+              });
+              const first = yield* executeImportBundle({
+                caller: owner,
+                bundle: inspected.bundle,
+              });
+              const second = yield* executeImportBundle({
+                caller: owner,
+                bundle: inspected.bundle,
+              });
+              const docs = yield* Effect.flatMap(Documents, (d) => d.list(owner, {}));
+              const exps = yield* Effect.flatMap(Expenses, (e) => e.list(owner, {}));
+              return { preview, first, second, docs, exps };
+            }),
+          );
+        }),
+        { registry, fixings: [fixing({ date: "2025-05-10", eur: "25.10" })] },
+      ),
+    );
+
+    expect(outcome.preview.contactsTotal).toBe(2);
+    expect(outcome.preview.contactsMatchedByIco).toBe(1);
+    expect(outcome.preview.invoicesCount).toBe(1);
+    expect(outcome.preview.expensesCount).toBe(1);
+    expect(
+      EffectArray.some(outcome.preview.warnings, (w) => w.code === "document.unsupported_type"),
+    ).toBe(true);
+
+    expect(outcome.first.documentsImported).toBe(1);
+    expect(outcome.first.paymentsImported).toBe(2);
+    expect(outcome.first.expensesImported).toBe(1);
+    expect(outcome.docs.items.length).toBe(1);
+    expect(outcome.exps.items.length).toBe(1);
+    expect(outcome.second.documentsImported).toBe(1);
+  });
+});
