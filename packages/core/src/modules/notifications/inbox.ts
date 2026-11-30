@@ -8,7 +8,7 @@ import {
   Invalid,
   NotFound,
   NotificationChannel,
-  type NotificationId,
+  NotificationId,
   type Unavailable,
   type UserId,
   type WorkspaceId,
@@ -20,6 +20,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { orUnavailable } from "../../shared/errors";
 import { CoreStore, type StoreUnavailable } from "../../store/CoreStore";
@@ -105,7 +106,13 @@ const decodeCursor = (cursor: string | null) => {
   if (cursor === null) return Effect.succeed(null);
   const parts = Str.split(cursor, "~");
   const [createdAt, id] = parts;
-  return parts.length === 2 && createdAt !== undefined && id !== undefined && id !== ""
+  // Both parts reach SQL casts (timestamptz, uuid); reject them here so bad input is 422.
+  const valid =
+    parts.length === 2 &&
+    createdAt !== undefined &&
+    Option.isSome(DateTime.make(createdAt)) &&
+    Schema.is(NotificationId)(id);
+  return valid && createdAt !== undefined && id !== undefined
     ? Effect.succeed<readonly [string, string]>([createdAt, id])
     : Effect.fail(malformed(["cursor"]));
 };

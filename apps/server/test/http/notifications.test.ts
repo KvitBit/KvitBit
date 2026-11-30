@@ -90,6 +90,9 @@ describe("notifications group", () => {
 
   test("malformed cursor is 422", async () => {
     expect((await get("/notifications?cursor=nope")).status).toBe(422);
+    for (const cursor of [`x~${id(1)}`, "2026-11-20T10:00:00.000Z~y"]) {
+      expect((await get(`/notifications?cursor=${encodeURIComponent(cursor)}`)).status).toBe(422);
+    }
   });
 
   test("unread count honours If-None-Match and changes after markRead", async () => {
