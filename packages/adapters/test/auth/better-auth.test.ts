@@ -140,6 +140,10 @@ const config = (): AuthConfig => ({
     sent.push({ kind: "change", to: user.email, url });
     return Promise.resolve();
   },
+  sendSecurityNotice: ({ event, user }) => {
+    sent.push({ kind: event, to: user.email, url: "" });
+    return Promise.resolve();
+  },
   beforeDeleteUser: () => Promise.resolve(),
   oauthLoginPage: "/sign-in",
   oauthConsentPage: "/oauth/consent",
@@ -313,6 +317,40 @@ describe("bot-protected endpoints", () => {
       { "x-altcha": await proof("sign_in") },
     );
     expect(other.status).toBe(401);
+  });
+});
+
+describe("security notices", () => {
+  test("a committed password change sends password_changed; a refused one does not", async () => {
+    const email = "pw-change@example.com";
+    const password = "correct horse battery staple";
+    expect((await signUp(email, await proof())).status).toBe(200);
+    await pg.query("update auth.user set email_verified = true where email = $1", [email]);
+    const signIn = await post(
+      "/sign-in/email",
+      { email, password },
+      { "x-altcha": await proof("sign_in") },
+    );
+    expect(signIn.status).toBe(200);
+    const cookie = Arr.join(
+      Arr.map(signIn.headers.getSetCookie(), (c) => Str.split(";")(c)[0]),
+      "; ",
+    );
+    const notices = () => Arr.filter(sent, (m) => m.kind === "password_changed" && m.to === email);
+    const wrong = await post(
+      "/change-password",
+      { currentPassword: "not my password", newPassword: "another long passphrase" },
+      { cookie },
+    );
+    expect(wrong.status).toBe(400);
+    expect(notices()).toHaveLength(0);
+    const changed = await post(
+      "/change-password",
+      { currentPassword: password, newPassword: "another long passphrase" },
+      { cookie },
+    );
+    expect(changed.status).toBe(200);
+    expect(notices()).toHaveLength(1);
   });
 });
 

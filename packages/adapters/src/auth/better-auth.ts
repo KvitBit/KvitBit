@@ -113,6 +113,15 @@ interface LinkData {
 /** A before hook in Better Auth's native plugin form: dispatch keeps its return value. */
 export type BeforeHook = NonNullable<NonNullable<BetterAuthPlugin["hooks"]>["before"]>[number];
 
+type AfterHook = NonNullable<NonNullable<BetterAuthPlugin["hooks"]>["after"]>[number];
+
+/** Account changes that always send a security email (ADR-0009). */
+export type SecurityEvent = "password_changed" | "passkey_added" | "account_deleted";
+export interface SecurityNotice {
+  readonly event: SecurityEvent;
+  readonly user: { readonly id: string; readonly email: string };
+}
+
 export interface AuthConfig {
   /** Public origin Better Auth runs under, e.g. `https://kvitbit.example`. */
   readonly baseURL: string;
@@ -139,6 +148,11 @@ export interface AuthConfig {
    * Workspace. Runs before Better Auth deletes anything.
    */
   readonly beforeDeleteUser: (user: User, request?: Request) => Promise<void>;
+  /**
+   * Sent after a committed password change or reset, passkey registration or account deletion.
+   * Failures are logged and never fail the auth response.
+   */
+  readonly sendSecurityNotice: (notice: SecurityNotice, request?: Request) => Promise<void>;
   /** OAuth sign-in and consent pages of the web app (flow 10.8). */
   readonly oauthLoginPage: string;
   readonly oauthConsentPage: string;
@@ -506,6 +520,74 @@ export const guardClientMetadataFetch = (
   return (input, init) => runAuthPromise(fetchMetadata(input, init));
 };
 
+// The auth change already committed, so a failed notice is logged and never fails the response.
+const logNoticeFailure = (event: SecurityEvent | undefined) => (cause: unknown) =>
+  Effect.logError("auth security notice failed", { event, cause });
+
+const notifySecurity = (
+  config: AuthConfig,
+  notice: SecurityNotice,
+  request?: Request,
+): Promise<void> =>
+  runAuthPromise(
+    Effect.tryPromise({
+      try: () => config.sendSecurityNotice(notice, request),
+      catch: (cause) => ({ cause }),
+    }).pipe(Effect.catch(({ cause }) => logNoticeFailure(notice.event)(cause))),
+  );
+
+const ChangedPassword = Schema.Struct({
+  user: Schema.Struct({ id: Schema.String, email: Schema.String }),
+});
+const RegisteredPasskey = Schema.Struct({ userId: Schema.String });
+const decodeReturned = Schema.decodeUnknownOption(
+  Schema.Union([RegisteredPasskey, ChangedPassword]),
+);
+type FindUser = (id: string) => Promise<SecurityNotice["user"] | null>;
+
+const securityNoticeOf = Effect.fn("securityNoticeOf")(function* (
+  path: string,
+  returned: typeof ChangedPassword.Type | typeof RegisteredPasskey.Type,
+  findUser: FindUser,
+) {
+  let notice: SecurityNotice | undefined;
+  // Branch on the path: `createSession` makes the passkey response carry a `user` too.
+  if (path === "/change-password") {
+    if ("user" in returned) notice = { event: "password_changed", user: returned.user };
+    return notice;
+  }
+  if (!("userId" in returned)) return notice;
+  const owner = yield* Effect.tryPromise({
+    try: () => findUser(returned.userId),
+    catch: (cause) => ({ cause }),
+  });
+  if (owner !== null) notice = { event: "passkey_added", user: owner };
+  return notice;
+});
+
+/** Security emails for a successful `/change-password` or `/passkey/verify-registration`. */
+export const securityNoticeHook = (config: AuthConfig): AfterHook => ({
+  matcher: (ctx) => ctx.path === "/change-password" || ctx.path === "/passkey/verify-registration",
+  handler: createAuthMiddleware((ctx) =>
+    runAuthPromise(
+      Option.match(decodeReturned(ctx.context.returned), {
+        onNone: () => Effect.succeed<SecurityNotice | undefined>(undefined),
+        onSome: (returned) =>
+          securityNoticeOf(ctx.path, returned, (id) =>
+            ctx.context.internalAdapter.findUserById(id),
+          ),
+      }).pipe(
+        Effect.flatMap((notice) =>
+          notice === undefined
+            ? Effect.void
+            : Effect.promise(() => notifySecurity(config, notice, ctx.request)),
+        ),
+        Effect.catch(({ cause }) => logNoticeFailure(undefined)(cause)),
+      ),
+    ),
+  ),
+});
+
 /** The Better Auth options `makeAuth` passes; exported for inspection in tests. */
 export const authOptions = (config: AuthConfig) => {
   const baseOrigin = new URL(config.baseURL).origin;
@@ -525,7 +607,7 @@ export const authOptions = (config: AuthConfig) => {
   } satisfies BetterAuthPlugin;
   const extraHooks = {
     id: "kvitbit-edge-hooks",
-    hooks: { before: [...(config.beforeHooks ?? [])] },
+    hooks: { before: [...(config.beforeHooks ?? [])], after: [securityNoticeHook(config)] },
   } satisfies BetterAuthPlugin;
   return {
     appName: "Kvitbit",
@@ -544,6 +626,8 @@ export const authOptions = (config: AuthConfig) => {
       // No session until the address is verified (rule A7).
       requireEmailVerification: true,
       sendResetPassword: (data, request) => config.sendResetPassword(data, request),
+      onPasswordReset: (data, request) =>
+        notifySecurity(config, { event: "password_changed", user: data.user }, request),
     },
     emailVerification: {
       sendOnSignUp: true,
@@ -558,6 +642,8 @@ export const authOptions = (config: AuthConfig) => {
       deleteUser: {
         enabled: true,
         beforeDelete: (deleted, request) => config.beforeDeleteUser(deleted, request),
+        afterDelete: (deleted, request) =>
+          notifySecurity(config, { event: "account_deleted", user: deleted }, request),
       },
     },
     // Section 2.5: 20 per minute per IP on the bot-protected endpoints (the per-email limit is

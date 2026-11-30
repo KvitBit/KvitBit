@@ -1,6 +1,6 @@
 /**
  * Live Better Auth service (`AuthServerLive`), wrapping `@kvitbit/adapters/auth` `makeAuth`
- * with transactional email rendering (E01-E03, E07), ALTCHA bot protection, per-email rate
+ * with transactional email rendering (E01-E03, E07, E09), ALTCHA bot protection, per-email rate
  * limiting, invitation signup, and the Workspace-ownership account deletion guard.
  */
 
@@ -39,9 +39,10 @@ type AuthEffectRunner = Effect.Success<typeof makeAuthEffectRunner>;
 
 const makeAuthEmailCallbacks = (
   emailSender: EmailSender["Service"],
-  rpID: string,
+  appOrigin: string,
   runAuthEffect: AuthEffectRunner,
 ) => {
+  const rpID = new URL(appOrigin).hostname;
   const sendTemplate = Effect.fn("sendAuthTemplate")(function* (
     to: string,
     template: EmailTemplate,
@@ -117,9 +118,27 @@ const makeAuthEmailCallbacks = (
           request,
         ),
       ),
+    // Mandatory security emails (ADR-0009); the adapter logs and swallows a failed send.
+    sendSecurityNotice: ({ event, user }, request) =>
+      runAuthEffect(
+        sendTemplate(
+          user.email,
+          {
+            id: "E09",
+            variant: event,
+            email: user.email,
+            url: event === "account_deleted" ? undefined : `${appOrigin}/account/security`,
+          },
+          request,
+        ),
+      ),
   } satisfies Pick<
     AuthConfig,
-    "sendVerificationEmail" | "sendResetPassword" | "sendMagicLink" | "sendChangeEmailConfirmation"
+    | "sendVerificationEmail"
+    | "sendResetPassword"
+    | "sendMagicLink"
+    | "sendChangeEmailConfirmation"
+    | "sendSecurityNotice"
   >;
 };
 
@@ -209,7 +228,7 @@ export const makeAuthServerLayer = (overrides: AuthServerOverrides = {}) =>
         ...(overrides.beforeHooks === undefined
           ? undefined
           : { beforeHooks: overrides.beforeHooks }),
-        ...makeAuthEmailCallbacks(emailSender, rpID, runAuthEffect),
+        ...makeAuthEmailCallbacks(emailSender, config.appOrigin, runAuthEffect),
         beforeDeleteUser: (deleted, request) =>
           runAuthEffect(checkAccountDeletion(deleted, request)),
       };

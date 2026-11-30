@@ -153,6 +153,18 @@ export interface E08NeedsAttention {
   readonly url: string;
 }
 
+/**
+ * E09 Security notice after an account change (ADR-0009): mandatory, sent to `auth.user.email`
+ * whatever the user's preferences.
+ */
+export interface E09SecurityNotice {
+  readonly id: "E09";
+  readonly variant: "password_changed" | "passkey_added" | "account_deleted";
+  readonly email: string;
+  /** Account security settings; absent once the account is deleted. */
+  readonly url?: string | undefined;
+}
+
 export type EmailTemplate =
   | E01Verify
   | E01AlreadyRegistered
@@ -163,7 +175,8 @@ export type EmailTemplate =
   | E06OverdueReminder
   | E07ConfirmNew
   | E07NoticeOld
-  | E08NeedsAttention;
+  | E08NeedsAttention
+  | E09SecurityNotice;
 
 export type EmailTemplateId = EmailTemplate["id"];
 
@@ -884,6 +897,77 @@ const e08 = (t: E08NeedsAttention, locale: Locale): EmailContent => {
   };
 };
 
+const SECURITY_COPY: Readonly<
+  Record<
+    E09SecurityNotice["variant"],
+    {
+      readonly subject: readonly [string, string];
+      readonly heading: readonly [string, string];
+      readonly body: readonly [string, string];
+      readonly advice: readonly [string, string];
+    }
+  >
+> = {
+  password_changed: {
+    subject: ["Heslo k účtu Kvitbit bylo změněno", "Your Kvitbit password was changed"],
+    heading: ["Heslo bylo změněno", "Password changed"],
+    body: ["Heslo k účtu ", "The password for "],
+    advice: [
+      " bylo právě změněno. Pokud jste to nebyli vy, ihned si heslo obnovte a odhlaste ostatní zařízení.",
+      " was just changed. If this wasn't you, reset your password and sign out other devices immediately.",
+    ],
+  },
+  passkey_added: {
+    subject: ["K účtu Kvitbit byl přidán passkey", "A passkey was added to your Kvitbit account"],
+    heading: ["Přidán nový passkey", "New passkey added"],
+    body: ["K účtu ", "A new passkey was added to "],
+    advice: [
+      " byl právě přidán nový passkey. Pokud jste to nebyli vy, passkey odeberte a změňte si heslo.",
+      ". If this wasn't you, remove the passkey and change your password.",
+    ],
+  },
+  account_deleted: {
+    subject: ["Účet Kvitbit byl smazán", "Your Kvitbit account was deleted"],
+    heading: ["Účet byl smazán", "Account deleted"],
+    body: ["Účet ", "The account "],
+    advice: [
+      " byl smazán i se všemi přihlašovacími údaji. Pokud jste to nebyli vy, ihned kontaktujte podporu Kvitbitu.",
+      " and its sign-in credentials were deleted. If this wasn't you, contact Kvitbit support immediately.",
+    ],
+  },
+};
+
+const e09 = (t: E09SecurityNotice, locale: Locale): EmailContent => {
+  const copy = SECURITY_COPY[t.variant];
+  const pick = (pair: readonly [string, string]) => by(locale, pair[0], pair[1]);
+  return {
+    locale,
+    brand: kvitbitBrand,
+    subject: pick(copy.subject),
+    preheader:
+      t.variant === "account_deleted"
+        ? by(
+            locale,
+            "Pokud jste to nebyli vy, kontaktujte podporu.",
+            "If this wasn't you, contact support.",
+          )
+        : by(
+            locale,
+            "Pokud jste to nebyli vy, zabezpečte účet.",
+            "If this wasn't you, secure your account.",
+          ),
+    blocks: [
+      { _tag: "Pill", tone: "warn", text: by(locale, "Bezpečnostní upozornění", "Security alert") },
+      h(pick(copy.heading)),
+      p(pick(copy.body), mono(t.email), pick(copy.advice)),
+      ...(t.url === undefined
+        ? []
+        : [button(by(locale, "Zkontrolovat zabezpečení účtu", "Review account security"), t.url)]),
+    ],
+    footer: [sentBy(locale), by(locale, "Zabezpečení účtu", "Account security")],
+  };
+};
+
 export const emailContent =
   (locale: Locale) =>
   (template: EmailTemplate): EmailContent => {
@@ -904,5 +988,7 @@ export const emailContent =
         return e07(template, locale);
       case "E08":
         return e08(template, locale);
+      case "E09":
+        return e09(template, locale);
     }
   };

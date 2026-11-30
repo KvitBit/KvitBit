@@ -115,6 +115,23 @@ const fixtures = {
     reason: "Kontakt nemá e-mail pro automatické odeslání.",
     url: "https://kvitbit.app/w/ak/schedules/1",
   },
+  "E09 password_changed": {
+    id: "E09",
+    variant: "password_changed",
+    email: "filip@atelierkalny.cz",
+    url: "https://kvitbit.app/account/security",
+  },
+  "E09 passkey_added": {
+    id: "E09",
+    variant: "passkey_added",
+    email: "filip@atelierkalny.cz",
+    url: "https://kvitbit.app/account/security",
+  },
+  "E09 account_deleted": {
+    id: "E09",
+    variant: "account_deleted",
+    email: "filip@atelierkalny.cz",
+  },
 } satisfies Record<string, EmailTemplate>;
 
 /** Per fixture and locale: subject, then fragments the text part must contain. */
@@ -241,6 +258,33 @@ const expected = {
       ["[Needs attention]", nb("for 1_Nov_2026"), "Reason:"],
     ],
   },
+  "E09 password_changed": {
+    cs: [
+      "Heslo k účtu Kvitbit bylo změněno",
+      ["[Bezpečnostní upozornění]", "Heslo k účtu filip@atelierkalny.cz bylo právě změněno."],
+    ],
+    en: [
+      "Your Kvitbit password was changed",
+      ["The password for filip@atelierkalny.cz was just changed.", "Review account security:"],
+    ],
+  },
+  "E09 passkey_added": {
+    cs: [
+      "K účtu Kvitbit byl přidán passkey",
+      ["K účtu filip@atelierkalny.cz byl právě přidán nový passkey.", "Zkontrolovat zabezpečení"],
+    ],
+    en: [
+      "A passkey was added to your Kvitbit account",
+      ["A new passkey was added to filip@atelierkalny.cz.", "remove the passkey"],
+    ],
+  },
+  "E09 account_deleted": {
+    cs: ["Účet Kvitbit byl smazán", ["Účet filip@atelierkalny.cz byl smazán"]],
+    en: [
+      "Your Kvitbit account was deleted",
+      ["The account filip@atelierkalny.cz and its sign-in credentials were deleted."],
+    ],
+  },
 } satisfies Record<keyof typeof fixtures, Record<Locale, readonly [string, ReadonlyArray<string>]>>;
 
 const LEFTOVERS = ["{{", "undefined", "null", "NaN", "[object Object]"];
@@ -321,6 +365,13 @@ describe("renderEmail: every template in cs and en", () => {
     expect(html).not.toContain("url(x)");
     expect(html).toContain('bgcolor="#111111"');
   });
+});
+
+test("E09 account_deleted has no account link", () => {
+  for (const locale of ["cs", "en"] as const) {
+    const out = renderEmail(fixtures["E09 account_deleted"], locale);
+    expect(out.html).not.toContain("https://kvitbit.app");
+  }
 });
 
 describe("HTML escaping of injected values", () => {
