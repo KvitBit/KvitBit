@@ -1477,7 +1477,7 @@
         },
         {
           "path": "infra/alchemy/src/bootstrap.ts",
-          "sha256": "0dccb91176ddbedb5104559e403ff65beab8c2dd489da00a754cc35665a7b2f0"
+          "sha256": "b043c69dbbd21a8611ddef78d41185955053f1c289a395e7ecaae222e46cfdf1"
         },
         {
           "path": "infra/alchemy/alchemy.run.ts",
