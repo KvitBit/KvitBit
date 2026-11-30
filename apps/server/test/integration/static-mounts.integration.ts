@@ -1,14 +1,17 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
+import * as BunPath from "@effect/platform-bun/BunPath";
 import * as Config from "effect/Config";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { loadSsrRenderer } from "../../src/http/site/ssr";
 
 const root = new URL("../../../../", import.meta.url);
 const fingerprint = `${Str.repeat(31)("AB:")}AB`;
@@ -162,17 +165,44 @@ const bundleByteLength = async (html: string, script: RegExp) => {
   return (await bundle.arrayBuffer()).byteLength;
 };
 
-test("serves the built web shell, installable manifest, and hashed JavaScript", async () => {
+test("serves the built web shell with SSR markup, links the /app/ PWA manifest, and hashed JavaScript", async () => {
   const html = await (await get("/", "text/html", "no-cache")).text();
-  expect(html).toContain('href="/manifest.webmanifest"');
+  expect(html).toContain('href="/app/manifest.webmanifest"');
+  expect(html).toContain('class="kb-root"');
+  expect(html).toContain('id="kb-state"');
   expect(await bundleByteLength(html, webBundleScript)).toBeGreaterThan(0);
-  const manifest = await get("/manifest.webmanifest", "application/manifest+json", "no-cache");
-  expect(await manifest.json()).toMatchObject({
-    id: "/",
-    start_url: "/",
-    scope: "/",
-    display: "standalone",
-  });
+
+  const signInHtml = await (await get("/sign-in", "text/html", "no-cache")).text();
+  expect(signInHtml).toContain('class="kb-root"');
+  expect(signInHtml).toContain('id="kb-state"');
+});
+
+test("loads and renders the compiled SSR bundle from an isolated directory without node_modules", async () => {
+  const ssrSource = fileURLToPath(new URL("apps/web/dist-ssr", root));
+  const rendered = await Effect.runPromise(
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectory({ prefix: "kvitbit-ssr-isolated-" });
+      try {
+        yield* fs.copy(ssrSource, path.join(dir, "web-ssr"));
+        const renderer = yield* loadSsrRenderer(fs, path, path.join(dir, "web"));
+        if (Option.isNone(renderer)) return undefined;
+        return yield* renderer.value({
+          path: "/",
+          today: "2026-11-29",
+          acceptLanguage: "en",
+          session: { _tag: "Anonymous" },
+        });
+      } finally {
+        yield* fs.remove(dir, { recursive: true, force: true });
+      }
+    }).pipe(Effect.provide([BunFileSystem.layer, BunPath.layer])),
+  );
+  expect(rendered).toBeDefined();
+  expect(rendered?.locale).toBe("en");
+  expect(rendered?.html).toContain('class="kb-root"');
+  expect(rendered?.html).toContain('data-slot="landing-hero"');
 });
 
 test("redirects /app into the /app/ PWA scope", async () => {

@@ -4,6 +4,7 @@ import {
   LOADER_GRID_WIDTH,
   LOADER_UNIT_CYCLE_MS,
   LOADER_VIEW_BOX,
+  type LoaderFrame,
   type LoaderUnitFrame,
   loaderMasters,
   type MarkMaster,
@@ -12,11 +13,126 @@ import {
 } from "@kvitbit/brand";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
-import { useEffect, useId, useRef, useState } from "react";
-import { AccessibilityInfo, Animated, Easing, View } from "react-native";
+import { type RefObject, useEffect, useId, useRef, useState } from "react";
+import { AccessibilityInfo, Animated, Easing, Platform, View } from "react-native";
 import Svg, { Defs, G, LinearGradient, Mask, Path, Rect, Stop } from "react-native-svg";
 import { forkMobileEffect, fromMobilePromise } from "../runtime/request-intent";
 import { useAppTheme } from "../theme/theme-context";
+
+type TranslationTransform = [{ translateX: number }, { translateY: number }];
+
+type SvgTransformNode = G<Record<never, never>> | Rect | Path;
+
+interface UnitNodeRefs {
+  ride: SvgTransformNode | null;
+  half1: SvgTransformNode | null;
+  half2: SvgTransformNode | null;
+}
+
+interface LoaderNodeRefs {
+  divot0: SvgTransformNode | null;
+  divot1: SvgTransformNode | null;
+  notch0: SvgTransformNode | null;
+  notch1: SvgTransformNode | null;
+  chevronMask: SvgTransformNode | null;
+  stemRecoil: SvgTransformNode | null;
+  chevron: SvgTransformNode | null;
+  readonly units: readonly [UnitNodeRefs, UnitNodeRefs, UnitNodeRefs];
+}
+
+export interface MarkLoaderProps {
+  /** Rendered height in dp; width scales proportionally to the 348×256 viewBox. Defaults to 36. */
+  readonly height?: number | undefined;
+  /** Override the optical master (defaults to the active theme surface scheme). */
+  readonly master?: MarkMaster | undefined;
+  readonly label?: string | undefined;
+}
+
+/** Animated N2 Push-Fuse 2:1 brand loader using both optical masters and monochrome brand ink. */
+export function MarkLoader(props: MarkLoaderProps) {
+  const { effective } = useAppTheme();
+  const master: MarkMaster = props.master ?? effective.scheme;
+  const fill = master === "dark" ? brandColors.inkOnDark : brandColors.inkOnLight;
+  const height = props.height ?? 36;
+  const width = Math.round((height * LOADER_GRID_WIDTH) / LOADER_GRID_HEIGHT);
+  const reduced = useReducedMotion();
+  const pulseOpacity = usePulseOpacity(reduced);
+  const nodesRef = useRef<LoaderNodeRefs>(createLoaderRefs());
+  useLoaderFrames(!reduced, master, nodesRef);
+  const idBase = Str.replaceAll(":", "")(useId());
+
+  if (reduced) {
+    return (
+      <Animated.View
+        accessibilityRole="progressbar"
+        accessibilityLabel={props.label}
+        style={{ opacity: pulseOpacity }}
+      >
+        <StaticCanonicalMark master={master} fill={fill} width={width} height={height} />
+      </Animated.View>
+    );
+  }
+
+  return (
+    <View accessibilityRole="progressbar" accessibilityLabel={props.label}>
+      <AnimatedPushFuseMark
+        master={master}
+        fill={fill}
+        width={width}
+        height={height}
+        idBase={idBase}
+        nodes={nodesRef.current}
+      />
+    </View>
+  );
+}
+
+const translate = (x: number, y = 0): TranslationTransform => [
+  { translateX: x },
+  { translateY: y },
+];
+
+const createUnitRefs = (): UnitNodeRefs => ({ ride: null, half1: null, half2: null });
+
+const createLoaderRefs = (): LoaderNodeRefs => ({
+  divot0: null,
+  divot1: null,
+  notch0: null,
+  notch1: null,
+  chevronMask: null,
+  stemRecoil: null,
+  chevron: null,
+  units: [createUnitRefs(), createUnitRefs(), createUnitRefs()],
+});
+
+const setNodeTranslation = (node: SvgTransformNode | null, x: number, y = 0): void => {
+  if (node === null || !(node.setNativeProps instanceof globalThis.Function)) return;
+  if (Platform.OS === "web") {
+    // react-native-svg's WebShape.setNativeProps expects props wrapped in `style`, omitted from native d.ts.
+    Reflect.apply(node.setNativeProps, node, [{ style: { transform: translate(x, y) } }]);
+    return;
+  }
+  node.setNativeProps({ matrix: [1, 0, 0, 1, x, y] });
+};
+
+const applyUnitFrame = (nodes: UnitNodeRefs, unit: LoaderUnitFrame): void => {
+  setNodeTranslation(nodes.ride, unit.rideX);
+  setNodeTranslation(nodes.half1, unit.half1X);
+  setNodeTranslation(nodes.half2, unit.half2X);
+};
+
+const applyLoaderFrame = (nodes: LoaderNodeRefs, frame: LoaderFrame): void => {
+  setNodeTranslation(nodes.divot0, frame.divots[0].x, frame.divots[0].y);
+  setNodeTranslation(nodes.divot1, frame.divots[1].x, frame.divots[1].y);
+  setNodeTranslation(nodes.notch0, frame.notches[0].x, frame.notches[0].y);
+  setNodeTranslation(nodes.notch1, frame.notches[1].x, frame.notches[1].y);
+  setNodeTranslation(nodes.chevronMask, frame.chevronX);
+  setNodeTranslation(nodes.stemRecoil, frame.stemRecoilX);
+  setNodeTranslation(nodes.chevron, frame.chevronX);
+  applyUnitFrame(nodes.units[0], frame.units[0]);
+  applyUnitFrame(nodes.units[1], frame.units[1]);
+  applyUnitFrame(nodes.units[2], frame.units[2]);
+};
 
 const useReducedMotion = (): boolean => {
   const [reduced, setReduced] = useState(false);
@@ -71,14 +187,22 @@ const usePulseOpacity = (active: boolean): Animated.Value => {
   return opacity;
 };
 
-const useAnimationClock = (active: boolean): number => {
+/** Drives SVG node transforms directly via `setNativeProps` without React per-frame re-renders. */
+const useLoaderFrames = (
+  active: boolean,
+  master: MarkMaster,
+  nodesRef: RefObject<LoaderNodeRefs>,
+): void => {
   const progress = useRef(new Animated.Value(0)).current;
-  const [elapsedMs, setElapsedMs] = useState(0);
   useEffect(() => {
     if (!active) return;
     progress.setValue(0);
+    applyLoaderFrame(nodesRef.current, sampleLoaderFrame({ master, elapsedMs: 0 }));
     const id = progress.addListener(({ value }) => {
-      setElapsedMs(value * LOADER_UNIT_CYCLE_MS);
+      applyLoaderFrame(
+        nodesRef.current,
+        sampleLoaderFrame({ master, elapsedMs: value * LOADER_UNIT_CYCLE_MS }),
+      );
     });
     const loop = Animated.loop(
       Animated.timing(progress, {
@@ -93,17 +217,8 @@ const useAnimationClock = (active: boolean): number => {
       loop.stop();
       progress.removeListener(id);
     };
-  }, [active, progress]);
-  return elapsedMs;
+  }, [active, master, nodesRef, progress]);
 };
-
-export interface MarkLoaderProps {
-  /** Rendered height in dp; width scales proportionally to the 348×256 viewBox. Defaults to 36. */
-  readonly height?: number | undefined;
-  /** Override the optical master (defaults to the active theme surface scheme). */
-  readonly master?: MarkMaster | undefined;
-  readonly label?: string | undefined;
-}
 
 const StaticCanonicalMark = (props: {
   readonly master: MarkMaster;
@@ -123,137 +238,168 @@ const StaticCanonicalMark = (props: {
   );
 };
 
-const CubeUnit = (props: { readonly unit: LoaderUnitFrame; readonly bitX: number }) => (
-  <G translateX={props.unit.rideX}>
-    <Rect x={props.bitX + 21} y={106} width={23} height={44} translateX={props.unit.half1X} />
-    <Rect x={props.bitX} y={106} width={23} height={44} translateX={props.unit.half2X} />
+const CubeUnit = (props: {
+  readonly unit: LoaderUnitFrame;
+  readonly bitX: number;
+  readonly nodes: UnitNodeRefs;
+}) => (
+  <G<Record<never, never>>
+    ref={(node) => {
+      props.nodes.ride = node;
+    }}
+    transform={translate(props.unit.rideX)}
+  >
+    <Rect
+      ref={(node) => {
+        props.nodes.half1 = node;
+      }}
+      x={props.bitX + 21}
+      y={106}
+      width={23}
+      height={44}
+      transform={translate(props.unit.half1X)}
+    />
+    <Rect
+      ref={(node) => {
+        props.nodes.half2 = node;
+      }}
+      x={props.bitX}
+      y={106}
+      width={23}
+      height={44}
+      transform={translate(props.unit.half2X)}
+    />
   </G>
 );
 
-/** Animated N2 Push-Fuse 2:1 brand loader using both optical masters and monochrome brand ink. */
-export function MarkLoader(props: MarkLoaderProps) {
-  const { effective } = useAppTheme();
-  const master: MarkMaster = props.master ?? effective.scheme;
-  const fill = master === "dark" ? brandColors.inkOnDark : brandColors.inkOnLight;
-  const height = props.height ?? 36;
-  const width = Math.round((height * LOADER_GRID_WIDTH) / LOADER_GRID_HEIGHT);
-  const reduced = useReducedMotion();
-  const pulseOpacity = usePulseOpacity(reduced);
-  const elapsedMs = useAnimationClock(!reduced);
-  const idBase = Str.replaceAll(":", "")(useId());
-
-  if (reduced) {
-    return (
-      <Animated.View
-        accessibilityRole="progressbar"
-        accessibilityLabel={props.label}
-        style={{ opacity: pulseOpacity }}
-      >
-        <StaticCanonicalMark master={master} fill={fill} width={width} height={height} />
-      </Animated.View>
-    );
-  }
-
-  const m = loaderMasters[master];
-  const frame = sampleLoaderFrame({ master, elapsedMs });
+const AnimatedPushFuseMark = (props: {
+  readonly master: MarkMaster;
+  readonly fill: string;
+  readonly width: number;
+  readonly height: number;
+  readonly idBase: string;
+  readonly nodes: LoaderNodeRefs;
+}) => {
+  const m = loaderMasters[props.master];
+  const initialFrame = sampleLoaderFrame({ master: props.master, elapsedMs: 0 });
   const divotX = m.stemRight - 7;
-  const fadeId = `kv-fade-${idBase}`;
-  const stemMaskId = `kv-stem-${idBase}`;
-  const rightMaskId = `kv-right-${idBase}`;
+  const fadeId = `kv-fade-${props.idBase}`;
+  const stemMaskId = `kv-stem-${props.idBase}`;
+  const rightMaskId = `kv-right-${props.idBase}`;
 
   return (
-    <View accessibilityRole="progressbar" accessibilityLabel={props.label}>
-      <Svg viewBox={LOADER_VIEW_BOX} width={width} height={height}>
-        <Defs>
-          <LinearGradient id={fadeId} x1="0%" y1="0%" x2="100%" y2="0%">
-            <Stop offset="0%" stopColor="white" stopOpacity={1} />
-            <Stop offset="65%" stopColor="white" stopOpacity={1} />
-            <Stop offset="86%" stopColor="white" stopOpacity={0} />
-            <Stop offset="100%" stopColor="white" stopOpacity={0} />
-          </LinearGradient>
-          <Mask
-            id={stemMaskId}
-            maskUnits="userSpaceOnUse"
-            x={0}
+    <Svg viewBox={LOADER_VIEW_BOX} width={props.width} height={props.height}>
+      <Defs>
+        <LinearGradient id={fadeId} x1="0%" y1="0%" x2="100%" y2="0%">
+          <Stop offset="0%" stopColor="white" stopOpacity={1} />
+          <Stop offset="65%" stopColor="white" stopOpacity={1} />
+          <Stop offset="86%" stopColor="white" stopOpacity={0} />
+          <Stop offset="100%" stopColor="white" stopOpacity={0} />
+        </LinearGradient>
+        <Mask
+          id={stemMaskId}
+          maskUnits="userSpaceOnUse"
+          x={0}
+          y={0}
+          width={LOADER_GRID_WIDTH}
+          height={LOADER_GRID_HEIGHT}
+        >
+          <Rect x={0} y={0} width={LOADER_GRID_WIDTH} height={LOADER_GRID_HEIGHT} fill="white" />
+          <Rect
+            ref={(node) => {
+              props.nodes.divot0 = node;
+            }}
+            x={divotX}
+            y={92}
+            width={28}
+            height={44}
+            fill="black"
+            transform={translate(initialFrame.divots[0].x, initialFrame.divots[0].y)}
+          />
+          <Rect
+            ref={(node) => {
+              props.nodes.divot1 = node;
+            }}
+            x={divotX}
+            y={92}
+            width={28}
+            height={44}
+            fill="black"
+            transform={translate(initialFrame.divots[1].x, initialFrame.divots[1].y)}
+          />
+          <Rect
+            ref={(node) => {
+              props.nodes.notch0 = node;
+            }}
+            x={m.notchX}
+            y={92}
+            width={42}
+            height={44}
+            fill="black"
+            transform={translate(initialFrame.notches[0].x, initialFrame.notches[0].y)}
+          />
+          <Rect
+            ref={(node) => {
+              props.nodes.notch1 = node;
+            }}
+            x={m.notchX}
+            y={92}
+            width={42}
+            height={44}
+            fill="black"
+            transform={translate(initialFrame.notches[1].x, initialFrame.notches[1].y)}
+          />
+        </Mask>
+        <Mask
+          id={rightMaskId}
+          maskUnits="userSpaceOnUse"
+          x={0}
+          y={0}
+          width={LOADER_GRID_WIDTH}
+          height={LOADER_GRID_HEIGHT}
+        >
+          <Rect
+            x={128}
             y={0}
-            width={LOADER_GRID_WIDTH}
+            width={LOADER_GRID_WIDTH - 128}
             height={LOADER_GRID_HEIGHT}
-          >
-            <Rect x={0} y={0} width={LOADER_GRID_WIDTH} height={LOADER_GRID_HEIGHT} fill="white" />
-            <Rect
-              x={divotX}
-              y={92}
-              width={28}
-              height={44}
-              fill="black"
-              translateX={frame.divots[0].x}
-              translateY={frame.divots[0].y}
-            />
-            <Rect
-              x={divotX}
-              y={92}
-              width={28}
-              height={44}
-              fill="black"
-              translateX={frame.divots[1].x}
-              translateY={frame.divots[1].y}
-            />
-            <Rect
-              x={m.notchX}
-              y={92}
-              width={42}
-              height={44}
-              fill="black"
-              translateX={frame.notches[0].x}
-              translateY={frame.notches[0].y}
-            />
-            <Rect
-              x={m.notchX}
-              y={92}
-              width={42}
-              height={44}
-              fill="black"
-              translateX={frame.notches[1].x}
-              translateY={frame.notches[1].y}
-            />
-          </Mask>
-          <Mask
-            id={rightMaskId}
-            maskUnits="userSpaceOnUse"
-            x={0}
-            y={0}
-            width={LOADER_GRID_WIDTH}
-            height={LOADER_GRID_HEIGHT}
-          >
-            <Rect
-              x={128}
-              y={0}
-              width={LOADER_GRID_WIDTH - 128}
-              height={LOADER_GRID_HEIGHT}
-              fill={`url(#${fadeId})`}
-            />
-            <Path
-              d={m.chevron}
-              fill="black"
-              stroke="black"
-              strokeWidth={m.gap * 2}
-              strokeLinejoin="miter"
-              translateX={frame.chevronX}
-            />
-          </Mask>
-        </Defs>
-        <G fill={fill}>
-          <G translateX={frame.stemRecoilX}>
-            <Rect x={m.stemX} y={32} width={48} height={192} mask={`url(#${stemMaskId})`} />
-          </G>
-          <Path d={m.chevron} translateX={frame.chevronX} />
-          <G mask={`url(#${rightMaskId})`}>
-            <CubeUnit unit={frame.units[0]} bitX={m.bitX} />
-            <CubeUnit unit={frame.units[1]} bitX={m.bitX} />
-            <CubeUnit unit={frame.units[2]} bitX={m.bitX} />
-          </G>
+            fill={`url(#${fadeId})`}
+          />
+          <Path
+            ref={(node) => {
+              props.nodes.chevronMask = node;
+            }}
+            d={m.chevron}
+            fill="black"
+            stroke="black"
+            strokeWidth={m.gap * 2}
+            strokeLinejoin="miter"
+            transform={translate(initialFrame.chevronX)}
+          />
+        </Mask>
+      </Defs>
+      <G fill={props.fill}>
+        <G<Record<never, never>>
+          ref={(node) => {
+            props.nodes.stemRecoil = node;
+          }}
+          transform={translate(initialFrame.stemRecoilX)}
+        >
+          <Rect x={m.stemX} y={32} width={48} height={192} mask={`url(#${stemMaskId})`} />
         </G>
-      </Svg>
-    </View>
+        <Path
+          ref={(node) => {
+            props.nodes.chevron = node;
+          }}
+          d={m.chevron}
+          transform={translate(initialFrame.chevronX)}
+        />
+        <G mask={`url(#${rightMaskId})`}>
+          <CubeUnit unit={initialFrame.units[0]} bitX={m.bitX} nodes={props.nodes.units[0]} />
+          <CubeUnit unit={initialFrame.units[1]} bitX={m.bitX} nodes={props.nodes.units[1]} />
+          <CubeUnit unit={initialFrame.units[2]} bitX={m.bitX} nodes={props.nodes.units[2]} />
+        </G>
+      </G>
+    </Svg>
   );
-}
+};

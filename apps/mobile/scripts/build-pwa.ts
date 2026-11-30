@@ -17,7 +17,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { injectPwaHead, staticAssetUrls, urlsOutsideBase } from "./pwa/html";
 import { jsonManifest } from "./pwa/json";
-import { APP_BASE, appleTouchIcon, pwaColors, pwaIcons, pwaManifest } from "./pwa/manifest";
+import { APP_BASE, appleTouchIcon, pwaIcons, pwaManifest, pwaThemeColors } from "./pwa/manifest";
 import { serviceWorkerSource } from "./pwa/service-worker";
 
 const iconFiles = [...Arr.map(pwaIcons, (icon) => icon.file), appleTouchIcon];
@@ -73,7 +73,7 @@ export const decorateExport = Effect.fn("MobilePwa.decorate")(function* ({
     `${jsonManifest(pwaManifest())}\n`,
   );
   const shell = yield* Effect.try({
-    try: () => injectPwaHead(exported, { themeColor: pwaColors.theme }),
+    try: () => injectPwaHead(exported, pwaThemeColors),
     catch: buildError,
   });
   const outside = urlsOutsideBase(shell);

@@ -45,6 +45,18 @@ const textEncoder = new TextEncoder();
 
 const noStoreHeaders = { "cache-control": "no-store" } as const;
 
+// Cloud Run caps non-chunked HTTP/1.1 responses at 32 MiB; omitting Content-Length above
+// 16 MiB lets the HTTP server stream large APKs and assets with chunked transfer encoding.
+const MAX_CONTENT_LENGTH_BYTES = 16 * 1024 * 1024;
+
+const withBoundedContentLength = (
+  headers: Readonly<Record<string, string>>,
+  size: number | undefined,
+): Readonly<Record<string, string>> =>
+  size !== undefined && size <= MAX_CONTENT_LENGTH_BYTES
+    ? { ...headers, "content-length": String(size) }
+    : headers;
+
 const headerReaderOf = (request: HttpServerRequest.HttpServerRequest): HeaderReader => ({
   get: (name) => Option.getOrNull(Headers.get(request.headers, name)),
 });
@@ -161,13 +173,13 @@ const handleUpdateAsset = (storage: MobileStorageShape) =>
       if (metadata._tag === "Success") contentType = metadata.success.contentType;
     }
 
-    const headers = {
-      "cache-control": immutableCacheControl,
-      "x-content-type-options": "nosniff",
-    };
-    if (streamResult.success.size !== undefined) {
-      Object.assign(headers, { "content-length": String(streamResult.success.size) });
-    }
+    const headers = withBoundedContentLength(
+      {
+        "cache-control": immutableCacheControl,
+        "x-content-type-options": "nosniff",
+      },
+      streamResult.success.size,
+    );
 
     return HttpServerResponse.stream(streamResult.success.stream, {
       status: 200,
@@ -234,14 +246,14 @@ const handleReleaseApk = (storage: MobileStorageShape) =>
       });
     }
 
-    const headers = {
-      "content-disposition": `attachment; filename="${apkFileName(version)}"`,
-      "cache-control": immutableCacheControl,
-      "x-content-type-options": "nosniff",
-    };
-    if (streamResult.success.size !== undefined) {
-      Object.assign(headers, { "content-length": String(streamResult.success.size) });
-    }
+    const headers = withBoundedContentLength(
+      {
+        "content-disposition": `attachment; filename="${apkFileName(version)}"`,
+        "cache-control": immutableCacheControl,
+        "x-content-type-options": "nosniff",
+      },
+      streamResult.success.size,
+    );
 
     return HttpServerResponse.stream(streamResult.success.stream, {
       status: 200,

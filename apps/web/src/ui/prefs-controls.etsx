@@ -1,5 +1,4 @@
 import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
-// @effect-diagnostics missingPipeableSignature:off
 /**
  * Language and colour mode controls shared by the top bar and public header.
  */

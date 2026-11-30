@@ -21,7 +21,8 @@
     "test:i18n": "bun test test/format test/i18n",
     "test:style": "bun test test/style",
     "test:theme": "bun test test/theme",
-    "test:view-models": "bun test test/view-models"
+    "test:view-models": "bun test test/view-models",
+    "coverage": "bun ../../scripts/coverage.ts --workspace packages/ui-port"
   },
   "dependencies": {
     "@kvitbit/api-contract": "workspace:*",

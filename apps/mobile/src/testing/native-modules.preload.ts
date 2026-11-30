@@ -35,23 +35,35 @@ const resolve = <A>(read: () => A) => Effect.runPromise(Effect.sync(read));
 
 const interpolate = <Value>(config: { readonly outputRange: readonly Value[] }) =>
   config.outputRange[0];
-const emptyListener = () => "";
 const noop = (): void => undefined;
 const InertStatusBar = () => null;
 
 class AnimatedValue {
   private value: number;
+  private readonly listeners = new Map<string, (state: { readonly value: number }) => void>();
+  private nextListenerId = 0;
 
   constructor(value: number) {
     this.value = value;
   }
   setValue(value: number) {
     this.value = value;
+    for (const listener of this.listeners.values()) {
+      listener({ value });
+    }
   }
   readonly interpolate = interpolate;
-  readonly addListener = emptyListener;
-  readonly removeListener = noop;
-  readonly removeAllListeners = noop;
+  readonly addListener = (listener: (state: { readonly value: number }) => void): string => {
+    const id = String(this.nextListenerId++);
+    this.listeners.set(id, listener);
+    return id;
+  };
+  readonly removeListener = (id: string): void => {
+    this.listeners.delete(id);
+  };
+  readonly removeAllListeners = (): void => {
+    this.listeners.clear();
+  };
   readonly stopAnimation = noop;
   valueOf() {
     return this.value;

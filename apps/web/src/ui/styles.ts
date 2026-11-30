@@ -202,8 +202,8 @@ export const ui = {
   fieldLabel: "block text-[0.8125rem] font-medium text-on-surface",
   fieldHint: "block text-[0.75rem] text-on-surface-variant",
   fieldError: "block text-[0.75rem] text-error",
-  formGrid: "grid grid-cols-1 gap-3 sm:grid-cols-2",
-  formGrid3: "grid grid-cols-1 gap-3 sm:grid-cols-3",
+  formGrid: "grid grid-cols-1 gap-3 @[540px]:grid-cols-2",
+  formGrid3: "grid grid-cols-1 gap-3 @[540px]:grid-cols-3",
   formGridAuto: "grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3.5",
   menuItem:
     "flex w-full cursor-pointer items-center gap-2 rounded-control border-0 bg-transparent px-2.5 py-2 text-left text-inherit no-underline hover:bg-surface-container focus-visible:bg-surface-container data-[highlighted]:bg-surface-container",

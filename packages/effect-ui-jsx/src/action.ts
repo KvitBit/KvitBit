@@ -1,3 +1,4 @@
+import * as Fn from "effect/Function";
 import * as Predicate from "effect/Predicate";
 
 declare const ActionTypeId: unique symbol;
@@ -25,8 +26,7 @@ export function createSend<Message>(owner: symbol): (message: Message) => Messag
   };
 }
 
-// @effect-diagnostics-next-line missingPipeableSignature:off
-export function assertActionOwner<Message>(owner: symbol, message: Message): void {
+const assertActionOwnerImpl = <Message>(owner: symbol, message: Message): void => {
   if (Predicate.isObject(message)) {
     const recordedOwner = owners.get(message);
     if (recordedOwner !== undefined && recordedOwner !== owner) {
@@ -34,4 +34,9 @@ export function assertActionOwner<Message>(owner: symbol, message: Message): voi
       throw new Error("Action belongs to a different component");
     }
   }
-}
+};
+
+export const assertActionOwner: {
+  <Message>(message: Message): (owner: symbol) => void;
+  <Message>(owner: symbol, message: Message): void;
+} = Fn.dual(2, assertActionOwnerImpl);

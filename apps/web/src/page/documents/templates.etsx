@@ -1,5 +1,3 @@
-// @effect-diagnostics missingPipeableSignature:off
-
 import { UiSchema } from "@effect/ui";
 /**
  * Screen 12 — Invoice Templates & Recurring Schedules: lists, Template editor, Recurring Schedule
@@ -953,7 +951,7 @@ export const title: {
   (model: Model, ctx: PageContext): string;
 } = Fn.dual(2, titleImpl);
 
-export const view = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
+const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const { locale } = ctx;
 
   const ws = ctx.workspace;
@@ -1044,6 +1042,11 @@ export const view = (model: Model, ctx: PageContext, send: Send<Message>): Marku
     </Page>
   );
 };
+
+export const view: {
+  (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
+  (model: Model, ctx: PageContext, send: Send<Message>): Markup;
+} = Fn.dual(3, viewImpl);
 
 const renderArchiveDialog = (model: Model, send: Send<Message>, locale: PageContext["locale"]) =>
   model.archiveDialogOpen
@@ -1419,7 +1422,7 @@ const renderTemplateForm = (
           ...Arr.map(model.lines, (line) => (
             <div
               key={line.key}
-              class="grid grid-cols-2 items-start gap-2 border-b border-outline-variant py-2.5 last:border-b-0 lg:grid-cols-[minmax(0,2.2fr)_76px_76px_110px_140px_auto]"
+              class="grid grid-cols-2 items-start gap-2 border-b border-outline-variant py-2.5 last:border-b-0 @[760px]:grid-cols-[minmax(0,2.2fr)_76px_76px_110px_140px_auto]"
             >
               <TextField
                 id={`tl-desc-${line.key}`}

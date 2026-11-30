@@ -55,6 +55,13 @@
       "dependsOn": ["test"],
       "cache": false
     },
+    "coverage": {
+      "dependsOn": ["^transit"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/coverage.ts", "!**/*.md"],
+      "env": ["TZ", "CHROMIUM_PATH", "KVITBIT_CHROMIUM_PATH", "PLAYWRIGHT_BROWSERS_PATH"],
+      "passThroughEnv": ["CI"],
+      "outputs": ["coverage/lcov.info"]
+    },
     "db:generate": {
       "cache": false,
       "outputs": ["drizzle/**"]

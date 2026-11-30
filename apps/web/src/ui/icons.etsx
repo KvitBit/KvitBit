@@ -1,4 +1,3 @@
-// @effect-diagnostics missingPipeableSignature:off
 import { type Markup, svgImage } from "./html";
 
 /** Minimal 24px stroke icon set (inline SVG, currentColor). */

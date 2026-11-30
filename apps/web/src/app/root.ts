@@ -1,6 +1,7 @@
 import { UiSchema } from "@effect/ui";
 import { ViewModels } from "@kvitbit/ui-port";
 import * as Schema from "effect/Schema";
+import { InitialPageData } from "./initial-data";
 import { Intent, PendingNavigation } from "./intent";
 import { Prefs } from "./prefs";
 import { SessionState } from "./session";
@@ -23,6 +24,7 @@ export const Model = Schema.Struct({
   pendingNav: Schema.NullOr(PendingNavigation),
   switcherOpen: Schema.Boolean,
   lastWorkspace: Schema.NullOr(Schema.String),
+  initialData: Schema.NullOr(InitialPageData),
   toasts: Schema.Array(Toast),
   nextToastId: Schema.Int,
 });
@@ -34,6 +36,7 @@ export const Flags = Schema.Struct({
   prefs: Prefs,
   session: SessionState,
   lastWorkspace: Schema.String.pipe(Schema.NullOr, Schema.optionalKey),
+  initialData: InitialPageData.pipe(Schema.NullOr, Schema.optionalKey),
 });
 export type Flags = typeof Flags.Type;
 

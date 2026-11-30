@@ -1156,6 +1156,76 @@ if (!("Bun" in globalThis)) {
       errors.assertClean();
     });
 
+    test("hydrates compiled dist-ssr preloaded /android markup without redundant release fetch", async ({
+      page,
+    }) => {
+      const errors = attachErrorGuards(page);
+      const { stdout } = await renderFixture(
+        "bun",
+        [
+          "-e",
+          `import { renderSsr } from "./dist-ssr/entry-server.js";
+           const out = await renderSsr({
+             path: "/android",
+             today: "2026-11-29",
+             acceptLanguage: "en",
+             session: { _tag: "Anonymous" },
+             initialData: {
+               _tag: "AndroidRelease",
+               release: {
+                 version: "2.1.0",
+                 versionCode: 20100,
+                 releasedAt: "2026-11-29T10:00:00.000Z",
+                 apkUrl: "/api/mobile/releases/2.1.0/apk",
+                 apkSha256: "a".repeat(64),
+                 sizeBytes: 5120000,
+                 signingCertSha256: "AA:BB:CC",
+                 minAndroidSdk: 28,
+                 obtainiumUrl: "https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2Fkvitbit",
+               },
+             },
+           });
+           process.stdout.write(JSON.stringify({ html: out.html, hydration: out.hydration }));`,
+        ],
+        { cwd: paths.resolve(import.meta.dirname, ".."), encoding: "utf8" },
+      );
+      const rendered = Effect.runSync(Schema.decodeEffect(hydrationFixture)(stdout));
+      const state = Str.replaceAll("<", "\\u003c")(rendered.hydration);
+      let releaseRequests = 0;
+      await page.route("**/api/mobile/releases/latest", async (route) => {
+        releaseRequests += 1;
+        await route.continue();
+      });
+      await page.route(
+        (url) => url.pathname === "/android",
+        async (route) => {
+          const response = await route.fetch();
+          const html = Str.replace(
+            '<div id="root"></div>',
+            `<div id="root">${rendered.html}</div>
+           <script type="application/json" id="kb-state">${state}</script>
+           <script>window.kbServerAndroidLink = globalThis.document.querySelector('a[href="/api/mobile/releases/2.1.0/apk"]')</script>`,
+          )(await response.text());
+          await route.fulfill({ response, body: html });
+        },
+      );
+      await page.goto("/android", { waitUntil: "domcontentloaded" });
+      await expect(page.getByText("Version 2.1.0")).toBeVisible();
+      await expect(page.locator('a[href="/api/mobile/releases/2.1.0/apk"]')).toBeVisible();
+      await expect(page.locator("#kb-locale")).toBeVisible();
+      await selectUiOption(page.locator("#kb-locale"), "cs");
+      await expect(page.locator(".kb-root")).toHaveAttribute("lang", "cs");
+      expect(
+        await page.evaluate(
+          () =>
+            Reflect.get(globalThis, "kbServerAndroidLink") ===
+            globalThis.document.querySelector('a[href="/api/mobile/releases/2.1.0/apk"]'),
+        ),
+      ).toBe(true);
+      expect(releaseRequests).toBe(0);
+      errors.assertClean();
+    });
+
     test("supports keyboard navigation on ui-sdk segmented controls, dialogs, and workspace menu", async ({
       page,
     }, testInfo) => {
@@ -1454,30 +1524,10 @@ if (!("Bun" in globalThis)) {
     await expect(page.getByText("# Kvitbit discovery")).toBeVisible();
   });
 
-  test("serves an installable web manifest and its declared icons on /android", async ({
-    page,
-  }) => {
+  test("links the /app/ PWA manifest on /android", async ({ page }) => {
     await page.goto("/android");
     const href = await page.locator('link[rel="manifest"]').getAttribute("href");
-    expect(href).toBe("/manifest.webmanifest");
-
-    const manifestResponse = await page.request.get(href ?? "");
-    expect(manifestResponse.ok()).toBe(true);
-    expect(manifestResponse.headers()["content-type"]).toContain("application/manifest+json");
-    const manifest = await manifestResponse.json();
-    expect(manifest).toMatchObject({
-      id: "/",
-      name: "Kvitbit",
-      short_name: "Kvitbit",
-      start_url: "/",
-      scope: "/",
-      display: "standalone",
-    });
-    for (const icon of manifest.icons) {
-      const iconResponse = await page.request.get(icon.src);
-      expect(iconResponse.ok()).toBe(true);
-      expect(iconResponse.headers()["content-type"]).toContain("image/png");
-    }
+    expect(href).toBe("/app/manifest.webmanifest");
   });
 
   test("keeps sticky bottom navigation below the last workspace item across narrow viewports", async ({
@@ -1691,6 +1741,57 @@ if (!("Bun" in globalThis)) {
     expect(Math.abs((loadingBox?.height ?? -999) - (loadedBox?.height ?? 999))).toBeLessThanOrEqual(
       4,
     );
+
+    errors.assertClean();
+  });
+
+  test("keeps the public header on one line with progressive container-query collapse", async ({
+    page,
+  }) => {
+    const errors = attachErrorGuards(page);
+    await page.setViewportSize({ width: 432, height: 809 });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+
+    const header = page.locator('[data-slot="public"] > header');
+    const brandMark = header.locator('[data-slot="brand-mark"]');
+    const brandLockup = header.locator('[data-slot="brand-lockup"]');
+    const accountLink = header.locator('a[href="/account/profile"]');
+    const accountIcon = accountLink.locator('span[aria-hidden="true"]');
+    const accountText = accountLink.locator("span:not([aria-hidden])");
+
+    await expect(accountLink).toBeVisible();
+
+    // 432px and 390px: single-line header, mark only, account icon only.
+    for (const width of [432, 390]) {
+      await page.setViewportSize({ width, height: 809 });
+      await expect(brandMark).toBeVisible();
+      await expect(brandLockup).toBeHidden();
+      await expect(accountIcon).toBeVisible();
+      await expect(accountText).toBeHidden();
+      const box = await header.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box?.height ?? 999).toBeLessThan(64);
+      const overflow = await header.evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(overflow).toBeLessThanOrEqual(1);
+    }
+
+    // 540px: full lockup returns before account text so space is used progressively.
+    await page.setViewportSize({ width: 540, height: 809 });
+    await expect(brandMark).toBeHidden();
+    await expect(brandLockup).toBeVisible();
+    await expect(accountIcon).toBeVisible();
+    await expect(accountText).toBeHidden();
+    const midBox = await header.boundingBox();
+    expect(midBox?.height ?? 999).toBeLessThan(64);
+
+    // 640px: full lockup and account icon + text label both visible.
+    await page.setViewportSize({ width: 640, height: 809 });
+    await expect(brandMark).toBeHidden();
+    await expect(brandLockup).toBeVisible();
+    await expect(accountIcon).toBeVisible();
+    await expect(accountText).toBeVisible();
+    const wideBox = await header.boundingBox();
+    expect(wideBox?.height ?? 999).toBeLessThan(64);
 
     errors.assertClean();
   });

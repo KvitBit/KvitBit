@@ -24,6 +24,12 @@ export const pwaColors = {
   background: brandColors.splashBackground,
 } as const;
 
+/** Initial Graphite Atelier surface colours for light/dark `<meta name="theme-color">` and boot CSS. */
+export const pwaThemeColors = {
+  light: brandColors.splashBackground,
+  dark: "#09090B",
+} as const;
+
 /** The installed app's identity: everything lives on `/app/`. */
 export const pwaManifest = () => ({
   id: APP_BASE,

@@ -134,6 +134,16 @@ const CopyShare = defineApiCommand({
 });
 
 const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> => {
+  if (ctx.initialData?._tag === "Share" && ctx.initialData.token === route.token) {
+    return {
+      model: {
+        route,
+        token: route.token,
+        doc: Remote.loaded(ctx.initialData.doc),
+        pdfLanguage: ctx.initialData.doc.language,
+      },
+    };
+  }
   const doc = Remote.load(Remote.idle);
   const seq = Remote.seqOf(doc);
   return {
@@ -226,8 +236,7 @@ const scopedBrandCss = (doc: SharedDocumentView): string => {
 
 const digitsOf = (value: string): string => Str.slice(0, 10)(Str.replace(/\D/g, "")(value));
 
-// @effect-diagnostics-next-line missingPipeableSignature:off
-export const view = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
+const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
 
   const shareWrapClass = "mx-auto flex w-full max-w-[960px] flex-col gap-4 px-5 pt-6 pb-16";
@@ -293,6 +302,11 @@ export const view = (model: Model, ctx: PageContext, send: Send<Message>): Marku
   );
 };
 
+export const view: {
+  (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
+  (model: Model, ctx: PageContext, send: Send<Message>): Markup;
+} = Fn.dual(3, viewImpl);
+
 const shareDocumentHeader = (
   model: Model,
   ctx: PageContext,
@@ -353,7 +367,7 @@ const shareDocumentHeader = (
             ]
           : []}
       </div>
-      <div class="flex flex-col items-start gap-1 min-[761px]:items-end">
+      <div class="flex flex-col items-start gap-1 @[761px]:items-end">
         <span class={cn(ui.small, ui.muted)}>{t.t("share.view.amountDue")}</span>
         <span class={cn("font-display text-[1.75rem] leading-[2.125rem]", ui.num)}>
           {amountDueDisplay.text}
@@ -403,7 +417,7 @@ const sharePaymentSection = (
   const vs = digitsOf(doc.number);
   return [
     <section
-      class="grid grid-cols-[minmax(0,1fr)] items-center gap-6 rounded-panel border border-outline-variant bg-surface-container-low p-4.5 min-[761px]:grid-cols-[auto_minmax(0,1fr)]"
+      class="grid grid-cols-[minmax(0,1fr)] items-center gap-6 rounded-panel border border-outline-variant bg-surface-container-low p-4.5 @[761px]:grid-cols-[auto_minmax(0,1fr)]"
       aria-label={t.t("share.view.bankDetails")}
     >
       {doc.paymentQr !== null

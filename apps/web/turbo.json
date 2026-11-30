@@ -24,7 +24,7 @@
         "!**/*.spec.*",
         "!**/*.md"
       ],
-      "outputs": ["dist/**"]
+      "outputs": ["dist/**", "dist-ssr/**"]
     },
     "typecheck": {
       "dependsOn": ["^transit"],

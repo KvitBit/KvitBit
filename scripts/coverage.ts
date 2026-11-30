@@ -195,6 +195,53 @@ const collectWorkspaceCoverage = Effect.fn("Coverage.collectWorkspace")(function
   return `${Arr.join(mapped, "\nend_of_record\n")}\nend_of_record\n`;
 });
 
+const runSingleWorkspace = Effect.fn("Coverage.workspace")(function* (workspacePath: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const pathApi = yield* Path.Path;
+  const root = yield* pathApi.fromFileUrl(new URL("..", import.meta.url));
+  const target = Option.getOrUndefined(
+    Arr.findFirst(WORKSPACES, (ws) => ws.path === workspacePath),
+  );
+  if (target === undefined) {
+    return yield* CoverageError.make({ message: `Unknown coverage workspace: ${workspacePath}` });
+  }
+  const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "kvitbit-coverage-" });
+  const chunk = yield* collectWorkspaceCoverage(root, tempDir, target);
+  const outDir = pathApi.join(root, target.path, "coverage");
+  yield* fs.makeDirectory(outDir, { recursive: true });
+  const outPath = pathApi.join(outDir, "lcov.info");
+  yield* fs.writeFileString(outPath, `${Str.trimEnd(chunk)}\n`);
+  yield* Console.log(`Wrote workspace LCOV coverage to ${outPath}`);
+});
+
+const mergeWorkspaceCoverage = Effect.fn("Coverage.merge")(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const pathApi = yield* Path.Path;
+  const root = yield* pathApi.fromFileUrl(new URL("..", import.meta.url));
+  const chunks: Array<string> = [];
+  for (const target of WORKSPACES) {
+    const lcovPath = pathApi.join(root, target.path, "coverage", "lcov.info");
+    if (!(yield* fs.exists(lcovPath))) {
+      return yield* CoverageError.make({
+        message: `Missing workspace LCOV report: ${lcovPath}. Run turbo run coverage first.`,
+      });
+    }
+    const fileText = yield* fs.readFileString(lcovPath);
+    const raw = Str.trimEnd(fileText);
+    if (Str.isEmpty(raw)) {
+      return yield* CoverageError.make({
+        message: `Empty workspace LCOV report: ${lcovPath}.`,
+      });
+    }
+    chunks.push(raw);
+  }
+  const coverageDir = pathApi.join(root, "coverage");
+  yield* fs.makeDirectory(coverageDir, { recursive: true });
+  const mergedPath = pathApi.join(coverageDir, "lcov.info");
+  yield* fs.writeFileString(mergedPath, `${Arr.join(chunks, "\n")}\n`);
+  yield* Console.log(`Wrote merged LCOV coverage to ${mergedPath}`);
+});
+
 const collectAllCoverage = Effect.fn("Coverage.run")(function* (filter: readonly string[]) {
   const fs = yield* FileSystem.FileSystem;
   const pathApi = yield* Path.Path;
@@ -229,9 +276,14 @@ const collectAllCoverage = Effect.fn("Coverage.run")(function* (filter: readonly
 
 if (import.meta.main) {
   const args = Bun.argv.slice(2);
+  const wsIdx = args.indexOf("--workspace");
   const program =
     args.includes("--help") || args.includes("-h")
-      ? Console.log("Usage: bun run coverage [workspace-path...]")
-      : collectAllCoverage(args);
+      ? Console.log("Usage: bun run coverage [workspace-path...] | --workspace <path> | --merge")
+      : args.includes("--merge")
+        ? mergeWorkspaceCoverage()
+        : wsIdx !== -1 && args[wsIdx + 1] !== undefined
+          ? runSingleWorkspace(args[wsIdx + 1] ?? "")
+          : collectAllCoverage(args);
   BunRuntime.runMain(program.pipe(Effect.scoped, Effect.provide(BunServices.layer)));
 }

@@ -33,9 +33,9 @@ COPY assets ./assets
 COPY packages ./packages
 COPY apps ./apps
 
-RUN mkdir -p /app/public/web /app/public/app \
+RUN mkdir -p /app/public/web /app/public/web-ssr /app/public/app \
   && if [ -f apps/web/package.json ]; then \
-       bun run --filter @kvitbit/web build && cp -R apps/web/dist/. /app/public/web/; \
+       bun run --filter @kvitbit/web build && cp -R apps/web/dist/. /app/public/web/ && cp -R apps/web/dist-ssr/. /app/public/web-ssr/; \
      fi \
   && if [ -f apps/mobile/package.json ]; then \
        bun run --filter @kvitbit/mobile build && cp -R apps/mobile/dist/. /app/public/app/; \

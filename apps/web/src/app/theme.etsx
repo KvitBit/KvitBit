@@ -1,4 +1,3 @@
-// @effect-diagnostics missingPipeableSignature:off
 /**
  * Live Material 3 theme injection. The resolved HCT tonal schemes (light, dark, medium and high
  * contrast) are serialized by @kvitbit/ui-port into `--md-sys-color-*`, `--kb-color-*` and the

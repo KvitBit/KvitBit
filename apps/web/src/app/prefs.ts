@@ -73,6 +73,13 @@ export const readCookie: {
   (header: string, name: string): string | undefined;
 } = Fn.dual(2, readCookieImpl);
 
+/** Browser-only: writes a lax 1-year cookie visible to SSR requests. */
+export const writeCookie = (input: { readonly name: string; readonly value: string }): void => {
+  if (globalThis.document !== undefined) {
+    document.cookie = `${input.name}=${encodeURIComponent(input.value)}; path=/; max-age=31536000; samesite=lax`;
+  }
+};
+
 /** Browser-only: persists prefs to localStorage and the cookie. Never fails. */
 export const persistPrefs = (prefs: Prefs): Effect.Effect<void> =>
   Effect.gen(function* () {
@@ -84,9 +91,7 @@ export const persistPrefs = (prefs: Prefs): Effect.Effect<void> =>
         catch: () => "storage-unavailable" as const,
       }),
     );
-    if (globalThis.document !== undefined) {
-      document.cookie = `${PREFS_COOKIE}=${encodeURIComponent(json)}; path=/; max-age=31536000; samesite=lax`;
-    }
+    writeCookie({ name: PREFS_COOKIE, value: json });
   });
 
 /** Browser-only: stored prefs, else the browser language, else Czech. */

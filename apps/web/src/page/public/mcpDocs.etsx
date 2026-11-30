@@ -18,7 +18,7 @@ const title = (_model: typeof Model.Type, ctx: PageContext) =>
 const view = (_model: typeof Model.Type, { locale }: PageContext): Markup => {
   const { t } = translator(locale);
   return (
-    <div class="mx-auto w-full max-w-4xl space-y-6 px-4 py-8 md:px-8">
+    <div class="@container mx-auto w-full max-w-4xl space-y-6 px-4 py-8 @[768px]:px-8">
       <PageHeader title={t("public.mcp.title")} />
       <Card>
         <section class="space-y-3">
@@ -46,7 +46,7 @@ const view = (_model: typeof Model.Type, { locale }: PageContext): Markup => {
         </section>
       </Card>
       <Card>
-        <div class="grid gap-6 md:grid-cols-2">
+        <div class="grid gap-6 @[640px]:grid-cols-2">
           <section>
             <h2 class="mb-2 text-lg font-semibold">{t("public.mcp.tools")}</h2>
             <ul class="space-y-1">

@@ -916,7 +916,9 @@ const viewBranding = (model: Model, ctx: PageContext, send: Send<Message>): Mark
 
   return (
     <div
-      class={"grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(300px,420px)]"}
+      class={
+        "grid grid-cols-1 items-start gap-5 @[760px]:grid-cols-[minmax(0,1fr)_minmax(300px,420px)]"
+      }
     >
       <div class={ui.stack}>
         {viewBrandingTemplate(ctx, send, t, editable, f)}

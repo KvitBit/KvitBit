@@ -1469,7 +1469,7 @@
         },
         {
           "path": "infra/alchemy/src/config.ts",
-          "sha256": "4ef8b39f01135fa8c15a952db965a18859ef534cd05572c5758f472ad73df720"
+          "sha256": "38f2d67fe384ae93677b907f45446f3012314badc7debacffca621ac894d2b4f"
         },
         {
           "path": "infra/alchemy/src/env.ts",
@@ -1485,7 +1485,7 @@
         },
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "1fd06088237e9bf3ee2e7dba5fe49f5704254c7dc6238db2154add35f2aae55e"
+          "sha256": "49ba331e64b7bd9ca9fa360b63274da4b13fd08b513e649ddb8e5a11b8fa2095"
         }
       ],
       "guardedSymbols": [

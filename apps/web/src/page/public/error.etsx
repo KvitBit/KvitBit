@@ -168,8 +168,7 @@ const errorActions = (
   </div>
 );
 
-// @effect-diagnostics-next-line missingPipeableSignature:off
-export const view = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
+const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const heading = title(model, ctx);
   const body =
@@ -200,3 +199,8 @@ export const view = (model: Model, ctx: PageContext, send: Send<Message>): Marku
     </div>
   );
 };
+
+export const view: {
+  (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
+  (model: Model, ctx: PageContext, send: Send<Message>): Markup;
+} = Fn.dual(3, viewImpl);

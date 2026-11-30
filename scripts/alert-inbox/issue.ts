@@ -2,8 +2,7 @@
  * Safe GitHub issue formatting for DKIM-verified alert emails.
  *
  * Security invariants:
- * - Always applies exclusively the `alert` label (never `visual-feedback` or caller-overridden
- *   labels) so untrusted email text cannot route into `scripts/issue-pool` coding workers.
+ * - Always applies exclusively the `alert` label (never caller-overridden labels).
  * - Uses ONLY cryptographically verified DKIM header values (`fromHeader`, `signedSubject`,
  *   `signedDate`, `signedMessageId`, `signedContentType`, `signedContentDisposition`,
  *   `signedContentTransferEncoding`) and the verified body bytes, falling back to safe defaults
@@ -29,6 +28,21 @@ const WHOLE_SECRET_PATTERNS: ReadonlyArray<RegExp> = [
   /\bBearer\s+[A-Za-z0-9._~+/-]{16,}=*/gi,
 ];
 const KEY_VALUE_SECRET_PATTERN = /\b(token|secret|apikey|api_key|password|passwd|auth)=([^&\s]+)/gi;
+
+const SENSITIVE_ACCOUNT_SUBJECT_PATTERNS: ReadonlyArray<RegExp> = [
+  /\b(?:invited to join|invitation to join|you['’]?ve been invited|you are invited|accept(?:ing)? your invite|team invite|organization invite)\b/i,
+  /\b(?:verify your email|confirm your email|email verification|verify your address|confirm your account|activate your account)\b/i,
+  /\b(?:reset your password|password reset|forgot your password|recover your password|change your password)\b/i,
+  /\b(?:sign[- ]?in code|login code|verification code|one[- ]?time (?:code|passcode|password)|security code|magic link|sign[- ]?in link|log[- ]?in link|confirm your sign[- ]?in)\b/i,
+];
+
+export const isSensitiveAccountEmail = (verified: DkimVerified): boolean => {
+  const subject = verified.signedSubject;
+  if (subject === undefined || subject.length === 0) {
+    return false;
+  }
+  return Arr.some(SENSITIVE_ACCOUNT_SUBJECT_PATTERNS, (pattern) => pattern.test(subject));
+};
 
 export const redactAlertText = (value: string): string => {
   let out = Str.replaceAll(/(?![\n\t])[\p{Cc}\p{Cf}]/gu, "")(Str.replaceAll(/\r\n?/g, "\n")(value));
@@ -62,7 +76,7 @@ const sanitizeHeaderLineValue = (value: string): string =>
  * bytes. Unsigned top-level Content-Type, Content-Disposition, or Content-Transfer-Encoding
  * headers are ignored in favor of safe defaults (`text/plain; charset="utf-8"`, inline, identity).
  */
-const renderVerifiedAlertBodyText = (verified: DkimVerified): string => {
+export const renderVerifiedAlertBodyText = (verified: DkimVerified): string => {
   const headers: Array<string> = [
     `Content-Type: ${
       verified.signedContentType !== undefined && verified.signedContentType !== ""
@@ -132,11 +146,14 @@ export const formatAlertIssue = (params: {
     ),
   );
 
-  const rawBody = redactAlertText(renderVerifiedAlertBodyText(verified));
-  const truncatedBody =
-    rawBody.length > MAX_BODY_CHARS
-      ? `${Str.slice(0, MAX_BODY_CHARS)(rawBody)}\n\n[Truncated — inspect full raw message at ${archiveUri}]`
-      : rawBody;
+  const truncatedBody = isSensitiveAccountEmail(verified)
+    ? `[Redacted: account/security email body withheld — inspect full raw message at ${archiveUri}]`
+    : (() => {
+        const rawBody = redactAlertText(renderVerifiedAlertBodyText(verified));
+        return rawBody.length > MAX_BODY_CHARS
+          ? `${Str.slice(0, MAX_BODY_CHARS)(rawBody)}\n\n[Truncated — inspect full raw message at ${archiveUri}]`
+          : rawBody;
+      })();
 
   const body = Arr.join(
     [

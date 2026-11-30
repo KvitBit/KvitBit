@@ -23,11 +23,20 @@ import {
   parseTagList,
   verifyAlertDkim,
 } from "./dkim";
-import { ALERT_ISSUE_LABEL, alertIssueMarker, formatAlertIssue, redactAlertText } from "./issue";
+import {
+  ALERT_ISSUE_LABEL,
+  alertIssueMarker,
+  formatAlertIssue,
+  isSensitiveAccountEmail,
+  redactAlertText,
+} from "./issue";
 import {
   AlertBucket,
   AlertInboxError,
   AlertIssueTracker,
+  checkGitHubLoopGuard,
+  checkTransactionalMailGuard,
+  DEFAULT_ALLOWED_DOMAINS,
   makeGcloudAlertBucket,
   makeGhAlertIssueTracker,
   runAlertInboxPass,
@@ -252,6 +261,27 @@ const RFC_8463_RSA_TXT =
   "Ip3G+2kryOTIKT+l/K4w3QIDAQAB";
 
 describe("RFC 6376 / RFC 8301 / RFC 8463 DKIM verifier", () => {
+  test("verifies multi-chunk RSA DKIM TXT records even when resolveTxt splits chunks into separate array entries", async () => {
+    const splitIndex = Math.floor(RFC_8463_RSA_TXT.length / 2);
+    const splitChunks = [
+      Str.slice(0, splitIndex)(RFC_8463_RSA_TXT),
+      Str.slice(splitIndex)(RFC_8463_RSA_TXT),
+    ];
+    const verified = await Effect.runPromise(
+      verifyAlertDkim(RFC_8463_APPENDIX_A_MESSAGE, ["example.com"]).pipe(
+        Effect.provide(
+          mockDnsLayer({
+            "test._domainkey.football.example.com": splitChunks,
+          }),
+        ),
+      ),
+    );
+    expect(verified._tag).toBe("DkimVerified");
+    if (verified._tag !== "DkimVerified") throw new Error("expected verified");
+    expect(verified.algorithm).toBe("rsa-sha256");
+    expect(verified.selector).toBe("test");
+  });
+
   test("interoperates independently with BOTH RSA-SHA256 and Ed25519-SHA256 on published RFC 8463 Appendix A vector and allows case-distinct extension tags like V=custom", async () => {
     const edOnly = await Effect.runPromise(
       verifyAlertDkim(RFC_8463_APPENDIX_A_MESSAGE, ["example.com"]).pipe(
@@ -1706,5 +1736,410 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
     ]);
     expect(exitCode).toBe(1);
     expect(stderrText).toMatch(unknownOptionLabelPattern);
+  });
+
+  test("accepts all configured service root domains and subdomains while rejecting suffix-spoofed domains", async () => {
+    expect(DEFAULT_ALLOWED_DOMAINS).toEqual([
+      "google.com",
+      "posthog.com",
+      "neon.tech",
+      "resend.com",
+      "github.com",
+      "spaceship.com",
+      "wedos.com",
+      "nic.cz",
+      "blacksmith.sh",
+    ]);
+
+    const acceptedCases = [
+      {
+        signingDomain: "email.neon.tech",
+        fromHeader: "Neon Alerts <alerts@email.neon.tech>",
+        expectedRoot: "neon.tech",
+      },
+      {
+        signingDomain: "ar.neon.tech",
+        fromHeader: "Neon <noreply@ar.neon.tech>",
+        expectedRoot: "neon.tech",
+      },
+      {
+        signingDomain: "notifications.resend.com",
+        fromHeader: "Resend <notifications@notifications.resend.com>",
+        expectedRoot: "resend.com",
+      },
+      {
+        signingDomain: "updates.resend.com",
+        fromHeader: "Resend <updates@updates.resend.com>",
+        expectedRoot: "resend.com",
+      },
+      {
+        signingDomain: "github.com",
+        fromHeader: "GitHub Billing <noreply@github.com>",
+        expectedRoot: "github.com",
+      },
+      {
+        signingDomain: "spaceship.com",
+        fromHeader: "Spaceship <noreply@spaceship.com>",
+        expectedRoot: "spaceship.com",
+      },
+      {
+        signingDomain: "wedos.com",
+        fromHeader: "WEDOS <noreply@wedos.com>",
+        expectedRoot: "wedos.com",
+      },
+      {
+        signingDomain: "nic.cz",
+        fromHeader: "CZ.NIC <noreply@nic.cz>",
+        expectedRoot: "nic.cz",
+      },
+      {
+        signingDomain: "mail.blacksmith.sh",
+        fromHeader: "Blacksmith <billing@mail.blacksmith.sh>",
+        expectedRoot: "blacksmith.sh",
+      },
+    ];
+
+    for (const c of acceptedCases) {
+      const msg = buildDkimSignedMessage({
+        algorithm: "ed25519-sha256",
+        signingDomain: c.signingDomain,
+        selector: "s1",
+        fromHeader: c.fromHeader,
+        subject: `Alert from ${c.signingDomain}`,
+        body: "Service alert body.\r\n",
+      });
+      const res = await Effect.runPromise(
+        verifyAlertDkim(msg.raw, DEFAULT_ALLOWED_DOMAINS).pipe(
+          Effect.provide(mockDnsLayer(msg.dnsRecords)),
+        ),
+      );
+      expect(res).toMatchObject({
+        _tag: "DkimVerified",
+        matchedAllowedDomain: c.expectedRoot,
+      });
+    }
+
+    const spoofedCases = [
+      { signingDomain: "evilneon.tech", fromHeader: "Spoof <alerts@evilneon.tech>" },
+      { signingDomain: "notgithub.com", fromHeader: "Spoof <alerts@notgithub.com>" },
+      { signingDomain: "fake-resend.com", fromHeader: "Spoof <alerts@fake-resend.com>" },
+      { signingDomain: "myblacksmith.sh", fromHeader: "Spoof <alerts@myblacksmith.sh>" },
+    ];
+
+    for (const c of spoofedCases) {
+      const msg = buildDkimSignedMessage({
+        algorithm: "ed25519-sha256",
+        signingDomain: c.signingDomain,
+        selector: "s1",
+        fromHeader: c.fromHeader,
+        subject: "Spoofed alert",
+        body: "Spoofed body.\r\n",
+      });
+      const res = await Effect.runPromise(
+        verifyAlertDkim(msg.raw, DEFAULT_ALLOWED_DOMAINS).pipe(
+          Effect.provide(mockDnsLayer(msg.dnsRecords)),
+        ),
+      );
+      expect(res._tag).toBe("DkimRejected");
+    }
+  });
+
+  test("GitHub loop guard blocks repo issue/PR/comment notifications while allowing billing, security_alert, and ci_activity", async () => {
+    const ghIssueNotif = buildDkimSignedMessage({
+      algorithm: "ed25519-sha256",
+      signingDomain: "github.com",
+      selector: "gh1",
+      fromHeader: "KvitBit Bot <notifications@github.com>",
+      subject: "[KvitBit/KvitBit] Alert (google.com): HTTP 5xx ratio (Issue #42)",
+      messageId: "<KvitBit/KvitBit/issues/42@github.com>",
+      extraHeaders: ["X-GitHub-Reason: subscribed"],
+      signedHeaderNames: ["from", "to", "subject", "date", "message-id", "x-github-reason"],
+      body: "New alert issue created.\r\n",
+    });
+
+    const ghPrCommentNoReason = buildDkimSignedMessage({
+      algorithm: "ed25519-sha256",
+      signingDomain: "github.com",
+      selector: "gh2",
+      fromHeader: "Developer <notifications@github.com>",
+      subject: "Re: [KvitBit/KvitBit] Fix alert inbox (PR #99)",
+      messageId: "<KvitBit/KvitBit/pull/99/c12345@github.com>",
+      body: "Looks good.\r\n",
+    });
+
+    const ghThreadWithSpoofedReason = buildDkimSignedMessage({
+      algorithm: "ed25519-sha256",
+      signingDomain: "github.com",
+      selector: "gh3",
+      fromHeader: "Developer <notifications@github.com>",
+      subject: "[KvitBit/KvitBit] Issue #100",
+      messageId: "<KvitBit/KvitBit/issues/100@github.com>",
+      extraHeaders: ["X-GitHub-Reason: security_alert"],
+      signedHeaderNames: ["from", "to", "subject", "date", "message-id", "x-github-reason"],
+      body: "Issue thread must still be blocked.\r\n",
+    });
+
+    const ghSecurityAlert = buildDkimSignedMessage({
+      algorithm: "ed25519-sha256",
+      signingDomain: "github.com",
+      selector: "gh4",
+      fromHeader: "GitHub <notifications@github.com>",
+      subject: "[KvitBit/KvitBit] Dependabot alert: critical vulnerability",
+      messageId: "<KvitBit/KvitBit/dependabot/1@github.com>",
+      extraHeaders: ["X-GitHub-Reason: security_alert"],
+      signedHeaderNames: ["from", "to", "subject", "date", "message-id", "x-github-reason"],
+      body: "Dependabot found a critical vulnerability.\r\n",
+    });
+
+    const ghCiFailure = buildDkimSignedMessage({
+      algorithm: "ed25519-sha256",
+      signingDomain: "github.com",
+      selector: "gh5",
+      fromHeader: "GitHub <notifications@github.com>",
+      subject: "[KvitBit/KvitBit] Run failed: Deploy (main)",
+      messageId: "<KvitBit/KvitBit/actions/runs/555@github.com>",
+      extraHeaders: ["X-GitHub-Reason: ci_activity"],
+      signedHeaderNames: ["from", "to", "subject", "date", "message-id", "x-github-reason"],
+      body: "Workflow Deploy failed on main.\r\n",
+    });
+
+    const ghBilling = buildDkimSignedMessage({
+      algorithm: "ed25519-sha256",
+      signingDomain: "github.com",
+      selector: "gh6",
+      fromHeader: "GitHub <noreply@github.com>",
+      subject: "[GitHub] Your organization spending limit is 90% reached",
+      messageId: "<billing-notice-1@github.com>",
+      body: "Spending limit warning.\r\n",
+    });
+
+    const allDns = {
+      ...ghIssueNotif.dnsRecords,
+      ...ghPrCommentNoReason.dnsRecords,
+      ...ghThreadWithSpoofedReason.dnsRecords,
+      ...ghSecurityAlert.dnsRecords,
+      ...ghCiFailure.dnsRecords,
+      ...ghBilling.dnsRecords,
+    };
+
+    const verify = async (raw: Uint8Array) => {
+      const res = await Effect.runPromise(
+        verifyAlertDkim(raw, DEFAULT_ALLOWED_DOMAINS).pipe(Effect.provide(mockDnsLayer(allDns))),
+      );
+      if (res._tag !== "DkimVerified") {
+        throw new Error(`Expected DkimVerified, got ${res._tag}: ${res.reason}`);
+      }
+      return res;
+    };
+
+    expect(checkGitHubLoopGuard(await verify(ghIssueNotif.raw))).not.toBeNull();
+    expect(checkGitHubLoopGuard(await verify(ghPrCommentNoReason.raw))).not.toBeNull();
+    expect(checkGitHubLoopGuard(await verify(ghThreadWithSpoofedReason.raw))).not.toBeNull();
+    expect(checkGitHubLoopGuard(await verify(ghSecurityAlert.raw))).toBeNull();
+    expect(checkGitHubLoopGuard(await verify(ghCiFailure.raw))).toBeNull();
+    expect(checkGitHubLoopGuard(await verify(ghBilling.raw))).toBeNull();
+
+    // End-to-end pass: issue notification is rejected and never creates a GitHub issue,
+    // while billing + security_alert + ci_activity create issues.
+    const objectKeys = [
+      "inbound/alerts/1-issue.eml",
+      "inbound/alerts/2-pr.eml",
+      "inbound/alerts/3-security.eml",
+      "inbound/alerts/4-ci.eml",
+      "inbound/alerts/5-billing.eml",
+    ] as const;
+    const rawMap = new Map<string, Uint8Array>([
+      ["inbound/alerts/1-issue.eml", ghIssueNotif.raw],
+      ["inbound/alerts/2-pr.eml", ghPrCommentNoReason.raw],
+      ["inbound/alerts/3-security.eml", ghSecurityAlert.raw],
+      ["inbound/alerts/4-ci.eml", ghCiFailure.raw],
+      ["inbound/alerts/5-billing.eml", ghBilling.raw],
+    ]);
+    const createdTitles: Array<string> = [];
+    const layer = Layer.mergeAll(
+      Layer.succeed(AlertBucket, {
+        listObjects: () => Effect.succeed(objectKeys),
+        downloadObject: (_bucket, key) => {
+          const raw = rawMap.get(key);
+          return raw !== undefined
+            ? Effect.succeed(raw)
+            : Effect.fail(AlertInboxError.make({ reason: "not found" }));
+        },
+      }),
+      Layer.succeed(AlertIssueTracker, {
+        ensureLabel: () => Effect.void,
+        findExistingIssueByMarker: () => Effect.succeed(null),
+        createIssue: (_repo, issue) =>
+          Effect.sync(() => {
+            createdTitles.push(issue.title);
+            return {
+              number: 800 + createdTitles.length,
+              url: `https://github.com/KvitBit/KvitBit/issues/${800 + createdTitles.length}`,
+            };
+          }),
+      }),
+      mockDnsLayer(allDns),
+    );
+
+    await Effect.scoped(
+      Effect.gen(function* () {
+        const store = yield* openAlertInboxStore(":memory:", false);
+        const pass = yield* runAlertInboxPass({
+          apply: true,
+          bucket: "kvitbit-prod-mail-archive-prod",
+          prefix: "inbound/alerts/",
+          repo: "KvitBit/KvitBit",
+          allowedDomains: DEFAULT_ALLOWED_DOMAINS,
+          maxPerPass: 20,
+          store,
+        });
+        expect(Arr.map(pass.rejected, (r) => r.objectKey)).toEqual([
+          "inbound/alerts/1-issue.eml",
+          "inbound/alerts/2-pr.eml",
+        ]);
+        expect(Arr.map(pass.created, (c) => c.objectKey)).toEqual([
+          "inbound/alerts/3-security.eml",
+          "inbound/alerts/4-ci.eml",
+          "inbound/alerts/5-billing.eml",
+        ]);
+        expect(createdTitles).toHaveLength(3);
+      }),
+    ).pipe(Effect.provide(layer), Effect.runPromise);
+  });
+
+  test("transactional mail guard rejects invites, verification, password resets, sign-in codes, welcome, and receipts while allowing real alerts and keeping redaction as defense in depth", async () => {
+    const sensitiveSubjects = [
+      "You've been invited to join PostHog",
+      "Let's verify your email",
+      "Reset your password for Neon",
+      "Your PostHog sign-in code: 123456",
+      "One-time passcode for login",
+    ];
+    const otherTransactionalSubjects = [
+      "Welcome to Resend",
+      "You're in. Ask PostHog what your team tracks",
+      "Your receipt from Blacksmith",
+      "Payment receipt #9912",
+    ];
+    const operationalSubjects = [
+      "[ALERT - No severity] HTTP 5xx ratio exceeds 5%",
+      "Payment failed for your KvitBit subscription",
+      "[GitHub] Your organization spending limit is 90% reached",
+      "Domain kvitbit.com expires in 14 days",
+    ];
+
+    const verifySubject = async (subject: string, body = "Your code is 849201.\r\n") => {
+      const msg = buildDkimSignedMessage({
+        algorithm: "ed25519-sha256",
+        signingDomain: "posthog.com",
+        selector: "ph1",
+        fromHeader: "PostHog <hey@posthog.com>",
+        subject,
+        body,
+      });
+      const res = await Effect.runPromise(
+        verifyAlertDkim(msg.raw, DEFAULT_ALLOWED_DOMAINS).pipe(
+          Effect.provide(mockDnsLayer(msg.dnsRecords)),
+        ),
+      );
+      if (res._tag !== "DkimVerified") {
+        throw new Error(`Expected DkimVerified, got ${res._tag}`);
+      }
+      return { msg, verified: res };
+    };
+
+    const sensitiveResults = await Promise.all(Arr.map(sensitiveSubjects, (s) => verifySubject(s)));
+    for (const { verified } of sensitiveResults) {
+      expect(checkTransactionalMailGuard(verified)).not.toBeNull();
+      // Defense in depth: if formatAlertIssue is ever called directly on a sensitive email, it redacts the body.
+      expect(isSensitiveAccountEmail(verified)).toBe(true);
+      const formatted = formatAlertIssue({
+        verified,
+        archiveUri: "gs://bucket/inbound/alerts/test.eml",
+        dedupKey: "deadbeef",
+      });
+      expect(formatted.body).toContain(
+        "[Redacted: account/security email body withheld — inspect full raw message at gs://bucket/inbound/alerts/test.eml]",
+      );
+      expect(formatted.body).not.toContain("849201");
+      expect(formatted.body).toContain("## Alert Metadata");
+      expect(formatted.body).toContain("## Alert Body");
+      expect(formatted.body).toContain("## Triage Note");
+      expect(formatted.body).toContain("<!-- kvitbit-alert-key:deadbeef -->");
+    }
+
+    const otherTransactionalResults = await Promise.all(
+      Arr.map(otherTransactionalSubjects, (s) => verifySubject(s)),
+    );
+    for (const { verified } of otherTransactionalResults) {
+      expect(checkTransactionalMailGuard(verified)).not.toBeNull();
+    }
+
+    const onboardingBodyDrip = await verifySubject(
+      "Ask PostHog what your team tracks",
+      "Your team saved you a seat.\r\nSomeone invited you to PostHog, so how about we get PostHog AI to show you around?\r\n",
+    );
+    expect(checkTransactionalMailGuard(onboardingBodyDrip.verified)).toContain(
+      "Rejected onboarding/marketing email",
+    );
+
+    const operationalResults = await Promise.all(
+      Arr.map(operationalSubjects, (s) => verifySubject(s, "Operational details 849201.\r\n")),
+    );
+    for (const { verified } of operationalResults) {
+      expect(checkTransactionalMailGuard(verified)).toBeNull();
+      expect(isSensitiveAccountEmail(verified)).toBe(false);
+      const formatted = formatAlertIssue({
+        verified,
+        archiveUri: "gs://bucket/inbound/alerts/test.eml",
+        dedupKey: "deadbeef",
+      });
+      expect(formatted.body).toContain("Operational details 849201.");
+    }
+
+    // End-to-end: a PostHog email verification message is rejected and never creates an issue.
+    const { msg } = await verifySubject(
+      "Let's verify your email",
+      "Your PostHog verification code is 654321.\r\n",
+    );
+    const createdIssues: Array<{ title: string; body: string }> = [];
+    const layer = Layer.mergeAll(
+      Layer.succeed(AlertBucket, {
+        listObjects: () => Effect.succeed(["inbound/alerts/verify.eml"]),
+        downloadObject: () => Effect.succeed(msg.raw),
+      }),
+      Layer.succeed(AlertIssueTracker, {
+        ensureLabel: () => Effect.void,
+        findExistingIssueByMarker: () => Effect.succeed(null),
+        createIssue: (_repo, issue) => {
+          createdIssues.push({ title: issue.title, body: issue.body });
+          return Effect.succeed({
+            number: 200,
+            url: "https://github.com/KvitBit/KvitBit/issues/200",
+          });
+        },
+      }),
+      mockDnsLayer(msg.dnsRecords),
+    );
+
+    await Effect.scoped(
+      Effect.gen(function* () {
+        const store = yield* openAlertInboxStore(":memory:", false);
+        const result = yield* runAlertInboxPass({
+          apply: true,
+          bucket: "bucket",
+          prefix: "inbound/alerts/",
+          repo: "KvitBit/KvitBit",
+          allowedDomains: DEFAULT_ALLOWED_DOMAINS,
+          maxPerPass: 10,
+          store,
+        });
+        expect(result.rejected).toHaveLength(1);
+        expect(result.rejected[0]?.objectKey).toBe("inbound/alerts/verify.eml");
+        expect(result.rejected[0]?.reason).toContain("Rejected account/transactional email");
+        expect(result.created).toHaveLength(0);
+        expect(createdIssues).toHaveLength(0);
+      }),
+    ).pipe(Effect.provide(layer), Effect.runPromise);
   });
 });

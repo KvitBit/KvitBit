@@ -85,6 +85,64 @@ that record in a verification commit after the product changes.
 
 ## Verification record
 
+At `551e0883619440cb96fa820812637f49e2008fbe` (rebased cleanly from
+`1e2455ada1561e9603021d01283a632fe0866182` onto `012bfa10d5c8`),
+request-time SSR with Vite SSR bundle (`dist-ssr/entry-server.js`), in-process
+session resolution, `kb_last_ws` cookie mirroring, and Phase 2 data preloading
+for `/android`, `/i/:token`, and `/invite/:token` passed all 143 Playwright
+cases across desktop and mobile Chromium (`auth.spec.ts`, `smoke.spec.ts`, and
+`feedback.spec.ts`, 141 passed on port 34253 with one worker plus the 2
+reminders layout cases and both desktop/mobile `dist-ssr` preloaded `/android`
+cases verified on port 34255 using Playwright 1.65.1, Chromium 159.0.8154.6,
+Bun 1.4.4, and Node 24.18.0). The new smoke test verifies compiled `dist-ssr`
+preloaded `/android` HTML hydrates with in-place DOM node adoption, interactive
+locale switching, zero console/page errors, and zero redundant
+`/api/mobile/releases/latest` fetch. `bun run check:changed`, `bun run --filter
+@kvitbit/web build` (client `dist/` + SSR `dist-ssr/`), `apps/web/test/ssr.smoke.test.ts`
+(64 tests), and `apps/server/test/http` (78 tests) passed.
+
+At `2a2a67e5` (rebased cleanly from `452da07bd7b3b1f1e0040d67ef5b782c362b92c5`
+onto `origin/main`; PR CI passed on `97d954ff`), making the public header a
+`@container` with progressive collapse (`Mark` below `500px`, full `Lockup` at
+`500px+`, and `Account` icon + label at `580px+` with the `user` icon always
+visible) and migrating component/page responsive breakpoints across
+`apps/web/src` from viewport media queries to container queries passed all 115
+auth, smoke, and feedback Playwright tests across desktop and mobile Chromium
+(one worker on ports 34189 and 34190 with Playwright 1.65.1, Chromium
+159.0.8154.6, Bun 1.4.4, and Node 24.18.0). The new smoke test verifies a
+single-line public header with zero horizontal overflow at `432 × 809` and
+`390 × 844`, full `Lockup` with icon-only Account at `540 × 809`, and full
+`Lockup` plus Account text at `640 × 809`. `bun run check:changed`,
+`bun run verify:formal --check-digests`, and the static web build
+(`dist/index.html`, hashed assets, `dist/assets/brand`, `dist/fonts`) passed.
+
+At `5a36432553bc219bc69dd5da5e52a41c670ab1f8` (rebased cleanly from `3f28e3e2`
+onto `530f0ff0`), clearing the captured area
+screenshot and pending comment when dismissing the visual feedback dialog via
+Close or Escape (or removing the last pin or screenshot) passed all 27
+Playwright tests in `feedback.spec.ts` across desktop and mobile Chromium (one
+worker on port 34193 with Playwright 1.65.1, Chromium 159.0.8154.6, Bun 1.4.4,
+and Node 24.18.0). `bun run crapload`, `bun run check:changed`, and the
+`apps/web` production Vite build passed.
+
+At `dc9840e9f2cc36a7d63fcf0a9056db0a799fca81` (rebased cleanly from `b4cd0209`
+onto `e5a35982`; PR CI passed on `05282b9c`), removing unused
+`missingPipeableSignature:off` directives, converting remaining multi-arg
+`view`, badge, `withAttributes`, `assertActionOwner`, and `renderActions`
+exports to `Fn.dual`, moving `App = makeApp()` out of `apps/web/src/main.etsx`
+into test support, and narrowing `packages/effect-ui-jsx/src/runtime.ts` to a
+single `next-line` directive on `comp` passed all 137 Playwright cases across
+desktop and mobile Chromium (`auth.spec.ts`, `smoke.spec.ts`, and
+`feedback.spec.ts`) with one worker on port 34191 (136 passed on the initial
+pass; the mobile reminder-checkbox layout flake passed 4/4 on re-run on port
+34192; Playwright 1.65.1, Chromium 159.0.8154.6, Bun 1.4.4, and Node 24.18.0).
+`bun run check:changed` (Biome, Crapload, all 12 workspace typechecks, scripts
+and formal typechecks), `bun run --filter @kvitbit/effect-ui-jsx test`,
+`bun test apps/web` (270 tests), `bun run knip:check`,
+`bun run verify:formal --check-digests`, and the `apps/web` production build
+(`dist/index.html`, hashed assets, `dist/assets/brand`, and `dist/fonts`)
+passed.
+
 At `50a05b87ba3c17a49cc57819a345395cd87d04ee` (rebased from `7c4380f3` onto
 `2be216e4`), the change that sends a signed-in visitor of `/` to their
 dashboard passed all 133 Playwright cases. The run covered desktop and mobile

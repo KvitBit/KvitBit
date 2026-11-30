@@ -133,6 +133,37 @@ describe("Push-Fuse 2:1 brand loader", () => {
       // Negative elapsed times wrap cleanly without NaN.
       const wrapped = sampleLoaderFrame({ master, elapsedMs: -LOADER_BEAT_MS });
       expect(wrapped.chevronX).toBe(m.strikeX);
+
+      // Wrap window (98.67%..100%) snaps straight back behind the chevron mask without sweeping left.
+      for (const p of [0.987, 0.9885, 0.99, 0.995]) {
+        const wrapFrame = sampleLoaderFrame({ master, elapsedMs: LOADER_BEAT_MS * 6 * p });
+        expect(wrapFrame.units[0].rideX).toBe(0);
+        expect(wrapFrame.units[0].half1X).toBe(-85);
+        expect(wrapFrame.units[0].half2X).toBe(-68);
+      }
+    }
+  });
+
+  test("loader SVGs snap wraps with step-end and define canonical reduced-motion rules", () => {
+    for (const master of ["light", "dark"] as const) {
+      const svg = loaderSvg({ master });
+      expect(svg).toContain(
+        "98.67% { transform: translateX(146.88px); animation-timing-function: step-end; }",
+      );
+      expect(svg).toContain(
+        "26.67%, 98.67% { transform: translateX(0px); animation-timing-function: step-end; }",
+      );
+      expect(svg).toContain(
+        "51% { transform: translate(0px, 2.8px); animation-timing-function: step-end; }",
+      );
+      expect(svg).toContain(
+        "99% { transform: translate(0px, 137.2px); animation-timing-function: step-end; }",
+      );
+      expect(svg).toContain(
+        ".kv-chevron, .kv-stem, .kv-u0, .kv-h1, .kv-h2 { animation: none; transform: none; }",
+      );
+      expect(svg).toContain(".kv-u1, .kv-u2 { animation: none; opacity: 0; }");
+      expect(svg).toContain(".kv-root { animation: kv-pulse 2.2s ease-in-out infinite; }");
     }
   });
 });

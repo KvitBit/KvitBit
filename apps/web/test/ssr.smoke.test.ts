@@ -4,11 +4,16 @@
  * the suite stays valid both on the base scaffold and after all page groups merge.
  */
 import { describe, expect, test } from "bun:test";
+import { ReleaseInfo } from "@kvitbit/api-contract";
+import { InvitationPeek, SharedDocumentView } from "@kvitbit/domain";
 import { I18n } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { Locale } from "../src/app/prefs";
-import { DEMO_USER, DEMO_WORKSPACE, demoId } from "../src/demo/shell";
+import { DEMO_USER, DEMO_WORKSPACE, DEMO_WORKSPACES, demoId } from "../src/demo/shell";
+import { renderSsrEffect } from "../src/entry-server";
 import { anonymous, renderPath, signedIn, WS } from "./support";
 
 const LOCALES = I18n.LOCALES;
@@ -184,10 +189,156 @@ describe("server render smoke (all route groups × cs/en)", () => {
       locale: "en",
       session: signedIn,
     });
-    expect(html).toContain('<main class="grow" id="main">');
+    expect(html).toContain('<main class="@container grow" id="main">');
     expect(html).toContain("sticky bottom-0 z-25");
     expect(html).toContain('data-slot="bottom-nav"');
     expect(html).not.toContain("fixed right-0 bottom-0 left-0");
     expect(html).toContain("</main><nav");
+  });
+
+  test("entry-server renders remembered workspace from kb_last_ws cookie and respects Accept-Language", async () => {
+    const secondWs = DEMO_WORKSPACES[1];
+    expect(secondWs).toBeDefined();
+    if (secondWs === undefined) return;
+    const rendered = await Effect.runPromise(
+      renderSsrEffect({
+        path: "/",
+        today: "2026-11-29",
+        cookieHeader: `kb_last_ws=${encodeURIComponent(secondWs.slug)}`,
+        acceptLanguage: "en-US,en;q=0.9",
+        session: signedIn,
+      }),
+    );
+    expect(rendered.locale).toBe("en");
+    expect(rendered.html).toContain('data-slot="sidebar"');
+    expect(rendered.html).toContain(secondWs.name);
+    expect(rendered.hydration).toContain(secondWs.slug);
+  });
+
+  test("entry-server preloads /android, /i/:token, and /invite/:token without loading skeletons", async () => {
+    const release = await Effect.runPromise(
+      Schema.decodeEffect(ReleaseInfo)({
+        version: "2.0.0",
+        versionCode: 20000,
+        releasedAt: "2026-11-29T10:00:00.000Z",
+        apkUrl: "/api/mobile/releases/2.0.0/apk",
+        apkSha256: Str.repeat(64)("b"),
+        sizeBytes: 5_000_000,
+        signingCertSha256: "AA:BB:CC",
+        minAndroidSdk: 28,
+        obtainiumUrl:
+          "https://apps.obtainium.imranr.dev/redirect?r=obtainium%3A%2F%2Fapp%2Fkvitbit",
+      }),
+    );
+    const androidSsr = await Effect.runPromise(
+      renderSsrEffect({
+        path: "/android",
+        today: "2026-11-29",
+        acceptLanguage: "en",
+        session: anonymous,
+        initialData: { _tag: "AndroidRelease", release },
+      }),
+    );
+    expect(androidSsr.html).toContain("2.0.0");
+    expect(androidSsr.html).toContain("/api/mobile/releases/2.0.0/apk");
+    expect(androidSsr.html).not.toContain("kb-skeleton");
+
+    const peek = await Effect.runPromise(
+      Schema.decodeEffect(InvitationPeek)({
+        workspaceName: "Preloaded Studio s.r.o.",
+        inviterName: "Eva",
+        role: "member",
+        email: "new@example.test",
+        status: "pending",
+        expiresAt: "2026-12-31T00:00:00Z",
+      }),
+    );
+    const inviteSsr = await Effect.runPromise(
+      renderSsrEffect({
+        path: "/invite/preload-token",
+        today: "2026-11-29",
+        acceptLanguage: "en",
+        session: anonymous,
+        initialData: { _tag: "Invitation", token: "preload-token", peek },
+      }),
+    );
+    expect(inviteSsr.html).toContain("Preloaded Studio s.r.o.");
+    expect(inviteSsr.html).toContain("new@example.test");
+    expect(inviteSsr.html).not.toContain("kb-skeleton");
+
+    const doc = await Effect.runPromise(
+      Schema.decodeEffect(Schema.toCodecJson(SharedDocumentView))({
+        kind: "invoice",
+        number: "2026-9999",
+        status: "issued",
+        settlement: "unpaid",
+        taxDocument: true,
+        dates: {
+          issuedOn: "2026-11-20",
+          taxableSupplyOn: "2026-11-20",
+          dueOn: "2026-12-04",
+        },
+        issuer: {
+          workspaceId: DEMO_WORKSPACE.id,
+          name: "Preloaded Issuer s.r.o.",
+          ico: "12345678",
+          dic: null,
+          address: { street: "Main 1", city: "Prague", postalCode: "11000", country: "CZ" },
+          registerEntry: null,
+          email: "billing@issuer.test",
+          phone: null,
+          web: null,
+          regime: "non_vat",
+          bankAccount: null,
+        },
+        branding: {
+          pdfTemplate: "classic",
+          accentColor: "#0F5D42",
+          footerText: null,
+          theme: null,
+          logo: null,
+          stamp: null,
+        },
+        contact: {
+          contactId: demoId(301),
+          name: "Preloaded Customer s.r.o.",
+          ico: null,
+          dic: null,
+          legalForm: null,
+          address: { street: "Second 2", city: "Brno", postalCode: "60200", country: "CZ" },
+          billingEmails: [],
+        },
+        lines: [],
+        totals: {
+          buckets: [],
+          net: { amount: "5000.00", currency: "CZK" },
+          vat: { amount: "0.00", currency: "CZK" },
+          roundingAdjustment: { amount: "0.00", currency: "CZK" },
+          gross: { amount: "5000.00", currency: "CZK" },
+          vatCzk: null,
+        },
+        statutoryNotes: [],
+        paymentQr: null,
+        language: "en",
+        amountDue: { amount: "5000.00", currency: "CZK" },
+        correctsNumber: null,
+        note: null,
+        updatedAt: null,
+        pdfUrl: "/api/v1/share/preload-share/pdf",
+        viewerIsIssuer: false,
+      }),
+    );
+    const shareSsr = await Effect.runPromise(
+      renderSsrEffect({
+        path: "/i/preload-share",
+        today: "2026-11-29",
+        acceptLanguage: "en",
+        session: anonymous,
+        initialData: { _tag: "Share", token: "preload-share", doc },
+      }),
+    );
+    expect(shareSsr.html).toContain("2026-9999");
+    expect(shareSsr.html).toContain("Preloaded Issuer s.r.o.");
+    expect(shareSsr.html).not.toContain("kb-skeleton");
   });
 });

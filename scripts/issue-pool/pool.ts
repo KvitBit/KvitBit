@@ -5,6 +5,8 @@ import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 
 export const feedbackLabel = "visual-feedback";
+export const alertLabel = "alert";
+export const poolLabels = [feedbackLabel, alertLabel] as const;
 export const claimedLabel = "visual-feedback:claimed";
 
 interface Issue {

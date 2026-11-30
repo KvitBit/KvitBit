@@ -284,11 +284,6 @@
             "options": { "diagnosticSeverity": { "missingPipeableSignature": "off" } }
           },
           {
-            // Effect UI defines App's callable signature and attaches runtime properties.
-            "include": ["apps/web/src/main.etsx"],
-            "options": { "diagnosticSeverity": { "missingPipeableSignature": "off" } }
-          },
-          {
             // Playwright emits real browser console events to probe feedback redaction.
             "include": ["apps/web/e2e/feedback.spec.ts"],
             "options": { "diagnosticSeverity": { "globalConsole": "off" } }

@@ -14,7 +14,9 @@ import { defaultPrefs, type Locale } from "../../src/app/prefs";
 import { BrowserRoutes, href } from "../../src/app/routing";
 import type { SessionState } from "../../src/app/session";
 import { DEMO_USER, DEMO_WORKSPACE, DEMO_WORKSPACES } from "../../src/demo/shell";
-import { App, type Flags, Navigate } from "../../src/main.etsx";
+import { type Flags, makeApp, Navigate } from "../../src/main.etsx";
+
+const App = makeApp();
 
 const titlePattern = /<title[^>]*>([^<]*)<\/title>/;
 
