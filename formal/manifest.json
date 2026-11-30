@@ -674,6 +674,220 @@
       }
     },
     {
+      "id": "outbox.alerts",
+      "skill": "verify-outbox-recurring",
+      "tier": 1,
+      "kind": "tlc",
+      "syncCommit": "b623cd4",
+      "spec": "formal/outbox/AlertFanout.tla",
+      "config": "formal/outbox/AlertFanout.cfg",
+      "mutants": [
+        {
+          "name": "start-before-commit",
+          "config": "formal/outbox/AlertFanout_mutant_start_before_commit.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "StartedOnlyCommitted"
+          },
+          "description": "startFanout inside the host transaction (emit.ts:71 without afterCommit): a rolled-back event gets a workflow"
+        },
+        {
+          "name": "no-event-dedupe",
+          "config": "formal/outbox/AlertFanout_mutant_no_event_dedupe.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "OneEventPerDedupeKey"
+          },
+          "description": "insertEvent without ON CONFLICT (workspace_id, dedupe_key): a repeated emit writes a second event"
+        },
+        {
+          "name": "no-inbox-dedupe",
+          "config": "formal/outbox/AlertFanout_mutant_no_inbox_dedupe.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "OneInboxRowPerUserDedupe"
+          },
+          "description": "fanout without its status guard (steps.ts:143) and the notifications(user_id, alert_event_id) unique key: a duplicate fan-out start writes a second inbox row"
+        },
+        {
+          "name": "no-claim-recheck",
+          "config": "formal/outbox/AlertFanout_mutant_no_claim_recheck.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoDeliveryToIneligible"
+          },
+          "description": "claim without the J3 re-check (steps.ts:157): a Member removed, demoted or deleted after fan-out is still mailed"
+        },
+        {
+          "name": "no-sending-recheck",
+          "config": "formal/outbox/AlertFanout_mutant_no_sending_recheck.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoDeliveryToIneligible"
+          },
+          "description": "claim returns a sending row without the re-check (steps.ts:197): the restart after a crash past claim mails a Member removed meanwhile"
+        },
+        {
+          "name": "no-reconcile",
+          "config": "formal/outbox/AlertFanout_mutant_no_reconcile.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "temporal"
+          },
+          "description": "reconcileStaleAlerts removed: a host that dies before its afterCommit hook leaves the event pending forever"
+        }
+      ],
+      "timeoutSeconds": 180,
+      "coveredFiles": [
+        {
+          "path": "packages/core/src/modules/notifications/emit.ts",
+          "sha256": "36fff157829c10ce6518fbfc0fd5aa2f89a3c712281f49af21e9045848d52f0b"
+        },
+        {
+          "path": "packages/core/src/modules/notifications/steps.ts",
+          "sha256": "7428857e27d58b4b36c1a9deab62911673990183ad032a4f55a0f836a02e833e"
+        },
+        {
+          "path": "packages/core/src/modules/notifications/jobs.ts",
+          "sha256": "cf27759623b4bf1d8098e79641c20960840ae8ff00482a1debc85dd5020288ec"
+        },
+        {
+          "path": "packages/core/src/modules/notifications/repo.ts",
+          "sha256": "9965b8712256c09a359610e706b8e14a38b331087aae424fb9c08151c3ed88dc"
+        },
+        {
+          "path": "packages/core/src/modules/notifications/topics.ts",
+          "sha256": "f71864d6bea94d291e4d732d0452259b0fef6630ad730992499132f6591b7434"
+        },
+        {
+          "path": "packages/core/src/store/memory.ts",
+          "sha256": "03fb0e5135ad7d292b007fb9d6ab1fe113ba38e6c2f175e32e1238f681824c80"
+        },
+        {
+          "path": "packages/core/src/store/CoreStore.ts",
+          "sha256": "3fd2f1b7274712abb6c59c830221a06ad03d220c1d2dc1c5414baf991b6687b7"
+        },
+        {
+          "path": "apps/server/src/runtime/workflows.ts",
+          "sha256": "952726e9ce3cc5642f527c559e64591c4993fbbb1c9115026f8f9c17d957c9e0"
+        }
+      ],
+      "guardedSymbols": [
+        "Alerts.emit",
+        "NotificationsRepo.insertEvent (alert_events(workspace_id, dedupe_key) unique)",
+        "CoreStore.afterCommit",
+        "CoreStore.transaction",
+        "fanout",
+        "fanoutLocked",
+        "NotificationsRepo.insertNotification (notifications(user_id, alert_event_id) unique)",
+        "NotificationsRepo.insertDelivery (notification_deliveries(notification_id, channel) unique)",
+        "ineligible",
+        "targets",
+        "claim",
+        "dispatch",
+        "giveUp",
+        "deliver",
+        "reconcileStaleAlerts",
+        "NotificationsRepo.findStaleEvents",
+        "NotificationsRepo.findStaleDeliveries",
+        "AlertJobs.startFanout",
+        "AlertJobs.startDispatch",
+        "handleNotificationDispatch (claim, dispatch retried while NotificationRetry, give-up)"
+      ],
+      "bounds": "base: 2 host transactions emitting one dedupe key (commit or rollback), 1 targeted user, 2 crashes (host before its hook, fan-out, dispatch at any step), 1 duplicate or stale start, 1 provider failure (5 outcomes incl. outcome_unknown sent/not sent), 2 dispatch attempts per execution, 1 membership removal, role change or account deletion; 64,624 distinct states; mutants: 0-1 crash, as their configs state",
+      "assumptions": [
+        "Each transaction is one step: the memory store serializes transactions and Postgres serializes the dedupe insert on its unique index; Postgres locking is not checked here (pg-contention)",
+        "AlertFanoutWorkflow and NotificationDispatchWorkflow run keyed by the row id: a start for a live execution attaches to it (J1); modelled as one execution slot per row",
+        "The model has no clock: reconcileStaleAlerts staleness only delays it, so it may fire once the row's execution is not live",
+        "NoDeliveryToIneligible is checked at the claim (J3 re-check) of the execution that calls the provider. A change between that claim and the call, including a durable retry sleep of the dispatch activity (workflows.ts handleNotificationDispatch retries dispatch without re-claiming), is not checked",
+        "Preferences are left out (every channel enabled); the unknown-topic failed status is left out",
+        "The provider may accept a message twice (no dedupe assumed); fairness per component: each host transaction and hook, each workflow execution, the reconcile cron"
+      ],
+      "toolVersions": {
+        "tla2tools": "1.7.4",
+        "java": "17"
+      }
+    },
+    {
+      "id": "outbox.alerts-replay",
+      "skill": "verify-outbox-recurring",
+      "tier": 1,
+      "kind": "replay",
+      "syncCommit": "b623cd4",
+      "replay": ["formal/outbox/alerts.replay.test.ts"],
+      "timeoutSeconds": 120,
+      "coveredFiles": [
+        {
+          "path": "packages/core/src/modules/notifications/emit.ts",
+          "sha256": "36fff157829c10ce6518fbfc0fd5aa2f89a3c712281f49af21e9045848d52f0b"
+        },
+        {
+          "path": "packages/core/src/modules/notifications/steps.ts",
+          "sha256": "7428857e27d58b4b36c1a9deab62911673990183ad032a4f55a0f836a02e833e"
+        },
+        {
+          "path": "packages/core/src/modules/notifications/jobs.ts",
+          "sha256": "cf27759623b4bf1d8098e79641c20960840ae8ff00482a1debc85dd5020288ec"
+        },
+        {
+          "path": "packages/core/src/modules/notifications/repo.ts",
+          "sha256": "9965b8712256c09a359610e706b8e14a38b331087aae424fb9c08151c3ed88dc"
+        },
+        {
+          "path": "packages/core/src/modules/notifications/topics.ts",
+          "sha256": "f71864d6bea94d291e4d732d0452259b0fef6630ad730992499132f6591b7434"
+        },
+        {
+          "path": "packages/core/src/store/memory.ts",
+          "sha256": "03fb0e5135ad7d292b007fb9d6ab1fe113ba38e6c2f175e32e1238f681824c80"
+        },
+        {
+          "path": "packages/core/src/store/CoreStore.ts",
+          "sha256": "3fd2f1b7274712abb6c59c830221a06ad03d220c1d2dc1c5414baf991b6687b7"
+        },
+        {
+          "path": "apps/server/src/runtime/workflows.ts",
+          "sha256": "952726e9ce3cc5642f527c559e64591c4993fbbb1c9115026f8f9c17d957c9e0"
+        }
+      ],
+      "guardedSymbols": [
+        "Alerts.emit",
+        "NotificationsRepo.insertEvent (alert_events(workspace_id, dedupe_key) unique)",
+        "CoreStore.afterCommit",
+        "CoreStore.transaction",
+        "fanout",
+        "fanoutLocked",
+        "NotificationsRepo.insertNotification (notifications(user_id, alert_event_id) unique)",
+        "NotificationsRepo.insertDelivery (notification_deliveries(notification_id, channel) unique)",
+        "ineligible",
+        "targets",
+        "claim",
+        "dispatch",
+        "giveUp",
+        "deliver",
+        "reconcileStaleAlerts",
+        "NotificationsRepo.findStaleEvents",
+        "NotificationsRepo.findStaleDeliveries",
+        "AlertJobs.startFanout",
+        "AlertJobs.startDispatch",
+        "handleNotificationDispatch (claim, dispatch retried while NotificationRetry, give-up)"
+      ],
+      "bounds": "one Workspace (owner, admin, member, accountant), workspace.api_key_created targeting owner and admin; replays: the happy path, a rolled-back emit, a repeated dedupe key, a duplicate fan-out, crashes before the host hook, before the fan-out hook and after claim, removal, demotion and account deletion after fan-out and after claim, provider not_accepted / rejected / outcome_unknown and give-up",
+      "assumptions": [
+        "In-memory CoreStore (serialized transactions) and AlertJobsMemory recording starts; a workflow execution is played by calling its step for each recorded start",
+        "Crash points are a recorded start that is dropped, or a step that is not run",
+        "Recovery tests drive the real reconcileStaleAlerts past its threshold"
+      ],
+      "toolVersions": {
+        "bun": "1.4.2"
+      }
+    },
+    {
       "id": "numbering.allocator",
       "skill": "verify-numbering",
       "tier": 1,
