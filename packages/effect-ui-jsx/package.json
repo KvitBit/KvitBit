@@ -23,7 +23,8 @@
     "lint": "biome check --error-on-warnings . && bun ../../scripts/biome-etsx.mjs check .",
     "typecheck": "bun --bun effect-tsgo tsc@7.1.0-beta -p tsconfig.json --runExternalCode",
     "test": "bun test test",
-    "test:suite": ":"
+    "test:suite": ":",
+    "coverage": "bun ../../scripts/coverage.ts --workspace packages/effect-ui-jsx"
   },
   "dependencies": {
     "@babel/parser": "7.29.15",

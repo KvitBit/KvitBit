@@ -16,7 +16,8 @@
     "test:migration": "bun test test/migration.test.ts",
     "test:core-alignment": "bun test test/core-alignment.test.ts",
     "test:server-alignment": "bun test test/server-persistence-alignment.test.ts",
-    "db:generate": "drizzle-kit generate"
+    "db:generate": "drizzle-kit generate",
+    "coverage": "bun ../../scripts/coverage.ts --workspace packages/db"
   },
   "dependencies": {
     "@effect/sql-pg": "4.1.4",

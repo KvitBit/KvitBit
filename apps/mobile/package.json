@@ -20,7 +20,8 @@
     "test:pwa": "bun test scripts",
     "test:core": "bun test src/config src/platform src/runtime src/session src/theme src/ui src/updates",
     "test:features": "bun test src/features",
-    "release:apk": "bun ../../scripts/release/mobile-release.ts build"
+    "release:apk": "bun ../../scripts/release/mobile-release.ts build",
+    "coverage": "bun ../../scripts/coverage.ts --workspace apps/mobile"
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.17",

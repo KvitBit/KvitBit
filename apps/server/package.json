@@ -14,7 +14,8 @@
     "test:persistence": "bun test test/persistence",
     "test:http": "bun test test/http",
     "test:mcp": "bun test test/mcp",
-    "test:runtime": "bun test test/runtime test/analytics.test.ts"
+    "test:runtime": "bun test test/runtime test/analytics.test.ts",
+    "coverage": "bun ../../scripts/coverage.ts --workspace apps/server"
   },
   "dependencies": {
     "@better-auth/oauth-provider": "1.7.27",
