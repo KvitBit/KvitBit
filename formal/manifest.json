@@ -1485,7 +1485,7 @@
         },
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "1fd06088237e9bf3ee2e7dba5fe49f5704254c7dc6238db2154add35f2aae55e"
+          "sha256": "9e3ffd1518ba02431901ba0e2e63c245fcb4a8adaeffee68553c0bb845990246"
         }
       ],
       "guardedSymbols": [
