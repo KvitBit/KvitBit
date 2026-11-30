@@ -1469,7 +1469,7 @@
         },
         {
           "path": "infra/alchemy/src/config.ts",
-          "sha256": "4ef8b39f01135fa8c15a952db965a18859ef534cd05572c5758f472ad73df720"
+          "sha256": "38f2d67fe384ae93677b907f45446f3012314badc7debacffca621ac894d2b4f"
         },
         {
           "path": "infra/alchemy/src/env.ts",
