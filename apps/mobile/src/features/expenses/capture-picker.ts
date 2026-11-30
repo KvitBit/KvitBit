@@ -1,9 +1,11 @@
 /** Camera, gallery and document picker ports for expense receipt capture. */
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
+import { Platform } from "react-native";
 import type { LocalFile } from "../../platform/transfer";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import { runFeatureEffect } from "../ui-effect";
@@ -88,13 +90,54 @@ const runPicker = (fallback: string) => (effect: Effect.Effect<PickerOutcome, Pi
     ),
   );
 
+const fileToPickerAsset = (file: File): PickerAsset => ({
+  uri: URL.createObjectURL(file),
+  fileName: file.name,
+  mimeType: file.type === "" ? undefined : file.type,
+  fileSize: file.size,
+});
+
+// Bypass expo-image-picker's web shim: it emits capture="camera" and accept=",image/*",
+// and awaiting camera permissions before clicking breaks mobile browser gesture activation.
+const openWebCamera = Effect.fn("CapturePicker.openWebCamera")(function* () {
+  if (globalThis.document === undefined) return { _tag: "Cancelled" } as const;
+  const result = yield* Deferred.make<PickerAsset | null>();
+  yield* Effect.sync(() => {
+    const input = document.createElement("input");
+    input.style.display = "none";
+    input.type = "file";
+    input.accept = "image/*";
+    input.setAttribute("capture", "environment");
+    let settled = false;
+    const finish = (picked: PickerAsset | null) => {
+      if (settled) return;
+      settled = true;
+      input.remove();
+      Deferred.doneUnsafe(result, Effect.succeed(picked));
+    };
+    input.addEventListener("change", () => {
+      const file = input.files?.[0];
+      finish(file === undefined ? null : fileToPickerAsset(file));
+    });
+    input.addEventListener("cancel", () => finish(null));
+    document.body.appendChild(input);
+    input.click();
+  });
+  const asset = yield* Deferred.await(result);
+  if (asset === null) return { _tag: "Cancelled" } as const;
+  const file = yield* assetToLocalFile(asset, "receipt-1.jpg", "image/jpeg");
+  return { _tag: "Picked", files: [file] } as const;
+});
+
 export const defaultReceiptPicker: ReceiptPicker = {
   takePhoto: Effect.fn("CapturePicker.takePhoto")(function* () {
+    if (Platform.OS === "web") return yield* openWebCamera();
     const permission = yield* fromMobilePromise(ImagePicker.requestCameraPermissionsAsync);
     if (!permission.granted) return { _tag: "PermissionDenied" } as const;
     const result = yield* fromMobilePromise(() =>
       ImagePicker.launchCameraAsync({
         mediaTypes: ["images"],
+        cameraType: ImagePicker.CameraType.back,
         quality: 0.85,
       }),
     );
