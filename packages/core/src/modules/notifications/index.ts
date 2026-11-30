@@ -1,5 +1,14 @@
 /** Member Alerts (ADR-0009): topic policy, stored rows, emit, and the fan-out/dispatch job steps. */
 export { type AlertInput, Alerts, AlertsLive, AlertsTestLayer } from "./emit";
+export {
+  INBOX_MAX_LIMIT,
+  Inbox,
+  InboxLive,
+  type InboxPage,
+  type PreferenceChange,
+  type PreferenceView,
+  type UnreadCount,
+} from "./inbox";
 export { AlertJobs, AlertJobsMemory, type StartedAlertJob, StartedAlertJobs } from "./jobs";
 export {
   type AlertEventRecord,

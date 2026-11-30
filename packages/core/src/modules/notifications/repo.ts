@@ -20,7 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import type { StoreUnavailable } from "../../store/CoreStore";
-import { type Collection, MemoryTables } from "../../store/tables";
+import { type Collection, MemoryTables, type Query } from "../../store/tables";
 import {
   ALERT_EVENTS_DEDUPE,
   type AlertEventRecord,
@@ -42,6 +42,27 @@ export interface NotificationPreference {
 }
 
 type Fail = StoreUnavailable;
+
+export interface InboxQuery {
+  readonly userId: UserId;
+  readonly workspaceIds: ReadonlyArray<WorkspaceId>;
+  readonly unreadOnly: boolean;
+  readonly limit: number;
+  /** `[createdAt, id]` of the last row of the previous page. */
+  readonly after: readonly [string, string] | null;
+}
+
+export interface UnreadSummary {
+  readonly count: number;
+  readonly newest: string | null;
+}
+
+export interface MarkReadInput {
+  readonly userId: UserId;
+  readonly workspaceIds: ReadonlyArray<WorkspaceId>;
+  readonly id: NotificationId | null;
+  readonly at: string;
+}
 
 export class NotificationsRepo extends Context.Service<
   NotificationsRepo,
@@ -89,6 +110,26 @@ export class NotificationsRepo extends Context.Service<
       topic: string,
     ) => Effect.Effect<ReadonlyArray<NotificationPreference>, Fail>;
     readonly setPreference: (preference: NotificationPreference) => Effect.Effect<void, Fail>;
+    /** Every stored preference of one user (account settings). */
+    readonly preferencesOfUser: (
+      userId: UserId,
+    ) => Effect.Effect<ReadonlyArray<NotificationPreference>, Fail>;
+    /** The user's inbox in `workspaceIds`, newest first, keyset-paged after `after`. */
+    readonly listInbox: (
+      query: InboxQuery,
+    ) => Effect.Effect<ReadonlyArray<NotificationRecord>, Fail>;
+    /** Unread rows of the user in `workspaceIds` and the newest unread `createdAt`. */
+    readonly unreadSummary: (
+      userId: UserId,
+      workspaceIds: ReadonlyArray<WorkspaceId>,
+    ) => Effect.Effect<UnreadSummary, Fail>;
+    /** The user's own row by id, in any Workspace. */
+    readonly findOwnNotification: (
+      userId: UserId,
+      id: NotificationId,
+    ) => Effect.Effect<Option.Option<NotificationRecord>, Fail>;
+    /** Sets `readAt` on the user's unread rows (all of `workspaceIds`, or only `id`). */
+    readonly markRead: (input: MarkReadInput) => Effect.Effect<number, Fail>;
     /** Cross-tenant (OutboxReconcile): events `pending`/`fanning_out` with `updatedAt < before`. */
     readonly findStaleEvents: (
       before: string,
@@ -128,6 +169,7 @@ export const NotificationsRepoMemory: Layer.Layer<NotificationsRepo, never, Memo
       return NotificationsRepo.of({
         ...eventOps(events),
         ...inboxOps(inbox, prefs),
+        ...userInboxOps(inbox, prefs),
         ...deliveryOps(inbox, deliveries),
         ...purgeOps(events, inbox, deliveries),
       });
@@ -186,6 +228,63 @@ const inboxOps = (
   setPreference: Effect.fn("NotificationsRepo.setPreference")((preference) =>
     Ref.update(prefs, (all) => new Map(all).set(prefKey(preference), preference)),
   ),
+});
+
+const unreadOf = (
+  inbox: Collection<NotificationRecord>,
+  userId: UserId,
+  workspaceIds: ReadonlyArray<WorkspaceId>,
+) =>
+  workspaceIds.length === 0
+    ? Effect.succeed<ReadonlyArray<NotificationRecord>>([])
+    : inbox.listGlobal({
+        where: { userId, readAt: null },
+        whereIn: { workspaceId: workspaceIds },
+        orderBy: ["createdAt"],
+        direction: "desc",
+      });
+
+const userInboxOps = (
+  inbox: Collection<NotificationRecord>,
+  prefs: Ref.Ref<ReadonlyMap<string, NotificationPreference>>,
+): Pick<
+  NotificationsRepo["Service"],
+  "preferencesOfUser" | "listInbox" | "unreadSummary" | "findOwnNotification" | "markRead"
+> => ({
+  preferencesOfUser: Effect.fn("NotificationsRepo.preferencesOfUser")(function* (userId) {
+    const all = yield* Ref.get(prefs);
+    return EffectArray.filter(EffectArray.fromIterable(all.values()), (p) => p.userId === userId);
+  }),
+  listInbox: Effect.fn("NotificationsRepo.listInbox")(function* (q) {
+    if (q.workspaceIds.length === 0) return [];
+    const query: Query<NotificationRecord> = {
+      where: q.unreadOnly ? { userId: q.userId, readAt: null } : { userId: q.userId },
+      whereIn: { workspaceId: q.workspaceIds },
+      orderBy: ["createdAt"],
+      direction: "desc",
+      limit: q.limit,
+    };
+    return yield* inbox.listGlobal(q.after === null ? query : { ...query, after: q.after });
+  }),
+  unreadSummary: Effect.fn("NotificationsRepo.unreadSummary")(function* (userId, workspaceIds) {
+    const rows = yield* unreadOf(inbox, userId, workspaceIds);
+    return { count: rows.length, newest: rows[0]?.createdAt ?? null };
+  }),
+  findOwnNotification: Effect.fn("NotificationsRepo.findOwnNotification")(function* (userId, id) {
+    const rows = yield* inbox.listGlobal({ where: { userId, id } });
+    return EffectArray.head(rows);
+  }),
+  markRead: Effect.fn("NotificationsRepo.markRead")(function* (input) {
+    const rows = yield* unreadOf(inbox, input.userId, input.workspaceIds);
+    const targets = EffectArray.filter(rows, (r) => input.id === null || r.id === input.id);
+    yield* orDie(
+      Effect.forEach(targets, (r) => inbox.update({ ...r, readAt: input.at }, r.revision), {
+        discard: true,
+        concurrency: 1,
+      }),
+    );
+    return targets.length;
+  }),
 });
 
 const deliveryOps = (

@@ -52,7 +52,12 @@ import {
   ExpensesLive,
   type ExpensesRepo,
 } from "../modules/expenses";
-import { type AlertJobs, AlertsLive, type NotificationsRepo } from "../modules/notifications";
+import {
+  type AlertJobs,
+  AlertsLive,
+  InboxLive,
+  type NotificationsRepo,
+} from "../modules/notifications";
 import { NumberingSeriesLive, type NumberingSeriesRepo } from "../modules/numbering";
 import { PaymentDocumentsLive, PaymentsLive, type PaymentsRepo } from "../modules/payments";
 import { PriceListItemsLive, PriceListLive, type PriceListRepo } from "../modules/pricelist";
@@ -143,6 +148,7 @@ export type CoreExternalPorts =
  */
 const repoSeams = Layer.mergeAll(
   AlertsLive,
+  InboxLive,
   DocumentActivityLive,
   BankAccountReferencesLive,
   ShareWorkspacesLive,

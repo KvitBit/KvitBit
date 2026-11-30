@@ -93,7 +93,19 @@ export {
   ExpensesRepo,
 } from "./modules/expenses";
 export * as NotificationsModule from "./modules/notifications";
-export { AlertJobs, Alerts, AlertsLive, NotificationsRepo } from "./modules/notifications";
+export {
+  AlertJobs,
+  Alerts,
+  AlertsLive,
+  INBOX_MAX_LIMIT,
+  Inbox,
+  InboxLive,
+  type InboxPage,
+  NotificationsRepo,
+  type PreferenceChange,
+  type PreferenceView,
+  type UnreadCount,
+} from "./modules/notifications";
 export * as NumberingModule from "./modules/numbering";
 export { NumberingSeriesLive, NumberingSeriesRepo } from "./modules/numbering";
 export * as PaymentsModule from "./modules/payments";

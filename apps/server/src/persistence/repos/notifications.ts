@@ -146,7 +146,12 @@ export const NotificationsRepoSql: Layer.Layer<NotificationsRepo, never, SqlClie
     NotificationsRepo,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      return NotificationsRepo.of({ ...eventOps(sql), ...inboxOps(sql), ...deliveryOps(sql) });
+      return NotificationsRepo.of({
+        ...eventOps(sql),
+        ...inboxOps(sql),
+        ...userInboxOps(sql),
+        ...deliveryOps(sql),
+      });
     }),
   );
 
@@ -250,6 +255,79 @@ const inboxOps = (
         Effect.asVoid,
         unavailable,
       ),
+    ),
+  };
+};
+
+const decodePreference = (row: DbRow) => ({
+  userId: UserId.make(text(row["user_id"])),
+  topic: text(row["topic"]),
+  channel: decodeStored(NotificationChannel)(row["channel"]),
+  enabled: row["enabled"] === true,
+});
+
+const userInboxOps = (
+  sql: SqlClient.SqlClient,
+): Pick<
+  Repo,
+  "preferencesOfUser" | "listInbox" | "unreadSummary" | "findOwnNotification" | "markRead"
+> => {
+  const inbox = sql.unsafe(NOTIFICATION_COLUMNS);
+  const unread = (unreadOnly: boolean) => (unreadOnly ? sql`AND read_at IS NULL` : sql``);
+  const keyset = (after: readonly [string, string] | null) =>
+    after === null
+      ? sql``
+      : sql`AND (created_at, id) < (${after[0]}::timestamptz, ${after[1]}::uuid)`;
+  return {
+    preferencesOfUser: Effect.fn("NotificationsRepo.preferencesOfUser")((userId) =>
+      sql<DbRow>`SELECT user_id, topic, channel, enabled FROM notification_preferences
+        WHERE user_id = ${userId}`.pipe(Effect.map(Arr.map(decodePreference)), unavailable),
+    ),
+    listInbox: Effect.fn("NotificationsRepo.listInbox")((q) =>
+      q.workspaceIds.length === 0
+        ? Effect.succeed([])
+        : sql<DbRow>`SELECT ${inbox} FROM notifications
+            WHERE user_id = ${q.userId} AND workspace_id IN ${sql.in([...q.workspaceIds])}
+            ${unread(q.unreadOnly)} ${keyset(q.after)}
+            ORDER BY created_at DESC, id DESC LIMIT ${q.limit}`.pipe(
+            Effect.map(Arr.map(decodeNotification)),
+            unavailable,
+          ),
+    ),
+    unreadSummary: Effect.fn("NotificationsRepo.unreadSummary")((userId, workspaceIds) =>
+      workspaceIds.length === 0
+        ? Effect.succeed({ count: 0, newest: null })
+        : sql<DbRow>`SELECT count(*)::int AS count, to_char(max(created_at) at time zone 'UTC',
+              'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS newest
+            FROM notifications WHERE user_id = ${userId} AND read_at IS NULL
+            AND workspace_id IN ${sql.in([...workspaceIds])}`.pipe(
+            Effect.map((rows) => {
+              const row = rows[0];
+              return {
+                count: row === undefined ? 0 : int(row["count"]),
+                newest: row === undefined ? null : nullableText(row["newest"] ?? null),
+              };
+            }),
+            unavailable,
+          ),
+    ),
+    findOwnNotification: Effect.fn("NotificationsRepo.findOwnNotification")((userId, id) =>
+      sql<DbRow>`SELECT ${inbox} FROM notifications WHERE user_id = ${userId} AND id = ${id}`.pipe(
+        Effect.map((rows) => Option.map(Arr.head(rows), decodeNotification)),
+        unavailable,
+      ),
+    ),
+    markRead: Effect.fn("NotificationsRepo.markRead")((input) =>
+      input.workspaceIds.length === 0
+        ? Effect.succeed(0)
+        : sql<DbRow>`UPDATE notifications SET read_at = ${input.at}
+            WHERE user_id = ${input.userId} AND read_at IS NULL
+            AND workspace_id IN ${sql.in([...input.workspaceIds])}
+            ${input.id === null ? sql`` : sql`AND id = ${input.id}`}
+            RETURNING id`.pipe(
+            Effect.map((rows) => rows.length),
+            unavailable,
+          ),
     ),
   };
 };

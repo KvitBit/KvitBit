@@ -9,6 +9,7 @@ import {
   ThemesGroup,
 } from "./groups/account";
 import { DocumentsGroup, ShareLinksGroup } from "./groups/documents";
+import { NotificationsGroup } from "./groups/notifications";
 import {
   BotProtectionGroup,
   ConfigGroup,
@@ -42,6 +43,7 @@ export class Api extends HttpApi.make("kvitbit")
   .add(ConfigGroup, BotProtectionGroup, PublicShareGroup, InvitationsGroup)
   // account (session only, except registry and themes)
   .add(MeGroup, MyWorkspacesGroup, OAuthConsentGroup, RegistryGroup, ThemesGroup)
+  .add(NotificationsGroup)
   // workspace (session or API Key, then Workspaces.enter)
   .add(WorkspaceGroup, TeamGroup, BrandingGroup, ApiKeysGroup, ConnectedAppsGroup)
   .add(ContactsGroup, PriceListGroup, DocumentsGroup, ShareLinksGroup)
