@@ -5,6 +5,7 @@ import { documents } from "./en/documents";
 import { enums } from "./en/enums";
 import { errors } from "./en/errors";
 import { issues } from "./en/issues";
+import { notifications } from "./en/notifications";
 import { publicScreens } from "./en/public";
 import { records } from "./en/records";
 import { settings } from "./en/settings";
@@ -21,6 +22,7 @@ export const en = {
   ...documents,
   ...records,
   ...settings,
+  ...notifications,
 } as const;
 
 export type EnCatalog = typeof en;
@@ -37,4 +39,5 @@ export const enSections = {
   documents,
   records,
   settings,
+  notifications,
 } as const;
