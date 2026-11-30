@@ -23,13 +23,18 @@ import {
   parseTagList,
   verifyAlertDkim,
 } from "./dkim";
-import { ALERT_ISSUE_LABEL, alertIssueMarker, formatAlertIssue, redactAlertText } from "./issue";
+import {
+  ALERT_ISSUE_LABEL,
+  alertIssueMarker,
+  formatAlertIssue,
+  isSensitiveAccountEmail,
+  redactAlertText,
+} from "./issue";
 import {
   AlertBucket,
   AlertInboxError,
   AlertIssueTracker,
   checkGitHubLoopGuard,
-  checkTransactionalMailGuard,
   DEFAULT_ALLOWED_DOMAINS,
   makeGcloudAlertBucket,
   makeGhAlertIssueTracker,
@@ -2001,32 +2006,29 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
     ).pipe(Effect.provide(layer), Effect.runPromise);
   });
 
-  test("transactional mail guard rejects invites, verification, password resets, sign-in codes, welcome, and receipts while allowing real alerts", async () => {
-    const blockedSubjects = [
+  test("sensitive account/security emails still create issues with redacted body instead of being dropped", async () => {
+    const sensitiveSubjects = [
       "You've been invited to join PostHog",
       "Let's verify your email",
       "Reset your password for Neon",
       "Your PostHog sign-in code: 123456",
-      "Welcome to Resend",
-      "Your receipt from Blacksmith",
-      "Payment receipt #9912",
       "One-time passcode for login",
     ];
-    const allowedSubjects = [
+    const operationalSubjects = [
       "[ALERT - No severity] HTTP 5xx ratio exceeds 5%",
       "Payment failed for your KvitBit subscription",
       "[GitHub] Your organization spending limit is 90% reached",
       "Domain kvitbit.com expires in 14 days",
     ];
 
-    const verifySubject = async (subject: string) => {
+    const verifySubject = async (subject: string, body = "Your code is 849201.\r\n") => {
       const msg = buildDkimSignedMessage({
         algorithm: "ed25519-sha256",
         signingDomain: "posthog.com",
         selector: "ph1",
         fromHeader: "PostHog <hey@posthog.com>",
         subject,
-        body: "Body text.\r\n",
+        body,
       });
       const res = await Effect.runPromise(
         verifyAlertDkim(msg.raw, DEFAULT_ALLOWED_DOMAINS).pipe(
@@ -2036,17 +2038,86 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
       if (res._tag !== "DkimVerified") {
         throw new Error(`Expected DkimVerified, got ${res._tag}`);
       }
-      return res;
+      return { msg, verified: res };
     };
 
-    const blockedResults = await Promise.all(Arr.map(blockedSubjects, verifySubject));
-    for (const v of blockedResults) {
-      expect(checkTransactionalMailGuard(v)).not.toBeNull();
+    const sensitiveResults = await Promise.all(Arr.map(sensitiveSubjects, (s) => verifySubject(s)));
+    for (const { verified } of sensitiveResults) {
+      expect(isSensitiveAccountEmail(verified)).toBe(true);
+      const formatted = formatAlertIssue({
+        verified,
+        archiveUri: "gs://bucket/inbound/alerts/test.eml",
+        dedupKey: "deadbeef",
+      });
+      expect(formatted.body).toContain(
+        "[Redacted: account/security email body withheld — inspect full raw message at gs://bucket/inbound/alerts/test.eml]",
+      );
+      expect(formatted.body).not.toContain("849201");
+      expect(formatted.body).toContain("## Alert Metadata");
+      expect(formatted.body).toContain("## Alert Body");
+      expect(formatted.body).toContain("## Triage Note");
+      expect(formatted.body).toContain("<!-- kvitbit-alert-key:deadbeef -->");
     }
 
-    const allowedResults = await Promise.all(Arr.map(allowedSubjects, verifySubject));
-    for (const v of allowedResults) {
-      expect(checkTransactionalMailGuard(v)).toBeNull();
+    const operationalResults = await Promise.all(
+      Arr.map(operationalSubjects, (s) => verifySubject(s, "Operational details 849201.\r\n")),
+    );
+    for (const { verified } of operationalResults) {
+      expect(isSensitiveAccountEmail(verified)).toBe(false);
+      const formatted = formatAlertIssue({
+        verified,
+        archiveUri: "gs://bucket/inbound/alerts/test.eml",
+        dedupKey: "deadbeef",
+      });
+      expect(formatted.body).toContain("Operational details 849201.");
     }
+
+    // End-to-end: a PostHog email verification message creates an issue with redacted body.
+    const { msg } = await verifySubject(
+      "Let's verify your email",
+      "Your PostHog verification code is 654321.\r\n",
+    );
+    const createdIssues: Array<{ title: string; body: string }> = [];
+    const layer = Layer.mergeAll(
+      Layer.succeed(AlertBucket, {
+        listObjects: () => Effect.succeed(["inbound/alerts/verify.eml"]),
+        downloadObject: () => Effect.succeed(msg.raw),
+      }),
+      Layer.succeed(AlertIssueTracker, {
+        ensureLabel: () => Effect.void,
+        findExistingIssueByMarker: () => Effect.succeed(null),
+        createIssue: (_repo, issue) => {
+          createdIssues.push({ title: issue.title, body: issue.body });
+          return Effect.succeed({
+            number: 200,
+            url: "https://github.com/KvitBit/KvitBit/issues/200",
+          });
+        },
+      }),
+      mockDnsLayer(msg.dnsRecords),
+    );
+
+    await Effect.scoped(
+      Effect.gen(function* () {
+        const store = yield* openAlertInboxStore(":memory:", false);
+        const result = yield* runAlertInboxPass({
+          apply: true,
+          bucket: "bucket",
+          prefix: "inbound/alerts/",
+          repo: "KvitBit/KvitBit",
+          allowedDomains: DEFAULT_ALLOWED_DOMAINS,
+          maxPerPass: 10,
+          store,
+        });
+        expect(result.rejected).toHaveLength(0);
+        expect(result.created).toHaveLength(1);
+        expect(createdIssues).toHaveLength(1);
+        expect(createdIssues[0]?.title).toBe("Alert (posthog.com): Let's verify your email");
+        expect(createdIssues[0]?.body).not.toContain("654321");
+        expect(createdIssues[0]?.body).toContain(
+          "[Redacted: account/security email body withheld — inspect full raw message at gs://bucket/inbound/alerts/verify.eml]",
+        );
+      }),
+    ).pipe(Effect.provide(layer), Effect.runPromise);
   });
 });
