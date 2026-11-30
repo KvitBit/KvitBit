@@ -29,6 +29,7 @@ import {
   AlertInboxError,
   AlertIssueTracker,
   checkGitHubLoopGuard,
+  checkTransactionalMailGuard,
   DEFAULT_ALLOWED_DOMAINS,
   makeGcloudAlertBucket,
   makeGhAlertIssueTracker,
@@ -1998,5 +1999,54 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
         expect(createdTitles).toHaveLength(3);
       }),
     ).pipe(Effect.provide(layer), Effect.runPromise);
+  });
+
+  test("transactional mail guard rejects invites, verification, password resets, sign-in codes, welcome, and receipts while allowing real alerts", async () => {
+    const blockedSubjects = [
+      "You've been invited to join PostHog",
+      "Let's verify your email",
+      "Reset your password for Neon",
+      "Your PostHog sign-in code: 123456",
+      "Welcome to Resend",
+      "Your receipt from Blacksmith",
+      "Payment receipt #9912",
+      "One-time passcode for login",
+    ];
+    const allowedSubjects = [
+      "[ALERT - No severity] HTTP 5xx ratio exceeds 5%",
+      "Payment failed for your KvitBit subscription",
+      "[GitHub] Your organization spending limit is 90% reached",
+      "Domain kvitbit.com expires in 14 days",
+    ];
+
+    const verifySubject = async (subject: string) => {
+      const msg = buildDkimSignedMessage({
+        algorithm: "ed25519-sha256",
+        signingDomain: "posthog.com",
+        selector: "ph1",
+        fromHeader: "PostHog <hey@posthog.com>",
+        subject,
+        body: "Body text.\r\n",
+      });
+      const res = await Effect.runPromise(
+        verifyAlertDkim(msg.raw, DEFAULT_ALLOWED_DOMAINS).pipe(
+          Effect.provide(mockDnsLayer(msg.dnsRecords)),
+        ),
+      );
+      if (res._tag !== "DkimVerified") {
+        throw new Error(`Expected DkimVerified, got ${res._tag}`);
+      }
+      return res;
+    };
+
+    const blockedResults = await Promise.all(Arr.map(blockedSubjects, verifySubject));
+    for (const v of blockedResults) {
+      expect(checkTransactionalMailGuard(v)).not.toBeNull();
+    }
+
+    const allowedResults = await Promise.all(Arr.map(allowedSubjects, verifySubject));
+    for (const v of allowedResults) {
+      expect(checkTransactionalMailGuard(v)).toBeNull();
+    }
   });
 });
