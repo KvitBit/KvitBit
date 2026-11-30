@@ -3,7 +3,13 @@
  * Split from settings.ts for readability; pure Effect UI views only.
  */
 import type { ApiKeyView, BrandingView, ConnectedAppView } from "@kvitbit/api-contract";
-import type { InvitationView, MemberView, NumberingSeriesView } from "@kvitbit/domain";
+import {
+  type InvitationView,
+  ISO_CURRENCY_OPTIONS,
+  isIsoCurrencyCode,
+  type MemberView,
+  type NumberingSeriesView,
+} from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format, I18n, Theme, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
@@ -42,7 +48,6 @@ import { bannerVariants, buttonVariants, cn, selectableCardVariants, ui } from "
 import { sCopy } from "./copy";
 import {
   type BankAccount,
-  CURRENCY_OPTIONS,
   czechAccountFromIban,
   DOCUMENT_KINDS,
   PAYMENT_METHODS,
@@ -589,12 +594,14 @@ const viewBankAccountForm = (
               id={"kb-bank-currency"}
               label={sCopy(ctx.locale, "bank.currency")}
               value={f.currency}
-              options={Arr.map(CURRENCY_OPTIONS, (c) => ({ value: c, label: c }))}
+              options={ISO_CURRENCY_OPTIONS}
+              searchable={true}
+              searchPlaceholder={t.t("common.action.search")}
+              emptyText={t.t("common.state.noMatches")}
               onChange={(value) =>
-                Option.map(
-                  Arr.findFirst(CURRENCY_OPTIONS, (currency) => currency === value),
-                  (currency) => send(Message.ChangedBankCurrency({ currency })),
-                ).pipe(Option.getOrUndefined)
+                isIsoCurrencyCode(value)
+                  ? send(Message.ChangedBankCurrency({ currency: value }))
+                  : undefined
               }
             />
           </div>
@@ -1185,12 +1192,14 @@ const viewDocumentDefaults = (model: Model, ctx: PageContext, send: Send<Message
           label={sCopy(ctx.locale, "defaults.currency")}
           value={f.currency}
           disabled={!editable}
-          options={Arr.map(CURRENCY_OPTIONS, (c) => ({ value: c, label: c }))}
+          options={ISO_CURRENCY_OPTIONS}
+          searchable={true}
+          searchPlaceholder={t.t("common.action.search")}
+          emptyText={t.t("common.state.noMatches")}
           onChange={(value) =>
-            Option.map(
-              Arr.findFirst(CURRENCY_OPTIONS, (currency) => currency === value),
-              (currency) => send(Message.ChangedDefaultCurrency({ currency })),
-            ).pipe(Option.getOrUndefined)
+            isIsoCurrencyCode(value)
+              ? send(Message.ChangedDefaultCurrency({ currency: value }))
+              : undefined
           }
         />
         <SelectField

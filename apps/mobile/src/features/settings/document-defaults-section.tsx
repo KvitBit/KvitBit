@@ -17,6 +17,7 @@ import { useRemote } from "../../runtime/api-runtime";
 import {
   Button,
   Card,
+  CurrencySelect,
   RemoteView,
   Section,
   SegmentedChoice,
@@ -32,9 +33,6 @@ import { type PaymentRounding, parseWorkspaceView } from "./workspace-data";
 import { WorkspaceSettingsFeedback } from "./workspace-settings-feedback";
 import { useWorkspaceSettingsSave } from "./workspace-settings-save";
 
-const CURRENCIES: ReadonlyArray<CurrencyCode> = Arr.map(["CZK", "EUR", "USD", "GBP"], (code) =>
-  CurrencyCode.make(code),
-);
 const LOCALES: ReadonlyArray<Locale> = ["cs", "en"];
 const PAYMENT_METHODS: ReadonlyArray<PaymentMethod> = ["bank_transfer", "cash", "card", "other"];
 const ROUNDINGS: ReadonlyArray<PaymentRounding> = ["none", "whole_unit"];
@@ -109,10 +107,9 @@ function DocumentDefaultsFields({
   return (
     <Section title={t("settings.documentDefaults.title")}>
       <Card>
-        <SegmentedChoice<CurrencyCode>
+        <CurrencySelect
           label={t("common.field.currency")}
           value={draft.currency}
-          choices={Arr.map(CURRENCIES, (c) => ({ value: c, label: c }))}
           onChange={(currency) => updateChoice({ currency })}
         />
         <SegmentedChoice<Locale>

@@ -22,10 +22,10 @@ import {
   Banner,
   Button,
   Card,
+  CurrencySelect,
   IconButton,
   Screen,
   Section,
-  SegmentedChoice,
   Text,
   TextField,
   useOverlay,
@@ -41,7 +41,7 @@ import {
   canRetryCapture,
 } from "./capture-queue";
 import { captureQueue } from "./capture-queue-instance";
-import { COMMON_CURRENCIES, formatBytes } from "./model";
+import { formatBytes } from "./model";
 import { useCaptureAccess, useCaptureNetwork } from "./use-expense-capture";
 
 interface CaptureScreenProps {
@@ -619,10 +619,9 @@ function CaptureQuickDetails({
       {submitted ? (
         <Text>{visibleFields.currency}</Text>
       ) : (
-        <SegmentedChoice
+        <CurrencySelect
           label={t("common.field.currency")}
           value={visibleFields.currency}
-          choices={Arr.map(COMMON_CURRENCIES, (c) => ({ value: c, label: c }))}
           onChange={(value) => updateField("currency", value)}
         />
       )}

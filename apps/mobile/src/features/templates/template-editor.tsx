@@ -5,8 +5,16 @@ import { Play, Plus, Send, Trash2 } from "lucide-react-native";
 import type { Dispatch, SetStateAction } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { Button, Card, type Choice, Section, SegmentedChoice, TextField } from "../../ui";
-import { COMMON_CURRENCIES, EXPENSE_VAT_TREATMENTS, PAYMENT_METHODS } from "../expenses/model";
+import {
+  Button,
+  Card,
+  type Choice,
+  CurrencySelect,
+  Section,
+  SegmentedChoice,
+  TextField,
+} from "../../ui";
+import { EXPENSE_VAT_TREATMENTS, PAYMENT_METHODS } from "../expenses/model";
 import type { TemplateFormState } from "./model";
 
 interface TemplateFields {
@@ -112,10 +120,9 @@ function TemplateDetailsFields(props: TemplateFields & TemplateContactChoices) {
         contactChoices={contactChoices}
         errMsg={errMsg}
       />
-      <SegmentedChoice
+      <CurrencySelect
         label={t("common.field.currency")}
         value={form.currency}
-        choices={Arr.map(COMMON_CURRENCIES, (c) => ({ value: c, label: c }))}
         onChange={(currency) => setForm((f) => ({ ...f, currency }))}
       />
       <SegmentedChoice<Locale>

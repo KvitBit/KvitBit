@@ -1,10 +1,20 @@
-import { CurrencyCode, type TaxRegime } from "@kvitbit/domain/contract";
+import type { TaxRegime } from "@kvitbit/domain/contract";
 import { enumText, type Locale } from "@kvitbit/ui-port/i18n";
 import * as Str from "effect/String";
 import { Building2, Search } from "lucide-react-native";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { Banner, Button, Card, Screen, Section, SegmentedChoice, Text, TextField } from "../../ui";
+import {
+  Banner,
+  Button,
+  Card,
+  CurrencySelect,
+  Screen,
+  Section,
+  SegmentedChoice,
+  Text,
+  TextField,
+} from "../../ui";
 import type { OnboardingFormFields, OnboardingStep } from "./onboarding-persistence";
 import { type AresStatus, useOnboarding } from "./use-onboarding";
 
@@ -282,14 +292,10 @@ function TaxStep({ fields, updateField }: StepFields) {
             },
           ]}
         />
-        <SegmentedChoice<CurrencyCode>
+        <CurrencySelect
           label={t("common.field.currency")}
           value={currency}
           onChange={(value) => updateField("currency", value)}
-          choices={[
-            { value: CurrencyCode.make("CZK"), label: "CZK" },
-            { value: CurrencyCode.make("EUR"), label: "EUR" },
-          ]}
         />
         <SegmentedChoice<Locale>
           label={t("common.field.language")}
