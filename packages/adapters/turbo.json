@@ -9,6 +9,7 @@
         "test:blob",
         "test:email",
         "test:fx",
+        "test:importers",
         "test:jobs",
         "test:pdf",
         "test:qr",
@@ -56,6 +57,13 @@
     "test:email": {
       "dependsOn": ["^transit"],
       "inputs": ["package.json", "tsconfig.json", "src/email/**", "test/email/**"],
+      "env": ["TZ"],
+      "passThroughEnv": ["CI"],
+      "outputs": []
+    },
+    "test:importers": {
+      "dependsOn": ["^transit"],
+      "inputs": ["package.json", "tsconfig.json", "src/importers/**", "test/importers/**"],
       "env": ["TZ"],
       "passThroughEnv": ["CI"],
       "outputs": []

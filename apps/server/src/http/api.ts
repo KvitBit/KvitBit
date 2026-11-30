@@ -15,6 +15,7 @@ import { ConnectedAppsGroupLive } from "./groups/connectedApps";
 import { ContactsGroupLive } from "./groups/contacts";
 import { DocumentsGroupLive } from "./groups/documents";
 import { ExpensesGroupLive } from "./groups/expenses";
+import { ImportsGroupLive } from "./groups/imports";
 import { InvitationsGroupLive } from "./groups/invitations";
 import { MeGroupLive } from "./groups/me";
 import { MyWorkspacesGroupLive } from "./groups/myWorkspaces";
@@ -53,6 +54,7 @@ const ApiGroupsLive = Layer.mergeAll(
   ExpensesGroupLive,
   TemplatesGroupLive,
   ReportsGroupLive,
+  ImportsGroupLive,
 ).pipe(Layer.provide([EdgeMiddlewareLive, SchemaErrorsLive]));
 
 /** Registers the HttpApi, OpenAPI document, and public API reference. */
