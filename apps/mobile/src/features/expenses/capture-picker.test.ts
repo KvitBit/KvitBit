@@ -1,50 +1,43 @@
-import { afterAll, afterEach, beforeAll, describe, expect, mock, test } from "bun:test";
-import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { ImagePickerOptions } from "expo-image-picker";
+import { afterAll, afterEach, beforeAll, describe, expect, mock, spyOn, test } from "bun:test";
 import { Platform } from "react-native";
-
-const launchCameraMock = mock(async (_options?: ImagePickerOptions) => ({
-  canceled: true as const,
-  assets: null,
-}));
-const requestCameraPermissionsMock = mock(async () => ({ granted: true }));
+import { ensureDom } from "../../testing/client-root";
 
 mock.module("expo-image-picker", () => ({
   CameraType: { back: "back", front: "front" },
-  requestCameraPermissionsAsync: requestCameraPermissionsMock,
-  launchCameraAsync: launchCameraMock,
-  launchImageLibraryAsync: mock(async () => ({ canceled: true as const, assets: null })),
+  requestCameraPermissionsAsync: async () => ({ granted: true }),
+  launchCameraAsync: async () => ({ canceled: true as const, assets: null }),
+  launchImageLibraryAsync: async () => ({ canceled: true as const, assets: null }),
 }));
 
 mock.module("expo-document-picker", () => ({
-  getDocumentAsync: mock(async () => ({ canceled: true as const, assets: null })),
+  getDocumentAsync: async () => ({ canceled: true as const, assets: null }),
 }));
 
+const ImagePicker = await import("expo-image-picker");
 const { defaultReceiptPicker } = await import("./capture-picker");
 
 const originalPlatformOS = Platform.OS;
 
 beforeAll(() => {
-  GlobalRegistrator.register();
+  ensureDom();
 });
 
 afterEach(() => {
   Platform.OS = originalPlatformOS;
-  launchCameraMock.mockClear();
-  requestCameraPermissionsMock.mockClear();
   for (const input of document.querySelectorAll('input[type="file"]')) {
     input.remove();
   }
 });
 
-afterAll(async () => {
+afterAll(() => {
   Platform.OS = originalPlatformOS;
-  await GlobalRegistrator.unregister();
 });
 
 describe("defaultReceiptPicker.takePhoto", () => {
   test("on web, synchronously clicks a rear-camera file input with capture=environment", async () => {
     Platform.OS = "web";
+    const permissionSpy = spyOn(ImagePicker, "requestCameraPermissionsAsync");
+    const launchSpy = spyOn(ImagePicker, "launchCameraAsync");
     let clicked = false;
     const origClick = HTMLInputElement.prototype.click;
     HTMLInputElement.prototype.click = () => {
@@ -54,8 +47,8 @@ describe("defaultReceiptPicker.takePhoto", () => {
       const pending = defaultReceiptPicker.takePhoto();
       // Must click synchronously inside the user gesture before any async hop.
       expect(clicked).toBe(true);
-      expect(requestCameraPermissionsMock).not.toHaveBeenCalled();
-      expect(launchCameraMock).not.toHaveBeenCalled();
+      expect(permissionSpy).not.toHaveBeenCalled();
+      expect(launchSpy).not.toHaveBeenCalled();
       const input = document.querySelector('input[type="file"]');
       expect(input).not.toBeNull();
       expect(input?.getAttribute("accept")).toBe("image/*");
@@ -66,18 +59,27 @@ describe("defaultReceiptPicker.takePhoto", () => {
       expect(document.querySelector('input[type="file"]')).toBeNull();
     } finally {
       HTMLInputElement.prototype.click = origClick;
+      permissionSpy.mockRestore();
+      launchSpy.mockRestore();
     }
   });
 
   test("on native, requests camera permission and launches the rear camera", async () => {
     Platform.OS = "android";
-    const outcome = await defaultReceiptPicker.takePhoto();
-    expect(outcome).toEqual({ _tag: "Cancelled" });
-    expect(requestCameraPermissionsMock).toHaveBeenCalledTimes(1);
-    expect(launchCameraMock).toHaveBeenCalledWith({
-      mediaTypes: ["images"],
-      cameraType: "back",
-      quality: 0.85,
-    });
+    const permissionSpy = spyOn(ImagePicker, "requestCameraPermissionsAsync");
+    const launchSpy = spyOn(ImagePicker, "launchCameraAsync");
+    try {
+      const outcome = await defaultReceiptPicker.takePhoto();
+      expect(outcome).toEqual({ _tag: "Cancelled" });
+      expect(permissionSpy).toHaveBeenCalledTimes(1);
+      expect(launchSpy).toHaveBeenCalledWith({
+        mediaTypes: ["images"],
+        cameraType: "back",
+        quality: 0.85,
+      });
+    } finally {
+      permissionSpy.mockRestore();
+      launchSpy.mockRestore();
+    }
   });
 });

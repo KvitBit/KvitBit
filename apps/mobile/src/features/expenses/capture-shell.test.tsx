@@ -65,6 +65,7 @@ mock.module("expo-router", () => ({
   },
 }));
 mock.module("expo-image-picker", () => ({
+  CameraType: { back: "back", front: "front" },
   requestCameraPermissionsAsync: async () => ({ granted: true }),
   launchCameraAsync: async () => ({ canceled: true, assets: [] }),
   launchImageLibraryAsync: async () => ({ canceled: true, assets: [] }),
