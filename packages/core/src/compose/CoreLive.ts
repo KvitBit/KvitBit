@@ -52,6 +52,7 @@ import {
   ExpensesLive,
   type ExpensesRepo,
 } from "../modules/expenses";
+import { type AlertJobs, AlertsLive, type NotificationsRepo } from "../modules/notifications";
 import { NumberingSeriesLive, type NumberingSeriesRepo } from "../modules/numbering";
 import { PaymentDocumentsLive, PaymentsLive, type PaymentsRepo } from "../modules/payments";
 import { PriceListItemsLive, PriceListLive, type PriceListRepo } from "../modules/pricelist";
@@ -113,7 +114,8 @@ export type CoreRepos =
   | ExpensesRepo
   | RecurringRepo
   | ExportsRepo
-  | FxFixingCache;
+  | FxFixingCache
+  | NotificationsRepo;
 
 /** Ports implemented outside the core (adapters, apps/server). */
 export type CoreExternalPorts =
@@ -128,6 +130,7 @@ export type CoreExternalPorts =
   | DocumentRenderer
   | ReportPdfRenderer
   | DeliveryJobs
+  | AlertJobs
   | ExportWorkflow
   | ShareLinkKeys;
 
@@ -139,6 +142,7 @@ export type CoreExternalPorts =
  * results, stored and visitor views never carry them.
  */
 const repoSeams = Layer.mergeAll(
+  AlertsLive,
   DocumentActivityLive,
   BankAccountReferencesLive,
   ShareWorkspacesLive,

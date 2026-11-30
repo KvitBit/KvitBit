@@ -8,6 +8,7 @@
  * required, never provided here.
  */
 import * as Layer from "effect/Layer";
+import { AlertsTestLayer } from "../notifications/emit";
 import { IssuerSnapshotsLive } from "./issuer";
 import { WorkspacesLive } from "./live";
 import {
@@ -54,6 +55,7 @@ export const WorkspacesTestLayer = (users: ReadonlyArray<DirectoryUser> = []) =>
     InvitationTokensFake,
     BrandingPreviewFake,
     BankAccountReferencesFake.layer,
+    AlertsTestLayer,
   );
   return Layer.mergeAll(
     WorkspacesLive,

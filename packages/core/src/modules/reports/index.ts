@@ -5,6 +5,7 @@
  */
 import * as Layer from "effect/Layer";
 import { FxFixingsLive } from "../../shared/fx";
+import { AlertsTestLayer } from "../notifications/emit";
 import { ExportJobsLive, ExportsRepoMemory, FakeExportWorkflow } from "./exports";
 import { FxFixingCacheMemory } from "./fxcache";
 import { FakeReportPdfRenderer } from "./renderer";
@@ -68,6 +69,7 @@ export const ReportsTestLayer = Layer.mergeAll(ReportsLive, ExportJobsLive).pipe
       ReportsSourceMemory,
       FakeReportPdfRenderer.layer,
       FakeExportWorkflow.layer,
+      AlertsTestLayer,
       FxFixingsLive.pipe(Layer.provideMerge(FxFixingCacheMemory)),
     ),
   ),

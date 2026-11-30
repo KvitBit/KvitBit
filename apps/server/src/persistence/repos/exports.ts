@@ -1,7 +1,7 @@
 /** `ExportsRepo` over `exports`. */
 
 import { ExportsRepo } from "@kvitbit/core";
-import { ExportId, ExportJobView } from "@kvitbit/domain/contract";
+import { ExportId, ExportJobView, UserId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -36,6 +36,7 @@ const spec: TableSpec<ExportRow> = {
       "workspace_id",
       "revision",
       "status",
+      "requested_by",
       col.instant("created_at"),
       col.instant("ready_at"),
       col.instant("expires_at"),
@@ -50,6 +51,9 @@ const spec: TableSpec<ExportRow> = {
       workspaceId: decodeWorkspaceId(stored.workspace_id),
       revision: Number(row["revision"]),
       status: stored.status,
+      requestedBy: Predicate.isString(row["requested_by"])
+        ? UserId.make(row["requested_by"])
+        : null,
       createdAt: stored.created_at,
       readyAt: stored.ready_at ?? null,
       expiresAt: stored.expires_at ?? null,
@@ -60,6 +64,7 @@ const spec: TableSpec<ExportRow> = {
     id: row.id,
     workspace_id: row.workspaceId,
     status: row.status,
+    requested_by: row.requestedBy,
     created_at: row.createdAt,
     ready_at: row.readyAt,
     expires_at: row.expiresAt,

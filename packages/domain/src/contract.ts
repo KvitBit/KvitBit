@@ -11,6 +11,7 @@ export * from "./modules/audit";
 export * from "./modules/contacts";
 export * from "./modules/documents";
 export * from "./modules/expenses";
+export * from "./modules/notifications";
 export * from "./modules/payments";
 export * from "./modules/reports";
 export * from "./modules/workspaces";

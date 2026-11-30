@@ -18,12 +18,19 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import { PgliteTestDatabase } from "../../src/persistence";
+import { CoreStoreSql } from "../../src/persistence/CoreStoreSql";
+import { NotificationsRepoSql } from "../../src/persistence/repos/notifications";
 import { DEFAULT_REQUEST_LOG_RETENTION_MS, makeCronHandlers } from "../../src/runtime/crons";
 import {
   AttachmentInventory,
   gcsAttachmentInventory,
   localAttachmentInventory,
 } from "../../src/wiring/attachmentInventory";
+
+/** Pglite plus the SQL store and notifications repo the notification purge uses. */
+const Database = Layer.mergeAll(CoreStoreSql, NotificationsRepoSql).pipe(
+  Layer.provideMerge(PgliteTestDatabase),
+);
 
 const ExportJobs = Layer.succeed(ReportsModule.ExportJobs, {
   purgeExpired: Effect.succeed(0),
@@ -112,7 +119,7 @@ test("housekeeping retains consumed confirmations through the request-log replay
       return Arr.map(rows, ({ token_hash }) => token_hash);
     }).pipe(
       Effect.provide([
-        PgliteTestDatabase,
+        Database,
         ExportJobs,
         MemoryBlobStorage.layer,
         Layer.succeed(AttachmentInventory, { olderThan: () => Stream.empty }),
@@ -166,7 +173,7 @@ test("housekeeping collects only old uncommitted attachments and rolls up closed
       return yield* sql`SELECT day::text, views::text, downloads::text FROM share_view_rollups`;
     }).pipe(
       Effect.provide([
-        PgliteTestDatabase,
+        Database,
         ExportJobs,
         LocalDiskBlobStorage.layer({ root }),
         localAttachmentInventory(root),

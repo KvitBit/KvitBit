@@ -24,6 +24,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
+import { AlertsTestLayer } from "../../../src/modules/notifications";
 import type { SweepDecision } from "../../../src/modules/recurring";
 import {
   FakeDeliveryStatuses,
@@ -273,7 +274,12 @@ describe("RecurringIssuance: exactly once", () => {
     ).pipe(Layer.provide(RecurringRepoMemory));
     const layer = Layer.mergeAll(TemplatesLive, RecurringIssuanceLive).pipe(
       Layer.provideMerge(
-        Layer.mergeAll(crashingRepo, FakeDeliveryStatuses.layer, FakeDocumentLinks.layer),
+        Layer.mergeAll(
+          crashingRepo,
+          FakeDeliveryStatuses.layer,
+          FakeDocumentLinks.layer,
+          AlertsTestLayer,
+        ),
       ),
       Layer.provideMerge(DocumentsStubLayer),
     );

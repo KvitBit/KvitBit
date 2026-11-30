@@ -6,6 +6,7 @@
  */
 import { CoreModulesLive } from "@kvitbit/core";
 import {
+  AlertJobsMemory,
   BrandingPreviewFake,
   CaptureEmailSender,
   CaptureInvitationDelivery,
@@ -55,6 +56,7 @@ export const SqlTestCore = (options: TestCoreOptions = {}) => {
     DocumentRendererFake,
     FakeReportPdfRenderer.layer,
     DeliveryJobsMemory,
+    AlertJobsMemory,
     FakeExportWorkflow.layer,
     ShareLinkKeysTest,
   );

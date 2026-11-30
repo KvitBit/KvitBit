@@ -1,0 +1,62 @@
+/** Member Alert email text in the recipient's locale (ADR-0009); unknown payloads render generically. */
+import {
+  type AlertParams,
+  decodeAlertParams,
+  type Locale,
+  type UnknownAlertParams,
+} from "@kvitbit/domain/contract";
+import * as EffectArray from "effect/Array";
+
+export interface RenderedAlert {
+  readonly subject: string;
+  readonly text: string;
+  readonly html: string;
+}
+
+type Lines = { readonly [L in Locale]: string };
+
+const describe = (p: AlertParams | UnknownAlertParams): Lines => {
+  switch (p.topic) {
+    case "document.delivery_failed":
+      if (p.version === "unknown") break;
+      return {
+        cs: `Doklad ${"documentNumber" in p ? (p.documentNumber ?? "") : ""} se nepodařilo odeslat.`,
+        en: `Document ${"documentNumber" in p ? (p.documentNumber ?? "") : ""} could not be sent.`,
+      };
+    case "recurring.failed":
+      return { cs: "Opakovaná fakturace byla pozastavena.", en: "A recurring invoice was paused." };
+    case "export.failed":
+      return { cs: "Export dat se nezdařil.", en: "Your data export failed." };
+    case "member.joined":
+      return {
+        cs: "Do pracovního prostoru se připojil nový člen.",
+        en: "A new member joined the workspace.",
+      };
+    case "workspace.api_key_created":
+      return { cs: "Byl vytvořen nový API klíč.", en: "A new API key was created." };
+  }
+  return { cs: "Nové upozornění v Kvitbitu.", en: "New alert in Kvitbit." };
+};
+
+const ESCAPE = new Map([
+  ["&", "&#38;"],
+  ["<", "&#60;"],
+  [">", "&#62;"],
+  ['"', "&#34;"],
+  ["'", "&#39;"],
+]);
+
+const escapeHtml = (s: string) =>
+  EffectArray.join(
+    EffectArray.map(EffectArray.fromIterable(s), (c) => ESCAPE.get(c) ?? c),
+    "",
+  );
+
+export const renderAlert = (input: {
+  readonly topic: string;
+  readonly params: unknown;
+  readonly locale: Locale;
+}): RenderedAlert => {
+  const line = describe(decodeAlertParams(input))[input.locale];
+  return { subject: line, text: line, html: `<p>${escapeHtml(line)}</p>` };
+};

@@ -62,6 +62,7 @@ export * from "./contract";
 export type { WorkspaceReminderSweepResult } from "./jobs";
 export * as CoreJobs from "./jobs";
 export {
+  alertJob,
   deliveryJob,
   exportJob,
   invitationJob,
@@ -91,6 +92,8 @@ export {
   ExpensesLive,
   ExpensesRepo,
 } from "./modules/expenses";
+export * as NotificationsModule from "./modules/notifications";
+export { AlertJobs, Alerts, AlertsLive, NotificationsRepo } from "./modules/notifications";
 export * as NumberingModule from "./modules/numbering";
 export { NumberingSeriesLive, NumberingSeriesRepo } from "./modules/numbering";
 export * as PaymentsModule from "./modules/payments";

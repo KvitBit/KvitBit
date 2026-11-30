@@ -1,0 +1,79 @@
+/**
+ * Member Alerts (ADR-0009): topics, severities, channels and the versioned `params_json`
+ * payloads. The literal lists mirror the `alert_severity`, `alert_event_status` and
+ * `notification_channel` enums of packages/db (domain-parity test).
+ */
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+
+export const AlertSeverity = Schema.Literals(["info", "warning", "critical"]);
+export type AlertSeverity = typeof AlertSeverity.Type;
+
+export const AlertEventStatus = Schema.Literals(["pending", "fanning_out", "fanned_out", "failed"]);
+export type AlertEventStatus = typeof AlertEventStatus.Type;
+
+export const NotificationChannel = Schema.Literals(["in_app", "email"]);
+export type NotificationChannel = typeof NotificationChannel.Type;
+
+/** Phase 1 topics; add one with a policy row in core and a params schema below. */
+export const AlertTopic = Schema.Literals([
+  "document.delivery_failed",
+  "recurring.failed",
+  "export.failed",
+  "member.joined",
+  "workspace.api_key_created",
+]);
+export type AlertTopic = typeof AlertTopic.Type;
+
+const v1 = <const T extends AlertTopic, F extends Schema.Struct.Fields>(topic: T, fields: F) =>
+  Schema.Struct({ topic: Schema.Literal(topic), version: Schema.Literal(1), ...fields });
+
+export const DocumentDeliveryFailedV1 = v1("document.delivery_failed", {
+  documentId: Schema.String,
+  deliveryId: Schema.String,
+  documentNumber: Schema.NullOr(Schema.String),
+  reason: Schema.NullOr(Schema.String),
+});
+export const RecurringFailedV1 = v1("recurring.failed", {
+  scheduleId: Schema.String,
+  occurrence: Schema.String,
+  reason: Schema.NullOr(Schema.String),
+});
+export const ExportFailedV1 = v1("export.failed", { exportId: Schema.String });
+export const MemberJoinedV1 = v1("member.joined", {
+  userId: Schema.String,
+  role: Schema.String,
+});
+export const ApiKeyCreatedV1 = v1("workspace.api_key_created", {
+  apiKeyId: Schema.String,
+  name: Schema.String,
+});
+
+/** Every params version this build renders. */
+export const AlertParams = Schema.Union([
+  DocumentDeliveryFailedV1,
+  RecurringFailedV1,
+  ExportFailedV1,
+  MemberJoinedV1,
+  ApiKeyCreatedV1,
+]);
+export type AlertParams = typeof AlertParams.Type;
+
+/** A stored payload whose topic or version this build does not know: rendered generically, never dropped. */
+export interface UnknownAlertParams {
+  readonly topic: string;
+  readonly version: "unknown";
+  readonly raw: unknown;
+}
+
+const decodeKnown = Schema.decodeUnknownOption(AlertParams);
+
+/** Decodes stored `params_json`, falling back to `UnknownAlertParams`. */
+export const decodeAlertParams = (stored: {
+  readonly topic: string;
+  readonly params: unknown;
+}): AlertParams | UnknownAlertParams =>
+  Option.getOrElse(
+    decodeKnown(stored.params),
+    (): UnknownAlertParams => ({ topic: stored.topic, version: "unknown", raw: stored.params }),
+  );

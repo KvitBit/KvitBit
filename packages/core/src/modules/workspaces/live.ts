@@ -81,6 +81,7 @@ import { sha256Hex } from "../../shared/hash";
 import { type IdempotencyOptions, withIdempotency } from "../../shared/idempotency";
 import { IdGenerator, newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
+import { Alerts } from "../notifications/emit";
 import {
   BankAccountFields,
   type BankAccountRow,
@@ -301,6 +302,7 @@ interface WorkspaceServices {
   readonly tokens: InvitationTokens["Service"];
   readonly preview: BrandingPreview["Service"];
   readonly references: BankAccountReferences["Service"];
+  readonly alerts: Alerts["Service"];
   readonly store: CoreStore["Service"];
   readonly context: Context.Context<CoreStore | IdGenerator>;
 }
@@ -915,7 +917,7 @@ const joinInvitedWorkspace = Effect.fnUntraced(function* (
 });
 
 const acceptInvitation = Effect.fnUntraced(function* (
-  services: Pick<WorkspaceServices, "repo" | "store">,
+  services: Pick<WorkspaceServices, "repo" | "store" | "alerts">,
   ...[caller, token]: Parameters<WorkspacesImpl["acceptInvitation"]>
 ) {
   yield* authorize(caller, "invitation.accept");
@@ -964,6 +966,15 @@ const acceptInvitation = Effect.fnUntraced(function* (
           },
         },
       );
+      if (!wasMember) {
+        yield* services.alerts.emit({
+          workspaceId: workspace.id,
+          params: { topic: "member.joined", version: 1, userId: caller.userId, role },
+          actorUserId: caller.userId,
+          resource: { type: "Member", id: caller.userId },
+          dedupeKey: `member.joined:${invitation.id}`,
+        });
+      }
       return memberCaller({
         userId: caller.userId,
         workspaceId: workspace.id,
@@ -2318,7 +2329,7 @@ const accessEventAction = (caller: Caller, event: AccessEvent): Action => {
 };
 
 const recordAccessEvent = Effect.fnUntraced(function* (
-  services: Pick<WorkspaceServices, "repo" | "store">,
+  services: Pick<WorkspaceServices, "repo" | "store" | "alerts">,
   ...[caller, event]: Parameters<WorkspacesImpl["recordAccessEvent"]>
 ) {
   const action = accessEventAction(caller, event);
@@ -2356,6 +2367,20 @@ const recordAccessEvent = Effect.fnUntraced(function* (
         ],
         { subject: { entity, id: event.subject.id } },
       );
+      if (event.action === "apiKey.create") {
+        yield* services.alerts.emit({
+          workspaceId,
+          params: {
+            topic: "workspace.api_key_created",
+            version: 1,
+            apiKeyId: event.subject.id,
+            name: event.subject.name,
+          },
+          actorUserId: caller._tag === "Member" ? caller.userId : null,
+          resource: { type: "ApiKey", id: event.subject.id },
+          dedupeKey: `workspace.api_key_created:${event.subject.id}`,
+        });
+      }
     }),
   );
 });
@@ -2381,6 +2406,7 @@ export const makeWorkspaces = Effect.gen(function* () {
   const tokens = yield* InvitationTokens;
   const preview = yield* BrandingPreview;
   const references = yield* BankAccountReferences;
+  const alerts = yield* Alerts;
   const store = yield* CoreStore;
   // Only the store and ids: the build-time context may hold per-request services, and providing
   // them per call would override the caller's own.
@@ -2397,6 +2423,7 @@ export const makeWorkspaces = Effect.gen(function* () {
     tokens,
     preview,
     references,
+    alerts,
     store,
     context,
   });
@@ -2453,4 +2480,5 @@ export type WorkspacesRequirements =
   | InvitationDelivery
   | InvitationTokens
   | BrandingPreview
-  | BankAccountReferences;
+  | BankAccountReferences
+  | Alerts;
