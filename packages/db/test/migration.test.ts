@@ -109,6 +109,7 @@ describe("schema invariants", () => {
     const global = new Set([
       "workspaces",
       "user_preferences",
+      "notification_preferences",
       "altcha_replays",
       "fx_fixings",
       "fx_fixing_requests",
