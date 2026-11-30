@@ -76,6 +76,12 @@ export const DnsTxtResolverLive: Layer.Layer<DnsTxtResolver> = Layer.succeed(Dns
   ),
 });
 
+// Bun's node:dns/promises resolveTxt splits multi-chunk TXT RRs into separate outer array entries
+// instead of chunks within one entry; include their concatenation as a fallback candidate so
+// 2048-bit+ RSA DKIM keys verify under Bun as well as Node.
+const expandTxtCandidates = (records: ReadonlyArray<string>): ReadonlyArray<string> =>
+  records.length > 1 ? [...records, Arr.join(records, "")] : records;
+
 export interface DkimVerified {
   readonly _tag: "DkimVerified";
   readonly signingDomain: string;
@@ -561,7 +567,7 @@ const verifyAlertDkimImpl = (
 
       const sigBytes = Buffer.from(bRaw, "base64");
       let matched = false;
-      for (const txt of txtResult.success) {
+      for (const txt of expandTxtCandidates(txtResult.success)) {
         const keyTags = parseTagList(txt);
         if (!(keyTags !== undefined)) {
           failureReasons.push(`Malformed DKIM DNS key record at ${dnsHost}`);

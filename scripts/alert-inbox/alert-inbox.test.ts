@@ -252,6 +252,27 @@ const RFC_8463_RSA_TXT =
   "Ip3G+2kryOTIKT+l/K4w3QIDAQAB";
 
 describe("RFC 6376 / RFC 8301 / RFC 8463 DKIM verifier", () => {
+  test("verifies multi-chunk RSA DKIM TXT records even when resolveTxt splits chunks into separate array entries", async () => {
+    const splitIndex = Math.floor(RFC_8463_RSA_TXT.length / 2);
+    const splitChunks = [
+      Str.slice(0, splitIndex)(RFC_8463_RSA_TXT),
+      Str.slice(splitIndex)(RFC_8463_RSA_TXT),
+    ];
+    const verified = await Effect.runPromise(
+      verifyAlertDkim(RFC_8463_APPENDIX_A_MESSAGE, ["example.com"]).pipe(
+        Effect.provide(
+          mockDnsLayer({
+            "test._domainkey.football.example.com": splitChunks,
+          }),
+        ),
+      ),
+    );
+    expect(verified._tag).toBe("DkimVerified");
+    if (verified._tag !== "DkimVerified") throw new Error("expected verified");
+    expect(verified.algorithm).toBe("rsa-sha256");
+    expect(verified.selector).toBe("test");
+  });
+
   test("interoperates independently with BOTH RSA-SHA256 and Ed25519-SHA256 on published RFC 8463 Appendix A vector and allows case-distinct extension tags like V=custom", async () => {
     const edOnly = await Effect.runPromise(
       verifyAlertDkim(RFC_8463_APPENDIX_A_MESSAGE, ["example.com"]).pipe(
