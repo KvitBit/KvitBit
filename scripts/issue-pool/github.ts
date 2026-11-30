@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { Command } from "./command";
-import { claimedLabel, feedbackLabel, type IssueTracker, PoolError } from "./pool";
+import { claimedLabel, type IssueTracker, PoolError, poolLabels } from "./pool";
 import { workerBranch } from "./t3";
 
 export const defaultRepository = "KvitBit/KvitBit";
@@ -132,10 +132,10 @@ export const verifyProjectOrigin = Effect.fn("IssuePool.verifyProjectOrigin")(fu
   }
 });
 
-const isFeedbackIssue = (issue: RestIssue): boolean =>
+const isPoolIssue = (issue: RestIssue): boolean =>
   issue.pull_request === undefined &&
   issue.state === "open" &&
-  Arr.some(issue.labels, ({ name }) => name === feedbackLabel);
+  Arr.some(issue.labels, ({ name }) => Arr.some(poolLabels, (label) => name === label));
 
 const isClaimed = (issue: RestIssue): boolean =>
   Arr.some(issue.labels, ({ name }) => name === claimedLabel);
@@ -186,18 +186,27 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
   );
   return {
     list: Effect.gen(function* () {
-      const issues = yield* pages(
-        `${base}/issues?state=open&labels=${feedbackLabel}&per_page=100`,
-        RestIssue,
-      );
-      return Arr.map(Arr.filter(issues, isFeedbackIssue), ({ number, labels }) => ({
-        number,
-        claimed: Arr.some(labels, ({ name: labelName }) => labelName === claimedLabel),
-      }));
+      const seen = new Set<number>();
+      const result: Array<{ number: number; claimed: boolean }> = [];
+      for (const label of poolLabels) {
+        const issues = yield* pages(
+          `${base}/issues?state=open&labels=${label}&per_page=100`,
+          RestIssue,
+        );
+        for (const issue of Arr.filter(issues, isPoolIssue)) {
+          if (seen.has(issue.number)) continue;
+          seen.add(issue.number);
+          result.push({
+            number: issue.number,
+            claimed: Arr.some(issue.labels, ({ name: labelName }) => labelName === claimedLabel),
+          });
+        }
+      }
+      return result;
     }),
     isAvailable: Effect.fn("IssuePool.isIssueAvailable")(function* (number: number) {
       const issue = yield* api(run, `${base}/issues/${number}`).pipe(Effect.flatMap(decodeIssue));
-      if (!isFeedbackIssue(issue) || isClaimed(issue) || issue.assignees.length > 0) return false;
+      if (!isPoolIssue(issue) || isClaimed(issue) || issue.assignees.length > 0) return false;
 
       const references = yield* api(
         run,

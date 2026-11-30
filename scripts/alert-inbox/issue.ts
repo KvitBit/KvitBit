@@ -2,8 +2,7 @@
  * Safe GitHub issue formatting for DKIM-verified alert emails.
  *
  * Security invariants:
- * - Always applies exclusively the `alert` label (never `visual-feedback` or caller-overridden
- *   labels) so untrusted email text cannot route into `scripts/issue-pool` coding workers.
+ * - Always applies exclusively the `alert` label (never caller-overridden labels).
  * - Uses ONLY cryptographically verified DKIM header values (`fromHeader`, `signedSubject`,
  *   `signedDate`, `signedMessageId`, `signedContentType`, `signedContentDisposition`,
  *   `signedContentTransferEncoding`) and the verified body bytes, falling back to safe defaults

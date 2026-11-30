@@ -456,6 +456,7 @@ test(
             ["gh", "repos/KvitBit/KvitBit"],
             ["git", "origin"],
             ["gh", "repos/KvitBit/KvitBit/issues?state=open&labels=visual-feedback&per_page=100"],
+            ["gh", "repos/KvitBit/KvitBit/issues?state=open&labels=alert&per_page=100"],
           ]);
           expect(await Bun.file(state).bytes()).toEqual(before);
         }
@@ -792,6 +793,25 @@ test(
 );
 
 test(
+  "picks up and claims alert-labeled issues alongside visual-feedback issues",
+  () =>
+    withCli(async ({ run, setFixture, state }) => {
+      await setFixture({
+        issues: [
+          { number: 12, state: "open", labels: [{ name: "alert" }], assignees: [] },
+          issue(13),
+        ],
+      });
+      const pass = await run("--apply", "--state", state);
+      expect(pass.status, pass.stderr).toBe(0);
+      expect(pass.result?.plannedAssignments).toEqual([12, 13]);
+      expect(pass.result?.started).toEqual([12, 13]);
+      expect(pass.result?.failures).toEqual([]);
+    }),
+  30_000,
+);
+
+test(
   "an idle apply pass never invokes T3 or fetches",
   () =>
     withCli(async ({ run, setFixture, state }) => {
@@ -799,7 +819,12 @@ test(
       const pass = await run("--apply", "--state", state);
       expect(pass.status, pass.stderr).toBe(0);
       expect(pass.result?.plannedAssignments).toEqual([]);
-      expect(Arr.map(pass.calls, ({ executable }) => executable)).toEqual(["gh", "git", "gh"]);
+      expect(Arr.map(pass.calls, ({ executable }) => executable)).toEqual([
+        "gh",
+        "git",
+        "gh",
+        "gh",
+      ]);
       expect(writes(pass.calls)).toEqual([]);
     }),
   30_000,
