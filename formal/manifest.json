@@ -1429,7 +1429,7 @@
         },
         {
           "path": "apps/server/src/http/config.ts",
-          "sha256": "675d4e20dcefca8c9399b700dc607806bcd032c57944ee7382ebf40892fae380"
+          "sha256": "72c2f50baf9bfde4728174bc539e28828c0fa80ad0921eb336fe9879125d550e"
         },
         {
           "path": "apps/server/src/main.ts",
