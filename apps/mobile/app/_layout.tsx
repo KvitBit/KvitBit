@@ -11,6 +11,8 @@ import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo } from "react";
 import { Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { NotificationsProvider } from "../src/features/notifications/notifications-provider";
+import { SystemNoticeFrame } from "../src/features/notifications/system-notice-bar";
 import { forkFeatureEffect } from "../src/features/ui-effect";
 import { I18nProvider } from "../src/i18n/i18n-provider";
 import {
@@ -41,16 +43,20 @@ function Navigator() {
   return (
     <NavigationThemeProvider value={navTheme}>
       <ApiProvider token={token}>
-        <OverlayProvider>
-          <StatusBar style={native.dark ? "light" : "dark"} />
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: native.colors.surface },
-            }}
-          />
-          <UpdateBanner />
-        </OverlayProvider>
+        <NotificationsProvider>
+          <OverlayProvider>
+            <StatusBar style={native.dark ? "light" : "dark"} />
+            <SystemNoticeFrame>
+              <Stack
+                screenOptions={{
+                  headerShown: false,
+                  contentStyle: { backgroundColor: native.colors.surface },
+                }}
+              />
+            </SystemNoticeFrame>
+            <UpdateBanner />
+          </OverlayProvider>
+        </NotificationsProvider>
       </ApiProvider>
     </NavigationThemeProvider>
   );

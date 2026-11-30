@@ -53,6 +53,7 @@ const within = (node: ReactElement) => (
 describe("AccountScreen", () => {
   test("parseAccountTab falls back to profile", () => {
     expect(parseAccountTab("security")).toBe("security");
+    expect(parseAccountTab("notifications")).toBe("notifications");
     expect(parseAccountTab("unknown")).toBe("profile");
   });
 
