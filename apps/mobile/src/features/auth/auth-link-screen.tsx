@@ -2,10 +2,11 @@ import { describeError } from "@kvitbit/ui-port/api";
 import * as Effect from "effect/Effect";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
+import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { safeReturnTo } from "../../navigation/return-to";
 import { navigate } from "../../navigation/routes";
-import { Banner, Button, EmptyState, Loading, Screen } from "../../ui";
+import { Banner, Button, EmptyState, MarkLoader, Screen, Text } from "../../ui";
 import { forkFeatureEffect } from "../ui-effect";
 import { verifiedSignInHref } from "./auth-links";
 import type { AuthClient } from "./auth-port";
@@ -77,8 +78,13 @@ function AuthLinkStatusView({
   const { t } = useI18n();
   if (status === "verifying") {
     return (
-      <Screen title={t("auth.link.verifying")}>
-        <Loading label={t("auth.link.verifying")} />
+      <Screen scroll={false}>
+        <View className="flex-1 items-center justify-center gap-4 p-6">
+          <MarkLoader height={72} label={t("auth.link.verifying")} />
+          <Text variant="titleMedium" color="onSurfaceVariant" align="center">
+            {t("auth.link.verifying")}
+          </Text>
+        </View>
       </Screen>
     );
   }
