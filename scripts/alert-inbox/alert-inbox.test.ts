@@ -35,6 +35,7 @@ import {
   AlertInboxError,
   AlertIssueTracker,
   checkGitHubLoopGuard,
+  checkTransactionalMailGuard,
   DEFAULT_ALLOWED_DOMAINS,
   makeGcloudAlertBucket,
   makeGhAlertIssueTracker,
@@ -2006,13 +2007,18 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
     ).pipe(Effect.provide(layer), Effect.runPromise);
   });
 
-  test("sensitive account/security emails still create issues with redacted body instead of being dropped", async () => {
+  test("transactional mail guard rejects invites, verification, password resets, sign-in codes, welcome, and receipts while allowing real alerts and keeping redaction as defense in depth", async () => {
     const sensitiveSubjects = [
       "You've been invited to join PostHog",
       "Let's verify your email",
       "Reset your password for Neon",
       "Your PostHog sign-in code: 123456",
       "One-time passcode for login",
+    ];
+    const otherTransactionalSubjects = [
+      "Welcome to Resend",
+      "Your receipt from Blacksmith",
+      "Payment receipt #9912",
     ];
     const operationalSubjects = [
       "[ALERT - No severity] HTTP 5xx ratio exceeds 5%",
@@ -2043,6 +2049,8 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
 
     const sensitiveResults = await Promise.all(Arr.map(sensitiveSubjects, (s) => verifySubject(s)));
     for (const { verified } of sensitiveResults) {
+      expect(checkTransactionalMailGuard(verified)).not.toBeNull();
+      // Defense in depth: if formatAlertIssue is ever called directly on a sensitive email, it redacts the body.
       expect(isSensitiveAccountEmail(verified)).toBe(true);
       const formatted = formatAlertIssue({
         verified,
@@ -2059,10 +2067,18 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
       expect(formatted.body).toContain("<!-- kvitbit-alert-key:deadbeef -->");
     }
 
+    const otherTransactionalResults = await Promise.all(
+      Arr.map(otherTransactionalSubjects, (s) => verifySubject(s)),
+    );
+    for (const { verified } of otherTransactionalResults) {
+      expect(checkTransactionalMailGuard(verified)).not.toBeNull();
+    }
+
     const operationalResults = await Promise.all(
       Arr.map(operationalSubjects, (s) => verifySubject(s, "Operational details 849201.\r\n")),
     );
     for (const { verified } of operationalResults) {
+      expect(checkTransactionalMailGuard(verified)).toBeNull();
       expect(isSensitiveAccountEmail(verified)).toBe(false);
       const formatted = formatAlertIssue({
         verified,
@@ -2072,7 +2088,7 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
       expect(formatted.body).toContain("Operational details 849201.");
     }
 
-    // End-to-end: a PostHog email verification message creates an issue with redacted body.
+    // End-to-end: a PostHog email verification message is rejected and never creates an issue.
     const { msg } = await verifySubject(
       "Let's verify your email",
       "Your PostHog verification code is 654321.\r\n",
@@ -2109,14 +2125,11 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
           maxPerPass: 10,
           store,
         });
-        expect(result.rejected).toHaveLength(0);
-        expect(result.created).toHaveLength(1);
-        expect(createdIssues).toHaveLength(1);
-        expect(createdIssues[0]?.title).toBe("Alert (posthog.com): Let's verify your email");
-        expect(createdIssues[0]?.body).not.toContain("654321");
-        expect(createdIssues[0]?.body).toContain(
-          "[Redacted: account/security email body withheld — inspect full raw message at gs://bucket/inbound/alerts/verify.eml]",
-        );
+        expect(result.rejected).toHaveLength(1);
+        expect(result.rejected[0]?.objectKey).toBe("inbound/alerts/verify.eml");
+        expect(result.rejected[0]?.reason).toContain("Rejected account/transactional email");
+        expect(result.created).toHaveLength(0);
+        expect(createdIssues).toHaveLength(0);
       }),
     ).pipe(Effect.provide(layer), Effect.runPromise);
   });

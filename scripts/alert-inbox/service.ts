@@ -118,8 +118,30 @@ export const checkGitHubLoopGuard = (verified: DkimVerified): string | null => {
   return "Rejected GitHub repository notification mail (only security_alert and ci_activity notifications are accepted from notifications@github.com)";
 };
 
+const TRANSACTIONAL_SUBJECT_PATTERNS: ReadonlyArray<RegExp> = [
+  /\b(?:invited to join|invitation to join|you['’]?ve been invited|you are invited|accept(?:ing)? your invite|team invite|organization invite)\b/i,
+  /\b(?:verify your email|confirm your email|email verification|verify your address|confirm your account|activate your account)\b/i,
+  /\b(?:reset your password|password reset|forgot your password|recover your password|change your password)\b/i,
+  /\b(?:sign[- ]?in code|login code|verification code|one[- ]?time (?:code|passcode|password)|security code|magic link|sign[- ]?in link|log[- ]?in link|confirm your sign[- ]?in)\b/i,
+  /\b(?:welcome to|get(?:ting)? started with|thanks for signing up|thank you for signing up|your account (?:has been|is) created)\b/i,
+  /\b(?:your receipt|payment receipt|receipt from|receipt for|thank you for your payment|order confirmation)\b/i,
+];
+
+export const checkTransactionalMailGuard = (verified: DkimVerified): string | null => {
+  const subject = verified.signedSubject;
+  if (subject === undefined || subject.length === 0) {
+    return null;
+  }
+  for (const pattern of TRANSACTIONAL_SUBJECT_PATTERNS) {
+    if (pattern.test(subject)) {
+      return `Rejected account/transactional email (${verified.matchedAllowedDomain}): not an operational alert`;
+    }
+  }
+  return null;
+};
+
 const checkAlertPolicyGuards = (verified: DkimVerified): string | null =>
-  checkGitHubLoopGuard(verified);
+  checkGitHubLoopGuard(verified) ?? checkTransactionalMailGuard(verified);
 
 const BASE_RETRY_DELAY_MS = 5 * 60 * 1000;
 const MAX_RETRY_DELAY_MS = 60 * 60 * 1000;
