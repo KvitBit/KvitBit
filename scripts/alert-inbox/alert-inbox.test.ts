@@ -2017,6 +2017,7 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
     ];
     const otherTransactionalSubjects = [
       "Welcome to Resend",
+      "You're in. Ask PostHog what your team tracks",
       "Your receipt from Blacksmith",
       "Payment receipt #9912",
     ];
@@ -2073,6 +2074,14 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
     for (const { verified } of otherTransactionalResults) {
       expect(checkTransactionalMailGuard(verified)).not.toBeNull();
     }
+
+    const onboardingBodyDrip = await verifySubject(
+      "Ask PostHog what your team tracks",
+      "Your team saved you a seat.\r\nSomeone invited you to PostHog, so how about we get PostHog AI to show you around?\r\n",
+    );
+    expect(checkTransactionalMailGuard(onboardingBodyDrip.verified)).toContain(
+      "Rejected onboarding/marketing email",
+    );
 
     const operationalResults = await Promise.all(
       Arr.map(operationalSubjects, (s) => verifySubject(s, "Operational details 849201.\r\n")),

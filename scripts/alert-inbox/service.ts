@@ -46,6 +46,7 @@ import {
   alertIssueMarker,
   type FormattedAlertIssue,
   formatAlertIssue,
+  renderVerifiedAlertBodyText,
 } from "./issue";
 import {
   type AlertInboxStoreService,
@@ -123,18 +124,29 @@ const TRANSACTIONAL_SUBJECT_PATTERNS: ReadonlyArray<RegExp> = [
   /\b(?:verify your email|confirm your email|email verification|verify your address|confirm your account|activate your account)\b/i,
   /\b(?:reset your password|password reset|forgot your password|recover your password|change your password)\b/i,
   /\b(?:sign[- ]?in code|login code|verification code|one[- ]?time (?:code|passcode|password)|security code|magic link|sign[- ]?in link|log[- ]?in link|confirm your sign[- ]?in)\b/i,
-  /\b(?:welcome to|get(?:ting)? started with|thanks for signing up|thank you for signing up|your account (?:has been|is) created)\b/i,
+  /\b(?:welcome (?:to|aboard|back)|you['’]?re in|you are in|saved you a seat|get(?:ting)? started|quick[- ]?start|tips to get started|how to get the most out of|show you around|thanks for signing up|thank you for signing up|your account (?:has been|is) created)\b/i,
   /\b(?:your receipt|payment receipt|receipt from|receipt for|thank you for your payment|order confirmation)\b/i,
+];
+
+const ONBOARDING_BODY_PATTERNS: ReadonlyArray<RegExp> = [
+  /\b(?:your team saved you a seat|someone invited you to|show you around|welcome aboard|thanks for signing up|thank you for signing up)\b/i,
 ];
 
 export const checkTransactionalMailGuard = (verified: DkimVerified): string | null => {
   const subject = verified.signedSubject;
-  if (subject === undefined || subject.length === 0) {
-    return null;
+  if (subject !== undefined && subject.length > 0) {
+    for (const pattern of TRANSACTIONAL_SUBJECT_PATTERNS) {
+      if (pattern.test(subject)) {
+        return `Rejected account/transactional email (${verified.matchedAllowedDomain}): not an operational alert`;
+      }
+    }
   }
-  for (const pattern of TRANSACTIONAL_SUBJECT_PATTERNS) {
-    if (pattern.test(subject)) {
-      return `Rejected account/transactional email (${verified.matchedAllowedDomain}): not an operational alert`;
+  const body = renderVerifiedAlertBodyText(verified);
+  if (body.length > 0) {
+    for (const pattern of ONBOARDING_BODY_PATTERNS) {
+      if (pattern.test(body)) {
+        return `Rejected onboarding/marketing email (${verified.matchedAllowedDomain}): not an operational alert`;
+      }
     }
   }
   return null;
