@@ -502,7 +502,7 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/recurring/issuance.ts",
-          "sha256": "3390346a51cbc57718c418159a0122ba7ed516e5c9845ecff220c377e53e50a0"
+          "sha256": "407e6ec4d915e93fc77ec7b615f7e84c98ad39c20d3091df65adc740a7159abe"
         },
         {
           "path": "packages/core/src/modules/recurring/repo.ts",
@@ -518,7 +518,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/steps.ts",
-          "sha256": "44fd5bf93be41f3c48c30e9a42f90a72fd1417444f2f59fed10747d08e230b06"
+          "sha256": "1210cc7f5c5a70edad9276d14b0b40521dca304a25b440181aefd46f50dd9f4b"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/jobs.ts",
@@ -594,7 +594,7 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/recurring/issuance.ts",
-          "sha256": "3390346a51cbc57718c418159a0122ba7ed516e5c9845ecff220c377e53e50a0"
+          "sha256": "407e6ec4d915e93fc77ec7b615f7e84c98ad39c20d3091df65adc740a7159abe"
         },
         {
           "path": "packages/core/src/modules/recurring/repo.ts",
@@ -610,7 +610,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/steps.ts",
-          "sha256": "44fd5bf93be41f3c48c30e9a42f90a72fd1417444f2f59fed10747d08e230b06"
+          "sha256": "1210cc7f5c5a70edad9276d14b0b40521dca304a25b440181aefd46f50dd9f4b"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/jobs.ts",
@@ -1457,7 +1457,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "451aecd1248a2d24484b53d75228fc1cb88c25ecfe8b1b80c6c71e5b65c2d5d9"
+          "sha256": "af41599320a7054077a42cc23b6c0ac81b76f585469f16575d51a80b91539c98"
         },
         {
           "path": "infra/alchemy/src/deploy-preflight.ts",
