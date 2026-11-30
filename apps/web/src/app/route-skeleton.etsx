@@ -846,7 +846,14 @@ const moreSkeleton = (locale: Locale): ReadonlyArray<Markup> => [
   </Card>,
 ];
 
-const ACCOUNT_TABS = ["profile", "appearance", "security", "sessions", "danger"] as const;
+const ACCOUNT_TABS = [
+  "profile",
+  "appearance",
+  "notifications",
+  "security",
+  "sessions",
+  "danger",
+] as const;
 
 const accountSkeleton = (
   locale: Locale,
@@ -856,6 +863,7 @@ const accountSkeleton = (
   const tabs = [
     text(locale, "accountProfile"),
     text(locale, "accountAppearance"),
+    t.t("account.notifications.title"),
     text(locale, "accountSecurity"),
     text(locale, "accountSessions"),
     text(locale, "accountDanger"),

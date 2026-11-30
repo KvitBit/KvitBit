@@ -1,0 +1,191 @@
+import { describe, expect, spyOn, it as test } from "bun:test";
+import { Html, HtmlServer } from "@effect/ui/html";
+import { NotificationView } from "@kvitbit/api-contract";
+import { createSend, renderActions, type Send } from "@kvitbit/effect-ui-jsx/runtime";
+import { ViewModels } from "@kvitbit/ui-port";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Schema from "effect/Schema";
+import { fetchUnread, updateNotifications } from "../../src/app/notifications";
+import { NotificationBell, SystemNoticeBar } from "../../src/app/notifications.etsx";
+import { defaultPrefs } from "../../src/app/prefs";
+import { Message, type Model } from "../../src/app/root";
+import { init } from "../../src/main.etsx";
+import type { Markup } from "../../src/ui/html";
+import { anonymous, ctxFor, DEMO_WORKSPACE, signedIn, WS } from "../support";
+
+const decodeView = Fn.flow(Schema.decodeUnknownEffect(NotificationView), Effect.runSync);
+const isNamedOperation = Schema.is(Schema.Struct({ args: Schema.Struct({ name: Schema.String }) }));
+
+const view = (id: string, workspaceId: string, readAt: string | null = null): NotificationView =>
+  decodeView({
+    id,
+    workspaceId,
+    topic: "member.joined",
+    severity: "info",
+    params: { topic: "member.joined", version: 1, userId: "u", role: "admin" },
+    resource: null,
+    readAt,
+    createdAt: "2026-11-30T10:00:00Z",
+  });
+
+const KNOWN = view("0193a0b0-0000-7000-8000-0000000000a1", DEMO_WORKSPACE.id);
+const FOREIGN = view(
+  "0193a0b0-0000-7000-8000-0000000000a2",
+  "0193a0b0-0000-7000-8000-0000000000ff",
+);
+
+const boot = (session = signedIn): Model =>
+  init({ path: `/w/${WS}`, prefs: defaultPrefs("en"), session, today: "2026-11-30" }).model;
+
+const withInbox = (items: ReadonlyArray<NotificationView>, unread: number): Model => {
+  const model = boot();
+  return {
+    ...model,
+    notifications: {
+      ...model.notifications,
+      unread,
+      inboxOpen: true,
+      items: { _tag: "Loaded", seq: 1, data: items },
+    },
+  };
+};
+
+const operationNames = (commands: ReadonlyArray<unknown> | undefined) =>
+  Arr.flatMap(commands ?? [], (command) => (isNamedOperation(command) ? [command.args.name] : []));
+
+const renderHtml = async (markup: (send: Send<Message>) => Markup): Promise<string> => {
+  const fixture = Html.component({
+    name: "NotificationsFixture",
+    model: Schema.Null,
+    message: Message,
+  }).make({
+    init: () => null,
+    update: () => null,
+    view: (h) => renderActions(h, markup(createSend(Symbol("test")))),
+  });
+  return (await Effect.runPromise(HtmlServer.renderToHtml(fixture, {}))).html;
+};
+
+const mockFetch = (handle: (request: Request) => Response) =>
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      (input: Parameters<typeof fetch>[0], options?: Parameters<typeof fetch>[1]) =>
+        Promise.resolve().then(() => handle(new Request(input, options))),
+      { preconnect: () => undefined },
+    ),
+  );
+
+describe("shell notifications", () => {
+  test("a tick polls the unread count and loads System Notices once, signed in only", () => {
+    const first = updateNotifications(boot(), Message.TickedNotifications());
+    expect(operationNames(first.commands)).toEqual([
+      "Notifications.UnreadCount",
+      "Notifications.SystemNotices",
+    ]);
+    const second = updateNotifications(first.model, Message.TickedNotifications());
+    expect(operationNames(second.commands)).toEqual(["Notifications.UnreadCount"]);
+    expect(updateNotifications(boot(anonymous), Message.TickedNotifications()).commands).toBe(
+      undefined,
+    );
+  });
+
+  test("an unchanged poll keeps the count and a fresh one replaces count and ETag", () => {
+    const counted = updateNotifications(boot(), Message.PolledUnread({ count: 4, etag: '"a"' }));
+    expect(counted.model.notifications).toMatchObject({ unread: 4, etag: '"a"' });
+    const same = updateNotifications(
+      counted.model,
+      Message.PolledUnread({ count: null, etag: '"a"' }),
+    );
+    expect(same.model.notifications.unread).toBe(4);
+  });
+
+  test("the poll sends If-None-Match and reads 304 as unchanged", async () => {
+    const seen: Array<string | null> = [];
+    const fetch = mockFetch((request) => {
+      seen.push(request.headers.get("if-none-match"));
+      return request.headers.get("if-none-match") === '"3~x"'
+        ? new Response(null, { status: 304, headers: { etag: '"3~x"' } })
+        : Response.json({ count: 3 }, { headers: { etag: '"3~x"' } });
+    });
+    try {
+      const run = (etag: string | null) =>
+        Effect.runPromise(fetchUnread(etag).pipe(Effect.provide(FetchHttpClient.layer)));
+      expect(await run(null)).toEqual(Message.PolledUnread({ count: 3, etag: '"3~x"' }));
+      expect(await run('"3~x"')).toEqual(Message.PolledUnread({ count: null, etag: '"3~x"' }));
+      expect(seen).toEqual([null, '"3~x"']);
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  test("a failed poll keeps the previous ETag", async () => {
+    const fetch = mockFetch(() => new Response("down", { status: 503 }));
+    try {
+      const reply = await Effect.runPromise(
+        fetchUnread('"1~y"').pipe(Effect.provide(FetchHttpClient.layer)),
+      );
+      expect(reply).toEqual(Message.PolledUnread({ count: null, etag: '"1~y"' }));
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  test("clicking a row in a known workspace marks it read and opens its target", () => {
+    const result = updateNotifications(
+      withInbox([KNOWN, FOREIGN], 2),
+      Message.ClickedNotification({ id: KNOWN.id }),
+    );
+    expect(result.navigate).toBe(`/w/${WS}/settings/team`);
+    expect(operationNames(result.commands)).toEqual(["Notifications.MarkRead"]);
+    expect(result.model.notifications.unread).toBe(1);
+    expect(result.model.notifications.inboxOpen).toBe(false);
+    expect(result.model.notifications.items).toMatchObject({
+      data: [{ readAt: "2026-11-30" }, { readAt: null }],
+    });
+  });
+
+  test("clicking a row of an unknown workspace marks it read and stays", () => {
+    const result = updateNotifications(
+      withInbox([FOREIGN], 1),
+      Message.ClickedNotification({ id: FOREIGN.id }),
+    );
+    expect(result.navigate).toBeUndefined();
+    expect(operationNames(result.commands)).toEqual(["Notifications.MarkRead"]);
+    expect(result.model.notifications).toMatchObject({ unread: 0, inboxOpen: true });
+  });
+
+  test("Mark all read clears the badge and every row; tabs reload the list", () => {
+    const all = updateNotifications(withInbox([KNOWN, FOREIGN], 2), Message.ClickedMarkAllRead());
+    expect(all.model.notifications.unread).toBe(0);
+    expect(operationNames(all.commands)).toEqual(["Notifications.MarkAllRead"]);
+    const tab = updateNotifications(all.model, Message.SelectedInboxTab({ tab: "all" }));
+    expect(tab.model.notifications.tab).toBe("all");
+    expect(tab.model.notifications.items._tag).toBe("Refreshing");
+    expect(operationNames(tab.commands)).toEqual(["Notifications.List"]);
+  });
+
+  test("the bell caps its badge and a dismissed System Notice stays hidden", async () => {
+    const notice = { severity: "warning", text: { cs: "Údržba", en: "Maintenance" } } as const;
+    const base = boot();
+    const model: Model = {
+      ...base,
+      notifications: { ...base.notifications, unread: 120, notices: [notice] },
+    };
+    const ctx = ctxFor({ route: model.route, locale: "en" });
+    expect(await renderHtml((send) => NotificationBell({ model, ctx, send }))).toContain("99+");
+    expect(await renderHtml((send) => SystemNoticeBar({ model, ctx, send }))).toContain(
+      "Maintenance",
+    );
+    const dismissed = updateNotifications(
+      model,
+      Message.DismissedSystemNotice({ key: ViewModels.systemNoticeKey(notice) }),
+    );
+    const hidden = await renderHtml((send) =>
+      SystemNoticeBar({ model: dismissed.model, ctx, send }),
+    );
+    expect(hidden).not.toContain("Maintenance");
+  });
+});

@@ -1,16 +1,20 @@
 import { UiSchema } from "@effect/ui";
 /**
  * Account & Security Settings page (Screen 22, route `Account`).
- * Tabs: profile, appearance, security (passkeys + password), sessions, danger (soft-delete).
+ * Tabs: profile, appearance, notifications, security (passkeys + password), sessions, danger
+ * (soft-delete).
  * Contract: src/app/page.ts.
  */
 import {
   AccountPreferences,
   type AccountPreferencesPatch,
+  NotificationPreferences,
+  type NotificationPreferencesPatch,
   type ThemeSource,
 } from "@kvitbit/api-contract";
+import { AlertTopic, NotificationChannel } from "@kvitbit/domain/contract";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
-import { Api, I18n, Theme } from "@kvitbit/ui-port";
+import { Api, I18n, Theme, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -54,6 +58,7 @@ import {
 import { cn, controlVariants, selectableCardVariants, ui } from "../../ui/styles";
 import { sCopy } from "./copy";
 import { PasskeyItem, SessionItem } from "./models";
+import { patchFor, type Toggle, withToggle } from "./notification-prefs";
 
 export const Route = RouteCases.Account;
 export type Route = typeof Route.Type;
@@ -62,6 +67,7 @@ export type AccountTab = Route["tab"];
 const ACCOUNT_TABS: ReadonlyArray<AccountTab> = [
   "profile",
   "appearance",
+  "notifications",
   "security",
   "sessions",
   "danger",
@@ -113,6 +119,7 @@ const DangerState = Schema.Struct({
 export const Model = Schema.Struct({
   route: Route,
   preferences: Remote.remoteSchema(AccountPreferences),
+  notifications: Remote.remoteSchema(NotificationPreferences),
   profile: ProfileForm,
   appearance: AppearanceState,
   security: SecurityState,
@@ -129,6 +136,21 @@ export const Message = UiSchema.TaggedEnum({
   ClickedSaveAppearance: {},
   SavedPreferences: { data: AccountPreferences },
   FailedSavePreferences: { failure: Failure },
+  // Notifications
+  GotNotificationPrefs: { seq: Remote.Seq, data: NotificationPreferences },
+  FailedNotificationPrefs: { seq: Remote.Seq, failure: Failure },
+  ToggledNotificationPref: {
+    topic: AlertTopic,
+    channel: NotificationChannel,
+    enabled: Schema.Boolean,
+  },
+  SavedNotificationPrefs: { data: NotificationPreferences },
+  FailedSaveNotificationPref: {
+    topic: AlertTopic,
+    channel: NotificationChannel,
+    enabled: Schema.Boolean,
+    failure: Failure,
+  },
   // Profile
   ChangedName: { value: Schema.String },
   ChangedLocale: { locale: Schema.Literals(["cs", "en"]) },
@@ -197,6 +219,31 @@ const cmdLoadPreferences = (seq: number) =>
       (c) => c.me.getPreferences(),
       (data): Message => Message.GotPreferences({ seq, data }),
       (failure): Message => Message.FailedPreferences({ seq, failure }),
+    ),
+  );
+
+const cmdLoadNotificationPrefs = (seq: number) =>
+  cmd(
+    Message,
+    "Account.LoadNotificationPrefs",
+    request(
+      (c) => c.notifications.getPreferences(),
+      (data): Message => Message.GotNotificationPrefs({ seq, data }),
+      (failure): Message => Message.FailedNotificationPrefs({ seq, failure }),
+    ),
+  );
+
+const cmdSaveNotificationPref = (
+  toggle: Toggle,
+  payload: typeof NotificationPreferencesPatch.Type,
+) =>
+  cmd(
+    Message,
+    "Account.SaveNotificationPref",
+    request(
+      (c) => c.notifications.updatePreferences({ payload }),
+      (data): Message => Message.SavedNotificationPrefs({ data }),
+      (failure): Message => Message.FailedSaveNotificationPref({ ...toggle, failure }),
     ),
   );
 
@@ -487,6 +534,7 @@ const initialAccountModel = (route: Route, ctx: PageContext): Model => {
   return {
     route,
     preferences: Remote.idle,
+    notifications: Remote.idle,
     profile: {
       name: userName,
       newEmail: "",
@@ -529,6 +577,14 @@ const initialAccountModel = (route: Route, ctx: PageContext): Model => {
   };
 };
 
+const loadNotificationPrefs = (model: Model): PageReturn<Model, Message> => {
+  const notifications = Remote.load(model.notifications);
+  return {
+    model: { ...model, notifications },
+    commands: [cmdLoadNotificationPrefs(Remote.seqOf(notifications))],
+  };
+};
+
 export const init: {
   (ctx: PageContext): (route: Route) => PageReturn<Model, Message>;
   (route: Route, ctx: PageContext): PageReturn<Model, Message>;
@@ -541,6 +597,7 @@ export const init: {
       commands: [cmdLoadPreferences(Remote.seqOf(preferences))],
     };
   }
+  if (route.tab === "notifications") return loadNotificationPrefs(model);
   if (route.tab === "security") {
     const passkeys = Remote.load(model.security.passkeys);
     const hasPassword = Remote.load(model.security.hasPassword);
@@ -605,6 +662,46 @@ const preferencesHandlers = (model: Model, ctx: PageContext) =>
       model: {
         ...model,
         appearance: { ...model.appearance, saving: false },
+        actionFailure: failure,
+      },
+    }),
+  }) satisfies Partial<UpdateHandlers>;
+
+/** Replaces loaded preferences in place; a toggle before the first load does nothing. */
+const mapNotificationPrefs = (
+  model: Model,
+  f: (data: typeof NotificationPreferences.Type) => typeof NotificationPreferences.Type,
+): Model =>
+  model.notifications._tag === "Loaded"
+    ? { ...model, notifications: { ...model.notifications, data: f(model.notifications.data) } }
+    : model;
+
+const notificationHandlers = (model: Model) =>
+  ({
+    GotNotificationPrefs: ({ seq, data }) => ({
+      model: { ...model, notifications: Remote.succeed(model.notifications, seq, data) },
+    }),
+    FailedNotificationPrefs: ({ seq, failure }) => ({
+      model: { ...model, notifications: Remote.fail(model.notifications, seq, failure) },
+    }),
+    ToggledNotificationPref: (toggle) => {
+      const data = Remote.dataOf(model.notifications);
+      const patch = data === undefined ? Option.none() : patchFor({ data, toggle });
+      if (Option.isNone(patch)) return { model };
+      return {
+        model: {
+          ...mapNotificationPrefs(model, (d) => withToggle({ data: d, toggle })),
+          actionFailure: null,
+        },
+        commands: [cmdSaveNotificationPref(toggle, patch.value)],
+      };
+    },
+    SavedNotificationPrefs: ({ data }) => ({ model: mapNotificationPrefs(model, () => data) }),
+    FailedSaveNotificationPref: ({ failure, ...toggle }) => ({
+      model: {
+        ...mapNotificationPrefs(model, (d) =>
+          withToggle({ data: d, toggle: { ...toggle, enabled: !toggle.enabled } }),
+        ),
         actionFailure: failure,
       },
     }),
@@ -1112,6 +1209,7 @@ const accountDeletionHandlers = (
 
     ClickedRetry: () => {
       if (model.route._tag !== "Account") return { model };
+      if (model.route.tab === "notifications") return loadNotificationPrefs(model);
       if (model.route.tab === "security") {
         const passkeys = Remote.load(model.security.passkeys);
         const hasPassword = Remote.load(model.security.hasPassword);
@@ -1135,6 +1233,7 @@ export const update: {
 
   return Message.match(message, {
     ...preferencesHandlers(model, ctx),
+    ...notificationHandlers(model),
     ...profileHandlers(model, ctx, t),
     ...appearanceHandlers(model, ctx),
     ...passkeyHandlers(model, ctx, t),
@@ -1818,9 +1917,91 @@ const viewDanger = (model: Model, ctx: PageContext, send: Send<Message>): Markup
   );
 };
 
+const viewNotificationCell = (
+  row: ViewModels.PreferenceRow,
+  cell: ViewModels.PreferenceCell,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+): Markup => (
+  <div class={ui.stack}>
+    <Checkbox
+      id={`kb-notif-${row.topic}-${cell.channel}`}
+      label={textOf(t, cell.label)}
+      checked={cell.enabled}
+      disabled={cell.locked}
+      onToggle={(enabled) =>
+        send(Message.ToggledNotificationPref({ topic: row.topic, channel: cell.channel, enabled }))
+      }
+    />
+    {cell.locked
+      ? [<span class={cn(ui.small, ui.muted)}>{t.t("account.notifications.mandatory")}</span>]
+      : []}
+  </div>
+);
+
+const viewNotificationRows = (
+  rows: ReadonlyArray<ViewModels.PreferenceRow>,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+): Markup => (
+  <Table<ViewModels.PreferenceRow>
+    caption={t.t("account.notifications.title")}
+    rows={rows}
+    rowKey={(r) => r.topic}
+    columns={[
+      {
+        header: t.t("account.notifications.title"),
+        cell: (r) => <span>{textOf(t, r.label)}</span>,
+      },
+      ...Arr.map(ViewModels.NOTIFICATION_CHANNELS, (channel, index) => ({
+        header:
+          channel === "email"
+            ? t.t("account.notifications.channel.email")
+            : t.t("account.notifications.channel.in_app"),
+        cell: (r: ViewModels.PreferenceRow) =>
+          Option.match(Arr.get(r.cells, index), {
+            onNone: () => "",
+            onSome: (cell) => viewNotificationCell(r, cell, send, t),
+          }),
+      })),
+    ]}
+  />
+);
+
+const viewNotifications = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
+  const t = translator(ctx.locale);
+  const prefs = model.notifications;
+  const body =
+    prefs._tag === "Failed" ? (
+      <Banner
+        tone={"error"}
+        text={textOf(t, prefs.failure.text)}
+        action={
+          <Button
+            label={t.t("common.action.retry")}
+            small={true}
+            onClick={send(Message.ClickedRetry())}
+          />
+        }
+      />
+    ) : prefs._tag === "Loaded" || prefs._tag === "Refreshing" ? (
+      viewNotificationRows(ViewModels.preferenceRows(prefs.data), send, t)
+    ) : (
+      <SkeletonTable headers={[t.t("account.notifications.title"), "", ""]} rows={5} />
+    );
+  return (
+    <Card>
+      <CardTitle title={t.t("account.notifications.title")} />
+      <p class={ui.muted}>{t.t("account.notifications.intro")}</p>
+      {body}
+    </Card>
+  );
+};
+
 const accountTabViews = {
   profile: viewProfile,
   appearance: viewAppearance,
+  notifications: viewNotifications,
   security: viewSecurity,
   sessions: viewSessions,
   danger: viewDanger,

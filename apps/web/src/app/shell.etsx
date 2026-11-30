@@ -32,6 +32,7 @@ import { buttonVariants, cn, ui } from "../ui/styles";
 import type { RunApi } from "./commands";
 import { copy, type Translator, textOf, translator } from "./i18n";
 import type { Intent } from "./intent";
+import { NotificationBell, SystemNoticeBar } from "./notifications.etsx";
 import type { PageContext } from "./page";
 import { RoutePage } from "./pages.etsx";
 import { Message, type Model } from "./root";
@@ -286,6 +287,7 @@ const PublicChrome = ({
             />,
             ...(signedIn
               ? [
+                  <NotificationBell model={model} ctx={ctx} send={send} />,
                   <UiButton>
                     <a
                       class={cn(
@@ -399,11 +401,14 @@ const WorkspaceChrome = ({
           <Mark size={22} />
           <strong>{ctx.workspace?.name ?? ""}</strong>
         </span>
-        <CompactPrefs
-          t={tr(ctx)}
-          prefs={ctx.prefs}
-          onChange={(prefs) => send(Message.ChangedPrefs({ prefs }))}
-        />
+        <span class="flex items-center gap-1.5">
+          <NotificationBell model={model} ctx={ctx} send={send} />
+          <CompactPrefs
+            t={tr(ctx)}
+            prefs={ctx.prefs}
+            onChange={(prefs) => send(Message.ChangedPrefs({ prefs }))}
+          />
+        </span>
       </header>
       <main class="@container grow" id="main">
         {main}
@@ -446,6 +451,11 @@ export const Shell = ({
       <a class="sr-only" href="#main">
         {tr(ctx).t("shell.skipToContent")}
       </a>
+      {model.session._tag === "SignedIn" ? (
+        <SystemNoticeBar model={model} ctx={ctx} send={send} />
+      ) : (
+        []
+      )}
       {chrome}
       <ToastRegion send={send} model={model} locale={ctx.locale} />
     </div>
