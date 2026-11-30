@@ -15,7 +15,9 @@ import {
   InvalidRuntimeConfig,
   type KvitbitEnv,
   loadKvitbitEnv,
+  loadSystemNotice,
   loadValidatedAppOrigin,
+  type SystemNotice,
   toConfigError,
 } from "./config-contract";
 
@@ -72,6 +74,8 @@ export interface ServerConfigShape {
   readonly pwaDir: Option.Option<string>;
   /** Number of trusted reverse-proxy hops for X-Forwarded-For (default 1). */
   readonly trustedProxyHops: number;
+  /** Optional operator System Notice (KVITBIT_SYSTEM_NOTICE_{CS,EN,SEVERITY}). */
+  readonly systemNotice: Option.Option<SystemNotice>;
 }
 
 const requireNonEmptyRedacted = (
@@ -107,6 +111,7 @@ export const ServerConfig: Effect.Effect<ServerConfigShape, Config.ConfigError> 
     const trustedProxyHops = yield* Config.Int("KVITBIT_TRUSTED_PROXY_HOPS").pipe(
       Config.withDefault(1),
     );
+    const systemNotice = yield* loadSystemNotice;
     return {
       env,
       host,
@@ -118,6 +123,7 @@ export const ServerConfig: Effect.Effect<ServerConfigShape, Config.ConfigError> 
       webDir,
       pwaDir,
       trustedProxyHops,
+      systemNotice,
     } satisfies ServerConfigShape;
   },
 );

@@ -1139,3 +1139,59 @@ export const loadBootRuntimeConfig = (
     }
     return yield* liftValidation(validateServerRuntimeEnv(envMap, workload));
   });
+
+export const SYSTEM_NOTICE_SEVERITIES = ["info", "warning", "critical"] as const;
+export type SystemNoticeSeverity = (typeof SYSTEM_NOTICE_SEVERITIES)[number];
+
+const isSystemNoticeSeverity = Schema.is(Schema.Literals(SYSTEM_NOTICE_SEVERITIES));
+
+/** Operator System Notice (ADR-0009): bilingual text from Config, no table and no read state. */
+export interface SystemNotice {
+  readonly severity: SystemNoticeSeverity;
+  readonly text: { readonly cs: string; readonly en: string };
+}
+
+/**
+ * Both texts set yields a notice; both absent yields none. One text alone, or a severity
+ * without text, is a misconfiguration and fails boot rather than showing a half notice.
+ */
+export const resolveSystemNotice = (raw: {
+  readonly cs?: string | undefined;
+  readonly en?: string | undefined;
+  readonly severity?: string | undefined;
+}): ValidationResult<SystemNotice | undefined> => {
+  const cs = trimOptional(raw.cs);
+  const en = trimOptional(raw.en);
+  const severity = trimOptional(raw.severity);
+  if (cs === undefined && en === undefined) {
+    return severity === undefined
+      ? ok(undefined)
+      : fail(
+          "KVITBIT_SYSTEM_NOTICE_SEVERITY",
+          "KVITBIT_SYSTEM_NOTICE_SEVERITY requires KVITBIT_SYSTEM_NOTICE_CS and KVITBIT_SYSTEM_NOTICE_EN",
+        );
+  }
+  if (cs === undefined || en === undefined) {
+    const missing = cs === undefined ? "KVITBIT_SYSTEM_NOTICE_CS" : "KVITBIT_SYSTEM_NOTICE_EN";
+    return fail(missing, `${missing} must be set when the other notice language is set`);
+  }
+  if (severity !== undefined && !isSystemNoticeSeverity(severity)) {
+    return fail(
+      "KVITBIT_SYSTEM_NOTICE_SEVERITY",
+      `KVITBIT_SYSTEM_NOTICE_SEVERITY must be one of ${Arr.join(SYSTEM_NOTICE_SEVERITIES, ", ")}`,
+    );
+  }
+  return ok({ severity: severity ?? "info", text: { cs, en } });
+};
+
+/** Reads the optional operator System Notice from the active Effect `ConfigProvider`. */
+export const loadSystemNotice: Effect.Effect<
+  Option.Option<SystemNotice>,
+  Config.ConfigError
+> = Effect.gen(function* () {
+  const cs = yield* optionalEnvString("KVITBIT_SYSTEM_NOTICE_CS");
+  const en = yield* optionalEnvString("KVITBIT_SYSTEM_NOTICE_EN");
+  const severity = yield* optionalEnvString("KVITBIT_SYSTEM_NOTICE_SEVERITY");
+  const notice = yield* liftValidation(resolveSystemNotice({ cs, en, severity }));
+  return Option.fromUndefinedOr(notice);
+});
