@@ -189,6 +189,7 @@ export const foundationResourceIds = (config: KvitbitStackConfig): ReadonlySet<s
     "ServerBlobsAdmin",
     "RunnerBlobsAdmin",
     "ServerMobileAssetsViewer",
+    "ServerTokenCreator",
     "RunnerArtifactReader",
     "EdgeTokenRouteExclusion",
     CLOUD_MONITORING_API_ID,

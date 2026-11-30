@@ -156,6 +156,13 @@ export const declareFoundation = Effect.fn("KvitbitStack.declareFoundation")(fun
     role: "roles/storage.objectViewer",
     member: Output.interpolate`serviceAccount:${serverSa.email}`,
   });
+  // Allow the Cloud Run server SA to sign GCS V4 download URLs via IAM Credentials signBlob.
+  const serverTokenCreator = yield* IAM.Member("ServerTokenCreator", {
+    kind: "iam.serviceAccount",
+    name: serverSa.name,
+    role: "roles/iam.serviceAccountTokenCreator",
+    member: Output.interpolate`serviceAccount:${serverSa.email}`,
+  });
 
   // Runner VMs pull the Kvitbit OCI image from Artifact Registry
   const runnerArtifactReader = yield* IAM.Member("RunnerArtifactReader", {
@@ -186,6 +193,7 @@ export const declareFoundation = Effect.fn("KvitbitStack.declareFoundation")(fun
     serverDependencies: [
       serverBlobsAdmin.member,
       serverMobileAssetsViewer.member,
+      serverTokenCreator.member,
       ...Arr.map(secrets.byWorkload.server, (grant) => grant.member),
     ] as const,
     runnerDependencies: [

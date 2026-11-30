@@ -128,15 +128,65 @@ const canonicalParts = (request: GcsSignedUrlRequest, method: "GET" | "HEAD", is
   return { host, path, query, canonicalRequest, stringToSign };
 };
 
+export interface GcsSignedUrlSignRequest {
+  readonly bucket: string;
+  readonly key: string;
+  readonly clientEmail: string;
+  /** 1 to 604800 (seven days), the V4 maximum. */
+  readonly expiresInSeconds: number;
+  /**
+   * Default GET. Read methods only: a signed PUT would bypass `maxBytes` and the sha256 the
+   * port reports.
+   */
+  readonly method?: "GET" | "HEAD" | undefined;
+  /** Extra signed query parameters, e.g. `response-content-disposition`. */
+  readonly queryParameters?: Readonly<Record<string, string>> | undefined;
+  /** Default `storage.googleapis.com`. */
+  readonly host?: string | undefined;
+}
+
+/** Signs a V4 URL valid from `now` using an external RSA-SHA256 hex signer (e.g. IAM signBlob). */
+export const signGcsV4UrlWithSigner = Effect.fnUntraced(function* <E, R>(
+  request: GcsSignedUrlSignRequest,
+  now: Date,
+  signHex: (stringToSign: string) => Effect.Effect<string, E, R>,
+) {
+  const { host, path, query, stringToSign } = yield* gcsV4CanonicalRequest(
+    {
+      bucket: request.bucket,
+      key: request.key,
+      expiresInSeconds: request.expiresInSeconds,
+      method: request.method,
+      queryParameters: request.queryParameters,
+      host: request.host,
+      credentials: { clientEmail: request.clientEmail, privateKey: "" },
+    },
+    now,
+  );
+  const signature = yield* signHex(stringToSign);
+  return `https://${host}${path}?${query}&X-Goog-Signature=${signature}`;
+});
+
 /** Signs a V4 URL valid from `now`. A bad key, range or PEM fails in the error channel. */
 export const signGcsV4Url = Effect.fnUntraced(function* (request: GcsSignedUrlRequest, now: Date) {
-  const { host, path, query, stringToSign } = yield* gcsV4CanonicalRequest(request, now);
-  const signature = yield* Effect.try({
-    try: () =>
-      createSign("RSA-SHA256").update(stringToSign).sign(request.credentials.privateKey, "hex"),
-    catch: (cause) => InvalidSignedUrl.make({ message: "cannot sign the GCS request", cause }),
-  });
-  return `https://${host}${path}?${query}&X-Goog-Signature=${signature}`;
+  return yield* signGcsV4UrlWithSigner(
+    {
+      bucket: request.bucket,
+      key: request.key,
+      clientEmail: request.credentials.clientEmail,
+      expiresInSeconds: request.expiresInSeconds,
+      method: request.method,
+      queryParameters: request.queryParameters,
+      host: request.host,
+    },
+    now,
+    (stringToSign) =>
+      Effect.try({
+        try: () =>
+          createSign("RSA-SHA256").update(stringToSign).sign(request.credentials.privateKey, "hex"),
+        catch: (cause) => InvalidSignedUrl.make({ message: "cannot sign the GCS request", cause }),
+      }),
+  );
 });
 
 /** `signGcsV4Url` at the current `Clock` time; bad input is a defect. */

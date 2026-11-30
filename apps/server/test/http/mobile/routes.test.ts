@@ -659,6 +659,47 @@ describe("android releases routes", () => {
       await dispose();
     }
   });
+
+  test("GET /api/mobile/releases/:version/apk redirects when storage provides getDownloadUrl", async () => {
+    const signedUrl =
+      "https://storage.googleapis.com/kvitbit-mobile/mobile/releases/1.4.0/kvitbit-1.4.0.apk?X-Goog-Signature=abc";
+    let receivedKey = "";
+    let receivedFilename = "";
+    let receivedContentType = "";
+    const storageLayer = Layer.succeed(MobileStorage, {
+      list: () => Effect.succeed([]),
+      getText: () => Effect.fail(MobileStorageUnavailable.make({})),
+      getStream: () => Effect.fail(MobileStorageUnavailable.make({})),
+      getDownloadUrl: (key, options) => {
+        receivedKey = key;
+        receivedFilename = options.filename;
+        receivedContentType = options.contentType;
+        if (key === releaseApkKey("1.4.0")) return Effect.succeed(signedUrl);
+        return Effect.fail(MobileStorageUnavailable.make({}));
+      },
+    });
+    const configLayer = MobileConfigTest({
+      appOrigin: ORIGIN,
+      storage: { _tag: "local", dir: "/tmp" },
+    });
+    const { handler, dispose } = HttpRouter.toWebHandler(
+      MobileRoutesLive.pipe(Layer.provide([configLayer, storageLayer])),
+    );
+    try {
+      const res = await handler(new Request(`${ORIGIN}/api/mobile/releases/1.4.0/apk`));
+      expect(res.status).toBe(302);
+      expect(res.headers.get("location")).toBe(signedUrl);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(receivedKey).toBe(releaseApkKey("1.4.0"));
+      expect(receivedFilename).toBe("kvitbit-1.4.0.apk");
+      expect(receivedContentType).toBe("application/vnd.android.package-archive");
+
+      const unavailable = await handler(new Request(`${ORIGIN}/api/mobile/releases/2.0.0/apk`));
+      expect(unavailable.status).toBe(503);
+    } finally {
+      await dispose();
+    }
+  });
 });
 
 describe("android assetlinks.json route", () => {

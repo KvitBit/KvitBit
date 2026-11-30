@@ -1500,6 +1500,7 @@ describe("Foundation resources", () => {
         "KvitbitRunnerClusterIngress",
         "ServerBlobsAdmin",
         "ServerMobileAssetsViewer",
+        "ServerTokenCreator",
         "SecretAccess-kvitbit-prod-database-url-server",
         "SecretAccess-kvitbit-prod-better-auth-secret-server",
       ]),

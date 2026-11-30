@@ -6,10 +6,11 @@
  */
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as BunPath from "@effect/platform-bun/BunPath";
-import { GcsAccessToken, GcsAccessTokens } from "@kvitbit/adapters/blob";
+import { GcsAccessToken, GcsAccessTokens, signGcsV4UrlWithSigner } from "@kvitbit/adapters/blob";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -46,6 +47,11 @@ interface MobileStorageStream {
   readonly contentType?: string | undefined;
 }
 
+export interface MobileStorageDownloadOptions {
+  readonly filename: string;
+  readonly contentType: string;
+}
+
 export interface MobileStorageShape {
   /** Lists all relative object keys starting with `prefix`. Missing prefix returns `[]`. */
   readonly list: (prefix: string) => Effect.Effect<ReadonlyArray<string>, MobileStorageUnavailable>;
@@ -57,6 +63,16 @@ export interface MobileStorageShape {
   readonly getStream: (
     key: string,
   ) => Effect.Effect<MobileStorageStream, MobileStorageNotFound | MobileStorageUnavailable>;
+  /**
+   * Returns a short-lived direct download URL (e.g. a GCS V4 signed URL) when the backend
+   * supports offloading large downloads such as APKs from the HTTP server.
+   */
+  readonly getDownloadUrl?:
+    | ((
+        key: string,
+        options: MobileStorageDownloadOptions,
+      ) => Effect.Effect<string, MobileStorageNotFound | MobileStorageUnavailable>)
+    | undefined;
 }
 
 export class MobileStorage extends Context.Service<MobileStorage, MobileStorageShape>()(
@@ -283,10 +299,20 @@ export const MobileStorageLocal = (rootDir: string): Layer.Layer<MobileStorage> 
     Layer.provide([BunFileSystem.layer, BunPath.layer]),
   );
 
+export interface GcsDownloadUrlSigner {
+  readonly clientEmail: Effect.Effect<string, MobileStorageUnavailable>;
+  readonly signHex: (
+    clientEmail: string,
+    stringToSign: string,
+  ) => Effect.Effect<string, MobileStorageUnavailable>;
+}
+
 export interface MobileStorageGcsOptions {
   readonly bucket: string;
   readonly endpoint?: string | undefined;
   readonly timeout?: Duration.Input | undefined;
+  readonly signer?: GcsDownloadUrlSigner | undefined;
+  readonly signedUrlTtlSeconds?: number | undefined;
 }
 
 const GcsListResponse = Schema.Struct({
@@ -332,7 +358,7 @@ const executeGcsRequest = Effect.fnUntraced(function* (
 
 const checkGcsStatus = Effect.fnUntraced(function* (
   response: HttpClientResponse.HttpClientResponse,
-  operation: "list" | "getText" | "getStream",
+  operation: "list" | "getText" | "getStream" | "getDownloadUrl" | "signBlob",
 ) {
   if (response.status < 200 || response.status >= 300) {
     yield* Effect.ignore(response.arrayBuffer);
@@ -426,6 +452,109 @@ const getGcsStream = Effect.fn("MobileStorageGcs.getStream")(function* (
   } satisfies MobileStorageStream;
 });
 
+const DEFAULT_SIGNED_URL_TTL_SECONDS = 900;
+const METADATA_EMAIL_URL =
+  "http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/email";
+const IAM_SIGN_BLOB_BASE = "https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts";
+
+const IamSignBlobResponse = Schema.Struct({
+  signedBlob: Schema.String,
+});
+
+const ensureGcsObjectExists = Effect.fnUntraced(function* (storage: GcsStorage, key: string) {
+  if (validateKeySegments(key) === undefined) return yield* MobileStorageNotFound.make({ key });
+  const objectUrl = `${storage.listUrl}/${encodeURIComponent(key)}`;
+  const request = HttpClientRequest.get(objectUrl).pipe(
+    HttpClientRequest.setUrlParams(UrlParams.fromInput([["fields", "name"]])),
+  );
+  const response = yield* storage.execute(request);
+  if (response.status === 404) {
+    yield* Effect.ignore(response.arrayBuffer);
+    return yield* MobileStorageNotFound.make({ key });
+  }
+  yield* checkGcsStatus(response, "getDownloadUrl");
+  yield* Effect.ignore(response.arrayBuffer);
+});
+
+const getGcsDownloadUrl = Effect.fn("MobileStorageGcs.getDownloadUrl")(function* (
+  storage: GcsStorage,
+  bucket: string,
+  signer: GcsDownloadUrlSigner,
+  ttlSeconds: number,
+  key: string,
+  options: MobileStorageDownloadOptions,
+) {
+  yield* ensureGcsObjectExists(storage, key);
+  const clientEmail = yield* signer.clientEmail;
+  const now = yield* DateTime.now;
+  return yield* signGcsV4UrlWithSigner(
+    {
+      bucket,
+      key,
+      clientEmail,
+      expiresInSeconds: ttlSeconds,
+      method: "GET",
+      queryParameters: {
+        "response-content-disposition": `attachment; filename="${options.filename}"`,
+        "response-content-type": options.contentType,
+      },
+    },
+    DateTime.toDateUtc(now),
+    (stringToSign) => signer.signHex(clientEmail, stringToSign),
+  ).pipe(
+    Effect.mapError((error) =>
+      error._tag === "MobileStorageUnavailable" ? error : unavailable(error),
+    ),
+  );
+});
+
+const makeMetadataGcsSigner = Effect.fnUntraced(function* (
+  client: HttpClient.HttpClient,
+  tokens: GcsAccessToken["Service"],
+  timeout: Duration.Input,
+) {
+  const emailRef = yield* Ref.make<string | undefined>(undefined);
+
+  const clientEmail = Effect.gen(function* () {
+    const cached = yield* Ref.get(emailRef);
+    if (cached !== undefined) return cached;
+    const request = HttpClientRequest.get(METADATA_EMAIL_URL).pipe(
+      HttpClientRequest.setHeader("Metadata-Flavor", "Google"),
+    );
+    const response = yield* client
+      .execute(request)
+      .pipe(Effect.timeout(timeout), Effect.mapError(unavailable));
+    yield* checkGcsStatus(response, "getDownloadUrl");
+    const rawEmail = yield* response.text.pipe(
+      Effect.timeout(timeout),
+      Effect.mapError(unavailable),
+    );
+    const email = Str.trim(rawEmail);
+    if (email.length === 0) return yield* unavailable("Metadata server returned empty SA email");
+    yield* Ref.set(emailRef, email);
+    return email;
+  });
+
+  const signHex = Effect.fn("MobileStorageGcs.signBlob")(function* (
+    email: string,
+    stringToSign: string,
+  ) {
+    const payload = Buffer.from(stringToSign, "utf8").toString("base64");
+    const request = HttpClientRequest.post(
+      `${IAM_SIGN_BLOB_BASE}/${encodeURIComponent(email)}:signBlob`,
+    ).pipe(HttpClientRequest.bodyJsonUnsafe({ payload }));
+    const response = yield* executeGcsRequest(client, tokens, timeout, request);
+    yield* checkGcsStatus(response, "signBlob");
+    const json = yield* response.json.pipe(Effect.timeout(timeout), Effect.mapError(unavailable));
+    const decoded = yield* Schema.decodeUnknownEffect(IamSignBlobResponse)(json).pipe(
+      Effect.mapError(unavailable),
+    );
+    return Buffer.from(decoded.signedBlob, "base64").toString("hex");
+  });
+
+  return { clientEmail, signHex } satisfies GcsDownloadUrlSigner;
+});
+
 function makeGcsMobileStorage(
   options: MobileStorageGcsOptions,
   client: HttpClient.HttpClient,
@@ -442,10 +571,17 @@ function makeGcsMobileStorage(
     timeout,
     execute: (request) => executeGcsRequest(client, tokens, timeout, request),
   };
+  const signer = options.signer;
+  const ttlSeconds = options.signedUrlTtlSeconds ?? DEFAULT_SIGNED_URL_TTL_SECONDS;
   return {
     list: (prefix) => listGcsObjects(storage, prefix),
     getText: (key) => getGcsText(storage, key),
     getStream: (key) => getGcsStream(storage, key),
+    getDownloadUrl:
+      signer === undefined
+        ? undefined
+        : (key, downloadOptions) =>
+            getGcsDownloadUrl(storage, options.bucket, signer, ttlSeconds, key, downloadOptions),
   };
 }
 
@@ -472,10 +608,19 @@ export const MobileStorageLive: Layer.Layer<MobileStorage, never, MobileConfig> 
     if (config.storage._tag === "local") {
       return MobileStorageLocal(config.storage.dir);
     }
-    const gcsLayer = MobileStorageGcs({
-      bucket: config.storage.bucket,
-      endpoint: config.storage.endpoint,
-    }).pipe(Layer.provide(GcsAccessTokens.metadataServer), Layer.provide(FetchHttpClient.layer));
+    const { bucket, endpoint } = config.storage;
+    const gcsLayer = Layer.effect(
+      MobileStorage,
+      Effect.gen(function* () {
+        const client = yield* HttpClient.HttpClient;
+        const tokens = yield* GcsAccessToken;
+        const signer =
+          endpoint === undefined
+            ? yield* makeMetadataGcsSigner(client, tokens, Duration.seconds(30))
+            : undefined;
+        return makeGcsMobileStorage({ bucket, endpoint, signer }, client, tokens);
+      }),
+    ).pipe(Layer.provide(GcsAccessTokens.metadataServer), Layer.provide(FetchHttpClient.layer));
     return gcsLayer;
   }),
 );

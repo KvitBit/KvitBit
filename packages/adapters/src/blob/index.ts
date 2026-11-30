@@ -11,9 +11,11 @@ export {
 export {
   type GcsServiceAccountKey,
   type GcsSignedUrlRequest,
+  type GcsSignedUrlSignRequest,
   gcsSignedUrl,
   gcsV4CanonicalRequest,
   signGcsV4Url,
+  signGcsV4UrlWithSigner,
 } from "./gcs-signed-url";
 export { LocalDiskBlobStorage, type LocalDiskBlobStorageOptions } from "./local-disk";
 export { MemoryBlobStorage } from "./memory";

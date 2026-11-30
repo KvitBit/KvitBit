@@ -366,4 +366,68 @@ describe("MobileStorageGcs", () => {
     expect(missing._tag).toBe("Failure");
     expect(missing).toHaveProperty("failure._tag", "MobileStorageNotFound");
   });
+
+  test("signs a GCS V4 download URL when signer is configured and returns 404 for missing objects", async () => {
+    const apkKeyEncoded = encodeURIComponent("mobile/releases/1.0.0/kvitbit-1.0.0.apk");
+    const fakeClient = HttpClient.make((request) =>
+      Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          Str.includes(apkKeyEncoded)(request.url)
+            ? new Response('{"name":"mobile/releases/1.0.0/kvitbit-1.0.0.apk"}', {
+                status: 200,
+                headers: { "content-type": "application/json" },
+              })
+            : new Response("not found", { status: 404 }),
+        ),
+      ),
+    );
+    const tokensLayer = Layer.succeed(GcsAccessToken, {
+      get: Effect.succeed("tok-1"),
+      invalidate: () => Effect.void,
+    });
+    const layer = MobileStorageGcs({
+      bucket: "kvitbit-prod-mobile-prod",
+      endpoint: "https://gcs.test",
+      signer: {
+        clientEmail: Effect.succeed("kvitbit-prod-server@kvitbit-prod.iam.gserviceaccount.com"),
+        signHex: () => Effect.succeed("deadbeef"),
+      },
+    }).pipe(Layer.provide([Layer.succeed(HttpClient.HttpClient, fakeClient), tokensLayer]));
+
+    const signed = await Effect.runPromise(
+      Effect.gen(function* () {
+        const storage = yield* MobileStorage;
+        if (storage.getDownloadUrl === undefined) return "";
+        return yield* storage.getDownloadUrl("mobile/releases/1.0.0/kvitbit-1.0.0.apk", {
+          filename: "kvitbit-1.0.0.apk",
+          contentType: "application/vnd.android.package-archive",
+        });
+      }).pipe(Effect.provide(layer)),
+    );
+    const parsed = new URL(signed);
+    expect(parsed.origin).toBe("https://storage.googleapis.com");
+    expect(parsed.pathname).toBe(
+      "/kvitbit-prod-mobile-prod/mobile/releases/1.0.0/kvitbit-1.0.0.apk",
+    );
+    expect(parsed.searchParams.get("X-Goog-Algorithm")).toBe("GOOG4-RSA-SHA256");
+    expect(parsed.searchParams.get("X-Goog-Signature")).toBe("deadbeef");
+    expect(parsed.searchParams.get("response-content-disposition")).toBe(
+      'attachment; filename="kvitbit-1.0.0.apk"',
+    );
+    expect(parsed.searchParams.get("response-content-type")).toBe(
+      "application/vnd.android.package-archive",
+    );
+
+    const missing = await Effect.gen(function* () {
+      const storage = yield* MobileStorage;
+      if (storage.getDownloadUrl === undefined) return "";
+      return yield* storage.getDownloadUrl("mobile/releases/9.9.9/kvitbit-9.9.9.apk", {
+        filename: "kvitbit-9.9.9.apk",
+        contentType: "application/vnd.android.package-archive",
+      });
+    }).pipe(Effect.provide(layer), Effect.result, Effect.runPromise);
+    expect(missing._tag).toBe("Failure");
+    expect(missing).toHaveProperty("failure._tag", "MobileStorageNotFound");
+  });
 });

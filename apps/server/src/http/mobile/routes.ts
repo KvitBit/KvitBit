@@ -220,6 +220,34 @@ const handleReleaseApk = (storage: MobileStorageShape) =>
       });
     }
 
+    if (storage.getDownloadUrl !== undefined) {
+      const urlResult = yield* Effect.result(
+        storage.getDownloadUrl(releaseApkKey(version), {
+          filename: apkFileName(version),
+          contentType: apkContentType,
+        }),
+      );
+      if (urlResult._tag === "Failure") {
+        if (urlResult.failure._tag === "MobileStorageNotFound") {
+          return HttpServerResponse.text("Release APK not found", {
+            status: 404,
+            headers: noStoreHeaders,
+          });
+        }
+        return HttpServerResponse.text("Mobile release storage is unavailable", {
+          status: 503,
+          headers: noStoreHeaders,
+        });
+      }
+      return HttpServerResponse.empty({
+        status: 302,
+        headers: {
+          location: urlResult.success,
+          "cache-control": "no-store",
+        },
+      });
+    }
+
     const streamResult = yield* Effect.result(storage.getStream(releaseApkKey(version)));
     if (streamResult._tag === "Failure") {
       if (streamResult.failure._tag === "MobileStorageNotFound") {
