@@ -153,27 +153,6 @@ export const fanout = Effect.fn("fanout")(function* (workspaceId: WorkspaceId, i
   );
 });
 
-/** pending|fanning_out -> failed once the fan-out workflow gave up (SuspendOnFailure). */
-export const failFanout = Effect.fn("failFanout")(function* (
-  workspaceId: WorkspaceId,
-  id: AlertEventId,
-) {
-  const store = yield* CoreStore;
-  return yield* store.transaction(
-    Effect.gen(function* () {
-      const repo = yield* NotificationsRepo;
-      const event = yield* repo.lockEvent(workspaceId, id);
-      if (event.status === "fanned_out" || event.status === "failed") return event.status;
-      const next = yield* repo.updateEvent({
-        ...event,
-        status: "failed",
-        updatedAt: yield* nowIso,
-      });
-      return next.status;
-    }),
-  );
-});
-
 /** Why a queued send no longer goes out (J3), or null when it still does. */
 const ineligible = Effect.fn("ineligible")(function* (row: NotificationDeliveryRecord) {
   const repo = yield* NotificationsRepo;

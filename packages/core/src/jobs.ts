@@ -317,9 +317,6 @@ export const alertJob = {
   /** AlertFanoutWorkflow body: `pending -> fanned_out`, then dispatch starts after commit. */
   fanout: (workspaceId: WorkspaceId, alertEventId: AlertEventId) =>
     alerts.fanout(workspaceId, alertEventId),
-  /** AlertFanoutWorkflow gave up: the event ends `failed` (SuspendOnFailure). */
-  failFanout: (workspaceId: WorkspaceId, alertEventId: AlertEventId) =>
-    alerts.failFanout(workspaceId, alertEventId),
   /** NotificationDispatchWorkflow: `queued -> sending | skipped` with the J3 re-check. */
   claim: (workspaceId: WorkspaceId, id: NotificationDeliveryId) => alerts.claim(workspaceId, id),
   /** `sending -> sent | failed`, or `NotificationRetry`. */

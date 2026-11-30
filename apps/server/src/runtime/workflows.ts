@@ -73,7 +73,13 @@ export const DocumentDeliveryWorkflow = Workflow.make("kvitbit/DocumentDelivery"
   success: DeliveryOutcome,
 });
 
-/** Member Alert fan-out (ADR-0009); keyed like `DocumentDelivery` for J1a re-executions. */
+const FanoutFailed = Schema.TaggedStruct("FanoutFailed", { reason: Schema.String });
+
+/**
+ * Member Alert fan-out (ADR-0009); keyed like `DocumentDelivery` for J1a re-executions. A
+ * failure suspends the execution with the row still pending, so `AlertJobs.startFanout`
+ * (OutboxReconcile) resumes it.
+ */
 export const AlertFanoutWorkflow = Workflow.make("kvitbit/AlertFanout", {
   payload: {
     workspaceId: WorkspaceId,
@@ -83,7 +89,8 @@ export const AlertFanoutWorkflow = Workflow.make("kvitbit/AlertFanout", {
   idempotencyKey: ({ alertEventId, attempt }) =>
     attempt !== undefined && attempt > 0 ? `${alertEventId}:reconcile:${attempt}` : alertEventId,
   success: Schema.Literals(["pending", "fanning_out", "fanned_out", "failed"]),
-});
+  error: FanoutFailed,
+}).annotate(Workflow.SuspendOnFailure, true);
 
 /** One external Member Alert send (ADR-0009), with the J3 re-check in `claim`. */
 export const NotificationDispatchWorkflow = Workflow.make("kvitbit/NotificationDispatch", {
@@ -307,27 +314,19 @@ const documentDeliveryLayer = (retrySchedule: Schedule.Schedule<unknown, unknown
     }),
   );
 
-const FanoutFailed = Schema.TaggedStruct("FanoutFailed", { reason: Schema.String });
 const ALERT_STATUS = Schema.Literals(["pending", "fanning_out", "fanned_out", "failed"]);
 
 const alertFanoutLayer = () =>
   AlertFanoutWorkflow.toLayer(
     Effect.fn("handleAlertFanout")(function* ({ workspaceId, alertEventId }) {
-      const fanned = yield* Activity.make({
+      return yield* Activity.make({
         name: "fanout",
         success: ALERT_STATUS,
         error: FanoutFailed,
         execute: alertJob
           .fanout(workspaceId, alertEventId)
           .pipe(Effect.mapError((e) => ({ _tag: "FanoutFailed" as const, reason: e._tag }))),
-      }).pipe(Activity.retry({ times: 3 }), Effect.result);
-      if (fanned._tag === "Success") return fanned.success;
-      // SuspendOnFailure (ADR-0009): the event ends failed instead of retrying forever.
-      return yield* Activity.make({
-        name: "fail",
-        success: ALERT_STATUS,
-        execute: alertJob.failFanout(workspaceId, alertEventId).pipe(Effect.orDie),
-      });
+      }).pipe(Activity.retry({ times: 3 }));
     }),
   );
 
