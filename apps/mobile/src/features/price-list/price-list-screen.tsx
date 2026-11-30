@@ -1,4 +1,4 @@
-import type { CurrencyCode, VatTreatment, WorkspaceSummary } from "@kvitbit/domain/contract";
+import type { VatTreatment, WorkspaceSummary } from "@kvitbit/domain/contract";
 import { type FieldIssue, issuesAt, partitionIssues, type Remote } from "@kvitbit/ui-port/api";
 import { formatMoney } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
@@ -16,6 +16,7 @@ import {
   Button,
   Card,
   type Choice,
+  CurrencySelect,
   EmptyState,
   IconButton,
   ListRow,
@@ -31,7 +32,6 @@ import { useWorkspace } from "../../workspace/workspace-provider";
 import { canWriteWorkspace } from "../dashboard/model";
 import { requestOwner } from "../request-owner";
 import {
-  PRICE_LIST_CURRENCIES,
   type PriceListFormErrorCode,
   type PriceListFormState,
   type PriceListItemRecord,
@@ -94,11 +94,6 @@ function PriceListEditor(props: PriceListEditorProps) {
     const server = issuesAt(props.serverIssues, path)[0];
     return server !== undefined ? text(server.text) : null;
   };
-
-  const currencyChoices: ReadonlyArray<Choice<CurrencyCode>> = useMemo(
-    () => Arr.map(PRICE_LIST_CURRENCIES, (c) => ({ value: c, label: c })),
-    [],
-  );
 
   const vatChoices: ReadonlyArray<Choice<VatTreatment | typeof DEFAULT_VAT>> = useMemo(
     () => [
@@ -171,10 +166,9 @@ function PriceListEditor(props: PriceListEditorProps) {
         testID="price-list-price-input"
       />
 
-      <SegmentedChoice
+      <CurrencySelect
         label={t("common.field.currency")}
         value={form.currency}
-        choices={currencyChoices}
         onChange={(currency) => onChangeForm((prev) => ({ ...prev, currency }))}
       />
 

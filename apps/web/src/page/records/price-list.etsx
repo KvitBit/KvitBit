@@ -55,7 +55,7 @@ import {
 import { cn, ui } from "../../ui/styles";
 import {
   apiCommand,
-  CURRENCIES,
+  CURRENCY_SELECT_OPTIONS,
   canWrite,
   enumLabel,
   moneyText,
@@ -744,7 +744,10 @@ const viewPriceListEditor = (
             id={"pli-currency"}
             label={tr.t("common.field.currency")}
             value={model.editor.currency}
-            options={Arr.map(CURRENCIES, (c) => ({ value: c, label: c }))}
+            options={CURRENCY_SELECT_OPTIONS}
+            searchable={true}
+            searchPlaceholder={tr.t("common.action.search")}
+            emptyText={tr.t("common.state.noMatches")}
             onChange={(value) => send(Message.ChangedField({ field: "currency", value }))}
           />
           <TextField

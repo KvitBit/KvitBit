@@ -7,6 +7,8 @@ import {
   ContactId,
   CurrencyCode,
   DocumentId,
+  ISO_CURRENCY_OPTIONS,
+  isIsoCurrencyCode,
   type LineInput,
   PaymentMethod,
   RecurringRunView,
@@ -1275,8 +1277,6 @@ const renderTemplateUseError = (
         />,
       ];
 
-const isTemplateCurrency = Schema.is(Schema.Literals(["CZK", "EUR", "USD"]));
-
 const renderTemplateForm = (
   send: Send<Message>,
   locale: PageContext["locale"],
@@ -1354,13 +1354,12 @@ const renderTemplateForm = (
               label={txt(locale, "currencyLabel")}
               value={model.currency}
               onChange={(value) =>
-                isTemplateCurrency(value) ? send(Message.ChangedCurrency({ value })) : undefined
+                isIsoCurrencyCode(value) ? send(Message.ChangedCurrency({ value })) : undefined
               }
-              options={[
-                { value: "CZK", label: "CZK" },
-                { value: "EUR", label: "EUR" },
-                { value: "USD", label: "USD" },
-              ]}
+              options={ISO_CURRENCY_OPTIONS}
+              searchable={true}
+              searchPlaceholder={t.t("common.action.search")}
+              emptyText={t.t("common.state.noMatches")}
             />
             <TextField
               id="tpl-due-days"

@@ -14,6 +14,7 @@ import {
   DocumentPatch,
   DocumentView,
   FxRateView,
+  ISO_CURRENCY_OPTIONS,
   type IsoDate,
   type LineInput,
   NumberingSeriesId,
@@ -2530,12 +2531,10 @@ const renderCurrencyField = (
       label={txt(locale, "currency")}
       value={effective.currency.value}
       onChange={(value) => send(Message.ChangedCurrency({ value }))}
-      options={[
-        { value: "CZK", label: "CZK" },
-        { value: "EUR", label: "EUR" },
-        { value: "USD", label: "USD" },
-        { value: "GBP", label: "GBP" },
-      ]}
+      options={ISO_CURRENCY_OPTIONS}
+      searchable={true}
+      searchPlaceholder={translator(locale).t("common.action.search")}
+      emptyText={translator(locale).t("common.state.noMatches")}
     />
   </div>
 );

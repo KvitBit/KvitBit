@@ -1,4 +1,10 @@
-import type { ContactRole, CurrencyCode, Locale, PaymentMethod } from "@kvitbit/domain/contract";
+import {
+  type ContactRole,
+  type CurrencyCode,
+  ISO_CURRENCY_OPTIONS,
+  type Locale,
+  type PaymentMethod,
+} from "@kvitbit/domain/contract";
 import { type FieldIssue, issuesAt, partitionIssues } from "@kvitbit/ui-port/api";
 import { type AddressField, applyAddressInputChange } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
@@ -15,6 +21,7 @@ import {
   Card,
   type Choice,
   IconButton,
+  SearchableSelect,
   Section,
   SegmentedChoice,
   SwitchRow,
@@ -23,7 +30,6 @@ import {
 } from "../../ui";
 import {
   COMMON_COUNTRIES,
-  CONTACT_CURRENCIES,
   CONTACT_LANGUAGES,
   CONTACT_PAYMENT_METHODS,
   type ContactFormErrorCode,
@@ -482,7 +488,7 @@ function ContactBillingOverrides({ form, onChangeForm, fieldError }: ValidatedCo
   const currencyChoices: ReadonlyArray<Choice<CurrencyCode | typeof INHERIT>> = useMemo(
     () => [
       { value: INHERIT, label: t("contacts.override.workspaceDefault") },
-      ...Arr.map(CONTACT_CURRENCIES, (c) => ({ value: c, label: c })),
+      ...ISO_CURRENCY_OPTIONS,
     ],
     [t],
   );
@@ -516,10 +522,10 @@ function ContactBillingOverrides({ form, onChangeForm, fieldError }: ValidatedCo
           {t("contacts.editor.defaults.intro")}
         </Text>
 
-        <SegmentedChoice
+        <SearchableSelect
           label={t("contacts.editor.defaults.currency")}
           value={form.overrides.current.currency ?? INHERIT}
-          choices={currencyChoices}
+          options={currencyChoices}
           onChange={(val) =>
             onChangeForm((prev) => ({
               ...prev,
