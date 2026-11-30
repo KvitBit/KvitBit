@@ -28,6 +28,7 @@ import {
 } from "../../ui";
 import type { AuthClient, PasskeyView, SessionView } from "../auth/auth-port";
 import { useAuthClient } from "../auth/use-auth-client";
+import { NotificationPreferences } from "../notifications/notification-preferences";
 import { forkFeatureEffect } from "../ui-effect";
 import { useAccountForms } from "./account-forms";
 import type { AccountTab } from "./account-tab";
@@ -74,6 +75,7 @@ export function AccountScreen(props: {
       </>
     ),
     sessions: <AccountSessions form={sessions} busy={busy} handleSignOut={handleSignOut} />,
+    notifications: <NotificationPreferences />,
     danger: <AccountDanger form={danger} busy={busy} />,
   };
   return (
@@ -86,6 +88,7 @@ export function AccountScreen(props: {
           { value: "appearance", label: t("account.appearance.title") },
           { value: "security", label: t("account.security.title") },
           { value: "sessions", label: t("account.security.sessions") },
+          { value: "notifications", label: t("account.notifications.title") },
           { value: "danger", label: t("account.danger.title") },
         ]}
       />

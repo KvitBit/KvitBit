@@ -34,6 +34,7 @@ import {
   Text,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
+import { NotificationBell } from "../notifications/notification-bell";
 import type { ReceivableDocumentRow } from "../reports/model";
 import { canManageInvitations } from "../settings/permissions";
 import { OverdueDocuments, RecentActivity, RecentDocuments } from "./dashboard-feeds";
@@ -324,6 +325,7 @@ function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummar
       title={workspace.name || t("dashboard.title")}
       onRefresh={onRefresh}
       refreshing={refreshing}
+      actions={<NotificationBell />}
     >
       <DashboardContent
         workspace={workspace}

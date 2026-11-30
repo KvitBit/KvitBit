@@ -43,6 +43,7 @@ import {
   useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
+import { NotificationBell } from "../notifications/notification-bell";
 import { canEditWorkspaceSettings } from "../settings/permissions";
 import { forkFeatureEffect } from "../ui-effect";
 import { filterWorkspaces, hiddenTabItems, roleLabelKey, SETTINGS_NAV_ITEMS } from "./more-model";
@@ -192,7 +193,7 @@ export function MoreScreen() {
     );
 
   return (
-    <Screen title={t("shell.nav.more")} onRefresh={reload}>
+    <Screen title={t("shell.nav.more")} onRefresh={reload} actions={<NotificationBell />}>
       {workspace.closed ? <Banner text={t("shell.closedWorkspace")} tone="warning" /> : null}
 
       <WorkspaceSwitcher />
