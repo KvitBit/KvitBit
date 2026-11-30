@@ -15,7 +15,7 @@ const bunFetchGlobals = {
 
 let domRegistered = false;
 
-const ensureDom = () => {
+export const ensureDom = () => {
   if (!domRegistered) {
     GlobalRegistrator.register();
     // Keep Bun's HTTP globals together so fetch accepts the abort signals and Cookie headers.
