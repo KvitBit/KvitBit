@@ -14,7 +14,7 @@
     "test": "bun test --pass-with-no-tests",
     "test:suite": ":",
     "test:money": "bun test test/money.test.ts test/money.property.test.ts",
-    "test:unit": "bun test test/caller.test.ts test/errors.test.ts test/scope.test.ts test/services.test.ts test/vat.test.ts test/views.test.ts test/vocabulary.test.ts",
+    "test:unit": "bun test test/caller.test.ts test/currencies.test.ts test/errors.test.ts test/scope.test.ts test/services.test.ts test/vat.test.ts test/views.test.ts test/vocabulary.test.ts",
     "coverage": "bun ../../scripts/coverage.ts --workspace packages/domain"
   },
   "dependencies": {
