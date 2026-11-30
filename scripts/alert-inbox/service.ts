@@ -9,7 +9,7 @@ import * as Predicate from "effect/Predicate";
  *   missing `gcloud`, missing buckets, or permissions errors; only returning empty when the
  *   bucket is confirmed reachable).
  * - Cryptographically verifies RFC 6376 / RFC 8301 / RFC 8463 DKIM signatures against an
- *   explicit sender-domain allowlist (default: `google.com,posthog.com`), passing only verified
+ *   explicit sender-domain allowlist (`DEFAULT_ALLOWED_DOMAINS`), passing only verified
  *   header instances (including top-level MIME headers) and verified body bytes to formatting.
  * - Schedules fresh arrivals and due retries fairly (alternating turn persisted in SQLite so
  *   neither queue starves even at `maxPerPass === 1`).
@@ -35,7 +35,12 @@ import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { type DnsTxtResolver, DnsTxtResolverLive, verifyAlertDkim } from "./dkim";
+import {
+  type DkimVerified,
+  type DnsTxtResolver,
+  DnsTxtResolverLive,
+  verifyAlertDkim,
+} from "./dkim";
 import {
   ALERT_ISSUE_LABEL,
   alertIssueMarker,
@@ -73,7 +78,45 @@ const trailingDotPattern = /\.$/;
 const DEFAULT_ALERT_BUCKET = "kvitbit-prod-mail-archive-prod";
 const DEFAULT_ALERT_PREFIX = "inbound/alerts/";
 const DEFAULT_ALERT_REPO = "KvitBit/KvitBit";
-const DEFAULT_ALLOWED_DOMAINS = ["google.com", "posthog.com"] as const;
+export const DEFAULT_ALLOWED_DOMAINS = [
+  "google.com",
+  "posthog.com",
+  "neon.tech",
+  "resend.com",
+  "github.com",
+  "spaceship.com",
+  "wedos.com",
+  "nic.cz",
+  "blacksmith.sh",
+] as const;
+
+const ALLOWED_GITHUB_NOTIFICATION_REASONS: ReadonlySet<string> = new Set([
+  "security_alert",
+  "ci_activity",
+]);
+const GITHUB_REPO_THREAD_MESSAGE_ID = /\/(?:issues?|pull|discussions?|commit)\//i;
+
+export const checkGitHubLoopGuard = (verified: DkimVerified): string | null => {
+  if (verified.matchedAllowedDomain !== "github.com") {
+    return null;
+  }
+  if (Str.toLowerCase(verified.fromAddress) !== "notifications@github.com") {
+    return null;
+  }
+  if (
+    verified.signedMessageId !== undefined &&
+    GITHUB_REPO_THREAD_MESSAGE_ID.test(verified.signedMessageId)
+  ) {
+    return "Rejected GitHub issue/PR/discussion notification to prevent alert feedback loop";
+  }
+  if (
+    verified.signedGithubReason !== undefined &&
+    ALLOWED_GITHUB_NOTIFICATION_REASONS.has(verified.signedGithubReason)
+  ) {
+    return null;
+  }
+  return "Rejected GitHub repository notification mail (only security_alert and ci_activity notifications are accepted from notifications@github.com)";
+};
 
 const BASE_RETRY_DELAY_MS = 5 * 60 * 1000;
 const MAX_RETRY_DELAY_MS = 60 * 60 * 1000;
@@ -697,16 +740,21 @@ const runAlertInboxPassUnlocked = (
         }
         continue;
       }
-      if (dkim._tag === "DkimRejected") {
-        rejected.push({ objectKey, reason: dkim.reason });
+      const rejectionReason =
+        dkim._tag === "DkimRejected" ? dkim.reason : checkGitHubLoopGuard(dkim);
+      if (rejectionReason !== null) {
+        rejected.push({ objectKey, reason: rejectionReason });
         if (options.apply) {
           yield* options.store.markRejected({
             objectKey,
             deliveryHash,
-            reason: dkim.reason,
+            reason: rejectionReason,
             nowIso: itemNowIso,
           });
         }
+        continue;
+      }
+      if (dkim._tag === "DkimRejected") {
         continue;
       }
 

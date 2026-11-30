@@ -97,6 +97,7 @@ export interface DkimVerified {
   readonly signedContentType: string | undefined;
   readonly signedContentDisposition: string | undefined;
   readonly signedContentTransferEncoding: string | undefined;
+  readonly signedGithubReason?: string | undefined;
   readonly verifiedBodyBytes: Uint8Array;
 }
 
@@ -653,6 +654,7 @@ const verifyAlertDkimImpl = (
         const rawSignedContentTransferEncoding = verifiedHeaderValues.get(
           "content-transfer-encoding",
         )?.[0];
+        const rawSignedGithubReason = verifiedHeaderValues.get("x-github-reason")?.[0];
         return {
           _tag: "DkimVerified",
           signingDomain,
@@ -678,6 +680,10 @@ const verifyAlertDkimImpl = (
           signedContentTransferEncoding:
             rawSignedContentTransferEncoding !== undefined
               ? trimAsciiWsp(rawSignedContentTransferEncoding)
+              : undefined,
+          signedGithubReason:
+            rawSignedGithubReason !== undefined
+              ? Str.toLowerCase(trimAsciiWsp(rawSignedGithubReason))
               : undefined,
           verifiedBodyBytes: Uint8Array.from(bodyBytes),
         };
