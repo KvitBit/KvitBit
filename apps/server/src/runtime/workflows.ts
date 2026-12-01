@@ -18,6 +18,7 @@ import {
   exportJob,
   InvitationTokens,
   invitationJob,
+  NotificationsModule,
   ReportsModule,
   recurringJob,
   UserDirectory,
@@ -36,7 +37,14 @@ import {
   ScheduleId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
-import { BlobKey, BlobStorage, EmailSender } from "@kvitbit/domain/ports";
+import {
+  BlobKey,
+  BlobStorage,
+  EmailSender,
+  PushNotAccepted,
+  PushSender,
+  PushTokenCipher,
+} from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -711,7 +719,32 @@ export const makeWorkflowHandlersLayer = (options: WorkflowHandlerOptions = {}) 
   );
 };
 
+/**
+ * Disabled push ports (ADR-0010) until the live push wiring lands: fan-out queues no push rows
+ * and the J3 re-check skips any existing one as `push_disabled`. Replace it in
+ * `WorkflowHandlersLive` with the live `PushSender`, `PushTokenCipher` and Postgres repo.
+ */
+export const PushPortsPlaceholder = Layer.mergeAll(
+  Layer.succeed(
+    PushSender,
+    PushSender.of({
+      enabled: false,
+      vapidPublicKey: null,
+      send: Effect.fn("PushSender.send")(() => Effect.fail(PushNotAccepted.make({}))),
+    }),
+  ),
+  Layer.succeed(
+    PushTokenCipher,
+    PushTokenCipher.of({
+      encrypt: Effect.fn("PushTokenCipher.encrypt")(() => Effect.die("push disabled")),
+      decrypt: Effect.fn("PushTokenCipher.decrypt")(() => Effect.die("push disabled")),
+      hash: Effect.fn("PushTokenCipher.hash")(() => Effect.die("push disabled")),
+    }),
+  ),
+  NotificationsModule.PushDevicesRepoMemory,
+);
+
 /** Live workflow handlers reading validated `APP_ORIGIN` from environment. */
 export const WorkflowHandlersLive = Layer.unwrap(
   Effect.map(loadValidatedAppOrigin, (appOrigin) => makeWorkflowHandlersLayer({ appOrigin })),
-);
+).pipe(Layer.provide(PushPortsPlaceholder));

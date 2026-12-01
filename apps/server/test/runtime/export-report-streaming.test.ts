@@ -30,7 +30,11 @@ import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
-import { DataExportWorkflow, makeWorkflowHandlersLayer } from "../../src/runtime/workflows";
+import {
+  DataExportWorkflow,
+  makeWorkflowHandlersLayer,
+  PushPortsPlaceholder,
+} from "../../src/runtime/workflows";
 import { runSqlCore } from "../persistence/conformance/sqlCore";
 
 test("exports canonical reporting bytes from bounded SQL pages after emitting its first ZIP header", async () => {
@@ -69,6 +73,7 @@ test("exports canonical reporting bytes from bounded SQL pages after emitting it
   const czk = CurrencyCode.make("CZK");
   const eur = CurrencyCode.make("EUR");
   const workflows = makeWorkflowHandlersLayer().pipe(
+    Layer.provide(PushPortsPlaceholder),
     Layer.provideMerge(WorkflowEngine.layerMemory),
   );
 
