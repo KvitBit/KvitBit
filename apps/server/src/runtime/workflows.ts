@@ -720,11 +720,11 @@ export const makeWorkflowHandlersLayer = (options: WorkflowHandlerOptions = {}) 
 };
 
 /**
- * Disabled push ports (ADR-0010) until the live push wiring lands: fan-out queues no push rows
- * and the J3 re-check skips any existing one as `push_disabled`. Replace it in
- * `WorkflowHandlersLive` with the live `PushSender`, `PushTokenCipher` and Postgres repo.
+ * Disabled push ports (ADR-0010) for runtime tests: fan-out queues no push rows and the J3
+ * re-check skips any existing one as `push_disabled`. Production gets the live ports from
+ * `ServerExternalPorts` and the persistence layer.
  */
-export const PushPortsPlaceholder = Layer.mergeAll(
+export const DisabledPushPortsForTests = Layer.mergeAll(
   Layer.succeed(
     PushSender,
     PushSender.of({
@@ -747,4 +747,4 @@ export const PushPortsPlaceholder = Layer.mergeAll(
 /** Live workflow handlers reading validated `APP_ORIGIN` from environment. */
 export const WorkflowHandlersLive = Layer.unwrap(
   Effect.map(loadValidatedAppOrigin, (appOrigin) => makeWorkflowHandlersLayer({ appOrigin })),
-).pipe(Layer.provide(PushPortsPlaceholder));
+);
