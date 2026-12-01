@@ -44,7 +44,9 @@ export const makeAddressBooks = Effect.gen(function* () {
   return AddressBooks.of({
     list: Effect.fn("AddressBooks.list")((caller) => run(list(caller))),
     get: Effect.fn("AddressBooks.get")((caller, id) => run(get(caller, id))),
-    create: Effect.fn("AddressBooks.create")((caller, input) => run(create(caller, input))),
+    create: Effect.fn("AddressBooks.create")((caller, input, opts) =>
+      run(create(caller, input, opts)),
+    ),
     update: Effect.fn("AddressBooks.update")((caller, id, input) => run(update(caller, id, input))),
     remove: Effect.fn("AddressBooks.remove")((caller, id, expectedRevision) =>
       run(remove(caller, id, expectedRevision)),

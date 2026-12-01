@@ -376,7 +376,11 @@ const refresh = Effect.fn("refresh")(function* (
   if (current.archivedAt !== null || current.ico !== result.ico) {
     return Option.none<ContactRow>();
   }
-  const particulars = registryParticulars(result);
+  // A BYO anchor's particulars come from its card (carddav-design §6); the registry adds roles.
+  const particulars =
+    current.remote === undefined
+      ? registryParticulars(result)
+      : { ...registryParticulars(result), name: current.name, address: current.address };
   const next: ContactRow = {
     ...current,
     ...particulars,

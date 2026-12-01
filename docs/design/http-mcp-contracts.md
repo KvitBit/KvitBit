@@ -892,7 +892,6 @@ Rules for the edge-owned administration endpoints:
 | `addressBooks` | `update` | `PUT {ws}/address-books/{bookId}` | `AddressBooks.update` (expectedRevision) | If-Match | `AddressBookView` (ETag) | `Invalid`, `Conflict` |
 | `addressBooks` | `remove` | `DELETE {ws}/address-books/{bookId}` | `AddressBooks.remove` | If-Match | 204 | `Invalid{in_use}`, `Conflict` |
 | `addressBooks` | `getBackend` | `GET {ws}/contacts-backend` | `AddressBooks.getBackend` | | `ContactsBackendSetting` | |
-| `addressBooks` | `setBackend` | `PUT {ws}/contacts-backend` | `AddressBooks.setBackend` | | `ContactsBackendSetting` | `Invalid` |
 | `addressBooks` | `browse` | `GET {ws}/address-books/{bookId}/cards?text&cursor&limit` | `AddressBooks.browse` | | `Page<BrowseCard>` | `Invalid`, `Unavailable` |
 | `addressBooks` | `adopt` | `POST {ws}/address-books/{bookId}/cards/adopt` | `AddressBooks.adopt` | Idem | `ContactView` (ETag) | `Invalid`, `Conflict`, `Unavailable` |
 | `addressBooks` | `refresh` | `POST {ws}/contacts/{contactId}/refresh` | `AddressBooks.refresh` | | `{outcome, contact}` | `Invalid`, `Unavailable` |
@@ -949,7 +948,7 @@ Rules for the edge-owned administration endpoints:
 | `reports` | `getExport` | `GET {ws}/exports/{exportId}` | G9 | | `ExportJobView` | |
 | `reports` | `exportFile` | `GET {ws}/exports/{exportId}/file` | G9 | | ZIP bytes | `Conflict{illegal_transition}` while running |
 
-The `addressBooks` group (owner or admin for book and backend management, `contact.read` for browse, `contact.write` for adopt and refresh) takes `credentials` on create and update but returns only `hasCredentials`; no response carries a username or password. Refresh never bumps the Contact's revision.
+The `addressBooks` group (owner or admin for book and backend management, `contact.read` for browse, `contact.write` for adopt and refresh) takes `credentials` on create and update but returns only `hasCredentials`; no response carries a username or password. Refresh never bumps the Contact's revision. A changed `url` or `kind` drops stored credentials unless new ones are sent, and URLs with userinfo are rejected. The backend is readable here but switched only by the owner-only migration (carddav-design §9), which has no endpoint yet.
 
 The Documents group in full, as the pattern every domain group follows:
 

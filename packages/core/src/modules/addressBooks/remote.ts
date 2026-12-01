@@ -89,7 +89,7 @@ export const cardParticulars = ({
   const address = card.address;
   const country = address?.country ?? null;
   return {
-    name: nonEmpty(card.org) ?? nonEmpty(card.fn) ?? card.uid,
+    name: nonEmpty(card.org) ?? nonEmpty(card.fn) ?? EffectString.trim(card.uid),
     address: {
       street: nonEmpty(address?.street ?? null),
       city: nonEmpty(address?.city ?? null),

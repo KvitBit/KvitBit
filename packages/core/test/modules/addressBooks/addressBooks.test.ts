@@ -359,3 +359,93 @@ describe("AddressBookHealthRepo", () => {
     expect(view).toMatchObject({ health: "unstable", revision: book.revision });
   });
 });
+
+describe("council fixes", () => {
+  test("create replays on its request key; a malformed book id is NotFound", async () => {
+    const ctx = setup();
+    const exit = await ctx.run(
+      owner,
+      Effect.gen(function* () {
+        const books = yield* AddressBooks;
+        const input = { name: "B", kind: "carddav", url: "https://dav.example.cz/b/" } as const;
+        const key = RequestKey.make("create-b");
+        const first = yield* books.create(owner, input, { requestKey: key });
+        const again = yield* books.create(owner, input, { requestKey: key });
+        const listed = yield* books.list(owner);
+        const malformed = yield* Effect.flip(books.get(owner, "not-a-uuid"));
+        return { first, again, listed, malformed };
+      }),
+    );
+    const { first, again, listed, malformed } = successOf(exit);
+    expect(again.id).toBe(first.id);
+    expect(listed).toHaveLength(1);
+    expect(malformed).toMatchObject({ _tag: "NotFound" });
+  });
+
+  test("a new URL drops the credentials; URLs with userinfo are Invalid", async () => {
+    const ctx = setup();
+    const exit = await ctx.run(
+      owner,
+      Effect.gen(function* () {
+        const books = yield* AddressBooks;
+        const book = yield* createBook;
+        const renamed = yield* books.update(owner, book.id, {
+          name: "Renamed",
+          expectedRevision: book.revision,
+        });
+        const moved = yield* books.update(owner, book.id, {
+          url: "https://other.example.cz/",
+          expectedRevision: renamed.revision,
+        });
+        const userinfo = yield* Effect.flip(
+          books.create(owner, { name: "x", kind: "carddav", url: "https://a:b@evil.example/" }),
+        );
+        return { renamed, moved, userinfo };
+      }),
+    );
+    const { renamed, moved, userinfo } = successOf(exit);
+    expect(renamed.hasCredentials).toBe(true);
+    expect(moved.hasCredentials).toBe(false);
+    expect(userinfo).toMatchObject({ _tag: "Invalid" });
+  });
+
+  test("fromIco on an anchor keeps the card's particulars", async () => {
+    const ctx = setup();
+    ctx.remote.cards.set("u1", card("u1", { ico: ACME_ICO }));
+    const exit = await ctx.run(
+      owner,
+      Effect.gen(function* () {
+        const book = yield* createBook;
+        const anchor = yield* AddressBooks.use((b) => b.adopt(owner, book.id, { uid: "u1" }));
+        const looked = yield* Contacts.use((c) => c.fromIco(owner, ACME_ICO));
+        return { anchor, looked };
+      }),
+    );
+    const { anchor, looked } = successOf(exit);
+    expect(looked["id"]).toBe(anchor.id);
+    expect(looked["name"]).toBe(anchor.name);
+    expect(looked["address"]).toEqual(anchor.address);
+  });
+
+  test("re-adopting works while the remote no longer lists the card; a malformed card IČO is dropped", async () => {
+    const ctx = setup();
+    ctx.remote.cards.set("u1", card("u1", { ico: "12345678" }));
+    const exit = await ctx.run(
+      owner,
+      Effect.gen(function* () {
+        const books = yield* AddressBooks;
+        const book = yield* createBook;
+        const first = yield* books.adopt(owner, book.id, { uid: "u1" });
+        ctx.remote.cards.delete("u1");
+        const again = yield* books.adopt(owner, book.id, { uid: "u1" });
+        const missing = yield* books.refresh(owner, first.id);
+        const stillMissing = yield* books.refresh(owner, first.id);
+        return { first, again, missing, stillMissing };
+      }),
+    );
+    const { first, again, missing, stillMissing } = successOf(exit);
+    expect(first.ico).toBeNull();
+    expect(again.id).toBe(first.id);
+    expect(stillMissing.contact.remote?.missingAt).toBe(missing.contact.remote?.missingAt ?? "");
+  });
+});

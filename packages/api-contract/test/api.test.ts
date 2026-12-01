@@ -95,7 +95,6 @@ addressBooks create POST {ws}/address-books 201 IE
 addressBooks update PUT {ws}/address-books/:bookId 200 ME
 addressBooks remove DELETE {ws}/address-books/:bookId 204 M
 addressBooks getBackend GET {ws}/contacts-backend 200 -
-addressBooks setBackend PUT {ws}/contacts-backend 200 -
 addressBooks browse GET {ws}/address-books/:bookId/cards 200 -
 addressBooks adopt POST {ws}/address-books/:bookId/cards/adopt 200 IE
 addressBooks refresh POST {ws}/contacts/:contactId/refresh 200 -
@@ -262,10 +261,10 @@ const hasError = (r: Reflected, status: number, sample: ErrorSample): boolean =>
   Arr.some(r.errors.get(status) ?? [], (schema) => Schema.is(schema)(sample));
 
 describe("Api definition integrity", () => {
-  test("has exactly the spec's 25 groups and 123 endpoints", () => {
+  test("has exactly the spec's 25 groups and 122 endpoints", () => {
     expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(25);
-    expect(reflected.length).toBe(123);
-    expect(spec.length).toBe(123);
+    expect(reflected.length).toBe(122);
+    expect(spec.length).toBe(122);
   });
 
   test.each(Arr.map(spec, (row) => [`${row.group}.${row.name}`, row] as const))(
@@ -518,7 +517,6 @@ addressBooks.create AddressBooks.create Invalid,Conflict,Unavailable,Forbidden
 addressBooks.update AddressBooks.update Invalid,NotFound,Conflict,Unavailable,Forbidden
 addressBooks.remove AddressBooks.remove Invalid,NotFound,Conflict,Unavailable,Forbidden
 addressBooks.getBackend AddressBooks.getBackend Unavailable,Forbidden
-addressBooks.setBackend AddressBooks.setBackend Invalid,NotFound,Unavailable,Forbidden
 addressBooks.browse AddressBooks.browse Invalid,NotFound,Unavailable,Forbidden
 addressBooks.adopt AddressBooks.adopt Invalid,NotFound,Conflict,Unavailable,Forbidden
 addressBooks.refresh AddressBooks.refresh Invalid,NotFound,Unavailable,Forbidden

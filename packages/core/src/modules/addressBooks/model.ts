@@ -13,7 +13,8 @@ const Name = Schema.Trimmed.pipe(
   Schema.check(Schema.isMaxLength(200)),
 );
 const Url = Schema.String.pipe(
-  Schema.check(Schema.isPattern(/^https:\/\/\S+$/)),
+  // No userinfo: credentials go in `credentials`, sealed, never in the URL.
+  Schema.check(Schema.isPattern(/^https:\/\/[^\s/@]+(\/\S*)?$/)),
   Schema.check(Schema.isMaxLength(2048)),
 );
 

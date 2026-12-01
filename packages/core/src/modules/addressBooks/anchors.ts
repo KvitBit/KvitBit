@@ -20,6 +20,7 @@ import {
   CONTACTS_REMOTE_UID_UNIQUE,
   ContactsRepo,
 } from "../contacts/repo";
+import { validateIco } from "../workspaces/registry";
 import type { AddressBookRow, AdoptInput } from "./model";
 import type { CardFetch, RemoteBookConnection, RemoteCard } from "./ports";
 import { RemoteAddressBook } from "./ports";
@@ -82,6 +83,14 @@ const anchorRow = (
   updatedAt: now,
 });
 
+const checkedIco = (ico: string | null): Effect.Effect<string | null> =>
+  ico === null
+    ? Effect.succeed(null)
+    : validateIco(ico, ["ico"]).pipe(
+        Effect.as(ico),
+        Effect.catchTag("Invalid", () => Effect.succeed(null)),
+      );
+
 /** Inside the transaction: the existing anchor, else a new one through the IČO index. */
 export const insertAnchor = Effect.fn("AddressBooks.insertAnchor")(function* (
   caller: Caller,
@@ -95,7 +104,9 @@ export const insertAnchor = Effect.fn("AddressBooks.insertAnchor")(function* (
   if (Option.isSome(existing)) return existing.value;
   const id = yield* newId(ContactIdSchema.make);
   const now = yield* nowIso;
-  const row = anchorRow(workspaceId, id, bookId, card, input, now);
+  // A malformed X-KVITBIT-ICO is ignored rather than stored.
+  const cardIco = yield* checkedIco(card.ico);
+  const row = anchorRow(workspaceId, id, bookId, { ...card, ico: cardIco }, input, now);
   if (row.ico !== null) {
     const holder = yield* repo.findActiveByIco(workspaceId, row.ico);
     if (Option.isSome(holder)) return yield* duplicateIco;
@@ -126,19 +137,32 @@ const onAnchorViolation = (
   uid: string,
   violation: UniqueViolation,
 ): Effect.Effect<ContactRow, Conflict | StoreUnavailable, ContactsRepo> => {
-  if (violation.constraint === CONTACTS_ACTIVE_ICO_UNIQUE) return Effect.fail(duplicateIco);
-  if (violation.constraint !== CONTACTS_REMOTE_UID_UNIQUE) return Effect.die(violation);
+  const known = [CONTACTS_ACTIVE_ICO_UNIQUE, CONTACTS_REMOTE_UID_UNIQUE];
+  if (!known.includes(violation.constraint)) return Effect.die(violation);
+  // A concurrent adopt of the same card wins either index; only another Contact's IČO conflicts.
   return Effect.flatMap(
     ContactsRepo.use((repo) => repo.findByRemoteUid(workspaceId, bookId, uid)),
-    (found) => (Option.isSome(found) ? Effect.succeed(found.value) : Effect.die(violation)),
+    (found) => {
+      if (Option.isSome(found)) return Effect.succeed(found.value);
+      return violation.constraint === CONTACTS_ACTIVE_ICO_UNIQUE
+        ? Effect.fail(duplicateIco)
+        : Effect.die(violation);
+    },
   );
 };
+
+/** A card that now answers with another UID is not this anchor's card any more. */
+const sameCard = (row: ContactRow, fetch: CardFetch): CardFetch =>
+  fetch._tag === "Fresh" && fetch.card.uid !== row.remote?.uid ? { _tag: "Missing" } : fetch;
 
 /** The anchor after one refresh outcome; `revision` is kept by `overwrite`. */
 const refreshed = (row: ContactRow, fetch: CardFetch, now: string): ContactRow => {
   const remote = row.remote;
   if (remote === undefined) return row;
-  if (fetch._tag === "Missing") return { ...row, remote: { ...remote, missingAt: now } };
+  // A repeated 404 keeps the time the card first went missing.
+  if (fetch._tag === "Missing") {
+    return { ...row, remote: { ...remote, missingAt: remote.missingAt ?? now } };
+  }
   if (fetch._tag === "NotModified") {
     return { ...row, remote: { ...remote, particularsAt: now, missingAt: null } };
   }
@@ -174,12 +198,14 @@ export const applyFetch = Effect.fn("AddressBooks.applyFetch")(function* (
     Effect.gen(function* () {
       const current = yield* repo.lock(workspaceId, contactId);
       const now = yield* nowIso;
-      return yield* repo
-        .overwrite(refreshed(current, fetch, now))
+      const effective = sameCard(current, fetch);
+      const stored = yield* repo
+        .overwrite(refreshed(current, effective, now))
         .pipe(Effect.catchTag("UniqueViolation", (v) => Effect.die(v)));
+      return { stored, outcome: OUTCOME[effective._tag] };
     }),
   );
-  return { outcome: OUTCOME[fetch._tag], contact: toContactView(row) };
+  return { outcome: row.outcome, contact: toContactView(row.stored) };
 });
 
 /** Conditional fetch of the anchor's card, outside any transaction. */

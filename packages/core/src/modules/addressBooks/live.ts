@@ -4,12 +4,15 @@
  * `contact.write`. Remote reads and credential sealing run before any transaction.
  */
 import type { Caller, ContactId, RequestOptions, WorkspaceId } from "@kvitbit/domain/contract";
-import { Conflict, Invalid } from "@kvitbit/domain/contract";
+import { Conflict, Invalid, NotFound } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import { authorizeInWorkspace } from "../../policy/Policy";
+import { sha256Hex } from "../../shared/hash";
 import { withIdempotency } from "../../shared/idempotency";
 import { type IdGenerator, newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
@@ -27,11 +30,12 @@ import type {
 } from "./model";
 import {
   AddressBookInput as AddressBookInputSchema,
+  AddressBookViewSchema,
   AdoptInput,
   ContactsBackendSetting as ContactsBackendSettingSchema,
   toAddressBookView,
 } from "./model";
-import { RemoteAddressBook, type SecretBox } from "./ports";
+import { RemoteAddressBook, type RemoteCard, type SecretBox } from "./ports";
 import { connectionOf, remoteFailure, sealCredentials } from "./remote";
 import { AddressBooksRepo, ContactsBackendRepo } from "./repo";
 
@@ -57,6 +61,17 @@ export type Services =
   | RemoteAddressBook
   | SecretBox;
 
+// Book ids are Uuid7; anything else is a book that does not exist (rule R2), never a 503.
+const BOOK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+const checkBookId = (id: string): Effect.Effect<void, NotFound> =>
+  BOOK_ID.test(id) ? Effect.void : Effect.fail(NotFound.make({ entity: "Workspace", id }));
+
+const getBook = Effect.fnUntraced(function* (workspaceId: WorkspaceId, id: string) {
+  yield* checkBookId(id);
+  return yield* AddressBooksRepo.use((repo) => repo.get(workspaceId, id));
+});
+
 const requireFields = Effect.fnUntraced(function* (input: AddressBookInput) {
   if (input.name === undefined) return yield* invalidAt(["name"], "request.malformed");
   if (input.kind === undefined) return yield* invalidAt(["kind"], "request.malformed");
@@ -70,39 +85,104 @@ const sealedAuth = (workspaceId: WorkspaceId, bookId: string, input: AddressBook
     ? Effect.succeed(input.credentials)
     : sealCredentials(workspaceId, bookId, input.credentials);
 
+/** What `create` fingerprints: the password only as its hash. */
+const CreatePayload = Schema.Struct({
+  name: Schema.String,
+  kind: Schema.String,
+  url: Schema.String,
+  credentials: Schema.NullOr(Schema.Struct({ username: Schema.String, password: Schema.String })),
+});
+
+const createPayload = Effect.fnUntraced(function* (
+  fields: { readonly name: string; readonly kind: string; readonly url: string },
+  input: AddressBookInput,
+) {
+  const credentials = input.credentials ?? null;
+  if (credentials === null) return { ...fields, credentials };
+  const password = yield* sha256Hex(credentials.password);
+  return { ...fields, credentials: { username: credentials.username, password } };
+});
+
+const newBookRow = (
+  workspaceId: WorkspaceId,
+  id: string,
+  fields: Pick<AddressBookRow, "name" | "kind" | "url">,
+  authCiphertext: string | null,
+  now: string,
+): AddressBookRow => ({
+  id,
+  workspaceId,
+  revision: 1,
+  ...fields,
+  authCiphertext,
+  ...HEALTHY,
+  createdAt: now,
+  updatedAt: now,
+});
+
+const HEALTHY = {
+  health: "healthy",
+  outageId: null,
+  unstableSince: null,
+  consecutiveFailures: 0,
+  probeAttempt: 0,
+  lastProbeAt: null,
+  nextProbeAt: null,
+} as const;
+
 export const create = Effect.fn("AddressBooks.create")(function* (
   caller: Caller,
   raw: AddressBookInput,
+  opts?: RequestOptions,
 ) {
   const { workspaceId } = yield* authorizeInWorkspace(caller, "workspace.settings");
   const input = yield* decodeInput(AddressBookInputSchema, raw);
   const fields = yield* requireFields(input);
+  const payload = yield* createPayload(fields, input);
   const id = yield* newId();
+  // Sealed before the transaction; a replay discards this envelope with its unused id.
   const auth = yield* sealedAuth(workspaceId, id, input);
   const now = yield* nowIso;
   const repo = yield* AddressBooksRepo;
-  const row: AddressBookRow = {
-    id,
-    workspaceId,
-    revision: 1,
-    ...fields,
-    authCiphertext: auth ?? null,
-    health: "healthy",
-    outageId: null,
-    unstableSince: null,
-    consecutiveFailures: 0,
-    probeAttempt: 0,
-    lastProbeAt: null,
-    nextProbeAt: null,
-    createdAt: now,
+  return yield* withIdempotency(
+    {
+      scope: { _tag: "Workspace", workspaceId },
+      key: opts?.requestKey,
+      method: "AddressBooks.create",
+      payload: { schema: CreatePayload, value: payload },
+      result: AddressBookViewSchema,
+    },
+    repo.insert(newBookRow(workspaceId, id, fields, auth ?? null, now)).pipe(
+      Effect.map(toAddressBookView),
+      Effect.catchTag("UniqueViolation", (v) => Effect.die(v)),
+    ),
+  );
+});
+
+/**
+ * Patch of a book. Credentials never follow a changed URL or kind to another server: they are
+ * dropped unless given anew, and health restarts for the new server.
+ */
+const editedBook = (
+  current: AddressBookRow,
+  input: AddressBookInput,
+  auth: string | null | undefined,
+  now: string,
+): AddressBookRow => {
+  const url = input.url ?? current.url;
+  const kind = input.kind ?? current.kind;
+  const moved = url !== current.url || kind !== current.kind;
+  const edited: AddressBookRow = {
+    ...current,
+    name: input.name ?? current.name,
+    kind,
+    url,
+    authCiphertext: auth === undefined ? current.authCiphertext : auth,
     updatedAt: now,
   };
-  const store = yield* CoreStore;
-  const inserted = yield* store.transaction(
-    repo.insert(row).pipe(Effect.catchTag("UniqueViolation", (v) => Effect.die(v))),
-  );
-  return toAddressBookView(inserted);
-});
+  if (!moved) return edited;
+  return { ...edited, ...HEALTHY, authCiphertext: auth ?? null };
+};
 
 const UpdateInput = Schema.Struct({
   ...AddressBookInputSchema.fields,
@@ -118,23 +198,17 @@ export const update = Effect.fn("AddressBooks.update")(function* (
   const { expectedRevision, ...input } = yield* decodeInput(UpdateInput, raw);
   const repo = yield* AddressBooksRepo;
   if (expectedRevision === undefined) {
-    const current = yield* repo.get(workspaceId, id);
+    const current = yield* getBook(workspaceId, id);
     return yield* Conflict.make({ reason: "revision_changed", currentRevision: current.revision });
   }
+  yield* checkBookId(id);
   const auth = yield* sealedAuth(workspaceId, id, input);
   const now = yield* nowIso;
   const store = yield* CoreStore;
   const updated = yield* store.transaction(
     Effect.gen(function* () {
       const current = yield* repo.getForUpdate(workspaceId, id, expectedRevision);
-      const next: AddressBookRow = {
-        ...current,
-        name: input.name ?? current.name,
-        kind: input.kind ?? current.kind,
-        url: input.url ?? current.url,
-        authCiphertext: auth === undefined ? current.authCiphertext : auth,
-        updatedAt: now,
-      };
+      const next = editedBook(current, input, auth, now);
       return yield* repo
         .update(next, current.revision)
         .pipe(Effect.catchTag("UniqueViolation", (v) => Effect.die(v)));
@@ -149,6 +223,7 @@ export const remove = Effect.fn("AddressBooks.remove")(function* (
   expectedRevision: number,
 ) {
   const { workspaceId } = yield* authorizeInWorkspace(caller, "workspace.settings");
+  yield* checkBookId(id);
   const repo = yield* AddressBooksRepo;
   const backend = yield* ContactsBackendRepo;
   const contacts = yield* ContactsRepo;
@@ -175,7 +250,10 @@ export const setBackend = Effect.fn("AddressBooks.setBackend")(function* (
   const backend = yield* ContactsBackendRepo;
   yield* store.transaction(
     Effect.gen(function* () {
-      if (setting.backend === "byo") yield* repo.lock(workspaceId, setting.addressBookId);
+      if (setting.backend === "byo") {
+        yield* checkBookId(setting.addressBookId);
+        yield* repo.lock(workspaceId, setting.addressBookId);
+      }
       yield* backend.set(workspaceId, setting);
     }),
   );
@@ -189,21 +267,48 @@ const matchesCard = (card: Pick<BrowseCard, "fn" | "org" | "ico" | "emails">, fo
   );
 
 // Browse cursors are offsets into the filtered listing: `o<offset>`.
-const BROWSE_CURSOR = /^o([1-9][0-9]{0,8})$/;
+// Browse cursors: `o<offset>.<filter hash>`, an offset into the sorted, filtered listing.
+const BROWSE_CURSOR = /^o([1-9][0-9]{0,8})\.([0-9a-f]{16})$/;
 
-const browseWindow = Effect.fnUntraced(function* (q: {
-  readonly cursor?: string;
-  readonly limit?: number;
-}) {
+const browseWindow = Effect.fnUntraced(function* (
+  q: { readonly cursor?: string; readonly limit?: number },
+  filter: string,
+) {
   const limit = q.limit ?? BROWSE_PAGE_SIZE;
   if (!Number.isInteger(limit) || limit < 1 || limit > BROWSE_PAGE_MAX) {
     return yield* invalidAt(["limit"], "request.malformed");
   }
   if (q.cursor === undefined) return { offset: 0, limit };
   const match = BROWSE_CURSOR.exec(q.cursor);
-  if (match?.[1] === undefined) return yield* invalidAt(["cursor"], "page.cursor_mismatch");
+  if (match?.[1] === undefined || match[2] !== filter) {
+    return yield* invalidAt(["cursor"], "page.cursor_mismatch");
+  }
   return { offset: Number(match[1]), limit };
 });
+
+const byNameThenUid: Order.Order<RemoteCard> = Order.combine(
+  Order.mapInput(Order.String, (card: RemoteCard) => card.fn),
+  Order.mapInput(Order.String, (card: RemoteCard) => card.uid),
+);
+
+const toBrowseCard = (bookId: string, card: RemoteCard, contactId: ContactId | null) => ({
+  bookId,
+  uid: card.uid,
+  uidSynthetic: card.uidSynthetic,
+  href: card.href,
+  etag: card.etag,
+  fn: card.fn,
+  org: card.org,
+  emails: card.emails,
+  ico: card.ico,
+  contactId,
+});
+
+const matchingCards = (cards: ReadonlyArray<RemoteCard>, folded: string) =>
+  EffectArray.sort(
+    EffectArray.filter(cards, (card) => folded === "" || matchesCard(card, folded)),
+    byNameThenUid,
+  );
 
 export const browse = Effect.fn("AddressBooks.browse")(function* (
   caller: Caller,
@@ -211,14 +316,16 @@ export const browse = Effect.fn("AddressBooks.browse")(function* (
   q: { readonly text?: string; readonly cursor?: string; readonly limit?: number },
 ) {
   const { workspaceId } = yield* authorizeInWorkspace(caller, "contact.read");
-  const { offset, limit } = yield* browseWindow(q);
-  const book = yield* AddressBooksRepo.use((repo) => repo.get(workspaceId, bookId));
+  const folded = q.text === undefined ? "" : foldText(q.text);
+  const digest = yield* sha256Hex(folded);
+  const filter = EffectString.slice(0, 16)(digest);
+  const { offset, limit } = yield* browseWindow(q, filter);
+  const book = yield* getBook(workspaceId, bookId);
   const connection = yield* connectionOf(book, "interactive");
   const cards = yield* RemoteAddressBook.use((remote) =>
     remote.list(workspaceId, bookId, connection),
   ).pipe(Effect.mapError(remoteFailure));
-  const folded = q.text === undefined ? "" : foldText(q.text);
-  const matching = EffectArray.filter(cards, (card) => folded === "" || matchesCard(card, folded));
+  const matching = matchingCards(cards, folded);
   const page = matching.slice(offset, offset + limit);
   const anchors = yield* ContactsRepo.use((repo) =>
     repo.anchorsOf(
@@ -229,19 +336,8 @@ export const browse = Effect.fn("AddressBooks.browse")(function* (
   );
   const byUid = new Map(EffectArray.map(anchors, (a) => [a.uid, a.id] as const));
   return {
-    items: EffectArray.map(page, (card) => ({
-      bookId,
-      uid: card.uid,
-      uidSynthetic: card.uidSynthetic,
-      href: card.href,
-      etag: card.etag,
-      fn: card.fn,
-      org: card.org,
-      emails: card.emails,
-      ico: card.ico,
-      contactId: byUid.get(card.uid) ?? null,
-    })),
-    nextCursor: matching.length > offset + limit ? `o${offset + limit}` : null,
+    items: EffectArray.map(page, (card) => toBrowseCard(bookId, card, byUid.get(card.uid) ?? null)),
+    nextCursor: matching.length > offset + limit ? `o${offset + limit}.${filter}` : null,
   };
 });
 
@@ -254,9 +350,17 @@ export const adopt = Effect.fn("AddressBooks.adopt")(function* (
   const { workspaceId } = yield* authorizeInWorkspace(caller, "contact.write");
   const input = yield* decodeInput(AdoptInput, raw);
   if (input.ico !== undefined && input.ico !== null) yield* validateIco(input.ico, ["ico"]);
-  const book = yield* AddressBooksRepo.use((repo) => repo.get(workspaceId, bookId));
-  // Live read before the idempotent transaction (design §4: no remote I/O inside one).
-  const card = yield* readCard(book, input.uid);
+  const book = yield* getBook(workspaceId, bookId);
+  // An adopted card needs no remote read: retries and re-adoptions work while it is down.
+  const existing = yield* ContactsRepo.use((repo) =>
+    repo.findByRemoteUid(workspaceId, bookId, input.uid),
+  );
+  // Otherwise a live read before the idempotent transaction (design §4: no remote I/O inside).
+  const body = Option.isSome(existing)
+    ? Effect.succeed(existing.value)
+    : Effect.flatMap(readCard(book, input.uid), (card) =>
+        insertAnchor(caller, workspaceId, bookId, card, input),
+      );
   return yield* withIdempotency(
     {
       scope: { _tag: "Workspace", workspaceId },
@@ -265,7 +369,7 @@ export const adopt = Effect.fn("AddressBooks.adopt")(function* (
       payload: { schema: AdoptPayload, value: { bookId, input } },
       result: ContactViewSchema,
     },
-    Effect.map(insertAnchor(caller, workspaceId, bookId, card, input), toContactView),
+    Effect.map(body, toContactView),
   );
 });
 
@@ -299,7 +403,7 @@ export const list = Effect.fn("AddressBooks.list")(function* (caller: Caller) {
 
 export const get = Effect.fn("AddressBooks.get")(function* (caller: Caller, id: string) {
   const { workspaceId } = yield* authorizeInWorkspace(caller, "workspace.settings");
-  const row = yield* AddressBooksRepo.use((repo) => repo.get(workspaceId, id));
+  const row = yield* getBook(workspaceId, id);
   return toAddressBookView(row);
 });
 
