@@ -678,7 +678,7 @@
       "skill": "verify-outbox-recurring",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "b623cd4",
+      "syncCommit": "ca5f07fb",
       "spec": "formal/outbox/AlertFanout.tla",
       "config": "formal/outbox/AlertFanout.cfg",
       "mutants": [
@@ -784,7 +784,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "9fac0535fc5210ef8f00b8785f25206ec7ae767f2dcf69395063419255ff5a62"
+          "sha256": "78f87f3b8d350a939651f9694ec3acb4d4f2cb001b06de930d071f339961137c"
         }
       ],
       "guardedSymbols": [
@@ -828,7 +828,7 @@
       "skill": "verify-outbox-recurring",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "b623cd4",
+      "syncCommit": "ca5f07fb",
       "replay": ["formal/outbox/alerts.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
@@ -862,7 +862,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "9fac0535fc5210ef8f00b8785f25206ec7ae767f2dcf69395063419255ff5a62"
+          "sha256": "78f87f3b8d350a939651f9694ec3acb4d4f2cb001b06de930d071f339961137c"
         }
       ],
       "guardedSymbols": [
@@ -1636,7 +1636,7 @@
       "skill": "verify-deploy-config",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "c0648ed8",
+      "syncCommit": "ca5f07fb",
       "command": "bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts",
       "coveredFiles": [
         {
@@ -1645,7 +1645,7 @@
         },
         {
           "path": "apps/server/src/config-contract.ts",
-          "sha256": "6dc23c4fbfdf49dbc3b5894539e3c94d14a1a296d5adfc71b9476bfffbb901d3"
+          "sha256": "46e133245dd6f5d71ceb5ca48b955e1461a151f470f699da982100210a9b46cb"
         },
         {
           "path": "apps/server/src/config.ts",
@@ -1657,11 +1657,11 @@
         },
         {
           "path": "apps/server/src/main.ts",
-          "sha256": "3c8af5651c9c91ab2f2a42ba9c00ab1365767af212bd29889b237e4596ceb7d2"
+          "sha256": "70f946767fd190d7d67695e38faef467e03bfa62d7c62b7fc7dd7dcd32780ea8"
         },
         {
           "path": "apps/server/src/worker.ts",
-          "sha256": "13e2e2d3b40b510da9e85924cc07c50d368c9cd85d175fb965f391e7c8b5ae53"
+          "sha256": "a8db919ce5a396d37e3790faeb1c7d2f9ca9feb47b527bba8b7c6fe29f7729ec"
         },
         {
           "path": "apps/server/src/wiring/config.ts",
@@ -1680,12 +1680,16 @@
           "sha256": "3487f78b16ec35d551eba1fd8bb9137613e186df20e8a594471fd8b216b8964c"
         },
         {
+          "path": "apps/server/src/wiring/webhook.ts",
+          "sha256": "b4a8a281e06b2b13ec9b748ed71d1a4a0dcf2e6421a2b58465c388ca01662907"
+        },
+        {
           "path": "apps/server/src/http/mobile/config.ts",
           "sha256": "4fa0600148d20ec67cd8fe1c8020e68d437e3d67204d9c056ca2e557c745c819"
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "9fac0535fc5210ef8f00b8785f25206ec7ae767f2dcf69395063419255ff5a62"
+          "sha256": "78f87f3b8d350a939651f9694ec3acb4d4f2cb001b06de930d071f339961137c"
         },
         {
           "path": "infra/alchemy/src/deploy-preflight.ts",
@@ -1770,9 +1774,14 @@
         "feedbackSecretFqn",
         "resendSecretFqn",
         "turboCacheSecretFqn",
-        "loadAlchemyStackConfig"
+        "loadAlchemyStackConfig",
+        "WEBHOOK_MODES",
+        "PROD_WEBHOOK_MODES",
+        "resolveWebhookConfig",
+        "makeWebhookLayers",
+        "WebhookPortsLive"
       ],
-      "bounds": "49 (KVITBIT_ENV x NODE_ENV) pairs; 295,680 server/worker runtime env states + 990 bot protection states (75 direct, 840 runtime, 75 live HttpConfigLive/BotProtectionLive parity) + 405 core secret/dynamic & composed opt-out/exact-key/sparse-array/boundary/upgrade states; 780 real Effect layer builds (280 email, 20 blob, 480 mobile); 215,040 Alchemy stack states + 2,688 Alchemy bot-protection & bootstrap states + 1,024 full 2^5 bootstrap-flag combinations + 38 core consumer & live loadStackConfig opt-out checks with cross-layer server+worker soundness; 423,360 deploy.yml preflight states + 3,360 preflight bot-protection & bootstrap states + 1,024 full 2^5 bootstrap-flag combinations + 106 GCP/bool/opt-out/repo-vars checks with 3-layer soundness; push: 4,800 resolvePushConfig states x (direct + server + worker validateServerRuntimeEnv) + 5 default-disabled + 5 live loadBootRuntimeConfig + 41 real makePushLayers builds (958,995 total exhaustive cases)",
+      "bounds": "49 (KVITBIT_ENV x NODE_ENV) pairs; 295,680 server/worker runtime env states + 990 bot protection states (75 direct, 840 runtime, 75 live HttpConfigLive/BotProtectionLive parity) + 405 core secret/dynamic & composed opt-out/exact-key/sparse-array/boundary/upgrade states; 780 real Effect layer builds (280 email, 20 blob, 480 mobile); 215,040 Alchemy stack states + 2,688 Alchemy bot-protection & bootstrap states + 1,024 full 2^5 bootstrap-flag combinations + 38 core consumer & live loadStackConfig opt-out checks with cross-layer server+worker soundness; 423,360 deploy.yml preflight states + 3,360 preflight bot-protection & bootstrap states + 1,024 full 2^5 bootstrap-flag combinations + 106 GCP/bool/opt-out/repo-vars checks with 3-layer soundness; push: 4,800 resolvePushConfig states x (direct + server + worker validateServerRuntimeEnv) + 5 default-disabled + 5 live loadBootRuntimeConfig + 41 real makePushLayers builds; webhooks: 90 resolveWebhookConfig states x (direct + server + worker validateServerRuntimeEnv) + 5 default-disabled + 6 live loadBootRuntimeConfig + 35 real makeWebhookLayers builds (959,311 total exhaustive cases)",
       "assumptions": [
         "Representative values stand for each equivalence class (origin, EMAIL_FROM, SMTP URL, domain); live network/credential validity and Secret Manager ENABLED state are outside pure config verification",
         "Cross-layer soundness substitutes synthetic valid non-empty strings for Secret Manager refs",
