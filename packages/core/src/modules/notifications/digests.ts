@@ -127,23 +127,15 @@ const sendDigestEmail = Effect.fn("sendDigestEmail")(function* (
 });
 
 /**
- * Where a digest's rows start: the earliest of both digest stamps and eight days before the slot.
- * Generous on purpose (a cadence switch, a DST week, sweep lag): rows already emailed, instantly
- * or by an earlier digest, are filtered out, so a wide window repeats nothing.
+ * Where a digest's rows start: eight days before the slot, or this kind's own stamp when older
+ * (a sweep outage). The other kind's stamp never counts: it freezes once that kind is unused.
+ * The floor is generous on purpose (a cadence switch, a DST week, sweep lag); rows already
+ * emailed, instantly or by an earlier digest, are filtered out, so it repeats nothing.
  */
-const windowStart = (
-  settings: {
-    readonly lastDailyDigestAt: string | null;
-    readonly lastWeeklyDigestAt: string | null;
-  },
-  slot: string,
-) => {
+const windowStart = (own: string | null, slot: string) => {
   const floor = Date.parse(slot) - LOOKBACK_MILLIS;
-  const stamps = EffectArray.flatMap(
-    [settings.lastDailyDigestAt, settings.lastWeeklyDigestAt],
-    (s) => (s === null ? [] : [Date.parse(s)]),
-  );
-  return DateTime.formatIso(DateTime.makeUnsafe(Math.min(floor, ...stamps)));
+  const start = own === null ? floor : Math.min(floor, Date.parse(own));
+  return DateTime.formatIso(DateTime.makeUnsafe(start));
 };
 
 /** Claims and sends one user's digest when due; `true` when an email went out. */
@@ -161,7 +153,7 @@ const digestUser = Effect.fn("digestUser")(function* (
   const store = yield* CoreStore;
   const claimed = yield* store.transaction(settingsRepo.claimDigest(userId, kind, last, at));
   if (!claimed) return false;
-  const since = windowStart(settings, slot);
+  const since = windowStart(last, slot);
   const workspaceIds = yield* liveWorkspaceIds(userId);
   const notificationsRepo = yield* NotificationsRepo;
   const rows = yield* notificationsRepo.listSince(userId, workspaceIds, since);

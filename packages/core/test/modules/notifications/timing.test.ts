@@ -541,6 +541,38 @@ describe("digest window edges", () => {
   });
 });
 
+test("a frozen weekly stamp does not widen later daily digests", async () => {
+  await run(
+    Effect.gen(function* () {
+      const s = yield* setup;
+      const sweep = (iso: string) => Effect.andThen(atZ(iso), sendDigests());
+      yield* personal(s.admin, "member.joined", "daily");
+      yield* personal(s.admin, "workspace.api_key_created", "weekly");
+      yield* sweep("2026-12-07T07:05:00.000Z"); // Monday: weekly and daily slots claimed
+      yield* atZ("2026-12-07T09:00:00.000Z");
+      const inbox = yield* Inbox;
+      yield* inbox.setPreferences(s.admin, {
+        preferences: [
+          {
+            topic: "workspace.api_key_created",
+            channel: "email",
+            enabled: false,
+            digestMode: "instant",
+          },
+        ],
+      });
+      yield* atZ("2026-12-09T10:00:00.000Z");
+      yield* raiseApiKey(s.owner); // raised while its email is off
+      yield* fanoutAll;
+      yield* sweep("2026-12-21T07:05:00.000Z");
+      yield* atZ("2026-12-21T12:00:00.000Z");
+      yield* personal(s.admin, "workspace.api_key_created", "daily");
+      const tuesday = yield* sweep("2026-12-22T07:05:00.000Z");
+      expect(tuesday).toBe(0);
+    }),
+  );
+});
+
 describe("WorkspaceAlertPreferences", () => {
   test("an override beats the user preference and inherit drops it", async () => {
     await run(

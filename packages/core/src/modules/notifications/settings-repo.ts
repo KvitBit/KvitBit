@@ -209,7 +209,7 @@ export const firstDigestKinds = Effect.fn("firstDigestKinds")(function* (
 
 /**
  * Stamps `last_<kind>_digest_at = at`, so the first digest after a switch waits for the next
- * slot. It does not bound the rows listed (the digest looks back a week, minus emailed rows).
+ * slot. It does not bound the rows listed (the digest looks back eight days, minus emailed rows).
  */
 export const restartDigests = Effect.fn("restartDigests")(function* (
   userId: UserId,
