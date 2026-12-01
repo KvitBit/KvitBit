@@ -886,6 +886,16 @@ Rules for the edge-owned administration endpoints:
 | `contacts` | `update` | `PUT {ws}/contacts/{contactId}` | `Contacts.save` (id, expectedRevision) | If-Match | `ContactView` (ETag) | `Invalid`, `Conflict` |
 | `contacts` | `fromIco` | `POST {ws}/contacts/from-ico` | `Contacts.fromIco` | | `ContactView` (ETag) | `Invalid{ico.checksum}`, `Unavailable`, `RateLimited` |
 | `contacts` | `archive` | `POST {ws}/contacts/{contactId}/archive` | `Contacts.archive` | | 204 | |
+| `addressBooks` | `list` | `GET {ws}/address-books` | `AddressBooks.list` | | `AddressBookView[]` | |
+| `addressBooks` | `get` | `GET {ws}/address-books/{bookId}` | `AddressBooks.get` | | `AddressBookView` (ETag) | |
+| `addressBooks` | `create` | `POST {ws}/address-books` | `AddressBooks.create` | Idem | 201 `AddressBookView` | `Invalid`, `Conflict` |
+| `addressBooks` | `update` | `PUT {ws}/address-books/{bookId}` | `AddressBooks.update` (expectedRevision) | If-Match | `AddressBookView` (ETag) | `Invalid`, `Conflict` |
+| `addressBooks` | `remove` | `DELETE {ws}/address-books/{bookId}` | `AddressBooks.remove` | If-Match | 204 | `Invalid{in_use}`, `Conflict` |
+| `addressBooks` | `getBackend` | `GET {ws}/contacts-backend` | `AddressBooks.getBackend` | | `ContactsBackendSetting` | |
+| `addressBooks` | `setBackend` | `PUT {ws}/contacts-backend` | `AddressBooks.setBackend` | | `ContactsBackendSetting` | `Invalid` |
+| `addressBooks` | `browse` | `GET {ws}/address-books/{bookId}/cards?text&cursor&limit` | `AddressBooks.browse` | | `Page<BrowseCard>` | `Invalid`, `Unavailable` |
+| `addressBooks` | `adopt` | `POST {ws}/address-books/{bookId}/cards/adopt` | `AddressBooks.adopt` | Idem | `ContactView` (ETag) | `Invalid`, `Conflict`, `Unavailable` |
+| `addressBooks` | `refresh` | `POST {ws}/contacts/{contactId}/refresh` | `AddressBooks.refresh` | | `{outcome, contact}` | `Invalid`, `Unavailable` |
 | `priceList` | `list` | `GET {ws}/price-list-items?text&includeArchived` | `PriceList.list` | | `PriceListItemView[]` | |
 | `priceList` | `create` | `POST {ws}/price-list-items` | `PriceList.save` (no id) | Idem | 201 `PriceListItemView` | `Invalid` |
 | `priceList` | `update` | `PUT {ws}/price-list-items/{itemId}` | `PriceList.save` (id, expectedRevision) | If-Match | `PriceListItemView` (ETag) | `Invalid`, `Conflict` |
@@ -938,6 +948,8 @@ Rules for the edge-owned administration endpoints:
 | `reports` | `startExport` | `POST {ws}/exports` | G9 | Idem | 202 `ExportJobView` | |
 | `reports` | `getExport` | `GET {ws}/exports/{exportId}` | G9 | | `ExportJobView` | |
 | `reports` | `exportFile` | `GET {ws}/exports/{exportId}/file` | G9 | | ZIP bytes | `Conflict{illegal_transition}` while running |
+
+The `addressBooks` group (owner or admin for book and backend management, `contact.read` for browse, `contact.write` for adopt and refresh) takes `credentials` on create and update but returns only `hasCredentials`; no response carries a username or password. Refresh never bumps the Contact's revision.
 
 The Documents group in full, as the pattern every domain group follows:
 

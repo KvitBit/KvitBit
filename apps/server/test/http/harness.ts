@@ -15,6 +15,7 @@
 import { BunHttpServer } from "@effect/platform-bun";
 import { type BotProtection, NoopBotProtection } from "@kvitbit/adapters/altcha";
 import { ApiKeyId, type Principal, SESSION_COOKIE, Unauthorized } from "@kvitbit/api-contract";
+import type { AddressBooks } from "@kvitbit/core";
 import { TestCore, type TestCoreOptions } from "@kvitbit/core/testing";
 import {
   Caller,
@@ -49,6 +50,7 @@ import { HttpConfigTest, HttpRoutesLive, RateLimiterMemory } from "../../src/htt
 import { acceptLanguageLocale, bearerToken } from "../../src/http/edge/request";
 import { ServerDocumentProjectionsLive } from "../../src/projections/documents";
 import { type Analytics, AnalyticsNoop } from "../../src/runtime/analytics";
+import { fakeAddressBooks } from "./addressBooks-fake";
 import { TestDatabase } from "./database";
 
 export const ORIGIN = "https://kvitbit.test";
@@ -138,6 +140,8 @@ export interface HarnessOptions extends TestCoreOptions {
   readonly config?: Parameters<typeof HttpConfigTest>[0];
   readonly analytics?: Layer.Layer<Analytics>;
   readonly feedbackFetch?: typeof globalThis.fetch;
+  /** Replaces the HTTP layer's `AddressBooks` (default: a fake whose methods die). */
+  readonly addressBooks?: Layer.Layer<AddressBooks>;
 }
 
 export const makeHarness = (options: HarnessOptions = {}) => {
@@ -173,6 +177,7 @@ export const makeHarness = (options: HarnessOptions = {}) => {
       core,
       resolverLayer,
       RateLimiterMemory,
+      options.addressBooks ?? fakeAddressBooks(),
       BunHttpServer.layerHttpServices,
       options.feedbackFetch === undefined
         ? Layer.empty
