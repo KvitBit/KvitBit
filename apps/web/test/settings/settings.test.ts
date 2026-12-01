@@ -222,7 +222,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
         .expectMount(
           SyncTabsScroll({
             tabKey:
-              "issuingEntity\0taxRegime\0bankAccounts\0branding\0numbering\0documentDefaults\0reminders\0team\0apiKeys\0connectedApps\0dangerZone",
+              "issuingEntity\0taxRegime\0bankAccounts\0branding\0numbering\0documentDefaults\0reminders\0team\0apiKeys\0notifications\0connectedApps\0dangerZone",
             selected: "issuingEntity",
           }),
         )

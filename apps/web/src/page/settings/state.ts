@@ -6,6 +6,11 @@ import {
   ApiKeyView,
   BrandingView,
   ConnectedAppView,
+  WebhookCreated,
+  Webhooks,
+  WebhookTestResult,
+  WebhookView,
+  WorkspaceNotificationPreferences,
 } from "@kvitbit/api-contract";
 import {
   BankAccountId,
@@ -19,6 +24,7 @@ import {
   RegistryResult,
   UserId,
 } from "@kvitbit/domain";
+import { AlertTopic, NotificationChannel, WebhookId } from "@kvitbit/domain/contract";
 import { ViewModels } from "@kvitbit/ui-port";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
@@ -41,6 +47,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
   "reminders",
   "team",
   "apiKeys",
+  "notifications",
   "connectedApps",
   "dangerZone",
 ];
@@ -146,6 +153,19 @@ const ApiKeysForm = Schema.Struct({
   revokingId: Schema.NullOr(ApiKeyId),
 });
 
+/** Webhook management (ADR-0011); `draft` is null while the create form is closed. */
+const WebhooksForm = Schema.Struct({
+  draft: Schema.NullOr(
+    Schema.Struct({ name: Schema.String, url: Schema.String, topics: Schema.Array(AlertTopic) }),
+  ),
+  showErrors: Schema.Boolean,
+  saving: Schema.Boolean,
+  secret: Schema.NullOr(Schema.String),
+  busyId: Schema.NullOr(WebhookId),
+  deletingId: Schema.NullOr(WebhookId),
+  testResult: Schema.NullOr(Schema.Struct({ id: WebhookId, result: WebhookTestResult })),
+});
+
 const ConnectedAppsForm = Schema.Struct({
   revokingGrantId: Schema.NullOr(Schema.String),
 });
@@ -169,6 +189,8 @@ export const Model = Schema.Struct({
   invitations: InvitationView.pipe(Schema.Array, Remote.remoteSchema),
   apiKeys: ApiKeyView.pipe(Schema.Array, Remote.remoteSchema),
   connectedApps: ConnectedAppView.pipe(Schema.Array, Remote.remoteSchema),
+  overrides: Remote.remoteSchema(WorkspaceNotificationPreferences),
+  webhooks: Remote.remoteSchema(Webhooks),
   entityForm: EntityForm,
   taxForm: TaxRegimeForm,
   bankForm: BankForm,
@@ -179,6 +201,7 @@ export const Model = Schema.Struct({
   teamForm: TeamForm,
   apiKeysForm: ApiKeysForm,
   connectedAppsForm: ConnectedAppsForm,
+  webhooksForm: WebhooksForm,
   dangerForm: DangerForm,
   actionFailure: Schema.NullOr(Failure),
 });
@@ -381,6 +404,33 @@ export const Message = UiSchema.TaggedEnum({
   ChangedCloseConfirm: { value: Schema.String },
   ClickedCloseWorkspace: {},
   ClosedWorkspace: {},
+
+  // Notifications (ADR-0011)
+  GotOverrides: { seq: Remote.Seq, data: WorkspaceNotificationPreferences },
+  FailedOverrides: { seq: Remote.Seq, failure: Failure },
+  ToggledOverride: { topic: AlertTopic, channel: NotificationChannel, enabled: Schema.Boolean },
+  ClickedResetOverride: { topic: AlertTopic, channel: NotificationChannel },
+  SavedOverrides: { data: WorkspaceNotificationPreferences },
+  GotWebhooks: { seq: Remote.Seq, data: Webhooks },
+  FailedWebhooks: { seq: Remote.Seq, failure: Failure },
+  ClickedToggleCreateWebhook: {},
+  ChangedWebhookName: { value: Schema.String },
+  ChangedWebhookUrl: { value: Schema.String },
+  ToggledWebhookDraftTopic: { topic: AlertTopic },
+  ClickedCreateWebhook: {},
+  CreatedWebhook: { created: WebhookCreated },
+  ClickedCopyWebhookSecret: {},
+  CopiedWebhookSecret: {},
+  ClickedDismissWebhookSecret: {},
+  ToggledWebhookEnabled: { id: WebhookId, enabled: Schema.Boolean },
+  UpdatedWebhook: { webhook: WebhookView },
+  ClickedTestWebhook: { id: WebhookId },
+  TestedWebhook: { id: WebhookId, result: WebhookTestResult },
+  ClickedAskDeleteWebhook: { id: WebhookId },
+  ClickedCancelDeleteWebhook: {},
+  ClickedConfirmDeleteWebhook: {},
+  DeletedWebhook: { id: WebhookId },
+  FailedWebhookAction: { failure: Failure },
 
   // Shared
   FailedAction: { failure: Failure },

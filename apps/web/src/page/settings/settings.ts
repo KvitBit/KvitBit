@@ -58,6 +58,8 @@ import {
   scopePickerFromModel,
 } from "./state";
 
+import { initialWebhooksForm, WorkspaceNotifications } from "./workspace-notifications";
+
 export { Message, Model, Route, SETTINGS_SECTIONS, scopePickerFromModel } from "./state";
 export { viewSettingsPage as view } from "./views.etsx";
 
@@ -752,6 +754,7 @@ const initialSettingsForms = (ctx: PageContext) =>
       createdKeyName: null,
       revokingId: null,
     },
+    webhooksForm: initialWebhooksForm,
     connectedAppsForm: {
       revokingGrantId: null,
     },
@@ -776,6 +779,7 @@ const initialSettingsForms = (ctx: PageContext) =>
     | "teamForm"
     | "apiKeysForm"
     | "connectedAppsForm"
+    | "webhooksForm"
     | "dangerForm"
     | "actionFailure"
   >;
@@ -817,6 +821,7 @@ export const init: {
       invitations: start(section === "team", cmdLoadInvitations),
       apiKeys: start(section === "apiKeys", cmdLoadApiKeys),
       connectedApps: start(section === "connectedApps", cmdLoadConnectedApps),
+      ...WorkspaceNotifications.startLoads({ start, section, ctx }),
       ...initialSettingsForms(ctx),
     },
     commands,
@@ -2047,6 +2052,7 @@ export const update: {
     ...teamHandlers(model, ctx, t, wsId),
     ...apiKeyHandlers(model, ctx, wsId),
     ...connectedAppsHandlers(model, ctx, wsId),
+    ...WorkspaceNotifications.handlers(model, ctx, wsId),
     ...dangerZoneHandlers(model, ctx, wsId),
   } satisfies UpdateHandlers);
 });
