@@ -209,6 +209,17 @@
       "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
       "outputs": []
     },
+    "//#formal:tlc:outbox-alerts": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/manifest.json",
+        "formal/outbox/*.tla",
+        "formal/outbox/*.cfg"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
     "//#formal:tlc:numbering": {
       "inputs": [
         "formal/run-formal.ts",
@@ -261,6 +272,16 @@
       ],
       "outputs": []
     },
+    "//#formal:replay:outbox-alerts": {
+      "inputs": [
+        "formal/run-formal.ts",
+        "formal/manifest.json",
+        "formal/outbox/alerts.replay.test.ts",
+        "packages/core/src/**",
+        "packages/domain/src/**"
+      ],
+      "outputs": []
+    },
     "//#formal:replay:numbering": {
       "inputs": [
         "formal/run-formal.ts",
@@ -288,11 +309,13 @@
         "//#formal:tlc:counter",
         "//#formal:tlc:lifecycle",
         "//#formal:tlc:outbox",
+        "//#formal:tlc:outbox-alerts",
         "//#formal:tlc:numbering",
         "//#formal:tlc:idempotency",
         "//#formal:replay:imports",
         "//#formal:replay:lifecycle",
         "//#formal:replay:outbox",
+        "//#formal:replay:outbox-alerts",
         "//#formal:replay:numbering",
         "//#formal:replay:idempotency"
       ],
@@ -349,11 +372,13 @@
         "//#formal:tlc:counter",
         "//#formal:wide:lifecycle",
         "//#formal:wide:outbox",
+        "//#formal:tlc:outbox-alerts",
         "//#formal:wide:numbering",
         "//#formal:wide:idempotency",
         "//#formal:replay:imports",
         "//#formal:replay:lifecycle",
         "//#formal:replay:outbox",
+        "//#formal:replay:outbox-alerts",
         "//#formal:replay:numbering",
         "//#formal:replay:idempotency"
       ],
