@@ -573,6 +573,25 @@ test("a frozen weekly stamp does not widen later daily digests", async () => {
   );
 });
 
+test("a weekly->daily switch followed by two missed daily sweeps keeps the alert", async () => {
+  await run(
+    Effect.gen(function* () {
+      const s = yield* setup;
+      const sweep = (iso: string) => Effect.andThen(atZ(iso), sendDigests());
+      yield* personal(s.admin, "workspace.api_key_created", "weekly");
+      yield* sweep("2026-12-07T07:05:00.000Z");
+      yield* atZ("2026-12-07T07:30:00.000Z");
+      yield* raiseApiKey(s.owner);
+      yield* fanoutAll;
+      yield* atZ("2026-12-13T12:00:00.000Z");
+      yield* personal(s.admin, "workspace.api_key_created", "daily");
+      // No sweep on Monday or Tuesday; Wednesday 2026-12-16 08:05 Prague is the first.
+      const wednesday = yield* sweep("2026-12-16T07:05:00.000Z");
+      expect(wednesday).toBe(1);
+    }),
+  );
+});
+
 describe("WorkspaceAlertPreferences", () => {
   test("an override beats the user preference and inherit drops it", async () => {
     await run(

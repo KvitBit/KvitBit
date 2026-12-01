@@ -127,15 +127,17 @@ const sendDigestEmail = Effect.fn("sendDigestEmail")(function* (
 });
 
 /**
- * Where a digest's rows start: eight days before the slot, or this kind's own stamp when older
- * (a sweep outage). The other kind's stamp never counts: it freezes once that kind is unused.
- * The floor is generous on purpose (a cadence switch, a DST week, sweep lag); rows already
- * emailed, instantly or by an earlier digest, are filtered out, so it repeats nothing.
+ * Where a digest's rows start: eight days before the slot, this kind's own stamp when older,
+ * and the other kind's stamp when within eight days of this kind's own (it freezes once that
+ * kind is unused). Generous on purpose: rows already emailed are filtered out, so a wide window
+ * repeats nothing; a switch followed by missed sweeps still keeps the waiting rows.
  */
-const windowStart = (own: string | null, slot: string) => {
+const windowStart = (own: string | null, other: string | null, slot: string) => {
   const floor = Date.parse(slot) - LOOKBACK_MILLIS;
-  const start = own === null ? floor : Math.min(floor, Date.parse(own));
-  return DateTime.formatIso(DateTime.makeUnsafe(start));
+  if (own === null) return DateTime.formatIso(DateTime.makeUnsafe(floor));
+  const ownAt = Date.parse(own);
+  const otherAt = other === null ? ownAt : Math.max(Date.parse(other), ownAt - LOOKBACK_MILLIS);
+  return DateTime.formatIso(DateTime.makeUnsafe(Math.min(floor, ownAt, otherAt)));
 };
 
 /** Claims and sends one user's digest when due; `true` when an email went out. */
@@ -153,7 +155,8 @@ const digestUser = Effect.fn("digestUser")(function* (
   const store = yield* CoreStore;
   const claimed = yield* store.transaction(settingsRepo.claimDigest(userId, kind, last, at));
   if (!claimed) return false;
-  const since = windowStart(last, slot);
+  const other = kind === "daily" ? settings.lastWeeklyDigestAt : settings.lastDailyDigestAt;
+  const since = windowStart(last, other, slot);
   const workspaceIds = yield* liveWorkspaceIds(userId);
   const notificationsRepo = yield* NotificationsRepo;
   const rows = yield* notificationsRepo.listSince(userId, workspaceIds, since);
