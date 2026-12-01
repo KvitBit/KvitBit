@@ -447,13 +447,16 @@ export const validateDeployPreflight = (env: DeployEnv): DeployPreflightResult =
   const modes = validateProductionModes(env);
   if (!modes.ok) return modes;
 
+  // The Alchemy stack check rejects an enabled keyring without a kid in every mode, bootstraps too.
+  const keyring = validateSecretsKeyring(env, normalizedBooleans);
+  if (keyring !== undefined) return keyring;
+
   const target = bootstrap.target;
   if (target !== undefined) return validateBootstrapPreflight(target, normalizedBooleans);
 
   return (
     validateProductionResources(env) ??
-    validateProductionSecrets(modes.emailMode, normalizedBooleans) ??
-    validateSecretsKeyring(env, normalizedBooleans) ?? {
+    validateProductionSecrets(modes.emailMode, normalizedBooleans) ?? {
       ok: true,
       deployMode: "normal",
       normalizedBooleans,

@@ -2520,7 +2520,7 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
       }).ok,
     ).toBe(false);
 
-    // Boolean normalization for all 6 flags across all 12 test tokens = 72 checks.
+    // Boolean normalization for all 7 flags across all 12 test tokens = 84 checks.
     const boolTokens: ReadonlyArray<readonly [string, boolean | "invalid"]> = [
       ["", false],
       ["false", false],
@@ -2542,6 +2542,7 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
         const res = validateDeployPreflight({
           ...validNormal,
           BOOTSTRAP_FOUNDATION: "true",
+          KVITBIT_SECRETS_ACTIVE_KID: "k1",
           [flag]: raw,
         });
         expect(res.ok, `${flag}=${raw}`).toBe(expected !== "invalid");
@@ -2551,6 +2552,14 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
       }
     }
     expect(boolChecks).toBe(84);
+
+    // An enabled keyring needs its active kid in bootstrap modes too, as the Alchemy check demands.
+    const bootstrapNoKid = validateDeployPreflight({
+      ...validNormal,
+      BOOTSTRAP_FOUNDATION: "true",
+      KVITBIT_ENABLE_SECRETS_KEYS_SECRET: "true",
+    });
+    expect(bootstrapNoKid.ok ? undefined : bootstrapNoKid.field).toBe("KVITBIT_SECRETS_ACTIVE_KID");
 
     // Every forbidden opt-out flag fails in prod preflight — both directly and via KVITBIT_REPO_VARS_JSON.
     for (const optOut of [
