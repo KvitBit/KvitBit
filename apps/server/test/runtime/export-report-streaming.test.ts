@@ -32,8 +32,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import {
   DataExportWorkflow,
-  makeWorkflowHandlersLayer,
   DisabledPushPortsForTests,
+  makeWorkflowHandlersLayer,
 } from "../../src/runtime/workflows";
 import { runSqlCore } from "../persistence/conformance/sqlCore";
 

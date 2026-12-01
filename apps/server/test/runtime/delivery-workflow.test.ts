@@ -29,9 +29,9 @@ import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { PgliteTestDatabase } from "../../src/persistence";
 import {
   DEFAULT_DELIVERY_RETRY_SCHEDULE,
+  DisabledPushPortsForTests,
   DocumentDeliveryWorkflow,
   makeWorkflowHandlersLayer,
-  DisabledPushPortsForTests,
 } from "../../src/runtime/workflows";
 import { DeliveryJobsLive } from "../../src/wiring/workflows";
 import { runSqlCore } from "../persistence/conformance/sqlCore";
