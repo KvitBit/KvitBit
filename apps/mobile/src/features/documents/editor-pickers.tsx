@@ -19,7 +19,7 @@ function PickerModal<T>(props: {
   readonly items: ReadonlyArray<T>;
   readonly filter: (item: T, query: string) => boolean;
   readonly keyOf: (item: T) => string;
-  readonly renderItem: (item: T, select: () => void) => React.ReactNode;
+  readonly renderItem: (item: T, select: () => void, isLast: boolean) => React.ReactNode;
   readonly onSelect: (item: T) => void;
   readonly onClose: () => void;
 }) {
@@ -52,13 +52,17 @@ function PickerModal<T>(props: {
             {filtered.length === 0 ? (
               <EmptyState title={t("common.state.noMatches")} />
             ) : (
-              Arr.map(filtered, (item) => (
+              Arr.map(filtered, (item, index) => (
                 <View key={props.keyOf(item)}>
-                  {props.renderItem(item, () => {
-                    props.onSelect(item);
-                    setQuery("");
-                    props.onClose();
-                  })}
+                  {props.renderItem(
+                    item,
+                    () => {
+                      props.onSelect(item);
+                      setQuery("");
+                      props.onClose();
+                    },
+                    index === filtered.length - 1,
+                  )}
                 </View>
               ))
             )}
@@ -101,9 +105,10 @@ export function EditorContactPicker({
       items={contacts}
       keyOf={(c) => c.id}
       filter={contactMatches}
-      renderItem={(c, select) => (
+      renderItem={(c, select, isLast) => (
         <ListRow
           title={c.name}
+          divider={!isLast}
           subtitle={Arr.join(
             Arr.filter(
               [
@@ -159,9 +164,10 @@ export function EditorPricePicker({
       items={priceList}
       keyOf={(item) => item.id}
       filter={priceMatches}
-      renderItem={(item, select) => (
+      renderItem={(item, select, isLast) => (
         <ListRow
           title={item.name}
+          divider={!isLast}
           {...(item.description !== null ? { subtitle: item.description } : {})}
           trailing={formatMoney(locale, MoneyMath.make(item.unitPrice, item.currency))}
           onPress={select}

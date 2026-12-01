@@ -35,6 +35,12 @@ const elementTree = <Props>(
 };
 
 const isForwardRef = Schema.is(Schema.Struct({ render: Schema.instanceOf(globalThis.Function) }));
+const isContextProvider = Schema.is(
+  Schema.Union([
+    Schema.Struct({ Provider: Schema.Unknown }),
+    Schema.Struct({ _context: Schema.Unknown }),
+  ]),
+);
 
 /** Resolves function components and forward refs to their host elements. */
 export const hostTree = (
@@ -62,12 +68,16 @@ export const hostTree = (
       ),
     );
   }
+  const childDescend = isContextProvider(type)
+    ? (child: React.ReactNode) =>
+        hostTree(child, (el) => within(React.cloneElement(node, undefined, el)))
+    : descend;
   return node.props.children === undefined
     ? node
     : React.cloneElement(
         node,
         undefined,
-        ...(React.Children.map(node.props.children, descend) ?? []),
+        ...(React.Children.map(node.props.children, childDescend) ?? []),
       );
 };
 

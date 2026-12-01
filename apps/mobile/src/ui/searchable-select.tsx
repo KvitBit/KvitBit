@@ -106,10 +106,11 @@ export function SearchableSelect<T extends string>(props: SearchableSelectProps<
               {filtered.length === 0 ? (
                 <EmptyState title={t("common.state.noMatches")} />
               ) : (
-                Arr.map(filtered, (option) => (
+                Arr.map(filtered, (option, index) => (
                   <ListRow
                     key={option.value}
                     title={option.label}
+                    divider={index < filtered.length - 1}
                     {...(option.value === props.value ? { trailing: "✓" } : {})}
                     onPress={() => {
                       props.onChange(option.value);

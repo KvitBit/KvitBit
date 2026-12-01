@@ -117,24 +117,7 @@ function WorkspaceSwitcher() {
                 {t("shell.workspaceSwitcher.empty")}
               </Text>
             ) : (
-              Arr.map(visibleWorkspaces, (item) => {
-                const isCurrent = item.id === workspace.id;
-                return (
-                  <ListRow
-                    key={item.id}
-                    testID={`workspace-option-${item.slug}`}
-                    leading={isCurrent ? Check : Building2}
-                    title={item.name}
-                    subtitle={t(roleLabelKey(item.role))}
-                    badge={
-                      isCurrent ? (
-                        <Badge label={t("shell.workspaceSwitcher.current")} tone="success" />
-                      ) : undefined
-                    }
-                    onPress={() => handleSwitchWorkspace(item.slug)}
-                  />
-                );
-              })
+              renderWorkspaceOptions(visibleWorkspaces, workspace.id, t, handleSwitchWorkspace)
             )}
             <View className="items-start pt-1">
               <Button
@@ -150,6 +133,33 @@ function WorkspaceSwitcher() {
       </Card>
     </Section>
   );
+}
+
+function renderWorkspaceOptions(
+  workspaces: ReturnType<typeof useWorkspace>["workspaces"],
+  currentId: ReturnType<typeof useWorkspace>["workspace"]["id"],
+  t: ReturnType<typeof useI18n>["t"],
+  onSelect: (slug: ReturnType<typeof useWorkspace>["workspace"]["slug"]) => void,
+) {
+  return Arr.map(workspaces, (item, index) => {
+    const isCurrent = item.id === currentId;
+    return (
+      <ListRow
+        key={item.id}
+        testID={`workspace-option-${item.slug}`}
+        leading={isCurrent ? Check : Building2}
+        title={item.name}
+        subtitle={t(roleLabelKey(item.role))}
+        divider={index < workspaces.length - 1}
+        badge={
+          isCurrent ? (
+            <Badge label={t("shell.workspaceSwitcher.current")} tone="success" />
+          ) : undefined
+        }
+        onPress={() => onSelect(item.slug)}
+      />
+    );
+  });
 }
 
 /** Mobile More tab (M18): workspace switcher, hidden tabs, settings sections, account & sign out. */
