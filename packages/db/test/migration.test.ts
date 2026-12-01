@@ -134,8 +134,14 @@ describe("schema invariants", () => {
   });
 
   test("foreign keys between Workspace-owned tables include workspace_id", async () => {
-    const fks = await rows<{ name: string; ref: string; cols: string[]; refcols: string[] }>(
-      `select c.conname as name, f.relname as ref,
+    const fks = await rows<{
+      name: string;
+      table: string;
+      ref: string;
+      cols: string[];
+      refcols: string[];
+    }>(
+      `select c.conname as name, r.relname as "table", f.relname as ref,
          array(select attname::text from pg_attribute where attrelid = c.conrelid and attnum = any(c.conkey)) as cols,
          array(select attname::text from pg_attribute where attrelid = c.confrelid and attnum = any(c.confkey)) as refcols
        from pg_constraint c
@@ -149,8 +155,13 @@ describe("schema invariants", () => {
     expect(fks.length).toBeGreaterThan(10);
     const unscoped = Fn.pipe(
       fks,
+      // `workspaces` scopes by its own `id` (e.g. the default address book FK).
       Arr.filter(
-        (fk) => !(fk.cols.includes("workspace_id") && fk.refcols.includes("workspace_id")),
+        (fk) =>
+          !(
+            fk.refcols.includes("workspace_id") &&
+            fk.cols.includes(fk.table === "workspaces" ? "id" : "workspace_id")
+          ),
       ),
       Arr.map((fk) => fk.name),
     );
