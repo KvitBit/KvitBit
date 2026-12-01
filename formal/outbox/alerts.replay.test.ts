@@ -9,6 +9,8 @@
  * `CoreStore.transaction`. A workflow execution is played by calling the step it runs for each
  * recorded start; a crash is a recorded start that is dropped, or a step that is not run.
  * ReconcileEvent and ReconcileDelivery are the real `reconcileStaleAlerts` past its threshold.
+ * Quiet hours (ADR-0011) come from NotificationSettingsRepoMemory; Release is the real
+ * `releaseDeferred` once TestClock passes the window end.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -21,6 +23,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { Alerts, StartedAlertJobs } from "../../packages/core/src/modules/notifications";
 import { PushDevicesRepo } from "../../packages/core/src/modules/notifications/devices-repo";
 import { NotificationsRepo } from "../../packages/core/src/modules/notifications/repo";
+import { NotificationSettingsRepo } from "../../packages/core/src/modules/notifications/settings-repo";
 import * as steps from "../../packages/core/src/modules/notifications/steps";
 import { UserDirectoryFake } from "../../packages/core/src/modules/workspaces/ports";
 import { CoreStore } from "../../packages/core/src/store/CoreStore";
@@ -436,6 +439,84 @@ describe("AlertFanout replay", () => {
         expect(active).toEqual([]);
         const pushed = yield* CapturePush.sent;
         expect(pushed).toEqual([]);
+      }),
+    );
+  });
+
+  /** Owner and admin quiet 09:00-12:00 Prague: TEST_NOW (10:00 Prague) is inside, ends 11:00Z. */
+  const quietAdmins = Effect.gen(function* () {
+    const settings = yield* NotificationSettingsRepo;
+    const quietHours = { enabled: true, start: "09:00", end: "12:00" };
+    yield* settings.saveTiming(OWNER, { quietHours });
+    yield* settings.saveTiming(ADMIN, { quietHours });
+  });
+  const WINDOW_END = "2026-11-23T11:00:00.000Z";
+
+  /** A quiet api-key alert after HostEmit, HostCommit, HostHook, FanoutRun and FanoutHook. */
+  const quietFanout = (key: string) =>
+    Effect.gen(function* () {
+      const ws = yield* W;
+      const s = yield* seeded;
+      yield* quietAdmins;
+      yield* as(s.admin)(ws.recordAccessEvent(s.admin, apiKey(key)));
+      const job = yield* onlyFanout;
+      yield* drain;
+      return job;
+    });
+
+  test("FanoutRun(quiet), FanoutHook, DupDispatch, Claim(deferred untouched), ReconcileDelivery skips deferred, Release, ReleaseHook, Claim, Send(ok), Record", async () => {
+    await scenarioPush(
+      Effect.gen(function* () {
+        const job = yield* quietFanout("q1");
+        const before = yield* rowsOf(job.workspaceId, job.id);
+        expect(before.users).toEqual(ADMINS);
+        expect(EffectArray.map(before.rows, (r) => r.status)).toEqual(["deferred", "deferred"]);
+        expect(EffectArray.map(before.rows, (r) => r.deliverAfter)).toEqual([
+          WINDOW_END,
+          WINDOW_END,
+        ]);
+        // FanoutHook starts only queued rows.
+        expect(yield* started).toEqual([]);
+        // DeferredNotSentEarly: a stray dispatch (DupDispatch) leaves the row deferred.
+        for (const row of before.rows)
+          expect(yield* steps.deliver(row.workspaceId, row.id)).toBe("deferred");
+        expect(yield* attempts).toBe(0);
+        // OutboxReconcile reads queued and sending rows only.
+        yield* TestClock.adjust("30 minutes");
+        expect((yield* steps.reconcileStaleAlerts(0)).deliveries).toEqual([]);
+        // Not due yet: release moves nothing.
+        expect(yield* steps.releaseDeferred()).toEqual([]);
+        yield* TestClock.adjust("90 minutes");
+        expect(yield* steps.releaseDeferred()).toHaveLength(2);
+        const jobs = yield* started;
+        expect(EffectArray.map(jobs, (j) => j._tag)).toEqual(["Dispatch", "Dispatch"]);
+        // A second release pass finds nothing to move.
+        expect(yield* steps.releaseDeferred()).toEqual([]);
+        yield* drain;
+        const after = yield* rowsOf(job.workspaceId, job.id);
+        expect(EffectArray.map(after.rows, (r) => r.status)).toEqual(["sent", "sent"]);
+        expect(EffectArray.sort(yield* sentTo, Order.String)).toEqual(
+          EffectArray.sort([emailOf(OWNER), emailOf(ADMIN)], Order.String),
+        );
+      }),
+    );
+  });
+
+  test("DeferredDelivered: Release, ReleaseCrash (start lost), ReconcileDelivery, Claim, Send(ok), Record", async () => {
+    await scenarioPush(
+      Effect.gen(function* () {
+        const job = yield* quietFanout("q2");
+        yield* TestClock.adjust("2 hours");
+        expect(yield* steps.releaseDeferred()).toHaveLength(2);
+        // The sweep dies after commit: its afterCommit starts never run.
+        yield* takeStarted;
+        const queued = yield* rowsOf(job.workspaceId, job.id);
+        expect(EffectArray.map(queued.rows, (r) => r.status)).toEqual(["queued", "queued"]);
+        yield* TestClock.adjust("2 hours");
+        expect((yield* steps.reconcileStaleAlerts(HOUR)).deliveries).toHaveLength(2);
+        yield* drain;
+        const after = yield* rowsOf(job.workspaceId, job.id);
+        expect(EffectArray.map(after.rows, (r) => r.status)).toEqual(["sent", "sent"]);
       }),
     );
   });
