@@ -20,6 +20,7 @@ import {
   AlertSink,
   RemoteAddressBook,
   RemoteUnavailable,
+  SecretBoxError,
 } from "../../../src/modules/addressBooks/ports";
 import {
   AddressBookAnchors,
@@ -61,6 +62,7 @@ interface Fakes {
   readonly alerts: Ref.Ref<ReadonlyArray<AlertInput>>;
   readonly reachable: Ref.Ref<boolean>;
   readonly missing: Ref.Ref<ReadonlyArray<ContactId>>;
+  readonly sealOk: Ref.Ref<boolean>;
 }
 
 const makeFakes = (contacts: ReadonlyArray<ContactId>) =>
@@ -78,6 +80,7 @@ const makeFakes = (contacts: ReadonlyArray<ContactId>) =>
       alerts: yield* Ref.make<ReadonlyArray<AlertInput>>([]),
       reachable: yield* Ref.make(false),
       missing: yield* Ref.make<ReadonlyArray<ContactId>>([]),
+      sealOk: yield* Ref.make(true),
     };
     const layer = Layer.mergeAll(
       IdGeneratorTest,
@@ -90,12 +93,16 @@ const makeFakes = (contacts: ReadonlyArray<ContactId>) =>
       Layer.succeed(AddressBookAnchors, {
         contactsOnBook: () => Effect.succeed(contacts),
         connect: (row) =>
-          Effect.succeed({
-            kind: row.kind,
-            url: row.url,
-            basic: null,
-            timeout: "workflow" as const,
-          }),
+          Effect.flatMap(Ref.get(fakes.sealOk), (sealed) =>
+            sealed
+              ? Effect.succeed({
+                  kind: row.kind,
+                  url: row.url,
+                  basic: null,
+                  timeout: "workflow" as const,
+                })
+              : Effect.fail(SecretBoxError.make({ reason: "auth_failed" })),
+          ),
       }),
       Layer.succeed(RemoteAddressBook, {
         probe: () =>
@@ -285,5 +292,55 @@ describe("probeBook", () => {
     expect(r.first._tag).toBe("Applied");
     expect(r.replay._tag).toBe("Stale");
     expect(r.after).toEqual(r.before);
+  });
+
+  test("a sealed secret that fails to open is a transient failure with its own reason", async () => {
+    const exit = await scenario(member("owner"))(
+      Effect.gen(function* () {
+        yield* at("2026-12-01T09:00:00Z");
+        const { fakes, layer } = yield* makeFakes([]);
+        return yield* Effect.gen(function* () {
+          yield* Ref.set(fakes.sealOk, false);
+          const first = yield* probeBook(WORKSPACE_A, BOOK, 0);
+          yield* probeUntil(fakes, Date.parse("2026-12-02T03:00:00Z"));
+          return { first, alerts: yield* Ref.get(fakes.alerts) };
+        }).pipe(Effect.provide(layer));
+      }),
+    );
+    const r = ok(exit);
+    expect(r.first._tag).toBe("Applied");
+    expect(r.first).toMatchObject({ transition: { next: { health: "unstable" } } });
+    expect(defined(r.alerts.at(-1)).params.reason).toBe("sealed_credentials");
+  });
+
+  test("a missing card overrides a damaged pause and stays paused on reconnect", async () => {
+    const exit = await scenario(member("owner"))(
+      Effect.gen(function* () {
+        yield* at("2026-12-01T09:00:00Z");
+        const templateId = yield* setup();
+        const contact = (yield* view(templateId)).input.contact;
+        const { fakes, layer } = yield* makeFakes([contact]);
+        return yield* Effect.gen(function* () {
+          yield* probeBook(WORKSPACE_A, BOOK, 0);
+          yield* probeUntil(fakes, Date.parse("2026-12-08T09:00:00Z") + 24 * H);
+          const damaged = yield* Ref.get(fakes.row);
+          const pausedWhileDamaged = yield* view(templateId);
+          yield* markCardMissing(WORKSPACE_A, contact);
+          yield* Ref.set(fakes.reachable, true);
+          yield* probeBook(WORKSPACE_A, BOOK, damaged.probeAttempt);
+          return {
+            damaged,
+            pausedWhileDamaged,
+            row: yield* Ref.get(fakes.row),
+            after: yield* view(templateId),
+          };
+        }).pipe(Effect.provide(layer));
+      }),
+    );
+    const r = ok(exit);
+    expect(r.damaged.health).toBe("damaged");
+    expect(r.pausedWhileDamaged.schedule?.paused).toBe(true);
+    expect(r.row.health).toBe("healthy");
+    expect(r.after.schedule?.paused).toBe(true);
   });
 });
