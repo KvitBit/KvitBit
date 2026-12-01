@@ -104,6 +104,12 @@ const route = (entry: Seen): Response => {
   if (state.status !== null) return new Response("nope", { status: state.status });
   if (entry.method === "PROPFIND") return propfind();
   if (entry.method === "REPORT") return report(entry.body);
+  if (entry.path === "/book/moved.vcf") {
+    return new Response(null, {
+      status: 302,
+      headers: { location: `https://other.test:${port}/nope.vcf` },
+    });
+  }
   return entry.path === "/all.vcf" ? getFile(entry) : getCard(entry);
 };
 
@@ -112,7 +118,7 @@ const { server, seen, port } = startServer((entry) =>
 );
 afterAll(() => server.stop(true));
 
-const table = { "carddav.test": ["127.0.0.1"] };
+const table = { "carddav.test": ["127.0.0.1"], "other.test": ["127.0.0.1"] };
 const clock = { now: 1_000_000 };
 const makeClient = (limits = {}) =>
   makeCarddavClient({
@@ -298,5 +304,46 @@ describe(".vcf URL list", () => {
   test("probe uses HEAD for a .vcf URL", async () => {
     await value(makeClient().probe(book("vcf_url")));
     expect(seen.at(-1)?.method).toBe("HEAD");
+  });
+});
+
+describe("council hardening", () => {
+  test("book credentials are not sent to an absolute href on another origin", async () => {
+    await value(
+      makeClient().fetchCard(book(), {
+        href: `https://other.test:${port}/book/a.vcf`,
+        uid: "uid-a",
+        etag: null,
+      }),
+    );
+    expect(seen.at(-1)?.host).toBe(`other.test:${port}`);
+    expect(seen.at(-1)?.authorization).toBeNull();
+  });
+
+  test("a 404 reached through a cross-origin redirect is not Missing", async () => {
+    const result = await failure(
+      makeClient().fetchCard(book(), { href: "/book/moved.vcf", uid: "x", etag: null }),
+    );
+    expect(result).toBe("unavailable:server");
+  });
+
+  test("changed hrefs are fetched in multiget batches of 100", async () => {
+    state.cards = new Map(
+      Arr.map(
+        Arr.range(1, 150),
+        (i) => [`/book/c${i}.vcf`, { etag: `"${i}"`, text: vcard(`uid-${i}`, `P${i}`) }] as const,
+      ),
+    );
+    const cards = await value(makeClient().list("ws", "big", book()));
+    expect(cards).toHaveLength(150);
+    expect(Arr.map(seen, (s) => s.method)).toEqual(["PROPFIND", "REPORT", "REPORT"]);
+  });
+
+  test("an unparsable APP_ORIGIN fails closed", async () => {
+    const client = makeCarddavClient({
+      appOrigin: "not an origin",
+      policy: testPolicy({ port, table }).policy,
+    });
+    expect(await failure(client.probe(book()))).toStartWith("refused:");
   });
 });

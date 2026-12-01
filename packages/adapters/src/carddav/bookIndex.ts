@@ -29,8 +29,12 @@ export const DEFAULT_LIMITS: BookIndexLimits = {
 const textBytes = (values: readonly (string | null)[]): number =>
   Arr.reduce(values, 0, (sum, value) => sum + (value?.length ?? 0) * 2);
 
-/** Approximate in-memory size of one card (UTF-16 string payload). */
+/** Fixed per-card allowance for object headers, arrays and map slots. */
+const CARD_OVERHEAD = 256;
+
+/** Approximate in-memory size of one card (UTF-16 string payload plus overhead). */
 const cardBytes = (card: RemoteCardData): number =>
+  CARD_OVERHEAD +
   textBytes([
     card.uid,
     card.href,
@@ -47,6 +51,7 @@ const cardBytes = (card: RemoteCardData): number =>
     card.address?.street ?? null,
     card.address?.city ?? null,
     card.address?.postalCode ?? null,
+    card.address?.country ?? null,
   ]);
 
 export const entryBytes = (cards: readonly RemoteCardData[]): number =>

@@ -22,7 +22,7 @@ import { parseCards } from "./cards";
 import { defaultPolicy, type Egress, type EgressPolicy, makeEgress } from "./egress";
 import {
   type BookConnection,
-  type CarddavRefused,
+  CarddavRefused,
   CarddavUnavailable,
   type CardFetchResult,
   type RemoteCardData,
@@ -139,7 +139,21 @@ const multiget = Effect.fn("CarddavClient.multiget")(function* (
   book: BookConnection,
   hrefs: readonly string[],
 ) {
-  if (hrefs.length === 0) return [];
+  const batches = yield* Effect.forEach(
+    Arr.chunksOf(hrefs, MULTIGET_BATCH),
+    (batch) => multigetBatch(ctx, book, batch),
+    {
+      concurrency: 1,
+    },
+  );
+  return Arr.flatten(batches);
+});
+
+const multigetBatch = Effect.fn("CarddavClient.multigetBatch")(function* (
+  ctx: Ctx,
+  book: BookConnection,
+  hrefs: readonly string[],
+) {
   const headers = { depth: "1", "content-type": XML };
   const response = yield* request(ctx, book, "REPORT", book.url, headers, multigetBody(hrefs));
   if (response.status !== 207) return yield* statusError(response.status);
@@ -186,10 +200,14 @@ const fetchCard = Effect.fn("CarddavClient.fetchCard")(function* (
   book: BookConnection,
   ref: CardRef,
 ) {
+  if (!URL.canParse(ref.href, book.url))
+    return yield* CarddavRefused.make({ detail: "card href is not a URL" });
   const url = book.kind === "carddav" ? new URL(ref.href, book.url).href : ref.href;
   const response = yield* request(ctx, book, "GET", url, conditional(ref.etag));
   if (response.status === 304) return NOT_MODIFIED;
-  if (response.status === 404 || response.status === 410) return MISSING;
+  // A 404 after a hop to another origin is not proof the card is gone (design §2, §5).
+  if (isGone(response.status))
+    return sameOrigin(response.url, book.url) ? MISSING : yield* statusError(response.status);
   if (response.status !== 200) return yield* statusError(response.status);
   const etag = response.headers.get("etag");
   const cards = yield* fromResult(parseCards({ text: response.body, href: ref.href, etag }));
@@ -218,15 +236,30 @@ const request = (
   headers: Record<string, string>,
   body?: string,
 ) =>
-  ctx.egress.request({ method, url, headers, body, authorization: basicAuth(book) }).pipe(
-    Effect.timeoutOrElse({
-      duration: TIMEOUT[book.timeout],
-      orElse: () => Effect.fail(unavailable("timeout", `${method} timed out`)),
-    }),
-  );
+  ctx.egress
+    .request({
+      method,
+      url,
+      headers,
+      body,
+      authorization: sameOrigin(url, book.url) ? basicAuth(book) : null,
+    })
+    .pipe(
+      Effect.timeoutOrElse({
+        duration: TIMEOUT[book.timeout],
+        orElse: () => Effect.fail(unavailable("timeout", `${method} timed out`)),
+      }),
+    );
 
 const TIMEOUT = { interactive: "5 seconds", workflow: "30 seconds" } as const;
 const XML = "application/xml; charset=utf-8";
+const MULTIGET_BATCH = 100;
+
+const isGone = (status: number): boolean => status === 404 || status === 410;
+
+/** Book credentials go only to the book's own origin, never to a foreign absolute href. */
+const sameOrigin = (url: string, base: string): boolean =>
+  URL.canParse(url) && URL.canParse(base) && new URL(url).origin === new URL(base).origin;
 const MISSING: CardFetchResult = { _tag: "Missing" };
 const NOT_MODIFIED: CardFetchResult = { _tag: "NotModified" };
 

@@ -108,16 +108,23 @@ const fetchInit = (
 ): BunFetchRequestInit => {
   const headers = new Headers(req.headers);
   headers.set("host", target.url.host);
+  // Credentials travel only through `req.authorization`, which redirects strip cross-origin.
+  headers.delete("authorization");
   if (req.authorization !== null) headers.set("authorization", req.authorization);
-  const tls: BunFetchRequestInitTLS = { serverName: target.host };
+  // SNI carries names only; an IP-literal host is verified against the cert's IP SANs.
+  const tls: BunFetchRequestInitTLS = isIP(target.host) === 0 ? { serverName: target.host } : {};
   if (policy.ca !== undefined) tls.ca = policy.ca;
   return { method: req.method, headers, body: req.body, redirect: "manual", signal, tls };
 };
 
 const readCapped = Effect.fn("Egress.readCapped")(function* (maxBytes: number, response: Response) {
-  if (Number(response.headers.get("content-length") ?? 0) > maxBytes) return yield* tooLarge();
   const body = response.body;
   if (body === null) return "";
+  if (Number(response.headers.get("content-length") ?? 0) > maxBytes) {
+    // Release the connection instead of leaving an unread body behind.
+    yield* Effect.ignore(Effect.tryPromise({ try: () => body.cancel(), catch: tooLarge }));
+    return yield* tooLarge();
+  }
   const collected = yield* Stream.fromReadableStream({
     evaluate: () => body,
     onError: (error) => connectError(decodeFailure(error)),
@@ -163,8 +170,12 @@ export const defaultPolicy = (appOrigin: string): EgressPolicy => ({
   maxBytes: MAX_BODY_BYTES,
 });
 
+/** An unparsable `APP_ORIGIN` leaves `appOriginHost` empty, which fails closed. */
 const deniedHost = (policy: EgressPolicy, host: string): boolean =>
-  host === policy.appOriginHost || host === "run.app" || Str.endsWith(".run.app")(host);
+  policy.appOriginHost === "" ||
+  host === policy.appOriginHost ||
+  host === "run.app" ||
+  Str.endsWith(".run.app")(host);
 
 const checkUrl = (
   policy: EgressPolicy,
@@ -204,15 +215,18 @@ const connectError = (failure: Option.Option<typeof FetchFailure.Type>): Carddav
 const tooLarge = () =>
   CarddavUnavailable.make({ reason: "too_large", detail: "response body over limit" });
 
+/** Fold state; `parts` is appended in place so collecting stays linear in the chunk count. */
 interface Collected {
-  readonly size: number;
-  readonly parts: readonly Uint8Array[];
+  size: number;
+  readonly parts: Uint8Array[];
 }
 
-const collect = (maxBytes: number) => (acc: Collected, chunk: Uint8Array) =>
-  acc.size + chunk.byteLength > maxBytes
-    ? Effect.fail(tooLarge())
-    : Effect.succeed({ size: acc.size + chunk.byteLength, parts: Arr.append(acc.parts, chunk) });
+const collect = (maxBytes: number) => (acc: Collected, chunk: Uint8Array) => {
+  if (acc.size + chunk.byteLength > maxBytes) return Effect.fail(tooLarge());
+  acc.size += chunk.byteLength;
+  acc.parts.push(chunk);
+  return Effect.succeed(acc);
+};
 
 const nextHop = (request: EgressRequest, response: EgressResponse) => {
   const location = response.headers.get("location");
