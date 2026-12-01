@@ -2679,6 +2679,23 @@ describe("Pure-Alchemy Edge (Cloud Armor + Cloud CDN + Token Log Exclusion)", ()
       true,
     );
 
+    const davExcluded = "!(request.path == '/dav' || request.path.startsWith('/dav/')) && ";
+    for (const priority of [1000, 1010]) {
+      const waf = Arr.findFirst(policy.rules, (r) => r.priority === priority);
+      expect(Option.getOrUndefined(waf)?.match.expr?.expression.startsWith(davExcluded)).toBe(true);
+    }
+    const davThrottle = Option.getOrUndefined(
+      Arr.findFirst(policy.rules, (r) => r.description === "Throttle CardDAV per client IP"),
+    );
+    expect(davThrottle?.action).toBe("throttle");
+    expect(davThrottle?.match.expr?.expression).toBe(
+      "(request.path == '/dav' || request.path.startsWith('/dav/'))",
+    );
+    expect(davThrottle?.rateLimitOptions?.rateLimitThreshold).toEqual({
+      count: 300,
+      intervalSec: 60,
+    });
+
     const links = { backendGroup: "neg-link", securityPolicy: "policy-link" };
     const dyn = edgeDynamicBackendProps({ config, links });
     expect(dyn.logConfig.enable).toBe(false);

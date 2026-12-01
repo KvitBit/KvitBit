@@ -56,8 +56,13 @@ export const tokenRouteExclusionFilter = Arr.join(
   " AND ",
 );
 
+// CardDAV clients send WebDAV verbs and XML bodies that trip the CRS rules; /dav reads only
+// parameterized SQL and escapes all XML it emits, and keeps its own throttle below.
+const DAV_PATHS = "(request.path == '/dav' || request.path.startsWith('/dav/'))";
+const DAV_RATE_LIMIT_PER_MINUTE = 300;
+
 const evaluateWaf = (ruleSet: string) =>
-  `evaluatePreconfiguredWaf('${ruleSet}', {'sensitivity': 1})`;
+  `!${DAV_PATHS} && evaluatePreconfiguredWaf('${ruleSet}', {'sensitivity': 1})`;
 
 export const edgeSecurityPolicyProps = ({
   config,
@@ -107,6 +112,19 @@ export const edgeSecurityPolicyProps = ({
           count: edge.authRateLimitPerMinute,
           intervalSec: 60,
         },
+      },
+    },
+    {
+      action: "throttle",
+      priority: 2010,
+      description: "Throttle CardDAV per client IP",
+      preview: false,
+      match: { expr: { expression: DAV_PATHS } },
+      rateLimitOptions: {
+        conformAction: "allow",
+        exceedAction: "deny(429)",
+        enforceOnKey: "IP",
+        rateLimitThreshold: { count: DAV_RATE_LIMIT_PER_MINUTE, intervalSec: 60 },
       },
     },
     {
