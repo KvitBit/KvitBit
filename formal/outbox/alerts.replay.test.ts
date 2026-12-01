@@ -476,26 +476,35 @@ describe("AlertFanout replay", () => {
           WINDOW_END,
         ]);
         // FanoutHook starts only queued rows.
-        expect(yield* started).toEqual([]);
+        const v1 = yield* started;
+        expect(v1).toEqual([]);
         // DeferredNotSentEarly: a stray dispatch (DupDispatch) leaves the row deferred.
-        for (const row of before.rows)
-          expect(yield* steps.deliver(row.workspaceId, row.id)).toBe("deferred");
-        expect(yield* attempts).toBe(0);
+        for (const row of before.rows) {
+          const v2 = yield* steps.deliver(row.workspaceId, row.id);
+          expect(v2).toBe("deferred");
+        }
+        const v3 = yield* attempts;
+        expect(v3).toBe(0);
         // OutboxReconcile reads queued and sending rows only.
         yield* TestClock.adjust("30 minutes");
-        expect((yield* steps.reconcileStaleAlerts(0)).deliveries).toEqual([]);
+        const stale = yield* steps.reconcileStaleAlerts(0);
+        expect(stale.deliveries).toEqual([]);
         // Not due yet: release moves nothing.
-        expect(yield* steps.releaseDeferred()).toEqual([]);
+        const v4 = yield* steps.releaseDeferred();
+        expect(v4).toEqual([]);
         yield* TestClock.adjust("90 minutes");
-        expect(yield* steps.releaseDeferred()).toHaveLength(2);
+        const v5 = yield* steps.releaseDeferred();
+        expect(v5).toHaveLength(2);
         const jobs = yield* started;
         expect(EffectArray.map(jobs, (j) => j._tag)).toEqual(["Dispatch", "Dispatch"]);
         // A second release pass finds nothing to move.
-        expect(yield* steps.releaseDeferred()).toEqual([]);
+        const v6 = yield* steps.releaseDeferred();
+        expect(v6).toEqual([]);
         yield* drain;
         const after = yield* rowsOf(job.workspaceId, job.id);
         expect(EffectArray.map(after.rows, (r) => r.status)).toEqual(["sent", "sent"]);
-        expect(EffectArray.sort(yield* sentTo, Order.String)).toEqual(
+        const recipients = yield* sentTo;
+        expect(EffectArray.sort(recipients, Order.String)).toEqual(
           EffectArray.sort([emailOf(OWNER), emailOf(ADMIN)], Order.String),
         );
       }),
@@ -507,7 +516,8 @@ describe("AlertFanout replay", () => {
       Effect.gen(function* () {
         const job = yield* quietFanout("q2");
         yield* TestClock.adjust("2 hours");
-        expect(yield* steps.releaseDeferred()).toHaveLength(2);
+        const v7 = yield* steps.releaseDeferred();
+        expect(v7).toHaveLength(2);
         // The sweep dies after commit: its afterCommit starts never run.
         yield* takeStarted;
         const queued = yield* rowsOf(job.workspaceId, job.id);
