@@ -5,7 +5,6 @@ import type {
   ContactInput,
   ContactRole,
   Forbidden,
-  Invalid,
   Page,
   RegistryResult,
   RequestOptions,
@@ -17,6 +16,7 @@ import {
   ContactId as ContactIdSchema,
   Contacts,
   DocumentKind,
+  Invalid,
   NotFound,
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
@@ -163,6 +163,26 @@ const applyFields = (row: ContactRow, fields: ContactSaveFields, now: string): C
   defaults: fields.defaults !== undefined ? normalizeDefaults(fields.defaults) : row.defaults,
   updatedAt: now,
 });
+
+/** Particulars of a BYO anchor come from its remote card (carddav-design §6). */
+const particularsOf = (row: ContactRow) =>
+  canonicalJson([row.name, row.address, row.phone, row.note]);
+
+// IssueCode has no `contact.particulars_read_only` yet (packages/domain/src/action.ts is
+// formally guarded); the reason rides in the issue params.
+const checkParticularsWritable = (
+  current: ContactRow,
+  next: ContactRow,
+): Effect.Effect<void, Invalid> =>
+  current.remote === undefined || particularsOf(current) === particularsOf(next)
+    ? Effect.void
+    : Effect.fail(
+        Invalid.make({
+          issues: [
+            { path: [], code: "request.malformed", params: { reason: "particulars_read_only" } },
+          ],
+        }),
+      );
 
 const emptyOrNull = (value: string): string | null =>
   EffectString.trim(value) === "" ? null : value;
@@ -326,6 +346,7 @@ const edit = Effect.fn("edit")(function* (
   yield* checkSeries(seriesLookup, workspaceId, fields);
   const nowIso_1 = yield* nowIso;
   const next = applyFields(current, fields, nowIso_1);
+  yield* checkParticularsWritable(current, next);
   if (sameContent(current, next)) return current;
   yield* ensureIcoFree(repo, next);
   const updated = yield* repo

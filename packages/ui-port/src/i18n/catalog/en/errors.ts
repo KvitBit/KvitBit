@@ -34,6 +34,7 @@ export const errors = {
   "error.unavailable.exchange_rates": "CNB exchange rates are not available right now.",
   "error.unavailable.blob_storage": "File storage is not available right now. Try again later.",
   "error.unavailable.database": "Kvitbit is temporarily unavailable. Try again in a moment.",
+  "error.unavailable.address_book": "The address book could not be reached. Try again in a moment.",
   "error.unavailable.retryIn": "Try again in {seconds} s.",
   "error.staleRevision.title": "This page is out of date",
   "error.staleRevision.body":

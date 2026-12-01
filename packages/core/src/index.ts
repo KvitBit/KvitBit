@@ -75,7 +75,9 @@ export * as AddressBooksModule from "./modules/addressBooks";
 // Ports the adapters and apps/server implement, flat --------------------------------------
 export {
   AddressBookHealthRepo,
+  AddressBookHealthRepoLive,
   AddressBooks,
+  AddressBooksLive,
   AddressBooksRepo,
   AlertSink,
   ContactsBackendRepo,
