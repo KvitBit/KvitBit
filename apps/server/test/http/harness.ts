@@ -50,7 +50,6 @@ import { HttpConfigTest, HttpRoutesLive, RateLimiterMemory } from "../../src/htt
 import { acceptLanguageLocale, bearerToken } from "../../src/http/edge/request";
 import { ServerDocumentProjectionsLive } from "../../src/projections/documents";
 import { type Analytics, AnalyticsNoop } from "../../src/runtime/analytics";
-import { fakeAddressBooks } from "./addressBooks-fake";
 import { TestDatabase } from "./database";
 
 export const ORIGIN = "https://kvitbit.test";
@@ -140,7 +139,7 @@ export interface HarnessOptions extends TestCoreOptions {
   readonly config?: Parameters<typeof HttpConfigTest>[0];
   readonly analytics?: Layer.Layer<Analytics>;
   readonly feedbackFetch?: typeof globalThis.fetch;
-  /** Replaces the HTTP layer's `AddressBooks` (default: a fake whose methods die). */
+  /** Replaces the HTTP layer's `AddressBooks` (default: the core service over the fake remote book). */
   readonly addressBooks?: Layer.Layer<AddressBooks>;
 }
 
@@ -177,7 +176,7 @@ export const makeHarness = (options: HarnessOptions = {}) => {
       core,
       resolverLayer,
       RateLimiterMemory,
-      options.addressBooks ?? fakeAddressBooks(),
+      options.addressBooks ?? Layer.empty,
       BunHttpServer.layerHttpServices,
       options.feedbackFetch === undefined
         ? Layer.empty

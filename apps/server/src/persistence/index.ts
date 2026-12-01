@@ -3,12 +3,7 @@
  * the `UserDirectory` over Better Auth's user table. Everything requires only `SqlClient`;
  * provide `PgDatabaseLive` in production and `PgliteTestDatabase` in tests.
  */
-import type {
-  AddressBooksRepo,
-  ContactsBackendRepo,
-  CoreRepos,
-  UserDirectory,
-} from "@kvitbit/core";
+import type { CoreRepos, UserDirectory } from "@kvitbit/core";
 import type { CoreStore } from "@kvitbit/core/ports";
 import * as Layer from "effect/Layer";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -46,17 +41,13 @@ const CoreReposSql: Layer.Layer<CoreRepos, never, SqlClient.SqlClient> = Layer.m
   ExportsRepoSql,
   FxFixingCacheSql,
   NotificationsRepoSql,
-);
-
-/** The SQL `CoreStore`, every repository port, the BYO address book repos and the `UserDirectory`. */
-export const PersistenceLive: Layer.Layer<
-  CoreStore | CoreRepos | AddressBooksRepo | ContactsBackendRepo | UserDirectory,
-  never,
-  SqlClient.SqlClient
-> = Layer.mergeAll(
-  CoreStoreSql,
-  CoreReposSql,
   AddressBooksRepoSql,
   ContactsBackendRepoSql,
-  UserDirectorySql,
 );
+
+/** The SQL `CoreStore`, every repository port and the `UserDirectory`. */
+export const PersistenceLive: Layer.Layer<
+  CoreStore | CoreRepos | UserDirectory,
+  never,
+  SqlClient.SqlClient
+> = Layer.mergeAll(CoreStoreSql, CoreReposSql, UserDirectorySql);
