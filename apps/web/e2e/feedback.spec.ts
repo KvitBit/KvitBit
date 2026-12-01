@@ -13,6 +13,7 @@ const privateFeedbackPattern = /fixture-secret|private-fragment/;
 const privateSharePattern = /demo-unpaid-czk|fixture-secret|private-fragment/;
 const hiddenTextPattern = /fixture-hidden-text/i;
 const signInPathPattern = /\/sign-in$/;
+const reviewButtonPattern = /^Review /;
 
 const submissionJson = Schema.fromJsonString(FeedbackSubmission);
 const jsonBody = Schema.fromJsonString(Schema.Json);
@@ -186,6 +187,11 @@ if (!("Bun" in globalThis)) {
     await page.keyboard.press("k");
     await expect(launch).toHaveAttribute("aria-pressed", "false");
     await expect(comment).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(comment).toBeHidden();
+    await expect(launch).toBeEnabled();
+    await expect(launch).toBeFocused();
+    await expect(picker.getByRole("button", { name: reviewButtonPattern })).toBeHidden();
   });
 
   test.describe("Czech labels", () => {
@@ -373,6 +379,98 @@ if (!("Bun" in globalThis)) {
     await heading.click();
     await expect(comment).toHaveValue("");
     await expect(preview).toBeHidden();
+
+    // Attaching a screenshot to a pin and dismissing while empty clears both without leaving empty pins.
+    const launch = picker.getByRole("button", { name: "Visual feedback", exact: true });
+    const pinOne = picker.getByRole("button", { name: "Pin 1", exact: true });
+    const review = picker.getByRole("button", { name: reviewButtonPattern });
+    await picker.getByRole("button", { name: "Attach area", exact: true }).click();
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(endX, endY, { steps: 4 });
+    await page.mouse.up();
+    await expect(preview).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(comment).toBeHidden();
+    await expect(pinOne).toHaveCount(0);
+    await expect(review).toBeHidden();
+    await expect(launch).toBeFocused();
+
+    // Once text is entered on a pin with an attached screenshot, dismissing keeps both for review.
+    await launch.click();
+    await heading.click();
+    await comment.fill("Keep pin and screenshot.");
+    await picker.getByRole("button", { name: "Attach area", exact: true }).click();
+    await page.mouse.move(startX, startY);
+    await page.mouse.down();
+    await page.mouse.move(endX, endY, { steps: 4 });
+    await page.mouse.up();
+    await expect(preview).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(comment).toBeHidden();
+    await expect(pinOne).toBeVisible();
+    await expect(review).toHaveText("Review pins (1) + screenshot");
+    await expect(review).toBeFocused();
+    await review.click();
+    await expect(comment).toHaveValue("Keep pin and screenshot.");
+    await expect(preview).toBeVisible();
+  });
+
+  test("removes pins when dismissing an empty composer and keeps them once typed", async ({
+    page,
+  }) => {
+    await session(page, true);
+    await page.goto(dashboard);
+    const picker = page.locator(overlay);
+    const launch = picker.getByRole("button", { name: "Visual feedback", exact: true });
+    const close = picker.getByRole("button", { name: "Close", exact: true });
+    const comment = picker.getByRole("textbox", { name: "What should change?" });
+    const pinOne = picker.getByRole("button", { name: "Pin 1", exact: true });
+    const pinTwo = picker.getByRole("button", { name: "Pin 2", exact: true });
+    const review = picker.getByRole("button", { name: reviewButtonPattern });
+
+    // Escape on an empty single pin removes it instead of leaving it pending.
+    await launch.click();
+    await page.locator("#main h1").click();
+    await expect(pinOne).toBeVisible();
+    await expect(comment).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(comment).toBeHidden();
+    await expect(pinOne).toHaveCount(0);
+    await expect(review).toBeHidden();
+    await expect(launch).toBeFocused();
+
+    // Close on whitespace-only text removes every pending pin and resets the box.
+    await launch.click();
+    await page.locator("#main h1").click();
+    await picker.getByRole("button", { name: "Add a pin" }).click();
+    await page.locator("#main h2").first().click();
+    await expect(pinTwo).toBeVisible();
+    await comment.fill("   \n  ");
+    await close.click();
+    await expect(comment).toBeHidden();
+    await expect(pinOne).toHaveCount(0);
+    await expect(pinTwo).toHaveCount(0);
+    await expect(review).toBeHidden();
+    await expect(launch).toBeFocused();
+
+    // Once text is entered, Close and Escape keep the pin pending for review.
+    await launch.click();
+    await page.locator("#main h1").click();
+    await expect(comment).toHaveValue("");
+    await comment.fill("Keep this draft.");
+    await close.click();
+    await expect(comment).toBeHidden();
+    await expect(pinOne).toBeVisible();
+    await expect(review).toHaveText("Review pins (1)");
+    await expect(review).toBeFocused();
+
+    await review.click();
+    await expect(comment).toHaveValue("Keep this draft.");
+    await page.keyboard.press("Escape");
+    await expect(comment).toBeHidden();
+    await expect(pinOne).toBeVisible();
+    await expect(review).toBeFocused();
   });
 
   test("lets an owner pick multiple elements and send feedback to GitHub", async ({

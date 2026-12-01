@@ -12,7 +12,9 @@ import {
   CurrencyCode,
   DocumentKind,
   Locale as DomainLocale,
+  ISO_CURRENCY_OPTIONS,
   IssuingEntityPatch,
+  isIsoCurrencyCode,
   type NumberingSeriesView,
   RegistryResult,
   TaxRegime,
@@ -1512,14 +1514,12 @@ const bankStep = (
           id="onb-bank-currency"
           label={t.t("common.field.currency")}
           value={model.bankCurrency}
-          options={[
-            { value: "CZK", label: "CZK" },
-            { value: "EUR", label: "EUR" },
-          ]}
+          options={ISO_CURRENCY_OPTIONS}
+          searchable={true}
+          searchPlaceholder={t.t("common.action.search")}
+          emptyText={t.t("common.state.noMatches")}
           onChange={(v) =>
-            v === "EUR" || v === "CZK"
-              ? send(Message.SelectedBankCurrency({ currency: CurrencyCode.make(v) }))
-              : undefined
+            isIsoCurrencyCode(v) ? send(Message.SelectedBankCurrency({ currency: v })) : undefined
           }
         />
       </div>
@@ -1730,13 +1730,13 @@ const numberingStep = (
               disabled={workspaceCreated}
               label={local(ctx.locale, "defaultCurrency")}
               value={model.defaultCurrency}
-              options={[
-                { value: "CZK", label: "CZK" },
-                { value: "EUR", label: "EUR" },
-              ]}
+              options={ISO_CURRENCY_OPTIONS}
+              searchable={true}
+              searchPlaceholder={t.t("common.action.search")}
+              emptyText={t.t("common.state.noMatches")}
               onChange={(v) =>
-                v === "EUR" || v === "CZK"
-                  ? send(Message.SelectedDefaultCurrency({ currency: CurrencyCode.make(v) }))
+                isIsoCurrencyCode(v)
+                  ? send(Message.SelectedDefaultCurrency({ currency: v }))
                   : undefined
               }
             />

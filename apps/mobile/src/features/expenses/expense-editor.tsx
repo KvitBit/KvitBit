@@ -5,10 +5,17 @@ import { Plus } from "lucide-react-native";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { Banner, Button, Card, Section, SegmentedChoice, TextField } from "../../ui";
+import {
+  Banner,
+  Button,
+  Card,
+  CurrencySelect,
+  Section,
+  SegmentedChoice,
+  TextField,
+} from "../../ui";
 import { runFeatureSync } from "../ui-effect";
 import {
-  COMMON_CURRENCIES,
   type DeductibilityMode,
   EXPENSE_VAT_TREATMENTS,
   type ExpenseFormState,
@@ -145,10 +152,9 @@ function ExpenseAmountFields({ form, setForm, errMsg }: FormSectionProps) {
   const { t, local } = useI18n();
   return (
     <Section title={t("common.field.amount")}>
-      <SegmentedChoice
+      <CurrencySelect
         label={t("common.field.currency")}
         value={form.currency}
-        choices={Arr.map(COMMON_CURRENCIES, (c) => ({ value: c, label: c }))}
         onChange={(currency) => setForm((f) => ({ ...f, currency }))}
       />
       <TextField

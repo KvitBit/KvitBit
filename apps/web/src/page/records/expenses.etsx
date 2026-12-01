@@ -75,7 +75,7 @@ import { SkeletonExpenseSplit, SkeletonPageHeader } from "../../ui/skeletons.ets
 import { buttonVariants, cn, dropzoneVariants, ui } from "../../ui/styles";
 import {
   apiCommand,
-  CURRENCIES,
+  CURRENCY_SELECT_OPTIONS,
   canWrite,
   computeExpensePreview,
   dateText,
@@ -2419,7 +2419,10 @@ const viewExpenseDetailsForm = (
         id={"exp-currency"}
         label={tr.t("common.field.currency")}
         value={ed.currency}
-        options={Arr.map(CURRENCIES, (c) => ({ value: c, label: c }))}
+        options={CURRENCY_SELECT_OPTIONS}
+        searchable={true}
+        searchPlaceholder={tr.t("common.action.search")}
+        emptyText={tr.t("common.state.noMatches")}
         onChange={(value) => send(Message.ChangedEditorField({ field: "currency", value }))}
       />
     </div>

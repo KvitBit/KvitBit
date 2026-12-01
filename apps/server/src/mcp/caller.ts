@@ -49,7 +49,7 @@ export const wwwAuthenticateHeader =
   (appOrigin: string) =>
   (reason: Unauthorized["reason"]): string => {
     const resourceMetadata = `${appOrigin}/.well-known/oauth-protected-resource/mcp`;
-    const base = `Bearer resource_metadata="${resourceMetadata}", scope="kvitbit:read"`;
+    const base = `Bearer resource_metadata="${resourceMetadata}", scope="kvitbit:write"`;
     return reason === "missing" ? base : `${base}, error="invalid_token"`;
   };
 

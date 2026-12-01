@@ -85,6 +85,15 @@ that record in a verification commit after the product changes.
 
 ## Verification record
 
+At `8835b7ae78c43d69c35ca0cb6d022078b2fe9c8d`, clearing empty visual feedback
+pins (single, multiple, at the pin limit, whitespace-only, and with an attached
+area screenshot) on Close or Escape while preserving typed pin drafts and
+area-only screenshot dismissal passed all 29 Playwright tests in
+`feedback.spec.ts` across desktop and mobile Chromium (one worker on port 34199
+with Playwright 1.65.1, Chromium 159.0.8154.6, Bun 1.4.4, and Node 24.18.0).
+`bun run crapload`, `bun run check:changed`, and the `apps/web` production
+client and SSR Vite builds passed.
+
 At `551e0883619440cb96fa820812637f49e2008fbe` (rebased cleanly from
 `1e2455ada1561e9603021d01283a632fe0866182` onto `012bfa10d5c8`),
 request-time SSR with Vite SSR bundle (`dist-ssr/entry-server.js`), in-process

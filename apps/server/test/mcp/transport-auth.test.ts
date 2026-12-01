@@ -58,14 +58,14 @@ describe("MCP Streamable HTTP transport, OAuth metadata, and authentication", ()
     const missing = await h.postMcp(null, { jsonrpc: "2.0", id: 1, method: "ping" });
     expect(missing.status).toBe(401);
     expect(missing.headers.get("www-authenticate")).toBe(
-      `Bearer resource_metadata="${MCP_ORIGIN}/.well-known/oauth-protected-resource/mcp", scope="kvitbit:read"`,
+      `Bearer resource_metadata="${MCP_ORIGIN}/.well-known/oauth-protected-resource/mcp", scope="kvitbit:write"`,
     );
 
     // Expired token -> error="invalid_token"
     const expired = await h.postMcp("expired-token", { jsonrpc: "2.0", id: 1, method: "ping" });
     expect(expired.status).toBe(401);
     expect(expired.headers.get("www-authenticate")).toBe(
-      `Bearer resource_metadata="${MCP_ORIGIN}/.well-known/oauth-protected-resource/mcp", scope="kvitbit:read", error="invalid_token"`,
+      `Bearer resource_metadata="${MCP_ORIGIN}/.well-known/oauth-protected-resource/mcp", scope="kvitbit:write", error="invalid_token"`,
     );
 
     // Cookie-only request (rule A1) -> rejected as missing

@@ -2,16 +2,20 @@ import { describe, expect, test } from "bun:test";
 import { brandColors, LOADER_VIEW_BOX } from "@kvitbit/brand";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import type { ReactElement } from "react";
+import { createElement, type ReactElement } from "react";
 import { allText, find, findAll, hostTree } from "../testing/element-tree";
 import { TestProviders } from "../testing/providers";
 import { MarkLoader } from "./brand-loader";
 import { Button } from "./button";
 import { RemoteView } from "./remote-view";
 import { DashboardOverviewSkeleton, ListSkeleton, ScreenSkeleton } from "./skeleton";
-import { Badge, ListRow, Loading } from "./surface";
+import { Badge, Card, ListRow, Loading } from "./surface";
 
 const within = (node: ReactElement) => <TestProviders>{node}</TestProviders>;
+
+const renderWrappedRow = ({ title }: { readonly title: string }) => (
+  <ListRow testID={`row-${title}`} title={title} onPress={() => undefined} />
+);
 
 describe("ui kit", () => {
   test("a list row shows title, subtitle and the amount", () => {
@@ -22,6 +26,45 @@ describe("ui kit", () => {
     const text = allText(tree);
     expect(text).toContain("Invoice 2026-0001");
     expect(text).toContain("12 100,00 Kč");
+  });
+
+  test("Card omits the bottom border on its last ListRow and keeps it on earlier rows", () => {
+    const tree = hostTree(
+      <Card>
+        <ListRow testID="row-first" title="First" onPress={() => undefined} />
+        <ListRow testID="row-second" title="Second" onPress={() => undefined} />
+        {createElement(renderWrappedRow, { title: "last" })}
+        {null}
+      </Card>,
+      within,
+    );
+    const rows = findAll<{ testID?: string; className?: string }>(tree, "Pressable");
+    const classOf = (id: string) =>
+      Option.getOrUndefined(Arr.findFirst(rows, (r) => r.props.testID === id))?.props.className ??
+      "";
+    expect(classOf("row-first")).toContain("border-b");
+    expect(classOf("row-second")).toContain("border-b");
+    expect(classOf("row-last")).not.toContain("border-b");
+  });
+
+  test("Card omits the bottom border on a single ListRow and respects explicit divider prop", () => {
+    const singleTree = hostTree(
+      <Card>
+        <ListRow testID="only-row" title="Only" onPress={() => undefined} />
+      </Card>,
+      within,
+    );
+    const only = find<{ className?: string }>(singleTree, "Pressable");
+    expect(only?.props.className ?? "").not.toContain("border-b");
+
+    const explicitTree = hostTree(
+      <Card>
+        <ListRow testID="forced-row" title="Forced" divider onPress={() => undefined} />
+      </Card>,
+      within,
+    );
+    const forced = find<{ className?: string }>(explicitTree, "Pressable");
+    expect(forced?.props.className ?? "").toContain("border-b");
   });
 
   test("a badge renders its label", () => {

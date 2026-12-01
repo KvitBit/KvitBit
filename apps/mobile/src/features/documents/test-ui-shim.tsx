@@ -4,8 +4,15 @@
  * full screen components with `useEffect`/`useRemote`/`ApiProvider` to render in react-dom without
  * React Native array/function `style` prop errors.
  */
+import {
+  type CurrencyCode,
+  ISO_CURRENCY_OPTIONS,
+  isIsoCurrencyCode,
+} from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
-import type { ReactNode } from "react";
+import * as Option from "effect/Option";
+import * as Str from "effect/String";
+import { type ReactNode, useState } from "react";
 import { useOverlay } from "../../ui/overlay";
 import { RemoteView } from "../../ui/remote-view";
 import { contentMaxWidth, space, touchTarget } from "../../ui/tokens";
@@ -68,6 +75,81 @@ function SegmentedChoice<T extends string>(props: {
         </button>
       ))}
     </div>
+  );
+}
+
+function SearchableSelect<T extends string>(props: {
+  readonly label: string;
+  readonly value: T | null;
+  readonly options: ReadonlyArray<{ readonly value: T; readonly label: string }>;
+  readonly onChange: (value: T) => void;
+  readonly placeholder?: string | undefined;
+  readonly searchPlaceholder?: string | undefined;
+  readonly disabled?: boolean | undefined;
+  readonly testID?: string | undefined;
+}) {
+  const [query, setQuery] = useState("");
+  const current = Option.getOrUndefined(
+    Arr.findFirst(props.options, (option) => option.value === props.value),
+  );
+  const q = Str.toLowerCase(Str.trim(query));
+  const filtered =
+    q === ""
+      ? props.options
+      : Arr.filter(
+          props.options,
+          (option) =>
+            Str.includes(q)(Str.toLowerCase(option.value)) ||
+            Str.includes(q)(Str.toLowerCase(option.label)),
+        );
+  return (
+    <div data-testid={props.testID}>
+      <span>{props.label}</span>
+      <select
+        aria-label={props.label}
+        disabled={props.disabled === true}
+        value={props.value ?? ""}
+        onChange={(event) => {
+          const match = Option.getOrUndefined(
+            Arr.findFirst(props.options, (option) => option.value === event.target.value),
+          );
+          if (match !== undefined) props.onChange(match.value);
+        }}
+      >
+        {Arr.map(filtered, (option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+      <input
+        type="search"
+        aria-label={`${props.label} search`}
+        placeholder={props.searchPlaceholder ?? current?.label ?? props.placeholder}
+        value={query}
+        onChange={(event) => setQuery(event.target.value)}
+      />
+    </div>
+  );
+}
+
+function CurrencySelect(props: {
+  readonly label: string;
+  readonly value: CurrencyCode | string | null;
+  readonly onChange: (currency: CurrencyCode) => void;
+  readonly disabled?: boolean;
+  readonly testID?: string;
+}) {
+  const selected = props.value !== null && isIsoCurrencyCode(props.value) ? props.value : null;
+  return (
+    <SearchableSelect<CurrencyCode>
+      label={props.label}
+      value={selected}
+      options={ISO_CURRENCY_OPTIONS}
+      onChange={props.onChange}
+      disabled={props.disabled}
+      testID={props.testID}
+    />
   );
 }
 
@@ -273,7 +355,9 @@ function Text(props: { readonly children?: ReactNode; readonly testID?: string }
 
 export const uiShim = {
   Button,
+  CurrencySelect,
   IconButton,
+  SearchableSelect,
   SegmentedChoice,
   SwitchRow,
   TextField,

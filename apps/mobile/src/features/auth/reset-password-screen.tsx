@@ -273,6 +273,7 @@ export function ResetPasswordScreen(props: ResetPasswordScreenProps) {
           />
           <BotProofWidget
             state={bot.state}
+            visible={bot.visible}
             onRetry={() => {
               bot.restart();
             }}
@@ -282,7 +283,7 @@ export function ResetPasswordScreen(props: ResetPasswordScreenProps) {
             onPress={() => {
               handleRequest();
             }}
-            busy={busy === true || bot.busy}
+            busy={busy === true}
             disabled={bot.state._tag === "Failed"}
             testID="reset-password-send"
           />

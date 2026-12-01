@@ -5,7 +5,6 @@
 import {
   ContactDefaults,
   type ContactView,
-  CurrencyCode,
   type ExpenseSummary,
   type ExpenseView,
   IsoDate,
@@ -939,14 +938,10 @@ export const formatBytes = (bytes: number): string => {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 };
 
-export const CURRENCIES: ReadonlyArray<CurrencyCode> = [
-  CurrencyCode.make("CZK"),
-  CurrencyCode.make("EUR"),
-  CurrencyCode.make("USD"),
-  CurrencyCode.make("GBP"),
-  CurrencyCode.make("PLN"),
-  CurrencyCode.make("CHF"),
-];
+export {
+  ISO_CURRENCY_CODES as CURRENCIES,
+  ISO_CURRENCY_OPTIONS as CURRENCY_SELECT_OPTIONS,
+} from "@kvitbit/domain/contract";
 
 export const VAT_TREATMENTS: ReadonlyArray<VatTreatment> = [
   "standard",

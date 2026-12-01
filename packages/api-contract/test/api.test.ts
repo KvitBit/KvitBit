@@ -147,6 +147,8 @@ reports fxRate GET {ws}/fx-rates/:currency 200 -
 reports startExport POST {ws}/exports 202 I
 reports getExport GET {ws}/exports/:exportId 200 -
 reports exportFile GET {ws}/exports/:exportId/file bin -
+imports inspect POST {ws}/imports/inspect 200 -
+imports execute POST {ws}/imports/execute 200 -
 `;
 
 interface Row {
@@ -250,10 +252,10 @@ const hasError = (r: Reflected, status: number, sample: ErrorSample): boolean =>
   Arr.some(r.errors.get(status) ?? [], (schema) => Schema.is(schema)(sample));
 
 describe("Api definition integrity", () => {
-  test("has exactly the spec's 23 groups and 111 endpoints", () => {
-    expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(23);
-    expect(reflected.length).toBe(111);
-    expect(spec.length).toBe(111);
+  test("has exactly the spec's 24 groups and 113 endpoints", () => {
+    expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(24);
+    expect(reflected.length).toBe(113);
+    expect(spec.length).toBe(113);
   });
 
   test.each(Arr.map(spec, (row) => [`${row.group}.${row.name}`, row] as const))(
@@ -539,6 +541,8 @@ reports.fxRate Reports.fxRate Invalid,Unavailable,Forbidden
 reports.startExport Reports.startExport Conflict,Unavailable,Forbidden
 reports.getExport Reports.getExport NotFound,Unavailable,Forbidden
 reports.exportFile Reports.exportFile NotFound,Conflict,Unavailable,Forbidden
+imports.inspect Imports.inspect Invalid,NotFound,Conflict,Unavailable,Forbidden
+imports.execute Imports.execute Invalid,NotFound,Conflict,Unavailable,Forbidden
 `;
 
 describe("endpoints declare their core method's errors", () => {

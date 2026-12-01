@@ -1255,7 +1255,7 @@ Publishing updates and releases is a CI job with operator credentials writing to
 `/mcp` is an OAuth 2.1 resource server. Better Auth's OAuth 2.1 provider is the authorization server, with opaque tokens (Deskohub `disableJwtPlugin` pattern) and Kvitbit's consent page.
 
 1. A request without a valid token gets `401` with
-   `WWW-Authenticate: Bearer resource_metadata="https://<host>/.well-known/oauth-protected-resource/mcp", scope="kvitbit:read"`.
+   `WWW-Authenticate: Bearer resource_metadata="https://<host>/.well-known/oauth-protected-resource/mcp", scope="kvitbit:write"`.
 2. The client fetches the protected resource metadata (RFC 9728):
 
    ```json

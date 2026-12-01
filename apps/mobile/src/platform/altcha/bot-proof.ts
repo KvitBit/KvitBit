@@ -15,6 +15,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
+import { DeviceEventEmitter, NativeModules, Platform } from "react-native";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
 import { tryPlatform } from "../platform-effect";
 import { bytesToHex, createArgon2id, hexToBytes, pbkdf2Sha256, sha256, utf8ToBase64 } from "./kdf";
@@ -151,6 +152,8 @@ interface ParsedParameters {
   readonly algorithm: "ARGON2ID" | "PBKDF2/SHA-256" | "SHA-256";
   readonly nonce: Uint8Array;
   readonly salt: Uint8Array;
+  readonly nonceHex: string;
+  readonly saltHex: string;
   readonly cost: number;
   readonly keyLength: number;
   readonly memoryCost: number;
@@ -201,6 +204,8 @@ const parseParameters = (challenge: ChallengeJson): ParsedParameters | null => {
     algorithm: params.algorithm,
     nonce,
     salt,
+    nonceHex: params.nonce,
+    saltHex: params.salt,
     cost: params.cost,
     keyLength,
     memoryCost: memory.value,
@@ -301,6 +306,103 @@ const solveParsed = Effect.fn("BotProof.solveParsed")(function* (
   return { _tag: "Err", error: UiError.unexpected() };
 });
 
+const NativeMethod = Schema.instanceOf(globalThis.Function);
+const NativeBotProofSchema = Schema.Struct({
+  solve: NativeMethod,
+  cancel: NativeMethod,
+});
+const decodeNativeBotProof = Schema.decodeUnknownOption(NativeBotProofSchema);
+
+interface NativeBotProofModule {
+  readonly raw: unknown;
+  readonly solve: typeof NativeMethod.Type;
+  readonly cancel: typeof NativeMethod.Type;
+}
+
+const NativeSolveResult = Schema.Union([
+  Schema.Struct({ aborted: Schema.Literal(true) }),
+  Schema.Struct({
+    counter: Schema.Int,
+    derivedKey: Schema.NonEmptyString,
+    time: Schema.Finite,
+  }),
+]);
+const decodeNativeSolveResult = Schema.decodeUnknownOption(NativeSolveResult);
+
+const NativeProgressEvent = Schema.Struct({
+  solveId: Schema.String,
+  progress: Schema.Finite,
+});
+const decodeNativeProgressEvent = Schema.decodeUnknownOption(NativeProgressEvent);
+
+let nextNativeSolveId = 1;
+
+const readNativeBotProof = (): NativeBotProofModule | null => {
+  if (Platform.OS !== "android") return null;
+  const raw: unknown = NativeModules["KvitbitBotProof"];
+  const decoded = decodeNativeBotProof(raw);
+  if (Option.isNone(decoded)) return null;
+  return { raw, solve: decoded.value.solve, cancel: decoded.value.cancel };
+};
+
+const solveNative = Effect.fn("BotProof.solveNative")(function* (
+  native: NativeBotProofModule,
+  challenge: ChallengeJson,
+  parsed: ParsedParameters,
+  options?: SolveOptions,
+): Effect.fn.Return<Option.Option<SolveOutcome>, never> {
+  const solveId = `bp-${nextNativeSolveId++}`;
+  const startedAt = yield* Clock.currentTimeMillis;
+  const onAbort = () => {
+    Reflect.apply(native.cancel, native.raw, [solveId]);
+  };
+  options?.signal?.addEventListener("abort", onAbort, { once: true });
+  const sub = DeviceEventEmitter.addListener("KvitbitBotProofProgress", (event) => {
+    const decoded = decodeNativeProgressEvent(event);
+    if (Option.isSome(decoded) && decoded.value.solveId === solveId) {
+      options?.onProgress?.(decoded.value.progress);
+    }
+  });
+
+  const rawResult = yield* fromMobilePromise(
+    (): Promise<unknown> =>
+      Reflect.apply(native.solve, native.raw, [
+        solveId,
+        parsed.algorithm,
+        parsed.nonceHex,
+        parsed.saltHex,
+        parsed.cost,
+        parsed.keyLength,
+        parsed.memoryCost,
+        parsed.parallelism,
+        parsed.keyPrefix,
+      ]),
+  ).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        sub.remove();
+        options?.signal?.removeEventListener("abort", onAbort);
+      }),
+    ),
+    Effect.option,
+  );
+
+  if (Option.isNone(rawResult)) return Option.none();
+  const decoded = decodeNativeSolveResult(rawResult.value);
+  if (Option.isNone(decoded)) return Option.none();
+  if ("aborted" in decoded.value) return Option.some({ _tag: "Aborted" });
+
+  options?.onProgress?.(1);
+  const outcome = yield* packageSolution({
+    challenge,
+    counter: decoded.value.counter,
+    derivedKey: decoded.value.derivedKey,
+    startedAt,
+    expiresAt: parsed.expiresAt,
+  });
+  return Option.some(outcome);
+});
+
 const solve = Effect.fn("BotProof.solve")(function* (
   challenge: ChallengeJson,
   options?: SolveOptions,
@@ -309,6 +411,12 @@ const solve = Effect.fn("BotProof.solve")(function* (
 
   const parsed = parseParameters(challenge);
   if (parsed === null) return { _tag: "Err", error: UiError.unexpected() };
+
+  const native = readNativeBotProof();
+  if (native !== null) {
+    const nativeOutcome = yield* solveNative(native, challenge, parsed, options);
+    if (Option.isSome(nativeOutcome)) return nativeOutcome.value;
+  }
 
   return yield* solveParsed(challenge, parsed, options);
 });

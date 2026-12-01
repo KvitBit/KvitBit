@@ -51,7 +51,6 @@ export const auth = {
   "auth.botProof.progress": "Ověřujeme, že nejste robot… {percent} %",
   "auth.botProof.verified": "Ověřeno",
   "auth.botProof.failed": "Ověření se nezdařilo. Zkuste to znovu.",
-  "auth.botProof.label": "Ověření, že nejste robot (bez hádanek, probíhá ve vašem zařízení)",
 
   "auth.passkey.prompt": "Potvrďte otiskem prstu, obličejem nebo bezpečnostním klíčem.",
   "auth.passkey.unsupported": "Toto zařízení nepodporuje přístupové klíče.",

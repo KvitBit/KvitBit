@@ -4,11 +4,19 @@ import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { Banner, Card, Section, SegmentedChoice, SwitchRow, Text, TextField } from "../../ui";
+import {
+  Banner,
+  Card,
+  CurrencySelect,
+  Section,
+  SegmentedChoice,
+  SwitchRow,
+  Text,
+  TextField,
+} from "../../ui";
 import type { BankAccountOption } from "./codecs";
 import { EditorFxFields, type EditorFxStatus } from "./editor-fx-fields";
 import {
-  COMMON_CURRENCIES,
   defaultBankAccountId,
   matchingBankAccounts,
   matchingSeries,
@@ -113,10 +121,10 @@ type BankAccountFields = EditorDraftFields & {
 function CurrencyChoice({ draft, setDraft, isLocked, bankAccounts }: BankAccountFields) {
   const { t } = useI18n();
   return (
-    <SegmentedChoice
+    <CurrencySelect
       label={t("documents.editor.currency")}
       value={draft.currency}
-      choices={Arr.map(COMMON_CURRENCIES, (cur) => ({ value: cur, label: cur }))}
+      disabled={isLocked}
       onChange={(currency) => {
         if (isLocked) return;
         setDraft({
