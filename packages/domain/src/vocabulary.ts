@@ -89,8 +89,8 @@ export type VatTreatment = typeof VatTreatment.Type;
 export const LineInput = Schema.Struct({
   item: Schema.optional(PriceListItemId), // fills description, unit, unitPrice, vat from the Price List Item
   description: Schema.optional(Schema.String),
-  quantity: Schema.optional(Schema.BigDecimal), // default 1
-  unit: Schema.optional(Schema.String),
+  quantity: Schema.BigDecimal.pipe(Schema.NullOr, Schema.optional), // null or omitted = lump-sum (no quantity)
+  unit: Schema.String.pipe(Schema.NullOr, Schema.optional),
   unitPrice: Schema.optional(Schema.BigDecimal), // document currency; excl. VAT unless pricesIncludeVat
   vat: Schema.optional(VatTreatment), // default from Tax Regime + Contact (core-ports 4.4, rule D9)
 });

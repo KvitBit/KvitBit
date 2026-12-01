@@ -560,4 +560,63 @@ describe("review regressions", () => {
     expect(modernHtml).toContain('<div class="mono" style="font-size:8px;">BIC GIBACZPX</div>');
     expect(modernHtml).not.toContain("CZ65 0800 0000 1920 0014 5399 / GIBACZPX");
   });
+
+  test("lump-sum invoice omits quantity and unit-price columns on both templates", () => {
+    const base = czkModel();
+    const lumpSum: DocumentRenderModel = {
+      ...base,
+      lines: [
+        {
+          description: "consulting services provided for the period 11/2026",
+          quantity: null,
+          unit: null,
+          unitPrice: bd("180000"),
+          treatment: "standard",
+          ratePercent: bd("21"),
+          total: bd("217800"),
+          role: "item",
+        },
+      ],
+    };
+    for (const lang of ["cs", "en"] as const) {
+      for (const [, html] of both(lumpSum, lang)) {
+        const thead = Str.split("</thead>")(html)[0] ?? "";
+        expect(thead).not.toContain("Množství");
+        expect(thead).not.toContain("Mn.");
+        expect(thead).not.toContain("Cena / j.");
+        expect(thead).not.toContain("Quantity");
+        expect(thead).not.toContain("Qty");
+        expect(thead).not.toContain("Unit price");
+        expect(html).toContain("consulting services provided for the period 11/2026");
+        expect(html).toContain("217");
+      }
+    }
+  });
+
+  test("mixed invoice keeps quantity and unit-price columns and leaves lump-sum cells blank", () => {
+    const base = czkModel();
+    const mixed: DocumentRenderModel = {
+      ...base,
+      lines: [
+        {
+          description: "Monthly retainer",
+          quantity: null,
+          unit: null,
+          unitPrice: bd("50000"),
+          treatment: "standard",
+          ratePercent: bd("21"),
+          total: bd("60500"),
+          role: "item",
+        },
+        ...base.lines.slice(0, 1),
+      ],
+    };
+    for (const [, html] of both(mixed, "cs")) {
+      const thead = Str.split("</thead>")(html)[0] ?? "";
+      expect(thead).toContain("Cena / j.");
+      expect(html).toContain(
+        '<tr><td>Monthly retainer</td><td class="r"></td><td class="r"></td><td class="r">21\u00A0%</td><td class="r"><strong>60\u00A0500,00\u00A0Kč</strong></td></tr>',
+      );
+    }
+  });
 });

@@ -38,6 +38,9 @@ export { renderReportHtml } from "./report";
 export type { PrintedNote, StatutoryNoteCode } from "./statutory";
 export { statutoryNotes, statutoryTitle } from "./statutory";
 
+/** Bump when PDF template HTML/CSS changes so cached blobs invalidate automatically. */
+export const PDF_RENDERER_VERSION = "v2";
+
 /** Self-contained A4 HTML for a document in the chosen template and language. */
 export const renderDocumentHtml: {
   (template: PdfTemplate, language: Locale): (model: DocumentRenderModel) => string;

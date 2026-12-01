@@ -179,7 +179,7 @@ export const documentLines = pgTable(
     position: integer("position").notNull(),
     priceListItemId: uuid("price_list_item_id"),
     description: text("description").notNull(),
-    quantity: decimal("quantity").notNull().default("1"),
+    quantity: decimal("quantity"),
     unit: text("unit"),
     unitPrice: decimal("unit_price").notNull(),
     itemPrice: jsonb("item_price"),

@@ -596,8 +596,9 @@ const applyTemplateToModel = (model: Model, tpl: TemplateViewData): Model => {
     key: `tpl-${i + 1}`,
     itemId: line.item ?? null,
     description: line.description ?? "",
-    quantity: line.quantity !== undefined ? decimalToInput(line.quantity) : "1",
-    unit: line.unit ?? "ks",
+    quantity:
+      line.quantity !== undefined && line.quantity !== null ? decimalToInput(line.quantity) : "",
+    unit: line.unit ?? "",
     unitPrice: line.unitPrice !== undefined ? decimalToInput(line.unitPrice) : "0",
     vat: line.vat ?? "standard",
   }));
@@ -625,8 +626,8 @@ const hydrateFromDocument = (model: Model, doc: DocumentView, isEdit: boolean): 
     key: `doc-${idx + 1}`,
     itemId: l.item,
     description: l.description,
-    quantity: decimalToInput(l.quantity),
-    unit: l.unit ?? "ks",
+    quantity: l.quantity !== null ? decimalToInput(l.quantity) : "",
+    unit: l.unit ?? "",
     unitPrice: decimalToInput(l.unitPrice),
     vat: l.treatment,
   }));
@@ -816,7 +817,8 @@ const buildInputLines = (lines: ReadonlyArray<EditorLine>): Array<LineInput> | n
   const validLines: Array<LineInput> = [];
   for (const line of lines) {
     if (Str.trim(line.description) === "") continue;
-    const qty = parseDecimalText(line.quantity);
+    const trimmedQty = Str.trim(line.quantity);
+    const qty = trimmedQty === "" ? null : parseDecimalText(trimmedQty);
     const price = parseDecimalText(line.unitPrice);
     if (qty === undefined || price === undefined) return null;
     const entry: Types.Mutable<LineInput> = {
@@ -827,7 +829,7 @@ const buildInputLines = (lines: ReadonlyArray<EditorLine>): Array<LineInput> | n
     };
     if (line.itemId !== null) entry.item = PriceListItemId.make(line.itemId);
     const unit = Str.trim(line.unit);
-    if (unit !== "") entry.unit = unit;
+    entry.unit = unit === "" ? null : unit;
     validLines.push(entry);
   }
   return validLines;
@@ -1544,7 +1546,7 @@ const onAddedPriceListItem = (
         ? `${item.name} — ${item.description}`
         : item.name,
     quantity: "1",
-    unit: item.unit ?? "ks",
+    unit: item.unit ?? "",
     unitPrice: decimalToInput(item.unitPrice),
     vat: item.vat ?? (regime === "vat_payer" ? "standard" : "outside_scope"),
   };
@@ -1834,7 +1836,10 @@ const computePreview = (model: Model, regime: TaxRegime): ViewModels.LivePreview
   const data = Remote.dataOf(model.lookups);
   const taxPoint = isIsoDateString(model.taxableSupplyOn) ? model.taxableSupplyOn : todayPrague();
   const previewLines: Array<ViewModels.PreviewLine> = Arr.map(model.lines, (l) => ({
-    quantity: parseDecimalText(l.quantity) ?? BigDecimal.fromBigInt(0n),
+    quantity:
+      Str.trim(l.quantity) === ""
+        ? BigDecimal.fromBigInt(1n)
+        : (parseDecimalText(l.quantity) ?? BigDecimal.fromBigInt(0n)),
     unitPrice: parseDecimalText(l.unitPrice) ?? BigDecimal.fromBigInt(0n),
     treatment: l.vat,
   }));

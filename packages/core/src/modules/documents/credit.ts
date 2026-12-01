@@ -358,7 +358,8 @@ export const remainderSpec: {
       return {
         lines: EffectArray.map(original.lines, ({ id: _id, ...l }) => ({
           ...l,
-          quantity: neg(l.quantity),
+          quantity: l.quantity === null ? null : neg(l.quantity),
+          unitPrice: l.quantity === null ? neg(l.unitPrice) : l.unitPrice,
           amount: neg(l.amount),
           // A Final Invoice's deductions are reversed with it (their stored VAT negated).
           deductedVat: negateIfPresent(l.deductedVat),

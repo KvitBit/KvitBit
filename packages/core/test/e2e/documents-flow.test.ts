@@ -269,9 +269,15 @@ describe("vat_payer advance flow", () => {
     const lines = EffectArray.map(finalInvoice.lines, (line) =>
       Result.getOrThrow(decodeLine(line)),
     );
-    expect(EffectArray.map(lines, (l) => [str(l.quantity), str(l.unitPrice), l.deducts])).toEqual([
-      ["1", "1000", null],
-      ["1", "500", null],
+    expect(
+      EffectArray.map(lines, (l) => [
+        l.quantity === null ? null : str(l.quantity),
+        str(l.unitPrice),
+        l.deducts,
+      ]),
+    ).toEqual([
+      [null, "1000", null],
+      [null, "500", null],
       ["-1", "1000", ptd.id],
     ]);
     expect(amounts(finalInvoice)).toEqual({ net: "500", vat: "105", gross: "605" });
