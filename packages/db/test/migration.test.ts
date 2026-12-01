@@ -111,6 +111,7 @@ describe("schema invariants", () => {
       "user_preferences",
       "notification_preferences",
       "push_devices",
+      "notification_settings",
       "system_notices",
       "altcha_replays",
       "fx_fixings",

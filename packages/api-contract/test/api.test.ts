@@ -63,6 +63,13 @@ notifications registerPushDevice POST /api/v1/account/push-devices 200 -
 notifications revokePushDevice DELETE /api/v1/account/push-devices/:id 204 -
 notifications testPushDevice POST /api/v1/account/push-devices/:id/test 200 -
 notifications vapidPublicKey GET /api/v1/push/vapid-public-key 200 -
+workspaceNotifications getPreferences GET {ws}/notification-preferences 200 -
+workspaceNotifications updatePreferences PATCH {ws}/notification-preferences 200 -
+workspaceNotifications listWebhooks GET {ws}/webhooks 200 -
+workspaceNotifications createWebhook POST {ws}/webhooks 200 -
+workspaceNotifications updateWebhook PATCH {ws}/webhooks/:webhookId 200 -
+workspaceNotifications deleteWebhook DELETE {ws}/webhooks/:webhookId 204 -
+workspaceNotifications testWebhook POST {ws}/webhooks/:webhookId/test 200 -
 workspace current GET {ws} 200 E
 workspace updateIssuingEntity PATCH {ws}/issuing-entity 200 ME
 workspace updateSettings PATCH {ws}/settings 200 ME
@@ -266,10 +273,10 @@ const hasError = (r: Reflected, status: number, sample: ErrorSample): boolean =>
   Arr.some(r.errors.get(status) ?? [], (schema) => Schema.is(schema)(sample));
 
 describe("Api definition integrity", () => {
-  test("has exactly the spec's 25 groups and 127 endpoints", () => {
-    expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(25);
-    expect(reflected.length).toBe(127);
-    expect(spec.length).toBe(127);
+  test("has exactly the spec's 26 groups and 134 endpoints", () => {
+    expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(26);
+    expect(reflected.length).toBe(134);
+    expect(spec.length).toBe(134);
   });
 
   test.each(Arr.map(spec, (row) => [`${row.group}.${row.name}`, row] as const))(
@@ -352,6 +359,7 @@ describe("Api definition integrity", () => {
       ["registry", [schema, auth, guard]],
       ["themes", [schema, auth, guard]],
       ["notifications", [schema, auth, guard, session]],
+      ["workspaceNotifications", [schema, auth, guard, session, member]],
       ["apiKeys", [schema, auth, guard, session, member]],
       ["connectedApps", [schema, auth, guard, session, member]],
     ]);
@@ -471,6 +479,13 @@ notifications.registerPushDevice PushDevices.register Invalid,Unavailable,Forbid
 notifications.revokePushDevice PushDevices.revoke NotFound,Unavailable,Forbidden
 notifications.testPushDevice PushDevices.sendTest NotFound,Unavailable,Forbidden
 notifications.vapidPublicKey PushSender Unavailable,Forbidden
+workspaceNotifications.getPreferences WorkspaceAlertPreferences.get Unavailable,Forbidden
+workspaceNotifications.updatePreferences WorkspaceAlertPreferences.set Invalid,Unavailable,Forbidden
+workspaceNotifications.listWebhooks Webhooks.list Unavailable,Forbidden
+workspaceNotifications.createWebhook Webhooks.create Invalid,Unavailable,Forbidden
+workspaceNotifications.updateWebhook Webhooks.update Invalid,NotFound,Unavailable,Forbidden
+workspaceNotifications.deleteWebhook Webhooks.remove NotFound,Unavailable,Forbidden
+workspaceNotifications.testWebhook Webhooks.test NotFound,Unavailable,Forbidden
 workspace.current Workspaces.current Unavailable,Forbidden
 workspace.updateIssuingEntity Workspaces.updateIssuingEntity Invalid,Conflict,Unavailable,Forbidden
 workspace.updateSettings Workspaces.updateSettings Invalid,Conflict,Unavailable,Forbidden

@@ -12,8 +12,26 @@ export type AlertSeverity = typeof AlertSeverity.Type;
 export const AlertEventStatus = Schema.Literals(["pending", "fanning_out", "fanned_out", "failed"]);
 export type AlertEventStatus = typeof AlertEventStatus.Type;
 
-export const NotificationChannel = Schema.Literals(["in_app", "email", "push"]);
+export const NotificationChannel = Schema.Literals(["in_app", "email", "push", "webhook"]);
 export type NotificationChannel = typeof NotificationChannel.Type;
+
+/**
+ * Notification delivery rows share the `delivery_status` enum with document deliveries and
+ * add `deferred` (quiet hours, ADR-0011): parked with `deliver_after`, invisible to OutboxReconcile.
+ */
+export const NotificationDeliveryStatus = Schema.Literals([
+  "queued",
+  "sending",
+  "sent",
+  "failed",
+  "skipped",
+  "deferred",
+]);
+export type NotificationDeliveryStatus = typeof NotificationDeliveryStatus.Type;
+
+/** ADR-0011 email cadence; mirrors the `digest_mode` enum. Only email honours non-instant modes. */
+export const DigestMode = Schema.Literals(["instant", "daily", "weekly", "off"]);
+export type DigestMode = typeof DigestMode.Type;
 
 /** ADR-0010 push transports; mirrors the `push_platform` enum. */
 export const PushPlatform = Schema.Literals(["android_fcm", "ios_apns", "web_push"]);
