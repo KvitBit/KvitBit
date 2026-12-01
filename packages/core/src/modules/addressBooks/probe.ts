@@ -22,7 +22,13 @@ import type { FailureReason, HealthAlert, HealthEvent, Transition } from "./heal
 import { transition } from "./health";
 import type { AddressBookHealthRow } from "./healthRepo";
 import { AddressBookHealthRepo } from "./healthRepo";
-import type { AlertInput, RemoteBookConnection, SecretBoxError } from "./ports";
+import type {
+  AlertInput,
+  RemoteBookConnection,
+  RemoteRefused,
+  RemoteUnavailable,
+  SecretBoxError,
+} from "./ports";
 import { AlertSink, RemoteAddressBook } from "./ports";
 
 /** What the probe needs from the anchor store beyond the health row (stream B implements). */
@@ -196,3 +202,35 @@ export const markCardMissing = Effect.fn("AddressBookProbe.markCardMissing")(fun
     }),
   );
 });
+
+/**
+ * Feeds a refresh outcome into the health machine (design §5: any refresh success heals, a
+ * transient failure while healthy opens an outage). Runs after the remote call, in its own
+ * transaction with the transition's alerts and schedule intent.
+ */
+export const recordRefresh = Effect.fn("AddressBookProbe.recordRefresh")(function* (
+  workspaceId: WorkspaceId,
+  bookId: string,
+  event: HealthEvent,
+) {
+  const store = yield* CoreStore;
+  const repo = yield* AddressBookHealthRepo;
+  const now = yield* nowIso;
+  const outageId = yield* newId();
+  return yield* store.transaction(
+    Effect.gen(function* () {
+      const row = yield* repo.get(workspaceId, bookId);
+      return yield* commit(row, event, now, outageId);
+    }),
+  );
+});
+
+/** The health event of a remote card read: any answer (even 404) means the server is up. */
+export const refreshEvent = (error: RemoteUnavailable | RemoteRefused | null): HealthEvent =>
+  error === null
+    ? { _tag: "Success", source: "refresh" }
+    : {
+        _tag: "Failure",
+        source: "refresh",
+        reason: error._tag === "RemoteRefused" ? "refused" : error.reason,
+      };

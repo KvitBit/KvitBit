@@ -44,7 +44,8 @@ export const AddressBookHealthRepoLive: Layer.Layer<
         Effect.map(books.listDue(now), EffectArray.map(toHealthRow)),
       ),
       get: Effect.fn("AddressBookHealthRepo.get")((workspaceId: WorkspaceId, bookId: string) =>
-        Effect.map(books.get(workspaceId, bookId), toHealthRow),
+        // Locks the row; nested in a caller's transaction the lock holds until its commit.
+        Effect.map(books.lock(workspaceId, bookId), toHealthRow).pipe(store.transaction),
       ),
       // A book deleted since it was listed has no health left to write.
       writeHealth: Effect.fn("AddressBookHealthRepo.writeHealth")(

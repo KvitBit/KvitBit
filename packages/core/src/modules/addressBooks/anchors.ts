@@ -9,6 +9,7 @@ import * as EffectArray from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import { appendAudit } from "../../shared/audit";
 import { newId } from "../../shared/ids";
 import type { StoreUnavailable, UniqueViolation } from "../../store/CoreStore";
@@ -24,6 +25,7 @@ import { validateIco } from "../workspaces/registry";
 import type { AddressBookRow, AdoptInput } from "./model";
 import type { CardFetch, RemoteBookConnection, RemoteCard } from "./ports";
 import { RemoteAddressBook } from "./ports";
+import { recordRefresh, refreshEvent } from "./probe";
 import { cardParticulars, connectionOf, remoteFailure } from "./remote";
 import type { RefreshOutcome } from "./service";
 
@@ -216,7 +218,13 @@ export const fetchAnchor = Effect.fn("AddressBooks.fetchAnchor")(function* (
 ) {
   const client = yield* RemoteAddressBook;
   const connection = yield* connectionOf(book, timeout);
-  return yield* client
-    .fetchCard(connection, { href: remote.href, uid: remote.uid, etag: remote.etag })
-    .pipe(Effect.mapError(remoteFailure));
+  const result = yield* Effect.result(
+    client.fetchCard(connection, { href: remote.href, uid: remote.uid, etag: remote.etag }),
+  );
+  // Every refresh outcome drives the server health machine (design §5), after the remote call.
+  const error = Result.isFailure(result) ? result.failure : null;
+  yield* recordRefresh(book.workspaceId, book.id, refreshEvent(error));
+  if (Result.isFailure(result))
+    return yield* Effect.fail(result.failure).pipe(Effect.mapError(remoteFailure));
+  return result.success;
 });

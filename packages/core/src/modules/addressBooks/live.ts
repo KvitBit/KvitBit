@@ -19,8 +19,10 @@ import { CoreStore, type StoreUnavailable } from "../../store/CoreStore";
 import { decodeInput, foldText, invalidAt } from "../contacts/input";
 import { type ContactRow, ContactViewSchema, toContactView } from "../contacts/model";
 import { ContactsRepo } from "../contacts/repo";
+import type { RecurringRepo } from "../recurring/repo";
 import { validateIco } from "../workspaces/registry";
 import { applyFetch, fetchAnchor, insertAnchor, nowIso, readCard } from "./anchors";
+import type { AddressBookHealthRepo } from "./healthRepo";
 import type {
   AddressBookInput,
   AddressBookRow,
@@ -35,7 +37,8 @@ import {
   ContactsBackendSetting as ContactsBackendSettingSchema,
   toAddressBookView,
 } from "./model";
-import { RemoteAddressBook, type RemoteCard, type SecretBox } from "./ports";
+import { type AlertSink, RemoteAddressBook, type RemoteCard, type SecretBox } from "./ports";
+import { type AddressBookAnchors, markCardMissing } from "./probe";
 import { connectionOf, remoteFailure, sealCredentials } from "./remote";
 import { AddressBooksRepo, ContactsBackendRepo } from "./repo";
 
@@ -59,7 +62,11 @@ export type Services =
   | AddressBooksRepo
   | ContactsBackendRepo
   | RemoteAddressBook
-  | SecretBox;
+  | SecretBox
+  | AddressBookHealthRepo
+  | AddressBookAnchors
+  | AlertSink
+  | RecurringRepo;
 
 // Book ids are Uuid7; anything else is a book that does not exist (rule R2), never a 503.
 const BOOK_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -383,7 +390,10 @@ export const refreshAnchor = Effect.fn("AddressBooks.refreshAnchor")(function* (
   const remote = row.remote;
   const book = yield* AddressBooksRepo.use((repo) => repo.get(workspaceId, remote.bookId));
   const fetch = yield* fetchAnchor(book, remote, timeout);
-  return yield* applyFetch(workspaceId, contactId, fetch);
+  const refreshed = yield* applyFetch(workspaceId, contactId, fetch);
+  // A confirmed 404/410 pauses only the schedules billing this anchor (design §5).
+  if (refreshed.outcome === "missing") yield* markCardMissing(workspaceId, contactId);
+  return refreshed;
 });
 
 export const refresh = Effect.fn("AddressBooks.refresh")(function* (

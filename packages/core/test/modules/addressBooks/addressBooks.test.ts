@@ -12,17 +12,21 @@ import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import type { RemoteCard } from "../../../src/modules/addressBooks";
 import {
+  AddressBookAnchorsLive,
   AddressBookHealthRepo,
   AddressBookHealthRepoLive,
   AddressBooks,
   AddressBooksLive,
   AddressBooksRepo,
   AddressBooksRepoMemory,
+  AlertSinkTest,
   ContactsBackendRepoMemory,
   RemoteAddressBook,
+  RemoteUnavailable,
   SecretBox,
 } from "../../../src/modules/addressBooks";
 import { ContactsRepo, ContactsTestLayer } from "../../../src/modules/contacts";
+import { RecurringRepoMemory } from "../../../src/modules/recurring/repo";
 import { member, runTest, WORKSPACE_A } from "../../helpers";
 import { ACME_ICO, failureOf, registry, successOf } from "../contacts/harness";
 
@@ -49,7 +53,9 @@ const card = (uid: string, overrides: Partial<RemoteCard> = {}): RemoteCard => (
 const makeRemote = () => {
   const cards = new Map<string, RemoteCard>();
   const basic: Array<string | null> = [];
-  const calls = { list: 0, fetch: 0, basic };
+  // Holds "down" while the fake server is unreachable.
+  const outage = new Set<string>();
+  const calls = { list: 0, fetch: 0, basic, outage };
   const layer = Layer.succeed(RemoteAddressBook, {
     probe: () => Effect.void,
     list: (_w, _b, book) =>
@@ -59,13 +65,16 @@ const makeRemote = () => {
         return [...cards.values()];
       }),
     fetchCard: (_book, ref) =>
-      Effect.sync(() => {
-        calls.fetch += 1;
-        const found = cards.get(ref.uid);
-        if (found === undefined) return { _tag: "Missing" } as const;
-        if (ref.etag !== null && found.etag === ref.etag) return { _tag: "NotModified" } as const;
-        return { _tag: "Fresh", card: found } as const;
-      }),
+      calls.outage.has("down")
+        ? Effect.fail(RemoteUnavailable.make({ reason: "server", detail: "503" }))
+        : Effect.sync(() => {
+            calls.fetch += 1;
+            const found = cards.get(ref.uid);
+            if (found === undefined) return { _tag: "Missing" } as const;
+            if (ref.etag !== null && found.etag === ref.etag)
+              return { _tag: "NotModified" } as const;
+            return { _tag: "Fresh", card: found } as const;
+          }),
   });
   return { cards, calls, layer };
 };
@@ -86,7 +95,15 @@ const sealedBox = Layer.succeed(SecretBox, {
 const setup = () => {
   const remote = makeRemote();
   const repos = Layer.mergeAll(AddressBooksRepoMemory, ContactsBackendRepoMemory);
-  const layer = Layer.mergeAll(AddressBooksLive, AddressBookHealthRepoLive).pipe(
+  const layer = AddressBooksLive.pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        AddressBookHealthRepoLive,
+        AddressBookAnchorsLive,
+        AlertSinkTest,
+        RecurringRepoMemory,
+      ),
+    ),
     Layer.provideMerge(repos),
     Layer.provide(Layer.merge(remote.layer, sealedBox)),
     Layer.provideMerge(ContactsTestLayer),
@@ -316,6 +333,34 @@ describe("AddressBooks.refresh", () => {
     expect(missing.contact.remote?.missingAt).not.toBeNull();
   });
 
+  test("refresh outcomes drive the server health machine", async () => {
+    const ctx = setup();
+    const exit = await ctx.run(
+      owner,
+      Effect.gen(function* () {
+        const books = yield* AddressBooks;
+        const health = yield* AddressBookHealthRepo;
+        const anchor = yield* adopted(ctx);
+        const bookId = anchor.remote?.bookId ?? "";
+        ctx.remote.calls.outage.add("down");
+        const failed = yield* Effect.flip(books.refresh(owner, anchor.id));
+        const unstable = yield* health.get(WORKSPACE_A, bookId);
+        ctx.remote.calls.outage.delete("down");
+        yield* books.refresh(owner, anchor.id);
+        const healed = yield* health.get(WORKSPACE_A, bookId);
+        return { failed, unstable, healed };
+      }),
+    );
+    const { failed, unstable, healed } = successOf(exit);
+    expect(failed._tag).toBe("Unavailable");
+    expect(unstable.health).toBe("unstable");
+    expect(unstable.outageId).not.toBeNull();
+    const since = Date.parse(unstable.unstableSince ?? "");
+    expect(Date.parse(unstable.nextProbeAt ?? "") - since).toBe(60 * 60 * 1000);
+    expect(healed.health).toBe("healthy");
+    expect(healed.outageId).toBeNull();
+  });
+
   test("a built-in Contact cannot be refreshed", async () => {
     const ctx = setup();
     const exit = await ctx.run(
@@ -477,7 +522,15 @@ const racingSetup = () => {
           : ({ _tag: "Fresh", card: found } as const);
       }),
   });
-  const layer = Layer.mergeAll(AddressBooksLive, AddressBookHealthRepoLive).pipe(
+  const layer = AddressBooksLive.pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        AddressBookHealthRepoLive,
+        AddressBookAnchorsLive,
+        AlertSinkTest,
+        RecurringRepoMemory,
+      ),
+    ),
     Layer.provideMerge(Layer.mergeAll(AddressBooksRepoMemory, ContactsBackendRepoMemory)),
     Layer.provide(Layer.merge(remote, sealedBox)),
     Layer.provideMerge(ContactsTestLayer),

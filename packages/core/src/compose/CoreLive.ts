@@ -192,9 +192,9 @@ const identity = Layer.mergeAll(
   PaymentExpensePayablesLive,
   ContactsLive,
   PriceListLive,
-  AddressBooksLive,
-  AddressBookHealthRepoLive,
-  AddressBookAnchorsLive,
+  AddressBooksLive.pipe(
+    Layer.provideMerge(Layer.mergeAll(AddressBookHealthRepoLive, AddressBookAnchorsLive)),
+  ),
 );
 
 const workspaces = Layer.mergeAll(
