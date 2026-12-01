@@ -1,6 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
-import { type DocumentView, IsoDate, PaymentId } from "@kvitbit/domain";
+import {
+  CurrencyCode,
+  type DocumentView,
+  IsoDate,
+  IssuerSnapshot,
+  PaymentId,
+} from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Effect from "effect/Effect";
 
@@ -268,6 +274,46 @@ describe("DocumentDetail page (Screen 11)", () => {
     expect(html).toContain(url);
     expect(html).toContain("Copy link");
     expect(html).toContain("Revoke link");
+  });
+
+  test("formats bank account by document currency (domestic for CZK, grouped IBAN for EUR)", async () => {
+    const ctx = ctxFor({ route, locale: "en" });
+    const issuerWithBank = IssuerSnapshot.make({
+      workspaceId: "0193a000-0000-7000-8000-000000000100",
+      name: "Novák Design s.r.o.",
+      ico: "14285714",
+      dic: "CZ14285714",
+      address: { street: "Křižíkova 34", city: "Praha 8", postalCode: "186 00", country: "CZ" },
+      registerEntry: null,
+      email: null,
+      phone: null,
+      web: null,
+      regime: "vat_payer",
+      bankAccount: {
+        id: "01950000-0000-7000-8000-000000000099",
+        name: "Fio CZK",
+        currency: "CZK",
+        accountNumber: "2902502148/2010",
+        iban: "CZ7220100000002902502148",
+        bic: "FIOBCZPP",
+      },
+    });
+    const czk = loadedDetail({ ...sampleProforma, issuer: issuerWithBank }, ctx);
+    const czkHtml = (await renderDetail(czk.model, ctx)).html;
+    expect(czkHtml).toContain("2902502148/2010");
+    expect(czkHtml).not.toContain("CZ7220100000002902502148");
+
+    const eurDoc: DocumentView = {
+      ...sampleProforma,
+      issuer: issuerWithBank,
+      totals: {
+        ...sampleProforma.totals,
+        gross: { ...sampleProforma.totals.gross, currency: CurrencyCode.make("EUR") },
+      },
+    };
+    const eur = loadedDetail(eurDoc, ctx);
+    const eurHtml = (await renderDetail(eur.model, ctx)).html;
+    expect(eurHtml).toContain("CZ72 2010 0000 0029 0250 2148");
   });
 
   test("renders cs and en via SSR", async () => {

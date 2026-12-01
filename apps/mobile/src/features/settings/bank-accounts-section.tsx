@@ -1,6 +1,7 @@
 import { type BankAccountId, BankAccountInput, type WorkspaceId } from "@kvitbit/domain/contract";
 import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
 import { idempotencyHeaders, inWorkspace } from "@kvitbit/ui-port/api";
+import { formatBankAccount } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -414,9 +415,11 @@ function BankAccountCard({
     <Card>
       <View className="flex-row items-center gap-2">
         <View className="flex-1">
-          <Text variant="titleSmall">{account.name ?? account.iban}</Text>
+          <Text variant="titleSmall">
+            {account.name ?? formatBankAccount(account) ?? account.iban}
+          </Text>
           <Text variant="meta" color="onSurfaceVariant" numeric>
-            {account.iban}
+            {formatBankAccount(account) ?? account.iban}
             {account.bic === null ? "" : ` · ${account.bic}`}
           </Text>
         </View>

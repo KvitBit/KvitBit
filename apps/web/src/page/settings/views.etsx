@@ -48,7 +48,6 @@ import { bannerVariants, buttonVariants, cn, selectableCardVariants, ui } from "
 import { sCopy } from "./copy";
 import {
   type BankAccount,
-  czechAccountFromIban,
   DOCUMENT_KINDS,
   PAYMENT_METHODS,
   previewNumberingPattern,
@@ -459,11 +458,14 @@ const viewBankAccountTable = (
       {
         header: t.t("common.field.iban"),
         cell: (b) => {
-          const cz = czechAccountFromIban(b.iban);
+          const formattedIban = Format.formatIban(b.iban);
+          const primary = Format.formatBankAccount(b) ?? formattedIban;
           return (
             <div class={ui.stack}>
-              <span class={ui.mono}>{b.iban}</span>
-              {cz !== null ? [<span class={cn(ui.small, ui.muted, ui.mono)}>{cz}</span>] : []}
+              <span class={ui.mono}>{primary}</span>
+              {primary !== formattedIban
+                ? [<span class={cn(ui.small, ui.muted, ui.mono)}>{formattedIban}</span>]
+                : []}
             </div>
           );
         },

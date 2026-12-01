@@ -167,3 +167,50 @@ export const ibanToCzechAccount = (input: string): CzechAccount | undefined => {
   // mod 97 alone does not prove the domestic prefix/number mod-11 rule.
   return Result.isSuccess(parseCzechAccount(formatCzechAccount(account))) ? account : undefined;
 };
+
+const UK_DOMESTIC_DIGITS = /^\d{14}$/;
+
+/** Valid UK IBAN (`GBkk BBBB SSSSSS AAAAAAAA`) to `SS-SS-SS AAAAAAAA`; undefined otherwise. */
+const ibanToUkAccount = (input: string): string | undefined => {
+  const valid = validateIban(input);
+  if (Result.isFailure(valid)) return undefined;
+  const iban = valid.success;
+  if (!Fn.pipe(iban, Str.startsWith("GB"))) return undefined;
+  const domestic = Fn.pipe(iban, Str.slice(8));
+  if (!UK_DOMESTIC_DIGITS.test(domestic)) return undefined;
+  const sort = `${Str.slice(0, 2)(domestic)}-${Str.slice(2, 4)(domestic)}-${Str.slice(4, 6)(domestic)}`;
+  return `${sort} ${Str.slice(6)(domestic)}`;
+};
+
+export interface BankAccountDisplayInput {
+  readonly currency?: string | null;
+  readonly accountNumber?: string | null;
+  readonly iban?: string | null;
+}
+
+/**
+ * Formats a bank account using the customary notation for its currency:
+ * CZK -> Czech domestic `[prefix-]number/bankCode`, GBP -> UK `SS-SS-SS AAAAAAAA`,
+ * other currencies (EUR, USD, etc.) -> grouped IBAN. Falls back gracefully when unavailable.
+ */
+export const formatBankAccount = (account: BankAccountDisplayInput): string | null => {
+  const currency = Str.toUpperCase(Str.trim(account.currency ?? ""));
+  const accountNumber = Str.trim(account.accountNumber ?? "");
+  const iban = Str.trim(account.iban ?? "");
+
+  if (currency === "CZK") {
+    if (accountNumber !== "") return accountNumber;
+    if (iban !== "") {
+      const cz = ibanToCzechAccount(iban);
+      return cz !== undefined ? formatCzechAccount(cz) : formatIban(iban);
+    }
+    return null;
+  }
+
+  if (currency === "GBP" && iban !== "") {
+    return ibanToUkAccount(iban) ?? formatIban(iban);
+  }
+
+  if (iban !== "") return formatIban(iban);
+  return accountNumber !== "" ? accountNumber : null;
+};
