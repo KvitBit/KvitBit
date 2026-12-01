@@ -63,10 +63,15 @@ export const AddressBookHealthRepoLive: Layer.Layer<
             Effect.flatMap((row) =>
               row.remote === undefined
                 ? Effect.void
-                : contacts.overwrite({ ...row, remote: { ...row.remote, missingAt: at } }).pipe(
-                    Effect.catchTag("UniqueViolation", (v) => Effect.die(v)),
-                    Effect.asVoid,
-                  ),
+                : contacts
+                    .overwrite({
+                      ...row,
+                      remote: { ...row.remote, missingAt: row.remote.missingAt ?? at },
+                    })
+                    .pipe(
+                      Effect.catchTag("UniqueViolation", (v) => Effect.die(v)),
+                      Effect.asVoid,
+                    ),
             ),
             store.transaction,
           ),
