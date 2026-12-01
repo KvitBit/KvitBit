@@ -232,7 +232,7 @@ describe("SSR bundle loader", () => {
             });`,
           );
           const renderer = yield* loadSsrRenderer(fs, path, `${dir}/dist`);
-          if (Option.isNone(renderer)) return undefined;
+          if (Option.isNone(renderer)) return;
           return yield* renderer.value({
             path: "/docs/mcp",
             today: "2026-11-29",

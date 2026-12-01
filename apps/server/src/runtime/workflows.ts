@@ -1,6 +1,7 @@
 /**
  * Effect Cluster Workflows for Kvitbit (core-ports.md 7.2, board #894/#908):
  * - `DocumentDeliveryWorkflow`: claim -> dispatch (with retry on `DeliveryRetry`) -> giveUp
+ * - `AlertFanoutWorkflow`: fan-out -> one retried activity per matching Workspace webhook
  * - `RecurringIssuanceWorkflow`: `recurringJob.run` (issue + advance + auto-send)
  * - `DataExportWorkflow`: build ZIP (reporting CSVs + full workspace tables + attachments/PDFs)
  *   -> upload to `BlobStorage` -> `exportJob.finish` / `exportJob.fail`
@@ -26,6 +27,7 @@ import {
   recurringJob,
   UserDirectory,
   WorkspacesRepo,
+  webhookJob,
 } from "@kvitbit/core";
 import {
   AlertEventId,
@@ -38,6 +40,7 @@ import {
   type Locale,
   NotificationDeliveryId,
   ScheduleId,
+  WebhookId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import {
@@ -47,6 +50,9 @@ import {
   PushNotAccepted,
   PushSender,
   PushTokenCipher,
+  WebhookNotAccepted,
+  WebhookSecretCipher,
+  WebhookSender,
 } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
@@ -359,10 +365,44 @@ const documentDeliveryLayer = (retrySchedule: Schedule.Schedule<unknown, unknown
 
 const ALERT_STATUS = Schema.Literals(["pending", "fanning_out", "fanned_out", "failed"]);
 
-const alertFanoutLayer = () =>
+const WebhookAttempt = Schema.Literals(["delivered", "rejected", "skipped", "retry"]);
+type WebhookAttempt = typeof WebhookAttempt.Type;
+
+/**
+ * One durable activity per webhook attempt (ADR-0011). AlertFanout suspends on a failed
+ * activity, so a retryable outcome is returned as `retry` and the loop waits on the delivery
+ * schedule; a refused address is final. Exhausted retries leave `last_error` set.
+ */
+const deliverWebhookDurably = Effect.fn("deliverWebhookDurably")(function* (
+  retrySchedule: Schedule.Schedule<unknown, unknown>,
+  workspaceId: WorkspaceId,
+  alertEventId: AlertEventId,
+  webhookId: WebhookId,
+) {
+  const retryDelivery = yield* makeDurableRetry<WebhookAttempt>(
+    retrySchedule,
+    `webhook-retry-${webhookId}`,
+  );
+  let attempt = 0;
+  let outcome: WebhookAttempt = "retry";
+  do {
+    outcome = yield* Activity.make({
+      name: `webhook-${webhookId}-${attempt}`,
+      success: WebhookAttempt,
+      execute: webhookJob.deliver(workspaceId, alertEventId, webhookId).pipe(
+        Effect.catchTag("WebhookRetry", () => Effect.succeed("retry" as const)),
+        Effect.orDie,
+      ),
+    });
+    attempt += 1;
+  } while (outcome === "retry" && (yield* retryDelivery(outcome)));
+  return outcome;
+});
+
+const alertFanoutLayer = (retrySchedule: Schedule.Schedule<unknown, unknown>) =>
   AlertFanoutWorkflow.toLayer(
     Effect.fn("handleAlertFanout")(function* ({ workspaceId, alertEventId }) {
-      return yield* Activity.make({
+      const status = yield* Activity.make({
         name: "fanout",
         success: ALERT_STATUS,
         error: FanoutFailed,
@@ -370,6 +410,16 @@ const alertFanoutLayer = () =>
           .fanout(workspaceId, alertEventId)
           .pipe(Effect.mapError((e) => ({ _tag: "FanoutFailed" as const, reason: e._tag }))),
       }).pipe(Activity.retry({ times: 3 }));
+      if (status !== "fanned_out") return status;
+      const targets = yield* Activity.make({
+        name: "webhook-targets",
+        success: Schema.Array(WebhookId),
+        execute: webhookJob.targets(workspaceId, alertEventId).pipe(Effect.orDie),
+      });
+      for (const webhookId of targets) {
+        yield* deliverWebhookDurably(retrySchedule, workspaceId, alertEventId, webhookId);
+      }
+      return status;
     }),
   );
 
@@ -740,7 +790,7 @@ export const makeWorkflowHandlersLayer = (options: WorkflowHandlerOptions = {}) 
 
   return Layer.mergeAll(
     documentDeliveryLayer(retrySchedule),
-    alertFanoutLayer(),
+    alertFanoutLayer(retrySchedule),
     notificationDispatchLayer(retrySchedule),
     recurringIssuanceLayer(),
     dataExportLayer(),
@@ -777,4 +827,25 @@ export const DisabledPushPortsForTests = Layer.mergeAll(
 /** Live workflow handlers reading validated `APP_ORIGIN` from environment. */
 export const WorkflowHandlersLive = Layer.unwrap(
   Effect.map(loadValidatedAppOrigin, (appOrigin) => makeWorkflowHandlersLayer({ appOrigin })),
+);
+
+/**
+ * Disabled webhook ports (ADR-0011) for runtime tests: AlertFanout finds no targets and sends
+ * nothing. The `WebhooksRepo` comes from the persistence layer.
+ */
+export const DisabledWebhookPortsForTests = Layer.mergeAll(
+  Layer.succeed(
+    WebhookSender,
+    WebhookSender.of({
+      enabled: false,
+      send: Effect.fn("WebhookSender.send")(() => Effect.fail(WebhookNotAccepted.make({}))),
+    }),
+  ),
+  Layer.succeed(
+    WebhookSecretCipher,
+    WebhookSecretCipher.of({
+      encrypt: Effect.fn("WebhookSecretCipher.encrypt")(() => Effect.die("webhooks disabled")),
+      decrypt: Effect.fn("WebhookSecretCipher.decrypt")(() => Effect.die("webhooks disabled")),
+    }),
+  ),
 );

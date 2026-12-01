@@ -3,8 +3,14 @@
  * combines all external ports required by `CoreLive` (except `UserDirectory`, which is provided
  * by `PersistenceLive`).
  */
-import type { CoreExternalPorts, UserDirectory } from "@kvitbit/core";
-import type { BlobUnavailable, PushSender, PushTokenCipher } from "@kvitbit/domain/ports";
+import type { CoreExternalPorts, UserDirectory, WebhookSecretGenerator } from "@kvitbit/core";
+import type {
+  BlobUnavailable,
+  PushSender,
+  PushTokenCipher,
+  WebhookSecretCipher,
+  WebhookSender,
+} from "@kvitbit/domain/ports";
 import type * as Config from "effect/Config";
 import * as Layer from "effect/Layer";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -16,6 +22,7 @@ import { PdfRenderersLive } from "./pdf";
 import { PushPortsLive } from "./push";
 import { CompanyRegistryLive } from "./registry";
 import { InvitationTokensLive, type KeyDerivationError, ShareLinkKeysLive } from "./secrets";
+import { WebhookPortsLive } from "./webhook";
 import { WorkflowStartersLive } from "./workflows";
 
 export { makeBlobStorageLayer } from "./blob";
@@ -30,6 +37,7 @@ export {
   makeInvitationTokensLayer,
   makeShareLinkKeysLayer,
 } from "./secrets";
+export { makeWebhookLayers, WebhookPortsLive } from "./webhook";
 
 type ServerExternalPorts = Exclude<CoreExternalPorts, UserDirectory>;
 
@@ -38,11 +46,17 @@ import { AddressBookPortsLive } from "./addressBooks";
 const PdfSupportingPortsLive = Layer.mergeAll(BlobStorageLive, ShareLinkKeysLive);
 
 /**
- * Live driven-port layer for `apps/server` (`main.ts` and `worker.ts`), plus the push ports.
+ * Live driven-port layer for `apps/server` (`main.ts` and `worker.ts`), plus the push and
+ * webhook ports.
  * Requires only `SqlClient` (for `ExchangeRates` SQL cache) and `WorkflowEngine` (for workflow starters).
  */
 export const CoreExternalPortsLive: Layer.Layer<
-  ServerExternalPorts | PushSender | PushTokenCipher,
+  | ServerExternalPorts
+  | PushSender
+  | PushTokenCipher
+  | WebhookSender
+  | WebhookSecretCipher
+  | WebhookSecretGenerator,
   Config.ConfigError | BlobUnavailable | KeyDerivationError,
   SqlClient.SqlClient | WorkflowEngine.WorkflowEngine
 > = Layer.mergeAll(
@@ -50,6 +64,7 @@ export const CoreExternalPortsLive: Layer.Layer<
   ExchangeRatesLive,
   EmailSenderLive,
   PushPortsLive,
+  WebhookPortsLive,
   PdfSupportingPortsLive,
   InvitationTokensLive,
   PdfRenderersLive.pipe(Layer.provide(PdfSupportingPortsLive)),

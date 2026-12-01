@@ -9,6 +9,7 @@ import { makeCronHandlers } from "../../src/runtime/crons";
 import {
   DataExportWorkflow,
   DisabledPushPortsForTests,
+  DisabledWebhookPortsForTests,
   makeWorkflowHandlersLayer,
 } from "../../src/runtime/workflows";
 import { runSqlCore } from "../persistence/conformance/sqlCore";
@@ -21,7 +22,7 @@ test("outbox reconciliation resumes a failed export finalizer under the original
   };
   const exportId = ExportId.make("01950000-0000-7000-8000-000000000002");
   const workflows = makeWorkflowHandlersLayer().pipe(
-    Layer.provide(DisabledPushPortsForTests),
+    Layer.provide([DisabledPushPortsForTests, DisabledWebhookPortsForTests]),
     Layer.provideMerge(WorkflowEngine.layerMemory),
   );
   const exit = await runSqlCore({
