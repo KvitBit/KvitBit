@@ -7,6 +7,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
+import type * as SqlError from "effect/sql/SqlError";
+import type * as Workflow from "effect/workflow/Workflow";
 import type * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import {
   AlertFanoutWorkflow,
@@ -15,6 +17,58 @@ import {
   MemberInvitationWorkflow,
   NotificationDispatchWorkflow,
 } from "../runtime/workflows";
+
+type SqlEffect<A> = Effect.Effect<A, SqlError.SqlError>;
+
+/** The workflow operations the J1a attempt protocol needs. */
+interface AttemptWorkflow<P> {
+  readonly executionId: (payload: P) => Effect.Effect<string>;
+  readonly poll: (
+    executionId: string,
+  ) => Effect.Effect<
+    Option.Option<Workflow.Result<unknown, unknown>>,
+    never,
+    WorkflowEngine.WorkflowEngine
+  >;
+  readonly execute: (
+    payload: P,
+    options: { readonly discard: true; readonly detached: true },
+  ) => Effect.Effect<string, never, WorkflowEngine.WorkflowEngine>;
+  readonly resume: (
+    executionId: string,
+  ) => Effect.Effect<void, never, WorkflowEngine.WorkflowEngine>;
+}
+
+/**
+ * Rule J1a: while the intent row is active, start or resume its current `workflow_attempt`
+ * execution; if that execution already completed, claim the next attempt and retry. The intent
+ * row identifies the active attempt even when older workflow history is pruned.
+ */
+const startActiveAttempt = Effect.fnUntraced(function* <P>(
+  workflow: AttemptWorkflow<P>,
+  currentAttempt: SqlEffect<ReadonlyArray<{ readonly workflow_attempt: number }>>,
+  claimNext: (attempt: number) => SqlEffect<unknown>,
+  payloadFor: (attempt: number) => P,
+) {
+  let [row] = yield* currentAttempt;
+  while (row !== undefined) {
+    const payload = payloadFor(row.workflow_attempt);
+    const execId = yield* workflow.executionId(payload);
+    const status = yield* workflow.poll(execId);
+    if (Option.isNone(status)) {
+      yield* workflow.execute(payload, { discard: true, detached: true });
+      return;
+    }
+    if (status.value._tag === "Suspended") {
+      if (status.value.failed === true) yield* workflow.resume(execId);
+      return;
+    }
+    // Claim the next execution before submitting it. Another sweep steps in after a
+    // crash here, or reads the winner's attempt after a concurrent update.
+    yield* claimNext(row.workflow_attempt);
+    [row] = yield* currentAttempt;
+  }
+});
 
 /**
  * `DeliveryJobs` bound to `DocumentDeliveryWorkflow`.
@@ -36,35 +90,23 @@ export const DeliveryJobsLive: Layer.Layer<
     return DeliveryJobs.of({
       start: Effect.fn("DeliveryJobs.start")(
         function* (workspaceId, deliveryId) {
-          const currentAttempt = sql<{ readonly workflow_attempt: number }>`
+          yield* startActiveAttempt(
+            DocumentDeliveryWorkflow,
+
+            sql<{ readonly workflow_attempt: number }>`
               SELECT workflow_attempt FROM deliveries
               WHERE workspace_id = ${workspaceId} AND id = ${deliveryId}
                 AND status IN ('queued', 'sending')
-            `;
-          let [row] = yield* currentAttempt;
-          while (row !== undefined) {
-            const payload = { workspaceId, deliveryId, attempt: row.workflow_attempt };
-            const execId = yield* DocumentDeliveryWorkflow.executionId(payload);
-            const status = yield* DocumentDeliveryWorkflow.poll(execId);
+            `,
 
-            if (Option.isNone(status)) {
-              yield* DocumentDeliveryWorkflow.execute(payload, { discard: true, detached: true });
-              return;
-            }
-            if (status.value._tag === "Suspended") {
-              if (status.value.failed === true) yield* DocumentDeliveryWorkflow.resume(execId);
-              return;
-            }
-
-            // Claim the next execution before submitting it. Another sweep steps in after a
-            // crash here, or reads the winner's attempt after a concurrent update.
-            yield* sql`
+            (attempt) => sql`
               UPDATE deliveries SET workflow_attempt = workflow_attempt + 1
               WHERE workspace_id = ${workspaceId} AND id = ${deliveryId}
-                AND status IN ('queued', 'sending') AND workflow_attempt = ${row.workflow_attempt}
-            `;
-            [row] = yield* currentAttempt;
-          }
+                AND status IN ('queued', 'sending') AND workflow_attempt = ${attempt}
+            `,
+
+            (attempt) => ({ workspaceId, deliveryId, attempt }),
+          );
         },
         Effect.provide(ctx),
         Effect.orDie,
@@ -90,65 +132,46 @@ export const AlertJobsLive: Layer.Layer<
     return AlertJobs.of({
       startFanout: Effect.fn("AlertJobs.startFanout")(
         function* (workspaceId, alertEventId) {
-          const currentAttempt = sql<{ readonly workflow_attempt: number }>`
+          yield* startActiveAttempt(
+            AlertFanoutWorkflow,
+
+            sql<{ readonly workflow_attempt: number }>`
             SELECT workflow_attempt FROM alert_events
             WHERE workspace_id = ${workspaceId} AND id = ${alertEventId}
               AND status IN ('pending', 'fanning_out')
-          `;
-          let [row] = yield* currentAttempt;
-          while (row !== undefined) {
-            const payload = { workspaceId, alertEventId, attempt: row.workflow_attempt };
-            const execId = yield* AlertFanoutWorkflow.executionId(payload);
-            const status = yield* AlertFanoutWorkflow.poll(execId);
-            if (Option.isNone(status)) {
-              yield* AlertFanoutWorkflow.execute(payload, { discard: true, detached: true });
-              return;
-            }
-            if (status.value._tag === "Suspended") {
-              if (status.value.failed === true) yield* AlertFanoutWorkflow.resume(execId);
-              return;
-            }
-            yield* sql`
+          `,
+
+            (attempt) => sql`
               UPDATE alert_events SET workflow_attempt = workflow_attempt + 1, updated_at = now()
               WHERE workspace_id = ${workspaceId} AND id = ${alertEventId}
-                AND status IN ('pending', 'fanning_out') AND workflow_attempt = ${row.workflow_attempt}
-            `;
-            [row] = yield* currentAttempt;
-          }
+                AND status IN ('pending', 'fanning_out') AND workflow_attempt = ${attempt}
+            `,
+
+            (attempt) => ({ workspaceId, alertEventId, attempt }),
+          );
         },
         Effect.provide(ctx),
         Effect.orDie,
       ),
       startDispatch: Effect.fn("AlertJobs.startDispatch")(
         function* (workspaceId, deliveryId) {
-          const currentAttempt = sql<{ readonly workflow_attempt: number }>`
+          yield* startActiveAttempt(
+            NotificationDispatchWorkflow,
+
+            sql<{ readonly workflow_attempt: number }>`
             SELECT workflow_attempt FROM notification_deliveries
             WHERE workspace_id = ${workspaceId} AND id = ${deliveryId}
               AND status IN ('queued', 'sending')
-          `;
-          let [row] = yield* currentAttempt;
-          while (row !== undefined) {
-            const payload = { workspaceId, deliveryId, attempt: row.workflow_attempt };
-            const execId = yield* NotificationDispatchWorkflow.executionId(payload);
-            const status = yield* NotificationDispatchWorkflow.poll(execId);
-            if (Option.isNone(status)) {
-              yield* NotificationDispatchWorkflow.execute(payload, {
-                discard: true,
-                detached: true,
-              });
-              return;
-            }
-            if (status.value._tag === "Suspended") {
-              if (status.value.failed === true) yield* NotificationDispatchWorkflow.resume(execId);
-              return;
-            }
-            yield* sql`
+          `,
+
+            (attempt) => sql`
               UPDATE notification_deliveries SET workflow_attempt = workflow_attempt + 1
               WHERE workspace_id = ${workspaceId} AND id = ${deliveryId}
-                AND status IN ('queued', 'sending') AND workflow_attempt = ${row.workflow_attempt}
-            `;
-            [row] = yield* currentAttempt;
-          }
+                AND status IN ('queued', 'sending') AND workflow_attempt = ${attempt}
+            `,
+
+            (attempt) => ({ workspaceId, deliveryId, attempt }),
+          );
         },
         Effect.provide(ctx),
         Effect.orDie,

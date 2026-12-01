@@ -222,6 +222,37 @@ const EXPORT_TABLES = [
 const isTerminalDelivery = (status: string): status is DeliveryOutcome =>
   status === "sent" || status === "failed" || status === "skipped";
 
+const settledOrFailed = (status: string): DeliveryOutcome =>
+  isTerminalDelivery(status) ? status : "failed";
+
+/**
+ * Builds an `Activity.retry` predicate that sleeps on durable timers `${timerPrefix}-<n>`.
+ * Rebuilds identical timer names and delays when the workflow resumes.
+ */
+const makeDurableRetry = Effect.fnUntraced(function* <Failure>(
+  retrySchedule: Schedule.Schedule<unknown, unknown>,
+  timerPrefix: string,
+) {
+  const nextRetry = yield* Schedule.toStep(retrySchedule);
+  let scheduledElapsed = 0;
+  let retryNumber = 0;
+  return Effect.fn("retryDurably")(function* (failure: Failure) {
+    const retry = yield* nextRetry(scheduledElapsed, failure).pipe(
+      Effect.catchIf(Cause.isDone, () => Effect.succeed(null)),
+    );
+    if (retry === null) return false;
+    const [, duration] = retry;
+    scheduledElapsed += Duration.toMillis(duration);
+    retryNumber += 1;
+    yield* DurableClock.sleep({
+      name: `${timerPrefix}-${retryNumber}`,
+      duration,
+      inMemoryThreshold: Duration.zero,
+    });
+    return true;
+  });
+});
+
 // 4. Workflow handler layers ------------------------------------------------------------------
 
 const DeliveryRetryError = Schema.TaggedStruct("DeliveryRetry", {
@@ -256,9 +287,10 @@ const documentDeliveryLayer = (retrySchedule: Schedule.Schedule<unknown, unknown
 
       if (isTerminalDelivery(claimed.status)) return claimed.status;
 
-      const nextRetry = yield* Schedule.toStep(retrySchedule);
-      let scheduledElapsed = 0;
-      let retryNumber = 0;
+      const retryDispatch = yield* makeDurableRetry<typeof DeliveryRetryError.Type>(
+        retrySchedule,
+        "dispatch-retry",
+      );
       const dispatchResult = yield* Activity.make({
         name: "dispatch",
         success: Schema.Literals(["queued", "sending", "sent", "failed", "skipped"]),
@@ -278,29 +310,16 @@ const documentDeliveryLayer = (retrySchedule: Schedule.Schedule<unknown, unknown
         }),
       }).pipe(
         Activity.retry({
-          while: Effect.fn("retryDelivery")(function* (failure) {
-            if (failure.cause === "retry_window_closed") return false;
-            // Rebuild identical timer names and delays when the workflow resumes.
-            const retry = yield* nextRetry(scheduledElapsed, failure).pipe(
-              Effect.catchIf(Cause.isDone, () => Effect.succeed(null)),
-            );
-            if (retry === null) return false;
-            const [, duration] = retry;
-            scheduledElapsed += Duration.toMillis(duration);
-            retryNumber += 1;
-            yield* DurableClock.sleep({
-              name: `dispatch-retry-${retryNumber}`,
-              duration,
-              inMemoryThreshold: Duration.zero,
-            });
-            return true;
-          }),
+          while: (failure) =>
+            failure.cause === "retry_window_closed"
+              ? Effect.succeed(false)
+              : retryDispatch(failure),
         }),
         Effect.result,
       );
 
       if (dispatchResult._tag === "Success") {
-        return isTerminalDelivery(dispatchResult.success) ? dispatchResult.success : "failed";
+        return settledOrFailed(dispatchResult.success);
       }
 
       const gaveUp = yield* Activity.make({
@@ -310,7 +329,7 @@ const documentDeliveryLayer = (retrySchedule: Schedule.Schedule<unknown, unknown
           .giveUp(workspaceId, deliveryId, "retries_exhausted")
           .pipe(Effect.orDie),
       });
-      return isTerminalDelivery(gaveUp) ? gaveUp : "failed";
+      return settledOrFailed(gaveUp);
     }),
   );
 
@@ -344,9 +363,10 @@ const notificationDispatchLayer = (retrySchedule: Schedule.Schedule<unknown, unk
         execute: alertJob.claim(workspaceId, deliveryId).pipe(Effect.orDie),
       });
       if (isTerminalDelivery(claimed)) return claimed;
-      const nextRetry = yield* Schedule.toStep(retrySchedule);
-      let scheduledElapsed = 0;
-      let retryNumber = 0;
+      const retryDispatch = yield* makeDurableRetry<typeof NotificationRetryError.Type>(
+        retrySchedule,
+        "notification-retry",
+      );
       const dispatched = yield* Activity.make({
         name: "dispatch",
         success: Schema.Literals(["queued", "sending", "sent", "failed", "skipped"]),
@@ -356,33 +376,19 @@ const notificationDispatchLayer = (retrySchedule: Schedule.Schedule<unknown, unk
           .pipe(Effect.catchIf((err) => err._tag !== "NotificationRetry", Effect.die)),
       }).pipe(
         Activity.retry({
-          while: Effect.fn("retryNotification")(function* (failure) {
-            const retry = yield* nextRetry(scheduledElapsed, failure).pipe(
-              Effect.catchIf(Cause.isDone, () => Effect.succeed(null)),
-            );
-            if (retry === null) return false;
-            const [, duration] = retry;
-            scheduledElapsed += Duration.toMillis(duration);
-            retryNumber += 1;
-            yield* DurableClock.sleep({
-              name: `notification-retry-${retryNumber}`,
-              duration,
-              inMemoryThreshold: Duration.zero,
-            });
-            return true;
-          }),
+          while: retryDispatch,
         }),
         Effect.result,
       );
       if (dispatched._tag === "Success") {
-        return isTerminalDelivery(dispatched.success) ? dispatched.success : "failed";
+        return settledOrFailed(dispatched.success);
       }
       const gaveUp = yield* Activity.make({
         name: "give-up",
         success: Schema.Literals(["queued", "sending", "sent", "failed", "skipped"]),
         execute: alertJob.giveUp(workspaceId, deliveryId).pipe(Effect.orDie),
       });
-      return isTerminalDelivery(gaveUp) ? gaveUp : "failed";
+      return settledOrFailed(gaveUp);
     }),
   );
 

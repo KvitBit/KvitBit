@@ -1,0 +1,257 @@
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
+import { NotificationPreferences } from "@kvitbit/api-contract";
+import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
+import { preferenceRows } from "@kvitbit/ui-port/view-models";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
+import type { ReactNode } from "react";
+import { ApiProvider } from "../../runtime/api-runtime";
+import { clientRoot, waitForRender } from "../../testing/client-root";
+import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { TestProviders } from "../../testing/providers";
+import { NotificationsContext, type NotificationsState } from "./notifications-context";
+
+mock.module("expo-router", () => expoRouterStandIn());
+
+const { InboxProbe, PreferencesProbe, UnreadPollProbe } = await import(
+  "../../testing/notification-probes"
+);
+type Probed<P> = P extends { readonly sink: (value: infer V) => void } ? V : never;
+
+interface Seen {
+  poll?: Probed<Parameters<typeof UnreadPollProbe>[0]>;
+  inbox?: Probed<Parameters<typeof InboxProbe>[0]>;
+  prefs?: Probed<Parameters<typeof PreferencesProbe>[0]>;
+}
+const seen: Seen = {};
+const rendered = <K extends keyof Seen>(key: K): NonNullable<Seen[K]> => {
+  const value = seen[key];
+  if (value === undefined) throw new Error(`${key} not rendered`);
+  return value;
+};
+
+const WS = "0193a0b0-0000-7000-8000-0000000000bb";
+const WORKSPACE: WorkspaceSummary = {
+  id: WorkspaceId.make(WS),
+  slug: WorkspaceSlug.make("acme"),
+  name: "Acme",
+  role: "owner",
+  memberCount: 1,
+  taxRegime: "vat_payer",
+  closed: false,
+};
+
+const view = (n: number) => ({
+  id: `0193a0b0-0000-7000-8000-0000000000a${n}`,
+  workspaceId: WS,
+  topic: "member.joined",
+  severity: "info",
+  params: { topic: "member.joined", version: 1, userId: "u", role: "admin" },
+  resource: null,
+  readAt: null,
+  createdAt: "2026-11-30T10:00:00Z",
+});
+
+const preferences = (enabled: boolean) => ({
+  preferences: [{ topic: "member.joined", channel: "email", enabled, mandatory: false }],
+});
+
+const requests: string[] = [];
+let failNext = false;
+
+const respond = (req: Request, path: string): Response => {
+  if (failNext) {
+    failNext = false;
+    return Response.json({ _tag: "Unavailable" }, { status: 503 });
+  }
+  if (Str.endsWith("/notifications/unread-count")(path)) {
+    return req.headers.get("if-none-match") === '"e1"'
+      ? new Response(null, { status: 304 })
+      : Response.json({ count: 3 }, { headers: { etag: '"e1"' } });
+  }
+  if (Str.endsWith("/notifications/read-all")(path)) return Response.json({ updated: 2 });
+  if (Str.endsWith("/read")(path)) return new Response(null, { status: 204 });
+  if (Str.endsWith("/notifications")(path)) {
+    const cursor = new URL(req.url).searchParams.get("cursor");
+    return cursor === null
+      ? Response.json({ items: [view(1), view(2)], nextCursor: "c2" })
+      : Response.json({ items: [view(3)], nextCursor: null });
+  }
+  if (Str.endsWith("/notification-preferences")(path)) return Response.json(preferences(false));
+  return Response.json({ _tag: "NotFound", entity: "Route" }, { status: 404 });
+};
+
+describe("notification hooks against a stub API", () => {
+  const root = clientRoot();
+  let server: ReturnType<typeof Bun.serve>;
+
+  beforeAll(() => {
+    server = Bun.serve({
+      port: 0,
+      fetch: (req) => {
+        const path = new URL(req.url).pathname;
+        requests.push(`${req.method} ${path}`);
+        return respond(req, path);
+      },
+    });
+  });
+  afterAll(() => {
+    server.stop(true);
+  });
+
+  const within = (node: ReactNode, refreshUnread: () => void = () => undefined) => {
+    const state: NotificationsState = {
+      signedIn: true,
+      unread: 0,
+      refreshUnread,
+      dismissed: new Set(),
+      dismiss: () => undefined,
+    };
+    return (
+      <TestProviders>
+        <ApiProvider token="tok" origin={server.url.origin}>
+          <NotificationsContext.Provider value={state}>{node}</NotificationsContext.Provider>
+        </ApiProvider>
+      </TestProviders>
+    );
+  };
+
+  test("useUnreadPoll counts, keeps the count on 304 and an error, and resets on sign-out", async () => {
+    const latest = () => rendered("poll");
+    await root.render(
+      within(
+        <UnreadPollProbe
+          signedIn={true}
+          sink={(v) => {
+            seen.poll = v;
+          }}
+        />,
+      ),
+    );
+    await waitForRender({ check: () => latest().unread === 3, attempts: 50, label: "count" });
+    latest().refreshUnread();
+    await waitForRender({
+      check: () => Arr.filter(requests, Str.endsWith("unread-count")).length === 2,
+      attempts: 50,
+    });
+    failNext = true;
+    latest().refreshUnread();
+    await waitForRender({ check: () => !failNext, attempts: 50 });
+    expect(latest().unread).toBe(3);
+    await root.render(
+      within(
+        <UnreadPollProbe
+          signedIn={false}
+          sink={(v) => {
+            seen.poll = v;
+          }}
+        />,
+      ),
+    );
+    await waitForRender({ check: () => latest().unread === 0, attempts: 50, label: "reset" });
+    latest().refreshUnread();
+  });
+
+  test("useInbox pages, switches tab, marks rows read and reports errors", async () => {
+    let refreshed = 0;
+    const current = () => rendered("inbox");
+    await root.render(
+      within(
+        <InboxProbe
+          workspaces={[WORKSPACE]}
+          sink={(v) => {
+            seen.inbox = v;
+          }}
+        />,
+        () => refreshed++,
+      ),
+    );
+    await waitForRender({ check: () => current().page.items.length === 2, attempts: 50 });
+    expect(current().page.nextCursor).toBe("c2");
+
+    current().loadMore();
+    await waitForRender({ check: () => current().page.items.length === 3, attempts: 50 });
+    current().loadMore();
+
+    const [first] = current().page.items;
+    if (first === undefined) throw new Error("no first item");
+    current().open(first);
+    await waitForRender({ check: () => current().page.items.length === 2, attempts: 50 });
+    expect(refreshed).toBe(1);
+
+    current().setTab("all");
+    await waitForRender({ check: () => current().tab === "all", attempts: 50 });
+    await waitForRender({ check: () => current().page.items.length === 2, attempts: 50 });
+    current().markAllRead();
+    await waitForRender({
+      check: () => Arr.every(current().page.items, (item) => !item.unread),
+      attempts: 50,
+    });
+    const [read] = current().page.items;
+    if (read !== undefined) current().open(read);
+
+    failNext = true;
+    const [second] = current().page.items;
+    if (second === undefined) throw new Error("no second item");
+    current().open({ ...second, unread: true });
+    await waitForRender({ check: () => current().error !== null, attempts: 50, label: "error" });
+
+    current().reload();
+    await waitForRender({ check: () => current().error === null, attempts: 50 });
+    failNext = true;
+    current().reload();
+    await waitForRender({ check: () => current().error !== null, attempts: 50 });
+    expect(current().loading).toBe(false);
+  });
+
+  test("useNotificationPreferences applies a toggle and reverts it when the save fails", async () => {
+    const current = () => rendered("prefs");
+    const emailEnabled = () =>
+      Arr.findFirst(current().rows, (row) => row.topic === "member.joined").pipe(
+        Option.flatMap((row) => Arr.findFirst(row.cells, (cell) => cell.channel === "email")),
+        Option.map((cell) => cell.enabled),
+        Option.getOrUndefined,
+      );
+    await root.render(
+      within(
+        <PreferencesProbe
+          loaded={null}
+          sink={(v) => {
+            seen.prefs = v;
+          }}
+        />,
+      ),
+    );
+    expect(current().rows).toEqual([]);
+    const loaded = preferenceRows(
+      Schema.decodeUnknownEffect(NotificationPreferences)(preferences(true)).pipe(Effect.runSync),
+    );
+    await root.render(
+      within(
+        <PreferencesProbe
+          loaded={loaded}
+          sink={(v) => {
+            seen.prefs = v;
+          }}
+        />,
+      ),
+    );
+    await waitForRender({ check: () => current().rows.length > 0, attempts: 50 });
+
+    current().toggle({ topic: "member.joined", channel: "email", enabled: false });
+    await waitForRender({
+      check: () => Arr.some(requests, Str.endsWith("/notification-preferences")),
+      attempts: 50,
+    });
+    expect(emailEnabled()).toBe(false);
+
+    failNext = true;
+    current().toggle({ topic: "member.joined", channel: "email", enabled: true });
+    await waitForRender({ check: () => current().error !== null, attempts: 50, label: "revert" });
+    expect(emailEnabled()).toBe(false);
+    current().toggle({ topic: "member.joined", channel: "email", enabled: false });
+  });
+});
