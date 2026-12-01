@@ -2149,6 +2149,8 @@ const viewPushDevices = (model: Model, ctx: PageContext, send: Send<Message>): M
   const body =
     devices._tag === "Failed" ? (
       <Banner tone="error" text={textOf(t, devices.failure.text)} />
+    ) : devices._tag === "Idle" || devices._tag === "Loading" ? (
+      <SkeletonTable headers={[t.t("account.pushDevices.title")]} rows={2} />
     ) : rows.length === 0 ? (
       <EmptyState title={t.t("account.pushDevices.empty")} />
     ) : (

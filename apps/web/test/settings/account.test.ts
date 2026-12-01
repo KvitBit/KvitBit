@@ -195,6 +195,9 @@ describe("Account & Security page (Screen 22)", () => {
       }),
       ctx,
     ).model;
+    const loadingHtml = await renderText((send) => Account.view(enabled, ctx, send));
+    expect(loadingHtml).toContain("Connected devices");
+    expect(loadingHtml).not.toContain("No devices receive push notifications yet.");
     const empty = Account.update(
       enabled,
       Account.Message.GotPushDevices({
