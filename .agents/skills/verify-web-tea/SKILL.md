@@ -85,6 +85,15 @@ that record in a verification commit after the product changes.
 
 ## Verification record
 
+At `bf45471e4bbc199c9edd067ddc18c86c237860ae`, removing the separate `Select area`
+button from the visual feedback toolbar so the single `Visual feedback` button
+handles both element picking (click) and area screenshots (drag) passed all 29
+Playwright tests in `feedback.spec.ts` across desktop and mobile Chromium (one
+worker on port 34283 with Playwright 1.65.1, Chromium 159.0.8154.6, Bun 1.4.4,
+and Node 24.18.0). `bun run check:changed` (Biome, import cycles, Knip, Crapload,
+`@kvitbit/web:typecheck`) and the `apps/web` production client and SSR Vite
+builds passed.
+
 At `8835b7ae78c43d69c35ca0cb6d022078b2fe9c8d`, clearing empty visual feedback
 pins (single, multiple, at the pin limit, whitespace-only, and with an attached
 area screenshot) on Close or Escape while preserving typed pin drafts and

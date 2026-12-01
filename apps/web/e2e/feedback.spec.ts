@@ -204,16 +204,12 @@ if (!("Bun" in globalThis)) {
       await expect(
         picker.getByRole("button", { name: "Vizuální zpětná vazba", exact: true }),
       ).toHaveAttribute("aria-keyshortcuts", "k");
-      await expect(
-        picker.getByRole("button", { name: "Vybrat oblast", exact: true }),
-      ).toHaveAttribute("aria-pressed", "false");
+      await expect(picker.getByRole("button", { name: "Vybrat oblast", exact: true })).toHaveCount(
+        0,
+      );
       await page.keyboard.press("k");
       await expect(
         picker.getByRole("button", { name: "Ukončit výběr", exact: true }),
-      ).toHaveAttribute("aria-pressed", "true");
-      await picker.getByRole("button", { name: "Vybrat oblast", exact: true }).click();
-      await expect(
-        picker.getByRole("button", { name: "Zrušit oblast", exact: true }),
       ).toHaveAttribute("aria-pressed", "true");
     });
   });
@@ -224,19 +220,20 @@ if (!("Bun" in globalThis)) {
     await session(page, true);
     await page.goto(dashboard);
     const picker = page.locator(overlay);
-    const selectArea = picker.getByRole("button", { name: "Select area", exact: true });
-    await expect(selectArea).toBeVisible();
+    const launch = picker.getByRole("button", { name: "Visual feedback", exact: true });
+    await expect(launch).toBeVisible();
+    await expect(picker.getByRole("button", { name: "Select area", exact: true })).toHaveCount(0);
 
-    await selectArea.click();
-    await expect(picker.getByRole("button", { name: "Cancel area", exact: true })).toHaveAttribute(
+    await launch.click();
+    await expect(picker.getByRole("button", { name: "Stop picking", exact: true })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
     await page.keyboard.press("Escape");
-    await expect(selectArea).toHaveAttribute("aria-pressed", "false");
-    await expect(selectArea).toBeFocused();
+    await expect(launch).toHaveAttribute("aria-pressed", "false");
+    await expect(launch).toBeFocused();
 
-    await selectArea.click();
+    await launch.click();
     const heading = page.locator("#main h1");
     const box = await heading.boundingBox();
     if (box === null) throw new Error("Missing dashboard heading bounds");
@@ -260,7 +257,7 @@ if (!("Bun" in globalThis)) {
         ),
       )
       .toBe(true);
-    await expect(picker.getByText("Area screenshot")).toBeVisible();
+    await expect(picker.getByText("Area screenshot", { exact: true })).toBeVisible();
 
     const { submission } = await captureSubmission(page, "Tighten spacing in this header area.");
     expect(submission.pins).toEqual([]);
@@ -335,7 +332,7 @@ if (!("Bun" in globalThis)) {
     await session(page, true);
     await page.goto(dashboard);
     const picker = page.locator(overlay);
-    const selectArea = picker.getByRole("button", { name: "Select area", exact: true });
+    const launch = picker.getByRole("button", { name: "Visual feedback", exact: true });
     const preview = picker.getByRole("img", { name: "Selected screen area preview" });
     const comment = picker.getByRole("textbox", { name: "What should change?" });
     const reviewScreenshot = picker.getByRole("button", { name: "Review screenshot", exact: true });
@@ -349,7 +346,7 @@ if (!("Bun" in globalThis)) {
     const endY = Math.round(box.y + Math.max(box.height, 48)) + 32;
 
     const dragArea = async () => {
-      await selectArea.click();
+      await launch.click();
       await page.mouse.move(startX, startY);
       await page.mouse.down();
       await page.mouse.move(endX, endY, { steps: 4 });
@@ -363,7 +360,7 @@ if (!("Bun" in globalThis)) {
     await picker.getByRole("button", { name: "Close", exact: true }).click();
     await expect(comment).toBeHidden();
     await expect(reviewScreenshot).toBeHidden();
-    await expect(selectArea).toBeFocused();
+    await expect(launch).toBeFocused();
 
     // Selecting a new area starts with an empty comment, and Escape discards it too.
     await dragArea();
@@ -372,16 +369,15 @@ if (!("Bun" in globalThis)) {
     await page.keyboard.press("Escape");
     await expect(comment).toBeHidden();
     await expect(reviewScreenshot).toBeHidden();
-    await expect(selectArea).toBeFocused();
+    await expect(launch).toBeFocused();
 
     // Pinning afterwards also starts with an empty comment and no leftover screenshot.
-    await picker.getByRole("button", { name: "Visual feedback", exact: true }).click();
+    await launch.click();
     await heading.click();
     await expect(comment).toHaveValue("");
     await expect(preview).toBeHidden();
 
     // Attaching a screenshot to a pin and dismissing while empty clears both without leaving empty pins.
-    const launch = picker.getByRole("button", { name: "Visual feedback", exact: true });
     const pinOne = picker.getByRole("button", { name: "Pin 1", exact: true });
     const review = picker.getByRole("button", { name: reviewButtonPattern });
     await picker.getByRole("button", { name: "Attach area", exact: true }).click();

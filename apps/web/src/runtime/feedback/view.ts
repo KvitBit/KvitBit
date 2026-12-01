@@ -32,7 +32,6 @@ const renderAreaControls = () => {
 
 const renderToolbarControls = () => {
   const review = create("button", { type: "button", hidden: "" });
-  const area = create("button", { id: "area", type: "button", "aria-pressed": "false" });
   const pickLabel = create("span", {});
   const pick = create(
     "button",
@@ -41,8 +40,8 @@ const renderToolbarControls = () => {
     create("kbd", { "aria-hidden": "true" }, "K"),
   );
   const pickError = create("p", { class: "error picker-error", hidden: "" });
-  const toolbar = create("div", { class: "toolbar" }, pickError, review, area, pick);
-  return { toolbar, pickError, review, area, pick, pickLabel };
+  const toolbar = create("div", { class: "toolbar" }, pickError, review, pick);
+  return { toolbar, pickError, review, pick, pickLabel };
 };
 
 const renderScreenshotControls = () => {
@@ -121,7 +120,6 @@ export const renderFeedbackControls = (root: ShadowRoot) => {
   return {
     ...overlay,
     markers,
-    area: toolbarControls.area,
     pick: toolbarControls.pick,
     pickLabel: toolbarControls.pickLabel,
     pickError: toolbarControls.pickError,
