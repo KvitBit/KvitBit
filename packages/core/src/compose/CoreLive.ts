@@ -36,9 +36,11 @@ import type {
 } from "@kvitbit/domain/ports";
 import * as Layer from "effect/Layer";
 import {
+  AddressBookAnchorsLive,
   AddressBookHealthRepoLive,
   AddressBooksLive,
   type AddressBooksRepo,
+  type AlertSink,
   type ContactsBackendRepo,
   type RemoteAddressBook,
   type SecretBox,
@@ -149,7 +151,8 @@ export type CoreExternalPorts =
   | ExportWorkflow
   | ShareLinkKeys
   | RemoteAddressBook
-  | SecretBox;
+  | SecretBox
+  | AlertSink;
 
 // Tiers, lowest first; each tier is built from the outputs of the tiers below it.
 
@@ -191,6 +194,7 @@ const identity = Layer.mergeAll(
   PriceListLive,
   AddressBooksLive,
   AddressBookHealthRepoLive,
+  AddressBookAnchorsLive,
 );
 
 const workspaces = Layer.mergeAll(

@@ -105,6 +105,11 @@ export class ContactsRepo extends Context.Service<
       ReadonlyArray<{ readonly uid: string; readonly id: ContactId }>,
       StoreUnavailable
     >;
+    /** Every Contact anchoring a card of this book, missing and archived ones included. */
+    readonly anchorsOnBook: (
+      workspaceId: WorkspaceId,
+      bookId: string,
+    ) => Effect.Effect<ReadonlyArray<ContactId>, StoreUnavailable>;
     /** Whether any Contact anchors a card of this book. */
     readonly hasAnchors: (
       workspaceId: WorkspaceId,
@@ -165,6 +170,11 @@ export const ContactsRepoMemory: Layer.Layer<ContactsRepo, never, MemoryTables> 
       ),
       anchorsOf: Effect.fn("ContactsRepo.anchorsOf")((workspaceId, bookId, uids) =>
         Effect.map(table.list(workspaceId), (rows) => anchorEntries(rows, bookId, uids)),
+      ),
+      anchorsOnBook: Effect.fn("ContactsRepo.anchorsOnBook")((workspaceId, bookId) =>
+        Effect.map(table.list(workspaceId), (rows) =>
+          EffectArray.map(anchorEntries(rows, bookId), (entry) => entry.id),
+        ),
       ),
       hasAnchors: Effect.fn("ContactsRepo.hasAnchors")((workspaceId, bookId) =>
         Effect.map(table.list(workspaceId), (rows) => anchorEntries(rows, bookId).length > 0),

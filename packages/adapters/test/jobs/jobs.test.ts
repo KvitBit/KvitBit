@@ -174,6 +174,7 @@ describe("cron layers on the memory runner", () => {
           cnbFixing: hit("cnbFixing"),
           outboxReconcile: Effect.andThen(hit("outboxReconcile"), Effect.fail("boom" as const)),
           housekeeping: Effect.andThen(hit("housekeeping"), Effect.die("defect")),
+          addressBookProbe: hit("addressBookProbe"),
         };
         yield* Effect.scoped(
           Effect.gen(function* () {
@@ -190,6 +191,7 @@ describe("cron layers on the memory runner", () => {
       reminderSweep: 1, // 08:00
       cnbFixing: 1, // 14:45
       recurringSweep: 46, // 03:30 .. 14:45 every 15 min
+      addressBookProbe: 46, // same 15-minute cadence
       outboxReconcile: 11 * 60 + 17, // every minute 03:30 .. 14:46, once each despite failing
     });
   }, 60_000);

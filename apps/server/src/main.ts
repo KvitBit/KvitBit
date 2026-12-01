@@ -4,8 +4,8 @@
  * Per board agreements #871, #878, #908, #913 and core-ports S5/S6:
  * - Binds `$HOST:$PORT` (default `0.0.0.0:8080`).
  * - Uses `DATABASE_URL` (pooled runtime-role DML connection). Never runs migrations at boot.
- * - `KVITBIT_RUNNER_MODE=single`: runs in-process `SingleRunnerRuntimeLive` + all 4 workflows +
- *   all 5 ClusterCrons alongside the HTTP server.
+ * - `KVITBIT_RUNNER_MODE=single`: runs in-process `SingleRunnerRuntimeLive` + all 5 workflows +
+ *   all 6 ClusterCrons alongside the HTTP server.
  * - `KVITBIT_RUNNER_MODE=cluster`: runs `ClusterClientRuntimeLive` (client-only sharding over
  *   `SqlMessageStorage`) and serves HTTP only; workflows and crons execute on `worker.ts`.
  */

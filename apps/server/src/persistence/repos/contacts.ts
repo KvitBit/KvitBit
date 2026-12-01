@@ -312,6 +312,7 @@ export const ContactsRepoSql: Layer.Layer<ContactsRepo, never, SqlClient.SqlClie
         table.first(workspaceId, sql`book_id = ${bookId}::uuid and remote_uid = ${uid}`),
       ),
       anchorsOf: anchorsOf(sql),
+      anchorsOnBook: anchorsOnBook(sql),
       hasAnchors: hasAnchors(sql),
       search: Effect.fn("ContactsRepo.search")((workspaceId, query) =>
         Effect.map(
@@ -350,6 +351,15 @@ const anchorsOf = (sql: SqlClient.SqlClient): Repo["anchorsOf"] =>
           and remote_uid in ${sql.in([...uids])}`,
     );
     return Arr.map(rows, (row) => ({ uid: row.uid, id: ContactId.make(row.id) }));
+  });
+
+const anchorsOnBook = (sql: SqlClient.SqlClient): Repo["anchorsOnBook"] =>
+  Effect.fn("ContactsRepo.anchorsOnBook")(function* (workspaceId, bookId) {
+    const rows = yield* unavailable(
+      sql<{ id: string }>`select id from contacts
+        where workspace_id = ${workspaceId} and book_id = ${bookId}::uuid`,
+    );
+    return Arr.map(rows, (row) => ContactId.make(row.id));
   });
 
 const hasAnchors = (sql: SqlClient.SqlClient): Repo["hasAnchors"] =>

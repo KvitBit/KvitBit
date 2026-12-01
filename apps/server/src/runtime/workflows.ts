@@ -5,7 +5,7 @@
  * - `DataExportWorkflow`: build ZIP (reporting CSVs + full workspace tables + attachments/PDFs)
  *   -> upload to `BlobStorage` -> `exportJob.finish` / `exportJob.fail`
  * - `AddressBookProbeWorkflow`: `AddressBookProbe.probeBook` for one due BYO book attempt
- *   (handler layer `addressBookProbeLayer`, not yet in `WorkflowHandlersLive`)
+ *   (handler layer `addressBookProbeLayer`)
  * - `MemberInvitationWorkflow`: `invitationJob.getPending` -> E04 invitation email ->
  *   `DurableClock.sleep` until expiry -> `invitationJob.expirePending`
  *
@@ -431,11 +431,7 @@ const recurringIssuanceLayer = () =>
     }),
   );
 
-/**
- * Probe handler. Requires the address-book services (health repo, anchors, remote book, alert
- * sink) from the composition root; merge into `makeWorkflowHandlersLayer` once they have live
- * layers.
- */
+/** Probe handler; the address-book services come from the composition root. */
 export const addressBookProbeLayer = AddressBookProbeWorkflow.toLayer(
   ({ workspaceId, bookId, probeAttempt }) =>
     Activity.make({
@@ -725,7 +721,7 @@ const memberInvitationLayer = (
 
 /**
  * Registers handlers for all Kvitbit workflows (`DocumentDelivery`, `AlertFanout`,
- * `NotificationDispatch`, `RecurringIssuance`, `DataExport`, `MemberInvitation`).
+ * `NotificationDispatch`, `RecurringIssuance`, `DataExport`, `MemberInvitation`, `AddressBookProbe`).
  */
 export const makeWorkflowHandlersLayer = (options: WorkflowHandlerOptions = {}) => {
   const retrySchedule = options.deliveryRetrySchedule ?? DEFAULT_DELIVERY_RETRY_SCHEDULE;
@@ -741,6 +737,7 @@ export const makeWorkflowHandlersLayer = (options: WorkflowHandlerOptions = {}) 
     recurringIssuanceLayer(),
     dataExportLayer(),
     memberInvitationLayer(normalizedOrigin, options.invitationExpiryDuration),
+    addressBookProbeLayer,
   );
 };
 

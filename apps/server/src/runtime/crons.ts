@@ -1,5 +1,5 @@
 /**
- * Kvitbit's 5 ClusterCrons wired to `@kvitbit/core` sealed `CoreJobs` and `@kvitbit/adapters/jobs`:
+ * Kvitbit's 6 ClusterCrons wired to `@kvitbit/core` sealed `CoreJobs` and `@kvitbit/adapters/jobs`:
  * - `recurringSweep`: `RecurringIssuance.sweep` starting `RecurringIssuanceWorkflow`
  * - `reminderSweep`: queries active workspaces from SQL -> `reminderJob.sweepWorkspaces`
  * - `cnbFixing`: daily CNB fixing prefetch via `FxFixings.fixing(today)`
@@ -73,10 +73,7 @@ const recurringSweep = Effect.gen(function* () {
   );
 });
 
-/**
- * Starts one `AddressBookProbeWorkflow` per due book. Not yet in `makeCronHandlers`: register it
- * with `cronSpecs.addressBookProbe` once the address-book services have live layers.
- */
+/** Starts one `AddressBookProbeWorkflow` per due book (keyed `bookId:probeAttempt`). */
 export const addressBookProbeSweep = Effect.gen(function* () {
   const engine = yield* WorkflowEngine.WorkflowEngine;
   const due = yield* AddressBookProbe.dueProbes();
@@ -372,6 +369,7 @@ export const makeCronHandlers = (options: CronHandlerOptions = {}) =>
     housekeeping: runHousekeeping(
       options.requestLogRetentionMs ?? DEFAULT_REQUEST_LOG_RETENTION_MS,
     ),
+    addressBookProbe: addressBookProbeSweep,
   }) as const;
 
 /** Live ClusterCrons layer with production defaults. */

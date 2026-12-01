@@ -31,7 +31,7 @@ export {
 
 type ServerExternalPorts = Exclude<CoreExternalPorts, UserDirectory>;
 
-import { AddressBookPortsUnconfigured } from "./addressBooks";
+import { AddressBookPortsLive } from "./addressBooks";
 
 const PdfSupportingPortsLive = Layer.mergeAll(BlobStorageLive, ShareLinkKeysLive);
 
@@ -51,5 +51,5 @@ export const CoreExternalPortsLive: Layer.Layer<
   InvitationTokensLive,
   PdfRenderersLive.pipe(Layer.provide(PdfSupportingPortsLive)),
   WorkflowStartersLive,
-  AddressBookPortsUnconfigured,
+  AddressBookPortsLive,
 );

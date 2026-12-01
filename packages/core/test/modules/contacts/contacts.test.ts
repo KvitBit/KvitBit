@@ -477,6 +477,7 @@ describe("Contacts authorization and tenancy", () => {
       overwrite: unused,
       findByRemoteUid: unused,
       anchorsOf: unused,
+      anchorsOnBook: unused,
       hasAnchors: unused,
       search: unused,
     });
@@ -508,6 +509,7 @@ describe("Contacts authorization and tenancy", () => {
       overwrite: () => Effect.fail(StoreUnavailable.make({})),
       findByRemoteUid: () => Effect.fail(StoreUnavailable.make({})),
       anchorsOf: () => Effect.fail(StoreUnavailable.make({})),
+      anchorsOnBook: () => Effect.fail(StoreUnavailable.make({})),
       hasAnchors: () => Effect.fail(StoreUnavailable.make({})),
       search: () => Effect.fail(StoreUnavailable.make({})),
     });

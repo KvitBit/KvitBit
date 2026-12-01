@@ -21,6 +21,7 @@ import * as Layer from "effect/Layer";
 import { CoreModulesLive } from "../compose/CoreLive";
 import {
   AddressBooksRepoMemory,
+  AlertSinkTest,
   ContactsBackendRepoMemory,
   FakeRemoteBookLayer,
   SecretBoxTest,
@@ -89,6 +90,7 @@ export const TestCoreFakes = (users: ReadonlyArray<DirectoryUser> = []) =>
     ShareLinkKeysTest,
     FakeRemoteBookLayer,
     SecretBoxTest,
+    AlertSinkTest,
   );
 
 export interface TestCoreOptions extends InMemoryPortsOptions {

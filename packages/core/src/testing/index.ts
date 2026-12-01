@@ -7,6 +7,7 @@
 // Module test layers, memory repositories, fakes and their controls -------------------------
 export {
   AddressBooksRepoMemory,
+  AlertSinkTest,
   ContactsBackendRepoMemory,
   FakeRemoteBook,
   FakeRemoteBookLayer,

@@ -1,7 +1,8 @@
 /** BYO address book module (carddav-design §2-§6, §8). */
 
 export { applyFetch, fetchAnchor } from "./anchors";
-export { FakeRemoteBook, FakeRemoteBookLayer, SecretBoxTest } from "./fakes";
+export { AddressBookAnchorsLive } from "./anchorsLive";
+export { AlertSinkTest, FakeRemoteBook, FakeRemoteBookLayer, SecretBoxTest } from "./fakes";
 export type { AddressBookHealthPatch, AddressBookHealthRow } from "./healthRepo";
 export { AddressBookHealthRepo } from "./healthRepo";
 export { AddressBookHealthRepoLive } from "./healthRepoLive";

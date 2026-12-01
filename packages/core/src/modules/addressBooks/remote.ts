@@ -42,7 +42,7 @@ export const sealCredentials = Effect.fn("AddressBooks.sealCredentials")(functio
 
 /** The connection of a stored book; a credential that does not open is `Unavailable`. */
 export const connectionOf = Effect.fn("AddressBooks.connectionOf")(function* (
-  book: AddressBookRow,
+  book: Pick<AddressBookRow, "workspaceId" | "id" | "kind" | "url" | "authCiphertext">,
   timeout: RemoteBookConnection["timeout"],
 ) {
   if (book.authCiphertext === null) {
