@@ -14,7 +14,13 @@
  */
 import { BunHttpServer } from "@effect/platform-bun";
 import { type BotProtection, NoopBotProtection } from "@kvitbit/adapters/altcha";
+import {
+  DEV_PUSH_TOKEN_KEY,
+  layerDisabledPush,
+  layerPushTokenCipher,
+} from "@kvitbit/adapters/push";
 import { ApiKeyId, type Principal, SESSION_COOKIE, Unauthorized } from "@kvitbit/api-contract";
+import { PushDevicesLive } from "@kvitbit/core";
 import { TestCore, type TestCoreOptions } from "@kvitbit/core/testing";
 import {
   Caller,
@@ -24,7 +30,7 @@ import {
   WorkspaceId,
   Workspaces,
 } from "@kvitbit/domain/contract";
-import type { EmailSender } from "@kvitbit/domain/ports";
+import type { EmailSender, PushSender } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -47,6 +53,7 @@ import { PrincipalResolver } from "../../src/auth/PrincipalResolver";
 import { PrincipalResolverLive } from "../../src/auth/PrincipalResolverLive";
 import { HttpConfigTest, HttpRoutesLive, RateLimiterMemory } from "../../src/http";
 import { acceptLanguageLocale, bearerToken } from "../../src/http/edge/request";
+import { PushDevicesRepoSql } from "../../src/persistence";
 import { ServerDocumentProjectionsLive } from "../../src/projections/documents";
 import { type Analytics, AnalyticsNoop } from "../../src/runtime/analytics";
 import { TestDatabase } from "./database";
@@ -138,6 +145,8 @@ export interface HarnessOptions extends TestCoreOptions {
   readonly config?: Parameters<typeof HttpConfigTest>[0];
   readonly analytics?: Layer.Layer<Analytics>;
   readonly feedbackFetch?: typeof globalThis.fetch;
+  /** Push transport; defaults to `disabled`, as in an unconfigured deployment. */
+  readonly pushSender?: Layer.Layer<PushSender>;
 }
 
 export const makeHarness = (options: HarnessOptions = {}) => {
@@ -157,7 +166,17 @@ export const makeHarness = (options: HarnessOptions = {}) => {
     options.analytics ?? AnalyticsNoop,
   ).pipe(Layer.provideMerge(TestClock.layer()));
   const botLayer = (options.botProtection ?? NoopBotProtection).pipe(Layer.provide(dbAndCore));
-  const baseCore = Layer.merge(dbAndCore, botLayer);
+  const pushLayer = PushDevicesLive.pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        PushDevicesRepoSql,
+        options.pushSender ?? layerDisabledPush,
+        layerPushTokenCipher(DEV_PUSH_TOKEN_KEY),
+      ),
+    ),
+    Layer.provide(dbAndCore),
+  );
+  const baseCore = Layer.mergeAll(dbAndCore, botLayer, pushLayer);
   const authLayer = (
     options.authOverrides === undefined
       ? AuthServerLive

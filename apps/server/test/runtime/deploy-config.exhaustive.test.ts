@@ -23,7 +23,7 @@ import { NoQueriesSqlLive } from "./no-queries-sql";
 
 import { describe, expect, test } from "bun:test";
 import { BotProtection } from "@kvitbit/adapters/altcha";
-import { EmailSender } from "@kvitbit/domain/ports";
+import { EmailSender, PushSender, PushTokenCipher } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -73,10 +73,13 @@ import {
   makeRuntimeEnvLayer,
   PROD_BOT_PROTECTION_MODES,
   PROD_EMAIL_MODES,
+  PROD_PUSH_MODES,
+  PUSH_MODES,
   RESOLVED_BOT_PROTECTION_MODES,
   RESOLVED_EMAIL_MODES,
   resolveBotProtectionConfig,
   resolveKvitbitEnv,
+  resolvePushConfig,
   SERVER_WORKLOADS,
   validateServerRuntimeEnv,
 } from "../../src/config-contract";
@@ -84,6 +87,7 @@ import { HttpConfig, HttpConfigLive } from "../../src/http/config";
 import { MobileConfig, MobileConfigLive } from "../../src/http/mobile/config";
 import { makeBlobStorageLayer } from "../../src/wiring/blob";
 import { makeEmailSenderLayer } from "../../src/wiring/email";
+import { makePushLayers } from "../../src/wiring/push";
 
 const encodeJsonValue = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown));
 const encodeJson = Fn.flow(encodeJsonValue, Result.getOrThrow);
@@ -337,6 +341,15 @@ describe("verify-deploy-config: finite domain size guards", () => {
     expect(SECRET_FLAG_ENV_VARS.length).toBe(6);
     expect(REQUIRED_GCP_VARS.length).toBe(7);
     expect(FORBIDDEN_OPT_OUT_ENV_VARS.length).toBe(9);
+    expect(PUSH_MODES).toEqual([
+      "disabled",
+      "console",
+      "capture",
+      "fcm",
+      "web-push",
+      "fcm+web-push",
+    ]);
+    expect(PROD_PUSH_MODES).toEqual(["disabled", "fcm", "web-push", "fcm+web-push"]);
   });
 });
 
@@ -2573,5 +2586,266 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
     expect(validateDeployPreflight({ ...validNormal, KVITBIT_REPO_VARS_JSON: "[]" }).ok).toBe(
       false,
     );
+  });
+});
+
+// -----------------------------------------------------------------------------
+// 5. Push (ADR-0010): optional, `disabled` by default and allowed in production
+
+describe("verify-deploy-config: push configuration", () => {
+  // Independent oracle, written from ADR-0010 and the brief, never calling the implementation.
+  const SPEC_PUSH_MODES = new Set([
+    "disabled",
+    "console",
+    "capture",
+    "fcm",
+    "web-push",
+    "fcm+web-push",
+  ]);
+  const SPEC_NON_PROD_PUSH = new Set(["console", "capture"]);
+  const SPEC_FCM = new Set(["fcm", "fcm+web-push"]);
+  const SPEC_WEB = new Set(["web-push", "fcm+web-push"]);
+  const MODE_CASES = ["absent", ...PUSH_MODES, "apns"] as const;
+  const KEY_CASES = ["absent", "valid", "short"] as const;
+  const FCM_CASES = ["absent", "valid", "no_project", "invalid"] as const;
+  const PROJECT_CASES = ["absent", "present"] as const;
+  const VAPID_CASES = ["absent", "valid", "bad_public", "bad_private", "bad_subject"] as const;
+
+  const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+  const b64url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
+  const VALID_KEY = b64(new Uint8Array(32).fill(7));
+  const SHORT_KEY = b64(new Uint8Array(16).fill(7));
+
+  const material = async () => {
+    const rsa = await crypto.subtle.generateKey(
+      {
+        name: "RSASSA-PKCS1-v1_5",
+        modulusLength: 2048,
+        publicExponent: new Uint8Array([1, 0, 1]),
+        hash: "SHA-256",
+      },
+      true,
+      ["sign", "verify"],
+    );
+    const der = new Uint8Array(await crypto.subtle.exportKey("pkcs8", rsa.privateKey));
+    const pem = `-----BEGIN PRIVATE KEY-----\n${b64(der)}\n-----END PRIVATE KEY-----\n`;
+    const ec = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
+      "sign",
+    ]);
+    const jwk = await crypto.subtle.exportKey("jwk", ec.privateKey);
+    const vapidPublic = b64url(new Uint8Array(await crypto.subtle.exportKey("raw", ec.publicKey)));
+    return {
+      fcm: {
+        valid: encodeJson({
+          project_id: "kvitbit-push",
+          client_email: "push@x.iam",
+          private_key: pem,
+        }),
+        no_project: encodeJson({ client_email: "push@x.iam", private_key: pem }),
+        invalid: "{not json",
+      },
+      vapid: { publicKey: vapidPublic, privateKey: jwk.d ?? "" },
+    };
+  };
+
+  type Material = Awaited<ReturnType<typeof material>>;
+  type ModeCase = (typeof MODE_CASES)[number];
+  type FcmCase = (typeof FCM_CASES)[number];
+  type VapidCase = (typeof VAPID_CASES)[number];
+
+  const vapidVars = (m: Material, c: VapidCase): Record<string, string> => {
+    if (c === "absent") return {};
+    return {
+      KVITBIT_VAPID_PUBLIC_KEY: c === "bad_public" ? b64url(new Uint8Array(33)) : m.vapid.publicKey,
+      KVITBIT_VAPID_PRIVATE_KEY:
+        c === "bad_private" ? b64url(new Uint8Array(31)) : m.vapid.privateKey,
+      KVITBIT_VAPID_SUBJECT: c === "bad_subject" ? "ops@kvitbit.cz" : "mailto:ops@kvitbit.cz",
+    };
+  };
+
+  const pushVars = (
+    m: Material,
+    mode: ModeCase,
+    key: (typeof KEY_CASES)[number],
+    fcm: FcmCase,
+    project: (typeof PROJECT_CASES)[number],
+    vapid: VapidCase,
+  ): Record<string, string> => ({
+    ...(mode !== "absent" && { KVITBIT_PUSH_MODE: mode }),
+    ...(key !== "absent" && {
+      KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY: key === "valid" ? VALID_KEY : SHORT_KEY,
+    }),
+    ...(fcm !== "absent" && { KVITBIT_FCM_SERVICE_ACCOUNT_JSON: m.fcm[fcm] }),
+    ...(project === "present" && { KVITBIT_FCM_PROJECT_ID: "kvitbit-override" }),
+    ...vapidVars(m, vapid),
+  });
+
+  const specPushOk = (
+    env: KvitbitEnv,
+    modeCase: ModeCase,
+    key: (typeof KEY_CASES)[number],
+    fcm: FcmCase,
+    project: (typeof PROJECT_CASES)[number],
+    vapid: VapidCase,
+  ): boolean => {
+    const mode = modeCase === "absent" ? "disabled" : modeCase;
+    if (!SPEC_PUSH_MODES.has(mode)) return false;
+    if (env === "production" && SPEC_NON_PROD_PUSH.has(mode)) return false;
+    const transport = SPEC_FCM.has(mode) || SPEC_WEB.has(mode);
+    if (key === "short" || (transport && key === "absent")) return false;
+    if (SPEC_FCM.has(mode)) {
+      if (fcm === "absent" || fcm === "invalid") return false;
+      if (fcm === "no_project" && project === "absent") return false;
+    }
+    if (SPEC_WEB.has(mode) && vapid !== "valid") return false;
+    // VAPID keys are optional elsewhere but, once a public key is given, must be complete and valid.
+    if (!SPEC_WEB.has(mode) && vapid !== "absent" && vapid !== "valid") return false;
+    return true;
+  };
+
+  const BASE = {
+    DATABASE_URL: "postgres://a/b",
+    BETTER_AUTH_SECRET: "secret",
+    ALTCHA_HMAC_KEY: "synthetic-altcha-hmac-key",
+    APP_ORIGIN: "https://kvitbit.cz",
+    EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
+    RESEND_API_KEY: "re_key",
+    KVITBIT_BLOB_DRIVER: "gcs",
+    KVITBIT_BLOB_BUCKET: "kvitbit-blobs",
+  } satisfies Record<string, string>;
+
+  test("resolvePushConfig and validateServerRuntimeEnv match the oracle across all 4,800 push states", async () => {
+    const m = await material();
+    let checked = 0;
+    for (const env of KVITBIT_ENVS) {
+      for (const mode of MODE_CASES) {
+        for (const key of KEY_CASES) {
+          for (const fcm of FCM_CASES) {
+            for (const project of PROJECT_CASES) {
+              for (const vapid of VAPID_CASES) {
+                checked++;
+                const vars = pushVars(m, mode, key, fcm, project, vapid);
+                const expected = specPushOk(env, mode, key, fcm, project, vapid);
+                const label = `${env} mode=${mode} key=${key} fcm=${fcm} project=${project} vapid=${vapid}`;
+                const direct = resolvePushConfig(env, {
+                  mode: vars["KVITBIT_PUSH_MODE"],
+                  tokenKey: vars["KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY"],
+                  fcmServiceAccountJson: vars["KVITBIT_FCM_SERVICE_ACCOUNT_JSON"],
+                  fcmProjectId: vars["KVITBIT_FCM_PROJECT_ID"],
+                  vapidPublicKey: vars["KVITBIT_VAPID_PUBLIC_KEY"],
+                  vapidPrivateKey: vars["KVITBIT_VAPID_PRIVATE_KEY"],
+                  vapidSubject: vars["KVITBIT_VAPID_SUBJECT"],
+                });
+                expect(direct.ok, `resolvePushConfig ${label}`).toBe(expected);
+                const specMode: string = mode === "absent" ? "disabled" : mode;
+                const specProject = project === "present" ? "kvitbit-override" : "kvitbit-push";
+                expect<string | undefined>(direct.ok ? direct.value.mode : undefined, label).toBe(
+                  expected ? specMode : undefined,
+                );
+                expect(direct.ok ? direct.value.fcm?.projectId : undefined, label).toBe(
+                  expected && SPEC_FCM.has(specMode) ? specProject : undefined,
+                );
+                for (const workload of SERVER_WORKLOADS) {
+                  const res = validateServerRuntimeEnv(
+                    { KVITBIT_ENV: env, ...BASE, ...vars },
+                    workload,
+                  );
+                  expect(res.ok, `validateServerRuntimeEnv ${workload} ${label}`).toBe(expected);
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(checked).toBe(4800);
+  });
+
+  test("unset push is disabled in every environment, production included", () => {
+    for (const env of KVITBIT_ENVS) {
+      const res = validateServerRuntimeEnv({ KVITBIT_ENV: env, ...BASE }, "server");
+      expect(res.ok && res.value.push.mode, env).toBe("disabled");
+    }
+  });
+
+  test("live loadBootRuntimeConfig reads push variables and rejects non-production modes in production", async () => {
+    for (const mode of ["console", "capture"]) {
+      const env = { KVITBIT_ENV: "production", ...BASE, KVITBIT_PUSH_MODE: mode };
+      for (const workload of SERVER_WORKLOADS) {
+        const live = await Effect.runPromise(
+          loadBootRuntimeConfig(workload).pipe(
+            Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
+            Effect.result,
+          ),
+        );
+        expect(Result.isFailure(live) && String(live.failure), `${workload} ${mode}`).toContain(
+          "Invalid runtime config (KVITBIT_PUSH_MODE)",
+        );
+      }
+    }
+    const fcmMissingKey = { KVITBIT_ENV: "staging", ...BASE, KVITBIT_PUSH_MODE: "fcm" };
+    const live = await Effect.runPromise(
+      loadBootRuntimeConfig("worker").pipe(
+        Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: fcmMissingKey }))),
+        Effect.result,
+      ),
+    );
+    expect(Result.isFailure(live) && String(live.failure)).toContain(
+      "Invalid runtime config (KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY)",
+    );
+  });
+
+  test("makePushLayers builds the sender and cipher every accepted mode implies", async () => {
+    const m = await material();
+    let built = 0;
+    for (const env of KVITBIT_ENVS) {
+      for (const mode of PUSH_MODES) {
+        for (const key of ["absent", "valid"] as const) {
+          const vars = pushVars(
+            m,
+            mode,
+            key,
+            "valid",
+            "absent",
+            SPEC_WEB.has(mode) ? "valid" : "absent",
+          );
+          const resolved = resolvePushConfig(env, {
+            mode: vars["KVITBIT_PUSH_MODE"],
+            tokenKey: vars["KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY"],
+            fcmServiceAccountJson: vars["KVITBIT_FCM_SERVICE_ACCOUNT_JSON"],
+            vapidPublicKey: vars["KVITBIT_VAPID_PUBLIC_KEY"],
+            vapidPrivateKey: vars["KVITBIT_VAPID_PRIVATE_KEY"],
+            vapidSubject: vars["KVITBIT_VAPID_SUBJECT"],
+          });
+          if (!resolved.ok) continue;
+          built++;
+          const label = `${env} ${mode} key=${key}`;
+          const program = Effect.gen(function* () {
+            const sender = yield* PushSender;
+            const cipher = yield* PushTokenCipher;
+            const roundTrip = yield* Effect.exit(
+              Effect.flatMap(cipher.encrypt("tok"), cipher.decrypt),
+            );
+            return { sender, roundTrip };
+          });
+          const { sender, roundTrip } = await Effect.runPromise(
+            program.pipe(
+              Effect.provide(makePushLayers({ env, resolved: resolved.value })),
+              Effect.scoped,
+            ),
+          );
+          expect(sender.enabled, label).toBe(mode !== "disabled");
+          expect(sender.vapidPublicKey, label).toBe(SPEC_WEB.has(mode) ? m.vapid.publicKey : null);
+          // Without a key only production refuses to encrypt (development key elsewhere).
+          const cipherWorks = key === "valid" || env !== "production";
+          expect(roundTrip._tag === "Success" && roundTrip.value === "tok", label).toBe(
+            cipherWorks,
+          );
+        }
+      }
+    }
+    // 5 envs x 6 modes x 2 key states, minus production console/capture (4) and
+    // keyless transports (5 envs x 3 modes).
+    expect(built).toBe(60 - 4 - 15);
   });
 });
