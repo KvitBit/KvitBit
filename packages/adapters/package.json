@@ -14,6 +14,7 @@
     "./templates/email": "./src/templates/email/index.ts",
     "./pdf": "./src/pdf/index.ts",
     "./qr": "./src/qr/index.ts",
+    "./vcard": "./src/vcard/index.ts",
     "./jobs": "./src/jobs/index.ts",
     "./importers": "./src/importers/index.ts",
     "./testing": "./src/testing/index.ts",
