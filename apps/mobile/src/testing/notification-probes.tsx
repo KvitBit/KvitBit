@@ -64,7 +64,7 @@ export function TimingProbe(props: {
   readonly loaded: Preferences;
   readonly sink: (timing: NotificationTiming) => void;
 }) {
-  props.sink(useNotificationTiming(props.loaded));
+  props.sink(useNotificationTiming({ loaded: props.loaded, emailEnabled: () => false }));
   return null;
 }
 

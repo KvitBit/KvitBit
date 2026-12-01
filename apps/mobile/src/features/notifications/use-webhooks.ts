@@ -60,7 +60,8 @@ function useWebhookRunner() {
       forkFeatureEffect(
         Effect.gen(function* () {
           const result = yield* Effect.promise(() => api.run(call));
-          setState((s) => ({ ...s, busy: null }));
+          // Clear only our own busy marker; another call may have started since.
+          setState((s) => (s.busy === busy ? { ...s, busy: null } : s));
           if (result._tag !== "Ok") return setError(result.error);
           onOk(result.value);
         }),

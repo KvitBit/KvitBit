@@ -144,6 +144,15 @@ describe("notification settings hooks against a stub API", () => {
     current().setDigest("member.joined", "daily");
     await waitForRender({ check: () => current().error !== null, attempts: 50, label: "revert" });
     expect(current().prefs.preferences[0]?.digestMode).toBe("instant");
+    // The failed digest reverts only itself; the saved zone stays.
+    expect(current().prefs.timeZone).toBe("UTC");
+    // The probe's email toggle is off, so the digest PATCH must not switch email back on.
+    current().setDigest("member.joined", "weekly");
+    await waitForRender({
+      check: () => Str.includes("weekly")(requests.at(-1)?.body ?? ""),
+      attempts: 50,
+    });
+    expect(requests.at(-1)?.body).toContain('"enabled":false');
 
     const before = requests.length;
     current().commitQuiet({ enabled: true, start: "25:00", end: "07:00" });
@@ -153,6 +162,43 @@ describe("notification settings hooks against a stub API", () => {
     await waitForRender({ check: () => requests.length > before, attempts: 50 });
     expect(current().quietError).toBeNull();
     expect(requests.at(-1)?.body).toContain('"quietHours"');
+  });
+
+  test("useNotificationTiming rolls back a failed quiet save and turns off despite a bad draft", async () => {
+    let timing: Probed<Parameters<typeof TimingProbe>[0]> | undefined;
+    const current = () => {
+      if (timing === undefined) throw new Error("timing not rendered");
+      return timing;
+    };
+    const loaded = decode(NotificationPreferences, prefsJson("Europe/Prague"));
+    await root.render(
+      within(
+        <TimingProbe
+          key="quiet"
+          loaded={loaded}
+          sink={(v) => {
+            timing = v;
+          }}
+        />,
+      ),
+    );
+    failNext = true;
+    current().commitQuiet({ enabled: true, start: "22:00", end: "07:00" });
+    await waitForRender({ check: () => current().error !== null, attempts: 50 });
+    expect(current().quiet.enabled).toBe(false);
+    expect(current().prefs.quietHours.enabled).toBe(false);
+
+    current().commitQuiet({ enabled: true, start: "21:00", end: "06:00" });
+    await waitForRender({ check: () => current().error === null, attempts: 50 });
+    current().editQuiet({ enabled: true, start: "2", end: "06:00" });
+    await waitForRender({ check: () => current().quiet.start === "2", attempts: 50 });
+    const before = requests.length;
+    current().commitQuiet({ enabled: false, start: "2", end: "06:00" });
+    await waitForRender({ check: () => requests.length > before, attempts: 50 });
+    expect(requests.at(-1)?.body).toContain(
+      '"quietHours":{"enabled":false,"start":"21:00","end":"06:00"}',
+    );
+    expect(current().quietError).toBeNull();
   });
 
   test("useWorkspaceOverrides overrides a cell and resets it to inherit", async () => {
