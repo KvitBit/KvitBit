@@ -90,7 +90,8 @@ export const fetchUnread = Effect.fn("fetchUnread")(
     const response = yield* fetchBrowser({
       request: etag === null ? base : HttpClientRequest.setHeader(base, "if-none-match", etag),
     });
-    const next = response.headers["etag"] ?? etag;
+    const { etag: fresh } = response.headers;
+    const next = fresh ?? etag;
     if (response.status === 304) return Message.PolledUnread({ count: null, etag: next });
     if (response.status !== 200) return Message.PolledUnread({ count: null, etag });
     const body = yield* Effect.flatMap(response.text, decodeCount);
@@ -234,6 +235,7 @@ const clickNotification = (model: Model, id: NotificationId): NotificationsRetur
   };
 };
 
+/** Refetches System Notices on every tick so added or expired notices reach open tabs; skips while one is in flight. */
 const tick = (model: Model): NotificationsReturn => {
   if (model.session._tag !== "SignedIn") return { model };
   const loadNotices = !model.notifications.noticesRequested;
@@ -285,7 +287,11 @@ const updateNotificationsImpl = (
       return pollResult(model, message);
     case "GotSystemNotices":
       return {
-        model: withState(model, { notices: message.notices, dismissed: message.dismissed }),
+        model: withState(model, {
+          notices: message.notices,
+          dismissed: message.dismissed,
+          noticesRequested: false,
+        }),
       };
     case "FailedSystemNotices":
       return { model: withState(model, { noticesRequested: false }) };

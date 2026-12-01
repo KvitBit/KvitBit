@@ -79,7 +79,7 @@ const mockFetch = (handle: (request: Request) => Response) =>
   );
 
 describe("shell notifications", () => {
-  test("a tick polls the unread count and loads System Notices once, signed in only", () => {
+  test("a tick polls the unread count and refetches System Notices once the last load settles, signed in only", () => {
     const first = updateNotifications(boot(), Message.TickedNotifications());
     expect(operationNames(first.commands)).toEqual([
       "Notifications.UnreadCount",
@@ -87,6 +87,13 @@ describe("shell notifications", () => {
     ]);
     const second = updateNotifications(first.model, Message.TickedNotifications());
     expect(operationNames(second.commands)).toEqual(["Notifications.UnreadCount"]);
+    const loaded = updateNotifications(
+      second.model,
+      Message.GotSystemNotices({ notices: [], dismissed: [] }),
+    );
+    expect(
+      operationNames(updateNotifications(loaded.model, Message.TickedNotifications()).commands),
+    ).toEqual(["Notifications.UnreadCount", "Notifications.SystemNotices"]);
     expect(updateNotifications(boot(anonymous), Message.TickedNotifications()).commands).toBe(
       undefined,
     );

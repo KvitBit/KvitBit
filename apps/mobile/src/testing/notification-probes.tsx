@@ -4,6 +4,7 @@ import type { WorkspaceSummary } from "@kvitbit/domain/contract";
 import type { PreferenceRow } from "@kvitbit/ui-port/view-models";
 import { type Inbox, useInbox } from "../features/notifications/use-inbox";
 import { useNotificationPreferences } from "../features/notifications/use-notification-preferences";
+import { useSystemNotices } from "../features/notifications/use-system-notices";
 import { useUnreadPoll } from "../features/notifications/use-unread-poll";
 
 export function UnreadPollProbe(props: {
@@ -27,5 +28,13 @@ export function PreferencesProbe(props: {
   readonly sink: (prefs: ReturnType<typeof useNotificationPreferences>) => void;
 }) {
   props.sink(useNotificationPreferences(props.loaded));
+  return null;
+}
+
+export function SystemNoticesProbe(props: {
+  readonly signedIn: boolean;
+  readonly sink: (notices: ReturnType<typeof useSystemNotices>) => void;
+}) {
+  props.sink(useSystemNotices({ signedIn: props.signedIn, retryAfter: "10 millis" }));
   return null;
 }

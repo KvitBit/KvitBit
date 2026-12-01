@@ -98,7 +98,8 @@ const expire = Effect.fn("notice.expire")(function* (raw: string | undefined) {
   yield* Console.log(`expired ${id}`);
 });
 
-const run = (args: ReadonlyArray<string>) => {
+/** Runs one `notice` subcommand; exported for tests. */
+export const run = (args: ReadonlyArray<string>) => {
   switch (args[0]) {
     case "add":
       return add(args.slice(1));

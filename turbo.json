@@ -138,6 +138,10 @@
       "inputs": ["scripts/alert-inbox/**", "infra/alchemy/src/mail-forwarder/mime.ts"],
       "outputs": []
     },
+    "//#test:system-notice": {
+      "inputs": ["scripts/system-notice*.ts", "packages/db/drizzle/**"],
+      "outputs": []
+    },
     "//#check:bun-nix": {
       "inputs": [
         "bun.lock",
