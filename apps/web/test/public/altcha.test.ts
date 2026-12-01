@@ -6,6 +6,7 @@ import { createChallenge, verifySolution } from "altcha-lib";
 import { deriveKey as deriveSha } from "altcha-lib/algorithms/sha";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
@@ -35,6 +36,7 @@ test("an invalid worker reply falls back and interruption terminates a pending w
   );
   const solve = fetchAndSolveBotProof("sign_in", (result) => result).pipe(
     Effect.provide(WebServicesLive),
+    Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),
   );
   try {
     const badReply = Effect.runFork(solve);

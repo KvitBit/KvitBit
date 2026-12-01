@@ -389,9 +389,11 @@ const GetWorkspaceResult = Schema.Struct({
   series: Schema.Array(NumberingSeriesView),
 });
 export const DocumentResult = Schema.Struct({ document: DocumentView });
-/** A `resource_link` to `kvitbit://documents/{id}/pdf`; embedded as a blob when under 1 MB. */
+/** A short-lived HTTPS download URL plus `kvitbit://documents/{id}/pdf`; embedded as a blob when under 1 MB. */
 const DocumentPdfResult = Schema.Struct({
   uri: Schema.String,
+  downloadUrl: Schema.String,
+  expiresAt: Schema.String,
   mimeType: Schema.Literal("application/pdf"),
   filename: Schema.String,
   embedded: Schema.Boolean,
@@ -821,6 +823,8 @@ export const MCP_RESOURCES: ReadonlyArray<McpResourceDefinition> = [
 /** Embedded PDF blobs stop at 1 MB; resource blobs over 5 MB are refused. */
 export const MCP_EMBEDDED_PDF_MAX_BYTES = 1024 * 1024;
 export const MCP_RESOURCE_BLOB_MAX_BYTES = 5 * 1024 * 1024;
+export const MCP_PDF_DOWNLOAD_PATH = "/mcp/downloads/pdf";
+export const MCP_PDF_DOWNLOAD_TTL_SECONDS = 600;
 
 export const documentPdfUri = (documentId: DocumentId): string =>
   `kvitbit://documents/${documentId}/pdf`;

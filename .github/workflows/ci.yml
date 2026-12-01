@@ -109,7 +109,7 @@ jobs:
       - run: bun run coverage
       - run: bun run crapload:crap
 
-  static-mounts:
+  smoke-test:
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 15
     services:
