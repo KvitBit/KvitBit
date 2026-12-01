@@ -33,7 +33,6 @@ const text = copy({
   cs: {
     pick: "Vizuální zpětná vazba",
     stop: "Ukončit výběr",
-    selectArea: "Vybrat oblast",
     cancelArea: "Zrušit oblast",
     attachArea: "Přidat oblast",
     retakeArea: "Vybrat znovu",
@@ -65,7 +64,6 @@ const text = copy({
   en: {
     pick: "Visual feedback",
     stop: "Stop picking",
-    selectArea: "Select area",
     cancelArea: "Cancel area",
     attachArea: "Attach area",
     retakeArea: "Retake",
@@ -250,7 +248,6 @@ const layoutComposer = (
 const initializeControls = (
   {
     composer,
-    area,
     pickLabel,
     screenshotImage,
     retakeArea,
@@ -268,7 +265,6 @@ const initializeControls = (
 ) => {
   const nativePopover = Predicate.isFunction(composer.showPopover);
   if (nativePopover) composer.setAttribute("popover", "manual");
-  area.textContent = text(locale, "selectArea");
   pickLabel.textContent = text(locale, "pick");
   screenshotImage.alt = text(locale, "screenshotAlt");
   retakeArea.textContent = text(locale, "retakeArea");
@@ -416,10 +412,16 @@ class FeedbackOverlay {
   }
 
   private listenToToolbarControls() {
-    const { area, pick, review, dismiss, toast } = this.controls;
+    const { pick, review, dismiss, toast } = this.controls;
     const { signal } = this;
-    area.addEventListener("click", () => this.setSelectingArea(!this.selectingArea), { signal });
-    pick.addEventListener("click", () => this.setPicking(!this.picking), { signal });
+    pick.addEventListener(
+      "click",
+      () => {
+        if (this.selectingArea) this.setSelectingArea(false);
+        else this.setPicking(!this.picking);
+      },
+      { signal },
+    );
     review.addEventListener(
       "click",
       () => {
@@ -542,27 +544,27 @@ class FeedbackOverlay {
 
   private refreshToolbar(busy: boolean) {
     this.refreshPickButton(busy);
-    this.refreshAreaButton(busy);
+    this.refreshAreaScrim();
     this.refreshReviewButton(busy);
   }
 
   private refreshPickButton(busy: boolean) {
     const { pickLabel, pick } = this.controls;
-    pickLabel.textContent = text(this.locale, this.picking ? "stop" : "pick");
-    pick.setAttribute("aria-pressed", String(this.picking));
-    pick.disabled = busy || (!this.picking && this.pins.length >= FEEDBACK_LIMITS.pins);
-  }
-
-  private refreshAreaButton(busy: boolean) {
-    const { area, areaScrim } = this.controls;
+    const active = this.picking || this.selectingArea;
     const labelKey = this.capturing
       ? "capturing"
       : this.selectingArea
         ? "cancelArea"
-        : "selectArea";
-    area.textContent = text(this.locale, labelKey);
-    area.setAttribute("aria-pressed", String(this.selectingArea));
-    area.disabled = busy;
+        : this.picking
+          ? "stop"
+          : "pick";
+    pickLabel.textContent = text(this.locale, labelKey);
+    pick.setAttribute("aria-pressed", String(active));
+    pick.disabled = busy || (!active && this.pins.length >= FEEDBACK_LIMITS.pins);
+  }
+
+  private refreshAreaScrim() {
+    const { areaScrim } = this.controls;
     areaScrim.hidden = !this.selectingArea;
     areaScrim.dataset["dragging"] = String(
       this.dragStart !== undefined && this.dragCurrent !== undefined,
@@ -693,7 +695,7 @@ class FeedbackOverlay {
 
   private stopSelectingArea() {
     this.setSelectingArea(false);
-    this.controls.area.focus({ preventScroll: true });
+    this.controls.pick.focus({ preventScroll: true });
   }
 
   private showComposer(pin: Pin | undefined) {
@@ -767,7 +769,7 @@ class FeedbackOverlay {
     this.controls.error.hidden = true;
     this.closeComposer();
     this.refresh();
-    this.controls.area.focus({ preventScroll: true });
+    this.controls.pick.focus({ preventScroll: true });
   }
 
   private beginAreaCapture() {
@@ -933,8 +935,7 @@ class FeedbackOverlay {
     if (areaOnly || Str.trim(this.controls.comment.value) === "") {
       this.clearDraft();
       this.refresh();
-      const target = areaOnly ? this.controls.area : this.controls.pick;
-      target.focus({ preventScroll: true });
+      this.controls.pick.focus({ preventScroll: true });
       return;
     }
     this.closeComposer();

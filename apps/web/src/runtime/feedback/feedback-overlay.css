@@ -152,7 +152,6 @@ button:disabled {
 
 .primary,
 #pick[aria-pressed="true"],
-#area[aria-pressed="true"],
 .marker {
   background: var(--accent);
   color: var(--on-accent);
@@ -162,7 +161,6 @@ button:disabled {
 
 .primary:active:enabled,
 #pick[aria-pressed="true"]:active:enabled,
-#area[aria-pressed="true"]:active:enabled,
 .marker:active:enabled {
   background: var(--accent);
   opacity: 0.88;
