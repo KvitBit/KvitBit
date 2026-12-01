@@ -120,6 +120,12 @@ export interface Collection<A extends Row> {
     next: A,
     expectedRevision: number,
   ) => Effect.Effect<A, NotFound | Conflict | UniqueViolation | StoreUnavailable>;
+  /**
+   * Stores `next` at the stored row's revision: no compare-and-set, no bump. Only for
+   * bookkeeping that is not a user edit (a BYO refresh, health state), so it never fails a
+   * concurrent `expectedRevision` save. Lock the row first inside `transaction`.
+   */
+  readonly overwrite: (next: A) => Effect.Effect<A, NotFound | UniqueViolation | StoreUnavailable>;
   /** Hard delete with the same compare-and-set as `update`. */
   readonly remove: (
     workspaceId: WorkspaceId,

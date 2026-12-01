@@ -474,6 +474,10 @@ describe("Contacts authorization and tenancy", () => {
       findActiveByIco: () => Effect.succeedSome(holder(null)),
       insert: unused,
       update: unused,
+      overwrite: unused,
+      findByRemoteUid: unused,
+      anchorsOf: unused,
+      hasAnchors: unused,
       search: unused,
     });
     const layer = ContactsLive.pipe(
@@ -501,6 +505,10 @@ describe("Contacts authorization and tenancy", () => {
       findActiveByIco: () => Effect.fail(StoreUnavailable.make({})),
       insert: () => Effect.fail(StoreUnavailable.make({})),
       update: () => Effect.fail(StoreUnavailable.make({})),
+      overwrite: () => Effect.fail(StoreUnavailable.make({})),
+      findByRemoteUid: () => Effect.fail(StoreUnavailable.make({})),
+      anchorsOf: () => Effect.fail(StoreUnavailable.make({})),
+      hasAnchors: () => Effect.fail(StoreUnavailable.make({})),
       search: () => Effect.fail(StoreUnavailable.make({})),
     });
     const layer = ContactsLive.pipe(

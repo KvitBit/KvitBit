@@ -107,7 +107,9 @@ const changesOf = (
   before: ContactViewData | null,
   after: ContactViewData,
 ): AuditEntry["changes"] => {
-  const keys = EffectRecord.keys(after);
+  // The remote link is bookkeeping of a BYO anchor, not a user-visible change.
+  const { remote: _remote, ...fields } = after;
+  const keys = EffectRecord.keys(fields);
   return EffectArray.map(
     EffectArray.filter(
       EffectArray.filter(keys, (key) => key !== "id" && key !== "revision"),
