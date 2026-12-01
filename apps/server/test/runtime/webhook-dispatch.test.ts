@@ -13,6 +13,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Order from "effect/Order";
 import * as Schedule from "effect/Schedule";
 import * as Str from "effect/String";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
@@ -32,6 +33,7 @@ const EVENT = AlertEventId.make("01950000-0000-7000-8000-0000000000e1");
 const FLAKY = WebhookId.make("01950000-0000-7000-8000-0000000000b1");
 const PRIVATE = WebhookId.make("01950000-0000-7000-8000-0000000000b2");
 const OTHER_TOPIC = WebhookId.make("01950000-0000-7000-8000-0000000000b3");
+const CORRUPT = WebhookId.make("01950000-0000-7000-8000-0000000000b4");
 
 const hook = (id: WebhookId, url: string, topics: ReadonlyArray<string>, secret: string) => ({
   id,
@@ -95,6 +97,11 @@ test("AlertFanout POSTs to matching webhooks; not-accepted retries, a refused ad
         ...hook(OTHER_TOPIC, "https://hooks.example.com/c", ["export.failed"], secret),
         workspaceId,
       });
+      // Undecryptable secret: recorded as final, and the other webhooks still deliver.
+      yield* repo.insert({
+        ...hook(CORRUPT, "https://hooks.example.com/d", ["member.joined"], "not-a-ciphertext"),
+        workspaceId,
+      });
       const store = yield* CoreStore;
       const notifications = yield* NotificationsRepo;
       yield* store.transaction(
@@ -128,10 +135,11 @@ test("AlertFanout POSTs to matching webhooks; not-accepted retries, a refused ad
   const { status, rows } = exit.value;
   expect(status).toBe("fanned_out");
   const urls = Arr.map(attempts, (m) => m.url);
-  expect(urls).toEqual([
-    "https://hooks.example.com/a",
-    "https://hooks.example.com/a",
+  // Deliveries run concurrently, so only the multiset of POSTs is fixed.
+  expect(Arr.sort(urls, Order.String)).toEqual([
     "https://10.0.0.1/b",
+    "https://hooks.example.com/a",
+    "https://hooks.example.com/a",
   ]);
   expect(Arr.every(attempts, (m) => m.secret === "whsec" && m.eventId === EVENT)).toBe(true);
   const byId = (id: WebhookId) => Option.getOrThrow(Arr.findFirst(rows, (r) => r.id === id));
@@ -140,6 +148,10 @@ test("AlertFanout POSTs to matching webhooks; not-accepted retries, a refused ad
   expect(byId(PRIVATE)).toMatchObject({
     lastDeliveredAt: null,
     lastError: "rejected: private address",
+  });
+  expect(byId(CORRUPT)).toMatchObject({
+    lastDeliveredAt: null,
+    lastError: "rejected: secret_unreadable",
   });
   expect(byId(OTHER_TOPIC)).toMatchObject({ lastDeliveredAt: null, lastError: null });
 }, 30_000);

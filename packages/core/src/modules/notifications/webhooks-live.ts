@@ -62,7 +62,10 @@ const createOp = (deps: Deps) =>
       const { caller: member, workspaceId } = yield* authorizeInWorkspace(caller, ACTION);
       yield* checkUrl(input.url);
       const secret = yield* deps.secrets.generate;
-      const secretCiphertext = yield* deps.cipher.encrypt(secret);
+      // Production without KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY: refuse, don't 500.
+      const secretCiphertext = yield* deps.cipher
+        .encrypt(secret)
+        .pipe(Effect.catchDefect(() => Effect.fail(notConfigured)));
       const at = yield* now;
       const row = yield* deps.store.transaction(
         Effect.gen(function* () {
@@ -283,6 +286,8 @@ const existing = (repo: Deps["repo"], workspaceId: WorkspaceId, id: WebhookId) =
   );
 
 const DISABLED: WebhookTestResult = { delivered: false, status: null, error: "disabled" };
+
+const notConfigured = Invalid.make({ issues: [{ path: ["secret"], code: "request.malformed" }] });
 
 const patched = (before: WebhookRecord, patch: WebhookPatchInput, at: string): WebhookRecord => ({
   ...before,

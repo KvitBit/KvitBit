@@ -10,7 +10,7 @@
 import type { AlertEventId, WebhookId, WorkspaceId } from "@kvitbit/domain/contract";
 import {
   type WebhookNotAccepted,
-  type WebhookRejected,
+  WebhookRejected,
   WebhookSecretCipher,
   WebhookSender,
 } from "@kvitbit/domain/ports";
@@ -83,7 +83,10 @@ export const describeFailure = (error: WebhookRejected | WebhookNotAccepted): st
       ? "network_error"
       : `http_${error.status}`;
 
-/** Decrypts the secret and POSTs `body`, signed by the sender. */
+/**
+ * Decrypts the secret and POSTs `body`, signed by the sender. An unreadable secret (wrong or
+ * rotated key, corrupt row) is final like a refused address: retrying cannot fix it.
+ */
 export const sendSigned = Effect.fn("sendSigned")(function* (
   row: WebhookRecord,
   eventId: string,
@@ -91,7 +94,11 @@ export const sendSigned = Effect.fn("sendSigned")(function* (
 ) {
   const sender = yield* WebhookSender;
   const cipher = yield* WebhookSecretCipher;
-  const secret = yield* cipher.decrypt(row.secretCiphertext);
+  const secret = yield* cipher
+    .decrypt(row.secretCiphertext)
+    .pipe(
+      Effect.catchDefect(() => Effect.fail(WebhookRejected.make({ reason: "secret_unreadable" }))),
+    );
   return yield* sender.send({ url: row.url, secret, body, eventId });
 });
 

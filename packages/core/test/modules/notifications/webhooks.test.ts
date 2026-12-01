@@ -42,7 +42,7 @@ const fail = (kind: Failure | undefined) => {
   return null;
 };
 
-const fakes = (enabled: boolean) => {
+const fakes = (enabled: boolean, keyless = false) => {
   const capture = Layer.effect(
     CaptureWebhooks,
     Effect.all(
@@ -71,7 +71,8 @@ const fakes = (enabled: boolean) => {
   const cipher = Layer.succeed(
     WebhookSecretCipher,
     WebhookSecretCipher.of({
-      encrypt: (secret) => Effect.succeed(`enc:${secret}`),
+      encrypt: (secret) =>
+        keyless ? Effect.die(new Error("not configured")) : Effect.succeed(`enc:${secret}`),
       decrypt: (ciphertext) => Effect.succeed(Str.slice(4)(ciphertext)),
     }),
   );
@@ -87,9 +88,9 @@ const fakes = (enabled: boolean) => {
 type Services = Webhooks | WebhooksRepo | WebhookSender | WebhookSecretCipher | CaptureWebhooks;
 
 const run =
-  (enabled = true) =>
+  (enabled = true, keyless = false) =>
   <A, E>(effect: Effect.Effect<A, E, Env | Services>) =>
-    scenario(Effect.provide(effect, fakes(enabled)));
+    scenario(Effect.provide(effect, fakes(enabled, keyless)));
 
 const H = Effect.service(Webhooks);
 const failNext = (...kinds: ReadonlyArray<Failure>) =>
@@ -222,6 +223,21 @@ describe("Webhooks", () => {
         expect(row?.lastDeliveredAt).not.toBeNull();
         const r3 = yield* deliverWebhook(event.workspaceId, event.id, off.webhook.id);
         expect(r3).toBe("skipped");
+      }),
+    ));
+
+  test("without a configured cipher, create is Invalid instead of a defect", () =>
+    run(
+      false,
+      true,
+    )(
+      Effect.gen(function* () {
+        const s = yield* seed();
+        const hooks = yield* H;
+        const err = yield* failure(hooks.create(s.owner, input));
+        expect(err._tag).toBe("Invalid");
+        const listed = yield* hooks.list(s.owner);
+        expect(listed).toEqual([]);
       }),
     ));
 

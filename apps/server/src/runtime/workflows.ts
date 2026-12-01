@@ -94,8 +94,9 @@ const FanoutFailed = Schema.TaggedStruct("FanoutFailed", { reason: Schema.String
 
 /**
  * Member Alert fan-out (ADR-0009); keyed like `DocumentDelivery` for J1a re-executions. A
- * failure suspends the execution with the row still pending, so `AlertJobs.startFanout`
- * (OutboxReconcile) resumes it.
+ * failed `fanout` suspends the execution with the row still pending, so `AlertJobs.startFanout`
+ * (OutboxReconcile) resumes it. The webhook activities after it run once the row is
+ * `fanned_out`, which nothing resumes, so they never fail: errors become durable retries.
  */
 export const AlertFanoutWorkflow = Workflow.make("kvitbit/AlertFanout", {
   payload: {
@@ -368,6 +369,32 @@ const ALERT_STATUS = Schema.Literals(["pending", "fanning_out", "fanned_out", "f
 const WebhookAttempt = Schema.Literals(["delivered", "rejected", "skipped", "retry"]);
 type WebhookAttempt = typeof WebhookAttempt.Type;
 
+// Store outages and unexpected defects retry on the delivery schedule like a non-2xx.
+const retryLater = () => Effect.succeed("retry" as const);
+
+/** Matching webhook ids, retried durably; `[]` once retries are exhausted. */
+const webhookTargetsDurably = Effect.fn("webhookTargetsDurably")(function* (
+  retrySchedule: Schedule.Schedule<unknown, unknown>,
+  workspaceId: WorkspaceId,
+  alertEventId: AlertEventId,
+) {
+  const retryTargets = yield* makeDurableRetry<null>(retrySchedule, "webhook-targets-retry");
+  let attempt = 0;
+  let targets: ReadonlyArray<WebhookId> | null = null;
+  do {
+    targets = yield* Activity.make({
+      name: `webhook-targets-${attempt}`,
+      success: WebhookId.pipe(Schema.Array, Schema.NullOr),
+      execute: webhookJob.targets(workspaceId, alertEventId).pipe(
+        Effect.orElseSucceed(() => null),
+        Effect.catchDefect(() => Effect.succeed(null)),
+      ),
+    });
+    attempt += 1;
+  } while (targets === null && (yield* retryTargets(null)));
+  return targets ?? [];
+});
+
 /**
  * One durable activity per webhook attempt (ADR-0011). AlertFanout suspends on a failed
  * activity, so a retryable outcome is returned as `retry` and the loop waits on the delivery
@@ -389,10 +416,9 @@ const deliverWebhookDurably = Effect.fn("deliverWebhookDurably")(function* (
     outcome = yield* Activity.make({
       name: `webhook-${webhookId}-${attempt}`,
       success: WebhookAttempt,
-      execute: webhookJob.deliver(workspaceId, alertEventId, webhookId).pipe(
-        Effect.catchTag("WebhookRetry", () => Effect.succeed("retry" as const)),
-        Effect.orDie,
-      ),
+      execute: webhookJob
+        .deliver(workspaceId, alertEventId, webhookId)
+        .pipe(Effect.catch(retryLater), Effect.catchDefect(retryLater)),
     });
     attempt += 1;
   } while (outcome === "retry" && (yield* retryDelivery(outcome)));
@@ -411,14 +437,13 @@ const alertFanoutLayer = (retrySchedule: Schedule.Schedule<unknown, unknown>) =>
           .pipe(Effect.mapError((e) => ({ _tag: "FanoutFailed" as const, reason: e._tag }))),
       }).pipe(Activity.retry({ times: 3 }));
       if (status !== "fanned_out") return status;
-      const targets = yield* Activity.make({
-        name: "webhook-targets",
-        success: Schema.Array(WebhookId),
-        execute: webhookJob.targets(workspaceId, alertEventId).pipe(Effect.orDie),
-      });
-      for (const webhookId of targets) {
-        yield* deliverWebhookDurably(retrySchedule, workspaceId, alertEventId, webhookId);
-      }
+      const targets = yield* webhookTargetsDurably(retrySchedule, workspaceId, alertEventId);
+      // Concurrent, so one failing endpoint does not hold back the others' copies.
+      yield* Effect.forEach(
+        targets,
+        (webhookId) => deliverWebhookDurably(retrySchedule, workspaceId, alertEventId, webhookId),
+        { concurrency: "unbounded", discard: true },
+      );
       return status;
     }),
   );
