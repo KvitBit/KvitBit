@@ -9,9 +9,11 @@
  * - `housekeeping`: expired rows and orphaned attachments, plus daily share-view rollups and the
  *   90-day TTL of notifications, finished alert events and ended System Notices
  * - `addressBookProbe`: starts `AddressBookProbeWorkflow` for each BYO address book due a probe
+ *
+ * plus the server-local `notificationDigestSweep` (ADR-0011), registered outside `cronSpecs`.
  */
 
-import { cronsLayer } from "@kvitbit/adapters/jobs";
+import { type CronSpec, cronsLayer, parseCron } from "@kvitbit/adapters/jobs";
 import {
   AddressBookProbe,
   alertJob,
@@ -19,6 +21,7 @@ import {
   exportJob,
   FxFixings,
   invitationJob,
+  NotificationsModule,
   RecurringModule,
   ReportsModule,
   recurringJob,
@@ -30,7 +33,9 @@ import { BlobStorage } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
+import * as ClusterCron from "effect/cluster/ClusterCron";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
@@ -373,7 +378,43 @@ export const makeCronHandlers = (options: CronHandlerOptions = {}) =>
     addressBookProbe: addressBookProbeSweep,
   }) as const;
 
+const logSweepFailure = (step: string) => (cause: Cause.Cause<unknown>) =>
+  Cause.hasInterrupts(cause)
+    ? Effect.interrupt
+    : Effect.logWarning(`NotificationDigestSweep: ${step} failed`, cause);
+
+/**
+ * Quiet-hours release, then due digests (ADR-0011). Each step logs its own failure so a failed
+ * release never blocks digests.
+ */
+export const notificationDigestSweep = Effect.gen(function* () {
+  yield* NotificationsModule.alertSteps
+    .releaseDeferred()
+    .pipe(Effect.asVoid, Effect.catchCause(logSweepFailure("release")));
+  yield* NotificationsModule.sendDigests().pipe(
+    Effect.asVoid,
+    Effect.catchCause(logSweepFailure("digests")),
+  );
+});
+
+/** Server-local: `@kvitbit/adapters` (and its `cronSpecs`) stays unchanged for this cron. */
+export const notificationDigestSweepSpec: CronSpec = {
+  name: "kvitbit/notification-digest-sweep",
+  expression: "*/5 * * * *",
+  timeZone: "Europe/Prague",
+  skipIfOlderThan: Duration.minutes(10),
+  purpose: "Release due quiet-hours deferrals, then send due daily and weekly digest emails.",
+};
+
+const notificationDigestSweepLive = ClusterCron.make({
+  name: notificationDigestSweepSpec.name,
+  cron: parseCron(notificationDigestSweepSpec),
+  execute: notificationDigestSweep,
+  skipIfOlderThan: notificationDigestSweepSpec.skipIfOlderThan,
+});
+
 /** Live ClusterCrons layer with production defaults. */
-export const CronsLive = cronsLayer(makeCronHandlers()).pipe(
-  Layer.provide(AttachmentInventoryLive),
-);
+export const CronsLive = Layer.merge(
+  cronsLayer(makeCronHandlers()),
+  notificationDigestSweepLive,
+).pipe(Layer.provide(AttachmentInventoryLive));

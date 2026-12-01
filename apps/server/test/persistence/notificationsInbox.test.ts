@@ -129,10 +129,17 @@ test("SQL inbox: keyset paging, workspace filter, unread summary, markRead, pref
         topic: "member.joined",
         channel: "email",
         enabled: false,
+        digestMode: "daily",
       });
       const r4 = yield* repo.preferencesOfUser(user);
       expect(r4).toEqual([
-        { userId: user, topic: "member.joined", channel: "email", enabled: false },
+        {
+          userId: user,
+          topic: "member.joined",
+          channel: "email",
+          enabled: false,
+          digestMode: "daily",
+        },
       ]);
     }).pipe(Effect.provide(Database)),
   );
@@ -150,6 +157,7 @@ const delivery = (n: number, channel: "email" | "push", targetAddress: string) =
   idempotencyKey: `delivery-${n}`,
   attempts: 0,
   lastError: null,
+  deliverAfter: null,
   sentAt: null,
   updatedAt: at(20),
   createdAt: at(20),

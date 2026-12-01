@@ -33,7 +33,11 @@ import {
   DocumentsRepoMemory,
 } from "../modules/documents";
 import { ExpensesRepoMemory } from "../modules/expenses";
-import { AlertJobsMemory, NotificationsRepoMemory } from "../modules/notifications";
+import {
+  AlertJobsMemory,
+  NotificationSettingsRepoMemory,
+  NotificationsRepoMemory,
+} from "../modules/notifications";
 import { NumberingSeriesRepoMemory } from "../modules/numbering";
 import { PaymentsRepoMemory } from "../modules/payments";
 import { PriceListRepoMemory } from "../modules/pricelist";
@@ -72,6 +76,7 @@ export const CoreReposMemory = Layer.mergeAll(
   ContactsBackendRepoMemory,
   FxFixingCacheMemory,
   NotificationsRepoMemory,
+  NotificationSettingsRepoMemory,
 );
 
 /** Fakes for the external ports apps/server implements, with their controls. */

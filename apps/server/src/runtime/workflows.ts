@@ -39,6 +39,7 @@ import {
   IsoDate,
   type Locale,
   NotificationDeliveryId,
+  NotificationDeliveryStatus,
   ScheduleId,
   WebhookId,
   WorkspaceId,
@@ -458,17 +459,19 @@ const notificationDispatchLayer = (retrySchedule: Schedule.Schedule<unknown, unk
     Effect.fn("handleNotificationDispatch")(function* ({ workspaceId, deliveryId }) {
       const claimed = yield* Activity.make({
         name: "claim",
-        success: Schema.Literals(["queued", "sending", "sent", "failed", "skipped"]),
+        success: NotificationDeliveryStatus,
         execute: alertJob.claim(workspaceId, deliveryId).pipe(Effect.orDie),
       });
       if (isTerminalDelivery(claimed)) return claimed;
+      // Never started for a deferred row (releaseDeferred starts it once queued); stop if it is.
+      if (claimed === "deferred") return "skipped";
       const retryDispatch = yield* makeDurableRetry<typeof NotificationRetryError.Type>(
         retrySchedule,
         "notification-retry",
       );
       const dispatched = yield* Activity.make({
         name: "dispatch",
-        success: Schema.Literals(["queued", "sending", "sent", "failed", "skipped"]),
+        success: NotificationDeliveryStatus,
         error: NotificationRetryError,
         execute: alertJob
           .dispatch(workspaceId, deliveryId)
@@ -484,7 +487,7 @@ const notificationDispatchLayer = (retrySchedule: Schedule.Schedule<unknown, unk
       }
       const gaveUp = yield* Activity.make({
         name: "give-up",
-        success: Schema.Literals(["queued", "sending", "sent", "failed", "skipped"]),
+        success: NotificationDeliveryStatus,
         execute: alertJob.giveUp(workspaceId, deliveryId).pipe(Effect.orDie),
       });
       return settledOrFailed(gaveUp);

@@ -15,6 +15,7 @@ import { DocumentsRepoSql } from "./repos/documents";
 import { ExpensesRepoSql } from "./repos/expenses";
 import { ExportsRepoSql } from "./repos/exports";
 import { FxFixingCacheSql } from "./repos/fxcache";
+import { NotificationSettingsRepoSql } from "./repos/notificationSettings";
 import { NotificationsRepoSql } from "./repos/notifications";
 import { NumberingSeriesRepoSql } from "./repos/numbering";
 import { PaymentsRepoSql } from "./repos/payments";
@@ -43,6 +44,7 @@ const CoreReposSql: Layer.Layer<CoreRepos, never, SqlClient.SqlClient> = Layer.m
   ExportsRepoSql,
   FxFixingCacheSql,
   NotificationsRepoSql,
+  NotificationSettingsRepoSql,
   AddressBooksRepoSql,
   ContactsBackendRepoSql,
 );

@@ -39,6 +39,13 @@ import { AlertJobs } from "./jobs";
 import type { AlertEventRecord, NotificationDeliveryRecord, NotificationRecord } from "./record";
 import { renderAlert, renderPush } from "./render";
 import { type NotificationPreference, NotificationsRepo } from "./repo";
+import {
+  defaultSettings,
+  type NotificationSettings,
+  quietUntil,
+  resolvePreference,
+} from "./settings";
+import { NotificationSettingsRepo, type WorkspacePreferenceRecord } from "./settings-repo";
 import { TOPIC_POLICY, type TopicPolicy, targets } from "./topics";
 
 /** Retention of inbox rows and fanned-out events (ADR-0009, J3a exception). */
@@ -61,14 +68,26 @@ const nowIso = Effect.map(DateTime.now, DateTime.formatIso);
 const isTerminal = (status: NotificationDeliveryRecord["status"]) =>
   status === "sent" || status === "failed" || status === "skipped";
 
-const enabled = (
-  prefs: ReadonlyArray<NotificationPreference>,
-  userId: UserId,
+/** One recipient's stored rows for the event's topic (ADR-0011 resolution inputs). */
+interface RecipientPrefs {
+  readonly user: ReadonlyArray<NotificationPreference>;
+  readonly overrides: ReadonlyArray<WorkspacePreferenceRecord>;
+  readonly settings: NotificationSettings;
+}
+
+const effective = (
+  prefs: RecipientPrefs,
+  policy: TopicPolicy,
   channel: NotificationPreference["channel"],
 ) =>
-  EffectArray.findFirst(prefs, (p) => p.userId === userId && p.channel === channel).pipe(
-    Option.match({ onNone: () => true, onSome: (p) => p.enabled }),
-  );
+  resolvePreference({
+    mandatory: channel === "in_app" && policy.mandatoryInApp,
+    channel,
+    override: Option.getOrUndefined(
+      EffectArray.findFirst(prefs.overrides, (p) => p.channel === channel),
+    ),
+    user: Option.getOrUndefined(EffectArray.findFirst(prefs.user, (p) => p.channel === channel)),
+  });
 
 const recipients = Effect.fn("recipients")(function* (
   event: AlertEventRecord,
@@ -85,6 +104,7 @@ const queuedDelivery = Effect.fn("queuedDelivery")(function* (
   notification: { readonly id: NotificationId; readonly workspaceId: WorkspaceId },
   target: { readonly channel: NotificationDeliveryRecord["channel"]; readonly address: string },
   at: string,
+  deliverAfter: string | null,
 ) {
   // Email keeps its ADR-0009 key; push has one row and one key per device.
   const key =
@@ -98,7 +118,9 @@ const queuedDelivery = Effect.fn("queuedDelivery")(function* (
     notificationId: notification.id,
     channel: target.channel,
     targetAddress: target.address,
-    status: "queued",
+    // Quiet hours park the row as `deferred`; OutboxReconcile never reads that status.
+    status: deliverAfter === null ? "queued" : "deferred",
+    deliverAfter,
     workflowAttempt: 0,
     idempotencyKey: key,
     attempts: 0,
@@ -109,29 +131,35 @@ const queuedDelivery = Effect.fn("queuedDelivery")(function* (
   });
 });
 
-/**
- * Active devices that get a push. A missing push preference row means enabled, the same
- * default as email (TOPIC_POLICY has no per-channel default and no topic mandates push).
- */
+/** Active devices that get a push; a missing preference row means enabled. */
 const pushDevices = Effect.fn("pushDevices")(function* (
-  prefs: ReadonlyArray<NotificationPreference>,
+  prefs: RecipientPrefs,
+  policy: TopicPolicy,
   userId: UserId,
 ) {
-  if (!((yield* PushSender).enabled && enabled(prefs, userId, "push"))) return [];
+  if (!((yield* PushSender).enabled && effective(prefs, policy, "push").enabled)) return [];
   return yield* (yield* PushDevicesRepo).activeOfUser(userId);
 });
+
+/** Email this event now (`instant`), later in a digest, or never (disabled or `off`). */
+const emailMode = (prefs: RecipientPrefs, policy: TopicPolicy) => {
+  const email = effective(prefs, policy, "email");
+  if (!email.enabled || email.digestMode === "off") return "none";
+  // Critical alerts bypass digests (ADR-0011).
+  return email.digestMode === "instant" || policy.severity === "critical" ? "instant" : "digest";
+};
 
 const fanoutUser = Effect.fn("fanoutUser")(function* (
   event: AlertEventRecord,
   policy: TopicPolicy,
-  prefs: ReadonlyArray<NotificationPreference>,
+  prefs: RecipientPrefs,
   user: { readonly userId: UserId; readonly email: string },
   at: string,
 ) {
-  const inApp = policy.mandatoryInApp || enabled(prefs, user.userId, "in_app");
-  const email = enabled(prefs, user.userId, "email");
-  const devices = yield* pushDevices(prefs, user.userId);
-  if (!(inApp || email || devices.length > 0)) return;
+  const inApp = effective(prefs, policy, "in_app").enabled;
+  const email = emailMode(prefs, policy);
+  const devices = yield* pushDevices(prefs, policy, user.userId);
+  if (!(inApp || email !== "none" || devices.length > 0)) return;
   const notification = yield* (yield* NotificationsRepo).insertNotification({
     id: yield* newId(NotificationId.make),
     workspaceId: event.workspaceId,
@@ -144,13 +172,36 @@ const fanoutUser = Effect.fn("fanoutUser")(function* (
     resourceType: event.resourceType,
     resourceId: event.resourceId,
     readAt: null,
-    // External only: the row exists for its deliveries but stays out of the inbox.
+    // External only: the row exists for its deliveries or digest but stays out of the inbox.
     archivedAt: inApp ? null : at,
     createdAt: at,
   });
-  if (email) yield* queuedDelivery(notification, { channel: "email", address: user.email }, at);
+  // Critical alerts bypass quiet hours (ADR-0011).
+  const after =
+    policy.severity === "critical" ? null : quietUntil({ settings: prefs.settings, at });
+  if (email === "instant")
+    yield* queuedDelivery(notification, { channel: "email", address: user.email }, at, after);
   for (const device of devices)
-    yield* queuedDelivery(notification, { channel: "push", address: device.id }, at);
+    yield* queuedDelivery(notification, { channel: "push", address: device.id }, at, after);
+});
+
+/** The stored preferences, overrides and timing of every recipient of one event. */
+const recipientPrefs = Effect.fn("recipientPrefs")(function* (
+  event: AlertEventRecord,
+  userIds: ReadonlyArray<UserId>,
+) {
+  const settingsRepo = yield* NotificationSettingsRepo;
+  const notificationsRepo = yield* NotificationsRepo;
+  const user = yield* notificationsRepo.preferences(userIds, event.topic);
+  const overrides = yield* settingsRepo.overrides(event.workspaceId, userIds, event.topic);
+  const settings = yield* settingsRepo.settingsOf(userIds);
+  return (userId: UserId): RecipientPrefs => ({
+    user: EffectArray.filter(user, (p) => p.userId === userId),
+    overrides: EffectArray.filter(overrides, (p) => p.userId === userId),
+    settings:
+      Option.getOrUndefined(EffectArray.findFirst(settings, (s) => s.userId === userId)) ??
+      defaultSettings(userId),
+  });
 });
 
 const fanoutLocked = Effect.fn("fanoutLocked")(function* (event: AlertEventRecord) {
@@ -162,11 +213,11 @@ const fanoutLocked = Effect.fn("fanoutLocked")(function* (event: AlertEventRecor
     return yield* repo.updateEvent({ ...event, status: "failed", updatedAt: at });
   }
   const users = yield* recipients(event, policy);
-  const prefs = yield* repo.preferences(
+  const prefsOf = yield* recipientPrefs(
+    event,
     EffectArray.map(users, (u) => u.userId),
-    event.topic,
   );
-  for (const user of users) yield* fanoutUser(event, policy, prefs, user, at);
+  for (const user of users) yield* fanoutUser(event, policy, prefsOf(user.userId), user, at);
   return yield* repo.updateEvent({ ...event, status: "fanned_out", updatedAt: at });
 });
 
@@ -247,7 +298,8 @@ export const claim = Effect.fn("claim")(function* (
   return yield* store.transaction(
     Effect.gen(function* () {
       const row = yield* (yield* NotificationsRepo).lockDelivery(workspaceId, id);
-      if (isTerminal(row.status)) return row.status;
+      // A deferred row waits for `releaseDeferred`; a stray dispatch must not send it early.
+      if (isTerminal(row.status) || row.status === "deferred") return row.status;
       const reason = yield* ineligible(row);
       if (row.status === "sending" && reason === null) return row.status;
       const next = yield* transition(workspaceId, id, () =>
@@ -447,7 +499,7 @@ export const deliver = Effect.fn("deliver")(function* (
   id: NotificationDeliveryId,
 ) {
   const status = yield* claim(workspaceId, id);
-  return isTerminal(status) ? status : yield* dispatch(workspaceId, id);
+  return status === "sending" ? yield* dispatch(workspaceId, id) : status;
 });
 
 const logStartFailure = (message: string, item: string) => (cause: Cause.Cause<unknown>) =>
@@ -494,6 +546,32 @@ export const reconcileStaleAlerts = Effect.fn("reconcileStaleAlerts")(function* 
     events: EffectArray.map(events, (e) => ({ workspaceId: e.workspaceId, id: e.id })),
     deliveries: EffectArray.map(deliveries, (d) => ({ workspaceId: d.workspaceId, id: d.id })),
   };
+});
+
+/**
+ * Quiet-hours release (ADR-0011, digest sweep): `deferred` rows whose `deliverAfter` has passed
+ * become `queued` and their dispatch starts after commit; from then on the ADR-0009 outbox
+ * rules apply (J3 at claim, OutboxReconcile). Returns the released rows.
+ */
+export const releaseDeferred = Effect.fn("releaseDeferred")(function* () {
+  const store = yield* CoreStore;
+  const jobs = yield* AlertJobs;
+  const at = yield* nowIso;
+  return yield* store.transaction(
+    Effect.gen(function* () {
+      const repo = yield* NotificationsRepo;
+      const due = yield* repo.findDueDeferred(at);
+      const released: Array<{ workspaceId: WorkspaceId; id: NotificationDeliveryId }> = [];
+      for (const candidate of due) {
+        const row = yield* repo.lockDelivery(candidate.workspaceId, candidate.id);
+        if (row.status !== "deferred") continue;
+        yield* repo.updateDelivery({ ...row, status: "queued", updatedAt: at });
+        yield* store.afterCommit(jobs.startDispatch(row.workspaceId, row.id));
+        released.push({ workspaceId: row.workspaceId, id: row.id });
+      }
+      return released;
+    }),
+  );
 });
 
 /** Housekeeping: the 90-day TTL of inbox rows and finished events. Returns rows deleted. */

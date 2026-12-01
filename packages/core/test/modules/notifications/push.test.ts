@@ -80,6 +80,7 @@ describe("Member Alert push (ADR-0010)", () => {
           topic: "workspace.api_key_created",
           channel: "push",
           enabled: false,
+          digestMode: "instant",
         });
         const jobs = yield* StartedAlertJobs;
         yield* Ref.set(jobs, []);

@@ -678,7 +678,7 @@
       "skill": "verify-outbox-recurring",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "4afaaf36",
+      "syncCommit": "ec19db37",
       "spec": "formal/outbox/AlertFanout.tla",
       "config": "formal/outbox/AlertFanout.cfg",
       "mutants": [
@@ -752,15 +752,15 @@
           "description": "dispatch treats PushTokenInvalid as transient (no PushDevicesRepo.revoke, retried): the dead token gets a second push"
         }
       ],
-      "timeoutSeconds": 180,
+      "timeoutSeconds": 360,
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/notifications/emit.ts",
-          "sha256": "36fff157829c10ce6518fbfc0fd5aa2f89a3c712281f49af21e9045848d52f0b"
+          "sha256": "7ae7613561d63663089b14288884b2a9d6cb8d882cfa0f576f77da70748688e5"
         },
         {
           "path": "packages/core/src/modules/notifications/steps.ts",
-          "sha256": "d7392b77c50309928277373114dadfa2f6a2a35d656594d645bf47900656b21c"
+          "sha256": "b6219b08432281753d9053e697658aa94555dc7fccff7d7f87d2e65b4336da19"
         },
         {
           "path": "packages/core/src/modules/notifications/jobs.ts",
@@ -768,7 +768,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/repo.ts",
-          "sha256": "0b23fb3c684f3f8959a1c7b9560a9294b62c44d1e258e80e1cd5ecb5a20fed67"
+          "sha256": "4771b2b8cd9ef79364dd89e2b73a973d127e7a2873ad86e505a29ab73a935474"
         },
         {
           "path": "packages/core/src/modules/notifications/topics.ts",
@@ -784,7 +784,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "7a83604a0866a82210b9425060f5af5fc09e3a7693f93d873a8384ce227c46bd"
+          "sha256": "69ac9aba2f7c2246ded9c76f7df6d10caa5c1028dd28a6d01373958eb7734828"
         }
       ],
       "guardedSymbols": [
@@ -824,21 +824,43 @@
       }
     },
     {
-      "id": "outbox.alerts-replay",
+      "id": "outbox.alerts-quiet",
       "skill": "verify-outbox-recurring",
       "tier": 1,
-      "kind": "replay",
-      "syncCommit": "4afaaf36",
-      "replay": ["formal/outbox/alerts.replay.test.ts"],
-      "timeoutSeconds": 120,
+      "kind": "tlc",
+      "syncCommit": "ec19db37",
+      "spec": "formal/outbox/AlertFanout.tla",
+      "config": "formal/outbox/AlertFanout_quiet.cfg",
+      "mutants": [
+        {
+          "name": "send-deferred-early",
+          "config": "formal/outbox/AlertFanout_mutant_send_deferred_early.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "DeferredNotSentEarly"
+          },
+          "description": "claim treats a deferred row like a queued one (steps.ts claim without the deferred guard): a duplicate dispatch start sends inside the quiet window"
+        },
+        {
+          "name": "release-no-start",
+          "config": "formal/outbox/AlertFanout_mutant_release_no_start.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "temporal"
+          },
+          "description": "releaseDeferred writes queued without afterCommit(jobs.startDispatch), OutboxReconcile off and no crashes: the released row stays queued forever"
+        }
+      ],
+      "timeoutSeconds": 180,
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/notifications/emit.ts",
-          "sha256": "36fff157829c10ce6518fbfc0fd5aa2f89a3c712281f49af21e9045848d52f0b"
+          "sha256": "7ae7613561d63663089b14288884b2a9d6cb8d882cfa0f576f77da70748688e5"
         },
         {
           "path": "packages/core/src/modules/notifications/steps.ts",
-          "sha256": "d7392b77c50309928277373114dadfa2f6a2a35d656594d645bf47900656b21c"
+          "sha256": "b6219b08432281753d9053e697658aa94555dc7fccff7d7f87d2e65b4336da19"
         },
         {
           "path": "packages/core/src/modules/notifications/jobs.ts",
@@ -846,7 +868,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/repo.ts",
-          "sha256": "0b23fb3c684f3f8959a1c7b9560a9294b62c44d1e258e80e1cd5ecb5a20fed67"
+          "sha256": "4771b2b8cd9ef79364dd89e2b73a973d127e7a2873ad86e505a29ab73a935474"
         },
         {
           "path": "packages/core/src/modules/notifications/topics.ts",
@@ -862,7 +884,82 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "7a83604a0866a82210b9425060f5af5fc09e3a7693f93d873a8384ce227c46bd"
+          "sha256": "69ac9aba2f7c2246ded9c76f7df6d10caa5c1028dd28a6d01373958eb7734828"
+        }
+      ],
+      "guardedSymbols": [
+        "fanoutUser (quiet hours: a non-critical email or push row written deferred with deliverAfter)",
+        "queuedDelivery",
+        "fanout (afterCommit starts only queued rows)",
+        "claim (a deferred row is returned untouched)",
+        "deliver",
+        "releaseDeferred",
+        "NotificationsRepo.findDueDeferred",
+        "NotificationsRepo.lockDelivery",
+        "NotificationsRepo.updateDelivery",
+        "reconcileStaleAlerts",
+        "NotificationsRepo.findStaleDeliveries (queued and sending only)",
+        "AlertJobs.startDispatch",
+        "CoreStore.afterCommit",
+        "CoreStore.transaction"
+      ],
+      "bounds": "quiet: 1 host transaction, 1 targeted user, a free per-fan-out choice to defer its rows (the code decides per user), releaseDeferred at any time moving every deferred row (the code moves the due subset and re-checks each locked row; concurrent sweeps are not modelled), 1 crash (host before its hook, fan-out, dispatch at any step, release before its hook), 1 duplicate or stale start, 1 provider failure (6 outcomes), 2 dispatch attempts per execution, 1 membership removal, role change, account deletion or device revoke; 15,767 distinct states; mutants: send-deferred-early as the base, release-no-start with 0 crashes, 0 churn and OutboxReconcile off",
+      "assumptions": [
+        "Each transaction is one step: the memory store serializes transactions and Postgres serializes the dedupe insert on its unique index; Postgres locking is not checked here (pg-contention)",
+        "AlertFanoutWorkflow and NotificationDispatchWorkflow run keyed by the row id: a start for a live execution attaches to it (J1); modelled as one execution slot per row",
+        "The model has no clock: reconcileStaleAlerts staleness only delays it, so it may fire once the row's execution is not live",
+        "No clock: whether a fan-out falls in a recipient's quiet window (settings.ts quietUntil) and whether a deferred row is due are free choices; quietUntil's arithmetic and the critical-severity bypass are left to the unit tests and the replay",
+        "releaseDeferred is one transaction over all due rows; a crash between its commit and afterCommit loses the dispatch starts, and OutboxReconcile recovers the queued rows",
+        "Multi-host dedupe and the inbox unique key are covered by outbox.alerts (2 hosts, quiet hours off)",
+        "Preferences are left out (every channel enabled); the unknown-topic failed status is left out",
+        "The provider may accept a message twice (no dedupe assumed); fairness per component: each host transaction and hook, each workflow execution, the reconcile cron",
+        "workflows.ts NotificationDispatch ends without touching the row when claim returns 'deferred' (fixed after ec19db37 by 0c4a9ebb), matching the model's Claim of a deferred row"
+      ],
+      "toolVersions": {
+        "tla2tools": "1.7.4",
+        "java": "17"
+      }
+    },
+    {
+      "id": "outbox.alerts-replay",
+      "skill": "verify-outbox-recurring",
+      "tier": 1,
+      "kind": "replay",
+      "syncCommit": "ec19db37",
+      "replay": ["formal/outbox/alerts.replay.test.ts"],
+      "timeoutSeconds": 120,
+      "coveredFiles": [
+        {
+          "path": "packages/core/src/modules/notifications/emit.ts",
+          "sha256": "7ae7613561d63663089b14288884b2a9d6cb8d882cfa0f576f77da70748688e5"
+        },
+        {
+          "path": "packages/core/src/modules/notifications/steps.ts",
+          "sha256": "b6219b08432281753d9053e697658aa94555dc7fccff7d7f87d2e65b4336da19"
+        },
+        {
+          "path": "packages/core/src/modules/notifications/jobs.ts",
+          "sha256": "cf27759623b4bf1d8098e79641c20960840ae8ff00482a1debc85dd5020288ec"
+        },
+        {
+          "path": "packages/core/src/modules/notifications/repo.ts",
+          "sha256": "4771b2b8cd9ef79364dd89e2b73a973d127e7a2873ad86e505a29ab73a935474"
+        },
+        {
+          "path": "packages/core/src/modules/notifications/topics.ts",
+          "sha256": "c47db3e5e91452e47b5a4dc484b6d76ab0a7c507b47754432be752a2d893318b"
+        },
+        {
+          "path": "packages/core/src/store/memory.ts",
+          "sha256": "3958c1cd9ffb1a06110e66a854576525e6ea3d9e7d6c8e90dadca62fad0fa954"
+        },
+        {
+          "path": "packages/core/src/store/CoreStore.ts",
+          "sha256": "3fd2f1b7274712abb6c59c830221a06ad03d220c1d2dc1c5414baf991b6687b7"
+        },
+        {
+          "path": "apps/server/src/runtime/workflows.ts",
+          "sha256": "69ac9aba2f7c2246ded9c76f7df6d10caa5c1028dd28a6d01373958eb7734828"
         }
       ],
       "guardedSymbols": [
@@ -1636,7 +1733,7 @@
       "skill": "verify-deploy-config",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "4afaaf36",
+      "syncCommit": "c0648ed8",
       "command": "bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts",
       "coveredFiles": [
         {
@@ -1645,7 +1742,7 @@
         },
         {
           "path": "apps/server/src/config-contract.ts",
-          "sha256": "46e133245dd6f5d71ceb5ca48b955e1461a151f470f699da982100210a9b46cb"
+          "sha256": "6dc23c4fbfdf49dbc3b5894539e3c94d14a1a296d5adfc71b9476bfffbb901d3"
         },
         {
           "path": "apps/server/src/config.ts",
@@ -1657,11 +1754,11 @@
         },
         {
           "path": "apps/server/src/main.ts",
-          "sha256": "70f946767fd190d7d67695e38faef467e03bfa62d7c62b7fc7dd7dcd32780ea8"
+          "sha256": "3c8af5651c9c91ab2f2a42ba9c00ab1365767af212bd29889b237e4596ceb7d2"
         },
         {
           "path": "apps/server/src/worker.ts",
-          "sha256": "a8db919ce5a396d37e3790faeb1c7d2f9ca9feb47b527bba8b7c6fe29f7729ec"
+          "sha256": "13e2e2d3b40b510da9e85924cc07c50d368c9cd85d175fb965f391e7c8b5ae53"
         },
         {
           "path": "apps/server/src/wiring/config.ts",
@@ -1680,16 +1777,12 @@
           "sha256": "3487f78b16ec35d551eba1fd8bb9137613e186df20e8a594471fd8b216b8964c"
         },
         {
-          "path": "apps/server/src/wiring/webhook.ts",
-          "sha256": "b4a8a281e06b2b13ec9b748ed71d1a4a0dcf2e6421a2b58465c388ca01662907"
-        },
-        {
           "path": "apps/server/src/http/mobile/config.ts",
           "sha256": "4fa0600148d20ec67cd8fe1c8020e68d437e3d67204d9c056ca2e557c745c819"
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "7a83604a0866a82210b9425060f5af5fc09e3a7693f93d873a8384ce227c46bd"
+          "sha256": "69ac9aba2f7c2246ded9c76f7df6d10caa5c1028dd28a6d01373958eb7734828"
         },
         {
           "path": "infra/alchemy/src/deploy-preflight.ts",
@@ -1774,14 +1867,9 @@
         "feedbackSecretFqn",
         "resendSecretFqn",
         "turboCacheSecretFqn",
-        "loadAlchemyStackConfig",
-        "WEBHOOK_MODES",
-        "PROD_WEBHOOK_MODES",
-        "resolveWebhookConfig",
-        "makeWebhookLayers",
-        "WebhookPortsLive"
+        "loadAlchemyStackConfig"
       ],
-      "bounds": "49 (KVITBIT_ENV x NODE_ENV) pairs; 295,680 server/worker runtime env states + 990 bot protection states (75 direct, 840 runtime, 75 live HttpConfigLive/BotProtectionLive parity) + 405 core secret/dynamic & composed opt-out/exact-key/sparse-array/boundary/upgrade states; 780 real Effect layer builds (280 email, 20 blob, 480 mobile); 215,040 Alchemy stack states + 2,688 Alchemy bot-protection & bootstrap states + 1,024 full 2^5 bootstrap-flag combinations + 38 core consumer & live loadStackConfig opt-out checks with cross-layer server+worker soundness; 423,360 deploy.yml preflight states + 3,360 preflight bot-protection & bootstrap states + 1,024 full 2^5 bootstrap-flag combinations + 106 GCP/bool/opt-out/repo-vars checks with 3-layer soundness; push: 4,800 resolvePushConfig states x (direct + server + worker validateServerRuntimeEnv) + 5 default-disabled + 5 live loadBootRuntimeConfig + 41 real makePushLayers builds; webhooks: 90 resolveWebhookConfig states x (direct + server + worker validateServerRuntimeEnv) + 5 default-disabled + 6 live loadBootRuntimeConfig + 35 real makeWebhookLayers builds (959,311 total exhaustive cases)",
+      "bounds": "49 (KVITBIT_ENV x NODE_ENV) pairs; 295,680 server/worker runtime env states + 990 bot protection states (75 direct, 840 runtime, 75 live HttpConfigLive/BotProtectionLive parity) + 405 core secret/dynamic & composed opt-out/exact-key/sparse-array/boundary/upgrade states; 780 real Effect layer builds (280 email, 20 blob, 480 mobile); 215,040 Alchemy stack states + 2,688 Alchemy bot-protection & bootstrap states + 1,024 full 2^5 bootstrap-flag combinations + 38 core consumer & live loadStackConfig opt-out checks with cross-layer server+worker soundness; 423,360 deploy.yml preflight states + 3,360 preflight bot-protection & bootstrap states + 1,024 full 2^5 bootstrap-flag combinations + 106 GCP/bool/opt-out/repo-vars checks with 3-layer soundness; push: 4,800 resolvePushConfig states x (direct + server + worker validateServerRuntimeEnv) + 5 default-disabled + 5 live loadBootRuntimeConfig + 41 real makePushLayers builds (958,995 total exhaustive cases)",
       "assumptions": [
         "Representative values stand for each equivalence class (origin, EMAIL_FROM, SMTP URL, domain); live network/credential validity and Secret Manager ENABLED state are outside pure config verification",
         "Cross-layer soundness substitutes synthetic valid non-empty strings for Secret Manager refs",

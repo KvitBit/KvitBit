@@ -32,7 +32,6 @@ import {
   WebhookSecretGenerator,
   WebhooksLive,
   WebhooksRepoMemory,
-  WorkspaceAlertPreferences,
 } from "@kvitbit/core";
 import { TestCore, type TestCoreOptions } from "@kvitbit/core/testing";
 import {
@@ -168,11 +167,6 @@ export interface HarnessOptions extends TestCoreOptions {
 
 // TEMPORARY test-only stub until the sibling Phase 3 branch lands WorkspaceAlertPreferencesLive;
 // replace with the live layer at integration.
-const TemporaryWorkspaceAlertPreferences = Layer.succeed(WorkspaceAlertPreferences, {
-  get: () => Effect.succeed([]),
-  set: () => Effect.succeed([]),
-});
-
 export const makeHarness = (options: HarnessOptions = {}) => {
   const users = new Map<string, TestUser>();
   const memoMap = Layer.makeMemoMapUnsafe();
@@ -217,7 +211,6 @@ export const makeHarness = (options: HarnessOptions = {}) => {
     botLayer,
     pushLayer,
     webhookLayer,
-    TemporaryWorkspaceAlertPreferences,
   );
   const authLayer = (
     options.authOverrides === undefined
