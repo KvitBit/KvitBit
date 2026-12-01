@@ -63,6 +63,7 @@ import {
   type SettingsSection,
   scopePickerFromModel,
 } from "./state";
+import { viewNotificationsSection } from "./workspace-notifications-view.etsx";
 
 const sectionLabel = (t: I18n.Translator, s: SettingsSection): string => t.t(`settings.nav.${s}`);
 
@@ -2180,6 +2181,7 @@ const sectionViews = {
   reminders: viewReminders,
   team: viewTeam,
   apiKeys: viewApiKeys,
+  notifications: viewNotificationsSection,
   connectedApps: viewConnectedApps,
   dangerZone: viewDangerZone,
 };

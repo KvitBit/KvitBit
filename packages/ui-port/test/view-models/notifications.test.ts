@@ -168,9 +168,23 @@ test("unreadBadge caps at 99+", () => {
 describe("preferences", () => {
   const rows = preferenceRows({
     preferences: [
-      { topic: "document.delivery_failed", channel: "in_app", enabled: true, mandatory: true },
-      { topic: "member.joined", channel: "email", enabled: false, mandatory: false },
+      {
+        topic: "document.delivery_failed",
+        channel: "in_app",
+        enabled: true,
+        mandatory: true,
+        digestMode: "instant",
+      },
+      {
+        topic: "member.joined",
+        channel: "email",
+        enabled: false,
+        mandatory: false,
+        digestMode: "instant",
+      },
     ],
+    timeZone: "Europe/Prague",
+    quietHours: { enabled: false, start: "22:00", end: "07:00" },
   });
 
   test("rows cover every topic and lock the mandatory cell", () => {
@@ -216,8 +230,16 @@ describe("push channel and devices", () => {
     const rows = preferenceRowsFor({
       prefs: {
         preferences: [
-          { topic: "member.joined", channel: "push", enabled: false, mandatory: false },
+          {
+            topic: "member.joined",
+            channel: "push",
+            enabled: false,
+            mandatory: false,
+            digestMode: "instant",
+          },
         ],
+        timeZone: "Europe/Prague",
+        quietHours: { enabled: false, start: "22:00", end: "07:00" },
       },
       channels: notificationChannels(true),
     });
