@@ -17,7 +17,7 @@ env:
 
 jobs:
   check:
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
@@ -83,7 +83,7 @@ jobs:
         run: bun run verify:formal:cached -- --continue
 
   coverage:
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -110,7 +110,7 @@ jobs:
       - run: bun run crapload:crap
 
   static-mounts:
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
       postgres:
@@ -179,7 +179,7 @@ jobs:
   pg-contention:
     needs: check
     if: needs.check.outputs.contention == 'true'
-    runs-on: blacksmith-2vcpu-ubuntu-2404
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
       postgres:
