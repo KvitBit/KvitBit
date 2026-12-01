@@ -291,8 +291,10 @@ describe("amounts, references and totals", () => {
   test("VAT recap per rate with a sum row (Classic)", () => {
     const html = renderDocumentHtml(czkModel(), "classic", "cs");
     expect(section(html, "vat-recap")).toBe(
-      "Sazba DPH Základ DPH Celkem 21 % 42 000,00 Kč 8 820,00 Kč 50 820,00 Kč 12 % 6 500,00 Kč 780,00 Kč 7 280,00 Kč Celkem 48 500,00 Kč 9 600,00 Kč 58 100,00 Kč",
+      "Sazba DPH Základ DPH Celkem s DPH 21 % 42 000,00 Kč 8 820,00 Kč 50 820,00 Kč 12 % 6 500,00 Kč 780,00 Kč 7 280,00 Kč Celkem 48 500,00 Kč 9 600,00 Kč 58 100,00 Kč",
     );
+    const enHtml = renderDocumentHtml(czkModel(), "classic", "en");
+    expect(section(enHtml, "vat-recap")).toContain("VAT rate Net base VAT Total incl. VAT");
   });
 
   test("Credit Note: negative amounts, correction reference and credit label", () => {
@@ -565,6 +567,7 @@ describe("review regressions", () => {
     const base = czkModel();
     const lumpSum: DocumentRenderModel = {
       ...base,
+      pricesIncludeVat: false,
       lines: [
         {
           description: "consulting services provided for the period 11/2026",
@@ -573,7 +576,7 @@ describe("review regressions", () => {
           unitPrice: bd("180000"),
           treatment: "standard",
           ratePercent: bd("21"),
-          total: bd("217800"),
+          total: bd("180000"),
           role: "item",
         },
       ],
@@ -587,8 +590,9 @@ describe("review regressions", () => {
         expect(thead).not.toContain("Quantity");
         expect(thead).not.toContain("Qty");
         expect(thead).not.toContain("Unit price");
+        expect(thead).toContain(lang === "cs" ? "Celkem bez DPH" : "Total excl. VAT");
         expect(html).toContain("consulting services provided for the period 11/2026");
-        expect(html).toContain("217");
+        expect(html).toContain(lang === "cs" ? "180\u00A0000,00\u00A0Kč" : "180,000.00\u00A0CZK");
       }
     }
   });
@@ -597,6 +601,7 @@ describe("review regressions", () => {
     const base = czkModel();
     const mixed: DocumentRenderModel = {
       ...base,
+      pricesIncludeVat: false,
       lines: [
         {
           description: "Monthly retainer",
@@ -605,7 +610,7 @@ describe("review regressions", () => {
           unitPrice: bd("50000"),
           treatment: "standard",
           ratePercent: bd("21"),
-          total: bd("60500"),
+          total: bd("50000"),
           role: "item",
         },
         ...base.lines.slice(0, 1),
@@ -614,9 +619,127 @@ describe("review regressions", () => {
     for (const [, html] of both(mixed, "cs")) {
       const thead = Str.split("</thead>")(html)[0] ?? "";
       expect(thead).toContain("Cena / j.");
+      expect(thead).toContain("Celkem bez DPH");
       expect(html).toContain(
-        '<tr><td>Monthly retainer</td><td class="r"></td><td class="r"></td><td class="r">21\u00A0%</td><td class="r"><strong>60\u00A0500,00\u00A0Kč</strong></td></tr>',
+        '<tr><td>Monthly retainer</td><td class="r"></td><td class="r"></td><td class="r">21\u00A0%</td><td class="r"><strong>50\u00A0000,00\u00A0Kč</strong></td></tr>',
       );
+    }
+  });
+
+  test("line total header follows pricing basis across CS and EN on both templates", () => {
+    const inclVat: DocumentRenderModel = {
+      ...czkModel("invoice"),
+      pricesIncludeVat: true,
+      lines: [
+        {
+          description: "Design system",
+          quantity: bd("1"),
+          unit: "ks",
+          unitPrice: bd("50820"),
+          treatment: "standard",
+          ratePercent: bd("21"),
+          total: bd("50820"),
+          role: "item",
+        },
+      ],
+    };
+    const cases: ReadonlyArray<{
+      readonly model: DocumentRenderModel;
+      readonly cs: string;
+      readonly en: string;
+    }> = [
+      { model: czkModel("invoice"), cs: "Celkem bez DPH", en: "Total excl. VAT" },
+      { model: inclVat, cs: "Celkem s DPH", en: "Total incl. VAT" },
+      { model: czkModel("ptd"), cs: "Celkem s DPH", en: "Total incl. VAT" },
+      { model: nonVatModel("invoice"), cs: "Celkem", en: "Total" },
+    ];
+    for (const c of cases) {
+      for (const [, html] of both(c.model, "cs")) {
+        const thead = Str.split("</thead>")(html)[0] ?? "";
+        expect(thead).toContain(`<th class="r">${c.cs}</th>`);
+      }
+      for (const [, html] of both(c.model, "en")) {
+        const thead = Str.split("</thead>")(html)[0] ?? "";
+        expect(thead).toContain(`<th class="r">${c.en}</th>`);
+      }
+    }
+  });
+
+  test("Modern Minimal aligns net subtotal wording with Classic in CS and EN", () => {
+    const csModern = renderDocumentHtml(czkModel(), "modern_minimal", "cs");
+    expect(text(csModern)).toContain("Celkem bez DPH 48 500,00 Kč");
+    expect(csModern).not.toContain(">Základ DPH<");
+    const enModern = renderDocumentHtml(czkModel(), "modern_minimal", "en");
+    expect(text(enModern)).toContain("Subtotal (excl. VAT) 48,500.00 CZK");
+    expect(enModern).not.toContain(">Net subtotal<");
+  });
+
+  test("Final Invoice deduction math computes gross supplies and deposit for ex-VAT and incl-VAT pricing", () => {
+    // Ex-VAT deduction line without explicit grossTotal falls back to adding line VAT.
+    const base = czkModel("final");
+    const supplyLine: DocumentRenderModel["lines"][number] = {
+      description: "Consulting",
+      quantity: bd("1"),
+      unit: "ks",
+      unitPrice: bd("30000"),
+      treatment: "standard",
+      ratePercent: bd("21"),
+      total: bd("30000"),
+      role: "item",
+    };
+    const deductLine: DocumentRenderModel["lines"][number] = {
+      description: "Odpočet zálohy",
+      quantity: bd("-1"),
+      unit: null,
+      unitPrice: bd("10000"),
+      treatment: "standard",
+      ratePercent: bd("21"),
+      total: bd("-10000"),
+      role: "deduction",
+    };
+    const fallbackFinal: DocumentRenderModel = {
+      ...base,
+      pricesIncludeVat: false,
+      lines: [supplyLine, deductLine],
+      totals: {
+        buckets: [
+          {
+            treatment: "standard",
+            ratePercent: bd("21"),
+            base: bd("20000"),
+            vat: bd("4200"),
+            gross: bd("24200"),
+            vatCzk: null,
+          },
+        ],
+        net: { amount: bd("20000"), currency: base.currency },
+        vat: { amount: bd("4200"), currency: base.currency },
+        roundingAdjustment: { amount: bd("0"), currency: base.currency },
+        gross: { amount: bd("24200"), currency: base.currency },
+        vatCzk: null,
+      },
+    };
+    for (const [, html] of both(fallbackFinal, "cs")) {
+      const t = text(html);
+      expect(t).toContain("Celkem za plnění 36 300,00 Kč");
+      expect(t).toContain("Odpočet zálohy −12 100,00 Kč");
+      expect(section(html, "grand-total")).toBe("24 200,00 Kč");
+    }
+
+    // Incl-VAT deduction line uses line.total directly without double-counting VAT.
+    const inclVatFinal: DocumentRenderModel = {
+      ...fallbackFinal,
+      pricesIncludeVat: true,
+      lines: [
+        { ...supplyLine, unitPrice: bd("36300"), total: bd("36300") },
+        { ...deductLine, unitPrice: bd("12100"), total: bd("-12100") },
+      ],
+    };
+    for (const [, html] of both(inclVatFinal, "cs")) {
+      const t = text(html);
+      expect(t).toContain("Celkem za plnění 36 300,00 Kč");
+      expect(t).toContain("Odpočet zálohy −12 100,00 Kč");
+      expect(section(html, "grand-total")).toBe("24 200,00 Kč");
     }
   });
 });

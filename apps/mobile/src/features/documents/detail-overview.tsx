@@ -34,9 +34,9 @@ import type { ComponentProps } from "react";
 import { View } from "react-native";
 import type { I18n } from "../../i18n/i18n-context";
 import { navigate } from "../../navigation/routes";
-import { Badge, Button, Card, ListRow, Section, SegmentedChoice } from "../../ui";
+import { Badge, Button, Card, ListRow, Section, SegmentedChoice, Text } from "../../ui";
 import { type DocumentActionFlags, deliveryStatusTone } from "./badges";
-import type { ContactSnapshotView, LineItemView } from "./codecs";
+import { type ContactSnapshotView, type LineItemView, parseIssuerSnapshot } from "./codecs";
 import type { DetailActions, DetailDialog } from "./detail-actions";
 import { DetailParties, DetailTotals } from "./detail-overview-totals";
 
@@ -85,7 +85,7 @@ export function DetailOverview({
       />
       <PdfActions doc={doc} i18n={i18n} handlers={handlers} busyAction={busyAction} pdf={pdf} />
       <DetailParties doc={doc} i18n={i18n} contact={contact} />
-      <LineItems i18n={i18n} lines={lines} currency={doc.totals.gross.currency} />
+      <LineItems doc={doc} i18n={i18n} lines={lines} currency={doc.totals.gross.currency} />
       <DetailTotals doc={doc} i18n={i18n} />
       <RelatedDocuments doc={doc} i18n={i18n} workspaceSlug={workspaceSlug} />
       <Deliveries doc={doc} i18n={i18n} />
@@ -276,12 +276,29 @@ function PdfActions({ doc, i18n: { t }, handlers: { handlePdf }, busyAction, pdf
 }
 
 function LineItems({
+  doc,
   i18n: { t, locale },
   lines,
   currency,
-}: Pick<OverviewProps, "i18n" | "lines"> & { readonly currency: CurrencyCode }) {
+}: Pick<OverviewProps, "doc" | "i18n" | "lines"> & { readonly currency: CurrencyCode }) {
+  const issuer = parseIssuerSnapshot(doc.issuer);
+  const showVat =
+    issuer.regime === "vat_payer" || Arr.some(lines, (l) => l.treatment !== "outside_scope");
+  const inclVat = doc.pricesIncludeVat ?? doc.kind === "payment_tax_document";
+  const totalLabel = !showVat
+    ? t("documents.editor.line.total")
+    : inclVat
+      ? t("documents.editor.line.totalInclVat")
+      : t("documents.editor.line.totalExclVat");
   return (
-    <Section title={t("documents.editor.section.lines")}>
+    <Section
+      title={t("documents.editor.section.lines")}
+      action={
+        <Text variant="meta" color="onSurfaceVariant">
+          {totalLabel}
+        </Text>
+      }
+    >
       <Card className="px-2 py-1">
         {Arr.map(lines, (line) => (
           <ListRow

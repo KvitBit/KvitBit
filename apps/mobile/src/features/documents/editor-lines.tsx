@@ -19,6 +19,7 @@ import type { EditorLineActions } from "./editor-state";
 interface LineControls {
   readonly isLocked: boolean;
   readonly showVat: boolean;
+  readonly pricesIncludeVat: EditorDraft["pricesIncludeVat"];
   readonly canPickPrice: boolean;
   readonly pickPrice: (key: string) => void;
   readonly canRemoveLine: boolean;
@@ -86,7 +87,7 @@ function EditorLine({
   readonly lineCalc: LineCalculation | undefined;
   readonly lineError: string | undefined;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { currency, isLocked, updateLine } = controls;
   return (
     <Card>
@@ -132,12 +133,12 @@ function EditorLine({
 
       <EditorLineVat controls={controls} line={line} />
       {lineCalc !== undefined ? (
-        <Text variant="meta" color="onSurfaceVariant" numeric>
-          {`${t("documents.editor.line.total")}: ${formatMoney(
-            locale,
-            MoneyMath.make(displayAmount(lineCalc.gross), currency),
-          )}`}
-        </Text>
+        <EditorLineTotal
+          lineCalc={lineCalc}
+          showVat={controls.showVat}
+          pricesIncludeVat={controls.pricesIncludeVat}
+          currency={currency}
+        />
       ) : null}
 
       {lineError !== undefined ? (
@@ -146,6 +147,32 @@ function EditorLine({
         </Text>
       ) : null}
     </Card>
+  );
+}
+
+function EditorLineTotal({
+  lineCalc,
+  showVat,
+  pricesIncludeVat,
+  currency,
+}: {
+  readonly lineCalc: LineCalculation;
+  readonly showVat: boolean;
+  readonly pricesIncludeVat: EditorDraft["pricesIncludeVat"];
+  readonly currency: EditorDraft["currency"];
+}) {
+  const { t, locale } = useI18n();
+  const inclVat = showVat && pricesIncludeVat === true;
+  const label = !showVat
+    ? t("documents.editor.line.total")
+    : inclVat
+      ? t("documents.editor.line.totalInclVat")
+      : t("documents.editor.line.totalExclVat");
+  const amount = displayAmount(inclVat ? lineCalc.gross : lineCalc.net);
+  return (
+    <Text variant="meta" color="onSurfaceVariant" numeric>
+      {`${label}: ${formatMoney(locale, MoneyMath.make(amount, currency))}`}
+    </Text>
   );
 }
 

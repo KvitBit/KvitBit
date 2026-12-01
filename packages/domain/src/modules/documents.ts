@@ -128,6 +128,7 @@ export const DocumentView = Schema.Struct({
   overdue: Schema.Boolean, // derived at read
   revision: Schema.Int,
   taxDocument: Schema.Boolean, // true when the document is a VAT tax document
+  pricesIncludeVat: Schema.optional(Schema.Boolean), // true when line prices and amounts include VAT
   contact: ContactSnapshot,
   issuer: IssuerSnapshot,
   dates: Schema.Struct({

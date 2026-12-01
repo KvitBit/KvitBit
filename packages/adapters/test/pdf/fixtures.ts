@@ -28,16 +28,20 @@ const line = (
   rate: string,
   total: string,
   role: RenderLine["role"] = "item",
-): RenderLine => ({
-  description,
-  quantity: bd(quantity),
-  unit: "ks",
-  unitPrice: bd(unitPrice),
-  treatment,
-  ratePercent: bd(rate),
-  total: bd(total),
-  role,
-});
+  grossTotal?: string,
+): RenderLine => {
+  const base: RenderLine = {
+    description,
+    quantity: bd(quantity),
+    unit: "ks",
+    unitPrice: bd(unitPrice),
+    treatment,
+    ratePercent: bd(rate),
+    total: bd(total),
+    role,
+  };
+  return grossTotal === undefined ? base : { ...base, grossTotal: bd(grossTotal) };
+};
 
 const bucket = (
   treatment: VatTreatment,
@@ -77,26 +81,27 @@ export const czkModel = (variant: Variant = "invoice"): DocumentRenderModel => {
   const kind = KIND[variant];
   const items = {
     invoice: [
-      line("Architektura designového systému", "1", "42000", "standard", "21", "50820"),
-      line("Tisková příprava a odborná publikace", "1", "6500", "reduced", "12", "7280"),
+      line("Architektura designového systému", "1", "42000", "standard", "21", "42000"),
+      line("Tisková příprava a odborná publikace", "1", "6500", "reduced", "12", "6500"),
     ],
     proforma: [
-      line("Architektura designového systému", "1", "42000", "standard", "21", "50820"),
-      line("Tisková příprava a odborná publikace", "1", "6500", "reduced", "12", "7280"),
+      line("Architektura designového systému", "1", "42000", "standard", "21", "42000"),
+      line("Tisková příprava a odborná publikace", "1", "6500", "reduced", "12", "6500"),
     ],
-    ptd: [line("Přijatá záloha dle Z2026-014", "1", "16528.93", "standard", "21", "20000")],
-    credit: [line("Tisková příprava a odborná publikace", "-1", "6500", "reduced", "12", "-7280")],
+    ptd: [line("Přijatá záloha dle Z2026-014", "1", "20000", "standard", "21", "20000")],
+    credit: [line("Tisková příprava a odborná publikace", "-1", "6500", "reduced", "12", "-6500")],
     final: [
-      line("Architektura designového systému", "1", "42000", "standard", "21", "50820"),
-      line("Tisková příprava a odborná publikace", "1", "6500", "reduced", "12", "7280"),
+      line("Architektura designového systému", "1", "42000", "standard", "21", "42000"),
+      line("Tisková příprava a odborná publikace", "1", "6500", "reduced", "12", "6500"),
       line(
         "Odpočet uhrazené zálohy (Z2026-014 / DDP-2026-007)",
-        "1",
-        "-16528.93",
+        "-1",
+        "16528.93",
         "standard",
         "21",
-        "-20000",
+        "-16528.93",
         "deduction",
+        "-20000",
       ),
     ],
   }[variant];
@@ -154,6 +159,7 @@ export const czkModel = (variant: Variant = "invoice"): DocumentRenderModel => {
     number,
     regime: "vat_payer",
     taxDocument: kind !== "proforma",
+    pricesIncludeVat: variant === "ptd",
     currency: CurrencyCode.make("CZK"),
     issuer: {
       name: "Ateliér Kalný s.r.o.",
@@ -225,7 +231,7 @@ export const czkModel = (variant: Variant = "invoice"): DocumentRenderModel => {
 /** The same document from a non-VAT payer: no VAT columns, recap or DIČ. */
 export const nonVatModel = (variant: Variant = "invoice"): DocumentRenderModel => {
   const m = czkModel(variant);
-  const lines = Arr.map(m.lines, (l) => ({
+  const lines = Arr.map(m.lines, ({ grossTotal: _grossTotal, ...l }) => ({
     ...l,
     treatment: "outside_scope" as const,
     ratePercent: bd("0"),
@@ -236,6 +242,7 @@ export const nonVatModel = (variant: Variant = "invoice"): DocumentRenderModel =
     ...m,
     regime: "non_vat_payer",
     taxDocument: false,
+    pricesIncludeVat: false,
     issuer: { ...m.issuer, vatId: null },
     lines,
     totals: {
@@ -310,8 +317,8 @@ export const eurRatedModel = (): DocumentRenderModel => {
     ...m,
     customer: czkModel().customer,
     lines: [
-      line("Design system architecture", "1", "1700", "standard", "21", "2057"),
-      line("Print production", "1", "260", "reduced", "12", "291.2"),
+      line("Design system architecture", "1", "1700", "standard", "21", "1700"),
+      line("Print production", "1", "260", "reduced", "12", "260"),
     ],
     totals: {
       buckets: [

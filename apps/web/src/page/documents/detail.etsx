@@ -133,6 +133,8 @@ const CopyTable: Copy<
   | "colPrice"
   | "colVat"
   | "colTotal"
+  | "colTotalExclVat"
+  | "colTotalInclVat"
   | "linesCaption"
   | "vatSummary"
   | "netTotal"
@@ -233,12 +235,14 @@ const CopyTable: Copy<
     bankAccount: "Bankovní účet",
     colDesc: "Položka",
     colQty: "Množství",
-    colPrice: "Cena / ks",
+    colPrice: "Cena / j.",
     colVat: "DPH",
     colTotal: "Celkem",
+    colTotalExclVat: "Celkem bez DPH",
+    colTotalInclVat: "Celkem s DPH",
     linesCaption: "Položky dokladu",
     vatSummary: "Rekapitulace DPH",
-    netTotal: "Základ celkem",
+    netTotal: "Celkem bez DPH",
     vatTotal: "DPH celkem",
     grandTotal: "Celkem k úhradě",
     vatCzkTotal: "DPH v CZK",
@@ -339,9 +343,11 @@ const CopyTable: Copy<
     colPrice: "Unit price",
     colVat: "VAT",
     colTotal: "Total",
+    colTotalExclVat: "Total excl. VAT",
+    colTotalInclVat: "Total incl. VAT",
     linesCaption: "Document line items",
     vatSummary: "VAT summary",
-    netTotal: "Net total",
+    netTotal: "Subtotal (excl. VAT)",
     vatTotal: "VAT total",
     grandTotal: "Amount due",
     vatCzkTotal: "VAT in CZK",
@@ -2307,6 +2313,19 @@ const renderHistoryTab = (
   </Card>
 );
 
+const lineTotalColumnHeader = (
+  locale: PageContext["locale"],
+  doc: DocumentView,
+  issuer: ReturnType<typeof readIssuerSnapshot>,
+  lines: ReturnType<typeof readLines>,
+): string => {
+  const showVat =
+    issuer?.regime === "vat_payer" || Arr.some(lines, (l) => l.treatment !== "outside_scope");
+  if (!showVat) return txt(locale, "colTotal");
+  const inclVat = doc.pricesIncludeVat ?? doc.kind === "payment_tax_document";
+  return txt(locale, inclVat ? "colTotalInclVat" : "colTotalExclVat");
+};
+
 const renderPreviewTab = (
   locale: PageContext["locale"],
   doc: DocumentView,
@@ -2369,7 +2388,7 @@ const renderPreviewTab = (
                 cell: (l) => fmtVatRate(locale, l.ratePercent),
               },
               {
-                header: txt(locale, "colTotal"),
+                header: lineTotalColumnHeader(locale, doc, issuer, lines),
                 align: "end",
                 numeric: true,
                 cell: (l) => fmtNum(locale, l.amount, 2),

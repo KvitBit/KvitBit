@@ -223,6 +223,31 @@ const resolveRenderPaymentQr = (
         }));
 };
 
+const renderLineOf = (
+  line: DocumentsModule.LineViewData,
+  pricesIncludeVat: boolean,
+): RenderLine => {
+  const isDeduction = line.deducts !== null;
+  const grossTotal = !isDeduction
+    ? undefined
+    : pricesIncludeVat
+      ? line.amount
+      : line.deductedVat !== undefined && line.deductedVat !== null
+        ? BigDecimal.sum(line.amount, line.deductedVat)
+        : undefined;
+  const base: RenderLine = {
+    description: line.description,
+    quantity: line.quantity,
+    unit: line.unit,
+    unitPrice: line.unitPrice,
+    treatment: line.treatment,
+    ratePercent: line.ratePercent,
+    total: line.amount,
+    role: isDeduction ? "deduction" : "item",
+  };
+  return grossTotal === undefined ? base : { ...base, grossTotal };
+};
+
 /** Maps a `DocumentView` to `@kvitbit/adapters/pdf`'s `DocumentRenderModel`. */
 export const documentViewToRenderModel: {
   (context?: DocumentRenderContext): (view: DocumentView) => DocumentRenderModel;
@@ -236,16 +261,10 @@ export const documentViewToRenderModel: {
     Schema.asserts(fields.contact, contact);
     Schema.asserts(fields.lines, rawLines);
 
-    const lines: ReadonlyArray<RenderLine> = Arr.map(rawLines, (line) => ({
-      description: line.description,
-      quantity: line.quantity,
-      unit: line.unit,
-      unitPrice: line.unitPrice,
-      treatment: line.treatment,
-      ratePercent: line.ratePercent,
-      total: line.amount,
-      role: line.deducts !== null ? "deduction" : "item",
-    }));
+    const pricesIncludeVat = view.pricesIncludeVat ?? view.kind === "payment_tax_document";
+    const lines: ReadonlyArray<RenderLine> = Arr.map(rawLines, (line) =>
+      renderLineOf(line, pricesIncludeVat),
+    );
 
     const branding: RenderBranding = context?.branding ?? {
       accentColor: DEFAULT_ACCENT,
@@ -263,6 +282,7 @@ export const documentViewToRenderModel: {
       number: view.number,
       regime: issuer.regime,
       taxDocument: view.taxDocument,
+      pricesIncludeVat,
       currency: view.totals.gross.currency,
       issuer: {
         name: issuer.name,
@@ -341,6 +361,7 @@ const brandingPreviewToRenderModel = (
     number: "2026-0001",
     regime: "vat_payer",
     taxDocument: input.kind !== "proforma",
+    pricesIncludeVat: false,
     currency: CurrencyCode.make("CZK"),
     issuer: {
       name: input.issuingEntity.name,
@@ -382,7 +403,7 @@ const brandingPreviewToRenderModel = (
         unitPrice,
         treatment: "standard",
         ratePercent: rate,
-        total: grossAmount,
+        total: unitPrice,
         role: "item",
       },
     ],

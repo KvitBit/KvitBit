@@ -32,7 +32,7 @@ export const MODERN_CSS = `
 .ref-pill { padding: 7px 11px; border-radius: 6px; background: var(--p-tint); font-size: 9.5px; color: #27272A; }
 table.mo-items { width: 100%; border-collapse: collapse; font-size: 10.2px; }
 table.mo-items th { text-align: left; font-size: 8px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: #71717A; padding: 0 4px 7px; border-bottom: 1.5px solid #E4E4E7; }
-table.mo-items th.r { text-align: right; }
+table.mo-items th.r { text-align: right; white-space: nowrap; }
 table.mo-items td { padding: 8px 4px; border-bottom: 1px solid #F0F0F3; vertical-align: top; }
 table.mo-items tr:last-child td { border-bottom: 1px solid #E4E4E7; }
 table.mo-items tr.deduct td { color: #15803D; }
@@ -40,7 +40,7 @@ table.mo-items tr.deduct td { color: #15803D; }
 .pay-card { display: flex; align-items: center; gap: 11px; padding: 9px 11px; border-radius: 7px; background: #FAFAFA; border: 1px solid #ECECEF; font-size: 9px; color: #52525B; line-height: 1.4; }
 .pay-card .qr { width: 70px; height: 70px; flex-shrink: 0; }
 table.mo-vat { width: 100%; border-collapse: collapse; font-size: 8.8px; margin-top: 9px; color: #52525B; }
-table.mo-vat th { font-size: 7.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: #71717A; text-align: right; padding: 0 4px 4px; border-bottom: 1px solid #ECECEF; }
+table.mo-vat th { font-size: 7.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: #71717A; text-align: right; padding: 0 4px 4px; border-bottom: 1px solid #ECECEF; white-space: nowrap; }
 table.mo-vat th:first-child, table.mo-vat td:first-child { text-align: left; }
 table.mo-vat td { text-align: right; padding: 3px 4px; white-space: nowrap; border-bottom: 1px solid #F4F4F5; }
 .pay-card .title { font-weight: 600; color: #09090B; }
@@ -131,7 +131,7 @@ const renderItems = (p: Prepared) => {
     "",
   );
   return `<table class="mo-items">
-  <thead><tr><th>${e(t.descriptionShort)}</th>${p.showQuantityColumns ? `<th class="r">${e(t.quantityShort)}</th><th class="r">${e(t.unitPrice)}</th>` : ""}${p.showVat ? `<th class="r">${e(t.vat)}</th>` : ""}<th class="r">${e(t.total)}</th></tr></thead>
+  <thead><tr><th>${e(t.descriptionShort)}</th>${p.showQuantityColumns ? `<th class="r">${e(t.quantityShort)}</th><th class="r">${e(t.unitPrice)}</th>` : ""}${p.showVat ? `<th class="r">${e(t.vat)}</th>` : ""}<th class="r">${e(p.lineTotalHeader)}</th></tr></thead>
   <tbody>${lineRows}</tbody>
 </table>`;
 };

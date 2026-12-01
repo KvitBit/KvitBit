@@ -124,7 +124,7 @@ export function DetailTotals({ doc, i18n: { t, locale } }: DocumentProps) {
 
         <View className="flex-row items-center justify-between gap-3">
           <Text variant="bodyMedium" color="onSurfaceVariant">
-            {t("documents.editor.totals.base")}
+            {t("documents.editor.totals.subtotalExclVat")}
           </Text>
           <Text variant="bodyMedium" numeric>
             {formatMoney(locale, doc.totals.net)}
@@ -149,7 +149,7 @@ export function DetailTotals({ doc, i18n: { t, locale } }: DocumentProps) {
           </View>
         ) : null}
         <View className="flex-row items-center justify-between gap-3">
-          <Text variant="titleMedium">{t("documents.editor.totals.total")}</Text>
+          <Text variant="titleMedium">{t("documents.editor.totals.totalDue")}</Text>
           <Text variant="titleMedium" numeric>
             {formatMoney(locale, doc.totals.gross)}
           </Text>

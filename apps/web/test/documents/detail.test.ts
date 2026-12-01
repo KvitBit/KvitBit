@@ -339,7 +339,7 @@ describe("DocumentDetail page (Screen 11)", () => {
     const lumpSumHtml = (await renderDetail(loadedDetail(lumpSumDoc, ctx).model, ctx)).html;
     expect(lumpSumHtml).toContain("consulting services provided for the period 11/2026");
     expect(lumpSumHtml).not.toContain(">Množství<");
-    expect(lumpSumHtml).not.toContain(">Cena / ks<");
+    expect(lumpSumHtml).not.toContain(">Cena / j.<");
 
     const mixedDoc: DocumentView = {
       ...sampleProforma,
@@ -361,8 +361,80 @@ describe("DocumentDetail page (Screen 11)", () => {
     };
     const mixedHtml = (await renderDetail(loadedDetail(mixedDoc, ctx).model, ctx)).html;
     expect(mixedHtml).toContain(">Množství<");
-    expect(mixedHtml).toContain(">Cena / ks<");
+    expect(mixedHtml).toContain(">Cena / j.<");
     expect(mixedHtml).toContain("2 hod");
+  });
+
+  test("labels line total by pricing basis and aligns net subtotal in cs and en", async () => {
+    const nonVatIssuer = IssuerSnapshot.make({
+      workspaceId: "0193a000-0000-7000-8000-000000000001",
+      name: "Non VAT s.r.o.",
+      ico: "12345678",
+      dic: null,
+      address: { street: "Ulice 1", city: "Praha", postalCode: "110 00", country: "CZ" },
+      registerEntry: null,
+      email: null,
+      phone: null,
+      web: null,
+      regime: "non_vat_payer",
+      bankAccount: null,
+    });
+    const nonVatDoc: DocumentView = {
+      ...sampleProforma,
+      kind: "invoice",
+      taxDocument: false,
+      pricesIncludeVat: false,
+      issuer: nonVatIssuer,
+      lines: [
+        LineView.make({
+          id: "01900000-0000-7000-8000-000000000103",
+          item: null,
+          description: "Design work",
+          quantity: "1",
+          unit: "ks",
+          unitPrice: "10000",
+          treatment: "outside_scope",
+          ratePercent: "0",
+          amount: "10000",
+          deducts: null,
+        }),
+      ],
+    };
+    const cases: ReadonlyArray<{
+      readonly doc: DocumentView;
+      readonly csLine: string;
+      readonly enLine: string;
+    }> = [
+      {
+        doc: { ...sampleProforma, kind: "invoice", pricesIncludeVat: false },
+        csLine: "Celkem bez DPH",
+        enLine: "Total excl. VAT",
+      },
+      {
+        doc: { ...sampleProforma, kind: "invoice", pricesIncludeVat: true },
+        csLine: "Celkem s DPH",
+        enLine: "Total incl. VAT",
+      },
+      {
+        doc: { ...sampleProforma, kind: "payment_tax_document", pricesIncludeVat: undefined },
+        csLine: "Celkem s DPH",
+        enLine: "Total incl. VAT",
+      },
+      { doc: nonVatDoc, csLine: "Celkem", enLine: "Total" },
+    ];
+    for (const c of cases) {
+      const csCtx = ctxFor({ route, locale: "cs" });
+      const csHtml = (await renderDetail(loadedDetail(c.doc, csCtx).model, csCtx)).html;
+      expect(csHtml).toContain(`>${c.csLine}<`);
+      expect(csHtml).toContain(">Celkem bez DPH<");
+      expect(csHtml).not.toContain(">Základ celkem<");
+
+      const enCtx = ctxFor({ route, locale: "en" });
+      const enHtml = (await renderDetail(loadedDetail(c.doc, enCtx).model, enCtx)).html;
+      expect(enHtml).toContain(`>${c.enLine}<`);
+      expect(enHtml).toContain(">Subtotal (excl. VAT)<");
+      expect(enHtml).not.toContain(">Net total<");
+    }
   });
 
   test("renders cs and en via SSR", async () => {
