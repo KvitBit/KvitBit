@@ -760,7 +760,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/steps.ts",
-          "sha256": "5e4360c4665d94bdeb765ea0fa5636b56ef43b3f66d73a7b20183a159ffc75a9"
+          "sha256": "d7392b77c50309928277373114dadfa2f6a2a35d656594d645bf47900656b21c"
         },
         {
           "path": "packages/core/src/modules/notifications/jobs.ts",
@@ -838,7 +838,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/steps.ts",
-          "sha256": "5e4360c4665d94bdeb765ea0fa5636b56ef43b3f66d73a7b20183a159ffc75a9"
+          "sha256": "d7392b77c50309928277373114dadfa2f6a2a35d656594d645bf47900656b21c"
         },
         {
           "path": "packages/core/src/modules/notifications/jobs.ts",
