@@ -16,6 +16,7 @@ import type {
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -42,7 +43,12 @@ export interface NotificationPreference {
   readonly enabled: boolean;
   /** Email cadence (ADR-0011); other channels store `instant`. */
   readonly digestMode: DigestMode;
+  /** When the row entered its current digest mode (stored as `updated_at`, ADR-0011). */
+  readonly modeSince: string;
 }
+
+/** A preference to store; the repo keeps `modeSince` unless `digestMode` changes. */
+export type PreferenceWrite = Omit<NotificationPreference, "modeSince">;
 
 type Fail = StoreUnavailable;
 
@@ -112,7 +118,7 @@ export class NotificationsRepo extends Context.Service<
       userIds: ReadonlyArray<UserId>,
       topic: string,
     ) => Effect.Effect<ReadonlyArray<NotificationPreference>, Fail>;
-    readonly setPreference: (preference: NotificationPreference) => Effect.Effect<void, Fail>;
+    readonly setPreference: (preference: PreferenceWrite) => Effect.Effect<void, Fail>;
     /** Every stored preference of one user (account settings). */
     readonly preferencesOfUser: (
       userId: UserId,
@@ -240,9 +246,18 @@ const inboxOps = (
       (p) => p.topic === topic && userIds.includes(p.userId),
     );
   }),
-  setPreference: Effect.fn("NotificationsRepo.setPreference")((preference) =>
-    Ref.update(prefs, (all) => new Map(all).set(prefKey(preference), preference)),
-  ),
+  setPreference: Effect.fn("NotificationsRepo.setPreference")(function* (preference) {
+    const clock = yield* DateTime.now;
+    const at = DateTime.formatIso(clock);
+    yield* Ref.update(prefs, (all) => {
+      const previous = all.get(prefKey(preference));
+      const modeSince =
+        previous !== undefined && previous.digestMode === preference.digestMode
+          ? previous.modeSince
+          : at;
+      return new Map(all).set(prefKey(preference), { ...preference, modeSince });
+    });
+  }),
 });
 
 const unreadOf = (

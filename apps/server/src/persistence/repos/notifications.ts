@@ -217,7 +217,11 @@ const decodePreference = (row: DbRow) => ({
   channel: decodeStored(NotificationChannel)(row["channel"]),
   enabled: row["enabled"] === true,
   digestMode: decodeStored(DigestMode)(row["digest_mode"]),
+  modeSince: text(row["updated_at"]),
 });
+
+/** `updated_at` doubles as the instant the row entered its digest mode (ADR-0011). */
+const PREFERENCE_COLUMNS = `user_id, topic, channel, enabled, digest_mode, ${col.instant("updated_at")}`;
 
 const inboxOps = (
   sql: SqlClient.SqlClient,
@@ -249,7 +253,7 @@ const inboxOps = (
     preferences: Effect.fn("NotificationsRepo.preferences")((userIds, topic) =>
       userIds.length === 0
         ? Effect.succeed([])
-        : sql<DbRow>`SELECT user_id, topic, channel, enabled, digest_mode
+        : sql<DbRow>`SELECT ${sql.unsafe(PREFERENCE_COLUMNS)}
             FROM notification_preferences
             WHERE topic = ${topic} AND user_id IN ${sql.in([...userIds])}`.pipe(
             Effect.map(Arr.map(decodePreference)),
@@ -261,7 +265,11 @@ const inboxOps = (
         VALUES (${p.userId}, ${p.topic}, ${p.channel}, ${p.enabled}, ${p.digestMode})
         ON CONFLICT (user_id, topic, channel)
         DO UPDATE SET enabled = excluded.enabled, digest_mode = excluded.digest_mode,
-          updated_at = now()`.pipe(Effect.asVoid, unavailable),
+          updated_at = CASE WHEN notification_preferences.digest_mode IS DISTINCT FROM
+            excluded.digest_mode THEN now() ELSE notification_preferences.updated_at END`.pipe(
+        Effect.asVoid,
+        unavailable,
+      ),
     ),
   };
 };
@@ -303,7 +311,7 @@ const userInboxOps = (
       : sql`AND (created_at, id) < (${after[0]}::timestamptz, ${after[1]}::uuid)`;
   return {
     preferencesOfUser: Effect.fn("NotificationsRepo.preferencesOfUser")((userId) =>
-      sql<DbRow>`SELECT user_id, topic, channel, enabled, digest_mode
+      sql<DbRow>`SELECT ${sql.unsafe(PREFERENCE_COLUMNS)}
         FROM notification_preferences WHERE user_id = ${userId}`.pipe(
         Effect.map(Arr.map(decodePreference)),
         unavailable,

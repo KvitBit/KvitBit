@@ -265,7 +265,7 @@ describe("digest mode (ADR-0011)", () => {
   });
 });
 
-type Mode = "instant" | "daily";
+type Mode = "instant" | "daily" | "weekly";
 type Member = Effect.Success<typeof setup>["admin"];
 
 const personal = (who: Member, topic: "workspace.api_key_created" | "member.joined", mode: Mode) =>
@@ -356,6 +356,23 @@ describe("digest window across switches", () => {
       }),
     );
   });
+});
+
+test("a topic moved from daily to weekly does not repeat alerts the daily digest sent", async () => {
+  await run(
+    Effect.gen(function* () {
+      const s = yield* waitingApiKey;
+      yield* personal(s.admin, "member.joined", "weekly");
+      const thursday = yield* thursdayDigest;
+      expect(thursday.sent).toBe(1);
+      yield* TestClock.setTime(Date.parse("2026-12-03T09:00:00.000Z"));
+      yield* personal(s.admin, "workspace.api_key_created", "weekly");
+      // Monday 2026-12-07 08:05 Prague: nothing new since the switch.
+      yield* TestClock.setTime(Date.parse("2026-12-07T07:05:00.000Z"));
+      const monday = yield* sendDigests();
+      expect(monday).toBe(0);
+    }),
+  );
 });
 
 describe("WorkspaceAlertPreferences", () => {

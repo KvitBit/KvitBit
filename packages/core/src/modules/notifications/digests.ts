@@ -17,9 +17,9 @@ import { UserDirectory } from "../workspaces/ports";
 import { WorkspacesRepo } from "../workspaces/repo";
 import type { NotificationRecord } from "./record";
 import { renderDigest } from "./render";
-import { NotificationsRepo } from "./repo";
-import { type DigestKind, defaultSettings, dueDigest, resolvePreference } from "./settings";
-import { NotificationSettingsRepo } from "./settings-repo";
+import { type NotificationPreference, NotificationsRepo } from "./repo";
+import { type DigestKind, defaultSettings, dueDigest } from "./settings";
+import { NotificationSettingsRepo, type WorkspacePreferenceRecord } from "./settings-repo";
 import { TOPIC_POLICY } from "./topics";
 
 const KINDS = ["daily", "weekly"] as const satisfies ReadonlyArray<DigestKind>;
@@ -40,35 +40,45 @@ const digestRows = Effect.fn("digestRows")(function* (
   const overrides = yield* settingsRepo.overridesOfUser(userId);
   return EffectArray.filter(rows, (row) => {
     if (!(row.topic in TOPIC_POLICY) || row.severity === "critical") return false;
-    const match = (p: { readonly topic: string; readonly channel: string }) =>
-      p.topic === row.topic && p.channel === "email";
-    const email = resolvePreference({
-      mandatory: false,
-      channel: "email",
-      override: Option.getOrUndefined(
-        EffectArray.findFirst(overrides, (o) => o.workspaceId === row.workspaceId && match(o)),
-      ),
-      user: Option.getOrUndefined(EffectArray.findFirst(user, match)),
-    });
-    return email.enabled && email.digestMode === kind;
+    const since = digestSince(kind, ruleOf(overrides, user, row));
+    // Rows from before the topic entered this mode went out by its earlier cadence.
+    return since !== null && Date.parse(row.createdAt) > since;
   });
 });
 
-/** Drops rows that already have an email delivery: they went out instantly before a switch. */
-const notEmailed = Effect.fn("notEmailed")(function* (rows: ReadonlyArray<NotificationRecord>) {
-  const repo = yield* NotificationsRepo;
-  return yield* Effect.filter(
-    rows,
-    Effect.fnUntraced(function* (row) {
-      const deliveries = yield* repo.deliveriesOfEvent(row.workspaceId, row.alertEventId);
-      return !EffectArray.some(
-        deliveries,
-        (d) => d.notificationId === row.id && d.channel === "email",
-      );
-    }),
-    { concurrency: 1 },
+interface Rules {
+  readonly override: WorkspacePreferenceRecord | undefined;
+  readonly user: NotificationPreference | undefined;
+}
+
+const ruleOf = (
+  overrides: ReadonlyArray<WorkspacePreferenceRecord>,
+  user: ReadonlyArray<NotificationPreference>,
+  row: NotificationRecord,
+): Rules => {
+  const match = (p: { readonly topic: string; readonly channel: string }) =>
+    p.topic === row.topic && p.channel === "email";
+  const override = EffectArray.findFirst(
+    overrides,
+    (o) => o.workspaceId === row.workspaceId && match(o),
   );
-});
+  return {
+    override: Option.getOrUndefined(override),
+    user: Option.getOrUndefined(EffectArray.findFirst(user, match)),
+  };
+};
+
+/**
+ * Since when the row's topic has been in digest mode `kind` (epoch millis), or null when it is
+ * not. An override equal to the user preference continues the user preference's window.
+ */
+const digestSince = (kind: DigestKind, { override, user }: Rules): number | null => {
+  const rule = override ?? user;
+  if (rule === undefined || !rule.enabled || rule.digestMode !== kind) return null;
+  const since = Date.parse(rule.modeSince);
+  const sameAsUser = override !== undefined && user?.digestMode === kind && user.enabled;
+  return sameAsUser ? Math.min(since, Date.parse(user.modeSince)) : since;
+};
 
 const liveWorkspaceIds = Effect.fn("liveWorkspaceIds")(function* (userId: UserId) {
   const memberships = yield* (yield* WorkspacesRepo).listMembershipsOfUser(userId);
@@ -124,8 +134,7 @@ const digestUser = Effect.fn("digestUser")(function* (
   const workspaceIds = yield* liveWorkspaceIds(userId);
   const notificationsRepo = yield* NotificationsRepo;
   const rows = yield* notificationsRepo.listSince(userId, workspaceIds, since);
-  const inMode = yield* digestRows(userId, kind, rows);
-  const items = yield* notEmailed(inMode);
+  const items = yield* digestRows(userId, kind, rows);
   return EffectArray.isReadonlyArrayNonEmpty(items)
     ? yield* sendDigestEmail(userId, kind, slot, items)
     : false;

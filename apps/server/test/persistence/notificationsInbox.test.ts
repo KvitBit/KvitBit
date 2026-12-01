@@ -86,6 +86,7 @@ test("SQL inbox: keyset paging, workspace filter, unread summary, markRead, pref
   await Effect.runPromise(
     Effect.gen(function* () {
       const { repo, store } = yield* seed;
+      const sql = yield* SqlClient.SqlClient;
       const base = { userId: user, workspaceIds: [ws], unreadOnly: false, limit: 2 } as const;
       const page1 = yield* repo.listInbox({ ...base, after: null });
       expect(Arr.map(page1, (r): string => r.id)).toEqual([id(3), id(2)]);
@@ -139,8 +140,18 @@ test("SQL inbox: keyset paging, workspace filter, unread summary, markRead, pref
           channel: "email",
           enabled: false,
           digestMode: "daily",
+          modeSince: expect.any(String),
         },
       ]);
+      // updated_at moves only when the digest mode changes (it is the digest window start).
+      const pref = { userId: user, topic: "member.joined", channel: "email" } as const;
+      yield* repo.setPreference({ ...pref, enabled: true, digestMode: "daily" });
+      const same = yield* repo.preferencesOfUser(user);
+      expect(same[0]?.modeSince).toBe(r4[0]?.modeSince);
+      yield* sql`UPDATE notification_preferences SET updated_at = '2026-01-01T00:00:00Z'`;
+      yield* repo.setPreference({ ...pref, enabled: true, digestMode: "weekly" });
+      const changed = yield* repo.preferencesOfUser(user);
+      expect(changed[0]?.modeSince).not.toBe("2026-01-01T00:00:00.000Z");
     }).pipe(Effect.provide(Database)),
   );
 });
