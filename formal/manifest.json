@@ -1713,7 +1713,7 @@
         },
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "b3b06dafe2b6d30a2e0c06fbc93f05580e5f8a60017b46f45faa934361fd6b70"
+          "sha256": "7390de281e66826f3de2f8a4e922917913bdc39deee072eb75299d782f0fdeb4"
         }
       ],
       "guardedSymbols": [
