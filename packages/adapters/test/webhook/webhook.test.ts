@@ -1,0 +1,167 @@
+import { describe, expect, test } from "bun:test";
+import {
+  DEV_WEBHOOK_SECRET_KEY,
+  disabledWebhookSender,
+  generateWebhookSecret,
+  isForbiddenAddress,
+  layerUnconfiguredWebhookSecretCipher,
+  makeCaptureWebhookSender,
+  makeConsoleWebhookSender,
+  makeHttpWebhookSender,
+  makeWebhookSecretCipher,
+  SIGNATURE_HEADER,
+  signedHeaders,
+  signWebhook,
+  validateWebhookUrl,
+} from "@kvitbit/adapters/webhook";
+import { WebhookSecretCipher } from "@kvitbit/domain/ports";
+import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
+
+const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromiseExit(effect);
+const failureTag = async <A, E>(effect: Effect.Effect<A, E>) => {
+  const exit = await run(effect.pipe(Effect.flip));
+  return Exit.isSuccess(exit) ? exit.value : undefined;
+};
+
+const message = (url: string) => ({ url, secret: "s3cret", body: '{"a":1}', eventId: "evt-1" });
+
+describe("isForbiddenAddress", () => {
+  test.each([
+    "127.0.0.1",
+    "10.1.2.3",
+    "172.16.0.1",
+    "172.31.255.255",
+    "192.168.1.1",
+    "169.254.169.254",
+    "100.64.0.1",
+    "0.0.0.0",
+    "224.0.0.1",
+    "255.255.255.255",
+    "::1",
+    "::",
+    "fe80::1",
+    "fd12:3456::1",
+    "ff02::1",
+    "::ffff:127.0.0.1",
+    "::ffff:7f00:1",
+    "64:ff9b::a9fe:a9fe",
+    "not-an-ip",
+  ])("refuses %s", (ip) => expect(isForbiddenAddress(ip)).toBe(true));
+
+  test.each(["8.8.8.8", "1.1.1.1", "172.32.0.1", "2606:4700::1111", "::ffff:8.8.8.8"])(
+    "allows %s",
+    (ip) => expect(isForbiddenAddress(ip)).toBe(false),
+  );
+});
+
+describe("signWebhook", () => {
+  const sign = (secret: string, timestamp: string, body: string) =>
+    Effect.runPromise(signWebhook({ secret, timestamp, body }));
+
+  test("is HMAC-SHA256 hex over `<timestamp>.<body>`", async () => {
+    const expected = new Bun.CryptoHasher("sha256", "k").update("1700000000.{}").digest("hex");
+    expect(await sign("k", "1700000000", "{}")).toBe(expected);
+  });
+
+  test("signedHeaders carry event id, timestamp and sha256= signature", async () => {
+    const headers = await Effect.runPromise(
+      signedHeaders({ message: message("https://x.test"), timestamp: "42" }),
+    );
+    expect(headers[SIGNATURE_HEADER]).toBe(`sha256=${await sign("s3cret", "42", '{"a":1}')}`);
+    expect(headers["x-kvitbit-event-id"]).toBe("evt-1");
+    expect(headers["x-kvitbit-timestamp"]).toBe("42");
+  });
+
+  test("generateWebhookSecret gives 32 random bytes", async () => {
+    const a = await Effect.runPromise(generateWebhookSecret);
+    const b = await Effect.runPromise(generateWebhookSecret);
+    expect(Buffer.from(a, "base64url").byteLength).toBe(32);
+    expect(a).not.toBe(b);
+  });
+});
+
+describe("validateWebhookUrl", () => {
+  test("accepts a public https URL", async () => {
+    const exit = await run(validateWebhookUrl("https://hooks.example.com/x"));
+    expect(Exit.isSuccess(exit)).toBe(true);
+  });
+
+  test.each([
+    "http://hooks.example.com/x",
+    "not a url",
+    "https://user:pw@hooks.example.com/",
+    "https://localhost/x",
+    "https://foo.localhost/x",
+    "https://metadata.google.internal/",
+    "https://127.0.0.1/x",
+    "https://169.254.169.254/latest",
+    "https://[::1]/x",
+    "https://[::ffff:10.0.0.1]/x",
+  ])("rejects %s", async (url) => {
+    const error = await failureTag(validateWebhookUrl(url));
+    expect(error?._tag).toBe("WebhookRejected");
+  });
+});
+
+describe("HTTP sender", () => {
+  test("refuses a private target before connecting", async () => {
+    const error = await failureTag(makeHttpWebhookSender().send(message("https://10.0.0.5/hook")));
+    expect(error?._tag).toBe("WebhookRejected");
+  });
+
+  test("refuses at connect time a name that passes validation but resolves to loopback", async () => {
+    // `localhost.` slips past the name check; the socket lookup hook still sees 127.0.0.1.
+    const error = await failureTag(
+      makeHttpWebhookSender({ timeoutMs: 2000 }).send(message("https://localhost./hook")),
+    );
+    expect(error).toEqual(
+      expect.objectContaining({ _tag: "WebhookRejected", reason: "forbidden address" }),
+    );
+  });
+});
+
+describe("local senders", () => {
+  test("disabled is off and refuses", async () => {
+    expect(disabledWebhookSender.enabled).toBe(false);
+    const error = await failureTag(disabledWebhookSender.send(message("https://x.test")));
+    expect(error?._tag).toBe("WebhookNotAccepted");
+  });
+
+  test("console answers 200", async () => {
+    const result = await Effect.runPromise(
+      makeConsoleWebhookSender().send(message("https://x.test")),
+    );
+    expect(result.status).toBe(200);
+  });
+
+  test("capture records each POST", async () => {
+    const capture = makeCaptureWebhookSender();
+    await Effect.runPromise(capture.sender.send(message("https://x.test")));
+    expect(capture.captured()).toEqual([message("https://x.test")]);
+  });
+});
+
+describe("WebhookSecretCipher", () => {
+  test("round-trips with a fresh IV", async () => {
+    const cipher = await Effect.runPromise(makeWebhookSecretCipher(DEV_WEBHOOK_SECRET_KEY));
+    const a = await Effect.runPromise(cipher.encrypt("top"));
+    const b = await Effect.runPromise(cipher.encrypt("top"));
+    expect(a).not.toBe(b);
+    expect(await Effect.runPromise(cipher.decrypt(a))).toBe("top");
+  });
+
+  test("a bad key is a defect", async () => {
+    const exit = await run(makeWebhookSecretCipher("short"));
+    expect(Exit.isFailure(exit)).toBe(true);
+  });
+
+  test("unconfigured cipher dies on use", async () => {
+    const exit = await run(
+      Effect.flatMap(WebhookSecretCipher, (c) => c.encrypt("x")).pipe(
+        Effect.provide(layerUnconfiguredWebhookSecretCipher),
+      ),
+    );
+    expect(Exit.isFailure(exit)).toBe(true);
+  });
+});
