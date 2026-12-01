@@ -54,6 +54,7 @@ export const SECRET_FLAG_ENV_VARS = [
   "KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET",
   "KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET",
   "KVITBIT_ENABLE_TURBO_CACHE",
+  "KVITBIT_ENABLE_SECRETS_KEYS_SECRET",
 ] as const;
 type SecretFlagEnvVar = (typeof SECRET_FLAG_ENV_VARS)[number];
 
@@ -446,6 +447,10 @@ export const validateDeployPreflight = (env: DeployEnv): DeployPreflightResult =
   const modes = validateProductionModes(env);
   if (!modes.ok) return modes;
 
+  // The Alchemy stack check rejects an enabled keyring without a kid in every mode, bootstraps too.
+  const keyring = validateSecretsKeyring(env, normalizedBooleans);
+  if (keyring !== undefined) return keyring;
+
   const target = bootstrap.target;
   if (target !== undefined) return validateBootstrapPreflight(target, normalizedBooleans);
 
@@ -647,6 +652,18 @@ const validateProductionResources = (env: DeployEnv): DeployPreflightFailure | u
   }
   return undefined;
 };
+
+const validateSecretsKeyring = (
+  env: DeployEnv,
+  normalizedBooleans: SecretFlags,
+): DeployPreflightFailure | undefined =>
+  normalizedBooleans.KVITBIT_ENABLE_SECRETS_KEYS_SECRET &&
+  trimOptional(env["KVITBIT_SECRETS_ACTIVE_KID"]) === undefined
+    ? failPreflight(
+        "KVITBIT_SECRETS_ACTIVE_KID",
+        "KVITBIT_ENABLE_SECRETS_KEYS_SECRET=true requires the KVITBIT_SECRETS_ACTIVE_KID repository variable.",
+      )
+    : undefined;
 
 const validateProductionSecrets = (
   emailMode: EmailMode | undefined,

@@ -83,6 +83,8 @@ jobs:
       KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET: ${{ vars.KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET }}
       KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: ${{ vars.KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET }}
       KVITBIT_ENABLE_TURBO_CACHE: ${{ vars.KVITBIT_ENABLE_TURBO_CACHE }}
+      KVITBIT_ENABLE_SECRETS_KEYS_SECRET: ${{ vars.KVITBIT_ENABLE_SECRETS_KEYS_SECRET }}
+      KVITBIT_SECRETS_ACTIVE_KID: ${{ vars.KVITBIT_SECRETS_ACTIVE_KID }}
       APP_ORIGIN: ${{ vars.APP_ORIGIN }}
       EMAIL_FROM: ${{ vars.EMAIL_FROM }}
       KVITBIT_EDGE_DOMAINS: ${{ vars.KVITBIT_EDGE_DOMAINS }}
@@ -203,6 +205,9 @@ jobs:
           turbo_cache_secret="kvitbit-${KVITBIT_STAGE}-turbo-cache-token"
           if [ "${KVITBIT_ENABLE_TURBO_CACHE:-false}" = "true" ]; then
             required_secrets="${required_secrets} ${turbo_cache_secret}"
+          fi
+          if [ "${KVITBIT_ENABLE_SECRETS_KEYS_SECRET:-false}" = "true" ]; then
+            required_secrets="${required_secrets} kvitbit-${KVITBIT_STAGE}-secrets-keys"
           fi
 
           for secret_id in $required_secrets; do
@@ -340,6 +345,8 @@ jobs:
           KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET: ${{ env.KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET }}
           KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: ${{ env.KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET }}
           KVITBIT_ENABLE_TURBO_CACHE: ${{ env.KVITBIT_ENABLE_TURBO_CACHE }}
+          KVITBIT_ENABLE_SECRETS_KEYS_SECRET: ${{ env.KVITBIT_ENABLE_SECRETS_KEYS_SECRET }}
+          KVITBIT_SECRETS_ACTIVE_KID: ${{ env.KVITBIT_SECRETS_ACTIVE_KID }}
           KVITBIT_TURBO_CACHE_BUCKET: ${{ vars.KVITBIT_TURBO_CACHE_BUCKET }}
           KVITBIT_TURBO_CACHE_IMAGE: ${{ vars.KVITBIT_TURBO_CACHE_IMAGE }}
           KVITBIT_TURBO_CACHE_TTL_DAYS: ${{ vars.KVITBIT_TURBO_CACHE_TTL_DAYS }}

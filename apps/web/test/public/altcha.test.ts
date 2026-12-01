@@ -34,6 +34,7 @@ test("an invalid worker reply falls back and interruption terminates a pending w
   const fetch = mockWire(() =>
     Response.json({ parameters: { algorithm: "SHA-256", nonce: "00112233" } }),
   );
+  // FetchHttpClient.Fetch caches the first globalThis.fetch it sees, which may be an earlier file's spy.
   const solve = fetchAndSolveBotProof("sign_in", (result) => result).pipe(
     Effect.provide(WebServicesLive),
     Effect.provideService(FetchHttpClient.Fetch, globalThis.fetch),

@@ -35,6 +35,16 @@ export const notifications = {
     "Do pracovního prostoru se připojil člen s rolí {role}.",
   "notifications.topic.workspace.api_key_created.title": "Vytvořen API klíč",
   "notifications.topic.workspace.api_key_created.body": "Byl vytvořen nový API klíč „{name}“.",
+  "notifications.topic.carddav.server_unstable.title": "Adresář je nedostupný",
+  "notifications.topic.carddav.server_unstable.body":
+    "Adresář {name} neodpověděl při {count} kontrolách po sobě.",
+  "notifications.topic.carddav.server_damaged.title": "Adresář je mimo provoz",
+  "notifications.topic.carddav.server_damaged.body": {
+    one: "Adresář {name} přestal fungovat. Pozastavena byla {count} opakovaná faktura.",
+    few: "Adresář {name} přestal fungovat. Pozastaveny byly {count} opakované faktury.",
+    many: "Adresář {name} přestal fungovat. Pozastaveno bylo {count} opakované faktury.",
+    other: "Adresář {name} přestal fungovat. Pozastaveno bylo {count} opakovaných faktur.",
+  },
   "notifications.topic.unknown.title": "Oznámení",
   "notifications.topic.unknown.body": "Pro zobrazení podrobností aktualizujte aplikaci.",
 
@@ -53,4 +63,6 @@ export const notifications = {
   "account.notifications.topic.export.failed": "Neúspěšné exporty",
   "account.notifications.topic.member.joined": "Noví členové týmu",
   "account.notifications.topic.workspace.api_key_created": "Nové API klíče",
+  "account.notifications.topic.carddav.server_unstable": "Nedostupné adresáře",
+  "account.notifications.topic.carddav.server_damaged": "Adresáře mimo provoz",
 } as const satisfies CsSection<typeof en>;

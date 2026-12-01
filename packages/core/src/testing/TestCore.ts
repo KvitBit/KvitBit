@@ -19,6 +19,12 @@
  */
 import * as Layer from "effect/Layer";
 import { CoreModulesLive } from "../compose/CoreLive";
+import {
+  AddressBooksRepoMemory,
+  ContactsBackendRepoMemory,
+  FakeRemoteBookLayer,
+  SecretBoxTest,
+} from "../modules/addressBooks";
 import { ContactsRepoMemory } from "../modules/contacts";
 import {
   DeliveriesRepoMemory,
@@ -62,6 +68,8 @@ export const CoreReposMemory = Layer.mergeAll(
   ExpensesRepoMemory,
   RecurringRepoMemory,
   ExportsRepoMemory,
+  AddressBooksRepoMemory,
+  ContactsBackendRepoMemory,
   FxFixingCacheMemory,
   NotificationsRepoMemory,
 );
@@ -79,6 +87,8 @@ export const TestCoreFakes = (users: ReadonlyArray<DirectoryUser> = []) =>
     AlertJobsMemory,
     FakeExportWorkflow.layer,
     ShareLinkKeysTest,
+    FakeRemoteBookLayer,
+    SecretBoxTest,
   );
 
 export interface TestCoreOptions extends InMemoryPortsOptions {

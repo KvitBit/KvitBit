@@ -21,6 +21,7 @@ import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Types from "effect/Types";
 import { asNumberArray, asStringArray, decodeWorkspaceId, foldText, toPgArray } from "../codec";
+import { unavailable } from "../errors";
 import { col, type DbRow, makeTable, type TableSpec } from "../table";
 
 type ContactRow = Effect.Success<ReturnType<ContactsRepo["Service"]["get"]>>;
@@ -57,6 +58,13 @@ const StoredContactRow = Schema.Struct({
   reminder_policy_mode: Schema.Literals(["inherit", "disabled", "custom"]),
   reminder_offsets_days: Schema.optional(Schema.Json),
   archived_at: OptionalText,
+  book_id: OptionalText,
+  remote_uid: OptionalText,
+  remote_href: OptionalText,
+  remote_etag: OptionalText,
+  particulars_at: OptionalText,
+  remote_missing_at: OptionalText,
+  uid_synthetic: Schema.optional(Schema.Boolean),
   created_at: Schema.String,
   updated_at: Schema.String,
 });
@@ -114,6 +122,34 @@ const writeContactPreferredSeries: NonNullable<TableSpec<ContactRow>["writeChild
   yield* sql`insert into contact_preferred_series ${sql.insert(rowsToInsert)}`;
 });
 
+type ContactRemote = NonNullable<ContactRow["remote"]>;
+
+const encodeRemote = (remote: ContactRemote | undefined): DbRow => ({
+  book_id: remote?.bookId ?? null,
+  remote_uid: remote?.uid ?? null,
+  remote_href: remote?.href ?? null,
+  remote_etag: remote?.etag ?? null,
+  particulars_at: remote?.particularsAt ?? null,
+  remote_missing_at: remote?.missingAt ?? null,
+  uid_synthetic: remote?.uidSynthetic ?? false,
+});
+
+/** `remote` is absent when `remote_uid` is null (the check constraint ties the link columns). */
+const decodeRemote = (row: StoredContact): { remote?: ContactRemote } =>
+  Predicate.isNullish(row.remote_uid)
+    ? {}
+    : {
+        remote: {
+          bookId: row.book_id ?? "",
+          uid: row.remote_uid,
+          uidSynthetic: row.uid_synthetic ?? false,
+          href: row.remote_href ?? "",
+          etag: row.remote_etag ?? null,
+          particularsAt: row.particulars_at ?? null,
+          missingAt: row.remote_missing_at ?? null,
+        },
+      };
+
 const encodeContact: TableSpec<ContactRow>["encode"] = (row) => {
   const policy = row.defaults.reminderPolicy;
   const mode = policy?.mode ?? "inherit";
@@ -142,6 +178,7 @@ const encodeContact: TableSpec<ContactRow>["encode"] = (row) => {
     reminder_policy_mode: mode,
     reminder_offsets_days: offsets,
     archived_at: row.archivedAt,
+    ...encodeRemote(row.remote),
     created_at: row.createdAt,
     updated_at: row.updatedAt,
   };
@@ -170,6 +207,7 @@ const decodeContact = (
   note: row.note ?? null,
   defaults: decodeDefaults(row, preferredSeries),
   registryFetchedAt: row.registry_fetched_at ?? null,
+  ...decodeRemote(row),
   archivedAt: row.archived_at ?? null,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
@@ -236,6 +274,13 @@ const spec: TableSpec<ContactRow> = {
       "reminder_policy_mode",
       "reminder_offsets_days",
       col.instant("archived_at"),
+      "book_id::text as book_id",
+      "remote_uid",
+      "remote_href",
+      "remote_etag",
+      col.instant("particulars_at"),
+      col.instant("remote_missing_at"),
+      "uid_synthetic",
       col.instant("created_at"),
       col.instant("updated_at"),
     ],
@@ -262,6 +307,13 @@ export const ContactsRepoSql: Layer.Layer<ContactsRepo, never, SqlClient.SqlClie
       ),
       insert: table.insert,
       update: table.update,
+      overwrite: table.overwrite,
+      findByRemoteUid: Effect.fn("ContactsRepo.findByRemoteUid")((workspaceId, bookId, uid) =>
+        table.first(workspaceId, sql`book_id = ${bookId}::uuid and remote_uid = ${uid}`),
+      ),
+      anchorsOf: anchorsOf(sql),
+      anchorsOnBook: anchorsOnBook(sql),
+      hasAnchors: hasAnchors(sql),
       search: Effect.fn("ContactsRepo.search")((workspaceId, query) =>
         Effect.map(
           table.select(
@@ -285,3 +337,37 @@ export const ContactsRepoSql: Layer.Layer<ContactsRepo, never, SqlClient.SqlClie
     });
   }),
 );
+
+type Repo = ContactsRepo["Service"];
+
+/** One query for the anchors of `uids`; an empty list skips the database. */
+const anchorsOf = (sql: SqlClient.SqlClient): Repo["anchorsOf"] =>
+  Effect.fn("ContactsRepo.anchorsOf")(function* (workspaceId, bookId, uids) {
+    if (!Arr.isReadonlyArrayNonEmpty(uids)) return [];
+    const rows = yield* unavailable(
+      sql<{ uid: string; id: string }>`select remote_uid as uid, id::text as id
+        from contacts
+        where workspace_id = ${workspaceId} and book_id = ${bookId}::uuid
+          and remote_uid in ${sql.in([...uids])}`,
+    );
+    return Arr.map(rows, (row) => ({ uid: row.uid, id: ContactId.make(row.id) }));
+  });
+
+const anchorsOnBook = (sql: SqlClient.SqlClient): Repo["anchorsOnBook"] =>
+  Effect.fn("ContactsRepo.anchorsOnBook")(function* (workspaceId, bookId) {
+    const rows = yield* unavailable(
+      sql<{ id: string }>`select id from contacts
+        where workspace_id = ${workspaceId} and book_id = ${bookId}::uuid`,
+    );
+    return Arr.map(rows, (row) => ContactId.make(row.id));
+  });
+
+const hasAnchors = (sql: SqlClient.SqlClient): Repo["hasAnchors"] =>
+  Effect.fn("ContactsRepo.hasAnchors")(function* (workspaceId, bookId) {
+    const rows = yield* unavailable(
+      sql<{ found: boolean }>`select exists (
+          select 1 from contacts where workspace_id = ${workspaceId} and book_id = ${bookId}::uuid
+        ) as found`,
+    );
+    return rows[0]?.found === true;
+  });

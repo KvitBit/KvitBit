@@ -14,10 +14,13 @@
     "./templates/email": "./src/templates/email/index.ts",
     "./pdf": "./src/pdf/index.ts",
     "./qr": "./src/qr/index.ts",
+    "./vcard": "./src/vcard/index.ts",
+    "./carddav": "./src/carddav/index.ts",
     "./jobs": "./src/jobs/index.ts",
     "./importers": "./src/importers/index.ts",
     "./testing": "./src/testing/index.ts",
-    "./sql": "./src/sql/index.ts"
+    "./sql": "./src/sql/index.ts",
+    "./crypto": "./src/crypto/index.ts"
   },
   "scripts": {
     "lint": "biome check --error-on-warnings .",
@@ -27,6 +30,7 @@
     "test:altcha": "bun test test/altcha",
     "test:auth": "bun test test/auth",
     "test:blob": "bun test test/blob",
+    "test:carddav": "bun test test/carddav",
     "test:email": "bun test test/email",
     "test:fx": "bun test test/fx",
     "test:jobs": "bun test test/jobs",
@@ -37,6 +41,8 @@
     "test:sql": "bun test test/sql",
     "test:templates": "bun test test/templates",
     "test:testing": "bun test test/testing",
+    "test:crypto": "bun test test/crypto",
+    "test:vcard": "bun test test/vcard",
     "coverage": "bun ../../scripts/coverage.ts --workspace packages/adapters"
   },
   "dependencies": {

@@ -118,6 +118,10 @@ export interface SqlTable<A extends StoredRow> {
     next: A,
     expectedRevision: number,
   ) => Effect.Effect<A, NotFound | Conflict | UniqueViolation | StoreUnavailable, never>;
+  /** Stores `next` at its stored revision: no compare-and-set, no bump (non-user writes). */
+  readonly overwrite: (
+    next: A,
+  ) => Effect.Effect<A, NotFound | UniqueViolation | StoreUnavailable, never>;
   /** Hard delete with the same compare-and-set. */
   readonly remove: (
     workspaceId: WorkspaceId,
@@ -169,7 +173,8 @@ const writeOperations = <A extends StoredRow>(
   spec: TableSpec<A>,
   scope: string,
   missedCas: ReturnType<typeof makeMissedCas<A>>,
-): Pick<SqlTable<A>, "insert" | "update" | "remove"> => {
+  notFound: (id: string) => NotFound,
+): Pick<SqlTable<A>, "insert" | "update" | "overwrite" | "remove"> => {
   /** Runs `self` in a savepoint (or a transaction when none is open). */
   const savepoint = <X, E>(self: Effect.Effect<X, E, Sql>) =>
     sql.withTransaction(Effect.provideService(self, SqlClient.SqlClient, sql));
@@ -211,6 +216,24 @@ const writeOperations = <A extends StoredRow>(
       ).pipe(writeFailure);
       if (updated === 0) return yield* missedCas(next.workspaceId, next.id);
       return stored;
+    }),
+    overwrite: Effect.fn("overwrite")(function* (next) {
+      const { id: _id, [scope]: _scope, ...columns } = columnsOf(next);
+      const revisions = yield* savepoint(
+        Effect.gen(function* () {
+          const rows = yield* sql<{ revision: number }>`update ${sql(spec.table)}
+              set ${sql.update(columns)}
+              where ${sql(scope)} = ${next.workspaceId} and id = ${next.id}
+              returning revision`;
+          if (rows.length > 0 && spec.writeChildren !== undefined) {
+            yield* spec.writeChildren(next, "update");
+          }
+          return Arr.map(rows, (row) => Number(row.revision));
+        }),
+      ).pipe(writeFailure);
+      const [revision] = revisions;
+      if (revision === undefined) return yield* notFound(next.id);
+      return { ...next, revision };
     }),
     remove: Effect.fn("remove")(function* (workspaceId, id, expectedRevision) {
       const rows = yield* unavailable(
@@ -311,7 +334,7 @@ export const makeTable: {
     lock: (workspaceId, id) => required(workspaceId, id, true),
     getForUpdate: (workspaceId, id, expectedRevision) =>
       Effect.flatMap(required(workspaceId, id, true), (row) => checked(row, expectedRevision)),
-    ...writeOperations(sql, spec, scope, makeMissedCas(find, notFound)),
+    ...writeOperations(sql, spec, scope, makeMissedCas(find, notFound), notFound),
     ...selectOperations(spec, scope, run),
   };
 });

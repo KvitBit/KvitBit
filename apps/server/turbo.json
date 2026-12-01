@@ -69,6 +69,7 @@
         "tsconfig.json",
         "src/**",
         "test/runtime/**",
+        "test/wiring/**",
         "test/analytics.test.ts",
         "test/analytics-fixture.ts",
         "test/http/**",

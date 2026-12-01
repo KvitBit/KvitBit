@@ -15,6 +15,7 @@
 import { BunHttpServer } from "@effect/platform-bun";
 import { type BotProtection, NoopBotProtection } from "@kvitbit/adapters/altcha";
 import { ApiKeyId, type Principal, SESSION_COOKIE, Unauthorized } from "@kvitbit/api-contract";
+import type { AddressBooks } from "@kvitbit/core";
 import { TestCore, type TestCoreOptions } from "@kvitbit/core/testing";
 import {
   Caller,
@@ -138,6 +139,8 @@ export interface HarnessOptions extends TestCoreOptions {
   readonly config?: Parameters<typeof HttpConfigTest>[0];
   readonly analytics?: Layer.Layer<Analytics>;
   readonly feedbackFetch?: typeof globalThis.fetch;
+  /** Replaces the HTTP layer's `AddressBooks` (default: the core service over the fake remote book). */
+  readonly addressBooks?: Layer.Layer<AddressBooks>;
 }
 
 export const makeHarness = (options: HarnessOptions = {}) => {
@@ -173,6 +176,7 @@ export const makeHarness = (options: HarnessOptions = {}) => {
       core,
       resolverLayer,
       RateLimiterMemory,
+      options.addressBooks ?? Layer.empty,
       BunHttpServer.layerHttpServices,
       options.feedbackFetch === undefined
         ? Layer.empty

@@ -104,6 +104,14 @@ export const cronSpecs = {
       "Delete request_log rows and staged blobs older than 24 h, roll up share views, and remove " +
       "export rows and ZIPs past expires_at.",
   },
+  addressBookProbe: {
+    name: "kvitbit/address-book-probe",
+    expression: "*/15 * * * *",
+    timeZone: PRAGUE,
+    skipIfOlderThan: Duration.hours(1),
+    purpose:
+      "Start AddressBookProbe for each BYO book whose next probe is due (one per bookId:probeAttempt).",
+  },
 } as const satisfies Record<string, CronSpec>;
 
 export type CronJob = keyof typeof cronSpecs;

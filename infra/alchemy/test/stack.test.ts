@@ -48,7 +48,9 @@ import {
   resourceNames,
   StackEnv,
   validateStackConfig,
+  validateStackConfigSync,
 } from "../src/config";
+import { validateDeployPreflight } from "../src/deploy-preflight";
 import { type PlainEnvVar, runnerPlainEnv, serverPlainEnv, serverSecretEnv } from "../src/env";
 import {
   declareKvitbitEdge,
@@ -688,6 +690,79 @@ describe("Kvitbit Alchemy stack config", () => {
     } finally {
       await Effect.runPromise(fixtureFileSystem.remove(sandbox, { recursive: true, force: true }));
     }
+  });
+});
+
+describe("SecretBox keyring deployment configuration", () => {
+  const keyringSecrets = defaultSecretBindings("prod", {
+    enableResend: true,
+    enableAltchaHmacKey: true,
+    enableSecretsKeys: true,
+  });
+
+  test("binds KVITBIT_SECRETS_KEYS to server and runner only when enabled", () => {
+    expect(
+      Arr.findFirst(
+        keyringSecrets,
+        (secret) => secret.environmentVariable === "KVITBIT_SECRETS_KEYS",
+      ),
+    ).toEqual(
+      Option.some({
+        environmentVariable: "KVITBIT_SECRETS_KEYS",
+        secretId: "kvitbit-prod-secrets-keys",
+        version: "latest",
+        required: false,
+        consumers: ["server", "runner"],
+      }),
+    );
+    const names = Arr.map(sampleProdConfig().secrets, (secret) => secret.environmentVariable);
+    expect(names).not.toContain("KVITBIT_SECRETS_KEYS");
+  });
+
+  test("requires an active kid with the keyring secret and passes it to both workloads", () => {
+    const missing = validateStackConfigSync(sampleProdConfig({ secrets: keyringSecrets }));
+    expect(missing.ok ? undefined : missing.error.field).toBe("secretsActiveKid");
+    const config = sampleProdConfig({ secrets: keyringSecrets, secretsActiveKid: "k2" });
+    expect(validateStackConfigSync(config).ok).toBe(true);
+    const kid = { name: "KVITBIT_SECRETS_ACTIVE_KID", value: "k2" };
+    const server = serverPlainEnv({
+      config,
+      buckets: { blobsBucket: "blobs", mobileAssetsBucket: "mobile" },
+    });
+    expect(server).toContainEqual(kid);
+    expect(runnerPlainEnv({ config, blobsBucket: "blobs" })).toContainEqual(kid);
+    expect(
+      serverPlainEnv({
+        config: sampleProdConfig(),
+        buckets: { blobsBucket: "b", mobileAssetsBucket: "m" },
+      }),
+    ).not.toContainEqual(expect.objectContaining({ name: "KVITBIT_SECRETS_ACTIVE_KID" }));
+  });
+
+  test("deploy preflight requires the active kid repository variable with the flag", () => {
+    const env = {
+      GCP_PROJECT_ID: "kvitbit-prod",
+      GCP_PROJECT_NUMBER: "449188423567",
+      GCP_REGION: "europe-west3",
+      GCP_ZONE: "europe-west3-a",
+      GCP_WORKLOAD_IDENTITY_PROVIDER:
+        "projects/449188423567/locations/global/workloadIdentityPools/gh/providers/gh",
+      GCP_DEPLOYER_SERVICE_ACCOUNT: "deployer@kvitbit-prod.iam.gserviceaccount.com",
+      ALCHEMY_STATE_BUCKET: "alchemy-state-kvitbit-prod",
+      KVITBIT_STAGE: "prod",
+      APP_ORIGIN: "https://kvitbit.cz",
+      EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
+      KVITBIT_EDGE_DOMAINS: "kvitbit.cz",
+      KVITBIT_ENABLE_RESEND_SECRET: "true",
+      KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",
+      KVITBIT_ENABLE_SECRETS_KEYS_SECRET: "true",
+    };
+    const missing = validateDeployPreflight(env);
+    expect(missing.ok ? undefined : missing.field).toBe("KVITBIT_SECRETS_ACTIVE_KID");
+    expect(validateDeployPreflight({ ...env, KVITBIT_SECRETS_ACTIVE_KID: "k1" }).ok).toBe(true);
+    expect(
+      validateDeployPreflight({ ...env, KVITBIT_ENABLE_SECRETS_KEYS_SECRET: "false" }).ok,
+    ).toBe(true);
   });
 });
 
@@ -2678,6 +2753,28 @@ describe("Pure-Alchemy Edge (Cloud Armor + Cloud CDN + Token Log Exclusion)", ()
     expect(Arr.some(policy.rules, (r) => r.priority === 2147483647 && r.action === "allow")).toBe(
       true,
     );
+
+    const expressionOf = (rule: (typeof policy.rules)[number] | undefined) =>
+      rule !== undefined && "expr" in rule.match ? rule.match.expr.expression : undefined;
+    const davExcluded = "!(request.path == '/dav' || request.path.startsWith('/dav/')) && ";
+    for (const priority of [1000, 1010]) {
+      const waf = Arr.findFirst(policy.rules, (r) => r.priority === priority).pipe(
+        Option.getOrUndefined,
+      );
+      const expression = expressionOf(waf) ?? "";
+      expect(Str.startsWith(davExcluded)(expression)).toBe(true);
+    }
+    const davThrottle = Option.getOrUndefined(
+      Arr.findFirst(policy.rules, (r) => r.description === "Throttle CardDAV per client IP"),
+    );
+    expect(davThrottle?.action).toBe("throttle");
+    expect(expressionOf(davThrottle)).toBe(
+      "(request.path == '/dav' || request.path.startsWith('/dav/'))",
+    );
+    expect(davThrottle?.rateLimitOptions?.rateLimitThreshold).toEqual({
+      count: 300,
+      intervalSec: 60,
+    });
 
     const links = { backendGroup: "neg-link", securityPolicy: "policy-link" };
     const dyn = edgeDynamicBackendProps({ config, links });

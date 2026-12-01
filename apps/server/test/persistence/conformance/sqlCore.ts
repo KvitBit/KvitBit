@@ -14,11 +14,13 @@ import {
   DocumentRendererFake,
   FakeCompanyRegistry,
   FakeExportWorkflow,
+  FakeRemoteBookLayer,
   FakeReportPdfRenderer,
   FixtureRates,
   IdGeneratorTest,
   InvitationTokensFake,
   MemoryBlobStorage,
+  SecretBoxTest,
   ShareLinkKeysTest,
   type TestCoreOptions,
 } from "@kvitbit/core/testing";
@@ -59,6 +61,8 @@ export const SqlTestCore = (options: TestCoreOptions = {}) => {
     AlertJobsMemory,
     FakeExportWorkflow.layer,
     ShareLinkKeysTest,
+    FakeRemoteBookLayer,
+    SecretBoxTest,
   );
   const ports = Layer.mergeAll(
     IdGeneratorTest,

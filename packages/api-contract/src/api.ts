@@ -8,6 +8,7 @@ import {
   RegistryGroup,
   ThemesGroup,
 } from "./groups/account";
+import { AddressBooksGroup } from "./groups/addressBooks";
 import { DocumentsGroup, ShareLinksGroup } from "./groups/documents";
 import { ImportsGroup } from "./groups/imports";
 import { NotificationsGroup } from "./groups/notifications";
@@ -49,6 +50,7 @@ export class Api extends HttpApi.make("kvitbit")
   .add(WorkspaceGroup, TeamGroup, BrandingGroup, ApiKeysGroup, ConnectedAppsGroup)
   .add(ContactsGroup, PriceListGroup, DocumentsGroup, ShareLinksGroup)
   .add(PaymentsGroup, ExpensesGroup, TemplatesGroup, ReportsGroup, ImportsGroup)
+  .add(AddressBooksGroup)
   .prefix(API_PREFIX)
   // Added last, so it wraps every endpoint outermost (see security.ts on execution order).
   .middleware(SchemaErrors)

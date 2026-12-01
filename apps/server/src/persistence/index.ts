@@ -8,6 +8,7 @@ import type { CoreStore } from "@kvitbit/core/ports";
 import * as Layer from "effect/Layer";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { CoreStoreSql } from "./CoreStoreSql";
+import { AddressBooksRepoSql, ContactsBackendRepoSql } from "./repos/addressBooks";
 import { ContactsRepoSql } from "./repos/contacts";
 import { DeliveriesRepoSql } from "./repos/deliveries";
 import { DocumentsRepoSql } from "./repos/documents";
@@ -40,6 +41,8 @@ const CoreReposSql: Layer.Layer<CoreRepos, never, SqlClient.SqlClient> = Layer.m
   ExportsRepoSql,
   FxFixingCacheSql,
   NotificationsRepoSql,
+  AddressBooksRepoSql,
+  ContactsBackendRepoSql,
 );
 
 /** The SQL `CoreStore`, every repository port and the `UserDirectory`. */

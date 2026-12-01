@@ -35,6 +35,15 @@ import type {
   ExchangeRates,
 } from "@kvitbit/domain/ports";
 import * as Layer from "effect/Layer";
+import {
+  AddressBookAnchorsLive,
+  AddressBookHealthRepoLive,
+  AddressBooksLive,
+  type AddressBooksRepo,
+  type ContactsBackendRepo,
+  type RemoteAddressBook,
+  type SecretBox,
+} from "../modules/addressBooks";
 import { ContactSnapshotsLive, ContactsLive, type ContactsRepo } from "../modules/contacts";
 import {
   type DeliveriesRepo,
@@ -119,6 +128,8 @@ export type CoreRepos =
   | ExpensesRepo
   | RecurringRepo
   | ExportsRepo
+  | AddressBooksRepo
+  | ContactsBackendRepo
   | FxFixingCache
   | NotificationsRepo;
 
@@ -137,7 +148,9 @@ export type CoreExternalPorts =
   | DeliveryJobs
   | AlertJobs
   | ExportWorkflow
-  | ShareLinkKeys;
+  | ShareLinkKeys
+  | RemoteAddressBook
+  | SecretBox;
 
 // Tiers, lowest first; each tier is built from the outputs of the tiers below it.
 
@@ -177,6 +190,9 @@ const identity = Layer.mergeAll(
   PaymentExpensePayablesLive,
   ContactsLive,
   PriceListLive,
+  AddressBooksLive.pipe(
+    Layer.provideMerge(Layer.mergeAll(AddressBookHealthRepoLive, AddressBookAnchorsLive)),
+  ),
 );
 
 const workspaces = Layer.mergeAll(

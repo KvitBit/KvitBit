@@ -57,6 +57,11 @@ const secretBindingsForWorkload = ({
 const kvitbitEnvForStage = (stage: KvitbitStackConfig["stage"]): "production" | "staging" =>
   stage === "prod" ? "production" : "staging";
 
+const secretsPlainEnv = (config: KvitbitStackConfig): ReadonlyArray<PlainEnvVar> =>
+  config.secretsActiveKid === undefined
+    ? []
+    : [{ name: "KVITBIT_SECRETS_ACTIVE_KID", value: config.secretsActiveKid }];
+
 const posthogPlainEnv = (config: KvitbitStackConfig): ReadonlyArray<PlainEnvVar> =>
   config.posthogKey === undefined
     ? []
@@ -94,6 +99,7 @@ export const serverPlainEnv = ({
     { name: "KVITBIT_MOBILE_STORAGE_BUCKET", value: buckets.mobileAssetsBucket },
     { name: "KVITBIT_MOBILE_STORAGE_DIR", value: KVITBIT_IMAGE_PATHS.mobileStorageDir },
     ...posthogPlainEnv(config),
+    ...secretsPlainEnv(config),
   ];
 
   if (config.appOrigin !== undefined) {
@@ -159,6 +165,7 @@ export const runnerPlainEnv = ({
     { name: "KVITBIT_CHROMIUM_PATH", value: KVITBIT_IMAGE_PATHS.chromiumPath },
     { name: "KVITBIT_SHARE_KEY_VERSION", value: String(config.shareKeyVersion) },
     ...posthogPlainEnv(config),
+    ...secretsPlainEnv(config),
   ];
 
   if (config.appOrigin !== undefined) {
