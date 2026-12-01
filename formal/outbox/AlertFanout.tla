@@ -28,6 +28,14 @@
 (* it and fails the row without retry (steps.ts sendPush, dispatch). Email *)
 (* never reports it; allowing it on every key over-approximates.           *)
 (*                                                                         *)
+(* Quiet hours (ADR-0011): fan-out may write a delivery as "deferred"   *)
+(* (steps.ts queuedDelivery, quietUntil); FanoutHook starts only queued   *)
+(* rows, claim leaves a deferred row untouched, OutboxReconcile never     *)
+(* reads it (repo.ts findStaleDeliveries), and releaseDeferred moves the  *)
+(* due rows to queued in one transaction and starts their dispatch after  *)
+(* commit. No clock: whether a fan-out lands in a quiet window is a free  *)
+(* choice, and release may fire at any time.                              *)
+(*                                                                         *)
 (* The base config describes the code at b623cd4; each mutant config      *)
 (* flips flags to show that a property can fail.                           *)
 (***************************************************************************)
@@ -49,7 +57,10 @@ CONSTANTS
   ClaimRecheck,      \* steps.ts:157 J3 re-check of a queued row
   SendingRecheck,    \* steps.ts:197 a sending row is re-checked too
   AlertReconcile,    \* steps.ts:307 reconcileStaleAlerts (J1a)
-  TokenRevoke        \* steps.ts dispatch: token_invalid revokes the device, no retry
+  TokenRevoke,       \* steps.ts dispatch: token_invalid revokes the device, no retry
+  QuietHours,         \* fan-out may defer rows (FALSE: no recipient has quiet hours)
+  ClaimSkipsDeferred, \* steps.ts claim: a deferred row is returned untouched
+  ReleaseStart        \* steps.ts releaseDeferred: afterCommit(jobs.startDispatch)
 
 Keys == Hosts \X Users
 Live == {"claim", "send", "record", "giveup"}
@@ -74,14 +85,19 @@ VARIABLES
   deadCalls, \* provider calls to a token already reported invalid
   member, targeted, exists,  \* live membership, targeted role, non-deleted user
   device,    \* the target push device is the user's and not revoked
-  crashes, dupes, smtpFails, churn
+  crashes, dupes, smtpFails, churn,
+  rpc,       \* releaseDeferred run: "idle" | "hook" (committed, starts pending)
+  rel,       \* keys the pending release hook starts
+  deferred,  \* keys ever written as deferred (ghost)
+  released   \* keys a committed release moved to queued (ghost)
 
 hostVars == <<hpc, ev, fstarted>>
 fanVars == <<fpc, inbox>>
 delVars == <<d, dpc, dout, dtry, okClaim, badCalls, mails, dead, deadCalls>>
 envVars == <<member, targeted, exists, device>>
 budgets == <<crashes, dupes, smtpFails, churn>>
-vars == <<hostVars, fanVars, delVars, envVars, budgets>>
+relVars == <<rpc, rel, deferred, released>>
+vars == <<hostVars, fanVars, delVars, envVars, budgets, relVars>>
 
 Eligible(u) == member[u] /\ targeted[u] /\ exists[u] /\ device[u]
 Committed(h) == ev[h] \in {"pending", "fanned_out"}
@@ -92,7 +108,9 @@ TypeOK ==
   /\ fstarted \subseteq Hosts
   /\ fpc \in [Hosts -> {"none", "run", "hook", "done", "dead"}]
   /\ inbox \in [Keys -> Nat]
-  /\ d \in [Keys -> {"none", "queued", "sending"} \cup Terminal]
+  /\ d \in [Keys -> {"none", "deferred", "queued", "sending"} \cup Terminal]
+  /\ rpc \in {"idle", "hook"} /\ rel \subseteq Keys
+  /\ deferred \subseteq Keys /\ released \subseteq Keys
   /\ dpc \in [Keys -> {"none", "done", "dead"} \cup Live]
   /\ dout \in [Keys -> {"none"} \cup Outcomes]
   /\ dtry \in [Keys -> Nat]
@@ -122,6 +140,7 @@ Init ==
   /\ device = [u \in Users |-> TRUE]
   /\ dead = [u \in Users |-> FALSE] /\ deadCalls = 0
   /\ crashes = 0 /\ dupes = 0 /\ smtpFails = 0 /\ churn = 0
+  /\ rpc = "idle" /\ rel = {} /\ deferred = {} /\ released = {}
 
 \* jobs.startFanout keyed by the event id: attaches to a live execution.
 StartFanout(h) ==
@@ -145,20 +164,20 @@ HostEmit(h) ==
         \* Mutant: start inside the transaction instead of afterCommit.
         /\ IF insert /\ ~StartAfterCommit THEN StartFanout(h)
            ELSE UNCHANGED <<fstarted, fpc>>
-  /\ UNCHANGED <<inbox, delVars, envVars, budgets>>
+  /\ UNCHANGED relVars /\ UNCHANGED <<inbox, delVars, envVars, budgets>>
 
 HostCommit(h) ==
   /\ hpc[h] = "open"
   /\ hpc' = [hpc EXCEPT ![h] = "hook"]
   /\ ev' = [ev EXCEPT ![h] = IF @ = "tentative" THEN "pending" ELSE @]
-  /\ UNCHANGED <<fstarted, fanVars, delVars, envVars, budgets>>
+  /\ UNCHANGED relVars /\ UNCHANGED <<fstarted, fanVars, delVars, envVars, budgets>>
 
 \* The host's transaction rolls back: no event, and its afterCommit is dropped.
 HostRollback(h) ==
   /\ hpc[h] = "open"
   /\ hpc' = [hpc EXCEPT ![h] = "done"]
   /\ ev' = [ev EXCEPT ![h] = "none"]
-  /\ UNCHANGED <<fstarted, fanVars, delVars, envVars, budgets>>
+  /\ UNCHANGED relVars /\ UNCHANGED <<fstarted, fanVars, delVars, envVars, budgets>>
 
 \* The afterCommit hook after the outermost commit.
 HostHook(h) ==
@@ -166,13 +185,13 @@ HostHook(h) ==
   /\ hpc' = [hpc EXCEPT ![h] = "done"]
   /\ IF StartAfterCommit /\ ev[h] = "pending" THEN StartFanout(h)
      ELSE UNCHANGED <<fstarted, fpc>>
-  /\ UNCHANGED <<ev, inbox, delVars, envVars, budgets>>
+  /\ UNCHANGED relVars /\ UNCHANGED <<ev, inbox, delVars, envVars, budgets>>
 
 \* The host process dies between commit and its hook: the start is lost.
 HostCrash(h) ==
   /\ hpc[h] = "hook" /\ crashes < MaxCrashes
   /\ hpc' = [hpc EXCEPT ![h] = "done"] /\ crashes' = crashes + 1
-  /\ UNCHANGED <<ev, fstarted, fanVars, delVars, envVars, dupes, smtpFails, churn>>
+  /\ UNCHANGED relVars /\ UNCHANGED <<ev, fstarted, fanVars, delVars, envVars, dupes, smtpFails, churn>>
 
 (***************************************************************************)
 (* AlertFanoutWorkflow (steps.ts:133): one transaction locks the event,    *)
@@ -184,31 +203,36 @@ FanoutRun(h) ==
   /\ IF ~Committed(h)
        \* lockEvent finds no committed row: the activity fails, nothing written.
        THEN /\ fpc' = [fpc EXCEPT ![h] = "done"]
-            /\ UNCHANGED <<ev, inbox, d>>
+            /\ UNCHANGED <<ev, inbox, d, deferred>>
        ELSE
          LET fan == ev[h] = "pending" \/ ~FanoutStatusGuard
              to == {u \in Users : fan /\ Eligible(u)}
-         IN /\ inbox' = [k \in Keys |->
+             new == {k \in Keys : k[1] = h /\ k[2] \in to /\ d[k] = "none"}
+         \* quiet: the fan-out time is inside the recipients' quiet window (a non-critical
+         \* topic); the row is written deferred with deliverAfter = the window end.
+         IN \E quiet \in IF QuietHours THEN BOOLEAN ELSE {FALSE} :
+            /\ deferred' = IF quiet THEN deferred \cup new ELSE deferred
+            /\ inbox' = [k \in Keys |->
                   IF k[1] = h /\ k[2] \in to /\ ~(UniqueUserEvent /\ inbox[k] > 0)
                   THEN inbox[k] + 1 ELSE inbox[k]]
             \* notification_deliveries(notification_id, channel) is unique.
             /\ d' = [k \in Keys |->
-                  IF k[1] = h /\ k[2] \in to /\ d[k] = "none" THEN "queued" ELSE d[k]]
+                  IF k \in new THEN (IF quiet THEN "deferred" ELSE "queued") ELSE d[k]]
             /\ ev' = [ev EXCEPT ![h] = "fanned_out"]
             /\ fpc' = [fpc EXCEPT ![h] = "hook"]
-  /\ UNCHANGED <<hpc, fstarted, dpc, dout, dtry, okClaim, badCalls, mails, dead, deadCalls,
+  /\ UNCHANGED <<rpc, rel, released>> /\ UNCHANGED <<hpc, fstarted, dpc, dout, dtry, okClaim, badCalls, mails, dead, deadCalls,
                  envVars, budgets>>
 
 FanoutHook(h) ==
   /\ fpc[h] = "hook"
   /\ fpc' = [fpc EXCEPT ![h] = "done"]
   /\ StartDispatch({k \in Keys : k[1] = h /\ d[k] = "queued"})
-  /\ UNCHANGED <<hostVars, inbox, d, dout, okClaim, badCalls, mails, dead, deadCalls, envVars, budgets>>
+  /\ UNCHANGED relVars /\ UNCHANGED <<hostVars, inbox, d, dout, okClaim, badCalls, mails, dead, deadCalls, envVars, budgets>>
 
 FanoutCrash(h) ==
   /\ fpc[h] \in {"run", "hook"} /\ crashes < MaxCrashes
   /\ fpc' = [fpc EXCEPT ![h] = "dead"] /\ crashes' = crashes + 1
-  /\ UNCHANGED <<hostVars, inbox, delVars, envVars, dupes, smtpFails, churn>>
+  /\ UNCHANGED relVars /\ UNCHANGED <<hostVars, inbox, delVars, envVars, dupes, smtpFails, churn>>
 
 (***************************************************************************)
 (* NotificationDispatchWorkflow: claim, dispatch (retried), give-up.       *)
@@ -218,7 +242,8 @@ Claim(k) ==
   /\ LET s == d[k]
          ok == Eligible(k[2])
          recheck == ClaimRecheck /\ (s = "queued" \/ SendingRecheck)
-     IN IF s \in Terminal
+         untouched == s \in Terminal \/ (s = "deferred" /\ ClaimSkipsDeferred)
+     IN IF untouched
           THEN /\ dpc' = [dpc EXCEPT ![k] = "done"]
                /\ UNCHANGED <<d, okClaim>>
         ELSE IF recheck /\ ~ok
@@ -228,7 +253,7 @@ Claim(k) ==
         ELSE /\ d' = [d EXCEPT ![k] = "sending"]
              /\ dpc' = [dpc EXCEPT ![k] = "send"]
              /\ okClaim' = [okClaim EXCEPT ![k] = ok]
-  /\ UNCHANGED <<hostVars, fanVars, dout, dtry, badCalls, mails, dead, deadCalls, envVars, budgets>>
+  /\ UNCHANGED relVars /\ UNCHANGED <<hostVars, fanVars, dout, dtry, badCalls, mails, dead, deadCalls, envVars, budgets>>
 
 \* dispatch reads the row outside a transaction and calls the provider.
 Send(k, out) ==
@@ -243,7 +268,7 @@ Send(k, out) ==
             /\ badCalls' = IF okClaim[k] THEN badCalls ELSE badCalls + 1
             /\ mails' = [mails EXCEPT ![k] = IF out \in {"ok", "unknown_sent"} THEN @ + 1 ELSE @]
             /\ deadCalls' = IF dead[k[2]] THEN deadCalls + 1 ELSE deadCalls
-  /\ UNCHANGED <<hostVars, fanVars, d, dtry, okClaim, dead, envVars, crashes, dupes, churn>>
+  /\ UNCHANGED relVars /\ UNCHANGED <<hostVars, fanVars, d, dtry, okClaim, dead, envVars, crashes, dupes, churn>>
 
 \* The record transaction of dispatch, and the workflow's retry decision.
 Record(k) ==
@@ -267,20 +292,20 @@ Record(k) ==
              ELSE /\ dpc' = [dpc EXCEPT ![k] = "done"]
                   /\ UNCHANGED dtry
         /\ dout' = [dout EXCEPT ![k] = "none"]
-  /\ UNCHANGED <<hostVars, fanVars, okClaim, badCalls, mails, deadCalls,
+  /\ UNCHANGED relVars /\ UNCHANGED <<hostVars, fanVars, okClaim, badCalls, mails, deadCalls,
                  member, targeted, exists, budgets>>
 
 GiveUp(k) ==
   /\ dpc[k] = "giveup"
   /\ d' = [d EXCEPT ![k] = IF @ = "sending" THEN "failed" ELSE @]
   /\ dpc' = [dpc EXCEPT ![k] = "done"]
-  /\ UNCHANGED <<hostVars, fanVars, dout, dtry, okClaim, badCalls, mails, dead, deadCalls, envVars, budgets>>
+  /\ UNCHANGED relVars /\ UNCHANGED <<hostVars, fanVars, dout, dtry, okClaim, badCalls, mails, dead, deadCalls, envVars, budgets>>
 
 DispatchCrash(k) ==
   /\ dpc[k] \in Live /\ crashes < MaxCrashes
   /\ dpc' = [dpc EXCEPT ![k] = "dead"] /\ dout' = [dout EXCEPT ![k] = "none"]
   /\ crashes' = crashes + 1
-  /\ UNCHANGED <<hostVars, fanVars, d, dtry, okClaim, badCalls, mails, dead, deadCalls, envVars,
+  /\ UNCHANGED relVars /\ UNCHANGED <<hostVars, fanVars, d, dtry, okClaim, badCalls, mails, dead, deadCalls, envVars,
                  dupes, smtpFails, churn>>
 
 (***************************************************************************)
@@ -290,23 +315,23 @@ DispatchCrash(k) ==
 ReconcileEvent(h) ==
   /\ AlertReconcile /\ ev[h] = "pending" /\ fpc[h] \notin {"run", "hook"}
   /\ StartFanout(h)
-  /\ UNCHANGED <<hpc, ev, inbox, delVars, envVars, budgets>>
+  /\ UNCHANGED relVars /\ UNCHANGED <<hpc, ev, inbox, delVars, envVars, budgets>>
 
 ReconcileDelivery(k) ==
   /\ AlertReconcile /\ d[k] \in {"queued", "sending"} /\ dpc[k] \notin Live
   /\ StartDispatch({k})
-  /\ UNCHANGED <<hostVars, fanVars, d, dout, okClaim, badCalls, mails, dead, deadCalls, envVars, budgets>>
+  /\ UNCHANGED relVars /\ UNCHANGED <<hostVars, fanVars, d, dout, okClaim, badCalls, mails, dead, deadCalls, envVars, budgets>>
 
 \* A duplicate or stale start (a retried activity, a late reconcile pass).
 DupFanout(h) ==
   /\ dupes < MaxDupes /\ Committed(h) /\ fpc[h] \notin {"run", "hook"}
   /\ StartFanout(h) /\ dupes' = dupes + 1
-  /\ UNCHANGED <<hpc, ev, inbox, delVars, envVars, crashes, smtpFails, churn>>
+  /\ UNCHANGED relVars /\ UNCHANGED <<hpc, ev, inbox, delVars, envVars, crashes, smtpFails, churn>>
 
 DupDispatch(k) ==
   /\ dupes < MaxDupes /\ d[k] # "none" /\ dpc[k] \notin Live
   /\ StartDispatch({k}) /\ dupes' = dupes + 1
-  /\ UNCHANGED <<hostVars, fanVars, d, dout, okClaim, badCalls, mails, dead, deadCalls, envVars,
+  /\ UNCHANGED relVars /\ UNCHANGED <<hostVars, fanVars, d, dout, okClaim, badCalls, mails, dead, deadCalls, envVars,
                  crashes, smtpFails, churn>>
 
 \* Membership removal, a role the topic does not target, account deletion,
@@ -317,13 +342,45 @@ Churn(u) ==
      \/ targeted' = [targeted EXCEPT ![u] = FALSE] /\ UNCHANGED <<member, exists, device>>
      \/ exists' = [exists EXCEPT ![u] = FALSE] /\ UNCHANGED <<member, targeted, device>>
      \/ device' = [device EXCEPT ![u] = FALSE] /\ UNCHANGED <<member, targeted, exists>>
-  /\ UNCHANGED <<hostVars, fanVars, delVars, crashes, dupes, smtpFails>>
+  /\ UNCHANGED relVars /\ UNCHANGED <<hostVars, fanVars, delVars, crashes, dupes, smtpFails>>
+
+(***************************************************************************)
+(* releaseDeferred (steps.ts, digest sweep cron): one transaction locks   *)
+(* each due deferred row, re-checks it is still deferred, writes queued,  *)
+(* and registers afterCommit(startDispatch). No clock: every deferred row *)
+(* counts as due once the cron fires.                                      *)
+(***************************************************************************)
+Release ==
+  /\ rpc = "idle"
+  /\ LET due == {k \in Keys : d[k] = "deferred"}
+     IN /\ due # {}
+        /\ d' = [k \in Keys |-> IF k \in due THEN "queued" ELSE d[k]]
+        /\ released' = released \cup due
+        /\ rel' = IF ReleaseStart THEN due ELSE {}
+        /\ rpc' = "hook"
+  /\ UNCHANGED <<hostVars, fanVars, dpc, dout, dtry, okClaim, badCalls, mails, dead, deadCalls,
+                 envVars, budgets, deferred>>
+
+ReleaseHook ==
+  /\ rpc = "hook"
+  /\ StartDispatch(rel)
+  /\ rpc' = "idle" /\ rel' = {}
+  /\ UNCHANGED <<hostVars, fanVars, d, dout, okClaim, badCalls, mails, dead, deadCalls,
+                 envVars, budgets, deferred, released>>
+
+\* The sweep process dies between commit and its hook: the starts are lost.
+ReleaseCrash ==
+  /\ rpc = "hook" /\ crashes < MaxCrashes
+  /\ rpc' = "idle" /\ rel' = {} /\ crashes' = crashes + 1
+  /\ UNCHANGED <<hostVars, fanVars, delVars, envVars, dupes, smtpFails, churn,
+                 deferred, released>>
 
 \* Nothing runs: lets a stuck state stutter, so a lost alert shows as a
 \* liveness violation rather than a deadlock.
 Quiet ==
   /\ \A h \in Hosts : hpc[h] \in {"idle", "done"} /\ fpc[h] \notin {"run", "hook"}
   /\ \A k \in Keys : dpc[k] \notin Live
+  /\ rpc = "idle"
   /\ UNCHANGED vars
 
 FanoutStep(h) == FanoutRun(h) \/ FanoutHook(h)
@@ -336,6 +393,7 @@ Next ==
   \/ \E k \in Keys :
        DispatchStep(k) \/ DispatchCrash(k) \/ ReconcileDelivery(k) \/ DupDispatch(k)
   \/ \E u \in Users : Churn(u)
+  \/ Release \/ ReleaseHook \/ ReleaseCrash
   \/ Quiet
 
 \* Fairness per component that runs on its own in production: each open
@@ -347,6 +405,7 @@ Fairness ==
        /\ WF_vars(HostCommit(h) \/ HostRollback(h)) /\ WF_vars(HostHook(h))
        /\ WF_vars(FanoutStep(h)) /\ WF_vars(ReconcileEvent(h))
   /\ \A k \in Keys : WF_vars(DispatchStep(k)) /\ WF_vars(ReconcileDelivery(k))
+  /\ WF_vars(Release) /\ WF_vars(ReleaseHook)
 
 Spec == Init /\ [][Next]_vars /\ Fairness
 
@@ -375,6 +434,11 @@ SentImpliesAccepted == \A k \in Keys : d[k] = "sent" => mails[k] >= 1
 \* repeat the call (at-least-once, like email); the provider refuses it again.
 NoCallToDeadToken == deadCalls = 0
 
+\* A deferred row gets no claim, no provider call and no send before a
+\* committed release moved it to queued (ADR-0011 quiet hours).
+DeferredNotSentEarly ==
+  \A k \in deferred \ released : d[k] = "deferred" /\ mails[k] = 0 /\ dpc[k] \notin {"send", "record"}
+
 (* Liveness, under Fairness and the budgets *)
 
 \* Every committed event is fanned out, and every queued email delivery
@@ -382,5 +446,10 @@ NoCallToDeadToken == deadCalls = 0
 NoLostAlert ==
   /\ \A h \in Hosts : (ev[h] = "pending") ~> (ev[h] = "fanned_out")
   /\ \A k \in Keys : (d[k] \in {"queued", "sending"}) ~> (d[k] \in Terminal)
+
+\* Every deferred row is released, and every released row reaches a terminal status.
+DeferredDelivered ==
+  /\ \A k \in Keys : (d[k] = "deferred") ~> (k \in released)
+  /\ \A k \in Keys : (k \in released) ~> (d[k] \in Terminal)
 
 ==============================================================================

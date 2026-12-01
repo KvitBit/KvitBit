@@ -30,6 +30,7 @@ import { PgliteTestDatabase } from "../../src/persistence";
 import {
   DEFAULT_DELIVERY_RETRY_SCHEDULE,
   DisabledPushPortsForTests,
+  DisabledWebhookPortsForTests,
   DocumentDeliveryWorkflow,
   makeWorkflowHandlersLayer,
 } from "../../src/runtime/workflows";
@@ -50,7 +51,7 @@ test.each([
     };
     const attemptedKeys: string[] = [];
     const workflow = makeWorkflowHandlersLayer({ deliveryRetrySchedule: Schedule.recurs(2) }).pipe(
-      Layer.provide(DisabledPushPortsForTests),
+      Layer.provide([DisabledPushPortsForTests, DisabledWebhookPortsForTests]),
       Layer.provideMerge(WorkflowEngine.layerMemory),
     );
     const email = EmailSender.of({

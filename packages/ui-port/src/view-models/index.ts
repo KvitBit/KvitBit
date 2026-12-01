@@ -4,6 +4,7 @@
  */
 export * from "./calculation";
 export * from "./form";
+export * from "./notification-settings";
 export * from "./notifications";
 export * from "./overrides";
 export * from "./routes";

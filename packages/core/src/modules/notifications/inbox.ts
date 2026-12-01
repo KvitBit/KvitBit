@@ -5,6 +5,7 @@
  */
 import {
   AlertTopic,
+  type DigestMode,
   Invalid,
   NotFound,
   NotificationChannel,
@@ -27,6 +28,21 @@ import { CoreStore, type StoreUnavailable } from "../../store/CoreStore";
 import { WorkspacesRepo } from "../workspaces/repo";
 import type { NotificationRecord } from "./record";
 import { type NotificationPreference, NotificationsRepo } from "./repo";
+import {
+  defaultSettings,
+  isClockTime,
+  isTimeZone,
+  type NotificationSettings,
+  type QuietHours,
+  resolvePreference,
+  storedDigestMode,
+} from "./settings";
+import {
+  firstDigestKinds,
+  NotificationSettingsRepo,
+  restartDigests,
+  switchedDigest,
+} from "./settings-repo";
 import { TOPIC_POLICY } from "./topics";
 
 export interface InboxUser {
@@ -56,12 +72,28 @@ export interface PreferenceView {
   readonly enabled: boolean;
   /** `true` when the topic's in-app row is shown whatever the setting (cannot be disabled). */
   readonly mandatory: boolean;
+  /** Email cadence (ADR-0011); other channels report `instant`. */
+  readonly digestMode: DigestMode;
 }
 
 export interface PreferenceChange {
   readonly topic: AlertTopic;
   readonly channel: NotificationChannel;
   readonly enabled: boolean;
+  readonly digestMode?: DigestMode | undefined;
+}
+
+/** The account's notification settings: per-topic channels and personal timing (ADR-0011). */
+export interface PreferencesView {
+  readonly preferences: ReadonlyArray<PreferenceView>;
+  readonly timeZone: string;
+  readonly quietHours: QuietHours;
+}
+
+export interface PreferencesPatch {
+  readonly preferences?: ReadonlyArray<PreferenceChange> | undefined;
+  readonly timeZone?: string | undefined;
+  readonly quietHours?: QuietHours | undefined;
 }
 
 type Fail = Unavailable;
@@ -79,22 +111,34 @@ export class Inbox extends Context.Service<
       id: NotificationId,
     ) => Effect.Effect<void, NotFound | Fail>;
     readonly markAllRead: (user: InboxUser) => Effect.Effect<number, Fail>;
-    readonly preferences: (user: InboxUser) => Effect.Effect<ReadonlyArray<PreferenceView>, Fail>;
-    /** Rejects turning off a mandatory in-app topic with `Invalid`. */
+    readonly preferences: (user: InboxUser) => Effect.Effect<PreferencesView, Fail>;
+    /**
+     * Rejects with `Invalid`: turning off a mandatory in-app topic, the `webhook` channel
+     * (Workspace-level only), a zone `Intl` does not know, a malformed `HH:MM`.
+     */
     readonly setPreferences: (
       user: InboxUser,
-      changes: ReadonlyArray<PreferenceChange>,
-    ) => Effect.Effect<ReadonlyArray<PreferenceView>, Invalid | Fail>;
+      patch: PreferencesPatch,
+    ) => Effect.Effect<PreferencesView, Invalid | Fail>;
   }
 >()("@kvitbit/core/modules/notifications/inbox") {}
 
 export const INBOX_MAX_LIMIT = 100;
 
 const TOPICS: ReadonlyArray<AlertTopic> = AlertTopic.literals;
-const CHANNELS = NotificationChannel.literals;
+/** Personal channels; `webhook` follows the Workspace, not a recipient (ADR-0011). */
+export const PERSONAL_CHANNELS: ReadonlyArray<NotificationChannel> = EffectArray.filter(
+  NotificationChannel.literals,
+  (c) => c !== "webhook",
+);
 
-const isMandatory = (topic: AlertTopic, channel: NotificationChannel) =>
-  channel === "in_app" && TOPIC_POLICY[topic].mandatoryInApp;
+export const isMandatory = ({
+  topic,
+  channel,
+}: {
+  readonly topic: AlertTopic;
+  readonly channel: NotificationChannel;
+}) => channel === "in_app" && TOPIC_POLICY[topic].mandatoryInApp;
 
 const malformed = (path: ReadonlyArray<string | number>) =>
   Invalid.make({ issues: [{ path: [...path], code: "request.malformed" }] });
@@ -119,18 +163,34 @@ const decodeCursor = (cursor: string | null) => {
 
 const views = (stored: ReadonlyArray<NotificationPreference>): ReadonlyArray<PreferenceView> =>
   EffectArray.flatMap(TOPICS, (topic) =>
-    EffectArray.map(CHANNELS, (channel) => {
-      const mandatory = isMandatory(topic, channel);
-      const row = EffectArray.findFirst(stored, (p) => p.topic === topic && p.channel === channel);
-      const enabled =
-        mandatory || Option.match(row, { onNone: () => true, onSome: (p) => p.enabled });
-      return { topic, channel, enabled, mandatory };
+    EffectArray.map(PERSONAL_CHANNELS, (channel) => {
+      const mandatory = isMandatory({ topic, channel });
+      const user = Option.getOrUndefined(
+        EffectArray.findFirst(stored, (p) => p.topic === topic && p.channel === channel),
+      );
+      const { enabled, digestMode } = resolvePreference({
+        mandatory,
+        channel,
+        override: undefined,
+        user,
+      });
+      return { topic, channel, enabled, mandatory, digestMode };
     }),
   );
+
+const settingsView = (
+  stored: ReadonlyArray<NotificationPreference>,
+  settings: ReadonlyArray<NotificationSettings>,
+  userId: UserId,
+): PreferencesView => {
+  const own = settings[0] ?? defaultSettings(userId);
+  return { preferences: views(stored), timeZone: own.timeZone, quietHours: own.quietHours };
+};
 
 interface Deps {
   readonly store: CoreStore["Service"];
   readonly repo: NotificationsRepo["Service"];
+  readonly settings: NotificationSettingsRepo["Service"];
   readonly liveWorkspaces: (
     userId: UserId,
   ) => Effect.Effect<ReadonlyArray<WorkspaceId>, StoreUnavailable>;
@@ -196,25 +256,90 @@ const markAllReadOp = ({ store, repo, liveWorkspaces }: Deps) =>
     );
   }, orUnavailable);
 
-const preferencesOp = ({ repo }: Deps) =>
+const loadView = Effect.fn("Inbox.loadView")(function* ({ repo, settings }: Deps, userId: UserId) {
+  const stored = yield* repo.preferencesOfUser(userId);
+  const rows = yield* settings.settingsOf([userId]);
+  return settingsView(stored, rows, userId);
+});
+
+const preferencesOp = (deps: Deps) =>
   Effect.fn("Inbox.preferences")(function* (user: InboxUser) {
-    const stored = yield* repo.preferencesOfUser(user.userId);
-    return views(stored);
+    return yield* loadView(deps, user.userId);
   }, orUnavailable);
 
-const refusesMandatory = (c: PreferenceChange) => !c.enabled && isMandatory(c.topic, c.channel);
+/** The first rejected change as `[index, field]`, or null. */
+export const refusedChange = (
+  changes: ReadonlyArray<PreferenceChange>,
+): readonly [number, "channel" | "enabled"] | null => {
+  for (const [i, c] of changes.entries()) {
+    if (c.channel === "webhook") return [i, "channel"];
+    if (!c.enabled && isMandatory({ topic: c.topic, channel: c.channel })) return [i, "enabled"];
+  }
+  return null;
+};
 
-const setPreferencesOp = ({ store, repo }: Deps) =>
-  Effect.fn("Inbox.setPreferences")(function* (
-    user: InboxUser,
-    changes: ReadonlyArray<PreferenceChange>,
-  ) {
-    const refused = EffectArray.findFirstIndex(changes, refusesMandatory);
-    if (Option.isSome(refused)) return yield* malformed(["preferences", refused.value, "enabled"]);
-    const save = (c: PreferenceChange) => repo.setPreference({ userId: user.userId, ...c });
-    yield* store.transaction(Effect.forEach(changes, save, { discard: true, concurrency: 1 }));
+const timingIssue = (patch: PreferencesPatch): ReadonlyArray<string> | null => {
+  if (patch.timeZone !== undefined && !isTimeZone(patch.timeZone)) return ["timeZone"];
+  const q = patch.quietHours;
+  if (q !== undefined && !(isClockTime(q.start) && isClockTime(q.end))) return ["quietHours"];
+  return null;
+};
+
+const hasTiming = (patch: PreferencesPatch) =>
+  patch.timeZone !== undefined || patch.quietHours !== undefined;
+
+/** The path of the first problem in `patch` (empty, refused change, bad timing), or null. */
+const patchIssue = (patch: PreferencesPatch): ReadonlyArray<string | number> | null => {
+  const changes = patch.preferences ?? [];
+  if (changes.length === 0 && !hasTiming(patch)) return [];
+  const refused = refusedChange(changes);
+  return refused === null ? timingIssue(patch) : ["preferences", ...refused];
+};
+
+const previousMode = (stored: ReadonlyArray<NotificationPreference>, c: PreferenceChange) =>
+  Option.getOrUndefined(
+    EffectArray.findFirst(stored, (p) => p.topic === c.topic && p.channel === c.channel),
+  )?.digestMode;
+
+const setPreferencesOp = (deps: Deps) =>
+  Effect.fn("Inbox.setPreferences")(function* (user: InboxUser, patch: PreferencesPatch) {
+    const { store, repo, settings } = deps;
+    const issue = patchIssue(patch);
+    if (issue !== null) return yield* malformed(issue);
+    const changes = patch.preferences ?? [];
     const stored = yield* repo.preferencesOfUser(user.userId);
-    return views(stored);
+    const save = (c: PreferenceChange) =>
+      repo.setPreference({
+        userId: user.userId,
+        topic: c.topic,
+        channel: c.channel,
+        enabled: c.enabled,
+        digestMode: storedDigestMode({
+          channel: c.channel,
+          requested: c.digestMode,
+          previous: previousMode(stored, c),
+        }),
+      });
+    const restarted = EffectArray.filterMap(changes, (c) => {
+      const kind = switchedDigest({ ...c, previous: previousMode(stored, c) });
+      return kind === null ? Result.failVoid : Result.succeed(kind);
+    });
+    const fresh = yield* firstDigestKinds(user.userId, restarted).pipe(
+      Effect.provideService(NotificationSettingsRepo, settings),
+      Effect.provideService(NotificationsRepo, repo),
+    );
+    const at = yield* now;
+    const timing = { timeZone: patch.timeZone, quietHours: patch.quietHours };
+    yield* store.transaction(
+      Effect.gen(function* () {
+        yield* Effect.forEach(changes, save, { discard: true, concurrency: 1 });
+        yield* restartDigests(user.userId, fresh, at).pipe(
+          Effect.provideService(NotificationSettingsRepo, settings),
+        );
+        if (hasTiming(patch)) yield* settings.saveTiming(user.userId, timing);
+      }),
+    );
+    return yield* loadView(deps, user.userId);
   }, orUnavailable);
 
 const liveIds = (
@@ -224,23 +349,27 @@ const liveIds = (
     m.removedAt === null ? Result.succeed(m.workspaceId) : Result.failVoid,
   );
 
-export const InboxLive: Layer.Layer<Inbox, never, CoreStore | NotificationsRepo | WorkspacesRepo> =
-  Layer.effect(
-    Inbox,
-    Effect.gen(function* () {
-      const workspaces = yield* WorkspacesRepo;
-      const deps: Deps = {
-        store: yield* CoreStore,
-        repo: yield* NotificationsRepo,
-        liveWorkspaces: (userId) => Effect.map(workspaces.listMembershipsOfUser(userId), liveIds),
-      };
-      return Inbox.of({
-        list: listOp(deps),
-        unreadCount: unreadCountOp(deps),
-        markRead: markReadOp(deps),
-        markAllRead: markAllReadOp(deps),
-        preferences: preferencesOp(deps),
-        setPreferences: setPreferencesOp(deps),
-      });
-    }),
-  );
+export const InboxLive: Layer.Layer<
+  Inbox,
+  never,
+  CoreStore | NotificationsRepo | NotificationSettingsRepo | WorkspacesRepo
+> = Layer.effect(
+  Inbox,
+  Effect.gen(function* () {
+    const workspaces = yield* WorkspacesRepo;
+    const deps: Deps = {
+      store: yield* CoreStore,
+      repo: yield* NotificationsRepo,
+      settings: yield* NotificationSettingsRepo,
+      liveWorkspaces: (userId) => Effect.map(workspaces.listMembershipsOfUser(userId), liveIds),
+    };
+    return Inbox.of({
+      list: listOp(deps),
+      unreadCount: unreadCountOp(deps),
+      markRead: markReadOp(deps),
+      markAllRead: markAllReadOp(deps),
+      preferences: preferencesOp(deps),
+      setPreferences: setPreferencesOp(deps),
+    });
+  }),
+);

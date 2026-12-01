@@ -33,6 +33,7 @@ import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import {
   DataExportWorkflow,
   DisabledPushPortsForTests,
+  DisabledWebhookPortsForTests,
   makeWorkflowHandlersLayer,
 } from "../../src/runtime/workflows";
 import { runSqlCore } from "../persistence/conformance/sqlCore";
@@ -73,7 +74,7 @@ test("exports canonical reporting bytes from bounded SQL pages after emitting it
   const czk = CurrencyCode.make("CZK");
   const eur = CurrencyCode.make("EUR");
   const workflows = makeWorkflowHandlersLayer().pipe(
-    Layer.provide(DisabledPushPortsForTests),
+    Layer.provide([DisabledPushPortsForTests, DisabledWebhookPortsForTests]),
     Layer.provideMerge(WorkflowEngine.layerMemory),
   );
 

@@ -59,13 +59,23 @@ export const fxSourceValues = ["cnb", "manual"] as const;
 /** core-ports.md:702 delivery purpose. */
 export const deliveryPurposeValues = ["document", "reminder"] as const;
 /** core-ports.md:702,763 delivery status. */
-export const deliveryStatusValues = ["queued", "sending", "sent", "failed", "skipped"] as const;
+/** `deferred` is notification-only (quiet hours, ADR-0011); a CHECK keeps it off `deliveries`. */
+export const deliveryStatusValues = [
+  "queued",
+  "sending",
+  "sent",
+  "failed",
+  "skipped",
+  "deferred",
+] as const;
 /** ADR-0009 Member Alert severity. */
 export const alertSeverityValues = ["info", "warning", "critical"] as const;
 /** ADR-0009 `alert_events.status`: fan-out intent state. */
 export const alertEventStatusValues = ["pending", "fanning_out", "fanned_out", "failed"] as const;
 /** ADR-0009 notification channels; only external channels get delivery rows. */
-export const notificationChannelValues = ["in_app", "email", "push"] as const;
+export const notificationChannelValues = ["in_app", "email", "push", "webhook"] as const;
+/** ADR-0011 email cadence. */
+export const digestModeValues = ["instant", "daily", "weekly", "off"] as const;
 /** ADR-0010 push transports. */
 export const pushPlatformValues = ["android_fcm", "ios_apns", "web_push"] as const;
 /** core-ports.md:779 `PdfTemplate`. */
@@ -181,6 +191,7 @@ export const deliveryStatus = pgEnum("delivery_status", deliveryStatusValues);
 export const alertSeverity = pgEnum("alert_severity", alertSeverityValues);
 export const alertEventStatus = pgEnum("alert_event_status", alertEventStatusValues);
 export const notificationChannel = pgEnum("notification_channel", notificationChannelValues);
+export const digestMode = pgEnum("digest_mode", digestModeValues);
 export const pushPlatform = pgEnum("push_platform", pushPlatformValues);
 export const pdfTemplate = pgEnum("pdf_template", pdfTemplateValues);
 export const paymentRounding = pgEnum("payment_rounding", paymentRoundingValues);

@@ -18,10 +18,11 @@ import {
   alertEventStatus,
   alertSeverity,
   deliveryStatus,
+  digestMode,
   notificationChannel,
   pushPlatform,
 } from "./enums";
-import { workspaces } from "./workspaces";
+import { memberships, workspaces } from "./workspaces";
 
 /**
  * Member Alerts (ADR-0009). Operational state with a 90-day TTL, excluded from EXPORT_TABLES.
@@ -103,6 +104,8 @@ export const notificationDeliveries = pgTable(
     attempts: integer("attempts").notNull().default(0),
     lastError: text("last_error"),
     sentAt: instant("sent_at"),
+    /** Quiet hours (ADR-0011): a `deferred` row waits for the digest sweep to queue it at this instant. */
+    deliverAfter: instant("deliver_after"),
     updatedAt: updatedAt(),
     createdAt: createdAt(),
   },
@@ -125,12 +128,19 @@ export const notificationDeliveries = pgTable(
     }).onDelete("cascade"),
     // In-app reads need no delivery row.
     check("notification_deliveries_external_channel", sql`${t.channel} <> 'in_app'`),
+    index("notification_deliveries_deferred_idx")
+      .on(t.deliverAfter)
+      .where(sql`${t.deliverAfter} is not null`),
+    check(
+      "notification_deliveries_deferred_has_deliver_after",
+      sql`${t.status}::text <> 'deferred' or ${t.deliverAfter} is not null`,
+    ),
     check("notification_deliveries_attempts_nonnegative", sql`${t.attempts} >= 0`),
     check("notification_deliveries_workflow_attempt_nonnegative", sql`${t.workflowAttempt} >= 0`),
   ],
 );
 
-/** User-level preferences; per-Workspace overrides would need a separate table (ADR-0009). */
+/** User-level preferences; per-Workspace overrides live in `workspace_notification_preferences` (ADR-0011). */
 export const notificationPreferences = pgTable(
   "notification_preferences",
   {
@@ -140,11 +150,103 @@ export const notificationPreferences = pgTable(
     topic: text("topic").notNull(),
     channel: notificationChannel("channel").notNull(),
     enabled: boolean("enabled").notNull(),
+    /** Email cadence (ADR-0011); other channels store `instant`. */
+    digestMode: digestMode("digest_mode").notNull().default("instant"),
     updatedAt: updatedAt(),
     createdAt: createdAt(),
   },
   (t) => [
     primaryKey({ name: "notification_preferences_pk", columns: [t.userId, t.topic, t.channel] }),
+  ],
+);
+
+/**
+ * A member's override for one Workspace (ADR-0011). Resolution: mandatory rule, then this
+ * row, then `notification_preferences`, then the topic default. Personal: no AuditEntry.
+ */
+export const workspaceNotificationPreferences = pgTable(
+  "workspace_notification_preferences",
+  {
+    workspaceId: workspaceIdColumn().references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    topic: text("topic").notNull(),
+    channel: notificationChannel("channel").notNull(),
+    enabled: boolean("enabled").notNull(),
+    digestMode: digestMode("digest_mode").notNull().default("instant"),
+    updatedAt: updatedAt(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({
+      name: "workspace_notification_preferences_pk",
+      columns: [t.workspaceId, t.userId, t.topic, t.channel],
+    }),
+    index("workspace_notification_preferences_user_idx").on(t.userId),
+    // S7: only a current member holds overrides; leaving the Workspace drops them.
+    foreignKey({
+      name: "workspace_notification_preferences_membership_fk",
+      columns: [t.workspaceId, t.userId],
+      foreignColumns: [memberships.workspaceId, memberships.userId],
+    }).onDelete("cascade"),
+  ],
+);
+
+/**
+ * Per-user delivery timing (ADR-0011): IANA zone, quiet hours (HH:MM, may wrap midnight;
+ * critical alerts bypass them) and the last digest instants the sweep claims by compare-and-set.
+ */
+export const notificationSettings = pgTable(
+  "notification_settings",
+  {
+    userId: text("user_id")
+      .primaryKey()
+      .references(() => user.id, { onDelete: "cascade" }),
+    timeZone: text("time_zone").notNull().default("Europe/Prague"),
+    quietHoursEnabled: boolean("quiet_hours_enabled").notNull().default(false),
+    quietHoursStart: text("quiet_hours_start"),
+    quietHoursEnd: text("quiet_hours_end"),
+    lastDailyDigestAt: instant("last_daily_digest_at"),
+    lastWeeklyDigestAt: instant("last_weekly_digest_at"),
+    updatedAt: updatedAt(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    check(
+      "notification_settings_quiet_hours_format",
+      sql`(${t.quietHoursStart} is null or ${t.quietHoursStart} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$') and (${t.quietHoursEnd} is null or ${t.quietHoursEnd} ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$')`,
+    ),
+    check(
+      "notification_settings_quiet_hours_complete",
+      sql`not ${t.quietHoursEnabled} or (${t.quietHoursStart} is not null and ${t.quietHoursEnd} is not null)`,
+    ),
+  ],
+);
+
+/**
+ * Signed outbound Workspace webhooks (ADR-0011). `secret_ciphertext` is AES-256-GCM under
+ * KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY; the raw secret is shown once. Not in EXPORT_TABLES.
+ */
+export const workspaceWebhooks = pgTable(
+  "workspace_webhooks",
+  {
+    id: id(),
+    workspaceId: workspaceIdColumn().references(() => workspaces.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    url: text("url").notNull(),
+    secretCiphertext: text("secret_ciphertext").notNull(),
+    topics: text("topics").array().notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    lastDeliveredAt: instant("last_delivered_at"),
+    lastError: text("last_error"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique("workspace_webhooks_workspace_id_id_unique").on(t.workspaceId, t.id),
+    index("workspace_webhooks_workspace_idx").on(t.workspaceId),
+    check("workspace_webhooks_https", sql`${t.url} like 'https://%'`),
   ],
 );
 

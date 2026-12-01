@@ -20,7 +20,8 @@
         "test:sql",
         "test:templates",
         "test:testing",
-        "test:vcard"
+        "test:vcard",
+        "test:webhook"
       ],
       "cache": false
     },
@@ -136,6 +137,19 @@
     "test:push": {
       "dependsOn": ["^transit"],
       "inputs": ["package.json", "tsconfig.json", "src/push/**", "test/push/**"],
+      "env": ["TZ"],
+      "passThroughEnv": ["CI"],
+      "outputs": []
+    },
+    "test:webhook": {
+      "dependsOn": ["^transit"],
+      "inputs": [
+        "package.json",
+        "tsconfig.json",
+        "src/push/**",
+        "src/webhook/**",
+        "test/webhook/**"
+      ],
       "env": ["TZ"],
       "passThroughEnv": ["CI"],
       "outputs": []

@@ -24,6 +24,7 @@
     "formal:tlc:lifecycle": "bun formal/run-formal.ts --only lifecycle.model",
     "formal:tlc:outbox": "bun formal/run-formal.ts --only outbox.recurring",
     "formal:tlc:outbox-alerts": "bun formal/run-formal.ts --only outbox.alerts",
+    "formal:tlc:outbox-alerts-quiet": "bun formal/run-formal.ts --only outbox.alerts-quiet",
     "formal:tlc:numbering": "bun formal/run-formal.ts --only numbering.allocator",
     "formal:tlc:idempotency": "bun formal/run-formal.ts --only idempotency.request-log-cas",
     "formal:replay:imports": "bun formal/run-formal.ts --only selftest.imports",

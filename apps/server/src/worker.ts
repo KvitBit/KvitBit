@@ -48,6 +48,7 @@ export const workerProgram = Effect.gen(function* () {
     emailMode: boot.email.mode,
     blobDriver: boot.blob.driver,
     pushMode: boot.push.mode,
+    webhookMode: boot.webhook.mode,
   });
   return yield* Layer.launch(WorkerLive);
 });

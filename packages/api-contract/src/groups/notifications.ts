@@ -6,6 +6,7 @@
 import {
   AlertSeverity,
   AlertTopic,
+  DigestMode,
   Forbidden,
   Invalid,
   NotFound,
@@ -15,6 +16,7 @@ import {
   PushDeviceId,
   PushPlatform,
   Unavailable,
+  WebhookId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
@@ -23,7 +25,8 @@ import * as HttpApiSchema from "effect/http-api/HttpApiSchema";
 import * as OpenApi from "effect/http-api/OpenApi";
 import * as Schema from "effect/Schema";
 import { NoContent, PageQueryFields } from "../http";
-import { Authentication, EdgeGuard, SessionOnly } from "../security";
+import { Authentication, EdgeGuard, SessionOnly, WorkspaceMember } from "../security";
+import { WorkspaceParams } from "./shared";
 
 export const NotificationView = Schema.Struct({
   id: NotificationId,
@@ -55,17 +58,114 @@ export const NotificationPreferenceView = Schema.Struct({
   enabled: Schema.Boolean,
   /** In-app rows of this topic are shown regardless; `enabled: false` is rejected. */
   mandatory: Schema.Boolean,
+  /** Email cadence (ADR-0011); other channels always report `instant`. */
+  digestMode: DigestMode,
 });
+
+/** `HH:MM`, 24-hour. */
+export const ClockTime = Schema.String.check(Schema.isPattern(/^([01][0-9]|2[0-3]):[0-5][0-9]$/));
+
+/** Quiet hours may wrap midnight (22:00–07:00); critical alerts bypass them (ADR-0011). */
+export const QuietHours = Schema.Struct({
+  enabled: Schema.Boolean,
+  start: ClockTime,
+  end: ClockTime,
+});
+
+/** An IANA zone name such as `Europe/Prague`; the server rejects unknown zones with 400. */
+export const TimeZoneName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64));
 
 export const NotificationPreferences = Schema.Struct({
   preferences: Schema.Array(NotificationPreferenceView),
+  timeZone: TimeZoneName,
+  quietHours: QuietHours,
 });
 
+export const NotificationPreferenceChange = Schema.Struct({
+  topic: AlertTopic,
+  channel: NotificationChannel,
+  enabled: Schema.Boolean,
+  digestMode: Schema.optional(DigestMode),
+});
+
+/** Every field is optional; at least one must be present. */
 export const NotificationPreferencesPatch = Schema.Struct({
+  preferences: NotificationPreferenceChange.pipe(Schema.Array, Schema.optional),
+  timeZone: Schema.optional(TimeZoneName),
+  quietHours: Schema.optional(QuietHours),
+});
+
+/** A member's override of one topic/channel in one Workspace; `inherited` rows have no override. */
+export const WorkspaceNotificationPreferenceView = Schema.Struct({
+  topic: AlertTopic,
+  channel: NotificationChannel,
+  enabled: Schema.Boolean,
+  digestMode: DigestMode,
+  mandatory: Schema.Boolean,
+  inherited: Schema.Boolean,
+});
+
+export const WorkspaceNotificationPreferences = Schema.Struct({
+  preferences: Schema.Array(WorkspaceNotificationPreferenceView),
+});
+
+/** `inherit: true` drops the override for that topic/channel. */
+export const WorkspaceNotificationPreferencesPatch = Schema.Struct({
   preferences: Schema.NonEmptyArray(
-    Schema.Struct({ topic: AlertTopic, channel: NotificationChannel, enabled: Schema.Boolean }),
+    Schema.Struct({
+      topic: AlertTopic,
+      channel: NotificationChannel,
+      enabled: Schema.Boolean,
+      digestMode: Schema.optional(DigestMode),
+      inherit: Schema.optional(Schema.Boolean),
+    }),
   ),
 });
+
+/** A signed outbound webhook (ADR-0011). The secret is returned once, by `createWebhook`. */
+export const WebhookView = Schema.Struct({
+  id: WebhookId,
+  name: Schema.String,
+  url: Schema.String,
+  topics: Schema.Array(AlertTopic),
+  enabled: Schema.Boolean,
+  lastDeliveredAt: Schema.NullOr(Schema.String),
+  lastError: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+});
+export type WebhookView = typeof WebhookView.Type;
+
+export const Webhooks = Schema.Struct({ webhooks: Schema.Array(WebhookView) });
+
+const WebhookName = Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120));
+const WebhookUrl = Schema.String.check(
+  Schema.isMaxLength(2048),
+  Schema.isPattern(/^https:\/\/[^\s]+$/),
+);
+
+export const WebhookCreate = Schema.Struct({
+  name: WebhookName,
+  url: WebhookUrl,
+  topics: Schema.NonEmptyArray(AlertTopic),
+});
+
+/** Shown once; store it to verify `X-Kvitbit-Signature`. */
+export const WebhookCreated = Schema.Struct({ webhook: WebhookView, secret: Schema.String });
+
+export const WebhookPatch = Schema.Struct({
+  name: Schema.optional(WebhookName),
+  url: Schema.optional(WebhookUrl),
+  topics: AlertTopic.pipe(Schema.NonEmptyArray, Schema.optional),
+  enabled: Schema.optional(Schema.Boolean),
+});
+
+export const WebhookTestResult = Schema.Struct({
+  delivered: Schema.Boolean,
+  status: Schema.NullOr(Schema.Int),
+  error: Schema.NullOr(Schema.String),
+});
+
+const WebhookParams = { ...WorkspaceParams, webhookId: WebhookId };
 
 export const SystemNoticeView = Schema.Struct({
   id: Schema.String,
@@ -186,6 +286,69 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
       error: Errors,
     }).annotate(OpenApi.Summary, "Get the Web Push VAPID public key"),
   )
+  .middleware(SessionOnly)
+  .middleware(EdgeGuard)
+  .middleware(Authentication) {}
+
+/**
+ * Per-Workspace notification overrides and Workspace webhooks (ADR-0011). Session only.
+ * Overrides are the caller's own; webhooks need owner or admin and write an AuditEntry.
+ */
+export class WorkspaceNotificationsGroup extends HttpApiGroup.make("workspaceNotifications")
+  .add(
+    HttpApiEndpoint.get("getPreferences", "/notification-preferences", {
+      params: WorkspaceParams,
+      success: WorkspaceNotificationPreferences,
+      error: Errors,
+    }).annotate(OpenApi.Summary, "Get my notification overrides for a workspace"),
+  )
+  .add(
+    HttpApiEndpoint.patch("updatePreferences", "/notification-preferences", {
+      params: WorkspaceParams,
+      payload: WorkspaceNotificationPreferencesPatch,
+      success: WorkspaceNotificationPreferences,
+      error: [Invalid.schema, ...Errors],
+    }).annotate(OpenApi.Summary, "Update my notification overrides for a workspace"),
+  )
+  .add(
+    HttpApiEndpoint.get("listWebhooks", "/webhooks", {
+      params: WorkspaceParams,
+      success: Webhooks,
+      error: Errors,
+    }).annotate(OpenApi.Summary, "List workspace webhooks"),
+  )
+  .add(
+    HttpApiEndpoint.post("createWebhook", "/webhooks", {
+      params: WorkspaceParams,
+      payload: WebhookCreate,
+      success: WebhookCreated,
+      error: [Invalid.schema, ...Errors],
+    }).annotate(OpenApi.Summary, "Create a workspace webhook"),
+  )
+  .add(
+    HttpApiEndpoint.patch("updateWebhook", "/webhooks/:webhookId", {
+      params: WebhookParams,
+      payload: WebhookPatch,
+      success: WebhookView,
+      error: [Invalid.schema, NotFound.schema, ...Errors],
+    }).annotate(OpenApi.Summary, "Update a workspace webhook"),
+  )
+  .add(
+    HttpApiEndpoint.delete("deleteWebhook", "/webhooks/:webhookId", {
+      params: WebhookParams,
+      success: NoContent,
+      error: [NotFound.schema, ...Errors],
+    }).annotate(OpenApi.Summary, "Delete a workspace webhook"),
+  )
+  .add(
+    HttpApiEndpoint.post("testWebhook", "/webhooks/:webhookId/test", {
+      params: WebhookParams,
+      success: WebhookTestResult,
+      error: [NotFound.schema, ...Errors],
+    }).annotate(OpenApi.Summary, "Send a signed test event to a workspace webhook"),
+  )
+  .prefix("/workspaces/:workspaceId")
+  .middleware(WorkspaceMember)
   .middleware(SessionOnly)
   .middleware(EdgeGuard)
   .middleware(Authentication) {}

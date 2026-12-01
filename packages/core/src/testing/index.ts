@@ -36,6 +36,7 @@ export {
 export {
   AlertJobsMemory,
   AlertsTestLayer,
+  NotificationSettingsRepoMemory,
   NotificationsRepoMemory,
   StartedAlertJobs,
 } from "../modules/notifications";

@@ -195,6 +195,53 @@ export class PushTokenCipher extends Context.Service<
   }
 >()("@kvitbit/domain/ports/PushTokenCipher") {}
 
+// WebhookSender -----------------------------------------------------------------------------
+
+/** A signed Workspace webhook POST (ADR-0011). `body` is the exact JSON that gets signed. */
+export interface OutboundWebhook {
+  readonly url: string;
+  /** Decrypted signing secret; HMAC-SHA256 over `${timestamp}.${body}` → X-Kvitbit-Signature. */
+  readonly secret: string;
+  readonly body: string;
+  readonly eventId: string;
+}
+
+/** The URL is refused (non-HTTPS, private/loopback/link-local address, redirect): never retry. */
+export class WebhookRejected extends Schema.TaggedError<
+  WebhookRejected,
+  { readonly brand: unique symbol }
+>()("WebhookRejected", {
+  reason: Schema.String,
+}) {}
+/** Network error or non-2xx answer; retrying the same POST is safe (receivers dedupe on event id). */
+export class WebhookNotAccepted extends Schema.TaggedError<
+  WebhookNotAccepted,
+  { readonly brand: unique symbol }
+>()("WebhookNotAccepted", {
+  status: Schema.optional(Schema.Int),
+  cause: Schema.optional(Schema.Defect()),
+}) {}
+
+/** Workspace webhook transport. `enabled: false` (mode `disabled`) queues no webhook deliveries. */
+export class WebhookSender extends Context.Service<
+  WebhookSender,
+  {
+    readonly enabled: boolean;
+    readonly send: (
+      message: OutboundWebhook,
+    ) => Effect.Effect<{ readonly status: number }, WebhookRejected | WebhookNotAccepted>;
+  }
+>()("@kvitbit/domain/ports/WebhookSender") {}
+
+/** Encrypts webhook signing secrets at rest (AES-256-GCM, ADR-0011). Decrypt failure is a defect. */
+export class WebhookSecretCipher extends Context.Service<
+  WebhookSecretCipher,
+  {
+    readonly encrypt: (secret: string) => Effect.Effect<string>;
+    readonly decrypt: (ciphertext: string) => Effect.Effect<string>;
+  }
+>()("@kvitbit/domain/ports/WebhookSecretCipher") {}
+
 // BlobStorage -------------------------------------------------------------------------------
 
 /** Core-chosen, Workspace-prefixed object key. */

@@ -12,6 +12,7 @@
     "./blob": "./src/blob/index.ts",
     "./email": "./src/email/index.ts",
     "./push": "./src/push/index.ts",
+    "./webhook": "./src/webhook/index.ts",
     "./templates/email": "./src/templates/email/index.ts",
     "./pdf": "./src/pdf/index.ts",
     "./qr": "./src/qr/index.ts",
@@ -45,6 +46,7 @@
     "test:testing": "bun test test/testing",
     "test:crypto": "bun test test/crypto",
     "test:vcard": "bun test test/vcard",
+    "test:webhook": "bun test test/webhook",
     "coverage": "bun ../../scripts/coverage.ts --workspace packages/adapters"
   },
   "dependencies": {

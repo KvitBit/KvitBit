@@ -23,7 +23,13 @@ import { NoQueriesSqlLive } from "./no-queries-sql";
 
 import { describe, expect, test } from "bun:test";
 import { BotProtection } from "@kvitbit/adapters/altcha";
-import { EmailSender, PushSender, PushTokenCipher } from "@kvitbit/domain/ports";
+import {
+  EmailSender,
+  PushSender,
+  PushTokenCipher,
+  WebhookSecretCipher,
+  WebhookSender,
+} from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -74,20 +80,24 @@ import {
   PROD_BOT_PROTECTION_MODES,
   PROD_EMAIL_MODES,
   PROD_PUSH_MODES,
+  PROD_WEBHOOK_MODES,
   PUSH_MODES,
   RESOLVED_BOT_PROTECTION_MODES,
   RESOLVED_EMAIL_MODES,
   resolveBotProtectionConfig,
   resolveKvitbitEnv,
   resolvePushConfig,
+  resolveWebhookConfig,
   SERVER_WORKLOADS,
   validateServerRuntimeEnv,
+  WEBHOOK_MODES,
 } from "../../src/config-contract";
 import { HttpConfig, HttpConfigLive } from "../../src/http/config";
 import { MobileConfig, MobileConfigLive } from "../../src/http/mobile/config";
 import { makeBlobStorageLayer } from "../../src/wiring/blob";
 import { makeEmailSenderLayer } from "../../src/wiring/email";
 import { makePushLayers } from "../../src/wiring/push";
+import { makeWebhookLayers } from "../../src/wiring/webhook";
 
 const encodeJsonValue = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown));
 const encodeJson = Fn.flow(encodeJsonValue, Result.getOrThrow);
@@ -350,6 +360,8 @@ describe("verify-deploy-config: finite domain size guards", () => {
       "fcm+web-push",
     ]);
     expect(PROD_PUSH_MODES).toEqual(["disabled", "fcm", "web-push", "fcm+web-push"]);
+    expect(WEBHOOK_MODES).toEqual(["disabled", "console", "capture", "http"]);
+    expect(PROD_WEBHOOK_MODES).toEqual(["disabled", "http"]);
   });
 });
 
@@ -2856,5 +2868,142 @@ describe("verify-deploy-config: push configuration", () => {
     // 5 envs x 6 modes x 2 key states, minus production console/capture (4) and
     // keyless transports (5 envs x 3 modes).
     expect(built).toBe(60 - 4 - 15);
+  });
+});
+
+// 6. Webhooks (ADR-0011): optional, `disabled` by default and allowed in production
+
+describe("verify-deploy-config: webhook configuration", () => {
+  // Independent oracle, written from ADR-0011, never calling the implementation.
+  const SPEC_WEBHOOK_MODES = new Set(["disabled", "console", "capture", "http"]);
+  const SPEC_NON_PROD_WEBHOOK = new Set(["console", "capture"]);
+  const MODE_CASES = ["absent", ...WEBHOOK_MODES, "smtp"] as const;
+  const KEY_CASES = ["absent", "valid", "short"] as const;
+  type ModeCase = (typeof MODE_CASES)[number];
+  type KeyCase = (typeof KEY_CASES)[number];
+
+  const b64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+  const VALID_KEY = b64(new Uint8Array(32).fill(9));
+  const SHORT_KEY = b64(new Uint8Array(16).fill(9));
+
+  const webhookVars = (mode: ModeCase, key: KeyCase): Record<string, string> => ({
+    ...(mode !== "absent" && { KVITBIT_WEBHOOK_MODE: mode }),
+    ...(key !== "absent" && {
+      KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY: key === "valid" ? VALID_KEY : SHORT_KEY,
+    }),
+  });
+
+  const specWebhookOk = (env: KvitbitEnv, modeCase: ModeCase, key: KeyCase): boolean => {
+    const mode = modeCase === "absent" ? "disabled" : modeCase;
+    if (!SPEC_WEBHOOK_MODES.has(mode)) return false;
+    if (env === "production" && SPEC_NON_PROD_WEBHOOK.has(mode)) return false;
+    if (key === "short") return false;
+    // Outside production the wiring falls back to the development key.
+    if (env === "production" && mode === "http" && key === "absent") return false;
+    return true;
+  };
+
+  const BASE = {
+    DATABASE_URL: "postgres://a/b",
+    BETTER_AUTH_SECRET: "secret",
+    ALTCHA_HMAC_KEY: "synthetic-altcha-hmac-key",
+    APP_ORIGIN: "https://kvitbit.cz",
+    EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
+    RESEND_API_KEY: "re_key",
+    KVITBIT_BLOB_DRIVER: "gcs",
+    KVITBIT_BLOB_BUCKET: "kvitbit-blobs",
+  } satisfies Record<string, string>;
+
+  test("resolveWebhookConfig and validateServerRuntimeEnv match the oracle across all 90 webhook states", () => {
+    let checked = 0;
+    for (const env of KVITBIT_ENVS) {
+      for (const mode of MODE_CASES) {
+        for (const key of KEY_CASES) {
+          checked++;
+          const vars = webhookVars(mode, key);
+          const expected = specWebhookOk(env, mode, key);
+          const label = `${env} mode=${mode} key=${key}`;
+          const direct = resolveWebhookConfig(env, {
+            mode: vars["KVITBIT_WEBHOOK_MODE"],
+            secretKey: vars["KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY"],
+          });
+          expect(direct.ok, `resolveWebhookConfig ${label}`).toBe(expected);
+          expect<string | undefined>(direct.ok ? direct.value.mode : undefined, label).toBe(
+            expected ? (mode === "absent" ? "disabled" : mode) : undefined,
+          );
+          for (const workload of SERVER_WORKLOADS) {
+            const res = validateServerRuntimeEnv({ KVITBIT_ENV: env, ...BASE, ...vars }, workload);
+            expect(res.ok, `validateServerRuntimeEnv ${workload} ${label}`).toBe(expected);
+          }
+        }
+      }
+    }
+    expect(checked).toBe(90);
+  });
+
+  test("unset webhooks are disabled in every environment, production included", () => {
+    for (const env of KVITBIT_ENVS) {
+      const res = validateServerRuntimeEnv({ KVITBIT_ENV: env, ...BASE }, "server");
+      expect(res.ok && res.value.webhook.mode, env).toBe("disabled");
+    }
+  });
+
+  test("live loadBootRuntimeConfig reads webhook variables and rejects non-production modes in production", async () => {
+    const cases = [
+      [{ KVITBIT_WEBHOOK_MODE: "console" }, "KVITBIT_WEBHOOK_MODE"],
+      [{ KVITBIT_WEBHOOK_MODE: "capture" }, "KVITBIT_WEBHOOK_MODE"],
+      [{ KVITBIT_WEBHOOK_MODE: "http" }, "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY"],
+    ] as const;
+    for (const [vars, marker] of cases) {
+      const env = { KVITBIT_ENV: "production", ...BASE, ...vars };
+      for (const workload of SERVER_WORKLOADS) {
+        const live = await Effect.runPromise(
+          loadBootRuntimeConfig(workload).pipe(
+            Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env }))),
+            Effect.result,
+          ),
+        );
+        expect(Result.isFailure(live) && String(live.failure), `${workload} ${marker}`).toContain(
+          `Invalid runtime config (${marker})`,
+        );
+      }
+    }
+  });
+
+  test("makeWebhookLayers builds the sender and cipher every accepted mode implies", async () => {
+    let built = 0;
+    for (const env of KVITBIT_ENVS) {
+      for (const mode of WEBHOOK_MODES) {
+        for (const key of ["absent", "valid"] as const) {
+          const vars = webhookVars(mode, key);
+          const resolved = resolveWebhookConfig(env, {
+            mode: vars["KVITBIT_WEBHOOK_MODE"],
+            secretKey: vars["KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY"],
+          });
+          if (!resolved.ok) continue;
+          built++;
+          const label = `${env} ${mode} key=${key}`;
+          const program = Effect.gen(function* () {
+            const sender = yield* WebhookSender;
+            const cipher = yield* WebhookSecretCipher;
+            const roundTrip = yield* Effect.exit(
+              Effect.flatMap(cipher.encrypt("whsec"), cipher.decrypt),
+            );
+            return { sender, roundTrip };
+          });
+          const { sender, roundTrip } = await Effect.runPromise(
+            program.pipe(Effect.provide(makeWebhookLayers({ env, resolved: resolved.value }))),
+          );
+          expect(sender.enabled, label).toBe(mode !== "disabled");
+          // Without a key only production refuses to encrypt (development key elsewhere).
+          const cipherWorks = key === "valid" || env !== "production";
+          expect(roundTrip._tag === "Success" && roundTrip.value === "whsec", label).toBe(
+            cipherWorks,
+          );
+        }
+      }
+    }
+    // 5 envs x 4 modes x 2 key states, minus production console/capture (4) and keyless http (1).
+    expect(built).toBe(40 - 4 - 1);
   });
 });

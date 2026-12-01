@@ -3,6 +3,7 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { Banner, EmptyState, Screen } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
+import { WorkspaceNotifications } from "../notifications/workspace-notifications";
 import { ApiKeysSection } from "./api-keys-section";
 import { BankAccountsSection } from "./bank-accounts-section";
 import { BrandingSection } from "./branding-section";
@@ -36,6 +37,8 @@ const renderSection = (section: SettingsSection) => {
       return <TeamSection />;
     case "apiKeys":
       return <ApiKeysSection />;
+    case "notifications":
+      return <WorkspaceNotifications />;
     case "connectedApps":
       return <ConnectedAppsSection />;
     case "dangerZone":

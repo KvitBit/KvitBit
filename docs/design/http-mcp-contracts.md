@@ -478,7 +478,7 @@ Downloads:
 
 ### 3.5 Groups
 
-25 groups, 127 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
+26 groups, 134 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
 
 #### 3.5.1 Public groups (no credential)
 
@@ -578,14 +578,26 @@ The `notifications` group (ADR-0009 phase 1) runs `Authentication`, `EdgeGuard` 
 | `notifications` | `unreadCount` | `GET /api/v1/notifications/unread-count` | `Inbox.unreadCount` | If-None-Match | `UnreadCountView` (ETag) or 304 | |
 | `notifications` | `markRead` | `POST /api/v1/notifications/{id}/read` | `Inbox.markRead` | | 204 | `NotFound` |
 | `notifications` | `markAllRead` | `POST /api/v1/notifications/read-all` | `Inbox.markAllRead` | | `{ updated }` | |
-| `notifications` | `getPreferences` | `GET /api/v1/account/notification-preferences` | `Inbox.preferences` | | `NotificationPreferences` | |
-| `notifications` | `updatePreferences` | `PATCH /api/v1/account/notification-preferences` | `Inbox.setPreferences` | | `NotificationPreferences` | `Invalid` (mandatory in-app topics cannot be disabled) |
+| `notifications` | `getPreferences` | `GET /api/v1/account/notification-preferences` | `Inbox.preferences` | | `NotificationPreferences` (per-row `digestMode`, plus `timeZone` and `quietHours`) | |
+| `notifications` | `updatePreferences` | `PATCH /api/v1/account/notification-preferences` | `Inbox.setPreferences` | | `NotificationPreferences` | `Invalid` (mandatory in-app topics cannot be disabled; unknown IANA zone; empty patch) |
 | `notifications` | `systemNotices` | `GET /api/v1/system-notices` | `system_notices` table, read live (apps/server) | | `SystemNotices` | |
 | `notifications` | `listPushDevices` | `GET /api/v1/account/push-devices` | `PushDevices.list` | | `PushDevices` (active, newest `lastSeenAt` first) | |
 | `notifications` | `registerPushDevice` | `POST /api/v1/account/push-devices` | `PushDevices.register` | | `PushDeviceView` (same token refreshes and reactivates its row) | `Invalid` (push disabled) |
 | `notifications` | `revokePushDevice` | `DELETE /api/v1/account/push-devices/{id}` | `PushDevices.revoke` | | 204 | `NotFound` (not own or already revoked) |
 | `notifications` | `testPushDevice` | `POST /api/v1/account/push-devices/{id}/test` | `PushDevices.sendTest` | | `{ sent }` (`false` when push is off or the provider refused; a dead token revokes the device) | `NotFound` |
 | `notifications` | `vapidPublicKey` | `GET /api/v1/push/vapid-public-key` | `PushSender` | | `{ enabled, publicKey }` | |
+
+The `workspaceNotifications` group (ADR-0011) runs `Authentication`, `EdgeGuard`, `SessionOnly` and `WorkspaceMember`. Notification overrides are the caller's own and write no AuditEntry. Webhook endpoints need owner or admin (`Forbidden` otherwise) and write an AuditEntry; the signing secret appears only in the `createWebhook` response.
+
+| Group | Endpoint | Method and path | Backed by | Headers | Success | Errors |
+|---|---|---|---|---|---|---|
+| `workspaceNotifications` | `getPreferences` | `GET {ws}/notification-preferences` | `WorkspaceAlertPreferences.get` | | `WorkspaceNotificationPreferences` (`inherited` marks rows with no override) | |
+| `workspaceNotifications` | `updatePreferences` | `PATCH {ws}/notification-preferences` | `WorkspaceAlertPreferences.set` | | `WorkspaceNotificationPreferences` (`inherit: true` drops an override) | `Invalid` (mandatory in-app topics) |
+| `workspaceNotifications` | `listWebhooks` | `GET {ws}/webhooks` | `Webhooks.list` | | `{ webhooks }` | |
+| `workspaceNotifications` | `createWebhook` | `POST {ws}/webhooks` | `Webhooks.create` | | `{ webhook, secret }` (secret shown once) | `Invalid` (not HTTPS, private address) |
+| `workspaceNotifications` | `updateWebhook` | `PATCH {ws}/webhooks/{webhookId}` | `Webhooks.update` | | `WebhookView` | `Invalid`, `NotFound` |
+| `workspaceNotifications` | `deleteWebhook` | `DELETE {ws}/webhooks/{webhookId}` | `Webhooks.remove` | | 204 | `NotFound` |
+| `workspaceNotifications` | `testWebhook` | `POST {ws}/webhooks/{webhookId}/test` | `Webhooks.test` | | `{ delivered, status, error }` | `NotFound` |
 
 `systemNotices` returns `{ notices: [] }` when the read fails, so a database fault never blocks the shell. Operators manage rows with `bun run notice add|list|expire`; web refetches on its 60-second tick and window focus, mobile on app foreground and after a failed load.
 

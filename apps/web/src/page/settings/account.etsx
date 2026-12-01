@@ -9,12 +9,17 @@ import {
   AccountPreferences,
   type AccountPreferencesPatch,
   NotificationPreferences,
-  type NotificationPreferencesPatch,
+  NotificationPreferencesPatch,
   PushDevices,
   type ThemeSource,
   VapidPublicKey,
 } from "@kvitbit/api-contract";
-import { AlertTopic, NotificationChannel, PushDeviceId } from "@kvitbit/domain/contract";
+import {
+  AlertTopic,
+  DigestMode,
+  NotificationChannel,
+  PushDeviceId,
+} from "@kvitbit/domain/contract";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Api, Format, I18n, Theme, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
@@ -60,7 +65,13 @@ import {
 import { cn, controlVariants, selectableCardVariants, ui } from "../../ui/styles";
 import { sCopy } from "./copy";
 import { PasskeyItem, SessionItem } from "./models";
-import { patchFor, type Toggle, withToggle } from "./notification-prefs";
+import {
+  patchFor,
+  revertSettings,
+  type Toggle,
+  withDigest,
+  withToggle,
+} from "./notification-prefs";
 
 export const Route = RouteCases.Account;
 export type Route = typeof Route.Type;
@@ -130,6 +141,8 @@ export const Model = Schema.Struct({
   route: Route,
   preferences: Remote.remoteSchema(AccountPreferences),
   notifications: Remote.remoteSchema(NotificationPreferences),
+  /** A quiet-hours time that is not HH:MM; it is not saved. */
+  quietHoursInvalid: Schema.Boolean,
   push: PushState,
   profile: ProfileForm,
   appearance: AppearanceState,
@@ -160,6 +173,14 @@ export const Message = UiSchema.TaggedEnum({
     topic: AlertTopic,
     channel: NotificationChannel,
     enabled: Schema.Boolean,
+    failure: Failure,
+  },
+  ChangedDigest: { topic: AlertTopic, mode: DigestMode },
+  ChangedTimeZone: { timeZone: Schema.String },
+  ChangedQuietHours: { enabled: Schema.Boolean, start: Schema.String, end: Schema.String },
+  FailedSaveNotificationSettings: {
+    previous: NotificationPreferences,
+    payload: NotificationPreferencesPatch,
     failure: Failure,
   },
   GotPushStatus: { seq: Remote.Seq, data: VapidPublicKey },
@@ -264,6 +285,21 @@ const cmdSaveNotificationPref = (
       (c) => c.notifications.updatePreferences({ payload }),
       (data): Message => Message.SavedNotificationPrefs({ data }),
       (failure): Message => Message.FailedSaveNotificationPref({ ...toggle, failure }),
+    ),
+  );
+
+/** Saves time zone, quiet hours or a cadence; a failure restores `previous`. */
+const cmdSaveNotificationSettings = (
+  previous: typeof NotificationPreferences.Type,
+  payload: typeof NotificationPreferencesPatch.Type,
+) =>
+  cmd(
+    Message,
+    "Account.SaveNotificationSettings",
+    request(
+      (c) => c.notifications.updatePreferences({ payload }),
+      (data): Message => Message.SavedNotificationPrefs({ data }),
+      (failure): Message => Message.FailedSaveNotificationSettings({ previous, payload, failure }),
     ),
   );
 
@@ -599,6 +635,7 @@ const initialAccountModel = (route: Route, ctx: PageContext): Model => {
     route,
     preferences: Remote.idle,
     notifications: Remote.idle,
+    quietHoursInvalid: false,
     profile: {
       name: userName,
       newEmail: "",
@@ -773,6 +810,52 @@ const notificationHandlers = (model: Model) =>
         ...mapNotificationPrefs(model, (d) =>
           withToggle({ data: d, toggle: { ...toggle, enabled: !toggle.enabled } }),
         ),
+        actionFailure: failure,
+      },
+    }),
+  }) satisfies Partial<UpdateHandlers>;
+
+/** Applies `next` optimistically and saves `payload`; does nothing before the first load. */
+const saveSettings = (
+  model: Model,
+  next: (data: typeof NotificationPreferences.Type) => typeof NotificationPreferences.Type,
+  payload: typeof NotificationPreferencesPatch.Type,
+): PageReturn<Model, Message> => {
+  const data = Remote.dataOf(model.notifications);
+  if (data === undefined || model.notifications._tag !== "Loaded") return { model };
+  return {
+    model: { ...mapNotificationPrefs(model, next), actionFailure: null },
+    commands: [cmdSaveNotificationSettings(data, payload)],
+  };
+};
+
+const notificationSettingsHandlers = (model: Model) =>
+  ({
+    ChangedDigest: ({ topic, mode }) => {
+      const data = Remote.dataOf(model.notifications);
+      return data === undefined
+        ? { model }
+        : saveSettings(
+            model,
+            (d) => withDigest({ data: d, topic, mode }),
+            ViewModels.digestPatch({ prefs: data, topic, mode }),
+          );
+    },
+    ChangedTimeZone: ({ timeZone }) =>
+      saveSettings(model, (d) => ({ ...d, timeZone }), { timeZone }),
+    ChangedQuietHours: (quiet) => {
+      const quietHours = { enabled: quiet.enabled, start: quiet.start, end: quiet.end };
+      const checked = ViewModels.quietHoursPatch(quietHours);
+      if (!checked.ok) return { model: { ...model, quietHoursInvalid: true } };
+      return saveSettings(
+        { ...model, quietHoursInvalid: false },
+        (d) => ({ ...d, quietHours }),
+        checked.patch,
+      );
+    },
+    FailedSaveNotificationSettings: ({ previous, payload, failure }) => ({
+      model: {
+        ...mapNotificationPrefs(model, (data) => revertSettings({ data, previous, payload })),
         actionFailure: failure,
       },
     }),
@@ -1361,6 +1444,7 @@ export const update: {
   return Message.match(message, {
     ...preferencesHandlers(model, ctx),
     ...notificationHandlers(model),
+    ...notificationSettingsHandlers(model),
     ...pushHandlers(model),
     ...profileHandlers(model, ctx, t),
     ...appearanceHandlers(model, ctx),
@@ -2165,6 +2249,94 @@ const viewPushDevices = (model: Model, ctx: PageContext, send: Send<Message>): M
   );
 };
 
+const viewDigest = (
+  prefs: typeof NotificationPreferences.Type,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+): Markup => {
+  const modes = Arr.map(ViewModels.DIGEST_MODES, (mode) => ({
+    value: mode,
+    label: textOf(t, ViewModels.digestModeLabel(mode)),
+  }));
+  return (
+    <Card>
+      <CardTitle title={t.t("account.notifications.digest.title")} />
+      <p class={ui.muted}>{t.t("account.notifications.digest.intro")}</p>
+      <div data-slot="form-grid" class={ui.formGridAuto}>
+        {Arr.map(ViewModels.digestRows(prefs), (row) => (
+          <SelectField
+            id={`kb-digest-${row.topic}`}
+            label={textOf(t, row.label)}
+            value={row.mode}
+            options={modes}
+            onChange={(value) =>
+              Schema.is(DigestMode)(value)
+                ? send(Message.ChangedDigest({ topic: row.topic, mode: value }))
+                : undefined
+            }
+          />
+        ))}
+      </div>
+    </Card>
+  );
+};
+
+const viewTiming = (
+  model: Model,
+  prefs: typeof NotificationPreferences.Type,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+): Markup => {
+  const quiet = prefs.quietHours;
+  const zones = ViewModels.timeZoneOptions({
+    supported: ViewModels.supportedTimeZones(),
+    current: prefs.timeZone,
+  });
+  const invalid = model.quietHoursInvalid
+    ? t.t("account.notifications.quietHours.invalid")
+    : undefined;
+  return (
+    <Card>
+      <CardTitle title={t.t("account.notifications.quietHours.title")} />
+      <p class={ui.muted}>{textOf(t, ViewModels.quietHoursSummary(quiet))}</p>
+      <SelectField
+        id="kb-notif-time-zone"
+        label={t.t("account.notifications.timeZone")}
+        hint={t.t("account.notifications.timeZone.hint")}
+        value={prefs.timeZone}
+        searchable={true}
+        options={Arr.map(zones, (zone) => ({ value: zone, label: zone }))}
+        onChange={(timeZone) => send(Message.ChangedTimeZone({ timeZone }))}
+      />
+      <Checkbox
+        id="kb-notif-quiet-enabled"
+        label={t.t("account.notifications.quietHours.toggle")}
+        checked={quiet.enabled}
+        onToggle={(enabled) => send(Message.ChangedQuietHours({ ...quiet, enabled }))}
+      />
+      <div data-slot="form-grid" class={ui.formGridAuto}>
+        <TextField
+          id="kb-notif-quiet-start"
+          type="time"
+          label={t.t("account.notifications.quietHours.start")}
+          value={quiet.start}
+          error={invalid}
+          disabled={!quiet.enabled}
+          onInput={(start) => send(Message.ChangedQuietHours({ ...quiet, start }))}
+        />
+        <TextField
+          id="kb-notif-quiet-end"
+          type="time"
+          label={t.t("account.notifications.quietHours.end")}
+          value={quiet.end}
+          disabled={!quiet.enabled}
+          onInput={(end) => send(Message.ChangedQuietHours({ ...quiet, end }))}
+        />
+      </div>
+    </Card>
+  );
+};
+
 const viewNotifications = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const prefs = model.notifications;
@@ -2199,6 +2371,9 @@ const viewNotifications = (model: Model, ctx: PageContext, send: Send<Message>):
         <p class={ui.muted}>{t.t("account.notifications.intro")}</p>
         {body}
       </Card>
+      {prefs._tag === "Loaded" || prefs._tag === "Refreshing"
+        ? [viewTiming(model, prefs.data, send, t), viewDigest(prefs.data, send, t)]
+        : []}
       {pushEnabled(model) ? [viewPushDevices(model, ctx, send)] : []}
     </div>
   );

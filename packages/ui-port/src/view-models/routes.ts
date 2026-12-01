@@ -83,6 +83,7 @@ export const SettingsSection = Schema.Literals([
   "reminders",
   "team",
   "apiKeys",
+  "notifications",
   "connectedApps",
   "dangerZone",
 ]);

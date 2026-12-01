@@ -900,6 +900,99 @@ export const PUSH_ENV_VARS = [
   "KVITBIT_VAPID_SUBJECT",
 ] as const;
 
+/** ADR-0011: webhooks are optional, so `disabled` is the default and allowed in production. */
+export const WEBHOOK_MODES = ["disabled", "console", "capture", "http"] as const;
+export type WebhookMode = (typeof WEBHOOK_MODES)[number];
+
+export const PROD_WEBHOOK_MODES = ["disabled", "http"] as const;
+
+const isWebhookMode = Schema.is(Schema.Literals(WEBHOOK_MODES));
+const isProdWebhookMode = Schema.is(Schema.Literals(PROD_WEBHOOK_MODES));
+
+export interface ResolvedWebhookConfig {
+  readonly mode: WebhookMode;
+  /** Base64 32-byte AES key for webhook secrets; required by `http` in production. */
+  readonly secretKey: string | undefined;
+}
+
+export interface RawWebhookConfig {
+  readonly mode?: string | undefined;
+  readonly secretKey?: string | undefined;
+}
+
+const resolveWebhookMode = (
+  env: KvitbitEnv,
+  raw: string | undefined,
+): ValidationResult<WebhookMode> => {
+  if (raw === undefined) return ok("disabled");
+  if (!isWebhookMode(raw)) {
+    return fail(
+      "KVITBIT_WEBHOOK_MODE",
+      `must be one of ${Arr.join(WEBHOOK_MODES, ", ")} (got ${encodeJson(raw)})`,
+    );
+  }
+  if (env === "production" && !isProdWebhookMode(raw)) {
+    return fail(
+      "KVITBIT_WEBHOOK_MODE",
+      `non-production webhook mode '${raw}' is forbidden when KVITBIT_ENV=production`,
+    );
+  }
+  return ok(raw);
+};
+
+const resolveWebhookSecretKey = (
+  env: KvitbitEnv,
+  mode: WebhookMode,
+  raw: string | undefined,
+): ValidationResult<string | undefined> => {
+  if (raw === undefined) {
+    return env === "production" && mode === "http"
+      ? fail(
+          "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY",
+          "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY is required when KVITBIT_WEBHOOK_MODE=http in production",
+        )
+      : ok(undefined);
+  }
+  return Option.isSome(decodePushTokenKey(raw))
+    ? ok(raw)
+    : fail("KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY", "must be 32 bytes of base64");
+};
+
+const resolveWebhookConfigImpl = (
+  env: KvitbitEnv,
+  raw: RawWebhookConfig,
+): ValidationResult<ResolvedWebhookConfig> => {
+  const mode = resolveWebhookMode(env, trimOptional(raw.mode));
+  if (!mode.ok) return mode;
+  const secretKey = resolveWebhookSecretKey(env, mode.value, trimOptional(raw.secretKey));
+  if (!secretKey.ok) return secretKey;
+  return ok({ mode: mode.value, secretKey: secretKey.value });
+};
+
+/**
+ * Resolves webhook configuration (ADR-0011). Unset mode is `disabled` everywhere;
+ * `console`/`capture` are forbidden in production; production `http` needs the secret key.
+ * Outside production a missing key falls back to the development key in the wiring.
+ */
+export const resolveWebhookConfig: {
+  (raw: RawWebhookConfig): (env: KvitbitEnv) => ValidationResult<ResolvedWebhookConfig>;
+  (env: KvitbitEnv, raw: RawWebhookConfig): ValidationResult<ResolvedWebhookConfig>;
+} = Fn.dual(2, resolveWebhookConfigImpl);
+
+/** The webhook variables of a raw environment map. */
+export const webhookConfigFromEnv = (
+  envMap: Readonly<Record<string, string | undefined>>,
+): RawWebhookConfig => ({
+  mode: envMap["KVITBIT_WEBHOOK_MODE"],
+  secretKey: envMap["KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY"],
+});
+
+/** Every webhook variable `loadBootRuntimeConfig` reads. */
+export const WEBHOOK_ENV_VARS = [
+  "KVITBIT_WEBHOOK_MODE",
+  "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY",
+] as const;
+
 export interface ValidatedRuntimeEnv {
   readonly env: KvitbitEnv;
   readonly workload: ServerWorkload;
@@ -908,6 +1001,7 @@ export interface ValidatedRuntimeEnv {
   readonly blob: ResolvedBlobConfig;
   readonly botProtection: ResolvedBotProtectionConfig | undefined;
   readonly push: ResolvedPushConfig;
+  readonly webhook: ResolvedWebhookConfig;
 }
 
 const FORBIDDEN_OPT_OUT_PATTERN = /^KVITBIT_(?:PREVIEW_)?DISABLE_/;
@@ -1021,6 +1115,9 @@ const validateServerRuntimeEnvImpl = (
   const push = resolvePushConfig(env, pushConfigFromEnv(envMap));
   if (!push.ok) return push;
 
+  const webhook = resolveWebhookConfig(env, webhookConfigFromEnv(envMap));
+  if (!webhook.ok) return webhook;
+
   return ok({
     env,
     workload,
@@ -1029,6 +1126,7 @@ const validateServerRuntimeEnvImpl = (
     blob: blob.value,
     botProtection: botProtection.value,
     push: push.value,
+    webhook: webhook.value,
   });
 };
 
@@ -1320,6 +1418,9 @@ export const loadBootRuntimeConfig = (
       ALTCHA_HMAC_KEY: yield* optionalEnvString("ALTCHA_HMAC_KEY"),
     });
     for (const key of PUSH_ENV_VARS) {
+      envMap[key] = yield* optionalEnvString(key);
+    }
+    for (const key of WEBHOOK_ENV_VARS) {
       envMap[key] = yield* optionalEnvString(key);
     }
     for (const [key, value] of dynamicKvitbitEntries) {

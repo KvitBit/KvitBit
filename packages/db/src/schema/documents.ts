@@ -357,6 +357,8 @@ export const deliveries = pgTable(
         sql`${t.reminderDueOn} is not null and not (${t.status} = 'skipped' and ${t.attempts} = 0 and ${t.lastOutcome} is null)`,
       ),
     index("deliveries_document_idx").on(t.documentId),
+    // `deferred` belongs to notification quiet hours (ADR-0011); text cast keeps ADD VALUE + CHECK in one migration.
+    check("deliveries_not_deferred", sql`${t.status}::text <> 'deferred'`),
     index("deliveries_pending_idx")
       .on(t.status, t.workflowStartedAt)
       .where(sql`${t.status} in ('queued', 'sending')`),

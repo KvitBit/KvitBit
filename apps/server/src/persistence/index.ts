@@ -3,7 +3,7 @@
  * the `UserDirectory` over Better Auth's user table. Everything requires only `SqlClient`;
  * provide `PgDatabaseLive` in production and `PgliteTestDatabase` in tests.
  */
-import type { CoreRepos, PushDevicesRepo, UserDirectory } from "@kvitbit/core";
+import type { CoreRepos, PushDevicesRepo, UserDirectory, WebhooksRepo } from "@kvitbit/core";
 import type { CoreStore } from "@kvitbit/core/ports";
 import * as Layer from "effect/Layer";
 import type * as SqlClient from "effect/sql/SqlClient";
@@ -15,6 +15,7 @@ import { DocumentsRepoSql } from "./repos/documents";
 import { ExpensesRepoSql } from "./repos/expenses";
 import { ExportsRepoSql } from "./repos/exports";
 import { FxFixingCacheSql } from "./repos/fxcache";
+import { NotificationSettingsRepoSql } from "./repos/notificationSettings";
 import { NotificationsRepoSql } from "./repos/notifications";
 import { NumberingSeriesRepoSql } from "./repos/numbering";
 import { PaymentsRepoSql } from "./repos/payments";
@@ -24,6 +25,7 @@ import { RecurringRepoSql } from "./repos/recurring";
 import { ShareLinksRepoSql } from "./repos/sharelinks";
 import { UserDirectorySql } from "./repos/userDirectory";
 import { WorkspacesRepoSql } from "./repos/workspaces";
+import { WebhooksRepoSql } from "./repos/workspaceWebhooks";
 
 export { PgDatabaseLive, PgliteTestDatabase, PgWorkerDatabaseLive } from "./database";
 
@@ -42,15 +44,23 @@ const CoreReposSql: Layer.Layer<CoreRepos, never, SqlClient.SqlClient> = Layer.m
   ExportsRepoSql,
   FxFixingCacheSql,
   NotificationsRepoSql,
+  NotificationSettingsRepoSql,
   AddressBooksRepoSql,
   ContactsBackendRepoSql,
 );
 
 export { PushDevicesRepoSql } from "./repos/pushDevices";
+export { WebhooksRepoSql } from "./repos/workspaceWebhooks";
 
 /** The SQL `CoreStore`, every repository port, the push device registry and the `UserDirectory`. */
 export const PersistenceLive: Layer.Layer<
-  CoreStore | CoreRepos | PushDevicesRepo | UserDirectory,
+  CoreStore | CoreRepos | PushDevicesRepo | WebhooksRepo | UserDirectory,
   never,
   SqlClient.SqlClient
-> = Layer.mergeAll(CoreStoreSql, CoreReposSql, PushDevicesRepoSql, UserDirectorySql);
+> = Layer.mergeAll(
+  CoreStoreSql,
+  CoreReposSql,
+  PushDevicesRepoSql,
+  WebhooksRepoSql,
+  UserDirectorySql,
+);

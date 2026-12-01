@@ -159,14 +159,9 @@ export const NotificationsGroupLive = HttpApiBuilder.group(
       .handle("markAllRead", () =>
         Effect.map(Effect.flatMap(user, inbox.markAllRead), (updated) => ({ updated })),
       )
-      .handle("getPreferences", () =>
-        Effect.map(Effect.flatMap(user, inbox.preferences), (preferences) => ({ preferences })),
-      )
+      .handle("getPreferences", () => Effect.flatMap(user, inbox.preferences))
       .handle("updatePreferences", ({ payload }) =>
-        Effect.map(
-          Effect.flatMap(user, (u) => inbox.setPreferences(u, payload.preferences)),
-          (preferences) => ({ preferences }),
-        ),
+        Effect.flatMap(user, (u) => inbox.setPreferences(u, payload)),
       )
       .handle("systemNotices", () => Effect.provideService(activeNotices, SqlClient.SqlClient, sql))
       .handle("listPushDevices", push.list)

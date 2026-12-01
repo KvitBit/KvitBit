@@ -7,8 +7,8 @@ import {
   AlertEventId,
   AlertEventStatus,
   AlertSeverity,
-  DeliveryStatus,
   NotificationDeliveryId,
+  NotificationDeliveryStatus,
   NotificationId,
   UserId,
   WorkspaceId,
@@ -61,7 +61,9 @@ export const NotificationDeliveryRecord = Schema.Struct({
   channel: Schema.Literals(["email", "push"]),
   /** The email address, or the `push_devices` id for a push row (one row per device). */
   targetAddress: Schema.String,
-  status: DeliveryStatus,
+  status: NotificationDeliveryStatus,
+  /** Quiet hours (ADR-0011): a `deferred` row is released to `queued` at this instant. */
+  deliverAfter: Schema.NullOr(Schema.String),
   workflowAttempt: Schema.Int,
   idempotencyKey: Schema.String,
   attempts: Schema.Int,

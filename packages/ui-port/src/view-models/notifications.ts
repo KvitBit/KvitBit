@@ -225,7 +225,7 @@ export interface PreferenceRow {
 type Preferences = typeof NotificationPreferences.Type;
 type PreferenceView = Preferences["preferences"][number];
 
-const topicLabel = (topic: AlertTopic): Text => {
+export const topicLabel = (topic: AlertTopic): Text => {
   switch (topic) {
     case "document.delivery_failed":
       return message("account.notifications.topic.document.delivery_failed");
@@ -252,6 +252,8 @@ export const channelLabel = (channel: NotificationChannel): Text => {
       return message("account.notifications.channel.in_app");
     case "push":
       return message("account.notifications.channel.push");
+    case "webhook":
+      return message("account.notifications.channel.webhook");
   }
 };
 

@@ -11,6 +11,7 @@ ADR-0005 Tier 1 check for `@kvitbit/core` (core-ports 7.2, 7.3 and rules J1-J4).
 - `outbox.replay`: `formal/outbox/outbox.replay.test.ts` drives the real core (`CoreModulesLive` on TestCore's memory ports and fakes) along the model's paths. Each test name lists the model actions it replays.
 
 - `outbox.alerts`: a bounded TLC run of `formal/outbox/AlertFanout.tla` (emit, fan-out, claim, dispatch, give-up, `reconcileStaleAlerts`).
+- `outbox.alerts-quiet`: a bounded TLC run of the same spec with quiet hours on (ADR-0011: deferred rows, `releaseDeferred`), config `AlertFanout_quiet.cfg`.
 - `outbox.alerts-replay`: `formal/outbox/alerts.replay.test.ts` drives the real notifications steps along that model's paths.
 
 Terms: a bounded TLC pass is verification within the stated bounds. The replay tests are example tests of the real code, not verification.
@@ -157,7 +158,9 @@ The pg-contention job (`*.contention.ts`) should later cover:
 
 ## Member Alerts (ADR-0009)
 
-Run: `bun run verify:formal --only outbox.alerts --only outbox.alerts-replay`. Expected: `PASSED: 2 passed`, about 75 s. The base passes with 88,940 distinct states (about 56 s), all seven mutants report a violation, and the replay gives 14 pass, 0 fail.
+Run: `bun run verify:formal --only outbox.alerts --only outbox.alerts-replay`. Expected: `PASSED: 2 passed`, about 3 minutes on the 2026-12-01 run. The base passes with 88,940 distinct states (157 s that run), all seven mutants report a violation, and the replay gives 16 pass, 0 fail. The base timeout is 360 s.
+
+Quiet hours (ADR-0011) share the model under `QuietHours = TRUE`, which only `outbox.alerts-quiet` sets (the base keeps it off, so its state count is unchanged). `FanoutRun` may write its new rows `deferred` (`steps.ts` `fanoutUser`, `queuedDelivery`); the model has no clock, so whether a fan-out falls in the window is a free choice, and the critical bypass is that choice being "no". `FanoutHook` starts only `queued` rows, `Claim` returns a `deferred` row untouched (`ClaimSkipsDeferred`), and `ReconcileDelivery` reads only `queued` and `sending` rows. `Release` is `releaseDeferred`: one transaction moves every deferred row to `queued`, and `ReleaseHook` starts their dispatch after commit (`ReleaseStart`); `ReleaseCrash` loses those starts, and `ReconcileDelivery` recovers the queued rows. Release fires at any time, with weak fairness like the other crons. Run: `bun run verify:formal --only outbox.alerts-quiet` : expect `PASS` with 15,767 distinct states (about 12 s), and both mutants report a violation.
 
 Push (ADR-0010) shares the model: `device[u]` is the target device's non-revoked state and joins `Eligible` (the J3 `deviceIneligible` re-check), `Churn` may revoke it, and the provider outcome `token_invalid` makes `Record` revoke the device and fail the row without retry (`steps.ts` `sendPush`, `dispatch`). The model allows `token_invalid` on every key, which over-approximates email.
 
@@ -171,6 +174,8 @@ Covered files: `modules/notifications/{emit,steps,jobs,repo,topics}.ts`, `store/
 | `NoDeliveryToIneligible` | every provider call follows a claim that found the recipient a live Member, in a targeted role, with an existing account (and, for push, a non-revoked own device) | `no-claim-recheck`, `no-sending-recheck` |
 | `NoCallToDeadToken` | once dispatch recorded a push token as invalid, the token gets no further call; a crash before that record may repeat the call once (at-least-once) | `no-token-revoke` |
 | `NoLostAlert` (temporal) | a committed event is fanned out; a queued delivery reaches sent, failed or skipped | `no-reconcile` |
+| `DeferredNotSentEarly` | a deferred row gets no claim to `sending`, no provider call and no acceptance before a committed release moved it to `queued` | `send-deferred-early` (claim treats a deferred row like a queued one; a duplicate dispatch start sends it) |
+| `DeferredDelivered` (temporal) | every deferred row is released, and every released row reaches sent, failed or skipped | `release-no-start` (release without `afterCommit(startDispatch)`, with OutboxReconcile off and no crash: with the reconcile on, the queued row is still recovered, so the mutant turns it off) |
 
 `NoDeliveryToIneligible` is checked at the claim. A change between that claim and the provider call is not checked. That includes the durable sleep between dispatch retries, which re-runs `dispatch` without a new claim.
 
@@ -183,6 +188,10 @@ Able-to-fail gate on the real code (2026-11-30, scratch break, `bun test ./forma
 | A `sending` row returned without the re-check | `notifications/steps.ts:197` | 1 fail: "...ReconcileDelivery re-checks the sending row" |
 | `findStaleEvents` result dropped | `notifications/steps.ts:318` | 1 fail: "NoLostAlert: HostCrash before HostHook..." |
 | `fanout` restarts no queued sends | `notifications/steps.ts:148` | 10 fail |
+| `claim` sends a deferred row (`row.status === "deferred"` check removed) (2026-12-01) | `notifications/steps.ts` `claim` | 1 fail: "FanoutRun(quiet), ... Release, ReleaseHook, ..." (the stray dispatch sends) |
+| `releaseDeferred` registers no `afterCommit(startDispatch)` (2026-12-01) | `notifications/steps.ts` `releaseDeferred` | 1 fail: the same test (no Dispatch start after release) |
+| Fan-out writes every row `queued` (no deferral) (2026-12-01) | `notifications/steps.ts` `queuedDelivery` | 2 fail: both quiet-hours tests |
+| `findStaleDeliveries` also reads `deferred` rows (2026-12-01) | `notifications/repo.ts` | 1 fail: "FanoutRun(quiet), ..." (the reconcile restarts a deferred row) |
 | Status guard off alone | `notifications/steps.ts:143` | none: the `notifications(user_id, alert_event_id)` unique key is the backstop (model: `no-inbox-dedupe` needs both off) |
 
 ## Updating
@@ -194,7 +203,8 @@ Able-to-fail gate on the real code (2026-11-30, scratch break, `bun test ./forma
 
 ## Coverage record
 
-- Sync commit: `8d60f4bc` (in sync: `topics.ts` gained the `carddav.server_unstable` and `carddav.server_damaged` policy rows, which the model's per-topic role targeting already abstracts; `store/memory.ts` and `runtime/workflows.ts` only gained the CardDAV probe paths from the rebase; `outbox.alerts` base, six mutants and the 12-case replay rerun green). Before: `7aa4236d` (in sync: `store/memory.ts` only gained `Collection.overwrite`, which no recurring or delivery path calls; model, mutants and replays rerun green). Before: `fcb0f29` (integration: in sync, `store/memory.ts` only gained the F2 reservation FK checks, and `deliveries/sender.ts` only lost its boundary cast; `deliveries/record.ts` is now a covered file for `isReleased`; base, mutants and replay rerun green). Before: `154383a` (the delivery reconcile; the recurring side is unchanged since `77a5bb7`). Tools: tla2tools 1.7.4, Java 17 (Temurin 17.0.21.1), Bun 1.4.4.
+- Member Alerts sync commit: `ec19db37` (2026-12-01, ADR-0011 quiet hours: `steps.ts` and `repo.ts` updated (deferred rows, `releaseDeferred`, `findDueDeferred`), modelled by `outbox.alerts-quiet`; `emit.ts` in sync (only `AlertsTestLayer` gained `NotificationSettingsRepoMemory`); `apps/server/src/runtime/workflows.ts` updated (0c4a9ebb): the dispatch workflow accepts `deferred` from claim and ends without touching the row, matching the model's `Claim`. `outbox.alerts` base 88,940 distinct states (156.7 s), seven mutants violate; `outbox.alerts-quiet` base 15,767 distinct states (11.6 s), `send-deferred-early` -> `DeferredNotSentEarly`, `release-no-start` -> temporal; replay 16 pass.)
+- Sync commit: `4afaaf36` (in sync: `runtime/workflows.ts` webhook activities now turn failures into durable retries and deliver concurrently; no config or fan-out/dispatch change; checks rerun green). Before: `ca5f07fb` (in sync: `runtime/workflows.ts` gained Workspace webhook activities (ADR-0011) after AlertFanout's unchanged `fanout` activity, outside the model's emit/fan-out/claim/dispatch scope; the dispatch workflow is unchanged; `outbox.alerts` base, seven mutants and the 14-case replay rerun green). Before: `8d60f4bc` (in sync: `topics.ts` gained the `carddav.server_unstable` and `carddav.server_damaged` policy rows, which the model's per-topic role targeting already abstracts; `store/memory.ts` and `runtime/workflows.ts` only gained the CardDAV probe paths from the rebase; `outbox.alerts` base, six mutants and the 12-case replay rerun green). Before: `7aa4236d` (in sync: `store/memory.ts` only gained `Collection.overwrite`, which no recurring or delivery path calls; model, mutants and replays rerun green). Before: `fcb0f29` (integration: in sync, `store/memory.ts` only gained the F2 reservation FK checks, and `deliveries/sender.ts` only lost its boundary cast; `deliveries/record.ts` is now a covered file for `isReleased`; base, mutants and replay rerun green). Before: `154383a` (the delivery reconcile; the recurring side is unchanged since `77a5bb7`). Tools: tla2tools 1.7.4, Java 17 (Temurin 17.0.21.1), Bun 1.4.4.
 - Runs on 2026-11-24 from the repo root at 154383a plus the verification update, all exit 0:
 
   | Command | Result |

@@ -19,8 +19,20 @@ import {
   layerDisabledPush,
   layerPushTokenCipher,
 } from "@kvitbit/adapters/push";
+import {
+  DEV_WEBHOOK_SECRET_KEY,
+  generateWebhookSecret,
+  layerDisabledWebhooks,
+  layerWebhookSecretCipher,
+} from "@kvitbit/adapters/webhook";
 import { ApiKeyId, type Principal, SESSION_COOKIE, Unauthorized } from "@kvitbit/api-contract";
-import { type AddressBooks, PushDevicesLive } from "@kvitbit/core";
+import {
+  type AddressBooks,
+  PushDevicesLive,
+  WebhookSecretGenerator,
+  WebhooksLive,
+  WebhooksRepoMemory,
+} from "@kvitbit/core";
 import { TestCore, type TestCoreOptions } from "@kvitbit/core/testing";
 import {
   Caller,
@@ -30,7 +42,7 @@ import {
   WorkspaceId,
   Workspaces,
 } from "@kvitbit/domain/contract";
-import type { EmailSender, PushSender } from "@kvitbit/domain/ports";
+import type { EmailSender, PushSender, WebhookSender } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -147,6 +159,8 @@ export interface HarnessOptions extends TestCoreOptions {
   readonly feedbackFetch?: typeof globalThis.fetch;
   /** Push transport; defaults to `disabled`, as in an unconfigured deployment. */
   readonly pushSender?: Layer.Layer<PushSender>;
+  /** Default: disabled (no webhook POSTs). */
+  readonly webhookSender?: Layer.Layer<WebhookSender>;
   /** Replaces the HTTP layer's `AddressBooks` (default: the core service over the fake remote book). */
   readonly addressBooks?: Layer.Layer<AddressBooks>;
 }
@@ -178,7 +192,19 @@ export const makeHarness = (options: HarnessOptions = {}) => {
     ),
     Layer.provide(dbAndCore),
   );
-  const baseCore = Layer.mergeAll(dbAndCore, botLayer, pushLayer);
+  // Memory repo: TestCore keeps Workspaces in memory, so the SQL table's FK has no parent row.
+  const webhookLayer = WebhooksLive.pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        WebhooksRepoMemory,
+        options.webhookSender ?? layerDisabledWebhooks,
+        layerWebhookSecretCipher(DEV_WEBHOOK_SECRET_KEY),
+        Layer.succeed(WebhookSecretGenerator, { generate: generateWebhookSecret }),
+      ),
+    ),
+    Layer.provide(dbAndCore),
+  );
+  const baseCore = Layer.mergeAll(dbAndCore, botLayer, pushLayer, webhookLayer);
   const authLayer = (
     options.authOverrides === undefined
       ? AuthServerLive

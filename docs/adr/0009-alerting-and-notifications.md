@@ -81,6 +81,6 @@ The change falls under both `verify-outbox-recurring` and `verify-deploy-config`
 ## Later phases
 
 - Push (Phase 2): [ADR-0010](0010-push-notifications.md). Optional and disabled by default. Payloads carry no PII, and device tokens are encrypted at rest.
-- Digests and quiet hours (Phase 3): require an IANA `time_zone` and a dedicated `status` and `deliver_after`.
+- Digests, quiet hours, per-Workspace overrides and webhooks (Phase 3): [ADR-0011](0011-digests-quiet-hours-webhooks.md). Deferred rows use the `deferred` status and `deliver_after`, never `queued`.
 - Webhooks: own ADR.
 - `document.viewed` and `document.paid` are out of Phase 1.
