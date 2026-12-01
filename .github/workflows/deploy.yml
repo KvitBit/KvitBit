@@ -17,6 +17,19 @@ on:
       - .github/workflows/deploy.yml
       - package.json
       - bun.lock
+      - "!apps/mobile/android/**"
+      - "!apps/mobile/ios/**"
+      - "!apps/mobile/plugins/**"
+      - "!apps/mobile/code-signing/**"
+      - "!apps/mobile/release/**"
+      - "!**/*.native.*"
+      - "!**/*.android.*"
+      - "!**/*.ios.*"
+      - "!**/*.md"
+      - "!**/*.test.*"
+      - "!**/*.spec.*"
+      - "!**/test/**"
+      - "!**/testing/**"
   workflow_dispatch:
     inputs:
       dry_run:
