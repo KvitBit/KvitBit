@@ -265,6 +265,99 @@ describe("digest mode (ADR-0011)", () => {
   });
 });
 
+type Mode = "instant" | "daily";
+type Member = Effect.Success<typeof setup>["admin"];
+
+const personal = (who: Member, topic: "workspace.api_key_created" | "member.joined", mode: Mode) =>
+  Effect.flatMap(Inbox, (inbox) =>
+    inbox.setPreferences(who, {
+      preferences: [{ topic, channel: "email", enabled: true, digestMode: mode }],
+    }),
+  );
+
+const override = (who: Member, topic: "workspace.api_key_created" | "member.joined", mode: Mode) =>
+  Effect.flatMap(WorkspaceAlertPreferences, (prefs) =>
+    prefs.set(who, [{ topic, channel: "email", enabled: true, digestMode: mode }]),
+  );
+
+/** Daily api-key digest already running; one api-key alert waits for Thursday's digest. */
+const waitingApiKey = Effect.gen(function* () {
+  const s = yield* setup;
+  yield* personal(s.admin, "workspace.api_key_created", "daily");
+  yield* TestClock.setTime(Date.parse("2026-12-02T07:05:00.000Z"));
+  // Wednesday's sweep claims its slot (no rows yet), so the window starts here.
+  yield* sendDigests();
+  yield* TestClock.setTime(Date.parse("2026-12-02T08:00:00.000Z"));
+  yield* raiseApiKey(s.owner);
+  yield* fanoutAll;
+  yield* TestClock.setTime(Date.parse("2026-12-02T09:00:00.000Z"));
+  return s;
+});
+
+const thursdayDigest = Effect.gen(function* () {
+  const before = yield* sentEmails;
+  yield* TestClock.setTime(Date.parse("2026-12-03T07:05:00.000Z"));
+  const sent = yield* sendDigests();
+  const after = yield* sentEmails;
+  return { sent, texts: EffectArray.map(after.slice(before.length), (m) => m.message.text) };
+});
+
+describe("digest window across switches", () => {
+  test("a second topic switched to daily (personal) keeps rows already waiting", async () => {
+    await run(
+      Effect.gen(function* () {
+        const s = yield* waitingApiKey;
+        yield* personal(s.admin, "member.joined", "daily");
+        const thursday = yield* thursdayDigest;
+        expect(thursday.sent).toBe(1);
+        expect(thursday.texts[0]).toContain("API");
+      }),
+    );
+  });
+
+  test("a second topic switched to daily (override) keeps rows already waiting", async () => {
+    await run(
+      Effect.gen(function* () {
+        const s = yield* waitingApiKey;
+        yield* override(s.admin, "member.joined", "daily");
+        const thursday = yield* thursdayDigest;
+        expect(thursday.sent).toBe(1);
+        expect(thursday.texts[0]).toContain("API");
+      }),
+    );
+  });
+
+  test("an override equal to the mode in effect keeps rows already waiting", async () => {
+    await run(
+      Effect.gen(function* () {
+        const s = yield* waitingApiKey;
+        yield* override(s.admin, "workspace.api_key_created", "daily");
+        const thursday = yield* thursdayDigest;
+        expect(thursday.sent).toBe(1);
+      }),
+    );
+  });
+
+  test("daily, instant, daily again: an instantly emailed alert is not repeated", async () => {
+    await run(
+      Effect.gen(function* () {
+        const s = yield* setup;
+        yield* personal(s.admin, "workspace.api_key_created", "daily");
+        yield* personal(s.admin, "member.joined", "daily");
+        yield* TestClock.setTime(Date.parse("2026-12-02T08:00:00.000Z"));
+        yield* personal(s.admin, "workspace.api_key_created", "instant");
+        yield* raiseApiKey(s.owner);
+        const rows = yield* fanoutAll;
+        expect(EffectArray.map(rows, (r) => r.targetAddress)).toContain("admin@example.cz");
+        yield* TestClock.setTime(Date.parse("2026-12-02T09:00:00.000Z"));
+        yield* personal(s.admin, "workspace.api_key_created", "daily");
+        const thursday = yield* thursdayDigest;
+        expect(thursday.sent).toBe(0);
+      }),
+    );
+  });
+});
+
 describe("WorkspaceAlertPreferences", () => {
   test("an override beats the user preference and inherit drops it", async () => {
     await run(

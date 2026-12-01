@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import type { StoreUnavailable } from "../../store/CoreStore";
+import { NotificationsRepo } from "./repo";
 import {
   type DigestKind,
   defaultSettings,
@@ -185,6 +186,26 @@ export const switchedDigest = (change: {
   if (change.channel !== "email" || mode === change.previous) return null;
   return mode === "daily" || mode === "weekly" ? mode : null;
 };
+
+/**
+ * The kinds among `kinds` the user has no email topic in yet (user preference or any override).
+ * Only a first topic restarts that digest's clock; a later one joins the running window, so
+ * rows already waiting for the digest are kept. Run before saving the change.
+ */
+export const firstDigestKinds = Effect.fn("firstDigestKinds")(function* (
+  userId: UserId,
+  kinds: ReadonlyArray<DigestKind>,
+) {
+  if (kinds.length === 0) return [];
+  const user = yield* (yield* NotificationsRepo).preferencesOfUser(userId);
+  const overrides = yield* (yield* NotificationSettingsRepo).overridesOfUser(userId);
+  const inUse = (kind: DigestKind) =>
+    EffectArray.some(
+      [...user, ...overrides],
+      (p) => p.channel === "email" && p.enabled && p.digestMode === kind,
+    );
+  return EffectArray.filter(EffectArray.dedupe(kinds), (k) => !inUse(k));
+});
 
 /** Stamps `last_<kind>_digest_at = at` so the next digest lists only rows after `at`. */
 export const restartDigests = Effect.fn("restartDigests")(function* (

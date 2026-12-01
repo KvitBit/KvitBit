@@ -54,6 +54,22 @@ const digestRows = Effect.fn("digestRows")(function* (
   });
 });
 
+/** Drops rows that already have an email delivery: they went out instantly before a switch. */
+const notEmailed = Effect.fn("notEmailed")(function* (rows: ReadonlyArray<NotificationRecord>) {
+  const repo = yield* NotificationsRepo;
+  return yield* Effect.filter(
+    rows,
+    Effect.fnUntraced(function* (row) {
+      const deliveries = yield* repo.deliveriesOfEvent(row.workspaceId, row.alertEventId);
+      return !EffectArray.some(
+        deliveries,
+        (d) => d.notificationId === row.id && d.channel === "email",
+      );
+    }),
+    { concurrency: 1 },
+  );
+});
+
 const liveWorkspaceIds = Effect.fn("liveWorkspaceIds")(function* (userId: UserId) {
   const memberships = yield* (yield* WorkspacesRepo).listMembershipsOfUser(userId);
   return EffectArray.flatMap(memberships, (m) => (m.removedAt === null ? [m.workspaceId] : []));
@@ -108,7 +124,8 @@ const digestUser = Effect.fn("digestUser")(function* (
   const workspaceIds = yield* liveWorkspaceIds(userId);
   const notificationsRepo = yield* NotificationsRepo;
   const rows = yield* notificationsRepo.listSince(userId, workspaceIds, since);
-  const items = yield* digestRows(userId, kind, rows);
+  const inMode = yield* digestRows(userId, kind, rows);
+  const items = yield* notEmailed(inMode);
   return EffectArray.isReadonlyArrayNonEmpty(items)
     ? yield* sendDigestEmail(userId, kind, slot, items)
     : false;

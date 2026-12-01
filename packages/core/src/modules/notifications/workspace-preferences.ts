@@ -27,6 +27,7 @@ import { isMandatory, PERSONAL_CHANNELS, refusedChange } from "./inbox";
 import { NotificationsRepo } from "./repo";
 import { resolvePreference, storedDigestMode } from "./settings";
 import {
+  firstDigestKinds,
   NotificationSettingsRepo,
   restartDigests,
   switchedDigest,
@@ -108,10 +109,7 @@ const saveChange = Effect.fn("WorkspaceAlertPreferences.save")(function* (
 ) {
   const repo = yield* NotificationSettingsRepo;
   const key = { ...member, topic: c.topic, channel: c.channel };
-  if (c.inherit === true) {
-    yield* repo.removeOverride(key);
-    return null;
-  }
+  if (c.inherit === true) return yield* repo.removeOverride(key);
   const previous = Option.getOrUndefined(
     EffectArray.findFirst(existing, (p) => p.topic === c.topic && p.channel === c.channel),
   );
@@ -124,8 +122,21 @@ const saveChange = Effect.fn("WorkspaceAlertPreferences.save")(function* (
       previous: previous?.digestMode,
     }),
   });
-  return switchedDigest({ ...c, previous: previous?.digestMode });
 });
+
+/** Digest kinds these changes switch an email topic into (before saving). */
+const switchedKinds = (
+  existing: ReadonlyArray<WorkspacePreferenceRecord>,
+  changes: ReadonlyArray<WorkspacePreferenceChange>,
+) =>
+  EffectArray.flatMap(changes, (c) => {
+    if (c.inherit === true) return [];
+    const previous = Option.getOrUndefined(
+      EffectArray.findFirst(existing, (p) => p.topic === c.topic && p.channel === c.channel),
+    );
+    const kind = switchedDigest({ ...c, previous: previous?.digestMode });
+    return kind === null ? [] : [kind];
+  });
 
 /** `WorkspaceAlertPreferences` over the stored overrides; no AuditEntry (personal, ADR-0011). */
 export const WorkspaceAlertPreferencesLive: Layer.Layer<
@@ -160,15 +171,17 @@ export const WorkspaceAlertPreferencesLive: Layer.Layer<
       const settingsRepo = yield* NotificationSettingsRepo;
       const store = yield* CoreStore;
       const existing = yield* settingsRepo.overrides(member.workspaceId, [member.userId]);
+      // Only a user's first topic in a digest mode restarts its clock (see firstDigestKinds).
+      const fresh = yield* firstDigestKinds(member.userId, switchedKinds(existing, changes));
       const clock = yield* DateTime.now;
       const at = DateTime.formatIso(clock);
       yield* store.transaction(
         Effect.gen(function* () {
-          const switched = yield* Effect.forEach(changes, (c) => saveChange(member, existing, c), {
+          yield* Effect.forEach(changes, (c) => saveChange(member, existing, c), {
+            discard: true,
             concurrency: 1,
           });
-          const kinds = EffectArray.filter(switched, (k) => k !== null);
-          yield* restartDigests(member.userId, kinds, at);
+          yield* restartDigests(member.userId, fresh, at);
         }),
       );
       return yield* viewsOf(member);

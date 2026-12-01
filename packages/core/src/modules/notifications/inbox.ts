@@ -37,7 +37,12 @@ import {
   resolvePreference,
   storedDigestMode,
 } from "./settings";
-import { NotificationSettingsRepo, restartDigests, switchedDigest } from "./settings-repo";
+import {
+  firstDigestKinds,
+  NotificationSettingsRepo,
+  restartDigests,
+  switchedDigest,
+} from "./settings-repo";
 import { TOPIC_POLICY } from "./topics";
 
 export interface InboxUser {
@@ -319,12 +324,16 @@ const setPreferencesOp = (deps: Deps) =>
       const kind = switchedDigest({ ...c, previous: previousMode(stored, c) });
       return kind === null ? Result.failVoid : Result.succeed(kind);
     });
+    const fresh = yield* firstDigestKinds(user.userId, restarted).pipe(
+      Effect.provideService(NotificationSettingsRepo, settings),
+      Effect.provideService(NotificationsRepo, repo),
+    );
     const at = yield* now;
     const timing = { timeZone: patch.timeZone, quietHours: patch.quietHours };
     yield* store.transaction(
       Effect.gen(function* () {
         yield* Effect.forEach(changes, save, { discard: true, concurrency: 1 });
-        yield* restartDigests(user.userId, restarted, at).pipe(
+        yield* restartDigests(user.userId, fresh, at).pipe(
           Effect.provideService(NotificationSettingsRepo, settings),
         );
         if (hasTiming(patch)) yield* settings.saveTiming(user.userId, timing);
