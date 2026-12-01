@@ -1667,7 +1667,7 @@
         },
         {
           "path": "apps/server/src/wiring/push.ts",
-          "sha256": "594ac37ad70a25ccc128d787cb820c9c6ff7acc3ba1fc3ab6778b862795e6082"
+          "sha256": "3487f78b16ec35d551eba1fd8bb9137613e186df20e8a594471fd8b216b8964c"
         },
         {
           "path": "apps/server/src/http/mobile/config.ts",
