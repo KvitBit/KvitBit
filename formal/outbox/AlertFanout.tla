@@ -5,7 +5,8 @@
 (*                                                                         *)
 (* Host transactions emit one logical alert (one dedupe key) into         *)
 (* alert_events; AlertFanoutWorkflow fans it out to inbox rows and email   *)
-(* delivery rows; NotificationDispatchWorkflow claims (J3 re-check) and    *)
+(* or push delivery rows; NotificationDispatchWorkflow claims (J3 re-check)*)
+(* and                                                                     *)
 (* sends each delivery; OutboxReconcile restarts stale events and          *)
 (* deliveries (J1a). Each workflow is keyed by its row id, so a start for  *)
 (* a live execution attaches to it (one execution slot per row). Every     *)
@@ -20,6 +21,12 @@
 (*   repo.ts   insertNotification 213 (unique (user_id, alert_event_id))   *)
 (* apps/server/src/runtime/workflows.ts: claim, dispatch retried while    *)
 (* NotificationRetry, then give-up.                                        *)
+(*                                                                         *)
+(* Push (ADR-0010): a key's delivery may target a push device. `device`   *)
+(* is that device's non-revoked state, part of the J3 re-check            *)
+(* (steps.ts deviceIneligible); a "token_invalid" provider outcome revokes *)
+(* it and fails the row without retry (steps.ts sendPush, dispatch). Email *)
+(* never reports it; allowing it on every key over-approximates.           *)
 (*                                                                         *)
 (* The base config describes the code at b623cd4; each mutant config      *)
 (* flips flags to show that a property can fail.                           *)
@@ -41,13 +48,14 @@ CONSTANTS
   UniqueUserEvent,   \* notifications(user_id, alert_event_id) unique
   ClaimRecheck,      \* steps.ts:157 J3 re-check of a queued row
   SendingRecheck,    \* steps.ts:197 a sending row is re-checked too
-  AlertReconcile     \* steps.ts:307 reconcileStaleAlerts (J1a)
+  AlertReconcile,    \* steps.ts:307 reconcileStaleAlerts (J1a)
+  TokenRevoke        \* steps.ts dispatch: token_invalid revokes the device, no retry
 
 Keys == Hosts \X Users
 Live == {"claim", "send", "record", "giveup"}
 Terminal == {"sent", "failed", "skipped"}
 \* outcome_unknown hides whether the provider took the message.
-Outcomes == {"ok", "not_accepted", "unknown_sent", "unknown_lost", "rejected"}
+Outcomes == {"ok", "not_accepted", "unknown_sent", "unknown_lost", "rejected", "token_invalid"}
 
 VARIABLES
   hpc,       \* hpc[h]: host transaction "idle" | "open" | "hook" | "done"
@@ -62,17 +70,20 @@ VARIABLES
   okClaim,   \* the last claim of k's execution found the recipient eligible (ghost)
   badCalls,  \* provider calls made after a claim that found the recipient ineligible
   mails,     \* messages the provider accepted for k (duplicates allowed)
+  dead,      \* dead[u]: dispatch recorded u's push token as invalid (ghost)
+  deadCalls, \* provider calls to a token already reported invalid
   member, targeted, exists,  \* live membership, targeted role, non-deleted user
+  device,    \* the target push device is the user's and not revoked
   crashes, dupes, smtpFails, churn
 
 hostVars == <<hpc, ev, fstarted>>
 fanVars == <<fpc, inbox>>
-delVars == <<d, dpc, dout, dtry, okClaim, badCalls, mails>>
-envVars == <<member, targeted, exists>>
+delVars == <<d, dpc, dout, dtry, okClaim, badCalls, mails, dead, deadCalls>>
+envVars == <<member, targeted, exists, device>>
 budgets == <<crashes, dupes, smtpFails, churn>>
 vars == <<hostVars, fanVars, delVars, envVars, budgets>>
 
-Eligible(u) == member[u] /\ targeted[u] /\ exists[u]
+Eligible(u) == member[u] /\ targeted[u] /\ exists[u] /\ device[u]
 Committed(h) == ev[h] \in {"pending", "fanned_out"}
 
 TypeOK ==
@@ -89,7 +100,8 @@ TypeOK ==
   /\ badCalls \in Nat
   /\ mails \in [Keys -> Nat]
   /\ member \in [Users -> BOOLEAN] /\ targeted \in [Users -> BOOLEAN]
-  /\ exists \in [Users -> BOOLEAN]
+  /\ exists \in [Users -> BOOLEAN] /\ device \in [Users -> BOOLEAN]
+  /\ dead \in [Users -> BOOLEAN] /\ deadCalls \in Nat
 
 Init ==
   /\ hpc = [h \in Hosts |-> "idle"]
@@ -107,6 +119,8 @@ Init ==
   /\ member = [u \in Users |-> TRUE]
   /\ targeted = [u \in Users |-> TRUE]
   /\ exists = [u \in Users |-> TRUE]
+  /\ device = [u \in Users |-> TRUE]
+  /\ dead = [u \in Users |-> FALSE] /\ deadCalls = 0
   /\ crashes = 0 /\ dupes = 0 /\ smtpFails = 0 /\ churn = 0
 
 \* jobs.startFanout keyed by the event id: attaches to a live execution.
@@ -182,14 +196,14 @@ FanoutRun(h) ==
                   IF k[1] = h /\ k[2] \in to /\ d[k] = "none" THEN "queued" ELSE d[k]]
             /\ ev' = [ev EXCEPT ![h] = "fanned_out"]
             /\ fpc' = [fpc EXCEPT ![h] = "hook"]
-  /\ UNCHANGED <<hpc, fstarted, dpc, dout, dtry, okClaim, badCalls, mails,
+  /\ UNCHANGED <<hpc, fstarted, dpc, dout, dtry, okClaim, badCalls, mails, dead, deadCalls,
                  envVars, budgets>>
 
 FanoutHook(h) ==
   /\ fpc[h] = "hook"
   /\ fpc' = [fpc EXCEPT ![h] = "done"]
   /\ StartDispatch({k \in Keys : k[1] = h /\ d[k] = "queued"})
-  /\ UNCHANGED <<hostVars, inbox, d, dout, okClaim, badCalls, mails, envVars, budgets>>
+  /\ UNCHANGED <<hostVars, inbox, d, dout, okClaim, badCalls, mails, dead, deadCalls, envVars, budgets>>
 
 FanoutCrash(h) ==
   /\ fpc[h] \in {"run", "hook"} /\ crashes < MaxCrashes
@@ -214,30 +228,36 @@ Claim(k) ==
         ELSE /\ d' = [d EXCEPT ![k] = "sending"]
              /\ dpc' = [dpc EXCEPT ![k] = "send"]
              /\ okClaim' = [okClaim EXCEPT ![k] = ok]
-  /\ UNCHANGED <<hostVars, fanVars, dout, dtry, badCalls, mails, envVars, budgets>>
+  /\ UNCHANGED <<hostVars, fanVars, dout, dtry, badCalls, mails, dead, deadCalls, envVars, budgets>>
 
 \* dispatch reads the row outside a transaction and calls the provider.
 Send(k, out) ==
   /\ dpc[k] = "send"
   /\ IF d[k] # "sending"
        THEN /\ dpc' = [dpc EXCEPT ![k] = "done"]
-            /\ UNCHANGED <<dout, badCalls, mails, smtpFails>>
+            /\ UNCHANGED <<dout, badCalls, mails, dead, deadCalls, smtpFails>>
        ELSE /\ out = "ok" \/ smtpFails < MaxSmtpFail
             /\ smtpFails' = IF out = "ok" THEN smtpFails ELSE smtpFails + 1
             /\ dout' = [dout EXCEPT ![k] = out]
             /\ dpc' = [dpc EXCEPT ![k] = "record"]
             /\ badCalls' = IF okClaim[k] THEN badCalls ELSE badCalls + 1
             /\ mails' = [mails EXCEPT ![k] = IF out \in {"ok", "unknown_sent"} THEN @ + 1 ELSE @]
-  /\ UNCHANGED <<hostVars, fanVars, d, dtry, okClaim, envVars, crashes, dupes, churn>>
+            /\ deadCalls' = IF dead[k[2]] THEN deadCalls + 1 ELSE deadCalls
+  /\ UNCHANGED <<hostVars, fanVars, d, dtry, okClaim, dead, envVars, crashes, dupes, churn>>
 
 \* The record transaction of dispatch, and the workflow's retry decision.
 Record(k) ==
   /\ dpc[k] = "record"
   /\ LET out == dout[k]
+         revoke == out = "token_invalid" /\ TokenRevoke
          retry == out \in {"not_accepted", "unknown_sent", "unknown_lost"}
+                  \/ (out = "token_invalid" /\ ~TokenRevoke)
      IN /\ d' = [d EXCEPT ![k] =
               IF out = "ok" THEN "sent"
-              ELSE IF out = "rejected" /\ @ = "sending" THEN "failed" ELSE @]
+              ELSE IF (out = "rejected" \/ revoke) /\ @ = "sending" THEN "failed" ELSE @]
+        \* The revoke shares the record transaction (PushDevicesRepo.revoke).
+        /\ device' = IF revoke THEN [device EXCEPT ![k[2]] = FALSE] ELSE device
+        /\ dead' = [dead EXCEPT ![k[2]] = @ \/ out = "token_invalid"]
         /\ IF retry /\ d[k] = "sending"
              THEN IF dtry[k] + 1 < MaxAttempts
                     THEN /\ dpc' = [dpc EXCEPT ![k] = "send"]
@@ -247,19 +267,20 @@ Record(k) ==
              ELSE /\ dpc' = [dpc EXCEPT ![k] = "done"]
                   /\ UNCHANGED dtry
         /\ dout' = [dout EXCEPT ![k] = "none"]
-  /\ UNCHANGED <<hostVars, fanVars, okClaim, badCalls, mails, envVars, budgets>>
+  /\ UNCHANGED <<hostVars, fanVars, okClaim, badCalls, mails, deadCalls,
+                 member, targeted, exists, budgets>>
 
 GiveUp(k) ==
   /\ dpc[k] = "giveup"
   /\ d' = [d EXCEPT ![k] = IF @ = "sending" THEN "failed" ELSE @]
   /\ dpc' = [dpc EXCEPT ![k] = "done"]
-  /\ UNCHANGED <<hostVars, fanVars, dout, dtry, okClaim, badCalls, mails, envVars, budgets>>
+  /\ UNCHANGED <<hostVars, fanVars, dout, dtry, okClaim, badCalls, mails, dead, deadCalls, envVars, budgets>>
 
 DispatchCrash(k) ==
   /\ dpc[k] \in Live /\ crashes < MaxCrashes
   /\ dpc' = [dpc EXCEPT ![k] = "dead"] /\ dout' = [dout EXCEPT ![k] = "none"]
   /\ crashes' = crashes + 1
-  /\ UNCHANGED <<hostVars, fanVars, d, dtry, okClaim, badCalls, mails, envVars,
+  /\ UNCHANGED <<hostVars, fanVars, d, dtry, okClaim, badCalls, mails, dead, deadCalls, envVars,
                  dupes, smtpFails, churn>>
 
 (***************************************************************************)
@@ -274,7 +295,7 @@ ReconcileEvent(h) ==
 ReconcileDelivery(k) ==
   /\ AlertReconcile /\ d[k] \in {"queued", "sending"} /\ dpc[k] \notin Live
   /\ StartDispatch({k})
-  /\ UNCHANGED <<hostVars, fanVars, d, dout, okClaim, badCalls, mails, envVars, budgets>>
+  /\ UNCHANGED <<hostVars, fanVars, d, dout, okClaim, badCalls, mails, dead, deadCalls, envVars, budgets>>
 
 \* A duplicate or stale start (a retried activity, a late reconcile pass).
 DupFanout(h) ==
@@ -285,15 +306,17 @@ DupFanout(h) ==
 DupDispatch(k) ==
   /\ dupes < MaxDupes /\ d[k] # "none" /\ dpc[k] \notin Live
   /\ StartDispatch({k}) /\ dupes' = dupes + 1
-  /\ UNCHANGED <<hostVars, fanVars, d, dout, okClaim, badCalls, mails, envVars,
+  /\ UNCHANGED <<hostVars, fanVars, d, dout, okClaim, badCalls, mails, dead, deadCalls, envVars,
                  crashes, smtpFails, churn>>
 
-\* Membership removal, a role the topic does not target, account deletion.
+\* Membership removal, a role the topic does not target, account deletion,
+\* the user revoking the push device.
 Churn(u) ==
   /\ churn < MaxChurn /\ Eligible(u) /\ churn' = churn + 1
-  /\ \/ member' = [member EXCEPT ![u] = FALSE] /\ UNCHANGED <<targeted, exists>>
-     \/ targeted' = [targeted EXCEPT ![u] = FALSE] /\ UNCHANGED <<member, exists>>
-     \/ exists' = [exists EXCEPT ![u] = FALSE] /\ UNCHANGED <<member, targeted>>
+  /\ \/ member' = [member EXCEPT ![u] = FALSE] /\ UNCHANGED <<targeted, exists, device>>
+     \/ targeted' = [targeted EXCEPT ![u] = FALSE] /\ UNCHANGED <<member, exists, device>>
+     \/ exists' = [exists EXCEPT ![u] = FALSE] /\ UNCHANGED <<member, targeted, device>>
+     \/ device' = [device EXCEPT ![u] = FALSE] /\ UNCHANGED <<member, targeted, exists>>
   /\ UNCHANGED <<hostVars, fanVars, delVars, crashes, dupes, smtpFails>>
 
 \* Nothing runs: lets a stuck state stutter, so a lost alert shows as a
@@ -346,6 +369,11 @@ NoDeliveryToIneligible == badCalls = 0
 
 \* A delivery is marked sent only after the provider accepted it.
 SentImpliesAccepted == \A k \in Keys : d[k] = "sent" => mails[k] >= 1
+
+\* Once dispatch has recorded a token as invalid, it gets no further push
+\* (ADR-0010). A crash between the provider's answer and that record may
+\* repeat the call (at-least-once, like email); the provider refuses it again.
+NoCallToDeadToken == deadCalls = 0
 
 (* Liveness, under Fairness and the budgets *)
 

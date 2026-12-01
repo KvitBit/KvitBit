@@ -740,6 +740,16 @@
             "kind": "temporal"
           },
           "description": "reconcileStaleAlerts removed: a host that dies before its afterCommit hook leaves the event pending forever"
+        },
+        {
+          "name": "no-token-revoke",
+          "config": "formal/outbox/AlertFanout_mutant_no_token_revoke.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoCallToDeadToken"
+          },
+          "description": "dispatch treats PushTokenInvalid as transient (no PushDevicesRepo.revoke, retried): the dead token gets a second push"
         }
       ],
       "timeoutSeconds": 180,
