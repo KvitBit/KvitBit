@@ -8,8 +8,12 @@ import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
 import * as Str from "effect/String";
 import { ServerConfig } from "../config";
+import { derivePdfDownloadKey } from "../wiring/secrets";
+
+const DEFAULT_TEST_PDF_DOWNLOAD_KEY = new Uint8Array(32).fill(0x5a);
 
 export interface McpConfigShape {
   /** Public origin, no trailing slash (APP_ORIGIN). */
@@ -18,6 +22,8 @@ export interface McpConfigShape {
   readonly trustedOrigins: ReadonlySet<string>;
   /** Server version advertised in MCP `serverInfo`. */
   readonly version: string;
+  /** 32-byte HMAC-SHA256 key for short-lived MCP PDF download URLs. */
+  readonly pdfDownloadKey: Uint8Array;
 }
 
 export class McpConfig extends Context.Service<McpConfig, McpConfigShape>()(
@@ -42,12 +48,14 @@ export const makeMcpConfig = (base: {
   readonly appOrigin: string;
   readonly trustedOrigins?: ReadonlyArray<string>;
   readonly version?: string;
+  readonly pdfDownloadKey?: Uint8Array;
 }): McpConfigShape => {
   const appOrigin = new URL(base.appOrigin).origin;
   return {
     appOrigin,
     trustedOrigins: new Set([appOrigin, ...(base.trustedOrigins ?? [])]),
     version: base.version ?? "0.0.0",
+    pdfDownloadKey: base.pdfDownloadKey ?? DEFAULT_TEST_PDF_DOWNLOAD_KEY,
   };
 };
 
@@ -58,10 +66,16 @@ export const McpConfigLive: Layer.Layer<McpConfig, Config.ConfigError> = Layer.e
     const server = yield* ServerConfig;
     const trustedOrigins = yield* originList("KVITBIT_TRUSTED_ORIGINS");
     const version = yield* Config.String("KVITBIT_VERSION").pipe(Config.withDefault("0.0.0"));
+    const pdfDownloadKey = yield* server.authSecret.pipe(
+      Redacted.value,
+      derivePdfDownloadKey,
+      Effect.orDie,
+    );
     return makeMcpConfig({
       appOrigin: server.appOrigin,
       trustedOrigins,
       version,
+      pdfDownloadKey,
     });
   }),
 );

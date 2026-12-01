@@ -164,6 +164,7 @@ export interface McpToolCallResult {
         readonly uri: string;
         readonly name: string;
         readonly mimeType: string;
+        readonly description?: string;
       }
     | {
         readonly type: "resource";

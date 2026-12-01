@@ -5,7 +5,7 @@
  * - `POST /mcp` (Streamable HTTP JSON-RPC 2.0)
  * - `GET /mcp` and `DELETE /mcp` (405 Method Not Allowed, `Allow: POST`)
  */
-import { MCP_PATH } from "@kvitbit/api-contract";
+import { MCP_PATH, MCP_PDF_DOWNLOAD_PATH } from "@kvitbit/api-contract";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -14,6 +14,7 @@ import * as Layer from "effect/Layer";
 import { protectedResourceMetadata } from "./caller";
 import { McpConfig } from "./config";
 import { McpConfirmationsLive } from "./confirmation";
+import { handlePdfDownload } from "./pdfDownload";
 import { handleMcpPost, type McpTransportServices } from "./transport";
 
 const methodNotAllowed = HttpServerResponse.jsonUnsafe(
@@ -50,6 +51,14 @@ export const McpRoutesLive = HttpRouter.use(
       Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
         handleMcpPost(request, config).pipe(Effect.provideContext(services)),
       ),
+    );
+    yield* router.add(
+      "GET",
+      MCP_PDF_DOWNLOAD_PATH,
+      Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
+        const token = new URL(request.url, config.appOrigin).searchParams.get("token") ?? "";
+        return handlePdfDownload(config, token).pipe(Effect.provideContext(services));
+      }),
     );
   }),
 ).pipe(Layer.provide(McpConfirmationsLive));

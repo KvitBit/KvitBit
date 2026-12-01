@@ -53,6 +53,10 @@ export const deriveShareLinkKey: {
 export const deriveInvitationTokenKey = (authSecret: string) =>
   deriveKey(authSecret, "kvitbit/invitation-token/v1");
 
+/** Derives a 32-byte HMAC key for short-lived MCP PDF download URLs via HKDF-SHA256. */
+export const derivePdfDownloadKey = (authSecret: string) =>
+  deriveKey(authSecret, "kvitbit/mcp-pdf-download/v1");
+
 export const makeShareLinkKeysLayer = (config: ShareSecretsConfig) =>
   Layer.effect(
     ShareLinkKeys,
