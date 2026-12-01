@@ -76,12 +76,14 @@ import * as Schema from "effect/Schema";
 import * as SchemaIssue from "effect/SchemaIssue";
 import * as Stream from "effect/Stream";
 import type { AuthenticatedMcpCaller } from "./caller";
+import { McpConfig } from "./config";
 import {
   type ConfirmationSubject,
   confirmationRequiredError,
   McpConfirmations,
 } from "./confirmation";
 import { coreErrorToolResult, type McpToolCallResult } from "./errors";
+import { mintPdfDownloadLink } from "./pdfDownload";
 import { encodeToolOutput, jsonizeOpenValue, prepareDocumentView } from "./wire";
 
 class ToolInvalidParams extends Schema.TaggedError<
@@ -116,7 +118,7 @@ const TOOL_DESCRIPTIONS: Readonly<Record<McpToolName, string>> = {
   get_document: "Fetch a single document by documentId, including lines, totals, and revision.",
   get_document_history: "Return the audit trail for a document.",
   get_document_pdf:
-    "Render a document as PDF. Returns a resource_link and embeds the PDF base64 blob when under 1 MB.",
+    "Render a document as PDF. Returns a short-lived HTTPS downloadUrl (no extra auth headers needed), a resource_link, and embeds the PDF base64 blob when under 1 MB.",
   list_payments: "List all payments recorded against a document or an expense.",
   list_invoice_templates: "List all Invoice Templates and their Recurring Schedules.",
   list_expenses:
@@ -350,6 +352,7 @@ const collectAllBytes = (stream: Stream.Stream<Uint8Array>): Effect.Effect<Uint8
   });
 
 export type McpToolServices =
+  | McpConfig
   | Workspaces
   | Documents
   | Payments
@@ -441,19 +444,26 @@ const getDocumentHistory = Effect.fnUntraced(function* ({ caller, normalizedInpu
 const getDocumentPdf = Effect.fnUntraced(function* ({ caller, normalizedInput }: ToolRequest) {
   const args = yield* decodeArgs(GetDocumentPdfArgs, normalizedInput);
   const documents = yield* Documents;
+  const config = yield* McpConfig;
   const download = yield* documents.pdf(caller, args.documentId, {
     ...(args.template !== undefined ? { template: args.template } : undefined),
     ...(args.language !== undefined ? { language: args.language } : undefined),
   });
   const bytes = yield* collectAllBytes(download.bytes);
   const uri = documentPdfUri(args.documentId);
+  const signedLink = yield* mintPdfDownloadLink(config, caller, {
+    documentId: args.documentId,
+    template: args.template,
+    language: args.language,
+  });
   const embedded = bytes.byteLength <= MCP_EMBEDDED_PDF_MAX_BYTES;
   const extra: Array<McpToolCallResult["content"][number]> = [
     {
       type: "resource_link",
-      uri,
+      uri: signedLink.url,
       name: download.filename,
       mimeType: "application/pdf",
+      description: `Direct PDF download (expires at ${signedLink.expiresAt}).`,
     },
   ];
   if (embedded) {
@@ -468,9 +478,11 @@ const getDocumentPdf = Effect.fnUntraced(function* ({ caller, normalizedInput }:
   }
   return yield* okResult(
     "get_document_pdf",
-    `PDF ${download.filename} (${bytes.byteLength} bytes, ${embedded ? "embedded" : "link only"}).`,
+    `PDF ${download.filename} (${bytes.byteLength} bytes, ${embedded ? "embedded" : "link only"}). Download: ${signedLink.url} (expires at ${signedLink.expiresAt}).`,
     {
       uri,
+      downloadUrl: signedLink.url,
+      expiresAt: signedLink.expiresAt,
       mimeType: "application/pdf",
       filename: download.filename,
       embedded,
