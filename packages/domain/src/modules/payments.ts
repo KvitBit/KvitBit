@@ -77,6 +77,7 @@ export const SharedDocumentView = Schema.Struct({
   status: DocumentStatus, // a cancelled or credited document stays viewable and shows its state
   settlement: DocumentSettlement,
   taxDocument: Schema.Boolean,
+  pricesIncludeVat: Schema.optional(Schema.Boolean), // true when line prices and amounts include VAT
   dates: DocumentView.fields.dates,
   issuer: IssuerSnapshot,
   branding: WorkspaceBranding,

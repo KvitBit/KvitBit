@@ -1356,4 +1356,41 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
       setSystemTime();
     }
   });
+
+  test("mobile detail and editor show pricing-basis line totals and aligned summary labels", async () => {
+    wireDoc = makeWireDoc({ kind: "invoice", number: "2026-001" });
+    mockParams = { id: DOC_ID };
+    await show(<DocumentDetailScreen />);
+    await waitFor(
+      () => Str.includes("Development sprint")(root.container().textContent ?? ""),
+      "detail loaded",
+    );
+    const detailText = root.container().textContent ?? "";
+    expect(detailText).toContain("Total excl. VAT");
+    expect(detailText).toContain("Subtotal (excl. VAT)");
+    expect(detailText).toContain("Total due");
+    expect(detailText).toContain("Tax base:");
+
+    await root.render(null);
+    mockParams = { kind: "invoice" };
+    await show(<DocumentNewRoute />);
+    await waitFor(
+      () => root.container().querySelector('[data-testid="editor-line-price-0"]') !== null,
+      "editor loaded",
+    );
+    const priceInput = root.container().querySelector('[data-testid="editor-line-price-0"]');
+    if (priceInput === null) throw new Error("Missing editor-line-price-0");
+    await act(() => {
+      reactEventHandler(priceInput, "onChange")({ target: { value: "1000" } });
+    });
+    await waitFor(
+      () => Str.includes("Total excl. VAT")(root.container().textContent ?? ""),
+      "ex-VAT line total rendered",
+    );
+    const editorExVatText = root.container().textContent ?? "";
+    expect(editorExVatText).toContain("Total excl. VAT: CZK\u00A01,000.00");
+    expect(editorExVatText).toContain("Subtotal (excl. VAT)");
+    expect(editorExVatText).toContain("Total due");
+    expect(editorExVatText).toContain("Tax base");
+  });
 });

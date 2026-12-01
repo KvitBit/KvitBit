@@ -22,7 +22,6 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import type * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as EffectRecord from "effect/Record";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -373,7 +372,7 @@ describe("open", () => {
     expect(view.language).toBe("cs");
     view.amountDue.amount.pipe(str, expect).toBe(str(view.totals.gross.amount));
     expect(view.branding.pdfTemplate).toBe("classic");
-    expect(EffectRecord.keys(view)).not.toContain("deliveries");
+    expect("deliveries" in view).toBe(false);
     expect(EffectArray.map(firstPage.items, (e) => e.kind)).toEqual(["view", "view"]);
     expect(EffectArray.map(firstPage.items, (e) => e.device)).toEqual(["unknown", "mobile"]);
     expect(firstPage.items[0]?.at).toBe("2026-11-23T10:01:00.000Z");

@@ -15,6 +15,7 @@
  * - Canonical PDF cache key including both document revision and workspace revision (core-ports §5.5, W7).
  */
 
+import { PDF_RENDERER_VERSION } from "@kvitbit/adapters/pdf";
 import { type PaymentQrPayload, forDocument as qrForDocument } from "@kvitbit/adapters/qr";
 import {
   CoreStore,
@@ -487,7 +488,7 @@ export const documentPdfCacheKey = (params: {
       ? params.language
       : `${params.language}-original-${params.correctionReference}`;
   return BlobKey.make(
-    `pdf/${params.workspaceId}/${params.documentId}/${params.documentRevision}/${params.workspaceRevision}/${params.template}/v2/${variant}.pdf`,
+    `pdf/${params.workspaceId}/${params.documentId}/${params.documentRevision}/${params.workspaceRevision}/${params.template}/${PDF_RENDERER_VERSION}/${variant}.pdf`,
   );
 };
 

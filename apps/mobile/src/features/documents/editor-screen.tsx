@@ -289,6 +289,7 @@ function EditorForm({
         controls={{
           isLocked,
           showVat,
+          pricesIncludeVat: draft.pricesIncludeVat,
           canPickPrice: !isLocked && references.priceList.length > 0,
           pickPrice: controls.setPricePickerLineKey,
           canRemoveLine: !isLocked && draft.lines.length > 1,

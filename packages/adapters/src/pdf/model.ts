@@ -56,13 +56,18 @@ export interface RenderLine {
   /** Negative on Credit Notes. Null on lump-sum lines without quantity. */
   readonly quantity: BigDecimal.BigDecimal | null;
   readonly unit: string | null;
-  /** Excluding VAT. */
+  /** Document currency; excluding VAT unless `DocumentRenderModel.pricesIncludeVat`. */
   readonly unitPrice: BigDecimal.BigDecimal;
   readonly treatment: VatTreatment;
   /** 0 for non-rated treatments. */
   readonly ratePercent: BigDecimal.BigDecimal;
-  /** The line's amount as printed in the Total column, VAT included. */
+  /** Full-precision line amount (quantity x unitPrice) in the document's pricing basis. */
   readonly total: BigDecimal.BigDecimal;
+  /**
+   * Gross amount (incl. VAT) for a deduction line when `pricesIncludeVat` is false, so the
+   * Final Invoice totals box deducts the exact paid advance without re-deriving top-down VAT.
+   */
+  readonly grossTotal?: BigDecimal.BigDecimal;
   /** `deduction`: an advance deducted on a Final Invoice (§37a); amounts are negative. */
   readonly role: "item" | "deduction";
 }
@@ -97,6 +102,8 @@ export interface DocumentRenderModel {
   readonly regime: TaxRegime;
   /** True when the document is a VAT tax document (`DocumentView.taxDocument`). */
   readonly taxDocument: boolean;
+  /** True when line unit prices and totals include VAT (defaults to false, or true for PTDs). */
+  readonly pricesIncludeVat?: boolean;
   readonly currency: CurrencyCode;
   readonly issuer: RenderIssuer;
   readonly customer: RenderParty;

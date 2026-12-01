@@ -151,6 +151,7 @@ const sharedView = Effect.fn("sharedView")(function* (
     status: view.status,
     settlement: view.settlement,
     taxDocument: view.taxDocument,
+    pricesIncludeVat: record.pricesIncludeVat,
     dates: view.dates,
     issuer: view.issuer,
     branding,

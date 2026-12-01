@@ -290,8 +290,8 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
         {shareDocumentHeader(model, ctx, send, t, doc, issuer, isOverdue, amountDueDisplay)}
         {sharePaymentSection(ctx, send, t, doc, issuer, amountDueDisplay, showPayBlock)}
         {shareParties(ctx, issuer, contact)}
-        {shareLineItems(ctx, t, doc)}
-        {shareTotals(ctx, t, doc)}
+        {shareLineItems(ctx, t, doc, issuer)}
+        {shareTotals(ctx, t, doc, issuer)}
         {shareNotes(doc)}
       </article>
       <div class="flex items-center justify-center gap-2 pt-2 text-[0.75rem] text-on-surface-variant">
@@ -531,12 +531,36 @@ const shareParties = (
   </section>
 );
 
+const shareHasVat = (
+  doc: SharedDocumentView,
+  issuer: ReturnType<typeof parseIssuer>,
+  lines: ReadonlyArray<{ readonly parsed: ReturnType<typeof parseLine> }>,
+): boolean =>
+  doc.taxDocument ||
+  issuer?.regime === "vat_payer" ||
+  Arr.some(
+    lines,
+    (r) => r.parsed?.treatment !== undefined && r.parsed.treatment !== "outside_scope",
+  );
+
+const shareLineTotalHeader = (
+  t: ReturnType<typeof translator>,
+  doc: SharedDocumentView,
+  showVat: boolean,
+): string => {
+  if (!showVat) return t.t("documents.editor.line.total");
+  const inclVat = doc.pricesIncludeVat ?? doc.kind === "payment_tax_document";
+  return t.t(inclVat ? "documents.editor.line.totalInclVat" : "documents.editor.line.totalExclVat");
+};
+
 const shareLineItems = (
   ctx: PageContext,
   t: ReturnType<typeof translator>,
   doc: SharedDocumentView,
+  issuer: ReturnType<typeof parseIssuer>,
 ) => {
   const lines = Arr.map(doc.lines, (raw, i) => ({ raw, parsed: parseLine(raw), key: `l-${i}` }));
+  const showVat = shareHasVat(doc, issuer, lines);
   return (
     <Table<(typeof lines)[number]>
       caption={local(ctx.locale, "linesCaption")}
@@ -600,7 +624,7 @@ const shareLineItems = (
             ]
           : []),
         {
-          header: t.t("common.field.total"),
+          header: shareLineTotalHeader(t, doc, showVat),
           align: "end",
           numeric: true,
           cell: (r) =>
@@ -620,14 +644,21 @@ const shareTotals = (
   ctx: PageContext,
   t: ReturnType<typeof translator>,
   doc: SharedDocumentView,
+  issuer: ReturnType<typeof parseIssuer>,
 ) => {
   const netDisplay = Format.moneyDisplay(ctx.locale, doc.totals.net);
   const vatDisplay = Format.moneyDisplay(ctx.locale, doc.totals.vat);
   const grossDisplay = Format.moneyDisplay(ctx.locale, doc.totals.gross);
+  const showVat =
+    doc.taxDocument ||
+    issuer?.regime === "vat_payer" ||
+    Arr.some(doc.totals.buckets, (b) => b.treatment !== "outside_scope");
   return (
     <div class="flex min-w-[min(320px,100%)] flex-col gap-1.5 self-end">
       <div class="flex justify-between gap-6 text-[0.875rem]">
-        <span class={ui.muted}>{t.t("common.field.subtotal")}</span>
+        <span class={ui.muted}>
+          {showVat ? t.t("documents.editor.totals.subtotalExclVat") : t.t("common.field.subtotal")}
+        </span>
         <Amount value={netDisplay.text} />
       </div>
       {doc.taxDocument
@@ -654,7 +685,7 @@ const shareTotals = (
           ]
         : []}
       <div class="flex justify-between gap-6 border-t border-outline-variant pt-2 font-display text-[1.125rem]">
-        <span>{t.t("common.field.total")}</span>
+        <span>{t.t("documents.editor.totals.totalDue")}</span>
         <Amount value={grossDisplay.text} />
       </div>
     </div>

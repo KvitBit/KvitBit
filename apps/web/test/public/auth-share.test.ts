@@ -519,6 +519,54 @@ describe("Public Share Link page (Screen 04)", () => {
       expect(Str.includes('data-branded="1"')(cozy)).toBe(token === "demo-branded");
     },
   );
+
+  test("labels line total by pricing basis and aligns net/grand totals in cs and en", async () => {
+    const renderDoc = async (doc: ReturnType<typeof decodeDemoShare>, locale: "cs" | "en") => {
+      const token = ShareToken.make("demo-unpaid-czk");
+      const route: Share.Route = { _tag: "Share", token };
+      const ctx = ctxFor({ route, locale, session: anonymous, today: "2026-11-26" });
+      const initial = Share.init(route, ctx);
+      const { model } = Share.update(
+        initial.model,
+        Share.Message.GotDocument({ seq: 1, token, doc }),
+        ctx,
+      );
+      const component = Html.component({
+        name: "LoadedShareLabels",
+        props: Share.Model,
+        model: Share.Model,
+        message: Share.Message,
+      }).make({
+        init: ($) => $.set($.props),
+        update: ($) => $.set($.model),
+        view: (h, current) =>
+          renderActions(h, Share.view(current, ctx, createSend(Symbol("test")))),
+      });
+      return (await Effect.runPromise(HtmlServer.renderToHtml(component, model))).html;
+    };
+
+    const baseDoc = decodeDemoShare("demo-unpaid-czk");
+    const csExVat = await renderDoc({ ...baseDoc, pricesIncludeVat: false }, "cs");
+    expect(csExVat).toContain(">Celkem bez DPH<");
+    expect(csExVat).toContain(">Celkem k úhradě<");
+    expect(csExVat).not.toContain(">Mezisoučet<");
+
+    const enExVat = await renderDoc({ ...baseDoc, pricesIncludeVat: false }, "en");
+    expect(enExVat).toContain(">Total excl. VAT<");
+    expect(enExVat).toContain(">Subtotal (excl. VAT)<");
+    expect(enExVat).toContain(">Total due<");
+
+    const csInclVat = await renderDoc({ ...baseDoc, pricesIncludeVat: true }, "cs");
+    expect(csInclVat).toContain(">Celkem s DPH<");
+    const enInclVat = await renderDoc({ ...baseDoc, pricesIncludeVat: true }, "en");
+    expect(enInclVat).toContain(">Total incl. VAT<");
+
+    const csPtd = await renderDoc(
+      { ...baseDoc, kind: "payment_tax_document", pricesIncludeVat: undefined },
+      "cs",
+    );
+    expect(csPtd).toContain(">Celkem s DPH<");
+  });
 });
 
 const renderLoadedShare = async (

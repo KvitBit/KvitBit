@@ -35,12 +35,12 @@ const CSS = `
 .ref-banner { padding: 6px 9px; margin-bottom: 10px; background: var(--p-tint); border-left: 3px solid var(--p-accent); font-size: 9.5px; color: #27272A; }
 table.items { width: 100%; border-collapse: collapse; margin-bottom: 12px; font-size: 10px; }
 table.items th { background: var(--p-tint); color: #18181B; font-weight: 600; text-align: left; padding: 5px 7px; border-top: 1.5px solid var(--p-accent); border-bottom: 1px solid #D4D4D8; font-size: 9px; text-transform: uppercase; letter-spacing: 0.03em; }
-table.items th.r { text-align: right; }
+table.items th.r { text-align: right; white-space: nowrap; }
 table.items td { padding: 6px 7px; border-bottom: 1px solid #E4E4E7; vertical-align: top; }
 table.items tr.deduct td { color: #15803D; background: #F0FDF4; }
 .bottom-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 14px; align-items: start; margin-bottom: 14px; break-inside: avoid; }
 table.vat-tbl { width: 100%; border-collapse: collapse; font-size: 9px; margin-bottom: 8px; }
-table.vat-tbl th { text-align: right; color: #52525B; font-weight: 600; padding: 3px 5px; border-bottom: 1px solid #D4D4D8; }
+table.vat-tbl th { text-align: right; color: #52525B; font-weight: 600; padding: 3px 5px; border-bottom: 1px solid #D4D4D8; white-space: nowrap; }
 table.vat-tbl th:first-child, table.vat-tbl td:first-child { text-align: left; }
 table.vat-tbl td { text-align: right; padding: 3.5px 5px; border-bottom: 1px solid #F0F0F3; white-space: nowrap; }
 table.vat-tbl tr.sum td { font-weight: 600; border-top: 1px solid #D4D4D8; border-bottom: 0; }
@@ -145,7 +145,7 @@ const renderItems = (p: Prepared) => {
     "",
   );
   return `<table class="items">
-  <thead><tr><th>${e(t.description)}</th>${p.showQuantityColumns ? `<th class="r">${e(t.quantity)}</th><th class="r">${e(t.unitPrice)}</th>` : ""}${p.showVat ? `<th class="r">${e(t.vat)}</th>` : ""}<th class="r">${e(t.total)}</th></tr></thead>
+  <thead><tr><th>${e(t.description)}</th>${p.showQuantityColumns ? `<th class="r">${e(t.quantity)}</th><th class="r">${e(t.unitPrice)}</th>` : ""}${p.showVat ? `<th class="r">${e(t.vat)}</th>` : ""}<th class="r">${e(p.lineTotalHeader)}</th></tr></thead>
   <tbody>${lineRows}</tbody>
 </table>`;
 };

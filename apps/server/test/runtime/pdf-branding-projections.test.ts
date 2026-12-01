@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { PdfEngine } from "@kvitbit/adapters/pdf";
+import { PDF_RENDERER_VERSION, PdfEngine, renderDocumentHtml } from "@kvitbit/adapters/pdf";
 import { toSvg } from "@kvitbit/adapters/qr";
 import { ALL_SCOPES } from "@kvitbit/api-contract";
 import {
@@ -1792,6 +1792,117 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
         expect(secondReuseReplay.id).toBe(secondReuse.id);
         expect(secondReuseReplay.paymentQr?.payload).toContain("AM:900.00");
       }).pipe(Effect.provide(spyLayer)),
+    );
+  });
+
+  test("PDF cache key tracks PDF_RENDERER_VERSION and Final Invoice rendering deducts exact gross advance", async () => {
+    const key = documentPdfCacheKey({
+      workspaceId: WorkspaceId.make("01930000-0000-7000-8000-000000000001"),
+      documentId: DocumentId.make("01930000-0000-7000-8000-000000000002"),
+      documentRevision: 1,
+      workspaceRevision: 2,
+      template: "classic",
+      language: "cs",
+    });
+    expect(PDF_RENDERER_VERSION).toBe("v3");
+    expect(String(key)).toContain(`/${PDF_RENDERER_VERSION}/cs.pdf`);
+
+    const capturedHtml: Array<string> = [];
+    const { userId, layer } = makeLivePdfCore(capturedHtml);
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* TestClock.setTime(Date.parse("2026-11-10T10:00:00Z"));
+        const workspaces = yield* Workspaces;
+        const contacts = yield* Contacts;
+        const documents = yield* Documents;
+        const payments = yield* Payments;
+        const accountCaller = Caller.account({
+          userId,
+          email: "eva@example.cz",
+          locale: "cs",
+          channel: "web",
+        });
+        const owner = yield* workspaces.create(accountCaller, {
+          name: "Ateliér Test s.r.o.",
+          issuingEntity: {
+            name: "Ateliér Test s.r.o.",
+            ico: "12345678",
+            dic: "CZ12345678",
+            address: { street: "Ulice 1", city: "Praha", postalCode: "110 00", country: "CZ" },
+          },
+          taxRegime: "vat_payer",
+        });
+        const contact = yield* contacts.save(owner, {
+          name: "Odběratel s.r.o.",
+          ico: "27082440",
+          dic: "CZ27082440",
+          address: { street: "Vodičkova 28", city: "Praha 1", postalCode: "110 00", country: "CZ" },
+          billingEmails: ["uctarna@odberatel.test"],
+        });
+        const proforma = yield* documents.issue(owner, {
+          input: {
+            kind: "proforma",
+            contact: decodeContactId(contact["id"]),
+            issuedOn: IsoDate.make("2026-11-10"),
+            pricesIncludeVat: false,
+            lines: [
+              {
+                description: "Konzultační služby",
+                quantity: BigDecimal.fromStringUnsafe("1"),
+                unit: "ks",
+                unitPrice: BigDecimal.fromStringUnsafe("42000"),
+                vat: "standard",
+              },
+              {
+                description: "Tisková příprava",
+                quantity: BigDecimal.fromStringUnsafe("1"),
+                unit: "ks",
+                unitPrice: BigDecimal.fromStringUnsafe("6500"),
+                vat: "reduced",
+              },
+            ],
+          },
+        });
+        const rec = yield* payments.record(owner, {
+          target: { document: proforma.id },
+          amount: {
+            amount: BigDecimal.fromStringUnsafe("20000"),
+            currency: CurrencyCode.make("CZK"),
+          },
+          paidOn: IsoDate.make("2026-11-10"),
+          method: "bank_transfer",
+        });
+        const ptd = rec.issued[0];
+        if (ptd === undefined) throw new Error("Expected Payment Tax Document");
+        expect(ptd.pricesIncludeVat).toBe(true);
+        const ptdHtml = renderDocumentHtml(documentViewToRenderModel(ptd), "classic", "cs");
+        expect(ptdHtml).toContain('<th class="r">Celkem s DPH</th>');
+
+        const finalDoc = yield* documents.issueFinalInvoice(owner, proforma.id);
+        expect(finalDoc.pricesIncludeVat).toBe(false);
+        const finalModel = documentViewToRenderModel(finalDoc);
+        expect(finalModel.pricesIncludeVat).toBe(false);
+        for (const template of ["classic", "modern_minimal"] as const) {
+          const html = renderDocumentHtml(finalModel, template, "cs");
+          expect(html).toContain('<th class="r">Celkem bez DPH</th>');
+          expect(html).toContain("Celkem za plnění");
+          expect(html).toContain("58\u00A0100,00\u00A0Kč");
+          expect(html).toContain("Odpočet zálohy");
+          expect(html).toContain("−20\u00A0000,00\u00A0Kč");
+          expect(html).toContain("38\u00A0100,00\u00A0Kč");
+        }
+
+        const preview = yield* workspaces.previewBranding(owner, {
+          kind: "invoice",
+          language: "cs",
+          branding: {},
+        });
+        yield* Stream.runDrain(preview.bytes);
+        expect(preview.filename).toBe("preview-invoice.pdf");
+        const previewHtml = capturedHtml[capturedHtml.length - 1] ?? "";
+        expect(previewHtml).toContain('<th class="r">Celkem bez DPH</th>');
+        expect(previewHtml).toContain("<strong>10\u00A0000,00\u00A0Kč</strong>");
+      }).pipe(Effect.provide(layer)),
     );
   });
 });

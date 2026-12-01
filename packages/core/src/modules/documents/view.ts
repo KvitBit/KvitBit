@@ -55,6 +55,8 @@ export const LineViewData = Schema.Struct({
   amount: Schema.BigDecimal,
   /** Final Invoice deduction line: the deducted Payment Tax Document (relation "deducts"). */
   deducts: Schema.NullOr(DocumentIdSchema),
+  /** Frozen negative VAT of a deducted PTD bucket, so PDFs compute the exact gross advance deducted. */
+  deductedVat: Schema.BigDecimal.pipe(Schema.NullOr, Schema.optional),
 });
 export type LineViewData = typeof LineViewData.Type;
 
@@ -125,6 +127,7 @@ export const toLineView = (line: DocumentRecord["lines"][number]): LineView =>
     ratePercent: line.ratePercent,
     amount: line.amount,
     deducts: line.deducts,
+    deductedVat: line.deductedVat,
   } satisfies LineViewData);
 
 export const toView: {
@@ -143,6 +146,7 @@ export const toView: {
     overdue: isOverdue(row, ctx.today),
     revision: row.revision,
     taxDocument: row.taxDocument,
+    pricesIncludeVat: row.pricesIncludeVat,
     contact: ContactSnapshot.make(row.contact),
     issuer: IssuerSnapshot.make({ ...row.issuer, registerEntry }),
     dates: { issuedOn: row.issuedOn, taxableSupplyOn: row.taxableSupplyOn, dueOn: row.dueOn },

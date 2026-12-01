@@ -30,6 +30,8 @@ export interface Labels {
   readonly unitPrice: string;
   readonly vat: string;
   readonly total: string;
+  readonly totalExclVat: string;
+  readonly totalInclVat: string;
   readonly vatRate: string;
   readonly vatBase: string;
   readonly vatGross: string;
@@ -95,12 +97,14 @@ export const LABELS: Readonly<Record<Locale, Labels>> = {
     unitPrice: "Cena / j.",
     vat: "DPH",
     total: "Celkem",
+    totalExclVat: "Celkem bez DPH",
+    totalInclVat: "Celkem s DPH",
     vatRate: "Sazba DPH",
     vatBase: "Základ",
-    vatGross: "Celkem",
+    vatGross: "Celkem s DPH",
     vatSum: "Celkem",
     subtotal: "Celkem bez DPH",
-    netSubtotal: "Základ DPH",
+    netSubtotal: "Celkem bez DPH",
     vatTotal: "DPH celkem",
     vatAt: "DPH",
     suppliesTotal: "Celkem za plnění",
@@ -179,12 +183,14 @@ export const LABELS: Readonly<Record<Locale, Labels>> = {
     unitPrice: "Unit price",
     vat: "VAT",
     total: "Total",
+    totalExclVat: "Total excl. VAT",
+    totalInclVat: "Total incl. VAT",
     vatRate: "VAT rate",
     vatBase: "Net base",
-    vatGross: "Gross",
+    vatGross: "Total incl. VAT",
     vatSum: "Total",
     subtotal: "Subtotal (excl. VAT)",
-    netSubtotal: "Net subtotal",
+    netSubtotal: "Subtotal (excl. VAT)",
     vatTotal: "Total VAT",
     vatAt: "VAT",
     suppliesTotal: "Total for supplies",

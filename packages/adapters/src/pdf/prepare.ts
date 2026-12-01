@@ -58,6 +58,7 @@ export interface Prepared {
   readonly showVat: boolean;
   readonly showQuantityColumns: boolean;
   readonly showRecap: boolean;
+  readonly lineTotalHeader: string;
   readonly lines: ReadonlyArray<LineRow>;
   readonly recap: ReadonlyArray<{
     readonly label: string;
@@ -123,6 +124,7 @@ export const prepare: {
   const showVat =
     model.regime === "vat_payer" ||
     Arr.some([...treatments], (treatment) => treatment !== "outside_scope");
+  const pricesIncludeVat = model.pricesIncludeVat ?? model.kind === "payment_tax_document";
   const showQuantityColumns = Arr.some(
     model.lines,
     (line) => line.quantity !== null || (line.unit !== null && line.unit !== ""),
@@ -135,9 +137,17 @@ export const prepare: {
     final,
     showVat,
     showQuantityColumns,
+    lineTotalHeader: lineTotalHeaderOf(showVat, pricesIncludeVat, t),
     lines: Arr.map(model.lines, (line) => lineRow(line, lang, t, money)),
     ...vatRecap(model.totals, lang, t, money),
-    subtotals: subtotalRows(model.totals, final ? deductions : [], showVat, t, money),
+    subtotals: subtotalRows(
+      model.totals,
+      final ? deductions : [],
+      showVat,
+      pricesIncludeVat,
+      t,
+      money,
+    ),
     ...grandLabels(model.kind, final, t),
     grand: money(model.totals.gross.amount),
     ...fxDisclosure(model, lang, t, showVat),
@@ -282,17 +292,35 @@ const vatRecap = (
   return { recap, recapTotal, vatPerRate };
 };
 
+const HUNDRED = BigDecimal.fromBigInt(100n);
+
+const lineTotalHeaderOf = (showVat: boolean, pricesIncludeVat: boolean, t: Labels): string =>
+  !showVat ? t.total : pricesIncludeVat ? t.totalInclVat : t.totalExclVat;
+
+const deductedLineGross = (line: RenderLine, pricesIncludeVat: boolean): BigDecimal.BigDecimal => {
+  if (line.grossTotal !== undefined) return line.grossTotal;
+  if (pricesIncludeVat || BigDecimal.isZero(line.ratePercent)) return line.total;
+  const vat = BigDecimal.round(
+    BigDecimal.divideUnsafe(BigDecimal.multiply(line.total, line.ratePercent), HUNDRED),
+    { scale: 2, mode: "half-from-zero" },
+  );
+  return BigDecimal.sum(line.total, vat);
+};
+
 const subtotalRows = (
   totals: DocumentRenderModel["totals"],
   deductedLines: ReadonlyArray<RenderLine>,
   showVat: boolean,
+  pricesIncludeVat: boolean,
   t: Labels,
   money: MoneyFormatter,
 ): Prepared["subtotals"] => {
   const rows: Array<Prepared["subtotals"][number]> = [];
   const rounding = totals.roundingAdjustment.amount;
   if (deductedLines.length > 0) {
-    const deducted = sumOf(Arr.map(deductedLines, (line) => line.total));
+    const deducted = sumOf(
+      Arr.map(deductedLines, (line) => deductedLineGross(line, pricesIncludeVat)),
+    );
     // Gross already includes payment rounding, which prints as its own row below.
     const supplies = BigDecimal.subtract(
       BigDecimal.subtract(totals.gross.amount, rounding),

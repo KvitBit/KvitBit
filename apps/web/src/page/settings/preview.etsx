@@ -105,13 +105,13 @@ const classicBrandingPreview = (
             <td class={"text-left"}>{sCopy(loc, "preview.sampleItem1")}</td>
             <td class={cn("text-right", ui.num)}>{"1"}</td>
             <td class={cn("text-right", ui.num)}>{"21 %"}</td>
-            <td class={cn("text-right", ui.num)}>{"36 300 Kč"}</td>
+            <td class={cn("text-right", ui.num)}>{"30 000 Kč"}</td>
           </tr>
           <tr>
             <td class={"text-left"}>{sCopy(loc, "preview.sampleItem2")}</td>
             <td class={cn("text-right", ui.num)}>{"4 h"}</td>
             <td class={cn("text-right", ui.num)}>{"21 %"}</td>
-            <td class={cn("text-right", ui.num)}>{"12 100 Kč"}</td>
+            <td class={cn("text-right", ui.num)}>{"10 000 Kč"}</td>
           </tr>
         </tbody>
       </table>
@@ -221,11 +221,11 @@ export const BrandingMiniPreview = (p: BrandingPreviewProps): Markup => {
       <div class="flex flex-col gap-1.5">
         <div class="flex justify-between gap-2 border-b border-outline-variant pb-1.5">
           <span>{sCopy(loc, "preview.sampleItem1")}</span>
-          <span class={ui.num}>36 300 Kč</span>
+          <span class={ui.num}>30 000 Kč</span>
         </div>
         <div class="flex justify-between gap-2 border-b border-outline-variant pb-1.5">
           <span>{sCopy(loc, "preview.sampleItem2")}</span>
-          <span class={ui.num}>12 100 Kč</span>
+          <span class={ui.num}>10 000 Kč</span>
         </div>
       </div>
       <div class="flex items-center justify-between gap-3">

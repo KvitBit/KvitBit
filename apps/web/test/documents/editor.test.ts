@@ -592,4 +592,21 @@ describe("DocumentEditor page (Screen 10)", () => {
     expect(en.html).toContain("VAT summary");
     expect(en.html).not.toContain("Live ");
   });
+
+  test("renders aligned unit price, VAT recap gross, and net subtotal labels in cs and en", async () => {
+    const csEditor = preparedEditor(draft, ctxFor({ route: editRoute, locale: "cs" }));
+    const csDirty = csEditor.describeLine(csEditor.model, "Saved line updated");
+    const csHtml = (await renderEditor(csDirty.model, csEditor.ctx)).html;
+    expect(csHtml).toContain("Cena / j.");
+    expect(csHtml).not.toContain("Cena / ks");
+    expect(csHtml).toContain(">Celkem s DPH<");
+    expect(csHtml).toContain(">Celkem bez DPH<");
+
+    const enEditor = preparedEditor(draft, ctxFor({ route: editRoute, locale: "en" }));
+    const enDirty = enEditor.describeLine(enEditor.model, "Saved line updated");
+    const enHtml = (await renderEditor(enDirty.model, enEditor.ctx)).html;
+    expect(enHtml).toContain("Unit price");
+    expect(enHtml).toContain(">Total incl. VAT<");
+    expect(enHtml).toContain(">Subtotal (excl. VAT)<");
+  });
 });
