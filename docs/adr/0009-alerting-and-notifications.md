@@ -6,7 +6,7 @@ Kvitbit tells people about events through four surfaces. Each has its own storag
 
 - **Ephemeral UI feedback**: toasts and inline errors for the request in progress. Existing; nothing is stored.
 - **Customer Deliveries**: email to a Contact about a document ([core ports](../design/core-ports.md) section 7). Existing and unchanged.
-- **System Notices**: banners about the deployment or the Workspace's state. Phase 1 has operator notices read from `Config` and banners derived from current Workspace state, such as a missing Issuing Entity field. They have no table and no read state.
+- **System Notices**: banners about the deployment or the Workspace's state. Operator notices live in the global `system_notices` table (bilingual body, severity, `starts_at`/`ends_at` window, `dismissible`). `GET /api/v1/system-notices` reads the active rows on every request, so a change shows without a deploy. Operators manage them with `bun run notice add|list|expire` against `DATABASE_URL`; there is no admin HTTP API or UI. Housekeeping deletes rows 90 days after `ends_at`. The table is not Workspace data and stays out of `EXPORT_TABLES`. Dismissal is per browser or app session, keyed by notice id and text, with no server read state. Banners derived from current Workspace state, such as a missing Issuing Entity field, have no table.
 - **Member Alerts**: Workspace-scoped events for Members, shown in an in-app inbox and optionally sent as instant email.
 
 A Member Alert is never a Delivery. Alert email goes to Members, not Contacts, and is not recorded as document history.
@@ -83,4 +83,4 @@ The change falls under both `verify-outbox-recurring` and `verify-deploy-config`
 - Push (Phase 2, own ADR): optional and disabled in production by default. Payloads carry no PII, and device tokens are encrypted at rest.
 - Digests and quiet hours (Phase 3): require an IANA `time_zone` and a dedicated `status` and `deliver_after`.
 - Webhooks: own ADR.
-- Database-backed System Notices, `document.viewed`, and `document.paid` are out of Phase 1.
+- `document.viewed` and `document.paid` are out of Phase 1.

@@ -47,6 +47,7 @@
     "check:bun-nix": "bun scripts/generate-bun-nix.ts --check",
     "db:generate": "turbo run db:generate --filter=@kvitbit/db",
     "test:lint-rules": "bun test ./lint",
+    "notice": "bun scripts/system-notice.ts",
     "typecheck:scripts": "effect-tsgo tsc -p scripts/tsconfig.json",
     "check:changed": "bun scripts/check-changed.ts",
     "knip:check:files": "bun --bun knip --files --dependencies",

@@ -12,6 +12,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import * as SqlClient from "effect/sql/SqlClient";
 import { as, type Harness, json, makeHarness, type TestUser } from "./harness";
 
 const decodePage = Fn.flow(Schema.decodeUnknownEffect(NotificationPage), Effect.runSync);
@@ -168,11 +169,34 @@ describe("notifications group", () => {
     expect(await res.json()).toEqual({ notices: [] });
   });
 
-  test("configured system notice is returned", async () => {
-    await h.dispose();
-    const notice = { severity: "warning", text: { cs: "Údržba", en: "Maintenance" } } as const;
-    h = makeHarness({ config: { systemNotice: notice } });
-    olga = h.addUser("Olga");
-    expect(await (await get("/system-notices")).json()).toEqual({ notices: [notice] });
+  test("active system notices are read live from the table", async () => {
+    await h.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`
+          INSERT INTO system_notices (id, severity, body_cs, body_en, starts_at, ends_at, dismissible)
+          VALUES
+            ('00000000-0000-4000-8000-000000000001', 'warning', 'Údržba', 'Maintenance', now() - interval '1 hour', NULL, false),
+            ('00000000-0000-4000-8000-000000000002', 'critical', 'Výpadek', 'Outage', now() - interval '1 hour', now() + interval '1 hour', true),
+            ('00000000-0000-4000-8000-000000000003', 'info', 'Konec', 'Ended', now() - interval '2 hours', now() - interval '1 hour', true),
+            ('00000000-0000-4000-8000-000000000004', 'info', 'Později', 'Later', now() + interval '1 hour', NULL, true)`;
+      }),
+    );
+    expect(await (await get("/system-notices")).json()).toEqual({
+      notices: [
+        {
+          id: "00000000-0000-4000-8000-000000000002",
+          severity: "critical",
+          dismissible: true,
+          text: { cs: "Výpadek", en: "Outage" },
+        },
+        {
+          id: "00000000-0000-4000-8000-000000000001",
+          severity: "warning",
+          dismissible: false,
+          text: { cs: "Údržba", en: "Maintenance" },
+        },
+      ],
+    });
   });
 });

@@ -168,7 +168,12 @@ describe("shell notifications", () => {
   });
 
   test("the bell caps its badge and a dismissed System Notice stays hidden", async () => {
-    const notice = { severity: "warning", text: { cs: "Údržba", en: "Maintenance" } } as const;
+    const notice = {
+      id: "n1",
+      dismissible: true,
+      severity: "warning",
+      text: { cs: "Údržba", en: "Maintenance" },
+    } as const;
     const base = boot();
     const model: Model = {
       ...base,

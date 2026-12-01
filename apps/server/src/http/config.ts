@@ -12,7 +12,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Str from "effect/String";
 import { PostHogConfig, type PostHogSettings, ServerConfig } from "../config";
-import { loadBotProtectionConfig, type SystemNotice } from "../config-contract";
+import { loadBotProtectionConfig } from "../config-contract";
 import { type FeedbackConfig, makeFeedbackConfig } from "./feedback/access";
 
 export interface HttpConfigShape {
@@ -38,8 +38,6 @@ export interface HttpConfigShape {
   readonly visitorSecret: Redacted.Redacted<string>;
   readonly posthog: PostHogSettings | null;
   readonly feedback?: FeedbackConfig | undefined;
-  /** `GET /api/v1/system-notices` (KVITBIT_SYSTEM_NOTICE_*); null when none is configured. */
-  readonly systemNotice: SystemNotice | null;
 }
 
 export class HttpConfig extends Context.Service<HttpConfig, HttpConfigShape>()(
@@ -68,13 +66,7 @@ export const makeHttpConfig = (
     Partial<
       Pick<
         HttpConfigShape,
-        | "corsOrigins"
-        | "version"
-        | "signUp"
-        | "botProtection"
-        | "feedback"
-        | "posthog"
-        | "systemNotice"
+        "corsOrigins" | "version" | "signUp" | "botProtection" | "feedback" | "posthog"
       >
     > & {
       readonly trustedOrigins?: ReadonlyArray<string>;
@@ -94,7 +86,6 @@ export const makeHttpConfig = (
     visitorSecret: base.visitorSecret,
     posthog: base.posthog ?? null,
     feedback: base.feedback,
-    systemNotice: base.systemNotice ?? null,
   };
 };
 
@@ -128,7 +119,6 @@ export const HttpConfigLive: Layer.Layer<HttpConfig, Config.ConfigError> = Layer
       signUp,
       botProtection: botProtection.mode,
       posthog,
-      systemNotice: Option.getOrNull(server.systemNotice),
       feedback: makeFeedbackConfig(
         Option.getOrUndefined(feedbackToken),
         feedbackRepo,

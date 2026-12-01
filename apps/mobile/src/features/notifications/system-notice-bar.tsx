@@ -35,10 +35,14 @@ export function SystemNoticeBarView(props: {
             key={key}
             tone={noticeTone(notice.severity)}
             text={systemNoticeText({ notice, locale })}
-            action={{
-              label: t("notifications.systemNotice.dismiss"),
-              onPress: () => props.onDismiss(key),
-            }}
+            {...(notice.dismissible
+              ? {
+                  action: {
+                    label: t("notifications.systemNotice.dismiss"),
+                    onPress: () => props.onDismiss(key),
+                  },
+                }
+              : {})}
           />
         );
       })}

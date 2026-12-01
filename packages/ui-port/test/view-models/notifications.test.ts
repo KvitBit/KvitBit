@@ -140,7 +140,12 @@ describe("preferences", () => {
 });
 
 test("dismissed system notices stay hidden until their text changes", () => {
-  const n = { severity: "info" as const, text: { cs: "Údržba", en: "Maintenance" } };
+  const n = {
+    id: "n1",
+    dismissible: true,
+    severity: "info" as const,
+    text: { cs: "Údržba", en: "Maintenance" },
+  };
   const dismissed = new Set([systemNoticeKey(n)]);
   expect(visibleSystemNotices({ notices: [n], dismissed })).toHaveLength(0);
   const changed = { ...n, text: { ...n.text, en: "Other" } };

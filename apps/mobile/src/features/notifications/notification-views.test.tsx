@@ -60,7 +60,14 @@ describe("SystemNoticeBarView", () => {
     const onDismiss = mock((_: string) => undefined);
     const tree = hostTree(
       <SystemNoticeBarView
-        notices={[{ severity: "warning", text: { en: "Maintenance tonight", cs: "Údržba dnes" } }]}
+        notices={[
+          {
+            id: "n1",
+            dismissible: true,
+            severity: "warning",
+            text: { en: "Maintenance tonight", cs: "Údržba dnes" },
+          },
+        ]}
         onDismiss={onDismiss}
       />,
       within,

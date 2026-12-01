@@ -7,7 +7,7 @@
  *   + stale `running` exports + stale `pending` invitations + stale Member Alert events and
  *   notification deliveries (ADR-0009)
  * - `housekeeping`: expired rows and orphaned attachments, plus daily share-view rollups and the
- *   90-day TTL of notifications and finished alert events
+ *   90-day TTL of notifications, finished alert events and ended System Notices
  */
 
 import { cronsLayer } from "@kvitbit/adapters/jobs";
@@ -286,6 +286,12 @@ const runHousekeeping = Effect.fnUntraced(function* (requestLogRetentionMs: numb
           : Effect.logWarning("Housekeeping: notification purge failed", cause),
       ),
     );
+
+  // 1c. System Notices ended more than 90 days ago (ADR-0009)
+  yield* sql`
+    DELETE FROM system_notices
+    WHERE ends_at < ${nowIso}::timestamptz - interval '90 days'
+  `;
 
   // 2. Expired idempotency request_log rows (> 24h)
   yield* sql`

@@ -1,6 +1,7 @@
 /**
  * `notifications` group handlers (ADR-0009 phase 1): the signed-in user's inbox, unread-count
- * polling with `ETag`/`If-None-Match`, preferences and the operator System Notice.
+ * polling with `ETag`/`If-None-Match`, preferences and the operator System Notices, read live from
+ * `system_notices` (managed with `bun run notice`).
  */
 import { Api, CurrentPrincipal } from "@kvitbit/api-contract";
 import { Inbox, type InboxPage } from "@kvitbit/core";
@@ -9,9 +10,43 @@ import * as Effect from "effect/Effect";
 import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
-import { HttpConfig } from "../config";
+import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 
 const DEFAULT_LIMIT = 20;
+
+const NoticeRow = Schema.Struct({
+  id: Schema.String,
+  severity: Schema.Literals(["info", "warning", "critical"]),
+  bodyCs: Schema.String,
+  bodyEn: Schema.String,
+  dismissible: Schema.Boolean,
+});
+const decodeNoticeRows = Schema.decodeUnknownEffect(Schema.Array(NoticeRow));
+
+// Critical first (enum order info < warning < critical), newest first within a severity.
+const activeNotices = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql`
+    SELECT id::text AS id, severity::text AS severity, body_cs AS "bodyCs", body_en AS "bodyEn",
+      dismissible
+    FROM system_notices
+    WHERE starts_at <= now() AND (ends_at IS NULL OR ends_at > now())
+    ORDER BY system_notices.severity DESC, created_at DESC`;
+  const notices = yield* decodeNoticeRows(rows);
+  return {
+    notices: Arr.map(notices, (n) => ({
+      id: n.id,
+      severity: n.severity,
+      dismissible: n.dismissible,
+      text: { cs: n.bodyCs, en: n.bodyEn },
+    })),
+  };
+}).pipe(
+  Effect.catchCause((cause) =>
+    Effect.as(Effect.logWarning("System notices read failed", cause), { notices: [] }),
+  ),
+);
 
 const setHeader = (name: string, value: string) =>
   HttpEffect.appendPreResponseHandler((_request, response) =>
@@ -40,7 +75,7 @@ export const NotificationsGroupLive = HttpApiBuilder.group(
   "notifications",
   Effect.fnUntraced(function* (handlers) {
     const inbox = yield* Inbox;
-    const config = yield* HttpConfig;
+    const sql = yield* SqlClient.SqlClient;
     const user = Effect.map(CurrentPrincipal, (p) => ({ userId: p.userId }));
     return handlers
       .handle(
@@ -80,7 +115,7 @@ export const NotificationsGroupLive = HttpApiBuilder.group(
         ),
       )
       .handle("systemNotices", () =>
-        Effect.succeed({ notices: config.systemNotice === null ? [] : [config.systemNotice] }),
+        Effect.provideService(activeNotices, SqlClient.SqlClient, sql),
       );
   }),
 );

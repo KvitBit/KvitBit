@@ -66,6 +66,8 @@ export const NotificationPreferencesPatch = Schema.Struct({
 });
 
 export const SystemNoticeView = Schema.Struct({
+  id: Schema.String,
+  dismissible: Schema.Boolean,
   severity: Schema.Literals(["info", "warning", "critical"]),
   text: Schema.Struct({ cs: Schema.String, en: Schema.String }),
 });

@@ -294,7 +294,7 @@ export const setPreference = ({
 
 /** Stable dismissal key: a changed notice text shows again after a dismissal. */
 export const systemNoticeKey = (notice: SystemNotice): string =>
-  `${notice.severity}:${notice.text.en}:${notice.text.cs}`;
+  `${notice.id}:${notice.severity}:${notice.text.en}:${notice.text.cs}`;
 
 export const systemNoticeText = ({
   notice,

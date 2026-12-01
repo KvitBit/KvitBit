@@ -136,3 +136,22 @@ export const notificationPreferences = pgTable(
     primaryKey({ name: "notification_preferences_pk", columns: [t.userId, t.topic, t.channel] }),
   ],
 );
+
+/**
+ * Operator System Notices (ADR-0009), managed with `bun run notice`; global, not exported.
+ * Rows are live from `starts_at` until `ends_at`; housekeeping prunes them 90 days after `ends_at`.
+ */
+export const systemNotices = pgTable(
+  "system_notices",
+  {
+    id: id(),
+    severity: alertSeverity("severity").notNull(),
+    bodyCs: text("body_cs").notNull(),
+    bodyEn: text("body_en").notNull(),
+    startsAt: instant("starts_at").notNull().defaultNow(),
+    endsAt: instant("ends_at"),
+    dismissible: boolean("dismissible").notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [index("system_notices_window_idx").on(t.startsAt, t.endsAt)],
+);

@@ -53,14 +53,16 @@ export const SystemNoticeBar = ({ model, ctx, send }: Props): Markup => {
               <Icon name="alert" />
               {ViewModels.systemNoticeText({ notice, locale: ctx.locale })}
             </span>
-            <Button
-              label=""
-              ariaLabel={t.t("notifications.systemNotice.dismiss")}
-              icon={<Icon name="close" />}
-              variant="ghost"
-              small={true}
-              onClick={send(Message.DismissedSystemNotice({ key }))}
-            />
+            {notice.dismissible ? (
+              <Button
+                label=""
+                ariaLabel={t.t("notifications.systemNotice.dismiss")}
+                icon={<Icon name="close" />}
+                variant="ghost"
+                small={true}
+                onClick={send(Message.DismissedSystemNotice({ key }))}
+              />
+            ) : null}
           </section>
         );
       })}
