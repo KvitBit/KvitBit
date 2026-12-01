@@ -121,8 +121,9 @@ const renderPayment = (p: Prepared) => {
     ${kv(t.taxPoint, p.meta.taxPoint)}
     ${kv(t.bankAccount, p.meta.accountNumber)}
     ${kv(t.dueOn, p.meta.dueOn, { accent: true })}
-    ${kv(t.ibanBic, p.meta.ibanBic, { strong: false })}
+    ${kv(t.iban, p.meta.iban, { strong: false })}
     ${kv(t.variableSymbol, p.meta.variableSymbol)}
+    ${kv(t.bic, p.meta.bic, { strong: false })}
     ${kv(t.orderNumber, p.meta.orderNumber, { strong: false })}
   </div>
   ${
@@ -215,10 +216,7 @@ ${p.referenceText === null ? "" : `<div class="ref-banner" data-section="referen
 ${renderPayment(p)}
 ${renderItems(p)}
 ${renderSummary(model, p)}
-<footer class="doc-footer">
-  <span>${e(p.footer)}</span>
-  <span class="brand-lockup" data-section="brand">${p.brandMark}</span>
-</footer>
+${p.footer !== null && p.footer !== "" ? `<footer class="doc-footer">\n  <span>${e(p.footer)}</span>\n</footer>` : ""}
 </article>`;
 
   return page({

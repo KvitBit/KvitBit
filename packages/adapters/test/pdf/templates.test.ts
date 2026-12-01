@@ -519,20 +519,45 @@ describe("review regressions", () => {
     ).toBe("Bank transfer");
   });
 
-  test("footers carry the committed horizontal lockup at the 5 mm print minimum with clear space", async () => {
+  test("report footers carry the committed horizontal lockup at the 5 mm print minimum with clear space", async () => {
     const committed = await Bun.file(
       fileURLToPath(new URL(`../../../../${brandAssets.lockup.horizontalLight}`, import.meta.url)),
     ).text();
     expect(HORIZONTAL_LOCKUP_LIGHT_SVG).toBe(committed);
     const zoomed = (mm: number) => `${(mm / SHEET_ZOOM).toFixed(3)}mm`;
-    const pages = [
-      ...Arr.map(both(czkModel()), ([, h]) => h),
-      renderReportHtml(reportModel(), "cs"),
-    ];
-    for (const html of pages) {
-      expect(html).toMatch(BRAND_LOCKUP);
-      expect(html).toContain(`.brand-lockup svg { display: block; height: ${zoomed(5)};`);
-      expect(html).toContain(`.brand-lockup { display: inline-block; padding: ${zoomed(2.5)};`);
+    const reportHtml = renderReportHtml(reportModel(), "cs");
+    expect(reportHtml).toMatch(BRAND_LOCKUP);
+    expect(reportHtml).toContain(`.brand-lockup svg { display: block; height: ${zoomed(5)};`);
+    expect(reportHtml).toContain(`.brand-lockup { display: inline-block; padding: ${zoomed(2.5)};`);
+  });
+
+  test("invoice PDFs omit Kvitbit branding and default thank-you footer", () => {
+    for (const lang of ["cs", "en"] as const) {
+      for (const [, html] of both(czkModel(), lang)) {
+        expect(html).not.toMatch(BRAND_LOCKUP);
+        expect(html).not.toContain('data-section="brand"');
+        expect(html).not.toContain("Děkujeme za spolupráci");
+        expect(html).not.toContain("Thank you for your business");
+        expect(html).not.toContain('<footer class="doc-footer">');
+      }
     }
+  });
+
+  test("invoice PDFs place IBAN and BIC on separate lines", () => {
+    const classicHtml = renderDocumentHtml(czkModel(), "classic", "cs");
+    expect(classicHtml).toContain(
+      '<div class="meta-kv"><span>IBAN</span><span class="mono">CZ65 0800 0000 1920 0014 5399</span></div>',
+    );
+    expect(classicHtml).toContain(
+      '<div class="meta-kv"><span>BIC</span><span class="mono">GIBACZPX</span></div>',
+    );
+    expect(classicHtml).not.toContain("IBAN / BIC");
+
+    const modernHtml = renderDocumentHtml(czkModel(), "modern_minimal", "cs");
+    expect(modernHtml).toContain(
+      '<div class="mono" style="font-size:8px;">CZ65 0800 0000 1920 0014 5399</div>',
+    );
+    expect(modernHtml).toContain('<div class="mono" style="font-size:8px;">BIC GIBACZPX</div>');
+    expect(modernHtml).not.toContain("CZ65 0800 0000 1920 0014 5399 / GIBACZPX");
   });
 });

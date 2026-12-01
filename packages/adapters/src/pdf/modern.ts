@@ -153,7 +153,10 @@ const renderVatRecap = (p: Prepared) => {
 };
 
 const renderPayment = (p: Prepared) => {
-  const accountLines = Arr.filter([p.meta.accountNumber, p.meta.ibanBic], (x) => x !== null);
+  const accountLines = Arr.filter(
+    [p.meta.accountNumber, p.meta.iban, p.meta.bic !== null ? `${p.t.bic} ${p.meta.bic}` : null],
+    (x) => x !== null,
+  );
   // The payment method always prints (core-ports 1, PaymentMethod), with or without QR or account.
   const payTitle =
     p.qrSvg === null ? p.meta.paymentMethod : `${p.qrCaption} · ${p.meta.paymentMethod}`;
@@ -244,10 +247,7 @@ ${p.referenceText === null ? "" : `<div class="ref-pill" data-section="reference
 ${renderParties(model, p)}
 ${renderItems(p)}
 ${renderSummary(model, p)}
-<footer class="doc-footer">
-  <span>${e(p.footer)}</span>
-  <span class="brand-lockup" data-section="brand">${p.brandMark}</span>
-</footer>
+${p.footer !== null && p.footer !== "" ? `<footer class="doc-footer">\n  <span>${e(p.footer)}</span>\n</footer>` : ""}
 </div>
 </article>`;
 
