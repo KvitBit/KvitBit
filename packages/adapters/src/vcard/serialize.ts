@@ -6,6 +6,8 @@ import { countryName } from "./country";
 import { escapeText, foldLine, formatContentLine, groupOf } from "./text";
 import type { VCardContact } from "./types";
 
+const ISO_ALPHA2 = /^[A-Z]{2}$/;
+
 const text = (name: string, value: string | null): ReadonlyArray<string> =>
   value === null ? [] : [`${name}:${escapeText(value)}`];
 
@@ -34,7 +36,7 @@ const address = (contact: VCardContact): ReadonlyArray<string> => {
     Arr.map(parts, (part) => escapeText(part ?? "")),
     ";",
   )}`;
-  return country === null
+  return country === null || !ISO_ALPHA2.test(country)
     ? [adr]
     : [adr, `${group}.X-ABADR:${escapeText(Str.toLowerCase(country))}`];
 };

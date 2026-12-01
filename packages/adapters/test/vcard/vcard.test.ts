@@ -302,6 +302,20 @@ describe("parseVCards", () => {
     ]);
   });
 
+  test("an ISO code that folds like an alias stays itself", () => {
+    expect(
+      one("BEGIN:VCARD\nitem1.ADR:;;S;C;;1;Costa Rica\nitem1.X-ABADR:cr\nEND:VCARD").country,
+    ).toBe("CR");
+  });
+
+  test("an unknown country name is kept in ADR without X-ABADR and round trips", () => {
+    const contact = one("BEGIN:VCARD\nFN:K\nADR:;;S;Nairobi;;1;Kenya\nEND:VCARD");
+    expect(contact.country).toBe("Kenya");
+    const text = serializeVCard3(contact);
+    expect(text).not.toContain("X-ABADR");
+    expect(one(text).country).toBe("Kenya");
+  });
+
   test("an X-ABADR in another group does not set the country", () => {
     const contact = one("BEGIN:VCARD\nitem1.ADR:;;S;C;;1;Slovensko\nitem2.X-ABADR:pl\nEND:VCARD");
     expect(contact.country).toBe("SK");
@@ -343,6 +357,8 @@ describe("countryCode", () => {
     ["USA", "US"],
     ["Spojené státy americké", "US"],
     ["ke", "KE"],
+    ["cr", "CR"],
+    ["uk", "GB"],
     ["  Atlantis ", "Atlantis"],
   ])("%s -> %s", (input, code) => {
     expect(countryCode(input)).toBe(code);
@@ -387,6 +403,8 @@ describe("round trip property test", () => {
     "GB",
     "US",
     "KE",
+    "CR",
+    "Kenya",
     null,
   ];
 

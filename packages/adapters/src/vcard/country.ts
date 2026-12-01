@@ -105,8 +105,9 @@ export const countryName = (code: string): string => NAME_BY_CODE.get(code) ?? c
  * Any other two-letter code is taken as alpha-2; other unknown text is returned trimmed.
  */
 export const countryCode = (text: string): string => {
-  const known = BY_KEY.get(fold(text));
-  if (known !== undefined) return known;
   const trimmed = Str.trim(text);
-  return ALPHA2.test(trimmed) ? Str.toUpperCase(trimmed) : trimmed;
+  // Two letters are alpha-2 (so "cr" stays Costa Rica, not the "ČR" alias); UK is the one alias.
+  if (ALPHA2.test(trimmed))
+    return Str.toUpperCase(trimmed) === "UK" ? "GB" : Str.toUpperCase(trimmed);
+  return BY_KEY.get(fold(text)) ?? trimmed;
 };
