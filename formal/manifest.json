@@ -760,7 +760,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/steps.ts",
-          "sha256": "d78b5ebea0356ae77694ce5878ae190066ee3045a962563f96d698fed7fe11ab"
+          "sha256": "b6219b08432281753d9053e697658aa94555dc7fccff7d7f87d2e65b4336da19"
         },
         {
           "path": "packages/core/src/modules/notifications/jobs.ts",
@@ -784,7 +784,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "9fac0535fc5210ef8f00b8785f25206ec7ae767f2dcf69395063419255ff5a62"
+          "sha256": "69ac9aba2f7c2246ded9c76f7df6d10caa5c1028dd28a6d01373958eb7734828"
         }
       ],
       "guardedSymbols": [
@@ -860,7 +860,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/steps.ts",
-          "sha256": "d78b5ebea0356ae77694ce5878ae190066ee3045a962563f96d698fed7fe11ab"
+          "sha256": "b6219b08432281753d9053e697658aa94555dc7fccff7d7f87d2e65b4336da19"
         },
         {
           "path": "packages/core/src/modules/notifications/jobs.ts",
@@ -884,7 +884,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "9fac0535fc5210ef8f00b8785f25206ec7ae767f2dcf69395063419255ff5a62"
+          "sha256": "69ac9aba2f7c2246ded9c76f7df6d10caa5c1028dd28a6d01373958eb7734828"
         }
       ],
       "guardedSymbols": [
@@ -913,7 +913,7 @@
         "Multi-host dedupe and the inbox unique key are covered by outbox.alerts (2 hosts, quiet hours off)",
         "Preferences are left out (every channel enabled); the unknown-topic failed status is left out",
         "The provider may accept a message twice (no dedupe assumed); fairness per component: each host transaction and hook, each workflow execution, the reconcile cron",
-        "BUG at ec19db37 (open): apps/server/src/runtime/workflows.ts claim activity success schema (line 385) lacks 'deferred', so the workflow does not compile against steps.claim and the model's Claim of a deferred row (execution ends, row untouched) holds only for the core steps, not the server workflow"
+        "workflows.ts NotificationDispatch ends without touching the row when claim returns 'deferred' (fixed after ec19db37 by 0c4a9ebb), matching the model's Claim of a deferred row"
       ],
       "toolVersions": {
         "tla2tools": "1.7.4",
@@ -935,7 +935,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/steps.ts",
-          "sha256": "d78b5ebea0356ae77694ce5878ae190066ee3045a962563f96d698fed7fe11ab"
+          "sha256": "b6219b08432281753d9053e697658aa94555dc7fccff7d7f87d2e65b4336da19"
         },
         {
           "path": "packages/core/src/modules/notifications/jobs.ts",
@@ -959,7 +959,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "9fac0535fc5210ef8f00b8785f25206ec7ae767f2dcf69395063419255ff5a62"
+          "sha256": "69ac9aba2f7c2246ded9c76f7df6d10caa5c1028dd28a6d01373958eb7734828"
         }
       ],
       "guardedSymbols": [
