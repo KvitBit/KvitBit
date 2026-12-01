@@ -3,11 +3,17 @@
  * the `UserDirectory` over Better Auth's user table. Everything requires only `SqlClient`;
  * provide `PgDatabaseLive` in production and `PgliteTestDatabase` in tests.
  */
-import type { CoreRepos, UserDirectory } from "@kvitbit/core";
+import type {
+  AddressBooksRepo,
+  ContactsBackendRepo,
+  CoreRepos,
+  UserDirectory,
+} from "@kvitbit/core";
 import type { CoreStore } from "@kvitbit/core/ports";
 import * as Layer from "effect/Layer";
 import type * as SqlClient from "effect/sql/SqlClient";
 import { CoreStoreSql } from "./CoreStoreSql";
+import { AddressBooksRepoSql, ContactsBackendRepoSql } from "./repos/addressBooks";
 import { ContactsRepoSql } from "./repos/contacts";
 import { DeliveriesRepoSql } from "./repos/deliveries";
 import { DocumentsRepoSql } from "./repos/documents";
@@ -42,9 +48,15 @@ const CoreReposSql: Layer.Layer<CoreRepos, never, SqlClient.SqlClient> = Layer.m
   NotificationsRepoSql,
 );
 
-/** The SQL `CoreStore`, every repository port and the `UserDirectory`. */
+/** The SQL `CoreStore`, every repository port, the BYO address book repos and the `UserDirectory`. */
 export const PersistenceLive: Layer.Layer<
-  CoreStore | CoreRepos | UserDirectory,
+  CoreStore | CoreRepos | AddressBooksRepo | ContactsBackendRepo | UserDirectory,
   never,
   SqlClient.SqlClient
-> = Layer.mergeAll(CoreStoreSql, CoreReposSql, UserDirectorySql);
+> = Layer.mergeAll(
+  CoreStoreSql,
+  CoreReposSql,
+  AddressBooksRepoSql,
+  ContactsBackendRepoSql,
+  UserDirectorySql,
+);

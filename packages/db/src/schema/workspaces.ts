@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   check,
   date,
@@ -7,6 +8,7 @@ import {
   index,
   integer,
   jsonb,
+  type PgTableExtraConfigValue,
   pgTable,
   primaryKey,
   text,
@@ -25,6 +27,9 @@ import {
   workspaceIdColumn,
 } from "./columns";
 import {
+  addressBookHealth,
+  addressBookKind,
+  contactsBackend,
   documentKind,
   invitationRole,
   invitationStatus,
@@ -73,15 +78,61 @@ export const workspaces = pgTable(
     logo: jsonb("logo"),
     stamp: jsonb("stamp"),
     closedAt: instant("closed_at"),
+    /** BYO address book setting (carddav-design §1); written without a revision bump. */
+    contactsBackend: contactsBackend("contacts_backend").notNull().default("builtin"),
+    addressBookId: uuid("address_book_id"),
+    revision: revision(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  // Annotated: the `addressBooks` reference would otherwise make the inference circular.
+  (t): PgTableExtraConfigValue[] => [
+    uniqueIndex("workspaces_slug_unique").on(t.slug),
+    check("workspaces_slug_format", sql`${t.slug} ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$'`),
+    check("workspaces_default_currency_format", sql`${t.defaultCurrency} ~ '^[A-Z]{3}$'`),
+    check("workspaces_accent_color_format", sql`${t.accentColor} ~ '^#[0-9A-Fa-f]{6}$'`),
+    // The callback runs lazily, after `addressBooks` below is defined.
+    foreignKey({
+      name: "workspaces_address_book_fk",
+      columns: [t.id, t.addressBookId],
+      foreignColumns: [addressBooks.workspaceId, addressBooks.id],
+    }),
+    check(
+      "workspaces_byo_has_address_book",
+      sql`(${t.contactsBackend} = 'byo') = (${t.addressBookId} is not null)`,
+    ),
+  ],
+);
+
+/**
+ * BYO address books (carddav-design §8). Operational data: `auth_ciphertext` is a sealed
+ * `SecretBox` envelope, so the table stays out of the Workspace export.
+ */
+export const addressBooks = pgTable(
+  "address_books",
+  {
+    id: id(),
+    workspaceId: workspaceIdColumn().references((): AnyPgColumn => workspaces.id, {
+      onDelete: "cascade",
+    }),
+    name: text("name").notNull(),
+    kind: addressBookKind("kind").notNull(),
+    url: text("url").notNull(),
+    authCiphertext: text("auth_ciphertext"),
+    health: addressBookHealth("health").notNull().default("healthy"),
+    outageId: text("outage_id"),
+    unstableSince: instant("unstable_since"),
+    consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+    probeAttempt: integer("probe_attempt").notNull().default(0),
+    lastProbeAt: instant("last_probe_at"),
+    nextProbeAt: instant("next_probe_at"),
     revision: revision(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
-    uniqueIndex("workspaces_slug_unique").on(t.slug),
-    check("workspaces_slug_format", sql`${t.slug} ~ '^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$'`),
-    check("workspaces_default_currency_format", sql`${t.defaultCurrency} ~ '^[A-Z]{3}$'`),
-    check("workspaces_accent_color_format", sql`${t.accentColor} ~ '^#[0-9A-Fa-f]{6}$'`),
+    unique("address_books_workspace_id_id_unique").on(t.workspaceId, t.id),
+    index("address_books_next_probe_at_idx").on(t.nextProbeAt),
   ],
 );
 

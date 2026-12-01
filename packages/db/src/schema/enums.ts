@@ -200,3 +200,12 @@ export const botScope = pgEnum("bot_scope", botScopeValues);
 export const themeMode = pgEnum("theme_mode", themeModeValues);
 export const themeStyle = pgEnum("theme_style", themeStyleValues);
 export const themeContrast = pgEnum("theme_contrast", themeContrastValues);
+/** carddav-design §1: which store a Workspace's contacts live in. */
+export const contactsBackendValues = ["builtin", "byo"] as const;
+/** carddav-design §8 `AddressBookKind`. */
+export const addressBookKindValues = ["carddav", "vcf_url"] as const;
+/** carddav-design §5 `AddressBookHealth`. */
+export const addressBookHealthValues = ["healthy", "unstable", "damaged"] as const;
+export const contactsBackend = pgEnum("contacts_backend", contactsBackendValues);
+export const addressBookKind = pgEnum("address_book_kind", addressBookKindValues);
+export const addressBookHealth = pgEnum("address_book_health", addressBookHealthValues);
