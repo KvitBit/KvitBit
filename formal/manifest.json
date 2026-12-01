@@ -1635,15 +1635,15 @@
         },
         {
           "path": "apps/server/src/config-contract.ts",
-          "sha256": "4ed8a4c265efeeb1331b3bdbba40b02512d3a6bdc87a7513e0d1f0a3f4cca0b8"
+          "sha256": "5c598255b40e15ba3d4d52a9d2251cacafe70cb27a5b2d213c7ace884a3bf73f"
         },
         {
           "path": "apps/server/src/config.ts",
-          "sha256": "53beab578325f39ecb2ae04c1e075a2bb8e824562b61a282ddbe26d3dd460fdb"
+          "sha256": "be2da2e9fba8f7be88956eee5107903efba2d2cc8dea96fa45851ee720c22db0"
         },
         {
           "path": "apps/server/src/http/config.ts",
-          "sha256": "72c2f50baf9bfde4728174bc539e28828c0fa80ad0921eb336fe9879125d550e"
+          "sha256": "675d4e20dcefca8c9399b700dc607806bcd032c57944ee7382ebf40892fae380"
         },
         {
           "path": "apps/server/src/main.ts",
