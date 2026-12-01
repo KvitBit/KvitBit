@@ -53,8 +53,8 @@ export interface RenderIssuer extends RenderParty {
 
 export interface RenderLine {
   readonly description: string;
-  /** Negative on Credit Notes. */
-  readonly quantity: BigDecimal.BigDecimal;
+  /** Negative on Credit Notes. Null on lump-sum lines without quantity. */
+  readonly quantity: BigDecimal.BigDecimal | null;
   readonly unit: string | null;
   /** Excluding VAT. */
   readonly unitPrice: BigDecimal.BigDecimal;

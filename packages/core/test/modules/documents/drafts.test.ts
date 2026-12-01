@@ -744,4 +744,51 @@ describe("list and pdf", () => {
       [view.id, { template: "modern_minimal", language: "cs" }],
     ]);
   });
+
+  test("lump-sum line without quantity or unit preserves nulls and computes VAT accurately", async () => {
+    const [created, cleared] = ok(
+      await scenario(
+        Effect.gen(function* () {
+          const testCaller = yield* TestCaller;
+          const docs = yield* Documents;
+          const draft = yield* docs.createDraft(
+            testCaller,
+            invoiceInput({
+              lines: [
+                {
+                  description: "consulting services provided for the period 11/2026",
+                  unitPrice: dec("180000"),
+                },
+              ],
+            }),
+          );
+          const edited = yield* docs.edit(
+            testCaller,
+            draft.id,
+            {
+              lines: [
+                {
+                  description: "consulting services provided for the period 11/2026",
+                  quantity: null,
+                  unit: null,
+                  unitPrice: dec("180000"),
+                },
+              ],
+            },
+            draft.revision,
+          );
+          return [draft, edited] as const;
+        }),
+      ),
+    );
+    for (const doc of [created, cleared]) {
+      const line = lines(doc)[0];
+      expect(line?.quantity).toBeNull();
+      expect(line?.unit).toBeNull();
+      expect(line?.amount.pipe(str)).toBe("180000");
+      expect(doc.totals.net.amount.pipe(str)).toBe("180000");
+      expect(doc.totals.vat.amount.pipe(str)).toBe("37800");
+      expect(doc.totals.gross.amount.pipe(str)).toBe("217800");
+    }
+  });
 });

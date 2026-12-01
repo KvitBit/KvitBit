@@ -229,7 +229,7 @@ export const nonVatModel = (variant: Variant = "invoice"): DocumentRenderModel =
     ...l,
     treatment: "outside_scope" as const,
     ratePercent: bd("0"),
-    total: BigDecimal.multiply(l.quantity, l.unitPrice),
+    total: l.quantity === null ? l.unitPrice : BigDecimal.multiply(l.quantity, l.unitPrice),
   }));
   const gross = Arr.reduce(lines, bd("0"), (a, l) => BigDecimal.sum(a, l.total));
   return {

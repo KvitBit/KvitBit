@@ -46,7 +46,7 @@ export const LineViewData = Schema.Struct({
   id: LineId,
   item: Schema.NullOr(PriceListItemId),
   description: Schema.String,
-  quantity: Schema.BigDecimal,
+  quantity: Schema.NullOr(Schema.BigDecimal),
   unit: Schema.NullOr(Schema.String),
   unitPrice: Schema.BigDecimal,
   treatment: VatTreatment,

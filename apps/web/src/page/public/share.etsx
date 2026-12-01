@@ -547,31 +547,45 @@ const shareLineItems = (
           header: t.t("common.field.description"),
           cell: (r) => r.parsed?.description ?? "",
         },
-        {
-          header: t.t("common.field.quantity"),
-          align: "end",
-          numeric: true,
-          cell: (r) =>
-            r.parsed !== undefined
-              ? Format.formatQuantity({
-                  locale: ctx.locale,
-                  value: r.parsed.quantity,
-                  unit: r.parsed.unit ?? undefined,
-                })
-              : "",
-        },
-        {
-          header: t.t("common.field.unitPrice"),
-          align: "end",
-          numeric: true,
-          cell: (r) =>
-            r.parsed !== undefined
-              ? Format.moneyDisplay(ctx.locale, {
-                  amount: r.parsed.unitPrice,
-                  currency: doc.totals.gross.currency,
-                }).text
-              : "",
-        },
+        ...(Arr.some(
+          lines,
+          (r) =>
+            r.parsed !== undefined &&
+            (r.parsed.quantity !== null ||
+              (r.parsed.unit !== undefined && r.parsed.unit !== null && r.parsed.unit !== "")),
+        )
+          ? [
+              {
+                header: t.t("common.field.quantity"),
+                align: "end" as const,
+                numeric: true,
+                cell: (r: (typeof lines)[number]): string =>
+                  r.parsed === undefined
+                    ? ""
+                    : r.parsed.quantity !== null
+                      ? Format.formatQuantity({
+                          locale: ctx.locale,
+                          value: r.parsed.quantity,
+                          unit: r.parsed.unit ?? undefined,
+                        })
+                      : (r.parsed.unit ?? ""),
+              },
+              {
+                header: t.t("common.field.unitPrice"),
+                align: "end" as const,
+                numeric: true,
+                cell: (r: (typeof lines)[number]): string =>
+                  r.parsed === undefined ||
+                  (r.parsed.quantity === null &&
+                    (r.parsed.unit === undefined || r.parsed.unit === null || r.parsed.unit === ""))
+                    ? ""
+                    : Format.moneyDisplay(ctx.locale, {
+                        amount: r.parsed.unitPrice,
+                        currency: doc.totals.gross.currency,
+                      }).text,
+              },
+            ]
+          : []),
         ...(doc.taxDocument
           ? [
               {

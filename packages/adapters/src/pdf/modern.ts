@@ -126,12 +126,12 @@ const renderItems = (p: Prepared) => {
     Arr.map(
       p.lines,
       (l) =>
-        `<tr${l.deduction ? ' class="deduct"' : ""}><td>${e(l.description)}</td><td class="r">${e(l.quantity)}</td><td class="r">${e(l.unitPrice)}</td>${p.showVat ? `<td class="r">${e(l.vat)}</td>` : ""}<td class="r${l.negative ? " neg" : ""}"><strong>${e(l.total)}</strong></td></tr>`,
+        `<tr${l.deduction ? ' class="deduct"' : ""}><td>${e(l.description)}</td>${p.showQuantityColumns ? `<td class="r">${e(l.quantity)}</td><td class="r">${e(l.unitPrice)}</td>` : ""}${p.showVat ? `<td class="r">${e(l.vat)}</td>` : ""}<td class="r${l.negative ? " neg" : ""}"><strong>${e(l.total)}</strong></td></tr>`,
     ),
     "",
   );
   return `<table class="mo-items">
-  <thead><tr><th>${e(t.descriptionShort)}</th><th class="r">${e(t.quantityShort)}</th><th class="r">${e(t.unitPrice)}</th>${p.showVat ? `<th class="r">${e(t.vat)}</th>` : ""}<th class="r">${e(t.total)}</th></tr></thead>
+  <thead><tr><th>${e(t.descriptionShort)}</th>${p.showQuantityColumns ? `<th class="r">${e(t.quantityShort)}</th><th class="r">${e(t.unitPrice)}</th>` : ""}${p.showVat ? `<th class="r">${e(t.vat)}</th>` : ""}<th class="r">${e(t.total)}</th></tr></thead>
   <tbody>${lineRows}</tbody>
 </table>`;
 };

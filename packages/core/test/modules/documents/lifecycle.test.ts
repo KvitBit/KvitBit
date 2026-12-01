@@ -927,7 +927,7 @@ describe("Credit Notes", () => {
     expect(
       EffectArray.map(spec.lines, (l) => [
         l.treatment,
-        str(l.quantity),
+        l.quantity === null ? null : str(l.quantity),
         str(l.unitPrice),
         str(l.amount),
       ]),

@@ -211,7 +211,9 @@ describe("correct (D7)", () => {
     expect(cn.kind).toBe("credit_note");
     expect(cn.number).toBe("OD-2026-0001");
     expect(cn.totals).toEqual(VatMath.negate(original.totals));
-    expect(EffectArray.map(lines(cn), (l) => str(l.quantity))).toEqual(["-2", "-1"]);
+    expect(
+      EffectArray.map(lines(cn), (l) => (l.quantity === null ? null : str(l.quantity))),
+    ).toEqual(["-2", null]);
     expect(cn.related).toEqual([
       { relation: "corrects", id: original.id, kind: "invoice", number: "2026-0001" },
     ]);
@@ -262,7 +264,11 @@ describe("correct (D7)", () => {
     );
     expect(amounts(first)).toEqual({ net: "-1000", vat: "-210", gross: "-1210" });
     expect(
-      EffectArray.map(lines(first), (l) => [str(l.quantity), str(l.unitPrice), str(l.ratePercent)]),
+      EffectArray.map(lines(first), (l) => [
+        l.quantity === null ? null : str(l.quantity),
+        str(l.unitPrice),
+        str(l.ratePercent),
+      ]),
     ).toEqual([["-1", "1000", "21"]]);
     expect(amounts(priced)).toEqual({ net: "-100", vat: "-12", gross: "-112" });
     expect(over).toEqual(exceeds("1658"));
@@ -722,10 +728,14 @@ describe("issueFinalInvoice (D8)", () => {
     expect(fi.kind).toBe("invoice");
     expect(fi.number).toBe("2026-0001");
     expect(
-      EffectArray.map(lines(fi), (l) => [str(l.quantity), str(l.unitPrice), l.deducts]),
+      EffectArray.map(lines(fi), (l) => [
+        l.quantity === null ? null : str(l.quantity),
+        str(l.unitPrice),
+        l.deducts,
+      ]),
     ).toEqual([
       ["2", "1000", null],
-      ["1", "500", null],
+      [null, "500", null],
       ["-1", "671.14", ptd.id],
       ["-1", "167.79", ptd.id],
     ]);
@@ -840,12 +850,12 @@ describe("issueFinalInvoice (D8)", () => {
     expect(
       EffectArray.map(lines(fi), (l) => [
         l.treatment,
-        str(l.quantity),
+        l.quantity === null ? null : str(l.quantity),
         str(l.unitPrice),
         l.deducts,
       ]),
     ).toEqual([
-      ["outside_scope", "1", "1000", null],
+      ["outside_scope", null, "1000", null],
       ["outside_scope", "-1", "300", fi.related[0]?.id ?? null],
     ]);
     expect(amounts(fi)).toEqual({ net: "700", vat: "0", gross: "700" });
@@ -1037,7 +1047,11 @@ describe("issueFinalInvoice (D8)", () => {
     );
     // No zero-value supply line for the CZK residual; the deduction is reversed as a line.
     expect(
-      EffectArray.map(lines(rest), (l) => [str(l.quantity), str(l.unitPrice), l.deducts]),
+      EffectArray.map(lines(rest), (l) => [
+        l.quantity === null ? null : str(l.quantity),
+        str(l.unitPrice),
+        l.deducts,
+      ]),
     ).toEqual([["1", "50", lines(fi)[1]?.deducts ?? null]]);
     // CZK VAT closes exactly: 262.5 (FI) - 525 (partial) + 262.5 (remainder) = 0.
     expect(buckets(rest)).toEqual([["standard", "21", "50", "10.5", "60.5", "262.5"]]);
@@ -1228,7 +1242,12 @@ describe("council follow-ups", () => {
             reason: "storno části",
             lines: [{ line: lineOf(inv, 0), quantity: dec("1") }, { line: lineOf(inv, 1) }],
           });
-          expect(EffectArray.map(lines(both), (l) => [str(l.quantity), str(l.unitPrice)])).toEqual([
+          expect(
+            EffectArray.map(lines(both), (l) => [
+              l.quantity === null ? null : str(l.quantity),
+              str(l.unitPrice),
+            ]),
+          ).toEqual([
             ["-1", "1000"],
             ["1", "200"],
           ]);
@@ -1275,7 +1294,11 @@ describe("council follow-ups", () => {
     );
     expect(fi.settlement).toBe("credited");
     expect(
-      EffectArray.map(lines(rest), (l) => [str(l.quantity), str(l.unitPrice), l.deducts !== null]),
+      EffectArray.map(lines(rest), (l) => [
+        l.quantity === null ? null : str(l.quantity),
+        str(l.unitPrice),
+        l.deducts !== null,
+      ]),
     ).toEqual([
       ["-1", "1000", false],
       ["-1", "500", false],

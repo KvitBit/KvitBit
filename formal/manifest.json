@@ -219,11 +219,11 @@
         },
         {
           "path": "packages/core/src/modules/documents/corrections.ts",
-          "sha256": "bab94b27afb61bce5477ca175288cc17736e49b8bcc7c49ea7feb08c81c6a39a"
+          "sha256": "88319453c20f03f026a8f016c51089b1f58ebd0f86d60ef9d80bf8700f3ebd8f"
         },
         {
           "path": "packages/core/src/modules/documents/credit.ts",
-          "sha256": "4af0c9adc70f08e77f060b79aad6db8b476efe5a3022c97752466e0e488b0a14"
+          "sha256": "66833b9be0fdfc19165afce7d8892ec7f793bac6d1cb58038e2fc62b518b8102"
         },
         {
           "path": "packages/core/src/modules/documents/payments.ts",
@@ -243,7 +243,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/compose.ts",
-          "sha256": "de34e20764a74e5dbb38a709ae24cf8faa5379c7e4895ef6c4b4875f94f9aad2"
+          "sha256": "d9063c5ca595e8a1bcb2cc90923e9921130a9d094b286b03e6ba51d5296e55c0"
         }
       ],
       "guardedSymbols": [
@@ -312,11 +312,11 @@
         },
         {
           "path": "packages/core/src/modules/documents/corrections.ts",
-          "sha256": "bab94b27afb61bce5477ca175288cc17736e49b8bcc7c49ea7feb08c81c6a39a"
+          "sha256": "88319453c20f03f026a8f016c51089b1f58ebd0f86d60ef9d80bf8700f3ebd8f"
         },
         {
           "path": "packages/core/src/modules/documents/credit.ts",
-          "sha256": "4af0c9adc70f08e77f060b79aad6db8b476efe5a3022c97752466e0e488b0a14"
+          "sha256": "66833b9be0fdfc19165afce7d8892ec7f793bac6d1cb58038e2fc62b518b8102"
         },
         {
           "path": "packages/core/src/modules/documents/payments.ts",
@@ -336,7 +336,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/compose.ts",
-          "sha256": "de34e20764a74e5dbb38a709ae24cf8faa5379c7e4895ef6c4b4875f94f9aad2"
+          "sha256": "d9063c5ca595e8a1bcb2cc90923e9921130a9d094b286b03e6ba51d5296e55c0"
         }
       ],
       "guardedSymbols": [
@@ -538,7 +538,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/record.ts",
-          "sha256": "e1a22b5f878a6e983b787ab71a259d50a3127c482d342424fa674e68ef6e431e"
+          "sha256": "e6142e037ebb6d0ec93183d60bd419dfe22caabcfd6423e7bfb75893593f0f9e"
         },
         {
           "path": "packages/core/src/modules/recurring/links.ts",
@@ -630,7 +630,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/record.ts",
-          "sha256": "e1a22b5f878a6e983b787ab71a259d50a3127c482d342424fa674e68ef6e431e"
+          "sha256": "e6142e037ebb6d0ec93183d60bd419dfe22caabcfd6423e7bfb75893593f0f9e"
         },
         {
           "path": "packages/core/src/modules/recurring/links.ts",
@@ -1090,7 +1090,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/record.ts",
-          "sha256": "e1a22b5f878a6e983b787ab71a259d50a3127c482d342424fa674e68ef6e431e"
+          "sha256": "e6142e037ebb6d0ec93183d60bd419dfe22caabcfd6423e7bfb75893593f0f9e"
         },
         {
           "path": "packages/core/src/modules/documents/support.ts",
@@ -1168,7 +1168,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/record.ts",
-          "sha256": "e1a22b5f878a6e983b787ab71a259d50a3127c482d342424fa674e68ef6e431e"
+          "sha256": "e6142e037ebb6d0ec93183d60bd419dfe22caabcfd6423e7bfb75893593f0f9e"
         },
         {
           "path": "packages/core/src/modules/documents/support.ts",
@@ -1424,7 +1424,7 @@
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
-          "sha256": "9080a09b07cbf37c7caf391afc397203fad5149824d1715a56768cc15d7a8eed"
+          "sha256": "2eb8995119f1a23c4f9630cc32f5b77839ed93970d65805e028c4cd70f6db2be"
         }
       ],
       "guardedSymbols": [
@@ -1463,7 +1463,7 @@
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
-          "sha256": "9080a09b07cbf37c7caf391afc397203fad5149824d1715a56768cc15d7a8eed"
+          "sha256": "2eb8995119f1a23c4f9630cc32f5b77839ed93970d65805e028c4cd70f6db2be"
         }
       ],
       "guardedSymbols": [
@@ -1588,7 +1588,7 @@
         },
         {
           "path": "packages/domain/src/vocabulary.ts",
-          "sha256": "9080a09b07cbf37c7caf391afc397203fad5149824d1715a56768cc15d7a8eed"
+          "sha256": "2eb8995119f1a23c4f9630cc32f5b77839ed93970d65805e028c4cd70f6db2be"
         }
       ],
       "guardedSymbols": ["VatMath.calculate", "TREATMENTS", "rateFor", "toCzk"],
@@ -1678,11 +1678,11 @@
         },
         {
           "path": "packages/core/src/modules/documents/credit.ts",
-          "sha256": "4af0c9adc70f08e77f060b79aad6db8b476efe5a3022c97752466e0e488b0a14"
+          "sha256": "66833b9be0fdfc19165afce7d8892ec7f793bac6d1cb58038e2fc62b518b8102"
         },
         {
           "path": "packages/core/src/modules/documents/corrections.ts",
-          "sha256": "bab94b27afb61bce5477ca175288cc17736e49b8bcc7c49ea7feb08c81c6a39a"
+          "sha256": "88319453c20f03f026a8f016c51089b1f58ebd0f86d60ef9d80bf8700f3ebd8f"
         },
         {
           "path": "packages/core/src/modules/documents/payments.ts",
@@ -1690,7 +1690,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/compose.ts",
-          "sha256": "de34e20764a74e5dbb38a709ae24cf8faa5379c7e4895ef6c4b4875f94f9aad2"
+          "sha256": "d9063c5ca595e8a1bcb2cc90923e9921130a9d094b286b03e6ba51d5296e55c0"
         },
         {
           "path": "packages/core/src/modules/documents/reports.ts",
@@ -1814,7 +1814,7 @@
         },
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "b3b06dafe2b6d30a2e0c06fbc93f05580e5f8a60017b46f45faa934361fd6b70"
+          "sha256": "7390de281e66826f3de2f8a4e922917913bdc39deee072eb75299d782f0fdeb4"
         }
       ],
       "guardedSymbols": [
