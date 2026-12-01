@@ -37,7 +37,7 @@ import {
   resolvePreference,
   storedDigestMode,
 } from "./settings";
-import { NotificationSettingsRepo } from "./settings-repo";
+import { NotificationSettingsRepo, restartDigests, switchedDigest } from "./settings-repo";
 import { TOPIC_POLICY } from "./topics";
 
 export interface InboxUser {
@@ -280,20 +280,31 @@ const timingIssue = (patch: PreferencesPatch): ReadonlyArray<string> | null => {
   return null;
 };
 
+const hasTiming = (patch: PreferencesPatch) =>
+  patch.timeZone !== undefined || patch.quietHours !== undefined;
+
+/** The path of the first problem in `patch` (empty, refused change, bad timing), or null. */
+const patchIssue = (patch: PreferencesPatch): ReadonlyArray<string | number> | null => {
+  const changes = patch.preferences ?? [];
+  if (changes.length === 0 && !hasTiming(patch)) return [];
+  const refused = refusedChange(changes);
+  return refused === null ? timingIssue(patch) : ["preferences", ...refused];
+};
+
+const previousMode = (stored: ReadonlyArray<NotificationPreference>, c: PreferenceChange) =>
+  Option.getOrUndefined(
+    EffectArray.findFirst(stored, (p) => p.topic === c.topic && p.channel === c.channel),
+  )?.digestMode;
+
 const setPreferencesOp = (deps: Deps) =>
   Effect.fn("Inbox.setPreferences")(function* (user: InboxUser, patch: PreferencesPatch) {
     const { store, repo, settings } = deps;
+    const issue = patchIssue(patch);
+    if (issue !== null) return yield* malformed(issue);
     const changes = patch.preferences ?? [];
-    const refused = refusedChange(changes);
-    if (refused !== null) return yield* malformed(["preferences", ...refused]);
-    const timing = timingIssue(patch);
-    if (timing !== null) return yield* malformed(timing);
     const stored = yield* repo.preferencesOfUser(user.userId);
-    const save = (c: PreferenceChange) => {
-      const previous = Option.getOrUndefined(
-        EffectArray.findFirst(stored, (p) => p.topic === c.topic && p.channel === c.channel),
-      );
-      return repo.setPreference({
+    const save = (c: PreferenceChange) =>
+      repo.setPreference({
         userId: user.userId,
         topic: c.topic,
         channel: c.channel,
@@ -301,18 +312,22 @@ const setPreferencesOp = (deps: Deps) =>
         digestMode: storedDigestMode({
           channel: c.channel,
           requested: c.digestMode,
-          previous: previous?.digestMode,
+          previous: previousMode(stored, c),
         }),
       });
-    };
+    const restarted = EffectArray.filterMap(changes, (c) => {
+      const kind = switchedDigest({ ...c, previous: previousMode(stored, c) });
+      return kind === null ? Result.failVoid : Result.succeed(kind);
+    });
+    const at = yield* now;
+    const timing = { timeZone: patch.timeZone, quietHours: patch.quietHours };
     yield* store.transaction(
       Effect.gen(function* () {
         yield* Effect.forEach(changes, save, { discard: true, concurrency: 1 });
-        if (patch.timeZone !== undefined || patch.quietHours !== undefined)
-          yield* settings.saveTiming(user.userId, {
-            timeZone: patch.timeZone,
-            quietHours: patch.quietHours,
-          });
+        yield* restartDigests(user.userId, restarted, at).pipe(
+          Effect.provideService(NotificationSettingsRepo, settings),
+        );
+        if (hasTiming(patch)) yield* settings.saveTiming(user.userId, timing);
       }),
     );
     return yield* loadView(deps, user.userId);

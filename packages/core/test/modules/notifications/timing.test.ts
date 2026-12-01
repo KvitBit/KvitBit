@@ -20,7 +20,17 @@ import { NotificationSettingsRepo } from "../../../src/modules/notifications/set
 import * as steps from "../../../src/modules/notifications/steps";
 import { CaptureEmailSender } from "../../../src/testing/ports";
 import type { Env } from "../workspaces/harness";
-import { accountOf, as, failure, OUTSIDER, scenario, seed, W } from "../workspaces/harness";
+import {
+  accountOf,
+  as,
+  failure,
+  join,
+  OUTSIDER,
+  SECOND_ADMIN,
+  scenario,
+  seed,
+  W,
+} from "../workspaces/harness";
 import { type PushServices, withPush } from "./push-fakes";
 
 const services = Layer.mergeAll(InboxLive, WorkspaceAlertPreferencesLive);
@@ -151,6 +161,7 @@ describe("digest mode (ADR-0011)", () => {
             },
           ],
         });
+        yield* TestClock.adjust("1 minute");
         yield* raiseApiKey(s.admin);
         const rows = yield* fanoutAll;
         expect(EffectArray.findFirst(rows, (r) => r.targetAddress === "admin@example.cz")).toEqual(
@@ -158,7 +169,11 @@ describe("digest mode (ADR-0011)", () => {
         );
         const emailsBefore = yield* sentEmails;
         const before = emailsBefore.length;
-        // 07:30 Prague: not yet due for the 2026-12-02 slot, but the 12-01 slot is.
+        // 07:30 Prague: the switch at 23:30 restarted the clock, so nothing is due yet.
+        yield* TestClock.setTime(Date.parse("2026-12-02T06:30:00.000Z"));
+        const early = yield* sendDigests();
+        expect(early).toBe(0);
+        // 08:05 Prague: the first slot after the switch.
         yield* TestClock.setTime(Date.parse("2026-12-02T07:05:00.000Z"));
         const firstSweep = yield* sendDigests();
         expect(firstSweep).toBe(1);
@@ -167,6 +182,47 @@ describe("digest mode (ADR-0011)", () => {
         expect(EffectArray.flatMap(digest, (m) => m.message.to)).toEqual(["admin@example.cz"]);
         const secondSweep = yield* sendDigests();
         expect(secondSweep).toBe(0);
+      }),
+    );
+  });
+
+  test("a weekly switch waits for the next Monday 08:00 and lists only later rows", async () => {
+    await run(
+      Effect.gen(function* () {
+        const s = yield* setup;
+        yield* raiseApiKey(s.owner); // before the switch: emailed instantly, not in the digest
+        yield* fanoutAll;
+        yield* TestClock.adjust("1 minute");
+        const prefs = yield* WorkspaceAlertPreferences;
+        yield* prefs.set(s.admin, [
+          { topic: "member.joined", channel: "email", enabled: true, digestMode: "weekly" },
+        ]);
+        // Thursday 10:00 Prague: the latest Monday slot predates the switch.
+        yield* TestClock.setTime(Date.parse("2026-12-03T09:00:00.000Z"));
+        const thursday = yield* sendDigests();
+        expect(thursday).toBe(0);
+        yield* join(s.owner)(SECOND_ADMIN, "admin"); // member.joined after the switch
+        yield* fanoutAll;
+        const before = yield* sentEmails;
+        // Monday 2026-12-07 08:05 Prague.
+        yield* TestClock.setTime(Date.parse("2026-12-07T07:05:00.000Z"));
+        const monday = yield* sendDigests();
+        expect(monday).toBe(1);
+        const after = yield* sentEmails;
+        const digest = after.slice(before.length);
+        expect(EffectArray.map(digest, (m) => m.message.text)).toHaveLength(1);
+        expect(digest[0]?.message.text).not.toContain("\n");
+      }),
+    );
+  });
+
+  test("an empty patch is Invalid", async () => {
+    await run(
+      Effect.gen(function* () {
+        const s = yield* setup;
+        const inbox = yield* Inbox;
+        const empty = yield* failure(inbox.setPreferences(s.admin, {}));
+        expect(empty._tag).toBe("Invalid");
       }),
     );
   });

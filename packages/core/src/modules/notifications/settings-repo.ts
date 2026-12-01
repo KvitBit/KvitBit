@@ -171,3 +171,32 @@ function overrideKey(
 ) {
   return `${r.workspaceId}\u0000${r.userId}\u0000${r.topic}\u0000${r.channel}`;
 }
+
+/**
+ * The digest kind a change switches an email topic into, if any. Switching restarts that
+ * digest's clock so the first digest waits for the next 08:00 slot (ADR-0011).
+ */
+export const switchedDigest = (change: {
+  readonly channel: NotificationChannel;
+  readonly digestMode?: DigestMode | undefined;
+  readonly previous: DigestMode | undefined;
+}): DigestKind | null => {
+  const mode = change.digestMode;
+  if (change.channel !== "email" || mode === change.previous) return null;
+  return mode === "daily" || mode === "weekly" ? mode : null;
+};
+
+/** Stamps `last_<kind>_digest_at = at` so the next digest lists only rows after `at`. */
+export const restartDigests = Effect.fn("restartDigests")(function* (
+  userId: UserId,
+  kinds: ReadonlyArray<DigestKind>,
+  at: string,
+) {
+  const repo = yield* NotificationSettingsRepo;
+  const stored = yield* repo.settingsOf([userId]);
+  const current = stored[0] ?? defaultSettings(userId);
+  for (const kind of EffectArray.dedupe(kinds)) {
+    const stamp = kind === "daily" ? current.lastDailyDigestAt : current.lastWeeklyDigestAt;
+    yield* repo.claimDigest(userId, kind, stamp, at);
+  }
+});

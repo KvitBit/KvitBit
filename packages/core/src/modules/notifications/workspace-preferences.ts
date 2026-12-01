@@ -16,6 +16,7 @@ import {
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -25,7 +26,12 @@ import { WorkspacesRepo } from "../workspaces/repo";
 import { isMandatory, PERSONAL_CHANNELS, refusedChange } from "./inbox";
 import { NotificationsRepo } from "./repo";
 import { resolvePreference, storedDigestMode } from "./settings";
-import { NotificationSettingsRepo, type WorkspacePreferenceRecord } from "./settings-repo";
+import {
+  NotificationSettingsRepo,
+  restartDigests,
+  switchedDigest,
+  type WorkspacePreferenceRecord,
+} from "./settings-repo";
 
 export interface WorkspacePreferenceView {
   readonly topic: AlertTopic;
@@ -102,7 +108,10 @@ const saveChange = Effect.fn("WorkspaceAlertPreferences.save")(function* (
 ) {
   const repo = yield* NotificationSettingsRepo;
   const key = { ...member, topic: c.topic, channel: c.channel };
-  if (c.inherit === true) return yield* repo.removeOverride(key);
+  if (c.inherit === true) {
+    yield* repo.removeOverride(key);
+    return null;
+  }
   const previous = Option.getOrUndefined(
     EffectArray.findFirst(existing, (p) => p.topic === c.topic && p.channel === c.channel),
   );
@@ -115,6 +124,7 @@ const saveChange = Effect.fn("WorkspaceAlertPreferences.save")(function* (
       previous: previous?.digestMode,
     }),
   });
+  return switchedDigest({ ...c, previous: previous?.digestMode });
 });
 
 /** `WorkspaceAlertPreferences` over the stored overrides; no AuditEntry (personal, ADR-0011). */
@@ -150,10 +160,15 @@ export const WorkspaceAlertPreferencesLive: Layer.Layer<
       const settingsRepo = yield* NotificationSettingsRepo;
       const store = yield* CoreStore;
       const existing = yield* settingsRepo.overrides(member.workspaceId, [member.userId]);
+      const clock = yield* DateTime.now;
+      const at = DateTime.formatIso(clock);
       yield* store.transaction(
-        Effect.forEach(changes, (c) => saveChange(member, existing, c), {
-          discard: true,
-          concurrency: 1,
+        Effect.gen(function* () {
+          const switched = yield* Effect.forEach(changes, (c) => saveChange(member, existing, c), {
+            concurrency: 1,
+          });
+          const kinds = EffectArray.filter(switched, (k) => k !== null);
+          yield* restartDigests(member.userId, kinds, at);
         }),
       );
       return yield* viewsOf(member);
