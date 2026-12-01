@@ -2,7 +2,6 @@
  * Operator System Notices above every screen. A dismissal lasts for this app session and is keyed
  * by `systemNoticeKey`, so a changed text shows again.
  */
-import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
 import {
   systemNoticeKey,
   systemNoticeText,
@@ -13,11 +12,11 @@ import { type ReactNode, useMemo } from "react";
 import { View } from "react-native";
 import { SafeAreaInsetsContext, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useI18n } from "../../i18n/i18n-provider";
-import { useRemote } from "../../runtime/api-runtime";
 import { Banner } from "../../ui";
 import { space } from "../../ui/tokens";
 import { noticeTone } from "./model";
 import { useNotifications } from "./notifications-context";
+import { useSystemNotices } from "./use-system-notices";
 
 type Notice = Parameters<typeof systemNoticeKey>[0];
 
@@ -54,16 +53,7 @@ export function SystemNoticeBarView(props: {
 export function SystemNoticeFrame(props: { readonly children: ReactNode }) {
   const { signedIn, dismissed, dismiss } = useNotifications();
   const insets = useSafeAreaInsets();
-  const remote = useRemote(
-    useMemo(
-      () => (signedIn ? (api: KvitbitApiClient) => api.notifications.systemNotices() : null),
-      [signedIn],
-    ),
-  );
-  const notices =
-    signedIn && remote.state._tag === "Ready"
-      ? visibleSystemNotices({ notices: remote.state.value.notices, dismissed })
-      : [];
+  const notices = visibleSystemNotices({ notices: useSystemNotices({ signedIn }), dismissed });
   const inner = useMemo(() => ({ ...insets, top: 0 }), [insets]);
   if (notices.length === 0) return props.children;
   return (

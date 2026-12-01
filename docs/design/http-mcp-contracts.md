@@ -310,6 +310,7 @@ export class Api extends HttpApi.make("kvitbit")
   .add(ConfigGroup).add(BotProtectionGroup).add(PublicShareGroup).add(InvitationsGroup)
   // account (session only)
   .add(MeGroup).add(MyWorkspacesGroup).add(OAuthConsentGroup).add(RegistryGroup).add(ThemesGroup)
+  .add(NotificationsGroup)
   // workspace (session or API Key, then Workspaces.enter)
   .add(WorkspaceGroup).add(TeamGroup).add(BrandingGroup).add(ApiKeysGroup).add(ConnectedAppsGroup)
   .add(ContactsGroup).add(PriceListGroup).add(DocumentsGroup).add(ShareLinksGroup)
@@ -477,7 +478,7 @@ Downloads:
 
 ### 3.5 Groups
 
-22 groups, 104 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
+24 groups, 113 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
 
 #### 3.5.1 Public groups (no credential)
 
@@ -568,6 +569,21 @@ These run `Authentication` then `SessionOnly`. The caller is an `AccountCaller`.
 | `themes` | `resolve` | `POST /api/v1/themes/resolve` | `ThemeResolver` (apps/server) | | `ResolvedTheme` | `Invalid{theme.*}`, `RateLimited` |
 
 `registry` and `themes` also accept API Keys and any session, because both are pure lookups with no Workspace data; they skip `SessionOnly`.
+
+The `notifications` group (ADR-0009 phase 1) runs `Authentication`, `EdgeGuard` and `SessionOnly`: an API Key gets `401 Unauthorized{credential_not_allowed}`. The inbox spans the user's live memberships, so a row in a Workspace the user left is `NotFound`. Clients poll; there is no push channel in phase 1.
+
+| Group | Endpoint | Method and path | Backed by | Headers | Success | Errors |
+|---|---|---|---|---|---|---|
+| `notifications` | `list` | `GET /api/v1/notifications?cursor&limit&unread` | `Inbox.list` | | `NotificationPage` (newest first, keyset) | `Invalid` |
+| `notifications` | `unreadCount` | `GET /api/v1/notifications/unread-count` | `Inbox.unreadCount` | If-None-Match | `UnreadCountView` (ETag) or 304 | |
+| `notifications` | `markRead` | `POST /api/v1/notifications/{id}/read` | `Inbox.markRead` | | 204 | `NotFound` |
+| `notifications` | `markAllRead` | `POST /api/v1/notifications/read-all` | `Inbox.markAllRead` | | `{ updated }` | |
+| `notifications` | `getPreferences` | `GET /api/v1/account/notification-preferences` | `Inbox.preferences` | | `NotificationPreferences` | |
+| `notifications` | `updatePreferences` | `PATCH /api/v1/account/notification-preferences` | `Inbox.setPreferences` | | `NotificationPreferences` | `Invalid` (mandatory in-app topics cannot be disabled) |
+| `notifications` | `systemNotices` | `GET /api/v1/system-notices` | `system_notices` table, read live (apps/server) | | `SystemNotices` | |
+
+`systemNotices` returns `{ notices: [] }` when the read fails, so a database fault never blocks the shell. Operators manage rows with `bun run notice add|list|expire`; web refetches on its 60-second tick and window focus, mobile on app foreground and after a failed load.
+
 
 ```ts
 // packages/api-contract/src/groups/account.ts

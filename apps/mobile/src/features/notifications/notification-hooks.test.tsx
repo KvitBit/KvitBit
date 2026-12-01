@@ -8,6 +8,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { ReactNode } from "react";
+import { AppState } from "react-native";
 import { ApiProvider } from "../../runtime/api-runtime";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
@@ -16,7 +17,7 @@ import { NotificationsContext, type NotificationsState } from "./notifications-c
 
 mock.module("expo-router", () => expoRouterStandIn());
 
-const { InboxProbe, PreferencesProbe, UnreadPollProbe } = await import(
+const { InboxProbe, PreferencesProbe, SystemNoticesProbe, UnreadPollProbe } = await import(
   "../../testing/notification-probes"
 );
 type Probed<P> = P extends { readonly sink: (value: infer V) => void } ? V : never;
@@ -25,6 +26,7 @@ interface Seen {
   poll?: Probed<Parameters<typeof UnreadPollProbe>[0]>;
   inbox?: Probed<Parameters<typeof InboxProbe>[0]>;
   prefs?: Probed<Parameters<typeof PreferencesProbe>[0]>;
+  notices?: Probed<Parameters<typeof SystemNoticesProbe>[0]>;
 }
 const seen: Seen = {};
 const rendered = <K extends keyof Seen>(key: K): NonNullable<Seen[K]> => {
@@ -79,6 +81,18 @@ const respond = (req: Request, path: string): Response => {
     return cursor === null
       ? Response.json({ items: [view(1), view(2)], nextCursor: "c2" })
       : Response.json({ items: [view(3)], nextCursor: null });
+  }
+  if (Str.endsWith("/system-notices")(path)) {
+    return Response.json({
+      notices: [
+        {
+          id: WS,
+          severity: "warning",
+          dismissible: true,
+          text: { cs: "Údržba", en: "Maintenance" },
+        },
+      ],
+    });
   }
   if (Str.endsWith("/notification-preferences")(path)) return Response.json(preferences(false));
   return Response.json({ _tag: "NotFound", entity: "Route" }, { status: 404 });
@@ -153,6 +167,39 @@ describe("notification hooks against a stub API", () => {
     );
     await waitForRender({ check: () => latest().unread === 0, attempts: 50, label: "reset" });
     latest().refreshUnread();
+  });
+
+  test("useSystemNotices retries a failed load, refetches on foreground and clears on sign-out", async () => {
+    const original = AppState.addEventListener;
+    const listeners: Array<(state: string) => void> = [];
+    AppState.addEventListener = (_type, listener) => {
+      listeners.push((state) => Reflect.apply(listener, undefined, [state]));
+      return { remove: () => undefined };
+    };
+    const loads = () => Arr.filter(requests, Str.endsWith("/system-notices")).length;
+    const probe = (signedIn: boolean) =>
+      within(
+        <SystemNoticesProbe
+          signedIn={signedIn}
+          sink={(v) => {
+            seen.notices = v;
+          }}
+        />,
+      );
+    failNext = true;
+    await root.render(probe(true));
+    await waitForRender({
+      check: () => rendered("notices").length === 1,
+      attempts: 50,
+      label: "retry",
+    });
+    expect(loads()).toBe(2);
+    for (const listener of listeners) listener("background");
+    for (const listener of listeners) listener("active");
+    await waitForRender({ check: () => loads() === 3, attempts: 50, label: "foreground" });
+    await root.render(probe(false));
+    await waitForRender({ check: () => rendered("notices").length === 0, attempts: 50 });
+    AppState.addEventListener = original;
   });
 
   test("useInbox pages, switches tab, marks rows read and reports errors", async () => {

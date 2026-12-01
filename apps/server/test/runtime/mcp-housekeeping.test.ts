@@ -193,3 +193,29 @@ test("housekeeping collects only old uncommitted attachments and rolls up closed
   expect(result.committedFile.type).toBe("File");
   expect(result.recentFile.type).toBe("File");
 }, 30_000);
+
+test("housekeeping deletes System Notices ended more than 90 days ago", async () => {
+  const kept = await Effect.runPromise(
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`
+        INSERT INTO system_notices (id, severity, body_cs, body_en, starts_at, ends_at)
+        VALUES
+          ('00000000-0000-4000-8000-000000000091', 'info', 'Stará', 'Old', now() - interval '120 days', now() - interval '91 days'),
+          ('00000000-0000-4000-8000-000000000089', 'info', 'Nedávná', 'Recent', now() - interval '120 days', now() - interval '89 days'),
+          ('00000000-0000-4000-8000-000000000000', 'info', 'Trvalá', 'Open', now() - interval '120 days', NULL)`;
+      yield* makeCronHandlers().housekeeping;
+      const rows = yield* sql<{ readonly body_en: string }>`
+        SELECT body_en FROM system_notices ORDER BY body_en`;
+      return Arr.map(rows, ({ body_en }) => body_en);
+    }).pipe(
+      Effect.provide([
+        Database,
+        ExportJobs,
+        MemoryBlobStorage.layer,
+        Layer.succeed(AttachmentInventory, { olderThan: () => Stream.empty }),
+      ]),
+    ),
+  );
+  expect(kept).toEqual(["Open", "Recent"]);
+}, 30_000);

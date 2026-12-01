@@ -169,6 +169,18 @@ describe("notifications group", () => {
     expect(await res.json()).toEqual({ notices: [] });
   });
 
+  test("a failed System Notices read falls back to no notices", async () => {
+    await h.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`DROP TABLE system_notices`;
+      }),
+    );
+    const res = await get("/system-notices");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ notices: [] });
+  });
+
   test("active system notices are read live from the table", async () => {
     await h.run(
       Effect.gen(function* () {
