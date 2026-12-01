@@ -1,6 +1,7 @@
 import type { NotificationChannel } from "@kvitbit/domain/contract";
 import { describeError, type KvitbitApiClient, type UiError } from "@kvitbit/ui-port/api";
 import {
+  digestRows,
   notificationChannels,
   type PreferenceRow,
   preferenceRowsFor,
@@ -10,11 +11,13 @@ import * as Effect from "effect/Effect";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote } from "../../runtime/api-runtime";
 import { Banner, RemoteView, Section, SwitchRow, Text } from "../../ui";
+import { NotificationTimingView } from "./notification-timing";
 import { PushDevices } from "./push-devices";
 import {
   type PreferenceToggleInput,
   useNotificationPreferences,
 } from "./use-notification-preferences";
+import { type Preferences, useNotificationTiming } from "./use-notification-timing";
 
 /** Preferences plus whether push is on; a failed status check reads as push disabled. */
 const getPreferences = (api: KvitbitApiClient) =>
@@ -73,6 +76,23 @@ function LoadedPreferences(props: {
   );
 }
 
+function LoadedTiming(props: { readonly loaded: Preferences }) {
+  const timing = useNotificationTiming(props.loaded);
+  return (
+    <NotificationTimingView
+      timeZone={timing.prefs.timeZone}
+      quiet={timing.quiet}
+      quietError={timing.quietError}
+      digest={digestRows(timing.prefs)}
+      error={timing.error}
+      onTimeZone={timing.setTimeZone}
+      onQuietEdit={timing.editQuiet}
+      onQuietCommit={timing.commitQuiet}
+      onDigest={timing.setDigest}
+    />
+  );
+}
+
 export function NotificationPreferences() {
   const remote = useRemote(getPreferences);
   return (
@@ -85,6 +105,7 @@ export function NotificationPreferences() {
               loaded={preferenceRowsFor({ prefs, channels })}
               channels={channels}
             />
+            <LoadedTiming loaded={prefs} />
             {push ? <PushDevices /> : null}
           </>
         );

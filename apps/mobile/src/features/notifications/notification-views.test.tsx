@@ -25,7 +25,16 @@ const { SystemNoticeBarView } = await import("./system-notice-bar");
 const { PushDevicesView } = await import("./push-devices");
 
 const within = (node: ReactElement) => <TestProviders>{node}</TestProviders>;
-const decodePrefs = Fn.flow(Schema.decodeUnknownEffect(PreferencesSchema), Effect.runSync);
+const decodePrefs = (input: { readonly preferences: ReadonlyArray<unknown> }) =>
+  Fn.pipe(
+    {
+      timeZone: "Europe/Prague",
+      quietHours: { enabled: false, start: "22:00", end: "07:00" },
+      ...input,
+    },
+    Schema.decodeUnknownEffect(PreferencesSchema),
+    Effect.runSync,
+  );
 
 describe("NotificationBellView", () => {
   test("labels the unread count and caps the badge", () => {
@@ -42,8 +51,20 @@ describe("NotificationPreferencesView", () => {
     const rows = preferenceRows(
       decodePrefs({
         preferences: [
-          { topic: "document.delivery_failed", channel: "in_app", enabled: true, mandatory: true },
-          { topic: "member.joined", channel: "email", enabled: false, mandatory: false },
+          {
+            topic: "document.delivery_failed",
+            channel: "in_app",
+            enabled: true,
+            mandatory: true,
+            digestMode: "instant",
+          },
+          {
+            topic: "member.joined",
+            channel: "email",
+            enabled: false,
+            mandatory: false,
+            digestMode: "instant",
+          },
         ],
       }),
     );

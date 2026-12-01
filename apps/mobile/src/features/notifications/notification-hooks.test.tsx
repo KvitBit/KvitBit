@@ -63,7 +63,11 @@ const view = (n: number) => ({
 });
 
 const preferences = (enabled: boolean) => ({
-  preferences: [{ topic: "member.joined", channel: "email", enabled, mandatory: false }],
+  preferences: [
+    { topic: "member.joined", channel: "email", enabled, mandatory: false, digestMode: "instant" },
+  ],
+  timeZone: "Europe/Prague",
+  quietHours: { enabled: false, start: "22:00", end: "07:00" },
 });
 
 const requests: string[] = [];
