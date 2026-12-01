@@ -204,7 +204,7 @@ export const NOTIFICATION_CHANNELS: ReadonlyArray<NotificationChannel> = ["email
 export interface PreferenceCell {
   readonly channel: NotificationChannel;
   readonly enabled: boolean;
-  /** In-app `document.delivery_failed`: shown checked and locked. */
+  /** In-app cell of a topic with `mandatoryInApp`: shown checked and locked. */
   readonly locked: boolean;
   readonly label: Text;
 }

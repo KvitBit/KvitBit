@@ -127,6 +127,19 @@ describe("notificationItem", () => {
       "Address book Office NAS stopped working. 2 recurring invoices were paused.",
     );
     expect(translate("cs", item.title)).toBe("Adresář je mimo provoz");
+    const one = notificationItem(
+      view("carddav.server_damaged", {
+        topic: "carddav.server_damaged",
+        version: 1,
+        serverId: "book-1",
+        serverName: "NAS",
+        pausedScheduleCount: 1,
+        reason: "server",
+      }),
+    );
+    expect(translate("en", one.body)).toBe(
+      "Address book NAS stopped working. 1 recurring invoice was paused.",
+    );
     const ws = decodeSlug("acme");
     expect(notificationRoute({ target: item.target, ws })).toEqual({
       _tag: "Contacts",

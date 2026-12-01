@@ -37,8 +37,10 @@ export const notifications = {
   "notifications.topic.carddav.server_unstable.body":
     "Address book {name} failed {count} checks in a row.",
   "notifications.topic.carddav.server_damaged.title": "Address book down",
-  "notifications.topic.carddav.server_damaged.body":
-    "Address book {name} stopped working. {count} recurring invoices were paused.",
+  "notifications.topic.carddav.server_damaged.body": {
+    one: "Address book {name} stopped working. {count} recurring invoice was paused.",
+    other: "Address book {name} stopped working. {count} recurring invoices were paused.",
+  },
   "notifications.topic.unknown.title": "Notification",
   "notifications.topic.unknown.body": "Update the app to see the details.",
 

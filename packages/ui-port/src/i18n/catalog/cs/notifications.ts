@@ -39,8 +39,12 @@ export const notifications = {
   "notifications.topic.carddav.server_unstable.body":
     "Adresář {name} neodpověděl při {count} kontrolách po sobě.",
   "notifications.topic.carddav.server_damaged.title": "Adresář je mimo provoz",
-  "notifications.topic.carddav.server_damaged.body":
-    "Adresář {name} přestal fungovat. Pozastavené opakované faktury: {count}.",
+  "notifications.topic.carddav.server_damaged.body": {
+    one: "Adresář {name} přestal fungovat. Pozastavena byla {count} opakovaná faktura.",
+    few: "Adresář {name} přestal fungovat. Pozastaveny byly {count} opakované faktury.",
+    many: "Adresář {name} přestal fungovat. Pozastaveno bylo {count} opakované faktury.",
+    other: "Adresář {name} přestal fungovat. Pozastaveno bylo {count} opakovaných faktur.",
+  },
   "notifications.topic.unknown.title": "Oznámení",
   "notifications.topic.unknown.body": "Pro zobrazení podrobností aktualizujte aplikaci.",
 

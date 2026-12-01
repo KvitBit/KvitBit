@@ -10,6 +10,7 @@ import * as EffectRecord from "effect/Record";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
+import * as TestClock from "effect/testing/TestClock";
 import type { RemoteCard } from "../../../src/modules/addressBooks";
 import {
   AddressBookAnchorsLive,
@@ -485,6 +486,7 @@ describe("council fixes", () => {
         ctx.remote.cards.delete("u1");
         const again = yield* books.adopt(owner, book.id, { uid: "u1" });
         const missing = yield* books.refresh(owner, first.id);
+        yield* TestClock.adjust("1 hour");
         const stillMissing = yield* books.refresh(owner, first.id);
         return { first, again, missing, stillMissing };
       }),

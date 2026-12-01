@@ -95,7 +95,7 @@ export const startUpdateChecks = ({
     dev,
     installingPackageName,
   });
-  if (!(plan.otaUpdate || plan.nativeRelease)) {
+  if (!plan.otaUpdate && !plan.nativeRelease) {
     return () => undefined;
   }
   return scheduleUpdateChecks({

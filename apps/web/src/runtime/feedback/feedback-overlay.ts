@@ -997,7 +997,8 @@ class FeedbackOverlay {
 
   private handlePagePointerMove(event: Event) {
     if (
-      !(this.dragFromPicking && event instanceof PointerEvent) ||
+      !this.dragFromPicking ||
+      !(event instanceof PointerEvent) ||
       this.dragPointerId !== event.pointerId ||
       this.dragStart === undefined
     ) {
@@ -1013,7 +1014,8 @@ class FeedbackOverlay {
 
   private handlePagePointerUp(event: Event) {
     if (
-      !(this.dragFromPicking && event instanceof PointerEvent) ||
+      !this.dragFromPicking ||
+      !(event instanceof PointerEvent) ||
       this.dragPointerId !== event.pointerId
     ) {
       return;
