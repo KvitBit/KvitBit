@@ -35,3 +35,15 @@ export { type NotificationPreference, NotificationsRepo, NotificationsRepoMemory
 export * as alertSteps from "./steps";
 export { NOTIFICATION_RETENTION_MILLIS, NotificationRetry } from "./steps";
 export { TOPIC_POLICY, type TopicPolicy } from "./topics";
+export {
+  type WebhookCreateInput,
+  type WebhookPatchInput,
+  Webhooks,
+  type WebhookTestResult,
+  type WebhookView,
+} from "./webhooks";
+export {
+  WorkspaceAlertPreferences,
+  type WorkspacePreferenceChange,
+  type WorkspacePreferenceView,
+} from "./workspace-preferences";

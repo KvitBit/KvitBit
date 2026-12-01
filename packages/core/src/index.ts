@@ -121,6 +121,8 @@ export {
   PushDevicesLive,
   PushDevicesRepo,
   type UnreadCount,
+  Webhooks,
+  WorkspaceAlertPreferences,
 } from "./modules/notifications";
 export * as NumberingModule from "./modules/numbering";
 export { NumberingSeriesLive, NumberingSeriesRepo } from "./modules/numbering";

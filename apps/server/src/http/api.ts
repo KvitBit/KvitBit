@@ -32,6 +32,7 @@ import { TeamGroupLive } from "./groups/team";
 import { TemplatesGroupLive } from "./groups/templates";
 import { ThemesGroupLive } from "./groups/themes";
 import { WorkspaceGroupLive } from "./groups/workspace";
+import { WorkspaceNotificationsGroupLive } from "./groups/workspaceNotifications";
 
 const ApiGroupsLive = Layer.mergeAll(
   ConfigGroupLive,
@@ -59,6 +60,7 @@ const ApiGroupsLive = Layer.mergeAll(
   ReportsGroupLive,
   ImportsGroupLive,
   AddressBooksGroupLive,
+  WorkspaceNotificationsGroupLive,
 ).pipe(Layer.provide([EdgeMiddlewareLive, SchemaErrorsLive]));
 
 /** Registers the HttpApi, OpenAPI document, and public API reference. */
