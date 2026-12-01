@@ -1,20 +1,25 @@
-import type { NotificationChannel } from "@kvitbit/domain/contract";
+import type { AlertTopic, NotificationChannel } from "@kvitbit/domain/contract";
 import { describeError, type KvitbitApiClient, type UiError } from "@kvitbit/ui-port/api";
 import {
+  digestRows,
   notificationChannels,
   type PreferenceRow,
   preferenceRowsFor,
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import { useMemo } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote } from "../../runtime/api-runtime";
 import { Banner, RemoteView, Section, SwitchRow, Text } from "../../ui";
+import { NotificationTimingView } from "./notification-timing";
 import { PushDevices } from "./push-devices";
 import {
   type PreferenceToggleInput,
   useNotificationPreferences,
 } from "./use-notification-preferences";
+import { type Preferences, useNotificationTiming } from "./use-notification-timing";
 
 /** Preferences plus whether push is on; a failed status check reads as push disabled. */
 const getPreferences = (api: KvitbitApiClient) =>
@@ -63,13 +68,53 @@ export function NotificationPreferencesView(props: {
   );
 }
 
-function LoadedPreferences(props: {
-  readonly loaded: ReadonlyArray<PreferenceRow>;
+/** Email toggle as the switches show it; a missing cell reads as on. */
+const emailEnabledIn = (rows: ReadonlyArray<PreferenceRow>, topic: AlertTopic): boolean =>
+  Option.getOrElse(
+    Option.flatMap(
+      Arr.findFirst(rows, (r) => r.topic === topic),
+      (row) =>
+        Option.map(
+          Arr.findFirst(row.cells, (c) => c.channel === "email"),
+          (c) => c.enabled,
+        ),
+    ),
+    () => true,
+  );
+
+/** One owner for both sections, so a digest PATCH carries the live email toggle. */
+function LoadedSettings(props: {
+  readonly prefs: Preferences;
   readonly channels: ReadonlyArray<NotificationChannel>;
 }) {
-  const prefs = useNotificationPreferences(props);
+  const loaded = useMemo(
+    () => preferenceRowsFor({ prefs: props.prefs, channels: props.channels }),
+    [props.prefs, props.channels],
+  );
+  const toggles = useNotificationPreferences({ loaded, channels: props.channels });
+  const timing = useNotificationTiming({
+    loaded: props.prefs,
+    emailEnabled: (topic) => emailEnabledIn(toggles.rows, topic),
+  });
   return (
-    <NotificationPreferencesView rows={prefs.rows} error={prefs.error} onToggle={prefs.toggle} />
+    <>
+      <NotificationPreferencesView
+        rows={toggles.rows}
+        error={toggles.error}
+        onToggle={toggles.toggle}
+      />
+      <NotificationTimingView
+        timeZone={timing.prefs.timeZone}
+        quiet={timing.quiet}
+        quietError={timing.quietError}
+        digest={digestRows(timing.prefs)}
+        error={timing.error}
+        onTimeZone={timing.setTimeZone}
+        onQuietEdit={timing.editQuiet}
+        onQuietCommit={timing.commitQuiet}
+        onDigest={timing.setDigest}
+      />
+    </>
   );
 }
 
@@ -81,10 +126,7 @@ export function NotificationPreferences() {
         const channels = notificationChannels(push);
         return (
           <>
-            <LoadedPreferences
-              loaded={preferenceRowsFor({ prefs, channels })}
-              channels={channels}
-            />
+            <LoadedSettings prefs={prefs} channels={channels} />
             {push ? <PushDevices /> : null}
           </>
         );

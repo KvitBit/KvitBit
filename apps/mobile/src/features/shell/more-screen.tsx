@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   BarChart3,
   Bell,
+  BellRing,
   Building2,
   Check,
   FileSpreadsheet,
@@ -64,6 +65,7 @@ const SETTINGS_ICON: Readonly<Record<SettingsSection, IconComponent>> = {
   reminders: Bell,
   team: Users,
   apiKeys: Key,
+  notifications: BellRing,
   connectedApps: Plug,
   dangerZone: AlertTriangle,
 };
