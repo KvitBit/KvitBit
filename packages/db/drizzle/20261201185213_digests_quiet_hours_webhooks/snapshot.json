@@ -1,10 +1,9 @@
 {
   "version": "8",
   "dialect": "postgres",
-  "id": "d8798fdf-c42b-4514-b538-2d8f54d41bae",
+  "id": "28b63cae-7765-485a-9460-5547b8fabd24",
   "prevIds": [
-    "08462472-f5f1-435a-af3e-f3cec4c09418",
-    "d7b415f1-300c-4230-bceb-06f5d2c1e24d"
+    "33f60f45-49a8-4b85-ade5-0411d26118f5"
   ],
   "ddl": [
     {
@@ -4330,9 +4329,9 @@
     {
       "type": "numeric",
       "typeSchema": null,
-      "notNull": true,
+      "notNull": false,
       "dimensions": 0,
-      "default": "'1'",
+      "default": null,
       "generated": null,
       "identity": null,
       "name": "quantity",
