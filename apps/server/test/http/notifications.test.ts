@@ -3,6 +3,8 @@ import {
   NotificationPage,
   NotificationPreferences,
   type NotificationPreferencesPatch,
+  WorkspaceNotificationPreferences,
+  type WorkspaceNotificationPreferencesPatch,
 } from "@kvitbit/api-contract";
 import { CoreStore, NotificationsRepo } from "@kvitbit/core";
 import { AlertEventId, NotificationId, UserId, WorkspaceId } from "@kvitbit/domain/contract";
@@ -16,6 +18,10 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { as, type Harness, json, makeHarness, type TestUser } from "./harness";
 
 const decodePage = Fn.flow(Schema.decodeUnknownEffect(NotificationPage), Effect.runSync);
+const decodeWorkspacePreferences = Fn.flow(
+  Schema.decodeUnknownEffect(WorkspaceNotificationPreferences),
+  Effect.runSync,
+);
 const decodePreferences = Fn.flow(
   Schema.decodeUnknownEffect(NotificationPreferences),
   Effect.runSync,
@@ -156,6 +162,91 @@ describe("notifications group", () => {
     expect(
       findPref(saved.preferences, (p) => p.topic === "member.joined" && p.channel === "email"),
     ).toMatchObject({ enabled: false, mandatory: false });
+  });
+
+  test("timing round-trips; unknown zone and webhook channel are 422; push stays instant", async () => {
+    const patch = (body: typeof NotificationPreferencesPatch.Encoded) =>
+      h.fetch("/api/v1/account/notification-preferences", {
+        ...json(body),
+        method: "PATCH",
+        headers: { "content-type": "application/json", ...as.mobile(olga) },
+      });
+    const initial = decodePreferences(
+      await (await get("/account/notification-preferences")).json(),
+    );
+    expect(initial.timeZone).toBe("Europe/Prague");
+    expect(initial.quietHours.enabled).toBe(false);
+
+    const quietHours = { enabled: true, start: "21:30", end: "06:45" };
+    const ok = await patch({ timeZone: "America/New_York", quietHours });
+    expect(ok.status).toBe(200);
+    const reread = decodePreferences(await (await get("/account/notification-preferences")).json());
+    expect(reread).toMatchObject({ timeZone: "America/New_York", quietHours });
+
+    expect((await patch({ timeZone: "Mars/Olympus_Mons" })).status).toBe(422);
+    const webhook = await patch({
+      preferences: [{ topic: "member.joined", channel: "webhook", enabled: true }],
+    });
+    expect(webhook.status).toBe(422);
+
+    const digests = await patch({
+      preferences: [
+        { topic: "member.joined", channel: "email", enabled: true, digestMode: "daily" },
+        { topic: "member.joined", channel: "push", enabled: true, digestMode: "daily" },
+      ],
+    });
+    expect(digests.status).toBe(200);
+    const saved = decodePreferences(
+      await (await get("/account/notification-preferences")).json(),
+    ).preferences;
+    const of = (channel: string) =>
+      findPref(saved, (p) => p.topic === "member.joined" && p.channel === channel);
+    expect(of("email")).toMatchObject({ digestMode: "daily" });
+    expect(of("push")).toMatchObject({ digestMode: "instant" });
+  });
+
+  test("workspace overrides: override, inherit, mandatory in-app disable is 422", async () => {
+    const path = `/api/v1/workspaces/${workspaceId}/notification-preferences`;
+    const headers = as.mobile(olga);
+    const read = async () => {
+      const res = await h.fetch(path, { headers });
+      expect(res.status).toBe(200);
+      const body: unknown = await res.json();
+      return decodeWorkspacePreferences(body).preferences;
+    };
+    const patch = (body: typeof WorkspaceNotificationPreferencesPatch.Encoded) =>
+      h.fetch(path, {
+        ...json(body),
+        method: "PATCH",
+        headers: { "content-type": "application/json", ...headers },
+      });
+    const isJoinedEmail = (p: { readonly topic: string; readonly channel: string }) =>
+      p.topic === "member.joined" && p.channel === "email";
+
+    expect(findPref(await read(), isJoinedEmail)).toMatchObject({ inherited: true, enabled: true });
+
+    const overridden = await patch({
+      preferences: [
+        { topic: "member.joined", channel: "email", enabled: false, digestMode: "weekly" },
+      ],
+    });
+    expect(overridden.status).toBe(200);
+    expect(findPref(await read(), isJoinedEmail)).toMatchObject({
+      inherited: false,
+      enabled: false,
+      digestMode: "weekly",
+    });
+
+    const inherited = await patch({
+      preferences: [{ topic: "member.joined", channel: "email", enabled: false, inherit: true }],
+    });
+    expect(inherited.status).toBe(200);
+    expect(findPref(await read(), isJoinedEmail)).toMatchObject({ inherited: true, enabled: true });
+
+    const refused = await patch({
+      preferences: [{ topic: "document.delivery_failed", channel: "in_app", enabled: false }],
+    });
+    expect(refused.status).toBe(422);
   });
 
   test("API keys are refused (session only)", async () => {

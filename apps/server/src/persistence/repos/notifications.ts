@@ -9,10 +9,11 @@ import {
   AlertEventId,
   AlertEventStatus,
   AlertSeverity,
-  DeliveryStatus,
+  DigestMode,
   NotFound,
   NotificationChannel,
   NotificationDeliveryId,
+  NotificationDeliveryStatus,
   NotificationId,
   UserId,
 } from "@kvitbit/domain/contract";
@@ -108,29 +109,34 @@ const DELIVERY_COLUMNS = Arr.join(", ")([
   "workspace_id",
   "revision",
   "notification_id",
+  "channel",
   "target_address",
   "status",
   "workflow_attempt",
   "idempotency_key",
   "attempts",
   "last_error",
+  col.instant("deliver_after"),
   col.instant("sent_at"),
   col.instant("updated_at"),
   col.instant("created_at"),
 ]);
+
+const DeliveryChannel = Schema.Literals(["email", "push"]);
 
 const decodeDelivery = (row: DbRow): DeliveryRecord => ({
   id: NotificationDeliveryId.make(text(row["id"])),
   workspaceId: decodeWorkspaceId(row["workspace_id"]),
   revision: int(row["revision"]),
   notificationId: NotificationId.make(text(row["notification_id"])),
-  channel: "email",
+  channel: decodeStored(DeliveryChannel)(row["channel"]),
   targetAddress: text(row["target_address"]),
-  status: decodeStored(DeliveryStatus)(row["status"]),
+  status: decodeStored(NotificationDeliveryStatus)(row["status"]),
   workflowAttempt: int(row["workflow_attempt"]),
   idempotencyKey: text(row["idempotency_key"]),
   attempts: int(row["attempts"]),
   lastError: nullableText(row["last_error"] ?? null),
+  deliverAfter: nullableText(row["deliver_after"] ?? null),
   sentAt: nullableText(row["sent_at"] ?? null),
   updatedAt: text(row["updated_at"]),
   createdAt: text(row["created_at"]),
@@ -150,6 +156,7 @@ export const NotificationsRepoSql: Layer.Layer<NotificationsRepo, never, SqlClie
         ...eventOps(sql),
         ...inboxOps(sql),
         ...userInboxOps(sql),
+        ...digestOps(sql),
         ...deliveryOps(sql),
       });
     }),
@@ -204,6 +211,14 @@ const eventOps = (
   };
 };
 
+const decodePreference = (row: DbRow) => ({
+  userId: UserId.make(text(row["user_id"])),
+  topic: text(row["topic"]),
+  channel: decodeStored(NotificationChannel)(row["channel"]),
+  enabled: row["enabled"] === true,
+  digestMode: decodeStored(DigestMode)(row["digest_mode"]),
+});
+
 const inboxOps = (
   sql: SqlClient.SqlClient,
 ): Pick<Repo, "insertNotification" | "getNotification" | "preferences" | "setPreference"> => {
@@ -234,37 +249,45 @@ const inboxOps = (
     preferences: Effect.fn("NotificationsRepo.preferences")((userIds, topic) =>
       userIds.length === 0
         ? Effect.succeed([])
-        : sql<DbRow>`SELECT user_id, topic, channel, enabled FROM notification_preferences
+        : sql<DbRow>`SELECT user_id, topic, channel, enabled, digest_mode
+            FROM notification_preferences
             WHERE topic = ${topic} AND user_id IN ${sql.in([...userIds])}`.pipe(
-            Effect.map(
-              Arr.map((row) => ({
-                userId: UserId.make(text(row["user_id"])),
-                topic: text(row["topic"]),
-                channel: decodeStored(NotificationChannel)(row["channel"]),
-                enabled: row["enabled"] === true,
-              })),
-            ),
+            Effect.map(Arr.map(decodePreference)),
             unavailable,
           ),
     ),
     setPreference: Effect.fn("NotificationsRepo.setPreference")((p) =>
-      sql`INSERT INTO notification_preferences (user_id, topic, channel, enabled)
-        VALUES (${p.userId}, ${p.topic}, ${p.channel}, ${p.enabled})
+      sql`INSERT INTO notification_preferences (user_id, topic, channel, enabled, digest_mode)
+        VALUES (${p.userId}, ${p.topic}, ${p.channel}, ${p.enabled}, ${p.digestMode})
         ON CONFLICT (user_id, topic, channel)
-        DO UPDATE SET enabled = excluded.enabled, updated_at = now()`.pipe(
-        Effect.asVoid,
-        unavailable,
-      ),
+        DO UPDATE SET enabled = excluded.enabled, digest_mode = excluded.digest_mode,
+          updated_at = now()`.pipe(Effect.asVoid, unavailable),
     ),
   };
 };
 
-const decodePreference = (row: DbRow) => ({
-  userId: UserId.make(text(row["user_id"])),
-  topic: text(row["topic"]),
-  channel: decodeStored(NotificationChannel)(row["channel"]),
-  enabled: row["enabled"] === true,
-});
+const digestOps = (sql: SqlClient.SqlClient): Pick<Repo, "digestUsers" | "listSince"> => {
+  const inbox = sql.unsafe(NOTIFICATION_COLUMNS);
+  return {
+    digestUsers: Effect.fn("NotificationsRepo.digestUsers")((mode) =>
+      sql<DbRow>`SELECT DISTINCT user_id FROM notification_preferences
+        WHERE channel = 'email' AND digest_mode = ${mode}`.pipe(
+        Effect.map(Arr.map((row) => UserId.make(text(row["user_id"])))),
+        unavailable,
+      ),
+    ),
+    listSince: Effect.fn("NotificationsRepo.listSince")((userId, workspaceIds, since) =>
+      workspaceIds.length === 0
+        ? Effect.succeed([])
+        : sql<DbRow>`SELECT ${inbox} FROM notifications
+            WHERE user_id = ${userId} AND workspace_id IN ${sql.in([...workspaceIds])}
+            AND created_at > ${since} ORDER BY created_at`.pipe(
+            Effect.map(Arr.map(decodeNotification)),
+            unavailable,
+          ),
+    ),
+  };
+};
 
 const userInboxOps = (
   sql: SqlClient.SqlClient,
@@ -280,8 +303,11 @@ const userInboxOps = (
       : sql`AND (created_at, id) < (${after[0]}::timestamptz, ${after[1]}::uuid)`;
   return {
     preferencesOfUser: Effect.fn("NotificationsRepo.preferencesOfUser")((userId) =>
-      sql<DbRow>`SELECT user_id, topic, channel, enabled FROM notification_preferences
-        WHERE user_id = ${userId}`.pipe(Effect.map(Arr.map(decodePreference)), unavailable),
+      sql<DbRow>`SELECT user_id, topic, channel, enabled, digest_mode
+        FROM notification_preferences WHERE user_id = ${userId}`.pipe(
+        Effect.map(Arr.map(decodePreference)),
+        unavailable,
+      ),
     ),
     listInbox: Effect.fn("NotificationsRepo.listInbox")((q) =>
       q.workspaceIds.length === 0
@@ -342,6 +368,7 @@ const deliveryOps = (
   | "updateDelivery"
   | "deliveriesOfEvent"
   | "findStaleDeliveries"
+  | "findDueDeferred"
 > => {
   const sends = sql.unsafe(DELIVERY_COLUMNS);
   const findDelivery = (row: Parameters<Repo["insertDelivery"]>[0]) =>
@@ -353,10 +380,11 @@ const deliveryOps = (
       yield* sql`
           INSERT INTO notification_deliveries (id, workspace_id, notification_id, channel,
             target_address, status, workflow_attempt, idempotency_key, attempts, last_error,
-            sent_at, updated_at, created_at)
+            deliver_after, sent_at, updated_at, created_at)
           VALUES (${row.id}, ${row.workspaceId}, ${row.notificationId}, ${row.channel},
             ${row.targetAddress}, ${row.status}, ${row.workflowAttempt}, ${row.idempotencyKey},
-            ${row.attempts}, ${row.lastError}, ${row.sentAt}, ${row.updatedAt}, ${row.createdAt})
+            ${row.attempts}, ${row.lastError}, ${row.deliverAfter}, ${row.sentAt},
+            ${row.updatedAt}, ${row.createdAt})
           ON CONFLICT (notification_id, channel, target_address) DO NOTHING
         `;
       const rows = yield* findDelivery(row);
@@ -379,6 +407,7 @@ const deliveryOps = (
     updateDelivery: Effect.fn("NotificationsRepo.updateDelivery")((next) =>
       sql`UPDATE notification_deliveries SET status = ${next.status},
           attempts = ${next.attempts}, last_error = ${next.lastError}, sent_at = ${next.sentAt},
+          deliver_after = ${next.deliverAfter},
           updated_at = ${next.updatedAt}, revision = revision + 1
         WHERE workspace_id = ${next.workspaceId} AND id = ${next.id}`.pipe(
         Effect.as({ ...next, revision: next.revision + 1 }),
@@ -399,6 +428,11 @@ const deliveryOps = (
       sql<DbRow>`SELECT ${sends} FROM notification_deliveries
         WHERE status IN ('queued', 'sending') AND updated_at < ${before}
         ORDER BY updated_at`.pipe(Effect.map(Arr.map(decodeDelivery)), unavailable),
+    ),
+    findDueDeferred: Effect.fn("NotificationsRepo.findDueDeferred")((at) =>
+      sql<DbRow>`SELECT ${sends} FROM notification_deliveries
+        WHERE status = 'deferred' AND deliver_after <= ${at}
+        ORDER BY deliver_after`.pipe(Effect.map(Arr.map(decodeDelivery)), unavailable),
     ),
   };
 };

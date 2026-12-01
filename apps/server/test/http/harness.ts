@@ -20,7 +20,7 @@ import {
   layerPushTokenCipher,
 } from "@kvitbit/adapters/push";
 import { ApiKeyId, type Principal, SESSION_COOKIE, Unauthorized } from "@kvitbit/api-contract";
-import { type AddressBooks, PushDevicesLive } from "@kvitbit/core";
+import { type AddressBooks, PushDevicesLive, Webhooks } from "@kvitbit/core";
 import { TestCore, type TestCoreOptions } from "@kvitbit/core/testing";
 import {
   Caller,
@@ -178,7 +178,10 @@ export const makeHarness = (options: HarnessOptions = {}) => {
     ),
     Layer.provide(dbAndCore),
   );
-  const baseCore = Layer.mergeAll(dbAndCore, botLayer, pushLayer);
+  // TEMPORARY test-only stub until the webhooks branch provides the real Webhooks layer;
+  // every operation dies if called. Remove when integrating that branch.
+  const webhooksStub = Layer.mock(Webhooks, {});
+  const baseCore = Layer.mergeAll(dbAndCore, botLayer, pushLayer, webhooksStub);
   const authLayer = (
     options.authOverrides === undefined
       ? AuthServerLive
