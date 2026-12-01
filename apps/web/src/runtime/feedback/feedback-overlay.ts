@@ -475,7 +475,7 @@ class FeedbackOverlay {
       { signal },
     );
     remove.addEventListener("click", () => this.removePin(), { signal });
-    close.addEventListener("click", () => this.closeAndFocusReview(), { signal });
+    close.addEventListener("click", () => this.dismissComposer(), { signal });
     comment.addEventListener("input", () => this.refresh(), { signal });
     composer.addEventListener(
       "submit",
@@ -890,15 +890,21 @@ class FeedbackOverlay {
     );
   }
 
-  private completeSubmission(result: Effect.Success<ReturnType<typeof githubIssue>>) {
-    if (this.signal.aborted) return;
-    const { markers, comment, issue, announcement, toast } = this.controls;
+  private clearDraft() {
+    const { markers, comment, error } = this.controls;
     this.pins.length = 0;
     markers.replaceChildren();
     comment.value = "";
+    error.hidden = true;
     this.selected = undefined;
     this.screenshot = undefined;
     this.closeComposer();
+  }
+
+  private completeSubmission(result: Effect.Success<ReturnType<typeof githubIssue>>) {
+    if (this.signal.aborted) return;
+    const { issue, announcement, toast } = this.controls;
+    this.clearDraft();
     issue.href = result.url;
     issue.title = result.title;
     issue.textContent = text(this.locale, "created", { number: result.number });
@@ -921,16 +927,19 @@ class FeedbackOverlay {
     this.refresh();
   }
 
-  private closeAndFocusReview() {
-    if (this.screenshot !== undefined) {
-      this.screenshot = undefined;
-      this.controls.comment.value = "";
-      this.controls.error.hidden = true;
+  private dismissComposer() {
+    if (this.submitting || this.capturing) return;
+    const areaOnly = this.screenshot !== undefined && this.pins.length === 0;
+    if (areaOnly || Str.trim(this.controls.comment.value) === "") {
+      this.clearDraft();
+      this.refresh();
+      const target = areaOnly ? this.controls.area : this.controls.pick;
+      target.focus({ preventScroll: true });
+      return;
     }
     this.closeComposer();
     this.refresh();
-    const target = this.hasFeedbackTarget() ? this.controls.review : this.controls.area;
-    target.focus({ preventScroll: true });
+    this.controls.review.focus({ preventScroll: true });
   }
 
   private handleScrimPointerDown(event: PointerEvent) {
@@ -1049,7 +1058,7 @@ class FeedbackOverlay {
       stopEvent(event);
       if (this.selectingArea) this.stopSelectingArea();
       else if (this.picking) this.stopPicking();
-      else this.closeAndFocusReview();
+      else this.dismissComposer();
     } else if ((event.key === "Enter" || event.key === " ") && !event.repeat) {
       this.capture(event);
     }
