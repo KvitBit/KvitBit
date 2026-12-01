@@ -71,6 +71,8 @@ export {
 } from "./jobs";
 // Each module's full surface (row types, tables, job steps, pure helpers), namespaced -------
 export * as AddressBooksModule from "./modules/addressBooks";
+export * as AddressBookHealthMachine from "./modules/addressBooks/health";
+export * as AddressBookProbe from "./modules/addressBooks/probe";
 // Module layers, flat ---------------------------------------------------------------------
 // Ports the adapters and apps/server implement, flat --------------------------------------
 export {
