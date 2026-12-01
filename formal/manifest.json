@@ -678,7 +678,7 @@
       "skill": "verify-outbox-recurring",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "ca5f07fb",
+      "syncCommit": "4afaaf36",
       "spec": "formal/outbox/AlertFanout.tla",
       "config": "formal/outbox/AlertFanout.cfg",
       "mutants": [
@@ -784,7 +784,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "78f87f3b8d350a939651f9694ec3acb4d4f2cb001b06de930d071f339961137c"
+          "sha256": "7a83604a0866a82210b9425060f5af5fc09e3a7693f93d873a8384ce227c46bd"
         }
       ],
       "guardedSymbols": [
@@ -828,7 +828,7 @@
       "skill": "verify-outbox-recurring",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "ca5f07fb",
+      "syncCommit": "4afaaf36",
       "replay": ["formal/outbox/alerts.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
@@ -862,7 +862,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "78f87f3b8d350a939651f9694ec3acb4d4f2cb001b06de930d071f339961137c"
+          "sha256": "7a83604a0866a82210b9425060f5af5fc09e3a7693f93d873a8384ce227c46bd"
         }
       ],
       "guardedSymbols": [
@@ -1636,7 +1636,7 @@
       "skill": "verify-deploy-config",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "ca5f07fb",
+      "syncCommit": "4afaaf36",
       "command": "bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts",
       "coveredFiles": [
         {
@@ -1689,7 +1689,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "78f87f3b8d350a939651f9694ec3acb4d4f2cb001b06de930d071f339961137c"
+          "sha256": "7a83604a0866a82210b9425060f5af5fc09e3a7693f93d873a8384ce227c46bd"
         },
         {
           "path": "infra/alchemy/src/deploy-preflight.ts",
