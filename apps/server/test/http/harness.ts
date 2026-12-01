@@ -206,12 +206,7 @@ export const makeHarness = (options: HarnessOptions = {}) => {
     ),
     Layer.provide(dbAndCore),
   );
-  const baseCore = Layer.mergeAll(
-    dbAndCore,
-    botLayer,
-    pushLayer,
-    webhookLayer,
-  );
+  const baseCore = Layer.mergeAll(dbAndCore, botLayer, pushLayer, webhookLayer);
   const authLayer = (
     options.authOverrides === undefined
       ? AuthServerLive
