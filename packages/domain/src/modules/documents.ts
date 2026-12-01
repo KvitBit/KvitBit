@@ -4,6 +4,7 @@ import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { Caller } from "../caller";
+import { EmailTexts } from "../emailTexts";
 import type { Conflict, CoreError, Forbidden, Invalid, NotFound, Unavailable } from "../errors";
 import type { LineId } from "../ids";
 import { BankAccountId, ContactId, DeliveryId, DocumentId, NumberingSeriesId } from "../ids";
@@ -51,6 +52,7 @@ export const DocumentInput = Schema.Struct({
   note: Schema.optional(Schema.String), // default: Contact → Workspace
   paymentMethod: Schema.optional(PaymentMethod), // default: Contact → Workspace
   fx: Schema.optional(FxOverride), // default: CNB fixing (rule D11); non-CZK only
+  emailTexts: Schema.optional(EmailTexts), // default: Template → Contact → Workspace → built-in
 });
 export type DocumentInput = typeof DocumentInput.Type;
 
@@ -71,6 +73,7 @@ export const DocumentPatch = Schema.Struct({
   note: Schema.optional(Schema.String),
   paymentMethod: Schema.optional(PaymentMethod),
   fx: FxOverride.pipe(Schema.NullOr, Schema.optional), // null returns to the CNB fixing (rule D11)
+  emailTexts: EmailTexts.pipe(Schema.NullOr, Schema.optional), // null clears document-level override
   number: Schema.optional(Schema.String), // issued only; owner/admin; unique (rule D4)
   refreshParties: Schema.optional(Schema.Boolean), // re-snapshot Contact and Issuing Entity (rule D10)
 });
@@ -194,6 +197,8 @@ export interface SendOptions {
   readonly language?: Locale;
   readonly reminders?: boolean; // default: effective reminder policy (rule D16); ignored for "reminder"
   readonly purpose?: DeliveryPurpose; // default "document"
+  readonly subject?: string; // overrides resolved email subject template
+  readonly body?: string; // overrides resolved email body template
 }
 
 export interface SendPreview {
@@ -201,6 +206,7 @@ export interface SendPreview {
   readonly to: ReadonlyArray<string>;
   readonly language: Locale;
   readonly subject: string;
+  readonly body: string;
   readonly attachments: ReadonlyArray<{ readonly filename: string; readonly contentType: string }>;
   readonly armsReminders: boolean;
 }

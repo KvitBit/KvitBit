@@ -104,6 +104,7 @@ export const WorkspaceSnapshotsLive: Layer.Layer<
             paymentMethod: row.defaults.paymentMethod,
             seriesByKind,
             defaultNote: row.defaults.defaultNote,
+            emailTexts: row.defaults.emailTexts ?? null,
           },
           paymentRounding: row.defaults.paymentRounding,
           paymentTaxDocumentAutoSend: row.defaults.paymentTaxDocumentAutoSend,

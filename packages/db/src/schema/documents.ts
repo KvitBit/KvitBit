@@ -326,6 +326,7 @@ export const deliveries = pgTable(
     replyTo: text("reply_to"),
     language: locale("language").notNull(),
     subject: text("subject").notNull(),
+    body: text("body"),
     renderModel: jsonb("render_model").notNull(),
     attachment: jsonb("attachment"),
     contactId: uuid("contact_id"),

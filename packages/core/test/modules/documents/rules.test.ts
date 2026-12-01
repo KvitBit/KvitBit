@@ -447,6 +447,7 @@ describe("seams", () => {
               to: [],
               language: "cs" as const,
               subject: "s",
+              body: "b",
               attachments: [],
               armsReminders: false,
             };

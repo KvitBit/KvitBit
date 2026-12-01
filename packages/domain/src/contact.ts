@@ -4,6 +4,7 @@
  */
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
+import { EmailTexts } from "./emailTexts";
 import { NumberingSeriesId } from "./ids";
 import { CurrencyCode, DocumentKind, Locale, PaymentMethod } from "./vocabulary";
 
@@ -25,6 +26,7 @@ export const ContactDefaults = Schema.Struct({
   ),
   defaultNote: Schema.optional(Schema.String),
   reminderPolicy: Schema.optional(ReminderPolicy), // absent behaves as { mode: "inherit" }
+  emailTexts: Schema.optional(EmailTexts),
 });
 export type ContactDefaults = typeof ContactDefaults.Type;
 

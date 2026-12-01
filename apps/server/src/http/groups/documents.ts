@@ -84,6 +84,13 @@ export const DocumentsGroupLive = HttpApiBuilder.group(
         }),
       )
       .handle(
+        "previewSend",
+        Effect.fnUntraced(function* ({ params, payload }) {
+          const caller = yield* RequestCaller;
+          return yield* documents.previewSend(caller, params.documentId, payload);
+        }),
+      )
+      .handle(
         "pdf",
         Effect.fnUntraced(function* ({ params, query }) {
           const caller = yield* RequestCaller;

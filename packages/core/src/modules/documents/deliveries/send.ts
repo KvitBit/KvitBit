@@ -10,7 +10,6 @@ import type {
   Caller,
   DeliveryPurpose,
   DocumentId,
-  DocumentKind,
   Locale,
   RequestOptions,
   SendOptions,
@@ -45,29 +44,11 @@ import { choiceOf, effectiveReminders, stillOwed } from "../reminders/policy";
 import { DocumentsRepo } from "../repo";
 import { now, viewOf } from "../support";
 import { guard } from "../transitions";
+import { KIND_TITLE, REMINDER_PREFIX, renderEmailText } from "./emailText";
 import { DeliveryJobs } from "./jobs";
 import type { DeliveryRecord, ReminderStepRecord } from "./record";
 import { REMINDER_STEP } from "./record";
 import { DeliveriesRepo } from "./repo";
-
-const KIND_TITLE: Readonly<Record<Locale, Readonly<Record<DocumentKind, string>>>> = {
-  cs: {
-    invoice: "Faktura",
-    proforma: "Zálohová faktura",
-    payment_tax_document: "Daňový doklad k přijaté platbě",
-    credit_note: "Opravný daňový doklad",
-  },
-  en: {
-    invoice: "Invoice",
-    proforma: "Proforma invoice",
-    payment_tax_document: "Tax document for a received payment",
-    credit_note: "Credit note",
-  },
-};
-const REMINDER_PREFIX: Readonly<Record<Locale, string>> = {
-  cs: "Upomínka",
-  en: "Payment reminder",
-};
 
 /** Subject line: "[Reminder: ]<Kind> <number> – <issuer>". */
 export const subjectOf: {
@@ -131,6 +112,7 @@ export interface SendPlan {
   readonly to: ReadonlyArray<string>;
   readonly language: Locale;
   readonly subject: string;
+  readonly body: string;
   readonly replyTo: string | null;
   readonly attachment: ReturnType<typeof attachmentOf>;
   /** The choice a purpose "document" send stores; null for a reminder (D14 ignores it). */
@@ -158,6 +140,19 @@ export const plan = Effect.fn("plan")(function* (
   const language = input.language ?? record.language;
   const { today } = yield* now;
   const issuer = yield* (yield* DocumentIssuers).forDocument(caller, workspaceId, today);
+  const contact = yield* (yield* DocumentContacts).forDocument(workspaceId, record.contactId);
+  const rendered = renderEmailText({
+    purpose,
+    language,
+    record,
+    send:
+      input.subject !== undefined || input.body !== undefined
+        ? { subject: input.subject, body: input.body }
+        : undefined,
+    document: record.given.emailTexts,
+    contact: contact.defaults.emailTexts,
+    workspace: issuer.billing.emailTexts ?? undefined,
+  });
   const choice = purpose === "document" ? choiceOf(input.reminders) : null;
   const armsReminders =
     choice === null
@@ -170,7 +165,8 @@ export const plan = Effect.fn("plan")(function* (
     purpose,
     to,
     language,
-    subject: subjectOf(purpose, language, record),
+    subject: rendered.subject,
+    body: rendered.body,
     replyTo: issuer.party.email,
     attachment: attachmentOf(record),
     choice,
@@ -183,6 +179,7 @@ export const previewOf = (p: SendPlan): SendPreview => ({
   to: p.to,
   language: p.language,
   subject: p.subject,
+  body: p.body,
   attachments: [{ filename: p.attachment.filename, contentType: p.attachment.contentType }],
   armsReminders: p.armsReminders,
 });
@@ -219,6 +216,7 @@ export const queueDelivery = Effect.fn("queueDelivery")(function* (
     replyTo: p.replyTo,
     language: p.language,
     subject: p.subject,
+    body: p.body,
     // The view in the delivery's language (statutory notes, labels), as the PDF prints it.
     view: yield* viewOf(p.record, { language: p.language }),
     attachment: p.attachment,
@@ -277,6 +275,8 @@ const SendPayload = Schema.Struct({
       language: Schema.optional(LocaleSchema),
       reminders: Schema.optional(Schema.Boolean),
       purpose: Schema.optional(DeliveryPurposeSchema),
+      subject: Schema.optional(Schema.String),
+      body: Schema.optional(Schema.String),
     }),
   ),
 });

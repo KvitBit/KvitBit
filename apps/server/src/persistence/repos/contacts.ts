@@ -6,6 +6,7 @@ import {
   ContactId,
   CurrencyCode,
   type DocumentKind,
+  EmailTexts,
   Locale,
   NumberingSeriesId,
   PaymentMethod,
@@ -20,7 +21,14 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as Types from "effect/Types";
-import { asNumberArray, asStringArray, decodeWorkspaceId, foldText, toPgArray } from "../codec";
+import {
+  asNumberArray,
+  asStringArray,
+  decodeWorkspaceId,
+  foldText,
+  toJsonb,
+  toPgArray,
+} from "../codec";
 import { col, type DbRow, makeTable, type TableSpec } from "../table";
 
 type ContactRow = Effect.Success<ReturnType<ContactsRepo["Service"]["get"]>>;
@@ -54,6 +62,7 @@ const StoredContactRow = Schema.Struct({
   default_due_days: Schema.optional(Schema.Unknown),
   default_payment_method: PaymentMethod.pipe(Schema.NullOr, Schema.optional),
   default_note: OptionalText,
+  default_email_texts: EmailTexts.pipe(Schema.NullOr, Schema.optional),
   reminder_policy_mode: Schema.Literals(["inherit", "disabled", "custom"]),
   reminder_offsets_days: Schema.optional(Schema.Json),
   archived_at: OptionalText,
@@ -82,6 +91,9 @@ const decodeDefaults = (
     defaults.paymentMethod = row.default_payment_method;
   }
   if (Predicate.isNotNullish(row.default_note)) defaults.defaultNote = row.default_note;
+  if (Predicate.isNotNullish(row.default_email_texts)) {
+    defaults.emailTexts = row.default_email_texts;
+  }
   if (EffectRecord.keys<string, NumberingSeriesId>(preferred).length > 0)
     defaults.preferredSeriesByKind = preferred;
   defaults.reminderPolicy = reminderPolicy;
@@ -139,6 +151,8 @@ const encodeContact: TableSpec<ContactRow>["encode"] = (row) => {
     default_due_days: row.defaults.dueDays ?? null,
     default_payment_method: row.defaults.paymentMethod ?? null,
     default_note: row.defaults.defaultNote ?? null,
+    default_email_texts:
+      row.defaults.emailTexts !== undefined ? toJsonb(row.defaults.emailTexts) : null,
     reminder_policy_mode: mode,
     reminder_offsets_days: offsets,
     archived_at: row.archivedAt,
@@ -233,6 +247,7 @@ const spec: TableSpec<ContactRow> = {
       "default_due_days",
       "default_payment_method",
       "default_note",
+      "default_email_texts",
       "reminder_policy_mode",
       "reminder_offsets_days",
       col.instant("archived_at"),

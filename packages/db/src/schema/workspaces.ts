@@ -53,6 +53,7 @@ export const workspaces = pgTable(
     defaultLanguage: locale("default_language").notNull().default("cs"),
     defaultDueDays: integer("default_due_days").notNull().default(14),
     defaultNote: text("default_note"),
+    emailTexts: jsonb("email_texts"),
     defaultPaymentMethod: paymentMethod("default_payment_method")
       .notNull()
       .default("bank_transfer"),

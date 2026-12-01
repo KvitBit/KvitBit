@@ -307,6 +307,7 @@ describe("Documents.previewSend", () => {
           to: ["fakturace@odberatel.cz"],
           language: "cs",
           subject: `Faktura ${before.number} – Dodavatel s.r.o.`,
+          body: expect.any(String),
           attachments: [{ filename: `${before.number}.pdf`, contentType: "application/pdf" }],
           armsReminders: true,
         });

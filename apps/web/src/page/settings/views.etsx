@@ -1264,6 +1264,42 @@ const viewDocumentDefaults = (model: Model, ctx: PageContext, send: Send<Message
         disabled={!editable}
         onInput={(value) => send(Message.ChangedDefaultNote({ value }))}
       />
+      <TextField
+        id="kb-defaults-email-doc-subject"
+        label={sCopy(ctx.locale, "defaults.emailDocumentSubject")}
+        value={f.emailDocumentSubject}
+        disabled={!editable}
+        onInput={(value) =>
+          send(Message.ChangedDefaultEmailText({ field: "emailDocumentSubject", value }))
+        }
+      />
+      <TextArea
+        id="kb-defaults-email-doc-body"
+        label={sCopy(ctx.locale, "defaults.emailDocumentBody")}
+        value={f.emailDocumentBody}
+        disabled={!editable}
+        onInput={(value) =>
+          send(Message.ChangedDefaultEmailText({ field: "emailDocumentBody", value }))
+        }
+      />
+      <TextField
+        id="kb-defaults-email-rem-subject"
+        label={sCopy(ctx.locale, "defaults.emailReminderSubject")}
+        value={f.emailReminderSubject}
+        disabled={!editable}
+        onInput={(value) =>
+          send(Message.ChangedDefaultEmailText({ field: "emailReminderSubject", value }))
+        }
+      />
+      <TextArea
+        id="kb-defaults-email-rem-body"
+        label={sCopy(ctx.locale, "defaults.emailReminderBody")}
+        value={f.emailReminderBody}
+        disabled={!editable}
+        onInput={(value) =>
+          send(Message.ChangedDefaultEmailText({ field: "emailReminderBody", value }))
+        }
+      />
       <Checkbox
         id="kb-defaults-auto-ptd"
         label={sCopy(ctx.locale, "defaults.autoSendPtd")}

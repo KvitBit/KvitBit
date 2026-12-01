@@ -7,6 +7,7 @@ import {
   BankAccountId,
   CurrencyCode,
   DocumentKind,
+  EmailTexts,
   Hex,
   ImageRef,
   InvitationId,
@@ -65,6 +66,7 @@ export const WorkspaceDefaults = Schema.Struct({
   defaultNote: Schema.NullOr(Schema.String),
   paymentRounding: PaymentRounding,
   paymentTaxDocumentAutoSend: Schema.Boolean,
+  emailTexts: EmailTexts.pipe(Schema.NullOr, Schema.optional),
 });
 export type WorkspaceDefaults = typeof WorkspaceDefaults.Type;
 
@@ -247,6 +249,7 @@ export const SettingsPatchFields = Schema.Struct({
       defaultNote: Schema.String.pipe(Schema.NullOr, Schema.optional),
       paymentRounding: Schema.optional(PaymentRounding),
       paymentTaxDocumentAutoSend: Schema.optional(Schema.Boolean),
+      emailTexts: EmailTexts.pipe(Schema.NullOr, Schema.optional),
       /** Makes each named series the default of its kind (W3). */
       preferredSeriesByKind: Schema.optional(SeriesByKind),
     }),

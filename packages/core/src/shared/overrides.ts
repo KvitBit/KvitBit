@@ -6,6 +6,7 @@
 import type {
   ContactDefaults,
   CurrencyCode,
+  EmailTexts,
   Locale,
   NumberingSeriesId,
   PaymentMethod,
@@ -26,6 +27,7 @@ export interface WorkspaceBillingDefaults {
   /** Default Numbering Series per kind. */
   readonly seriesByKind: SeriesByKind;
   readonly defaultNote: string | null;
+  readonly emailTexts?: EmailTexts | null | undefined;
 }
 
 /** Values set on the Document itself (input fields); `undefined` = not set. */

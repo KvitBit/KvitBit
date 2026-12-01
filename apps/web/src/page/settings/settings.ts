@@ -123,6 +123,10 @@ const syncFormsFromWorkspace = (model: Model, ws: WorkspaceDetail): Model => {
       paymentMethod: ws.defaults.paymentMethod,
       paymentRounding: ws.defaults.paymentRounding,
       defaultNote: ws.defaults.defaultNote ?? "",
+      emailDocumentSubject: ws.defaults.emailTexts?.document?.subject ?? "",
+      emailDocumentBody: ws.defaults.emailTexts?.document?.body ?? "",
+      emailReminderSubject: ws.defaults.emailTexts?.reminder?.subject ?? "",
+      emailReminderBody: ws.defaults.emailTexts?.reminder?.body ?? "",
       paymentTaxDocumentAutoSend: ws.defaults.paymentTaxDocumentAutoSend,
       saving: false,
     },
@@ -723,6 +727,10 @@ const initialSettingsForms = (ctx: PageContext) =>
       paymentMethod: "bank_transfer",
       paymentRounding: "whole_unit",
       defaultNote: "",
+      emailDocumentSubject: "",
+      emailDocumentBody: "",
+      emailReminderSubject: "",
+      emailReminderBody: "",
       paymentTaxDocumentAutoSend: true,
       saving: false,
     },
@@ -1525,6 +1533,24 @@ const numberingHandlers = (
     ...saveNumberingSeriesHandlers(model, t, wsId),
   }) satisfies Partial<UpdateHandlers>;
 
+const buildEmailTextEntry = (subject: string, body: string) => {
+  const s = Str.trim(subject);
+  const b = Str.trim(body);
+  if (s !== "" && b !== "") return { subject: s, body: b };
+  if (s !== "") return { subject: s };
+  if (b !== "") return { body: b };
+  return undefined;
+};
+
+const buildWorkspaceEmailTexts = (f: Model["defaultsForm"]) => {
+  const doc = buildEmailTextEntry(f.emailDocumentSubject, f.emailDocumentBody);
+  const rem = buildEmailTextEntry(f.emailReminderSubject, f.emailReminderBody);
+  if (doc !== undefined && rem !== undefined) return { document: doc, reminder: rem };
+  if (doc !== undefined) return { document: doc };
+  if (rem !== undefined) return { reminder: rem };
+  return null;
+};
+
 const documentDefaultsHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
   ({
     ChangedDefaultCurrency: ({ currency }) => ({
@@ -1554,6 +1580,9 @@ const documentDefaultsHandlers = (model: Model, wsId: WorkspaceId | undefined) =
     ChangedDefaultNote: ({ value }) => ({
       model: { ...model, defaultsForm: { ...model.defaultsForm, defaultNote: value } },
     }),
+    ChangedDefaultEmailText: ({ field, value }) => ({
+      model: { ...model, defaultsForm: { ...model.defaultsForm, [field]: value } },
+    }),
     ToggledDefaultAutoSendPtd: ({ checked }) => ({
       model: {
         ...model,
@@ -1575,6 +1604,7 @@ const documentDefaultsHandlers = (model: Model, wsId: WorkspaceId | undefined) =
               paymentMethod: f.paymentMethod,
               paymentRounding: f.paymentRounding,
               defaultNote: Str.trim(f.defaultNote) || null,
+              emailTexts: buildWorkspaceEmailTexts(f),
               paymentTaxDocumentAutoSend: f.paymentTaxDocumentAutoSend,
             },
           }),

@@ -113,6 +113,10 @@ const DefaultsForm = Schema.Struct({
   paymentMethod: Schema.Literals(["bank_transfer", "cash", "card", "other"]),
   paymentRounding: Schema.Literals(["none", "whole_unit"]),
   defaultNote: Schema.String,
+  emailDocumentSubject: Schema.String,
+  emailDocumentBody: Schema.String,
+  emailReminderSubject: Schema.String,
+  emailReminderBody: Schema.String,
   paymentTaxDocumentAutoSend: Schema.Boolean,
   saving: Schema.Boolean,
 });
@@ -309,6 +313,15 @@ export const Message = UiSchema.TaggedEnum({
   },
   ChangedDefaultRounding: { rounding: Schema.Literals(["none", "whole_unit"]) },
   ChangedDefaultNote: { value: Schema.String },
+  ChangedDefaultEmailText: {
+    field: Schema.Literals([
+      "emailDocumentSubject",
+      "emailDocumentBody",
+      "emailReminderSubject",
+      "emailReminderBody",
+    ]),
+    value: Schema.String,
+  },
   ToggledDefaultAutoSendPtd: { checked: Schema.Boolean },
   ClickedSaveDefaults: {},
 

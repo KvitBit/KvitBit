@@ -1033,7 +1033,48 @@ const documentLifecycleRoutes: ReadonlyArray<DemoRoute> = [
   },
 ];
 
+const demoPreviewSubject = (purpose: string, language: string, num: string, issuer: string) => {
+  const base = language === "cs" ? `Faktura ${num} – ${issuer}` : `Invoice ${num} – ${issuer}`;
+  if (purpose !== "reminder") return base;
+  return language === "cs" ? `Upomínka: ${base}` : `Payment reminder: ${base}`;
+};
+
+const demoPreviewBody = (purpose: string, language: string, num: string, issuer: string) => {
+  if (purpose === "reminder") {
+    return language === "cs"
+      ? `Dobrý den,\n\ndovolujeme si připomenout úhradu faktury č. ${num}.\n\nS pozdravem,\n${issuer}`
+      : `Hello,\n\nThis is a friendly reminder regarding Invoice ${num}.\n\nBest regards,\n${issuer}`;
+  }
+  return language === "cs"
+    ? `Dobrý den,\n\nv příloze zasíláme fakturu č. ${num}.\n\nS pozdravem,\n${issuer}`
+    : `Hello,\n\nPlease find attached Invoice ${num}.\n\nBest regards,\n${issuer}`;
+};
+
 const deliveryAndHistoryRoutes: ReadonlyArray<DemoRoute> = [
+  {
+    method: "POST",
+    path: "/api/v1/workspaces/:workspaceId/documents/:documentId/deliveries/preview",
+    respond: ({ params, body }) => {
+      const found = Option.getOrUndefined(
+        Arr.findFirst(documents, (d) => d.id === params["documentId"]),
+      );
+      const input = Option.getOrUndefined(decodeDelivery(body));
+      const purpose = input?.purpose ?? "document";
+      const language = input?.language ?? "en";
+      const num = found?.number ?? "2026-0001";
+      const issuer = "KvitBit s.r.o.";
+      const to = [...(input?.to ?? found?.contact.billingEmails ?? ["billing@example.com"])];
+      return {
+        purpose,
+        to,
+        language,
+        subject: input?.subject ?? demoPreviewSubject(purpose, language, num, issuer),
+        body: input?.body ?? demoPreviewBody(purpose, language, num, issuer),
+        attachments: [{ filename: `${num}.pdf`, contentType: "application/pdf" }],
+        armsReminders: purpose === "document",
+      };
+    },
+  },
   {
     method: "POST",
     path: "/api/v1/workspaces/:workspaceId/documents/:documentId/deliveries",

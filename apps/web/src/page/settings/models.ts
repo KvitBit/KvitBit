@@ -6,6 +6,7 @@ import {
   BankAccountId,
   CurrencyCode,
   type DocumentKind,
+  EmailTexts,
   Hex,
   ImageRef,
   ISO_CURRENCY_CODES,
@@ -59,6 +60,7 @@ export const WorkspaceDefaults = Schema.Struct({
   defaultNote: Schema.NullOr(Schema.String),
   paymentRounding: PaymentRounding,
   paymentTaxDocumentAutoSend: Schema.Boolean,
+  emailTexts: EmailTexts.pipe(Schema.NullOr, Schema.optional),
 });
 export type WorkspaceDefaults = typeof WorkspaceDefaults.Type;
 

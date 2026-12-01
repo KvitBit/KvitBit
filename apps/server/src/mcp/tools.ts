@@ -278,21 +278,28 @@ const templatePreviewInput = Effect.fn("templatePreviewInput")(function* (
   template: TemplateView,
   patch: DocumentPatch | undefined,
 ) {
-  const { number, refreshParties, fx, ...fields } = patch ?? {};
+  const { number, refreshParties, fx, emailTexts, ...fields } = patch ?? {};
   if (template["archived"] === true || number !== undefined || refreshParties !== undefined) {
     return yield* Conflict.make({ reason: "illegal_transition" });
   }
   const {
     name: _name,
     fx: templateFx,
+    emailTexts: templateEmailTexts,
     ...defaults
   } = yield* Schema.decodeUnknownEffect(Schema.toType(TemplateInput))(template["input"]).pipe(
     Effect.orDie,
   );
   const resolvedFx = fx === undefined ? templateFx : fx;
+  const resolvedEmailTexts = emailTexts === undefined ? templateEmailTexts : emailTexts;
+  const emailTextsField =
+    resolvedEmailTexts !== null && resolvedEmailTexts !== undefined
+      ? { emailTexts: resolvedEmailTexts }
+      : undefined;
   return {
     ...defaults,
     ...fields,
+    ...emailTextsField,
     contact: fields.contact ?? defaults.contact,
     lines: fields.lines ?? defaults.lines,
     ...(resolvedFx !== null && resolvedFx !== undefined ? { fx: resolvedFx } : undefined),

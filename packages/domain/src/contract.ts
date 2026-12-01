@@ -6,6 +6,7 @@ export * from "./action";
 export * from "./caller";
 export * from "./contact";
 export * from "./currencies";
+export * from "./emailTexts";
 export * from "./errors";
 export * from "./ids";
 export * from "./modules/audit";

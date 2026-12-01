@@ -1188,6 +1188,7 @@ const mergeWorkspaceDefaults = (
   paymentRounding: defaults.paymentRounding ?? row.defaults.paymentRounding,
   paymentTaxDocumentAutoSend:
     defaults.paymentTaxDocumentAutoSend ?? row.defaults.paymentTaxDocumentAutoSend,
+  emailTexts: defaults.emailTexts === undefined ? row.defaults.emailTexts : defaults.emailTexts,
 });
 
 const mergeReminderPolicy = (

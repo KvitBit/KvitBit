@@ -49,8 +49,26 @@ export const SendInput = Schema.Struct({
   language: Schema.optionalKey(Locale),
   reminders: Schema.optionalKey(Schema.Boolean), // absent: Document → Contact → Workspace (rule D16)
   purpose: Schema.optionalKey(DeliveryPurpose),
+  subject: Schema.optionalKey(Schema.String),
+  body: Schema.optionalKey(Schema.String),
 });
 export type SendInput = typeof SendInput.Type;
+
+export const SendPreviewResult = Schema.Struct({
+  purpose: DeliveryPurpose,
+  to: Schema.Array(Schema.String),
+  language: Locale,
+  subject: Schema.String,
+  body: Schema.String,
+  attachments: Schema.Array(
+    Schema.Struct({
+      filename: Schema.String,
+      contentType: Schema.String,
+    }),
+  ),
+  armsReminders: Schema.Boolean,
+});
+export type SendPreviewResult = typeof SendPreviewResult.Type;
 
 /** @public Query fields for the document PDF endpoint. */
 export const PdfQuery = {
@@ -238,6 +256,14 @@ export class DocumentsGroup extends HttpApiGroup.make("documents")
       success: Accepted(DeliveryQueued),
       error: [NotFound.schema, Conflict.schema, Invalid.schema, Unavailable.schema],
     }).annotate(OpenApi.Summary, "Send a document by email"),
+  )
+  .add(
+    HttpApiEndpoint.post("previewSend", "/:documentId/deliveries/preview", {
+      params: DocParams,
+      payload: SendInput,
+      success: SendPreviewResult,
+      error: [NotFound.schema, Conflict.schema, Invalid.schema, Unavailable.schema],
+    }).annotate(OpenApi.Summary, "Preview recipients, subject, body and attachments for a send"),
   )
   .add(
     HttpApiEndpoint.get("pdf", "/:documentId/pdf", {

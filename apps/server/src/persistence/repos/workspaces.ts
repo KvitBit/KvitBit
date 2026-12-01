@@ -8,6 +8,7 @@ import {
   BankAccountId,
   Conflict,
   CurrencyCode,
+  EmailTexts,
   Hex,
   ImageRef,
   InvitationId,
@@ -134,6 +135,10 @@ const encodeWorkspace: TableSpec<WorkspaceRow>["encode"] = (row) => ({
   default_language: row.defaults.language,
   default_due_days: row.defaults.dueDays,
   default_note: row.defaults.defaultNote,
+  email_texts:
+    row.defaults.emailTexts !== null && row.defaults.emailTexts !== undefined
+      ? toJsonb(row.defaults.emailTexts)
+      : null,
   default_payment_method: row.defaults.paymentMethod,
   payment_rounding: row.defaults.paymentRounding,
   auto_send_payment_tax_document: row.defaults.paymentTaxDocumentAutoSend,
@@ -193,6 +198,10 @@ const decodeWorkspace = (
       defaultNote: decodeNullableString(row["default_note"] ?? null),
       paymentRounding: decodePaymentRounding(row["payment_rounding"]),
       paymentTaxDocumentAutoSend: Boolean(row["auto_send_payment_tax_document"]),
+      emailTexts:
+        row["email_texts"] === null || row["email_texts"] === undefined
+          ? null
+          : Option.getOrNull(Schema.decodeUnknownOption(EmailTexts)(row["email_texts"])),
     },
     bankAccountByCurrency,
     reminders: {
@@ -289,6 +298,7 @@ const workspaceSpec: TableSpec<WorkspaceRow> = {
       "default_language",
       "default_due_days",
       "default_note",
+      "email_texts",
       "default_payment_method",
       "payment_rounding",
       "auto_send_payment_tax_document",

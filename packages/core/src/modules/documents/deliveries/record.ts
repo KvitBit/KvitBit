@@ -47,6 +47,7 @@ export const DeliveryRecord = Schema.Struct({
   replyTo: Schema.NullOr(Schema.String),
   language: Locale,
   subject: Schema.String,
+  body: Schema.String,
   /** The document as queued (J3); the PDF attachment is rendered from it. */
   view: DeliveryViewCodec,
   attachment: Schema.Struct({
