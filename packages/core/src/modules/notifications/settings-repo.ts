@@ -11,7 +11,6 @@ import type {
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
@@ -32,12 +31,7 @@ export interface WorkspacePreferenceRecord {
   readonly channel: NotificationChannel;
   readonly enabled: boolean;
   readonly digestMode: DigestMode;
-  /** When the override entered its current digest mode (stored as `updated_at`). */
-  readonly modeSince: string;
 }
-
-/** An override to store; the repo keeps `modeSince` unless `digestMode` changes. */
-export type OverrideWrite = Omit<WorkspacePreferenceRecord, "modeSince">;
 
 export interface TimingChange {
   readonly timeZone?: string | undefined;
@@ -77,7 +71,7 @@ export class NotificationSettingsRepo extends Context.Service<
     readonly overridesOfUser: (
       userId: UserId,
     ) => Effect.Effect<ReadonlyArray<WorkspacePreferenceRecord>, Fail>;
-    readonly setOverride: (row: OverrideWrite) => Effect.Effect<void, Fail>;
+    readonly setOverride: (row: WorkspacePreferenceRecord) => Effect.Effect<void, Fail>;
     readonly removeOverride: (
       key: Pick<WorkspacePreferenceRecord, "workspaceId" | "userId" | "topic" | "channel">,
     ) => Effect.Effect<void, Fail>;
@@ -160,18 +154,9 @@ const overrideOps = (
     overridesOfUser: Effect.fn("NotificationSettingsRepo.overridesOfUser")((userId) =>
       list((r) => r.userId === userId),
     ),
-    setOverride: Effect.fn("NotificationSettingsRepo.setOverride")(function* (row) {
-      const clock = yield* DateTime.now;
-      const at = DateTime.formatIso(clock);
-      yield* Ref.update(overrides, (all) => {
-        const previous = all.get(overrideKey(row));
-        const modeSince =
-          previous !== undefined && previous.digestMode === row.digestMode
-            ? previous.modeSince
-            : at;
-        return new Map(all).set(overrideKey(row), { ...row, modeSince });
-      });
-    }),
+    setOverride: Effect.fn("NotificationSettingsRepo.setOverride")((row) =>
+      Ref.update(overrides, (all) => new Map(all).set(overrideKey(row), row)),
+    ),
     removeOverride: Effect.fn("NotificationSettingsRepo.removeOverride")((key) =>
       Ref.update(overrides, (all) => {
         const next = new Map(all);

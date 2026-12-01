@@ -375,6 +375,77 @@ test("a topic moved from daily to weekly does not repeat alerts the daily digest
   );
 });
 
+const atZ = (iso: string) => TestClock.setTime(Date.parse(iso));
+
+const mondayDigest = Effect.gen(function* () {
+  yield* atZ("2026-12-07T07:05:00.000Z");
+  return yield* sendDigests();
+});
+
+/** User weekly, override daily; Thursday's daily digest lists the Wednesday api-key alert. */
+const dailyOverOverride = Effect.gen(function* () {
+  const s = yield* setup;
+  yield* personal(s.admin, "workspace.api_key_created", "weekly");
+  yield* override(s.admin, "workspace.api_key_created", "daily");
+  yield* atZ("2026-12-02T07:05:00.000Z");
+  yield* sendDigests();
+  yield* atZ("2026-12-02T08:00:00.000Z");
+  yield* raiseApiKey(s.owner);
+  yield* fanoutAll;
+  const thursday = yield* thursdayDigest;
+  yield* atZ("2026-12-03T09:00:00.000Z");
+  return { s, thursday };
+});
+
+describe("digest switches through overrides", () => {
+  test("override daily -> weekly does not repeat the daily-digested alert", async () => {
+    await run(
+      Effect.gen(function* () {
+        const { s, thursday } = yield* dailyOverOverride;
+        expect(thursday.sent).toBe(1);
+        yield* override(s.admin, "workspace.api_key_created", "weekly");
+        const monday = yield* mondayDigest;
+        expect(monday).toBe(0);
+      }),
+    );
+  });
+
+  test("override removed back to a weekly user preference does not repeat", async () => {
+    await run(
+      Effect.gen(function* () {
+        const { s, thursday } = yield* dailyOverOverride;
+        expect(thursday.sent).toBe(1);
+        yield* Effect.flatMap(WorkspaceAlertPreferences, (prefs) =>
+          prefs.set(s.admin, [
+            { topic: "workspace.api_key_created", channel: "email", enabled: true, inherit: true },
+          ]),
+        );
+        const monday = yield* mondayDigest;
+        expect(monday).toBe(0);
+      }),
+    );
+  });
+
+  test("override equal to the user mode, then the user preference changes: still digested", async () => {
+    await run(
+      Effect.gen(function* () {
+        const s = yield* setup;
+        yield* personal(s.admin, "workspace.api_key_created", "weekly");
+        yield* atZ("2026-12-02T08:00:00.000Z");
+        yield* raiseApiKey(s.owner);
+        yield* fanoutAll;
+        yield* atZ("2026-12-02T09:00:00.000Z");
+        yield* override(s.admin, "workspace.api_key_created", "weekly");
+        yield* atZ("2026-12-02T10:00:00.000Z");
+        yield* personal(s.admin, "workspace.api_key_created", "daily");
+        const thursday = yield* thursdayDigest;
+        const monday = yield* mondayDigest;
+        expect(thursday.sent + monday).toBe(1);
+      }),
+    );
+  });
+});
+
 describe("WorkspaceAlertPreferences", () => {
   test("an override beats the user preference and inherit drops it", async () => {
     await run(

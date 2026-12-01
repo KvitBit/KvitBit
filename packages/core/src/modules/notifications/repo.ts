@@ -16,7 +16,6 @@ import type {
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -43,12 +42,7 @@ export interface NotificationPreference {
   readonly enabled: boolean;
   /** Email cadence (ADR-0011); other channels store `instant`. */
   readonly digestMode: DigestMode;
-  /** When the row entered its current digest mode (stored as `updated_at`, ADR-0011). */
-  readonly modeSince: string;
 }
-
-/** A preference to store; the repo keeps `modeSince` unless `digestMode` changes. */
-export type PreferenceWrite = Omit<NotificationPreference, "modeSince">;
 
 type Fail = StoreUnavailable;
 
@@ -118,7 +112,7 @@ export class NotificationsRepo extends Context.Service<
       userIds: ReadonlyArray<UserId>,
       topic: string,
     ) => Effect.Effect<ReadonlyArray<NotificationPreference>, Fail>;
-    readonly setPreference: (preference: PreferenceWrite) => Effect.Effect<void, Fail>;
+    readonly setPreference: (preference: NotificationPreference) => Effect.Effect<void, Fail>;
     /** Every stored preference of one user (account settings). */
     readonly preferencesOfUser: (
       userId: UserId,
@@ -156,6 +150,10 @@ export class NotificationsRepo extends Context.Service<
       before: string,
     ) => Effect.Effect<ReadonlyArray<NotificationDeliveryRecord>, Fail>;
     /** Cross-tenant (digest sweep): `deferred` deliveries with `deliverAfter <= at`. */
+    /** Those of `ids` with an email delivery row (sent instantly, or listed in a digest). */
+    readonly emailedAmong: (
+      ids: ReadonlyArray<NotificationId>,
+    ) => Effect.Effect<ReadonlyArray<NotificationId>, Fail>;
     readonly findDueDeferred: (
       at: string,
     ) => Effect.Effect<ReadonlyArray<NotificationDeliveryRecord>, Fail>;
@@ -246,18 +244,9 @@ const inboxOps = (
       (p) => p.topic === topic && userIds.includes(p.userId),
     );
   }),
-  setPreference: Effect.fn("NotificationsRepo.setPreference")(function* (preference) {
-    const clock = yield* DateTime.now;
-    const at = DateTime.formatIso(clock);
-    yield* Ref.update(prefs, (all) => {
-      const previous = all.get(prefKey(preference));
-      const modeSince =
-        previous !== undefined && previous.digestMode === preference.digestMode
-          ? previous.modeSince
-          : at;
-      return new Map(all).set(prefKey(preference), { ...preference, modeSince });
-    });
-  }),
+  setPreference: Effect.fn("NotificationsRepo.setPreference")((preference) =>
+    Ref.update(prefs, (all) => new Map(all).set(prefKey(preference), preference)),
+  ),
 });
 
 const unreadOf = (
@@ -352,7 +341,16 @@ const deliveryOps = (
   | "deliveriesOfEvent"
   | "findStaleDeliveries"
   | "findDueDeferred"
+  | "emailedAmong"
 > => ({
+  emailedAmong: Effect.fn("NotificationsRepo.emailedAmong")(function* (ids) {
+    if (ids.length === 0) return [];
+    const rows = yield* deliveries.listGlobal({
+      where: { channel: "email" },
+      whereIn: { notificationId: ids },
+    });
+    return EffectArray.dedupe(EffectArray.map(rows, (r) => r.notificationId));
+  }),
   findDueDeferred: Effect.fn("NotificationsRepo.findDueDeferred")((at) =>
     deliveries.listGlobal({
       where: { status: "deferred" },

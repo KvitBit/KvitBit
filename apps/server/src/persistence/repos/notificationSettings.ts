@@ -3,7 +3,7 @@
  * `workspace_notification_preferences` (ADR-0011). Rows are user-level; the `auth.user` and
  * membership foreign keys remove them with the account or membership.
  */
-import { NotificationSettingsRepo, type WorkspacePreferenceRecord } from "@kvitbit/core";
+import { NotificationSettingsRepo } from "@kvitbit/core";
 import { DigestMode, NotificationChannel, UserId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -16,7 +16,7 @@ import { col, type DbRow } from "../table";
 
 type Repo = NotificationSettingsRepo["Service"];
 type Settings = Effect.Success<ReturnType<Repo["settingsOf"]>>[number];
-type Override = WorkspacePreferenceRecord;
+type Override = Parameters<Repo["setOverride"]>[0];
 
 const text = decodeStored(Schema.String);
 const nullableText = decodeStored(Schema.NullOr(Schema.String));
@@ -54,11 +54,7 @@ const decodeOverride = (row: DbRow): Override => ({
   channel: decodeStored(NotificationChannel)(row["channel"]),
   enabled: row["enabled"] === true,
   digestMode: decodeStored(DigestMode)(row["digest_mode"]),
-  modeSince: text(row["updated_at"]),
 });
-
-/** `updated_at` doubles as the instant the override entered its digest mode (ADR-0011). */
-const OVERRIDE_SELECT = `workspace_id, user_id, topic, channel, enabled, digest_mode, ${col.instant("updated_at")}`;
 
 const OVERRIDE_COLUMNS = "workspace_id, user_id, topic, channel, enabled, digest_mode";
 
@@ -143,7 +139,7 @@ const overrideOps = (
     overrides: Effect.fn("NotificationSettingsRepo.overrides")((workspaceId, userIds, topic) =>
       userIds.length === 0
         ? Effect.succeed([])
-        : sql<DbRow>`SELECT ${sql.unsafe(OVERRIDE_SELECT)} FROM workspace_notification_preferences
+        : sql<DbRow>`SELECT ${columns} FROM workspace_notification_preferences
             WHERE workspace_id = ${workspaceId} AND user_id IN ${sql.in([...userIds])}
             ${topic === undefined ? sql`` : sql`AND topic = ${topic}`}`.pipe(
             Effect.map(Arr.map(decodeOverride)),
@@ -151,7 +147,7 @@ const overrideOps = (
           ),
     ),
     overridesOfUser: Effect.fn("NotificationSettingsRepo.overridesOfUser")((userId) =>
-      sql<DbRow>`SELECT ${sql.unsafe(OVERRIDE_SELECT)} FROM workspace_notification_preferences
+      sql<DbRow>`SELECT ${columns} FROM workspace_notification_preferences
         WHERE user_id = ${userId}`.pipe(Effect.map(Arr.map(decodeOverride)), unavailable),
     ),
     setOverride: Effect.fn("NotificationSettingsRepo.setOverride")((r) =>
@@ -159,9 +155,7 @@ const overrideOps = (
         VALUES (${r.workspaceId}, ${r.userId}, ${r.topic}, ${r.channel}, ${r.enabled},
           ${r.digestMode})
         ON CONFLICT (workspace_id, user_id, topic, channel) DO UPDATE SET
-          enabled = excluded.enabled, digest_mode = excluded.digest_mode,
-          updated_at = CASE WHEN workspace_notification_preferences.digest_mode IS DISTINCT FROM
-            excluded.digest_mode THEN now() ELSE workspace_notification_preferences.updated_at END`.pipe(
+          enabled = excluded.enabled, digest_mode = excluded.digest_mode, updated_at = now()`.pipe(
         Effect.asVoid,
         unavailable,
       ),

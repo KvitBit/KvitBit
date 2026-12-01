@@ -5,21 +5,22 @@
  * compare-and-set before sending, so a crash after the claim loses that digest (at most once);
  * the inbox still holds every alert.
  */
-import type { Locale, UserId } from "@kvitbit/domain/contract";
+import { type Locale, NotificationDeliveryId, type UserId } from "@kvitbit/domain/contract";
 import { EmailSender } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import { newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
 import { UserDirectory } from "../workspaces/ports";
 import { WorkspacesRepo } from "../workspaces/repo";
 import type { NotificationRecord } from "./record";
 import { renderDigest } from "./render";
-import { type NotificationPreference, NotificationsRepo } from "./repo";
-import { type DigestKind, defaultSettings, dueDigest } from "./settings";
-import { NotificationSettingsRepo, type WorkspacePreferenceRecord } from "./settings-repo";
+import { NotificationsRepo } from "./repo";
+import { type DigestKind, defaultSettings, dueDigest, resolvePreference } from "./settings";
+import { NotificationSettingsRepo } from "./settings-repo";
 import { TOPIC_POLICY } from "./topics";
 
 const KINDS = ["daily", "weekly"] as const satisfies ReadonlyArray<DigestKind>;
@@ -40,45 +41,59 @@ const digestRows = Effect.fn("digestRows")(function* (
   const overrides = yield* settingsRepo.overridesOfUser(userId);
   return EffectArray.filter(rows, (row) => {
     if (!(row.topic in TOPIC_POLICY) || row.severity === "critical") return false;
-    const since = digestSince(kind, ruleOf(overrides, user, row));
-    // Rows from before the topic entered this mode went out by its earlier cadence.
-    return since !== null && Date.parse(row.createdAt) > since;
+    const match = (p: { readonly topic: string; readonly channel: string }) =>
+      p.topic === row.topic && p.channel === "email";
+    const email = resolvePreference({
+      mandatory: false,
+      channel: "email",
+      override: Option.getOrUndefined(
+        EffectArray.findFirst(overrides, (o) => o.workspaceId === row.workspaceId && match(o)),
+      ),
+      user: Option.getOrUndefined(EffectArray.findFirst(user, match)),
+    });
+    return email.enabled && email.digestMode === kind;
   });
 });
 
-interface Rules {
-  readonly override: WorkspacePreferenceRecord | undefined;
-  readonly user: NotificationPreference | undefined;
-}
-
-const ruleOf = (
-  overrides: ReadonlyArray<WorkspacePreferenceRecord>,
-  user: ReadonlyArray<NotificationPreference>,
-  row: NotificationRecord,
-): Rules => {
-  const match = (p: { readonly topic: string; readonly channel: string }) =>
-    p.topic === row.topic && p.channel === "email";
-  const override = EffectArray.findFirst(
-    overrides,
-    (o) => o.workspaceId === row.workspaceId && match(o),
+/** Drops rows already emailed: instantly before a mode switch, or by an earlier digest. */
+const notEmailed = Effect.fn("notEmailed")(function* (rows: ReadonlyArray<NotificationRecord>) {
+  const emailed = yield* (yield* NotificationsRepo).emailedAmong(
+    EffectArray.map(rows, (r) => r.id),
   );
-  return {
-    override: Option.getOrUndefined(override),
-    user: Option.getOrUndefined(EffectArray.findFirst(user, match)),
-  };
-};
+  return EffectArray.filter(rows, (r) => !emailed.includes(r.id));
+});
 
 /**
- * Since when the row's topic has been in digest mode `kind` (epoch millis), or null when it is
- * not. An override equal to the user preference continues the user preference's window.
+ * Records each listed row as emailed (a `sent` email delivery addressed to the digest), so a
+ * later digest of any kind never repeats it. Written before the send: at most once.
  */
-const digestSince = (kind: DigestKind, { override, user }: Rules): number | null => {
-  const rule = override ?? user;
-  if (rule === undefined || !rule.enabled || rule.digestMode !== kind) return null;
-  const since = Date.parse(rule.modeSince);
-  const sameAsUser = override !== undefined && user?.digestMode === kind && user.enabled;
-  return sameAsUser ? Math.min(since, Date.parse(user.modeSince)) : since;
-};
+const markDigested = Effect.fn("markDigested")(function* (
+  items: ReadonlyArray<NotificationRecord>,
+  key: string,
+  at: string,
+) {
+  const repo = yield* NotificationsRepo;
+  for (const row of items) {
+    const id = yield* newId(NotificationDeliveryId.make);
+    yield* repo.insertDelivery({
+      id,
+      workspaceId: row.workspaceId,
+      revision: 1,
+      notificationId: row.id,
+      channel: "email",
+      targetAddress: "digest",
+      status: "sent",
+      deliverAfter: null,
+      workflowAttempt: 0,
+      idempotencyKey: `${key}:${row.id}`,
+      attempts: 1,
+      lastError: null,
+      sentAt: at,
+      updatedAt: at,
+      createdAt: at,
+    });
+  }
+});
 
 const liveWorkspaceIds = Effect.fn("liveWorkspaceIds")(function* (userId: UserId) {
   const memberships = yield* (yield* WorkspacesRepo).listMembershipsOfUser(userId);
@@ -88,7 +103,7 @@ const liveWorkspaceIds = Effect.fn("liveWorkspaceIds")(function* (userId: UserId
 const sendDigestEmail = Effect.fn("sendDigestEmail")(function* (
   userId: UserId,
   kind: DigestKind,
-  slot: string,
+  key: string,
   items: EffectArray.NonEmptyReadonlyArray<NotificationRecord>,
 ) {
   const [user] = yield* (yield* UserDirectory).lookup([userId]);
@@ -108,7 +123,7 @@ const sendDigestEmail = Effect.fn("sendDigestEmail")(function* (
       attachments: [],
       tags: { template: `alert.digest.${kind}`, workspaceId: first.workspaceId, language: locale },
     },
-    { idempotencyKey: `digest:${userId}:${kind}:${slot}` },
+    { idempotencyKey: key },
   );
   return true;
 });
@@ -128,16 +143,21 @@ const digestUser = Effect.fn("digestUser")(function* (
   const store = yield* CoreStore;
   const claimed = yield* store.transaction(settingsRepo.claimDigest(userId, kind, last, at));
   if (!claimed) return false;
-  const since =
-    last ??
-    DateTime.formatIso(DateTime.subtractDuration(DateTime.makeUnsafe(slot), PERIOD_MILLIS[kind]));
+  // At least one full period back: a clock restarted by a mode switch must not drop rows that
+  // waited under the old mode; already emailed rows are filtered out below.
+  const periodStart = DateTime.formatIso(
+    DateTime.subtractDuration(DateTime.makeUnsafe(slot), PERIOD_MILLIS[kind]),
+  );
+  const since = last !== null && Date.parse(last) < Date.parse(periodStart) ? last : periodStart;
   const workspaceIds = yield* liveWorkspaceIds(userId);
   const notificationsRepo = yield* NotificationsRepo;
   const rows = yield* notificationsRepo.listSince(userId, workspaceIds, since);
-  const items = yield* digestRows(userId, kind, rows);
-  return EffectArray.isReadonlyArrayNonEmpty(items)
-    ? yield* sendDigestEmail(userId, kind, slot, items)
-    : false;
+  const inMode = yield* digestRows(userId, kind, rows);
+  const items = yield* notEmailed(inMode);
+  if (!EffectArray.isReadonlyArrayNonEmpty(items)) return false;
+  const key = `digest:${userId}:${kind}:${slot}`;
+  yield* store.transaction(markDigested(items, key, at));
+  return yield* sendDigestEmail(userId, kind, key, items);
 });
 
 const logFailure = (userId: UserId) => (cause: Cause.Cause<unknown>) =>

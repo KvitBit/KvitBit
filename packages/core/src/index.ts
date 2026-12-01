@@ -126,7 +126,6 @@ export {
   type UnreadCount,
   Webhooks,
   WorkspaceAlertPreferences,
-  type WorkspacePreferenceRecord,
 } from "./modules/notifications";
 export * as NumberingModule from "./modules/numbering";
 export { NumberingSeriesLive, NumberingSeriesRepo } from "./modules/numbering";

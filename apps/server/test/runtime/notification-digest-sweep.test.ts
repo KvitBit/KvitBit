@@ -14,7 +14,6 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Ref from "effect/Ref";
 import * as Str from "effect/String";
-import * as SqlClient from "effect/sql/SqlClient";
 import { notificationDigestSweep } from "../../src/runtime/crons";
 import { runSqlCore } from "../persistence/conformance/sqlCore";
 
@@ -201,9 +200,6 @@ test("digest sweep sends one email per due user and none on a rerun", async () =
           digestMode: "daily",
         });
       }
-      // The topic entered daily mode before the seeded rows (modeSince = updated_at).
-      const sql = yield* SqlClient.SqlClient;
-      yield* sql`UPDATE notification_preferences SET updated_at = '2026-11-22T00:00:00Z'`;
       yield* notificationDigestSweep;
       const first = yield* Ref.get(capture.sent);
       yield* notificationDigestSweep;
