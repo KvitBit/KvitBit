@@ -38,7 +38,7 @@ Covered files and guarded symbols:
 - `infra/alchemy/src/bootstrap.ts` & `infra/alchemy/alchemy.run.ts`: `declareKvitbitStack` (targeted feedback/ALTCHA/Resend/turbo-cache/mobile-signing-key secret bootstraps declare only their single secret container), `assertTargetedSecretSelection`, `altchaSecretFqn`, `feedbackSecretFqn`, `resendSecretFqn`, `turboCacheSecretFqn`, `mobileSigningKeySecretFqn`, `loadAlchemyStackConfig` (preserves Alchemy CLI `--env-file` / `.env` `ConfigProvider`)
 - `.github/workflows/deploy.yml`: `"Validate GCP deployment variables"` step (with `KVITBIT_REPO_VARS_JSON: ${{ toJSON(vars) }}`), Secret Manager preflight (including `kvitbit-prod-altcha-hmac-key`, `kvitbit-prod-turbo-cache-token`, and `kvitbit-prod-mobile-updates-signing-key`), targeted secret bootstraps (`bootstrap_feedback_secret`, `bootstrap_altcha_secret`, `bootstrap_resend_secret`, `bootstrap_turbo_cache_secret`, `bootstrap_mobile_signing_key_secret`), and Alchemy env pass-through
 
-If `git diff d774232c -- <those paths>` is non-empty, run the check.
+If `git diff 78ac21f2 -- <those paths>` is non-empty, run the check.
 
 ## Run
 
@@ -79,7 +79,7 @@ The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `
 
 ## Coverage record
 
-- Sync commit: `d774232c` (deploy preflight requires `KVITBIT_SECRETS_ACTIVE_KID` for an enabled keyring in bootstrap modes too, matching `validateStack`; boolean normalization covers 7 flags; all 12 tests / 950,700 enumerated cases pass on Bun 1.4.4). The enumeration asserts the bootstrap active-kid refusal; the remaining keyring guards are tested in `infra/alchemy/test/stack.test.ts`.
+- Sync commit: `78ac21f2` (in sync: `WorkflowHandlersLive` also registers `AddressBookProbe` and `main.ts`/`worker.ts` doc counts changed, with no config-contract change; all 12 tests / 950,700 enumerated cases pass on Bun 1.4.4). Previous: `d774232c` (deploy preflight requires `KVITBIT_SECRETS_ACTIVE_KID` for an enabled keyring in bootstrap modes too, matching `validateStack`; boolean normalization covers 7 flags; all 12 tests / 950,700 enumerated cases pass on Bun 1.4.4). The enumeration asserts the bootstrap active-kid refusal; the remaining keyring guards are tested in `infra/alchemy/test/stack.test.ts`.
 - Able-to-fail, recorded 2026-11-27, each reverted with `git checkout` and re-run green:
   - `apps/server/src/config-contract.ts`: disabled prod `driver !== "gcs"` guard -> fails (`server KVITBIT_ENV=production ... blob=local/absent: expected ok=false, got ok=true`).
   - `apps/server/src/config-contract.ts`: removed `"staging"` from strict email branch -> fails (`server KVITBIT_ENV=staging ... emailMode=absent secrets=none ...: expected ok=false, got ok=true`).
