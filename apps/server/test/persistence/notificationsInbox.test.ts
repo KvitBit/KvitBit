@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import { CoreStore, NotificationsRepo } from "@kvitbit/core";
-import { AlertEventId, NotificationId, UserId, WorkspaceId } from "@kvitbit/domain/contract";
+import {
+  AlertEventId,
+  NotificationDeliveryId,
+  NotificationId,
+  UserId,
+  WorkspaceId,
+} from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -129,5 +135,45 @@ test("SQL inbox: keyset paging, workspace filter, unread summary, markRead, pref
         { userId: user, topic: "member.joined", channel: "email", enabled: false },
       ]);
     }).pipe(Effect.provide(Database)),
+  );
+});
+
+const delivery = (n: number, channel: "email" | "push", targetAddress: string) => ({
+  id: NotificationDeliveryId.make(id(900 + n)),
+  workspaceId: ws,
+  notificationId: NotificationId.make(id(1)),
+  channel,
+  targetAddress,
+  status: "queued" as const,
+  revision: 1,
+  workflowAttempt: 0,
+  idempotencyKey: `delivery-${n}`,
+  attempts: 0,
+  lastError: null,
+  sentAt: null,
+  updatedAt: at(20),
+  createdAt: at(20),
+});
+
+// ADR-0010: deliveries are unique per (notification, channel, target), one push row per device.
+test("SQL deliveries: email plus one push row per device; a retried insert returns the stored row", async () => {
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      const { repo, store } = yield* seed;
+      const email = yield* store.transaction(
+        repo.insertDelivery(delivery(1, "email", "u@example.test")),
+      );
+      const phone = yield* store.transaction(repo.insertDelivery(delivery(2, "push", id(501))));
+      const tablet = yield* store.transaction(repo.insertDelivery(delivery(3, "push", id(502))));
+      const retried = yield* store.transaction(repo.insertDelivery(delivery(4, "push", id(501))));
+      expect([email.id, phone.id, tablet.id]).toEqual([
+        NotificationDeliveryId.make(id(901)),
+        NotificationDeliveryId.make(id(902)),
+        NotificationDeliveryId.make(id(903)),
+      ]);
+      expect(retried.id).toBe(phone.id);
+      const all = yield* repo.deliveriesOfEvent(ws, AlertEventId.make(id(101)));
+      expect(all.length).toBe(3);
+    }).pipe(Effect.provide(Database), Effect.scoped),
   );
 });

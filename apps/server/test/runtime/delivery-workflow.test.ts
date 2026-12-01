@@ -29,6 +29,7 @@ import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { PgliteTestDatabase } from "../../src/persistence";
 import {
   DEFAULT_DELIVERY_RETRY_SCHEDULE,
+  DisabledPushPortsForTests,
   DocumentDeliveryWorkflow,
   makeWorkflowHandlersLayer,
 } from "../../src/runtime/workflows";
@@ -49,6 +50,7 @@ test.each([
     };
     const attemptedKeys: string[] = [];
     const workflow = makeWorkflowHandlersLayer({ deliveryRetrySchedule: Schedule.recurs(2) }).pipe(
+      Layer.provide(DisabledPushPortsForTests),
       Layer.provideMerge(WorkflowEngine.layerMemory),
     );
     const email = EmailSender.of({

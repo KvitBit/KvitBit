@@ -1,7 +1,7 @@
 /**
  * Member Alerts (ADR-0009): topics, severities, channels and the versioned `params_json`
  * payloads. The literal lists mirror the `alert_severity`, `alert_event_status` and
- * `notification_channel` enums of packages/db (domain-parity test).
+ * `notification_channel` and `push_platform` enums of packages/db (domain-parity test).
  */
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -12,8 +12,12 @@ export type AlertSeverity = typeof AlertSeverity.Type;
 export const AlertEventStatus = Schema.Literals(["pending", "fanning_out", "fanned_out", "failed"]);
 export type AlertEventStatus = typeof AlertEventStatus.Type;
 
-export const NotificationChannel = Schema.Literals(["in_app", "email"]);
+export const NotificationChannel = Schema.Literals(["in_app", "email", "push"]);
 export type NotificationChannel = typeof NotificationChannel.Type;
+
+/** ADR-0010 push transports; mirrors the `push_platform` enum. */
+export const PushPlatform = Schema.Literals(["android_fcm", "ios_apns", "web_push"]);
+export type PushPlatform = typeof PushPlatform.Type;
 
 /** Topics; add one with a policy row in core and a params schema below. */
 export const AlertTopic = Schema.Literals([

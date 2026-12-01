@@ -23,7 +23,14 @@ export const patchFor = ({
 }: {
   readonly data: Preferences;
   readonly toggle: Toggle;
-}) => ViewModels.preferencePatch({ rows: ViewModels.preferenceRows(data), ...toggle });
+}) =>
+  ViewModels.preferencePatch({
+    rows: ViewModels.preferenceRowsFor({
+      prefs: data,
+      channels: ViewModels.notificationChannels(true),
+    }),
+    ...toggle,
+  });
 
 /** Sets one toggle; a topic and channel the server did not list yet gets a row. */
 export const withToggle = ({

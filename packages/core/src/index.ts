@@ -117,6 +117,9 @@ export {
   NotificationsRepo,
   type PreferenceChange,
   type PreferenceView,
+  PushDevices,
+  PushDevicesLive,
+  PushDevicesRepo,
   type UnreadCount,
 } from "./modules/notifications";
 export * as NumberingModule from "./modules/numbering";

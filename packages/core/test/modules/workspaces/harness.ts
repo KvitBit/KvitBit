@@ -66,7 +66,7 @@ export const RECORD: RegistryRecord = {
 
 const env = Layer.merge(InMemoryPortsLive({ registry: { [ICO]: RECORD } }), TestClock.layer());
 const layer = WorkspacesTestLayer(USERS).pipe(Layer.provideMerge(env));
-type Env = Layer.Success<typeof layer>;
+export type Env = Layer.Success<typeof layer>;
 
 // Keep every field from the service response so exact assertions can see unexpected fields.
 const isBankAccountView = Schema.is(BankAccountViewFields);

@@ -12,6 +12,8 @@ import {
   NotificationChannel,
   NotificationId,
   Page,
+  PushDeviceId,
+  PushPlatform,
   Unavailable,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
@@ -74,6 +76,31 @@ export const SystemNoticeView = Schema.Struct({
 
 export const SystemNotices = Schema.Struct({ notices: Schema.Array(SystemNoticeView) });
 
+/** A registered push endpoint (ADR-0010); the token never leaves the server. */
+export const PushDeviceView = Schema.Struct({
+  id: PushDeviceId,
+  platform: PushPlatform,
+  deviceLabel: Schema.String,
+  lastSeenAt: Schema.String,
+});
+export type PushDeviceView = typeof PushDeviceView.Type;
+
+export const PushDevices = Schema.Struct({ devices: Schema.Array(PushDeviceView) });
+
+export const PushDeviceRegistration = Schema.Struct({
+  platform: PushPlatform,
+  /** FCM/APNs token, or the Web Push subscription JSON (`PushSubscription.toJSON()`). */
+  token: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(4096)),
+  deviceLabel: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(120)),
+});
+
+export const PushTestResult = Schema.Struct({ sent: Schema.Boolean });
+
+export const VapidPublicKey = Schema.Struct({
+  enabled: Schema.Boolean,
+  publicKey: Schema.NullOr(Schema.String),
+});
+
 const Errors = [Unavailable.schema, Forbidden.schema] as const;
 
 export class NotificationsGroup extends HttpApiGroup.make("notifications")
@@ -125,6 +152,39 @@ export class NotificationsGroup extends HttpApiGroup.make("notifications")
       success: SystemNotices,
       error: Errors,
     }).annotate(OpenApi.Summary, "List active system notices"),
+  )
+  .add(
+    HttpApiEndpoint.get("listPushDevices", "/account/push-devices", {
+      success: PushDevices,
+      error: Errors,
+    }).annotate(OpenApi.Summary, "List my push devices"),
+  )
+  .add(
+    HttpApiEndpoint.post("registerPushDevice", "/account/push-devices", {
+      payload: PushDeviceRegistration,
+      success: PushDeviceView,
+      error: [Invalid.schema, ...Errors],
+    }).annotate(OpenApi.Summary, "Register or refresh a push device"),
+  )
+  .add(
+    HttpApiEndpoint.delete("revokePushDevice", "/account/push-devices/:id", {
+      params: { id: PushDeviceId },
+      success: NoContent,
+      error: [NotFound.schema, ...Errors],
+    }).annotate(OpenApi.Summary, "Remove a push device"),
+  )
+  .add(
+    HttpApiEndpoint.post("testPushDevice", "/account/push-devices/:id/test", {
+      params: { id: PushDeviceId },
+      success: PushTestResult,
+      error: [NotFound.schema, ...Errors],
+    }).annotate(OpenApi.Summary, "Send a test push to a device"),
+  )
+  .add(
+    HttpApiEndpoint.get("vapidPublicKey", "/push/vapid-public-key", {
+      success: VapidPublicKey,
+      error: Errors,
+    }).annotate(OpenApi.Summary, "Get the Web Push VAPID public key"),
   )
   .middleware(SessionOnly)
   .middleware(EdgeGuard)

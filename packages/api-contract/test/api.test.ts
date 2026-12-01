@@ -58,6 +58,11 @@ notifications markAllRead POST /api/v1/notifications/read-all 200 -
 notifications getPreferences GET /api/v1/account/notification-preferences 200 -
 notifications updatePreferences PATCH /api/v1/account/notification-preferences 200 -
 notifications systemNotices GET /api/v1/system-notices 200 -
+notifications listPushDevices GET /api/v1/account/push-devices 200 -
+notifications registerPushDevice POST /api/v1/account/push-devices 200 -
+notifications revokePushDevice DELETE /api/v1/account/push-devices/:id 204 -
+notifications testPushDevice POST /api/v1/account/push-devices/:id/test 200 -
+notifications vapidPublicKey GET /api/v1/push/vapid-public-key 200 -
 workspace current GET {ws} 200 E
 workspace updateIssuingEntity PATCH {ws}/issuing-entity 200 ME
 workspace updateSettings PATCH {ws}/settings 200 ME
@@ -261,10 +266,10 @@ const hasError = (r: Reflected, status: number, sample: ErrorSample): boolean =>
   Arr.some(r.errors.get(status) ?? [], (schema) => Schema.is(schema)(sample));
 
 describe("Api definition integrity", () => {
-  test("has exactly the spec's 25 groups and 122 endpoints", () => {
+  test("has exactly the spec's 25 groups and 127 endpoints", () => {
     expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(25);
-    expect(reflected.length).toBe(122);
-    expect(spec.length).toBe(122);
+    expect(reflected.length).toBe(127);
+    expect(spec.length).toBe(127);
   });
 
   test.each(Arr.map(spec, (row) => [`${row.group}.${row.name}`, row] as const))(
@@ -461,6 +466,11 @@ notifications.markAllRead Inbox.markAllRead Unavailable,Forbidden
 notifications.getPreferences Inbox.preferences Unavailable,Forbidden
 notifications.updatePreferences Inbox.setPreferences Invalid,Unavailable,Forbidden
 notifications.systemNotices -
+notifications.listPushDevices PushDevices.list Unavailable,Forbidden
+notifications.registerPushDevice PushDevices.register Invalid,Unavailable,Forbidden
+notifications.revokePushDevice PushDevices.revoke NotFound,Unavailable,Forbidden
+notifications.testPushDevice PushDevices.sendTest NotFound,Unavailable,Forbidden
+notifications.vapidPublicKey PushSender Unavailable,Forbidden
 workspace.current Workspaces.current Unavailable,Forbidden
 workspace.updateIssuingEntity Workspaces.updateIssuingEntity Invalid,Conflict,Unavailable,Forbidden
 workspace.updateSettings Workspaces.updateSettings Invalid,Conflict,Unavailable,Forbidden

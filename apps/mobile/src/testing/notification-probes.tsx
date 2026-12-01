@@ -1,9 +1,11 @@
 /** Components that render one notification hook and hand its value to a test. */
 
+import type { PushDeviceView } from "@kvitbit/api-contract";
 import type { WorkspaceSummary } from "@kvitbit/domain/contract";
 import type { PreferenceRow } from "@kvitbit/ui-port/view-models";
 import { type Inbox, useInbox } from "../features/notifications/use-inbox";
 import { useNotificationPreferences } from "../features/notifications/use-notification-preferences";
+import { usePushDevices } from "../features/notifications/use-push-devices";
 import { useSystemNotices } from "../features/notifications/use-system-notices";
 import { useUnreadPoll } from "../features/notifications/use-unread-poll";
 
@@ -27,7 +29,7 @@ export function PreferencesProbe(props: {
   readonly loaded: ReadonlyArray<PreferenceRow> | null;
   readonly sink: (prefs: ReturnType<typeof useNotificationPreferences>) => void;
 }) {
-  props.sink(useNotificationPreferences(props.loaded));
+  props.sink(useNotificationPreferences({ loaded: props.loaded }));
   return null;
 }
 
@@ -36,5 +38,13 @@ export function SystemNoticesProbe(props: {
   readonly sink: (notices: ReturnType<typeof useSystemNotices>) => void;
 }) {
   props.sink(useSystemNotices({ signedIn: props.signedIn, retryAfter: "10 millis" }));
+  return null;
+}
+
+export function PushDevicesProbe(props: {
+  readonly loaded: ReadonlyArray<PushDeviceView>;
+  readonly sink: (devices: ReturnType<typeof usePushDevices>) => void;
+}) {
+  props.sink(usePushDevices(props.loaded));
   return null;
 }

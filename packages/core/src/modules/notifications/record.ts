@@ -58,7 +58,8 @@ export const NotificationDeliveryRecord = Schema.Struct({
   revision: Schema.Finite,
   notificationId: NotificationId,
   /** External channels only; in-app reads need no delivery row. */
-  channel: Schema.Literal("email"),
+  channel: Schema.Literals(["email", "push"]),
+  /** The email address, or the `push_devices` id for a push row (one row per device). */
   targetAddress: Schema.String,
   status: DeliveryStatus,
   workflowAttempt: Schema.Int,
@@ -103,7 +104,7 @@ export const NotificationDeliveriesTable = defineCollection<NotificationDelivery
     {
       name: NOTIFICATION_DELIVERIES_CHANNEL,
       scope: "global",
-      key: (row) => [row.notificationId, row.channel],
+      key: (row) => [row.notificationId, row.channel, row.targetAddress],
     },
   ],
 });

@@ -478,7 +478,7 @@ Downloads:
 
 ### 3.5 Groups
 
-25 groups, 122 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
+25 groups, 127 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
 
 #### 3.5.1 Public groups (no credential)
 
@@ -570,7 +570,7 @@ These run `Authentication` then `SessionOnly`. The caller is an `AccountCaller`.
 
 `registry` and `themes` also accept API Keys and any session, because both are pure lookups with no Workspace data; they skip `SessionOnly`.
 
-The `notifications` group (ADR-0009 phase 1) runs `Authentication`, `EdgeGuard` and `SessionOnly`: an API Key gets `401 Unauthorized{credential_not_allowed}`. The inbox spans the user's live memberships, so a row in a Workspace the user left is `NotFound`. Clients poll; there is no push channel in phase 1.
+The `notifications` group (ADR-0009 phase 1) runs `Authentication`, `EdgeGuard` and `SessionOnly`: an API Key gets `401 Unauthorized{credential_not_allowed}`. The inbox spans the user's live memberships, so a row in a Workspace the user left is `NotFound`. Clients poll the inbox. Phase 2 (ADR-0010) adds the user's push devices: a registration stores the token AES-256-GCM-encrypted with a SHA-256 hash for dedupe, and no response ever returns it. Registering is `Invalid` while `KVITBIT_PUSH_MODE=disabled`; `vapidPublicKey` reports whether push is on.
 
 | Group | Endpoint | Method and path | Backed by | Headers | Success | Errors |
 |---|---|---|---|---|---|---|
@@ -581,6 +581,11 @@ The `notifications` group (ADR-0009 phase 1) runs `Authentication`, `EdgeGuard` 
 | `notifications` | `getPreferences` | `GET /api/v1/account/notification-preferences` | `Inbox.preferences` | | `NotificationPreferences` | |
 | `notifications` | `updatePreferences` | `PATCH /api/v1/account/notification-preferences` | `Inbox.setPreferences` | | `NotificationPreferences` | `Invalid` (mandatory in-app topics cannot be disabled) |
 | `notifications` | `systemNotices` | `GET /api/v1/system-notices` | `system_notices` table, read live (apps/server) | | `SystemNotices` | |
+| `notifications` | `listPushDevices` | `GET /api/v1/account/push-devices` | `PushDevices.list` | | `PushDevices` (active, newest `lastSeenAt` first) | |
+| `notifications` | `registerPushDevice` | `POST /api/v1/account/push-devices` | `PushDevices.register` | | `PushDeviceView` (same token refreshes and reactivates its row) | `Invalid` (push disabled) |
+| `notifications` | `revokePushDevice` | `DELETE /api/v1/account/push-devices/{id}` | `PushDevices.revoke` | | 204 | `NotFound` (not own or already revoked) |
+| `notifications` | `testPushDevice` | `POST /api/v1/account/push-devices/{id}/test` | `PushDevices.sendTest` | | `{ sent }` (`false` when push is off or the provider refused; a dead token revokes the device) | `NotFound` |
+| `notifications` | `vapidPublicKey` | `GET /api/v1/push/vapid-public-key` | `PushSender` | | `{ enabled, publicKey }` | |
 
 `systemNotices` returns `{ notices: [] }` when the read fails, so a database fault never blocks the shell. Operators manage rows with `bun run notice add|list|expire`; web refetches on its 60-second tick and window focus, mobile on app foreground and after a failed load.
 

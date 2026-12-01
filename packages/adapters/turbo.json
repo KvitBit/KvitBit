@@ -14,6 +14,7 @@
         "test:importers",
         "test:jobs",
         "test:pdf",
+        "test:push",
         "test:qr",
         "test:registry",
         "test:sql",
@@ -129,6 +130,13 @@
         "$TURBO_ROOT$/assets/brand/lockup/**"
       ],
       "env": ["TZ", "CHROMIUM_PATH"],
+      "passThroughEnv": ["CI"],
+      "outputs": []
+    },
+    "test:push": {
+      "dependsOn": ["^transit"],
+      "inputs": ["package.json", "tsconfig.json", "src/push/**", "test/push/**"],
+      "env": ["TZ"],
       "passThroughEnv": ["CI"],
       "outputs": []
     },

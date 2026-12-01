@@ -19,11 +19,19 @@ import * as Order from "effect/Order";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 import { Alerts, StartedAlertJobs } from "../../packages/core/src/modules/notifications";
+import { PushDevicesRepo } from "../../packages/core/src/modules/notifications/devices-repo";
 import { NotificationsRepo } from "../../packages/core/src/modules/notifications/repo";
 import * as steps from "../../packages/core/src/modules/notifications/steps";
 import { UserDirectoryFake } from "../../packages/core/src/modules/workspaces/ports";
 import { CoreStore } from "../../packages/core/src/store/CoreStore";
 import { CaptureEmailSender } from "../../packages/core/src/testing/ports";
+import {
+  CapturePush,
+  type PushServices,
+  registerDevice,
+  withPush,
+} from "../../packages/core/test/modules/notifications/push-fakes";
+import type { Env } from "../../packages/core/test/modules/workspaces/harness";
 import {
   ADMIN,
   accountOf,
@@ -33,7 +41,15 @@ import {
   seed,
   W,
 } from "../../packages/core/test/modules/workspaces/harness";
-import type { AccessEvent, AlertEventId, WorkspaceId } from "../../packages/domain/src/contract";
+import {
+  type AccessEvent,
+  type AlertEventId,
+  PushDeviceId,
+  type WorkspaceId,
+} from "../../packages/domain/src/contract";
+
+const scenarioPush = <A, E>(effect: Effect.Effect<A, E, Env | PushServices>) =>
+  scenario(effect.pipe(withPush()));
 
 const emailOf = (userId: typeof OWNER) => accountOf(userId).email;
 const HOUR = 60 * 60 * 1000;
@@ -106,11 +122,12 @@ const onlyFanout = Effect.gen(function* () {
   return job;
 });
 
+const DEVICE = PushDeviceId.make("0190a000-0000-7000-8000-0000000000d1");
 const ADMINS = EffectArray.sort([String(OWNER), String(ADMIN)], Order.String);
 
 describe("AlertFanout replay", () => {
   test("HostEmit, HostCommit, HostHook, FanoutRun, FanoutHook, Claim, Send(ok), Record", async () => {
-    await scenario(
+    await scenarioPush(
       Effect.gen(function* () {
         const ws = yield* W;
         const s = yield* seeded;
@@ -129,7 +146,7 @@ describe("AlertFanout replay", () => {
   });
 
   test("StartedOnlyCommitted: HostEmit then HostRollback writes no event and starts nothing", async () => {
-    await scenario(
+    await scenarioPush(
       Effect.gen(function* () {
         const s = yield* seeded;
         const store = yield* CoreStore;
@@ -164,7 +181,7 @@ describe("AlertFanout replay", () => {
   });
 
   test("OneEventPerDedupeKey: a second HostEmit of the same key writes and starts nothing", async () => {
-    await scenario(
+    await scenarioPush(
       Effect.gen(function* () {
         const ws = yield* W;
         const s = yield* seeded;
@@ -177,7 +194,7 @@ describe("AlertFanout replay", () => {
   });
 
   test("OneInboxRowPerUserDedupe: DupFanout after fan-out adds no row and restarts queued sends", async () => {
-    await scenario(
+    await scenarioPush(
       Effect.gen(function* () {
         const ws = yield* W;
         const s = yield* seeded;
@@ -202,7 +219,7 @@ describe("AlertFanout replay", () => {
   });
 
   test("NoLostAlert: HostCrash before HostHook, recovered by ReconcileEvent", async () => {
-    await scenario(
+    await scenarioPush(
       Effect.gen(function* () {
         const ws = yield* W;
         const s = yield* seeded;
@@ -220,7 +237,7 @@ describe("AlertFanout replay", () => {
   });
 
   test("NoLostAlert: FanoutCrash after commit, before FanoutHook, recovered by ReconcileDelivery", async () => {
-    await scenario(
+    await scenarioPush(
       Effect.gen(function* () {
         const ws = yield* W;
         const s = yield* seeded;
@@ -241,7 +258,7 @@ describe("AlertFanout replay", () => {
   });
 
   test("NoLostAlert: DispatchCrash after Claim (sending), recovered by ReconcileDelivery", async () => {
-    await scenario(
+    await scenarioPush(
       Effect.gen(function* () {
         const ws = yield* W;
         const s = yield* seeded;
@@ -262,7 +279,7 @@ describe("AlertFanout replay", () => {
   });
 
   test("NoDeliveryToIneligible: Churn(removal) after fan-out, Claim skips", async () => {
-    await scenario(
+    await scenarioPush(
       Effect.gen(function* () {
         const ws = yield* W;
         const s = yield* seeded;
@@ -277,7 +294,7 @@ describe("AlertFanout replay", () => {
   });
 
   test("NoDeliveryToIneligible: Churn(role the topic does not target) after fan-out, Claim skips", async () => {
-    await scenario(
+    await scenarioPush(
       Effect.gen(function* () {
         const ws = yield* W;
         const s = yield* seeded;
@@ -292,7 +309,7 @@ describe("AlertFanout replay", () => {
   });
 
   test("NoDeliveryToIneligible: Churn(user deleted) after fan-out, Claim skips", async () => {
-    await scenario(
+    await scenarioPush(
       Effect.gen(function* () {
         const ws = yield* W;
         const s = yield* seeded;
@@ -307,7 +324,7 @@ describe("AlertFanout replay", () => {
   });
 
   test("NoDeliveryToIneligible: Claim(sending), DispatchCrash, Churn, ReconcileDelivery re-checks the sending row", async () => {
-    await scenario(
+    await scenarioPush(
       Effect.gen(function* () {
         const ws = yield* W;
         const s = yield* seeded;
@@ -334,7 +351,7 @@ describe("AlertFanout replay", () => {
   });
 
   test("Send(not_accepted), Record retries, Send(ok); Send(rejected) fails; retries exhausted, GiveUp", async () => {
-    await scenario(
+    await scenarioPush(
       Effect.gen(function* () {
         const ws = yield* W;
         const s = yield* seeded;
@@ -363,6 +380,62 @@ describe("AlertFanout replay", () => {
         expect(calls).toBe(3);
         const accepted = yield* sent;
         expect(accepted).toEqual([]);
+      }),
+    );
+  });
+
+  test("Push NoDeliveryToIneligible: FanoutRun, Churn(device revoked), Claim skips the push", async () => {
+    await scenarioPush(
+      Effect.gen(function* () {
+        const ws = yield* W;
+        const s = yield* seeded;
+        yield* registerDevice({ userId: s.admin.userId, id: DEVICE, token: "tok" });
+        yield* as(s.admin)(ws.recordAccessEvent(s.admin, apiKey("k1")));
+        const job = yield* onlyFanout;
+        yield* takeStarted;
+        yield* steps.fanout(job.workspaceId, job.id);
+        const devices = yield* PushDevicesRepo;
+        yield* devices.revoke(DEVICE, "2026-11-23T09:30:00.000Z");
+        const statuses = yield* claimStarted;
+        const { rows } = yield* rowsOf(job.workspaceId, job.id);
+        const push = EffectArray.filter(rows, (r) => r.channel === "push");
+        expect(EffectArray.map(push, (r) => [r.status, r.lastError])).toEqual([
+          ["skipped", "device_revoked"],
+        ]);
+        expect(statuses).toContain("skipped");
+        const pushed = yield* CapturePush.sent;
+        expect(pushed).toEqual([]);
+      }),
+    );
+  });
+
+  test("NoCallToDeadToken: Claim, Send(token_invalid), Record revokes; DupDispatch, ReconcileDelivery call nothing", async () => {
+    await scenarioPush(
+      Effect.gen(function* () {
+        const ws = yield* W;
+        const s = yield* seeded;
+        yield* registerDevice({ userId: s.admin.userId, id: DEVICE, token: "tok" });
+        yield* as(s.admin)(ws.recordAccessEvent(s.admin, apiKey("k1")));
+        const job = yield* onlyFanout;
+        yield* takeStarted;
+        yield* steps.fanout(job.workspaceId, job.id);
+        yield* CapturePush.failNext("invalid");
+        yield* drain;
+        const { rows } = yield* rowsOf(job.workspaceId, job.id);
+        const push = EffectArray.filter(rows, (r) => r.channel === "push");
+        const row = push[0];
+        if (row === undefined) return yield* Effect.die("no push row");
+        expect([row.status, row.lastError]).toEqual(["failed", "token_invalid"]);
+        const again = yield* steps.deliver(row.workspaceId, row.id);
+        expect(again).toBe("failed");
+        yield* TestClock.adjust("2 hours");
+        const stale = yield* steps.reconcileStaleAlerts(HOUR);
+        expect(stale.deliveries).toEqual([]);
+        const devices = yield* PushDevicesRepo;
+        const active = yield* devices.activeOfUser(s.admin.userId);
+        expect(active).toEqual([]);
+        const pushed = yield* CapturePush.sent;
+        expect(pushed).toEqual([]);
       }),
     );
   });

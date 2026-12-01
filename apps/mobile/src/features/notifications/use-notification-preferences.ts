@@ -1,9 +1,10 @@
 import type { AlertTopic, NotificationChannel } from "@kvitbit/domain/contract";
 import type { UiError } from "@kvitbit/ui-port/api";
 import {
+  NOTIFICATION_CHANNELS,
   type PreferenceRow,
   preferencePatch,
-  preferenceRows,
+  preferenceRowsFor,
   setPreference,
 } from "@kvitbit/ui-port/view-models";
 import * as Effect from "effect/Effect";
@@ -18,7 +19,13 @@ export interface PreferenceToggleInput {
   readonly enabled: boolean;
 }
 
-export function useNotificationPreferences(loaded: ReadonlyArray<PreferenceRow> | null) {
+export function useNotificationPreferences({
+  loaded,
+  channels = NOTIFICATION_CHANNELS,
+}: {
+  readonly loaded: ReadonlyArray<PreferenceRow> | null;
+  readonly channels?: ReadonlyArray<NotificationChannel>;
+}) {
   const api = useApi();
   const [rows, setRows] = useState<ReadonlyArray<PreferenceRow>>(loaded ?? []);
   const [error, setError] = useState<UiError | null>(null);
@@ -42,7 +49,8 @@ export function useNotificationPreferences(loaded: ReadonlyArray<PreferenceRow> 
             const result = yield* Effect.promise(() =>
               api.run((client) => client.notifications.updatePreferences({ payload })),
             );
-            if (result._tag === "Ok") return update(preferenceRows(result.value));
+            if (result._tag === "Ok")
+              return update(preferenceRowsFor({ prefs: result.value, channels }));
             // Revert only this toggle; another in-flight toggle keeps its optimistic value.
             update(setPreference({ rows: rowsRef.current, ...input, enabled: !input.enabled }));
             setError(result.error);
@@ -50,7 +58,7 @@ export function useNotificationPreferences(loaded: ReadonlyArray<PreferenceRow> 
         );
       });
     },
-    [api, update],
+    [api, update, channels],
   );
   return { rows, error, toggle };
 }
