@@ -3,6 +3,7 @@ import type { AccessEvent, Caller } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 import {
@@ -79,18 +80,24 @@ describe("quiet hours (ADR-0011)", () => {
         yield* quietFor(s.admin.userId);
         yield* raiseApiKey(s.admin);
         const rows = yield* fanoutAll;
-        const admin = rows.find((r) => r.targetAddress === "admin@example.cz");
-        const owner = rows.find((r) => r.targetAddress === "owner@example.cz");
+        const admin = Option.getOrUndefined(
+          EffectArray.findFirst(rows, (r) => r.targetAddress === "admin@example.cz"),
+        );
+        const owner = Option.getOrUndefined(
+          EffectArray.findFirst(rows, (r) => r.targetAddress === "owner@example.cz"),
+        );
         expect(admin?.status).toBe("deferred");
         expect(admin?.deliverAfter).toBe(MORNING);
         expect(owner?.status).toBe("queued");
-        const dispatched = EffectArray.filter(yield* started, (j) => j._tag === "Dispatch");
+        const startedJobs = yield* started;
+        const dispatched = EffectArray.filter(startedJobs, (j) => j._tag === "Dispatch");
         expect(EffectArray.map(dispatched, (j) => j.id)).toEqual(
           owner === undefined ? [] : [owner.id],
         );
         // A stray dispatch of the deferred row does not send it early.
         if (admin === undefined) return yield* Effect.die("no admin row");
-        expect(yield* steps.deliver(admin.workspaceId, admin.id)).toBe("deferred");
+        const stray = yield* steps.deliver(admin.workspaceId, admin.id);
+        expect(stray).toBe("deferred");
         // OutboxReconcile never picks up a deferred row, however old.
         yield* TestClock.adjust("6 hours");
         yield* clearStarted;
@@ -107,16 +114,22 @@ describe("quiet hours (ADR-0011)", () => {
         yield* quietFor(s.admin.userId);
         yield* raiseApiKey(s.admin);
         const rows = yield* fanoutAll;
-        const admin = rows.find((r) => r.targetAddress === "admin@example.cz");
+        const admin = Option.getOrUndefined(
+          EffectArray.findFirst(rows, (r) => r.targetAddress === "admin@example.cz"),
+        );
         if (admin === undefined) return yield* Effect.die("no admin row");
         yield* clearStarted;
-        expect(yield* steps.releaseDeferred()).toEqual([]);
+        const early = yield* steps.releaseDeferred();
+        expect(early).toEqual([]);
         yield* TestClock.setTime(Date.parse(MORNING));
         const released = yield* steps.releaseDeferred();
         expect(EffectArray.map(released, (r) => r.id)).toEqual([admin.id]);
-        expect(EffectArray.map(yield* started, (j) => j.id)).toEqual([admin.id]);
-        expect(yield* steps.releaseDeferred()).toEqual([]);
-        expect(yield* steps.deliver(admin.workspaceId, admin.id)).toBe("sent");
+        const startedJobs = yield* started;
+        expect(EffectArray.map(startedJobs, (j) => j.id)).toEqual([admin.id]);
+        const again = yield* steps.releaseDeferred();
+        expect(again).toEqual([]);
+        const sent = yield* steps.deliver(admin.workspaceId, admin.id);
+        expect(sent).toBe("sent");
       }),
     );
   });
@@ -140,14 +153,20 @@ describe("digest mode (ADR-0011)", () => {
         });
         yield* raiseApiKey(s.admin);
         const rows = yield* fanoutAll;
-        expect(rows.find((r) => r.targetAddress === "admin@example.cz")).toBeUndefined();
-        const before = (yield* sentEmails).length;
+        expect(EffectArray.findFirst(rows, (r) => r.targetAddress === "admin@example.cz")).toEqual(
+          Option.none(),
+        );
+        const emailsBefore = yield* sentEmails;
+        const before = emailsBefore.length;
         // 07:30 Prague: not yet due for the 2026-12-02 slot, but the 12-01 slot is.
         yield* TestClock.setTime(Date.parse("2026-12-02T07:05:00.000Z"));
-        expect(yield* sendDigests()).toBe(1);
-        const digest = (yield* sentEmails).slice(before);
+        const firstSweep = yield* sendDigests();
+        expect(firstSweep).toBe(1);
+        const emailsAfter = yield* sentEmails;
+        const digest = emailsAfter.slice(before);
         expect(EffectArray.flatMap(digest, (m) => m.message.to)).toEqual(["admin@example.cz"]);
-        expect(yield* sendDigests()).toBe(0);
+        const secondSweep = yield* sendDigests();
+        expect(secondSweep).toBe(0);
       }),
     );
   });
@@ -160,7 +179,7 @@ describe("digest mode (ADR-0011)", () => {
         const initial = yield* inbox.preferences(s.admin);
         expect(initial.timeZone).toBe("Europe/Prague");
         expect(initial.quietHours.enabled).toBe(false);
-        expect(initial.preferences.some((p) => p.channel === "webhook")).toBe(false);
+        expect(EffectArray.some(initial.preferences, (p) => p.channel === "webhook")).toBe(false);
         const next = yield* inbox.setPreferences(s.admin, {
           timeZone: "America/New_York",
           quietHours: { enabled: true, start: "21:00", end: "06:30" },
@@ -170,8 +189,11 @@ describe("digest mode (ADR-0011)", () => {
         });
         expect(next.timeZone).toBe("America/New_York");
         expect(next.quietHours).toEqual({ enabled: true, start: "21:00", end: "06:30" });
-        const push = next.preferences.find(
-          (p) => p.topic === "member.joined" && p.channel === "push",
+        const push = Option.getOrUndefined(
+          EffectArray.findFirst(
+            next.preferences,
+            (p) => p.topic === "member.joined" && p.channel === "push",
+          ),
         );
         expect(push?.digestMode).toBe("instant");
         const badZone = yield* failure(inbox.setPreferences(s.admin, { timeZone: "Mars/Base" }));
@@ -195,8 +217,11 @@ describe("WorkspaceAlertPreferences", () => {
         const prefs = yield* WorkspaceAlertPreferences;
         const key = { topic: "member.joined", channel: "email" } as const;
         const pick = (views: ReadonlyArray<{ topic: string; channel: string }>) =>
-          views.find((v) => v.topic === key.topic && v.channel === key.channel);
-        expect(pick(yield* prefs.get(s.admin))).toMatchObject({ enabled: true, inherited: true });
+          Option.getOrUndefined(
+            EffectArray.findFirst(views, (v) => v.topic === key.topic && v.channel === key.channel),
+          );
+        const initialViews = yield* prefs.get(s.admin);
+        expect(pick(initialViews)).toMatchObject({ enabled: true, inherited: true });
         const set = yield* prefs.set(s.admin, [{ ...key, enabled: false }]);
         expect(pick(set)).toMatchObject({ enabled: false, inherited: false });
         // The override silences this Workspace's email.

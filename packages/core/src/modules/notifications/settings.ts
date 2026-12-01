@@ -6,6 +6,7 @@
 import type { DigestMode, NotificationChannel, UserId } from "@kvitbit/domain/contract";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import * as Str from "effect/String";
 
 export const DEFAULT_TIME_ZONE = "Europe/Prague";
 /** Local time of the daily digest and of the Monday weekly one. */
@@ -44,7 +45,7 @@ const CLOCK = /^([01][0-9]|2[0-3]):([0-5][0-9])$/;
 export const isClockTime = (value: string): boolean => CLOCK.test(value);
 
 const minutesOf = (clock: string): number => {
-  const [h = "0", m = "0"] = clock.split(":");
+  const [h = "0", m = "0"] = Str.split(clock, ":");
   return Number(h) * 60 + Number(m);
 };
 
@@ -68,8 +69,12 @@ const localInstant = (
 const localDay = (iso: string, timeZone: string, offset: number) => {
   const parts = DateTime.toParts(zoned(iso, timeZone));
   // Calendar arithmetic on a UTC date of the local day avoids DST in the step itself.
-  const day = new Date(Date.UTC(parts.year, parts.month - 1, parts.day + offset));
-  return { year: day.getUTCFullYear(), month: day.getUTCMonth() + 1, day: day.getUTCDate() };
+  const day = DateTime.toPartsUtc(
+    DateTime.add(DateTime.makeUnsafe({ year: parts.year, month: parts.month, day: parts.day }), {
+      days: offset,
+    }),
+  );
+  return { year: day.year, month: day.month, day: day.day };
 };
 
 const inWindow = (now: number, start: number, end: number) =>
@@ -79,7 +84,13 @@ const inWindow = (now: number, start: number, end: number) =>
  * The end of the recipient's quiet window when `at` falls inside it, else null. A window may
  * wrap midnight; equal start and end means no quiet time.
  */
-export const quietUntil = (settings: NotificationSettings, at: string): string | null => {
+export const quietUntil = ({
+  settings,
+  at,
+}: {
+  readonly settings: NotificationSettings;
+  readonly at: string;
+}): string | null => {
   const { enabled, start, end } = settings.quietHours;
   const from = minutesOf(start);
   const to = minutesOf(end);
@@ -96,7 +107,15 @@ export type DigestKind = "daily" | "weekly";
  * The latest digest slot at or before `at`: 08:00 local today (or yesterday before 08:00);
  * weekly, 08:00 of the latest Monday.
  */
-export const digestSlot = (kind: DigestKind, timeZone: string, at: string): string => {
+export const digestSlot = ({
+  kind,
+  timeZone,
+  at,
+}: {
+  readonly kind: DigestKind;
+  readonly timeZone: string;
+  readonly at: string;
+}): string => {
   const parts = DateTime.toParts(zoned(at, timeZone));
   const beforeHour = parts.hour < DIGEST_HOUR;
   // `weekDay` is 0 on Sunday; days back to the latest Monday on or before today.
@@ -107,12 +126,16 @@ export const digestSlot = (kind: DigestKind, timeZone: string, at: string): stri
 };
 
 /** The slot to claim when the digest is due at `at`, else null. */
-export const dueDigest = (
-  kind: DigestKind,
-  settings: NotificationSettings,
-  at: string,
-): string | null => {
-  const slot = digestSlot(kind, settings.timeZone, at);
+export const dueDigest = ({
+  kind,
+  settings,
+  at,
+}: {
+  readonly kind: DigestKind;
+  readonly settings: NotificationSettings;
+  readonly at: string;
+}): string | null => {
+  const slot = digestSlot({ kind, timeZone: settings.timeZone, at });
   const last = kind === "daily" ? settings.lastDailyDigestAt : settings.lastWeeklyDigestAt;
   return last === null || Date.parse(last) < Date.parse(slot) ? slot : null;
 };
@@ -149,8 +172,12 @@ export const resolvePreference = (input: {
 };
 
 /** The digest mode a change stores: only email keeps a non-instant mode. */
-export const storedDigestMode = (
-  channel: NotificationChannel,
-  requested: DigestMode | undefined,
-  previous: DigestMode | undefined,
-): DigestMode => (channel === "email" ? (requested ?? previous ?? "instant") : "instant");
+export const storedDigestMode = ({
+  channel,
+  requested,
+  previous,
+}: {
+  readonly channel: NotificationChannel;
+  readonly requested: DigestMode | undefined;
+  readonly previous: DigestMode | undefined;
+}): DigestMode => (channel === "email" ? (requested ?? previous ?? "instant") : "instant");

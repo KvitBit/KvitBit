@@ -83,8 +83,10 @@ const effective = (
   resolvePreference({
     mandatory: channel === "in_app" && policy.mandatoryInApp,
     channel,
-    override: prefs.overrides.find((p) => p.channel === channel),
-    user: prefs.user.find((p) => p.channel === channel),
+    override: Option.getOrUndefined(
+      EffectArray.findFirst(prefs.overrides, (p) => p.channel === channel),
+    ),
+    user: Option.getOrUndefined(EffectArray.findFirst(prefs.user, (p) => p.channel === channel)),
   });
 
 const recipients = Effect.fn("recipients")(function* (
@@ -175,7 +177,8 @@ const fanoutUser = Effect.fn("fanoutUser")(function* (
     createdAt: at,
   });
   // Critical alerts bypass quiet hours (ADR-0011).
-  const after = policy.severity === "critical" ? null : quietUntil(prefs.settings, at);
+  const after =
+    policy.severity === "critical" ? null : quietUntil({ settings: prefs.settings, at });
   if (email === "instant")
     yield* queuedDelivery(notification, { channel: "email", address: user.email }, at, after);
   for (const device of devices)
@@ -188,13 +191,16 @@ const recipientPrefs = Effect.fn("recipientPrefs")(function* (
   userIds: ReadonlyArray<UserId>,
 ) {
   const settingsRepo = yield* NotificationSettingsRepo;
-  const user = yield* (yield* NotificationsRepo).preferences(userIds, event.topic);
+  const notificationsRepo = yield* NotificationsRepo;
+  const user = yield* notificationsRepo.preferences(userIds, event.topic);
   const overrides = yield* settingsRepo.overrides(event.workspaceId, userIds, event.topic);
   const settings = yield* settingsRepo.settingsOf(userIds);
   return (userId: UserId): RecipientPrefs => ({
     user: EffectArray.filter(user, (p) => p.userId === userId),
     overrides: EffectArray.filter(overrides, (p) => p.userId === userId),
-    settings: settings.find((s) => s.userId === userId) ?? defaultSettings(userId),
+    settings:
+      Option.getOrUndefined(EffectArray.findFirst(settings, (s) => s.userId === userId)) ??
+      defaultSettings(userId),
   });
 });
 

@@ -127,8 +127,13 @@ export const PERSONAL_CHANNELS: ReadonlyArray<NotificationChannel> = EffectArray
   (c) => c !== "webhook",
 );
 
-export const isMandatory = (topic: AlertTopic, channel: NotificationChannel) =>
-  channel === "in_app" && TOPIC_POLICY[topic].mandatoryInApp;
+export const isMandatory = ({
+  topic,
+  channel,
+}: {
+  readonly topic: AlertTopic;
+  readonly channel: NotificationChannel;
+}) => channel === "in_app" && TOPIC_POLICY[topic].mandatoryInApp;
 
 const malformed = (path: ReadonlyArray<string | number>) =>
   Invalid.make({ issues: [{ path: [...path], code: "request.malformed" }] });
@@ -154,8 +159,10 @@ const decodeCursor = (cursor: string | null) => {
 const views = (stored: ReadonlyArray<NotificationPreference>): ReadonlyArray<PreferenceView> =>
   EffectArray.flatMap(TOPICS, (topic) =>
     EffectArray.map(PERSONAL_CHANNELS, (channel) => {
-      const mandatory = isMandatory(topic, channel);
-      const user = stored.find((p) => p.topic === topic && p.channel === channel);
+      const mandatory = isMandatory({ topic, channel });
+      const user = Option.getOrUndefined(
+        EffectArray.findFirst(stored, (p) => p.topic === topic && p.channel === channel),
+      );
       const { enabled, digestMode } = resolvePreference({
         mandatory,
         channel,
@@ -246,7 +253,8 @@ const markAllReadOp = ({ store, repo, liveWorkspaces }: Deps) =>
 
 const loadView = Effect.fn("Inbox.loadView")(function* ({ repo, settings }: Deps, userId: UserId) {
   const stored = yield* repo.preferencesOfUser(userId);
-  return settingsView(stored, yield* settings.settingsOf([userId]), userId);
+  const rows = yield* settings.settingsOf([userId]);
+  return settingsView(stored, rows, userId);
 });
 
 const preferencesOp = (deps: Deps) =>
@@ -260,7 +268,7 @@ export const refusedChange = (
 ): readonly [number, "channel" | "enabled"] | null => {
   for (const [i, c] of changes.entries()) {
     if (c.channel === "webhook") return [i, "channel"];
-    if (!c.enabled && isMandatory(c.topic, c.channel)) return [i, "enabled"];
+    if (!c.enabled && isMandatory({ topic: c.topic, channel: c.channel })) return [i, "enabled"];
   }
   return null;
 };
@@ -282,13 +290,19 @@ const setPreferencesOp = (deps: Deps) =>
     if (timing !== null) return yield* malformed(timing);
     const stored = yield* repo.preferencesOfUser(user.userId);
     const save = (c: PreferenceChange) => {
-      const previous = stored.find((p) => p.topic === c.topic && p.channel === c.channel);
+      const previous = Option.getOrUndefined(
+        EffectArray.findFirst(stored, (p) => p.topic === c.topic && p.channel === c.channel),
+      );
       return repo.setPreference({
         userId: user.userId,
         topic: c.topic,
         channel: c.channel,
         enabled: c.enabled,
-        digestMode: storedDigestMode(c.channel, c.digestMode, previous?.digestMode),
+        digestMode: storedDigestMode({
+          channel: c.channel,
+          requested: c.digestMode,
+          previous: previous?.digestMode,
+        }),
       });
     };
     yield* store.transaction(

@@ -11,6 +11,7 @@ import * as EffectArray from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { CoreStore } from "../../store/CoreStore";
 import { UserDirectory } from "../workspaces/ports";
 import { WorkspacesRepo } from "../workspaces/repo";
@@ -33,8 +34,10 @@ const digestRows = Effect.fn("digestRows")(function* (
   kind: DigestKind,
   rows: ReadonlyArray<NotificationRecord>,
 ) {
-  const user = yield* (yield* NotificationsRepo).preferencesOfUser(userId);
-  const overrides = yield* (yield* NotificationSettingsRepo).overridesOfUser(userId);
+  const notificationsRepo = yield* NotificationsRepo;
+  const settingsRepo = yield* NotificationSettingsRepo;
+  const user = yield* notificationsRepo.preferencesOfUser(userId);
+  const overrides = yield* settingsRepo.overridesOfUser(userId);
   return EffectArray.filter(rows, (row) => {
     if (!(row.topic in TOPIC_POLICY) || row.severity === "critical") return false;
     const match = (p: { readonly topic: string; readonly channel: string }) =>
@@ -42,8 +45,10 @@ const digestRows = Effect.fn("digestRows")(function* (
     const email = resolvePreference({
       mandatory: false,
       channel: "email",
-      override: overrides.find((o) => o.workspaceId === row.workspaceId && match(o)),
-      user: user.find(match),
+      override: Option.getOrUndefined(
+        EffectArray.findFirst(overrides, (o) => o.workspaceId === row.workspaceId && match(o)),
+      ),
+      user: Option.getOrUndefined(EffectArray.findFirst(user, match)),
     });
     return email.enabled && email.digestMode === kind;
   });
@@ -91,16 +96,18 @@ const digestUser = Effect.fn("digestUser")(function* (
   const settingsRepo = yield* NotificationSettingsRepo;
   const [stored] = yield* settingsRepo.settingsOf([userId]);
   const settings = stored ?? defaultSettings(userId);
-  const slot = dueDigest(kind, settings, at);
+  const slot = dueDigest({ kind, settings, at });
   if (slot === null) return false;
   const last = kind === "daily" ? settings.lastDailyDigestAt : settings.lastWeeklyDigestAt;
-  const claimed = yield* (yield* CoreStore).transaction(
-    settingsRepo.claimDigest(userId, kind, last, at),
-  );
+  const store = yield* CoreStore;
+  const claimed = yield* store.transaction(settingsRepo.claimDigest(userId, kind, last, at));
   if (!claimed) return false;
-  const since = last ?? new Date(Date.parse(slot) - PERIOD_MILLIS[kind]).toISOString();
+  const since =
+    last ??
+    DateTime.formatIso(DateTime.subtractDuration(DateTime.makeUnsafe(slot), PERIOD_MILLIS[kind]));
   const workspaceIds = yield* liveWorkspaceIds(userId);
-  const rows = yield* (yield* NotificationsRepo).listSince(userId, workspaceIds, since);
+  const notificationsRepo = yield* NotificationsRepo;
+  const rows = yield* notificationsRepo.listSince(userId, workspaceIds, since);
   const items = yield* digestRows(userId, kind, rows);
   return EffectArray.isReadonlyArrayNonEmpty(items)
     ? yield* sendDigestEmail(userId, kind, slot, items)
@@ -114,7 +121,8 @@ const logFailure = (userId: UserId) => (cause: Cause.Cause<unknown>) =>
 
 /** Sends every due daily and weekly digest; one user's failure is logged. Returns emails sent. */
 export const sendDigests = Effect.fn("sendDigests")(function* () {
-  const at = DateTime.formatIso(yield* DateTime.now);
+  const nowUtc = yield* DateTime.now;
+  const at = DateTime.formatIso(nowUtc);
   const repo = yield* NotificationsRepo;
   const settingsRepo = yield* NotificationSettingsRepo;
   let sent = 0;
