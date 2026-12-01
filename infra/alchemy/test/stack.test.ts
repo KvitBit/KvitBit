@@ -2679,16 +2679,21 @@ describe("Pure-Alchemy Edge (Cloud Armor + Cloud CDN + Token Log Exclusion)", ()
       true,
     );
 
+    const expressionOf = (rule: (typeof policy.rules)[number] | undefined) =>
+      rule !== undefined && "expr" in rule.match ? rule.match.expr.expression : undefined;
     const davExcluded = "!(request.path == '/dav' || request.path.startsWith('/dav/')) && ";
     for (const priority of [1000, 1010]) {
-      const waf = Arr.findFirst(policy.rules, (r) => r.priority === priority);
-      expect(Option.getOrUndefined(waf)?.match.expr?.expression.startsWith(davExcluded)).toBe(true);
+      const waf = Arr.findFirst(policy.rules, (r) => r.priority === priority).pipe(
+        Option.getOrUndefined,
+      );
+      const expression = expressionOf(waf) ?? "";
+      expect(Str.startsWith(davExcluded)(expression)).toBe(true);
     }
     const davThrottle = Option.getOrUndefined(
       Arr.findFirst(policy.rules, (r) => r.description === "Throttle CardDAV per client IP"),
     );
     expect(davThrottle?.action).toBe("throttle");
-    expect(davThrottle?.match.expr?.expression).toBe(
+    expect(expressionOf(davThrottle)).toBe(
       "(request.path == '/dav' || request.path.startsWith('/dav/'))",
     );
     expect(davThrottle?.rateLimitOptions?.rateLimitThreshold).toEqual({
