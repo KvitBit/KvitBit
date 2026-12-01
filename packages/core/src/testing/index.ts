@@ -5,6 +5,13 @@
  */
 
 // Module test layers, memory repositories, fakes and their controls -------------------------
+export {
+  AddressBooksRepoMemory,
+  ContactsBackendRepoMemory,
+  FakeRemoteBook,
+  FakeRemoteBookLayer,
+  SecretBoxTest,
+} from "../modules/addressBooks";
 export { ContactsRepoMemory, ContactsTestLayer, FakeContactSeries } from "../modules/contacts";
 export {
   DeliveriesRepoMemory,

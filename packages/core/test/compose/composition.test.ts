@@ -30,9 +30,11 @@ import {
   DeliveryJobsMemory,
   DocumentRendererFake,
   FakeExportWorkflow,
+  FakeRemoteBookLayer,
   FakeReportPdfRenderer,
   InMemoryPortsLive,
   InvitationTokensFake,
+  SecretBoxTest,
   ShareLinkKeysTest,
   StartedDeliveries,
   UserDirectoryFake,
@@ -78,6 +80,8 @@ describe("CoreLive", () => {
       AlertJobsMemory,
       FakeExportWorkflow.layer,
       ShareLinkKeysTest,
+      FakeRemoteBookLayer,
+      SecretBoxTest,
     ).pipe(Layer.provideMerge(InMemoryPortsLive()));
     const exit = await Effect.runPromiseExit(
       Effect.map(resolveAll, (services) => services.length).pipe(
