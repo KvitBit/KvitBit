@@ -489,6 +489,58 @@ describe("weekly to daily", () => {
   });
 });
 
+describe("digest window edges", () => {
+  const sweepAt = (iso: string) =>
+    Effect.gen(function* () {
+      const before = yield* sentEmails;
+      yield* atZ(iso);
+      const sent = yield* sendDigests();
+      const after = yield* sentEmails;
+      return { sent, texts: EffectArray.map(after.slice(before.length), (m) => m.message.text) };
+    });
+
+  test("a 169-hour DST week still reaches the alert after a weekly->daily switch", async () => {
+    await run(
+      Effect.gen(function* () {
+        const s = yield* setup;
+        yield* personal(s.admin, "workspace.api_key_created", "weekly");
+        // Monday 2027-10-25 08:05 CEST: the weekly sweep runs, nothing to list.
+        yield* sweepAt("2027-10-25T06:05:00.000Z");
+        yield* atZ("2027-10-25T06:30:00.000Z");
+        yield* raiseApiKey(s.owner);
+        yield* fanoutAll;
+        yield* atZ("2027-10-31T12:00:00.000Z");
+        yield* personal(s.admin, "workspace.api_key_created", "daily");
+        // Monday 2027-11-01 08:05 CET.
+        const monday = yield* sweepAt("2027-11-01T07:05:00.000Z");
+        expect(monday.sent).toBe(1);
+        expect(monday.texts[0]).toContain("API");
+      }),
+    );
+  });
+
+  test("a switch after the slot but before the sweep keeps the week-old alert", async () => {
+    await run(
+      Effect.gen(function* () {
+        const s = yield* setup;
+        yield* personal(s.admin, "workspace.api_key_created", "weekly");
+        yield* sweepAt("2026-11-30T07:05:00.000Z");
+        yield* atZ("2026-11-30T07:30:00.000Z");
+        yield* raiseApiKey(s.owner);
+        yield* fanoutAll;
+        // Monday 2026-12-07 08:01 Prague: after the weekly slot, before its sweep.
+        yield* atZ("2026-12-07T07:01:00.000Z");
+        yield* personal(s.admin, "workspace.api_key_created", "daily");
+        const monday = yield* sweepAt("2026-12-07T07:05:00.000Z");
+        expect(monday.sent).toBe(0);
+        const tuesday = yield* sweepAt("2026-12-08T07:05:00.000Z");
+        expect(tuesday.sent).toBe(1);
+        expect(tuesday.texts[0]).toContain("API");
+      }),
+    );
+  });
+});
+
 describe("WorkspaceAlertPreferences", () => {
   test("an override beats the user preference and inherit drops it", async () => {
     await run(
