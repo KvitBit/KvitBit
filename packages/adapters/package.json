@@ -19,7 +19,8 @@
     "./jobs": "./src/jobs/index.ts",
     "./importers": "./src/importers/index.ts",
     "./testing": "./src/testing/index.ts",
-    "./sql": "./src/sql/index.ts"
+    "./sql": "./src/sql/index.ts",
+    "./crypto": "./src/crypto/index.ts"
   },
   "scripts": {
     "lint": "biome check --error-on-warnings .",
@@ -40,7 +41,8 @@
     "test:sql": "bun test test/sql",
     "test:templates": "bun test test/templates",
     "test:testing": "bun test test/testing",
-    "coverage": "bun ../../scripts/coverage.ts --workspace packages/adapters"
+    "coverage": "bun ../../scripts/coverage.ts --workspace packages/adapters",
+    "test:crypto": "bun test test/crypto"
   },
   "dependencies": {
     "@better-auth/api-key": "1.7.27",

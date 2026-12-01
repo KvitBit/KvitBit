@@ -54,6 +54,7 @@ export const SECRET_FLAG_ENV_VARS = [
   "KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET",
   "KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET",
   "KVITBIT_ENABLE_TURBO_CACHE",
+  "KVITBIT_ENABLE_SECRETS_KEYS_SECRET",
 ] as const;
 type SecretFlagEnvVar = (typeof SECRET_FLAG_ENV_VARS)[number];
 
@@ -451,7 +452,8 @@ export const validateDeployPreflight = (env: DeployEnv): DeployPreflightResult =
 
   return (
     validateProductionResources(env) ??
-    validateProductionSecrets(modes.emailMode, normalizedBooleans) ?? {
+    validateProductionSecrets(modes.emailMode, normalizedBooleans) ??
+    validateSecretsKeyring(env, normalizedBooleans) ?? {
       ok: true,
       deployMode: "normal",
       normalizedBooleans,
@@ -647,6 +649,18 @@ const validateProductionResources = (env: DeployEnv): DeployPreflightFailure | u
   }
   return undefined;
 };
+
+const validateSecretsKeyring = (
+  env: DeployEnv,
+  normalizedBooleans: SecretFlags,
+): DeployPreflightFailure | undefined =>
+  normalizedBooleans.KVITBIT_ENABLE_SECRETS_KEYS_SECRET &&
+  trimOptional(env["KVITBIT_SECRETS_ACTIVE_KID"]) === undefined
+    ? failPreflight(
+        "KVITBIT_SECRETS_ACTIVE_KID",
+        "KVITBIT_ENABLE_SECRETS_KEYS_SECRET=true requires the KVITBIT_SECRETS_ACTIVE_KID repository variable.",
+      )
+    : undefined;
 
 const validateProductionSecrets = (
   emailMode: EmailMode | undefined,

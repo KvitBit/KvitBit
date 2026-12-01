@@ -122,6 +122,8 @@ export interface KvitbitStackConfig {
   readonly webmcpOriginTrialTokens?: string | undefined;
   readonly feedbackGitHubRepo: string | undefined;
   readonly feedbackOwnerEmails: string | undefined;
+  /** Active `SecretBox` kid; required when the `KVITBIT_SECRETS_KEYS` binding is enabled. */
+  readonly secretsActiveKid?: string | undefined;
   readonly secrets: ReadonlyArray<KvitbitSecretBinding>;
   readonly dnsZones: ReadonlyArray<string>;
   readonly edge: KvitbitEdgeConfig | undefined;
@@ -197,6 +199,7 @@ interface SecretBindingOptions {
   readonly enableFeedbackGitHubToken?: boolean;
   readonly enableAltchaHmacKey?: boolean;
   readonly enableTurboCache?: boolean;
+  readonly enableSecretsKeys?: boolean;
 }
 
 const defaultSecretBindingsImpl = (
@@ -275,6 +278,16 @@ const defaultSecretBindingsImpl = (
       version: "latest",
       required: true,
       consumers: ["server"],
+    });
+  }
+
+  if (options?.enableSecretsKeys ?? false) {
+    bindings.push({
+      environmentVariable: "KVITBIT_SECRETS_KEYS",
+      secretId: `${prefix}-secrets-keys`,
+      version: "latest",
+      required: false,
+      consumers: ["server", "runner"],
     });
   }
 
@@ -405,7 +418,8 @@ const validateStack = (config: KvitbitStackConfig): StackConfigFailure | undefin
     validateTurboCache(config) ??
     validateBlobMode(config, blobDriver) ??
     validateEmailMode(config) ??
-    validateBotProtectionMode(config);
+    validateBotProtectionMode(config) ??
+    validateSecretsKeyring(config);
   if (invalid !== undefined) return invalid;
 
   const target = targets[0];
@@ -657,6 +671,14 @@ const validateMailRelay = (
   }
   return undefined;
 };
+
+const validateSecretsKeyring = (config: KvitbitStackConfig): StackConfigFailure | undefined =>
+  hasSecret(config, "KVITBIT_SECRETS_KEYS") && config.secretsActiveKid === undefined
+    ? failStack(
+        "secretsActiveKid",
+        "KVITBIT_SECRETS_ACTIVE_KID must be set when the KVITBIT_SECRETS_KEYS secret is enabled",
+      )
+    : undefined;
 
 const validateMail = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
   const { mail } = config;
@@ -1272,6 +1294,7 @@ export const loadStackConfig: Effect.Effect<
     webmcpOriginTrialTokens: integrations.webmcpOriginTrialTokens,
     feedbackGitHubRepo: integrations.feedbackGitHubRepo,
     feedbackOwnerEmails: integrations.feedbackOwnerEmails,
+    secretsActiveKid: integrations.secretsActiveKid,
     secrets: defaultSecretBindings(stage, secrets),
     dnsZones: network.dnsZones,
     edge: network.edge,
@@ -1442,7 +1465,9 @@ const loadIntegrationConfig = Effect.fn("Alchemy.loadIntegrationConfig")(functio
     "KVITBIT_SHARE_KEY_VERSION",
     KVITBIT_PROD_DEFAULTS.shareKeyVersion,
   );
+  const secretsActiveKid = yield* optionalNonEmptyString("KVITBIT_SECRETS_ACTIVE_KID");
   return {
+    secretsActiveKid,
     alertEmail,
     posthogKey,
     posthogHost,
@@ -1508,7 +1533,9 @@ const loadSecretOptions = Effect.fn("Alchemy.loadSecretOptions")(function* () {
     false,
   );
   const enableTurboCache = yield* optionalBoolean("KVITBIT_ENABLE_TURBO_CACHE", false);
+  const enableSecretsKeys = yield* optionalBoolean("KVITBIT_ENABLE_SECRETS_KEYS_SECRET", false);
   return {
+    enableSecretsKeys,
     enableResend,
     enableSmtp,
     enableMobileSigningKey,
