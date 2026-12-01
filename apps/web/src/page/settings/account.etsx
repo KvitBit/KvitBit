@@ -10,11 +10,13 @@ import {
   type AccountPreferencesPatch,
   NotificationPreferences,
   type NotificationPreferencesPatch,
+  PushDevices,
   type ThemeSource,
+  VapidPublicKey,
 } from "@kvitbit/api-contract";
-import { AlertTopic, NotificationChannel } from "@kvitbit/domain/contract";
+import { AlertTopic, NotificationChannel, PushDeviceId } from "@kvitbit/domain/contract";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
-import { Api, I18n, Theme, ViewModels } from "@kvitbit/ui-port";
+import { Api, Format, I18n, Theme, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -111,6 +113,14 @@ const SessionsState = Schema.Struct({
   revokingOthers: Schema.Boolean,
 });
 
+/** Connected push devices (ADR-0010); `notice` reports the last test push. */
+const PushState = Schema.Struct({
+  status: Remote.remoteSchema(VapidPublicKey),
+  devices: Remote.remoteSchema(PushDevices),
+  busyId: Schema.NullOr(PushDeviceId),
+  notice: Schema.NullOr(Schema.Struct({ id: PushDeviceId, sent: Schema.Boolean })),
+});
+
 const DangerState = Schema.Struct({
   confirmText: Schema.String,
   deleting: Schema.Boolean,
@@ -120,6 +130,7 @@ export const Model = Schema.Struct({
   route: Route,
   preferences: Remote.remoteSchema(AccountPreferences),
   notifications: Remote.remoteSchema(NotificationPreferences),
+  push: PushState,
   profile: ProfileForm,
   appearance: AppearanceState,
   security: SecurityState,
@@ -151,6 +162,15 @@ export const Message = UiSchema.TaggedEnum({
     enabled: Schema.Boolean,
     failure: Failure,
   },
+  GotPushStatus: { seq: Remote.Seq, data: VapidPublicKey },
+  FailedPushStatus: { seq: Remote.Seq, failure: Failure },
+  GotPushDevices: { seq: Remote.Seq, data: PushDevices },
+  FailedPushDevices: { seq: Remote.Seq, failure: Failure },
+  ClickedTestPush: { id: PushDeviceId },
+  TestedPush: { id: PushDeviceId, sent: Schema.Boolean },
+  ClickedRemovePushDevice: { id: PushDeviceId },
+  RemovedPushDevice: { id: PushDeviceId },
+  FailedPushAction: { failure: Failure },
   // Profile
   ChangedName: { value: Schema.String },
   ChangedLocale: { locale: Schema.Literals(["cs", "en"]) },
@@ -244,6 +264,50 @@ const cmdSaveNotificationPref = (
       (c) => c.notifications.updatePreferences({ payload }),
       (data): Message => Message.SavedNotificationPrefs({ data }),
       (failure): Message => Message.FailedSaveNotificationPref({ ...toggle, failure }),
+    ),
+  );
+
+const cmdLoadPushStatus = (seq: number) =>
+  cmd(
+    Message,
+    "Account.LoadPushStatus",
+    request(
+      (c) => c.notifications.vapidPublicKey(),
+      (data): Message => Message.GotPushStatus({ seq, data }),
+      (failure): Message => Message.FailedPushStatus({ seq, failure }),
+    ),
+  );
+
+const cmdLoadPushDevices = (seq: number) =>
+  cmd(
+    Message,
+    "Account.LoadPushDevices",
+    request(
+      (c) => c.notifications.listPushDevices(),
+      (data): Message => Message.GotPushDevices({ seq, data }),
+      (failure): Message => Message.FailedPushDevices({ seq, failure }),
+    ),
+  );
+
+const cmdTestPush = (id: PushDeviceId) =>
+  cmd(
+    Message,
+    "Account.TestPush",
+    request(
+      (c) => c.notifications.testPushDevice({ params: { id } }),
+      ({ sent }): Message => Message.TestedPush({ id, sent }),
+      (failure): Message => Message.FailedPushAction({ failure }),
+    ),
+  );
+
+const cmdRemovePushDevice = (id: PushDeviceId) =>
+  cmd(
+    Message,
+    "Account.RemovePushDevice",
+    request(
+      (c) => c.notifications.revokePushDevice({ params: { id } }),
+      (): Message => Message.RemovedPushDevice({ id }),
+      (failure): Message => Message.FailedPushAction({ failure }),
     ),
   );
 
@@ -569,6 +633,7 @@ const initialAccountModel = (route: Route, ctx: PageContext): Model => {
       revokingId: null,
       revokingOthers: false,
     },
+    push: { status: Remote.idle, devices: Remote.idle, busyId: null, notice: null },
     danger: {
       confirmText: "",
       deleting: false,
@@ -579,9 +644,15 @@ const initialAccountModel = (route: Route, ctx: PageContext): Model => {
 
 const loadNotificationPrefs = (model: Model): PageReturn<Model, Message> => {
   const notifications = Remote.load(model.notifications);
+  const status = Remote.load(model.push.status);
+  const devices = Remote.load(model.push.devices);
   return {
-    model: { ...model, notifications },
-    commands: [cmdLoadNotificationPrefs(Remote.seqOf(notifications))],
+    model: { ...model, notifications, push: { ...model.push, status, devices } },
+    commands: [
+      cmdLoadNotificationPrefs(Remote.seqOf(notifications)),
+      cmdLoadPushStatus(Remote.seqOf(status)),
+      cmdLoadPushDevices(Remote.seqOf(devices)),
+    ],
   };
 };
 
@@ -704,6 +775,62 @@ const notificationHandlers = (model: Model) =>
         ),
         actionFailure: failure,
       },
+    }),
+  }) satisfies Partial<UpdateHandlers>;
+
+const withPush = (model: Model, push: Partial<Model["push"]>): Model => ({
+  ...model,
+  push: { ...model.push, ...push },
+});
+
+const pushHandlers = (model: Model) =>
+  ({
+    GotPushStatus: ({ seq, data }) => ({
+      model: withPush(model, { status: Remote.succeed(model.push.status, seq, data) }),
+    }),
+    FailedPushStatus: ({ seq, failure }) => ({
+      model: withPush(model, { status: Remote.fail(model.push.status, seq, failure) }),
+    }),
+    GotPushDevices: ({ seq, data }) => ({
+      model: withPush(model, { devices: Remote.succeed(model.push.devices, seq, data) }),
+    }),
+    FailedPushDevices: ({ seq, failure }) => ({
+      model: withPush(model, { devices: Remote.fail(model.push.devices, seq, failure) }),
+    }),
+    ClickedTestPush: ({ id }) =>
+      model.push.busyId === null
+        ? {
+            model: { ...withPush(model, { busyId: id, notice: null }), actionFailure: null },
+            commands: [cmdTestPush(id)],
+          }
+        : { model },
+    TestedPush: ({ id, sent }) => ({
+      model: withPush(model, { busyId: null, notice: { id, sent } }),
+    }),
+    ClickedRemovePushDevice: ({ id }) =>
+      model.push.busyId === null
+        ? {
+            model: { ...withPush(model, { busyId: id, notice: null }), actionFailure: null },
+            commands: [cmdRemovePushDevice(id)],
+          }
+        : { model },
+    RemovedPushDevice: ({ id }) => {
+      const devices = model.push.devices;
+      return {
+        model: withPush(model, {
+          busyId: null,
+          devices:
+            devices._tag === "Loaded"
+              ? {
+                  ...devices,
+                  data: { devices: Arr.filter(devices.data.devices, (d) => d.id !== id) },
+                }
+              : devices,
+        }),
+      };
+    },
+    FailedPushAction: ({ failure }) => ({
+      model: { ...withPush(model, { busyId: null }), actionFailure: failure },
     }),
   }) satisfies Partial<UpdateHandlers>;
 
@@ -1234,6 +1361,7 @@ export const update: {
   return Message.match(message, {
     ...preferencesHandlers(model, ctx),
     ...notificationHandlers(model),
+    ...pushHandlers(model),
     ...profileHandlers(model, ctx, t),
     ...appearanceHandlers(model, ctx),
     ...passkeyHandlers(model, ctx, t),
@@ -1941,6 +2069,7 @@ const viewNotificationCell = (
 
 const viewNotificationRows = (
   rows: ReadonlyArray<ViewModels.PreferenceRow>,
+  channels: ReadonlyArray<NotificationChannel>,
   send: Send<Message>,
   t: ReturnType<typeof translator>,
 ): Markup => (
@@ -1953,11 +2082,8 @@ const viewNotificationRows = (
         header: t.t("account.notifications.title"),
         cell: (r) => <span>{textOf(t, r.label)}</span>,
       },
-      ...Arr.map(ViewModels.NOTIFICATION_CHANNELS, (channel, index) => ({
-        header:
-          channel === "email"
-            ? t.t("account.notifications.channel.email")
-            : t.t("account.notifications.channel.in_app"),
+      ...Arr.map(channels, (channel, index) => ({
+        header: textOf(t, ViewModels.channelLabel(channel)),
         cell: (r: ViewModels.PreferenceRow) =>
           Option.match(Arr.get(r.cells, index), {
             onNone: () => "",
@@ -1968,9 +2094,81 @@ const viewNotificationRows = (
   />
 );
 
+/** Push is configured on the server (VAPID key served); hides the push column otherwise. */
+const pushEnabled = (model: Model): boolean => Remote.dataOf(model.push.status)?.enabled === true;
+
+const viewPushDevice = (
+  model: Model,
+  row: ViewModels.PushDeviceRow,
+  ctx: PageContext,
+  send: Send<Message>,
+): Markup => {
+  const t = translator(ctx.locale);
+  const busy = model.push.busyId === row.id;
+  const notice = model.push.notice;
+  return (
+    <li class={cn(ui.stack, "py-3")} data-device={row.id}>
+      <span class="font-semibold">{row.label}</span>
+      <span class={cn(ui.small, ui.muted)}>
+        {`${textOf(t, row.platform)} · ${t.t("account.pushDevices.lastSeen", {
+          date: Format.formatDateTime({ locale: ctx.locale, instant: row.lastSeenAt }),
+        })}`}
+      </span>
+      {notice?.id === row.id
+        ? [
+            <Banner
+              tone={notice.sent ? "info" : "error"}
+              text={textOf(t, ViewModels.pushTestText(notice.sent))}
+            />,
+          ]
+        : []}
+      <CardActions>
+        <Button
+          label={t.t("account.pushDevices.test")}
+          small={true}
+          busy={busy}
+          disabled={model.push.busyId !== null}
+          onClick={send(Message.ClickedTestPush({ id: row.id }))}
+        />
+        <Button
+          label={t.t("account.pushDevices.remove")}
+          small={true}
+          variant="danger"
+          disabled={model.push.busyId !== null}
+          onClick={send(Message.ClickedRemovePushDevice({ id: row.id }))}
+        />
+      </CardActions>
+    </li>
+  );
+};
+
+const viewPushDevices = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
+  const t = translator(ctx.locale);
+  const devices = model.push.devices;
+  const rows = ViewModels.pushDeviceRows(Remote.dataOf(devices)?.devices ?? []);
+  const body =
+    devices._tag === "Failed" ? (
+      <Banner tone="error" text={textOf(t, devices.failure.text)} />
+    ) : devices._tag === "Idle" || devices._tag === "Loading" ? (
+      <SkeletonTable headers={[t.t("account.pushDevices.title")]} rows={2} />
+    ) : rows.length === 0 ? (
+      <EmptyState title={t.t("account.pushDevices.empty")} />
+    ) : (
+      <ul class={ui.stack}>{Arr.map(rows, (row) => viewPushDevice(model, row, ctx, send))}</ul>
+    );
+  return (
+    <Card>
+      <CardTitle title={t.t("account.pushDevices.title")} />
+      <p class={ui.muted}>{t.t("account.pushDevices.intro")}</p>
+      {body}
+    </Card>
+  );
+};
+
 const viewNotifications = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const prefs = model.notifications;
+  const channels = ViewModels.notificationChannels(pushEnabled(model));
   const body =
     prefs._tag === "Failed" ? (
       <Banner
@@ -1985,16 +2183,24 @@ const viewNotifications = (model: Model, ctx: PageContext, send: Send<Message>):
         }
       />
     ) : prefs._tag === "Loaded" || prefs._tag === "Refreshing" ? (
-      viewNotificationRows(ViewModels.preferenceRows(prefs.data), send, t)
+      viewNotificationRows(
+        ViewModels.preferenceRowsFor({ prefs: prefs.data, channels }),
+        channels,
+        send,
+        t,
+      )
     ) : (
       <SkeletonTable headers={[t.t("account.notifications.title"), "", ""]} rows={5} />
     );
   return (
-    <Card>
-      <CardTitle title={t.t("account.notifications.title")} />
-      <p class={ui.muted}>{t.t("account.notifications.intro")}</p>
-      {body}
-    </Card>
+    <div class={ui.stack}>
+      <Card>
+        <CardTitle title={t.t("account.notifications.title")} />
+        <p class={ui.muted}>{t.t("account.notifications.intro")}</p>
+        {body}
+      </Card>
+      {pushEnabled(model) ? [viewPushDevices(model, ctx, send)] : []}
+    </div>
   );
 };
 

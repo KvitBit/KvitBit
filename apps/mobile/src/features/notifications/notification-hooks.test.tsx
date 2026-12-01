@@ -1,6 +1,11 @@
 import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { NotificationPreferences } from "@kvitbit/api-contract";
-import { WorkspaceId, WorkspaceSlug, type WorkspaceSummary } from "@kvitbit/domain/contract";
+import {
+  PushDeviceId,
+  WorkspaceId,
+  WorkspaceSlug,
+  type WorkspaceSummary,
+} from "@kvitbit/domain/contract";
 import { preferenceRows } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -17,9 +22,8 @@ import { NotificationsContext, type NotificationsState } from "./notifications-c
 
 mock.module("expo-router", () => expoRouterStandIn());
 
-const { InboxProbe, PreferencesProbe, SystemNoticesProbe, UnreadPollProbe } = await import(
-  "../../testing/notification-probes"
-);
+const { InboxProbe, PreferencesProbe, PushDevicesProbe, SystemNoticesProbe, UnreadPollProbe } =
+  await import("../../testing/notification-probes");
 type Probed<P> = P extends { readonly sink: (value: infer V) => void } ? V : never;
 
 interface Seen {
@@ -27,6 +31,7 @@ interface Seen {
   inbox?: Probed<Parameters<typeof InboxProbe>[0]>;
   prefs?: Probed<Parameters<typeof PreferencesProbe>[0]>;
   notices?: Probed<Parameters<typeof SystemNoticesProbe>[0]>;
+  push?: Probed<Parameters<typeof PushDevicesProbe>[0]>;
 }
 const seen: Seen = {};
 const rendered = <K extends keyof Seen>(key: K): NonNullable<Seen[K]> => {
@@ -94,6 +99,8 @@ const respond = (req: Request, path: string): Response => {
       ],
     });
   }
+  if (Str.endsWith("/test")(path)) return Response.json({ sent: false });
+  if (Str.includes("/push-devices/")(path)) return new Response(null, { status: 204 });
   if (Str.endsWith("/notification-preferences")(path)) return Response.json(preferences(false));
   return Response.json({ _tag: "NotFound", entity: "Route" }, { status: 404 });
 };
@@ -300,5 +307,29 @@ describe("notification hooks against a stub API", () => {
     await waitForRender({ check: () => current().error !== null, attempts: 50, label: "revert" });
     expect(emailEnabled()).toBe(false);
     current().toggle({ topic: "member.joined", channel: "email", enabled: false });
+  });
+
+  test("usePushDevices sends a test push, reports the result and removes a device", async () => {
+    const id = PushDeviceId.make("0193a0b0-0000-7000-8000-0000000000c1");
+    const current = () => rendered("push");
+    await root.render(
+      within(
+        <PushDevicesProbe
+          loaded={[
+            { id, platform: "ios_apns", deviceLabel: "iPhone", lastSeenAt: "2026-11-30T10:00:00Z" },
+          ]}
+          sink={(v) => {
+            seen.push = v;
+          }}
+        />,
+      ),
+    );
+    current().test(id);
+    await waitForRender({ check: () => current().notice !== null, attempts: 50, label: "test" });
+    expect(current().notice).toEqual({ id, sent: false });
+    expect(current().busyId).toBeNull();
+    current().remove(id);
+    await waitForRender({ check: () => current().devices.length === 0, attempts: 50 });
+    expect(Arr.some(requests, (r) => r === `DELETE /api/v1/account/push-devices/${id}`)).toBe(true);
   });
 });

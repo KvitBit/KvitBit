@@ -5,6 +5,7 @@
 import type {
   NotificationPreferences,
   NotificationView,
+  PushDeviceView,
   SystemNotices,
 } from "@kvitbit/api-contract";
 import {
@@ -14,11 +15,13 @@ import {
   DocumentId,
   decodeAlertParams,
   type NotificationChannel,
+  type PushPlatform,
   type UnknownAlertParams,
   type WorkspaceSlug,
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import type { Locale } from "../i18n/locale";
 import { message } from "../i18n/translate";
@@ -179,6 +182,10 @@ export const markItemsRead = ({
 export const NOTIFICATION_TOPICS: ReadonlyArray<AlertTopic> = AlertTopic.literals;
 export const NOTIFICATION_CHANNELS: ReadonlyArray<NotificationChannel> = ["email", "in_app"];
 
+/** The preference columns; push shows only when the server has push enabled (ADR-0010). */
+export const notificationChannels = (pushEnabled: boolean): ReadonlyArray<NotificationChannel> =>
+  pushEnabled ? [...NOTIFICATION_CHANNELS, "push"] : NOTIFICATION_CHANNELS;
+
 export interface PreferenceCell {
   readonly channel: NotificationChannel;
   readonly enabled: boolean;
@@ -211,10 +218,16 @@ const topicLabel = (topic: AlertTopic): Text => {
   }
 };
 
-const channelLabel = (channel: NotificationChannel): Text =>
-  channel === "email"
-    ? message("account.notifications.channel.email")
-    : message("account.notifications.channel.in_app");
+export const channelLabel = (channel: NotificationChannel): Text => {
+  switch (channel) {
+    case "email":
+      return message("account.notifications.channel.email");
+    case "in_app":
+      return message("account.notifications.channel.in_app");
+    case "push":
+      return message("account.notifications.channel.push");
+  }
+};
 
 const findPreference = (
   prefs: ReadonlyArray<PreferenceView>,
@@ -223,12 +236,18 @@ const findPreference = (
 ): PreferenceView | undefined =>
   Option.getOrUndefined(Arr.findFirst(prefs, (p) => p.topic === topic && p.channel === channel));
 
-/** One row per Phase 1 topic, email then in-app; a missing row reads as enabled. */
-export const preferenceRows = (prefs: Preferences): ReadonlyArray<PreferenceRow> =>
+/** One row per topic with a cell per channel; a missing row reads as enabled. */
+export const preferenceRowsFor = ({
+  prefs,
+  channels,
+}: {
+  readonly prefs: Preferences;
+  readonly channels: ReadonlyArray<NotificationChannel>;
+}): ReadonlyArray<PreferenceRow> =>
   Arr.map(NOTIFICATION_TOPICS, (topic) => ({
     topic,
     label: topicLabel(topic),
-    cells: Arr.map(NOTIFICATION_CHANNELS, (channel) => {
+    cells: Arr.map(channels, (channel) => {
       const p = findPreference(prefs.preferences, topic, channel);
       const locked = p?.mandatory ?? false;
       return {
@@ -239,6 +258,10 @@ export const preferenceRows = (prefs: Preferences): ReadonlyArray<PreferenceRow>
       };
     }),
   }));
+
+/** Rows for the email and in-app channels. */
+export const preferenceRows = (prefs: Preferences): ReadonlyArray<PreferenceRow> =>
+  preferenceRowsFor({ prefs, channels: NOTIFICATION_CHANNELS });
 
 /** The PATCH body for one toggle, or None when the cell is locked. */
 export interface PreferenceToggle {
@@ -289,6 +312,47 @@ export const setPreference = ({
           ),
         },
   );
+
+// --- Push devices (ADR-0010) --------------------------------------------------------------------
+
+export interface PushDeviceRow {
+  readonly id: PushDeviceView["id"];
+  readonly label: string;
+  readonly platform: Text;
+  readonly lastSeenAt: string;
+}
+
+const platformLabel = (platform: PushPlatform): Text => {
+  switch (platform) {
+    case "android_fcm":
+      return message("account.pushDevices.platform.android_fcm");
+    case "ios_apns":
+      return message("account.pushDevices.platform.ios_apns");
+    case "web_push":
+      return message("account.pushDevices.platform.web_push");
+  }
+};
+
+/** Connected devices, most recently seen first. */
+export const pushDeviceRows = (
+  devices: ReadonlyArray<PushDeviceView>,
+): ReadonlyArray<PushDeviceRow> =>
+  Arr.map(
+    Arr.sort(
+      devices,
+      Order.mapInput(Order.flip(Order.String), (d: PushDeviceView) => d.lastSeenAt),
+    ),
+    (d) => ({
+      id: d.id,
+      label: d.deviceLabel,
+      platform: platformLabel(d.platform),
+      lastSeenAt: d.lastSeenAt,
+    }),
+  );
+
+/** The notice after a test push: delivered to the push service, or not. */
+export const pushTestText = (sent: boolean): Text =>
+  sent ? message("account.pushDevices.testSent") : message("account.pushDevices.testFailed");
 
 // --- System Notice -------------------------------------------------------------------------------
 
