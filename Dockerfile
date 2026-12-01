@@ -33,13 +33,21 @@ COPY assets ./assets
 COPY packages ./packages
 COPY apps ./apps
 
-RUN mkdir -p /app/public/web /app/public/web-ssr /app/public/app \
-  && if [ -f apps/web/package.json ]; then \
-       bun run --filter @kvitbit/web build && cp -R apps/web/dist/. /app/public/web/ && cp -R apps/web/dist-ssr/. /app/public/web-ssr/; \
-     fi \
-  && if [ -f apps/mobile/package.json ]; then \
-       bun run --filter @kvitbit/mobile build && cp -R apps/mobile/dist/. /app/public/app/; \
-     fi
+ARG TURBO_API=""
+ARG TURBO_TEAM=""
+
+RUN --mount=type=cache,target=/app/.turbo/cache \
+    --mount=type=secret,id=turbo_token,required=false \
+    set -eu; \
+    if [ -s /run/secrets/turbo_token ]; then \
+      export TURBO_TOKEN="$(cat /run/secrets/turbo_token)"; \
+    fi; \
+    export EXPO_NO_TELEMETRY=1; \
+    mkdir -p /app/public/web /app/public/web-ssr /app/public/app; \
+    bunx --no-install turbo run build --filter=@kvitbit/web --filter=@kvitbit/mobile; \
+    cp -R apps/web/dist/. /app/public/web/; \
+    cp -R apps/web/dist-ssr/. /app/public/web-ssr/; \
+    cp -R apps/mobile/dist/. /app/public/app/
 
 # -----------------------------------------------------------------------------
 # Stage 2: Clean production-only dependencies (fresh stage so devDeps are absent)

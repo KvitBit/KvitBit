@@ -241,6 +241,10 @@ jobs:
       - name: Build and push Kvitbit OCI image
         id: image
         if: env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
+        env:
+          TURBO_API: ${{ vars.TURBO_API }}
+          TURBO_TEAM: ${{ vars.TURBO_TEAM || 'team_kvitbit' }}
+          TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
         run: |
           set -euo pipefail
           IMAGE_REPO="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/kvitbit/kvitbit"
@@ -248,11 +252,22 @@ jobs:
           # workloads always deploy by resolved @sha256 digest.
           IMAGE_TAG="sha-${GITHUB_SHA}-run-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 
-          docker buildx build \
-            --file Dockerfile \
-            --load \
-            --tag "${IMAGE_REPO}:${IMAGE_TAG}" \
-            .
+          build_args=(
+            --file Dockerfile
+            --load
+            --tag "${IMAGE_REPO}:${IMAGE_TAG}"
+          )
+          if [ -n "${TURBO_API:-}" ]; then
+            build_args+=(--build-arg "TURBO_API=${TURBO_API}")
+          fi
+          if [ -n "${TURBO_TEAM:-}" ]; then
+            build_args+=(--build-arg "TURBO_TEAM=${TURBO_TEAM}")
+          fi
+          if [ -n "${TURBO_TOKEN:-}" ]; then
+            build_args+=(--secret "id=turbo_token,env=TURBO_TOKEN")
+          fi
+
+          docker buildx build "${build_args[@]}" .
           docker buildx prune --keep-storage=10GB --force || true
 
           if [ "$DRY_RUN" = "true" ]; then

@@ -315,8 +315,14 @@ describe("Self-hosting and CI deploy artifacts", () => {
     expect(
       Option.getOrElse(Str.indexOf("COPY assets ./assets")(dockerfile), () => -1),
     ).toBeLessThan(
-      Option.getOrElse(Str.indexOf("bun run --filter @kvitbit/web build")(dockerfile), () => -1),
+      Option.getOrElse(
+        Str.indexOf(
+          "bunx --no-install turbo run build --filter=@kvitbit/web --filter=@kvitbit/mobile",
+        )(dockerfile),
+        () => -1,
+      ),
     );
+    expect(dockerfile).toContain("--mount=type=secret,id=turbo_token,required=false");
 
     expect(dockerfile).toContain("ARG BUN_VERSION=1.4.2");
     expect(dockerfile).toContain("AS builder");
