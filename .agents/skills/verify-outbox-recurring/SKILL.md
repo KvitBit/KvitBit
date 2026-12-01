@@ -157,7 +157,9 @@ The pg-contention job (`*.contention.ts`) should later cover:
 
 ## Member Alerts (ADR-0009)
 
-Run: `bun run verify:formal --only outbox.alerts --only outbox.alerts-replay`. Expected: `PASSED: 2 passed`, about 85 s. The base passes with 64,624 distinct states (about 60 s), all six mutants report a violation, and the replay gives 12 pass, 0 fail.
+Run: `bun run verify:formal --only outbox.alerts --only outbox.alerts-replay`. Expected: `PASSED: 2 passed`, about 75 s. The base passes with 88,940 distinct states (about 56 s), all seven mutants report a violation, and the replay gives 14 pass, 0 fail.
+
+Push (ADR-0010) shares the model: `device[u]` is the target device's non-revoked state and joins `Eligible` (the J3 `deviceIneligible` re-check), `Churn` may revoke it, and the provider outcome `token_invalid` makes `Record` revoke the device and fail the row without retry (`steps.ts` `sendPush`, `dispatch`). The model allows `token_invalid` on every key, which over-approximates email.
 
 Covered files: `modules/notifications/{emit,steps,jobs,repo,topics}.ts`, `store/{memory,CoreStore}.ts` and `apps/server/src/runtime/workflows.ts` (the dispatch workflow: claim, dispatch retried while `NotificationRetry`, give-up).
 
@@ -166,7 +168,8 @@ Covered files: `modules/notifications/{emit,steps,jobs,repo,topics}.ts`, `store/
 | `OneEventPerDedupeKey` | one `alert_events` row per (Workspace, dedupe key) | `no-event-dedupe` |
 | `OneInboxRowPerUserDedupe` | one inbox row per user per event under duplicate fan-out | `no-inbox-dedupe` (status guard and unique key both off; either one alone holds it) |
 | `StartedOnlyCommitted` | fan-out starts only for a committed event | `start-before-commit` |
-| `NoDeliveryToIneligible` | every provider call follows a claim that found the recipient a live Member, in a targeted role, with an existing account | `no-claim-recheck`, `no-sending-recheck` |
+| `NoDeliveryToIneligible` | every provider call follows a claim that found the recipient a live Member, in a targeted role, with an existing account (and, for push, a non-revoked own device) | `no-claim-recheck`, `no-sending-recheck` |
+| `NoCallToDeadToken` | once dispatch recorded a push token as invalid, the token gets no further call; a crash before that record may repeat the call once (at-least-once) | `no-token-revoke` |
 | `NoLostAlert` (temporal) | a committed event is fanned out; a queued delivery reaches sent, failed or skipped | `no-reconcile` |
 
 `NoDeliveryToIneligible` is checked at the claim. A change between that claim and the provider call is not checked. That includes the durable sleep between dispatch retries, which re-runs `dispatch` without a new claim.

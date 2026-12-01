@@ -740,6 +740,16 @@
             "kind": "temporal"
           },
           "description": "reconcileStaleAlerts removed: a host that dies before its afterCommit hook leaves the event pending forever"
+        },
+        {
+          "name": "no-token-revoke",
+          "config": "formal/outbox/AlertFanout_mutant_no_token_revoke.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "NoCallToDeadToken"
+          },
+          "description": "dispatch treats PushTokenInvalid as transient (no PushDevicesRepo.revoke, retried): the dead token gets a second push"
         }
       ],
       "timeoutSeconds": 180,
@@ -750,7 +760,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/steps.ts",
-          "sha256": "7428857e27d58b4b36c1a9deab62911673990183ad032a4f55a0f836a02e833e"
+          "sha256": "5e4360c4665d94bdeb765ea0fa5636b56ef43b3f66d73a7b20183a159ffc75a9"
         },
         {
           "path": "packages/core/src/modules/notifications/jobs.ts",
@@ -758,7 +768,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/repo.ts",
-          "sha256": "9965b8712256c09a359610e706b8e14a38b331087aae424fb9c08151c3ed88dc"
+          "sha256": "0b23fb3c684f3f8959a1c7b9560a9294b62c44d1e258e80e1cd5ecb5a20fed67"
         },
         {
           "path": "packages/core/src/modules/notifications/topics.ts",
@@ -774,7 +784,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "4409b5151b75ad4894e7f0b251df11d4eac817329d6d8570ebd677471ae9a64c"
+          "sha256": "0815bbe6aeb0a93c94916a8b933a849003ef61fa7da2a84c7ba31fd028aaeeb2"
         }
       ],
       "guardedSymbols": [
@@ -828,7 +838,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/steps.ts",
-          "sha256": "7428857e27d58b4b36c1a9deab62911673990183ad032a4f55a0f836a02e833e"
+          "sha256": "5e4360c4665d94bdeb765ea0fa5636b56ef43b3f66d73a7b20183a159ffc75a9"
         },
         {
           "path": "packages/core/src/modules/notifications/jobs.ts",
@@ -836,7 +846,7 @@
         },
         {
           "path": "packages/core/src/modules/notifications/repo.ts",
-          "sha256": "9965b8712256c09a359610e706b8e14a38b331087aae424fb9c08151c3ed88dc"
+          "sha256": "0b23fb3c684f3f8959a1c7b9560a9294b62c44d1e258e80e1cd5ecb5a20fed67"
         },
         {
           "path": "packages/core/src/modules/notifications/topics.ts",
@@ -852,7 +862,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "4409b5151b75ad4894e7f0b251df11d4eac817329d6d8570ebd677471ae9a64c"
+          "sha256": "0815bbe6aeb0a93c94916a8b933a849003ef61fa7da2a84c7ba31fd028aaeeb2"
         }
       ],
       "guardedSymbols": [
@@ -1675,7 +1685,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "4409b5151b75ad4894e7f0b251df11d4eac817329d6d8570ebd677471ae9a64c"
+          "sha256": "0815bbe6aeb0a93c94916a8b933a849003ef61fa7da2a84c7ba31fd028aaeeb2"
         },
         {
           "path": "infra/alchemy/src/deploy-preflight.ts",

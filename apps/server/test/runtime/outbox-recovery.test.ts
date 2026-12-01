@@ -6,7 +6,11 @@ import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { makeCronHandlers } from "../../src/runtime/crons";
-import { DataExportWorkflow, makeWorkflowHandlersLayer } from "../../src/runtime/workflows";
+import {
+  DataExportWorkflow,
+  makeWorkflowHandlersLayer,
+  PushPortsPlaceholder,
+} from "../../src/runtime/workflows";
 import { runSqlCore } from "../persistence/conformance/sqlCore";
 
 test("outbox reconciliation resumes a failed export finalizer under the original workflow key", async () => {
@@ -17,6 +21,7 @@ test("outbox reconciliation resumes a failed export finalizer under the original
   };
   const exportId = ExportId.make("01950000-0000-7000-8000-000000000002");
   const workflows = makeWorkflowHandlersLayer().pipe(
+    Layer.provide(PushPortsPlaceholder),
     Layer.provideMerge(WorkflowEngine.layerMemory),
   );
   const exit = await runSqlCore({

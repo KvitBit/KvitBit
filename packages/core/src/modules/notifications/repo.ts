@@ -83,7 +83,7 @@ export class NotificationsRepo extends Context.Service<
       workspaceId: WorkspaceId,
       id: NotificationId,
     ) => Effect.Effect<NotificationRecord, NotFound | Fail>;
-    /** Inserts or returns the existing row for (notification, channel). */
+    /** Inserts or returns the existing row for (notification, channel, targetAddress). */
     readonly insertDelivery: (
       row: NotificationDeliveryRecord,
     ) => Effect.Effect<NotificationDeliveryRecord, Fail>;
@@ -303,6 +303,7 @@ const deliveryOps = (
     const found = yield* deliveries.findUnique(NOTIFICATION_DELIVERIES_CHANNEL, [
       row.notificationId,
       row.channel,
+      row.targetAddress,
     ]);
     if (Option.isSome(found)) return found.value;
     return yield* orDie(deliveries.insert(row));

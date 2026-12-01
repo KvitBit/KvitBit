@@ -60,3 +60,32 @@ export const renderAlert = (input: {
   const line = describe(decodeAlertParams(input))[input.locale];
   return { subject: line, text: line, html: `<p>${escapeHtml(line)}</p>` };
 };
+
+export interface RenderedPush {
+  readonly title: string;
+  readonly body: string;
+}
+
+const DELIVERY_FAILED_PUSH: Lines = {
+  cs: "Doklad se nepodařilo odeslat.",
+  en: "A document could not be sent.",
+};
+
+const WARNING_TITLE: Lines = { cs: "Kvitbit: vyžaduje pozornost", en: "Kvitbit: needs attention" };
+
+/**
+ * The PII-free push text (ADR-0010): a fixed line per topic and severity. It never reads the
+ * alert params, so amounts, contact names and document numbers cannot reach a lock screen.
+ */
+export const renderPush = (input: {
+  readonly topic: string;
+  readonly severity: string;
+  readonly locale: Locale;
+}): RenderedPush => {
+  const body =
+    input.topic === "document.delivery_failed"
+      ? DELIVERY_FAILED_PUSH
+      : describe({ topic: input.topic, version: "unknown", raw: null });
+  const title = input.severity === "warning" ? WARNING_TITLE[input.locale] : "Kvitbit";
+  return { title, body: body[input.locale] };
+};

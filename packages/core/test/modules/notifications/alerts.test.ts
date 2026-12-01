@@ -9,7 +9,12 @@ import { StartedAlertJobs } from "../../../src/modules/notifications";
 import { NotificationsRepo } from "../../../src/modules/notifications/repo";
 import * as steps from "../../../src/modules/notifications/steps";
 import { CaptureEmailSender } from "../../../src/testing/ports";
+import type { Env } from "../workspaces/harness";
 import { as, scenario, seed, W } from "../workspaces/harness";
+import { type PushServices, withPush } from "./push-fakes";
+
+const scenarioPush = <A, E>(effect: Effect.Effect<A, E, Env | PushServices>) =>
+  scenario(effect.pipe(withPush()));
 
 const apiKey: AccessEvent = {
   action: "apiKey.create",
@@ -31,7 +36,7 @@ const runFanouts = Effect.gen(function* () {
 
 describe("Member Alerts", () => {
   test("api key creation alerts owner and admin once, and the email goes out", async () => {
-    await scenario(
+    await scenarioPush(
       Effect.gen(function* () {
         const ws = yield* W;
         const s = yield* seed();
@@ -59,7 +64,7 @@ describe("Member Alerts", () => {
   });
 
   test("a member who left before dispatch is skipped (J3)", async () => {
-    await scenario(
+    await scenarioPush(
       Effect.gen(function* () {
         const ws = yield* W;
         const s = yield* seed();
@@ -77,7 +82,7 @@ describe("Member Alerts", () => {
   });
 
   test("reconcile restarts stale events and housekeeping purges after 90 days", async () => {
-    await scenario(
+    await scenarioPush(
       Effect.gen(function* () {
         const s = yield* seed();
         yield* clearStarted;

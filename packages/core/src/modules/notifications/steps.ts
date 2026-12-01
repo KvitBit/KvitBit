@@ -1,12 +1,15 @@
 /**
  * Member Alert job steps (ADR-0009), each in its own transaction and idempotent by row status,
  * so a replayed Activity or a reconcile restart (J1a) is harmless:
- * - `fanout`: pending|fanning_out -> fanned_out; inserts inbox rows and email delivery rows for
- *   the recipients the topic policy names, then starts their dispatch after commit;
+ * - `fanout`: pending|fanning_out -> fanned_out; inserts inbox rows, email delivery rows and one
+ *   push row per active device (ADR-0010) for the recipients the topic policy names, then starts
+ *   their dispatch after commit;
  * - `claim`: queued -> sending when the J3 re-check passes (live membership, targeted role,
- *   existing user), else skipped; a sending row is re-checked as well;
- * - `dispatch`: sending -> sent | failed (rejected); retryable outcomes fail with
- *   `NotificationRetry`; the EmailSender key is the row's `idempotencyKey` (J2);
+ *   existing user; for push also an enabled sender and the recipient's non-revoked device),
+ *   else skipped; a sending row is re-checked as well;
+ * - `dispatch`: sending -> sent | failed (email rejected, push token invalid, which also revokes
+ *   the device); retryable outcomes fail with `NotificationRetry`; the sender key is the row's
+ *   `idempotencyKey` (J2);
  * - `giveUp`: sending -> failed after retries.
  */
 import {
@@ -15,10 +18,11 @@ import {
   type Locale,
   NotificationDeliveryId,
   NotificationId,
+  PushDeviceId,
   type UserId,
   type WorkspaceId,
 } from "@kvitbit/domain/contract";
-import { EmailSender } from "@kvitbit/domain/ports";
+import { EmailSender, PushSender, PushTokenCipher } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -29,9 +33,10 @@ import { newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
 import { UserDirectory } from "../workspaces/ports";
 import { WorkspacesRepo } from "../workspaces/repo";
+import { PushDevicesRepo } from "./devices-repo";
 import { AlertJobs } from "./jobs";
-import type { AlertEventRecord, NotificationDeliveryRecord } from "./record";
-import { renderAlert } from "./render";
+import type { AlertEventRecord, NotificationDeliveryRecord, NotificationRecord } from "./record";
+import { renderAlert, renderPush } from "./render";
 import { type NotificationPreference, NotificationsRepo } from "./repo";
 import { TOPIC_POLICY, type TopicPolicy, targets } from "./topics";
 
@@ -75,6 +80,78 @@ const recipients = Effect.fn("recipients")(function* (
   return yield* (yield* UserDirectory).lookup(EffectArray.map(targeted, (m) => m.userId));
 });
 
+const queuedDelivery = Effect.fn("queuedDelivery")(function* (
+  notification: { readonly id: NotificationId; readonly workspaceId: WorkspaceId },
+  target: { readonly channel: NotificationDeliveryRecord["channel"]; readonly address: string },
+  at: string,
+) {
+  // Email keeps its ADR-0009 key; push has one row and one key per device.
+  const key =
+    target.channel === "email"
+      ? `notification:${notification.id}:email`
+      : `notification:${notification.id}:push:${target.address}`;
+  yield* (yield* NotificationsRepo).insertDelivery({
+    id: yield* newId(NotificationDeliveryId.make),
+    workspaceId: notification.workspaceId,
+    revision: 1,
+    notificationId: notification.id,
+    channel: target.channel,
+    targetAddress: target.address,
+    status: "queued",
+    workflowAttempt: 0,
+    idempotencyKey: key,
+    attempts: 0,
+    lastError: null,
+    sentAt: null,
+    updatedAt: at,
+    createdAt: at,
+  });
+});
+
+/**
+ * Active devices that get a push. A missing push preference row means enabled, the same
+ * default as email (TOPIC_POLICY has no per-channel default and no topic mandates push).
+ */
+const pushDevices = Effect.fn("pushDevices")(function* (
+  prefs: ReadonlyArray<NotificationPreference>,
+  userId: UserId,
+) {
+  if (!((yield* PushSender).enabled && enabled(prefs, userId, "push"))) return [];
+  return yield* (yield* PushDevicesRepo).activeOfUser(userId);
+});
+
+const fanoutUser = Effect.fn("fanoutUser")(function* (
+  event: AlertEventRecord,
+  policy: TopicPolicy,
+  prefs: ReadonlyArray<NotificationPreference>,
+  user: { readonly userId: UserId; readonly email: string },
+  at: string,
+) {
+  const inApp = policy.mandatoryInApp || enabled(prefs, user.userId, "in_app");
+  const email = enabled(prefs, user.userId, "email");
+  const devices = yield* pushDevices(prefs, user.userId);
+  if (!(inApp || email || devices.length > 0)) return;
+  const notification = yield* (yield* NotificationsRepo).insertNotification({
+    id: yield* newId(NotificationId.make),
+    workspaceId: event.workspaceId,
+    revision: 1,
+    alertEventId: event.id,
+    userId: user.userId,
+    topic: event.topic,
+    severity: event.severity,
+    params: event.params,
+    resourceType: event.resourceType,
+    resourceId: event.resourceId,
+    readAt: null,
+    // External only: the row exists for its deliveries but stays out of the inbox.
+    archivedAt: inApp ? null : at,
+    createdAt: at,
+  });
+  if (email) yield* queuedDelivery(notification, { channel: "email", address: user.email }, at);
+  for (const device of devices)
+    yield* queuedDelivery(notification, { channel: "push", address: device.id }, at);
+});
+
 const fanoutLocked = Effect.fn("fanoutLocked")(function* (event: AlertEventRecord) {
   const repo = yield* NotificationsRepo;
   const at = yield* nowIso;
@@ -88,44 +165,7 @@ const fanoutLocked = Effect.fn("fanoutLocked")(function* (event: AlertEventRecor
     EffectArray.map(users, (u) => u.userId),
     event.topic,
   );
-  for (const user of users) {
-    const inApp = policy.mandatoryInApp || enabled(prefs, user.userId, "in_app");
-    const email = enabled(prefs, user.userId, "email");
-    if (!(inApp || email)) continue;
-    const notification = yield* repo.insertNotification({
-      id: yield* newId(NotificationId.make),
-      workspaceId: event.workspaceId,
-      revision: 1,
-      alertEventId: event.id,
-      userId: user.userId,
-      topic: event.topic,
-      severity: event.severity,
-      params: event.params,
-      resourceType: event.resourceType,
-      resourceId: event.resourceId,
-      readAt: null,
-      // Email only: the row exists for its delivery but stays out of the inbox.
-      archivedAt: inApp ? null : at,
-      createdAt: at,
-    });
-    if (!email) continue;
-    yield* repo.insertDelivery({
-      id: yield* newId(NotificationDeliveryId.make),
-      workspaceId: event.workspaceId,
-      revision: 1,
-      notificationId: notification.id,
-      channel: "email",
-      targetAddress: user.email,
-      status: "queued",
-      workflowAttempt: 0,
-      idempotencyKey: `notification:${notification.id}:email`,
-      attempts: 0,
-      lastError: null,
-      sentAt: null,
-      updatedAt: at,
-      createdAt: at,
-    });
-  }
+  for (const user of users) yield* fanoutUser(event, policy, prefs, user, at);
   return yield* repo.updateEvent({ ...event, status: "fanned_out", updatedAt: at });
 });
 
@@ -153,6 +193,19 @@ export const fanout = Effect.fn("fanout")(function* (workspaceId: WorkspaceId, i
   );
 });
 
+/** J3 for push: the target device still exists, is the recipient's and is not revoked. */
+const deviceIneligible = Effect.fn("deviceIneligible")(function* (
+  userId: UserId,
+  row: NotificationDeliveryRecord,
+) {
+  if (!(yield* PushSender).enabled) return "push_disabled";
+  const device = yield* (yield* PushDevicesRepo).findOwn(
+    userId,
+    PushDeviceId.make(row.targetAddress),
+  );
+  return Option.isSome(device) && device.value.revokedAt === null ? null : "device_revoked";
+});
+
 /** Why a queued send no longer goes out (J3), or null when it still does. */
 const ineligible = Effect.fn("ineligible")(function* (row: NotificationDeliveryRecord) {
   const repo = yield* NotificationsRepo;
@@ -168,7 +221,8 @@ const ineligible = Effect.fn("ineligible")(function* (row: NotificationDeliveryR
   if (!targets({ policy, member: member.value, actorUserId: event.actorUserId }))
     return "role_not_targeted";
   const users = yield* (yield* UserDirectory).lookup([notification.userId]);
-  return users.length === 0 ? "user_deleted" : null;
+  if (users.length === 0) return "user_deleted";
+  return row.channel === "push" ? yield* deviceIneligible(notification.userId, row) : null;
 });
 
 const transition = Effect.fn("transition")(function* (
@@ -214,8 +268,121 @@ const recipientLocale = Effect.fn("recipientLocale")(function* (
   return workspace.defaults.language;
 });
 
-const outcomeTag = (tag: string) =>
-  tag === "EmailNotAccepted" ? "not_accepted" : "outcome_unknown";
+type RetryCause = NotificationRetry["cause"];
+
+/** A send's result, independent of the channel. */
+type SendOutcome =
+  | { readonly _tag: "Sent" }
+  | { readonly _tag: "Retry"; readonly cause: RetryCause }
+  | {
+      readonly _tag: "Final";
+      readonly status: "failed" | "skipped";
+      readonly reason: string;
+      /** A dead push token's device, revoked with the row update. */
+      readonly revoke?: PushDeviceId;
+    };
+
+const SENT: SendOutcome = { _tag: "Sent" };
+
+const sendEmail = Effect.fn("sendEmail")(function* (
+  row: NotificationDeliveryRecord,
+  notification: NotificationRecord,
+  locale: Locale,
+) {
+  const rendered = renderAlert({ topic: notification.topic, params: notification.params, locale });
+  return yield* (yield* EmailSender)
+    .send(
+      {
+        to: [row.targetAddress],
+        replyTo: "",
+        subject: rendered.subject,
+        html: rendered.html,
+        text: rendered.text,
+        attachments: [],
+        tags: {
+          template: `alert.${notification.topic}`,
+          workspaceId: row.workspaceId,
+          notificationDeliveryId: row.id,
+          language: locale,
+        },
+      },
+      { idempotencyKey: row.idempotencyKey },
+    )
+    .pipe(
+      Effect.as(SENT),
+      Effect.catchTags({
+        EmailRejected: () =>
+          Effect.succeed<SendOutcome>({ _tag: "Final", status: "failed", reason: "rejected" }),
+        EmailNotAccepted: () =>
+          Effect.succeed<SendOutcome>({ _tag: "Retry", cause: "not_accepted" }),
+        EmailOutcomeUnknown: () =>
+          Effect.succeed<SendOutcome>({ _tag: "Retry", cause: "outcome_unknown" }),
+      }),
+    );
+});
+
+const sendPush = Effect.fn("sendPush")(function* (
+  row: NotificationDeliveryRecord,
+  notification: NotificationRecord,
+  locale: Locale,
+) {
+  const deviceId = PushDeviceId.make(row.targetAddress);
+  const device = yield* (yield* PushDevicesRepo).findOwn(notification.userId, deviceId);
+  if (Option.isNone(device) || device.value.revokedAt !== null) {
+    return { _tag: "Final", status: "skipped", reason: "device_revoked" } satisfies SendOutcome;
+  }
+  const token = yield* (yield* PushTokenCipher).decrypt(device.value.tokenCiphertext);
+  const rendered = renderPush({
+    topic: notification.topic,
+    severity: notification.severity,
+    locale,
+  });
+  return yield* (yield* PushSender)
+    .send(
+      {
+        token,
+        platform: device.value.platform,
+        title: rendered.title,
+        body: rendered.body,
+        data: {
+          notificationId: notification.id,
+          resourceType: notification.resourceType,
+          resourceId: notification.resourceId,
+        },
+      },
+      { idempotencyKey: row.idempotencyKey },
+    )
+    .pipe(
+      Effect.as(SENT),
+      Effect.catchTags({
+        // A dead token never comes back: revoke the device and do not retry (ADR-0010).
+        PushTokenInvalid: () =>
+          Effect.succeed<SendOutcome>({
+            _tag: "Final",
+            status: "failed",
+            reason: "token_invalid",
+            revoke: deviceId,
+          }),
+        PushNotAccepted: () =>
+          Effect.succeed<SendOutcome>({ _tag: "Retry", cause: "not_accepted" }),
+      }),
+    );
+});
+
+const settle =
+  (outcome: SendOutcome, at: string) =>
+  (current: NotificationDeliveryRecord): Partial<NotificationDeliveryRecord> => {
+    const attempts = current.attempts + 1;
+    if (outcome._tag === "Sent") {
+      return current.status === "sent"
+        ? { attempts }
+        : { status: "sent", attempts, sentAt: at, lastError: null };
+    }
+    if (current.status !== "sending") return { attempts };
+    return outcome._tag === "Final"
+      ? { status: outcome.status, attempts, lastError: outcome.reason }
+      : { attempts, lastError: outcome.cause };
+  };
 
 /** Sends a `sending` row; any other status is returned unchanged without sending. */
 export const dispatch = Effect.fn("dispatch")(function* (
@@ -228,46 +395,20 @@ export const dispatch = Effect.fn("dispatch")(function* (
   if (row.status !== "sending") return row.status;
   const notification = yield* repo.getNotification(workspaceId, row.notificationId);
   const locale: Locale = yield* recipientLocale(workspaceId, notification.userId);
-  const rendered = renderAlert({ topic: notification.topic, params: notification.params, locale });
-  const outcome = yield* (yield* EmailSender)
-    .send(
-      {
-        to: [row.targetAddress],
-        replyTo: "",
-        subject: rendered.subject,
-        html: rendered.html,
-        text: rendered.text,
-        attachments: [],
-        tags: {
-          template: `alert.${notification.topic}`,
-          workspaceId,
-          notificationDeliveryId: row.id,
-          language: locale,
-        },
-      },
-      { idempotencyKey: row.idempotencyKey },
-    )
-    .pipe(Effect.result);
+  const outcome =
+    row.channel === "push"
+      ? yield* sendPush(row, notification, locale)
+      : yield* sendEmail(row, notification, locale);
   const at = yield* nowIso;
   const next = yield* store.transaction(
-    transition(workspaceId, id, (current) => {
-      const attempts = current.attempts + 1;
-      if (outcome._tag === "Success") {
-        return current.status === "sent"
-          ? { attempts }
-          : { status: "sent", attempts, sentAt: at, lastError: null };
-      }
-      if (current.status !== "sending") return { attempts };
-      return outcome.failure._tag === "EmailRejected"
-        ? { status: "failed", attempts, lastError: "rejected" }
-        : { attempts, lastError: outcomeTag(outcome.failure._tag) };
+    Effect.gen(function* () {
+      if (outcome._tag === "Final" && outcome.revoke !== undefined)
+        yield* (yield* PushDevicesRepo).revoke(outcome.revoke, at);
+      return yield* transition(workspaceId, id, settle(outcome, at));
     }),
   );
-  if (next.status === "sending" && outcome._tag === "Failure") {
-    return yield* NotificationRetry.make({
-      deliveryId: id,
-      cause: outcomeTag(outcome.failure._tag),
-    });
+  if (next.status === "sending" && outcome._tag === "Retry") {
+    return yield* NotificationRetry.make({ deliveryId: id, cause: outcome.cause });
   }
   return next.status;
 });

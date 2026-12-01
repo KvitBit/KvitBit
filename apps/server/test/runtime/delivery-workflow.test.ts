@@ -31,6 +31,7 @@ import {
   DEFAULT_DELIVERY_RETRY_SCHEDULE,
   DocumentDeliveryWorkflow,
   makeWorkflowHandlersLayer,
+  PushPortsPlaceholder,
 } from "../../src/runtime/workflows";
 import { DeliveryJobsLive } from "../../src/wiring/workflows";
 import { runSqlCore } from "../persistence/conformance/sqlCore";
@@ -49,6 +50,7 @@ test.each([
     };
     const attemptedKeys: string[] = [];
     const workflow = makeWorkflowHandlersLayer({ deliveryRetrySchedule: Schedule.recurs(2) }).pipe(
+      Layer.provide(PushPortsPlaceholder),
       Layer.provideMerge(WorkflowEngine.layerMemory),
     );
     const email = EmailSender.of({
