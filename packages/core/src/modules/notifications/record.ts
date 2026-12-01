@@ -1,0 +1,109 @@
+/**
+ * Stored Member Alert rows (ADR-0009): `alert_events` (the intent row, J1), `notifications`
+ * (inbox) and `notification_deliveries` (external sends, mirroring `deliveries`). `revision` is
+ * kept for the shared row conventions; the SQL tables without one report 1.
+ */
+import {
+  AlertEventId,
+  AlertEventStatus,
+  AlertSeverity,
+  DeliveryStatus,
+  NotificationDeliveryId,
+  NotificationId,
+  UserId,
+  WorkspaceId,
+} from "@kvitbit/domain/contract";
+import * as Schema from "effect/Schema";
+import { defineCollection } from "../../store/tables";
+
+export const AlertEventRecord = Schema.Struct({
+  id: AlertEventId,
+  workspaceId: WorkspaceId,
+  revision: Schema.Finite,
+  /** A string, not `AlertTopic`: a row from a newer build still loads (ADR-0009). */
+  topic: Schema.String,
+  severity: AlertSeverity,
+  actorUserId: Schema.NullOr(UserId),
+  params: Schema.Unknown,
+  resourceType: Schema.NullOr(Schema.String),
+  resourceId: Schema.NullOr(Schema.String),
+  dedupeKey: Schema.String,
+  status: AlertEventStatus,
+  workflowAttempt: Schema.Int,
+  updatedAt: Schema.String,
+  createdAt: Schema.String,
+});
+export type AlertEventRecord = typeof AlertEventRecord.Type;
+
+export const NotificationRecord = Schema.Struct({
+  id: NotificationId,
+  workspaceId: WorkspaceId,
+  revision: Schema.Finite,
+  alertEventId: AlertEventId,
+  userId: UserId,
+  topic: Schema.String,
+  severity: AlertSeverity,
+  params: Schema.Unknown,
+  resourceType: Schema.NullOr(Schema.String),
+  resourceId: Schema.NullOr(Schema.String),
+  readAt: Schema.NullOr(Schema.String),
+  archivedAt: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+});
+export type NotificationRecord = typeof NotificationRecord.Type;
+
+export const NotificationDeliveryRecord = Schema.Struct({
+  id: NotificationDeliveryId,
+  workspaceId: WorkspaceId,
+  revision: Schema.Finite,
+  notificationId: NotificationId,
+  /** External channels only; in-app reads need no delivery row. */
+  channel: Schema.Literal("email"),
+  targetAddress: Schema.String,
+  status: DeliveryStatus,
+  workflowAttempt: Schema.Int,
+  idempotencyKey: Schema.String,
+  attempts: Schema.Int,
+  lastError: Schema.NullOr(Schema.String),
+  sentAt: Schema.NullOr(Schema.String),
+  updatedAt: Schema.String,
+  createdAt: Schema.String,
+});
+export type NotificationDeliveryRecord = typeof NotificationDeliveryRecord.Type;
+
+export const ALERT_EVENTS_DEDUPE = "alert_events_dedupe_unique";
+export const NOTIFICATIONS_USER_EVENT = "notifications_user_event_unique";
+export const NOTIFICATION_DELIVERIES_CHANNEL = "notification_deliveries_channel_unique";
+
+export const AlertEventsTable = defineCollection<AlertEventRecord>({
+  name: "alert_events",
+  entity: "Workspace",
+  schema: AlertEventRecord,
+  unique: [{ name: ALERT_EVENTS_DEDUPE, scope: "workspace", key: (row) => [row.dedupeKey] }],
+});
+
+export const NotificationsTable = defineCollection<NotificationRecord>({
+  name: "notifications",
+  entity: "Workspace",
+  schema: NotificationRecord,
+  unique: [
+    {
+      name: NOTIFICATIONS_USER_EVENT,
+      scope: "global",
+      key: (row) => [row.userId, row.alertEventId],
+    },
+  ],
+});
+
+export const NotificationDeliveriesTable = defineCollection<NotificationDeliveryRecord>({
+  name: "notification_deliveries",
+  entity: "Workspace",
+  schema: NotificationDeliveryRecord,
+  unique: [
+    {
+      name: NOTIFICATION_DELIVERIES_CHANNEL,
+      scope: "global",
+      key: (row) => [row.notificationId, row.channel],
+    },
+  ],
+});

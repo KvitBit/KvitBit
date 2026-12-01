@@ -27,6 +27,7 @@ import {
   DocumentsRepoMemory,
 } from "../modules/documents";
 import { ExpensesRepoMemory } from "../modules/expenses";
+import { AlertJobsMemory, NotificationsRepoMemory } from "../modules/notifications";
 import { NumberingSeriesRepoMemory } from "../modules/numbering";
 import { PaymentsRepoMemory } from "../modules/payments";
 import { PriceListRepoMemory } from "../modules/pricelist";
@@ -62,6 +63,7 @@ export const CoreReposMemory = Layer.mergeAll(
   RecurringRepoMemory,
   ExportsRepoMemory,
   FxFixingCacheMemory,
+  NotificationsRepoMemory,
 );
 
 /** Fakes for the external ports apps/server implements, with their controls. */
@@ -74,6 +76,7 @@ export const TestCoreFakes = (users: ReadonlyArray<DirectoryUser> = []) =>
     DocumentRendererFake,
     FakeReportPdfRenderer.layer,
     DeliveryJobsMemory,
+    AlertJobsMemory,
     FakeExportWorkflow.layer,
     ShareLinkKeysTest,
   );

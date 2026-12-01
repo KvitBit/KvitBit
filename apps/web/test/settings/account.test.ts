@@ -8,10 +8,12 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { type PageCommand, RunApi } from "../../src/app/commands";
+import * as Remote from "../../src/app/remote";
 import * as Account from "../../src/page/settings/account.etsx";
 import type { Markup } from "../../src/ui/html";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, renderPath, signedIn } from "../support";
 
+const lockedInAppPattern = /id="kb-notif-document\.delivery_failed-in_app"[^>]*disabled/;
 const disabledRemoveButtonPattern = /<button[^>]*disabled[^>]*>Remove<\/button>/;
 const isNamedOperation = Schema.is(Schema.Struct({ name: Schema.String }));
 
@@ -73,10 +75,11 @@ describe("Account & Security page (Screen 22)", () => {
     }
   });
 
-  test("initializes and renders all 5 Account tabs in cs and en", async () => {
+  test("initializes and renders all 6 Account tabs in cs and en", async () => {
     const tabs: ReadonlyArray<Account.AccountTab> = [
       "profile",
       "appearance",
+      "notifications",
       "security",
       "sessions",
       "danger",
@@ -95,6 +98,63 @@ describe("Account & Security page (Screen 22)", () => {
     for (const { html, title } of renders) {
       expect(html.length).toBeGreaterThan(200);
       expect(title.length).toBeGreaterThan(3);
+    }
+  });
+
+  test("toggles a notification preference optimistically, reverts on failure and locks mandatory cells", async () => {
+    const route: Account.Route = { _tag: "Account", tab: "notifications" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const started = Account.init(route, ctx);
+    expect(Arr.map(started.commands ?? [], operationName)).toEqual([
+      "Account.LoadNotificationPrefs",
+    ]);
+    const seq =
+      started.model.notifications._tag === "Loading" ? started.model.notifications.seq : 0;
+    const data = {
+      preferences: [
+        { topic: "document.delivery_failed", channel: "in_app", enabled: true, mandatory: true },
+        { topic: "member.joined", channel: "email", enabled: true, mandatory: false },
+      ],
+    } as const;
+    const loaded = Account.update(
+      started.model,
+      Account.Message.GotNotificationPrefs({ seq, data }),
+      ctx,
+    ).model;
+    const html = await renderText((send) => Account.view(loaded, ctx, send));
+    expect(html).toContain("Always on");
+    expect(html).toMatch(lockedInAppPattern);
+
+    const locked = Account.update(
+      loaded,
+      Account.Message.ToggledNotificationPref({
+        topic: "document.delivery_failed",
+        channel: "in_app",
+        enabled: false,
+      }),
+      ctx,
+    );
+    expect(locked.model).toBe(loaded);
+    expect(locked.commands ?? []).toEqual([]);
+
+    const toggle = { topic: "member.joined", channel: "email", enabled: false } as const;
+    const off = Account.update(loaded, Account.Message.ToggledNotificationPref(toggle), ctx);
+    expect(Arr.map(off.commands ?? [], operationName)).toEqual(["Account.SaveNotificationPref"]);
+    const enabledOf = (model: Account.Model) =>
+      Arr.findFirst(
+        Remote.dataOf(model.notifications)?.preferences ?? [],
+        (p) => p.topic === "member.joined" && p.channel === "email",
+      ).pipe(Option.map((p) => p.enabled));
+    expect(enabledOf(off.model)).toEqual(Option.some(false));
+    const fetch = mockFetch(() => new Response("down", { status: 503 }));
+    try {
+      const reply = await runCommand(off.commands, "SaveNotificationPref");
+      expect(reply._tag).toBe("FailedSaveNotificationPref");
+      const reverted = Account.update(off.model, reply, ctx).model;
+      expect(enabledOf(reverted)).toEqual(Option.some(true));
+      expect(reverted.actionFailure).not.toBeNull();
+    } finally {
+      fetch.mockRestore();
     }
   });
 

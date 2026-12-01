@@ -110,6 +110,7 @@
 import type { DocumentView } from "@kvitbit/domain/contract";
 import * as Layer from "effect/Layer";
 import type * as Schema from "effect/Schema";
+import { AlertsTestLayer } from "../notifications/emit";
 import { NumberingTestLayer } from "../numbering";
 import { type DocumentActivity, DocumentActivityNone } from "./activity";
 import { DeliveriesRepoMemory, DeliveryJobsMemory, DocumentSenderLive } from "./deliveries";
@@ -277,6 +278,7 @@ export const documentsDeliveryTestLayer = <R>(activity: Layer.Layer<DocumentActi
         DocumentFakesLive,
         DeliveriesRepoMemory,
         DeliveryJobsMemory,
+        AlertsTestLayer,
         activity,
       ),
     ),

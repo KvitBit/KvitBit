@@ -52,6 +52,8 @@ export interface DirectoryUser {
   readonly userId: UserId;
   readonly name: string;
   readonly email: string;
+  /** `user_preferences.locale`; null or absent falls back to the Workspace language. */
+  readonly locale?: Locale | null;
 }
 
 export class UserDirectory extends Context.Service<

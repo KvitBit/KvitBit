@@ -19,6 +19,7 @@ import { ImportsGroupLive } from "./groups/imports";
 import { InvitationsGroupLive } from "./groups/invitations";
 import { MeGroupLive } from "./groups/me";
 import { MyWorkspacesGroupLive } from "./groups/myWorkspaces";
+import { NotificationsGroupLive } from "./groups/notifications";
 import { OauthConsentGroupLive } from "./groups/oauthConsent";
 import { PaymentsGroupLive } from "./groups/payments";
 import { PriceListGroupLive } from "./groups/priceList";
@@ -38,6 +39,7 @@ const ApiGroupsLive = Layer.mergeAll(
   InvitationsGroupLive,
   MeGroupLive,
   MyWorkspacesGroupLive,
+  NotificationsGroupLive,
   OauthConsentGroupLive,
   RegistryGroupLive,
   ThemesGroupLive,

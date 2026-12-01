@@ -125,7 +125,14 @@ export const Route = Schema.Union([
   // Account scope
   Schema.TaggedStruct("Onboarding", { step: opt(Schema.Int) }),
   Schema.TaggedStruct("Account", {
-    tab: Schema.Literals(["profile", "appearance", "security", "sessions", "danger"]),
+    tab: Schema.Literals([
+      "profile",
+      "appearance",
+      "security",
+      "sessions",
+      "notifications",
+      "danger",
+    ]),
   }),
   // Workspace scope
   Schema.TaggedStruct("Dashboard", { ws: WorkspaceSlug }),

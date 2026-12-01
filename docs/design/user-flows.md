@@ -1133,7 +1133,7 @@ All 15 flow questions are settled as of 2026-11-22:
 10. **Q10. VIES and Czech VAT register (RWS)**: Deferred to v2; v1 uses ARES and stores DIČ as entered.
 11. **Q11. VAT registration threshold hint for non-VAT payers**: Show as informational guidance on the VAT tab.
 12. **Q12. Workspace ownership**: Exactly one owner per Workspace, transferable.
-13. **Q13. Document viewed/paid notifications**: In-app activity and badges only in v1.
+13. **Q13. Document viewed/paid notifications**: In-app activity and badges only in v1. Superseded by [ADR-0009](../adr/0009-alerting-and-notifications.md): `document.viewed` and `document.paid` are not Phase 1 Member Alerts.
 14. **Q14. Glossary additions**: Add **Final Invoice** and **EPC QR** to `CONTEXT.md`.
 15. **Q15. Public Share Link lifetime**: Never expire unless explicitly revoked or regenerated.
 16. **Mobile parity override (user decision)**: Full feature parity in Expo mobile v1 (Settings, Team, Invoice Template & Recurring Schedule editors, Price List editing, and Reports are all native in `apps/mobile`, not desktop-only).

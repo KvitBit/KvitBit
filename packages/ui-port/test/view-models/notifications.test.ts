@@ -1,0 +1,153 @@
+import { describe, expect, test } from "bun:test";
+import { NotificationView } from "@kvitbit/api-contract";
+import { WorkspaceSlug } from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { translate } from "../../src/i18n";
+import {
+  markItemsRead,
+  notificationItem,
+  notificationRoute,
+  preferencePatch,
+  preferenceRows,
+  setPreference,
+  systemNoticeKey,
+  unreadBadge,
+  visibleSystemNotices,
+} from "../../src/view-models";
+
+const DOC = "0193a0b0-0000-7000-8000-000000000001";
+
+const decodeView = Fn.flow(Schema.decodeUnknownEffect(NotificationView), Effect.runSync);
+const decodeSlug = Fn.flow(Schema.decodeUnknownEffect(WorkspaceSlug), Effect.runSync);
+
+interface Params {
+  readonly [key: string]: string | number | null;
+}
+
+const view = (topic: string, params: Params, readAt: string | null = null): NotificationView =>
+  decodeView({
+    id: "0193a0b0-0000-7000-8000-0000000000aa",
+    workspaceId: "0193a0b0-0000-7000-8000-0000000000bb",
+    topic,
+    severity: "warning",
+    params,
+    resource: null,
+    readAt,
+    createdAt: "2026-11-30T10:00:00Z",
+  });
+
+describe("notificationItem", () => {
+  test("document delivery failure links to the document", () => {
+    const item = notificationItem(
+      view("document.delivery_failed", {
+        topic: "document.delivery_failed",
+        version: 1,
+        documentId: DOC,
+        deliveryId: "d",
+        documentNumber: "2026-0001",
+        reason: "bounced",
+      }),
+    );
+    expect(item.unread).toBe(true);
+    expect(item.body.key).toBe("notifications.topic.document.delivery_failed.bodyReason");
+    expect(item.target._tag).toBe("Document");
+  });
+
+  test("every phase 1 topic renders in both locales", () => {
+    const samples = [
+      {
+        topic: "recurring.failed",
+        version: 1,
+        scheduleId: "s",
+        occurrence: "2026-12-01",
+        reason: null,
+      },
+      { topic: "export.failed", version: 1, exportId: "e" },
+      { topic: "member.joined", version: 1, userId: "u", role: "admin" },
+      { topic: "workspace.api_key_created", version: 1, apiKeyId: "k", name: "CI" },
+    ];
+    for (const p of samples) {
+      const item = notificationItem(view(p.topic, p));
+      for (const locale of ["en", "cs"] as const) {
+        expect(translate(locale, item.title)).not.toContain("{");
+        expect(translate(locale, item.body)).not.toContain("{");
+      }
+    }
+  });
+
+  test("an unknown topic falls back without dropping the row", () => {
+    const item = notificationItem(view("future.topic", { x: 1 }, "2026-11-30T11:00:00Z"));
+    expect(item.unread).toBe(false);
+    expect(item.title.key).toBe("notifications.topic.unknown.title");
+    expect(item.target).toEqual({ _tag: "Dashboard" });
+  });
+
+  test("routes resolve within the given workspace", () => {
+    const ws = decodeSlug("acme");
+    expect(notificationRoute({ target: { _tag: "Settings", section: "team" }, ws })).toEqual({
+      _tag: "Settings",
+      ws,
+      section: "team",
+    });
+  });
+
+  test("markItemsRead", () => {
+    const item = notificationItem(view("x", {}));
+    expect(markItemsRead({ items: [item], id: "all" })[0]?.unread).toBe(false);
+  });
+});
+
+test("unreadBadge caps at 99+", () => {
+  expect(unreadBadge(0)).toBeUndefined();
+  expect(unreadBadge(7)).toBe("7");
+  expect(unreadBadge(99)).toBe("99");
+  expect(unreadBadge(100)).toBe("99+");
+});
+
+describe("preferences", () => {
+  const rows = preferenceRows({
+    preferences: [
+      { topic: "document.delivery_failed", channel: "in_app", enabled: true, mandatory: true },
+      { topic: "member.joined", channel: "email", enabled: false, mandatory: false },
+    ],
+  });
+
+  test("rows cover every topic and lock the mandatory cell", () => {
+    expect(rows).toHaveLength(5);
+    expect(rows[0]?.cells[1]).toMatchObject({ channel: "in_app", locked: true });
+    expect(rows[3]?.cells[0]).toMatchObject({ channel: "email", enabled: false });
+  });
+
+  test("a locked cell yields no patch and ignores local toggles", () => {
+    const locked = {
+      rows,
+      topic: "document.delivery_failed",
+      channel: "in_app",
+      enabled: false,
+    } as const;
+    expect(preferencePatch(locked)).toEqual(Option.none());
+    expect(setPreference(locked)[0]?.cells[1]?.enabled).toBe(true);
+    const open = { rows, topic: "member.joined", channel: "email", enabled: true } as const;
+    expect(Option.getOrUndefined(preferencePatch(open))?.preferences).toEqual([
+      { topic: "member.joined", channel: "email", enabled: true },
+    ]);
+    expect(Arr.length(setPreference(open))).toBe(5);
+  });
+});
+
+test("dismissed system notices stay hidden until their text changes", () => {
+  const n = {
+    id: "n1",
+    dismissible: true,
+    severity: "info" as const,
+    text: { cs: "Údržba", en: "Maintenance" },
+  };
+  const dismissed = new Set([systemNoticeKey(n)]);
+  expect(visibleSystemNotices({ notices: [n], dismissed })).toHaveLength(0);
+  const changed = { ...n, text: { ...n.text, en: "Other" } };
+  expect(visibleSystemNotices({ notices: [changed], dismissed })).toHaveLength(1);
+});

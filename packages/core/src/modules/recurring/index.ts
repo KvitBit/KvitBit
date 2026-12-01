@@ -9,6 +9,7 @@
  * - `decideDue` and friends (./sweep): the pure sweep decisions.
  */
 import * as Layer from "effect/Layer";
+import { AlertsTestLayer } from "../notifications/emit";
 import { FakeDeliveryStatuses } from "./deliveries";
 import { RecurringIssuanceLive } from "./issuance";
 import { FakeDocumentLinks } from "./links";
@@ -70,6 +71,11 @@ export {
  */
 export const RecurringTestLayer = Layer.mergeAll(TemplatesLive, RecurringIssuanceLive).pipe(
   Layer.provideMerge(
-    Layer.mergeAll(RecurringRepoMemory, FakeDeliveryStatuses.layer, FakeDocumentLinks.layer),
+    Layer.mergeAll(
+      RecurringRepoMemory,
+      FakeDeliveryStatuses.layer,
+      FakeDocumentLinks.layer,
+      AlertsTestLayer,
+    ),
   ),
 );

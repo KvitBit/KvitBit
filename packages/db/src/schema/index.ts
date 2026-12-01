@@ -3,6 +3,7 @@ export * from "./contacts";
 export * from "./documents";
 export * from "./enums";
 export * from "./expenses";
+export * from "./notifications";
 export * from "./recurring";
 export * from "./schedule-runs";
 export * from "./system";

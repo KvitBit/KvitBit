@@ -1,0 +1,202 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  NotificationPage,
+  NotificationPreferences,
+  type NotificationPreferencesPatch,
+} from "@kvitbit/api-contract";
+import { CoreStore, NotificationsRepo } from "@kvitbit/core";
+import { AlertEventId, NotificationId, UserId, WorkspaceId } from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
+import * as SqlClient from "effect/sql/SqlClient";
+import { as, type Harness, json, makeHarness, type TestUser } from "./harness";
+
+const decodePage = Fn.flow(Schema.decodeUnknownEffect(NotificationPage), Effect.runSync);
+const decodePreferences = Fn.flow(
+  Schema.decodeUnknownEffect(NotificationPreferences),
+  Effect.runSync,
+);
+
+const findPref = (
+  prefs: ReadonlyArray<{ readonly topic: string; readonly channel: string }>,
+  pred: (p: { readonly topic: string; readonly channel: string }) => boolean,
+) => Option.getOrUndefined(Arr.findFirst(prefs, pred));
+
+let h: Harness;
+let olga: TestUser;
+let workspaceId: string;
+
+const OTHER_WORKSPACE = "01900000-0000-7000-8000-00000000ff01";
+const id = (n: number) => `01900000-0000-7000-8000-${Str.padStart(12, "0")(String(n))}`;
+
+const insert = (n: number, user: TestUser, workspace: string, createdAt: string) =>
+  h.run(
+    Effect.flatMap(
+      Effect.all([CoreStore, NotificationsRepo], { concurrency: 1 }),
+      ([store, repo]) =>
+        store.transaction(
+          repo.insertNotification({
+            id: NotificationId.make(id(n)),
+            workspaceId: WorkspaceId.make(workspace),
+            revision: 1,
+            alertEventId: AlertEventId.make(id(100 + n)),
+            userId: UserId.make(user.id),
+            topic: "member.joined",
+            severity: "info",
+            params: { topic: "member.joined" },
+            resourceType: null,
+            resourceId: null,
+            readAt: null,
+            archivedAt: null,
+            createdAt,
+          }),
+        ),
+    ),
+  );
+
+const get = (path: string, headers: Record<string, string> = as.mobile(olga)) =>
+  h.fetch(`/api/v1${path}`, { headers });
+const post = (path: string) =>
+  h.fetch(`/api/v1${path}`, { method: "POST", headers: as.mobile(olga) });
+
+beforeEach(async () => {
+  h = makeHarness();
+  olga = h.addUser("Olga");
+  workspaceId = (await h.createWorkspace(olga)).workspaceId;
+  await insert(1, olga, workspaceId, "2026-11-20T10:00:00.000Z");
+  await insert(2, olga, workspaceId, "2026-11-21T10:00:00.000Z");
+  await insert(3, olga, workspaceId, "2026-11-22T10:00:00.000Z");
+  // Not a member of this Workspace: never visible.
+  await insert(4, olga, OTHER_WORKSPACE, "2026-11-23T10:00:00.000Z");
+});
+afterEach(async () => {
+  await h.dispose();
+});
+
+describe("notifications group", () => {
+  test("lists newest first with keyset paging, only live memberships", async () => {
+    const first = await get("/notifications?limit=2");
+    expect(first.status).toBe(200);
+    const page1 = decodePage(await first.json());
+    expect(Arr.map(page1.items, (i): string => i.id)).toEqual([id(3), id(2)]);
+    const second = await get(
+      `/notifications?limit=2&cursor=${encodeURIComponent(page1.nextCursor ?? "")}`,
+    );
+    expect(await second.json()).toMatchObject({ items: [{ id: id(1) }], nextCursor: null });
+  });
+
+  test("malformed cursor is 422", async () => {
+    expect((await get("/notifications?cursor=nope")).status).toBe(422);
+    for (const cursor of [`x~${id(1)}`, "2026-11-20T10:00:00.000Z~y"]) {
+      expect((await get(`/notifications?cursor=${encodeURIComponent(cursor)}`)).status).toBe(422);
+    }
+  });
+
+  test("unread count honours If-None-Match and changes after markRead", async () => {
+    const res = await get("/notifications/unread-count");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ count: 3 });
+    const etag = res.headers.get("etag") ?? "";
+    expect(etag).not.toBe("");
+    const same = await get("/notifications/unread-count", {
+      ...as.mobile(olga),
+      "if-none-match": etag,
+    });
+    expect(same.status).toBe(304);
+
+    expect((await post(`/notifications/${id(2)}/read`)).status).toBe(204);
+    const after = await get("/notifications/unread-count", {
+      ...as.mobile(olga),
+      "if-none-match": etag,
+    });
+    expect(after.status).toBe(200);
+    expect(await after.json()).toEqual({ count: 2 });
+    const unread = await (await get("/notifications?unread=true")).json();
+    expect(unread).toMatchObject({ items: [{ id: id(3) }, { id: id(1) }] });
+  });
+
+  test("markRead of another Workspace's row is 404; read-all reports updates", async () => {
+    expect((await post(`/notifications/${id(4)}/read`)).status).toBe(404);
+    const res = await post("/notifications/read-all");
+    expect(await res.json()).toEqual({ updated: 3 });
+    expect(await (await get("/notifications/unread-count")).json()).toEqual({ count: 0 });
+  });
+
+  test("preferences default on; mandatory in-app cannot be disabled", async () => {
+    const initial = decodePreferences(
+      await (await get("/account/notification-preferences")).json(),
+    );
+    expect(Arr.every(initial.preferences, (p) => p.enabled)).toBe(true);
+    expect(
+      findPref(
+        initial.preferences,
+        (p) => p.topic === "document.delivery_failed" && p.channel === "in_app",
+      ),
+    ).toMatchObject({ mandatory: true });
+
+    const patchPrefs = (body: typeof NotificationPreferencesPatch.Encoded) =>
+      h.fetch("/api/v1/account/notification-preferences", {
+        ...json(body),
+        method: "PATCH",
+        headers: { "content-type": "application/json", ...as.mobile(olga) },
+      });
+    const refused = await patchPrefs({
+      preferences: [{ topic: "document.delivery_failed", channel: "in_app", enabled: false }],
+    });
+    expect(refused.status).toBe(422);
+    const ok = await patchPrefs({
+      preferences: [{ topic: "member.joined", channel: "email", enabled: false }],
+    });
+    expect(ok.status).toBe(200);
+    const saved = decodePreferences(await ok.json());
+    expect(
+      findPref(saved.preferences, (p) => p.topic === "member.joined" && p.channel === "email"),
+    ).toMatchObject({ enabled: false, mandatory: false });
+  });
+
+  test("API keys are refused (session only)", async () => {
+    const res = await get("/notifications", as.apiKey(olga, workspaceId, ["documents:read"]));
+    expect(res.status).toBe(401);
+  });
+
+  test("web cookie sessions work; no system notice by default", async () => {
+    const res = await get("/system-notices", as.web(olga));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ notices: [] });
+  });
+
+  test("active system notices are read live from the table", async () => {
+    await h.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`
+          INSERT INTO system_notices (id, severity, body_cs, body_en, starts_at, ends_at, dismissible)
+          VALUES
+            ('00000000-0000-4000-8000-000000000001', 'warning', 'Údržba', 'Maintenance', now() - interval '1 hour', NULL, false),
+            ('00000000-0000-4000-8000-000000000002', 'critical', 'Výpadek', 'Outage', now() - interval '1 hour', now() + interval '1 hour', true),
+            ('00000000-0000-4000-8000-000000000003', 'info', 'Konec', 'Ended', now() - interval '2 hours', now() - interval '1 hour', true),
+            ('00000000-0000-4000-8000-000000000004', 'info', 'Později', 'Later', now() + interval '1 hour', NULL, true)`;
+      }),
+    );
+    expect(await (await get("/system-notices")).json()).toEqual({
+      notices: [
+        {
+          id: "00000000-0000-4000-8000-000000000002",
+          severity: "critical",
+          dismissible: true,
+          text: { cs: "Výpadek", en: "Outage" },
+        },
+        {
+          id: "00000000-0000-4000-8000-000000000001",
+          severity: "warning",
+          dismissible: false,
+          text: { cs: "Údržba", en: "Maintenance" },
+        },
+      ],
+    });
+  });
+});

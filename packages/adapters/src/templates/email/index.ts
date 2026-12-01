@@ -1,5 +1,5 @@
 /**
- * Transactional email templates E01-E08 (`@kvitbit/adapters/templates/email`).
+ * Transactional email templates E01-E09 (`@kvitbit/adapters/templates/email`).
  *
  * `renderEmail(template, locale)` is pure and synchronous. Its `subject`, `html` and `text` map
  * onto the same fields of the domain `OutboundEmail`; callers add recipients, Reply-To,
@@ -24,6 +24,7 @@ export type {
   E07ConfirmNew,
   E07NoticeOld,
   E08NeedsAttention,
+  E09SecurityNotice,
   EmailAccent,
   EmailIssuerFooter,
   EmailTemplate,

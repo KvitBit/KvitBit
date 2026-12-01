@@ -1,0 +1,123 @@
+import type { WorkspaceSummary } from "@kvitbit/domain/contract";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
+import { type InboxTab, inboxEmptyText, type NotificationItem } from "@kvitbit/ui-port/view-models";
+import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
+import * as Str from "effect/String";
+import { useCallback } from "react";
+import { useI18n } from "../../i18n/i18n-provider";
+import { useRemote } from "../../runtime/api-runtime";
+import {
+  Badge,
+  Banner,
+  Button,
+  EmptyState,
+  ListRow,
+  Loading,
+  Screen,
+  SegmentedChoice,
+} from "../../ui";
+import { workspaceName } from "./model";
+import { type Inbox, useInbox } from "./use-inbox";
+
+const listMine = (api: KvitbitApiClient) => api.myWorkspaces.listMine();
+
+export function InboxScreen() {
+  const workspaces = useRemote(listMine);
+  const all = workspaces.state._tag === "Ready" ? workspaces.state.value : [];
+  const inbox = useInbox(all);
+  return <InboxView inbox={inbox} workspaces={all} />;
+}
+
+function InboxRow(props: {
+  readonly item: NotificationItem;
+  readonly workspaces: ReadonlyArray<WorkspaceSummary>;
+  readonly onOpen: (item: NotificationItem) => void;
+}) {
+  const { t, text } = useI18n();
+  const { item } = props;
+  const ws = Option.getOrElse(workspaceName({ item, workspaces: props.workspaces }), () =>
+    t("notifications.unknownWorkspace"),
+  );
+  return (
+    <ListRow
+      title={text(item.title)}
+      subtitle={`${text(item.body)}\n${ws}`}
+      trailing={Str.slice(0, 10)(item.createdAt)}
+      badge={item.unread ? <Badge tone="info" label={t("notifications.tab.unread")} /> : undefined}
+      onPress={() => props.onOpen(item)}
+      chevron
+    />
+  );
+}
+
+function InboxBody(props: {
+  readonly inbox: Inbox;
+  readonly workspaces: ReadonlyArray<WorkspaceSummary>;
+}) {
+  const { t, text } = useI18n();
+  const { inbox } = props;
+  const { items, nextCursor } = inbox.page;
+  if (items.length === 0) {
+    if (inbox.loading) return <Loading label={t("common.state.loading")} />;
+    if (inbox.error !== null) return null;
+    return <EmptyState title={text(inboxEmptyText(inbox.tab))} />;
+  }
+  return (
+    <>
+      {Arr.map(items, (item) => (
+        <InboxRow key={item.id} item={item} workspaces={props.workspaces} onOpen={inbox.open} />
+      ))}
+      {nextCursor === null ? null : (
+        <Button
+          kind="text"
+          label={t("notifications.loadMore")}
+          busy={inbox.loading}
+          onPress={inbox.loadMore}
+        />
+      )}
+    </>
+  );
+}
+
+export function InboxView(props: {
+  readonly inbox: Inbox;
+  readonly workspaces: ReadonlyArray<WorkspaceSummary>;
+}) {
+  const { t } = useI18n();
+  const { inbox } = props;
+  const onChange = useCallback((tab: InboxTab) => inbox.setTab(tab), [inbox]);
+  const hasUnread = Arr.some(inbox.page.items, (i) => i.unread);
+  return (
+    <Screen
+      title={t("notifications.title")}
+      back
+      onRefresh={inbox.reload}
+      actions={
+        <Button
+          kind="text"
+          label={t("notifications.markAllRead")}
+          disabled={!hasUnread}
+          onPress={inbox.markAllRead}
+        />
+      }
+    >
+      <SegmentedChoice<InboxTab>
+        value={inbox.tab}
+        onChange={onChange}
+        choices={[
+          { value: "unread", label: t("notifications.tab.unread") },
+          { value: "all", label: t("notifications.tab.all") },
+        ]}
+      />
+      {inbox.error === null ? null : (
+        <Banner
+          tone="error"
+          text={t("notifications.loadFailed")}
+          action={{ label: t("common.action.retry"), onPress: inbox.reload }}
+        />
+      )}
+      <InboxBody inbox={inbox} workspaces={props.workspaces} />
+    </Screen>
+  );
+}

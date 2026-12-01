@@ -6,6 +6,7 @@ import { documents } from "./cs/documents";
 import { enums } from "./cs/enums";
 import { errors } from "./cs/errors";
 import { issues } from "./cs/issues";
+import { notifications } from "./cs/notifications";
 import { publicScreens } from "./cs/public";
 import { records } from "./cs/records";
 import { settings } from "./cs/settings";
@@ -23,4 +24,5 @@ export const cs = {
   ...documents,
   ...records,
   ...settings,
+  ...notifications,
 } as const satisfies CsSection<EnCatalog>;

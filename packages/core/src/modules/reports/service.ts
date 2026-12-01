@@ -391,6 +391,7 @@ const startExportAttempt = Effect.fnUntraced(function* (
     workspaceId,
     revision: 1,
     status: "running",
+    requestedBy: caller._tag === "Member" ? caller.userId : null,
     createdAt,
     readyAt: null,
     expiresAt: null,

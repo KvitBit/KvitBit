@@ -4,10 +4,12 @@
  * via `./internal/system` so `apps/server` workflows and crons never need to forge callers.
  */
 import type {
+  AlertEventId,
   DeliveryId,
   ExportId,
   InvitationId,
   Locale,
+  NotificationDeliveryId,
   ScheduleId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
@@ -19,6 +21,7 @@ import { systemCaller } from "./internal/system";
 import * as deliveries from "./modules/documents/deliveries/steps";
 import type { DueReminder } from "./modules/documents/reminders/select";
 import { enqueueReminder, selectDueReminders } from "./modules/documents/reminders/select";
+import * as alerts from "./modules/notifications/steps";
 import { RecurringIssuance } from "./modules/recurring/issuance";
 import { CSV_CONTENT_TYPE, type CsvTable, csvStream } from "./modules/reports/csv";
 import { ExportJobs, REPORTING_FILES } from "./modules/reports/exports";
@@ -306,4 +309,24 @@ export const invitationJob = {
         }),
       ),
     ),
+} as const;
+
+// 5. Member Alerts (ADR-0009) -------------------------------------------------------------------
+
+export const alertJob = {
+  /** AlertFanoutWorkflow body: `pending -> fanned_out`, then dispatch starts after commit. */
+  fanout: (workspaceId: WorkspaceId, alertEventId: AlertEventId) =>
+    alerts.fanout(workspaceId, alertEventId),
+  /** NotificationDispatchWorkflow: `queued -> sending | skipped` with the J3 re-check. */
+  claim: (workspaceId: WorkspaceId, id: NotificationDeliveryId) => alerts.claim(workspaceId, id),
+  /** `sending -> sent | failed`, or `NotificationRetry`. */
+  dispatch: (workspaceId: WorkspaceId, id: NotificationDeliveryId) =>
+    alerts.dispatch(workspaceId, id),
+  /** `sending -> failed` once retries are exhausted. */
+  giveUp: (workspaceId: WorkspaceId, id: NotificationDeliveryId, reason = "retries_exhausted") =>
+    alerts.giveUp(workspaceId, id, reason),
+  /** Cross-tenant OutboxReconcile for stale alert events and notification deliveries (J1a). */
+  reconcileStale: (olderThanMillis: number) => alerts.reconcileStaleAlerts(olderThanMillis),
+  /** Housekeeping: 90-day TTL on notifications and finished alert events. */
+  purgeExpired: () => alerts.purgeExpiredNotifications(),
 } as const;

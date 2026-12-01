@@ -19,6 +19,7 @@ import {
   ExportId as ExportIdSchema,
   IsoDate,
   NotFound as NotFoundError,
+  UserId as UserIdSchema,
   WorkspaceId as WorkspaceIdSchema,
 } from "@kvitbit/domain/contract";
 import type { BlobUnavailable } from "@kvitbit/domain/ports";
@@ -35,6 +36,7 @@ import type * as Stream from "effect/Stream";
 import type { CoreStoreShape, StoreUnavailable, UniqueViolation } from "../../store/CoreStore";
 import { CoreStore } from "../../store/CoreStore";
 import { defineCollection, MemoryTables } from "../../store/tables";
+import { Alerts } from "../notifications/emit";
 import type { CsvTable } from "./csv";
 import { CSV_CONTENT_TYPE, csvStream } from "./csv";
 import { ReportsSource } from "./source";
@@ -48,6 +50,8 @@ export const ExportRow = Schema.Struct({
   workspaceId: WorkspaceIdSchema,
   revision: Schema.Finite,
   status: Schema.Literals(["running", "ready", "failed"]),
+  /** The Member who asked for it (`export.failed` alerts them); null once the user is deleted. */
+  requestedBy: Schema.NullOr(UserIdSchema),
   createdAt: Schema.String,
   readyAt: Schema.NullOr(Schema.String),
   expiresAt: Schema.NullOr(Schema.String),
@@ -285,7 +289,7 @@ const purgeExpired = Effect.fnUntraced(function* (
 export const ExportJobsLive: Layer.Layer<
   ExportJobs,
   never,
-  CoreStore | ExportsRepo | ReportsSource | BlobStorage
+  CoreStore | ExportsRepo | ReportsSource | BlobStorage | Alerts
 > = Layer.effect(
   ExportJobs,
   Effect.gen(function* () {
@@ -293,11 +297,13 @@ export const ExportJobsLive: Layer.Layer<
     const repo = yield* ExportsRepo;
     const source = yield* ReportsSource;
     const blobs = yield* BlobStorage;
+    const alerts = yield* Alerts;
 
     const transition = (
       workspaceId: WorkspaceId,
       id: ExportId,
       next: (row: ExportRow, now: number) => ExportRow,
+      after: (row: ExportRow) => Effect.Effect<void, StoreUnavailable> = () => Effect.void,
     ) =>
       store.transaction(
         Effect.gen(function* () {
@@ -305,6 +311,7 @@ export const ExportJobsLive: Layer.Layer<
           if (row.status !== "running") return toExportJobView(row);
           const now = yield* Clock.currentTimeMillis;
           const value = yield* orDieConflict(repo.update(next(row, now), row.revision));
+          yield* after(value);
           return toExportJobView(value);
         }),
       );
@@ -340,7 +347,12 @@ export const ExportJobsLive: Layer.Layer<
         })),
       ),
       fail: Effect.fn("ExportJobs.fail")((workspaceId, id) =>
-        transition(workspaceId, id, (row) => ({ ...row, status: "failed" })),
+        transition(
+          workspaceId,
+          id,
+          (row) => ({ ...row, status: "failed" }),
+          (row) => alertExportFailed(alerts, row),
+        ),
       ),
       purgeExpired: purgeExpired(store, repo, blobs),
     };
@@ -348,3 +360,15 @@ export const ExportJobsLive: Layer.Layer<
 );
 
 export const notFoundExport = (id: ExportId) => NotFoundError.make({ entity: "Export", id });
+
+/** ADR-0009 `export.failed`: self-targeted, so no requester means no recipient. */
+const alertExportFailed = (alerts: Alerts["Service"], row: ExportRow) =>
+  row.requestedBy === null
+    ? Effect.void
+    : alerts.emit({
+        workspaceId: row.workspaceId,
+        params: { topic: "export.failed", version: 1, exportId: row.id },
+        actorUserId: row.requestedBy,
+        resource: { type: "Export", id: row.id },
+        dedupeKey: `export.failed:${row.id}`,
+      });

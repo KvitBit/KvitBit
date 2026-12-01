@@ -1,0 +1,78 @@
+import { describe, expect, mock, test } from "bun:test";
+import { NotificationPreferences as PreferencesSchema } from "@kvitbit/api-contract";
+import { preferenceRows } from "@kvitbit/ui-port/view-models";
+import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
+import * as Schema from "effect/Schema";
+import type { ReactElement } from "react";
+import { Switch } from "react-native";
+import { allText, findAll, hostTree } from "../../testing/element-tree";
+import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { TestProviders } from "../../testing/providers";
+
+mock.module("expo-router", () => expoRouterStandIn());
+
+const { NotificationBellView } = await import("./notification-bell");
+const { NotificationPreferencesView } = await import("./notification-preferences");
+const { SystemNoticeBarView } = await import("./system-notice-bar");
+
+const within = (node: ReactElement) => <TestProviders>{node}</TestProviders>;
+const decodePrefs = Fn.flow(Schema.decodeUnknownEffect(PreferencesSchema), Effect.runSync);
+
+describe("NotificationBellView", () => {
+  test("labels the unread count and caps the badge", () => {
+    const tree = hostTree(<NotificationBellView count={120} onPress={() => undefined} />, within);
+    expect(allText(tree)).toContain("99+");
+    expect(
+      allText(hostTree(<NotificationBellView count={0} onPress={() => undefined} />, within)),
+    ).not.toContain("0");
+  });
+});
+
+describe("NotificationPreferencesView", () => {
+  test("shows the mandatory in-app cell on and disabled, and toggles the rest", () => {
+    const rows = preferenceRows(
+      decodePrefs({
+        preferences: [
+          { topic: "document.delivery_failed", channel: "in_app", enabled: true, mandatory: true },
+          { topic: "member.joined", channel: "email", enabled: false, mandatory: false },
+        ],
+      }),
+    );
+    const onToggle = mock(() => undefined);
+    const tree = hostTree(
+      <NotificationPreferencesView rows={rows} error={null} onToggle={onToggle} />,
+      within,
+    );
+    expect(allText(tree)).toContain("Always on");
+    const switches = findAll(tree, Switch);
+    expect(switches.length).toBe(rows.length * 2);
+    const locked = Arr.filter(switches, (s) => s.props.disabled === true);
+    expect(locked.length).toBe(1);
+    expect(locked[0]?.props.value).toBe(true);
+    expect(Arr.some(switches, (s) => s.props.value === false)).toBe(true);
+  });
+});
+
+describe("SystemNoticeBarView", () => {
+  test("renders the notice in the current locale with a dismiss action", () => {
+    const onDismiss = mock((_: string) => undefined);
+    const tree = hostTree(
+      <SystemNoticeBarView
+        notices={[
+          {
+            id: "n1",
+            dismissible: true,
+            severity: "warning",
+            text: { en: "Maintenance tonight", cs: "Údržba dnes" },
+          },
+        ]}
+        onDismiss={onDismiss}
+      />,
+      within,
+    );
+    expect(allText(tree)).toContain("Maintenance tonight");
+    expect(allText(tree)).toContain("Dismiss");
+  });
+});

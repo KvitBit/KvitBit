@@ -1,14 +1,17 @@
 ---
 name: verify-outbox-recurring
-description: "Model-check recurring issuance and the delivery outbox (one document per schedule occurrence, the schedule advance, delivery workflow start after commit, OutboxReconcile recovery, at-least-once email) with TLA+, and replay the model's paths on the real @kvitbit/core. Use before merging any change to packages/core/src/modules/recurring/**, packages/core/src/modules/documents/deliveries/**, CoreStore.afterCommit or transaction frames in packages/core/src/store/, formal/outbox/**, or the J1-J4 rules in docs/design/core-ports.md, and when an email or a recurring invoice goes missing or out twice."
+description: "Model-check recurring issuance and the delivery outbox (one document per schedule occurrence, the schedule advance, delivery workflow start after commit, OutboxReconcile recovery, at-least-once email) with TLA+, and replay the model's paths on the real @kvitbit/core. Use before merging any change to packages/core/src/modules/recurring/**, packages/core/src/modules/documents/deliveries/**, CoreStore.afterCommit or transaction frames in packages/core/src/store/, formal/outbox/**, packages/core/src/modules/notifications/{emit,steps,jobs,repo,topics}.ts (Member Alerts, ADR-0009), or the J1-J4 rules in docs/design/core-ports.md, and when an email, an alert or a recurring invoice goes missing or out twice."
 ---
 
 # Verify the recurring issuance outbox
 
-ADR-0005 Tier 1 check for `@kvitbit/core` (core-ports 7.2, 7.3 and rules J1-J4). Two checks:
+ADR-0005 Tier 1 check for `@kvitbit/core` (core-ports 7.2, 7.3 and rules J1-J4). Four checks; the last two cover Member Alerts (see "Member Alerts (ADR-0009)" below):
 
 - `outbox.recurring`: a bounded TLC run of `formal/outbox/OutboxRecurring.tla`. Within its bounds it covers every interleaving of recurring job runs, crashes, duplicate starts and provider failures.
 - `outbox.replay`: `formal/outbox/outbox.replay.test.ts` drives the real core (`CoreModulesLive` on TestCore's memory ports and fakes) along the model's paths. Each test name lists the model actions it replays.
+
+- `outbox.alerts`: a bounded TLC run of `formal/outbox/AlertFanout.tla` (emit, fan-out, claim, dispatch, give-up, `reconcileStaleAlerts`).
+- `outbox.alerts-replay`: `formal/outbox/alerts.replay.test.ts` drives the real notifications steps along that model's paths.
 
 Terms: a bounded TLC pass is verification within the stated bounds. The replay tests are example tests of the real code, not verification.
 
@@ -151,6 +154,33 @@ The pg-contention job (`*.contention.ts`) should later cover:
 - **The H3 replay fails before its reconcile pass**: a recurring entry point (pendingSends, the rerun, the sweep) now starts a claimed delivery. Check that this is intended and update the test and the H3 section. If it fails after the pass, the delivery reconcile no longer recovers the delivery: treat it as a bug.
 - **A replay test fails**: compare its steps with the action list above. A deliberate behavior change (for example claim now skipping `sending` rows) is drift: update the model action, the replay and this skill in one change. Anything else is a bug.
 - **Digest drift only** (`--check-digests`): run `/maintain-formal-verification-skill` and classify the check as in sync, updated, bug or blocked.
+
+## Member Alerts (ADR-0009)
+
+Run: `bun run verify:formal --only outbox.alerts --only outbox.alerts-replay`. Expected: `PASSED: 2 passed`, about 85 s. The base passes with 64,624 distinct states (about 60 s), all six mutants report a violation, and the replay gives 12 pass, 0 fail.
+
+Covered files: `modules/notifications/{emit,steps,jobs,repo,topics}.ts`, `store/{memory,CoreStore}.ts` and `apps/server/src/runtime/workflows.ts` (the dispatch workflow: claim, dispatch retried while `NotificationRetry`, give-up).
+
+| Property | Meaning | Mutant that breaks it |
+|---|---|---|
+| `OneEventPerDedupeKey` | one `alert_events` row per (Workspace, dedupe key) | `no-event-dedupe` |
+| `OneInboxRowPerUserDedupe` | one inbox row per user per event under duplicate fan-out | `no-inbox-dedupe` (status guard and unique key both off; either one alone holds it) |
+| `StartedOnlyCommitted` | fan-out starts only for a committed event | `start-before-commit` |
+| `NoDeliveryToIneligible` | every provider call follows a claim that found the recipient a live Member, in a targeted role, with an existing account | `no-claim-recheck`, `no-sending-recheck` |
+| `NoLostAlert` (temporal) | a committed event is fanned out; a queued delivery reaches sent, failed or skipped | `no-reconcile` |
+
+`NoDeliveryToIneligible` is checked at the claim. A change between that claim and the provider call is not checked. That includes the durable sleep between dispatch retries, which re-runs `dispatch` without a new claim.
+
+Able-to-fail gate on the real code (2026-11-30, scratch break, `bun test ./formal/outbox/alerts.replay.test.ts`, then `git checkout`):
+
+| Break | File | Caught by |
+|---|---|---|
+| `jobs.startFanout` without `afterCommit` | `notifications/emit.ts:71` | 1 fail: "StartedOnlyCommitted: ..." |
+| `claim` without `ineligible` (`reason = null`) | `notifications/steps.ts:194` | 4 fail: every "NoDeliveryToIneligible: ..." |
+| A `sending` row returned without the re-check | `notifications/steps.ts:197` | 1 fail: "...ReconcileDelivery re-checks the sending row" |
+| `findStaleEvents` result dropped | `notifications/steps.ts:318` | 1 fail: "NoLostAlert: HostCrash before HostHook..." |
+| `fanout` restarts no queued sends | `notifications/steps.ts:148` | 10 fail |
+| Status guard off alone | `notifications/steps.ts:143` | none: the `notifications(user_id, alert_event_id)` unique key is the backstop (model: `no-inbox-dedupe` needs both off) |
 
 ## Updating
 

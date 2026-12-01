@@ -14,6 +14,7 @@ import { DocumentsRepoSql } from "./repos/documents";
 import { ExpensesRepoSql } from "./repos/expenses";
 import { ExportsRepoSql } from "./repos/exports";
 import { FxFixingCacheSql } from "./repos/fxcache";
+import { NotificationsRepoSql } from "./repos/notifications";
 import { NumberingSeriesRepoSql } from "./repos/numbering";
 import { PaymentsRepoSql } from "./repos/payments";
 import { PriceListRepoSql } from "./repos/pricelist";
@@ -38,6 +39,7 @@ const CoreReposSql: Layer.Layer<CoreRepos, never, SqlClient.SqlClient> = Layer.m
   RecurringRepoSql,
   ExportsRepoSql,
   FxFixingCacheSql,
+  NotificationsRepoSql,
 );
 
 /** The SQL `CoreStore`, every repository port and the `UserDirectory`. */

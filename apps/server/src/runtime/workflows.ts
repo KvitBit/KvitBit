@@ -13,6 +13,7 @@
 
 import { renderEmail } from "@kvitbit/adapters/templates/email";
 import {
+  alertJob,
   deliveryJob,
   exportJob,
   InvitationTokens,
@@ -23,6 +24,7 @@ import {
   WorkspacesRepo,
 } from "@kvitbit/core";
 import {
+  AlertEventId,
   DeliveryId,
   type DocumentId,
   type Documents,
@@ -30,6 +32,7 @@ import {
   InvitationId,
   IsoDate,
   type Locale,
+  NotificationDeliveryId,
   ScheduleId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
@@ -63,6 +66,37 @@ export const DocumentDeliveryWorkflow = Workflow.make("kvitbit/DocumentDelivery"
     workspaceId: WorkspaceId,
     deliveryId: DeliveryId,
     /** 0 for initial start (key = deliveryId); >0 for J1a reconcile re-execution after a finished run. */
+    attempt: Schema.optional(Schema.Int),
+  },
+  idempotencyKey: ({ deliveryId, attempt }) =>
+    attempt !== undefined && attempt > 0 ? `${deliveryId}:reconcile:${attempt}` : deliveryId,
+  success: DeliveryOutcome,
+});
+
+const FanoutFailed = Schema.TaggedStruct("FanoutFailed", { reason: Schema.String });
+
+/**
+ * Member Alert fan-out (ADR-0009); keyed like `DocumentDelivery` for J1a re-executions. A
+ * failure suspends the execution with the row still pending, so `AlertJobs.startFanout`
+ * (OutboxReconcile) resumes it.
+ */
+export const AlertFanoutWorkflow = Workflow.make("kvitbit/AlertFanout", {
+  payload: {
+    workspaceId: WorkspaceId,
+    alertEventId: AlertEventId,
+    attempt: Schema.optional(Schema.Int),
+  },
+  idempotencyKey: ({ alertEventId, attempt }) =>
+    attempt !== undefined && attempt > 0 ? `${alertEventId}:reconcile:${attempt}` : alertEventId,
+  success: Schema.Literals(["pending", "fanning_out", "fanned_out", "failed"]),
+  error: FanoutFailed,
+}).annotate(Workflow.SuspendOnFailure, true);
+
+/** One external Member Alert send (ADR-0009), with the J3 re-check in `claim`. */
+export const NotificationDispatchWorkflow = Workflow.make("kvitbit/NotificationDispatch", {
+  payload: {
+    workspaceId: WorkspaceId,
+    deliveryId: NotificationDeliveryId,
     attempt: Schema.optional(Schema.Int),
   },
   idempotencyKey: ({ deliveryId, attempt }) =>
@@ -188,6 +222,37 @@ const EXPORT_TABLES = [
 const isTerminalDelivery = (status: string): status is DeliveryOutcome =>
   status === "sent" || status === "failed" || status === "skipped";
 
+const settledOrFailed = (status: string): DeliveryOutcome =>
+  isTerminalDelivery(status) ? status : "failed";
+
+/**
+ * Builds an `Activity.retry` predicate that sleeps on durable timers `${timerPrefix}-<n>`.
+ * Rebuilds identical timer names and delays when the workflow resumes.
+ */
+const makeDurableRetry = Effect.fnUntraced(function* <Failure>(
+  retrySchedule: Schedule.Schedule<unknown, unknown>,
+  timerPrefix: string,
+) {
+  const nextRetry = yield* Schedule.toStep(retrySchedule);
+  let scheduledElapsed = 0;
+  let retryNumber = 0;
+  return Effect.fn("retryDurably")(function* (failure: Failure) {
+    const retry = yield* nextRetry(scheduledElapsed, failure).pipe(
+      Effect.catchIf(Cause.isDone, () => Effect.succeed(null)),
+    );
+    if (retry === null) return false;
+    const [, duration] = retry;
+    scheduledElapsed += Duration.toMillis(duration);
+    retryNumber += 1;
+    yield* DurableClock.sleep({
+      name: `${timerPrefix}-${retryNumber}`,
+      duration,
+      inMemoryThreshold: Duration.zero,
+    });
+    return true;
+  });
+});
+
 // 4. Workflow handler layers ------------------------------------------------------------------
 
 const DeliveryRetryError = Schema.TaggedStruct("DeliveryRetry", {
@@ -222,9 +287,10 @@ const documentDeliveryLayer = (retrySchedule: Schedule.Schedule<unknown, unknown
 
       if (isTerminalDelivery(claimed.status)) return claimed.status;
 
-      const nextRetry = yield* Schedule.toStep(retrySchedule);
-      let scheduledElapsed = 0;
-      let retryNumber = 0;
+      const retryDispatch = yield* makeDurableRetry<typeof DeliveryRetryError.Type>(
+        retrySchedule,
+        "dispatch-retry",
+      );
       const dispatchResult = yield* Activity.make({
         name: "dispatch",
         success: Schema.Literals(["queued", "sending", "sent", "failed", "skipped"]),
@@ -244,29 +310,16 @@ const documentDeliveryLayer = (retrySchedule: Schedule.Schedule<unknown, unknown
         }),
       }).pipe(
         Activity.retry({
-          while: Effect.fn("retryDelivery")(function* (failure) {
-            if (failure.cause === "retry_window_closed") return false;
-            // Rebuild identical timer names and delays when the workflow resumes.
-            const retry = yield* nextRetry(scheduledElapsed, failure).pipe(
-              Effect.catchIf(Cause.isDone, () => Effect.succeed(null)),
-            );
-            if (retry === null) return false;
-            const [, duration] = retry;
-            scheduledElapsed += Duration.toMillis(duration);
-            retryNumber += 1;
-            yield* DurableClock.sleep({
-              name: `dispatch-retry-${retryNumber}`,
-              duration,
-              inMemoryThreshold: Duration.zero,
-            });
-            return true;
-          }),
+          while: (failure) =>
+            failure.cause === "retry_window_closed"
+              ? Effect.succeed(false)
+              : retryDispatch(failure),
         }),
         Effect.result,
       );
 
       if (dispatchResult._tag === "Success") {
-        return isTerminalDelivery(dispatchResult.success) ? dispatchResult.success : "failed";
+        return settledOrFailed(dispatchResult.success);
       }
 
       const gaveUp = yield* Activity.make({
@@ -276,7 +329,66 @@ const documentDeliveryLayer = (retrySchedule: Schedule.Schedule<unknown, unknown
           .giveUp(workspaceId, deliveryId, "retries_exhausted")
           .pipe(Effect.orDie),
       });
-      return isTerminalDelivery(gaveUp) ? gaveUp : "failed";
+      return settledOrFailed(gaveUp);
+    }),
+  );
+
+const ALERT_STATUS = Schema.Literals(["pending", "fanning_out", "fanned_out", "failed"]);
+
+const alertFanoutLayer = () =>
+  AlertFanoutWorkflow.toLayer(
+    Effect.fn("handleAlertFanout")(function* ({ workspaceId, alertEventId }) {
+      return yield* Activity.make({
+        name: "fanout",
+        success: ALERT_STATUS,
+        error: FanoutFailed,
+        execute: alertJob
+          .fanout(workspaceId, alertEventId)
+          .pipe(Effect.mapError((e) => ({ _tag: "FanoutFailed" as const, reason: e._tag }))),
+      }).pipe(Activity.retry({ times: 3 }));
+    }),
+  );
+
+const NotificationRetryError = Schema.TaggedStruct("NotificationRetry", {
+  deliveryId: NotificationDeliveryId,
+  cause: Schema.Literals(["not_accepted", "outcome_unknown"]),
+});
+
+const notificationDispatchLayer = (retrySchedule: Schedule.Schedule<unknown, unknown>) =>
+  NotificationDispatchWorkflow.toLayer(
+    Effect.fn("handleNotificationDispatch")(function* ({ workspaceId, deliveryId }) {
+      const claimed = yield* Activity.make({
+        name: "claim",
+        success: Schema.Literals(["queued", "sending", "sent", "failed", "skipped"]),
+        execute: alertJob.claim(workspaceId, deliveryId).pipe(Effect.orDie),
+      });
+      if (isTerminalDelivery(claimed)) return claimed;
+      const retryDispatch = yield* makeDurableRetry<typeof NotificationRetryError.Type>(
+        retrySchedule,
+        "notification-retry",
+      );
+      const dispatched = yield* Activity.make({
+        name: "dispatch",
+        success: Schema.Literals(["queued", "sending", "sent", "failed", "skipped"]),
+        error: NotificationRetryError,
+        execute: alertJob
+          .dispatch(workspaceId, deliveryId)
+          .pipe(Effect.catchIf((err) => err._tag !== "NotificationRetry", Effect.die)),
+      }).pipe(
+        Activity.retry({
+          while: retryDispatch,
+        }),
+        Effect.result,
+      );
+      if (dispatched._tag === "Success") {
+        return settledOrFailed(dispatched.success);
+      }
+      const gaveUp = yield* Activity.make({
+        name: "give-up",
+        success: Schema.Literals(["queued", "sending", "sent", "failed", "skipped"]),
+        execute: alertJob.giveUp(workspaceId, deliveryId).pipe(Effect.orDie),
+      });
+      return settledOrFailed(gaveUp);
     }),
   );
 
@@ -579,8 +691,8 @@ const memberInvitationLayer = (
   );
 
 /**
- * Registers handlers for all 4 Kvitbit workflows (`DocumentDelivery`, `RecurringIssuance`,
- * `DataExport`, `MemberInvitation`).
+ * Registers handlers for all Kvitbit workflows (`DocumentDelivery`, `AlertFanout`,
+ * `NotificationDispatch`, `RecurringIssuance`, `DataExport`, `MemberInvitation`).
  */
 export const makeWorkflowHandlersLayer = (options: WorkflowHandlerOptions = {}) => {
   const retrySchedule = options.deliveryRetrySchedule ?? DEFAULT_DELIVERY_RETRY_SCHEDULE;
@@ -591,6 +703,8 @@ export const makeWorkflowHandlersLayer = (options: WorkflowHandlerOptions = {}) 
 
   return Layer.mergeAll(
     documentDeliveryLayer(retrySchedule),
+    alertFanoutLayer(),
+    notificationDispatchLayer(retrySchedule),
     recurringIssuanceLayer(),
     dataExportLayer(),
     memberInvitationLayer(normalizedOrigin, options.invitationExpiryDuration),

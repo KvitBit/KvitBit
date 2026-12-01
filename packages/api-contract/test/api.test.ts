@@ -51,6 +51,13 @@ oauthConsent getConsent GET /api/v1/oauth/consents/:consentId 200 -
 oauthConsent decide POST /api/v1/oauth/consents/:consentId 200 -
 registry lookupCompany GET /api/v1/registry/companies/:ico 200 -
 themes resolve POST /api/v1/themes/resolve 200 -
+notifications list GET /api/v1/notifications 200 -
+notifications unreadCount GET /api/v1/notifications/unread-count 200,304 -
+notifications markRead POST /api/v1/notifications/:id/read 204 -
+notifications markAllRead POST /api/v1/notifications/read-all 200 -
+notifications getPreferences GET /api/v1/account/notification-preferences 200 -
+notifications updatePreferences PATCH /api/v1/account/notification-preferences 200 -
+notifications systemNotices GET /api/v1/system-notices 200 -
 workspace current GET {ws} 200 E
 workspace updateIssuingEntity PATCH {ws}/issuing-entity 200 ME
 workspace updateSettings PATCH {ws}/settings 200 ME
@@ -245,10 +252,10 @@ const hasError = (r: Reflected, status: number, sample: ErrorSample): boolean =>
   Arr.some(r.errors.get(status) ?? [], (schema) => Schema.is(schema)(sample));
 
 describe("Api definition integrity", () => {
-  test("has exactly the spec's 23 groups and 106 endpoints", () => {
-    expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(23);
-    expect(reflected.length).toBe(106);
-    expect(spec.length).toBe(106);
+  test("has exactly the spec's 24 groups and 113 endpoints", () => {
+    expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(24);
+    expect(reflected.length).toBe(113);
+    expect(spec.length).toBe(113);
   });
 
   test.each(Arr.map(spec, (row) => [`${row.group}.${row.name}`, row] as const))(
@@ -330,6 +337,7 @@ describe("Api definition integrity", () => {
       ["oauthConsent", [schema, auth, guard, session]],
       ["registry", [schema, auth, guard]],
       ["themes", [schema, auth, guard]],
+      ["notifications", [schema, auth, guard, session]],
       ["apiKeys", [schema, auth, guard, session, member]],
       ["connectedApps", [schema, auth, guard, session, member]],
     ]);
@@ -437,6 +445,13 @@ oauthConsent.getConsent Workspaces.listMine Unavailable,Forbidden
 oauthConsent.decide Workspaces.enter NotFound,Unavailable,Forbidden
 registry.lookupCompany Workspaces.lookupCompany Invalid,NotFound,Unavailable,Forbidden
 themes.resolve -
+notifications.list Inbox.list Invalid,Unavailable,Forbidden
+notifications.unreadCount Inbox.unreadCount Unavailable,Forbidden
+notifications.markRead Inbox.markRead NotFound,Unavailable,Forbidden
+notifications.markAllRead Inbox.markAllRead Unavailable,Forbidden
+notifications.getPreferences Inbox.preferences Unavailable,Forbidden
+notifications.updatePreferences Inbox.setPreferences Invalid,Unavailable,Forbidden
+notifications.systemNotices -
 workspace.current Workspaces.current Unavailable,Forbidden
 workspace.updateIssuingEntity Workspaces.updateIssuingEntity Invalid,Conflict,Unavailable,Forbidden
 workspace.updateSettings Workspaces.updateSettings Invalid,Conflict,Unavailable,Forbidden

@@ -1,10 +1,25 @@
-export type AccountTab = "profile" | "appearance" | "security" | "sessions" | "danger";
+import * as Arr from "effect/Array";
+import * as Option from "effect/Option";
+
+export type AccountTab =
+  | "profile"
+  | "appearance"
+  | "security"
+  | "sessions"
+  | "notifications"
+  | "danger";
+
+const TABS: ReadonlyArray<AccountTab> = [
+  "profile",
+  "appearance",
+  "security",
+  "sessions",
+  "notifications",
+  "danger",
+];
 
 export const parseAccountTab = (raw: string | undefined): AccountTab =>
-  raw === "profile" ||
-  raw === "appearance" ||
-  raw === "security" ||
-  raw === "sessions" ||
-  raw === "danger"
-    ? raw
-    : "profile";
+  Option.getOrElse(
+    Arr.findFirst(TABS, (tab) => tab === raw),
+    (): AccountTab => "profile",
+  );

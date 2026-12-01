@@ -1,0 +1,31 @@
+/** Components that render one notification hook and hand its value to a test. */
+
+import type { WorkspaceSummary } from "@kvitbit/domain/contract";
+import type { PreferenceRow } from "@kvitbit/ui-port/view-models";
+import { type Inbox, useInbox } from "../features/notifications/use-inbox";
+import { useNotificationPreferences } from "../features/notifications/use-notification-preferences";
+import { useUnreadPoll } from "../features/notifications/use-unread-poll";
+
+export function UnreadPollProbe(props: {
+  readonly signedIn: boolean;
+  readonly sink: (poll: ReturnType<typeof useUnreadPoll>) => void;
+}) {
+  props.sink(useUnreadPoll(props.signedIn));
+  return null;
+}
+
+export function InboxProbe(props: {
+  readonly workspaces: ReadonlyArray<WorkspaceSummary>;
+  readonly sink: (inbox: Inbox) => void;
+}) {
+  props.sink(useInbox(props.workspaces));
+  return null;
+}
+
+export function PreferencesProbe(props: {
+  readonly loaded: ReadonlyArray<PreferenceRow> | null;
+  readonly sink: (prefs: ReturnType<typeof useNotificationPreferences>) => void;
+}) {
+  props.sink(useNotificationPreferences(props.loaded));
+  return null;
+}

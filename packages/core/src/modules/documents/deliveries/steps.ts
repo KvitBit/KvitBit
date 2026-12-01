@@ -21,6 +21,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { CoreStore } from "../../../store/CoreStore";
+import { Alerts } from "../../notifications/emit";
 import { DocumentDeliveryReads } from "../delivery";
 import { reminderState, stepBlock } from "../reminders/eligibility";
 import { stillOwed } from "../reminders/policy";
@@ -59,6 +60,25 @@ const ineligible = Effect.fn("ineligible")(function* (
   const { today } = yield* now;
   const state = yield* reminderState(caller, workspaceId, record, today);
   return stepBlock(state, record, delivery.reminder, today, delivery.id);
+});
+
+/** A failed delivery alerts the senders (ADR-0009 `document.delivery_failed`), in the same transaction. */
+const alertIfFailed = Effect.fn("alertIfFailed")(function* (row: DeliveryRecord) {
+  if (row.status !== "failed") return;
+  yield* (yield* Alerts).emit({
+    workspaceId: row.workspaceId,
+    params: {
+      topic: "document.delivery_failed",
+      version: 1,
+      documentId: row.documentId,
+      deliveryId: row.id,
+      documentNumber: row.view.number ?? null,
+      reason: row.failure,
+    },
+    actorUserId: null,
+    resource: { type: "Document", id: row.documentId },
+    dedupeKey: `document.delivery_failed:${row.id}`,
+  });
 });
 
 const transition = Effect.fn("transition")(function* (
@@ -171,7 +191,7 @@ export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceI
             lastOutcome:
               outcome.failure._tag === "EmailNotAccepted" ? "not_accepted" : "outcome_unknown",
           };
-    }),
+    }).pipe(Effect.tap(alertIfFailed)),
   );
   if (
     next.status === "sending" &&
@@ -196,7 +216,7 @@ export const giveUp = Effect.fnUntraced(function* (
   const updated = yield* store.transaction(
     transition(workspaceId, id, (row) =>
       row.status === "sending" ? { status: "failed", failure: reason } : null,
-    ),
+    ).pipe(Effect.tap(alertIfFailed)),
   );
   return updated.status;
 });

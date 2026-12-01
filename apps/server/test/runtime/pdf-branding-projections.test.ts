@@ -23,6 +23,7 @@ import {
   WorkspacesRepo,
 } from "@kvitbit/core";
 import {
+  AlertJobsMemory,
   CaptureEmailSender,
   CaptureInvitationDelivery,
   CoreReposMemory,
@@ -138,6 +139,7 @@ const makeLivePdfCore = (
     CaptureInvitationDelivery.layer,
     InvitationTokensFake,
     DeliveryJobsMemory,
+    AlertJobsMemory,
     FakeExportWorkflow.layer,
     ShareLinkKeysTest,
     IdGeneratorTest,
@@ -1055,6 +1057,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       CaptureInvitationDelivery.layer,
       InvitationTokensFake,
       DeliveryJobsMemory,
+      AlertJobsMemory,
       FakeExportWorkflow.layer,
       ShareLinkKeysTest,
       IdGeneratorTest,
@@ -1486,6 +1489,7 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       CaptureInvitationDelivery.layer,
       InvitationTokensFake,
       DeliveryJobsMemory,
+      AlertJobsMemory,
       FakeExportWorkflow.layer,
       ShareLinkKeysTest,
       IdGeneratorTest,

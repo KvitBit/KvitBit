@@ -98,6 +98,14 @@ _Avoid_: Web invoice, guest link, preview link
 One attempt to email an issued document to recipients, such as the initial send, a payment reminder, or a Payment Tax Document, with its outcome.
 _Avoid_: Email job, send, notification
 
+**Member Alert**:
+A Workspace-scoped event shown to the Members its topic targets, in their in-app inbox and optionally by instant email ([ADR-0009](docs/adr/0009-alerting-and-notifications.md)).
+_Avoid_: Notification, activity, Delivery
+
+**System Notice**:
+A banner about the deployment or the Workspace's current state, read from configuration or derived from Workspace data; it has no per-user read state.
+_Avoid_: Announcement, Member Alert, toast
+
 **Payment Reminder**:
 A Delivery sent automatically after the due date of an unpaid document, following the Workspace's reminder policy.
 _Avoid_: Dunning, overdue notice, nag

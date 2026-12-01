@@ -4,12 +4,15 @@
  * - `reminderSweep`: queries active workspaces from SQL -> `reminderJob.sweepWorkspaces`
  * - `cnbFixing`: daily CNB fixing prefetch via `FxFixings.fixing(today)`
  * - `outboxReconcile`: `deliveryJob.reconcileStaleDeliveries` + `recurringJob.reconcilePendingSends`
- *   + stale `running` exports + stale `pending` invitations
- * - `housekeeping`: expired rows and orphaned attachments, plus daily share-view rollups
+ *   + stale `running` exports + stale `pending` invitations + stale Member Alert events and
+ *   notification deliveries (ADR-0009)
+ * - `housekeeping`: expired rows and orphaned attachments, plus daily share-view rollups and the
+ *   90-day TTL of notifications, finished alert events and ended System Notices
  */
 
 import { cronsLayer } from "@kvitbit/adapters/jobs";
 import {
+  alertJob,
   deliveryJob,
   exportJob,
   FxFixings,
@@ -243,6 +246,17 @@ const reconcileOutbox = Effect.fnUntraced(function* (staleThresholdMs: number) {
       ),
     );
 
+  // 3. Stale alert fan-outs and notification sends (ADR-0009)
+  yield* alertJob
+    .reconcileStale(staleThresholdMs)
+    .pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterrupts(cause)
+          ? Effect.interrupt
+          : Effect.logWarning("OutboxReconcile: stale alerts sweep failed", cause),
+      ),
+    );
+
   yield* reconcileExports(sql, cutoffIso);
   yield* reconcileInvitations(sql, cutoffIso, nowMs);
 });
@@ -261,6 +275,23 @@ const runHousekeeping = Effect.fnUntraced(function* (requestLogRetentionMs: numb
         : Effect.logWarning("Housekeeping: export purge failed", cause),
     ),
   );
+
+  // 1b. Notifications and finished alert events past their 90-day TTL (ADR-0009)
+  yield* alertJob
+    .purgeExpired()
+    .pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterrupts(cause)
+          ? Effect.interrupt
+          : Effect.logWarning("Housekeeping: notification purge failed", cause),
+      ),
+    );
+
+  // 1c. System Notices ended more than 90 days ago (ADR-0009)
+  yield* sql`
+    DELETE FROM system_notices
+    WHERE ends_at < ${nowIso}::timestamptz - interval '90 days'
+  `;
 
   // 2. Expired idempotency request_log rows (> 24h)
   yield* sql`

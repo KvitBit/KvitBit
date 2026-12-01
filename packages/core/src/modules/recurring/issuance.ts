@@ -44,6 +44,7 @@ import { appendAudit } from "../../shared/audit";
 import { orUnavailable } from "../../shared/errors";
 import { IdGenerator, newId } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
+import { Alerts } from "../notifications/emit";
 import { RecurringDocumentLink } from "./links";
 import type { RunRow, ScheduleRow } from "./repo";
 import { dieOnUnique, RecurringRepo } from "./repo";
@@ -178,9 +179,14 @@ export const makeRecurringIssuance = Effect.gen(function* () {
   const repo = yield* RecurringRepo;
   const documents = yield* Documents;
   const links = yield* RecurringDocumentLink;
+  const alerts = yield* Alerts;
   const deps = { store, repo, documents, links };
   const provide = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    effect.pipe(Effect.provideService(CoreStore, store), Effect.provideService(IdGenerator, ids));
+    effect.pipe(
+      Effect.provideService(CoreStore, store),
+      Effect.provideService(IdGenerator, ids),
+      Effect.provideService(Alerts, alerts),
+    );
 
   const issue: RecurringIssuance["Service"]["issue"] = Effect.fn("issue")(
     function* (caller, scheduleId, occurrence) {
@@ -481,6 +487,14 @@ const pauseSchedule = Effect.fn("pauseSchedule")(function* (
     changes: [{ path: "pausedReason", before: schedule.pausedReason, after: reason }],
     reason: `occurrence ${occurrence}`,
   });
+  // ADR-0009 `recurring.failed`, in the pausing transaction.
+  yield* (yield* Alerts).emit({
+    workspaceId: schedule.workspaceId,
+    params: { topic: "recurring.failed", version: 1, scheduleId: schedule.id, occurrence, reason },
+    actorUserId: null,
+    resource: { type: "Schedule", id: schedule.id },
+    dedupeKey: `recurring.failed:${schedule.id}:${occurrence}`,
+  });
   return next;
 });
 
@@ -511,5 +525,5 @@ const pauseForMissed = Effect.fn("pauseForMissed")(function* (
 export const RecurringIssuanceLive: Layer.Layer<
   RecurringIssuance,
   never,
-  CoreStore | IdGenerator | RecurringRepo | RecurringDocumentLink | Documents
+  CoreStore | IdGenerator | RecurringRepo | RecurringDocumentLink | Documents | Alerts
 > = Layer.effect(RecurringIssuance, makeRecurringIssuance);

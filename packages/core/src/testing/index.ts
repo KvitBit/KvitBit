@@ -26,6 +26,12 @@ export {
   FakeExpenseSuppliers,
   FakeSupplierDirectory,
 } from "../modules/expenses";
+export {
+  AlertJobsMemory,
+  AlertsTestLayer,
+  NotificationsRepoMemory,
+  StartedAlertJobs,
+} from "../modules/notifications";
 export { NumberingSeriesRepoMemory, NumberingTestLayer } from "../modules/numbering";
 export {
   PaymentFakesLive,
