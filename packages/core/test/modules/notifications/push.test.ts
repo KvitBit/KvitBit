@@ -157,6 +157,29 @@ describe("Member Alert push (ADR-0010)", () => {
     );
   });
 
+  test("a token that no longer decrypts revokes the device and fails without retry", async () => {
+    await run(
+      Effect.gen(function* () {
+        const { push, s } = yield* setup;
+        const row = push[0];
+        if (row === undefined) return yield* Effect.die("no push row");
+        const devices = yield* PushDevicesRepo;
+        const deviceId = PushDeviceId.make(row.targetAddress);
+        const before = yield* devices.findOwn(s.admin.userId, deviceId);
+        if (Option.isNone(before)) return yield* Effect.die("no device");
+        yield* devices.upsert({ ...before.value, tokenCiphertext: "rotated-key:payload" });
+        const status = yield* steps.deliver(row.workspaceId, row.id);
+        expect(status).toBe("failed");
+        const stored = yield* (yield* NotificationsRepo).getDelivery(row.workspaceId, row.id);
+        expect(stored.lastError).toBe("token_undecryptable");
+        const after = yield* devices.findOwn(s.admin.userId, deviceId);
+        expect(Option.map(after, (d) => d.revokedAt !== null)).toEqual(Option.some(true));
+        const sent = yield* CapturePush.sent;
+        expect(sent).toEqual([]);
+      }),
+    );
+  });
+
   test("a not-accepted push retries", async () => {
     await run(
       Effect.gen(function* () {

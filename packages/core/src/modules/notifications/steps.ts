@@ -27,6 +27,7 @@ import * as EffectArray from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { newId } from "../../shared/ids";
@@ -331,7 +332,19 @@ const sendPush = Effect.fn("sendPush")(function* (
   if (Option.isNone(device) || device.value.revokedAt !== null) {
     return { _tag: "Final", status: "skipped", reason: "device_revoked" } satisfies SendOutcome;
   }
-  const token = yield* (yield* PushTokenCipher).decrypt(device.value.tokenCiphertext);
+  // Ciphertext under a rotated key never decrypts again: revoke like a dead token (ADR-0010).
+  const decrypted = yield* Effect.exit(
+    (yield* PushTokenCipher).decrypt(device.value.tokenCiphertext),
+  );
+  if (Exit.isFailure(decrypted)) {
+    return {
+      _tag: "Final",
+      status: "failed",
+      reason: "token_undecryptable",
+      revoke: deviceId,
+    } satisfies SendOutcome;
+  }
+  const token = decrypted.value;
   const rendered = renderPush({
     topic: notification.topic,
     severity: notification.severity,

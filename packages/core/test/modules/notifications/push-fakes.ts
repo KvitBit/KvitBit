@@ -73,7 +73,11 @@ const cipherLayer = Layer.succeed(
   PushTokenCipher,
   PushTokenCipher.of({
     encrypt: (token) => Effect.succeed(`enc:${token}`),
-    decrypt: (ciphertext) => Effect.succeed(Str.slice("enc:".length)(ciphertext)),
+    // Anything not written by `encrypt` (e.g. under a rotated key) is a decrypt defect.
+    decrypt: (ciphertext) =>
+      Str.startsWith("enc:")(ciphertext)
+        ? Effect.succeed(Str.slice("enc:".length)(ciphertext))
+        : Effect.die("undecryptable push token"),
     hash: (token) => Effect.succeed(`hash:${token}`),
   }),
 );

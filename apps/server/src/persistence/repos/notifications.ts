@@ -344,9 +344,10 @@ const deliveryOps = (
   | "findStaleDeliveries"
 > => {
   const sends = sql.unsafe(DELIVERY_COLUMNS);
-  const findDelivery = (notificationId: string) =>
+  const findDelivery = (row: Parameters<Repo["insertDelivery"]>[0]) =>
     sql<DbRow>`SELECT ${sends} FROM notification_deliveries
-      WHERE notification_id = ${notificationId} AND channel = 'email'`;
+      WHERE notification_id = ${row.notificationId} AND channel = ${row.channel}
+        AND target_address = ${row.targetAddress}`;
   return {
     insertDelivery: Effect.fn("NotificationsRepo.insertDelivery")(function* (row) {
       yield* sql`
@@ -356,9 +357,9 @@ const deliveryOps = (
           VALUES (${row.id}, ${row.workspaceId}, ${row.notificationId}, ${row.channel},
             ${row.targetAddress}, ${row.status}, ${row.workflowAttempt}, ${row.idempotencyKey},
             ${row.attempts}, ${row.lastError}, ${row.sentAt}, ${row.updatedAt}, ${row.createdAt})
-          ON CONFLICT (notification_id, channel) DO NOTHING
+          ON CONFLICT (notification_id, channel, target_address) DO NOTHING
         `;
-      const rows = yield* findDelivery(row.notificationId);
+      const rows = yield* findDelivery(row);
       return Option.getOrElse(Option.map(Arr.head(rows), decodeDelivery), () => row);
     }, unavailable),
     lockDelivery: Effect.fn("NotificationsRepo.lockDelivery")((workspaceId, id) =>

@@ -26,7 +26,7 @@ The test push from Account settings follows the same rule.
 - `token_hash` is SHA-256 of the token. The unique (user_id, token_hash) constraint lets a client re-register the same token, which refreshes `last_seen_at` and clears `revoked_at`.
 - The HTTP API never returns a token. Device endpoints are session-only, like the rest of the notifications group; API keys and MCP cannot reach them.
 
-Rotating the key means re-registration. Clients re-register on every app start, so rows under the old key fail to decrypt and are revoked.
+Rotating the key means re-registration. A client that re-registers stores fresh ciphertext, because `token_hash` is unkeyed. A delivery to a row that no longer decrypts revokes that device and fails without retry, like a dead token.
 
 ## One delivery per device
 
