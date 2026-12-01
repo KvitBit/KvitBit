@@ -2,7 +2,7 @@
  * Account notification preferences (ADR-0009 phase 1): the page keeps the wire shape and derives
  * rows with ui-port `preferenceRows`, so an optimistic toggle edits that shape directly.
  */
-import type { NotificationPreferences } from "@kvitbit/api-contract";
+import type { NotificationPreferences, NotificationPreferencesPatch } from "@kvitbit/api-contract";
 import type { AlertTopic, DigestMode, NotificationChannel } from "@kvitbit/domain/contract";
 import { ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
@@ -79,5 +79,40 @@ export const withDigest = ({
           ...data.preferences,
           { topic, channel: "email", enabled: true, mandatory: false, digestMode: mode },
         ],
+  };
+};
+
+/** Undoes only the fields a failed PATCH carried, so later successful saves stay shown. */
+export const revertSettings = ({
+  data,
+  previous,
+  payload,
+}: {
+  readonly data: Preferences;
+  readonly previous: Preferences;
+  readonly payload: typeof NotificationPreferencesPatch.Type;
+}): Preferences => {
+  const restored = Arr.reduce(payload.preferences ?? [], data, (acc, change) =>
+    Option.match(
+      Arr.findFirst(
+        previous.preferences,
+        (p) => p.topic === change.topic && p.channel === change.channel,
+      ),
+      {
+        onNone: () => ({
+          ...acc,
+          preferences: Arr.filter(
+            acc.preferences,
+            (p) => !(p.topic === change.topic && p.channel === change.channel),
+          ),
+        }),
+        onSome: (old) => withDigest({ data: acc, topic: old.topic, mode: old.digestMode }),
+      },
+    ),
+  );
+  return {
+    ...restored,
+    timeZone: payload.timeZone === undefined ? restored.timeZone : previous.timeZone,
+    quietHours: payload.quietHours === undefined ? restored.quietHours : previous.quietHours,
   };
 };

@@ -9,7 +9,7 @@ import {
   AccountPreferences,
   type AccountPreferencesPatch,
   NotificationPreferences,
-  type NotificationPreferencesPatch,
+  NotificationPreferencesPatch,
   PushDevices,
   type ThemeSource,
   VapidPublicKey,
@@ -65,7 +65,13 @@ import {
 import { cn, controlVariants, selectableCardVariants, ui } from "../../ui/styles";
 import { sCopy } from "./copy";
 import { PasskeyItem, SessionItem } from "./models";
-import { patchFor, type Toggle, withDigest, withToggle } from "./notification-prefs";
+import {
+  patchFor,
+  revertSettings,
+  type Toggle,
+  withDigest,
+  withToggle,
+} from "./notification-prefs";
 
 export const Route = RouteCases.Account;
 export type Route = typeof Route.Type;
@@ -172,7 +178,11 @@ export const Message = UiSchema.TaggedEnum({
   ChangedDigest: { topic: AlertTopic, mode: DigestMode },
   ChangedTimeZone: { timeZone: Schema.String },
   ChangedQuietHours: { enabled: Schema.Boolean, start: Schema.String, end: Schema.String },
-  FailedSaveNotificationSettings: { previous: NotificationPreferences, failure: Failure },
+  FailedSaveNotificationSettings: {
+    previous: NotificationPreferences,
+    payload: NotificationPreferencesPatch,
+    failure: Failure,
+  },
   GotPushStatus: { seq: Remote.Seq, data: VapidPublicKey },
   FailedPushStatus: { seq: Remote.Seq, failure: Failure },
   GotPushDevices: { seq: Remote.Seq, data: PushDevices },
@@ -289,7 +299,7 @@ const cmdSaveNotificationSettings = (
     request(
       (c) => c.notifications.updatePreferences({ payload }),
       (data): Message => Message.SavedNotificationPrefs({ data }),
-      (failure): Message => Message.FailedSaveNotificationSettings({ previous, failure }),
+      (failure): Message => Message.FailedSaveNotificationSettings({ previous, payload, failure }),
     ),
   );
 
@@ -843,8 +853,11 @@ const notificationSettingsHandlers = (model: Model) =>
         checked.patch,
       );
     },
-    FailedSaveNotificationSettings: ({ previous, failure }) => ({
-      model: { ...mapNotificationPrefs(model, () => previous), actionFailure: failure },
+    FailedSaveNotificationSettings: ({ previous, payload, failure }) => ({
+      model: {
+        ...mapNotificationPrefs(model, (data) => revertSettings({ data, previous, payload })),
+        actionFailure: failure,
+      },
     }),
   }) satisfies Partial<UpdateHandlers>;
 

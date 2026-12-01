@@ -250,6 +250,22 @@ describe("Account & Security page (Screen 22)", () => {
       expect(reply._tag).toBe("FailedSaveNotificationSettings");
       const restored = Account.update(digest.model, reply, ctx).model;
       expect(Remote.dataOf(restored.notifications)).toEqual(Remote.dataOf(loaded.notifications));
+
+      // A later save that succeeded is kept when an earlier one fails.
+      const zoned = Account.update(
+        loaded,
+        Account.Message.ChangedTimeZone({ timeZone: "Europe/London" }),
+        ctx,
+      );
+      const quietOn = Account.update(
+        zoned.model,
+        Account.Message.ChangedQuietHours({ enabled: true, start: "22:00", end: "07:00" }),
+        ctx,
+      );
+      const zoneFailed = await runCommand(zoned.commands, "SaveNotificationSettings");
+      const kept = Account.update(quietOn.model, zoneFailed, ctx).model;
+      expect(Remote.dataOf(kept.notifications)?.timeZone).toBe("Europe/Prague");
+      expect(Remote.dataOf(kept.notifications)?.quietHours.enabled).toBe(true);
       expect(restored.actionFailure).not.toBeNull();
     } finally {
       fetch.mockRestore();
