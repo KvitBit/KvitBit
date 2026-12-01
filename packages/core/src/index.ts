@@ -79,7 +79,6 @@ export {
   AddressBooks,
   AddressBooksLive,
   AddressBooksRepo,
-  AlertSink,
   ContactsBackendRepo,
   RemoteAddressBook,
   SecretBox,

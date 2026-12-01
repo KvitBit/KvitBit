@@ -24,7 +24,6 @@ import {
 } from "@kvitbit/core";
 import {
   AlertJobsMemory,
-  AlertSinkTest,
   CaptureEmailSender,
   CaptureInvitationDelivery,
   CoreReposMemory,
@@ -147,7 +146,6 @@ const makeLivePdfCore = (
     ShareLinkKeysTest,
     FakeRemoteBookLayer,
     SecretBoxTest,
-    AlertSinkTest,
     IdGeneratorTest,
     FakeCompanyRegistry.layer(),
     CaptureEmailSender.layer,
@@ -1068,7 +1066,6 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       ShareLinkKeysTest,
       FakeRemoteBookLayer,
       SecretBoxTest,
-      AlertSinkTest,
       IdGeneratorTest,
       FakeCompanyRegistry.layer(),
       FixtureRates.layer(),
@@ -1503,7 +1500,6 @@ describe("Phase 3A Round 1 fixes 6–8: PDF, branding, and document/share read p
       ShareLinkKeysTest,
       FakeRemoteBookLayer,
       SecretBoxTest,
-      AlertSinkTest,
       IdGeneratorTest,
       FakeCompanyRegistry.layer(),
       FixtureRates.layer(),

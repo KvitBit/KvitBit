@@ -12,6 +12,7 @@ import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 import { newId } from "../../shared/ids";
 import { CoreStore, type StoreUnavailable } from "../../store/CoreStore";
+import { type AlertInput, Alerts } from "../notifications/emit";
 import {
   ADDRESS_BOOK_CARD_MISSING,
   ADDRESS_BOOK_DAMAGED,
@@ -23,13 +24,12 @@ import { transition } from "./health";
 import type { AddressBookHealthRow } from "./healthRepo";
 import { AddressBookHealthRepo } from "./healthRepo";
 import type {
-  AlertInput,
   RemoteBookConnection,
   RemoteRefused,
   RemoteUnavailable,
   SecretBoxError,
 } from "./ports";
-import { AlertSink, RemoteAddressBook } from "./ports";
+import { RemoteAddressBook } from "./ports";
 
 /** What the probe needs from the anchor store beyond the health row (stream B implements). */
 export class AddressBookAnchors extends Context.Service<
@@ -129,14 +129,14 @@ const commit = Effect.fn("AddressBookProbe.commit")(function* (
   freshOutageId: string,
 ) {
   const repo = yield* AddressBookHealthRepo;
-  const sink = yield* AlertSink;
+  const alerts = yield* Alerts;
   const step = transition({ bookId: row.bookId, state: row, event, now, freshOutageId });
   yield* repo.writeHealth(row.workspaceId, row.bookId, step.next);
   const paused = yield* applySchedules(row, step.schedules);
   const reason = event._tag === "Failure" ? event.reason : "ok";
   yield* Effect.forEach(
     step.alerts,
-    (alert) => sink.emit(alertInput(row, alert, step.next, reason, paused)),
+    (alert) => alerts.emit(alertInput(row, alert, step.next, reason, paused)),
     { concurrency: 1 },
   );
   return step;

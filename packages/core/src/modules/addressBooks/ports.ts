@@ -127,37 +127,3 @@ export class SecretBoxError extends Schema.TaggedError<
 >()("SecretBoxError", {
   reason: Schema.Literals(["unknown_kid", "malformed", "auth_failed", "no_key"]),
 }) {}
-
-/** ADR-0009-compatible alert params (design §5.1). Replace with `Alerts.emit` when ADR-0009 lands. */
-export type CarddavAlertParams =
-  | {
-      readonly topic: "carddav.server_unstable";
-      readonly version: 1;
-      readonly serverId: string;
-      readonly serverName: string;
-      readonly consecutiveFailures: number;
-      readonly reason: string;
-    }
-  | {
-      readonly topic: "carddav.server_damaged";
-      readonly version: 1;
-      readonly serverId: string;
-      readonly serverName: string;
-      readonly pausedScheduleCount: number;
-      readonly reason: string;
-    };
-
-export interface AlertInput {
-  readonly workspaceId: WorkspaceId;
-  readonly params: CarddavAlertParams;
-  readonly actorUserId: null;
-  readonly resource: { readonly type: "carddav_server"; readonly id: string };
-  /** Carries `outageId` so a later outage is never suppressed. */
-  readonly dedupeKey: string;
-}
-
-/** Emitted inside the transaction that writes the health transition (design §5.1). */
-export class AlertSink extends Context.Service<
-  AlertSink,
-  { readonly emit: (input: AlertInput) => Effect.Effect<void> }
->()("@kvitbit/core/modules/addressBooks/ports/AlertSink") {}

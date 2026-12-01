@@ -2,7 +2,7 @@
 
 export { applyFetch, fetchAnchor } from "./anchors";
 export { AddressBookAnchorsLive } from "./anchorsLive";
-export { AlertSinkTest, FakeRemoteBook, FakeRemoteBookLayer, SecretBoxTest } from "./fakes";
+export { FakeRemoteBook, FakeRemoteBookLayer, SecretBoxTest } from "./fakes";
 export type { AddressBookHealthPatch, AddressBookHealthRow } from "./healthRepo";
 export { AddressBookHealthRepo } from "./healthRepo";
 export { AddressBookHealthRepoLive } from "./healthRepoLive";

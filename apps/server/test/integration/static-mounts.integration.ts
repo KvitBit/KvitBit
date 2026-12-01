@@ -187,7 +187,7 @@ test("loads and renders the compiled SSR bundle from an isolated directory witho
       try {
         yield* fs.copy(ssrSource, path.join(dir, "web-ssr"));
         const renderer = yield* loadSsrRenderer(fs, path, path.join(dir, "web"));
-        if (Option.isNone(renderer)) return undefined;
+        if (Option.isNone(renderer)) return;
         return yield* renderer.value({
           path: "/",
           today: "2026-11-29",

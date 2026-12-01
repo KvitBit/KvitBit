@@ -3,10 +3,9 @@
  * adapters keep their own error classes (adapters do not depend on core); this maps them.
  */
 
-import { logAlertSink } from "@kvitbit/adapters/alerts";
 import * as Carddav from "@kvitbit/adapters/carddav";
 import * as Crypto from "@kvitbit/adapters/crypto";
-import { AddressBooksModule, AlertSink, RemoteAddressBook, SecretBox } from "@kvitbit/core";
+import { AddressBooksModule, RemoteAddressBook, SecretBox } from "@kvitbit/core";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { InvalidRuntimeConfig, loadValidatedAppOrigin, toConfigError } from "../config-contract";
@@ -66,11 +65,4 @@ const CoreSecretBoxLive = Layer.effect(
   ),
 );
 
-/** Health alerts go to the structured log until ADR-0009's `Alerts.emit` lands. */
-const AlertSinkLive = Layer.succeed(AlertSink, logAlertSink);
-
-export const AddressBookPortsLive = Layer.mergeAll(
-  RemoteAddressBookLive,
-  CoreSecretBoxLive,
-  AlertSinkLive,
-);
+export const AddressBookPortsLive = Layer.mergeAll(RemoteAddressBookLive, CoreSecretBoxLive);

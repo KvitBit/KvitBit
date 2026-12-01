@@ -9,7 +9,7 @@ import * as Redacted from "effect/Redacted";
 import * as Ref from "effect/Ref";
 import * as EffectString from "effect/String";
 import type { CardFetch, RemoteCard } from "./ports";
-import { AlertSink, RemoteAddressBook, SecretBox, SecretBoxError } from "./ports";
+import { RemoteAddressBook, SecretBox, SecretBoxError } from "./ports";
 
 /** Control of the fake remote book: every book serves the same cards. */
 export class FakeRemoteBook extends Context.Service<
@@ -78,10 +78,4 @@ export const SecretBoxTest: Layer.Layer<SecretBox> = Layer.succeed(
       return Redacted.make(EffectString.slice(prefix.length)(envelope));
     }),
   }),
-);
-
-/** Drops every alert; tests that assert alerts use the adapters' recording sink. */
-export const AlertSinkTest: Layer.Layer<AlertSink> = Layer.succeed(
-  AlertSink,
-  AlertSink.of({ emit: Effect.fn("AlertSink.emit")(() => Effect.void) }),
 );

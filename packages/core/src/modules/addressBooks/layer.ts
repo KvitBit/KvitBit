@@ -6,6 +6,7 @@ import { orUnavailable } from "../../shared/errors";
 import { IdGenerator } from "../../shared/ids";
 import { CoreStore } from "../../store/CoreStore";
 import { ContactsRepo } from "../contacts/repo";
+import { Alerts } from "../notifications/emit";
 import { RecurringRepo } from "../recurring/repo";
 import { AddressBookHealthRepo } from "./healthRepo";
 import type { Services } from "./live";
@@ -21,7 +22,7 @@ import {
   setBackend,
   update,
 } from "./live";
-import { AlertSink, RemoteAddressBook, SecretBox } from "./ports";
+import { RemoteAddressBook, SecretBox } from "./ports";
 import { AddressBookAnchors } from "./probe";
 import { AddressBooksRepo, ContactsBackendRepo } from "./repo";
 import { AddressBooks } from "./service";
@@ -36,7 +37,7 @@ export const makeAddressBooks = Effect.gen(function* () {
   const box = yield* SecretBox;
   const health = yield* AddressBookHealthRepo;
   const anchors = yield* AddressBookAnchors;
-  const alerts = yield* AlertSink;
+  const alerts = yield* Alerts;
   const recurring = yield* RecurringRepo;
   const context = Context.make(CoreStore, store).pipe(
     Context.add(IdGenerator, ids),
@@ -47,7 +48,7 @@ export const makeAddressBooks = Effect.gen(function* () {
     Context.add(SecretBox, box),
     Context.add(AddressBookHealthRepo, health),
     Context.add(AddressBookAnchors, anchors),
-    Context.add(AlertSink, alerts),
+    Context.add(Alerts, alerts),
     Context.add(RecurringRepo, recurring),
   );
   const run = <A, E>(effect: Effect.Effect<A, E, Services>) =>

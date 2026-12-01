@@ -40,7 +40,6 @@ import {
   AddressBookHealthRepoLive,
   AddressBooksLive,
   type AddressBooksRepo,
-  type AlertSink,
   type ContactsBackendRepo,
   type RemoteAddressBook,
   type SecretBox,
@@ -151,8 +150,7 @@ export type CoreExternalPorts =
   | ExportWorkflow
   | ShareLinkKeys
   | RemoteAddressBook
-  | SecretBox
-  | AlertSink;
+  | SecretBox;
 
 // Tiers, lowest first; each tier is built from the outputs of the tiers below it.
 

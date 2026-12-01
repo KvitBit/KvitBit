@@ -19,13 +19,13 @@ import {
   AddressBooksLive,
   AddressBooksRepo,
   AddressBooksRepoMemory,
-  AlertSinkTest,
   ContactsBackendRepoMemory,
   RemoteAddressBook,
   RemoteUnavailable,
   SecretBox,
 } from "../../../src/modules/addressBooks";
 import { ContactsRepo, ContactsTestLayer } from "../../../src/modules/contacts";
+import { AlertsTestLayer } from "../../../src/modules/notifications";
 import { RecurringRepoMemory } from "../../../src/modules/recurring/repo";
 import { member, runTest, WORKSPACE_A } from "../../helpers";
 import { ACME_ICO, failureOf, registry, successOf } from "../contacts/harness";
@@ -100,7 +100,7 @@ const setup = () => {
       Layer.mergeAll(
         AddressBookHealthRepoLive,
         AddressBookAnchorsLive,
-        AlertSinkTest,
+        AlertsTestLayer,
         RecurringRepoMemory,
       ),
     ),
@@ -527,7 +527,7 @@ const racingSetup = () => {
       Layer.mergeAll(
         AddressBookHealthRepoLive,
         AddressBookAnchorsLive,
-        AlertSinkTest,
+        AlertsTestLayer,
         RecurringRepoMemory,
       ),
     ),

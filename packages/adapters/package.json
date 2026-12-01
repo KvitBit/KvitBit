@@ -5,7 +5,6 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./alerts": "./src/alerts/index.ts",
     "./altcha": "./src/altcha/index.ts",
     "./auth": "./src/auth/index.ts",
     "./registry": "./src/registry/index.ts",
@@ -28,7 +27,6 @@
     "typecheck": "effect-tsgo tsc -p tsconfig.json",
     "test": "bun test --pass-with-no-tests",
     "test:suite": ":",
-    "test:alerts": "bun test test/alerts",
     "test:altcha": "bun test test/altcha",
     "test:auth": "bun test test/auth",
     "test:blob": "bun test test/blob",

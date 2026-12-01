@@ -33,6 +33,12 @@ export const notifications = {
   "notifications.topic.member.joined.body": "Someone joined the workspace as {role}.",
   "notifications.topic.workspace.api_key_created.title": "API key created",
   "notifications.topic.workspace.api_key_created.body": 'A new API key "{name}" was created.',
+  "notifications.topic.carddav.server_unstable.title": "Address book unreachable",
+  "notifications.topic.carddav.server_unstable.body":
+    "Address book {name} failed {count} checks in a row.",
+  "notifications.topic.carddav.server_damaged.title": "Address book down",
+  "notifications.topic.carddav.server_damaged.body":
+    "Address book {name} stopped working. {count} recurring invoices were paused.",
   "notifications.topic.unknown.title": "Notification",
   "notifications.topic.unknown.body": "Update the app to see the details.",
 
@@ -50,4 +56,6 @@ export const notifications = {
   "account.notifications.topic.export.failed": "Failed exports",
   "account.notifications.topic.member.joined": "New team members",
   "account.notifications.topic.workspace.api_key_created": "New API keys",
+  "account.notifications.topic.carddav.server_unstable": "Unreachable address books",
+  "account.notifications.topic.carddav.server_damaged": "Address books that stopped working",
 } as const satisfies EnSection;

@@ -23,7 +23,6 @@ import { AlertJobsMemory } from "../../src/modules/notifications";
 import { RecurringIssuance } from "../../src/modules/recurring";
 import { ExportJobs } from "../../src/modules/reports";
 import {
-  AlertSinkTest,
   BrandingPreviewFake,
   CaptureEmailSender,
   CaptureInvitationDelivery,
@@ -83,7 +82,6 @@ describe("CoreLive", () => {
       ShareLinkKeysTest,
       FakeRemoteBookLayer,
       SecretBoxTest,
-      AlertSinkTest,
     ).pipe(Layer.provideMerge(InMemoryPortsLive()));
     const exit = await Effect.runPromiseExit(
       Effect.map(resolveAll, (services) => services.length).pipe(

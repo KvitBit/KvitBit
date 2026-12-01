@@ -19,6 +19,7 @@ import { CoreStore, type StoreUnavailable } from "../../store/CoreStore";
 import { decodeInput, foldText, invalidAt } from "../contacts/input";
 import { type ContactRow, ContactViewSchema, toContactView } from "../contacts/model";
 import { ContactsRepo } from "../contacts/repo";
+import type { Alerts } from "../notifications/emit";
 import type { RecurringRepo } from "../recurring/repo";
 import { validateIco } from "../workspaces/registry";
 import { applyFetch, fetchAnchor, insertAnchor, nowIso, readCard } from "./anchors";
@@ -37,7 +38,7 @@ import {
   ContactsBackendSetting as ContactsBackendSettingSchema,
   toAddressBookView,
 } from "./model";
-import { type AlertSink, RemoteAddressBook, type RemoteCard, type SecretBox } from "./ports";
+import { RemoteAddressBook, type RemoteCard, type SecretBox } from "./ports";
 import { type AddressBookAnchors, markCardMissing } from "./probe";
 import { connectionOf, remoteFailure, sealCredentials } from "./remote";
 import { AddressBooksRepo, ContactsBackendRepo } from "./repo";
@@ -65,7 +66,7 @@ export type Services =
   | SecretBox
   | AddressBookHealthRepo
   | AddressBookAnchors
-  | AlertSink
+  | Alerts
   | RecurringRepo;
 
 // Book ids are Uuid7; anything else is a book that does not exist (rule R2), never a 503.

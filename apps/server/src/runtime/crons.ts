@@ -8,6 +8,7 @@
  *   notification deliveries (ADR-0009)
  * - `housekeeping`: expired rows and orphaned attachments, plus daily share-view rollups and the
  *   90-day TTL of notifications, finished alert events and ended System Notices
+ * - `addressBookProbe`: starts `AddressBookProbeWorkflow` for each BYO address book due a probe
  */
 
 import { cronsLayer } from "@kvitbit/adapters/jobs";

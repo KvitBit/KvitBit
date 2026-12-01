@@ -7,7 +7,6 @@
 import { CoreModulesLive } from "@kvitbit/core";
 import {
   AlertJobsMemory,
-  AlertSinkTest,
   BrandingPreviewFake,
   CaptureEmailSender,
   CaptureInvitationDelivery,
@@ -64,7 +63,6 @@ export const SqlTestCore = (options: TestCoreOptions = {}) => {
     ShareLinkKeysTest,
     FakeRemoteBookLayer,
     SecretBoxTest,
-    AlertSinkTest,
   );
   const ports = Layer.mergeAll(
     IdGeneratorTest,

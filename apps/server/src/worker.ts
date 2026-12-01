@@ -4,7 +4,7 @@
  * Per board agreements #908 and #913:
  * - Plain Effect Cluster runner over HTTP with DML-only SQL storage.
  * - Advertises `RunnerAddress = HOST:PORT` (default `PORT = 34431`), listens on `0.0.0.0:PORT`.
- * - Composes `PersistenceLive`, `CoreExternalPortsLive`, `CoreLive`, all 5 workflows, and all
+ * - Composes `PersistenceLive`, `CoreExternalPortsLive`, `CoreLive`, all 7 workflows, and all
  *   6 ClusterCrons. No `KvitbitRunner` entity or `entities.ts`.
  */
 import { CoreLive, IdGeneratorLive } from "@kvitbit/core";
@@ -28,7 +28,7 @@ const ServerCoreLive = ServerDocumentProjectionsLive.pipe(Layer.provideMerge(Cor
  * 2. `ClusterWorkerRuntimeLive` starts the HTTP runner (`Sharding`, `WorkflowEngine`).
  * 3. `PersistenceLive` + `CoreExternalPortsLive` + `IdGeneratorLive` provide all persistence and external ports.
  * 4. `CoreLive` + `ServerDocumentProjectionsLive` provide all 9 domain modules + job services + server read projections.
- * 5. `WorkflowHandlersLive` and `CronsLive` register the 5 workflows and 6 ClusterCrons.
+ * 5. `WorkflowHandlersLive` and `CronsLive` register the 7 workflows and 6 ClusterCrons.
  */
 export const WorkerLive = Layer.mergeAll(WorkflowHandlersLive, CronsLive).pipe(
   Layer.provideMerge(ServerCoreLive),

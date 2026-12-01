@@ -15,9 +15,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { HEALTHY } from "../../../src/modules/addressBooks/health";
 import type { AddressBookHealthRow } from "../../../src/modules/addressBooks/healthRepo";
 import { AddressBookHealthRepo } from "../../../src/modules/addressBooks/healthRepo";
-import type { AlertInput } from "../../../src/modules/addressBooks/ports";
 import {
-  AlertSink,
   RemoteAddressBook,
   RemoteUnavailable,
   SecretBoxError,
@@ -27,8 +25,16 @@ import {
   markCardMissing,
   probeBook,
 } from "../../../src/modules/addressBooks/probe";
+import {
+  type AlertInput,
+  Alerts,
+  AlertsTestLayer,
+  NotificationsRepo,
+  StartedAlertJobs,
+} from "../../../src/modules/notifications";
 import { RecurringIssuance } from "../../../src/modules/recurring";
 import { IdGeneratorTest } from "../../../src/shared/ids";
+import { CoreStore } from "../../../src/store/CoreStore";
 import { member, WORKSPACE_A } from "../../helpers";
 import { TestCaller } from "../../helpers/callerContext";
 import {
@@ -116,7 +122,7 @@ const makeFakes = (contacts: ReadonlyArray<ContactId>) =>
         list: () => Effect.succeed([]),
         fetchCard: () => Effect.succeed({ _tag: "Missing" as const }),
       }),
-      Layer.succeed(AlertSink, {
+      Layer.succeed(Alerts, {
         emit: (input) => Ref.update(fakes.alerts, (a) => [...a, input]),
       }),
     );
@@ -233,6 +239,68 @@ describe("probeBook", () => {
     expect(EffectArray.map(r.docs, (x) => x.input.issuedOn)).toEqual([d("2026-12-20")]);
   });
 
+  test("Alerts.emit stores unstable and damaged events once per outage and starts their fan-out", async () => {
+    const exit = await scenario(member("owner"))(
+      Effect.gen(function* () {
+        yield* at("2026-12-01T09:00:00Z");
+        const templateId = yield* setup();
+        const contact = (yield* view(templateId)).input.contact;
+        const { fakes, layer } = yield* makeFakes([contact]);
+        return yield* Effect.gen(function* () {
+          yield* probeBook(WORKSPACE_A, BOOK, 0);
+          const opened = yield* Ref.get(fakes.row);
+          yield* probeUntil(fakes, Date.parse(defined(opened.unstableSince)) + 8 * 24 * H);
+          const started = yield* Effect.flatMap(StartedAlertJobs, Ref.get);
+          const repo = yield* NotificationsRepo;
+          const store = yield* CoreStore;
+          return yield* Effect.forEach(
+            started,
+            (job) =>
+              job._tag === "Fanout"
+                ? store.transaction(repo.lockEvent(job.workspaceId, job.id))
+                : Effect.die(job),
+            { concurrency: 1 },
+          );
+        }).pipe(Effect.provide(AlertsTestLayer.pipe(Layer.provideMerge(layer))));
+      }),
+    );
+    const events = ok(exit);
+    // One unstable alert at 16h, then one per Prague day, then exactly one damaged alert.
+    const unstable = events.slice(0, -1);
+    const damaged = defined(events.at(-1));
+    expect(unstable.length).toBeGreaterThan(1);
+    for (const e of unstable)
+      expect([e.topic, e.severity]).toEqual(["carddav.server_unstable", "warning"]);
+    expect([damaged.topic, damaged.severity]).toEqual(["carddav.server_damaged", "critical"]);
+    expect(new Set(EffectArray.map(events, (e) => e.dedupeKey)).size).toBe(events.length);
+    expect(unstable[0]?.dedupeKey).toMatch(new RegExp(`^carddav:unstable:${BOOK}:[0-9a-f-]+:16h$`));
+    for (const e of events) {
+      expect(e).toMatchObject({
+        workspaceId: WORKSPACE_A,
+        actorUserId: null,
+        resourceType: "carddav_server",
+        resourceId: BOOK,
+        status: "pending",
+      });
+    }
+    expect(events[0]?.params).toMatchObject({
+      topic: "carddav.server_unstable",
+      version: 1,
+      serverId: BOOK,
+      serverName: "Office NAS",
+      reason: "server",
+    });
+    expect(damaged.params).toEqual({
+      topic: "carddav.server_damaged",
+      version: 1,
+      serverId: BOOK,
+      serverName: "Office NAS",
+      pausedScheduleCount: 1,
+      reason: "server",
+    });
+    expect(damaged.dedupeKey).toMatch(new RegExp(`^carddav:damaged:${BOOK}:[0-9a-f-]+$`));
+  });
+
   test("resume leaves schedules paused for other reasons", async () => {
     const exit = await scenario(member("owner"))(
       Effect.gen(function* () {
@@ -312,7 +380,7 @@ describe("probeBook", () => {
     const r = ok(exit);
     expect(r.first._tag).toBe("Applied");
     expect(r.first).toMatchObject({ transition: { next: { health: "unstable" } } });
-    expect(defined(r.alerts.at(-1)).params.reason).toBe("sealed_credentials");
+    expect(defined(r.alerts.at(-1)).params).toMatchObject({ reason: "sealed_credentials" });
   });
 
   test("a missing card overrides a damaged pause and stays paused on reconnect", async () => {
