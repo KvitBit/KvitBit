@@ -14,6 +14,27 @@ import { useSession } from "../../session/session-provider";
 import { forkFeatureEffect, runFeatureEffect } from "../ui-effect";
 import { type BotProofController, makeBotProof } from "./bot-proof-model";
 
+const BOT_PROOF_REVEAL_DELAY_MS = 2_000;
+
+const useDelayedReveal = (busy: boolean, revealed: boolean, onReveal: () => void) => {
+  useEffect(() => {
+    if (!busy || revealed === true) return;
+    let active = true;
+    forkFeatureEffect(
+      Effect.sleep(BOT_PROOF_REVEAL_DELAY_MS).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            if (active) onReveal();
+          }),
+        ),
+      ),
+    );
+    return () => {
+      active = false;
+    };
+  }, [busy, revealed, onReveal]);
+};
+
 export interface UseBotProofOptions {
   /** `"auto"` starts solving immediately on mount; `"idle"` stays `NotRequired` until triggered. */
   readonly initial?: "auto" | "idle";
@@ -25,8 +46,10 @@ export interface BotProofHandle {
   readonly restart: () => Promise<BotProofState>;
   readonly cancel: () => void;
   readonly ensureFresh: () => Promise<BotProofState>;
+  readonly reveal: () => void;
   readonly payload: string | null;
   readonly busy: boolean;
+  readonly visible: boolean;
 }
 
 export const useBotProof = (
@@ -36,7 +59,15 @@ export const useBotProof = (
   const { origin } = useSession();
   const initial = options.initial ?? "auto";
   const [state, setState] = useState<BotProofState>({ _tag: "NotRequired" });
+  const [revealed, setRevealed] = useState(false);
+  const stateRef = useRef<BotProofState>(state);
   const controllerRef = useRef<BotProofController | null>(null);
+
+  const updateState = useCallback((next: BotProofState) => {
+    stateRef.current = next;
+    setState(next);
+    if (next._tag === "NotRequired") setRevealed(false);
+  }, []);
 
   useEffect(() => {
     const controller = makeBotProof({
@@ -44,19 +75,25 @@ export const useBotProof = (
       solveChallenge,
       origin,
       scope,
-      onState: setState,
+      onState: updateState,
     });
     controllerRef.current = controller;
     if (initial === "auto") {
       forkFeatureEffect(Effect.promise(controller.start));
     } else {
-      setState({ _tag: "NotRequired" });
+      updateState({ _tag: "NotRequired" });
     }
     return () => {
       controller.cancel();
       if (controllerRef.current === controller) controllerRef.current = null;
     };
-  }, [origin, scope, initial]);
+  }, [origin, scope, initial, updateState]);
+
+  const busy = state._tag === "Fetching" || state._tag === "Solving";
+  const reveal = useCallback(() => {
+    setRevealed(true);
+  }, []);
+  useDelayedReveal(busy, revealed, reveal);
 
   const idle = useCallback(
     () => runFeatureEffect(Effect.succeed<BotProofState>({ _tag: "NotRequired" })),
@@ -67,7 +104,11 @@ export const useBotProof = (
   const cancel = useCallback(() => {
     controllerRef.current?.cancel();
   }, []);
-  const ensureFresh = useCallback(() => controllerRef.current?.ensureFresh() ?? idle(), [idle]);
+  const ensureFresh = useCallback(() => {
+    const current = stateRef.current._tag;
+    if (current === "Fetching" || current === "Solving") setRevealed(true);
+    return controllerRef.current?.ensureFresh() ?? idle();
+  }, [idle]);
 
   return {
     state,
@@ -75,7 +116,9 @@ export const useBotProof = (
     restart,
     cancel,
     ensureFresh,
+    reveal,
     payload: state._tag === "Solved" ? state.payload : null,
-    busy: state._tag === "Fetching" || state._tag === "Solving",
+    busy,
+    visible: state._tag === "Failed" || (state._tag !== "NotRequired" && revealed),
   };
 };

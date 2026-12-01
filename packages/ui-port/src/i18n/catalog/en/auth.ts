@@ -50,7 +50,6 @@ export const auth = {
   "auth.botProof.progress": "Verifying you're human… {percent} %",
   "auth.botProof.verified": "Verified",
   "auth.botProof.failed": "The check failed. Try again.",
-  "auth.botProof.label": "Human check (no puzzle, runs on your device)",
 
   "auth.passkey.prompt": "Confirm with your fingerprint, face or security key.",
   "auth.passkey.unsupported": "Passkeys are not supported on this device.",

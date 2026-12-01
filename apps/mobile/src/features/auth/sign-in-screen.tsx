@@ -282,6 +282,7 @@ export function SignInScreen(props: SignInScreenProps) {
 
         <BotProofWidget
           state={activeBot.state}
+          visible={activeBot.visible}
           onRetry={() => {
             activeBot.restart();
           }}
@@ -291,7 +292,7 @@ export function SignInScreen(props: SignInScreenProps) {
           label={mode === "password" ? t("auth.signIn.submit") : t("auth.signIn.sendLink")}
           onPress={onSubmit}
           {...(mode === "magic_link" ? { icon: Mail } : {})}
-          busy={busy || activeBot.busy}
+          busy={busy}
           disabled={activeBot.state._tag === "Failed"}
           testID="sign-in-submit"
         />
