@@ -80,23 +80,46 @@ describe("auth screens", () => {
     expect(safeReturnTo(undefined)).toBeNull();
   });
 
-  test("BotProofWidget reserves space before showing progress or retry", () => {
+  test("BotProofWidget hides until revealed, shows progress bar without subtitle, and always shows retry on failure", () => {
     const none = hostTree(
       <BotProofWidget state={{ _tag: "NotRequired" }} onRetry={() => undefined} />,
       withProviders(),
     );
     expect(allText(none)).toBe("");
 
+    const hiddenSolving = hostTree(
+      <BotProofWidget
+        state={{ _tag: "Solving", progress: 0.42 }}
+        visible={false}
+        onRetry={() => undefined}
+      />,
+      withProviders(),
+    );
+    expect(allText(hiddenSolving)).toBe("");
+
     const solving = hostTree(
-      <BotProofWidget state={{ _tag: "Solving", progress: 0.42 }} onRetry={() => undefined} />,
+      <BotProofWidget
+        state={{ _tag: "Solving", progress: 0.42 }}
+        visible
+        onRetry={() => undefined}
+      />,
       withProviders(),
     );
     expect(allText(solving)).toContain("42 %");
+    expect(allText(solving)).not.toContain("no puzzle");
+    const fill = Option.getOrUndefined(
+      Arr.findFirst(
+        findAll<{ testID?: string; style?: { width?: string } }>(solving, "View"),
+        (v) => v.props.testID === "bot-proof-progress-fill",
+      ),
+    );
+    expect(fill?.props.style?.width).toBe("42%");
 
     let retried = false;
     const failed = hostTree(
       <BotProofWidget
         state={{ _tag: "Failed", error: { _tag: "Offline" } }}
+        visible={false}
         onRetry={() => {
           retried = true;
         }}
@@ -104,14 +127,6 @@ describe("auth screens", () => {
       withProviders(),
     );
     expect(allText(failed)).toContain("Try again");
-    const slot = findAll<{ className?: string }>(none, "View")[0];
-    expect(slot?.props.className).toContain("min-h-[72px]");
-    expect(findAll<{ className?: string }>(solving, "View")[0]?.props.className).toEqual(
-      slot?.props.className,
-    );
-    expect(findAll<{ className?: string }>(failed, "View")[0]?.props.className).toEqual(
-      slot?.props.className,
-    );
     const retryBtn = findAll<{ onPress?: () => void }>(failed, "Pressable")[0];
     retryBtn?.props.onPress?.();
     expect(retried).toBe(true);

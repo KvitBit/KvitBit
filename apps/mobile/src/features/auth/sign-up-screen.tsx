@@ -166,17 +166,18 @@ export function SignUpScreen(props: {
 
         <BotProofWidget
           state={bot.state}
+          visible={bot.visible}
           onRetry={() => {
             bot.restart();
           }}
         />
 
         <Button
-          label={bot.busy ? t("auth.botProof.verifying") : t("auth.signUp.submit")}
+          label={t("auth.signUp.submit")}
           onPress={() => {
             handleSubmit();
           }}
-          busy={busy || bot.busy}
+          busy={busy}
           disabled={bot.state._tag === "Failed"}
           testID="sign-up-submit"
         />
