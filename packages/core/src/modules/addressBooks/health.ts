@@ -4,15 +4,17 @@
  * applies the returned state, alerts and schedule intent in one `CoreStore.transaction`.
  */
 
+import * as EffectArray from "effect/Array";
 import * as DateTime from "effect/DateTime";
+import * as Option from "effect/Option";
 import { pragueDate } from "../../engines/calendar";
 import type { AddressBookHealth, RemoteUnavailable } from "./ports.ts";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
-/** Probe offsets after `unstableSince` for attempts 1..3; later attempts are daily. */
-const BACKOFF_HOURS = [1, 4, 16] as const;
-const SIXTEEN_HOUR_ATTEMPT = 3;
+/** Probe points after `unstableSince`: +1h, +4h, +16h, then every 24h (design §5). */
+const BACKOFF_MS = [HOUR_MS, 4 * HOUR_MS, 16 * HOUR_MS] as const;
+const SIXTEEN_HOURS_MS = BACKOFF_MS[2];
 const DAMAGED_AFTER_MS = 7 * DAY_MS;
 
 export interface HealthState {
@@ -20,7 +22,7 @@ export interface HealthState {
   readonly outageId: string | null;
   readonly unstableSince: string | null;
   readonly consecutiveFailures: number;
-  /** Probes processed in the current outage; the probe workflow is idempotent on it. */
+  /** Probes processed for the book, never reset; the probe workflow is idempotent on it. */
   readonly probeAttempt: number;
   readonly lastProbeAt: string | null;
   readonly nextProbeAt: string | null;
@@ -29,14 +31,12 @@ export interface HealthState {
 /** 401/403 arrive as `credentials` and stay transient (design §5); egress refusals as `refused`. */
 export type FailureReason = RemoteUnavailable["reason"] | "refused";
 
+/** A refresh failure only opens an outage; probes drive the schedule and the attempt counter. */
+export type EventSource = "probe" | "refresh";
+
 export type HealthEvent =
-  | { readonly _tag: "Success" }
-  | {
-      readonly _tag: "Failure";
-      /** A refresh failure only opens an outage; probes drive the schedule. */
-      readonly source: "probe" | "refresh";
-      readonly reason: FailureReason;
-    };
+  | { readonly _tag: "Success"; readonly source: EventSource }
+  | { readonly _tag: "Failure"; readonly source: EventSource; readonly reason: FailureReason };
 
 export type HealthAlert =
   | { readonly topic: "carddav.server_unstable"; readonly dedupeKey: string }
@@ -72,109 +72,108 @@ export const HEALTHY: HealthState = {
 
 const at = (ms: number): string => DateTime.formatIso(DateTime.makeUnsafe(ms));
 
-const offsetMs = (attempt: number): number => {
-  const backoff = BACKOFF_HOURS[attempt - 1];
-  return backoff === undefined
-    ? BACKOFF_HOURS[2] * HOUR_MS + (attempt - SIXTEEN_HOUR_ATTEMPT) * DAY_MS
-    : backoff * HOUR_MS;
-};
-
-/** When probe `attempt` is due while unstable; never later than the 7-day damaged deadline. */
-const unstableProbeAt = (unstableSince: string, attempt: number): string => {
+/** Next probe point strictly after `now`, never later than the 7-day damaged deadline. */
+const unstableProbeAt = (unstableSince: string, now: string): string => {
   const since = Date.parse(unstableSince);
-  return at(Math.min(since + offsetMs(attempt), since + DAMAGED_AFTER_MS));
+  const elapsed = Date.parse(now) - since;
+  const backoff = Option.getOrUndefined(
+    EffectArray.findFirst(BACKOFF_MS, (offset) => offset > elapsed),
+  );
+  const daily = SIXTEEN_HOURS_MS + (Math.floor((elapsed - SIXTEEN_HOURS_MS) / DAY_MS) + 1) * DAY_MS;
+  return at(since + Math.min(backoff ?? daily, DAMAGED_AFTER_MS));
 };
 
 /** Calendar date of `iso` in Europe/Prague, `YYYY-MM-DD`. */
 export const pragueDay = (iso: string): string => pragueDate(Date.parse(iso));
 
+/** The 16h probe (until the first daily one is due), then one key per Prague day. */
 const unstableDedupeKey = (
   bookId: string,
   outageId: string,
-  attempt: number,
+  elapsed: number,
   now: string,
 ): string =>
-  attempt === SIXTEEN_HOUR_ATTEMPT
+  elapsed < SIXTEEN_HOURS_MS + DAY_MS
     ? `carddav:unstable:${bookId}:${outageId}:16h`
     : `carddav:unstable:${bookId}:${outageId}:day-${pragueDay(now)}`;
 
 const damagedDedupeKey = (bookId: string, outageId: string): string =>
   `carddav:damaged:${bookId}:${outageId}`;
 
-const succeed = (state: HealthState, now: string): Transition => ({
-  next: { ...HEALTHY, lastProbeAt: now },
+const counted = (state: HealthState, source: EventSource): number =>
+  source === "probe" ? state.probeAttempt + 1 : state.probeAttempt;
+
+const succeed = (state: HealthState, source: EventSource, now: string): Transition => ({
+  next: {
+    ...HEALTHY,
+    probeAttempt: counted(state, source),
+    lastProbeAt: source === "probe" ? now : state.lastProbeAt,
+  },
   alerts: [],
   schedules: state.health === "damaged" ? "resume" : null,
 });
 
-const openOutage = (input: TransitionInput): Transition => {
-  const { now, freshOutageId } = input;
+const openOutage = (input: TransitionInput, source: EventSource): Transition => {
+  const { state, now, freshOutageId } = input;
   return {
     next: {
       health: "unstable",
       outageId: freshOutageId,
       unstableSince: now,
       consecutiveFailures: 1,
-      probeAttempt: 0,
-      lastProbeAt:
-        input.event._tag === "Failure" && input.event.source === "probe"
-          ? now
-          : input.state.lastProbeAt,
-      nextProbeAt: unstableProbeAt(now, 1),
+      probeAttempt: counted(state, source),
+      lastProbeAt: source === "probe" ? now : state.lastProbeAt,
+      nextProbeAt: unstableProbeAt(now, now),
     },
     alerts: [],
     schedules: null,
   };
 };
 
+const failed = (state: HealthState, now: string): HealthState => ({
+  ...state,
+  consecutiveFailures: state.consecutiveFailures + 1,
+  probeAttempt: state.probeAttempt + 1,
+  lastProbeAt: now,
+});
+
+const unstableAlerts = (bookId: string, outageId: string, elapsed: number, now: string) =>
+  elapsed >= SIXTEEN_HOURS_MS
+    ? [
+        {
+          topic: "carddav.server_unstable" as const,
+          dedupeKey: unstableDedupeKey(bookId, outageId, elapsed, now),
+        },
+      ]
+    : [];
+
 const failUnstable = (input: TransitionInput, outageId: string, since: string): Transition => {
   const { state, now, bookId } = input;
-  const attempt = state.probeAttempt + 1;
-  const base = {
-    ...state,
-    consecutiveFailures: state.consecutiveFailures + 1,
-    probeAttempt: attempt,
-    lastProbeAt: now,
-  };
-  if (Date.parse(now) - Date.parse(since) >= DAMAGED_AFTER_MS) {
+  const elapsed = Date.parse(now) - Date.parse(since);
+  if (elapsed >= DAMAGED_AFTER_MS) {
     return {
-      next: { ...base, health: "damaged", nextProbeAt: at(Date.parse(now) + DAY_MS) },
+      next: { ...failed(state, now), health: "damaged", nextProbeAt: at(Date.parse(now) + DAY_MS) },
       alerts: [{ topic: "carddav.server_damaged", dedupeKey: damagedDedupeKey(bookId, outageId) }],
       schedules: "pause",
     };
   }
-  const alerts: readonly HealthAlert[] =
-    attempt >= SIXTEEN_HOUR_ATTEMPT
-      ? [
-          {
-            topic: "carddav.server_unstable",
-            dedupeKey: unstableDedupeKey(bookId, outageId, attempt, now),
-          },
-        ]
-      : [];
   return {
-    next: { ...base, nextProbeAt: unstableProbeAt(since, attempt + 1) },
-    alerts,
+    next: { ...failed(state, now), nextProbeAt: unstableProbeAt(since, now) },
+    alerts: unstableAlerts(bookId, outageId, elapsed, now),
     schedules: null,
   };
 };
 
 const failDamaged = (state: HealthState, now: string): Transition => ({
-  next: {
-    ...state,
-    consecutiveFailures: state.consecutiveFailures + 1,
-    probeAttempt: state.probeAttempt + 1,
-    lastProbeAt: now,
-    nextProbeAt: at(Date.parse(now) + DAY_MS),
-  },
+  next: { ...failed(state, now), nextProbeAt: at(Date.parse(now) + DAY_MS) },
   alerts: [],
   schedules: null,
 });
 
-const fail = (input: TransitionInput, source: "probe" | "refresh"): Transition => {
+const fail = (input: TransitionInput, source: EventSource): Transition => {
   const { state } = input;
   if (state.health === "healthy" || state.outageId === null || state.unstableSince === null) {
-    return openOutage(input);
+    return openOutage(input, source);
   }
   // A refresh failure during an outage only counts; the probe schedule stays put.
   if (source === "refresh") {
@@ -192,5 +191,5 @@ const fail = (input: TransitionInput, source: "probe" | "refresh"): Transition =
 /** One health transition (design §5 table). */
 export const transition = (input: TransitionInput): Transition =>
   input.event._tag === "Success"
-    ? succeed(input.state, input.now)
+    ? succeed(input.state, input.event.source, input.now)
     : fail(input, input.event.source);

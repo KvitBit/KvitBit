@@ -61,7 +61,7 @@ const reach = Effect.fn("AddressBookProbe.reach")(function* (row: AddressBookHea
   const result = yield* Effect.result(
     Effect.flatMap(anchors.connect(row), (connection) => remote.probe(connection)),
   );
-  if (Result.isSuccess(result)) return { _tag: "Success" } satisfies HealthEvent;
+  if (Result.isSuccess(result)) return { _tag: "Success", source: "probe" } satisfies HealthEvent;
   const error = result.failure;
   switch (error._tag) {
     case "RemoteUnavailable":
