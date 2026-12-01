@@ -73,6 +73,7 @@ export const normalizeAreaRect = ({
 const PRIVATE_SELECTOR = ".kb-secret-box, [data-feedback-private]";
 const REMOVED_SELECTOR =
   "script, noscript, style, link[rel='stylesheet'], [data-kb-visual-feedback]";
+const TOP_LAYER_Z_INDEX = 2_147_483_000;
 const CSS_URL_PATTERN = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)\s"']+))\s*\)/g;
 const DATA_URL_PREFIX = /^data:(image\/(?:png|webp));base64,([A-Za-z0-9+/]+=*)$/;
 const SVG_NS = "http://www.w3.org/2000/svg";
@@ -382,18 +383,54 @@ const pushChildPairs = (stack: ElementPair[], original: Element, clone: Element)
   }
 };
 
+const isOpenPopover = (element: Element): boolean => {
+  const matched = Result.try(() => element.matches(":popover-open"));
+  return Result.isSuccess(matched) && matched.success;
+};
+
+// Static SVG foreignObject documents cannot match :popover-open, so keep open top-layer popovers visible.
+const preservePopoverClone = (
+  original: Element,
+  clone: Element,
+  toRemove: Element[],
+  topLayer: { count: number },
+): boolean => {
+  if (!original.hasAttribute("popover")) return false;
+  if (!isOpenPopover(original)) {
+    toRemove.push(clone);
+    return true;
+  }
+  clone.removeAttribute("popover");
+  if (clone instanceof HTMLElement) {
+    const box = original.getBoundingClientRect();
+    clone.style.display = getComputedStyle(original).display;
+    clone.style.position = "fixed";
+    clone.style.left = `${box.left}px`;
+    clone.style.top = `${box.top}px`;
+    clone.style.right = "auto";
+    clone.style.bottom = "auto";
+    clone.style.width = `${box.width}px`;
+    clone.style.height = `${box.height}px`;
+    clone.style.margin = "0";
+    clone.style.zIndex = String(TOP_LAYER_Z_INDEX + topLayer.count++);
+  }
+  return false;
+};
+
 const processElementPair = (
   pair: ElementPair,
   scrolled: boolean,
   toRemove: Element[],
   imagesToInline: ImagePair[],
   stack: ElementPair[],
+  topLayer: { count: number },
 ) => {
   const { original, clone } = pair;
   if (original !== document.documentElement && original.matches(REMOVED_SELECTOR)) {
     toRemove.push(clone);
     return;
   }
+  if (preservePopoverClone(original, clone, toRemove, topLayer)) return;
   if (original.matches(PRIVATE_SELECTOR)) {
     redactCloneElement(clone);
     return;
@@ -416,12 +453,13 @@ const processElementPair = (
 const walkClonedTree = (clonedNode: HTMLElement, scrolled: boolean) => {
   const toRemove: Element[] = [];
   const imagesToInline: ImagePair[] = [];
+  const topLayer = { count: 0 };
   const stack: ElementPair[] = [{ original: document.documentElement, clone: clonedNode }];
 
   while (stack.length > 0) {
     const pair = stack.pop();
     if (pair === undefined) break;
-    processElementPair(pair, scrolled, toRemove, imagesToInline, stack);
+    processElementPair(pair, scrolled, toRemove, imagesToInline, stack, topLayer);
   }
   for (const element of toRemove) element.remove();
   return imagesToInline;

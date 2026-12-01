@@ -4,6 +4,7 @@ import {
   type FeedbackSubmission,
   sanitizeFeedbackPageUrl,
 } from "@kvitbit/api-contract";
+import { bindPersistentLayer } from "@ui-sdk/core";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import type * as HttpClient from "effect/http/HttpClient";
@@ -125,9 +126,17 @@ const visibleRect = (element: Element): DOMRect | undefined => {
 
 const pageTarget = (event: Event): Element | undefined => {
   const target = event.target;
-  return target instanceof Element && target.id !== "root" && target.closest("#root") !== null
-    ? (target.closest("svg") ?? target)
-    : undefined;
+  if (
+    !(target instanceof Element) ||
+    target === document.documentElement ||
+    target === document.body ||
+    target.id === "root" ||
+    !document.body.contains(target) ||
+    target.closest("[data-kb-visual-feedback]") !== null
+  ) {
+    return undefined;
+  }
+  return target.closest("svg") ?? target;
 };
 
 class FeedbackError extends Schema.TaggedError<FeedbackError, { readonly brand: unique symbol }>()(
@@ -317,6 +326,7 @@ class FeedbackOverlay {
   private readonly mode: Prefs["mode"];
   private readonly signal: AbortSignal;
   private readonly enqueue: EnqueueSubmission;
+  private readonly releasePersistentLayer: () => void;
 
   constructor(
     locale: Locale,
@@ -351,10 +361,16 @@ class FeedbackOverlay {
     this.listenToPage();
     this.diagnostics = captureDiagnostics(signal);
     document.body.append(this.host);
+    if (Predicate.isFunction(this.host.showPopover)) {
+      this.host.setAttribute("popover", "manual");
+      this.host.showPopover();
+    }
+    this.releasePersistentLayer = bindPersistentLayer(this.host);
   }
 
   dispose() {
     cancelAnimationFrame(this.frame);
+    this.releasePersistentLayer();
     this.host.remove();
   }
 
