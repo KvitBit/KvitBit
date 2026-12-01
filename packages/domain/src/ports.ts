@@ -131,6 +131,70 @@ export class EmailSender extends Context.Service<
   }
 >()("@kvitbit/domain/ports/EmailSender") {}
 
+// PushSender --------------------------------------------------------------------------------
+
+/**
+ * A PII-free push (ADR-0010): generic localized title/body plus opaque ids only. Never put
+ * amounts, contact names or document numbers here.
+ */
+export interface OutboundPush {
+  /** Decrypted provider token (FCM/APNs) or the Web Push subscription JSON. */
+  readonly token: string;
+  readonly platform: "android_fcm" | "ios_apns" | "web_push";
+  readonly title: string;
+  readonly body: string;
+  readonly data: {
+    readonly notificationId: string;
+    readonly resourceType: string | null;
+    readonly resourceId: string | null;
+  };
+}
+
+/** The token is permanently dead (FCM UNREGISTERED, Web Push 404/410): revoke the device. */
+export class PushTokenInvalid extends Schema.TaggedError<
+  PushTokenInvalid,
+  { readonly brand: unique symbol }
+>()("PushTokenInvalid", {
+  cause: Schema.optional(Schema.Defect()),
+}) {}
+/** Transient provider failure; retrying the same push is safe. */
+export class PushNotAccepted extends Schema.TaggedError<
+  PushNotAccepted,
+  { readonly brand: unique symbol }
+>()("PushNotAccepted", {
+  cause: Schema.optional(Schema.Defect()),
+}) {}
+
+/** Push transport. `enabled: false` (mode `disabled`) means no push deliveries are queued. */
+export class PushSender extends Context.Service<
+  PushSender,
+  {
+    readonly enabled: boolean;
+    /** Web Push VAPID public key, when the web_push transport is configured. */
+    readonly vapidPublicKey: string | null;
+    readonly send: (
+      message: OutboundPush,
+      opts: { readonly idempotencyKey: string },
+    ) => Effect.Effect<
+      { readonly provider: string; readonly providerMessageId: string },
+      PushTokenInvalid | PushNotAccepted
+    >;
+  }
+>()("@kvitbit/domain/ports/PushSender") {}
+
+/**
+ * Encrypts push tokens at rest (ADR-0010: AES-256-GCM under KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY)
+ * and derives the SHA-256 `token_hash` used for dedupe. A decrypt failure is a defect.
+ */
+export class PushTokenCipher extends Context.Service<
+  PushTokenCipher,
+  {
+    readonly encrypt: (token: string) => Effect.Effect<string>;
+    readonly decrypt: (ciphertext: string) => Effect.Effect<string>;
+    readonly hash: (token: string) => Effect.Effect<string>;
+  }
+>()("@kvitbit/domain/ports/PushTokenCipher") {}
+
 // BlobStorage -------------------------------------------------------------------------------
 
 /** Core-chosen, Workspace-prefixed object key. */

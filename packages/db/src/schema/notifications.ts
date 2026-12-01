@@ -14,7 +14,13 @@ import {
 } from "drizzle-orm/pg-core";
 import { user } from "./auth-user";
 import { createdAt, id, instant, revision, updatedAt, workspaceIdColumn } from "./columns";
-import { alertEventStatus, alertSeverity, deliveryStatus, notificationChannel } from "./enums";
+import {
+  alertEventStatus,
+  alertSeverity,
+  deliveryStatus,
+  notificationChannel,
+  pushPlatform,
+} from "./enums";
 import { workspaces } from "./workspaces";
 
 /**
@@ -102,7 +108,12 @@ export const notificationDeliveries = pgTable(
   },
   (t) => [
     unique("notification_deliveries_workspace_id_id_unique").on(t.workspaceId, t.id),
-    unique("notification_deliveries_channel_unique").on(t.notificationId, t.channel),
+    // Push gets one row per device: `target_address` holds the push_devices id (ADR-0010).
+    unique("notification_deliveries_channel_unique").on(
+      t.notificationId,
+      t.channel,
+      t.targetAddress,
+    ),
     unique("notification_deliveries_idempotency_unique").on(t.idempotencyKey),
     index("notification_deliveries_pending_idx")
       .on(t.status, t.updatedAt)
@@ -154,4 +165,30 @@ export const systemNotices = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("system_notices_window_idx").on(t.startsAt, t.endsAt)],
+);
+
+/**
+ * Push endpoints of a user (ADR-0010). `token_ciphertext` is AES-256-GCM under
+ * KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY; `token_hash` (SHA-256) dedupes re-registration.
+ * Global and account-scoped like preferences: excluded from EXPORT_TABLES.
+ */
+export const pushDevices = pgTable(
+  "push_devices",
+  {
+    id: id(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    platform: pushPlatform("platform").notNull(),
+    tokenCiphertext: text("token_ciphertext").notNull(),
+    tokenHash: text("token_hash").notNull(),
+    deviceLabel: text("device_label").notNull(),
+    lastSeenAt: instant("last_seen_at").notNull(),
+    revokedAt: instant("revoked_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique("push_devices_user_token_unique").on(t.userId, t.tokenHash),
+    index("push_devices_active_user_idx").on(t.userId).where(sql`${t.revokedAt} is null`),
+  ],
 );

@@ -1,4 +1,10 @@
 /** Member Alerts (ADR-0009): topic policy, stored rows, emit, and the fan-out/dispatch job steps. */
+
+export {
+  type PushDeviceRecord,
+  PushDevicesRepo,
+  PushDevicesRepoMemory,
+} from "./devices-repo";
 export { type AlertInput, Alerts, AlertsLive, AlertsTestLayer } from "./emit";
 export {
   INBOX_MAX_LIMIT,

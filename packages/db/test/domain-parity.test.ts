@@ -14,6 +14,7 @@ const pairs: ReadonlyArray<readonly [string, ReadonlyArray<string>, ReadonlyArra
   ["AlertSeverity", Enums.alertSeverityValues, Domain.AlertSeverity.literals],
   ["AlertEventStatus", Enums.alertEventStatusValues, Domain.AlertEventStatus.literals],
   ["NotificationChannel", Enums.notificationChannelValues, Domain.NotificationChannel.literals],
+  ["PushPlatform", Enums.pushPlatformValues, Domain.PushPlatform.literals],
   ["DocumentRelation", Enums.documentRelationValues, Domain.DocumentRelation.literals],
   ["ExpenseStatus", Enums.expenseStatusValues, Domain.ExpenseStatus.literals],
   ["TaxRegime", Enums.taxRegimeValues, Domain.TaxRegime.literals],
