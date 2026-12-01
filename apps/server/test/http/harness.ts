@@ -165,8 +165,6 @@ export interface HarnessOptions extends TestCoreOptions {
   readonly addressBooks?: Layer.Layer<AddressBooks>;
 }
 
-// TEMPORARY test-only stub until the sibling Phase 3 branch lands WorkspaceAlertPreferencesLive;
-// replace with the live layer at integration.
 export const makeHarness = (options: HarnessOptions = {}) => {
   const users = new Map<string, TestUser>();
   const memoMap = Layer.makeMemoMapUnsafe();
