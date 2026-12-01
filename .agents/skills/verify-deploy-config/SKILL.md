@@ -1,6 +1,6 @@
 ---
 name: verify-deploy-config
-description: Exhaustively check the typed-mode runtime and deployment configuration contract across `apps/server`, `infra/alchemy`, and `.github/workflows/deploy.yml` preflight against an independent specification oracle. Use before merging any change to `apps/server/src/{app,config-contract,config,main,worker}.ts`, `apps/server/src/wiring/{config,email,blob}.ts`, `apps/server/src/http/{config,mobile/config}.ts`, `apps/server/src/runtime/workflows.ts`, `infra/alchemy/src/{deploy-preflight,preflight-cli,config,env,bootstrap}.ts`, `infra/alchemy/alchemy.run.ts`, or `.github/workflows/deploy.yml`.
+description: Exhaustively check the typed-mode runtime and deployment configuration contract across `apps/server`, `infra/alchemy`, and `.github/workflows/deploy.yml` preflight against an independent specification oracle. Use before merging any change to `apps/server/src/{app,config-contract,config,main,worker}.ts`, `apps/server/src/wiring/{config,email,blob,push}.ts`, `apps/server/src/http/{config,mobile/config}.ts`, `apps/server/src/runtime/workflows.ts`, `infra/alchemy/src/{deploy-preflight,preflight-cli,config,env,bootstrap}.ts`, `infra/alchemy/alchemy.run.ts`, or `.github/workflows/deploy.yml`.
 ---
 
 # Verify deploy and runtime config
@@ -10,6 +10,7 @@ description: Exhaustively check the typed-mode runtime and deployment configurat
 1. Zero broken `prod` boots or deploys: `production` (`stage=prod` / `KVITBIT_ENV=production`) requires real email transport (`resend`, `smtp`, or `resend+smtp`) with explicit valid `EMAIL_FROM`, `KVITBIT_BLOB_DRIVER=gcs` with `KVITBIT_BLOB_BUCKET`, explicit HTTPS non-localhost `APP_ORIGIN`, non-empty `ALTCHA_HMAC_KEY` on the HTTP `server` workload (with `BotProtectionLive` and `HttpConfigLive.botProtection` derived from the same validated resolver), database and auth secrets, and in Alchemy/CI normal `prod` deploys, HTTPS `edge` domains, enabled email secrets, and enabled `ALTCHA_HMAC_KEY` (`KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET=true`). No runtime email reject-stub or silent `NoopBotProtection` fallback exists in production.
 2. Zero opt-outs in `prod`: non-prod modes (`capture`, `console`, `local`, `none`, `disabled`) and legacy boolean disable flags (`KVITBIT_PREVIEW_DISABLE_*`, `KVITBIT_DISABLE_*`, `KVITBIT_ALLOW_LOCAL_BLOBS`) are rejected at boot, in Alchemy `validateStackConfig`, and in `deploy.yml` preflight (including during bootstrap modes).
 3. Explicit-only non-prod modes in `staging` and `preview`: missing email, blob, origin, or `ALTCHA_HMAC_KEY` (on `server`) fails fast by default; non-prod email (`capture` or `console`), `local` blob storage, and `KVITBIT_BOT_PROTECTION_MODE=none` are accepted only when explicitly declared via typed mode variables. `development` and `test` keep zero-config local defaults.
+5. Optional push (ADR-0010): `KVITBIT_PUSH_MODE` defaults to `disabled` in every environment, production included; `console` and `capture` are rejected in production; `fcm`, `web-push` and `fcm+web-push` require a 32-byte base64 `KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY` plus their credentials (`KVITBIT_FCM_SERVICE_ACCOUNT_JSON` with a project id from the JSON or `KVITBIT_FCM_PROJECT_ID`; `KVITBIT_VAPID_PUBLIC_KEY`, `KVITBIT_VAPID_PRIVATE_KEY`, `KVITBIT_VAPID_SUBJECT`), checked at boot by both workloads. `makePushLayers` builds exactly the sender the mode implies, and only production refuses a keyless cipher.
 4. Cross-layer soundness: every normal `prod` deploy accepted by `deploy.yml` preflight maps to a `KvitbitStackConfig` accepted by `infra/alchemy` `validateStackConfig`, and every normal `prod` or `staging` stack config accepted by `infra/alchemy` generates Cloud Run server and GCE runner env maps accepted by `apps/server` boot validation (`validateServerRuntimeEnv`), with enabled email secrets marked `required: true` on runners and `ALTCHA_HMAC_KEY` injected on Cloud Run `server` only (never runners).
 
 **Harm.** A silent fallback or missing preflight gate lets production deploy and pass `/healthz` and `/readyz` while sign-up and magic-link calls 500, sign-up bot protection silently disables (`204` / `NoopBotProtection`), blobs land on ephemeral container disk, or links point to `http://localhost:8080`.
@@ -20,7 +21,7 @@ This is exhaustive finite enumeration of the real TypeScript functions, not samp
 
 Covered files and guarded symbols:
 
-- `apps/server/src/config-contract.ts`: `KVITBIT_ENVS`, `EMAIL_MODES`, `PROD_EMAIL_MODES`, `RESOLVED_EMAIL_MODES`, `BLOB_DRIVERS`, `BOT_PROTECTION_MODES`, `PROD_BOT_PROTECTION_MODES`, `RESOLVED_BOT_PROTECTION_MODES`, `SERVER_WORKLOADS`, `FORBIDDEN_OPT_OUT_ENV_VARS`, `RuntimeEnv`, `mergeRuntimeEnvSources`, `makeRuntimeEnvLayer`, `composeRuntimeEnvLayers`, `resolveKvitbitEnv`, `isLocalhostHostname`, `validateAppOrigin`, `isValidEmailFrom`, `isValidSmtpUrl`, `resolveEmailConfig`, `resolveBlobConfig`, `resolveBotProtectionConfig`, `validateServerRuntimeEnv`, `loadBootRuntimeConfig`, `loadBotProtectionConfig`
+- `apps/server/src/config-contract.ts`: `KVITBIT_ENVS`, `EMAIL_MODES`, `PROD_EMAIL_MODES`, `RESOLVED_EMAIL_MODES`, `BLOB_DRIVERS`, `BOT_PROTECTION_MODES`, `PROD_BOT_PROTECTION_MODES`, `RESOLVED_BOT_PROTECTION_MODES`, `PUSH_MODES`, `PROD_PUSH_MODES`, `resolvePushConfig`, `SERVER_WORKLOADS`, `FORBIDDEN_OPT_OUT_ENV_VARS`, `RuntimeEnv`, `mergeRuntimeEnvSources`, `makeRuntimeEnvLayer`, `composeRuntimeEnvLayers`, `resolveKvitbitEnv`, `isLocalhostHostname`, `validateAppOrigin`, `isValidEmailFrom`, `isValidSmtpUrl`, `resolveEmailConfig`, `resolveBlobConfig`, `resolveBotProtectionConfig`, `validateServerRuntimeEnv`, `loadBootRuntimeConfig`, `loadBotProtectionConfig`
 - `apps/server/src/app.ts`: `BotProtectionLive`
 - `apps/server/src/http/config.ts`: `HttpConfigLive` (`botProtection`)
 - `apps/server/src/config.ts`: `ServerConfig`
@@ -29,6 +30,7 @@ Covered files and guarded symbols:
 - `apps/server/src/wiring/config.ts`: `EmailWiringConfigSchema`, `BlobWiringConfigSchema`, `ShareSecretsConfigSchema`
 - `apps/server/src/wiring/email.ts`: `makeEmailSenderLayer`, `EmailSenderLive` (no reject-stub)
 - `apps/server/src/wiring/blob.ts`: `makeBlobStorageLayer`, `BlobStorageLive`
+- `apps/server/src/wiring/push.ts`: `makePushLayers`, `PushPortsLive`
 - `apps/server/src/http/mobile/config.ts`: `MobileConfigLive`
 - `apps/server/src/runtime/workflows.ts`: `WorkflowHandlersLive`
 - `infra/alchemy/src/deploy-preflight.ts`: `DEPLOY_STAGES`, `DEPLOY_MODES`, `BOT_PROTECTION_MODES`, `PROD_BOT_PROTECTION_MODES`, `SECRET_FLAG_ENV_VARS`, `REQUIRED_GCP_VARS`, `validateDeployPreflight`, `validateOriginUrl`, `isValidEmailFrom`, `isValidDomain`, `parseOptionalBoolean`
@@ -38,7 +40,7 @@ Covered files and guarded symbols:
 - `infra/alchemy/src/bootstrap.ts` & `infra/alchemy/alchemy.run.ts`: `declareKvitbitStack` (targeted feedback/ALTCHA/Resend/turbo-cache/mobile-signing-key secret bootstraps declare only their single secret container), `assertTargetedSecretSelection`, `altchaSecretFqn`, `feedbackSecretFqn`, `resendSecretFqn`, `turboCacheSecretFqn`, `mobileSigningKeySecretFqn`, `loadAlchemyStackConfig` (preserves Alchemy CLI `--env-file` / `.env` `ConfigProvider`)
 - `.github/workflows/deploy.yml`: `"Validate GCP deployment variables"` step (with `KVITBIT_REPO_VARS_JSON: ${{ toJSON(vars) }}`), Secret Manager preflight (including `kvitbit-prod-altcha-hmac-key`, `kvitbit-prod-turbo-cache-token`, and `kvitbit-prod-mobile-updates-signing-key`), targeted secret bootstraps (`bootstrap_feedback_secret`, `bootstrap_altcha_secret`, `bootstrap_resend_secret`, `bootstrap_turbo_cache_secret`, `bootstrap_mobile_signing_key_secret`), and Alchemy env pass-through
 
-If `git diff e3e1930a -- <those paths>` is non-empty, run the check.
+If `git diff c0648ed8 -- <those paths>` is non-empty, run the check.
 
 ## Run
 
@@ -46,7 +48,7 @@ If `git diff e3e1930a -- <those paths>` is non-empty, run the check.
 bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts
 ```
 
-Passes in about 4–8 seconds (12 tests, 950,688 enumerated cases). `bun run test` runs it as part of `@kvitbit/server`.
+Passes in about 5–10 seconds (16 tests, 965,139 enumerated cases). `bun run test` runs it as part of `@kvitbit/server`.
 
 Tool: bun 1.4.2 (root `packageManager`; also confirmed on bun 1.4.4), effect 4.1.4.
 
@@ -54,7 +56,7 @@ The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `
 
 ## Bounds (exact counts, asserted in the test)
 
-- Domain cardinality guards: 5 `KVITBIT_ENVS`, 6 `EMAIL_MODES`, 3 `PROD_EMAIL_MODES`, 5 `RESOLVED_EMAIL_MODES`, 2 `BLOB_DRIVERS`, 3 `BOT_PROTECTION_MODES`, 1 `PROD_BOT_PROTECTION_MODES`, 2 `RESOLVED_BOT_PROTECTION_MODES`, 2 `SERVER_WORKLOADS`, 2 `DEPLOY_STAGES`, 7 `DEPLOY_MODES`, 6 `SECRET_FLAG_ENV_VARS`, 7 `REQUIRED_GCP_VARS`, 9 `FORBIDDEN_OPT_OUT_ENV_VARS`.
+- Domain cardinality guards: 6 `PUSH_MODES`, 4 `PROD_PUSH_MODES`, 5 `KVITBIT_ENVS`, 6 `EMAIL_MODES`, 3 `PROD_EMAIL_MODES`, 5 `RESOLVED_EMAIL_MODES`, 2 `BLOB_DRIVERS`, 3 `BOT_PROTECTION_MODES`, 1 `PROD_BOT_PROTECTION_MODES`, 2 `RESOLVED_BOT_PROTECTION_MODES`, 2 `SERVER_WORKLOADS`, 2 `DEPLOY_STAGES`, 7 `DEPLOY_MODES`, 6 `SECRET_FLAG_ENV_VARS`, 7 `REQUIRED_GCP_VARS`, 9 `FORBIDDEN_OPT_OUT_ENV_VARS`.
 - `resolveKvitbitEnv`: 7 `KVITBIT_ENV` values x 7 `NODE_ENV` values = 49 pairs.
 - `validateServerRuntimeEnv` (email/blob/origin): 2 workloads x 7 env inputs (5 explicit `KVITBIT_ENV`, implicit `NODE_ENV=production`, unset default) x 11 origin classes (`absent`, `https_public`, `http_public`, `http_localhost`, `https_localhost`, `https_localhost_dot`, `https_sub_localhost_dot`, `https_127`, `https_ipv6_loopback`, `https_ipv6_mapped_loopback`, `invalid_url`) x 8 email modes x 6 email secret states x 5 `EMAIL_FROM` states (`absent`, `valid`, `invalid`, `invalid_double_dot`, `invalid_overlong_label`) x 4 blob driver states x 2 bucket states = 295,680 states.
 - Bot protection (`resolveBotProtectionConfig`, `validateServerRuntimeEnv`, `BotProtectionLive`, `HttpConfigLive`): 5 envs x 5 bot modes x 3 key states (`absent`, `whitespace`, `present`) = 75 direct checks; 2 workloads x 7 env inputs x 5 bot modes x 3 key states x 2 email profiles x 2 blob profiles = 840 runtime checks; 5 envs x 5 bot modes x 3 key states = 75 live `HttpConfigLive` + `loadBotProtectionConfig` + `BotProtectionLive` parity checks = 990 states.
@@ -62,6 +64,8 @@ The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `
 - Real Effect layer construction: `makeEmailSenderLayer` over 5 envs x 7 modes x 4 secret states x 2 `EMAIL_FROM` states = 280 real layer builds (plus live `.send()` verification on every accepted `capture`/`console` layer); `makeBlobStorageLayer` over 5 envs x 2 drivers x 2 bucket states = 20 real layer builds; `MobileConfigLive` over 5 envs x 4 origins x 2 mobile bucket x 2 mobile dir x 3 blob driver x 2 blob bucket states = 480 real Effect runs (780 total).
 - `infra/alchemy` `validateStackConfigSync` and Alchemy-to-server cross-layer soundness: 215,040 email/blob/origin/edge states + 2,688 bot-protection & bootstrap states (2 stages x 7 deploy/conflict modes x 4 bot modes x 2 ALTCHA secret x 2 feedback secret x 3 email modes x 2 Resend secret x 2 blob drivers) + 4,096 full 2^6 bootstrap-flag combination states (2 stages x 64 bootstrap bitmasks x 32 targeted secret flag combinations) + 38 core consumer & live `loadStackConfig` opt-out checks = 221,862 states. Every accepted normal deploy materializes both Cloud Run server and GCE runner env maps and verifies `validateServerRuntimeEnv` accepts both (and that `ALTCHA_HMAC_KEY` is server-only).
 - `deploy.yml` `validateDeployPreflight` and 3-layer soundness: 423,360 email/blob/origin/edge states + 3,360 bot-protection & bootstrap states (2 stages x 7 deploy/conflict modes x 5 bot modes x 2 ALTCHA secret x 2 feedback secret x 3 email modes x 2 Resend secret x 2 origins) + 4,096 full 2^6 bootstrap-flag combination states (2 stages x 64 bootstrap bitmasks x 32 targeted secret flag combinations) + 106 GCP/bool/opt-out/repo-vars checks = 430,922 states. Every accepted normal `prod` preflight state is mapped into Alchemy and through to `apps/server` server and worker validation.
+
+- Push (`resolvePushConfig`, `validateServerRuntimeEnv`, `loadBootRuntimeConfig`, `makePushLayers`): 5 envs x 8 mode cases (absent, 6 modes, unknown) x 3 key states x 4 FCM JSON states (absent, valid, no project id, malformed) x 2 project override states x 5 VAPID states (absent, valid, bad public, bad private, bad subject) = 4,800 states, each checked directly and through server and worker `validateServerRuntimeEnv` (14,400); 5 default-disabled checks; 5 live `loadBootRuntimeConfig` markers; 41 real `makePushLayers` builds asserting `enabled`, `vapidPublicKey` and cipher round-trip = 14,451 cases.
 
 ## Assumptions and what is not covered
 
@@ -79,11 +83,13 @@ The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `
 
 ## Coverage record
 
-- Sync commit: `e3e1930a` (extended to cover `bootstrap_mobile_signing_key_secret` and `2^6 × 2^5` bootstrap matrices; all 12 tests / 950,688 enumerated cases pass on Bun 1.4.4).
+- Sync commit: `c0648ed8` (extended to cover push configuration, ADR-0010; all 16 tests / 965,139 enumerated cases pass on Bun 1.4.4).
 - Able-to-fail, recorded 2026-11-27, each reverted with `git checkout` and re-run green:
   - `apps/server/src/config-contract.ts`: disabled prod `driver !== "gcs"` guard -> fails (`server KVITBIT_ENV=production ... blob=local/absent: expected ok=false, got ok=true`).
   - `apps/server/src/config-contract.ts`: removed `"staging"` from strict email branch -> fails (`server KVITBIT_ENV=staging ... emailMode=absent secrets=none ...: expected ok=false, got ok=true`).
   - `apps/server/src/config-contract.ts`: allowed `production` bot protection without `ALTCHA_HMAC_KEY` -> fails (`resolveBotProtectionConfig production absent absent` + `HttpConfigLive` / `BotProtectionLive`).
   - `infra/alchemy/src/config.ts`: disabled `!hasResend && !hasSmtp` guard in `prod` -> fails (`alchemy prod normal ... secrets=none ...: expected=false, got=true`).
   - `infra/alchemy/src/deploy-preflight.ts`: disabled `!isProdEmailMode(emailMode)` guard -> fails (`preflight prod normal ... emailMode=capture ...: expected=false, got=true`).
+  - `apps/server/src/config-contract.ts`: disabled the production `isProdPushMode` guard -> fails (`resolvePushConfig production mode=console ...`), recorded 2026-12-01.
+  - `apps/server/src/config-contract.ts`: accepted a malformed FCM service account -> fails (push resolver oracle), recorded 2026-12-01.
   - `infra/alchemy/src/env.ts`: dropped `APP_ORIGIN` from `serverPlainEnv` -> fails (`cross-layer server failure for prod ...: APP_ORIGIN must be explicitly set when KVITBIT_ENV=production`).

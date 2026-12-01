@@ -1626,7 +1626,7 @@
       "skill": "verify-deploy-config",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "751971cf",
+      "syncCommit": "c0648ed8",
       "command": "bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts",
       "coveredFiles": [
         {
@@ -1635,7 +1635,7 @@
         },
         {
           "path": "apps/server/src/config-contract.ts",
-          "sha256": "5c598255b40e15ba3d4d52a9d2251cacafe70cb27a5b2d213c7ace884a3bf73f"
+          "sha256": "6dc23c4fbfdf49dbc3b5894539e3c94d14a1a296d5adfc71b9476bfffbb901d3"
         },
         {
           "path": "apps/server/src/config.ts",
@@ -1647,11 +1647,11 @@
         },
         {
           "path": "apps/server/src/main.ts",
-          "sha256": "43cda42edc032ee358b52f0671204f3fb3387740a171a08c0b4b103b275f44f4"
+          "sha256": "e7284d508a9594bcf7afec24a47d1d329bf7f072d667434a5323606b4fb7fd82"
         },
         {
           "path": "apps/server/src/worker.ts",
-          "sha256": "ffa405e22d59b712b14ba26ddce4216de875850f2c5461d9141031aeed8409e0"
+          "sha256": "e2be53f4eae7884ef81450de0ec8db3fdc51134e1d64d740eea4c05e7f8f8ab8"
         },
         {
           "path": "apps/server/src/wiring/config.ts",
@@ -1664,6 +1664,10 @@
         {
           "path": "apps/server/src/wiring/blob.ts",
           "sha256": "efc5b3be4dcb3719580f8fe8215dd6ed9f53c8d663be13a17a74b1487ab7ebdb"
+        },
+        {
+          "path": "apps/server/src/wiring/push.ts",
+          "sha256": "594ac37ad70a25ccc128d787cb820c9c6ff7acc3ba1fc3ab6778b862795e6082"
         },
         {
           "path": "apps/server/src/http/mobile/config.ts",
@@ -1711,6 +1715,8 @@
         "BOT_PROTECTION_MODES",
         "PROD_BOT_PROTECTION_MODES",
         "RESOLVED_BOT_PROTECTION_MODES",
+        "PUSH_MODES",
+        "PROD_PUSH_MODES",
         "SERVER_WORKLOADS",
         "FORBIDDEN_OPT_OUT_ENV_VARS",
         "resolveKvitbitEnv",
@@ -1718,6 +1724,7 @@
         "resolveEmailConfig",
         "resolveBlobConfig",
         "resolveBotProtectionConfig",
+        "resolvePushConfig",
         "validateServerRuntimeEnv",
         "loadBootRuntimeConfig",
         "loadBotProtectionConfig",
@@ -1730,6 +1737,7 @@
         "ServerConfig",
         "makeEmailSenderLayer",
         "makeBlobStorageLayer",
+        "makePushLayers",
         "MobileConfigLive",
         "WorkflowHandlersLive",
         "validateDeployPreflight",
@@ -1754,7 +1762,7 @@
         "turboCacheSecretFqn",
         "loadAlchemyStackConfig"
       ],
-      "bounds": "49 (KVITBIT_ENV x NODE_ENV) pairs; 295,680 server/worker runtime env states + 990 bot protection states (75 direct, 840 runtime, 75 live HttpConfigLive/BotProtectionLive parity) + 405 core secret/dynamic & composed opt-out/exact-key/sparse-array/boundary/upgrade states; 780 real Effect layer builds (280 email, 20 blob, 480 mobile); 215,040 Alchemy stack states + 2,688 Alchemy bot-protection & bootstrap states + 1,024 full 2^5 bootstrap-flag combinations + 38 core consumer & live loadStackConfig opt-out checks with cross-layer server+worker soundness; 423,360 deploy.yml preflight states + 3,360 preflight bot-protection & bootstrap states + 1,024 full 2^5 bootstrap-flag combinations + 106 GCP/bool/opt-out/repo-vars checks with 3-layer soundness (944,544 total exhaustive cases)",
+      "bounds": "49 (KVITBIT_ENV x NODE_ENV) pairs; 295,680 server/worker runtime env states + 990 bot protection states (75 direct, 840 runtime, 75 live HttpConfigLive/BotProtectionLive parity) + 405 core secret/dynamic & composed opt-out/exact-key/sparse-array/boundary/upgrade states; 780 real Effect layer builds (280 email, 20 blob, 480 mobile); 215,040 Alchemy stack states + 2,688 Alchemy bot-protection & bootstrap states + 1,024 full 2^5 bootstrap-flag combinations + 38 core consumer & live loadStackConfig opt-out checks with cross-layer server+worker soundness; 423,360 deploy.yml preflight states + 3,360 preflight bot-protection & bootstrap states + 1,024 full 2^5 bootstrap-flag combinations + 106 GCP/bool/opt-out/repo-vars checks with 3-layer soundness; push: 4,800 resolvePushConfig states x (direct + server + worker validateServerRuntimeEnv) + 5 default-disabled + 5 live loadBootRuntimeConfig + 41 real makePushLayers builds (958,995 total exhaustive cases)",
       "assumptions": [
         "Representative values stand for each equivalence class (origin, EMAIL_FROM, SMTP URL, domain); live network/credential validity and Secret Manager ENABLED state are outside pure config verification",
         "Cross-layer soundness substitutes synthetic valid non-empty strings for Secret Manager refs",
