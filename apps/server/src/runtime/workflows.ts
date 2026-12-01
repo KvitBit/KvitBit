@@ -4,6 +4,8 @@
  * - `RecurringIssuanceWorkflow`: `recurringJob.run` (issue + advance + auto-send)
  * - `DataExportWorkflow`: build ZIP (reporting CSVs + full workspace tables + attachments/PDFs)
  *   -> upload to `BlobStorage` -> `exportJob.finish` / `exportJob.fail`
+ * - `AddressBookProbeWorkflow`: `AddressBookProbe.probeBook` for one due BYO book attempt
+ *   (handler layer `addressBookProbeLayer`, not yet in `WorkflowHandlersLive`)
  * - `MemberInvitationWorkflow`: `invitationJob.getPending` -> E04 invitation email ->
  *   `DurableClock.sleep` until expiry -> `invitationJob.expirePending`
  *
@@ -13,6 +15,7 @@
 
 import { renderEmail } from "@kvitbit/adapters/templates/email";
 import {
+  AddressBookProbe,
   alertJob,
   deliveryJob,
   exportJob,
@@ -115,6 +118,19 @@ export const RecurringIssuanceWorkflow = Workflow.make("kvitbit/RecurringIssuanc
   },
   idempotencyKey: ({ scheduleId, occurrence }) => `${scheduleId}:${occurrence}`,
   success: RecurringOutcome,
+});
+
+const AddressBookProbeOutcome = Schema.Literals(["applied", "stale"]);
+
+/** One probe per (book, probeAttempt); `probeBook` is idempotent on the same pair. */
+export const AddressBookProbeWorkflow = Workflow.make("kvitbit/AddressBookProbe", {
+  payload: {
+    workspaceId: WorkspaceId,
+    bookId: Schema.String,
+    probeAttempt: Schema.Int,
+  },
+  idempotencyKey: ({ bookId, probeAttempt }) => `${bookId}:${probeAttempt}`,
+  success: AddressBookProbeOutcome,
 });
 
 const DataExportOutcome = Schema.Literals(["ready", "failed"]);
@@ -414,6 +430,23 @@ const recurringIssuanceLayer = () =>
       ),
     }),
   );
+
+/**
+ * Probe handler. Requires the address-book services (health repo, anchors, remote book, alert
+ * sink) from the composition root; merge into `makeWorkflowHandlersLayer` once they have live
+ * layers.
+ */
+export const addressBookProbeLayer = AddressBookProbeWorkflow.toLayer(
+  ({ workspaceId, bookId, probeAttempt }) =>
+    Activity.make({
+      name: "probe",
+      success: AddressBookProbeOutcome,
+      execute: AddressBookProbe.probeBook(workspaceId, bookId, probeAttempt).pipe(
+        Effect.map((outcome) => (outcome._tag === "Applied" ? "applied" : "stale")),
+        Effect.orDie,
+      ),
+    }),
+);
 
 const getReportingFiles = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,

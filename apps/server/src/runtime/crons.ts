@@ -12,6 +12,7 @@
 
 import { cronsLayer } from "@kvitbit/adapters/jobs";
 import {
+  AddressBookProbe,
   alertJob,
   deliveryJob,
   exportJob,
@@ -39,6 +40,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { AttachmentInventory, AttachmentInventoryLive } from "../wiring/attachmentInventory";
 import {
+  AddressBookProbeWorkflow,
   DataExportWorkflow,
   MemberInvitationWorkflow,
   RecurringIssuanceWorkflow,
@@ -68,6 +70,24 @@ const recurringSweep = Effect.gen(function* () {
       },
       { discard: true, detached: true },
     ).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, engine), Effect.asVoid),
+  );
+});
+
+/**
+ * Starts one `AddressBookProbeWorkflow` per due book. Not yet in `makeCronHandlers`: register it
+ * with `cronSpecs.addressBookProbe` once the address-book services have live layers.
+ */
+export const addressBookProbeSweep = Effect.gen(function* () {
+  const engine = yield* WorkflowEngine.WorkflowEngine;
+  const due = yield* AddressBookProbe.dueProbes();
+  yield* Effect.forEach(
+    due,
+    (row) =>
+      AddressBookProbeWorkflow.execute(
+        { workspaceId: row.workspaceId, bookId: row.bookId, probeAttempt: row.probeAttempt },
+        { discard: true, detached: true },
+      ).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, engine)),
+    { concurrency: 1, discard: true },
   );
 });
 
