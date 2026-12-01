@@ -1,5 +1,6 @@
 import { describe, expect, spyOn, it as test } from "bun:test";
 import { Html, HtmlServer } from "@effect/ui/html";
+import { PushDeviceId } from "@kvitbit/domain/contract";
 import { createSend, renderActions, type Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Theme } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
@@ -11,6 +12,7 @@ import { type PageCommand, RunApi } from "../../src/app/commands";
 import * as Remote from "../../src/app/remote";
 import * as Account from "../../src/page/settings/account.etsx";
 import type { Markup } from "../../src/ui/html";
+import { mockWire, run } from "../public/wire";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, renderPath, signedIn } from "../support";
 
 const lockedInAppPattern = /id="kb-notif-document\.delivery_failed-in_app"[^>]*disabled/;
@@ -107,6 +109,8 @@ describe("Account & Security page (Screen 22)", () => {
     const started = Account.init(route, ctx);
     expect(Arr.map(started.commands ?? [], operationName)).toEqual([
       "Account.LoadNotificationPrefs",
+      "Account.LoadPushStatus",
+      "Account.LoadPushDevices",
     ]);
     const seq =
       started.model.notifications._tag === "Loading" ? started.model.notifications.seq : 0;
@@ -153,6 +157,112 @@ describe("Account & Security page (Screen 22)", () => {
       const reverted = Account.update(off.model, reply, ctx).model;
       expect(enabledOf(reverted)).toEqual(Option.some(true));
       expect(reverted.actionFailure).not.toBeNull();
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
+  test("shows the push column and connected devices only when push is enabled; tests and removes a device", async () => {
+    const route: Account.Route = { _tag: "Account", tab: "notifications" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const started = Account.init(route, ctx);
+    const seqOf = (r: Remote.Remote<unknown>) => (r._tag === "Idle" ? 0 : r.seq);
+    const withPrefs = Account.update(
+      started.model,
+      Account.Message.GotNotificationPrefs({
+        seq: seqOf(started.model.notifications),
+        data: { preferences: [] },
+      }),
+      ctx,
+    ).model;
+    const disabled = Account.update(
+      withPrefs,
+      Account.Message.GotPushStatus({
+        seq: seqOf(started.model.push.status),
+        data: { enabled: false, publicKey: null },
+      }),
+      ctx,
+    ).model;
+    const off = await renderText((send) => Account.view(disabled, ctx, send));
+    expect(off).not.toContain("kb-notif-member.joined-push");
+    expect(off).not.toContain("Connected devices");
+
+    const enabled = Account.update(
+      withPrefs,
+      Account.Message.GotPushStatus({
+        seq: seqOf(started.model.push.status),
+        data: { enabled: true, publicKey: "BPk" },
+      }),
+      ctx,
+    ).model;
+    const empty = Account.update(
+      enabled,
+      Account.Message.GotPushDevices({
+        seq: seqOf(started.model.push.devices),
+        data: { devices: [] },
+      }),
+      ctx,
+    ).model;
+    const emptyHtml = await renderText((send) => Account.view(empty, ctx, send));
+    expect(emptyHtml).toContain('id="kb-notif-member.joined-push"');
+    expect(emptyHtml).toContain("No devices receive push notifications yet.");
+
+    const id = PushDeviceId.make("0190a0a0-0000-7000-8000-000000000001");
+    const listed = Account.update(
+      enabled,
+      Account.Message.GotPushDevices({
+        seq: seqOf(started.model.push.devices),
+        data: {
+          devices: [
+            {
+              id,
+              platform: "web_push",
+              deviceLabel: "Firefox",
+              lastSeenAt: "2026-11-20T10:00:00Z",
+            },
+          ],
+        },
+      }),
+      ctx,
+    ).model;
+    const listHtml = await renderText((send) => Account.view(listed, ctx, send));
+    expect(listHtml).toContain("Firefox");
+    expect(listHtml).toContain("Send test push");
+
+    const testing = Account.update(listed, Account.Message.ClickedTestPush({ id }), ctx);
+    expect(Arr.map(testing.commands ?? [], operationName)).toEqual(["Account.TestPush"]);
+    const fetch = mockWire((request) =>
+      request.method === "DELETE"
+        ? new Response(null, { status: 204 })
+        : Response.json({ sent: true }),
+    );
+    try {
+      const tested = Account.update(
+        testing.model,
+        await run(
+          Arr.findFirst(
+            testing.commands ?? [],
+            (c) => operationName(c) === "Account.TestPush",
+          ).pipe(Option.getOrUndefined),
+        ),
+        ctx,
+      ).model;
+      expect(tested.push.notice).toEqual({ id, sent: true });
+      expect(await renderText((send) => Account.view(tested, ctx, send))).toContain(
+        "Test push sent.",
+      );
+
+      const removing = Account.update(tested, Account.Message.ClickedRemovePushDevice({ id }), ctx);
+      const reply = await run(
+        Arr.findFirst(
+          removing.commands ?? [],
+          (c) => operationName(c) === "Account.RemovePushDevice",
+        ).pipe(Option.getOrUndefined),
+      );
+      expect(reply._tag).toBe("RemovedPushDevice");
+      const removed = Account.update(removing.model, reply, ctx).model;
+      expect(Remote.dataOf(removed.push.devices)?.devices).toEqual([]);
+      expect(removed.push.busyId).toBeNull();
     } finally {
       fetch.mockRestore();
     }

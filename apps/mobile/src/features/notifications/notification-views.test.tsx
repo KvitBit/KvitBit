@@ -1,6 +1,12 @@
 import { describe, expect, mock, test } from "bun:test";
 import { NotificationPreferences as PreferencesSchema } from "@kvitbit/api-contract";
-import { preferenceRows } from "@kvitbit/ui-port/view-models";
+import { PushDeviceId } from "@kvitbit/domain/contract";
+import {
+  notificationChannels,
+  preferenceRows,
+  preferenceRowsFor,
+  pushDeviceRows,
+} from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -16,6 +22,7 @@ mock.module("expo-router", () => expoRouterStandIn());
 const { NotificationBellView } = await import("./notification-bell");
 const { NotificationPreferencesView } = await import("./notification-preferences");
 const { SystemNoticeBarView } = await import("./system-notice-bar");
+const { PushDevicesView } = await import("./push-devices");
 
 const within = (node: ReactElement) => <TestProviders>{node}</TestProviders>;
 const decodePrefs = Fn.flow(Schema.decodeUnknownEffect(PreferencesSchema), Effect.runSync);
@@ -52,6 +59,42 @@ describe("NotificationPreferencesView", () => {
     expect(locked.length).toBe(1);
     expect(locked[0]?.props.value).toBe(true);
     expect(Arr.some(switches, (s) => s.props.value === false)).toBe(true);
+  });
+});
+
+describe("push", () => {
+  test("adds a push switch per topic when push is enabled", () => {
+    const rows = preferenceRowsFor({
+      prefs: decodePrefs({ preferences: [] }),
+      channels: notificationChannels(true),
+    });
+    const tree = hostTree(
+      <NotificationPreferencesView rows={rows} error={null} onToggle={() => undefined} />,
+      within,
+    );
+    expect(findAll(tree, Switch).length).toBe(rows.length * 3);
+    expect(allText(tree)).toContain("Push");
+  });
+
+  test("lists devices with test and remove actions, or an empty state", () => {
+    const id = PushDeviceId.make("0193a0b0-0000-7000-8000-0000000000c1");
+    const onTest = mock((_: PushDeviceId) => undefined);
+    const onRemove = mock((_: PushDeviceId) => undefined);
+    const props = { busyId: null, error: null, onTest, onRemove };
+    const empty = hostTree(<PushDevicesView rows={[]} notice={null} {...props} />, within);
+    expect(allText(empty)).toContain("No devices receive push notifications yet.");
+    const rows = pushDeviceRows([
+      { id, platform: "android_fcm", deviceLabel: "Pixel", lastSeenAt: "2026-11-30T10:00:00Z" },
+    ]);
+    const tree = hostTree(
+      <PushDevicesView rows={rows} notice={{ id, sent: true }} {...props} />,
+      within,
+    );
+    const text = allText(tree);
+    expect(text).toContain("Pixel");
+    expect(text).toContain("Send test push");
+    expect(text).toContain("Remove device");
+    expect(text).toContain("Test push sent.");
   });
 });
 

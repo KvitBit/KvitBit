@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { NotificationView } from "@kvitbit/api-contract";
-import { WorkspaceSlug } from "@kvitbit/domain/contract";
+import { PushDeviceId, WorkspaceSlug } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -9,10 +9,14 @@ import * as Schema from "effect/Schema";
 import { translate } from "../../src/i18n";
 import {
   markItemsRead,
+  notificationChannels,
   notificationItem,
   notificationRoute,
   preferencePatch,
   preferenceRows,
+  preferenceRowsFor,
+  pushDeviceRows,
+  pushTestText,
   setPreference,
   systemNoticeKey,
   unreadBadge,
@@ -150,4 +154,53 @@ test("dismissed system notices stay hidden until their text changes", () => {
   expect(visibleSystemNotices({ notices: [n], dismissed })).toHaveLength(0);
   const changed = { ...n, text: { ...n.text, en: "Other" } };
   expect(visibleSystemNotices({ notices: [changed], dismissed })).toHaveLength(1);
+});
+
+describe("push channel and devices", () => {
+  test("adds the push column only when push is enabled", () => {
+    expect(notificationChannels(false)).toEqual(["email", "in_app"]);
+    expect(notificationChannels(true)).toEqual(["email", "in_app", "push"]);
+    const rows = preferenceRowsFor({
+      prefs: {
+        preferences: [
+          { topic: "member.joined", channel: "push", enabled: false, mandatory: false },
+        ],
+      },
+      channels: notificationChannels(true),
+    });
+    const joined = Option.getOrUndefined(Arr.findFirst(rows, (r) => r.topic === "member.joined"));
+    expect(Arr.map(joined?.cells ?? [], (c) => [c.channel, c.enabled])).toEqual([
+      ["email", true],
+      ["in_app", true],
+      ["push", false],
+    ]);
+    expect(translate("cs", joined?.cells[2]?.label ?? { key: "common.action.retry" })).toBe("Push");
+    const toggle = { rows, topic: "member.joined", channel: "push", enabled: true } as const;
+    expect(preferencePatch(toggle)).toEqual(
+      Option.some({ preferences: [{ topic: "member.joined", channel: "push", enabled: true }] }),
+    );
+  });
+
+  test("lists devices most recently seen first with platform labels", () => {
+    const id = (n: number) => PushDeviceId.make(`0190a0a0-0000-7000-8000-00000000000${n}`);
+    const rows = pushDeviceRows([
+      {
+        id: id(1),
+        platform: "web_push",
+        deviceLabel: "Firefox",
+        lastSeenAt: "2026-11-01T10:00:00Z",
+      },
+      {
+        id: id(2),
+        platform: "ios_apns",
+        deviceLabel: "iPhone",
+        lastSeenAt: "2026-11-20T10:00:00Z",
+      },
+    ]);
+    expect(Arr.map(rows, (r) => r.label)).toEqual(["iPhone", "Firefox"]);
+    expect(Arr.map(rows, (r) => translate("en", r.platform))).toEqual(["iOS", "Browser"]);
+    expect(pushDeviceRows([])).toEqual([]);
+    expect(translate("en", pushTestText(true))).toBe("Test push sent.");
+    expect(translate("cs", pushTestText(false))).toBe("Zkušební push se nepodařilo doručit.");
+  });
 });
