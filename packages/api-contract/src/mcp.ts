@@ -276,6 +276,11 @@ export const UpdateDraftArgs = Schema.Struct({
   revision: Revision,
   patch: DocumentPatch,
 });
+export const EditDocumentArgs = Schema.Struct({
+  ...DocumentArg,
+  revision: Revision,
+  patch: DocumentPatch,
+});
 const ContactRevision = Schema.Int.annotate({
   description:
     "The Contact revision you last read; only together with contactId. A stale value fails with Conflict revision_changed.",
@@ -609,6 +614,15 @@ export const MCP_TOOLS = [
     mode: "single",
     hints: ["I"],
     input: UpdateDraftArgs,
+    output: DocumentResult,
+  }),
+  tool("edit_document", {
+    flows: ["3.1"],
+    actions: ["document.edit"],
+    scope: "documents:write",
+    mode: "single",
+    hints: ["I"],
+    input: EditDocumentArgs,
     output: DocumentResult,
   }),
   tool("upsert_contact", {
