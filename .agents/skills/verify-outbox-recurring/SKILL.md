@@ -191,7 +191,7 @@ Able-to-fail gate on the real code (2026-11-30, scratch break, `bun test ./forma
 
 ## Coverage record
 
-- Sync commit: `7aa4236d` (in sync: `store/memory.ts` only gained `Collection.overwrite`, which no recurring or delivery path calls; model, mutants and replays rerun green). Before: `fcb0f29` (integration: in sync, `store/memory.ts` only gained the F2 reservation FK checks, and `deliveries/sender.ts` only lost its boundary cast; `deliveries/record.ts` is now a covered file for `isReleased`; base, mutants and replay rerun green). Before: `154383a` (the delivery reconcile; the recurring side is unchanged since `77a5bb7`). Tools: tla2tools 1.7.4, Java 17 (Temurin 17.0.21.1), Bun 1.4.4.
+- Sync commit: `8d60f4bc` (in sync: `topics.ts` gained the `carddav.server_unstable` and `carddav.server_damaged` policy rows, which the model's per-topic role targeting already abstracts; `store/memory.ts` and `runtime/workflows.ts` only gained the CardDAV probe paths from the rebase; `outbox.alerts` base, six mutants and the 12-case replay rerun green). Before: `7aa4236d` (in sync: `store/memory.ts` only gained `Collection.overwrite`, which no recurring or delivery path calls; model, mutants and replays rerun green). Before: `fcb0f29` (integration: in sync, `store/memory.ts` only gained the F2 reservation FK checks, and `deliveries/sender.ts` only lost its boundary cast; `deliveries/record.ts` is now a covered file for `isReleased`; base, mutants and replay rerun green). Before: `154383a` (the delivery reconcile; the recurring side is unchanged since `77a5bb7`). Tools: tla2tools 1.7.4, Java 17 (Temurin 17.0.21.1), Bun 1.4.4.
 - Runs on 2026-11-24 from the repo root at 154383a plus the verification update, all exit 0:
 
   | Command | Result |
