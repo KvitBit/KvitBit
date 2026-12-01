@@ -11,6 +11,7 @@ import type {
   Locale,
   NotificationDeliveryId,
   ScheduleId,
+  WebhookId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import { DocumentId, Documents, IsoDate } from "@kvitbit/domain/contract";
@@ -22,6 +23,7 @@ import * as deliveries from "./modules/documents/deliveries/steps";
 import type { DueReminder } from "./modules/documents/reminders/select";
 import { enqueueReminder, selectDueReminders } from "./modules/documents/reminders/select";
 import * as alerts from "./modules/notifications/steps";
+import * as webhooks from "./modules/notifications/webhook-steps";
 import { RecurringIssuance } from "./modules/recurring/issuance";
 import { CSV_CONTENT_TYPE, type CsvTable, csvStream } from "./modules/reports/csv";
 import { ExportJobs, REPORTING_FILES } from "./modules/reports/exports";
@@ -329,4 +331,15 @@ export const alertJob = {
   reconcileStale: (olderThanMillis: number) => alerts.reconcileStaleAlerts(olderThanMillis),
   /** Housekeeping: 90-day TTL on notifications and finished alert events. */
   purgeExpired: () => alerts.purgeExpiredNotifications(),
+} as const;
+
+// 6. Workspace webhooks (ADR-0011) ---------------------------------------------------------------
+
+export const webhookJob = {
+  /** AlertFanout, after `fanout`: enabled webhooks subscribed to the event's topic. */
+  targets: (workspaceId: WorkspaceId, alertEventId: AlertEventId) =>
+    webhooks.webhookTargets(workspaceId, alertEventId),
+  /** One signed POST: `delivered | rejected | skipped`, or `WebhookRetry`. */
+  deliver: (workspaceId: WorkspaceId, alertEventId: AlertEventId, webhookId: WebhookId) =>
+    webhooks.deliverWebhook(workspaceId, alertEventId, webhookId),
 } as const;

@@ -36,12 +36,26 @@ export * as alertSteps from "./steps";
 export { NOTIFICATION_RETENTION_MILLIS, NotificationRetry } from "./steps";
 export { TOPIC_POLICY, type TopicPolicy } from "./topics";
 export {
+  deliverWebhook,
+  type WebhookDeliveryStatus,
+  WebhookRetry,
+  webhookBody,
+  webhookTargets,
+} from "./webhook-steps";
+export {
   type WebhookCreateInput,
   type WebhookPatchInput,
   Webhooks,
   type WebhookTestResult,
   type WebhookView,
 } from "./webhooks";
+export { WebhookSecretGenerator, WebhooksLive } from "./webhooks-live";
+export {
+  type WebhookDeliveryResult,
+  type WebhookRecord,
+  WebhooksRepo,
+  WebhooksRepoMemory,
+} from "./webhooks-repo";
 export {
   WorkspaceAlertPreferences,
   type WorkspacePreferenceChange,

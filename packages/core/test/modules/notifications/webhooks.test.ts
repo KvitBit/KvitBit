@@ -1,0 +1,245 @@
+import { describe, expect, test } from "bun:test";
+import { WebhookId } from "@kvitbit/domain/contract";
+import {
+  type OutboundWebhook,
+  WebhookNotAccepted,
+  WebhookRejected,
+  WebhookSecretCipher,
+  WebhookSender,
+} from "@kvitbit/domain/ports";
+import * as EffectArray from "effect/Array";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
+import * as Str from "effect/String";
+import {
+  StartedAlertJobs,
+  WebhookSecretGenerator,
+  Webhooks,
+  WebhooksLive,
+  WebhooksRepo,
+  WebhooksRepoMemory,
+} from "../../../src/modules/notifications";
+import { deliverWebhook, webhookTargets } from "../../../src/modules/notifications/webhook-steps";
+import { isHttpsUrl } from "../../../src/modules/notifications/webhooks-live";
+import { type Env, failure, history, scenario, seed } from "../workspaces/harness";
+
+type Failure = "rejected" | "not_accepted" | "network";
+
+class CaptureWebhooks extends Context.Service<
+  CaptureWebhooks,
+  {
+    readonly sent: Ref.Ref<ReadonlyArray<OutboundWebhook>>;
+    readonly failures: Ref.Ref<ReadonlyArray<Failure>>;
+  }
+>()("@kvitbit/core/test/modules/notifications/webhooks.test/CaptureWebhooks") {}
+
+const fail = (kind: Failure | undefined) => {
+  if (kind === "rejected") return Effect.fail(WebhookRejected.make({ reason: "private address" }));
+  if (kind === "not_accepted") return Effect.fail(WebhookNotAccepted.make({ status: 503 }));
+  if (kind === "network") return Effect.fail(WebhookNotAccepted.make({}));
+  return null;
+};
+
+const fakes = (enabled: boolean) => {
+  const capture = Layer.effect(
+    CaptureWebhooks,
+    Effect.all(
+      {
+        sent: Ref.make<ReadonlyArray<OutboundWebhook>>([]),
+        failures: Ref.make<ReadonlyArray<Failure>>([]),
+      },
+      { concurrency: 1 },
+    ),
+  );
+  const sender = Layer.effect(
+    WebhookSender,
+    Effect.map(CaptureWebhooks, (c) =>
+      WebhookSender.of({
+        enabled,
+        send: Effect.fn("WebhookSender.send")(function* (message: OutboundWebhook) {
+          const next = yield* Ref.modify(c.failures, (q) => [q[0], q.slice(1)]);
+          const failed = fail(next);
+          if (failed !== null) return yield* failed;
+          yield* Ref.update(c.sent, EffectArray.append(message));
+          return { status: 204 };
+        }),
+      }),
+    ),
+  ).pipe(Layer.provideMerge(capture));
+  const cipher = Layer.succeed(
+    WebhookSecretCipher,
+    WebhookSecretCipher.of({
+      encrypt: (secret) => Effect.succeed(`enc:${secret}`),
+      decrypt: (ciphertext) => Effect.succeed(Str.slice(4)(ciphertext)),
+    }),
+  );
+  const secrets = Layer.succeed(
+    WebhookSecretGenerator,
+    WebhookSecretGenerator.of({ generate: Effect.succeed("s3cret") }),
+  );
+  return WebhooksLive.pipe(
+    Layer.provideMerge(Layer.mergeAll(WebhooksRepoMemory, sender, cipher, secrets)),
+  );
+};
+
+type Services = Webhooks | WebhooksRepo | WebhookSender | WebhookSecretCipher | CaptureWebhooks;
+
+const run =
+  (enabled = true) =>
+  <A, E>(effect: Effect.Effect<A, E, Env | Services>) =>
+    scenario(Effect.provide(effect, fakes(enabled)));
+
+const H = Effect.service(Webhooks);
+const failNext = (...kinds: ReadonlyArray<Failure>) =>
+  Effect.flatMap(CaptureWebhooks, (c) => Ref.update(c.failures, (q) => [...q, ...kinds]));
+const sent = Effect.flatMap(CaptureWebhooks, (c) => Ref.get(c.sent));
+
+const input = {
+  name: "Ops",
+  url: "https://hooks.example.com/k",
+  topics: ["member.joined"] as const,
+};
+
+/** The first started fan-out (member.joined from seeding). */
+const firstEvent = Effect.gen(function* () {
+  const jobs = yield* Effect.flatMap(StartedAlertJobs, Ref.get);
+  const job = EffectArray.findFirst(jobs, (j) => j._tag === "Fanout");
+  return yield* Effect.fromOption(job).pipe(Effect.orDie);
+});
+
+describe("Webhooks", () => {
+  test("isHttpsUrl accepts only https with a host", () => {
+    expect(isHttpsUrl("https://a.example/x")).toBe(true);
+    expect(isHttpsUrl("http://a.example/x")).toBe(false);
+    expect(isHttpsUrl("not a url")).toBe(false);
+  });
+
+  test("owner creates, the secret is returned once and audited without it", () =>
+    run()(
+      Effect.gen(function* () {
+        const s = yield* seed();
+        const hooks = yield* H;
+        const created = yield* hooks.create(s.owner, input);
+        expect(created.secret).toBe("s3cret");
+        expect(created.webhook).toMatchObject({ name: "Ops", enabled: true, lastError: null });
+        const repo = yield* WebhooksRepo;
+        const rows = yield* repo.list(s.workspaceId);
+        expect(rows[0]?.secretCiphertext).toBe("enc:s3cret");
+        const listed = yield* hooks.list(s.admin);
+        expect(JSON.stringify(listed)).not.toContain("s3cret");
+        const entries = yield* history(s.workspaceId);
+        const audit = EffectArray.filter(entries, (e) => Str.startsWith("webhook.")(e.action));
+        expect(EffectArray.map(audit, (e) => e.action)).toEqual(["webhook.create"]);
+        expect(JSON.stringify(audit)).not.toContain("s3cret");
+      }),
+    ));
+
+  test("members and accountants are forbidden; http urls are Invalid", () =>
+    run()(
+      Effect.gen(function* () {
+        const s = yield* seed();
+        const hooks = yield* H;
+        expect((yield* failure(hooks.list(s.member)))._tag).toBe("Forbidden");
+        expect((yield* failure(hooks.create(s.accountant, input)))._tag).toBe("Forbidden");
+        const bad = yield* failure(hooks.create(s.owner, { ...input, url: "http://x.example" }));
+        expect(bad._tag).toBe("Invalid");
+      }),
+    ));
+
+  test("update, test and remove are audited; missing ids are NotFound", () =>
+    run()(
+      Effect.gen(function* () {
+        const s = yield* seed();
+        const hooks = yield* H;
+        const { webhook } = yield* hooks.create(s.owner, input);
+        const updated = yield* hooks.update(s.admin, webhook.id, { name: "Ops 2", enabled: false });
+        expect(updated).toMatchObject({ name: "Ops 2", enabled: false });
+        const bad = yield* failure(hooks.update(s.admin, webhook.id, { url: "ftp://x" }));
+        expect(bad._tag).toBe("Invalid");
+        const tested = yield* hooks.test(s.owner, webhook.id);
+        expect(tested).toEqual({ delivered: true, status: 204, error: null });
+        const [message] = yield* sent;
+        expect(message?.secret).toBe("s3cret");
+        expect(message?.body).toContain("webhook.test");
+        yield* failNext("not_accepted");
+        const refused = yield* hooks.test(s.owner, webhook.id);
+        expect(refused).toEqual({ delivered: false, status: 503, error: "http_503" });
+        const after = yield* hooks.list(s.owner);
+        expect(after[0]?.lastError).toBe("http_503");
+        yield* hooks.remove(s.owner, webhook.id);
+        const missing = yield* failure(hooks.remove(s.owner, webhook.id));
+        expect(missing._tag).toBe("NotFound");
+        const gone = WebhookId.make("01900000-0000-7000-8000-0000000000ff");
+        expect((yield* failure(hooks.test(s.owner, gone)))._tag).toBe("NotFound");
+        expect((yield* failure(hooks.update(s.owner, gone, {})))._tag).toBe("NotFound");
+        const entries = yield* history(s.workspaceId);
+        const actions = EffectArray.filter(
+          EffectArray.map(entries, (e) => e.action),
+          Str.startsWith("webhook."),
+        );
+        expect(actions).toEqual([
+          "webhook.create",
+          "webhook.update",
+          "webhook.test",
+          "webhook.test",
+          "webhook.delete",
+        ]);
+        expect(JSON.stringify(entries)).not.toContain("s3cret");
+      }),
+    ));
+
+  test("dispatch: matching enabled webhooks, signed body, retry vs rejected", () =>
+    run()(
+      Effect.gen(function* () {
+        const s = yield* seed();
+        const hooks = yield* H;
+        const event = yield* firstEvent;
+        const a = yield* hooks.create(s.owner, input);
+        yield* hooks.create(s.owner, { ...input, topics: ["workspace.api_key_created"] });
+        const off = yield* hooks.create(s.owner, input);
+        yield* hooks.update(s.owner, off.webhook.id, { enabled: false });
+        const targets = yield* webhookTargets(event.workspaceId, event.id);
+        expect(targets).toEqual([a.webhook.id]);
+        const r1 = yield* deliverWebhook(event.workspaceId, event.id, a.webhook.id);
+        expect(r1).toBe("delivered");
+        const [message] = yield* sent;
+        expect(message?.eventId).toBe(event.id);
+        expect(JSON.parse(message?.body ?? "{}")).toMatchObject({
+          eventId: event.id,
+          workspaceId: s.workspaceId,
+          topic: "member.joined",
+        });
+        yield* failNext("network");
+        const retry = yield* failure(deliverWebhook(event.workspaceId, event.id, a.webhook.id));
+        expect(retry).toMatchObject({ _tag: "WebhookRetry", error: "network_error" });
+        yield* failNext("rejected");
+        const r2 = yield* deliverWebhook(event.workspaceId, event.id, a.webhook.id);
+        expect(r2).toBe("rejected");
+        const [row] = yield* hooks.list(s.owner);
+        expect(row?.lastError).toBe("rejected: private address");
+        expect(row?.lastDeliveredAt).not.toBeNull();
+        const r3 = yield* deliverWebhook(event.workspaceId, event.id, off.webhook.id);
+        expect(r3).toBe("skipped");
+      }),
+    ));
+
+  test("with the sender disabled nothing is sent", () =>
+    run(false)(
+      Effect.gen(function* () {
+        const s = yield* seed();
+        const hooks = yield* H;
+        const event = yield* firstEvent;
+        const { webhook } = yield* hooks.create(s.owner, input);
+        const r4 = yield* webhookTargets(event.workspaceId, event.id);
+        expect(r4).toEqual([]);
+        const r5 = yield* deliverWebhook(event.workspaceId, event.id, webhook.id);
+        expect(r5).toBe("skipped");
+        const tested = yield* hooks.test(s.owner, webhook.id);
+        expect(tested).toEqual({ delivered: false, status: null, error: "disabled" });
+        const r6 = yield* sent;
+        expect(r6).toEqual([]);
+      }),
+    ));
+});

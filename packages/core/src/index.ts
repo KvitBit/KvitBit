@@ -68,6 +68,7 @@ export {
   invitationJob,
   recurringJob,
   reminderJob,
+  webhookJob,
 } from "./jobs";
 // Each module's full surface (row types, tables, job steps, pure helpers), namespaced -------
 export * as AddressBooksModule from "./modules/addressBooks";
@@ -121,7 +122,11 @@ export {
   PushDevicesLive,
   PushDevicesRepo,
   type UnreadCount,
+  WebhookSecretGenerator,
   Webhooks,
+  WebhooksLive,
+  WebhooksRepo,
+  WebhooksRepoMemory,
   WorkspaceAlertPreferences,
 } from "./modules/notifications";
 export * as NumberingModule from "./modules/numbering";
