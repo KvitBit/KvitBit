@@ -19,13 +19,15 @@ export type NotificationChannel = typeof NotificationChannel.Type;
 export const PushPlatform = Schema.Literals(["android_fcm", "ios_apns", "web_push"]);
 export type PushPlatform = typeof PushPlatform.Type;
 
-/** Phase 1 topics; add one with a policy row in core and a params schema below. */
+/** Topics; add one with a policy row in core and a params schema below. */
 export const AlertTopic = Schema.Literals([
   "document.delivery_failed",
   "recurring.failed",
   "export.failed",
   "member.joined",
   "workspace.api_key_created",
+  "carddav.server_unstable",
+  "carddav.server_damaged",
 ]);
 export type AlertTopic = typeof AlertTopic.Type;
 
@@ -53,6 +55,20 @@ export const ApiKeyCreatedV1 = v1("workspace.api_key_created", {
   name: Schema.String,
 });
 
+/** `serverId` is the BYO address book id (design carddav §5.1); `reason` is a failure code. */
+export const CarddavServerUnstableV1 = v1("carddav.server_unstable", {
+  serverId: Schema.String,
+  serverName: Schema.String,
+  consecutiveFailures: Schema.Int,
+  reason: Schema.String,
+});
+export const CarddavServerDamagedV1 = v1("carddav.server_damaged", {
+  serverId: Schema.String,
+  serverName: Schema.String,
+  pausedScheduleCount: Schema.Int,
+  reason: Schema.String,
+});
+
 /** Every params version this build renders. */
 export const AlertParams = Schema.Union([
   DocumentDeliveryFailedV1,
@@ -60,6 +76,8 @@ export const AlertParams = Schema.Union([
   ExportFailedV1,
   MemberJoinedV1,
   ApiKeyCreatedV1,
+  CarddavServerUnstableV1,
+  CarddavServerDamagedV1,
 ]);
 export type AlertParams = typeof AlertParams.Type;
 

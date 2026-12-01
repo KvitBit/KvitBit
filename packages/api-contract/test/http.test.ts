@@ -257,7 +257,7 @@ describe("OpenAPI (section 3.7)", () => {
   );
 
   test("every endpoint is an operation with an English summary", () => {
-    expect(operations.length).toBe(118);
+    expect(operations.length).toBe(127);
     for (const op of operations) {
       expect([op.operationId, Predicate.isString(op.summary) && op.summary.length > 0]).toEqual([
         op.operationId,

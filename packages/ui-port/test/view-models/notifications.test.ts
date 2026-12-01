@@ -73,6 +73,22 @@ describe("notificationItem", () => {
       { topic: "export.failed", version: 1, exportId: "e" },
       { topic: "member.joined", version: 1, userId: "u", role: "admin" },
       { topic: "workspace.api_key_created", version: 1, apiKeyId: "k", name: "CI" },
+      {
+        topic: "carddav.server_unstable",
+        version: 1,
+        serverId: "b",
+        serverName: "NAS",
+        consecutiveFailures: 4,
+        reason: "server",
+      },
+      {
+        topic: "carddav.server_damaged",
+        version: 1,
+        serverId: "b",
+        serverName: "NAS",
+        pausedScheduleCount: 2,
+        reason: "server",
+      },
     ];
     for (const p of samples) {
       const item = notificationItem(view(p.topic, p));
@@ -99,6 +115,43 @@ describe("notificationItem", () => {
     });
   });
 
+  test("a CardDAV server alert names the server and leads to Contacts", () => {
+    const item = notificationItem(
+      view("carddav.server_damaged", {
+        topic: "carddav.server_damaged",
+        version: 1,
+        serverId: "book-1",
+        serverName: "Office NAS",
+        pausedScheduleCount: 2,
+        reason: "server",
+      }),
+    );
+    expect(item.target).toEqual({ _tag: "CarddavServer", serverId: "book-1" });
+    expect(translate("en", item.body)).toBe(
+      "Address book Office NAS stopped working. 2 recurring invoices were paused.",
+    );
+    expect(translate("cs", item.title)).toBe("Adresář je mimo provoz");
+    const one = notificationItem(
+      view("carddav.server_damaged", {
+        topic: "carddav.server_damaged",
+        version: 1,
+        serverId: "book-1",
+        serverName: "NAS",
+        pausedScheduleCount: 1,
+        reason: "server",
+      }),
+    );
+    expect(translate("en", one.body)).toBe(
+      "Address book NAS stopped working. 1 recurring invoice was paused.",
+    );
+    const ws = decodeSlug("acme");
+    expect(notificationRoute({ target: item.target, ws })).toEqual({
+      _tag: "Contacts",
+      ws,
+      query: {},
+    });
+  });
+
   test("markItemsRead", () => {
     const item = notificationItem(view("x", {}));
     expect(markItemsRead({ items: [item], id: "all" })[0]?.unread).toBe(false);
@@ -121,7 +174,7 @@ describe("preferences", () => {
   });
 
   test("rows cover every topic and lock the mandatory cell", () => {
-    expect(rows).toHaveLength(5);
+    expect(rows).toHaveLength(7);
     expect(rows[0]?.cells[1]).toMatchObject({ channel: "in_app", locked: true });
     expect(rows[3]?.cells[0]).toMatchObject({ channel: "email", enabled: false });
   });
@@ -139,7 +192,7 @@ describe("preferences", () => {
     expect(Option.getOrUndefined(preferencePatch(open))?.preferences).toEqual([
       { topic: "member.joined", channel: "email", enabled: true },
     ]);
-    expect(Arr.length(setPreference(open))).toBe(5);
+    expect(Arr.length(setPreference(open))).toBe(7);
   });
 });
 

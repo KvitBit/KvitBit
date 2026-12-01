@@ -7,6 +7,8 @@
         "test:altcha",
         "test:auth",
         "test:blob",
+        "test:carddav",
+        "test:crypto",
         "test:email",
         "test:fx",
         "test:importers",
@@ -17,7 +19,8 @@
         "test:registry",
         "test:sql",
         "test:templates",
-        "test:testing"
+        "test:testing",
+        "test:vcard"
       ],
       "cache": false
     },
@@ -51,6 +54,33 @@
     "test:blob": {
       "dependsOn": ["^transit"],
       "inputs": ["package.json", "tsconfig.json", "src/blob/**", "test/blob/**"],
+      "env": ["TZ"],
+      "passThroughEnv": ["CI"],
+      "outputs": []
+    },
+    "test:carddav": {
+      "dependsOn": ["^transit"],
+      "inputs": [
+        "package.json",
+        "tsconfig.json",
+        "src/carddav/**",
+        "src/vcard/**",
+        "test/carddav/**"
+      ],
+      "env": ["TZ"],
+      "passThroughEnv": ["CI"],
+      "outputs": []
+    },
+    "test:crypto": {
+      "dependsOn": ["^transit"],
+      "inputs": ["package.json", "tsconfig.json", "src/crypto/**", "test/crypto/**"],
+      "env": ["TZ"],
+      "passThroughEnv": ["CI"],
+      "outputs": []
+    },
+    "test:vcard": {
+      "dependsOn": ["^transit"],
+      "inputs": ["package.json", "tsconfig.json", "src/vcard/**", "test/vcard/**"],
       "env": ["TZ"],
       "passThroughEnv": ["CI"],
       "outputs": []

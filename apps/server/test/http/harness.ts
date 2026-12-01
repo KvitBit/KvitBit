@@ -20,7 +20,7 @@ import {
   layerPushTokenCipher,
 } from "@kvitbit/adapters/push";
 import { ApiKeyId, type Principal, SESSION_COOKIE, Unauthorized } from "@kvitbit/api-contract";
-import { PushDevicesLive } from "@kvitbit/core";
+import { type AddressBooks, PushDevicesLive } from "@kvitbit/core";
 import { TestCore, type TestCoreOptions } from "@kvitbit/core/testing";
 import {
   Caller,
@@ -147,6 +147,8 @@ export interface HarnessOptions extends TestCoreOptions {
   readonly feedbackFetch?: typeof globalThis.fetch;
   /** Push transport; defaults to `disabled`, as in an unconfigured deployment. */
   readonly pushSender?: Layer.Layer<PushSender>;
+  /** Replaces the HTTP layer's `AddressBooks` (default: the core service over the fake remote book). */
+  readonly addressBooks?: Layer.Layer<AddressBooks>;
 }
 
 export const makeHarness = (options: HarnessOptions = {}) => {
@@ -192,6 +194,7 @@ export const makeHarness = (options: HarnessOptions = {}) => {
       core,
       resolverLayer,
       RateLimiterMemory,
+      options.addressBooks ?? Layer.empty,
       BunHttpServer.layerHttpServices,
       options.feedbackFetch === undefined
         ? Layer.empty

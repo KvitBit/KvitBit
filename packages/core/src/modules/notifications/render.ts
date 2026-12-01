@@ -34,6 +34,18 @@ const describe = (p: AlertParams | UnknownAlertParams): Lines => {
       };
     case "workspace.api_key_created":
       return { cs: "Byl vytvořen nový API klíč.", en: "A new API key was created." };
+    case "carddav.server_unstable":
+      if (p.version === "unknown" || !("serverName" in p)) break;
+      return {
+        cs: `Adresář ${p.serverName} je opakovaně nedostupný.`,
+        en: `Address book ${p.serverName} keeps failing to respond.`,
+      };
+    case "carddav.server_damaged":
+      if (p.version === "unknown" || !("serverName" in p)) break;
+      return {
+        cs: `Adresář ${p.serverName} je mimo provoz; navázaná opakovaná fakturace byla pozastavena.`,
+        en: `Address book ${p.serverName} is down; recurring invoices that use it were paused.`,
+      };
   }
   return { cs: "Nové upozornění v Kvitbitu.", en: "New alert in Kvitbit." };
 };

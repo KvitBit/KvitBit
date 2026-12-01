@@ -94,6 +94,15 @@ apiKeys createApiKey POST {ws}/api-keys 201 -
 apiKeys revokeApiKey DELETE {ws}/api-keys/:keyId 204 -
 connectedApps listConnectedApps GET {ws}/connected-apps 200 -
 connectedApps revokeConnectedApp DELETE {ws}/connected-apps/:grantId 204 -
+addressBooks list GET {ws}/address-books 200 -
+addressBooks get GET {ws}/address-books/:bookId 200 E
+addressBooks create POST {ws}/address-books 201 IE
+addressBooks update PUT {ws}/address-books/:bookId 200 ME
+addressBooks remove DELETE {ws}/address-books/:bookId 204 M
+addressBooks getBackend GET {ws}/contacts-backend 200 -
+addressBooks browse GET {ws}/address-books/:bookId/cards 200 -
+addressBooks adopt POST {ws}/address-books/:bookId/cards/adopt 200 IE
+addressBooks refresh POST {ws}/contacts/:contactId/refresh 200 -
 contacts search GET {ws}/contacts 200 -
 contacts get GET {ws}/contacts/:contactId 200 E
 contacts create POST {ws}/contacts 201 IE
@@ -257,10 +266,10 @@ const hasError = (r: Reflected, status: number, sample: ErrorSample): boolean =>
   Arr.some(r.errors.get(status) ?? [], (schema) => Schema.is(schema)(sample));
 
 describe("Api definition integrity", () => {
-  test("has exactly the spec's 24 groups and 118 endpoints", () => {
-    expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(24);
-    expect(reflected.length).toBe(118);
-    expect(spec.length).toBe(118);
+  test("has exactly the spec's 25 groups and 127 endpoints", () => {
+    expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(25);
+    expect(reflected.length).toBe(127);
+    expect(spec.length).toBe(127);
   });
 
   test.each(Arr.map(spec, (row) => [`${row.group}.${row.name}`, row] as const))(
@@ -512,6 +521,15 @@ documents.history Documents.history NotFound,Unavailable,Forbidden
 shareLinks.create PublicShareLinks.create NotFound,Conflict,Unavailable,Forbidden
 shareLinks.revoke PublicShareLinks.revoke NotFound,Unavailable,Forbidden
 shareLinks.views PublicShareLinks.views Invalid,NotFound,Unavailable,Forbidden
+addressBooks.list AddressBooks.list Unavailable,Forbidden
+addressBooks.get AddressBooks.get NotFound,Unavailable,Forbidden
+addressBooks.create AddressBooks.create Invalid,Conflict,Unavailable,Forbidden
+addressBooks.update AddressBooks.update Invalid,NotFound,Conflict,Unavailable,Forbidden
+addressBooks.remove AddressBooks.remove Invalid,NotFound,Conflict,Unavailable,Forbidden
+addressBooks.getBackend AddressBooks.getBackend Unavailable,Forbidden
+addressBooks.browse AddressBooks.browse Invalid,NotFound,Unavailable,Forbidden
+addressBooks.adopt AddressBooks.adopt Invalid,NotFound,Conflict,Unavailable,Forbidden
+addressBooks.refresh AddressBooks.refresh Invalid,NotFound,Unavailable,Forbidden
 contacts.search Contacts.search Invalid,Unavailable,Forbidden
 contacts.get Contacts.get NotFound,Unavailable,Forbidden
 contacts.create Contacts.save Invalid,NotFound,Conflict,Unavailable,Forbidden

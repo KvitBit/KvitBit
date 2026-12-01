@@ -48,6 +48,18 @@ export const TOPIC_POLICY = {
     mandatoryInApp: false,
     severity: "info",
   },
+  "carddav.server_unstable": {
+    targetRoles: ADMINS,
+    includeActor: false,
+    mandatoryInApp: false,
+    severity: "warning",
+  },
+  "carddav.server_damaged": {
+    targetRoles: ADMINS,
+    includeActor: false,
+    mandatoryInApp: true,
+    severity: "critical",
+  },
 } satisfies { readonly [T in AlertTopic]: TopicPolicy };
 
 /** Whether the topic targets a live Member with `role` (J3 re-check and fan-out). */

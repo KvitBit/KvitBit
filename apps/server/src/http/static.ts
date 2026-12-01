@@ -235,6 +235,7 @@ const isHashedAsset = (rel: string): boolean =>
 const WEB_EXCLUDED_PREFIXES = [
   "/api/",
   "/mcp/",
+  "/dav/",
   "/app/",
   "/assets/",
   "/.well-known/",
@@ -243,6 +244,7 @@ const WEB_EXCLUDED_PREFIXES = [
 const WEB_EXCLUDED_EXACT = new Set([
   "/api",
   "/mcp",
+  "/dav",
   "/app",
   "/assets",
   "/.well-known",

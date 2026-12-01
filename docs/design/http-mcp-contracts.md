@@ -478,7 +478,7 @@ Downloads:
 
 ### 3.5 Groups
 
-24 groups, 118 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
+25 groups, 127 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
 
 #### 3.5.1 Public groups (no credential)
 
@@ -891,6 +891,15 @@ Rules for the edge-owned administration endpoints:
 | `contacts` | `update` | `PUT {ws}/contacts/{contactId}` | `Contacts.save` (id, expectedRevision) | If-Match | `ContactView` (ETag) | `Invalid`, `Conflict` |
 | `contacts` | `fromIco` | `POST {ws}/contacts/from-ico` | `Contacts.fromIco` | | `ContactView` (ETag) | `Invalid{ico.checksum}`, `Unavailable`, `RateLimited` |
 | `contacts` | `archive` | `POST {ws}/contacts/{contactId}/archive` | `Contacts.archive` | | 204 | |
+| `addressBooks` | `list` | `GET {ws}/address-books` | `AddressBooks.list` | | `AddressBookView[]` | |
+| `addressBooks` | `get` | `GET {ws}/address-books/{bookId}` | `AddressBooks.get` | | `AddressBookView` (ETag) | |
+| `addressBooks` | `create` | `POST {ws}/address-books` | `AddressBooks.create` | Idem | 201 `AddressBookView` | `Invalid`, `Conflict` |
+| `addressBooks` | `update` | `PUT {ws}/address-books/{bookId}` | `AddressBooks.update` (expectedRevision) | If-Match | `AddressBookView` (ETag) | `Invalid`, `Conflict` |
+| `addressBooks` | `remove` | `DELETE {ws}/address-books/{bookId}` | `AddressBooks.remove` | If-Match | 204 | `Invalid{in_use}`, `Conflict` |
+| `addressBooks` | `getBackend` | `GET {ws}/contacts-backend` | `AddressBooks.getBackend` | | `ContactsBackendSetting` | |
+| `addressBooks` | `browse` | `GET {ws}/address-books/{bookId}/cards?text&cursor&limit` | `AddressBooks.browse` | | `Page<BrowseCard>` | `Invalid`, `Unavailable` |
+| `addressBooks` | `adopt` | `POST {ws}/address-books/{bookId}/cards/adopt` | `AddressBooks.adopt` | Idem | `ContactView` (ETag) | `Invalid`, `Conflict`, `Unavailable` |
+| `addressBooks` | `refresh` | `POST {ws}/contacts/{contactId}/refresh` | `AddressBooks.refresh` | | `{outcome, contact}` | `Invalid`, `Unavailable` |
 | `priceList` | `list` | `GET {ws}/price-list-items?text&includeArchived` | `PriceList.list` | | `PriceListItemView[]` | |
 | `priceList` | `create` | `POST {ws}/price-list-items` | `PriceList.save` (no id) | Idem | 201 `PriceListItemView` | `Invalid` |
 | `priceList` | `update` | `PUT {ws}/price-list-items/{itemId}` | `PriceList.save` (id, expectedRevision) | If-Match | `PriceListItemView` (ETag) | `Invalid`, `Conflict` |
@@ -943,6 +952,8 @@ Rules for the edge-owned administration endpoints:
 | `reports` | `startExport` | `POST {ws}/exports` | G9 | Idem | 202 `ExportJobView` | |
 | `reports` | `getExport` | `GET {ws}/exports/{exportId}` | G9 | | `ExportJobView` | |
 | `reports` | `exportFile` | `GET {ws}/exports/{exportId}/file` | G9 | | ZIP bytes | `Conflict{illegal_transition}` while running |
+
+The `addressBooks` group (owner or admin for book and backend management, `contact.read` for browse, `contact.write` for adopt and refresh) takes `credentials` on create and update but returns only `hasCredentials`; no response carries a username or password. Refresh never bumps the Contact's revision. A changed `url` or `kind` drops stored credentials unless new ones are sent, and URLs with userinfo are rejected. The backend is readable here but switched only by the owner-only migration (carddav-design §9), which has no endpoint yet.
 
 The Documents group in full, as the pattern every domain group follows:
 

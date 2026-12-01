@@ -7,6 +7,7 @@ import * as HttpApiScalar from "effect/http-api/HttpApiScalar";
 import * as Layer from "effect/Layer";
 import { EdgeMiddlewareLive } from "./edge/middleware";
 import { SchemaErrorsLive } from "./edge/response";
+import { AddressBooksGroupLive } from "./groups/addressBooks";
 import { ApiKeysGroupLive } from "./groups/apiKeys";
 import { BotProtectionGroupLive } from "./groups/botProtection";
 import { BrandingGroupLive } from "./groups/branding";
@@ -57,6 +58,7 @@ const ApiGroupsLive = Layer.mergeAll(
   TemplatesGroupLive,
   ReportsGroupLive,
   ImportsGroupLive,
+  AddressBooksGroupLive,
 ).pipe(Layer.provide([EdgeMiddlewareLive, SchemaErrorsLive]));
 
 /** Registers the HttpApi, OpenAPI document, and public API reference. */

@@ -306,6 +306,7 @@ const makeMemoryCollection = <A extends Row>(
     insert: (row) => write("insert", (state) => insertRow(collection, rows(state), row)),
     update: (next, revision) =>
       write("update", (state) => updateRow(collection, rows(state), next, revision)),
+    overwrite: (next) => write("overwrite", (state) => overwriteRow(collection, rows(state), next)),
     remove: (workspaceId, id, revision) =>
       write("remove", (state) => removeRow(collection, state, workspaceId, id, revision)),
     list: (workspaceId, query) =>
@@ -411,6 +412,16 @@ const updateRow = <A extends Row>(
   const found = locate(collection, rows, next.workspaceId, next.id, expectedRevision);
   if (isLocateError(found)) return Effect.fail(found);
   return putRow(collection, rows, next, expectedRevision + 1);
+};
+
+const overwriteRow = <A extends Row>(
+  collection: MemoryCollection<A>,
+  rows: Map<string, Row>,
+  next: A,
+): Effect.Effect<A, NotFoundError | UniqueViolation> => {
+  const found = lookup(collection, rows, next.workspaceId, next.id);
+  if (found === undefined) return Effect.fail(notFound(collection, next.id));
+  return putRow(collection, rows, next, found.revision);
 };
 
 const putRow = <A extends Row>(

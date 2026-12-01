@@ -70,9 +70,22 @@ export {
   reminderJob,
 } from "./jobs";
 // Each module's full surface (row types, tables, job steps, pure helpers), namespaced -------
-export * as ContactsModule from "./modules/contacts";
+export * as AddressBooksModule from "./modules/addressBooks";
 // Module layers, flat ---------------------------------------------------------------------
 // Ports the adapters and apps/server implement, flat --------------------------------------
+export {
+  AddressBookHealthRepo,
+  AddressBookHealthRepoLive,
+  AddressBooks,
+  AddressBooksLive,
+  AddressBooksRepo,
+  ContactsBackendRepo,
+  RemoteAddressBook,
+  SecretBox,
+} from "./modules/addressBooks";
+export * as AddressBookHealthMachine from "./modules/addressBooks/health";
+export * as AddressBookProbe from "./modules/addressBooks/probe";
+export * as ContactsModule from "./modules/contacts";
 export { ContactSnapshotsLive, ContactsLive, ContactsRepo } from "./modules/contacts";
 export * as DocumentsModule from "./modules/documents";
 export {

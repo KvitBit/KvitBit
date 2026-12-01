@@ -1,5 +1,5 @@
 /**
- * Kvitbit's 5 ClusterCrons wired to `@kvitbit/core` sealed `CoreJobs` and `@kvitbit/adapters/jobs`:
+ * Kvitbit's 6 ClusterCrons wired to `@kvitbit/core` sealed `CoreJobs` and `@kvitbit/adapters/jobs`:
  * - `recurringSweep`: `RecurringIssuance.sweep` starting `RecurringIssuanceWorkflow`
  * - `reminderSweep`: queries active workspaces from SQL -> `reminderJob.sweepWorkspaces`
  * - `cnbFixing`: daily CNB fixing prefetch via `FxFixings.fixing(today)`
@@ -8,10 +8,12 @@
  *   notification deliveries (ADR-0009)
  * - `housekeeping`: expired rows and orphaned attachments, plus daily share-view rollups and the
  *   90-day TTL of notifications, finished alert events and ended System Notices
+ * - `addressBookProbe`: starts `AddressBookProbeWorkflow` for each BYO address book due a probe
  */
 
 import { cronsLayer } from "@kvitbit/adapters/jobs";
 import {
+  AddressBookProbe,
   alertJob,
   deliveryJob,
   exportJob,
@@ -39,6 +41,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { AttachmentInventory, AttachmentInventoryLive } from "../wiring/attachmentInventory";
 import {
+  AddressBookProbeWorkflow,
   DataExportWorkflow,
   MemberInvitationWorkflow,
   RecurringIssuanceWorkflow,
@@ -68,6 +71,21 @@ const recurringSweep = Effect.gen(function* () {
       },
       { discard: true, detached: true },
     ).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, engine), Effect.asVoid),
+  );
+});
+
+/** Starts one `AddressBookProbeWorkflow` per due book (keyed `bookId:probeAttempt`). */
+export const addressBookProbeSweep = Effect.gen(function* () {
+  const engine = yield* WorkflowEngine.WorkflowEngine;
+  const due = yield* AddressBookProbe.dueProbes();
+  yield* Effect.forEach(
+    due,
+    (row) =>
+      AddressBookProbeWorkflow.execute(
+        { workspaceId: row.workspaceId, bookId: row.bookId, probeAttempt: row.probeAttempt },
+        { discard: true, detached: true },
+      ).pipe(Effect.provideService(WorkflowEngine.WorkflowEngine, engine)),
+    { concurrency: 1, discard: true },
   );
 });
 
@@ -352,6 +370,7 @@ export const makeCronHandlers = (options: CronHandlerOptions = {}) =>
     housekeeping: runHousekeeping(
       options.requestLogRetentionMs ?? DEFAULT_REQUEST_LOG_RETENTION_MS,
     ),
+    addressBookProbe: addressBookProbeSweep,
   }) as const;
 
 /** Live ClusterCrons layer with production defaults. */

@@ -35,7 +35,9 @@ export type NotificationTarget =
   | { readonly _tag: "Document"; readonly id: DocumentId }
   | { readonly _tag: "Templates" }
   | { readonly _tag: "Dashboard" }
-  | { readonly _tag: "Settings"; readonly section: "team" | "apiKeys" };
+  | { readonly _tag: "Settings"; readonly section: "team" | "apiKeys" }
+  /** A BYO address book (resource `carddav_server`); its contacts are listed under Contacts. */
+  | { readonly _tag: "CarddavServer"; readonly serverId: string };
 
 export interface NotificationItem {
   readonly id: NotificationView["id"];
@@ -108,6 +110,24 @@ const presentKnown = (p: AlertParams): Presented => {
         body: message("notifications.topic.workspace.api_key_created.body", { name: p.name }),
         target: { _tag: "Settings", section: "apiKeys" },
       };
+    case "carddav.server_unstable":
+      return {
+        title: message("notifications.topic.carddav.server_unstable.title"),
+        body: message("notifications.topic.carddav.server_unstable.body", {
+          name: p.serverName,
+          count: p.consecutiveFailures,
+        }),
+        target: { _tag: "CarddavServer", serverId: p.serverId },
+      };
+    case "carddav.server_damaged":
+      return {
+        title: message("notifications.topic.carddav.server_damaged.title"),
+        body: message("notifications.topic.carddav.server_damaged.body", {
+          name: p.serverName,
+          count: p.pausedScheduleCount,
+        }),
+        target: { _tag: "CarddavServer", serverId: p.serverId },
+      };
   }
 };
 
@@ -148,6 +168,8 @@ export const notificationRoute = ({
       return { _tag: "Dashboard", ws };
     case "Settings":
       return { _tag: "Settings", ws, section: target.section };
+    case "CarddavServer":
+      return { _tag: "Contacts", ws, query: {} };
   }
 };
 
@@ -189,7 +211,7 @@ export const notificationChannels = (pushEnabled: boolean): ReadonlyArray<Notifi
 export interface PreferenceCell {
   readonly channel: NotificationChannel;
   readonly enabled: boolean;
-  /** In-app `document.delivery_failed`: shown checked and locked. */
+  /** In-app cell of a topic with `mandatoryInApp`: shown checked and locked. */
   readonly locked: boolean;
   readonly label: Text;
 }
@@ -215,6 +237,10 @@ const topicLabel = (topic: AlertTopic): Text => {
       return message("account.notifications.topic.member.joined");
     case "workspace.api_key_created":
       return message("account.notifications.topic.workspace.api_key_created");
+    case "carddav.server_unstable":
+      return message("account.notifications.topic.carddav.server_unstable");
+    case "carddav.server_damaged":
+      return message("account.notifications.topic.carddav.server_damaged");
   }
 };
 

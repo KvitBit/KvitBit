@@ -35,6 +35,7 @@ export const errors = {
   "error.unavailable.exchange_rates": "Kurzy ČNB teď nejsou k dispozici.",
   "error.unavailable.blob_storage": "Úložiště souborů teď není k dispozici. Zkuste to později.",
   "error.unavailable.database": "Kvitbit je dočasně nedostupný. Zkuste to za chvíli.",
+  "error.unavailable.address_book": "Adresář se nepodařilo načíst. Zkuste to za chvíli.",
   "error.unavailable.retryIn": "Zkuste to znovu za {seconds} s.",
   "error.staleRevision.title": "Stránka není aktuální",
   "error.staleRevision.body":

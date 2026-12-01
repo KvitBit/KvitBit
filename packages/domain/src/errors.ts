@@ -62,6 +62,7 @@ export const UnavailableDependency = Schema.Literals([
   "exchange_rates",
   "blob_storage",
   "database",
+  "address_book", // a BYO CardDAV / vCard server (carddav-design §5)
 ]);
 export type UnavailableDependency = typeof UnavailableDependency.Type;
 

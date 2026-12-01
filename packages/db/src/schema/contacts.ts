@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   foreignKey,
   index,
@@ -29,7 +30,7 @@ import {
   reminderPolicyMode,
   vatTreatment,
 } from "./enums";
-import { numberingSeries, workspaces } from "./workspaces";
+import { addressBooks, numberingSeries, workspaces } from "./workspaces";
 
 /**
  * Contacts with their per-Contact billing overrides, `ContactDefaults` (core-ports.md:600-622).
@@ -62,12 +63,33 @@ export const contacts = pgTable(
     reminderPolicyMode: reminderPolicyMode("reminder_policy_mode").notNull().default("inherit"),
     reminderOffsetsDays: integer("reminder_offsets_days").array(),
     archivedAt: instant("archived_at"),
+    /** BYO anchor link (carddav-design §2); all null on a built-in Contact. */
+    bookId: uuid("book_id"),
+    remoteUid: text("remote_uid"),
+    remoteHref: text("remote_href"),
+    remoteEtag: text("remote_etag"),
+    particularsAt: instant("particulars_at"),
+    remoteMissingAt: instant("remote_missing_at"),
+    uidSynthetic: boolean("uid_synthetic").notNull().default(false),
     revision: revision(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [
     unique("contacts_workspace_id_id_unique").on(t.workspaceId, t.id),
+    foreignKey({
+      name: "contacts_address_book_fk",
+      columns: [t.workspaceId, t.bookId],
+      foreignColumns: [addressBooks.workspaceId, addressBooks.id],
+    }),
+    // One anchor per remote card (core CONTACTS_REMOTE_UID_UNIQUE).
+    uniqueIndex("contacts_remote_uid_unique")
+      .on(t.workspaceId, t.bookId, t.remoteUid)
+      .where(sql`${t.remoteUid} is not null`),
+    check(
+      "contacts_remote_complete",
+      sql`(${t.remoteUid} is null) = (${t.bookId} is null) and (${t.remoteUid} is null) = (${t.remoteHref} is null)`,
+    ),
     // IČO is unique per Workspace among active Contacts (core-ports.md:600).
     uniqueIndex("contacts_active_ico_unique")
       .on(t.workspaceId, t.ico)

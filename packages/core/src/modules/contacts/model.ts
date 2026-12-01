@@ -46,11 +46,30 @@ const ContactFields = {
   registryFetchedAt: OptionalText,
 };
 
+/**
+ * The link of a BYO anchor to its remote card (carddav-design §2). Absent on built-in Contacts.
+ * Refresh writes these and the particulars without bumping `revision` (design §4).
+ */
+export const ContactRemote = Schema.Struct({
+  bookId: Schema.String,
+  /** vCard UID, or `sha256(FN|first EMAIL|ORG)` when `uidSynthetic`. */
+  uid: Schema.String,
+  uidSynthetic: Schema.Boolean,
+  href: Schema.String,
+  etag: OptionalText,
+  /** When the particulars were last confirmed against the remote card. */
+  particularsAt: OptionalText,
+  /** Set on a confirmed 404/410; the anchor stays (issued documents reference it). */
+  missingAt: OptionalText,
+});
+export type ContactRemote = typeof ContactRemote.Type;
+
 export const ContactRowSchema = Schema.Struct({
   id: ContactIdSchema,
   workspaceId: WorkspaceId,
   revision: Schema.Int,
   ...ContactFields,
+  remote: Schema.optionalKey(ContactRemote),
   archivedAt: OptionalText,
   createdAt: Schema.String,
   updatedAt: Schema.String,
@@ -61,27 +80,42 @@ export type ContactRow = typeof ContactRowSchema.Type;
 export const ContactViewSchema = Schema.Struct({
   id: ContactIdSchema,
   ...ContactFields,
+  /** Present on a BYO anchor: its particulars are read-only (carddav-design §6). */
+  remote: Schema.optionalKey(
+    Schema.Struct({
+      bookId: Schema.String,
+      uid: Schema.String,
+      uidSynthetic: Schema.Boolean,
+      particularsAt: OptionalText,
+      missingAt: OptionalText,
+    }),
+  ),
   archived: Schema.Boolean,
   revision: Schema.Int,
 });
 export type ContactViewData = typeof ContactViewSchema.Type;
 
-export const toContactView = (row: ContactRow): ContactViewData => ({
-  id: row.id,
-  roles: row.roles,
-  name: row.name,
-  ico: row.ico,
-  dic: row.dic,
-  legalForm: row.legalForm,
-  address: row.address,
-  billingEmails: row.billingEmails,
-  phone: row.phone,
-  note: row.note,
-  defaults: row.defaults,
-  registryFetchedAt: row.registryFetchedAt,
-  archived: row.archivedAt !== null,
-  revision: row.revision,
-});
+export const toContactView = (row: ContactRow): ContactViewData => {
+  const view: ContactViewData = {
+    id: row.id,
+    roles: row.roles,
+    name: row.name,
+    ico: row.ico,
+    dic: row.dic,
+    legalForm: row.legalForm,
+    address: row.address,
+    billingEmails: row.billingEmails,
+    phone: row.phone,
+    note: row.note,
+    defaults: row.defaults,
+    registryFetchedAt: row.registryFetchedAt,
+    archived: row.archivedAt !== null,
+    revision: row.revision,
+  };
+  if (row.remote === undefined) return view;
+  const { bookId, uid, uidSynthetic, particularsAt, missingAt } = row.remote;
+  return { ...view, remote: { bookId, uid, uidSynthetic, particularsAt, missingAt } };
+};
 
 /**
  * The open fields of `ContactInput` that `save` reads. Every field is optional: on create an
