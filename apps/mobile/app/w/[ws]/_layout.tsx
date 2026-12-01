@@ -6,8 +6,10 @@ import * as Option from "effect/Option";
 import { Redirect, router, Tabs, useLocalSearchParams, useUnstableGlobalHref } from "expo-router";
 import { FileText, House, Menu, Receipt, Users } from "lucide-react-native";
 import { useEffect, useMemo } from "react";
+import { View } from "react-native";
 import { ExpenseCaptureRuntime } from "../../../src/features/expenses/expense-capture-runtime";
 import { useCaptureQueueSummary } from "../../../src/features/expenses/use-expense-capture";
+import { AdaptiveWorkspaceNav } from "../../../src/features/shell/adaptive-nav";
 import { forkFeatureEffect } from "../../../src/features/ui-effect";
 import { useI18n } from "../../../src/i18n/i18n-provider";
 import { safeReturnTo } from "../../../src/navigation/return-to";
@@ -16,6 +18,7 @@ import { useRemote } from "../../../src/runtime/api-runtime";
 import { useSession } from "../../../src/session/session-provider";
 import { useTheme } from "../../../src/theme/theme-provider";
 import type { IconComponent } from "../../../src/ui/icon";
+import { useWindowSizeClass } from "../../../src/ui/layout";
 import { RemoteView } from "../../../src/ui/remote-view";
 import { Screen } from "../../../src/ui/screen";
 import { ScreenSkeleton } from "../../../src/ui/skeleton";
@@ -44,57 +47,63 @@ function WorkspaceTabs() {
   const theme = useTheme();
   const { t } = useI18n();
   const captureSummary = useCaptureQueueSummary();
+  const { isWide, isExpanded } = useWindowSizeClass();
   return (
-    <>
+    <View className={isWide ? "flex-1 flex-row bg-surface" : "flex-1 bg-surface"}>
       <ExpenseCaptureRuntime />
-      <Tabs
-        screenOptions={{
-          headerShown: false,
-          sceneStyle: { backgroundColor: theme.colors.surface },
-          tabBarActiveTintColor: theme.colors.onSecondaryContainer,
-          tabBarInactiveTintColor: theme.colors.onSurfaceVariant,
-          tabBarStyle: {
-            backgroundColor: theme.colors.surfaceContainer,
-            borderTopColor: theme.colors.outlineVariant,
-            minHeight: 64,
-          },
-        }}
-      >
-        {Arr.map(MOBILE_NAV, (section) => {
-          const name = TAB_ROUTE[section];
-          const Glyph = TAB_ICON[section];
-          if (name === undefined || Glyph === undefined) return null;
-          const badge =
-            section === "expenses" && captureSummary.pendingCount > 0
-              ? {
-                  tabBarBadge: captureSummary.pendingCount,
-                  tabBarBadgeStyle: {
-                    backgroundColor: captureSummary.hasBlocked
-                      ? theme.colors.error
-                      : theme.colors.primary,
-                    color: captureSummary.hasBlocked
-                      ? theme.colors.onError
-                      : theme.colors.onPrimary,
-                  },
-                }
-              : {};
-          return (
-            <Tabs.Screen
-              key={section}
-              name={name}
-              options={{
-                title: t(navLabelKey(section)),
-                tabBarIcon: ({ color, size }) => <Glyph color={color} size={size} />,
-                ...badge,
-              }}
-            />
-          );
-        })}
-        {Arr.map(HIDDEN, (name) => (
-          <Tabs.Screen key={name} name={name} options={{ href: null }} />
-        ))}
-      </Tabs>
-    </>
+      {isWide ? <AdaptiveWorkspaceNav mode={isExpanded ? "drawer" : "rail"} /> : null}
+      <View className="min-w-0 flex-1">
+        <Tabs
+          screenOptions={{
+            headerShown: false,
+            sceneStyle: { backgroundColor: theme.colors.surface },
+            tabBarActiveTintColor: theme.colors.onSecondaryContainer,
+            tabBarInactiveTintColor: theme.colors.onSurfaceVariant,
+            tabBarStyle: isWide
+              ? { display: "none" }
+              : {
+                  backgroundColor: theme.colors.surfaceContainer,
+                  borderTopColor: theme.colors.outlineVariant,
+                  minHeight: 64,
+                },
+          }}
+        >
+          {Arr.map(MOBILE_NAV, (section) => {
+            const name = TAB_ROUTE[section];
+            const Glyph = TAB_ICON[section];
+            if (name === undefined || Glyph === undefined) return null;
+            const badge =
+              section === "expenses" && captureSummary.pendingCount > 0
+                ? {
+                    tabBarBadge: captureSummary.pendingCount,
+                    tabBarBadgeStyle: {
+                      backgroundColor: captureSummary.hasBlocked
+                        ? theme.colors.error
+                        : theme.colors.primary,
+                      color: captureSummary.hasBlocked
+                        ? theme.colors.onError
+                        : theme.colors.onPrimary,
+                    },
+                  }
+                : {};
+            return (
+              <Tabs.Screen
+                key={section}
+                name={name}
+                options={{
+                  title: t(navLabelKey(section)),
+                  tabBarIcon: ({ color, size }) => <Glyph color={color} size={size} />,
+                  ...badge,
+                }}
+              />
+            );
+          })}
+          {Arr.map(HIDDEN, (name) => (
+            <Tabs.Screen key={name} name={name} options={{ href: null }} />
+          ))}
+        </Tabs>
+      </View>
+    </View>
   );
 }
 

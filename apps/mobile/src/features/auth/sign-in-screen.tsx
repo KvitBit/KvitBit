@@ -240,7 +240,7 @@ export function SignInScreen(props: SignInScreenProps) {
   } = useSignInForm(props);
 
   return (
-    <Screen title={t("auth.signIn.title")}>
+    <Screen title={t("auth.signIn.title")} maxWidth="narrow">
       {emailVerified === true ? <Banner tone="info" text={t("auth.link.verified")} /> : null}
       {errorBanner === null ? null : <Banner tone="error" text={errorBanner} />}
       {magicSent ? (

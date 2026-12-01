@@ -90,6 +90,7 @@ export function InboxView(props: {
   const hasUnread = Arr.some(inbox.page.items, (i) => i.unread);
   return (
     <Screen
+      maxWidth="default"
       title={t("notifications.title")}
       back
       onRefresh={inbox.reload}

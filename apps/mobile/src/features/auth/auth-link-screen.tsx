@@ -91,7 +91,7 @@ function AuthLinkStatusView({
 
   if (status === "expired") {
     return (
-      <Screen title={t("auth.link.expired.title")}>
+      <Screen title={t("auth.link.expired.title")} maxWidth="narrow">
         <EmptyState
           title={t("auth.link.expired.title")}
           body={t("auth.link.expired.body")}
@@ -105,7 +105,7 @@ function AuthLinkStatusView({
   }
 
   return (
-    <Screen title={t("common.state.error")}>
+    <Screen title={t("common.state.error")} maxWidth="narrow">
       <Banner tone="error" text={errorMessage ?? t("auth.genericError")} />
       <Button
         label={t("common.action.signIn")}

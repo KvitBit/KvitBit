@@ -24,9 +24,11 @@ import {
   RemoteView,
   Screen,
   SegmentedChoice,
+  SplitRow,
   SwitchRow,
   Text,
   TextField,
+  useWindowSizeClass,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { canWriteWorkspace } from "../dashboard/model";
@@ -279,15 +281,12 @@ function PriceListRow({
 
 export function PriceListContent(props: PriceListContentProps) {
   const { t } = useI18n();
+  const { isWide } = useWindowSizeClass();
   const writable = canWriteWorkspace(props.workspace);
   const hasFilters = Str.trim(props.searchText) !== "" || props.includeArchived;
 
-  return (
+  const catalog = (
     <View className="gap-4">
-      {props.workspace.closed ? <Banner tone="warning" text={t("shell.closedWorkspace")} /> : null}
-
-      {props.editor !== null ? <PriceListEditor {...props.editor} /> : null}
-
       <TextField
         label={t("common.field.search")}
         placeholder={t("priceList.search")}
@@ -349,6 +348,25 @@ export function PriceListContent(props: PriceListContentProps) {
           )
         }
       </RemoteView>
+    </View>
+  );
+
+  return (
+    <View className="gap-4">
+      {props.workspace.closed ? <Banner tone="warning" text={t("shell.closedWorkspace")} /> : null}
+      {props.editor !== null && isWide ? (
+        <SplitRow
+          leftSpan={5}
+          rightSpan={3}
+          left={catalog}
+          right={<PriceListEditor {...props.editor} />}
+        />
+      ) : (
+        <>
+          {props.editor !== null ? <PriceListEditor {...props.editor} /> : null}
+          {catalog}
+        </>
+      )}
     </View>
   );
 }

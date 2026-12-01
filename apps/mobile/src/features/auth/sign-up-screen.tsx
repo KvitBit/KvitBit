@@ -56,7 +56,7 @@ export function SignUpScreen(props: {
     const invitation = props.invitation;
     const { t } = i18n;
     return (
-      <Screen title={t("app.name")}>
+      <Screen title={t("app.name")} maxWidth="narrow">
         {actions.errorBanner === null ? null : <Banner tone="error" text={actions.errorBanner} />}
         <Button
           label={t("invitation.landing.accept")}
@@ -85,7 +85,7 @@ export function SignUpScreen(props: {
   const { bot, busy, changeMethod, errorBanner, handleSubmit, returnTo } = actions;
   const invited = props.invitation !== undefined;
   return (
-    <Screen title={t("auth.signUp.title")} back>
+    <Screen title={t("auth.signUp.title")} back maxWidth="narrow">
       <Text variant="bodyMedium" color="onSurfaceVariant">
         {t("auth.signUp.subtitle")}
       </Text>
