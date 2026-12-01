@@ -1192,7 +1192,7 @@
         },
         {
           "path": "packages/core/src/modules/contacts/live.ts",
-          "sha256": "de9b2c419e7edc6973947ba582ac50ea5c68a87f357286929601dfdea61d4c0d"
+          "sha256": "f24a7bac6806db527a3b6d63601a561423dd751acd2306951b890d96efbee2cd"
         }
       ],
       "guardedSymbols": [
@@ -1251,7 +1251,7 @@
         },
         {
           "path": "packages/core/src/modules/contacts/live.ts",
-          "sha256": "de9b2c419e7edc6973947ba582ac50ea5c68a87f357286929601dfdea61d4c0d"
+          "sha256": "f24a7bac6806db527a3b6d63601a561423dd751acd2306951b890d96efbee2cd"
         }
       ],
       "guardedSymbols": [
