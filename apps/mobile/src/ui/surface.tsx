@@ -1,5 +1,6 @@
 import { ChevronRight } from "lucide-react-native";
-import type { ReactNode } from "react";
+import * as React from "react";
+import { createContext, isValidElement, type ReactNode, useContext } from "react";
 import { Pressable, View, type ViewStyle } from "react-native";
 import { useTheme } from "../theme/theme-provider";
 import { MarkLoader } from "./brand-loader";
@@ -7,6 +8,24 @@ import { Button } from "./button";
 import { Icon, type IconComponent } from "./icon";
 import { badgeTextVariants, badgeVariants, bannerVariants, cardVariants, cn } from "./styles";
 import { Text } from "./text";
+
+const ListRowDividerContext = createContext(true);
+
+function renderCardChildren(children: ReactNode): ReactNode {
+  const items = React.Children.toArray(children);
+  if (items.length === 0) return children;
+  const lastIndex = items.length - 1;
+  const last = items[lastIndex];
+  if (isValidElement(last) && last.type instanceof globalThis.Function) {
+    return (
+      <ListRowDividerContext value={true}>
+        {items.slice(0, lastIndex)}
+        <ListRowDividerContext value={false}>{last}</ListRowDividerContext>
+      </ListRowDividerContext>
+    );
+  }
+  return <ListRowDividerContext value={true}>{children}</ListRowDividerContext>;
+}
 
 /** A panel: flat with an outline in the elegant style, a tonal step in cozy. */
 export function Card(props: {
@@ -19,10 +38,11 @@ export function Card(props: {
   const theme = useTheme();
   const surface = theme.surface === "tonal" ? "tonal" : "outlined";
   const cardClass = cn(cardVariants({ surface }), props.className);
+  const content = renderCardChildren(props.children);
   if (props.onPress === undefined) {
     return (
       <View className={cardClass} style={props.style}>
-        {props.children}
+        {content}
       </View>
     );
   }
@@ -34,7 +54,7 @@ export function Card(props: {
       className={cn(cardClass, "active:opacity-85")}
       style={props.style}
     >
-      {props.children}
+      {content}
     </Pressable>
   );
 }
@@ -74,10 +94,14 @@ export interface ListRowProps {
   readonly badge?: ReactNode;
   readonly onPress?: () => void;
   readonly chevron?: boolean;
+  readonly divider?: boolean;
   readonly testID?: string;
 }
 
 export function ListRow(props: ListRowProps) {
+  const contextDivider = useContext(ListRowDividerContext);
+  const showDivider = props.divider ?? contextDivider;
+  const dividerClass = showDivider === true ? "border-b border-outline-variant" : undefined;
   const content = (
     <View className="min-h-16 flex-row items-center gap-3 px-1 py-2">
       {props.leading === undefined ? null : <Icon icon={props.leading} />}
@@ -110,14 +134,14 @@ export function ListRow(props: ListRowProps) {
     </View>
   );
   if (props.onPress === undefined) {
-    return <View className="border-b border-outline-variant">{content}</View>;
+    return <View className={dividerClass ?? ""}>{content}</View>;
   }
   return (
     <Pressable
       testID={props.testID}
       accessibilityRole="button"
       onPress={props.onPress}
-      className="border-b border-outline-variant active:bg-surface-container-high"
+      className={cn(dividerClass, "active:bg-surface-container-high")}
     >
       {content}
     </Pressable>

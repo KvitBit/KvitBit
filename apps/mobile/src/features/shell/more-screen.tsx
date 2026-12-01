@@ -117,7 +117,7 @@ function WorkspaceSwitcher() {
                 {t("shell.workspaceSwitcher.empty")}
               </Text>
             ) : (
-              Arr.map(visibleWorkspaces, (item) => {
+              Arr.map(visibleWorkspaces, (item, index) => {
                 const isCurrent = item.id === workspace.id;
                 return (
                   <ListRow
@@ -126,6 +126,7 @@ function WorkspaceSwitcher() {
                     leading={isCurrent ? Check : Building2}
                     title={item.name}
                     subtitle={t(roleLabelKey(item.role))}
+                    divider={index < visibleWorkspaces.length - 1}
                     badge={
                       isCurrent ? (
                         <Badge label={t("shell.workspaceSwitcher.current")} tone="success" />
