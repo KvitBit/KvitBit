@@ -25,7 +25,7 @@ import {
   type WorkspaceId,
 } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
-import { I18n, ViewModels } from "@kvitbit/ui-port";
+import { Format, I18n, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
@@ -2679,7 +2679,7 @@ const renderBankAccountField = (
       { value: "", label: txt(locale, "bankAccountAuto") },
       ...Arr.map(data.bankAccounts, (b) => ({
         value: b.id,
-        label: `${b.name ?? b.iban ?? b.accountNumber ?? b.id} (${b.currency})`,
+        label: `${b.name ?? Format.formatBankAccount(b) ?? b.id} (${b.currency})`,
       })),
     ]}
   />

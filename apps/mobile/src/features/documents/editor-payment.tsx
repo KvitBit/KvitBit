@@ -1,4 +1,5 @@
 import type { Locale } from "@kvitbit/domain/contract";
+import { formatBankAccount } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
@@ -154,10 +155,13 @@ function BankAccountChoice({ draft, setDraft, isLocked, bankAccounts }: BankAcco
     <SegmentedChoice
       label={t("documents.editor.bankAccount")}
       value={draft.bankAccountId}
-      choices={Arr.map(currencyBankAccounts, (b) => ({
-        value: b.id,
-        label: (b.name ?? "") !== "" ? `${b.name} (${b.iban})` : b.iban,
-      }))}
+      choices={Arr.map(currencyBankAccounts, (b) => {
+        const display = formatBankAccount(b) ?? b.iban;
+        return {
+          value: b.id,
+          label: (b.name ?? "") !== "" ? `${b.name} (${display})` : display,
+        };
+      })}
       onChange={(bankAccountId) => {
         if (!isLocked) setDraft({ ...draft, bankAccountId });
       }}

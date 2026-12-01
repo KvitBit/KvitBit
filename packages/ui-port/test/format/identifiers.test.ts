@@ -3,6 +3,7 @@ import * as Result from "effect/Result";
 
 import {
   czechAccountToIban,
+  formatBankAccount,
   formatCzechAccount,
   formatIban,
   ibanToCzechAccount,
@@ -128,5 +129,67 @@ describe("bank accounts", () => {
     expect(bic).toBe("GIBACZPX");
     validateBic("komb czpp xxx").pipe(ok, expect).toBe("KOMBCZPPXXX");
     validateBic("KOMB1").pipe(code, expect).toBe("form.bic_invalid");
+  });
+
+  test("formatBankAccount selects currency-appropriate format", () => {
+    // CZK prefers Czech domestic account_number/bank_code
+    expect(
+      formatBankAccount({
+        currency: "CZK",
+        accountNumber: "2902502148/2010",
+        iban: "CZ7220100000002902502148",
+      }),
+    ).toBe("2902502148/2010");
+    expect(
+      formatBankAccount({
+        currency: "CZK",
+        iban: "CZ7220100000002902502148",
+      }),
+    ).toBe("2902502148/2010");
+    expect(
+      formatBankAccount({
+        currency: "CZK",
+        iban: "CZ6508000000192000145399",
+      }),
+    ).toBe("19-2000145399/0800");
+    // CZK with a non-Czech IBAN falls back to grouped IBAN
+    expect(
+      formatBankAccount({
+        currency: "CZK",
+        iban: "DE89370400440532013000",
+      }),
+    ).toBe("DE89 3704 0044 0532 0130 00");
+
+    // GBP uses UK sort code + account number for GB IBANs
+    expect(
+      formatBankAccount({
+        currency: "GBP",
+        iban: "GB29NWBK60161331926819",
+      }),
+    ).toBe("60-16-13 31926819");
+    expect(
+      formatBankAccount({
+        currency: "GBP",
+        iban: "CZ6508000000192000145399",
+      }),
+    ).toBe("CZ65 0800 0000 1920 0014 5399");
+
+    // EUR and other currencies use grouped IBAN even when accountNumber is populated
+    expect(
+      formatBankAccount({
+        currency: "EUR",
+        accountNumber: "19-2000145399/0800",
+        iban: "CZ6508000000192000145399",
+      }),
+    ).toBe("CZ65 0800 0000 1920 0014 5399");
+    expect(
+      formatBankAccount({
+        currency: "USD",
+        iban: "DE89370400440532013000",
+      }),
+    ).toBe("DE89 3704 0044 0532 0130 00");
+
+    // Empty / missing returns null
+    expect(formatBankAccount({ currency: "CZK", accountNumber: null, iban: null })).toBeNull();
   });
 });

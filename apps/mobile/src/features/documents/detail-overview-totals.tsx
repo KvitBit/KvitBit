@@ -1,5 +1,5 @@
 import { CurrencyCode, type DocumentView, MoneyMath } from "@kvitbit/domain/contract";
-import { formatMoney, formatVatRate } from "@kvitbit/ui-port/format";
+import { formatBankAccount, formatMoney, formatVatRate } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -29,7 +29,12 @@ export function DetailParties({
         <PartyAddressAndTaxIds party={issuer} />
         {issuer.bankAccount !== null ? (
           <Text variant="meta" color="onSurfaceVariant" numeric>
-            {`${t("documents.editor.bankAccount")}: ${issuer.bankAccount.iban ?? issuer.bankAccount.accountNumber ?? ""}`}
+            {`${t("documents.editor.bankAccount")}: ${
+              formatBankAccount({
+                ...issuer.bankAccount,
+                currency: doc.totals.gross.currency,
+              }) ?? ""
+            }`}
           </Text>
         ) : null}
 
