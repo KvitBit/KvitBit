@@ -1,0 +1,233 @@
+import { describe, expect, test } from "bun:test";
+import type { AccessEvent, Caller } from "@kvitbit/domain/contract";
+import * as EffectArray from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Ref from "effect/Ref";
+import * as TestClock from "effect/testing/TestClock";
+import {
+  Inbox,
+  InboxLive,
+  StartedAlertJobs,
+  WorkspaceAlertPreferences,
+  WorkspaceAlertPreferencesLive,
+} from "../../../src/modules/notifications";
+import { sendDigests } from "../../../src/modules/notifications/digests";
+import type { NotificationDeliveryRecord } from "../../../src/modules/notifications/record";
+import { NotificationsRepo } from "../../../src/modules/notifications/repo";
+import { NotificationSettingsRepo } from "../../../src/modules/notifications/settings-repo";
+import * as steps from "../../../src/modules/notifications/steps";
+import { CaptureEmailSender } from "../../../src/testing/ports";
+import type { Env } from "../workspaces/harness";
+import { accountOf, as, failure, OUTSIDER, scenario, seed, W } from "../workspaces/harness";
+import { type PushServices, withPush } from "./push-fakes";
+
+const services = Layer.mergeAll(InboxLive, WorkspaceAlertPreferencesLive);
+type Services = Inbox | WorkspaceAlertPreferences;
+
+const run = <A, E>(effect: Effect.Effect<A, E, Env | PushServices | Services>) =>
+  scenario(effect.pipe(Effect.provide(services), withPush()));
+
+const apiKey: AccessEvent = {
+  action: "apiKey.create",
+  subject: { entity: "ApiKey", id: "key-1", name: "CI key" },
+};
+
+// Tue 2026-12-01 23:30 Prague (CET)
+const NIGHT = Date.parse("2026-12-01T22:30:00.000Z");
+const MORNING = "2026-12-02T06:00:00.000Z";
+
+const started = Effect.flatMap(StartedAlertJobs, Ref.get);
+const clearStarted = Effect.flatMap(StartedAlertJobs, (ref) => Ref.set(ref, []));
+const sentEmails = Effect.flatMap(CaptureEmailSender, (c) => Ref.get(c.sent));
+
+/** Fans out every started event; returns the deliveries of those events. */
+const fanoutAll = Effect.gen(function* () {
+  const jobs = yield* started;
+  yield* clearStarted;
+  const repo = yield* NotificationsRepo;
+  const rows: Array<NotificationDeliveryRecord> = [];
+  for (const job of jobs) {
+    if (job._tag !== "Fanout") continue;
+    yield* steps.fanout(job.workspaceId, job.id);
+    rows.push(...(yield* repo.deliveriesOfEvent(job.workspaceId, job.id)));
+  }
+  return rows;
+});
+
+const quietFor = (userId: Parameters<NotificationSettingsRepo["Service"]["saveTiming"]>[0]) =>
+  Effect.flatMap(NotificationSettingsRepo, (r) =>
+    r.saveTiming(userId, { quietHours: { enabled: true, start: "22:00", end: "07:00" } }),
+  );
+
+const setup = Effect.gen(function* () {
+  yield* TestClock.setTime(NIGHT);
+  const s = yield* seed();
+  yield* fanoutAll; // member.joined from seeding
+  yield* clearStarted;
+  return s;
+});
+
+const raiseApiKey = (caller: Caller & { readonly _tag: "Member" }) =>
+  Effect.flatMap(W, (ws) => as(caller)(ws.recordAccessEvent(caller, apiKey)));
+
+describe("quiet hours (ADR-0011)", () => {
+  test("a non-critical email inside the window is deferred and not started; others queue", async () => {
+    await run(
+      Effect.gen(function* () {
+        const s = yield* setup;
+        yield* quietFor(s.admin.userId);
+        yield* raiseApiKey(s.admin);
+        const rows = yield* fanoutAll;
+        const admin = rows.find((r) => r.targetAddress === "admin@example.cz");
+        const owner = rows.find((r) => r.targetAddress === "owner@example.cz");
+        expect(admin?.status).toBe("deferred");
+        expect(admin?.deliverAfter).toBe(MORNING);
+        expect(owner?.status).toBe("queued");
+        const dispatched = EffectArray.filter(yield* started, (j) => j._tag === "Dispatch");
+        expect(EffectArray.map(dispatched, (j) => j.id)).toEqual(
+          owner === undefined ? [] : [owner.id],
+        );
+        // A stray dispatch of the deferred row does not send it early.
+        if (admin === undefined) return yield* Effect.die("no admin row");
+        expect(yield* steps.deliver(admin.workspaceId, admin.id)).toBe("deferred");
+        // OutboxReconcile never picks up a deferred row, however old.
+        yield* TestClock.adjust("6 hours");
+        yield* clearStarted;
+        const stale = yield* steps.reconcileStaleAlerts(60 * 1000);
+        expect(EffectArray.map(stale.deliveries, (d) => d.id)).not.toContain(admin.id);
+      }),
+    );
+  });
+
+  test("release queues due rows and starts their dispatch once", async () => {
+    await run(
+      Effect.gen(function* () {
+        const s = yield* setup;
+        yield* quietFor(s.admin.userId);
+        yield* raiseApiKey(s.admin);
+        const rows = yield* fanoutAll;
+        const admin = rows.find((r) => r.targetAddress === "admin@example.cz");
+        if (admin === undefined) return yield* Effect.die("no admin row");
+        yield* clearStarted;
+        expect(yield* steps.releaseDeferred()).toEqual([]);
+        yield* TestClock.setTime(Date.parse(MORNING));
+        const released = yield* steps.releaseDeferred();
+        expect(EffectArray.map(released, (r) => r.id)).toEqual([admin.id]);
+        expect(EffectArray.map(yield* started, (j) => j.id)).toEqual([admin.id]);
+        expect(yield* steps.releaseDeferred()).toEqual([]);
+        expect(yield* steps.deliver(admin.workspaceId, admin.id)).toBe("sent");
+      }),
+    );
+  });
+});
+
+describe("digest mode (ADR-0011)", () => {
+  test("a daily email topic writes no delivery and arrives in the 08:00 digest once", async () => {
+    await run(
+      Effect.gen(function* () {
+        const s = yield* setup;
+        const inbox = yield* Inbox;
+        yield* inbox.setPreferences(s.admin, {
+          preferences: [
+            {
+              topic: "workspace.api_key_created",
+              channel: "email",
+              enabled: true,
+              digestMode: "daily",
+            },
+          ],
+        });
+        yield* raiseApiKey(s.admin);
+        const rows = yield* fanoutAll;
+        expect(rows.find((r) => r.targetAddress === "admin@example.cz")).toBeUndefined();
+        const before = (yield* sentEmails).length;
+        // 07:30 Prague: not yet due for the 2026-12-02 slot, but the 12-01 slot is.
+        yield* TestClock.setTime(Date.parse("2026-12-02T07:05:00.000Z"));
+        expect(yield* sendDigests()).toBe(1);
+        const digest = (yield* sentEmails).slice(before);
+        expect(EffectArray.flatMap(digest, (m) => m.message.to)).toEqual(["admin@example.cz"]);
+        expect(yield* sendDigests()).toBe(0);
+      }),
+    );
+  });
+
+  test("settings round-trip and validation", async () => {
+    await run(
+      Effect.gen(function* () {
+        const s = yield* setup;
+        const inbox = yield* Inbox;
+        const initial = yield* inbox.preferences(s.admin);
+        expect(initial.timeZone).toBe("Europe/Prague");
+        expect(initial.quietHours.enabled).toBe(false);
+        expect(initial.preferences.some((p) => p.channel === "webhook")).toBe(false);
+        const next = yield* inbox.setPreferences(s.admin, {
+          timeZone: "America/New_York",
+          quietHours: { enabled: true, start: "21:00", end: "06:30" },
+          preferences: [
+            { topic: "member.joined", channel: "push", enabled: true, digestMode: "weekly" },
+          ],
+        });
+        expect(next.timeZone).toBe("America/New_York");
+        expect(next.quietHours).toEqual({ enabled: true, start: "21:00", end: "06:30" });
+        const push = next.preferences.find(
+          (p) => p.topic === "member.joined" && p.channel === "push",
+        );
+        expect(push?.digestMode).toBe("instant");
+        const badZone = yield* failure(inbox.setPreferences(s.admin, { timeZone: "Mars/Base" }));
+        expect(badZone._tag).toBe("Invalid");
+        const webhook = yield* failure(
+          inbox.setPreferences(s.admin, {
+            preferences: [{ topic: "member.joined", channel: "webhook", enabled: true }],
+          }),
+        );
+        expect(webhook._tag).toBe("Invalid");
+      }),
+    );
+  });
+});
+
+describe("WorkspaceAlertPreferences", () => {
+  test("an override beats the user preference and inherit drops it", async () => {
+    await run(
+      Effect.gen(function* () {
+        const s = yield* setup;
+        const prefs = yield* WorkspaceAlertPreferences;
+        const key = { topic: "member.joined", channel: "email" } as const;
+        const pick = (views: ReadonlyArray<{ topic: string; channel: string }>) =>
+          views.find((v) => v.topic === key.topic && v.channel === key.channel);
+        expect(pick(yield* prefs.get(s.admin))).toMatchObject({ enabled: true, inherited: true });
+        const set = yield* prefs.set(s.admin, [{ ...key, enabled: false }]);
+        expect(pick(set)).toMatchObject({ enabled: false, inherited: false });
+        // The override silences this Workspace's email.
+        yield* Effect.flatMap(W, (ws) => as(s.owner)(ws.recordAccessEvent(s.owner, apiKey)));
+        yield* fanoutAll;
+        const dropped = yield* prefs.set(s.admin, [{ ...key, enabled: false, inherit: true }]);
+        expect(pick(dropped)).toMatchObject({ enabled: true, inherited: true });
+        const mandatory = yield* failure(
+          prefs.set(s.admin, [
+            { topic: "document.delivery_failed", channel: "in_app", enabled: false },
+          ]),
+        );
+        expect(mandatory._tag).toBe("Invalid");
+        const outsider = yield* failure(prefs.get(accountOf(OUTSIDER)));
+        expect(outsider._tag).toBe("Forbidden");
+      }),
+    );
+  });
+
+  test("an email override off suppresses that member's email row", async () => {
+    await run(
+      Effect.gen(function* () {
+        const s = yield* setup;
+        const prefs = yield* WorkspaceAlertPreferences;
+        yield* prefs.set(s.admin, [
+          { topic: "workspace.api_key_created", channel: "email", enabled: false },
+        ]);
+        yield* raiseApiKey(s.owner);
+        const rows = yield* fanoutAll;
+        expect(EffectArray.map(rows, (r) => r.targetAddress)).toEqual(["owner@example.cz"]);
+      }),
+    );
+  });
+});
