@@ -17,6 +17,7 @@ import {
   confirmStep,
   DocumentIdArgs,
   documentPdfUri,
+  EditDocumentArgs,
   GetDocumentPdfArgs,
   GetExpenseArgs,
   GetFxRateArgs,
@@ -134,6 +135,8 @@ const TOOL_DESCRIPTIONS: Readonly<Record<McpToolName, string>> = {
   create_draft: "Create a new unnumbered draft document. Pass idempotencyKey to make retries safe.",
   update_draft:
     "Update an existing draft document at the given revision. Refuses issued documents with Conflict{illegal_transition}.",
+  edit_document:
+    "Edit a draft or unlocked issued document at the given revision (same path as PATCH /documents/:id). Refuses locked or cancelled documents.",
   upsert_contact:
     "Create a contact from ARES ({ ico, role? }), create from fields ({ contact }), or update an existing contact ({ contactId, revision, contact }).",
   record_expense: "Record a new expense in the active Workspace.",
@@ -642,6 +645,18 @@ const updateDraft = Effect.fnUntraced(function* ({ caller, normalizedInput }: To
   );
 });
 
+const editDocument = Effect.fnUntraced(function* ({ caller, normalizedInput }: ToolRequest) {
+  const args = yield* decodeArgs(EditDocumentArgs, normalizedInput);
+  yield* requireActions(caller, ["document.edit"]);
+  const documents = yield* Documents;
+  const document = yield* documents.edit(caller, args.documentId, args.patch, args.revision);
+  return yield* okResult(
+    "edit_document",
+    `Updated document ${document.id} (rev ${document.revision}).`,
+    { document: prepareDocumentView(document) },
+  );
+});
+
 const upsertContact = Effect.fnUntraced(function* ({
   caller,
   normalizedInput,
@@ -1105,6 +1120,7 @@ const TOOL_HANDLERS = {
   get_fx_rate: getFxRate,
   create_draft: createDraft,
   update_draft: updateDraft,
+  edit_document: editDocument,
   upsert_contact: upsertContact,
   record_expense: recordExpense,
   record_payment: recordPayment,

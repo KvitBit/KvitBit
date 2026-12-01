@@ -33,7 +33,7 @@ Never guess VAT percentages — Kvitbit computes Czech statutory rates from the 
 
 ## Document Lifecycle
 - **Draft** (\`status: "draft"\`): Editable via \`update_draft\`, no document number assigned yet.
-- **Issued** (\`status: "issued"\`): Numbered from a gapless series. Cannot be edited via \`update_draft\` (returns \`Conflict{illegal_transition}\`).
+- **Issued** (\`status: "issued"\`): Numbered from a gapless series. Cannot be edited via \`update_draft\` (returns \`Conflict{illegal_transition}\`); unlocked issued documents can be edited via \`edit_document\`.
 - **Proforma -> Payment Tax Document -> Final Invoice**:
   1. Issue a \`proforma\` (not a tax document).
   2. Record payment with \`settle_proforma\` or \`record_payment\`. For a \`vat_payer\`, Kvitbit automatically issues a \`payment_tax_document\` (daňový doklad k přijaté platbě).
@@ -76,7 +76,7 @@ Neodhadujte sazby DPH — Kvitbit počítá zákonné české sazby z DUZP (\`ta
 
 ## Životní cyklus dokladu
 - **Koncept** (\`status: "draft"\`): Upravitelný přes \`update_draft\`, bez přiděleného čísla.
-- **Vystavený doklad** (\`status: "issued"\`): Očíslovaný z bezmezerové řady. Nelze upravit přes \`update_draft\` (\`Conflict{illegal_transition}\`).
+- **Vystavený doklad** (\`status: "issued"\`): Očíslovaný z bezmezerové řady. Nelze upravit přes \`update_draft\` (\`Conflict{illegal_transition}\`); neuzamčený vystavený doklad lze upravit přes \`edit_document\`.
 - **Zálohová faktura -> Daňový doklad k platbě -> Konečná faktura**:
   1. Vystavte zálohovou fakturu (\`proforma\`).
   2. Zaevidujte platbu přes \`settle_proforma\` nebo \`record_payment\`. U plátce DPH se automaticky vystaví daňový doklad k platbě.

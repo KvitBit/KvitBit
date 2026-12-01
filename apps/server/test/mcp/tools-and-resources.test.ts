@@ -209,7 +209,7 @@ describe("MCP 28 tools, 9 resources, two-step confirmation, and scope enforcemen
       }),
     )(rwList.json["result"]);
     expect(Arr.map(rwTools, (t) => t.name)).toEqual(Arr.map(MCP_TOOLS, (t) => t.name));
-    expect(rwTools).toHaveLength(28);
+    expect(rwTools).toHaveLength(29);
     for (const t of rwTools) {
       expect(t.inputSchema).toEqual(expect.any(Object));
       expect(t.outputSchema).toEqual(expect.any(Object));
@@ -418,7 +418,12 @@ describe("MCP 28 tools, 9 resources, two-step confirmation, and scope enforcemen
     expect(issueConfirmed.result?.structuredContent?.["_tag"]).toBe("Confirmed");
     const { document: issuedDoc } = await Schema.decodeUnknownPromise(
       Schema.Struct({
-        document: Schema.Struct({ id: DocumentId, status: Schema.String, number: Schema.String }),
+        document: Schema.Struct({
+          id: DocumentId,
+          status: Schema.String,
+          number: Schema.String,
+          revision: Schema.Int,
+        }),
       }),
     )(issueConfirmed.result?.structuredContent?.["result"]);
     expect(issuedDoc.status).toBe("issued");
@@ -441,6 +446,42 @@ describe("MCP 28 tools, 9 resources, two-step confirmation, and scope enforcemen
     expect(editIssued.result?.structuredContent?.["error"]).toMatchObject({
       _tag: "Conflict",
       reason: "illegal_transition",
+    });
+
+    // edit_document on unlocked issued document -> succeeds, clears quantity/unit/note, bumps revision
+    const editedIssued = await h.callTool(rw.token, "edit_document", {
+      documentId: issuedDoc.id,
+      revision: issuedDoc.revision,
+      patch: {
+        lines: [
+          { description: "Lump-sum service", quantity: null, unit: null, unitPrice: "10000" },
+        ],
+        note: "",
+      },
+    });
+    expect(editedIssued.result?.isError).toBe(false);
+    const editedDoc = await Schema.decodeUnknownPromise(
+      Schema.Struct({
+        id: DocumentId,
+        revision: Schema.Int,
+        number: Schema.String,
+        locked: Schema.Boolean,
+      }),
+    )(editedIssued.result?.structuredContent?.["document"]);
+    expect(editedDoc.revision).toBe(issuedDoc.revision + 1);
+    expect(editedDoc.number).toBe(issuedDoc.number);
+    expect(editedDoc.locked).toBe(false);
+
+    // edit_document with stale revision -> Conflict{revision_changed}
+    const staleEdit = await h.callTool(rw.token, "edit_document", {
+      documentId: issuedDoc.id,
+      revision: issuedDoc.revision,
+      patch: { note: "Stale" },
+    });
+    expect(staleEdit.result?.isError).toBe(true);
+    expect(staleEdit.result?.structuredContent?.["error"]).toMatchObject({
+      _tag: "Conflict",
+      reason: "revision_changed",
     });
 
     // 14. list_documents, 15. get_document, 16. get_document_history, 17. get_document_pdf, 18. get_share_link
