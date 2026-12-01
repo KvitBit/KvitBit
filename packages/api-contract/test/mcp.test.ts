@@ -55,6 +55,7 @@ get_report reports:read 1 RO report.run
 get_fx_rate reports:read 1 RO,O report.run
 create_draft documents:write 1 - document.draft
 update_draft documents:write 1 I document.edit
+edit_document documents:write 1 I document.edit
 upsert_contact contacts:write 1 I,O contact.write
 record_expense expenses:write 1 - expense.write
 record_payment payments:write 1 - payment.write
@@ -98,8 +99,8 @@ const schemaProperties = ({ properties }: JsonSchema.JsonSchema) =>
   Predicate.isObject(properties) ? properties : {};
 
 describe("MCP tool catalog", () => {
-  test("matches the section 6.5 table: 28 tools in order with scope, mode, hints, actions", () => {
-    expect(spec).toHaveLength(28);
+  test("matches the section 6.5 table: 29 tools in order with scope, mode, hints, actions", () => {
+    expect(spec).toHaveLength(29);
     expect<unknown>(
       Arr.map(MCP_TOOLS, ({ name, scope, mode, annotations, actions }) => ({
         name,
