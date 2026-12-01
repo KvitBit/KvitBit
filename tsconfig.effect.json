@@ -247,6 +247,8 @@
               "packages/adapters/src/blob/gcs-signed-url.ts",
               // Node rmdir fails atomically on nonempty directories.
               "packages/adapters/src/blob/local-disk.ts",
+              // The https socket `lookup` hook checks DNS answers at connect time (SSRF, ADR-0011).
+              "packages/adapters/src/webhook/http.ts",
               // Node SHA-256 independently checks stored content hashes.
               "packages/adapters/test/blob/contract.ts",
               // Node RSA verification independently checks GCS signatures.
