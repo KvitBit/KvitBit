@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import { WebhookView, WorkspaceNotificationPreferences } from "@kvitbit/api-contract";
-import { message } from "@kvitbit/ui-port/i18n";
+import { message, translator } from "@kvitbit/ui-port/i18n";
 import {
   digestRows,
   emptyWebhookDraft,
@@ -16,15 +16,32 @@ import { Switch } from "react-native";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
+import { recordedOverlay } from "../../testing/recorded-overlay";
 
 mock.module("expo-router", () => expoRouterStandIn());
+const clipboard: string[] = [];
+mock.module("expo-clipboard", () => ({
+  setStringAsync: (value: string) => Effect.runPromise(Effect.sync(() => clipboard.push(value))),
+}));
 
 const { NotificationTimingView } = await import("./notification-timing");
 const { WorkspaceOverridesView } = await import("./workspace-notifications");
 const { WebhooksView } = await import("./webhooks");
+const { confirmWebhookDelete, copyWebhookSecret } = await import("./webhook-intents");
 
 const within = (node: ReactElement) => <TestProviders>{node}</TestProviders>;
 const noop = () => undefined;
+
+const webhook = Schema.decodeEffect(WebhookView)({
+  id: "0193a0b0-0000-7000-8000-0000000000d1",
+  name: "CI",
+  url: "https://example.test/hook",
+  topics: ["member.joined"],
+  enabled: true,
+  lastDeliveredAt: null,
+  lastError: "timeout",
+  createdAt: "2026-11-30T10:00:00Z",
+}).pipe(Effect.runSync);
 
 describe("NotificationTimingView", () => {
   const base = {
@@ -112,16 +129,6 @@ describe("WorkspaceOverridesView", () => {
 });
 
 describe("WebhooksView", () => {
-  const webhook = Schema.decodeEffect(WebhookView)({
-    id: "0193a0b0-0000-7000-8000-0000000000d1",
-    name: "CI",
-    url: "https://example.test/hook",
-    topics: ["member.joined"],
-    enabled: true,
-    lastDeliveredAt: null,
-    lastError: "timeout",
-    createdAt: "2026-11-30T10:00:00Z",
-  }).pipe(Effect.runSync);
   const props = {
     draft: null,
     busy: null,
@@ -178,5 +185,31 @@ describe("WebhooksView", () => {
     expect(text).toContain("Create webhook");
     expect(text).toContain("HTTPS URL");
     expect(findAll(tree, Switch).length).toBe(emptyWebhookDraft.topics.length);
+  });
+});
+
+describe("webhook intents", () => {
+  const { t } = translator("en");
+  const row = webhookRows([webhook])[0];
+
+  test("deletes only after the user confirms", async () => {
+    if (row === undefined) throw new Error("no row");
+    const overlay = recordedOverlay();
+    const remove = mock((_: string) => undefined);
+    overlay.answer = false;
+    expect(await Effect.runPromise(confirmWebhookDelete({ overlay, t, row, remove }))).toBe(false);
+    expect(remove).not.toHaveBeenCalled();
+    overlay.answer = true;
+    expect(await Effect.runPromise(confirmWebhookDelete({ overlay, t, row, remove }))).toBe(true);
+    expect(remove).toHaveBeenCalledWith(row.id);
+  });
+
+  test("toasts after copying the secret", async () => {
+    const overlay = recordedOverlay();
+    expect(await Effect.runPromise(copyWebhookSecret({ overlay, t, secret: "whsec_1" }))).toBe(
+      true,
+    );
+    expect(clipboard).toEqual(["whsec_1"]);
+    expect(overlay.toasts).toEqual(["Secret copied."]);
   });
 });

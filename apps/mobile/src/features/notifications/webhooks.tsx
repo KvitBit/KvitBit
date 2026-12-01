@@ -12,7 +12,6 @@ import {
   webhookTestText,
 } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
-import * as Effect from "effect/Effect";
 import { Copy, Plus, Trash2 } from "lucide-react-native";
 import { useMemo } from "react";
 import { View } from "react-native";
@@ -30,11 +29,9 @@ import {
   TextField,
   useOverlay,
 } from "../../ui";
-import { copyToClipboard } from "../settings/platform-helpers";
 import { forkFeatureEffect } from "../ui-effect";
 import { useWebhooks, type Webhooks } from "./use-webhooks";
-
-type WebhookId = WebhookRow["id"];
+import { confirmWebhookDelete, copyWebhookSecret } from "./webhook-intents";
 
 export type WebhooksViewProps = Omit<Webhooks, "webhooks" | "remove"> & {
   readonly rows: ReadonlyArray<WebhookRow>;
@@ -213,37 +210,14 @@ function LoadedWebhooks(props: Parameters<typeof useWebhooks>[0]) {
   const { t } = useI18n();
   const overlay = useOverlay();
   const hooks = useWebhooks(props);
-  const onDelete = (row: WebhookRow) =>
-    forkFeatureEffect(
-      Effect.gen(function* () {
-        const confirmed = yield* Effect.promise(() =>
-          overlay.confirm({
-            title: t("workspace.webhooks.delete"),
-            body: t("workspace.webhooks.deleteConfirm", { name: row.name }),
-            confirmLabel: t("workspace.webhooks.delete"),
-            cancelLabel: t("workspace.webhooks.cancel"),
-            destructive: true,
-          }),
-        );
-        if (confirmed) hooks.remove(row.id satisfies WebhookId);
-      }),
-    );
-  const onCopySecret = (secret: string) =>
-    forkFeatureEffect(
-      copyToClipboard(secret).pipe(
-        Effect.tap((copied) =>
-          Effect.sync(() =>
-            copied ? overlay.toast(t("workspace.webhooks.secret.copied")) : undefined,
-          ),
-        ),
-      ),
-    );
   return (
     <WebhooksView
       {...hooks}
       rows={webhookRows(hooks.webhooks)}
-      onCopySecret={onCopySecret}
-      onDelete={onDelete}
+      onCopySecret={(secret) => forkFeatureEffect(copyWebhookSecret({ overlay, t, secret }))}
+      onDelete={(row) =>
+        forkFeatureEffect(confirmWebhookDelete({ overlay, t, row, remove: hooks.remove }))
+      }
     />
   );
 }
