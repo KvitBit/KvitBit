@@ -478,7 +478,7 @@ Downloads:
 
 ### 3.5 Groups
 
-24 groups, 113 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
+25 groups, 122 endpoints. In the tables, `{ws}` is `/api/v1/workspaces/{workspaceId}`, "If-Match" marks a required `If-Match` (412 and 428 apply), "Idem" marks an accepted `Idempotency-Key`, and "G<n>" marks an endpoint that waits on a core gap from section 9. Every Workspace group runs `Authentication` then `WorkspaceMember`, so its endpoints can also fail with `Unauthorized`, `OriginRejected`, `RateLimited`, `NotFound{Workspace}` and `Forbidden`; the tables list only the errors beyond those.
 
 #### 3.5.1 Public groups (no credential)
 

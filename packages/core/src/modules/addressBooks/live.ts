@@ -15,9 +15,9 @@ import { authorizeInWorkspace } from "../../policy/Policy";
 import { sha256Hex } from "../../shared/hash";
 import { withIdempotency } from "../../shared/idempotency";
 import { type IdGenerator, newId } from "../../shared/ids";
-import { CoreStore } from "../../store/CoreStore";
+import { CoreStore, type StoreUnavailable } from "../../store/CoreStore";
 import { decodeInput, foldText, invalidAt } from "../contacts/input";
-import { ContactViewSchema, toContactView } from "../contacts/model";
+import { type ContactRow, ContactViewSchema, toContactView } from "../contacts/model";
 import { ContactsRepo } from "../contacts/repo";
 import { validateIco } from "../workspaces/registry";
 import { applyFetch, fetchAnchor, insertAnchor, nowIso, readCard } from "./anchors";
@@ -266,7 +266,6 @@ const matchesCard = (card: Pick<BrowseCard, "fn" | "org" | "ico" | "emails">, fo
     (value) => value !== null && EffectString.includes(folded)(foldText(value)),
   );
 
-// Browse cursors are offsets into the filtered listing: `o<offset>`.
 // Browse cursors: `o<offset>.<filter hash>`, an offset into the sorted, filtered listing.
 const BROWSE_CURSOR = /^o([1-9][0-9]{0,8})\.([0-9a-f]{16})$/;
 
@@ -355,22 +354,22 @@ export const adopt = Effect.fn("AddressBooks.adopt")(function* (
   const existing = yield* ContactsRepo.use((repo) =>
     repo.findByRemoteUid(workspaceId, bookId, input.uid),
   );
-  // Otherwise a live read before the idempotent transaction (design §4: no remote I/O inside).
-  const body = Option.isSome(existing)
-    ? Effect.succeed(existing.value)
-    : Effect.flatMap(readCard(book, input.uid), (card) =>
-        insertAnchor(caller, workspaceId, bookId, card, input),
-      );
-  return yield* withIdempotency(
-    {
-      scope: { _tag: "Workspace", workspaceId },
-      key: opts?.requestKey,
-      method: "AddressBooks.adopt",
-      payload: { schema: AdoptPayload, value: { bookId, input } },
-      result: ContactViewSchema,
-    },
-    Effect.map(body, toContactView),
-  );
+  const idempotent = (body: Effect.Effect<ContactRow, Conflict | StoreUnavailable, Services>) =>
+    withIdempotency(
+      {
+        scope: { _tag: "Workspace", workspaceId },
+        key: opts?.requestKey,
+        method: "AddressBooks.adopt",
+        payload: { schema: AdoptPayload, value: { bookId, input } },
+        result: ContactViewSchema,
+      },
+      Effect.map(body, toContactView),
+    );
+  if (Option.isSome(existing)) return yield* idempotent(Effect.succeed(existing.value));
+  // Otherwise read the card live here, before withIdempotency opens its transaction
+  // (design §3-§4: no remote I/O inside one); only the insert runs in it.
+  const card = yield* readCard(book, input.uid);
+  return yield* idempotent(insertAnchor(caller, workspaceId, bookId, card, input));
 });
 
 /** Refreshes one anchor outside a caller (recurring issuance, design §4). */

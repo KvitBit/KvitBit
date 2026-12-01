@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import type { Caller } from "@kvitbit/domain/contract";
+import type { Caller, CoreError } from "@kvitbit/domain/contract";
 import { ContactId, Contacts, RequestKey } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Order from "effect/Order";
@@ -447,5 +448,90 @@ describe("council fixes", () => {
     expect(first.ico).toBeNull();
     expect(again.id).toBe(first.id);
     expect(stillMissing.contact.remote?.missingAt).toBe(missing.contact.remote?.missingAt ?? "");
+  });
+});
+
+/** A remote whose `list` lets a concurrent write run, then records whether it got through. */
+const racingSetup = () => {
+  const cards = new Map<string, RemoteCard>();
+  const log: Array<string> = [];
+  const gates: Array<Deferred.Deferred<void>> = [];
+  const seen: Array<boolean> = [];
+  const remote = Layer.succeed(RemoteAddressBook, {
+    probe: () => Effect.void,
+    list: () =>
+      Effect.gen(function* () {
+        const entered = gates[0];
+        if (entered !== undefined) {
+          yield* Deferred.succeed(entered, undefined);
+          yield* Effect.yieldNow.pipe(Effect.repeat({ times: 500 }));
+          seen.push(log.includes("write"));
+        }
+        return [...cards.values()];
+      }),
+    fetchCard: (_book, ref) =>
+      Effect.sync(() => {
+        const found = cards.get(ref.uid);
+        return found === undefined
+          ? ({ _tag: "Missing" } as const)
+          : ({ _tag: "Fresh", card: found } as const);
+      }),
+  });
+  const layer = Layer.mergeAll(AddressBooksLive, AddressBookHealthRepoLive).pipe(
+    Layer.provideMerge(Layer.mergeAll(AddressBooksRepoMemory, ContactsBackendRepoMemory)),
+    Layer.provide(Layer.merge(remote, sealedBox)),
+    Layer.provideMerge(ContactsTestLayer),
+  );
+  const race = (
+    op: (books: AddressBooks["Service"], bookId: string) => Effect.Effect<unknown, CoreError>,
+  ) =>
+    runTest(
+      owner,
+      Effect.gen(function* () {
+        const books = yield* AddressBooks;
+        const book = yield* createBook;
+        const entered = yield* Deferred.make<void>();
+        gates.push(entered);
+        const write = Deferred.await(entered).pipe(
+          Effect.andThen(books.setBackend(owner, { backend: "builtin" })),
+          Effect.tap(() => Effect.sync(() => log.push("write"))),
+        );
+        yield* Effect.all([op(books, book.id), write], { concurrency: 2 });
+        return seen[0] ?? false;
+      }).pipe(Effect.provide(layer)),
+      { registry },
+    );
+  return { cards, race };
+};
+
+describe("remote reads run outside every transaction", () => {
+  test("browse and adopt let a concurrent write commit during the remote read", async () => {
+    for (const op of [
+      (books: AddressBooks["Service"], id: string) => books.browse(owner, id, {}),
+      (books: AddressBooks["Service"], id: string) => books.adopt(owner, id, { uid: "u1" }),
+    ]) {
+      const ctx = racingSetup();
+      ctx.cards.set("u1", card("u1"));
+      const exit = await ctx.race(op);
+      expect(exit.pipe(successOf)).toBe(true);
+    }
+  });
+
+  test("a book that anchors contacts cannot be removed", async () => {
+    const ctx = setup();
+    ctx.remote.cards.set("u1", card("u1"));
+    const exit = await ctx.run(
+      owner,
+      Effect.gen(function* () {
+        const books = yield* AddressBooks;
+        const book = yield* createBook;
+        yield* books.adopt(owner, book.id, { uid: "u1" });
+        return yield* Effect.flip(books.remove(owner, book.id, book.revision));
+      }),
+    );
+    expect(exit.pipe(successOf)).toMatchObject({
+      _tag: "Invalid",
+      issues: [{ params: { reason: "in_use" } }],
+    });
   });
 });

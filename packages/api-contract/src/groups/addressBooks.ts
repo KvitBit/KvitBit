@@ -63,7 +63,7 @@ export const AddressBookInput = Schema.Struct({
   kind: Schema.optional(AddressBookKind),
   url: Schema.optional(
     Schema.String.pipe(
-      Schema.check(Schema.isPattern(/^https:\/\/\S+$/)),
+      Schema.check(Schema.isPattern(/^https:\/\/[^\s/@]+(\/\S*)?$/)),
       Schema.check(Schema.isMaxLength(2048)),
     ),
   ),
