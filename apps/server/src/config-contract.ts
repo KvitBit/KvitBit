@@ -20,11 +20,17 @@ import * as Schema from "effect/Schema";
  *   `none` bot protection when `ALTCHA_HMAC_KEY` is absent, `http://localhost:8080`).
  */
 
+import {
+  decodePushTokenKey,
+  type FcmServiceAccount,
+  parseFcmServiceAccount,
+} from "@kvitbit/adapters/push";
 import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Base64Url from "effect/encoding/Base64Url";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
@@ -72,6 +78,19 @@ export const PROD_BOT_PROTECTION_MODES = ["altcha"] as const;
 
 export const RESOLVED_BOT_PROTECTION_MODES = ["altcha", "none"] as const;
 type ResolvedBotProtectionMode = (typeof RESOLVED_BOT_PROTECTION_MODES)[number];
+
+/** ADR-0010: push is optional, so `disabled` is the default and allowed in production. */
+export const PUSH_MODES = [
+  "disabled",
+  "console",
+  "capture",
+  "fcm",
+  "web-push",
+  "fcm+web-push",
+] as const;
+export type PushMode = (typeof PUSH_MODES)[number];
+
+export const PROD_PUSH_MODES = ["disabled", "fcm", "web-push", "fcm+web-push"] as const;
 
 export const SERVER_WORKLOADS = ["server", "worker"] as const;
 export type ServerWorkload = (typeof SERVER_WORKLOADS)[number];
@@ -133,6 +152,10 @@ const isKvitbitEnv = Schema.is(Schema.Literals(KVITBIT_ENVS));
 const isEmailMode = Schema.is(Schema.Literals(EMAIL_MODES));
 
 const isProdEmailMode = Schema.is(Schema.Literals(PROD_EMAIL_MODES));
+
+const isPushMode = Schema.is(Schema.Literals(PUSH_MODES));
+
+const isProdPushMode = Schema.is(Schema.Literals(PROD_PUSH_MODES));
 
 const isBlobDriver = Schema.is(Schema.Literals(BLOB_DRIVERS));
 
@@ -712,6 +735,171 @@ const validateWorkerBotProtectionMode = (
   return mode.ok ? ok(undefined) : mode;
 };
 
+export interface ResolvedPushConfig {
+  readonly mode: PushMode;
+  /** Base64 32-byte AES key; required by `fcm`/`web-push` modes. */
+  readonly tokenKey: string | undefined;
+  readonly fcm:
+    | { readonly projectId: string; readonly serviceAccount: FcmServiceAccount }
+    | undefined;
+  readonly vapid:
+    | { readonly publicKey: string; readonly privateKey: string; readonly subject: string }
+    | undefined;
+}
+
+export interface RawPushConfig {
+  readonly mode?: string | undefined;
+  readonly tokenKey?: string | undefined;
+  readonly fcmServiceAccountJson?: string | undefined;
+  readonly fcmProjectId?: string | undefined;
+  readonly vapidPublicKey?: string | undefined;
+  readonly vapidPrivateKey?: string | undefined;
+  readonly vapidSubject?: string | undefined;
+}
+
+const usesFcm = (mode: PushMode) => mode === "fcm" || mode === "fcm+web-push";
+const usesWebPush = (mode: PushMode) => mode === "web-push" || mode === "fcm+web-push";
+
+const resolvePushMode = (env: KvitbitEnv, raw: string | undefined): ValidationResult<PushMode> => {
+  if (raw === undefined) return ok("disabled");
+  if (!isPushMode(raw)) {
+    return fail(
+      "KVITBIT_PUSH_MODE",
+      `must be one of ${Arr.join(PUSH_MODES, ", ")} (got ${encodeJson(raw)})`,
+    );
+  }
+  if (env === "production" && !isProdPushMode(raw)) {
+    return fail(
+      "KVITBIT_PUSH_MODE",
+      `non-production push mode '${raw}' is forbidden when KVITBIT_ENV=production`,
+    );
+  }
+  return ok(raw);
+};
+
+const resolvePushTokenKey = (
+  mode: PushMode,
+  raw: string | undefined,
+): ValidationResult<string | undefined> => {
+  if (raw === undefined) {
+    return usesFcm(mode) || usesWebPush(mode)
+      ? fail(
+          "KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY",
+          `KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY is required when KVITBIT_PUSH_MODE=${mode}`,
+        )
+      : ok(undefined);
+  }
+  return Option.isSome(decodePushTokenKey(raw))
+    ? ok(raw)
+    : fail("KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY", "must be 32 bytes of base64");
+};
+
+const resolveFcm = (
+  mode: PushMode,
+  json: string | undefined,
+  projectOverride: string | undefined,
+): ValidationResult<ResolvedPushConfig["fcm"]> => {
+  if (!usesFcm(mode)) return ok(undefined);
+  if (json === undefined) {
+    return fail(
+      "KVITBIT_FCM_SERVICE_ACCOUNT_JSON",
+      `KVITBIT_FCM_SERVICE_ACCOUNT_JSON is required when KVITBIT_PUSH_MODE=${mode}`,
+    );
+  }
+  const account = parseFcmServiceAccount(json);
+  if (Option.isNone(account)) {
+    return fail(
+      "KVITBIT_FCM_SERVICE_ACCOUNT_JSON",
+      "must be service-account JSON with client_email and private_key",
+    );
+  }
+  const projectId = projectOverride ?? trimOptional(account.value.project_id);
+  return projectId === undefined
+    ? fail(
+        "KVITBIT_FCM_PROJECT_ID",
+        "set KVITBIT_FCM_PROJECT_ID or project_id in the service account",
+      )
+    : ok({ projectId, serviceAccount: account.value });
+};
+
+const VAPID_SUBJECT_PATTERN = /^(?:mailto:\S+@\S+|https:\/\/\S+)$/;
+
+const base64UrlLength = (raw: string): number =>
+  Result.match(Base64Url.decode(raw), { onFailure: () => -1, onSuccess: (b) => b.byteLength });
+
+const resolveVapid = (
+  mode: PushMode,
+  raw: RawPushConfig,
+): ValidationResult<ResolvedPushConfig["vapid"]> => {
+  const publicKey = trimOptional(raw.vapidPublicKey);
+  const privateKey = trimOptional(raw.vapidPrivateKey);
+  const subject = trimOptional(raw.vapidSubject);
+  if (!usesWebPush(mode) && publicKey === undefined) return ok(undefined);
+  if (publicKey === undefined || base64UrlLength(publicKey) !== 65) {
+    return fail("KVITBIT_VAPID_PUBLIC_KEY", "must be a 65-byte uncompressed P-256 key, base64url");
+  }
+  if (privateKey === undefined || base64UrlLength(privateKey) !== 32) {
+    return fail("KVITBIT_VAPID_PRIVATE_KEY", "must be a 32-byte P-256 private key, base64url");
+  }
+  if (subject === undefined || !VAPID_SUBJECT_PATTERN.test(subject)) {
+    return fail("KVITBIT_VAPID_SUBJECT", "must be a mailto: or https:// contact");
+  }
+  return ok({ publicKey, privateKey, subject });
+};
+
+const resolvePushConfigImpl = (
+  env: KvitbitEnv,
+  raw: RawPushConfig,
+): ValidationResult<ResolvedPushConfig> => {
+  const mode = resolvePushMode(env, trimOptional(raw.mode));
+  if (!mode.ok) return mode;
+  const tokenKey = resolvePushTokenKey(mode.value, trimOptional(raw.tokenKey));
+  if (!tokenKey.ok) return tokenKey;
+  const fcm = resolveFcm(
+    mode.value,
+    trimOptional(raw.fcmServiceAccountJson),
+    trimOptional(raw.fcmProjectId),
+  );
+  if (!fcm.ok) return fcm;
+  const vapid = resolveVapid(mode.value, raw);
+  if (!vapid.ok) return vapid;
+  return ok({ mode: mode.value, tokenKey: tokenKey.value, fcm: fcm.value, vapid: vapid.value });
+};
+
+/**
+ * Resolves push configuration (ADR-0010). Unset mode is `disabled` in every environment;
+ * `console`/`capture` are forbidden in production; transports require the token key and
+ * their credentials. VAPID keys are optional in `console`/`capture` but validated if given.
+ */
+export const resolvePushConfig: {
+  (raw: RawPushConfig): (env: KvitbitEnv) => ValidationResult<ResolvedPushConfig>;
+  (env: KvitbitEnv, raw: RawPushConfig): ValidationResult<ResolvedPushConfig>;
+} = Fn.dual(2, resolvePushConfigImpl);
+
+/** The push variables of a raw environment map. */
+export const pushConfigFromEnv = (
+  envMap: Readonly<Record<string, string | undefined>>,
+): RawPushConfig => ({
+  mode: envMap["KVITBIT_PUSH_MODE"],
+  tokenKey: envMap["KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY"],
+  fcmServiceAccountJson: envMap["KVITBIT_FCM_SERVICE_ACCOUNT_JSON"],
+  fcmProjectId: envMap["KVITBIT_FCM_PROJECT_ID"],
+  vapidPublicKey: envMap["KVITBIT_VAPID_PUBLIC_KEY"],
+  vapidPrivateKey: envMap["KVITBIT_VAPID_PRIVATE_KEY"],
+  vapidSubject: envMap["KVITBIT_VAPID_SUBJECT"],
+});
+
+/** Every push variable `loadBootRuntimeConfig` reads. */
+export const PUSH_ENV_VARS = [
+  "KVITBIT_PUSH_MODE",
+  "KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY",
+  "KVITBIT_FCM_SERVICE_ACCOUNT_JSON",
+  "KVITBIT_FCM_PROJECT_ID",
+  "KVITBIT_VAPID_PUBLIC_KEY",
+  "KVITBIT_VAPID_PRIVATE_KEY",
+  "KVITBIT_VAPID_SUBJECT",
+] as const;
+
 export interface ValidatedRuntimeEnv {
   readonly env: KvitbitEnv;
   readonly workload: ServerWorkload;
@@ -719,6 +907,7 @@ export interface ValidatedRuntimeEnv {
   readonly email: ResolvedEmailConfig;
   readonly blob: ResolvedBlobConfig;
   readonly botProtection: ResolvedBotProtectionConfig | undefined;
+  readonly push: ResolvedPushConfig;
 }
 
 const FORBIDDEN_OPT_OUT_PATTERN = /^KVITBIT_(?:PREVIEW_)?DISABLE_/;
@@ -829,6 +1018,9 @@ const validateServerRuntimeEnvImpl = (
   const botProtection = resolveWorkloadBotProtection(env, envMap, workload);
   if (!botProtection.ok) return botProtection;
 
+  const push = resolvePushConfig(env, pushConfigFromEnv(envMap));
+  if (!push.ok) return push;
+
   return ok({
     env,
     workload,
@@ -836,6 +1028,7 @@ const validateServerRuntimeEnvImpl = (
     email: email.value,
     blob: blob.value,
     botProtection: botProtection.value,
+    push: push.value,
   });
 };
 
@@ -1126,6 +1319,9 @@ export const loadBootRuntimeConfig = (
       KVITBIT_BOT_PROTECTION_MODE: yield* optionalEnvString("KVITBIT_BOT_PROTECTION_MODE"),
       ALTCHA_HMAC_KEY: yield* optionalEnvString("ALTCHA_HMAC_KEY"),
     });
+    for (const key of PUSH_ENV_VARS) {
+      envMap[key] = yield* optionalEnvString(key);
+    }
     for (const [key, value] of dynamicKvitbitEntries) {
       if (!(key in envMap) || trimOptional(envMap[key]) === undefined) {
         envMap[key] = value;

@@ -1,10 +1,13 @@
 /**
  * `notifications` group handlers (ADR-0009 phase 1): the signed-in user's inbox, unread-count
  * polling with `ETag`/`If-None-Match`, preferences and the operator System Notices, read live from
- * `system_notices` (managed with `bun run notice`).
+ * `system_notices` (managed with `bun run notice`); plus the ADR-0010 push device registry,
+ * whose responses never carry a token.
  */
-import { Api, CurrentPrincipal } from "@kvitbit/api-contract";
-import { Inbox, type InboxPage } from "@kvitbit/core";
+import { Api, CurrentPrincipal, type PushDeviceView } from "@kvitbit/api-contract";
+import { Inbox, type InboxPage, PushDevices } from "@kvitbit/core";
+import type { PushDeviceId } from "@kvitbit/domain/contract";
+import { PushSender } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpEffect from "effect/http/HttpEffect";
@@ -53,6 +56,18 @@ const setHeader = (name: string, value: string) =>
     Effect.succeed(HttpServerResponse.setHeader(response, name, value)),
   );
 
+const toDeviceView = (row: {
+  readonly id: PushDeviceView["id"];
+  readonly platform: PushDeviceView["platform"];
+  readonly deviceLabel: string;
+  readonly lastSeenAt: string;
+}): PushDeviceView => ({
+  id: row.id,
+  platform: row.platform,
+  deviceLabel: row.deviceLabel,
+  lastSeenAt: row.lastSeenAt,
+});
+
 const toPage = (page: InboxPage) => ({
   nextCursor: page.nextCursor,
   items: Arr.map(page.items, (row) => ({
@@ -70,11 +85,39 @@ const toPage = (page: InboxPage) => ({
   })),
 });
 
+const currentUserId = Effect.map(CurrentPrincipal, (p) => p.userId);
+
+/** ADR-0010 push device handlers; tokens go in, only `PushDeviceView`s come out. */
+const pushHandlers = (devices: PushDevices["Service"], sender: PushSender["Service"]) => ({
+  list: () =>
+    Effect.map(Effect.flatMap(currentUserId, devices.list), (rows) => ({
+      devices: Arr.map(rows, toDeviceView),
+    })),
+  register: ({
+    payload,
+  }: {
+    readonly payload: Parameters<PushDevices["Service"]["register"]>[1];
+  }) =>
+    Effect.map(
+      Effect.flatMap(currentUserId, (userId) => devices.register(userId, payload)),
+      toDeviceView,
+    ),
+  revoke: ({ params }: { readonly params: { readonly id: PushDeviceId } }) =>
+    Effect.flatMap(currentUserId, (userId) => devices.revoke(userId, params.id)),
+  sendTest: ({ params }: { readonly params: { readonly id: PushDeviceId } }) =>
+    Effect.flatMap(CurrentPrincipal, (p) => devices.sendTest(p.userId, params.id, p.locale)),
+  vapidPublicKey: () =>
+    Effect.succeed({ enabled: sender.enabled, publicKey: sender.vapidPublicKey }),
+});
+
 export const NotificationsGroupLive = HttpApiBuilder.group(
   Api,
   "notifications",
   Effect.fnUntraced(function* (handlers) {
     const inbox = yield* Inbox;
+    const devices = yield* PushDevices;
+    const pushSender = yield* PushSender;
+    const push = pushHandlers(devices, pushSender);
     const sql = yield* SqlClient.SqlClient;
     const user = Effect.map(CurrentPrincipal, (p) => ({ userId: p.userId }));
     return handlers
@@ -114,8 +157,11 @@ export const NotificationsGroupLive = HttpApiBuilder.group(
           (preferences) => ({ preferences }),
         ),
       )
-      .handle("systemNotices", () =>
-        Effect.provideService(activeNotices, SqlClient.SqlClient, sql),
-      );
+      .handle("systemNotices", () => Effect.provideService(activeNotices, SqlClient.SqlClient, sql))
+      .handle("listPushDevices", push.list)
+      .handle("registerPushDevice", push.register)
+      .handle("revokePushDevice", push.revoke)
+      .handle("testPushDevice", push.sendTest)
+      .handle("vapidPublicKey", push.vapidPublicKey);
   }),
 );
