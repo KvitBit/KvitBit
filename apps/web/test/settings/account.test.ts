@@ -19,6 +19,11 @@ const lockedInAppPattern = /id="kb-notif-document\.delivery_failed-in_app"[^>]*d
 const disabledRemoveButtonPattern = /<button[^>]*disabled[^>]*>Remove<\/button>/;
 const isNamedOperation = Schema.is(Schema.Struct({ name: Schema.String }));
 
+const TIMING = {
+  timeZone: "Europe/Prague",
+  quietHours: { enabled: false, start: "22:00", end: "07:00" },
+} as const;
+
 const operationName = (command: PageCommand<Account.Message>) =>
   command._tag === "Effect" && command.name === RunApi.key && isNamedOperation(command.args)
     ? command.args.name
@@ -116,9 +121,22 @@ describe("Account & Security page (Screen 22)", () => {
       started.model.notifications._tag === "Loading" ? started.model.notifications.seq : 0;
     const data = {
       preferences: [
-        { topic: "document.delivery_failed", channel: "in_app", enabled: true, mandatory: true },
-        { topic: "member.joined", channel: "email", enabled: true, mandatory: false },
+        {
+          topic: "document.delivery_failed",
+          channel: "in_app",
+          enabled: true,
+          mandatory: true,
+          digestMode: "instant",
+        },
+        {
+          topic: "member.joined",
+          channel: "email",
+          enabled: true,
+          mandatory: false,
+          digestMode: "instant",
+        },
       ],
+      ...TIMING,
     } as const;
     const loaded = Account.update(
       started.model,
@@ -162,6 +180,82 @@ describe("Account & Security page (Screen 22)", () => {
     }
   });
 
+  test("saves time zone, quiet hours and email digest cadence; rejects a malformed time and restores on failure", async () => {
+    const route: Account.Route = { _tag: "Account", tab: "notifications" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const started = Account.init(route, ctx);
+    const seq =
+      started.model.notifications._tag === "Loading" ? started.model.notifications.seq : 0;
+    const loaded = Account.update(
+      started.model,
+      Account.Message.GotNotificationPrefs({ seq, data: { preferences: [], ...TIMING } }),
+      ctx,
+    ).model;
+    const html = await renderText((send) => Account.view(loaded, ctx, send));
+    expect(html).toContain("Europe/Prague");
+    expect(html).toContain('id="kb-notif-quiet-start"');
+    expect(html).toContain('id="kb-digest-member.joined"');
+    expect(html).toContain("Quiet hours are off");
+
+    const zone = Account.update(
+      loaded,
+      Account.Message.ChangedTimeZone({ timeZone: "Europe/London" }),
+      ctx,
+    );
+    expect(Arr.map(zone.commands ?? [], operationName)).toEqual([
+      "Account.SaveNotificationSettings",
+    ]);
+    expect(Remote.dataOf(zone.model.notifications)?.timeZone).toBe("Europe/London");
+
+    const bad = Account.update(
+      loaded,
+      Account.Message.ChangedQuietHours({ enabled: true, start: "25:00", end: "07:00" }),
+      ctx,
+    );
+    expect(bad.commands ?? []).toEqual([]);
+    expect(bad.model.quietHoursInvalid).toBe(true);
+    expect(await renderText((send) => Account.view(bad.model, ctx, send))).toContain(
+      "Enter the time as HH:MM.",
+    );
+
+    const quiet = Account.update(
+      bad.model,
+      Account.Message.ChangedQuietHours({ enabled: true, start: "22:30", end: "06:00" }),
+      ctx,
+    );
+    expect(quiet.model.quietHoursInvalid).toBe(false);
+    expect(Remote.dataOf(quiet.model.notifications)?.quietHours).toEqual({
+      enabled: true,
+      start: "22:30",
+      end: "06:00",
+    });
+    expect(await renderText((send) => Account.view(quiet.model, ctx, send))).toContain(
+      "Quiet from 22:30 to 06:00",
+    );
+
+    const digest = Account.update(
+      loaded,
+      Account.Message.ChangedDigest({ topic: "member.joined", mode: "daily" }),
+      ctx,
+    );
+    const emailRow = Arr.findFirst(
+      Remote.dataOf(digest.model.notifications)?.preferences ?? [],
+      (p) => p.topic === "member.joined" && p.channel === "email",
+    );
+    expect(Option.map(emailRow, (p) => p.digestMode)).toEqual(Option.some("daily"));
+
+    const fetch = mockFetch(() => new Response("down", { status: 503 }));
+    try {
+      const reply = await runCommand(digest.commands, "SaveNotificationSettings");
+      expect(reply._tag).toBe("FailedSaveNotificationSettings");
+      const restored = Account.update(digest.model, reply, ctx).model;
+      expect(Remote.dataOf(restored.notifications)).toEqual(Remote.dataOf(loaded.notifications));
+      expect(restored.actionFailure).not.toBeNull();
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   test("shows the push column and connected devices only when push is enabled; tests and removes a device", async () => {
     const route: Account.Route = { _tag: "Account", tab: "notifications" };
     const ctx = ctxFor({ route, locale: "en" });
@@ -171,7 +265,7 @@ describe("Account & Security page (Screen 22)", () => {
       started.model,
       Account.Message.GotNotificationPrefs({
         seq: seqOf(started.model.notifications),
-        data: { preferences: [] },
+        data: { preferences: [], ...TIMING },
       }),
       ctx,
     ).model;
