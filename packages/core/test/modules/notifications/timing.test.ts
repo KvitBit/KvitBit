@@ -446,6 +446,49 @@ describe("digest switches through overrides", () => {
   });
 });
 
+describe("weekly to daily", () => {
+  const weeklyThenDaily = (dailyRunning: boolean) =>
+    Effect.gen(function* () {
+      const s = yield* setup;
+      yield* personal(s.admin, "workspace.api_key_created", "weekly");
+      if (dailyRunning) yield* personal(s.admin, "member.joined", "daily");
+      yield* atZ("2026-12-02T08:00:00.000Z");
+      yield* raiseApiKey(s.owner);
+      yield* fanoutAll;
+      yield* atZ("2026-12-04T12:00:00.000Z");
+      yield* personal(s.admin, "workspace.api_key_created", "daily");
+      const before = yield* sentEmails;
+      yield* atZ("2026-12-05T07:05:00.000Z");
+      const saturday = yield* sendDigests();
+      const after = yield* sentEmails;
+      const texts = EffectArray.map(after.slice(before.length), (m) => m.message.text);
+      const monday = yield* mondayDigest;
+      return { saturday, texts, monday };
+    });
+
+  test("the alert waiting for Monday goes out in the next daily digest (clock restarted)", async () => {
+    await run(
+      Effect.gen(function* () {
+        const r = yield* weeklyThenDaily(false);
+        expect(r.saturday).toBe(1);
+        expect(r.texts[0]).toContain("API");
+        expect(r.monday).toBe(0);
+      }),
+    );
+  });
+
+  test("the alert waiting for Monday goes out in the next daily digest (daily running)", async () => {
+    await run(
+      Effect.gen(function* () {
+        const r = yield* weeklyThenDaily(true);
+        expect(r.saturday).toBe(1);
+        expect(r.texts[0]).toContain("API");
+        expect(r.monday).toBe(0);
+      }),
+    );
+  });
+});
+
 describe("WorkspaceAlertPreferences", () => {
   test("an override beats the user preference and inherit drops it", async () => {
     await run(

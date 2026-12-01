@@ -189,8 +189,8 @@ export const switchedDigest = (change: {
 
 /**
  * The kinds among `kinds` the user has no email topic in yet (user preference or any override).
- * Only a first topic restarts that digest's clock; a later one joins the running window, so
- * rows already waiting for the digest are kept. Run before saving the change.
+ * Only a first topic restarts that digest's schedule (its first digest waits for the next slot);
+ * a later one joins the running schedule. Run before saving the change.
  */
 export const firstDigestKinds = Effect.fn("firstDigestKinds")(function* (
   userId: UserId,
@@ -207,7 +207,10 @@ export const firstDigestKinds = Effect.fn("firstDigestKinds")(function* (
   return EffectArray.filter(EffectArray.dedupe(kinds), (k) => !inUse(k));
 });
 
-/** Stamps `last_<kind>_digest_at = at` so the next digest lists only rows after `at`. */
+/**
+ * Stamps `last_<kind>_digest_at = at`, so the first digest after a switch waits for the next
+ * slot. It does not bound the rows listed (the digest looks back a week, minus emailed rows).
+ */
 export const restartDigests = Effect.fn("restartDigests")(function* (
   userId: UserId,
   kinds: ReadonlyArray<DigestKind>,

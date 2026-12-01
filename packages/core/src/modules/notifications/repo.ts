@@ -149,11 +149,11 @@ export class NotificationsRepo extends Context.Service<
     readonly findStaleDeliveries: (
       before: string,
     ) => Effect.Effect<ReadonlyArray<NotificationDeliveryRecord>, Fail>;
-    /** Cross-tenant (digest sweep): `deferred` deliveries with `deliverAfter <= at`. */
     /** Those of `ids` with an email delivery row (sent instantly, or listed in a digest). */
     readonly emailedAmong: (
       ids: ReadonlyArray<NotificationId>,
     ) => Effect.Effect<ReadonlyArray<NotificationId>, Fail>;
+    /** Cross-tenant (digest sweep): `deferred` deliveries with `deliverAfter <= at`. */
     readonly findDueDeferred: (
       at: string,
     ) => Effect.Effect<ReadonlyArray<NotificationDeliveryRecord>, Fail>;

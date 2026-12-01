@@ -143,10 +143,10 @@ const digestUser = Effect.fn("digestUser")(function* (
   const store = yield* CoreStore;
   const claimed = yield* store.transaction(settingsRepo.claimDigest(userId, kind, last, at));
   if (!claimed) return false;
-  // At least one full period back: a clock restarted by a mode switch must not drop rows that
-  // waited under the old mode; already emailed rows are filtered out below.
+  // At least the longest period (a week) back, whatever the kind: a row that waited for the
+  // other cadence before a switch is still listed; already emailed rows are filtered out below.
   const periodStart = DateTime.formatIso(
-    DateTime.subtractDuration(DateTime.makeUnsafe(slot), PERIOD_MILLIS[kind]),
+    DateTime.subtractDuration(DateTime.makeUnsafe(slot), PERIOD_MILLIS.weekly),
   );
   const since = last !== null && Date.parse(last) < Date.parse(periodStart) ? last : periodStart;
   const workspaceIds = yield* liveWorkspaceIds(userId);
