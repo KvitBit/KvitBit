@@ -3,17 +3,29 @@
  * channel preferences. Resolution: mandatory rule, then the override, then the user
  * preference, then the topic default. Personal, so no AuditEntry.
  */
-import type {
+import {
   AlertTopic,
-  Caller,
-  DigestMode,
+  type Caller,
+  type DigestMode,
   Forbidden,
   Invalid,
-  NotificationChannel,
-  Unavailable,
+  type NotificationChannel,
+  type Unavailable,
+  type UserId,
+  type WorkspaceId,
 } from "@kvitbit/domain/contract";
+import * as EffectArray from "effect/Array";
 import * as Context from "effect/Context";
-import type * as Effect from "effect/Effect";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import { orUnavailable } from "../../shared/errors";
+import { CoreStore } from "../../store/CoreStore";
+import { WorkspacesRepo } from "../workspaces/repo";
+import { isMandatory, PERSONAL_CHANNELS, refusedChange } from "./inbox";
+import { NotificationsRepo } from "./repo";
+import { resolvePreference, storedDigestMode } from "./settings";
+import { NotificationSettingsRepo, type WorkspacePreferenceRecord } from "./settings-repo";
 
 export interface WorkspacePreferenceView {
   readonly topic: AlertTopic;
@@ -46,3 +58,97 @@ export class WorkspaceAlertPreferences extends Context.Service<
     ) => Effect.Effect<ReadonlyArray<WorkspacePreferenceView>, Invalid | Unavailable | Forbidden>;
   }
 >()("@kvitbit/core/modules/notifications/workspace-preferences/WorkspaceAlertPreferences") {}
+
+/** The live Member behind `caller`; anyone else (Account, System, a removed Member) is Forbidden. */
+const memberOf = Effect.fn("memberOf")(function* (caller: Caller) {
+  if (caller._tag !== "Member") return yield* Forbidden.make({ action: "workspace.read" });
+  const membership = yield* (yield* WorkspacesRepo).findMembership(
+    caller.workspaceId,
+    caller.userId,
+  );
+  if (Option.isNone(membership)) return yield* Forbidden.make({ action: "workspace.read" });
+  return { userId: caller.userId, workspaceId: caller.workspaceId };
+});
+
+const viewsOf = Effect.fn("WorkspaceAlertPreferences.views")(function* (member: {
+  readonly userId: UserId;
+  readonly workspaceId: WorkspaceId;
+}) {
+  const user = yield* (yield* NotificationsRepo).preferencesOfUser(member.userId);
+  const overrides = yield* (yield* NotificationSettingsRepo).overrides(member.workspaceId, [
+    member.userId,
+  ]);
+  return EffectArray.flatMap(AlertTopic.literals, (topic) =>
+    EffectArray.map(PERSONAL_CHANNELS, (channel): WorkspacePreferenceView => {
+      const mandatory = isMandatory(topic, channel);
+      const match = (p: { readonly topic: string; readonly channel: NotificationChannel }) =>
+        p.topic === topic && p.channel === channel;
+      const override = overrides.find(match);
+      const resolved = resolvePreference({ mandatory, channel, override, user: user.find(match) });
+      return { topic, channel, ...resolved, mandatory, inherited: override === undefined };
+    }),
+  );
+});
+
+const saveChange = Effect.fn("WorkspaceAlertPreferences.save")(function* (
+  member: { readonly userId: UserId; readonly workspaceId: WorkspaceId },
+  existing: ReadonlyArray<WorkspacePreferenceRecord>,
+  c: WorkspacePreferenceChange,
+) {
+  const repo = yield* NotificationSettingsRepo;
+  const key = { ...member, topic: c.topic, channel: c.channel };
+  if (c.inherit === true) return yield* repo.removeOverride(key);
+  const previous = existing.find((p) => p.topic === c.topic && p.channel === c.channel);
+  yield* repo.setOverride({
+    ...key,
+    enabled: c.enabled,
+    digestMode: storedDigestMode(c.channel, c.digestMode, previous?.digestMode),
+  });
+});
+
+/** `WorkspaceAlertPreferences` over the stored overrides; no AuditEntry (personal, ADR-0011). */
+export const WorkspaceAlertPreferencesLive: Layer.Layer<
+  WorkspaceAlertPreferences,
+  never,
+  CoreStore | NotificationsRepo | NotificationSettingsRepo | WorkspacesRepo
+> = Layer.effect(
+  WorkspaceAlertPreferences,
+  Effect.gen(function* () {
+    const context = yield* Effect.context<
+      CoreStore | NotificationsRepo | NotificationSettingsRepo | WorkspacesRepo
+    >();
+    const get = Effect.fn("WorkspaceAlertPreferences.get")(function* (caller: Caller) {
+      return yield* viewsOf(yield* memberOf(caller));
+    }, orUnavailable);
+    const set = Effect.fn("WorkspaceAlertPreferences.set")(function* (
+      caller: Caller,
+      changes: ReadonlyArray<WorkspacePreferenceChange>,
+    ) {
+      const member = yield* memberOf(caller);
+      // Dropping an override stores nothing, so a mandatory topic may be inherited.
+      const checked = EffectArray.map(changes, (c) =>
+        c.inherit === true ? { ...c, enabled: true } : c,
+      );
+      const refused = refusedChange(checked);
+      if (refused !== null) {
+        return yield* Invalid.make({
+          issues: [{ path: ["preferences", ...refused], code: "request.malformed" }],
+        });
+      }
+      const existing = yield* (yield* NotificationSettingsRepo).overrides(member.workspaceId, [
+        member.userId,
+      ]);
+      yield* (yield* CoreStore).transaction(
+        Effect.forEach(changes, (c) => saveChange(member, existing, c), {
+          discard: true,
+          concurrency: 1,
+        }),
+      );
+      return yield* viewsOf(member);
+    }, orUnavailable);
+    return WorkspaceAlertPreferences.of({
+      get: (caller) => Effect.provideContext(get(caller), context),
+      set: (caller, changes) => Effect.provideContext(set(caller, changes), context),
+    });
+  }),
+);

@@ -65,7 +65,9 @@ import {
   type AlertJobs,
   AlertsLive,
   InboxLive,
+  type NotificationSettingsRepo,
   type NotificationsRepo,
+  WorkspaceAlertPreferencesLive,
 } from "../modules/notifications";
 import { NumberingSeriesLive, type NumberingSeriesRepo } from "../modules/numbering";
 import { PaymentDocumentsLive, PaymentsLive, type PaymentsRepo } from "../modules/payments";
@@ -131,7 +133,8 @@ export type CoreRepos =
   | AddressBooksRepo
   | ContactsBackendRepo
   | FxFixingCache
-  | NotificationsRepo;
+  | NotificationsRepo
+  | NotificationSettingsRepo;
 
 /** Ports implemented outside the core (adapters, apps/server). */
 export type CoreExternalPorts =
@@ -162,6 +165,7 @@ export type CoreExternalPorts =
 const repoSeams = Layer.mergeAll(
   AlertsLive,
   InboxLive,
+  WorkspaceAlertPreferencesLive,
   DocumentActivityLive,
   BankAccountReferencesLive,
   ShareWorkspacesLive,

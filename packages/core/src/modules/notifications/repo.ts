@@ -6,6 +6,7 @@
  */
 import type {
   AlertEventId,
+  DigestMode,
   NotFound,
   NotificationChannel,
   NotificationDeliveryId,
@@ -39,6 +40,8 @@ export interface NotificationPreference {
   readonly topic: string;
   readonly channel: NotificationChannel;
   readonly enabled: boolean;
+  /** Email cadence (ADR-0011); other channels store `instant`. */
+  readonly digestMode: DigestMode;
 }
 
 type Fail = StoreUnavailable;
@@ -114,6 +117,14 @@ export class NotificationsRepo extends Context.Service<
     readonly preferencesOfUser: (
       userId: UserId,
     ) => Effect.Effect<ReadonlyArray<NotificationPreference>, Fail>;
+    /** Users with a user-level email preference in digest mode `mode` (ADR-0011). */
+    readonly digestUsers: (mode: "daily" | "weekly") => Effect.Effect<ReadonlyArray<UserId>, Fail>;
+    /** The user's rows in `workspaceIds` created after `since`, archived ones too (digests). */
+    readonly listSince: (
+      userId: UserId,
+      workspaceIds: ReadonlyArray<WorkspaceId>,
+      since: string,
+    ) => Effect.Effect<ReadonlyArray<NotificationRecord>, Fail>;
     /** The user's inbox in `workspaceIds`, newest first, keyset-paged after `after`. */
     readonly listInbox: (
       query: InboxQuery,
@@ -137,6 +148,10 @@ export class NotificationsRepo extends Context.Service<
     /** Cross-tenant (OutboxReconcile): deliveries `queued`/`sending` with `updatedAt < before`. */
     readonly findStaleDeliveries: (
       before: string,
+    ) => Effect.Effect<ReadonlyArray<NotificationDeliveryRecord>, Fail>;
+    /** Cross-tenant (digest sweep): `deferred` deliveries with `deliverAfter <= at`. */
+    readonly findDueDeferred: (
+      at: string,
     ) => Effect.Effect<ReadonlyArray<NotificationDeliveryRecord>, Fail>;
     /**
      * Cross-tenant (Housekeeping, 90-day TTL): deletes notifications created before `before`
@@ -249,8 +264,31 @@ const userInboxOps = (
   prefs: Ref.Ref<ReadonlyMap<string, NotificationPreference>>,
 ): Pick<
   NotificationsRepo["Service"],
-  "preferencesOfUser" | "listInbox" | "unreadSummary" | "findOwnNotification" | "markRead"
+  | "preferencesOfUser"
+  | "digestUsers"
+  | "listSince"
+  | "listInbox"
+  | "unreadSummary"
+  | "findOwnNotification"
+  | "markRead"
 > => ({
+  digestUsers: Effect.fn("NotificationsRepo.digestUsers")(function* (mode) {
+    const all = yield* Ref.get(prefs);
+    const rows = EffectArray.filter(
+      EffectArray.fromIterable(all.values()),
+      (p) => p.channel === "email" && p.digestMode === mode,
+    );
+    return EffectArray.dedupe(EffectArray.map(rows, (p) => p.userId));
+  }),
+  listSince: Effect.fn("NotificationsRepo.listSince")(function* (userId, workspaceIds, since) {
+    if (workspaceIds.length === 0) return [];
+    return yield* inbox.listGlobal({
+      where: { userId },
+      whereIn: { workspaceId: workspaceIds },
+      range: { createdAt: { gt: since } },
+      orderBy: ["createdAt"],
+    });
+  }),
   preferencesOfUser: Effect.fn("NotificationsRepo.preferencesOfUser")(function* (userId) {
     const all = yield* Ref.get(prefs);
     return EffectArray.filter(EffectArray.fromIterable(all.values()), (p) => p.userId === userId);
@@ -298,7 +336,15 @@ const deliveryOps = (
   | "updateDelivery"
   | "deliveriesOfEvent"
   | "findStaleDeliveries"
+  | "findDueDeferred"
 > => ({
+  findDueDeferred: Effect.fn("NotificationsRepo.findDueDeferred")((at) =>
+    deliveries.listGlobal({
+      where: { status: "deferred" },
+      range: { deliverAfter: { lte: at } },
+      orderBy: ["deliverAfter"],
+    }),
+  ),
   insertDelivery: Effect.fn("NotificationsRepo.insertDelivery")(function* (row) {
     const found = yield* deliveries.findUnique(NOTIFICATION_DELIVERIES_CHANNEL, [
       row.notificationId,

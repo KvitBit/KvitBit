@@ -101,3 +101,33 @@ export const renderPush = (input: {
   const title = input.severity === "warning" ? WARNING_TITLE[input.locale] : "Kvitbit";
   return { title, body: body[input.locale] };
 };
+
+export type RenderedDigest = RenderedAlert;
+
+const DIGEST_SUBJECT = {
+  daily: { cs: "Kvitbit: denní souhrn upozornění", en: "Kvitbit: daily alert digest" },
+  weekly: { cs: "Kvitbit: týdenní souhrn upozornění", en: "Kvitbit: weekly alert digest" },
+} satisfies { readonly [K in "daily" | "weekly"]: Lines };
+
+/** The digest email (ADR-0011): one line per notification, oldest first, in `locale`. */
+export const renderDigest = (input: {
+  readonly kind: "daily" | "weekly";
+  readonly locale: Locale;
+  readonly items: ReadonlyArray<{ readonly topic: string; readonly params: unknown }>;
+}): RenderedDigest => {
+  const lines = EffectArray.map(
+    input.items,
+    (item) => describe(decodeAlertParams(item))[input.locale],
+  );
+  return {
+    subject: DIGEST_SUBJECT[input.kind][input.locale],
+    text: EffectArray.join(
+      EffectArray.map(lines, (l) => `- ${l}`),
+      "\n",
+    ),
+    html: `<ul>${EffectArray.join(
+      EffectArray.map(lines, (l) => `<li>${escapeHtml(l)}</li>`),
+      "",
+    )}</ul>`,
+  };
+};
