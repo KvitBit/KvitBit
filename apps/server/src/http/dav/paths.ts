@@ -42,8 +42,16 @@ const workspaceTarget = (segments: ReadonlyArray<string>): DavTarget =>
         : cardTarget(workspaceId, segments[1] ?? ""),
   });
 
+/**
+ * The router matches paths case-insensitively but Cloud Armor's /dav throttle does not, so only
+ * the exact lowercase prefix is served.
+ */
+export const isCanonicalDavPath = (pathname: string): boolean =>
+  pathname === "/dav" || Str.startsWith("/dav/")(pathname);
+
 /** Maps a request pathname under /dav to its resource; anything else is `Unknown` (404). */
 export const parseDavPath = (pathname: string): DavTarget => {
+  if (!isCanonicalDavPath(pathname)) return unknown;
   const segments = Arr.filter(Str.split(Str.slice("/dav".length)(pathname), "/"), Str.isNonEmpty);
   if (segments.length === 0) return { _tag: "Root" };
   if (segments.length === 1 && segments[0] === "principal") return { _tag: "Principal" };

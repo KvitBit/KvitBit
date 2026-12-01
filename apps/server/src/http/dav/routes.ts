@@ -3,7 +3,12 @@
  * multiget and conditional GET. Writes answer 405 until the write track lands.
  */
 import { serializeVCard3 } from "@kvitbit/adapters/vcard";
-import { type ContactId, type WorkspaceId, Workspaces } from "@kvitbit/domain/contract";
+import {
+  type ContactId,
+  type Unavailable,
+  type WorkspaceId,
+  Workspaces,
+} from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
@@ -12,17 +17,21 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
+import * as Result from "effect/Result";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { PrincipalResolver, type PrincipalResolverShape } from "../../auth/PrincipalResolver";
 import { HttpConfig } from "../config";
 import { RATE_LIMITS, RateLimiter, type RateLimiterShape } from "../edge/RateLimiter";
-import { authenticateDav, DAV_REALM, type DavKey, enterDavWorkspace } from "./auth";
+import { isRequestBodyTooLarge } from "../edge/request";
+import { authenticateDav, DAV_REALM, type DavAccess, type DavKey, enterDavWorkspace } from "./auth";
 import {
   bookPath,
   cardPath,
   DAV_ROOT,
   type DavTarget,
+  isCanonicalDavPath,
   PRINCIPAL_PATH,
   parseDavPath,
 } from "./paths";
@@ -98,10 +107,13 @@ const bookResponse = Effect.fn("Dav.bookResponse")(function* (
 /** `Depth: 0` stays 0; `1`, `infinity` and a missing header list one level. */
 const listsChildren = (depth: string | undefined) => Str.trim(depth ?? "infinity") !== "0";
 
+const denied = (access: DavAccess) =>
+  access === "allowed" ? undefined : access === "forbidden" ? empty(403) : notFound;
+
 interface DavContext {
   readonly store: DavStore;
   readonly key: DavKey;
-  readonly enter: (workspaceId: WorkspaceId) => Effect.Effect<boolean>;
+  readonly enter: (workspaceId: WorkspaceId) => Effect.Effect<DavAccess, Unavailable>;
   readonly depth: string | undefined;
 }
 
@@ -109,7 +121,8 @@ const propfindBook = Effect.fn("Dav.propfindBook")(function* (
   ctx: DavContext,
   workspaceId: WorkspaceId,
 ) {
-  if (!(yield* ctx.enter(workspaceId))) return notFound;
+  const refusal = yield* Effect.map(ctx.enter(workspaceId), denied);
+  if (refusal !== undefined) return refusal;
   const book = yield* bookResponse(ctx.store, workspaceId);
   if (!listsChildren(ctx.depth)) return xml(multistatus([book]));
   const etags = yield* ctx.store.etags(workspaceId);
@@ -120,9 +133,10 @@ const propfindBook = Effect.fn("Dav.propfindBook")(function* (
 });
 
 const propfindRoot = Effect.fn("Dav.propfindRoot")(function* (ctx: DavContext) {
-  if (!(listsChildren(ctx.depth) && (yield* ctx.enter(ctx.key.workspaceId)))) {
-    return xml(multistatus([rootResponse()]));
-  }
+  if (!listsChildren(ctx.depth)) return xml(multistatus([rootResponse()]));
+  const access = yield* ctx.enter(ctx.key.workspaceId);
+  if (access === "forbidden") return empty(403);
+  if (access === "notFound") return xml(multistatus([rootResponse()]));
   const book = yield* bookResponse(ctx.store, ctx.key.workspaceId);
   return xml(multistatus([rootResponse(), book]));
 });
@@ -132,7 +146,8 @@ const propfindCard = Effect.fn("Dav.propfindCard")(function* (
   workspaceId: WorkspaceId,
   contactId: ContactId,
 ) {
-  if (!(yield* ctx.enter(workspaceId))) return notFound;
+  const refusal = yield* Effect.map(ctx.enter(workspaceId), denied);
+  if (refusal !== undefined) return refusal;
   const cards = yield* ctx.store.cards(workspaceId, [contactId]);
   const card = cards[0];
   if (card === undefined) return notFound;
@@ -163,7 +178,9 @@ const cardResponse = (workspaceId: WorkspaceId, card: DavCard) =>
 /** The Contact ids of multiget hrefs that name a card of this book; other hrefs answer 404. */
 const multigetIds = (hrefs: ReadonlyArray<string>, workspaceId: WorkspaceId, origin: string) =>
   Arr.map(hrefs, (href) => {
-    const target = parseDavPath(new URL(href, origin).pathname);
+    // A malformed or foreign-origin href answers 404 for itself, never failing the REPORT.
+    const url = URL.canParse(href, origin) ? new URL(href, origin) : undefined;
+    const target = parseDavPath(url?.origin === new URL(origin).origin ? url.pathname : "");
     return target._tag === "Card" && target.workspaceId === workspaceId
       ? Option.some(target.contactId)
       : Option.none<ContactId>();
@@ -175,11 +192,13 @@ const report = Effect.fn("Dav.report")(function* (
   body: string,
   origin: string,
 ) {
-  if (target._tag !== "Book" || !(yield* ctx.enter(target.workspaceId))) return notFound;
+  if (target._tag !== "Book") return notFound;
+  const refusal = yield* Effect.map(ctx.enter(target.workspaceId), denied);
+  if (refusal !== undefined) return refusal;
   if (!isAddressbookMultiget(body)) return empty(403);
   const hrefs = extractHrefs(body);
   const ids = multigetIds(hrefs, target.workspaceId, origin);
-  const cards = yield* ctx.store.cards(target.workspaceId, Arr.getSomes(ids));
+  const cards = yield* ctx.store.cards(target.workspaceId, Arr.dedupe(Arr.getSomes(ids)));
   const byId = new Map(Arr.map(cards, (card) => [card.id, card] as const));
   const responses = Arr.map(hrefs, (href, index) => {
     const card = Option.flatMap(Option.fromNullishOr(ids[index]), (id) =>
@@ -205,8 +224,10 @@ const getCard = Effect.fn("Dav.getCard")(function* (
   target: DavTarget,
   ifNoneMatch: string | undefined,
 ) {
+  if (target._tag === "Unknown") return notFound;
   if (target._tag !== "Card") return empty(405, { allow: "OPTIONS, PROPFIND, REPORT" });
-  if (!(yield* ctx.enter(target.workspaceId))) return notFound;
+  const refusal = yield* Effect.map(ctx.enter(target.workspaceId), denied);
+  if (refusal !== undefined) return refusal;
   const cards = yield* ctx.store.cards(target.workspaceId, [target.contactId]);
   const card = cards[0];
   if (card === undefined) return notFound;
@@ -221,12 +242,13 @@ const getCard = Effect.fn("Dav.getCard")(function* (
 const readBody = Effect.fn("Dav.readBody")(function* (
   request: HttpServerRequest.HttpServerRequest,
 ) {
-  if (Number(request.headers["content-length"] ?? "0") > BODY_MAX_BYTES) return Option.none();
+  if (Number(request.headers["content-length"] ?? "0") > BODY_MAX_BYTES) return empty(413);
   const text = yield* request.text.pipe(
     Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(BODY_MAX_BYTES)),
-    Effect.option,
+    Effect.result,
   );
-  return text;
+  if (Result.isSuccess(text)) return text.success;
+  return isRequestBodyTooLarge(text.failure) ? empty(413) : empty(400);
 });
 
 const optionsResponse = empty(200, {
@@ -252,32 +274,31 @@ const dispatch = Effect.fn("Dav.dispatch")(function* (
     return yield* getCard(ctx, target, request.headers["if-none-match"]);
   }
   const body = yield* readBody(request);
-  if (Option.isNone(body)) return empty(413);
-  if (hasDoctype(body.value)) return empty(400);
+  if (!Predicate.isString(body)) return body;
+  if (hasDoctype(body)) return empty(400);
   if (request.method === "PROPFIND") return yield* propfind(ctx, target);
-  return yield* report(ctx, target, body.value, origin);
+  return yield* report(ctx, target, body, origin);
 });
 
 const contextFor = (deps: DavDeps, key: DavKey, depth: string | undefined): DavContext => ({
   store: deps.store,
   key,
   depth,
-  enter: (workspaceId) =>
-    enterDavWorkspace(deps.workspaces, key, workspaceId).pipe(Effect.map(Option.isSome)),
+  enter: (workspaceId) => enterDavWorkspace(deps.workspaces, key, workspaceId),
 });
 
 const handleDav = Effect.fn("Dav.handle")(function* (deps: DavDeps) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   if (request.method === "OPTIONS") return optionsResponse;
   if (!READ_METHODS.has(request.method)) return empty(405, { allow: ALLOW });
+  if (!isCanonicalDavPath(new URL(request.url, deps.origin).pathname)) return notFound;
   const key = yield* authenticateDav(deps.resolver, deps.origin, request.headers["authorization"]);
   if (Option.isNone(key)) return empty(401, { "www-authenticate": DAV_REALM });
   const decision = yield* deps.limiter.consume(`dav:${key.value.keyId}`, RATE_LIMITS.dav);
   if (!decision.allowed) return empty(503, { "retry-after": String(decision.retryAfterSeconds) });
-  return yield* dispatch(
-    request,
-    contextFor(deps, key.value, request.headers["depth"]),
-    deps.origin,
+  const ctx = contextFor(deps, key.value, request.headers["depth"]);
+  return yield* dispatch(request, ctx, deps.origin).pipe(
+    Effect.catchTag("Unavailable", () => Effect.succeed(empty(503, { "retry-after": "30" }))),
   );
 });
 
@@ -292,7 +313,11 @@ export const DavRoutesLive = HttpRouter.use(
       limiter: yield* RateLimiter,
       store: makeDavStore(sql),
     };
-    const handler = handleDav(deps).pipe(Effect.catchCause(() => Effect.succeed(empty(500))));
+    const handler = handleDav(deps).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logError("CardDAV request failed", cause).pipe(Effect.as(empty(500))),
+      ),
+    );
     yield* router.add("*", "/dav/*", handler);
     yield* router.add(
       "*",

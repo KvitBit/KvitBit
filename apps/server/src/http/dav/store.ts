@@ -44,7 +44,7 @@ const toCard = (row: CardRow): DavCard => ({
   vcard: {
     uid: `urn:uuid:${row.id}`,
     name: row.name,
-    organization: row.ico === null ? null : row.name,
+    organization: row.ico === null && row.dic === null && row.legal_form === null ? null : row.name,
     street: row.street,
     city: row.city,
     postalCode: row.postal_code,

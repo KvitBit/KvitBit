@@ -9,6 +9,7 @@ import * as Str from "effect/String";
 export const escapeXml = (text: string): string =>
   Fn.pipe(
     text,
+    Str.replace(XML_INVALID, ""),
     Str.replaceAll("&", "&amp;"),
     Str.replaceAll("<", "&lt;"),
     Str.replaceAll(">", "&gt;"),
@@ -29,7 +30,10 @@ const unescapeXml = (text: string): string =>
 
 const MULTIGET = /<(?:[\w.-]+:)?addressbook-multiget[\s/>]/u;
 const DOCTYPE = /<!DOCTYPE/iu;
-const HREF = /<((?:[\w.-]+:)?)href\b[^>]*>([^<]*)<\/\1href\s*>/gu;
+const HREF = /<((?:[\w.-]+:)?)href\b[^<>]*>([^<]*)<\/\1href\s*>/gu;
+// XML 1.0 forbids these code points even when escaped.
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching control characters is the point
+const XML_INVALID = /[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/gu;
 
 /** True when the body is an `addressbook-multiget` REPORT (any namespace prefix). */
 export const isAddressbookMultiget = (body: string): boolean => MULTIGET.test(body);

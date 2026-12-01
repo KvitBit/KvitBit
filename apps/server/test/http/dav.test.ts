@@ -79,12 +79,19 @@ describe("/dav discovery and routing", () => {
 
   test("/dav is not served by the SPA fallback", async () => {
     const res = await dav("/dav/nothing/here/at/all", "GET", { headers: auth() });
-    expect(res.status).toBe(405);
+    expect(res.status).toBe(404);
+    const book = await dav(`/dav/${workspaceId}/`, "GET", { headers: auth() });
+    expect(book.status).toBe(405);
     const bare = await dav("/dav", "PROPFIND", { headers: { ...auth(), depth: "0" } });
     expect(bare.status).toBe(207);
     const unknown = await dav("/dav/not-a-uuid/", "PROPFIND", { headers: auth() });
     expect(unknown.status).toBe(404);
   });
+});
+
+test("non-canonical casing of /dav is not served", async () => {
+  const res = await dav(`/DAV/${workspaceId}/`, "PROPFIND", { headers: { ...auth(), depth: "1" } });
+  expect(res.status).toBe(404);
 });
 
 describe("/dav authentication", () => {
@@ -106,11 +113,24 @@ describe("/dav authentication", () => {
     expect(res.status).toBe(401);
   });
 
-  test("a key without contacts:read cannot see the book", async () => {
+  test("a member key without contacts:read is forbidden", async () => {
     const res = await dav(`/dav/${workspaceId}/`, "PROPFIND", {
       headers: { ...auth(["documents:read"]), depth: "0" },
     });
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(403);
+    const root = await dav("/dav/", "PROPFIND", {
+      headers: { ...auth(["documents:read"]), depth: "1" },
+    });
+    expect(root.status).toBe(403);
+  });
+
+  test("a non-ASCII or control-character password is a 401, not a crash", async () => {
+    for (const password of ["kvb_\u20ac", "kvb_a\r\nx-evil: 1"]) {
+      const headers = { authorization: `Basic ${Buffer.from(`u:${password}`).toString("base64")}` };
+      // biome-ignore lint/performance/noAwaitInLoops: two sequential probes
+      const res = await dav("/dav/", "PROPFIND", { headers });
+      expect(res.status).toBe(401);
+    }
   });
 
   test("another workspace answers 404", async () => {
@@ -225,6 +245,33 @@ describe("/dav REPORT and GET", () => {
     expect(body).toContain(
       `<d:href>/dav/${workspaceId}/${ARCHIVED_CONTACT}.vcf</d:href><d:status>HTTP/1.1 404`,
     );
+  });
+
+  test("malformed, foreign and duplicate hrefs answer per href", async () => {
+    const alice = `/dav/${workspaceId}/${ALICE_CONTACT}.vcf`;
+    const res = await dav(`/dav/${workspaceId}/`, "REPORT", {
+      headers: auth(),
+      body: multiget(["http://[bad", `https://evil.test${alice}`, alice, alice]),
+    });
+    expect(res.status).toBe(207);
+    const body = await res.text();
+    expect(body).toContain("<d:href>http://[bad</d:href><d:status>HTTP/1.1 404");
+    expect(body).toContain(`<d:href>https://evil.test${alice}</d:href><d:status>HTTP/1.1 404`);
+    expect(Str.split(body, "BEGIN:VCARD").length).toBe(3);
+  });
+
+  test("control characters never reach the XML", async () => {
+    await h.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`update contacts set note = ${"bell\u0007here"} where id = ${ALICE_CONTACT}`;
+      }),
+    );
+    const res = await dav(`/dav/${workspaceId}/`, "REPORT", {
+      headers: auth(),
+      body: multiget([`/dav/${workspaceId}/${ALICE_CONTACT}.vcf`]),
+    });
+    expect(await res.text()).not.toContain("\u0007");
   });
 
   test("other REPORT types are refused", async () => {
