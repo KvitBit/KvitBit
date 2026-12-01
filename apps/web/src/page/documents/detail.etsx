@@ -18,7 +18,7 @@ import {
   type WorkspaceId,
 } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
-import { I18n } from "@kvitbit/ui-port";
+import { Format, I18n } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
@@ -2550,7 +2550,14 @@ const renderDocumentDates = (
         ? [
             [
               txt(locale, "bankAccount"),
-              <Mono value={issuer.bankAccount.iban ?? issuer.bankAccount.accountNumber ?? "—"} />,
+              <Mono
+                value={
+                  Format.formatBankAccount({
+                    ...issuer.bankAccount,
+                    currency: doc.totals.gross.currency,
+                  }) ?? "—"
+                }
+              />,
             ] as const,
           ]
         : []),

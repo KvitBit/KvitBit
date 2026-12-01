@@ -13,8 +13,10 @@ export {
   parseAddress,
 } from "./address";
 export {
+  type BankAccountDisplayInput,
   type CzechAccount,
   czechAccountToIban,
+  formatBankAccount,
   formatCzechAccount,
   formatIban,
   ibanToCzechAccount,
