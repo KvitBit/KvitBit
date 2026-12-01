@@ -73,9 +73,11 @@ const makeFakes = (contacts: ReadonlyArray<ContactId>) =>
         workspaceId: WORKSPACE_A,
         bookId: BOOK,
         name: "Office NAS",
-        kind: "carddav",
-        url: "https://dav.example.test/books/1/",
-        authCiphertext: null,
+        connection: {
+          kind: "carddav",
+          url: "https://dav.example.test/books/1/",
+          authCiphertext: null,
+        },
       }),
       alerts: yield* Ref.make<ReadonlyArray<AlertInput>>([]),
       reachable: yield* Ref.make(false),
@@ -96,8 +98,8 @@ const makeFakes = (contacts: ReadonlyArray<ContactId>) =>
           Effect.flatMap(Ref.get(fakes.sealOk), (sealed) =>
             sealed
               ? Effect.succeed({
-                  kind: row.kind,
-                  url: row.url,
+                  kind: row.connection.kind,
+                  url: row.connection.url,
                   basic: null,
                   timeout: "workflow" as const,
                 })

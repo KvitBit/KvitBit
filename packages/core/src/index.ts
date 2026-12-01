@@ -71,10 +71,6 @@ export {
 } from "./jobs";
 // Each module's full surface (row types, tables, job steps, pure helpers), namespaced -------
 export * as AddressBooksModule from "./modules/addressBooks";
-export * as AddressBookHealthMachine from "./modules/addressBooks/health";
-export { AddressBookHealthRepo } from "./modules/addressBooks/healthRepo";
-export { AlertSink, RemoteAddressBook, SecretBox } from "./modules/addressBooks/ports";
-export * as AddressBookProbe from "./modules/addressBooks/probe";
 // Module layers, flat ---------------------------------------------------------------------
 // Ports the adapters and apps/server implement, flat --------------------------------------
 export {
@@ -88,6 +84,8 @@ export {
   RemoteAddressBook,
   SecretBox,
 } from "./modules/addressBooks";
+export * as AddressBookHealthMachine from "./modules/addressBooks/health";
+export * as AddressBookProbe from "./modules/addressBooks/probe";
 export * as ContactsModule from "./modules/contacts";
 export { ContactSnapshotsLive, ContactsLive, ContactsRepo } from "./modules/contacts";
 export * as DocumentsModule from "./modules/documents";
