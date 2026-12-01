@@ -54,7 +54,7 @@ const failure = (reason: FailureReason): HealthEvent => ({
   reason,
 });
 
-/** Reachability as a health event; sealed credentials that fail to open count as `credentials`. */
+/** Reachability as a health event; a sealed secret that fails to open is its own reason. */
 const reach = Effect.fn("AddressBookProbe.reach")(function* (row: AddressBookHealthRow) {
   const anchors = yield* AddressBookAnchors;
   const remote = yield* RemoteAddressBook;
@@ -69,7 +69,7 @@ const reach = Effect.fn("AddressBookProbe.reach")(function* (row: AddressBookHea
     case "RemoteRefused":
       return failure("refused");
     case "SecretBoxError":
-      return failure("credentials");
+      return failure("sealed_credentials");
   }
 });
 

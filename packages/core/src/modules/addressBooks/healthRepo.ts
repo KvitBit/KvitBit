@@ -38,6 +38,10 @@ export class AddressBookHealthRepo extends Context.Service<
     readonly listDue: (
       now: string,
     ) => Effect.Effect<ReadonlyArray<AddressBookHealthRow>, StoreUnavailable>;
+    /**
+     * Inside a transaction this must lock the row (`FOR UPDATE`): the probe re-reads it there to
+     * apply only its own `probeAttempt`, and refresh transitions write through the same lock.
+     */
     readonly get: (
       workspaceId: WorkspaceId,
       bookId: string,

@@ -43,9 +43,16 @@ const schedulesFor = Effect.fn("schedulesFor")(function* (
 });
 
 const write = Effect.fn("writePause")(
-  function* (before: ScheduleRow, patch: Partial<ScheduleRow>, reason: string) {
+  function* (
+    before: ScheduleRow,
+    applies: (row: ScheduleRow) => boolean,
+    patch: Partial<ScheduleRow>,
+    reason: string,
+  ) {
     const repo = yield* RecurringRepo;
     const locked = yield* repo.lockSchedule(before.workspaceId, before.id);
+    // Re-check under the lock: a concurrent run may have paused or resumed it meanwhile.
+    if (!applies(locked)) return 0;
     const next = yield* repo.updateSchedule({ ...locked, ...patch }, locked.revision);
     // The pending occurrence names the System job; it is the one held back (J1).
     const occurrence = locked.nextOccurrence;
@@ -64,32 +71,45 @@ const write = Effect.fn("writePause")(
         reason,
       });
     }
-    return next;
+    return 1;
   },
   Effect.catchTag(["NotFound", "Conflict", "UniqueViolation"], (e) => Effect.die(e)),
 );
 
 /**
- * Pause the running schedules billing `contacts`. Already paused ones keep their reason, so
- * a user pause never turns into a health pause. Returns how many were paused.
+ * Whether a health pause `why` takes this schedule. Other pauses keep their reason, so a user
+ * or IssueCode pause never turns into a health pause; a missing card overrides a damaged
+ * book's pause, since reconnecting must not resume a schedule whose card is gone.
  */
+const pausable =
+  (why: AddressBookPause) =>
+  (s: ScheduleRow): boolean =>
+    s.nextOccurrence !== null &&
+    (s.pausedAt === null ||
+      (why === ADDRESS_BOOK_CARD_MISSING && s.pausedError === ADDRESS_BOOK_DAMAGED));
+
+const resumable =
+  (why: AddressBookPause) =>
+  (s: ScheduleRow): boolean =>
+    s.pausedAt !== null && s.pausedError === why;
+
+const sum = (counts: ReadonlyArray<number>) => EffectArray.reduce(counts, 0, (a, b) => a + b);
+
+/** Pause the schedules billing `contacts` that `pausable` admits; returns how many. */
 export const pauseForContacts = Effect.fn("Recurring.pauseForContacts")(function* (
   workspaceId: WorkspaceId,
   contacts: ReadonlyArray<ContactId>,
   why: AddressBookPause,
 ) {
+  const applies = pausable(why);
   const schedules = yield* schedulesFor(workspaceId, contacts);
-  const running = EffectArray.filter(
-    schedules,
-    (s) => s.pausedAt === null && s.nextOccurrence !== null,
-  );
   const at = yield* nowIso;
-  yield* Effect.forEach(
-    running,
-    (s) => write(s, { pausedAt: at, pausedReason: null, pausedError: why }, why),
+  const counts = yield* Effect.forEach(
+    EffectArray.filter(schedules, applies),
+    (s) => write(s, applies, { pausedAt: at, pausedReason: null, pausedError: why }, why),
     { concurrency: 1 },
   );
-  return running.length;
+  return sum(counts);
 });
 
 /**
@@ -101,18 +121,19 @@ export const resumeForContacts = Effect.fn("Recurring.resumeForContacts")(functi
   contacts: ReadonlyArray<ContactId>,
   why: AddressBookPause,
 ) {
+  const applies = resumable(why);
   const schedules = yield* schedulesFor(workspaceId, contacts);
-  const paused = EffectArray.filter(schedules, (s) => s.pausedAt !== null && s.pausedError === why);
   const day = yield* today;
-  yield* Effect.forEach(
-    paused,
+  const counts = yield* Effect.forEach(
+    EffectArray.filter(schedules, applies),
     (s) =>
       write(
         s,
+        applies,
         { pausedAt: null, pausedReason: null, pausedError: null, catchUpThrough: day },
         `${why} cleared`,
       ),
     { concurrency: 1 },
   );
-  return paused.length;
+  return sum(counts);
 });

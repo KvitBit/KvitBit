@@ -28,8 +28,11 @@ export interface HealthState {
   readonly nextProbeAt: string | null;
 }
 
-/** 401/403 arrive as `credentials` and stay transient (design §5); egress refusals as `refused`. */
-export type FailureReason = RemoteUnavailable["reason"] | "refused";
+/**
+ * 401/403 arrive as `credentials` and stay transient (design §5); egress refusals as
+ * `refused`; a sealed secret that fails to open (key rotation, corruption) as `sealed_credentials`.
+ */
+export type FailureReason = RemoteUnavailable["reason"] | "refused" | "sealed_credentials";
 
 /** A refresh failure only opens an outage; probes drive the schedule and the attempt counter. */
 export type EventSource = "probe" | "refresh";
