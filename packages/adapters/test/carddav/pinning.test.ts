@@ -6,7 +6,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import { defaultPolicy, type EgressPolicy, makeEgress } from "../../src/carddav";
-import { outcome, startServer, testPolicy } from "./harness";
+import { outcome, startServer, startSniServer, testPolicy } from "./harness";
 
 const redirect = (to: string, status = 302) =>
   Effect.succeed(new Response(null, { status, headers: { location: to } }));
@@ -100,5 +100,15 @@ describe("URL guard with the production address policy", () => {
     ["not a url", "not a URL"],
   ])("%s is refused", async (url, reason) => {
     expect(await get(production, url)).toContain(reason);
+  });
+});
+
+describe("SNI", () => {
+  const sni = startSniServer(["carddav.test"]);
+  afterAll(() => sni.server.stop(true));
+
+  test("the pinned connect sends the original name as SNI", async () => {
+    const { policy } = testPolicy({ port: sni.port, table });
+    expect(await get(policy, `https://carddav.test:${sni.port}/plain`)).toBe("success");
   });
 });

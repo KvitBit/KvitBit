@@ -13,6 +13,7 @@ import * as Result from "effect/Result";
 import {
   type BookIndex,
   type BookIndexLimits,
+  CARD_OVERHEAD,
   DEFAULT_LIMITS,
   entryBytes,
   type IndexEntry,
@@ -116,7 +117,7 @@ const listCarddav = Effect.fn("CarddavClient.listCarddav")(function* (
   if (response.status !== 207) return yield* statusError(response.status);
   const responses = yield* fromResult(parseMultistatus(response.body));
   const { changed, kept } = splitByEtag(Arr.filter(responses, isMember), previous?.cards ?? []);
-  const fresh = yield* multiget(ctx, book, changed);
+  const fresh = yield* multiget(ctx, book, changed, entryBytes(kept));
   return yield* store(ctx, key, { url: book.url, etag: null, cards: [...kept, ...fresh] });
 });
 
@@ -134,20 +135,38 @@ const listVcf = Effect.fn("CarddavClient.listVcf")(function* (
   return yield* store(ctx, key, { url: book.url, etag, cards });
 });
 
+/**
+ * Fetches changed cards batch by batch, enforcing the per-book cap on the running total so a
+ * hostile book is refused after at most one over-cap batch, not after the whole download.
+ */
 const multiget = Effect.fn("CarddavClient.multiget")(function* (
   ctx: Ctx,
   book: BookConnection,
   hrefs: readonly string[],
+  keptBytes: number,
 ) {
-  const batches = yield* Effect.forEach(
+  const cap = ctx.index.limits.perBookBytes;
+  if (keptBytes + hrefs.length * CARD_OVERHEAD > cap) return yield* overCap();
+  const result = yield* Effect.reduce(
     Arr.chunksOf(hrefs, MULTIGET_BATCH),
-    (batch) => multigetBatch(ctx, book, batch),
-    {
-      concurrency: 1,
-    },
+    (): Gathered => ({ bytes: keptBytes, cards: [] }),
+    (acc, batch) =>
+      Effect.flatMap(multigetBatch(ctx, book, batch), (cards) => {
+        const bytes = acc.bytes + entryBytes(cards);
+        return bytes > cap
+          ? Effect.fail(overCap())
+          : Effect.succeed({ bytes, cards: [...acc.cards, ...cards] });
+      }),
   );
-  return Arr.flatten(batches);
+  return result.cards;
 });
+
+interface Gathered {
+  readonly bytes: number;
+  readonly cards: readonly RemoteCardData[];
+}
+
+const overCap = () => unavailable("too_large", "address book over the per-book size limit");
 
 const multigetBatch = Effect.fn("CarddavClient.multigetBatch")(function* (
   ctx: Ctx,
@@ -158,7 +177,11 @@ const multigetBatch = Effect.fn("CarddavClient.multigetBatch")(function* (
   const response = yield* request(ctx, book, "REPORT", book.url, headers, multigetBody(hrefs));
   if (response.status !== 207) return yield* statusError(response.status);
   const responses = yield* fromResult(parseMultistatus(response.body));
-  const found = Arr.filter(responses, (r) => r.status === 200 && r.addressData !== null);
+  const requested = new Set(hrefs);
+  const found = Arr.filter(
+    responses,
+    (r) => r.status === 200 && r.addressData !== null && requested.has(r.href),
+  );
   const parsed = yield* Effect.forEach(found, (r) => cardsOf(r), { concurrency: 1 });
   return Arr.flatten(parsed);
 });
@@ -174,7 +197,7 @@ const store = Effect.fn("CarddavClient.store")(function* (
   const bytes = entryBytes(entry.cards);
   if (bytes > ctx.index.limits.perBookBytes) {
     yield* Effect.sync(() => ctx.index.delete(key));
-    return yield* unavailable("too_large", "address book over the per-book size limit");
+    return yield* overCap();
   }
   yield* Effect.sync(() => ctx.index.set(key, { ...entry, bytes, fetchedAt: ctx.now() }));
   return entry.cards;

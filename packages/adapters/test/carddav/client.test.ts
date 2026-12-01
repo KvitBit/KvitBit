@@ -347,3 +347,34 @@ describe("council hardening", () => {
     expect(await failure(client.probe(book()))).toStartWith("refused:");
   });
 });
+
+describe("per-book cap during listing", () => {
+  const bigNote = (i: number) => `NOTE:${Str.repeat(10_000)("x")}${i}`;
+  const fill = () => {
+    state.cards = new Map(
+      Arr.map(Arr.range(1, 300), (i) => {
+        const text = Str.replace(
+          "END:VCARD",
+          `${bigNote(i)}\r\nEND:VCARD`,
+        )(vcard(`uid-${i}`, `P${i}`));
+        return [`/book/c${i}.vcf`, { etag: `"${i}"`, text }] as const;
+      }),
+    );
+  };
+
+  test("refuses after the first batch that crosses the cap", async () => {
+    fill();
+    expect(await failure(makeClient({ perBookBytes: 100_000 }).list("ws", "huge", book()))).toBe(
+      "unavailable:too_large",
+    );
+    expect(Arr.map(seen, (s) => s.method)).toEqual(["PROPFIND", "REPORT"]);
+  });
+
+  test("refuses from the PROPFIND member count before any multiget", async () => {
+    fill();
+    expect(await failure(makeClient({ perBookBytes: 10_000 }).list("ws", "huge", book()))).toBe(
+      "unavailable:too_large",
+    );
+    expect(Arr.map(seen, (s) => s.method)).toEqual(["PROPFIND"]);
+  });
+});

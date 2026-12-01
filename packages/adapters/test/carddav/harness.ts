@@ -1,4 +1,5 @@
 /** Local TLS server, pinned-egress policy and failure rendering shared by the CardDAV tests. */
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import {
@@ -33,12 +34,19 @@ const record = (req: Request) =>
   );
 
 /** HTTPS server on 127.0.0.1 with a cert for `carddav.test` and `other.test`. */
-export const startServer = (handler: (seen: Seen) => Effect.Effect<Response>) => {
+const serve = (
+  handler: (seen: Seen) => Effect.Effect<Response>,
+  /** Serve certificates only for these SNI names, so a missing SNI fails the handshake. */
+  sniOnly?: readonly string[],
+) => {
   const seen: Seen[] = [];
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    tls: { cert: CERT, key: KEY },
+    tls:
+      sniOnly === undefined
+        ? { cert: CERT, key: KEY }
+        : Arr.map(sniOnly, (serverName) => ({ serverName, cert: CERT, key: KEY })),
     fetch: (req) =>
       Effect.runPromise(
         record(req).pipe(
@@ -82,3 +90,9 @@ const render = (error: CarddavError): string =>
 /** Runs `effect` and returns "success" or `Tag reason detail` of its failure. */
 export const outcome = (effect: Effect.Effect<unknown, CarddavError>): Promise<string> =>
   Effect.runPromise(effect.pipe(Effect.match({ onSuccess: () => "success", onFailure: render })));
+
+export const startServer = (handler: (seen: Seen) => Effect.Effect<Response>) => serve(handler);
+
+/** A server holding certificates only for `names`; a connect without matching SNI fails. */
+export const startSniServer = (names: readonly string[]) =>
+  serve(() => Effect.succeed(new Response("ok")), names);

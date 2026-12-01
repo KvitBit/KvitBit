@@ -30,7 +30,7 @@ const textBytes = (values: readonly (string | null)[]): number =>
   Arr.reduce(values, 0, (sum, value) => sum + (value?.length ?? 0) * 2);
 
 /** Fixed per-card allowance for object headers, arrays and map slots. */
-const CARD_OVERHEAD = 256;
+export const CARD_OVERHEAD = 256;
 
 /** Approximate in-memory size of one card (UTF-16 string payload plus overhead). */
 const cardBytes = (card: RemoteCardData): number =>
