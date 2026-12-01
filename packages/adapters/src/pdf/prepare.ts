@@ -90,7 +90,8 @@ export interface Prepared {
     readonly dueOn: string | null;
     readonly paymentMethod: string;
     readonly accountNumber: string | null;
-    readonly ibanBic: string | null;
+    readonly iban: string | null;
+    readonly bic: string | null;
     readonly variableSymbol: string | null;
     readonly orderNumber: string | null;
   };
@@ -104,7 +105,7 @@ export interface Prepared {
   readonly logo: string | null;
   readonly stamp: string | null;
   readonly initials: string;
-  readonly footer: string;
+  readonly footer: string | null;
   readonly brandMark: string;
 }
 
@@ -140,7 +141,7 @@ export const prepare: {
     issuerIds: partyIds(model.issuer, t),
     customerIds: partyIds(model.customer, t),
     ...paymentQr(model.paymentQr, t),
-    ...documentBranding(model, t),
+    ...documentBranding(model),
   };
 });
 
@@ -392,12 +393,6 @@ const referenceText = (ref: RenderReference | null, lang: Locale, t: Labels): st
   }
 };
 
-const ibanWithBic = (bank: DocumentRenderModel["bankAccount"]): string | null => {
-  if (bank === null || bank.iban === null) return null;
-  const iban = groupIban(bank.iban);
-  return bank.bic !== null && bank.bic !== "" ? `${iban} / ${bank.bic}` : iban;
-};
-
 const documentMetadata = (
   model: DocumentRenderModel,
   lang: Locale,
@@ -412,7 +407,11 @@ const documentMetadata = (
     dueOn: model.kind === "payment_tax_document" || dates.dueOn === null ? null : date(dates.dueOn),
     paymentMethod: t.paymentMethods[model.paymentMethod],
     accountNumber: bankAccount?.accountNumber ?? null,
-    ibanBic: ibanWithBic(bankAccount),
+    iban: bankAccount !== null && bankAccount.iban !== null ? groupIban(bankAccount.iban) : null,
+    bic:
+      bankAccount !== null && bankAccount.bic !== null && bankAccount.bic !== ""
+        ? bankAccount.bic
+        : null,
     variableSymbol: model.variableSymbol,
     orderNumber: model.orderNumber,
   };
@@ -442,11 +441,10 @@ const paymentQr = (
 
 const documentBranding = (
   model: DocumentRenderModel,
-  t: Labels,
 ): BrandingView & Pick<Prepared, "stamp" | "footer"> => ({
   ...brandingView(model.branding, model.issuer.name),
   stamp: imageTag(model.branding.stamp, "stamp-img", model.issuer.name),
-  footer: model.branding.footerText ?? t.thanks,
+  footer: model.branding.footerText,
 });
 
 const documentDisplay = (

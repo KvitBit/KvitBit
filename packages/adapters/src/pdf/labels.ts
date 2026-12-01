@@ -14,7 +14,8 @@ export interface Labels {
   readonly paid: string;
   readonly paymentMethod: string;
   readonly bankAccount: string;
-  readonly ibanBic: string;
+  readonly iban: string;
+  readonly bic: string;
   readonly variableSymbol: string;
   readonly orderNumber: string;
   readonly companyId: string;
@@ -49,7 +50,6 @@ export interface Labels {
   readonly qrSpayd: string;
   readonly qrEpc: string;
   readonly watermark: string;
-  readonly thanks: string;
   readonly cnb: string;
   readonly manualRate: string;
   readonly vatInCzk: string;
@@ -79,7 +79,8 @@ export const LABELS: Readonly<Record<Locale, Labels>> = {
     paid: "Uhrazeno",
     paymentMethod: "Forma úhrady",
     bankAccount: "Bankovní účet",
-    ibanBic: "IBAN / BIC",
+    iban: "IBAN",
+    bic: "BIC",
     variableSymbol: "Variabilní symbol",
     orderNumber: "Objednávka",
     companyId: "IČO",
@@ -114,7 +115,6 @@ export const LABELS: Readonly<Record<Locale, Labels>> = {
     qrSpayd: "QR Platba",
     qrEpc: "EPC QR (SEPA)",
     watermark: "Návrh",
-    thanks: "Děkujeme za spolupráci",
     cnb: "ČNB",
     manualRate: "kurz dodavatele",
     vatInCzk: "DPH v Kč",
@@ -163,7 +163,8 @@ export const LABELS: Readonly<Record<Locale, Labels>> = {
     paid: "Paid",
     paymentMethod: "Payment method",
     bankAccount: "Bank account",
-    ibanBic: "IBAN / BIC",
+    iban: "IBAN",
+    bic: "BIC",
     variableSymbol: "Variable symbol",
     orderNumber: "Purchase order",
     companyId: "Company ID",
@@ -198,7 +199,6 @@ export const LABELS: Readonly<Record<Locale, Labels>> = {
     qrSpayd: "QR Platba",
     qrEpc: "EPC QR (SEPA)",
     watermark: "Draft",
-    thanks: "Thank you for your business",
     cnb: "CNB",
     manualRate: "supplier rate",
     vatInCzk: "VAT in CZK",
