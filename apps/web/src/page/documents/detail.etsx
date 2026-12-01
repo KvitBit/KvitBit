@@ -2338,19 +2338,30 @@ const renderPreviewTab = (
             rowKey={(l) => l.id}
             columns={[
               { header: txt(locale, "colDesc"), cell: (l) => l.description },
-              {
-                header: txt(locale, "colQty"),
-                align: "end",
-                numeric: true,
-                cell: (l) =>
-                  `${fmtNum(locale, l.quantity)}${l.unit !== null && l.unit !== "" ? ` ${l.unit}` : ""}`,
-              },
-              {
-                header: txt(locale, "colPrice"),
-                align: "end",
-                numeric: true,
-                cell: (l) => fmtNum(locale, l.unitPrice, 2),
-              },
+              ...(Arr.some(lines, (l) => l.quantity !== null || (l.unit !== null && l.unit !== ""))
+                ? [
+                    {
+                      header: txt(locale, "colQty"),
+                      align: "end" as const,
+                      numeric: true,
+                      cell: (l: ReturnType<typeof readLines>[number]) =>
+                        l.quantity !== null
+                          ? `${fmtNum(locale, l.quantity)}${l.unit !== null && l.unit !== "" ? ` ${l.unit}` : ""}`
+                          : l.unit !== null && l.unit !== ""
+                            ? l.unit
+                            : "",
+                    },
+                    {
+                      header: txt(locale, "colPrice"),
+                      align: "end" as const,
+                      numeric: true,
+                      cell: (l: ReturnType<typeof readLines>[number]) =>
+                        l.quantity === null && (l.unit === null || l.unit === "")
+                          ? ""
+                          : fmtNum(locale, l.unitPrice, 2),
+                    },
+                  ]
+                : []),
               {
                 header: txt(locale, "colVat"),
                 align: "end",

@@ -127,7 +127,8 @@ const partialSpec = (
       // line's), both given as magnitudes. The Credit Note line keeps the original price's
       // sign and runs against the original quantity's, so it always offsets the line (a
       // discount line is credited with a positive amount); a zero effect is refused.
-      const quantity = pick.quantity ?? BigDecimal.abs(line.quantity);
+      const baseQuantity = line.quantity ?? BigDecimal.fromBigInt(1n);
+      const quantity = pick.quantity ?? BigDecimal.abs(baseQuantity);
       if (!BigDecimal.isPositive(quantity)) {
         return yield* malformed(["lines", i, "quantity"], "out_of_range");
       }
@@ -136,19 +137,12 @@ const partialSpec = (
         return yield* malformed(["lines", i, "unitPrice"], "out_of_range");
       }
       const unitPrice = BigDecimal.isNegative(line.unitPrice) ? neg(magnitude) : magnitude;
-      const credited = BigDecimal.isNegative(line.quantity) ? quantity : neg(quantity);
-      const { id: _id, ...rest } = line;
-      lines.push({
-        ...rest,
-        quantity: BigDecimal.normalize(credited),
-        unitPrice: BigDecimal.normalize(unitPrice),
-        amount: BigDecimal.normalize(BigDecimal.multiply(credited, unitPrice)),
-        itemPrice: null,
-      });
+      const credited = BigDecimal.isNegative(baseQuantity) ? quantity : neg(quantity);
+      lines.push(buildCreditedLine(line, credited, unitPrice, pick.quantity === undefined));
     }
     const totals = VatMath.calculate({
       lines: EffectArray.map(lines, (l) => ({
-        quantity: l.quantity,
+        quantity: l.quantity ?? BigDecimal.fromBigInt(1n),
         unitPrice: l.unitPrice,
         treatment: l.treatment,
       })),
@@ -161,6 +155,23 @@ const partialSpec = (
     // The original's rates, not those in force today (VatMath rates by the tax point given).
     return { lines, totals, pricesIncludeVat: original.pricesIncludeVat };
   });
+
+const buildCreditedLine = (
+  line: LineRecord,
+  quantity: BigDecimal.BigDecimal,
+  unitPrice: BigDecimal.BigDecimal,
+  quantityOmitted: boolean,
+): Omit<LineRecord, "id"> => {
+  const keepUnitless = line.quantity === null && quantityOmitted;
+  const { id: _id, ...rest } = line;
+  return {
+    ...rest,
+    quantity: keepUnitless ? null : BigDecimal.normalize(quantity),
+    unitPrice: BigDecimal.normalize(keepUnitless ? neg(unitPrice) : unitPrice),
+    amount: BigDecimal.normalize(BigDecimal.multiply(quantity, unitPrice)),
+    itemPrice: null,
+  };
+};
 
 /**
  * D7: every Credit Note bucket component is zero or of the opposite sign to the uncredited

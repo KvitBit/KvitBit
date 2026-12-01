@@ -56,6 +56,7 @@ export interface Prepared {
   readonly draft: boolean;
   readonly final: boolean;
   readonly showVat: boolean;
+  readonly showQuantityColumns: boolean;
   readonly showRecap: boolean;
   readonly lines: ReadonlyArray<LineRow>;
   readonly recap: ReadonlyArray<{
@@ -122,6 +123,10 @@ export const prepare: {
   const showVat =
     model.regime === "vat_payer" ||
     Arr.some([...treatments], (treatment) => treatment !== "outside_scope");
+  const showQuantityColumns = Arr.some(
+    model.lines,
+    (line) => line.quantity !== null || (line.unit !== null && line.unit !== ""),
+  );
 
   return {
     lang,
@@ -129,6 +134,7 @@ export const prepare: {
     ...documentDisplay(model, lang, t, final, showVat),
     final,
     showVat,
+    showQuantityColumns,
     lines: Arr.map(model.lines, (line) => lineRow(line, lang, t, money)),
     ...vatRecap(model.totals, lang, t, money),
     subtotals: subtotalRows(model.totals, final ? deductions : [], showVat, t, money),
@@ -222,12 +228,18 @@ const sumOf = (xs: ReadonlyArray<BigDecimal.BigDecimal>): BigDecimal.BigDecimal 
 type MoneyFormatter = (amount: BigDecimal.BigDecimal) => string;
 
 const lineRow = (line: RenderLine, lang: Locale, t: Labels, money: MoneyFormatter): LineRow => {
-  const quantity = formatQuantity(line.quantity, lang);
-  const unit = line.unit !== null && line.unit !== "" ? ` ${line.unit}` : "";
+  const hasUnit = line.unit !== null && line.unit !== "";
+  const isLumpSum = line.quantity === null && !hasUnit;
+  const quantity =
+    line.quantity === null
+      ? hasUnit
+        ? (line.unit ?? "")
+        : ""
+      : formatQuantity(line.quantity, lang) + (hasUnit ? ` ${line.unit}` : "");
   return {
     description: line.description,
-    quantity: quantity + unit,
-    unitPrice: money(line.unitPrice),
+    quantity,
+    unitPrice: isLumpSum ? "" : money(line.unitPrice),
     vat: treatmentShort(line, lang, t),
     total: money(line.total),
     deduction: line.role === "deduction",

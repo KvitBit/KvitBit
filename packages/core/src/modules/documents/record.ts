@@ -95,7 +95,7 @@ export const LineRecord = Schema.Struct({
   id: LineId,
   item: Schema.NullOr(PriceListItemId),
   description: Schema.String,
-  quantity: Schema.BigDecimal,
+  quantity: Schema.NullOr(Schema.BigDecimal),
   unit: Text,
   /** Document currency; excl. VAT unless the document's `pricesIncludeVat`. */
   unitPrice: Schema.BigDecimal,

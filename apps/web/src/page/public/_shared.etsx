@@ -159,7 +159,7 @@ const ParsedContact = Schema.Struct({
 const ParsedLine = Schema.Struct({
   id: Schema.optionalKey(Schema.String),
   description: Schema.String,
-  quantity: Schema.Union([Schema.String, Schema.Finite]),
+  quantity: Schema.NullOr(Schema.Union([Schema.String, Schema.Finite])),
   unit: Schema.optionalKey(NullableText),
   unitPrice: Schema.Union([Schema.String, Schema.Finite]),
   ratePercent: Schema.optionalKey(Schema.Union([Schema.String, Schema.Finite])),

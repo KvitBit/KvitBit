@@ -78,7 +78,7 @@ export interface LineSpec {
   readonly id: LineId | null;
   readonly item: PriceListItemId | null;
   readonly description: string;
-  readonly quantity: BigDecimal.BigDecimal;
+  readonly quantity: BigDecimal.BigDecimal | null;
   readonly unit: string | null;
   readonly unitPrice: BigDecimal.BigDecimal;
   readonly vat: VatTreatment | null;
@@ -209,12 +209,14 @@ const expandLine = (
   if (unitPrice === undefined)
     issues.push(issue(["lines", i, "unitPrice"], "request.malformed", { reason: "required" }));
   if (description === undefined || unitPrice === undefined) return undefined;
+  const rawUnit = line.unit === undefined ? item?.unit : line.unit;
+  const trimmedUnit = rawUnit === undefined || rawUnit === null ? "" : EffectString.trim(rawUnit);
   return {
     id: null,
     item: line.item ?? null,
     description,
-    quantity: line.quantity ?? ONE,
-    unit: line.unit ?? item?.unit ?? null,
+    quantity: line.quantity ?? null,
+    unit: trimmedUnit === "" ? null : trimmedUnit,
     unitPrice,
     vat: line.vat ?? null,
     itemVat: item?.vat ?? null,
@@ -877,7 +879,7 @@ const calculateComposition = (
     l.deduction === null
       ? [
           {
-            quantity: l.quantity,
+            quantity: l.quantity ?? ONE,
             unitPrice: unitPrices[i] ?? l.unitPrice,
             treatment: treatments[i] ?? "outside_scope",
           },
@@ -937,7 +939,10 @@ const composeLineRecords = Effect.fnUntraced(function* (
       itemVat: l.itemVat,
       treatment,
       ratePercent: l.deduction?.ratePercent ?? VatMath.rateFor(treatment, taxPoint),
-      amount: BigDecimal.normalize(BigDecimal.multiply(l.quantity, unitPrice)),
+      amount:
+        l.quantity === null
+          ? BigDecimal.normalize(unitPrice)
+          : BigDecimal.normalize(BigDecimal.multiply(l.quantity, unitPrice)),
       deducts: l.deducts,
       deductedVat: l.deduction?.vat ?? null,
       deductedVatCzk: l.deduction?.vatCzk ?? null,

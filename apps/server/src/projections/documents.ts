@@ -487,7 +487,7 @@ export const documentPdfCacheKey = (params: {
       ? params.language
       : `${params.language}-original-${params.correctionReference}`;
   return BlobKey.make(
-    `pdf/${params.workspaceId}/${params.documentId}/${params.documentRevision}/${params.workspaceRevision}/${params.template}/${variant}.pdf`,
+    `pdf/${params.workspaceId}/${params.documentId}/${params.documentRevision}/${params.workspaceRevision}/${params.template}/v2/${variant}.pdf`,
   );
 };
 

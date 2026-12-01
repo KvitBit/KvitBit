@@ -5,6 +5,7 @@ import {
   type DocumentView,
   IsoDate,
   IssuerSnapshot,
+  LineView,
   PaymentId,
 } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
@@ -314,6 +315,54 @@ describe("DocumentDetail page (Screen 11)", () => {
     const eur = loadedDetail(eurDoc, ctx);
     const eurHtml = (await renderDetail(eur.model, ctx)).html;
     expect(eurHtml).toContain("CZ72 2010 0000 0029 0250 2148");
+  });
+
+  test("omits quantity and unit-price columns when every line is lump-sum and keeps them for mixed documents", async () => {
+    const ctx = ctxFor({ route, locale: "cs" });
+    const lumpSumDoc: DocumentView = {
+      ...sampleProforma,
+      lines: [
+        LineView.make({
+          id: "01900000-0000-7000-8000-000000000101",
+          item: null,
+          description: "consulting services provided for the period 11/2026",
+          quantity: null,
+          unit: null,
+          unitPrice: "180000",
+          treatment: "standard",
+          ratePercent: "21",
+          amount: "180000",
+          deducts: null,
+        }),
+      ],
+    };
+    const lumpSumHtml = (await renderDetail(loadedDetail(lumpSumDoc, ctx).model, ctx)).html;
+    expect(lumpSumHtml).toContain("consulting services provided for the period 11/2026");
+    expect(lumpSumHtml).not.toContain(">Množství<");
+    expect(lumpSumHtml).not.toContain(">Cena / ks<");
+
+    const mixedDoc: DocumentView = {
+      ...sampleProforma,
+      lines: [
+        ...lumpSumDoc.lines,
+        LineView.make({
+          id: "01900000-0000-7000-8000-000000000102",
+          item: null,
+          description: "Support hours",
+          quantity: "2",
+          unit: "hod",
+          unitPrice: "2000",
+          treatment: "standard",
+          ratePercent: "21",
+          amount: "4000",
+          deducts: null,
+        }),
+      ],
+    };
+    const mixedHtml = (await renderDetail(loadedDetail(mixedDoc, ctx).model, ctx)).html;
+    expect(mixedHtml).toContain(">Množství<");
+    expect(mixedHtml).toContain(">Cena / ks<");
+    expect(mixedHtml).toContain("2 hod");
   });
 
   test("renders cs and en via SSR", async () => {

@@ -463,8 +463,8 @@ const hydrateTemplateForm = (model: Model, tpl: TemplateViewData): Model => {
   const lines: Array<TemplateLineForm> = Arr.map(tpl.input.lines, (l, idx) => ({
     key: `tl-${idx + 1}`,
     description: l.description ?? "",
-    quantity: l.quantity !== undefined ? decimalToInput(l.quantity) : "1",
-    unit: l.unit ?? "ks",
+    quantity: l.quantity !== undefined && l.quantity !== null ? decimalToInput(l.quantity) : "",
+    unit: l.unit ?? "",
     unitPrice: l.unitPrice !== undefined ? decimalToInput(l.unitPrice) : "0",
     vat: l.vat ?? "standard",
   }));
