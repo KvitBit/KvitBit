@@ -4,15 +4,18 @@
  * `system_notices` (managed with `bun run notice`); plus the ADR-0010 push device registry,
  * whose responses never carry a token.
  */
+
+import { parseSubscription } from "@kvitbit/adapters/push";
 import { Api, CurrentPrincipal, type PushDeviceView } from "@kvitbit/api-contract";
 import { Inbox, type InboxPage, PushDevices } from "@kvitbit/core";
-import type { PushDeviceId } from "@kvitbit/domain/contract";
+import { Invalid, type PushDeviceId } from "@kvitbit/domain/contract";
 import { PushSender } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -85,6 +88,11 @@ const toPage = (page: InboxPage) => ({
   })),
 });
 
+// A Web Push endpoint must be a known push service (SSRF guard, see parseSubscription).
+const undeliverableSubscription = Invalid.make({
+  issues: [{ path: ["token"], code: "request.malformed" }],
+});
+
 const currentUserId = Effect.map(CurrentPrincipal, (p) => p.userId);
 
 /** ADR-0010 push device handlers; tokens go in, only `PushDeviceView`s come out. */
@@ -93,15 +101,18 @@ const pushHandlers = (devices: PushDevices["Service"], sender: PushSender["Servi
     Effect.map(Effect.flatMap(currentUserId, devices.list), (rows) => ({
       devices: Arr.map(rows, toDeviceView),
     })),
-  register: ({
+  register: Effect.fn("PushDevicesHttp.register")(function* ({
     payload,
   }: {
     readonly payload: Parameters<PushDevices["Service"]["register"]>[1];
-  }) =>
-    Effect.map(
-      Effect.flatMap(currentUserId, (userId) => devices.register(userId, payload)),
-      toDeviceView,
-    ),
+  }) {
+    if (payload.platform === "web_push" && Option.isNone(parseSubscription(payload.token))) {
+      return yield* undeliverableSubscription;
+    }
+    const userId = yield* currentUserId;
+    const row = yield* devices.register(userId, payload);
+    return toDeviceView(row);
+  }),
   revoke: ({ params }: { readonly params: { readonly id: PushDeviceId } }) =>
     Effect.flatMap(currentUserId, (userId) => devices.revoke(userId, params.id)),
   sendTest: ({ params }: { readonly params: { readonly id: PushDeviceId } }) =>

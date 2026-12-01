@@ -4,6 +4,7 @@
  * subscription is gone, 429/5xx/network are transient.
  */
 import { type OutboundPush, PushSender, PushTokenInvalid } from "@kvitbit/domain/ports";
+import * as Arr from "effect/Array";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Base64Url from "effect/encoding/Base64Url";
@@ -13,6 +14,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import {
   type HttpOutcome,
   notAccepted,
@@ -58,13 +60,33 @@ export interface ParsedSubscription {
   readonly auth: Uint8Array<ArrayBuffer>;
 }
 
-/** The stored `PushSubscription.toJSON()` string; `None` when it can never be delivered to. */
+// Only browser vendors' push services: an arbitrary endpoint would let a user aim server POSTs
+// at internal addresses (SSRF). Exact hosts or `.suffix` matches.
+const PUSH_SERVICE_HOSTS = [
+  "fcm.googleapis.com",
+  "updates.push.services.mozilla.com",
+  ".push.services.mozilla.com",
+  ".push.apple.com",
+  ".notify.windows.com",
+] as const;
+
+/** Whether `hostname` belongs to a known Web Push service. */
+export const isPushServiceHost = (hostname: string): boolean =>
+  Arr.some(PUSH_SERVICE_HOSTS, (allowed) =>
+    Str.startsWith(".")(allowed) ? Str.endsWith(allowed)(hostname) : hostname === allowed,
+  );
+
+/**
+ * The stored `PushSubscription.toJSON()` string; `None` when it can never be delivered to,
+ * including endpoints outside the known push services.
+ */
 export const parseSubscription = (token: string): Option.Option<ParsedSubscription> =>
   Option.flatMap(decodeSubscription(token), (sub) => {
     const endpoint = URL.parse(sub.endpoint);
     const p256dh = b64url(sub.keys.p256dh);
     const auth = b64url(sub.keys.auth);
     if (endpoint === null || endpoint.protocol !== "https:") return Option.none();
+    if (endpoint.port !== "" || !isPushServiceHost(endpoint.hostname)) return Option.none();
     if (Option.isNone(p256dh) || p256dh.value.byteLength !== 65) return Option.none();
     if (Option.isNone(auth) || auth.value.byteLength !== 16) return Option.none();
     return Option.some({ endpoint, p256dh: p256dh.value, auth: auth.value });

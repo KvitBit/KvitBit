@@ -141,6 +141,16 @@ describe("push devices (session only)", () => {
     expect(await off.json()).toEqual({ enabled: false, publicKey: null });
   });
 
+  test("a Web Push endpoint outside the known push services is 422", async () => {
+    await start(true);
+    const token = encodeBody({
+      endpoint: "https://10.0.0.5/internal",
+      keys: { p256dh: "x", auth: "x" },
+    });
+    const res = await register(token, olga, "web_push");
+    expect(res.status).toBe(422);
+  });
+
   test("register is 422 while push is disabled", async () => {
     await start(false);
     const res = await register("tok");

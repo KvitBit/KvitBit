@@ -87,7 +87,9 @@ export const makePushLayers = ({
 }): Layer.Layer<PushSender | PushTokenCipher> =>
   Layer.merge(
     Layer.effect(PushSender, acquirePushSender(resolved)).pipe(
+      // A push service never redirects; following one would bypass the endpoint host allowlist.
       Layer.provide(FetchHttpClient.layer),
+      Layer.provide(Layer.succeed(FetchHttpClient.RequestInit, { redirect: "manual" })),
     ),
     cipherLayer(env, resolved),
   );

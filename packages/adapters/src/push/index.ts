@@ -37,6 +37,7 @@ export {
   classifyWebPushStatus,
   encryptAes128gcm,
   importVapidKey,
+  isPushServiceHost,
   layerWebPush,
   makeWebPushSender,
   parseSubscription,

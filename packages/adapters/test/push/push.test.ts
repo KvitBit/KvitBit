@@ -64,7 +64,7 @@ const RFC = {
   body: "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN",
 };
 
-const subscriptionJson = (endpoint = "https://push.example.com/send/abc") =>
+const subscriptionJson = (endpoint = "https://fcm.googleapis.com/fcm/send/abc") =>
   toJson({ endpoint, keys: { p256dh: RFC.uaPublic, auth: RFC.auth } });
 
 const push = (overrides: Partial<OutboundPush> = {}): OutboundPush => ({
@@ -199,16 +199,28 @@ describe("Web Push encryption (RFC 8291)", () => {
 
   test("parses only deliverable https subscriptions", () => {
     const bad = [
-      subscriptionJson("http://push.example.com/x"),
+      subscriptionJson("http://fcm.googleapis.com/x"),
+      subscriptionJson("https://10.0.0.5/internal"),
+      subscriptionJson("https://169.254.169.254/latest"),
+      subscriptionJson("https://localhost/x"),
+      subscriptionJson("https://push.example.com/x"),
+      subscriptionJson("https://fcm.googleapis.com.evil.cz/x"),
+      subscriptionJson("https://fcm.googleapis.com:8443/x"),
       "not json",
       toJson({ endpoint: "https://x", keys: { p256dh: "AA", auth: "AA" } }),
     ];
-    expect(parseSubscription(subscriptionJson()).pipe(Option.isSome)).toBe(true);
-    expect(Arr.map(bad, (t) => parseSubscription(t).pipe(Option.isNone))).toEqual([
-      true,
-      true,
-      true,
-    ]);
+    const good = [
+      subscriptionJson(),
+      subscriptionJson("https://updates.push.services.mozilla.com/wpush/v2/x"),
+      subscriptionJson("https://web.push.apple.com/x"),
+      subscriptionJson("https://wns2-db5p.notify.windows.com/w/?token=x"),
+    ];
+    expect(Arr.map(good, (t) => parseSubscription(t).pipe(Option.isSome))).toEqual(
+      Arr.map(good, () => true),
+    );
+    expect(Arr.map(bad, (t) => parseSubscription(t).pipe(Option.isNone))).toEqual(
+      Arr.map(bad, () => true),
+    );
   });
 
   test("VAPID JWT verifies under the public key", async () => {
@@ -253,7 +265,7 @@ describe("WebPushSender", () => {
     const { exit, seen, config } = await send({ status: 201 });
     expect(Exit.isSuccess(exit)).toBe(true);
     const req = seen[0];
-    expect(req?.url).toBe("https://push.example.com/send/abc");
+    expect(req?.url).toBe("https://fcm.googleapis.com/fcm/send/abc");
     expect(header(req, "content-encoding")).toBe("aes128gcm");
     expect(header(req, "authorization")).toContain(`k=${config.publicKey}`);
     expect(header(req, "ttl")).toBe("86400");
