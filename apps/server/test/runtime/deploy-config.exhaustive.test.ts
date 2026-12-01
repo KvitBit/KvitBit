@@ -334,7 +334,7 @@ describe("verify-deploy-config: finite domain size guards", () => {
       "bootstrap_turbo_cache_secret",
       "bootstrap_mobile_signing_key_secret",
     ]);
-    expect(SECRET_FLAG_ENV_VARS.length).toBe(6);
+    expect(SECRET_FLAG_ENV_VARS.length).toBe(7);
     expect(REQUIRED_GCP_VARS.length).toBe(7);
     expect(FORBIDDEN_OPT_OUT_ENV_VARS.length).toBe(9);
   });
@@ -2550,7 +2550,7 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
         );
       }
     }
-    expect(boolChecks).toBe(72);
+    expect(boolChecks).toBe(84);
 
     // Every forbidden opt-out flag fails in prod preflight — both directly and via KVITBIT_REPO_VARS_JSON.
     for (const optOut of [
