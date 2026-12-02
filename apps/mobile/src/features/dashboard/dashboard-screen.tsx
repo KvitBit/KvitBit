@@ -265,6 +265,12 @@ function useExpensePresence(workspace: WorkspaceSummary) {
   );
 }
 
+const dashboardScreenTitle = (
+  isExpanded: boolean,
+  workspaceName: string,
+  fallback: string,
+): string => (isExpanded || workspaceName === "" ? fallback : workspaceName);
+
 export function DashboardScreen() {
   const { workspace } = useWorkspace();
   return <WorkspaceDashboard key={workspace.id} workspace={workspace} />;
@@ -340,11 +346,9 @@ function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummar
   const { isExpanded } = useWindowSizeClass();
   const userName = session.state.status === "signed-in" ? session.state.user.name : null;
 
-  const screenTitle = isExpanded || workspace.name === "" ? t("dashboard.title") : workspace.name;
-
   return (
     <Screen
-      title={screenTitle}
+      title={dashboardScreenTitle(isExpanded, workspace.name, t("dashboard.title"))}
       onRefresh={onRefresh}
       refreshing={refreshing}
       actions={<NotificationBell />}
