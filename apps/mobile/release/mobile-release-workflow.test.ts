@@ -22,9 +22,10 @@ const workflowSchema = Schema.Struct({
   jobs: Schema.Record(
     Schema.String,
     Schema.Struct({
+      uses: Schema.optional(Schema.String),
       environment: Schema.optional(Schema.String),
       permissions: Schema.optional(Schema.Record(Schema.String, Schema.String)),
-      steps: Schema.Array(stepSchema),
+      steps: stepSchema.pipe(Schema.Array, Schema.optional),
     }),
   ),
 });
@@ -45,7 +46,9 @@ const { fileSystem, path } = Effect.runSync(
 
 test("every workload-identity release job can request a GitHub OIDC token and sets up gcloud", () => {
   const authenticated = Arr.filter(Rec.toEntries(workflow.jobs), ([, job]) =>
-    Arr.some(job.steps, (step) => Str.startsWith("google-github-actions/auth@")(step.uses ?? "")),
+    Arr.some(job.steps ?? [], (step) =>
+      Str.startsWith("google-github-actions/auth@")(step.uses ?? ""),
+    ),
   );
   expect(Arr.map(authenticated, ([name]) => name)).toEqual([
     "plan-auto",
@@ -56,7 +59,7 @@ test("every workload-identity release job can request a GitHub OIDC token and se
   for (const [, job] of authenticated) {
     expect(job.permissions?.["id-token"]).toBe("write");
     expect(
-      Arr.some(job.steps, (step) =>
+      Arr.some(job.steps ?? [], (step) =>
         Str.startsWith("google-github-actions/setup-gcloud@")(step.uses ?? ""),
       ),
     ).toBe(true);
@@ -74,11 +77,13 @@ test("keeps the Android signing keystore isolated to build-and-publish-apk", () 
 
 test("release mode validates dispatch values loaded through the step environment", async () => {
   const prepare = Rec.get(workflow.jobs, "prepare").pipe(Option.getOrThrow);
-  const mode = Arr.findFirst(prepare.steps, ({ id }) => id === "mode").pipe(Option.getOrThrow);
+  const mode = Arr.findFirst(prepare.steps ?? [], ({ id }) => id === "mode").pipe(
+    Option.getOrThrow,
+  );
   expect(mode.env?.["INPUT_CHANNEL"]).toMatch(channelInput);
   expect(mode.env?.["INPUT_RUNTIME_VERSION"]).toMatch(runtimeInput);
   for (const job of Rec.values(workflow.jobs)) {
-    for (const step of job.steps) {
+    for (const step of job.steps ?? []) {
       expect(step.run ?? "").not.toMatch(shellInterpolation);
     }
   }
@@ -122,7 +127,7 @@ test("release mode validates dispatch values loaded through the step environment
 
 test("checkout fetch-depth expressions avoid the GitHub Actions falsy-zero ternary trap", () => {
   const withStrings = Arr.flatMap(Rec.values(workflow.jobs), (job) =>
-    Arr.flatMap(job.steps, (step) =>
+    Arr.flatMap(job.steps ?? [], (step) =>
       Arr.filter(Rec.values(step.with ?? {}), Schema.is(Schema.String)),
     ),
   );
@@ -132,7 +137,7 @@ test("checkout fetch-depth expressions avoid the GitHub Actions falsy-zero terna
   }
   for (const jobName of ["prepare", "publish-ota"] as const) {
     const job = Rec.get(workflow.jobs, jobName).pipe(Option.getOrThrow);
-    const checkout = Arr.findFirst(job.steps, (step) =>
+    const checkout = Arr.findFirst(job.steps ?? [], (step) =>
       Str.startsWith("actions/checkout@")(step.uses ?? ""),
     ).pipe(Option.getOrThrow);
     expect(String(checkout.with?.["fetch-depth"] ?? "")).toContain("&& '0' || '1'");
