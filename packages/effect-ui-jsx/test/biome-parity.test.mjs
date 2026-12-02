@@ -59,6 +59,36 @@ const rules = {
   "prefer-effect-fn": "export const run = () => Effect.gen(function* () { return yield* work; });",
   "prefer-effect-value": 'export const run = Effect.fn("load")(() => Effect.sync(read));',
   "prefer-effect-when": "export const run = flag ? work : Effect.void;",
+  "design-system-classname-passthrough":
+    'export const Box = ({ class: cls }: { class?: string }) => <div class="p-2" />;',
+  "design-system-closed-variants": "export interface ButtonProps { readonly variant?: string; }",
+  "design-system-icon-button-label":
+    'export const View = () => <Button><Icon name="close" /></Button>;',
+  "design-system-layout-only-classname":
+    'import { Card } from "../ui/kit.etsx";\nexport const View = () => <Card class="bg-primary" />;',
+  "design-system-no-boolean-variants":
+    "export interface ButtonProps { readonly isPrimary?: boolean; }",
+  "design-system-no-important": 'export const View = () => <div class="!p-4" />;',
+  "design-system-no-inline-style": 'export const View = () => <div style={{ padding: "8px" }} />;',
+  "design-system-no-raw-values": 'export const View = () => <div class="p-[13px]" />;',
+  "design-system-no-reach-in-selectors":
+    'import { Card } from "../ui/kit.etsx";\nexport const View = () => <Card class="[&_span]:text-primary" />;',
+  "design-system-no-rebuilt-primitives":
+    'export const View = () => <button type="button">Save</button>;',
+  "design-system-no-template-classname":
+    "export const View = ({ extra }: { extra: string }) => <div class={`p-4 $" + "{extra}`} />;",
+  "design-system-one-way-imports":
+    'import { x } from "@kvitbit/mobile";\nexport const y = () => x();',
+  "design-system-prefer-shorthand": 'export const View = () => <div class="h-6 w-6" />;',
+  "design-system-semantic-tokens-only": 'export const View = () => <div class="bg-red-500" />;',
+  "design-system-wrapped-libraries":
+    'import { createButton } from "@ui-sdk/web";\nexport const x = () => createButton();',
+};
+
+const ruleDirs = {
+  "design-system-classname-passthrough": "apps/web/src/ui",
+  "design-system-closed-variants": "apps/web/src/ui",
+  "design-system-no-boolean-variants": "apps/web/src/ui",
 };
 
 test("mirrors Biome rules, formatting and diagnostics for .etsx", async () => {
@@ -129,8 +159,9 @@ test("mirrors Biome rules, formatting and diagnostics for .etsx", async () => {
     write(templateKeyJsx, "export const result = Kit[`Card`](h, <div />);\n");
     const fixtures = [validJsx, templateKeyJsx];
     for (const [rule, invalid] of Object.entries(rules)) {
-      const regular = `${dir}/${rule}.etsx`;
-      const excluded = `${dir}/${rule}.test.etsx`;
+      const ruleDir = ruleDirs[rule] ?? dir;
+      const regular = `${ruleDir}/${rule}.etsx`;
+      const excluded = `${ruleDir}/${rule}.test.etsx`;
       const source = `${invalid}\nexport const view = <div />;\n`;
       write(regular, source);
       write(excluded, source);
@@ -139,8 +170,9 @@ test("mirrors Biome rules, formatting and diagnostics for .etsx", async () => {
     const grit = await run("check", fixtures);
     assert.equal(grit.status, 1, grit.output);
     for (const rule of configured) {
-      const path = `${dir}/${rule}.etsx`;
-      const testPath = `${dir}/${rule}.test.etsx`;
+      const ruleDir = ruleDirs[rule] ?? dir;
+      const path = `${ruleDir}/${rule}.etsx`;
+      const testPath = `${ruleDir}/${rule}.test.etsx`;
       assert.ok(
         diagnostics(grit.output, path).some((item) => item.includes(`${rule}]`)),
         grit.output,
