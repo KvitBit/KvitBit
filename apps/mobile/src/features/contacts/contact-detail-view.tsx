@@ -227,7 +227,7 @@ function ContactParticulars({ contact }: { readonly contact: ContactRecord }) {
   const { t } = useI18n();
   return (
     <Section title={t("contacts.detail.particulars")}>
-      <Card className="gap-0 p-1">
+      <Card density="list">
         <ListRow title={t("common.field.ico")} trailing={contact.ico ?? t("common.state.notSet")} />
         <ListRow title={t("common.field.dic")} trailing={contact.dic ?? t("common.state.notSet")} />
         <ListRow title={t("common.field.address")} subtitle={formatAddress(contact)} />
@@ -260,7 +260,7 @@ function ContactBillingDefaults({ defaults }: { readonly defaults: ContactRecord
         : `${t(enumKey({ name: "reminderMode", value: "custom" }))} (${Arr.join(Arr.map(defaults.reminderPolicy.offsetsDays, String), ", ")})`;
   return (
     <Section title={t("contacts.detail.billingDefaults")}>
-      <Card className="gap-0 p-1">
+      <Card density="list">
         <ListRow
           title={t("contacts.editor.defaults.currency")}
           trailing={defaults.currency ?? t("contacts.override.workspaceDefault")}
@@ -349,7 +349,7 @@ function ContactDocuments(
       <RemoteView state={props.receivables} onRetry={props.onRetryReceivables}>
         {(summary) =>
           summary === null ? null : (
-            <Card className="gap-0 p-1">
+            <Card density="list">
               <ListRow
                 title={local({ cs: "Dlužná částka", en: "Outstanding balance" })}
                 trailing={formatMoney(locale, summary.outstanding)}
@@ -369,7 +369,7 @@ function ContactDocuments(
               <EmptyState title={t("common.state.empty")} />
             </Card>
           ) : (
-            <Card className="gap-0 p-1">
+            <Card density="list">
               {Arr.map(docs, (doc) => (
                 <ListRow
                   key={doc.id}
@@ -414,7 +414,7 @@ function ContactExpenses(
               />
             </Card>
           ) : (
-            <Card className="gap-0 p-1">
+            <Card density="list">
               {Arr.map(expenses, (expense) => (
                 <ListRow
                   key={expense.id}

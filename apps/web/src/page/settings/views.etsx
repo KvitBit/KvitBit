@@ -23,6 +23,7 @@ import * as Remote from "../../app/remote";
 import { defaultReportRoute, href } from "../../app/routing";
 import type { Markup } from "../../ui/html";
 import {
+  ActionButton,
   Badge,
   Banner,
   Button,
@@ -44,7 +45,7 @@ import {
   TextField,
 } from "../../ui/kit.etsx";
 import { SkeletonButton, SkeletonField, SkeletonFieldGrid } from "../../ui/skeletons.etsx";
-import { bannerVariants, buttonVariants, cn, selectableCardVariants, ui } from "../../ui/styles";
+import { bannerVariants, buttonVariants, cn, ui } from "../../ui/styles";
 import { sCopy } from "./copy";
 import {
   type BankAccount,
@@ -737,9 +738,10 @@ const viewBrandingTemplate = (
     />
     <div class={"grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3"}>
       {Arr.map(["classic", "modern_minimal"] as const, (tpl) => (
-        <button
-          type={"button"}
-          class={selectableCardVariants({ layout: "column", selected: f.pdfTemplate === tpl })}
+        <ActionButton
+          look="choiceCard"
+          layout="column"
+          selected={f.pdfTemplate === tpl}
           aria-pressed={String(f.pdfTemplate === tpl)}
           data-template-option={tpl}
           onClick={editable ? send(Message.SelectedPdfTemplate({ template: tpl })) : undefined}
@@ -749,7 +751,7 @@ const viewBrandingTemplate = (
           <span class={cn(ui.small, ui.muted)}>
             {sCopy(ctx.locale, tpl === "classic" ? "branding.classicDesc" : "branding.modernDesc")}
           </span>
-        </button>
+        </ActionButton>
       ))}
     </div>
     <div data-slot={"form-grid"} class={ui.formGridAuto}>
@@ -836,9 +838,8 @@ const viewBrandingImages = (
                   <label class={buttonVariants({ size: "small" })}>
                     {t.t("common.action.upload")}
                     <input
-                      use={(builder) =>
-                        builder.attr("type", "file").attr("accept", "image/png,image/jpeg")
-                      }
+                      type="file"
+                      use={(builder) => builder.attr("accept", "image/png,image/jpeg")}
                       class={"sr-only"}
                       onChange={({ files }) =>
                         files[0] === undefined
@@ -1323,17 +1324,17 @@ const viewReminders = (model: Model, ctx: PageContext, send: Send<Message>): Mar
         </p>
         <div class="flex flex-wrap items-center gap-1.5">
           {Arr.map(f.offsetsDays, (day) => (
-            <span class="inline-flex items-center gap-1.5 rounded-badge border border-outline-variant bg-surface-container-low px-2.5 py-1 text-[0.75rem] [&_button]:cursor-pointer [&_button]:border-0 [&_button]:bg-transparent [&_button]:px-0.5 [&_button]:py-0 [&_button]:text-on-surface-variant">
+            <span class="inline-flex items-center gap-1.5 rounded-badge border border-outline-variant bg-surface-container-low px-2.5 py-1 text-xs [&_button]:cursor-pointer [&_button]:border-0 [&_button]:bg-transparent [&_button]:px-0.5 [&_button]:py-0 [&_button]:text-on-surface-variant">
               <span class={ui.mono}>{sCopy(ctx.locale, "reminders.daysAfter", { days: day })}</span>
               {editable
                 ? [
-                    <button
-                      type="button"
+                    <ActionButton
+                      look="removeChip"
                       aria-label={`${t.t("common.action.remove")} +${day}`}
                       onClick={send(Message.ClickedRemoveReminderOffset({ day }))}
                     >
                       ×
-                    </button>,
+                    </ActionButton>,
                   ]
                 : []}
             </span>
@@ -1876,7 +1877,7 @@ const viewApiKeys = (model: Model, ctx: PageContext, send: Send<Message>): Marku
                 <p>{t.t("settings.apiKeys.secretBody")}</p>,
                 <div
                   class={
-                    "select-all break-all rounded-panel border border-outline bg-surface-container-low p-3 font-mono text-[0.8125rem]"
+                    "select-all break-all rounded-panel border border-outline bg-surface-container-low p-3 font-mono text-xs"
                   }
                   data-testid={"api-key-secret"}
                   data-feedback-private={""}
@@ -2084,7 +2085,7 @@ const viewDangerZone = (model: Model, ctx: PageContext, send: Send<Message>): Ma
           />
         </CardActions>
       </Card>
-      <Card class="border-error [&_h2]:text-error">
+      <Card tone="danger">
         <CardTitle title={t.t("settings.dangerZone.transfer")} />
         <p>{t.t("settings.dangerZone.transferBody")}</p>
         {candidates.length === 0
@@ -2123,7 +2124,7 @@ const viewDangerZone = (model: Model, ctx: PageContext, send: Send<Message>): Ma
               </CardActions>,
             ]}
       </Card>
-      <Card class="border-error [&_h2]:text-error">
+      <Card tone="danger">
         <CardTitle title={t.t("settings.dangerZone.close")} />
         <p>{t.t("settings.dangerZone.closeBody")}</p>
         <TextField

@@ -46,14 +46,12 @@ export const Icon = ({
   );
   return (
     <span
-      class="inline-flex flex-none"
+      class="inline-flex flex-none bg-current [mask-size:contain]"
       aria-hidden="true"
       style={{
         width: `${size}px`,
         height: `${size}px`,
-        backgroundColor: "currentColor",
         maskImage: `url("${image}")`,
-        maskSize: "contain",
       }}
     />
   );

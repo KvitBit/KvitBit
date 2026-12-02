@@ -1,0 +1,89 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// An arbitrary class value hardcodes a color (`bg-[#fff]`, `[color:rgb(0_0_0)]`)
+// or a px/rem length (`p-[3px]`), and a JSX attribute or `style` value is a
+// literal color.
+
+pattern class_call() { JsCallExpression(callee=r"^(?:cn|cva|clsx|twMerge)$") }
+
+pattern class_site() {
+  or {
+    JsxAttribute(name=r"^(?:className|class)$"),
+    class_call()
+  }
+}
+
+pattern class_text() {
+  or {
+    JsStringLiteralExpression(),
+    JsxString(),
+    JsTemplateChunkElement(),
+    JsLiteralMemberName() as $key where { $key <: r"^[\"'].*" }
+  }
+}
+
+pattern in_class_site() {
+  $string where {
+    not $string <: within JsBinaryExpression(),
+    or {
+      $string <: within class_site(),
+      $string <: within JsVariableDeclarator(id=$constant, initializer=JsInitializerClause(expression=or {
+        JsStringLiteralExpression(),
+        JsTemplateExpression(),
+        JsArrayExpression(),
+        JsObjectExpression(),
+        TsAsExpression(),
+        TsSatisfiesExpression()
+      })) as $declaration where {
+        not $declaration <: within or {
+          JsFunctionBody(),
+          JsArrowFunctionExpression()
+        },
+        not $string <: within JsCallExpression() as $call where { $call <: within $declaration },
+        $constant <: r"^(\w+)$"($constant_name),
+        $declaration <: within JsModule() as $module where {
+          $module <: contains class_site() as $site where {
+            $site <: contains JsIdentifierExpression(name=$reference) where {
+              $reference <: $constant_name
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+file($name, $body) where {
+  maybe and {
+    $body <: r"(?s).*(?:className|class=|cn|cva|clsx|twMerge).*",
+    $body <: r"(?s).*\[.*",
+    $body <: contains bubble class_text() as $string where {
+      $string <: r"(?s).*(?:^|[\s\"'`])(?:[^\s\"'`]*:)?!?-?(?:[a-z][a-z\d-]*-\[(?:(?:(?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?#(?:[\da-fA-F]{8}|[\da-fA-F]{6}|[\da-fA-F]{3,4})(?:[^\w\-\]\s\"`](?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?)?|(?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?(?i:rgba?|hsla?|oklch|oklab|lab|lch)\((?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?|(?i:color)\([^\]\s\"`]+\))|-?\d*\.?\d+(?:px|rem))\](?:/[^\s\"'`]+)?|\[[a-z][a-z-]*:(?:(?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?#(?:[\da-fA-F]{8}|[\da-fA-F]{6}|[\da-fA-F]{3,4})(?:[^\w\-\]\s\"`](?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?)?|(?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?(?i:rgba?|hsla?|oklch|oklab|lab|lch)\((?:[^\]\s\"`v]|v[^a\]\s\"`]|va[^r\]\s\"`]|var[^(\]\s\"`])*v?|(?i:color)\([^\]\s\"`]+\))\])!?(?:[\s\"'`]|$).*",
+      $string <: in_class_site(),
+      register_diagnostic(span=$string, message="[design-system-no-raw-values] A class hardcodes a color or a length. Use a color token or a step from the scale, or add a token to the theme.", severity="error")
+    }
+  },
+  // Literal colors in other attributes. Reference and text attributes hold ids,
+  // URLs and content, not styling; `#1` is a number sign unless the attribute paints.
+  maybe and {
+    $body <: r"(?s).*(?:#[\da-fA-F]{3}|(?i:rgb|hsl|oklch|oklab|lab|lch|color)a?\().*",
+    $body <: contains bubble or {
+      JsxAttribute(name=$attribute, initializer=JsxAttributeInitializerClause(value=JsxString() as $value)) where {
+        not $attribute <: r"^(?:className|class|action|aria-activedescendant|aria-controls|aria-describedby|aria-details|aria-errormessage|aria-flowto|aria-labelledby|aria-owns|content|form|formAction|headers|href|htmlFor|id|itemID|itemRef|key|list|name|poster|src|to|xlinkHref|alt|aria-description|aria-label|defaultValue|label|placeholder|title|value)$",
+        $value <: r"^[\"'](?:#(?:[\da-fA-F]{3,4}|[\da-fA-F]{6}|[\da-fA-F]{8})|(?i:rgba?|hsla?|oklch|oklab|lab|lch|color)\(.+\))[\"']$",
+        or {
+          $attribute <: r"^(?:color|fill|flood-color|floodColor|lighting-color|lightingColor|stop-color|stopColor|stroke)$",
+          not $value <: r"^[\"']#\d+[\"']$"
+        },
+        register_diagnostic(span=$value, message="[design-system-no-raw-values] This is a hardcoded color. Use a color token: a class, currentColor or a CSS variable.", severity="error")
+      },
+      JsxAttribute(name=r"^style$", initializer=JsxAttributeInitializerClause(value=JsxExpressionAttributeValue(expression=JsObjectExpression(members=$members)))) where {
+        $members <: some JsPropertyObjectMember(value=JsStringLiteralExpression() as $value) where {
+          $value <: r"^[\"'](?:#(?:[\da-fA-F]{3,4}|[\da-fA-F]{6}|[\da-fA-F]{8})|(?i:rgba?|hsla?|oklch|oklab|lab|lch|color)\(.+\))[\"']$",
+          register_diagnostic(span=$value, message="[design-system-no-raw-values] This is a hardcoded color. Use a color token: a class, currentColor or a CSS variable.", severity="error")
+        }
+      }
+    }
+  }
+}

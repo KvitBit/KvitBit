@@ -1,0 +1,41 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// `class` or `className` on a UI primitive (an element imported from `ui/`) may
+// only place it or arrange its children: margin, size, position, and flex or
+// grid layout.
+
+pattern primitive_source() { r"^[\"'](?:\.\.?/)+ui(?:/.*)?[\"']$" }
+
+file($name, $body) where {
+  $body <: r"(?s).*from [\"']\.\.?/.*ui.*",
+  $body <: contains bubble or {
+    JsxSelfClosingElement(name=$element, attributes=$attributes),
+    JsxOpeningElement(name=$element, attributes=$attributes)
+  } as $opening where {
+    $attributes <: some JsxAttribute(name=r"^(?:className|class)$") as $attribute where {
+      $attribute <: contains or {
+        JsStringLiteralExpression(),
+        JsxString(),
+        JsTemplateChunkElement(),
+        JsLiteralMemberName() as $key where { $key <: r"^[\"'].*" }
+      } as $classes where {
+        not $classes <: within JsBinaryExpression(),
+        not $classes <: within or {
+          JsArrowFunctionExpression(),
+          JsFunctionExpression()
+        } as $function where { $function <: within $attribute },
+        not $classes <: r"^[\"'`]?\s*(?:(?:[^\s\"'`]*:)?!?-?(?:(?:w|h|size|min-w|max-w|min-h|max-h|basis|m|mx|my|mt|mr|mb|ml|ms|me|inset|inset-x|inset-y|top|right|bottom|left|start|end|order|self|justify-self|place-self|col|row|z|grow|shrink)-[^\s\"'`]+|flex-(?:1|auto|none|initial)|grow|shrink|absolute|relative|fixed|sticky|static|hidden|block|inline-block|(?:not-)?sr-only|(?:group|peer)(?:/[^\s\"'`]+)?|(?:inline-)?(?:flex|grid)|flex-(?:row|col)(?:-reverse)?|flex-(?:no)?wrap(?:-reverse)?|(?:gap|gap-x|gap-y|items|justify|justify-items|content|place-items|place-content|grid-cols|grid-rows|grid-flow|auto-cols|auto-rows|space-x|space-y|aspect|translate|translate-x|translate-y|scroll-m[xytrblse]?)-[^\s\"'`]+)!?(?:\s+(?:[^\s\"'`]*:)?!?-?(?:(?:w|h|size|min-w|max-w|min-h|max-h|basis|m|mx|my|mt|mr|mb|ml|ms|me|inset|inset-x|inset-y|top|right|bottom|left|start|end|order|self|justify-self|place-self|col|row|z|grow|shrink)-[^\s\"'`]+|flex-(?:1|auto|none|initial)|grow|shrink|absolute|relative|fixed|sticky|static|hidden|block|inline-block|(?:not-)?sr-only|(?:group|peer)(?:/[^\s\"'`]+)?|(?:inline-)?(?:flex|grid)|flex-(?:row|col)(?:-reverse)?|flex-(?:no)?wrap(?:-reverse)?|(?:gap|gap-x|gap-y|items|justify|justify-items|content|place-items|place-content|grid-cols|grid-rows|grid-flow|auto-cols|auto-rows|space-x|space-y|aspect|translate|translate-x|translate-y|scroll-m[xytrblse]?)-[^\s\"'`]+)!?)*)?\s*[\"'`]?$"
+      }
+    },
+    $element <: r"^([A-Z][\w$]*)(?:\.[\w$.]+)?$"($root),
+    $opening <: within JsModule() as $module where {
+      $module <: contains JsImport() as $import where {
+        $import <: contains JsModuleSource() as $source,
+        $source <: primitive_source(),
+        $import <: contains JsIdentifierBinding() as $local where { $local <: $root }
+      }
+    },
+    register_diagnostic(span=$attribute, message="[design-system-layout-only-classname] class/className on a primitive can only place it or arrange its children: margin, size, position and flex or grid layout. Use a prop, or add a variant to the primitive.", severity="error")
+  }
+}

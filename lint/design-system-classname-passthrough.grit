@@ -1,0 +1,27 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// A UI primitive destructures `class` or `className` from its props and never
+// uses it, so placing it from outside does nothing.
+file($name, $body) where {
+  $body <: r"(?s).*\bclass(?:Name)?\b.*",
+  $body <: contains bubble or {
+    JsFunctionDeclaration(),
+    JsArrowFunctionExpression(),
+    JsFunctionExpression()
+  } as $function where {
+    $function <: contains or {
+      JsObjectBindingPatternShorthandProperty(identifier=r"^className$") as $binding where {
+        $local = "className"
+      },
+      JsObjectBindingPatternProperty(member=r"^(?:className|class)$") as $binding where {
+        $binding <: r"^(?:className|class)\s*:\s*([\w$]+).*"($local)
+      }
+    },
+    not $function <: contains or {
+      JsIdentifierExpression(name=$used) where { $used <: $local },
+      JsShorthandPropertyObjectMember(name=$used) where { $used <: $local }
+    },
+    register_diagnostic(span=$binding, message="[design-system-classname-passthrough] class/className is taken from the props and never reaches an element, so placing this component from outside does nothing. Merge it into the root element's classes.", severity="error")
+  }
+}

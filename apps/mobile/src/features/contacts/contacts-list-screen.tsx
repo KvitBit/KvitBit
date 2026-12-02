@@ -194,7 +194,7 @@ function ContactRows(
   const ws = props.workspace.slug;
   const { visible } = props;
   return (
-    <Card className="gap-0 p-1">
+    <Card density="list">
       {Arr.map(visible, (contact) => {
         const sub = contactSubtitle(contact);
         return (

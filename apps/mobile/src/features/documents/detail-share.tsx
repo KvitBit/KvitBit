@@ -166,7 +166,7 @@ function ShareViews({
           viewsPage.items.length === 0 ? (
             <EmptyState title={t("documents.share.noViews")} />
           ) : (
-            <Card className="px-2 py-1">
+            <Card density="list">
               {Arr.map(viewsPage.items, (ev) => (
                 <ListRow
                   key={ev.id}

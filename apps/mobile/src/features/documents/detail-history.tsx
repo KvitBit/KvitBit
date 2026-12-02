@@ -20,7 +20,7 @@ export function DetailHistory({
           entries.length === 0 ? (
             <EmptyState title={t("documents.history.empty")} />
           ) : (
-            <Card className="px-2 py-1">
+            <Card density="list">
               {Arr.map(entries, (entry) => (
                 <HistoryRow key={entry.id} entry={entry} i18n={i18n} />
               ))}

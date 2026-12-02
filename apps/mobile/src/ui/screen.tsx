@@ -6,6 +6,7 @@ import { SafeAreaView as RNSafeAreaView } from "react-native-safe-area-context";
 import { withUniwind } from "uniwind";
 import { useI18n } from "../i18n/i18n-provider";
 import { IconButton } from "./button";
+import { cn } from "./styles";
 import { Text } from "./text";
 
 const SafeAreaView = withUniwind(RNSafeAreaView);
@@ -28,9 +29,9 @@ export interface ScreenProps {
 }
 
 const MAX_WIDTH_CLASS = {
-  narrow: "max-w-[460px]",
-  default: "max-w-[1040px]",
-  wide: "max-w-[1280px]",
+  narrow: "max-w-md",
+  default: "max-w-5xl",
+  wide: "max-w-7xl",
 } as const;
 
 export function AppBar(props: {
@@ -77,7 +78,7 @@ export function Screen(props: ScreenProps) {
           )
         }
       >
-        <View className={`w-full ${MAX_WIDTH_CLASS[props.maxWidth ?? "wide"]} gap-4`}>
+        <View className={cn("w-full gap-4", MAX_WIDTH_CLASS[props.maxWidth ?? "wide"])}>
           {props.children}
         </View>
       </ScrollView>

@@ -1468,7 +1468,7 @@ const renderTemplateForm = (
                 }
                 options={vatOptions}
               />
-              <div class="flex items-center gap-1 pt-[22px]">
+              <div class="flex items-center gap-1 pt-5.5">
                 <Button
                   label="×"
                   ariaLabel={txt(locale, "removeLine")}

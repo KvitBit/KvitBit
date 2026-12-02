@@ -44,7 +44,7 @@ function VatSummaryReportBody({
         })}
       />
       <View className="flex-row flex-wrap gap-2">
-        <Card className="min-w-[140px] flex-1">
+        <Card className="min-w-35 flex-1">
           <Text variant="labelMedium" color="onSurfaceVariant">
             {t("reports.suite.vat.output")}
           </Text>
@@ -52,7 +52,7 @@ function VatSummaryReportBody({
             {formatMoney(locale, data.totals.output)}
           </Text>
         </Card>
-        <Card className="min-w-[140px] flex-1">
+        <Card className="min-w-35 flex-1">
           <Text variant="labelMedium" color="onSurfaceVariant">
             {t("reports.suite.vat.input")}
           </Text>
@@ -60,7 +60,7 @@ function VatSummaryReportBody({
             {formatMoney(locale, data.totals.input)}
           </Text>
         </Card>
-        <Card className="min-w-[140px] flex-1">
+        <Card className="min-w-35 flex-1">
           <Text variant="labelMedium" color="onSurfaceVariant">
             {t("reports.suite.vat.balance")}
           </Text>
@@ -116,7 +116,7 @@ function ProfitReportBody({
   return (
     <>
       <View className="flex-row flex-wrap gap-2">
-        <Card className="min-w-[140px] flex-1">
+        <Card className="min-w-35 flex-1">
           <Text variant="labelMedium" color="onSurfaceVariant">
             {t("reports.suite.profit.revenue")}
           </Text>
@@ -124,7 +124,7 @@ function ProfitReportBody({
             {formatMoney(locale, data.totals.revenue)}
           </Text>
         </Card>
-        <Card className="min-w-[140px] flex-1">
+        <Card className="min-w-35 flex-1">
           <Text variant="labelMedium" color="onSurfaceVariant">
             {t("reports.suite.profit.expenses")}
           </Text>
@@ -132,7 +132,7 @@ function ProfitReportBody({
             {formatMoney(locale, data.totals.expenses)}
           </Text>
         </Card>
-        <Card className="min-w-[140px] flex-1">
+        <Card className="min-w-35 flex-1">
           <Text variant="labelMedium" color="onSurfaceVariant">
             {t("reports.suite.profit.result")}
           </Text>
@@ -170,7 +170,7 @@ function ReceivablesReportBody({
   return (
     <>
       <View className="flex-row flex-wrap gap-2">
-        <Card className="min-w-[140px] flex-1">
+        <Card className="min-w-35 flex-1">
           <Text variant="labelMedium" color="onSurfaceVariant">
             {t("reports.suite.receivables.unpaid")}
           </Text>
@@ -178,7 +178,7 @@ function ReceivablesReportBody({
             {formatMoney(locale, data.total)}
           </Text>
         </Card>
-        <Card className="min-w-[140px] flex-1">
+        <Card className="min-w-35 flex-1">
           <Text variant="labelMedium" color="onSurfaceVariant">
             {t("reports.suite.receivables.overdue")}
           </Text>
@@ -247,7 +247,7 @@ function AmountsReportBody({
         />
       ) : null}
       <View className="flex-row flex-wrap gap-2">
-        <Card className="min-w-[140px] flex-1">
+        <Card className="min-w-35 flex-1">
           <Text variant="labelMedium" color="onSurfaceVariant">
             {t("expenses.editor.base")}
           </Text>
@@ -255,7 +255,7 @@ function AmountsReportBody({
             {formatMoney(locale, data.totals.net)}
           </Text>
         </Card>
-        <Card className="min-w-[140px] flex-1">
+        <Card className="min-w-35 flex-1">
           <Text variant="labelMedium" color="onSurfaceVariant">
             {t("common.field.vat")}
           </Text>
@@ -263,7 +263,7 @@ function AmountsReportBody({
             {formatMoney(locale, data.totals.vat)}
           </Text>
         </Card>
-        <Card className="min-w-[140px] flex-1">
+        <Card className="min-w-35 flex-1">
           <Text variant="labelMedium" color="onSurfaceVariant">
             {t("common.field.total")}
           </Text>
@@ -300,7 +300,7 @@ function CashflowReportBody({
   return (
     <>
       <View className="flex-row flex-wrap gap-2">
-        <Card className="min-w-[140px] flex-1">
+        <Card className="min-w-35 flex-1">
           <Text variant="labelMedium" color="onSurfaceVariant">
             {t("reports.suite.cashflow.in")}
           </Text>
@@ -308,7 +308,7 @@ function CashflowReportBody({
             {formatMoney(locale, data.totals.in)}
           </Text>
         </Card>
-        <Card className="min-w-[140px] flex-1">
+        <Card className="min-w-35 flex-1">
           <Text variant="labelMedium" color="onSurfaceVariant">
             {t("reports.suite.cashflow.out")}
           </Text>
@@ -316,7 +316,7 @@ function CashflowReportBody({
             {formatMoney(locale, data.totals.out)}
           </Text>
         </Card>
-        <Card className="min-w-[140px] flex-1">
+        <Card className="min-w-35 flex-1">
           <Text variant="labelMedium" color="onSurfaceVariant">
             {t("reports.suite.cashflow.net")}
           </Text>

@@ -1,0 +1,19 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// Outside the UI primitives, a value import from a headless UI library the
+// design system wraps. Type-only imports pass.
+file($name, $body) where {
+  $body <: r"(?s).*(?:@ui-sdk/|@base-ui|@radix-ui/|radix-ui|@headlessui/react|@ark-ui/react|react-aria-components).*",
+  $body <: contains bubble or {
+    JsImport() as $import where {
+      $import <: contains JsModuleSource() as $source,
+      not $import <: r"(?s)^import\s+type\b.*",
+      not $import <: r"(?s)^import\s*\{(?:\s*type\s+[^,}]+,)*\s*type\s+[^,}]+,?\s*\}.*"
+    },
+    JsImportCallExpression(arguments=JsCallArguments(args=[JsStringLiteralExpression() as $source]))
+  } where {
+    $source <: r"^[\"'](?:@ui-sdk/core|@ui-sdk/web|@base-ui/react|@base-ui-components/react|radix-ui|@headlessui/react|@ark-ui/react|react-aria-components)(?:/[^\"']*)?[\"']$|^[\"']@radix-ui/[^\"']*[\"']$",
+    register_diagnostic(span=$source, message="[design-system-wrapped-libraries] This is a library the design system wraps. Import the primitive from ui/, or add one there.", severity="error")
+  }
+}

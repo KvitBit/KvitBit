@@ -226,7 +226,7 @@ function CreditSourceList({
     );
   }
   return (
-    <Card className="px-2 py-1">
+    <Card density="list">
       {Arr.map(eligible, (doc) => (
         <ListRow
           key={doc.id}
@@ -256,7 +256,7 @@ function CreditSourceLines({
   readonly locale: Locale;
 }) {
   return (
-    <Card className="px-2 py-1">
+    <Card density="list">
       {Arr.map(document.lines, (raw) => {
         const line = parseLineView(raw);
         return (

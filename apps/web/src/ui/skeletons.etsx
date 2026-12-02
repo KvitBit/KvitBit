@@ -56,7 +56,7 @@ export const SkeletonPageHeader = ({
           ...(eyebrow === undefined ? [] : [eyebrow]),
           title !== undefined ? (
             <div
-              class="font-display text-[1.125rem] leading-6 font-[var(--kb-font-display-weight)] tracking-[-0.01em]"
+              class="font-display text-lg leading-6 font-[var(--kb-font-display-weight)] tracking-[-0.01em]"
               aria-hidden={String(true)}
             >
               {title}
@@ -121,7 +121,7 @@ export const SkeletonKpi = ({
   <Card>
     <div class="flex flex-col gap-1.5">
       {label !== undefined ? (
-        <span class="text-[0.75rem] text-on-surface-variant">{label}</span>
+        <span class="text-xs text-on-surface-variant">{label}</span>
       ) : (
         <Skeleton width="52%" height="1.125rem" />
       )}
@@ -148,7 +148,7 @@ export const SkeletonBarChart = ({
           <div key={`b${i}`} class="grid min-w-0 grid-rows-[1fr_auto] text-center">
             <div class="flex min-h-24 items-end justify-center gap-0.5 border-b border-outline-variant">
               <span
-                class="kb-skeleton block w-[min(1rem,45%)] rounded-t-[2px]"
+                class="kb-skeleton block w-[min(1rem,45%)] rounded-t-xs"
                 style={{ height: `${primaryH}%` }}
                 aria-hidden={String(true)}
               >
@@ -157,7 +157,7 @@ export const SkeletonBarChart = ({
               {paired === true
                 ? [
                     <span
-                      class="kb-skeleton block w-[min(1rem,45%)] rounded-t-[2px]"
+                      class="kb-skeleton block w-[min(1rem,45%)] rounded-t-xs"
                       style={{ height: `${altH}%` }}
                       aria-hidden={String(true)}
                     >
@@ -175,11 +175,11 @@ export const SkeletonBarChart = ({
     </div>
     {legend !== undefined && legend.length > 0
       ? [
-          <div class="flex items-center gap-4 text-[0.75rem] text-on-surface-variant">
+          <div class="flex items-center gap-4 text-xs text-on-surface-variant">
             {Arr.map(legend, (item) => (
               <span>
                 <span
-                  class={cn("mr-1.5 inline-block h-2.5 w-2.5 rounded-badge align-middle", item.cls)}
+                  class={cn("mr-1.5 inline-block size-2.5 rounded-badge align-middle", item.cls)}
                 />
                 {item.label}
               </span>
@@ -281,7 +281,7 @@ export const SkeletonDl = ({
   const count = labels?.length ?? rows;
   return (
     <dl
-      class="grid grid-cols-[minmax(120px,max-content)_1fr] gap-x-4 gap-y-1.5 text-[0.8125rem]"
+      class="grid grid-cols-[minmax(120px,max-content)_1fr] gap-x-4 gap-y-1.5 text-xs"
       aria-busy={String(true)}
     >
       {Array.from({ length: count }, (_, i) => {
@@ -329,7 +329,7 @@ export const SkeletonFilterBar = ({
 }): Markup => (
   <div class="flex flex-wrap items-center justify-between gap-2.5" aria-hidden={String(true)}>
     <div class="flex flex-1 flex-wrap items-center gap-2">
-      <div class="min-w-[220px] max-w-[360px] flex-[1_1_240px]">
+      <div class="min-w-55 max-w-90 flex-1 basis-60">
         <Skeleton width="100%" height="2.25rem" class="rounded-control" />
       </div>
       {Array.from({ length: selects }, () => (
@@ -410,11 +410,11 @@ export const SkeletonDocumentPreview = ({
       <SkeletonDl rows={3} />
       <SkeletonTable headers={lineHeaders} rows={3} />
       <div class={ui.stack}>
-        <div class="flex justify-between text-[0.8125rem]">
+        <div class="flex justify-between text-xs">
           <Skeleton width="5rem" height="1.125rem" />
           <Skeleton width="6rem" height="1.125rem" />
         </div>
-        <div class="flex justify-between text-[0.8125rem]">
+        <div class="flex justify-between text-xs">
           <Skeleton width="4rem" height="1.125rem" />
           <Skeleton width="5.5rem" height="1.125rem" />
         </div>

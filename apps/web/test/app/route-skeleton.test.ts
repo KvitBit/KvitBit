@@ -235,7 +235,7 @@ describe("Route-matched session splash and in-page loading skeletons", () => {
       locale: "en",
       session: unknownSession,
     });
-    expect(onboardingSplash.html).toContain("max-w-[860px]");
+    expect(onboardingSplash.html).toContain("max-w-4xl");
     expect(onboardingSplash.html).toContain("kb-skeleton");
 
     const magicSplash = await renderPath("/sign-in?magic=complete", {

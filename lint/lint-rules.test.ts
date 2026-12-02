@@ -14,6 +14,7 @@ import * as Str from "effect/String";
 interface RuleCase {
   readonly rule: string;
   readonly directory?: string;
+  readonly extension?: "ts" | "tsx";
   readonly invalid: string;
   readonly valid: string;
   readonly additionalRules?: readonly string[];
@@ -144,6 +145,119 @@ const ruleCases: readonly RuleCase[] = [
     rule: "prefer-effect-when",
     invalid: "export const run = flag ? work : Effect.void;",
     valid: "export const run = Effect.when(work, () => flag);",
+  },
+  {
+    rule: "design-system-classname-passthrough",
+    directory: "apps/web/src/ui",
+    extension: "tsx",
+    invalid: 'export const Box = ({ class: cls }: { class?: string }) => <div class="p-2" />;',
+    valid:
+      'export const Box = ({ class: cls }: { class?: string }) => <div class={cn("p-2", cls)} />;',
+  },
+  {
+    rule: "design-system-closed-variants",
+    directory: "apps/web/src/ui",
+    extension: "tsx",
+    invalid: "export interface ButtonProps { readonly variant?: string; }",
+    valid: 'export interface ButtonProps { readonly variant?: "primary" | "secondary"; }',
+  },
+  {
+    rule: "design-system-icon-button-label",
+    directory: "apps/web/src/page/public",
+    extension: "tsx",
+    invalid: 'export const View = () => <Button><Icon name="close" /></Button>;',
+    valid: 'export const View = () => <Button aria-label="Close"><Icon name="close" /></Button>;',
+  },
+  {
+    rule: "design-system-layout-only-classname",
+    directory: "apps/web/src/page/public",
+    extension: "tsx",
+    invalid:
+      'import { Card } from "../../ui/kit.etsx";\nexport const View = () => <Card class="bg-primary" />;',
+    valid:
+      'import { Card } from "../../ui/kit.etsx";\nexport const View = () => <Card class="mt-4 w-full" />;',
+  },
+  {
+    rule: "design-system-no-boolean-variants",
+    directory: "apps/web/src/ui",
+    extension: "tsx",
+    invalid: "export interface ButtonProps { readonly isPrimary?: boolean; }",
+    valid: 'export interface ButtonProps { readonly variant?: "primary" | "secondary"; }',
+  },
+  {
+    rule: "design-system-no-important",
+    directory: "apps/web/src/page/public",
+    extension: "tsx",
+    invalid: 'export const View = () => <div class="!p-4" />;',
+    valid: 'export const View = () => <div class="p-4" />;',
+  },
+  {
+    rule: "design-system-no-inline-style",
+    directory: "apps/web/src/page/public",
+    extension: "tsx",
+    invalid: 'export const View = () => <div style={{ padding: "8px" }} />;',
+    valid: "export const View = ({ width }: { width: number }) => <div style={{ width }} />;",
+  },
+  {
+    rule: "design-system-no-raw-values",
+    directory: "apps/web/src/page/public",
+    extension: "tsx",
+    invalid: 'export const View = () => <div class="p-[13px]" />;',
+    valid: 'export const View = () => <div class="p-3" />;',
+  },
+  {
+    rule: "design-system-no-reach-in-selectors",
+    directory: "apps/web/src/page/public",
+    extension: "tsx",
+    invalid:
+      'import { Card } from "../../ui/kit.etsx";\nexport const View = () => <Card class="[&_span]:text-primary" />;',
+    valid:
+      'import { Card } from "../../ui/kit.etsx";\nexport const View = () => <Card class="mt-4" />;',
+    additionalRules: ["design-system-layout-only-classname"],
+  },
+  {
+    rule: "design-system-no-rebuilt-primitives",
+    directory: "apps/web/src/page/public",
+    extension: "tsx",
+    invalid: 'export const View = () => <button type="button">Save</button>;',
+    valid: 'export const View = () => <Button type="button">Save</Button>;',
+  },
+  {
+    rule: "design-system-no-template-classname",
+    directory: "apps/web/src/page/public",
+    extension: "tsx",
+    invalid:
+      "export const View = ({ extra }: { extra: string }) => <div class={`p-4 $" + "{extra}`} />;",
+    valid:
+      'export const View = ({ extra }: { extra: string }) => <div class={cn("p-4", extra)} />;',
+  },
+  {
+    rule: "design-system-one-way-imports",
+    directory: "apps/web/src/ui",
+    extension: "tsx",
+    invalid: 'import { x } from "../page/public/auth";\nexport const y = () => x();',
+    valid: 'import { x } from "./styles";\nexport const y = () => x();',
+  },
+  {
+    rule: "design-system-prefer-shorthand",
+    directory: "apps/web/src/page/public",
+    extension: "tsx",
+    invalid: 'export const View = () => <div class="h-6 w-6" />;',
+    valid: 'export const View = () => <div class="size-6" />;',
+  },
+  {
+    rule: "design-system-semantic-tokens-only",
+    directory: "apps/web/src/page/public",
+    extension: "tsx",
+    invalid: 'export const View = () => <div class="bg-red-500" />;',
+    valid: 'export const View = () => <div class="bg-error" />;',
+  },
+  {
+    rule: "design-system-wrapped-libraries",
+    directory: "apps/web/src/page/public",
+    extension: "tsx",
+    invalid: 'import { createButton } from "@ui-sdk/web";\nexport const x = () => createButton();',
+    valid: 'import type { ButtonProps } from "@ui-sdk/web";\nexport type X = ButtonProps;',
   },
 ];
 
@@ -554,6 +668,16 @@ const scopeCases = [
     rules: [],
   },
   {
+    file: "apps/web/src/cross-app-invalid.ts",
+    source: 'import { x } from "@kvitbit/mobile";\nexport const y = () => x();',
+    rules: ["design-system-one-way-imports"],
+  },
+  {
+    file: "apps/server/src/cross-app-invalid.ts",
+    source: 'import { x } from "@kvitbit/web";\nexport const y = () => x();',
+    rules: ["design-system-one-way-imports"],
+  },
+  {
     file: "formal/probe.replay.test.ts",
     source: `${runEffect}\nthrow new Error('fixture');`,
     rules: [],
@@ -608,15 +732,16 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
       invalid,
       valid,
       directory = "packages/core/src",
+      extension = "ts",
       additionalRules = [],
     } of ruleCases) {
       cases.push(
         {
-          file: `${directory}/${rule}-invalid.ts`,
+          file: `${directory}/${rule}-invalid.${extension}`,
           source: invalid,
           rules: [rule, ...additionalRules],
         },
-        { file: `${directory}/${rule}-valid.ts`, source: valid, rules: [] },
+        { file: `${directory}/${rule}-valid.${extension}`, source: valid, rules: [] },
       );
     }
     for (const { file, source } of cases) {

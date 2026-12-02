@@ -30,14 +30,18 @@ export const buttonVariants = cva(
   },
 );
 
-export const cardVariants = cva("gap-2 rounded-panel p-4", {
+export const cardVariants = cva("rounded-panel", {
   variants: {
     surface: {
       outlined: "border border-outline-variant bg-surface",
       tonal: "border-0 bg-surface-container-low",
     },
+    density: {
+      default: "gap-2 p-4",
+      list: "gap-0 p-1",
+    },
   },
-  defaultVariants: { surface: "outlined" },
+  defaultVariants: { surface: "outlined", density: "default" },
 });
 
 export const badgeVariants = cva("self-start rounded-badge px-2 py-0.5", {

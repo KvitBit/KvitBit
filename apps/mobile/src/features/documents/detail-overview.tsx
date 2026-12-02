@@ -299,7 +299,7 @@ function LineItems({
         </Text>
       }
     >
-      <Card className="px-2 py-1">
+      <Card density="list">
         {Arr.map(lines, (line) => (
           <ListRow
             key={line.id}
@@ -324,7 +324,7 @@ function RelatedDocuments({
   if (doc.related.length === 0) return null;
   return (
     <Section title={t("documents.detail.related")}>
-      <Card className="px-2 py-1">
+      <Card density="list">
         {Arr.map(doc.related, (rel) => (
           <ListRow
             key={`${rel.relation}-${rel.id}`}
@@ -350,7 +350,7 @@ function Deliveries({ doc, i18n: { t, locale } }: Pick<OverviewProps, "doc" | "i
   if (doc.deliveries.length === 0) return null;
   return (
     <Section title={t("documents.detail.deliveries")}>
-      <Card className="px-2 py-1">
+      <Card density="list">
         {Arr.map(doc.deliveries, (del) => (
           <ListRow
             key={del.id}

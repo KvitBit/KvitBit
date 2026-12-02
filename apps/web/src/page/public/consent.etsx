@@ -41,6 +41,7 @@ import {
   Card,
   CardActions,
   CardTitle,
+  CellCheckbox,
   LinkButton,
   Segmented,
   SelectField,
@@ -327,20 +328,20 @@ const scopeTable = (
   t: ReturnType<typeof translator>,
   rows: ReturnType<typeof ViewModels.ScopePicker.rows>,
 ) => (
-  <table class="w-full border-collapse text-[0.8125rem]" data-slot="scope-matrix">
+  <table class="w-full border-collapse text-xs" data-slot="scope-matrix">
     <thead>
       <tr>
         <th class="border-b border-outline-variant px-2.5 py-2 text-left" {...{ scope: "col" }}>
           {local(ctx.locale, "areaColumn")}
         </th>
         <th
-          class="w-[84px] border-b border-outline-variant px-2.5 py-2 text-center"
+          class="w-21 border-b border-outline-variant px-2.5 py-2 text-center"
           {...{ scope: "col" }}
         >
           {local(ctx.locale, "readColumn")}
         </th>
         <th
-          class="w-[84px] border-b border-outline-variant px-2.5 py-2 text-center"
+          class="w-21 border-b border-outline-variant px-2.5 py-2 text-center"
           {...{ scope: "col" }}
         >
           {local(ctx.locale, "writeColumn")}
@@ -355,20 +356,16 @@ const scopeTable = (
         return (
           <tr key={row.area} class={"[&:last-child>td]:border-b-0"}>
             <td class="border-b border-outline-variant px-2.5 py-2 text-left">{areaLabel}</td>
-            <td class="w-[84px] border-b border-outline-variant px-2.5 py-2 text-center">
-              <input
-                class="h-4 w-4 accent-primary"
-                type="checkbox"
+            <td class="w-21 border-b border-outline-variant px-2.5 py-2 text-center">
+              <CellCheckbox
                 aria-label={`${areaLabel} — ${local(ctx.locale, "readColumn")}`}
                 checked={row.level === "read" || row.level === "write"}
                 disabled={!row.readEnabled}
                 onChange={() => send(Message.ToggledScope({ scope: readScope }))}
               />
             </td>
-            <td class="w-[84px] border-b border-outline-variant px-2.5 py-2 text-center">
-              <input
-                class="h-4 w-4 accent-primary"
-                type="checkbox"
+            <td class="w-21 border-b border-outline-variant px-2.5 py-2 text-center">
+              <CellCheckbox
                 aria-label={`${areaLabel} — ${local(ctx.locale, "writeColumn")}`}
                 checked={row.level === "write"}
                 disabled={!row.writeEnabled}
@@ -382,7 +379,7 @@ const scopeTable = (
   </table>
 );
 
-const consentShellClass = "mx-auto flex w-full max-w-[680px] flex-col gap-4.5 px-5 pt-7 pb-16";
+const consentShellClass = "mx-auto flex w-full max-w-2xl flex-col gap-4.5 px-5 pt-7 pb-16";
 
 const unavailableConsent = (
   send: Send<Message>,
@@ -565,7 +562,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
       <Card>
         <div class="flex items-center gap-3.5">
           <span
-            class="inline-flex h-11 w-11 flex-none items-center justify-center rounded-control bg-primary-container font-display text-[1.125rem] text-on-primary-container"
+            class="inline-flex size-11 flex-none items-center justify-center rounded-control bg-primary-container font-display text-lg text-on-primary-container"
             aria-hidden={String(true)}
           >
             {Str.toUpperCase(Str.slice(0, 1)(consent.client.name))}

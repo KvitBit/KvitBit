@@ -1,0 +1,35 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// `class` or `className` on a UI primitive styles the inside of the component
+// from outside (`*:`, `[&_...]`).
+
+pattern primitive_source() { r"^[\"'](?:\.\.?/)+ui(?:/.*)?[\"']$" }
+
+file($name, $body) where {
+  $body <: r"(?s).*(?:\*:|&).*",
+  $body <: contains bubble or {
+    JsxSelfClosingElement(name=$element, attributes=$attributes),
+    JsxOpeningElement(name=$element, attributes=$attributes)
+  } as $opening where {
+    $element <: r"^([A-Z][\w$]*)(?:\.[\w$.]+)?$"($root),
+    $attributes <: some JsxAttribute(name=r"^(?:className|class)$") as $attribute where {
+      $attribute <: contains or {
+        JsStringLiteralExpression(),
+        JsxString(),
+        JsTemplateChunkElement()
+      } as $classes where {
+        not $classes <: within JsBinaryExpression(),
+        $classes <: r"(?s).*(?:^|[\s\"'`])(?:[^\s\"'`]*:)?(?:\*\*?|\[(?:[^\[\]()\s\"'`]|\[[^\]\s\"'`]*\]|\([^)\s\"'`]*\))*(?:&(?:[^\[\]()\s\"'`]|\[[^\]\s\"'`]*\]|\([^)\s\"'`]*\))*[_>+~]|[_>+~](?:[^\[\]()\s\"'`]|\[[^\]\s\"'`]*\]|\([^)\s\"'`]*\))*&)(?:[^\[\]()\s\"'`]|\[[^\]\s\"'`]*\]|\([^)\s\"'`]*\))*\]):[^\s\"'`]*(?:[\s\"'`]|$).*"
+      }
+    },
+    $opening <: within JsModule() as $module where {
+      $module <: contains JsImport() as $import where {
+        $import <: contains JsModuleSource() as $source,
+        $source <: primitive_source(),
+        $import <: contains JsIdentifierBinding() as $local where { $local <: $root }
+      }
+    },
+    register_diagnostic(span=$classes, message="[design-system-no-reach-in-selectors] A class on a primitive styles the inside of the component from outside. Add a prop or a variant to the primitive.", severity="error")
+  }
+}

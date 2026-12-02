@@ -526,7 +526,7 @@ const viewPriceListToolbar = (
           element.on("submit", send(Message.SubmittedSearch()), { preventDefault: true })
         }
       >
-        <div class={"relative max-w-[380px] flex-[1_1_240px]"}>
+        <div class={"relative max-w-sm flex-1 basis-60"}>
           <span
             class={
               "pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-on-surface-variant"

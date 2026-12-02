@@ -20,7 +20,7 @@ export function NotificationBellView(props: {
       accessibilityLabel={text(bellLabel(props.count))}
       onPress={props.onPress}
       hitSlop={4}
-      className="h-12 w-12 items-center justify-center active:opacity-60"
+      className="size-12 items-center justify-center active:opacity-60"
     >
       <Icon icon={Bell} />
       {badge === undefined ? null : (

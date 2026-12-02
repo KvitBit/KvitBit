@@ -9,9 +9,9 @@ import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import type { Markup } from "../ui/html";
 import { Icon } from "../ui/icons.etsx";
-import { Button } from "../ui/kit.etsx";
+import { ActionButton, Button } from "../ui/kit.etsx";
 import { UiButton } from "../ui/sdk";
-import { buttonVariants, cn, ui } from "../ui/styles";
+import { cn, ui } from "../ui/styles";
 import { type Translator, textOf, translator } from "./i18n";
 import type { PageContext } from "./page";
 import { Message, type Model } from "./root";
@@ -43,7 +43,7 @@ export const SystemNoticeBar = ({ model, ctx, send }: Props): Markup => {
           <section
             key={key}
             class={cn(
-              "flex items-center justify-between gap-3 px-4 py-2 text-[0.875rem] @[768px]:px-7",
+              "flex items-center justify-between gap-3 px-4 py-2 text-sm @[768px]:px-7",
               NOTICE_TONE[notice.severity],
             )}
             role={notice.severity === "critical" ? "alert" : "status"}
@@ -83,23 +83,20 @@ const InboxRow = ({
   return (
     <li key={item.id}>
       <UiButton onAction={send(Message.ClickedNotification({ id: item.id }))}>
-        <button
-          class={cn(
-            "flex w-full cursor-pointer flex-col gap-0.5 rounded-control border-0 bg-transparent px-3 py-2 text-left text-on-surface hover:bg-surface-container",
-            item.unread ? "font-medium" : "text-on-surface-variant",
-          )}
-          type="button"
+        <ActionButton
+          look="notification"
+          unread={item.unread}
           data-unread={item.unread ? "true" : undefined}
         >
           <span class={ui.row}>
-            {item.unread ? [<span class="h-2 w-2 flex-none rounded-full bg-primary" />] : []}
+            {item.unread ? [<span class="size-2 flex-none rounded-full bg-primary" />] : []}
             <span>{textOf(t, item.title)}</span>
           </span>
           <span class={cn(ui.small, ui.muted)}>{textOf(t, item.body)}</span>
           <span class={cn(ui.small, ui.muted, ui.mono)}>
             {Str.replace("T", " ")(Str.slice(0, 16)(item.createdAt))}
           </span>
-        </button>
+        </ActionButton>
       </UiButton>
     </li>
   );
@@ -190,10 +187,9 @@ export const NotificationBell = ({ model, ctx, send }: Props): Markup => {
   return (
     <div class="relative" data-slot="notification-bell">
       <UiButton onAction={send(Message.ToggledInbox())}>
-        <button
-          class={cn(buttonVariants({ variant: "ghost", size: "icon" }), "relative")}
+        <ActionButton
+          look="iconGhost"
           data-variant="ghost"
-          type="button"
           aria-label={textOf(t, ViewModels.bellLabel(count))}
           aria-expanded={String(model.notifications.inboxOpen)}
           aria-haspopup="dialog"
@@ -204,13 +200,13 @@ export const NotificationBell = ({ model, ctx, send }: Props): Markup => {
             ? []
             : [
                 <span
-                  class="absolute -top-0.5 -right-0.5 min-w-[18px] rounded-full bg-error px-1 text-center text-[0.6875rem] leading-[18px] text-on-error"
+                  class="absolute -top-0.5 -right-0.5 min-w-4.5 rounded-full bg-error px-1 text-center text-xs leading-4.5 text-on-error"
                   aria-hidden="true"
                 >
                   {badge}
                 </span>,
               ]}
-        </button>
+        </ActionButton>
       </UiButton>
       {model.notifications.inboxOpen ? [<Inbox model={model} ctx={ctx} send={send} />] : []}
     </div>

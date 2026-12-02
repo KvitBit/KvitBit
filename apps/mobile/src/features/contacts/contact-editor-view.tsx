@@ -20,6 +20,7 @@ import {
   Button,
   Card,
   type Choice,
+  Icon,
   IconButton,
   SearchableSelect,
   Section,
@@ -268,7 +269,7 @@ function ContactRegistryFields(
     <Card>
       {czech ? (
         <View className="flex-row items-center gap-2">
-          <Building2 size={20} color="#666" />
+          <Icon icon={Building2} size={20} color="onSurfaceVariant" />
           <Text variant="titleMedium" className="flex-1">
             {t("contacts.editor.icoFirst")}
           </Text>

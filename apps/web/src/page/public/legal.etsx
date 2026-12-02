@@ -157,7 +157,7 @@ const viewImpl = (model: Model, ctx: PageContext, _send: Send<Message>): Markup 
         ];
 
   return (
-    <div class="mx-auto flex w-full max-w-[780px] flex-col gap-5 px-6 pt-7 pb-16">
+    <div class="mx-auto flex w-full max-w-3xl flex-col gap-5 px-6 pt-7 pb-16">
       <PageHeader
         title={heading}
         subtitle={local(ctx.locale, "updated")}

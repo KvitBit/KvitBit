@@ -81,7 +81,7 @@ export function IconButton(props: {
       onPress={props.onPress}
       hitSlop={4}
       className={cn(
-        "h-12 w-12 items-center justify-center active:opacity-60",
+        "size-12 items-center justify-center active:opacity-60",
         props.disabled === true && "opacity-40",
         props.className,
       )}

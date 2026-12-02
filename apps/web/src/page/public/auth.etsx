@@ -966,7 +966,7 @@ const BotProofBar = ({
 };
 
 const authFooterClass =
-  "flex flex-wrap items-center justify-between gap-2 text-[0.8125rem] text-on-surface-variant";
+  "flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant";
 const authHeaderClass = "flex flex-col gap-1.5";
 const authFormClass = "flex flex-col gap-3.5";
 const signUpForm = (
@@ -1364,7 +1364,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
 
   return (
     <div class="grid flex-1 place-items-center px-4 pt-8 pb-14">
-      <Card class="flex w-[min(440px,100%)] flex-col gap-4.5 p-6">
+      <Card padding="comfortable" class="flex w-[min(440px,100%)] flex-col gap-4.5">
         <div class={ui.row}>
           <Lockup layout="horizontal" height={22} />
         </div>

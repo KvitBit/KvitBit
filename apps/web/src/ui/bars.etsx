@@ -38,7 +38,7 @@ export const BarChart = ({
             ))}
           </div>
           <span
-            class="overflow-hidden text-ellipsis whitespace-nowrap text-[0.75rem]"
+            class="overflow-hidden text-ellipsis whitespace-nowrap text-xs"
             data-slot="bar-chart-label"
             title={group.label}
           >

@@ -65,7 +65,7 @@ export function OverdueDocuments({
               <EmptyState title={t("dashboard.overdue.empty")} />
             </Card>
           ) : (
-            <Card className="gap-0 p-1">
+            <Card density="list">
               {Arr.map(docs, (doc) => (
                 <ListRow
                   key={doc.id}
@@ -110,7 +110,7 @@ export function RecentActivity({
               <EmptyState title={t("dashboard.recent.empty")} />
             </Card>
           ) : (
-            <Card className="gap-0 p-1">
+            <Card density="list">
               {Arr.map(events, ({ id, document, kind, at }) => (
                 <ListRow
                   key={id}
@@ -176,7 +176,7 @@ export function RecentDocuments({
               <EmptyState title={local({ cs: "Zatím žádné doklady", en: "No documents yet" })} />
             </Card>
           ) : (
-            <Card className="gap-0 p-1">
+            <Card density="list">
               {Arr.map(docs, (doc) => {
                 const badge = badgeForDocument(doc);
                 return (

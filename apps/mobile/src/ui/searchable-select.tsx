@@ -92,7 +92,7 @@ export function SearchableSelect<T extends string>(props: SearchableSelectProps<
           style={{ backgroundColor: `${theme.colors.scrim}66` }}
         >
           <View
-            className="max-h-[84%] w-full max-w-[560px] gap-3 bg-surface-container-high p-6"
+            className="max-h-[84%] w-full max-w-xl gap-3 bg-surface-container-high p-6"
             style={{ borderRadius: theme.shape.panel + 12 }}
           >
             <Text variant="headlineSmall">{props.label}</Text>
@@ -102,7 +102,7 @@ export function SearchableSelect<T extends string>(props: SearchableSelectProps<
               value={query}
               onChangeText={setQuery}
             />
-            <ScrollView keyboardShouldPersistTaps="handled" className="max-h-[360px]">
+            <ScrollView keyboardShouldPersistTaps="handled" className="max-h-90">
               {filtered.length === 0 ? (
                 <EmptyState title={t("common.state.noMatches")} />
               ) : (

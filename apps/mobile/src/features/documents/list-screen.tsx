@@ -315,7 +315,7 @@ function DocumentListResults({
 
   return (
     <View className="gap-3">
-      <Card className="px-2 py-1">
+      <Card density="list">
         {Arr.map(items, (doc) => (
           <DocumentRow key={doc.id} doc={doc} workspaceSlug={workspaceSlug} t={t} locale={locale} />
         ))}

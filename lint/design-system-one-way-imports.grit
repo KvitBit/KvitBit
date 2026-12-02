@@ -1,0 +1,83 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// UI layers import only downwards, and monorepo apps never import from one
+// another:
+// - web: `apps/web/src/ui` sits below `page` and `app`
+// - mobile: `apps/mobile/src/ui` < `apps/mobile/src/features` < `apps/mobile/app`
+// - apps: `apps/web`, `apps/mobile`, and `apps/server` do not import each other
+
+file($name, $body) where {
+  maybe and {
+    $name <: r".*apps/web/src/ui/.*",
+    $body <: contains bubble or {
+      JsModuleSource() as $source,
+      JsImportCallExpression(arguments=JsCallArguments(args=[
+        JsStringLiteralExpression() as $source
+      ]))
+    } where {
+      $source <: r"^[\"'](?:\.\.?/)+(?:page|app)(?:/[^\"']*)?[\"']$",
+      register_diagnostic(span=$source, message="[design-system-one-way-imports] apps/web/src/ui sits below page and app and can't import from them. Pass what this needs through props, or move the file up.", severity="error")
+    }
+  },
+  maybe and {
+    $name <: r".*apps/mobile/src/ui/.*",
+    $body <: contains bubble or {
+      JsModuleSource() as $source,
+      JsImportCallExpression(arguments=JsCallArguments(args=[
+        JsStringLiteralExpression() as $source
+      ]))
+    } where {
+      $source <: r"^[\"'](?:\.\.?/)+(?:features|app)(?:/[^\"']*)?[\"']$",
+      register_diagnostic(span=$source, message="[design-system-one-way-imports] apps/mobile/src/ui sits below features and app and can't import from them. Pass what this needs through props, or move the file up.", severity="error")
+    }
+  },
+  maybe and {
+    $name <: r".*apps/mobile/src/features/.*",
+    $body <: contains bubble or {
+      JsModuleSource() as $source,
+      JsImportCallExpression(arguments=JsCallArguments(args=[
+        JsStringLiteralExpression() as $source
+      ]))
+    } where {
+      $source <: r"^[\"'](?:\.\.?/)+app(?:/[^\"']*)?[\"']$",
+      register_diagnostic(span=$source, message="[design-system-one-way-imports] apps/mobile/src/features sits below app and can't import from it. Pass what this needs through props, or move the file up.", severity="error")
+    }
+  },
+  maybe and {
+    $name <: r".*apps/web/.*",
+    $body <: contains bubble or {
+      JsModuleSource() as $source,
+      JsImportCallExpression(arguments=JsCallArguments(args=[
+        JsStringLiteralExpression() as $source
+      ]))
+    } where {
+      $source <: r"^[\"'](?:@kvitbit/(?:mobile|server)(?:/[^\"']*)?|(?:\.\.?/)+apps/(?:mobile|server)(?:/[^\"']*)?)[\"']$",
+      register_diagnostic(span=$source, message="[design-system-one-way-imports] apps/web cannot import from another app. Move shared code into packages/.", severity="error")
+    }
+  },
+  maybe and {
+    $name <: r".*apps/mobile/.*",
+    $body <: contains bubble or {
+      JsModuleSource() as $source,
+      JsImportCallExpression(arguments=JsCallArguments(args=[
+        JsStringLiteralExpression() as $source
+      ]))
+    } where {
+      $source <: r"^[\"'](?:@kvitbit/(?:web|server)(?:/[^\"']*)?|(?:\.\.?/)+apps/(?:web|server)(?:/[^\"']*)?)[\"']$",
+      register_diagnostic(span=$source, message="[design-system-one-way-imports] apps/mobile cannot import from another app. Move shared code into packages/.", severity="error")
+    }
+  },
+  maybe and {
+    $name <: r".*apps/server/.*",
+    $body <: contains bubble or {
+      JsModuleSource() as $source,
+      JsImportCallExpression(arguments=JsCallArguments(args=[
+        JsStringLiteralExpression() as $source
+      ]))
+    } where {
+      $source <: r"^[\"'](?:@kvitbit/(?:web|mobile)(?:/[^\"']*)?|(?:\.\.?/)+apps/(?:web|mobile)(?:/[^\"']*)?)[\"']$",
+      register_diagnostic(span=$source, message="[design-system-one-way-imports] apps/server cannot import from another app. Move shared code into packages/.", severity="error")
+    }
+  }
+}

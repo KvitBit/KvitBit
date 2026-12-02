@@ -1,0 +1,38 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// A `<Button>` holds only an icon (an element named `*Icon`, `Icon*` or `svg`,
+// or one imported from an icon library) and has no non-empty `aria-label`,
+// `aria-labelledby`, `title`, or `accessibilityLabel`.
+// Partial: Grit can't walk a JSX element's children, so this reads the element
+// text and checks a single self-closing icon child.
+file($name, $body) where {
+  $body <: r"(?s).*<Button.*",
+  $body <: contains bubble JsxElement(opening_element=JsxOpeningElement(name=r"^Button$", attributes=$attributes) as $opening) as $element where {
+    $element <: r"(?s)^<Button\b.*?>\s*<([\w$.]+)\b[^<]*?/>\s*</Button>$"($icon),
+    not $attributes <: some JsxSpreadAttribute(),
+    not $attributes <: some JsxAttribute(name=r"^aria-hidden$") as $hidden where {
+      not $hidden <: r"(?s).*=\s*(?:\{\s*)?[\"']?false[\"']?(?:\s*\})?$"
+    },
+    not $attributes <: some JsxAttribute(name=r"^as$") as $as where {
+      $as <: r"(?s)^as=[\"'].*",
+      not $as <: r"^as=[\"'](?:a|button|summary)[\"']$"
+    },
+    not $attributes <: some JsxAttribute(name=r"^(?:aria-label|aria-labelledby|title|accessibilityLabel)$") as $label where {
+      not $label <: r"(?s)^[\w-]+(?:=(?:[\"']\s*[\"']|\{\s*[\"'`]\s*[\"'`]\s*\}))?$"
+    },
+    or {
+      $icon <: r"^(?:Icon.*|.*Icon|svg)$",
+      $element <: within JsModule() as $module where {
+        $icon <: r"^([\w$]+)"($root),
+        $module <: contains JsImport() as $import where {
+          $import <: contains JsModuleSource() as $library where {
+            $library <: r"^[\"'](?:lucide-react|lucide-react-native|@heroicons/react|@phosphor-icons/react|@radix-ui/react-icons|@tabler/icons-react|@remixicon/react|react-icons)(?:/[^\"']*)?[\"']$"
+          },
+          $import <: contains JsIdentifierBinding() as $binding where { $binding <: $root }
+        }
+      }
+    },
+    register_diagnostic(span=$opening, message="[design-system-icon-button-label] This button holds only an icon, so a screen reader has nothing to announce. Add an aria-label that names the action.", severity="error")
+  }
+}

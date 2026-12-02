@@ -60,6 +60,7 @@ import {
   Card,
   CardTitle,
   Checkbox,
+  Input,
   LinkButton,
   Mono,
   Page,
@@ -72,7 +73,7 @@ import {
 } from "../../ui/kit.etsx";
 import { UiInput } from "../../ui/sdk";
 import { SkeletonDocumentEditorForm } from "../../ui/skeletons.etsx";
-import { cn, controlVariants, ui } from "../../ui/styles";
+import { cn, ui } from "../../ui/styles";
 import {
   addDaysIso,
   apiCommand,
@@ -1910,10 +1911,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
         ...renderDraftStatus(locale, model),
         ...renderRegimeNotice(locale, ws.taxRegime),
         <div class="grid grid-cols-1 items-start gap-5 @[760px]:grid-cols-[minmax(0,1.35fr)_minmax(320px,0.95fr)]">
-          <fieldset
-            style={{ border: "0", padding: "0", margin: "0", minInlineSize: "0" }}
-            disabled={!mayEdit || writeFreezesForm(model)}
-          >
+          <fieldset class="m-0 min-w-0 border-0 p-0" disabled={!mayEdit || writeFreezesForm(model)}>
             {renderEditorForm(send, locale, model, data, ws, issuedIso, retainedSymbol)}
           </fieldset>
           {renderEditorPreview(locale, model, data, ws.taxRegime, issuedIso)}
@@ -2236,7 +2234,7 @@ const renderLinesCard = (
                     id="editor-add-pricelist"
                     label={txt(locale, "addFromPriceList")}
                     value=""
-                    class="w-auto min-w-[150px]"
+                    class="w-auto min-w-38"
                     searchable={true}
                     searchPlaceholder={txt(locale, "addFromPriceList")}
                     onChange={(itemId) => send(Message.AddedPriceListItem({ itemId }))}
@@ -2491,8 +2489,8 @@ const renderDatesCard = (
             send(Message.ChangedDueDays({ value }))
           }
         >
-          <input
-            class={cn(controlVariants({ kind: "input" }), ui.num)}
+          <Input
+            tone="num"
             id="editor-due-days"
             type="number"
             value={model.dueDaysOverride ?? String(effective.dueDays.value)}
@@ -2853,7 +2851,7 @@ const renderEditorLine = (
       onChange={(value) => send(Message.UpdatedLineField({ key: line.key, field: "vat", value }))}
       options={vatOptions}
     />
-    <div class="flex items-center gap-1 pt-[22px]">
+    <div class="flex items-center gap-1 pt-5.5">
       <Button
         label="↑"
         ariaLabel={txt(locale, "moveUp")}
@@ -2956,7 +2954,7 @@ const renderPreviewTotals = (
                   </div>,
                 ]
               : []),
-            <div class="mt-1 flex items-baseline justify-between gap-3 border-t border-outline-variant pt-2.5 pb-1.5 font-display text-[1.125rem] [font-weight:var(--kb-font-display-weight)] kb-num">
+            <div class="mt-1 flex items-baseline justify-between gap-3 border-t border-outline-variant pt-2.5 pb-1.5 font-display text-lg [font-weight:var(--kb-font-display-weight)] kb-num">
               <span>{txt(locale, "grandTotal")}</span>
               <Amount value={fmtMoney(locale, displayTotals.gross)} />
             </div>,
@@ -2985,7 +2983,7 @@ const renderVatTable = (
 ) =>
   regime === "vat_payer" && displayBuckets.length > 0
     ? [
-        <table class="w-full border-collapse text-[0.8125rem] kb-num [&_td]:border-b [&_td]:border-outline-variant [&_td]:px-2 [&_td]:py-1.5 [&_th]:border-b [&_th]:border-outline-variant [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-[0.75rem] [&_th]:font-medium [&_th]:text-on-surface-variant">
+        <table class="w-full border-collapse text-xs kb-num [&_td]:border-b [&_td]:border-outline-variant [&_td]:px-2 [&_td]:py-1.5 [&_th]:border-b [&_th]:border-outline-variant [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-xs [&_th]:font-medium [&_th]:text-on-surface-variant">
           <thead>
             <tr>
               <th class="text-left">{txt(locale, "vatColRate")}</th>
