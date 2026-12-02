@@ -64,11 +64,12 @@ export function Section(props: {
   readonly title?: string;
   readonly children: ReactNode;
   readonly action?: ReactNode;
+  readonly className?: string;
 }) {
   return (
-    <View className="gap-2">
+    <View className={cn("gap-2", props.className)}>
       {props.title === undefined && props.action === undefined ? null : (
-        <View className="min-h-8 flex-row items-center">
+        <View className="min-h-12 flex-row items-center">
           <Text
             variant="titleSmall"
             color="onSurfaceVariant"

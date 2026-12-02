@@ -164,7 +164,7 @@ export function DashboardContent(props: DashboardContentProps) {
 
   return (
     <View className="gap-4">
-      {userName !== null && userName !== undefined && userName !== "" ? (
+      {!isWide && userName !== null && userName !== undefined && userName !== "" ? (
         <Text variant="titleMedium" color="onSurfaceVariant">
           {t("dashboard.greeting", { name: userName })}
         </Text>
@@ -248,31 +248,12 @@ function QuickActions({
   );
 }
 
-function useExpensePresence(workspace: WorkspaceSummary) {
-  const canWrite = canWriteWorkspace(workspace);
-  return useRemote(
-    useMemo(
-      () =>
-        canWrite
-          ? (api: KvitbitApiClient) =>
-              Effect.map(
-                api.expenses.list({ params: inWorkspace(workspace.id), query: { limit: 1 } }),
-                (page) => page.items.length > 0 || page.nextCursor !== null,
-              )
-          : null,
-      [workspace.id, canWrite],
-    ),
-  );
-}
-
 export function DashboardScreen() {
   const { workspace } = useWorkspace();
   return <WorkspaceDashboard key={workspace.id} workspace={workspace} />;
 }
 
 function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummary }) {
-  const session = useSession();
-  const { t } = useI18n();
   const [preset, setPreset] = useState<DashboardPeriodPreset>("this_month");
   const visited = useRef<boolean>(false);
   const today = useMemo(() => pragueToday(), []);
@@ -337,11 +318,14 @@ function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummar
     }, [onRefresh]),
   );
 
+  const session = useSession();
+  const { t } = useI18n();
+  const { isExpanded } = useWindowSizeClass();
   const userName = session.state.status === "signed-in" ? session.state.user.name : null;
 
   return (
     <Screen
-      title={workspace.name || t("dashboard.title")}
+      title={dashboardScreenTitle(isExpanded, workspace.name, t("dashboard.title"))}
       onRefresh={onRefresh}
       refreshing={refreshing}
       actions={<NotificationBell />}
@@ -364,5 +348,30 @@ function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummar
         onNavigate={(route) => navigate(route)}
       />
     </Screen>
+  );
+}
+
+function dashboardScreenTitle(
+  isExpanded: boolean,
+  workspaceName: string,
+  fallback: string,
+): string {
+  return isExpanded || workspaceName === "" ? fallback : workspaceName;
+}
+
+function useExpensePresence(workspace: WorkspaceSummary) {
+  const canWrite = canWriteWorkspace(workspace);
+  return useRemote(
+    useMemo(
+      () =>
+        canWrite
+          ? (api: KvitbitApiClient) =>
+              Effect.map(
+                api.expenses.list({ params: inWorkspace(workspace.id), query: { limit: 1 } }),
+                (page) => page.items.length > 0 || page.nextCursor !== null,
+              )
+          : null,
+      [workspace.id, canWrite],
+    ),
   );
 }
