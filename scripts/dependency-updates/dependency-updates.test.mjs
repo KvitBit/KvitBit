@@ -140,3 +140,25 @@ test("workspace Effect pins match the root override", async () => {
   expect(entries.length).toBeGreaterThan(0);
   for (const { pin } of entries) expect(pin).toBe(root.overrides.effect);
 });
+
+test("the mobile release dependency remains successful when the PR scan is inapplicable", async () => {
+  const mobile = Bun.YAML.parse(await Bun.file(".github/workflows/mobile-release.yml").text());
+  const policy = Bun.YAML.parse(await Bun.file(".github/workflows/dependency-policy.yml").text());
+  expect(mobile.jobs["dependency-policy"]).toEqual({
+    uses: "./.github/workflows/dependency-policy.yml",
+    with: { "pull-requests-only": true },
+  });
+  const prerequisite = policy.jobs["dependency-policy"];
+  expect(prerequisite.if).toBeUndefined();
+  const [releaseStep, ...scanSteps] = prerequisite.steps;
+  expect(releaseStep.if).toBe("inputs.pull-requests-only && github.event_name != 'pull_request'");
+  expect(releaseStep.run).toBe(":");
+  for (const step of scanSteps) {
+    expect(step.if).toBe(
+      `\${{ !inputs.pull-requests-only || github.event_name == 'pull_request' }}`,
+    );
+  }
+  expect(mobile.jobs.prepare.needs).toBe("dependency-policy");
+  expect(mobile.jobs.prepare.if).toBeUndefined();
+  for (const job of ["plan-auto", "rollback"]) expect(mobile.jobs[job].needs).toBe("prepare");
+});
