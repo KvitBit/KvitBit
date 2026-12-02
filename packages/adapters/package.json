@@ -54,8 +54,8 @@
     "@better-auth/cimd": "1.7.27",
     "@better-auth/oauth-provider": "1.7.27",
     "@better-auth/passkey": "1.7.27",
-    "@effect/platform-bun": "4.1.4",
-    "@effect/sql-pglite": "4.1.4",
+    "@effect/platform-bun": "4.2.0",
+    "@effect/sql-pglite": "4.2.0",
     "@electric-sql/pglite": "0.6.0",
     "@kvitbit/api-contract": "workspace:*",
     "@kvitbit/brand": "workspace:*",
@@ -64,13 +64,13 @@
     "altcha-lib": "2.10.0",
     "better-auth": "1.7.27",
     "drizzle-orm": "1.0.0-rc.5",
-    "effect": "4.1.4",
+    "effect": "4.2.0",
     "nodemailer": "10.6.1",
     "playwright-core": "1.65.1",
     "qrcode": "1.5.4"
   },
   "devDependencies": {
-    "@effect/sql-pg": "4.1.4",
+    "@effect/sql-pg": "4.2.0",
     "@types/qrcode": "1.5.6"
   }
 }

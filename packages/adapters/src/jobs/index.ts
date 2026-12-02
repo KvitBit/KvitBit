@@ -135,7 +135,7 @@ export type CronHandlers<E = never, R = never> = { readonly [K in CronJob]: Cron
 /** What a set of cron layers needs from the composition root. */
 export type CronRequirements<R> =
   | Sharding.Sharding
-  | Exclude<Exclude<R, ClusterCron.CurrentScheduledTime>, Scope.Scope>;
+  | Exclude<Exclude<R, ClusterCron.CronSchedule | ClusterCron.CurrentScheduledTime>, Scope.Scope>;
 
 export interface CronLayerOptions {
   /** Cluster shard group for the cron entity and its singleton. Default "default". */

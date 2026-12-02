@@ -31,7 +31,7 @@
     "@babel/types": "7.29.15",
     "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@5f8b357",
     "@jridgewell/gen-mapping": "0.3.13",
-    "effect": "4.1.4",
+    "effect": "4.2.0",
     "ts-content-mapper": "0.1.1"
   },
   "peerDependencies": {
