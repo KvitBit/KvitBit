@@ -23,7 +23,15 @@ export interface ScreenProps {
   readonly footer?: ReactNode;
   /** false for screens that host their own FlatList. */
   readonly scroll?: boolean;
+  /** Container width on wide screens: "wide" (1280dp, default), "default" (1040dp), or "narrow" (460dp for auth). */
+  readonly maxWidth?: "narrow" | "default" | "wide";
 }
+
+const MAX_WIDTH_CLASS = {
+  narrow: "max-w-[460px]",
+  default: "max-w-[1040px]",
+  wide: "max-w-[1280px]",
+} as const;
 
 export function AppBar(props: {
   readonly title?: string | undefined;
@@ -69,7 +77,9 @@ export function Screen(props: ScreenProps) {
           )
         }
       >
-        <View className="w-full max-w-[720px] gap-4">{props.children}</View>
+        <View className={`w-full ${MAX_WIDTH_CLASS[props.maxWidth ?? "wide"]} gap-4`}>
+          {props.children}
+        </View>
       </ScrollView>
     );
   return (

@@ -42,13 +42,15 @@ export function InviteScreen(props: { readonly token: string; readonly authClien
   if (token === null) {
     const title = i18n.t("invitation.landing.notFound");
     return (
-      <Screen title={title}>{invitationSignInState(title, i18n.t("common.action.goHome"))}</Screen>
+      <Screen title={title} maxWidth="narrow">
+        {invitationSignInState(title, i18n.t("common.action.goHome"))}
+      </Screen>
     );
   }
 
   const signedInEmail = session.state.status === "signed-in" ? session.state.user.email : null;
   return (
-    <Screen title={i18n.t("app.name")}>
+    <Screen title={i18n.t("app.name")} maxWidth="narrow">
       <RemoteView state={invitation.state} onRetry={invitation.reload}>
         {(peek) =>
           renderInvitation(peek, i18n, {

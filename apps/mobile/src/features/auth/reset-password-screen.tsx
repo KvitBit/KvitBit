@@ -189,7 +189,7 @@ export function ResetPasswordScreen(props: ResetPasswordScreenProps) {
 
   if (expired === true) {
     return (
-      <Screen title={t("auth.resetPassword.title")} back>
+      <Screen title={t("auth.resetPassword.title")} back maxWidth="narrow">
         <EmptyState
           title={t("auth.link.expired.title")}
           body={t("auth.link.expired.body")}
@@ -204,7 +204,7 @@ export function ResetPasswordScreen(props: ResetPasswordScreenProps) {
 
   if (done === true) {
     return (
-      <Screen title={t("auth.resetPassword.title")}>
+      <Screen title={t("auth.resetPassword.title")} maxWidth="narrow">
         <Banner tone="info" text={t("auth.resetPassword.done")} />
         <Button
           label={t("common.action.signIn")}

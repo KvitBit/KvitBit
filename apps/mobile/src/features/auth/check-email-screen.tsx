@@ -75,7 +75,7 @@ export function CheckEmailScreen(props: {
     );
 
   return (
-    <Screen title={t("auth.checkEmail.title")} back>
+    <Screen title={t("auth.checkEmail.title")} back maxWidth="narrow">
       {errorBanner === null ? null : <Banner tone="error" text={errorBanner} />}
       <Card>
         <View className="items-center py-2">

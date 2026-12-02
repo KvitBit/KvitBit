@@ -47,6 +47,7 @@ export function OnboardingScreen(props: { readonly initialStep?: number }) {
 
   return (
     <Screen
+      maxWidth="narrow"
       title={t("onboarding.wizard.title")}
       footer={
         <WizardFooter

@@ -3,8 +3,16 @@ export { Button, type ButtonKind, IconButton } from "./button";
 export { type Choice, SegmentedChoice, SwitchRow } from "./controls";
 export { TextField, type TextFieldProps } from "./field";
 export { Icon, type IconComponent } from "./icon";
+export {
+  BREAKPOINTS,
+  useWindowSizeClass,
+  type WindowLayout,
+  type WindowSizeClass,
+  windowSizeClass,
+} from "./layout";
 export { type ConfirmRequest, type Overlay, OverlayProvider, useOverlay } from "./overlay";
 export { RemoteView } from "./remote-view";
+export { SplitRow } from "./responsive-grid";
 export { AppBar, Screen, type ScreenProps } from "./screen";
 export {
   CurrencySelect,

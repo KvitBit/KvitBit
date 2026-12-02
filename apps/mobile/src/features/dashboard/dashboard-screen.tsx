@@ -31,7 +31,9 @@ import {
   Screen,
   Section,
   SegmentedChoice,
+  SplitRow,
   Text,
+  useWindowSizeClass,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { NotificationBell } from "../notifications/notification-bell";
@@ -69,19 +71,13 @@ export interface DashboardContentProps {
   readonly onNavigate: (route: Route) => void;
 }
 
-export function DashboardContent(props: DashboardContentProps) {
+function DashboardReadyBody(props: DashboardContentProps & { readonly isWide: boolean }) {
   const { t } = useI18n();
-  const { workspace, userName, onNavigate } = props;
+  const { workspace, isWide, onNavigate } = props;
   const ws = workspace.slug;
   const writable = canWriteWorkspace(workspace);
-  const mode = dashboardViewMode({
-    workspace,
-    documents: props.recentDocs,
-    hasExpenses: props.hasExpenses,
-  });
   const openReport = (report: ReportKind) =>
     onNavigate({ _tag: "Reports", ws, report, period: props.reportPeriod });
-
   const periodChoices: ReadonlyArray<Choice<DashboardPeriodPreset>> = useMemo(
     () => [
       { value: "this_month", label: t("common.time.thisMonth") },
@@ -91,18 +87,71 @@ export function DashboardContent(props: DashboardContentProps) {
     ],
     [t],
   );
-
-  const header = (
+  const overdue = (
+    <OverdueDocuments
+      ws={ws}
+      onNavigate={onNavigate}
+      state={props.overdueDocs}
+      onRetry={props.onRetryOverdue}
+      openReceivables={() => openReport("receivables")}
+    />
+  );
+  const recentDocs = (
+    <RecentDocuments
+      ws={ws}
+      onNavigate={onNavigate}
+      state={props.recentDocs}
+      onRetry={props.onRetryRecent}
+    />
+  );
+  const recentActivity = (
+    <RecentActivity
+      ws={ws}
+      onNavigate={onNavigate}
+      state={props.activity}
+      onRetry={props.onRetryActivity}
+    />
+  );
+  return (
     <>
-      {userName !== null && userName !== undefined && userName !== "" ? (
-        <Text variant="titleMedium" color="onSurfaceVariant">
-          {t("dashboard.greeting", { name: userName })}
-        </Text>
-      ) : null}
-
-      {workspace.closed ? <Banner tone="warning" text={t("shell.closedWorkspace")} /> : null}
+      <SegmentedChoice
+        label={t("reports.suite.period")}
+        value={props.preset}
+        choices={periodChoices}
+        onChange={props.onSelectPreset}
+      />
+      {writable ? <QuickActions ws={ws} onNavigate={onNavigate} /> : null}
+      <DashboardOverview
+        state={props.dashboard}
+        onRetry={props.onRetryDashboard}
+        onOpenReport={openReport}
+        onOpenIncompleteExpenses={() =>
+          onNavigate({ _tag: "Expenses", ws, query: { incomplete: true } })
+        }
+        sideContent={isWide ? overdue : undefined}
+      />
+      {isWide ? (
+        <SplitRow leftSpan={4} rightSpan={4} left={recentDocs} right={recentActivity} />
+      ) : (
+        <>
+          {overdue}
+          {recentActivity}
+          {recentDocs}
+        </>
+      )}
     </>
   );
+}
+
+export function DashboardContent(props: DashboardContentProps) {
+  const { t } = useI18n();
+  const { isWide } = useWindowSizeClass();
+  const { workspace, userName, onNavigate } = props;
+  const mode = dashboardViewMode({
+    workspace,
+    documents: props.recentDocs,
+    hasExpenses: props.hasExpenses,
+  });
 
   const body =
     mode === "empty" ? (
@@ -110,47 +159,17 @@ export function DashboardContent(props: DashboardContentProps) {
     ) : mode === "loading" ? (
       <DashboardOverviewSkeleton label={t("common.state.loading")} />
     ) : (
-      <>
-        <SegmentedChoice
-          label={t("reports.suite.period")}
-          value={props.preset}
-          choices={periodChoices}
-          onChange={props.onSelectPreset}
-        />
-        {writable ? <QuickActions ws={ws} onNavigate={onNavigate} /> : null}
-        <DashboardOverview
-          state={props.dashboard}
-          onRetry={props.onRetryDashboard}
-          onOpenReport={openReport}
-          onOpenIncompleteExpenses={() =>
-            onNavigate({ _tag: "Expenses", ws, query: { incomplete: true } })
-          }
-        />
-        <OverdueDocuments
-          ws={ws}
-          onNavigate={onNavigate}
-          state={props.overdueDocs}
-          onRetry={props.onRetryOverdue}
-          openReceivables={() => openReport("receivables")}
-        />
-        <RecentActivity
-          ws={ws}
-          onNavigate={onNavigate}
-          state={props.activity}
-          onRetry={props.onRetryActivity}
-        />
-        <RecentDocuments
-          ws={ws}
-          onNavigate={onNavigate}
-          state={props.recentDocs}
-          onRetry={props.onRetryRecent}
-        />
-      </>
+      <DashboardReadyBody {...props} isWide={isWide} />
     );
 
   return (
     <View className="gap-4">
-      {header}
+      {userName !== null && userName !== undefined && userName !== "" ? (
+        <Text variant="titleMedium" color="onSurfaceVariant">
+          {t("dashboard.greeting", { name: userName })}
+        </Text>
+      ) : null}
+      {workspace.closed ? <Banner tone="warning" text={t("shell.closedWorkspace")} /> : null}
       {body}
     </View>
   );
