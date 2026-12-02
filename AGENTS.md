@@ -45,6 +45,12 @@ A path in several rows needs every listed skill. `formal/manifest.json` is the e
 - For a guarded change, follow its verification skill and run `bun run verify:formal` as directed above.
 - Biome enables the full preset and the domains used by this repo. Its exclusions cover style preferences and size metrics, extensionless Expo imports, Effect namespace imports, public re-exports, and Node and Bun adapter paths.
 
+## Secrets
+
+- Back up every secret a session generates or rotates (keys, tokens, app credentials, private keys) to the system secrets keychain. Never store a secret only in write-only stores such as GitHub or Vercel Actions/environment secrets where it cannot be read back; access must never be lost to a write-only store.
+- On Linux, store backups in the GNOME Login keyring via Secret Service / `secret-tool` with `service=<reverse-DNS id>` (e.g. `com.kvitbit.<thing>`) and `account=<secret name>`, then run a readback check to verify retrieval.
+- Existing example in the Login keyring: `service=com.kvitbit.dependency-bot` with `account=RENOVATE_APP_ID` and `account=RENOVATE_APP_PRIVATE_KEY`.
+
 ## Docs discipline
 
 Document what a maintainer could get wrong from reading the code. Keep policy and design reasoning close to their source of truth. Leave inventories of exports and files to the source tree.
