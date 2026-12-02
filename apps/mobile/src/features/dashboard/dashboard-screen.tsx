@@ -254,8 +254,6 @@ export function DashboardScreen() {
 }
 
 function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummary }) {
-  const session = useSession();
-  const { t } = useI18n();
   const [preset, setPreset] = useState<DashboardPeriodPreset>("this_month");
   const visited = useRef<boolean>(false);
   const today = useMemo(() => pragueToday(), []);
@@ -320,6 +318,8 @@ function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummar
     }, [onRefresh]),
   );
 
+  const session = useSession();
+  const { t } = useI18n();
   const { isExpanded } = useWindowSizeClass();
   const userName = session.state.status === "signed-in" ? session.state.user.name : null;
 
