@@ -340,9 +340,11 @@ function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummar
   const { isExpanded } = useWindowSizeClass();
   const userName = session.state.status === "signed-in" ? session.state.user.name : null;
 
+  const screenTitle = isExpanded || workspace.name === "" ? t("dashboard.title") : workspace.name;
+
   return (
     <Screen
-      title={isExpanded ? t("dashboard.title") : workspace.name || t("dashboard.title")}
+      title={screenTitle}
       onRefresh={onRefresh}
       refreshing={refreshing}
       actions={<NotificationBell />}
