@@ -201,45 +201,46 @@ function DrawerItem({
   );
 }
 
-export function AdaptiveWorkspaceNav({ mode }: { readonly mode: "rail" | "drawer" }) {
-  const { workspace } = useWorkspace();
+interface NavPaneProps {
+  readonly ws: WorkspaceSlug;
+  readonly workspaceName: string;
+  readonly pathname: string;
+  readonly pendingCount: number;
+  readonly hasBlocked: boolean;
+}
+
+const expensesBadge = (id: string, pendingCount: number, hasBlocked: boolean) =>
+  id === "expenses" && pendingCount > 0 ? { badgeCount: pendingCount, hasBlocked } : {};
+
+function NavigationRail({ ws, pathname, pendingCount, hasBlocked }: NavPaneProps) {
+  return (
+    <SafeAreaView
+      edges={["top", "left", "bottom"]}
+      className="w-20 border-r border-outline-variant bg-surface-container-low px-1.5 py-3"
+    >
+      <View className="flex-1 gap-1">
+        {Arr.map([...PRIMARY_ENTRIES, ...SECONDARY_ENTRIES], (entry) => (
+          <RailItem
+            key={entry.id}
+            entry={entry}
+            active={isActiveEntry(pathname, ws, entry.pathSegment)}
+            onPress={() => navigate(entry.route(ws))}
+            {...expensesBadge(entry.id, pendingCount, hasBlocked)}
+          />
+        ))}
+      </View>
+      <RailItem
+        entry={SETTINGS_ENTRY}
+        active={isActiveEntry(pathname, ws, SETTINGS_ENTRY.pathSegment)}
+        onPress={() => navigate(SETTINGS_ENTRY.route(ws))}
+      />
+    </SafeAreaView>
+  );
+}
+
+function NavigationDrawer({ ws, workspaceName, pathname, pendingCount, hasBlocked }: NavPaneProps) {
   const { local } = useI18n();
   const theme = useTheme();
-  const pathname = usePathname();
-  const captureSummary = useCaptureQueueSummary();
-  const ws = workspace.slug;
-
-  const badgeFor = (id: string) =>
-    id === "expenses" && captureSummary.pendingCount > 0
-      ? { badgeCount: captureSummary.pendingCount, hasBlocked: captureSummary.hasBlocked }
-      : {};
-
-  if (mode === "rail") {
-    return (
-      <SafeAreaView
-        edges={["top", "left", "bottom"]}
-        className="w-20 border-r border-outline-variant bg-surface-container-low px-1.5 py-3"
-      >
-        <View className="flex-1 gap-1">
-          {Arr.map([...PRIMARY_ENTRIES, ...SECONDARY_ENTRIES], (entry) => (
-            <RailItem
-              key={entry.id}
-              entry={entry}
-              active={isActiveEntry(pathname, ws, entry.pathSegment)}
-              onPress={() => navigate(entry.route(ws))}
-              {...badgeFor(entry.id)}
-            />
-          ))}
-        </View>
-        <RailItem
-          entry={SETTINGS_ENTRY}
-          active={isActiveEntry(pathname, ws, SETTINGS_ENTRY.pathSegment)}
-          onPress={() => navigate(SETTINGS_ENTRY.route(ws))}
-        />
-      </SafeAreaView>
-    );
-  }
-
   return (
     <SafeAreaView
       edges={["top", "left", "bottom"]}
@@ -251,7 +252,7 @@ export function AdaptiveWorkspaceNav({ mode }: { readonly mode: "rail" | "drawer
         className="mb-3 rounded-[4px] border border-outline-variant bg-surface-container px-2.5 py-2"
       >
         <Text variant="titleSmall" numberOfLines={1}>
-          {workspace.name}
+          {workspaceName}
         </Text>
       </Pressable>
       <View className="flex-1 gap-0.5">
@@ -261,7 +262,7 @@ export function AdaptiveWorkspaceNav({ mode }: { readonly mode: "rail" | "drawer
             entry={entry}
             active={isActiveEntry(pathname, ws, entry.pathSegment)}
             onPress={() => navigate(entry.route(ws))}
-            {...badgeFor(entry.id)}
+            {...expensesBadge(entry.id, pendingCount, hasBlocked)}
           />
         ))}
         <View className="my-2 border-t border-outline-variant" />
@@ -293,4 +294,18 @@ export function AdaptiveWorkspaceNav({ mode }: { readonly mode: "rail" | "drawer
       </View>
     </SafeAreaView>
   );
+}
+
+export function AdaptiveWorkspaceNav({ mode }: { readonly mode: "rail" | "drawer" }) {
+  const { workspace } = useWorkspace();
+  const pathname = usePathname();
+  const captureSummary = useCaptureQueueSummary();
+  const paneProps: NavPaneProps = {
+    ws: workspace.slug,
+    workspaceName: workspace.name,
+    pathname,
+    pendingCount: captureSummary.pendingCount,
+    hasBlocked: captureSummary.hasBlocked,
+  };
+  return mode === "rail" ? <NavigationRail {...paneProps} /> : <NavigationDrawer {...paneProps} />;
 }
