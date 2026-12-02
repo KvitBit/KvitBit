@@ -29,7 +29,7 @@
     "@kvitbit/domain": "workspace:*",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
-    "effect": "4.1.4",
+    "effect": "4.2.0",
     "tailwind-merge": "3.7.1"
   }
 }

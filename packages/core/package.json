@@ -26,7 +26,7 @@
   },
   "dependencies": {
     "@kvitbit/domain": "workspace:*",
-    "effect": "4.1.4"
+    "effect": "4.2.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.0"

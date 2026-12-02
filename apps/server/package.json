@@ -19,10 +19,10 @@
   },
   "dependencies": {
     "@better-auth/oauth-provider": "1.7.27",
-    "@effect/platform-bun": "4.1.4",
-    "@effect/platform-node": "4.1.4",
-    "@effect/sql-pg": "4.1.4",
-    "@effect/sql-pglite": "4.1.4",
+    "@effect/platform-bun": "4.2.0",
+    "@effect/platform-node": "4.2.0",
+    "@effect/sql-pg": "4.2.0",
+    "@effect/sql-pglite": "4.2.0",
     "@electric-sql/pglite": "0.6.0",
     "@kvitbit/adapters": "workspace:*",
     "@kvitbit/api-contract": "workspace:*",
@@ -31,7 +31,7 @@
     "@kvitbit/domain": "workspace:*",
     "better-auth": "1.7.27",
     "drizzle-orm": "1.0.0-rc.5",
-    "effect": "4.1.4",
+    "effect": "4.2.0",
     "posthog-node": "^6.2.0"
   }
 }
