@@ -164,7 +164,7 @@ export function DashboardContent(props: DashboardContentProps) {
 
   return (
     <View className="gap-4">
-      {userName !== null && userName !== undefined && userName !== "" ? (
+      {!isWide && userName !== null && userName !== undefined && userName !== "" ? (
         <Text variant="titleMedium" color="onSurfaceVariant">
           {t("dashboard.greeting", { name: userName })}
         </Text>
@@ -337,11 +337,12 @@ function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummar
     }, [onRefresh]),
   );
 
+  const { isExpanded } = useWindowSizeClass();
   const userName = session.state.status === "signed-in" ? session.state.user.name : null;
 
   return (
     <Screen
-      title={workspace.name || t("dashboard.title")}
+      title={isExpanded ? t("dashboard.title") : workspace.name || t("dashboard.title")}
       onRefresh={onRefresh}
       refreshing={refreshing}
       actions={<NotificationBell />}

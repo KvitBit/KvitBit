@@ -61,7 +61,7 @@ export function DashboardOverview({
                 rightSpan={3}
                 left={cashflow ?? <View />}
                 right={
-                  <View className="gap-3">
+                  <View className="flex-1 gap-3">
                     {incomplete}
                     {sideContent}
                   </View>
@@ -88,25 +88,30 @@ function DashboardTiles({
   readonly onOpenReport: (report: ReportKind) => void;
 }) {
   const { t } = useI18n();
+  const { isWide } = useWindowSizeClass();
   const openReceivables = () => onOpenReport("receivables");
+  const tileClass = isWide ? "min-w-0 flex-1 basis-0" : "min-w-37 grow basis-[45%]";
   return (
-    <View className="flex-row flex-wrap gap-3">
+    <View className={isWide ? "flex-row gap-3" : "flex-row flex-wrap gap-3"}>
       <MoneyTile
         title={t("dashboard.tile.revenue")}
         amount={data.revenue}
+        className={tileClass}
         onPress={() => onOpenReport("revenue")}
       />
       <MoneyTile
         title={t("dashboard.tile.expenses")}
         amount={data.expenses}
+        className={tileClass}
         onPress={() => onOpenReport("expenses")}
       />
       <MoneyTile
         title={t("dashboard.tile.unpaid")}
         amount={data.unpaid}
+        className={tileClass}
         onPress={openReceivables}
       />
-      <OverdueTile overdue={data.overdue} onPress={openReceivables} />
+      <OverdueTile overdue={data.overdue} className={tileClass} onPress={openReceivables} />
     </View>
   );
 }
@@ -114,15 +119,17 @@ function DashboardTiles({
 function MoneyTile({
   title,
   amount,
+  className,
   onPress,
 }: {
   readonly title: string;
   readonly amount: Money;
+  readonly className: string;
   readonly onPress: () => void;
 }) {
   const { locale } = useI18n();
   return (
-    <Card className="min-w-37 grow basis-[45%]" accessibilityLabel={title} onPress={onPress}>
+    <Card className={className} accessibilityLabel={title} onPress={onPress}>
       <Text variant="labelMedium" color="onSurfaceVariant">
         {title}
       </Text>
@@ -135,18 +142,16 @@ function MoneyTile({
 
 function OverdueTile({
   overdue,
+  className,
   onPress,
 }: {
   readonly overdue: DashboardView["overdue"];
+  readonly className: string;
   readonly onPress: () => void;
 }) {
   const { t, locale } = useI18n();
   return (
-    <Card
-      className="min-w-37 grow basis-[45%]"
-      accessibilityLabel={t("dashboard.tile.overdue")}
-      onPress={onPress}
-    >
+    <Card className={className} accessibilityLabel={t("dashboard.tile.overdue")} onPress={onPress}>
       <View className="flex-row items-center justify-between gap-1">
         <Text variant="labelMedium" color="onSurfaceVariant">
           {t("dashboard.tile.overdue")}
@@ -203,8 +208,9 @@ function CashflowSection({
     <Section
       title={t("dashboard.cashflow.title")}
       action={<Button kind="text" label={t("common.action.view")} onPress={onOpen} />}
+      className="flex-1"
     >
-      <Card>
+      <Card className="flex-1">
         <View className="flex-row gap-4">
           <View className="flex-row items-center gap-1">
             <View className="size-2.5 rounded-full bg-primary" />

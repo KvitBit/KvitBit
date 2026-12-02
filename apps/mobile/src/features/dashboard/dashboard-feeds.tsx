@@ -53,6 +53,7 @@ export function OverdueDocuments({
     <Section
       title={t("dashboard.overdue.title")}
       action={<Button kind="text" label={t("common.action.view")} onPress={openReceivables} />}
+      className="flex-1"
     >
       <RemoteView
         state={state}
@@ -61,11 +62,11 @@ export function OverdueDocuments({
       >
         {(docs) =>
           docs.length === 0 ? (
-            <Card>
+            <Card className="flex-1 justify-center">
               <EmptyState title={t("dashboard.overdue.empty")} />
             </Card>
           ) : (
-            <Card density="list">
+            <Card density="list" className="flex-1">
               {Arr.map(docs, (doc) => (
                 <ListRow
                   key={doc.id}
@@ -98,7 +99,7 @@ export function RecentActivity({
 }) {
   const { t, locale, local } = useI18n();
   return (
-    <Section title={t("dashboard.recent.title")}>
+    <Section title={t("dashboard.recent.title")} className="flex-1">
       <RemoteView
         state={state}
         onRetry={onRetry}
@@ -106,11 +107,11 @@ export function RecentActivity({
       >
         {(events) =>
           events.length === 0 ? (
-            <Card>
+            <Card className="flex-1 justify-center">
               <EmptyState title={t("dashboard.recent.empty")} />
             </Card>
           ) : (
-            <Card density="list">
+            <Card density="list" className="flex-1">
               {Arr.map(events, ({ id, document, kind, at }) => (
                 <ListRow
                   key={id}
@@ -164,6 +165,7 @@ export function RecentDocuments({
           onPress={() => onNavigate({ _tag: "Documents", ws, query: {} })}
         />
       }
+      className="flex-1"
     >
       <RemoteView
         state={state}
@@ -172,11 +174,11 @@ export function RecentDocuments({
       >
         {({ items: docs }) =>
           docs.length === 0 ? (
-            <Card>
+            <Card className="flex-1 justify-center">
               <EmptyState title={local({ cs: "Zatím žádné doklady", en: "No documents yet" })} />
             </Card>
           ) : (
-            <Card density="list">
+            <Card density="list" className="flex-1">
               {Arr.map(docs, (doc) => {
                 const badge = badgeForDocument(doc);
                 return (
