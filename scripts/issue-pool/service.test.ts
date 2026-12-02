@@ -457,6 +457,10 @@ test(
             ["git", "origin"],
             ["gh", "repos/KvitBit/KvitBit/issues?state=open&labels=visual-feedback&per_page=100"],
             ["gh", "repos/KvitBit/KvitBit/issues?state=open&labels=alert&per_page=100"],
+            [
+              "gh",
+              "repos/KvitBit/KvitBit/issues?state=open&labels=dependency-upgrade&per_page=100",
+            ],
           ]);
           expect(await Bun.file(state).bytes()).toEqual(before);
         }
@@ -793,19 +797,25 @@ test(
 );
 
 test(
-  "picks up and claims alert-labeled issues alongside visual-feedback issues",
+  "picks up dependency upgrades and prioritizes security issues",
   () =>
     withCli(async ({ run, setFixture, state }) => {
       await setFixture({
         issues: [
           { number: 12, state: "open", labels: [{ name: "alert" }], assignees: [] },
           issue(13),
+          {
+            number: 14,
+            state: "open",
+            labels: [{ name: "dependency-upgrade" }, { name: "dependency-security" }],
+            assignees: [],
+          },
         ],
       });
-      const pass = await run("--apply", "--state", state);
+      const pass = await run("--apply", "--state", state, "--max-workers", "3");
       expect(pass.status, pass.stderr).toBe(0);
-      expect(pass.result?.plannedAssignments).toEqual([12, 13]);
-      expect(pass.result?.started).toEqual([12, 13]);
+      expect(pass.result?.plannedAssignments).toEqual([14, 12, 13]);
+      expect(pass.result?.started).toEqual([14, 12, 13]);
       expect(pass.result?.failures).toEqual([]);
     }),
   30_000,
@@ -822,6 +832,7 @@ test(
       expect(Arr.map(pass.calls, ({ executable }) => executable)).toEqual([
         "gh",
         "git",
+        "gh",
         "gh",
         "gh",
       ]);

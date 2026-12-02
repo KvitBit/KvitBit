@@ -3,7 +3,13 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { Command } from "./command";
-import { claimedLabel, type IssueTracker, PoolError, poolLabels } from "./pool";
+import {
+  claimedLabel,
+  dependencySecurityLabel,
+  type IssueTracker,
+  PoolError,
+  poolLabels,
+} from "./pool";
 import { workerBranch } from "./t3";
 
 export const defaultRepository = "KvitBit/KvitBit";
@@ -187,7 +193,7 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
   return {
     list: Effect.gen(function* () {
       const seen = new Set<number>();
-      const result: Array<{ number: number; claimed: boolean }> = [];
+      const result: Array<{ number: number; claimed: boolean; priority: boolean }> = [];
       for (const label of poolLabels) {
         const issues = yield* pages(
           `${base}/issues?state=open&labels=${label}&per_page=100`,
@@ -198,6 +204,10 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
           seen.add(issue.number);
           result.push({
             number: issue.number,
+            priority: Arr.some(
+              issue.labels,
+              ({ name: labelName }) => labelName === dependencySecurityLabel,
+            ),
             claimed: Arr.some(issue.labels, ({ name: labelName }) => labelName === claimedLabel),
           });
         }

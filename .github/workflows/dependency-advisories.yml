@@ -1,0 +1,30 @@
+name: Dependency advisories
+
+on:
+  schedule:
+    - cron: "31 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency: dependency-advisories
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - run: bun --no-install scripts/dependency-updates/scan.mjs bun.lock > "$RUNNER_TEMP/advisories.json"
+      - name: File dependency upgrade tickets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bun --no-install scripts/dependency-updates/tickets.mjs "$RUNNER_TEMP/advisories.json" "$GH_REPO"

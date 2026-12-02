@@ -106,7 +106,13 @@ defaults:
     shell: bash
 
 jobs:
+  dependency-policy:
+    uses: ./.github/workflows/dependency-policy.yml
+    with:
+      pull-requests-only: true
+
   prepare:
+    needs: dependency-policy
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 15
     outputs:
