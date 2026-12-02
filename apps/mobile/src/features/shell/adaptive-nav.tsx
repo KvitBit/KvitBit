@@ -128,7 +128,7 @@ function RailItem({
       accessibilityState={{ selected: active }}
       onPress={onPress}
       className={cn(
-        "min-h-12 w-full items-center justify-center gap-0.5 rounded-[4px] px-1 py-1.5",
+        "min-h-12 w-full items-center justify-center gap-0.5 rounded-sm px-1 py-1.5",
         active ? "bg-primary-container" : "bg-transparent",
       )}
     >
@@ -178,7 +178,7 @@ function DrawerItem({
       accessibilityState={{ selected: active }}
       onPress={onPress}
       className={cn(
-        "min-h-10 w-full flex-row items-center gap-2.5 rounded-[4px] px-2.5 py-2",
+        "min-h-10 w-full flex-row items-center gap-2.5 rounded-sm px-2.5 py-2",
         active ? "bg-primary-container" : "bg-transparent",
       )}
     >
@@ -244,12 +244,12 @@ function NavigationDrawer({ ws, workspaceName, pathname, pendingCount, hasBlocke
   return (
     <SafeAreaView
       edges={["top", "left", "bottom"]}
-      className="w-[220px] border-r border-outline-variant bg-surface-container-low px-3 py-3"
+      className="w-55 border-r border-outline-variant bg-surface-container-low px-3 py-3"
     >
       <Pressable
         accessibilityRole="button"
         onPress={() => navigate({ _tag: "More", ws })}
-        className="mb-3 rounded-[4px] border border-outline-variant bg-surface-container px-2.5 py-2"
+        className="mb-3 rounded-sm border border-outline-variant bg-surface-container px-2.5 py-2"
       >
         <Text variant="titleSmall" numberOfLines={1}>
           {workspaceName}
@@ -284,7 +284,7 @@ function NavigationDrawer({ ws, workspaceName, pathname, pendingCount, hasBlocke
         <Pressable
           accessibilityRole="button"
           onPress={() => navigate({ _tag: "Account", tab: "profile" })}
-          className="min-h-10 w-full flex-row items-center gap-2.5 rounded-[4px] px-2.5 py-2"
+          className="min-h-10 w-full flex-row items-center gap-2.5 rounded-sm px-2.5 py-2"
         >
           <User size={17} color={theme.colors.onSurfaceVariant} />
           <Text variant="labelMedium" color="onSurfaceVariant" numberOfLines={1}>

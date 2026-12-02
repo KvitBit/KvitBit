@@ -14,8 +14,7 @@ import * as Str from "effect/String";
 import { Lockup, Mark } from "../ui/brand.etsx";
 import type { Markup } from "../ui/html";
 import { Icon, type IconName } from "../ui/icons.etsx";
-import { Button, LinkButton } from "../ui/kit.etsx";
-import { CompactPrefs } from "../ui/prefs-controls.etsx";
+import { ActionButton, Button, LinkButton } from "../ui/kit.etsx";
 import {
   ariaKeyshortcuts,
   formatShortcut,
@@ -35,6 +34,7 @@ import type { Intent } from "./intent";
 import { NotificationBell, SystemNoticeBar } from "./notifications.etsx";
 import type { PageContext } from "./page";
 import { RoutePage } from "./pages.etsx";
+import { CompactPrefs } from "./prefs-controls.etsx";
 import { Message, type Model } from "./root";
 import { RouteSkeleton } from "./route-skeleton.etsx";
 import { defaultReportRoute, href, signedInHome } from "./routing";
@@ -151,9 +151,8 @@ const Switcher = ({ model, ctx, send }: ChromeProps): Markup<RunApi> => {
       }}
     >
       <UiMenuTrigger>
-        <button
-          class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-control border border-outline-variant bg-surface-container-lowest px-2.5 py-2 text-left"
-          type="button"
+        <ActionButton
+          look="menuTrigger"
           aria-expanded={String(model.switcherOpen)}
           aria-haspopup="menu"
           aria-keyshortcuts={ariaKeyshortcuts("mod+k")}
@@ -169,7 +168,7 @@ const Switcher = ({ model, ctx, send }: ChromeProps): Markup<RunApi> => {
             <kbd class={ui.kbd}>{formatShortcut("mod+k")}</kbd>
             <Icon name="chevron" />
           </span>
-        </button>
+        </ActionButton>
       </UiMenuTrigger>
       <UiMenuContent
         use={(builder) =>
@@ -213,7 +212,7 @@ const ToastRegion = ({
     use={(builder) =>
       builder
         .class(
-          "fixed right-4 bottom-4 z-[60] flex max-w-[min(420px,calc(100vw-32px))] flex-col gap-2 [&_[data-slot=toast]]:flex [&_[data-slot=toast]]:items-center [&_[data-slot=toast]]:justify-between [&_[data-slot=toast]]:gap-3 [&_[data-slot=toast]]:rounded-control [&_[data-slot=toast]]:bg-inverse-surface [&_[data-slot=toast]]:px-3.5 [&_[data-slot=toast]]:py-2.5 [&_[data-slot=toast]]:text-[0.875rem] [&_[data-slot=toast]]:text-inverse-on-surface [&_[data-slot=toast]]:shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_40%,transparent)] [&_[data-slot=toast][data-type=error]]:bg-error [&_[data-slot=toast][data-type=error]]:text-on-error [&_[data-slot=toast-close]]:cursor-pointer [&_[data-slot=toast-close]]:rounded-control [&_[data-slot=toast-close]]:border-0 [&_[data-slot=toast-close]]:bg-transparent [&_[data-slot=toast-close]]:px-1.5 [&_[data-slot=toast-close]]:py-0.5 [&_[data-slot=toast-close]]:text-[0.8125rem] [&_[data-slot=toast-close]]:text-inherit [&_[data-slot=toast-close]]:opacity-85 hover:[&_[data-slot=toast-close]]:opacity-100",
+          "fixed right-4 bottom-4 z-[60] flex max-w-[min(420px,calc(100vw-32px))] flex-col gap-2 [&_[data-slot=toast]]:flex [&_[data-slot=toast]]:items-center [&_[data-slot=toast]]:justify-between [&_[data-slot=toast]]:gap-3 [&_[data-slot=toast]]:rounded-control [&_[data-slot=toast]]:bg-inverse-surface [&_[data-slot=toast]]:px-3.5 [&_[data-slot=toast]]:py-2.5 [&_[data-slot=toast]]:text-sm [&_[data-slot=toast]]:text-inverse-on-surface [&_[data-slot=toast]]:shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_40%,transparent)] [&_[data-slot=toast][data-type=error]]:bg-error [&_[data-slot=toast][data-type=error]]:text-on-error [&_[data-slot=toast-close]]:cursor-pointer [&_[data-slot=toast-close]]:rounded-control [&_[data-slot=toast-close]]:border-0 [&_[data-slot=toast-close]]:bg-transparent [&_[data-slot=toast-close]]:px-1.5 [&_[data-slot=toast-close]]:py-0.5 [&_[data-slot=toast-close]]:text-xs [&_[data-slot=toast-close]]:text-inherit [&_[data-slot=toast-close]]:opacity-85 hover:[&_[data-slot=toast-close]]:opacity-100",
         )
         .attr("side", "bottom")
         .attr("align", "end")
@@ -236,7 +235,7 @@ const PageOrSplash = ({
   handle,
 }: ChromeProps & { readonly handle: Html.H<Message> }): Markup<RunApi> =>
   !model.waitingForSession && model.pendingNav !== null && model.session._tag === "Unavailable" ? (
-    <div class="mx-auto flex w-full max-w-[1280px] flex-col gap-3 px-4 pt-4 pb-8 @[768px]:px-7 @[768px]:pt-6 @[768px]:pb-12">
+    <div class="mx-auto flex w-full max-w-7xl flex-col gap-3 px-4 pt-4 pb-8 @[768px]:px-7 @[768px]:pt-6 @[768px]:pb-12">
       <p role="alert">{textOf(tr(ctx), model.session.failure.text)}</p>
       <Button
         {...{
@@ -336,7 +335,7 @@ const PublicChrome = ({
       </main>
       <footer
         class={
-          "flex flex-wrap justify-between gap-4 border-t border-outline-variant px-4 py-3 text-[0.75rem] text-on-surface-variant @[768px]:px-7 @[768px]:py-5 [&_a]:text-inherit"
+          "flex flex-wrap justify-between gap-4 border-t border-outline-variant px-4 py-3 text-xs text-on-surface-variant @[768px]:px-7 @[768px]:py-5 [&_a]:text-inherit"
         }
       >
         <span class={ui.row}>
@@ -388,10 +387,10 @@ const WorkspaceChrome = ({
             : text(ctx.locale, "account")}
         </a>
         <UiButton use={(builder) => builder.on("action", send(Message.ClickedSignOut()))}>
-          <button class={cn(ui.navItem, "cursor-pointer border-0 bg-transparent")} type="button">
+          <ActionButton look="nav">
             <Icon name="logout" />
             {text(ctx.locale, "signOut")}
-          </button>
+          </ActionButton>
         </UiButton>
       </div>
     </aside>

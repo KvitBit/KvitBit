@@ -258,7 +258,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
             { label: t.t("common.field.total"), align: "end" },
           ]}
         />
-        <div class="flex items-center justify-center gap-2 pt-2 text-[0.75rem] text-on-surface-variant">
+        <div class="flex items-center justify-center gap-2 pt-2 text-xs text-on-surface-variant">
           <Mark size={14} />
           <span>{t.t("share.view.poweredBy")}</span>
         </div>
@@ -294,7 +294,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
         {shareTotals(ctx, t, doc, issuer)}
         {shareNotes(doc)}
       </article>
-      <div class="flex items-center justify-center gap-2 pt-2 text-[0.75rem] text-on-surface-variant">
+      <div class="flex items-center justify-center gap-2 pt-2 text-xs text-on-surface-variant">
         <Mark size={14} />
         <span>{t.t("share.view.poweredBy")}</span>
       </div>
@@ -369,9 +369,7 @@ const shareDocumentHeader = (
       </div>
       <div class="flex flex-col items-start gap-1 @[761px]:items-end">
         <span class={cn(ui.small, ui.muted)}>{t.t("share.view.amountDue")}</span>
-        <span class={cn("font-display text-[1.75rem] leading-[2.125rem]", ui.num)}>
-          {amountDueDisplay.text}
-        </span>
+        <span class={cn("font-display text-3xl leading-8.5", ui.num)}>{amountDueDisplay.text}</span>
         <div class={cn(ui.row, "mt-1.5")}>
           <Segmented
             label={t.t("share.view.language")}
@@ -655,7 +653,7 @@ const shareTotals = (
     Arr.some(doc.totals.buckets, (b) => b.treatment !== "outside_scope");
   return (
     <div class="flex min-w-[min(320px,100%)] flex-col gap-1.5 self-end">
-      <div class="flex justify-between gap-6 text-[0.875rem]">
+      <div class="flex justify-between gap-6 text-sm">
         <span class={ui.muted}>
           {showVat ? t.t("documents.editor.totals.subtotalExclVat") : t.t("common.field.subtotal")}
         </span>
@@ -663,7 +661,7 @@ const shareTotals = (
       </div>
       {doc.taxDocument
         ? [
-            <div class="flex justify-between gap-6 text-[0.875rem]">
+            <div class="flex justify-between gap-6 text-sm">
               <span class={ui.muted}>{t.t("common.field.vat")}</span>
               <Amount value={vatDisplay.text} />
             </div>,
@@ -684,7 +682,7 @@ const shareTotals = (
             </div>,
           ]
         : []}
-      <div class="flex justify-between gap-6 border-t border-outline-variant pt-2 font-display text-[1.125rem]">
+      <div class="flex justify-between gap-6 border-t border-outline-variant pt-2 font-display text-lg">
         <span>{t.t("documents.editor.totals.totalDue")}</span>
         <Amount value={grossDisplay.text} />
       </div>
@@ -737,7 +735,7 @@ const unavailableShare = (
   const gone = failure.tag === "NotFound" || failure.tag === "Forbidden";
   return (
     <div class="grid flex-1 place-items-center px-4 pt-10 pb-16">
-      <Card class="flex w-[min(520px,100%)] flex-col gap-3.5 p-7">
+      <Card padding="spacious" class="flex w-[min(520px,100%)] flex-col gap-3.5">
         <div class={ui.row}>
           <Icon name="alert" size={20} />
           <h1>{gone ? t.t("share.view.gone.title") : t.t("common.state.error")}</h1>

@@ -98,7 +98,7 @@ function TaxRegimeHistory({
       </Card>
 
       <Section title={local({ cs: "Historie daňového režimu", en: "Regime history" })}>
-        <Card className="gap-0 px-3 py-1">
+        <Card density="list">
           {taxRegimeHistory.length === 0 ? (
             <ListRow
               title={t(`enum.taxRegime.${taxRegime}`)}

@@ -49,7 +49,7 @@ function DialogShell(props: {
         style={{ backgroundColor: `${c.scrim}66` }}
       >
         <View
-          className="max-h-[88%] w-full max-w-[560px] gap-3 bg-surface-container-high p-6"
+          className="max-h-[88%] w-full max-w-xl gap-3 bg-surface-container-high p-6"
           style={{ borderRadius: theme.shape.panel + 12 }}
         >
           <Text variant="headlineSmall">{props.title}</Text>

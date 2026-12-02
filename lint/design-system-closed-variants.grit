@@ -1,0 +1,15 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// A UI primitive's `variant`, `size`, or `kind` prop accepts any string or
+// number instead of a union of the allowed values.
+file($name, $body) where {
+  $body <: contains bubble TsPropertySignatureTypeMember(name=r"^(?:variant|size|kind)$", type_annotation=$type) as $member where {
+    $type <: r"^:\s*(?:\(?\s*)?(?:[^=]*\|\s*)?(?:string|number)(?:\s*\|[^=]*)?\s*\)?$",
+    or {
+      $member <: within TsInterfaceDeclaration(id=r".*Props$"),
+      $member <: within TsTypeAliasDeclaration(binding_identifier=r".*Props$")
+    },
+    register_diagnostic(span=$member, message="[design-system-closed-variants] This prop accepts any string or number, so nothing says which values exist. List the allowed values as a union.", severity="error")
+  }
+}

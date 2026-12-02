@@ -92,7 +92,7 @@ export function OverlayProvider(props: { readonly children: ReactNode }) {
         >
           <View
             accessibilityRole="alert"
-            className="w-full max-w-[560px] gap-4 bg-surface-container-high p-6"
+            className="w-full max-w-xl gap-4 bg-surface-container-high p-6"
             style={{ borderRadius: theme.shape.panel + 12 }}
           >
             <Text variant="headlineSmall">{dialog?.title ?? ""}</Text>

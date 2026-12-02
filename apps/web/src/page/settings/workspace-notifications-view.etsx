@@ -224,7 +224,7 @@ const viewSecretDialog = (secret: string, send: Send<Message>, t: T): Markup => 
     body={[
       <Banner tone="info" text={t.t("workspace.webhooks.secret.warning")} />,
       <div
-        class="select-all break-all rounded-panel border border-outline bg-surface-container-low p-3 font-mono text-[0.8125rem]"
+        class="select-all break-all rounded-panel border border-outline bg-surface-container-low p-3 font-mono text-xs"
         data-testid="webhook-secret"
         data-feedback-private=""
       >

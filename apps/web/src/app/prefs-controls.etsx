@@ -4,10 +4,10 @@ import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
  */
 import { Theme } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
-import type { Translator } from "../app/i18n";
-import type { Prefs } from "../app/prefs";
-import type { Markup } from "./html";
-import { Select } from "./kit.etsx";
+import type { Markup } from "../ui/html";
+import { Select } from "../ui/kit.etsx";
+import type { Translator } from "./i18n";
+import type { Prefs } from "./prefs";
 
 const LOCALE_LABEL = { cs: "Čeština", en: "English" } as const;
 

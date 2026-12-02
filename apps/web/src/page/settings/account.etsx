@@ -44,6 +44,7 @@ import { href } from "../../app/routing";
 import { performPasskeyRegistration } from "../../app/webauthn";
 import type { Markup } from "../../ui/html";
 import {
+  ActionButton,
   Badge,
   Banner,
   Button,
@@ -53,6 +54,7 @@ import {
   Checkbox,
   Dialog,
   EmptyState,
+  Input,
   Page,
   PageHeader,
   Segmented,
@@ -62,7 +64,7 @@ import {
   Tabs,
   TextField,
 } from "../../ui/kit.etsx";
-import { cn, controlVariants, selectableCardVariants, ui } from "../../ui/styles";
+import { cn, ui } from "../../ui/styles";
 import { sCopy } from "./copy";
 import { PasskeyItem, SessionItem } from "./models";
 import {
@@ -1588,21 +1590,22 @@ const viewThemePresets = (
       {Arr.map(Theme.PRESET_IDS, (id) => {
         const def = Theme.PresetDefinitions[id];
         return (
-          <button
-            type={"button"}
-            class={selectableCardVariants({ layout: "row", selected: activePreset === id })}
+          <ActionButton
+            look="choiceCard"
+            layout="row"
+            selected={activePreset === id}
             aria-pressed={String(activePreset === id ? "true" : "false")}
             data-preset={id}
             onClick={send(Message.SelectedPreset({ preset: id }))}
           >
             <span
               class={
-                "h-[22px] w-[22px] flex-none rounded-badge border border-outline-variant bg-[var(--kb-swatch-color,var(--md-sys-color-primary))]"
+                "size-5.5 flex-none rounded-badge border border-outline-variant bg-[var(--kb-swatch-color,var(--md-sys-color-primary))]"
               }
               style={{ "--kb-swatch-color": def.seed }}
             ></span>
             <span>{t.translate(Theme.presetNameText(id))}</span>
-          </button>
+          </ActionButton>
         );
       })}
     </div>
@@ -1692,7 +1695,7 @@ const viewAppearance = (model: Model, ctx: PageContext, send: Send<Message>): Ma
             />,
           ]}
         />
-        <div style={{ display: "contents" }}>
+        <div class="contents">
           {model.appearance.dirty
             ? [<Banner tone={"info"} text={t.t("account.appearance.unsaved")} />]
             : []}
@@ -1737,8 +1740,7 @@ const viewPasskeyTable = (
         cell: (row) =>
           model.security.renamingId === row.id ? (
             <div class={ui.row}>
-              <input
-                class={controlVariants({ kind: "input" })}
+              <Input
                 value={model.security.renameValue}
                 aria-label={t.t("account.security.passkeyName")}
                 onInput={({ value }) => send(Message.ChangedRenamePasskey({ value }))}
@@ -2102,7 +2104,7 @@ const viewDanger = (model: Model, ctx: PageContext, send: Send<Message>): Markup
   const canSubmit = !blocked && Str.trim(model.danger.confirmText) === phrase;
 
   return (
-    <Card class="border-error [&_h2]:text-error">
+    <Card tone="danger">
       <CardTitle title={t.t("account.danger.title")} />
       <p>{t.t("account.danger.body")}</p>
       {Arr.map(blockingWorkspaces, (w) => (

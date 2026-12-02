@@ -182,7 +182,7 @@ const text = copy({
 });
 
 const PAGE_SHELL_CLASS =
-  "mx-auto flex w-full max-w-[1280px] flex-col gap-5 px-4 pt-4 pb-8 md:px-7 md:pt-6 md:pb-12";
+  "mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pt-4 pb-8 md:px-7 md:pt-6 md:pb-12";
 
 const BusyPage = ({
   label,
@@ -318,7 +318,7 @@ const documentTabRenderers: Readonly<
     <Card>
       <CardTitle title={text(locale, "docTabShare")} />
       <div class={ui.stack}>
-        <Skeleton width="100%" height="2.75rem" class="rounded-control" />
+        <Skeleton width="100%" height="2.75rem" radius="control" />
         <Skeleton width="10rem" height="1rem" />
         <SkeletonAuditList rows={3} />
       </div>
@@ -531,7 +531,7 @@ const expensesSkeleton = (locale: Locale): ReadonlyArray<Markup> => {
     />,
     <div class="flex flex-wrap items-center justify-between gap-3 rounded-panel border border-dashed border-outline bg-surface-container-low px-5 py-4">
       <div class="flex items-center gap-3">
-        <Skeleton width="2.5rem" height="2.5rem" class="flex-none rounded-control" />
+        <Skeleton width="2.5rem" height="2.5rem" radius="control" class="flex-none" />
         <div class="flex flex-col gap-1">
           <Skeleton width="12rem" height="1.125rem" />
           <Skeleton width="16rem" height="0.875rem" />
@@ -561,7 +561,7 @@ const expenseCaptureSkeleton = (locale: Locale): ReadonlyArray<Markup> => {
       title={t.t("expenses.capture.title")}
     />,
     <Card>
-      <Skeleton width="100%" height="9rem" class="rounded-control" />
+      <Skeleton width="100%" height="9rem" radius="control" />
     </Card>,
     <Card>
       <CardTitle title={t.t("expenses.list.title")} />
@@ -763,8 +763,8 @@ const reportsSkeleton = (
     <SkeletonTabs items={tabs} selectedIndex={Math.max(0, REPORT_TABS.indexOf(route.report))} />,
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div class={ui.row}>
-        <Skeleton width="9rem" height="2.25rem" class="rounded-control" />
-        {hasGroup ? [<Skeleton width="13rem" height="2.25rem" class="rounded-control" />] : []}
+        <Skeleton width="9rem" height="2.25rem" radius="control" />
+        {hasGroup ? [<Skeleton width="13rem" height="2.25rem" radius="control" />] : []}
       </div>
       <SkeletonButton width="6.5rem" />
     </div>,
@@ -827,7 +827,7 @@ const settingsSkeleton = (
 const moreTileGrid = (count: number): Markup => (
   <div class="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
     {Array.from({ length: count }, () => (
-      <Skeleton width="100%" height="2.875rem" class="rounded-panel" />
+      <Skeleton width="100%" height="2.875rem" radius="panel" />
     ))}
   </div>
 );
@@ -911,21 +911,18 @@ const onboardingSkeleton = (locale: Locale, label: string): Markup => {
     text(locale, "stepPreview"),
   ];
   return (
-    <BusyPage
-      label={label}
-      class="mx-auto flex w-full max-w-[860px] flex-col gap-5 px-5 pt-7 pb-16"
-    >
+    <BusyPage label={label} class="mx-auto flex w-full max-w-4xl flex-col gap-5 px-5 pt-7 pb-16">
       <SkeletonPageHeader title={t.t("onboarding.wizard.title")} subtitleWidth="8rem" />
       <div class="grid grid-cols-2 gap-2 min-[761px]:grid-cols-5" aria-hidden={String(true)}>
         {Arr.map(steps, (step, idx) => (
           <div
             class={
               idx === 0
-                ? "flex items-center gap-2 rounded-control border border-primary bg-primary-container px-2.5 py-2 text-[0.75rem] font-semibold text-on-primary-container"
-                : "flex items-center gap-2 rounded-control border border-outline-variant bg-surface-container-low px-2.5 py-2 text-[0.75rem] text-on-surface-variant"
+                ? "flex items-center gap-2 rounded-control border border-primary bg-primary-container px-2.5 py-2 text-xs font-semibold text-on-primary-container"
+                : "flex items-center gap-2 rounded-control border border-outline-variant bg-surface-container-low px-2.5 py-2 text-xs text-on-surface-variant"
             }
           >
-            <span class="inline-flex h-5 w-5 flex-none items-center justify-center rounded-badge border border-current text-[0.6875rem]">
+            <span class="inline-flex size-5 flex-none items-center justify-center rounded-badge border border-current text-xs">
               {String(idx + 1)}
             </span>
             <span>{step}</span>
@@ -947,10 +944,7 @@ const onboardingSkeleton = (locale: Locale, label: string): Markup => {
 const consentSkeleton = (locale: Locale, label: string): Markup => {
   const t = translator(locale);
   return (
-    <BusyPage
-      label={label}
-      class="mx-auto flex w-full max-w-[680px] flex-col gap-4.5 px-5 pt-7 pb-16"
-    >
+    <BusyPage label={label} class="mx-auto flex w-full max-w-2xl flex-col gap-4.5 px-5 pt-7 pb-16">
       <SkeletonConsentCards
         permissionsTitle={t.t("mcp.consent.permissions")}
         tableHeaders={[
@@ -965,11 +959,11 @@ const consentSkeleton = (locale: Locale, label: string): Markup => {
 
 const authFallbackSkeleton = (label: string): Markup => (
   <BusyPage label={label} class="grid flex-1 place-items-center px-4 py-10">
-    <Card class="flex w-[min(420px,100%)] flex-col gap-4 p-7">
+    <Card padding="spacious" class="flex w-[min(420px,100%)] flex-col gap-4">
       <Skeleton width="55%" height="1.5rem" />
       <Skeleton width="82%" height="1rem" />
       <SkeletonField labelWidth="30%" />
-      <Skeleton width="100%" height="2.25rem" class="rounded-control" />
+      <Skeleton width="100%" height="2.25rem" radius="control" />
     </Card>
   </BusyPage>
 );

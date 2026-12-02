@@ -219,6 +219,153 @@
         "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
         "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
       ]
+    },
+    {
+      "path": "./lint/design-system-classname-passthrough.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "apps/web/src/ui/**",
+        "apps/mobile/src/ui/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/design-system-closed-variants.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "apps/web/src/ui/**",
+        "apps/mobile/src/ui/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/design-system-icon-button-label.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "**",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/design-system-layout-only-classname.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "**",
+        "!apps/web/src/ui/**",
+        "!apps/mobile/src/ui/**",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/design-system-no-boolean-variants.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "apps/web/src/ui/**",
+        "apps/mobile/src/ui/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/design-system-no-important.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "**",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/design-system-no-inline-style.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "**",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/design-system-no-raw-values.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "**",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/design-system-no-reach-in-selectors.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "**",
+        "!apps/web/src/ui/**",
+        "!apps/mobile/src/ui/**",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/design-system-no-rebuilt-primitives.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "**",
+        "!apps/web/src/ui/**",
+        "!apps/mobile/src/ui/**",
+        "!apps/mobile/src/features/documents/test-ui-shim.tsx",
+        "!apps/mobile/src/features/test-probes.tsx",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/design-system-no-template-classname.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "**",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/design-system-one-way-imports.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "**",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/design-system-prefer-shorthand.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "**",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/design-system-semantic-tokens-only.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "**",
+        "!apps/web/src/ui/**",
+        "!apps/mobile/src/ui/**",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
+    },
+    {
+      "path": "./lint/design-system-wrapped-libraries.grit",
+      "resolutionKind": "config",
+      "includes": [
+        "**",
+        "!apps/web/src/ui/**",
+        "!apps/mobile/src/ui/**",
+        "!**/{test,tests,testing,__tests__,__fixtures__,generated}/**",
+        "!**/*.{test,spec,test-utils}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"
+      ]
     }
   ],
   "linter": {

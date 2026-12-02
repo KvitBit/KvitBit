@@ -22,7 +22,7 @@ export const Mark = ({
   readonly label?: string | undefined;
 }): Markup => (
   <span
-    class={"inline-flex [&_img]:h-[var(--kb-mark-size,28px)] [&_img]:w-[var(--kb-mark-size,28px)]"}
+    class={"inline-flex [&_img]:size-[var(--kb-mark-size,28px)]"}
     role="img"
     aria-label={label}
     style={{ "--kb-mark-size": `${size}px` }}

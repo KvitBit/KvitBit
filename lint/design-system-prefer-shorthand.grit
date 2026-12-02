@@ -1,0 +1,92 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// `h-screen` ignores mobile browser chrome (use `h-dvh`), `z-[n]` skips the z
+// scale, and equal `w-*` and `h-*` under one variant are `size-*`.
+
+pattern class_call() { JsCallExpression(callee=r"^(?:cn|cva|clsx|twMerge)$") }
+
+pattern class_site() {
+  or {
+    JsxAttribute(name=r"^(?:className|class)$"),
+    class_call()
+  }
+}
+
+pattern class_text() {
+  or {
+    JsStringLiteralExpression(),
+    JsxString(),
+    JsTemplateChunkElement(),
+    JsLiteralMemberName() as $key where { $key <: r"^[\"'].*" }
+  }
+}
+
+pattern in_class_site() {
+  $string where {
+    not $string <: within JsBinaryExpression(),
+    or {
+      $string <: within class_site(),
+      $string <: within JsVariableDeclarator(id=$constant, initializer=JsInitializerClause(expression=or {
+        JsStringLiteralExpression(),
+        JsTemplateExpression(),
+        JsArrayExpression(),
+        JsObjectExpression(),
+        TsAsExpression(),
+        TsSatisfiesExpression()
+      })) as $declaration where {
+        not $declaration <: within or {
+          JsFunctionBody(),
+          JsArrowFunctionExpression()
+        },
+        not $string <: within JsCallExpression() as $call where { $call <: within $declaration },
+        $constant <: r"^(\w+)$"($constant_name),
+        $declaration <: within JsModule() as $module where {
+          $module <: contains class_site() as $site where {
+            $site <: contains JsIdentifierExpression(name=$reference) where {
+              $reference <: $constant_name
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+file($name, $body) where {
+  maybe and {
+    $body <: r"(?s).*(?:className|class=|cn|cva|clsx|twMerge).*",
+    $body <: r"(?s).*(?:h-screen|z-\[).*",
+    $body <: contains bubble class_text() as $string where {
+      $string <: r"(?s).*(?:^|[\s\"'`])(?:[^\s\"'`]*:)?(?:(?:min-|max-)?h-screen|z-\[-?\d+\])(?:[\s\"'`]|$).*",
+      $string <: in_class_site(),
+      register_diagnostic(span=$string, message="[design-system-prefer-shorthand] Use the shorthand: h-dvh for a screen height and a z scale step for an arbitrary z-index.", severity="error")
+    }
+  },
+  // A square: `w-<value>` and `h-<value>` under the same variant. Grit has no
+  // backreferences, so the first and the last `w-*` of each string are checked.
+  maybe and {
+    $body <: r"(?s).*\bh-.*",
+    $body <: contains bubble class_text() as $string where {
+      or {
+        $string <: r"(?s).*?(?:^|[\s\"'`])((?:[^\s\"'`]*:)?)w-([^\s\"'`]+)(?:[\s\"'`]|$).*"($variant, $value),
+        $string <: r"(?s).*(?:^|[\s\"'`])((?:[^\s\"'`]*:)?)w-([^\s\"'`]+)(?:[\s\"'`]|$).*"($variant, $value)
+      },
+      not $value <: r"^screen$",
+      $string <: r"^([\"'`]?)(?s).*"($quote),
+      $height = join(list=[$variant, "h-", $value], separator=""),
+      $spaced = join(list=[" ", $height, " "], separator=""),
+      $leading = join(list=[$quote, $height, " "], separator=""),
+      $trailing = join(list=[" ", $height, $quote], separator=""),
+      $alone = join(list=[$quote, $height, $quote], separator=""),
+      $string <: or {
+        includes $spaced,
+        includes $leading,
+        includes $trailing,
+        includes $alone
+      },
+      $string <: in_class_site(),
+      register_diagnostic(span=$string, message="[design-system-prefer-shorthand] Equal w-* and h-* classes make a square. Use size-* instead.", severity="error")
+    }
+  }
+}

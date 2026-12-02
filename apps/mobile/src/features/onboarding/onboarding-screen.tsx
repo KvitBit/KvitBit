@@ -209,7 +209,7 @@ function EntityStep({
               testID="onboarding-city"
             />
           </View>
-          <View className="w-[120px]">
+          <View className="w-30">
             <TextField
               label={t("common.field.postalCode")}
               value={postalCode}

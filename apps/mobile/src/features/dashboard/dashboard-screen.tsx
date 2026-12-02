@@ -186,7 +186,7 @@ function GettingStarted({
   const ws = workspace.slug;
   return (
     <Section title={t("dashboard.quick.title")}>
-      <Card className="gap-0 p-1">
+      <Card density="list">
         <ListRow
           leading={UserPlus}
           title={t("dashboard.quick.addContact")}

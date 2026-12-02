@@ -52,6 +52,7 @@ import {
   cn,
   controlVariants,
   segmentedButtonVariants,
+  selectableCardVariants,
   ui,
 } from "./styles";
 
@@ -343,7 +344,7 @@ export const Select = (o: SelectOptions): Markup => {
     return (
       <UiSelectItem
         key={itemValue}
-        class="flex cursor-pointer select-none items-center justify-between gap-2 rounded-[calc(var(--kb-shape-control)-2px)] px-2.5 py-[7px] text-[0.875rem] text-on-surface data-[disabled]:cursor-not-allowed data-[highlighted]:bg-surface-container data-[selected]:font-medium data-[selected]:text-primary data-[disabled]:opacity-45"
+        class="flex cursor-pointer select-none items-center justify-between gap-2 rounded-[calc(var(--kb-shape-control)-2px)] px-2.5 py-1.5 text-sm text-on-surface data-[disabled]:cursor-not-allowed data-[highlighted]:bg-surface-container data-[selected]:font-medium data-[selected]:text-primary data-[disabled]:opacity-45"
         value={itemValue}
         label={option.label}
       >
@@ -414,7 +415,7 @@ export const Select = (o: SelectOptions): Markup => {
                     placeholder={o.searchPlaceholder ?? o.label}
                   />
                 </UiSelectInput>,
-                <UiSelectEmpty class="block px-2.5 py-2 text-center text-[0.8125rem] text-on-surface-variant">
+                <UiSelectEmpty class="block px-2.5 py-2 text-center text-xs text-on-surface-variant">
                   {o.emptyText ?? "—"}
                 </UiSelectEmpty>,
               ]
@@ -436,7 +437,7 @@ export const Checkbox = (o: {
   // biome-ignore lint/a11y/noLabelWithoutControl: UiCheckbox supplies the control.
   <label class="inline-flex w-fit cursor-pointer items-center gap-2">
     <UiCheckbox
-      class="group inline-flex h-[18px] w-[18px] flex-none cursor-pointer items-center justify-center rounded-[4px] border-[1.5px] border-outline bg-surface-container-lowest text-on-primary transition-[background-color,border-color] duration-120 ease-out aria-[checked=true]:border-primary aria-[checked=true]:bg-primary data-[checked]:border-primary data-[checked]:bg-primary data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45"
+      class="group inline-flex size-4.5 flex-none cursor-pointer items-center justify-center rounded-sm border-2 border-outline bg-surface-container-lowest text-on-primary transition-[background-color,border-color] duration-120 ease-out aria-[checked=true]:border-primary aria-[checked=true]:bg-primary data-[checked]:border-primary data-[checked]:bg-primary data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45"
       id={o.id}
       checked={o.checked}
       role="checkbox"
@@ -468,16 +469,20 @@ export const Badge = ({
 
 export const Card = <R = never>({
   flat = false,
+  tone = "default",
+  padding = "default",
   class: cardClass,
   children,
   ...data
 }: {
   readonly children?: Children<R>;
   readonly flat?: boolean | undefined;
+  readonly tone?: "default" | "danger" | undefined;
+  readonly padding?: "default" | "comfortable" | "spacious" | "responsive" | undefined;
   readonly class?: string | undefined;
   readonly [name: `data-${string}`]: string | undefined;
 }): Markup<R> => (
-  <section class={cn(cardVariants({ flat }), cardClass)} data-slot="card" {...data}>
+  <section class={cn(cardVariants({ flat, tone, padding }), cardClass)} data-slot="card" {...data}>
     {children}
   </section>
 );
@@ -523,7 +528,7 @@ export const CardActions = ({
 };
 
 export const Page = <R = never>({ children }: { readonly children?: Children<R> }): Markup<R> => (
-  <div class="@container mx-auto flex w-full max-w-[1280px] flex-col gap-5 px-4 pt-4 pb-8 @[768px]:px-7 @[768px]:pt-6 @[768px]:pb-12">
+  <div class="@container mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pt-4 pb-8 @[768px]:px-7 @[768px]:pt-6 @[768px]:pb-12">
     {children}
   </div>
 );
@@ -565,7 +570,7 @@ export const Table = <Row, R = never>(o: {
   readonly onRowClick?: (row: Row) => Action;
 }): Markup<R> => (
   <div class="overflow-x-auto rounded-panel border border-outline-variant bg-surface-container-lowest">
-    <table class="w-full border-collapse text-[0.8125rem]">
+    <table class="w-full border-collapse text-xs">
       <caption class="sr-only">{o.caption}</caption>
       <thead>
         <tr>
@@ -575,7 +580,7 @@ export const Table = <Row, R = never>(o: {
                 builder
                   .class(
                     cn(
-                      "whitespace-nowrap border-b border-outline-variant bg-surface-container-low px-3 py-2 text-left text-[0.75rem] font-medium text-on-surface-variant",
+                      "whitespace-nowrap border-b border-outline-variant bg-surface-container-low px-3 py-2 text-left text-xs font-medium text-on-surface-variant",
                       c.align === "end" && "text-right",
                     ),
                   )
@@ -654,7 +659,7 @@ export const SkeletonTable = ({
       class="overflow-x-auto rounded-panel border border-outline-variant bg-surface-container-lowest"
       aria-busy={String(true)}
     >
-      <table class="w-full border-collapse text-[0.8125rem]">
+      <table class="w-full border-collapse text-xs">
         <thead>
           <tr>
             {Arr.map(cols, (col) => (
@@ -663,7 +668,7 @@ export const SkeletonTable = ({
                   builder
                     .class(
                       cn(
-                        "whitespace-nowrap border-b border-outline-variant bg-surface-container-low px-3 py-2 text-left text-[0.75rem] font-medium text-on-surface-variant",
+                        "whitespace-nowrap border-b border-outline-variant bg-surface-container-low px-3 py-2 text-left text-xs font-medium text-on-surface-variant",
                         col.end && "text-right",
                       ),
                     )
@@ -705,14 +710,20 @@ export const SkeletonTable = ({
 export const Skeleton = ({
   width = "100%",
   height = "1em",
+  radius = "default",
   class: skeletonClass,
 }: {
   readonly width?: string | undefined;
   readonly height?: string | undefined;
+  readonly radius?: "default" | "control" | "panel" | undefined;
   readonly class?: string | undefined;
 }): Markup => (
   <span
-    class={cn("kb-skeleton block", skeletonClass)}
+    class={cn(
+      "kb-skeleton block",
+      radius === "control" ? "rounded-control" : radius === "panel" ? "rounded-panel" : "",
+      skeletonClass,
+    )}
     style={{ width, height }}
     aria-hidden={String(true)}
   >
@@ -921,8 +932,8 @@ export const Kpi = (o: {
   <Card<never>>
     <div class="flex flex-col gap-1.5">
       {[
-        <span class="text-[0.75rem] text-on-surface-variant">{o.label}</span>,
-        <span class={cn("font-display text-[1.375rem] leading-7", ui.num)}>{o.value}</span>,
+        <span class="text-xs text-on-surface-variant">{o.label}</span>,
+        <span class={cn("font-display text-xl leading-7", ui.num)}>{o.value}</span>,
         ...(o.note === undefined ? [] : [<span class={cn(ui.small, ui.muted)}>{o.note}</span>]),
       ]}
     </div>
@@ -934,7 +945,7 @@ export const Dl = ({
 }: {
   readonly rows: ReadonlyArray<readonly [string, Child]>;
 }): Markup => (
-  <dl class="grid grid-cols-[minmax(120px,max-content)_1fr] gap-x-4 gap-y-1.5 text-[0.8125rem]">
+  <dl class="grid grid-cols-[minmax(120px,max-content)_1fr] gap-x-4 gap-y-1.5 text-xs">
     {Arr.flatMap(rows, ([k, v]) => [
       <dt class="text-on-surface-variant">{k}</dt>,
       <dd class="m-0">{v}</dd>,
@@ -947,7 +958,7 @@ const DIALOG_BACKDROP_CLASS =
 const DIALOG_CONTENT_CLASS =
   "fixed inset-0 m-auto h-fit max-h-[calc(100dvh-32px)] w-[min(520px,calc(100vw-32px))] overflow-auto rounded-panel border border-outline-variant bg-surface-container-lowest p-5 text-on-surface shadow-[0_12px_32px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_35%,transparent)] transition-[opacity,translate] duration-160 ease-out data-[ending-style]:translate-y-1.5 data-[starting-style]:translate-y-1.5 data-[ending-style]:opacity-0 data-[starting-style]:opacity-0";
 const DIALOG_TITLE_CLASS =
-  "mb-3 block font-display text-[0.9375rem] leading-5 font-[var(--kb-font-display-weight)] tracking-[-0.01em]";
+  "mb-3 block font-display text-sm leading-5 font-[var(--kb-font-display-weight)] tracking-[-0.01em]";
 
 /** A modal dialog powered by `@ui-sdk/web/dialog` (or `alert-dialog` when `alert` is true). */
 export const Dialog = (o: {
@@ -1022,4 +1033,137 @@ export const Mono = ({ value }: { readonly value: string }): Markup => (
 
 export const Amount = ({ value }: { readonly value: string }): Markup => (
   <span class={ui.num}>{value}</span>
+);
+
+export const Input = ({
+  tone = "default",
+  class: inputClass,
+  ...rest
+}: {
+  readonly tone?: "default" | "mono" | "num" | "monoNum" | undefined;
+  readonly class?: string | undefined;
+  readonly id?: string | undefined;
+  readonly name?: string | undefined;
+  readonly type?: string | undefined;
+  readonly value?: string | undefined;
+  readonly placeholder?: string | undefined;
+  readonly disabled?: boolean | undefined;
+  readonly onInput?: ((event: { readonly value: string }) => Action | undefined) | undefined;
+  readonly [name: `aria-${string}`]: string | undefined;
+  readonly [name: `data-${string}`]: string | undefined;
+  readonly inputmode?: string | undefined;
+  readonly spellcheck?: string | undefined;
+  readonly autocomplete?: string | undefined;
+  readonly min?: string | undefined;
+  readonly max?: string | undefined;
+  readonly step?: string | undefined;
+}): Markup => (
+  <input
+    class={cn(
+      controlVariants({ kind: "input" }),
+      tone === "mono"
+        ? ui.mono
+        : tone === "num"
+          ? ui.num
+          : tone === "monoNum"
+            ? cn(ui.mono, "tabular-nums")
+            : "",
+      inputClass,
+    )}
+    {...rest}
+  />
+);
+
+export const CellCheckbox = ({
+  checked,
+  disabled,
+  onChange,
+  ...aria
+}: {
+  readonly checked: boolean;
+  readonly disabled?: boolean | undefined;
+  readonly onChange?: (() => Action | undefined) | undefined;
+  readonly [name: `aria-${string}`]: string | undefined;
+}): Markup => (
+  <input
+    class="size-4 accent-primary"
+    type="checkbox"
+    checked={checked}
+    disabled={disabled}
+    onChange={onChange}
+    {...aria}
+  />
+);
+
+export type ActionButtonLook =
+  | "notification"
+  | "iconGhost"
+  | "menuTrigger"
+  | "nav"
+  | "step"
+  | "choiceCard"
+  | "pill"
+  | "removeChip";
+
+const actionButtonClass = (o: {
+  readonly look: ActionButtonLook;
+  readonly unread?: boolean | undefined;
+  readonly layout?: "row" | "column" | undefined;
+  readonly selected?: boolean | undefined;
+}): string => {
+  switch (o.look) {
+    case "notification":
+      return cn(
+        "flex w-full cursor-pointer flex-col gap-0.5 rounded-control border-0 bg-transparent px-3 py-2 text-left text-on-surface hover:bg-surface-container",
+        o.unread === true ? "font-medium" : "text-on-surface-variant",
+      );
+    case "iconGhost":
+      return cn(buttonVariants({ variant: "ghost", size: "icon" }), "relative");
+    case "menuTrigger":
+      return "flex w-full cursor-pointer items-center justify-between gap-2 rounded-control border border-outline-variant bg-surface-container-lowest px-2.5 py-2 text-left";
+    case "nav":
+      return cn(ui.navItem, "cursor-pointer border-0 bg-transparent");
+    case "step":
+      return "flex cursor-pointer items-center gap-2 rounded-control border border-outline-variant bg-surface-container-low px-2.5 py-2 text-left text-xs text-on-surface-variant aria-[current=step]:border-primary aria-[current=step]:bg-primary-container aria-[current=step]:font-semibold aria-[current=step]:text-on-primary-container";
+    case "choiceCard":
+      return o.layout !== undefined || o.selected !== undefined
+        ? selectableCardVariants({
+            layout: o.layout ?? "column",
+            selected: o.selected === true,
+          })
+        : "flex cursor-pointer flex-col gap-1.5 rounded-panel border border-outline-variant bg-surface-container-lowest p-3.5 text-left aria-[pressed=true]:border-primary aria-[pressed=true]:bg-primary-container aria-[pressed=true]:text-on-primary-container";
+    case "pill":
+      return "inline-flex cursor-pointer items-center gap-1.5 rounded-control border border-outline-variant bg-surface-container-lowest px-2.5 py-1.5 text-xs aria-[current=true]:border-primary aria-[current=true]:bg-primary-container aria-[current=true]:text-on-primary-container";
+    case "removeChip":
+      return "";
+  }
+};
+
+export const ActionButton = <R = never>({
+  look,
+  unread,
+  layout,
+  selected,
+  class: buttonClass,
+  children,
+  ...rest
+}: {
+  readonly look: ActionButtonLook;
+  readonly unread?: boolean | undefined;
+  readonly layout?: "row" | "column" | undefined;
+  readonly selected?: boolean | undefined;
+  readonly class?: string | undefined;
+  readonly disabled?: boolean | undefined;
+  readonly onClick?: Action | undefined;
+  readonly children?: Children<R>;
+  readonly [name: `aria-${string}`]: string | undefined;
+  readonly [name: `data-${string}`]: string | undefined;
+}): Markup<R> => (
+  <button
+    type="button"
+    class={cn(actionButtonClass({ look, unread, layout, selected }), buttonClass)}
+    {...rest}
+  >
+    {children}
+  </button>
 );

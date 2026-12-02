@@ -600,7 +600,7 @@ function ThemePreset({
       )}
     >
       <View
-        className="h-[22px] w-[22px] items-center justify-center rounded-full border border-outline-variant"
+        className="size-5.5 items-center justify-center rounded-full border border-outline-variant"
         style={{ backgroundColor: def.swatch }}
       >
         {selected ? <Check size={14} color={theme.colors.onPrimary} /> : null}

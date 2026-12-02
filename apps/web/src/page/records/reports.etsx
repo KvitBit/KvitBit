@@ -420,10 +420,10 @@ const reportBarChart = (
           <h2>{chartTitle}</h2>
           {legend !== undefined && legend.length > 0
             ? [
-                <div class={"flex flex-wrap gap-3.5 text-[0.75rem] text-on-surface-variant"}>
+                <div class={"flex flex-wrap gap-3.5 text-xs text-on-surface-variant"}>
                   {Arr.map(legend, (l) => (
                     <span class={"inline-flex items-center gap-1.5"}>
-                      <span class={cn("inline-block h-2.5 w-2.5 rounded-[2px]", l.cls)} />
+                      <span class={cn("inline-block size-2.5 rounded-xs", l.cls)} />
                       {l.label}
                     </span>
                   ))}
@@ -944,7 +944,7 @@ const viewReportControls = (
         id={"reports-period"}
         label={tr.t("reports.suite.period")}
         value={route.period}
-        class={"w-auto min-w-[140px]"}
+        class={"w-auto min-w-35"}
         options={periodOptions(route.period, ctx.locale)}
         onChange={(period) => send(Message.ChangedPeriod({ period }))}
       />

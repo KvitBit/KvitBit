@@ -291,7 +291,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
   const obtainiumHref = release?.obtainiumUrl ?? obtainiumImportUrl(fallbackObtainiumOrigin());
 
   return (
-    <div class="mx-auto flex w-full max-w-[920px] flex-col gap-5 px-6 pt-7 pb-16">
+    <div class="mx-auto flex w-full max-w-4xl flex-col gap-5 px-6 pt-7 pb-16">
       <PageHeader
         title={t.t("public.androidDownload.title")}
         subtitle={t.t("public.androidDownload.subtitle")}
@@ -335,7 +335,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
           <div class={ui.row}>
             {/* biome-ignore lint/performance/noImgElement: This local icon uses an SVG data URL. */}
             <img
-              class="inline-flex h-9 w-9 flex-none items-center justify-center rounded-control bg-primary-container text-on-primary-container"
+              class="inline-flex size-9 flex-none items-center justify-center rounded-control bg-primary-container text-on-primary-container"
               src={svgImage(OBTAINIUM_MARK_SVG)}
               alt=""
             />
@@ -364,7 +364,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
               <div class={ui.stack} aria-busy={String(true)}>
                 <div class={ui.field}>
                   <span class={ui.fieldLabel}>{t.t("public.androidDownload.checksum")}</span>
-                  <Skeleton width="100%" height="2.75rem" class="rounded-control" />
+                  <Skeleton width="100%" height="2.75rem" radius="control" />
                 </div>
               </div>
             </Card>,

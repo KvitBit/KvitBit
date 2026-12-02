@@ -1,0 +1,16 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// A UI primitive's props declare a boolean named after one look (`primary`,
+// `isLarge`), so two can be on at once.
+file($name, $body) where {
+  $body <: contains bubble TsPropertySignatureTypeMember(name=$prop, type_annotation=$type) as $member where {
+    $prop <: r"^(?:(?:is|has)(?:Primary|Secondary|Tertiary|Ghost|Outline|Outlined|Destructive|Danger|Small|Medium|Large|Compact|Sm|Md|Lg|Xl)|(?i:primary|secondary|tertiary|ghost|outline|outlined|destructive|danger|small|medium|large|compact|sm|md|lg|xl))$",
+    $type <: r"^:\s*boolean$",
+    or {
+      $member <: within TsInterfaceDeclaration(id=r".*Props$"),
+      $member <: within TsTypeAliasDeclaration(binding_identifier=r".*Props$")
+    },
+    register_diagnostic(span=$member, message="[design-system-no-boolean-variants] This is a boolean for one look, so two of them can be on at once. Make it a value of a variant or size prop.", severity="error")
+  }
+}

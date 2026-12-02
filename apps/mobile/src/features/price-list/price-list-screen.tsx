@@ -334,7 +334,7 @@ export function PriceListContent(props: PriceListContentProps) {
               )}
             </Card>
           ) : (
-            <Card className="gap-0 p-1">
+            <Card density="list">
               {Arr.map(props.visibleItems, (item) => (
                 <PriceListRow
                   key={item.id}

@@ -89,7 +89,7 @@ function ScheduleFields({ scheduleForm, setScheduleForm }: ScheduleFieldsProps) 
   return (
     <Section title={t("templates.schedule.every")}>
       <View className="flex-row items-end gap-2">
-        <View className="w-[84px]">
+        <View className="w-21">
           <TextField
             label="#"
             keyboardType="number-pad"

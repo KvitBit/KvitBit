@@ -129,25 +129,17 @@ export function Skeleton(props: SkeletonProps) {
       {reducedMotion ? null : (
         <Animated.View
           pointerEvents="none"
+          className="absolute inset-y-0 left-0 items-center justify-center bg-surface-container-lowest opacity-20"
           style={{
-            position: "absolute",
-            top: 0,
-            bottom: 0,
-            left: 0,
             width: bandWidth,
-            alignItems: "center",
-            justifyContent: "center",
             backgroundColor: theme.colors.surfaceContainerLowest,
-            opacity: 0.22,
             transform: [{ translateX }],
           }}
         >
           <View
+            className="h-full w-1/2 bg-surface-container-lowest opacity-45"
             style={{
-              width: "50%",
-              height: "100%",
               backgroundColor: theme.colors.surfaceContainerLowest,
-              opacity: 0.45,
             }}
           />
         </Animated.View>
@@ -184,7 +176,7 @@ export function ListSkeleton(props: ListSkeletonProps) {
               index < rows - 1 ? "border-b border-outline-variant" : undefined,
             )}
           >
-            {showLeading ? <Skeleton className="h-5 w-5 rounded-badge" /> : null}
+            {showLeading ? <Skeleton className="size-5 rounded-badge" /> : null}
             <View className="flex-1 gap-2">
               <Skeleton className={cn("h-3.5", TITLE_WIDTHS[index % TITLE_WIDTHS.length])} />
               <Skeleton className={cn("h-3", SUBTITLE_WIDTHS[index % SUBTITLE_WIDTHS.length])} />
@@ -217,7 +209,7 @@ export function DashboardOverviewSkeleton(props: { readonly label?: string }) {
     <View className="gap-4" accessibilityRole="progressbar" accessibilityLabel={props.label}>
       <View className="flex-row flex-wrap gap-3">
         {Arr.makeBy(4, (tile) => (
-          <Card key={`tile-${tile}`} className="min-w-[148px] grow basis-[45%] gap-2">
+          <Card key={`tile-${tile}`} className="min-w-37 grow basis-[45%] gap-2">
             <Skeleton className="h-3 w-20" />
             <Skeleton className="h-7 w-28" />
           </Card>
@@ -253,13 +245,13 @@ export function ScreenSkeleton(props: { readonly label?: string }) {
         <Skeleton className="h-5 w-36" />
       </View>
       <View className="items-center p-4">
-        <View className="w-full max-w-[720px] gap-4">
+        <View className="w-full max-w-3xl gap-4">
           <View className="flex-row flex-wrap gap-3">
-            <Card className="min-w-[148px] grow basis-[45%] gap-2">
+            <Card className="min-w-37 grow basis-[45%] gap-2">
               <Skeleton className="h-3 w-20" />
               <Skeleton className="h-7 w-28" />
             </Card>
-            <Card className="min-w-[148px] grow basis-[45%] gap-2">
+            <Card className="min-w-37 grow basis-[45%] gap-2">
               <Skeleton className="h-3 w-20" />
               <Skeleton className="h-7 w-28" />
             </Card>

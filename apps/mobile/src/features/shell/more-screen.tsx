@@ -211,7 +211,7 @@ export function MoreScreen() {
       <WorkspaceSwitcher />
 
       <Section title={local({ cs: "Agenda", en: "Workspace" })}>
-        <Card className="gap-0 px-3 py-1">
+        <Card density="list">
           {Arr.map(hiddenTabs, (item) => (
             <ListRow
               key={item.id}
@@ -230,7 +230,7 @@ export function MoreScreen() {
           isAdminOrOwner ? undefined : <Badge label={t("common.state.readOnly")} tone="neutral" />
         }
       >
-        <Card className="gap-0 px-3 py-1">
+        <Card density="list">
           {Arr.map(SETTINGS_NAV_ITEMS, (item) => (
             <ListRow
               key={item.section}
@@ -246,7 +246,7 @@ export function MoreScreen() {
       </Section>
 
       <Section title={t("account.title")}>
-        <Card className="gap-0 px-3 py-1">
+        <Card density="list">
           <ListRow
             testID="more-account-profile"
             leading={User}

@@ -33,11 +33,12 @@ export function Card(props: {
   readonly onPress?: () => void;
   readonly style?: ViewStyle;
   readonly className?: string;
+  readonly density?: "default" | "list";
   readonly accessibilityLabel?: string;
 }) {
   const theme = useTheme();
   const surface = theme.surface === "tonal" ? "tonal" : "outlined";
-  const cardClass = cn(cardVariants({ surface }), props.className);
+  const cardClass = cn(cardVariants({ surface, density: props.density }), props.className);
   const content = renderCardChildren(props.children);
   if (props.onPress === undefined) {
     return (

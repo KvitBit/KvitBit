@@ -122,7 +122,7 @@ function MoneyTile({
 }) {
   const { locale } = useI18n();
   return (
-    <Card className="min-w-[148px] grow basis-[45%]" accessibilityLabel={title} onPress={onPress}>
+    <Card className="min-w-37 grow basis-[45%]" accessibilityLabel={title} onPress={onPress}>
       <Text variant="labelMedium" color="onSurfaceVariant">
         {title}
       </Text>
@@ -143,7 +143,7 @@ function OverdueTile({
   const { t, locale } = useI18n();
   return (
     <Card
-      className="min-w-[148px] grow basis-[45%]"
+      className="min-w-37 grow basis-[45%]"
       accessibilityLabel={t("dashboard.tile.overdue")}
       onPress={onPress}
     >
@@ -207,13 +207,13 @@ function CashflowSection({
       <Card>
         <View className="flex-row gap-4">
           <View className="flex-row items-center gap-1">
-            <View className="h-2.5 w-2.5 rounded-full bg-primary" />
+            <View className="size-2.5 rounded-full bg-primary" />
             <Text variant="labelSmall" color="onSurfaceVariant">
               {t("dashboard.cashflow.income")}
             </Text>
           </View>
           <View className="flex-row items-center gap-1">
-            <View className="h-2.5 w-2.5 rounded-full bg-tertiary" />
+            <View className="size-2.5 rounded-full bg-tertiary" />
             <Text variant="labelSmall" color="onSurfaceVariant">
               {t("dashboard.cashflow.outgoing")}
             </Text>
@@ -229,11 +229,11 @@ function CashflowSection({
                 <View key={point.month} className="h-full flex-1 items-center justify-end gap-1">
                   <View className="w-full flex-1 flex-row items-end justify-center gap-0.5">
                     <View
-                      className="w-2 rounded-t-[2px] bg-primary"
+                      className="w-2 rounded-t-xs bg-primary"
                       style={{ height: `${Math.max(inPct, 3)}%` }}
                     />
                     <View
-                      className="w-2 rounded-t-[2px] bg-tertiary"
+                      className="w-2 rounded-t-xs bg-tertiary"
                       style={{ height: `${Math.max(outPct, 3)}%` }}
                     />
                   </View>
@@ -261,11 +261,11 @@ function CashflowSection({
                   </View>
                   <View className="gap-1">
                     <View
-                      className="h-1.5 rounded-[3px] bg-primary"
+                      className="h-1.5 rounded-xs bg-primary"
                       style={{ width: `${Math.max(inPct, 2)}%` }}
                     />
                     <View
-                      className="h-1.5 rounded-[3px] bg-tertiary"
+                      className="h-1.5 rounded-xs bg-tertiary"
                       style={{ width: `${Math.max(outPct, 2)}%` }}
                     />
                   </View>

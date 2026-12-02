@@ -470,7 +470,7 @@ const renderFilters = (
         class="flex flex-1 flex-wrap items-center gap-2"
       >
         {[
-          <div class="min-w-[220px] max-w-[360px] flex-[1_1_240px]">
+          <div class="min-w-55 max-w-90 flex-1 basis-60">
             <SearchInput
               value={model.searchInput}
               placeholder={txt(locale, "searchPlaceholder")}
@@ -482,7 +482,7 @@ const renderFilters = (
             id="docs-status"
             label={txt(locale, "statusLabel")}
             value={q.status ?? ""}
-            class="w-auto min-w-[150px]"
+            class="w-auto min-w-38"
             onChange={(value) =>
               value === "" || Schema.is(DocumentStatus)(value)
                 ? send(Message.SelectedStatus({ value }))
@@ -508,7 +508,7 @@ const renderFilters = (
             id="docs-settlement"
             label={txt(locale, "settlementLabel")}
             value={q.settlement ?? ""}
-            class="w-auto min-w-[150px]"
+            class="w-auto min-w-38"
             onChange={(value) =>
               value === "" || Schema.is(DocumentSettlement)(value)
                 ? send(Message.SelectedSettlement({ value }))

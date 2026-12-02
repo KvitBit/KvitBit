@@ -49,6 +49,7 @@ import type { Markup } from "../../ui/html";
 
 import { Icon } from "../../ui/icons.etsx";
 import {
+  ActionButton,
   Amount,
   Badge,
   Banner,
@@ -56,13 +57,14 @@ import {
   Card,
   CardTitle,
   Dl,
+  Input,
   Mono,
   PageHeader,
   SelectField,
   Separator,
   TextField,
 } from "../../ui/kit.etsx";
-import { cn, controlVariants, ui } from "../../ui/styles";
+import { cn, ui } from "../../ui/styles";
 import { callApi, failureMessage, slugifyName } from "./_shared.etsx";
 
 export const Route = RouteCases.Onboarding;
@@ -1238,7 +1240,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
 
   return (
     <div
-      class="mx-auto flex w-full max-w-[860px] flex-col gap-5 px-5 pt-7 pb-16"
+      class="mx-auto flex w-full max-w-4xl flex-col gap-5 px-5 pt-7 pb-16"
       data-slot="onboarding"
     >
       <PageHeader
@@ -1250,18 +1252,17 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
         aria-label={t.t("onboarding.wizard.title")}
       >
         {Arr.map(steps, (s) => (
-          <button
-            type="button"
-            class="flex cursor-pointer items-center gap-2 rounded-control border border-outline-variant bg-surface-container-low px-2.5 py-2 text-left text-[0.75rem] text-on-surface-variant aria-[current=step]:border-primary aria-[current=step]:bg-primary-container aria-[current=step]:font-semibold aria-[current=step]:text-on-primary-container"
+          <ActionButton
+            look="step"
             aria-current={s.num === model.step ? "step" : undefined}
             disabled={model.submitting}
             onClick={send(Message.ClickedStep({ step: s.num }))}
           >
-            <span class="inline-flex h-5 w-5 flex-none items-center justify-center rounded-badge border border-current text-[0.6875rem]">
+            <span class="inline-flex size-5 flex-none items-center justify-center rounded-badge border border-current text-xs">
               {String(s.num)}
             </span>
             <span>{s.label}</span>
-          </button>
+          </ActionButton>
         ))}
       </nav>
       {model.stepError !== null ? [<Banner text={model.stepError} tone="error" />] : []}
@@ -1443,15 +1444,14 @@ const taxStep = (model: Model, send: Send<Message>, t: ReturnType<typeof transla
       <p class={ui.muted}>{t.t("onboarding.wizard.tax.intro")}</p>
       <div class="grid grid-cols-[repeat(auto-fit,minmax(210px,1fr))] gap-3">
         {Arr.map(["non_vat_payer", "vat_payer", "identified_person"] as const, (regime) => (
-          <button
-            type="button"
-            class="flex cursor-pointer flex-col gap-1.5 rounded-panel border border-outline-variant bg-surface-container-lowest p-3.5 text-left aria-[pressed=true]:border-primary aria-[pressed=true]:bg-primary-container aria-[pressed=true]:text-on-primary-container"
+          <ActionButton
+            look="choiceCard"
             aria-pressed={String(model.taxRegime === regime ? "true" : "false")}
             onClick={send(Message.SelectedTaxRegime({ regime }))}
           >
             <strong>{t.translate(I18n.enumText({ name: "taxRegime", value: regime }))}</strong>
             <span class={ui.small}>{t.t(`enum.taxRegimeHint.${regime}`)}</span>
-          </button>
+          </ActionButton>
         ))}
       </div>
       <div class={ui.grid}>
@@ -1560,7 +1560,7 @@ const numberingSeriesRow = (
       <div class="min-w-0 self-center [grid-area:kind] @[681px]:[grid-area:auto]">
         <span
           id={rowHeadingId}
-          class="text-[0.875rem] font-semibold text-on-surface"
+          class="text-sm font-semibold text-on-surface"
           data-slot="series-row-title"
         >
           {titleText}
@@ -1584,13 +1584,13 @@ const seriesPatternInput = (
 ) => (
   <div class="flex min-w-0 flex-col gap-1 [grid-area:pattern] @[681px]:[grid-area:auto]">
     <label
-      class="text-[0.75rem] font-medium text-on-surface-variant @[681px]:sr-only"
+      class="text-xs font-medium text-on-surface-variant @[681px]:sr-only"
       for={`onb-pattern-${kind}`}
     >
       {t.t("settings.numbering.pattern")}
     </label>
-    <input
-      class={cn(controlVariants({ kind: "input" }), ui.mono)}
+    <Input
+      tone="mono"
       id={`onb-pattern-${kind}`}
       name={`onb-pattern-${kind}`}
       type="text"
@@ -1614,13 +1614,13 @@ const seriesStartInput = (
 ) => (
   <div class="flex min-w-0 flex-col gap-1 [grid-area:start] @[681px]:[grid-area:auto]">
     <label
-      class="text-[0.75rem] font-medium text-on-surface-variant @[681px]:sr-only"
+      class="text-xs font-medium text-on-surface-variant @[681px]:sr-only"
       for={`onb-start-${kind}`}
     >
       {local(ctx.locale, "startNumber")}
     </label>
-    <input
-      class={cn(controlVariants({ kind: "input" }), ui.mono, "tabular-nums")}
+    <Input
+      tone="monoNum"
       id={`onb-start-${kind}`}
       name={`onb-start-${kind}`}
       type="number"
@@ -1664,7 +1664,7 @@ const seriesPreviewContent = (
 ) => {
   if (issue !== null) {
     return [
-      <span class="text-[0.75rem] leading-4 text-error" data-slot="series-row-error" role="alert">
+      <span class="text-xs leading-4 text-error" data-slot="series-row-error" role="alert">
         {local(ctx.locale, seriesIssueCopy[issue])}
       </span>,
     ];
@@ -1689,7 +1689,7 @@ const numberingStep = (
 ) => {
   const series = eligibleSeries(model.taxRegime);
   return (
-    <Card class="gap-5 p-4 @[761px]:p-6">
+    <Card padding="responsive" class="gap-5">
       <div class="flex flex-col gap-1">
         <CardTitle title={local(ctx.locale, "step4Title")} />
         <p class={ui.muted}>{t.t("onboarding.wizard.numbering.intro")}</p>
@@ -1706,7 +1706,7 @@ const numberingStep = (
           >
             {[
               <div
-                class="hidden items-center gap-3 border-b border-outline-variant bg-surface-container-low px-3.5 py-[9px] text-[0.75rem] font-medium text-on-surface-variant @[681px]:grid @[681px]:grid-cols-[minmax(156px,1.15fr)_minmax(156px,1.15fr)_124px_minmax(156px,1fr)]"
+                class="hidden items-center gap-3 border-b border-outline-variant bg-surface-container-low px-3.5 py-2.5 text-xs font-medium text-on-surface-variant @[681px]:grid @[681px]:grid-cols-[minmax(156px,1.15fr)_minmax(156px,1.15fr)_124px_minmax(156px,1fr)]"
                 aria-hidden="true"
               >
                 <span>{local(ctx.locale, "documentType")}</span>
@@ -1783,7 +1783,7 @@ const previewStep = (model: Model, ctx: PageContext, t: ReturnType<typeof transl
       <CardTitle title={local(ctx.locale, "previewHeading")} />
       <div class={ui.stack}>
         <p class={ui.muted}>{local(ctx.locale, "previewIntro")}</p>
-        <div class="flex flex-col gap-3.5 rounded-panel border border-outline-variant bg-surface-container-lowest p-5 text-[0.8125rem]">
+        <div class="flex flex-col gap-3.5 rounded-panel border border-outline-variant bg-surface-container-lowest p-5 text-xs">
           <div class="flex justify-between gap-3 border-b border-outline-variant pb-2.5">
             <div class="flex flex-col gap-0.5">
               <strong>{model.legalName || "—"}</strong>

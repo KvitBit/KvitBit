@@ -184,10 +184,14 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
 
   return (
     <div class="grid flex-1 place-items-center px-4 pt-10 pb-16">
-      <Card data-error-kind={model.kind} class="flex w-[min(520px,100%)] flex-col gap-3.5 p-7">
+      <Card
+        data-error-kind={model.kind}
+        padding="spacious"
+        class="flex w-[min(520px,100%)] flex-col gap-3.5"
+      >
         <div class={ui.row}>
           <Icon name="alert" size={20} />
-          <span class="font-mono text-[0.75rem] uppercase tracking-[0.08em] text-on-surface-variant">
+          <span class="font-mono text-xs uppercase tracking-[0.08em] text-on-surface-variant">
             {CODE[model.kind]}
           </span>
         </div>

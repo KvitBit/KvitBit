@@ -1,0 +1,64 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// A class forces its style with Tailwind's `!` important modifier, before or
+// after the utility.
+
+pattern class_call() { JsCallExpression(callee=r"^(?:cn|cva|clsx|twMerge)$") }
+
+pattern class_site() {
+  or {
+    JsxAttribute(name=r"^(?:className|class)$"),
+    class_call()
+  }
+}
+
+pattern class_text() {
+  or {
+    JsStringLiteralExpression(),
+    JsxString(),
+    JsTemplateChunkElement(),
+    JsLiteralMemberName() as $key where { $key <: r"^[\"'].*" }
+  }
+}
+
+pattern in_class_site() {
+  $string where {
+    not $string <: within JsBinaryExpression(),
+    or {
+      $string <: within class_site(),
+      $string <: within JsVariableDeclarator(id=$constant, initializer=JsInitializerClause(expression=or {
+        JsStringLiteralExpression(),
+        JsTemplateExpression(),
+        JsArrayExpression(),
+        JsObjectExpression(),
+        TsAsExpression(),
+        TsSatisfiesExpression()
+      })) as $declaration where {
+        not $declaration <: within or {
+          JsFunctionBody(),
+          JsArrowFunctionExpression()
+        },
+        not $string <: within JsCallExpression() as $call where { $call <: within $declaration },
+        $constant <: r"^(\w+)$"($constant_name),
+        $declaration <: within JsModule() as $module where {
+          $module <: contains class_site() as $site where {
+            $site <: contains JsIdentifierExpression(name=$reference) where {
+              $reference <: $constant_name
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+file($name, $body) where {
+  $body <: r"(?s).*(?:className|class=|cn|cva|clsx|twMerge).*",
+  $body <: r"(?s).*!.*",
+  $body <: contains bubble class_text() as $string where {
+    $string <: r"(?s).*(?:^|[\s\"'`])(?:(?:[^\s\"'`]*:)?![^\s\"'`]*|[^\s\"'`]*!)(?:[\s\"'`]|$).*",
+    $string <: in_class_site(),
+    register_diagnostic(span=$string, message="[design-system-no-important] A class forces a style with !important. Change the class it is fighting, or add a variant to the component.", severity="error")
+  }
+}

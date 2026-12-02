@@ -83,7 +83,7 @@ function PaymentList({
     );
   }
   return (
-    <Card className="px-2 py-1">
+    <Card density="list">
       {Arr.map(list, (payment) => (
         <PaymentRow
           key={payment.id}

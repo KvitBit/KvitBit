@@ -1,0 +1,12 @@
+engine biome(1.0)
+language js(typescript, jsx)
+
+// `class` or `className` is a template literal with an interpolation. Compose
+// classes with `cn()`.
+file($name, $body) where {
+  $body <: r"(?s).*\bclass(?:Name)?=\{`.*",
+  $body <: contains bubble JsxAttribute(name=r"^(?:className|class)$", initializer=JsxAttributeInitializerClause(value=JsxExpressionAttributeValue(expression=JsTemplateExpression() as $template))) as $attribute where {
+    $template <: contains JsTemplateElement(),
+    register_diagnostic(span=$attribute, message="[design-system-no-template-classname] class/className is built with a template literal. Compose classes with cn().", severity="error")
+  }
+}
