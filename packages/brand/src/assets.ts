@@ -48,6 +48,7 @@ export const brandAssets = {
     adaptiveMonochrome: "assets/brand/mobile/adaptive-monochrome.svg",
     icon1024: "assets/brand/mobile/icon-1024.png",
     splashIcon1024: "assets/brand/mobile/splash-icon-1024.png",
+    splashIconDark1024: "assets/brand/mobile/splash-icon-dark-1024.png",
   },
 } as const;
 

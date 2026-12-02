@@ -12,6 +12,7 @@ import { runMobileEffect } from "../runtime/request-intent";
 export const expoUpdatesStandIn = {
   isEnabled: false,
   isEmbeddedLaunch: true,
+  useUpdates: () => ({ restartCount: 0 }),
   checkForUpdateAsync: () =>
     runMobileEffect(
       Effect.succeed({

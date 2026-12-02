@@ -33,14 +33,20 @@ import {
  * The update prompt to show, if any, with accept (reload or download APK) and
  * per-session dismiss actions.
  */
-export function useUpdatePrompt(): {
+export function useUpdatePrompt(initialReadyUpdate?: ReadyUpdate | undefined): {
   readonly prompt: UpdatePrompt | undefined;
   readonly accept: () => void;
   readonly dismiss: () => void;
 } {
-  const [readyUpdate, setReadyUpdate] = useState<ReadyUpdate>();
+  const [readyUpdate, setReadyUpdate] = useState<ReadyUpdate | undefined>(initialReadyUpdate);
   const [nativeUpdate, setNativeUpdate] = useState<NativeUpdateOffer>();
   const [dismissals, setDismissals] = useState(noUpdatePromptDismissals);
+
+  useEffect(() => {
+    if (initialReadyUpdate !== undefined) {
+      setReadyUpdate((previous) => nextReadyUpdate(previous, initialReadyUpdate));
+    }
+  }, [initialReadyUpdate]);
 
   useEffect(() => startSessionUpdateChecks(setReadyUpdate, setNativeUpdate), []);
 

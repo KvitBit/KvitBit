@@ -25,6 +25,25 @@ export type ReadyUpdate =
   | { readonly kind: "update"; readonly updateId: string }
   | { readonly kind: "embedded" };
 
+/** The reload handle `expo-updates` exposes once an update is fetched. */
+export interface OtaUpdateReloadSource {
+  readonly reloadAsync: () => Promise<void>;
+}
+
+export type OtaFetchResult = Awaited<ReturnType<OtaUpdateSource["fetchUpdateAsync"]>>;
+
+/** Maps `fetchUpdateAsync`'s result to the `ReadyUpdate` a restart would launch. */
+export const readyUpdateFromFetch = (fetched: OtaFetchResult): ReadyUpdate | undefined => {
+  if (fetched.isRollBackToEmbedded) {
+    return { kind: "embedded" } as const;
+  }
+  return fetched.isNew ? ({ kind: "update", updateId: fetched.manifest.id } as const) : undefined;
+};
+
+/** Reloads the app into the fetched update. */
+export const reloadIntoUpdate = (updates: OtaUpdateReloadSource) =>
+  fromMobilePromise(() => updates.reloadAsync());
+
 /**
  * Asks the update server for a JS update and downloads it. Resolves what a
  * restart would launch once a new update is ready, and `undefined`
@@ -41,10 +60,7 @@ export const findReadyUpdate = (updates: OtaUpdateSource): Effect.Effect<ReadyUp
       return;
     }
     const fetched = yield* fromMobilePromise(() => updates.fetchUpdateAsync());
-    if (fetched.isRollBackToEmbedded) {
-      return { kind: "embedded" } as const;
-    }
-    return fetched.isNew ? ({ kind: "update", updateId: fetched.manifest.id } as const) : undefined;
+    return readyUpdateFromFetch(fetched);
   }).pipe(
     Effect.catch((error) =>
       Effect.logWarning("Over-the-air update check failed", error).pipe(Effect.as(undefined)),

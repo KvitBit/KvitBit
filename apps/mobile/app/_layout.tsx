@@ -4,6 +4,7 @@ import {
   DarkTheme,
   DefaultTheme,
   ThemeProvider as NavigationThemeProvider,
+  SplashScreen,
   Stack,
   usePathname,
 } from "expo-router";
@@ -21,14 +22,19 @@ import {
 } from "../src/platform/capture/background-drain";
 import { trackWebPageview } from "../src/runtime/analytics-platform";
 import { ApiProvider } from "../src/runtime/api-runtime";
+import { forkMobileEffect, fromMobilePromise } from "../src/runtime/request-intent";
 import { SessionProvider, useSession } from "../src/session/session-provider";
 import { ThemeProvider, useAppTheme } from "../src/theme/theme-provider";
 import { navigationTheme } from "../src/theme/theme-state";
 import { OverlayProvider } from "../src/ui/overlay";
 import { ScreenSkeleton } from "../src/ui/skeleton";
-import { UpdateBanner } from "../src/updates";
+import { LaunchUpdateScreen, UpdateBanner, useLaunchUpdate } from "../src/updates";
+
+// Keep the native splash up while the cold-start OTA check runs and session restores.
+fromMobilePromise(() => SplashScreen.preventAutoHideAsync()).pipe(Effect.ignore, forkMobileEffect);
 
 function Navigator() {
+  const launchUpdate = useLaunchUpdate();
   const session = useSession();
   const { native } = useAppTheme();
   const navTheme = useMemo(
@@ -36,7 +42,21 @@ function Navigator() {
     [native],
   );
   useCaptureDrain(session.state.status);
-  if (session.state.status === "restoring") {
+  const restoring = session.state.status === "restoring";
+  const splashReady =
+    launchUpdate.phase === "updating" || (launchUpdate.phase === "done" && !restoring);
+
+  useEffect(() => {
+    if (splashReady) SplashScreen.hide();
+  }, [splashReady]);
+
+  if (launchUpdate.phase === "checking") {
+    return null;
+  }
+  if (launchUpdate.phase === "updating") {
+    return <LaunchUpdateScreen />;
+  }
+  if (restoring) {
     return <ScreenSkeleton />;
   }
   const token = session.state.status === "signed-in" ? session.state.token : null;
@@ -54,7 +74,7 @@ function Navigator() {
                 }}
               />
             </SystemNoticeFrame>
-            <UpdateBanner />
+            <UpdateBanner initialReadyUpdate={launchUpdate.lateReadyUpdate} />
           </OverlayProvider>
         </NotificationsProvider>
       </ApiProvider>
