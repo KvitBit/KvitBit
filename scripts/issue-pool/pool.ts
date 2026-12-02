@@ -6,12 +6,15 @@ import * as Schema from "effect/Schema";
 
 export const feedbackLabel = "visual-feedback";
 export const alertLabel = "alert";
-export const poolLabels = [feedbackLabel, alertLabel] as const;
+export const dependencyUpgradeLabel = "dependency-upgrade";
+export const dependencySecurityLabel = "dependency-security";
+export const poolLabels = [feedbackLabel, alertLabel, dependencyUpgradeLabel] as const;
 export const claimedLabel = "visual-feedback:claimed";
 
 interface Issue {
   number: number;
   claimed: boolean;
+  priority: boolean;
 }
 
 export interface IssueTracker {
@@ -176,6 +179,13 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
   const issues = new Map(Arr.map(listed, (issue) => [issue.number, issue] as const));
   const numbers = new Set([
     ...Arr.map(pool.pendingAssignments(), ({ number }) => number),
+    ...Arr.sort(
+      Arr.map(
+        Arr.filter(listed, ({ priority }) => priority),
+        ({ number }) => number,
+      ),
+      Order.Number,
+    ),
     ...Arr.sort(issues.keys(), Order.Number),
   ]);
   const processIssue = Effect.fn("IssuePool.processIssue")(function* (number: number) {

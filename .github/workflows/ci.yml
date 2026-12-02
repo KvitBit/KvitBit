@@ -4,6 +4,8 @@ permissions:
   contents: read
 
 on:
+  push:
+    branches: ["renovate/**"]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 
@@ -27,6 +29,11 @@ jobs:
       code: ${{ steps.filter.outputs.code }}
       contention: ${{ steps.filter.outputs.contention }}
     steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push'
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: dorny/paths-filter@v3
         id: filter
         with:
@@ -48,8 +55,32 @@ jobs:
               - '**/*.contention.ts'
               - '.github/workflows/ci.yml'
 
+  dependency-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - name: Check changed registry versions before installation
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.sha || format('origin/{0}', github.event.repository.default_branch) }}
+        run: |
+          baseline="$(git merge-base "$BASE_REF" HEAD)"
+          git show "$baseline:bun.lock" > "$RUNNER_TEMP/base.lock"
+          if git cat-file -e "$baseline:scripts/dependency-updates/scan.mjs" 2>/dev/null; then
+            git show "$baseline:scripts/dependency-updates/scan.mjs" > "$RUNNER_TEMP/scan.mjs"
+          else
+            cp scripts/dependency-updates/scan.mjs "$RUNNER_TEMP/scan.mjs"
+          fi
+          bun --no-install "$RUNNER_TEMP/scan.mjs" bun.lock "$RUNNER_TEMP/base.lock" bunfig.toml
+
   check:
-    needs: changes
+    needs: [changes, dependency-policy]
     if: needs.changes.outputs.code == 'true'
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 15
@@ -99,8 +130,8 @@ jobs:
         run: bun run verify:formal:cached -- --continue
 
   coverage:
-    needs: changes
-    if: needs.changes.outputs.code == 'true' && github.event.pull_request.draft == false
+    needs: [changes, dependency-policy]
+    if: needs.changes.outputs.code == 'true' && github.event.pull_request.draft != true
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 15
     steps:
@@ -128,8 +159,8 @@ jobs:
       - run: bun run crapload:crap
 
   smoke-test:
-    needs: changes
-    if: needs.changes.outputs.code == 'true' && github.event.pull_request.draft == false
+    needs: [changes, dependency-policy]
+    if: needs.changes.outputs.code == 'true' && github.event.pull_request.draft != true
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 15
     services:
@@ -198,7 +229,7 @@ jobs:
   # *.contention.ts suites for the Postgres-only cases in ADR-0005.
   pg-contention:
     needs: [changes, check]
-    if: needs.changes.outputs.contention == 'true' && github.event.pull_request.draft == false
+    if: needs.changes.outputs.contention == 'true' && github.event.pull_request.draft != true
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 15
     services:
@@ -243,3 +274,34 @@ jobs:
             exit 0
           fi
           bun test "${files[@]/#/./}"
+
+  ci-result:
+    if: always()
+    needs: [changes, dependency-policy, check, coverage, smoke-test, pg-contention]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every applicable job to succeed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          POLICY: ${{ needs.dependency-policy.result }}
+          CHECK: ${{ needs.check.result }}
+          COVERAGE: ${{ needs.coverage.result }}
+          SMOKE: ${{ needs.smoke-test.result }}
+          CONTENTION: ${{ needs.pg-contention.result }}
+          CODE_CHANGED: ${{ needs.changes.outputs.code }}
+          CONTENTION_CHANGED: ${{ needs.changes.outputs.contention }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          set -eu
+          test "$CHANGES" = success
+          test "$POLICY" = success
+          if [ "$CODE_CHANGED" = true ]; then
+            test "$CHECK" = success
+            if [ "$DRAFT" != true ]; then
+              test "$COVERAGE" = success
+              test "$SMOKE" = success
+            fi
+          fi
+          if [ "$CONTENTION_CHANGED" = true ] && [ "$DRAFT" != true ]; then
+            test "$CONTENTION" = success
+          fi
