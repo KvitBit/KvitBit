@@ -248,23 +248,6 @@ function QuickActions({
   );
 }
 
-function useExpensePresence(workspace: WorkspaceSummary) {
-  const canWrite = canWriteWorkspace(workspace);
-  return useRemote(
-    useMemo(
-      () =>
-        canWrite
-          ? (api: KvitbitApiClient) =>
-              Effect.map(
-                api.expenses.list({ params: inWorkspace(workspace.id), query: { limit: 1 } }),
-                (page) => page.items.length > 0 || page.nextCursor !== null,
-              )
-          : null,
-      [workspace.id, canWrite],
-    ),
-  );
-}
-
 export function DashboardScreen() {
   const { workspace } = useWorkspace();
   return <WorkspaceDashboard key={workspace.id} workspace={workspace} />;
@@ -374,4 +357,21 @@ function dashboardScreenTitle(
   fallback: string,
 ): string {
   return isExpanded || workspaceName === "" ? fallback : workspaceName;
+}
+
+function useExpensePresence(workspace: WorkspaceSummary) {
+  const canWrite = canWriteWorkspace(workspace);
+  return useRemote(
+    useMemo(
+      () =>
+        canWrite
+          ? (api: KvitbitApiClient) =>
+              Effect.map(
+                api.expenses.list({ params: inWorkspace(workspace.id), query: { limit: 1 } }),
+                (page) => page.items.length > 0 || page.nextCursor !== null,
+              )
+          : null,
+      [workspace.id, canWrite],
+    ),
+  );
 }
