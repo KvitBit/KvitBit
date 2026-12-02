@@ -265,12 +265,6 @@ function useExpensePresence(workspace: WorkspaceSummary) {
   );
 }
 
-const dashboardScreenTitle = (
-  isExpanded: boolean,
-  workspaceName: string,
-  fallback: string,
-): string => (isExpanded || workspaceName === "" ? fallback : workspaceName);
-
 export function DashboardScreen() {
   const { workspace } = useWorkspace();
   return <WorkspaceDashboard key={workspace.id} workspace={workspace} />;
@@ -372,4 +366,12 @@ function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummar
       />
     </Screen>
   );
+}
+
+function dashboardScreenTitle(
+  isExpanded: boolean,
+  workspaceName: string,
+  fallback: string,
+): string {
+  return isExpanded || workspaceName === "" ? fallback : workspaceName;
 }
