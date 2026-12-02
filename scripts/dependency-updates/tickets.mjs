@@ -1,9 +1,12 @@
 const label = "dependency-upgrade";
 const securityLabel = "dependency-security";
 
+const findingLines = (matches) =>
+  matches.map(({ package: { version }, id }) => `- ${version}: ${id}`);
+
 export function advisoryTicket(name, matches) {
   const marker = `<!-- kvitbit-dep-upgrade:group:security:${name} -->`;
-  const findings = matches.map(({ package: { version }, id }) => `- ${version}: ${id}`).join("\n");
+  const findings = findingLines(matches).join("\n");
   return {
     marker,
     title: `Priority dependency upgrade: ${name}`,
@@ -20,9 +23,15 @@ or executing it. Read and diff the sources and package contents, including
 install scripts and bundled files. Verify that the fix is legitimate and
 that the published changes show no signs of supply-chain tampering.
 
-Once verified, add the exact name@version to minimumReleaseAgeExcludes and
-open the upgrade PR. Remove the exception once the version is seven days old.
-Record the source comparison and evidence in the PR.
+Once verified, add the exact name@version to minimumReleaseAgeExcludes in
+bunfig.toml. Generate the lockfile with
+\`npm exec --yes --package=bun@1.4.4 -- bun install --lockfile-only --ignore-scripts\`.
+Bun 1.4.4 supports exact-version exceptions during resolution. The pinned
+Bun 1.4.2 can install the resulting lockfile in frozen mode. Run the pre-install dependency policy
+and regenerate bun.nix. Push the issue-pool branch and wait for CI to pass
+on that commit before opening the upgrade PR. Record the source comparison
+and evidence in the PR. The updater will propose removing the exception
+once the version is seven days old.
 `,
   };
 }
@@ -57,7 +66,14 @@ export async function publishTickets(matches, gh, repository) {
   for (const [name, findings] of packages) {
     const { marker, title, body } = advisoryTicket(name, findings);
     const issue = existing.find((item) => !item.pull_request && item.body?.includes(marker));
-    if (!issue)
+    if (issue) {
+      const previous = new Set(issue.body.split("\n"));
+      const additions = findingLines(findings).filter((line) => !previous.has(line));
+      if (additions.length > 0) {
+        const updated = `${issue.body.trimEnd()}\n\nAdditional OSV findings\n\n${additions.join("\n")}\n`;
+        await gh(["issue", "edit", String(issue.number), "--body", updated]);
+      }
+    } else {
       await gh([
         "issue",
         "create",
@@ -70,6 +86,7 @@ export async function publishTickets(matches, gh, repository) {
         "--body",
         body,
       ]);
+    }
   }
 }
 

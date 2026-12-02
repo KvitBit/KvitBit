@@ -54,14 +54,48 @@ test("files one priority ticket per package and skips an existing marker", async
   const calls = [];
   const gh = (args) => {
     calls.push(args);
-    return JSON.stringify([[{ body: existing.marker }]]);
+    return JSON.stringify([[{ number: 12, body: existing.body }]]);
   };
   await publishTickets(matches, gh, "owner/repo");
-  const creations = calls.filter((args) => args[0] === "issue");
+  const creations = calls.filter((args) => args[0] === "issue" && args[1] === "create");
   expect(creations).toHaveLength(1);
   expect(creations[0]).toContain("dependency-security");
   expect(creations[0].at(-1)).toContain("Read and diff");
   expect(creations[0].at(-1)).toContain("seven days old");
+  expect(creations[0].at(-1)).toContain("bun@1.4.4");
+});
+
+test("adds newly disclosed advisories to an open ticket once", async () => {
+  const prior = { package: changed[0], id: "GHSA-old" };
+  const newer = { package: { ...changed[0], version: "1.2.4" }, id: "GHSA-new" };
+  let body = advisoryTicket("tool", [prior]).body;
+  const edits = [];
+  const gh = (args) => {
+    if (args[0] === "api") return JSON.stringify([[{ number: 42, body }]]);
+    if (args[1] === "edit") {
+      body = args.at(-1);
+      edits.push(args);
+    }
+    return "";
+  };
+  await publishTickets([prior, newer], gh, "owner/repo");
+  await publishTickets([prior, newer], gh, "owner/repo");
+  expect(edits).toHaveLength(1);
+  expect(edits[0].slice(0, 3)).toEqual(["issue", "edit", "42"]);
+  expect(body).toContain("- 1.2.3: GHSA-old");
+  expect(body).toContain("- 1.2.4: GHSA-new");
+});
+
+test("updates a prerelease pin within its track or to an eligible stable release", () => {
+  const groups = dependencyGroups({ "": { dependencies: { "drizzle-orm": "1.0.0-rc.5" } } });
+  const entries = groups.get("drizzle-orm");
+  const metadata = {
+    "dist-tags": { latest: "1.0.0" },
+    versions: { "1.0.0-rc.6": {}, "1.0.1-alpha.1": {}, "1.0.0": {} },
+    time: { "1.0.0-rc.6": "2026-01-01", "1.0.1-alpha.1": "2026-01-01", "1.0.0": "2026-01-03" },
+  };
+  expect(selectUpdates(entries, metadata, Date.parse("2026-01-09")).compatible).toBe("1.0.0-rc.6");
+  expect(selectUpdates(entries, metadata, Date.parse("2026-01-11")).compatible).toBe("1.0.0");
 });
 
 test("selects compatible and major upgrades after cooldown, and updates Effect together", () => {

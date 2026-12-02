@@ -106,7 +106,13 @@ defaults:
     shell: bash
 
 jobs:
+  dependency-policy:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/dependency-policy.yml
+
   prepare:
+    needs: dependency-policy
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.dependency-policy.result == 'success') }}
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 15
     outputs:

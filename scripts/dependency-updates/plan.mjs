@@ -1,7 +1,6 @@
 import { cooldownFailures, exactExclusions } from "./scan.mjs";
 
-const versionPin = /^([~^]?)(\d+)\.\d+\.\d+$/u;
-const stableVersion = /^\d+\.\d+\.\d+$/u;
+const versionPin = /^([~^]?)(\d+)\.\d+\.\d+(?:-([\w]+)(?:[.-][\w]+)*)?$/u;
 const sections = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
 const excluded = new Set(["crapload", "@effect/ui"]);
 
@@ -22,11 +21,19 @@ export function dependencyGroups(workspaces) {
 
 export function selectUpdates(entries, metadata, now = Date.now()) {
   const latest = metadata["dist-tags"]?.latest;
-  if (!stableVersion.test(latest)) return {};
   const pins = entries.map(({ pin }) => pin.slice(versionPin.exec(pin)[1].length));
+  const prerelease = versionPin.exec(pins[0])[3];
+  const track =
+    prerelease && pins.every((pin) => versionPin.exec(pin)[3] === prerelease)
+      ? prerelease
+      : undefined;
   const versions = Object.keys(metadata.versions)
-    .filter((version) => stableVersion.test(version))
-    .filter((version) => Bun.semver.order(version, latest) <= 0)
+    .filter((version) => {
+      const match = versionPin.exec(version);
+      if (!match) return false;
+      if (match[3]) return match[3] === track && match[2] === versionPin.exec(pins[0])[2];
+      return versionPin.test(latest) && Bun.semver.order(version, latest) <= 0;
+    })
     .filter((version) => now - Date.parse(metadata.time?.[version]) >= 604_800_000)
     .sort((left, right) => Bun.semver.order(right, left));
   const pending = versions.filter((version) => {

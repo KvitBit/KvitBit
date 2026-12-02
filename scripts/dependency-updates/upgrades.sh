@@ -17,7 +17,7 @@ label=dependency-upgrade
 gh label create "$label" --force --description 'Dependency upgrades for the issue pool'
 ticket() {
   local detail=$1
-  local marker="<!-- kvitbit-dep-upgrade:group:$name -->"
+  local marker="<!-- kvitbit-dep-upgrade:group:$kind:$name -->"
   local existing
   existing=$(gh api --paginate "repos/$GH_REPO/issues?state=open&labels=$label&per_page=100" \
     --jq '.[] | select(.pull_request == null) | .body')
@@ -32,9 +32,13 @@ prepare() {
     bun --no-install scripts/dependency-updates/plan.mjs prune
     return
   fi
-  bun --no-install scripts/dependency-updates/plan.mjs apply "$name" "$version" &&
-    bun install --lockfile-only --ignore-scripts &&
-    bun run generate:bun-nix
+  bun --no-install scripts/dependency-updates/plan.mjs apply "$name" "$version" || return 1
+  if ! bun install --lockfile-only --ignore-scripts > "$scratch/resolve.log" 2>&1; then
+    cat "$scratch/resolve.log" >&2
+    if grep -Fq 'blocked by minimum-release-age:' "$scratch/resolve.log"; then return 3; fi
+    return 1
+  fi
+  bun run generate:bun-nix
 }
 
 gate() {
@@ -53,7 +57,7 @@ consider() {
     return
   fi
 
-  local key branch head run old_pr
+  local key branch head run old_pr status=0
   key=$(printf '%s' "$name@$version" | sha256sum | cut -c1-24)
   branch="renovate/dependency-$key"
   old_pr=$(gh pr list --head "$branch" --state all --limit 1 --json number --jq '.[0].number // empty')
@@ -61,7 +65,12 @@ consider() {
   head=$(git ls-remote --heads origin "refs/heads/$branch" | cut -f1)
   if [[ -z $head ]]; then
     git -C "$work" reset --hard "$base"
-    if ! (cd "$work" && prepare); then
+    (cd "$work" && prepare) || status=$?
+    if [[ $status == 3 ]]; then
+      printf 'Bun deferred %s@%s until its dependency graph clears the cooldown.\n' "$name" "$version"
+      return 0
+    fi
+    if [[ $status != 0 ]]; then
       ticket "Preparing the candidate for $name@$version failed in $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID. Inspect the failure, resolve it and pass CI before opening the PR."
       return
     fi
@@ -87,7 +96,7 @@ consider() {
       gh pr create --head "$branch" --base "$DEFAULT_BRANCH" --title "Update $name ($version)" \
         --body "CI passed for $head. $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$run_id"
       ;;
-    failure|timed_out|action_required)
+    failure|timed_out|action_required|cancelled|stale|skipped|neutral)
       ticket "CI failed for $name@$version on $head. Inspect $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$run_id and pass CI before opening the PR."
       ;;
   esac
