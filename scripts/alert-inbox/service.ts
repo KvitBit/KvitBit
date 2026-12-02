@@ -130,24 +130,37 @@ const TRANSACTIONAL_SUBJECT_PATTERNS: ReadonlyArray<RegExp> = [
 
 const ONBOARDING_BODY_PATTERNS: ReadonlyArray<RegExp> = [
   /\b(?:your team saved you a seat|someone invited you to|show you around|welcome aboard|thanks for signing up|thank you for signing up)\b/i,
+  /\butm_campaign=(?:onboarding|welcome|activation|drip|newsletter|marketing|product[-_]?updates?)\b/i,
+  /\/messaging-preferences\//i,
 ];
+
+const MARKETING_SENDER_HEADER_PATTERN = /^\s*"?[A-Z][a-z]+(?:\s+[A-Z][a-z]+)?\s+at\s+[A-Z]/;
+const MARKETING_SENDER_LOCAL_PART_PATTERN = /^(?:marketing|newsletter|growth|community|founders)@/i;
 
 export const checkTransactionalMailGuard = (verified: DkimVerified): string | null => {
   const subject = verified.signedSubject;
-  if (subject !== undefined && subject.length > 0) {
-    for (const pattern of TRANSACTIONAL_SUBJECT_PATTERNS) {
-      if (pattern.test(subject)) {
-        return `Rejected account/transactional email (${verified.matchedAllowedDomain}): not an operational alert`;
-      }
-    }
+  if (
+    subject !== undefined &&
+    subject.length > 0 &&
+    Arr.some(TRANSACTIONAL_SUBJECT_PATTERNS, (pattern) => pattern.test(subject))
+  ) {
+    return `Rejected account/transactional email (${verified.matchedAllowedDomain}): not an operational alert`;
   }
-  const body = renderVerifiedAlertBodyText(verified);
-  if (body.length > 0) {
-    for (const pattern of ONBOARDING_BODY_PATTERNS) {
-      if (pattern.test(body)) {
-        return `Rejected onboarding/marketing email (${verified.matchedAllowedDomain}): not an operational alert`;
-      }
-    }
+  if (
+    MARKETING_SENDER_HEADER_PATTERN.test(verified.fromHeader) ||
+    MARKETING_SENDER_LOCAL_PART_PATTERN.test(verified.fromAddress)
+  ) {
+    return `Rejected onboarding/marketing email (${verified.matchedAllowedDomain}): lifecycle/marketing sender`;
+  }
+  const renderedBody = renderVerifiedAlertBodyText(verified);
+  const rawBody = Buffer.from(verified.verifiedBodyBytes).toString("utf8");
+  if (
+    Arr.some(
+      ONBOARDING_BODY_PATTERNS,
+      (pattern) => pattern.test(renderedBody) || pattern.test(rawBody),
+    )
+  ) {
+    return `Rejected onboarding/marketing email (${verified.matchedAllowedDomain}): not an operational alert`;
   }
   return null;
 };

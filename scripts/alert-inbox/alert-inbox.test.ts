@@ -2028,12 +2028,16 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
       "Domain kvitbit.com expires in 14 days",
     ];
 
-    const verifySubject = async (subject: string, body = "Your code is 849201.\r\n") => {
+    const verifySubject = async (
+      subject: string,
+      body = "Your code is 849201.\r\n",
+      fromHeader = "PostHog <hey@posthog.com>",
+    ) => {
       const msg = buildDkimSignedMessage({
         algorithm: "ed25519-sha256",
         signingDomain: "posthog.com",
         selector: "ph1",
-        fromHeader: "PostHog <hey@posthog.com>",
+        fromHeader,
         subject,
         body,
       });
@@ -2080,6 +2084,31 @@ describe("Alert inbox operational invariants (migration, concurrency, recovery, 
       "Your team saved you a seat.\r\nSomeone invited you to PostHog, so how about we get PostHog AI to show you around?\r\n",
     );
     expect(checkTransactionalMailGuard(onboardingBodyDrip.verified)).toContain(
+      "Rejected onboarding/marketing email",
+    );
+
+    const lifecycleSenderDrip = await verifySubject(
+      "Just ask PostHog",
+      "PostHog has an AI that already knows your data.\r\n",
+      "Joe at PostHog <joe@posthog.com>",
+    );
+    expect(checkTransactionalMailGuard(lifecycleSenderDrip.verified)).toContain(
+      "Rejected onboarding/marketing email",
+    );
+
+    const utmOnboardingDrip = await verifySubject(
+      "Just ask PostHog",
+      "Try PostHog AI: https://app.posthog.com/?utm_campaign=onboarding-10\r\n",
+    );
+    expect(checkTransactionalMailGuard(utmOnboardingDrip.verified)).toContain(
+      "Rejected onboarding/marketing email",
+    );
+
+    const messagingPreferencesDrip = await verifySubject(
+      "Just ask PostHog",
+      "Unsubscribe? https://us.posthog.com/messaging-preferences/abc123\r\n",
+    );
+    expect(checkTransactionalMailGuard(messagingPreferencesDrip.verified)).toContain(
       "Rejected onboarding/marketing email",
     );
 
