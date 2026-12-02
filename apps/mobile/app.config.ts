@@ -133,8 +133,11 @@ export const buildAppConfig = ({
       ...config.updates,
       enabled: true,
       url: updatesManifestUrl(env["EXPO_PUBLIC_API_ORIGIN"]),
-      checkAutomatically: "ON_LOAD",
-      fallbackToCacheTimeout: 15_000,
+      // Boot the cached bundle immediately so JS can check for an OTA update
+      // while holding the splash up, show the animated loader and "Updating…"
+      // only while downloading, and reload straight into it.
+      checkAutomatically: "ON_ERROR_RECOVERY",
+      fallbackToCacheTimeout: 0,
       ...updatesCodeSigning(env, projectRoot),
     },
   };

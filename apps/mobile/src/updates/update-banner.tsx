@@ -3,6 +3,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useI18n } from "../i18n/i18n-provider";
 import { Banner } from "../ui/surface";
 import { space } from "../ui/tokens";
+import type { ReadyUpdate } from "./ota-update";
 import type { UpdatePrompt } from "./update-prompt";
 import { useUpdatePrompt } from "./use-update-prompt";
 
@@ -11,8 +12,8 @@ import { useUpdatePrompt } from "./use-update-prompt";
  * floating over the bottom of every screen above the tab bar without blocking
  * the screen behind it. Mount once in the root layout.
  */
-export function UpdateBanner() {
-  const { prompt, accept, dismiss } = useUpdatePrompt();
+export function UpdateBanner(props: { readonly initialReadyUpdate?: ReadyUpdate | undefined }) {
+  const { prompt, accept, dismiss } = useUpdatePrompt(props.initialReadyUpdate);
   return <UpdateBannerView prompt={prompt} onAccept={accept} onDismiss={dismiss} />;
 }
 

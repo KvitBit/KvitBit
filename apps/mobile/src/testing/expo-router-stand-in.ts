@@ -71,7 +71,11 @@ const unusedExports = {
     },
   },
   Redirect: unusedExport,
-  SplashScreen: { hideAsync: unusedExport },
+  SplashScreen: {
+    hide: () => undefined,
+    hideAsync: unusedExport,
+    preventAutoHideAsync: () => Promise.resolve(true),
+  },
   Stack: unusedExport,
   Tabs: unusedExport,
   ThemeProvider: unusedExport,

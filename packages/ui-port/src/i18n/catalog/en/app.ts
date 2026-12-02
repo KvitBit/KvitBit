@@ -35,6 +35,7 @@ export const app = {
   "shell.updateNativeAvailable": "Kvitbit {version} for Android is available.",
   "shell.updateDownload": "Download APK",
   "shell.updateDismiss": "Later",
+  "shell.updating": "Updating…",
   "shell.skipToContent": "Skip to content",
 
   "shell.workspaceSwitcher.title": "Workspaces",

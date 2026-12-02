@@ -40,6 +40,7 @@ export const app = {
   "shell.updateNativeAvailable": "Je k dispozici Kvitbit {version} pro Android.",
   "shell.updateDownload": "Stáhnout APK",
   "shell.updateDismiss": "Později",
+  "shell.updating": "Aktualizace…",
   "shell.skipToContent": "Přeskočit na obsah",
 
   "shell.workspaceSwitcher.title": "Pracovní prostory",
