@@ -216,15 +216,16 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
     expect(names).toContain("templates_set_schedule");
     for (const name of ["team_invite", "address_books_browse", "address_books_create"]) {
       expect(
-        Option.getUndefined(Arr.findFirst(rwTools, (tool) => tool.name === name))?.annotations,
+        Option.getOrUndefined(Arr.findFirst(rwTools, (tool) => tool.name === name))?.annotations,
       ).toMatchObject({
         openWorldHint: true,
       });
     }
     expect(names).toContain("templates_archive");
     expect(
-      Option.getUndefined(Arr.findFirst(rwTools, (tool) => tool.name === "templates_set_schedule"))
-        ?.inputSchema,
+      Option.getOrUndefined(
+        Arr.findFirst(rwTools, (tool) => tool.name === "templates_set_schedule"),
+      )?.inputSchema,
     ).toMatchObject({ required: expect.arrayContaining(["expectedRevision"]) });
 
     expect(
