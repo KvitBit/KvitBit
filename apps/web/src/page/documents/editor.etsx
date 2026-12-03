@@ -2474,8 +2474,8 @@ const renderDatesCard = (
         value={model.taxableSupplyOn}
         onInput={(value) => send(Message.ChangedTaxableSupplyOn({ value }))}
       />
-      <div class={ui.stack}>
-        <div class="flex items-center justify-between gap-1.5">
+      <div data-slot="field" class={ui.field}>
+        <div class={ui.fieldLabelRow}>
           {[
             <label class={ui.fieldLabel} for="editor-due-days">
               {txt(locale, "dueDays")}
@@ -2510,7 +2510,7 @@ const renderCurrencyField = (
   effective: ViewModels.EffectiveBilling,
 ) => (
   <div data-slot="field" class={ui.field}>
-    <div class="flex items-center justify-between gap-1.5">
+    <div class={ui.fieldLabelRow}>
       <label class={ui.fieldLabel} for="editor-currency">
         {txt(locale, "currency")}
       </label>
@@ -2550,7 +2550,7 @@ const renderLanguageField = (
   t: ReturnType<typeof translator>,
 ) => (
   <div data-slot="field" class={ui.field}>
-    <div class="flex items-center justify-between gap-1.5">
+    <div class={ui.fieldLabelRow}>
       {[
         <label class={ui.fieldLabel} for="editor-language">
           {txt(locale, "language")}
@@ -2584,7 +2584,7 @@ const renderPaymentMethodField = (
   t: ReturnType<typeof translator>,
 ) => (
   <div data-slot="field" class={ui.field}>
-    <div class="flex items-center justify-between gap-1.5">
+    <div class={ui.fieldLabelRow}>
       {[
         <label class={ui.fieldLabel} for="editor-pm">
           {txt(locale, "paymentMethod")}
@@ -2641,7 +2641,7 @@ const renderNumberingField = (
       ]
     : [
         <div data-slot="field" class={ui.field}>
-          <div class="flex items-center justify-between gap-1.5">
+          <div class={ui.fieldLabelRow}>
             {[
               <label class={ui.fieldLabel} for="editor-series">
                 {txt(locale, "series")}
@@ -2884,7 +2884,7 @@ const renderNoteCard = (
   model: Model,
 ) => (
   <Card>
-    <div class="flex items-center justify-between gap-1.5">
+    <div class={ui.fieldLabelRow}>
       {[
         <label class={ui.fieldLabel} for="editor-note">
           {txt(locale, "noteLabel")}
