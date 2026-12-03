@@ -54,7 +54,6 @@ const text = copy({
     comment: "Co bychom měli upravit?",
     close: "Zavřít",
     submit: "Odeslat na GitHub",
-    sending: "Odesílání…",
     failure: "Zpětnou vazbu se nepodařilo odeslat. Zkuste to znovu.",
     created: "Vytvořen požadavek #{number} na GitHubu",
   },
@@ -79,13 +78,13 @@ const text = copy({
     comment: "What should change?",
     close: "Close",
     submit: "Send to GitHub",
-    sending: "Sending…",
     failure: "Feedback could not be sent. Try again.",
     created: "GitHub issue #{number} created",
   },
 });
 
 const PICK_DRAG_THRESHOLD = 12;
+const TOAST_TIMEOUT = "10 seconds";
 
 interface Attachment {
   readonly element: Element | undefined;
@@ -329,7 +328,8 @@ class FeedbackOverlay {
   private suppressNextClick: boolean;
   private picking: boolean;
   private capturing: boolean;
-  private submitting: boolean;
+  // Identifies the visible toast so an older auto-hide cannot close a newer one.
+  private toastToken: number;
   private frame = 0;
 
   private readonly locale: Locale;
@@ -350,7 +350,7 @@ class FeedbackOverlay {
     this.suppressNextClick = false;
     this.picking = false;
     this.capturing = false;
-    this.submitting = false;
+    this.toastToken = 0;
     this.host.dataset["kbVisualFeedback"] = "";
     this.host.dataset["mode"] = mode;
     this.host.lang = locale;
@@ -377,7 +377,7 @@ class FeedbackOverlay {
   }
 
   private get busy() {
-    return this.submitting || this.capturing;
+    return this.capturing;
   }
 
   private listenToPage() {
@@ -559,7 +559,6 @@ class FeedbackOverlay {
     close.disabled = this.busy;
     comment.readOnly = this.busy;
     composer.setAttribute("aria-busy", String(this.busy));
-    send.textContent = text(this.locale, this.submitting ? "sending" : "submit");
   }
 
   private refreshMarkers() {
@@ -831,53 +830,66 @@ class FeedbackOverlay {
     };
   }
 
+  /** Sending closes the composer at once; a failed send restores the draft with an error. */
   private submit() {
     const draft = this.current;
     const message = Str.trim(this.controls.comment.value);
     if (this.busy || draft === undefined || message === "") return;
     if (location.pathname !== this.pagePath) return;
-    this.submitting = true;
-    this.controls.error.hidden = true;
-    this.refresh();
     const submission = this.buildSubmission(draft, message);
+    this.removeDraft(draft);
+    this.controls.error.hidden = true;
+    this.closeComposer();
+    this.refresh();
+    this.controls.pick.focus({ preventScroll: true });
     this.enqueue(
       sendFeedback(submission).pipe(
-        Effect.match({
-          onSuccess: (result) => this.completeSubmission(draft, result),
-          onFailure: () => this.failSubmission(),
+        Effect.matchEffect({
+          onSuccess: (result) => this.completeSubmission(result),
+          onFailure: () => Effect.sync(() => this.failSubmission(draft)),
         }),
-        Effect.ensuring(Effect.sync(() => this.finishSubmission())),
       ),
     );
   }
 
-  private completeSubmission(draft: Draft, result: Effect.Success<ReturnType<typeof githubIssue>>) {
-    if (this.signal.aborted) return;
-    const { issue, announcement, toast, error } = this.controls;
-    this.removeDraft(draft);
-    error.hidden = true;
-    this.closeComposer();
+  private completeSubmission(result: Effect.Success<ReturnType<typeof githubIssue>>) {
+    return Effect.sync(() => this.showIssueToast(result)).pipe(
+      Effect.flatMap((token) =>
+        Effect.forkDetach(
+          Effect.sleep(TOAST_TIMEOUT).pipe(
+            Effect.andThen(Effect.sync(() => this.hideToast(token))),
+          ),
+        ),
+      ),
+      Effect.asVoid,
+    );
+  }
+
+  private showIssueToast(result: Effect.Success<ReturnType<typeof githubIssue>>) {
+    const { issue, announcement, toast } = this.controls;
+    if (this.signal.aborted) return this.toastToken;
     issue.href = result.url;
     issue.title = result.title;
     issue.textContent = text(this.locale, "created", { number: result.number });
     announcement.textContent = issue.textContent;
     toast.hidden = false;
-    issue.focus({ preventScroll: true });
+    this.toastToken += 1;
+    return this.toastToken;
   }
 
-  private failSubmission() {
+  private hideToast(token: number) {
+    if (token === this.toastToken) this.controls.toast.hidden = true;
+  }
+
+  private failSubmission(draft: Draft) {
     if (this.signal.aborted) return;
-    const { error } = this.controls;
+    const { error, markers } = this.controls;
+    this.drafts.push(draft);
+    markers.append(draft.marker);
+    this.showComposer(draft);
     error.textContent = text(this.locale, "failure");
     error.hidden = false;
     this.requestLayout();
-  }
-
-  private finishSubmission() {
-    if (this.signal.aborted) return;
-    this.submitting = false;
-    this.renderAttachments();
-    this.refresh();
   }
 
   /** Closing a draft with no comment discards it, so stray clicks do not leave pins behind. */
