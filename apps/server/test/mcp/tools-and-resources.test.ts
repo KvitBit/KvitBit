@@ -203,6 +203,7 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
         tools: Schema.Array(
           Schema.Struct({
             name: Schema.String,
+            annotations: Schema.optionalKey(Schema.Unknown),
             inputSchema: Schema.Unknown,
             outputSchema: Schema.Unknown,
           }),
@@ -213,7 +214,19 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
     expect(names).toEqual(expect.arrayContaining(Arr.map(MCP_TOOLS, (tool) => tool.name)));
     expect(names).toContain("templates_create");
     expect(names).toContain("templates_set_schedule");
+    for (const name of ["team_invite", "address_books_browse", "address_books_create"]) {
+      expect(
+        Option.getUndefined(Arr.findFirst(rwTools, (tool) => tool.name === name))?.annotations,
+      ).toMatchObject({
+        openWorldHint: true,
+      });
+    }
     expect(names).toContain("templates_archive");
+    expect(
+      Option.getUndefined(Arr.findFirst(rwTools, (tool) => tool.name === "templates_set_schedule"))
+        ?.inputSchema,
+    ).toMatchObject({ required: expect.arrayContaining(["expectedRevision"]) });
+
     expect(
       Arr.every(
         names,
@@ -251,6 +264,15 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
       payload: { every: { months: 1 }, startOn: "2026-12-01", issueAs: "invoice", autoSend: true },
     });
     expect(missingRevision.error?.code).toBe(-32602);
+    const invalidRevision = await h.callTool(rw.token, "templates_set_schedule", {
+      params: { templateId: seeded.templateId },
+      expectedRevision: -1,
+      payload: { every: { months: 1 }, startOn: "2026-12-01", issueAs: "invoice", autoSend: true },
+    });
+    expect(invalidRevision.error?.code).toBe(-32602);
+    const incompleteBook = await h.callTool(rw.token, "address_books_create", { payload: {} });
+    expect(incompleteBook.error?.code).toBe(-32602);
+
     const invalidPayload = await h.callTool(rw.token, "address_books_create", {
       payload: { name: 7, kind: "carddav", url: "https://first.example.cz" },
     });

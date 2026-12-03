@@ -476,6 +476,8 @@
                       "**/core/src/modules/documents/deliveries/steps*",
                       "**/core/src/modules/documents/reminders/select*",
                       "**/core/src/modules/notifications/steps*",
+                      "**/core/src/modules/notifications/webhook-steps*",
+                      "**/core/src/modules/reports/exports*",
                       "**/core/src/modules/notifications/digests*",
                       "**/core/src/modules/recurring/issuance*",
                       "**/core/src/modules/addressBooks/probe*"

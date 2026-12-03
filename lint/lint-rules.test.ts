@@ -740,6 +740,18 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
         rules: ["noRestrictedImports"],
       },
       {
+        file: "apps/server/src/http/export-worker-import-invalid.ts",
+        source:
+          'export { ExportJobs } from "../../../../packages/core/src/modules/reports/exports";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "apps/server/src/http/webhook-worker-import-invalid.ts",
+        source:
+          'export { webhookTargets } from "../../../../packages/core/src/modules/notifications/webhook-steps";',
+        rules: ["noRestrictedImports"],
+      },
+      {
         file: "apps/server/src/runtime/runtime-import-valid.ts",
         source: 'export { deliveryJob } from "@kvitbit/core/runtime";',
         rules: [],

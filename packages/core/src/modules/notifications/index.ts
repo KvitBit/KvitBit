@@ -50,11 +50,9 @@ export {
 export { NOTIFICATION_RETENTION_MILLIS, NotificationRetry } from "./steps";
 export { TOPIC_POLICY, type TopicPolicy } from "./topics";
 export {
-  deliverWebhook,
   type WebhookDeliveryStatus,
   WebhookRetry,
   webhookBody,
-  webhookTargets,
 } from "./webhook-steps";
 export {
   type WebhookCreateInput,

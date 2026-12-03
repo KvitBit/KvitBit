@@ -3,6 +3,7 @@ import {
   ConfirmationToken,
   httpMcpToolName,
   IdempotencyKey,
+  RevisionNumber,
   toolJsonSchema,
 } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
@@ -87,7 +88,7 @@ export const generatedHttpTools = new Map(
       {
         ...input,
         ...(acceptsRevision && {
-          expectedRevision: toolJsonSchema(Schema.Int),
+          expectedRevision: toolJsonSchema(RevisionNumber),
         }),
         ...(acceptsRetryKey && {
           idempotencyKey: toolJsonSchema(IdempotencyKey),
@@ -146,7 +147,7 @@ const jsonObject = Schema.optionalKey(Schema.JsonObject);
 export const HttpToolArgs = Schema.Struct({
   params: jsonObject,
   query: jsonObject,
-  expectedRevision: Schema.optionalKey(Schema.Int),
+  expectedRevision: Schema.optionalKey(RevisionNumber),
   idempotencyKey: Schema.optionalKey(IdempotencyKey),
   payload: Schema.optionalKey(Schema.Json),
   confirm: Schema.optionalKey(Schema.Literal(true)),

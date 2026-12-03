@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { userOperationPort } from "@kvitbit/core";
+import { NotificationsModule, ReportsModule, userOperationPort } from "@kvitbit/core";
 import * as Arr from "effect/Array";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
@@ -59,4 +59,10 @@ test("every core operation has an HTTP, MCP, web, and mobile disposition", () =>
     }
   }
   expect(issues).toEqual([]);
+});
+
+test("worker entry points are absent from public core namespaces", () => {
+  expect(ReportsModule).not.toHaveProperty("ExportJobs");
+  expect(NotificationsModule).not.toHaveProperty("webhookTargets");
+  expect(NotificationsModule).not.toHaveProperty("deliverWebhook");
 });
