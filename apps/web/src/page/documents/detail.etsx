@@ -69,6 +69,7 @@ import {
   SkeletonTabs,
 } from "../../ui/skeletons.etsx";
 import { buttonVariants, cn, ui } from "../../ui/styles";
+import { historyActionLabel, historyDetails } from "./history";
 import {
   apiCommand,
   canRole,
@@ -2200,6 +2201,7 @@ const renderPaymentsTab = (
 
 const vatTotalRowClass = cn("flex items-baseline justify-between gap-3 py-1.5", ui.num);
 const auditListClass = "m-0 flex list-none flex-col p-0";
+const historyRowClass = "flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-4";
 const auditItemClass = "flex flex-col gap-1 border-b border-outline-variant py-2.5 last:border-b-0";
 
 const renderShareTab = (
@@ -2298,9 +2300,16 @@ const renderHistoryTab = (
         {Arr.map(history, (entry) => (
           <li key={entry.id} class={auditItemClass}>
             {[
-              <div class={ui.spread}>
-                <span class={ui.mono}>{entry.action}</span>
-                <span class={cn(ui.small, ui.muted, ui.num)}>{fmtDateTime(locale, entry.at)}</span>
+              <div class={historyRowClass} data-slot="history-entry">
+                <span class="font-medium sm:w-56 sm:shrink-0">
+                  {historyActionLabel(locale, entry.action)}
+                </span>
+                <span class={cn(ui.small, ui.muted, "min-w-0 flex-1 break-words")}>
+                  {historyDetails(locale, entry)}
+                </span>
+                <span class={cn(ui.small, ui.muted, ui.num, "sm:shrink-0")}>
+                  {fmtDateTime(locale, entry.at)}
+                </span>
               </div>,
               ...(entry.reason !== null
                 ? [<span class={cn(ui.small, ui.muted)}>{entry.reason}</span>]
