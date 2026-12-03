@@ -7,10 +7,7 @@ import * as Str from "effect/String";
 
 export const FEEDBACK_LIMITS = {
   comment: 2_000,
-  pins: 8,
   diagnostics: 20,
-  selector: 1_000,
-  domPath: 1_000,
   tag: 64,
   accessibleName: 300,
   role: 80,
@@ -88,35 +85,34 @@ export const decodeFeedbackScreenshotBytes = (
   return validHeader ? bytes : undefined;
 };
 
-const hasFeedbackTarget = Schema.makeFilter<{
-  readonly pins: ReadonlyArray<unknown>;
-  readonly screenshot?: FeedbackScreenshot | undefined;
-}>((submission) => submission.pins.length > 0 || submission.screenshot !== undefined, {
-  expected: "at least one pin or a screenshot",
+export const FeedbackElement = Schema.Struct({
+  tag: boundedString(FEEDBACK_LIMITS.tag),
+  accessibleName: boundedString(FEEDBACK_LIMITS.accessibleName),
+  role: boundedString(FEEDBACK_LIMITS.role),
+  rect: Schema.Struct({ x: coordinate, y: coordinate, width: extent, height: extent }),
+  text: boundedString(FEEDBACK_LIMITS.text),
+  styles: Schema.Struct({
+    display: style,
+    position: style,
+    color: style,
+    backgroundColor: style,
+    fontSize: style,
+    fontWeight: style,
+  }),
 });
+export type FeedbackElement = typeof FeedbackElement.Type;
+
+/** One image in a feedback issue; `element` is present when the image came from clicking an element. */
+export const FeedbackAttachment = Schema.Struct({
+  screenshot: FeedbackScreenshot,
+  element: Schema.optionalKey(FeedbackElement),
+});
+export type FeedbackAttachment = typeof FeedbackAttachment.Type;
 
 export const FeedbackSubmission = Schema.Struct({
   comment: boundedString(FEEDBACK_LIMITS.comment).check(Schema.isPattern(/[^\s\p{C}]/u)),
-  pins: Schema.Array(
-    Schema.Struct({
-      selector: boundedString(FEEDBACK_LIMITS.selector),
-      domPath: boundedString(FEEDBACK_LIMITS.domPath),
-      tag: boundedString(FEEDBACK_LIMITS.tag),
-      accessibleName: boundedString(FEEDBACK_LIMITS.accessibleName),
-      role: boundedString(FEEDBACK_LIMITS.role),
-      rect: Schema.Struct({ x: coordinate, y: coordinate, width: extent, height: extent }),
-      text: boundedString(FEEDBACK_LIMITS.text),
-      styles: Schema.Struct({
-        display: style,
-        position: style,
-        color: style,
-        backgroundColor: style,
-        fontSize: style,
-        fontWeight: style,
-      }),
-    }),
-  ).check(Schema.isMaxLength(FEEDBACK_LIMITS.pins)),
-  screenshot: Schema.optionalKey(FeedbackScreenshot),
+  // The request body size limit bounds the image count.
+  attachments: Schema.Array(FeedbackAttachment).check(Schema.isMinLength(1)),
   page: Schema.Struct({
     url: boundedString(FEEDBACK_LIMITS.url),
     locale: boundedString(FEEDBACK_LIMITS.locale),
@@ -130,7 +126,7 @@ export const FeedbackSubmission = Schema.Struct({
       timestamp: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 8_640_000_000_000_000 })),
     }),
   ).check(Schema.isMaxLength(FEEDBACK_LIMITS.diagnostics)),
-}).pipe(Schema.check(hasFeedbackTarget));
+});
 export type FeedbackSubmission = typeof FeedbackSubmission.Type;
 
 export const FeedbackIssue = Schema.Struct({

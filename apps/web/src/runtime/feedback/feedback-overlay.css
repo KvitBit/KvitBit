@@ -167,22 +167,9 @@ button:disabled {
 }
 
 #highlight,
-#area-scrim,
 #area-selection,
 .marker {
   position: fixed;
-}
-
-#area-scrim {
-  inset: 0;
-  pointer-events: auto;
-  cursor: crosshair;
-  touch-action: none;
-  background: rgb(0 0 0 / 22%);
-}
-
-#area-scrim[data-dragging="true"] {
-  background: transparent;
 }
 
 #area-selection {
@@ -266,52 +253,88 @@ button:disabled {
   margin-inline-start: auto;
 }
 
-.composer code {
-  display: -webkit-box;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.screenshot {
-  display: grid;
-  gap: 6px;
-  padding: 6px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--ink) 4%, var(--surface));
-}
-
-.screenshot-image {
-  display: block;
-  max-inline-size: 100%;
-  max-block-size: 160px;
-  margin-inline: auto;
-  border-radius: 4px;
-  border: 1px solid var(--line);
-  object-fit: contain;
-}
-
-.screenshot-bar {
+.pager {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+}
+.composer .chevron {
+  min-inline-size: 32px;
+  min-block-size: 32px;
+  padding: 0;
+  font-size: 1.2em;
+  line-height: 1;
+}
+
+.gallery {
+  display: flex;
   flex-wrap: wrap;
+  gap: 6px;
+}
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.attachment {
+  position: relative;
+  inline-size: 96px;
+  block-size: 72px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--ink) 4%, var(--surface));
+}
+.attachment img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+}
+.composer .remove-attachment {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-end: 2px;
+  min-inline-size: 22px;
+  min-block-size: 22px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 13px;
+  line-height: 1;
+}
+.composer .add-attachment {
+  inline-size: 72px;
+  block-size: 72px;
+  font-size: 1.6em;
+  border-style: dashed;
 }
 
-.screenshot-meta {
-  font:
-    12px / 1.4 ui-monospace,
-    monospace;
-  opacity: 0.8;
-  margin-inline-end: auto;
+.pin-list {
+  flex-basis: 100%;
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-block-size: min(50dvh, 360px);
+  overflow: auto;
 }
-
-.composer .screenshot-bar > button {
-  padding: 4px 8px;
-  min-block-size: 30px;
+.toolbar .pin-list button {
+  display: grid;
+  inline-size: 100%;
+  max-inline-size: 320px;
+  gap: 2px;
+  text-align: start;
+}
+.pin-detail {
+  overflow: hidden;
   font-size: 12px;
+  opacity: 0.8;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .composer label {

@@ -4,6 +4,7 @@ import {
   STRICT_REQUEST,
   sanitizeFeedbackPageUrl,
 } from "@kvitbit/api-contract";
+import * as Arr from "effect/Array";
 import * as ByteSize from "effect/ByteSize";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -26,30 +27,23 @@ import { isRequestBodyTooLarge } from "../edge/request";
 import { canSubmitFeedback, feedbackSessionCookie } from "./access";
 import { createFeedbackIssue, type FeedbackScreenshotUpload } from "./issue";
 
-const BODY_MAX_BYTES = 3 * 1024 * 1024;
+// No per-request image count; total body size bounds memory and GitHub upload time.
+const BODY_MAX_BYTES = 32 * 1024 * 1024;
 const forbidden = HttpServerResponse.empty({ status: 403 });
 const malformed = HttpServerResponse.empty({ status: 400 });
 const oversized = HttpServerResponse.empty({ status: 413 });
 const decode = Schema.decodeUnknownEffect(FeedbackSubmission, STRICT_REQUEST);
 
-const parseScreenshotUpload = (
+const parseScreenshotUploads = (
   submission: FeedbackSubmission,
-):
-  | { readonly ok: true; readonly upload: FeedbackScreenshotUpload | undefined }
-  | { readonly ok: false } => {
-  if (submission.screenshot === undefined) return { ok: true, upload: undefined };
-  const bytes = decodeFeedbackScreenshotBytes(submission.screenshot);
-  if (bytes === undefined) return { ok: false };
-  return {
-    ok: true,
-    upload: {
-      mimeType: submission.screenshot.mimeType,
-      bytes,
-      width: submission.screenshot.width,
-      height: submission.screenshot.height,
-      rect: submission.screenshot.rect,
-    },
-  };
+): ReadonlyArray<FeedbackScreenshotUpload> | undefined => {
+  const uploads: FeedbackScreenshotUpload[] = [];
+  for (const { screenshot } of submission.attachments) {
+    const bytes = decodeFeedbackScreenshotBytes(screenshot);
+    if (bytes === undefined) return undefined;
+    uploads.push({ mimeType: screenshot.mimeType, bytes });
+  }
+  return uploads;
 };
 
 const parseFeedbackRequest = Effect.fnUntraced(function* (
@@ -81,15 +75,15 @@ const parseFeedbackRequest = Effect.fnUntraced(function* (
   if (page === undefined || new URL(page.url).origin !== origin) {
     return { _tag: "Error" as const, response: malformed };
   }
-  const parsedScreenshot = parseScreenshotUpload(submission.success);
-  if (!parsedScreenshot.ok) {
+  const screenshotUploads = parseScreenshotUploads(submission.success);
+  if (screenshotUploads === undefined) {
     return { _tag: "Error" as const, response: malformed };
   }
   return {
     _tag: "Ok" as const,
     submission: submission.success,
     page,
-    screenshotUpload: parsedScreenshot.upload,
+    screenshotUploads,
   };
 });
 
@@ -154,14 +148,17 @@ export const FeedbackRoutesLive = HttpRouter.use(
           config.feedback,
           parsed.submission,
           parsed.page,
-          parsed.screenshotUpload,
+          parsed.screenshotUploads,
         ).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
         if (issue === undefined) return HttpServerResponse.empty({ status: 502 });
         yield* analytics.capture({
           event: "feedback_submitted",
           userId: session.user.id,
-          hasPin: parsed.submission.pins.length > 0,
-          hasScreenshot: parsed.screenshotUpload !== undefined,
+          hasPin: Arr.some(parsed.submission.attachments, ({ element }) => element !== undefined),
+          hasScreenshot: Arr.some(
+            parsed.submission.attachments,
+            ({ element }) => element === undefined,
+          ),
         });
         return HttpServerResponse.jsonUnsafe(issue, {
           status: 201,

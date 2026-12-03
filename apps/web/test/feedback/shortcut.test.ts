@@ -7,7 +7,7 @@ const fixture = () => {
   const { document } = window;
   const keydown = (init: IKeyboardEventInit = {}) =>
     new window.KeyboardEvent("keydown", {
-      key: "k",
+      key: "f",
       bubbles: true,
       composed: true,
       cancelable: true,
@@ -17,18 +17,18 @@ const fixture = () => {
 };
 
 describe("feedback shortcut", () => {
-  test("accepts bare k and Caps Lock K", () => {
+  test("accepts bare f and Caps Lock F", () => {
     const { document, keydown } = fixture();
     expect(isFeedbackShortcut(keydown(), document)).toBe(true);
-    expect(isFeedbackShortcut(keydown({ key: "K" }), document)).toBe(true);
+    expect(isFeedbackShortcut(keydown({ key: "F" }), document)).toBe(true);
   });
 
   test.each([
-    { key: "j" },
+    { key: "k" },
     { ctrlKey: true },
     { metaKey: true },
     { altKey: true },
-    { shiftKey: true, key: "K" },
+    { shiftKey: true, key: "F" },
     { repeat: true },
     { isComposing: true },
   ])("ignores a key event with %j", (init) => {
