@@ -65,6 +65,7 @@ import {
   Mono,
   Page,
   PageHeader,
+  Segmented,
   Select,
   SelectField,
   Separator,
@@ -136,6 +137,11 @@ const CopyTable: Copy<
   | "taxableSupplyOn"
   | "dueDays"
   | "dueDateHint"
+  | "dueDate"
+  | "dueDaysHint"
+  | "dueModeLabel"
+  | "dueModeDays"
+  | "dueModeDate"
   | "sectionBilling"
   | "currency"
   | "language"
@@ -217,6 +223,11 @@ const CopyTable: Copy<
     taxableSupplyOn: "DUZP",
     dueDays: "Splatnost (dny)",
     dueDateHint: "Datum splatnosti: {date}",
+    dueDate: "Datum splatnosti",
+    dueDaysHint: "Splatnost {days} dní",
+    dueModeLabel: "Zadat splatnost jako",
+    dueModeDays: "Dny",
+    dueModeDate: "Datum",
     sectionBilling: "Fakturační údaje",
     currency: "Měna",
     language: "Jazyk dokladu",
@@ -299,6 +310,11 @@ const CopyTable: Copy<
     taxableSupplyOn: "Tax point (DUZP)",
     dueDays: "Due days",
     dueDateHint: "Due date: {date}",
+    dueDate: "Due date",
+    dueDaysHint: "Due in {days} days",
+    dueModeLabel: "Enter due term as",
+    dueModeDays: "Days",
+    dueModeDate: "Date",
     sectionBilling: "Billing details",
     currency: "Currency",
     language: "Document language",
@@ -424,6 +440,7 @@ export const Model = Schema.Struct({
   issuedOn: Schema.String,
   taxableSupplyOn: Schema.String,
   dueDaysOverride: Schema.NullOr(Schema.String),
+  dueMode: Schema.Literals(["days", "date"]),
   currencyOverride: Schema.NullOr(Schema.String),
   languageOverride: Schema.NullOr(Schema.Literals(["cs", "en"])),
   paymentMethodOverride: Schema.NullOr(Schema.Literals(["bank_transfer", "cash", "card", "other"])),
@@ -473,6 +490,8 @@ export const Message = UiSchema.TaggedEnum({
   ChangedIssuedOn: { value: Schema.String },
   ChangedTaxableSupplyOn: { value: Schema.String },
   ChangedDueDays: { value: Schema.String },
+  ChangedDueDate: { value: Schema.String },
+  SelectedDueMode: { mode: Schema.Literals(["days", "date"]) },
   ClearedDueDays: {},
   ChangedCurrency: { value: Schema.String },
   ClearedCurrency: {},
@@ -669,6 +688,7 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     issuedOn: today,
     taxableSupplyOn: today,
     dueDaysOverride: null,
+    dueMode: "days",
     currencyOverride: null,
     languageOverride: null,
     paymentMethodOverride: null,
@@ -1172,6 +1192,17 @@ const updateImpl = (
   } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
 };
 
+// The due term is stored as days after the issue date; date entry converts to that offset.
+const onChangedDueDate = (model: Model, ws: PageContext["workspace"], value: string) => {
+  const issuedIso = isIsoDateString(model.issuedOn) ? model.issuedOn : todayPrague();
+  const days = isIsoDateString(value)
+    ? Math.round((Date.parse(value) - Date.parse(issuedIso)) / 86_400_000)
+    : Number.NaN;
+  return Number.isInteger(days) && days >= 0
+    ? scheduleAfterEdit({ ...model, dueDaysOverride: String(days) }, ws?.id)
+    : { model };
+};
+
 const editorBillingHandlers = (model: Model, ws: PageContext["workspace"]) =>
   ({
     ChangedIssuedOn: (reply) => onChangedIssuedOn(model, ws, reply),
@@ -1179,6 +1210,8 @@ const editorBillingHandlers = (model: Model, ws: PageContext["workspace"]) =>
     ChangedDueDays: ({ value }) =>
       scheduleAfterEdit({ ...model, dueDaysOverride: value === "" ? null : value }, ws?.id),
     ClearedDueDays: () => scheduleAfterEdit({ ...model, dueDaysOverride: null }, ws?.id),
+    ChangedDueDate: ({ value }) => onChangedDueDate(model, ws, value),
+    SelectedDueMode: ({ mode }) => ({ model: { ...model, dueMode: mode } }),
     ChangedCurrency: (reply) => onChangedCurrency(model, ws, reply),
     ClearedCurrency: () => onClearedCurrency(model, ws),
     ChangedLanguage: (reply) => onChangedLanguage(model, ws, reply),
@@ -2472,35 +2505,74 @@ const renderDatesCard = (
         value={model.taxableSupplyOn}
         onInput={(value) => send(Message.ChangedTaxableSupplyOn({ value }))}
       />
-      <div data-slot="field" class={ui.field}>
-        <div class={ui.fieldLabelRow}>
-          {[
-            <label class={ui.fieldLabel} for="editor-due-days">
-              {txt(locale, "dueDays")}
-            </label>,
-            sourceBadge(locale, effective.dueDays.source),
-          ]}
-        </div>
+      {renderDueField(send, locale, model, effective, computedDue)}
+    </div>
+  </Card>
+);
+
+const renderDueField = (
+  send: Send<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+  effective: ViewModels.EffectiveBilling,
+  computedDue: IsoDate,
+) => {
+  const issuedIso = isIsoDateString(model.issuedOn) ? model.issuedOn : todayPrague();
+  const byDate = model.dueMode === "date";
+  const days = model.dueDaysOverride ?? String(effective.dueDays.value);
+  return (
+    <div data-slot="field" class={ui.field}>
+      <div class={ui.fieldLabelRow}>
+        {[
+          <label class={ui.fieldLabel} for={byDate ? "editor-due-date" : "editor-due-days"}>
+            {txt(locale, byDate ? "dueDate" : "dueDays")}
+          </label>,
+          <div class={ui.row}>
+            {[
+              sourceBadge(locale, effective.dueDays.source),
+              <Segmented
+                label={txt(locale, "dueModeLabel")}
+                sizing="auto"
+                items={[
+                  { id: "days", label: txt(locale, "dueModeDays") },
+                  { id: "date", label: txt(locale, "dueModeDate") },
+                ]}
+                selected={model.dueMode}
+                onSelect={(id) =>
+                  send(Message.SelectedDueMode({ mode: id === "date" ? "date" : "days" }))
+                }
+              />,
+            ]}
+          </div>,
+        ]}
+      </div>
+      {byDate ? (
+        <Input
+          tone="num"
+          id="editor-due-date"
+          type="date"
+          min={issuedIso}
+          value={computedDue}
+          onInput={({ value }) => send(Message.ChangedDueDate({ value }))}
+        />
+      ) : (
         <UiInput
-          value={model.dueDaysOverride ?? String(effective.dueDays.value)}
+          value={days}
           onValuechange={({ value }: { readonly value: string }) =>
             send(Message.ChangedDueDays({ value }))
           }
         >
-          <Input
-            tone="num"
-            id="editor-due-days"
-            type="number"
-            value={model.dueDaysOverride ?? String(effective.dueDays.value)}
-          />
+          <Input tone="num" id="editor-due-days" type="number" value={days} />
         </UiInput>
-        <span class={cn(ui.fieldHint, ui.num)}>
-          {txt(locale, "dueDateHint", { date: fmtDate(locale, computedDue) })}
-        </span>
-      </div>
+      )}
+      <span class={cn(ui.fieldHint, ui.num)}>
+        {byDate
+          ? txt(locale, "dueDaysHint", { days })
+          : txt(locale, "dueDateHint", { date: fmtDate(locale, computedDue) })}
+      </span>
     </div>
-  </Card>
-);
+  );
+};
 
 const renderCurrencyField = (
   send: Send<Message>,

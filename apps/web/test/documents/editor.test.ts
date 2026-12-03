@@ -623,3 +623,27 @@ describe("DocumentEditor page (Screen 10)", () => {
     expect(enHtml).toContain(">Subtotal (excl. VAT)<");
   });
 });
+
+describe("DocumentEditor due term toggle", () => {
+  test("switching to date mode stores the picked date as days after issue", async () => {
+    const { update, model, ctx } = preparedEditor(null);
+    const issued = { ...model, issuedOn: "2026-12-01" };
+    const byDate = update(issued, Editor.Message.SelectedDueMode({ mode: "date" })).model;
+    expect(byDate.dueMode).toBe("date");
+    const picked = update(byDate, Editor.Message.ChangedDueDate({ value: "2026-12-31" })).model;
+    expect(picked.dueDaysOverride).toBe("30");
+    const { html } = await renderEditor(picked, ctx);
+    expect(html).toContain('id="editor-due-date"');
+    expect(html).toContain('value="2026-12-31"');
+    expect(html).not.toContain('id="editor-due-days"');
+  });
+
+  test("ignores due dates before the issue date or unparsable input", () => {
+    const { update, model } = preparedEditor(null);
+    const issued = { ...model, issuedOn: "2026-12-01", dueMode: "date" as const };
+    expect(update(issued, Editor.Message.ChangedDueDate({ value: "2026-11-30" })).model).toBe(
+      issued,
+    );
+    expect(update(issued, Editor.Message.ChangedDueDate({ value: "" })).model).toBe(issued);
+  });
+});
