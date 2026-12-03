@@ -200,7 +200,7 @@ const result = (text: string, structuredContent: Schema.JsonObject): McpToolCall
 });
 
 const checkSchema = (schema: Schema.Top, input: Schema.Json | undefined, field: string) =>
-  Schema.decodeUnknownEffect(Schema.make<Schema.Codec<unknown, unknown>>(schema.ast), {
+  Schema.decodeEffect(Schema.make<Schema.Codec<unknown, unknown>>(schema.ast), {
     onExcessProperty: "error",
   })(input).pipe(Effect.mapError(() => invalid(`Invalid ${field}`)));
 
