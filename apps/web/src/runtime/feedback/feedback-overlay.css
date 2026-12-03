@@ -80,10 +80,14 @@ button:disabled {
   outline-offset: 2px;
 }
 
-.toolbar,
+.toolbar > *,
 .composer,
 .toast {
   pointer-events: auto;
+}
+.pin-list,
+.composer,
+.toast {
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--line);
@@ -103,9 +107,15 @@ button:disabled {
   max-inline-size: calc(100% - 32px);
 }
 
+/* The toolbar has no card: its buttons float on the page. */
 .toolbar {
+  pointer-events: none;
+  padding: 0;
   flex-wrap: wrap;
   justify-content: end;
+}
+.toolbar > button {
+  box-shadow: var(--shadow);
 }
 
 #pick {
@@ -317,7 +327,7 @@ button:disabled {
   display: grid;
   gap: 4px;
   margin: 0;
-  padding: 0;
+  padding: 6px;
   list-style: none;
   max-block-size: min(50dvh, 360px);
   overflow: auto;
@@ -365,6 +375,8 @@ button:disabled {
 .picker-error {
   flex-basis: 100%;
   padding: 4px;
+  border-radius: 8px;
+  background: var(--surface);
 }
 
 .announcement {
@@ -373,4 +385,10 @@ button:disabled {
   block-size: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+}
+
+.toast-dismiss {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
 }

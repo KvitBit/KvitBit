@@ -130,7 +130,7 @@ export const renderFeedbackControls = (root: ShadowRoot) => {
   const toolbarControls = renderToolbarControls();
   const composerControls = renderComposerControls();
   const issue = create("a", { target: "_blank", rel: "noopener noreferrer" });
-  const dismiss = create("button", { type: "button" }, "×");
+  const dismiss = create("button", { type: "button", class: "toast-dismiss" }, "×");
   const toast = create("div", { class: "toast", hidden: "" }, issue, dismiss);
   const announcement = create("div", { class: "announcement", role: "status" });
 

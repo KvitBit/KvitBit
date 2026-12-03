@@ -456,27 +456,26 @@ if (!("Bun" in globalThis)) {
     });
     const send = picker.getByRole("button", { name: "Send to GitHub" });
     try {
+      // Sending closes the composer at once while the request is still pending.
       await send.click();
-      await expect(launch).toBeDisabled();
-      expect(
-        await page.evaluate(() =>
-          document.body.dispatchEvent(
-            new KeyboardEvent("keydown", { key: "f", bubbles: true, cancelable: true }),
-          ),
-        ),
-      ).toBe(true);
-      await expect(launch).toHaveAttribute("aria-pressed", "false");
-      await expect(comment).toBeVisible();
+      await expect(comment).toBeHidden();
+      await expect(picker.getByRole("button", { name: "Pin 1", exact: true })).toHaveCount(0);
+      await expect(launch).toBeEnabled();
+      await expect(launch).toBeFocused();
     } finally {
       firstResponse.resolve();
     }
     await expect(picker.getByRole("alert")).toHaveText("Feedback could not be sent. Try again.");
     await expect(comment).toHaveValue("Align the heading and the summary.");
+    await page.clock.install();
     await send.click();
-    await expect(picker.getByRole("link", { name: "GitHub issue #42 created" })).toHaveAttribute(
-      "href",
-      issueUrl,
-    );
+    await expect(comment).toBeHidden();
+    const created = picker.getByRole("link", { name: "GitHub issue #42 created" });
+    await expect(created).toHaveAttribute("href", issueUrl);
+    await page.clock.runFor(9_000);
+    await expect(created).toBeVisible();
+    await page.clock.runFor(1_500);
+    await expect(created).toBeHidden();
     await expect(picker.getByRole("button", { name: "Pin 1", exact: true })).toHaveCount(0);
 
     const [firstRequest, secondRequest] = submissions;
