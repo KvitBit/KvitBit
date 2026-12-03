@@ -412,6 +412,15 @@ const emptyLine = (n: number): TemplateLineForm => ({
   vat: "standard",
 });
 
+const sourceDocumentId = (route: Route) =>
+  route._tag === "Template" && route.id === "new"
+    ? Option.fromNullishOr(route.from)
+    : Option.none();
+
+// Recurring creation lands on the schedule tab once the new template exists.
+const tabAfterCreate = (route: Route) =>
+  route._tag === "Template" && route.tab === "schedule" ? "schedule" : "template";
+
 const loadCommand = (
   workspaceId: WorkspaceId,
   route: Route,
@@ -438,12 +447,16 @@ const loadCommand = (
                     Effect.orElseSucceed(() => []),
                   )
               : Effect.succeed([]),
-          sourceDoc:
-            route._tag === "Template" && route.id === "new" && route.from !== undefined
-              ? c.documents
-                  .get({ params: { workspaceId, documentId: route.from } })
-                  .pipe(Effect.orElseSucceed(() => null))
-              : Effect.succeed(null),
+          sourceDoc: Fn.pipe(
+            sourceDocumentId(route),
+            Option.match({
+              onNone: () => Effect.succeed(null),
+              onSome: (documentId) =>
+                c.documents
+                  .get({ params: { workspaceId, documentId } })
+                  .pipe(Effect.orElseSucceed(() => null)),
+            }),
+          ),
         },
         { concurrency: 1 },
       ),
@@ -788,8 +801,7 @@ const onSubmittedTemplate = (
                   _tag: "Template",
                   ws: route.ws,
                   id: saved.id,
-                  tab:
-                    route._tag === "Template" && route.tab === "schedule" ? "schedule" : "template",
+                  tab: tabAfterCreate(route),
                 })
               : undefined;
           const result = { toast: txt(ctx.locale, "toastSaved"), reload: existing !== null };
