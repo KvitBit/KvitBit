@@ -688,6 +688,7 @@ export interface DocumentView {
   readonly overdue: boolean                        // derived at read
   readonly revision: number
   readonly taxDocument: boolean                    // true when the document is a VAT tax document
+  readonly variableSymbol?: string                 // stored symbol; absent on a draft without one
   readonly contact: ContactSnapshot                // buyer particulars as printed
   readonly issuer: IssuerSnapshot                  // Issuing Entity particulars, §435 register entry, bank account
   readonly dates: { readonly issuedOn: IsoDate; readonly taxableSupplyOn: IsoDate | null; readonly dueOn: IsoDate }

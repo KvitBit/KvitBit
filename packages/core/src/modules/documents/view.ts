@@ -147,6 +147,7 @@ export const toView: {
     revision: row.revision,
     taxDocument: row.taxDocument,
     pricesIncludeVat: row.pricesIncludeVat,
+    variableSymbol: row.variableSymbol ?? undefined,
     contact: ContactSnapshot.make(row.contact),
     issuer: IssuerSnapshot.make({ ...row.issuer, registerEntry }),
     dates: { issuedOn: row.issuedOn, taxableSupplyOn: row.taxableSupplyOn, dueOn: row.dueOn },
