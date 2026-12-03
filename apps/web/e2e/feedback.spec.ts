@@ -157,7 +157,7 @@ if (!("Bun" in globalThis)) {
     await expect(comment).toHaveValue("First line\n\nThird line");
     expect(requests).toEqual([]);
     await page.keyboard.press("Enter");
-    await expect(picker.getByRole("link", { name: "GitHub issue #44 created" })).toBeVisible();
+    await expect(picker.getByRole("link", { name: "Feedback sent (#44)" })).toBeVisible();
     const [payload] = requests;
     expect(readSubmission(payload ?? null).submission.comment).toBe("First line\n\nThird line");
   });
@@ -460,17 +460,23 @@ if (!("Bun" in globalThis)) {
       await send.click();
       await expect(comment).toBeHidden();
       await expect(picker.getByRole("button", { name: "Pin 1", exact: true })).toHaveCount(0);
+      await expect(
+        picker.locator(".toast").getByText("Sending feedback…", { exact: true }),
+      ).toBeVisible();
       await expect(launch).toBeEnabled();
       await expect(launch).toBeFocused();
     } finally {
       firstResponse.resolve();
     }
     await expect(picker.getByRole("alert")).toHaveText("Feedback could not be sent. Try again.");
+    await expect(
+      picker.locator(".toast").getByText("Sending feedback…", { exact: true }),
+    ).toBeHidden();
     await expect(comment).toHaveValue("Align the heading and the summary.");
     await page.clock.install();
     await send.click();
     await expect(comment).toBeHidden();
-    const created = picker.getByRole("link", { name: "GitHub issue #42 created" });
+    const created = picker.getByRole("link", { name: "Feedback sent (#42)" });
     await expect(created).toHaveAttribute("href", issueUrl);
     await page.clock.runFor(9_000);
     await expect(created).toBeVisible();
