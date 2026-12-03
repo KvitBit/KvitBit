@@ -55,7 +55,8 @@ const text = copy({
     close: "Zavřít",
     submit: "Odeslat na GitHub",
     failure: "Zpětnou vazbu se nepodařilo odeslat. Zkuste to znovu.",
-    created: "Vytvořen požadavek #{number} na GitHubu",
+    sending: "Odesílání zpětné vazby…",
+    created: "Zpětná vazba odeslána (#{number})",
   },
   en: {
     pick: "Feedback",
@@ -79,7 +80,8 @@ const text = copy({
     close: "Close",
     submit: "Send to GitHub",
     failure: "Feedback could not be sent. Try again.",
-    created: "GitHub issue #{number} created",
+    sending: "Sending feedback…",
+    created: "Feedback sent (#{number})",
   },
 });
 
@@ -831,6 +833,7 @@ class FeedbackOverlay {
   }
 
   /** Sending closes the composer at once; a failed send restores the draft with an error. */
+  /** Sending closes the composer at once and shows a status toast until GitHub answers. */
   private submit() {
     const draft = this.current;
     const message = Str.trim(this.controls.comment.value);
@@ -842,47 +845,57 @@ class FeedbackOverlay {
     this.closeComposer();
     this.refresh();
     this.controls.pick.focus({ preventScroll: true });
+    const token = this.showSendingToast();
     this.enqueue(
       sendFeedback(submission).pipe(
         Effect.matchEffect({
-          onSuccess: (result) => this.completeSubmission(result),
-          onFailure: () => Effect.sync(() => this.failSubmission(draft)),
+          onSuccess: (result) => this.completeSubmission(token, result),
+          onFailure: () => Effect.sync(() => this.failSubmission(token, draft)),
         }),
       ),
     );
   }
 
-  private completeSubmission(result: Effect.Success<ReturnType<typeof githubIssue>>) {
-    return Effect.sync(() => this.showIssueToast(result)).pipe(
-      Effect.flatMap((token) =>
-        Effect.forkDetach(
-          Effect.sleep(TOAST_TIMEOUT).pipe(
-            Effect.andThen(Effect.sync(() => this.hideToast(token))),
-          ),
-        ),
-      ),
-      Effect.asVoid,
-    );
-  }
-
-  private showIssueToast(result: Effect.Success<ReturnType<typeof githubIssue>>) {
+  private showSendingToast() {
     const { issue, announcement, toast } = this.controls;
-    if (this.signal.aborted) return this.toastToken;
-    issue.href = result.url;
-    issue.title = result.title;
-    issue.textContent = text(this.locale, "created", { number: result.number });
+    issue.removeAttribute("href");
+    issue.removeAttribute("title");
+    issue.textContent = text(this.locale, "sending");
     announcement.textContent = issue.textContent;
     toast.hidden = false;
     this.toastToken += 1;
     return this.toastToken;
   }
 
+  private completeSubmission(
+    token: number,
+    result: Effect.Success<ReturnType<typeof githubIssue>>,
+  ) {
+    return Effect.sync(() => this.showIssueToast(token, result)).pipe(
+      Effect.andThen(Effect.sleep(TOAST_TIMEOUT)),
+      Effect.andThen(Effect.sync(() => this.hideToast(token))),
+      Effect.forkDetach,
+      Effect.asVoid,
+    );
+  }
+
+  /** A newer send owns the toast, so an older result does not overwrite its status. */
+  private showIssueToast(token: number, result: Effect.Success<ReturnType<typeof githubIssue>>) {
+    if (this.signal.aborted || token !== this.toastToken) return;
+    const { issue, announcement } = this.controls;
+    issue.href = result.url;
+    issue.title = result.title;
+    issue.textContent = text(this.locale, "created", { number: result.number });
+    announcement.textContent = issue.textContent;
+  }
+
   private hideToast(token: number) {
     if (token === this.toastToken) this.controls.toast.hidden = true;
   }
 
-  private failSubmission(draft: Draft) {
+  private failSubmission(token: number, draft: Draft) {
     if (this.signal.aborted) return;
+    this.hideToast(token);
     const { error, markers } = this.controls;
     this.drafts.push(draft);
     markers.append(draft.marker);
