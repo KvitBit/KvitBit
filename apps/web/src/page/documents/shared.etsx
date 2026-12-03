@@ -29,6 +29,7 @@ import {
   VatTreatment,
   WorkspaceId,
 } from "@kvitbit/domain";
+import type { Action } from "@kvitbit/effect-ui-jsx/runtime";
 import { Api, Format, I18n, type ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -483,13 +484,29 @@ const documentSettlementBadge = (
   }
 };
 
+const sourceTone = (source: ViewModels.SettingSource): BadgeTone =>
+  source === "document" ? "proforma" : source === "contact" ? "paid" : "outline";
+
 const sourceBadgeImpl = (locale: AppLocale, source: ViewModels.SettingSource): Markup => {
   const t = translator(locale);
   const label = textOf(t, I18n.enumText({ name: "settingSource", value: source }));
-  const tone: BadgeTone =
-    source === "document" ? "proforma" : source === "contact" ? "paid" : "outline";
-  return <Badge label={label} tone={tone} />;
+  return <Badge label={label} tone={sourceTone(source)} />;
 };
+
+/** A source badge with a reset chip, for a field whose value overrides the default. */
+export const clearableSourceBadge = (o: {
+  readonly locale: AppLocale;
+  readonly source: ViewModels.SettingSource;
+  readonly onClear: Action;
+  readonly label: string;
+}): Markup => (
+  <Badge
+    label={textOf(translator(o.locale), I18n.enumText({ name: "settingSource", value: o.source }))}
+    tone={sourceTone(o.source)}
+    onClear={o.onClear}
+    clearLabel={o.label}
+  />
+);
 
 export const sourceBadge: {
   (source: ViewModels.SettingSource): (locale: AppLocale) => Markup;
