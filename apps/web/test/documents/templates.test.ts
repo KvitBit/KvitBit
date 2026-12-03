@@ -4,7 +4,9 @@ import { TemplateId } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 
 import { routes as demoRoutes } from "../../src/demo/documents";
 import { match } from "../../src/demo/router";
@@ -246,7 +248,7 @@ describe("Templates & Recurring page (Screen 12)", () => {
     const fetch = (request: Request) => {
       const path = new URL(request.url).pathname;
       paths.push(`${request.method} ${path}`);
-      if (path.endsWith(`/documents/${sampleProforma.id}`)) {
+      if (Fn.pipe(path, Str.endsWith(`/documents/${sampleProforma.id}`))) {
         return jsonDocument(sampleProforma);
       }
       if (request.method === "POST") {
@@ -257,7 +259,7 @@ describe("Templates & Recurring page (Screen 12)", () => {
           },
         );
       }
-      return path.endsWith("/templates")
+      return Fn.pipe(path, Str.endsWith("/templates"))
         ? Response.json([])
         : Response.json({ items: [], nextCursor: null });
     };
@@ -287,7 +289,9 @@ describe("Templates & Recurring page (Screen 12)", () => {
       `GET /api/v1/workspaces/${DEMO_WORKSPACE.id}/documents/${sampleProforma.id}`,
     );
     expect(saved.outMessage).toMatchObject({ _tag: "Navigate" });
-    expect(JSON.stringify(saved.outMessage)).toContain(`/templates/${TPL_ID}?tab=schedule`);
+    expect(saved.outMessage).toMatchObject({
+      path: expect.stringContaining(`/templates/${TPL_ID}?tab=schedule`),
+    });
   });
 
   test("renders cs and en via SSR", async () => {
