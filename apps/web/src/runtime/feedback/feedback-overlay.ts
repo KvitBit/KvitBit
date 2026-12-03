@@ -572,26 +572,29 @@ class FeedbackOverlay {
 
   private togglePinList() {
     const { pinList } = this.controls;
-    if (pinList.hidden !== true) {
-      pinList.hidden = true;
-      this.refresh();
-      return;
-    }
+    if (pinList.hidden === true) this.openPinList();
+    else pinList.hidden = true;
+    this.refresh();
+  }
+
+  private pinListItem(draft: Draft, index: number) {
+    const excerpt = commentExcerpt(draft.comment);
+    const summary = excerpt === "" ? text(this.locale, "noComment") : excerpt;
+    const images = text(this.locale, "images", { total: draft.attachments.length });
+    const { item, open } = renderPinListItem({
+      label: text(this.locale, "pin", { number: index + 1 }),
+      detail: `${summary} · ${images}`,
+    });
+    open.addEventListener("click", () => this.showComposer(draft), { signal: this.signal });
+    return item;
+  }
+
+  private openPinList() {
+    const { pinList } = this.controls;
     pinList.replaceChildren(
-      ...Arr.map(this.drafts, (draft, index) => {
-        const excerpt = commentExcerpt(draft.comment);
-        const summary = excerpt === "" ? text(this.locale, "noComment") : excerpt;
-        const images = text(this.locale, "images", { total: draft.attachments.length });
-        const { item, open } = renderPinListItem({
-          label: text(this.locale, "pin", { number: index + 1 }),
-          detail: `${summary} · ${images}`,
-        });
-        open.addEventListener("click", () => this.showComposer(draft), { signal: this.signal });
-        return item;
-      }),
+      ...Arr.map(this.drafts, (draft, index) => this.pinListItem(draft, index)),
     );
     pinList.hidden = false;
-    this.refresh();
     pinList.querySelector("button")?.focus({ preventScroll: true });
   }
 
@@ -613,21 +616,24 @@ class FeedbackOverlay {
   }
 
   private setPicking(active: boolean, appendTo?: Draft) {
-    const { pickError, error, announcement, pinList, pick } = this.controls;
+    const { pickError, announcement } = this.controls;
     this.picking = active;
     this.appendTo = active ? appendTo : undefined;
-    if (active) {
-      this.closeComposer();
-      pinList.hidden = true;
-      error.hidden = true;
-      pick.focus({ preventScroll: true });
-    }
+    if (active) this.enterPicking();
     this.clearDrag();
     this.hovered = undefined;
     pickError.hidden = true;
     announcement.textContent = active ? text(this.locale, "instructions") : "";
     this.refresh();
     this.requestLayout();
+  }
+
+  private enterPicking() {
+    const { error, pinList, pick } = this.controls;
+    this.closeComposer();
+    pinList.hidden = true;
+    error.hidden = true;
+    pick.focus({ preventScroll: true });
   }
 
   private stopPicking() {
