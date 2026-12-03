@@ -52,7 +52,7 @@ The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `
 
 ## Bounds (exact counts, asserted in the test)
 
-- 54 Actions, 4 roles, 10 scope areas, 20 scopes, 4 System jobs, 5 Caller kinds. Roles and jobs are compared with the `Role` and `SystemJob` schemas, and the Caller kinds with a compile-checked record of `Caller["_tag"]`, so a new role, job or caller kind fails the run (or typecheck) until the enumeration covers it.
+- 55 Actions, 4 roles, 10 scope areas, 20 scopes, 4 System jobs, 5 Caller kinds. Roles and jobs are compared with the `Role` and `SystemJob` schemas, and the Caller kinds with a compile-checked record of `Caller["_tag"]`, so a new role, job or caller kind fails the run (or typecheck) until the enumeration covers it.
 - `actionScope` equals the spec's area and level for each of the 39 Actions that scopes narrow (session-only and edge-holder Actions ignore scopes).
 - Member, normalized grants: every role × every grant where each area is none, read, or read and write (3^10 = 59,049) plus the session (`"all"`) × every Action: 12,754,800 `can` calls. Also checks that raising one area by one level never removes an Action and that no grant exceeds its role's session.
 - Member, raw scope lists: every role × every pair of areas (45) × all 16 raw states of the pair (none, read, write only, both), each in two fixed orders (area i first with write before read, and that list reversed), plus the all-ten-areas write-only list in both orders, × every Action: 311,472 calls. In the default run this is the only domain that catches a lost write ⇒ read rule, since normalized grants always carry the read.
@@ -88,6 +88,7 @@ When the policy or the spec changes on purpose: edit `SPEC`, `AREA_OF_NOUN`, `RE
 
 ## Coverage record
 
+- Sync commit `04c8bfb4`. The oracle now expects session credentials for `webhook.manage`, `workspace.close`, and `workspace.transferOwnership`. The normalized and wide enumerations passed. Removing the session requirement for `webhook.manage` made the grant enumeration fail.
 - Sync commit: `77a5bb7` (verification confirmed to describe the covered files at this commit).
 - Able-to-fail, recorded 2026-11-24, each reverted with `git checkout` and re-run green:
   - `table.ts`: `contact.write` granted to every role → 2 tests fail (`accountant ["contacts:write"] contact.write: can=true`).

@@ -124,7 +124,7 @@ const SPEC: ReadonlyArray<SpecRow> = [
     roles: MANAGERS,
     system: "none",
   },
-  { line: 278, actions: ["workspace.settings"], roles: MANAGERS, system: "none" },
+  { line: 278, actions: ["workspace.settings", "webhook.manage"], roles: MANAGERS, system: "none" },
   {
     line: 279,
     actions: ["member.invite", "member.setRole", "invitation.read"],
@@ -187,7 +187,11 @@ const SPEC: ReadonlyArray<SpecRow> = [
 
 /** R1d (core-ports.md:295): `apiKey.*` and `grant.*` are session only. */
 const isSessionOnly = (action: Action): boolean =>
-  EffectString.startsWith("apiKey.")(action) || EffectString.startsWith("grant.")(action);
+  EffectString.startsWith("apiKey.")(action) ||
+  EffectString.startsWith("grant.")(action) ||
+  action === "webhook.manage" ||
+  action === "workspace.close" ||
+  action === "workspace.transferOwnership";
 
 /**
  * The scope an action needs (R1, core-ports.md:291). Stated in the MCP tool table
@@ -197,6 +201,7 @@ const isSessionOnly = (action: Action): boolean =>
  */
 const AREA_OF_NOUN: Readonly<Record<string, ScopeArea>> = {
   workspace: "workspace",
+  webhook: "workspace",
   member: "members",
   invitation: "members",
   contact: "contacts",
@@ -365,7 +370,7 @@ const CALLER_TAGS = {
 
 describe("can: exhaustive against core-ports 2.3", () => {
   test("the domain has the expected size and covers every real Role, System job and Caller kind", () => {
-    expect(ACTIONS.length).toBe(54);
+    expect(ACTIONS.length).toBe(55);
     expect([...ROLES]).toEqual([...RoleSchema.literals]);
     const jobTags = EffectArray.map(SystemJobSchema.members, (m) => m.fields._tag.schema.literal);
     expect(EffectArray.map(JOBS, (job) => job._tag)).toEqual(jobTags);
@@ -391,7 +396,7 @@ describe("can: exhaustive against core-ports 2.3", () => {
       [...SCOPE_OF],
       ([a]) => !isSessionOnly(a) && specRow(a).holder === undefined,
     );
-    expect(scoped.length).toBe(ACTIONS.length - 6 - 9);
+    expect(scoped.length).toBe(ACTIONS.length - 9 - 9);
     for (const [action, scope] of scoped) {
       expect([action, actionScope(action)]).toEqual([action, scope]);
     }

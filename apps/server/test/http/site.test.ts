@@ -118,6 +118,7 @@ test("discovery routes take precedence over static mounts for GET and HEAD", () 
     });
     const guide = await (await request("/docs/mcp.md")).text();
     expect(guide).toContain("Authorize the client with OAuth");
+    expect(guide).toContain("templates_set_schedule");
     expect(guide).toContain("For workspace REST requests, use a scoped API key.");
     const skills = await (await request("/.well-known/agent-skills/index.json")).json();
     const skill = await (await request(skillPath)).arrayBuffer();

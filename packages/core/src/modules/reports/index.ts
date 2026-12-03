@@ -26,7 +26,6 @@ export {
 export type { ExportFile, ExportJobsShape } from "./exports";
 export {
   EXPORT_RETENTION_MILLIS,
-  ExportJobs,
   ExportJobsLive,
   ExportRow,
   ExportsRepo,

@@ -30,6 +30,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
+import { generatedHttpTools } from "../../src/mcp/httpToolsCatalog";
 import { RequestClaimCheck } from "../../src/persistence/CoreStoreSql";
 import { makeMcpHarness } from "./harness";
 
@@ -192,8 +193,8 @@ const setupSeededWorkspace = async () => {
   return { h, ownerCaller, rw, ro, roCs, seeded };
 };
 
-describe("MCP 28 tools, 9 resources, two-step confirmation, and scope enforcement", () => {
-  test("tools/list exposes all 28 tools for owner read_write and only 15 read tools for read-only grant", async () => {
+describe("MCP tools, resources, two-step confirmation, and scope enforcement", () => {
+  test("tools/list exposes legacy and contract-derived tools according to the grant", async () => {
     const { h, rw, ro } = await setupSeededWorkspace();
 
     const rwList = await h.rpc(rw.token, "tools/list");
@@ -202,14 +203,37 @@ describe("MCP 28 tools, 9 resources, two-step confirmation, and scope enforcemen
         tools: Schema.Array(
           Schema.Struct({
             name: Schema.String,
+            annotations: Schema.optionalKey(Schema.Unknown),
             inputSchema: Schema.Unknown,
             outputSchema: Schema.Unknown,
           }),
         ),
       }),
     )(rwList.json["result"]);
-    expect(Arr.map(rwTools, (t) => t.name)).toEqual(Arr.map(MCP_TOOLS, (t) => t.name));
-    expect(rwTools).toHaveLength(29);
+    const names = Arr.map(rwTools, (tool) => tool.name);
+    expect(names).toEqual(expect.arrayContaining(Arr.map(MCP_TOOLS, (tool) => tool.name)));
+    expect(names).toContain("templates_create");
+    expect(names).toContain("templates_set_schedule");
+    for (const name of ["team_invite", "address_books_browse", "address_books_create"]) {
+      expect(
+        Option.getOrUndefined(Arr.findFirst(rwTools, (tool) => tool.name === name))?.annotations,
+      ).toMatchObject({
+        openWorldHint: true,
+      });
+    }
+    expect(names).toContain("templates_archive");
+    expect(
+      Option.getOrUndefined(
+        Arr.findFirst(rwTools, (tool) => tool.name === "templates_set_schedule"),
+      )?.inputSchema,
+    ).toMatchObject({ required: expect.arrayContaining(["expectedRevision"]) });
+
+    expect(
+      Arr.every(
+        names,
+        (name) => generatedHttpTools.has(name) || Arr.some(MCP_TOOLS, (tool) => tool.name === name),
+      ),
+    ).toBe(true);
     for (const t of rwTools) {
       expect(t.inputSchema).toEqual(expect.any(Object));
       expect(t.outputSchema).toEqual(expect.any(Object));
@@ -219,12 +243,177 @@ describe("MCP 28 tools, 9 resources, two-step confirmation, and scope enforcemen
     const { tools: roTools } = await Schema.decodeUnknownPromise(
       Schema.Struct({
         tools: Schema.Array(
-          Schema.Struct({ annotations: Schema.Struct({ readOnlyHint: Schema.Boolean }) }),
+          Schema.Struct({
+            name: Schema.String,
+            annotations: Schema.Struct({ readOnlyHint: Schema.Boolean }),
+          }),
         ),
       }),
     )(roList.json["result"]);
-    expect(roTools).toHaveLength(15);
-    expect(Arr.every(roTools, (t) => t.annotations.readOnlyHint)).toBe(true);
+    expect(
+      Arr.map(
+        Arr.filter(roTools, (t) => !t.annotations.readOnlyHint),
+        (t) => t.name,
+      ),
+    ).toEqual(["reports_start_export"]);
+  });
+
+  test("validates approval arguments and shows the address book destination without credentials", async () => {
+    const { h, rw, seeded } = await setupSeededWorkspace();
+    const missingRevision = await h.callTool(rw.token, "templates_set_schedule", {
+      params: { templateId: seeded.templateId },
+      payload: { every: { months: 1 }, startOn: "2026-12-01", issueAs: "invoice", autoSend: true },
+    });
+    expect(missingRevision.error?.code).toBe(-32602);
+    const invalidRevision = await h.callTool(rw.token, "templates_set_schedule", {
+      params: { templateId: seeded.templateId },
+      expectedRevision: -1,
+      payload: { every: { months: 1 }, startOn: "2026-12-01", issueAs: "invoice", autoSend: true },
+    });
+    expect(invalidRevision.error?.code).toBe(-32602);
+    const incompleteBook = await h.callTool(rw.token, "address_books_create", { payload: {} });
+    expect(incompleteBook.error?.code).toBe(-32602);
+
+    const invalidPayload = await h.callTool(rw.token, "address_books_create", {
+      payload: { name: 7, kind: "carddav", url: "https://first.example.cz" },
+    });
+    expect(invalidPayload.error?.code).toBe(-32602);
+    const preview = await h.callTool(rw.token, "address_books_create", {
+      payload: {
+        name: "Accounts",
+        kind: "carddav",
+        url: "https://first.example.cz/books?token=private-query",
+        credentials: { username: "test-user", password: "private-password" },
+      },
+    });
+    const text = preview.result?.content[0]?.["text"];
+    expect(text).toContain("Accounts");
+    expect(text).toContain("https://first.example.cz");
+    expect(text).toContain("replace");
+    expect(text).not.toContain("private-query");
+    expect(text).not.toContain("private-password");
+  });
+
+  test("generated templates create, update, schedule, and archive through HTTP handlers", async () => {
+    const { h, rw, ro, seeded } = await setupSeededWorkspace();
+    const payload = {
+      name: "Recurring advisory",
+      kind: "invoice",
+      contact: seeded.supplierContactId,
+      currency: "CZK",
+      due: { inDays: 14 },
+      lines: [{ description: "Advisory", quantity: "1", unitPrice: "10000", vat: "standard" }],
+    };
+    const create = { payload, idempotencyKey: "template-create-key" };
+    const created = await h.callTool(rw.token, "templates_create", create);
+    expect(created.error).toBeUndefined();
+    const retried = await h.callTool(rw.token, "templates_create", create);
+    expect(retried.result).toEqual(created.result);
+    const duplicate = await h.callTool(rw.token, "templates_create", {
+      ...create,
+      payload: { ...payload, name: "Changed input" },
+    });
+    expect(duplicate.result?.structuredContent?.["error"]).toMatchObject({
+      _tag: "Conflict",
+      reason: "idempotency_mismatch",
+    });
+    expect(created.result?.isError).toBe(false);
+    const template = await decodeRevisioned(created.result?.structuredContent?.["result"]);
+    const params = { templateId: template.id };
+    const updated = await h.callTool(rw.token, "templates_update", {
+      params,
+      expectedRevision: template.revision,
+      payload: { ...payload, name: "Updated recurring advisory" },
+    });
+    expect(updated.result?.isError).toBe(false);
+    const { revision } = await decodeRevisioned(updated.result?.structuredContent?.["result"]);
+    const schedule = {
+      params,
+      expectedRevision: revision,
+      payload: { every: { months: 1 }, startOn: "2026-12-01", issueAs: "invoice", autoSend: true },
+    };
+    const schedulePreview = await h.callTool(rw.token, "templates_set_schedule", schedule);
+    const scheduleToken = await decodeConfirmationToken(
+      schedulePreview.result?.structuredContent?.["confirmationToken"],
+    );
+    const scheduleArgs = { ...schedule, confirm: true, confirmationToken: scheduleToken };
+    const changed = await h.callTool(rw.token, "templates_set_schedule", {
+      ...scheduleArgs,
+      payload: { ...schedule.payload, autoSend: false },
+    });
+    expect(changed.result?.structuredContent?.["error"]).toMatchObject({
+      _tag: "Invalid",
+      issues: [{ code: "mcp.confirmation_mismatch" }],
+    });
+    const scheduled = await h.callTool(rw.token, "templates_set_schedule", scheduleArgs);
+    expect(scheduled.result?.structuredContent?.["_tag"]).toBe("Confirmed");
+    expect((await h.callTool(rw.token, "templates_set_schedule", scheduleArgs)).result).toEqual(
+      scheduled.result,
+    );
+
+    const get = await h.callTool(ro.token, "templates_get", { params });
+    expect(get.result?.isError).toBe(false);
+    expect(get.result?.structuredContent?.["result"]).toMatchObject({
+      name: "Updated recurring advisory",
+      schedule: { autoSend: true },
+    });
+
+    const runs = await h.callTool(ro.token, "templates_runs", { params });
+    expect(runs.result?.structuredContent?.["result"]).toMatchObject({ items: [] });
+    const spoofed = await h.callTool(ro.token, "templates_get", {
+      params: { ...params, workspaceId: rw.workspaceId },
+    });
+    expect(spoofed.error?.code).toBe(-32602);
+
+    const forbidden = await h.callTool(ro.token, "templates_archive", { params });
+    expect(forbidden.result?.isError).toBe(true);
+    const preview = await h.callTool(rw.token, "templates_archive", { params });
+    const output = preview.result?.structuredContent;
+    expect(output?.["_tag"]).toBe("ConfirmationRequired");
+    const confirmationToken = await decodeConfirmationToken(output?.["confirmationToken"]);
+    const args = { params, confirm: true, confirmationToken };
+    const archive = await h.callTool(rw.token, "templates_archive", args);
+    expect(archive.result?.structuredContent).toEqual({ _tag: "Confirmed", result: null });
+    const replay = await h.callTool(rw.token, "templates_archive", args);
+    expect(replay.result).toEqual(archive.result);
+    const listed = await h.callTool(rw.token, "list_invoice_templates");
+    expect(listed.result?.structuredContent?.["items"]).toHaveLength(1);
+  });
+
+  test("confirmed member removal revokes credentials and replays its result", async () => {
+    const { h, ownerCaller, rw } = await setupSeededWorkspace();
+    const member = h.addUser("Separate member");
+    await h.createWorkspace(member, { name: "Separate member workspace" });
+    await h.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`insert into memberships (workspace_id, user_id, role)
+        values (${ownerCaller.workspaceId}, ${member.id}, 'member')`;
+      }),
+    );
+    const memberGrant = h.addReadWriteGrant(member, ownerCaller.workspaceId);
+    expect((await h.rpc(memberGrant.token, "tools/list")).res.status).toBe(200);
+    const params = { userId: member.id };
+    const preview = await h.callTool(rw.token, "team_remove_member", { params });
+    const confirmationToken = await decodeConfirmationToken(
+      preview.result?.structuredContent?.["confirmationToken"],
+    );
+    const arguments_ = { params, confirm: true, confirmationToken };
+    const removal = await h.callTool(rw.token, "team_remove_member", arguments_);
+    expect(removal.result?.structuredContent).toEqual({ _tag: "Confirmed", result: null });
+    expect((await h.callTool(rw.token, "team_remove_member", arguments_)).result).toEqual(
+      removal.result,
+    );
+    expect((await h.rpc(memberGrant.token, "tools/list")).res.status).toBe(401);
+    const count = await h.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const rows =
+          yield* sql`select id from auth.oauth_consent where id = ${memberGrant.grantId}`;
+        return rows.length;
+      }),
+    );
+    expect(count).toBe(0);
   });
 
   test("read-only grant calling a write tool gets Forbidden with read-only reconnect wording (en & cs)", async () => {

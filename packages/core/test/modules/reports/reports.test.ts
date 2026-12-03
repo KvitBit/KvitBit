@@ -28,13 +28,13 @@ import * as EffectString from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import {
   EXPORT_RETENTION_MILLIS,
-  ExportJobs,
   exportBlobKey,
   FakeExportWorkflow,
   FakeReportPdfRenderer,
   ReportsSourceFake,
   ReportsTestLayer,
 } from "../../../src/modules/reports";
+import { ExportJobs } from "../../../src/modules/reports/exports";
 import { ReceivablesView, ReportViewData, RevenueView } from "../../../src/modules/reports/views";
 import { CoreStore } from "../../../src/store/CoreStore";
 import type { InMemoryPortsLive } from "../../../src/testing";

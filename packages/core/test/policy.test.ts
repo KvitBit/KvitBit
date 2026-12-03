@@ -68,7 +68,7 @@ const GROUPS: ReadonlyArray<{
   },
   { actions: ["document.issue", "document.send"], allowed: ["owner", "admin", "member", "System"] },
   { actions: ["document.unlock", "document.overrideNumber"], allowed: ["owner", "admin"] },
-  { actions: ["workspace.settings"], allowed: ["owner", "admin"] },
+  { actions: ["workspace.settings", "webhook.manage"], allowed: ["owner", "admin"] },
   { actions: ["member.invite", "member.setRole", "invitation.read"], allowed: ["owner", "admin"] },
   { actions: ["member.manageAdmins"], allowed: ["owner"] },
   { actions: ["member.leave"], allowed: ["admin", "member", "accountant"] },
@@ -129,6 +129,9 @@ describe("can: table 2.3", () => {
 
 describe("can: scopes (R1)", () => {
   const SESSION_ONLY: ReadonlyArray<Action> = [
+    "webhook.manage",
+    "workspace.close",
+    "workspace.transferOwnership",
     "apiKey.manage",
     "grant.read.all",
     "grant.revoke.all",
@@ -239,6 +242,7 @@ const SCOPES: Readonly<Record<Action, string>> = {
   "document.unlock": "documents:write",
   "document.overrideNumber": "documents:write",
   "workspace.settings": "workspace:write",
+  "webhook.manage": "workspace:write",
   "member.invite": "members:write",
   "member.setRole": "members:write",
   "invitation.read": "members:read",

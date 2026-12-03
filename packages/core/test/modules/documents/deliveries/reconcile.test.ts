@@ -9,14 +9,12 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
+import { DeliveriesRepo, DeliveryJobs, StartedDeliveries } from "../../../../src/modules/documents";
 import {
   claim,
-  DeliveriesRepo,
-  DeliveryJobs,
   deliver,
   reconcileStaleDeliveries,
-  StartedDeliveries,
-} from "../../../../src/modules/documents";
+} from "../../../../src/modules/documents/deliveries/steps";
 import { CaptureEmailSender } from "../../../../src/testing";
 import { member, system, WORKSPACE_A, WORKSPACE_B } from "../../../helpers";
 import { as, B_BUYER, dec, invoiceInput } from "../fixtures";

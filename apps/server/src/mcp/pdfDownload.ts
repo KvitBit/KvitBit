@@ -3,7 +3,11 @@
  * Allows MCP hosts and bots that drop binary `resource.blob` blocks to fetch the PDF over plain HTTPS.
  */
 
-import { MCP_PDF_DOWNLOAD_PATH, MCP_PDF_DOWNLOAD_TTL_SECONDS } from "@kvitbit/api-contract";
+import {
+  MCP_PDF_DOWNLOAD_PATH,
+  MCP_PDF_DOWNLOAD_TTL_SECONDS,
+  normalizeScopes,
+} from "@kvitbit/api-contract";
 import {
   Caller,
   DocumentId,
@@ -11,6 +15,8 @@ import {
   Locale,
   type MemberCaller,
   PdfTemplate,
+  Scope,
+  Unavailable,
   UserId,
   WorkspaceId,
   Workspaces,
@@ -23,12 +29,16 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import * as SqlClient from "effect/sql/SqlClient";
 import { compact, downloadResponse } from "../http/conventions";
+import type { AuthenticatedMcpCaller } from "./caller";
 import type { McpConfigShape } from "./config";
 
 const PdfDownloadPayload = Schema.Struct({
   w: WorkspaceId,
   u: UserId,
+  g: Schema.NonEmptyString,
+  a: Locale,
   d: DocumentId,
   t: Schema.optional(PdfTemplate),
   l: Schema.optional(Locale),
@@ -63,6 +73,7 @@ export interface MintedPdfDownload {
 export const mintPdfDownloadLink = Effect.fn("mintPdfDownloadLink")(function* (
   config: McpConfigShape,
   caller: MemberCaller,
+  grant: AuthenticatedMcpCaller["grant"],
   input: {
     readonly documentId: DocumentId;
     readonly template?: PdfTemplate | undefined;
@@ -74,6 +85,8 @@ export const mintPdfDownloadLink = Effect.fn("mintPdfDownloadLink")(function* (
   const payload: PdfDownloadPayload = {
     w: caller.workspaceId,
     u: caller.userId,
+    g: grant.grantId,
+    a: caller.locale,
     d: input.documentId,
     e: expiresAtMs,
     ...(input.template !== undefined ? { t: input.template } : undefined),
@@ -137,6 +150,35 @@ const errorResponse = (status: number, error: string) =>
     },
   );
 
+const decodeGrantScopes = Schema.decodeUnknownOption(Schema.Array(Scope));
+
+const loadPdfGrant = Effect.fnUntraced(function* (payload: PdfDownloadPayload) {
+  const sql = yield* SqlClient.SqlClient;
+  const [grant] = yield* sql<{
+    readonly email: string;
+    readonly client_id: string;
+    readonly client_name: string | null;
+    readonly granted_scopes: unknown;
+  }>`
+    select u.email, client.client_id, client.name as client_name, consent.granted_scopes
+      from auth.oauth_consent consent
+      join auth."user" u on u.id = consent.user_id and u.deleted_at is null
+      join auth.oauth_client client on client.client_id = consent.client_id
+     where consent.id = ${payload.g}
+       and consent.workspace_id = ${payload.w}
+       and consent.user_id = ${payload.u}
+       and client.disabled is not true
+  `.pipe(Effect.mapError(() => Unavailable.make({ dependency: "database" })));
+  if (grant === undefined) return Option.none();
+  const scopes = decodeGrantScopes(grant.granted_scopes);
+  if (Option.isNone(scopes)) return Option.none();
+  return Option.some({
+    email: grant.email,
+    scopes: normalizeScopes(scopes.value),
+    clientName: grant.client_name ?? grant.client_id,
+  });
+});
+
 /** Serves `GET /mcp/downloads/pdf/:token` by verifying the signed token and streaming the PDF. */
 export const handlePdfDownload = Effect.fn("handlePdfDownload")(function* (
   config: McpConfigShape,
@@ -146,18 +188,23 @@ export const handlePdfDownload = Effect.fn("handlePdfDownload")(function* (
   if (Option.isNone(verified)) return invalidDownloadResponse;
 
   const payload = verified.value;
+  const lookup = yield* loadPdfGrant(payload).pipe(Effect.result);
+  if (lookup._tag === "Failure") return errorResponse(503, "Document PDF temporarily unavailable");
+  if (Option.isNone(lookup.success)) return invalidDownloadResponse;
+  const grant = lookup.success.value;
   const workspaces = yield* Workspaces;
   const documents = yield* Documents;
   const account = Caller.account({
     userId: payload.u,
-    email: "mcp-download@kvitbit.local",
-    locale: payload.l ?? "en",
+    email: grant.email,
+    locale: payload.a,
     channel: "mcp",
   });
   return yield* workspaces
     .enter(account, payload.w, {
-      scopes: ["documents:read"],
+      scopes: grant.scopes,
       channel: "mcp",
+      client: { kind: "mcp", id: payload.g, name: grant.clientName },
     })
     .pipe(
       Effect.flatMap((caller) =>

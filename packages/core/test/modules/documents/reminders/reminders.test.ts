@@ -12,17 +12,21 @@ import * as Ref from "effect/Ref";
 import * as EffectString from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import {
-  claim,
   DeliveriesRepo,
   DocumentFixtures,
   DocumentsRepo,
+  dueStep,
+} from "../../../../src/modules/documents";
+import {
+  claim,
   deliver,
   dispatch,
-  dueStep,
-  enqueueReminder,
   reconcileStaleDeliveries,
+} from "../../../../src/modules/documents/deliveries/steps";
+import {
+  enqueueReminder,
   selectDueReminders,
-} from "../../../../src/modules/documents";
+} from "../../../../src/modules/documents/reminders/select";
 import { resolveReminders } from "../../../../src/shared/overrides";
 import { CaptureEmailSender } from "../../../../src/testing";
 import { system, WORKSPACE_A } from "../../../helpers";

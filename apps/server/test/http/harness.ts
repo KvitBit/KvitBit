@@ -65,6 +65,7 @@ import { PrincipalResolver } from "../../src/auth/PrincipalResolver";
 import { PrincipalResolverLive } from "../../src/auth/PrincipalResolverLive";
 import { HttpConfigTest, HttpRoutesLive, RateLimiterMemory } from "../../src/http";
 import { acceptLanguageLocale, bearerToken } from "../../src/http/edge/request";
+import { McpConfigTest, McpRoutesLive } from "../../src/mcp";
 import { PushDevicesRepoSql } from "../../src/persistence";
 import { ServerDocumentProjectionsLive } from "../../src/projections/documents";
 import { type Analytics, AnalyticsNoop } from "../../src/runtime/analytics";
@@ -146,6 +147,7 @@ const FakePrincipalResolver = (users: Map<string, TestUser>) =>
   );
 
 export interface HarnessOptions extends TestCoreOptions {
+  readonly withMcp?: boolean;
   /** Replace the fake resolver (e.g. `"live"` for `PrincipalResolverLive`, or a custom layer). */
   readonly principalResolver?: "live" | Layer.Layer<PrincipalResolver>;
   readonly botProtection?:
@@ -215,7 +217,14 @@ export const makeHarness = (options: HarnessOptions = {}) => {
     options.principalResolver === "live"
       ? PrincipalResolverLive.pipe(Layer.provide(core))
       : (options.principalResolver ?? FakePrincipalResolver(users));
-  const app = HttpRoutesLive.pipe(
+  const routes =
+    options.withMcp === true
+      ? Layer.merge(
+          HttpRoutesLive,
+          McpRoutesLive.pipe(Layer.provide(McpConfigTest({ appOrigin: ORIGIN }))),
+        )
+      : HttpRoutesLive;
+  const app = routes.pipe(
     Layer.provide([
       core,
       resolverLayer,

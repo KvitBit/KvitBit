@@ -29,11 +29,9 @@ import {
   CoreModulesLive,
   DeliveriesRepo,
   DeliveryJobs,
-  DocumentsModule,
-  deliveryJob,
-  RecurringModule,
   RecurringRepo,
 } from "../../packages/core/src/index";
+import { deliveryJob, RecurringIssuance } from "../../packages/core/src/runtime";
 import {
   CaptureEmailSender,
   CoreReposMemory,
@@ -63,9 +61,8 @@ import type {
 } from "../../packages/domain/src/ports";
 import { EmailSender } from "../../packages/domain/src/ports";
 
-const { RecurringIssuance } = RecurringModule;
 const { claim, deliver, dispatch, giveUp } = deliveryJob;
-const { reconcileStaleDeliveries } = DocumentsModule;
+const { reconcileStaleDeliveries } = deliveryJob;
 
 const TODAY = IsoDate.make("2026-11-23");
 const NOW = Date.UTC(2026, 10, 23, 9, 0, 0);

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { ReportsModule } from "@kvitbit/core";
+import { ExportJobs as RuntimeExportJobs } from "@kvitbit/core/runtime";
 import {
   ContactId,
   Contacts,
@@ -206,7 +207,7 @@ describe("reports group", () => {
     await h.run(
       Effect.gen(function* () {
         const blobs = yield* BlobStorage;
-        const jobs = yield* ReportsModule.ExportJobs;
+        const jobs = yield* RuntimeExportJobs;
         const key = ReportsModule.exportBlobKey(member.workspaceId, job.id);
         yield* blobs.put(key, Stream.make(zipBytes), {
           contentType: "application/zip",

@@ -8,9 +8,8 @@ export const MCP_SERVER_INSTRUCTIONS =
   "This MCP connection is bound to a single Kvitbit Workspace; no tool takes a workspaceId. " +
   "Read kvitbit://guide before drafting or issuing documents to understand Czech Tax Regimes, " +
   "VatTreatment values, the document lifecycle, and Document Lock. " +
-  "Two-step rule: irreversible tools that assign a document number or send email " +
-  "(issue_document, send_document, send_reminder, create_final_invoice, create_credit_note, " +
-  'and create_from_template with as: "issued") require a preview call first (without confirm). ' +
+  "Follow the confirmation instructions in each tool description. Tools that require confirmation " +
+  "take a first call without confirm and return ConfirmationRequired. " +
   "Show summary.text to the user and only after explicit user approval call the same tool again " +
   "with identical arguments plus confirm: true and confirmationToken.";
 

@@ -18,10 +18,10 @@ import {
   DeliveriesRepo,
   DocumentRenderer,
   DocumentsRepo,
-  deliveryJob,
   StoreUnavailable,
   WorkspacesRepo,
 } from "@kvitbit/core";
+import { deliveryJob } from "@kvitbit/core/runtime";
 import {
   AlertJobsMemory,
   CaptureEmailSender,

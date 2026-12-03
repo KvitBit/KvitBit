@@ -7,7 +7,7 @@ import {
   ListExpensesArgs,
   LookupAresArgs,
   MCP_RESOURCES,
-  MCP_TOOLS,
+  mcpToolDiscovery,
   NoArgs,
   reportKindFromMcp,
   toolJsonSchema,
@@ -26,7 +26,6 @@ import {
   WorkspaceView,
 } from "@kvitbit/domain";
 import { Api } from "@kvitbit/ui-port";
-import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { Client } from "../app/api";
@@ -232,7 +231,7 @@ export const mountTools = ({
         annotations: readOnly,
         execute: () =>
           Effect.succeed({
-            tools: Arr.map(MCP_TOOLS, ({ name, scope, mode }) => ({ name, scope, mode })),
+            tools: mcpToolDiscovery,
             resources: MCP_RESOURCES,
           }),
       }),

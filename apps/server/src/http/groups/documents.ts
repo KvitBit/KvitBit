@@ -76,6 +76,27 @@ export const DocumentsGroupLive = HttpApiBuilder.group(
       .handle("cancel", cancelHandler(documents))
       .handle("correct", correctHandler(documents))
       .handle("issueFinalInvoice", issueFinalInvoiceHandler(documents))
+      .handle("previewSend", ({ params, payload }) =>
+        Effect.flatMap(RequestCaller, (caller) =>
+          documents.previewSend(caller, params.documentId, payload),
+        ),
+      )
+      .handle("previewFinalInvoice", ({ params, payload }) =>
+        Effect.flatMap(RequestCaller, (caller) =>
+          Effect.map(
+            documents.previewFinalInvoice(caller, params.documentId, payload),
+            jsonizeDocumentView,
+          ),
+        ),
+      )
+      .handle("previewCorrection", ({ params, payload }) =>
+        Effect.flatMap(RequestCaller, (caller) =>
+          Effect.map(
+            documents.previewCorrection(caller, params.documentId, payload),
+            jsonizeDocumentView,
+          ),
+        ),
+      )
       .handle(
         "send",
         Effect.fnUntraced(function* ({ params, headers, payload }) {

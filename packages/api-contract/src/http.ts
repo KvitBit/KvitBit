@@ -10,6 +10,9 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
 /** Strong entity tag holding a revision: `"7"`. Weak tags (W/) and `*` are rejected. */
+export const RevisionNumber = Schema.Int.pipe(
+  Schema.check(Schema.isBetween({ minimum: 0, maximum: 9_999_999_999 })),
+);
 export const EntityTag = Schema.String.pipe(Schema.check(Schema.isPattern(/^"(0|[1-9]\d{0,9})"$/)));
 export type EntityTag = typeof EntityTag.Type;
 export const parseEntityTag = (tag: EntityTag): number => Number(Str.slice(1, -1)(tag));

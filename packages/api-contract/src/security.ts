@@ -193,6 +193,14 @@ export class SessionOnly extends HttpApiMiddleware.Service<
   error: Unauthorized.schema,
 }) {}
 
+/** Session step-up for ownership and workspace closure. */
+export class FreshSession extends HttpApiMiddleware.Service<
+  FreshSession,
+  { requires: CurrentPrincipal }
+>()("kvitbit/edge/FreshSession", {
+  error: Unauthorized.schema,
+}) {}
+
 /** Public Share Link visitor. Provides Caller.shareLinkVisitor from the {token} path segment. */
 export class ShareLinkVisitor extends HttpApiMiddleware.Service<
   ShareLinkVisitor,

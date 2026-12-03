@@ -1,0 +1,377 @@
+import {
+  confirmationBoundArgs,
+  confirmStep,
+  entityTag,
+  mcpRequestKey,
+} from "@kvitbit/api-contract";
+import { type CoreStore, can } from "@kvitbit/core";
+import {
+  type Conflict,
+  Forbidden,
+  type RequestKey,
+  TemplateId,
+  Templates,
+  Unavailable,
+} from "@kvitbit/domain/contract";
+import * as Arr from "effect/Array";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as HttpEffect from "effect/http/HttpEffect";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Predicate from "effect/Predicate";
+import * as Rec from "effect/Record";
+import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
+import * as Str from "effect/String";
+import { provideInternalApiCaller } from "../http/edge/internalCaller";
+import { runMcpRequest } from "../runtime/mcpRequests";
+import type { AuthenticatedMcpCaller } from "./caller";
+import { confirmationRequiredError, McpConfirmations } from "./confirmation";
+import type { McpToolCallResult } from "./errors";
+import { httpEndpointSchemas } from "./httpOperations";
+import { type generatedHttpTools, HttpToolArgs } from "./httpToolsCatalog";
+
+export class HttpToolInvalidParams extends Schema.TaggedError<
+  HttpToolInvalidParams,
+  { readonly brand: unique symbol }
+>()("HttpToolInvalidParams", { message: Schema.String }) {}
+
+class HttpToolFailure extends Schema.TaggedError<
+  HttpToolFailure,
+  { readonly brand: unique symbol }
+>()("HttpToolFailure", { status: Schema.Finite, body: Schema.Json }) {}
+
+export class HttpToolRouter extends Context.Service<
+  HttpToolRouter,
+  Effect.Effect<
+    HttpServerResponse.HttpServerResponse,
+    HttpToolFailure,
+    HttpServerRequest.HttpServerRequest | Scope.Scope
+  >
+>()("@kvitbit/server/mcp/httpDispatch/HttpToolRouter") {}
+
+type HttpTool = typeof generatedHttpTools extends ReadonlyMap<string, infer Tool> ? Tool : never;
+const decodeArgs = Schema.decodeUnknownEffect(HttpToolArgs, { onExcessProperty: "error" });
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
+const decodeJson = Schema.decodeUnknownEffect(Schema.Json);
+
+const invalid = (message: string) => HttpToolInvalidParams.make({ message });
+
+const requestPath = Effect.fnUntraced(function* (
+  tool: HttpTool,
+  { params }: HttpToolArgs,
+  auth: AuthenticatedMcpCaller,
+) {
+  let path = tool.path;
+  for (const { name, in: location } of tool.operation.parameters) {
+    if (location !== "path") continue;
+    const value = name === "workspaceId" ? auth.grant.workspaceId : params?.[name];
+    if (!Predicate.isString(value) || value === "" || value === "." || value === "..") {
+      return yield* invalid(`Invalid or missing path argument: ${name}`);
+    }
+    const encoded = yield* Effect.try({
+      try: () => encodeURIComponent(value),
+      catch: () => invalid(`Invalid path argument: ${name}`),
+    });
+    path = Str.replace(`{${name}}`, encoded)(path);
+  }
+  return path;
+});
+
+const checkArguments = Effect.fnUntraced(function* (tool: HttpTool, args: HttpToolArgs) {
+  const requestBody = tool.operation.requestBody;
+  if (args.payload !== undefined && requestBody === undefined) {
+    return yield* invalid("This operation takes no payload");
+  }
+  if (args.payload === undefined && requestBody?.required === true) {
+    return yield* invalid("This operation requires a payload");
+  }
+  if (
+    tool.policy.mode !== "confirm" &&
+    (args.confirm !== undefined || args.confirmationToken !== undefined)
+  ) {
+    return yield* invalid("This operation takes no confirmation arguments");
+  }
+  if (tool.requiresRevision && args.expectedRevision === undefined) {
+    return yield* invalid("This operation requires expectedRevision");
+  }
+  if (args.expectedRevision !== undefined && !tool.acceptsRevision) {
+    return yield* invalid("This operation takes no expectedRevision");
+  }
+  if (args.idempotencyKey !== undefined && !tool.acceptsRetryKey) {
+    return yield* invalid("This operation takes no idempotencyKey");
+  }
+  const groups = [
+    ["path", args.params],
+    ["query", args.query],
+  ] as const;
+  for (const [location, supplied] of groups) {
+    for (const key of Rec.keys(supplied ?? {})) {
+      const known = Arr.some(
+        tool.operation.parameters,
+        (param) => param.in === location && param.name === key && key !== "workspaceId",
+      );
+      if (!known) return yield* invalid(`Unexpected ${location} argument: ${key}`);
+    }
+  }
+});
+
+const queryValue = Schema.is(Schema.Union([Schema.String, Schema.Finite, Schema.Boolean]));
+
+const addQuery = Effect.fnUntraced(function* (url: URL, name: string, value: Schema.Json) {
+  const values = Arr.isArray(value) ? value : [value];
+  for (const item of values) {
+    if (!queryValue(item)) return yield* invalid(`Invalid query argument: ${name}`);
+    url.searchParams.append(name, String(item));
+  }
+});
+
+const prepareRequest = Effect.fnUntraced(function* (
+  tool: HttpTool,
+  args: HttpToolArgs,
+  auth: AuthenticatedMcpCaller,
+) {
+  const path = yield* requestPath(tool, args, auth);
+  const url = new URL(path, "https://internal.kvitbit.invalid");
+  const headers = new Headers({ accept: "application/json" });
+  if (args.expectedRevision !== undefined)
+    headers.set("if-match", entityTag(args.expectedRevision));
+  for (const [name, value] of Rec.toEntries(args.query ?? {})) {
+    yield* addQuery(url, name, value);
+  }
+  const body =
+    args.payload === undefined ? undefined : yield* encodeJson(args.payload).pipe(Effect.orDie);
+  if (body !== undefined) headers.set("content-type", "application/json");
+  return yield* Effect.try({
+    try: () =>
+      HttpServerRequest.fromWeb(
+        new Request(url.href, { method: tool.method, headers, body: body ?? null }),
+      ),
+    catch: () => invalid("Could not build the API request"),
+  });
+});
+
+export const responseError = () =>
+  HttpToolFailure.make({ status: 500, body: { message: "Invalid API response" } });
+
+const responseBody = Effect.fnUntraced(function* (response: HttpServerResponse.HttpServerResponse) {
+  if (response.status === 204 || response.body._tag === "Empty") return null;
+  const web = HttpServerResponse.toWeb(response);
+  if (!Str.includes("application/json")(web.headers.get("content-type") ?? "")) {
+    return yield* responseError();
+  }
+  return yield* Effect.tryPromise({ try: () => web.json(), catch: responseError }).pipe(
+    Effect.flatMap(decodeJson),
+    Effect.mapError(() => responseError()),
+  );
+});
+
+const dispatch = Effect.fnUntraced(function* (
+  tool: HttpTool,
+  auth: AuthenticatedMcpCaller,
+  args: HttpToolArgs,
+) {
+  const request = yield* prepareRequest(tool, args, auth);
+  const router = yield* HttpToolRouter;
+  const captured = yield* Ref.make<HttpServerResponse.HttpServerResponse | undefined>(undefined);
+  yield* HttpEffect.toHandled(router, (_request, innerResponse) =>
+    Ref.set(captured, innerResponse),
+  ).pipe(
+    Effect.provideService(HttpServerRequest.HttpServerRequest, request),
+    provideInternalApiCaller({
+      operationId: tool.operation.operationId,
+      principal: auth.principal,
+    }),
+  );
+  const response = yield* Ref.get(captured);
+  if (response === undefined) return yield* responseError();
+  const body = yield* responseBody(response);
+  if (response.status < 200 || response.status >= 300)
+    return yield* HttpToolFailure.make({ status: response.status, body });
+  return body;
+});
+
+const result = (text: string, structuredContent: Schema.JsonObject): McpToolCallResult => ({
+  content: [{ type: "text", text }],
+  isError: false,
+  structuredContent,
+});
+
+const checkSchema = (schema: Schema.Top, input: Schema.Json | undefined, field: string) =>
+  Schema.decodeEffect(Schema.make<Schema.Codec<unknown, unknown>>(schema.ast), {
+    onExcessProperty: "error",
+  })(input).pipe(Effect.mapError(() => invalid(`Invalid ${field}`)));
+
+const validateEndpointInput = Effect.fnUntraced(function* (
+  tool: HttpTool,
+  args: HttpToolArgs,
+  auth: AuthenticatedMcpCaller,
+) {
+  const endpoint = httpEndpointSchemas.get(tool.operation.operationId);
+  if (endpoint === undefined) return yield* invalid("Unknown API operation");
+  if (endpoint.params !== undefined) {
+    yield* checkSchema(
+      endpoint.params,
+      { ...args.params, workspaceId: auth.grant.workspaceId },
+      "path arguments",
+    );
+  }
+  if (endpoint.query !== undefined) {
+    const query = Rec.map(args.query ?? {}, (value) =>
+      Arr.map(Arr.isArray(value) ? value : [value], String),
+    );
+    yield* checkSchema(Schema.toCodecArrayFromSingle(endpoint.query), query, "query arguments");
+  }
+  const payload = endpoint.payload.get("application/json");
+  if (payload !== undefined)
+    yield* checkSchema(Schema.Union(payload.schemas), args.payload, "payload");
+});
+
+const addressBookSummary = (payload: Schema.Json | undefined) => {
+  if (!Schema.is(Schema.JsonObject)(payload)) return {};
+  const url = payload["url"];
+  const destination = Predicate.isString(url) ? URL.parse(url)?.origin : undefined;
+  const credentials = payload["credentials"];
+  return {
+    name: payload["name"],
+    kind: payload["kind"],
+    destination,
+    credentials:
+      credentials === undefined ? "unchanged" : credentials === null ? "remove" : "replace",
+  };
+};
+
+const approvalSummary = Effect.fnUntraced(function* (tool: HttpTool, raw: Schema.JsonObject) {
+  const target = confirmationBoundArgs(raw);
+  const fields =
+    tool.operation.operationId === "addressBooks.create" ||
+    tool.operation.operationId === "addressBooks.update"
+      ? { ...target, payload: addressBookSummary(raw["payload"]) }
+      : target;
+  const encoded = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(fields).pipe(
+    Effect.orDie,
+  );
+  return `${tool.operation.summary ?? tool.operation.operationId} with ${encoded}.`;
+});
+
+const runWithKey = (
+  tool: HttpTool,
+  auth: AuthenticatedMcpCaller,
+  raw: Schema.JsonObject,
+  key: RequestKey,
+  operation: Effect.Effect<
+    Schema.Json,
+    HttpToolFailure | HttpToolInvalidParams | Forbidden | Unavailable | Conflict,
+    HttpToolRouter | CoreStore
+  >,
+) =>
+  runMcpRequest(
+    {
+      scope: { _tag: "Workspace", workspaceId: auth.grant.workspaceId },
+      key,
+      method: `Mcp.${tool.listing.name}`,
+      payload: { schema: Schema.JsonObject, value: confirmationBoundArgs(raw) },
+      result: Schema.Json,
+    },
+    operation,
+  ).pipe(Effect.catchTag("StoreUnavailable", () => Unavailable.make({ dependency: "database" })));
+
+const decodeTemplateId = Schema.decodeUnknownOption(TemplateId);
+const templateSubject = (tool: HttpTool, args: HttpToolArgs) => {
+  const operation = tool.operation.operationId;
+  if (operation !== "templates.archive" && operation !== "templates.resume") return;
+  const id = decodeTemplateId(args.params?.["templateId"]);
+  return id._tag === "Some" ? { table: "templates" as const, id: id.value } : undefined;
+};
+
+const templateRevision = Effect.fnUntraced(function* (
+  auth: AuthenticatedMcpCaller,
+  id: TemplateId,
+) {
+  const templates = yield* Templates;
+  const view = yield* templates.get(auth.caller, id);
+  return view.revision;
+});
+
+const approve = Effect.fnUntraced(function* (
+  auth: AuthenticatedMcpCaller,
+  tool: HttpTool,
+  raw: Schema.JsonObject,
+  args: HttpToolArgs,
+  operation: ReturnType<typeof dispatch> | ReturnType<typeof runWithKey>,
+) {
+  const name = tool.listing.name;
+  const bound = { ...raw, callerRole: auth.caller.role, scopes: auth.grant.scopes };
+  const approval = yield* McpConfirmations;
+  const context = {
+    tool: name,
+    workspaceId: auth.grant.workspaceId,
+    grantId: auth.grant.grantId,
+    userId: auth.principal.userId,
+  };
+  const step = confirmStep(args);
+  if (step === "malformed") return yield* confirmationRequiredError();
+  const subject = templateSubject(tool, args);
+  if (step === "preview") {
+    yield* prepareRequest(tool, args, auth);
+    yield* validateEndpointInput(tool, args, auth);
+    const text = yield* approvalSummary(tool, raw);
+    const revision = subject === undefined ? null : yield* templateRevision(auth, subject.id);
+    const { token, expiresAt } = yield* approval.mint(context, bound, revision);
+    return result(text, {
+      _tag: "ConfirmationRequired",
+      action: name,
+      summary: { text },
+      confirmationToken: token,
+      expiresAt,
+      warnings: [],
+      next: `Show the summary to the user. After approval, repeat ${name} with confirm: true and this confirmationToken.`,
+    });
+  }
+  if (args.confirmationToken === undefined) return yield* confirmationRequiredError();
+  const body = yield* approval.confirm(context, bound, args.confirmationToken, subject, (key) =>
+    runWithKey(tool, auth, raw, key, operation),
+  );
+  return result("Operation confirmed.", { _tag: "Confirmed", result: body });
+});
+
+const runUnconfirmed = (
+  tool: HttpTool,
+  args: HttpToolArgs,
+  raw: Schema.JsonObject,
+  auth: AuthenticatedMcpCaller,
+) => {
+  const operation = dispatch(tool, auth, args);
+  return args.idempotencyKey === undefined
+    ? operation
+    : runWithKey(
+        tool,
+        auth,
+        raw,
+        mcpRequestKey(auth.grant.grantId, args.idempotencyKey),
+        operation,
+      );
+};
+
+export const callHttpTool = Effect.fnUntraced(
+  function* (tool: HttpTool, raw: Schema.JsonObject, auth: AuthenticatedMcpCaller) {
+    const { action } = tool.policy;
+    if (!can(auth.caller, action)) return yield* Forbidden.make({ action });
+    const args = yield* decodeArgs(raw).pipe(Effect.mapError((error) => invalid(error.message)));
+    yield* checkArguments(tool, args);
+    if (tool.policy.mode === "confirm") {
+      return yield* approve(auth, tool, raw, args, dispatch(tool, auth, args));
+    }
+    const body = yield* runUnconfirmed(tool, args, raw, auth);
+    return result("Operation completed.", { result: body });
+  },
+  Effect.catchTag("HttpToolFailure", ({ status, body }) =>
+    Effect.succeed<McpToolCallResult>({
+      isError: true,
+      content: [{ type: "text", text: `KvitBit API returned HTTP ${status}.` }],
+      structuredContent: { error: body },
+    }),
+  ),
+);

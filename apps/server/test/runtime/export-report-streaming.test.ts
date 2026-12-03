@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { inflateRawSync } from "node:zlib";
-import { exportJob, ReportsModule } from "@kvitbit/core";
+import { ReportsModule } from "@kvitbit/core";
+import { exportJob, ExportJobs as RuntimeExportJobs } from "@kvitbit/core/runtime";
 import {
   Caller,
   ContactId,
@@ -206,7 +207,7 @@ test("exports canonical reporting bytes from bounded SQL pages after emitting it
 
       const expectedFiles = yield* exportJob.reportingTables(workspaceId, "cs");
       const source = yield* ReportsModule.ReportsSource;
-      const jobs = yield* ReportsModule.ExportJobs;
+      const jobs = yield* RuntimeExportJobs;
       const blobs = yield* BlobStorage;
       const archiveKey = ReportsModule.exportBlobKey(workspaceId, exportId);
       const pageRows = {
@@ -232,7 +233,7 @@ test("exports canonical reporting bytes from bounded SQL pages after emitting it
           payments: (ws, range) => observe(source.payments(ws, range), pageRows.payments),
           expenses: (ws, range) => observe(source.expenses(ws, range), pageRows.expenses),
         }),
-        Effect.provideService(ReportsModule.ExportJobs, {
+        Effect.provideService(RuntimeExportJobs, {
           ...jobs,
           reportingTables: () => Effect.die(new Error("Eager report read")),
         }),

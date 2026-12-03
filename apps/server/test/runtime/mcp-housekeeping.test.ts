@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import { GcsAccessToken, LocalDiskBlobStorage, MemoryBlobStorage } from "@kvitbit/adapters/blob";
-import { ReportsModule } from "@kvitbit/core";
+import { ExportJobs as RuntimeExportJobs } from "@kvitbit/core/runtime";
 import { BlobKey } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
@@ -32,7 +32,7 @@ const Database = Layer.mergeAll(CoreStoreSql, NotificationsRepoSql).pipe(
   Layer.provideMerge(PgliteTestDatabase),
 );
 
-const ExportJobs = Layer.succeed(ReportsModule.ExportJobs, {
+const ExportJobs = Layer.succeed(RuntimeExportJobs, {
   purgeExpired: Effect.succeed(0),
   reportingTables: () => Effect.die("Unexpected reporting table lookup"),
   finish: () => Effect.die("Unexpected export completion"),

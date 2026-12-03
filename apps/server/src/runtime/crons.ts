@@ -1,5 +1,5 @@
 /**
- * Kvitbit's 6 ClusterCrons wired to `@kvitbit/core` sealed `CoreJobs` and `@kvitbit/adapters/jobs`:
+ * Kvitbit's 6 ClusterCrons wired to `@kvitbit/core/runtime` sealed `CoreJobs` and `@kvitbit/adapters/jobs`:
  * - `recurringSweep`: `RecurringIssuance.sweep` starting `RecurringIssuanceWorkflow`
  * - `reminderSweep`: queries active workspaces from SQL -> `reminderJob.sweepWorkspaces`
  * - `cnbFixing`: daily CNB fixing prefetch via `FxFixings.fixing(today)`
@@ -14,20 +14,20 @@
  */
 
 import { type CronSpec, cronsLayer, parseCron } from "@kvitbit/adapters/jobs";
+import { FxFixings, ReportsModule } from "@kvitbit/core";
+import { pragueDate } from "@kvitbit/core/engines";
 import {
   AddressBookProbe,
   alertJob,
+  alertSteps,
   deliveryJob,
   exportJob,
-  FxFixings,
   invitationJob,
-  NotificationsModule,
-  RecurringModule,
-  ReportsModule,
+  RecurringIssuance,
   recurringJob,
   reminderJob,
-} from "@kvitbit/core";
-import { pragueDate } from "@kvitbit/core/engines";
+  sendDigests,
+} from "@kvitbit/core/runtime";
 import type { ExportId, InvitationId, WorkspaceId } from "@kvitbit/domain/contract";
 import { BlobStorage } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
@@ -65,7 +65,7 @@ interface CronHandlerOptions {
 }
 
 const recurringSweep = Effect.gen(function* () {
-  const svc = yield* RecurringModule.RecurringIssuance;
+  const svc = yield* RecurringIssuance;
   const engine = yield* WorkflowEngine.WorkflowEngine;
   yield* svc.sweep((_caller, decision) =>
     RecurringIssuanceWorkflow.execute(
@@ -388,13 +388,10 @@ const logSweepFailure = (step: string) => (cause: Cause.Cause<unknown>) =>
  * release never blocks digests.
  */
 export const notificationDigestSweep = Effect.gen(function* () {
-  yield* NotificationsModule.alertSteps
+  yield* alertSteps
     .releaseDeferred()
     .pipe(Effect.asVoid, Effect.catchCause(logSweepFailure("release")));
-  yield* NotificationsModule.sendDigests().pipe(
-    Effect.asVoid,
-    Effect.catchCause(logSweepFailure("digests")),
-  );
+  yield* sendDigests().pipe(Effect.asVoid, Effect.catchCause(logSweepFailure("digests")));
 });
 
 /** Server-local: `@kvitbit/adapters` (and its `cronSpecs`) stays unchanged for this cron. */

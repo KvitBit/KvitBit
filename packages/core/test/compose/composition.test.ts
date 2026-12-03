@@ -20,8 +20,8 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { CoreLive, type CoreLiveRequires, type CoreRequirements } from "../../src/compose/CoreLive";
 import { AlertJobsMemory } from "../../src/modules/notifications";
-import { RecurringIssuance } from "../../src/modules/recurring";
-import { ExportJobs } from "../../src/modules/reports";
+import { ExportJobs } from "../../src/modules/reports/exports";
+import { RecurringIssuance } from "../../src/runtime";
 import {
   BrandingPreviewFake,
   CaptureEmailSender,

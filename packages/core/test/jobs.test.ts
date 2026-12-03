@@ -16,10 +16,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
-import { deliveryJob, exportJob, invitationJob, recurringJob, reminderJob } from "../src/jobs";
+import { DocumentsModule } from "../src/index";
 import { DeliveriesRepo } from "../src/modules/documents/deliveries/repo";
 import { ScheduleViewSchema } from "../src/modules/recurring/view";
 import { WorkspacesRepo } from "../src/modules/workspaces/repo";
+import { deliveryJob, exportJob, invitationJob, recurringJob, reminderJob } from "../src/runtime";
 import { TestCore, type TestCoreServices } from "../src/testing/TestCore";
 import { account } from "./helpers/callers";
 import { dec } from "./modules/documents/fixtures";
@@ -63,6 +64,13 @@ const setupWorkspaceAndContact = () =>
   });
 
 describe("CoreJobs System-caller entry points (#894)", () => {
+  test("delivery steps are reachable through the runtime entry point only", () => {
+    expect(DocumentsModule).not.toHaveProperty("dispatch");
+    expect(DocumentsModule).not.toHaveProperty("claim");
+    expect(DocumentsModule).not.toHaveProperty("giveUp");
+    expect(deliveryJob.dispatch).toBeFunction();
+  });
+
   test("deliveryJob claim/dispatch/deliver runs as sealed System caller", async () => {
     const status = await runWithCore(
       Effect.gen(function* () {

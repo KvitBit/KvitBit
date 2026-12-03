@@ -1,4 +1,9 @@
-import { MCP_PATH, MCP_RESOURCES, MCP_TOOLS, OAUTH_SCOPES_SUPPORTED } from "@kvitbit/api-contract";
+import {
+  MCP_PATH,
+  MCP_RESOURCES,
+  mcpToolDiscovery,
+  OAUTH_SCOPES_SUPPORTED,
+} from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 
 export const siteDescription =
@@ -47,7 +52,10 @@ const mcpDocs = (
 ### Remote MCP tools
 
 ${Arr.join(
-  Arr.map(MCP_TOOLS, ({ name, scope }) => `- \`${name}\` (${scope})`),
+  Arr.map(
+    mcpToolDiscovery,
+    (tool) => `- \`${tool.name}\` (${"scope" in tool ? tool.scope : tool.action})`,
+  ),
   "\n",
 )}
 

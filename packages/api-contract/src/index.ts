@@ -8,5 +8,6 @@ export * from "./feedback";
 export * from "./groups";
 export * from "./http";
 export * from "./mcp";
+export * from "./mcpDiscovery";
 export * from "./security";
 export * from "./theme";

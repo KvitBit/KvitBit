@@ -69,6 +69,12 @@ export const AddressBookInput = Schema.Struct({
   ),
   credentials: BasicCredentials.pipe(Schema.NullOr, Schema.optional),
 });
+const AddressBookCreateInput = Schema.Struct({
+  ...AddressBookInput.fields,
+  name: Schema.required(AddressBookInput.fields.name),
+  kind: Schema.required(AddressBookInput.fields.kind),
+  url: Schema.required(AddressBookInput.fields.url),
+});
 export type AddressBookInput = typeof AddressBookInput.Type;
 
 export const ContactsBackendSetting = Schema.Union([
@@ -128,7 +134,7 @@ export class AddressBooksGroup extends HttpApiGroup.make("addressBooks")
     HttpApiEndpoint.post("create", "/address-books", {
       params: WorkspaceParams,
       headers: IdempotencyHeaders,
-      payload: AddressBookInput,
+      payload: AddressBookCreateInput,
       success: Created(AddressBookView),
       error: [Invalid.schema, Conflict.schema, Unavailable.schema],
     })

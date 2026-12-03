@@ -1,5 +1,5 @@
 import { UiSchema } from "@effect/ui";
-import { MCP_RESOURCES, MCP_TOOLS, OAUTH_SCOPES_SUPPORTED } from "@kvitbit/api-contract";
+import { MCP_RESOURCES, mcpToolDiscovery, OAUTH_SCOPES_SUPPORTED } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import { translator } from "../../app/i18n";
 import { type PageContext, RouteCases } from "../../app/page";
@@ -50,9 +50,12 @@ const view = (_model: typeof Model.Type, { locale }: PageContext): Markup => {
           <section>
             <h2 class="mb-2 text-lg font-semibold">{t("public.mcp.tools")}</h2>
             <ul class="space-y-1">
-              {Arr.map(MCP_TOOLS, ({ name, scope }) => (
+              {Arr.map(mcpToolDiscovery, (tool) => (
                 <li>
-                  <code>{name}</code> <span class="text-on-surface-variant">({scope})</span>
+                  <code>{tool.name}</code>{" "}
+                  <span class="text-on-surface-variant">
+                    ({"scope" in tool ? tool.scope : tool.action})
+                  </span>
                 </li>
               ))}
             </ul>

@@ -25,11 +25,12 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
-import { deliver, enqueueReminder, selectDueReminders } from "../../src/modules/documents";
+import { deliver } from "../../src/modules/documents/deliveries/steps";
+import { enqueueReminder, selectDueReminders } from "../../src/modules/documents/reminders/select";
 import { DocumentSummaryData } from "../../src/modules/documents/view";
-import { RecurringIssuance } from "../../src/modules/recurring";
 import { TemplateViewSchema } from "../../src/modules/recurring/view";
 import { CashflowView, ReceivablesView, VatSummaryView } from "../../src/modules/reports/views";
+import { RecurringIssuance } from "../../src/runtime";
 import { CaptureEmailSender } from "../../src/testing";
 import { asCaller, system } from "../helpers";
 import {

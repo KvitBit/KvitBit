@@ -7,7 +7,6 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as SqlClient from "effect/sql/SqlClient";
 import { Analytics } from "../../runtime/analytics";
 import { requestOptions, requestWasReplayed, setLocation } from "../conventions";
-import { requireFreshSession } from "./workspace/freshSession";
 import { changeMembershipAndRevokeCredentials } from "./workspace/revokeCredentials";
 
 export const TeamGroupLive = HttpApiBuilder.group(
@@ -81,9 +80,7 @@ export const TeamGroupLive = HttpApiBuilder.group(
         ),
       )
       .handle("transferOwnership", ({ payload }) =>
-        Effect.flatMap(RequestCaller, (caller) =>
-          Effect.andThen(requireFreshSession, workspaces.transferOwnership(caller, payload.to)),
-        ),
+        Effect.flatMap(RequestCaller, (caller) => workspaces.transferOwnership(caller, payload.to)),
       );
   }),
 );

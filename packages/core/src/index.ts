@@ -41,6 +41,7 @@
  * filesystem imports anywhere in this package.
  */
 
+export { type CoreOperationId, userOperationPort } from "./capabilities";
 // Seam layers for a partial composition: the one-line bindings plus the four compose adapters
 // CoreModulesLive wires (bank-account references, document activity, reports source, share
 // workspaces), so an app can rebuild any slice of CoreLive from the root entry.
@@ -59,17 +60,6 @@ export { DocumentActivityLive } from "./compose/documentActivity";
 export { ReportsSourceLive } from "./compose/reportsSource";
 export { ShareWorkspacesLive } from "./compose/shareWorkspaces";
 export * from "./contract";
-export type { WorkspaceReminderSweepResult } from "./jobs";
-export * as CoreJobs from "./jobs";
-export {
-  alertJob,
-  deliveryJob,
-  exportJob,
-  invitationJob,
-  recurringJob,
-  reminderJob,
-  webhookJob,
-} from "./jobs";
 // Each module's full surface (row types, tables, job steps, pure helpers), namespaced -------
 export * as AddressBooksModule from "./modules/addressBooks";
 // Module layers, flat ---------------------------------------------------------------------
@@ -85,7 +75,6 @@ export {
   SecretBox,
 } from "./modules/addressBooks";
 export * as AddressBookHealthMachine from "./modules/addressBooks/health";
-export * as AddressBookProbe from "./modules/addressBooks/probe";
 export * as ContactsModule from "./modules/contacts";
 export { ContactSnapshotsLive, ContactsLive, ContactsRepo } from "./modules/contacts";
 export * as DocumentsModule from "./modules/documents";

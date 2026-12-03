@@ -32,7 +32,7 @@ import {
   NotificationsRepo,
   StartedAlertJobs,
 } from "../../../src/modules/notifications";
-import { RecurringIssuance } from "../../../src/modules/recurring";
+import { RecurringIssuance } from "../../../src/runtime";
 import { IdGeneratorTest } from "../../../src/shared/ids";
 import { CoreStore } from "../../../src/store/CoreStore";
 import { member, WORKSPACE_A } from "../../helpers";
