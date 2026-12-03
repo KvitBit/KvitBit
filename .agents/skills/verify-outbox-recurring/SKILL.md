@@ -203,6 +203,7 @@ Able-to-fail gate on the real code (2026-11-30, scratch break, `bun test ./forma
 
 ## Coverage record
 
+- Sync commit `da81bf38`. Worker-only imports moved to the runtime port. The worker registration and workflow steps retain their behavior.
 - The recurring replay imports `deliveryJob` from the runtime entry point introduced in `2cc237af`. The model, mutants, and replay passed with the same delivery operations.
 - Alerts sync commit `2cc237af`. Workflow handlers import the same job entries from `@kvitbit/core/runtime`. The alert and quiet-hours models, their mutants, and the replay remain in sync and passed.
 - Member Alerts sync commit: `ec19db37` (2026-12-01, ADR-0011 quiet hours: `steps.ts` and `repo.ts` updated (deferred rows, `releaseDeferred`, `findDueDeferred`), modelled by `outbox.alerts-quiet`; `emit.ts` in sync (only `AlertsTestLayer` gained `NotificationSettingsRepoMemory`); `apps/server/src/runtime/workflows.ts` updated (0c4a9ebb): the dispatch workflow accepts `deferred` from claim and ends without touching the row, matching the model's `Claim`. `outbox.alerts` base 88,940 distinct states (156.7 s), seven mutants violate; `outbox.alerts-quiet` base 15,767 distinct states (11.6 s), `send-deferred-early` -> `DeferredNotSentEarly`, `release-no-start` -> temporal; replay 16 pass.)
