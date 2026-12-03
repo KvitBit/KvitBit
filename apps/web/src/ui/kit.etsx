@@ -1121,6 +1121,7 @@ export type ActionButtonLook =
   | "notification"
   | "iconGhost"
   | "menuTrigger"
+  | "menuButton"
   | "nav"
   | "step"
   | "choiceCard"
@@ -1143,6 +1144,8 @@ const actionButtonClass = (o: {
       return cn(buttonVariants({ variant: "ghost", size: "icon" }), "relative");
     case "menuTrigger":
       return "flex w-full cursor-pointer items-center justify-between gap-2 rounded-control border border-outline-variant bg-surface-container-lowest px-2.5 py-2 text-left";
+    case "menuButton":
+      return cn(buttonVariants({ variant: "secondary" }), "gap-1.5");
     case "nav":
       return cn(ui.navItem, "cursor-pointer border-0 bg-transparent");
     case "step":

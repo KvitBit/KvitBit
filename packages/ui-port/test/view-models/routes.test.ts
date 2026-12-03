@@ -76,6 +76,7 @@ const SAMPLES: ReadonlyArray<Route> = [
       { _tag: "Document", ws: "acme", id: ID, tab: "payments", dialog: "payment" },
       { _tag: "Templates", ws: "acme" },
       { _tag: "Template", ws: "acme", id: "new", tab: "template" },
+      { _tag: "Template", ws: "acme", id: "new", tab: "schedule", from: ID },
       { _tag: "Template", ws: "acme", id: ID, tab: "runs" },
       { _tag: "Expenses", ws: "acme", query: {} },
       { _tag: "Expenses", ws: "acme", query: { text: "fuel", incomplete: true } },

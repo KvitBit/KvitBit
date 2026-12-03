@@ -39,7 +39,9 @@ import {
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
 import type { Markup } from "../../ui/html";
+import { Icon } from "../../ui/icons.etsx";
 import {
+  ActionButton,
   Amount,
   Badge,
   Banner,
@@ -62,6 +64,7 @@ import {
   Tabs,
   TextField,
 } from "../../ui/kit.etsx";
+import { UiMenu, UiMenuContent, UiMenuItem, UiMenuTrigger } from "../../ui/sdk";
 import {
   SkeletonAuditList,
   SkeletonDocumentPreview,
@@ -114,6 +117,9 @@ const CopyTable: Copy<
   | "creditNoteAction"
   | "lockAction"
   | "unlockAction"
+  | "createAction"
+  | "createTemplateAction"
+  | "createRecurringAction"
   | "cancelAction"
   | "pdfAction"
   | "discardDraftAction"
@@ -219,6 +225,9 @@ const CopyTable: Copy<
     creditNoteAction: "Vystavit opravný doklad",
     lockAction: "Uzamknout",
     unlockAction: "Odemknout",
+    createAction: "Vytvořit",
+    createTemplateAction: "Šablonu",
+    createRecurringAction: "Pravidelnou fakturu",
     cancelAction: "Stornovat",
     pdfAction: "Stáhnout PDF",
     discardDraftAction: "Smazat koncept",
@@ -326,6 +335,9 @@ const CopyTable: Copy<
     unlockAction: "Unlock",
     cancelAction: "Cancel document",
     pdfAction: "Download PDF",
+    createAction: "Create",
+    createTemplateAction: "Template",
+    createRecurringAction: "Recurring",
     discardDraftAction: "Discard draft",
     tabPreview: "Preview",
     tabPayments: "Payments",
@@ -591,6 +603,8 @@ const documentActions = (
     unlock: issued && doc.locked && canRole(role, "document.unlock"),
     cancel: issued && canRole(role, "document.cancel"),
     discard: draft && canRole(role, "document.draft"),
+    template:
+      (doc.kind === "invoice" || doc.kind === "proforma") && canRole(role, "document.draft"),
     share: canRole(role, "share.write"),
     removePayment: canRole(role, "payment.write"),
   };
@@ -1878,7 +1892,7 @@ const renderDocumentLinks = (
   locale: PageContext["locale"],
   doc: DocumentView,
   ws: NonNullable<PageContext["workspace"]>,
-  { edit: canEdit, correct: canCreditNote }: ReturnType<typeof documentActions>,
+  { edit: canEdit, correct: canCreditNote, template }: ReturnType<typeof documentActions>,
 ) => {
   const slug = ws.slug;
   const pdfUrl = `/api/v1/workspaces/${ws.id}/documents/${doc.id}/pdf`;
@@ -1899,6 +1913,7 @@ const renderDocumentLinks = (
       />,
     );
   }
+  if (template) actions.push(renderCreateMenu(locale, doc, slug));
   if (doc.status === "issued") {
     actions.push(
       <a
@@ -1913,6 +1928,53 @@ const renderDocumentLinks = (
   }
   return actions;
 };
+
+const createMenuItem = (value: string, label: string, target: string) => (
+  <UiMenuItem value={value} label={label} as-child>
+    <a class={ui.menuItem} href={target}>
+      {label}
+    </a>
+  </UiMenuItem>
+);
+
+// Template and recurring creation share the new-template page; `from` prefills it from this document.
+const renderCreateMenu = (
+  locale: PageContext["locale"],
+  doc: DocumentView,
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+) => (
+  <UiMenu class="relative inline-block">
+    <UiMenuTrigger>
+      <ActionButton look="menuButton" aria-haspopup="menu" data-testid="document-create-menu">
+        {txt(locale, "createAction")}
+        <Icon name="chevron" />
+      </ActionButton>
+    </UiMenuTrigger>
+    <UiMenuContent
+      use={(builder) =>
+        builder
+          .class(
+            "min-w-[180px] rounded-control border border-outline-variant bg-surface-container-lowest p-1 text-on-surface shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--md-sys-color-shadow)_40%,transparent)]",
+          )
+          .attr("side", "bottom")
+          .attr("align", "start")
+          .attr("side-offset", "4")
+          .attr("hidden", "")
+      }
+    >
+      {createMenuItem(
+        "template",
+        txt(locale, "createTemplateAction"),
+        href({ _tag: "Template", ws: slug, id: "new", tab: "template", from: doc.id }),
+      )}
+      {createMenuItem(
+        "recurring",
+        txt(locale, "createRecurringAction"),
+        href({ _tag: "Template", ws: slug, id: "new", tab: "schedule", from: doc.id }),
+      )}
+    </UiMenuContent>
+  </UiMenu>
+);
 
 const renderDocumentStateActions = (
   send: Send<Message>,

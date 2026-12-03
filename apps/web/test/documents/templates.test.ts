@@ -85,6 +85,38 @@ describe("Templates & Recurring page (Screen 12)", () => {
     expect(Templates.title(res.model, ctxEn)).toBe("Templates & Recurring");
   });
 
+  test("a new template from a document prefills the form and opens the chosen tab", () => {
+    const route: Templates.Route = {
+      _tag: "Template",
+      ws: WS,
+      id: "new",
+      tab: "schedule",
+      from: sampleProforma.id,
+    };
+    const ctx = ctxFor({ route, locale: "en" });
+    const { model } = Templates.init(route, ctx);
+    const loaded = Templates.update(
+      model,
+      Templates.Message.Loaded({
+        seq: 1,
+        data: {
+          templates: [],
+          contacts: [],
+          activeTemplate: null,
+          runs: [],
+          sourceDoc: sampleProforma,
+        },
+      }),
+      ctx,
+    ).model;
+    expect(loaded.name).toBe("ZF-2026-0011");
+    expect(loaded.kind).toBe("proforma");
+    expect(loaded.issueAs).toBe("proforma");
+    expect(loaded.contactId).toBe("0193a000-0000-7000-8000-000000000201");
+    expect(loaded.dueDays).toBe("14");
+    expect(loaded.currency).toBe("CZK");
+  });
+
   test("stale-seq safety, template hydration, schedule update and resume", async () => {
     const ctx = ctxFor({ route: editRoute, locale: "en" });
     const { model } = Templates.init(editRoute, ctx);
@@ -97,6 +129,7 @@ describe("Templates & Recurring page (Screen 12)", () => {
           contacts: [],
           activeTemplate: sampleTemplate,
           runs: [],
+          sourceDoc: null,
         },
       }),
       ctx,
@@ -112,6 +145,7 @@ describe("Templates & Recurring page (Screen 12)", () => {
           contacts: [],
           activeTemplate: sampleTemplate,
           runs: [],
+          sourceDoc: null,
         },
       }),
       ctx,

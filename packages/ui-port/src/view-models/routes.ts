@@ -155,6 +155,7 @@ export const Route = Schema.Union([
     ws: WorkspaceSlug,
     id: Schema.Union([TemplateId, Schema.Literal("new")]),
     tab: Schema.Literals(["template", "schedule", "runs"]),
+    from: opt(DocumentId), // new template prefilled from this document
   }),
   Schema.TaggedStruct("Expenses", { ws: WorkspaceSlug, query: ExpenseListQuery }),
   Schema.TaggedStruct("ExpenseCapture", { ws: WorkspaceSlug }),
@@ -288,6 +289,7 @@ const pathOf = (r: Route): string => {
     case "Template":
       return withQuery(`${w}/templates/${r.id}`, [
         ["tab", r.tab === "template" ? undefined : r.tab],
+        ["from", r.from],
       ]);
     case "Expenses":
       return withQuery(`${w}/expenses`, [
@@ -483,7 +485,13 @@ const workspaceDetail = (
 ): unknown => {
   switch (section) {
     case "templates":
-      return { _tag: "Template", ws, id, tab: query.get("tab") ?? "template" };
+      return withDefined({
+        _tag: "Template",
+        ws,
+        id,
+        tab: query.get("tab") ?? "template",
+        from: id === "new" ? query.get("from") : undefined,
+      });
     case "expenses":
       if (id === "capture") return { _tag: "ExpenseCapture", ws };
       return {
