@@ -30,10 +30,10 @@ import {
   DeliveriesRepo,
   DeliveryJobs,
   DocumentsModule,
-  deliveryJob,
   RecurringModule,
   RecurringRepo,
 } from "../../packages/core/src/index";
+import { deliveryJob } from "../../packages/core/src/runtime";
 import {
   CaptureEmailSender,
   CoreReposMemory,
