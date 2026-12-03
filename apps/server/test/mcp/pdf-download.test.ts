@@ -7,6 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { MCP_ORIGIN, makeMcpHarness } from "./harness";
 
@@ -122,9 +123,22 @@ describe("MCP signed PDF download URLs", () => {
     });
     expect(malformedRes.status).toBe(404);
 
+    const another = await h.callTool(rw.token, "get_document_pdf", { documentId: doc.id });
+    const anotherPdf = await decodePdfResult(another.result?.structuredContent);
+    const anotherUrl = new URL(anotherPdf.downloadUrl);
+    const anotherPath = `${anotherUrl.pathname}${anotherUrl.search}`;
+    await h.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`delete from auth.oauth_consent where id = ${ro.grantId}`;
+      }),
+    );
+    expect((await h.fetch(downloadPath, { method: "GET" })).status).toBe(404);
+    expect((await h.fetch(anotherPath, { method: "GET" })).status).toBe(200);
+
     // After TTL elapses, the signed URL expires and returns 404.
     await h.run(TestClock.adjust(Duration.seconds(MCP_PDF_DOWNLOAD_TTL_SECONDS + 1)));
-    const expiredRes = await h.fetch(downloadPath, { method: "GET" });
+    const expiredRes = await h.fetch(anotherPath, { method: "GET" });
     expect(expiredRes.status).toBe(404);
     expect(expiredRes.headers.get("cache-control")).toBe("private, no-store");
   });

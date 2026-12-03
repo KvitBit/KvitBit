@@ -457,6 +457,34 @@
   },
   "overrides": [
     {
+      "includes": ["apps/**", "!apps/server/src/runtime/**", "!apps/server/test/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "@kvitbit/core/runtime": "The core runtime port is reserved for server runtime and worker wiring."
+                },
+                "patterns": [
+                  {
+                    "group": [
+                      "**/core/src/runtime*",
+                      "**/core/src/jobs*",
+                      "**/core/src/internal/system*"
+                    ],
+                    "message": "Surface adapters use the core user port."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+
+    {
       "includes": ["apps/web/e2e/**"],
       "linter": {
         "domains": {

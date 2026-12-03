@@ -273,7 +273,7 @@ export class RequestOutcome extends Context.Service<RequestOutcome, {
 | `contact.write`, `priceList.write`, `template.write`, `schedule.write`, `expense.write` | ✓ | ✓ | ✓ | | | | | |
 | `document.draft`, `document.issue`, `document.edit`, `document.cancel`, `document.correct`, `document.finalInvoice`, `document.send`, `document.lock`, `share.write`, `payment.write` | ✓ | ✓ | ✓ | | | | | `issue`, `send` only |
 | `document.unlock` (reason required), `document.overrideNumber` | ✓ | ✓ | | | | | | |
-| `workspace.settings` (Issuing Entity, Tax Regime, slug, bank accounts, Numbering Series, defaults, reminder policy, branding and its images and preview) | ✓ | ✓ | | | | | | |
+| `workspace.settings` (Issuing Entity, Tax Regime, slug, bank accounts, Numbering Series, defaults, reminder policy, branding and its images and preview), `webhook.manage` | ✓ | ✓ | | | | | | |
 | `member.invite`, `member.setRole` (target and role are `member` or `accountant` only), `invitation.read` | ✓ | ✓ | | | | | | |
 | `member.manageAdmins` (invite as, promote to, demote from, or remove an `admin`) | ✓ | | | | | | | |
 | `member.leave` | | ✓ | ✓ | ✓ | | | | |
@@ -290,7 +290,7 @@ Rules:
 - R1a. `can` runs before anything else in a method, including the request-log replay of rule C3, so a Member who lost access cannot replay a stored result.
 - R1b. Locking is open to `member` because it only restricts; unlocking needs `owner` or `admin`. This is a product decision, not a legal one.
 - R1c. Admin changes are owner only (user-flows section 4). `invite` with role `admin`, `setRole` to `admin`, and `setRole` (including removal) of a Member who is an `admin` need `member.manageAdmins` in addition to `member.invite` or `member.setRole`. Admins manage `member` and `accountant` Members only. `can(caller, "member.manageAdmins")` is what ui-port uses to offer the `admin` role.
-- R1d. `apiKey.*` and `grant.*` guard records that apps/server owns (API Keys, MCP grants). They are session-only: a caller whose `scopes` is not `"all"` never holds them, so a key or token cannot mint or revoke credentials. An `accountant` may create only read-only grants; the edge caps `access` by role.
+- R1d. `apiKey.*` and `grant.*` guard credentials that apps/server owns. These actions and `webhook.manage`, `workspace.close`, and `workspace.transferOwnership` require a session caller with `scopes: "all"`. The HTTP edge also requires fresh authentication for closure and ownership transfer. An `accountant` may create only read-only grants. The edge caps grant access by role.
 - R1e. `registry.lookup` covers the Account caller (onboarding). A Member caller of `Workspaces.lookupCompany` needs `contact.read` instead (MCP `lookup_ares`, contact editor prefill).
 - R2. A record that belongs to another Workspace is `NotFound`, never `Forbidden`.
 - R3. A Workspace always has exactly one `owner`. Removing or demoting the owner fails with `Conflict{illegal_transition}`, and the owner cannot `leave` (`Conflict{illegal_transition}`, detail `member.owner_cannot_leave`); ownership moves only through `transferOwnership`.
@@ -1454,6 +1454,14 @@ Lookups never depend on `CnbFixingWarmup`: `ExchangeRates` is read through the `
 ---
 
 ## 9. Feeding HttpApi (#19) and ui-port (#20)
+
+### Incoming operation ports
+
+The [user operation catalog](../../packages/core/src/capabilities.ts) assigns each caller-facing service method to the user or runtime port. HTTP, MCP, web, and mobile publish how they reach the user operations. CI checks the catalogs and reports declared UI gaps with follow-up work. Device enrollment and document dry runs belong to the user port. Document previews compute the proposed change without applying it.
+
+Server runtime and worker wiring import the [runtime entry point](../../packages/core/src/runtime.ts) for sealed workflow and cron operations. Runtime also owns caller resolution and credential access auditing. The import rule keeps the runtime entry point out of surface adapters. OAuth consent and credential administration live in the server credential service. MCP confirmation and signed downloads live in channel services. Guides, tool presentation, and resource URI formatting belong to MCP.
+
+See [ADR 0012](../adr/0012-user-and-runtime-operation-ports.md) for the reasoning and the parity checks.
 
 ### 9.1 HttpApi contract
 

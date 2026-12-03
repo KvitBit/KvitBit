@@ -1,5 +1,5 @@
 /**
- * All 28 MCP tools (http-mcp-contracts sections 6.5, 6.6, 6.8, 6.9):
+ * Legacy and HTTP-derived MCP tools (http-mcp-contracts sections 6.5, 6.6, 6.8, 6.9):
  * - Exact tool names, input/output JSON Schemas, and annotations from `@kvitbit/api-contract`.
  * - Read-only filtering on `tools/list` via `can(caller, action)`.
  * - Durable approvals for two-step tools, replayed through the core request log.
@@ -46,7 +46,7 @@ import {
   UpdateDraftArgs,
   UpsertContactArgs,
 } from "@kvitbit/api-contract";
-import { can, makeRequestOutcome } from "@kvitbit/core";
+import { type CoreStore, can, makeRequestOutcome } from "@kvitbit/core";
 import {
   Conflict,
   Contacts,
@@ -84,6 +84,8 @@ import {
   McpConfirmations,
 } from "./confirmation";
 import { coreErrorToolResult, type McpToolCallResult } from "./errors";
+import { callHttpTool, type HttpToolRouter } from "./httpDispatch";
+import { generatedHttpTools } from "./httpToolsCatalog";
 import { mintPdfDownloadLink } from "./pdfDownload";
 import { encodeToolOutput, jsonizeOpenValue, prepareDocumentView } from "./wire";
 
@@ -96,10 +98,10 @@ class ToolInvalidParams extends Schema.TaggedError<
 }) {}
 
 export interface McpToolListEntry {
-  readonly name: McpToolName;
+  readonly name: string;
   readonly description: string;
-  readonly inputSchema: ReturnType<typeof toolJsonSchema>;
-  readonly outputSchema: ReturnType<typeof toolJsonSchema>;
+  readonly inputSchema: object;
+  readonly outputSchema: object;
   readonly annotations: {
     readonly readOnlyHint: boolean;
     readonly destructiveHint: boolean;
@@ -165,8 +167,8 @@ const TOOL_DESCRIPTIONS: Readonly<Record<McpToolName, string>> = {
 const TOOL_SCHEMAS = new Map<
   McpToolName,
   {
-    readonly inputSchema: ReturnType<typeof toolJsonSchema>;
-    readonly outputSchema: ReturnType<typeof toolJsonSchema>;
+    readonly inputSchema: object;
+    readonly outputSchema: object;
   }
 >(
   Arr.map(MCP_TOOLS, (def) => [
@@ -186,8 +188,8 @@ const TOOL_BY_NAME = new Map<string, (typeof MCP_TOOLS)[number]>(
  * `tools/list` (section 6.9 step 3): offers only tools where `can(caller, action)` holds for
  * every action the tool can need.
  */
-export const listTools = (caller: MemberCaller): ReadonlyArray<McpToolListEntry> =>
-  Arr.map(
+export const listTools = (caller: MemberCaller): ReadonlyArray<McpToolListEntry> => [
+  ...Arr.map(
     Arr.filter(MCP_TOOLS, (def) => Arr.every(def.actions, (action) => can(caller, action))),
     (def) => {
       const schemas = TOOL_SCHEMAS.get(def.name) ?? { inputSchema: {}, outputSchema: {} };
@@ -199,7 +201,11 @@ export const listTools = (caller: MemberCaller): ReadonlyArray<McpToolListEntry>
         annotations: { ...def.annotations },
       };
     },
-  );
+  ),
+  ...Arr.flatMap(Arr.fromIterable(generatedHttpTools.values()), ({ policy, listing }) =>
+    can(caller, policy.action) ? [listing] : [],
+  ),
+];
 
 const formatSchemaIssues = SchemaIssue.makeFormatterStandardSchemaV1();
 
@@ -364,7 +370,9 @@ export type McpToolServices =
   | PriceList
   | Templates
   | Reports
-  | McpConfirmations;
+  | McpConfirmations
+  | CoreStore
+  | HttpToolRouter;
 
 const toolConfirmations = (
   auth: AuthenticatedMcpCaller,
@@ -444,7 +452,11 @@ const getDocumentHistory = Effect.fnUntraced(function* ({ caller, normalizedInpu
   });
 });
 
-const getDocumentPdf = Effect.fnUntraced(function* ({ caller, normalizedInput }: ToolRequest) {
+const getDocumentPdf = Effect.fnUntraced(function* ({
+  caller,
+  grant,
+  normalizedInput,
+}: ToolRequest) {
   const args = yield* decodeArgs(GetDocumentPdfArgs, normalizedInput);
   const documents = yield* Documents;
   const config = yield* McpConfig;
@@ -454,7 +466,7 @@ const getDocumentPdf = Effect.fnUntraced(function* ({ caller, normalizedInput }:
   });
   const bytes = yield* collectAllBytes(download.bytes);
   const uri = documentPdfUri(args.documentId);
-  const signedLink = yield* mintPdfDownloadLink(config, caller, {
+  const signedLink = yield* mintPdfDownloadLink(config, caller, grant, {
     documentId: args.documentId,
     template: args.template,
     language: args.language,
@@ -1139,13 +1151,28 @@ export const callTool = Effect.fn("callTool")(function* (
   rawArgs: Schema.Json | undefined,
   auth: AuthenticatedMcpCaller,
 ) {
-  const def = TOOL_BY_NAME.get(name);
-  if (def === undefined) {
-    return yield* ToolInvalidParams.make({ message: `Unknown tool: ${name}` });
-  }
   const normalizedInput = rawArgs === undefined || rawArgs === null ? {} : rawArgs;
   if (!Schema.is(Schema.JsonObject)(normalizedInput)) {
     return yield* ToolInvalidParams.make({ message: "Tool arguments must be a JSON object" });
+  }
+  const httpTool = generatedHttpTools.get(name);
+  if (httpTool !== undefined) {
+    return yield* callHttpTool(httpTool, normalizedInput, auth).pipe(
+      Effect.catchTag("HttpToolInvalidParams", ({ message }) =>
+        Effect.fail(ToolInvalidParams.make({ message })),
+      ),
+      Effect.catchTags({
+        Invalid: coreErrorToolResult(auth.caller),
+        Conflict: coreErrorToolResult(auth.caller),
+        Forbidden: coreErrorToolResult(auth.caller),
+        NotFound: coreErrorToolResult(auth.caller),
+        Unavailable: coreErrorToolResult(auth.caller),
+      }),
+    );
+  }
+  const def = TOOL_BY_NAME.get(name);
+  if (def === undefined) {
+    return yield* ToolInvalidParams.make({ message: `Unknown tool: ${name}` });
   }
 
   const { caller, grant } = auth;

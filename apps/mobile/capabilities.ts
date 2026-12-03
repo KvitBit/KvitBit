@@ -1,0 +1,166 @@
+type Capability =
+  | { readonly routes: readonly string[] }
+  | { readonly excluded: string }
+  | { readonly gap: string };
+
+/** Core operations reached by this app and follow-up work for operations without a UI path. */
+export const mobileCoreCapabilities: Readonly<Record<string, Capability>> = {
+  "Workspaces.current": {
+    routes: ["workspace.current", "workspace.listBankAccounts", "branding.getBranding"],
+  },
+  "Workspaces.updateIssuingEntity": { routes: ["workspace.updateIssuingEntity"] },
+  "Workspaces.updateSettings": { routes: ["workspace.updateSettings", "branding.updateBranding"] },
+  "Workspaces.removeBankAccount": { routes: ["workspace.removeBankAccount"] },
+  "Workspaces.listSeries": { routes: ["workspace.listSeries"] },
+  "Workspaces.close": { routes: ["workspace.close"] },
+  "Workspaces.create": { routes: ["myWorkspaces.create"] },
+  "Workspaces.listMine": { routes: ["myWorkspaces.listMine"] },
+  "Workspaces.acceptInvitation": { routes: ["invitations.accept"] },
+  "Workspaces.lookupCompany": { routes: ["registry.lookupCompany"] },
+  "Workspaces.peekInvitation": { routes: ["invitations.peek"] },
+  "Workspaces.saveBankAccount": {
+    routes: ["workspace.createBankAccount", "workspace.updateBankAccount"],
+  },
+  "Workspaces.configureSeries": { routes: ["workspace.createSeries", "workspace.updateSeries"] },
+  "Workspaces.setBrandingImage": {
+    gap: "Add this action to the corresponding Workspace settings or invitation flow.",
+  },
+  "Workspaces.brandingImage": {
+    gap: "Add this action to the corresponding Workspace settings or invitation flow.",
+  },
+  "Workspaces.removeBrandingImage": { routes: ["branding.removeImage"] },
+  "Workspaces.previewBranding": {
+    gap: "Add this action to the corresponding Workspace settings or invitation flow.",
+  },
+  "Workspaces.members": { routes: ["team.listMembers"] },
+  "Workspaces.invitations": { routes: ["team.listInvitations"] },
+  "Workspaces.invite": { routes: ["team.invite"] },
+  "Workspaces.resendInvitation": { routes: ["team.resendInvitation"] },
+  "Workspaces.revokeInvitation": { routes: ["team.revokeInvitation"] },
+  "Workspaces.setRole": { routes: ["team.setRole", "team.removeMember"] },
+  "Workspaces.leave": { routes: ["team.leave"] },
+  "Workspaces.transferOwnership": { routes: ["team.transferOwnership"] },
+  "Documents.preview": { gap: "Expose this action in the document editor or detail view." },
+  "Documents.createDraft": { routes: ["documents.createDraft"] },
+  "Documents.discardDraft": { routes: ["documents.discardDraft"] },
+  "Documents.edit": { routes: ["documents.edit"] },
+  "Documents.lock": { routes: ["documents.lock"] },
+  "Documents.unlock": { routes: ["documents.unlock"] },
+  "Documents.cancel": { routes: ["documents.cancel"] },
+  "Documents.correct": { routes: ["documents.correct"] },
+  "Documents.issueFinalInvoice": { routes: ["documents.issueFinalInvoice"] },
+  "Documents.send": { routes: ["documents.send"] },
+  "Documents.previewSend": {
+    gap: "Show server-resolved recipients and attachments in the send dialog.",
+  },
+  "Documents.previewFinalInvoice": {
+    gap: "Use the server-calculated final invoice preview in the issue flow.",
+  },
+  "Documents.previewCorrection": {
+    gap: "Use the server-calculated credit note preview in the correction flow.",
+  },
+  "Documents.pdf": { routes: ["documents.pdf"] },
+  "Documents.get": { routes: ["documents.get"] },
+  "Documents.list": { routes: ["documents.list"] },
+  "Documents.history": { routes: ["documents.history"] },
+  "Documents.issue": { routes: ["documents.issueFromInput", "documents.issueDraft"] },
+  "Contacts.fromIco": { gap: "Expose Contacts.fromIco in the corresponding records screen." },
+  "Contacts.archive": { routes: ["contacts.archive"] },
+  "Contacts.get": { routes: ["contacts.get"] },
+  "Contacts.search": { routes: ["contacts.search"] },
+  "Contacts.save": { routes: ["contacts.create", "contacts.update"] },
+  "PriceList.archive": { routes: ["priceList.archive"] },
+  "PriceList.list": { routes: ["priceList.list"] },
+  "PriceList.save": { routes: ["priceList.create", "priceList.update"] },
+  "Expenses.record": { routes: ["expenses.record"] },
+  "Expenses.edit": { routes: ["expenses.edit"] },
+  "Expenses.remove": { routes: ["expenses.remove"] },
+  "Expenses.attach": { routes: ["expenses.attach"] },
+  "Expenses.detach": { routes: ["expenses.detach"] },
+  "Expenses.attachment": { routes: ["expenses.attachment"] },
+  "Expenses.get": { routes: ["expenses.get"] },
+  "Expenses.list": { routes: ["expenses.list"] },
+  "Templates.archive": { routes: ["templates.archive"] },
+  "Templates.resume": { routes: ["templates.resume"] },
+  "Templates.use": { routes: ["templates.use"] },
+  "Templates.get": { routes: ["templates.get"] },
+  "Templates.list": { routes: ["templates.list"] },
+  "Templates.runs": { routes: ["templates.runs"] },
+  "Templates.save": { routes: ["templates.create", "templates.update"] },
+  "Templates.schedule": { routes: ["templates.setSchedule", "templates.removeSchedule"] },
+  "Payments.record": { routes: ["payments.record"] },
+  "Payments.remove": { routes: ["payments.remove"] },
+  "Payments.listFor": { routes: ["payments.listForDocument", "payments.listForExpense"] },
+  "PublicShareLinks.create": { routes: ["shareLinks.create"] },
+  "PublicShareLinks.revoke": { routes: ["shareLinks.revoke"] },
+  "PublicShareLinks.views": { routes: ["shareLinks.views"] },
+  "PublicShareLinks.open": {
+    excluded: "Public share links open in the browser as a token-bearing visitor.",
+  },
+  "PublicShareLinks.pdf": {
+    excluded: "Public share links open in the browser as a token-bearing visitor.",
+  },
+  "PublicShareLinks.logo": {
+    excluded: "Public share links open in the browser as a token-bearing visitor.",
+  },
+  "Reports.run": { routes: ["reports.run"] },
+  "Reports.export": { routes: ["reports.export"] },
+  "Reports.dashboard": { routes: ["reports.dashboard"] },
+  "Reports.fxRate": { routes: ["reports.fxRate"] },
+  "Reports.startExport": {
+    gap: "Add access to this report or expose export status and download in the reports flow.",
+  },
+  "Reports.getExport": {
+    gap: "Add access to this report or expose export status and download in the reports flow.",
+  },
+  "Reports.exportFile": {
+    gap: "Add access to this report or expose export status and download in the reports flow.",
+  },
+  "AddressBooks.list": {
+    gap: "Add address-book settings and contact browsing backed by the existing API.",
+  },
+  "AddressBooks.get": {
+    gap: "Add address-book settings and contact browsing backed by the existing API.",
+  },
+  "AddressBooks.create": {
+    gap: "Add address-book settings and contact browsing backed by the existing API.",
+  },
+  "AddressBooks.update": {
+    gap: "Add address-book settings and contact browsing backed by the existing API.",
+  },
+  "AddressBooks.remove": {
+    gap: "Add address-book settings and contact browsing backed by the existing API.",
+  },
+  "AddressBooks.getBackend": {
+    gap: "Add address-book settings and contact browsing backed by the existing API.",
+  },
+  "AddressBooks.setBackend": { gap: "Add the contacts backend switch to address-book settings." },
+  "AddressBooks.browse": {
+    gap: "Add address-book settings and contact browsing backed by the existing API.",
+  },
+  "AddressBooks.adopt": {
+    gap: "Add address-book settings and contact browsing backed by the existing API.",
+  },
+  "AddressBooks.refresh": {
+    gap: "Add address-book settings and contact browsing backed by the existing API.",
+  },
+  "Inbox.list": { routes: ["notifications.list"] },
+  "Inbox.unreadCount": { routes: ["notifications.unreadCount"] },
+  "Inbox.markRead": { routes: ["notifications.markRead"] },
+  "Inbox.markAllRead": { routes: ["notifications.markAllRead"] },
+  "Inbox.preferences": { routes: ["notifications.getPreferences"] },
+  "Inbox.setPreferences": { routes: ["notifications.updatePreferences"] },
+  "WorkspaceAlertPreferences.get": { routes: ["workspaceNotifications.getPreferences"] },
+  "WorkspaceAlertPreferences.set": { routes: ["workspaceNotifications.updatePreferences"] },
+  "Webhooks.list": { routes: ["workspaceNotifications.listWebhooks"] },
+  "Webhooks.create": { routes: ["workspaceNotifications.createWebhook"] },
+  "Webhooks.update": { routes: ["workspaceNotifications.updateWebhook"] },
+  "Webhooks.remove": { routes: ["workspaceNotifications.deleteWebhook"] },
+  "Webhooks.test": { routes: ["workspaceNotifications.testWebhook"] },
+  "PushDevices.list": { routes: ["notifications.listPushDevices"] },
+  "PushDevices.register": {
+    gap: "Wire device registration to the push permission and enrollment flow.",
+  },
+  "PushDevices.revoke": { routes: ["notifications.revokePushDevice"] },
+  "PushDevices.sendTest": { routes: ["notifications.testPushDevice"] },
+};

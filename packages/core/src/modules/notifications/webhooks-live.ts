@@ -207,7 +207,7 @@ export const WebhooksLive: Layer.Layer<
   }),
 );
 
-const ACTION = "workspace.settings";
+const ACTION = "webhook.manage";
 
 const isTopic = Schema.is(AlertTopic);
 

@@ -79,6 +79,7 @@ export const POLICY = {
   "document.unlock": write("documents", MANAGERS),
   "document.overrideNumber": write("documents", MANAGERS),
   "workspace.settings": write("workspace", MANAGERS),
+  "webhook.manage": { ...write("workspace", MANAGERS), sessionOnly: true },
   "member.invite": write("members", MANAGERS),
   "member.setRole": write("members", MANAGERS),
   "invitation.read": { area: "members", level: "read", roles: MANAGERS },
@@ -87,8 +88,8 @@ export const POLICY = {
   "grant.revoke.all": session("write", MANAGERS),
   // owner only (R1c and workspace lifecycle).
   "member.manageAdmins": write("members", OWNER),
-  "workspace.transferOwnership": write("workspace", OWNER),
-  "workspace.close": write("workspace", OWNER),
+  "workspace.transferOwnership": { ...write("workspace", OWNER), sessionOnly: true },
+  "workspace.close": { ...write("workspace", OWNER), sessionOnly: true },
   // Everyone but the owner (R3: the owner cannot leave).
   "member.leave": write("members", ["admin", "member", "accountant"]),
   // Any Member role, session only (R1d). The edge caps an accountant's grant to read-only.

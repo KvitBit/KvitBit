@@ -13,7 +13,6 @@ import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Predicate from "effect/Predicate";
 import { requestOptions, setLocation, withRevision } from "../conventions";
-import { requireFreshSession } from "./workspace/freshSession";
 
 const bankAccountIdOf = (view: BankAccountView): string | undefined =>
   Predicate.isObjectOrArray(view) &&
@@ -99,9 +98,7 @@ export const WorkspaceGroupLive = HttpApiBuilder.group(
         ),
       )
       .handle("close", ({ payload }) =>
-        Effect.flatMap(RequestCaller, (caller) =>
-          Effect.andThen(requireFreshSession, workspaces.close(caller, payload.confirmName)),
-        ),
+        Effect.flatMap(RequestCaller, (caller) => workspaces.close(caller, payload.confirmName)),
       );
   }),
 );

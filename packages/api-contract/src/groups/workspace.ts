@@ -42,7 +42,7 @@ import {
   PdfBytes,
   Revisioned,
 } from "../http";
-import { Authentication, EdgeGuard, SessionOnly, WorkspaceMember } from "../security";
+import { Authentication, EdgeGuard, FreshSession, SessionOnly, WorkspaceMember } from "../security";
 import { WorkspaceParams } from "./shared";
 
 /** `Workspaces.configureSeries` input without the id (the id travels in the path). */
@@ -162,7 +162,9 @@ export class WorkspaceGroup extends HttpApiGroup.make("workspace")
       payload: CloseWorkspaceInput,
       success: NoContent,
       error: [Invalid.schema, Unauthorized.schema, Unavailable.schema], // fresh session required (rule A6)
-    }).annotate(OpenApi.Summary, "Close the workspace"),
+    })
+      .annotate(OpenApi.Summary, "Close the workspace")
+      .middleware(FreshSession),
   )
   .prefix("/workspaces/:workspaceId")
   .middleware(WorkspaceMember)
@@ -242,7 +244,9 @@ export class TeamGroup extends HttpApiGroup.make("team")
       payload: TransferOwnershipInput,
       success: NoContent,
       error: [Conflict.schema, Unauthorized.schema, NotFound.schema, Unavailable.schema], // Unauthorized: fresh session (A6)
-    }).annotate(OpenApi.Summary, "Transfer workspace ownership"),
+    })
+      .annotate(OpenApi.Summary, "Transfer workspace ownership")
+      .middleware(FreshSession),
   )
   .prefix("/workspaces/:workspaceId")
   .middleware(WorkspaceMember)

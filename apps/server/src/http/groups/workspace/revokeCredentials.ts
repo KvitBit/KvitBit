@@ -5,6 +5,7 @@
 import { transactionWithRetry } from "@kvitbit/adapters/sql";
 import { Unavailable, type UserId, type WorkspaceId } from "@kvitbit/domain/contract";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 
@@ -18,13 +19,15 @@ export const changeMembershipAndRevokeCredentials = Effect.fnUntraced(function* 
   workspaceId: WorkspaceId,
   userId: UserId,
 ) {
-  return yield* transactionWithRetry(
-    Effect.gen(function* () {
-      yield* change;
-      yield* sql`DELETE FROM auth.apikey WHERE workspace_id = ${workspaceId} AND created_by = ${userId}`;
-      yield* sql`DELETE FROM auth.oauth_consent WHERE workspace_id = ${workspaceId} AND user_id = ${userId}`;
-    }),
-  ).pipe(
+  const revoke = Effect.gen(function* () {
+    yield* change;
+    yield* sql`DELETE FROM auth.apikey WHERE workspace_id = ${workspaceId} AND created_by = ${userId}`;
+    yield* sql`DELETE FROM auth.oauth_consent WHERE workspace_id = ${workspaceId} AND user_id = ${userId}`;
+  });
+  const current = yield* Effect.serviceOption(sql.transactionService);
+  // MCP already owns the transaction that claims the approval and records the result.
+  const transaction = Option.isSome(current) ? revoke : transactionWithRetry(revoke);
+  return yield* transaction.pipe(
     Effect.provideService(SqlClient.SqlClient, sql),
     Effect.mapError((error) =>
       SqlError.isSqlError(error) ? Unavailable.make({ dependency: "database" }) : error,

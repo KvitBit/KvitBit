@@ -20,9 +20,9 @@ Effect spellings follow `effect@4.1.4` (`effect/http-api` in the 4.x line; core-
 | Retry safety | `Idempotency-Key` header maps to `RequestOptions.requestKey`. MCP derives the key itself. |
 | Pagination | `cursor` + `limit` (1 to 100, default 50) + typed filters; response is core `Page`. Bounded collections return plain arrays. |
 | Errors | The five core `Schema.TaggedError`s keep their own status. The edge adds seven edge errors (section 3.3). |
-| Binary | Uploads are `multipart/form-data` with one part named `file`. Downloads are plain authenticated `GET`s. No signed URLs in v1. |
+| Binary | Uploads are `multipart/form-data` with one part named `file`. HTTP downloads use authenticated `GET`s. MCP PDF tools can return a signed download link. |
 | Theme | Material 3 `ThemeSource` (preset, seed, or Material Theme Builder JSON) on account preferences and on Workspace branding, resolved server-side to `ResolvedTheme`. |
-| MCP | Stateless Streamable HTTP at `/mcp`, OAuth 2.1 resource server, 28 curated tools, 9 resources. Anything that assigns a document number or sends email needs preview then confirm. |
+| MCP | Stateless Streamable HTTP at `/mcp` with OAuth 2.1. The tool catalog combines legacy tools and tools derived from the HTTP contract. Explicit issuance and delivery tools require preview and confirmation. |
 
 ---
 
@@ -473,7 +473,7 @@ Downloads:
 | `GET /api/v1/share/{token}/logo` | core gap G4 | stored type |
 
 - Response headers: `Content-Type`, `Content-Disposition` (`attachment` by default, `inline` with `?disposition=inline` for in-app viewers; filename in RFC 6266 `filename*=UTF-8''...` form, from `FileDownload.filename`), `Content-Length` when known, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`. Branding images add a strong `ETag` of the content hash and `Cache-Control: private, max-age=300`.
-- Authentication is the same as the rest of the API: the cookie on web (an anchor `href` works), the bearer header on Expo (`downloadAsync` with headers). No signed URLs in v1.
+- HTTP downloads use the normal API credential. Web uses its session cookie and Expo uses its bearer header. A signed MCP PDF link rechecks the OAuth grant, client, and Workspace membership on redemption.
 - The success schema is `HttpApiSchema.asUint8Array` for small bodies and a streamed body for PDFs and exports, so a large export never sits in memory.
 
 ### 3.5 Groups
@@ -909,6 +909,7 @@ Rules for the edge-owned administration endpoints:
 | `addressBooks` | `update` | `PUT {ws}/address-books/{bookId}` | `AddressBooks.update` (expectedRevision) | If-Match | `AddressBookView` (ETag) | `Invalid`, `Conflict` |
 | `addressBooks` | `remove` | `DELETE {ws}/address-books/{bookId}` | `AddressBooks.remove` | If-Match | 204 | `Invalid{in_use}`, `Conflict` |
 | `addressBooks` | `getBackend` | `GET {ws}/contacts-backend` | `AddressBooks.getBackend` | | `ContactsBackendSetting` | |
+| `addressBooks` | `setBackend` | `PUT {ws}/contacts-backend` | `AddressBooks.setBackend` | | `ContactsBackendSetting` | `Invalid`, `NotFound` |
 | `addressBooks` | `browse` | `GET {ws}/address-books/{bookId}/cards?text&cursor&limit` | `AddressBooks.browse` | | `Page<BrowseCard>` | `Invalid`, `Unavailable` |
 | `addressBooks` | `adopt` | `POST {ws}/address-books/{bookId}/cards/adopt` | `AddressBooks.adopt` | Idem | `ContactView` (ETag) | `Invalid`, `Conflict`, `Unavailable` |
 | `addressBooks` | `refresh` | `POST {ws}/contacts/{contactId}/refresh` | `AddressBooks.refresh` | | `{outcome, contact}` | `Invalid`, `Unavailable` |
@@ -1195,7 +1196,7 @@ const ContactDefaults = Schema.Struct({
 
 ### 3.6 Core coverage
 
-Every caller-facing core method has exactly one REST route, except `Workspaces.enter`, which is the `WorkspaceMember` middleware, and three kinds of method that apps/server calls without a route of their own: `Workspaces.recordAccessEvent` (called by the API Key and grant handlers), the dry runs `Documents.previewSend`, `previewFinalInvoice` and `previewCorrection` (MCP two-step previews), and `Workspaces.peekInvitation` and `lookupCompany`, whose routes are `invitations.peek` and `registry.lookupCompany`. The table lists the methods core had before section 9 was resolved; the methods core-ports section 14 added are the G-marked endpoints in 3.5.
+The [HTTP capability map](../../apps/server/src/http/coreCapabilities.ts) connects the core user port to REST routes. Multiple routes can expose distinct input forms of the same operation. The table below describes the original module contracts. Caller resolution and credential audit events use the runtime port.
 
 | Module | Methods | Routes |
 |---|---|---|
@@ -1369,7 +1370,30 @@ Retry keys (core-ports section 1 and 9.1 agree). MCP has no stable tool call id 
 
 ### 6.5 Tool catalog
 
-28 tools. Mode "1" is single-call, "2" is preview then confirm. Annotations: RO `readOnlyHint`, D `destructiveHint`, I `idempotentHint`, O `openWorldHint`. Every tool declares an `inputSchema` and an `outputSchema` generated from the Effect schemas (`JSONSchema.make`), and returns `structuredContent` plus a short text summary.
+MCP originally defined its own tool schemas and a separate hand-written dispatch table. The HTTP contract could add or change an endpoint without touching either MCP table. MCP tests covered the tools already registered. They did not compare the registration against HTTP. That let template editing and recurring schedule management ship through HTTP to web and mobile without reaching MCP.
+
+The [MCP HTTP operation policy](../../apps/server/src/mcp/httpOperations.ts) covers each endpoint in `Api`. An endpoint can use an existing tool or resource, generate a tool, require a session credential, or have a documented channel limit. The policy records pending features and their follow-up separately. The [parity test](../../apps/server/test/mcp/parity.test.ts) reflects the API and checks those decisions against the published tools. New endpoints require a policy entry before CI can pass.
+
+The [core operation catalog](../../packages/core/src/capabilities.ts) checks the user port against the core service interfaces. The runtime port owns the workflow steps and caller-resolution plumbing. The [core parity test](../../apps/server/test/mcp/core-parity.test.ts) checks the catalog against the [HTTP routes](../../apps/server/src/http/coreCapabilities.ts), MCP operation policies, and the [web](../../apps/web/capabilities.ts) and [mobile](../../apps/mobile/capabilities.ts) capability maps. Runtime operations are absent from the user parity inventory. Session and fresh-session requirements are checked against HTTP middleware. The UI maps distinguish channel-specific exclusions from existing feature gaps and name the follow-up for each gap.
+
+Generated tools use the HTTP operation ID in snake case. Their input schema comes from the operation's path parameters, query, and JSON payload. MCP supplies `workspaceId` from the grant and maps top-level `expectedRevision` to HTTP revision handling. For example, `templates_update` takes `params.templateId`, `expectedRevision`, and the template `payload`. Its structured result contains the HTTP response body under `result`.
+
+The dispatcher sends the operation through the registered HTTP handler in the same process. It passes the verified grant through Effect context, bound to the exact operation, and the handler runs its usual authorization, request decoding, and core call. Generated destructive operations and operations that can schedule sending require confirmation. The approval claim and result are recorded through the core request log. Single-call tools that support retries take an `idempotencyKey` namespaced by grant. Confirmation uses the approval key. The first call describes the request and returns the token. The second call requires the same arguments and a valid token.
+
+#### Capability audit
+
+| Area | Gaps addressed by generated tools | Explicit exclusions and existing coverage |
+|---|---|---|
+| Templates and recurring schedules | Get, create, update, and archive templates. Set, remove, and resume schedules. List runs. | The original tools list templates and create documents from them. |
+| Documents, sharing, and payments | Preview documents, email, final invoices, and credit notes. Discard a draft, unlock or cancel, create or revoke share links, list views, and remove a payment. | Existing issue, send, credit, final invoice, and issued-template tools require confirmation. Recording a payment retains its existing behavior, including automatic Payment Tax Document issuance when applicable. |
+| Contacts, price lists, expenses | Get and archive contacts. Create, update, and archive price-list items. Edit and remove expenses and detach attachments. | The attachment-read resource already downloads attachments up to its blob limit. Upload uses HTTP multipart and needs an MCP file input contract. |
+| Workspace, team, and branding | Edit issuing details and settings. Manage bank accounts and numbering series. Manage members and invitations. Read or update branding and remove images. | Closing a Workspace and transferring ownership require a fresh session. Membership removal and leave revoke credentials in the same transaction as the confirmation claim. Branding PDF preview and image transfer need a file transport. Credential management requires a session. |
+| Reports and address books | Dashboard, data export creation and status, and address-book management, browsing, adoption, and refresh. | Report and data-export downloads stream bytes. The JSON tool adapter has no streaming file response. |
+| Account, public access, notifications, and imports | Existing registry lookup remains available to a scoped Workspace grant. | Account, push, OAuth, and webhook administration need a session. Share and invitation visitors use their own tokens. Public configuration, bot challenge, and theme endpoints serve client setup and presentation. Bulk imports need per-area grant checks. |
+
+Web and mobile share the business endpoints above. WebMCP navigation, browser downloads, the browser feedback form, device capture and sharing, offline queues, app updates, and bot-proof solving belong to the client or its HTTP transport. They do not add Workspace operations to the MCP grant. WebMCP's in-page draft tool calls the same document draft endpoint as the apps.
+
+Mode "1" is single-call. Mode "2" requires preview and confirmation. The table below describes the original tools that keep their existing schemas and names. RO stands for `readOnlyHint`, D for `destructiveHint`, I for `idempotentHint`, and O for `openWorldHint`.
 
 | Tool | Flow | Core call | Action (scope) | Mode | Annotations |
 |---|---|---|---|---|---|

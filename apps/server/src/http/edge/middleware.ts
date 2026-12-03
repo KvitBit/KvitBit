@@ -10,6 +10,7 @@ import {
   Authentication,
   CurrentPrincipal,
   EdgeGuard,
+  FreshSession,
   OriginRejected,
   PayloadTooLarge,
   type Principal,
@@ -46,6 +47,8 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { PrincipalResolver } from "../../auth/PrincipalResolver";
 import { HttpConfig } from "../config";
+import { requireFreshSession } from "../groups/workspace/freshSession";
+import { internalApiCaller } from "./internalCaller";
 import { RATE_LIMITS, RateLimiter, type RateLimiterShape, type RateRule } from "./RateLimiter";
 import {
   acceptLanguageLocale,
@@ -75,9 +78,26 @@ const AuthenticationLive = Layer.effect(
   Effect.gen(function* () {
     const resolver = yield* PrincipalResolver;
     const config = yield* HttpConfig;
-    const authenticate = Effect.fnUntraced(function* <A, E, R>(handler: Effect.Effect<A, E, R>) {
+    const authenticate = Effect.fnUntraced(function* <A, E, R>(
+      handler: Effect.Effect<A, E, R>,
+      {
+        group,
+        endpoint,
+      }: {
+        readonly group: { readonly identifier: string };
+        readonly endpoint: { readonly identifier: string };
+      },
+    ) {
       const request = yield* HttpServerRequest.HttpServerRequest;
-      const principal = yield* resolver.fromApiRequest(headersRequest(request, config.appOrigin));
+      const internal = yield* internalApiCaller;
+      const principal = yield* Option.match(internal, {
+        onNone: () => resolver.fromApiRequest(headersRequest(request, config.appOrigin)),
+        onSome: ({ operationId, principal: verified }) =>
+          operationId === `${group.identifier}.${endpoint.identifier}` &&
+          verified.credential._tag === "McpGrant"
+            ? Effect.succeed(verified)
+            : Effect.fail(Unauthorized.make({ reason: "invalid" })),
+      });
       return yield* handler.pipe(
         Effect.provideService(CurrentPrincipal, principal),
         Effect.provideService(RequestCaller, principalCaller(principal)),
@@ -158,7 +178,7 @@ const checkRateLimits = Effect.fnUntraced(function* (
   const credential = principal.credential;
   if (credential._tag === "ApiKey") {
     yield* consumeRateLimit(limiter, `api-key:${credential.keyId}`, RATE_LIMITS.apiKey);
-  } else {
+  } else if (credential._tag === "Session") {
     yield* consumeRateLimit(limiter, `user:${principal.userId}`, RATE_LIMITS.session);
   }
   const special = ENDPOINT_LIMITS[endpointKey];
@@ -201,7 +221,7 @@ const EdgeGuardLive = Layer.effect(
       Effect.fnUntraced(function* (handler, { endpoint, group }) {
         const principal = yield* CurrentPrincipal;
         const request = yield* HttpServerRequest.HttpServerRequest;
-        const endpointKey = `${group.identifier}.${endpoint.name}`;
+        const endpointKey = `${group.identifier}.${endpoint.identifier}`;
 
         yield* checkWriteOrigin(request, principal, config.trustedOrigins);
         yield* checkRateLimits(limiter, principal, endpointKey);
@@ -225,6 +245,11 @@ const SessionOnlyLive = Layer.succeed(
       return yield* handler;
     }),
   ),
+);
+
+const FreshSessionLive = Layer.succeed(
+  FreshSession,
+  FreshSession.of((handler) => Effect.andThen(requireFreshSession, handler)),
 );
 
 // --- WorkspaceMember ---------------------------------------------------------------------------
@@ -353,6 +378,7 @@ export const EdgeMiddlewareLive = Layer.mergeAll(
   AuthenticationLive,
   EdgeGuardLive,
   SessionOnlyLive,
+  FreshSessionLive,
   WorkspaceMemberLive,
   ShareLinkVisitorLive,
 );

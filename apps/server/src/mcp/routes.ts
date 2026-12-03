@@ -11,9 +11,11 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
+import type * as SqlClient from "effect/sql/SqlClient";
 import { protectedResourceMetadata } from "./caller";
 import { McpConfig } from "./config";
 import { McpConfirmationsLive } from "./confirmation";
+import { HttpToolRouter, responseError } from "./httpDispatch";
 import { handlePdfDownload } from "./pdfDownload";
 import { handleMcpPost, type McpTransportServices } from "./transport";
 
@@ -32,7 +34,9 @@ const methodNotAllowed = HttpServerResponse.jsonUnsafe(
 export const McpRoutesLive = HttpRouter.use(
   Effect.fn("registerMcpRoutes")(function* (router: HttpRouter.HttpRouter) {
     const config = yield* McpConfig;
-    const services = yield* Effect.context<McpTransportServices>();
+    const services = yield* Effect.context<
+      Exclude<McpTransportServices, HttpToolRouter> | SqlClient.SqlClient
+    >();
     const metadata = protectedResourceMetadata(config.appOrigin);
     const metadataResponse = Effect.succeed(
       HttpServerResponse.jsonUnsafe(metadata, {
@@ -45,11 +49,17 @@ export const McpRoutesLive = HttpRouter.use(
     yield* router.add("GET", "/.well-known/oauth-protected-resource/mcp", metadataResponse);
     yield* router.add("GET", MCP_PATH, Effect.succeed(methodNotAllowed));
     yield* router.add("DELETE", MCP_PATH, Effect.succeed(methodNotAllowed));
+    // The router erases individual endpoint error types. Normalize them at this boundary.
+    // @effect-diagnostics-next-line anyUnknownInErrorContext:off
+    const apiDispatch = router.asHttpEffect().pipe(Effect.mapError(responseError));
     yield* router.add(
       "POST",
       MCP_PATH,
       Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
-        handleMcpPost(request, config).pipe(Effect.provideContext(services)),
+        handleMcpPost(request, config).pipe(
+          Effect.provideService(HttpToolRouter, apiDispatch),
+          Effect.provideContext(services),
+        ),
       ),
     );
     yield* router.add(

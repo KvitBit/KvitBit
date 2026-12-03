@@ -14,6 +14,7 @@ import {
   Api,
   Authentication,
   EdgeGuard,
+  FreshSession,
   InvalidBotProof,
   OriginRejected,
   PayloadTooLarge,
@@ -107,6 +108,7 @@ addressBooks create POST {ws}/address-books 201 IE
 addressBooks update PUT {ws}/address-books/:bookId 200 ME
 addressBooks remove DELETE {ws}/address-books/:bookId 204 M
 addressBooks getBackend GET {ws}/contacts-backend 200 -
+addressBooks setBackend PUT {ws}/contacts-backend 200 -
 addressBooks browse GET {ws}/address-books/:bookId/cards 200 -
 addressBooks adopt POST {ws}/address-books/:bookId/cards/adopt 200 IE
 addressBooks refresh POST {ws}/contacts/:contactId/refresh 200 -
@@ -133,6 +135,9 @@ documents unlock POST {ws}/documents/:documentId/unlock 200 E
 documents cancel POST {ws}/documents/:documentId/cancel 200 I
 documents correct POST {ws}/documents/:documentId/credit-notes 201 IE
 documents issueFinalInvoice POST {ws}/documents/:documentId/final-invoice 201 IE
+documents previewSend POST {ws}/documents/:documentId/deliveries/preview 200 -
+documents previewFinalInvoice POST {ws}/documents/:documentId/final-invoice/preview 200 -
+documents previewCorrection POST {ws}/documents/:documentId/credit-notes/preview 200 -
 documents send POST {ws}/documents/:documentId/deliveries 202 I
 documents pdf GET {ws}/documents/:documentId/pdf bin -
 documents history GET {ws}/documents/:documentId/history 200 -
@@ -273,10 +278,10 @@ const hasError = (r: Reflected, status: number, sample: ErrorSample): boolean =>
   Arr.some(r.errors.get(status) ?? [], (schema) => Schema.is(schema)(sample));
 
 describe("Api definition integrity", () => {
-  test("has exactly the spec's 26 groups and 134 endpoints", () => {
+  test("has exactly the spec's 26 groups and 138 endpoints", () => {
     expect(new Set(Arr.map(reflected, (r) => r.group)).size).toBe(26);
-    expect(reflected.length).toBe(134);
-    expect(spec.length).toBe(134);
+    expect(reflected.length).toBe(138);
+    expect(spec.length).toBe(138);
   });
 
   test.each(Arr.map(spec, (row) => [`${row.group}.${row.name}`, row] as const))(
@@ -341,7 +346,7 @@ describe("Api definition integrity", () => {
     }
   });
 
-  test("middleware runs SchemaErrors → Authentication → EdgeGuard → SessionOnly → WorkspaceMember", () => {
+  test("middleware orders authentication, credential checks, and workspace entry", () => {
     // HttpApiBuilder applies an endpoint's middleware in insertion order, each wrapping the
     // previous result, so execution order is the reverse of the reflected (insertion) order.
     const schema = SchemaErrors.key;
@@ -370,9 +375,12 @@ describe("Api definition integrity", () => {
             ? [schema, auth, guard, session]
             : [schema]
           : (expectations.get(r.group) ?? [schema, auth, guard, member]);
+      const fresh =
+        (r.group === "workspace" && r.name === "close") ||
+        (r.group === "team" && r.name === "transferOwnership");
       expect([`${r.group}.${r.name}`, [...r.middleware].reverse()]).toEqual([
         `${r.group}.${r.name}`,
-        [...expected],
+        fresh ? [...expected, FreshSession.key] : expected,
       ]);
     }
   });
@@ -530,6 +538,9 @@ documents.unlock Documents.unlock NotFound,Conflict,Invalid,Unavailable,Forbidde
 documents.cancel Documents.cancel NotFound,Forbidden,Invalid,Conflict,Unavailable
 documents.correct Documents.correct NotFound,Forbidden,Invalid,Conflict,Unavailable
 documents.issueFinalInvoice Documents.issueFinalInvoice NotFound,Forbidden,Invalid,Conflict,Unavailable
+documents.previewSend Documents.previewSend Invalid,NotFound,Conflict,Unavailable,Forbidden
+documents.previewFinalInvoice Documents.previewFinalInvoice Invalid,NotFound,Conflict,Unavailable,Forbidden
+documents.previewCorrection Documents.previewCorrection Invalid,NotFound,Conflict,Unavailable,Forbidden
 documents.send Documents.send NotFound,Conflict,Invalid,Unavailable,Forbidden
 documents.pdf Documents.pdf NotFound,Unavailable,Forbidden
 documents.history Documents.history NotFound,Unavailable,Forbidden
@@ -542,6 +553,7 @@ addressBooks.create AddressBooks.create Invalid,Conflict,Unavailable,Forbidden
 addressBooks.update AddressBooks.update Invalid,NotFound,Conflict,Unavailable,Forbidden
 addressBooks.remove AddressBooks.remove Invalid,NotFound,Conflict,Unavailable,Forbidden
 addressBooks.getBackend AddressBooks.getBackend Unavailable,Forbidden
+addressBooks.setBackend AddressBooks.setBackend Invalid,NotFound,Unavailable,Forbidden
 addressBooks.browse AddressBooks.browse Invalid,NotFound,Unavailable,Forbidden
 addressBooks.adopt AddressBooks.adopt Invalid,NotFound,Conflict,Unavailable,Forbidden
 addressBooks.refresh AddressBooks.refresh Invalid,NotFound,Unavailable,Forbidden

@@ -231,6 +231,39 @@ export class DocumentsGroup extends HttpApiGroup.make("documents")
       .annotate(Revisioned, true),
   )
   .add(
+    HttpApiEndpoint.post("previewSend", "/:documentId/deliveries/preview", {
+      params: DocParams,
+      payload: SendInput,
+      success: Schema.Struct({
+        purpose: DeliveryPurpose,
+        to: Schema.Array(Schema.String),
+        language: Locale,
+        subject: Schema.String,
+        attachments: Schema.Array(
+          Schema.Struct({ filename: Schema.String, contentType: Schema.String }),
+        ),
+        armsReminders: Schema.Boolean,
+      }),
+      error: CoreErrors,
+    }).annotate(OpenApi.Summary, "Preview document email"),
+  )
+  .add(
+    HttpApiEndpoint.post("previewFinalInvoice", "/:documentId/final-invoice/preview", {
+      params: DocParams,
+      payload: FinalInvoiceInput,
+      success: DocumentView,
+      error: CoreErrors,
+    }).annotate(OpenApi.Summary, "Preview the final invoice"),
+  )
+  .add(
+    HttpApiEndpoint.post("previewCorrection", "/:documentId/credit-notes/preview", {
+      params: DocParams,
+      payload: CorrectionInput,
+      success: DocumentView,
+      error: CoreErrors,
+    }).annotate(OpenApi.Summary, "Preview a credit note"),
+  )
+  .add(
     HttpApiEndpoint.post("send", "/:documentId/deliveries", {
       params: DocParams,
       headers: IdempotencyHeaders,

@@ -2,13 +2,11 @@ import {
   CONFIRMATION_TTL_SECONDS,
   ConfirmationToken,
   confirmationBoundArgs,
-  type McpToolName,
   mcpConfirmRequestKey,
 } from "@kvitbit/api-contract";
 import { StoreUnavailable } from "@kvitbit/core/ports";
 import {
   Conflict,
-  type CoreError,
   Invalid,
   NotFound,
   type RequestKey,
@@ -98,7 +96,7 @@ export interface ConfirmationContext {
   readonly workspaceId: WorkspaceId;
   readonly grantId: string;
   readonly userId: UserId;
-  readonly tool: McpToolName;
+  readonly tool: string;
 }
 
 type BoundArgs = Schema.JsonObject;
@@ -218,13 +216,13 @@ const mintConfirmation = Effect.fn("mintMcpConfirmation")(
   Effect.catchTag("SqlError", () => Unavailable.make({ dependency: "database" })),
 );
 
-const confirmMutation = Effect.fn("confirmMcpMutation")(function* <A, R>(
+const confirmMutation = Effect.fn("confirmMcpMutation")(function* <A, E, R>(
   sql: SqlClient.SqlClient,
   context: ConfirmationContext,
   args: BoundArgs,
   token: ConfirmationToken,
   subject: ConfirmationSubject | undefined,
-  execute: (requestKey: RequestKey) => Effect.Effect<A, CoreError, R>,
+  execute: (requestKey: RequestKey) => Effect.Effect<A, E, R>,
 ) {
   const binding = sql`
       token_hash = ${sha256(token)} AND grant_id = ${context.grantId}
@@ -266,12 +264,12 @@ const confirmMutation = Effect.fn("confirmMcpMutation")(function* <A, R>(
 const makeConfirmations = (sql: SqlClient.SqlClient) => ({
   mint: (context: ConfirmationContext, args: BoundArgs, subjectRevision: number | null) =>
     mintConfirmation(sql, context, args, subjectRevision),
-  confirm: <A, R>(
+  confirm: <A, E, R>(
     context: ConfirmationContext,
     args: BoundArgs,
     token: ConfirmationToken,
     subject: ConfirmationSubject | undefined,
-    execute: (requestKey: RequestKey) => Effect.Effect<A, CoreError, R>,
+    execute: (requestKey: RequestKey) => Effect.Effect<A, E, R>,
   ) => confirmMutation(sql, context, args, token, subject, execute),
 });
 
