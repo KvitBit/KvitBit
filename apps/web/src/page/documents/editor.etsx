@@ -80,6 +80,7 @@ import {
   BankAccountData,
   ContactOptionData,
   canRole,
+  clearableSourceBadge,
   decimalToInput,
   delayCommand,
   fmtDate,
@@ -271,7 +272,7 @@ const CopyTable: Copy<
     previewQr: "Platební QR kód",
     needContact: "Vyberte prosím odběratele.",
     needLines: "Přidejte alespoň jednu položku s popisem a cenou.",
-    clearOverride: "Použít výchozí",
+    clearOverride: "Obnovit výchozí",
     draftPreviewNumber: "KONCEPT",
   },
   en: {
@@ -353,7 +354,7 @@ const CopyTable: Copy<
     previewQr: "Payment QR code",
     needContact: "Please select a customer.",
     needLines: "Add at least one line item with a description and price.",
-    clearOverride: "Use default",
+    clearOverride: "Reset to default",
     draftPreviewNumber: "DRAFT",
   },
 };
@@ -2512,21 +2513,14 @@ const renderCurrencyField = (
       <label class={ui.fieldLabel} for="editor-currency">
         {txt(locale, "currency")}
       </label>
-      <div class={ui.row}>
-        {[
-          sourceBadge(locale, effective.currency.source),
-          ...(effective.currency.overridden
-            ? [
-                <Button
-                  label={txt(locale, "clearOverride")}
-                  onClick={send(Message.ClearedCurrency())}
-                  variant="ghost"
-                  small={true}
-                />,
-              ]
-            : []),
-        ]}
-      </div>
+      {effective.currency.overridden
+        ? clearableSourceBadge({
+            locale,
+            source: effective.currency.source,
+            onClear: send(Message.ClearedCurrency()),
+            label: txt(locale, "clearOverride"),
+          })
+        : sourceBadge(locale, effective.currency.source)}
     </div>
     <Select
       id="editor-currency"

@@ -459,13 +459,35 @@ export const Checkbox = (o: {
 
 export type BadgeTone = "neutral" | "paid" | "proforma" | "overdue" | "draft" | "error" | "outline";
 
+/** With `onClear`, a small × chip overlays the badge corner; it shows on hover, focus, or touch. */
 export const Badge = ({
   label,
   tone = "neutral",
+  onClear,
+  clearLabel,
 }: {
   readonly label: string;
   readonly tone?: BadgeTone | undefined;
-}): Markup => <span class={badgeVariants({ tone })}>{label}</span>;
+  readonly onClear?: Action | undefined;
+  readonly clearLabel?: string | undefined;
+}): Markup =>
+  onClear === undefined ? (
+    <span class={badgeVariants({ tone })}>{label}</span>
+  ) : (
+    <span class="group/badge relative inline-flex">
+      <span class={badgeVariants({ tone })}>{label}</span>
+      <UiButton onAction={onClear}>
+        <button
+          type="button"
+          aria-label={clearLabel}
+          title={clearLabel}
+          class="absolute -top-1.5 -right-1.5 inline-flex size-4 cursor-pointer items-center justify-center rounded-full border border-outline-variant bg-surface-container-high text-on-surface-variant opacity-0 transition-opacity hover:text-on-surface focus-visible:opacity-100 group-hover/badge:opacity-100 pointer-coarse:opacity-100 [&_svg]:size-2.5"
+        >
+          <Icon name="close" />
+        </button>
+      </UiButton>
+    </span>
+  );
 
 export const Card = <R = never>({
   flat = false,
