@@ -20,87 +20,115 @@ const renderAreaControls = () => {
     { id: "highlight", "aria-hidden": "true", hidden: "" },
     highlightTag,
   );
-  const areaScrim = create("div", { id: "area-scrim", "aria-hidden": "true", hidden: "" });
   const areaSize = create("span", {});
   const areaSelection = create(
     "div",
     { id: "area-selection", "aria-hidden": "true", hidden: "" },
     areaSize,
   );
-  return { highlight, highlightTag, areaScrim, areaSelection, areaSize };
+  return { highlight, highlightTag, areaSelection, areaSize };
 };
 
 const renderToolbarControls = () => {
-  const review = create("button", { type: "button", hidden: "" });
+  const pinList = create("ul", { class: "pin-list", id: "pin-list", hidden: "" });
+  const review = create("button", {
+    type: "button",
+    hidden: "",
+    "aria-expanded": "false",
+    "aria-controls": "pin-list",
+  });
   const pickLabel = create("span", {});
   const pick = create(
     "button",
-    { id: "pick", type: "button", "aria-pressed": "false", "aria-keyshortcuts": "k" },
+    { id: "pick", type: "button", "aria-pressed": "false", "aria-keyshortcuts": "f" },
     pickLabel,
-    create("kbd", { "aria-hidden": "true" }, "K"),
+    create("kbd", { "aria-hidden": "true" }, "F"),
   );
   const pickError = create("p", { class: "error picker-error", hidden: "" });
-  const toolbar = create("div", { class: "toolbar" }, pickError, review, pick);
-  return { toolbar, pickError, review, pick, pickLabel };
+  const toolbar = create("div", { class: "toolbar" }, pinList, pickError, review, pick);
+  return { toolbar, pinList, pickError, review, pick, pickLabel };
 };
 
-const renderScreenshotControls = () => {
-  const screenshotImage = create("img", { class: "screenshot-image" });
-  const screenshotMeta = create("span", { class: "screenshot-meta" });
-  const retakeArea = create("button", { type: "button" });
-  const removeScreenshot = create("button", { type: "button" });
-  const screenshotBox = create(
-    "div",
-    { class: "screenshot", hidden: "" },
-    screenshotImage,
-    create("div", { class: "screenshot-bar" }, screenshotMeta, retakeArea, removeScreenshot),
-  );
-  return { screenshotBox, screenshotImage, screenshotMeta, retakeArea, removeScreenshot };
-};
-
-const renderComposerControls = (screenshotBox: HTMLDivElement) => {
+const renderComposerControls = () => {
+  const previous = create("button", { type: "button", class: "chevron" }, "‹");
   const position = create("strong", { id: "pin-position" });
+  const next = create("button", { type: "button", class: "chevron" }, "›");
   const close = create("button", { type: "button" }, "×");
-  const selector = create("code", {});
+  const attachments = create("ul", { class: "attachments" });
+  const add = create("button", { type: "button", class: "add-attachment" }, "+");
   const commentLabel = create("label", { for: "comment" });
   const comment = create("textarea", { id: "comment", rows: "3", required: "" });
-  const add = create("button", { type: "button" });
-  const attachArea = create("button", { type: "button" });
-  const remove = create("button", { type: "button" });
   const sendButton = create("button", { type: "submit", class: "primary" });
   const error = create("p", { class: "error", role: "alert", hidden: "" });
   const composer = create(
     "form",
     { class: "composer", "aria-labelledby": "pin-position", autocomplete: "off", hidden: "" },
-    create("header", {}, position, close),
-    selector,
-    screenshotBox,
+    create("header", {}, create("div", { class: "pager" }, previous, position, next), close),
+    create("div", { class: "gallery" }, attachments, add),
     commentLabel,
     comment,
-    create("div", { class: "actions" }, add, attachArea, remove, sendButton),
+    create("div", { class: "actions" }, sendButton),
     error,
   );
   return {
     composer,
+    previous,
     position,
-    selector,
+    next,
+    attachments,
+    add,
     commentLabel,
     comment,
-    add,
-    attachArea,
-    remove,
     close,
     send: sendButton,
     error,
   };
 };
 
+export const renderAttachment = ({
+  previewUrl,
+  alt,
+  removeLabel,
+}: {
+  readonly previewUrl: string;
+  readonly alt: string;
+  readonly removeLabel: string;
+}): { readonly item: HTMLLIElement; readonly remove: HTMLButtonElement } => {
+  const remove = create(
+    "button",
+    { type: "button", class: "remove-attachment", "aria-label": removeLabel },
+    "×",
+  );
+  const item = create(
+    "li",
+    { class: "attachment" },
+    create("img", { src: previewUrl, alt }),
+    remove,
+  );
+  return { item, remove };
+};
+
+export const renderPinListItem = ({
+  label,
+  detail,
+}: {
+  readonly label: string;
+  readonly detail: string;
+}): { readonly item: HTMLLIElement; readonly open: HTMLButtonElement } => {
+  const open = create(
+    "button",
+    { type: "button" },
+    create("strong", {}, label),
+    create("span", { class: "pin-detail" }, detail),
+  );
+  return { item: create("li", {}, open), open };
+};
+
 export const renderFeedbackControls = (root: ShadowRoot) => {
   const overlay = renderAreaControls();
   const markers = create("div", {});
   const toolbarControls = renderToolbarControls();
-  const screenshotControls = renderScreenshotControls();
-  const composerControls = renderComposerControls(screenshotControls.screenshotBox);
+  const composerControls = renderComposerControls();
   const issue = create("a", { target: "_blank", rel: "noopener noreferrer" });
   const dismiss = create("button", { type: "button" }, "×");
   const toast = create("div", { class: "toast", hidden: "" }, issue, dismiss);
@@ -109,7 +137,6 @@ export const renderFeedbackControls = (root: ShadowRoot) => {
   root.append(
     create("style", {}, css),
     overlay.highlight,
-    overlay.areaScrim,
     overlay.areaSelection,
     markers,
     toolbarControls.toolbar,
@@ -124,7 +151,7 @@ export const renderFeedbackControls = (root: ShadowRoot) => {
     pickLabel: toolbarControls.pickLabel,
     pickError: toolbarControls.pickError,
     review: toolbarControls.review,
-    ...screenshotControls,
+    pinList: toolbarControls.pinList,
     ...composerControls,
     toast,
     issue,

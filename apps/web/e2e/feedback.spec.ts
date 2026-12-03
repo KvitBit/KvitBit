@@ -1,8 +1,4 @@
-import {
-  decodeFeedbackScreenshotBytes,
-  FEEDBACK_LIMITS,
-  FeedbackSubmission,
-} from "@kvitbit/api-contract";
+import { decodeFeedbackScreenshotBytes, FeedbackSubmission } from "@kvitbit/api-contract";
 import { expect, type Page, test } from "@playwright/test";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -13,7 +9,7 @@ const privateFeedbackPattern = /fixture-secret|private-fragment/;
 const privateSharePattern = /demo-unpaid-czk|fixture-secret|private-fragment/;
 const hiddenTextPattern = /fixture-hidden-text/i;
 const signInPathPattern = /\/sign-in$/;
-const reviewButtonPattern = /^Review /;
+const pinsButtonPattern = /^Pins /;
 
 const submissionJson = Schema.fromJsonString(FeedbackSubmission);
 const jsonBody = Schema.fromJsonString(Schema.Json);
@@ -39,10 +35,30 @@ const session = (page: Page, feedbackEnabled: boolean) =>
     await route.fulfill({ response, json: { ...(await response.json()), feedbackEnabled } });
   });
 
+const elementsOf = (submission: FeedbackSubmission) =>
+  Arr.flatMap(submission.attachments, ({ element }) => (element === undefined ? [] : [element]));
+
+const areaAround = async (page: Page, selector: string) => {
+  const box = await page.locator(selector).first().boundingBox();
+  if (box === null) throw new Error(`Missing bounds for ${selector}`);
+  const startX = Math.max(8, Math.round(box.x) - 12);
+  const startY = Math.max(8, Math.round(box.y) - 12);
+  const endX = Math.round(box.x + Math.max(box.width, 140)) + 16;
+  const endY = Math.round(box.y + Math.max(box.height, 48)) + 32;
+  return { startX, startY, endX, endY };
+};
+
+const drag = async (page: Page, area: Awaited<ReturnType<typeof areaAround>>) => {
+  await page.mouse.move(area.startX, area.startY);
+  await page.mouse.down();
+  await page.mouse.move(area.endX, area.endY, { steps: 6 });
+  await page.mouse.up();
+};
+
 const captureSubmission = async (page: Page, comment: string) => {
   const issueUrl = "https://github.com/example/kvitbit/issues/43";
   await page.route("**/api/feedback", (route) =>
-    route.fulfill({ status: 201, json: { issueNumber: 43, issueUrl, title: "Visual feedback" } }),
+    route.fulfill({ status: 201, json: { issueNumber: 43, issueUrl, title: "Feedback" } }),
   );
   const picker = page.locator(overlay);
   await picker.getByRole("textbox", { name: "What should change?" }).fill(comment);
@@ -64,26 +80,25 @@ if (!("Bun" in globalThis)) {
     await session(page, false);
     await page.goto(dashboard);
     await expect(page.locator("#main h1")).toBeVisible();
-    await page.keyboard.press("k");
+    await page.keyboard.press("f");
     await expect(page.locator(overlay)).toHaveCount(0);
     expect(loaded).toEqual([]);
   });
 
-  test("toggles picking with k and leaves text entry alone", async ({ page }, info) => {
+  test("toggles picking with f and leaves text entry alone", async ({ page }, info) => {
     await session(page, true);
     await page.goto(dashboard);
     const picker = page.locator(overlay);
-    const launch = picker.getByRole("button", { name: "Visual feedback", exact: true });
+    const launch = picker.getByRole("button", { name: "Feedback", exact: true });
     const stop = picker.getByRole("button", { name: "Stop picking", exact: true });
     const hint = picker.locator("#pick kbd");
-    await expect(launch).toHaveAttribute("aria-keyshortcuts", "k");
-    await expect(hint).toHaveText("K");
+    await expect(launch).toHaveAttribute("aria-keyshortcuts", "f");
+    await expect(hint).toHaveText("F");
     await expect(hint).toBeVisible({ visible: info.project.name === "desktop" });
 
-    await page.keyboard.press("k");
+    await page.keyboard.press("f");
     await expect(stop).toHaveAttribute("aria-pressed", "true");
-    await expect(hint).toHaveText("K");
-    await page.keyboard.press("k");
+    await page.keyboard.press("f");
     await expect(launch).toHaveAttribute("aria-pressed", "false");
     await expect(launch).toBeFocused();
 
@@ -100,25 +115,51 @@ if (!("Bun" in globalThis)) {
     for (const id of ["shortcut-input", "shortcut-textarea", "shortcut-editor"]) {
       const field = page.locator(`#${id}`);
       await field.focus();
-      await page.keyboard.press("k");
+      await page.keyboard.press("f");
       const contents = () => (id === "shortcut-editor" ? field.textContent() : field.inputValue());
-      await expect.poll(contents).toBe("k");
+      await expect.poll(contents).toBe("f");
       await expect(launch).toHaveAttribute("aria-pressed", "false");
     }
 
     await launch.focus();
-    await page.keyboard.press("k");
+    await page.keyboard.press("f");
     await page.locator("#main h1").click();
     const comment = picker.getByRole("textbox", { name: "What should change?" });
     await expect(comment).toBeFocused();
-    await page.keyboard.press("k");
-    await expect(comment).toHaveValue("k");
+    await page.keyboard.press("f");
+    await expect(comment).toHaveValue("f");
     await expect(launch).toHaveAttribute("aria-pressed", "false");
 
     await picker.getByRole("button", { name: "Close" }).focus();
-    await page.keyboard.press("k");
+    await page.keyboard.press("f");
     await expect(stop).toHaveAttribute("aria-pressed", "true");
     await expect(comment).toBeHidden();
+  });
+
+  test("sends on Enter and inserts a line break on Ctrl or Cmd+Enter", async ({ page }) => {
+    await session(page, true);
+    await page.goto(dashboard);
+    const issueUrl = "https://github.com/example/kvitbit/issues/44";
+    const requests: string[] = [];
+    await page.route("**/api/feedback", async (route) => {
+      requests.push(route.request().postData() ?? "");
+      await route.fulfill({ status: 201, json: { issueNumber: 44, issueUrl, title: "Feedback" } });
+    });
+    const picker = page.locator(overlay);
+    await picker.getByRole("button", { name: "Feedback", exact: true }).click();
+    await page.locator("#main h1").click();
+    const comment = picker.getByRole("textbox", { name: "What should change?" });
+    await expect(comment).toBeFocused();
+    await comment.pressSequentially("First line");
+    await page.keyboard.press("Control+Enter");
+    await page.keyboard.press("Meta+Enter");
+    await comment.pressSequentially("Third line");
+    await expect(comment).toHaveValue("First line\n\nThird line");
+    expect(requests).toEqual([]);
+    await page.keyboard.press("Enter");
+    await expect(picker.getByRole("link", { name: "GitHub issue #44 created" })).toBeVisible();
+    const [payload] = requests;
+    expect(readSubmission(payload ?? null).submission.comment).toBe("First line\n\nThird line");
   });
 
   test("keeps Ctrl+K and Cmd+K for the workspace switcher", { tag: "@desktop" }, async ({
@@ -126,7 +167,7 @@ if (!("Bun" in globalThis)) {
   }) => {
     await session(page, true);
     await page.goto(dashboard);
-    const launch = page.locator(overlay).getByRole("button", { name: "Visual feedback" });
+    const launch = page.locator(overlay).getByRole("button", { name: "Feedback", exact: true });
     const switcher = page.getByTestId("workspace-switcher");
     await expect(launch).toBeVisible();
     for (const [platform, key] of [
@@ -147,51 +188,22 @@ if (!("Bun" in globalThis)) {
     }
   });
 
-  test("ignores k after the pathname changes and at the pin limit", async ({ page }) => {
+  test("ignores f after the pathname changes", async ({ page }) => {
     await session(page, true);
     await page.goto(dashboard);
-    const picker = page.locator(overlay);
-    const launch = picker.getByRole("button", { name: "Visual feedback", exact: true });
+    const launch = page.locator(overlay).getByRole("button", { name: "Feedback", exact: true });
     await expect(launch).toBeEnabled();
-    const unhandled = await page.evaluate((pinLimit) => {
+    const unhandled = await page.evaluate(() => {
       const originalUrl = location.href;
       history.replaceState(history.state, "", "/legal/terms");
       const unhandledKey = document.body.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "k", bubbles: true, cancelable: true }),
+        new KeyboardEvent("keydown", { key: "f", bubbles: true, cancelable: true }),
       );
       history.replaceState(history.state, "", originalUrl);
-
-      const targets = document.createElement("section");
-      for (let i = 1; i <= pinLimit; i++) {
-        const target = document.createElement("p");
-        target.id = `shortcut-pin-${i}`;
-        target.tabIndex = -1;
-        target.textContent = `Shortcut pin ${i}`;
-        targets.append(target);
-      }
-      document.querySelector("#main")?.append(targets);
       return unhandledKey;
-    }, FEEDBACK_LIMITS.pins);
+    });
     expect(unhandled).toBe(true);
     await expect(launch).toHaveAttribute("aria-pressed", "false");
-
-    for (let i = 1; i <= FEEDBACK_LIMITS.pins; i++) {
-      await launch.focus();
-      await page.keyboard.press("k");
-      await page.locator(`#shortcut-pin-${i}`).press("Enter");
-      await expect(picker.getByText(`Pin ${i} of ${i}`)).toBeVisible();
-    }
-    const comment = picker.getByRole("textbox", { name: "What should change?" });
-    await expect(launch).toBeDisabled();
-    await picker.getByRole("button", { name: "Close" }).focus();
-    await page.keyboard.press("k");
-    await expect(launch).toHaveAttribute("aria-pressed", "false");
-    await expect(comment).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(comment).toBeHidden();
-    await expect(launch).toBeEnabled();
-    await expect(launch).toBeFocused();
-    await expect(picker.getByRole("button", { name: reviewButtonPattern })).toBeHidden();
   });
 
   test.describe("Czech labels", () => {
@@ -202,27 +214,26 @@ if (!("Bun" in globalThis)) {
       await page.goto(dashboard);
       const picker = page.locator(overlay);
       await expect(
-        picker.getByRole("button", { name: "Vizuální zpětná vazba", exact: true }),
-      ).toHaveAttribute("aria-keyshortcuts", "k");
-      await expect(picker.getByRole("button", { name: "Vybrat oblast", exact: true })).toHaveCount(
-        0,
-      );
-      await page.keyboard.press("k");
+        picker.getByRole("button", { name: "Zpětná vazba", exact: true }),
+      ).toHaveAttribute("aria-keyshortcuts", "f");
+      await page.keyboard.press("f");
       await expect(
         picker.getByRole("button", { name: "Ukončit výběr", exact: true }),
       ).toHaveAttribute("aria-pressed", "true");
     });
   });
 
-  test("lets an owner select a screen area and send a screenshot with or without pins", async ({
+  test("captures an area and adds more screenshots to the same feedback with +", async ({
     page,
   }) => {
     await session(page, true);
     await page.goto(dashboard);
     const picker = page.locator(overlay);
-    const launch = picker.getByRole("button", { name: "Visual feedback", exact: true });
+    const launch = picker.getByRole("button", { name: "Feedback", exact: true });
     await expect(launch).toBeVisible();
-    await expect(picker.getByRole("button", { name: "Select area", exact: true })).toHaveCount(0);
+    for (const removed of ["Add a pin", "Attach area", "Remove pin", "Select area"]) {
+      await expect(picker.getByRole("button", { name: removed, exact: true })).toHaveCount(0);
+    }
 
     await launch.click();
     await expect(picker.getByRole("button", { name: "Stop picking", exact: true })).toHaveAttribute(
@@ -233,47 +244,62 @@ if (!("Bun" in globalThis)) {
     await expect(launch).toHaveAttribute("aria-pressed", "false");
     await expect(launch).toBeFocused();
 
+    const area = await areaAround(page, "#main h1");
     await launch.click();
-    const heading = page.locator("#main h1");
-    const box = await heading.boundingBox();
-    if (box === null) throw new Error("Missing dashboard heading bounds");
-    const startX = Math.max(8, Math.round(box.x) - 12);
-    const startY = Math.max(8, Math.round(box.y) - 12);
-    const endX = Math.round(box.x + Math.max(box.width, 140)) + 16;
-    const endY = Math.round(box.y + Math.max(box.height, 48)) + 32;
-
-    await page.mouse.move(startX, startY);
+    await page.mouse.move(area.startX, area.startY);
     await page.mouse.down();
-    await page.mouse.move(endX, endY, { steps: 6 });
+    await page.mouse.move(area.endX, area.endY, { steps: 6 });
     await expect(picker.locator("#area-selection")).toBeVisible();
     await page.mouse.up();
 
-    const preview = picker.getByRole("img", { name: "Selected screen area preview" });
-    await expect(preview).toBeVisible();
+    const first = picker.getByRole("img", { name: "Screenshot 1", exact: true });
+    await expect(first).toBeVisible();
     await expect
       .poll(() =>
-        preview.evaluate(
+        first.evaluate(
           (node) => node instanceof HTMLImageElement && node.complete && node.naturalWidth > 0,
         ),
       )
       .toBe(true);
-    await expect(picker.getByText("Area screenshot", { exact: true })).toBeVisible();
+    await expect(picker.getByText("Pin 1 of 1")).toBeVisible();
 
-    const { submission } = await captureSubmission(page, "Tighten spacing in this header area.");
-    expect(submission.pins).toEqual([]);
-    expect(submission.screenshot).toBeDefined();
-    if (submission.screenshot === undefined) throw new Error("Missing screenshot in submission");
-    expect(submission.screenshot.rect).toEqual({
-      x: startX,
-      y: startY,
-      width: endX - startX,
-      height: endY - startY,
+    // "+" re-enters picking; a clicked element joins the same feedback with its own screenshot.
+    const comment = picker.getByRole("textbox", { name: "What should change?" });
+    await comment.fill("Tighten spacing in this header area.");
+    await picker.getByRole("button", { name: "Add a screenshot", exact: true }).click();
+    await expect(comment).toBeHidden();
+    await page.locator("#main h2").first().click();
+    await expect(picker.getByRole("img", { name: "Screenshot 2", exact: true })).toBeVisible();
+    await expect(picker.getByText("Pin 1 of 1")).toBeVisible();
+    await expect(comment).toHaveValue("Tighten spacing in this header area.");
+
+    // Escape while adding returns to the same feedback without changing it.
+    await picker.getByRole("button", { name: "Add a screenshot", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(comment).toBeVisible();
+    await expect(picker.getByRole("img", { name: "Screenshot 3", exact: true })).toHaveCount(0);
+
+    const { submission, body } = await captureSubmission(
+      page,
+      "Tighten spacing in this header area.",
+    );
+    expect(body).not.toContain("selector");
+    expect(body).not.toContain("domPath");
+    const [areaShot, elementShot] = submission.attachments;
+    if (areaShot === undefined || elementShot === undefined) throw new Error("Missing attachments");
+    expect(submission.attachments).toHaveLength(2);
+    expect(areaShot.element).toBeUndefined();
+    expect(areaShot.screenshot.rect).toEqual({
+      x: area.startX,
+      y: area.startY,
+      width: area.endX - area.startX,
+      height: area.endY - area.startY,
     });
-    expect(submission.screenshot.width).toBeGreaterThanOrEqual(endX - startX);
-    expect(submission.screenshot.height).toBeGreaterThanOrEqual(endY - startY);
-    const decodedBytes = decodeFeedbackScreenshotBytes(submission.screenshot);
-    expect(decodedBytes).toBeDefined();
+    expect(areaShot.screenshot.width).toBeGreaterThanOrEqual(area.endX - area.startX);
+    expect(elementShot.element?.tag).toBe("h2");
+    const decodedBytes = decodeFeedbackScreenshotBytes(areaShot.screenshot);
     expect(decodedBytes?.byteLength ?? 0).toBeGreaterThan(200);
+    expect(decodeFeedbackScreenshotBytes(elementShot.screenshot)).toBeDefined();
 
     // Verify the rendered image contains non-uniform pixels from the real page.
     const distinctColors = await page.evaluate(
@@ -295,183 +321,94 @@ if (!("Bun" in globalThis)) {
         }
         return colors.size;
       },
-      { mimeType: submission.screenshot.mimeType, dataBase64: submission.screenshot.dataBase64 },
+      { mimeType: areaShot.screenshot.mimeType, dataBase64: areaShot.screenshot.dataBase64 },
     );
     expect(distinctColors).toBeGreaterThan(1);
-
-    // Pin an element, attach a screenshot from the composer, then remove and re-attach via drag in picking mode.
-    await picker.getByRole("button", { name: "Visual feedback", exact: true }).click();
-    await heading.click();
-    await expect(picker.getByText("Pin 1 of 1")).toBeVisible();
-    await picker.getByRole("button", { name: "Attach area", exact: true }).click();
-    await page.mouse.move(startX, startY);
-    await page.mouse.down();
-    await page.mouse.move(endX, endY, { steps: 4 });
-    await page.mouse.up();
-    await expect(preview).toBeVisible();
-    await expect(picker.getByText("Pin 1 of 1")).toBeVisible();
-
-    await picker.getByRole("button", { name: "Remove screenshot", exact: true }).click();
-    await expect(preview).toBeHidden();
-    await expect(picker.getByRole("button", { name: "Attach area", exact: true })).toBeVisible();
-
-    await picker.getByRole("button", { name: "Add a pin", exact: true }).click();
-    await page.mouse.move(startX, startY);
-    await page.mouse.down();
-    await page.mouse.move(endX, endY, { steps: 6 });
-    await page.mouse.up();
-    await expect(preview).toBeVisible();
-    const combined = await captureSubmission(page, "Pin plus dragged screenshot.");
-    expect(combined.submission.pins).toHaveLength(1);
-    expect(combined.submission.screenshot).toBeDefined();
+    await expect(picker.getByRole("button", { name: pinsButtonPattern })).toBeHidden();
   });
 
-  test("clears the screenshot and pending comment when dismissing the area dialog", async ({
-    page,
-  }) => {
+  test("removing the last screenshot discards the feedback", async ({ page }) => {
     await session(page, true);
     await page.goto(dashboard);
     const picker = page.locator(overlay);
-    const launch = picker.getByRole("button", { name: "Visual feedback", exact: true });
-    const preview = picker.getByRole("img", { name: "Selected screen area preview" });
+    const launch = picker.getByRole("button", { name: "Feedback", exact: true });
     const comment = picker.getByRole("textbox", { name: "What should change?" });
-    const reviewScreenshot = picker.getByRole("button", { name: "Review screenshot", exact: true });
-
-    const heading = page.locator("#main h1");
-    const box = await heading.boundingBox();
-    if (box === null) throw new Error("Missing dashboard heading bounds");
-    const startX = Math.max(8, Math.round(box.x) - 12);
-    const startY = Math.max(8, Math.round(box.y) - 12);
-    const endX = Math.round(box.x + Math.max(box.width, 140)) + 16;
-    const endY = Math.round(box.y + Math.max(box.height, 48)) + 32;
-
-    const dragArea = async () => {
-      await launch.click();
-      await page.mouse.move(startX, startY);
-      await page.mouse.down();
-      await page.mouse.move(endX, endY, { steps: 4 });
-      await page.mouse.up();
-      await expect(preview).toBeVisible();
-    };
-
-    // Dismissing with the Close button discards the screenshot and pending comment.
-    await dragArea();
-    await comment.fill("Draft comment before clicking close");
-    await picker.getByRole("button", { name: "Close", exact: true }).click();
-    await expect(comment).toBeHidden();
-    await expect(reviewScreenshot).toBeHidden();
-    await expect(launch).toBeFocused();
-
-    // Selecting a new area starts with an empty comment, and Escape discards it too.
-    await dragArea();
-    await expect(comment).toHaveValue("");
-    await comment.fill("Draft comment before pressing Escape");
-    await page.keyboard.press("Escape");
-    await expect(comment).toBeHidden();
-    await expect(reviewScreenshot).toBeHidden();
-    await expect(launch).toBeFocused();
-
-    // Pinning afterwards also starts with an empty comment and no leftover screenshot.
-    await launch.click();
-    await heading.click();
-    await expect(comment).toHaveValue("");
-    await expect(preview).toBeHidden();
-
-    // Attaching a screenshot to a pin and dismissing while empty clears both without leaving empty pins.
-    const pinOne = picker.getByRole("button", { name: "Pin 1", exact: true });
-    const review = picker.getByRole("button", { name: reviewButtonPattern });
-    await picker.getByRole("button", { name: "Attach area", exact: true }).click();
-    await page.mouse.move(startX, startY);
-    await page.mouse.down();
-    await page.mouse.move(endX, endY, { steps: 4 });
-    await page.mouse.up();
-    await expect(preview).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(comment).toBeHidden();
-    await expect(pinOne).toHaveCount(0);
-    await expect(review).toBeHidden();
-    await expect(launch).toBeFocused();
-
-    // Once text is entered on a pin with an attached screenshot, dismissing keeps both for review.
-    await launch.click();
-    await heading.click();
-    await comment.fill("Keep pin and screenshot.");
-    await picker.getByRole("button", { name: "Attach area", exact: true }).click();
-    await page.mouse.move(startX, startY);
-    await page.mouse.down();
-    await page.mouse.move(endX, endY, { steps: 4 });
-    await page.mouse.up();
-    await expect(preview).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(comment).toBeHidden();
-    await expect(pinOne).toBeVisible();
-    await expect(review).toHaveText("Review pins (1) + screenshot");
-    await expect(review).toBeFocused();
-    await review.click();
-    await expect(comment).toHaveValue("Keep pin and screenshot.");
-    await expect(preview).toBeVisible();
-  });
-
-  test("removes pins when dismissing an empty composer and keeps them once typed", async ({
-    page,
-  }) => {
-    await session(page, true);
-    await page.goto(dashboard);
-    const picker = page.locator(overlay);
-    const launch = picker.getByRole("button", { name: "Visual feedback", exact: true });
-    const close = picker.getByRole("button", { name: "Close", exact: true });
-    const comment = picker.getByRole("textbox", { name: "What should change?" });
-    const pinOne = picker.getByRole("button", { name: "Pin 1", exact: true });
-    const pinTwo = picker.getByRole("button", { name: "Pin 2", exact: true });
-    const review = picker.getByRole("button", { name: reviewButtonPattern });
-
-    // Escape on an empty single pin removes it instead of leaving it pending.
     await launch.click();
     await page.locator("#main h1").click();
-    await expect(pinOne).toBeVisible();
+    await comment.fill("Keep me until the last image goes.");
+    await picker.getByRole("button", { name: "Add a screenshot", exact: true }).click();
+    await drag(page, await areaAround(page, "#main h1"));
+    await expect(picker.getByRole("img", { name: "Screenshot 2", exact: true })).toBeVisible();
+
+    await picker.getByRole("button", { name: "Remove screenshot 1", exact: true }).click();
+    await expect(picker.getByRole("img", { name: "Screenshot 2", exact: true })).toHaveCount(0);
+    await expect(comment).toHaveValue("Keep me until the last image goes.");
+    await picker.getByRole("button", { name: "Remove screenshot 1", exact: true }).click();
+    await expect(comment).toBeHidden();
+    await expect(picker.getByRole("button", { name: "Pin 1", exact: true })).toHaveCount(0);
+    await expect(picker.getByRole("button", { name: pinsButtonPattern })).toBeHidden();
+    await expect(launch).toBeFocused();
+  });
+
+  test("lists feedback on the page and pages through it with chevrons", async ({ page }) => {
+    await session(page, true);
+    await page.goto(dashboard);
+    const picker = page.locator(overlay);
+    const launch = picker.getByRole("button", { name: "Feedback", exact: true });
+    const close = picker.getByRole("button", { name: "Close", exact: true });
+    const comment = picker.getByRole("textbox", { name: "What should change?" });
+    const pins = picker.getByRole("button", { name: pinsButtonPattern });
+    const previous = picker.getByRole("button", { name: "Previous pin", exact: true });
+    const next = picker.getByRole("button", { name: "Next pin", exact: true });
+
+    // Closing a feedback without a comment discards it.
+    await launch.click();
+    await page.locator("#main h1").click();
     await expect(comment).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(comment).toBeHidden();
-    await expect(pinOne).toHaveCount(0);
-    await expect(review).toBeHidden();
-    await expect(launch).toBeFocused();
+    await expect(picker.getByRole("button", { name: "Pin 1", exact: true })).toHaveCount(0);
+    await expect(pins).toBeHidden();
 
-    // Close on whitespace-only text removes every pending pin and resets the box.
+    // Each new selection starts its own feedback.
     await launch.click();
     await page.locator("#main h1").click();
-    await picker.getByRole("button", { name: "Add a pin" }).click();
+    await comment.fill("Heading feedback");
+    await close.click();
+    await expect(pins).toHaveText("Pins (1)");
+    await expect(pins).toBeFocused();
+    await launch.click();
     await page.locator("#main h2").first().click();
-    await expect(pinTwo).toBeVisible();
-    await comment.fill("   \n  ");
-    await close.click();
-    await expect(comment).toBeHidden();
-    await expect(pinOne).toHaveCount(0);
-    await expect(pinTwo).toHaveCount(0);
-    await expect(review).toBeHidden();
-    await expect(launch).toBeFocused();
-
-    // Once text is entered, Close and Escape keep the pin pending for review.
-    await launch.click();
-    await page.locator("#main h1").click();
+    await expect(picker.getByText("Pin 2 of 2")).toBeVisible();
     await expect(comment).toHaveValue("");
-    await comment.fill("Keep this draft.");
+    await comment.fill("Summary feedback");
+    await expect(next).toBeDisabled();
+    await previous.click();
+    await expect(picker.getByText("Pin 1 of 2")).toBeVisible();
+    await expect(comment).toHaveValue("Heading feedback");
+    await expect(previous).toBeDisabled();
+    await next.click();
+    await expect(comment).toHaveValue("Summary feedback");
     await close.click();
     await expect(comment).toBeHidden();
-    await expect(pinOne).toBeVisible();
-    await expect(review).toHaveText("Review pins (1)");
-    await expect(review).toBeFocused();
+    await expect(pins).toHaveText("Pins (2)");
 
-    await review.click();
-    await expect(comment).toHaveValue("Keep this draft.");
-    await page.keyboard.press("Escape");
+    // "Pins" opens a list instead of jumping to the last feedback.
+    await pins.click();
+    await expect(pins).toHaveAttribute("aria-expanded", "true");
     await expect(comment).toBeHidden();
-    await expect(pinOne).toBeVisible();
-    await expect(review).toBeFocused();
+    const list = picker.locator("#pin-list");
+    await expect(list.getByRole("button")).toHaveCount(2);
+    await expect(list.getByRole("button").first()).toContainText("Heading feedback");
+    await list.getByRole("button", { name: "Pin 2 Summary feedback · 1 screenshots" }).click();
+    await expect(list).toBeHidden();
+    await expect(picker.getByText("Pin 2 of 2")).toBeVisible();
+    await expect(comment).toHaveValue("Summary feedback");
   });
 
-  test("lets an owner pick multiple elements and send feedback to GitHub", async ({
+  test("keeps feedback after a failed send and sends each feedback as its own issue", async ({
     page,
-  }, info) => {
+  }) => {
     const submissions: ReturnType<typeof readSubmission>[] = [];
     const issueUrl = "https://github.com/example/kvitbit/issues/42";
     const firstResponse = Promise.withResolvers<void>();
@@ -492,33 +429,15 @@ if (!("Bun" in globalThis)) {
     await page.goto(`${dashboard}?token=fixture-secret#private-fragment`);
     await loaded;
     const picker = page.locator(overlay);
-    const launch = picker.getByRole("button", { name: "Visual feedback" });
+    const launch = picker.getByRole("button", { name: "Feedback", exact: true });
     const heading = page.locator("#main h1");
-    await expect(launch).toBeVisible();
     await launch.click();
-    await expect(picker.getByRole("button", { name: "Stop picking" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await page.keyboard.press("Escape");
-    await expect(launch).toHaveAttribute("aria-pressed", "false");
-    await launch.click();
-    if (info.project.name === "desktop") {
-      await heading.hover();
-      await picker.locator("#highlight").waitFor({ state: "visible" });
-      await heading.click();
-    } else {
-      await heading.tap();
-    }
+    await heading.hover();
+    await picker.locator("#highlight").waitFor({ state: "visible" });
+    await heading.click();
     await expect(picker.getByRole("button", { name: "Pin 1", exact: true })).toBeVisible();
-    await expect(picker.getByText("Pin 1 of 1")).toBeVisible();
-
     const comment = picker.getByRole("textbox", { name: "What should change?" });
     await comment.fill("Align the heading and the summary.");
-    await picker.getByRole("button", { name: "Add a pin" }).click();
-    await page.locator("#main h2").first().click();
-    await expect(picker.getByText("Pin 2 of 2")).toBeVisible();
-    await expect(comment).toHaveValue("Align the heading and the summary.");
 
     await page.evaluate(() => {
       const browserConsole = globalThis.console;
@@ -542,7 +461,7 @@ if (!("Bun" in globalThis)) {
       expect(
         await page.evaluate(() =>
           document.body.dispatchEvent(
-            new KeyboardEvent("keydown", { key: "k", bubbles: true, cancelable: true }),
+            new KeyboardEvent("keydown", { key: "f", bubbles: true, cancelable: true }),
           ),
         ),
       ).toBe(true);
@@ -566,8 +485,8 @@ if (!("Bun" in globalThis)) {
     const { submission: first } = firstRequest;
     const { submission: second } = secondRequest;
     expect(first.comment).toBe("Align the heading and the summary.");
-    expect(Arr.map(first.pins, (pin) => pin.tag)).toEqual(["h1", "h2"]);
-    expect(second.pins).toEqual(first.pins);
+    expect(Arr.map(elementsOf(first), (element) => element.tag)).toEqual(["h1"]);
+    expect(second.attachments).toEqual(first.attachments);
     expect(first.page.url).toBe(new URL(dashboard, page.url()).href);
     expect(first.diagnostics).toHaveLength(20);
     expect(Arr.map(first.diagnostics.slice(-4), (event) => event.kind)).toEqual([
@@ -577,12 +496,6 @@ if (!("Bun" in globalThis)) {
       "unhandledrejection",
     ]);
     expect(firstRequest.body).not.toMatch(privateFeedbackPattern);
-    const firstPin = first.pins[0];
-    if (firstPin === undefined) throw new Error("Missing first pin");
-    await expect(page.locator(firstPin.selector)).toHaveCount(1);
-    expect(
-      await page.locator(firstPin.selector).evaluate((element) => element.matches("#main h1")),
-    ).toBe(true);
   });
 
   test("redacts share tokens and suppresses automatic text on token-bearing pages", async ({
@@ -591,11 +504,11 @@ if (!("Bun" in globalThis)) {
     await session(page, true);
     await page.goto("/i/demo-unpaid-czk?fixture-secret=1#private-fragment");
     const picker = page.locator(overlay);
-    await picker.getByRole("button", { name: "Visual feedback" }).click();
+    await picker.getByRole("button", { name: "Feedback", exact: true }).click();
     await page.locator("#main h1").click();
     const { submission, body } = await captureSubmission(page, "Adjust the title.");
     expect(submission.page.url).toBe(`${new URL(page.url()).origin}/[redacted]`);
-    expect(submission.pins[0]).toMatchObject({ tag: "h1", accessibleName: "", text: "" });
+    expect(elementsOf(submission)[0]).toMatchObject({ tag: "h1", accessibleName: "", text: "" });
     expect(body).not.toMatch(privateSharePattern);
   });
 
@@ -608,13 +521,17 @@ if (!("Bun" in globalThis)) {
     const link = row.locator("span[data-feedback-private]");
     await expect(link).toContainText("/i/demo-share-token-0041");
     const picker = page.locator(overlay);
-    await picker.getByRole("button", { name: "Visual feedback" }).click();
+    await picker.getByRole("button", { name: "Feedback", exact: true }).click();
     await link.click();
-    await picker.getByRole("button", { name: "Add a pin" }).click();
+    await picker.getByRole("button", { name: "Add a screenshot" }).click();
     await row.click({ position: { x: 2, y: 2 } });
     const { submission, body } = await captureSubmission(page, "Adjust the share controls.");
     expect(
-      Arr.map(submission.pins, ({ tag, accessibleName, text }) => ({ tag, accessibleName, text })),
+      Arr.map(elementsOf(submission), ({ tag, accessibleName, text }) => ({
+        tag,
+        accessibleName,
+        text,
+      })),
     ).toEqual([
       { tag: "span", accessibleName: "", text: "" },
       { tag: "div", accessibleName: "", text: "" },
@@ -628,11 +545,11 @@ if (!("Bun" in globalThis)) {
     const field = page.locator("#kb-entity-name");
     await field.fill("fixture-private-form-value");
     const formGrid = page.locator('[data-slot="form-grid"]').filter({ has: field });
-    await page.locator(overlay).getByRole("button", { name: "Visual feedback" }).click();
+    await page.locator(overlay).getByRole("button", { name: "Feedback", exact: true }).click();
     await formGrid.scrollIntoViewIfNeeded();
     await formGrid.dispatchEvent("click");
     const { submission, body } = await captureSubmission(page, "Adjust the form layout.");
-    expect(submission.pins[0]).toMatchObject({ tag: "div", accessibleName: "", text: "" });
+    expect(elementsOf(submission)[0]).toMatchObject({ tag: "div", accessibleName: "", text: "" });
     expect(body).not.toContain("fixture-private-form-value");
   });
 
@@ -647,10 +564,10 @@ if (!("Bun" in globalThis)) {
       element.style.textTransform = "uppercase";
       element.replaceChildren("Visible title", hidden);
     });
-    await page.locator(overlay).getByRole("button", { name: "Visual feedback" }).click();
+    await page.locator(overlay).getByRole("button", { name: "Feedback", exact: true }).click();
     await heading.dispatchEvent("click");
     const { submission, body } = await captureSubmission(page, "Adjust the title.");
-    expect(submission.pins[0]).toMatchObject({
+    expect(elementsOf(submission)[0]).toMatchObject({
       tag: "h1",
       accessibleName: "VISIBLE TITLE",
       text: "VISIBLE TITLE",
@@ -668,11 +585,11 @@ if (!("Bun" in globalThis)) {
     await expect(picker).toHaveCount(0);
     expect(
       await page.evaluate(() => {
-        // Return to the former path without remounting so a leaked listener would handle k.
+        // Return to the former path without remounting so a leaked listener would handle f.
         const signedOutUrl = location.href;
         history.replaceState(history.state, "", "/legal/terms");
         const unhandled = document.body.dispatchEvent(
-          new KeyboardEvent("keydown", { key: "k", bubbles: true, cancelable: true }),
+          new KeyboardEvent("keydown", { key: "f", bubbles: true, cancelable: true }),
         );
         history.replaceState(history.state, "", signedOutUrl);
         return unhandled;

@@ -34,7 +34,7 @@ const isFeedbackShortcutImpl = <Element extends EditableElement>(
   document: ShortcutDocument<Element>,
 ): boolean => {
   if (
-    Str.toLowerCase(event.key) !== "k" ||
+    Str.toLowerCase(event.key) !== "f" ||
     event.ctrlKey ||
     event.metaKey ||
     event.altKey ||

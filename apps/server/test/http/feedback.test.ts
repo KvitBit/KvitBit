@@ -24,8 +24,24 @@ const configured = makeFeedbackConfig(
   "example/kvitbit",
   `${ownerEmail},${secondOwnerEmail}`,
 );
-const issueResponse = async (..._args: Parameters<typeof fetch>) =>
-  Response.json({ number: 42 }, { status: 201 });
+const uploadedUrl =
+  "https://github.com/user-attachments/assets/11111111-2222-3333-4444-555555555555";
+const requestOf = (...[input, init]: Parameters<typeof fetch>) =>
+  input instanceof Request ? new Request(input, init) : new Request(String(input), init);
+// Answers the repository lookup and screenshot uploads, and delegates issue creation.
+const routeGitHub =
+  (issue: () => Response | Promise<Response>) =>
+  async (...args: Parameters<typeof fetch>) => {
+    const request = requestOf(...args);
+    if (request.url === "https://api.github.com/repos/example/kvitbit") {
+      return Response.json({ id: 987654 }, { status: 200 });
+    }
+    if (EffectString.startsWith("https://uploads.github.com/")(request.url)) {
+      return Response.json({ url: uploadedUrl }, { status: 201 });
+    }
+    return await issue();
+  };
+const issueResponse = routeGitHub(() => Response.json({ number: 42 }, { status: 201 }));
 const upstream = mock(issueResponse);
 const analytics = captureAnalytics();
 const app = makeHarness({
@@ -74,9 +90,7 @@ const sessionFor = async (email: string) => {
   return { cookie, authorization: `Bearer ${bearer}`, userId: user.id };
 };
 
-const pin = {
-  selector: "main > button:nth-of-type(1)",
-  domPath: "main > button:nth-of-type(1)",
+const element = {
   tag: "button",
   accessibleName: "Send",
   role: "button",
@@ -121,7 +135,7 @@ feedbackUrl.hash = "secret-fragment";
 
 const feedback = {
   comment: "The button wraps\n```\n[@someone](https://untrusted.test)",
-  pins: [pin],
+  attachments: [{ screenshot: pngScreenshot, element }],
   page: {
     url: feedbackUrl.href,
     locale: "en",
@@ -204,12 +218,24 @@ test("trusted Origin and strict bounded JSON are required before contacting GitH
 
   const invalidBodies = [
     { ...feedback, comment: " " },
-    { ...feedback, pins: [] },
-    { ...feedback, pins: Array.from({ length: 9 }, () => pin) },
+    { ...feedback, attachments: [] },
+    { ...feedback, attachments: [{ element }] },
+    {
+      ...feedback,
+      attachments: [{ screenshot: pngScreenshot, element: { ...element, selector: "main" } }],
+    },
     { ...feedback, comment: EffectString.repeat(2_001)("a") },
     {
       ...feedback,
-      pins: [{ ...pin, styles: { ...pin.styles, fontSize: EffectString.repeat(101)("a") } }],
+      attachments: [
+        {
+          screenshot: pngScreenshot,
+          element: {
+            ...element,
+            styles: { ...element.styles, fontSize: EffectString.repeat(101)("a") },
+          },
+        },
+      ],
     },
     { ...feedback, diagnostics: [{ ...diagnostic, message: "private console text" }] },
     { ...feedback, diagnostics: Array.from({ length: 21 }, () => diagnostic) },
@@ -218,18 +244,20 @@ test("trusted Origin and strict bounded JSON are required before contacting GitH
     { ...feedback, page: { ...feedback.page, url: "https://other.test/w/alfa" } },
     {
       ...feedback,
-      pins: [],
-      screenshot: { ...pngScreenshot, dataBase64: Buffer.from("not a png").toString("base64") },
+      attachments: [
+        { screenshot: pngScreenshot },
+        {
+          screenshot: { ...pngScreenshot, dataBase64: Buffer.from("not a png").toString("base64") },
+        },
+      ],
     },
     {
       ...feedback,
-      pins: [],
-      screenshot: { ...pngScreenshot, dataBase64: "%%%invalid%%%" },
+      attachments: [{ screenshot: { ...pngScreenshot, dataBase64: "%%%invalid%%%" } }],
     },
     {
       ...feedback,
-      pins: [],
-      screenshot: { ...pngScreenshot, width: 0 },
+      attachments: [{ screenshot: { ...pngScreenshot, width: 0 } }],
     },
   ];
   const invalidStatuses = await Array.fromAsync(
@@ -246,8 +274,8 @@ test("trusted Origin and strict bounded JSON are required before contacting GitH
     });
   expect((await raw("{bad json")).status).toBe(400);
   expect((await raw(json(feedback).body, { "content-type": "text/plain" })).status).toBe(400);
-  expect((await raw("{}", { "content-length": String(3 * 1024 * 1024 + 1) })).status).toBe(413);
-  expect((await raw(`"${EffectString.repeat(3 * 1024 * 1024)("a")}"`)).status).toBe(413);
+  expect((await raw("{}", { "content-length": String(32 * 1024 * 1024 + 1) })).status).toBe(413);
+  expect((await raw(`"${EffectString.repeat(32 * 1024 * 1024)("a")}"`)).status).toBe(413);
   expect(upstream).not.toHaveBeenCalled();
 });
 
@@ -265,8 +293,7 @@ const leakedLinks = /v1\.|private-query|private-invite/;
 const upstreamRequest = () => {
   const call = upstream.mock.calls.at(-1);
   if (call === undefined) throw new Error("GitHub transport was not called");
-  if (call[0] instanceof Request) return new Request(call[0], call[1]);
-  return new Request(String(call[0]), call[1]);
+  return requestOf(...call);
 };
 
 test("submits one labeled issue with structured Markdown and no active user-supplied markup", async () => {
@@ -276,9 +303,9 @@ test("submits one labeled issue with structured Markdown and no active user-supp
   expect(await response.json()).toEqual({
     issueNumber: 42,
     issueUrl: "https://github.com/example/kvitbit/issues/42",
-    title: "Visual feedback: The button wraps",
+    title: "Feedback: The button wraps",
   });
-  expect(upstream).toHaveBeenCalledTimes(1);
+  expect(upstream).toHaveBeenCalledTimes(3);
   expect(analytics.capture.mock.calls).toEqual([
     [
       {
@@ -299,7 +326,10 @@ test("submits one labeled issue with structured Markdown and no active user-supp
     "~~~text\nThe button wraps\n```\n[@someone](https://untrusted.test)\n~~~",
   );
   expect(issue.body).toContain(`URL: "${ORIGIN}/w/alfa"`);
-  expect(issue.body).toContain('Selector: "main > button:nth-of-type(1)"');
+  expect(issue.body).not.toContain("Selector");
+  expect(issue.body).not.toContain("DOM path");
+  expect(issue.body).toContain("### 1. Element");
+  expect(issue.body).toContain(`![Element 1 screenshot](${uploadedUrl})`);
   expect(issue.body).toContain('Accessible name: "Send"');
   expect(issue.body).toContain("Rect: x=3.5, y=4, width=119, height=24");
   expect(issue.body).toContain('Font size: "14px"');
@@ -307,9 +337,7 @@ test("submits one labeled issue with structured Markdown and no active user-supp
   expect(issue.body).not.toMatch(leakedUrlParts);
 });
 
-test("uploads a screenshot attachment to GitHub and embeds it in a screenshot-only issue", async () => {
-  const uploadedUrl =
-    "https://github.com/user-attachments/assets/11111111-2222-3333-4444-555555555555";
+test("uploads every attachment to GitHub and embeds each in the issue", async () => {
   const seenRequests: Array<{
     readonly method: string;
     readonly url: string;
@@ -317,84 +345,29 @@ test("uploads a screenshot attachment to GitHub and embeds it in a screenshot-on
     readonly authorization: string | null;
     readonly body: Uint8Array;
   }> = [];
-
-  upstream.mockImplementation(async (input, init) => {
-    const request =
-      input instanceof Request ? new Request(input, init) : new Request(String(input), init);
-    const body = new Uint8Array(await request.arrayBuffer());
+  const route = routeGitHub(() => Response.json({ number: 77 }, { status: 201 }));
+  upstream.mockImplementation(async (...args) => {
+    const request = requestOf(...args);
     seenRequests.push({
       method: request.method,
       url: request.url,
       contentType: request.headers.get("content-type"),
       authorization: request.headers.get("authorization"),
-      body,
+      body: new Uint8Array(await request.clone().arrayBuffer()),
     });
-    if (
-      request.method === "GET" &&
-      request.url === "https://api.github.com/repos/example/kvitbit"
-    ) {
-      return Response.json({ id: 987654 }, { status: 200 });
-    }
-    if (
-      request.method === "POST" &&
-      EffectString.startsWith("https://uploads.github.com/")(request.url)
-    ) {
-      return Response.json({ url: uploadedUrl }, { status: 201 });
-    }
-    return Response.json({ number: 77 }, { status: 201 });
+    return route(request);
   });
 
   const response = await submit(ownerHeaders(), {
     ...feedback,
-    pins: [],
-    screenshot: pngScreenshot,
+    attachments: [{ screenshot: pngScreenshot }, { screenshot: webpScreenshot, element }],
   });
   expect(response.status).toBe(201);
   expect(await response.json()).toEqual({
     issueNumber: 77,
     issueUrl: "https://github.com/example/kvitbit/issues/77",
-    title: "Visual feedback: The button wraps",
+    title: "Feedback: The button wraps",
   });
-  expect(analytics.capture.mock.calls).toEqual([
-    [
-      {
-        event: "feedback_submitted",
-        distinctId: owner.userId,
-        properties: { hasPin: false, hasScreenshot: true },
-      },
-    ],
-  ]);
-
-  expect(seenRequests).toHaveLength(3);
-  const [repoReq, uploadReq, issueReq] = seenRequests;
-  expect(repoReq?.method).toBe("GET");
-  expect(repoReq?.url).toBe("https://api.github.com/repos/example/kvitbit");
-  expect(uploadReq?.method).toBe("POST");
-  expect(uploadReq?.url).toBe(
-    "https://uploads.github.com/user-attachments/assets?name=feedback-screenshot.png&content_type=image%2Fpng&repository_id=987654",
-  );
-  expect(uploadReq?.contentType).toBe("application/octet-stream");
-  expect(uploadReq?.authorization).toBe(`Bearer ${token}`);
-  expect(uploadReq?.body).toEqual(pngBytes);
-
-  const issue = issueFieldsFromJson(new TextDecoder().decode(issueReq?.body)).pipe(Effect.runSync);
-  expect(issue.body).toContain("## Screenshot");
-  expect(issue.body).toContain(`![Selected area screenshot](${uploadedUrl})`);
-  expect(issue.body).toContain("Area: x=24, y=48, width=160, height=90");
-  expect(issue.body).toContain("Image: 320 × 180 px");
-  expect(issue.body).toContain("## Pins\n\nNone.");
-});
-
-test("uploads a WebP screenshot alongside pins and aborts issue creation if upload fails", async () => {
-  const uploadedUrl =
-    "https://github.com/user-attachments/assets/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
-  upstream
-    .mockResolvedValueOnce(Response.json({ id: 555 }, { status: 200 }))
-    .mockResolvedValueOnce(Response.json({ url: uploadedUrl }, { status: 201 }))
-    .mockResolvedValueOnce(Response.json({ number: 78 }, { status: 201 }));
-
-  const ok = await submit(ownerHeaders(), { ...feedback, screenshot: webpScreenshot });
-  expect(ok.status).toBe(201);
   expect(analytics.capture.mock.calls).toEqual([
     [
       {
@@ -404,23 +377,39 @@ test("uploads a WebP screenshot alongside pins and aborts issue creation if uplo
       },
     ],
   ]);
-  const uploadCall = upstream.mock.calls[1];
-  const uploadUrl =
-    uploadCall?.[0] instanceof Request ? uploadCall[0].url : String(uploadCall?.[0]);
-  expect(uploadUrl).toBe(
-    "https://uploads.github.com/user-attachments/assets?name=feedback-screenshot.webp&content_type=image%2Fwebp&repository_id=555",
-  );
-  const issue = issueFields(await upstreamRequest().json()).pipe(Effect.runSync);
-  expect(issue.body).toContain(`![Selected area screenshot](${uploadedUrl})`);
-  expect(issue.body).toContain("### 1. Element");
 
-  upstream.mockReset();
+  expect(seenRequests).toHaveLength(4);
+  const [repoReq, pngReq, webpReq, issueReq] = seenRequests;
+  expect(repoReq?.method).toBe("GET");
+  expect(repoReq?.url).toBe("https://api.github.com/repos/example/kvitbit");
+  expect(pngReq?.method).toBe("POST");
+  expect(pngReq?.url).toBe(
+    "https://uploads.github.com/user-attachments/assets?name=feedback-screenshot.png&content_type=image%2Fpng&repository_id=987654",
+  );
+  expect(pngReq?.contentType).toBe("application/octet-stream");
+  expect(pngReq?.authorization).toBe(`Bearer ${token}`);
+  expect(pngReq?.body).toEqual(pngBytes);
+  expect(webpReq?.url).toBe(
+    "https://uploads.github.com/user-attachments/assets?name=feedback-screenshot.webp&content_type=image%2Fwebp&repository_id=987654",
+  );
+  expect(webpReq?.body).toEqual(webpBytes);
+
+  const issue = issueFieldsFromJson(new TextDecoder().decode(issueReq?.body)).pipe(Effect.runSync);
+  expect(issue.body).toContain("## Attachments");
+  expect(issue.body).toContain(`### 1. Area\n\n![Area 1 screenshot](${uploadedUrl})`);
+  expect(issue.body).toContain("Area: x=24, y=48, width=160, height=90");
+  expect(issue.body).toContain("Image: 320 × 180 px");
+  expect(issue.body).toContain(`### 2. Element\n\n![Element 2 screenshot](${uploadedUrl})`);
+  expect(issue.body).toContain("Image: 240 × 120 px");
+});
+
+test("aborts issue creation when a screenshot upload fails or returns an unexpected URL", async () => {
   upstream
     .mockResolvedValueOnce(Response.json({ id: 555 }, { status: 200 }))
     .mockResolvedValueOnce(
       Response.json({ url: "https://untrusted.test/evil.png" }, { status: 201 }),
     );
-  const badUrl = await submit(ownerHeaders(), { ...feedback, screenshot: pngScreenshot });
+  const badUrl = await submit(ownerHeaders());
   expect(badUrl.status).toBe(502);
   expect(upstream).toHaveBeenCalledTimes(2);
 
@@ -428,7 +417,7 @@ test("uploads a WebP screenshot alongside pins and aborts issue creation if uplo
   upstream
     .mockResolvedValueOnce(Response.json({ id: 555 }, { status: 200 }))
     .mockResolvedValueOnce(Response.json({ message: "Not Found" }, { status: 404 }));
-  const uploadDenied = await submit(ownerHeaders(), { ...feedback, screenshot: pngScreenshot });
+  const uploadDenied = await submit(ownerHeaders());
   expect(uploadDenied.status).toBe(502);
   expect(upstream).toHaveBeenCalledTimes(2);
 });
@@ -455,15 +444,17 @@ test.each([
   const response = await submit(ownerHeaders(), {
     ...feedback,
     page: { ...feedback.page, url: `${ORIGIN}${path}?token=private-query` },
-    pins: [
-      { ...pin, selector: "#private-id", accessibleName: "private-name", text: "private-text" },
+    attachments: [
+      {
+        screenshot: pngScreenshot,
+        element: { ...element, accessibleName: "private-name", text: "private-text" },
+      },
     ],
   });
   expect(response.status).toBe(201);
   const issue = issueFields(await upstreamRequest().json()).pipe(Effect.runSync);
   expect(issue.body).toContain(`URL: "${ORIGIN}/[redacted]"`);
-  expect(issue.body).toContain('Selector: ""');
-  expect(issue.body).toContain('DOM path: "main > button:nth-of-type(1)"');
+  expect(issue.body).toContain('Accessible name: ""');
   expect(issue.body).not.toMatch(leakedPageParts);
 });
 
@@ -475,15 +466,14 @@ test("removes workspace API keys from titles, comments and fields outside sensit
   const response = await submit(ownerHeaders(), {
     ...feedback,
     comment: `Please check ${key}`,
-    pins: [
-      { ...pin, text: `Displayed ${keyPrefix}`, selector: `#${EffectString.slice(0, -22)(key)}` },
+    attachments: [
+      { screenshot: pngScreenshot, element: { ...element, text: `Displayed ${keyPrefix}` } },
     ],
   });
   expect(response.status).toBe(201);
-  expect(await response.json()).toMatchObject({ title: "Visual feedback: Please check redacted" });
+  expect(await response.json()).toMatchObject({ title: "Feedback: Please check redacted" });
   const issue = issueFields(await upstreamRequest().json()).pipe(Effect.runSync);
   expect(issue.body).toContain("Please check [redacted]");
-  expect(issue.body).toContain('Selector: "#[redacted]"');
   expect(issue.body).toContain(`Text: "Displayed ${keyPrefix}"`);
   expect(issue.body).not.toContain(`${keyPrefix}_`);
 });
@@ -496,13 +486,18 @@ test("removes embedded token-bearing links from the outgoing issue on an ordinar
   const response = await submit(ownerHeaders(), {
     ...feedback,
     comment: `Check (${shareUrl})\nEncoded: ${encodedUrl}\nInvite: /invite/private-invite`,
-    pins: [{ ...pin, text: `Copied ${encoded}`, accessibleName: relative }],
+    attachments: [
+      {
+        screenshot: pngScreenshot,
+        element: { ...element, text: `Copied ${encoded}`, accessibleName: relative },
+      },
+    ],
     page: { ...feedback.page, theme: "/api/v1/share/v1.theme-secret/logo" },
   });
   expect(response.status).toBe(201);
-  expect(await response.json()).toMatchObject({ title: "Visual feedback: Check redacted" });
+  expect(await response.json()).toMatchObject({ title: "Feedback: Check redacted" });
   const issue = issueFields(await upstreamRequest().json()).pipe(Effect.runSync);
-  expect(issue.title).toBe("Visual feedback: Check redacted");
+  expect(issue.title).toBe("Feedback: Check redacted");
   expect(issue.body).toContain("Check ([redacted])");
   expect(issue.body).toContain("Encoded: [redacted]");
   expect(issue.body).toContain("Invite: [redacted]");
@@ -524,23 +519,23 @@ test("rate limits validated submissions per verified user before calling GitHub"
   const denied = await submit(ownerHeaders());
   expect(denied.status).toBe(429);
   expect(denied.headers.get("retry-after")).toBe("60");
-  expect(upstream).toHaveBeenCalledTimes(12);
+  expect(upstream).toHaveBeenCalledTimes(36);
   expect((await submit({ origin: ORIGIN, cookie: secondOwner.cookie })).status).toBe(201);
   await app.run(TestClock.adjust("1 minute"));
   expect((await submit(ownerHeaders())).status).toBe(201);
-  expect(upstream).toHaveBeenCalledTimes(14);
+  expect(upstream).toHaveBeenCalledTimes(42);
 });
 
 test("GitHub errors and invented issue URLs do not reach the caller", async () => {
-  upstream
-    .mockResolvedValueOnce(Response.json({ message: `Do not return ${token}` }, { status: 403 }))
-    .mockRejectedValueOnce(new Error(`Do not return ${token}`))
-    .mockResolvedValueOnce(
-      Response.json({ number: -3, html_url: "https://other.test" }, { status: 201 }),
-    )
-    .mockResolvedValueOnce(
-      Response.json({ number: 22, html_url: "https://other.test" }, { status: 201 }),
-    );
+  const issues: Array<() => Response> = [
+    () => Response.json({ message: `Do not return ${token}` }, { status: 403 }),
+    () => {
+      throw new Error(`Do not return ${token}`);
+    },
+    () => Response.json({ number: -3, html_url: "https://other.test" }, { status: 201 }),
+    () => Response.json({ number: 22, html_url: "https://other.test" }, { status: 201 }),
+  ];
+  upstream.mockImplementation(routeGitHub(() => (issues.shift() ?? Response.error)()));
   const failures = await Array.fromAsync({ length: 3 }, async () => {
     const response = await submit(ownerHeaders());
     return { status: response.status, body: await response.text() };

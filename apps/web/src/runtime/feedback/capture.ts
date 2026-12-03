@@ -1,5 +1,6 @@
 import {
   FEEDBACK_LIMITS,
+  type FeedbackElement,
   type FeedbackSubmission,
   redactFeedbackApiKeys,
   redactFeedbackUrls,
@@ -9,9 +10,8 @@ import * as DateTime from "effect/DateTime";
 import * as Fn from "effect/Function";
 import * as EffectRecord from "effect/Record";
 import * as Str from "effect/String";
-import { elementPaths } from "./selector";
 
-type Pin = FeedbackSubmission["pins"][number];
+type Pin = FeedbackElement;
 type Diagnostic = FeedbackSubmission["diagnostics"][number];
 
 const editable =
@@ -120,17 +120,14 @@ const accessibleName = (element: Element, role: string): string => {
     : "";
 };
 
-const capturePinImpl = (element: Element, sensitive: boolean): Pin | undefined => {
+const capturePinImpl = (element: Element, sensitive: boolean): Pin => {
   const omitMetadata = sensitive || containsPrivateContent(element);
-  const paths = elementPaths(element, !omitMetadata, FEEDBACK_LIMITS.selector);
-  if (paths === undefined) return undefined;
   const { x, y, width, height } = element.getBoundingClientRect();
   const style = getComputedStyle(element);
   const role = omitMetadata
     ? implicitRole(element)
     : excerpt(element.getAttribute("role") ?? implicitRole(element), FEEDBACK_LIMITS.role);
   return {
-    ...paths,
     tag: Str.slice(0, FEEDBACK_LIMITS.tag)(element.localName),
     accessibleName: omitMetadata ? "" : accessibleName(element, role),
     role,
@@ -148,8 +145,8 @@ const capturePinImpl = (element: Element, sensitive: boolean): Pin | undefined =
 };
 
 export const capturePin: {
-  (sensitive: boolean): (element: Element) => Pin | undefined;
-  (element: Element, sensitive: boolean): Pin | undefined;
+  (sensitive: boolean): (element: Element) => Pin;
+  (element: Element, sensitive: boolean): Pin;
 } = Fn.dual(2, capturePinImpl);
 
 export const captureDiagnostics = (signal: AbortSignal): (() => ReadonlyArray<Diagnostic>) => {

@@ -96,11 +96,17 @@ test("decodes valid PNG and WebP screenshots and rejects mismatched or oversized
   ).toBeUndefined();
 });
 
-test("accepts screenshot-only submissions and rejects submissions with neither pins nor screenshot", () => {
+test("requires at least one screenshot attachment and accepts any number of them", () => {
   const decode = Schema.decodeUnknownResult(FeedbackSubmission);
+  const screenshot = {
+    mimeType: "image/png",
+    dataBase64: toBase64(PNG_BYTES),
+    width: 320,
+    height: 180,
+    rect: { x: 40, y: 80, width: 160, height: 90 },
+  };
   const base = {
     comment: "Misaligned spacing",
-    pins: [],
     page: {
       url: "https://kvitbit.test/w/alfa",
       locale: "en",
@@ -110,17 +116,12 @@ test("accepts screenshot-only submissions and rejects submissions with neither p
     },
     diagnostics: [],
   };
-  expect(decode(base).pipe(Result.isFailure)).toBe(true);
+  expect(decode({ ...base, attachments: [] }).pipe(Result.isFailure)).toBe(true);
+  expect(decode({ ...base, attachments: [{ screenshot }] }).pipe(Result.isSuccess)).toBe(true);
   expect(
     decode({
       ...base,
-      screenshot: {
-        mimeType: "image/png",
-        dataBase64: toBase64(PNG_BYTES),
-        width: 320,
-        height: 180,
-        rect: { x: 40, y: 80, width: 160, height: 90 },
-      },
+      attachments: Array.from({ length: 20 }, () => ({ screenshot })),
     }).pipe(Result.isSuccess),
   ).toBe(true);
 });

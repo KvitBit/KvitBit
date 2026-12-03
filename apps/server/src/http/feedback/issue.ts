@@ -1,4 +1,6 @@
 import {
+  type FeedbackAttachment,
+  type FeedbackElement,
   type FeedbackIssue,
   type FeedbackScreenshot,
   type FeedbackSubmission,
@@ -21,9 +23,10 @@ import type { FeedbackConfig } from "./access";
 export interface FeedbackScreenshotUpload {
   readonly mimeType: FeedbackScreenshot["mimeType"];
   readonly bytes: Uint8Array;
-  readonly width: number;
-  readonly height: number;
-  readonly rect: FeedbackScreenshot["rect"];
+}
+
+interface UploadedScreenshot {
+  readonly url: string;
 }
 
 const plainText = (value: string) =>
@@ -47,20 +50,15 @@ const codeBlock = (value: string) => {
   return `${fence}text\n${value}\n${fence}`;
 };
 
-const structuralSelector =
-  /^(?:[a-z][a-z\d-]*(?::nth-of-type\([1-9]\d*\))?)(?: > [a-z][a-z\d-]*(?::nth-of-type\([1-9]\d*\))?)*$/;
-
 const quote = Schema.encodeOption(Schema.fromJsonString(Schema.String));
 const field = (label: string, value: string) =>
   `${label}: ${Option.getOrElse(quote(plainText(value)), () => '""')}`;
 
-const renderPin = (pin: FeedbackSubmission["pins"][number], index: number, sensitive: boolean) => {
-  const { selector, domPath, tag, role, accessibleName, text, rect, styles } = pin;
-  const fields = codeBlock(
+const renderElement = (element: FeedbackElement, sensitive: boolean) => {
+  const { tag, role, accessibleName, text, rect, styles } = element;
+  return codeBlock(
     Arr.join(
       [
-        field("Selector", !sensitive || structuralSelector.test(selector) ? selector : ""),
-        field("DOM path", !sensitive || structuralSelector.test(domPath) ? domPath : ""),
         field("Tag", tag),
         field("Accessible name", sensitive ? "" : accessibleName),
         field("Role", role),
@@ -76,18 +74,39 @@ const renderPin = (pin: FeedbackSubmission["pins"][number], index: number, sensi
       "\n",
     ),
   );
-  return `### ${index + 1}. Element\n\n${fields}`;
+};
+
+const renderAttachment = (
+  { screenshot, element }: FeedbackAttachment,
+  uploaded: UploadedScreenshot,
+  index: number,
+  sensitive: boolean,
+) => {
+  const { rect, width, height } = screenshot;
+  const kind = element === undefined ? "Area" : "Element";
+  return Arr.join(
+    [
+      `### ${index + 1}. ${kind}`,
+      `![${kind} ${index + 1} screenshot](${uploaded.url})`,
+      codeBlock(
+        Arr.join(
+          [
+            `Area: x=${rect.x}, y=${rect.y}, width=${rect.width}, height=${rect.height}`,
+            `Image: ${width} × ${height} px`,
+          ],
+          "\n",
+        ),
+      ),
+      ...(element === undefined ? [] : [renderElement(element, sensitive)]),
+    ],
+    "\n\n",
+  );
 };
 
 const issueContent = (
   submission: FeedbackSubmission,
   page: { readonly url: string; readonly sensitive: boolean },
-  screenshot?: {
-    readonly url: string;
-    readonly width: number;
-    readonly height: number;
-    readonly rect: FeedbackScreenshot["rect"];
-  },
+  uploads: ReadonlyArray<UploadedScreenshot>,
 ) => {
   const comment = plainText(submission.comment);
   const summary = Str.split(Str.trim(comment), "\n")[0];
@@ -95,7 +114,7 @@ const issueContent = (
     Str.replaceAll(/ {2,}/g, " ")(Str.replaceAll(/[^\p{L}\p{M}\p{N} ]+/gu, " ")(summary)),
   );
   const excerpt = Str.trimEnd(Arr.join(Array.from(words).slice(0, 96), ""));
-  const title = excerpt.length > 0 ? `Visual feedback: ${excerpt}` : "Visual feedback";
+  const title = excerpt.length > 0 ? `Feedback: ${excerpt}` : "Feedback";
   const { locale, theme, viewport, dpr } = submission.page;
   const context = codeBlock(
     Arr.join(
@@ -110,39 +129,25 @@ const issueContent = (
     ),
   );
 
-  const pins = Arr.map(submission.pins, (pin, index) => renderPin(pin, index, page.sensitive));
+  const attachments = Arr.map(
+    Arr.zip(submission.attachments, uploads),
+    ([attachment, uploaded], index) =>
+      renderAttachment(attachment, uploaded, index, page.sensitive),
+  );
 
   const diagnostics = Arr.map(
     submission.diagnostics,
     ({ kind, timestamp }) => `- ${kind} at ${DateTime.formatIso(DateTime.makeUnsafe(timestamp))}`,
   );
 
-  const screenshotSection =
-    screenshot === undefined
-      ? []
-      : [
-          "## Screenshot",
-          `![Selected area screenshot](${screenshot.url})`,
-          codeBlock(
-            Arr.join(
-              [
-                `Area: x=${screenshot.rect.x}, y=${screenshot.rect.y}, width=${screenshot.rect.width}, height=${screenshot.rect.height}`,
-                `Image: ${screenshot.width} × ${screenshot.height} px`,
-              ],
-              "\n",
-            ),
-          ),
-        ];
-
   const body = Arr.join(
     [
       "## Feedback",
       codeBlock(comment),
-      ...screenshotSection,
+      "## Attachments",
+      ...attachments,
       "## Page",
       context,
-      "## Pins",
-      ...(pins.length === 0 ? ["None."] : pins),
       "## Diagnostics",
       diagnostics.length === 0 ? "None recorded." : Arr.join(diagnostics, "\n"),
     ],
@@ -176,20 +181,19 @@ const validatedAttachmentUrl = (rawUrl: string): string | undefined => {
   return url.href;
 };
 
-const uploadFeedbackScreenshot = Effect.fnUntraced(function* (
+const githubHeaders = HttpClientRequest.setHeaders({
+  accept: "application/vnd.github+json",
+  "x-github-api-version": "2022-11-28",
+});
+
+const lookupRepositoryId = Effect.fnUntraced(function* (
   client: HttpClient.HttpClient,
   config: FeedbackConfig,
-  screenshot: FeedbackScreenshotUpload,
 ) {
-  const scopedClient = HttpClient.withScope(client);
-  const token = Redacted.value(config.token);
-  const repoResponse = yield* scopedClient.execute(
+  const repoResponse = yield* HttpClient.withScope(client).execute(
     HttpClientRequest.get(`https://api.github.com/repos/${config.repository}`).pipe(
-      HttpClientRequest.setHeaders({
-        accept: "application/vnd.github+json",
-        "x-github-api-version": "2022-11-28",
-      }),
-      HttpClientRequest.bearerToken(token),
+      githubHeaders,
+      HttpClientRequest.bearerToken(Redacted.value(config.token)),
     ),
   );
   if (repoResponse.status !== 200) {
@@ -199,21 +203,26 @@ const uploadFeedbackScreenshot = Effect.fnUntraced(function* (
     return;
   }
   const rawRepo = yield* repoResponse.json;
-  const { id: repositoryId } = yield* Schema.decodeUnknownEffect(GitHubRepository)(rawRepo);
+  const { id } = yield* Schema.decodeUnknownEffect(GitHubRepository)(rawRepo);
+  return id;
+});
 
+const uploadFeedbackScreenshot = Effect.fnUntraced(function* (
+  client: HttpClient.HttpClient,
+  config: FeedbackConfig,
+  repositoryId: number,
+  screenshot: FeedbackScreenshotUpload,
+) {
   const extension = screenshot.mimeType === "image/webp" ? "webp" : "png";
   const uploadUrl = new URL("https://uploads.github.com/user-attachments/assets");
   uploadUrl.searchParams.set("name", `feedback-screenshot.${extension}`);
   uploadUrl.searchParams.set("content_type", screenshot.mimeType);
   uploadUrl.searchParams.set("repository_id", String(repositoryId));
 
-  const uploadResponse = yield* scopedClient.execute(
+  const uploadResponse = yield* HttpClient.withScope(client).execute(
     HttpClientRequest.post(uploadUrl.href).pipe(
-      HttpClientRequest.setHeaders({
-        accept: "application/vnd.github+json",
-        "x-github-api-version": "2022-11-28",
-      }),
-      HttpClientRequest.bearerToken(token),
+      githubHeaders,
+      HttpClientRequest.bearerToken(Redacted.value(config.token)),
       HttpClientRequest.bodyUint8Array(screenshot.bytes, "application/octet-stream"),
     ),
   );
@@ -230,7 +239,23 @@ const uploadFeedbackScreenshot = Effect.fnUntraced(function* (
     yield* Effect.logWarning("Feedback screenshot upload returned an unexpected URL");
     return;
   }
-  return safeUrl;
+  return { url: safeUrl } satisfies UploadedScreenshot;
+});
+
+const uploadFeedbackScreenshots = Effect.fnUntraced(function* (
+  client: HttpClient.HttpClient,
+  config: FeedbackConfig,
+  screenshots: ReadonlyArray<FeedbackScreenshotUpload>,
+) {
+  const repositoryId = yield* lookupRepositoryId(client, config);
+  if (repositoryId === undefined) return;
+  const uploads: UploadedScreenshot[] = [];
+  for (const screenshot of screenshots) {
+    const uploaded = yield* uploadFeedbackScreenshot(client, config, repositoryId, screenshot);
+    if (uploaded === undefined) return;
+    uploads.push(uploaded);
+  }
+  return uploads;
 });
 
 export const createFeedbackIssue = Effect.fnUntraced(
@@ -239,27 +264,15 @@ export const createFeedbackIssue = Effect.fnUntraced(
     config: FeedbackConfig,
     submission: FeedbackSubmission,
     page: Parameters<typeof issueContent>[1],
-    screenshot?: FeedbackScreenshotUpload,
+    screenshots: ReadonlyArray<FeedbackScreenshotUpload>,
   ) {
-    let uploadedScreenshot: Parameters<typeof issueContent>[2];
-    if (screenshot !== undefined) {
-      const screenshotUrl = yield* uploadFeedbackScreenshot(client, config, screenshot);
-      if (screenshotUrl === undefined) return;
-      uploadedScreenshot = {
-        url: screenshotUrl,
-        width: screenshot.width,
-        height: screenshot.height,
-        rect: screenshot.rect,
-      };
-    }
+    const uploads = yield* uploadFeedbackScreenshots(client, config, screenshots);
+    if (uploads === undefined) return;
 
-    const issue = issueContent(submission, page, uploadedScreenshot);
+    const issue = issueContent(submission, page, uploads);
     const response = yield* HttpClient.withScope(client).execute(
       HttpClientRequest.post(`https://api.github.com/repos/${config.repository}/issues`).pipe(
-        HttpClientRequest.setHeaders({
-          accept: "application/vnd.github+json",
-          "x-github-api-version": "2022-11-28",
-        }),
+        githubHeaders,
         HttpClientRequest.bearerToken(Redacted.value(config.token)),
         HttpClientRequest.bodyJsonUnsafe(issue),
       ),
@@ -275,6 +288,6 @@ export const createFeedbackIssue = Effect.fnUntraced(
   },
   Effect.scoped,
   Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
-  Effect.timeout("20 seconds"),
+  Effect.timeout("60 seconds"),
   Effect.orElseSucceed(() => undefined),
 );
