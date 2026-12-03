@@ -2349,14 +2349,12 @@ const renderPreviewTab = (
     <div class="grid grid-cols-1 items-start gap-4 @[760px]:grid-cols-[minmax(0,1.6fr)_minmax(280px,0.85fr)]">
       <section class="flex flex-col gap-4 rounded-panel border border-outline-variant bg-surface-container-lowest p-5">
         {[
-          <div class={ui.spread}>
-            <div class={ui.row}>
-              {[
-                kindBadge(locale, doc.kind),
-                <Mono value={doc.number ?? txt(locale, "draftTitle")} />,
-              ]}
-            </div>
-            <Amount value={fmtMoney(locale, doc.totals.gross)} />
+          // Totals belong at the foot of the document, not in its header (#201).
+          <div class={ui.row}>
+            {[
+              kindBadge(locale, doc.kind),
+              <Mono value={doc.number ?? txt(locale, "draftTitle")} />,
+            ]}
           </div>,
           renderDocumentParties(locale, ws.name, issuer, contact),
           renderDocumentDates(locale, doc, issuer),
