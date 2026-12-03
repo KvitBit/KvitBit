@@ -75,7 +75,6 @@ export {
   SecretBox,
 } from "./modules/addressBooks";
 export * as AddressBookHealthMachine from "./modules/addressBooks/health";
-export * as AddressBookProbe from "./modules/addressBooks/probe";
 export * as ContactsModule from "./modules/contacts";
 export { ContactSnapshotsLive, ContactsLive, ContactsRepo } from "./modules/contacts";
 export * as DocumentsModule from "./modules/documents";

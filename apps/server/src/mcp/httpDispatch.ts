@@ -30,6 +30,7 @@ import { runMcpRequest } from "../runtime/mcpRequests";
 import type { AuthenticatedMcpCaller } from "./caller";
 import { confirmationRequiredError, McpConfirmations } from "./confirmation";
 import type { McpToolCallResult } from "./errors";
+import { httpEndpointSchemas } from "./httpOperations";
 import { type generatedHttpTools, HttpToolArgs } from "./httpToolsCatalog";
 
 export class HttpToolInvalidParams extends Schema.TaggedError<
@@ -92,6 +93,9 @@ const checkArguments = Effect.fnUntraced(function* (tool: HttpTool, args: HttpTo
     (args.confirm !== undefined || args.confirmationToken !== undefined)
   ) {
     return yield* invalid("This operation takes no confirmation arguments");
+  }
+  if (tool.requiresRevision && args.expectedRevision === undefined) {
+    return yield* invalid("This operation requires expectedRevision");
   }
   if (args.expectedRevision !== undefined && !tool.acceptsRevision) {
     return yield* invalid("This operation takes no expectedRevision");
@@ -195,14 +199,60 @@ const result = (text: string, structuredContent: Schema.JsonObject): McpToolCall
   structuredContent,
 });
 
+const checkSchema = (schema: Schema.Top, input: Schema.Json | undefined, field: string) =>
+  Schema.decodeUnknownEffect(Schema.make<Schema.Codec<unknown, unknown>>(schema.ast), {
+    onExcessProperty: "error",
+  })(input).pipe(Effect.mapError(() => invalid(`Invalid ${field}`)));
+
+const validateEndpointInput = Effect.fnUntraced(function* (
+  tool: HttpTool,
+  args: HttpToolArgs,
+  auth: AuthenticatedMcpCaller,
+) {
+  const endpoint = httpEndpointSchemas.get(tool.operation.operationId);
+  if (endpoint === undefined) return yield* invalid("Unknown API operation");
+  if (endpoint.params !== undefined) {
+    yield* checkSchema(
+      endpoint.params,
+      { ...args.params, workspaceId: auth.grant.workspaceId },
+      "path arguments",
+    );
+  }
+  if (endpoint.query !== undefined) {
+    const query = Rec.map(args.query ?? {}, (value) =>
+      Arr.map(Arr.isArray(value) ? value : [value], String),
+    );
+    yield* checkSchema(Schema.toCodecArrayFromSingle(endpoint.query), query, "query arguments");
+  }
+  const payload = endpoint.payload.get("application/json");
+  if (payload !== undefined)
+    yield* checkSchema(Schema.Union(payload.schemas), args.payload, "payload");
+});
+
+const addressBookSummary = (payload: Schema.Json | undefined) => {
+  if (!Schema.is(Schema.JsonObject)(payload)) return {};
+  const url = payload["url"];
+  const destination = Predicate.isString(url) ? URL.parse(url)?.origin : undefined;
+  const credentials = payload["credentials"];
+  return {
+    name: payload["name"],
+    kind: payload["kind"],
+    destination,
+    credentials:
+      credentials === undefined ? "unchanged" : credentials === null ? "remove" : "replace",
+  };
+};
+
 const approvalSummary = Effect.fnUntraced(function* (tool: HttpTool, raw: Schema.JsonObject) {
   const target = confirmationBoundArgs(raw);
   const fields =
     tool.operation.operationId === "addressBooks.create" ||
     tool.operation.operationId === "addressBooks.update"
-      ? { ...target, payload: "Address book configuration. Connection credentials are omitted." }
+      ? { ...target, payload: addressBookSummary(raw["payload"]) }
       : target;
-  const encoded = yield* encodeJson(fields).pipe(Effect.orDie);
+  const encoded = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(fields).pipe(
+    Effect.orDie,
+  );
   return `${tool.operation.summary ?? tool.operation.operationId} with ${encoded}.`;
 });
 
@@ -266,6 +316,7 @@ const approve = Effect.fnUntraced(function* (
   const subject = templateSubject(tool, args);
   if (step === "preview") {
     yield* prepareRequest(tool, args, auth);
+    yield* validateEndpointInput(tool, args, auth);
     const text = yield* approvalSummary(tool, raw);
     const revision = subject === undefined ? null : yield* templateRevision(auth, subject.id);
     const { token, expiresAt } = yield* approval.mint(context, bound, revision);

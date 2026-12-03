@@ -1,6 +1,7 @@
 # ADR 0012. Separate user operations from runtime and channel services
 
-Status: Accepted  
+Status: Accepted
+
 Date: 2026-12-03
 
 ## Context
@@ -32,3 +33,5 @@ The council reached consensus on these boundaries:
 The council identified fresh-session and webhook authorization as credential requirements. The core policy requires sessions for webhook administration, workspace closure, and ownership transfer. The HTTP edge adds fresh authentication for closure and transfer. MCP parity tests the declared middleware guard.
 
 HTTP multipart uploads and byte streams still need file-transfer handling where an MCP resource or signed download does not already exist. Bulk import still needs an explicit credential scope policy. These limits and the UI follow-ups are recorded in the capability maps.
+
+The contacts backend switch remains a gap for HTTP and MCP until an owner-authorized migration exists. The existing settings operation changes the backend directly and does not implement that migration.

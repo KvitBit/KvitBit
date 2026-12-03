@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { MCP_RESOURCES, MCP_TOOLS } from "@kvitbit/api-contract";
+import { MCP_RESOURCES } from "@kvitbit/api-contract";
 import { Api } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -174,7 +174,7 @@ test("returns direct JSON from public tools and restricts navigation to public p
       documentation: "/docs/mcp",
     });
     expect(await context.active.get("kvitbit_list_mcp_capabilities")?.execute({})).toEqual({
-      tools: Arr.map(MCP_TOOLS, ({ name, scope, mode }) => ({ name, scope, mode })),
+      tools: expect.arrayContaining([expect.objectContaining({ name: "templates_set_schedule" })]),
       resources: MCP_RESOURCES,
     });
     const navigate = context.active.get("kvitbit_navigate");

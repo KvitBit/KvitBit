@@ -22,9 +22,7 @@ export const mobileCoreCapabilities: Readonly<Record<string, Capability>> = {
     routes: ["workspace.createBankAccount", "workspace.updateBankAccount"],
   },
   "Workspaces.configureSeries": { routes: ["workspace.createSeries", "workspace.updateSeries"] },
-  "Workspaces.setBrandingImage": {
-    gap: "Add this action to the corresponding Workspace settings or invitation flow.",
-  },
+  "Workspaces.setBrandingImage": { routes: ["branding.putImage"] },
   "Workspaces.brandingImage": {
     gap: "Add this action to the corresponding Workspace settings or invitation flow.",
   },

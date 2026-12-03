@@ -29,12 +29,12 @@ import type { SweepDecision } from "../../../src/modules/recurring";
 import {
   FakeDeliveryStatuses,
   FakeDocumentLinks,
-  RecurringIssuance,
   RecurringIssuanceLive,
   RecurringRepo,
   RecurringRepoMemory,
   TemplatesLive,
 } from "../../../src/modules/recurring";
+import { RecurringIssuance } from "../../../src/runtime";
 import { sha256Hex } from "../../../src/shared/hash";
 import { CoreStore } from "../../../src/store/CoreStore";
 import { member, runTest, system, WORKSPACE_A, WORKSPACE_B } from "../../helpers";

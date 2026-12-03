@@ -99,7 +99,6 @@ export const httpCoreCapabilities: Readonly<
   "AddressBooks.update": ["addressBooks.update"],
   "AddressBooks.remove": ["addressBooks.remove"],
   "AddressBooks.getBackend": ["addressBooks.getBackend"],
-  "AddressBooks.setBackend": ["addressBooks.setBackend"],
   "AddressBooks.browse": ["addressBooks.browse"],
   "AddressBooks.adopt": ["addressBooks.adopt"],
   "AddressBooks.refresh": ["addressBooks.refresh"],
@@ -121,3 +120,8 @@ export const httpCoreCapabilities: Readonly<
   "PushDevices.revoke": ["notifications.revokePushDevice"],
   "PushDevices.sendTest": ["notifications.testPushDevice"],
 };
+
+export const httpCoreGaps = {
+  "AddressBooks.setBackend":
+    "Implement the owner-authorized contacts backend migration before adding a route.",
+} satisfies Readonly<Partial<Record<CoreOperationId, string>>>;

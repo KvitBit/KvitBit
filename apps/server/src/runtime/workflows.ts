@@ -16,7 +16,6 @@
 
 import { renderEmail } from "@kvitbit/adapters/templates/email";
 import {
-  AddressBookProbe,
   InvitationTokens,
   NotificationsModule,
   ReportsModule,
@@ -24,6 +23,7 @@ import {
   WorkspacesRepo,
 } from "@kvitbit/core";
 import {
+  AddressBookProbe,
   alertJob,
   deliveryJob,
   exportJob,

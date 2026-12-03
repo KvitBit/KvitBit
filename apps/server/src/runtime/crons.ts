@@ -14,21 +14,19 @@
  */
 
 import { type CronSpec, cronsLayer, parseCron } from "@kvitbit/adapters/jobs";
-import {
-  AddressBookProbe,
-  FxFixings,
-  NotificationsModule,
-  RecurringModule,
-  ReportsModule,
-} from "@kvitbit/core";
+import { FxFixings, ReportsModule } from "@kvitbit/core";
 import { pragueDate } from "@kvitbit/core/engines";
 import {
+  AddressBookProbe,
   alertJob,
+  alertSteps,
   deliveryJob,
   exportJob,
   invitationJob,
+  RecurringIssuance,
   recurringJob,
   reminderJob,
+  sendDigests,
 } from "@kvitbit/core/runtime";
 import type { ExportId, InvitationId, WorkspaceId } from "@kvitbit/domain/contract";
 import { BlobStorage } from "@kvitbit/domain/ports";
@@ -67,7 +65,7 @@ interface CronHandlerOptions {
 }
 
 const recurringSweep = Effect.gen(function* () {
-  const svc = yield* RecurringModule.RecurringIssuance;
+  const svc = yield* RecurringIssuance;
   const engine = yield* WorkflowEngine.WorkflowEngine;
   yield* svc.sweep((_caller, decision) =>
     RecurringIssuanceWorkflow.execute(
@@ -390,13 +388,10 @@ const logSweepFailure = (step: string) => (cause: Cause.Cause<unknown>) =>
  * release never blocks digests.
  */
 export const notificationDigestSweep = Effect.gen(function* () {
-  yield* NotificationsModule.alertSteps
+  yield* alertSteps
     .releaseDeferred()
     .pipe(Effect.asVoid, Effect.catchCause(logSweepFailure("release")));
-  yield* NotificationsModule.sendDigests().pipe(
-    Effect.asVoid,
-    Effect.catchCause(logSweepFailure("digests")),
-  );
+  yield* sendDigests().pipe(Effect.asVoid, Effect.catchCause(logSweepFailure("digests")));
 });
 
 /** Server-local: `@kvitbit/adapters` (and its `cronSpecs`) stays unchanged for this cron. */

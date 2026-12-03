@@ -19,12 +19,7 @@ import { TemplatesLive } from "./service";
 export type { DeliveryStatus } from "./deliveries";
 export { DeliveryStatusLookup, FakeDeliveryStatuses } from "./deliveries";
 export type { IssueOutcome, OccurrenceResult, SendOutcome, SkipReason } from "./issuance";
-export {
-  makeRecurringIssuance,
-  occurrenceKey,
-  RecurringIssuance,
-  RecurringIssuanceLive,
-} from "./issuance";
+export { occurrenceKey, RecurringIssuanceLive } from "./issuance";
 export type { OccurrenceLink } from "./links";
 export { FakeDocumentLinks, RecurringDocumentLink } from "./links";
 export type { RunOutcome, RunSend, RunsQuery } from "./repo";

@@ -909,7 +909,6 @@ Rules for the edge-owned administration endpoints:
 | `addressBooks` | `update` | `PUT {ws}/address-books/{bookId}` | `AddressBooks.update` (expectedRevision) | If-Match | `AddressBookView` (ETag) | `Invalid`, `Conflict` |
 | `addressBooks` | `remove` | `DELETE {ws}/address-books/{bookId}` | `AddressBooks.remove` | If-Match | 204 | `Invalid{in_use}`, `Conflict` |
 | `addressBooks` | `getBackend` | `GET {ws}/contacts-backend` | `AddressBooks.getBackend` | | `ContactsBackendSetting` | |
-| `addressBooks` | `setBackend` | `PUT {ws}/contacts-backend` | `AddressBooks.setBackend` | | `ContactsBackendSetting` | `Invalid`, `NotFound` |
 | `addressBooks` | `browse` | `GET {ws}/address-books/{bookId}/cards?text&cursor&limit` | `AddressBooks.browse` | | `Page<BrowseCard>` | `Invalid`, `Unavailable` |
 | `addressBooks` | `adopt` | `POST {ws}/address-books/{bookId}/cards/adopt` | `AddressBooks.adopt` | Idem | `ContactView` (ETag) | `Invalid`, `Conflict`, `Unavailable` |
 | `addressBooks` | `refresh` | `POST {ws}/contacts/{contactId}/refresh` | `AddressBooks.refresh` | | `{outcome, contact}` | `Invalid`, `Unavailable` |

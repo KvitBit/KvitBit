@@ -73,7 +73,7 @@ export const webCoreCapabilities: Readonly<Record<string, Capability>> = {
   "Expenses.remove": { routes: ["expenses.remove"] },
   "Expenses.attach": { routes: ["expenses.attach"] },
   "Expenses.detach": { routes: ["expenses.detach"] },
-  "Expenses.attachment": { gap: "Expose this operation in the expense detail or capture flow." },
+  "Expenses.attachment": { routes: ["expenses.attachment"] },
   "Expenses.get": { routes: ["expenses.get"] },
   "Expenses.list": { routes: ["expenses.list"] },
   "Templates.archive": { routes: ["templates.archive"] },

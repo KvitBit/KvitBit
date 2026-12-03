@@ -40,9 +40,6 @@ export const AddressBooksGroupLive = HttpApiBuilder.group(
       .handle("getBackend", () =>
         Effect.flatMap(RequestCaller, (caller) => books.getBackend(caller)),
       )
-      .handle("setBackend", ({ payload }) =>
-        Effect.flatMap(RequestCaller, (caller) => books.setBackend(caller, payload)),
-      )
       .handle("browse", ({ params, query }) =>
         Effect.flatMap(RequestCaller, (caller) =>
           books.browse(caller, params.bookId, compact(query)),

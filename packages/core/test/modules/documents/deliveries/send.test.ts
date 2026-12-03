@@ -1,3 +1,4 @@
+import { giveUp } from "../../../../src/modules/documents/deliveries/steps";
 import { TestCaller } from "../../../helpers/callerContext";
 /** Documents.send / previewSend and the DocumentDelivery job steps on real layers. */
 
@@ -23,17 +24,14 @@ import * as Fiber from "effect/Fiber";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
-import { DocumentsModule } from "../../../../src/index";
 import { systemCaller } from "../../../../src/internal/system";
 import {
-  claim,
   DeliveriesRepo,
   DeliveryRetry,
   DocumentsRepo,
-  deliver,
-  dispatch,
   StartedDeliveries,
 } from "../../../../src/modules/documents";
+import { claim, deliver, dispatch } from "../../../../src/modules/documents/deliveries/steps";
 import { CoreStore } from "../../../../src/store/CoreStore";
 import { CaptureEmailSender } from "../../../../src/testing";
 import { member, system, WORKSPACE_A, WORKSPACE_B } from "../../../helpers";
@@ -469,7 +467,7 @@ describe("DocumentDelivery job steps", () => {
           status: "sending",
           lastOutcome: "outcome_unknown",
         });
-        const result2 = yield* as(worker, DocumentsModule.giveUp(WORKSPACE_A, deliveryId));
+        const result2 = yield* as(worker, giveUp(WORKSPACE_A, deliveryId));
         expect(result2).toBe("failed");
         const result3 = yield* delivery(deliveryId);
         expect(result3).toMatchObject({
@@ -629,10 +627,7 @@ describe("council round: ordering, language, overlapping attempts", () => {
           ),
         );
         yield* Deferred.await(reached);
-        const result2 = yield* as(
-          worker,
-          DocumentsModule.giveUp(WORKSPACE_A, deliveryId, "operator_cancelled"),
-        );
+        const result2 = yield* as(worker, giveUp(WORKSPACE_A, deliveryId, "operator_cancelled"));
         expect(result2).toBe("failed");
         const failed = yield* delivery(deliveryId);
         expect(failed).toMatchObject({ failure: "operator_cancelled" });

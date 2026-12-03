@@ -37,11 +37,4 @@ export {
 } from "./send";
 export type { DocumentSenderDeps } from "./sender";
 export { DocumentSenderLive } from "./sender";
-export {
-  claim,
-  DeliveryRetry,
-  deliver,
-  dispatch,
-  giveUp,
-  reconcileStaleDeliveries,
-} from "./steps";
+export { DeliveryRetry } from "./steps";

@@ -229,11 +229,46 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
     const { tools: roTools } = await Schema.decodeUnknownPromise(
       Schema.Struct({
         tools: Schema.Array(
-          Schema.Struct({ annotations: Schema.Struct({ readOnlyHint: Schema.Boolean }) }),
+          Schema.Struct({
+            name: Schema.String,
+            annotations: Schema.Struct({ readOnlyHint: Schema.Boolean }),
+          }),
         ),
       }),
     )(roList.json["result"]);
-    expect(Arr.every(roTools, (t) => t.annotations.readOnlyHint)).toBe(true);
+    expect(
+      Arr.map(
+        Arr.filter(roTools, (t) => !t.annotations.readOnlyHint),
+        (t) => t.name,
+      ),
+    ).toEqual(["reports_start_export"]);
+  });
+
+  test("validates approval arguments and shows the address book destination without credentials", async () => {
+    const { h, rw, seeded } = await setupSeededWorkspace();
+    const missingRevision = await h.callTool(rw.token, "templates_set_schedule", {
+      params: { templateId: seeded.templateId },
+      payload: { every: { months: 1 }, startOn: "2026-12-01", issueAs: "invoice", autoSend: true },
+    });
+    expect(missingRevision.error?.code).toBe(-32602);
+    const invalidPayload = await h.callTool(rw.token, "address_books_create", {
+      payload: { name: 7, kind: "carddav", url: "https://first.example.cz" },
+    });
+    expect(invalidPayload.error?.code).toBe(-32602);
+    const preview = await h.callTool(rw.token, "address_books_create", {
+      payload: {
+        name: "Accounts",
+        kind: "carddav",
+        url: "https://first.example.cz/books?token=private-query",
+        credentials: { username: "test-user", password: "private-password" },
+      },
+    });
+    const text = preview.result?.content[0]?.["text"];
+    expect(text).toContain("Accounts");
+    expect(text).toContain("https://first.example.cz");
+    expect(text).toContain("replace");
+    expect(text).not.toContain("private-query");
+    expect(text).not.toContain("private-password");
   });
 
   test("generated templates create, update, schedule, and archive through HTTP handlers", async () => {

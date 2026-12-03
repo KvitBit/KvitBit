@@ -52,11 +52,7 @@ beforeEach(async () => {
       remove: (_caller, id, expectedRevision) =>
         Effect.sync(() => record("remove", [id, expectedRevision])),
       getBackend: () => Effect.succeed({ backend: "builtin" }),
-      setBackend: (_caller, setting) =>
-        Effect.sync(() => {
-          record("setBackend", [setting]);
-          return setting;
-        }),
+      setBackend: (_caller, setting) => Effect.succeed(setting),
       browse: (_caller, bookId, q) =>
         Effect.sync(() => {
           record("browse", [bookId, q]);
@@ -153,13 +149,10 @@ describe("addressBooks group", () => {
     ]);
   });
 
-  test("reads and switches the contacts backend", async () => {
+  test("the contacts backend is readable and not switchable over HTTP", async () => {
     expect(await (await send("/contacts-backend", "GET")).json()).toEqual({ backend: "builtin" });
-    const setting = { backend: "byo", addressBookId: view.id };
-    const res = await sendJson("/contacts-backend", "PUT", setting);
-    expect(res.status).toBe(200);
-    expect(await res.json()).toEqual(setting);
-    expect(calls).toEqual([{ method: "setBackend", args: [setting] }]);
+    const res = await sendJson("/contacts-backend", "PUT", { backend: "builtin" });
+    expect(res.status).toBe(404);
   });
 
   test("browse passes only the given query fields", async () => {

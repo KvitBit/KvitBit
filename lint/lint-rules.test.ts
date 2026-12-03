@@ -726,7 +726,25 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
       yield* fs.copyFile(path.join(root, "lint", plugin), path.join(scratch, "lint", plugin));
     }
 
-    const cases = [...scopeCases];
+    const cases = [
+      ...scopeCases,
+      {
+        file: "apps/server/src/http/runtime-import-invalid.ts",
+        source: 'export { deliveryJob } from "@kvitbit/core/runtime";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "apps/server/src/http/runtime-deep-import-invalid.ts",
+        source:
+          'export { dispatch } from "../../../../packages/core/src/modules/documents/deliveries/steps";',
+        rules: ["noRestrictedImports"],
+      },
+      {
+        file: "apps/server/src/runtime/runtime-import-valid.ts",
+        source: 'export { deliveryJob } from "@kvitbit/core/runtime";',
+        rules: [],
+      },
+    ];
     for (const {
       rule,
       invalid,
@@ -756,6 +774,7 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
         [
           "lint",
           "--only=plugin",
+          "--only=style/noRestrictedImports",
           "--reporter=json",
           "--max-diagnostics=none",
           "--vcs-enabled=false",
@@ -776,8 +795,11 @@ test("Biome enforces every GritQL rule and keeps its configured path boundaries"
     expect(Number(exitCode)).toBe(1);
     const { diagnostics } = yield* report(stdout);
     const actual = Arr.map(diagnostics, ({ category, severity, message, location }) => {
-      expect(category).toBe("plugin");
       expect(severity).toBe("error");
+      if (category === "lint/style/noRestrictedImports") {
+        return `${location.path} noRestrictedImports`;
+      }
+      expect(category).toBe("plugin");
       const rule = ruleLabel.exec(message)?.[1];
       expect(rule, message).toBeDefined();
       return `${location.path} ${rule}`;

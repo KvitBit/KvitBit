@@ -1,6 +1,7 @@
 import {
   ConfirmationRequired,
   ConfirmationToken,
+  httpMcpToolName,
   IdempotencyKey,
   toolJsonSchema,
 } from "@kvitbit/api-contract";
@@ -63,14 +64,14 @@ const responseSchema = (responses: OpenApi.OpenAPISpecResponses) => {
   return first !== undefined && schemas.length === 1 ? first : { anyOf: schemas };
 };
 
-const toolName = (operationId: string): string =>
-  Str.toLowerCase(Str.replace(/([a-z])([A-Z])/g, "$1_$2")(Str.replace(".", "_")(operationId)));
+const operationHasPrecondition = (operation: OpenApi.OpenAPISpecOperation) =>
+  operation.responses[428] !== undefined;
 
 export const generatedHttpTools = new Map(
   Arr.flatMap(Arr.fromIterable(httpOperations), ([operationId, entry]) => {
     const policy = httpEndpointPolicies.get(operationId);
     if (policy === undefined || !("action" in policy)) return [];
-    const name = toolName(operationId);
+    const name = httpMcpToolName(operationId);
     const description = entry.operation.summary ?? operationId;
     const input = requestSchema(entry.operation);
     const required = Arr.filter(["params", "payload"] as const, (key) => input[key] !== undefined);
@@ -80,6 +81,7 @@ export const generatedHttpTools = new Map(
     );
     const confirmed = policy.mode === "confirm";
     const acceptsRevision = acceptsHeader(entry.operation, "if-match");
+    const requiresRevision = acceptsRevision && operationHasPrecondition(entry.operation);
     const acceptsRetryKey = !confirmed && acceptsHeader(entry.operation, "idempotency-key");
     const inputSchema = jsonObjectSchema(
       {
@@ -95,7 +97,11 @@ export const generatedHttpTools = new Map(
           confirmationToken: confirmationTokenSchema,
         }),
       },
-      queryRequired ? [...required, "query"] : required,
+      [
+        ...required,
+        ...(queryRequired ? ["query"] : []),
+        ...(requiresRevision ? ["expectedRevision"] : []),
+      ],
     );
     const result = responseSchema(entry.operation.responses);
     const outputSchema = confirmed
@@ -114,6 +120,7 @@ export const generatedHttpTools = new Map(
           ...entry,
           policy,
           acceptsRevision,
+          requiresRevision,
           acceptsRetryKey,
           listing: {
             name,
@@ -126,7 +133,7 @@ export const generatedHttpTools = new Map(
               readOnlyHint: policy.mode === "read",
               destructiveHint: confirmed,
               idempotentHint: confirmed || entry.method === "GET",
-              openWorldHint: false,
+              openWorldHint: policy.openWorld === true,
             },
           },
         },

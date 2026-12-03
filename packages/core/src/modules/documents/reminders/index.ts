@@ -10,4 +10,4 @@ export type { ReminderBlock, ReminderState } from "./eligibility";
 export { reminderState, stepBlock } from "./eligibility";
 export { choiceOf, dueStep, effectiveReminders, remindable, scheduleOf, stillOwed } from "./policy";
 export type { DueReminder } from "./select";
-export { dueReminderOf, enqueueReminder, selectDueReminders } from "./select";
+export { dueReminderOf } from "./select";

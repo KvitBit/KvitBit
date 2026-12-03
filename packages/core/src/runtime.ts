@@ -11,4 +11,8 @@ export {
   type WorkspaceReminderSweepResult,
   webhookJob,
 } from "./jobs";
+export * as AddressBookProbe from "./modules/addressBooks/probe";
+export { sendDigests } from "./modules/notifications/digests";
+export * as alertSteps from "./modules/notifications/steps";
+export { RecurringIssuance } from "./modules/recurring/issuance";
 export { withIdempotency } from "./shared/idempotency";

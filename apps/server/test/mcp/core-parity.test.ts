@@ -5,7 +5,7 @@ import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import { mobileCoreCapabilities } from "../../../mobile/capabilities";
 import { webCoreCapabilities } from "../../../web/capabilities";
-import { httpCoreCapabilities } from "../../src/http/coreCapabilities";
+import { httpCoreCapabilities, httpCoreGaps } from "../../src/http/coreCapabilities";
 import { httpEndpointPolicies, httpOperations } from "../../src/mcp/httpOperations";
 
 const lookup = <T>(record: Readonly<Record<string, T | undefined>>) =>
@@ -20,11 +20,11 @@ const ui = [
 test("every core operation has an HTTP, MCP, web, and mobile disposition", () => {
   const issues: string[] = [];
   const operations = new Set(userOperationPort);
+  const gaps = lookup(httpCoreGaps);
   for (const operation of operations) {
-    const endpoints = http.get(operation);
-    if (endpoints === undefined || Arr.isReadonlyArrayEmpty(endpoints)) {
-      issues.push(`${operation} has no HTTP route`);
-      continue;
+    const endpoints = http.get(operation) ?? [];
+    if (Arr.isReadonlyArrayEmpty(endpoints) && Str.trim(gaps.get(operation) ?? "") === "") {
+      issues.push(`${operation} has no HTTP route or migration follow-up`);
     }
     for (const endpoint of endpoints) {
       if (!httpOperations.has(endpoint))
