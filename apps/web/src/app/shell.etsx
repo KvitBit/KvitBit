@@ -53,6 +53,7 @@ const text = copy({
     mainNav: "Hlavní navigace",
     dismiss: "Zavřít",
     notifications: "Oznámení",
+    breadcrumbs: "Drobečková navigace",
   },
   en: {
     signIn: "Sign in",
@@ -66,6 +67,7 @@ const text = copy({
     mainNav: "Main navigation",
     dismiss: "Dismiss",
     notifications: "Notifications",
+    breadcrumbs: "Breadcrumb",
   },
 });
 
@@ -110,6 +112,58 @@ const NavItem = ({
       <Icon name={NAV_ICON[section]} />
       <span>{tr(ctx).t(ViewModels.navLabelKey(section))}</span>
     </a>
+  );
+};
+
+const crumbLabel = (ctx: PageContext, crumb: ViewModels.Crumb): string =>
+  Option.match(crumb.label, {
+    onNone: () => ctx.workspace?.name ?? "",
+    onSome: (label) => textOf(tr(ctx), label),
+  });
+
+/** Narrow top bars keep the parent and the current page; the Workspace sits in the switcher. */
+const Breadcrumbs = ({ ctx }: { readonly ctx: PageContext }): Markup => {
+  const crumbs = ViewModels.breadcrumbs(ctx.route);
+  return (
+    <nav class="min-w-0" aria-label={text(ctx.locale, "breadcrumbs")} data-slot="breadcrumbs">
+      <ol class="flex min-w-0 items-center gap-1.5 text-sm">
+        {Arr.map(crumbs, (crumb, index) => {
+          const label = crumbLabel(ctx, crumb);
+          const early = index < crumbs.length - 2;
+          return (
+            <li
+              class={cn(
+                "flex min-w-0 items-center gap-1.5",
+                early ? "hidden @[640px]:flex" : undefined,
+              )}
+            >
+              {index > 0 ? (
+                <span class="flex-none text-on-surface-variant" aria-hidden="true">
+                  /
+                </span>
+              ) : (
+                []
+              )}
+              {Option.match(crumb.route, {
+                onNone: () => (
+                  <strong class="truncate" aria-current="page">
+                    {label}
+                  </strong>
+                ),
+                onSome: (route) => (
+                  <a
+                    class="truncate text-on-surface-variant no-underline hover:text-on-surface hover:underline"
+                    href={href(route)}
+                  >
+                    {label}
+                  </a>
+                ),
+              })}
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
   );
 };
 
@@ -396,9 +450,11 @@ const WorkspaceChrome = ({
     </aside>
     <div class="@container flex min-w-0 flex-col">
       <header class="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-outline-variant bg-[color-mix(in_srgb,var(--md-sys-color-surface)_92%,transparent)] px-4 py-2.5 backdrop-blur-sm @[768px]:px-7">
-        <span class={ui.row}>
-          <Mark size={22} />
-          <strong>{ctx.workspace?.name ?? ""}</strong>
+        <span class="flex min-w-0 items-center gap-2.5">
+          <span class="inline-flex flex-none min-[901px]:hidden">
+            <Mark size={22} />
+          </span>
+          <Breadcrumbs ctx={ctx} />
         </span>
         <span class="flex items-center gap-1.5">
           <NotificationBell model={model} ctx={ctx} send={send} />
