@@ -342,6 +342,16 @@ const pinStickyClone = (original: Element, clone: Element) => {
   if (original === document.documentElement || original === document.body) return;
   if (getComputedStyle(original).position !== "sticky") return;
   const box = original.getBoundingClientRect();
+  // Fixed positioning drops the element from flow; a hidden shallow twin keeps its grid or
+  // flex slot so siblings (e.g. main content beside the sticky nav) stay where they were.
+  const placeholder = clone.cloneNode(false);
+  if (placeholder instanceof HTMLElement) {
+    placeholder.removeAttribute("id");
+    placeholder.style.visibility = "hidden";
+    placeholder.style.width = `${box.width}px`;
+    placeholder.style.height = `${box.height}px`;
+    clone.before(placeholder);
+  }
   clone.style.position = "fixed";
   clone.style.left = `${box.left}px`;
   clone.style.top = `${box.top}px`;
