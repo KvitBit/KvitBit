@@ -59,17 +59,6 @@ export { DocumentActivityLive } from "./compose/documentActivity";
 export { ReportsSourceLive } from "./compose/reportsSource";
 export { ShareWorkspacesLive } from "./compose/shareWorkspaces";
 export * from "./contract";
-export type { WorkspaceReminderSweepResult } from "./jobs";
-export * as CoreJobs from "./jobs";
-export {
-  alertJob,
-  deliveryJob,
-  exportJob,
-  invitationJob,
-  recurringJob,
-  reminderJob,
-  webhookJob,
-} from "./jobs";
 // Each module's full surface (row types, tables, job steps, pure helpers), namespaced -------
 export * as AddressBooksModule from "./modules/addressBooks";
 // Module layers, flat ---------------------------------------------------------------------

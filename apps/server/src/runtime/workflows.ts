@@ -10,25 +10,27 @@
  * - `MemberInvitationWorkflow`: `invitationJob.getPending` -> E04 invitation email ->
  *   `DurableClock.sleep` until expiry -> `invitationJob.expirePending`
  *
- * Every core step runs through `@kvitbit/core`'s sealed `CoreJobs` entry points — zero caller
+ * Every core step runs through `@kvitbit/core/runtime`'s sealed `CoreJobs` entry points — zero caller
  * forging.
  */
 
 import { renderEmail } from "@kvitbit/adapters/templates/email";
 import {
   AddressBookProbe,
+  InvitationTokens,
+  NotificationsModule,
+  ReportsModule,
+  UserDirectory,
+  WorkspacesRepo,
+} from "@kvitbit/core";
+import {
   alertJob,
   deliveryJob,
   exportJob,
-  InvitationTokens,
   invitationJob,
-  NotificationsModule,
-  ReportsModule,
   recurringJob,
-  UserDirectory,
-  WorkspacesRepo,
   webhookJob,
-} from "@kvitbit/core";
+} from "@kvitbit/core/runtime";
 import {
   AlertEventId,
   DeliveryId,

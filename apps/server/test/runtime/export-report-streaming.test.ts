@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { inflateRawSync } from "node:zlib";
-import { exportJob, ReportsModule } from "@kvitbit/core";
+import { ReportsModule } from "@kvitbit/core";
+import { exportJob } from "@kvitbit/core/runtime";
 import {
   Caller,
   ContactId,

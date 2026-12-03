@@ -1,5 +1,5 @@
 /**
- * Kvitbit's 6 ClusterCrons wired to `@kvitbit/core` sealed `CoreJobs` and `@kvitbit/adapters/jobs`:
+ * Kvitbit's 6 ClusterCrons wired to `@kvitbit/core/runtime` sealed `CoreJobs` and `@kvitbit/adapters/jobs`:
  * - `recurringSweep`: `RecurringIssuance.sweep` starting `RecurringIssuanceWorkflow`
  * - `reminderSweep`: queries active workspaces from SQL -> `reminderJob.sweepWorkspaces`
  * - `cnbFixing`: daily CNB fixing prefetch via `FxFixings.fixing(today)`
@@ -16,18 +16,20 @@
 import { type CronSpec, cronsLayer, parseCron } from "@kvitbit/adapters/jobs";
 import {
   AddressBookProbe,
-  alertJob,
-  deliveryJob,
-  exportJob,
   FxFixings,
-  invitationJob,
   NotificationsModule,
   RecurringModule,
   ReportsModule,
-  recurringJob,
-  reminderJob,
 } from "@kvitbit/core";
 import { pragueDate } from "@kvitbit/core/engines";
+import {
+  alertJob,
+  deliveryJob,
+  exportJob,
+  invitationJob,
+  recurringJob,
+  reminderJob,
+} from "@kvitbit/core/runtime";
 import type { ExportId, InvitationId, WorkspaceId } from "@kvitbit/domain/contract";
 import { BlobStorage } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";

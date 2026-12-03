@@ -10,11 +10,11 @@ import {
   ContactsRepo,
   DeliveriesRepo,
   DocumentsRepo,
-  exportJob,
   PaymentsRepo,
   WorkspacesRepo,
 } from "@kvitbit/core";
 import { StoreUnavailable } from "@kvitbit/core/ports";
+import { exportJob } from "@kvitbit/core/runtime";
 import {
   AttachmentId,
   BankAccountId,
