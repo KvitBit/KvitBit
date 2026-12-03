@@ -210,6 +210,8 @@ export const ui = {
     "my-1 block h-px border-0 bg-outline-variant data-[orientation=vertical]:mx-1 data-[orientation=vertical]:my-0 data-[orientation=vertical]:h-auto data-[orientation=vertical]:w-px data-[orientation=vertical]:self-stretch",
   field: "flex min-w-0 flex-col gap-1",
   fieldLabel: "block text-[0.8125rem] font-medium text-on-surface",
+  // Fixed to the plain label line so a source badge or action never pushes the control below its row neighbours.
+  fieldLabelRow: "flex h-5 items-center justify-between gap-1.5",
   fieldHint: "block text-[0.75rem] text-on-surface-variant",
   fieldError: "block text-[0.75rem] text-error",
   formGrid: "grid grid-cols-1 gap-3 @[540px]:grid-cols-2",
