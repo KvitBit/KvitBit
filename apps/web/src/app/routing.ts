@@ -150,7 +150,10 @@ const webRoutes = UiRoute.union({
   }),
   DocumentEdit: UiRoute.make("/w/:ws/documents/:id/edit", { params: resource }),
   Templates: UiRoute.make("/w/:ws/templates", { params: workspace }),
-  Template: UiRoute.make("/w/:ws/templates/:id", { params: resource, search: search("tab") }),
+  Template: UiRoute.make("/w/:ws/templates/:id", {
+    params: resource,
+    search: search("tab", "from"),
+  }),
   Expenses: UiRoute.make("/w/:ws/expenses", {
     params: workspace,
     search: search("text", "incomplete"),

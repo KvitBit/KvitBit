@@ -193,6 +193,7 @@ describe("DocumentDetail page (Screen 11)", () => {
     expect(accountantHtml).not.toContain("Record payment");
     expect(accountantHtml).not.toContain("Issue final invoice");
     expect(accountantHtml).not.toContain("/edit");
+    expect(accountantHtml).not.toContain("document-create-menu");
     expect(
       accountant.update(accountant.model, Detail.Message.OpenedDialog({ dialog: "payment" })).model
         .activeDialog,
@@ -225,6 +226,9 @@ describe("DocumentDetail page (Screen 11)", () => {
     );
     expect((await renderDetail(member.model, member.ctx)).html).not.toContain(">Unlock<");
     expect((await renderDetail(admin.model, admin.ctx)).html).toContain(">Unlock<");
+    const adminHtml = (await renderDetail(admin.model, admin.ctx)).html;
+    expect(adminHtml).toContain("document-create-menu");
+    expect(adminHtml).toContain(`/templates/new?tab=schedule&amp;from=${DOC_ID}`);
     const unlock = {
       ...member.model,
       activeDialog: "unlock" as const,

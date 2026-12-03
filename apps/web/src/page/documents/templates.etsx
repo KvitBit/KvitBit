@@ -7,6 +7,7 @@ import {
   ContactId,
   CurrencyCode,
   DocumentId,
+  DocumentView,
   ISO_CURRENCY_OPTIONS,
   isIsoCurrencyCode,
   type LineInput,
@@ -76,7 +77,9 @@ import {
   mintRequestKeyCommand,
   parseDecimalText,
   preserveRequestKey,
+  readContactSnapshot,
   readContacts,
+  readLines,
   readTemplate,
   readTemplates,
   type ScheduleViewData,
@@ -321,6 +324,7 @@ const TemplatesData = Schema.Struct({
   contacts: Schema.Array(ContactOptionData),
   activeTemplate: Schema.NullOr(TemplateViewData),
   runs: Schema.Array(RecurringRunView),
+  sourceDoc: Schema.NullOr(DocumentView),
 });
 
 export const Model = Schema.Struct({
@@ -408,6 +412,15 @@ const emptyLine = (n: number): TemplateLineForm => ({
   vat: "standard",
 });
 
+const sourceDocumentId = (route: Route) =>
+  route._tag === "Template" && route.id === "new"
+    ? Option.fromNullishOr(route.from)
+    : Option.none();
+
+// Recurring creation lands on the schedule tab once the new template exists.
+const tabAfterCreate = (route: Route) =>
+  route._tag === "Template" && route.tab === "schedule" ? "schedule" : "template";
+
 const loadCommand = (
   workspaceId: WorkspaceId,
   route: Route,
@@ -434,6 +447,16 @@ const loadCommand = (
                     Effect.orElseSucceed(() => []),
                   )
               : Effect.succeed([]),
+          sourceDoc: Fn.pipe(
+            sourceDocumentId(route),
+            Option.match({
+              onNone: () => Effect.succeed(null),
+              onSome: (documentId) =>
+                c.documents
+                  .get({ params: { workspaceId, documentId } })
+                  .pipe(Effect.orElseSucceed(() => null)),
+            }),
+          ),
         },
         { concurrency: 1 },
       ),
@@ -446,6 +469,7 @@ const loadCommand = (
           activeTemplate:
             res.activeTemplate === null ? null : (readTemplate(res.activeTemplate) ?? null),
           runs: res.runs,
+          sourceDoc: res.sourceDoc,
         },
       }),
     (failure): Message => Message.Failed({ seq, failure }),
@@ -487,6 +511,36 @@ const hydrateTemplateForm = (model: Model, tpl: TemplateViewData): Model => {
     endOn: tpl.schedule?.endOn ?? "",
     issueAs: tpl.schedule?.issueAs ?? tpl.input.kind,
     autoSend: tpl.schedule?.autoSend ?? false,
+  };
+};
+
+// Prefill a new template from an existing invoice or proforma (detail page "Create" menu).
+const hydrateFromDocument = (model: Model, doc: DocumentView): Model => {
+  const contact = readContactSnapshot(doc.contact);
+  const lines: Array<TemplateLineForm> = Arr.map(readLines(doc.lines), (l, idx) => ({
+    key: `tl-${idx + 1}`,
+    description: l.description,
+    quantity: l.quantity !== null ? decimalToInput(l.quantity) : "",
+    unit: l.unit ?? "",
+    unitPrice: decimalToInput(l.unitPrice),
+    vat: l.treatment,
+  }));
+  const kind = doc.kind === "proforma" ? "proforma" : "invoice";
+  const dueDays = Math.round(
+    (Date.parse(doc.dates.dueOn) - Date.parse(doc.dates.issuedOn)) / 86_400_000,
+  );
+  return {
+    ...model,
+    name: doc.number ?? "",
+    kind,
+    issueAs: kind,
+    contactId: contact?.contactId ?? "",
+    currency: doc.totals.gross.currency,
+    dueDays: Number.isFinite(dueDays) && dueDays >= 0 ? String(dueDays) : model.dueDays,
+    paymentMethod: doc.paymentMethod,
+    pricesIncludeVat: doc.pricesIncludeVat ?? false,
+    lines: lines.length > 0 ? lines : model.lines,
+    nextLineKey: lines.length + 1,
   };
 };
 
@@ -691,6 +745,8 @@ const onLoaded = (model: Model, { seq, data }: Extract<Message, { readonly _tag:
   let next: Model = { ...model, data: nextData };
   if (data.activeTemplate !== null) {
     next = hydrateTemplateForm(next, data.activeTemplate);
+  } else if (data.sourceDoc !== null) {
+    next = hydrateFromDocument(next, data.sourceDoc);
   }
   return { model: next };
 };
@@ -741,7 +797,12 @@ const onSubmittedTemplate = (
           const saved = readTemplate(savedRaw);
           const nav =
             existing === null && saved !== undefined
-              ? href({ _tag: "Template", ws: route.ws, id: saved.id, tab: "template" })
+              ? href({
+                  _tag: "Template",
+                  ws: route.ws,
+                  id: saved.id,
+                  tab: tabAfterCreate(route),
+                })
               : undefined;
           const result = { toast: txt(ctx.locale, "toastSaved"), reload: existing !== null };
           return Message.MutationSucceeded(
@@ -1014,8 +1075,14 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
 
   const runsTab = renderRunsTab(locale, slug, runs);
 
-  const activeTab =
-    route.tab === "schedule" ? scheduleTab : route.tab === "runs" ? runsTab : templateTab;
+  // A new template has no schedule or runs yet; `tab=schedule` only picks the tab opened after save.
+  const activeTab = isNew
+    ? templateTab
+    : route.tab === "schedule"
+      ? scheduleTab
+      : route.tab === "runs"
+        ? runsTab
+        : templateTab;
 
   return (
     <Page>
