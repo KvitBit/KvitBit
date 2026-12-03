@@ -567,13 +567,10 @@ const renderQueue = (
       ) : (
         <ul class="m-0 flex list-none flex-col p-0">
           {Arr.map(queueItems.slice(0, 5), (doc) => (
-            <li
-              key={doc.id}
-              class="flex items-center justify-between gap-3 border-b border-outline-variant py-2.5 last:border-b-0 last:pb-0"
-            >
+            <li key={doc.id} class={docRowClass}>
               <div class="flex min-w-0 flex-col gap-0.5">
                 <a
-                  class="font-medium no-underline hover:underline"
+                  class={docRowLinkClass}
                   href={href({ _tag: "Document", ws: slug, id: doc.id, tab: "preview" })}
                 >
                   {doc.contact.name}
@@ -595,6 +592,12 @@ const renderQueue = (
     </Card>
   );
 };
+
+// Stretched link: the anchor's ::after covers the whole row so any click opens the document.
+const docRowClass =
+  "relative flex items-center justify-between gap-3 border-b border-outline-variant py-2.5 last:border-b-0 last:pb-0 hover:bg-surface-container-low";
+const docRowLinkClass =
+  "font-medium no-underline after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:outline-none focus-visible:after:rounded-control focus-visible:after:outline-2 focus-visible:after:outline-primary";
 
 const renderRecent = (
   locale: PageContext["locale"],
@@ -632,13 +635,10 @@ const renderRecent = (
     ) : (
       <ul class="m-0 flex list-none flex-col p-0">
         {Arr.map(recentData.slice(0, 6), (doc) => (
-          <li
-            key={doc.id}
-            class="flex items-center justify-between gap-3 border-b border-outline-variant py-2.5 last:border-b-0 last:pb-0"
-          >
+          <li key={doc.id} class={docRowClass}>
             <div class="flex min-w-0 flex-col gap-0.5">
               <a
-                class="font-medium no-underline hover:underline"
+                class={docRowLinkClass}
                 href={href({ _tag: "Document", ws: slug, id: doc.id, tab: "preview" })}
               >
                 {doc.number !== null
