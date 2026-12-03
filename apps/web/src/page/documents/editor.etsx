@@ -146,7 +146,6 @@ const CopyTable: Copy<
   | "bankAccountAuto"
   | "variableSymbol"
   | "variableSymbolRetained"
-  | "variableSymbolUnchanged"
   | "orderNumber"
   | "numberOverride"
   | "refreshParties"
@@ -229,7 +228,6 @@ const CopyTable: Copy<
     variableSymbol: "Variabilní symbol",
     variableSymbolRetained:
       "Uložený variabilní symbol {symbol} nelze vymazat. Zadejte jej znovu nebo jej nahraďte.",
-    variableSymbolUnchanged: "Prázdné pole ponechá uloženou hodnotu beze změny.",
     orderNumber: "Číslo objednávky",
     numberOverride: "Číslo dokladu (úprava)",
     refreshParties: "Aktualizovat údaje vystavitele a odběratele",
@@ -312,7 +310,6 @@ const CopyTable: Copy<
     variableSymbol: "Variable symbol",
     variableSymbolRetained:
       "The saved variable symbol {symbol} cannot be cleared. Enter it again or replace it.",
-    variableSymbolUnchanged: "Leaving this field blank keeps the stored value.",
     orderNumber: "Order number",
     numberOverride: "Document number override",
     refreshParties: "Refresh issuer and customer particulars",
@@ -648,6 +645,7 @@ const hydrateFromDocument = (model: Model, doc: DocumentView, isEdit: boolean): 
       ? String((Date.parse(doc.dates.dueOn) - Date.parse(doc.dates.issuedOn)) / 86_400_000)
       : model.dueDaysOverride,
     numberOverride: isEdit ? (doc.number ?? "") : "",
+    variableSymbol: isEdit ? (doc.variableSymbol ?? "") : "",
     pricesIncludeVat: doc.pricesIncludeVat ?? model.pricesIncludeVat,
     manualFx: doc.fx?.source === "manual",
     fxRateInput: doc.fx !== null ? decimalToInput(doc.fx.rate) : "",
@@ -2702,9 +2700,7 @@ const renderVariableSymbolField = (
     onInput={(value) => send(Message.ChangedVariableSymbol({ value }))}
     {...(retainedSymbol !== undefined
       ? { error: txt(locale, "variableSymbolRetained", { symbol: retainedSymbol }) }
-      : model.savedDoc !== null
-        ? { hint: txt(locale, "variableSymbolUnchanged") }
-        : {})}
+      : {})}
     mono={true}
   />
 );

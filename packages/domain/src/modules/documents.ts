@@ -129,6 +129,7 @@ export const DocumentView = Schema.Struct({
   revision: Schema.Int,
   taxDocument: Schema.Boolean, // true when the document is a VAT tax document
   pricesIncludeVat: Schema.optional(Schema.Boolean), // true when line prices and amounts include VAT
+  variableSymbol: Schema.optional(Schema.String), // stored symbol; absent on a draft without one
   contact: ContactSnapshot,
   issuer: IssuerSnapshot,
   dates: Schema.Struct({

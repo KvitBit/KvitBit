@@ -306,6 +306,19 @@ describe("DocumentEditor page (Screen 10)", () => {
     expect(done.outMessage?._tag).toBe("Navigate");
   });
 
+  test("reopening a draft shows its stored variable symbol without a blank-field hint", async () => {
+    const { update, model, ctx } = preparedEditor(
+      { ...draft, variableSymbol: "2026001" },
+      ctxFor({ route: editRoute, locale: "en" }),
+    );
+    expect(model.variableSymbol).toBe("2026001");
+    const rendered = await renderEditor(model, ctx);
+    expect(rendered.html).toContain('value="2026001"');
+    expect(rendered.html).not.toContain("keeps the stored value");
+    const saving = update(model, Editor.Message.AutosaveDue({ seq: model.previewSeq }));
+    expect(saving.commands).toBeUndefined();
+  });
+
   test("keeps the persisted symbol visible and blocks autosave and issue after it is cleared", async () => {
     const { update, model, ctx } = preparedEditor(
       draft,
