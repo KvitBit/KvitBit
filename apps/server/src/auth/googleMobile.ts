@@ -35,7 +35,7 @@ const redirect = (location: string, upstream?: Response) => {
 };
 
 const invalid = () => new Response(null, { status: 400, headers: privateHeaders });
-const browserError = (upstream?: Response) => redirect(`${nativeCallback}?error=google`, upstream);
+const browserError = () => redirect(`${nativeCallback}?error=google`);
 
 const storeTicket = Effect.fn("GoogleMobile.storeTicket")(function* (
   sql: SqlClient.SqlClient,
@@ -109,7 +109,8 @@ const start = Effect.fn("GoogleMobile.start")(function* (
   if (stored === undefined) return browserError();
   const { challenge, mode, invitationToken } = yield* Schema.decodeEffect(prepareJson)(stored);
   const finish = new URL(finishPath, origin);
-  finish.searchParams.set("challenge", challenge);
+  const flow = yield* storeTicket(sql, "google-mobile:flow", challenge, 600);
+  finish.searchParams.set("flow", flow);
   const headers = new Headers({ origin, "content-type": "application/json" });
   for (const name of ["accept-language", "x-forwarded-for"]) {
     const value = request.headers.get(name);
@@ -147,20 +148,21 @@ const complete = Effect.fn("GoogleMobile.complete")(function* (
   if (location === null) return response;
   const destination = new URL(location, origin);
   if (destination.origin !== origin || destination.pathname !== finishPath) return response;
-  // Better Auth only emits a new bearer after a successful callback, even when the browser already had a session.
-  const challenge = destination.searchParams.get("challenge");
+  const flow = destination.searchParams.get("flow");
+  if (flow === null || !key.test(flow)) return browserError();
+  const challenge = yield* consumeTicket(sql, flow, "google-mobile:flow");
+  // Better Auth emits a fresh bearer only after a successful callback.
   const token = response.headers.get("set-auth-token");
   if (
+    challenge === undefined ||
     destination.searchParams.has("error") ||
-    challenge === null ||
-    !key.test(challenge) ||
     token === null ||
     token === ""
   ) {
-    return browserError(response);
+    return browserError();
   }
   const code = yield* storeTicket(sql, `google-mobile:exchange:${challenge}`, token, 60);
-  return redirect(`${nativeCallback}?code=${code}`, response);
+  return redirect(`${nativeCallback}?code=${code}`);
 });
 
 const exchange = Effect.fn("GoogleMobile.exchange")(function* (

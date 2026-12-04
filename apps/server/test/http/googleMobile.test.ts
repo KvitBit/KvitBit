@@ -42,6 +42,8 @@ test("Google browser callback exchanges a fresh session once, only for the match
                 location: webCallback ? `${ORIGIN}/app/` : callbackURL,
               });
               if (token !== null) headers.set("set-auth-token", token);
+              headers.append("set-cookie", "session=callback; HttpOnly");
+              headers.append("set-cookie", "oauth-state=; Max-Age=0; HttpOnly");
               return new Response(null, { status: 302, headers });
             }
             expect(incoming.url).toBe(`${ORIGIN}/api/auth/sign-in/social`);
@@ -70,32 +72,74 @@ test("Google browser callback exchanges a fresh session once, only for the match
 
   const request = (input: Request) => harness.run(handler(input));
   try {
-    const prepared = await request(
-      post("prepare", { challenge, mode: "signup", invitationToken: "test-invitation" }),
-    );
-    expect(prepared.status).toBe(200);
-    const { ticket } = await Effect.runPromise(prepareResponse(await prepared.json()));
-    const start = () =>
-      request(
-        new Request(
-          `${ORIGIN}${basePath}/start?ticket=${ticket}&callbackURL=https://other.example`,
-          {
-            headers: { cookie: "session=preexisting" },
-          },
-        ),
+    const begin = async () => {
+      const prepared = await request(
+        post("prepare", { challenge, mode: "signup", invitationToken: "test-invitation" }),
       );
-    const started = await start();
-    expect(started.headers.get("location")).toBe(provider);
-    expect(started.headers.getSetCookie()).toEqual(["oauth-state=test; HttpOnly"]);
-    expect((await start()).headers.get("location")).toBe("kvitbit://auth/google?error=google");
+      expect(prepared.status).toBe(200);
+      const { ticket } = await Effect.runPromise(prepareResponse(await prepared.json()));
+      const start = () =>
+        request(
+          new Request(
+            `${ORIGIN}${basePath}/start?ticket=${ticket}&callbackURL=https://other.example`,
+            { headers: { cookie: "session=preexisting" } },
+          ),
+        );
+      const started = await start();
+      expect(started.headers.get("location")).toBe(provider);
+      expect(started.headers.getSetCookie()).toEqual(["oauth-state=test; HttpOnly"]);
+      expect((await start()).headers.get("location")).toBe("kvitbit://auth/google?error=google");
+      const marker = new URL(callbackURL);
+      expect(marker.searchParams.get("challenge")).toBeNull();
+      const flow = marker.searchParams.get("flow");
+      expect(flow).toBeString();
+      expect(flow).not.toBe(ticket);
+      expect(flow).not.toBe(challenge);
+    };
 
     const finish = () =>
       request(new Request(callback, { headers: { cookie: "session=preexisting" } }));
-    expect((await finish()).headers.get("location")).toBe("kvitbit://auth/google?error=google");
+    const expectRejected = async () => {
+      const rejected = await finish();
+      expect(rejected.headers.get("location")).toBe("kvitbit://auth/google?error=google");
+      expect(rejected.headers.getSetCookie()).toEqual([]);
+      expect(rejected.headers.get("set-auth-token")).toBeNull();
+    };
 
+    await begin();
+    await expectRejected();
     token = sessionToken;
-    const finished = await finish();
+    await expectRejected();
+
+    callbackURL = `${ORIGIN}${basePath}/finish?challenge=${challenge}`;
+    await expectRejected();
+    callbackURL = `${ORIGIN}${basePath}/finish?flow=${Str.repeat("x", 43)}`;
+    await expectRejected();
+
+    await begin();
+    await harness.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`UPDATE auth.verification SET expires_at = now() WHERE identifier = 'google-mobile:flow'`;
+      }),
+    );
+    await expectRejected();
+
+    await begin();
+    const completions = await Promise.all([finish(), finish()]);
+    expect(
+      Arr.filter(completions, (response) =>
+        callbackPattern.test(response.headers.get("location") ?? ""),
+      ),
+    ).toHaveLength(1);
+    const finished = Option.getOrThrow(
+      Arr.findFirst(completions, (response) =>
+        callbackPattern.test(response.headers.get("location") ?? ""),
+      ),
+    );
     expect(finished.headers.get("set-auth-token")).toBeNull();
+    expect(finished.headers.getSetCookie()).toEqual([]);
+    await expectRejected();
     expect(finished.headers.get("cache-control")).toBe("no-store");
     const location = new URL(finished.headers.get("location") ?? "");
     expect(location.href).toMatch(callbackPattern);
@@ -114,6 +158,7 @@ test("Google browser callback exchanges a fresh session once, only for the match
       ),
     ).toBe(sessionToken);
 
+    await begin();
     const expired = new URL((await finish()).headers.get("location") ?? "").searchParams.get(
       "code",
     );
@@ -129,6 +174,10 @@ test("Google browser callback exchanges a fresh session once, only for the match
     const web = await finish();
     expect(web.headers.get("location")).toBe(`${ORIGIN}/app/`);
     expect(web.headers.get("set-auth-token")).toBe(sessionToken);
+    expect(web.headers.getSetCookie()).toEqual([
+      "session=callback; HttpOnly",
+      "oauth-state=; Max-Age=0; HttpOnly",
+    ]);
   } finally {
     await harness.dispose();
   }
