@@ -49,6 +49,7 @@ import type { Locale, Prefs, ThemeChoice } from "../../app/prefs";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
 import { performPasskeyRegistration } from "../../app/webauthn";
+import { GoogleButton } from "../../ui/google-button.etsx";
 import type { Markup } from "../../ui/html";
 import {
   ActionButton,
@@ -2089,13 +2090,21 @@ const viewGoogleAccount = (model: Model, ctx: PageContext, send: Send<Message>) 
               text={googleCopy({ locale: ctx.locale, key: security.googleError })}
             />,
           ]}
-      <Button
-        label={googleCopy({ locale: ctx.locale, key: linked ? "unlink" : "link" })}
-        variant="secondary"
-        busy={security.googleBusy}
-        disabled={security.hasPassword._tag !== "Loaded"}
-        onClick={send(linked ? Message.ClickedUnlinkGoogle() : Message.ClickedLinkGoogle())}
-      />
+      {linked ? (
+        <Button
+          label={googleCopy({ locale: ctx.locale, key: "unlink" })}
+          busy={security.googleBusy}
+          disabled={security.hasPassword._tag !== "Loaded"}
+          onClick={send(Message.ClickedUnlinkGoogle())}
+        />
+      ) : (
+        <GoogleButton
+          label={googleCopy({ locale: ctx.locale, key: "continue" })}
+          busy={security.googleBusy}
+          disabled={security.hasPassword._tag !== "Loaded"}
+          onClick={send(Message.ClickedLinkGoogle())}
+        />
+      )}
     </Card>,
   ];
 };

@@ -12,9 +12,9 @@ export const GoogleCallbackError = Schema.NullOr(
 );
 export type GoogleCallbackError = typeof GoogleCallbackError.Type;
 
-const googleCallbackError = (search: string): GoogleCallbackError => {
+export const googleCallbackError = (search: string): GoogleCallbackError => {
   const params = new URLSearchParams(search);
-  if (!params.has("googleAuth")) return null;
+  if (!(params.has("googleAuth") || params.has("error"))) return null;
   switch (params.get("error")) {
     case "google_email_not_authoritative":
       return "nonAuthoritativeEmail";
@@ -83,7 +83,6 @@ const translations = copy({
       "Google sign-in requires a Gmail or Google Workspace address. If you use another address with Google, sign in with email first, then link Google under Account → Security.",
     invitationEmailMismatch:
       "Your Google account email does not match the invitation. Use the email address the invitation was sent to.",
-    link: "Link Google account",
     unlink: "Unlink Google account",
     linkFailed: "Could not link your Google account. Try again.",
     unlinkFailed: "Could not unlink your Google account. Try again.",
@@ -96,7 +95,6 @@ const translations = copy({
       "K přihlášení přes Google potřebujete adresu Gmail nebo Google Workspace. Pokud u Googlu používáte jinou adresu, nejdřív se přihlaste e-mailem a pak propojte Google v části Účet → Zabezpečení.",
     invitationEmailMismatch:
       "E-mailová adresa vašeho účtu Google se neshoduje s adresou v pozvánce. Použijte e-mail, na který vám přišla pozvánka.",
-    link: "Propojit účet Google",
     unlink: "Odpojit účet Google",
     linkFailed: "Účet Google se nepodařilo propojit. Zkuste to znovu.",
     unlinkFailed: "Účet Google se nepodařilo odpojit. Zkuste to znovu.",

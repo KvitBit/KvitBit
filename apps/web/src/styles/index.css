@@ -252,3 +252,30 @@
     background: none;
   }
 }
+
+@font-face {
+  font-family: "Google Sans";
+  src: url("/fonts/google-sans-medium.ttf") format("truetype");
+  font-weight: 500;
+  font-display: swap;
+}
+
+.kb-root button.kb-google-button {
+  background: light-dark(#fff, #131314);
+  color: light-dark(#1f1f1f, #e3e3e3);
+  border: 1px solid light-dark(#747775, #8e918f);
+  border-radius: 999px;
+  min-height: 40px;
+  padding-inline: 12px;
+  gap: 10px;
+  font:
+    500 14px / 20px "Google Sans",
+    sans-serif;
+}
+
+.kb-google-logo {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  background: url("/assets/google-g.png") center / contain no-repeat;
+}
