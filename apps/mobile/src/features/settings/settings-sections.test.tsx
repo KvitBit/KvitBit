@@ -13,6 +13,10 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { act, type ReactElement } from "react";
 import { I18nProvider } from "../../i18n/i18n-provider";
+import {
+  fakeTransfer,
+  useFakeTransfer as installFakeTransfer,
+} from "../../platform/transfer/testing";
 import { ApiProvider } from "../../runtime/api-runtime";
 import { makeAuthFetch } from "../../session/auth-http";
 import { SessionContext } from "../../session/session-context";
@@ -45,6 +49,8 @@ mock.module("expo-router", () => ({
   },
 }));
 
+// Branding imports the native Transfer module, which Bun can't load.
+installFakeTransfer(fakeTransfer());
 const realUi = { ...(await import("../../ui")) };
 
 const { AddressBookForm } = await import("./address-book-form");

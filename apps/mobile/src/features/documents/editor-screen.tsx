@@ -6,7 +6,7 @@ import { navigate } from "../../navigation/routes";
 import { useApi } from "../../runtime/api-runtime";
 import { Banner, Button, Loading, RemoteView, Screen, useOverlay } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
-import { useEditorCalculation, useEditorFx } from "./editor-calculation";
+import { useEditorCalculation, useEditorFx, useEditorServerPreview } from "./editor-calculation";
 import { EditorLinesSection } from "./editor-lines";
 import type { EditorDraft } from "./editor-model";
 import {
@@ -54,6 +54,12 @@ function useDocumentEditor(props: DocumentEditorProps) {
     cnbFx: controls.cnbFx,
     local: i18n.local,
   });
+  const serverPreview = useEditorServerPreview({
+    draft: form.draft,
+    validation: calculation.validation,
+    workspaceId: workspace.id,
+    showVat: references.workspaceDefaults.taxRegime === "vat_payer",
+  });
   const lines = useEditorLineActions({
     setDraft: form.setDraft,
     taxRegime: references.workspaceDefaults.taxRegime,
@@ -74,7 +80,17 @@ function useDocumentEditor(props: DocumentEditorProps) {
     validation: calculation.validation,
   });
 
-  return { references, form, controls, calculation, lines, writes, workspace, t: i18n.t };
+  return {
+    references,
+    form,
+    controls,
+    calculation,
+    serverPreview,
+    lines,
+    writes,
+    workspace,
+    t: i18n.t,
+  };
 }
 
 type DocumentEditor = ReturnType<typeof useDocumentEditor>;
@@ -259,7 +275,7 @@ function EditorForm({
   isIssued,
   hasSavedTerms,
 }: EditorContentProps & { readonly draft: EditorDraft }) {
-  const { workspace, references, controls, calculation, lines } = editor;
+  const { workspace, references, controls, calculation, serverPreview, lines } = editor;
   const { setDraft } = editor.form;
   const showVat = references.workspaceDefaults.taxRegime === "vat_payer";
   const validation = controls.validationShown ? calculation.validation : null;
@@ -316,6 +332,7 @@ function EditorForm({
       />
       <EditorPreview
         preview={calculation.preview}
+        serverPreview={serverPreview}
         currency={draft.currency}
         showVat={showVat}
         pricesIncludeVat={draft.pricesIncludeVat}
