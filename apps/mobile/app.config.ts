@@ -108,6 +108,12 @@ export const buildAppConfig = ({
   readonly env: Readonly<Record<string, string | undefined>>;
 }): ExpoConfig => {
   const plugins = [...(config.plugins ?? [])];
+  if (!plugins.includes("expo-notifications")) {
+    plugins.push([
+      "expo-notifications",
+      { defaultChannel: "default", enableRemoteNotifications: false },
+    ]);
+  }
   if (!plugins.includes("expo-background-task")) {
     plugins.push("expo-background-task");
   }
@@ -124,9 +130,12 @@ export const buildAppConfig = ({
     name: config.name ?? "Kvitbit",
     slug: config.slug ?? "kvitbit",
     plugins,
+    extra: { ...config.extra, androidPushConfigured: true },
     android: {
       ...config.android,
       package: config.android?.package ?? ANDROID_PACKAGE,
+      // Firebase client config for FCM; public Android client identifiers, not secrets.
+      googleServicesFile: "./google-services.json",
       versionCode: deriveAndroidVersionCode(version),
     },
     updates: {
