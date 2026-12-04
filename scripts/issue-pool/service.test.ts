@@ -10,6 +10,7 @@ import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { approvalAction } from "./approval";
 import { claimedLabel, feedbackLabel } from "./pool";
 
 const encodeJsonValue = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown));
@@ -172,6 +173,7 @@ interface FixtureRepository {
 
 interface Fixture {
   activeWorkers?: string[];
+  activeCouncil?: boolean;
   aliases?: string[];
   branchPRs?: number[];
   branches?: string[];
@@ -218,6 +220,9 @@ async function withCli(
         project_id TEXT, workspace_root TEXT, deleted_at TEXT, archived_at TEXT
       );
       CREATE TABLE orchestration_v2_projection_runs (thread_id TEXT, completed_at TEXT);
+      CREATE TABLE orchestration_v2_projection_subagents (
+        subagent_id TEXT, thread_id TEXT, child_thread_id TEXT, completed_at TEXT
+      );
       CREATE TABLE projection_threads (
         thread_id TEXT, project_id TEXT, branch TEXT, deleted_at TEXT, archived_at TEXT
       );
@@ -248,6 +253,23 @@ async function withCli(
         await Effect.runPromise(fs.writeFileString(fixturePath, encodeJson(fixture)));
         registry.exec("DELETE FROM projection_threads");
         registry.exec("DELETE FROM orchestration_v2_projection_runs");
+        registry.exec("DELETE FROM orchestration_v2_projection_subagents");
+        if (fixture.activeCouncil === true) {
+          registry.run("INSERT INTO projection_threads VALUES (?, ?, ?, NULL, NULL)", [
+            "deciding-worker",
+            "test-project",
+            "issue-pool/approval-99",
+          ]);
+          registry.run("INSERT INTO orchestration_v2_projection_subagents VALUES (?, ?, ?, ?)", [
+            "council-launch",
+            "deciding-worker",
+            "council-thread",
+            null,
+          ]);
+          registry.run("INSERT INTO orchestration_v2_projection_runs VALUES (?, NULL)", [
+            "council-thread",
+          ]);
+        }
         for (const id of fixture.activeWorkers ?? []) {
           registry.run("INSERT INTO projection_threads VALUES (?, ?, ?, NULL, NULL)", [
             id,
@@ -949,6 +971,12 @@ test(
       expect(capped.stderr).toContain('"blocked":["worker limit"]');
       expect(starts(capped.calls)).toHaveLength(0);
 
+      await setFixture({ issues, activeCouncil: true });
+      const councilCapped = await run(...apply);
+      expect(councilCapped.result?.started).toEqual([]);
+      expect(councilCapped.stderr).toContain('"active":1');
+      expect(councilCapped.stderr).toContain('"blocked":["worker limit"]');
+
       await setFixture({ issues });
       const diskBlocked = await run(...apply, "--min-disk-mib", "9007199254740991");
       expect(diskBlocked.stderr).toContain('"blocked":["disk"]');
@@ -960,3 +988,14 @@ test(
     }),
   30_000,
 );
+
+test("approval routing consults Council only for agent decisions and parks on fallback", () => {
+  const launchCouncil = (verdict: "resolved" | "needs-human" | "inconclusive") => {
+    expect(approvalAction(["agent-decision"])).toBe("consult-council");
+    return verdict;
+  };
+  expect(approvalAction(["human-required"])).toBe("park-for-human");
+  expect(approvalAction(["agent-decision", launchCouncil("resolved")])).toBe("release-to-planned");
+  expect(approvalAction(["agent-decision", launchCouncil("needs-human")])).toBe("park-for-human");
+  expect(approvalAction(["agent-decision", launchCouncil("inconclusive")])).toBe("park-for-human");
+});

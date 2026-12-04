@@ -194,8 +194,9 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
   const startedThreads = new Set<string>();
   const listed = yield* tracker.list;
   const issues = new Map(Arr.map(listed, (issue) => [issue.number, issue] as const));
+  const pending = pool.pendingAssignments();
   const numbers = new Set([
-    ...Arr.map(pool.pendingAssignments(), ({ number }) => Math.abs(number)),
+    ...Arr.map(pending, ({ number }) => Math.abs(number)),
     ...Arr.sort(
       Arr.map(
         Arr.filter(listed, ({ priority }) => priority),
@@ -257,7 +258,12 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
         return yield* PoolError.make({ message: "GitHub has not confirmed the reserved claim" });
       return;
     }
-    if (!(yield* admit(number, attempts, startedThreads))) return;
+    const unconfirmed = Arr.filter(
+      pending,
+      ({ number: pendingSlot, phase }) =>
+        phase === "starting" && pool.assignment(pendingSlot)?.phase === "starting",
+    ).length;
+    if (!(yield* admit(number, attempts + unconfirmed, startedThreads))) return;
     result.plannedAssignments.push(number);
     if (!(assignment !== null || pool.reserveAssignment(slot))) return;
     // Retrying an unconfirmed, still-unlabeled claim can add the same label
