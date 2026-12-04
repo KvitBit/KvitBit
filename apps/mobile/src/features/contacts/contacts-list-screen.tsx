@@ -342,7 +342,7 @@ function WorkspaceContactsList({ workspace }: { readonly workspace: WorkspaceSum
         ) : undefined
       }
     >
-      <AddressBookBrowser workspace={workspace} />
+      <AddressBookBrowser workspace={workspace} onAdopted={onRefresh} />
       <ContactsListContent
         workspace={workspace}
         searchText={searchText}

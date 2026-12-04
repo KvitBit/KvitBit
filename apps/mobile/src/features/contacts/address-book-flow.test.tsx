@@ -17,10 +17,13 @@ import { uiShim } from "../documents/test-ui-shim";
 const contactId = "01937c7a-0000-7000-8000-000000000002";
 const contactPath = `/contacts/${contactId}`;
 let detailOpen = false;
-const mockRouter = () =>
-  expoRouterStandIn({
+const pushed: string[] = [];
+const mockRouter = () => ({
+  ...expoRouterStandIn({
     useLocalSearchParams: (): Record<string, string> => (detailOpen ? { id: contactId } : {}),
-  });
+  }),
+  router: { ...expoRouterStandIn().router, push: (href: string) => pushed.push(href) },
+});
 mock.module("expo-router", mockRouter);
 const realUi = { ...(await import("../../ui")) };
 const { ContactsListScreen } = await import("./contacts-list-screen");
@@ -40,6 +43,7 @@ const browseCursors: Array<string | null> = [];
 const adoptions: unknown[] = [];
 let refreshes = 0;
 let failBrowse = false;
+let missingCard = false;
 const contact = {
   id: contactId,
   name: "First card",
@@ -57,11 +61,18 @@ beforeAll(() => {
     port: 0,
     async fetch(req) {
       const url = new URL(req.url);
-      if (Str.endsWith("/contacts/search")(url.pathname))
-        return Response.json({ items: [], nextCursor: null });
+      if (Str.endsWith("/contacts")(url.pathname)) {
+        return Response.json({ items: adoptions.length === 0 ? [] : [contact], nextCursor: null });
+      }
       if (Str.endsWith("/contacts-backend")(url.pathname))
         return Response.json({ backend: "byo", addressBookId: "book-a" });
       if (Str.endsWith("/address-books/book-a/cards/adopt")(url.pathname)) {
+        if (missingCard) {
+          return Response.json(
+            { _tag: "NotFound", entity: "Contact", id: "first" },
+            { status: 404 },
+          );
+        }
         adoptions.push({
           method: req.method,
           key: req.headers.get("idempotency-key"),
@@ -183,6 +194,14 @@ test("a workspace writer adopts the selected book's UID and can refresh the link
     { method: "POST", key: expect.any(String), payload: { uid: "first" } },
   ]);
 
+  await click("First card");
+  expect(pushed).toEqual([`/w/acme/contacts/${contactId}`]);
+  await click("Hide address books");
+  await waitFor(
+    () => root.container().querySelector(`[data-testid="contact-row-${contactId}"]`) !== null,
+    "adopted contact in the active query",
+  );
+
   detailOpen = true;
   await renderScreen(<ContactDetailScreen />, writer);
   await waitFor(() => button("Refresh from address book") !== null, "refresh control");
@@ -193,4 +212,20 @@ test("a workspace writer adopts the selected book's UID and can refresh the link
   );
   expect(root.container().textContent).toContain("Contact updated from its address book.");
   expect(refreshes).toBe(1);
+});
+
+test("does not offer retry when a card disappeared before adoption", async () => {
+  missingCard = true;
+  const writer = { ...workspace, role: "member" } as const;
+  await renderScreen(<ContactsListScreen key="missing-card" />, writer);
+  await click("Browse address books");
+  await waitFor(() => button("Workspace address book") !== null, "book selector");
+  await click("Workspace address book");
+  await waitFor(() => button("Adopt contact") !== null, "adopt control");
+  await click("Adopt contact");
+  await waitFor(
+    () => root.container().querySelector('[role="alert"]') !== null,
+    "missing card error",
+  );
+  expect(button("Try again")).toBeNull();
 });

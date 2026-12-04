@@ -25,8 +25,8 @@ import {
   Card,
   EmptyState,
   ListRow,
-  ListSkeleton,
   RemoteView,
+  Skeleton,
   TextField,
 } from "../../ui";
 import { canWriteWorkspace } from "../dashboard/model";
@@ -46,7 +46,12 @@ interface Query {
 }
 type PageStep = ReturnType<typeof Paged.init<BrowseCard, Query>>;
 
-export function AddressBookBrowser({ workspace }: { readonly workspace: WorkspaceSummary }) {
+interface BrowserProps {
+  readonly workspace: WorkspaceSummary;
+  readonly onAdopted: () => void;
+}
+
+export function AddressBookBrowser({ workspace, onAdopted }: BrowserProps) {
   const { local } = useI18n();
   const [open, setOpen] = useState<boolean>(false);
   return (
@@ -60,12 +65,12 @@ export function AddressBookBrowser({ workspace }: { readonly workspace: Workspac
         }
         onPress={() => setOpen((value) => !value)}
       />
-      {open ? <AddressBookChoices workspace={workspace} /> : null}
+      {open ? <AddressBookChoices workspace={workspace} onAdopted={onAdopted} /> : null}
     </>
   );
 }
 
-function AddressBookChoices({ workspace }: { readonly workspace: WorkspaceSummary }) {
+function AddressBookChoices({ workspace, onAdopted }: BrowserProps) {
   const { local, t } = useI18n();
   const { id, role, closed } = workspace;
   const load = useMemo(
@@ -94,7 +99,7 @@ function AddressBookChoices({ workspace }: { readonly workspace: WorkspaceSummar
       <RemoteView
         state={remote.state}
         onRetry={remote.reload}
-        loading={<ListSkeleton rows={2} label={t("common.state.loading")} />}
+        loading={<BrowserSkeleton label={t("common.state.loading")} layout="selector" />}
       >
         {(books) =>
           books.length === 0 ? (
@@ -112,7 +117,12 @@ function AddressBookChoices({ workspace }: { readonly workspace: WorkspaceSummar
                 />
               ))}
               {selected !== null && Arr.some(books, (book) => book.id === selected) ? (
-                <BookCards key={selected} bookId={selected} workspace={workspace} />
+                <BookCards
+                  key={selected}
+                  bookId={selected}
+                  workspace={workspace}
+                  onAdopted={onAdopted}
+                />
               ) : null}
             </View>
           )
@@ -162,13 +172,7 @@ function useBrowsePages(workspaceId: WorkspaceSummary["id"], bookId: string) {
   };
 }
 
-function BookCards({
-  workspace,
-  bookId,
-}: {
-  readonly workspace: WorkspaceSummary;
-  readonly bookId: string;
-}) {
+function BookCards({ workspace, bookId, onAdopted }: BrowserProps & { readonly bookId: string }) {
   const { local, t } = useI18n();
   const { paged, search, retry, more } = useBrowsePages(workspace.id, bookId);
   const [query, setQuery] = useState("");
@@ -190,13 +194,16 @@ function BookCards({
         <ProviderError error={paged.error.value} retry={retry} />
       ) : null}
       {paged.status === "loading" ? (
-        <ListSkeleton rows={3} label={t("common.state.loading")} />
+        <BrowserSkeleton
+          label={t("common.state.loading")}
+          layout={canWriteWorkspace(workspace) ? "writable" : "readable"}
+        />
       ) : null}
       {paged.status === "ready" && paged.items.length === 0 ? (
         <EmptyState title={t("common.state.noMatches")} />
       ) : null}
       {Arr.map(paged.items, (card) => (
-        <SourceCard key={card.uid} workspace={workspace} card={card} />
+        <SourceCard key={card.uid} workspace={workspace} card={card} onAdopted={onAdopted} />
       ))}
       {Paged.hasMore(paged) ? (
         <Button
@@ -219,21 +226,16 @@ export function ProviderError({
   readonly retry: () => void;
 }) {
   const { text, t } = useI18n();
+  const view = describeError(error);
   return (
     <Banner
-      text={text(describeError(error).text)}
-      action={{ label: t("common.action.retry"), onPress: retry }}
+      text={text(view.text)}
+      {...(view.retryable ? { action: { label: t("common.action.retry"), onPress: retry } } : {})}
     />
   );
 }
 
-function SourceCard({
-  workspace,
-  card,
-}: {
-  readonly workspace: WorkspaceSummary;
-  readonly card: BrowseCard;
-}) {
+function SourceCard({ workspace, card, onAdopted }: BrowserProps & { readonly card: BrowseCard }) {
   const { local } = useI18n();
   const api = useApi();
   const { state } = useSession();
@@ -246,7 +248,7 @@ function SourceCard({
     navigate({ _tag: "Contact", ws: workspace.slug, id, mode: "view" });
   const adopt = () => {
     if (active.current || !canWriteWorkspace(workspace) || state.status !== "signed-in") return;
-    const owner = requestOwner([api.origin, state.user.id, workspace.id]);
+    const owner: string | null = requestOwner([api.origin, state.user.id, workspace.id]);
     if (owner === null) return;
     active.current = true;
     setBusy(true);
@@ -263,7 +265,10 @@ function SourceCard({
         else {
           const contact = parseContactView(result.value);
           if (contact === null) setError(UiError.unexpected());
-          else setAdoptedId(contact.id);
+          else {
+            setAdoptedId(contact.id);
+            onAdopted();
+          }
         }
       }),
     );
@@ -303,5 +308,33 @@ function adoptSourceCard(
         payload: { uid: source.uid },
       }),
     ),
+  );
+}
+
+function BrowserSkeleton({
+  label,
+  layout,
+}: {
+  readonly label: string;
+  readonly layout: "selector" | "readable" | "writable";
+}) {
+  const count = layout === "selector" ? 2 : 3;
+  return (
+    <View className="gap-2" accessibilityRole="progressbar" accessibilityLabel={label}>
+      {Arr.map(
+        Arr.makeBy(count, (index) => index),
+        (index) => (
+          <View key={index} className="gap-2">
+            {layout === "selector" ? null : (
+              <View className="min-h-16 justify-center gap-2 px-1 py-2">
+                <Skeleton className="h-3.5 w-2/3" />
+                <Skeleton className="h-3 w-1/2" />
+              </View>
+            )}
+            {layout === "readable" ? null : <Skeleton className="h-12" />}
+          </View>
+        ),
+      )}
+    </View>
   );
 }
