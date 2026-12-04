@@ -82,15 +82,10 @@ describe("Contacts page TEA", () => {
       return result.commands;
     };
     const card = {
-      bookId: "book",
       uid: "first",
-      uidSynthetic: false,
-      href: "https://example.test/first.vcf",
-      etag: null,
       fn: "First contact",
       org: null,
       emails: [],
-      ico: null,
       contactId: null,
     };
     expect(step(Contacts.Message.OpenedAddressBooks())).toHaveLength(1);

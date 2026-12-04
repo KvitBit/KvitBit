@@ -241,13 +241,21 @@ const ContactEditor = Schema.Struct({
 type ContactEditor = typeof ContactEditor.Type;
 
 const BookChoice = Schema.Struct({ id: Schema.String, name: Schema.NullOr(Schema.String) });
+const ContactCard = BrowseCard.mapFields(({ uid, fn, org, emails, contactId }) => ({
+  uid,
+  fn,
+  org,
+  emails,
+  contactId,
+}));
+type ContactCard = typeof ContactCard.Type;
 const SourceOutcome = RefreshResult.fields.outcome;
 const AddressBookState = Schema.Struct({
   open: Schema.Boolean,
   busy: Schema.Boolean,
   books: BookChoice.pipe(Schema.Array, Schema.NullOr),
   bookId: Schema.NullOr(Schema.String),
-  cards: Schema.Array(BrowseCard),
+  cards: Schema.Array(ContactCard),
   cursor: Schema.NullOr(Schema.String),
   failure: Schema.NullOr(Failure),
   adoption: Schema.NullOr(Schema.Struct({ uid: Schema.String, key: Schema.String })),
@@ -286,7 +294,7 @@ export const Message = UiSchema.TaggedEnum({
   OpenedAddressBooks: {},
   LoadedAddressBooks: { books: Schema.Array(BookChoice) },
   RequestedCards: { bookId: Schema.String, append: Schema.Boolean },
-  LoadedCards: { cards: Schema.Array(BrowseCard), cursor: Schema.NullOr(Schema.String) },
+  LoadedCards: { cards: Schema.Array(ContactCard), cursor: Schema.NullOr(Schema.String) },
   RequestedAdoption: { uid: Schema.String },
   OpenedAdoptedContact: { contactId: Schema.String },
   AdoptedCard: { contactId: Schema.String, uid: Schema.String },
@@ -1196,7 +1204,17 @@ const browseAddressBook = (workspaceId: WorkspaceId, bookId: string, cursor: str
           params: { workspaceId, bookId },
           query: cursor === null ? {} : { cursor },
         }),
-      ({ items, nextCursor }): Message => Message.LoadedCards({ cards: items, cursor: nextCursor }),
+      ({ items, nextCursor }): Message =>
+        Message.LoadedCards({
+          cards: Arr.map(items, ({ uid, fn, org, emails, contactId }) => ({
+            uid,
+            fn,
+            org,
+            emails,
+            contactId,
+          })),
+          cursor: nextCursor,
+        }),
       failedAddressBook,
     ),
   );
@@ -1548,7 +1566,7 @@ const viewAddressBookCards = (
   }
   return (
     <div class={"grid gap-3"}>
-      <Table<BrowseCard>
+      <Table<ContactCard>
         caption={tLocal(ctx.locale, "browseBooks")}
         rows={state.cards}
         rowKey={(card) => card.uid}
@@ -1558,7 +1576,7 @@ const viewAddressBookCards = (
             ? [
                 {
                   header: actions,
-                  cell: (card: BrowseCard) => (
+                  cell: (card: ContactCard) => (
                     <Button
                       small={true}
                       label={tLocal(
