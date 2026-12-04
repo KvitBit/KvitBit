@@ -74,6 +74,7 @@ export interface ButtonOptions {
   readonly variant?: ButtonVariant;
   readonly small?: boolean;
   readonly disabled?: boolean;
+  readonly ariaDisabled?: boolean;
   readonly busy?: boolean;
   readonly type?: "button" | "submit";
   readonly icon?: Markup;
@@ -84,7 +85,7 @@ export interface ButtonOptions {
 
 export const Button = (o: ButtonOptions): Markup => {
   const variant = o.variant ?? "secondary";
-  const inactive = o.disabled === true || o.busy === true;
+  const inactive = o.disabled === true || o.ariaDisabled === true || o.busy === true;
   return (
     <UiButton
       disabled={o.disabled === true}
@@ -99,6 +100,7 @@ export const Button = (o: ButtonOptions): Markup => {
         data-variant={variant}
         type={o.type ?? "button"}
         disabled={o.disabled === true}
+        aria-disabled={o.ariaDisabled === true ? true : undefined}
         aria-busy={o.busy === true ? true : undefined}
         aria-label={o.ariaLabel}
         data-testid={o.testId}

@@ -64,6 +64,7 @@ const SETTINGS_ICON: Readonly<Record<SettingsSection, IconComponent>> = {
   documentDefaults: FileText,
   reminders: Bell,
   team: Users,
+  addressBooks: Users,
   apiKeys: Key,
   notifications: BellRing,
   connectedApps: Plug,

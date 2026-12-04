@@ -13,6 +13,7 @@ export const settings = {
   "settings.nav.reminders": "Reminders",
   "settings.nav.team": "Team",
   "settings.nav.apiKeys": "API keys",
+  "settings.nav.addressBooks": "Address books",
   "settings.nav.notifications": "Notifications",
   "settings.nav.connectedApps": "Connected apps",
   "settings.nav.dangerZone": "Danger zone",

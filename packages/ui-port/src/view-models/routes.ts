@@ -82,6 +82,7 @@ export const SettingsSection = Schema.Literals([
   "documentDefaults",
   "reminders",
   "team",
+  "addressBooks",
   "apiKeys",
   "notifications",
   "connectedApps",

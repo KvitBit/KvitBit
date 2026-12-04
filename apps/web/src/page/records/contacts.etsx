@@ -136,6 +136,7 @@ const tLocal = copy({
     noBooks: "Žádné dostupné adresáře",
     noCards: "Adresář neobsahuje žádné kontakty",
     moreCards: "Načíst další kontakty",
+    allCardsLoaded: "Všechny kontakty načteny",
     adoptCard: "Přidat kontakt",
     adoptedCard: "Otevřít kontakt",
     refreshSource: "Aktualizovat z adresáře",
@@ -182,6 +183,7 @@ const tLocal = copy({
     noBooks: "No address books available",
     noCards: "This address book is empty",
     moreCards: "Load more contacts",
+    allCardsLoaded: "All contacts loaded",
     adoptCard: "Add contact",
     adoptedCard: "Open contact",
     refreshSource: "Refresh from address book",
@@ -1577,9 +1579,10 @@ const viewAddressBookCards = (
             : []),
         ]}
       />
-      {state.cursor === null ? null : (
+      {state.cards.length === 0 ? null : (
         <Button
-          label={tLocal(ctx.locale, "moreCards")}
+          label={tLocal(ctx.locale, state.cursor === null ? "allCardsLoaded" : "moreCards")}
+          ariaDisabled={state.cursor === null}
           busy={state.busy && state.adoption === null}
           onClick={send(Message.RequestedCards({ bookId, append: true }))}
         />

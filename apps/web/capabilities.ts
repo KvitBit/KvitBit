@@ -96,34 +96,16 @@ export const webCoreCapabilities: Readonly<Record<string, Capability>> = {
   "Reports.exportFile": {
     gap: "Add access to this report or expose export status and download in the reports flow.",
   },
-  "AddressBooks.list": {
-    gap: "Add address-book settings and contact browsing backed by the existing API.",
-  },
-  "AddressBooks.get": {
-    gap: "Add address-book settings and contact browsing backed by the existing API.",
-  },
-  "AddressBooks.create": {
-    gap: "Add address-book settings and contact browsing backed by the existing API.",
-  },
-  "AddressBooks.update": {
-    gap: "Add address-book settings and contact browsing backed by the existing API.",
-  },
-  "AddressBooks.remove": {
-    gap: "Add address-book settings and contact browsing backed by the existing API.",
-  },
-  "AddressBooks.getBackend": {
-    gap: "Add address-book settings and contact browsing backed by the existing API.",
-  },
+  "AddressBooks.list": { routes: ["addressBooks.list"] },
+  "AddressBooks.get": { routes: ["addressBooks.get"] },
+  "AddressBooks.create": { routes: ["addressBooks.create"] },
+  "AddressBooks.update": { routes: ["addressBooks.update"] },
+  "AddressBooks.remove": { routes: ["addressBooks.remove"] },
+  "AddressBooks.getBackend": { routes: ["addressBooks.getBackend"] },
   "AddressBooks.setBackend": { gap: "Add the contacts backend switch to address-book settings." },
-  "AddressBooks.browse": {
-    gap: "Add address-book settings and contact browsing backed by the existing API.",
-  },
-  "AddressBooks.adopt": {
-    gap: "Add address-book settings and contact browsing backed by the existing API.",
-  },
-  "AddressBooks.refresh": {
-    gap: "Add address-book settings and contact browsing backed by the existing API.",
-  },
+  "AddressBooks.browse": { routes: ["addressBooks.browse"] },
+  "AddressBooks.adopt": { routes: ["addressBooks.adopt"] },
+  "AddressBooks.refresh": { routes: ["addressBooks.refresh"] },
   "Inbox.list": { routes: ["notifications.list"] },
   "Inbox.unreadCount": { gap: "Add this notification action to the inbox or preferences screen." },
   "Inbox.markRead": { routes: ["notifications.markRead"] },

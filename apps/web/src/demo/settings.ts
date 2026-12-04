@@ -974,6 +974,16 @@ const sessionRoutes: ReadonlyArray<DemoRoute> = [
 ];
 
 export const routes: ReadonlyArray<DemoRoute> = [
+  {
+    method: "GET",
+    path: "/api/v1/workspaces/:workspaceId/address-books",
+    respond: () => [],
+  },
+  {
+    method: "GET",
+    path: "/api/v1/workspaces/:workspaceId/contacts-backend",
+    respond: () => ({ backend: "builtin" }),
+  },
   ...workspaceSettingsRoutes,
   ...bankAccountRoutes,
   ...brandingRoutes,
