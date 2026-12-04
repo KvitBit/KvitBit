@@ -14,6 +14,7 @@ import {
   Unauthorized,
 } from "@kvitbit/api-contract";
 import { Conflict, Forbidden, Invalid, NotFound, Unavailable } from "@kvitbit/domain/contract";
+import { dispositionFileName } from "@kvitbit/ui-port";
 import { type Credentials, UiError } from "@kvitbit/ui-port/api";
 import * as EffectArray from "effect/Array";
 import * as Fn from "effect/Function";
@@ -138,28 +139,6 @@ export const safeFileName = (name: string): string => {
 /** Encodes a POST download's JSON body; a value JSON cannot hold fails instead of throwing. */
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
 export const jsonBody = (value: Schema.Json) => encodeJson(value);
-
-const encodedFilename = /filename\*\s*=\s*UTF-8''([^;]+)/i;
-const quotedFilename = /filename\s*=\s*"([^"]*)"/i;
-const bareFilename = /filename\s*=\s*([^;"\s]+)/i;
-
-const decodeComponent = (value: string): string | null =>
-  Option.getOrNull(Option.liftThrowable(decodeURIComponent)(value));
-
-/** The server's file name from `Content-Disposition` (RFC 6266, `filename*` first), else `fallback`. */
-export const dispositionFileName = ({
-  header,
-  fallback,
-}: {
-  readonly header: string | null;
-  readonly fallback: string;
-}): string => {
-  if (header === null) return fallback;
-  const encoded = encodedFilename.exec(header)?.[1];
-  const decoded = encoded === undefined ? null : decodeComponent(EffectString.trim(encoded));
-  const name = decoded ?? quotedFilename.exec(header)?.[1] ?? bareFilename.exec(header)?.[1];
-  return name === undefined || EffectString.trim(name) === "" ? fallback : name;
-};
 
 /** The saved download: the server's name and media type win over the request's fallbacks. */
 export const downloadedFile = (input: {

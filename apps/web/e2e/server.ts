@@ -46,6 +46,7 @@ Bun.serve({
         query: url.searchParams,
         body,
       });
+      if (result instanceof Response) return result;
       if (isStatus(result)) {
         return Response.json(result.body, { status: result.status });
       }

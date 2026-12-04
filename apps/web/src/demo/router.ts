@@ -116,6 +116,7 @@ const respond = (
     query: url.searchParams,
     body,
   });
+  if (out instanceof Response) return out;
   if (isStatus(out)) return Response.json(out.body, { status: out.status });
   return out === undefined ? new Response(null, { status: 204 }) : Response.json(out);
 };

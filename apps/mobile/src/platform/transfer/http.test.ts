@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { PayloadTooLarge, Unauthorized } from "@kvitbit/api-contract";
 import { Invalid, NotFound } from "@kvitbit/domain/contract";
+import { dispositionFileName } from "@kvitbit/ui-port";
 import { bearer, describeError, sessionCookie } from "@kvitbit/ui-port/api";
 import * as Redacted from "effect/Redacted";
 import {
   apiUrl,
   authHeaders,
-  dispositionFileName,
   downloadedFile,
   errorFromResponse,
   parseJson,
@@ -82,6 +82,8 @@ describe("transfer http helpers", () => {
     );
     expect(name("attachment; filename=plain.zip")).toBe("plain.zip");
     expect(name(`attachment; filename*=UTF-8''%E0%A4%A; filename="safe.zip"`)).toBe("safe.zip");
+    expect(name('attachment; filename="  workspace/backup.zip  "')).toBe("workspace-backup.zip");
+    expect(name('attachment; filename=".."')).toBe("f.zip");
     expect(name("attachment")).toBe("f.zip");
     expect(name(null)).toBe("f.zip");
   });

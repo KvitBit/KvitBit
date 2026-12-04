@@ -7,6 +7,8 @@ import { UiSchema, View } from "@effect/ui";
  */
 import {
   DocumentId,
+  ExportId,
+  ExportJobView,
   type ReportKind,
   VatTreatment,
   WorkspaceId,
@@ -15,6 +17,7 @@ import {
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -30,6 +33,12 @@ import {
   RouteCases,
 } from "../../app/page";
 import * as Remote from "../../app/remote";
+import {
+  clearReportExport,
+  readReportExport,
+  reportExportKey,
+  startReportExport,
+} from "../../app/report-export";
 import { href } from "../../app/routing";
 import { BarChart } from "../../ui/bars.etsx";
 import type { Markup } from "../../ui/html";
@@ -122,6 +131,12 @@ const tLocal = copy({
       "Prostor je v režimu neplátce DPH. Zákonný limit obratu za kalendářní rok je 2 000 000 Kč.",
     exportDesc: "Stáhne aktuálně zobrazený přehled za období {period} ve zvoleném formátu.",
     exportDone: "Export stažen.",
+    archiveStart: "Spustit export pracovního prostoru",
+    archivePending: "Připravuje se export pracovního prostoru…",
+    archiveReady: "Export pracovního prostoru je připraven.",
+    archiveFailed: "Export pracovního prostoru selhal.",
+    archiveDownload: "Stáhnout export pracovního prostoru",
+    archiveCheck: "Zkontrolovat stav exportu",
     chartTitleRevenue: "Vývoj tržeb",
     chartTitleExpenses: "Vývoj nákladů",
     chartTitleCashflow: "Peněžní tok podle měsíců",
@@ -164,6 +179,12 @@ const tLocal = copy({
       "Workspace is a non-VAT payer. The statutory Czech annual turnover limit is CZK 2,000,000.",
     exportDesc: "Downloads the current report for period {period} in the selected format.",
     exportDone: "Export downloaded.",
+    archiveStart: "Start workspace export",
+    archivePending: "Preparing workspace export…",
+    archiveReady: "Workspace export ready.",
+    archiveFailed: "Workspace export failed.",
+    archiveDownload: "Download workspace export",
+    archiveCheck: "Check export status",
     chartTitleRevenue: "Revenue trend",
     chartTitleExpenses: "Expenses trend",
     chartTitleCashflow: "Monthly cashflow",
@@ -184,6 +205,9 @@ export const Model = Schema.Struct({
   groupBy: GroupByLiteral,
   data: Remote.remoteSchema(ReportDataRecord),
   exportOpen: Schema.Boolean,
+  archiveJob: Schema.NullOr(ExportJobView),
+  archiveBusy: Schema.Boolean,
+  archiveError: Schema.NullOr(Failure),
   exportFormat: ExportFormatLiteral,
   exporting: Schema.Boolean,
   exportError: Schema.NullOr(Schema.String),
@@ -197,6 +221,14 @@ export const Message = UiSchema.TaggedEnum({
   ChangedGroupBy: { groupBy: GroupByLiteral },
   ClickedRetry: {},
   OpenedExport: {},
+  RequestedArchive: {},
+  RetriedArchiveStatus: {},
+  RestoredArchive: { id: Schema.NullOr(ExportId) },
+  ReceivedArchive: { job: ExportJobView },
+  FailedArchive: { failure: Failure },
+  MissingArchive: { failure: Failure },
+  DownloadedArchive: {},
+  DownloadArchive: {},
   ClosedExport: {},
   SelectedExportFormat: { format: ExportFormatLiteral },
   SubmittedExport: {},
@@ -234,6 +266,52 @@ const loadReportCommand = (
   );
 };
 
+const readArchive = (key: string) =>
+  apiCommand(
+    Message,
+    "ReportsRestoreArchive",
+    Effect.map(readReportExport(key), (id) => Message.RestoredArchive({ id })),
+  );
+
+const startArchive = (workspaceId: WorkspaceId, key: string) =>
+  apiCommand(
+    Message,
+    "ReportsStartArchive",
+    request(
+      (client) => startReportExport({ client, workspaceId, key }),
+      (job): Message => Message.ReceivedArchive({ job }),
+      (failure): Message => Message.FailedArchive({ failure }),
+    ),
+  );
+
+const clearMissingArchive =
+  (key: string, id: ExportId) =>
+  <E, R>(operation: Effect.Effect<Message, E, R>) =>
+    Effect.tap(operation, (result) =>
+      clearReportExport({ key, id }).pipe(
+        Effect.when(Effect.succeed(result._tag === "MissingArchive")),
+      ),
+    );
+
+const archivePollInterval = 2_000;
+
+const checkArchive = (workspaceId: WorkspaceId, key: string, exportId: ExportId, delay = 0) =>
+  apiCommand(
+    Message,
+    "ReportsCheckArchive",
+    request(
+      (client) =>
+        Effect.sleep(delay).pipe(
+          Effect.andThen(client.reports.getExport({ params: { workspaceId, exportId } })),
+        ),
+      (job): Message => Message.ReceivedArchive({ job }),
+      (failure): Message =>
+        failure.tag === "NotFound"
+          ? Message.MissingArchive({ failure })
+          : Message.FailedArchive({ failure }),
+    ).pipe(clearMissingArchive(key, exportId)),
+  );
+
 export const init: {
   (ctx: PageContext): (route: Route) => PageReturn<Model, Message>;
   (route: Route, ctx: PageContext): PageReturn<Model, Message>;
@@ -246,6 +324,9 @@ export const init: {
       groupBy: "month",
       data,
       exportOpen: false,
+      archiveJob: null,
+      archiveBusy: false,
+      archiveError: null,
       exportFormat: "csv",
       exporting: false,
       exportError: null,
@@ -256,6 +337,94 @@ export const init: {
         : [loadReportCommand(wsId, route.report, route.period, "month", Remote.seqOf(data))],
   };
 });
+
+const downloadArchive = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+  const wsId = ctx.workspace?.id;
+  const job = model.archiveJob;
+  if (wsId === undefined || job?.status !== "ready" || model.archiveBusy) return { model };
+  const key = reportExportKey({ session: ctx.session, workspaceId: wsId });
+  const path = `/api/v1/workspaces/${encodeURIComponent(wsId)}/exports/${encodeURIComponent(job.id)}/file`;
+  return {
+    model: { ...model, archiveBusy: true, archiveError: null },
+    commands: [
+      apiCommand(
+        Message,
+        "ReportsDownloadArchive",
+        downloadUrl({
+          path,
+          onSuccess: (): Message => Message.DownloadedArchive(),
+          onFailure: (failure, missing): Message =>
+            missing ? Message.MissingArchive({ failure }) : Message.FailedArchive({ failure }),
+        }).pipe(clearMissingArchive(key, job.id)),
+      ),
+    ],
+  };
+};
+
+const resumeArchive = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+  const workspaceId = ctx.workspace?.id;
+  if (workspaceId === undefined || model.archiveBusy) return { model };
+  const key = reportExportKey({ session: ctx.session, workspaceId });
+  const job = model.archiveJob;
+  return {
+    model: { ...model, archiveBusy: true, archiveError: null },
+    commands: [job === null ? readArchive(key) : checkArchive(workspaceId, key, job.id)],
+  };
+};
+
+const archiveHandlers = (model: Model, ctx: PageContext) => {
+  const wsId = ctx.workspace?.id;
+  return {
+    OpenedExport: () => resumeArchive({ ...model, exportOpen: true, exportError: null }, ctx),
+    RequestedArchive: () => {
+      if (wsId === undefined || model.archiveBusy) return { model };
+      return {
+        model: { ...model, archiveBusy: true, archiveError: null, archiveJob: null },
+        commands: [
+          startArchive(wsId, reportExportKey({ session: ctx.session, workspaceId: wsId })),
+        ],
+      };
+    },
+    RetriedArchiveStatus: () => resumeArchive(model, ctx),
+    RestoredArchive: ({ id }) =>
+      id === null || wsId === undefined
+        ? { model: { ...model, archiveBusy: false, archiveJob: null } }
+        : {
+            model,
+            commands: [
+              checkArchive(wsId, reportExportKey({ session: ctx.session, workspaceId: wsId }), id),
+            ],
+          },
+    ReceivedArchive: ({ job }) => {
+      const polling = job.status === "running" && model.exportOpen;
+      return {
+        model: { ...model, archiveJob: job, archiveBusy: polling, archiveError: null },
+        commands:
+          polling && wsId !== undefined
+            ? [
+                checkArchive(
+                  wsId,
+                  reportExportKey({ session: ctx.session, workspaceId: wsId }),
+                  job.id,
+                  archivePollInterval,
+                ),
+              ]
+            : [],
+      };
+    },
+    FailedArchive: ({ failure }) => ({
+      model: { ...model, archiveBusy: false, archiveError: failure },
+    }),
+    MissingArchive: ({ failure }) => ({
+      model: { ...model, archiveBusy: false, archiveJob: null, archiveError: failure },
+    }),
+    DownloadArchive: () => downloadArchive(model, ctx),
+    DownloadedArchive: () => ({
+      model: { ...model, archiveBusy: false },
+      outMessage: Intent_.toast(tLocal(ctx.locale, "exportDone"), "info"),
+    }),
+  } satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
+};
 
 export const update: {
   (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
@@ -325,10 +494,7 @@ export const update: {
       };
     },
 
-    OpenedExport: () => ({
-      model: { ...model, exportOpen: true, exportError: null },
-    }),
-
+    ...archiveHandlers(model, ctx),
     ClosedExport: () => ({
       model: { ...model, exportOpen: false, exporting: false, exportError: null },
     }),
@@ -1165,6 +1331,47 @@ const viewReportBody = (
   }
 };
 
+const archiveStatus = (model: Model, ctx: PageContext): string => {
+  if (model.archiveError !== null) return textOf(translator(ctx.locale), model.archiveError.text);
+  switch (model.archiveJob?.status) {
+    case "ready":
+      return tLocal(ctx.locale, "archiveReady");
+    case "failed":
+      return tLocal(ctx.locale, "archiveFailed");
+    default:
+      return model.archiveBusy ? tLocal(ctx.locale, "archivePending") : "";
+  }
+};
+
+const viewArchive = (model: Model, ctx: PageContext, send: Send<Message>): Markup => (
+  <div class="grid gap-2 border-t border-outline-variant pt-3">
+    <h3 class={ui.fieldLabel}>{translator(ctx.locale).t("reports.dataExport.title")}</h3>
+    <p role="status" class={ui.muted}>
+      {archiveStatus(model, ctx)}
+    </p>
+    <div class="flex flex-wrap gap-2">
+      <Button
+        label={tLocal(ctx.locale, "archiveStart")}
+        busy={model.archiveBusy}
+        onClick={send(Message.RequestedArchive())}
+      />
+      {model.archiveError !== null ? (
+        <Button
+          label={tLocal(ctx.locale, "archiveCheck")}
+          onClick={send(Message.RetriedArchiveStatus())}
+        />
+      ) : null}
+      {model.archiveJob?.status === "ready" ? (
+        <Button
+          label={tLocal(ctx.locale, "archiveDownload")}
+          busy={model.archiveBusy}
+          onClick={send(Message.DownloadArchive())}
+        />
+      ) : null}
+    </div>
+  </div>
+);
+
 const viewExportDialog = (
   model: Model,
   ctx: PageContext,
@@ -1198,6 +1405,7 @@ const viewExportDialog = (
             }
           />
         </div>,
+        viewArchive(model, ctx, send),
       ]}
       actions={[
         <Button label={tr.t("common.action.cancel")} onClick={send(Message.ClosedExport())} />,

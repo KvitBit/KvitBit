@@ -90,12 +90,8 @@ export const webCoreCapabilities: Readonly<Record<string, Capability>> = {
   "Reports.dashboard": { routes: ["reports.dashboard"] },
   "Reports.fxRate": { routes: ["reports.fxRate"] },
   "Reports.startExport": { routes: ["reports.startExport"] },
-  "Reports.getExport": {
-    gap: "Add access to this report or expose export status and download in the reports flow.",
-  },
-  "Reports.exportFile": {
-    gap: "Add access to this report or expose export status and download in the reports flow.",
-  },
+  "Reports.getExport": { routes: ["reports.getExport"] },
+  "Reports.exportFile": { routes: ["reports.exportFile"] },
   "AddressBooks.list": { routes: ["addressBooks.list"] },
   "AddressBooks.get": { routes: ["addressBooks.get"] },
   "AddressBooks.create": { routes: ["addressBooks.create"] },
