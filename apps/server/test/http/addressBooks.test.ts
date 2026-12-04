@@ -149,10 +149,14 @@ describe("addressBooks group", () => {
     ]);
   });
 
-  test("the contacts backend is readable and not switchable over HTTP", async () => {
+  test("the contacts backend is readable and switchable over HTTP", async () => {
     expect(await (await send("/contacts-backend", "GET")).json()).toEqual({ backend: "builtin" });
-    const res = await sendJson("/contacts-backend", "PUT", { backend: "builtin" });
-    expect(res.status).toBe(404);
+    const setting = { backend: "byo", addressBookId: "ab_1" };
+    const res = await sendJson("/contacts-backend", "PUT", setting);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(setting);
+    const bad = await sendJson("/contacts-backend", "PUT", { backend: "byo" });
+    expect(bad.status).toBe(422);
   });
 
   test("browse passes only the given query fields", async () => {

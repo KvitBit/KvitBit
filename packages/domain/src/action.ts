@@ -51,6 +51,7 @@ export const Action = Schema.Literals([
   "grant.revoke.all",
   // owner only
   "member.manageAdmins",
+  "contact.setBackend",
   "workspace.transferOwnership",
   "workspace.close",
   // admin, member, accountant

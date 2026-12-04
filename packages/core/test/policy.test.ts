@@ -70,7 +70,7 @@ const GROUPS: ReadonlyArray<{
   { actions: ["document.unlock", "document.overrideNumber"], allowed: ["owner", "admin"] },
   { actions: ["workspace.settings", "webhook.manage"], allowed: ["owner", "admin"] },
   { actions: ["member.invite", "member.setRole", "invitation.read"], allowed: ["owner", "admin"] },
-  { actions: ["member.manageAdmins"], allowed: ["owner"] },
+  { actions: ["member.manageAdmins", "contact.setBackend"], allowed: ["owner"] },
   { actions: ["member.leave"], allowed: ["admin", "member", "accountant"] },
   { actions: ["apiKey.manage", "grant.read.all", "grant.revoke.all"], allowed: ["owner", "admin"] },
   {
@@ -250,6 +250,7 @@ const SCOPES: Readonly<Record<Action, string>> = {
   "grant.read.all": "members:read",
   "grant.revoke.all": "members:write",
   "member.manageAdmins": "members:write",
+  "contact.setBackend": "contacts:write",
   "workspace.transferOwnership": "workspace:write",
   "workspace.close": "workspace:write",
   "member.leave": "members:write",

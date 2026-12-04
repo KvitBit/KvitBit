@@ -1,6 +1,6 @@
 /**
- * `AddressBooks` on CoreStore and the module's repositories. Manage and the backend switch
- * take `workspace.settings` (owner and admin); browse takes `contact.read`, adopt and refresh
+ * `AddressBooks` on CoreStore and the module's repositories. Manage takes `workspace.settings`
+ * (owner and admin), the backend switch `contact.setBackend` (owner only); browse takes `contact.read`, adopt and refresh
  * `contact.write`. Remote reads and credential sealing run before any transaction.
  */
 import type { Caller, ContactId, RequestOptions, WorkspaceId } from "@kvitbit/domain/contract";
@@ -251,7 +251,7 @@ export const setBackend = Effect.fn("AddressBooks.setBackend")(function* (
   caller: Caller,
   raw: ContactsBackendSetting,
 ) {
-  const { workspaceId } = yield* authorizeInWorkspace(caller, "workspace.settings");
+  const { workspaceId } = yield* authorizeInWorkspace(caller, "contact.setBackend");
   const setting = yield* decodeInput(ContactsBackendSettingSchema, raw);
   const store = yield* CoreStore;
   const repo = yield* AddressBooksRepo;
