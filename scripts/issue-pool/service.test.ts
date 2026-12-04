@@ -252,6 +252,7 @@ interface Fixture {
   otherRepositories?: Record<string, FixtureRepository>;
   repository?: FixtureRepository;
   startFailure?: boolean;
+  registryMessages?: { threadId: string; role: string; text: string; createdBy?: string }[];
   threads?: (ReturnType<typeof thread> & { archived?: boolean })[];
 }
 
@@ -399,6 +400,21 @@ async function withCli(
               );
             }
           }
+        }
+        for (const [index, message] of Arr.map(
+          fixture.registryMessages ?? [],
+          (item, position) => [position, item] as const,
+        )) {
+          registry.run(
+            "INSERT INTO orchestration_v2_projection_messages VALUES (?, 'run', ?, 0, ?, ?, ?)",
+            [
+              message.threadId,
+              message.role,
+              `t${1000 + index}`,
+              `m${index}`,
+              encodeJson({ text: message.text, createdBy: message.createdBy }),
+            ],
+          );
         }
         for (const id of fixture.activeWorkers ?? []) {
           registry.run(
@@ -1341,6 +1357,73 @@ test(
       await setFixture({ issues: [issue(4, "planned")] });
       expect((await run(...apply)).status).toBe(1);
       expect((await run(...apply, "--authorize-approval", "10004")).status).toBe(0);
+      expect((await run(...apply)).result?.started).toEqual([4]);
+    }),
+  30_000,
+);
+
+test(
+  "releases a parked approval only after Filip replies in the brief thread",
+  () =>
+    withCli(async ({ run, setFixture, state }) => {
+      const apply = ["--apply", "--state", state];
+      await setFixture({ issues: humanApproval.issues });
+      expect((await run(...apply)).result?.started).toEqual([4]);
+      await setFixture(humanApproval);
+      expect((await run(...apply)).status).toBe(0);
+
+      const brief = {
+        threadId: "brief-10004",
+        role: "assistant",
+        text: "Brief\nISSUE_POOL_HUMAN_APPROVAL 100/4/10004",
+      };
+      const approved = {
+        threadId: "brief-10004",
+        role: "assistant",
+        text: "ISSUE_POOL_HUMAN_APPROVED 100/4/10004\nShip it owner-only.",
+      };
+      const parked = {
+        issues: [issue(4, "approval-needed", "awaiting-approval")],
+        finishedApproval: { event: 10004 },
+      };
+      await setFixture({
+        ...parked,
+        registryMessages: [
+          brief,
+          { threadId: "brief-10004", role: "user", text: "retry", createdBy: "agent" },
+          approved,
+        ],
+      });
+      const unanswered = await run(...apply);
+      expect(unanswered.status, unanswered.stderr).toBe(0);
+      expect(writes(unanswered.calls)).toEqual([]);
+
+      await setFixture({
+        ...parked,
+        registryMessages: [
+          brief,
+          { threadId: "brief-10004", role: "user", text: "Approved.", createdBy: "user" },
+          approved,
+        ],
+      });
+      const released = await run(...apply);
+      expect(released.status, released.stderr).toBe(0);
+      const comment = Arr.findFirst(released.calls, ({ args }) =>
+        Str.endsWith("/comments")(args[5] ?? ""),
+      );
+      expect(comment._tag === "Some" && comment.value.args.at(-1)).toContain("Ship it owner-only.");
+      const deleted = Arr.filter(released.calls, ({ args }) => args[4] === "DELETE");
+      expect(Arr.map(deleted, ({ args }) => Str.split(args[5] ?? "", "/").at(-1))).toEqual([
+        "approval-needed",
+        "awaiting-approval",
+      ]);
+      expect(Arr.some(released.calls, ({ args }) => args.at(-1) === "labels[]=planned")).toBe(true);
+
+      await setFixture({ issues: [issue(4, "planned", "awaiting-approval")] });
+      const resumed = await run(...apply);
+      expect(resumed.status, resumed.stderr).toBe(0);
+      expect(Arr.some(resumed.calls, ({ args }) => args[4] === "DELETE")).toBe(true);
+      await setFixture({ issues: [issue(4, "planned")] });
       expect((await run(...apply)).result?.started).toEqual([4]);
     }),
   30_000,
