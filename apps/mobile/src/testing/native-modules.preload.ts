@@ -256,6 +256,9 @@ mock.module("expo-router/react-navigation", () => ({
   useHeaderHeight: () => 0,
 }));
 
+const CameraView = () => null;
+mock.module("expo-camera", () => ({ CameraView }));
+
 mock.module("expo-status-bar", () => ({
   StatusBar: InertStatusBar,
   setStatusBarStyle: () => undefined,

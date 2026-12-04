@@ -94,6 +94,10 @@ export const workerBranch = (number: number) => `issue-pool/issue-${number}`;
 const branchFor = (number: number, approval: number | null) =>
   approval !== null ? `issue-pool/approval-${number}-${approval}` : workerBranch(number);
 
+// The dispatcher skips threads with an active run, so the nudge must fire after the turn ends.
+const nudgeDispatcher =
+  "Before your final reply in every turn, run `systemd-run --user --on-active=60 systemctl --user start kvitbit-issue-pool.service` so the dispatcher reads this thread right after you finish instead of at its next five-minute pass.";
+
 const approvalBrief = (
   repo: { id: number; full_name: string },
   number: number,
@@ -114,7 +118,9 @@ For human-required, failed Council, dissent, or an inconclusive verdict, write F
 ISSUE_POOL_HUMAN_APPROVAL ${repo.id}/${number}/${requestId}
 The pool adds awaiting-approval. Leave the thread visible and unsnoozed, and wait for Filip to answer in this thread. Never ask Filip to run a command or edit a label. When Filip approves, end your reply with this exact standalone line, followed by the approved decision and scope:
 ISSUE_POOL_HUMAN_APPROVED ${repo.id}/${number}/${requestId}
-The pool checks that Filip replied in this thread, records the decision on the issue, and moves it to planned. Never edit issue labels yourself.`;
+The pool checks that Filip replied in this thread, records the decision on the issue, and moves it to planned. Never edit issue labels yourself.
+
+${nudgeDispatcher}`;
 const jsonFlags = ["--log-level", "none", "--json"];
 
 const issueBriefPattern =
@@ -130,7 +136,9 @@ Read any recorded issue-pool Council verdict and implement the chosen solution. 
 
 If you need input or action from the user, ask directly in this T3 Code session. Use the interactive user input tool when available, or ask in the thread so the user can reply here. Use request_secret for credentials or other secrets only the user can provide. Leave this thread open and unsnoozed while waiting for the user.
 
-When your work and any follow-up are complete, settle this thread with t3_thread_organize and action settle.`;
+When your work and any follow-up are complete, settle this thread with t3_thread_organize and action settle.
+
+${nudgeDispatcher}`;
 
 export const t3WorkerRunner = Effect.fn("IssuePool.t3WorkerRunner")(function* ({
   repo,
