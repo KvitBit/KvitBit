@@ -2,6 +2,7 @@ import type { AddressBookView } from "@kvitbit/api-contract";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
+import type { Failure } from "../../app/api";
 import { textOf, translator } from "../../app/i18n";
 import type { PageContext } from "../../app/page";
 import * as Remote from "../../app/remote";
@@ -22,10 +23,30 @@ import {
 import { SkeletonFieldGrid } from "../../ui/skeletons.etsx";
 import { ui } from "../../ui/styles";
 import { addressBookPayload } from "./address-books";
-import { canEditSettings, Message, type Model } from "./state";
+import { canEditSettings, canListAddressBooks, Message, type Model } from "./state";
 
 const copy = (ctx: PageContext) => (cs: string, en: string) => (ctx.locale === "cs" ? cs : en);
 const formatKind = (kind: AddressBookView["kind"]) => (kind === "carddav" ? "CardDAV" : "VCF");
+
+const mutationErrorText = (failure: Failure, ctx: PageContext): string => {
+  const reason = Arr.findFirst(
+    failure.issues,
+    (issue) => issue.text.params?.["reason"] !== undefined,
+  );
+  const local = copy(ctx);
+  if (reason._tag === "Some") {
+    switch (reason.value.text.params?.["reason"]) {
+      case "url_refused":
+        return local("Tuto adresu adresáře nelze použít.", "This address book URL cannot be used.");
+      case "in_use":
+        return local(
+          "Tento adresář se používá a nelze ho odebrat.",
+          "This address book is in use and cannot be removed.",
+        );
+    }
+  }
+  return textOf(translator(ctx.locale), failure.text);
+};
 
 const viewAddressBookFields = (
   editor: Model["addressBookEditor"],
@@ -128,6 +149,7 @@ const viewEditor = (model: Model, ctx: PageContext, send: Send<Message>): Markup
       body={[
         <form
           class={ui.stack}
+          data-feedback-private=""
           aria-labelledby="kb-address-book-editor-title"
           use={(element) =>
             element.on("submit", send(Message.SaveAddressBook()), { preventDefault: true })
@@ -215,7 +237,7 @@ const editorBody = (editor: Model["addressBookEditor"], ctx: PageContext, send: 
   return [
     ...(editor.failure === null
       ? []
-      : [<Banner tone="error" text={textOf(t, editor.failure.text)} />]),
+      : [<Banner tone="error" text={mutationErrorText(editor.failure, ctx)} />]),
     ...viewAddressBookFields(editor, ctx, send),
   ];
 };
@@ -271,7 +293,7 @@ export const viewAddressBooks: {
               )}
             </p>,
           ]}
-      {editable
+      {canListAddressBooks(ctx)
         ? [
             viewAddressBookList(model, ctx, send, {
               title,
@@ -315,7 +337,7 @@ const viewAddressBookList = (
           name,
           labels.kindLabel,
           labels.healthLabel,
-          { label: labels.editLabel, align: "end" },
+          ...(canEditSettings(ctx) ? [{ label: labels.editLabel, align: "end" as const }] : []),
         ]}
         rows={1}
       />
@@ -349,17 +371,21 @@ const viewAddressBookList = (
       },
       { header: labels.kindLabel, cell: (book) => formatKind(book.kind) },
       { header: labels.healthLabel, cell: (book) => health[book.health] },
-      {
-        header: labels.editLabel,
-        align: "end",
-        cell: (book) => (
-          <Button
-            label={labels.editLabel}
-            ariaLabel={local(`Upravit ${book.name}`, `Edit ${book.name}`)}
-            onClick={send(Message.OpenAddressBook({ bookId: book.id }))}
-          />
-        ),
-      },
+      ...(canEditSettings(ctx)
+        ? [
+            {
+              header: labels.editLabel,
+              align: "end" as const,
+              cell: (book: AddressBookView) => (
+                <Button
+                  label={labels.editLabel}
+                  ariaLabel={local(`Upravit ${book.name}`, `Edit ${book.name}`)}
+                  onClick={send(Message.OpenAddressBook({ bookId: book.id }))}
+                />
+              ),
+            },
+          ]
+        : []),
     ],
   });
 };

@@ -6,6 +6,7 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { failureFromUnknown } from "../../src/app/api";
 import * as Remote from "../../src/app/remote";
 import { init, Message, type Route, update, view } from "../../src/page/settings/settings";
 import { mockWire, run } from "../public/wire";
@@ -44,19 +45,24 @@ const renderSettings = (
   return Effect.runPromise(HtmlServer.renderToHtml(fixture, {}));
 };
 
-test("a member or closed workspace sees the backend without management requests", async () => {
+test("members see the source and closed workspace owners can read their books", async () => {
   const wire = mockWire((request) => {
-    expect(new URL(request.url).pathname).toEndWith("/contacts-backend");
+    expect(request.method).toBe("GET");
+    if (Str.endsWith(new URL(request.url).pathname, "/address-books")) return Response.json([book]);
     return Response.json({ backend: "byo", addressBookId: book.id });
   });
   try {
     await Promise.all(
       Arr.map([context("member"), context("owner", true)], async (ctx) => {
         const loaded = init(route, ctx);
-        expect(loaded.commands).toHaveLength(1);
-        expect(loaded.model.addressBooks._tag).toBe("Idle");
-        const reply = await run(loaded.commands?.[0]);
-        const model = update(loaded.model, reply, ctx).model;
+        const closed = ctx.workspace.closed;
+        expect(loaded.commands).toHaveLength(closed ? 2 : 1);
+        const replies = await Promise.all(Arr.map(loaded.commands ?? [], run));
+        const model = Arr.reduce(
+          replies,
+          loaded.model,
+          (current, reply) => update(current, reply, ctx).model,
+        );
         expect(Remote.dataOf(model.contactsBackend)).toEqual({
           backend: "byo",
           addressBookId: book.id,
@@ -65,6 +71,8 @@ test("a member or closed workspace sees the backend without management requests"
         expect(update(model, Message.SaveAddressBook(), ctx).commands).toBeUndefined();
         const { html } = await renderSettings(model, ctx);
         expect(html).toContain(`připojený adresář (${book.id})`);
+        expect(Str.includes(html, book.name)).toBe(closed);
+        expect(html).not.toContain(`Upravit ${book.name}`);
       }),
     );
   } finally {
@@ -113,10 +121,15 @@ test("Settings creates an address book, loads its current revision, updates and 
     dispatch(Message.ChangeAddressBookField({ field: "url", value: book.url }));
     dispatch(await run(dispatch(Message.SaveAddressBook())));
     expect(Remote.dataOf(model.addressBooks)).toEqual([book]);
+    dispatch(Message.RetryAddressBooks());
+    const staleSeq = Remote.seqOf(model.addressBooks);
     dispatch(await run(dispatch(Message.OpenAddressBook({ bookId: book.id }))));
-    expect((await renderSettings(model, ctx)).html).toContain("zadejte přihlašovací údaje znovu");
+    const { html } = await renderSettings(model, ctx);
+    expect(html).toContain("zadejte přihlašovací údaje znovu");
+    expect(html).toContain("data-feedback-private");
     dispatch(Message.ChangeAddressBookField({ field: "name", value: updated.name }));
     dispatch(await run(dispatch(Message.SaveAddressBook())));
+    dispatch(Message.GotAddressBooks({ seq: staleSeq, data: [book] }));
     expect(Remote.dataOf(model.addressBooks)).toEqual([updated]);
 
     dispatch(await run(dispatch(Message.OpenAddressBook({ bookId: book.id }))));
@@ -153,6 +166,25 @@ test("a detail reply from a closed editor cannot populate a newly opened draft",
   const draft = update(closed.model, Message.OpenAddressBook({ bookId: null }), ctx);
   const reply = update(draft.model, Message.GotAddressBook({ seq, book }), ctx);
   expect(reply.model.addressBookEditor.draft.name).toBe("");
+});
+
+test.each([
+  ["url_refused", "Tuto adresu adresáře nelze použít."],
+  ["in_use", "Tento adresář se používá a nelze ho odebrat."],
+])("shows the reason %s after an address-book mutation fails", async (reason, label) => {
+  const ctx = context("owner");
+  const started = init(route, ctx);
+  const opened = update(started.model, Message.OpenAddressBook({ bookId: null }), ctx);
+  const failure = failureFromUnknown({
+    _tag: "Invalid",
+    issues: [{ path: [], code: "request.malformed", params: { reason } }],
+  });
+  const failed = update(
+    opened.model,
+    Message.FailedAddressBookMutation({ failure, createKey: null }),
+    ctx,
+  );
+  expect((await renderSettings(failed.model, ctx)).html).toContain(label);
 });
 
 test("an address book failure is localized and the Settings screen can retry", async () => {

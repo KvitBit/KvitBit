@@ -510,6 +510,9 @@ export const canEditSettings = (ctx: PageContext): boolean => {
   return ctx.workspace.role === "owner" || ctx.workspace.role === "admin";
 };
 
+export const canListAddressBooks = (ctx: PageContext): boolean =>
+  ctx.workspace?.role === "owner" || ctx.workspace?.role === "admin";
+
 export const scopePickerFromModel: {
   (ctx: PageContext): (model: Model) => ViewModels.ScopePickerState;
   (model: Model, ctx: PageContext): ViewModels.ScopePickerState;

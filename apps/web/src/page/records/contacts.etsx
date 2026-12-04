@@ -899,7 +899,14 @@ const contactDetailHandlers = (
 
     ClickedRefreshAres: () => {
       const contact = Remote.dataOf(model.detail);
-      if (contact === undefined || contact.ico === null || wsId === undefined) return { model };
+      if (
+        contact === undefined ||
+        contact.ico === null ||
+        wsId === undefined ||
+        model.refreshingAres ||
+        model.addressBook.busy
+      )
+        return { model };
       return {
         model: { ...model, refreshingAres: true },
         commands: [refreshAresCommand(wsId, contact.ico)],
@@ -910,7 +917,7 @@ const contactDetailHandlers = (
       model: {
         ...model,
         refreshingAres: false,
-        detail: { _tag: "Loaded", seq: Remote.seqOf(model.detail), data: contact },
+        detail: refreshedContactDetail(model.detail, contact),
       },
       outMessage: Intent_.toast(tr.t("contacts.detail.refreshed"), "info"),
     }),
@@ -1180,7 +1187,7 @@ const loadAddressBooks = (ctx: PageContext, workspaceId: WorkspaceId) =>
       (client) => {
         const params = { workspaceId };
         const role = ctx.workspace?.role;
-        if (ctx.workspace?.closed === false && (role === "owner" || role === "admin")) {
+        if (role === "owner" || role === "admin") {
           return Effect.map(client.addressBooks.list({ params }), (books) =>
             Arr.map(books, ({ id, name }): typeof BookChoice.Type => ({ id, name })),
           );
@@ -1322,11 +1329,19 @@ const addressBookWriteHandlers = (model: Model, ctx: PageContext) => {
         ],
       };
     },
+  } satisfies Partial<UpdateHandlers>;
+};
+
+const addressBookRefreshHandlers = (model: Model, ctx: PageContext) => {
+  const workspaceId = ctx.workspace?.id;
+  const { patch, start } = addressBookTransitions(model);
+  return {
     RequestedSourceRefresh: () => {
       const contact = Remote.dataOf(model.detail);
       if (
         workspaceId === undefined ||
-        state.busy ||
+        model.addressBook.busy ||
+        model.refreshingAres ||
         !canWrite(ctx) ||
         contact?.sourceBookId === undefined ||
         contact.archived
@@ -1343,7 +1358,7 @@ const addressBookWriteHandlers = (model: Model, ctx: PageContext) => {
         model: {
           ...patch({ busy: false, outcome }),
           list,
-          detail: { _tag: "Loaded", seq: Remote.seqOf(model.detail), data: contact },
+          detail: refreshedContactDetail(model.detail, contact),
         },
         commands: [
           loadListCommand(workspaceId, Remote.seqOf(list), model.search, model.roleFilter),
@@ -1352,6 +1367,14 @@ const addressBookWriteHandlers = (model: Model, ctx: PageContext) => {
     },
   } satisfies Partial<UpdateHandlers>;
 };
+
+function refreshedContactDetail(detail: Model["detail"], contact: ContactRecord): Model["detail"] {
+  return detail._tag === "Loaded" &&
+    detail.data.id === contact.id &&
+    detail.data.revision <= contact.revision
+    ? { ...detail, data: contact }
+    : detail;
+}
 
 const adoptAddressBookCard = (workspaceId: WorkspaceId, bookId: string, uid: string, key: string) =>
   apiCommand(
@@ -1393,6 +1416,7 @@ export const update: {
     ...contactListHandlers(model, wsId),
     ...addressBookBrowseHandlers(model, ctx),
     ...addressBookWriteHandlers(model, ctx),
+    ...addressBookRefreshHandlers(model, ctx),
     ...contactDetailHandlers(model, tr, route, wsId),
     ...contactEditorFieldsHandlers(model),
     ...contactLookupHandlers(model, ctx, tr, wsId),

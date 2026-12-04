@@ -190,6 +190,12 @@ describe("Contacts page TEA", () => {
     expect(Contacts.update(loaded.model, refresh, accountant).commands).toBeUndefined();
     const pending = Contacts.update(loaded.model, refresh, ctx);
     expect(pending.commands).toHaveLength(1);
+    expect(
+      Contacts.update(pending.model, Contacts.Message.ClickedRefreshAres(), ctx).commands,
+    ).toBeUndefined();
+    const ares = Contacts.update(loaded.model, Contacts.Message.ClickedRefreshAres(), ctx);
+    expect(ares.commands).toHaveLength(1);
+    expect(Contacts.update(ares.model, refresh, ctx).commands).toBeUndefined();
     const refreshed = Contacts.update(
       pending.model,
       Contacts.Message.RefreshedSource({ contact, outcome: "missing" }),
@@ -198,6 +204,18 @@ describe("Contacts page TEA", () => {
     expect(refreshed.commands).toHaveLength(1);
     expect(refreshed.model.addressBook.outcome).toBe("missing");
     expect(refreshed.model.detail).toMatchObject({ _tag: "Loaded", data: contact });
+    const stale = Contacts.update(
+      pending.model,
+      Contacts.Message.RefreshedSource({
+        contact: { ...contact, revision: 1 },
+        outcome: "updated",
+      }),
+      ctx,
+    );
+    expect(stale.model.detail).toMatchObject({
+      _tag: "Loaded",
+      data: { revision: contact.revision },
+    });
   });
 
   test("ARES IČO lookup validates checksum and populates contact editor", () => {

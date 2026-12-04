@@ -12,6 +12,7 @@ import * as Remote from "../../app/remote";
 import {
   type AddressBookDraft,
   canEditSettings,
+  canListAddressBooks,
   Message,
   type Model,
   type SettingsSection,
@@ -147,11 +148,14 @@ const replaceBooks = (
   model: Model,
   update: (books: ReadonlyArray<AddressBookView>) => ReadonlyArray<AddressBookView>,
 ): Result => {
-  const books = model.addressBooks;
+  const books = Remote.dataOf(model.addressBooks);
   return {
     model: {
       ...model,
-      addressBooks: books._tag === "Loaded" ? { ...books, data: update(books.data) } : books,
+      addressBooks:
+        books === undefined
+          ? model.addressBooks
+          : { _tag: "Loaded", seq: Remote.seqOf(model.addressBooks) + 1, data: update(books) },
       addressBookEditor: { ...initialAddressBookEditor, detail: model.addressBookEditor.detail },
     },
   };
@@ -166,7 +170,7 @@ const editBook =
 const bookLoadHandlers = (
   model: Model,
   onSection: boolean,
-  canEdit: boolean,
+  canList: boolean,
   id: WorkspaceId | undefined,
 ) =>
   ({
@@ -185,9 +189,9 @@ const bookLoadHandlers = (
     RetryAddressBooks: () => {
       if (!onSection || id === undefined || model.addressBookEditor.open) return { model };
       const contactsBackend = Remote.load(model.contactsBackend);
-      const addressBooks = canEdit ? Remote.load(model.addressBooks) : model.addressBooks;
+      const addressBooks = canList ? Remote.load(model.addressBooks) : model.addressBooks;
       const commands = [loadContactsBackend(id, Remote.seqOf(contactsBackend))];
-      if (canEdit) commands.push(loadAddressBooks(id, Remote.seqOf(addressBooks)));
+      if (canList) commands.push(loadAddressBooks(id, Remote.seqOf(addressBooks)));
       return { model: { ...model, contactsBackend, addressBooks }, commands };
     },
   }) satisfies Partial<Handlers>;
@@ -302,7 +306,7 @@ const startLoads = ({
   readonly section: SettingsSection | undefined;
   readonly ctx: PageContext;
 }) => ({
-  addressBooks: start(section === "addressBooks" && canEditSettings(ctx), loadAddressBooks),
+  addressBooks: start(section === "addressBooks" && canListAddressBooks(ctx), loadAddressBooks),
   contactsBackend: start(section === "addressBooks", loadContactsBackend),
   addressBookEditor: initialAddressBookEditor,
 });
@@ -311,7 +315,7 @@ const addressBookHandlers = (model: Model, ctx: PageContext, id: WorkspaceId | u
   const onSection = model.route._tag === "Settings" && model.route.section === "addressBooks";
   const canEdit = onSection && canEditSettings(ctx);
   return {
-    ...bookLoadHandlers(model, onSection, canEdit, id),
+    ...bookLoadHandlers(model, onSection, canListAddressBooks(ctx), id),
     ...bookEditorHandlers(model, canEdit, id),
     ...bookMutationHandlers(model, canEdit, id),
   };
