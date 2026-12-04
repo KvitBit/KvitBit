@@ -80,7 +80,7 @@ switch (executable) {
       output({ thread, messages: args[3] === "0" ? [] : (thread.messages ?? []).slice(-Number(args[3])) });
     } else if (args[1] === "start") {
       if (fixture.startFailure) process.exit(70);
-      output({ threadId: "worker-" + args[7].split("-").at(-1) });
+      output({ threadId: (args[7].includes("/approval-") ? "brief-" : "worker-") + args[7].split("-").at(-1) });
     } else {
       process.exit(92);
     }
@@ -171,6 +171,7 @@ interface FixtureRepository {
 }
 
 interface Fixture {
+  activeWorkers?: string[];
   aliases?: string[];
   branchPRs?: number[];
   branches?: string[];
@@ -216,10 +217,12 @@ async function withCli(
       CREATE TABLE projection_projects (
         project_id TEXT, workspace_root TEXT, deleted_at TEXT, archived_at TEXT
       );
+      CREATE TABLE orchestration_v2_projection_runs (thread_id TEXT, completed_at TEXT);
       CREATE TABLE projection_threads (
         thread_id TEXT, project_id TEXT, branch TEXT, deleted_at TEXT, archived_at TEXT
       );
     `);
+    await Effect.runPromise(fs.makeDirectory(join(t3Home, "worktrees")));
     registry.run("INSERT INTO projection_projects VALUES (?, ?, NULL, NULL)", [
       "test-project",
       project,
@@ -244,6 +247,15 @@ async function withCli(
       async setFixture(fixture) {
         await Effect.runPromise(fs.writeFileString(fixturePath, encodeJson(fixture)));
         registry.exec("DELETE FROM projection_threads");
+        registry.exec("DELETE FROM orchestration_v2_projection_runs");
+        for (const id of fixture.activeWorkers ?? []) {
+          registry.run("INSERT INTO projection_threads VALUES (?, ?, ?, NULL, NULL)", [
+            id,
+            "test-project",
+            "issue-pool/issue-99",
+          ]);
+          registry.run("INSERT INTO orchestration_v2_projection_runs VALUES (?, NULL)", [id]);
+        }
         for (const { threadId, branch, archived } of fixture.threads ?? []) {
           registry.run("INSERT INTO projection_threads VALUES (?, ?, ?, NULL, ?)", [
             threadId,
@@ -256,19 +268,34 @@ async function withCli(
       async run(...args) {
         const log = join(project, `calls-${runId++}.jsonl`);
         await Effect.runPromise(fs.writeFileString(log, ""));
-        const child = Bun.spawn([process.execPath, service, "--project", project, ...args], {
-          env: {
-            ...Bun.env,
-            PATH: `${bin}:${Bun.env["PATH"]}`,
-            ISSUE_POOL_FIXTURE: fixturePath,
-            ISSUE_POOL_LOG: log,
-            ISSUE_POOL_TEST_BUN: process.execPath,
-            ISSUE_POOL_TEST_FAKE: fake,
-            T3CODE_HOME: t3Home,
+        const child = Bun.spawn(
+          [
+            process.execPath,
+            service,
+            "--project",
+            project,
+            "--min-memory-mib",
+            "1",
+            "--min-disk-mib",
+            "1",
+            "--max-load-per-cpu-percent",
+            "10000",
+            ...args,
+          ],
+          {
+            env: {
+              ...Bun.env,
+              PATH: `${bin}:${Bun.env["PATH"]}`,
+              ISSUE_POOL_FIXTURE: fixturePath,
+              ISSUE_POOL_LOG: log,
+              ISSUE_POOL_TEST_BUN: process.execPath,
+              ISSUE_POOL_TEST_FAKE: fake,
+              T3CODE_HOME: t3Home,
+            },
+            stdout: "pipe",
+            stderr: "pipe",
           },
-          stdout: "pipe",
-          stderr: "pipe",
-        });
+        );
         const [status, stdout, stderr] = await Promise.all([
           child.exited,
           new Response(child.stdout).text(),
@@ -461,6 +488,8 @@ test(
               "gh",
               "repos/KvitBit/KvitBit/issues?state=open&labels=dependency-upgrade&per_page=100",
             ],
+            ["gh", "repos/KvitBit/KvitBit/issues?state=open&labels=planned&per_page=100"],
+            ["gh", "repos/KvitBit/KvitBit/issues?state=open&labels=approval-needed&per_page=100"],
           ]);
           expect(await Bun.file(state).bytes()).toEqual(before);
         }
@@ -835,6 +864,8 @@ test(
         "gh",
         "gh",
         "gh",
+        "gh",
+        "gh",
       ]);
       expect(writes(pass.calls)).toEqual([]);
     }),
@@ -872,6 +903,60 @@ test(
       expect(starts(successful.calls)[0]?.input).toContain(
         "https://github.com/another/feedback/issues/4",
       );
+    }),
+  30_000,
+);
+
+test(
+  "approval briefs park independently of implementation",
+  () =>
+    withCli(async ({ run, setFixture, state }) => {
+      const apply = ["--apply", "--state", state];
+      const planned = { ...issue(4), labels: [{ name: "planned" }] };
+      const approval = { ...planned, labels: [{ name: "approval-needed" }] };
+      await setFixture({ issues: [approval] });
+      const brief = await run(...apply);
+      expect(brief.result?.started).toEqual([4]);
+      expect(starts(brief.calls)[0]?.args).toContain("issue-pool/approval-4");
+      expect(starts(brief.calls)[0]?.input).toContain(
+        "Do not edit code, open a PR, run a migration",
+      );
+      expect(starts(brief.calls)[0]?.input).toContain("awaiting-approval");
+      expect((await run(...apply)).result?.started).toEqual([]);
+
+      await setFixture({
+        issues: [{ ...planned, labels: [...planned.labels, { name: "awaiting-approval" }] }],
+      });
+      expect((await run(...apply)).result?.started).toEqual([]);
+
+      await setFixture({ issues: [planned] });
+      const implementation = await run(...apply);
+      expect(implementation.result?.started).toEqual([4]);
+      expect(starts(implementation.calls)[0]?.args).toContain("issue-pool/issue-4");
+    }),
+  30_000,
+);
+
+test(
+  "admission counts earlier workers and defers issues until capacity returns",
+  () =>
+    withCli(async ({ run, setFixture, state }) => {
+      const apply = ["--apply", "--state", state, "--max-workers", "1"];
+      const issues = [issue(4), issue(5)];
+      await setFixture({ issues, activeWorkers: ["earlier-worker"] });
+      const capped = await run(...apply);
+      expect(capped.result?.started).toEqual([]);
+      expect(capped.stderr).toContain('"blocked":["worker limit"]');
+      expect(starts(capped.calls)).toHaveLength(0);
+
+      await setFixture({ issues });
+      const diskBlocked = await run(...apply, "--min-disk-mib", "9007199254740991");
+      expect(diskBlocked.stderr).toContain('"blocked":["disk"]');
+      expect(starts(diskBlocked.calls)).toHaveLength(0);
+
+      const uncapped = await run(...apply);
+      expect(uncapped.result?.started).toEqual([4]);
+      expect(uncapped.stderr).toContain('"blocked":["worker limit"]');
     }),
   30_000,
 );

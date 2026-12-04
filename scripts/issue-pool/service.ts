@@ -12,7 +12,8 @@ import {
   verifyProjectOrigin,
 } from "./github";
 import { IssuePool, PoolError, runIssuePool } from "./pool";
-import { resolveT3Project, t3WorkerRunner } from "./t3";
+import { admission, readThreshold } from "./resources";
+import { activePoolWorkers, resolveT3Project, t3WorkerRunner } from "./t3";
 
 const positiveInteger = /^[1-9][0-9]*$/;
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
@@ -23,6 +24,9 @@ const readArgs = Effect.try({
       options: {
         apply: { type: "boolean", default: false },
         "max-workers": { type: "string", default: "2" },
+        "min-memory-mib": { type: "string", default: "8192" },
+        "max-load-per-cpu-percent": { type: "string", default: "75" },
+        "min-disk-mib": { type: "string", default: "30720" },
         project: { type: "string", default: process.cwd() },
         repo: { type: "string", default: defaultRepository },
         state: { type: "string" },
@@ -48,6 +52,16 @@ const main = Effect.gen(function* () {
   }
 
   const project = yield* resolveT3Project(values.project);
+  const limits = {
+    memoryMiB: yield* readThreshold("min-memory-mib", values["min-memory-mib"]),
+    loadPercent: yield* readThreshold(
+      "max-load-per-cpu-percent",
+      values["max-load-per-cpu-percent"],
+    ),
+    diskMiB: yield* readThreshold("min-disk-mib", values["min-disk-mib"]),
+    maxWorkers,
+  };
+  const existingWorkers = activePoolWorkers(project);
   const repository = yield* resolveRepository({ run: runCommand, slug: values.repo });
   yield* verifyProjectOrigin({ run: runCommand, project: project.root, repository });
   if (apply && state !== undefined) {
@@ -70,12 +84,15 @@ const main = Effect.gen(function* () {
     hasWorkerBinding: (issue, threadId) => pool.hasWorkerBinding(issue, threadId),
   });
   const tracker = yield* githubIssueTracker({ repository, run: runCommand });
+  const admit = admission({ worktrees: project.worktrees, limits, existingWorkers });
   const result = yield* runIssuePool({
     apply,
     maxWorkers,
     pool,
     runner,
     tracker,
+    admit: (issue, attempts, startedThreads) =>
+      admit(issue, attempts, startedThreads).pipe(Effect.provideService(FileSystem.FileSystem, fs)),
     fetchMain: () =>
       runCommand({ executable: "git", args: ["-C", project.root, "fetch", "origin", "main"] }).pipe(
         Effect.asVoid,

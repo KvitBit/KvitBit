@@ -8,25 +8,35 @@ export const feedbackLabel = "visual-feedback";
 export const alertLabel = "alert";
 export const dependencyUpgradeLabel = "dependency-upgrade";
 export const dependencySecurityLabel = "dependency-security";
-export const poolLabels = [feedbackLabel, alertLabel, dependencyUpgradeLabel] as const;
+export const plannedLabel = "planned";
+export const approvalNeededLabel = "approval-needed";
+export const awaitingApprovalLabel = "awaiting-approval";
+export const poolLabels = [
+  feedbackLabel,
+  alertLabel,
+  dependencyUpgradeLabel,
+  plannedLabel,
+  approvalNeededLabel,
+] as const;
 export const claimedLabel = "visual-feedback:claimed";
 
 interface Issue {
   number: number;
   claimed: boolean;
   priority: boolean;
+  approval: boolean;
 }
 
 export interface IssueTracker {
   readonly list: Effect.Effect<ReadonlyArray<Issue>, PoolError>;
-  isAvailable(number: number): Effect.Effect<boolean, PoolError>;
+  isAvailable(number: number, approval: boolean): Effect.Effect<boolean, PoolError>;
   readonly ensureClaimLabel: Effect.Effect<void, PoolError>;
   claim(number: number): Effect.Effect<void, PoolError>;
 }
 
 export interface WorkerRunner {
-  find(number: number): Effect.Effect<string | null, PoolError>;
-  start(number: number): Effect.Effect<string, PoolError>;
+  find(number: number, approval: boolean): Effect.Effect<string | null, PoolError>;
+  start(number: number, approval: boolean): Effect.Effect<string, PoolError>;
 }
 
 interface Assignment {
@@ -156,6 +166,11 @@ interface PassOptions {
   pool: IssuePool;
   runner: WorkerRunner;
   tracker: IssueTracker;
+  admit(
+    number: number,
+    attempts: number,
+    startedThreads: ReadonlySet<string>,
+  ): Effect.Effect<boolean, PoolError>;
   fetchMain(): Effect.Effect<void, PoolError>;
 }
 
@@ -166,6 +181,7 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
   runner,
   tracker,
   fetchMain,
+  admit,
 }: PassOptions) {
   const result: PassResult = {
     plannedAssignments: [],
@@ -175,10 +191,11 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
   };
   const fetched = yield* Effect.cached(fetchMain());
   let attempts = 0;
+  const startedThreads = new Set<string>();
   const listed = yield* tracker.list;
   const issues = new Map(Arr.map(listed, (issue) => [issue.number, issue] as const));
   const numbers = new Set([
-    ...Arr.map(pool.pendingAssignments(), ({ number }) => number),
+    ...Arr.map(pool.pendingAssignments(), ({ number }) => Math.abs(number)),
     ...Arr.sort(
       Arr.map(
         Arr.filter(listed, ({ priority }) => priority),
@@ -190,19 +207,22 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
   ]);
   const processIssue = Effect.fn("IssuePool.processIssue")(function* (number: number) {
     const issue = issues.get(number);
-    const assignment = pool.assignment(number);
+    // Approval briefs and implementation have independent, durable assignments.
+    const approval = issue?.approval ?? pool.assignment(-number) !== null;
+    const slot = approval ? -number : number;
+    const assignment = pool.assignment(slot);
     if (
       assignment?.threadId !== undefined &&
       assignment?.threadId !== null &&
       assignment?.threadId !== ""
     ) {
-      pool.hasWorkerBinding(number, assignment.threadId);
+      pool.hasWorkerBinding(slot, assignment.threadId);
       return;
     }
-    const threadId = yield* runner.find(number);
+    const threadId = yield* runner.find(number, approval);
     if (threadId !== null && threadId !== "") {
       if (apply) {
-        pool.recordThread(number, threadId);
+        pool.recordThread(slot, threadId);
         result.adopted.push(number);
       }
       return;
@@ -217,34 +237,37 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
         return yield* PoolError.make({ message: "GitHub has not confirmed the reserved claim" });
       return;
     }
-    if (attempts >= maxWorkers) return;
-    if (!(yield* tracker.isAvailable(number))) {
+    if (attempts >= maxWorkers && !apply) return;
+    if (!(yield* tracker.isAvailable(number, approval))) {
       if (assignment !== null)
         return yield* PoolError.make({ message: "GitHub has not confirmed the reserved claim" });
       return;
     }
 
-    result.plannedAssignments.push(number);
     if (!apply) {
+      result.plannedAssignments.push(number);
       attempts += 1;
       return;
     }
 
     yield* fetched;
-    yield* tracker.ensureClaimLabel;
-    if (!(yield* tracker.isAvailable(number))) {
+    if (!approval) yield* tracker.ensureClaimLabel;
+    if (!(yield* tracker.isAvailable(number, approval))) {
       if (assignment !== null)
         return yield* PoolError.make({ message: "GitHub has not confirmed the reserved claim" });
       return;
     }
-    if (!(assignment !== null || pool.reserveAssignment(number))) return;
+    if (!(yield* admit(number, attempts, startedThreads))) return;
+    result.plannedAssignments.push(number);
+    if (!(assignment !== null || pool.reserveAssignment(slot))) return;
     // Retrying an unconfirmed, still-unlabeled claim can add the same label
     // again. Only the claimant that wins the next transition can start T3.
-    yield* tracker.claim(number);
-    if (!pool.reserveStart(number)) return;
+    if (!approval) yield* tracker.claim(number);
+    if (!pool.reserveStart(slot)) return;
     attempts += 1;
-    const started = yield* runner.start(number);
-    pool.recordThread(number, started);
+    const started = yield* runner.start(number, approval);
+    startedThreads.add(started);
+    pool.recordThread(slot, started);
     result.started.push(number);
   });
   for (const number of numbers) {
