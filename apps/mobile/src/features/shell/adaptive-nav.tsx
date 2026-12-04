@@ -14,7 +14,7 @@ import {
   User,
   Users,
 } from "lucide-react-native";
-import { Pressable, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { SafeAreaView as RNSafeAreaView } from "react-native-safe-area-context";
 import { withUniwind } from "uniwind";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -226,7 +226,7 @@ function NavigationRail({ ws, pathname, pendingCount, hasBlocked }: NavPaneProps
       edges={["top", "left", "bottom"]}
       className="w-20 border-r border-outline-variant bg-surface-container-low px-1.5 py-3"
     >
-      <View className="flex-1 gap-1">
+      <ScrollView className="flex-1" contentContainerClassName="gap-1">
         {Arr.map([...PRIMARY_ENTRIES, ...SECONDARY_ENTRIES], (entry) => (
           <RailItem
             key={entry.id}
@@ -236,7 +236,7 @@ function NavigationRail({ ws, pathname, pendingCount, hasBlocked }: NavPaneProps
             {...expensesBadge(entry.id, pendingCount, hasBlocked)}
           />
         ))}
-      </View>
+      </ScrollView>
       <RailItem
         entry={SETTINGS_ENTRY}
         active={isActiveEntry(pathname, ws, SETTINGS_ENTRY.pathSegment)}

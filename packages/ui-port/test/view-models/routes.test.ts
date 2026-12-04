@@ -150,6 +150,18 @@ describe("Routes.toPath / fromPath", () => {
     );
   });
 
+  test("opens workspace Account links as global Account tabs on web", () => {
+    const appearance = { _tag: "Account", tab: "appearance" } as const;
+    expect(Routes.fromPath("/w/acme/account?tab=appearance", "/")).toEqual(Option.some(appearance));
+    expect(Routes.fromPath("/app/w/acme/account?tab=appearance", "/app/")).toEqual(
+      Option.some(appearance),
+    );
+    expect(Routes.toPath(appearance, "/")).toBe("/account/appearance");
+    expect(Routes.fromPath("/w/acme/account", "/")).toEqual(
+      Option.some({ _tag: "Account", tab: "profile" }),
+    );
+  });
+
   test("unknown or malformed paths are None", () => {
     const bad = [
       "",
@@ -157,6 +169,9 @@ describe("Routes.toPath / fromPath", () => {
       "/nope",
       "/w",
       "/w/acme/nope",
+      "/w/Acme_Corp/account",
+      "/w/acme/account?tab=bogus",
+      "/w/acme/account/appearance",
       "/w/Acme_Corp", // invalid slug
       "/w/acme/documents/not-a-uuid",
       `/w/acme/documents/${ID}/edit/extra`,

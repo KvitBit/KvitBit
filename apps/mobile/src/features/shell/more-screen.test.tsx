@@ -11,6 +11,7 @@ import { SessionProvider } from "../../session/session-provider";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
+import { TestWindowDimensions } from "../../testing/window-dimensions";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { filterWorkspaces, hiddenTabItems, SETTINGS_NAV_ITEMS } from "./more-model";
 
@@ -157,6 +158,29 @@ describe("MoreScreen", () => {
       expect(tab?.props.options.hidden).toBeUndefined();
       expect(tab?.props.options.tabBarButton?.()).toBeNull();
     }
+  });
+
+  test("keeps Reports in the scrollable rail on short landscape screens", () => {
+    pushed.length = 0;
+    const active = ws();
+    const tree = renderMore(
+      active,
+      [active],
+      <TestWindowDimensions.Provider value={{ width: 844, height: 432, scale: 1, fontScale: 1 }}>
+        <WorkspaceTabs />
+      </TestWindowDimensions.Provider>,
+    );
+    const rail = findAll(tree, "ScrollView")[0];
+    const buttons = findAll<{ accessibilityLabel?: string; onPress?: () => void }>(
+      rail,
+      "Pressable",
+    );
+    const reports = Option.getOrUndefined(
+      Arr.findFirst(buttons, (button) => button.props.accessibilityLabel === "Reports"),
+    );
+    expect(reports).toBeDefined();
+    reports?.props.onPress?.();
+    expect(pushed).toEqual(["/w/acme/reports/cashflow?period=this_month"]);
   });
 
   test("opens Account inside the active workspace", () => {
