@@ -91,6 +91,7 @@ The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `
 
 ## Coverage record
 
+- Sync commit `9d6be571` (updated: added optional GitHub, Apple, and ChatGPT OAuth credential validation in `config-contract.ts` / `http/config.ts` and opt-in `KVITBIT_ENABLE_{GITHUB,APPLE,CHATGPT}_OAUTH_SECRETS` externally-managed bindings in `infra/alchemy/src/config.ts` and `.github/workflows/deploy.yml`; all 23 tests in `deploy-config.exhaustive.test.ts` and `google-oauth-config.test.ts` plus all 105 tests in `infra/alchemy` pass on Bun 1.4.4).
 - Sync commit `988e3b6d`. The runtime and production deployment checks cover the Google credential pair. Temporarily accepting partial pairs failed the credential matrix.
 
 - Sync commit `da81bf38`. Worker-only imports moved to the runtime port. The worker registration and workflow steps retain their behavior.
