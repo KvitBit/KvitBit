@@ -66,6 +66,13 @@ export const writeSessionStorage = ({
 const tryDownload = <A>(operation: () => A) =>
   Effect.try({ try: operation, catch: () => "download-unavailable" as const });
 
+const releaseDownloadUrl = (objectUrl: string) =>
+  Effect.sleep("1 second").pipe(
+    Effect.andThen(tryDownload(() => URL.revokeObjectURL(objectUrl))),
+    Effect.forkDetach,
+    Effect.asVoid,
+  );
+
 const saveBlob = (document: Document, blob: Blob, filename: string) =>
   Effect.acquireUseRelease(
     tryDownload(() => URL.createObjectURL(blob)),
@@ -81,12 +88,7 @@ const saveBlob = (document: Document, blob: Blob, filename: string) =>
           }),
         (anchor) => tryDownload(() => anchor.remove()),
       ),
-    (objectUrl) =>
-      Effect.sleep("1 second").pipe(
-        Effect.andThen(tryDownload(() => URL.revokeObjectURL(objectUrl))),
-        Effect.forkDetach,
-        Effect.asVoid,
-      ),
+    releaseDownloadUrl,
   );
 
 export const downloadFile = Effect.fn("downloadFile")(function* ({
