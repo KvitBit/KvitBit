@@ -2,12 +2,9 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import * as Str from "effect/String";
 import { defaultPrefs, serializePrefs } from "../src/app/prefs";
 
-const emailLinkOdkazPattern = /^(Email link|Odkaz e-mailem)$/;
-const passkeyStupovKlPattern = /^(Passkey|Přístupový klíč)$/;
 const usePasskeyPouPattern = /Use a passkey|Použít přístupový klíč/;
 const retryZkusitZnovuPattern = /Retry|Zkusit znovu/;
 const verifiedOvEnoPattern = /Verified|Ověřeno/;
-const passwordHesloPattern = /^(Password|Heslo)$/;
 
 const challenge = "**/api/v1/bot-protection/challenges/";
 const verifying = /Verifying you're human|Ověřujeme, že nejste robot/;
@@ -164,8 +161,7 @@ if (globalThis.Bun === undefined) {
     await expect(submit).toBeEnabled();
     const initialStatus = await status.elementHandle();
 
-    const methods = form.getByRole("radiogroup");
-    await methods.getByRole("radio", { name: emailLinkOdkazPattern }).click();
+    await page.getByTestId("auth-method-magic-link").click();
     await expect(status.getByText(verifying)).toBeVisible();
     await expect(submit).toBeDisabled();
     const top = await submitTop(submit);
@@ -173,9 +169,8 @@ if (globalThis.Bun === undefined) {
     await expect(submit).toBeEnabled();
     expect(await submitTop(submit)).toBeCloseTo(top, 0);
 
-    await methods.getByRole("radio", { name: passkeyStupovKlPattern }).click();
-    await expect(page.getByTestId("auth-passkey-btn")).toBeEnabled();
-    await expect(status.getByText(verifying)).toBeHidden();
+    await page.getByTestId("auth-method-password").click();
+    await expect(submit).toBeEnabled();
     expect(await status.evaluate((node, initial) => node === initial, initialStatus)).toBe(true);
   });
 
@@ -268,16 +263,14 @@ if (globalThis.Bun === undefined) {
     await page.goto("/sign-in");
     await expect.poll(() => workerCounts(page)).toEqual({ started: 1, active: 1 });
 
-    const methods = page.locator('[data-slot="auth-form"] ui-segmented-control');
-    await methods.getByRole("radio", { name: emailLinkOdkazPattern }).click();
+    await page.getByTestId("auth-method-magic-link").click();
     await expect.poll(() => workerCounts(page)).toEqual({ started: 2, active: 1 });
-    await methods.getByRole("radio", { name: passkeyStupovKlPattern }).click();
-    await expect.poll(() => workerCounts(page)).toEqual({ started: 2, active: 0 });
 
-    await methods.getByRole("radio", { name: passwordHesloPattern }).click();
+    await page.getByTestId("auth-method-password").click();
     await expect.poll(() => workerCounts(page)).toEqual({ started: 3, active: 1 });
+
     await page.route(`${challenge}sign_up`, (route) => route.fulfill({ status: 204 }));
-    await page.locator('main a[href="/sign-up"]').first().click();
+    await page.locator('main a[href="/sign-up"]:visible').first().click();
     await expect(page.getByTestId("auth-signup-submit")).toBeEnabled();
     await expect.poll(() => workerCounts(page)).toEqual({ started: 3, active: 0 });
   });

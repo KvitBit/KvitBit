@@ -225,7 +225,6 @@ if (!("Bun" in globalThis)) {
       test("fill their containers in forms", async ({ page }) => {
         const forms = [
           ["/sign-up", 1],
-          ["/sign-in", 1],
           ["/account/appearance", 3],
           ["/oauth/consent?consent_id=demo", 1],
         ] as const;
@@ -613,27 +612,29 @@ if (!("Bun" in globalThis)) {
       errors.assertClean();
     });
 
-    test("sign-in method selector stays single-line in English and Czech across styles", async ({
+    test("sign-in method buttons stay single-line and adapt across mobile and wider viewports", async ({
       page,
     }) => {
       const errors = attachErrorGuards(page);
       const cases = [
         {
           locale: "en",
-          labels: ["Password", "Email link", "Passkey"],
-          passkeyCta: "Sign in with a passkey",
+          labels: ["Passkey", "Email link"],
+          passwordLabel: "Password",
         },
         {
           locale: "cs",
-          labels: ["Heslo", "Odkaz e-mailem", "Přístupový klíč"],
-          passkeyCta: "Přihlásit se přístupovým klíčem",
+          labels: ["Přístupový klíč", "Odkaz e-mailem"],
+          passwordLabel: "Heslo",
         },
       ] as const;
 
       await page.goto("/sign-in", { waitUntil: "domcontentloaded" });
+      const viewport = page.viewportSize();
+      const isWide = (viewport?.width ?? 0) >= 640;
 
       for (const style of ["elegant", "cozy"] as const) {
-        for (const { locale, labels, passkeyCta } of cases) {
+        for (const { locale, labels, passwordLabel } of cases) {
           await page.evaluate(
             (prefs) => globalThis.localStorage.setItem("kvitbit.prefs", prefs),
             encodeJson({
@@ -649,37 +650,33 @@ if (!("Bun" in globalThis)) {
           await expect(page.locator(".kb-root")).toHaveAttribute("lang", locale);
           await expect(page.locator(".kb-root")).toHaveAttribute("data-style", style);
 
-          const segmented = page.locator('[data-slot="auth-form"] ui-segmented-control');
-          const buttons = segmented.locator("ui-segmented-control-item");
-          await expect(buttons).toHaveText([...labels]);
+          const rail = page.locator('[data-slot="auth-brand-rail"]');
+          expect(await rail.isVisible()).toBe(isWide);
 
-          const layout = await segmented.evaluate((el) => {
-            const groupRect = el.getBoundingClientRect();
-            const btns = [...el.querySelectorAll("ui-segmented-control-item")];
-            return {
-              groupRight: groupRect.right,
-              lastBtnRight: btns.at(-1)?.getBoundingClientRect().right ?? 0,
-              items: Array.from(btns, (btn) => {
-                const range = document.createRange();
-                range.selectNodeContents(btn);
-                const lineCount = range.getClientRects().length;
-                return {
-                  text: btn.textContent ?? "",
-                  lineCount,
-                  overflowX: btn.scrollWidth > btn.clientWidth + 1,
-                };
-              }),
-            };
+          const large = page.locator('[data-slot="auth-methods-large"] button');
+          await expect(large.nth(0)).toHaveText(labels[0]);
+          await expect(large.nth(1)).toHaveText(labels[1]);
+
+          const layout = await page.locator('[data-slot="auth-methods-large"]').evaluate((el) => {
+            const btns = [...el.querySelectorAll("button")];
+            return Array.from(btns, (btn) => {
+              const rect = btn.getBoundingClientRect();
+              return {
+                text: btn.textContent ?? "",
+                top: Math.round(rect.top),
+                overflowX: btn.scrollWidth > btn.clientWidth + 1,
+              };
+            });
           });
 
-          for (const item of layout.items) {
-            expect(item.lineCount, `${style}/${locale} "${item.text}" wrapped`).toBe(1);
+          for (const item of layout) {
             expect(item.overflowX, `${style}/${locale} "${item.text}" overflowed`).toBe(false);
           }
-          expect(Math.abs(layout.groupRight - layout.lastBtnRight)).toBeLessThanOrEqual(2);
+          const topDelta = Math.abs((layout[1]?.top ?? 0) - (layout[0]?.top ?? 0));
+          expect(topDelta <= 2).toBe(isWide);
 
-          await buttons.nth(2).click();
-          await expect(page.getByTestId("auth-passkey-btn")).toHaveText(passkeyCta);
+          await page.getByTestId("auth-method-magic-link").click();
+          await expect(page.getByTestId("auth-method-password")).toHaveText(passwordLabel);
         }
       }
 

@@ -78,9 +78,9 @@ export interface ButtonOptions {
   readonly busy?: boolean;
   readonly type?: "button" | "submit";
   readonly icon?: Markup;
-  readonly ariaLabel?: string;
-  readonly testId?: string;
-  readonly class?: string;
+  readonly ariaLabel?: string | undefined;
+  readonly testId?: string | undefined;
+  readonly class?: string | undefined;
 }
 
 export const Button = (o: ButtonOptions): Markup => {
@@ -156,6 +156,7 @@ export interface FieldOptions {
   readonly autocomplete?: string;
   readonly inputMode?: string;
   readonly action?: Markup | undefined;
+  readonly labelAction?: Markup | undefined;
 }
 
 const FieldShell = ({
@@ -169,6 +170,7 @@ const FieldShell = ({
     readonly error?: string | undefined;
     readonly disabled?: boolean;
     readonly action?: Markup | undefined;
+    readonly labelAction?: Markup | undefined;
   };
   readonly control: Markup;
 }): Markup => (
@@ -181,7 +183,14 @@ const FieldShell = ({
     invalid={o.error === undefined ? undefined : true}
   >
     {[
-      <UiFieldLabel class={ui.fieldLabel}>{o.label}</UiFieldLabel>,
+      o.labelAction === undefined ? (
+        <UiFieldLabel class={ui.fieldLabel}>{o.label}</UiFieldLabel>
+      ) : (
+        <div class={ui.fieldLabelRow}>
+          <UiFieldLabel class={ui.fieldLabel}>{o.label}</UiFieldLabel>
+          {o.labelAction}
+        </div>
+      ),
       o.action === undefined ? (
         control
       ) : (
