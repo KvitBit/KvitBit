@@ -59,33 +59,48 @@ describe("AccountScreen", () => {
 
   test("renders profile, appearance, security, sessions, and danger tabs", () => {
     const profileText = allText(
-      hostTree(<AccountScreen tab="profile" authClient={fakeAuth} />, within),
+      hostTree(
+        <AccountScreen onTabChange={() => undefined} tab="profile" authClient={fakeAuth} />,
+        within,
+      ),
     );
     expect(profileText).toContain("Your name");
     expect(profileText).toContain("Change email");
     expect(profileText).toContain("Sign out");
 
     const appearanceText = allText(
-      hostTree(<AccountScreen tab="appearance" authClient={fakeAuth} />, within),
+      hostTree(
+        <AccountScreen onTabChange={() => undefined} tab="appearance" authClient={fakeAuth} />,
+        within,
+      ),
     );
     expect(appearanceText).toContain("Mode");
     expect(appearanceText).toContain("Style");
     expect(appearanceText).toContain("Contrast");
 
     const securityText = allText(
-      hostTree(<AccountScreen tab="security" authClient={fakeAuth} />, within),
+      hostTree(
+        <AccountScreen onTabChange={() => undefined} tab="security" authClient={fakeAuth} />,
+        within,
+      ),
     );
     expect(securityText).toContain("Passkeys");
     expect(securityText).toContain("Add passkey");
     expect(securityText).toContain("Change password");
 
     const sessionsText = allText(
-      hostTree(<AccountScreen tab="sessions" authClient={fakeAuth} />, within),
+      hostTree(
+        <AccountScreen onTabChange={() => undefined} tab="sessions" authClient={fakeAuth} />,
+        within,
+      ),
     );
     expect(sessionsText).toContain("Active sessions");
     expect(sessionsText).toContain("Sign out other sessions");
 
-    const dangerTree = hostTree(<AccountScreen tab="danger" authClient={fakeAuth} />, within);
+    const dangerTree = hostTree(
+      <AccountScreen onTabChange={() => undefined} tab="danger" authClient={fakeAuth} />,
+      within,
+    );
     expect(allText(dangerTree)).toContain("Delete my account");
     const delBtn = Option.getOrUndefined(
       Arr.findFirst(
@@ -110,7 +125,9 @@ describe("AccountScreen profile draft", () => {
     const response = Promise.withResolvers<Awaited<ReturnType<AuthClient["changeEmail"]>>>();
     const changeEmail = mock<AuthClient["changeEmail"]>(() => response.promise);
     const auth = { ...fakeAuth, changeEmail };
-    const profile = within(<AccountScreen tab="profile" authClient={auth} />);
+    const profile = within(
+      <AccountScreen onTabChange={() => undefined} tab="profile" authClient={auth} />,
+    );
     const email = () =>
       root.container().querySelector<HTMLInputElement>('[data-testid="account-new-email"]');
     await root.render(profile);
@@ -118,7 +135,9 @@ describe("AccountScreen profile draft", () => {
     await act(() => {
       reactEventHandler(email(), "onChange")({ target: { value: "  new@example.com  " } });
     });
-    await root.render(within(<AccountScreen tab="appearance" authClient={auth} />));
+    await root.render(
+      within(<AccountScreen onTabChange={() => undefined} tab="appearance" authClient={auth} />),
+    );
     await root.render(profile);
     expect(email()?.value).toBe("  new@example.com  ");
 

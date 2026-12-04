@@ -4,7 +4,9 @@ import { SettingsSection } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import type { Href } from "expo-router";
 import type { ReactElement } from "react";
+import { ApiProvider } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
@@ -12,17 +14,18 @@ import { TestProviders } from "../../testing/providers";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { filterWorkspaces, hiddenTabItems, SETTINGS_NAV_ITEMS } from "./more-model";
 
-const pushed: string[] = [];
+const pushed: Href[] = [];
 mock.module("expo-router", () => ({
   ...expoRouterStandIn(),
   router: {
     back: () => undefined,
     canGoBack: () => false,
-    push: (href: string) => pushed.push(href),
+    push: (href: Href) => pushed.push(href),
     replace: (href: string) => pushed.push(href),
   },
 }));
 
+const { WorkspaceTabs } = await import("../../../app/w/[ws]/_layout");
 const { MoreScreen } = await import("./more-screen");
 
 const ws = (overrides: Partial<WorkspaceSummary> = {}): WorkspaceSummary => ({
@@ -79,12 +82,18 @@ describe("more-model", () => {
 });
 
 describe("MoreScreen", () => {
-  const renderMore = (active: WorkspaceSummary, all: ReadonlyArray<WorkspaceSummary> = [active]) =>
-    hostTree(<MoreScreen />, (node: ReactElement) => (
+  const renderMore = (
+    active: WorkspaceSummary,
+    all: ReadonlyArray<WorkspaceSummary> = [active],
+    content = <MoreScreen />,
+  ) =>
+    hostTree(content, (node: ReactElement) => (
       <TestProviders locale="en">
         <SessionProvider origin="http://localhost">
           <WorkspaceProvider workspace={active} workspaces={all} reload={() => undefined}>
-            {node}
+            <ApiProvider token={null} origin="http://localhost">
+              {node}
+            </ApiProvider>
           </WorkspaceProvider>
         </SessionProvider>
       </TestProviders>
@@ -129,6 +138,39 @@ describe("MoreScreen", () => {
     brandingRow?.props.onPress?.();
     expect(pushed).toContain("/w/acme/templates");
     expect(pushed).toContain("/w/acme/settings/branding");
+  });
+
+  test("secondary workspace routes stay navigable without tab bar buttons", () => {
+    const active = ws();
+    const tree = renderMore(active, [active], <WorkspaceTabs />);
+    const tabs = findAll<{
+      name: string;
+      options: { href?: unknown; hidden?: boolean; tabBarButton?: () => unknown };
+    }>(tree, "TabScreen");
+
+    for (const name of ["templates", "price-list", "reports", "settings", "account"]) {
+      const tab = Option.getOrUndefined(
+        Arr.findFirst(tabs, (screen) => screen.props.name === name),
+      );
+      expect(tab).toBeDefined();
+      expect(tab?.props.options.href).toBeUndefined();
+      expect(tab?.props.options.hidden).toBeUndefined();
+      expect(tab?.props.options.tabBarButton?.()).toBeNull();
+    }
+  });
+
+  test("opens Account inside the active workspace", () => {
+    pushed.length = 0;
+    const tree = renderMore(ws());
+    const rows = findAll<{ testID?: string; onPress?: () => void }>(tree, "Pressable");
+    const appearance = Option.getOrUndefined(
+      Arr.findFirst(rows, (row) => row.props.testID === "more-account-appearance"),
+    );
+    expect(appearance).toBeDefined();
+    appearance?.props.onPress?.();
+    expect(pushed).toEqual([
+      { pathname: "/w/[ws]/account", params: { ws: "acme", tab: "appearance" } },
+    ]);
   });
 
   test("shows closed workspace warning and read-only badge for member role", () => {

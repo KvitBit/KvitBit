@@ -2,10 +2,12 @@
  * ui-port Route values to expo-router hrefs. Expo Router adds the `/app` base itself
  * (app.json experiments.baseUrl), so hrefs use base "/".
  */
+import type { WorkspaceSlug } from "@kvitbit/domain/contract";
 import { type Route, Routes } from "@kvitbit/ui-port/view-models";
 import * as Fn from "effect/Function";
 import * as Predicate from "effect/Predicate";
 import { router } from "expo-router";
+import type { AccountTab } from "../features/account/account-tab";
 
 export const hrefOf = (route: Route): string => Routes.toPath(route, "/");
 
@@ -24,6 +26,14 @@ export const navigate: {
     else router.push(href);
   },
 );
+
+export const openWorkspaceAccount = ({
+  ws,
+  tab,
+}: {
+  readonly ws: WorkspaceSlug;
+  readonly tab: AccountTab;
+}): void => router.push({ pathname: "/w/[ws]/account", params: { ws, tab } });
 
 /** Expo Router search params can be arrays; ui-port wants the first value. */
 export const param = (value: string | ReadonlyArray<string> | undefined): string | undefined =>

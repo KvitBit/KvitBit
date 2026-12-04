@@ -41,9 +41,9 @@ const TAB_ICON: Readonly<Partial<Record<NavSection, IconComponent>>> = {
   contacts: Users,
   more: Menu,
 };
-const HIDDEN = ["templates", "price-list", "reports", "settings"] as const;
+const HIDDEN = ["templates", "price-list", "reports", "settings", "account"] as const;
 
-function WorkspaceTabs() {
+export function WorkspaceTabs() {
   const theme = useTheme();
   const { t } = useI18n();
   const captureSummary = useCaptureQueueSummary();
@@ -54,6 +54,7 @@ function WorkspaceTabs() {
       {isWide ? <AdaptiveWorkspaceNav mode={isExpanded ? "drawer" : "rail"} /> : null}
       <View className="min-w-0 flex-1">
         <Tabs
+          backBehavior="history"
           screenOptions={{
             headerShown: false,
             sceneStyle: { backgroundColor: theme.colors.surface },
@@ -99,7 +100,15 @@ function WorkspaceTabs() {
             );
           })}
           {Arr.map(HIDDEN, (name) => (
-            <Tabs.Screen key={name} name={name} options={{ href: null }} />
+            <Tabs.Screen
+              key={name}
+              name={name}
+              options={{
+                // Expo Router redirects away from routes with href: null.
+                tabBarButton: () => null,
+                tabBarItemStyle: { display: "none" },
+              }}
+            />
           ))}
         </Tabs>
       </View>

@@ -27,7 +27,7 @@ import {
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { navigate } from "../../navigation/routes";
+import { navigate, openWorkspaceAccount } from "../../navigation/routes";
 import { useSession } from "../../session/session-provider";
 import {
   Badge,
@@ -255,19 +255,19 @@ export function MoreScreen() {
             {...(session.state.status === "signed-in"
               ? { subtitle: session.state.user.email }
               : {})}
-            onPress={() => navigate({ _tag: "Account", tab: "profile" })}
+            onPress={() => openWorkspaceAccount({ ws: workspace.slug, tab: "profile" })}
           />
           <ListRow
             testID="more-account-appearance"
             leading={Palette}
             title={t("account.appearance.title")}
-            onPress={() => navigate({ _tag: "Account", tab: "appearance" })}
+            onPress={() => openWorkspaceAccount({ ws: workspace.slug, tab: "appearance" })}
           />
           <ListRow
             testID="more-account-security"
             leading={Shield}
             title={t("account.security.title")}
-            onPress={() => navigate({ _tag: "Account", tab: "security" })}
+            onPress={() => openWorkspaceAccount({ ws: workspace.slug, tab: "security" })}
           />
         </Card>
       </Section>
