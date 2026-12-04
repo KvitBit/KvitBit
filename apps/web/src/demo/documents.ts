@@ -1033,6 +1033,54 @@ const documentLifecycleRoutes: ReadonlyArray<DemoRoute> = [
   },
 ];
 
+const findDemoDocument = (id: string | undefined) =>
+  Option.getOrUndefined(Arr.findFirst(documents, (d) => d.id === id));
+
+const notFound = (id: string | undefined) =>
+  status(404, { _tag: "NotFound", entity: "Document", id });
+
+// Previews only compute the would-be result; they never change demo state.
+const documentPreviewRoutes: ReadonlyArray<DemoRoute> = [
+  {
+    method: "POST",
+    path: "/api/v1/workspaces/:workspaceId/documents/:documentId/deliveries/preview",
+    respond: ({ params, body }) => {
+      const found = findDemoDocument(params["documentId"]);
+      if (found === undefined) return notFound(params["documentId"]);
+      const input = Option.getOrUndefined(decodeDelivery(body));
+      const purpose = input?.purpose ?? "document";
+      const language = input?.language ?? "cs";
+      const number = found.number ?? "";
+      return {
+        purpose,
+        to: [...(input?.to ?? found.contact.billingEmails)],
+        language,
+        subject: language === "en" ? `Document ${number}` : `Doklad ${number}`,
+        attachments: [{ filename: `${number}.pdf`, contentType: "application/pdf" }],
+        armsReminders: purpose === "document" && (input?.reminders ?? true),
+      };
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/workspaces/:workspaceId/documents/:documentId/final-invoice/preview",
+    respond: ({ params }) => {
+      const found = findDemoDocument(params["documentId"]);
+      if (found === undefined) return notFound(params["documentId"]);
+      return { ...found, kind: "invoice", number: null, status: "draft", taxDocument: true };
+    },
+  },
+  {
+    method: "POST",
+    path: "/api/v1/workspaces/:workspaceId/documents/:documentId/credit-notes/preview",
+    respond: ({ params }) => {
+      const found = findDemoDocument(params["documentId"]);
+      if (found === undefined) return notFound(params["documentId"]);
+      return { ...found, kind: "credit_note", number: null, status: "draft" };
+    },
+  },
+];
+
 const deliveryAndHistoryRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "POST",
@@ -1327,6 +1375,7 @@ export const routes: ReadonlyArray<DemoRoute> = [
   ...documentEditorLookupRoutes,
   ...documentCrudRoutes,
   ...documentLifecycleRoutes,
+  ...documentPreviewRoutes,
   ...deliveryAndHistoryRoutes,
   ...documentShareRoutes,
   ...documentPaymentRoutes,

@@ -35,6 +35,8 @@ const createApiKeyPattern = /^(Create API key|Vytvořit API klíč)$/;
 const exportExportovatPattern = /^(Export|Exportovat)$/;
 const posthogPhPattern = /posthog|^ph_/i;
 const kvitbitPattern = /Kvitbit/;
+const sendEmailPattern = /^(Send email|Odeslat e-mailem)$/;
+const sendSubmitPattern = /^(Send|Odeslat)$/;
 
 const androidNotPublishedPattern = /No Android release has been published yet|Zatím nebyla vydána/;
 const appTitlePattern = /Kvitbit/;
@@ -826,6 +828,21 @@ if (!("Bun" in globalThis)) {
       }
 
       errors.assertClean();
+    });
+
+    test("previews the email on the server before sending a document", async ({ page }) => {
+      await page.goto(`/w/${DEMO_WS}/documents/0193a000-0000-7000-8000-000000000259`);
+      await page.getByRole("button", { name: sendEmailPattern }).click();
+      const dialog = page.locator("#dlg-send");
+      const submit = dialog.getByRole("button", { name: sendSubmitPattern });
+      await expect(dialog).toContainText("2026-0041.pdf");
+      await expect(submit).toBeEnabled();
+
+      await page.locator("#send-to").fill("ucetni@example.test");
+      await expect(dialog).toContainText("ucetni@example.test");
+      await expect(submit).toBeEnabled();
+      await submit.click();
+      await expect(dialog).toBeHidden();
     });
 
     test("settles SPA navigation with anchor focus, an announcement, and Back scroll", async ({

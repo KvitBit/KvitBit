@@ -46,15 +46,9 @@ export const webCoreCapabilities: Readonly<Record<string, Capability>> = {
   "Documents.correct": { routes: ["documents.correct"] },
   "Documents.issueFinalInvoice": { routes: ["documents.issueFinalInvoice"] },
   "Documents.send": { routes: ["documents.send"] },
-  "Documents.previewSend": {
-    gap: "Show server-resolved recipients and attachments in the send dialog.",
-  },
-  "Documents.previewFinalInvoice": {
-    gap: "Use the server-calculated final invoice preview in the issue flow.",
-  },
-  "Documents.previewCorrection": {
-    gap: "Use the server-calculated credit note preview in the correction flow.",
-  },
+  "Documents.previewSend": { routes: ["documents.previewSend"] },
+  "Documents.previewFinalInvoice": { routes: ["documents.previewFinalInvoice"] },
+  "Documents.previewCorrection": { routes: ["documents.previewCorrection"] },
   "Documents.pdf": { routes: ["documents.pdf"] },
   "Documents.get": { routes: ["documents.get"] },
   "Documents.list": { routes: ["documents.list"] },

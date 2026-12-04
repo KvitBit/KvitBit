@@ -26,7 +26,7 @@ import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type * as Types from "effect/Types";
-import { Failure } from "../../app/api";
+import { type Client, Failure } from "../../app/api";
 import type { PageCommand } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
@@ -78,6 +78,7 @@ import {
   canRole,
   copyTextCommand,
   type DocumentAction,
+  delayCommand,
   documentBadges,
   documentHasFinalInvoice,
   fmtDate,
@@ -178,6 +179,16 @@ const CopyTable: Copy<
   | "dlgSendPurpose"
   | "dlgSendReminders"
   | "dlgSendSubmit"
+  | "dlgPreviewLabel"
+  | "dlgPreviewRecipients"
+  | "dlgPreviewNoRecipients"
+  | "dlgPreviewSubject"
+  | "dlgPreviewAttachments"
+  | "dlgPreviewReminders"
+  | "dlgPreviewRemindersOn"
+  | "dlgPreviewRemindersOff"
+  | "dlgPreviewNeedsReason"
+  | "dlgPreviewRetry"
   | "dlgPayTitle"
   | "dlgPayAmount"
   | "dlgPayDate"
@@ -286,6 +297,16 @@ const CopyTable: Copy<
     dlgSendPurpose: "Typ zprávy",
     dlgSendReminders: "Zapnout automatické upomínky",
     dlgSendSubmit: "Odeslat",
+    dlgPreviewLabel: "Náhled ze serveru",
+    dlgPreviewRecipients: "Příjemci",
+    dlgPreviewNoRecipients: "Žádní příjemci",
+    dlgPreviewSubject: "Předmět",
+    dlgPreviewAttachments: "Přílohy",
+    dlgPreviewReminders: "Upomínky",
+    dlgPreviewRemindersOn: "Zapnuty",
+    dlgPreviewRemindersOff: "Vypnuty",
+    dlgPreviewNeedsReason: "Pro náhled dobropisu zadejte důvod.",
+    dlgPreviewRetry: "Zkusit znovu",
     dlgPayTitle: "Zaznamenat platbu",
     dlgPayAmount: "Částka",
     dlgPayDate: "Datum platby",
@@ -394,6 +415,16 @@ const CopyTable: Copy<
     dlgSendPurpose: "Message type",
     dlgSendReminders: "Enable automatic overdue reminders",
     dlgSendSubmit: "Send",
+    dlgPreviewLabel: "Server preview",
+    dlgPreviewRecipients: "Recipients",
+    dlgPreviewNoRecipients: "No recipients",
+    dlgPreviewSubject: "Subject",
+    dlgPreviewAttachments: "Attachments",
+    dlgPreviewReminders: "Reminders",
+    dlgPreviewRemindersOn: "On",
+    dlgPreviewRemindersOff: "Off",
+    dlgPreviewNeedsReason: "Enter a reason to preview the credit note.",
+    dlgPreviewRetry: "Retry",
     dlgPayTitle: "Record payment",
     dlgPayAmount: "Amount",
     dlgPayDate: "Payment date",
@@ -453,6 +484,26 @@ const DetailBundle = Schema.Struct({
   shareViews: Schema.Array(ShareViewEvent),
 });
 
+const SendPreview = Schema.Struct({
+  purpose: DeliveryPurpose,
+  to: Schema.Array(Schema.String),
+  language: Locale,
+  subject: Schema.String,
+  attachments: Schema.Array(Schema.Struct({ filename: Schema.String, contentType: Schema.String })),
+  armsReminders: Schema.Boolean,
+});
+
+/** Server-calculated preview shown in the send, final invoice and credit note dialogs. */
+const DialogPreview = Schema.Union([
+  Schema.TaggedStruct("Send", { email: SendPreview }),
+  Schema.TaggedStruct("Document", { doc: DocumentView }),
+]);
+type DialogPreview = typeof DialogPreview.Type;
+type PreviewDialog = "send" | "final" | "correct";
+const isPreviewDialog = (d: typeof ActiveDialog.Type): d is PreviewDialog =>
+  d === "send" || d === "final" || d === "correct";
+const PREVIEW_DEBOUNCE_MS = 300;
+
 const PendingWriteKind = Schema.Literals([
   "send",
   "payment",
@@ -484,6 +535,9 @@ export const Model = Schema.Struct({
   // Reason dialogs (cancel, credit note, unlock, removePayment)
   reasonText: Schema.String,
   removingPaymentId: Schema.NullOr(Schema.String),
+  // Server preview for the active dialog; a confirmation needs a Loaded preview of current inputs.
+  dialogPreview: Remote.remoteSchema(DialogPreview),
+  dialogPreviewSeq: Remote.Seq,
 });
 export type Model = typeof Model.Type;
 
@@ -523,6 +577,10 @@ export const Message = UiSchema.TaggedEnum({
     reload: Schema.Boolean,
   },
   ActionFailed: { failure: Failure },
+  DebouncedDialogPreview: { seq: Remote.Seq },
+  LoadedDialogPreview: { seq: Remote.Seq, data: DialogPreview },
+  FailedDialogPreview: { seq: Remote.Seq, failure: Failure },
+  ClickedRetryPreview: {},
 });
 export type Message = typeof Message.Type;
 
@@ -635,6 +693,8 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     payNote: "",
     reasonText: "",
     removingPaymentId: null,
+    dialogPreview: Remote.idle,
+    dialogPreviewSeq: 0,
   };
   if (ctx.workspace === null) return { model: base };
   const detail = Remote.load(Remote.idle);
@@ -702,14 +762,7 @@ const executeIdempotentWrite = (
   }
 };
 
-const writeSend = (
-  model: Model,
-  base: Model,
-  ws: NonNullable<PageContext["workspace"]>,
-  route: Route,
-  headers: ReturnType<typeof idempotencyHeaders>,
-  locale: PageContext["locale"],
-) => {
+const sendPayload = (model: Model): SendInput => {
   const recipients = Arr.filter(
     Arr.map(Str.split(model.sendTo, ","), (s) => Str.trim(s)),
     (s) => s !== "",
@@ -720,6 +773,115 @@ const writeSend = (
     reminders: model.sendReminders,
   };
   if (recipients.length > 0) payload.to = recipients;
+  return payload;
+};
+
+const previewCall = (
+  dialog: PreviewDialog,
+  model: Model,
+  workspaceId: WorkspaceId,
+  documentId: DocumentId,
+) => {
+  const params = { workspaceId, documentId };
+  switch (dialog) {
+    case "send":
+      return (c: Client) =>
+        c.documents
+          .previewSend({ params, payload: sendPayload(model) })
+          .pipe(Effect.map((email): DialogPreview => ({ _tag: "Send", email })));
+    case "final":
+      return (c: Client) =>
+        c.documents
+          .previewFinalInvoice({ params, payload: {} })
+          .pipe(Effect.map((doc): DialogPreview => ({ _tag: "Document", doc })));
+    case "correct":
+      return (c: Client) =>
+        c.documents
+          .previewCorrection({
+            params,
+            payload: { reason: Str.trim(model.reasonText), lines: "full" },
+          })
+          .pipe(Effect.map((doc): DialogPreview => ({ _tag: "Document", doc })));
+  }
+};
+
+const previewCommand = (
+  dialog: PreviewDialog,
+  model: Model,
+  workspaceId: WorkspaceId,
+  documentId: DocumentId,
+  seq: Remote.Seq,
+): PageCommand<Message> =>
+  apiCommand(
+    Message,
+    "PreviewDialog",
+    previewCall(dialog, model, workspaceId, documentId),
+    (data): Message => Message.LoadedDialogPreview({ seq, data }),
+    (failure): Message => Message.FailedDialogPreview({ seq, failure }),
+  );
+
+/** Invalidates the shown preview and, when the inputs allow it, requests a fresh one. */
+const requestDialogPreview = (
+  model: Model,
+  ws: PageContext["workspace"],
+  debounce: boolean,
+): PageReturn<Model, Message> => {
+  const seq = model.dialogPreviewSeq + 1;
+  const dialog = model.activeDialog;
+  const ready =
+    ws !== null &&
+    isPreviewDialog(dialog) &&
+    model.detail._tag === "Loaded" &&
+    (dialog !== "correct" || Str.trim(model.reasonText) !== "");
+  if (!ready) return { model: { ...model, dialogPreview: Remote.idle, dialogPreviewSeq: seq } };
+  const next: Model = { ...model, dialogPreview: { _tag: "Loading", seq }, dialogPreviewSeq: seq };
+  return {
+    model: next,
+    commands: [
+      debounce
+        ? delayCommand(
+            "DebounceDialogPreview",
+            PREVIEW_DEBOUNCE_MS,
+            Message.DebouncedDialogPreview({ seq }),
+          )
+        : previewCommand(dialog, next, ws.id, model.route.id, seq),
+    ],
+  };
+};
+
+const onDebouncedDialogPreview = (
+  model: Model,
+  ws: PageContext["workspace"],
+  { seq }: { readonly seq: Remote.Seq },
+): PageReturn<Model, Message> =>
+  ws !== null &&
+  isPreviewDialog(model.activeDialog) &&
+  model.dialogPreview._tag === "Loading" &&
+  model.dialogPreview.seq === seq
+    ? { model, commands: [previewCommand(model.activeDialog, model, ws.id, model.route.id, seq)] }
+    : { model };
+
+const withPreview = (
+  ret: PageReturn<Model, Message>,
+  ws: PageContext["workspace"],
+): PageReturn<Model, Message> => {
+  const refreshed = requestDialogPreview(ret.model, ws, true);
+  return {
+    ...ret,
+    model: refreshed.model,
+    commands: [...(ret.commands ?? []), ...(refreshed.commands ?? [])],
+  };
+};
+
+const writeSend = (
+  model: Model,
+  base: Model,
+  ws: NonNullable<PageContext["workspace"]>,
+  route: Route,
+  headers: ReturnType<typeof idempotencyHeaders>,
+  locale: PageContext["locale"],
+) => {
+  const payload = sendPayload(model);
   return {
     model: base,
     commands: [
@@ -979,15 +1141,29 @@ const updateImpl = (
       model: { ...model, detail: Remote.fail(model.detail, seq, failure) },
     }),
     ClickedRetry: () => onClickedRetry(ws, model, route),
-    OpenedDialog: (reply) => onOpenedDialog(canStart, model, reply),
-    ClosedDialog: () => onClosedDialog(model),
+    OpenedDialog: (reply) => onOpenedDialog(canStart, model, ws, reply),
+    ClosedDialog: () => onClosedDialog(model, ws),
     GotRequestKey: (reply) => onGotRequestKey(model, ws, actions, route, bundle, ctx, reply),
     ...detailDialogHandlers(model, ws, canSubmit, submitWrite, route, ctx),
     ...detailActionHandlers(model, ws, bundle, canStart, route, ctx),
     ActionSucceeded: (reply) => onActionSucceeded(model, ws, route, reply),
     ActionFailed: (reply) => onActionFailed(model, ctx, reply),
+    ...dialogPreviewHandlers(model, ws),
   } satisfies MessageHandlers<Message, PageReturn<Model, Message>>);
 };
+
+const dialogPreviewHandlers = (model: Model, ws: PageContext["workspace"]) =>
+  ({
+    DebouncedDialogPreview: (reply) => onDebouncedDialogPreview(model, ws, reply),
+    LoadedDialogPreview: ({ seq, data }) => ({
+      model: { ...model, dialogPreview: Remote.succeed(model.dialogPreview, seq, data) },
+    }),
+    FailedDialogPreview: ({ seq, failure }) => ({
+      model: { ...model, dialogPreview: Remote.fail(model.dialogPreview, seq, failure) },
+    }),
+    ClickedRetryPreview: () =>
+      model.dialogPreview._tag === "Failed" ? requestDialogPreview(model, ws, false) : { model },
+  }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
 
 const detailDialogHandlers = (
   model: Model,
@@ -998,24 +1174,16 @@ const detailDialogHandlers = (
   ctx: PageContext,
 ) =>
   ({
-    ChangedSendTo: ({ value }) => ({
-      model: { ...model, sendTo: value },
-    }),
-    ChangedSendLanguage: ({ value }) => ({
-      model: {
-        ...model,
-        sendLanguage: value === "en" ? "en" : "cs",
-      },
-    }),
-    ChangedSendPurpose: ({ value }) => ({
-      model: {
-        ...model,
-        sendPurpose: value === "reminder" ? "reminder" : "document",
-      },
-    }),
-    ToggledSendReminders: ({ checked }) => ({
-      model: { ...model, sendReminders: checked },
-    }),
+    ChangedSendTo: ({ value }) => withPreview({ model: { ...model, sendTo: value } }, ws),
+    ChangedSendLanguage: ({ value }) =>
+      withPreview({ model: { ...model, sendLanguage: value === "en" ? "en" : "cs" } }, ws),
+    ChangedSendPurpose: ({ value }) =>
+      withPreview(
+        { model: { ...model, sendPurpose: value === "reminder" ? "reminder" : "document" } },
+        ws,
+      ),
+    ToggledSendReminders: ({ checked }) =>
+      withPreview({ model: { ...model, sendReminders: checked } }, ws),
     SubmittedSend: () => submitWrite("send"),
     ChangedPayAmount: ({ value }) => ({
       model: { ...model, payAmount: value },
@@ -1028,9 +1196,10 @@ const detailDialogHandlers = (
       model: { ...model, payNote: value },
     }),
     SubmittedPayment: () => submitWrite("payment"),
-    ChangedReason: ({ value }) => ({
-      model: { ...model, reasonText: value },
-    }),
+    ChangedReason: ({ value }) =>
+      model.activeDialog === "correct"
+        ? withPreview({ model: { ...model, reasonText: value } }, ws)
+        : { model: { ...model, reasonText: value } },
     SubmittedCancel: () => submitWrite("cancel"),
     SubmittedCreditNote: () => submitWrite("correct"),
     SubmittedUnlock: () => onSubmittedUnlock(ws, canSubmit, model, route, ctx),
@@ -1059,17 +1228,19 @@ const detailActionHandlers = (
     ClickedRevokeShare: () => onClickedRevokeShare(ws, bundle, canStart, model, route, ctx),
   }) satisfies Partial<MessageHandlers<Message, PageReturn<Model, Message>>>;
 
-const onClosedDialog = (model: Model) =>
+const onClosedDialog = (model: Model, ws: PageContext["workspace"]) =>
   model.busy
     ? { model }
-    : {
-        model: {
+    : requestDialogPreview(
+        {
           ...model,
           activeDialog: null,
           dialogError: model.pendingAction === null ? null : model.dialogError,
           removingPaymentId: null,
         },
-      };
+        ws,
+        false,
+      );
 
 const onChangedPayMethod = (
   model: Model,
@@ -1126,6 +1297,7 @@ const submitIdempotentWrite = (
   if ((action === "cancel" || action === "correct") && Str.trim(model.reasonText) === "") {
     return { model };
   }
+  if (isPreviewDialog(action) && model.dialogPreview._tag !== "Loaded") return { model };
   return startIdempotentWrite(model, action, ctx.workspace, model.route, bundle, ctx.locale);
 };
 
@@ -1138,20 +1310,22 @@ const onLoadedDetail = (
   if (detail === model.detail) return { model };
   const contact = readContactSnapshot(data.doc.contact);
   const allowed = documentActions(data.doc, ws?.role);
-  return {
-    model: {
-      ...model,
-      detail,
-      activeDialog:
-        model.activeDialog !== null && allowed[model.activeDialog] ? model.activeDialog : null,
-      sendTo: model.sendTo === "" ? Arr.join(contact?.billingEmails ?? [], ", ") : model.sendTo,
-      payAmount:
-        model.payAmount === ""
-          ? data.doc.totals.gross.amount.pipe(BigDecimal.normalize, BigDecimal.format)
-          : model.payAmount,
-      payMethod: data.doc.paymentMethod,
-    },
+  const next: Model = {
+    ...model,
+    detail,
+    activeDialog:
+      model.activeDialog !== null && allowed[model.activeDialog] ? model.activeDialog : null,
+    sendTo: model.sendTo === "" ? Arr.join(contact?.billingEmails ?? [], ", ") : model.sendTo,
+    payAmount:
+      model.payAmount === ""
+        ? data.doc.totals.gross.amount.pipe(BigDecimal.normalize, BigDecimal.format)
+        : model.payAmount,
+    payMethod: data.doc.paymentMethod,
   };
+  // A dialog opened from the route waits for the document before its first preview.
+  return next.activeDialog !== null && next.dialogPreview._tag === "Idle"
+    ? requestDialogPreview(next, ws, false)
+    : { model: next };
 };
 
 const onClickedRetry = (ws: PageContext["workspace"], model: Model, route: Route) => {
@@ -1162,19 +1336,23 @@ const onClickedRetry = (ws: PageContext["workspace"], model: Model, route: Route
 const onOpenedDialog = (
   canStart: (action: keyof ReturnType<typeof documentActions>) => boolean,
   model: Model,
+  ws: PageContext["workspace"],
   { dialog: dlg, paymentId }: Extract<Message, { readonly _tag: "OpenedDialog" }>,
-) => {
+): PageReturn<Model, Message> => {
   if (dlg === null || !canStart(dlg)) return { model };
-  if (model.pendingAction === dlg) return { model: { ...model, activeDialog: dlg } };
-  return {
-    model: {
+  if (model.pendingAction === dlg)
+    return requestDialogPreview({ ...model, activeDialog: dlg }, ws, false);
+  return requestDialogPreview(
+    {
       ...model,
       activeDialog: dlg,
       dialogError: null,
       reasonText: "",
       removingPaymentId: paymentId ?? null,
     },
-  };
+    ws,
+    false,
+  );
 };
 
 const onGotRequestKey = (
@@ -1390,6 +1568,8 @@ const onActionSucceeded = (
     removingPaymentId: null,
     pendingRequestKey: null,
     pendingAction: null,
+    dialogPreview: Remote.idle,
+    dialogPreviewSeq: model.dialogPreviewSeq + 1,
   };
   if (navigateTo !== undefined) {
     return { model: nextBase, outMessage: Intent_.navigate(navigateTo) };
@@ -1503,6 +1683,7 @@ const renderDialogSend = (
         checked={model.sendReminders}
         onToggle={(checked) => send(Message.ToggledSendReminders({ checked }))}
       />,
+      renderDialogPreview(send, locale, model),
     ]}
     actions={[
       <Button label={sharedCopy(locale, "cancel")} onClick={send(Message.ClosedDialog())} />,
@@ -1510,11 +1691,118 @@ const renderDialogSend = (
         label={txt(locale, "dlgSendSubmit")}
         onClick={send(Message.SubmittedSend())}
         variant="primary"
+        disabled={!previewReady(model)}
         busy={model.busy}
       />,
     ]}
   />,
 ];
+
+const previewReady = (model: Model): boolean => model.dialogPreview._tag === "Loaded";
+
+const PREVIEW_REGION_CLASS =
+  "rounded-control border border-outline-variant bg-surface-container-low p-3";
+
+/** Layout-matched to the loaded preview: one skeleton row per definition row. */
+const renderPreviewSkeleton = (rows: number): Markup => (
+  <div class="grid grid-cols-[minmax(120px,max-content)_1fr] gap-x-4 gap-y-1.5 text-xs">
+    {Arr.flatMap(Arr.range(1, rows), () => [<Skeleton width="80px" />, <Skeleton width="60%" />])}
+  </div>
+);
+
+const renderSendPreview = (
+  locale: PageContext["locale"],
+  email: typeof SendPreview.Type,
+): Markup => (
+  <Dl
+    rows={[
+      [
+        txt(locale, "dlgPreviewRecipients"),
+        email.to.length > 0 ? Arr.join(email.to, ", ") : txt(locale, "dlgPreviewNoRecipients"),
+      ],
+      [txt(locale, "dlgPreviewSubject"), email.subject],
+      [
+        txt(locale, "dlgPreviewAttachments"),
+        Arr.join(
+          Arr.map(email.attachments, (a) => a.filename),
+          ", ",
+        ),
+      ],
+      [
+        txt(locale, "dlgPreviewReminders"),
+        txt(locale, email.armsReminders ? "dlgPreviewRemindersOn" : "dlgPreviewRemindersOff"),
+      ],
+    ]}
+  />
+);
+
+const renderDocumentPreview = (locale: PageContext["locale"], doc: DocumentView): Markup => (
+  <Dl
+    rows={[
+      [txt(locale, "netTotal"), <Amount value={fmtMoney(locale, doc.totals.net)} />],
+      [txt(locale, "vatTotal"), <Amount value={fmtMoney(locale, doc.totals.vat)} />],
+      [txt(locale, "grandTotal"), <Amount value={fmtMoney(locale, doc.totals.gross)} />],
+      ...(doc.totals.vatCzk === null
+        ? []
+        : [
+            [
+              txt(locale, "vatCzkTotal"),
+              <Amount value={fmtMoney(locale, doc.totals.vatCzk)} />,
+            ] as const,
+          ]),
+    ]}
+  />
+);
+
+const renderPreviewContent = (
+  send: Send<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+): Markup => {
+  const preview = model.dialogPreview;
+  switch (preview._tag) {
+    case "Idle":
+      return <p class={cn(ui.small, ui.muted)}>{txt(locale, "dlgPreviewNeedsReason")}</p>;
+    case "Loading":
+      return renderPreviewSkeleton(model.activeDialog === "send" ? 4 : 3);
+    case "Failed":
+      return (
+        <Banner
+          text={textOf(translator(locale), preview.failure.text)}
+          tone="error"
+          action={
+            <Button
+              label={txt(locale, "dlgPreviewRetry")}
+              onClick={send(Message.ClickedRetryPreview())}
+            />
+          }
+        />
+      );
+    case "Loaded":
+    case "Refreshing":
+      return preview.data._tag === "Send"
+        ? renderSendPreview(locale, preview.data.email)
+        : renderDocumentPreview(locale, preview.data.doc);
+  }
+};
+
+const renderDialogPreview = (
+  send: Send<Message>,
+  locale: PageContext["locale"],
+  model: Model,
+): Markup => (
+  <section
+    class={PREVIEW_REGION_CLASS}
+    aria-label={txt(locale, "dlgPreviewLabel")}
+    aria-live="polite"
+    aria-busy={String(model.dialogPreview._tag === "Loading")}
+  >
+    {[
+      <p class={cn(ui.small, ui.muted, "mb-2")}>{txt(locale, "dlgPreviewLabel")}</p>,
+      renderPreviewContent(send, locale, model),
+    ]}
+  </section>
+);
 
 const renderDialogPayment = (
   send: Send<Message>,
@@ -1648,6 +1936,7 @@ const renderDialogCorrect = (
         onInput={(value) => send(Message.ChangedReason({ value }))}
         required={true}
       />,
+      renderDialogPreview(send, locale, model),
     ]}
     actions={[
       <Button label={sharedCopy(locale, "cancel")} onClick={send(Message.ClosedDialog())} />,
@@ -1655,7 +1944,7 @@ const renderDialogCorrect = (
         label={txt(locale, "dlgCreditSubmit")}
         onClick={send(Message.SubmittedCreditNote())}
         variant="primary"
-        disabled={Str.trim(model.reasonText) === ""}
+        disabled={Str.trim(model.reasonText) === "" || !previewReady(model)}
         busy={model.busy}
       />,
     ]}
@@ -1743,13 +2032,14 @@ const renderDialogFinal = (
     id="dlg-final"
     title={txt(locale, "dlgFinalTitle")}
     onClose={send(Message.ClosedDialog())}
-    body={[...err, <p>{txt(locale, "dlgFinalBody")}</p>]}
+    body={[...err, <p>{txt(locale, "dlgFinalBody")}</p>, renderDialogPreview(send, locale, model)]}
     actions={[
       <Button label={sharedCopy(locale, "cancel")} onClick={send(Message.ClosedDialog())} />,
       <Button
         label={txt(locale, "dlgFinalSubmit")}
         onClick={send(Message.SubmittedFinalInvoice())}
         variant="primary"
+        disabled={!previewReady(model)}
         busy={model.busy}
       />,
     ]}
