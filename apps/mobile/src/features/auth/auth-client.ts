@@ -100,7 +100,7 @@ const mapAuthError = (
   }
   if (
     upper === "LAST_SIGN_IN_METHOD" ||
-    code === "last_sign_in_method" ||
+    upper === "FAILED_TO_UNLINK_LAST_ACCOUNT" ||
     Str.includes("last sign-in method")(msg) ||
     Str.includes("last sign in method")(msg)
   ) {

@@ -1,10 +1,11 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { solveChallenge } from "altcha-lib";
 import { deriveKey } from "altcha-lib/algorithms/pbkdf2";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { drizzle } from "drizzle-orm/pglite";
 import * as Arr from "effect/Array";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
@@ -262,8 +263,9 @@ test("Google sign-in starts only when credentials are configured", async () => {
   });
   const response = await enabled.handler(request());
   expect(response.status).toBe(200);
-  const parse = Schema.decodeUnknownSync(Schema.Struct({ url: Schema.String }));
-  const authorization = new URL(parse(await response.json()).url);
+  const parse = Schema.decodeUnknownEffect(Schema.Struct({ url: Schema.String }));
+  const { url } = await parse(await response.json()).pipe(Effect.runPromise);
+  const authorization = new URL(url);
   expect(authorization.origin).toBe("https://accounts.google.com");
   expect(authorization.searchParams.get("redirect_uri")).toBe(`${BASE}/api/auth/callback/google`);
 });
@@ -405,6 +407,17 @@ test("unlink refuses Google as the last method and permits it with a passkey", a
   const refused = await unlink();
   expect(refused.status).toBe(400);
   expect(await refused.json()).toMatchObject({ code: "FAILED_TO_UNLINK_LAST_ACCOUNT" });
+  const bearer = signIn.headers.get("set-auth-token");
+  expect(bearer).not.toBeNull();
+  const nativeRefused = await post(
+    "/unlink-account",
+    { accountId: "google-account" },
+    {
+      authorization: `Bearer ${bearer}`,
+    },
+  );
+  expect(nativeRefused.status).toBe(400);
+  expect(await nativeRefused.json()).toMatchObject({ code: "FAILED_TO_UNLINK_LAST_ACCOUNT" });
 
   await pg.query(
     `insert into auth.passkey (id, public_key, user_id, credential_id, counter, device_type, backed_up)
@@ -416,6 +429,190 @@ test("unlink refuses Google as the last method and permits it with a passkey", a
     [],
   );
 });
+
+const googleOAuth = {
+  clientId: "test-google-client.apps.googleusercontent.com",
+  clientSecret: Redacted.make("test-google-secret"),
+};
+
+const googleClaims = async (email: string, nonce: string, hostedDomain?: string) => {
+  const keys = await crypto.subtle.generateKey(
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
+    true,
+    ["sign", "verify"],
+  );
+  const jwk = {
+    ...(await crypto.subtle.exportKey("jwk", keys.publicKey)),
+    alg: "RS256",
+    kid: "google-test",
+  };
+  const b64 = (value: Schema.Json) => Buffer.from(encodeJson(value)).toString("base64url");
+  const now = Math.floor((await Effect.runPromise(Clock.currentTimeMillis)) / 1000);
+  const claims = {
+    iss: "https://accounts.google.com",
+    aud: googleOAuth.clientId,
+    sub: email,
+    name: "Google Test",
+    email,
+    email_verified: true,
+    nonce,
+    iat: now,
+    exp: now + 300,
+    ...(hostedDomain === undefined ? undefined : { hd: hostedDomain }),
+  };
+  const payload = `${b64({ alg: "RS256", kid: jwk.kid })}.${b64(claims)}`;
+  const signed = await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    keys.privateKey,
+    new TextEncoder().encode(payload),
+  );
+  return { jwk, idToken: `${payload}.${Buffer.from(signed).toString("base64url")}` };
+};
+
+let googleTestAddress = 10;
+
+const completeGoogleFlow = async (
+  googleAuth: ReturnType<typeof makeAuth>,
+  input: {
+    readonly email: string;
+    readonly hostedDomain?: string;
+    readonly sessionCookie?: string;
+    readonly invitationToken?: string;
+  },
+) => {
+  const callbackURL = `${BASE}/done`;
+  const headers = new Headers({ "content-type": "application/json", origin: BASE });
+  googleTestAddress += 1;
+  const ip = `192.0.2.${googleTestAddress}`;
+  headers.set("x-forwarded-for", ip);
+  if (input.sessionCookie !== undefined) headers.set("cookie", input.sessionCookie);
+  const start = await googleAuth.handler(
+    new Request(
+      `${BASE}/api/auth${input.sessionCookie === undefined ? "/sign-in/social" : "/link-social"}`,
+      {
+        method: "POST",
+        headers,
+        body: encodeJson({
+          provider: "google",
+          callbackURL,
+          errorCallbackURL: callbackURL,
+          ...(input.invitationToken === undefined
+            ? undefined
+            : { additionalData: { invitationToken: input.invitationToken } }),
+        }),
+      },
+    ),
+  );
+  const location = start.headers.get("location");
+  if (!start.ok || location === null) {
+    throw new Error(`Google OAuth start failed with HTTP ${start.status}`);
+  }
+  const authorization = new URL(location);
+  const nonce = authorization.searchParams.get("nonce");
+  const state = authorization.searchParams.get("state");
+  if (state === null) throw new Error("Google OAuth redirect omitted state");
+
+  const { jwk, idToken } = await googleClaims(input.email, nonce ?? "", input.hostedDomain);
+  const requestCookies = Arr.map(start.headers.getSetCookie(), (entry) => Str.split(entry, ";")[0]);
+  const cookie = Arr.join(
+    input.sessionCookie === undefined ? requestCookies : [...requestCookies, input.sessionCookie],
+    "; ",
+  );
+  const fetchGoogle = (request: string | Request | URL) => {
+    const url = request instanceof Request ? request.url : String(request);
+    if (url === "https://oauth2.googleapis.com/token") {
+      return Promise.resolve(
+        Response.json({
+          id_token: idToken,
+          access_token: "google-test-token",
+          token_type: "Bearer",
+        }),
+      );
+    }
+    if (url === "https://www.googleapis.com/oauth2/v3/certs") {
+      return Promise.resolve(Response.json({ keys: [jwk] }));
+    }
+    return Promise.reject(new Error("Unexpected request during Google callback"));
+  };
+  const googleFetch = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(fetchGoogle, { preconnect: globalThis.fetch.preconnect }),
+  );
+  const callback = new URL(`${BASE}/api/auth/callback/google`);
+  callback.searchParams.set("code", "test-oauth-code");
+  callback.searchParams.set("state", state);
+  try {
+    return await googleAuth.handler(
+      new Request(callback.href, { headers: { cookie, "x-forwarded-for": ip } }),
+    );
+  } finally {
+    googleFetch.mockRestore();
+  }
+};
+
+test("only authoritative Google addresses can sign up, auto-link, or use invitations", async () => {
+  const googleAuth = makeAuth({
+    ...config(),
+    googleOAuth,
+    verifyGoogleInvitation: (token, email) =>
+      Promise.resolve(token === "invite" && email === "invite@gmail.com"),
+  });
+  const ordinary = await completeGoogleFlow(googleAuth, { email: "ordinary@gmail.com" });
+  expect(ordinary.headers.get("set-auth-token")).not.toBeNull();
+
+  const invited = await completeGoogleFlow(googleAuth, {
+    email: "invite@gmail.com",
+    invitationToken: "invite",
+  });
+  expect(invited.headers.get("set-auth-token")).not.toBeNull();
+  const wrongInvite = await completeGoogleFlow(googleAuth, {
+    email: "wrong@gmail.com",
+    invitationToken: "invite",
+  });
+  expect(wrongInvite.headers.get("location")).toContain("error=google_invitation_email_mismatch");
+
+  const password = "correct horse battery staple";
+  for (const email of ["workspace@example.com", "external@example.cz"]) {
+    expect((await signUp(email, await proof())).status).toBe(200);
+    await pg.query("update auth.user set email_verified = true where email = $1", [email]);
+  }
+  const workspace = await completeGoogleFlow(googleAuth, {
+    email: "workspace@example.com",
+    hostedDomain: "example.com",
+  });
+  expect(workspace.headers.get("set-auth-token")).not.toBeNull();
+
+  for (const input of [
+    { email: "new@example.cz" },
+    { email: "external@example.cz", hostedDomain: "another.example" },
+    { email: "new@example.cz", invitationToken: "invite" },
+  ]) {
+    const refused = await completeGoogleFlow(googleAuth, input);
+    expect(refused.headers.get("location")).toContain("error=google_email_not_authoritative");
+    expect(refused.headers.get("set-auth-token")).toBeNull();
+  }
+
+  const signedIn = await post(
+    "/sign-in/email",
+    { email: "external@example.cz", password },
+    {
+      "x-altcha": await proof("sign_in"),
+    },
+  );
+  expect(signedIn.status).toBe(200);
+  const cookies = Arr.map(signedIn.headers.getSetCookie(), (entry) => Str.split(entry, ";")[0]);
+  const linked = await completeGoogleFlow(googleAuth, {
+    email: "external@example.cz",
+    sessionCookie: Arr.join(cookies, "; "),
+  });
+  expect(linked.headers.get("location")).toBe(`${BASE}/done`);
+  const linkedSignIn = await completeGoogleFlow(googleAuth, { email: "external@example.cz" });
+  expect(linkedSignIn.headers.get("set-auth-token")).not.toBeNull();
+}, 15_000);
 
 describe("OAuth 2.1 for MCP", () => {
   test("discovery advertises the specified grants, methods, PKCE and scopes", async () => {

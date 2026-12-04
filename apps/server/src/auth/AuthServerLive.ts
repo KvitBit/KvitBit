@@ -15,6 +15,7 @@ import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { HttpConfig } from "../http/config";
@@ -230,7 +231,13 @@ export const makeAuthServerLayer = (overrides: AuthServerOverrides = {}) =>
         googleOAuth: config.googleOAuth,
         lockSignInMethods: (userId) =>
           runAuthEffect(
-            sql`select id from auth.user where id = ${userId} for update`.pipe(Effect.asVoid),
+            Effect.gen(function* () {
+              const transaction = yield* Effect.serviceOption(sql.transactionService);
+              if (Option.isNone(transaction)) {
+                return yield* Effect.fail(new APIError("INTERNAL_SERVER_ERROR"));
+              }
+              yield* sql`select id from auth.user where id = ${userId} for no key update`;
+            }),
           ),
         verifyGoogleInvitation: (token, email) =>
           runAuthEffect(

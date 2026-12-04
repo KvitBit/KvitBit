@@ -16,6 +16,9 @@
    `APP_ORIGIN` to `http://localhost:8080` and provide that client's
    `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` to the server.
 
+The Google console lists only the production and local origins
+`https://kvitbit.cz` and `http://localhost:8080`.
+
 Google matches the callback URL exactly. See
 [Google's server-side OAuth guide](https://developers.google.com/identity/protocols/oauth2/web-server).
 
@@ -24,6 +27,11 @@ to the same HTTPS server callback. The server completes the exchange and
 returns the browser to the app through `kvitbit://auth/google`. Both mobile
 platforms use the server's Web application client. Rebuild the native app to
 include the browser session module.
+
+Google signup, email-based linking, and invitation acceptance require a
+Gmail address or a Google Workspace address whose hosted domain matches
+the email domain. To use a Google account with another address, sign in
+to Kvitbit by email and link Google in **Account → Security**.
 
 ## Back up and deploy the production credentials
 

@@ -66,6 +66,19 @@ const makeHarness = (
 };
 
 describe("AuthClient", () => {
+  test("maps the server's last-method refusal when removing a passkey", async () => {
+    const { client } = makeHarness(() => ({
+      ok: false,
+      status: 400,
+      token: null,
+      body: { code: "FAILED_TO_UNLINK_LAST_ACCOUNT" },
+    }));
+    expect(await client.removePasskey("passkey-1")).toMatchObject({
+      _tag: "Err",
+      error: { _tag: "Conflict", reason: "illegal_transition" },
+    });
+  });
+
   test("persists the replacement bearer before the next request after a password change", async () => {
     let bearer: string | null = "old-bearer";
     const received: Array<string | null> = [];

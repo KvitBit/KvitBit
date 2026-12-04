@@ -62,9 +62,10 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
     });
     const app = harness;
     const email = "google-and-passkey@example.cz";
-    const post = (path: string, body: Schema.Json, sessionCookie?: string) => {
-      const headers = new Headers({ "content-type": "application/json", origin: ORIGIN });
-      if (sessionCookie !== undefined) headers.set("cookie", sessionCookie);
+    const post = (path: string, body: Schema.Json, authentication?: HeadersInit) => {
+      const headers = new Headers(authentication);
+      headers.set("content-type", "application/json");
+      headers.set("origin", ORIGIN);
       return app.fetch(`/api/auth${path}`, { method: "POST", ...json(body), headers });
     };
 
@@ -93,9 +94,15 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
       }),
     );
 
+    const bearer = signedIn.headers.get("set-auth-token");
+    expect(bearer).not.toBeNull();
     const [google, passkey] = await Promise.all([
-      post("/unlink-account", { accountId: "concurrent-google" }, cookie),
-      post("/passkey/delete-passkey", { id: "concurrent-passkey" }, cookie),
+      post("/unlink-account", { accountId: "concurrent-google" }, { cookie }),
+      post(
+        "/passkey/delete-passkey",
+        { id: "concurrent-passkey" },
+        { authorization: `Bearer ${bearer}` },
+      ),
     ]);
 
     expect([google.status, passkey.status].sort((left, right) => left - right)).toEqual([200, 400]);
