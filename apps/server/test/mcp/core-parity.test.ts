@@ -97,3 +97,19 @@ test("worker entry points are absent from public core namespaces", () => {
   expect(NotificationsModule).not.toHaveProperty("webhookTargets");
   expect(NotificationsModule).not.toHaveProperty("deliverWebhook");
 });
+
+test("bulk import is exposed per scope area, with confirmed execution", () => {
+  const inspect = httpEndpointPolicies.get("imports.inspect");
+  const execute = httpEndpointPolicies.get("imports.execute");
+  expect(inspect).toMatchObject({
+    mode: "read",
+    anyOf: ["contact.read", "document.read", "payment.read", "expense.read"],
+  });
+  expect(execute).toMatchObject({
+    mode: "confirm",
+    anyOf: ["contact.write", "document.issue", "payment.write", "expense.write"],
+  });
+  const names = Arr.map(mcpToolDiscovery, (tool) => tool.name);
+  expect(names).toContain("imports_inspect");
+  expect(names).toContain("imports_execute");
+});

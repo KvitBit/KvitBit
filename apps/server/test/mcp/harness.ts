@@ -34,6 +34,7 @@ import { EdgeMiddlewareLive } from "../../src/http/edge/middleware";
 import { SchemaErrorsLive } from "../../src/http/edge/response";
 import { BrandingGroupLive } from "../../src/http/groups/branding";
 import { ExpensesGroupLive } from "../../src/http/groups/expenses";
+import { ImportsGroupLive } from "../../src/http/groups/imports";
 import { ReportsGroupLive } from "../../src/http/groups/reports";
 import { TeamGroupLive } from "../../src/http/groups/team";
 import { TemplatesGroupLive } from "../../src/http/groups/templates";
@@ -191,6 +192,7 @@ export const makeMcpHarness = (options: McpHarnessOptions = {}) => {
     Api.groups.branding,
     Api.groups.expenses,
     Api.groups.reports,
+    Api.groups.imports,
   );
   const testRoutes = HttpApiBuilder.layer(testApi).pipe(
     Layer.provide([
@@ -199,6 +201,7 @@ export const makeMcpHarness = (options: McpHarnessOptions = {}) => {
       BrandingGroupLive,
       ExpensesGroupLive,
       ReportsGroupLive,
+      ImportsGroupLive,
     ]),
     HttpRouter.provideRequest(Digest.layerWebCrypto),
     Layer.provide([EdgeMiddlewareLive, SchemaErrorsLive]),

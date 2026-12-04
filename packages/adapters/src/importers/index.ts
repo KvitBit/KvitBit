@@ -6,6 +6,11 @@ export { parseContactsCsv, parseVcard } from "./addressbook";
 export { type ParsedFragment, parseFakturoidXml } from "./fakturoidXml";
 export { parseIsdocXml } from "./isdoc";
 export { parsePohodaXml } from "./pohodaXml";
+export {
+  type ImportScopeShape,
+  importExecuteRequirements,
+  importInspectRequirements,
+} from "./requirements";
 export { executeImportBundle, previewImportBundle } from "./runner";
 export { detectFormat, inspectImportFiles } from "./sniffer";
 export type {
