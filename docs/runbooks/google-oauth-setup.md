@@ -21,8 +21,9 @@ Google matches the callback URL exactly. See
 
 On mobile, Kvitbit opens Google sign-in in the system browser. Google redirects
 to the same HTTPS server callback. The server completes the exchange and
-returns the browser to the app through Kvitbit's fixed deep link. Both mobile
-platforms use the server's Web application client.
+returns the browser to the app through `kvitbit://auth/google`. Both mobile
+platforms use the server's Web application client. Rebuild the native app to
+include the browser session module.
 
 ## Back up and deploy the production credentials
 
@@ -49,7 +50,7 @@ Check both backups without displaying them.
 ```
 
 In the `kvitbit-prod` project's Secret Manager, create the following secrets
-with **automatic replication** if they are missing.
+if they are missing.
 
 | Keyring account and Cloud Run variable | Secret Manager ID |
 | --- | --- |
@@ -74,6 +75,6 @@ Add one version to each using the keyring values.
 ```
 
 Run the normal production deploy. GitHub Actions uses its Google Cloud
-identity to check that both `latest` versions are enabled. Alchemy adopts the
-containers and grants the Cloud Run service account access. Cloud Run injects
-the values at runtime.
+identity to check that both `latest` versions are enabled. Alchemy looks up
+the existing containers and grants the Cloud Run service account access.
+Cloud Run injects the values at runtime.

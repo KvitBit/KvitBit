@@ -54,6 +54,7 @@ export interface KvitbitSecretBinding {
   readonly secretId: string;
   readonly version: string;
   readonly required: boolean;
+  readonly managedExternally?: boolean;
   readonly consumers: ReadonlyArray<KvitbitWorkload>;
 }
 
@@ -236,6 +237,7 @@ const defaultSecretBindingsImpl = (
       {
         environmentVariable: "GOOGLE_CLIENT_ID",
         secretId: `${prefix}-google-client-id`,
+        managedExternally: true,
         version: "latest",
         required: true,
         consumers: ["server"],
@@ -243,6 +245,7 @@ const defaultSecretBindingsImpl = (
       {
         environmentVariable: "GOOGLE_CLIENT_SECRET",
         secretId: `${prefix}-google-client-secret`,
+        managedExternally: true,
         version: "latest",
         required: true,
         consumers: ["server"],

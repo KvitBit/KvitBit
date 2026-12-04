@@ -45,7 +45,7 @@ const googleOAuth = {
   clientId: "test-google-client.apps.googleusercontent.com",
   clientSecret: Redacted.make("test-google-secret"),
 };
-const decodeGoogleTicket = Schema.decodeUnknownSync(Schema.Struct({ ticket: Schema.String }));
+const decodeGoogleTicket = Schema.decodeUnknownEffect(Schema.Struct({ ticket: Schema.String }));
 
 describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", () => {
   let harness: Harness | undefined;
@@ -109,7 +109,8 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
       ...json({ challenge: await hashOpaque("test-verifier"), mode: "signin" }),
     });
     expect(response.status).toBe(200);
-    const { ticket } = decodeGoogleTicket(await response.json());
+    const body: unknown = await response.json();
+    const { ticket } = await decodeGoogleTicket(body).pipe(Effect.runPromise);
     const startPath = `${path}/start?ticket=${encodeURIComponent(ticket)}`;
     const start = await harness.fetch(startPath);
     expect(start.status).toBe(303);

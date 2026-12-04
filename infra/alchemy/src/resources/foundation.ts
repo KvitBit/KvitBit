@@ -7,7 +7,6 @@ import * as SecretManager from "@alchemy.run/gcp/SecretManager";
 import { ProjectService } from "@alchemy.run/gcp/ServiceUsage";
 import type { BucketProps } from "@alchemy.run/gcp/Storage";
 import * as Storage from "@alchemy.run/gcp/Storage";
-import { adopt } from "alchemy/AdoptPolicy";
 import * as Output from "alchemy/Output";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -64,15 +63,18 @@ const runnerServiceAccountProps = (config: KvitbitStackConfig): ServiceAccountPr
 export const secretDeclarations = (
   config: KvitbitStackConfig,
 ): ReadonlyArray<{ readonly id: string; readonly secretId: string; readonly props: SecretProps }> =>
-  Arr.map(config.secrets, (secret) => ({
-    id: `Secret-${secret.secretId}`,
-    secretId: secret.secretId,
-    props: {
+  Arr.map(
+    Arr.filter(config.secrets, (secret) => secret.managedExternally !== true),
+    (secret) => ({
+      id: `Secret-${secret.secretId}`,
       secretId: secret.secretId,
-      labels: stackLabels(config),
-      replication: { automatic: {} },
-    },
-  }));
+      props: {
+        secretId: secret.secretId,
+        labels: stackLabels(config),
+        replication: { automatic: {} },
+      },
+    }),
+  );
 
 export interface SecretAccessorGrant {
   readonly id: string;
@@ -92,7 +94,10 @@ export const secretAccessorGrants = (
         workload === "server" ? names.serverServiceAccountId : names.runnerServiceAccountId,
     });
 
-  return Arr.flatMap(config.secrets, (secret) =>
+  const bindings = config.bootstrapFoundation
+    ? Arr.filter(config.secrets, (secret) => secret.managedExternally !== true)
+    : config.secrets;
+  return Arr.flatMap(bindings, (secret) =>
     Arr.map(
       Arr.filter(secret.consumers, (workload) => workload === "server" || workload === "runner"),
       (workload) => ({
@@ -201,13 +206,18 @@ export const declareFoundation = Effect.fn("KvitbitStack.declareFoundation")(fun
 const declareSecretResources = Effect.fnUntraced(function* (config: KvitbitStackConfig) {
   const secrets = new Map<string, SecretManager.Secret>();
   for (const decl of secretDeclarations(config)) {
-    const resource = SecretManager.Secret(decl.id, decl.props);
-    // Existing production stacks need the OAuth versions populated before deploy preflight.
-    const preprovisioned =
-      decl.secretId === "kvitbit-prod-google-client-id" ||
-      decl.secretId === "kvitbit-prod-google-client-secret";
-    const secret = yield* preprovisioned ? resource.pipe(adopt(true)) : resource;
+    const secret = yield* SecretManager.Secret(decl.id, decl.props);
     secrets.set(decl.secretId, secret);
+  }
+  if (config.bootstrapFoundation) return secrets;
+
+  // The deploy preflight requires these versions before apply. Lookup keeps
+  // populated containers out of the provider's replacement lifecycle.
+  for (const binding of config.secrets) {
+    if (binding.managedExternally === true) {
+      const secret = SecretManager.Secret.lookup({ secretId: binding.secretId });
+      secrets.set(binding.secretId, secret);
+    }
   }
   return secrets;
 });
