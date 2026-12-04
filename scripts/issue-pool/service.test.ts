@@ -1102,6 +1102,7 @@ test(
       );
       expect(starts(brief.calls)[0]?.input).toContain("awaiting-approval");
       expect(starts(brief.calls)[0]?.input).toContain("role-council");
+      expect(starts(brief.calls)[0]?.input).toContain("start kvitbit-issue-pool.service");
       expect((await run(...apply)).result?.started).toEqual([]);
 
       await setFixture({

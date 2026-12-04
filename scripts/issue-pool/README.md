@@ -21,6 +21,11 @@ both approval labels. If a finished worker leaves no usable handoff, the
 dispatcher retries in the same T3 thread up to twice. It then parks the
 issue and points Filip at the thread.
 
+Every worker brief ends by asking the worker to schedule a pool pass 60
+seconds out with `systemd-run`. The dispatcher skips threads with an active
+run, so a pass started inside the turn would see nothing. The five-minute
+timer remains the fallback.
+
 `--authorize-approval EVENT_ID` remains for operators. It authorizes a parked
 event without a thread reply and uses the service's state file and lock.
 If someone removes the approval label before a verified handoff, re-add
