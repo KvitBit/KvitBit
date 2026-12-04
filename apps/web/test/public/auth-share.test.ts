@@ -15,6 +15,8 @@ import { routes as publicDemoRoutes } from "../../src/demo/public";
 import { match } from "../../src/demo/router";
 import * as Auth from "../../src/page/public/auth.etsx";
 import * as Share from "../../src/page/public/share.etsx";
+import { AuthMethods } from "../../src/ui/auth-methods.etsx";
+import { Icon } from "../../src/ui/icons.etsx";
 import { anonymous, ctxFor, DEMO_WORKSPACE, renderPath } from "../support";
 import { mockWire, run } from "./wire";
 
@@ -202,6 +204,52 @@ describe("Auth page (Screen 02)", () => {
       ctx,
     );
     expect(unsupported.model.localError).toContain("Passkeys are not supported");
+
+    // Clicking Passkey directly from password mode stops the bot proof and runs WebAuthn.
+    const direct = Auth.update(first.model, Auth.Message.ClickedPasskeySignIn(), ctx);
+    expect(direct.model.submitting).toBe(true);
+    expect(direct.model.botProof._tag).toBe("Idle");
+    expect(Arr.map(direct.commands ?? [], (command) => command._tag)).toEqual([
+      "Interrupt",
+      "Effect",
+    ]);
+  });
+
+  test("AuthMethods renders large (2-up + odd span) and grey compact logo-only items", async () => {
+    const component = Html.component({
+      name: "AuthMethodsHarness",
+      props: Schema.Null,
+      model: Schema.Null,
+      message: Schema.Null,
+    }).make({
+      init: ($) => $.set(null),
+      update: ($) => $.set(null),
+      view: (h) =>
+        renderActions(
+          h,
+          AuthMethods({
+            dividerLabel: "or",
+            items: [
+              { id: "passkey", label: "Passkey", size: "large", icon: Icon({ name: "key" }) },
+              { id: "email", label: "Email link", size: "large", icon: Icon({ name: "mail" }) },
+              {
+                id: "google",
+                label: "Continue with Google",
+                size: "large",
+                icon: Icon({ name: "link" }),
+              },
+              { id: "apple", label: "Apple", size: "compact", icon: Icon({ name: "user" }) },
+            ],
+          }),
+        ),
+    });
+
+    const { html } = await Effect.runPromise(HtmlServer.renderToHtml(component, null));
+    expect(html).toContain('data-slot="auth-methods-large"');
+    expect(html).toContain("@[640px]:col-span-2");
+    expect(html).toContain('data-slot="auth-methods-compact"');
+    expect(html).toContain("bg-surface-container-low");
+    expect(html).toContain('aria-label="Apple"');
   });
 
   test("magic-link sign-in requests the default callback or the supplied destination", async () => {

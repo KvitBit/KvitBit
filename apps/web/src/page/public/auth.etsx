@@ -35,8 +35,8 @@ import {
 import * as Remote from "../../app/remote";
 import { href, magicSignInCallback, routeFromPath, safeReturnTo } from "../../app/routing";
 import { performPasskeyAuthentication } from "../../app/webauthn";
+import { type AuthMethodItem, AuthMethods } from "../../ui/auth-methods.etsx";
 import { Lockup, MarkLoader } from "../../ui/brand.etsx";
-import { GoogleButton } from "../../ui/google-button.etsx";
 import type { Markup } from "../../ui/html";
 import { Icon } from "../../ui/icons.etsx";
 import { Banner, Button, Card, Checkbox, Segmented, TextField } from "../../ui/kit.etsx";
@@ -158,6 +158,7 @@ const local = copy({
       "Potvrďte e-mail odkazem. Potom si v nastavení zabezpečení vytvoříte přístupový klíč.",
     verifySignIn: "E-mail byl ověřen. Pokračujte přihlášením.",
     changeEmail: "Změnit e-mail",
+    signInSubtitle: "Fakturace, rekapitulace DPH a účetní exporty na jednom místě.",
   },
   en: {
     fullName: "Full name",
@@ -177,6 +178,7 @@ const local = copy({
       "Verify your email with the link we send, then add a passkey in Security settings.",
     verifySignIn: "Your email is verified. Sign in to continue.",
     changeEmail: "Change email",
+    signInSubtitle: "Invoicing, VAT recaps, and accounting exports in one workspace.",
   },
 });
 
@@ -803,19 +805,22 @@ const retryInvitation = (model: Model): PageReturn<Model, Message> => {
 };
 
 const submitPasskeySignIn = (model: Model): PageReturn<Model, Message> => {
-  if (model.submitting || model.route._tag !== "SignIn" || model.signInMethod !== "passkey") {
+  if (model.submitting || model.route._tag !== "SignIn") {
     return { model };
   }
   const seq = model.submitSeq + 1;
+  const botSeq = model.botSeq + 1;
   return {
     model: {
       ...model,
       submitSeq: seq,
+      botSeq,
+      botProof: { _tag: "Idle" },
       submitting: true,
       localError: null,
       submitFailure: null,
     },
-    commands: [runPasskeyAuth(seq)],
+    commands: [stopBotProof(), runPasskeyAuth(seq)],
   };
 };
 
@@ -1141,6 +1146,60 @@ const signUpForm = (
   );
 };
 
+const signInMethods = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+): ReadonlyArray<AuthMethodItem> => {
+  const emailToggle: AuthMethodItem =
+    model.signInMethod === "magic_link"
+      ? {
+          id: "password",
+          label: t.t("auth.signIn.methodPassword"),
+          size: "large",
+          icon: <Icon name="lock" size={16} />,
+          disabled: model.submitting,
+          onClick: send(Message.SelectedSignInMethod({ method: "password" })),
+          testId: "auth-method-password",
+        }
+      : {
+          id: "magic_link",
+          label: t.t("auth.signIn.methodMagicLink"),
+          size: "large",
+          icon: <Icon name="mail" size={16} />,
+          disabled: model.submitting,
+          onClick: send(Message.SelectedSignInMethod({ method: "magic_link" })),
+          testId: "auth-method-magic-link",
+        };
+
+  const passkeyMethod: AuthMethodItem = {
+    id: "passkey",
+    label: t.t("auth.signIn.methodPasskey"),
+    size: "large",
+    icon: <Icon name="key" size={16} />,
+    disabled: model.submitting,
+    onClick: send(Message.ClickedPasskeySignIn()),
+    testId: "auth-method-passkey",
+  };
+
+  const googleMethod: ReadonlyArray<AuthMethodItem> = model.googleEnabled
+    ? [
+        {
+          id: "google",
+          label: googleCopy({ locale: ctx.locale, key: "continue" }),
+          size: "large",
+          icon: <span aria-hidden="true" class="kb-google-logo" />,
+          disabled: model.submitting,
+          onClick: send(Message.ClickedGoogle()),
+          testId: "auth-method-google",
+        },
+      ]
+    : [];
+
+  return [passkeyMethod, emailToggle, ...googleMethod];
+};
+
 const signInForm = (
   model: Model,
   ctx: PageContext,
@@ -1149,26 +1208,7 @@ const signInForm = (
   errorText: string | null,
 ) => (
   <div class={authFormClass} data-slot="auth-form">
-    <div class={authHeaderClass}>
-      <h1>{t.t("auth.signIn.title")}</h1>
-    </div>
     {errorText !== null ? [<Banner text={errorText} tone="error" />] : []}
-    <Segmented
-      label={t.t("auth.signIn.title")}
-      selected={model.signInMethod}
-      fill={true}
-      sizing="auto"
-      items={[
-        { id: "password", label: t.t("auth.signIn.methodPassword") },
-        { id: "magic_link", label: t.t("auth.signIn.methodMagicLink") },
-        { id: "passkey", label: t.t("auth.signIn.methodPasskey") },
-      ]}
-      onSelect={(id) =>
-        id === "magic_link" || id === "passkey" || id === "password"
-          ? send(Message.SelectedSignInMethod({ method: id }))
-          : undefined
-      }
-    />
     {model.signInMethod === "passkey"
       ? [<p class={ui.muted}>{t.t("auth.passkey.prompt")}</p>]
       : [
@@ -1193,6 +1233,14 @@ const signInForm = (
                   autocomplete="current-password"
                   required={true}
                   error={fieldIssue(t, model.submitFailure, "password")}
+                  labelAction={
+                    <a
+                      class="text-xs text-on-surface-variant no-underline hover:underline"
+                      href={href({ _tag: "ResetPassword" })}
+                    >
+                      {local(ctx.locale, "forgotLink")}
+                    </a>
+                  }
                 />,
               ]
             : []),
@@ -1222,9 +1270,60 @@ const signInForm = (
         testId="auth-signin-submit"
       />
     )}
-    <div class={authFooterClass}>
-      <a href={href({ _tag: "ResetPassword" })}>{local(ctx.locale, "forgotLink")}</a>
-      <a href={href({ _tag: "SignUp" })}>{local(ctx.locale, "signUpLink")}</a>
+    <AuthMethods items={signInMethods(model, ctx, send, t)} dividerLabel={t.t("auth.signIn.or")} />
+  </div>
+);
+
+const signInShell = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+  errorText: string | null,
+): Markup => (
+  <div
+    data-slot="auth-signin-shell"
+    class="grid w-[min(440px,100%)] grid-cols-1 overflow-hidden rounded-panel border-[length:var(--kb-panel-border-width,1px)] border-outline-variant bg-surface-container-lowest @[640px]:w-[min(780px,100%)] @[640px]:grid-cols-[minmax(224px,272px)_1fr]"
+  >
+    <div
+      data-slot="auth-brand-rail"
+      class="relative isolate hidden flex-col justify-between gap-6 border-r border-outline-variant bg-surface-container-low p-7 @[640px]:flex"
+    >
+      <div aria-hidden="true" class="kb-pattern pointer-events-none absolute inset-0 opacity-35" />
+      <div class="relative z-10 flex flex-col gap-5">
+        <div class={ui.row}>
+          <Lockup layout="horizontal" height={22} />
+        </div>
+        <div class="flex flex-col gap-1.5">
+          <h1 class="text-xl leading-7">{t.t("auth.signIn.title")}</h1>
+          <p class="text-xs leading-4.5 text-on-surface-variant">
+            {local(ctx.locale, "signInSubtitle")}
+          </p>
+        </div>
+      </div>
+      <div class="relative z-10 flex flex-wrap items-center gap-1.5 text-xs text-on-surface-variant">
+        <span>{t.t("auth.signIn.noAccount")}</span>
+        <a class="font-medium text-on-surface" href={href({ _tag: "SignUp" })}>
+          {local(ctx.locale, "signUpLink")}
+        </a>
+      </div>
+    </div>
+    <div class="flex flex-col gap-4.5 p-6 @[640px]:p-7">
+      <div class="flex flex-col gap-3 @[640px]:hidden">
+        <div class={ui.row}>
+          <Lockup layout="horizontal" height={22} />
+        </div>
+        <h1>{t.t("auth.signIn.title")}</h1>
+      </div>
+      {signInForm(model, ctx, send, t, errorText)}
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant @[640px]:hidden">
+        <span>
+          {t.t("auth.signIn.noAccount")}{" "}
+          <a class="font-medium text-on-surface" href={href({ _tag: "SignUp" })}>
+            {local(ctx.locale, "signUpLink")}
+          </a>
+        </span>
+      </div>
     </div>
   </div>
 );
@@ -1422,29 +1521,47 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
     model.localError ??
     (model.submitFailure !== null ? failureMessage(t, model.submitFailure) : null);
 
+  if (model.route._tag === "SignIn" && model.linkState === "idle") {
+    return (
+      <div class="@container grid flex-1 place-items-center px-4 pt-8 pb-14">
+        {signInShell(model, ctx, send, t, errorText)}
+      </div>
+    );
+  }
+
   const body =
     model.linkState === "sent"
       ? sentLinkView(model, ctx, send, t)
       : authRouteView(model, ctx, send, t, errorText);
 
+  const showSignUpGoogle =
+    model.googleEnabled &&
+    model.linkState === "idle" &&
+    model.route._tag === "SignUp" &&
+    (model.route.invitation === undefined || Remote.dataOf(model.invitation)?.status === "pending");
+
   return (
-    <div class="grid flex-1 place-items-center px-4 pt-8 pb-14">
+    <div class="@container grid flex-1 place-items-center px-4 pt-8 pb-14">
       <Card padding="comfortable" class="flex w-[min(440px,100%)] flex-col gap-4.5">
         <div class={ui.row}>
           <Lockup layout="horizontal" height={22} />
         </div>
         {body}
-        {model.googleEnabled &&
-        model.linkState === "idle" &&
-        (model.route._tag === "SignIn" ||
-          (model.route._tag === "SignUp" &&
-            (model.route.invitation === undefined ||
-              Remote.dataOf(model.invitation)?.status === "pending")))
+        {showSignUpGoogle
           ? [
-              <GoogleButton
-                label={googleCopy({ locale: ctx.locale, key: "continue" })}
-                disabled={model.submitting}
-                onClick={send(Message.ClickedGoogle())}
+              <AuthMethods
+                items={[
+                  {
+                    id: "google",
+                    label: googleCopy({ locale: ctx.locale, key: "continue" }),
+                    size: "large",
+                    icon: <span aria-hidden="true" class="kb-google-logo" />,
+                    disabled: model.submitting,
+                    onClick: send(Message.ClickedGoogle()),
+                    testId: "auth-method-google",
+                  },
+                ]}
+                dividerLabel={t.t("auth.signIn.or")}
               />,
             ]
           : []}
