@@ -284,6 +284,15 @@ const startArchive = (workspaceId: WorkspaceId, key: string) =>
     ),
   );
 
+const clearMissingArchive =
+  (key: string, id: ExportId) =>
+  <E, R>(operation: Effect.Effect<Message, E, R>) =>
+    Effect.tap(operation, (result) =>
+      clearReportExport({ key, id }).pipe(
+        Effect.when(Effect.succeed(result._tag === "MissingArchive")),
+      ),
+    );
+
 const archivePollInterval = 2_000;
 
 const checkArchive = (workspaceId: WorkspaceId, key: string, exportId: ExportId, delay = 0) =>
@@ -300,13 +309,7 @@ const checkArchive = (workspaceId: WorkspaceId, key: string, exportId: ExportId,
         failure.tag === "NotFound"
           ? Message.MissingArchive({ failure })
           : Message.FailedArchive({ failure }),
-    ).pipe(
-      Effect.tap((result) =>
-        clearReportExport({ key, id: exportId }).pipe(
-          Effect.when(Effect.succeed(result._tag === "MissingArchive")),
-        ),
-      ),
-    ),
+    ).pipe(clearMissingArchive(key, exportId)),
   );
 
 export const init: {
@@ -335,12 +338,11 @@ export const init: {
   };
 });
 
-const downloadArchive = (
-  model: Model,
-  wsId: WorkspaceId | undefined,
-): PageReturn<Model, Message> => {
+const downloadArchive = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+  const wsId = ctx.workspace?.id;
   const job = model.archiveJob;
   if (wsId === undefined || job?.status !== "ready" || model.archiveBusy) return { model };
+  const key = reportExportKey({ session: ctx.session, workspaceId: wsId });
   const path = `/api/v1/workspaces/${encodeURIComponent(wsId)}/exports/${encodeURIComponent(job.id)}/file`;
   return {
     model: { ...model, archiveBusy: true, archiveError: null },
@@ -351,8 +353,9 @@ const downloadArchive = (
         downloadUrl({
           path,
           onSuccess: (): Message => Message.DownloadedArchive(),
-          onFailure: (failure): Message => Message.FailedArchive({ failure }),
-        }),
+          onFailure: (failure, missing): Message =>
+            missing ? Message.MissingArchive({ failure }) : Message.FailedArchive({ failure }),
+        }).pipe(clearMissingArchive(key, job.id)),
       ),
     ],
   };
@@ -415,7 +418,7 @@ const archiveHandlers = (model: Model, ctx: PageContext) => {
     MissingArchive: ({ failure }) => ({
       model: { ...model, archiveBusy: false, archiveJob: null, archiveError: failure },
     }),
-    DownloadArchive: () => downloadArchive(model, wsId),
+    DownloadArchive: () => downloadArchive(model, ctx),
     DownloadedArchive: () => ({
       model: { ...model, archiveBusy: false },
       outMessage: Intent_.toast(tLocal(ctx.locale, "exportDone"), "info"),

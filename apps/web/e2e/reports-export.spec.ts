@@ -117,3 +117,30 @@ test("retries status with the current ID and clears a missing export", async ({ 
   await expect(retry).toBeVisible();
   await expect(download).toHaveCount(0);
 });
+
+test("opens an export started in Settings and clears it when the file is gone", async ({
+  page,
+}) => {
+  let starts = 0;
+  await page.route(exportEndpoint, (route) => {
+    starts++;
+    return route.fulfill({ status: 202, json: job });
+  });
+  await page.route(jobEndpoint, (route) => route.fulfill({ json: { ...job, status: "ready" } }));
+  await page.route(`${jobEndpoint}/file`, (route) => route.fulfill({ status: 404, json: {} }));
+
+  await page.goto("/w/novak-design/settings/danger-zone");
+  await page.getByRole("button", { name: "Export all data" }).click();
+  await expect(page.getByText("Archive export started.")).toBeVisible();
+
+  await page.goto(reportPath);
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("Workspace export ready.")).toBeVisible();
+  expect(starts).toBe(1);
+
+  const download = dialog.getByRole("button", { name: "Download workspace export" });
+  await download.click();
+  await expect(download).toHaveCount(0);
+  await expect(dialog.getByRole("button", { name: "Start workspace export" })).toBeEnabled();
+});
