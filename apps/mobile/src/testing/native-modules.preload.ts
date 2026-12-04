@@ -329,7 +329,7 @@ mock.module("@react-native-async-storage/async-storage", () => ({
       resolve(() => {
         asyncStorageItems.delete(key);
       }),
-    multiRemove: (keys: readonly string[]) =>
+    removeMany: (keys: readonly string[]) =>
       resolve(() => {
         for (const key of keys) asyncStorageItems.delete(key);
       }),
