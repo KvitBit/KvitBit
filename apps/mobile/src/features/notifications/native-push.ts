@@ -76,12 +76,17 @@ const getToken = Effect.gen(function* () {
 });
 
 const watchToken = (receive: (token: string) => void) =>
-  Effect.map(loadNotifications, (notifications) => {
-    const listener = notifications.addPushTokenListener((token) => {
-      Option.map(parseToken(token), ({ data }) => receive(data));
-    });
-    return () => listener.remove();
-  });
+  Effect.flatMap(loadNotifications, (notifications) =>
+    Effect.try({
+      try: () => {
+        const listener = notifications.addPushTokenListener((token) => {
+          Option.map(parseToken(token), ({ data }) => receive(data));
+        });
+        return () => listener.remove();
+      },
+      catch: (): NativePushFailure => "unavailable",
+    }),
+  );
 
 const androidPush: NativePush = {
   supported: true,

@@ -23,6 +23,7 @@ export const EnrollmentContext = createContext<ReturnType<typeof useEnrollment>>
   forget: () => Effect.void,
   openSettings: noop,
   registered: [],
+  removed: new Set(),
   error: null,
   clearError: noop,
   lock: Semaphore.makeUnsafe(1),
@@ -34,6 +35,7 @@ interface EnrollmentState {
   readonly permission: PushPermission | null;
   readonly enrolling: boolean;
   readonly registered: ReadonlyArray<PushDeviceView>;
+  readonly removed: ReadonlySet<PushDeviceId>;
   readonly error: UiError | null;
 }
 
@@ -42,6 +44,7 @@ function newEnrollment(supported: boolean): EnrollmentState {
     permission: supported ? null : "unsupported",
     enrolling: false,
     registered: [],
+    removed: new Set(),
     error: null,
   };
 }
@@ -51,6 +54,7 @@ interface EnrollmentSession {
   current: { readonly id: PushDeviceId; readonly token: string | null } | null;
   readonly slot: string;
   readonly lock: Semaphore.Semaphore;
+  readonly fibers: Set<Fiber.Fiber<void>>;
 }
 
 function enrollmentSession(supported: boolean, slot: string): EnrollmentSession {
@@ -58,8 +62,26 @@ function enrollmentSession(supported: boolean, slot: string): EnrollmentSession 
     state: newEnrollment(supported),
     current: null,
     slot,
+    fibers: new Set(),
     lock: Semaphore.makeUnsafe(1),
   };
+}
+
+function forkEnrollment(session: EnrollmentSession, effect: Effect.Effect<void>) {
+  const fiber = forkFeatureEffect(effect.pipe(session.lock.withPermit));
+  session.fibers.add(fiber);
+  fiber.addObserver(() => {
+    session.fibers.delete(fiber);
+  });
+}
+
+function useEnrollmentLifetime(session: EnrollmentSession) {
+  useEffect(
+    () => () => {
+      Fiber.interruptAll(session.fibers).pipe(forkFeatureEffect);
+    },
+    [session],
+  );
 }
 
 export function useEnrollment({
@@ -75,6 +97,7 @@ export function useEnrollment({
     () => enrollmentSession(push.supported && accountId !== null, slot),
     [push, accountId, slot],
   );
+  useEnrollmentLifetime(session);
   const [, render] = useState(0);
   const update = useCallback(
     (patch: Partial<EnrollmentState>) => {
@@ -103,9 +126,9 @@ export function useEnrollment({
       const token = yield* push.getToken;
       yield* register(token);
     });
-    forkFeatureEffect(
+    forkEnrollment(
+      session,
       request.pipe(
-        session.lock.withPermit,
         Effect.catch(() => Effect.sync(nativeError)),
         Effect.ensuring(Effect.sync(() => update({ enrolling: false }))),
       ),
@@ -116,7 +139,7 @@ export function useEnrollment({
     (id: PushDeviceId) => confirmDevice({ api, session, id, update }),
     [api, session, update],
   );
-  useRestoreEnrollment({ push, session, confirm, update });
+  useRestoreEnrollment({ push, session, confirm, register, update });
   useTokenRotation({ push, session, register, confirm, nativeError });
 
   const forget = useCallback(
@@ -150,11 +173,18 @@ const registerToken = Effect.fn("MobilePush.register")(function* ({
   );
   if (result._tag !== "Ok") return update({ error: result.error });
   const device = result.value;
+  const previous = session.current?.id;
   session.current = { id: device.id, token };
   yield* fromMobilePromise(() => AsyncStorage.setItem(session.slot, device.id)).pipe(Effect.ignore);
+  const removed = new Set(session.state.removed);
+  removed.delete(device.id);
   update({
+    removed,
     registered: [device, ...Arr.filter(session.state.registered, (row) => row.id !== device.id)],
   });
+  if (previous !== undefined && previous !== device.id) {
+    yield* retireDevice({ api, session, id: previous, update });
+  }
 });
 
 function useTokenRotation({
@@ -186,12 +216,15 @@ function useTokenRotation({
               ),
             );
       });
-      forkFeatureEffect(refresh.pipe(session.lock.withPermit));
+      forkEnrollment(session, refresh);
     };
     const subscribe = Effect.acquireUseRelease(
       push.watchToken(onToken),
       () => Effect.never,
-      (unsubscribe) => Effect.sync(unsubscribe),
+      (unsubscribe) =>
+        Effect.try({ try: unsubscribe, catch: () => "unsubscribe failed" }).pipe(
+          Effect.catch(() => Effect.sync(nativeError)),
+        ),
     ).pipe(Effect.catch(() => Effect.sync(nativeError)));
     const listener = forkFeatureEffect(subscribe);
     return () => {
@@ -216,7 +249,31 @@ const forgetDevice = Effect.fn("MobilePush.forget")(function* ({
     session.current = null;
     yield* fromMobilePromise(() => AsyncStorage.removeItem(session.slot)).pipe(Effect.ignore);
   }
-  update({ registered: Arr.filter(session.state.registered, (device) => device.id !== id) });
+  update({
+    registered: Arr.filter(session.state.registered, (device) => device.id !== id),
+    removed: new Set([...session.state.removed, id]),
+  });
+});
+
+const retireDevice = Effect.fn("MobilePush.retire")(function* ({
+  api,
+  session,
+  id,
+  update,
+}: {
+  readonly api: ApiRunner;
+  readonly session: EnrollmentSession;
+  readonly id: PushDeviceId;
+  readonly update: UpdateEnrollment;
+}) {
+  const result = yield* Effect.promise(() =>
+    api.run((client) => client.notifications.revokePushDevice({ params: { id } })),
+  );
+  if (result._tag === "Ok" || result.error._tag === "NotFound") {
+    yield* forgetDevice({ id, session, update });
+    return;
+  }
+  update({ error: result.error });
 });
 
 const confirmDevice = Effect.fn("MobilePush.confirm")(function* ({
@@ -236,8 +293,10 @@ const confirmDevice = Effect.fn("MobilePush.confirm")(function* ({
   if (result._tag !== "Ok") return false;
   const ids = new Set(Arr.map(result.value.devices, (device) => device.id));
   if (!ids.has(id)) {
-    session.current = null;
-    yield* fromMobilePromise(() => AsyncStorage.removeItem(session.slot)).pipe(Effect.ignore);
+    if (session.current?.id !== id) {
+      yield* fromMobilePromise(() => AsyncStorage.removeItem(session.slot)).pipe(Effect.ignore);
+    }
+    yield* forgetDevice({ id, session, update });
   }
   update({ registered: Arr.filter(session.state.registered, (device) => ids.has(device.id)) });
   return ids.has(id);
@@ -247,11 +306,13 @@ function useRestoreEnrollment({
   push,
   session,
   confirm,
+  register,
   update,
 }: {
   readonly push: NativePush;
   readonly session: EnrollmentSession;
   readonly confirm: (id: PushDeviceId) => Effect.Effect<boolean>;
+  readonly register: (token: string) => Effect.Effect<void>;
   readonly update: UpdateEnrollment;
 }) {
   useEffect(() => {
@@ -264,10 +325,12 @@ function useRestoreEnrollment({
       if (!(yield* confirm(id.value))) return;
       session.current = { id: id.value, token: null };
       update({ permission: "granted" });
+      const token = yield* push.getToken;
+      yield* register(token);
     });
     const restoreFiber = forkFeatureEffect(restore.pipe(session.lock.withPermit, Effect.ignore));
     return () => {
       restoreFiber.pipe(Fiber.interrupt, forkFeatureEffect);
     };
-  }, [push, session, confirm, update]);
+  }, [push, session, confirm, register, update]);
 }

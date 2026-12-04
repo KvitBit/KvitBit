@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, mock, tes
 import type { PushDeviceView } from "@kvitbit/api-contract";
 import { PushDeviceId } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -42,7 +43,7 @@ const androidView = (id: typeof ANDROID_ID): PushDeviceView => ({
 
 interface FakePush {
   readonly push: NativePush;
-  readonly calls: { token: number; opened: number; unsubscribed: number };
+  readonly calls: { token: number; opened: number; unsubscribed: number; prompted: number };
   /** Delivers a token to the listener the provider subscribed with. */
   readonly emit: (token: string) => void;
   readonly watched: () => boolean;
@@ -51,11 +52,14 @@ interface FakePush {
 // A NativePush with a fixed permission and token. It records calls and captures the token
 // listener so a test can emit a rotated token.
 const fakePush = (permission: PushPermission, token: string): FakePush => {
-  const calls = { token: 0, opened: 0, unsubscribed: 0 };
+  const calls = { token: 0, opened: 0, unsubscribed: 0, prompted: 0 };
   let receive: ((next: string) => void) | null = null;
   const push: NativePush = {
     supported: true,
-    requestPermission: Effect.succeed(permission),
+    requestPermission: Effect.sync(() => {
+      calls.prompted++;
+      return permission;
+    }),
     hasPermission: Effect.succeed(permission === "granted"),
     getToken: Effect.sync(() => {
       calls.token++;
@@ -125,9 +129,15 @@ describe("push enrollment against a stub API", () => {
         if (req.method === "GET" && path === PUSH_PATH) {
           return Response.json({ devices: Arr.map([...deviceIds], androidView) });
         }
-        if (req.method === "DELETE" && path === `${PUSH_PATH}/${ANDROID_ID}`) {
-          deviceIds.delete(ANDROID_ID);
-          return new Response(null, { status: 204 });
+        if (req.method === "DELETE") {
+          const id = Arr.findFirst(
+            [ANDROID_ID, ROTATED_ID, EXISTING_ID],
+            (key) => path === `${PUSH_PATH}/${key}`,
+          );
+          if (Option.isSome(id)) {
+            deviceIds.delete(id.value);
+            return new Response(null, { status: 204 });
+          }
         }
         return Response.json({ _tag: "NotFound", entity: "Route" }, { status: 404 });
       },
@@ -217,7 +227,7 @@ describe("push enrollment against a stub API", () => {
     expect(Arr.map(current().devices, (device) => device.id)).toEqual([ANDROID_ID, EXISTING_ID]);
   });
 
-  test("a rotated token re-registers as a new row, and a repeated token does not", async () => {
+  test("rotation replaces the previous row and an unchanged token does nothing", async () => {
     const fake = fakePush("granted", TOKEN_1);
     await render(fake.push);
 
@@ -239,11 +249,12 @@ describe("push enrollment against a stub API", () => {
     // The unchanged token was dropped before posting, so the second POST carries only the new token.
     expect(postedTokens()).toEqual([TOKEN_1, TOKEN_2]);
     await waitForRender({
-      check: () => current().registered[0]?.id === ROTATED_ID,
+      check: () => current().registered.length === 1 && current().registered[0]?.id === ROTATED_ID,
       attempts: 50,
       label: "rotated row",
     });
     expect(current().registered[0]).toEqual(androidView(ROTATED_ID));
+    expect([...deviceIds]).toEqual([ROTATED_ID]);
   });
 
   test("restores a validated enrollment when the same account restarts", async () => {
@@ -253,13 +264,14 @@ describe("push enrollment against a stub API", () => {
     await waitForRender({ check: original.watched, attempts: 50 });
 
     await root.render(null);
-    const restarted = fakePush("granted", TOKEN_1);
+    const restarted = fakePush("granted", TOKEN_2);
     await render(restarted.push);
     await waitForRender({ check: restarted.watched, attempts: 50 });
-    restarted.emit(TOKEN_2);
     await waitForRender({ check: () => postedTokens().length === 2, attempts: 50 });
     expect(postedTokens()).toEqual([TOKEN_1, TOKEN_2]);
-    expect(restarted.calls.token).toBe(0);
+    expect(restarted.calls.token).toBe(1);
+    expect(restarted.calls.prompted).toBe(0);
+    expect([...deviceIds]).toEqual([ROTATED_ID]);
   });
 
   test("a remotely revoked enrollment cannot refresh its token", async () => {
@@ -271,10 +283,17 @@ describe("push enrollment against a stub API", () => {
     deviceIds.clear();
     await render(fake.push, 1);
     expect(Arr.map(current().devices, (device) => device.id)).toEqual([EXISTING_ID]);
+    current().remove(EXISTING_ID);
+    await waitForRender({
+      check: () => Arr.some(hits, (hit) => hit.method === "DELETE") && current().busyId === null,
+      attempts: 50,
+      label: "remove other device",
+    });
+    expect(current().devices).toEqual([]);
     fake.emit(TOKEN_2);
     await waitForRender({ check: () => !fake.watched(), attempts: 50 });
     expect(postedTokens()).toEqual([TOKEN_1]);
-    expect(Arr.map(current().devices, (device) => device.id)).toEqual([EXISTING_ID]);
+    expect(current().devices).toEqual([]);
   });
 
   test("revoking the current device removes its row and stops the token listener", async () => {
@@ -303,6 +322,28 @@ describe("push enrollment against a stub API", () => {
     expect(current().registered).toEqual([]);
     expect(Arr.map(current().devices, (device) => device.id)).toEqual([EXISTING_ID]);
     expect(fake.watched()).toBe(false);
+  });
+
+  test("leaving the account interrupts a pending enrollment", async () => {
+    const fake = fakePush("granted", TOKEN_1);
+    const permission = Deferred.makeUnsafe<PushPermission>();
+    let requested = false;
+    const pending: NativePush = {
+      ...fake.push,
+      requestPermission: Effect.sync(() => {
+        requested = true;
+      }).pipe(Effect.andThen(Deferred.await(permission))),
+    };
+    await render(pending);
+    current().enroll();
+    await waitForRender({ check: () => requested, attempts: 50 });
+
+    accountId++;
+    await render(pending);
+    Effect.runSync(Deferred.succeed(permission, "granted"));
+    await waitForRender({ check: () => !current().enrolling, attempts: 50 });
+    expect(fake.calls.token).toBe(0);
+    expect(postedTokens()).toEqual([]);
   });
 
   test("unmounting the provider unsubscribes the token listener", async () => {
