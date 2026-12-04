@@ -26,6 +26,7 @@ import { tryPlatform } from "../platform-effect";
 import {
   apiUrl,
   authHeaders,
+  dispositionFileName,
   done,
   errorFromResponse,
   failed,
@@ -109,7 +110,10 @@ const download = Effect.fn("NativeTransfer.download")(function* (
   const info = yield* fromMobilePromise(() => getInfoAsync(response.uri));
   return done({
     ref: response.uri,
-    name: req.filename,
+    name: dispositionFileName({
+      header: header(response.headers, "content-disposition"),
+      fallback: req.filename,
+    }),
     contentType:
       header(response.headers, "content-type") ?? req.contentType ?? "application/octet-stream",
     size: info.exists ? info.size : 0,

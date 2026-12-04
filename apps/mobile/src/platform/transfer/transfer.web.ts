@@ -16,6 +16,7 @@ import { tryPlatform } from "../platform-effect";
 import {
   apiUrl,
   authHeaders,
+  dispositionFileName,
   done,
   errorFromResponse,
   failed,
@@ -113,7 +114,10 @@ const download = Effect.fn("WebTransfer.download")(function* (
   const contentType = blob.type === "" ? req.contentType : blob.type;
   return done({
     ref,
-    name: req.filename,
+    name: dispositionFileName({
+      header: response.headers.get("content-disposition"),
+      fallback: req.filename,
+    }),
     contentType:
       contentType === undefined || contentType === "" ? "application/octet-stream" : contentType,
     size: blob.size,

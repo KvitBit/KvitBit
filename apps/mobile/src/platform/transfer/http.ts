@@ -134,3 +134,25 @@ export const safeFileName = (name: string): string => {
   )(EffectString.replace(/[^A-Za-z0-9._-]+/g, "-")(name));
   return cleaned === "" ? "file" : cleaned;
 };
+
+const encodedFilename = /filename\*\s*=\s*UTF-8''([^;]+)/i;
+const quotedFilename = /filename\s*=\s*"([^"]*)"/i;
+const bareFilename = /filename\s*=\s*([^;"\s]+)/i;
+
+const decodeComponent = (value: string): string | null =>
+  Option.getOrNull(Option.liftThrowable(decodeURIComponent)(value));
+
+/** The server's file name from `Content-Disposition` (RFC 6266, `filename*` first), else `fallback`. */
+export const dispositionFileName = ({
+  header,
+  fallback,
+}: {
+  readonly header: string | null;
+  readonly fallback: string;
+}): string => {
+  if (header === null) return fallback;
+  const encoded = encodedFilename.exec(header)?.[1];
+  const decoded = encoded === undefined ? null : decodeComponent(EffectString.trim(encoded));
+  const name = decoded ?? quotedFilename.exec(header)?.[1] ?? bareFilename.exec(header)?.[1];
+  return name === undefined || EffectString.trim(name) === "" ? fallback : name;
+};
