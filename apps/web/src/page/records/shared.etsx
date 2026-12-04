@@ -1206,7 +1206,7 @@ export const downloadUrl = <M1, M2>({
   onFailure,
 }: {
   readonly path: string;
-  readonly filename: string;
+  readonly filename?: string | undefined;
   readonly onSuccess: () => M1;
   readonly onFailure: (failure: Failure) => M2;
 }) =>

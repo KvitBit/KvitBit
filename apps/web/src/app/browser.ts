@@ -65,14 +65,28 @@ export const writeSessionStorage = ({
 const tryDownload = <A>(operation: () => A) =>
   Effect.try({ try: operation, catch: () => "download-unavailable" as const });
 
+const encodedFilename = /;\s*filename\*=UTF-8''([^;]+)/i;
+const quotedFilename = /;\s*filename="([^"]+)"/i;
+
+const downloadFilename = Effect.fn("downloadFilename")(function* (disposition: string) {
+  const encoded = encodedFilename.exec(disposition)?.[1];
+  const plain = quotedFilename.exec(disposition)?.[1] ?? "download";
+  if (encoded === undefined) return plain;
+  return yield* tryDownload(() => decodeURIComponent(encoded)).pipe(
+    Effect.orElseSucceed(() => plain),
+  );
+});
+
 export const downloadFile = Effect.fn("downloadFile")(function* ({
   path,
   filename,
 }: {
   readonly path: string;
-  readonly filename: string;
+  readonly filename?: string | undefined;
 }) {
   const response = yield* fetchBrowserOk(HttpClientRequest.get(`${browserOrigin()}${path}`));
+  const suggestedName =
+    filename ?? (yield* downloadFilename(response.headers["content-disposition"] ?? ""));
   const bytes = yield* response.arrayBuffer;
   const document = globalThis.document;
   if (document === undefined || !Predicate.isFunction(URL.createObjectURL)) return;
@@ -86,7 +100,7 @@ export const downloadFile = Effect.fn("downloadFile")(function* ({
         (anchor) =>
           tryDownload(() => {
             anchor.href = objectUrl;
-            anchor.download = filename;
+            anchor.download = suggestedName;
             document.body.append(anchor);
             anchor.click();
           }),
