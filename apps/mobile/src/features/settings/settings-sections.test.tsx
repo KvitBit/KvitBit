@@ -14,8 +14,10 @@ import * as Str from "effect/String";
 import { act, type ReactElement } from "react";
 import { I18nProvider } from "../../i18n/i18n-provider";
 import { ApiProvider } from "../../runtime/api-runtime";
+import { makeAuthFetch } from "../../session/auth-http";
+import { SessionContext } from "../../session/session-context";
 import { SessionProvider } from "../../session/session-provider";
-import { clientRoot } from "../../testing/client-root";
+import { clientRoot, waitForRender } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
@@ -161,6 +163,7 @@ describe("Settings sections wired to KvitbitApi", () => {
   let prefsRequested = false;
   let backendBookId: string | null = null;
   let bookDetail: Promise<Response> | null = null;
+  let bookMutations: ((req: Request, path: string) => Promise<Response>) | null = null;
 
   beforeAll(() => {
     mock.module("../../ui", () => uiShim);
@@ -169,6 +172,9 @@ describe("Settings sections wired to KvitbitApi", () => {
       fetch: async (req) => {
         const url = new URL(req.url);
         const path = Str.replace(TRAILING_SLASH, "")(url.pathname);
+        if (bookMutations !== null && Str.includes("/address-books")(path)) {
+          return bookMutations(req, path);
+        }
         if (path === `/api/v1/workspaces/${WORKSPACE_ID}/contacts-backend`) {
           return Response.json(
             backendBookId === null
@@ -469,6 +475,142 @@ describe("Settings sections wired to KvitbitApi", () => {
       detail.resolve(Response.json(testBook));
       bookDetail = null;
       backendBookId = null;
+    }
+  });
+
+  test("Connected apps creates, updates and removes a book through the API", async () => {
+    const selected = makeWorkspace();
+    let book: { name: string; revision: number } | null = null;
+    const mutations: unknown[] = [];
+    let rejectRemoval = true;
+    const overlay = { ...recordedOverlay(), confirm: () => Promise.resolve(true) };
+    bookMutations = async (request, path) => {
+      const { method, headers } = request;
+      if (method === "GET") {
+        const view = book === null ? null : { ...testBook, ...book };
+        return Response.json(
+          Str.endsWith("/address-books")(path) ? (view === null ? [] : [view]) : view,
+        );
+      }
+      const payload: unknown = method === "DELETE" ? null : await request.json();
+      mutations.push({
+        method,
+        payload,
+        revision: headers.get("if-match"),
+        key: headers.get("idempotency-key"),
+      });
+      if (method === "DELETE") {
+        if (rejectRemoval) {
+          rejectRemoval = false;
+          return Response.json(
+            { _tag: "Unavailable", dependency: "address_book" },
+            { status: 503 },
+          );
+        }
+        book = null;
+        return new Response(null, { status: 204 });
+      }
+      book =
+        method === "POST"
+          ? { name: "Team address book", revision: 1 }
+          : { name: "Renamed address book", revision: 2 };
+      return Response.json({ ...testBook, ...book }, { status: method === "POST" ? 201 : 200 });
+    };
+    const session = {
+      state: {
+        status: "signed-in",
+        user: {
+          id: "book-settings-fixture",
+          name: "Test",
+          email: "test@example.test",
+          emailVerified: true,
+        },
+        token: null,
+      } as const,
+      origin,
+      auth: makeAuthFetch(origin, () => null),
+      signedIn: () => Promise.resolve(true),
+      refresh: () => Promise.resolve(),
+      clear: () => Promise.resolve(),
+    };
+
+    const button = (label: string) =>
+      Option.getOrNull(
+        Arr.findFirst(root.container().querySelectorAll("button"), (node) =>
+          Str.startsWith(label)(node.textContent),
+        ),
+      );
+    const press = async (label: string) => {
+      await waitForRender({ check: () => button(label)?.disabled === false, attempts: 200, label });
+      await act(() => button(label)?.click());
+    };
+    const fill = (index: number, value: string) =>
+      act(() => {
+        const input = root.container().querySelectorAll("input")[index];
+        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+        if (input === undefined || set === undefined) throw new Error("Missing address book input");
+        set.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    try {
+      await root.render(
+        <TestProviders locale="en" key="book-mutations" overlay={overlay}>
+          <SessionContext.Provider value={session}>
+            <ApiProvider token="fixture" origin={origin}>
+              <WorkspaceProvider
+                workspace={selected}
+                workspaces={[selected]}
+                reload={() => undefined}
+              >
+                <SettingsScreen sectionParam="connected-apps" />
+              </WorkspaceProvider>
+            </ApiProvider>
+          </SessionContext.Provider>
+        </TestProviders>,
+      );
+      await press("Connect address book");
+      await fill(0, "Team address book");
+      await fill(1, testBook.url);
+      await press("Save");
+      await press("Team address book");
+      await waitForRender({
+        check: () => button("Save") !== null,
+        attempts: 200,
+        label: "book editor",
+      });
+      await fill(0, "Renamed address book");
+      await press("Save");
+      await press("Renamed address book");
+      await press("Remove address book");
+      await waitForRender({
+        check: () => root.container().querySelector('[role="alert"]') !== null,
+        attempts: 200,
+        label: "removal error",
+      });
+      await press("Remove address book");
+      await waitForRender({
+        check: () => Str.includes("No address books yet")(root.container().textContent),
+        attempts: 200,
+        label: "empty settings",
+      });
+      expect(mutations).toEqual([
+        {
+          method: "POST",
+          key: expect.any(String),
+          payload: { name: testBook.name, kind: "carddav", url: testBook.url },
+          revision: null,
+        },
+        {
+          method: "PUT",
+          key: null,
+          payload: { name: "Renamed address book", kind: testBook.kind, url: testBook.url },
+          revision: '"1"',
+        },
+        { method: "DELETE", key: null, payload: null, revision: '"2"' },
+        { method: "DELETE", key: null, payload: null, revision: '"2"' },
+      ]);
+    } finally {
+      bookMutations = null;
     }
   });
 
