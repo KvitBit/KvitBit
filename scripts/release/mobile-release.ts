@@ -418,19 +418,33 @@ const readAppMeta = Effect.fn("MobileRelease.readAppMeta")(function* (
 
 const runProcess = Effect.fn("MobileRelease.runProcess")(function* (
   cmd: readonly string[],
-  options: { readonly cwd?: string; readonly env?: Record<string, string | undefined> } = {},
+  options: {
+    readonly cwd?: string;
+    readonly env?: Record<string, string | undefined>;
+    // Long native builds stream to the CI log so a job timeout still shows where it stalled.
+    readonly echo?: boolean;
+  } = {},
 ) {
   const [command, ...args] = cmd;
+  const { echo: echoOption, ...spawnOptions } = options;
+  const echo = echoOption === true;
+  const collect = (stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>) => {
+    const text = stream.pipe(Stream.decodeText);
+    const shown = echo
+      ? text.pipe(Stream.tap((chunk) => Effect.sync(() => process.stderr.write(chunk))))
+      : text;
+    return Stream.mkString(shown);
+  };
   if (command === undefined)
     return yield* ReleaseError.make({ message: "Missing subprocess command" });
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const handle = yield* spawner.spawn(
-    ChildProcess.make(command, args, { ...options, stdin: "ignore" }),
+    ChildProcess.make(command, args, { ...spawnOptions, stdin: "ignore" }),
   );
   return yield* Effect.all(
     {
-      stdout: handle.stdout.pipe(Stream.decodeText, Stream.mkString),
-      stderr: handle.stderr.pipe(Stream.decodeText, Stream.mkString),
+      stdout: collect(handle.stdout),
+      stderr: collect(handle.stderr),
       exitCode: handle.exitCode,
     },
     { concurrency: "unbounded" },
@@ -794,6 +808,7 @@ const cmdBuild = Effect.fn("MobileRelease.cmdBuild")(function* (argv: readonly s
         {
           cwd: projectDir,
           env: { ...prebuildEnv, CI: "1" },
+          echo: true,
         },
       );
       if (prebuild.exitCode !== 0) {
@@ -817,6 +832,7 @@ const cmdBuild = Effect.fn("MobileRelease.cmdBuild")(function* (argv: readonly s
         {
           cwd: androidDir,
           env: gradleEnv,
+          echo: true,
         },
       );
       if (gradle.exitCode !== 0) {
