@@ -34,4 +34,4 @@ The council identified fresh-session and webhook authorization as credential req
 
 HTTP multipart uploads and byte streams still need file-transfer handling where an MCP resource or signed download does not already exist. Bulk import still needs an explicit credential scope policy. These limits and the UI follow-ups are recorded in the capability maps.
 
-The contacts backend switch remains a gap for HTTP and MCP until an owner-authorized migration exists. The existing settings operation changes the backend directly and does not implement that migration.
+The contacts backend switch is exposed on HTTP and MCP as a direct, owner-only switch in one transaction (issue #229). The owner approved it without the migration safeguards because production held no address books.

@@ -214,6 +214,7 @@ export const Model = Schema.Struct({
   workspace: Remote.remoteSchema(WorkspaceDetail),
   addressBooks: AddressBookView.pipe(Schema.Array, Remote.remoteSchema),
   contactsBackend: Remote.remoteSchema(ContactsBackendSetting),
+  backendSwitch: Schema.Struct({ busy: Schema.Boolean, failure: Schema.NullOr(Failure) }),
   addressBookEditor: Schema.Struct({
     open: Schema.Boolean,
     bookId: Schema.NullOr(Schema.String),
@@ -257,6 +258,9 @@ export const Message = UiSchema.TaggedEnum({
   FailedAddressBooks: { seq: Remote.Seq, failure: Failure },
   GotContactsBackend: { seq: Remote.Seq, data: ContactsBackendSetting },
   FailedContactsBackend: { seq: Remote.Seq, failure: Failure },
+  SwitchContactsBackend: { setting: ContactsBackendSetting },
+  SwitchedContactsBackend: { setting: ContactsBackendSetting },
+  FailedContactsBackendSwitch: { failure: Failure },
   RetryAddressBooks: {},
   OpenAddressBook: { bookId: Schema.NullOr(Schema.String) },
   GotAddressBook: { seq: Remote.Seq, book: AddressBookView },

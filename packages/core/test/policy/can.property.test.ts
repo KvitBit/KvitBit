@@ -131,7 +131,12 @@ const SPEC: ReadonlyArray<SpecRow> = [
     roles: MANAGERS,
     system: "none",
   },
-  { line: 280, actions: ["member.manageAdmins"], roles: ["owner"], system: "none" },
+  {
+    line: 280,
+    actions: ["member.manageAdmins", "contact.setBackend"],
+    roles: ["owner"],
+    system: "none",
+  },
   {
     line: 281,
     actions: ["member.leave"],
@@ -370,7 +375,7 @@ const CALLER_TAGS = {
 
 describe("can: exhaustive against core-ports 2.3", () => {
   test("the domain has the expected size and covers every real Role, System job and Caller kind", () => {
-    expect(ACTIONS.length).toBe(55);
+    expect(ACTIONS.length).toBe(56);
     expect([...ROLES]).toEqual([...RoleSchema.literals]);
     const jobTags = EffectArray.map(SystemJobSchema.members, (m) => m.fields._tag.schema.literal);
     expect(EffectArray.map(JOBS, (job) => job._tag)).toEqual(jobTags);

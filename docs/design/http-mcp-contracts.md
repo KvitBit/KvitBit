@@ -909,6 +909,7 @@ Rules for the edge-owned administration endpoints:
 | `addressBooks` | `update` | `PUT {ws}/address-books/{bookId}` | `AddressBooks.update` (expectedRevision) | If-Match | `AddressBookView` (ETag) | `Invalid`, `Conflict` |
 | `addressBooks` | `remove` | `DELETE {ws}/address-books/{bookId}` | `AddressBooks.remove` | If-Match | 204 | `Invalid{in_use}`, `Conflict` |
 | `addressBooks` | `getBackend` | `GET {ws}/contacts-backend` | `AddressBooks.getBackend` | | `ContactsBackendSetting` | |
+| `addressBooks` | `setBackend` | `PUT {ws}/contacts-backend` | `AddressBooks.setBackend` | `ContactsBackendSetting` | `ContactsBackendSetting` | owner only (`contact.setBackend`); MCP tokens need `contacts:write` |
 | `addressBooks` | `browse` | `GET {ws}/address-books/{bookId}/cards?text&cursor&limit` | `AddressBooks.browse` | | `Page<BrowseCard>` | `Invalid`, `Unavailable` |
 | `addressBooks` | `adopt` | `POST {ws}/address-books/{bookId}/cards/adopt` | `AddressBooks.adopt` | Idem | `ContactView` (ETag) | `Invalid`, `Conflict`, `Unavailable` |
 | `addressBooks` | `refresh` | `POST {ws}/contacts/{contactId}/refresh` | `AddressBooks.refresh` | | `{outcome, contact}` | `Invalid`, `Unavailable` |
@@ -965,7 +966,7 @@ Rules for the edge-owned administration endpoints:
 | `reports` | `getExport` | `GET {ws}/exports/{exportId}` | G9 | | `ExportJobView` | |
 | `reports` | `exportFile` | `GET {ws}/exports/{exportId}/file` | G9 | | ZIP bytes | `Conflict{illegal_transition}` while running |
 
-The `addressBooks` group (owner or admin for book and backend management, `contact.read` for browse, `contact.write` for adopt and refresh) takes `credentials` on create and update but returns only `hasCredentials`; no response carries a username or password. Refresh never bumps the Contact's revision. A changed `url` or `kind` drops stored credentials unless new ones are sent, and URLs with userinfo are rejected. The backend is readable here but switched only by the owner-only migration (carddav-design §9), which has no endpoint yet.
+The `addressBooks` group (owner or admin for book management, owner only for the backend switch, `contact.read` for browse, `contact.write` for adopt and refresh) takes `credentials` on create and update but returns only `hasCredentials`; no response carries a username or password. Refresh never bumps the Contact's revision. A changed `url` or `kind` drops stored credentials unless new ones are sent, and URLs with userinfo are rejected. `setBackend` switches the backend in one transaction with no data move; it is owner only (`contact.setBackend`), and an MCP token also needs `contacts:write`. The owner approved dropping the dry run, reconciliation and fresh confirmation of carddav-design §9 while production held no address books ([#229](https://github.com/KvitBit/KvitBit/issues/229)).
 
 The Documents group in full, as the pattern every domain group follows:
 

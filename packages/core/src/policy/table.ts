@@ -88,6 +88,8 @@ export const POLICY = {
   "grant.revoke.all": session("write", MANAGERS),
   // owner only (R1c and workspace lifecycle).
   "member.manageAdmins": write("members", OWNER),
+  // The contacts backend switch: owner only, scoped like every other address-book write.
+  "contact.setBackend": write("contacts", OWNER),
   "workspace.transferOwnership": { ...write("workspace", OWNER), sessionOnly: true },
   "workspace.close": { ...write("workspace", OWNER), sessionOnly: true },
   // Everyone but the owner (R3: the owner cannot leave).

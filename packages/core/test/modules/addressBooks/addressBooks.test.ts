@@ -33,6 +33,7 @@ import { ACME_ICO, failureOf, registry, successOf } from "../contacts/harness";
 
 const owner = member("owner");
 const plain = member("member");
+const admin = member("admin");
 
 const card = (uid: string, overrides: Partial<RemoteCard> = {}): RemoteCard => ({
   uid,
@@ -168,14 +169,61 @@ describe("AddressBooks manage", () => {
           books.create(plain, { name: "x", kind: "carddav", url: "https://x.example.cz/" }),
         );
         const list = yield* Effect.flip(books.list(plain));
-        const backend = yield* Effect.flip(books.setBackend(plain, { backend: "builtin" }));
-        return { create, list, backend };
+        return { create, list };
       }),
     );
-    const { create, list, backend } = successOf(exit);
-    for (const error of [create, list, backend]) {
+    const { create, list } = successOf(exit);
+    for (const error of [create, list]) {
       expect(error).toMatchObject({ _tag: "Forbidden", action: "workspace.settings" });
     }
+  });
+
+  test("only the owner switches the backend; a token needs contacts:write", async () => {
+    const ctx = setup();
+    const exit = await ctx.run(
+      owner,
+      Effect.gen(function* () {
+        const books = yield* AddressBooks;
+        const toBuiltin = { backend: "builtin" } as const;
+        const readOnly = member("owner", { scopes: ["contacts:read", "workspace:write"] });
+        const denied = yield* Effect.forEach(
+          [plain, admin, readOnly],
+          (caller) => Effect.flip(books.setBackend(caller, toBuiltin)),
+          { concurrency: 1 },
+        );
+        const scoped = member("owner", { scopes: ["contacts:read", "contacts:write"] });
+        const allowed = yield* books.setBackend(scoped, toBuiltin);
+        return { denied, allowed, current: yield* books.getBackend(owner) };
+      }),
+    );
+    const { denied, allowed, current } = successOf(exit);
+    for (const error of denied) {
+      expect(error).toMatchObject({ _tag: "Forbidden", action: "contact.setBackend" });
+    }
+    expect(allowed).toEqual({ backend: "builtin" });
+    expect(current).toEqual({ backend: "builtin" });
+  });
+
+  test("repeating a switch is a no-op, and a failed switch changes nothing", async () => {
+    const ctx = setup();
+    const exit = await ctx.run(
+      owner,
+      Effect.gen(function* () {
+        const books = yield* AddressBooks;
+        const view = yield* createBook;
+        const target = { backend: "byo" as const, addressBookId: view.id };
+        yield* books.setBackend(owner, target);
+        const again = yield* books.setBackend(owner, target);
+        const failed = yield* Effect.flip(
+          books.setBackend(owner, { backend: "byo", addressBookId: "nope" }),
+        );
+        return { again, failed, current: yield* books.getBackend(owner) };
+      }),
+    );
+    const { again, failed, current } = successOf(exit);
+    expect(failed).toMatchObject({ _tag: "NotFound" });
+    expect(again).toEqual(current);
+    expect(current).toMatchObject({ backend: "byo" });
   });
 
   test("switches the backend to an existing book only", async () => {

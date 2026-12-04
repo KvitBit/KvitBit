@@ -13,7 +13,7 @@ import { mockWire, run } from "../public/wire";
 import { ctxFor, DEMO_WORKSPACE, WS } from "../support";
 
 const route: Route = { _tag: "Settings", ws: WS, section: "addressBooks" };
-const context = (role: "owner" | "member", closed = false) => ({
+const context = (role: "owner" | "admin" | "member", closed = false) => ({
   ...ctxFor({ route, locale: "cs" }),
   workspace: { ...DEMO_WORKSPACE, role, closed },
 });
@@ -208,6 +208,66 @@ test("an address book failure is localized and the Settings screen can retry", a
     const retry = update(model, Message.RetryAddressBooks(), ctx);
     expect(Remote.seqOf(retry.model.addressBooks)).toBe(Remote.seqOf(model.addressBooks) + 1);
     expect(retry.commands).toHaveLength(2);
+  } finally {
+    wire.mockRestore();
+  }
+});
+
+test("only the owner switches the contact source; a failure keeps the current source", async () => {
+  const writes: unknown[] = [];
+  let refuse = false;
+  const wire = mockWire(async (request) => {
+    const path = new URL(request.url).pathname;
+    if (request.method === "PUT") {
+      writes.push(await request.json());
+      return refuse
+        ? Response.json({ _tag: "Unavailable", reason: "store" }, { status: 503 })
+        : Response.json({ backend: "byo", addressBookId: book.id });
+    }
+    if (Str.endsWith(path, "/address-books")) return Response.json([book]);
+    return Response.json({ backend: "builtin" });
+  });
+  const load = async (ctx: ReturnType<typeof context>) => {
+    const loaded = init(route, ctx);
+    let model = loaded.model;
+    for (const reply of await Promise.all(Arr.map(loaded.commands ?? [], run))) {
+      model = update(model, reply, ctx).model;
+    }
+    return model;
+  };
+  const target = Message.SwitchContactsBackend({
+    setting: { backend: "byo", addressBookId: book.id },
+  });
+  try {
+    const adminCtx = context("admin");
+    const adminModel = await load(adminCtx);
+    expect(update(adminModel, target, adminCtx).commands).toBeUndefined();
+    expect((await renderSettings(adminModel, adminCtx)).html).not.toContain("kb-contacts-backend");
+
+    const ctx = context("owner");
+    let model = await load(ctx);
+    expect((await renderSettings(model, ctx)).html).toContain("kb-contacts-backend");
+    const switched = update(model, target, ctx);
+    model = update(switched.model, await run(switched.commands?.[0]), ctx).model;
+    expect(Remote.dataOf(model.contactsBackend)).toEqual({
+      backend: "byo",
+      addressBookId: book.id,
+    });
+
+    refuse = true;
+    const back = update(
+      model,
+      Message.SwitchContactsBackend({ setting: { backend: "builtin" } }),
+      ctx,
+    );
+    model = update(back.model, await run(back.commands?.[0]), ctx).model;
+    expect(model.backendSwitch.failure).not.toBeNull();
+    expect(model.backendSwitch.busy).toBe(false);
+    expect(Remote.dataOf(model.contactsBackend)).toEqual({
+      backend: "byo",
+      addressBookId: book.id,
+    });
+    expect(writes).toEqual([{ backend: "byo", addressBookId: book.id }, { backend: "builtin" }]);
   } finally {
     wire.mockRestore();
   }

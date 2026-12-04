@@ -276,6 +276,7 @@ const endpointPolicies: EndpointPolicies = {
     update: confirm("workspace.settings", true),
     remove: confirm("workspace.settings"),
     getBackend: read("contact.read"),
+    setBackend: write("contact.setBackend"),
     browse: read("contact.read", true),
     adopt: write("contact.write", true),
     refresh: write("contact.write", true),

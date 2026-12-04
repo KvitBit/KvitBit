@@ -27,7 +27,7 @@ import { requestOwner } from "../request-owner";
 import { forkFeatureEffect } from "../ui-effect";
 import type { addressBookPayload } from "./address-book-draft";
 import { AddressBookForm } from "./address-book-form";
-import { canEditWorkspaceSettings } from "./permissions";
+import { canEditWorkspaceSettings, canSwitchContactsBackend } from "./permissions";
 import { type FormErrorState, formErrorFrom, noFormError } from "./settings-feedback";
 
 type Selection =
@@ -64,6 +64,7 @@ export function AddressBooksSection() {
           editable={!workspace.closed}
           activeBookId={activeBookId}
           backendReady={backendSetting !== null}
+          onBackendChanged={backend.reload}
         />
       ) : null}
     </Section>
@@ -86,13 +87,17 @@ function AddressBookManager({
   editable,
   activeBookId,
   backendReady,
+  onBackendChanged,
 }: {
   readonly editable: boolean;
   readonly activeBookId: string | null;
   readonly backendReady: boolean;
+  readonly onBackendChanged: () => void;
 }) {
   const { workspace } = useWorkspace();
   const { local, t } = useI18n();
+  const backendSwitch = useBackendSwitch(onBackendChanged);
+  const canSwitch = backendReady && canSwitchContactsBackend(workspace.role, workspace.closed);
   const [selection, select] = useState<Selection | null>(null);
   const books = useRemote(
     useCallback(
@@ -127,6 +132,11 @@ function AddressBookManager({
         hasCredentials={selection.book.hasCredentials}
         editable={editable}
         removable={backendReady && selection.book.id !== activeBookId}
+        backendSwitch={
+          canSwitch && selection.book.id !== activeBookId
+            ? { ...backendSwitch, use: () => backendSwitch.use(selection.book.id) }
+            : null
+        }
         onDirty={setDirty}
         onSaving={setSaving}
         discardThen={discardThen}
@@ -142,6 +152,13 @@ function AddressBookManager({
         <Button
           label={local({ cs: "Připojit adresář", en: "Connect address book" })}
           onPress={() => select({ kind: "new" })}
+        />
+      ) : null}
+      {canSwitch && activeBookId !== null ? (
+        <BackendSwitchButton
+          {...backendSwitch}
+          use={() => backendSwitch.use(null)}
+          label={local({ cs: "Použít vestavěný adresář", en: "Use the built-in address book" })}
         />
       ) : null}
       <RemoteView
@@ -225,18 +242,83 @@ interface DetailActions {
   readonly discardThen: (action: () => void) => void;
 }
 
+interface BackendSwitch {
+  readonly busy: boolean;
+  readonly error: string | null;
+  readonly use: () => void;
+}
+
+/** Switches the contacts backend to `bookId`, or to the built-in book for `null` (owner only). */
+function useBackendSwitch(onSwitched: () => void) {
+  const { workspace } = useWorkspace();
+  const api = useApi();
+  const { local } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const locked = useRef<boolean>(false);
+  const run = Effect.fn("address-books.setBackend")(function* (bookId: string | null) {
+    if (locked.current) return;
+    locked.current = true;
+    setBusy(true);
+    setError(null);
+    const payload: ContactsBackendSetting =
+      bookId === null ? { backend: "builtin" } : { backend: "byo", addressBookId: bookId };
+    const result = yield* fromMobilePromise(() =>
+      api.run((client) =>
+        client.addressBooks.setBackend({ params: inWorkspace(workspace.id), payload }),
+      ),
+    ).pipe(
+      Effect.option,
+      Effect.ensuring(
+        Effect.sync(() => {
+          locked.current = false;
+          setBusy(false);
+        }),
+      ),
+    );
+    if (result._tag === "Some" && result.value._tag === "Ok") {
+      onSwitched();
+      return;
+    }
+    setError(
+      local({
+        cs: "Zdroj kontaktů se nepodařilo změnit. Zkuste to znovu.",
+        en: "The contact source could not be changed. Try again.",
+      }),
+    );
+  });
+  return { busy, error, use: (bookId: string | null) => forkFeatureEffect(run(bookId)) };
+}
+
+function BackendSwitchButton({
+  busy,
+  error,
+  use,
+  label,
+}: BackendSwitch & { readonly label: string }) {
+  return (
+    <>
+      {error === null ? null : <Banner text={error} tone="error" />}
+      <Button kind="outlined" label={label} disabled={busy} onPress={use} />
+    </>
+  );
+}
+
 function AddressBookDetail({
   id,
   hasCredentials,
   editable,
   removable,
+  backendSwitch,
   ...actions
 }: DetailActions & {
   readonly id: string;
   readonly hasCredentials: boolean;
   readonly editable: boolean;
   readonly removable: boolean;
+  readonly backendSwitch: BackendSwitch | null;
 }) {
+  const { local } = useI18n();
   const { workspace } = useWorkspace();
   const detail = useRemote(
     useCallback(
@@ -249,6 +331,12 @@ function AddressBookDetail({
   return (
     <>
       <BackToBooks onPress={actions.onCancel} />
+      {backendSwitch === null ? null : (
+        <BackendSwitchButton
+          {...backendSwitch}
+          label={local({ cs: "Použít jako zdroj kontaktů", en: "Use as contact source" })}
+        />
+      )}
       <RemoteView
         state={detail.state}
         onRetry={reload}

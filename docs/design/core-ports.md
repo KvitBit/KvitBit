@@ -275,7 +275,7 @@ export class RequestOutcome extends Context.Service<RequestOutcome, {
 | `document.unlock` (reason required), `document.overrideNumber` | ✓ | ✓ | | | | | | |
 | `workspace.settings` (Issuing Entity, Tax Regime, slug, bank accounts, Numbering Series, defaults, reminder policy, branding and its images and preview), `webhook.manage` | ✓ | ✓ | | | | | | |
 | `member.invite`, `member.setRole` (target and role are `member` or `accountant` only), `invitation.read` | ✓ | ✓ | | | | | | |
-| `member.manageAdmins` (invite as, promote to, demote from, or remove an `admin`) | ✓ | | | | | | | |
+| `member.manageAdmins` (invite as, promote to, demote from, or remove an `admin`), `contact.setBackend` (switch the contacts backend) | ✓ | | | | | | | |
 | `member.leave` | | ✓ | ✓ | ✓ | | | | |
 | `apiKey.manage`, `grant.read.all`, `grant.revoke.all` | ✓ | ✓ | | | | | | |
 | `grant.create`, `grant.read.own`, `grant.revoke.own` | ✓ | ✓ | ✓ | ✓ (read-only grants) | | | | |

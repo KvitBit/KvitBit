@@ -179,7 +179,15 @@ export class AddressBooksGroup extends HttpApiGroup.make("addressBooks")
       error: [Unavailable.schema],
     }).annotate(OpenApi.Summary, "Get the contacts backend"),
   )
-  // No PUT: switching backends is the owner-only migration of carddav-design §9 (not built).
+  // Owner only (`contact.setBackend`); the switch is one transaction with no data move.
+  .add(
+    HttpApiEndpoint.put("setBackend", "/contacts-backend", {
+      params: WorkspaceParams,
+      payload: ContactsBackendSetting,
+      success: ContactsBackendSetting,
+      error: [Invalid.schema, Unavailable.schema, NotFound.schema],
+    }).annotate(OpenApi.Summary, "Switch the contacts backend"),
+  )
   .add(
     HttpApiEndpoint.get("browse", "/address-books/:bookId/cards", {
       params: BookParams,
