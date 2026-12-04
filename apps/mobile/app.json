@@ -73,6 +73,7 @@
         }
       ],
       ["expo-build-properties", { "android": { "minSdkVersion": 28 } }],
+      "./plugins/with-android-gradle-memory.cjs",
       "expo-status-bar",
       [
         "expo-image-picker",
