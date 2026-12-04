@@ -43,14 +43,14 @@ describe("MobileConfigLive", () => {
   test("prefers KVITBIT_MOBILE_STORAGE_BUCKET over dir and KVITBIT_BLOB_*", async () => {
     const config = await Effect.runPromise(
       loadConfig({
-        APP_ORIGIN: "https://app.kvitbit.cz/",
+        APP_ORIGIN: "https://kvitbit.com/",
         KVITBIT_MOBILE_STORAGE_BUCKET: "mobile-bucket",
         KVITBIT_MOBILE_STORAGE_DIR: "/ignored/mobile",
         KVITBIT_BLOB_DRIVER: "local",
         KVITBIT_BLOB_DIR: "/ignored/blob",
       }),
     );
-    expect(config.appOrigin).toBe("https://app.kvitbit.cz");
+    expect(config.appOrigin).toBe("https://kvitbit.com");
     expect(config.storage).toEqual({
       _tag: "gcs",
       bucket: "mobile-bucket",

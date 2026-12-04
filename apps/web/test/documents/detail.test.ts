@@ -168,7 +168,7 @@ describe("DocumentDetail page (Screen 11)", () => {
 
     const copyShare = Detail.update(
       loaded.model,
-      Detail.Message.ClickedCopyShare({ url: "https://app.kvitbit.cz/i/abc" }),
+      Detail.Message.ClickedCopyShare({ url: "https://kvitbit.com/i/abc" }),
       ctx,
     );
     expect(copyShare.commands?.length).toBe(1);

@@ -2748,46 +2748,68 @@ describe("Cloud Run server service", () => {
 });
 
 describe("Pure-Alchemy Edge (Cloud Armor + Cloud CDN + Token Log Exclusion)", () => {
-  test("redirects configured production aliases and serves legacy OAuth callbacks", () => {
-    const aliases = [
-      "www.kvitbit.com",
-      "kvitbit.cz",
-      "www.kvitbit.cz",
-      "kvitbit.app",
-      "www.kvitbit.app",
-    ];
-    const config = sampleProdConfig();
+  test.each(["https://kvitbit.com", "https://kvitbit.com/", "https://KVITBIT.COM:443"])(
+    "redirects configured production aliases and preserves legacy OAuth callbacks with %s",
+    (appOrigin) => {
+      const aliases = [
+        "www.kvitbit.com",
+        "kvitbit.cz",
+        "www.kvitbit.cz",
+        "kvitbit.app",
+        "www.kvitbit.app",
+      ];
+      const config = sampleProdConfig({ appOrigin });
+      const edge = config.edge;
+      if (edge === undefined) throw new Error("Missing test edge config");
+      const urlMap = edgeUrlMapProps({
+        config,
+        edge: { ...edge, domains: ["kvitbit.com", ...aliases] },
+        backends: { dynamic: "dyn", static: "stat" },
+      });
+
+      for (const host of aliases) {
+        const rule = Arr.findFirst(urlMap.hostRules, (candidate) =>
+          candidate.hosts.includes(host),
+        ).pipe(Option.getOrUndefined);
+        const matcher = Arr.findFirst(
+          urlMap.pathMatchers,
+          (candidate) => candidate.name === rule?.pathMatcher,
+        ).pipe(Option.getOrUndefined);
+        // A host-only GCP redirect retains the path. stripQuery controls the query.
+        expect(matcher?.defaultUrlRedirect).toEqual({
+          hostRedirect: "kvitbit.com",
+          redirectResponseCode: "MOVED_PERMANENTLY_DEFAULT",
+          stripQuery: false,
+        });
+        expect(matcher?.pathRules).toEqual(
+          host === "kvitbit.cz" ? [{ paths: ["/api/auth/callback/*"], service: "dyn" }] : undefined,
+        );
+      }
+      expect(
+        Arr.findFirst(urlMap.hostRules, (rule) => rule.hosts.includes("kvitbit.com")).pipe(
+          Option.getOrUndefined,
+        )?.pathMatcher,
+      ).toBe("kvitbit");
+    },
+  );
+
+  test.each([
+    { stage: "staging" as const, expected: "kvitbit" },
+    { stage: "prod" as const, expected: "canonical-redirect" },
+  ])("restricts redirects to configured production aliases in $stage", ({ stage, expected }) => {
+    const config = sampleProdConfig({ stage });
     const edge = config.edge;
     if (edge === undefined) throw new Error("Missing test edge config");
-    const urlMap = edgeUrlMapProps({
+    const map = edgeUrlMapProps({
       config,
-      edge: { ...edge, domains: ["kvitbit.com", ...aliases] },
+      edge: { ...edge, domains: ["kvitbit.com", "kvitbit.app"] },
       backends: { dynamic: "dyn", static: "stat" },
     });
-
-    for (const host of aliases) {
-      const rule = Arr.findFirst(urlMap.hostRules, (candidate) =>
-        candidate.hosts.includes(host),
-      ).pipe(Option.getOrUndefined);
-      const matcher = Arr.findFirst(
-        urlMap.pathMatchers,
-        (candidate) => candidate.name === rule?.pathMatcher,
-      ).pipe(Option.getOrUndefined);
-      // A host-only GCP redirect retains the path. stripQuery controls the query.
-      expect(matcher?.defaultUrlRedirect).toEqual({
-        hostRedirect: "kvitbit.com",
-        redirectResponseCode: "MOVED_PERMANENTLY_DEFAULT",
-        stripQuery: false,
-      });
-      expect(matcher?.pathRules).toEqual(
-        host === "kvitbit.cz" ? [{ paths: ["/api/auth/callback/*"], service: "dyn" }] : undefined,
-      );
-    }
-    expect(
-      Arr.findFirst(urlMap.hostRules, (rule) => rule.hosts.includes("kvitbit.com")).pipe(
-        Option.getOrUndefined,
-      )?.pathMatcher,
-    ).toBe("kvitbit");
+    expect(map.hostRules).toContainEqual({
+      hosts: stage === "prod" ? ["kvitbit.app"] : ["kvitbit.com", "kvitbit.app"],
+      pathMatcher: expected,
+    });
+    expect(Arr.flatMap(map.hostRules, (rule) => rule.hosts)).not.toContain("kvitbit.cz");
   });
 
   test("wires WAF, /api/auth/ throttling, static CDN, and token-route log exclusion", () => {

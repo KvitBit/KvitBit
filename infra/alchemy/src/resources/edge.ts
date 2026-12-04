@@ -5,6 +5,7 @@ import type * as Output from "alchemy/Output";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import type { KvitbitEdgeConfig, KvitbitStackConfig } from "../config";
+import { validateOriginUrl } from "../deploy-preflight";
 import { declareEdgeBackendService } from "./edge-backend-service";
 import { declareEdgeSecurityPolicy, type EdgeSecurityPolicyProps } from "./edge-security-policy";
 import { declaredLink } from "./provider-inputs";
@@ -216,7 +217,8 @@ export const edgeUrlMapProps = ({
   readonly edge: KvitbitEdgeConfig;
   readonly backends: { readonly dynamic: Input<string>; readonly static: Input<string> };
 }) => {
-  const migrate = config.stage === "prod" && config.appOrigin === canonicalOrigin;
+  const origin = validateOriginUrl(config.appOrigin, { requireHttpsNonLocalhost: true });
+  const migrate = config.stage === "prod" && origin.ok && origin.origin === canonicalOrigin;
   const aliases = migrate ? Arr.filter(edge.domains, (host) => redirectHosts.includes(host)) : [];
   const legacyOAuth = aliases.includes(legacyOAuthHost);
   const otherAliases = Arr.filter(aliases, (host) => host !== legacyOAuthHost);
