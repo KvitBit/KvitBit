@@ -839,6 +839,28 @@ export const MCP_EMBEDDED_PDF_MAX_BYTES = 1024 * 1024;
 export const MCP_RESOURCE_BLOB_MAX_BYTES = 5 * 1024 * 1024;
 export const MCP_PDF_DOWNLOAD_PATH = "/mcp/downloads/pdf";
 export const MCP_PDF_DOWNLOAD_TTL_SECONDS = 600;
+/** Signed file-transfer links for binary HTTP operations (http-mcp-contracts 6.10). */
+export const MCP_TRANSFER_PATH = "/mcp/transfers";
+export const MCP_TRANSFER_TTL_SECONDS = 600;
+/** Longest accepted transfer token; keeps links usable in URLs and bounds stored JSON payloads. */
+export const MCP_TRANSFER_TOKEN_MAX_BYTES = 6 * 1024;
 
 export const documentPdfUri = (documentId: DocumentId): string =>
   `kvitbit://documents/${documentId}/pdf`;
+
+/** Tool result for a binary operation: a signed link the client transfers the bytes through. */
+export const McpFileTransfer = Schema.TaggedStruct("FileTransfer", {
+  direction: Schema.Literals(["download", "upload"]),
+  method: Schema.Literals(["GET", "POST", "PUT"]),
+  url: Schema.String,
+  expiresAt: Schema.String,
+  upload: Schema.optional(
+    Schema.Struct({
+      encoding: Schema.Literal("multipart/form-data"),
+      field: Schema.Literal("file"),
+      maxBytes: Schema.Int,
+      contentTypes: Schema.Array(Schema.String),
+    }),
+  ),
+});
+export type McpFileTransfer = typeof McpFileTransfer.Type;

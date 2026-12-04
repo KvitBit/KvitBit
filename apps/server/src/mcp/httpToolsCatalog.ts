@@ -3,7 +3,9 @@ import {
   ConfirmationToken,
   httpMcpToolName,
   IdempotencyKey,
+  McpFileTransfer,
   RevisionNumber,
+  type Transfer,
   toolJsonSchema,
 } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
@@ -15,6 +17,14 @@ import { httpEndpointPolicies, httpOperations } from "./httpOperations";
 
 const confirmationSchema = toolJsonSchema(ConfirmationRequired);
 const confirmationTokenSchema = toolJsonSchema(ConfirmationToken);
+const fileTransferSchema = toolJsonSchema(McpFileTransfer);
+
+const transferNote = {
+  download:
+    "Returns a signed HTTPS link (no other credential, short expiry) that serves the file with GET.",
+  upload:
+    'Returns a signed HTTPS link (no other credential, short expiry) that accepts one multipart/form-data part named "file".',
+} as const;
 
 const jsonObjectSchema = (
   properties: Readonly<Record<string, OpenApi.OpenAPISpecParameter["schema"]>>,
@@ -104,7 +114,7 @@ export const generatedHttpTools = new Map(
         ...(requiresRevision ? ["expectedRevision"] : []),
       ],
     );
-    const result = responseSchema(entry.operation.responses);
+    const { result, summary } = transferShape(policy.transfer, entry.operation, description);
     const outputSchema = confirmed
       ? {
           type: "object",
@@ -126,8 +136,8 @@ export const generatedHttpTools = new Map(
           listing: {
             name,
             description: confirmed
-              ? `${description}. Call once for a preview, then repeat the same arguments with confirm: true and the confirmationToken after the user approves.`
-              : description,
+              ? `${summary}. Call once for a preview, then repeat the same arguments with confirm: true and the confirmationToken after the user approves.`
+              : summary,
             inputSchema,
             outputSchema,
             annotations: {
@@ -154,3 +164,17 @@ export const HttpToolArgs = Schema.Struct({
   confirmationToken: Schema.optionalKey(ConfirmationToken),
 });
 export type HttpToolArgs = typeof HttpToolArgs.Type;
+
+/** Binary operations return a signed transfer link instead of the HTTP response body. */
+function transferShape(
+  transfer: Transfer | undefined,
+  operation: OpenApi.OpenAPISpecOperation,
+  description: string,
+) {
+  return transfer === undefined
+    ? { result: responseSchema(operation.responses), summary: description }
+    : {
+        result: fileTransferSchema,
+        summary: `${description}. ${transferNote[transfer.direction]}`,
+      };
+}

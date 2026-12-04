@@ -3,12 +3,30 @@ import * as Arr from "effect/Array";
 import * as Rec from "effect/Record";
 import * as Str from "effect/String";
 import type { Api } from "./api";
+import {
+  ATTACHMENT_MAX_BYTES,
+  ATTACHMENT_TYPES,
+  BRANDING_IMAGE_MAX_BYTES,
+  BRANDING_IMAGE_TYPES,
+} from "./http";
 import { MCP_TOOLS, type McpToolName } from "./mcp";
+
+/** Upload bounds checked when a signed upload link is redeemed (http-mcp-contracts 6.10). */
+export type UploadLimits = {
+  readonly maxBytes: number;
+  readonly contentTypes: ReadonlyArray<string>;
+};
+
+/** A binary operation the MCP tool hands off to a signed HTTPS transfer link. */
+export type Transfer =
+  | { readonly direction: "download" }
+  | ({ readonly direction: "upload" } & UploadLimits);
 
 type Exposure = {
   readonly action: Action;
   readonly openWorld?: true;
   readonly mode: "read" | "write" | "confirm";
+  readonly transfer?: Transfer;
 };
 
 type EndpointPolicy =
@@ -62,9 +80,18 @@ const oauth = session("A human account session must inspect and decide OAuth con
 const device = session(
   "Push registration and delivery test require a device owned by the account session.",
 );
-const binary = channel(
-  "The HTTP operation streams file bytes or accepts multipart input. It requires an MCP file transfer contract.",
-);
+const download = (action: Action): Exposure => ({
+  action,
+  mode: "read",
+  transfer: { direction: "download" },
+});
+const upload = (action: Action, mode: "write" | "confirm", limits: UploadLimits): Exposure => ({
+  action,
+  mode,
+  transfer: { direction: "upload", ...limits },
+});
+const brandingImage = { maxBytes: BRANDING_IMAGE_MAX_BYTES, contentTypes: BRANDING_IMAGE_TYPES };
+const attachment = { maxBytes: ATTACHMENT_MAX_BYTES, contentTypes: ATTACHMENT_TYPES };
 const credential = session(
   "Credential administration belongs to the interactive session that can issue and revoke credentials.",
 );
@@ -143,9 +170,9 @@ const endpointPolicies: EndpointPolicies = {
   branding: {
     getBranding: read("workspace.read"),
     updateBranding: confirm("workspace.settings"),
-    previewPdf: binary,
-    putImage: binary,
-    getImage: binary,
+    previewPdf: download("workspace.settings"),
+    putImage: upload("workspace.settings", "confirm", brandingImage),
+    getImage: download("workspace.read"),
     removeImage: confirm("workspace.settings"),
   },
   apiKeys: { listApiKeys: credential, createApiKey: credential, revokeApiKey: credential },
@@ -202,7 +229,7 @@ const endpointPolicies: EndpointPolicies = {
     get: legacy("get_expense"),
     edit: write("expense.write"),
     remove: confirm("expense.write"),
-    attach: binary,
+    attach: upload("expense.write", "write", attachment),
     attachment: { resource: "kvitbit://expenses/{expenseId}/attachments/{attachmentId}" },
     detach: confirm("expense.write"),
   },
@@ -221,11 +248,11 @@ const endpointPolicies: EndpointPolicies = {
   reports: {
     dashboard: read("report.run"),
     run: legacy("get_report"),
-    export: binary,
+    export: download("report.export"),
     fxRate: legacy("get_fx_rate"),
     startExport: write("report.export"),
     getExport: read("report.export"),
-    exportFile: binary,
+    exportFile: download("report.export"),
   },
   imports: { inspect: importOperation, execute: importOperation },
   addressBooks: {
@@ -264,6 +291,7 @@ export const mcpToolDiscovery = [
             name: httpMcpToolName(id),
             action: policy.action,
             mode: policy.mode === "confirm" ? "two_step" : "single",
+            ...(policy.transfer !== undefined && { transfer: policy.transfer.direction }),
           },
         ]
       : [],

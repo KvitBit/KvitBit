@@ -16,6 +16,7 @@ import {
   Workspaces,
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
+import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpApi from "effect/http-api/HttpApi";
@@ -31,6 +32,9 @@ import { PrincipalResolver } from "../../src/auth/PrincipalResolver";
 import { HttpConfigTest, type RateLimiter, RateLimiterSql } from "../../src/http";
 import { EdgeMiddlewareLive } from "../../src/http/edge/middleware";
 import { SchemaErrorsLive } from "../../src/http/edge/response";
+import { BrandingGroupLive } from "../../src/http/groups/branding";
+import { ExpensesGroupLive } from "../../src/http/groups/expenses";
+import { ReportsGroupLive } from "../../src/http/groups/reports";
 import { TeamGroupLive } from "../../src/http/groups/team";
 import { TemplatesGroupLive } from "../../src/http/groups/templates";
 import { McpConfigTest, McpRoutesLive } from "../../src/mcp";
@@ -181,9 +185,22 @@ export const makeMcpHarness = (options: McpHarnessOptions = {}) => {
   const sharedCore = Layer.effectContext(runtime.contextEffect);
   const limiterLayer =
     rateLimiter !== undefined ? rateLimiter : RateLimiterSql.pipe(Layer.provide(sharedCore));
-  const testApi = HttpApi.make("kvitbit").add(Api.groups.templates, Api.groups.team);
+  const testApi = HttpApi.make("kvitbit").add(
+    Api.groups.templates,
+    Api.groups.team,
+    Api.groups.branding,
+    Api.groups.expenses,
+    Api.groups.reports,
+  );
   const testRoutes = HttpApiBuilder.layer(testApi).pipe(
-    Layer.provide([TemplatesGroupLive, TeamGroupLive]),
+    Layer.provide([
+      TemplatesGroupLive,
+      TeamGroupLive,
+      BrandingGroupLive,
+      ExpensesGroupLive,
+      ReportsGroupLive,
+    ]),
+    HttpRouter.provideRequest(Digest.layerWebCrypto),
     Layer.provide([EdgeMiddlewareLive, SchemaErrorsLive]),
   );
   const app = Layer.merge(McpRoutesLive, testRoutes).pipe(

@@ -4,8 +4,9 @@
  * - `GET /.well-known/oauth-protected-resource/mcp`
  * - `POST /mcp` (Streamable HTTP JSON-RPC 2.0)
  * - `GET /mcp` and `DELETE /mcp` (405 Method Not Allowed, `Allow: POST`)
+ * - `GET /mcp/downloads/pdf` and `GET|POST|PUT /mcp/transfers` (signed links, section 6.10)
  */
-import { MCP_PATH, MCP_PDF_DOWNLOAD_PATH } from "@kvitbit/api-contract";
+import { MCP_PATH, MCP_PDF_DOWNLOAD_PATH, MCP_TRANSFER_PATH } from "@kvitbit/api-contract";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -17,6 +18,7 @@ import { McpConfig } from "./config";
 import { McpConfirmationsLive } from "./confirmation";
 import { HttpToolRouter, responseError } from "./httpDispatch";
 import { handlePdfDownload } from "./pdfDownload";
+import { handleTransfer } from "./transfer";
 import { handleMcpPost, type McpTransportServices } from "./transport";
 
 const methodNotAllowed = HttpServerResponse.jsonUnsafe(
@@ -70,5 +72,14 @@ export const McpRoutesLive = HttpRouter.use(
         return handlePdfDownload(config, token).pipe(Effect.provideContext(services));
       }),
     );
+    const transfer = Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) =>
+      handleTransfer(config, request).pipe(
+        Effect.provideService(HttpToolRouter, apiDispatch),
+        Effect.provideContext(services),
+      ),
+    );
+    for (const method of ["GET", "POST", "PUT"] as const) {
+      yield* router.add(method, MCP_TRANSFER_PATH, transfer);
+    }
   }),
 ).pipe(Layer.provide(McpConfirmationsLive));
