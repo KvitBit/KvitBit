@@ -8,17 +8,22 @@ import { UiError } from "@kvitbit/ui-port/api";
 import * as EffectArray from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Base64 from "effect/encoding/Base64";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
+import type * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import {
   cacheDirectory,
   createUploadTask,
   deleteAsync,
   downloadAsync,
+  EncodingType,
   FileSystemUploadType,
   getInfoAsync,
   readAsStringAsync,
+  writeAsStringAsync,
 } from "expo-file-system/legacy";
 import { shareAsync } from "expo-sharing";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
@@ -31,6 +36,7 @@ import {
   errorFromResponse,
   failed,
   isSuccess,
+  jsonBody,
   parseJson,
   type SavedFile,
   safeFileName,
@@ -83,12 +89,52 @@ const upload = Effect.fn("NativeTransfer.upload")(function* (
   );
 });
 
+/** `downloadAsync` only GETs, so a JSON POST is fetched and written to the cache as base64. */
+const postDownload = Effect.fn("NativeTransfer.postDownload")(function* (
+  target: TransferTarget,
+  req: DownloadRequest,
+  json: Schema.Json,
+  uri: string,
+) {
+  const fetch = yield* FetchHttpClient.Fetch;
+  const body = yield* jsonBody(json);
+  const response = yield* fromMobilePromise(() =>
+    fetch(apiUrl(target.origin, req.path, req.query), {
+      method: "POST",
+      headers: { ...authHeaders(target.credentials), "content-type": "application/json" },
+      body,
+    }),
+  );
+  const requestId = response.headers.get("x-request-id");
+  if (!isSuccess(response.status)) {
+    const text = yield* fromMobilePromise(() => response.text()).pipe(
+      Effect.orElseSucceed(() => ""),
+    );
+    return failed(errorFromResponse({ status: response.status, body: parseJson(text), requestId }));
+  }
+  const buffer = yield* fromMobilePromise(() => response.arrayBuffer());
+  const bytes = new Uint8Array(buffer);
+  yield* fromMobilePromise(() =>
+    writeAsStringAsync(uri, Base64.encode(bytes), { encoding: EncodingType.Base64 }),
+  );
+  return done(
+    downloadedFile({
+      ref: uri,
+      size: bytes.byteLength,
+      request: req,
+      disposition: response.headers.get("content-disposition"),
+      contentType: response.headers.get("content-type"),
+    }),
+  );
+});
+
 const download = Effect.fn("NativeTransfer.download")(function* (
   target: TransferTarget,
   req: DownloadRequest,
 ) {
   const now = yield* Clock.currentTimeMillis;
   const uri = `${cacheDirectory ?? ""}${now}-${safeFileName(req.filename)}`;
+  if (req.json !== undefined) return yield* postDownload(target, req, req.json, uri);
   const response = yield* fromMobilePromise(() =>
     downloadAsync(apiUrl(target.origin, req.path, req.query), uri, {
       headers: authHeaders(target.credentials),
