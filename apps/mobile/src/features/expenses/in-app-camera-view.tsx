@@ -1,15 +1,17 @@
 /** In-app receipt camera for devices whose system camera does not answer IMAGE_CAPTURE. */
-import * as Deferred from "effect/Deferred";
-import * as Effect from "effect/Effect";
 import { CameraView } from "expo-camera";
 import { Camera, X } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Modal, StyleSheet, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { fromMobilePromise } from "../../runtime/request-intent";
 import { Button, IconButton } from "../../ui";
 import { runFeatureEffect } from "../ui-effect";
-import { attachCameraHost, type PhotoRequest } from "./in-app-camera";
+import {
+  attachCameraHost,
+  capturePhoto,
+  closePhotoRequest,
+  type PhotoRequest,
+} from "./in-app-camera";
 
 export function InAppCameraHost() {
   const [request, setRequest] = useState<PhotoRequest | null>(null);
@@ -22,20 +24,11 @@ function InAppCameraModal({ request }: { readonly request: PhotoRequest }) {
   const { local } = useI18n();
   const camera = useRef<CameraView>(null);
   const [busy, setBusy] = useState(false);
-  const finish = (uri: string | null) => {
-    Deferred.doneUnsafe(request, Effect.succeed(uri));
-  };
+  const finish = (uri: string | null) => closePhotoRequest({ request, uri });
   const shoot = () => {
-    const view = camera.current;
-    if (view === null || busy === true) return;
+    if (busy === true) return;
     setBusy(true);
-    runFeatureEffect(
-      fromMobilePromise(() => view.takePictureAsync({ quality: 0.85 })).pipe(
-        Effect.map((photo) => photo.uri),
-        Effect.orElseSucceed(() => null),
-        Effect.tap((uri) => Effect.sync(() => finish(uri))),
-      ),
-    );
+    runFeatureEffect(capturePhoto(request, camera.current));
   };
   return (
     <Modal visible animationType="slide" onRequestClose={() => finish(null)}>
