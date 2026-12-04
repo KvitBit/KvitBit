@@ -66,7 +66,6 @@ const transfer = fakeTransfer({
 mock.module("expo-router", () => expoRouterStandIn());
 installFakeTransfer(transfer);
 const realUi = { ...(await import("../../ui")) };
-mock.module("../../ui", () => ({ ...realUi, ...uiShim }));
 
 const { BrandingSection } = await import("./branding-section");
 
@@ -75,6 +74,8 @@ describe("BrandingSection saved images and PDF preview", () => {
   let server: ReturnType<typeof Bun.serve>;
 
   beforeAll(() => {
+    // Swapped only while this file runs; a load-time mock leaks into other files' screens.
+    mock.module("../../ui", () => ({ ...realUi, ...uiShim }));
     server = Bun.serve({
       port: 0,
       fetch: (req) => {
