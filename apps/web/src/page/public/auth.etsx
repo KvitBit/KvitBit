@@ -18,6 +18,7 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { authFetch, Failure, failureFromUnknown } from "../../app/api";
 import { apiCommand, defineApiCommand, type PageCommand, RunApi } from "../../app/commands";
+import { googleCopy, loadGoogleSignIn, startGoogleAuth } from "../../app/google-auth";
 import { copy, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import {
@@ -27,7 +28,7 @@ import {
   RouteCases,
 } from "../../app/page";
 import * as Remote from "../../app/remote";
-import { href, magicSignInCallback, safeReturnTo } from "../../app/routing";
+import { href, magicSignInCallback, routeFromPath, safeReturnTo } from "../../app/routing";
 import { performPasskeyAuthentication } from "../../app/webauthn";
 import { Lockup, MarkLoader } from "../../ui/brand.etsx";
 import type { Markup } from "../../ui/html";
@@ -64,6 +65,7 @@ export const Model = Schema.Struct({
   password: Schema.String,
   confirmPassword: Schema.String,
   acceptedTerms: Schema.Boolean,
+  googleEnabled: Schema.Boolean,
   signInMethod: SignInMethod,
   signUpMethod: SignUpMethod,
   botProof: BotProofState,
@@ -81,6 +83,9 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
+  GotGoogleConfig: { enabled: Schema.Boolean, callbackFailed: Schema.Boolean },
+  ClickedGoogle: {},
+  StartedGoogle: { redirected: Schema.Boolean },
   ChangedEmail: { value: Schema.String },
   ChangedName: { value: Schema.String },
   ChangedPassword: { value: Schema.String },
@@ -327,6 +332,7 @@ const initialModel = (route: Route): Model => ({
   password: "",
   confirmPassword: "",
   acceptedTerms: false,
+  googleEnabled: false,
   signInMethod: "password",
   signUpMethod: "password",
   botProof: { _tag: "Idle" },
@@ -368,11 +374,16 @@ const initImpl = (route: Route, _ctx: PageContext): PageReturn<Model, Message> =
   const model = initialModel(route);
   const scope = scopeForRoute(route, model.signInMethod);
   const commands: Array<PageCommand<Message>> = [];
-  let invitation = model.invitation;
   if (scope !== null) commands.push(startBotProof(scope, 1));
+  let invitation = model.invitation;
   if (route._tag === "SignUp" && route.invitation !== undefined) {
     invitation = Remote.load(Remote.idle);
     commands.push(PeekInviteCmd({ token: route.invitation, seq: Remote.seqOf(invitation) }));
+  }
+  if (route._tag === "SignIn" || route._tag === "SignUp") {
+    commands.push(
+      apiCommand(Message, "Auth.GoogleConfig", loadGoogleSignIn(Message.GotGoogleConfig)),
+    );
   }
   return {
     model: {
@@ -390,8 +401,55 @@ export const init: {
   (route: Route, _ctx: PageContext): PageReturn<Model, Message>;
 } = Fn.dual(2, initImpl);
 
+const submitGoogle = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+  const { route } = model;
+  if (!model.googleEnabled || model.submitting) return { model };
+  if (route._tag !== "SignUp" && route._tag !== "SignIn") return { model };
+  if (route._tag === "SignUp" && !model.acceptedTerms) {
+    return { model: { ...model, localError: local(ctx.locale, "termsRequired") } };
+  }
+  const callback = route._tag === "SignUp" ? invitationPath(model) : safeReturnTo(route.returnTo);
+  const target = routeFromPath(callback ?? "/");
+  const invitation = target._tag === "Invitation" ? target.token : undefined;
+  return {
+    model: { ...model, submitting: true, localError: null, submitFailure: null },
+    commands: [
+      apiCommand(
+        Message,
+        "Auth.StartGoogle",
+        startGoogleAuth({
+          path: "/sign-in/social",
+          callbackURL: callback ?? "/",
+          errorPath: href(route),
+          invitationToken: invitation,
+        }).pipe(Effect.map((redirected) => Message.StartedGoogle({ redirected }))),
+      ),
+    ],
+  };
+};
+
 const updateImpl = (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> =>
   Message.match(message, {
+    GotGoogleConfig: ({ enabled, callbackFailed }) => ({
+      model: {
+        ...model,
+        googleEnabled: enabled,
+        localError: callbackFailed
+          ? googleCopy({ locale: ctx.locale, key: "failed" })
+          : model.localError,
+      },
+    }),
+    ClickedGoogle: () => submitGoogle(model, ctx),
+    StartedGoogle: ({ redirected }) =>
+      redirected
+        ? { model }
+        : {
+            model: {
+              ...model,
+              submitting: false,
+              localError: googleCopy({ locale: ctx.locale, key: "failed" }),
+            },
+          },
     ChangedEmail: ({ value }) =>
       invitationPath(model) !== undefined || model.submitting
         ? { model }
@@ -1369,6 +1427,21 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
           <Lockup layout="horizontal" height={22} />
         </div>
         {body}
+        {model.googleEnabled &&
+        model.linkState === "idle" &&
+        (model.route._tag === "SignIn" ||
+          (model.route._tag === "SignUp" &&
+            (model.route.invitation === undefined ||
+              Remote.dataOf(model.invitation)?.status === "pending")))
+          ? [
+              <Button
+                label={googleCopy({ locale: ctx.locale, key: "continue" })}
+                variant="secondary"
+                disabled={model.submitting}
+                onClick={send(Message.ClickedGoogle())}
+              />,
+            ]
+          : []}
       </Card>
     </div>
   );

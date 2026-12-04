@@ -46,6 +46,37 @@ const decodeDemoShare = (token: string): SharedDocumentView => {
 };
 
 describe("Auth page (Screen 02)", () => {
+  test("passes the invitation token when starting Google sign-in from an invitation return path", async () => {
+    const route: Auth.Route = { _tag: "SignIn", returnTo: "/invite/invited-user" };
+    const ctx = ctxFor({ route, locale: "en", session: anonymous });
+    const { model } = Auth.init(route, ctx);
+    expect(Auth.update(model, Auth.Message.ClickedGoogle(), ctx).commands).toBeUndefined();
+    const enabled = Auth.update(
+      model,
+      Auth.Message.GotGoogleConfig({ enabled: true, callbackFailed: false }),
+      ctx,
+    ).model;
+    const starting = Auth.update(enabled, Auth.Message.ClickedGoogle(), ctx);
+    const wire = mockWire(async (request) => {
+      expect(new URL(request.url).pathname).toBe("/api/auth/sign-in/social");
+      expect(await request.json()).toMatchObject({
+        provider: "google",
+        callbackURL: "/invite/invited-user",
+        additionalData: { invitationToken: "invited-user" },
+      });
+      return Response.json({ url: "https://example.test/invalid-provider", redirect: true });
+    });
+    try {
+      const result = await run(starting.commands?.[0]);
+      expect(result).toEqual(Auth.Message.StartedGoogle({ redirected: false }));
+      const failed = Auth.update(starting.model, result, ctx).model;
+      expect(failed.submitting).toBe(false);
+      expect(failed.localError).toBe("Google sign-in failed. Try again.");
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
   test("keeps a live region mounted after a no-challenge response", async () => {
     const route: Auth.Route = { _tag: "ResetPassword" };
     const ctx = ctxFor({ route, locale: "en", session: anonymous });

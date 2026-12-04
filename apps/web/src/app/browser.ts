@@ -13,6 +13,14 @@ export const browserOrigin = () => {
     : location.origin;
 };
 
+export const leaveApp = (url: string) =>
+  Effect.try({
+    try: () => globalThis.location.assign(url),
+    catch: () => "navigation-failed" as const,
+  });
+
+export const currentSearch = () => globalThis.location?.search ?? "";
+
 export const fetchBrowser = ({
   request,
   options,

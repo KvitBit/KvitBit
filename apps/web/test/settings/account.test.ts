@@ -62,6 +62,35 @@ const mockFetch = (handle: (...args: Parameters<typeof fetch>) => Response | Pro
   );
 
 describe("Account & Security page (Screen 22)", () => {
+  test("explains the server's refusal to unlink the last sign-in method", async () => {
+    const route: Account.Route = { _tag: "Account", tab: "security" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const initial = Account.init(route, ctx);
+    const wire = mockWire(async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === "/api/auth/list-accounts") {
+        return Response.json([{ providerId: "google", id: "linked-google" }]);
+      }
+      expect(path).toBe("/api/auth/unlink-account");
+      expect(await request.json()).toEqual({ accountId: "linked-google" });
+      return Response.json({ code: "FAILED_TO_UNLINK_LAST_ACCOUNT" }, { status: 400 });
+    });
+    try {
+      const accounts = await runCommand(initial.commands, "LoadAccounts");
+      const loaded = Account.update(initial.model, accounts, ctx).model;
+      expect(loaded.security.googleAccount).toBe("linked-google");
+      const unlinking = Account.update(loaded, Account.Message.ClickedUnlinkGoogle(), ctx);
+      const result = await runCommand(unlinking.commands, "UnlinkGoogle");
+      const refused = Account.update(unlinking.model, result, ctx).model;
+      expect(refused.security.googleAccount).toBe("linked-google");
+      expect(refused.security.googleBusy).toBe(false);
+      const html = await renderText((send) => Account.view(refused, ctx, send));
+      expect(html).toContain("Set up another sign-in method before unlinking Google.");
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
   test("reports an empty JSON profile response as a failed save", async () => {
     const route: Account.Route = { _tag: "Account", tab: "profile" };
     const ctx = ctxFor({ route, locale: "en" });
