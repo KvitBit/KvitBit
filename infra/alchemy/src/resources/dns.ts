@@ -130,6 +130,18 @@ const declareDnsZone = Effect.fnUntraced(function* (
   if (config.mail !== undefined && domain === config.mail.domain) {
     yield* declareMailRecords(record, dnsName, config.mail, mailAddressData);
   }
+  const apexTxt = Arr.filter(
+    [
+      domain === config.mail?.domain ? config.mail.apexSpfTxt : undefined,
+      domain === "kvitbit.com"
+        ? "google-site-verification=3ZnEAwO8Fo8C69T3gXoCj4-cw8uAlnP7CRx_qwoYHTc"
+        : undefined,
+    ],
+    (value) => value !== undefined,
+  );
+  if (apexTxt.length > 0) {
+    yield* record("ApexSpfTxt", dnsName, "TXT", Arr.map(apexTxt, formatCloudDnsTxt));
+  }
   return zone.nameServers;
 });
 
@@ -157,7 +169,6 @@ const declareMailRecords = Effect.fnUntraced(function* (
     ["ResendDkimTxt", `resend._domainkey.${dnsName}`, "TXT", mail.resendDkimTxt],
     ["ResendSendMx", `send.${dnsName}`, "MX", mail.resendSendMx],
     ["ResendSendSpfTxt", `send.${dnsName}`, "TXT", mail.resendSendSpfTxt],
-    ["ApexSpfTxt", dnsName, "TXT", mail.apexSpfTxt],
     ["DmarcTxt", `_dmarc.${dnsName}`, "TXT", mail.dmarcTxt],
   ] as const;
   for (const [suffix, name, type, value] of authRecords) {

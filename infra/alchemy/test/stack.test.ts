@@ -2860,7 +2860,10 @@ describe("Pure-Alchemy Cloud DNS", () => {
     expect(api?.Type).toBe("GCP.ServiceUsage.ProjectService");
     expect(api?.Props).toEqual({ project: "kvitbit-prod", service: "dns.googleapis.com" });
     expect(
-      Arr.filter(EffectRecord.keys(compiled.resources), (id) => Str.startsWith("DnsZone-")(id)),
+      Arr.filter(
+        EffectRecord.keys(compiled.resources),
+        (id) => compiled.resources[id]?.Type === "GCP.DNS.ManagedZone",
+      ),
     ).toEqual(Arr.map(PROD_DNS_ZONES, (domain) => `DnsZone-${domain}`));
 
     const upstream = EffectRecord.singleton<string, Schema.Json>("CloudDnsApi", {
@@ -3036,6 +3039,21 @@ describe("Pure-Alchemy Cloud DNS", () => {
       type: "MX",
       ttl: 300,
       rrdatas: ["10 mx.kvitbit.com."],
+    });
+    expect(
+      await resolveOutputs(
+        resendCompiled.resources["DnsZone-kvitbit.com-ApexSpfTxt"]?.Props,
+        upstream,
+      ),
+    ).toEqual({
+      managedZone: "kvitbit-com-zone",
+      name: "kvitbit.com.",
+      type: "TXT",
+      ttl: 300,
+      rrdatas: [
+        '"v=spf1 -all"',
+        '"google-site-verification=3ZnEAwO8Fo8C69T3gXoCj4-cw8uAlnP7CRx_qwoYHTc"',
+      ],
     });
     expect(
       await resolveOutputs(
