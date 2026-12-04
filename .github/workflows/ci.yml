@@ -4,13 +4,11 @@ permissions:
   contents: read
 
 on:
-  push:
-    branches: ["renovate/**", "issue-pool/issue-*"]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 env:

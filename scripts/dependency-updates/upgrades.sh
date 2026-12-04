@@ -57,11 +57,15 @@ consider() {
     return
   fi
 
-  local key branch head run old_pr status=0
+  local key branch head run pr_info pr_number pr_is_draft pr_state status=0
   key=$(printf '%s' "$name@$version" | sha256sum | cut -c1-24)
   branch="renovate/dependency-$key"
-  old_pr=$(gh pr list --head "$branch" --state all --limit 1 --json number --jq '.[0].number // empty')
-  [[ -z $old_pr ]] || return 0
+  pr_info=$(gh pr list --head "$branch" --state all --limit 1 --json number,isDraft,state \
+    --jq '.[0] | select(. != null) | [.number, .isDraft, .state] | @tsv')
+  IFS=$'\t' read -r pr_number pr_is_draft pr_state <<< "$pr_info"
+  if [[ -n ${pr_number:-} && ( "$pr_state" != "OPEN" || "$pr_is_draft" != "true" ) ]]; then
+    return 0
+  fi
   head=$(git ls-remote --heads origin "refs/heads/$branch" | cut -f1)
   if [[ -z $head ]]; then
     git -C "$work" reset --hard "$base"
@@ -71,7 +75,7 @@ consider() {
       return 0
     fi
     if [[ $status != 0 ]]; then
-      ticket "Preparing the candidate for $name@$version failed in $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID. Inspect the failure, resolve it and pass CI before opening the PR."
+      ticket "Preparing the candidate for $name@$version failed in $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID. Inspect the failure, resolve it and pass CI before marking the PR ready."
       return
     fi
     if git -C "$work" diff --quiet; then return; fi
@@ -80,9 +84,16 @@ consider() {
     git -C "$work" -c user.name='Kvitbit Dependency Updates' -c user.email='dependency-updates@users.noreply.github.com' \
       commit -m "Update $name ($version)"
     git -C "$work" push origin "HEAD:refs/heads/$branch"
+    gh pr create --draft --head "$branch" --base "$DEFAULT_BRANCH" --title "Update $name ($version)" \
+      --body "Automated dependency update candidate. Waiting for CI before marking ready for review."
     return
   fi
-  run=$(gh run list --workflow ci.yml --branch "$branch" --commit "$head" --event push --limit 1 \
+  if [[ -z ${pr_number:-} ]]; then
+    gh pr create --draft --head "$branch" --base "$DEFAULT_BRANCH" --title "Update $name ($version)" \
+      --body "Automated dependency update candidate. Waiting for CI before marking ready for review."
+    return
+  fi
+  run=$(gh run list --workflow ci.yml --branch "$branch" --commit "$head" --event pull_request --limit 1 \
     --json conclusion,databaseId --jq '.[0] | select(. != null) | [.conclusion, .databaseId] | @tsv')
   local conclusion run_id
   IFS=$'\t' read -r conclusion run_id <<< "$run"
@@ -93,11 +104,11 @@ consider() {
       git show "$head:bun.lock" > "$scratch/checked.lock"
       git show "$head:bunfig.toml" > "$scratch/checked.toml"
       if ! gate "$scratch/checked.lock" "$scratch/checked-base.lock" "$scratch/checked.toml"; then return 0; fi
-      gh pr create --head "$branch" --base "$DEFAULT_BRANCH" --title "Update $name ($version)" \
-        --body "CI passed for $head. $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$run_id"
+      gh pr edit "$pr_number" --body "CI passed for $head. $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$run_id"
+      gh pr ready "$pr_number"
       ;;
     failure|timed_out|action_required|cancelled|stale|skipped|neutral)
-      ticket "CI failed for $name@$version on $head. Inspect $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$run_id and pass CI before opening the PR."
+      ticket "CI failed for $name@$version on $head (draft PR #$pr_number). Inspect $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$run_id and pass CI before marking the PR ready."
       ;;
   esac
 }

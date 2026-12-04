@@ -28,10 +28,10 @@ bunfig.toml. Generate the lockfile with
 \`npm exec --yes --package=bun@1.4.4 -- bun install --lockfile-only --ignore-scripts\`.
 Bun 1.4.4 supports exact-version exceptions during resolution. The pinned
 Bun 1.4.2 can install the resulting lockfile in frozen mode. Run the pre-install dependency policy
-and regenerate bun.nix. Push the issue-pool branch and wait for CI to pass
-on that commit before opening the upgrade PR. Record the source comparison
-and evidence in the PR. The updater will propose removing the exception
-once the version is seven days old.
+and regenerate bun.nix. Open a draft PR on the issue-pool branch and wait for
+CI to pass on that commit before marking it ready for review. Record the source
+comparison and evidence in the PR. The updater will propose removing the
+exception once the version is seven days old.
 `,
   };
 }
