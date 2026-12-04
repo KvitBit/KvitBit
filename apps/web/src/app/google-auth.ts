@@ -7,12 +7,30 @@ import { copy } from "./i18n";
 
 const hasGoogleSignIn = Schema.is(Schema.Struct({ googleSignInEnabled: Schema.Literal(true) }));
 
+export const GoogleCallbackError = Schema.NullOr(
+  Schema.Literals(["failed", "nonAuthoritativeEmail", "invitationEmailMismatch"]),
+);
+export type GoogleCallbackError = typeof GoogleCallbackError.Type;
+
+const googleCallbackError = (search: string): GoogleCallbackError => {
+  const params = new URLSearchParams(search);
+  if (!params.has("googleAuth")) return null;
+  switch (params.get("error")) {
+    case "google_email_not_authoritative":
+      return "nonAuthoritativeEmail";
+    case "google_invitation_email_mismatch":
+      return "invitationEmailMismatch";
+    default:
+      return "failed";
+  }
+};
+
 export const loadGoogleSignIn = <Message>(
-  result: (status: { enabled: boolean; callbackFailed: boolean }) => Message,
+  result: (status: { enabled: boolean; callbackError: GoogleCallbackError }) => Message,
 ) =>
   request(getPublicConfig, hasGoogleSignIn, () => false).pipe(
     Effect.map((enabled) =>
-      result({ enabled, callbackFailed: new URLSearchParams(currentSearch()).has("googleAuth") }),
+      result({ enabled, callbackError: googleCallbackError(currentSearch()) }),
     ),
   );
 
@@ -61,6 +79,10 @@ const translations = copy({
   en: {
     continue: "Continue with Google",
     failed: "Google sign-in failed. Try again.",
+    nonAuthoritativeEmail:
+      "Google sign-in requires a Gmail or Google Workspace address. If you use another address with Google, sign in with email first, then link Google under Account → Security.",
+    invitationEmailMismatch:
+      "Your Google account email does not match the invitation. Use the email address the invitation was sent to.",
     link: "Link Google account",
     unlink: "Unlink Google account",
     linkFailed: "Could not link your Google account. Try again.",
@@ -70,6 +92,10 @@ const translations = copy({
   cs: {
     continue: "Pokračovat přes Google",
     failed: "Přihlášení přes Google se nezdařilo. Zkuste to znovu.",
+    nonAuthoritativeEmail:
+      "K přihlášení přes Google potřebujete adresu Gmail nebo Google Workspace. Pokud u Googlu používáte jinou adresu, nejdřív se přihlaste e-mailem a pak propojte Google v části Účet → Zabezpečení.",
+    invitationEmailMismatch:
+      "E-mailová adresa vašeho účtu Google se neshoduje s adresou v pozvánce. Použijte e-mail, na který vám přišla pozvánka.",
     link: "Propojit účet Google",
     unlink: "Odpojit účet Google",
     linkFailed: "Účet Google se nepodařilo propojit. Zkuste to znovu.",

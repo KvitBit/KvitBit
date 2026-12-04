@@ -62,6 +62,27 @@ const mockFetch = (handle: (...args: Parameters<typeof fetch>) => Response | Pro
   );
 
 describe("Account & Security page (Screen 22)", () => {
+  test("hides Google controls when the provider is disabled for a linked account", async () => {
+    const route: Account.Route = { _tag: "Account", tab: "security" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const { model } = Account.init(route, ctx);
+    const loaded = Account.update(
+      model,
+      Account.Message.GotAccounts({ seq: 1, hasPassword: false, googleAccount: "linked-google" }),
+      ctx,
+    ).model;
+    const disabled = Account.update(
+      loaded,
+      Account.Message.GotGoogleConfig({ enabled: false, callbackError: "failed" }),
+      ctx,
+    ).model;
+    expect(disabled.security.googleAccount).toBe("linked-google");
+    expect(await renderText((send) => Account.view(disabled, ctx, send))).not.toContain("Google");
+    expect(
+      Account.update(disabled, Account.Message.ClickedUnlinkGoogle(), ctx).commands,
+    ).toBeUndefined();
+  });
+
   test("explains the server's refusal to unlink the last sign-in method", async () => {
     const route: Account.Route = { _tag: "Account", tab: "security" };
     const ctx = ctxFor({ route, locale: "en" });
@@ -79,7 +100,12 @@ describe("Account & Security page (Screen 22)", () => {
       const accounts = await runCommand(initial.commands, "LoadAccounts");
       const loaded = Account.update(initial.model, accounts, ctx).model;
       expect(loaded.security.googleAccount).toBe("linked-google");
-      const unlinking = Account.update(loaded, Account.Message.ClickedUnlinkGoogle(), ctx);
+      const enabled = Account.update(
+        loaded,
+        Account.Message.GotGoogleConfig({ enabled: true, callbackError: null }),
+        ctx,
+      ).model;
+      const unlinking = Account.update(enabled, Account.Message.ClickedUnlinkGoogle(), ctx);
       const result = await runCommand(unlinking.commands, "UnlinkGoogle");
       const refused = Account.update(unlinking.model, result, ctx).model;
       expect(refused.security.googleAccount).toBe("linked-google");
@@ -610,7 +636,7 @@ describe("Account & Security page (Screen 22)", () => {
       expect(Account.update(model, ask, ctx).model.security.removingId).toBeNull();
       const googleEnabled = Account.update(
         model,
-        Account.Message.GotGoogleConfig({ enabled: true, callbackFailed: false }),
+        Account.Message.GotGoogleConfig({ enabled: true, callbackError: null }),
         ctx,
       ).model;
       expect(Account.update(googleEnabled, ask, ctx).model.security.removingId).toBe("key-1");

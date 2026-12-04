@@ -18,7 +18,12 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { authFetch, Failure, failureFromUnknown } from "../../app/api";
 import { apiCommand, defineApiCommand, type PageCommand, RunApi } from "../../app/commands";
-import { googleCopy, loadGoogleSignIn, startGoogleAuth } from "../../app/google-auth";
+import {
+  GoogleCallbackError,
+  googleCopy,
+  loadGoogleSignIn,
+  startGoogleAuth,
+} from "../../app/google-auth";
 import { copy, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import {
@@ -83,7 +88,7 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
-  GotGoogleConfig: { enabled: Schema.Boolean, callbackFailed: Schema.Boolean },
+  GotGoogleConfig: { enabled: Schema.Boolean, callbackError: GoogleCallbackError },
   ClickedGoogle: {},
   StartedGoogle: { redirected: Schema.Boolean },
   ChangedEmail: { value: Schema.String },
@@ -430,13 +435,14 @@ const submitGoogle = (model: Model, ctx: PageContext): PageReturn<Model, Message
 
 const updateImpl = (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> =>
   Message.match(message, {
-    GotGoogleConfig: ({ enabled, callbackFailed }) => ({
+    GotGoogleConfig: ({ enabled, callbackError }) => ({
       model: {
         ...model,
         googleEnabled: enabled,
-        localError: callbackFailed
-          ? googleCopy({ locale: ctx.locale, key: "failed" })
-          : model.localError,
+        localError:
+          callbackError !== null
+            ? googleCopy({ locale: ctx.locale, key: callbackError })
+            : model.localError,
       },
     }),
     ClickedGoogle: () => submitGoogle(model, ctx),

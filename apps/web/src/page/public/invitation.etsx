@@ -13,7 +13,12 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { Failure } from "../../app/api";
 import { apiCommand, defineApiCommand } from "../../app/commands";
-import { googleCopy, loadGoogleSignIn, startGoogleAuth } from "../../app/google-auth";
+import {
+  GoogleCallbackError,
+  googleCopy,
+  loadGoogleSignIn,
+  startGoogleAuth,
+} from "../../app/google-auth";
 import { copy, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import {
@@ -44,7 +49,7 @@ export const Model = Schema.Struct({
   accepting: Schema.Boolean,
   googleEnabled: Schema.Boolean,
   startingGoogle: Schema.Boolean,
-  googleFailed: Schema.Boolean,
+  googleError: GoogleCallbackError,
   acceptFailure: Schema.NullOr(Failure),
   declined: Schema.Boolean,
   acceptedWorkspace: Schema.NullOr(WorkspaceSummary),
@@ -52,7 +57,7 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
-  GotGoogleConfig: { enabled: Schema.Boolean, callbackFailed: Schema.Boolean },
+  GotGoogleConfig: { enabled: Schema.Boolean, callbackError: GoogleCallbackError },
   ClickedGoogle: {},
   StartedGoogle: { redirected: Schema.Boolean },
   GotPeek: { seq: Remote.Seq, peek: InvitationPeek },
@@ -129,7 +134,7 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
         accepting: false,
         googleEnabled: false,
         startingGoogle: false,
-        googleFailed: false,
+        googleError: null,
         acceptFailure: null,
         declined: false,
         acceptedWorkspace: null,
@@ -148,7 +153,7 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
       accepting: false,
       googleEnabled: false,
       startingGoogle: false,
-      googleFailed: false,
+      googleError: null,
       acceptFailure: null,
       declined: false,
       acceptedWorkspace: null,
@@ -164,8 +169,8 @@ export const init: {
 
 const updateImpl = (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> =>
   Message.match(message, {
-    GotGoogleConfig: ({ enabled, callbackFailed }) => ({
-      model: { ...model, googleEnabled: enabled, googleFailed: callbackFailed },
+    GotGoogleConfig: ({ enabled, callbackError }) => ({
+      model: { ...model, googleEnabled: enabled, googleError: callbackError },
     }),
     ClickedGoogle: () => {
       if (
@@ -177,7 +182,7 @@ const updateImpl = (model: Model, message: Message, ctx: PageContext): PageRetur
       )
         return { model };
       return {
-        model: { ...model, startingGoogle: true, googleFailed: false },
+        model: { ...model, startingGoogle: true, googleError: null },
         commands: [
           apiCommand(
             Message,
@@ -196,7 +201,7 @@ const updateImpl = (model: Model, message: Message, ctx: PageContext): PageRetur
       redirected
         ? { model }
         : {
-            model: { ...model, startingGoogle: false, googleFailed: true },
+            model: { ...model, startingGoogle: false, googleError: "failed" },
           },
     GotPeek: ({ seq, peek }) => ({
       model: { ...model, peek: Remote.succeed(model.peek, seq, peek) },
@@ -362,8 +367,13 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
         {model.acceptFailure !== null
           ? [<Banner text={failureMessage(t, model.acceptFailure)} tone="error" />]
           : []}
-        {model.googleFailed
-          ? [<Banner text={googleCopy({ locale: ctx.locale, key: "failed" })} tone="error" />]
+        {model.googleError !== null
+          ? [
+              <Banner
+                text={googleCopy({ locale: ctx.locale, key: model.googleError })}
+                tone="error"
+              />,
+            ]
           : []}
         {invitationActions(model, ctx, send, t, peek, wrongAccount)}
       </Card>

@@ -144,7 +144,7 @@ describe("Workspace Invitation Landing page (Screen 05)", () => {
     );
     const enabled = Invitation.update(
       model,
-      Invitation.Message.GotGoogleConfig({ enabled: true, callbackFailed: false }),
+      Invitation.Message.GotGoogleConfig({ enabled: true, callbackError: null }),
       ctx,
     ).model;
     const ready = Invitation.update(
@@ -165,6 +165,7 @@ describe("Workspace Invitation Landing page (Screen 05)", () => {
       expect(await observed?.json()).toMatchObject({
         provider: "google",
         callbackURL: "/invite/demo-pending",
+        errorCallbackURL: "/invite/demo-pending?googleAuth=failed",
         additionalData: { invitationToken: "demo-pending" },
       });
       expect(result).toEqual(Invitation.Message.StartedGoogle({ redirected: false }));

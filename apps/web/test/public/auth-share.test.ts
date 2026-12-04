@@ -57,7 +57,7 @@ describe("Auth page (Screen 02)", () => {
     expect(Auth.update(model, Auth.Message.ClickedGoogle(), ctx).commands).toBeUndefined();
     const enabled = Auth.update(
       model,
-      Auth.Message.GotGoogleConfig({ enabled: true, callbackFailed: false }),
+      Auth.Message.GotGoogleConfig({ enabled: true, callbackError: null }),
       ctx,
     ).model;
     const ready = Auth.update(enabled, Auth.Message.ToggledTerms({ checked: true }), ctx).model;
@@ -74,6 +74,10 @@ describe("Auth page (Screen 02)", () => {
       expect(await observed?.json()).toMatchObject({
         provider: "google",
         callbackURL: "/invite/invited-user",
+        errorCallbackURL:
+          route._tag === "SignIn"
+            ? "/sign-in?returnTo=%2Finvite%2Finvited-user&googleAuth=failed"
+            : "/sign-up?invitation=invited-user&googleAuth=failed",
         additionalData: { invitationToken: "invited-user" },
       });
       expect(result).toEqual(Auth.Message.StartedGoogle({ redirected: false }));

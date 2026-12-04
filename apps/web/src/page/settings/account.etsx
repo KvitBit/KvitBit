@@ -30,7 +30,13 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { authFetch, Failure, failureFromUnknown, request } from "../../app/api";
 import { apiCommand as cmd } from "../../app/commands";
-import { googleCopy, loadGoogleSignIn, startGoogleAuth, unlinkGoogle } from "../../app/google-auth";
+import {
+  GoogleCallbackError,
+  googleCopy,
+  loadGoogleSignIn,
+  startGoogleAuth,
+  unlinkGoogle,
+} from "../../app/google-auth";
 import { textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import {
@@ -223,7 +229,7 @@ export const Message = UiSchema.TaggedEnum({
     hasPassword: Schema.Boolean,
     googleAccount: Schema.NullOr(Schema.String),
   },
-  GotGoogleConfig: { enabled: Schema.Boolean, callbackFailed: Schema.Boolean },
+  GotGoogleConfig: { enabled: Schema.Boolean, callbackError: GoogleCallbackError },
   ClickedLinkGoogle: {},
   ClickedUnlinkGoogle: {},
   StartedGoogleLink: { redirected: Schema.Boolean },
@@ -1337,13 +1343,13 @@ const cmdUnlinkGoogle = (accountId: string) =>
 
 const googleHandlers = (model: Model) =>
   ({
-    GotGoogleConfig: ({ enabled, callbackFailed }) => ({
+    GotGoogleConfig: ({ enabled, callbackError }) => ({
       model: {
         ...model,
         security: {
           ...model.security,
           googleEnabled: enabled,
-          googleError: callbackFailed ? "linkFailed" : model.security.googleError,
+          googleError: callbackError !== null ? "linkFailed" : model.security.googleError,
         },
       },
     }),
@@ -1384,6 +1390,7 @@ const googleHandlers = (model: Model) =>
     ClickedUnlinkGoogle: () => {
       const security = model.security;
       if (
+        !security.googleEnabled ||
         security.googleBusy ||
         security.googleAccount === null ||
         security.hasPassword._tag !== "Loaded"
@@ -2070,7 +2077,7 @@ const viewRemovePasskeyDialog = (
 const viewGoogleAccount = (model: Model, ctx: PageContext, send: Send<Message>) => {
   const security = model.security;
   const linked = security.googleAccount !== null;
-  if (!security.googleEnabled && !linked && security.googleError === null) return [];
+  if (!security.googleEnabled) return [];
   return [
     <Card>
       <CardTitle title="Google" />
@@ -2082,17 +2089,13 @@ const viewGoogleAccount = (model: Model, ctx: PageContext, send: Send<Message>) 
               text={googleCopy({ locale: ctx.locale, key: security.googleError })}
             />,
           ]}
-      {linked || security.googleEnabled
-        ? [
-            <Button
-              label={googleCopy({ locale: ctx.locale, key: linked ? "unlink" : "link" })}
-              variant="secondary"
-              busy={security.googleBusy}
-              disabled={security.hasPassword._tag !== "Loaded"}
-              onClick={send(linked ? Message.ClickedUnlinkGoogle() : Message.ClickedLinkGoogle())}
-            />,
-          ]
-        : []}
+      <Button
+        label={googleCopy({ locale: ctx.locale, key: linked ? "unlink" : "link" })}
+        variant="secondary"
+        busy={security.googleBusy}
+        disabled={security.hasPassword._tag !== "Loaded"}
+        onClick={send(linked ? Message.ClickedUnlinkGoogle() : Message.ClickedLinkGoogle())}
+      />
     </Card>,
   ];
 };
