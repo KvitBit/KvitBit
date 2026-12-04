@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { httpMcpToolName, mcpToolDiscovery } from "@kvitbit/api-contract";
 import { NotificationsModule, ReportsModule, userOperationPort } from "@kvitbit/core";
 import * as Arr from "effect/Array";
 import * as Rec from "effect/Record";
@@ -59,6 +60,36 @@ test("every core operation has an HTTP, MCP, web, and mobile disposition", () =>
     }
   }
   expect(issues).toEqual([]);
+});
+
+test("binary operations hand off to signed MCP transfers", () => {
+  const transfers = Arr.flatMap(Arr.fromIterable(httpEndpointPolicies), ([id, policy]) =>
+    "transfer" in policy && policy.transfer !== undefined
+      ? [[id, policy.transfer.direction] as const]
+      : [],
+  );
+  expect(new Map(transfers)).toEqual(
+    new Map([
+      ["branding.previewPdf", "download"],
+      ["branding.putImage", "upload"],
+      ["branding.getImage", "download"],
+      ["expenses.attach", "upload"],
+      ["reports.export", "download"],
+      ["reports.exportFile", "download"],
+    ]),
+  );
+  const advertised = new Map(
+    Arr.flatMap(mcpToolDiscovery, (tool) =>
+      "transfer" in tool ? [[tool.name, tool.transfer] as const] : [],
+    ),
+  );
+  for (const [id, direction] of transfers) {
+    expect(advertised.get(httpMcpToolName(id))).toBe(direction);
+  }
+  const reasons = Arr.flatMap(Arr.fromIterable(httpEndpointPolicies.values()), (policy) =>
+    "channel" in policy ? [policy.channel] : [],
+  );
+  expect(Arr.filter(reasons, Str.includes("file transfer"))).toEqual([]);
 });
 
 test("worker entry points are absent from public core namespaces", () => {

@@ -20,7 +20,7 @@ Effect spellings follow `effect@4.1.4` (`effect/http-api` in the 4.x line; core-
 | Retry safety | `Idempotency-Key` header maps to `RequestOptions.requestKey`. MCP derives the key itself. |
 | Pagination | `cursor` + `limit` (1 to 100, default 50) + typed filters; response is core `Page`. Bounded collections return plain arrays. |
 | Errors | The five core `Schema.TaggedError`s keep their own status. The edge adds seven edge errors (section 3.3). |
-| Binary | Uploads are `multipart/form-data` with one part named `file`. HTTP downloads use authenticated `GET`s. MCP PDF tools can return a signed download link. |
+| Binary | Uploads are `multipart/form-data` with one part named `file`. HTTP downloads use authenticated `GET`s. MCP PDF tools can return a signed download link, and binary MCP tools return signed transfer links (section 6.10). |
 | Theme | Material 3 `ThemeSource` (preset, seed, or Material Theme Builder JSON) on account preferences and on Workspace branding, resolved server-side to `ResolvedTheme`. |
 | MCP | Stateless Streamable HTTP at `/mcp` with OAuth 2.1. The tool catalog combines legacy tools and tools derived from the HTTP contract. Explicit issuance and delivery tools require preview and confirmation. |
 
@@ -1391,9 +1391,9 @@ The dispatcher sends the operation through the registered HTTP handler in the sa
 |---|---|---|
 | Templates and recurring schedules | Get, create, update, and archive templates. Set, remove, and resume schedules. List runs. | The original tools list templates and create documents from them. |
 | Documents, sharing, and payments | Preview documents, email, final invoices, and credit notes. Discard a draft, unlock or cancel, create or revoke share links, list views, and remove a payment. | Existing issue, send, credit, final invoice, and issued-template tools require confirmation. Recording a payment retains its existing behavior, including automatic Payment Tax Document issuance when applicable. |
-| Contacts, price lists, expenses | Get and archive contacts. Create, update, and archive price-list items. Edit and remove expenses and detach attachments. | The attachment-read resource already downloads attachments up to its blob limit. Upload uses HTTP multipart and needs an MCP file input contract. |
-| Workspace, team, and branding | Edit issuing details and settings. Manage bank accounts and numbering series. Manage members and invitations. Read or update branding and remove images. | Closing a Workspace and transferring ownership require a fresh session. Membership removal and leave revoke credentials in the same transaction as the confirmation claim. Branding PDF preview and image transfer need a file transport. Credential management requires a session. |
-| Reports and address books | Dashboard, data export creation and status, and address-book management, browsing, adoption, and refresh. | Report and data-export downloads stream bytes. The JSON tool adapter has no streaming file response. |
+| Contacts, price lists, expenses | Get and archive contacts. Create, update, and archive price-list items. Edit and remove expenses and detach attachments. Upload attachments through a signed transfer link (section 6.10). | The attachment-read resource already downloads attachments up to its blob limit. |
+| Workspace, team, and branding | Edit issuing details and settings. Manage bank accounts and numbering series. Manage members and invitations. Read or update branding and remove images. Preview branding as a PDF and download or upload branding images through signed transfer links (section 6.10). | Closing a Workspace and transferring ownership require a fresh session. Membership removal and leave revoke credentials in the same transaction as the confirmation claim. Credential management requires a session. |
+| Reports and address books | Dashboard, data export creation and status, and address-book management, browsing, adoption, and refresh. Report and data-export downloads through signed transfer links (section 6.10). | None. |
 | Account, public access, notifications, and imports | Existing registry lookup remains available to a scoped Workspace grant. | Account, push, OAuth, and webhook administration need a session. Share and invitation visitors use their own tokens. Public configuration, bot challenge, and theme endpoints serve client setup and presentation. Bulk imports need per-area grant checks. |
 
 Web and mobile share the business endpoints above. WebMCP navigation, browser downloads, the browser feedback form, device capture and sharing, offline queues, app updates, and bot-proof solving belong to the client or its HTTP transport. They do not add Workspace operations to the MCP grant. WebMCP's in-page draft tool calls the same document draft endpoint as the apps.
@@ -1560,6 +1560,37 @@ An `accountant`, or any Member on a `read` grant, can never write through MCP. F
 4. Core enforces role ∩ scopes inside every method (rule R1), whatever the adapter does. Demoting a Member to `accountant` takes effect on the next request without touching tokens.
 
 Audit: MCP writes are attributed to the Member with `channel: "mcp"`. Flow 10.10 wants "X via <client name>"; that needs G7.
+
+### 6.10 File transfers
+
+A JSON tool cannot carry a streamed file, so binary HTTP operations hand the bytes off to a short-lived signed HTTPS link. `mcpDiscovery.ts` marks each one with `transfer`. Every other HTTP operation has a JSON tool, a resource, or a stated exclusion.
+
+| Tool | HTTP operation | Direction | Action | Mode | Limits |
+|---|---|---|---|---|---|
+| `branding_preview_pdf` | `branding.previewPdf` | download | `workspace.settings` | 1 | `application/pdf`, preview rate limit |
+| `branding_get_image` | `branding.getImage` | download | `workspace.read` | 1 | stored PNG or JPEG |
+| `reports_export` | `reports.export` | download | `report.export` | 1 | CSV or PDF |
+| `reports_export_file` | `reports.exportFile` | download | `report.export` | 1 | ZIP; `Conflict` while the export runs |
+| `branding_put_image` | `branding.putImage` | upload (`PUT`) | `workspace.settings` | 2 | 2 MB, PNG or JPEG |
+| `expenses_attach` | `expenses.attach` | upload (`POST`) | `expense.write` | 1 | 20 MB, PDF, JPEG, PNG or HEIC |
+
+- The tool validates its arguments like any generated tool, then returns `result: { _tag: "FileTransfer", direction, method, url, expiresAt, upload? }`. `upload` names the multipart part `file`, its byte limit and its content types. The tool does not touch the file.
+- The URL is `/mcp/transfers?token=<payload>.<HMAC-SHA256>`. The payload binds the Workspace, user, grant, the grant's scopes at minting, locale, the operation ID, and the exact API path, query and JSON body. It shares the `get_document_pdf` link's key, derived from the auth secret, and the signed text carries its own prefix so neither token verifies as the other. Tokens over 6 KB are refused at minting (`-32602`).
+- Links expire after 10 minutes (`MCP_TRANSFER_TTL_SECONDS`). They need no other credential and may be reused until expiry; each upload redemption runs the operation again, so a second attachment upload adds a second attachment.
+- Redemption reloads the grant: the consent row, its user and an enabled client must still exist, and the effective scopes are the minted scopes that consent still grants. It then enters the Workspace, so membership and role are rechecked, and replays the bound request through the API handler as that principal. The handler's own decoding, size and MIME checks, core authorization and errors apply unchanged.
+- Responses carry `Cache-Control: private, no-store`, `Referrer-Policy: no-referrer` and `X-Content-Type-Options: nosniff`.
+
+| Condition | Status |
+|---|---|
+| Bad signature, malformed or expired token, revoked grant, removed member, or a target outside the grant's Workspace | 404 |
+| Wrong HTTP method | 405 with `Allow` |
+| Upload body not `multipart/form-data` | 415 |
+| Declared upload body over the limit plus 64 KB of envelope, or a file part over the limit | 413 |
+| Role or grant no longer allows the action | 403 |
+| Grant lookup or Workspace entry unavailable | 503 |
+| Any other API failure | the API's status and error body |
+
+Out of scope: the `get_document_pdf` signed link keeps its own path and payload, and bulk import stays excluded.
 
 ---
 

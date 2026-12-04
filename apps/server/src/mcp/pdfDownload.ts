@@ -25,6 +25,7 @@ import { CryptoHasher } from "bun";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -50,10 +51,17 @@ type PdfDownloadPayload = typeof PdfDownloadPayload.Type;
 const encodePayload = Schema.encodeEffect(Schema.fromJsonString(PdfDownloadPayload));
 const decodePayload = Schema.decodeUnknownEffect(Schema.fromJsonString(PdfDownloadPayload));
 
-const signEncodedPayload = (key: Uint8Array, encodedPayload: string): string =>
-  new CryptoHasher("sha256", key).update(encodedPayload).digest("base64url");
+export const signEncodedPayload: {
+  (encodedPayload: string): (key: Uint8Array) => string;
+  (key: Uint8Array, encodedPayload: string): string;
+} = Fn.dual(2, (key: Uint8Array, encodedPayload: string): string =>
+  new CryptoHasher("sha256", key).update(encodedPayload).digest("base64url"),
+);
 
-const signaturesMatch = (expected: string, actual: string): boolean => {
+export const signaturesMatch: {
+  (actual: string): (expected: string) => boolean;
+  (expected: string, actual: string): boolean;
+} = Fn.dual(2, (expected: string, actual: string): boolean => {
   const expectedBuf = Buffer.from(expected, "utf8");
   const actualBuf = Buffer.from(actual, "utf8");
   if (expectedBuf.byteLength !== actualBuf.byteLength) return false;
@@ -62,7 +70,7 @@ const signaturesMatch = (expected: string, actual: string): boolean => {
     diff |= (expectedBuf[i] ?? 0) ^ (actualBuf[i] ?? 0);
   }
   return diff === 0;
-};
+});
 
 export interface MintedPdfDownload {
   readonly url: string;
@@ -152,7 +160,12 @@ const errorResponse = (status: number, error: string) =>
 
 const decodeGrantScopes = Schema.decodeUnknownOption(Schema.Array(Scope));
 
-const loadPdfGrant = Effect.fnUntraced(function* (payload: PdfDownloadPayload) {
+/** Reloads a live grant: the consent row, its user and an enabled client. */
+export const loadGrant = Effect.fnUntraced(function* (payload: {
+  readonly g: string;
+  readonly w: WorkspaceId;
+  readonly u: UserId;
+}) {
   const sql = yield* SqlClient.SqlClient;
   const [grant] = yield* sql<{
     readonly email: string;
@@ -175,6 +188,7 @@ const loadPdfGrant = Effect.fnUntraced(function* (payload: PdfDownloadPayload) {
   return Option.some({
     email: grant.email,
     scopes: normalizeScopes(scopes.value),
+    clientId: grant.client_id,
     clientName: grant.client_name ?? grant.client_id,
   });
 });
@@ -188,7 +202,7 @@ export const handlePdfDownload = Effect.fn("handlePdfDownload")(function* (
   if (Option.isNone(verified)) return invalidDownloadResponse;
 
   const payload = verified.value;
-  const lookup = yield* loadPdfGrant(payload).pipe(Effect.result);
+  const lookup = yield* loadGrant(payload).pipe(Effect.result);
   if (lookup._tag === "Failure") return errorResponse(503, "Document PDF temporarily unavailable");
   if (Option.isNone(lookup.success)) return invalidDownloadResponse;
   const grant = lookup.success.value;
