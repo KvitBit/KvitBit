@@ -62,7 +62,7 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
     });
     const app = harness;
     const email = "google-and-passkey@example.cz";
-    const post = (path: string, body: Schema.Json, authentication?: HeadersInit) => {
+    const post = (path: string, body: Schema.Json, authentication?: Record<string, string>) => {
       const headers = new Headers(authentication);
       headers.set("content-type", "application/json");
       headers.set("origin", ORIGIN);
