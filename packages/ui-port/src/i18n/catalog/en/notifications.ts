@@ -67,6 +67,7 @@ export const notifications = {
   "account.pushDevices.blocked": "Allow notifications in Android settings, then try again.",
   "account.pushDevices.openSettings": "Open Android settings",
   "account.pushDevices.unsupported": "Push enrollment is unavailable on this device.",
+  "account.pushDevices.enrollFailed": "Push could not be enabled. Try again.",
   "account.pushDevices.intro": "Phones and browsers that receive push notifications.",
   "account.pushDevices.empty": "No devices receive push notifications yet.",
   "account.pushDevices.lastSeen": "Last seen {date}",
