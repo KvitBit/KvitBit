@@ -19,7 +19,7 @@ export const poolLabels = [
   plannedLabel,
   approvalNeededLabel,
 ] as const;
-export const claimedLabel = "visual-feedback:claimed";
+export const claimedLabel = "pool:claimed";
 
 interface Issue {
   number: number;

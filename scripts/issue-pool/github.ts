@@ -189,7 +189,7 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
         "-f",
         "color=5319e7",
         "-f",
-        "description=Assigned to the Kvitbit issue pool",
+        "description=Issue picked up by the autonomous issue pool",
       ).pipe(
         Effect.asVoid,
         Effect.catch((error) =>

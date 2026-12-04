@@ -9,6 +9,7 @@ speaker's T3 lineage, completed member tasks, and final reply for the current
 approval event. It records the verdict and task ID on the issue before it adds
 `planned` and removes `approval-needed`. The implementation worker follows
 the recorded decision.
+The dispatcher uses `pool:claimed` to mark issues it has picked up.
 
 For work that needs Filip, the decision worker leaves a brief in T3 and the
 dispatcher adds `awaiting-approval`. If a finished worker leaves no usable
