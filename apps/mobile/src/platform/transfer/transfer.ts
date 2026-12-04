@@ -26,8 +26,8 @@ import { tryPlatform } from "../platform-effect";
 import {
   apiUrl,
   authHeaders,
-  dispositionFileName,
   done,
+  downloadedFile,
   errorFromResponse,
   failed,
   isSuccess,
@@ -108,16 +108,15 @@ const download = Effect.fn("NativeTransfer.download")(function* (
     );
   }
   const info = yield* fromMobilePromise(() => getInfoAsync(response.uri));
-  return done({
-    ref: response.uri,
-    name: dispositionFileName({
-      header: header(response.headers, "content-disposition"),
-      fallback: req.filename,
+  return done(
+    downloadedFile({
+      ref: response.uri,
+      size: info.exists ? info.size : 0,
+      request: req,
+      disposition: header(response.headers, "content-disposition"),
+      contentType: header(response.headers, "content-type"),
     }),
-    contentType:
-      header(response.headers, "content-type") ?? req.contentType ?? "application/octet-stream",
-    size: info.exists ? info.size : 0,
-  });
+  );
 });
 
 export const makeTransfer = (target: TransferTarget): Transfer => {

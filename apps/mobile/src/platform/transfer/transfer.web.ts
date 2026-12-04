@@ -16,8 +16,8 @@ import { tryPlatform } from "../platform-effect";
 import {
   apiUrl,
   authHeaders,
-  dispositionFileName,
   done,
+  downloadedFile,
   errorFromResponse,
   failed,
   isSuccess,
@@ -111,17 +111,15 @@ const download = Effect.fn("WebTransfer.download")(function* (
   }
   const blob = yield* fromMobilePromise(() => response.blob());
   const ref = yield* tryPlatform(() => URL.createObjectURL(blob));
-  const contentType = blob.type === "" ? req.contentType : blob.type;
-  return done({
-    ref,
-    name: dispositionFileName({
-      header: response.headers.get("content-disposition"),
-      fallback: req.filename,
+  return done(
+    downloadedFile({
+      ref,
+      size: blob.size,
+      request: req,
+      disposition: response.headers.get("content-disposition"),
+      contentType: blob.type,
     }),
-    contentType:
-      contentType === undefined || contentType === "" ? "application/octet-stream" : contentType,
-    size: blob.size,
-  });
+  );
 });
 
 export const makeTransfer = (target: TransferTarget): Transfer => ({

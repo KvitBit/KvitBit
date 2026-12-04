@@ -156,3 +156,24 @@ export const dispositionFileName = ({
   const name = decoded ?? quotedFilename.exec(header)?.[1] ?? bareFilename.exec(header)?.[1];
   return name === undefined || EffectString.trim(name) === "" ? fallback : name;
 };
+
+/** The saved download: the server's name and media type win over the request's fallbacks. */
+export const downloadedFile = (input: {
+  readonly ref: string;
+  readonly size: number;
+  readonly request: { readonly filename: string; readonly contentType?: string | undefined };
+  readonly disposition: string | null;
+  readonly contentType: string | null;
+}): SavedFile => {
+  const contentType =
+    input.contentType === null || input.contentType === ""
+      ? input.request.contentType
+      : input.contentType;
+  return {
+    ref: input.ref,
+    name: dispositionFileName({ header: input.disposition, fallback: input.request.filename }),
+    contentType:
+      contentType === undefined || contentType === "" ? "application/octet-stream" : contentType,
+    size: input.size,
+  };
+};
