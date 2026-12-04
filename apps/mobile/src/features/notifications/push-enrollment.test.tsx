@@ -157,14 +157,18 @@ describe("push enrollment against a stub API", () => {
     server.stop(true);
   });
 
-  const render = (push: NativePush, screenKey = 0) =>
+  const render = (
+    push: NativePush,
+    screenKey = 0,
+    loaded: ReadonlyArray<PushDeviceView> = [existing],
+  ) =>
     root.render(
       <TestProviders>
         <ApiProvider token="tok" origin={server.url.origin}>
           <PushEnrollmentProvider push={push} accountId={String(accountId)}>
             <PushDevicesProbe
               key={screenKey}
-              loaded={[existing]}
+              loaded={loaded}
               sink={(devices: Devices) => {
                 latest = devices;
               }}
@@ -255,6 +259,29 @@ describe("push enrollment against a stub API", () => {
     });
     expect(current().registered[0]).toEqual(androidView(ROTATED_ID));
     expect([...deviceIds]).toEqual([ROTATED_ID]);
+  });
+
+  test("rotation removes the old device from an already loaded settings list", async () => {
+    const fake = fakePush("granted", TOKEN_1);
+    await render(fake.push);
+    current().enroll();
+    await waitForRender({
+      check: () => current().registered.length === 1 && fake.watched(),
+      attempts: 50,
+      label: "enroll and watch",
+    });
+
+    await render(fake.push, 1, [androidView(ANDROID_ID)]);
+    expect(Arr.map(current().devices, (device) => device.id)).toEqual([ANDROID_ID]);
+
+    fake.emit(TOKEN_2);
+    await waitForRender({
+      check: () => current().removed.has(ANDROID_ID) && current().registered[0]?.id === ROTATED_ID,
+      attempts: 50,
+      label: "rotated row after remount",
+    });
+    expect([...deviceIds]).toEqual([ROTATED_ID]);
+    expect(Arr.map(current().devices, (device) => device.id)).toEqual([ROTATED_ID]);
   });
 
   test("restores a validated enrollment when the same account restarts", async () => {

@@ -68,6 +68,9 @@ export function usePushDevices(loaded: ReadonlyArray<PushDeviceView>) {
   // A fresh device list wins over registrations made before this screen opened.
   const registered = Arr.filter(enrollment.registered, (row) => !loadedEnrollment.includes(row));
   const registeredIds = new Set(Arr.map(registered, (device) => device.id));
-  const rows = [...registered, ...Arr.filter(devices, (device) => !registeredIds.has(device.id))];
+  const rows = [
+    ...registered,
+    ...Arr.filter(devices, ({ id }) => !(registeredIds.has(id) || enrollment.removed.has(id))),
+  ];
   return { ...state, ...enrollment, devices: rows, error: error ?? enrollment.error, test, remove };
 }
