@@ -29,6 +29,7 @@ import {
 } from "../../app/page";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
+import { GoogleButton } from "../../ui/google-button.etsx";
 import type { Markup } from "../../ui/html";
 import { Icon } from "../../ui/icons.etsx";
 import { Badge, Banner, Button, Card, Dl, LinkButton } from "../../ui/kit.etsx";
@@ -432,9 +433,8 @@ const invitationActions = (
       </div>,
       ...(model.googleEnabled
         ? [
-            <Button
+            <GoogleButton
               label={googleCopy({ locale: ctx.locale, key: "continue" })}
-              variant="secondary"
               busy={model.startingGoogle}
               onClick={send(Message.ClickedGoogle())}
             />,

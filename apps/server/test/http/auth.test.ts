@@ -108,6 +108,27 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
     expect([google.status, passkey.status].sort((left, right) => left - right)).toEqual([200, 400]);
   });
 
+  test("a Google callback without state returns to sign-in with a Google error", async () => {
+    harness = makeHarness({ config: { googleOAuth } });
+    const callback = await harness.fetch("/api/auth/callback/google?code=fixture");
+    expect(callback.status).toBe(303);
+    expect(callback.headers.get("location")).toBe("/sign-in?googleAuth=failed");
+  });
+
+  test("an invalid magic link retains its own sign-in error", async () => {
+    harness = makeHarness({ config: { googleOAuth } });
+    const callback = encodeURIComponent("/sign-in?magic=complete");
+    const response = await harness.fetch(
+      `/api/auth/magic-link/verify?token=expiredFixture&callbackURL=${callback}`,
+    );
+    const location = new URL(response.headers.get("location") ?? "/", ORIGIN);
+    expect(response.status).toBe(302);
+    expect(location.pathname).toBe("/sign-in");
+    expect(location.searchParams.get("magic")).toBe("complete");
+    expect(location.searchParams.get("error")).toBe("INVALID_TOKEN");
+    expect(location.searchParams.has("googleAuth")).toBe(false);
+  });
+
   test("mobile prepares a single-use ticket and starts a real Better Auth Google redirect", async () => {
     harness = makeHarness({ config: { googleOAuth } });
     const path = "/api/auth/google-mobile";

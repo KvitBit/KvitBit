@@ -36,6 +36,7 @@ import * as Remote from "../../app/remote";
 import { href, magicSignInCallback, routeFromPath, safeReturnTo } from "../../app/routing";
 import { performPasskeyAuthentication } from "../../app/webauthn";
 import { Lockup, MarkLoader } from "../../ui/brand.etsx";
+import { GoogleButton } from "../../ui/google-button.etsx";
 import type { Markup } from "../../ui/html";
 import { Icon } from "../../ui/icons.etsx";
 import { Banner, Button, Card, Checkbox, Segmented, TextField } from "../../ui/kit.etsx";
@@ -1440,9 +1441,8 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
             (model.route.invitation === undefined ||
               Remote.dataOf(model.invitation)?.status === "pending")))
           ? [
-              <Button
+              <GoogleButton
                 label={googleCopy({ locale: ctx.locale, key: "continue" })}
-                variant="secondary"
                 disabled={model.submitting}
                 onClick={send(Message.ClickedGoogle())}
               />,

@@ -153,7 +153,11 @@ const complete = Effect.fn("GoogleMobile.complete")(function* (
   const location = response.headers.get("location");
   if (location === null) return response;
   const destination = new URL(location, origin);
-  if (destination.origin !== origin || destination.pathname !== finishPath) return response;
+  if (destination.origin !== origin) return response;
+  if (destination.pathname === "/api/auth/error" && destination.searchParams.has("error")) {
+    return redirect("/sign-in?googleAuth=failed", response);
+  }
+  if (destination.pathname !== finishPath) return response;
   const flow = destination.searchParams.get("flow");
   if (flow === null || !key.test(flow)) return browserError();
   const challenge = yield* consumeTicket(sql, flow, "google-mobile:flow");

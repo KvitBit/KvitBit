@@ -70,7 +70,7 @@ const isSessionResponse = Schema.is(
   }),
 );
 
-const fromWebResponse = Effect.fn("fromAuthWebResponse")(function* (
+export const fromWebResponse = Effect.fn("fromAuthWebResponse")(function* (
   response: Response,
   sessionRequest?: {
     readonly hasCookie: boolean;
@@ -78,37 +78,24 @@ const fromWebResponse = Effect.fn("fromAuthWebResponse")(function* (
     readonly sql: SqlClient.SqlClient;
   },
 ) {
-  const buffer = yield* fromAuthPromise(() => response.arrayBuffer()).pipe(Effect.orDie);
-  const bytes = new Uint8Array(buffer);
-  const headers: Record<string, string | ReadonlyArray<string>> = {};
-  const setCookies = response.headers.getSetCookie?.() ?? [];
-  response.headers.forEach((value, key) => {
-    if (Str.toLowerCase(key) === "set-cookie") return;
-    headers[key] = value;
-  });
-  if (setCookies.length > 0) {
-    headers["set-cookie"] = setCookies;
-  }
   if (sessionRequest !== undefined && response.ok) {
-    const session = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(
-      new TextDecoder().decode(bytes),
-    ).pipe(Effect.orElseSucceed(() => null));
+    const body = yield* fromAuthPromise(() => response.clone().text()).pipe(Effect.orDie);
+    const session = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(body).pipe(
+      Effect.orElseSucceed(() => null),
+    );
     if (isSessionResponse(session)) {
       const feedbackEnabled =
         sessionRequest.hasCookie &&
         (yield* canSubmitFeedback(sessionRequest.sql, sessionRequest.feedback, session.user));
-      const responseHeaders = EffectRecord.remove(headers, "content-length");
-      responseHeaders["cache-control"] = "no-store";
-      return HttpServerResponse.jsonUnsafe(
-        { ...session, feedbackEnabled },
-        { status: response.status, headers: responseHeaders },
+      const headers = new Headers(response.headers);
+      headers.delete("content-length");
+      headers.set("cache-control", "no-store");
+      return HttpServerResponse.fromWeb(
+        Response.json({ ...session, feedbackEnabled }, { status: response.status, headers }),
       );
     }
   }
-  return HttpServerResponse.uint8Array(bytes, {
-    status: response.status,
-    headers,
-  });
+  return HttpServerResponse.fromWeb(response);
 });
 
 /** Registers `/api/auth/*` and both RFC 8414 metadata paths on `HttpRouter`. */
