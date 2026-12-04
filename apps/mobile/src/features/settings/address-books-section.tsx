@@ -30,7 +30,9 @@ import { AddressBookForm } from "./address-book-form";
 import { canEditWorkspaceSettings } from "./permissions";
 import { type FormErrorState, formErrorFrom, noFormError } from "./settings-feedback";
 
-type Selection = { readonly kind: "new" } | { readonly kind: "book"; readonly id: string };
+type Selection =
+  | { readonly kind: "new" }
+  | { readonly kind: "book"; readonly book: Pick<AddressBookView, "id" | "hasCredentials"> };
 type Payload = NonNullable<ReturnType<typeof addressBookPayload>>;
 
 export function AddressBooksSection() {
@@ -121,9 +123,10 @@ function AddressBookManager({
   if (selection?.kind === "book") {
     return (
       <AddressBookDetail
-        id={selection.id}
+        id={selection.book.id}
+        hasCredentials={selection.book.hasCredentials}
         editable={editable}
-        removable={backendReady && selection.id !== activeBookId}
+        removable={backendReady && selection.book.id !== activeBookId}
         onDirty={setDirty}
         onSaving={setSaving}
         discardThen={discardThen}
@@ -165,7 +168,7 @@ function AddressBookManager({
                       : book.name
                   }
                   subtitle={book.kind === "carddav" ? "CardDAV" : "VCF"}
-                  onPress={() => select({ kind: "book", id: book.id })}
+                  onPress={() => select({ kind: "book", book })}
                 />
               ))}
             </Card>
@@ -224,11 +227,13 @@ interface DetailActions {
 
 function AddressBookDetail({
   id,
+  hasCredentials,
   editable,
   removable,
   ...actions
 }: DetailActions & {
   readonly id: string;
+  readonly hasCredentials: boolean;
   readonly editable: boolean;
   readonly removable: boolean;
 }) {
@@ -247,7 +252,13 @@ function AddressBookDetail({
       <RemoteView
         state={detail.state}
         onRetry={reload}
-        loading={<AddressBookDetailSkeleton editable={editable} removable={removable} />}
+        loading={
+          <AddressBookDetailSkeleton
+            editable={editable}
+            removable={removable}
+            hasCredentials={hasCredentials}
+          />
+        }
       >
         {(book) =>
           editable ? (
@@ -272,9 +283,11 @@ function AddressBookDetail({
 }
 
 function AddressBookDetailSkeleton({
+  hasCredentials,
   editable,
   removable,
 }: {
+  readonly hasCredentials: boolean;
   readonly editable: boolean;
   readonly removable: boolean;
 }) {
@@ -285,8 +298,9 @@ function AddressBookDetailSkeleton({
           <Skeleton className="h-20 w-full" />
           <Skeleton className="h-16 w-40" />
           <Skeleton className="h-20 w-full" />
+          <Skeleton className={hasCredentials ? "h-24 w-full" : "h-20 w-full"} />
           <Skeleton className="h-20 w-full" />
-          <Skeleton className="h-20 w-full" />
+          {hasCredentials ? <Skeleton className="h-12 w-64" /> : null}
           <Skeleton className="h-12 w-28" />
           {removable ? <Skeleton className="h-12 w-40" /> : null}
         </View>

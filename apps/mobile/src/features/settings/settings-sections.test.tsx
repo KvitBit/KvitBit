@@ -67,7 +67,7 @@ const testBook = {
   name: "Team address book",
   kind: "vcf_url",
   url: "https://example.test/team.vcf",
-  hasCredentials: false,
+  hasCredentials: true,
   health: "healthy",
   unstableSince: null,
   lastProbeAt: null,
@@ -395,6 +395,7 @@ describe("Settings sections wired to KvitbitApi", () => {
   test("book details keep Back above the loading and edit views", async () => {
     const detail = Promise.withResolvers<Response>();
     bookDetail = detail.promise;
+    backendBookId = testBook.id;
     const workspace = makeWorkspace();
     const text = () => root.container().textContent ?? "";
     const confirmTitles: string[] = [];
@@ -421,7 +422,9 @@ describe("Settings sections wired to KvitbitApi", () => {
           </SessionProvider>
         </TestProviders>,
       );
-      await Effect.runPromise(eventually(() => Str.includes(testBook.name)(text()), text));
+      await Effect.runPromise(
+        eventually(() => Str.includes(`${testBook.name} (contact source)`)(text()), text),
+      );
       const row = Arr.findFirst(root.container().querySelectorAll("button"), (button) =>
         Str.includes(testBook.name)(button.textContent ?? ""),
       );
@@ -431,9 +434,14 @@ describe("Settings sections wired to KvitbitApi", () => {
       });
       expect(text()).toContain("Back to address books");
       expect(text()).not.toContain("HTTPS URL");
+      const loadingCard = root.container().querySelector("section");
+      expect(loadingCard?.querySelectorAll('[aria-hidden="true"]')).toHaveLength(7);
       detail.resolve(Response.json(testBook));
       await Effect.runPromise(eventually(() => Str.includes("HTTPS URL")(text()), text));
       expect(text()).toMatch(BACK_BEFORE_BOOK_FIELDS);
+      expect(text()).toContain("Clear saved credentials");
+      expect(text()).toContain("Save");
+      expect(text()).not.toContain("Remove address book");
       expect(root.container().querySelector('[aria-checked="true"]')?.textContent).toBe("VCF");
       const name = root.container().querySelector<HTMLInputElement>("input");
       const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
@@ -460,6 +468,7 @@ describe("Settings sections wired to KvitbitApi", () => {
     } finally {
       detail.resolve(Response.json(testBook));
       bookDetail = null;
+      backendBookId = null;
     }
   });
 
