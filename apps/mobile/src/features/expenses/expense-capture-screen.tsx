@@ -41,6 +41,7 @@ import {
   canRetryCapture,
 } from "./capture-queue";
 import { captureQueue } from "./capture-queue-instance";
+import { InAppCameraHost } from "./in-app-camera-view";
 import { formatBytes } from "./model";
 import { useCaptureAccess, useCaptureNetwork } from "./use-expense-capture";
 
@@ -146,6 +147,7 @@ function CaptureForm(props: CaptureScreenProps & { readonly access: CaptureAcces
           onRemove={(key) => removeCaptureFile(actions, job.key, key)}
         />
       )}
+      <InAppCameraHost />
       {targetExpenseId === null ? (
         <CaptureQuickDetails
           visibleFields={visibleFields}

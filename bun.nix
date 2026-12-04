@@ -1574,6 +1574,10 @@
     url = "https://registry.npmjs.org/@types/bun/-/bun-1.4.5.tgz";
     hash = "sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q==";
   };
+  "@types/emscripten@1.41.6" = fetchurl {
+    url = "https://registry.npmjs.org/@types/emscripten/-/emscripten-1.41.6.tgz";
+    hash = "sha512-uN+9i8bFT5CUcZfyIEYDrSueACEyKGbUs5kC/72DGlZZoinh84sJfVV0i8UOJD1asdzkvLPBRrKs41kZ8MdEXg==";
+  };
   "@types/istanbul-lib-coverage@2.0.6" = fetchurl {
     url = "https://registry.npmjs.org/@types/istanbul-lib-coverage/-/istanbul-lib-coverage-2.0.6.tgz";
     hash = "sha512-2QF/t/auWm0lsy8XtKVPG19v3sSOQlJe/YHZgfjb/KBBHOGSV+J2q/S671rcq9uTBrLAXmZpqJiaQbMT+zNU1w==";
@@ -1769,6 +1773,10 @@
   "balanced-match@4.0.4" = fetchurl {
     url = "https://registry.npmjs.org/balanced-match/-/balanced-match-4.0.4.tgz";
     hash = "sha512-BLrgEcRTwX2o6gGxGOCNyMvGSp35YofuYzw9h1IMTRmKqttAZZVU67bdb9Pr2vUHA8+j3i2tJfjO6C6+4myGTA==";
+  };
+  "barcode-detector@3.2.5" = fetchurl {
+    url = "https://registry.npmjs.org/barcode-detector/-/barcode-detector-3.2.5.tgz";
+    hash = "sha512-TuJdsjU5U+b8+O5G1/ZgR8VeLHd1T/5GpjPDJLoafNZYuf438vVP6jriuvR1S9PWVbR2ZoOKleKEzG5ltdaM5g==";
   };
   "base64-js@1.5.1" = fetchurl {
     url = "https://registry.npmjs.org/base64-js/-/base64-js-1.5.1.tgz";
@@ -2145,6 +2153,10 @@
   "expo-build-properties@58.0.12" = fetchurl {
     url = "https://registry.npmjs.org/expo-build-properties/-/expo-build-properties-58.0.12.tgz";
     hash = "sha512-Wrs1X1iz0kigrBBDs3qILxvXmANccvbsjpR937KqX0Qq7ON6ISk2uJyfz7Tb7/GFhDuJ6MAfW0jR+oryYdOhcg==";
+  };
+  "expo-camera@58.0.14" = fetchurl {
+    url = "https://registry.npmjs.org/expo-camera/-/expo-camera-58.0.14.tgz";
+    hash = "sha512-yEiMuJ2d7A+EqsP8rlGIvgaUzdk/rW9CXR6R7WKqludxU3H+JcSUbPC3ldr3ZpmaYlgXP3x+oOO9BfQy7yKK2A==";
   };
   "expo-clipboard@58.0.4" = fetchurl {
     url = "https://registry.npmjs.org/expo-clipboard/-/expo-clipboard-58.0.4.tgz";
@@ -3783,5 +3795,9 @@
   "zod@4.6.7" = fetchurl {
     url = "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz";
     hash = "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==";
+  };
+  "zxing-wasm@3.1.8" = fetchurl {
+    url = "https://registry.npmjs.org/zxing-wasm/-/zxing-wasm-3.1.8.tgz";
+    hash = "sha512-FpxLK7/lfZrlnmqoRUZd+4qpVlYabsuPx6tRxzN7V/E9IwijQ1dOJSlJGHoA2Yc62hkdvzDD8+qjRPGUx+5j+g==";
   };
 }

@@ -9,6 +9,7 @@ import { Platform } from "react-native";
 import type { LocalFile } from "../../platform/transfer";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import { runFeatureEffect } from "../ui-effect";
+import { takeInAppPhoto } from "./in-app-camera";
 import { ALLOWED_ATTACHMENT_TYPES, ATTACHMENT_MAX_BYTES, validateAttachmentFile } from "./model";
 import { InvalidReceipt, readReceipt } from "./receipt-file";
 
@@ -129,6 +130,18 @@ const openWebCamera = Effect.fn("CapturePicker.openWebCamera")(function* () {
   return { _tag: "Picked", files: [file] } as const;
 });
 
+// Android 11+ resolves IMAGE_CAPTURE only to preinstalled cameras; with none enabled,
+// expo-image-picker rejects before launching, so capture inside the app instead.
+const isMissingCameraApp = (error: PickerError): boolean =>
+  error.cause instanceof Error && Str.includes("Failed to resolve activity")(error.cause.message);
+
+const takeWithInAppCamera = Effect.fn("CapturePicker.inAppCamera")(function* () {
+  const uri = yield* takeInAppPhoto();
+  if (uri === null) return { _tag: "Cancelled" } as const;
+  const file = yield* assetToLocalFile({ uri }, "receipt-1.jpg", "image/jpeg");
+  return { _tag: "Picked", files: [file] } as const;
+});
+
 export const defaultReceiptPicker: ReceiptPicker = {
   takePhoto: Effect.fn("CapturePicker.takePhoto")(function* () {
     if (Platform.OS === "web") return yield* openWebCamera();
@@ -140,7 +153,8 @@ export const defaultReceiptPicker: ReceiptPicker = {
         cameraType: ImagePicker.CameraType.back,
         quality: 0.85,
       }),
-    );
+    ).pipe(Effect.catchIf(isMissingCameraApp, () => Effect.succeed(null)));
+    if (result === null) return yield* takeWithInAppCamera();
     return yield* readAssets(result, (index) => `receipt-${index + 1}.jpg`, "image/jpeg");
   }, runPicker("Camera unavailable")),
   pickFromGallery: Effect.fn("CapturePicker.gallery")(function* () {

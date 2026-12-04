@@ -83,3 +83,22 @@ describe("defaultReceiptPicker.takePhoto", () => {
     }
   });
 });
+
+describe("defaultReceiptPicker.takePhoto without a system camera app", () => {
+  test("falls back to the in-app camera instead of surfacing the intent error", async () => {
+    Platform.OS = "android";
+    const launchSpy = spyOn(ImagePicker, "launchCameraAsync").mockImplementation(() =>
+      Promise.reject(
+        new Error(
+          "Call to function 'ExponentImagePicker.launchCameraAsync' has been rejected.\n→ Caused by: Failed to resolve activity to handle the intent of type 'null'",
+        ),
+      ),
+    );
+    try {
+      // No host is mounted here, so the in-app camera closes without a photo.
+      expect(await defaultReceiptPicker.takePhoto()).toEqual({ _tag: "Cancelled" });
+    } finally {
+      launchSpy.mockRestore();
+    }
+  });
+});
