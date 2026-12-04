@@ -168,4 +168,11 @@ export const records = {
   "reports.export.preparing": "Připravujeme export… {percent} %",
   "reports.export.ready": "Export je připraven.",
   "reports.export.failed": "Export se nezdařil. Zkuste to znovu.",
+  "reports.dataExport.title": "Export dat firmy",
+  "reports.dataExport.hint":
+    "ZIP archiv se všemi doklady, výdaji a kontakty této firmy. Příprava může trvat několik minut; mezitím můžete obrazovku opustit.",
+  "reports.dataExport.start": "Exportovat všechna data (ZIP)",
+  "reports.dataExport.preparing": "Připravujeme export…",
+  "reports.dataExport.download": "Stáhnout ZIP",
+  "reports.dataExport.expires": "K dispozici do {date}",
 } as const satisfies CsSection<typeof en>;
