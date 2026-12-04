@@ -63,10 +63,7 @@ const transfer = fakeTransfer({
         },
 });
 
-mock.module("expo-router", () => ({
-  ...expoRouterStandIn(),
-  router: { back: () => undefined, canGoBack: () => false, push: () => undefined },
-}));
+mock.module("expo-router", () => expoRouterStandIn());
 installFakeTransfer(transfer);
 const realUi = { ...(await import("../../ui")) };
 mock.module("../../ui", () => ({ ...realUi, ...uiShim }));
