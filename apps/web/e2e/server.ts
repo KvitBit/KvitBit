@@ -37,8 +37,7 @@ Bun.serve({
           { status: 404 },
         );
       }
-      const body =
-        request.method === "GET" || request.method === "HEAD" ? null : await request.json();
+      const body = request.body === null ? null : await request.json();
       const result = found.route.respond({
         method: request.method,
         path: url.pathname,

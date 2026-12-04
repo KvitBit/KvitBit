@@ -442,6 +442,9 @@ const contactsSkeleton = (locale: Locale): ReadonlyArray<Markup> => {
       subtitle={text(locale, "contactsSub")}
       actionWidths={["7.5rem"]}
     />,
+    <div>
+      <SkeletonButton width="10rem" />
+    </div>,
     <SkeletonFilterBar chips={3} hasCheckbox={true} />,
     <SkeletonTable
       headers={[
@@ -795,8 +798,31 @@ const TABLE_SETTINGS = new Set<ViewModels.SettingsSection>([
   "apiKeys",
   "notifications",
   "connectedApps",
-  "addressBooks",
 ]);
+
+const addressBooksSkeleton = (locale: Locale): Markup => {
+  const t = translator(locale);
+  return (
+    <Card>
+      <CardTitle
+        title={t.t("settings.nav.addressBooks")}
+        actions={[<SkeletonButton width="10rem" />]}
+      />
+      <p class={ui.muted}>
+        <Skeleton width="12rem" height="1rem" />
+      </p>
+      <SkeletonTable
+        headers={[
+          t.t("common.field.name"),
+          locale === "cs" ? "Typ" : "Type",
+          locale === "cs" ? "Stav" : "Status",
+          { label: t.t("common.action.edit"), align: "end" },
+        ]}
+        rows={1}
+      />
+    </Card>
+  );
+};
 
 const settingsSkeleton = (
   locale: Locale,
@@ -810,19 +836,23 @@ const settingsSkeleton = (
       items={tabs}
       selectedIndex={Math.max(0, SETTINGS_SECTIONS.indexOf(route.section))}
     />,
-    <Card>
-      <CardTitle title={t.t(`settings.nav.${route.section}`)} />
-      {TABLE_SETTINGS.has(route.section) ? (
-        <SkeletonTable headers={["", "", "", "", ""]} rows={3} />
-      ) : (
-        <div class={ui.stack}>
-          <SkeletonFieldGrid fields={6} gridClass={ui.formGridAuto} />
-          <div class={ui.row}>
-            <SkeletonButton width="8rem" />
+    route.section === "addressBooks" ? (
+      addressBooksSkeleton(locale)
+    ) : (
+      <Card>
+        <CardTitle title={t.t(`settings.nav.${route.section}`)} />
+        {TABLE_SETTINGS.has(route.section) ? (
+          <SkeletonTable headers={["", "", "", "", ""]} rows={3} />
+        ) : (
+          <div class={ui.stack}>
+            <SkeletonFieldGrid fields={6} gridClass={ui.formGridAuto} />
+            <div class={ui.row}>
+              <SkeletonButton width="8rem" />
+            </div>
           </div>
-        </div>
-      )}
-    </Card>,
+        )}
+      </Card>
+    ),
   ];
 };
 

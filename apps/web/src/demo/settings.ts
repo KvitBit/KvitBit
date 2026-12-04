@@ -52,6 +52,7 @@ import {
   WorkspaceDefaults,
   type WorkspaceDetail,
 } from "../page/settings/models";
+import { addressBookRoutes } from "./address-books";
 import { type DemoRoute, status } from "./router";
 import { DEMO_USER, DEMO_WORKSPACE, demoId } from "./shell";
 
@@ -999,16 +1000,7 @@ const sessionRoutes: ReadonlyArray<DemoRoute> = [
 ];
 
 export const routes: ReadonlyArray<DemoRoute> = [
-  {
-    method: "GET",
-    path: "/api/v1/workspaces/:workspaceId/address-books",
-    respond: () => [],
-  },
-  {
-    method: "GET",
-    path: "/api/v1/workspaces/:workspaceId/contacts-backend",
-    respond: () => ({ backend: "builtin" }),
-  },
+  ...addressBookRoutes,
   ...workspaceSettingsRoutes,
   ...bankAccountRoutes,
   ...brandingRoutes,

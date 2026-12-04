@@ -73,8 +73,8 @@ const viewAddressBookFields = (
         {...(field === "username" && hasCredentials
           ? {
               hint: local(
-                "Prázdné pole ponechá uložené přihlašovací údaje.",
-                "Leave blank to keep saved credentials.",
+                "Při změně adresy nebo typu zadejte přihlašovací údaje znovu. Jinak je ponechte prázdné, chcete-li uložené údaje zachovat.",
+                "Re-enter credentials when changing the URL or type. Otherwise, leave them blank to keep the saved credentials.",
               ),
             }
           : {})}
@@ -264,7 +264,10 @@ export const viewAddressBooks: {
               ) : source.backend === "builtin" ? (
                 local("Zdroj kontaktů: vestavěný adresář", "Contact source: built-in address book")
               ) : (
-                local("Zdroj kontaktů: připojený adresář", "Contact source: connected address book")
+                local(
+                  `Zdroj kontaktů: připojený adresář (${source.addressBookId})`,
+                  `Contact source: connected address book (${source.addressBookId})`,
+                )
               )}
             </p>,
           ]}

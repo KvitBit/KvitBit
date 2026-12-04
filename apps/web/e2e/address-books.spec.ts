@@ -29,12 +29,22 @@ const card = (name: string) => ({
 
 test.use({ locale: "en", reducedMotion: "reduce" });
 
-test("opens address-book settings from the workspace settings tabs", async ({ page }) => {
-  await page.route("**/address-books", (route) => route.fulfill({ json: [book] }));
+test("manages a demo address book from workspace settings", async ({ page, isMobile }) => {
+  const name = isMobile ? "Mobile directory" : "Desktop directory";
   await page.goto("/w/novak-design/settings/issuing-entity");
   await page.getByText("Address books", { exact: true }).click();
-  await expect(page.getByText("Directory", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Connect address book" })).toBeEnabled();
+  await page.getByRole("button", { name: "Connect address book" }).click();
+  await page.getByLabel("Name", { exact: true }).fill(name);
+  await page.getByLabel("HTTPS URL").fill(book.url);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: `Edit ${name}` }).click();
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue(name);
+  await page.getByLabel("Name", { exact: true }).fill(`${name} updated`);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: `Edit ${name} updated` }).click();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByRole("button", { name: `Edit ${name} updated` })).toHaveCount(0);
 });
 
 test("keeps keyboard focus after loading the last page of external contacts", async ({ page }) => {

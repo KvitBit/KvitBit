@@ -47,6 +47,17 @@ test("a member or closed workspace sees the backend without management requests"
         });
         expect(update(model, Message.OpenAddressBook({ bookId: book.id }), ctx).model).toBe(model);
         expect(update(model, Message.SaveAddressBook(), ctx).commands).toBeUndefined();
+        const fixture = Html.component({
+          name: "ReadOnlyAddressBookFixture",
+          model: Schema.Null,
+          message: Message,
+        }).make({
+          init: () => null,
+          update: () => null,
+          view: (h) => renderActions(h, view(model, ctx, createSend(Symbol("test")))),
+        });
+        const { html } = await Effect.runPromise(HtmlServer.renderToHtml(fixture, {}));
+        expect(html).toContain(`připojený adresář (${book.id})`);
       }),
     );
   } finally {
