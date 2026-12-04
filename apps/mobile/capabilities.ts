@@ -58,7 +58,7 @@ export const mobileCoreCapabilities: Readonly<Record<string, Capability>> = {
   "Documents.list": { routes: ["documents.list"] },
   "Documents.history": { routes: ["documents.history"] },
   "Documents.issue": { routes: ["documents.issueFromInput", "documents.issueDraft"] },
-  "Contacts.fromIco": { gap: "Expose Contacts.fromIco in the corresponding records screen." },
+  "Contacts.fromIco": { routes: ["contacts.fromIco"] },
   "Contacts.archive": { routes: ["contacts.archive"] },
   "Contacts.get": { routes: ["contacts.get"] },
   "Contacts.search": { routes: ["contacts.search"] },

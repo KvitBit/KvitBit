@@ -30,7 +30,7 @@ import { useOverlay } from "../../ui";
 import { requestOwner } from "../request-owner";
 import { runFeatureEffect } from "../ui-effect";
 import type { useContactDetailData } from "./contact-detail-data";
-import type { useContactDraft } from "./contact-draft";
+import { registryDraftForm, stashRegistryDraft, type useContactDraft } from "./contact-draft";
 import {
   applyRegistryPreview,
   applyRegistryToForm,
@@ -117,36 +117,107 @@ export function useContactRequests({
   return {
     editor: {
       ...save,
-      onLookupAres: () => lookupRegistry(context, draft, lookup, services),
+      onLookupAres: () => startRegistryLookup(context, draft, lookup, services),
       onOpenContactsSearch: () => openDuplicateContact(context, services, draft.form.ico),
     },
     detail: { ...archive, ...registry },
   };
 }
 
-function lookupRegistry(
+function startRegistryLookup(
+  context: ContactRequestContext,
+  draft: ContactDraft,
+  lookup: RegistryLookup,
+  services: RequestServices,
+) {
+  return context.contactId === null
+    ? createFromIco(context, draft, lookup, services)
+    : lookupRegistry(context, draft, lookup, services);
+}
+
+/** Validates the typed IČO and starts a lookup; `null` when the editor cannot look up now. */
+function beginLookup(
   { editable, savingRef }: ContactRequestContext,
-  { form, setForm, setClientErrors }: ContactDraft,
+  { form, setClientErrors }: ContactDraft,
+  { lookupSequence, setLookingUpAres, setAresNotice }: RegistryLookup,
+): { readonly ico: string; readonly sequence: number } | null {
+  if (!editable || savingRef.current || Str.toUpperCase(Str.trim(form.country)) !== "CZ") {
+    return null;
+  }
+  const check = validateIco(form.ico);
+  if (Result.isFailure(check)) {
+    setClientErrors({
+      ico: check.failure.code === "ico.checksum" ? "ico_checksum" : "ico_format",
+    });
+    return null;
+  }
+  const sequence = ++lookupSequence.current;
+  setLookingUpAres(true);
+  setAresNotice(null);
+  setClientErrors({});
+  return { ico: normalizeIco(check.success), sequence };
+}
+
+/**
+ * New contact: `contacts.fromIco` creates (or refreshes the active holder of) the IČO, then the
+ * editor reopens on it with the typed values kept and nothing else saved. A result for an IČO
+ * the user has since edited is dropped; the Contact it wrote stays in the address book.
+ */
+function createFromIco(
+  context: ContactRequestContext,
+  draft: ContactDraft,
+  lookup: RegistryLookup,
+  { api, i18n }: RequestServices,
+) {
+  return runFeatureEffect(
+    Effect.gen(function* () {
+      const started = beginLookup(context, draft, lookup);
+      if (started === null) return;
+      const { ico, sequence } = started;
+      const role = draft.form.roles[0];
+      const res = yield* Effect.promise(() =>
+        api.run((client) =>
+          client.contacts.fromIco({
+            params: inWorkspace(context.workspace.id),
+            payload: role === undefined ? { ico } : { ico, role },
+          }),
+        ),
+      );
+      if (lookup.lookupSequence.current !== sequence) return;
+      lookup.setLookingUpAres(false);
+      if (res._tag === "Err") {
+        lookup.setAresNotice(registryFailureNotice(ico, res.error, i18n));
+        return;
+      }
+      const record = parseContactView(res.value);
+      if (record === null) {
+        lookup.setAresNotice(
+          registryFailureNotice(ico, { _tag: "Unexpected", status: null, requestId: null }, i18n),
+        );
+        return;
+      }
+      stashRegistryDraft({ ...registryDraftForm(draft.form, record), id: record.id });
+      navigate(
+        { _tag: "Contact", ws: context.workspace.slug, id: record.id, mode: "edit" },
+        { replace: true },
+      );
+    }),
+  );
+}
+
+function lookupRegistry(
+  context: ContactRequestContext,
+  draft: ContactDraft,
   lookup: RegistryLookup,
   { api, i18n }: RequestServices,
 ) {
   const { lookupSequence, setLookingUpAres, setAresNotice } = lookup;
+  const { setForm } = draft;
   return runFeatureEffect(
     Effect.gen(function* () {
-      if (!editable || savingRef.current || Str.toUpperCase(Str.trim(form.country)) !== "CZ")
-        return;
-      const check = validateIco(form.ico);
-      if (Result.isFailure(check)) {
-        setClientErrors({
-          ico: check.failure.code === "ico.checksum" ? "ico_checksum" : "ico_format",
-        });
-        return;
-      }
-      const ico = normalizeIco(check.success);
-      const sequence = ++lookupSequence.current;
-      setLookingUpAres(true);
-      setAresNotice(null);
-      setClientErrors({});
+      const started = beginLookup(context, draft, lookup);
+      if (started === null) return;
+      const { ico, sequence } = started;
       const res = yield* Effect.promise(() =>
         api.run((client) => client.registry.lookupCompany({ params: { ico } })),
       );
