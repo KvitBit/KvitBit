@@ -161,4 +161,11 @@ export const records = {
   "reports.export.preparing": "Preparing export… {percent} %",
   "reports.export.ready": "Your export is ready.",
   "reports.export.failed": "The export failed. Try again.",
+  "reports.dataExport.title": "Workspace data export",
+  "reports.dataExport.hint":
+    "A ZIP archive of all documents, expenses and contacts in this workspace. Preparing it can take a few minutes; you can leave this screen meanwhile.",
+  "reports.dataExport.start": "Export all data (ZIP)",
+  "reports.dataExport.preparing": "Preparing export…",
+  "reports.dataExport.download": "Download ZIP",
+  "reports.dataExport.expires": "Available until {date}",
 } as const satisfies EnSection;

@@ -13,13 +13,15 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Str from "effect/String";
-import type { ReactElement } from "react";
+import { act, type ReactElement } from "react";
 import {
   fakeTransfer,
   useFakeTransfer as installFakeTransfer,
 } from "../../platform/transfer/testing";
 import { ApiProvider, type ApiRunner } from "../../runtime/api-runtime";
-import { clientRoot } from "../../testing/client-root";
+import { makeAuthFetch } from "../../session/auth-http";
+import { SessionContext } from "../../session/session-context";
+import { clientRoot, waitForRender } from "../../testing/client-root";
 import { allText, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
@@ -27,6 +29,7 @@ import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { loadOverdueDocuments } from "../dashboard/data";
+import { uiShim } from "../documents/test-ui-shim";
 import {
   buildReportExportRequest,
   decodeReportView,
@@ -38,6 +41,7 @@ import {
 } from "./model";
 
 const transferFake = fakeTransfer();
+const EXPORT_ID = "01937c7a-0000-7000-8000-000000000901";
 
 mock.module("expo-router", () => ({
   ...expoRouterStandIn(),
@@ -48,7 +52,9 @@ mock.module("expo-router", () => ({
     replace: () => undefined,
   },
 }));
+const realUi = { ...(await import("../../ui")) };
 installFakeTransfer(transferFake);
+mock.module("../../ui", () => uiShim);
 
 const { ReportsScreen } = await import("./reports-screen");
 const { ReportsProbe } = await import("./test-probe");
@@ -187,12 +193,31 @@ describe("reports model", () => {
 describe("reports screen and API/export integration", () => {
   const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
+  const exportCalls = { starts: Arr.empty<string | null>(), polls: 0, readyAfter: 2 };
+  const exportJob = (status: "running" | "ready") => ({
+    id: EXPORT_ID,
+    status,
+    createdAt: "2026-12-04T10:00:00.000Z",
+    readyAt: status === "ready" ? "2026-12-04T10:01:00.000Z" : null,
+    expiresAt: status === "ready" ? "2026-12-11T10:01:00.000Z" : null,
+    sizeBytes: status === "ready" ? 2048 : null,
+  });
 
   beforeAll(() => {
     server = Bun.serve({
       port: 0,
       fetch: (req) => {
         const url = new URL(req.url);
+        if (req.method === "POST" && Str.endsWith("/exports")(url.pathname)) {
+          exportCalls.starts.push(req.headers.get("idempotency-key"));
+          return Response.json(exportJob("running"), { status: 202 });
+        }
+        if (Str.endsWith(`/exports/${EXPORT_ID}`)(url.pathname)) {
+          exportCalls.polls += 1;
+          return Response.json(
+            exportJob(exportCalls.polls >= exportCalls.readyAfter ? "ready" : "running"),
+          );
+        }
         if (Str.endsWith("/reports/vat_summary")(url.pathname)) {
           return Response.json({
             report: "vat_summary",
@@ -269,16 +294,41 @@ describe("reports screen and API/export integration", () => {
   });
 
   afterAll(() => {
+    mock.module("../../ui", () => realUi);
     server.stop(true);
+  });
+
+  const session = (origin: string) => ({
+    state: {
+      status: "signed-in",
+      user: {
+        id: "reports-fixture",
+        name: "Test",
+        email: "test@example.test",
+        emailVerified: true,
+      },
+      token: null,
+    } as const,
+    origin,
+    auth: makeAuthFetch(origin, () => null),
+    signedIn: () => Promise.resolve(true),
+    refresh: () => Promise.resolve(),
+    clear: () => Promise.resolve(),
   });
 
   const within = (node: ReactElement) => (
     <TestProviders overlay={recordedOverlay()}>
-      <ApiProvider token="tok" origin={server.url.origin}>
-        <WorkspaceProvider workspace={WORKSPACE} workspaces={[WORKSPACE]} reload={() => undefined}>
-          {node}
-        </WorkspaceProvider>
-      </ApiProvider>
+      <SessionContext.Provider value={session(server.url.origin)}>
+        <ApiProvider token="tok" origin={server.url.origin}>
+          <WorkspaceProvider
+            workspace={WORKSPACE}
+            workspaces={[WORKSPACE]}
+            reload={() => undefined}
+          >
+            {node}
+          </WorkspaceProvider>
+        </ApiProvider>
+      </SessionContext.Provider>
     </TestProviders>
   );
 
@@ -394,5 +444,74 @@ describe("reports screen and API/export integration", () => {
 
     expect(transferFake.downloads).toHaveLength(2);
     expect(transferFake.shared).toHaveLength(2);
+  });
+
+  test("starts a workspace export, polls it until ready and shares the ZIP", async () => {
+    installFakeTransfer(transferFake);
+    transferFake.downloads.length = 0;
+    transferFake.shared.length = 0;
+    const text = () => root.container().textContent ?? "";
+    const button = (label: string) =>
+      Option.getOrNull(
+        Arr.findFirst(root.container().querySelectorAll("button"), (node) =>
+          Str.includes(label)(node.textContent),
+        ),
+      );
+    const press = async (label: string) => {
+      await waitForRender({ check: () => button(label)?.disabled === false, attempts: 400, label });
+      await act(() => button(label)?.click());
+    };
+
+    await root.render(
+      within(<ReportsScreen report="vat_summary" initialPeriod={Period.make("2026-11")} />),
+    );
+    expect(text()).toContain("Workspace data export");
+    await press("Export all data (ZIP)");
+    await waitForRender({
+      check: () => Str.includes("Download ZIP")(text()),
+      attempts: 4000,
+      label: "ready export",
+    });
+    expect(exportCalls.starts).toHaveLength(1);
+    expect(exportCalls.starts[0]).not.toBeNull();
+    expect(exportCalls.polls).toBe(2);
+    expect(text()).toContain("Available until");
+
+    await press("Download ZIP");
+    await waitForRender({
+      check: () => transferFake.shared.length === 1,
+      attempts: 400,
+      label: "shared export",
+    });
+    expect(transferFake.downloads[0]).toEqual({
+      path: `/workspaces/${WS_ID}/exports/${EXPORT_ID}/file`,
+      filename: "kvitbit-export.zip",
+      contentType: "application/zip",
+    });
+    const AsyncStorage = (await import("@react-native-async-storage/async-storage")).default;
+    expect(await AsyncStorage.getItem(`kvitbit.report-export.${WS_ID}`)).toBeNull();
+  });
+
+  test("restores a pending export on return and stops polling on unmount", async () => {
+    const AsyncStorage = (await import("@react-native-async-storage/async-storage")).default;
+    await AsyncStorage.setItem(`kvitbit.report-export.${WS_ID}`, EXPORT_ID);
+    exportCalls.polls = 0;
+    exportCalls.readyAfter = Number.POSITIVE_INFINITY;
+    const text = () => root.container().textContent ?? "";
+
+    await root.render(
+      within(<ReportsScreen key="return" report="profit" initialPeriod={Period.make("2026-11")} />),
+    );
+    await waitForRender({
+      check: () => exportCalls.polls >= 1 && Str.includes("Preparing export…")(text()),
+      attempts: 400,
+      label: "restored export",
+    });
+    await root.render(<div />);
+    const pollsAtLeave = exportCalls.polls;
+    await Effect.runPromise(Effect.sleep("2500 millis"));
+    expect(exportCalls.polls).toBe(pollsAtLeave);
+    expect(await AsyncStorage.getItem(`kvitbit.report-export.${WS_ID}`)).toBe(EXPORT_ID);
+    await AsyncStorage.removeItem(`kvitbit.report-export.${WS_ID}`);
   });
 });
