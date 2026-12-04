@@ -133,7 +133,7 @@ function importedFiles(file) {
         const imported = resolveImport(file, specifier);
         if (imported !== undefined) imports.add(imported);
       }
-      for (const key of babelTypes.VISITOR_KEYS[node.type] ?? []) {
+      for (const key of babelTypes.VISITOR_KEYS[node.type]) {
         const child = node[key];
         if (Array.isArray(child)) {
           for (const item of child) {

@@ -198,8 +198,8 @@ export function transformEtsx(content, options = {}) {
     } else {
       builder.append(`${compName}(`);
       builder.appendVerbatim(startOf(name), endOf(name));
-      if (opening.typeParameters) {
-        builder.appendVerbatim(startOf(opening.typeParameters), endOf(opening.typeParameters));
+      if (opening.typeArguments) {
+        builder.appendVerbatim(startOf(opening.typeArguments), endOf(opening.typeArguments));
       }
       builder.append(", ");
     }

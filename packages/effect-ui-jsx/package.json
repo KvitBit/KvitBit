@@ -27,8 +27,8 @@
     "coverage": "bun ../../scripts/coverage.ts --workspace packages/effect-ui-jsx"
   },
   "dependencies": {
-    "@babel/parser": "7.29.15",
-    "@babel/types": "7.29.15",
+    "@babel/parser": "8.1.3",
+    "@babel/types": "8.1.3",
     "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@5f8b357",
     "@jridgewell/gen-mapping": "0.3.13",
     "effect": "4.2.0",
