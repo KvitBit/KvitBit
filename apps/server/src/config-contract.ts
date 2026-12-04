@@ -1,6 +1,7 @@
 import * as Fn from "effect/Function";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+
 /**
  * Typed-mode runtime configuration contract for `@kvitbit/server` (`main.ts`, `worker.ts`,
  * `wiring/**`, `http/mobile/config.ts`, `runtime/workflows.ts`).
@@ -20,6 +21,7 @@ import * as Schema from "effect/Schema";
  *   `none` bot protection when `ALTCHA_HMAC_KEY` is absent, `http://localhost:8080`).
  */
 
+import { isApplePrivateKeyPem } from "@kvitbit/adapters/auth";
 import {
   decodePushTokenKey,
   type FcmServiceAccount,
@@ -1090,12 +1092,8 @@ const validateServerRuntimeEnvImpl = (
   const prerequisites = validateBootPrerequisites(env, envMap, workload);
   if (!prerequisites.ok) return prerequisites;
 
-  const googleSecret = envMap["GOOGLE_CLIENT_SECRET"];
-  const google = resolveGoogleOAuth(
-    envMap["GOOGLE_CLIENT_ID"],
-    googleSecret === undefined ? undefined : Redacted.make(googleSecret),
-  );
-  if (!google.ok) return google;
+  const oauth = validateOAuthEnv(envMap);
+  if (!oauth.ok) return oauth;
 
   const appOrigin = validateAppOrigin(env, envMap["APP_ORIGIN"]);
   if (!appOrigin.ok) return appOrigin;
@@ -1152,7 +1150,12 @@ export const validateServerRuntimeEnv: {
 const optionalEnvString = (name: string): Effect.Effect<string | undefined, Config.ConfigError> =>
   Effect.map(Config.option(Config.String(name)), Option.getOrUndefined);
 
-const resolveGoogleOAuth = (
+const redactOptional = (value: string | undefined): Redacted.Redacted<string> | undefined =>
+  value === undefined ? undefined : Redacted.make(value);
+
+const resolveOAuthPair = (
+  envKey: string,
+  label: string,
   rawClientId: string | undefined,
   rawClientSecret: Redacted.Redacted<string> | undefined,
 ) => {
@@ -1162,18 +1165,119 @@ const resolveGoogleOAuth = (
     rawClientSecret.pipe(Redacted.value, trimOptional) !== undefined;
   if (clientId === undefined && !hasSecret) return ok(undefined);
   if (clientId === undefined || !hasSecret || rawClientSecret === undefined) {
-    return fail(
-      "GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET",
-      "Set both Google OAuth credentials together",
-    );
+    return fail(envKey, `Set both ${label} OAuth credentials together`);
   }
   return ok({ clientId, clientSecret: rawClientSecret });
+};
+
+const resolveGoogleOAuth = (
+  rawClientId: string | undefined,
+  rawClientSecret: Redacted.Redacted<string> | undefined,
+) =>
+  resolveOAuthPair("GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET", "Google", rawClientId, rawClientSecret);
+
+const resolveGitHubOAuth = (
+  rawClientId: string | undefined,
+  rawClientSecret: Redacted.Redacted<string> | undefined,
+) =>
+  resolveOAuthPair("GITHUB_CLIENT_ID/GITHUB_CLIENT_SECRET", "GitHub", rawClientId, rawClientSecret);
+
+const resolveChatGptOAuth = (
+  rawClientId: string | undefined,
+  rawClientSecret: Redacted.Redacted<string> | undefined,
+) =>
+  resolveOAuthPair(
+    "CHATGPT_CLIENT_ID/CHATGPT_CLIENT_SECRET",
+    "ChatGPT",
+    rawClientId,
+    rawClientSecret,
+  );
+
+const resolveAppleOAuth = (
+  rawClientId: string | undefined,
+  rawTeamId: string | undefined,
+  rawKeyId: string | undefined,
+  rawPrivateKey: Redacted.Redacted<string> | undefined,
+) => {
+  const clientId = trimOptional(rawClientId);
+  const teamId = trimOptional(rawTeamId);
+  const keyId = trimOptional(rawKeyId);
+  const privateKeyValue =
+    rawPrivateKey === undefined ? undefined : rawPrivateKey.pipe(Redacted.value, trimOptional);
+  const present = Arr.filter(
+    [clientId, teamId, keyId, privateKeyValue],
+    Predicate.isNotUndefined,
+  ).length;
+  if (present === 0) return ok(undefined);
+  if (
+    present < 4 ||
+    clientId === undefined ||
+    teamId === undefined ||
+    keyId === undefined ||
+    privateKeyValue === undefined ||
+    rawPrivateKey === undefined
+  ) {
+    return fail(
+      "APPLE_CLIENT_ID/APPLE_TEAM_ID/APPLE_KEY_ID/APPLE_PRIVATE_KEY",
+      "Set all Apple OAuth credentials together",
+    );
+  }
+  if (!isApplePrivateKeyPem(privateKeyValue)) {
+    return fail("APPLE_PRIVATE_KEY", "APPLE_PRIVATE_KEY must be a valid PEM private key");
+  }
+  return ok({ clientId, teamId, keyId, privateKey: rawPrivateKey });
+};
+
+const validateOAuthEnv = (envMap: Readonly<Record<string, string | undefined>>) => {
+  const google = resolveGoogleOAuth(
+    envMap["GOOGLE_CLIENT_ID"],
+    redactOptional(envMap["GOOGLE_CLIENT_SECRET"]),
+  );
+  if (!google.ok) return google;
+  const github = resolveGitHubOAuth(
+    envMap["GITHUB_CLIENT_ID"],
+    redactOptional(envMap["GITHUB_CLIENT_SECRET"]),
+  );
+  if (!github.ok) return github;
+  const apple = resolveAppleOAuth(
+    envMap["APPLE_CLIENT_ID"],
+    envMap["APPLE_TEAM_ID"],
+    envMap["APPLE_KEY_ID"],
+    redactOptional(envMap["APPLE_PRIVATE_KEY"]),
+  );
+  if (!apple.ok) return apple;
+  return resolveChatGptOAuth(
+    envMap["CHATGPT_CLIENT_ID"],
+    redactOptional(envMap["CHATGPT_CLIENT_SECRET"]),
+  );
 };
 
 export const loadGoogleOAuth = Effect.gen(function* () {
   const clientId = yield* optionalEnvString("GOOGLE_CLIENT_ID");
   const secret = yield* Config.option(Config.Redacted("GOOGLE_CLIENT_SECRET"));
   return yield* liftValidation(resolveGoogleOAuth(clientId, Option.getOrUndefined(secret)));
+});
+
+export const loadGitHubOAuth = Effect.gen(function* () {
+  const clientId = yield* optionalEnvString("GITHUB_CLIENT_ID");
+  const secret = yield* Config.option(Config.Redacted("GITHUB_CLIENT_SECRET"));
+  return yield* liftValidation(resolveGitHubOAuth(clientId, Option.getOrUndefined(secret)));
+});
+
+export const loadAppleOAuth = Effect.gen(function* () {
+  const clientId = yield* optionalEnvString("APPLE_CLIENT_ID");
+  const teamId = yield* optionalEnvString("APPLE_TEAM_ID");
+  const keyId = yield* optionalEnvString("APPLE_KEY_ID");
+  const privateKey = yield* Config.option(Config.Redacted("APPLE_PRIVATE_KEY"));
+  return yield* liftValidation(
+    resolveAppleOAuth(clientId, teamId, keyId, Option.getOrUndefined(privateKey)),
+  );
+});
+
+export const loadChatGptOAuth = Effect.gen(function* () {
+  const clientId = yield* optionalEnvString("CHATGPT_CLIENT_ID");
+  const secret = yield* Config.option(Config.Redacted("CHATGPT_CLIENT_SECRET"));
+  return yield* liftValidation(resolveChatGptOAuth(clientId, Option.getOrUndefined(secret)));
 });
 
 /** Reads and resolves `KvitbitEnv` from the active Effect `ConfigProvider`. */

@@ -24,10 +24,16 @@ import {
 import { ApiKeyId, ApiKeyToken } from "./api-key";
 import { Hex, ResolvedTheme, ThemeSource } from "./theme";
 
+/** Social OAuth sign-in providers supported by Kvitbit. */
+export const OAUTH_PROVIDERS = ["google", "apple", "github", "chatgpt"] as const;
+export const OAuthProviderId = Schema.Literals(OAUTH_PROVIDERS);
+export type OAuthProviderId = typeof OAuthProviderId.Type;
+
 /** `GET /api/v1/config` (rule B5, section 3.4). */
 export const ConfigView = Schema.Struct({
   version: Schema.String,
   googleSignInEnabled: Schema.optional(Schema.Boolean),
+  oauthProviders: Schema.Array(OAuthProviderId).pipe(Schema.optional),
   botProtection: Schema.Literals(["altcha", "none"]),
   uploads: Schema.Struct({
     attachment: Schema.Struct({ maxBytes: Schema.Int, types: Schema.Array(Schema.String) }),

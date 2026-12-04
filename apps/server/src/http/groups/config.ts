@@ -5,12 +5,22 @@ import {
   ATTACHMENT_TYPES,
   BRANDING_IMAGE_MAX_BYTES,
   BRANDING_IMAGE_TYPES,
+  type OAuthProviderId,
   THEME_JSON_MAX_BYTES,
 } from "@kvitbit/api-contract";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { POSTHOG_PROXY_PATH } from "../analyticsProxy";
-import { HttpConfig } from "../config";
+import { HttpConfig, type HttpConfigShape } from "../config";
+
+const enabledOAuthProviders = (config: HttpConfigShape): ReadonlyArray<OAuthProviderId> => {
+  const providers: Array<OAuthProviderId> = [];
+  if (config.googleOAuth !== undefined) providers.push("google");
+  if (config.appleOAuth !== undefined) providers.push("apple");
+  if (config.githubOAuth !== undefined) providers.push("github");
+  if (config.chatgptOAuth !== undefined) providers.push("chatgpt");
+  return providers;
+};
 
 export const ConfigGroupLive = HttpApiBuilder.group(
   Api,
@@ -21,6 +31,7 @@ export const ConfigGroupLive = HttpApiBuilder.group(
       Effect.succeed({
         version: config.version,
         googleSignInEnabled: config.googleOAuth !== undefined,
+        oauthProviders: enabledOAuthProviders(config),
         botProtection: config.botProtection,
         analytics: {
           posthog:

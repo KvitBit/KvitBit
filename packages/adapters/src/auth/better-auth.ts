@@ -21,6 +21,7 @@ import { passkey } from "@better-auth/passkey";
 import {
   type BotScope,
   OAUTH_OFFLINE_ACCESS,
+  OAUTH_PROVIDERS,
   OAUTH_SCOPE_PREFIX,
   SCOPE_AREAS,
 } from "@kvitbit/api-contract";
@@ -48,7 +49,7 @@ import {
   getAuthoritativeSessionFromCtx,
   getOAuthState,
 } from "better-auth/api";
-import { bearer, magicLink } from "better-auth/plugins";
+import { bearer, genericOAuth, magicLink } from "better-auth/plugins";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -59,6 +60,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import type { BotProtection } from "../altcha";
 import { API_KEY_PREFIX } from "./api-key";
+import { type AppleOAuthCredentials, signAppleClientSecret } from "./apple-client-secret";
 import type { EmailRateLimiter } from "./email-rate-limit";
 import { googleEmailAllowed } from "./google-email";
 import { generateId } from "./ids";
@@ -128,18 +130,27 @@ export interface SecurityNotice {
   readonly user: { readonly id: string; readonly email: string };
 }
 
+export interface OAuthPairCredentials {
+  readonly clientId: string;
+  readonly clientSecret: Redacted.Redacted<string>;
+}
+
+export interface ChatGptOAuthCredentials extends OAuthPairCredentials {
+  /** Override for OpenAI's OIDC discovery URL (defaults to `https://auth.openai.com/.well-known/openid-configuration`). */
+  readonly discoveryUrl?: string | undefined;
+}
+
 export interface AuthConfig {
   /** Public origin Better Auth runs under, e.g. `https://kvitbit.example`. */
   readonly baseURL: string;
   readonly secret: Redacted.Redacted<string>;
-  readonly googleOAuth?:
-    | {
-        readonly clientId: string;
-        readonly clientSecret: Redacted.Redacted<string>;
-      }
-    | undefined;
+  readonly googleOAuth?: OAuthPairCredentials | undefined;
+  readonly githubOAuth?: OAuthPairCredentials | undefined;
+  readonly appleOAuth?: AppleOAuthCredentials | undefined;
+  readonly chatgptOAuth?: ChatGptOAuthCredentials | undefined;
   readonly lockSignInMethods?: (userId: string) => Promise<void>;
   readonly verifyGoogleInvitation?: (token: string, email: string) => Promise<boolean>;
+  readonly verifyOAuthInvitation?: (token: string, email: string) => Promise<boolean>;
   /** A Drizzle Postgres database over the `@kvitbit/db` schema. */
   readonly db: Parameters<typeof drizzleAdapter>[0];
   /** Passkey relying party id: the host (section 2.7). */
@@ -602,49 +613,150 @@ export const securityNoticeHook = (config: AuthConfig): AfterHook => ({
   ),
 });
 
-const googleProviders = (config: AuthConfig) => {
-  const creds = config.googleOAuth;
-  if (creds === undefined) return {};
-  return {
-    google: { clientId: creds.clientId, clientSecret: Redacted.value(creds.clientSecret) },
-  };
+const OPENAI_DISCOVERY_URL = "https://auth.openai.com/.well-known/openid-configuration";
+const APPLE_ORIGIN = "https://appleid.apple.com";
+const MANAGED_OAUTH_PROVIDERS = new Set<string>(OAUTH_PROVIDERS);
+
+const enabledOAuthProviderSet = (config: AuthConfig): ReadonlySet<string> => {
+  const enabled = new Set<string>();
+  if (config.googleOAuth !== undefined) enabled.add("google");
+  if (config.appleOAuth !== undefined) enabled.add("apple");
+  if (config.githubOAuth !== undefined) enabled.add("github");
+  if (config.chatgptOAuth !== undefined) enabled.add("chatgpt");
+  return enabled;
+};
+
+const configuredSocialProviders = (
+  config: AuthConfig,
+): NonNullable<BetterAuthOptions["socialProviders"]> => {
+  const providers: NonNullable<BetterAuthOptions["socialProviders"]> = {};
+  if (config.googleOAuth !== undefined) {
+    providers.google = {
+      clientId: config.googleOAuth.clientId,
+      clientSecret: Redacted.value(config.googleOAuth.clientSecret),
+    };
+  }
+  if (config.githubOAuth !== undefined) {
+    providers.github = {
+      clientId: config.githubOAuth.clientId,
+      clientSecret: Redacted.value(config.githubOAuth.clientSecret),
+    };
+  }
+  const appleCreds = config.appleOAuth;
+  if (appleCreds !== undefined) {
+    providers.apple = {
+      clientId: appleCreds.clientId,
+      get clientSecret() {
+        return signAppleClientSecret({ credentials: appleCreds });
+      },
+    };
+  }
+  return providers;
+};
+
+const chatgptOAuthPlugin = (config: AuthConfig) => {
+  const creds = config.chatgptOAuth;
+  if (creds === undefined) return [];
+  return [
+    genericOAuth({
+      config: [
+        {
+          providerId: "chatgpt",
+          discoveryUrl: creds.discoveryUrl ?? OPENAI_DISCOVERY_URL,
+          clientId: creds.clientId,
+          clientSecret: Redacted.value(creds.clientSecret),
+          scopes: ["openid", "profile", "email"],
+          pkce: true,
+          requireIdTokenVerification: true,
+        },
+      ],
+    }),
+  ];
 };
 
 type ValidateUserInfo = NonNullable<NonNullable<BetterAuthOptions["user"]>["validateUserInfo"]>;
+type ValidateUserInfoInput = Parameters<ValidateUserInfo>[0];
+type OAuthSource = NonNullable<ValidateUserInfoInput["source"]["oauth"]>;
 
-const validateGoogleUserInfo =
+const verifyInvitationToken = Effect.fn("verifyInvitationToken")(function* (
+  config: AuthConfig,
+  token: string | undefined,
+  email: string,
+  mismatchError: string,
+) {
+  const verify = config.verifyOAuthInvitation ?? config.verifyGoogleInvitation;
+  if (
+    verify !== undefined &&
+    token !== undefined &&
+    (yield* Effect.promise(() => verify(token, email)))
+  ) {
+    return;
+  }
+  return { error: mismatchError };
+});
+
+const validateGoogleUserInfo = Effect.fn("validateGoogleUserInfo")(function* (
+  config: AuthConfig,
+  candidate: ValidateUserInfoInput["user"],
+  oauth: OAuthSource,
+  action: ValidateUserInfoInput["source"]["action"],
+) {
+  const email = candidate.email;
+  if (oauth.profile?.["email_verified"] !== true || !isNonEmptyString(email)) {
+    return { error: "google_email_not_verified" };
+  }
+  const state = yield* Effect.promise(getOAuthState);
+  const rawToken = state?.["invitationToken"];
+  const hostedDomain = oauth.profile["hd"];
+  const allowed = googleEmailAllowed({
+    email,
+    hostedDomain: isNonEmptyString(hostedDomain) ? hostedDomain : undefined,
+    confirmingInvitation: rawToken !== undefined,
+    signingInWithLinkedAccount: action === "sign-in",
+    linkingFromSession: state?.link !== undefined,
+  });
+  if (!allowed) return { error: "google_email_not_authoritative" };
+  if (rawToken === undefined) return;
+  return yield* verifyInvitationToken(
+    config,
+    isNonEmptyString(rawToken) ? rawToken : undefined,
+    email,
+    "google_invitation_email_mismatch",
+  );
+});
+
+const validateStandardOAuthUserInfo = Effect.fn("validateStandardOAuthUserInfo")(function* (
+  config: AuthConfig,
+  candidate: ValidateUserInfoInput["user"],
+) {
+  const email = candidate.email;
+  if (candidate.emailVerified !== true || !isNonEmptyString(email)) {
+    return { error: "oauth_email_not_verified" };
+  }
+  const state = yield* Effect.promise(getOAuthState);
+  const rawToken = state?.["invitationToken"];
+  if (rawToken === undefined) return;
+  return yield* verifyInvitationToken(
+    config,
+    isNonEmptyString(rawToken) ? rawToken : undefined,
+    email,
+    "oauth_invitation_email_mismatch",
+  );
+});
+
+const validateOAuthUserInfo =
   (config: AuthConfig): ValidateUserInfo =>
   ({ user: candidate, source }) =>
     runAuthPromise(
       Effect.gen(function* () {
         const oauth = source.oauth;
-        if (oauth?.providerId !== "google") return;
-        const email = candidate.email;
-        if (oauth.profile?.["email_verified"] !== true || !isNonEmptyString(email)) {
-          return { error: "google_email_not_verified" };
+        if (oauth === undefined) return;
+        if (oauth.providerId === "google") {
+          return yield* validateGoogleUserInfo(config, candidate, oauth, source.action);
         }
-
-        const state = yield* Effect.promise(getOAuthState);
-        const token = state?.["invitationToken"];
-        const hostedDomain = oauth.profile["hd"];
-        const allowed = googleEmailAllowed({
-          email,
-          hostedDomain: isNonEmptyString(hostedDomain) ? hostedDomain : undefined,
-          confirmingInvitation: token !== undefined,
-          signingInWithLinkedAccount: source.action === "sign-in",
-          linkingFromSession: state?.link !== undefined,
-        });
-        if (!allowed) return { error: "google_email_not_authoritative" };
-        if (token === undefined) return;
-
-        const verify = config.verifyGoogleInvitation;
-        if (
-          verify !== undefined &&
-          isNonEmptyString(token) &&
-          (yield* Effect.promise(() => verify(token, email)))
-        )
-          return;
-        return { error: "google_invitation_email_mismatch" };
+        if (MANAGED_OAUTH_PROVIDERS.has(oauth.providerId)) {
+          return yield* validateStandardOAuthUserInfo(config, candidate);
+        }
       }),
     );
 
@@ -667,13 +779,23 @@ const readDeletionSession = Effect.fn("readDeletionSession")(function* (
   );
 });
 
-const browserGoogleOnly: BeforeHook = {
+const browserOAuthOnly: BeforeHook = {
   matcher: (ctx) =>
     (ctx.path === "/sign-in/social" || ctx.path === "/link-social") &&
-    ctx.body?.provider === "google" &&
+    isString(ctx.body?.provider) &&
+    MANAGED_OAUTH_PROVIDERS.has(ctx.body.provider) &&
     ctx.body.idToken !== undefined,
-  handler: createAuthMiddleware(() =>
-    runAuthPromise(Effect.fail(new APIError("BAD_REQUEST", { code: "GOOGLE_REDIRECT_REQUIRED" }))),
+  handler: createAuthMiddleware((ctx) =>
+    runAuthPromise(
+      Effect.fail(
+        new APIError("BAD_REQUEST", {
+          code:
+            ctx.body?.provider === "google"
+              ? "GOOGLE_REDIRECT_REQUIRED"
+              : "OAUTH_REDIRECT_REQUIRED",
+        }),
+      ),
+    ),
   ),
 };
 
@@ -688,21 +810,21 @@ const lastSignInMethod = () =>
 const checkSignInMethodDeletion = Effect.fn("checkSignInMethodDeletion")(function* (
   ctx: Parameters<typeof getAuthoritativeSessionFromCtx>[0],
   userId: string,
-  googleEnabled: boolean,
+  enabledProviders: ReadonlySet<string>,
 ) {
   const accounts = yield* Effect.promise(() => ctx.context.internalAdapter.findAccounts(userId));
-  const removingGoogle = ctx.path === unlinkAccountPath;
-  if (removingGoogle) {
-    const target = Arr.findFirst(accounts, (entry) => entry.id === ctx.body?.accountId);
-    if (Option.isNone(target)) return;
-    if (target.value.providerId !== "google") return yield* Effect.fail(lastSignInMethod());
+  const unlinkingAccount = ctx.path === unlinkAccountPath;
+  const removedAccountId = unlinkingAccount ? ctx.body?.accountId : undefined;
+  if (unlinkingAccount) {
+    const decision = checkUnlinkTarget(accounts, removedAccountId);
+    if (decision === "missing") return;
+    if (decision === "refuse") return yield* Effect.fail(lastSignInMethod());
   }
-  const hasBackupAccount = Arr.some(accounts, (entry) =>
-    entry.providerId === "credential"
-      ? Boolean(entry.password)
-      : googleEnabled && !removingGoogle && entry.providerId === "google",
-  );
-  if (hasBackupAccount) return;
+  if (
+    Arr.some(accounts, (entry) => isBackupSignInAccount(entry, removedAccountId, enabledProviders))
+  ) {
+    return;
+  }
 
   const passkeys = yield* Effect.promise(() =>
     ctx.context.adapter.findMany<{ id: string }>({
@@ -710,34 +832,63 @@ const checkSignInMethodDeletion = Effect.fn("checkSignInMethodDeletion")(functio
       where: [{ field: "userId", value: userId }],
     }),
   );
-  const removedPasskey = removingGoogle ? undefined : ctx.body?.id;
+  const removedPasskey = unlinkingAccount ? undefined : ctx.body?.id;
   if (Arr.every(passkeys, (key) => key.id === removedPasskey))
     return yield* Effect.fail(lastSignInMethod());
 });
 
-const signInMethodGuard = (config: AuthConfig): BeforeHook => ({
-  matcher: (ctx) => ctx.path === unlinkAccountPath || ctx.path === deletePasskeyPath,
-  handler: createAuthMiddleware((ctx) =>
-    runAuthPromise(
-      Effect.gen(function* () {
-        const activeSession = yield* readDeletionSession(ctx);
-        if (activeSession === null) {
-          return yield* Effect.fail(new APIError("UNAUTHORIZED", { code: "UNAUTHORIZED" }));
-        }
-        const userId = activeSession.user.id;
-        const lock = config.lockSignInMethods;
-        if (lock !== undefined) yield* Effect.promise(() => lock(userId));
-        yield* checkSignInMethodDeletion(ctx, userId, config.googleOAuth !== undefined);
-      }),
-    ),
-  ),
-});
+function isBackupSignInAccount(
+  entry: {
+    readonly id: string;
+    readonly providerId: string;
+    readonly password?: string | null | undefined;
+  },
+  removedAccountId: string | undefined,
+  enabledProviders: ReadonlySet<string>,
+): boolean {
+  if (entry.providerId === "credential") return Boolean(entry.password);
+  return entry.id !== removedAccountId && enabledProviders.has(entry.providerId);
+}
 
-/** The Better Auth options `makeAuth` passes; exported for inspection in tests. */
-export const authOptions = (config: AuthConfig) => {
-  const baseOrigin = new URL(config.baseURL).origin;
-  // Plugin hooks dispatch in plugin order, so these run first, before any endpoint side effect.
-  const guards = {
+function checkUnlinkTarget(
+  accounts: ReadonlyArray<{ readonly id: string; readonly providerId: string }>,
+  removedAccountId: string | undefined,
+): "ok" | "missing" | "refuse" {
+  const target = Arr.findFirst(accounts, (entry) => entry.id === removedAccountId);
+  if (Option.isNone(target)) return "missing";
+  return MANAGED_OAUTH_PROVIDERS.has(target.value.providerId) ? "ok" : "refuse";
+}
+
+const signInMethodGuard = (config: AuthConfig): BeforeHook => {
+  const enabledProviders = enabledOAuthProviderSet(config);
+  return {
+    matcher: (ctx) => ctx.path === unlinkAccountPath || ctx.path === deletePasskeyPath,
+    handler: createAuthMiddleware((ctx) =>
+      runAuthPromise(
+        Effect.gen(function* () {
+          const activeSession = yield* readDeletionSession(ctx);
+          if (activeSession === null) {
+            return yield* Effect.fail(new APIError("UNAUTHORIZED", { code: "UNAUTHORIZED" }));
+          }
+          const userId = activeSession.user.id;
+          const lock = config.lockSignInMethods;
+          if (lock !== undefined) yield* Effect.promise(() => lock(userId));
+          yield* checkSignInMethodDeletion(ctx, userId, enabledProviders);
+        }),
+      ),
+    ),
+  };
+};
+
+const trustedOriginsFor = (config: AuthConfig): Array<string> => {
+  const origins = [new URL(config.baseURL).origin];
+  if (config.appleOAuth !== undefined) origins.push(APPLE_ORIGIN);
+  if (config.trustedOrigins !== undefined) origins.push(...config.trustedOrigins);
+  return origins;
+};
+
+const makeEdgeGuards = (config: AuthConfig) =>
+  ({
     id: "kvitbit-edge-guards",
     hooks: {
       before: [
@@ -747,27 +898,34 @@ export const authOptions = (config: AuthConfig) => {
         emailRateLimitHook(config.emailRateLimiter),
         oauthAuthorizeHook(config.mcpResource),
         oauthRegisterHook,
-        browserGoogleOnly,
+        browserOAuthOnly,
         signInMethodGuard(config),
       ],
     },
-  } satisfies BetterAuthPlugin;
-  const extraHooks = {
+  }) satisfies BetterAuthPlugin;
+
+const makeExtraHooks = (config: AuthConfig) =>
+  ({
     id: "kvitbit-edge-hooks",
     hooks: { before: [...(config.beforeHooks ?? [])], after: [securityNoticeHook(config)] },
-  } satisfies BetterAuthPlugin;
+  }) satisfies BetterAuthPlugin;
+
+/** The Better Auth options `makeAuth` passes; exported for inspection in tests. */
+export const authOptions = (config: AuthConfig) => {
+  const guards = makeEdgeGuards(config);
+  const extraHooks = makeExtraHooks(config);
   return {
     appName: "Kvitbit",
     baseURL: config.baseURL,
     secret: Redacted.value(config.secret),
-    trustedOrigins: [baseOrigin, ...(config.trustedOrigins ?? [])],
+    trustedOrigins: trustedOriginsFor(config),
     database: drizzleAdapter(config.db, { provider: "pg", schema: authTables }),
     advanced: {
       // Cookie `__Secure-kvitbit.session_token` (section 2.1).
       cookiePrefix: "kvitbit",
       database: { generateId: () => generateId() },
     },
-    socialProviders: googleProviders(config),
+    socialProviders: configuredSocialProviders(config),
     account: {
       accountLinking: { allowUnlinkingAll: true },
     },
@@ -785,7 +943,7 @@ export const authOptions = (config: AuthConfig) => {
       sendVerificationEmail: (data, request) => config.sendVerificationEmail(data, request),
     },
     user: {
-      validateUserInfo: validateGoogleUserInfo(config),
+      validateUserInfo: validateOAuthUserInfo(config),
       changeEmail: {
         enabled: true,
         sendChangeEmailConfirmation: (data, request) =>
@@ -809,6 +967,7 @@ export const authOptions = (config: AuthConfig) => {
     },
     plugins: [
       guards,
+      ...chatgptOAuthPlugin(config),
       magicLink({ sendMagicLink: (data) => config.sendMagicLink(data) }),
       // No `origin` override: the plugin checks the ceremony origin against `trustedOrigins`.
       passkey({ rpID: config.rpID, rpName: config.rpName ?? "Kvitbit" }),

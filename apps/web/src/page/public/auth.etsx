@@ -9,21 +9,17 @@ import { Command, UiSchema } from "@effect/ui";
  *
  * Plain user-facing copy per DESIGN.md (no "PoW" or "Local cryptographic" jargon).
  */
-import { BotScope } from "@kvitbit/api-contract";
+import { BotScope, OAuthProviderId } from "@kvitbit/api-contract";
 import { InvitationPeek, InvitationToken, WorkspaceSummary } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { authFetch, Failure, failureFromUnknown } from "../../app/api";
 import { apiCommand, defineApiCommand, type PageCommand, RunApi } from "../../app/commands";
-import {
-  GoogleCallbackError,
-  googleCopy,
-  loadGoogleSignIn,
-  startGoogleAuth,
-} from "../../app/google-auth";
+import { loadOAuthSignIn, OAuthCallbackError, oauthCopy, startOAuth } from "../../app/google-auth";
 import { copy, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import {
@@ -37,6 +33,7 @@ import { href, magicSignInCallback, routeFromPath, safeReturnTo } from "../../ap
 import { performPasskeyAuthentication } from "../../app/webauthn";
 import { type AuthMethodItem, AuthMethods } from "../../ui/auth-methods.etsx";
 import { Lockup, MarkLoader } from "../../ui/brand.etsx";
+import { OAuthProviderIcon } from "../../ui/google-button.etsx";
 import type { Markup } from "../../ui/html";
 import { Icon } from "../../ui/icons.etsx";
 import { Banner, Button, Card, Checkbox, Segmented, TextField } from "../../ui/kit.etsx";
@@ -71,7 +68,7 @@ export const Model = Schema.Struct({
   password: Schema.String,
   confirmPassword: Schema.String,
   acceptedTerms: Schema.Boolean,
-  googleEnabled: Schema.Boolean,
+  oauthProviders: Schema.Array(OAuthProviderId),
   signInMethod: SignInMethod,
   signUpMethod: SignUpMethod,
   botProof: BotProofState,
@@ -89,9 +86,12 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
-  GotGoogleConfig: { enabled: Schema.Boolean, callbackError: GoogleCallbackError },
-  ClickedGoogle: {},
-  StartedGoogle: { redirected: Schema.Boolean },
+  GotOAuthConfig: {
+    providers: Schema.Array(OAuthProviderId),
+    callbackError: OAuthCallbackError,
+  },
+  ClickedOAuth: { provider: OAuthProviderId },
+  StartedOAuth: { provider: OAuthProviderId, redirected: Schema.Boolean },
   ChangedEmail: { value: Schema.String },
   ChangedName: { value: Schema.String },
   ChangedPassword: { value: Schema.String },
@@ -340,7 +340,7 @@ const initialModel = (route: Route): Model => ({
   password: "",
   confirmPassword: "",
   acceptedTerms: false,
-  googleEnabled: false,
+  oauthProviders: [],
   signInMethod: "password",
   signUpMethod: "password",
   botProof: { _tag: "Idle" },
@@ -389,9 +389,7 @@ const initImpl = (route: Route, _ctx: PageContext): PageReturn<Model, Message> =
     commands.push(PeekInviteCmd({ token: route.invitation, seq: Remote.seqOf(invitation) }));
   }
   if (route._tag === "SignIn" || route._tag === "SignUp") {
-    commands.push(
-      apiCommand(Message, "Auth.GoogleConfig", loadGoogleSignIn(Message.GotGoogleConfig)),
-    );
+    commands.push(apiCommand(Message, "Auth.OAuthConfig", loadOAuthSignIn(Message.GotOAuthConfig)));
   }
   return {
     model: {
@@ -409,9 +407,13 @@ export const init: {
   (route: Route, _ctx: PageContext): PageReturn<Model, Message>;
 } = Fn.dual(2, initImpl);
 
-const submitGoogle = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+const submitOAuth = (
+  model: Model,
+  provider: OAuthProviderId,
+  ctx: PageContext,
+): PageReturn<Model, Message> => {
   const { route } = model;
-  if (!model.googleEnabled || model.submitting) return { model };
+  if (!Arr.contains(model.oauthProviders, provider) || model.submitting) return { model };
   if (route._tag !== "SignUp" && route._tag !== "SignIn") return { model };
   if (route._tag === "SignUp" && !model.acceptedTerms) {
     return { model: { ...model, localError: local(ctx.locale, "termsRequired") } };
@@ -424,13 +426,14 @@ const submitGoogle = (model: Model, ctx: PageContext): PageReturn<Model, Message
     commands: [
       apiCommand(
         Message,
-        "Auth.StartGoogle",
-        startGoogleAuth({
+        "Auth.StartOAuth",
+        startOAuth({
+          provider,
           path: "/sign-in/social",
           callbackURL: callback ?? "/",
           errorPath: href(route),
           invitationToken: invitation,
-        }).pipe(Effect.map((redirected) => Message.StartedGoogle({ redirected }))),
+        }).pipe(Effect.map((redirected) => Message.StartedOAuth({ provider, redirected }))),
       ),
     ],
   };
@@ -438,25 +441,29 @@ const submitGoogle = (model: Model, ctx: PageContext): PageReturn<Model, Message
 
 const updateImpl = (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> =>
   Message.match(message, {
-    GotGoogleConfig: ({ enabled, callbackError }) => ({
+    GotOAuthConfig: ({ providers, callbackError }) => ({
       model: {
         ...model,
-        googleEnabled: enabled,
+        oauthProviders: providers,
         localError:
           callbackError !== null
-            ? googleCopy({ locale: ctx.locale, key: callbackError })
+            ? oauthCopy({
+                locale: ctx.locale,
+                provider: callbackError.provider,
+                key: callbackError.error,
+              })
             : model.localError,
       },
     }),
-    ClickedGoogle: () => submitGoogle(model, ctx),
-    StartedGoogle: ({ redirected }) =>
+    ClickedOAuth: ({ provider }) => submitOAuth(model, provider, ctx),
+    StartedOAuth: ({ provider, redirected }) =>
       redirected
         ? { model }
         : {
             model: {
               ...model,
               submitting: false,
-              localError: googleCopy({ locale: ctx.locale, key: "failed" }),
+              localError: oauthCopy({ locale: ctx.locale, provider, key: "failed" }),
             },
           },
     ChangedEmail: ({ value }) =>
@@ -1183,22 +1190,23 @@ const signInMethods = (
     testId: "auth-method-passkey",
   };
 
-  const googleMethod: ReadonlyArray<AuthMethodItem> = model.googleEnabled
-    ? [
-        {
-          id: "google",
-          label: googleCopy({ locale: ctx.locale, key: "continue" }),
-          size: "large",
-          icon: <span aria-hidden="true" class="kb-google-logo" />,
-          disabled: model.submitting,
-          onClick: send(Message.ClickedGoogle()),
-          testId: "auth-method-google",
-        },
-      ]
-    : [];
-
-  return [passkeyMethod, emailToggle, ...googleMethod];
+  return [passkeyMethod, emailToggle, ...oauthMethodItems(model, ctx, send)];
 };
+
+const oauthMethodItems = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+): ReadonlyArray<AuthMethodItem> =>
+  Arr.map(model.oauthProviders, (provider) => ({
+    id: provider,
+    label: oauthCopy({ locale: ctx.locale, provider, key: "continue" }),
+    size: "large" as const,
+    icon: <OAuthProviderIcon provider={provider} />,
+    disabled: model.submitting,
+    onClick: send(Message.ClickedOAuth({ provider })),
+    testId: `auth-method-${provider}`,
+  }));
 
 const signInForm = (
   model: Model,
@@ -1534,8 +1542,8 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
       ? sentLinkView(model, ctx, send, t)
       : authRouteView(model, ctx, send, t, errorText);
 
-  const showSignUpGoogle =
-    model.googleEnabled &&
+  const showSignUpOAuth =
+    model.oauthProviders.length > 0 &&
     model.linkState === "idle" &&
     model.route._tag === "SignUp" &&
     (model.route.invitation === undefined || Remote.dataOf(model.invitation)?.status === "pending");
@@ -1547,20 +1555,10 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
           <Lockup layout="horizontal" height={22} />
         </div>
         {body}
-        {showSignUpGoogle
+        {showSignUpOAuth
           ? [
               <AuthMethods
-                items={[
-                  {
-                    id: "google",
-                    label: googleCopy({ locale: ctx.locale, key: "continue" }),
-                    size: "large",
-                    icon: <span aria-hidden="true" class="kb-google-logo" />,
-                    disabled: model.submitting,
-                    onClick: send(Message.ClickedGoogle()),
-                    testId: "auth-method-google",
-                  },
-                ]}
+                items={oauthMethodItems(model, ctx, send)}
                 dividerLabel={t.t("auth.signIn.or")}
               />,
             ]

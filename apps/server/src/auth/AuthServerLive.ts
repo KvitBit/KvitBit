@@ -225,10 +225,20 @@ export const makeAuthServerLayer = (overrides: AuthServerOverrides = {}) =>
         }
       });
 
+      const verifyInvitation = (token: string, email: string) =>
+        runAuthEffect(
+          verifyGoogleInvitation(workspaces, token, email).pipe(
+            Effect.provideService(Clock.Clock, clock),
+          ),
+        );
+
       const authConfig: AuthConfig = {
         baseURL: config.appOrigin,
         secret: config.visitorSecret,
         googleOAuth: config.googleOAuth,
+        githubOAuth: config.githubOAuth,
+        appleOAuth: config.appleOAuth,
+        chatgptOAuth: config.chatgptOAuth,
         lockSignInMethods: (userId) =>
           runAuthEffect(
             Effect.gen(function* () {
@@ -239,12 +249,8 @@ export const makeAuthServerLayer = (overrides: AuthServerOverrides = {}) =>
               yield* sql`select id from auth.user where id = ${userId} for no key update`;
             }),
           ),
-        verifyGoogleInvitation: (token, email) =>
-          runAuthEffect(
-            verifyGoogleInvitation(workspaces, token, email).pipe(
-              Effect.provideService(Clock.Clock, clock),
-            ),
-          ),
+        verifyGoogleInvitation: verifyInvitation,
+        verifyOAuthInvitation: verifyInvitation,
         db,
         rpID,
         rpName: overrides.rpName ?? "Kvitbit",

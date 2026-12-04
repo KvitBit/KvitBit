@@ -1,10 +1,12 @@
+import type { OAuthProviderId } from "@kvitbit/api-contract";
+import * as Arr from "effect/Array";
 import { useFonts } from "expo-font";
-import { Image, Platform, Pressable, StyleSheet, Text } from "react-native";
+import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useAppTheme } from "../../theme/theme-provider";
 import { forkFeatureEffect } from "../ui-effect";
 import type { GoogleSignInProps } from "./google-sign-in-button";
-import { useGoogleSignIn } from "./use-google-sign-in";
+import { useOAuthSignIn } from "./use-google-sign-in";
 
 // biome-ignore lint/style/noCommonJs: Metro expects a static require for a bundled font asset.
 const fonts = { GoogleSansMedium: require("../../../assets/brand/google-sans-medium.ttf") };
@@ -16,36 +18,60 @@ const colors = {
   dark: { backgroundColor: "#131314", borderColor: "#8E918F", color: "#E3E3E3" },
 };
 
+const PROVIDER_LABELS: Readonly<
+  Record<OAuthProviderId, { readonly en: string; readonly cs: string }>
+> = {
+  google: { en: "Continue with Google", cs: "Pokračovat přes Google" },
+  apple: { en: "Continue with Apple", cs: "Pokračovat přes Apple" },
+  github: { en: "Continue with GitHub", cs: "Pokračovat přes GitHub" },
+  chatgpt: { en: "Continue with ChatGPT", cs: "Pokračovat přes ChatGPT" },
+};
+
 export function GoogleSignInButton(props: GoogleSignInProps) {
   const { local } = useI18n();
   const { effective } = useAppTheme();
-  const { available, submit } = useGoogleSignIn(props);
+  const { providers, submit } = useOAuthSignIn(props);
   const [fontLoaded, fontError] = useFonts(fonts);
-  if (!(available && (fontLoaded || fontError !== null))) return null;
+  const hasGoogle = Arr.contains(providers, "google");
+  if (providers.length === 0) return null;
+  if (hasGoogle && !(fontLoaded || fontError !== null)) return null;
 
   const dark = effective.scheme === "dark";
   const disabled = props.disabled === true || props.busy;
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ disabled, busy: props.busy }}
-      disabled={disabled}
-      style={[styles.button, dark ? styles.dark : styles.light, disabled && styles.disabled]}
-      testID="google-sign-in"
-      onPress={() => {
-        forkFeatureEffect(submit());
-      }}
-    >
-      <Image source={logo} style={styles.logo} resizeMode="contain" />
-      <Text style={[styles.label, dark ? styles.darkLabel : styles.lightLabel]}>
-        {local({ en: "Continue with Google", cs: "Pokračovat přes Google" })}
-      </Text>
-    </Pressable>
+    <View style={styles.stack}>
+      {Arr.map(providers, (provider) => (
+        <Pressable
+          key={provider}
+          accessibilityRole="button"
+          accessibilityState={{ disabled, busy: props.busy }}
+          disabled={disabled}
+          style={[styles.button, dark ? styles.dark : styles.light, disabled && styles.disabled]}
+          testID={provider === "google" ? "google-sign-in" : `oauth-sign-in-${provider}`}
+          onPress={() => {
+            forkFeatureEffect(submit(provider));
+          }}
+        >
+          {provider === "google" ? (
+            <Image source={logo} style={styles.logo} resizeMode="contain" />
+          ) : null}
+          <Text
+            style={[
+              provider === "google" ? styles.googleLabel : styles.label,
+              dark ? styles.darkLabel : styles.lightLabel,
+            ]}
+          >
+            {local(PROVIDER_LABELS[provider])}
+          </Text>
+        </Pressable>
+      ))}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  stack: { gap: 10, alignItems: "center" },
   button: {
     alignSelf: "center",
     alignItems: "center",
@@ -60,7 +86,8 @@ const styles = StyleSheet.create({
   dark: { backgroundColor: colors.dark.backgroundColor, borderColor: colors.dark.borderColor },
   disabled: { opacity: 0.5 },
   logo: { width: 18, height: 18 },
-  label: { fontFamily: "GoogleSansMedium", fontSize: 14, lineHeight: 20 },
+  googleLabel: { fontFamily: "GoogleSansMedium", fontSize: 14, lineHeight: 20 },
+  label: { fontSize: 14, fontWeight: "500", lineHeight: 20 },
   lightLabel: { color: colors.light.color },
   darkLabel: { color: colors.dark.color },
 });
