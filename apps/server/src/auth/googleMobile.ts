@@ -35,7 +35,13 @@ const redirect = (location: string, upstream?: Response) => {
 };
 
 const invalid = () => new Response(null, { status: 400, headers: privateHeaders });
-const browserError = () => redirect(`${nativeCallback}?error=google`);
+const browserError = (error?: string | null) => {
+  const code =
+    error === "google_email_not_authoritative" || error === "google_invitation_email_mismatch"
+      ? error
+      : "google";
+  return redirect(`${nativeCallback}?error=${code}`);
+};
 
 const storeTicket = Effect.fn("GoogleMobile.storeTicket")(function* (
   sql: SqlClient.SqlClient,
@@ -151,16 +157,12 @@ const complete = Effect.fn("GoogleMobile.complete")(function* (
   const flow = destination.searchParams.get("flow");
   if (flow === null || !key.test(flow)) return browserError();
   const challenge = yield* consumeTicket(sql, flow, "google-mobile:flow");
+  if (challenge === undefined) return browserError();
+  const error = destination.searchParams.get("error");
+  if (error !== null) return browserError(error);
   // Better Auth emits a fresh bearer only after a successful callback.
   const token = response.headers.get("set-auth-token");
-  if (
-    challenge === undefined ||
-    destination.searchParams.has("error") ||
-    token === null ||
-    token === ""
-  ) {
-    return browserError();
-  }
+  if (token === null || token === "") return browserError();
   const code = yield* storeTicket(sql, `google-mobile:exchange:${challenge}`, token, 60);
   return redirect(`${nativeCallback}?code=${code}`);
 });

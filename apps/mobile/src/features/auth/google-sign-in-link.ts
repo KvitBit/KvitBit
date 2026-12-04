@@ -12,3 +12,11 @@ export const googleCallbackCode = (href: string): string | null => {
   const code = query.get("code");
   return !query.has("error") && code !== null && codePattern.test(code) ? code : null;
 };
+
+export const googleCallbackError = (href: string) => {
+  if (!isGoogleCallback(href)) return "failed";
+  const error = new URLSearchParams(Str.slice(googleCallback.length)(href)).get("error");
+  return error === "google_email_not_authoritative" || error === "google_invitation_email_mismatch"
+    ? error
+    : "failed";
+};

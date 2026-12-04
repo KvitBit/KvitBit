@@ -125,6 +125,19 @@ test("Google browser callback exchanges a fresh session once, only for the match
     );
     await expectRejected();
 
+    const expectRelayedError = async (error: string, expected = error) => {
+      await begin();
+      callbackURL += `&error=${error}`;
+      const rejected = await finish();
+      expect(rejected.headers.get("location")).toBe(`kvitbit://auth/google?error=${expected}`);
+      expect(rejected.headers.getSetCookie()).toEqual([]);
+      expect(rejected.headers.get("set-auth-token")).toBeNull();
+      await expectRejected();
+    };
+    await expectRelayedError("google_email_not_authoritative");
+    await expectRelayedError("google_invitation_email_mismatch");
+    await expectRelayedError("arbitrary_error", "google");
+
     await begin();
     const completions = await Promise.all([finish(), finish()]);
     expect(

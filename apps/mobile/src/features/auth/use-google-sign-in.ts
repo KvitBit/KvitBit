@@ -1,7 +1,9 @@
+import { Routes } from "@kvitbit/ui-port/view-models";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
   CryptoDigestAlgorithm,
@@ -19,7 +21,7 @@ import type { Session } from "../../session/session-context";
 import { useSession } from "../../session/session-provider";
 import { forkFeatureEffect } from "../ui-effect";
 import type { GoogleSignInProps } from "./google-sign-in-button";
-import { googleCallback, googleCallbackCode } from "./google-sign-in-link";
+import { googleCallback, googleCallbackCode, googleCallbackError } from "./google-sign-in-link";
 
 const encodeVerifier = Schema.encodeEffect(Schema.Uint8ArrayFromBase64Url);
 const preparedTicket = Schema.Struct({ ticket: Schema.String });
@@ -49,6 +51,28 @@ function useGoogleSignInAvailable(origin: string) {
   return enabledOrigin === origin;
 }
 
+const invitationFor = (props: GoogleSignInProps): string | undefined => {
+  if (props.invitationToken !== undefined) return props.invitationToken;
+  if (props.returnTo === null) return undefined;
+  const route = Option.getOrUndefined(Routes.fromPath(props.returnTo, "/"));
+  return route?._tag === "Invitation" ? route.token : undefined;
+};
+
+const googleErrorCopy = {
+  failed: {
+    en: "Couldn’t continue with Google. Try again.",
+    cs: "Přihlášení přes Google se nezdařilo. Zkuste to znovu.",
+  },
+  google_email_not_authoritative: {
+    en: "To continue with Google, use a Gmail or Google Workspace account. If you already have a Kvitbit account, sign in another way and link your other Google account in Account Security on the web.",
+    cs: "Pro přihlášení přes Google použijte účet Gmail nebo Google Workspace. Pokud už máte účet Kvitbit, přihlaste se jiným způsobem a propojte svůj další účet Google v nastavení zabezpečení účtu na webu.",
+  },
+  google_invitation_email_mismatch: {
+    en: "Use the Gmail or Google Workspace account that matches your invitation email. If you already have a Kvitbit account, you can link another Google account in Account Security on the web.",
+    cs: "Použijte účet Gmail nebo Google Workspace se stejnou e-mailovou adresou jako v pozvánce. Pokud už máte účet Kvitbit, další účet Google můžete propojit v nastavení zabezpečení účtu na webu.",
+  },
+};
+
 const signIn = Effect.fn("GoogleSignIn.authenticate")(function* (
   session: Session,
   props: GoogleSignInProps,
@@ -64,7 +88,7 @@ const signIn = Effect.fn("GoogleSignIn.authenticate")(function* (
       body: {
         challenge: toBase64Url(hash),
         mode: props.mode,
-        invitationToken: props.invitationToken,
+        invitationToken: invitationFor(props),
       },
     }),
   );
@@ -76,7 +100,7 @@ const signIn = Effect.fn("GoogleSignIn.authenticate")(function* (
   if (browser.type === "cancel" || browser.type === "dismiss") return "cancelled";
   if (browser.type !== "success") return "failed";
   const code = googleCallbackCode(browser.url);
-  if (code === null) return "failed";
+  if (code === null) return googleCallbackError(browser.url);
   const response = yield* fromMobilePromise(() =>
     session.auth("/google-mobile/exchange", { method: "POST", body: { code, verifier } }),
   );
@@ -105,13 +129,8 @@ export function useGoogleSignIn(props: GoogleSignInProps) {
       ),
     );
     if (result === "signed-in") router.replace(props.returnTo ?? "/");
-    if (result === "failed") {
-      props.setErrorBanner(
-        local({
-          en: "Couldn’t continue with Google. Try again.",
-          cs: "Přihlášení přes Google se nezdařilo. Zkuste to znovu.",
-        }),
-      );
+    if (result !== "signed-in" && result !== "cancelled") {
+      props.setErrorBanner(local(googleErrorCopy[result]));
     }
   });
   return { available, submit };
