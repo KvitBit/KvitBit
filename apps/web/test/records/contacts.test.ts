@@ -4,6 +4,7 @@ import { HtmlScene } from "@effect/ui/html/testing";
 import { Locator } from "@effect/ui/testing";
 import { ContactId } from "@kvitbit/domain";
 import * as Effect from "effect/Effect";
+import { failureFromUnknown } from "../../src/app/api";
 import { RunApi } from "../../src/app/commands";
 import { definePage } from "../../src/app/page";
 import * as Contacts from "../../src/page/records/contacts.etsx";
@@ -69,6 +70,121 @@ describe("Contacts page TEA", () => {
     if (model.list._tag !== "Loaded") throw new Error("Expected Loaded");
     expect(model.list.data).toHaveLength(1);
     expect(model.list.data[0]?.name).toBe("Nordic Craft s.r.o.");
+  });
+
+  test("browses successive address-book pages, retries provider failures, and reloads after adoption", () => {
+    const route: Contacts.Route = { _tag: "Contacts", ws: WS, query: {} };
+    const ctx = ctxFor({ route, locale: "en" });
+    let { model } = Contacts.init(route, ctx);
+    const step = (message: Contacts.Message) => {
+      const result = Contacts.update(model, message, ctx);
+      model = result.model;
+      return result.commands;
+    };
+    const card = {
+      bookId: "book",
+      uid: "first",
+      uidSynthetic: false,
+      href: "https://example.test/first.vcf",
+      etag: null,
+      fn: "First contact",
+      org: null,
+      emails: [],
+      ico: null,
+      contactId: null,
+    };
+    expect(step(Contacts.Message.OpenedAddressBooks())).toHaveLength(1);
+    step(Contacts.Message.LoadedAddressBooks({ books: [{ id: "book", name: "Clients" }] }));
+    expect(step(Contacts.Message.RequestedCards({ bookId: "book", append: false }))).toHaveLength(
+      1,
+    );
+    step(Contacts.Message.LoadedCards({ cards: [card], cursor: "second-page" }));
+    expect(step(Contacts.Message.RequestedCards({ bookId: "book", append: true }))).toHaveLength(1);
+    const failure = failureFromUnknown(new Error("provider unavailable"));
+    step(Contacts.Message.FailedAddressBook({ failure }));
+    expect(model.addressBook.failure).toEqual(failure);
+    expect(model.addressBook.cards).toEqual([card]);
+    expect(step(Contacts.Message.RequestedCards({ bookId: "book", append: true }))).toHaveLength(1);
+    const second = { ...card, uid: "second" };
+    step(Contacts.Message.LoadedCards({ cards: [second], cursor: null }));
+    expect(model.addressBook.cards).toEqual([card, second]);
+    expect(step(Contacts.Message.RequestedCards({ bookId: "book", append: true }))).toBeUndefined();
+
+    if (ctx.workspace === null) throw new Error("Missing test workspace");
+    const accountant = { ...ctx, workspace: { ...ctx.workspace, role: "accountant" as const } };
+    const adopt = Contacts.Message.RequestedAdoption({ uid: card.uid });
+    expect(Contacts.update(model, adopt, accountant).commands).toBeUndefined();
+    expect(step(adopt)).toHaveLength(1);
+    const intent = model.addressBook.adoption;
+    step(Contacts.Message.FailedAddressBook({ failure }));
+    expect(step(adopt)).toHaveLength(1);
+    expect(model.addressBook.adoption).toEqual(intent);
+    expect(
+      step(Contacts.Message.AdoptedCard({ uid: card.uid, contactId: SAMPLE_CONTACT.id })),
+    ).toHaveLength(1);
+    expect(model.addressBook.cards[0]?.contactId).toBe(SAMPLE_CONTACT.id);
+    expect(model.list._tag).toBe("Loading");
+  });
+
+  test("renders an empty selected address book in Czech", async () => {
+    const route: Contacts.Route = { _tag: "Contacts", ws: WS, query: {} };
+    const page = definePage("EmptyAddressBookFixture", {
+      ...Contacts,
+      init(initialRoute, ctx) {
+        const { model } = Contacts.init(initialRoute, ctx);
+        const opened = Contacts.update(model, Contacts.Message.OpenedAddressBooks(), ctx);
+        const books = Contacts.update(
+          opened.model,
+          Contacts.Message.LoadedAddressBooks({ books: [{ id: "empty", name: "Adresář" }] }),
+          ctx,
+        );
+        const selected = Contacts.update(
+          books.model,
+          Contacts.Message.RequestedCards({ bookId: "empty", append: false }),
+          ctx,
+        );
+        const empty = Contacts.update(
+          selected.model,
+          Contacts.Message.LoadedCards({ cards: [], cursor: null }),
+          ctx,
+        );
+        return { model: empty.model };
+      },
+    });
+    const { html } = await Effect.runPromise(
+      HtmlServer.renderToHtml(page, ctxFor({ route, locale: "cs" })).pipe(
+        Effect.provide(RunApi.layer),
+      ),
+    );
+    expect(html).toContain("Adresář neobsahuje žádné kontakty");
+    expect(html).not.toContain("Načíst další kontakty");
+  });
+
+  test("refresh keeps source details and reloads contacts after a missing-source response", () => {
+    const route: Contacts.Route = {
+      _tag: "Contact",
+      ws: WS,
+      id: ContactId.make(SAMPLE_CONTACT.id),
+      mode: "view",
+    };
+    const ctx = ctxFor({ route });
+    const contact = { ...SAMPLE_CONTACT, sourceBookId: "book" };
+    const { model } = Contacts.init(route, ctx);
+    const loaded = Contacts.update(model, Contacts.Message.LoadedDetail({ seq: 1, contact }), ctx);
+    const refresh = Contacts.Message.RequestedSourceRefresh();
+    if (ctx.workspace === null) throw new Error("Missing test workspace");
+    const accountant = { ...ctx, workspace: { ...ctx.workspace, role: "accountant" as const } };
+    expect(Contacts.update(loaded.model, refresh, accountant).commands).toBeUndefined();
+    const pending = Contacts.update(loaded.model, refresh, ctx);
+    expect(pending.commands).toHaveLength(1);
+    const refreshed = Contacts.update(
+      pending.model,
+      Contacts.Message.RefreshedSource({ contact, outcome: "missing" }),
+      ctx,
+    );
+    expect(refreshed.commands).toHaveLength(1);
+    expect(refreshed.model.addressBook.outcome).toBe("missing");
+    expect(refreshed.model.detail).toMatchObject({ _tag: "Loaded", data: contact });
   });
 
   test("ARES IČO lookup validates checksum and populates contact editor", () => {

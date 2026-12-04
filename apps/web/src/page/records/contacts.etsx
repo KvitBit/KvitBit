@@ -1,4 +1,5 @@
 import { UiSchema, View } from "@effect/ui";
+import { BrowseCard, RefreshResult } from "@kvitbit/api-contract";
 /**
  * Contacts screen (Screen 15, routes `Contacts` | `Contact`).
  * - List with live search, role filters (customer/supplier), archived toggle, zero-CLS shimmer
@@ -20,6 +21,7 @@ import {
 import type { Action, Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -129,6 +131,18 @@ const tLocal = copy({
     remindersInherit: "Dle prostoru (7, 14 dní)",
     reminderOffsetsPlaceholder: "např. 7, 14, 30",
     countLabel: "{count} kontaktů",
+    browseBooks: "Procházet adresáře",
+    activeBook: "Adresář pracovního prostoru",
+    noBooks: "Žádné dostupné adresáře",
+    noCards: "Adresář neobsahuje žádné kontakty",
+    moreCards: "Načíst další kontakty",
+    adoptCard: "Přidat kontakt",
+    adoptedCard: "Otevřít kontakt",
+    refreshSource: "Aktualizovat z adresáře",
+    source: "Zdroj: externí adresář",
+    updated: "Kontakt byl aktualizován.",
+    not_modified: "Kontakt je aktuální.",
+    missing: "Kontakt ve zdrojovém adresáři chybí.",
   },
   en: {
     subtitle: "Customers and suppliers with ARES registry lookup and per-contact billing defaults.",
@@ -163,6 +177,18 @@ const tLocal = copy({
     remindersInherit: "Workspace default (7, 14 days)",
     reminderOffsetsPlaceholder: "e.g. 7, 14, 30",
     countLabel: "{count} contacts",
+    browseBooks: "Browse address books",
+    activeBook: "Workspace address book",
+    noBooks: "No address books available",
+    noCards: "This address book is empty",
+    moreCards: "Load more contacts",
+    adoptCard: "Add contact",
+    adoptedCard: "Open contact",
+    refreshSource: "Refresh from address book",
+    source: "Source: external address book",
+    updated: "Contact updated.",
+    not_modified: "Contact is up to date.",
+    missing: "The contact is missing from its source address book.",
   },
 });
 
@@ -212,6 +238,31 @@ const ContactEditor = Schema.Struct({
 });
 type ContactEditor = typeof ContactEditor.Type;
 
+const BookChoice = Schema.Struct({ id: Schema.String, name: Schema.NullOr(Schema.String) });
+const SourceOutcome = RefreshResult.fields.outcome;
+const AddressBookState = Schema.Struct({
+  open: Schema.Boolean,
+  busy: Schema.Boolean,
+  books: BookChoice.pipe(Schema.Array, Schema.NullOr),
+  bookId: Schema.NullOr(Schema.String),
+  cards: Schema.Array(BrowseCard),
+  cursor: Schema.NullOr(Schema.String),
+  failure: Schema.NullOr(Failure),
+  adoption: Schema.NullOr(Schema.Struct({ uid: Schema.String, key: Schema.String })),
+  outcome: Schema.NullOr(SourceOutcome),
+});
+const initialAddressBook: typeof AddressBookState.Type = {
+  open: false,
+  busy: false,
+  books: null,
+  bookId: null,
+  cards: [],
+  cursor: null,
+  failure: null,
+  adoption: null,
+  outcome: null,
+};
+
 export const Model = Schema.Struct({
   route: Route,
   search: Schema.String,
@@ -223,12 +274,23 @@ export const Model = Schema.Struct({
   relatedExpenses: ExpenseSummaryRecord.pipe(Schema.Array, Remote.remoteSchema),
   editor: Schema.NullOr(ContactEditor),
   refreshingAres: Schema.Boolean,
+  addressBook: AddressBookState,
   confirmArchive: Schema.Boolean,
   archiving: Schema.Boolean,
 });
 export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
+  OpenedAddressBooks: {},
+  LoadedAddressBooks: { books: Schema.Array(BookChoice) },
+  RequestedCards: { bookId: Schema.String, append: Schema.Boolean },
+  LoadedCards: { cards: Schema.Array(BrowseCard), cursor: Schema.NullOr(Schema.String) },
+  RequestedAdoption: { uid: Schema.String },
+  OpenedAdoptedContact: { contactId: Schema.String },
+  AdoptedCard: { contactId: Schema.String, uid: Schema.String },
+  RequestedSourceRefresh: {},
+  RefreshedSource: { contact: ContactRecord, outcome: SourceOutcome },
+  FailedAddressBook: { failure: Failure },
   LoadedList: { seq: Schema.Int, contacts: Schema.Array(ContactRecord) },
   FailedList: { seq: Schema.Int, failure: Failure },
   ChangedSearch: { value: Schema.String },
@@ -668,6 +730,7 @@ export const init: {
         relatedExpenses: Remote.idle,
         editor: null,
         refreshingAres: false,
+        addressBook: initialAddressBook,
         confirmArchive: false,
         archiving: false,
       },
@@ -689,6 +752,7 @@ export const init: {
         relatedExpenses: Remote.idle,
         editor: emptyEditor(),
         refreshingAres: false,
+        addressBook: initialAddressBook,
         confirmArchive: false,
         archiving: false,
       },
@@ -710,6 +774,7 @@ export const init: {
       relatedExpenses,
       editor: null,
       refreshingAres: false,
+      addressBook: initialAddressBook,
       confirmArchive: false,
       archiving: false,
     },
@@ -1095,6 +1160,207 @@ const contactArchiveHandlers = (
     }),
   }) satisfies Partial<UpdateHandlers>;
 
+const failedAddressBook = (failure: Failure): Message => Message.FailedAddressBook({ failure });
+
+const loadAddressBooks = (ctx: PageContext, workspaceId: WorkspaceId) =>
+  apiCommand(
+    Message,
+    "AddressBooksList",
+    request(
+      (client) => {
+        const params = { workspaceId };
+        const role = ctx.workspace?.role;
+        if (ctx.workspace?.closed === false && (role === "owner" || role === "admin")) {
+          return Effect.map(client.addressBooks.list({ params }), (books) =>
+            Arr.map(books, ({ id, name }): typeof BookChoice.Type => ({ id, name })),
+          );
+        }
+        return Effect.map(client.addressBooks.getBackend({ params }), (setting) =>
+          setting.backend === "byo" ? [{ id: setting.addressBookId, name: null }] : [],
+        );
+      },
+      (books): Message => Message.LoadedAddressBooks({ books }),
+      failedAddressBook,
+    ),
+  );
+
+const browseAddressBook = (workspaceId: WorkspaceId, bookId: string, cursor: string | null) =>
+  apiCommand(
+    Message,
+    "AddressBooksBrowse",
+    request(
+      (client) =>
+        client.addressBooks.browse({
+          params: { workspaceId, bookId },
+          query: cursor === null ? {} : { cursor },
+        }),
+      ({ items, nextCursor }): Message => Message.LoadedCards({ cards: items, cursor: nextCursor }),
+      failedAddressBook,
+    ),
+  );
+
+const addressBookTransitions = (model: Model) => {
+  const state = model.addressBook;
+  const patch = (change: Partial<typeof state>) => ({
+    ...model,
+    addressBook: { ...state, ...change },
+  });
+  const start = (command: PageCommand<Message>, change: Partial<typeof state> = {}) => ({
+    model: patch({ ...change, busy: true, failure: null }),
+    commands: [command],
+  });
+
+  return { patch, start };
+};
+
+const addressBookBrowseHandlers = (model: Model, ctx: PageContext) => {
+  const state = model.addressBook;
+  const workspaceId = ctx.workspace?.id;
+  const { patch, start } = addressBookTransitions(model);
+  return {
+    OpenedAddressBooks: () => {
+      if (workspaceId === undefined || state.busy || model.route._tag !== "Contacts")
+        return { model };
+      if (state.books !== null) return { model: patch({ open: !state.open }) };
+      return start(loadAddressBooks(ctx, workspaceId), { open: true });
+    },
+    LoadedAddressBooks: ({ books }) => ({ model: patch({ books, busy: false }) }),
+    RequestedCards: ({ bookId, append }) => {
+      if (
+        workspaceId === undefined ||
+        state.busy ||
+        !Arr.some(state.books ?? [], (book) => book.id === bookId)
+      ) {
+        return { model };
+      }
+      const cursor = append && bookId === state.bookId ? state.cursor : null;
+      if (append && cursor === null) return { model };
+      return start(
+        browseAddressBook(workspaceId, bookId, cursor),
+        append ? {} : { bookId, cards: [], cursor: null, adoption: null },
+      );
+    },
+    LoadedCards: ({ cards, cursor }) => ({
+      model: patch({
+        cards: [
+          ...Arr.filter(state.cards, (card) => !Arr.some(cards, (item) => item.uid === card.uid)),
+          ...cards,
+        ],
+        cursor,
+        busy: false,
+      }),
+    }),
+    FailedAddressBook: ({ failure }) => ({ model: patch({ busy: false, failure }) }),
+  } satisfies Partial<UpdateHandlers>;
+};
+
+const addressBookWriteHandlers = (model: Model, ctx: PageContext) => {
+  const state = model.addressBook;
+  const workspaceId = ctx.workspace?.id;
+  const { patch, start } = addressBookTransitions(model);
+  return {
+    OpenedAdoptedContact: ({ contactId }) =>
+      model.route._tag === "Contacts"
+        ? {
+            model,
+            outMessage: Intent_.navigate(
+              href({
+                _tag: "Contact",
+                ws: model.route.ws,
+                id: ContactId.make(contactId),
+                mode: "view",
+              }),
+            ),
+          }
+        : { model },
+    RequestedAdoption: ({ uid }) => {
+      if (workspaceId === undefined || state.bookId === null || state.busy || !canWrite(ctx))
+        return { model };
+      if (!Arr.some(state.cards, (card) => card.uid === uid && card.contactId === null))
+        return { model };
+      const key = state.adoption?.uid === uid ? state.adoption.key : newIdempotencyKey("adopt");
+      return start(adoptAddressBookCard(workspaceId, state.bookId, uid, key), {
+        adoption: { uid, key },
+      });
+    },
+    AdoptedCard: ({ uid, contactId }) => {
+      if (workspaceId === undefined) return { model };
+      const list = Remote.load(model.list);
+      return {
+        model: {
+          ...patch({
+            busy: false,
+            adoption: null,
+            cards: Arr.map(state.cards, (card) =>
+              card.uid === uid ? { ...card, contactId } : card,
+            ),
+          }),
+          list,
+        },
+        commands: [
+          loadListCommand(workspaceId, Remote.seqOf(list), model.search, model.roleFilter),
+        ],
+      };
+    },
+    RequestedSourceRefresh: () => {
+      const contact = Remote.dataOf(model.detail);
+      if (
+        workspaceId === undefined ||
+        state.busy ||
+        !canWrite(ctx) ||
+        contact?.sourceBookId === undefined ||
+        contact.archived
+      )
+        return { model };
+      return start(refreshAddressBookContact(workspaceId, ContactId.make(contact.id)), {
+        outcome: null,
+      });
+    },
+    RefreshedSource: ({ contact, outcome }) => {
+      if (workspaceId === undefined) return { model };
+      const list = Remote.load(model.list);
+      return {
+        model: {
+          ...patch({ busy: false, outcome }),
+          list,
+          detail: { _tag: "Loaded", seq: Remote.seqOf(model.detail), data: contact },
+        },
+        commands: [
+          loadListCommand(workspaceId, Remote.seqOf(list), model.search, model.roleFilter),
+        ],
+      };
+    },
+  } satisfies Partial<UpdateHandlers>;
+};
+
+const adoptAddressBookCard = (workspaceId: WorkspaceId, bookId: string, uid: string, key: string) =>
+  apiCommand(
+    Message,
+    "AddressBooksAdopt",
+    request(
+      (client) =>
+        client.addressBooks.adopt({
+          params: { workspaceId, bookId },
+          headers: { "idempotency-key": key },
+          payload: { uid },
+        }),
+      (contact): Message => Message.AdoptedCard({ contactId: normalizeContact(contact).id, uid }),
+      failedAddressBook,
+    ),
+  );
+
+const refreshAddressBookContact = (workspaceId: WorkspaceId, contactId: ContactId) =>
+  apiCommand(
+    Message,
+    "AddressBooksRefresh",
+    request(
+      (client) => client.addressBooks.refresh({ params: { workspaceId, contactId } }),
+      ({ contact, outcome }): Message =>
+        Message.RefreshedSource({ contact: normalizeContact(contact), outcome }),
+      failedAddressBook,
+    ),
+  );
+
 export const update: {
   (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
   (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
@@ -1105,6 +1371,8 @@ export const update: {
 
   return Message.match(message, {
     ...contactListHandlers(model, wsId),
+    ...addressBookBrowseHandlers(model, ctx),
+    ...addressBookWriteHandlers(model, ctx),
     ...contactDetailHandlers(model, tr, route, wsId),
     ...contactEditorFieldsHandlers(model),
     ...contactLookupHandlers(model, ctx, tr, wsId),
@@ -1259,6 +1527,108 @@ const viewContactListBody = (
   );
 };
 
+const viewAddressBookCards = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+  writable: boolean,
+): Markup | null => {
+  const state = model.addressBook;
+  const bookId = state.bookId;
+  if (bookId === null) return null;
+  const name = tLocal(ctx.locale, "colName");
+  const actions = tLocal(ctx.locale, "adoptCard");
+  if (state.busy && state.cards.length === 0) {
+    return <SkeletonTable headers={writable ? [name, actions] : [name]} rows={3} />;
+  }
+  if (state.cards.length === 0 && state.failure === null) {
+    return <EmptyState title={tLocal(ctx.locale, "noCards")} />;
+  }
+  return (
+    <div class={"grid gap-3"}>
+      <Table<BrowseCard>
+        caption={tLocal(ctx.locale, "browseBooks")}
+        rows={state.cards}
+        rowKey={(card) => card.uid}
+        columns={[
+          { header: name, cell: (card) => card.fn || card.org || card.emails[0] || card.uid },
+          ...(writable
+            ? [
+                {
+                  header: actions,
+                  cell: (card: BrowseCard) => (
+                    <Button
+                      small={true}
+                      label={tLocal(
+                        ctx.locale,
+                        card.contactId === null ? "adoptCard" : "adoptedCard",
+                      )}
+                      ariaLabel={`${tLocal(ctx.locale, card.contactId === null ? "adoptCard" : "adoptedCard")}: ${card.fn || card.uid}`}
+                      busy={state.busy && state.adoption?.uid === card.uid}
+                      onClick={send(
+                        card.contactId === null
+                          ? Message.RequestedAdoption({ uid: card.uid })
+                          : Message.OpenedAdoptedContact({ contactId: card.contactId }),
+                      )}
+                    />
+                  ),
+                },
+              ]
+            : []),
+        ]}
+      />
+      {state.cursor === null ? null : (
+        <Button
+          label={tLocal(ctx.locale, "moreCards")}
+          busy={state.busy && state.adoption === null}
+          onClick={send(Message.RequestedCards({ bookId, append: true }))}
+        />
+      )}
+    </div>
+  );
+};
+
+const viewAddressBooks = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+  writable: boolean,
+): Markup => {
+  const state = model.addressBook;
+  const label = tLocal(ctx.locale, "browseBooks");
+  const tr = translator(ctx.locale);
+  return (
+    <section aria-label={label} class={"grid gap-3"}>
+      <div>
+        <Button
+          label={label}
+          busy={state.busy && state.books === null}
+          onClick={send(Message.OpenedAddressBooks())}
+        />
+      </div>
+      {state.open ? (
+        <Card>
+          {state.failure === null ? null : (
+            <Banner tone={"error"} text={textOf(tr, state.failure.text)} />
+          )}
+          {state.books === null && state.busy ? <SkeletonTable headers={[label]} rows={2} /> : null}
+          {state.books?.length === 0 ? <EmptyState title={tLocal(ctx.locale, "noBooks")} /> : null}
+          <div class={ui.row}>
+            {Arr.map(state.books ?? [], (book) => (
+              <ToggleChip
+                label={book.name ?? tLocal(ctx.locale, "activeBook")}
+                pressed={state.bookId === book.id}
+                onPress={send(Message.RequestedCards({ bookId: book.id, append: false }))}
+              />
+            ))}
+          </div>
+          {viewAddressBookCards(model, ctx, send, writable)}
+        </Card>
+      ) : null}
+    </section>
+  );
+};
+
 const viewContactList = (
   model: Model,
   ctx: PageContext,
@@ -1311,6 +1681,7 @@ const viewContactList = (
             : []
         }
       />
+      {viewAddressBooks(model, ctx, send, writable)}
       <div data-slot={"rec-toolbar"} class={"flex flex-wrap items-center justify-between gap-3"}>
         <div class={"relative max-w-sm flex-1 basis-60"}>
           <span
@@ -2207,6 +2578,7 @@ const viewContactDetail = (
   return (
     <Page>
       {viewContactDetailHeader(model, ctx, send, tr, writable, route, contact)}
+      {viewContactSource(model, ctx, send, tr, writable, contact)}
       <div class={ui.row}>
         {[
           ...Arr.map(
@@ -2278,3 +2650,35 @@ export const view: {
   // --- Detail view ---
   return viewContactDetail(model, ctx, send, tr, writable, route);
 });
+
+const viewContactSource = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+  tr: ReturnType<typeof translator>,
+  writable: boolean,
+  contact: ContactRecord,
+): Markup | null =>
+  contact.sourceBookId === undefined ? null : (
+    <Card>
+      <div class={ui.row}>
+        <Badge tone={"neutral"} label={tLocal(ctx.locale, "source")} />
+        {writable && !contact.archived ? (
+          <Button
+            label={tLocal(ctx.locale, "refreshSource")}
+            busy={model.addressBook.busy}
+            onClick={send(Message.RequestedSourceRefresh())}
+          />
+        ) : null}
+      </div>
+      {model.addressBook.failure === null ? null : (
+        <Banner tone={"error"} text={textOf(tr, model.addressBook.failure.text)} />
+      )}
+      {model.addressBook.outcome === null ? null : (
+        <Banner
+          tone={model.addressBook.outcome === "missing" ? "error" : "info"}
+          text={tLocal(ctx.locale, model.addressBook.outcome)}
+        />
+      )}
+    </Card>
+  );
