@@ -1,0 +1,136 @@
+import { expect, mock, spyOn, test } from "bun:test";
+import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
+import { act } from "react";
+import { I18nContext, makeI18n } from "../../i18n/i18n-context";
+import { type Session, SessionContext } from "../../session/session-context";
+import { clientRoot, waitForRender } from "../../testing/client-root";
+import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
+import { runFeatureEffect } from "../ui-effect";
+import type { GoogleSignInProps } from "./google-sign-in-button";
+
+const openBrowser = mock(
+  (
+    _url: string,
+    _callback: string,
+  ): Promise<{ type: "cancel" } | { type: "success"; url: string }> =>
+    Promise.resolve({ type: "cancel" }),
+);
+mock.module("expo-web-browser", () => ({ openAuthSessionAsync: openBrowser }));
+
+const destinations: string[] = [];
+mock.module("expo-router", () => {
+  const standIn = expoRouterStandIn();
+  return {
+    ...standIn,
+    router: { ...standIn.router, replace: (href: string) => destinations.push(href) },
+  };
+});
+
+const root = clientRoot();
+const origin = "https://mobile-google.test";
+const { useGoogleSignIn } = await import("./use-google-sign-in");
+const exchangeBody = Schema.decodeUnknownOption(
+  Schema.Struct({ code: Schema.String, verifier: Schema.String }),
+);
+const prepareBody = Schema.decodeUnknownOption(
+  Schema.Struct({ challenge: Schema.String, mode: Schema.String, invitationToken: Schema.String }),
+);
+const i18n = makeI18n("en", () => undefined);
+
+// biome-ignore lint/style/useComponentExportOnlyModules: This test fixture is never hot-reloaded.
+function Fixture({
+  capture,
+  ...props
+}: GoogleSignInProps & {
+  readonly capture: (value: ReturnType<typeof useGoogleSignIn>) => void;
+}) {
+  capture(useGoogleSignIn(props));
+  return null;
+}
+
+test("native signup cancels quietly and uses the browser code to resume the invitation", async () => {
+  const config = spyOn(globalThis, "fetch").mockResolvedValue(
+    Response.json({ googleSignInEnabled: true }),
+  );
+  const code = Str.repeat("c", 43);
+  const ticket = Str.repeat("t", 43);
+  const token = "test-bearer";
+  const returnTo = "/invite/test-invite";
+  const signedIn = mock((_token: string | null) => Promise.resolve(true));
+  const setErrorBanner = mock((_error: string | null) => undefined);
+  const setBusy = mock((_busy: boolean) => undefined);
+  const auth = mock<Session["auth"]>((path) =>
+    Promise.resolve({
+      status: 200,
+      ok: true,
+      body: path === "/google-mobile/prepare" ? { ticket } : {},
+      token: path === "/google-mobile/exchange" ? token : null,
+    }),
+  );
+  const session: Session = {
+    state: { status: "signed-out" },
+    origin,
+    auth,
+    signedIn,
+    refresh: () => Promise.resolve(),
+    clear: () => Promise.resolve(),
+  };
+
+  let current: ReturnType<typeof useGoogleSignIn> | undefined;
+
+  try {
+    await root.render(
+      <I18nContext.Provider value={i18n}>
+        <SessionContext.Provider value={session}>
+          <Fixture
+            mode="signup"
+            invitationToken="test-invite"
+            returnTo={returnTo}
+            busy={false}
+            setBusy={setBusy}
+            setErrorBanner={setErrorBanner}
+            capture={(value) => {
+              current = value;
+            }}
+          />
+        </SessionContext.Provider>
+      </I18nContext.Provider>,
+    );
+    await waitForRender({ check: () => current?.available === true, attempts: 50 });
+
+    const submit = current?.submit;
+    expect(submit).toBeDefined();
+    if (submit === undefined) return;
+    await act(() => runFeatureEffect(submit()));
+    expect(auth).toHaveBeenCalledTimes(1);
+    expect(setErrorBanner.mock.calls).toEqual([[null]]);
+    expect(setBusy.mock.calls).toEqual([[true], [false]]);
+    expect(signedIn).not.toHaveBeenCalled();
+
+    openBrowser.mockResolvedValueOnce({
+      type: "success",
+      url: `kvitbit://auth/google?code=${code}`,
+    });
+    await act(() => runFeatureEffect(submit()));
+    expect(openBrowser).toHaveBeenLastCalledWith(
+      `${origin}/api/auth/google-mobile/start?ticket=${ticket}`,
+      "kvitbit://auth/google",
+    );
+    const prepared = prepareBody(auth.mock.calls[1]?.[1]?.body);
+    const exchanged = exchangeBody(auth.mock.calls[2]?.[1]?.body);
+    expect(prepared._tag).toBe("Some");
+    expect(exchanged._tag).toBe("Some");
+    if (prepared._tag === "None" || exchanged._tag === "None") return;
+    expect(prepared.value).toEqual({
+      mode: "signup",
+      invitationToken: "test-invite",
+      challenge: Bun.CryptoHasher.hash("sha256", exchanged.value.verifier, "base64url"),
+    });
+    expect(exchanged.value.code).toBe(code);
+    expect(signedIn).toHaveBeenCalledWith(token);
+    expect(destinations).toEqual([returnTo]);
+  } finally {
+    config.mockRestore();
+  }
+});
