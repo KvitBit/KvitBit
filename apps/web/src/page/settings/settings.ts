@@ -45,6 +45,7 @@ import { translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import type { MessageHandlers, PageContext, PageReturn } from "../../app/page";
 import * as Remote from "../../app/remote";
+import { reportExportKey, startReportExport } from "../../app/report-export";
 import { href } from "../../app/routing";
 import { sCopy } from "./copy";
 import { BankAccount, WorkspaceDetail } from "./models";
@@ -657,18 +658,17 @@ const cmdRevokeConnectedApp = (workspaceId: WorkspaceId, grantId: string) =>
     ),
   );
 
-const cmdStartExport = (workspaceId: WorkspaceId) =>
+const cmdStartExport = (workspaceId: WorkspaceId, ctx: PageContext) =>
   cmd(
     Message,
     "Settings.StartExport",
     req(
-      (c) =>
-        Effect.flatMap(Api.uuidV7, (key) =>
-          c.reports.startExport({
-            params: { workspaceId },
-            headers: Api.idempotencyHeaders(key),
-          }),
-        ),
+      (client) =>
+        startReportExport({
+          client,
+          workspaceId,
+          key: reportExportKey({ session: ctx.session, workspaceId }),
+        }),
       () => Message.StartedExport(),
       (failure) => Message.FailedAction({ failure }),
     ),
@@ -2082,7 +2082,7 @@ const dangerZoneHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId | 
           dangerForm: { ...model.dangerForm, exporting: true },
           actionFailure: null,
         },
-        commands: [cmdStartExport(wsId)],
+        commands: [cmdStartExport(wsId, ctx)],
       };
     },
     StartedExport: () => ({

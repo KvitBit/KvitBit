@@ -1,3 +1,4 @@
+import { dispositionFileName } from "@kvitbit/ui-port";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -65,18 +66,6 @@ export const writeSessionStorage = ({
 const tryDownload = <A>(operation: () => A) =>
   Effect.try({ try: operation, catch: () => "download-unavailable" as const });
 
-const encodedFilename = /;\s*filename\*=UTF-8''([^;]+)/i;
-const quotedFilename = /;\s*filename="([^"]+)"/i;
-
-const downloadFilename = Effect.fn("downloadFilename")(function* (disposition: string) {
-  const encoded = encodedFilename.exec(disposition)?.[1];
-  const plain = quotedFilename.exec(disposition)?.[1] ?? "download";
-  if (encoded === undefined) return plain;
-  return yield* tryDownload(() => decodeURIComponent(encoded)).pipe(
-    Effect.orElseSucceed(() => plain),
-  );
-});
-
 const saveBlob = (document: Document, blob: Blob, filename: string) =>
   Effect.acquireUseRelease(
     tryDownload(() => URL.createObjectURL(blob)),
@@ -92,7 +81,12 @@ const saveBlob = (document: Document, blob: Blob, filename: string) =>
           }),
         (anchor) => tryDownload(() => anchor.remove()),
       ),
-    (objectUrl) => tryDownload(() => URL.revokeObjectURL(objectUrl)),
+    (objectUrl) =>
+      Effect.sleep("1 second").pipe(
+        Effect.andThen(tryDownload(() => URL.revokeObjectURL(objectUrl))),
+        Effect.forkDetach,
+        Effect.asVoid,
+      ),
   );
 
 export const downloadFile = Effect.fn("downloadFile")(function* ({
@@ -104,7 +98,11 @@ export const downloadFile = Effect.fn("downloadFile")(function* ({
 }) {
   const response = yield* fetchBrowserOk(HttpClientRequest.get(`${browserOrigin()}${path}`));
   const suggestedName =
-    filename ?? (yield* downloadFilename(response.headers["content-disposition"] ?? ""));
+    filename ??
+    dispositionFileName({
+      header: response.headers["content-disposition"] ?? null,
+      fallback: "kvitbit-export.zip",
+    });
   const bytes = yield* response.arrayBuffer;
   const document = globalThis.document;
   if (document === undefined || !Predicate.isFunction(URL.createObjectURL)) return;

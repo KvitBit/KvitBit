@@ -17,6 +17,14 @@ const zip = Buffer.from("504b0506000000000000000000000000000000000000", "hex");
 test.use({ locale: "en" });
 
 test("resumes a running workspace export after reload and downloads its ZIP", async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = URL.createObjectURL;
+    URL.createObjectURL = (blob) => {
+      if (blob instanceof Blob)
+        document.documentElement.setAttribute("data-download-type", blob.type);
+      return original(blob);
+    };
+  });
   let starts = 0;
   let statusResponse: object = job;
   await page.route(exportEndpoint, (route) => {
@@ -64,6 +72,12 @@ test("resumes a running workspace export after reload and downloads its ZIP", as
   const download = await downloadEvent;
   expect(download.suggestedFilename()).toBe(filename);
   expect(await download.failure()).toBeNull();
+  const chunks: Buffer[] = [];
+  for await (const chunk of await download.createReadStream()) {
+    if (Buffer.isBuffer(chunk)) chunks.push(chunk);
+  }
+  expect(Buffer.concat(chunks)).toEqual(zip);
+  await expect(page.locator("html")).toHaveAttribute("data-download-type", "application/zip");
 });
 
 test("shows a failed workspace export without offering a download", async ({ page }) => {
@@ -76,4 +90,30 @@ test("shows a failed workspace export without offering a download", async ({ pag
   await dialog.getByRole("button", { name: "Start workspace export" }).click();
   await expect(dialog.getByText("Workspace export failed.")).toBeVisible();
   await expect(dialog.getByText("Download workspace export", { exact: true })).toHaveCount(0);
+});
+
+test("retries status with the current ID and clears a missing export", async ({ page }) => {
+  await page.route(exportEndpoint, (route) => route.fulfill({ status: 202, json: job }));
+  await page.route(jobEndpoint, (route) => route.fulfill({ status: 503, json: {} }));
+  await page.goto(reportPath);
+  const open = page.getByRole("button", { name: "Export", exact: true });
+  await open.click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Start workspace export" }).click();
+  const retry = dialog.getByRole("button", { name: "Check export status" });
+  await expect(retry).toBeVisible();
+  await page.evaluate(() => localStorage.clear());
+
+  await page.route(jobEndpoint, (route) => route.fulfill({ json: { ...job, status: "ready" } }));
+  await retry.click();
+  const download = dialog.getByRole("button", { name: "Download workspace export" });
+  await expect(download).toBeVisible();
+
+  await page.route(jobEndpoint, (route) =>
+    route.fulfill({ status: 404, json: { _tag: "NotFound", entity: "Export", id: job.id } }),
+  );
+  await page.keyboard.press("Escape");
+  await open.click();
+  await expect(retry).toBeVisible();
+  await expect(download).toHaveCount(0);
 });

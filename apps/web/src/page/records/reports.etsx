@@ -15,7 +15,7 @@ import {
   WorkspaceSlug,
 } from "@kvitbit/domain/contract";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
-import { Api, Format, ViewModels } from "@kvitbit/ui-port";
+import { Format, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -23,7 +23,6 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
 import { Failure, request } from "../../app/api";
-import { readSessionStorage, writeSessionStorage } from "../../app/browser";
 import type { PageCommand } from "../../app/commands";
 import { copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
@@ -34,6 +33,12 @@ import {
   RouteCases,
 } from "../../app/page";
 import * as Remote from "../../app/remote";
+import {
+  clearReportExport,
+  readReportExport,
+  reportExportKey,
+  startReportExport,
+} from "../../app/report-export";
 import { href } from "../../app/routing";
 import { BarChart } from "../../ui/bars.etsx";
 import type { Markup } from "../../ui/html";
@@ -221,6 +226,7 @@ export const Message = UiSchema.TaggedEnum({
   RestoredArchive: { id: Schema.NullOr(ExportId) },
   ReceivedArchive: { job: ExportJobView },
   FailedArchive: { failure: Failure },
+  MissingArchive: { failure: Failure },
   DownloadedArchive: {},
   DownloadArchive: {},
   ClosedExport: {},
@@ -260,17 +266,11 @@ const loadReportCommand = (
   );
 };
 
-const archiveStorageKey = (workspaceId: WorkspaceId, ctx: PageContext) =>
-  `kvitbit:report-export:${ctx.session._tag === "SignedIn" ? ctx.session.user.id : ""}:${workspaceId}`;
-
 const readArchive = (key: string) =>
   apiCommand(
     Message,
     "ReportsRestoreArchive",
-    readSessionStorage(key).pipe(
-      Effect.orElseSucceed(() => null),
-      Effect.map((id) => Message.RestoredArchive({ id: Schema.is(ExportId)(id) ? id : null })),
-    ),
+    Effect.map(readReportExport(key), (id) => Message.RestoredArchive({ id })),
   );
 
 const startArchive = (workspaceId: WorkspaceId, key: string) =>
@@ -278,22 +278,15 @@ const startArchive = (workspaceId: WorkspaceId, key: string) =>
     Message,
     "ReportsStartArchive",
     request(
-      (client) =>
-        Api.uuidV7.pipe(
-          Effect.flatMap((requestKey) =>
-            client.reports.startExport({
-              params: { workspaceId },
-              headers: Api.idempotencyHeaders(requestKey),
-            }),
-          ),
-          Effect.tap((job) => writeSessionStorage({ key, value: job.id }).pipe(Effect.ignore)),
-        ),
+      (client) => startReportExport({ client, workspaceId, key }),
       (job): Message => Message.ReceivedArchive({ job }),
       (failure): Message => Message.FailedArchive({ failure }),
     ),
   );
 
-const checkArchive = (workspaceId: WorkspaceId, exportId: ExportId, delay = 0) =>
+const archivePollInterval = 2_000;
+
+const checkArchive = (workspaceId: WorkspaceId, key: string, exportId: ExportId, delay = 0) =>
   apiCommand(
     Message,
     "ReportsCheckArchive",
@@ -303,7 +296,16 @@ const checkArchive = (workspaceId: WorkspaceId, exportId: ExportId, delay = 0) =
           Effect.andThen(client.reports.getExport({ params: { workspaceId, exportId } })),
         ),
       (job): Message => Message.ReceivedArchive({ job }),
-      (failure): Message => Message.FailedArchive({ failure }),
+      (failure): Message =>
+        failure.tag === "NotFound"
+          ? Message.MissingArchive({ failure })
+          : Message.FailedArchive({ failure }),
+    ).pipe(
+      Effect.tap((result) =>
+        clearReportExport({ key, id: exportId }).pipe(
+          Effect.when(Effect.succeed(result._tag === "MissingArchive")),
+        ),
+      ),
     ),
   );
 
@@ -356,46 +358,62 @@ const downloadArchive = (
   };
 };
 
+const resumeArchive = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+  const workspaceId = ctx.workspace?.id;
+  if (workspaceId === undefined || model.archiveBusy) return { model };
+  const key = reportExportKey({ session: ctx.session, workspaceId });
+  const job = model.archiveJob;
+  return {
+    model: { ...model, archiveBusy: true, archiveError: null },
+    commands: [job === null ? readArchive(key) : checkArchive(workspaceId, key, job.id)],
+  };
+};
+
 const archiveHandlers = (model: Model, ctx: PageContext) => {
   const wsId = ctx.workspace?.id;
   return {
-    OpenedExport: () => {
-      const opened = { ...model, exportOpen: true, exportError: null };
-      if (wsId === undefined || model.archiveBusy || model.archiveJob !== null) {
-        return { model: opened };
-      }
-      return {
-        model: { ...opened, archiveBusy: true, archiveError: null },
-        commands: [readArchive(archiveStorageKey(wsId, ctx))],
-      };
-    },
+    OpenedExport: () => resumeArchive({ ...model, exportOpen: true, exportError: null }, ctx),
     RequestedArchive: () => {
       if (wsId === undefined || model.archiveBusy) return { model };
       return {
         model: { ...model, archiveBusy: true, archiveError: null, archiveJob: null },
-        commands: [startArchive(wsId, archiveStorageKey(wsId, ctx))],
+        commands: [
+          startArchive(wsId, reportExportKey({ session: ctx.session, workspaceId: wsId })),
+        ],
       };
     },
-    RetriedArchiveStatus: () =>
-      wsId === undefined || model.archiveBusy
-        ? { model }
-        : {
-            model: { ...model, archiveBusy: true, archiveError: null },
-            commands: [readArchive(archiveStorageKey(wsId, ctx))],
-          },
+    RetriedArchiveStatus: () => resumeArchive(model, ctx),
     RestoredArchive: ({ id }) =>
       id === null || wsId === undefined
         ? { model: { ...model, archiveBusy: false, archiveJob: null } }
-        : { model, commands: [checkArchive(wsId, id)] },
+        : {
+            model,
+            commands: [
+              checkArchive(wsId, reportExportKey({ session: ctx.session, workspaceId: wsId }), id),
+            ],
+          },
     ReceivedArchive: ({ job }) => {
-      const running = job.status === "running";
+      const polling = job.status === "running" && model.exportOpen;
       return {
-        model: { ...model, archiveJob: job, archiveBusy: running, archiveError: null },
-        commands: running && wsId !== undefined ? [checkArchive(wsId, job.id, 1000)] : [],
+        model: { ...model, archiveJob: job, archiveBusy: polling, archiveError: null },
+        commands:
+          polling && wsId !== undefined
+            ? [
+                checkArchive(
+                  wsId,
+                  reportExportKey({ session: ctx.session, workspaceId: wsId }),
+                  job.id,
+                  archivePollInterval,
+                ),
+              ]
+            : [],
       };
     },
     FailedArchive: ({ failure }) => ({
       model: { ...model, archiveBusy: false, archiveError: failure },
+    }),
+    MissingArchive: ({ failure }) => ({
+      model: { ...model, archiveBusy: false, archiveJob: null, archiveError: failure },
     }),
     DownloadArchive: () => downloadArchive(model, wsId),
     DownloadedArchive: () => ({
@@ -1324,6 +1342,7 @@ const archiveStatus = (model: Model, ctx: PageContext): string => {
 
 const viewArchive = (model: Model, ctx: PageContext, send: Send<Message>): Markup => (
   <div class="grid gap-2 border-t border-outline-variant pt-3">
+    <h3 class={ui.fieldLabel}>{translator(ctx.locale).t("reports.dataExport.title")}</h3>
     <p role="status" class={ui.muted}>
       {archiveStatus(model, ctx)}
     </p>
