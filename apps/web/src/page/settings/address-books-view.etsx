@@ -4,7 +4,7 @@ import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import type { Failure } from "../../app/api";
 import { textOf, translator } from "../../app/i18n";
-import type { PageContext } from "../../app/page";
+import { canManageWorkspaceSettings, type PageContext } from "../../app/page";
 import * as Remote from "../../app/remote";
 import type { Markup } from "../../ui/html";
 import {
@@ -23,7 +23,7 @@ import {
 import { SkeletonFieldGrid } from "../../ui/skeletons.etsx";
 import { ui } from "../../ui/styles";
 import { addressBookPayload } from "./address-books";
-import { canEditSettings, canListAddressBooks, Message, type Model } from "./state";
+import { canEditSettings, Message, type Model } from "./state";
 
 const copy = (ctx: PageContext) => (cs: string, en: string) => (ctx.locale === "cs" ? cs : en);
 const formatKind = (kind: AddressBookView["kind"]) => (kind === "carddav" ? "CardDAV" : "VCF");
@@ -293,7 +293,7 @@ export const viewAddressBooks: {
               )}
             </p>,
           ]}
-      {canListAddressBooks(ctx)
+      {canManageWorkspaceSettings(ctx)
         ? [
             viewAddressBookList(model, ctx, send, {
               title,

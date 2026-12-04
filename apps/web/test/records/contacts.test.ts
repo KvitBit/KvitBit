@@ -216,6 +216,15 @@ describe("Contacts page TEA", () => {
       _tag: "Loaded",
       data: { revision: contact.revision },
     });
+    const wrongContact = Contacts.update(
+      pending.model,
+      Contacts.Message.RefreshedSource({
+        contact: { ...contact, id: "0193a000-0000-7000-8000-000000000202", revision: 3 },
+        outcome: "updated",
+      }),
+      ctx,
+    );
+    expect(wrongContact.model.detail).toMatchObject({ _tag: "Loaded", data: contact });
   });
 
   test("ARES IČO lookup validates checksum and populates contact editor", () => {

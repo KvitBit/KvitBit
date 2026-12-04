@@ -7,12 +7,16 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { request } from "../../app/api";
 import { apiCommand } from "../../app/commands";
-import type { MessageHandlers, PageContext, PageReturn } from "../../app/page";
+import {
+  canManageWorkspaceSettings,
+  type MessageHandlers,
+  type PageContext,
+  type PageReturn,
+} from "../../app/page";
 import * as Remote from "../../app/remote";
 import {
   type AddressBookDraft,
   canEditSettings,
-  canListAddressBooks,
   Message,
   type Model,
   type SettingsSection,
@@ -306,7 +310,10 @@ const startLoads = ({
   readonly section: SettingsSection | undefined;
   readonly ctx: PageContext;
 }) => ({
-  addressBooks: start(section === "addressBooks" && canListAddressBooks(ctx), loadAddressBooks),
+  addressBooks: start(
+    section === "addressBooks" && canManageWorkspaceSettings(ctx),
+    loadAddressBooks,
+  ),
   contactsBackend: start(section === "addressBooks", loadContactsBackend),
   addressBookEditor: initialAddressBookEditor,
 });
@@ -315,7 +322,7 @@ const addressBookHandlers = (model: Model, ctx: PageContext, id: WorkspaceId | u
   const onSection = model.route._tag === "Settings" && model.route.section === "addressBooks";
   const canEdit = onSection && canEditSettings(ctx);
   return {
-    ...bookLoadHandlers(model, onSection, canListAddressBooks(ctx), id),
+    ...bookLoadHandlers(model, onSection, canManageWorkspaceSettings(ctx), id),
     ...bookEditorHandlers(model, canEdit, id),
     ...bookMutationHandlers(model, canEdit, id),
   };

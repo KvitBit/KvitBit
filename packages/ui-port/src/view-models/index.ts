@@ -11,3 +11,4 @@ export * from "./notifications";
 export * from "./overrides";
 export * from "./routes";
 export * from "./scopes";
+export * from "./workspace-permissions";

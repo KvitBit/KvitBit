@@ -32,6 +32,7 @@ import type { PageCommand } from "../../app/commands";
 import { copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import {
+  canManageWorkspaceSettings,
   type MessageHandlers,
   type PageContext,
   type PageReturn,
@@ -1186,8 +1187,7 @@ const loadAddressBooks = (ctx: PageContext, workspaceId: WorkspaceId) =>
     request(
       (client) => {
         const params = { workspaceId };
-        const role = ctx.workspace?.role;
-        if (role === "owner" || role === "admin") {
+        if (canManageWorkspaceSettings(ctx)) {
           return Effect.map(client.addressBooks.list({ params }), (books) =>
             Arr.map(books, ({ id, name }): typeof BookChoice.Type => ({ id, name })),
           );

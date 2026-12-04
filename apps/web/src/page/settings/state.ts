@@ -32,7 +32,7 @@ import { ViewModels } from "@kvitbit/ui-port";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import { Failure } from "../../app/api";
-import { type PageContext, RouteCases } from "../../app/page";
+import { canManageWorkspaceSettings, type PageContext, RouteCases } from "../../app/page";
 import * as Remote from "../../app/remote";
 import { BankAccount, WorkspaceDetail } from "./models";
 
@@ -505,13 +505,8 @@ export type Message = typeof Message.Type;
 
 // --- Helpers ------------------------------------------------------------------------------------
 
-export const canEditSettings = (ctx: PageContext): boolean => {
-  if (ctx.workspace === null || ctx.workspace.closed) return false;
-  return ctx.workspace.role === "owner" || ctx.workspace.role === "admin";
-};
-
-export const canListAddressBooks = (ctx: PageContext): boolean =>
-  ctx.workspace?.role === "owner" || ctx.workspace?.role === "admin";
+export const canEditSettings = (ctx: PageContext): boolean =>
+  ctx.workspace?.closed === false && canManageWorkspaceSettings(ctx);
 
 export const scopePickerFromModel: {
   (ctx: PageContext): (model: Model) => ViewModels.ScopePickerState;
