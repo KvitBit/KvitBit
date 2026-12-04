@@ -121,7 +121,7 @@ export const webCoreCapabilities: Readonly<Record<string, Capability>> = {
     gap: "Add address-book settings and contact browsing backed by the existing API.",
   },
   "Inbox.list": { routes: ["notifications.list"] },
-  "Inbox.unreadCount": { gap: "Add this notification action to the inbox or preferences screen." },
+  "Inbox.unreadCount": { routes: ["notifications.unreadCount"] },
   "Inbox.markRead": { routes: ["notifications.markRead"] },
   "Inbox.markAllRead": { routes: ["notifications.markAllRead"] },
   "Inbox.preferences": { routes: ["notifications.getPreferences"] },

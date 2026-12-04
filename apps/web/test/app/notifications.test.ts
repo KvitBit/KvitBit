@@ -140,6 +140,57 @@ describe("shell notifications", () => {
     }
   });
 
+  test("the badge follows the server count past the loaded page, from zero to large", async () => {
+    const ctx = ctxFor({ route: boot().route, locale: "en" });
+    const bell = (model: Model) => renderHtml((send) => NotificationBell({ model, ctx, send }));
+    const page = withInbox([KNOWN], 1);
+    const large = updateNotifications(page, Message.PolledUnread({ count: 250, etag: '"250~z"' }));
+    expect(large.model.notifications.unread).toBe(250);
+    expect(await bell(large.model)).toContain("99+");
+    const zero = updateNotifications(
+      large.model,
+      Message.PolledUnread({ count: 0, etag: '"0~z"' }),
+    );
+    expect(zero.model.notifications.unread).toBe(0);
+    expect(await bell(zero.model)).not.toContain("bg-error");
+    expect(await bell(zero.model)).not.toContain("99+");
+    const failed = updateNotifications(
+      large.model,
+      Message.PolledUnread({ count: null, etag: '"250~z"' }),
+    );
+    expect(failed.model.notifications.unread).toBe(250);
+  });
+
+  test("mark-read and mark-all-read refresh the server count with the current ETag", () => {
+    const model = withInbox([KNOWN], 40);
+    const polled = updateNotifications(model, Message.PolledUnread({ count: 40, etag: '"40~q"' }));
+    const after = updateNotifications(polled.model, Message.MarkedRead());
+    expect(operationNames(after.commands)).toEqual(["Notifications.UnreadCount"]);
+    const all = updateNotifications(polled.model, Message.ClickedMarkAllRead());
+    expect(all.model.notifications.unread).toBe(0);
+    const restored = updateNotifications(
+      all.model,
+      Message.PolledUnread({ count: 3, etag: '"3~q"' }),
+    );
+    expect(restored.model.notifications.unread).toBe(3);
+  });
+
+  test("a network error during the poll keeps the ETag", async () => {
+    const fetch = spyOn(globalThis, "fetch").mockImplementation(
+      Object.assign(() => Promise.reject(new TypeError("offline")), {
+        preconnect: () => undefined,
+      }),
+    );
+    try {
+      const reply = await Effect.runPromise(
+        fetchUnread('"2~n"').pipe(Effect.provide(FetchHttpClient.layer)),
+      );
+      expect(reply).toEqual(Message.PolledUnread({ count: null, etag: '"2~n"' }));
+    } finally {
+      fetch.mockRestore();
+    }
+  });
+
   test("clicking a row in a known workspace marks it read and opens its target", () => {
     const result = updateNotifications(
       withInbox([KNOWN, FOREIGN], 2),
