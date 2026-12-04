@@ -828,7 +828,14 @@ const cmdBuild = Effect.fn("MobileRelease.cmdBuild")(function* (argv: readonly s
             }
           : prebuildEnv;
       const gradle = yield* runProcess(
-        ["./gradlew", gradleTask, "--no-daemon", "--console=plain"],
+        [
+          "./gradlew",
+          gradleTask,
+          "--no-daemon",
+          "--console=plain",
+          // Prebuild's 512m Metaspace runs R8 out of memory on release builds since async-storage 3.
+          "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8",
+        ],
         {
           cwd: androidDir,
           env: gradleEnv,
