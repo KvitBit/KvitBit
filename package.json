@@ -92,7 +92,7 @@
     "knip": "6.48.0",
     "pg": "8.23.1",
     "turbo": "2.11.13",
-    "typescript": "6.0.2"
+    "typescript": "7.0.2"
   },
   "overrides": {
     "effect": "4.2.0"
