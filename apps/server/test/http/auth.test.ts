@@ -41,6 +41,11 @@ const challengeFields = Schema.decodeUnknownEffect(
   }),
 );
 const fixturePassword = "Integration test password for Better Auth";
+const googleOAuth = {
+  clientId: "test-google-client.apps.googleusercontent.com",
+  clientSecret: Redacted.make("test-google-secret"),
+};
+const decodeGoogleTicket = Schema.decodeUnknownSync(Schema.Struct({ ticket: Schema.String }));
 
 describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", () => {
   let harness: Harness | undefined;
@@ -53,12 +58,7 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
   test("concurrent Google unlink and passkey removal leave a sign-in method", async () => {
     harness = makeHarness({
       principalResolver: "live",
-      config: {
-        googleOAuth: {
-          clientId: "test-google-client.apps.googleusercontent.com",
-          clientSecret: Redacted.make("test-google-secret"),
-        },
-      },
+      config: { googleOAuth },
     });
     const app = harness;
     const email = "google-and-passkey@example.cz";
@@ -99,6 +99,26 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
     ]);
 
     expect([google.status, passkey.status].sort((left, right) => left - right)).toEqual([200, 400]);
+  });
+
+  test("mobile prepares a single-use ticket and starts a real Better Auth Google redirect", async () => {
+    harness = makeHarness({ config: { googleOAuth } });
+    const path = "/api/auth/google-mobile";
+    const response = await harness.fetch(`${path}/prepare`, {
+      method: "POST",
+      ...json({ challenge: await hashOpaque("test-verifier"), mode: "signin" }),
+    });
+    expect(response.status).toBe(200);
+    const { ticket } = decodeGoogleTicket(await response.json());
+    const startPath = `${path}/start?ticket=${encodeURIComponent(ticket)}`;
+    const start = await harness.fetch(startPath);
+    expect(start.status).toBe(303);
+    expect(start.headers.get("location")).toStartWith("https://accounts.google.com/");
+    expect(start.headers.getSetCookie()).not.toHaveLength(0);
+
+    const replay = await harness.fetch(startPath);
+    expect(replay.status).toBe(303);
+    expect(replay.headers.get("location")).toBe("kvitbit://auth/google?error=google");
   });
 
   test("RFC 8414 metadata answers on both /.well-known/oauth-authorization-server paths with CIMD", async () => {

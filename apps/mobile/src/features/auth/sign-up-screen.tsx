@@ -31,6 +31,7 @@ import { checkEmailHref, inviteReturnTo } from "./auth-links";
 import type { AuthClient, AuthResult, AuthSession } from "./auth-port";
 import { BotProofWidget } from "./bot-proof-widget";
 import { CheckEmailScreen } from "./check-email-screen";
+import { GoogleSignInButton } from "./google-sign-in-button";
 import { useAuthClient } from "./use-auth-client";
 import { type BotProofHandle, useBotProof } from "./use-bot-proof";
 
@@ -164,6 +165,16 @@ export function SignUpScreen(props: {
           disabled={busy}
         />
 
+        <GoogleSignInButton
+          mode="signup"
+          returnTo={returnTo}
+          {...(props.invitation === undefined ? {} : { invitationToken: props.invitation })}
+          disabled={form.acceptedTerms === false}
+          busy={busy}
+          setBusy={actions.setBusy}
+          setErrorBanner={actions.setErrorBanner}
+        />
+
         <BotProofWidget
           state={bot.state}
           visible={bot.visible}
@@ -267,6 +278,8 @@ function useSignUpActions({
   return {
     bot,
     busy,
+    setBusy,
+    setErrorBanner,
     errorBanner,
     returnTo,
     invitedAccount,
