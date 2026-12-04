@@ -168,6 +168,7 @@ describe("Settings sections wired to KvitbitApi", () => {
   let lastIfMatch: string | null = null;
   let prefsRequested = false;
   let backendBookId: string | null = null;
+  const backendSwitches: unknown[] = [];
   let bookDetail: Promise<Response> | null = null;
   let bookMutations: ((req: Request, path: string) => Promise<Response>) | null = null;
 
@@ -182,6 +183,12 @@ describe("Settings sections wired to KvitbitApi", () => {
           return bookMutations(req, path);
         }
         if (path === `/api/v1/workspaces/${WORKSPACE_ID}/contacts-backend`) {
+          if (req.method === "PUT") {
+            const body = await req.json();
+            backendSwitches.push(body);
+            backendBookId = body?.backend === "byo" ? String(body.addressBookId) : null;
+            return Response.json(body);
+          }
           return Response.json(
             backendBookId === null
               ? { backend: "builtin" }
@@ -368,6 +375,53 @@ describe("Settings sections wired to KvitbitApi", () => {
     const content = root.container().textContent ?? "";
     expect(content).toContain("Contact source: built-in address book");
     expect(content).toContain("Connect address book");
+  });
+
+  test("the owner switches the contact source to a book and back", async () => {
+    bookDetail = Promise.resolve(Response.json(testBook));
+    const text = () => root.container().textContent ?? "";
+    const button = (label: string) =>
+      Option.getOrNull(
+        Arr.findFirst(root.container().querySelectorAll("button"), (node) =>
+          Str.startsWith(label)(node.textContent),
+        ),
+      );
+    const press = async (label: string) => {
+      await waitForRender({ check: () => button(label)?.disabled === false, attempts: 200, label });
+      await act(() => button(label)?.click());
+    };
+    const waitFor = (label: string) =>
+      waitForRender({ check: () => Str.includes(label)(text()), attempts: 200, label });
+    try {
+      await root.render(
+        <TestProviders locale="en" key="backend-switch">
+          <SessionProvider origin={origin}>
+            <ApiProvider token={null} origin={origin}>
+              <WorkspaceProvider
+                workspace={makeWorkspace()}
+                workspaces={[makeWorkspace()]}
+                reload={() => undefined}
+              >
+                <SettingsScreen sectionParam="address-books" />
+              </WorkspaceProvider>
+            </ApiProvider>
+          </SessionProvider>
+        </TestProviders>,
+      );
+      await press(testBook.name);
+      await press("Use as contact source");
+      await waitFor(`Contact source: connected address book (${testBook.id})`);
+      await press("Back to address books");
+      await press("Use the built-in address book");
+      await waitFor("Contact source: built-in address book");
+      expect(backendSwitches).toEqual([
+        { backend: "byo", addressBookId: testBook.id },
+        { backend: "builtin" },
+      ]);
+    } finally {
+      bookDetail = null;
+      backendBookId = null;
+    }
   });
 
   test.each(["book-one", "book-two"])("members can identify contact source %s", async (id) => {

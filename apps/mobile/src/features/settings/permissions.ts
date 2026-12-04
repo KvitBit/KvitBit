@@ -79,3 +79,9 @@ export const canCloseWorkspace: {
   (closed: boolean): (role: Role) => boolean;
   (role: Role, closed: boolean): boolean;
 } = Fn.dual(2, (role: Role, closed: boolean): boolean => !closed && role === "owner");
+
+/** Owner only: switching where the Workspace's contacts live (`contact.setBackend`). */
+export const canSwitchContactsBackend: {
+  (closed: boolean): (role: Role) => boolean;
+  (role: Role, closed: boolean): boolean;
+} = Fn.dual(2, (role: Role, closed: boolean): boolean => !closed && role === "owner");

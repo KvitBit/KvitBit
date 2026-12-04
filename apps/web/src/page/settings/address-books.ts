@@ -1,4 +1,8 @@
-import { AddressBookInput, type AddressBookView } from "@kvitbit/api-contract";
+import {
+  AddressBookInput,
+  type AddressBookView,
+  type ContactsBackendSetting,
+} from "@kvitbit/api-contract";
 import type { WorkspaceId } from "@kvitbit/domain";
 import { Api } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
@@ -9,6 +13,7 @@ import { request } from "../../app/api";
 import { apiCommand } from "../../app/commands";
 import {
   canManageWorkspaceSettings,
+  canSwitchContactsBackend,
   type MessageHandlers,
   type PageContext,
   type PageReturn,
@@ -59,6 +64,17 @@ const loadContactsBackend = (workspaceId: WorkspaceId, seq: number) =>
       (client) => client.addressBooks.getBackend({ params: { workspaceId } }),
       (data): Message => Message.GotContactsBackend({ seq, data }),
       (failure) => Message.FailedContactsBackend({ seq, failure }),
+    ),
+  );
+
+const switchBackend = (workspaceId: WorkspaceId, setting: ContactsBackendSetting) =>
+  apiCommand(
+    Message,
+    "Settings.SwitchContactsBackend",
+    request(
+      (client) => client.addressBooks.setBackend({ params: { workspaceId }, payload: setting }),
+      (saved): Message => Message.SwitchedContactsBackend({ setting: saved }),
+      (failure) => Message.FailedContactsBackendSwitch({ failure }),
     ),
   );
 
@@ -301,6 +317,31 @@ const removeSelectedBook = (
   };
 };
 
+const backendSwitchHandlers = (model: Model, canSwitch: boolean, id: WorkspaceId | undefined) =>
+  ({
+    SwitchContactsBackend: ({ setting }) =>
+      !canSwitch || id === undefined || model.backendSwitch.busy
+        ? { model }
+        : {
+            model: { ...model, backendSwitch: { busy: true, failure: null } },
+            commands: [switchBackend(id, setting)],
+          },
+    SwitchedContactsBackend: ({ setting }) => ({
+      model: {
+        ...model,
+        backendSwitch: { busy: false, failure: null },
+        contactsBackend: {
+          _tag: "Loaded",
+          seq: Remote.seqOf(model.contactsBackend) + 1,
+          data: setting,
+        },
+      },
+    }),
+    FailedContactsBackendSwitch: ({ failure }) => ({
+      model: { ...model, backendSwitch: { busy: false, failure } },
+    }),
+  }) satisfies Partial<Handlers>;
+
 const startLoads = ({
   start,
   section,
@@ -315,6 +356,7 @@ const startLoads = ({
     loadAddressBooks,
   ),
   contactsBackend: start(section === "addressBooks", loadContactsBackend),
+  backendSwitch: { busy: false, failure: null },
   addressBookEditor: initialAddressBookEditor,
 });
 
@@ -325,6 +367,7 @@ const addressBookHandlers = (model: Model, ctx: PageContext, id: WorkspaceId | u
     ...bookLoadHandlers(model, onSection, canManageWorkspaceSettings(ctx), id),
     ...bookEditorHandlers(model, canEdit, id),
     ...bookMutationHandlers(model, canEdit, id),
+    ...backendSwitchHandlers(model, canEdit && canSwitchContactsBackend(ctx), id),
   };
 };
 

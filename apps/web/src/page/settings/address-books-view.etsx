@@ -4,7 +4,11 @@ import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import type { Failure } from "../../app/api";
 import { textOf, translator } from "../../app/i18n";
-import { canManageWorkspaceSettings, type PageContext } from "../../app/page";
+import {
+  canManageWorkspaceSettings,
+  canSwitchContactsBackend,
+  type PageContext,
+} from "../../app/page";
 import * as Remote from "../../app/remote";
 import type { Markup } from "../../ui/html";
 import {
@@ -279,20 +283,25 @@ export const viewAddressBooks: {
       />
       {backend._tag === "Failed"
         ? [<Banner tone="error" text={textOf(t, backend.failure.text)} action={retry} />]
-        : [
-            <p class={ui.muted}>
-              {source === undefined ? (
-                <Skeleton width="12rem" height="1rem" />
-              ) : source.backend === "builtin" ? (
-                local("Zdroj kontaktů: vestavěný adresář", "Contact source: built-in address book")
-              ) : (
-                local(
-                  `Zdroj kontaktů: připojený adresář (${source.addressBookId})`,
-                  `Contact source: connected address book (${source.addressBookId})`,
-                )
-              )}
-            </p>,
-          ]}
+        : editable && canSwitchContactsBackend(ctx) && source !== undefined
+          ? viewBackendSwitch(model, ctx, send)
+          : [
+              <p class={ui.muted}>
+                {source === undefined ? (
+                  <Skeleton width="12rem" height="1rem" />
+                ) : source.backend === "builtin" ? (
+                  local(
+                    "Zdroj kontaktů: vestavěný adresář",
+                    "Contact source: built-in address book",
+                  )
+                ) : (
+                  local(
+                    `Zdroj kontaktů: připojený adresář (${source.addressBookId})`,
+                    `Contact source: connected address book (${source.addressBookId})`,
+                  )
+                )}
+              </p>,
+            ]}
       {canManageWorkspaceSettings(ctx)
         ? [
             viewAddressBookList(model, ctx, send, {
@@ -308,6 +317,37 @@ export const viewAddressBooks: {
     </Card>
   );
 });
+
+const BUILTIN = "builtin";
+
+/** Owner only: picks the contact source among the built-in book and the connected ones. */
+const viewBackendSwitch = (model: Model, ctx: PageContext, send: Send<Message>): Markup[] => {
+  const local = copy(ctx);
+  const source = Remote.dataOf(model.contactsBackend);
+  const books = Remote.dataOf(model.addressBooks);
+  const failure = model.backendSwitch.failure;
+  return [
+    ...(failure === null ? [] : [<Banner tone="error" text={mutationErrorText(failure, ctx)} />]),
+    <SelectField
+      id="kb-contacts-backend"
+      label={local("Zdroj kontaktů", "Contact source")}
+      value={source?.backend === "byo" ? source.addressBookId : BUILTIN}
+      disabled={model.backendSwitch.busy || books === undefined}
+      options={[
+        { value: BUILTIN, label: local("Vestavěný adresář", "Built-in address book") },
+        ...Arr.map(books ?? [], (book) => ({ value: book.id, label: book.name })),
+      ]}
+      onChange={(value) =>
+        send(
+          Message.SwitchContactsBackend({
+            setting:
+              value === BUILTIN ? { backend: "builtin" } : { backend: "byo", addressBookId: value },
+          }),
+        )
+      }
+    />,
+  ];
+};
 
 const viewAddressBookList = (
   model: Model,

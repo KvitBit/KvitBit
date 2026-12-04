@@ -104,7 +104,7 @@ export const mobileCoreCapabilities: Readonly<Record<string, Capability>> = {
   "AddressBooks.update": { routes: ["addressBooks.update"] },
   "AddressBooks.remove": { routes: ["addressBooks.remove"] },
   "AddressBooks.getBackend": { routes: ["addressBooks.getBackend"] },
-  "AddressBooks.setBackend": { gap: "Add the contacts backend switch to address-book settings." },
+  "AddressBooks.setBackend": { routes: ["addressBooks.setBackend"] },
   "AddressBooks.browse": { routes: ["addressBooks.browse"] },
   "AddressBooks.adopt": { routes: ["addressBooks.adopt"] },
   "AddressBooks.refresh": { routes: ["addressBooks.refresh"] },

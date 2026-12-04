@@ -36,27 +36,28 @@ export type PageContext = typeof PageContext.Type;
 
 const decodeSessionUserId = Schema.decodeUnknownOption(UserId);
 
-export const canManageWorkspaceSettings = ({
-  workspace,
-  session,
-  locale,
-}: PageContext): boolean => {
-  if (workspace === null || session._tag !== "SignedIn") return false;
-  const userId = decodeSessionUserId(session.user.id);
-  return (
-    Option.isSome(userId) &&
-    ViewModels.canManageWorkspaceSettings({
-      _tag: "Member",
-      userId: userId.value,
-      workspaceId: workspace.id,
-      role: workspace.role,
-      scopes: "all",
-      locale,
-      channel: "web",
-      client: null,
-    })
-  );
-};
+const memberCan =
+  (check: (caller: Parameters<typeof ViewModels.canManageWorkspaceSettings>[0]) => boolean) =>
+  ({ workspace, session, locale }: PageContext): boolean => {
+    if (workspace === null || session._tag !== "SignedIn") return false;
+    const userId = decodeSessionUserId(session.user.id);
+    return (
+      Option.isSome(userId) &&
+      check({
+        _tag: "Member",
+        userId: userId.value,
+        workspaceId: workspace.id,
+        role: workspace.role,
+        scopes: "all",
+        locale,
+        channel: "web",
+        client: null,
+      })
+    );
+  };
+
+export const canManageWorkspaceSettings = memberCan(ViewModels.canManageWorkspaceSettings);
+export const canSwitchContactsBackend = memberCan(ViewModels.canSwitchContactsBackend);
 
 export interface PageReturn<Model, Message> {
   readonly model: Model;
