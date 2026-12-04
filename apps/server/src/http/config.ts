@@ -12,7 +12,7 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Str from "effect/String";
 import { PostHogConfig, type PostHogSettings, ServerConfig } from "../config";
-import { loadBotProtectionConfig } from "../config-contract";
+import { loadBotProtectionConfig, loadGoogleOAuth } from "../config-contract";
 import { type FeedbackConfig, makeFeedbackConfig } from "./feedback/access";
 
 export interface HttpConfigShape {
@@ -32,6 +32,7 @@ export interface HttpConfigShape {
   readonly version: string;
   /** `GET /api/v1/config` `features.signUp` (KVITBIT_SIGN_UP, default true). */
   readonly signUp: boolean;
+  readonly googleOAuth?: Effect.Success<typeof loadGoogleOAuth>;
   /** `GET /api/v1/config` `botProtection` (`"altcha"` when ALTCHA_HMAC_KEY is set, else `"none"`). */
   readonly botProtection: "altcha" | "none";
   /** Keys the daily `VisitorHash` of share-link visitors (derived from BETTER_AUTH_SECRET). */
@@ -66,7 +67,13 @@ export const makeHttpConfig = (
     Partial<
       Pick<
         HttpConfigShape,
-        "corsOrigins" | "version" | "signUp" | "botProtection" | "feedback" | "posthog"
+        | "corsOrigins"
+        | "version"
+        | "signUp"
+        | "botProtection"
+        | "feedback"
+        | "posthog"
+        | "googleOAuth"
       >
     > & {
       readonly trustedOrigins?: ReadonlyArray<string>;
@@ -82,6 +89,7 @@ export const makeHttpConfig = (
     pwaDir: base.pwaDir,
     version: base.version ?? "0.0.0",
     signUp: base.signUp ?? true,
+    googleOAuth: base.googleOAuth,
     botProtection: base.botProtection ?? "none",
     visitorSecret: base.visitorSecret,
     posthog: base.posthog ?? null,
@@ -100,6 +108,7 @@ export const HttpConfigLive: Layer.Layer<HttpConfig, Config.ConfigError> = Layer
     const signUp = yield* Config.Boolean("KVITBIT_SIGN_UP").pipe(Config.withDefault(true));
     const botProtection = yield* loadBotProtectionConfig;
     const posthog = yield* PostHogConfig;
+    const googleOAuth = yield* loadGoogleOAuth;
     const feedbackToken = yield* Config.option(Config.Redacted("KVITBIT_FEEDBACK_GITHUB_TOKEN"));
     const feedbackRepo = yield* Config.String("KVITBIT_FEEDBACK_GITHUB_REPO").pipe(
       Config.withDefault(""),
@@ -117,6 +126,7 @@ export const HttpConfigLive: Layer.Layer<HttpConfig, Config.ConfigError> = Layer
       corsOrigins,
       version,
       signUp,
+      googleOAuth,
       botProtection: botProtection.mode,
       posthog,
       feedback: makeFeedbackConfig(

@@ -3,6 +3,7 @@ import { AltchaBotProtection, BotProtection, InvalidBotProof } from "@kvitbit/ad
 import { generateApiKey, generateId } from "@kvitbit/adapters/auth";
 import { WorkspaceId } from "@kvitbit/domain/contract";
 import { EmailSender } from "@kvitbit/domain/ports";
+import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -10,6 +11,7 @@ import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { PrincipalResolver } from "../../src/auth/PrincipalResolver";
@@ -46,6 +48,57 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
   afterEach(async () => {
     await harness?.dispose();
     harness = undefined;
+  });
+
+  test("concurrent Google unlink and passkey removal leave a sign-in method", async () => {
+    harness = makeHarness({
+      principalResolver: "live",
+      config: {
+        googleOAuth: {
+          clientId: "test-google-client.apps.googleusercontent.com",
+          clientSecret: Redacted.make("test-google-secret"),
+        },
+      },
+    });
+    const app = harness;
+    const email = "google-and-passkey@example.cz";
+    const post = (path: string, body: Schema.Json, sessionCookie?: string) => {
+      const headers = new Headers({ "content-type": "application/json", origin: ORIGIN });
+      if (sessionCookie !== undefined) headers.set("cookie", sessionCookie);
+      return app.fetch(`/api/auth${path}`, { method: "POST", ...json(body), headers });
+    };
+
+    expect(
+      (await post("/sign-up/email", { name: "Test", email, password: fixturePassword })).status,
+    ).toBe(200);
+    await app.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`update auth.user set email_verified = true where email = ${email}`;
+      }),
+    );
+    const signedIn = await post("/sign-in/email", { email, password: fixturePassword });
+    expect(signedIn.status).toBe(200);
+    const cookies = Arr.map(signedIn.headers.getSetCookie(), (entry) => Str.split(entry, ";")[0]);
+    const cookie = Arr.join(cookies, "; ");
+    await app.run(
+      Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`update auth.account set id = 'concurrent-google', provider_id = 'google',
+        password = null where user_id = (select id from auth.user where email = ${email})`;
+        yield* sql`insert into auth.passkey
+        (id, public_key, user_id, credential_id, counter, device_type, backed_up)
+        select 'concurrent-passkey', 'key', id, 'test-credential', 0, 'singleDevice', false
+        from auth.user where email = ${email}`;
+      }),
+    );
+
+    const [google, passkey] = await Promise.all([
+      post("/unlink-account", { accountId: "concurrent-google" }, cookie),
+      post("/passkey/delete-passkey", { id: "concurrent-passkey" }, cookie),
+    ]);
+
+    expect([google.status, passkey.status].sort((left, right) => left - right)).toEqual([200, 400]);
   });
 
   test("RFC 8414 metadata answers on both /.well-known/oauth-authorization-server paths with CIMD", async () => {

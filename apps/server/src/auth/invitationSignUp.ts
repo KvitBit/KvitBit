@@ -47,6 +47,23 @@ const readInvitationToken = (body: typeof InvitationBody.Type) => {
 const invitationNotFound = () =>
   new APIError("NOT_FOUND", { _tag: "NotFound", code: "InvitationNotFound" });
 
+export const verifyGoogleInvitation = Effect.fn("verifyGoogleInvitation")(function* (
+  workspaces: Workspaces["Service"],
+  token: string,
+  email: string,
+) {
+  if (!isNonEmptyString(token)) return false;
+  return yield* workspaces
+    .peekInvitation(Caller.invitationHolder({ token: InvitationToken.make(token), locale: "cs" }))
+    .pipe(
+      Effect.map(
+        (invite) =>
+          invite.status === "pending" && Str.toLowerCase(invite.email) === Str.toLowerCase(email),
+      ),
+      Effect.orElseSucceed(() => false),
+    );
+});
+
 const invitationSignUpHook = (
   workspaces: Workspaces["Service"],
   clock: Clock.Clock,

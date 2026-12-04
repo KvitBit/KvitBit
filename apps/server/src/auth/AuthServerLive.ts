@@ -15,16 +15,30 @@ import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { HttpConfig } from "../http/config";
 import { acceptLanguageLocale } from "../http/edge/request";
 import { Analytics, type SignUpMethod } from "../runtime/analytics";
 import { AuthServer } from "./AuthServer";
-import { makeAuthEffectRunner, makeDrizzleOverSqlClient } from "./drizzleBridge";
-import { makeAuthWithInvitationSignUp, SIGN_UP_PATH } from "./invitationSignUp";
+import {
+  makeAuthEffectRunner,
+  makeDrizzleOverSqlClient,
+  withDrizzleSqlContext,
+} from "./drizzleBridge";
+import {
+  makeAuthWithInvitationSignUp,
+  SIGN_UP_PATH,
+  verifyGoogleInvitation,
+} from "./invitationSignUp";
 import { makeWorkspaceAuth } from "./oauthWorkspace";
 
 const DEFAULT_LINK_VALID_MINUTES = 60;
+const stripTrailingSlashes = Str.replace(/\/+$/, "");
+const signInMethodDeletes = new Set([
+  "/api/auth/unlink-account",
+  "/api/auth/passkey/delete-passkey",
+]);
 
 export interface AuthServerOverrides {
   readonly fetchClientMetadata?: AuthConfig["fetchClientMetadata"];
@@ -213,6 +227,17 @@ export const makeAuthServerLayer = (overrides: AuthServerOverrides = {}) =>
       const authConfig: AuthConfig = {
         baseURL: config.appOrigin,
         secret: config.visitorSecret,
+        googleOAuth: config.googleOAuth,
+        lockSignInMethods: (userId) =>
+          runAuthEffect(
+            sql`select id from auth.user where id = ${userId} for update`.pipe(Effect.asVoid),
+          ),
+        verifyGoogleInvitation: (token, email) =>
+          runAuthEffect(
+            verifyGoogleInvitation(workspaces, token, email).pipe(
+              Effect.provideService(Clock.Clock, clock),
+            ),
+          ),
         db,
         rpID,
         rpName: overrides.rpName ?? "Kvitbit",
@@ -222,12 +247,8 @@ export const makeAuthServerLayer = (overrides: AuthServerOverrides = {}) =>
         mcpResource: `${config.appOrigin}/mcp`,
         botProtection,
         emailRateLimiter,
-        ...(overrides.fetchClientMetadata === undefined
-          ? undefined
-          : { fetchClientMetadata: overrides.fetchClientMetadata }),
-        ...(overrides.beforeHooks === undefined
-          ? undefined
-          : { beforeHooks: overrides.beforeHooks }),
+        fetchClientMetadata: overrides.fetchClientMetadata,
+        beforeHooks: overrides.beforeHooks,
         ...makeAuthEmailCallbacks(emailSender, config.appOrigin, runAuthEffect),
         beforeDeleteUser: (deleted, request) =>
           runAuthEffect(checkAccountDeletion(deleted, request)),
@@ -244,9 +265,25 @@ export const makeAuthServerLayer = (overrides: AuthServerOverrides = {}) =>
         clock,
         observer,
       ).pipe(Effect.orDie);
-      return AuthServer.of(withInvitations);
+      const handler = routeAuthRequests(withInvitations.handler, sql, runAuthEffect);
+      return AuthServer.of({ ...withInvitations, handler, fetch: handler });
     }),
   );
+
+// Deleting Google and deleting a passkey both lock the same user until the deletion commits.
+const routeAuthRequests =
+  (
+    handler: (request: Request) => Promise<Response>,
+    sql: SqlClient.SqlClient,
+    runAuthEffect: AuthEffectRunner,
+  ) =>
+  (request: Request) => {
+    const path = stripTrailingSlashes(new URL(request.url).pathname);
+    if (request.method === "POST" && signInMethodDeletes.has(path)) {
+      return runAuthEffect(sql.withTransaction(withDrizzleSqlContext(() => handler(request))));
+    }
+    return handler(request);
+  };
 
 /** Production `AuthServer` layer. */
 export const AuthServerLive = makeAuthServerLayer();

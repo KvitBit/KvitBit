@@ -27,6 +27,7 @@ import { Hex, ResolvedTheme, ThemeSource } from "./theme";
 /** `GET /api/v1/config` (rule B5, section 3.4). */
 export const ConfigView = Schema.Struct({
   version: Schema.String,
+  googleSignInEnabled: Schema.optional(Schema.Boolean),
   botProtection: Schema.Literals(["altcha", "none"]),
   uploads: Schema.Struct({
     attachment: Schema.Struct({ maxBytes: Schema.Int, types: Schema.Array(Schema.String) }),

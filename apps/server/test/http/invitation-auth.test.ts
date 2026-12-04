@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
+import { verifyGoogleInvitation } from "../../src/auth/invitationSignUp";
 import { captureAnalytics } from "../analytics-fixture";
 import { type Harness, json, makeHarness, ORIGIN } from "./harness";
 
@@ -331,4 +332,19 @@ test("invited signup rolls back failed inserts without logging SQL and can retry
   expect(EffectArray.map(await verificationEmails(), ({ message }) => message.to)).toEqual([
     ["ordinary@example.cz"],
   ]);
+});
+
+test("Google sign-in accepts only the email on a pending invitation", async () => {
+  const { app, invite } = setup();
+  const { token } = await invite("google-invite@example.cz");
+  const matches = (candidate: string, email: string) =>
+    app.run(
+      Effect.flatMap(Workspaces, (workspaces) =>
+        verifyGoogleInvitation(workspaces, candidate, email),
+      ),
+    );
+
+  expect(await matches(token, "GOOGLE-INVITE@example.cz")).toBe(true);
+  expect(await matches(token, "other@example.cz")).toBe(false);
+  expect(await matches("invalid-token", "google-invite@example.cz")).toBe(false);
 });

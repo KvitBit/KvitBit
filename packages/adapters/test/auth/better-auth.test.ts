@@ -243,6 +243,31 @@ describe("makeAuth configuration", () => {
   });
 });
 
+test("Google sign-in starts only when credentials are configured", async () => {
+  const request = () =>
+    new Request(`${BASE}/api/auth/sign-in/social`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin: BASE },
+      body: encodeJson({ provider: "google", callbackURL: `${BASE}/` }),
+    });
+  const disabled = await auth.handler(request());
+  expect(disabled.status).toBe(404);
+
+  const enabled = makeAuth({
+    ...config(),
+    googleOAuth: {
+      clientId: "test-google-client.apps.googleusercontent.com",
+      clientSecret: Redacted.make("test-google-secret"),
+    },
+  });
+  const response = await enabled.handler(request());
+  expect(response.status).toBe(200);
+  const parse = Schema.decodeUnknownSync(Schema.Struct({ url: Schema.String }));
+  const authorization = new URL(parse(await response.json()).url);
+  expect(authorization.origin).toBe("https://accounts.google.com");
+  expect(authorization.searchParams.get("redirect_uri")).toBe(`${BASE}/api/auth/callback/google`);
+});
+
 describe("bot-protected endpoints", () => {
   test("sign-up without a bot proof is refused before any row is written", async () => {
     const response = await signUp("nobot@example.com");
@@ -352,6 +377,44 @@ describe("security notices", () => {
     expect(changed.status).toBe(200);
     expect(notices()).toHaveLength(1);
   });
+});
+
+test("unlink refuses Google as the last method and permits it with a passkey", async () => {
+  const email = "google-unlink@example.com";
+  const password = "correct horse battery staple";
+  expect((await signUp(email, await proof())).status).toBe(200);
+  await pg.query("update auth.user set email_verified = true where email = $1", [email]);
+  const signIn = await post(
+    "/sign-in/email",
+    { email, password },
+    {
+      "x-altcha": await proof("sign_in"),
+    },
+  );
+  expect(signIn.status).toBe(200);
+  const cookie = Arr.join(
+    Arr.map(signIn.headers.getSetCookie(), (value) => Str.split(";")(value)[0]),
+    "; ",
+  );
+  await pg.query(
+    "update auth.account set id = 'google-account', provider_id = 'google', password = null where user_id = (select id from auth.user where email = $1)",
+    [email],
+  );
+
+  const unlink = () => post("/unlink-account", { accountId: "google-account" }, { cookie });
+  const refused = await unlink();
+  expect(refused.status).toBe(400);
+  expect(await refused.json()).toMatchObject({ code: "FAILED_TO_UNLINK_LAST_ACCOUNT" });
+
+  await pg.query(
+    `insert into auth.passkey (id, public_key, user_id, credential_id, counter, device_type, backed_up)
+    select 'test-passkey', 'key', id, 'test-credential', 0, 'singleDevice', false from auth.user where email = $1`,
+    [email],
+  );
+  expect((await unlink()).status).toBe(200);
+  expect((await pg.query("select id from auth.account where id = 'google-account'")).rows).toEqual(
+    [],
+  );
 });
 
 describe("OAuth 2.1 for MCP", () => {
