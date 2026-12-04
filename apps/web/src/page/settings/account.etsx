@@ -762,7 +762,7 @@ const canRemovePasskey = (security: Model["security"], id: string): boolean =>
   Arr.some(security.passkeys.data, (passkey) => passkey.id === id) &&
   security.hasPassword._tag === "Loaded" &&
   (security.hasPassword.data ||
-    security.googleAccount !== null ||
+    (security.googleEnabled && security.googleAccount !== null) ||
     security.passkeys.data.length > 1);
 
 const currentRevision = (model: Model): number => Remote.dataOf(model.preferences)?.revision ?? 1;

@@ -46,8 +46,12 @@ const decodeDemoShare = (token: string): SharedDocumentView => {
 };
 
 describe("Auth page (Screen 02)", () => {
-  test("passes the invitation token when starting Google sign-in from an invitation return path", async () => {
-    const route: Auth.Route = { _tag: "SignIn", returnTo: "/invite/invited-user" };
+  const googleInvitationRoutes: ReadonlyArray<Auth.Route> = [
+    { _tag: "SignIn", returnTo: "/invite/invited-user" },
+    { _tag: "SignUp", invitation: "invited-user" },
+  ];
+
+  test.each(googleInvitationRoutes)("passes the invitation token from %j", async (route) => {
     const ctx = ctxFor({ route, locale: "en", session: anonymous });
     const { model } = Auth.init(route, ctx);
     expect(Auth.update(model, Auth.Message.ClickedGoogle(), ctx).commands).toBeUndefined();
@@ -56,18 +60,22 @@ describe("Auth page (Screen 02)", () => {
       Auth.Message.GotGoogleConfig({ enabled: true, callbackFailed: false }),
       ctx,
     ).model;
-    const starting = Auth.update(enabled, Auth.Message.ClickedGoogle(), ctx);
-    const wire = mockWire(async (request) => {
-      expect(new URL(request.url).pathname).toBe("/api/auth/sign-in/social");
-      expect(await request.json()).toMatchObject({
-        provider: "google",
-        callbackURL: "/invite/invited-user",
-        additionalData: { invitationToken: "invited-user" },
-      });
+    const ready = Auth.update(enabled, Auth.Message.ToggledTerms({ checked: true }), ctx).model;
+    const starting = Auth.update(ready, Auth.Message.ClickedGoogle(), ctx);
+    let observed: Request | undefined;
+    const wire = mockWire((request) => {
+      observed = request;
       return Response.json({ url: "https://example.test/invalid-provider", redirect: true });
     });
     try {
       const result = await run(starting.commands?.[0]);
+      expect(observed?.method).toBe("POST");
+      expect(observed?.url).toEndWith("/api/auth/sign-in/social");
+      expect(await observed?.json()).toMatchObject({
+        provider: "google",
+        callbackURL: "/invite/invited-user",
+        additionalData: { invitationToken: "invited-user" },
+      });
       expect(result).toEqual(Auth.Message.StartedGoogle({ redirected: false }));
       const failed = Auth.update(starting.model, result, ctx).model;
       expect(failed.submitting).toBe(false);

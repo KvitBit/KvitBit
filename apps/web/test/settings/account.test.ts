@@ -563,7 +563,7 @@ describe("Account & Security page (Screen 22)", () => {
     expect(ok.model.security.savingPassword).toBe(true);
   });
 
-  test("blocks removing the final passkey while password status is unknown or password is absent", async () => {
+  test("keeps a final passkey when no other enabled sign-in method is known", async () => {
     const route: Account.Route = { _tag: "Account", tab: "security" };
     const ctx = ctxFor({ route, locale: "en" });
     const passkeys = [{ id: "key-1", name: null, deviceType: "singleDevice" }];
@@ -594,6 +594,26 @@ describe("Account & Security page (Screen 22)", () => {
       expect(Account.update(model, ask, ctx).model.security.removingId).toBeNull();
       const rendered = await renderText((send) => Account.view(model, ctx, send));
       expect(rendered).toMatch(disabledRemoveButtonPattern);
+
+      accounts = [{ providerId: "google", id: "linked-google" }];
+      const loadGoogle = Account.update(model, Account.Message.ClickedRetry(), ctx);
+      model = Account.update(
+        loadGoogle.model,
+        await runCommand(loadGoogle.commands, "LoadAccounts"),
+        ctx,
+      ).model;
+      model = Account.update(
+        model,
+        await runCommand(loadGoogle.commands, "LoadPasskeys"),
+        ctx,
+      ).model;
+      expect(Account.update(model, ask, ctx).model.security.removingId).toBeNull();
+      const googleEnabled = Account.update(
+        model,
+        Account.Message.GotGoogleConfig({ enabled: true, callbackFailed: false }),
+        ctx,
+      ).model;
+      expect(Account.update(googleEnabled, ask, ctx).model.security.removingId).toBe("key-1");
 
       accounts = [{ providerId: "credential" }];
       const retry = Account.update(model, Account.Message.ClickedRetry(), ctx);
