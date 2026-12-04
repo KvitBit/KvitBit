@@ -10,6 +10,7 @@ import {
   dependencySecurityLabel,
   type IssueTracker,
   PoolError,
+  plannedLabel,
   poolLabels,
 } from "./pool";
 import { workerBranch } from "./t3";
@@ -200,6 +201,20 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
       );
     }),
   );
+  const approvalRequest = Effect.fn("IssuePool.approvalRequest")(function* (number: number) {
+    const events = yield* pages(`${base}/issues/${number}/events?per_page=100`, LabelEvent);
+    const event = Arr.findLast(
+      events,
+      (item) => item.event === "labeled" && item.label?.name === approvalNeededLabel,
+    );
+    if (event._tag === "None")
+      return yield* PoolError.make({ message: "Missing approval label event" });
+    return event.value.id;
+  });
+  const addLabel = (number: number, label: string) =>
+    api(run, "--method", "POST", `${base}/issues/${number}/labels`, "-f", `labels[]=${label}`).pipe(
+      Effect.flatMap(decodeLabels),
+    );
   return {
     list: Effect.gen(function* () {
       const seen = new Set<number>();
@@ -230,15 +245,23 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
       }
       return result;
     }),
-    approvalRequest: Effect.fn("IssuePool.approvalRequest")(function* (number: number) {
-      const events = yield* pages(`${base}/issues/${number}/events?per_page=100`, LabelEvent);
-      const event = Arr.findLast(
-        events,
-        (item) => item.event === "labeled" && item.label?.name === approvalNeededLabel,
+    approvalRequest,
+    releaseApproval: Effect.fn("IssuePool.releaseApproval")(function* (
+      number: number,
+      event: number,
+    ) {
+      if ((yield* approvalRequest(number)) !== event) return;
+      const labels = yield* addLabel(number, plannedLabel);
+      if (!Arr.some(labels, ({ name: label }) => label === plannedLabel)) {
+        return yield* PoolError.make({ message: "GitHub did not confirm the planned label" });
+      }
+      if ((yield* approvalRequest(number)) !== event) return;
+      yield* api(
+        run,
+        "--method",
+        "DELETE",
+        `${base}/issues/${number}/labels/${approvalNeededLabel}`,
       );
-      if (event._tag === "None")
-        return yield* PoolError.make({ message: "Missing approval label event" });
-      return event.value.id;
     }),
     isAvailable: Effect.fn("IssuePool.isIssueAvailable")(function* (
       number: number,
@@ -272,6 +295,11 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
       return branchPRs.length === 0;
     }),
     ensureClaimLabel,
+    parkApproval: (number: number) => addLabel(number, awaitingApprovalLabel).pipe(Effect.asVoid),
+    comment: (number: number, body: string) =>
+      api(run, "--method", "POST", `${base}/issues/${number}/comments`, "-f", `body=${body}`).pipe(
+        Effect.asVoid,
+      ),
     claim: Effect.fn("IssuePool.claimIssue")(function* (number: number) {
       const labels = yield* api(
         run,
