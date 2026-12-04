@@ -1,0 +1,362 @@
+import type { AddressBookView } from "@kvitbit/api-contract";
+import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
+import * as Arr from "effect/Array";
+import * as Fn from "effect/Function";
+import { textOf, translator } from "../../app/i18n";
+import type { PageContext } from "../../app/page";
+import * as Remote from "../../app/remote";
+import type { Markup } from "../../ui/html";
+import {
+  Banner,
+  Button,
+  Card,
+  CardTitle,
+  Checkbox,
+  Dialog,
+  SelectField,
+  Skeleton,
+  SkeletonTable,
+  Table,
+  TextField,
+} from "../../ui/kit.etsx";
+import { SkeletonFieldGrid } from "../../ui/skeletons.etsx";
+import { ui } from "../../ui/styles";
+import { addressBookPayload } from "./address-books";
+import { canEditSettings, Message, type Model } from "./state";
+
+const copy = (ctx: PageContext) => (cs: string, en: string) => (ctx.locale === "cs" ? cs : en);
+const formatKind = (kind: AddressBookView["kind"]) => (kind === "carddav" ? "CardDAV" : "VCF");
+
+const viewAddressBookFields = (
+  editor: Model["addressBookEditor"],
+  ctx: PageContext,
+  send: Send<Message>,
+) => {
+  const local = copy(ctx);
+  const draft = editor.draft;
+  const disabled = editor.busy || !canEditSettings(ctx);
+  const hasCredentials =
+    Remote.dataOf(editor.detail)?.hasCredentials === true && editor.bookId !== null;
+  const fields = [
+    { field: "name", label: local("Název", "Name"), type: "text" },
+    { field: "url", label: local("Adresa HTTPS", "HTTPS URL"), type: "url" },
+    { field: "username", label: local("Uživatelské jméno", "Username"), type: "text" },
+    { field: "password", label: local("Heslo", "Password"), type: "password" },
+  ] as const;
+  return [
+    <SelectField
+      id="kb-address-book-kind"
+      label={local("Typ", "Type")}
+      value={draft.kind}
+      disabled={disabled}
+      options={[
+        { value: "carddav", label: "CardDAV" },
+        { value: "vcf_url", label: "VCF" },
+      ]}
+      onChange={(kind) =>
+        kind === "carddav" || kind === "vcf_url"
+          ? send(Message.ChangeAddressBookKind({ kind }))
+          : undefined
+      }
+    />,
+    ...Arr.map(fields, ({ field, label, type }) => (
+      <TextField
+        id={`kb-address-book-${field}`}
+        label={label}
+        type={type}
+        value={draft[field]}
+        disabled={
+          disabled || (draft.clearCredentials && (field === "username" || field === "password"))
+        }
+        required={field === "name" || field === "url"}
+        autocomplete={field === "password" ? "new-password" : "off"}
+        {...(field === "username" && hasCredentials
+          ? {
+              hint: local(
+                "Prázdné pole ponechá uložené přihlašovací údaje.",
+                "Leave blank to keep saved credentials.",
+              ),
+            }
+          : {})}
+        onInput={(value) => send(Message.ChangeAddressBookField({ field, value }))}
+      />
+    )),
+    ...(hasCredentials
+      ? [
+          <Checkbox
+            id="kb-address-book-clear-credentials"
+            label={local("Odstranit přihlašovací údaje", "Clear saved credentials")}
+            checked={draft.clearCredentials}
+            disabled={disabled}
+            onToggle={(clear) => send(Message.ClearAddressBookCredentials({ clear }))}
+          />,
+        ]
+      : []),
+  ];
+};
+
+const viewEditor = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
+  const local = copy(ctx);
+  const t = translator(ctx.locale);
+  const editor = model.addressBookEditor;
+  const book = editor.bookId === null ? undefined : Remote.dataOf(editor.detail);
+  const backend = Remote.dataOf(model.contactsBackend);
+  const canRemove =
+    book !== undefined &&
+    backend !== undefined &&
+    (backend.backend !== "byo" || backend.addressBookId !== book.id);
+  if (editor.confirming && book !== undefined) {
+    return viewRemoveConfirmation(editor, book, canRemove, ctx, send);
+  }
+  const onClose = send(Message.CloseAddressBook());
+  const cancel = (
+    <Button label={t.t("common.action.cancel")} disabled={editor.busy} onClick={onClose} />
+  );
+  const saveDisabled =
+    !canEditSettings(ctx) ||
+    (editor.bookId !== null && book === undefined) ||
+    addressBookPayload(editor.draft) === undefined;
+
+  return (
+    <Dialog
+      id="kb-address-book-editor"
+      title={
+        editor.bookId === null
+          ? local("Připojit adresář", "Connect address book")
+          : local("Upravit adresář", "Edit address book")
+      }
+      body={[
+        <form
+          class={ui.stack}
+          aria-labelledby="kb-address-book-editor-title"
+          use={(element) =>
+            element.on("submit", send(Message.SaveAddressBook()), { preventDefault: true })
+          }
+        >
+          {editorBody(editor, ctx, send)}
+          <div class="flex flex-wrap justify-end gap-2">
+            {canRemove
+              ? [
+                  <Button
+                    label={t.t("common.action.remove")}
+                    variant="danger"
+                    disabled={editor.busy || !canEditSettings(ctx)}
+                    onClick={send(Message.ConfirmRemoveAddressBook({ confirming: true }))}
+                  />,
+                ]
+              : []}
+            {cancel}
+            <Button
+              label={t.t("common.action.save")}
+              type="submit"
+              variant="primary"
+              disabled={saveDisabled}
+              busy={editor.busy}
+            />
+          </div>
+        </form>,
+      ]}
+      actions={[]}
+      onClose={onClose}
+    />
+  );
+};
+
+const viewRemoveConfirmation = (
+  editor: Model["addressBookEditor"],
+  book: AddressBookView,
+  canRemove: boolean,
+  ctx: PageContext,
+  send: Send<Message>,
+): Markup => {
+  const local = copy(ctx);
+  const t = translator(ctx.locale);
+  const cancel = send(Message.ConfirmRemoveAddressBook({ confirming: false }));
+  return (
+    <Dialog
+      id="kb-address-book-remove"
+      title={local("Odebrat adresář?", "Remove address book?")}
+      alert
+      body={[<p>{book.name}</p>]}
+      actions={[
+        <Button label={t.t("common.action.cancel")} disabled={editor.busy} onClick={cancel} />,
+        <Button
+          label={t.t("common.action.remove")}
+          variant="danger"
+          busy={editor.busy}
+          disabled={!(canRemove && canEditSettings(ctx))}
+          onClick={send(Message.RemoveAddressBook())}
+        />,
+      ]}
+      onClose={cancel}
+    />
+  );
+};
+
+const editorBody = (editor: Model["addressBookEditor"], ctx: PageContext, send: Send<Message>) => {
+  const t = translator(ctx.locale);
+  if (editor.bookId !== null && editor.detail._tag === "Failed") {
+    return [
+      <Banner
+        tone="error"
+        text={textOf(t, editor.detail.failure.text)}
+        action={
+          <Button
+            label={t.t("common.action.retry")}
+            onClick={send(Message.OpenAddressBook({ bookId: editor.bookId }))}
+          />
+        }
+      />,
+    ];
+  }
+  if (editor.bookId !== null && editor.detail._tag === "Loading") {
+    return [<SkeletonFieldGrid fields={5} gridClass={ui.stack} />];
+  }
+  return [
+    ...(editor.failure === null
+      ? []
+      : [<Banner tone="error" text={textOf(t, editor.failure.text)} />]),
+    ...viewAddressBookFields(editor, ctx, send),
+  ];
+};
+
+export const viewAddressBooks: {
+  (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
+  (model: Model, ctx: PageContext, send: Send<Message>): Markup;
+} = Fn.dual(3, (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
+  const t = translator(ctx.locale);
+  const local = copy(ctx);
+  const title = t.t("settings.nav.addressBooks");
+  const editable = canEditSettings(ctx);
+  const backend = model.contactsBackend;
+  const books = model.addressBooks;
+  const source = Remote.dataOf(backend);
+  const retry = (
+    <Button label={t.t("common.action.retry")} onClick={send(Message.RetryAddressBooks())} />
+  );
+  const kindLabel = local("Typ", "Type");
+  const healthLabel = local("Stav", "Status");
+  const editLabel = t.t("common.action.edit");
+
+  return (
+    <Card>
+      <CardTitle
+        title={title}
+        actions={
+          editable
+            ? [
+                <Button
+                  label={local("Připojit adresář", "Connect address book")}
+                  variant="primary"
+                  disabled={books._tag !== "Loaded"}
+                  onClick={send(Message.OpenAddressBook({ bookId: null }))}
+                />,
+              ]
+            : []
+        }
+      />
+      {backend._tag === "Failed"
+        ? [<Banner tone="error" text={textOf(t, backend.failure.text)} action={retry} />]
+        : [
+            <p class={ui.muted}>
+              {source === undefined ? (
+                <Skeleton width="12rem" height="1rem" />
+              ) : source.backend === "builtin" ? (
+                local("Zdroj kontaktů: vestavěný adresář", "Contact source: built-in address book")
+              ) : (
+                local("Zdroj kontaktů: připojený adresář", "Contact source: connected address book")
+              )}
+            </p>,
+          ]}
+      {editable
+        ? [
+            viewAddressBookList(model, ctx, send, {
+              title,
+              kindLabel,
+              healthLabel,
+              editLabel,
+              retry,
+            }),
+          ]
+        : []}
+      {model.addressBookEditor.open ? [viewEditor(model, ctx, send)] : []}
+    </Card>
+  );
+});
+
+const viewAddressBookList = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+  labels: {
+    title: string;
+    kindLabel: string;
+    healthLabel: string;
+    editLabel: string;
+    retry: Markup;
+  },
+): Markup => {
+  const local = copy(ctx);
+  const t = translator(ctx.locale);
+  const books = model.addressBooks;
+  const source = Remote.dataOf(model.contactsBackend);
+  const name = t.t("common.field.name");
+  if (books._tag === "Failed") {
+    return <Banner tone="error" text={textOf(t, books.failure.text)} action={labels.retry} />;
+  }
+  const data = Remote.dataOf(books);
+  if (data === undefined) {
+    return (
+      <SkeletonTable
+        headers={[
+          name,
+          labels.kindLabel,
+          labels.healthLabel,
+          { label: labels.editLabel, align: "end" },
+        ]}
+        rows={1}
+      />
+    );
+  }
+  if (data.length === 0) {
+    return (
+      <p class={ui.muted}>{local("Žádné připojené adresáře.", "No connected address books.")}</p>
+    );
+  }
+  const health = {
+    healthy: local("V pořádku", "Healthy"),
+    unstable: local("Nestabilní", "Unstable"),
+    damaged: local("Nedostupný", "Unavailable"),
+  };
+  return Table<AddressBookView>({
+    caption: labels.title,
+    rows: data,
+    rowKey: (book) => book.id,
+    columns: [
+      {
+        header: name,
+        cell: (book) => (
+          <div class="min-w-0 break-words">
+            <div>{book.name}</div>
+            {source?.backend === "byo" && source.addressBookId === book.id
+              ? [<span class={ui.muted}>{local("Aktivní zdroj", "Active source")}</span>]
+              : []}
+          </div>
+        ),
+      },
+      { header: labels.kindLabel, cell: (book) => formatKind(book.kind) },
+      { header: labels.healthLabel, cell: (book) => health[book.health] },
+      {
+        header: labels.editLabel,
+        align: "end",
+        cell: (book) => (
+          <Button
+            label={labels.editLabel}
+            ariaLabel={local(`Upravit ${book.name}`, `Edit ${book.name}`)}
+            onClick={send(Message.OpenAddressBook({ bookId: book.id }))}
+          />
+        ),
+      },
+    ],
+  });
+};

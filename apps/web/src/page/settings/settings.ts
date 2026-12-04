@@ -46,6 +46,7 @@ import { Intent_ } from "../../app/intent";
 import type { MessageHandlers, PageContext, PageReturn } from "../../app/page";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
+import { AddressBooks } from "./address-books";
 import { sCopy } from "./copy";
 import { BankAccount, WorkspaceDetail } from "./models";
 
@@ -831,15 +832,6 @@ const workspaceDetailSections: ReadonlyArray<SettingsSection | undefined> = [
   "dangerZone",
 ];
 
-const startSettingsLoad =
-  (commands: Array<PageCommand<Message>>, wsId: WorkspaceId | undefined) =>
-  (enabled: boolean, load: (id: WorkspaceId, seq: number) => PageCommand<Message>) => {
-    if (!enabled || wsId === undefined) return Remote.idle;
-    const pending = Remote.load(Remote.idle);
-    commands.push(load(wsId, Remote.seqOf(pending)));
-    return pending;
-  };
-
 export const init: {
   (ctx: PageContext): (route: Route) => PageReturn<Model, Message>;
   (route: Route, ctx: PageContext): PageReturn<Model, Message>;
@@ -851,6 +843,7 @@ export const init: {
   return {
     model: {
       route,
+      ...AddressBooks.startLoads({ start, section, ctx }),
       workspace: start(workspaceDetailSections.includes(section), cmdLoadWorkspace),
       bankAccounts: start(section === "bankAccounts", cmdLoadBankAccounts),
       branding: start(section === "branding", cmdLoadBranding),
@@ -865,6 +858,15 @@ export const init: {
     commands,
   };
 });
+
+const startSettingsLoad =
+  (commands: Array<PageCommand<Message>>, wsId: WorkspaceId | undefined) =>
+  (enabled: boolean, load: (id: WorkspaceId, seq: number) => PageCommand<Message>) => {
+    if (!enabled || wsId === undefined) return Remote.idle;
+    const pending = Remote.load(Remote.idle);
+    commands.push(load(wsId, Remote.seqOf(pending)));
+    return pending;
+  };
 
 // --- Update -------------------------------------------------------------------------------------
 
@@ -2159,6 +2161,7 @@ const dispatch = (
     ...teamHandlers(model, ctx, t, wsId),
     ...apiKeyHandlers(model, ctx, wsId),
     ...connectedAppsHandlers(model, ctx, wsId),
+    ...AddressBooks.handlers(model, ctx, wsId),
     ...WorkspaceNotifications.handlers(model, ctx, wsId),
     ...dangerZoneHandlers(model, ctx, wsId),
   } satisfies UpdateHandlers);

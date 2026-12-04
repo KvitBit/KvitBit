@@ -48,6 +48,7 @@ import {
 import { SkeletonButton, SkeletonField, SkeletonFieldGrid } from "../../ui/skeletons.etsx";
 import { bannerVariants, buttonVariants, cn, ui } from "../../ui/styles";
 import { sCopy } from "./copy";
+import { viewAddressBooks } from "./address-books-view.etsx";
 import {
   type BankAccount,
   DOCUMENT_KINDS,
@@ -2233,6 +2234,7 @@ const sectionViews = {
   apiKeys: viewApiKeys,
   notifications: viewNotificationsSection,
   connectedApps: viewConnectedApps,
+  addressBooks: viewAddressBooks,
   dangerZone: viewDangerZone,
 };
 
