@@ -10,6 +10,7 @@ import {
   dependencySecurityLabel,
   type IssueTracker,
   PoolError,
+  plannedLabel,
   poolLabels,
 } from "./pool";
 import { workerBranch } from "./t3";
@@ -151,7 +152,6 @@ const hasLabel = (issue: RestIssue, label: string) =>
 const isPoolIssue = (issue: RestIssue): boolean =>
   issue.pull_request === undefined &&
   issue.state === "open" &&
-  !hasLabel(issue, awaitingApprovalLabel) &&
   Arr.some(issue.labels, ({ name }) => Arr.some(poolLabels, (label) => name === label));
 
 const isClaimed = (issue: RestIssue): boolean => hasLabel(issue, claimedLabel);
@@ -200,6 +200,42 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
       );
     }),
   );
+  const approvalRequest = Effect.fn("IssuePool.approvalRequest")(function* (number: number) {
+    const events = yield* pages(`${base}/issues/${number}/events?per_page=100`, LabelEvent);
+    const event = Arr.findLast(
+      events,
+      (item) => item.event === "labeled" && item.label?.name === approvalNeededLabel,
+    );
+    if (event._tag === "None")
+      return yield* PoolError.make({ message: "Missing approval label event" });
+    return event.value.id;
+  });
+  const currentApproval = Effect.fn("IssuePool.currentApproval")(function* (
+    number: number,
+    event: number,
+    parked: boolean,
+  ) {
+    const issue = yield* api(run, `${base}/issues/${number}`).pipe(Effect.flatMap(decodeIssue));
+    if (issue.state !== "open" || !hasLabel(issue, approvalNeededLabel)) return false;
+    if (hasLabel(issue, awaitingApprovalLabel) !== parked) return false;
+    return (yield* approvalRequest(number)) === event;
+  });
+  const parkingState = Effect.fn("IssuePool.parkingState")(function* (
+    number: number,
+    event: number,
+  ) {
+    const issue = yield* api(run, `${base}/issues/${number}`).pipe(Effect.flatMap(decodeIssue));
+    if (issue.state !== "open") return "closed";
+    const parked = hasLabel(issue, awaitingApprovalLabel);
+    if (!hasLabel(issue, approvalNeededLabel) || (yield* approvalRequest(number)) !== event) {
+      return parked ? "superseded-park" : "superseded";
+    }
+    return parked ? "parked" : "open";
+  });
+  const addLabel = (number: number, label: string) =>
+    api(run, "--method", "POST", `${base}/issues/${number}/labels`, "-f", `labels[]=${label}`).pipe(
+      Effect.flatMap(decodeLabels),
+    );
   return {
     list: Effect.gen(function* () {
       const seen = new Set<number>();
@@ -208,6 +244,7 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
         claimed: boolean;
         priority: boolean;
         approval: boolean;
+        parked: boolean;
       }> = [];
       for (const label of poolLabels) {
         const issues = yield* pages(
@@ -224,28 +261,43 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
               ({ name: labelName }) => labelName === dependencySecurityLabel,
             ),
             approval: hasLabel(issue, approvalNeededLabel),
+            parked: hasLabel(issue, awaitingApprovalLabel),
             claimed: Arr.some(issue.labels, ({ name: labelName }) => labelName === claimedLabel),
           });
         }
       }
       return result;
     }),
-    approvalRequest: Effect.fn("IssuePool.approvalRequest")(function* (number: number) {
-      const events = yield* pages(`${base}/issues/${number}/events?per_page=100`, LabelEvent);
-      const event = Arr.findLast(
-        events,
-        (item) => item.event === "labeled" && item.label?.name === approvalNeededLabel,
+    approvalRequest,
+    releaseApproval: Effect.fn("IssuePool.releaseApproval")(function* (
+      number: number,
+      event: number,
+    ) {
+      if (!(yield* currentApproval(number, event, false))) return;
+      const labels = yield* addLabel(number, plannedLabel);
+      if (!Arr.some(labels, ({ name: label }) => label === plannedLabel)) {
+        return yield* PoolError.make({ message: "GitHub did not confirm the planned label" });
+      }
+      if (!(yield* currentApproval(number, event, false))) return;
+      yield* api(
+        run,
+        "--method",
+        "DELETE",
+        `${base}/issues/${number}/labels/${approvalNeededLabel}`,
       );
-      if (event._tag === "None")
-        return yield* PoolError.make({ message: "Missing approval label event" });
-      return event.value.id;
     }),
     isAvailable: Effect.fn("IssuePool.isIssueAvailable")(function* (
       number: number,
       approval: boolean,
     ) {
       const issue = yield* api(run, `${base}/issues/${number}`).pipe(Effect.flatMap(decodeIssue));
-      if (!isPoolIssue(issue) || isClaimed(issue) || issue.assignees.length > 0) return false;
+      if (
+        !isPoolIssue(issue) ||
+        hasLabel(issue, awaitingApprovalLabel) ||
+        isClaimed(issue) ||
+        issue.assignees.length > 0
+      )
+        return false;
 
       if (hasLabel(issue, approvalNeededLabel) !== approval) return false;
       if (approval) return true;
@@ -272,6 +324,27 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
       return branchPRs.length === 0;
     }),
     ensureClaimLabel,
+    parkApproval: Effect.fn("IssuePool.parkApproval")(function* (number: number, event: number) {
+      const current = yield* parkingState(number, event);
+      if (current === "superseded-park") return "superseded";
+      if (current === "open") yield* addLabel(number, awaitingApprovalLabel);
+      const confirmed = current === "open" ? yield* parkingState(number, event) : current;
+      if (confirmed === "superseded-park") {
+        yield* api(
+          run,
+          "--method",
+          "DELETE",
+          `${base}/issues/${number}/labels/${awaitingApprovalLabel}`,
+        );
+        return "superseded";
+      }
+      if (confirmed === "parked" || confirmed === "superseded") return confirmed;
+      return "pending";
+    }),
+    comment: (number: number, body: string) =>
+      api(run, "--method", "POST", `${base}/issues/${number}/comments`, "-f", `body=${body}`).pipe(
+        Effect.asVoid,
+      ),
     claim: Effect.fn("IssuePool.claimIssue")(function* (number: number) {
       const labels = yield* api(
         run,

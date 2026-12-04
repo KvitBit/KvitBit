@@ -23,6 +23,7 @@ const readArgs = Effect.try({
     parseArgs({
       options: {
         apply: { type: "boolean", default: false },
+        "authorize-approval": { type: "string" },
         "max-workers": { type: "string", default: "2" },
         "min-memory-mib": { type: "string", default: "8192" },
         "max-load-per-cpu-percent": { type: "string", default: "75" },
@@ -77,6 +78,22 @@ const main = Effect.gen(function* () {
     }),
     (store) => Effect.sync(() => store.close()),
   );
+  const authorization = values["authorize-approval"];
+  if (authorization !== undefined) {
+    const event = Number(authorization);
+    if (!(apply && positiveInteger.test(authorization) && Number.isSafeInteger(event))) {
+      return yield* PoolError.make({
+        message: "--authorize-approval requires --apply, --state, and a positive event ID",
+      });
+    }
+    if (!pool.authorizeParking(event)) {
+      return yield* PoolError.make({
+        message: "The supplied approval event is not parked in this pool",
+      });
+    }
+    process.stdout.write(`Authorized approval event ${event}\n`);
+    return;
+  }
   const runner = yield* t3WorkerRunner({
     repo: repository,
     project,
