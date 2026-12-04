@@ -1394,7 +1394,7 @@ The dispatcher sends the operation through the registered HTTP handler in the sa
 | Contacts, price lists, expenses | Get and archive contacts. Create, update, and archive price-list items. Edit and remove expenses and detach attachments. Upload attachments through a signed transfer link (section 6.10). | The attachment-read resource already downloads attachments up to its blob limit. |
 | Workspace, team, and branding | Edit issuing details and settings. Manage bank accounts and numbering series. Manage members and invitations. Read or update branding and remove images. Preview branding as a PDF and download or upload branding images through signed transfer links (section 6.10). | Closing a Workspace and transferring ownership require a fresh session. Membership removal and leave revoke credentials in the same transaction as the confirmation claim. Credential management requires a session. |
 | Reports and address books | Dashboard, data export creation and status, and address-book management, browsing, adoption, and refresh. Report and data-export downloads through signed transfer links (section 6.10). | None. |
-| Account, public access, notifications, and imports | Existing registry lookup remains available to a scoped Workspace grant. | Account, push, OAuth, and webhook administration need a session. Share and invitation visitors use their own tokens. Public configuration, bot challenge, and theme endpoints serve client setup and presentation. Bulk imports need per-area grant checks. |
+| Account, public access, notifications, and imports | Existing registry lookup remains available to a scoped Workspace grant. Inspect and execute bulk imports. Holding any import area lists the tools; the handler then derives the read (inspect) or write (execute) actions from every area the parsed files touch and rejects a missing one before any read or write. Execution requires confirmation and re-derives at confirm time. | Account, push, OAuth, and webhook administration need a session. Share and invitation visitors use their own tokens. Public configuration, bot challenge, and theme endpoints serve client setup and presentation. Import execution claims a request key per imported record, which must be the outermost transaction, so its confirmation is consumed in a separate claim before the import runs. |
 
 Web and mobile share the business endpoints above. WebMCP navigation, browser downloads, the browser feedback form, device capture and sharing, offline queues, app updates, and bot-proof solving belong to the client or its HTTP transport. They do not add Workspace operations to the MCP grant. WebMCP's in-page draft tool calls the same document draft endpoint as the apps.
 
@@ -1590,7 +1590,7 @@ A JSON tool cannot carry a streamed file, so binary HTTP operations hand the byt
 | Grant lookup or Workspace entry unavailable | 503 |
 | Any other API failure | the API's status and error body |
 
-Out of scope: the `get_document_pdf` signed link keeps its own path and payload, and bulk import stays excluded.
+Out of scope: the `get_document_pdf` signed link keeps its own path and payload, and bulk import sends file contents in its JSON payload instead of a transfer link.
 
 ---
 

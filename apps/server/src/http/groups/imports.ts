@@ -2,14 +2,19 @@
 
 import {
   executeImportBundle,
+  type ImportBundle,
   type ImportFileInput,
   type ImportInclude,
   type ImportProviderId,
+  importExecuteRequirements,
+  importInspectRequirements,
   inspectImportFiles,
   previewImportBundle,
 } from "@kvitbit/adapters/importers";
 import { Api, RequestCaller } from "@kvitbit/api-contract";
+import { can } from "@kvitbit/core";
 import {
+  type Action,
   Contacts,
   Documents,
   Expenses,
@@ -17,14 +22,30 @@ import {
   Payments,
   Unavailable,
 } from "@kvitbit/domain/contract";
+import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
+import * as Option from "effect/Option";
 
 const requireAdminOrOwner = Effect.fn("requireAdminOrOwner")(function* () {
   const caller = yield* RequestCaller;
   if (caller._tag !== "Member" || (caller.role !== "owner" && caller.role !== "admin")) {
     return yield* Forbidden.make({ action: "document.edit" });
   }
+  return caller;
+});
+
+/**
+ * Checks every grant the parsed files need before any read or write. Execution re-parses and
+ * re-derives, so a grant narrowed after inspection fails here instead of part-way.
+ */
+const requireImportGrants = Effect.fn("requireImportGrants")(function* (
+  requirements: (bundle: ImportBundle) => ReadonlyArray<Action>,
+  bundle: ImportBundle,
+) {
+  const caller = yield* requireAdminOrOwner();
+  const missing = EffectArray.findFirst(requirements(bundle), (action) => !can(caller, action));
+  if (Option.isSome(missing)) return yield* Forbidden.make({ action: missing.value });
   return caller;
 });
 
@@ -35,11 +56,11 @@ const runInspect = Effect.fn("imports.runInspect")(function* (
     readonly files: ReadonlyArray<ImportFileInput>;
   },
 ) {
-  const caller = yield* requireAdminOrOwner();
   const inspected = inspectImportFiles({
     provider: payload.provider,
     files: payload.files,
   });
+  const caller = yield* requireImportGrants(importInspectRequirements, inspected.bundle);
   const preview = yield* previewImportBundle({
     caller,
     bundle: inspected.bundle,
@@ -67,11 +88,14 @@ const runExecute = Effect.fn("imports.runExecute")(function* (
     readonly include?: ImportInclude;
   },
 ) {
-  const caller = yield* requireAdminOrOwner();
   const inspected = inspectImportFiles({
     provider: payload.provider,
     files: payload.files,
   });
+  const caller = yield* requireImportGrants(
+    (bundle) => importExecuteRequirements({ bundle, include: payload.include }),
+    inspected.bundle,
+  );
   const execInput =
     payload.include !== undefined
       ? { caller, bundle: inspected.bundle, include: payload.include }

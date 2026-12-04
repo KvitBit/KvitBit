@@ -1,4 +1,6 @@
 import { Api } from "@kvitbit/api-contract";
+import { can } from "@kvitbit/core";
+import type { Action, MemberCaller } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as HttpApi from "effect/http-api/HttpApi";
 import type * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
@@ -29,3 +31,12 @@ HttpApi.reflect(Api, {
     httpEndpointSchemas.set(`${group.identifier}.${endpoint.identifier}`, endpoint);
   },
 });
+
+/** Whether a tool's policy lists and admits `caller`; handlers still check derived actions. */
+export const policyAdmits = ({
+  caller,
+  policy,
+}: {
+  readonly caller: MemberCaller;
+  readonly policy: { readonly action: Action; readonly anyOf?: ReadonlyArray<Action> | undefined };
+}) => Arr.some([policy.action, ...(policy.anyOf ?? [])], (action) => can(caller, action));

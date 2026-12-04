@@ -85,6 +85,7 @@ import {
 } from "./confirmation";
 import { coreErrorToolResult, type McpToolCallResult } from "./errors";
 import { callHttpTool, type HttpToolRouter } from "./httpDispatch";
+import { policyAdmits } from "./httpOperations";
 import { generatedHttpTools } from "./httpToolsCatalog";
 import { mintPdfDownloadLink } from "./pdfDownload";
 import { encodeToolOutput, jsonizeOpenValue, prepareDocumentView } from "./wire";
@@ -203,7 +204,7 @@ export const listTools = (caller: MemberCaller): ReadonlyArray<McpToolListEntry>
     },
   ),
   ...Arr.flatMap(Arr.fromIterable(generatedHttpTools.values()), ({ policy, listing }) =>
-    can(caller, policy.action) ? [listing] : [],
+    policyAdmits({ caller, policy }) ? [listing] : [],
   ),
 ];
 

@@ -24,6 +24,11 @@ export type Transfer =
 
 type Exposure = {
   readonly action: Action;
+  /**
+   * Holding any of these also lists and admits the tool; the handler then derives and checks
+   * the exact actions from the request (bulk import spans several scope areas).
+   */
+  readonly anyOf?: ReadonlyArray<Action>;
   readonly openWorld?: true;
   readonly mode: "read" | "write" | "confirm";
   readonly transfer?: Transfer;
@@ -45,7 +50,6 @@ type EndpointPolicies = {
 
 const legacy = (name: McpToolName) => ({ legacy: name });
 const channel = (reason: string) => ({ channel: reason });
-const pending = (reason: string) => ({ gap: reason });
 const session = (reason: string) => ({ credential: "session" as const, reason });
 const read = (action: Action, openWorld?: true): Exposure => ({
   action,
@@ -95,9 +99,11 @@ const attachment = { maxBytes: ATTACHMENT_MAX_BYTES, contentTypes: ATTACHMENT_TY
 const credential = session(
   "Credential administration belongs to the interactive session that can issue and revoke credentials.",
 );
-const importOperation = pending(
-  "Bulk import currently authorizes by workspace role and spans several credential scope areas. It needs a per-area grant policy before MCP exposure.",
-);
+const importAreas = (mode: "read" | "confirm", anyOf: readonly [Action, ...Array<Action>]) => ({
+  action: anyOf[0],
+  anyOf,
+  mode,
+});
 const webhook = session(
   "Webhook administration can configure external destinations and disclose signing secrets. Use the workspace administration UI.",
 );
@@ -254,7 +260,15 @@ const endpointPolicies: EndpointPolicies = {
     getExport: read("report.export"),
     exportFile: download("report.export"),
   },
-  imports: { inspect: importOperation, execute: importOperation },
+  imports: {
+    inspect: importAreas("read", ["contact.read", "document.read", "payment.read", "expense.read"]),
+    execute: importAreas("confirm", [
+      "contact.write",
+      "document.issue",
+      "payment.write",
+      "expense.write",
+    ]),
+  },
   addressBooks: {
     list: read("workspace.settings"),
     get: read("workspace.settings"),

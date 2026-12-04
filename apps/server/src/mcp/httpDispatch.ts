@@ -6,7 +6,7 @@ import {
   mcpRequestKey,
   type Transfer,
 } from "@kvitbit/api-contract";
-import { type CoreStore, can } from "@kvitbit/core";
+import type { CoreStore } from "@kvitbit/core";
 import {
   type Conflict,
   Forbidden,
@@ -28,7 +28,7 @@ import type { AuthenticatedMcpCaller } from "./caller";
 import { McpConfig } from "./config";
 import { confirmationRequiredError, McpConfirmations } from "./confirmation";
 import type { McpToolCallResult } from "./errors";
-import { httpEndpointSchemas } from "./httpOperations";
+import { httpEndpointSchemas, policyAdmits } from "./httpOperations";
 import { type generatedHttpTools, HttpToolArgs } from "./httpToolsCatalog";
 import {
   HttpToolFailure,
@@ -246,16 +246,18 @@ const approvalSummary = Effect.fnUntraced(function* (tool: HttpTool, raw: Schema
   return `${tool.operation.summary ?? tool.operation.operationId} with ${encoded}.`;
 });
 
+type ToolOperation = Effect.Effect<
+  Schema.Json,
+  HttpToolFailure | HttpToolInvalidParams | Forbidden | Unavailable | Conflict,
+  HttpToolRouter | CoreStore | McpConfig
+>;
+
 const runWithKey = (
   tool: HttpTool,
   auth: AuthenticatedMcpCaller,
   raw: Schema.JsonObject,
   key: RequestKey,
-  operation: Effect.Effect<
-    Schema.Json,
-    HttpToolFailure | HttpToolInvalidParams | Forbidden | Unavailable | Conflict,
-    HttpToolRouter | CoreStore | McpConfig
-  >,
+  operation: ToolOperation,
 ) =>
   runMcpRequest(
     {
@@ -267,6 +269,19 @@ const runWithKey = (
     },
     operation,
   ).pipe(Effect.catchTag("StoreUnavailable", () => Unavailable.make({ dependency: "database" })));
+
+/**
+ * Operations that claim their own per-entity request keys, which must run in the outermost
+ * transaction. Their confirmation is consumed in its own claim; the operation runs after it.
+ */
+const SELF_KEYED: ReadonlySet<string> = new Set(["imports.execute"]);
+
+const confirmedRun =
+  (tool: HttpTool, auth: AuthenticatedMcpCaller, raw: Schema.JsonObject, run: ToolOperation) =>
+  (key: RequestKey) =>
+    SELF_KEYED.has(tool.operation.operationId)
+      ? Effect.andThen(runWithKey(tool, auth, raw, key, Effect.succeed(null)), run)
+      : runWithKey(tool, auth, raw, key, run);
 
 const decodeTemplateId = Schema.decodeUnknownOption(TemplateId);
 const templateSubject = (tool: HttpTool, args: HttpToolArgs) => {
@@ -321,8 +336,12 @@ const approve = Effect.fnUntraced(function* (
     });
   }
   if (args.confirmationToken === undefined) return yield* confirmationRequiredError();
-  const body = yield* approval.confirm(context, bound, args.confirmationToken, subject, (key) =>
-    runWithKey(tool, auth, raw, key, operation),
+  const body = yield* approval.confirm(
+    context,
+    bound,
+    args.confirmationToken,
+    subject,
+    confirmedRun(tool, auth, raw, operation),
   );
   const text = tool.policy.transfer === undefined ? "Operation confirmed." : transferText(body);
   return result(text, { _tag: "Confirmed", result: body });
@@ -385,7 +404,8 @@ const runUnconfirmed = (
 export const callHttpTool = Effect.fnUntraced(
   function* (tool: HttpTool, raw: Schema.JsonObject, auth: AuthenticatedMcpCaller) {
     const { action } = tool.policy;
-    if (!can(auth.caller, action)) return yield* Forbidden.make({ action });
+    if (!policyAdmits({ caller: auth.caller, policy: tool.policy }))
+      return yield* Forbidden.make({ action });
     const args = yield* decodeArgs(raw).pipe(Effect.mapError((error) => invalid(error.message)));
     yield* checkArguments(tool, args);
     if (tool.policy.mode === "confirm") {
