@@ -134,3 +134,7 @@ export const safeFileName = (name: string): string => {
   )(EffectString.replace(/[^A-Za-z0-9._-]+/g, "-")(name));
   return cleaned === "" ? "file" : cleaned;
 };
+
+/** Encodes a POST download's JSON body; a value JSON cannot hold fails instead of throwing. */
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
+export const jsonBody = (value: Schema.Json) => encodeJson(value);

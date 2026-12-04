@@ -51,6 +51,7 @@ import {
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { forkFeatureEffect } from "../ui-effect";
+import { BrandingImageThumb, BrandingPdfPreview } from "./branding-preview";
 import { canEditWorkspaceSettings } from "./permissions";
 import { pickBrandingImage, uploadBrandingImage } from "./platform-helpers";
 import {
@@ -118,6 +119,7 @@ export function BrandingSection() {
 
             <WorkspaceThemeSection form={form} editable={editable} />
             <BrandingForm
+              workspaceId={workspace.id}
               branding={branding}
               form={form}
               images={images}
@@ -481,12 +483,14 @@ function WorkspaceThemeSection({ form, editable }: BrandingFormProps) {
 }
 
 function BrandingForm({
+  workspaceId,
   branding,
   form,
   images,
   editable,
   errorState,
 }: BrandingFormProps & {
+  readonly workspaceId: WorkspaceId;
   readonly branding: BrandingView;
   readonly images: ReturnType<typeof useBrandingImages>;
   readonly errorState: FormErrorState;
@@ -509,8 +513,15 @@ function BrandingForm({
     <>
       <Section title={t("settings.branding.title")}>
         <Card>
-          <BrandingImageRow kind="logo" image={branding.logo} images={images} editable={editable} />
           <BrandingImageRow
+            workspaceId={workspaceId}
+            kind="logo"
+            image={branding.logo}
+            images={images}
+            editable={editable}
+          />
+          <BrandingImageRow
+            workspaceId={workspaceId}
             kind="stamp"
             image={branding.stamp}
             images={images}
@@ -566,6 +577,8 @@ function BrandingForm({
           onPress={() => forkFeatureEffect(handleSaveBranding())}
         />
       ) : null}
+
+      <BrandingPdfPreview workspaceId={workspaceId} branding={branding} />
     </>
   );
 }
@@ -617,11 +630,13 @@ function ThemePreset({
 }
 
 function BrandingImageRow({
+  workspaceId,
   kind,
   image,
   images,
   editable,
 }: {
+  readonly workspaceId: WorkspaceId;
   readonly kind: BrandingImage;
   readonly image: BrandingView[BrandingImage];
   readonly images: ReturnType<typeof useBrandingImages>;
@@ -632,6 +647,7 @@ function BrandingImageRow({
   const busy = uploadingImage === kind;
   return (
     <View className="flex-row flex-wrap items-center gap-2 py-1">
+      <BrandingImageThumb workspaceId={workspaceId} kind={kind} image={image} />
       <View className="flex-1">
         <Text variant="row">{t(`settings.branding.${kind}`)}</Text>
         <Text variant="meta" color="onSurfaceVariant">

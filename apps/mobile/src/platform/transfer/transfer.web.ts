@@ -20,6 +20,7 @@ import {
   errorFromResponse,
   failed,
   isSuccess,
+  jsonBody,
   parseJson,
   type SavedFile,
   type TransferResult,
@@ -90,10 +91,17 @@ const download = Effect.fn("WebTransfer.download")(function* (
   req: DownloadRequest,
 ) {
   const fetch = yield* FetchHttpClient.Fetch;
+  const body = req.json === undefined ? undefined : yield* jsonBody(req.json);
   const response = yield* fromMobilePromise(() =>
     fetch(apiUrl(target.origin, req.path, req.query), {
       credentials: "include",
-      headers: authHeaders(target.credentials),
+      ...(body === undefined
+        ? { headers: authHeaders(target.credentials) }
+        : {
+            method: "POST",
+            headers: { ...authHeaders(target.credentials), "content-type": "application/json" },
+            body,
+          }),
     }),
   );
   if (!isSuccess(response.status)) {

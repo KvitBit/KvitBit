@@ -23,13 +23,9 @@ export const mobileCoreCapabilities: Readonly<Record<string, Capability>> = {
   },
   "Workspaces.configureSeries": { routes: ["workspace.createSeries", "workspace.updateSeries"] },
   "Workspaces.setBrandingImage": { routes: ["branding.putImage"] },
-  "Workspaces.brandingImage": {
-    gap: "Add this action to the corresponding Workspace settings or invitation flow.",
-  },
+  "Workspaces.brandingImage": { routes: ["branding.getImage"] },
   "Workspaces.removeBrandingImage": { routes: ["branding.removeImage"] },
-  "Workspaces.previewBranding": {
-    gap: "Add this action to the corresponding Workspace settings or invitation flow.",
-  },
+  "Workspaces.previewBranding": { routes: ["branding.previewPdf"] },
   "Workspaces.members": { routes: ["team.listMembers"] },
   "Workspaces.invitations": { routes: ["team.listInvitations"] },
   "Workspaces.invite": { routes: ["team.invite"] },
