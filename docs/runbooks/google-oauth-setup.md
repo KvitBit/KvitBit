@@ -10,11 +10,11 @@
 3. Under **Audience**, choose **External**. Add test users while the consent
    screen is in testing. Publish the app when it is ready for public sign-in.
 4. Under **Clients**, create a **Web application** client. Add
-   `https://kvitbit.cz/api/auth/callback/google` under **Authorized redirect URIs**.
-   For local development, create a separate Web application client with
-   `http://localhost:8080/api/auth/callback/google`. Set the local server's
-   `APP_ORIGIN` to `http://localhost:8080` and provide that client's
-   `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` to the server.
+   `https://kvitbit.cz/api/auth/callback/google` and
+   `http://localhost:8080/api/auth/callback/google` under **Authorized redirect URIs**.
+   For local development, set the server's `APP_ORIGIN` to
+   `http://localhost:8080` and provide the client's `GOOGLE_CLIENT_ID` and
+   `GOOGLE_CLIENT_SECRET`.
 
 The Google console lists only the production and local origins
 `https://kvitbit.cz` and `http://localhost:8080`.
