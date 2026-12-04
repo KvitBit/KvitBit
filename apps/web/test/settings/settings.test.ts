@@ -357,6 +357,96 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     expect(saved.commands?.length).toBe(1);
   });
 
+  test("loads stored branding images by sha256 and tracks replace, remove and fetch failure", async () => {
+    const route: Settings.Route = { _tag: "Settings", ws: WS, section: "branding" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const started = Settings.init(route, ctx);
+    const logo = {
+      contentType: "image/png",
+      bytes: 4,
+      sha256: "sha-logo",
+      updatedAt: "2026-01-01T00:00:00Z",
+    };
+    const stamp = { ...logo, sha256: "sha-stamp" };
+    const branding = {
+      ...sampleWorkspace.branding,
+      resolvedTheme: null,
+      revision: 3,
+      logo,
+      stamp,
+    };
+    const seq = started.model.branding._tag === "Loading" ? started.model.branding.seq : 0;
+
+    const loaded = Settings.update(
+      started.model,
+      Settings.Message.GotBranding({ seq, data: branding }),
+      ctx,
+    );
+    expect(loaded.model.brandingImages.logo).toEqual({ _tag: "Loading", sha256: logo.sha256 });
+    expect(loaded.commands?.length).toBe(2);
+    expect(
+      Arr.some(
+        Settings.update(loaded.model, Settings.Message.ClickedPreviewPdf(), ctx).commands ?? [],
+        (c) => c.name === "Settings.LoadBrandingImage",
+      ),
+    ).toBe(false);
+    const loadingHtml = await renderText((send) => Settings.view(loaded.model, ctx, send));
+    expect(loadingHtml).not.toContain("<img");
+
+    let model = Settings.update(
+      loaded.model,
+      Settings.Message.GotBrandingImage({
+        kind: "logo",
+        sha256: logo.sha256,
+        src: "data:image/png;base64,AAAA",
+      }),
+      ctx,
+    ).model;
+    model = Settings.update(
+      model,
+      Settings.Message.FailedBrandingImage({ kind: "stamp", sha256: stamp.sha256 }),
+      ctx,
+    ).model;
+    const html = await renderText((send) => Settings.view(model, ctx, send));
+    expect(html).toContain('src="data:image/png;base64,AAAA"');
+    expect(html).toContain("load image");
+
+    const replaced = { ...logo, sha256: "sha-logo-2" };
+    const uploaded = Settings.update(
+      model,
+      Settings.Message.UploadedBrandingImage({ kind: "logo", ref: replaced }),
+      ctx,
+    );
+    expect(uploaded.model.brandingImages.logo).toEqual({
+      _tag: "Loading",
+      sha256: replaced.sha256,
+    });
+    expect(uploaded.commands?.length).toBe(1);
+    const stale = Settings.update(
+      uploaded.model,
+      Settings.Message.GotBrandingImage({ kind: "logo", sha256: logo.sha256, src: "data:old" }),
+      ctx,
+    );
+    expect(stale.model.brandingImages.logo._tag).toBe("Loading");
+
+    const retried = Settings.update(
+      uploaded.model,
+      Settings.Message.ClickedRetryBrandingImage({ kind: "stamp" }),
+      ctx,
+    );
+    expect(retried.model.brandingImages.stamp).toEqual({ _tag: "Loading", sha256: stamp.sha256 });
+    expect(retried.commands?.length).toBe(1);
+
+    const removed = Settings.update(
+      retried.model,
+      Settings.Message.RemovedBrandingImage({ kind: "stamp" }),
+      ctx,
+    );
+    expect(removed.model.brandingImages.stamp).toEqual({ _tag: "Empty" });
+    const removedHtml = await renderText((send) => Settings.view(removed.model, ctx, send));
+    expect(removedHtml).toContain("Not uploaded");
+  });
+
   test("previews Numbering Series patterns live and rejects >20-char patterns", async () => {
     const p1 = previewNumberingPattern("FV-YYYY-NNNN", 42, 2026, 11);
     expect(p1.valid).toBe(true);

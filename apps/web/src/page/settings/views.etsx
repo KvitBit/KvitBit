@@ -38,6 +38,7 @@ import {
   Segmented,
   SelectField,
   Separator,
+  Skeleton,
   SkeletonTable,
   Table,
   Tabs,
@@ -57,6 +58,8 @@ import {
 } from "./models";
 import { BrandingMiniPreview, ScopeMatrixEditor, ScopeSummaryBadges } from "./preview.etsx";
 import {
+  type BrandingImageKind,
+  type BrandingImageSlot,
   canEditSettings,
   Message,
   type Model,
@@ -802,7 +805,50 @@ const viewBrandingTemplate = (
   </Card>
 );
 
+const IMAGE_FRAME =
+  "flex h-16 w-28 flex-none items-center justify-center overflow-hidden rounded-control border border-outline-variant bg-surface";
+
+const viewBrandingImageThumb = (
+  ctx: PageContext,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+  kind: BrandingImageKind,
+  slot: BrandingImageSlot,
+): Markup => {
+  switch (slot._tag) {
+    case "Loading":
+      return <Skeleton width="7rem" height="4rem" radius="control" class="flex-none" />;
+    case "Ready":
+      return (
+        <div class={IMAGE_FRAME}>
+          {/* biome-ignore lint/performance/noImgElement: Stored branding images render as data URLs, not a Next.js asset. */}
+          <img
+            class="max-h-full max-w-full object-contain"
+            src={slot.src}
+            alt={t.t(`settings.branding.${kind}`)}
+          />
+        </div>
+      );
+    case "Failed":
+      return (
+        <div class={cn(IMAGE_FRAME, "flex-col gap-1 p-1 text-center")} role="alert">
+          <span class={cn(ui.small, "text-error")}>
+            {sCopy(ctx.locale, "branding.imageFailed")}
+          </span>
+          <Button
+            label={t.t("common.action.retry")}
+            small={true}
+            onClick={send(Message.ClickedRetryBrandingImage({ kind }))}
+          />
+        </div>
+      );
+    case "Empty":
+      return <div class={cn(IMAGE_FRAME, "border-dashed")} aria-hidden="true" />;
+  }
+};
+
 const viewBrandingImages = (
+  model: Model,
   ctx: PageContext,
   send: Send<Message>,
   t: ReturnType<typeof translator>,
@@ -821,16 +867,19 @@ const viewBrandingImages = (
             "flex flex-wrap items-center justify-between gap-3 rounded-panel border border-dashed border-outline-variant bg-surface-container-low p-3"
           }
         >
-          <div class={ui.stack}>
-            <strong>{t.t(`settings.branding.${kind}`)}</strong>
-            <span class={cn(ui.small, ui.muted)}>
-              {hasImg
-                ? sCopy(
-                    ctx.locale,
-                    kind === "logo" ? "branding.logoUploaded" : "branding.stampUploaded",
-                  )
-                : sCopy(ctx.locale, "branding.noImage")}
-            </span>
+          <div class={ui.row}>
+            {viewBrandingImageThumb(ctx, send, t, kind, model.brandingImages[kind])}
+            <div class={ui.stack}>
+              <strong>{t.t(`settings.branding.${kind}`)}</strong>
+              <span class={cn(ui.small, ui.muted)}>
+                {hasImg
+                  ? sCopy(
+                      ctx.locale,
+                      kind === "logo" ? "branding.logoUploaded" : "branding.stampUploaded",
+                    )
+                  : sCopy(ctx.locale, "branding.noImage")}
+              </span>
+            </div>
           </div>
           <div class={ui.row}>
             {editable
@@ -933,7 +982,7 @@ const viewBranding = (model: Model, ctx: PageContext, send: Send<Message>): Mark
     >
       <div class={ui.stack}>
         {viewBrandingTemplate(ctx, send, t, editable, f)}
-        {viewBrandingImages(ctx, send, t, editable, brandingData, ws)}
+        {viewBrandingImages(model, ctx, send, t, editable, brandingData, ws)}
       </div>
       {viewBrandingPreview(model, ctx, send, t, f, brandingData, ws)}
     </div>
