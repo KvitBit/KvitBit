@@ -1,11 +1,19 @@
 import { CurrencyCode, IsoDate, type WorkspaceId } from "@kvitbit/domain/contract";
+import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
 import { parseIsoDate } from "@kvitbit/ui-port/format";
 import { useEffect, useMemo } from "react";
 import type { useI18n } from "../../i18n/i18n-provider";
 import type { useApi } from "../../runtime/api-runtime";
 import type { WorkspaceDefaultsView } from "./codecs";
-import { computeLivePreview, type EditorDraft, validateEditorDraft } from "./editor-model";
+import {
+  buildDocumentInput,
+  computeLivePreview,
+  type EditorDraft,
+  type EditorValidation,
+  validateEditorDraft,
+} from "./editor-model";
 import type { EditorControls } from "./editor-state";
+import { useServerPreview } from "./server-preview";
 
 function fxRateDate(draft: EditorDraft | null) {
   if (draft === null) return null;
@@ -119,3 +127,38 @@ export function useEditorCalculation({
 }
 
 export type EditorCalculation = ReturnType<typeof useEditorCalculation>;
+
+/** Server totals for a locally valid draft. Each edit makes a new draft object, which keys it. */
+export function useEditorServerPreview({
+  draft,
+  validation,
+  workspaceId,
+  showVat,
+}: {
+  readonly draft: EditorDraft | null;
+  readonly validation: EditorValidation | null;
+  readonly workspaceId: WorkspaceId;
+  readonly showVat: boolean;
+}) {
+  const ready =
+    draft !== null &&
+    validation !== null &&
+    !validation.hasErrors &&
+    (draft.pricesIncludeVat !== null || !showVat);
+  return useServerPreview(
+    useMemo(
+      () =>
+        !ready || draft === null
+          ? null
+          : {
+              key: draft,
+              call: (api: KvitbitApiClient) =>
+                api.documents.preview({
+                  params: { workspaceId },
+                  payload: buildDocumentInput(draft),
+                }),
+            },
+      [ready, draft, workspaceId],
+    ),
+  );
+}

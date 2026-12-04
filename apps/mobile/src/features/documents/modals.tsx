@@ -16,9 +16,10 @@ import { formatMoney, parseIsoDate } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
+import * as EffectRecord from "effect/Record";
 import * as Result from "effect/Result";
 import * as Str from "effect/String";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Modal, ScrollView, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useTheme } from "../../theme/theme-provider";
@@ -30,6 +31,14 @@ import {
   todayIsoPrague,
 } from "./codecs";
 import { PAYMENT_METHODS } from "./editor-model";
+import {
+  isPreviewReady,
+  type PreviewCall,
+  type ServerPreview,
+  TOTALS_ROWS,
+  useValuesPreview,
+} from "./server-preview";
+import { PreviewRow, PreviewTotalsRows, ServerPreviewCard } from "./server-preview-view";
 
 const emailSeparator = /[\s,;]+/;
 
@@ -251,12 +260,19 @@ export interface SendEmailFormValues {
   readonly reminders: boolean;
 }
 
+export interface SendPreview {
+  readonly to: ReadonlyArray<string>;
+  readonly subject: string;
+  readonly attachments: ReadonlyArray<{ readonly filename: string }>;
+}
+
 export function SendEmailModal(props: {
   readonly visible: boolean;
   readonly numberLabel: string;
   readonly defaultRecipients: ReadonlyArray<string>;
   readonly defaultLanguage: Locale;
   readonly busy: boolean;
+  readonly previewCall: PreviewCall<SendEmailFormValues, SendPreview>;
   readonly onClose: () => void;
   readonly onSubmit: (values: SendEmailFormValues) => void;
 }) {
@@ -279,17 +295,25 @@ export function SendEmailModal(props: {
     }
   }, [props.visible, props.defaultRecipients, props.defaultLanguage]);
 
+  const values = useMemo(() => {
+    const to = parseRecipients(recipientsText);
+    return to.length === 0 ? null : { to, language, purpose, reminders };
+  }, [recipientsText, language, purpose, reminders]);
+  const preview = useValuesPreview({
+    active: props.visible,
+    values,
+    keyOf: sendKey,
+    call: props.previewCall,
+  });
+
   const submit = () => {
-    const emails = Arr.filter(
-      Arr.map(Str.split(recipientsText, emailSeparator), (s) => Str.trim(s)),
-      (s) => s.length > 0,
-    );
-    if (emails.length === 0) {
+    if (values === null) {
       setError(t("documents.send.noRecipient"));
       return;
     }
+    if (!isPreviewReady(preview)) return;
     setError(null);
-    props.onSubmit({ to: emails, language, purpose, reminders });
+    props.onSubmit(values);
   };
 
   return (
@@ -304,6 +328,7 @@ export function SendEmailModal(props: {
             kind="filled"
             label={t("documents.send.submit")}
             busy={props.busy}
+            disabled={values !== null && !isPreviewReady(preview)}
             testID="send-email-submit"
             onPress={submit}
           />
@@ -349,8 +374,46 @@ export function SendEmailModal(props: {
       <Text variant="meta" color="onSurfaceVariant">
         {t("documents.send.attachPdf")}
       </Text>
+      <SendPreviewCard preview={preview} />
     </DialogShell>
   );
+}
+
+function SendPreviewCard({ preview }: { readonly preview: ServerPreview<SendPreview> }) {
+  const { t, local } = useI18n();
+  return (
+    <ServerPreviewCard preview={preview} rows={3} testID="send-preview">
+      {(value) => (
+        <>
+          <PreviewRow
+            label={t("documents.send.to")}
+            value={Arr.join(value.to, ", ")}
+            testID="send-preview-to"
+          />
+          <PreviewRow label={local({ cs: "Předmět", en: "Subject" })} value={value.subject} />
+          <PreviewRow
+            label={local({ cs: "Přílohy", en: "Attachments" })}
+            value={Arr.join(
+              Arr.map(value.attachments, (a) => a.filename),
+              ", ",
+            )}
+            testID="send-preview-attachments"
+          />
+        </>
+      )}
+    </ServerPreviewCard>
+  );
+}
+
+function parseRecipients(text: string) {
+  return Arr.filter(
+    Arr.map(Str.split(text, emailSeparator), (s) => Str.trim(s)),
+    (s) => s.length > 0,
+  );
+}
+
+function sendKey(values: SendEmailFormValues) {
+  return Arr.join([values.language, values.purpose, String(values.reminders), ...values.to], "\n");
 }
 
 // --- Cancel document modal ----------------------------------------------------------------------
@@ -495,36 +558,29 @@ export function CreditNoteModal(props: {
   readonly doc: DocumentView;
   readonly parsedLines: ReadonlyArray<LineItemView>;
   readonly busy: boolean;
+  readonly previewCall: PreviewCall<CreditNoteFormValues, Pick<DocumentView, "totals">>;
   readonly onClose: () => void;
   readonly onSubmit: (values: CreditNoteFormValues) => void;
 }) {
-  const { t, locale, local } = useI18n();
-  const [mode, setMode] = useState<"full" | "partial">("full");
-  const [reason, setReason] = useState("");
-  const [correctedOn, setCorrectedOn] = useState<string>(() => todayIsoPrague());
-  const [quantities, setQuantities] = useState<Record<string, string>>({});
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (props.visible) {
-      setMode("full");
-      setReason("");
-      setCorrectedOn(todayIsoPrague());
-      const init: Record<string, string> = {};
-      for (const line of props.parsedLines) {
-        init[line.id] = decimalToInputString(line.quantity);
-      }
-      setQuantities(init);
-      setError(null);
-    }
-  }, [props.visible, props.parsedLines]);
+  const { t, local } = useI18n();
+  const form = useCreditNoteForm(props.visible, props.parsedLines);
+  const { mode, setMode, reason, setReason, correctedOn, setCorrectedOn, error, setError } = form;
+  const { values } = form;
+  const valid = Result.isSuccess(values) ? values.success : null;
+  const preview = useValuesPreview({
+    active: props.visible,
+    values: valid,
+    keyOf: creditNoteKey,
+    call: props.previewCall,
+  });
+  const confirmable = valid !== null && isPreviewReady(preview);
 
   const submit = () => {
-    const values = creditNoteValues(reason, correctedOn, mode, props.parsedLines, quantities);
     if (Result.isFailure(values)) {
       setError(local(creditNoteErrorCopy[values.failure]));
       return;
     }
+    if (!confirmable) return;
     setError(null);
     props.onSubmit(values.success);
   };
@@ -541,6 +597,7 @@ export function CreditNoteModal(props: {
             kind="filled"
             label={t("documents.creditNote.submit")}
             busy={props.busy}
+            disabled={valid !== null && !confirmable}
             testID="credit-note-submit"
             onPress={submit}
           />
@@ -571,25 +628,101 @@ export function CreditNoteModal(props: {
         placeholder="YYYY-MM-DD"
       />
       {mode === "partial" ? (
-        <View className="gap-2">
-          <Text variant="labelMedium" color="onSurfaceVariant">
-            {t("documents.creditNote.pickLines")}
-          </Text>
-          {Arr.map(props.parsedLines, (line) => (
-            <TextField
-              key={line.id}
-              label={`${line.description} (${formatMoney(
-                locale,
-                MoneyMath.make(line.unitPrice, props.doc.totals.gross.currency),
-              )})`}
-              value={quantities[line.id] ?? ""}
-              onChangeText={(value) => setQuantities((prev) => ({ ...prev, [line.id]: value }))}
-              keyboardType="decimal-pad"
-            />
-          ))}
-        </View>
+        <CreditNoteLineFields
+          lines={props.parsedLines}
+          currency={props.doc.totals.gross.currency}
+          quantities={form.quantities}
+          setQuantities={form.setQuantities}
+        />
       ) : null}
+      <ServerPreviewCard preview={preview} rows={TOTALS_ROWS} testID="credit-note-preview">
+        {(value) => <PreviewTotalsRows totals={value.totals} testID="credit-note-preview" />}
+      </ServerPreviewCard>
     </DialogShell>
+  );
+}
+
+function useCreditNoteForm(visible: boolean, parsedLines: ReadonlyArray<LineItemView>) {
+  const [mode, setMode] = useState<"full" | "partial">("full");
+  const [reason, setReason] = useState("");
+  const [correctedOn, setCorrectedOn] = useState<string>(() => todayIsoPrague());
+  const [quantities, setQuantities] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!visible) return;
+    setMode("full");
+    setReason("");
+    setCorrectedOn(todayIsoPrague());
+    setQuantities(
+      EffectRecord.fromEntries(
+        Arr.map(parsedLines, (line) => [line.id, decimalToInputString(line.quantity)] as const),
+      ),
+    );
+    setError(null);
+  }, [visible, parsedLines]);
+
+  const values = useMemo(
+    () => creditNoteValues(reason, correctedOn, mode, parsedLines, quantities),
+    [reason, correctedOn, mode, parsedLines, quantities],
+  );
+  return {
+    mode,
+    setMode,
+    reason,
+    setReason,
+    correctedOn,
+    setCorrectedOn,
+    quantities,
+    setQuantities,
+    error,
+    setError,
+    values,
+  };
+}
+
+function CreditNoteLineFields(props: {
+  readonly lines: ReadonlyArray<LineItemView>;
+  readonly currency: CurrencyCode;
+  readonly quantities: Readonly<Record<string, string>>;
+  readonly setQuantities: React.Dispatch<React.SetStateAction<Record<string, string>>>;
+}) {
+  const { t, locale } = useI18n();
+  return (
+    <View className="gap-2">
+      <Text variant="labelMedium" color="onSurfaceVariant">
+        {t("documents.creditNote.pickLines")}
+      </Text>
+      {Arr.map(props.lines, (line) => (
+        <TextField
+          key={line.id}
+          label={`${line.description} (${formatMoney(
+            locale,
+            MoneyMath.make(line.unitPrice, props.currency),
+          )})`}
+          value={props.quantities[line.id] ?? ""}
+          onChangeText={(value) => props.setQuantities((prev) => ({ ...prev, [line.id]: value }))}
+          keyboardType="decimal-pad"
+        />
+      ))}
+    </View>
+  );
+}
+
+function creditNoteKey(values: CreditNoteFormValues) {
+  return Arr.join(
+    [
+      values.reason,
+      values.correctedOn ?? "",
+      ...(values.lines === "full"
+        ? ["full"]
+        : Arr.map(values.lines, (l) =>
+            l.quantity === undefined
+              ? l.line
+              : `${l.line}=${l.quantity.value}e-${l.quantity.scale}`,
+          )),
+    ],
+    "\n",
   );
 }
 

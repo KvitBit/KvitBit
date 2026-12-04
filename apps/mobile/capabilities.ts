@@ -34,7 +34,7 @@ export const mobileCoreCapabilities: Readonly<Record<string, Capability>> = {
   "Workspaces.setRole": { routes: ["team.setRole", "team.removeMember"] },
   "Workspaces.leave": { routes: ["team.leave"] },
   "Workspaces.transferOwnership": { routes: ["team.transferOwnership"] },
-  "Documents.preview": { gap: "Expose this action in the document editor or detail view." },
+  "Documents.preview": { routes: ["documents.preview"] },
   "Documents.createDraft": { routes: ["documents.createDraft"] },
   "Documents.discardDraft": { routes: ["documents.discardDraft"] },
   "Documents.edit": { routes: ["documents.edit"] },
@@ -44,15 +44,9 @@ export const mobileCoreCapabilities: Readonly<Record<string, Capability>> = {
   "Documents.correct": { routes: ["documents.correct"] },
   "Documents.issueFinalInvoice": { routes: ["documents.issueFinalInvoice"] },
   "Documents.send": { routes: ["documents.send"] },
-  "Documents.previewSend": {
-    gap: "Show server-resolved recipients and attachments in the send dialog.",
-  },
-  "Documents.previewFinalInvoice": {
-    gap: "Use the server-calculated final invoice preview in the issue flow.",
-  },
-  "Documents.previewCorrection": {
-    gap: "Use the server-calculated credit note preview in the correction flow.",
-  },
+  "Documents.previewSend": { routes: ["documents.previewSend"] },
+  "Documents.previewFinalInvoice": { routes: ["documents.previewFinalInvoice"] },
+  "Documents.previewCorrection": { routes: ["documents.previewCorrection"] },
   "Documents.pdf": { routes: ["documents.pdf"] },
   "Documents.get": { routes: ["documents.get"] },
   "Documents.list": { routes: ["documents.list"] },
