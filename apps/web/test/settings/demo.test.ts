@@ -46,6 +46,16 @@ describe("Settings & Account demo routes", () => {
     expect(created.status).toBe(201);
     expect(callDemo("GET", path)).toContainEqual(created.body);
     expect(callDemo("GET", detail)).toEqual(created.body);
+    const otherWorkspace = "/api/v1/workspaces/other-workspace/address-books";
+    const foreignDetail = `${otherWorkspace}/${created.body.id}`;
+    expect(callDemo("GET", otherWorkspace)).toEqual([]);
+    expect(callDemo("GET", foreignDetail)).toMatchObject({ status: 404 });
+    expect(callDemo("GET", `${foreignDetail}/cards`)).toMatchObject({ status: 404 });
+    expect(callDemo("PUT", foreignDetail, { name: "Foreign rename" })).toMatchObject({
+      status: 404,
+    });
+    expect(callDemo("DELETE", foreignDetail)).toMatchObject({ status: 404 });
+    expect(callDemo("GET", detail)).toEqual(created.body);
     expect(created.body.hasCredentials).toBe(true);
     expect(callDemo("PUT", detail, { name: "Renamed" })).toMatchObject({ hasCredentials: true });
     expect(callDemo("PUT", detail, { url: "https://example.test/new" })).toMatchObject({
