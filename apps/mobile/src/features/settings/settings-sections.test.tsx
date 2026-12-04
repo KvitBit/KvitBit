@@ -27,8 +27,14 @@ import { OverlayContextProvider } from "../../ui/overlay";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { uiShim } from "../documents/test-ui-shim";
 
+const systemBack = { blocked: () => undefined };
+let onBlockedBack: () => void = systemBack.blocked;
+
 mock.module("expo-router", () => ({
   ...expoRouterStandIn(),
+  usePreventRemove: (prevent: boolean, blocked: () => void) => {
+    onBlockedBack = prevent ? blocked : systemBack.blocked;
+  },
   router: {
     back: () => undefined,
     canGoBack: () => false,
@@ -119,15 +125,20 @@ describe("SettingsScreen & static guards", () => {
     const options = Arr.filter(
       findAll<{
         readonly accessibilityRole?: string;
+        readonly "aria-checked": boolean;
         readonly accessibilityState: { readonly selected: boolean };
       }>(tree, "Pressable"),
       (node) => node.props.accessibilityRole === "radio",
     );
     expect(
-      Arr.map(options, (node) => [allText(node), node.props.accessibilityState.selected]),
+      Arr.map(options, (node) => [
+        allText(node),
+        node.props.accessibilityState.selected,
+        node.props["aria-checked"],
+      ]),
     ).toEqual([
-      ["CardDAV", false],
-      ["VCF", true],
+      ["CardDAV", false, false],
+      ["VCF", true, true],
     ]);
   });
 
@@ -386,9 +397,17 @@ describe("Settings sections wired to KvitbitApi", () => {
     bookDetail = detail.promise;
     const workspace = makeWorkspace();
     const text = () => root.container().textContent ?? "";
+    const confirmTitles: string[] = [];
+    const overlay = {
+      ...recordedOverlay(),
+      confirm: (request: Parameters<ReturnType<typeof recordedOverlay>["confirm"]>[0]) => {
+        confirmTitles.push(request.title);
+        return Promise.resolve(false);
+      },
+    };
     try {
       await root.render(
-        <TestProviders locale="en">
+        <TestProviders locale="en" overlay={overlay}>
           <SessionProvider origin={origin}>
             <ApiProvider token={null} origin={origin}>
               <WorkspaceProvider
@@ -415,6 +434,29 @@ describe("Settings sections wired to KvitbitApi", () => {
       detail.resolve(Response.json(testBook));
       await Effect.runPromise(eventually(() => Str.includes("HTTPS URL")(text()), text));
       expect(text()).toMatch(BACK_BEFORE_BOOK_FIELDS);
+      expect(root.container().querySelector('[aria-checked="true"]')?.textContent).toBe("VCF");
+      const name = root.container().querySelector<HTMLInputElement>("input");
+      const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      await act(() => {
+        if (name === null || setValue === undefined)
+          throw new Error("Missing address book name field");
+        setValue.call(name, "Locally edited name");
+        name.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(() => onBlockedBack());
+      await Effect.runPromise(eventually(() => Arr.isReadonlyArrayNonEmpty(confirmTitles), text));
+      expect(confirmTitles).toEqual(["Discard changes?"]);
+      expect(text()).toContain("HTTPS URL");
+
+      await act(() => {
+        if (name === null || setValue === undefined)
+          throw new Error("Missing address book name field");
+        setValue.call(name, testBook.name);
+        name.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(() => onBlockedBack());
+      await Effect.runPromise(eventually(() => !Str.includes("HTTPS URL")(text()), text));
+      expect(confirmTitles).toEqual(["Discard changes?"]);
     } finally {
       detail.resolve(Response.json(testBook));
       bookDetail = null;

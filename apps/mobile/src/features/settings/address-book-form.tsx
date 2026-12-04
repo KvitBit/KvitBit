@@ -5,10 +5,15 @@ import { Pressable, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { Button, Card, Text, TextField } from "../../ui";
 import { chipVariants, cn } from "../../ui/styles";
-import { addressBookPayload, emptyAddressBookDraft } from "./address-book-draft";
+import {
+  addressBookDraftChanged,
+  addressBookPayload,
+  emptyAddressBookDraft,
+} from "./address-book-draft";
 
 export function AddressBookForm(props: {
   readonly book: AddressBookView | null;
+  readonly reloading?: boolean;
   readonly busy: "save" | "remove" | null;
   readonly onSave: (payload: NonNullable<ReturnType<typeof addressBookPayload>>) => void;
   readonly onRemove: () => void;
@@ -20,7 +25,7 @@ export function AddressBookForm(props: {
   const { local, t } = useI18n();
   const [draft, setDraft] = useAddressBookDraft(book, onDirty);
   const payload = addressBookPayload(draft);
-  const disabled = busy !== null;
+  const disabled = props.reloading === true || busy !== null;
 
   const credentialsHint =
     book?.hasCredentials === true
@@ -124,7 +129,7 @@ function useAddressBookDraft(book: AddressBookView | null, onDirty: (dirty: bool
   );
   const initialDraft = useRef(draft);
   useEffect(() => {
-    onDirty(draft !== initialDraft.current);
+    onDirty(addressBookDraftChanged({ initial: initialDraft.current, draft }));
     return () => onDirty(false);
   }, [draft, onDirty]);
   return [draft, setDraft] as const;
@@ -150,6 +155,7 @@ function AddressBookKindChoice({
             <Pressable
               key={choice.value}
               accessibilityRole="radio"
+              aria-checked={selected}
               accessibilityState={{ selected, disabled }}
               disabled={disabled}
               className={cn(chipVariants({ selected }), "min-h-12 min-w-12")}

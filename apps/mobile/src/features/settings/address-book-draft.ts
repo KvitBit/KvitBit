@@ -36,3 +36,20 @@ export function addressBookPayload(draft: AddressBookDraft) {
   }
   return fields;
 }
+
+export function addressBookDraftChanged({
+  initial,
+  draft,
+}: {
+  readonly initial: AddressBookDraft;
+  readonly draft: AddressBookDraft;
+}) {
+  return (
+    initial.name !== draft.name ||
+    initial.url !== draft.url ||
+    initial.kind !== draft.kind ||
+    initial.username !== draft.username ||
+    initial.password !== draft.password ||
+    initial.clearCredentials !== draft.clearCredentials
+  );
+}

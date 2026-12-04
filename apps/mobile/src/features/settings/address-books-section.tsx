@@ -61,6 +61,7 @@ export function AddressBooksSection() {
           key={workspace.id}
           editable={!workspace.closed}
           activeBookId={activeBookId}
+          backendReady={backendSetting !== null}
         />
       ) : null}
     </Section>
@@ -82,9 +83,11 @@ function BackendLabel({ setting }: { readonly setting: ContactsBackendSetting })
 function AddressBookManager({
   editable,
   activeBookId,
+  backendReady,
 }: {
   readonly editable: boolean;
   readonly activeBookId: string | null;
+  readonly backendReady: boolean;
 }) {
   const { workspace } = useWorkspace();
   const { local, t } = useI18n();
@@ -120,7 +123,7 @@ function AddressBookManager({
       <AddressBookDetail
         id={selection.id}
         editable={editable}
-        removable={selection.id !== activeBookId}
+        removable={backendReady && selection.id !== activeBookId}
         onDirty={setDirty}
         onSaving={setSaving}
         discardThen={discardThen}
@@ -222,6 +225,7 @@ interface DetailActions {
 function AddressBookDetail({
   id,
   editable,
+  removable,
   ...actions
 }: DetailActions & {
   readonly id: string;
@@ -236,20 +240,23 @@ function AddressBookDetail({
       [workspace.id, id],
     ),
   );
+  const reload = () => actions.discardThen(detail.reload);
   return (
     <>
       <BackToBooks onPress={actions.onCancel} />
       <RemoteView
         state={detail.state}
-        onRetry={detail.reload}
-        loading={<AddressBookDetailSkeleton editable={editable} />}
+        onRetry={reload}
+        loading={<AddressBookDetailSkeleton editable={editable} removable={removable} />}
       >
         {(book) =>
           editable ? (
             <AddressBookEditor
               key={book.revision}
               book={book}
-              onReload={detail.reload}
+              onReload={reload}
+              reloading={detail.state._tag === "Loading"}
+              removable={removable}
               {...actions}
             />
           ) : (
@@ -264,7 +271,13 @@ function AddressBookDetail({
   );
 }
 
-function AddressBookDetailSkeleton({ editable }: { readonly editable: boolean }) {
+function AddressBookDetailSkeleton({
+  editable,
+  removable,
+}: {
+  readonly editable: boolean;
+  readonly removable: boolean;
+}) {
   return (
     <Card>
       {editable ? (
@@ -275,7 +288,7 @@ function AddressBookDetailSkeleton({ editable }: { readonly editable: boolean })
           <Skeleton className="h-20 w-full" />
           <Skeleton className="h-20 w-full" />
           <Skeleton className="h-12 w-28" />
-          <Skeleton className="h-12 w-40" />
+          {removable ? <Skeleton className="h-12 w-40" /> : null}
         </View>
       ) : (
         <>
@@ -290,10 +303,12 @@ function AddressBookDetailSkeleton({ editable }: { readonly editable: boolean })
 function AddressBookEditor({
   book,
   onReload,
+  reloading = false,
   ...actions
 }: DetailActions & {
   readonly book: AddressBookView | null;
   readonly onReload?: () => void;
+  readonly reloading?: boolean;
   readonly removable?: boolean;
 }) {
   const mutation = useAddressBookMutation(book, actions.onComplete, actions.onSaving);
@@ -303,6 +318,7 @@ function AddressBookEditor({
       <AddressBookForm
         book={book}
         busy={mutation.busy}
+        reloading={reloading}
         onSave={mutation.save}
         onRemove={mutation.remove}
         removable={actions.removable !== false}
@@ -311,8 +327,8 @@ function AddressBookEditor({
       />
       {mutation.error.staleRevision && onReload !== undefined ? (
         <ReloadDetails
-          onReload={() => actions.discardThen(onReload)}
-          disabled={mutation.busy !== null}
+          onReload={onReload}
+          disabled={reloading === true || mutation.busy !== null}
         />
       ) : null}
     </View>
