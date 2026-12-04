@@ -293,13 +293,17 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
       ) {
         return true;
       }
+      return false;
+    }),
+    releaseClaim: Effect.fn("IssuePool.releaseIssueClaim")(function* (number: number) {
+      const issue = yield* api(run, `${base}/issues/${number}`).pipe(Effect.flatMap(decodeIssue));
+      if (!isClaimed(issue)) return;
       yield* api(
         run,
         "--method",
         "DELETE",
         `${base}/issues/${number}/labels/${encodeURIComponent(claimedLabel)}`,
       );
-      return false;
     }),
   } satisfies IssueTracker;
 });

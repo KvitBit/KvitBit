@@ -33,6 +33,7 @@ export interface IssueTracker {
   readonly ensureClaimLabel: Effect.Effect<void, PoolError>;
   approvalRequest(number: number): Effect.Effect<number, PoolError>;
   claim(number: number): Effect.Effect<boolean, PoolError>;
+  releaseClaim(number: number): Effect.Effect<void, PoolError>;
 }
 
 export interface WorkerRunner {
@@ -62,6 +63,11 @@ export class IssuePool {
           phase TEXT NOT NULL CHECK (phase IN ('claiming', 'starting', 'assigned')),
           thread_id TEXT,
           CHECK ((phase = 'assigned') = (thread_id IS NOT NULL)),
+          PRIMARY KEY (repo_id, issue)
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS claim_cleanup (
+          repo_id INTEGER NOT NULL,
+          issue INTEGER NOT NULL,
           PRIMARY KEY (repo_id, issue)
         ) STRICT;
         CREATE TABLE IF NOT EXISTS approval_request (
@@ -120,10 +126,29 @@ export class IssuePool {
       .get(this.repoId, event)?.issue;
   }
 
-  releaseClaim(issue: number): void {
+  pendingClaimCleanups(): Array<{ number: number }> {
+    return this.db
+      .query<{ number: number }, [number]>(
+        "SELECT issue AS number FROM claim_cleanup WHERE repo_id = ? ORDER BY issue",
+      )
+      .all(this.repoId);
+  }
+
+  requireClaimCleanup(issue: number): void {
+    this.db.query("INSERT OR IGNORE INTO claim_cleanup VALUES (?, ?)").run(this.repoId, issue);
+  }
+
+  finishClaimCleanup(issue: number): void {
     this.db
-      .query("DELETE FROM assignment WHERE repo_id = ? AND issue = ? AND phase = 'claiming'")
-      .run(this.repoId, issue);
+      .transaction(() => {
+        this.db
+          .query("DELETE FROM assignment WHERE repo_id = ? AND issue = ? AND phase = 'claiming'")
+          .run(this.repoId, issue);
+        this.db
+          .query("DELETE FROM claim_cleanup WHERE repo_id = ? AND issue = ?")
+          .run(this.repoId, issue);
+      })
+      .immediate();
   }
 
   reserveStart(issue: number): boolean {
@@ -219,6 +244,45 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
   const fetched = yield* Effect.cached(fetchMain());
   let attempts = 0;
   const startedThreads = new Set<string>();
+  const attempt = (number: number, operation: Effect.Effect<void, PoolError>) =>
+    operation.pipe(
+      Effect.catch((error) =>
+        Effect.sync(() => {
+          result.failures.push({
+            issue: number,
+            operation: "assignment",
+            reason: failureReason(error),
+          });
+        }),
+      ),
+      Effect.catchDefect((defect) =>
+        Effect.sync(() => {
+          result.failures.push({
+            issue: number,
+            operation: "assignment",
+            reason: failureReason(defect),
+          });
+        }),
+      ),
+    );
+  const cleanClaim = Effect.fn("IssuePool.cleanClaim")(function* (number: number) {
+    yield* tracker.releaseClaim(number);
+    pool.finishClaimCleanup(number);
+  });
+  const cleanups = apply ? pool.pendingClaimCleanups() : [];
+  const cleaning = new Set(Arr.map(cleanups, ({ number }) => number));
+  for (const { number } of cleanups) {
+    yield* attempt(
+      number,
+      cleanClaim(number).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            cleaning.delete(number);
+          }),
+        ),
+      ),
+    );
+  }
   const listed = yield* tracker.list;
   const issues = new Map(Arr.map(listed, (issue) => [issue.number, issue] as const));
   const pending = pool.pendingAssignments();
@@ -237,6 +301,7 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
     ...Arr.sort(issues.keys(), Order.Number),
   ]);
   const processIssue = Effect.fn("IssuePool.processIssue")(function* (number: number) {
+    if (cleaning.has(number)) return;
     const issue = issues.get(number);
     // Approval briefs and implementation have independent, durable assignments.
     const approval = issue?.approval === true ? yield* tracker.approvalRequest(number) : null;
@@ -300,7 +365,8 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
     // Retrying an unconfirmed, still-unlabeled claim can add the same label
     // again. Only the claimant that wins the next transition can start T3.
     if (approval === null && !(yield* tracker.claim(number))) {
-      pool.releaseClaim(slot);
+      pool.requireClaimCleanup(number);
+      yield* cleanClaim(number);
       return;
     }
     if (!pool.reserveStart(slot)) return;
@@ -310,27 +376,6 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
     pool.recordThread(slot, started);
     result.started.push(number);
   });
-  const attempt = (number: number, operation: Effect.Effect<void, PoolError>) =>
-    operation.pipe(
-      Effect.catch((error) =>
-        Effect.sync(() => {
-          result.failures.push({
-            issue: number,
-            operation: "assignment",
-            reason: failureReason(error),
-          });
-        }),
-      ),
-      Effect.catchDefect((defect) =>
-        Effect.sync(() => {
-          result.failures.push({
-            issue: number,
-            operation: "assignment",
-            reason: failureReason(defect),
-          });
-        }),
-      ),
-    );
   const reconcile = Effect.fn("IssuePool.reconcile")(function* (slot: number, number: number) {
     const threadId = yield* runner.find(number, slot < 0 ? -slot : null);
     if (threadId !== null && apply) {
