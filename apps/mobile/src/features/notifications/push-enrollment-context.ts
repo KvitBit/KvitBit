@@ -1,13 +1,17 @@
 import type { PushDeviceView } from "@kvitbit/api-contract";
-import type { PushDeviceId } from "@kvitbit/domain/contract";
+import { PushDeviceId } from "@kvitbit/domain/contract";
 import type { UiError } from "@kvitbit/ui-port/api";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import type { ApiRunner } from "../../runtime/api-client-runtime";
 import { useApi } from "../../runtime/api-runtime";
+import { fromMobilePromise } from "../../runtime/request-intent";
 import { forkFeatureEffect } from "../ui-effect";
 import type { NativePush, PushPermission } from "./native-push";
 
@@ -16,7 +20,7 @@ export const EnrollmentContext = createContext<ReturnType<typeof useEnrollment>>
   permission: "unsupported",
   enrolling: false,
   enroll: noop,
-  forget: noop,
+  forget: () => Effect.void,
   openSettings: noop,
   registered: [],
   error: null,
@@ -44,14 +48,16 @@ function newEnrollment(supported: boolean): EnrollmentState {
 
 interface EnrollmentSession {
   state: EnrollmentState;
-  current: { readonly id: PushDeviceId; readonly token: string } | null;
+  current: { readonly id: PushDeviceId; readonly token: string | null } | null;
+  readonly slot: string;
   readonly lock: Semaphore.Semaphore;
 }
 
-function enrollmentSession(supported: boolean): EnrollmentSession {
+function enrollmentSession(supported: boolean, slot: string): EnrollmentSession {
   return {
     state: newEnrollment(supported),
     current: null,
+    slot,
     lock: Semaphore.makeUnsafe(1),
   };
 }
@@ -64,9 +70,10 @@ export function useEnrollment({
   readonly accountId: string | null;
 }) {
   const api = useApi();
+  const slot = `push-enrollment:${api.origin.length}:${api.origin}:${accountId ?? ""}`;
   const session = useMemo(
-    () => enrollmentSession(push.supported && accountId !== null),
-    [push, accountId],
+    () => enrollmentSession(push.supported && accountId !== null, slot),
+    [push, accountId, slot],
   );
   const [, render] = useState(0);
   const update = useCallback(
@@ -105,13 +112,15 @@ export function useEnrollment({
     );
   }, [push, register, session, update, nativeError]);
 
-  useTokenRotation({ push, session, register, nativeError });
+  const confirm = useCallback(
+    (id: PushDeviceId) => confirmDevice({ api, session, id, update }),
+    [api, session, update],
+  );
+  useRestoreEnrollment({ push, session, confirm, update });
+  useTokenRotation({ push, session, register, confirm, nativeError });
 
   const forget = useCallback(
-    (id: PushDeviceId) => {
-      if (session.current?.id === id) session.current = null;
-      update({ registered: Arr.filter(session.state.registered, (device) => device.id !== id) });
-    },
+    (id: PushDeviceId) => forgetDevice({ id, session, update }),
     [session, update],
   );
   const openSettings = useCallback(() => {
@@ -142,6 +151,7 @@ const registerToken = Effect.fn("MobilePush.register")(function* ({
   if (result._tag !== "Ok") return update({ error: result.error });
   const device = result.value;
   session.current = { id: device.id, token };
+  yield* fromMobilePromise(() => AsyncStorage.setItem(session.slot, device.id)).pipe(Effect.ignore);
   update({
     registered: [device, ...Arr.filter(session.state.registered, (row) => row.id !== device.id)],
   });
@@ -151,11 +161,13 @@ function useTokenRotation({
   push,
   session,
   register,
+  confirm,
   nativeError,
 }: {
   readonly push: NativePush;
   readonly session: EnrollmentSession;
   readonly register: (token: string) => Effect.Effect<void>;
+  readonly confirm: (id: PushDeviceId) => Effect.Effect<boolean>;
   readonly nativeError: () => void;
 }) {
   const enrolled = session.current !== null;
@@ -167,7 +179,12 @@ function useTokenRotation({
         const current = session.current;
         return !active || current === null || token === current.token
           ? Effect.void
-          : register(token);
+          : Effect.flatMap(confirm(current.id), (confirmed) =>
+              register(token).pipe(
+                Effect.when(Effect.sync(() => confirmed && active)),
+                Effect.asVoid,
+              ),
+            );
       });
       forkFeatureEffect(refresh.pipe(session.lock.withPermit));
     };
@@ -181,5 +198,76 @@ function useTokenRotation({
       active = false;
       listener.pipe(Fiber.interrupt, forkFeatureEffect);
     };
-  }, [enrolled, push, register, session, nativeError]);
+  }, [enrolled, push, register, confirm, session, nativeError]);
+}
+
+type UpdateEnrollment = (next: Partial<EnrollmentState>) => void;
+
+const forgetDevice = Effect.fn("MobilePush.forget")(function* ({
+  id,
+  session,
+  update,
+}: {
+  readonly id: PushDeviceId;
+  readonly session: EnrollmentSession;
+  readonly update: UpdateEnrollment;
+}) {
+  if (session.current?.id === id) {
+    session.current = null;
+    yield* fromMobilePromise(() => AsyncStorage.removeItem(session.slot)).pipe(Effect.ignore);
+  }
+  update({ registered: Arr.filter(session.state.registered, (device) => device.id !== id) });
+});
+
+const confirmDevice = Effect.fn("MobilePush.confirm")(function* ({
+  api,
+  session,
+  id,
+  update,
+}: {
+  readonly api: ApiRunner;
+  readonly session: EnrollmentSession;
+  readonly id: PushDeviceId;
+  readonly update: UpdateEnrollment;
+}) {
+  const result = yield* Effect.promise(() =>
+    api.run((client) => client.notifications.listPushDevices()),
+  );
+  if (result._tag !== "Ok") return false;
+  const ids = new Set(Arr.map(result.value.devices, (device) => device.id));
+  if (!ids.has(id)) {
+    session.current = null;
+    yield* fromMobilePromise(() => AsyncStorage.removeItem(session.slot)).pipe(Effect.ignore);
+  }
+  update({ registered: Arr.filter(session.state.registered, (device) => ids.has(device.id)) });
+  return ids.has(id);
+});
+
+function useRestoreEnrollment({
+  push,
+  session,
+  confirm,
+  update,
+}: {
+  readonly push: NativePush;
+  readonly session: EnrollmentSession;
+  readonly confirm: (id: PushDeviceId) => Effect.Effect<boolean>;
+  readonly update: UpdateEnrollment;
+}) {
+  useEffect(() => {
+    if (session.state.permission === "unsupported") return;
+    const restore = Effect.gen(function* () {
+      if (session.current !== null) return;
+      const stored = yield* fromMobilePromise(() => AsyncStorage.getItem(session.slot));
+      const id = Schema.decodeUnknownOption(PushDeviceId)(stored);
+      if (Option.isNone(id) || !(yield* push.hasPermission)) return;
+      if (!(yield* confirm(id.value))) return;
+      session.current = { id: id.value, token: null };
+      update({ permission: "granted" });
+    });
+    const restoreFiber = forkFeatureEffect(restore.pipe(session.lock.withPermit, Effect.ignore));
+    return () => {
+      restoreFiber.pipe(Fiber.interrupt, forkFeatureEffect);
+    };
+  }, [push, session, confirm, update]);
 }

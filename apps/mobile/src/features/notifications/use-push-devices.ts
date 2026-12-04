@@ -20,6 +20,7 @@ export function usePushDevices(loaded: ReadonlyArray<PushDeviceView>) {
   const [state, setState] = useState<PushDevicesState>({ busyId: null, notice: null });
   const [error, setError] = useState<UiError | null>(null);
   const enrollment = usePushEnrollment();
+  const [loadedEnrollment] = useState(enrollment.registered);
   const begin = useCallback(
     (id: PushDeviceId) => {
       setState({ busyId: id, notice: null });
@@ -56,7 +57,7 @@ export function usePushDevices(loaded: ReadonlyArray<PushDeviceView>) {
             api.run((client) => client.notifications.revokePushDevice({ params: { id } })),
           );
           if (result._tag !== "Ok") return fail(result.error);
-          enrollment.forget(id);
+          yield* enrollment.forget(id);
           setDevices((current) => Arr.filter(current, (d) => d.id !== id));
           setState({ busyId: null, notice: null });
         }).pipe(enrollment.lock.withPermit),
@@ -64,10 +65,9 @@ export function usePushDevices(loaded: ReadonlyArray<PushDeviceView>) {
     },
     [api, begin, fail, enrollment.forget, enrollment.lock],
   );
-  const registeredIds = new Set(Arr.map(enrollment.registered, (device) => device.id));
-  const rows = [
-    ...enrollment.registered,
-    ...Arr.filter(devices, (device) => !registeredIds.has(device.id)),
-  ];
+  // A fresh device list wins over registrations made before this screen opened.
+  const registered = loadedEnrollment === enrollment.registered ? [] : enrollment.registered;
+  const registeredIds = new Set(Arr.map(registered, (device) => device.id));
+  const rows = [...registered, ...Arr.filter(devices, (device) => !registeredIds.has(device.id))];
   return { ...state, ...enrollment, devices: rows, error: error ?? enrollment.error, test, remove };
 }

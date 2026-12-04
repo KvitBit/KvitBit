@@ -109,7 +109,10 @@ export const buildAppConfig = ({
 }): ExpoConfig => {
   const plugins = [...(config.plugins ?? [])];
   if (!plugins.includes("expo-notifications")) {
-    plugins.push(["expo-notifications", { defaultChannel: "default" }]);
+    plugins.push([
+      "expo-notifications",
+      { defaultChannel: "default", enableRemoteNotifications: false },
+    ]);
   }
   if (!plugins.includes("expo-background-task")) {
     plugins.push("expo-background-task");

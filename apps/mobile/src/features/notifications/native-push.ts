@@ -11,6 +11,7 @@ type NativePushFailure = "unavailable";
 export interface NativePush {
   readonly supported: boolean;
   readonly requestPermission: Effect.Effect<PushPermission, NativePushFailure>;
+  readonly hasPermission: Effect.Effect<boolean, NativePushFailure>;
   readonly getToken: Effect.Effect<string, NativePushFailure>;
   readonly watchToken: (
     receive: (token: string) => void,
@@ -21,6 +22,7 @@ export interface NativePush {
 const unsupported: NativePush = {
   supported: false,
   requestPermission: Effect.succeed("unsupported"),
+  hasPermission: Effect.succeed(false),
   getToken: Effect.fail<NativePushFailure>("unavailable"),
   watchToken: () => Effect.succeed(() => undefined),
   openSettings: Effect.void,
@@ -34,10 +36,21 @@ const parseToken = Schema.decodeUnknownOption(
 );
 
 const loadNotifications = fromNative(() => import("expo-notifications"));
+const hasNativeModule = Effect.map(
+  fromNative(() => import("expo")),
+  (expo) => expo.requireOptionalNativeModule("ExpoPushTokenManager") !== null,
+);
+
+const hasPermission = Effect.gen(function* () {
+  if (!(yield* hasNativeModule)) return false;
+  const notifications = yield* loadNotifications;
+  const result = yield* fromNative(notifications.getPermissionsAsync);
+  return result.granted;
+});
+
 const requestPermission = Effect.gen(function* () {
-  const expo = yield* fromNative(() => import("expo"));
   // OTA updates can reach an older binary without the native module.
-  if (expo.requireOptionalNativeModule("ExpoPushTokenManager") === null) return "unsupported";
+  if (!(yield* hasNativeModule)) return "unsupported";
   const notifications = yield* loadNotifications;
   // Android requires a channel before the notification permission prompt.
   yield* fromNative(() =>
@@ -73,6 +86,7 @@ const watchToken = (receive: (token: string) => void) =>
 const androidPush: NativePush = {
   supported: true,
   requestPermission,
+  hasPermission,
   getToken,
   watchToken,
   openSettings: fromNative(() => Linking.openSettings()),

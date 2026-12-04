@@ -56,6 +56,7 @@ const fakePush = (permission: PushPermission, token: string): FakePush => {
   const push: NativePush = {
     supported: true,
     requestPermission: Effect.succeed(permission),
+    hasPermission: Effect.succeed(permission === "granted"),
     getToken: Effect.sync(() => {
       calls.token++;
       return token;
@@ -99,6 +100,8 @@ describe("push enrollment against a stub API", () => {
   const root = clientRoot();
   let server: ReturnType<typeof Bun.serve>;
   let latest: Devices | undefined;
+  let deviceIds = new Set<PushDeviceId>();
+  let accountId = 0;
   const current = (): Devices => {
     if (latest === undefined) throw new Error("push devices not rendered");
     return latest;
@@ -115,9 +118,15 @@ describe("push enrollment against a stub API", () => {
         );
         hits.push({ method: req.method, path, body, token });
         if (req.method === "POST" && path === PUSH_PATH) {
-          return Response.json(androidView(idForToken(token ?? "")));
+          const id = idForToken(token ?? "");
+          deviceIds.add(id);
+          return Response.json(androidView(id));
+        }
+        if (req.method === "GET" && path === PUSH_PATH) {
+          return Response.json({ devices: Arr.map([...deviceIds], androidView) });
         }
         if (req.method === "DELETE" && path === `${PUSH_PATH}/${ANDROID_ID}`) {
+          deviceIds.delete(ANDROID_ID);
           return new Response(null, { status: 204 });
         }
         return Response.json({ _tag: "NotFound", entity: "Route" }, { status: 404 });
@@ -126,6 +135,8 @@ describe("push enrollment against a stub API", () => {
   });
   beforeEach(() => {
     hits.length = 0;
+    deviceIds = new Set();
+    accountId++;
     latest = undefined;
   });
   afterEach(async () => {
@@ -136,12 +147,13 @@ describe("push enrollment against a stub API", () => {
     server.stop(true);
   });
 
-  const render = (push: NativePush) =>
+  const render = (push: NativePush, screenKey = 0) =>
     root.render(
       <TestProviders>
         <ApiProvider token="tok" origin={server.url.origin}>
-          <PushEnrollmentProvider push={push}>
+          <PushEnrollmentProvider push={push} accountId={String(accountId)}>
             <PushDevicesProbe
+              key={screenKey}
               loaded={[existing]}
               sink={(devices: Devices) => {
                 latest = devices;
@@ -232,6 +244,37 @@ describe("push enrollment against a stub API", () => {
       label: "rotated row",
     });
     expect(current().registered[0]).toEqual(androidView(ROTATED_ID));
+  });
+
+  test("restores a validated enrollment when the same account restarts", async () => {
+    const original = fakePush("granted", TOKEN_1);
+    await render(original.push);
+    current().enroll();
+    await waitForRender({ check: original.watched, attempts: 50 });
+
+    await root.render(null);
+    const restarted = fakePush("granted", TOKEN_1);
+    await render(restarted.push);
+    await waitForRender({ check: restarted.watched, attempts: 50 });
+    restarted.emit(TOKEN_2);
+    await waitForRender({ check: () => postedTokens().length === 2, attempts: 50 });
+    expect(postedTokens()).toEqual([TOKEN_1, TOKEN_2]);
+    expect(restarted.calls.token).toBe(0);
+  });
+
+  test("a remotely revoked enrollment cannot refresh its token", async () => {
+    const fake = fakePush("granted", TOKEN_1);
+    await render(fake.push);
+    current().enroll();
+    await waitForRender({ check: fake.watched, attempts: 50 });
+
+    deviceIds.clear();
+    await render(fake.push, 1);
+    expect(Arr.map(current().devices, (device) => device.id)).toEqual([EXISTING_ID]);
+    fake.emit(TOKEN_2);
+    await waitForRender({ check: () => !fake.watched(), attempts: 50 });
+    expect(postedTokens()).toEqual([TOKEN_1]);
+    expect(Arr.map(current().devices, (device) => device.id)).toEqual([EXISTING_ID]);
   });
 
   test("revoking the current device removes its row and stops the token listener", async () => {
