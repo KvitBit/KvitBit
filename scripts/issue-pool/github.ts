@@ -272,18 +272,29 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
     releaseApproval: Effect.fn("IssuePool.releaseApproval")(function* (
       number: number,
       event: number,
+      parked = false,
     ) {
-      if (!(yield* currentApproval(number, event, false))) return;
+      if (!(yield* currentApproval(number, event, parked))) return;
       const labels = yield* addLabel(number, plannedLabel);
       if (!Arr.some(labels, ({ name: label }) => label === plannedLabel)) {
         return yield* PoolError.make({ message: "GitHub did not confirm the planned label" });
       }
-      if (!(yield* currentApproval(number, event, false))) return;
+      if (!(yield* currentApproval(number, event, parked))) return;
       yield* api(
         run,
         "--method",
         "DELETE",
         `${base}/issues/${number}/labels/${approvalNeededLabel}`,
+      );
+    }),
+    clearParking: Effect.fn("IssuePool.clearParking")(function* (number: number) {
+      const issue = yield* api(run, `${base}/issues/${number}`).pipe(Effect.flatMap(decodeIssue));
+      if (hasLabel(issue, approvalNeededLabel) || !hasLabel(issue, awaitingApprovalLabel)) return;
+      yield* api(
+        run,
+        "--method",
+        "DELETE",
+        `${base}/issues/${number}/labels/${awaitingApprovalLabel}`,
       );
     }),
     isAvailable: Effect.fn("IssuePool.isIssueAvailable")(function* (

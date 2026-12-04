@@ -12,24 +12,19 @@ the recorded decision.
 The dispatcher uses `pool:claimed` to mark issues it has picked up.
 
 For work that needs Filip, the decision worker leaves a brief in T3 and the
-dispatcher adds `awaiting-approval`. If a finished worker leaves no usable
-handoff, the dispatcher retries in the same T3 thread up to twice. It then
-parks the issue and posts a brief with the thread and approval event ID.
+dispatcher adds `awaiting-approval`. Filip answers in that thread. When he
+approves, the worker ends its reply with `ISSUE_POOL_HUMAN_APPROVED` and the
+decision. The dispatcher accepts it only after a message Filip typed
+(`createdBy: "user"`) that follows the brief. Briefs and retries arrive as
+`agent`. It then posts the decision on the issue, adds `planned`, and removes
+both approval labels. If a finished worker leaves no usable handoff, the
+dispatcher retries in the same T3 thread up to twice. It then parks the
+issue and points Filip at the thread.
 
-To approve parked work, record the event ID from the brief on the dispatcher
-host. Use the same state file and lock as the service.
-
-```bash
-cd ~/.t3/projects/invoicarr
-pool_state="${XDG_STATE_HOME:-$HOME/.local/state}/kvitbit-issue-pool"
-flock "$pool_state/pass.lock" bun scripts/issue-pool/service.ts --apply \
-  --state "$pool_state/pool.sqlite" --authorize-approval EVENT_ID
-```
-
-Then remove `approval-needed` and `awaiting-approval`, and keep or add
-`planned`. The next pass with free capacity can start an implementation
-thread. If someone removes the approval label before a verified handoff,
-re-add `approval-needed` to queue a fresh decision.
+`--authorize-approval EVENT_ID` remains for operators. It authorizes a parked
+event without a thread reply and uses the service's state file and lock.
+If someone removes the approval label before a verified handoff, re-add
+`approval-needed` to queue a fresh decision.
 
 T3 records the actual provider, the prompt and the task lineage. It does
 not attest to the original role selector. Workers also share the host's

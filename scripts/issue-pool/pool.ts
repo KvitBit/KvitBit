@@ -34,7 +34,8 @@ export interface IssueTracker {
   isAvailable(number: number, approval: boolean): Effect.Effect<boolean, PoolError>;
   readonly ensureClaimLabel: Effect.Effect<void, PoolError>;
   approvalRequest(number: number): Effect.Effect<number, PoolError>;
-  releaseApproval(number: number, event: number): Effect.Effect<void, PoolError>;
+  releaseApproval(number: number, event: number, parked?: boolean): Effect.Effect<void, PoolError>;
+  clearParking(number: number): Effect.Effect<void, PoolError>;
   claim(number: number): Effect.Effect<boolean, PoolError>;
   parkApproval(
     number: number,
@@ -55,6 +56,11 @@ export interface WorkerRunner {
   >;
   hasLocalBranch(issue: number, approval: number | null): Effect.Effect<boolean, PoolError>;
   notifyOrphan(issue: number, slot: number): Effect.Effect<void, PoolError>;
+  humanApproval(
+    thread: string,
+    issue: number,
+    event: number,
+  ): Effect.Effect<{ decision: string } | null, PoolError>;
   approvalFinished(thread: string): Effect.Effect<boolean, PoolError>;
   retryApproval(thread: string, issue: number, event: number): Effect.Effect<void, PoolError>;
   find(
@@ -535,7 +541,7 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
     if (pool.approvalRetriesExhausted(event)) {
       yield* tracker.comment(
         number,
-        `The approval worker finished without handing off this decision after two retries. Filip, please review the classification in T3 thread ${threadId}. The pool is parking the issue under awaiting-approval. To authorize implementation, record approval event ${event} with the pool operator command, then remove both approval labels and add planned.`,
+        `The approval worker finished without handing off this decision after two retries. Filip, please review the classification in T3 thread ${threadId}. The pool is parking the issue under awaiting-approval. Approve or decline in that thread; the pool releases the issue once the worker records your approval.`,
       );
       yield* parkApproval(number, event);
       return;
@@ -544,6 +550,37 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
     attempts += 1;
     yield* runner.retryApproval(threadId, number, event);
     startedThreads.add(threadId);
+  });
+  // Filip approves by replying in the brief thread; the pool releases the labels.
+  const releaseHumanApproval = Effect.fn("IssuePool.releaseHumanApproval")(function* (
+    number: number,
+    approval: number | null,
+  ) {
+    if (approval === null) {
+      // A release removed approval-needed but stopped before awaiting-approval.
+      if (!pool.tracksApproval(number)) return;
+      const latest = yield* tracker.approvalRequest(number);
+      if (pool.isAuthorized(latest)) yield* tracker.clearParking(number);
+      return;
+    }
+    if (pool.approvalIssue(approval) !== number || !pool.isParking(approval)) return;
+    if (!pool.isAuthorized(approval)) {
+      const threadId = pool.assignment(-approval)?.threadId;
+      if (threadId === undefined || threadId === null || threadId === "") return;
+      if (!(yield* runner.approvalFinished(threadId))) return;
+      const approved = yield* runner.humanApproval(threadId, number, approval);
+      if (approved === null) return;
+      const marker = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))({
+        event: approval,
+        verdict: "approved",
+        approver: "human",
+        threadId,
+      }).pipe(Effect.mapError(() => PoolError.make({ message: "Invalid human approval" })));
+      yield* tracker.comment(number, `<!-- issue-pool-human ${marker} -->\n\n${approved.decision}`);
+      if (!pool.authorizeParking(approval)) return;
+    }
+    yield* tracker.releaseApproval(number, approval, true);
+    yield* tracker.clearParking(number);
   });
   const processIssue = Effect.fn("IssuePool.processIssue")(function* (number: number) {
     if (cleaning.has(number)) return;
@@ -561,6 +598,7 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
         pool.requestParking(approval);
         pool.finishParking(approval);
       }
+      if (apply) yield* releaseHumanApproval(number, approval);
       return;
     }
     if (apply && approval !== null) {

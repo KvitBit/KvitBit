@@ -112,7 +112,9 @@ Ask Council to follow that line with its decision and reasoning. Follow T3 conti
 
 For human-required, failed Council, dissent, or an inconclusive verdict, write Filip a concise decision brief in your final T3 reply. Include what needs doing, the exact approval required, risks, options, your recommendation, and Council input if available. Include this exact standalone line in that reply:
 ISSUE_POOL_HUMAN_APPROVAL ${repo.id}/${number}/${requestId}
-The pool adds awaiting-approval. Tell Filip to record approval event ${requestId} with the pool operator command, then remove both approval labels and keep or add planned. Leave the thread visible and unsnoozed. Never edit issue labels yourself.`;
+The pool adds awaiting-approval. Leave the thread visible and unsnoozed, and wait for Filip to answer in this thread. Never ask Filip to run a command or edit a label. When Filip approves, end your reply with this exact standalone line, followed by the approved decision and scope:
+ISSUE_POOL_HUMAN_APPROVED ${repo.id}/${number}/${requestId}
+The pool checks that Filip replied in this thread, records the decision on the issue, and moves it to planned. Never edit issue labels yourself.`;
 const jsonFlags = ["--log-level", "none", "--json"];
 
 const issueBriefPattern =
@@ -309,8 +311,49 @@ export const t3WorkerRunner = Effect.fn("IssuePool.t3WorkerRunner")(function* ({
     return human ? ({ kind: "human" } as const) : null;
   });
 
+  // Only a message Filip typed counts: briefs and retries arrive with createdBy "agent".
+  const humanApproval = Effect.fn("IssuePool.humanApproval")(function* (
+    threadId: string,
+    issue: number,
+    event: number,
+  ) {
+    const key = `${repo.id}/${issue}/${event}`;
+    const messages = yield* readRegistry(project.registry, (db) =>
+      db
+        .query<{ role: string; text: string | null; author: string | null }, [string]>(`
+        SELECT role, json_extract(payload_json, '$.text') AS text,
+          json_extract(payload_json, '$.createdBy') AS author
+        FROM orchestration_v2_projection_messages
+        WHERE thread_id = ? AND streaming = 0
+        ORDER BY created_at, message_id
+      `)
+        .all(threadId),
+    );
+    const lines = (index: number) => Str.split(messages[index]?.text ?? "", "\n");
+    const final = Arr.findLastIndex(messages, ({ role }) => role === "assistant");
+    if (final._tag === "None") return null;
+    const finalLines = lines(final.value);
+    const marker = finalLines.indexOf(`ISSUE_POOL_HUMAN_APPROVED ${key}`);
+    const decision = Str.trim(Arr.join(finalLines.slice(marker + 1), "\n"));
+    if (marker < 0 || decision === "") return null;
+    const brief = Arr.findLastIndex(
+      messages,
+      ({ role }, index) =>
+        role === "assistant" &&
+        index < final.value &&
+        lines(index).includes(`ISSUE_POOL_HUMAN_APPROVAL ${key}`),
+    );
+    if (brief._tag === "None") return null;
+    const replied = Arr.some(
+      messages.slice(brief.value + 1, final.value),
+      ({ role, author }) => role === "user" && author === "user",
+    );
+    return replied ? { decision } : null;
+  });
+
   return {
     find: findWorker,
+    humanApproval,
     hasLocalBranch,
     approvalEvidence,
     approvalFinished: (threadId: string) =>
