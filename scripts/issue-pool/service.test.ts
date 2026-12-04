@@ -26,7 +26,7 @@ const input = args.at(-1) === "-" ? await Bun.stdin.text() : undefined;
 const { appendFile } = await import("node:fs/promises");
 await appendFile(Bun.env.ISSUE_POOL_LOG, JSON.stringify({ executable, args, input }) + "\n");
 const output = (value) => process.stdout.write(JSON.stringify(value));
-const claimLabel = "visual-feedback:claimed";
+const claimLabel = "pool:claimed";
 const updateLabels = async (number, change) => {
   const issue = fixture.issues.find((item) => item.number === Number(number));
   if (issue) issue.labels = change(issue.labels);
