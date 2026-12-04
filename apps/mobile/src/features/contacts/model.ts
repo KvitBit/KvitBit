@@ -42,7 +42,14 @@ interface ContactAddressRecord {
   readonly country: string;
 }
 
+const ContactSource = Schema.Struct({
+  bookId: Schema.String,
+  uid: Schema.String,
+  uidSynthetic: Schema.Boolean,
+});
+
 export interface ContactRecord {
+  readonly remote?: typeof ContactSource.Type | undefined;
   readonly id: ContactId;
   readonly roles: readonly [ContactRole, ...Array<ContactRole>];
   readonly name: string;
@@ -138,6 +145,7 @@ const decodeContact = Schema.decodeUnknownOption(
     defaults: Schema.optional(Schema.Unknown),
     registryFetchedAt: Schema.optional(Schema.Unknown),
     archived: Schema.optional(Schema.Unknown),
+    remote: Schema.optional(ContactSource),
   }),
 );
 const decodeAddress = Schema.decodeUnknownOption(
@@ -202,6 +210,7 @@ export const parseContactView = Fn.flow(
       defaults: Option.getOrElse(decodeDefaults(row.defaults), (): ContactDefaults => ({})),
       registryFetchedAt: asNullableString(row.registryFetchedAt),
       archived: row.archived === true,
+      remote: row.remote,
     };
   }),
   Option.getOrNull,

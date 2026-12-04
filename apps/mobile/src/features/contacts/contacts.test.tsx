@@ -358,6 +358,12 @@ describe("contacts model", () => {
     expect(result.outstanding.amount.pipe(BigDecimal.format)).toBe("105.55");
   });
 
+  test("preserves the source book and card UID on adopted contacts", () => {
+    const remote = { bookId: "book-2", uid: "same-uid", uidSynthetic: false };
+    expect(parseContactView({ ...sampleContact, remote })?.remote).toEqual(remote);
+    expect(parseContactView(sampleContact)?.remote).toBeUndefined();
+  });
+
   test("parses ContactView and filters archived contacts", () => {
     const parsed = parseContactView({
       ...sampleContact,

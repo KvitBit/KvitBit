@@ -1,0 +1,85 @@
+import type { ContactId, WorkspaceSummary } from "@kvitbit/domain/contract";
+import { inWorkspace, type UiError } from "@kvitbit/ui-port/api";
+import * as Effect from "effect/Effect";
+import { useRef, useState } from "react";
+import { View } from "react-native";
+import { useI18n } from "../../i18n/i18n-provider";
+import { useApi } from "../../runtime/api-runtime";
+import { Banner, Button } from "../../ui";
+import { canWriteWorkspace } from "../dashboard/model";
+import { forkFeatureEffect } from "../ui-effect";
+import { ProviderError } from "./address-book-browser";
+
+type RefreshStatus = "updated" | "not_modified" | "missing";
+
+const copy = {
+  updated: {
+    en: "Contact updated from its address book.",
+    cs: "Kontakt byl aktualizován z adresáře.",
+  },
+  not_modified: {
+    en: "The address book contact is unchanged.",
+    cs: "Kontakt v adresáři se nezměnil.",
+  },
+  missing: { en: "The contact is missing from its address book.", cs: "Kontakt v adresáři chybí." },
+};
+
+export function RefreshSourceContact({
+  workspace,
+  contactId,
+  onRefreshed,
+}: {
+  readonly workspace: WorkspaceSummary;
+  readonly contactId: ContactId;
+  readonly onRefreshed: () => void;
+}) {
+  const { local } = useI18n();
+  const api = useApi();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<UiError | null>(null);
+  const [status, setStatus] = useState<RefreshStatus | null>(null);
+  const active = useRef<boolean>(false);
+
+  const refresh = () => {
+    if (active.current || !canWriteWorkspace(workspace)) return;
+    active.current = true;
+    setBusy(true);
+    setError(null);
+    setStatus(null);
+    forkFeatureEffect(
+      Effect.gen(function* () {
+        const result = yield* Effect.promise(() =>
+          api.run((client) =>
+            client.addressBooks.refresh({
+              params: inWorkspace(workspace.id, { contactId }),
+            }),
+          ),
+        );
+        active.current = false;
+        setBusy(false);
+        if (result._tag === "Err") {
+          setError(result.error);
+          return;
+        }
+        setStatus(result.value.outcome);
+        onRefreshed();
+      }),
+    );
+  };
+
+  if (!canWriteWorkspace(workspace)) return null;
+  return (
+    <View className="gap-2">
+      <Button
+        kind="outlined"
+        label={local({ en: "Refresh from address book", cs: "Aktualizovat z adresáře" })}
+        onPress={refresh}
+        busy={busy}
+      />
+      {error === null ? null : <ProviderError error={error} retry={refresh} />}
+      {status === null ? null : (
+        <Banner tone={status === "missing" ? "warning" : "info"} text={local(copy[status])} />
+      )}
+    </View>
+  );
+}

@@ -30,6 +30,7 @@ import {
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { canWriteWorkspace } from "../dashboard/model";
 import { forkFeatureEffect } from "../ui-effect";
+import { AddressBookBrowser } from "./address-book-browser";
 import {
   type ContactQuery,
   type ContactRecord,
@@ -341,6 +342,7 @@ function WorkspaceContactsList({ workspace }: { readonly workspace: WorkspaceSum
         ) : undefined
       }
     >
+      <AddressBookBrowser workspace={workspace} onAdopted={onRefresh} />
       <ContactsListContent
         workspace={workspace}
         searchText={searchText}

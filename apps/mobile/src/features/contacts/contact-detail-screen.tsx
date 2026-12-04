@@ -18,6 +18,7 @@ import { ContactDetailView as DetailView } from "./contact-detail-view";
 import { useContactDraft } from "./contact-draft";
 import { ContactEditorView as EditorView } from "./contact-editor-view";
 import type { ContactRecord } from "./model";
+import { RefreshSourceContact } from "./refresh-source-contact";
 
 export type ContactDetailViewProps = Parameters<typeof DetailView>[0];
 export type ContactEditorViewProps = Parameters<typeof EditorView>[0];
@@ -188,17 +189,26 @@ function ExistingContactContent({
     return <ContactEditorView {...editor} isNew={false} onCancel={() => draft.cancel(contact)} />;
   }
   return (
-    <ContactDetailView
-      {...detail}
-      contact={contact}
-      documents={data.documentsRemote.state}
-      onRetryDocuments={data.documentsRemote.reload}
-      receivables={data.receivablesRemote.state}
-      onRetryReceivables={data.receivablesRemote.reload}
-      expenses={data.expensesRemote.state}
-      onRetryExpenses={data.expensesRemote.reload}
-      onEdit={() => draft.edit(contact)}
-      onNavigate={(route) => navigate(route)}
-    />
+    <>
+      {contact.remote === undefined || contact.archived ? null : (
+        <RefreshSourceContact
+          workspace={detail.workspace}
+          contactId={contact.id}
+          onRefreshed={data.contactRemote.reload}
+        />
+      )}
+      <ContactDetailView
+        {...detail}
+        contact={contact}
+        documents={data.documentsRemote.state}
+        onRetryDocuments={data.documentsRemote.reload}
+        receivables={data.receivablesRemote.state}
+        onRetryReceivables={data.receivablesRemote.reload}
+        expenses={data.expensesRemote.state}
+        onRetryExpenses={data.expensesRemote.reload}
+        onEdit={() => draft.edit(contact)}
+        onNavigate={(route) => navigate(route)}
+      />
+    </>
   );
 }

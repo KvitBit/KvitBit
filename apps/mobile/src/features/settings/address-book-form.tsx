@@ -1,0 +1,184 @@
+import type { AddressBookView } from "@kvitbit/api-contract";
+import * as Arr from "effect/Array";
+import { useEffect, useRef, useState } from "react";
+import { Pressable, View } from "react-native";
+import { useI18n } from "../../i18n/i18n-provider";
+import { Button, Card, Text, TextField } from "../../ui";
+import { chipVariants, cn } from "../../ui/styles";
+import {
+  addressBookDraftChanged,
+  addressBookPayload,
+  emptyAddressBookDraft,
+} from "./address-book-draft";
+
+export function AddressBookForm(props: {
+  readonly book: AddressBookView | null;
+  readonly reloading?: boolean;
+  readonly busy: "save" | "remove" | null;
+  readonly onSave: (payload: NonNullable<ReturnType<typeof addressBookPayload>>) => void;
+  readonly onRemove: () => void;
+  readonly removable: boolean;
+  readonly onDirty: (dirty: boolean) => void;
+  readonly onCancel: () => void;
+}) {
+  const { book, busy, onDirty } = props;
+  const { local, t } = useI18n();
+  const [draft, setDraft] = useAddressBookDraft(book, onDirty);
+  const payload = addressBookPayload(draft);
+  const disabled = props.reloading === true || busy !== null;
+
+  const credentialsHint =
+    book?.hasCredentials === true
+      ? local({
+          cs: "Při změně adresy nebo typu zadejte přihlašovací údaje znovu.",
+          en: "If you change the URL or type, enter the credentials again.",
+        })
+      : undefined;
+
+  return (
+    <Card>
+      <View className="gap-3">
+        <TextField
+          label={local({ cs: "Název", en: "Name" })}
+          value={draft.name}
+          disabled={disabled}
+          onChangeText={(name) => setDraft((current) => ({ ...current, name }))}
+        />
+        <AddressBookKindChoice
+          kind={draft.kind}
+          disabled={disabled}
+          onChange={(kind) => setDraft((current) => ({ ...current, kind }))}
+        />
+        <TextField
+          label="HTTPS URL"
+          value={draft.url}
+          disabled={disabled}
+          keyboardType="url"
+          autoCapitalize="none"
+          onChangeText={(url) => setDraft((current) => ({ ...current, url }))}
+        />
+        <TextField
+          label={local({ cs: "Uživatelské jméno (volitelné)", en: "Username (optional)" })}
+          value={draft.username}
+          {...(credentialsHint === undefined ? {} : { supporting: credentialsHint })}
+          disabled={disabled || draft.clearCredentials}
+          autoCapitalize="none"
+          onChangeText={(username) => setDraft((current) => ({ ...current, username }))}
+        />
+        <TextField
+          label={local({ cs: "Heslo", en: "Password" })}
+          value={draft.password}
+          disabled={disabled || draft.clearCredentials}
+          secureTextEntry
+          onChangeText={(password) => setDraft((current) => ({ ...current, password }))}
+        />
+        {book?.hasCredentials === true ? (
+          <Button
+            kind="outlined"
+            disabled={disabled}
+            label={
+              draft.clearCredentials
+                ? local({ cs: "Zachovat uložené přihlašovací údaje", en: "Keep saved credentials" })
+                : local({ cs: "Odebrat uložené přihlašovací údaje", en: "Clear saved credentials" })
+            }
+            onPress={() =>
+              setDraft((current) => ({ ...current, clearCredentials: !current.clearCredentials }))
+            }
+          />
+        ) : null}
+        <Button
+          label={t("common.action.save")}
+          busy={busy === "save"}
+          disabled={disabled || payload === undefined}
+          onPress={() => {
+            if (payload !== undefined) props.onSave(payload);
+          }}
+        />
+        {book === null ? (
+          <Button
+            kind="text"
+            label={t("common.action.cancel")}
+            disabled={disabled}
+            onPress={props.onCancel}
+          />
+        ) : null}
+        {book === null || !props.removable ? null : (
+          <Button
+            kind="danger"
+            label={local({ cs: "Odebrat adresář", en: "Remove address book" })}
+            busy={busy === "remove"}
+            disabled={disabled}
+            onPress={props.onRemove}
+          />
+        )}
+      </View>
+    </Card>
+  );
+}
+
+function useAddressBookDraft(book: AddressBookView | null, onDirty: (dirty: boolean) => void) {
+  const [draft, setDraft] = useState(() =>
+    book === null
+      ? emptyAddressBookDraft
+      : {
+          ...emptyAddressBookDraft,
+          name: book.name,
+          kind: book.kind,
+          url: book.url,
+        },
+  );
+  const initialDraft = useRef(draft);
+  useEffect(() => {
+    onDirty(addressBookDraftChanged({ initial: initialDraft.current, draft }));
+    return () => onDirty(false);
+  }, [draft, onDirty]);
+  return [draft, setDraft] as const;
+}
+
+function AddressBookKindChoice({
+  kind,
+  disabled,
+  onChange,
+}: {
+  readonly kind: AddressBookView["kind"];
+  readonly disabled: boolean;
+  readonly onChange: (kind: AddressBookView["kind"]) => void;
+}) {
+  const { local } = useI18n();
+  return (
+    <View className="gap-1">
+      <Text variant="labelMedium">{local({ cs: "Typ adresáře", en: "Address book type" })}</Text>
+      <View accessibilityRole="radiogroup" className="flex-row flex-wrap gap-2">
+        {Arr.map(addressBookKinds, (choice) => {
+          const selected = choice.value === kind;
+          return (
+            <Pressable
+              key={choice.value}
+              accessibilityRole="radio"
+              aria-checked={selected}
+              accessibilityState={{ selected, disabled }}
+              disabled={disabled}
+              className={cn(chipVariants({ selected }), "min-h-12 min-w-12")}
+              onPress={() => onChange(choice.value)}
+            >
+              <Text
+                variant="labelLarge"
+                color={selected ? "onSecondaryContainer" : "onSurfaceVariant"}
+              >
+                {choice.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+const addressBookKinds: ReadonlyArray<{
+  readonly value: AddressBookView["kind"];
+  readonly label: string;
+}> = [
+  { value: "carddav", label: "CardDAV" },
+  { value: "vcf_url", label: "VCF" },
+];
