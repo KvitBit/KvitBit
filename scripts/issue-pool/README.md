@@ -27,7 +27,8 @@ flock "$pool_state/pass.lock" bun scripts/issue-pool/service.ts --apply \
 
 Then remove `approval-needed` and `awaiting-approval`, and keep or add
 `planned`. The next pass with free capacity can start an implementation
-thread.
+thread. If someone removes the approval label before a verified handoff,
+re-add `approval-needed` to queue a fresh decision.
 
 T3 records the actual provider, the prompt and the task lineage. It does
 not attest to the original role selector. Workers also share the host's
@@ -39,8 +40,8 @@ The service serializes passes with its state-directory lock. Use the same
 lock for manual apply passes. The dispatcher counts earlier runs, including
 queued Council delegates and their members, before each admission. A launch
 reservation with no matching T3 worker appears in the pass output and journal.
-After ten minutes the pool can reclaim one reserved slot and send Filip a T3
-notice. It keeps the reservation so it can adopt a late worker without
+After ten minutes the pool sends Filip a T3 notice. It can reclaim one
+reserved slot if the local branch is absent and the notice was delivered. It keeps the reservation so it can adopt a late worker without
 starting the same issue twice. A late start can temporarily occupy the
 reclaimed slot as well as a slot granted to another issue.
 

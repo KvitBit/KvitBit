@@ -195,6 +195,10 @@ export const t3WorkerRunner = Effect.fn("IssuePool.t3WorkerRunner")(function* ({
     return yield* PoolError.make({ message: "T3 thread history exceeds the lookup limit" });
   });
 
+  const hasLocalBranch = (number: number, approval: number | null) =>
+    localBranches.pipe(
+      Effect.map(Arr.some((ref) => ref === `refs/heads/${branchFor(number, approval)}`)),
+    );
   const findWorker = Effect.fn("IssuePool.findWorker")(function* (
     number: number,
     approval: number | null,
@@ -231,8 +235,7 @@ export const t3WorkerRunner = Effect.fn("IssuePool.t3WorkerRunner")(function* ({
       return threadId;
     }
     if (reserved) return null;
-    const branches = yield* localBranches;
-    if (Arr.some(branches, (ref) => ref === `refs/heads/${branch}`)) {
+    if (yield* hasLocalBranch(number, approval)) {
       return yield* PoolError.make({
         message: `Worker branch ${branch} exists without a matching T3 thread`,
       });
@@ -246,46 +249,57 @@ export const t3WorkerRunner = Effect.fn("IssuePool.t3WorkerRunner")(function* ({
     event: number,
   ) {
     const key = `${repo.id}/${issue}/${event}`;
-    const tasks = yield* readRegistry(project.registry, (db) =>
+    const council = yield* readRegistry(project.registry, (db) =>
       db
-        .query<{ taskId: string; verdict: string | null }, [string]>(`
-        SELECT speaker.subagent_id AS taskId, (
-          SELECT json_extract(message.payload_json, '$.text')
-          FROM orchestration_v2_projection_messages AS message
-          WHERE message.thread_id = child.thread_id AND message.role = 'assistant'
-            AND message.streaming = 0 AND json_type(message.payload_json, '$.text') = 'text'
-            AND message.run_id = (
-              SELECT run_id FROM orchestration_v2_projection_runs
-              WHERE thread_id = child.thread_id AND status = 'completed'
-              ORDER BY ordinal DESC LIMIT 1
-            )
-          ORDER BY message.created_at DESC, message.message_id DESC LIMIT 1
-        ) AS verdict
-        FROM orchestration_v2_projection_subagents AS speaker
+        .query<{ taskId: string; verdict: string | null }, [string, string]>(`
+        WITH latest_speaker AS (
+          SELECT * FROM orchestration_v2_projection_subagents
+          WHERE thread_id = ? AND origin = 'app_owned'
+            AND json_extract(payload_json, '$.prompt') LIKE '<t3-subagent-profile role="council">%'
+          ORDER BY started_at DESC, subagent_id DESC LIMIT 1
+        )
+        SELECT speaker.subagent_id AS taskId, json_extract(speaker.payload_json, '$.result') AS verdict
+        FROM latest_speaker AS speaker
         JOIN orchestration_v2_projection_threads AS child ON child.thread_id = speaker.child_thread_id
-        WHERE speaker.thread_id = ? AND speaker.origin = 'app_owned' AND speaker.status = 'completed'
+        JOIN orchestration_v2_projection_runs AS run ON run.run_id = (
+          SELECT run_id FROM orchestration_v2_projection_runs
+          WHERE thread_id = child.thread_id ORDER BY ordinal DESC LIMIT 1
+        )
+        WHERE speaker.status = 'completed' AND run.status = 'completed'
+          AND child.project_id = ? AND child.deleted_at IS NULL
           AND json_extract(child.payload_json, '$.lineage.parentThreadId') = speaker.thread_id
           AND json_extract(child.payload_json, '$.lineage.relationshipToParent') = 'subagent'
-          AND json_extract(speaker.payload_json, '$.prompt') LIKE '<t3-subagent-profile role="council">%'
+          AND json_type(speaker.payload_json, '$.result') = 'text'
+          AND json_extract(speaker.payload_json, '$.result') = (
+            SELECT json_extract(message.payload_json, '$.text')
+            FROM orchestration_v2_projection_messages AS message
+            WHERE message.thread_id = child.thread_id AND message.run_id = run.run_id
+              AND message.role = 'assistant' AND message.streaming = 0
+            ORDER BY message.created_at DESC, message.message_id DESC LIMIT 1
+          )
           AND (
-            SELECT COUNT(DISTINCT member.child_thread_id)
-            FROM orchestration_v2_projection_subagents AS member
-            WHERE member.thread_id = child.thread_id AND member.origin = 'app_owned'
-              AND member.status = 'completed'
-              AND json_extract(member.payload_json, '$.prompt') LIKE '<t3-subagent-profile role="council-member-%">%'
+            SELECT COUNT(DISTINCT substr(member.prompt, 1, instr(member.prompt, '">')))
+            FROM (
+              SELECT child_thread_id, json_extract(payload_json, '$.prompt') AS prompt
+              FROM orchestration_v2_projection_subagents
+              WHERE thread_id = child.thread_id AND origin = 'app_owned' AND status = 'completed'
+            ) AS member
+            JOIN orchestration_v2_projection_threads AS seat ON seat.thread_id = member.child_thread_id
+            WHERE member.prompt LIKE '<t3-subagent-profile role="council-member-%">%'
+              AND seat.project_id = child.project_id AND seat.deleted_at IS NULL
+              AND json_extract(seat.payload_json, '$.lineage.parentThreadId') = child.thread_id
+              AND json_extract(seat.payload_json, '$.lineage.relationshipToParent') = 'subagent'
           ) >= 2
-        ORDER BY speaker.completed_at DESC;
       `)
-        .all(threadId),
+        .get(threadId, project.id),
     );
-    const prefix = `ISSUE_POOL_COUNCIL_CONSENSUS ${key}`;
-    for (const { taskId, verdict } of tasks) {
-      if (verdict === null) continue;
-      const lines = Str.split(verdict, "\n");
+    if (council !== null && council.verdict !== null) {
+      const prefix = `ISSUE_POOL_COUNCIL_CONSENSUS ${key}`;
+      const lines = Str.split(council.verdict, "\n");
       const marker = lines.indexOf(prefix);
-      if (marker === -1) continue;
       const decision = Str.trim(Arr.join(lines.slice(marker + 1), "\n"));
-      if (decision !== "") return { kind: "council", taskId, decision } as const;
+      if (marker >= 0 && decision !== "")
+        return { kind: "council", taskId: council.taskId, decision } as const;
     }
     const { messages } = yield* readThread(threadId, 20);
     const final = Arr.findLast(messages, ({ role }) => role === "assistant");
@@ -297,6 +311,7 @@ export const t3WorkerRunner = Effect.fn("IssuePool.t3WorkerRunner")(function* ({
 
   return {
     find: findWorker,
+    hasLocalBranch,
     approvalEvidence,
     approvalFinished: (threadId: string) =>
       readRegistry(
@@ -329,7 +344,7 @@ export const t3WorkerRunner = Effect.fn("IssuePool.t3WorkerRunner")(function* ({
           project.id,
           "-",
         ],
-        input: `Report this dispatcher notice to Filip in your final answer. Leave this thread visible and take no action. The pool could not confirm its reserved launch for https://github.com/${repo.full_name}/issues/${issue} (reservation ${slot}) after ten minutes. It stopped counting this reservation toward worker capacity and will adopt the original worker if it appears.`,
+        input: `Report this dispatcher notice to Filip in your final answer. Leave this thread visible and take no action. The pool could not confirm its reserved launch for https://github.com/${repo.full_name}/issues/${issue} (reservation ${slot}) after ten minutes. The pool will adopt the original worker if it appears. Check the latest pool status for whether this reservation still counts toward worker capacity.`,
       }).pipe(
         Effect.flatMap(decodeStarted),
         Effect.asVoid,

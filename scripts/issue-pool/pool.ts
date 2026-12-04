@@ -49,6 +49,7 @@ export interface WorkerRunner {
     { kind: "council"; taskId: string; decision: string } | { kind: "human" } | null,
     PoolError
   >;
+  hasLocalBranch(issue: number, approval: number | null): Effect.Effect<boolean, PoolError>;
   notifyOrphan(issue: number, slot: number): Effect.Effect<void, PoolError>;
   approvalFinished(thread: string): Effect.Effect<boolean, PoolError>;
   retryApproval(thread: string, issue: number, event: number): Effect.Effect<void, PoolError>;
@@ -196,6 +197,14 @@ export class IssuePool {
     this.db
       .query("INSERT OR IGNORE INTO approval_parking (repo_id, event) VALUES (?, ?)")
       .run(this.repoId, event);
+  }
+
+  isParking(event: number): boolean {
+    return (
+      this.db
+        .query("SELECT 1 FROM approval_parking WHERE repo_id = ? AND event = ?")
+        .get(this.repoId, event) !== null
+    );
   }
 
   pendingParking(): Array<{ number: number; event: number }> {
@@ -351,7 +360,12 @@ export class IssuePool {
 }
 
 interface PassResult {
-  orphanedLaunches: { issue: number; slot: number; capacityReclaimed: boolean }[];
+  orphanedLaunches: {
+    issue: number;
+    slot: number;
+    capacityReclaimed: boolean;
+    branchExists: boolean;
+  }[];
   plannedAssignments: number[];
   started: number[];
   adopted: number[];
@@ -474,7 +488,6 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
     pool.finishParking(event);
   });
   const parking = apply ? pool.pendingParking() : [];
-  const parkingEvents = new Set(Arr.map(parking, ({ event }) => event));
   for (const { number, event } of parking) {
     yield* attempt(number, parkApproval(number, event));
   }
@@ -526,7 +539,10 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
     const issue = issues.get(number);
     // Approval briefs and implementation have independent, durable assignments.
     const approval = issue?.approval === true ? yield* tracker.approvalRequest(number) : null;
-    if (approval !== null && parkingEvents.has(approval)) return;
+    if (apply && approval !== null) {
+      pool.saveApprovalRequest(approval, number);
+      if (pool.isParking(approval)) return;
+    }
     if (apply && issue !== undefined && approval === null && pool.tracksApproval(number)) {
       const latestRequest = yield* tracker.approvalRequest(number);
       if (!pool.isAuthorized(latestRequest)) {
@@ -544,7 +560,6 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
     ) {
       pool.hasWorkerBinding(slot, assignment.threadId);
       if (apply && approval !== null) {
-        pool.saveApprovalRequest(approval, number);
         yield* recoverApproval(number, approval, assignment.threadId);
       }
       return;
@@ -589,7 +604,6 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
     }
     if (!(yield* admitLaunch(number))) return;
     result.plannedAssignments.push(number);
-    if (approval !== null) pool.saveApprovalRequest(approval, number);
     if (!(assignment !== null || pool.reserveAssignment(slot))) return;
     // Retrying an unconfirmed, still-unlabeled claim can add the same label
     // again. Only the claimant that wins the next transition can start T3.
@@ -619,19 +633,18 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
     const observation = pool.orphan(slot);
     // Keep the reservation as a tombstone. If T3 eventually starts the worker,
     // a later pass can adopt it without sending a second start.
-    const capacityReclaimed =
-      observation !== null && now - observation.observedAt >= 600_000 && reclaimed.size === 0;
-    result.orphanedLaunches.push({ issue: number, slot, capacityReclaimed });
-    if (!capacityReclaimed) return;
+    const mature = observation !== null && now - observation.observedAt >= 600_000;
+    const branchExists = mature && (yield* runner.hasLocalBranch(number, slot < 0 ? -slot : null));
+    const eligible = mature && !branchExists && reclaimed.size === 0;
+    const status = { issue: number, slot, capacityReclaimed: false, branchExists };
+    result.orphanedLaunches.push(status);
+    if (apply && mature && observation?.reported !== 1) {
+      yield* runner.notifyOrphan(number, slot);
+      pool.reportOrphan(slot);
+    }
+    if (!eligible) return;
     reclaimed.add(slot);
-    if (!apply) return;
-    if (observation?.reported === 1) return;
-    yield* tracker.comment(
-      number,
-      "The issue pool could not find a worker for a reserved T3 launch after ten minutes. The reservation no longer occupies a worker slot. Filip, please check the missing launch before restarting this issue.",
-    );
-    yield* runner.notifyOrphan(number, slot);
-    pool.reportOrphan(slot);
+    status.capacityReclaimed = true;
   });
   for (const { number: slot, phase } of pending) {
     if (phase !== "starting") continue;
