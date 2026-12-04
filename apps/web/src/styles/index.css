@@ -261,9 +261,9 @@
 }
 
 .kb-root button.kb-google-button {
-  background: light-dark(#fff, #131314);
-  color: light-dark(#1f1f1f, #e3e3e3);
-  border: 1px solid light-dark(#747775, #8e918f);
+  background: var(--kb-google-button-background);
+  color: var(--kb-google-button-foreground);
+  border: 1px solid var(--kb-google-button-border);
   border-radius: 999px;
   min-height: 40px;
   padding-inline: 12px;
