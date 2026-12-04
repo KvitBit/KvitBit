@@ -17,6 +17,7 @@ import {
   apiUrl,
   authHeaders,
   done,
+  downloadedFile,
   errorFromResponse,
   failed,
   isSuccess,
@@ -118,14 +119,15 @@ const download = Effect.fn("WebTransfer.download")(function* (
   }
   const blob = yield* fromMobilePromise(() => response.blob());
   const ref = yield* tryPlatform(() => URL.createObjectURL(blob));
-  const contentType = blob.type === "" ? req.contentType : blob.type;
-  return done({
-    ref,
-    name: req.filename,
-    contentType:
-      contentType === undefined || contentType === "" ? "application/octet-stream" : contentType,
-    size: blob.size,
-  });
+  return done(
+    downloadedFile({
+      ref,
+      size: blob.size,
+      request: req,
+      disposition: response.headers.get("content-disposition"),
+      contentType: blob.type,
+    }),
+  );
 });
 
 export const makeTransfer = (target: TransferTarget): Transfer => ({

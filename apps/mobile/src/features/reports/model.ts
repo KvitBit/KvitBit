@@ -564,3 +564,21 @@ export const decodeReportView: {
   const period = decodePeriod(r["period"]);
   return reportDecoders[kind](r, period);
 });
+
+// --- Workspace data export (async ZIP) ------------------------------------------------------------
+
+/** AsyncStorage slot holding a Workspace's pending export id, so the screen resumes polling. */
+export const pendingExportSlot = (workspaceId: string): string =>
+  `kvitbit.report-export.${workspaceId}`;
+
+export const EXPORT_POLL_INTERVAL = "2 seconds";
+
+/** `exportFile` streams the ZIP; the server's Content-Disposition name wins over this fallback. */
+export const buildDataExportDownload = (params: {
+  readonly workspaceId: string;
+  readonly exportId: string;
+}): DownloadRequest => ({
+  path: `/workspaces/${params.workspaceId}/exports/${params.exportId}/file`,
+  filename: "kvitbit-export.zip",
+  contentType: "application/zip",
+});

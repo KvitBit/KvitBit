@@ -28,6 +28,7 @@ import {
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { runFeatureEffect } from "../ui-effect";
+import { DataExportCard } from "./data-export";
 import {
   buildReportExportRequest,
   currentMonthPeriod,
@@ -234,6 +235,8 @@ export function ReportsScreen(props: {
         period={period}
         groupBy={effectiveGroupBy}
       />
+
+      <DataExportCard key={workspace.id} workspaceId={workspace.id} />
 
       <RemoteView
         state={remote.state}

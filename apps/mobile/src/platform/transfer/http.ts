@@ -138,3 +138,46 @@ export const safeFileName = (name: string): string => {
 /** Encodes a POST download's JSON body; a value JSON cannot hold fails instead of throwing. */
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
 export const jsonBody = (value: Schema.Json) => encodeJson(value);
+
+const encodedFilename = /filename\*\s*=\s*UTF-8''([^;]+)/i;
+const quotedFilename = /filename\s*=\s*"([^"]*)"/i;
+const bareFilename = /filename\s*=\s*([^;"\s]+)/i;
+
+const decodeComponent = (value: string): string | null =>
+  Option.getOrNull(Option.liftThrowable(decodeURIComponent)(value));
+
+/** The server's file name from `Content-Disposition` (RFC 6266, `filename*` first), else `fallback`. */
+export const dispositionFileName = ({
+  header,
+  fallback,
+}: {
+  readonly header: string | null;
+  readonly fallback: string;
+}): string => {
+  if (header === null) return fallback;
+  const encoded = encodedFilename.exec(header)?.[1];
+  const decoded = encoded === undefined ? null : decodeComponent(EffectString.trim(encoded));
+  const name = decoded ?? quotedFilename.exec(header)?.[1] ?? bareFilename.exec(header)?.[1];
+  return name === undefined || EffectString.trim(name) === "" ? fallback : name;
+};
+
+/** The saved download: the server's name and media type win over the request's fallbacks. */
+export const downloadedFile = (input: {
+  readonly ref: string;
+  readonly size: number;
+  readonly request: { readonly filename: string; readonly contentType?: string | undefined };
+  readonly disposition: string | null;
+  readonly contentType: string | null;
+}): SavedFile => {
+  const contentType =
+    input.contentType === null || input.contentType === ""
+      ? input.request.contentType
+      : input.contentType;
+  return {
+    ref: input.ref,
+    name: dispositionFileName({ header: input.disposition, fallback: input.request.filename }),
+    contentType:
+      contentType === undefined || contentType === "" ? "application/octet-stream" : contentType,
+    size: input.size,
+  };
+};

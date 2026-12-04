@@ -3,7 +3,15 @@ import { PayloadTooLarge, Unauthorized } from "@kvitbit/api-contract";
 import { Invalid, NotFound } from "@kvitbit/domain/contract";
 import { bearer, describeError, sessionCookie } from "@kvitbit/ui-port/api";
 import * as Redacted from "effect/Redacted";
-import { apiUrl, authHeaders, errorFromResponse, parseJson, safeFileName } from "./http";
+import {
+  apiUrl,
+  authHeaders,
+  dispositionFileName,
+  downloadedFile,
+  errorFromResponse,
+  parseJson,
+  safeFileName,
+} from "./http";
 
 describe("transfer http helpers", () => {
   test("apiUrl joins origin, /api/v1 and path and drops undefined query values", () => {
@@ -62,5 +70,39 @@ describe("transfer http helpers", () => {
     expect(parseJson("nope")).toBe("nope");
     expect(safeFileName("VAT report 2026/Q1.csv")).toBe("VAT-report-2026-Q1.csv");
     expect(safeFileName("///")).toBe("file");
+  });
+
+  test("dispositionFileName prefers the UTF-8 name, then the quoted name, then the fallback", () => {
+    const name = (header: string | null) => dispositionFileName({ header, fallback: "f.zip" });
+    expect(name(`attachment; filename="export_.zip"; filename*=UTF-8''export-%C4%8Dt.zip`)).toBe(
+      "export-čt.zip",
+    );
+    expect(name('attachment; filename="kvitbit-export-2026-12-04.zip"')).toBe(
+      "kvitbit-export-2026-12-04.zip",
+    );
+    expect(name("attachment; filename=plain.zip")).toBe("plain.zip");
+    expect(name(`attachment; filename*=UTF-8''%E0%A4%A; filename="safe.zip"`)).toBe("safe.zip");
+    expect(name("attachment")).toBe("f.zip");
+    expect(name(null)).toBe("f.zip");
+  });
+
+  test("downloadedFile falls back to the request's name and media type", () => {
+    const request = { filename: "f.zip", contentType: "application/zip" };
+    expect(
+      downloadedFile({ ref: "r", size: 2, request, disposition: null, contentType: "" }),
+    ).toEqual({ ref: "r", name: "f.zip", contentType: "application/zip", size: 2 });
+    expect(
+      downloadedFile({
+        ref: "r",
+        size: 2,
+        request: { filename: "f.bin" },
+        disposition: 'attachment; filename="x.csv"',
+        contentType: null,
+      }),
+    ).toEqual({ ref: "r", name: "x.csv", contentType: "application/octet-stream", size: 2 });
+    expect(
+      downloadedFile({ ref: "r", size: 2, request, disposition: null, contentType: "text/csv" })
+        .contentType,
+    ).toBe("text/csv");
   });
 });
