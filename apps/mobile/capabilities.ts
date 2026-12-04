@@ -114,24 +114,12 @@ export const mobileCoreCapabilities: Readonly<Record<string, Capability>> = {
   "Reports.exportFile": {
     gap: "Add access to this report or expose export status and download in the reports flow.",
   },
-  "AddressBooks.list": {
-    gap: "Add address-book settings and contact browsing backed by the existing API.",
-  },
-  "AddressBooks.get": {
-    gap: "Add address-book settings and contact browsing backed by the existing API.",
-  },
-  "AddressBooks.create": {
-    gap: "Add address-book settings and contact browsing backed by the existing API.",
-  },
-  "AddressBooks.update": {
-    gap: "Add address-book settings and contact browsing backed by the existing API.",
-  },
-  "AddressBooks.remove": {
-    gap: "Add address-book settings and contact browsing backed by the existing API.",
-  },
-  "AddressBooks.getBackend": {
-    gap: "Add address-book settings and contact browsing backed by the existing API.",
-  },
+  "AddressBooks.list": { routes: ["addressBooks.list"] },
+  "AddressBooks.get": { routes: ["addressBooks.get"] },
+  "AddressBooks.create": { routes: ["addressBooks.create"] },
+  "AddressBooks.update": { routes: ["addressBooks.update"] },
+  "AddressBooks.remove": { routes: ["addressBooks.remove"] },
+  "AddressBooks.getBackend": { routes: ["addressBooks.getBackend"] },
   "AddressBooks.setBackend": { gap: "Add the contacts backend switch to address-book settings." },
   "AddressBooks.browse": { routes: ["addressBooks.browse"] },
   "AddressBooks.adopt": { routes: ["addressBooks.adopt"] },
