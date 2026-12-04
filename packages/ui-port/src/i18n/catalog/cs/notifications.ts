@@ -72,6 +72,7 @@ export const notifications = {
   "account.pushDevices.blocked": "Povolte oznámení v nastavení Androidu a zkuste to znovu.",
   "account.pushDevices.openSettings": "Otevřít nastavení Androidu",
   "account.pushDevices.unsupported": "Na tomto zařízení nelze push oznámení zapnout.",
+  "account.pushDevices.enrollFailed": "Push oznámení se nepodařilo zapnout. Zkuste to znovu.",
   "account.pushDevices.intro": "Telefony a prohlížeče, které dostávají push oznámení.",
   "account.pushDevices.empty": "Push oznámení zatím nedostává žádné zařízení.",
   "account.pushDevices.lastSeen": "Naposledy aktivní {date}",

@@ -11,6 +11,7 @@ import {
   NotificationPreferences,
   NotificationPreferencesPatch,
   PushDevices,
+  PushDeviceView,
   type ThemeSource,
   VapidPublicKey,
 } from "@kvitbit/api-contract";
@@ -32,6 +33,7 @@ import { authFetch, Failure, failureFromUnknown, request } from "../../app/api";
 import { apiCommand as cmd } from "../../app/commands";
 import { textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
+import { enrollWebPush } from "../../app/notifications";
 import {
   type MessageHandlers,
   type PageContext,
@@ -126,12 +128,20 @@ const SessionsState = Schema.Struct({
   revokingOthers: Schema.Boolean,
 });
 
-/** Connected push devices (ADR-0010); `notice` reports the last test push. */
+const PushEnrollIssue = Schema.Literals(["unsupported", "denied", "failed"]);
+type PushEnrollIssue = typeof PushEnrollIssue.Type;
+
+/**
+ * Connected push devices (ADR-0010); `notice` reports the last test push, `enrollIssue` why this
+ * browser could not be enrolled.
+ */
 const PushState = Schema.Struct({
   status: Remote.remoteSchema(VapidPublicKey),
   devices: Remote.remoteSchema(PushDevices),
   busyId: Schema.NullOr(PushDeviceId),
   notice: Schema.NullOr(Schema.Struct({ id: PushDeviceId, sent: Schema.Boolean })),
+  enrolling: Schema.Boolean,
+  enrollIssue: Schema.NullOr(PushEnrollIssue),
 });
 
 const DangerState = Schema.Struct({
@@ -194,6 +204,10 @@ export const Message = UiSchema.TaggedEnum({
   ClickedRemovePushDevice: { id: PushDeviceId },
   RemovedPushDevice: { id: PushDeviceId },
   FailedPushAction: { failure: Failure },
+  ClickedEnrollPush: {},
+  EnrolledPushDevice: { device: PushDeviceView },
+  BlockedPushEnroll: { issue: PushEnrollIssue },
+  FailedPushEnroll: { failure: Failure },
   // Profile
   ChangedName: { value: Schema.String },
   ChangedLocale: { locale: Schema.Literals(["cs", "en"]) },
@@ -335,6 +349,32 @@ const cmdTestPush = (id: PushDeviceId) =>
       (c) => c.notifications.testPushDevice({ params: { id } }),
       ({ sent }): Message => Message.TestedPush({ id, sent }),
       (failure): Message => Message.FailedPushAction({ failure }),
+    ),
+  );
+
+const ENROLL_ISSUES = { Unsupported: "unsupported", Denied: "denied", Failed: "failed" } as const;
+
+const cmdEnrollPush = (publicKey: string) =>
+  cmd(
+    Message,
+    "Account.EnrollPush",
+    Effect.flatMap(enrollWebPush(publicKey), (enrollment) =>
+      enrollment._tag === "Subscribed"
+        ? request(
+            (c) =>
+              c.notifications.registerPushDevice({
+                payload: {
+                  platform: "web_push",
+                  token: enrollment.token,
+                  deviceLabel: enrollment.deviceLabel,
+                },
+              }),
+            (device): Message => Message.EnrolledPushDevice({ device }),
+            (failure): Message => Message.FailedPushEnroll({ failure }),
+          )
+        : Effect.succeed<Message>(
+            Message.BlockedPushEnroll({ issue: ENROLL_ISSUES[enrollment._tag] }),
+          ),
     ),
   );
 
@@ -672,7 +712,14 @@ const initialAccountModel = (route: Route, ctx: PageContext): Model => {
       revokingId: null,
       revokingOthers: false,
     },
-    push: { status: Remote.idle, devices: Remote.idle, busyId: null, notice: null },
+    push: {
+      status: Remote.idle,
+      devices: Remote.idle,
+      busyId: null,
+      notice: null,
+      enrolling: false,
+      enrollIssue: null,
+    },
     danger: {
       confirmText: "",
       deleting: false,
@@ -916,6 +963,45 @@ const pushHandlers = (model: Model) =>
     },
     FailedPushAction: ({ failure }) => ({
       model: { ...withPush(model, { busyId: null }), actionFailure: failure },
+    }),
+    ...enrollHandlers(model),
+  }) satisfies Partial<UpdateHandlers>;
+
+/** Replaces the device with the same id (a re-enrolled browser) or appends it. */
+const withDevice = (model: Model, device: PushDeviceView): Model["push"]["devices"] => {
+  const devices = model.push.devices;
+  return devices._tag === "Loaded"
+    ? {
+        ...devices,
+        data: {
+          devices: [...Arr.filter(devices.data.devices, (d) => d.id !== device.id), device],
+        },
+      }
+    : devices;
+};
+
+const enrollHandlers = (model: Model) =>
+  ({
+    ClickedEnrollPush: () => {
+      const publicKey = Remote.dataOf(model.push.status)?.publicKey ?? null;
+      return model.push.enrolling || model.push.busyId !== null || publicKey === null
+        ? { model }
+        : {
+            model: {
+              ...withPush(model, { enrolling: true, enrollIssue: null, notice: null }),
+              actionFailure: null,
+            },
+            commands: [cmdEnrollPush(publicKey)],
+          };
+    },
+    EnrolledPushDevice: ({ device }) => ({
+      model: withPush(model, { enrolling: false, devices: withDevice(model, device) }),
+    }),
+    BlockedPushEnroll: ({ issue }) => ({
+      model: withPush(model, { enrolling: false, enrollIssue: issue }),
+    }),
+    FailedPushEnroll: ({ failure }) => ({
+      model: { ...withPush(model, { enrolling: false }), actionFailure: failure },
     }),
   }) satisfies Partial<UpdateHandlers>;
 
@@ -2213,19 +2299,45 @@ const viewPushDevice = (
           label={t.t("account.pushDevices.test")}
           small={true}
           busy={busy}
-          disabled={model.push.busyId !== null}
+          disabled={model.push.busyId !== null || model.push.enrolling}
           onClick={send(Message.ClickedTestPush({ id: row.id }))}
         />
         <Button
           label={t.t("account.pushDevices.remove")}
           small={true}
           variant="danger"
-          disabled={model.push.busyId !== null}
+          disabled={model.push.busyId !== null || model.push.enrolling}
           onClick={send(Message.ClickedRemovePushDevice({ id: row.id }))}
         />
       </CardActions>
     </li>
   );
+};
+
+const ENROLL_ISSUE_TEXT = {
+  unsupported: "account.pushDevices.unsupported",
+  denied: "account.pushDevices.denied",
+  failed: "account.pushDevices.enrollFailed",
+} as const satisfies Record<PushEnrollIssue, I18n.MessageKey>;
+
+const viewPushEnroll = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+): ReadonlyArray<Markup> => {
+  const t = translator(ctx.locale);
+  const issue = model.push.enrollIssue;
+  return [
+    ...(issue === null ? [] : [<Banner tone="error" text={t.t(ENROLL_ISSUE_TEXT[issue])} />]),
+    <CardActions>
+      <Button
+        label={t.t("account.pushDevices.enroll")}
+        busy={model.push.enrolling}
+        disabled={model.push.busyId !== null || model.push.enrolling}
+        onClick={send(Message.ClickedEnrollPush())}
+      />
+    </CardActions>,
+  ];
 };
 
 const viewPushDevices = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
@@ -2247,6 +2359,7 @@ const viewPushDevices = (model: Model, ctx: PageContext, send: Send<Message>): M
       <CardTitle title={t.t("account.pushDevices.title")} />
       <p class={ui.muted}>{t.t("account.pushDevices.intro")}</p>
       {body}
+      {viewPushEnroll(model, ctx, send)}
     </Card>
   );
 };

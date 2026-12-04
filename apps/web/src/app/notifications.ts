@@ -13,6 +13,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as Str from "effect/String";
 import { request } from "./api";
 import { browserOrigin, fetchBrowser, readSessionStorage, writeSessionStorage } from "./browser";
 import { apiCommand, browserCommand, type RunApi } from "./commands";
@@ -335,3 +336,95 @@ export const notificationsSubscription = ({ session }: Model) =>
         ),
       ]
     : [];
+
+// --- Web Push enrollment -------------------------------------------------------------------------
+
+/** Served from `public/`; scope `/` so it never overlaps the mobile PWA worker under `/app/`. */
+export const PUSH_WORKER_URL = "/push-sw.js";
+
+export type WebPushEnrollment =
+  | { readonly _tag: "Subscribed"; readonly token: string; readonly deviceLabel: string }
+  | { readonly _tag: "Unsupported" }
+  | { readonly _tag: "Denied" }
+  | { readonly _tag: "Failed" };
+
+const BROWSERS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/Edg\//, "Edge"],
+  [/OPR\//, "Opera"],
+  [/Firefox\//, "Firefox"],
+  [/Chrome\//, "Chrome"],
+  [/Safari\//, "Safari"],
+];
+
+const SYSTEMS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/Android/, "Android"],
+  [/iPhone|iPad/, "iOS"],
+  [/Windows/, "Windows"],
+  [/Mac OS X|Macintosh/, "macOS"],
+  [/CrOS/, "ChromeOS"],
+  [/Linux/, "Linux"],
+];
+
+const firstMatch = (table: ReadonlyArray<readonly [RegExp, string]>, userAgent: string) =>
+  Arr.findFirst(table, ([pattern]) => pattern.test(userAgent)).pipe(Option.map(([, name]) => name));
+
+/** A short device label such as "Firefox · Linux"; "Browser" when the agent is unknown. */
+export const webPushDeviceLabel = (userAgent: string): string =>
+  Arr.join(
+    Arr.getSomes([firstMatch(BROWSERS, userAgent), firstMatch(SYSTEMS, userAgent)]),
+    " · ",
+  ) || "Browser";
+
+/** The VAPID key is base64url; `PushManager.subscribe` takes its raw bytes. */
+export const vapidKeyBytes = (publicKey: string): Uint8Array<ArrayBuffer> => {
+  // atob's forgiving decode accepts the unpadded form.
+  const binary = globalThis.atob(Str.replaceAll("_", "/")(Str.replaceAll("-", "+")(publicKey)));
+  return Uint8Array.from(binary, (char) => Option.getOrElse(Str.charCodeAt(char, 0), () => 0));
+};
+
+const encodeSubscription = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+const pushFailed: WebPushEnrollment = { _tag: "Failed" };
+
+const tryPush = <A>(evaluate: () => PromiseLike<A>) =>
+  Effect.tryPromise({ try: evaluate, catch: () => pushFailed });
+
+/**
+ * Asks for notification permission (run from a click), registers the push worker and returns the
+ * browser's subscription. An existing subscription is reused, so a retry yields the same token
+ * and the server's token-hash upsert keeps one device.
+ */
+export const enrollWebPush = Effect.fn("enrollWebPush")(
+  function* (publicKey: string) {
+    const navigator = globalThis.navigator;
+    const container = navigator?.serviceWorker;
+    const permission = globalThis.Notification;
+    if (container === undefined || permission === undefined || !("PushManager" in globalThis)) {
+      return { _tag: "Unsupported" } satisfies WebPushEnrollment;
+    }
+    const granted = yield* tryPush(() => permission.requestPermission());
+    if (granted !== "granted") return { _tag: "Denied" } satisfies WebPushEnrollment;
+    yield* tryPush(() => container.register(PUSH_WORKER_URL, { scope: "/" }));
+    const registration = yield* tryPush(() => container.ready);
+    const existing = yield* tryPush(() => registration.pushManager.getSubscription());
+    const subscription =
+      existing ??
+      (yield* tryPush(() =>
+        registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: vapidKeyBytes(publicKey),
+        }),
+      ));
+    const token = yield* Effect.mapError(
+      encodeSubscription(subscription.toJSON()),
+      () => pushFailed,
+    );
+    return {
+      _tag: "Subscribed",
+      token,
+      deviceLabel: webPushDeviceLabel(navigator.userAgent),
+    } satisfies WebPushEnrollment;
+  },
+  (effect): Effect.Effect<WebPushEnrollment> =>
+    Effect.catch(effect, (failure) => Effect.succeed(failure)),
+);
