@@ -81,9 +81,7 @@ export const webCoreCapabilities: Readonly<Record<string, Capability>> = {
   "Templates.use": { routes: ["templates.use"] },
   "Templates.get": { routes: ["templates.get"] },
   "Templates.list": { routes: ["templates.list"] },
-  "Templates.runs": {
-    gap: "Expose this template action in the template detail or recurring schedule flow.",
-  },
+  "Templates.runs": { routes: ["templates.runs"] },
   "Templates.save": { routes: ["templates.create", "templates.update"] },
   "Templates.schedule": { routes: ["templates.setSchedule", "templates.removeSchedule"] },
   "Payments.record": { routes: ["payments.record"] },
