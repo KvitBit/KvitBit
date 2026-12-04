@@ -4,28 +4,46 @@ The user timer runs a dispatcher pass every five minutes. Open issues with
 `visual-feedback`, `alert`, `dependency-upgrade`, or `planned` can get an
 implementation worker. `approval-needed` takes precedence and starts a decision worker. It records
 the classification and reason on the issue. Design and product choices that
-agents can settle go to the T3 Council. On a clear verdict, the worker posts
-the decision and reasoning, adds `planned`, and removes `approval-needed`.
-The implementation worker follows the verdict on the issue.
+agents can settle go to the T3 Council. The dispatcher checks the Council
+speaker's T3 lineage, completed member tasks, and final reply for the current
+approval event. It records the verdict and task ID on the issue before it adds
+`planned` and removes `approval-needed`. The implementation worker follows
+the recorded decision.
 
-If Council cannot settle the decision or a human needs to act, the worker
-adds `awaiting-approval` and sends Filip a brief in T3. Production migrations
-and irreversible production actions, spending, access grants, legal or
-accounting judgments, third-party contact, and manual steps require a
-human. The brief states the work, decision, material options and risks,
-recommendation, and Council input when available.
+For work that needs Filip, the decision worker leaves a brief in T3 and the
+dispatcher adds `awaiting-approval`. If a finished worker leaves no usable
+handoff, the dispatcher retries in the same T3 thread up to twice. It then
+parks the issue and posts a brief with the thread and approval event ID.
 
-To approve implementation, remove both `approval-needed` and
-`awaiting-approval`, and keep or add `planned`. The next pass with free
-capacity can start a separate implementation thread. To defer the work,
-leave `awaiting-approval` in place.
+To approve parked work, record the event ID from the brief on the dispatcher
+host. Use the same state file and lock as the service.
+
+```bash
+cd ~/.t3/projects/invoicarr
+pool_state="${XDG_STATE_HOME:-$HOME/.local/state}/kvitbit-issue-pool"
+flock "$pool_state/pass.lock" bun scripts/issue-pool/service.ts --apply \
+  --state "$pool_state/pool.sqlite" --authorize-approval EVENT_ID
+```
+
+Then remove `approval-needed` and `awaiting-approval`, and keep or add
+`planned`. The next pass with free capacity can start an implementation
+thread.
+
+T3 records the actual provider, the prompt and the task lineage. It does
+not attest to the original role selector. Workers also share the host's
+GitHub identity. The dispatcher can reject label-only release and a verdict
+copied into a worker reply. A worker with access to the underlying host state
+or role inputs shares the dispatcher's trust boundary.
 
 The service serializes passes with its state-directory lock. Use the same
-lock for manual apply passes. The dispatcher includes running and queued
-T3 runs from earlier passes, including live Council delegates and their
-members, when deciding whether to admit another issue. A prior launch
-whose acknowledgment and T3 thread are both missing also occupies a slot
-until the pool can reconcile it.
+lock for manual apply passes. The dispatcher counts earlier runs, including
+queued Council delegates and their members, before each admission. A launch
+reservation with no matching T3 worker appears in the pass output and journal.
+After ten minutes the pool can reclaim one reserved slot and send Filip a T3
+notice. It keeps the reservation so it can adopt a late worker without
+starting the same issue twice. A late start can temporarily occupy the
+reclaimed slot as well as a slot granted to another issue.
+
 Each apply admission logs its outcome to the systemd journal. Deferred
 issues remain eligible for a later pass.
 

@@ -35,7 +35,7 @@ export interface IssueTracker {
   approvalRequest(number: number): Effect.Effect<number, PoolError>;
   releaseApproval(number: number, event: number): Effect.Effect<void, PoolError>;
   claim(number: number): Effect.Effect<boolean, PoolError>;
-  parkApproval(number: number): Effect.Effect<void, PoolError>;
+  parkApproval(number: number, event: number): Effect.Effect<void, PoolError>;
   comment(number: number, body: string): Effect.Effect<void, PoolError>;
   releaseClaim(number: number): Effect.Effect<void, PoolError>;
 }
@@ -49,12 +49,13 @@ export interface WorkerRunner {
     { kind: "council"; taskId: string; decision: string } | { kind: "human" } | null,
     PoolError
   >;
+  notifyOrphan(issue: number, slot: number): Effect.Effect<void, PoolError>;
   approvalFinished(thread: string): Effect.Effect<boolean, PoolError>;
   retryApproval(thread: string, issue: number, event: number): Effect.Effect<void, PoolError>;
   find(
     number: number,
     approval: number | null,
-    reserved?: boolean,
+    reserved: boolean,
   ): Effect.Effect<string | null, PoolError>;
   start(number: number, approval: number | null): Effect.Effect<string, PoolError>;
 }
@@ -97,6 +98,13 @@ export class IssuePool {
         CREATE TABLE IF NOT EXISTS approval_handoff (
           repo_id INTEGER NOT NULL,
           event INTEGER NOT NULL,
+          PRIMARY KEY (repo_id, event)
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS approval_parking (
+          repo_id INTEGER NOT NULL,
+          event INTEGER NOT NULL,
+          authorized INTEGER NOT NULL DEFAULT 0,
+          applied INTEGER NOT NULL DEFAULT 0,
           PRIMARY KEY (repo_id, event)
         ) STRICT;
         CREATE TABLE IF NOT EXISTS launch_orphan (
@@ -184,19 +192,53 @@ export class IssuePool {
     this.db.query("INSERT OR IGNORE INTO approval_handoff VALUES (?, ?)").run(this.repoId, event);
   }
 
-  hasUnresolvedApproval(issue: number): boolean {
+  requestParking(event: number): void {
+    this.db
+      .query("INSERT OR IGNORE INTO approval_parking (repo_id, event) VALUES (?, ?)")
+      .run(this.repoId, event);
+  }
+
+  pendingParking(): Array<{ number: number; event: number }> {
+    return this.db
+      .query<{ number: number; event: number }, [number]>(`
+      SELECT request.issue AS number, parking.event AS event
+      FROM approval_parking AS parking
+      JOIN approval_request AS request USING (repo_id, event)
+      WHERE parking.repo_id = ? AND parking.authorized = 0 AND parking.applied = 0
+    `)
+      .all(this.repoId);
+  }
+
+  finishParking(event: number): void {
+    this.db
+      .query("UPDATE approval_parking SET applied = 1 WHERE repo_id = ? AND event = ?")
+      .run(this.repoId, event);
+  }
+
+  authorizeParking(event: number): boolean {
     return (
       this.db
-        .query<{ resolved: number }, [number, number]>(`
-      SELECT EXISTS (
-        SELECT 1 FROM approval_handoff AS handoff
-        WHERE handoff.repo_id = request.repo_id AND handoff.event = request.event
-      ) AS resolved
-      FROM approval_request AS request
-      WHERE request.repo_id = ? AND request.issue = ?
-      ORDER BY request.event DESC LIMIT 1
-    `)
-        .get(this.repoId, issue)?.resolved === 0
+        .query(
+          "UPDATE approval_parking SET authorized = 1 WHERE repo_id = ? AND event = ? AND applied = 1",
+        )
+        .run(this.repoId, event).changes === 1
+    );
+  }
+
+  tracksApproval(issue: number): boolean {
+    return (
+      this.db
+        .query("SELECT 1 FROM approval_request WHERE repo_id = ? AND issue = ? LIMIT 1")
+        .get(this.repoId, issue) !== null
+    );
+  }
+
+  isAuthorized(event: number): boolean {
+    return (
+      this.hasHandoff(event) ||
+      this.db
+        .query("SELECT 1 FROM approval_parking WHERE repo_id = ? AND event = ? AND authorized = 1")
+        .get(this.repoId, event) !== null
     );
   }
 
@@ -287,10 +329,12 @@ export class IssuePool {
     return true;
   }
 
-  recordThread(issue: number, threadId: string): void {
+  recordThread(issue: number, threadId: string, approvalIssue?: number): void {
     this.db
       .transaction(() => {
         this.hasWorkerBinding(issue, threadId);
+        if (issue < 0 && approvalIssue !== undefined)
+          this.saveApprovalRequest(-issue, approvalIssue);
         this.db
           .query(`
           INSERT INTO assignment (repo_id, issue, phase, thread_id) VALUES (?, ?, 'assigned', ?)
@@ -425,9 +469,15 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
     number: number,
     event: number,
   ) {
-    yield* tracker.parkApproval(number);
-    pool.recordHandoff(event);
+    pool.requestParking(event);
+    yield* tracker.parkApproval(number, event);
+    pool.finishParking(event);
   });
+  const parking = apply ? pool.pendingParking() : [];
+  const parkingEvents = new Set(Arr.map(parking, ({ event }) => event));
+  for (const { number, event } of parking) {
+    yield* attempt(number, parkApproval(number, event));
+  }
   const recoverApproval = Effect.fn("IssuePool.recoverApproval")(function* (
     number: number,
     event: number,
@@ -461,7 +511,7 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
     if (pool.approvalRetriesExhausted(event)) {
       yield* tracker.comment(
         number,
-        `The approval worker finished without handing off this decision after two retries. Filip, please review the classification in T3 thread ${threadId}. The pool is parking the issue under awaiting-approval. To authorize implementation, remove both approval labels and add planned.`,
+        `The approval worker finished without handing off this decision after two retries. Filip, please review the classification in T3 thread ${threadId}. The pool is parking the issue under awaiting-approval. To authorize implementation, record approval event ${event} with the pool operator command, then remove both approval labels and add planned.`,
       );
       yield* parkApproval(number, event);
       return;
@@ -476,10 +526,14 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
     const issue = issues.get(number);
     // Approval briefs and implementation have independent, durable assignments.
     const approval = issue?.approval === true ? yield* tracker.approvalRequest(number) : null;
-    if (apply && issue !== undefined && approval === null && pool.hasUnresolvedApproval(number)) {
-      return yield* PoolError.make({
-        message: "Approval label removed without a verified handoff",
-      });
+    if (approval !== null && parkingEvents.has(approval)) return;
+    if (apply && issue !== undefined && approval === null && pool.tracksApproval(number)) {
+      const latestRequest = yield* tracker.approvalRequest(number);
+      if (!pool.isAuthorized(latestRequest)) {
+        return yield* PoolError.make({
+          message: "Approval label removed without a verified handoff",
+        });
+      }
     }
     const slot = approval === null ? number : -approval;
     const assignment = pool.assignment(slot);
@@ -489,13 +543,16 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
       assignment?.threadId !== ""
     ) {
       pool.hasWorkerBinding(slot, assignment.threadId);
-      if (apply && approval !== null) yield* recoverApproval(number, approval, assignment.threadId);
+      if (apply && approval !== null) {
+        pool.saveApprovalRequest(approval, number);
+        yield* recoverApproval(number, approval, assignment.threadId);
+      }
       return;
     }
     const threadId = yield* runner.find(number, approval, assignment?.phase === "starting");
     if (threadId !== null && threadId !== "") {
       if (apply) {
-        pool.recordThread(slot, threadId);
+        pool.recordThread(slot, threadId, number);
         result.adopted.push(number);
       }
       return;
@@ -545,14 +602,14 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
     attempts += 1;
     const started = yield* runner.start(number, approval);
     startedThreads.add(started);
-    pool.recordThread(slot, started);
+    pool.recordThread(slot, started, number);
     result.started.push(number);
   });
   const reconcile = Effect.fn("IssuePool.reconcile")(function* (slot: number, number: number) {
     const threadId = yield* runner.find(number, slot < 0 ? -slot : null, true);
     if (threadId !== null) {
       if (apply) {
-        pool.recordThread(slot, threadId);
+        pool.recordThread(slot, threadId, number);
         result.adopted.push(number);
       }
       return;
@@ -562,15 +619,18 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
     const observation = pool.orphan(slot);
     // Keep the reservation as a tombstone. If T3 eventually starts the worker,
     // a later pass can adopt it without sending a second start.
-    const capacityReclaimed = observation !== null && now - observation.observedAt >= 600_000;
+    const capacityReclaimed =
+      observation !== null && now - observation.observedAt >= 600_000 && reclaimed.size === 0;
     result.orphanedLaunches.push({ issue: number, slot, capacityReclaimed });
-    if (!(capacityReclaimed && apply)) return;
+    if (!capacityReclaimed) return;
     reclaimed.add(slot);
+    if (!apply) return;
     if (observation?.reported === 1) return;
     yield* tracker.comment(
       number,
       "The issue pool could not find a worker for a reserved T3 launch after ten minutes. The reservation no longer occupies a worker slot. Filip, please check the missing launch before restarting this issue.",
     );
+    yield* runner.notifyOrphan(number, slot);
     pool.reportOrphan(slot);
   });
   for (const { number: slot, phase } of pending) {

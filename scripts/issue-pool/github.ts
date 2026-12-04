@@ -211,6 +211,16 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
       return yield* PoolError.make({ message: "Missing approval label event" });
     return event.value.id;
   });
+  const currentApproval = Effect.fn("IssuePool.currentApproval")(function* (
+    number: number,
+    event: number,
+    parked: boolean,
+  ) {
+    const issue = yield* api(run, `${base}/issues/${number}`).pipe(Effect.flatMap(decodeIssue));
+    if (issue.state !== "open" || !hasLabel(issue, approvalNeededLabel)) return false;
+    if (hasLabel(issue, awaitingApprovalLabel) !== parked) return false;
+    return (yield* approvalRequest(number)) === event;
+  });
   const addLabel = (number: number, label: string) =>
     api(run, "--method", "POST", `${base}/issues/${number}/labels`, "-f", `labels[]=${label}`).pipe(
       Effect.flatMap(decodeLabels),
@@ -250,12 +260,12 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
       number: number,
       event: number,
     ) {
-      if ((yield* approvalRequest(number)) !== event) return;
+      if (!(yield* currentApproval(number, event, false))) return;
       const labels = yield* addLabel(number, plannedLabel);
       if (!Arr.some(labels, ({ name: label }) => label === plannedLabel)) {
         return yield* PoolError.make({ message: "GitHub did not confirm the planned label" });
       }
-      if ((yield* approvalRequest(number)) !== event) return;
+      if (!(yield* currentApproval(number, event, false))) return;
       yield* api(
         run,
         "--method",
@@ -295,7 +305,15 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
       return branchPRs.length === 0;
     }),
     ensureClaimLabel,
-    parkApproval: (number: number) => addLabel(number, awaitingApprovalLabel).pipe(Effect.asVoid),
+    parkApproval: Effect.fn("IssuePool.parkApproval")(function* (number: number, event: number) {
+      if (!(yield* currentApproval(number, event, false))) return;
+      const labels = yield* addLabel(number, awaitingApprovalLabel);
+      if (!Arr.some(labels, ({ name: label }) => label === awaitingApprovalLabel)) {
+        return yield* PoolError.make({
+          message: "GitHub did not confirm the awaiting-approval label",
+        });
+      }
+    }),
     comment: (number: number, body: string) =>
       api(run, "--method", "POST", `${base}/issues/${number}/comments`, "-f", `body=${body}`).pipe(
         Effect.asVoid,
