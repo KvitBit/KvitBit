@@ -4,13 +4,11 @@ permissions:
   contents: read
 
 on:
-  push:
-    branches: ["renovate/**", "issue-pool/issue-*"]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 env:
@@ -109,7 +107,7 @@ jobs:
         run: bun run verify:formal:cached -- --continue
 
   coverage:
-    needs: [changes, dependency-policy]
+    needs: [changes, dependency-policy, check]
     if: needs.changes.outputs.code == 'true' && github.event.pull_request.draft != true
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 15
@@ -138,7 +136,7 @@ jobs:
       - run: bun run crapload:crap
 
   smoke-test:
-    needs: [changes, dependency-policy]
+    needs: [changes, dependency-policy, check]
     if: needs.changes.outputs.code == 'true' && github.event.pull_request.draft != true
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 15
