@@ -1657,13 +1657,15 @@ if (!("Bun" in globalThis)) {
     expect(initialMetrics.scrollTop).toBe(0);
     expect(initialMetrics.scrollWidth).toBeGreaterThan(initialMetrics.clientWidth);
 
-    const scrolledLeft = await list.evaluate((el) => {
+    await list.evaluate((el) => {
       el.scrollLeft = el.scrollWidth;
-      return el.scrollLeft;
     });
+    const apiKeysTab = list.locator("a", { hasText: apiKeysTabPattern });
+    await apiKeysTab.scrollIntoViewIfNeeded();
+    const scrolledLeft = await list.evaluate((el) => el.scrollLeft);
     expect(scrolledLeft).toBeGreaterThan(0);
 
-    await list.locator("a", { hasText: apiKeysTabPattern }).click();
+    await apiKeysTab.click();
     await expect(page).toHaveURL(`/w/${DEMO_WS}/settings/api-keys`);
 
     const afterClick = await list.evaluate((el) => {
