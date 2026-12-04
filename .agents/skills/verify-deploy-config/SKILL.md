@@ -1,11 +1,11 @@
 ---
 name: verify-deploy-config
-description: Exhaustively check the typed-mode runtime and deployment configuration contract across `apps/server`, `infra/alchemy`, and `.github/workflows/deploy.yml` preflight against an independent specification oracle. Use before merging any change to `apps/server/src/{app,config-contract,config,main,worker}.ts`, `apps/server/src/wiring/{config,email,blob,push,webhook}.ts`, `apps/server/src/http/{config,mobile/config}.ts`, `apps/server/src/runtime/workflows.ts`, `infra/alchemy/src/{deploy-preflight,preflight-cli,config,env,bootstrap}.ts`, `infra/alchemy/alchemy.run.ts`, or `.github/workflows/deploy.yml`.
+description: Exhaustively check the typed-mode runtime and deployment configuration contract across `apps/server`, `infra/alchemy`, and `.github/workflows/deploy.yml` preflight against an independent specification oracle. Use before merging any change to `apps/server/src/{app,config-contract,config,main,worker}.ts`, `apps/server/src/wiring/{config,email,blob,push,webhook}.ts`, `apps/server/src/http/{config,mobile/config}.ts`, `apps/server/src/runtime/workflows.ts`, `infra/alchemy/src/{deploy-preflight,preflight-cli,config,env,bootstrap}.ts`, `infra/alchemy/alchemy.run.ts`, `infra/alchemy/src/resources/foundation.ts`, or `.github/workflows/deploy.yml`.
 ---
 
 # Verify deploy and runtime config
 
-**Property.** Across `apps/server` (HTTP server and Cluster worker), `infra/alchemy`, and `.github/workflows/deploy.yml` preflight, four invariants hold for every combination in the finite bounds below:
+**Property.** Across `apps/server` (HTTP server and Cluster worker), `infra/alchemy`, and `.github/workflows/deploy.yml` preflight, these invariants hold for every combination in the finite bounds below:
 
 1. Zero broken `prod` boots or deploys: `production` (`stage=prod` / `KVITBIT_ENV=production`) requires real email transport (`resend`, `smtp`, or `resend+smtp`) with explicit valid `EMAIL_FROM`, `KVITBIT_BLOB_DRIVER=gcs` with `KVITBIT_BLOB_BUCKET`, explicit HTTPS non-localhost `APP_ORIGIN`, non-empty `ALTCHA_HMAC_KEY` on the HTTP `server` workload (with `BotProtectionLive` and `HttpConfigLive.botProtection` derived from the same validated resolver), database and auth secrets, and in Alchemy/CI normal `prod` deploys, HTTPS `edge` domains, enabled email secrets, and enabled `ALTCHA_HMAC_KEY` (`KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET=true`). No runtime email reject-stub or silent `NoopBotProtection` fallback exists in production.
 2. Zero opt-outs in `prod`: non-prod modes (`capture`, `console`, `local`, `none`, `disabled`) and legacy boolean disable flags (`KVITBIT_PREVIEW_DISABLE_*`, `KVITBIT_DISABLE_*`, `KVITBIT_ALLOW_LOCAL_BLOBS`) are rejected at boot, in Alchemy `validateStackConfig`, and in `deploy.yml` preflight (including during bootstrap modes).
@@ -13,6 +13,8 @@ description: Exhaustively check the typed-mode runtime and deployment configurat
 5. Optional push (ADR-0010): `KVITBIT_PUSH_MODE` defaults to `disabled` in every environment, production included; `console` and `capture` are rejected in production; `fcm`, `web-push` and `fcm+web-push` require a 32-byte base64 `KVITBIT_PUSH_TOKEN_ENCRYPTION_KEY` plus their credentials (`KVITBIT_FCM_SERVICE_ACCOUNT_JSON` with a project id from the JSON or `KVITBIT_FCM_PROJECT_ID`; `KVITBIT_VAPID_PUBLIC_KEY`, `KVITBIT_VAPID_PRIVATE_KEY`, `KVITBIT_VAPID_SUBJECT`), checked at boot by both workloads. `makePushLayers` builds exactly the sender the mode implies, and only production refuses a keyless cipher.
 6. Optional webhooks (ADR-0011): `KVITBIT_WEBHOOK_MODE` defaults to `disabled` in every environment, production included; `console` and `capture` are rejected in production; a given `KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY` must be 32 bytes of base64, and production `http` requires it. Both workloads check this at boot. `makeWebhookLayers` builds exactly the sender the mode implies (`enabled` unless `disabled`), and only production refuses a keyless cipher (elsewhere the development key applies).
 4. Cross-layer soundness: every normal `prod` deploy accepted by `deploy.yml` preflight maps to a `KvitbitStackConfig` accepted by `infra/alchemy` `validateStackConfig`, and every normal `prod` or `staging` stack config accepted by `infra/alchemy` generates Cloud Run server and GCE runner env maps accepted by `apps/server` boot validation (`validateServerRuntimeEnv`), with enabled email secrets marked `required: true` on runners and `ALTCHA_HMAC_KEY` injected on Cloud Run `server` only (never runners).
+
+7. Google OAuth credentials are optional at runtime and must form a pair. Normal production deployment requires enabled versions of both Google secrets and injects them into Cloud Run only.
 
 **Harm.** A silent fallback or missing preflight gate lets production deploy and pass `/healthz` and `/readyz` while sign-up and magic-link calls 500, sign-up bot protection silently disables (`204` / `NoopBotProtection`), blobs land on ephemeral container disk, or links point to `http://localhost:8080`.
 
@@ -22,7 +24,7 @@ This is exhaustive finite enumeration of the real TypeScript functions, not samp
 
 Covered files and guarded symbols:
 
-- `apps/server/src/config-contract.ts`: `KVITBIT_ENVS`, `EMAIL_MODES`, `PROD_EMAIL_MODES`, `RESOLVED_EMAIL_MODES`, `BLOB_DRIVERS`, `BOT_PROTECTION_MODES`, `PROD_BOT_PROTECTION_MODES`, `RESOLVED_BOT_PROTECTION_MODES`, `PUSH_MODES`, `PROD_PUSH_MODES`, `resolvePushConfig`, `WEBHOOK_MODES`, `PROD_WEBHOOK_MODES`, `resolveWebhookConfig`, `SERVER_WORKLOADS`, `FORBIDDEN_OPT_OUT_ENV_VARS`, `RuntimeEnv`, `mergeRuntimeEnvSources`, `makeRuntimeEnvLayer`, `composeRuntimeEnvLayers`, `resolveKvitbitEnv`, `isLocalhostHostname`, `validateAppOrigin`, `isValidEmailFrom`, `isValidSmtpUrl`, `resolveEmailConfig`, `resolveBlobConfig`, `resolveBotProtectionConfig`, `validateServerRuntimeEnv`, `loadBootRuntimeConfig`, `loadBotProtectionConfig`
+- `apps/server/src/config-contract.ts`: `KVITBIT_ENVS`, `EMAIL_MODES`, `PROD_EMAIL_MODES`, `RESOLVED_EMAIL_MODES`, `BLOB_DRIVERS`, `BOT_PROTECTION_MODES`, `PROD_BOT_PROTECTION_MODES`, `RESOLVED_BOT_PROTECTION_MODES`, `PUSH_MODES`, `PROD_PUSH_MODES`, `resolvePushConfig`, `WEBHOOK_MODES`, `PROD_WEBHOOK_MODES`, `resolveWebhookConfig`, `SERVER_WORKLOADS`, `FORBIDDEN_OPT_OUT_ENV_VARS`, `RuntimeEnv`, `mergeRuntimeEnvSources`, `makeRuntimeEnvLayer`, `composeRuntimeEnvLayers`, `resolveKvitbitEnv`, `isLocalhostHostname`, `validateAppOrigin`, `isValidEmailFrom`, `isValidSmtpUrl`, `resolveEmailConfig`, `resolveBlobConfig`, `resolveBotProtectionConfig`, `validateServerRuntimeEnv`, `loadBootRuntimeConfig`, `loadBotProtectionConfig`, `resolveGoogleOAuth`, `loadGoogleOAuth`
 - `apps/server/src/app.ts`: `BotProtectionLive`
 - `apps/server/src/http/config.ts`: `HttpConfigLive` (`botProtection`)
 - `apps/server/src/config.ts`: `ServerConfig`
@@ -40,6 +42,7 @@ Covered files and guarded symbols:
 - `infra/alchemy/src/config.ts`: `StackEnv`, `mergeStackEnvSources`, `readAlchemyRawEnv`, `makeStackEnvLayer`, `composeStackEnvLayers`, `defaultSecretBindings`, `validateStackConfigSync`, `validateStackConfig`, `loadStackConfig`
 - `infra/alchemy/src/env.ts`: `serverPlainEnv`, `serverSecretEnv`, `runnerPlainEnv`, `buildRunnerWorkerConfig`
 - `infra/alchemy/src/bootstrap.ts` & `infra/alchemy/alchemy.run.ts`: `declareKvitbitStack` (targeted feedback/ALTCHA/Resend/turbo-cache/mobile-signing-key secret bootstraps declare only their single secret container), `assertTargetedSecretSelection`, `altchaSecretFqn`, `feedbackSecretFqn`, `resendSecretFqn`, `turboCacheSecretFqn`, `mobileSigningKeySecretFqn`, `loadAlchemyStackConfig` (preserves Alchemy CLI `--env-file` / `.env` `ConfigProvider`)
+- `infra/alchemy/src/resources/foundation.ts` looks up the two pre-provisioned Google OAuth secrets for normal production deploys and grants access to the Cloud Run service account.
 - `.github/workflows/deploy.yml`: `"Validate GCP deployment variables"` step (with `KVITBIT_REPO_VARS_JSON: ${{ toJSON(vars) }}`), Secret Manager preflight (including `kvitbit-prod-altcha-hmac-key`, `kvitbit-prod-turbo-cache-token`, and `kvitbit-prod-mobile-updates-signing-key`), targeted secret bootstraps (`bootstrap_feedback_secret`, `bootstrap_altcha_secret`, `bootstrap_resend_secret`, `bootstrap_turbo_cache_secret`, `bootstrap_mobile_signing_key_secret`), and Alchemy env pass-through
 
 If `git diff 4afaaf36 -- <those paths>` is non-empty, run the check.
@@ -47,12 +50,12 @@ If `git diff 4afaaf36 -- <those paths>` is non-empty, run the check.
 ## Run
 
 ```sh
-bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts
+bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts ./test/runtime/google-oauth-config.test.ts
 ```
 
-Passes in about 5–10 seconds (20 tests, 965,455 enumerated cases). `bun run test` runs it as part of `@kvitbit/server`.
+`bun run test` runs these checks as part of `@kvitbit/server`. Run `bun test --cwd infra/alchemy ./test/selfhost.test.ts` to exercise the actual workflow preflight when a Google secret is missing.
 
-Tool: bun 1.4.2 (root `packageManager`; also confirmed on bun 1.4.4), effect 4.1.4.
+Tool: bun 1.4.2 (root `packageManager`; also confirmed on bun 1.4.4), effect 4.2.0.
 
 The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `deploy-config.contract`. `bun run verify:formal --check-digests` reports drift on any covered file. Update the entry when moving the sync commit (`bun run verify:formal --update-digests --only deploy-config.contract`).
 
@@ -70,6 +73,8 @@ The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `
 - Push (`resolvePushConfig`, `validateServerRuntimeEnv`, `loadBootRuntimeConfig`, `makePushLayers`): 5 envs x 8 mode cases (absent, 6 modes, unknown) x 3 key states x 4 FCM JSON states (absent, valid, no project id, malformed) x 2 project override states x 5 VAPID states (absent, valid, bad public, bad private, bad subject) = 4,800 states, each checked directly and through server and worker `validateServerRuntimeEnv` (14,400); 5 default-disabled checks; 5 live `loadBootRuntimeConfig` markers; 41 real `makePushLayers` builds asserting `enabled`, `vapidPublicKey` and cipher round-trip = 14,451 cases.
 - Webhooks (`resolveWebhookConfig`, `validateServerRuntimeEnv`, `loadBootRuntimeConfig`, `makeWebhookLayers`): 5 envs x 6 mode cases (absent, 4 modes, unknown) x 3 key states (absent, valid, short) = 90 states, each checked directly and through server and worker `validateServerRuntimeEnv` (270); 5 default-disabled checks; 6 live `loadBootRuntimeConfig` markers (production `console`, `capture`, keyless `http`, on both workloads); 35 real `makeWebhookLayers` builds asserting `enabled` and cipher round-trip = 316 cases.
 
+- Google OAuth covers every pair of absent, whitespace, and present credentials. Each of the 9 pairs exercises both boot validators and the live HTTP config loader. The production Alchemy check removes each secret binding in turn and checks that validation fails. It also checks the Cloud Run and runner bindings.
+
 ## Assumptions and what is not covered
 
 - Representative values stand for each equivalence class (for example one valid HTTPS origin `https://kvitbit.cz`, one valid `EMAIL_FROM`, one valid `smtps://` URL, one invalid URL). Exotic URL edge cases, DNS/RFC 5322 corner cases, and live network/credential validity (whether a Resend API key or SMTP password actually authenticates, or whether a Secret Manager version is `ENABLED` in GCP) are not checked here.
@@ -85,6 +90,8 @@ The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `
 4. If the contract changed intentionally (for example a new environment or email provider), update the oracle and domain-size assertions from the updated spec, re-run the able-to-fail check, and update the sync commit and digests in a separate maintenance commit.
 
 ## Coverage record
+
+- Sync commit `988e3b6d`. The runtime and production deployment checks cover the Google credential pair. Temporarily accepting partial pairs failed the credential matrix.
 
 - Sync commit `da81bf38`. Worker-only imports moved to the runtime port. The worker registration and workflow steps retain their behavior.
 - Sync commit `2cc237af`. Workflow handlers import the same job entries from `@kvitbit/core/runtime`. The deployment contract is in sync. The exhaustive test passed.

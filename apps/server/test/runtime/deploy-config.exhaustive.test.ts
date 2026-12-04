@@ -1807,6 +1807,32 @@ describe("verify-deploy-config: infra/alchemy stack validation & cross-layer sou
     const full = defaultSecretBindings("prod", { enableResend: true, enableAltchaHmacKey: true });
     expect(validateStackConfigSync(baseProd(full)).ok).toBe(true);
 
+    for (const [name, suffix] of [
+      ["GOOGLE_CLIENT_ID", "google-client-id"],
+      ["GOOGLE_CLIENT_SECRET", "google-client-secret"],
+    ] as const) {
+      const config = baseProd(full);
+      expect(serverSecretEnv(config)).toContainEqual({
+        name,
+        valueSource: {
+          secretKeyRef: {
+            secret: `projects/${config.projectId}/secrets/kvitbit-prod-${suffix}`,
+            version: "latest",
+          },
+        },
+      });
+      expect(
+        Arr.some(
+          buildRunnerWorkerConfig({ config }).secrets,
+          (s) => s.environmentVariable === name,
+        ),
+      ).toBe(false);
+      expect(
+        validateStackConfigSync(baseProd(Arr.filter(full, (s) => s.environmentVariable !== name)))
+          .ok,
+      ).toBe(false);
+    }
+
     // Dropping DATABASE_URL, BETTER_AUTH_SECRET, ALTCHA_HMAC_KEY, or runner-side RESEND_API_KEY must fail.
     expect(
       validateStackConfigSync(
