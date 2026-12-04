@@ -189,6 +189,7 @@ describe("Route-matched session splash and in-page loading skeletons", () => {
       { slug: "team", marker: "<table" },
       { slug: "api-keys", marker: "<table" },
       { slug: "connected-apps", marker: "<table" },
+      { slug: "address-books", marker: "<table" },
     ] as const;
 
     for (const s of settingSections) {

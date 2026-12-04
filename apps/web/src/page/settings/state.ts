@@ -1,11 +1,14 @@
 import { UiSchema } from "@effect/ui";
 import {
+  AddressBookKind,
+  AddressBookView,
   ALL_SCOPES,
   ApiKeyCreated,
   ApiKeyId,
   ApiKeyView,
   BrandingView,
   ConnectedAppView,
+  ContactsBackendSetting,
   WebhookCreated,
   Webhooks,
   WebhookTestResult,
@@ -29,7 +32,7 @@ import { ViewModels } from "@kvitbit/ui-port";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import { Failure } from "../../app/api";
-import { type PageContext, RouteCases } from "../../app/page";
+import { canManageWorkspaceSettings, type PageContext, RouteCases } from "../../app/page";
 import * as Remote from "../../app/remote";
 import { BankAccount, WorkspaceDetail } from "./models";
 
@@ -49,6 +52,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
   "apiKeys",
   "notifications",
   "connectedApps",
+  "addressBooks",
   "dangerZone",
 ];
 
@@ -194,9 +198,32 @@ const DangerForm = Schema.Struct({
   closing: Schema.Boolean,
 });
 
+const AddressBookField = Schema.Literals(["name", "url", "username", "password"]);
+const AddressBookDraft = Schema.Struct({
+  name: Schema.String,
+  kind: AddressBookKind,
+  url: Schema.String,
+  username: Schema.String,
+  password: Schema.String,
+  clearCredentials: Schema.Boolean,
+});
+export type AddressBookDraft = typeof AddressBookDraft.Type;
+
 export const Model = Schema.Struct({
   route: Route,
   workspace: Remote.remoteSchema(WorkspaceDetail),
+  addressBooks: AddressBookView.pipe(Schema.Array, Remote.remoteSchema),
+  contactsBackend: Remote.remoteSchema(ContactsBackendSetting),
+  addressBookEditor: Schema.Struct({
+    open: Schema.Boolean,
+    bookId: Schema.NullOr(Schema.String),
+    detail: Remote.remoteSchema(AddressBookView),
+    draft: AddressBookDraft,
+    busy: Schema.Boolean,
+    confirming: Schema.Boolean,
+    failure: Schema.NullOr(Failure),
+    createKey: Schema.NullOr(Schema.String),
+  }),
   bankAccounts: BankAccount.pipe(Schema.Array, Remote.remoteSchema),
   branding: Remote.remoteSchema(BrandingView),
   series: NumberingSeriesView.pipe(Schema.Array, Remote.remoteSchema),
@@ -226,6 +253,25 @@ export type Model = typeof Model.Type;
 // --- Messages -----------------------------------------------------------------------------------
 
 export const Message = UiSchema.TaggedEnum({
+  GotAddressBooks: { seq: Remote.Seq, data: Schema.Array(AddressBookView) },
+  FailedAddressBooks: { seq: Remote.Seq, failure: Failure },
+  GotContactsBackend: { seq: Remote.Seq, data: ContactsBackendSetting },
+  FailedContactsBackend: { seq: Remote.Seq, failure: Failure },
+  RetryAddressBooks: {},
+  OpenAddressBook: { bookId: Schema.NullOr(Schema.String) },
+  GotAddressBook: { seq: Remote.Seq, book: AddressBookView },
+  FailedAddressBook: { seq: Remote.Seq, failure: Failure },
+  CloseAddressBook: {},
+  ChangeAddressBookField: { field: AddressBookField, value: Schema.String },
+  ChangeAddressBookKind: { kind: AddressBookKind },
+  ClearAddressBookCredentials: { clear: Schema.Boolean },
+  SaveAddressBook: {},
+  SavedAddressBook: { book: AddressBookView },
+  ConfirmRemoveAddressBook: { confirming: Schema.Boolean },
+  RemoveAddressBook: {},
+  RemovedAddressBook: { bookId: Schema.String },
+  FailedAddressBookMutation: { failure: Failure, createKey: Schema.NullOr(Schema.String) },
+
   // Data loads
   GotWorkspace: { seq: Remote.Seq, data: WorkspaceDetail },
   FailedWorkspace: { seq: Remote.Seq, failure: Failure },
@@ -459,10 +505,8 @@ export type Message = typeof Message.Type;
 
 // --- Helpers ------------------------------------------------------------------------------------
 
-export const canEditSettings = (ctx: PageContext): boolean => {
-  if (ctx.workspace === null || ctx.workspace.closed) return false;
-  return ctx.workspace.role === "owner" || ctx.workspace.role === "admin";
-};
+export const canEditSettings = (ctx: PageContext): boolean =>
+  ctx.workspace?.closed === false && canManageWorkspaceSettings(ctx);
 
 export const scopePickerFromModel: {
   (ctx: PageContext): (model: Model) => ViewModels.ScopePickerState;

@@ -91,6 +91,7 @@ const SAMPLES: ReadonlyArray<Route> = [
       { _tag: "Reports", ws: "acme", report: "vat_summary", period: "2026-Q4" },
       { _tag: "Reports", ws: "acme", report: "revenue", period: "2026-11" },
       { _tag: "Settings", ws: "acme", section: "apiKeys" },
+      { _tag: "Settings", ws: "acme", section: "addressBooks" },
       { _tag: "Settings", ws: "acme", section: "dangerZone" },
       { _tag: "More", ws: "my-firm-2" },
     ],

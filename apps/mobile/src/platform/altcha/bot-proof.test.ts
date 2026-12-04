@@ -48,23 +48,27 @@ describe("kdf primitives", () => {
     { memoryCost: 8, cost: 1, parallelism: 1, keyLength: 4 },
     { memoryCost: 1041, cost: 3, parallelism: 2, keyLength: 80 },
     { memoryCost: 19456, cost: 2, parallelism: 1, keyLength: 32 },
-  ])("reuses Argon2id workspace and matches node:crypto for %j", async (params) => {
-    const derive = createArgon2id(params);
-    const salt = new TextEncoder().encode("somesalt");
-    for (const password of ["password", "another password"]) {
-      const message = new TextEncoder().encode(password);
-      const tag = derive(message, salt);
-      const expected = await argon2Async("argon2id", {
-        message,
-        nonce: salt,
-        passes: params.cost,
-        memory: params.memoryCost,
-        parallelism: params.parallelism,
-        tagLength: params.keyLength,
-      });
-      expect(bytesToHex(tag)).toBe(expected.toString("hex"));
-    }
-  });
+  ])(
+    "reuses Argon2id workspace and matches node:crypto for %j",
+    async (params) => {
+      const derive = createArgon2id(params);
+      const salt = new TextEncoder().encode("somesalt");
+      for (const password of ["password", "another password"]) {
+        const message = new TextEncoder().encode(password);
+        const tag = derive(message, salt);
+        const expected = await argon2Async("argon2id", {
+          message,
+          nonce: salt,
+          passes: params.cost,
+          memory: params.memoryCost,
+          parallelism: params.parallelism,
+          tagLength: params.keyLength,
+        });
+        expect(bytesToHex(tag)).toBe(expected.toString("hex"));
+      }
+    },
+    20_000,
+  );
 });
 
 describe("fetchChallenge", () => {

@@ -1,6 +1,6 @@
 import { Head } from "@effect/ui";
 import { Html } from "@effect/ui/html";
-import { WorkspaceSummary } from "@kvitbit/domain";
+import { UserId, WorkspaceSummary } from "@kvitbit/domain";
 import {
   assertActionOwner,
   createSend,
@@ -33,6 +33,30 @@ export const PageContext = Schema.Struct({
   initialData: InitialPageData.pipe(Schema.NullOr, Schema.optionalKey),
 });
 export type PageContext = typeof PageContext.Type;
+
+const decodeSessionUserId = Schema.decodeUnknownOption(UserId);
+
+export const canManageWorkspaceSettings = ({
+  workspace,
+  session,
+  locale,
+}: PageContext): boolean => {
+  if (workspace === null || session._tag !== "SignedIn") return false;
+  const userId = decodeSessionUserId(session.user.id);
+  return (
+    Option.isSome(userId) &&
+    ViewModels.canManageWorkspaceSettings({
+      _tag: "Member",
+      userId: userId.value,
+      workspaceId: workspace.id,
+      role: workspace.role,
+      scopes: "all",
+      locale,
+      channel: "web",
+      client: null,
+    })
+  );
+};
 
 export interface PageReturn<Model, Message> {
   readonly model: Model;

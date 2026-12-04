@@ -336,7 +336,7 @@ describe("Settings sections wired to KvitbitApi", () => {
     mock.module("../../ui", () => realUi);
   });
 
-  test("Connected apps shows the contacts backend and address-book settings", async () => {
+  test("Address books shows the contacts backend and settings", async () => {
     await root.render(
       <TestProviders locale="en">
         <SessionProvider origin={origin}>
@@ -346,7 +346,7 @@ describe("Settings sections wired to KvitbitApi", () => {
               workspaces={[makeWorkspace()]}
               reload={() => undefined}
             >
-              <SettingsScreen sectionParam="connected-apps" />
+              <SettingsScreen sectionParam="address-books" />
             </WorkspaceProvider>
           </ApiProvider>
         </SessionProvider>
@@ -377,7 +377,7 @@ describe("Settings sections wired to KvitbitApi", () => {
                 workspaces={[workspace]}
                 reload={() => undefined}
               >
-                <SettingsScreen sectionParam="connected-apps" />
+                <SettingsScreen sectionParam="address-books" />
               </WorkspaceProvider>
             </ApiProvider>
           </SessionProvider>
@@ -422,7 +422,7 @@ describe("Settings sections wired to KvitbitApi", () => {
                 workspaces={[workspace]}
                 reload={() => undefined}
               >
-                <SettingsScreen sectionParam="connected-apps" />
+                <SettingsScreen sectionParam="address-books" />
               </WorkspaceProvider>
             </ApiProvider>
           </SessionProvider>
@@ -562,7 +562,7 @@ describe("Settings sections wired to KvitbitApi", () => {
                 workspaces={[selected]}
                 reload={() => undefined}
               >
-                <SettingsScreen sectionParam="connected-apps" />
+                <SettingsScreen sectionParam="address-books" />
               </WorkspaceProvider>
             </ApiProvider>
           </SessionContext.Provider>

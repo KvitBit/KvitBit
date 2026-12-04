@@ -13,6 +13,7 @@ export const settings = {
   "settings.nav.reminders": "Upomínky",
   "settings.nav.team": "Tým",
   "settings.nav.apiKeys": "API klíče",
+  "settings.nav.addressBooks": "Adresáře",
   "settings.nav.notifications": "Upozornění",
   "settings.nav.connectedApps": "Připojené aplikace",
   "settings.nav.dangerZone": "Nebezpečná zóna",

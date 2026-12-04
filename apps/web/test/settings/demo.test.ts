@@ -1,6 +1,7 @@
 import { describe, expect, it as test } from "bun:test";
 import {
   AccountPreferences,
+  AddressBookView,
   ApiKeyCreated,
   BrandingView,
   ConnectedAppView,
@@ -28,6 +29,42 @@ const callDemo = (method: string, path: string, body: Schema.Json = null) => {
 
 describe("Settings & Account demo routes", () => {
   const ws = DEMO_WORKSPACE.id;
+
+  test("manages demo address books without retaining credential values", () => {
+    const path = `/api/v1/workspaces/${ws}/address-books`;
+    const created = Effect.runSync(
+      Schema.decodeUnknownEffect(Schema.Struct({ status: Schema.Int, body: AddressBookView }))(
+        callDemo("POST", path, {
+          name: "Directory",
+          kind: "carddav",
+          url: "https://example.test/dav",
+          credentials: { username: "demo", password: "fixture" },
+        }),
+      ),
+    );
+    const detail = `${path}/${created.body.id}`;
+    expect(created.status).toBe(201);
+    expect(callDemo("GET", path)).toContainEqual(created.body);
+    expect(callDemo("GET", detail)).toEqual(created.body);
+    const otherWorkspace = "/api/v1/workspaces/other-workspace/address-books";
+    const foreignDetail = `${otherWorkspace}/${created.body.id}`;
+    expect(callDemo("GET", otherWorkspace)).toEqual([]);
+    expect(callDemo("GET", foreignDetail)).toMatchObject({ status: 404 });
+    expect(callDemo("GET", `${foreignDetail}/cards`)).toMatchObject({ status: 404 });
+    expect(callDemo("PUT", foreignDetail, { name: "Foreign rename" })).toMatchObject({
+      status: 404,
+    });
+    expect(callDemo("DELETE", foreignDetail)).toMatchObject({ status: 404 });
+    expect(callDemo("GET", detail)).toEqual(created.body);
+    expect(created.body.hasCredentials).toBe(true);
+    expect(callDemo("PUT", detail, { name: "Renamed" })).toMatchObject({ hasCredentials: true });
+    expect(callDemo("PUT", detail, { url: "https://example.test/new" })).toMatchObject({
+      hasCredentials: false,
+    });
+    expect(callDemo("GET", `${detail}/cards`)).toEqual({ items: [], nextCursor: null });
+    expect(callDemo("DELETE", detail)).toBeUndefined();
+    expect(callDemo("GET", detail)).toMatchObject({ status: 404 });
+  });
 
   test("serves workspace detail, ARES lookup, branding, numbering series, and connected apps", () => {
     const detail = Effect.runSync(

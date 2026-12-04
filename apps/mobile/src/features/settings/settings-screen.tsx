@@ -41,12 +41,9 @@ const renderSection = (section: SettingsSection) => {
     case "notifications":
       return <WorkspaceNotifications />;
     case "connectedApps":
-      return (
-        <>
-          <ConnectedAppsSection />
-          <AddressBooksSection />
-        </>
-      );
+      return <ConnectedAppsSection />;
+    case "addressBooks":
+      return <AddressBooksSection />;
     case "dangerZone":
       return <DangerZoneSection />;
   }

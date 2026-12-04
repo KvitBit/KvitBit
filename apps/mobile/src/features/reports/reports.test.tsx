@@ -54,7 +54,6 @@ mock.module("expo-router", () => ({
 }));
 const realUi = { ...(await import("../../ui")) };
 installFakeTransfer(transferFake);
-mock.module("../../ui", () => uiShim);
 
 const { ReportsScreen } = await import("./reports-screen");
 const { ReportsProbe } = await import("./test-probe");
@@ -204,6 +203,7 @@ describe("reports screen and API/export integration", () => {
   });
 
   beforeAll(() => {
+    mock.module("../../ui", () => uiShim);
     server = Bun.serve({
       port: 0,
       fetch: (req) => {

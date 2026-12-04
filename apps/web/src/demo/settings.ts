@@ -52,6 +52,7 @@ import {
   WorkspaceDefaults,
   type WorkspaceDetail,
 } from "../page/settings/models";
+import { addressBookRoutes } from "./address-books";
 import { type DemoRoute, status } from "./router";
 import { DEMO_USER, DEMO_WORKSPACE, demoId } from "./shell";
 
@@ -999,6 +1000,7 @@ const sessionRoutes: ReadonlyArray<DemoRoute> = [
 ];
 
 export const routes: ReadonlyArray<DemoRoute> = [
+  ...addressBookRoutes,
   ...workspaceSettingsRoutes,
   ...bankAccountRoutes,
   ...brandingRoutes,
