@@ -607,8 +607,8 @@ describe("pdf and logo", () => {
     expect(page.items).toHaveLength(0);
   });
 
-  test("logo is NotFound without one and the Workspace logo with one; revoked tokens fail", async () => {
-    const [missing, found, revoked] = ok(
+  test("logo is NotFound without one and the Workspace logo with one; expired and revoked tokens fail", async () => {
+    const [missing, found, expired, revoked] = ok(
       await run(
         Effect.gen(function* () {
           const testCaller = yield* TestCaller;
@@ -622,8 +622,16 @@ describe("pdf and logo", () => {
             bytes: new Uint8Array([1, 2, 3]),
           });
           const foundResult = yield* visit(token, logo);
+          const expiredResult = yield* Effect.exit(visit(token, logo)).pipe(
+            Effect.provideService(ShareLinkKeys, shareLinkKeysTest(2)),
+          );
           yield* (yield* PublicShareLinks).revoke(testCaller, doc.id);
-          return [missingResult, foundResult, yield* Effect.exit(visit(token, logo))] as const;
+          return [
+            missingResult,
+            foundResult,
+            expiredResult,
+            yield* Effect.exit(visit(token, logo)),
+          ] as const;
         }),
       ),
     );
@@ -631,6 +639,7 @@ describe("pdf and logo", () => {
       Exit.fail(NotFound.make({ entity: "ShareLink", id: "logo" })),
     );
     expect(found.contentType).toBe("image/png");
+    expect(expired.pipe(withoutStackTrace)).toEqual(Exit.fail(tokenNotFound));
     expect(revoked.pipe(withoutStackTrace)).toEqual(Exit.fail(tokenNotFound));
   });
 });

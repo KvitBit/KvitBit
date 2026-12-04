@@ -172,6 +172,7 @@ const CopyTable: Copy<
   | "shareStats"
   | "shareEventsTitle"
   | "shareEventsEmpty"
+  | "shareEventsFailed"
   | "historyEmpty"
   | "dlgSendTitle"
   | "dlgSendTo"
@@ -290,6 +291,7 @@ const CopyTable: Copy<
     shareStats: "Zobrazení: {views}",
     shareEventsTitle: "Poslední přístupy",
     shareEventsEmpty: "Zatím žádná zobrazení ani stažení.",
+    shareEventsFailed: "Aktivitu odkazu se nepodařilo načíst.",
     historyEmpty: "Zatím žádné záznamy v historii.",
     dlgSendTitle: "Odeslat doklad e-mailem",
     dlgSendTo: "Příjemci (oddělení čárkou)",
@@ -408,6 +410,7 @@ const CopyTable: Copy<
     shareStats: "Views: {views}",
     shareEventsTitle: "Recent activity",
     shareEventsEmpty: "No views or downloads yet.",
+    shareEventsFailed: "Couldn't load link activity.",
     historyEmpty: "No audit entries yet.",
     dlgSendTitle: "Send document by email",
     dlgSendTo: "Recipients (comma-separated)",
@@ -481,7 +484,7 @@ const DetailBundle = Schema.Struct({
   doc: DocumentView,
   payments: Schema.Array(PaymentViewData),
   history: Schema.Array(AuditEntry),
-  shareViews: Schema.Array(ShareViewEvent),
+  shareViews: ShareViewEvent.pipe(Schema.Array, Schema.NullOr), // null: the activity read failed
 });
 
 const SendPreview = Schema.Struct({
@@ -601,8 +604,9 @@ const loadDetailCommand = (
           shareViews: c.shareLinks
             .views({ params: { workspaceId, documentId }, query: { limit: 25 } })
             .pipe(
-              Effect.map((p) => p.items),
-              Effect.orElseSucceed(() => []),
+              Effect.map((p): ReadonlyArray<ShareViewEvent> | null => p.items),
+              // Activity is secondary; a failed read shows a retry instead of blocking the page.
+              Effect.orElseSucceed(() => null),
             ),
         },
         { concurrency: 1 },
@@ -2614,17 +2618,30 @@ const renderShareTab = (
           {txt(locale, "shareStats", { views: doc.share.views })}
         </span>
         <h3>{txt(locale, "shareEventsTitle")}</h3>
-        {renderShareEvents(shareViews, locale)}
+        {renderShareEvents(send, shareViews, locale)}
       </div>
     )}
   </Card>
 );
 
 const renderShareEvents = (
+  send: Send<Message>,
   shareViews: (typeof DetailBundle.Type)["shareViews"],
   locale: PageContext["locale"],
 ) =>
-  shareViews.length === 0 ? (
+  shareViews === null ? (
+    <Banner
+      text={txt(locale, "shareEventsFailed")}
+      tone="error"
+      action={
+        <Button
+          label={txt(locale, "dlgPreviewRetry")}
+          onClick={send(Message.ClickedRetry())}
+          small={true}
+        />
+      }
+    />
+  ) : shareViews.length === 0 ? (
     <p class={cn(ui.small, ui.muted)}>{txt(locale, "shareEventsEmpty")}</p>
   ) : (
     <ul class={auditListClass}>

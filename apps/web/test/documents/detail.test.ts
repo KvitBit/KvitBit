@@ -7,6 +7,8 @@ import {
   IssuerSnapshot,
   LineView,
   PaymentId,
+  type ShareViewEvent,
+  ShareViewId,
 } from "@kvitbit/domain";
 import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as Effect from "effect/Effect";
@@ -25,6 +27,7 @@ describe("DocumentDetail page (Screen 11)", () => {
     doc: DocumentView,
     ctx = ctxFor({ route, locale: "en" }),
     payments: ReadonlyArray<PaymentViewData> = [],
+    shareViews: ReadonlyArray<ShareViewEvent> | null = [],
   ) => {
     const update = (current: Detail.Model, message: Detail.Message) =>
       Detail.update(current, message, ctx);
@@ -33,7 +36,7 @@ describe("DocumentDetail page (Screen 11)", () => {
       initial,
       Detail.Message.LoadedDetail({
         seq: 1,
-        data: { doc, payments, history: [], shareViews: [] },
+        data: { doc, payments, history: [], shareViews },
       }),
     );
     return { model, update, ctx };
@@ -358,6 +361,33 @@ describe("DocumentDetail page (Screen 11)", () => {
     expect(html).toContain(url);
     expect(html).toContain("Copy link");
     expect(html).toContain("Revoke link");
+  });
+
+  test("lists the link's activity and shows a retry when the activity read fails", async () => {
+    const ctx = ctxFor({ route: { ...route, tab: "share" }, locale: "en" });
+    const shared = {
+      ...sampleProforma,
+      share: { url: "https://example.test/s", views: 1, lastViewedAt: null },
+    };
+    const events: ReadonlyArray<ShareViewEvent> = [
+      {
+        id: ShareViewId.make("01950000-0000-7000-8000-0000000000a1"),
+        kind: "download",
+        at: "2026-11-20T10:00:00Z",
+        device: "mobile",
+      },
+    ];
+    const listed = (await renderDetail(loadedDetail(shared, ctx, [], events).model, ctx)).html;
+    expect(listed).toContain("Recent activity");
+    expect(listed).not.toContain("No views or downloads yet.");
+    expect(listed).not.toContain("Couldn&#39;t load link activity.");
+
+    const failed = loadedDetail(shared, ctx, [], null);
+    const html = (await renderDetail(failed.model, ctx)).html;
+    expect(html).toContain('role="alert"');
+    expect(html).not.toContain("No views or downloads yet.");
+    const retried = failed.update(failed.model, Detail.Message.ClickedRetry());
+    expect(retried.commands?.length).toBe(1);
   });
 
   test("formats bank account by document currency (domestic for CZK, grouped IBAN for EUR)", async () => {
