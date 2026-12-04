@@ -1,4 +1,5 @@
 /** The Transfer port (ui-port-contracts 5.3) as the app uses it: promise-based, results as data. */
+import type * as Schema from "effect/Schema";
 import type { LocalFile, SavedFile, TransferResult } from "./http";
 
 export interface UploadRequest {
@@ -14,6 +15,8 @@ export interface DownloadRequest {
   readonly path: string;
   readonly query?: Readonly<Record<string, string | undefined>>;
   readonly filename: string;
+  /** When set, the request is a POST carrying this JSON body (e.g. a branding PDF preview). */
+  readonly json?: Schema.Json;
   /** Fallback when the response carries no Content-Type. */
   readonly contentType?: string;
 }

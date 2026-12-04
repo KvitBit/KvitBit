@@ -294,7 +294,11 @@ describe("push enrollment against a stub API", () => {
     const restarted = fakePush("granted", TOKEN_2);
     await render(restarted.push);
     await waitForRender({ check: restarted.watched, attempts: 50 });
-    await waitForRender({ check: () => postedTokens().length === 2, attempts: 50 });
+    // Rotation registers the new token before it deletes the old device.
+    await waitForRender({
+      check: () => postedTokens().length === 2 && deviceIds.size === 1,
+      attempts: 50,
+    });
     expect(postedTokens()).toEqual([TOKEN_1, TOKEN_2]);
     expect(restarted.calls.token).toBe(1);
     expect(restarted.calls.prompted).toBe(0);

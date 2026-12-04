@@ -135,6 +135,10 @@ export const safeFileName = (name: string): string => {
   return cleaned === "" ? "file" : cleaned;
 };
 
+/** Encodes a POST download's JSON body; a value JSON cannot hold fails instead of throwing. */
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
+export const jsonBody = (value: Schema.Json) => encodeJson(value);
+
 const encodedFilename = /filename\*\s*=\s*UTF-8''([^;]+)/i;
 const quotedFilename = /filename\s*=\s*"([^"]*)"/i;
 const bareFilename = /filename\s*=\s*([^;"\s]+)/i;
