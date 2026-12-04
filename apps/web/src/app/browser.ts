@@ -1,3 +1,4 @@
+import { dispositionFileName } from "@kvitbit/ui-port";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -65,21 +66,16 @@ export const writeSessionStorage = ({
 const tryDownload = <A>(operation: () => A) =>
   Effect.try({ try: operation, catch: () => "download-unavailable" as const });
 
-export const downloadFile = Effect.fn("downloadFile")(function* ({
-  path,
-  filename,
-}: {
-  readonly path: string;
-  readonly filename: string;
-}) {
-  const response = yield* fetchBrowserOk(HttpClientRequest.get(`${browserOrigin()}${path}`));
-  const bytes = yield* response.arrayBuffer;
-  const document = globalThis.document;
-  if (document === undefined || !Predicate.isFunction(URL.createObjectURL)) return;
-  yield* Effect.acquireUseRelease(
-    tryDownload(() =>
-      URL.createObjectURL(new Blob([bytes], { type: response.headers["content-type"] ?? "" })),
-    ),
+const releaseDownloadUrl = (objectUrl: string) =>
+  Effect.sleep("1 second").pipe(
+    Effect.andThen(tryDownload(() => URL.revokeObjectURL(objectUrl))),
+    Effect.forkDetach,
+    Effect.asVoid,
+  );
+
+const saveBlob = (document: Document, blob: Blob, filename: string) =>
+  Effect.acquireUseRelease(
+    tryDownload(() => URL.createObjectURL(blob)),
     (objectUrl) =>
       Effect.acquireUseRelease(
         tryDownload(() => document.createElement("a")),
@@ -92,6 +88,26 @@ export const downloadFile = Effect.fn("downloadFile")(function* ({
           }),
         (anchor) => tryDownload(() => anchor.remove()),
       ),
-    (objectUrl) => tryDownload(() => URL.revokeObjectURL(objectUrl)),
+    releaseDownloadUrl,
   );
+
+export const downloadFile = Effect.fn("downloadFile")(function* ({
+  path,
+  filename,
+}: {
+  readonly path: string;
+  readonly filename?: string | undefined;
+}) {
+  const response = yield* fetchBrowserOk(HttpClientRequest.get(`${browserOrigin()}${path}`));
+  const suggestedName =
+    filename ??
+    dispositionFileName({
+      header: response.headers["content-disposition"] ?? null,
+      fallback: "kvitbit-export.zip",
+    });
+  const bytes = yield* response.arrayBuffer;
+  const document = globalThis.document;
+  if (document === undefined || !Predicate.isFunction(URL.createObjectURL)) return;
+  const blob = new Blob([bytes], { type: response.headers["content-type"] ?? "" });
+  yield* saveBlob(document, blob, suggestedName);
 });

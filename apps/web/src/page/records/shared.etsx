@@ -23,6 +23,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
+import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Option from "effect/Option";
 import * as Rec from "effect/Record";
@@ -1206,12 +1207,21 @@ export const downloadUrl = <M1, M2>({
   onFailure,
 }: {
   readonly path: string;
-  readonly filename: string;
+  readonly filename?: string | undefined;
   readonly onSuccess: () => M1;
-  readonly onFailure: (failure: Failure) => M2;
+  readonly onFailure: (failure: Failure, missing: boolean) => M2;
 }) =>
   downloadFile({ path, filename }).pipe(
-    Effect.match({ onSuccess, onFailure: (error) => onFailure(failureFromUnknown(error)) }),
+    Effect.match({
+      onSuccess,
+      onFailure: (error) =>
+        onFailure(
+          failureFromUnknown(error),
+          HttpClientError.isHttpClientError(error) &&
+            error.reason._tag === "StatusCodeError" &&
+            error.reason.response.status === 404,
+        ),
+    }),
   );
 
 /** Uploads a multipart file attachment to an expense. */

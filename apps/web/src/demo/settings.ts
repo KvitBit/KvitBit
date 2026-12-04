@@ -20,6 +20,8 @@ import {
   BankAccountId,
   BrandingPatch,
   CurrencyCode,
+  ExportId,
+  type ExportJobView,
   InvitationId,
   InvitationRole,
   InvitationView,
@@ -387,6 +389,19 @@ const stripWhitespace = Str.replace(/\s+/g, "");
 const icoPattern = /^\d{8}$/;
 const normalizeIban = (iban: string) => Str.toUpperCase(stripWhitespace(iban));
 const nowIso = () => DateTime.formatIso(DateTime.nowUnsafe());
+
+// A fixed ID lets the demo restore an archive after the page reloads.
+const demoExportId = ExportId.make(demoId(599));
+const demoZip = Uint8Array.of(0x50, 0x4b, 0x05, 0x06, ...new Uint8Array(18));
+
+const demoExportJob = (jobStatus: ExportJobView["status"]): ExportJobView => ({
+  id: demoExportId,
+  status: jobStatus,
+  createdAt: nowIso(),
+  readyAt: jobStatus === "ready" ? nowIso() : null,
+  expiresAt: null,
+  sizeBytes: jobStatus === "ready" ? demoZip.length : null,
+});
 
 const counterRun = /(N+)/;
 
@@ -797,12 +812,22 @@ const workspaceAdministrationRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "POST",
     path: "/api/v1/workspaces/:workspaceId/exports",
+    respond: () => status(202, demoExportJob("running")),
+  },
+  {
+    method: "GET",
+    path: "/api/v1/workspaces/:workspaceId/exports/:exportId",
+    respond: () => demoExportJob("ready"),
+  },
+  {
+    method: "GET",
+    path: "/api/v1/workspaces/:workspaceId/exports/:exportId/file",
     respond: () =>
-      status(202, {
-        id: nextId(),
-        status: "running",
-        createdAt: nowIso(),
-        downloadUrl: null,
+      new Response(demoZip, {
+        headers: {
+          "content-type": "application/zip",
+          "content-disposition": 'attachment; filename="kvitbit-demo-export.zip"',
+        },
       }),
   },
 ];
