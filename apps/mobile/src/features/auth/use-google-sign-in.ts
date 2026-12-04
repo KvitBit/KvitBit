@@ -1,5 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Schema from "effect/Schema";
 import {
   CryptoDigestAlgorithm,
@@ -24,21 +26,20 @@ const preparedTicket = Schema.Struct({ ticket: Schema.String });
 const googleConfig = Schema.Struct({ googleSignInEnabled: Schema.optional(Schema.Boolean) });
 
 const checkAvailability = Effect.fn("GoogleSignIn.availability")(function* (origin: string) {
-  const fetch = yield* FetchHttpClient.Fetch;
-  const response = yield* fromMobilePromise(() =>
-    fetch(new URL("/api/v1/config", origin), { signal: AbortSignal.timeout(10_000) }),
+  const response = yield* HttpClient.get(new URL("/api/v1/config", origin));
+  const config = yield* HttpClientResponse.filterStatusOk(response).pipe(
+    Effect.flatMap(HttpClientResponse.schemaBodyJson(googleConfig)),
   );
-  if (!response.ok) return false;
-  const body: unknown = yield* fromMobilePromise(() => response.json());
-  const config = yield* Schema.decodeUnknownEffect(googleConfig)(body);
   return config.googleSignInEnabled === true;
-});
+}, Effect.timeout("10 seconds"));
 
 function useGoogleSignInAvailable(origin: string) {
   const [enabledOrigin, setEnabledOrigin] = useState<string | null>(null);
   useEffect(() => {
     const fiber = forkFeatureEffect(
       checkAvailability(origin).pipe(
+        // @effect-diagnostics-next-line strictEffectProvide:off
+        Effect.provide(FetchHttpClient.layer),
         Effect.orElseSucceed(() => false),
         Effect.tap((enabled) => Effect.sync(() => setEnabledOrigin(enabled ? origin : null))),
       ),
