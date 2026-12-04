@@ -50,7 +50,7 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     alignItems: "center",
     flexDirection: "row",
-    minHeight: 40,
+    minHeight: 48,
     borderRadius: 999,
     borderWidth: 1,
     paddingHorizontal: Platform.OS === "ios" ? 16 : 12,

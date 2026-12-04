@@ -14,7 +14,7 @@ export type GoogleCallbackError = typeof GoogleCallbackError.Type;
 
 export const googleCallbackError = (search: string): GoogleCallbackError => {
   const params = new URLSearchParams(search);
-  if (!(params.has("googleAuth") || params.has("error"))) return null;
+  if (!params.has("googleAuth")) return null;
   switch (params.get("error")) {
     case "google_email_not_authoritative":
       return "nonAuthoritativeEmail";
