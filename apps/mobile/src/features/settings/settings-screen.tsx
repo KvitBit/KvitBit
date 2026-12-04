@@ -4,6 +4,7 @@ import { navigate } from "../../navigation/routes";
 import { Banner, EmptyState, Screen } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { WorkspaceNotifications } from "../notifications/workspace-notifications";
+import { AddressBooksSection } from "./address-books-section";
 import { ApiKeysSection } from "./api-keys-section";
 import { BankAccountsSection } from "./bank-accounts-section";
 import { BrandingSection } from "./branding-section";
@@ -40,7 +41,12 @@ const renderSection = (section: SettingsSection) => {
     case "notifications":
       return <WorkspaceNotifications />;
     case "connectedApps":
-      return <ConnectedAppsSection />;
+      return (
+        <>
+          <ConnectedAppsSection />
+          <AddressBooksSection />
+        </>
+      );
     case "dangerZone":
       return <DangerZoneSection />;
   }

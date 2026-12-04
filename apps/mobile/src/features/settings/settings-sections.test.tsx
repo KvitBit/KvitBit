@@ -113,6 +113,12 @@ describe("Settings sections wired to KvitbitApi", () => {
       fetch: async (req) => {
         const url = new URL(req.url);
         const path = Str.replace(TRAILING_SLASH, "")(url.pathname);
+        if (path === `/api/v1/workspaces/${WORKSPACE_ID}/contacts-backend`) {
+          return Response.json({ backend: "builtin" });
+        }
+        if (path === `/api/v1/workspaces/${WORKSPACE_ID}/address-books`) {
+          return Response.json([]);
+        }
         if (path === `/api/v1/workspaces/${WORKSPACE_ID}/branding` && req.method === "GET") {
           return Response.json({
             pdfTemplate: "classic",
@@ -256,6 +262,34 @@ describe("Settings sections wired to KvitbitApi", () => {
   afterAll(() => {
     server.stop(true);
     mock.module("../../ui", () => realUi);
+  });
+
+  test("Connected apps shows the contacts backend and address-book settings", async () => {
+    await root.render(
+      <TestProviders locale="en">
+        <SessionProvider origin={origin}>
+          <ApiProvider token={null} origin={origin}>
+            <WorkspaceProvider
+              workspace={makeWorkspace()}
+              workspaces={[makeWorkspace()]}
+              reload={() => undefined}
+            >
+              <SettingsScreen sectionParam="connected-apps" />
+            </WorkspaceProvider>
+          </ApiProvider>
+        </SessionProvider>
+      </TestProviders>,
+    );
+
+    await Effect.runPromise(
+      eventually(
+        () => Str.includes("No connected address books")(root.container().textContent ?? ""),
+        () => root.container().textContent ?? "",
+      ),
+    );
+    const content = root.container().textContent ?? "";
+    expect(content).toContain("Contact source: built-in address book");
+    expect(content).toContain("Connect address book");
   });
 
   test("BrandingSection renders all 6 theme presets and appearance + language controls", async () => {
