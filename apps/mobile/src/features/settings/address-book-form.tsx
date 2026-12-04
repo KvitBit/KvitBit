@@ -2,7 +2,7 @@ import type { AddressBookView } from "@kvitbit/api-contract";
 import { useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { Button, Card, SegmentedChoice, TextField } from "../../ui";
+import { Button, Card, Text, TextField } from "../../ui";
 import { addressBookPayload, emptyAddressBookDraft } from "./address-book-draft";
 
 export function AddressBookForm(props: {
@@ -44,17 +44,11 @@ export function AddressBookForm(props: {
           disabled={disabled}
           onChangeText={(name) => setDraft((current) => ({ ...current, name }))}
         />
-        {disabled ? null : (
-          <SegmentedChoice
-            label={local({ cs: "Typ adresáře", en: "Address book type" })}
-            value={draft.kind}
-            choices={[
-              { value: "carddav", label: "CardDAV" },
-              { value: "vcf_url", label: "VCF" },
-            ]}
-            onChange={(kind) => setDraft((current) => ({ ...current, kind }))}
-          />
-        )}
+        <AddressBookKindChoice
+          kind={draft.kind}
+          disabled={disabled}
+          onChange={(kind) => setDraft((current) => ({ ...current, kind }))}
+        />
         <TextField
           label="HTTPS URL"
           value={draft.url}
@@ -117,5 +111,38 @@ export function AddressBookForm(props: {
         )}
       </View>
     </Card>
+  );
+}
+
+function AddressBookKindChoice({
+  kind,
+  disabled,
+  onChange,
+}: {
+  readonly kind: AddressBookView["kind"];
+  readonly disabled: boolean;
+  readonly onChange: (kind: AddressBookView["kind"]) => void;
+}) {
+  const { local } = useI18n();
+  return (
+    <View className="gap-1">
+      <Text variant="labelMedium">{local({ cs: "Typ adresáře", en: "Address book type" })}</Text>
+      <View className="flex-row flex-wrap gap-2">
+        <Button
+          className="min-w-12"
+          label="CardDAV"
+          disabled={disabled}
+          kind={kind === "carddav" ? "filled" : "outlined"}
+          onPress={() => onChange("carddav")}
+        />
+        <Button
+          className="min-w-12"
+          label="VCF"
+          disabled={disabled}
+          kind={kind === "vcf_url" ? "filled" : "outlined"}
+          onPress={() => onChange("vcf_url")}
+        />
+      </View>
+    </View>
   );
 }

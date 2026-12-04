@@ -105,6 +105,7 @@ describe("Settings sections wired to KvitbitApi", () => {
   let origin: string;
   let lastIfMatch: string | null = null;
   let prefsRequested = false;
+  let backendBookId: string | null = null;
 
   beforeAll(() => {
     mock.module("../../ui", () => uiShim);
@@ -114,7 +115,11 @@ describe("Settings sections wired to KvitbitApi", () => {
         const url = new URL(req.url);
         const path = Str.replace(TRAILING_SLASH, "")(url.pathname);
         if (path === `/api/v1/workspaces/${WORKSPACE_ID}/contacts-backend`) {
-          return Response.json({ backend: "builtin" });
+          return Response.json(
+            backendBookId === null
+              ? { backend: "builtin" }
+              : { backend: "byo", addressBookId: backendBookId },
+          );
         }
         if (path === `/api/v1/workspaces/${WORKSPACE_ID}/address-books`) {
           return Response.json([]);
@@ -290,6 +295,42 @@ describe("Settings sections wired to KvitbitApi", () => {
     const content = root.container().textContent ?? "";
     expect(content).toContain("Contact source: built-in address book");
     expect(content).toContain("Connect address book");
+  });
+
+  test("members can distinguish connected contact sources", async () => {
+    const workspace = makeWorkspace({ role: "member" });
+    try {
+      for (const id of ["book-one", "book-two"]) {
+        backendBookId = id;
+        await root.render(
+          <TestProviders locale="en" key={id}>
+            <SessionProvider origin={origin}>
+              <ApiProvider token={null} origin={origin}>
+                <WorkspaceProvider
+                  workspace={workspace}
+                  workspaces={[workspace]}
+                  reload={() => undefined}
+                >
+                  <SettingsScreen sectionParam="connected-apps" />
+                </WorkspaceProvider>
+              </ApiProvider>
+            </SessionProvider>
+          </TestProviders>,
+        );
+        await Effect.runPromise(
+          eventually(
+            () =>
+              Str.includes(`Contact source: connected address book (${id})`)(
+                root.container().textContent ?? "",
+              ),
+            () => root.container().textContent ?? "",
+          ),
+        );
+        expect(root.container().textContent).not.toContain("Connect address book");
+      }
+    } finally {
+      backendBookId = null;
+    }
   });
 
   test("BrandingSection renders all 6 theme presets and appearance + language controls", async () => {

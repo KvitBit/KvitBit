@@ -20,7 +20,7 @@ import {
   Text,
   useOverlay,
 } from "../../ui";
-import { ListSkeleton } from "../../ui/skeleton";
+import { ListSkeleton, Skeleton } from "../../ui/skeleton";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { requestOwner } from "../request-owner";
 import { forkFeatureEffect } from "../ui-effect";
@@ -51,7 +51,7 @@ export function AddressBooksSection() {
       <RemoteView
         state={backend.state}
         onRetry={backend.reload}
-        loading={<ListSkeleton rows={1} />}
+        loading={<Skeleton className="h-5 w-56" />}
       >
         {(setting) => <BackendLabel setting={setting} />}
       </RemoteView>
@@ -71,7 +71,10 @@ function BackendLabel({ setting }: { readonly setting: ContactsBackendSetting })
   const copy =
     setting.backend === "builtin"
       ? { cs: "Zdroj kontaktů: vestavěný adresář", en: "Contact source: built-in address book" }
-      : { cs: "Zdroj kontaktů: připojený adresář", en: "Contact source: connected address book" };
+      : {
+          cs: `Zdroj kontaktů: připojený adresář (${setting.addressBookId})`,
+          en: `Contact source: connected address book (${setting.addressBookId})`,
+        };
   return <Text variant="bodyMedium">{local(copy)}</Text>;
 }
 
@@ -184,7 +187,7 @@ function AddressBookDetail({
       <RemoteView
         state={detail.state}
         onRetry={detail.reload}
-        loading={<ListSkeleton rows={3} showLeading={false} />}
+        loading={<AddressBookDetailSkeleton editable={editable} />}
       >
         {(book) =>
           editable ? (
@@ -203,6 +206,30 @@ function AddressBookDetail({
         }
       </RemoteView>
     </>
+  );
+}
+
+function AddressBookDetailSkeleton({ editable }: { readonly editable: boolean }) {
+  return (
+    <Card>
+      {editable ? (
+        <View className="gap-3">
+          <Skeleton className="h-20 w-full" />
+          <Skeleton className="h-16 w-40" />
+          <Skeleton className="h-20 w-full" />
+          <Skeleton className="h-20 w-full" />
+          <Skeleton className="h-20 w-full" />
+          <Skeleton className="h-12 w-28" />
+          <Skeleton className="h-12 w-24" />
+          <Skeleton className="h-12 w-40" />
+        </View>
+      ) : (
+        <>
+          <Skeleton className="h-6 w-40" />
+          <Skeleton className="h-5 w-56" />
+        </>
+      )}
+    </Card>
   );
 }
 
