@@ -175,7 +175,7 @@ Each flow lists Entry, Actor, Happy path, Branches (errors and empty states), an
 - Branches:
   - No passkey on this device: the platform offers a QR code to use a phone. Cancelling returns to the login form with password and magic link still available.
   - User cancels the platform prompt: no error banner, just back to the form.
-  - Removing the last sign-in method is blocked. The account must keep a password or at least one passkey.
+  - Removing the last sign-in method is blocked. The account must keep a password, a passkey, or a link to Google while Google sign-in is enabled.
 - Outcome: signed-in session, or a new passkey listed.
 
 #### 1.6 Reset password

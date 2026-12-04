@@ -2278,6 +2278,10 @@
     url = "https://registry.npmjs.org/expo-updates/-/expo-updates-58.0.23.tgz";
     hash = "sha512-fffmDGWbkxhGOLuqlNn1rW8Mh/fnyODUi4rA0kcgs2mOnHXAPa3w8Co/kaosX8DLF4QsON7fJt79ZUKgMxlk6w==";
   };
+  "expo-web-browser@58.1.0" = fetchurl {
+    url = "https://registry.npmjs.org/expo-web-browser/-/expo-web-browser-58.1.0.tgz";
+    hash = "sha512-WNMMTyrXkKQt6Id7u4GnwrWO8UFw/cVl7oSUUwyo1X14lKdc7uE+1poW9VCuXzOog7QOjmQytBclWdeDW75K1A==";
+  };
   "expo@58.0.26" = fetchurl {
     url = "https://registry.npmjs.org/expo/-/expo-58.0.26.tgz";
     hash = "sha512-6i4kqt5lbcQdxmtnkkJ3JR5sn+A3L+xO45duLhh2rndvrek/chX/GTysTYozl4oL3+txKD53pDlJd75XRYf9Ow==";

@@ -1091,6 +1091,8 @@ case "$1 $2 $3" in
     elif [ "$8" = 'kvitbit-prod-altcha-hmac-key' ]; then
       [ -n "$ALTCHA_VERSION_STATE" ] || exit 1
       printf '%s\\n' "$ALTCHA_VERSION_STATE"
+    elif [ "$8" = "$UNAVAILABLE_GOOGLE_SECRET" ]; then
+      exit 1
     elif [ "$8" = 'kvitbit-prod-mobile-updates-signing-key' ]; then
       [ -n "$MOBILE_SIGNING_KEY_VERSION_STATE" ] || exit 1
       printf '%s\\n' "$MOBILE_SIGNING_KEY_VERSION_STATE"
@@ -1137,6 +1139,7 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
             FEEDBACK_VERSION_STATE: "",
             ALTCHA_VERSION_STATE: "",
             MOBILE_SIGNING_KEY_VERSION_STATE: "",
+            UNAVAILABLE_GOOGLE_SECRET: "",
             ...env,
           },
         });
@@ -1145,6 +1148,13 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
       const preflight = "Preflight Artifact Registry and Secret Manager versions";
       const enabled = { KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET: "true" };
       expect((await run(preflight)).exitCode).toBe(0);
+      await runSerial(["kvitbit-prod-google-client-id", "kvitbit-prod-google-client-secret"])(
+        async (secretId) => {
+          const failed = await run(preflight, { UNAVAILABLE_GOOGLE_SECRET: secretId });
+          expect(failed.exitCode).toBe(1);
+          expect(failed.stdout.toString()).toContain(secretId);
+        },
+      );
       expect(Str.split("\n")(Str.trim((await run(deploy)).stdout.toString()))).toEqual([
         "false",
         `sha256:${Str.repeat(64)("b")}`,

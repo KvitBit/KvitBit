@@ -1090,6 +1090,13 @@ const validateServerRuntimeEnvImpl = (
   const prerequisites = validateBootPrerequisites(env, envMap, workload);
   if (!prerequisites.ok) return prerequisites;
 
+  const googleSecret = envMap["GOOGLE_CLIENT_SECRET"];
+  const google = resolveGoogleOAuth(
+    envMap["GOOGLE_CLIENT_ID"],
+    googleSecret === undefined ? undefined : Redacted.make(googleSecret),
+  );
+  if (!google.ok) return google;
+
   const appOrigin = validateAppOrigin(env, envMap["APP_ORIGIN"]);
   if (!appOrigin.ok) return appOrigin;
 
@@ -1144,6 +1151,30 @@ export const validateServerRuntimeEnv: {
 
 const optionalEnvString = (name: string): Effect.Effect<string | undefined, Config.ConfigError> =>
   Effect.map(Config.option(Config.String(name)), Option.getOrUndefined);
+
+const resolveGoogleOAuth = (
+  rawClientId: string | undefined,
+  rawClientSecret: Redacted.Redacted<string> | undefined,
+) => {
+  const clientId = trimOptional(rawClientId);
+  const hasSecret =
+    rawClientSecret !== undefined &&
+    rawClientSecret.pipe(Redacted.value, trimOptional) !== undefined;
+  if (clientId === undefined && !hasSecret) return ok(undefined);
+  if (clientId === undefined || !hasSecret || rawClientSecret === undefined) {
+    return fail(
+      "GOOGLE_CLIENT_ID/GOOGLE_CLIENT_SECRET",
+      "Set both Google OAuth credentials together",
+    );
+  }
+  return ok({ clientId, clientSecret: rawClientSecret });
+};
+
+export const loadGoogleOAuth = Effect.gen(function* () {
+  const clientId = yield* optionalEnvString("GOOGLE_CLIENT_ID");
+  const secret = yield* Config.option(Config.Redacted("GOOGLE_CLIENT_SECRET"));
+  return yield* liftValidation(resolveGoogleOAuth(clientId, Option.getOrUndefined(secret)));
+});
 
 /** Reads and resolves `KvitbitEnv` from the active Effect `ConfigProvider`. */
 export const loadKvitbitEnv: Effect.Effect<KvitbitEnv, Config.ConfigError> = Effect.gen(
@@ -1416,6 +1447,8 @@ export const loadBootRuntimeConfig = (
       KVITBIT_GCS_PROJECT: yield* optionalEnvString("KVITBIT_GCS_PROJECT"),
       KVITBIT_BOT_PROTECTION_MODE: yield* optionalEnvString("KVITBIT_BOT_PROTECTION_MODE"),
       ALTCHA_HMAC_KEY: yield* optionalEnvString("ALTCHA_HMAC_KEY"),
+      GOOGLE_CLIENT_ID: yield* optionalEnvString("GOOGLE_CLIENT_ID"),
+      GOOGLE_CLIENT_SECRET: yield* optionalEnvString("GOOGLE_CLIENT_SECRET"),
     });
     for (const key of PUSH_ENV_VARS) {
       envMap[key] = yield* optionalEnvString(key);

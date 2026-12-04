@@ -62,6 +62,61 @@ const mockFetch = (handle: (...args: Parameters<typeof fetch>) => Response | Pro
   );
 
 describe("Account & Security page (Screen 22)", () => {
+  test("hides Google controls when the provider is disabled for a linked account", async () => {
+    const route: Account.Route = { _tag: "Account", tab: "security" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const { model } = Account.init(route, ctx);
+    const loaded = Account.update(
+      model,
+      Account.Message.GotAccounts({ seq: 1, hasPassword: false, googleAccount: "linked-google" }),
+      ctx,
+    ).model;
+    const disabled = Account.update(
+      loaded,
+      Account.Message.GotGoogleConfig({ enabled: false, callbackError: "failed" }),
+      ctx,
+    ).model;
+    expect(disabled.security.googleAccount).toBe("linked-google");
+    expect(await renderText((send) => Account.view(disabled, ctx, send))).not.toContain("Google");
+    expect(
+      Account.update(disabled, Account.Message.ClickedUnlinkGoogle(), ctx).commands,
+    ).toBeUndefined();
+  });
+
+  test("explains the server's refusal to unlink the last sign-in method", async () => {
+    const route: Account.Route = { _tag: "Account", tab: "security" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const initial = Account.init(route, ctx);
+    const wire = mockWire(async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path === "/api/auth/list-accounts") {
+        return Response.json([{ providerId: "google", id: "linked-google" }]);
+      }
+      expect(path).toBe("/api/auth/unlink-account");
+      expect(await request.json()).toEqual({ accountId: "linked-google" });
+      return Response.json({ code: "FAILED_TO_UNLINK_LAST_ACCOUNT" }, { status: 400 });
+    });
+    try {
+      const accounts = await runCommand(initial.commands, "LoadAccounts");
+      const loaded = Account.update(initial.model, accounts, ctx).model;
+      expect(loaded.security.googleAccount).toBe("linked-google");
+      const enabled = Account.update(
+        loaded,
+        Account.Message.GotGoogleConfig({ enabled: true, callbackError: null }),
+        ctx,
+      ).model;
+      const unlinking = Account.update(enabled, Account.Message.ClickedUnlinkGoogle(), ctx);
+      const result = await runCommand(unlinking.commands, "UnlinkGoogle");
+      const refused = Account.update(unlinking.model, result, ctx).model;
+      expect(refused.security.googleAccount).toBe("linked-google");
+      expect(refused.security.googleBusy).toBe(false);
+      const html = await renderText((send) => Account.view(refused, ctx, send));
+      expect(html).toContain("Set up another sign-in method before unlinking Google.");
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
   test("reports an empty JSON profile response as a failed save", async () => {
     const route: Account.Route = { _tag: "Account", tab: "profile" };
     const ctx = ctxFor({ route, locale: "en" });
@@ -534,7 +589,7 @@ describe("Account & Security page (Screen 22)", () => {
     expect(ok.model.security.savingPassword).toBe(true);
   });
 
-  test("blocks removing the final passkey while password status is unknown or password is absent", async () => {
+  test("keeps a final passkey when no other enabled sign-in method is known", async () => {
     const route: Account.Route = { _tag: "Account", tab: "security" };
     const ctx = ctxFor({ route, locale: "en" });
     const passkeys = [{ id: "key-1", name: null, deviceType: "singleDevice" }];
@@ -565,6 +620,26 @@ describe("Account & Security page (Screen 22)", () => {
       expect(Account.update(model, ask, ctx).model.security.removingId).toBeNull();
       const rendered = await renderText((send) => Account.view(model, ctx, send));
       expect(rendered).toMatch(disabledRemoveButtonPattern);
+
+      accounts = [{ providerId: "google", id: "linked-google" }];
+      const loadGoogle = Account.update(model, Account.Message.ClickedRetry(), ctx);
+      model = Account.update(
+        loadGoogle.model,
+        await runCommand(loadGoogle.commands, "LoadAccounts"),
+        ctx,
+      ).model;
+      model = Account.update(
+        model,
+        await runCommand(loadGoogle.commands, "LoadPasskeys"),
+        ctx,
+      ).model;
+      expect(Account.update(model, ask, ctx).model.security.removingId).toBeNull();
+      const googleEnabled = Account.update(
+        model,
+        Account.Message.GotGoogleConfig({ enabled: true, callbackError: null }),
+        ctx,
+      ).model;
+      expect(Account.update(googleEnabled, ask, ctx).model.security.removingId).toBe("key-1");
 
       accounts = [{ providerId: "credential" }];
       const retry = Account.update(model, Account.Message.ClickedRetry(), ctx);

@@ -273,10 +273,16 @@ mock.module("expo-linking", () => ({
 
 mock.module("expo-crypto", () => ({
   CryptoDigestAlgorithm: { SHA256: "SHA-256" },
+  CryptoEncoding: { BASE64: "base64" },
   randomUUID: SecureRandom.uuidV4Unsafe,
   getRandomBytes: SecureRandom.randomBytesUnsafe,
-  digestStringAsync: (_algorithm: string, value: string) =>
-    resolve(() => Bun.CryptoHasher.hash("sha256", value, "hex")),
+  getRandomBytesAsync: (byteCount: number) =>
+    resolve(() => SecureRandom.randomBytesUnsafe(byteCount)),
+  digestStringAsync: (
+    _algorithm: string,
+    value: string,
+    options?: { readonly encoding?: "hex" | "base64" },
+  ) => resolve(() => Bun.CryptoHasher.hash("sha256", value, options?.encoding ?? "hex")),
   digest: (_algorithm: string, data: Uint8Array) =>
     resolve(() => {
       const digest = Bun.CryptoHasher.hash("sha256", data);

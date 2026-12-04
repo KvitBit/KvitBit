@@ -1733,8 +1733,8 @@
       "skill": "verify-deploy-config",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "4afaaf36",
-      "command": "bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts",
+      "syncCommit": "988e3b6d",
+      "command": "bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts ./test/runtime/google-oauth-config.test.ts",
       "coveredFiles": [
         {
           "path": "apps/server/src/app.ts",
@@ -1742,7 +1742,7 @@
         },
         {
           "path": "apps/server/src/config-contract.ts",
-          "sha256": "46e133245dd6f5d71ceb5ca48b955e1461a151f470f699da982100210a9b46cb"
+          "sha256": "731862b44c32aff3ee975e978adf0d8af63339fab23c2bd5289f94a7ef69b257"
         },
         {
           "path": "apps/server/src/config.ts",
@@ -1750,7 +1750,7 @@
         },
         {
           "path": "apps/server/src/http/config.ts",
-          "sha256": "675d4e20dcefca8c9399b700dc607806bcd032c57944ee7382ebf40892fae380"
+          "sha256": "d755204cd6eea828a582857b5e903ae291a980495bcfbf91c9112ddc98034be7"
         },
         {
           "path": "apps/server/src/main.ts",
@@ -1798,7 +1798,7 @@
         },
         {
           "path": "infra/alchemy/src/config.ts",
-          "sha256": "227cfe9af46bd6f7a1e024c7ab19136d6468a093c5aa0af0fff7b6c3d57dcba4"
+          "sha256": "e4d92aa2d986ecabee43226200b6398a4a741c878c1ad2279d1e62344edbbca7"
         },
         {
           "path": "infra/alchemy/src/env.ts",
@@ -1813,8 +1813,12 @@
           "sha256": "974de2e7ec8f4f5ea01cc57d17fa5a00ae9a4265a328545c89221a0bf794e158"
         },
         {
+          "path": "infra/alchemy/src/resources/foundation.ts",
+          "sha256": "07fa2bd7e7813d1795399b41728b1cb5c0d58eab868ec3faa4d42905c913a9f8"
+        },
+        {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "ec6be5dd4d0495ccfed5c149015067657d335446b77167bc30fa67942b1da666"
+          "sha256": "3d151627bd40a6126bc87161c1a0df1a861fa48c37519f3860c397ce1e0adffe"
         }
       ],
       "guardedSymbols": [
@@ -1839,6 +1843,8 @@
         "validateServerRuntimeEnv",
         "loadBootRuntimeConfig",
         "loadBotProtectionConfig",
+        "resolveGoogleOAuth",
+        "loadGoogleOAuth",
         "RuntimeEnv",
         "mergeRuntimeEnvSources",
         "makeRuntimeEnvLayer",
@@ -1861,6 +1867,9 @@
         "makeStackEnvLayer",
         "composeStackEnvLayers",
         "defaultSecretBindings",
+        "validateProdGoogleSecrets",
+        "secretDeclarations",
+        "secretAccessorGrants",
         "serverPlainEnv",
         "serverSecretEnv",
         "runnerPlainEnv",
@@ -1878,7 +1887,7 @@
         "makeWebhookLayers",
         "WebhookPortsLive"
       ],
-      "bounds": "49 (KVITBIT_ENV x NODE_ENV) pairs; 295,680 server/worker runtime env states + 990 bot protection states (75 direct, 840 runtime, 75 live HttpConfigLive/BotProtectionLive parity) + 405 core secret/dynamic & composed opt-out/exact-key/sparse-array/boundary/upgrade states; 780 real Effect layer builds (280 email, 20 blob, 480 mobile); 215,040 Alchemy stack states + 2,688 Alchemy bot-protection & bootstrap states + 1,024 full 2^5 bootstrap-flag combinations + 38 core consumer & live loadStackConfig opt-out checks with cross-layer server+worker soundness; 423,360 deploy.yml preflight states + 3,360 preflight bot-protection & bootstrap states + 1,024 full 2^5 bootstrap-flag combinations + 106 GCP/bool/opt-out/repo-vars checks with 3-layer soundness; push: 4,800 resolvePushConfig states x (direct + server + worker validateServerRuntimeEnv) + 5 default-disabled + 5 live loadBootRuntimeConfig + 41 real makePushLayers builds; webhooks: 90 resolveWebhookConfig states x (direct + server + worker validateServerRuntimeEnv) + 5 default-disabled + 6 live loadBootRuntimeConfig + 35 real makeWebhookLayers builds (959,311 total exhaustive cases)",
+      "bounds": "49 (KVITBIT_ENV x NODE_ENV) pairs; 295,680 server/worker runtime env states + 990 bot protection states (75 direct, 840 runtime, 75 live HttpConfigLive/BotProtectionLive parity) + 405 core secret/dynamic & composed opt-out/exact-key/sparse-array/boundary/upgrade states; 780 real Effect layer builds (280 email, 20 blob, 480 mobile); 215,040 Alchemy stack states + 2,688 Alchemy bot-protection & bootstrap states + 1,024 full 2^5 bootstrap-flag combinations + 38 core consumer & live loadStackConfig opt-out checks with cross-layer server+worker soundness; 423,360 deploy.yml preflight states + 3,360 preflight bot-protection & bootstrap states + 1,024 full 2^5 bootstrap-flag combinations + 106 GCP/bool/opt-out/repo-vars checks with 3-layer soundness; push: 4,800 resolvePushConfig states x (direct + server + worker validateServerRuntimeEnv) + 5 default-disabled + 5 live loadBootRuntimeConfig + 41 real makePushLayers builds; webhooks: 90 resolveWebhookConfig states x (direct + server + worker validateServerRuntimeEnv) + 5 default-disabled + 6 live loadBootRuntimeConfig + 35 real makeWebhookLayers builds plus Google OAuth over 9 credential pairs each checked at server boot, worker boot and the live loader, and presence and server-only binding checks for each production Google secret",
       "assumptions": [
         "Representative values stand for each equivalence class (origin, EMAIL_FROM, SMTP URL, domain); live network/credential validity and Secret Manager ENABLED state are outside pure config verification",
         "Cross-layer soundness substitutes synthetic valid non-empty strings for Secret Manager refs",
@@ -1886,7 +1895,7 @@
       ],
       "toolVersions": {
         "bun": "1.4.2",
-        "effect": "4.1.4"
+        "effect": "4.2.0"
       }
     }
   ]

@@ -16,6 +16,8 @@ import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import { HttpConfig } from "../http/config";
 import { JSON_BODY_MAX_BYTES } from "../http/edge/middleware";
+import { RateLimiter } from "../http/edge/RateLimiter";
+import { clientIp } from "../http/edge/request";
 import {
   canSubmitFeedback,
   type FeedbackConfig,
@@ -24,11 +26,16 @@ import {
 } from "../http/feedback/access";
 import { AuthServer } from "./AuthServer";
 import { fromAuthPromise, withDrizzleSqlContext } from "./drizzleBridge";
+import { makeGoogleMobileHandler } from "./googleMobile";
 
 const bodyTooLarge = { BodyTooLarge: true };
 const METHODS_WITHOUT_BODY = new Set(["GET", "HEAD"]);
 
 const isString = Schema.is(Schema.String);
+const isGoogleMobilePath = Str.startsWith("/api/auth/google-mobile/");
+const isGoogleCallback = (request: Request, path: string) =>
+  request.method === "GET" && path === "/api/auth/callback/google";
+const mobileGoogleRate = { max: 30, windowSeconds: 60 };
 
 const toWebRequest = Effect.fn("toAuthWebRequest")(function* (
   request: HttpServerRequest.HttpServerRequest,
@@ -110,6 +117,8 @@ export const AuthRoutesLive = HttpRouter.use(
     const auth = yield* AuthServer;
     const config = yield* HttpConfig;
     const sql = yield* SqlClient.SqlClient;
+    const limiter = yield* RateLimiter;
+    const dispatch = makeAuthDispatch(auth, config, sql, limiter);
 
     const handleAuth = Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
@@ -125,8 +134,10 @@ export const AuthRoutesLive = HttpRouter.use(
           ? oversized
           : HttpServerResponse.empty({ status: 400 });
       }
-      const webRes = yield* withDrizzleSqlContext(() => auth.handler(webReq.success)).pipe(
-        Effect.orDie,
+      const webRes = yield* dispatch(
+        webReq.success,
+        url.pathname,
+        clientIp(request, config.trustedProxyHops),
       );
       return yield* fromWebResponse(
         webRes,
@@ -154,3 +165,31 @@ export const AuthRoutesLive = HttpRouter.use(
     yield* router.add("GET", "/.well-known/oauth-authorization-server/api/auth", handleWellKnown);
   }),
 );
+
+function makeAuthDispatch(
+  auth: AuthServer["Service"],
+  config: HttpConfig["Service"],
+  sql: SqlClient.SqlClient,
+  limiter: RateLimiter["Service"],
+) {
+  const betterAuth = (request: Request) =>
+    withDrizzleSqlContext(() => auth.handler(request)).pipe(Effect.orDie);
+  if (config.googleOAuth === undefined) {
+    return (request: Request, _path: string, _ip: string) => betterAuth(request);
+  }
+
+  const googleMobile = makeGoogleMobileHandler({ auth, sql, origin: config.appOrigin });
+  return Effect.fn("dispatchGoogleMobile")(function* (request: Request, path: string, ip: string) {
+    if (isGoogleMobilePath(path)) {
+      const rate = yield* limiter.consume(`google-mobile:${ip}`, mobileGoogleRate);
+      if (!rate.allowed)
+        return new Response(null, {
+          status: 429,
+          headers: { "retry-after": String(rate.retryAfterSeconds) },
+        });
+      return yield* googleMobile(request);
+    }
+    if (isGoogleCallback(request, path)) return yield* googleMobile(request);
+    return yield* betterAuth(request);
+  });
+}

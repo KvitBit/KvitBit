@@ -46,6 +46,49 @@ const decodeDemoShare = (token: string): SharedDocumentView => {
 };
 
 describe("Auth page (Screen 02)", () => {
+  const googleInvitationRoutes: ReadonlyArray<Auth.Route> = [
+    { _tag: "SignIn", returnTo: "/invite/invited-user" },
+    { _tag: "SignUp", invitation: "invited-user" },
+  ];
+
+  test.each(googleInvitationRoutes)("passes the invitation token from %j", async (route) => {
+    const ctx = ctxFor({ route, locale: "en", session: anonymous });
+    const { model } = Auth.init(route, ctx);
+    expect(Auth.update(model, Auth.Message.ClickedGoogle(), ctx).commands).toBeUndefined();
+    const enabled = Auth.update(
+      model,
+      Auth.Message.GotGoogleConfig({ enabled: true, callbackError: null }),
+      ctx,
+    ).model;
+    const ready = Auth.update(enabled, Auth.Message.ToggledTerms({ checked: true }), ctx).model;
+    const starting = Auth.update(ready, Auth.Message.ClickedGoogle(), ctx);
+    let observed: Request | undefined;
+    const wire = mockWire((request) => {
+      observed = request;
+      return Response.json({ url: "https://example.test/invalid-provider", redirect: true });
+    });
+    try {
+      const result = await run(starting.commands?.[0]);
+      expect(observed?.method).toBe("POST");
+      expect(observed?.url).toEndWith("/api/auth/sign-in/social");
+      expect(await observed?.json()).toMatchObject({
+        provider: "google",
+        callbackURL: "/invite/invited-user",
+        errorCallbackURL:
+          route._tag === "SignIn"
+            ? "/sign-in?returnTo=%2Finvite%2Finvited-user&googleAuth=failed"
+            : "/sign-up?invitation=invited-user&googleAuth=failed",
+        additionalData: { invitationToken: "invited-user" },
+      });
+      expect(result).toEqual(Auth.Message.StartedGoogle({ redirected: false }));
+      const failed = Auth.update(starting.model, result, ctx).model;
+      expect(failed.submitting).toBe(false);
+      expect(failed.localError).toBe("Google sign-in failed. Try again.");
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
   test("keeps a live region mounted after a no-challenge response", async () => {
     const route: Auth.Route = { _tag: "ResetPassword" };
     const ctx = ctxFor({ route, locale: "en", session: anonymous });

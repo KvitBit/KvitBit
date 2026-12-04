@@ -14,6 +14,7 @@ import { runFeatureEffect } from "../ui-effect";
 import { checkEmailHref } from "./auth-links";
 import type { AuthClient } from "./auth-port";
 import { BotProofWidget } from "./bot-proof-widget";
+import { GoogleSignInButton } from "./google-sign-in-button";
 import { useAuthClient } from "./use-auth-client";
 import { type BotProofHandle, useBotProof } from "./use-bot-proof";
 
@@ -218,6 +219,9 @@ function useSignInForm(props: SignInScreenProps) {
     activeBot: mode === "password" ? signInBot : magicBot,
     onSubmit: mode === "password" ? handlePasswordSubmit : handleMagicLinkSubmit,
     handlePasskey,
+    returnTo,
+    setBusy,
+    setErrorBanner,
   };
 }
 
@@ -237,6 +241,9 @@ export function SignInScreen(props: SignInScreenProps) {
     activeBot,
     onSubmit,
     handlePasskey,
+    returnTo,
+    setBusy,
+    setErrorBanner,
   } = useSignInForm(props);
 
   return (
@@ -246,6 +253,14 @@ export function SignInScreen(props: SignInScreenProps) {
       {magicSent ? (
         <Banner tone="info" text={t("auth.checkEmail.body", { email: Str.trim(email) })} />
       ) : null}
+
+      <GoogleSignInButton
+        mode="signin"
+        returnTo={returnTo}
+        busy={busy}
+        setBusy={setBusy}
+        setErrorBanner={setErrorBanner}
+      />
 
       <Card>
         <SegmentedChoice<SignInMode>

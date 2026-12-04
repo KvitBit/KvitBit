@@ -7,11 +7,18 @@ import { UiSchema } from "@effect/ui";
 import { InvitationPeek, InvitationToken, WorkspaceSummary } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format, I18n } from "@kvitbit/ui-port";
+import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { Failure } from "../../app/api";
-import { defineApiCommand } from "../../app/commands";
+import { apiCommand, defineApiCommand } from "../../app/commands";
+import {
+  GoogleCallbackError,
+  googleCopy,
+  loadGoogleSignIn,
+  startGoogleAuth,
+} from "../../app/google-auth";
 import { copy, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import {
@@ -40,6 +47,9 @@ export const Model = Schema.Struct({
   peek: InviteRemote,
   acceptSeq: Remote.Seq,
   accepting: Schema.Boolean,
+  googleEnabled: Schema.Boolean,
+  startingGoogle: Schema.Boolean,
+  googleError: GoogleCallbackError,
   acceptFailure: Schema.NullOr(Failure),
   declined: Schema.Boolean,
   acceptedWorkspace: Schema.NullOr(WorkspaceSummary),
@@ -47,6 +57,9 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
+  GotGoogleConfig: { enabled: Schema.Boolean, callbackError: GoogleCallbackError },
+  ClickedGoogle: {},
+  StartedGoogle: { redirected: Schema.Boolean },
   GotPeek: { seq: Remote.Seq, peek: InvitationPeek },
   FailedPeek: { seq: Remote.Seq, failure: Failure },
   ClickedRetry: {},
@@ -106,6 +119,11 @@ const AcceptInvite = defineApiCommand({
 });
 
 const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> => {
+  const config = apiCommand(
+    Message,
+    "Invitation.GoogleConfig",
+    loadGoogleSignIn(Message.GotGoogleConfig),
+  );
   if (ctx.initialData?._tag === "Invitation" && ctx.initialData.token === route.token) {
     return {
       model: {
@@ -114,10 +132,14 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
         peek: Remote.loaded(ctx.initialData.peek),
         acceptSeq: 0,
         accepting: false,
+        googleEnabled: false,
+        startingGoogle: false,
+        googleError: null,
         acceptFailure: null,
         declined: false,
         acceptedWorkspace: null,
       },
+      commands: [config],
     };
   }
   const peek = Remote.load(Remote.idle);
@@ -129,11 +151,14 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
       peek,
       acceptSeq: 0,
       accepting: false,
+      googleEnabled: false,
+      startingGoogle: false,
+      googleError: null,
       acceptFailure: null,
       declined: false,
       acceptedWorkspace: null,
     },
-    commands: [FetchPeek({ token: route.token, seq })],
+    commands: [FetchPeek({ token: route.token, seq }), config],
   };
 };
 
@@ -142,12 +167,42 @@ export const init: {
   (route: Route, _ctx: PageContext): PageReturn<Model, Message>;
 } = Fn.dual(2, initImpl);
 
-const updateImpl = (
-  model: Model,
-  message: Message,
-  _ctx: PageContext,
-): PageReturn<Model, Message> =>
+const updateImpl = (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> =>
   Message.match(message, {
+    GotGoogleConfig: ({ enabled, callbackError }) => ({
+      model: { ...model, googleEnabled: enabled, googleError: callbackError },
+    }),
+    ClickedGoogle: () => {
+      if (
+        !model.googleEnabled ||
+        model.startingGoogle ||
+        ctx.session._tag !== "Anonymous" ||
+        Remote.dataOf(model.peek)?.status !== "pending" ||
+        model.declined
+      )
+        return { model };
+      return {
+        model: { ...model, startingGoogle: true, googleError: null },
+        commands: [
+          apiCommand(
+            Message,
+            "Invitation.StartGoogle",
+            startGoogleAuth({
+              path: "/sign-in/social",
+              callbackURL: href(model.route),
+              errorPath: href(model.route),
+              invitationToken: model.token,
+            }).pipe(Effect.map((redirected) => Message.StartedGoogle({ redirected }))),
+          ),
+        ],
+      };
+    },
+    StartedGoogle: ({ redirected }) =>
+      redirected
+        ? { model }
+        : {
+            model: { ...model, startingGoogle: false, googleError: "failed" },
+          },
     GotPeek: ({ seq, peek }) => ({
       model: { ...model, peek: Remote.succeed(model.peek, seq, peek) },
     }),
@@ -312,6 +367,14 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
         {model.acceptFailure !== null
           ? [<Banner text={failureMessage(t, model.acceptFailure)} tone="error" />]
           : []}
+        {model.googleError !== null
+          ? [
+              <Banner
+                text={googleCopy({ locale: ctx.locale, key: model.googleError })}
+                tone="error"
+              />,
+            ]
+          : []}
         {invitationActions(model, ctx, send, t, peek, wrongAccount)}
       </Card>
     </div>
@@ -367,6 +430,16 @@ const invitationActions = (
           variant="secondary"
         />
       </div>,
+      ...(model.googleEnabled
+        ? [
+            <Button
+              label={googleCopy({ locale: ctx.locale, key: "continue" })}
+              variant="secondary"
+              busy={model.startingGoogle}
+              onClick={send(Message.ClickedGoogle())}
+            />,
+          ]
+        : []),
     ];
   if (wrongAccount)
     return [

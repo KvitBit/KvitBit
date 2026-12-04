@@ -42,7 +42,12 @@ import {
 } from "@kvitbit/db/schema";
 import { type BetterAuthOptions, type BetterAuthPlugin, betterAuth, type User } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import {
+  APIError,
+  createAuthMiddleware,
+  getAuthoritativeSessionFromCtx,
+  getOAuthState,
+} from "better-auth/api";
 import { bearer, magicLink } from "better-auth/plugins";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -55,6 +60,7 @@ import * as Schema from "effect/Schema";
 import type { BotProtection } from "../altcha";
 import { API_KEY_PREFIX } from "./api-key";
 import type { EmailRateLimiter } from "./email-rate-limit";
+import { googleEmailAllowed } from "./google-email";
 import { generateId } from "./ids";
 
 /** The Better Auth tables of `@kvitbit/db`, keyed by the model names the adapter looks up. */
@@ -126,6 +132,14 @@ export interface AuthConfig {
   /** Public origin Better Auth runs under, e.g. `https://kvitbit.example`. */
   readonly baseURL: string;
   readonly secret: Redacted.Redacted<string>;
+  readonly googleOAuth?:
+    | {
+        readonly clientId: string;
+        readonly clientSecret: Redacted.Redacted<string>;
+      }
+    | undefined;
+  readonly lockSignInMethods?: (userId: string) => Promise<void>;
+  readonly verifyGoogleInvitation?: (token: string, email: string) => Promise<boolean>;
   /** A Drizzle Postgres database over the `@kvitbit/db` schema. */
   readonly db: Parameters<typeof drizzleAdapter>[0];
   /** Passkey relying party id: the host (section 2.7). */
@@ -162,13 +176,13 @@ export interface AuthConfig {
    * Transport for fetching Client ID Metadata Documents. Defaults to the cimd package's Node
    * fetch, which resolves DNS once, refuses private addresses and never follows redirects.
    */
-  readonly fetchClientMetadata?: ClientMetadataResourceFetch;
+  readonly fetchClientMetadata?: ClientMetadataResourceFetch | undefined;
   /** Bot protection for `BOT_PROTECTED_PATHS`; a self-host opt-out passes `NoopBotProtection`. */
   readonly botProtection: BotProtection["Service"];
   /** Per-email limit for `BOT_PROTECTED_PATHS` (`makeEmailRateLimiter`). */
   readonly emailRateLimiter: EmailRateLimiter;
   /** Further before hooks (invitation lock, ...), run after the guards with native semantics. */
-  readonly beforeHooks?: ReadonlyArray<BeforeHook>;
+  readonly beforeHooks?: ReadonlyArray<BeforeHook> | undefined;
 }
 
 /**
@@ -588,6 +602,137 @@ export const securityNoticeHook = (config: AuthConfig): AfterHook => ({
   ),
 });
 
+const googleProviders = (config: AuthConfig) => {
+  const creds = config.googleOAuth;
+  if (creds === undefined) return {};
+  return {
+    google: { clientId: creds.clientId, clientSecret: Redacted.value(creds.clientSecret) },
+  };
+};
+
+type ValidateUserInfo = NonNullable<NonNullable<BetterAuthOptions["user"]>["validateUserInfo"]>;
+
+const validateGoogleUserInfo =
+  (config: AuthConfig): ValidateUserInfo =>
+  ({ user: candidate, source }) =>
+    runAuthPromise(
+      Effect.gen(function* () {
+        const oauth = source.oauth;
+        if (oauth?.providerId !== "google") return;
+        const email = candidate.email;
+        if (oauth.profile?.["email_verified"] !== true || !isNonEmptyString(email)) {
+          return { error: "google_email_not_verified" };
+        }
+
+        const state = yield* Effect.promise(getOAuthState);
+        const token = state?.["invitationToken"];
+        const hostedDomain = oauth.profile["hd"];
+        const allowed = googleEmailAllowed({
+          email,
+          hostedDomain: isNonEmptyString(hostedDomain) ? hostedDomain : undefined,
+          confirmingInvitation: token !== undefined,
+          signingInWithLinkedAccount: source.action === "sign-in",
+          linkingFromSession: state?.link !== undefined,
+        });
+        if (!allowed) return { error: "google_email_not_authoritative" };
+        if (token === undefined) return;
+
+        const verify = config.verifyGoogleInvitation;
+        if (
+          verify !== undefined &&
+          isNonEmptyString(token) &&
+          (yield* Effect.promise(() => verify(token, email)))
+        )
+          return;
+        return { error: "google_invitation_email_mismatch" };
+      }),
+    );
+
+const sessionBearer = bearer();
+const [authorizeBearer] = sessionBearer.hooks.before;
+
+const readDeletionSession = Effect.fn("readDeletionSession")(function* (
+  ctx: Parameters<typeof getAuthoritativeSessionFromCtx>[0],
+) {
+  // Before hooks run against the original headers until all hooks return.
+  const bearerContext =
+    authorizeBearer === undefined
+      ? undefined
+      : yield* Effect.promise(() => authorizeBearer.handler({ ...ctx, returnHeaders: false }));
+  return yield* Effect.promise(() =>
+    getAuthoritativeSessionFromCtx({
+      ...ctx,
+      headers: bearerContext?.context.headers ?? ctx.headers,
+    }),
+  );
+});
+
+const browserGoogleOnly: BeforeHook = {
+  matcher: (ctx) =>
+    (ctx.path === "/sign-in/social" || ctx.path === "/link-social") &&
+    ctx.body?.provider === "google" &&
+    ctx.body.idToken !== undefined,
+  handler: createAuthMiddleware(() =>
+    runAuthPromise(Effect.fail(new APIError("BAD_REQUEST", { code: "GOOGLE_REDIRECT_REQUIRED" }))),
+  ),
+};
+
+const unlinkAccountPath = "/unlink-account";
+const deletePasskeyPath = "/passkey/delete-passkey";
+
+const lastSignInMethod = () =>
+  new APIError("BAD_REQUEST", {
+    code: "FAILED_TO_UNLINK_LAST_ACCOUNT",
+  });
+
+const checkSignInMethodDeletion = Effect.fn("checkSignInMethodDeletion")(function* (
+  ctx: Parameters<typeof getAuthoritativeSessionFromCtx>[0],
+  userId: string,
+  googleEnabled: boolean,
+) {
+  const accounts = yield* Effect.promise(() => ctx.context.internalAdapter.findAccounts(userId));
+  const removingGoogle = ctx.path === unlinkAccountPath;
+  if (removingGoogle) {
+    const target = Arr.findFirst(accounts, (entry) => entry.id === ctx.body?.accountId);
+    if (Option.isNone(target)) return;
+    if (target.value.providerId !== "google") return yield* Effect.fail(lastSignInMethod());
+  }
+  const hasBackupAccount = Arr.some(accounts, (entry) =>
+    entry.providerId === "credential"
+      ? Boolean(entry.password)
+      : googleEnabled && !removingGoogle && entry.providerId === "google",
+  );
+  if (hasBackupAccount) return;
+
+  const passkeys = yield* Effect.promise(() =>
+    ctx.context.adapter.findMany<{ id: string }>({
+      model: "passkey",
+      where: [{ field: "userId", value: userId }],
+    }),
+  );
+  const removedPasskey = removingGoogle ? undefined : ctx.body?.id;
+  if (Arr.every(passkeys, (key) => key.id === removedPasskey))
+    return yield* Effect.fail(lastSignInMethod());
+});
+
+const signInMethodGuard = (config: AuthConfig): BeforeHook => ({
+  matcher: (ctx) => ctx.path === unlinkAccountPath || ctx.path === deletePasskeyPath,
+  handler: createAuthMiddleware((ctx) =>
+    runAuthPromise(
+      Effect.gen(function* () {
+        const activeSession = yield* readDeletionSession(ctx);
+        if (activeSession === null) {
+          return yield* Effect.fail(new APIError("UNAUTHORIZED", { code: "UNAUTHORIZED" }));
+        }
+        const userId = activeSession.user.id;
+        const lock = config.lockSignInMethods;
+        if (lock !== undefined) yield* Effect.promise(() => lock(userId));
+        yield* checkSignInMethodDeletion(ctx, userId, config.googleOAuth !== undefined);
+      }),
+    ),
+  ),
+});
+
 /** The Better Auth options `makeAuth` passes; exported for inspection in tests. */
 export const authOptions = (config: AuthConfig) => {
   const baseOrigin = new URL(config.baseURL).origin;
@@ -602,6 +747,8 @@ export const authOptions = (config: AuthConfig) => {
         emailRateLimitHook(config.emailRateLimiter),
         oauthAuthorizeHook(config.mcpResource),
         oauthRegisterHook,
+        browserGoogleOnly,
+        signInMethodGuard(config),
       ],
     },
   } satisfies BetterAuthPlugin;
@@ -620,6 +767,10 @@ export const authOptions = (config: AuthConfig) => {
       cookiePrefix: "kvitbit",
       database: { generateId: () => generateId() },
     },
+    socialProviders: googleProviders(config),
+    account: {
+      accountLinking: { allowUnlinkingAll: true },
+    },
     disabledPaths: [...API_KEY_PLUGIN_PATHS],
     emailAndPassword: {
       enabled: true,
@@ -634,6 +785,7 @@ export const authOptions = (config: AuthConfig) => {
       sendVerificationEmail: (data, request) => config.sendVerificationEmail(data, request),
     },
     user: {
+      validateUserInfo: validateGoogleUserInfo(config),
       changeEmail: {
         enabled: true,
         sendChangeEmailConfirmation: (data, request) =>
@@ -660,7 +812,7 @@ export const authOptions = (config: AuthConfig) => {
       magicLink({ sendMagicLink: (data) => config.sendMagicLink(data) }),
       // No `origin` override: the plugin checks the ceremony origin against `trustedOrigins`.
       passkey({ rpID: config.rpID, rpName: config.rpName ?? "Kvitbit" }),
-      bearer(),
+      sessionBearer,
       apiKeyPlugin(),
       oauthProvider({
         scopes: [...OAUTH_SCOPES],

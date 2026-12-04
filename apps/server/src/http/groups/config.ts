@@ -20,6 +20,7 @@ export const ConfigGroupLive = HttpApiBuilder.group(
     return handlers.handle("getConfig", () =>
       Effect.succeed({
         version: config.version,
+        googleSignInEnabled: config.googleOAuth !== undefined,
         botProtection: config.botProtection,
         analytics: {
           posthog:

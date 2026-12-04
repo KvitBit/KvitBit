@@ -1470,6 +1470,17 @@ describe("Foundation resources", () => {
     expect(Arr.map(secrets, (s) => s.secretId)).toContain("kvitbit-prod-better-auth-secret");
 
     const grants = secretAccessorGrants(config);
+    const bootstrapGrants = secretAccessorGrants({ ...config, bootstrapFoundation: true });
+    for (const secretId of ["kvitbit-prod-google-client-id", "kvitbit-prod-google-client-secret"]) {
+      expect(Arr.map(secrets, (secret) => secret.secretId)).not.toContain(secretId);
+      expect(Arr.map(bootstrapGrants, (grant) => grant.secretId)).not.toContain(secretId);
+      expect(
+        Arr.map(
+          Arr.filter(grants, (grant) => grant.secretId === secretId),
+          (grant) => grant.workload,
+        ),
+      ).toEqual(["server"]);
+    }
     const mobileSigningGrants = Arr.filter(
       grants,
       (g) => g.secretId === "kvitbit-prod-mobile-updates-signing-key",

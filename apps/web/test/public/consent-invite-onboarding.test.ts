@@ -133,6 +133,47 @@ describe("MCP OAuth 2.1 Consent page (Screen 05)", () => {
 });
 
 describe("Workspace Invitation Landing page (Screen 05)", () => {
+  test("passes the invitation token from the anonymous invitation page", async () => {
+    const route: Invitation.Route = { _tag: "Invitation", token: "demo-pending" };
+    const ctx = ctxFor({ route, locale: "en", session: anonymous });
+    const { model } = Invitation.init(route, ctx);
+    const peek = Effect.runSync(
+      Schema.decodeUnknownEffect(InvitationPeek)(
+        demoCall("GET", "/api/v1/invitations/demo-pending"),
+      ),
+    );
+    const enabled = Invitation.update(
+      model,
+      Invitation.Message.GotGoogleConfig({ enabled: true, callbackError: null }),
+      ctx,
+    ).model;
+    const ready = Invitation.update(
+      enabled,
+      Invitation.Message.GotPeek({ seq: 1, peek }),
+      ctx,
+    ).model;
+    const starting = Invitation.update(ready, Invitation.Message.ClickedGoogle(), ctx);
+    let observed: Request | undefined;
+    const wire = mockWire((request) => {
+      observed = request;
+      return Response.json({ url: "https://example.test/invalid-provider", redirect: true });
+    });
+    try {
+      const result = await run(starting.commands?.[0]);
+      expect(observed?.method).toBe("POST");
+      expect(observed?.url).toEndWith("/api/auth/sign-in/social");
+      expect(await observed?.json()).toMatchObject({
+        provider: "google",
+        callbackURL: "/invite/demo-pending",
+        errorCallbackURL: "/invite/demo-pending?googleAuth=failed",
+        additionalData: { invitationToken: "demo-pending" },
+      });
+      expect(result).toEqual(Invitation.Message.StartedGoogle({ redirected: false }));
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
   test("peeks invitation, handles accept -> ReloadSession, decline, and stale-seq", async () => {
     const route: Invitation.Route = { _tag: "Invitation", token: "demo-pending" };
     const ctx = ctxFor({ route, locale: "en", session: signedIn });

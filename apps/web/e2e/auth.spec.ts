@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import * as Str from "effect/String";
+import { defaultPrefs, serializePrefs } from "../src/app/prefs";
 
 const emailLinkOdkazPattern = /^(Email link|Odkaz e-mailem)$/;
 const passkeyStupovKlPattern = /^(Passkey|Přístupový klíč)$/;
@@ -83,6 +84,52 @@ const expireSilentWorker = async (page: Page) => {
 
 // Bun also discovers *.spec.ts, so register these tests only under Playwright.
 if (globalThis.Bun === undefined) {
+  for (const locale of ["en", "cs"] as const) {
+    for (const { path, code, message } of [
+      {
+        path: "/sign-in",
+        code: "google_email_not_authoritative",
+        message: { en: "Gmail or Google Workspace", cs: "Gmail nebo Google Workspace" },
+      },
+      {
+        path: "/sign-up",
+        code: "google_email_not_authoritative",
+        message: { en: "Account → Security", cs: "Účet → Zabezpečení" },
+      },
+      {
+        path: "/invite/demo-pending",
+        code: "google_email_not_authoritative",
+        message: { en: "Gmail or Google Workspace", cs: "Gmail nebo Google Workspace" },
+      },
+      {
+        path: "/invite/demo-pending",
+        code: "google_invitation_email_mismatch",
+        message: {
+          en: "does not match the invitation",
+          cs: "se neshoduje s adresou v pozvánce",
+        },
+      },
+      {
+        path: "/sign-in",
+        code: "access_denied",
+        message: {
+          en: "Google sign-in failed. Try again.",
+          cs: "Přihlášení přes Google se nezdařilo. Zkuste to znovu.",
+        },
+      },
+    ]) {
+      test(`shows Google callback errors for ${path} (${code}, ${locale})`, async ({ page }) => {
+        await page.addInitScript(
+          (prefs) => localStorage.setItem("kvitbit.prefs", prefs),
+          serializePrefs(defaultPrefs(locale)),
+        );
+        await page.route("**/api/auth/get-session", (route) => route.fulfill({ json: null }));
+        await page.goto(`${path}?googleAuth=failed&error=${code}`);
+        await expect(page.getByRole("alert").filter({ hasText: message[locale] })).toBeVisible();
+      });
+    }
+  }
+
   for (const { path, scope } of [
     { path: "/sign-in", scope: "sign_in" },
     { path: "/sign-up", scope: "sign_up" },
