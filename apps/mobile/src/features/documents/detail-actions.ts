@@ -283,6 +283,26 @@ const handleCancel = Effect.fn("handleCancel")(function* (
   }
 }, runFeatureEffect);
 
+/** Shared by the send preview and the send itself, so the preview covers what is sent. */
+export const sendPayload = (values: SendEmailFormValues) => {
+  const destination = {
+    to: [...values.to],
+    language: values.language,
+    purpose: values.purpose,
+  };
+  return values.purpose === "document"
+    ? { ...destination, reminders: values.reminders }
+    : destination;
+};
+
+/** Shared by the credit note preview and the correction itself. */
+export const correctionPayload = (values: CreditNoteFormValues) => {
+  const correction = { reason: values.reason, lines: values.lines };
+  return values.correctedOn === undefined
+    ? correction
+    : { ...correction, correctedOn: values.correctedOn };
+};
+
 const handleIssueFinalInvoice = Effect.fn("handleIssueFinalInvoice")(function* (
   context: DetailActionContext,
   doc: DocumentView,
@@ -290,6 +310,7 @@ const handleIssueFinalInvoice = Effect.fn("handleIssueFinalInvoice")(function* (
   const {
     workspace,
     i18n,
+    run,
     runMutation,
     overlay,
     setBusyAction,
@@ -297,13 +318,29 @@ const handleIssueFinalInvoice = Effect.fn("handleIssueFinalInvoice")(function* (
     reportError,
     reloadDocument,
   } = context;
-  const { t, locale } = i18n;
+  const { t, locale, local } = i18n;
+  const payload = {};
+  const params = { workspaceId: workspace.id, documentId: doc.id };
+  // The confirmation opens only after a server preview, so it states the server's amount due.
+  setBusyAction("final");
+  setActionError(null);
+  const preview = yield* fromMobilePromise(() =>
+    run((api) => api.documents.previewFinalInvoice({ params, payload })),
+  );
+  setBusyAction(null);
+  if (preview._tag === "Err") {
+    reportError(requestErrorText(preview.error, i18n));
+    return;
+  }
   const confirmed = yield* fromMobilePromise(() =>
     overlay.confirm({
       title: t("documents.settlement.issueFinal"),
-      body: t("documents.settlement.deductionPreview", {
+      body: `${t("documents.settlement.deductionPreview", {
         amount: formatMoney(locale, doc.totals.gross),
-      }),
+      })}\n${local({ cs: "K úhradě", en: "Amount due" })}: ${formatMoney(
+        locale,
+        preview.value.totals.gross,
+      )}`,
       confirmLabel: t("documents.settlement.issueFinal"),
       cancelLabel: t("common.action.cancel"),
     }),
@@ -311,7 +348,6 @@ const handleIssueFinalInvoice = Effect.fn("handleIssueFinalInvoice")(function* (
   if (!confirmed) return;
   setBusyAction("final");
   setActionError(null);
-  const payload = {};
   const result = yield* fromMobilePromise(() =>
     runMutation(`documents.issueFinalInvoice:${doc.id}`, payload, (api, key) =>
       api.documents.issueFinalInvoice({
@@ -355,11 +391,7 @@ const handleCreateCreditNote = Effect.fn("handleCreateCreditNote")(function* (
   const { t } = i18n;
   setBusyAction("creditNote");
   setActionError(null);
-  const correction = { reason: values.reason, lines: values.lines };
-  const payload =
-    values.correctedOn === undefined
-      ? correction
-      : { ...correction, correctedOn: values.correctedOn };
+  const payload = correctionPayload(values);
   const result = yield* fromMobilePromise(() =>
     runMutation(`documents.correct:${doc.id}`, payload, (api, key) =>
       api.documents.correct({
@@ -495,13 +527,7 @@ const handleSendEmail = Effect.fn("handleSendEmail")(function* (
   const { t } = i18n;
   setBusyAction("send");
   setActionError(null);
-  const destination = {
-    to: [...values.to],
-    language: values.language,
-    purpose: values.purpose,
-  };
-  const payload =
-    values.purpose === "document" ? { ...destination, reminders: values.reminders } : destination;
+  const payload = sendPayload(values);
   const result = yield* fromMobilePromise(() =>
     runMutation(`documents.send:${doc.id}`, payload, (api, key) =>
       api.documents.send({

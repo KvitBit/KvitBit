@@ -1,4 +1,4 @@
-import { CurrencyCode, MoneyMath } from "@kvitbit/domain/contract";
+import { CurrencyCode, type DocumentView, MoneyMath } from "@kvitbit/domain/contract";
 import { formatMoney, formatVatRate } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
@@ -8,21 +8,32 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { Card, Section, Text } from "../../ui";
 import type { EditorCalculation } from "./editor-calculation";
 import type { EditorDraft } from "./editor-model";
+import { type ServerPreview, TOTALS_ROWS } from "./server-preview";
+import { PreviewTotalsRows, ServerPreviewCard } from "./server-preview-view";
 
 export function EditorPreview({
   preview,
+  serverPreview,
   currency,
   showVat,
   pricesIncludeVat,
 }: {
   readonly preview: EditorCalculation["preview"];
+  readonly serverPreview: ServerPreview<Pick<DocumentView, "totals">>;
   readonly currency: EditorDraft["currency"];
   readonly showVat: boolean;
   readonly pricesIncludeVat: EditorDraft["pricesIncludeVat"];
 }) {
   const { local } = useI18n();
   if (preview !== null)
-    return <PreviewTotals preview={preview} currency={currency} showVat={showVat} />;
+    return (
+      <PreviewTotals
+        preview={preview}
+        serverPreview={serverPreview}
+        currency={currency}
+        showVat={showVat}
+      />
+    );
   if (pricesIncludeVat !== null || !showVat) return null;
   return (
     <Text variant="meta" color="onSurfaceVariant">
@@ -38,10 +49,12 @@ type Preview = NonNullable<EditorCalculation["preview"]>;
 
 function PreviewTotals({
   preview,
+  serverPreview,
   currency,
   showVat,
 }: {
   readonly preview: Preview;
+  readonly serverPreview: ServerPreview<Pick<DocumentView, "totals">>;
   readonly currency: EditorDraft["currency"];
   readonly showVat: boolean;
 }) {
@@ -94,6 +107,9 @@ function PreviewTotals({
           </Text>
         ) : null}
       </Card>
+      <ServerPreviewCard preview={serverPreview} rows={TOTALS_ROWS} testID="editor-server-preview">
+        {(value) => <PreviewTotalsRows totals={value.totals} testID="editor-server-preview" />}
+      </ServerPreviewCard>
     </Section>
   );
 }

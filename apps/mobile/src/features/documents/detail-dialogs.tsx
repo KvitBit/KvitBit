@@ -3,7 +3,13 @@ import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import type { I18n } from "../../i18n/i18n-context";
 import { type ContactSnapshotView, type LineItemView, parsePaymentView } from "./codecs";
-import type { DetailActions, DetailDialog, RemovingPayment } from "./detail-actions";
+import {
+  correctionPayload,
+  type DetailActions,
+  type DetailDialog,
+  type RemovingPayment,
+  sendPayload,
+} from "./detail-actions";
 import type { DetailRemotes } from "./detail-remotes";
 import {
   CancelDocumentModal,
@@ -76,6 +82,7 @@ export function DetailDialogs({
   const closeDialog = () => setActiveDialog(null);
   const currency = doc.totals.gross.currency;
   const defaultPaymentAmount = paymentDefault(doc, paymentsRemote);
+  const params = { workspaceId: workspace.id, documentId: doc.id };
   return (
     <>
       <RecordPaymentModal
@@ -107,6 +114,9 @@ export function DetailDialogs({
         defaultRecipients={contact.billingEmails}
         defaultLanguage={locale}
         busy={busyAction === "send"}
+        previewCall={(values) => (api) =>
+          api.documents.previewSend({ params, payload: sendPayload(values) })
+        }
         onClose={closeDialog}
         onSubmit={(values) => handleSendEmail(doc, values)}
       />
@@ -125,6 +135,9 @@ export function DetailDialogs({
         doc={doc}
         parsedLines={lines}
         busy={busyAction === "creditNote"}
+        previewCall={(values) => (api) =>
+          api.documents.previewCorrection({ params, payload: correctionPayload(values) })
+        }
         onClose={closeDialog}
         onSubmit={(values) => handleCreateCreditNote(doc, values)}
       />

@@ -336,4 +336,21 @@ mock.module("@react-native-async-storage/async-storage", () => ({
   },
 }));
 
+// The native Transfer module loads these, and they load expo-modules-core, which Bun can't
+// parse. Screen tests install a fake Transfer, but Bun's file order decides whether the real
+// module loads first, so the stubs keep every order loadable. transfer.test.ts overrides them.
+const unavailable = () => Promise.reject(new Error("native file system unavailable in tests"));
+mock.module("expo-file-system/legacy", () => ({
+  cacheDirectory: "file:///cache/",
+  createUploadTask: () => ({ uploadAsync: unavailable }),
+  deleteAsync: unavailable,
+  downloadAsync: unavailable,
+  EncodingType: { Base64: "base64" },
+  FileSystemUploadType: { MULTIPART: 1 },
+  getInfoAsync: unavailable,
+  readAsStringAsync: unavailable,
+  writeAsStringAsync: unavailable,
+}));
+mock.module("expo-sharing", () => ({ shareAsync: unavailable }));
+
 // Analytics clients are built on this stand-in in every test file.

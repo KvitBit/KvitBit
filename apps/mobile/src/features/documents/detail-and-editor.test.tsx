@@ -76,7 +76,8 @@ registerFakeTransfer(transferFake);
 
 const { DocumentDetailScreen } = await import("./detail-screen");
 const { DocumentEditorScreen } = await import("./editor-screen");
-const { CreditNoteModal } = await import("./modals");
+const { CreditNoteModal, SendEmailModal } = await import("./modals");
+const { correctionPayload } = await import("./detail-actions");
 const { default: DocumentNewRoute } = await import("../../../app/w/[ws]/documents/new/[kind]");
 const { default: DocumentEditRoute } = await import("../../../app/w/[ws]/documents/[id]/edit");
 
@@ -249,6 +250,22 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
           });
         }
 
+        if (req.method === "POST" && Str.endsWith("/preview")(url.pathname)) {
+          if (Str.endsWith("/deliveries/preview")(url.pathname)) {
+            return Response.json({
+              purpose: body.purpose,
+              to: body.to,
+              language: body.language,
+              subject: `Invoice ZF-2026-001 (${body.language})`,
+              attachments: [{ filename: "ZF-2026-001.pdf", contentType: "application/pdf" }],
+              armsReminders: body.reminders === true,
+            });
+          }
+          const kind = Str.endsWith("/credit-notes/preview")(url.pathname)
+            ? "credit_note"
+            : "invoice";
+          return Response.json(makeWireDoc({ kind, number: null, status: "draft" }));
+        }
         if (req.method === "GET" && Str.endsWith(`/documents/${wireDoc.id}`)(url.pathname)) {
           return Response.json(wireDoc);
         }
@@ -589,6 +606,12 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         doc={doc}
         parsedLines={parsedLines}
         busy={false}
+        previewCall={(values) => (api) =>
+          api.documents.previewCorrection({
+            params: { workspaceId: WS_ID, documentId: DOC_ID },
+            payload: correctionPayload(values),
+          })
+        }
         onClose={() => undefined}
         onSubmit={onSubmit}
       />,
@@ -617,20 +640,99 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     expect(Arr.map(Arr.fromIterable(quantityInputs()), (input) => input.value)).toEqual(quantities);
 
     await click("credit-note-submit");
-    expect(onSubmit).toHaveBeenCalledTimes(1);
-    expect(onSubmit).toHaveBeenCalledWith({
-      reason: "Correct quantities",
+    expect(onSubmit).not.toHaveBeenCalled();
+    await waitFor(
+      () => root.container().querySelector('[data-testid="credit-note-preview-total"]') !== null,
+      "credit note server preview",
+    );
+    const previewCall = Arr.findLast(calls, (c) => Str.endsWith("/credit-notes/preview")(c.path));
+    expect(Option.getOrThrow(previewCall).body).toMatchObject({
       lines: [
-        {
-          line: LineId.make("01930000-0000-7000-8000-000000000401"),
-          quantity: BigDecimal.fromStringUnsafe("2.5"),
-        },
-        {
-          line: LineId.make("01930000-0000-7000-8000-000000000404"),
-          quantity: BigDecimal.fromStringUnsafe("3"),
-        },
+        { line: "01930000-0000-7000-8000-000000000401", quantity: "2.5" },
+        { line: "01930000-0000-7000-8000-000000000404", quantity: "3" },
       ],
     });
+    await click("credit-note-submit");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    // The preview request encodes the same values, which caches BigDecimal normalization.
+    const submitted = Option.getOrThrow(Arr.head(onSubmit.mock.calls))[0];
+    expect(submitted.reason).toBe("Correct quantities");
+    expect(
+      submitted.lines === "full"
+        ? submitted.lines
+        : Arr.map(submitted.lines, (l) => [
+            l.line,
+            l.quantity === undefined ? null : BigDecimal.format(l.quantity),
+          ]),
+    ).toEqual([
+      ["01930000-0000-7000-8000-000000000401", "2.5"],
+      ["01930000-0000-7000-8000-000000000404", "3"],
+    ]);
+  });
+
+  test("send dialog shows server recipients and attachments before it can send", async () => {
+    await show(<DocumentDetailScreen />);
+    await waitFor(
+      () => root.container().querySelector('[data-testid="detail-action-send"]') !== null,
+      "send action",
+    );
+    await click("detail-action-send");
+    await change("send-email-to", "ap@beta.example, cfo@beta.example");
+    await click("send-email-submit");
+    expect(Arr.some(calls, (c) => Str.endsWith("/deliveries")(c.path))).toBe(false);
+
+    await waitFor(
+      () => root.container().querySelector('[data-testid="send-preview-to"]') !== null,
+      "send preview",
+    );
+    const text = root.container().textContent ?? "";
+    expect(text).toContain("ap@beta.example, cfo@beta.example");
+    expect(text).toContain("ZF-2026-001.pdf");
+    const preview = Option.getOrThrow(
+      Arr.findLast(calls, (c) => Str.endsWith("/deliveries/preview")(c.path)),
+    );
+    expect(preview.body).toEqual({
+      to: ["ap@beta.example", "cfo@beta.example"],
+      language: "en",
+      purpose: "document",
+      reminders: true,
+    });
+  });
+
+  test("a preview for an older input never enables confirmation", async () => {
+    const slow = Effect.succeed({
+      to: ["old@beta.example"],
+      subject: "old",
+      attachments: [{ filename: "old.pdf" }],
+    }).pipe(Effect.delay("600 millis"));
+    const fresh = (to: ReadonlyArray<string>) =>
+      Effect.succeed({ to, subject: "new", attachments: [{ filename: "new.pdf" }] });
+    const onSubmit = mock(() => undefined);
+    await show(
+      <SendEmailModal
+        visible
+        numberLabel="ZF-2026-001"
+        defaultRecipients={["old@beta.example"]}
+        defaultLanguage="en"
+        busy={false}
+        previewCall={(values) => () =>
+          Arr.contains(values.to, "old@beta.example") ? slow : fresh(values.to)
+        }
+        onClose={() => undefined}
+        onSubmit={onSubmit}
+      />,
+    );
+    // Let the slow request start, then change the input before it answers.
+    await act(() => Effect.runPromise(Effect.sleep("400 millis")));
+    await change("send-email-to", "new@beta.example");
+    await waitFor(
+      () => Str.includes("new.pdf")(root.container().textContent ?? ""),
+      "fresh preview",
+    );
+    await act(() => Effect.runPromise(Effect.sleep("400 millis")));
+    expect(root.container().textContent ?? "").not.toContain("old.pdf");
+    await click("send-email-submit");
+    expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
   test("detail screen renders VAT/CZK breakdown, chain links, PDF transfer and final invoice", async () => {
@@ -736,6 +838,14 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
         ),
       "live preview updated",
     );
+    await waitFor(
+      () => root.container().querySelector('[data-testid="editor-server-preview-total"]') !== null,
+      "server preview shown",
+    );
+    const previewRequest = Option.getOrThrow(
+      Arr.findLast(calls, (c) => Str.endsWith("/documents/preview")(c.path)),
+    );
+    expect(previewRequest.body).toMatchObject({ lines: [{ description: "Audit work" }] });
 
     const saveBtn = root.container().querySelector('[data-testid="editor-save-button"]');
     await act(() => {
