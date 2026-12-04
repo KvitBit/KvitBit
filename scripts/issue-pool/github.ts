@@ -152,7 +152,6 @@ const hasLabel = (issue: RestIssue, label: string) =>
 const isPoolIssue = (issue: RestIssue): boolean =>
   issue.pull_request === undefined &&
   issue.state === "open" &&
-  !hasLabel(issue, awaitingApprovalLabel) &&
   Arr.some(issue.labels, ({ name }) => Arr.some(poolLabels, (label) => name === label));
 
 const isClaimed = (issue: RestIssue): boolean => hasLabel(issue, claimedLabel);
@@ -221,6 +220,18 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
     if (hasLabel(issue, awaitingApprovalLabel) !== parked) return false;
     return (yield* approvalRequest(number)) === event;
   });
+  const parkingState = Effect.fn("IssuePool.parkingState")(function* (
+    number: number,
+    event: number,
+  ) {
+    const issue = yield* api(run, `${base}/issues/${number}`).pipe(Effect.flatMap(decodeIssue));
+    if (issue.state !== "open") return "closed";
+    const parked = hasLabel(issue, awaitingApprovalLabel);
+    if (!hasLabel(issue, approvalNeededLabel) || (yield* approvalRequest(number)) !== event) {
+      return parked ? "superseded-park" : "superseded";
+    }
+    return parked ? "parked" : "open";
+  });
   const addLabel = (number: number, label: string) =>
     api(run, "--method", "POST", `${base}/issues/${number}/labels`, "-f", `labels[]=${label}`).pipe(
       Effect.flatMap(decodeLabels),
@@ -233,6 +244,7 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
         claimed: boolean;
         priority: boolean;
         approval: boolean;
+        parked: boolean;
       }> = [];
       for (const label of poolLabels) {
         const issues = yield* pages(
@@ -249,6 +261,7 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
               ({ name: labelName }) => labelName === dependencySecurityLabel,
             ),
             approval: hasLabel(issue, approvalNeededLabel),
+            parked: hasLabel(issue, awaitingApprovalLabel),
             claimed: Arr.some(issue.labels, ({ name: labelName }) => labelName === claimedLabel),
           });
         }
@@ -278,7 +291,13 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
       approval: boolean,
     ) {
       const issue = yield* api(run, `${base}/issues/${number}`).pipe(Effect.flatMap(decodeIssue));
-      if (!isPoolIssue(issue) || isClaimed(issue) || issue.assignees.length > 0) return false;
+      if (
+        !isPoolIssue(issue) ||
+        hasLabel(issue, awaitingApprovalLabel) ||
+        isClaimed(issue) ||
+        issue.assignees.length > 0
+      )
+        return false;
 
       if (hasLabel(issue, approvalNeededLabel) !== approval) return false;
       if (approval) return true;
@@ -306,13 +325,20 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
     }),
     ensureClaimLabel,
     parkApproval: Effect.fn("IssuePool.parkApproval")(function* (number: number, event: number) {
-      if (!(yield* currentApproval(number, event, false))) return;
-      const labels = yield* addLabel(number, awaitingApprovalLabel);
-      if (!Arr.some(labels, ({ name: label }) => label === awaitingApprovalLabel)) {
-        return yield* PoolError.make({
-          message: "GitHub did not confirm the awaiting-approval label",
-        });
+      const current = yield* parkingState(number, event);
+      if (current === "open") yield* addLabel(number, awaitingApprovalLabel);
+      const confirmed = current === "open" ? yield* parkingState(number, event) : current;
+      if (confirmed === "superseded-park") {
+        yield* api(
+          run,
+          "--method",
+          "DELETE",
+          `${base}/issues/${number}/labels/${awaitingApprovalLabel}`,
+        );
+        return "superseded";
       }
+      if (confirmed === "parked" || confirmed === "superseded") return confirmed;
+      return "pending";
     }),
     comment: (number: number, body: string) =>
       api(run, "--method", "POST", `${base}/issues/${number}/comments`, "-f", `body=${body}`).pipe(

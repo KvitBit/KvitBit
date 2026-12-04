@@ -26,6 +26,7 @@ interface Issue {
   claimed: boolean;
   priority: boolean;
   approval: boolean;
+  parked: boolean;
 }
 
 export interface IssueTracker {
@@ -35,7 +36,10 @@ export interface IssueTracker {
   approvalRequest(number: number): Effect.Effect<number, PoolError>;
   releaseApproval(number: number, event: number): Effect.Effect<void, PoolError>;
   claim(number: number): Effect.Effect<boolean, PoolError>;
-  parkApproval(number: number, event: number): Effect.Effect<void, PoolError>;
+  parkApproval(
+    number: number,
+    event: number,
+  ): Effect.Effect<"parked" | "pending" | "superseded", PoolError>;
   comment(number: number, body: string): Effect.Effect<void, PoolError>;
   releaseClaim(number: number): Effect.Effect<void, PoolError>;
 }
@@ -221,6 +225,12 @@ export class IssuePool {
   finishParking(event: number): void {
     this.db
       .query("UPDATE approval_parking SET applied = 1 WHERE repo_id = ? AND event = ?")
+      .run(this.repoId, event);
+  }
+
+  removePendingParking(event: number): void {
+    this.db
+      .query("DELETE FROM approval_parking WHERE repo_id = ? AND event = ? AND applied = 0")
       .run(this.repoId, event);
   }
 
@@ -484,8 +494,9 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
     event: number,
   ) {
     pool.requestParking(event);
-    yield* tracker.parkApproval(number, event);
-    pool.finishParking(event);
+    const outcome = yield* tracker.parkApproval(number, event);
+    if (outcome === "parked") pool.finishParking(event);
+    if (outcome === "superseded") pool.removePendingParking(event);
   });
   const parking = apply ? pool.pendingParking() : [];
   for (const { number, event } of parking) {
@@ -539,6 +550,19 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
     const issue = issues.get(number);
     // Approval briefs and implementation have independent, durable assignments.
     const approval = issue?.approval === true ? yield* tracker.approvalRequest(number) : null;
+    if (issue?.parked === true) {
+      if (
+        apply &&
+        approval !== null &&
+        pool.approvalIssue(approval) === number &&
+        pool.assignment(-approval)?.phase === "assigned" &&
+        !pool.isParking(approval)
+      ) {
+        pool.requestParking(approval);
+        pool.finishParking(approval);
+      }
+      return;
+    }
     if (apply && approval !== null) {
       pool.saveApprovalRequest(approval, number);
       if (pool.isParking(approval)) return;

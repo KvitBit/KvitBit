@@ -64,6 +64,9 @@ switch (executable) {
             await updateLabels(number, (labels) => [...labels, { name: label }]);
             process.exit(73);
           }
+          if (fixture.replaceApprovalOnPark && label === "awaiting-approval") {
+            fixture.approvalEvent = 10005;
+          }
           await updateLabels(number, (labels) => [...labels, { name: label }]);
           output([{ name: label }]);
           break;
@@ -104,6 +107,10 @@ switch (executable) {
   case "t3": {
     if (args[1] === "show") {
       const thread = fixture.threads.find(({ threadId }) => threadId === args.at(-1));
+      if (fixture.closeOnShow) {
+        fixture.issues[0].state = "closed";
+        await Bun.write(Bun.env.ISSUE_POOL_FIXTURE, JSON.stringify(fixture));
+      }
       output({ thread, messages: args[3] === "0" ? [] : (thread.messages ?? []).slice(-Number(args[3])) });
     } else if (args[1] === "send") {
       output({ threadId: args.at(-2) });
@@ -230,6 +237,8 @@ interface Fixture {
   commentFailure?: boolean;
   noticeFailure?: boolean;
   parkFailure?: boolean;
+  closeOnShow?: boolean;
+  replaceApprovalOnPark?: boolean;
   claimApprovalRace?: boolean;
   claimCleanupFailure?: boolean;
   approvalEvent?: number;
@@ -1232,6 +1241,84 @@ test(
       const parkedBypass = await run(...apply);
       expect(parkedBypass.status).toBe(1);
       expect(starts(parkedBypass.calls)).toEqual([]);
+      expect((await run(...apply, "--authorize-approval", "10004")).status).toBe(0);
+      expect((await run(...apply)).result?.started).toEqual([4]);
+    }),
+  30_000,
+);
+
+const humanApproval = {
+  issues: [issue(4, "approval-needed")],
+  finishedApproval: { event: 10004 },
+  threads: [
+    {
+      ...thread(4),
+      threadId: "brief-10004",
+      branch: "issue-pool/approval-4-10004",
+      messages: [{ role: "assistant", text: "ISSUE_POOL_HUMAN_APPROVAL 100/4/10004" }],
+    },
+  ],
+};
+
+test(
+  "removes a parking label applied to a replacement approval",
+  () =>
+    withCli(async ({ run, setFixture, state }) => {
+      const apply = ["--apply", "--state", state];
+      await setFixture({ issues: humanApproval.issues });
+      expect((await run(...apply)).result?.started).toEqual([4]);
+      await setFixture({ ...humanApproval, replaceApprovalOnPark: true });
+      const replaced = await run(...apply);
+      expect(replaced.status, replaced.stderr).toBe(0);
+      expect(
+        Arr.some(
+          replaced.calls,
+          ({ args }) => args[4] === "DELETE" && Str.endsWith("/awaiting-approval")(args[5] ?? ""),
+        ),
+      ).toBe(true);
+      const next = await run(...apply);
+      expect(starts(next.calls)[0]?.args).toContain("issue-pool/approval-4-10005");
+    }),
+  30_000,
+);
+
+test(
+  "retries parking when a closed approval reopens",
+  () =>
+    withCli(async ({ run, setFixture, state }) => {
+      const apply = ["--apply", "--state", state];
+      await setFixture({ issues: humanApproval.issues });
+      expect((await run(...apply)).result?.started).toEqual([4]);
+      await setFixture({ ...humanApproval, closeOnShow: true });
+      const closed = await run(...apply);
+      expect(closed.status, closed.stderr).toBe(0);
+      expect(
+        Arr.some(closed.calls, ({ args }) => args.at(-1) === "labels[]=awaiting-approval"),
+      ).toBe(false);
+      expect((await run(...apply, "--authorize-approval", "10004")).status).toBe(1);
+
+      await setFixture({ issues: humanApproval.issues });
+      const reopened = await run(...apply);
+      expect(reopened.status, reopened.stderr).toBe(0);
+      expect(
+        Arr.some(reopened.calls, ({ args }) => args.at(-1) === "labels[]=awaiting-approval"),
+      ).toBe(true);
+      expect((await run(...apply, "--authorize-approval", "10004")).status).toBe(0);
+    }),
+  30_000,
+);
+
+test(
+  "allows operator authorization of a legacy parked approval",
+  () =>
+    withCli(async ({ run, setFixture, state }) => {
+      const apply = ["--apply", "--state", state];
+      await setFixture({ issues: humanApproval.issues });
+      expect((await run(...apply)).result?.started).toEqual([4]);
+      await setFixture({ issues: [issue(4, "approval-needed", "awaiting-approval")] });
+      expect((await run(...apply)).result?.started).toEqual([]);
+      await setFixture({ issues: [issue(4, "planned")] });
+      expect((await run(...apply)).status).toBe(1);
       expect((await run(...apply, "--authorize-approval", "10004")).status).toBe(0);
       expect((await run(...apply)).result?.started).toEqual([4]);
     }),
