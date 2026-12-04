@@ -7,6 +7,7 @@ import * as SecretManager from "@alchemy.run/gcp/SecretManager";
 import { ProjectService } from "@alchemy.run/gcp/ServiceUsage";
 import type { BucketProps } from "@alchemy.run/gcp/Storage";
 import * as Storage from "@alchemy.run/gcp/Storage";
+import { adopt } from "alchemy/AdoptPolicy";
 import * as Output from "alchemy/Output";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -200,7 +201,12 @@ export const declareFoundation = Effect.fn("KvitbitStack.declareFoundation")(fun
 const declareSecretResources = Effect.fnUntraced(function* (config: KvitbitStackConfig) {
   const secrets = new Map<string, SecretManager.Secret>();
   for (const decl of secretDeclarations(config)) {
-    const secret = yield* SecretManager.Secret(decl.id, decl.props);
+    const resource = SecretManager.Secret(decl.id, decl.props);
+    // Existing production stacks need the OAuth versions populated before deploy preflight.
+    const preprovisioned =
+      decl.secretId === "kvitbit-prod-google-client-id" ||
+      decl.secretId === "kvitbit-prod-google-client-secret";
+    const secret = yield* preprovisioned ? resource.pipe(adopt(true)) : resource;
     secrets.set(decl.secretId, secret);
   }
   return secrets;

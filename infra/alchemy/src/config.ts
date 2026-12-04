@@ -231,6 +231,25 @@ const defaultSecretBindingsImpl = (
     },
   ];
 
+  if (stage === "prod") {
+    bindings.push(
+      {
+        environmentVariable: "GOOGLE_CLIENT_ID",
+        secretId: `${prefix}-google-client-id`,
+        version: "latest",
+        required: true,
+        consumers: ["server"],
+      },
+      {
+        environmentVariable: "GOOGLE_CLIENT_SECRET",
+        secretId: `${prefix}-google-client-secret`,
+        version: "latest",
+        required: true,
+        consumers: ["server"],
+      },
+    );
+  }
+
   if (options?.enableResend ?? false) {
     bindings.push({
       environmentVariable: "RESEND_API_KEY",
@@ -879,6 +898,15 @@ const validateProdBotSecret = (hasAltcha: boolean): StackConfigFailure | undefin
   return undefined;
 };
 
+const validateProdGoogleSecrets = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
+  for (const name of ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"]) {
+    if (!hasSecret(config, name, ["server"])) {
+      return failStack("secrets", `stage='prod' requires the ${name} secret binding for server`);
+    }
+  }
+  return undefined;
+};
+
 const validateStagingRuntime = (
   config: KvitbitStackConfig,
   hasAltcha: boolean,
@@ -926,7 +954,8 @@ const validateRuntime = (config: KvitbitStackConfig): StackConfigFailure | undef
       validateProdEdge(config) ??
       validateProdEmail(config, hasResend, hasSmtp) ??
       validateEmailSecrets(config.emailMode, hasResend, hasSmtp) ??
-      validateProdBotSecret(hasAltcha)
+      validateProdBotSecret(hasAltcha) ??
+      validateProdGoogleSecrets(config)
     );
   }
   return validateStagingRuntime(config, hasAltcha, hasResend, hasSmtp);

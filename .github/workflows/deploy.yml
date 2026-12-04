@@ -234,7 +234,7 @@ jobs:
             exit 1
           fi
 
-          required_secrets="kvitbit-${KVITBIT_STAGE}-database-url kvitbit-${KVITBIT_STAGE}-runner-database-url-unpooled kvitbit-${KVITBIT_STAGE}-better-auth-secret"
+          required_secrets="kvitbit-${KVITBIT_STAGE}-database-url kvitbit-${KVITBIT_STAGE}-runner-database-url-unpooled kvitbit-${KVITBIT_STAGE}-better-auth-secret kvitbit-${KVITBIT_STAGE}-google-client-id kvitbit-${KVITBIT_STAGE}-google-client-secret"
           resend_secret="kvitbit-${KVITBIT_STAGE}-resend-api-key"
           if [ "${KVITBIT_ENABLE_RESEND_SECRET:-false}" = "true" ]; then
             required_secrets="${required_secrets} ${resend_secret}"
