@@ -135,6 +135,7 @@ const webRoutes = UiRoute.union({
   ErrorPage: UiRoute.make("/error/:kind", { params: { kind: Schema.String } }),
   Onboarding: UiRoute.make("/onboarding", { search: search("step") }),
   Account: UiRoute.make("/account/:tab", { params: { tab: Schema.String } }),
+  WorkspaceAccount: UiRoute.make("/w/:ws/account", { params: workspace, search: search("tab") }),
   Dashboard: UiRoute.make("/w/:ws", { params: workspace }),
   Documents: UiRoute.make("/w/:ws/documents", {
     params: workspace,
