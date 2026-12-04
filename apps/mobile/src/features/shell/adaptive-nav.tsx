@@ -1,5 +1,5 @@
 import type { WorkspaceSlug } from "@kvitbit/domain/contract";
-import { type NavSection, navLabelKey, type Route } from "@kvitbit/ui-port/view-models";
+import { type NavSection, navLabelKey } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { usePathname } from "expo-router";
@@ -14,11 +14,11 @@ import {
   User,
   Users,
 } from "lucide-react-native";
-import { Pressable, View } from "react-native";
+import { Pressable, ScrollView, View } from "react-native";
 import { SafeAreaView as RNSafeAreaView } from "react-native-safe-area-context";
 import { withUniwind } from "uniwind";
 import { useI18n } from "../../i18n/i18n-provider";
-import { navigate } from "../../navigation/routes";
+import { navigate, openWorkspaceAccount } from "../../navigation/routes";
 import { useTheme } from "../../theme/theme-provider";
 import { Badge, type IconComponent, Text } from "../../ui";
 import { cn } from "../../ui/styles";
@@ -29,10 +29,10 @@ const SafeAreaView = withUniwind(RNSafeAreaView);
 
 interface NavEntry {
   readonly id: string;
-  readonly section: NavSection;
+  readonly section: NavSection | "account";
   readonly icon: IconComponent;
   readonly pathSegment: string;
-  readonly route: (ws: WorkspaceSlug) => Route;
+  readonly onPress: (ws: WorkspaceSlug) => void;
 }
 
 const PRIMARY_ENTRIES: ReadonlyArray<NavEntry> = [
@@ -41,28 +41,28 @@ const PRIMARY_ENTRIES: ReadonlyArray<NavEntry> = [
     section: "dashboard",
     icon: House,
     pathSegment: "",
-    route: (ws) => ({ _tag: "Dashboard", ws }),
+    onPress: (ws) => navigate({ _tag: "Dashboard", ws }),
   },
   {
     id: "documents",
     section: "documents",
     icon: FileText,
     pathSegment: "documents",
-    route: (ws) => ({ _tag: "Documents", ws, query: {} }),
+    onPress: (ws) => navigate({ _tag: "Documents", ws, query: {} }),
   },
   {
     id: "expenses",
     section: "expenses",
     icon: Receipt,
     pathSegment: "expenses",
-    route: (ws) => ({ _tag: "Expenses", ws, query: {} }),
+    onPress: (ws) => navigate({ _tag: "Expenses", ws, query: {} }),
   },
   {
     id: "contacts",
     section: "contacts",
     icon: Users,
     pathSegment: "contacts",
-    route: (ws) => ({ _tag: "Contacts", ws, query: {} }),
+    onPress: (ws) => navigate({ _tag: "Contacts", ws, query: {} }),
   },
 ];
 
@@ -72,21 +72,21 @@ const SECONDARY_ENTRIES: ReadonlyArray<NavEntry> = [
     section: "templates",
     icon: FileSpreadsheet,
     pathSegment: "templates",
-    route: (ws) => ({ _tag: "Templates", ws }),
+    onPress: (ws) => navigate({ _tag: "Templates", ws }),
   },
   {
     id: "price-list",
     section: "priceList",
     icon: Tag,
     pathSegment: "price-list",
-    route: (ws) => ({ _tag: "PriceList", ws }),
+    onPress: (ws) => navigate({ _tag: "PriceList", ws }),
   },
   {
     id: "reports",
     section: "reports",
     icon: BarChart3,
     pathSegment: "reports",
-    route: (ws) => ({ _tag: "Reports", ws, report: "cashflow", period: "this_month" }),
+    onPress: (ws) => navigate({ _tag: "Reports", ws, report: "cashflow", period: "this_month" }),
   },
 ];
 
@@ -95,7 +95,15 @@ const SETTINGS_ENTRY: NavEntry = {
   section: "settings",
   icon: Settings,
   pathSegment: "settings",
-  route: (ws) => ({ _tag: "Settings", ws, section: "issuingEntity" }),
+  onPress: (ws) => navigate({ _tag: "Settings", ws, section: "issuingEntity" }),
+};
+
+const ACCOUNT_ENTRY: NavEntry = {
+  id: "account",
+  section: "account",
+  icon: User,
+  pathSegment: "account",
+  onPress: (ws) => openWorkspaceAccount({ ws, tab: "profile" }),
 };
 
 const isActiveEntry = (pathname: string, ws: WorkspaceSlug, segment: string): boolean => {
@@ -120,7 +128,7 @@ function RailItem({
   const { t } = useI18n();
   const theme = useTheme();
   const Glyph = entry.icon;
-  const label = t(navLabelKey(entry.section));
+  const label = t(entry.section === "account" ? "account.title" : navLabelKey(entry.section));
   return (
     <Pressable
       accessibilityRole="button"
@@ -170,7 +178,7 @@ function DrawerItem({
   const { t } = useI18n();
   const theme = useTheme();
   const Glyph = entry.icon;
-  const label = t(navLabelKey(entry.section));
+  const label = t(entry.section === "account" ? "account.title" : navLabelKey(entry.section));
   return (
     <Pressable
       accessibilityRole="button"
@@ -218,29 +226,32 @@ function NavigationRail({ ws, pathname, pendingCount, hasBlocked }: NavPaneProps
       edges={["top", "left", "bottom"]}
       className="w-20 border-r border-outline-variant bg-surface-container-low px-1.5 py-3"
     >
-      <View className="flex-1 gap-1">
+      <ScrollView className="flex-1" contentContainerClassName="gap-1">
         {Arr.map([...PRIMARY_ENTRIES, ...SECONDARY_ENTRIES], (entry) => (
           <RailItem
             key={entry.id}
             entry={entry}
             active={isActiveEntry(pathname, ws, entry.pathSegment)}
-            onPress={() => navigate(entry.route(ws))}
+            onPress={() => entry.onPress(ws)}
             {...expensesBadge(entry.id, pendingCount, hasBlocked)}
           />
         ))}
-      </View>
+      </ScrollView>
       <RailItem
         entry={SETTINGS_ENTRY}
         active={isActiveEntry(pathname, ws, SETTINGS_ENTRY.pathSegment)}
-        onPress={() => navigate(SETTINGS_ENTRY.route(ws))}
+        onPress={() => SETTINGS_ENTRY.onPress(ws)}
+      />
+      <RailItem
+        entry={ACCOUNT_ENTRY}
+        active={isActiveEntry(pathname, ws, ACCOUNT_ENTRY.pathSegment)}
+        onPress={() => ACCOUNT_ENTRY.onPress(ws)}
       />
     </SafeAreaView>
   );
 }
 
 function NavigationDrawer({ ws, workspaceName, pathname, pendingCount, hasBlocked }: NavPaneProps) {
-  const { local } = useI18n();
-  const theme = useTheme();
   return (
     <SafeAreaView
       edges={["top", "left", "bottom"]}
@@ -261,7 +272,7 @@ function NavigationDrawer({ ws, workspaceName, pathname, pendingCount, hasBlocke
             key={entry.id}
             entry={entry}
             active={isActiveEntry(pathname, ws, entry.pathSegment)}
-            onPress={() => navigate(entry.route(ws))}
+            onPress={() => entry.onPress(ws)}
             {...expensesBadge(entry.id, pendingCount, hasBlocked)}
           />
         ))}
@@ -271,7 +282,7 @@ function NavigationDrawer({ ws, workspaceName, pathname, pendingCount, hasBlocke
             key={entry.id}
             entry={entry}
             active={isActiveEntry(pathname, ws, entry.pathSegment)}
-            onPress={() => navigate(entry.route(ws))}
+            onPress={() => entry.onPress(ws)}
           />
         ))}
       </View>
@@ -279,18 +290,13 @@ function NavigationDrawer({ ws, workspaceName, pathname, pendingCount, hasBlocke
         <DrawerItem
           entry={SETTINGS_ENTRY}
           active={isActiveEntry(pathname, ws, SETTINGS_ENTRY.pathSegment)}
-          onPress={() => navigate(SETTINGS_ENTRY.route(ws))}
+          onPress={() => SETTINGS_ENTRY.onPress(ws)}
         />
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => navigate({ _tag: "Account", tab: "profile" })}
-          className="min-h-10 w-full flex-row items-center gap-2.5 rounded-sm px-2.5 py-2"
-        >
-          <User size={17} color={theme.colors.onSurfaceVariant} />
-          <Text variant="labelMedium" color="onSurfaceVariant" numberOfLines={1}>
-            {local({ cs: "Účet", en: "Account" })}
-          </Text>
-        </Pressable>
+        <DrawerItem
+          entry={ACCOUNT_ENTRY}
+          active={isActiveEntry(pathname, ws, ACCOUNT_ENTRY.pathSegment)}
+          onPress={() => ACCOUNT_ENTRY.onPress(ws)}
+        />
       </View>
     </SafeAreaView>
   );

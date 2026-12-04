@@ -449,6 +449,10 @@ const workspaceRoute = (segments: ReadonlyArray<string>, query: Map<string, stri
 
 const workspaceList = (ws: string, section: string, query: Map<string, string>): unknown => {
   switch (section) {
+    case "account":
+      return Schema.is(WorkspaceSlug)(ws)
+        ? { _tag: "Account", tab: query.get("tab") ?? "profile" }
+        : undefined;
     case "templates":
       return { _tag: "Templates", ws };
     case "expenses":

@@ -6,7 +6,8 @@
  * this stand-in: it sets the hooks it needs and the rest stay inert. It names
  * every export the app takes from expo-router, whichever file links it first.
  */
-import type { Href } from "expo-router";
+import type { Href, Tabs } from "expo-router";
+import { type ComponentProps, createElement, type ReactNode } from "react";
 
 interface NavigationRoute {
   readonly key: string;
@@ -77,7 +78,10 @@ const unusedExports = {
     preventAutoHideAsync: () => Promise.resolve(true),
   },
   Stack: unusedExport,
-  Tabs: unusedExport,
+  Tabs: Object.assign(
+    ({ children }: { children?: ReactNode }) => createElement("Tabs", {}, children),
+    { Screen: (props: ComponentProps<typeof Tabs.Screen>) => createElement("TabScreen", props) },
+  ),
   ThemeProvider: unusedExport,
   router: {
     back: unusedExport,

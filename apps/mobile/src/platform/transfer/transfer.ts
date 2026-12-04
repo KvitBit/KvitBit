@@ -20,6 +20,7 @@ import {
   deleteAsync,
   downloadAsync,
   EncodingType,
+  type FileSystemDownloadResult,
   FileSystemUploadType,
   getInfoAsync,
   readAsStringAsync,
@@ -140,19 +141,7 @@ const download = Effect.fn("NativeTransfer.download")(function* (
       headers: authHeaders(target.credentials),
     }),
   );
-  if (!isSuccess(response.status)) {
-    const text = yield* fromMobilePromise(() => readAsStringAsync(response.uri)).pipe(
-      Effect.orElseSucceed(() => ""),
-    );
-    yield* Effect.ignore(fromMobilePromise(() => deleteAsync(response.uri, { idempotent: true })));
-    return failed(
-      errorFromResponse({
-        status: response.status,
-        body: parseJson(text),
-        requestId: header(response.headers, "x-request-id"),
-      }),
-    );
-  }
+  if (!isSuccess(response.status)) return yield* discardFailedDownload(response);
   const info = yield* fromMobilePromise(() => getInfoAsync(response.uri));
   return done(
     downloadedFile({
@@ -161,6 +150,22 @@ const download = Effect.fn("NativeTransfer.download")(function* (
       request: req,
       disposition: header(response.headers, "content-disposition"),
       contentType: header(response.headers, "content-type"),
+    }),
+  );
+});
+
+const discardFailedDownload = Effect.fn("NativeTransfer.discardFailedDownload")(function* (
+  response: FileSystemDownloadResult,
+) {
+  const text = yield* fromMobilePromise(() => readAsStringAsync(response.uri)).pipe(
+    Effect.orElseSucceed(() => ""),
+  );
+  yield* Effect.ignore(fromMobilePromise(() => deleteAsync(response.uri, { idempotent: true })));
+  return failed(
+    errorFromResponse({
+      status: response.status,
+      body: parseJson(text),
+      requestId: header(response.headers, "x-request-id"),
     }),
   );
 });

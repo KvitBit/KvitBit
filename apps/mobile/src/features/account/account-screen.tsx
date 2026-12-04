@@ -7,7 +7,6 @@ import { KeyRound, LogOut, MonitorSmartphone, ShieldAlert, Trash2 } from "lucide
 import { useEffect } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
-import { navigate } from "../../navigation/routes";
 import { useSession } from "../../session/session-provider";
 import { useAppTheme } from "../../theme/theme-provider";
 import {
@@ -35,6 +34,7 @@ import type { AccountTab } from "./account-tab";
 
 export function AccountScreen(props: {
   readonly tab: AccountTab;
+  readonly onTabChange: (tab: AccountTab) => void;
   readonly authClient?: AuthClient;
 }) {
   const { t } = useI18n();
@@ -82,7 +82,7 @@ export function AccountScreen(props: {
     <Screen title={t("account.title")} back>
       <SegmentedChoice<AccountTab>
         value={props.tab}
-        onChange={(next) => navigate({ _tag: "Account", tab: next }, { replace: true })}
+        onChange={props.onTabChange}
         choices={[
           { value: "profile", label: t("account.profile.title") },
           { value: "appearance", label: t("account.appearance.title") },
