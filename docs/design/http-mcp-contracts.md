@@ -1381,6 +1381,12 @@ The dispatcher sends the operation through the registered HTTP handler in the sa
 
 #### Capability audit
 
+[core-surface-audit.tsv](core-surface-audit.tsv) preserves the operation-by-operation audit taken after PR #211. It has one row per core user-port ID with its HTTP routes or HTTP gap, each route's MCP disposition, and the web and mobile dispositions. It is a frozen baseline. The capability maps stay authoritative, and the core parity test checks the current tree.
+
+- Baseline: `43df23e63ea2720e1cd89a8bf8583a31b7461e70` (PR #211 merge). The original `/tmp/kvitbit-core-surface-audit.tsv` was lost, so this file was regenerated.
+- Sources: `userOperationPort` in `packages/core/src/capabilities.ts`, `httpCoreCapabilities` and `httpCoreGaps` in `apps/server/src/http/coreCapabilities.ts`, `httpEndpointPolicies` in `packages/api-contract/src/mcpDiscovery.ts`, and `apps/web/capabilities.ts` and `apps/mobile/capabilities.ts`.
+- Procedure: check out the baseline, run `bun install`, copy [`apps/server/core-surface-audit.ts`](../../apps/server/core-surface-audit.ts) into the same path, and run `bun apps/server/core-surface-audit.ts > docs/design/core-surface-audit.tsv`. Running the script on a later tree prints that tree's state for comparison with the baseline.
+
 | Area | Gaps addressed by generated tools | Explicit exclusions and existing coverage |
 |---|---|---|
 | Templates and recurring schedules | Get, create, update, and archive templates. Set, remove, and resume schedules. List runs. | The original tools list templates and create documents from them. |
