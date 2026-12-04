@@ -91,12 +91,13 @@ export const resolveT3Project = Effect.fn("IssuePool.resolveT3Project")(function
 
 const workerTitle = (number: number) => `Kvitbit issue #${number}`;
 export const workerBranch = (number: number) => `issue-pool/issue-${number}`;
-const branchFor = (number: number, approval: boolean) =>
-  approval ? `issue-pool/approval-${number}` : workerBranch(number);
+const branchFor = (number: number, approval: number | null) =>
+  approval !== null ? `issue-pool/approval-${number}-${approval}` : workerBranch(number);
 
 const approvalBrief = (
   repo: { id: number; full_name: string },
   number: number,
+  requestId: number,
 ) => `<!-- issue-pool-approval-brief -->
 
 <!-- issue-pool-repository-id:${repo.id} -->
@@ -111,7 +112,7 @@ Run \`bun scripts/issue-pool/approval.ts <classification>\` in your worktree and
 - release-to-planned: Post Council's decision and reasoning on the GitHub issue before adding planned and removing approval-needed. The implementation worker will use the posted verdict. Keep other labels. Stop after the handoff.
 - park-for-human: Park the issue with awaiting-approval and retain approval-needed. Write Filip a concise decision brief in your final T3 reply. Include what needs doing, the exact approval required, material risks and options, and your recommendation. Include Council's input if Council ran. Add a link to this T3 thread on the issue if available. Explain that Filip can authorize implementation by removing both approval-needed and awaiting-approval and keeping or adding planned. Leave the thread visible and unsnoozed.
 
-Report a failed classification, verdict, or label write in T3. Keep approval-needed until the verdict comment and planned label are confirmed.`;
+Before changing labels, confirm approval-needed is still present and the latest GitHub labeled event for it is ${requestId}. If the request was replaced or withdrawn, stop and report that in T3. Report a failed classification, verdict, or label write in T3. Keep approval-needed until the verdict comment and planned label are confirmed.`;
 const jsonFlags = ["--log-level", "none", "--json"];
 
 const issueBriefPattern =
@@ -167,8 +168,8 @@ export const t3WorkerRunner = Effect.fn("IssuePool.t3WorkerRunner")(function* ({
     const candidates = yield* readRegistry(project.registry, (db) =>
       db
         .query<{ threadId: string }, [string, string]>(`
-        SELECT thread_id AS threadId FROM projection_threads
-        WHERE project_id = ? AND branch = ? AND deleted_at IS NULL
+        SELECT thread_id AS threadId FROM orchestration_v2_projection_threads
+        WHERE project_id = ? AND json_extract(payload_json, '$.branch') = ? AND deleted_at IS NULL
       `)
         .all(project.id, branch),
     );
@@ -196,7 +197,7 @@ export const t3WorkerRunner = Effect.fn("IssuePool.t3WorkerRunner")(function* ({
 
   const findWorker = Effect.fn("IssuePool.findWorker")(function* (
     number: number,
-    approval: boolean,
+    approval: number | null,
   ) {
     const branch = branchFor(number, approval);
     const threadId = yield* findRootWorker(branch);
@@ -217,7 +218,10 @@ export const t3WorkerRunner = Effect.fn("IssuePool.t3WorkerRunner")(function* ({
           message: `T3 worker on branch ${branch} has no matching issue brief`,
         });
       }
-      const savedBinding = hasWorkerBinding(approval ? -number : number, threadId);
+      const savedBinding = hasWorkerBinding(
+        approval === null ? number : -Number(approval),
+        threadId,
+      );
       if (repositoryId === undefined && !savedBinding) {
         return yield* PoolError.make({
           message: `Legacy T3 worker on branch ${branch} has no saved repository binding`,
@@ -236,7 +240,7 @@ export const t3WorkerRunner = Effect.fn("IssuePool.t3WorkerRunner")(function* ({
 
   return {
     find: findWorker,
-    start: Effect.fn("IssuePool.startWorker")(function* (number: number, approval: boolean) {
+    start: Effect.fn("IssuePool.startWorker")(function* (number: number, approval: number | null) {
       const response = yield* run({
         executable: "t3",
         args: [
@@ -252,7 +256,8 @@ export const t3WorkerRunner = Effect.fn("IssuePool.t3WorkerRunner")(function* ({
           project.id,
           "-",
         ],
-        input: approval ? approvalBrief(repo, number) : workerBrief(repo, number),
+        input:
+          approval !== null ? approvalBrief(repo, number, approval) : workerBrief(repo, number),
       });
       const { threadId } = yield* decodeStarted(response).pipe(
         Effect.mapError(() => PoolError.make({ message: "T3 worker start returned no thread ID" })),
@@ -270,8 +275,10 @@ export const activePoolWorkers = (project: T3Project) =>
     db
       .query<{ id: string }, [string]>(`
       WITH RECURSIVE pool_threads(id) AS (
-        SELECT thread_id FROM projection_threads
-        WHERE project_id = ? AND deleted_at IS NULL AND branch LIKE 'issue-pool/%'
+        SELECT thread_id FROM orchestration_v2_projection_threads
+        WHERE project_id = ? AND deleted_at IS NULL
+          AND json_extract(payload_json, '$.branch') LIKE 'issue-pool/%'
+          AND json_extract(payload_json, '$.lineage.parentThreadId') IS NULL
         UNION
         SELECT subagent.child_thread_id FROM orchestration_v2_projection_subagents AS subagent
         JOIN pool_threads ON pool_threads.id = subagent.thread_id

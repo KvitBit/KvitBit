@@ -29,6 +29,11 @@ const Repository = Schema.Struct({
 type Repository = typeof Repository.Type;
 
 const Label = Schema.Struct({ name: Schema.String });
+const LabelEvent = Schema.Struct({
+  id: Schema.Int,
+  event: Schema.String,
+  label: Schema.optionalKey(Label),
+});
 const RestIssue = Schema.Struct({
   number: Schema.Int,
   state: Schema.String,
@@ -225,6 +230,16 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
       }
       return result;
     }),
+    approvalRequest: Effect.fn("IssuePool.approvalRequest")(function* (number: number) {
+      const events = yield* pages(`${base}/issues/${number}/events?per_page=100`, LabelEvent);
+      const event = Arr.findLast(
+        events,
+        (item) => item.event === "labeled" && item.label?.name === approvalNeededLabel,
+      );
+      if (event._tag === "None")
+        return yield* PoolError.make({ message: "Missing approval label event" });
+      return event.value.id;
+    }),
     isAvailable: Effect.fn("IssuePool.isIssueAvailable")(function* (
       number: number,
       approval: boolean,
@@ -269,6 +284,22 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
       if (!Arr.some(labels, ({ name: labelName }) => labelName === claimedLabel)) {
         return yield* PoolError.make({ message: "GitHub did not confirm the issue claim label" });
       }
+      if (
+        !Arr.some(
+          labels,
+          ({ name: labelName }) =>
+            labelName === approvalNeededLabel || labelName === awaitingApprovalLabel,
+        )
+      ) {
+        return true;
+      }
+      yield* api(
+        run,
+        "--method",
+        "DELETE",
+        `${base}/issues/${number}/labels/${encodeURIComponent(claimedLabel)}`,
+      );
+      return false;
     }),
   } satisfies IssueTracker;
 });
