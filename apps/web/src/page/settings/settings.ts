@@ -50,6 +50,9 @@ import { sCopy } from "./copy";
 import { BankAccount, WorkspaceDetail } from "./models";
 
 import {
+  BRANDING_IMAGE_KINDS,
+  type BrandingImageKind,
+  type BrandingImageSlot,
   canEditSettings,
   Message,
   type Model,
@@ -419,6 +422,39 @@ const cmdRemoveBrandingImage = (workspaceId: WorkspaceId, kind: "logo" | "stamp"
     ),
   );
 
+const dataUrl = (contentType: string, bytes: ArrayBuffer): string => {
+  const view = new Uint8Array(bytes);
+  let binary = "";
+  for (let i = 0; i < view.length; i += 0x8000) {
+    binary += String.fromCharCode(...view.subarray(i, i + 0x8000));
+  }
+  return `data:${contentType};base64,${btoa(binary)}`;
+};
+
+// branding.getImage streams raw bytes, so this reads them through the browser fetch adapter.
+const cmdLoadBrandingImage = (workspaceId: WorkspaceId, kind: BrandingImageKind, sha256: string) =>
+  cmd(
+    Message,
+    "Settings.LoadBrandingImage",
+    Effect.suspend(() =>
+      fetchBrowserOk(
+        HttpClientRequest.get(
+          `${browserOrigin()}/api/v1/workspaces/${workspaceId}/branding/${kind}`,
+        ),
+      ).pipe(
+        Effect.flatMap((response) =>
+          Effect.map(response.arrayBuffer, (bytes) =>
+            dataUrl(response.headers["content-type"] ?? "application/octet-stream", bytes),
+          ),
+        ),
+        Effect.match({
+          onSuccess: (src) => Message.GotBrandingImage({ kind, sha256, src }),
+          onFailure: () => Message.FailedBrandingImage({ kind, sha256 }),
+        }),
+      ),
+    ),
+  );
+
 const cmdPreviewPdf = (
   workspaceId: WorkspaceId,
   pdfTemplate: PdfTemplate,
@@ -766,6 +802,7 @@ const initialSettingsForms = (ctx: PageContext) =>
       closeConfirmName: "",
       closing: false,
     },
+    brandingImages: { logo: { _tag: "Empty" }, stamp: { _tag: "Empty" } },
     actionFailure: null,
   }) satisfies Pick<
     Model,
@@ -773,6 +810,7 @@ const initialSettingsForms = (ctx: PageContext) =>
     | "taxForm"
     | "bankForm"
     | "brandingForm"
+    | "brandingImages"
     | "numberingForm"
     | "defaultsForm"
     | "remindersForm"
@@ -1294,6 +1332,57 @@ const brandingSaveHandlers = (
     }),
   }) satisfies Partial<UpdateHandlers>;
 
+/** Applies a fetch result only while its slot still waits for that exact image. */
+const settleBrandingImage = (
+  model: Model,
+  kind: BrandingImageKind,
+  sha256: string,
+  slot: BrandingImageSlot,
+): PageReturn<Model, Message> => {
+  const current = model.brandingImages[kind];
+  if (current._tag !== "Loading" || current.sha256 !== sha256) return { model };
+  return { model: { ...model, brandingImages: { ...model.brandingImages, [kind]: slot } } };
+};
+
+const storedImageRef = (model: Model, kind: BrandingImageKind): ImageRef | null | undefined => {
+  const branding = Remote.dataOf(model.branding);
+  if (branding !== undefined) return branding[kind];
+  return Remote.dataOf(model.workspace)?.branding[kind];
+};
+
+/**
+ * Keeps each image slot in step with the stored ref: a new sha256 starts a fetch,
+ * a null ref empties the slot, and an unloaded ref leaves the slot alone.
+ */
+const syncBrandingImages = (
+  result: PageReturn<Model, Message>,
+  wsId: WorkspaceId | undefined,
+): PageReturn<Model, Message> => {
+  const route = result.model.route;
+  if (wsId === undefined || route._tag !== "Settings" || route.section !== "branding")
+    return result;
+  const commands: Array<PageCommand<Message>> = [];
+  let images = result.model.brandingImages;
+  for (const kind of BRANDING_IMAGE_KINDS) {
+    const ref = storedImageRef(result.model, kind);
+    const slot = images[kind];
+    if (ref === undefined) continue;
+    if (ref === null) {
+      if (slot._tag !== "Empty") images = { ...images, [kind]: { _tag: "Empty" } };
+      continue;
+    }
+    if (slot._tag !== "Empty" && slot.sha256 === ref.sha256) continue;
+    images = { ...images, [kind]: { _tag: "Loading", sha256: ref.sha256 } };
+    commands.push(cmdLoadBrandingImage(wsId, kind, ref.sha256));
+  }
+  if (images === result.model.brandingImages) return result;
+  return {
+    ...result,
+    model: { ...result.model, brandingImages: images },
+    commands: [...(result.commands ?? []), ...commands],
+  };
+};
+
 const brandingImageHandlers = (
   model: Model,
   ctx: PageContext,
@@ -1330,6 +1419,24 @@ const brandingImageHandlers = (
         outMessage: Intent_.toast(
           sCopy(ctx.locale, kind === "logo" ? "branding.logoUploaded" : "branding.stampUploaded"),
         ),
+      };
+    },
+    GotBrandingImage: ({ kind, sha256, src }) =>
+      settleBrandingImage(model, kind, sha256, { _tag: "Ready", sha256, src }),
+    FailedBrandingImage: ({ kind, sha256 }) =>
+      settleBrandingImage(model, kind, sha256, { _tag: "Failed", sha256 }),
+    ClickedRetryBrandingImage: ({ kind }) => {
+      const slot = model.brandingImages[kind];
+      if (wsId === undefined || slot._tag !== "Failed") return { model };
+      return {
+        model: {
+          ...model,
+          brandingImages: {
+            ...model.brandingImages,
+            [kind]: { _tag: "Loading", sha256: slot.sha256 },
+          },
+        },
+        commands: [cmdLoadBrandingImage(wsId, kind, slot.sha256)],
       };
     },
     ClickedRemoveBrandingImage: ({ kind }) => {
@@ -2033,13 +2140,13 @@ const dangerZoneHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId | 
     }),
   }) satisfies Partial<UpdateHandlers>;
 
-export const update: {
-  (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
-  (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
-} = Fn.dual(3, (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> => {
+const dispatch = (
+  model: Model,
+  message: Message,
+  ctx: PageContext,
+  wsId: WorkspaceId | undefined,
+): PageReturn<Model, Message> => {
   const t = translator(ctx.locale);
-  const wsId = workspaceIdOf(ctx);
-
   return Message.match(message, {
     ...pageHandlers(model, ctx),
     ...issuingEntityHandlers(model, ctx, t, wsId),
@@ -2055,6 +2162,14 @@ export const update: {
     ...WorkspaceNotifications.handlers(model, ctx, wsId),
     ...dangerZoneHandlers(model, ctx, wsId),
   } satisfies UpdateHandlers);
+};
+
+export const update: {
+  (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
+  (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
+} = Fn.dual(3, (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> => {
+  const wsId = workspaceIdOf(ctx);
+  return syncBrandingImages(dispatch(model, message, ctx, wsId), wsId);
 });
 
 // --- Title & View -------------------------------------------------------------------------------

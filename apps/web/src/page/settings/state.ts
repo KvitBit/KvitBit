@@ -103,6 +103,21 @@ const BrandingForm = Schema.Struct({
   previewingPdf: Schema.Boolean,
 });
 
+export const BRANDING_IMAGE_KINDS = ["logo", "stamp"] as const;
+const BrandingImageKind = Schema.Literals(BRANDING_IMAGE_KINDS);
+export type BrandingImageKind = typeof BrandingImageKind.Type;
+
+/** A stored image slot keyed by the ref's sha256, so replace and remove refetch or clear it. */
+const BrandingImageSlot = Schema.Union([
+  Schema.TaggedStruct("Empty", {}),
+  Schema.TaggedStruct("Loading", { sha256: Schema.String }),
+  Schema.TaggedStruct("Ready", { sha256: Schema.String, src: Schema.String }),
+  Schema.TaggedStruct("Failed", { sha256: Schema.String }),
+]);
+export type BrandingImageSlot = typeof BrandingImageSlot.Type;
+
+const BrandingImages = Schema.Struct({ logo: BrandingImageSlot, stamp: BrandingImageSlot });
+
 const NumberingForm = Schema.Struct({
   editingId: Schema.NullOr(NumberingSeriesId),
   kind: Schema.Literals(["invoice", "proforma", "payment_tax_document", "credit_note"]),
@@ -195,6 +210,7 @@ export const Model = Schema.Struct({
   taxForm: TaxRegimeForm,
   bankForm: BankForm,
   brandingForm: BrandingForm,
+  brandingImages: BrandingImages,
   numberingForm: NumberingForm,
   defaultsForm: DefaultsForm,
   remindersForm: RemindersForm,
@@ -302,6 +318,9 @@ export const Message = UiSchema.TaggedEnum({
   },
   ClickedRemoveBrandingImage: { kind: Schema.Literals(["logo", "stamp"]) },
   RemovedBrandingImage: { kind: Schema.Literals(["logo", "stamp"]) },
+  GotBrandingImage: { kind: BrandingImageKind, sha256: Schema.String, src: Schema.String },
+  FailedBrandingImage: { kind: BrandingImageKind, sha256: Schema.String },
+  ClickedRetryBrandingImage: { kind: BrandingImageKind },
   ClickedSaveBranding: {},
   SavedBranding: { data: BrandingView },
   ClickedPreviewPdf: {},
