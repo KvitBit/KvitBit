@@ -135,7 +135,7 @@ export const mobileCoreCapabilities: Readonly<Record<string, Capability>> = {
   "Webhooks.test": { routes: ["workspaceNotifications.testWebhook"] },
   "PushDevices.list": { routes: ["notifications.listPushDevices"] },
   "PushDevices.register": {
-    gap: "Wire device registration to the push permission and enrollment flow.",
+    gap: "Verify on a configured Android build.",
   },
   "PushDevices.revoke": { routes: ["notifications.revokePushDevice"] },
   "PushDevices.sendTest": { routes: ["notifications.testPushDevice"] },

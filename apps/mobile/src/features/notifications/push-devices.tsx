@@ -4,10 +4,14 @@ import { describeError, type KvitbitApiClient, type UiError } from "@kvitbit/ui-
 import { formatDateTime } from "@kvitbit/ui-port/format";
 import { type PushDeviceRow, pushDeviceRows, pushTestText } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
+import type { ReactNode } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useRemote } from "../../runtime/api-runtime";
 import { Banner, Button, EmptyState, RemoteView, Section, Text } from "../../ui";
+import { Skeleton } from "../../ui/skeleton";
+import type { PushPermission } from "./native-push";
+import { usePushEnrollment } from "./push-enrollment-context";
 import { type PushDevicesState, usePushDevices } from "./use-push-devices";
 
 const listDevices = (api: KvitbitApiClient) => api.notifications.listPushDevices();
@@ -16,19 +20,18 @@ export function PushDevicesView(
   props: PushDevicesState & {
     readonly rows: ReadonlyArray<PushDeviceRow>;
     readonly error: UiError | null;
+    readonly enrollment?: EnrollmentProps;
     readonly onTest: (id: PushDeviceId) => void;
     readonly onRemove: (id: PushDeviceId) => void;
   },
 ) {
   const { t, text, locale } = useI18n();
   return (
-    <Section title={t("account.pushDevices.title")}>
-      <Text variant="bodyMedium" color="onSurfaceVariant">
-        {t("account.pushDevices.intro")}
-      </Text>
+    <PushDevicesSection>
       {props.error === null ? null : (
         <Banner tone="error" text={text(describeError(props.error).text)} />
       )}
+      {props.enrollment === undefined ? null : <Enrollment {...props.enrollment} />}
       {props.rows.length === 0 ? <EmptyState title={t("account.pushDevices.empty")} /> : null}
       {Arr.map(props.rows, (row) => (
         <View key={row.id} className="gap-2 py-2">
@@ -44,25 +47,106 @@ export function PushDevicesView(
               text={text(pushTestText(props.notice.sent))}
             />
           ) : null}
-          <View className="flex-row gap-2">
+          <View className="flex-row flex-wrap gap-2">
             <Button
               label={t("account.pushDevices.test")}
               kind="tonal"
               busy={props.busyId === row.id}
-              disabled={props.busyId !== null}
+              disabled={props.busyId !== null || props.enrollment?.enrolling === true}
               onPress={() => props.onTest(row.id)}
             />
             <Button
               label={t("account.pushDevices.remove")}
               kind="danger"
-              disabled={props.busyId !== null}
+              disabled={props.busyId !== null || props.enrollment?.enrolling === true}
               onPress={() => props.onRemove(row.id)}
             />
           </View>
         </View>
       ))}
+    </PushDevicesSection>
+  );
+}
+
+function PushDevicesSection(props: { readonly children: ReactNode }) {
+  const { t } = useI18n();
+  return (
+    <Section title={t("account.pushDevices.title")}>
+      <Text variant="bodyMedium" color="onSurfaceVariant">
+        {t("account.pushDevices.intro")}
+      </Text>
+      {props.children}
     </Section>
   );
+}
+
+function PushDevicesLoading() {
+  const enrollment = usePushEnrollment();
+  return (
+    <PushDevicesSection>
+      <Enrollment
+        permission={enrollment.permission}
+        enrolling={false}
+        disabled
+        onEnroll={enrollment.enroll}
+        onOpenSettings={enrollment.openSettings}
+      />
+      <View className="gap-2 py-2">
+        <Skeleton className="h-5 w-32" />
+        <Skeleton className="h-4 w-48" />
+        <View className="flex-row gap-2">
+          <Skeleton className="h-12 w-28" />
+          <Skeleton className="h-12 w-28" />
+        </View>
+      </View>
+    </PushDevicesSection>
+  );
+}
+
+interface EnrollmentProps {
+  readonly permission: PushPermission | null;
+  readonly enrolling: boolean;
+  readonly disabled: boolean;
+  readonly onEnroll: () => void;
+  readonly onOpenSettings: () => void;
+}
+
+function Enrollment(props: EnrollmentProps) {
+  const { t } = useI18n();
+  if (props.permission === "unsupported") {
+    return <Text color="onSurfaceVariant">{t("account.pushDevices.unsupported")}</Text>;
+  }
+  return (
+    <View className="gap-2">
+      <Button
+        label={t("account.pushDevices.enroll")}
+        busy={props.enrolling}
+        disabled={props.disabled}
+        onPress={props.onEnroll}
+      />
+      <PushPermissionNotice permission={props.permission} onOpenSettings={props.onOpenSettings} />
+    </View>
+  );
+}
+
+function PushPermissionNotice(props: Pick<EnrollmentProps, "permission" | "onOpenSettings">) {
+  const { t } = useI18n();
+  if (props.permission === "blocked") {
+    return (
+      <View className="gap-2">
+        <Banner tone="info" text={t("account.pushDevices.blocked")} />
+        <Button
+          kind="tonal"
+          label={t("account.pushDevices.openSettings")}
+          onPress={props.onOpenSettings}
+        />
+      </View>
+    );
+  }
+  if (props.permission === "denied") {
+    return <Banner tone="info" text={t("account.pushDevices.denied")} />;
+  }
+  return null;
 }
 
 function LoadedDevices(props: { readonly loaded: Parameters<typeof usePushDevices>[0] }) {
@@ -73,6 +157,13 @@ function LoadedDevices(props: { readonly loaded: Parameters<typeof usePushDevice
       busyId={devices.busyId}
       notice={devices.notice}
       error={devices.error}
+      enrollment={{
+        permission: devices.permission,
+        enrolling: devices.enrolling,
+        disabled: devices.busyId !== null,
+        onEnroll: devices.enroll,
+        onOpenSettings: devices.openSettings,
+      }}
       onTest={devices.test}
       onRemove={devices.remove}
     />
@@ -82,7 +173,7 @@ function LoadedDevices(props: { readonly loaded: Parameters<typeof usePushDevice
 export function PushDevices() {
   const remote = useRemote(listDevices);
   return (
-    <RemoteView state={remote.state} onRetry={remote.reload}>
+    <RemoteView state={remote.state} onRetry={remote.reload} loading={<PushDevicesLoading />}>
       {(value) => <LoadedDevices loaded={value.devices} />}
     </RemoteView>
   );

@@ -119,6 +119,29 @@ describe("push", () => {
   });
 });
 
+describe("PushDevicesView enrollment", () => {
+  const noop = () => undefined;
+  const props = { rows: [], notice: null, busyId: null, error: null, onTest: noop, onRemove: noop };
+  const enrollment = { enrolling: false, disabled: false, onEnroll: noop, onOpenSettings: noop };
+
+  test("explains unsupported builds without rendering the enrollment action", () => {
+    const tree = hostTree(
+      <PushDevicesView {...props} enrollment={{ ...enrollment, permission: "unsupported" }} />,
+      within,
+    );
+    expect(allText(tree)).toContain("Push enrollment is unavailable on this device.");
+    expect(allText(tree)).not.toContain("Enable push on this device");
+  });
+
+  test("offers Android settings when permission cannot be requested again", () => {
+    const tree = hostTree(
+      <PushDevicesView {...props} enrollment={{ ...enrollment, permission: "blocked" }} />,
+      within,
+    );
+    expect(allText(tree)).toContain("Open Android settings");
+  });
+});
+
 describe("SystemNoticeBarView", () => {
   test("renders the notice in the current locale with a dismiss action", () => {
     const onDismiss = mock((_: string) => undefined);

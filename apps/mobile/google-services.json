@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "449188423567",
+    "project_id": "kvitbit-prod",
+    "storage_bucket": "kvitbit-prod.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:449188423567:android:ee743f007d6aac256d8dfa",
+        "android_client_info": {
+          "package_name": "com.kvitbit.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAaRULUrxyDW62zDCqmsVwNGe8nNYmyBxQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
