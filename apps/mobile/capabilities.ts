@@ -133,15 +133,9 @@ export const mobileCoreCapabilities: Readonly<Record<string, Capability>> = {
     gap: "Add address-book settings and contact browsing backed by the existing API.",
   },
   "AddressBooks.setBackend": { gap: "Add the contacts backend switch to address-book settings." },
-  "AddressBooks.browse": {
-    gap: "Add address-book settings and contact browsing backed by the existing API.",
-  },
-  "AddressBooks.adopt": {
-    gap: "Add address-book settings and contact browsing backed by the existing API.",
-  },
-  "AddressBooks.refresh": {
-    gap: "Add address-book settings and contact browsing backed by the existing API.",
-  },
+  "AddressBooks.browse": { routes: ["addressBooks.browse"] },
+  "AddressBooks.adopt": { routes: ["addressBooks.adopt"] },
+  "AddressBooks.refresh": { routes: ["addressBooks.refresh"] },
   "Inbox.list": { routes: ["notifications.list"] },
   "Inbox.unreadCount": { routes: ["notifications.unreadCount"] },
   "Inbox.markRead": { routes: ["notifications.markRead"] },
