@@ -1309,6 +1309,27 @@ test(
 );
 
 test(
+  "preserves a replacement's own parking label when the old request never wrote one",
+  () =>
+    withCli(async ({ run, setFixture, state }) => {
+      const apply = ["--apply", "--state", state];
+      await setFixture({ issues: humanApproval.issues });
+      expect((await run(...apply)).result?.started).toEqual([4]);
+      await setFixture({ ...humanApproval, closeOnShow: true });
+      expect((await run(...apply)).status).toBe(0);
+      await setFixture({
+        approvalEvent: 10005,
+        issues: [issue(4, "approval-needed", "awaiting-approval")],
+      });
+      const pass = await run(...apply);
+      expect(pass.status, pass.stderr).toBe(0);
+      expect(Arr.some(pass.calls, ({ args }) => args[4] === "DELETE")).toBe(false);
+      expect(starts((await run(...apply)).calls)).toEqual([]);
+    }),
+  30_000,
+);
+
+test(
   "allows operator authorization of a legacy parked approval",
   () =>
     withCli(async ({ run, setFixture, state }) => {

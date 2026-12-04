@@ -326,6 +326,7 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
     ensureClaimLabel,
     parkApproval: Effect.fn("IssuePool.parkApproval")(function* (number: number, event: number) {
       const current = yield* parkingState(number, event);
+      if (current === "superseded-park") return "superseded";
       if (current === "open") yield* addLabel(number, awaitingApprovalLabel);
       const confirmed = current === "open" ? yield* parkingState(number, event) : current;
       if (confirmed === "superseded-park") {
