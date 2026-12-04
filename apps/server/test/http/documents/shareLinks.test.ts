@@ -289,5 +289,12 @@ describe("shareLinks and publicShare groups", () => {
     const expectedEtag = `"${Bun.CryptoHasher.hash("sha256", TINY_PNG, "hex")}"`;
     expect(logoRes.headers.get("etag")).toBe(expectedEtag);
     expect(new Uint8Array(await logoRes.arrayBuffer())).toEqual(TINY_PNG);
+
+    // A revoked link no longer reads the image.
+    await h.fetch(`${docsBase}/${doc.id}/share-link`, {
+      method: "DELETE",
+      headers: as.mobile(owner),
+    });
+    expect((await h.fetch(`/api/v1/share/${token}/logo`)).status).toBe(404);
   });
 });

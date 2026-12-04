@@ -307,6 +307,44 @@ export const view: {
   (model: Model, ctx: PageContext, send: Send<Message>): Markup;
 } = Fn.dual(3, viewImpl);
 
+const LOGO_FRAME =
+  "flex h-14 w-24 flex-none items-center justify-center overflow-hidden rounded-control border border-outline-variant bg-surface";
+
+/** Same-origin logo URL for this share token; revoked or expired tokens get 404 from the API. */
+export const shareLogoUrl = (token: string): string =>
+  `/api/v1/share/${encodeURIComponent(token)}/logo`;
+
+const WHITESPACE = /\s+/;
+
+const initialsOf = (name: string): string =>
+  Arr.join(
+    Arr.map(Arr.take(Arr.filter(Str.split(WHITESPACE)(Str.trim(name)), Str.isNonEmpty), 2), (w) =>
+      Str.toUpperCase(Str.slice(0, 1)(w)),
+    ),
+    "",
+  );
+
+/** The issuer logo through publicShare.logo, or an initials monogram when branding has none. */
+const shareIssuerLogo = (token: string, doc: SharedDocumentView, issuerName: string | undefined) =>
+  doc.branding.logo !== null ? (
+    <div class={LOGO_FRAME} data-slot="share-logo">
+      {/* biome-ignore lint/performance/noImgElement: The logo streams from the share API, not a bundled asset. */}
+      <img
+        class="max-h-full max-w-full object-contain"
+        src={shareLogoUrl(token)}
+        alt={issuerName ?? ""}
+      />
+    </div>
+  ) : (
+    <div
+      class={cn(LOGO_FRAME, "w-14 font-display text-lg text-on-surface-variant")}
+      data-slot="share-logo-fallback"
+      aria-hidden="true"
+    >
+      {issuerName === undefined ? <Mark size={20} /> : initialsOf(issuerName)}
+    </div>
+  );
+
 const shareDocumentHeader = (
   model: Model,
   ctx: PageContext,
@@ -323,49 +361,52 @@ const shareDocumentHeader = (
   const pdfHref = `${doc.pdfUrl}${Str.includes("?")(doc.pdfUrl) ? "&" : "?"}language=${model.pdfLanguage}`;
   return (
     <header class="flex flex-wrap items-start justify-between gap-5 border-b border-outline-variant pb-4.5">
-      <div class="flex flex-col gap-1.5">
-        <div class={ui.row}>
-          <h1>{t.t("share.view.title", { kind: kindLabel, number: doc.number })}</h1>
-          <Badge label={settlementLabel} tone={settlementTone(doc.settlement)} />
-          {doc.status !== "issued"
-            ? [<Badge label={statusLabel} tone={statusTone(doc.status)} />]
+      <div class="flex items-start gap-4">
+        {shareIssuerLogo(model.token, doc, issuer?.name)}
+        <div class="flex flex-col gap-1.5">
+          <div class={ui.row}>
+            <h1>{t.t("share.view.title", { kind: kindLabel, number: doc.number })}</h1>
+            <Badge label={settlementLabel} tone={settlementTone(doc.settlement)} />
+            {doc.status !== "issued"
+              ? [<Badge label={statusLabel} tone={statusTone(doc.status)} />]
+              : []}
+            {isOverdue ? [<Badge label={local(ctx.locale, "overdue")} tone="overdue" />] : []}
+          </div>
+          {issuer !== undefined
+            ? [<p class={ui.muted}>{t.t("share.view.from", { issuer: issuer.name })}</p>]
             : []}
-          {isOverdue ? [<Badge label={local(ctx.locale, "overdue")} tone="overdue" />] : []}
-        </div>
-        {issuer !== undefined
-          ? [<p class={ui.muted}>{t.t("share.view.from", { issuer: issuer.name })}</p>]
-          : []}
-        <div class={cn(ui.row, ui.small, ui.muted)}>
-          <span>
-            {t.t("share.view.issuedOn", {
-              date: Format.formatDate({ locale: ctx.locale, date: doc.dates.issuedOn }),
-            })}
-          </span>
-          {doc.dates.taxableSupplyOn !== null
+          <div class={cn(ui.row, ui.small, ui.muted)}>
+            <span>
+              {t.t("share.view.issuedOn", {
+                date: Format.formatDate({ locale: ctx.locale, date: doc.dates.issuedOn }),
+              })}
+            </span>
+            {doc.dates.taxableSupplyOn !== null
+              ? [
+                  <span>
+                    {`${local(ctx.locale, "taxableSupply")}: ${Format.formatDate({ locale: ctx.locale, date: doc.dates.taxableSupplyOn })}`}
+                  </span>,
+                ]
+              : []}
+            <span>
+              {t.t("share.view.dueOn", {
+                date: Format.formatDate({ locale: ctx.locale, date: doc.dates.dueOn }),
+              })}
+            </span>
+          </div>
+          {doc.updatedAt !== null
             ? [
-                <span>
-                  {`${local(ctx.locale, "taxableSupply")}: ${Format.formatDate({ locale: ctx.locale, date: doc.dates.taxableSupplyOn })}`}
+                <span class={ui.footnote}>
+                  {local(ctx.locale, "updatedOn", {
+                    date: Format.formatDate({
+                      locale: ctx.locale,
+                      date: Str.slice(0, 10)(doc.updatedAt),
+                    }),
+                  })}
                 </span>,
               ]
             : []}
-          <span>
-            {t.t("share.view.dueOn", {
-              date: Format.formatDate({ locale: ctx.locale, date: doc.dates.dueOn }),
-            })}
-          </span>
         </div>
-        {doc.updatedAt !== null
-          ? [
-              <span class={ui.footnote}>
-                {local(ctx.locale, "updatedOn", {
-                  date: Format.formatDate({
-                    locale: ctx.locale,
-                    date: Str.slice(0, 10)(doc.updatedAt),
-                  }),
-                })}
-              </span>,
-            ]
-          : []}
       </div>
       <div class="flex flex-col items-start gap-1 @[761px]:items-end">
         <span class={cn(ui.small, ui.muted)}>{t.t("share.view.amountDue")}</span>

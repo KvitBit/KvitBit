@@ -573,6 +573,7 @@ const renderLoadedShare = async (
   token: string,
   style: "elegant" | "cozy" = "elegant",
   today = "2026-11-26",
+  edit: (doc: SharedDocumentView) => SharedDocumentView = (doc) => doc,
 ) => {
   const route: Share.Route = { _tag: "Share", token: ShareToken.make(token) };
   const base = ctxFor({ route, locale: "en", session: anonymous, today });
@@ -580,7 +581,7 @@ const renderLoadedShare = async (
   const initial = Share.init(route, ctx);
   const { model } = Share.update(
     initial.model,
-    Share.Message.GotDocument({ seq: 1, token, doc: decodeDemoShare(token) }),
+    Share.Message.GotDocument({ seq: 1, token, doc: edit(decodeDemoShare(token)) }),
     ctx,
   );
   const component = Html.component({
@@ -599,6 +600,29 @@ const renderLoadedShare = async (
   });
   return (await Effect.runPromise(HtmlServer.renderToHtml(component, model))).html;
 };
+
+describe("Public Share Link logo", () => {
+  test("loads the logo through the share token and falls back to initials without one", async () => {
+    const token = "demo-unpaid-czk";
+    const fallback = await renderLoadedShare(token);
+    expect(fallback).toContain('data-slot="share-logo-fallback"');
+    expect(fallback).not.toContain("/logo");
+
+    const logo = {
+      contentType: "image/png",
+      bytes: 3,
+      sha256: "abc",
+      updatedAt: "2026-11-01T00:00:00Z",
+    };
+    const branded = await renderLoadedShare(token, "elegant", "2026-11-26", (doc) => ({
+      ...doc,
+      branding: { ...doc.branding, logo },
+    }));
+    expect(branded).toContain('data-slot="share-logo"');
+    expect(branded).toContain(`src="${Share.shareLogoUrl(token)}"`);
+    expect(Share.shareLogoUrl(token)).toBe(`/api/v1/share/${token}/logo`);
+  });
+});
 
 // Rasterize the emitted SVG rectangles before passing pixels to the independent decoder.
 const decodeQrSvg = (svg: string) => {
