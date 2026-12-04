@@ -1,11 +1,12 @@
 import type { AddressBookView, ContactsBackendSetting } from "@kvitbit/api-contract";
-import type { ApiResult, KvitbitApiClient } from "@kvitbit/ui-port/api";
+import type { ApiResult, KvitbitApiClient, UiError } from "@kvitbit/ui-port/api";
 import { idempotencyHeaders, ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import { usePreventRemove } from "expo-router";
 import { useCallback, useRef, useState } from "react";
 import { View } from "react-native";
-import { useI18n } from "../../i18n/i18n-provider";
+import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { useApi, useRemote } from "../../runtime/api-runtime";
 import { fromMobilePromise, runRequestIntent } from "../../runtime/request-intent";
 import { useSession } from "../../session/session-provider";
@@ -27,7 +28,7 @@ import { forkFeatureEffect } from "../ui-effect";
 import type { addressBookPayload } from "./address-book-draft";
 import { AddressBookForm } from "./address-book-form";
 import { canEditWorkspaceSettings } from "./permissions";
-import { formErrorFrom } from "./settings-feedback";
+import { type FormErrorState, formErrorFrom, noFormError } from "./settings-feedback";
 
 type Selection = { readonly kind: "new" } | { readonly kind: "book"; readonly id: string };
 type Payload = NonNullable<ReturnType<typeof addressBookPayload>>;
@@ -94,20 +95,35 @@ function AddressBookManager({
       [workspace.id],
     ),
   );
-  const dismiss = () => select(null);
+  const { dismiss, discardThen, setDirty, setSaving } = useAddressBookBack(selection !== null, () =>
+    select(null),
+  );
   const complete = () => {
-    dismiss();
+    select(null);
     books.reload();
   };
 
   if (selection?.kind === "new" && editable) {
-    return <AddressBookEditor book={null} onCancel={dismiss} onComplete={complete} />;
+    return (
+      <AddressBookEditor
+        book={null}
+        onCancel={dismiss}
+        onComplete={complete}
+        onDirty={setDirty}
+        onSaving={setSaving}
+        discardThen={discardThen}
+      />
+    );
   }
   if (selection?.kind === "book") {
     return (
       <AddressBookDetail
         id={selection.id}
         editable={editable}
+        removable={selection.id !== activeBookId}
+        onDirty={setDirty}
+        onSaving={setSaving}
+        discardThen={discardThen}
         onCancel={dismiss}
         onComplete={complete}
       />
@@ -130,7 +146,7 @@ function AddressBookManager({
         {(items) =>
           items.length === 0 ? (
             <EmptyState
-              title={local({ cs: "Žádné připojené adresáře", en: "No connected address books" })}
+              title={local({ cs: "Zatím nemáte žádné adresáře", en: "No address books yet" })}
             />
           ) : (
             <Card>
@@ -158,9 +174,49 @@ function AddressBookManager({
   );
 }
 
+function useAddressBookBack(open: boolean, close: () => void) {
+  const { local, t } = useI18n();
+  const overlay = useOverlay();
+  const dirty = useRef<boolean>(false);
+  const saving = useRef<boolean>(false);
+  const confirmDiscard = Effect.fn("address-books.confirmDiscard")(function* (action: () => void) {
+    if (saving.current) return;
+    if (dirty.current) {
+      const confirmed = yield* Effect.promise(() =>
+        overlay.confirm({
+          title: local({ cs: "Zahodit změny?", en: "Discard changes?" }),
+          body: local({
+            cs: "Neuložené změny adresáře budou ztraceny.",
+            en: "Unsaved address book changes will be lost.",
+          }),
+          confirmLabel: t("common.action.discard"),
+          cancelLabel: t("common.action.cancel"),
+          destructive: true,
+        }),
+      );
+      if (!confirmed) return;
+    }
+    dirty.current = false;
+    action();
+  });
+  const discardThen = (action: () => void) => forkFeatureEffect(confirmDiscard(action));
+  const dismiss = () => discardThen(close);
+  usePreventRemove(open, dismiss);
+  const setDirty = useCallback((value: boolean) => {
+    dirty.current = value;
+  }, []);
+  const setSaving = useCallback((value: boolean) => {
+    saving.current = value;
+  }, []);
+  return { dismiss, discardThen, setDirty, setSaving };
+}
+
 interface DetailActions {
   readonly onCancel: () => void;
   readonly onComplete: () => void;
+  readonly onDirty: (dirty: boolean) => void;
+  readonly onSaving: (saving: boolean) => void;
+  readonly discardThen: (action: () => void) => void;
 }
 
 function AddressBookDetail({
@@ -170,6 +226,7 @@ function AddressBookDetail({
 }: DetailActions & {
   readonly id: string;
   readonly editable: boolean;
+  readonly removable: boolean;
 }) {
   const { workspace } = useWorkspace();
   const detail = useRemote(
@@ -181,9 +238,7 @@ function AddressBookDetail({
   );
   return (
     <>
-      {detail.state._tag === "Ready" && editable ? null : (
-        <BackToBooks onPress={actions.onCancel} />
-      )}
+      <BackToBooks onPress={actions.onCancel} />
       <RemoteView
         state={detail.state}
         onRetry={detail.reload}
@@ -220,7 +275,6 @@ function AddressBookDetailSkeleton({ editable }: { readonly editable: boolean })
           <Skeleton className="h-20 w-full" />
           <Skeleton className="h-20 w-full" />
           <Skeleton className="h-12 w-28" />
-          <Skeleton className="h-12 w-24" />
           <Skeleton className="h-12 w-40" />
         </View>
       ) : (
@@ -240,20 +294,26 @@ function AddressBookEditor({
 }: DetailActions & {
   readonly book: AddressBookView | null;
   readonly onReload?: () => void;
+  readonly removable?: boolean;
 }) {
-  const mutation = useAddressBookMutation(book, actions.onComplete);
+  const mutation = useAddressBookMutation(book, actions.onComplete, actions.onSaving);
   return (
     <View className="gap-3">
-      {mutation.error !== null ? <Banner text={mutation.error} tone="error" /> : null}
+      {mutation.error.banner !== null ? <Banner text={mutation.error.banner} tone="error" /> : null}
       <AddressBookForm
         book={book}
         busy={mutation.busy}
         onSave={mutation.save}
         onRemove={mutation.remove}
+        removable={actions.removable !== false}
+        onDirty={actions.onDirty}
         onCancel={actions.onCancel}
       />
-      {mutation.error !== null && onReload !== undefined ? (
-        <ReloadDetails onReload={onReload} disabled={mutation.busy !== null} />
+      {mutation.error.staleRevision && onReload !== undefined ? (
+        <ReloadDetails
+          onReload={() => actions.discardThen(onReload)}
+          disabled={mutation.busy !== null}
+        />
       ) : null}
     </View>
   );
@@ -288,13 +348,17 @@ function ReloadDetails({
   );
 }
 
-function useAddressBookMutation(book: AddressBookView | null, onComplete: () => void) {
+function useAddressBookMutation(
+  book: AddressBookView | null,
+  onComplete: () => void,
+  onSaving: (saving: boolean) => void,
+) {
   const { workspace } = useWorkspace();
   const { state: session } = useSession();
   const api = useApi();
   const i18n = useI18n();
   const overlay = useOverlay();
-  const { busy, error, run } = useAddressBookOperation(onComplete);
+  const { busy, error, run } = useAddressBookOperation(onComplete, onSaving);
 
   function save(payload: Payload) {
     if (book !== null) {
@@ -354,11 +418,11 @@ function useAddressBookMutation(book: AddressBookView | null, onComplete: () => 
   return { busy, error, save, remove: () => forkFeatureEffect(remove()) };
 }
 
-function useAddressBookOperation(onComplete: () => void) {
+function useAddressBookOperation(onComplete: () => void, onSaving: (saving: boolean) => void) {
   const { workspace } = useWorkspace();
   const i18n = useI18n();
   const [busy, setBusy] = useState<"save" | "remove" | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<FormErrorState>(noFormError);
   const locked = useRef<boolean>(false);
 
   const run = Effect.fn("address-books.mutate")(function* (
@@ -368,31 +432,56 @@ function useAddressBookOperation(onComplete: () => void) {
     if (locked.current || !canEditWorkspaceSettings(workspace.role, workspace.closed)) return;
     locked.current = true;
     setBusy(action);
-    setError(null);
+    setError(noFormError);
+    onSaving(true);
     const result = yield* fromMobilePromise(work).pipe(
       Effect.option,
       Effect.ensuring(
         Effect.sync(() => {
           locked.current = false;
           setBusy(null);
+          onSaving(false);
         }),
       ),
     );
     if (result._tag === "None") {
-      setError(
-        i18n.local({
+      setError({
+        ...noFormError,
+        banner: i18n.local({
           cs: "Operace se nezdařila. Zkuste to znovu.",
           en: "The operation failed. Try again.",
         }),
-      );
+      });
     } else if (result.value._tag === "Ok") {
       onComplete();
     } else {
-      const feedback = formErrorFrom(result.value.error, i18n);
-      const firstIssue = feedback.issues[0];
-      setError(feedback.banner ?? (firstIssue !== undefined ? i18n.text(firstIssue.text) : null));
+      setError(addressBookError(result.value.error, i18n));
     }
   });
 
   return { busy, error, run };
+}
+
+function addressBookError(error: UiError, i18n: I18n): FormErrorState {
+  if (
+    error._tag === "Invalid" &&
+    Arr.some<Extract<UiError, { _tag: "Invalid" }>["issues"][number]>(
+      error.issues,
+      (issue) => issue.params?.["reason"] === "in_use",
+    )
+  ) {
+    return {
+      ...noFormError,
+      banner: i18n.local({
+        cs: "Adresář nelze odebrat, protože se používá jako zdroj kontaktů nebo obsahuje propojené kontakty.",
+        en: "This address book is in use as a contact source or has linked contacts.",
+      }),
+    };
+  }
+  const feedback = formErrorFrom(error, i18n);
+  const firstIssue = feedback.issues[0];
+  return {
+    ...feedback,
+    banner: feedback.banner ?? (firstIssue !== undefined ? i18n.text(firstIssue.text) : null),
+  };
 }

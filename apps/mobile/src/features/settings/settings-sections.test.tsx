@@ -6,16 +6,17 @@ import {
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
 import { PRESET_IDS } from "@kvitbit/ui-port/theme";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import type { ReactElement } from "react";
+import { act, type ReactElement } from "react";
 import { I18nProvider } from "../../i18n/i18n-provider";
 import { ApiProvider } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
 import { clientRoot } from "../../testing/client-root";
-import { allText, hostTree } from "../../testing/element-tree";
+import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { eventually } from "../../testing/eventually";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
@@ -38,12 +39,14 @@ mock.module("expo-router", () => ({
 
 const realUi = { ...(await import("../../ui")) };
 
+const { AddressBookForm } = await import("./address-book-form");
 const { ApiKeysSection } = await import("./api-keys-section");
 const { BrandingSection } = await import("./branding-section");
 const { DangerZoneSection } = await import("./danger-zone-section");
 const { IssuingEntitySection } = await import("./issuing-entity-section");
 const { SettingsScreen } = await import("./settings-screen");
 
+const BACK_BEFORE_BOOK_FIELDS = /Back to address books[\s\S]*HTTPS URL/;
 const TRAILING_SLASH = /\/$/;
 const decodePreferences = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -52,6 +55,18 @@ const decodePreferences = Schema.decodeUnknownOption(
   }),
 );
 const WORKSPACE_ID = WorkspaceId.make("0193a1a2-b3c4-7d5e-8f90-1234567890ab");
+
+const testBook = {
+  id: "team-book",
+  name: "Team address book",
+  kind: "vcf_url",
+  url: "https://example.test/team.vcf",
+  hasCredentials: false,
+  health: "healthy",
+  unstableSince: null,
+  lastProbeAt: null,
+  revision: 1,
+} as const;
 
 const makeWorkspace = (overrides: Partial<WorkspaceSummary> = {}): WorkspaceSummary => ({
   id: WORKSPACE_ID,
@@ -88,6 +103,34 @@ describe("SettingsScreen & static guards", () => {
     expect(allText(tree)).toContain("Settings section not found");
   });
 
+  test("the book type picker announces the selected radio", () => {
+    const tree = hostTree(
+      <AddressBookForm
+        book={testBook}
+        busy={null}
+        removable
+        onSave={() => undefined}
+        onRemove={() => undefined}
+        onCancel={() => undefined}
+        onDirty={() => undefined}
+      />,
+      wrap("owner"),
+    );
+    const options = Arr.filter(
+      findAll<{
+        readonly accessibilityRole?: string;
+        readonly accessibilityState: { readonly selected: boolean };
+      }>(tree, "Pressable"),
+      (node) => node.props.accessibilityRole === "radio",
+    );
+    expect(
+      Arr.map(options, (node) => [allText(node), node.props.accessibilityState.selected]),
+    ).toEqual([
+      ["CardDAV", false],
+      ["VCF", true],
+    ]);
+  });
+
   test("ApiKeysSection renders read-only banner for member role", () => {
     const tree = hostTree(<ApiKeysSection />, wrap("member"));
     expect(allText(tree)).toContain("Only owners and admins can change these settings.");
@@ -106,6 +149,7 @@ describe("Settings sections wired to KvitbitApi", () => {
   let lastIfMatch: string | null = null;
   let prefsRequested = false;
   let backendBookId: string | null = null;
+  let bookDetail: Promise<Response> | null = null;
 
   beforeAll(() => {
     mock.module("../../ui", () => uiShim);
@@ -122,7 +166,13 @@ describe("Settings sections wired to KvitbitApi", () => {
           );
         }
         if (path === `/api/v1/workspaces/${WORKSPACE_ID}/address-books`) {
-          return Response.json([]);
+          return Response.json(bookDetail === null ? [] : [testBook]);
+        }
+        if (
+          path === `/api/v1/workspaces/${WORKSPACE_ID}/address-books/${testBook.id}` &&
+          bookDetail !== null
+        ) {
+          return bookDetail;
         }
         if (path === `/api/v1/workspaces/${WORKSPACE_ID}/branding` && req.method === "GET") {
           return Response.json({
@@ -288,7 +338,7 @@ describe("Settings sections wired to KvitbitApi", () => {
 
     await Effect.runPromise(
       eventually(
-        () => Str.includes("No connected address books")(root.container().textContent ?? ""),
+        () => Str.includes("No address books yet")(root.container().textContent ?? ""),
         () => root.container().textContent ?? "",
       ),
     );
@@ -297,39 +347,77 @@ describe("Settings sections wired to KvitbitApi", () => {
     expect(content).toContain("Connect address book");
   });
 
-  test("members can distinguish connected contact sources", async () => {
+  test.each(["book-one", "book-two"])("members can identify contact source %s", async (id) => {
     const workspace = makeWorkspace({ role: "member" });
     try {
-      for (const id of ["book-one", "book-two"]) {
-        backendBookId = id;
-        await root.render(
-          <TestProviders locale="en" key={id}>
-            <SessionProvider origin={origin}>
-              <ApiProvider token={null} origin={origin}>
-                <WorkspaceProvider
-                  workspace={workspace}
-                  workspaces={[workspace]}
-                  reload={() => undefined}
-                >
-                  <SettingsScreen sectionParam="connected-apps" />
-                </WorkspaceProvider>
-              </ApiProvider>
-            </SessionProvider>
-          </TestProviders>,
-        );
-        await Effect.runPromise(
-          eventually(
-            () =>
-              Str.includes(`Contact source: connected address book (${id})`)(
-                root.container().textContent ?? "",
-              ),
-            () => root.container().textContent ?? "",
-          ),
-        );
-        expect(root.container().textContent).not.toContain("Connect address book");
-      }
+      backendBookId = id;
+      await root.render(
+        <TestProviders locale="en" key={id}>
+          <SessionProvider origin={origin}>
+            <ApiProvider token={null} origin={origin}>
+              <WorkspaceProvider
+                workspace={workspace}
+                workspaces={[workspace]}
+                reload={() => undefined}
+              >
+                <SettingsScreen sectionParam="connected-apps" />
+              </WorkspaceProvider>
+            </ApiProvider>
+          </SessionProvider>
+        </TestProviders>,
+      );
+      await Effect.runPromise(
+        eventually(
+          () =>
+            Str.includes(`Contact source: connected address book (${id})`)(
+              root.container().textContent ?? "",
+            ),
+          () => root.container().textContent ?? "",
+        ),
+      );
+      expect(root.container().textContent).not.toContain("Connect address book");
     } finally {
       backendBookId = null;
+    }
+  });
+
+  test("book details keep Back above the loading and edit views", async () => {
+    const detail = Promise.withResolvers<Response>();
+    bookDetail = detail.promise;
+    const workspace = makeWorkspace();
+    const text = () => root.container().textContent ?? "";
+    try {
+      await root.render(
+        <TestProviders locale="en">
+          <SessionProvider origin={origin}>
+            <ApiProvider token={null} origin={origin}>
+              <WorkspaceProvider
+                workspace={workspace}
+                workspaces={[workspace]}
+                reload={() => undefined}
+              >
+                <SettingsScreen sectionParam="connected-apps" />
+              </WorkspaceProvider>
+            </ApiProvider>
+          </SessionProvider>
+        </TestProviders>,
+      );
+      await Effect.runPromise(eventually(() => Str.includes(testBook.name)(text()), text));
+      const row = Arr.findFirst(root.container().querySelectorAll("button"), (button) =>
+        Str.includes(testBook.name)(button.textContent ?? ""),
+      );
+      expect(Option.isSome(row)).toBe(true);
+      await act(() => {
+        Option.map(row, (button) => button.click());
+      });
+      expect(text()).toContain("Back to address books");
+      expect(text()).not.toContain("HTTPS URL");
+      detail.resolve(Response.json(testBook));
+      await Effect.runPromise(eventually(() => Str.includes("HTTPS URL")(text()), text));
+      expect(text()).toMatch(BACK_BEFORE_BOOK_FIELDS);
+    } finally {
+      detail.resolve(Response.json(testBook));
+      bookDetail = null;
     }
   });
 

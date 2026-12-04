@@ -1,8 +1,10 @@
 import type { AddressBookView } from "@kvitbit/api-contract";
-import { useState } from "react";
-import { View } from "react-native";
+import * as Arr from "effect/Array";
+import { useEffect, useRef, useState } from "react";
+import { Pressable, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { Button, Card, Text, TextField } from "../../ui";
+import { chipVariants, cn } from "../../ui/styles";
 import { addressBookPayload, emptyAddressBookDraft } from "./address-book-draft";
 
 export function AddressBookForm(props: {
@@ -10,20 +12,13 @@ export function AddressBookForm(props: {
   readonly busy: "save" | "remove" | null;
   readonly onSave: (payload: NonNullable<ReturnType<typeof addressBookPayload>>) => void;
   readonly onRemove: () => void;
+  readonly removable: boolean;
+  readonly onDirty: (dirty: boolean) => void;
   readonly onCancel: () => void;
 }) {
-  const { book, busy } = props;
+  const { book, busy, onDirty } = props;
   const { local, t } = useI18n();
-  const [draft, setDraft] = useState(() =>
-    book === null
-      ? emptyAddressBookDraft
-      : {
-          ...emptyAddressBookDraft,
-          name: book.name,
-          kind: book.kind,
-          url: book.url,
-        },
-  );
+  const [draft, setDraft] = useAddressBookDraft(book, onDirty);
   const payload = addressBookPayload(draft);
   const disabled = busy !== null;
 
@@ -94,13 +89,15 @@ export function AddressBookForm(props: {
             if (payload !== undefined) props.onSave(payload);
           }}
         />
-        <Button
-          kind="text"
-          label={t("common.action.cancel")}
-          disabled={disabled}
-          onPress={props.onCancel}
-        />
-        {book === null ? null : (
+        {book === null ? (
+          <Button
+            kind="text"
+            label={t("common.action.cancel")}
+            disabled={disabled}
+            onPress={props.onCancel}
+          />
+        ) : null}
+        {book === null || !props.removable ? null : (
           <Button
             kind="danger"
             label={local({ cs: "Odebrat adresář", en: "Remove address book" })}
@@ -112,6 +109,25 @@ export function AddressBookForm(props: {
       </View>
     </Card>
   );
+}
+
+function useAddressBookDraft(book: AddressBookView | null, onDirty: (dirty: boolean) => void) {
+  const [draft, setDraft] = useState(() =>
+    book === null
+      ? emptyAddressBookDraft
+      : {
+          ...emptyAddressBookDraft,
+          name: book.name,
+          kind: book.kind,
+          url: book.url,
+        },
+  );
+  const initialDraft = useRef(draft);
+  useEffect(() => {
+    onDirty(draft !== initialDraft.current);
+    return () => onDirty(false);
+  }, [draft, onDirty]);
+  return [draft, setDraft] as const;
 }
 
 function AddressBookKindChoice({
@@ -127,22 +143,36 @@ function AddressBookKindChoice({
   return (
     <View className="gap-1">
       <Text variant="labelMedium">{local({ cs: "Typ adresáře", en: "Address book type" })}</Text>
-      <View className="flex-row flex-wrap gap-2">
-        <Button
-          className="min-w-12"
-          label="CardDAV"
-          disabled={disabled}
-          kind={kind === "carddav" ? "filled" : "outlined"}
-          onPress={() => onChange("carddav")}
-        />
-        <Button
-          className="min-w-12"
-          label="VCF"
-          disabled={disabled}
-          kind={kind === "vcf_url" ? "filled" : "outlined"}
-          onPress={() => onChange("vcf_url")}
-        />
+      <View accessibilityRole="radiogroup" className="flex-row flex-wrap gap-2">
+        {Arr.map(addressBookKinds, (choice) => {
+          const selected = choice.value === kind;
+          return (
+            <Pressable
+              key={choice.value}
+              accessibilityRole="radio"
+              accessibilityState={{ selected, disabled }}
+              disabled={disabled}
+              className={cn(chipVariants({ selected }), "min-h-12 min-w-12")}
+              onPress={() => onChange(choice.value)}
+            >
+              <Text
+                variant="labelLarge"
+                color={selected ? "onSecondaryContainer" : "onSurfaceVariant"}
+              >
+                {choice.label}
+              </Text>
+            </Pressable>
+          );
+        })}
       </View>
     </View>
   );
 }
+
+const addressBookKinds: ReadonlyArray<{
+  readonly value: AddressBookView["kind"];
+  readonly label: string;
+}> = [
+  { value: "carddav", label: "CardDAV" },
+  { value: "vcf_url", label: "VCF" },
+];
