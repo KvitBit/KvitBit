@@ -333,6 +333,29 @@ export const init: {
   };
 });
 
+const downloadArchive = (
+  model: Model,
+  wsId: WorkspaceId | undefined,
+): PageReturn<Model, Message> => {
+  const job = model.archiveJob;
+  if (wsId === undefined || job?.status !== "ready" || model.archiveBusy) return { model };
+  const path = `/api/v1/workspaces/${encodeURIComponent(wsId)}/exports/${encodeURIComponent(job.id)}/file`;
+  return {
+    model: { ...model, archiveBusy: true, archiveError: null },
+    commands: [
+      apiCommand(
+        Message,
+        "ReportsDownloadArchive",
+        downloadUrl({
+          path,
+          onSuccess: (): Message => Message.DownloadedArchive(),
+          onFailure: (failure): Message => Message.FailedArchive({ failure }),
+        }),
+      ),
+    ],
+  };
+};
+
 const archiveHandlers = (model: Model, ctx: PageContext) => {
   const wsId = ctx.workspace?.id;
   return {
@@ -374,25 +397,7 @@ const archiveHandlers = (model: Model, ctx: PageContext) => {
     FailedArchive: ({ failure }) => ({
       model: { ...model, archiveBusy: false, archiveError: failure },
     }),
-    DownloadArchive: () => {
-      const job = model.archiveJob;
-      if (wsId === undefined || job?.status !== "ready" || model.archiveBusy) return { model };
-      const path = `/api/v1/workspaces/${encodeURIComponent(wsId)}/exports/${encodeURIComponent(job.id)}/file`;
-      return {
-        model: { ...model, archiveBusy: true, archiveError: null },
-        commands: [
-          apiCommand(
-            Message,
-            "ReportsDownloadArchive",
-            downloadUrl({
-              path,
-              onSuccess: (): Message => Message.DownloadedArchive(),
-              onFailure: (failure): Message => Message.FailedArchive({ failure }),
-            }),
-          ),
-        ],
-      };
-    },
+    DownloadArchive: () => downloadArchive(model, wsId),
     DownloadedArchive: () => ({
       model: { ...model, archiveBusy: false },
       outMessage: Intent_.toast(tLocal(ctx.locale, "exportDone"), "info"),

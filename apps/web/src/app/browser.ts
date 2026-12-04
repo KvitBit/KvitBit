@@ -77,6 +77,24 @@ const downloadFilename = Effect.fn("downloadFilename")(function* (disposition: s
   );
 });
 
+const saveBlob = (document: Document, blob: Blob, filename: string) =>
+  Effect.acquireUseRelease(
+    tryDownload(() => URL.createObjectURL(blob)),
+    (objectUrl) =>
+      Effect.acquireUseRelease(
+        tryDownload(() => document.createElement("a")),
+        (anchor) =>
+          tryDownload(() => {
+            anchor.href = objectUrl;
+            anchor.download = filename;
+            document.body.append(anchor);
+            anchor.click();
+          }),
+        (anchor) => tryDownload(() => anchor.remove()),
+      ),
+    (objectUrl) => tryDownload(() => URL.revokeObjectURL(objectUrl)),
+  );
+
 export const downloadFile = Effect.fn("downloadFile")(function* ({
   path,
   filename,
@@ -90,22 +108,6 @@ export const downloadFile = Effect.fn("downloadFile")(function* ({
   const bytes = yield* response.arrayBuffer;
   const document = globalThis.document;
   if (document === undefined || !Predicate.isFunction(URL.createObjectURL)) return;
-  yield* Effect.acquireUseRelease(
-    tryDownload(() =>
-      URL.createObjectURL(new Blob([bytes], { type: response.headers["content-type"] ?? "" })),
-    ),
-    (objectUrl) =>
-      Effect.acquireUseRelease(
-        tryDownload(() => document.createElement("a")),
-        (anchor) =>
-          tryDownload(() => {
-            anchor.href = objectUrl;
-            anchor.download = suggestedName;
-            document.body.append(anchor);
-            anchor.click();
-          }),
-        (anchor) => tryDownload(() => anchor.remove()),
-      ),
-    (objectUrl) => tryDownload(() => URL.revokeObjectURL(objectUrl)),
-  );
+  const blob = new Blob([bytes], { type: response.headers["content-type"] ?? "" });
+  yield* saveBlob(document, blob, suggestedName);
 });
