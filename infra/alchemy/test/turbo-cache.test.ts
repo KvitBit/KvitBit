@@ -41,7 +41,7 @@ const SAMPLE_DIGEST = `sha256:${Str.repeat(64)("a")}`;
 
 const PROD_BASE_ENV = {
   KVITBIT_IMAGE_DIGEST: SAMPLE_DIGEST,
-  KVITBIT_APP_ORIGIN: "https://kvitbit.cz",
+  KVITBIT_APP_ORIGIN: "https://kvitbit.com",
   KVITBIT_EMAIL_FROM: "Kvitbit <no-reply@kvitbit.cz>",
   KVITBIT_EDGE_DOMAINS: "kvitbit.cz,kvitbit.app",
   KVITBIT_ENABLE_RESEND_SECRET: "true",

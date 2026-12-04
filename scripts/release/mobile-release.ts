@@ -95,7 +95,7 @@ const prettyJson = Fn.flow(
   Result.getOrThrow,
 );
 
-const DEFAULT_ORIGIN = "https://kvitbit.cz";
+const DEFAULT_ORIGIN = "https://kvitbit.com";
 const DEFAULT_MIN_ANDROID_SDK = 28;
 const RELEASE_TAG_PREFIX = "mobile-v";
 const TRAILING_SLASHES = /\/+$/u;
@@ -162,7 +162,7 @@ Commands:
 Common options:
   --dry-run                    Validate and print planned operations without network/secrets/writes.
   --project <dir>              Expo mobile project directory (default: apps/mobile).
-  --origin <url>               Public Kvitbit origin (default: https://kvitbit.cz).
+  --origin <url>               Public Kvitbit origin (default: https://kvitbit.com).
   --storage-dir <dir>          Local disk storage root (env: KVITBIT_MOBILE_STORAGE_DIR).
   --bucket <name>              GCS bucket name (env: KVITBIT_MOBILE_STORAGE_BUCKET).
   --channel <name>             Expo Updates channel (default: production).

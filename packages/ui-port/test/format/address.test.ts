@@ -180,7 +180,7 @@ describe("parseAddress", () => {
       "CZ65 0800 0000 1920 0014 5399",
       "27082440",
       "info@kvitbit.cz",
-      "https://kvitbit.cz/onboarding",
+      "https://kvitbit.com/onboarding",
       "C 12345/MSPH vedená u Městského soudu v Praze",
     ]) {
       expect(parseAddress(raw)).toBeUndefined();

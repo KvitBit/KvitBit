@@ -179,7 +179,7 @@ export const MemberInvitationWorkflow = Workflow.make("kvitbit/MemberInvitation"
 // 2. Options & retry policies -----------------------------------------------------------------
 
 interface WorkflowHandlerOptions {
-  /** Public origin for invitation links, e.g. `https://kvitbit.cz`. */
+  /** Public origin for invitation links, e.g. `https://kvitbit.com`. */
   readonly appOrigin?: string | undefined;
   /** Retry policy for `DocumentDelivery` dispatch on `DeliveryRetry`. */
   readonly deliveryRetrySchedule?: Schedule.Schedule<unknown, unknown> | undefined;

@@ -4,20 +4,20 @@
 
 1. Open Google Auth Platform in the `kvitbit-prod` Google Cloud project.
 2. Under **Branding**, enter Kvitbit's app name and support contact. Add
-   `kvitbit.cz` as an authorized domain. Set the homepage to
-   `https://kvitbit.cz`, the privacy policy to `https://kvitbit.cz/legal/privacy`,
-   and the terms to `https://kvitbit.cz/legal/terms`.
+   `kvitbit.com` as an authorized domain. Set the homepage to
+   `https://kvitbit.com`, the privacy policy to `https://kvitbit.com/legal/privacy`,
+   and the terms to `https://kvitbit.com/legal/terms`.
 3. Under **Audience**, choose **External**. Add test users while the consent
    screen is in testing. Publish the app when it is ready for public sign-in.
 4. Under **Clients**, create a **Web application** client. Add
-   `https://kvitbit.cz/api/auth/callback/google` and
+   `https://kvitbit.com/api/auth/callback/google` and
    `http://localhost:8080/api/auth/callback/google` under **Authorized redirect URIs**.
    For local development, set the server's `APP_ORIGIN` to
    `http://localhost:8080` and provide the client's `GOOGLE_CLIENT_ID` and
    `GOOGLE_CLIENT_SECRET`.
 
 The Google console lists only the production and local origins
-`https://kvitbit.cz` and `http://localhost:8080`.
+`https://kvitbit.com` and `http://localhost:8080`.
 
 Google matches the callback URL exactly. See
 [Google's server-side OAuth guide](https://developers.google.com/identity/protocols/oauth2/web-server).

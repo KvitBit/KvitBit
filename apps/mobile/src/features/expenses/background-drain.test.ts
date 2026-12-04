@@ -192,7 +192,7 @@ describe("headless Android background capture drain", () => {
     const uploadedPaths: string[] = [];
 
     const outcome = await runBackgroundCaptureDrain({
-      origin: "https://kvitbit.cz",
+      origin: "https://kvitbit.com",
       usesBearer: true,
       readToken: async () => "bearer-user-1",
       isOnline: async () => true,
@@ -215,7 +215,7 @@ describe("headless Android background capture drain", () => {
           return expenseId;
         }),
       createTransfer() {
-        expect(this.origin).toBe("https://kvitbit.cz");
+        expect(this.origin).toBe("https://kvitbit.com");
         return {
           upload: (req) =>
             Effect.sync(() => {
@@ -269,7 +269,7 @@ describe("headless Android background capture drain", () => {
     let uploads = 0;
 
     const outcome = await runBackgroundCaptureDrain({
-      origin: "https://kvitbit.cz",
+      origin: "https://kvitbit.com",
       usesBearer: true,
       readToken: async () => activeToken,
       isOnline: async () => true,
@@ -358,7 +358,7 @@ describe("headless Android background capture drain", () => {
     await Deferred.await(firstRecordStarted).pipe(Effect.runPromise);
 
     const background = runBackgroundCaptureDrain({
-      origin: "https://kvitbit.cz",
+      origin: "https://kvitbit.com",
       usesBearer: true,
       readToken: async () => "bearer-user-1",
       isOnline: async () => true,

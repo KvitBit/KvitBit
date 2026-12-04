@@ -64,7 +64,7 @@ export const Message = UiSchema.TaggedEnum({
 });
 export type Message = typeof Message.Type;
 
-const PRODUCTION_ORIGIN = "https://kvitbit.cz";
+const PRODUCTION_ORIGIN = "https://kvitbit.com";
 const ANDROID_PACKAGE = "com.kvitbit.app";
 const OBTAINIUM_SOURCE_SETTINGS = {
   customLinkFilterRegex: "/api/mobile/releases/[0-9]+\\.[0-9]+\\.[0-9]+/apk$",

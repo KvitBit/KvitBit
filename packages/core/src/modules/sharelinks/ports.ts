@@ -31,7 +31,7 @@ class TokenKeys extends Context.Service<
   {
     readonly version: number;
     readonly secret: Uint8Array;
-    /** The Public Share Link page, e.g. `https://kvitbit.cz/s/{token}`. */
+    /** The Public Share Link page, e.g. `https://kvitbit.com/s/{token}`. */
     readonly pageUrl: (token: ShareToken) => string;
     /** The page's PDF download link. */
     readonly pdfUrl: (token: ShareToken) => string;

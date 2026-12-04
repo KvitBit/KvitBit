@@ -125,7 +125,7 @@ const sampleProdConfig = (overrides: Partial<KvitbitStackConfig> = {}): KvitbitS
   runnerCidr: "10.42.0.0/20",
   serverMinInstances: 0,
   serverMaxInstances: 10,
-  appOrigin: "https://kvitbit.cz",
+  appOrigin: "https://kvitbit.com",
   emailFrom: "Kvitbit <no-reply@kvitbit.cz>",
   alertEmail: undefined,
   trustedProxyHops: 2,
@@ -153,7 +153,7 @@ const sampleProdConfig = (overrides: Partial<KvitbitStackConfig> = {}): KvitbitS
 
 const PROD_REQUIRED_ENV = {
   KVITBIT_IMAGE_DIGEST: SAMPLE_DIGEST,
-  KVITBIT_APP_ORIGIN: "https://kvitbit.cz",
+  KVITBIT_APP_ORIGIN: "https://kvitbit.com",
   KVITBIT_EMAIL_FROM: "Kvitbit <no-reply@kvitbit.cz>",
   KVITBIT_EDGE_DOMAINS: "kvitbit.cz, kvitbit.app",
   KVITBIT_ENABLE_RESEND_SECRET: "true",
@@ -241,7 +241,7 @@ describe("Kvitbit Alchemy stack config", () => {
 
   test.each([
     "*.kvitbit.cz",
-    "https://kvitbit.cz",
+    "https://kvitbit.com",
     "kvitbit.cz/path",
     "kvitbit.cz..",
     "single-label",
@@ -750,7 +750,7 @@ describe("SecretBox keyring deployment configuration", () => {
       GCP_DEPLOYER_SERVICE_ACCOUNT: "deployer@kvitbit-prod.iam.gserviceaccount.com",
       ALCHEMY_STATE_BUCKET: "alchemy-state-kvitbit-prod",
       KVITBIT_STAGE: "prod",
-      APP_ORIGIN: "https://kvitbit.cz",
+      APP_ORIGIN: "https://kvitbit.com",
       EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
       KVITBIT_EDGE_DOMAINS: "kvitbit.cz",
       KVITBIT_ENABLE_RESEND_SECRET: "true",
@@ -2748,6 +2748,48 @@ describe("Cloud Run server service", () => {
 });
 
 describe("Pure-Alchemy Edge (Cloud Armor + Cloud CDN + Token Log Exclusion)", () => {
+  test("redirects configured production aliases and serves legacy OAuth callbacks", () => {
+    const aliases = [
+      "www.kvitbit.com",
+      "kvitbit.cz",
+      "www.kvitbit.cz",
+      "kvitbit.app",
+      "www.kvitbit.app",
+    ];
+    const config = sampleProdConfig();
+    const edge = config.edge;
+    if (edge === undefined) throw new Error("Missing test edge config");
+    const urlMap = edgeUrlMapProps({
+      config,
+      edge: { ...edge, domains: ["kvitbit.com", ...aliases] },
+      backends: { dynamic: "dyn", static: "stat" },
+    });
+
+    for (const host of aliases) {
+      const rule = Arr.findFirst(urlMap.hostRules, (candidate) =>
+        candidate.hosts.includes(host),
+      ).pipe(Option.getOrUndefined);
+      const matcher = Arr.findFirst(
+        urlMap.pathMatchers,
+        (candidate) => candidate.name === rule?.pathMatcher,
+      ).pipe(Option.getOrUndefined);
+      // A host-only GCP redirect retains the path. stripQuery controls the query.
+      expect(matcher?.defaultUrlRedirect).toEqual({
+        hostRedirect: "kvitbit.com",
+        redirectResponseCode: "MOVED_PERMANENTLY_DEFAULT",
+        stripQuery: false,
+      });
+      expect(matcher?.pathRules).toEqual(
+        host === "kvitbit.cz" ? [{ paths: ["/api/auth/callback/*"], service: "dyn" }] : undefined,
+      );
+    }
+    expect(
+      Arr.findFirst(urlMap.hostRules, (rule) => rule.hosts.includes("kvitbit.com")).pipe(
+        Option.getOrUndefined,
+      )?.pathMatcher,
+    ).toBe("kvitbit");
+  });
+
   test("wires WAF, /api/auth/ throttling, static CDN, and token-route log exclusion", () => {
     const config = sampleProdConfig();
     const edge = config.edge;
@@ -2794,9 +2836,13 @@ describe("Pure-Alchemy Edge (Cloud Armor + Cloud CDN + Token Log Exclusion)", ()
     const stat = edgeStaticBackendProps({ config, edge, links });
     expect("cdnPolicy" in stat && stat.cdnPolicy.cacheMode).toBe("USE_ORIGIN_HEADERS");
 
-    const urlMap = edgeUrlMapProps({ config, edge, backends: { dynamic: "dyn", static: "stat" } });
+    const urlMap = edgeUrlMapProps({
+      config: { ...config, appOrigin: "https://kvitbit.cz" },
+      edge,
+      backends: { dynamic: "dyn", static: "stat" },
+    });
     expect(urlMap.hostRules[0]?.hosts).toEqual(["kvitbit.cz", "kvitbit.app"]);
-    expect(urlMap.pathMatchers[0]?.pathRules[0]?.paths).toEqual([...edgeStaticAssetPaths]);
+    expect(urlMap.pathMatchers[0]?.pathRules?.[0]?.paths).toEqual([...edgeStaticAssetPaths]);
 
     expect(tokenRouteExclusionFilter).toContain("/i/[^/?#]+");
     expect(tokenRouteExclusionFilter).toContain("/invite/[^/?#]+");
@@ -2812,26 +2858,26 @@ describe("Pure-Alchemy Edge (Cloud Armor + Cloud CDN + Token Log Exclusion)", ()
     const pattern = new RegExp(regexMatch?.[1] ?? "");
 
     for (const url of [
-      "https://kvitbit.cz/i/tok123",
-      "https://kvitbit.cz/i/tok123?download=1",
-      "https://kvitbit.cz/invite/inv456",
-      "https://kvitbit.cz/api/v1/share/tok123",
-      "https://kvitbit.cz/api/v1/share/tok123/pdf",
-      "https://kvitbit.cz/api/v1/invitations/inv456",
-      "https://kvitbit.cz/api/v1/invitations/inv456/accept",
-      "https://kvitbit.cz/api/auth/magic-link/verify?token=secret",
-      "https://kvitbit.cz/api/auth/reset-password/reset789",
-      "https://kvitbit.cz/app/auth/callback?code=abc",
+      "https://kvitbit.com/i/tok123",
+      "https://kvitbit.com/i/tok123?download=1",
+      "https://kvitbit.com/invite/inv456",
+      "https://kvitbit.com/api/v1/share/tok123",
+      "https://kvitbit.com/api/v1/share/tok123/pdf",
+      "https://kvitbit.com/api/v1/invitations/inv456",
+      "https://kvitbit.com/api/v1/invitations/inv456/accept",
+      "https://kvitbit.com/api/auth/magic-link/verify?token=secret",
+      "https://kvitbit.com/api/auth/reset-password/reset789",
+      "https://kvitbit.com/app/auth/callback?code=abc",
     ]) {
       expect(pattern.test(url)).toBe(true);
     }
 
     for (const url of [
-      "https://kvitbit.cz/healthz",
-      "https://kvitbit.cz/readyz",
-      "https://kvitbit.cz/api/v1/documents",
-      "https://kvitbit.cz/api/v1/share",
-      "https://kvitbit.cz/api/v1/invitations",
+      "https://kvitbit.com/healthz",
+      "https://kvitbit.com/readyz",
+      "https://kvitbit.com/api/v1/documents",
+      "https://kvitbit.com/api/v1/share",
+      "https://kvitbit.com/api/v1/invitations",
     ]) {
       expect(pattern.test(url)).toBe(false);
     }

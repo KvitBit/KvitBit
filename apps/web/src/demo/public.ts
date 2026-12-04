@@ -61,7 +61,7 @@ const DEMO_RELEASE = wire(ReleaseInfo, {
   sizeBytes: 28_450_000,
   signingCertSha256: Str.repeat(4)("ab12cd34ef567890"),
   minAndroidSdk: 26,
-  obtainiumUrl: "obtainium://add/https://kvitbit.cz/api/mobile/releases/latest",
+  obtainiumUrl: "obtainium://add/https://kvitbit.com/api/mobile/releases/latest",
 });
 
 const shareCodec = Schema.toCodecJson(SharedDocumentView);

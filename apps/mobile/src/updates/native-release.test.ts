@@ -37,7 +37,7 @@ const runCheck = (installedBuildVersion: string | null, respond: () => Response)
   Effect.runPromise(
     checkNativeRelease({
       installedBuildVersion,
-      latestReleaseUrl: "https://kvitbit.cz/api/mobile/releases/latest",
+      latestReleaseUrl: "https://kvitbit.com/api/mobile/releases/latest",
     }).pipe(Effect.provide(mockHttp(respond))),
   );
 

@@ -21,15 +21,15 @@
         {
           "action": "VIEW",
           "autoVerify": true,
-          "data": [{ "scheme": "https", "host": "kvitbit.cz", "pathPrefix": "/app" }],
+          "data": [{ "scheme": "https", "host": "kvitbit.com", "pathPrefix": "/app" }],
           "category": ["BROWSABLE", "DEFAULT"]
         },
         {
           "action": "VIEW",
           "autoVerify": true,
           "data": [
-            { "scheme": "https", "host": "kvitbit.cz", "path": "/api/auth/verify-email" },
-            { "scheme": "https", "host": "kvitbit.cz", "path": "/api/auth/magic-link/verify" }
+            { "scheme": "https", "host": "kvitbit.com", "path": "/api/auth/verify-email" },
+            { "scheme": "https", "host": "kvitbit.com", "path": "/api/auth/magic-link/verify" }
           ],
           "category": ["BROWSABLE", "DEFAULT"]
         },

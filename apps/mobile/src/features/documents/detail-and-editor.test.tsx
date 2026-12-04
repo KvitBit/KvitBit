@@ -199,7 +199,7 @@ const makeWireDoc = (overrides: WireDocOverrides = {}) => ({
     },
   ],
   share: {
-    url: "https://kvitbit.cz/i/tok123",
+    url: "https://kvitbit.com/i/tok123",
     views: 2,
     lastViewedAt: "2026-11-21T14:00:00.000Z",
   },
@@ -782,7 +782,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     await show(<DocumentDetailScreen />);
 
     await waitFor(
-      () => Str.includes("https://kvitbit.cz/i/tok123")(root.container().textContent ?? ""),
+      () => Str.includes("https://kvitbit.com/i/tok123")(root.container().textContent ?? ""),
       "share link shown",
     );
 
@@ -791,7 +791,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
       reactEventHandler(copyBtn, "onClick")();
     });
     await waitFor(() => copiedStrings.length === 1, "copied");
-    expect(copiedStrings[0]).toBe("https://kvitbit.cz/i/tok123");
+    expect(copiedStrings[0]).toBe("https://kvitbit.com/i/tok123");
 
     const revokeBtn = root.container().querySelector('[data-testid="share-link-revoke"]');
     await act(() => {

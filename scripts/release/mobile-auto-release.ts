@@ -130,7 +130,7 @@ const decodePackageMeta = Schema.decodeUnknownOption(RawPackageMetaSchema);
 const decodeRootPackageJson = Schema.decodeOption(Schema.fromJsonString(RawRootPackageJsonSchema));
 
 const MOBILE_WORKSPACE_PATH = "apps/mobile";
-const DEFAULT_ORIGIN = "https://kvitbit.cz";
+const DEFAULT_ORIGIN = "https://kvitbit.com";
 const TEST_FILE_RE = /\.(?:test|spec)\.[^/]+$/;
 const WEB_ONLY_RE = /\.web\.[^/]+$/;
 const ZERO_SHA_RE = /^0+$/;

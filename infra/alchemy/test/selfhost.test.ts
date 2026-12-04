@@ -1415,7 +1415,7 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
           "projects/1/locations/global/workloadIdentityPools/gh/providers/gh",
         GCP_DEPLOYER_SERVICE_ACCOUNT: "deployer@kvitbit-prod.iam.gserviceaccount.com",
         ALCHEMY_STATE_BUCKET: "alchemy-state-kvitbit-prod",
-        APP_ORIGIN: "https://kvitbit.cz",
+        APP_ORIGIN: "https://kvitbit.com",
         EMAIL_FROM: "Kvitbit <no-reply@kvitbit.cz>",
         KVITBIT_EDGE_DOMAINS: "kvitbit.cz,kvitbit.app",
         KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",

@@ -22,7 +22,7 @@ const showString = (value: string) =>
 const VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const MAJOR_LIMIT = 2100;
 const COMPONENT_LIMIT = 1000;
-const PRODUCTION_API_ORIGIN = "https://kvitbit.cz";
+const PRODUCTION_API_ORIGIN = "https://kvitbit.com";
 const ANDROID_PACKAGE = "com.kvitbit.app";
 const PLAIN_HTTP_HOSTS = new Set(["localhost", "127.0.0.1", "10.0.2.2"]);
 
