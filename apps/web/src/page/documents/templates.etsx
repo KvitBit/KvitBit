@@ -56,6 +56,8 @@ import {
   PageHeader,
   SelectField,
   Separator,
+  type SkeletonHeader,
+  SkeletonTable,
   Table,
   Tabs,
   TextArea,
@@ -148,6 +150,7 @@ const CopyTable: Copy<
   | "runsTitle"
   | "runsEmpty"
   | "runsCaption"
+  | "runsLoadMore"
   | "runColOccurrence"
   | "runColOutcome"
   | "runColFinished"
@@ -217,6 +220,7 @@ const CopyTable: Copy<
     runsTitle: "Historie běhů rozvrhu",
     runsEmpty: "Tento rozvrh zatím nemá žádné záznamy běhů.",
     runsCaption: "Historie běhů šablony",
+    runsLoadMore: "Načíst další",
     runColOccurrence: "Datum výskytu",
     runColOutcome: "Výsledek",
     runColFinished: "Dokončeno",
@@ -286,6 +290,7 @@ const CopyTable: Copy<
     runsTitle: "Schedule run history",
     runsEmpty: "No scheduled runs yet.",
     runsCaption: "Template run history",
+    runsLoadMore: "Load more",
     runColOccurrence: "Occurrence",
     runColOutcome: "Outcome",
     runColFinished: "Finished",
@@ -319,17 +324,24 @@ const TemplateLineForm = Schema.Struct({
 });
 type TemplateLineForm = typeof TemplateLineForm.Type;
 
+const RunsPage = Schema.Struct({
+  items: Schema.Array(RecurringRunView),
+  nextCursor: Schema.NullOr(Schema.String),
+});
+type RunsPage = typeof RunsPage.Type;
+
 const TemplatesData = Schema.Struct({
   templates: Schema.Array(TemplateViewData),
   contacts: Schema.Array(ContactOptionData),
   activeTemplate: Schema.NullOr(TemplateViewData),
-  runs: Schema.Array(RecurringRunView),
   sourceDoc: Schema.NullOr(DocumentView),
 });
 
 export const Model = Schema.Struct({
   route: Route,
   data: Remote.remoteSchema(TemplatesData),
+  runs: Remote.remoteSchema(RunsPage),
+  runsLoadingMore: Schema.Boolean,
   // Template form
   name: Schema.String,
   kind: Schema.Literals(["invoice", "proforma"]),
@@ -362,6 +374,10 @@ export const Message = UiSchema.TaggedEnum({
   Loaded: { seq: Remote.Seq, data: TemplatesData },
   Failed: { seq: Remote.Seq, failure: Failure },
   ClickedRetry: {},
+  RunsLoaded: { seq: Remote.Seq, page: RunsPage, append: Schema.Boolean },
+  RunsFailed: { seq: Remote.Seq, failure: Failure },
+  ClickedRetryRuns: {},
+  ClickedLoadMoreRuns: {},
   ChangedName: { value: Schema.String },
   ChangedKind: { value: Schema.String },
   ChangedContact: { value: Schema.String },
@@ -438,15 +454,6 @@ const loadCommand = (
             route._tag === "Template" && route.id !== "new"
               ? c.templates.get({ params: { workspaceId, templateId: route.id } })
               : Effect.succeed(null),
-          runs:
-            route._tag === "Template" && route.id !== "new"
-              ? c.templates
-                  .runs({ params: { workspaceId, templateId: route.id }, query: { limit: 30 } })
-                  .pipe(
-                    Effect.map((p) => p.items),
-                    Effect.orElseSucceed(() => []),
-                  )
-              : Effect.succeed([]),
           sourceDoc: Fn.pipe(
             sourceDocumentId(route),
             Option.match({
@@ -468,11 +475,38 @@ const loadCommand = (
           contacts: readContacts(res.contacts.items),
           activeTemplate:
             res.activeTemplate === null ? null : (readTemplate(res.activeTemplate) ?? null),
-          runs: res.runs,
           sourceDoc: res.sourceDoc,
         },
       }),
     (failure): Message => Message.Failed({ seq, failure }),
+  );
+
+const RUNS_PAGE_SIZE = 25;
+
+const runsTemplateId = (route: Route) =>
+  route._tag === "Template" && route.id !== "new" ? Option.some(route.id) : Option.none();
+
+const loadRunsCommand = (
+  workspaceId: WorkspaceId,
+  templateId: TemplateId,
+  seq: Remote.Seq,
+  cursor: string | null,
+): PageCommand<Message> =>
+  apiCommand(
+    Message,
+    "LoadTemplateRuns",
+    (c) =>
+      c.templates.runs({
+        params: { workspaceId, templateId },
+        query: cursor === null ? { limit: RUNS_PAGE_SIZE } : { cursor, limit: RUNS_PAGE_SIZE },
+      }),
+    (page): Message =>
+      Message.RunsLoaded({
+        seq,
+        page: { items: page.items, nextCursor: page.nextCursor },
+        append: cursor !== null,
+      }),
+    (failure): Message => Message.RunsFailed({ seq, failure }),
   );
 
 const scheduleCadence = (
@@ -549,6 +583,8 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
   const base: Model = {
     route,
     data: Remote.idle,
+    runs: Remote.idle,
+    runsLoadingMore: false,
     name: "",
     kind: "invoice",
     contactId: "",
@@ -572,9 +608,10 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
   };
   if (ctx.workspace === null) return { model: base };
   const data = Remote.load(Remote.idle);
+  const withRuns = reloadRuns({ ...base, data }, ctx.workspace);
   return {
-    model: { ...base, data },
-    commands: [loadCommand(ctx.workspace.id, route, Remote.seqOf(data))],
+    model: withRuns.model,
+    commands: [loadCommand(ctx.workspace.id, route, Remote.seqOf(data)), ...withRuns.commands],
   };
 };
 
@@ -656,6 +693,12 @@ const updateImpl = (
       model: { ...model, data: Remote.fail(model.data, seq, failure) },
     }),
     ClickedRetry: () => onClickedRetry(ws, model, route),
+    RunsLoaded: (reply) => onRunsLoaded(model, reply),
+    RunsFailed: ({ seq, failure }) => ({
+      model: { ...model, runs: Remote.fail(model.runs, seq, failure), runsLoadingMore: false },
+    }),
+    ClickedRetryRuns: () => (ws === null ? { model } : reloadRuns(model, ws)),
+    ClickedLoadMoreRuns: () => onClickedLoadMoreRuns(ws, model),
     ChangedName: ({ value }) => ({ model: { ...model, name: value, formError: null } }),
     ChangedKind: ({ value }) => ({
       model: { ...model, kind: value === "proforma" ? "proforma" : "invoice" },
@@ -754,9 +797,10 @@ const onLoaded = (model: Model, { seq, data }: Extract<Message, { readonly _tag:
 const onClickedRetry = (ws: PageContext["workspace"], model: Model, route: Route) => {
   if (ws === null) return { model };
   const data = Remote.load(model.data);
+  const withRuns = reloadRuns({ ...model, data }, ws);
   return {
-    model: { ...model, data },
-    commands: [loadCommand(ws.id, route, Remote.seqOf(data))],
+    model: withRuns.model,
+    commands: [loadCommand(ws.id, route, Remote.seqOf(data)), ...withRuns.commands],
   };
 };
 
@@ -987,13 +1031,56 @@ const onMutationSucceeded = (
   }
   if (reload && ws !== null) {
     const nextData = Remote.load(model.data);
+    const withRuns = reloadRuns({ ...nextBase, data: nextData }, ws);
     return {
-      model: { ...nextBase, data: nextData },
-      commands: [loadCommand(ws.id, route, Remote.seqOf(nextData))],
+      model: withRuns.model,
+      commands: [loadCommand(ws.id, route, Remote.seqOf(nextData)), ...withRuns.commands],
       outMessage: Intent_.toast(toast),
     };
   }
   return { model: nextBase, outMessage: Intent_.toast(toast) };
+};
+
+/** Starts a first-page runs load on a template detail route; other routes keep runs idle. */
+const reloadRuns = (
+  model: Model,
+  ws: NonNullable<PageContext["workspace"]>,
+): { readonly model: Model; readonly commands: ReadonlyArray<PageCommand<Message>> } =>
+  Option.match(runsTemplateId(model.route), {
+    onNone: () => ({ model, commands: [] }),
+    onSome: (templateId) => {
+      const runs = Remote.load(model.runs);
+      return {
+        model: { ...model, runs, runsLoadingMore: false },
+        commands: [loadRunsCommand(ws.id, templateId, Remote.seqOf(runs), null)],
+      };
+    },
+  });
+
+const onRunsLoaded = (
+  model: Model,
+  { seq, page, append }: Extract<Message, { readonly _tag: "RunsLoaded" }>,
+) => {
+  const existing = Remote.dataOf(model.runs)?.items ?? [];
+  const data: RunsPage = append
+    ? { items: [...existing, ...page.items], nextCursor: page.nextCursor }
+    : page;
+  return {
+    model: { ...model, runs: Remote.succeed(model.runs, seq, data), runsLoadingMore: false },
+  };
+};
+
+const onClickedLoadMoreRuns = (ws: PageContext["workspace"], model: Model) => {
+  const cursor = Remote.dataOf(model.runs)?.nextCursor ?? null;
+  const templateId = Option.getOrNull(runsTemplateId(model.route));
+  if (ws === null || cursor === null || templateId === null || model.runsLoadingMore) {
+    return { model };
+  }
+  const runs = Remote.load(model.runs);
+  return {
+    model: { ...model, runs, runsLoadingMore: true },
+    commands: [loadRunsCommand(ws.id, templateId, Remote.seqOf(runs), cursor)],
+  };
 };
 
 export const update: {
@@ -1041,7 +1128,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
   // --- Detail/Editor view (/w/:ws/templates/:id) ---
   const isNew = route.id === "new";
   const existing = loaded?.activeTemplate ?? null;
-  const runs = loaded?.runs ?? [];
+  const runsPage = Remote.dataOf(model.runs);
 
   const tabBar = isNew
     ? []
@@ -1062,7 +1149,10 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
             },
             {
               id: "runs",
-              label: `${txt(locale, "tabRuns")} (${runs.length})`,
+              label:
+                runsPage === undefined
+                  ? txt(locale, "tabRuns")
+                  : `${txt(locale, "tabRuns")} (${runsPage.items.length}${runsPage.nextCursor === null ? "" : "+"})`,
               href: href({ _tag: "Template", ws: slug, id: route.id, tab: "runs" }),
             },
           ]}
@@ -1073,7 +1163,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
 
   const scheduleTab = renderScheduleTab(send, locale, model, existing);
 
-  const runsTab = renderRunsTab(locale, slug, runs);
+  const runsTab = renderRunsTab(send, locale, slug, model);
 
   // A new template has no schedule or runs yet; `tab=schedule` only picks the tab opened after save.
   const activeTab = isNew
@@ -1712,79 +1802,137 @@ const renderScheduleTab = (
 };
 
 const renderRunsTab = (
+  send: Send<Message>,
   locale: PageContext["locale"],
   slug: NonNullable<PageContext["workspace"]>["slug"],
-  runs: NonNullable<typeof TemplatesData.Type>["runs"],
+  model: Model,
+) => (
+  <Card>
+    <CardTitle title={txt(locale, "runsTitle")} />
+    {renderRunsBody(send, locale, slug, model)}
+  </Card>
+);
+
+const renderRunsBody = (
+  send: Send<Message>,
+  locale: PageContext["locale"],
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+  model: Model,
+): Markup => {
+  const runs = model.runs;
+  if (runs._tag === "Failed") {
+    return (
+      <Banner
+        text={textOf(translator(locale), runs.failure.text)}
+        tone="error"
+        action={
+          <Button
+            label={sharedCopy(locale, "retry")}
+            onClick={send(Message.ClickedRetryRuns())}
+            small={true}
+          />
+        }
+      />
+    );
+  }
+  if (runs._tag === "Idle" || runs._tag === "Loading") {
+    return <SkeletonTable headers={runHeaders(locale)} rows={4} />;
+  }
+  if (runs.data.items.length === 0) return <EmptyState title={txt(locale, "runsEmpty")} />;
+  return (
+    <div class="flex flex-col gap-3">
+      {[
+        renderRunsTable(locale, slug, runs.data.items),
+        ...(runs.data.nextCursor === null
+          ? []
+          : [
+              <div class="flex justify-end">
+                <Button
+                  label={txt(locale, "runsLoadMore")}
+                  onClick={send(Message.ClickedLoadMoreRuns())}
+                  busy={model.runsLoadingMore}
+                />
+              </div>,
+            ]),
+      ]}
+    </div>
+  );
+};
+
+const runHeaders = (locale: PageContext["locale"]): ReadonlyArray<SkeletonHeader> => [
+  txt(locale, "runColOccurrence"),
+  txt(locale, "runColOutcome"),
+  txt(locale, "runColFinished"),
+  txt(locale, "runColDocument"),
+  txt(locale, "runColDelivery"),
+  txt(locale, "runColFailure"),
+];
+
+const renderRunsTable = (
+  locale: PageContext["locale"],
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+  runs: ReadonlyArray<RecurringRunView>,
 ) => {
   const t = translator(locale);
   return (
-    <Card>
-      <CardTitle title={txt(locale, "runsTitle")} />
-      {runs.length === 0 ? (
-        <EmptyState title={txt(locale, "runsEmpty")} />
-      ) : (
-        <Table<RecurringRunView>
-          caption={txt(locale, "runsCaption")}
-          rows={runs}
-          rowKey={(r) => `${r.occurrence}-${r.at}`}
-          columns={[
-            {
-              header: txt(locale, "runColOccurrence"),
-              numeric: true,
-              cell: (r) => fmtDate(locale, r.occurrence),
-            },
-            {
-              header: txt(locale, "runColOutcome"),
-              cell: (r) => (
-                <Badge
-                  label={textOf(t, I18n.enumText({ name: "scheduleRunOutcome", value: r.outcome }))}
-                  tone={
-                    r.outcome === "issued" ? "paid" : r.outcome === "failed" ? "error" : "outline"
-                  }
-                />
-              ),
-            },
-            {
-              header: txt(locale, "runColFinished"),
-              numeric: true,
-              cell: (r) => fmtDateTime(locale, r.at),
-            },
-            {
-              header: txt(locale, "runColDocument"),
-              cell: (r) =>
-                r.document === null ? (
-                  "—"
-                ) : (
-                  <a
-                    class="font-medium no-underline hover:underline"
-                    href={href({ _tag: "Document", ws: slug, id: r.document.id, tab: "preview" })}
-                  >
-                    <Mono value={r.document.number} />
-                  </a>
-                ),
-            },
-            {
-              header: txt(locale, "runColDelivery"),
-              cell: (r) =>
-                r.delivery === null ? (
-                  "—"
-                ) : (
-                  <Badge
-                    label={textOf(
-                      t,
-                      I18n.enumText({ name: "deliveryStatus", value: r.delivery.status }),
-                    )}
-                    tone="outline"
-                  />
-                ),
-            },
-            {
-              header: txt(locale, "runColFailure"),
-              cell: (r) => (r.failure === null ? "—" : <Mono value={r.failure} />),
-            },
-          ]}
-        />
-      )}
-    </Card>
+    <Table<RecurringRunView>
+      caption={txt(locale, "runsCaption")}
+      rows={runs}
+      rowKey={(r) => `${r.occurrence}-${r.at}`}
+      columns={[
+        {
+          header: txt(locale, "runColOccurrence"),
+          numeric: true,
+          cell: (r) => fmtDate(locale, r.occurrence),
+        },
+        {
+          header: txt(locale, "runColOutcome"),
+          cell: (r) => (
+            <Badge
+              label={textOf(t, I18n.enumText({ name: "scheduleRunOutcome", value: r.outcome }))}
+              tone={r.outcome === "issued" ? "paid" : r.outcome === "failed" ? "error" : "outline"}
+            />
+          ),
+        },
+        {
+          header: txt(locale, "runColFinished"),
+          numeric: true,
+          cell: (r) => fmtDateTime(locale, r.at),
+        },
+        {
+          header: txt(locale, "runColDocument"),
+          cell: (r) =>
+            r.document === null ? (
+              "—"
+            ) : (
+              <a
+                class="font-medium no-underline hover:underline"
+                href={href({ _tag: "Document", ws: slug, id: r.document.id, tab: "preview" })}
+              >
+                <Mono value={r.document.number} />
+              </a>
+            ),
+        },
+        {
+          header: txt(locale, "runColDelivery"),
+          cell: (r) =>
+            r.delivery === null ? (
+              "—"
+            ) : (
+              <Badge
+                label={textOf(
+                  t,
+                  I18n.enumText({ name: "deliveryStatus", value: r.delivery.status }),
+                )}
+                tone="outline"
+              />
+            ),
+        },
+        {
+          header: txt(locale, "runColFailure"),
+          cell: (r) => (r.failure === null ? "—" : <Mono value={r.failure} />),
+        },
+      ]}
+    />
   );
 };

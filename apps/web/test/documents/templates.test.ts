@@ -105,7 +105,6 @@ describe("Templates & Recurring page (Screen 12)", () => {
           templates: [],
           contacts: [],
           activeTemplate: null,
-          runs: [],
           sourceDoc: sampleProforma,
         },
       }),
@@ -130,7 +129,6 @@ describe("Templates & Recurring page (Screen 12)", () => {
           templates: [sampleTemplate],
           contacts: [],
           activeTemplate: sampleTemplate,
-          runs: [],
           sourceDoc: null,
         },
       }),
@@ -146,7 +144,6 @@ describe("Templates & Recurring page (Screen 12)", () => {
           templates: [sampleTemplate],
           contacts: [],
           activeTemplate: sampleTemplate,
-          runs: [],
           sourceDoc: null,
         },
       }),
@@ -187,6 +184,80 @@ describe("Templates & Recurring page (Screen 12)", () => {
       ctx,
     );
     expect(openArchive.model.archiveDialogOpen).toBe(true);
+  });
+
+  test("run history loads separately, retries failures and pages with the cursor", async () => {
+    const route: Templates.Route = { ...editRoute, tab: "runs" };
+    const ctx = ctxFor({ route, locale: "en" });
+    const opened = Templates.init(route, ctx);
+    expect(opened.commands?.length).toBe(2);
+    expect(opened.model.runs._tag).toBe("Loading");
+    const loading = await renderTemplates(opened.model, ctx);
+    expect(loading.html).toContain('aria-busy="true"');
+
+    const runsCommand = opened.commands?.slice(1);
+    const queries: Array<string> = [];
+    const run = (occurrence: string) => ({
+      occurrence,
+      outcome: "issued",
+      at: `${occurrence}T07:00:12Z`,
+      document: { id: sampleProforma.id, number: `FV-${occurrence}` },
+      delivery: null,
+      failure: null,
+    });
+    const pages = [
+      () => Response.json({ _tag: "Unavailable", message: "down" }, { status: 503 }),
+      () => Response.json({ items: [run("2026-11-01")], nextCursor: "c2" }),
+      () => Response.json({ items: [run("2026-10-01")], nextCursor: null }),
+    ];
+    const fetch = (request: Request) => {
+      queries.push(new URL(request.url).search);
+      return (pages[queries.length - 1] ?? (() => Response.json({}, { status: 500 })))();
+    };
+
+    const failed = Templates.update(
+      opened.model,
+      await runCommand({ commands: runsCommand, fetch }),
+      ctx,
+    );
+    expect(failed.model.runs._tag).toBe("Failed");
+    expect((await renderTemplates(failed.model, ctx)).html).toContain("Retry");
+
+    const retry = Templates.update(failed.model, Templates.Message.ClickedRetryRuns(), ctx);
+    const first = Templates.update(
+      retry.model,
+      await runCommand({ commands: retry.commands, fetch }),
+      ctx,
+    );
+    const firstHtml = (await renderTemplates(first.model, ctx)).html;
+    expect(firstHtml).toContain("FV-2026-11-01");
+    expect(firstHtml).toContain(`/documents/${sampleProforma.id}`);
+    expect(firstHtml).toContain("Load more");
+    expect(firstHtml).toContain("Run history (1+)");
+
+    const more = Templates.update(first.model, Templates.Message.ClickedLoadMoreRuns(), ctx);
+    expect(more.model.runsLoadingMore).toBe(true);
+    const all = Templates.update(
+      more.model,
+      await runCommand({ commands: more.commands, fetch }),
+      ctx,
+    );
+    expect(queries[2]).toContain("cursor=c2");
+    const allHtml = (await renderTemplates(all.model, ctx)).html;
+    expect(allHtml).toContain("FV-2026-11-01");
+    expect(allHtml).toContain("FV-2026-10-01");
+    expect(allHtml).not.toContain("Load more");
+
+    const empty = Templates.update(
+      retry.model,
+      Templates.Message.RunsLoaded({
+        seq: 2,
+        page: { items: [], nextCursor: null },
+        append: false,
+      }),
+      ctx,
+    );
+    expect((await renderTemplates(empty.model, ctx)).html).toContain("No scheduled runs yet.");
   });
 
   test("demo routes cover dashboard, documents, payments, share links, and templates", () => {
