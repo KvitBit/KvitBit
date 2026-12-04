@@ -72,7 +72,7 @@ describe("Contacts page TEA", () => {
     expect(model.list.data[0]?.name).toBe("Nordic Craft s.r.o.");
   });
 
-  test("browses successive address-book pages, retries provider failures, and reloads after adoption", () => {
+  test("browses successive address-book pages, retries provider failures, and reloads after adoption", async () => {
     const route: Contacts.Route = { _tag: "Contacts", ws: WS, query: {} };
     const ctx = ctxFor({ route, locale: "en" });
     let { model } = Contacts.init(route, ctx);
@@ -104,6 +104,14 @@ describe("Contacts page TEA", () => {
     step(Contacts.Message.LoadedCards({ cards: [second], cursor: null }));
     expect(model.addressBook.cards).toEqual([card, second]);
     expect(step(Contacts.Message.RequestedCards({ bookId: "book", append: true }))).toBeUndefined();
+    const fixture = definePage("PopulatedAddressBookFixture", {
+      ...Contacts,
+      init: () => ({ model }),
+    });
+    const { html } = await Effect.runPromise(
+      HtmlServer.renderToHtml(fixture, ctx).pipe(Effect.provide(RunApi.layer)),
+    );
+    expect(html).toContain("All contacts loaded");
 
     if (ctx.workspace === null) throw new Error("Missing test workspace");
     const accountant = { ...ctx, workspace: { ...ctx.workspace, role: "accountant" as const } };

@@ -28,6 +28,22 @@ const book: AddressBookView = {
   revision: 1,
 };
 
+const renderSettings = (
+  model: ReturnType<typeof init>["model"],
+  ctx: ReturnType<typeof context>,
+) => {
+  const fixture = Html.component({
+    name: "AddressBooksFixture",
+    model: Schema.Null,
+    message: Message,
+  }).make({
+    init: () => null,
+    update: () => null,
+    view: (h) => renderActions(h, view(model, ctx, createSend(Symbol("test")))),
+  });
+  return Effect.runPromise(HtmlServer.renderToHtml(fixture, {}));
+};
+
 test("a member or closed workspace sees the backend without management requests", async () => {
   const wire = mockWire((request) => {
     expect(new URL(request.url).pathname).toEndWith("/contacts-backend");
@@ -47,16 +63,7 @@ test("a member or closed workspace sees the backend without management requests"
         });
         expect(update(model, Message.OpenAddressBook({ bookId: book.id }), ctx).model).toBe(model);
         expect(update(model, Message.SaveAddressBook(), ctx).commands).toBeUndefined();
-        const fixture = Html.component({
-          name: "ReadOnlyAddressBookFixture",
-          model: Schema.Null,
-          message: Message,
-        }).make({
-          init: () => null,
-          update: () => null,
-          view: (h) => renderActions(h, view(model, ctx, createSend(Symbol("test")))),
-        });
-        const { html } = await Effect.runPromise(HtmlServer.renderToHtml(fixture, {}));
+        const { html } = await renderSettings(model, ctx);
         expect(html).toContain(`připojený adresář (${book.id})`);
       }),
     );
@@ -69,7 +76,7 @@ test("Settings creates an address book, loads its current revision, updates and 
   const ctx = context("owner");
   const updated = { ...book, name: "Team Directory", revision: 3 };
   const writes: unknown[] = [];
-  let current = { ...book, revision: 2 };
+  let current = { ...book, revision: 2, hasCredentials: true };
   const wire = mockWire(async (request) => {
     const path = new URL(request.url).pathname;
     if (Str.endsWith(path, "/contacts-backend")) return Response.json({ backend: "builtin" });
@@ -107,12 +114,14 @@ test("Settings creates an address book, loads its current revision, updates and 
     dispatch(await run(dispatch(Message.SaveAddressBook())));
     expect(Remote.dataOf(model.addressBooks)).toEqual([book]);
     dispatch(await run(dispatch(Message.OpenAddressBook({ bookId: book.id }))));
+    expect((await renderSettings(model, ctx)).html).toContain("zadejte přihlašovací údaje znovu");
     dispatch(Message.ChangeAddressBookField({ field: "name", value: updated.name }));
     dispatch(await run(dispatch(Message.SaveAddressBook())));
     expect(Remote.dataOf(model.addressBooks)).toEqual([updated]);
 
     dispatch(await run(dispatch(Message.OpenAddressBook({ bookId: book.id }))));
     dispatch(Message.ConfirmRemoveAddressBook({ confirming: true }));
+    expect((await renderSettings(model, ctx)).html).toContain("Odebrat adresář?");
     dispatch(await run(dispatch(Message.RemoveAddressBook())));
     expect(Remote.dataOf(model.addressBooks)).toEqual([]);
     expect(writes).toEqual([
@@ -162,16 +171,7 @@ test("an address book failure is localized and the Settings screen can retry", a
     const reply = await run(started.commands?.[0]);
     expect(reply._tag).toBe("FailedAddressBooks");
     const model = update(started.model, reply, ctx).model;
-    const fixture = Html.component({
-      name: "AddressBooksFixture",
-      model: Schema.Null,
-      message: Message,
-    }).make({
-      init: () => null,
-      update: () => null,
-      view: (h) => renderActions(h, view(model, ctx, createSend(Symbol("test")))),
-    });
-    const { html } = await Effect.runPromise(HtmlServer.renderToHtml(fixture, {}));
+    const { html } = await renderSettings(model, ctx);
     expect(html).toContain("Adresář se nepodařilo načíst.");
     const retry = update(model, Message.RetryAddressBooks(), ctx);
     expect(Remote.seqOf(retry.model.addressBooks)).toBe(Remote.seqOf(model.addressBooks) + 1);
