@@ -58,16 +58,31 @@ switch (executable) {
       const [number, resource] = path.slice((base + "/issues/").length).split("/");
       if (resource === "labels" && args[4] === "POST") {
         if (fixture.claimFailure) process.exit(68);
-        if (args.at(-1) !== "labels[]=" + claimLabel) process.exit(93);
+        const label = args.at(-1).slice("labels[]=".length);
+        if (label !== claimLabel) {
+          if (fixture.parkFailure && label === "awaiting-approval") {
+            await updateLabels(number, (labels) => [...labels, { name: label }]);
+            process.exit(73);
+          }
+          if (fixture.replaceApprovalOnPark && label === "awaiting-approval") {
+            fixture.approvalEvent = 10005;
+          }
+          await updateLabels(number, (labels) => [...labels, { name: label }]);
+          output([{ name: label }]);
+          break;
+        }
         if (fixture.claimApprovalRace) {
           await updateLabels(number, (labels) => [...labels, { name: claimLabel }, { name: "approval-needed" }]);
         }
         output(fixture.claimApprovalRace ? [{ name: claimLabel }, { name: "approval-needed" }, { name: "awaiting-approval" }] : [{ name: claimLabel }]);
+      } else if (resource === "comments" && args[4] === "POST") {
+        if (fixture.commentFailure) process.exit(74);
+        output({ id: 1 });
       } else if (resource?.startsWith("events?")) {
         output([[{ id: fixture.approvalEvent ?? 10004, event: "labeled", label: { name: "approval-needed" } }]]);
       } else if (args[4] === "DELETE" && resource === "labels") {
         if (fixture.claimCleanupFailure) process.exit(71);
-        await updateLabels(number, (labels) => labels.filter(({ name }) => name !== claimLabel));
+        await updateLabels(number, (labels) => labels.filter(({ name }) => name !== decodeURIComponent(path.split("/").at(-1))));
         output(null);
       } else if (path === base + "/issues/" + number && /^\d+$/.test(number)) {
         output([...fixture.issues, ...(fixture.moreIssues ?? [])].find((issue) => issue.number === Number(number)));
@@ -92,9 +107,20 @@ switch (executable) {
   case "t3": {
     if (args[1] === "show") {
       const thread = fixture.threads.find(({ threadId }) => threadId === args.at(-1));
+      if (fixture.closeOnShow) {
+        fixture.issues[0].state = "closed";
+        await Bun.write(Bun.env.ISSUE_POOL_FIXTURE, JSON.stringify(fixture));
+      }
       output({ thread, messages: args[3] === "0" ? [] : (thread.messages ?? []).slice(-Number(args[3])) });
+    } else if (args[1] === "send") {
+      output({ threadId: args.at(-2) });
     } else if (args[1] === "start") {
       if (fixture.startFailure) process.exit(70);
+      if (args[3].startsWith("Issue pool notice")) {
+        if (fixture.noticeFailure) process.exit(75);
+        output({ threadId: "orphan-notice" });
+        break;
+      }
       output({ threadId: (args[7].includes("/approval-") ? "brief-" : "worker-") + args[7].split("-").at(-1) });
     } else {
       process.exit(92);
@@ -148,6 +174,14 @@ const outputSchema = Schema.Struct({
   plannedAssignments: Schema.Array(Schema.Int),
   started: Schema.Array(Schema.Int),
   adopted: Schema.Array(Schema.Int),
+  orphanedLaunches: Schema.Array(
+    Schema.Struct({
+      issue: Schema.Int,
+      slot: Schema.Int,
+      capacityReclaimed: Schema.Boolean,
+      branchExists: Schema.Boolean,
+    }),
+  ),
   failures: Schema.Array(
     Schema.Struct({
       issue: Schema.Int,
@@ -188,10 +222,23 @@ interface FixtureRepository {
 interface Fixture {
   activeWorkers?: string[];
   activeCouncil?: boolean;
+  finishedApproval?: {
+    event: number;
+    councilRole?: string;
+    verdict?: string;
+    councilMembers?: number;
+    latestRunStatus?: string;
+    result?: string;
+  };
   aliases?: string[];
   branchPRs?: number[];
   branches?: string[];
   claimFailure?: boolean;
+  commentFailure?: boolean;
+  noticeFailure?: boolean;
+  parkFailure?: boolean;
+  closeOnShow?: boolean;
+  replaceApprovalOnPark?: boolean;
   claimApprovalRace?: boolean;
   claimCleanupFailure?: boolean;
   approvalEvent?: number;
@@ -236,9 +283,16 @@ async function withCli(
       CREATE TABLE projection_projects (
         project_id TEXT, workspace_root TEXT, deleted_at TEXT, archived_at TEXT
       );
-      CREATE TABLE orchestration_v2_projection_runs (thread_id TEXT, completed_at TEXT);
+      CREATE TABLE orchestration_v2_projection_runs (
+        thread_id TEXT, completed_at TEXT, run_id TEXT, status TEXT, ordinal INTEGER
+      );
+      CREATE TABLE orchestration_v2_projection_messages (
+        thread_id TEXT, run_id TEXT, role TEXT, streaming INTEGER,
+        created_at TEXT, message_id TEXT, payload_json TEXT
+      );
       CREATE TABLE orchestration_v2_projection_subagents (
-        subagent_id TEXT, thread_id TEXT, child_thread_id TEXT, completed_at TEXT
+        subagent_id TEXT, thread_id TEXT, child_thread_id TEXT, completed_at TEXT,
+        origin TEXT, status TEXT, payload_json TEXT, started_at TEXT
       );
       CREATE TABLE orchestration_v2_projection_threads (
         thread_id TEXT, project_id TEXT, payload_json TEXT, deleted_at TEXT, archived_at TEXT
@@ -270,28 +324,91 @@ async function withCli(
         await Effect.runPromise(fs.writeFileString(fixturePath, encodeJson(fixture)));
         registry.exec("DELETE FROM orchestration_v2_projection_threads");
         registry.exec("DELETE FROM orchestration_v2_projection_runs");
+        registry.exec("DELETE FROM orchestration_v2_projection_messages");
         registry.exec("DELETE FROM orchestration_v2_projection_subagents");
         if (fixture.activeCouncil === true) {
           registry.run(
             "INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, ?, NULL, NULL)",
             ["deciding-worker", "test-project", encodeJson({ branch: "issue-pool/approval-99" })],
           );
-          registry.run("INSERT INTO orchestration_v2_projection_subagents VALUES (?, ?, ?, ?)", [
-            "council-launch",
-            "deciding-worker",
-            "council-thread",
-            null,
-          ]);
-          registry.run("INSERT INTO orchestration_v2_projection_runs VALUES (?, NULL)", [
-            "council-thread",
-          ]);
+          registry.run(
+            "INSERT INTO orchestration_v2_projection_subagents             (subagent_id, thread_id, child_thread_id, completed_at) VALUES (?, ?, ?, ?)",
+            ["council-launch", "deciding-worker", "council-thread", null],
+          );
+          registry.run(
+            "INSERT INTO orchestration_v2_projection_runs (thread_id, completed_at) VALUES (?, NULL)",
+            ["council-thread"],
+          );
+        }
+        const finished = fixture.finishedApproval;
+        if (finished !== undefined) {
+          const threadId = `brief-${finished.event}`;
+          registry.run(
+            "INSERT INTO orchestration_v2_projection_runs (thread_id, completed_at) VALUES (?, 'done')",
+            [threadId],
+          );
+          if (finished.councilRole !== undefined) {
+            registry.run(
+              "INSERT INTO orchestration_v2_projection_subagents VALUES ('council-task', ?,  'council-child', 'done', 'app_owned', 'completed', ?, 'start')",
+              [
+                threadId,
+                encodeJson({
+                  prompt: `<t3-subagent-profile role="${finished.councilRole}">`,
+                  result: finished.result ?? finished.verdict,
+                }),
+              ],
+            );
+            registry.run(
+              "INSERT INTO orchestration_v2_projection_threads VALUES ('council-child', 'test-project', ?, NULL, NULL)",
+              [
+                encodeJson({
+                  lineage: { parentThreadId: threadId, relationshipToParent: "subagent" },
+                }),
+              ],
+            );
+            registry.run(
+              "INSERT INTO orchestration_v2_projection_runs VALUES ('council-child', 'done', 'verdict-run', 'completed', 1)",
+            );
+            registry.run(
+              "INSERT INTO orchestration_v2_projection_messages VALUES ('council-child', 'verdict-run', 'assistant', 0, 'done', 'verdict', ?)",
+              [encodeJson({ text: finished.verdict })],
+            );
+            if (finished.latestRunStatus !== undefined) {
+              registry.run(
+                "INSERT INTO orchestration_v2_projection_runs VALUES ('council-child', 'done', 'latest-run', ?, 2)",
+                [finished.latestRunStatus],
+              );
+            }
+            for (const member of Arr.makeBy(finished.councilMembers ?? 0, (index) => index)) {
+              registry.run(
+                "INSERT INTO orchestration_v2_projection_threads VALUES (?, 'test-project', ?, NULL, NULL)",
+                [
+                  `member-thread-${member}`,
+                  encodeJson({
+                    lineage: { parentThreadId: "council-child", relationshipToParent: "subagent" },
+                  }),
+                ],
+              );
+              registry.run(
+                "INSERT INTO orchestration_v2_projection_subagents VALUES (?,  'council-child', ?, 'done', 'app_owned', 'completed', ?, 'start')",
+                [
+                  `member-task-${member}`,
+                  `member-thread-${member}`,
+                  encodeJson({ prompt: `<t3-subagent-profile role="council-member-${member}">` }),
+                ],
+              );
+            }
+          }
         }
         for (const id of fixture.activeWorkers ?? []) {
           registry.run(
             "INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, ?, NULL, NULL)",
             [id, "test-project", encodeJson({ branch: "issue-pool/issue-99" })],
           );
-          registry.run("INSERT INTO orchestration_v2_projection_runs VALUES (?, NULL)", [id]);
+          registry.run(
+            "INSERT INTO orchestration_v2_projection_runs (thread_id, completed_at) VALUES (?, NULL)",
+            [id],
+          );
         }
         for (const { threadId, branch, archived } of fixture.threads ?? []) {
           registry.run(
@@ -348,7 +465,12 @@ async function withCli(
           ),
           (line) => decodeCall(line),
         );
-        return { status, result: stdout !== "" ? decodeOutput(stdout) : null, stderr, calls };
+        return {
+          status,
+          result: Str.startsWith("{")(stdout) ? decodeOutput(stdout) : null,
+          stderr,
+          calls,
+        };
       },
     });
   } finally {
@@ -518,6 +640,7 @@ test(
             started: [],
             adopted: [],
             failures: [],
+            orphanedLaunches: [],
           });
           expect(Arr.map(pass.calls, ({ executable, args }) => [executable, args.at(-1)])).toEqual([
             ["gh", "repos/KvitBit/KvitBit"],
@@ -975,7 +1098,60 @@ test(
       expect(anotherBrief.result?.started).toEqual([4]);
       expect(starts(anotherBrief.calls)[0]?.args).toContain("issue-pool/approval-4-10005");
 
-      await setFixture({ issues: [planned] });
+      const beforeRelease = {
+        issues: [approval],
+        approvalEvent: 10005,
+        finishedApproval: {
+          event: 10005,
+          councilRole: "council",
+          councilMembers: 2,
+          verdict: "ISSUE_POOL_COUNCIL_CONSENSUS 100/4/10005\nUse the existing design.",
+        },
+      };
+      for (const invalid of [
+        { latestRunStatus: "failed" },
+        { result: "Different Council output" },
+      ]) {
+        await setFixture({
+          ...beforeRelease,
+          threads: [
+            { ...thread(4), threadId: "brief-10005", branch: "issue-pool/approval-4-10005" },
+          ],
+          finishedApproval: { ...beforeRelease.finishedApproval, ...invalid },
+        });
+        const rejectedVerdict = await run(...apply);
+        expect(rejectedVerdict.status, rejectedVerdict.stderr).toBe(0);
+        expect(
+          Arr.some(rejectedVerdict.calls, ({ args }) => args.at(-1) === "labels[]=planned"),
+        ).toBe(false);
+      }
+      await setFixture({ ...beforeRelease, commentFailure: true });
+      const missingComment = await run(...apply);
+      expect(missingComment.status).toBe(1);
+      expect(
+        Arr.some(missingComment.calls, ({ args }) =>
+          Str.includes("issue-pool-council")(args.at(-1) ?? ""),
+        ),
+      ).toBe(true);
+      expect(Arr.some(missingComment.calls, ({ args }) => args.at(-1) === "labels[]=planned")).toBe(
+        false,
+      );
+      await setFixture(beforeRelease);
+      const released = await run(...apply);
+      expect(released.status, released.stderr).toBe(0);
+      expect(
+        Arr.some(released.calls, ({ args }) =>
+          Str.includes('"taskId":"council-task"')(args.at(-1) ?? ""),
+        ),
+      ).toBe(true);
+      expect(
+        Arr.some(
+          released.calls,
+          ({ args }) => args[4] === "DELETE" && Str.endsWith("/approval-needed")(args[5] ?? ""),
+        ),
+      ).toBe(true);
+
+      await setFixture({ issues: [planned], approvalEvent: 10005 });
       const implementation = await run(...apply);
       expect(implementation.result?.started).toEqual([4]);
       expect(starts(implementation.calls)[0]?.args).toContain("issue-pool/issue-4");
@@ -1013,6 +1189,225 @@ test(
   30_000,
 );
 
+test(
+  "rejects a worker verdict and retries a finished approval only twice",
+  () =>
+    withCli(async ({ run, setFixture, state }) => {
+      const apply = ["--apply", "--state", state];
+      const approval = issue(4, "approval-needed");
+      await setFixture({ issues: [approval] });
+      expect((await run(...apply)).result?.started).toEqual([4]);
+
+      await setFixture({ issues: [issue(4, "planned")] });
+      const bypass = await run(...apply);
+      expect(bypass.status).toBe(1);
+      expect(starts(bypass.calls)).toEqual([]);
+
+      await setFixture({
+        issues: [approval],
+        threads: [{ ...thread(4), threadId: "brief-10004", branch: "issue-pool/approval-4-10004" }],
+        finishedApproval: {
+          event: 10004,
+          councilRole: "council",
+          councilMembers: 1,
+          verdict: "ISSUE_POOL_COUNCIL_CONSENSUS 100/4/10004\nUnverified choice.",
+        },
+      });
+      for (const attempt of [1, 2]) {
+        const retried = await run(...apply);
+        expect(retried.status, `retry ${attempt}`).toBe(0);
+        expect(
+          Arr.filter(
+            retried.calls,
+            ({ executable, args }) => executable === "t3" && args[1] === "send",
+          ),
+        ).toHaveLength(1);
+      }
+      await setFixture({
+        issues: [approval],
+        parkFailure: true,
+        threads: [{ ...thread(4), threadId: "brief-10004", branch: "issue-pool/approval-4-10004" }],
+        finishedApproval: { event: 10004 },
+      });
+      const parked = await run(...apply);
+      expect(parked.status).toBe(1);
+      expect(
+        Arr.some(parked.calls, ({ args }) => args.at(-1) === "labels[]=awaiting-approval"),
+      ).toBe(true);
+      const reconciled = await run(...apply);
+      expect(reconciled.status, reconciled.stderr).toBe(0);
+      expect(Arr.some(reconciled.calls, ({ args }) => args[1] === "send")).toBe(false);
+      await setFixture({ issues: [issue(4, "planned")] });
+      const parkedBypass = await run(...apply);
+      expect(parkedBypass.status).toBe(1);
+      expect(starts(parkedBypass.calls)).toEqual([]);
+      expect((await run(...apply, "--authorize-approval", "10004")).status).toBe(0);
+      expect((await run(...apply)).result?.started).toEqual([4]);
+    }),
+  30_000,
+);
+
+const humanApproval = {
+  issues: [issue(4, "approval-needed")],
+  finishedApproval: { event: 10004 },
+  threads: [
+    {
+      ...thread(4),
+      threadId: "brief-10004",
+      branch: "issue-pool/approval-4-10004",
+      messages: [{ role: "assistant", text: "ISSUE_POOL_HUMAN_APPROVAL 100/4/10004" }],
+    },
+  ],
+};
+
+test(
+  "removes a parking label applied to a replacement approval",
+  () =>
+    withCli(async ({ run, setFixture, state }) => {
+      const apply = ["--apply", "--state", state];
+      await setFixture({ issues: humanApproval.issues });
+      expect((await run(...apply)).result?.started).toEqual([4]);
+      await setFixture({ ...humanApproval, replaceApprovalOnPark: true });
+      const replaced = await run(...apply);
+      expect(replaced.status, replaced.stderr).toBe(0);
+      expect(
+        Arr.some(
+          replaced.calls,
+          ({ args }) => args[4] === "DELETE" && Str.endsWith("/awaiting-approval")(args[5] ?? ""),
+        ),
+      ).toBe(true);
+      const next = await run(...apply);
+      expect(starts(next.calls)[0]?.args).toContain("issue-pool/approval-4-10005");
+    }),
+  30_000,
+);
+
+test(
+  "retries parking when a closed approval reopens",
+  () =>
+    withCli(async ({ run, setFixture, state }) => {
+      const apply = ["--apply", "--state", state];
+      await setFixture({ issues: humanApproval.issues });
+      expect((await run(...apply)).result?.started).toEqual([4]);
+      await setFixture({ ...humanApproval, closeOnShow: true });
+      const closed = await run(...apply);
+      expect(closed.status, closed.stderr).toBe(0);
+      expect(
+        Arr.some(closed.calls, ({ args }) => args.at(-1) === "labels[]=awaiting-approval"),
+      ).toBe(false);
+      expect((await run(...apply, "--authorize-approval", "10004")).status).toBe(1);
+
+      await setFixture({ issues: humanApproval.issues });
+      const reopened = await run(...apply);
+      expect(reopened.status, reopened.stderr).toBe(0);
+      expect(
+        Arr.some(reopened.calls, ({ args }) => args.at(-1) === "labels[]=awaiting-approval"),
+      ).toBe(true);
+      expect((await run(...apply, "--authorize-approval", "10004")).status).toBe(0);
+    }),
+  30_000,
+);
+
+test(
+  "preserves a replacement's own parking label when the old request never wrote one",
+  () =>
+    withCli(async ({ run, setFixture, state }) => {
+      const apply = ["--apply", "--state", state];
+      await setFixture({ issues: humanApproval.issues });
+      expect((await run(...apply)).result?.started).toEqual([4]);
+      await setFixture({ ...humanApproval, closeOnShow: true });
+      expect((await run(...apply)).status).toBe(0);
+      await setFixture({
+        approvalEvent: 10005,
+        issues: [issue(4, "approval-needed", "awaiting-approval")],
+      });
+      const pass = await run(...apply);
+      expect(pass.status, pass.stderr).toBe(0);
+      expect(Arr.some(pass.calls, ({ args }) => args[4] === "DELETE")).toBe(false);
+      expect(starts((await run(...apply)).calls)).toEqual([]);
+    }),
+  30_000,
+);
+
+test(
+  "allows operator authorization of a legacy parked approval",
+  () =>
+    withCli(async ({ run, setFixture, state }) => {
+      const apply = ["--apply", "--state", state];
+      await setFixture({ issues: humanApproval.issues });
+      expect((await run(...apply)).result?.started).toEqual([4]);
+      await setFixture({ issues: [issue(4, "approval-needed", "awaiting-approval")] });
+      expect((await run(...apply)).result?.started).toEqual([]);
+      await setFixture({ issues: [issue(4, "planned")] });
+      expect((await run(...apply)).status).toBe(1);
+      expect((await run(...apply, "--authorize-approval", "10004")).status).toBe(0);
+      expect((await run(...apply)).result?.started).toEqual([4]);
+    }),
+  30_000,
+);
+
+test(
+  "tracks a capacity-deferred approval before it can dispatch",
+  () =>
+    withCli(async ({ run, setFixture, state }) => {
+      const apply = ["--apply", "--state", state, "--max-workers", "1"];
+      await setFixture({ issues: [issue(4, "approval-needed")], activeWorkers: ["busy"] });
+      expect((await run(...apply)).result?.started).toEqual([]);
+      await setFixture({ issues: [issue(4, "planned")] });
+      const pass = await run(...apply);
+      expect(pass.status).toBe(1);
+      expect(pass.result?.started).toEqual([]);
+      expect((await run(...apply, "--authorize-approval", "10004")).status).toBe(1);
+    }),
+  30_000,
+);
+
+test(
+  "reports orphaned launches and reclaims capacity without another start for that slot",
+  () =>
+    withCli(async ({ run, setFixture, state }) => {
+      const apply = ["--apply", "--state", state, "--max-workers", "1"];
+      await setFixture({ issues: [issue(4)], startFailure: true });
+      expect((await run(...apply)).status).toBe(1);
+      await setFixture({ issues: [issue(4, claimedLabel), issue(5)] });
+      const observed = await run(...apply);
+      expect(observed.result?.orphanedLaunches).toEqual([
+        { issue: 4, slot: 4, capacityReclaimed: false, branchExists: false },
+      ]);
+      expect(starts(observed.calls)).toEqual([]);
+
+      const db = new Database(state);
+      db.run("UPDATE launch_orphan SET observed_at = 0");
+      db.close();
+      await setFixture({ issues: [issue(4, claimedLabel), issue(5)], noticeFailure: true });
+      const missingNotice = await run(...apply);
+      expect(missingNotice.status).toBe(1);
+      expect(missingNotice.result?.started).toEqual([]);
+
+      await setFixture({
+        issues: [issue(4, claimedLabel), issue(5)],
+        branches: ["issue-pool/issue-4"],
+      });
+      const ambiguous = await run(...apply);
+      expect(ambiguous.result?.orphanedLaunches).toEqual([
+        { issue: 4, slot: 4, capacityReclaimed: false, branchExists: true },
+      ]);
+      await setFixture({ issues: [issue(4, claimedLabel), issue(5)] });
+      const reclaimed = await run(...apply);
+      expect(reclaimed.result?.orphanedLaunches).toEqual([
+        { issue: 4, slot: 4, capacityReclaimed: true, branchExists: false },
+      ]);
+      expect(reclaimed.result?.started).toEqual([5]);
+      expect(Arr.some(ambiguous.calls, ({ args }) => args[3] === "Issue pool notice #4")).toBe(
+        true,
+      );
+      expect(
+        Arr.some((await run(...apply)).calls, ({ args }) => args[3] === "Issue pool notice #4"),
+      ).toBe(false);
+    }),
+  30_000,
+);
+
 test("approval routing consults Council only for agent decisions and parks on fallback", () => {
   const launchCouncil = (verdict: "resolved" | "needs-human" | "inconclusive") => {
     expect(approvalAction(["agent-decision"])).toBe("consult-council");
@@ -1040,7 +1435,7 @@ test(
 );
 
 test(
-  "adopts a missing approval acknowledgment after the issue moves to planned",
+  "adopts a missing approval acknowledgment without trusting a premature label release",
   () =>
     withCli(async ({ run, setFixture, state }) => {
       const apply = ["--apply", "--state", state, "--max-workers", "1"];
@@ -1059,10 +1454,10 @@ test(
       };
       await setFixture({ issues: [issue(4, "planned")], threads: [worker] });
       const pass = await run(...apply);
-      expect(pass.status, pass.stderr).toBe(0);
+      expect(pass.status).toBe(1);
       expect(pass.result?.adopted).toEqual([4]);
-      expect(pass.result?.started).toEqual([4]);
-      expect(starts(pass.calls)[0]?.args).toContain("issue-pool/issue-4");
+      expect(pass.result?.started).toEqual([]);
+      expect(starts(pass.calls)).toEqual([]);
     }),
   30_000,
 );

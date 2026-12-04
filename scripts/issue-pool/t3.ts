@@ -106,13 +106,13 @@ Own https://github.com/${repo.full_name}/issues/${number} for a decision brief o
 
 Classify the issue as agent-decision if it is a design or product choice the agents can settle. Classify it as human-required if it requires Filip to authorize a production data migration or another irreversible production action, spend money, grant credentials or access, make a legal or accounting judgment, contact a third party, or do a manual step. If any part requires human action, use human-required. Post the classification and a short reason on this GitHub issue. Keep secrets and private customer data out of comments and briefs.
 
-Run \`bun scripts/issue-pool/approval.ts <classification>\` in your worktree and follow the returned action:
+For agent-decision, call T3 orchestrator_capabilities before the first delegate, then delegate to role-council. Give Council the issue, options and constraints. Require Council to include the following exact standalone line in its own final reply only for an explicit, actionable consensus that needs no human action:
+ISSUE_POOL_COUNCIL_CONSENSUS ${repo.id}/${number}/${requestId}
+Ask Council to follow that line with its decision and reasoning. Follow T3 continuation instructions until Council returns. The pool verifies the delegated result independently, records its verdict on GitHub, and releases the ticket. Leave all labels alone.
 
-- consult-council: Call T3 orchestrator_capabilities before your first delegate, then launch T3 delegate_task with target.providerInstanceId set to role-council. Give Council a concise brief with the issue, options, constraints, and the decision it needs to make. Keep Council read-only. Follow T3's continuation instructions until Council returns. Pass resolved, needs-human, or inconclusive as the second argument to the approval command. Use resolved only for an explicit, actionable verdict that requires no external human action. A failed launch or no agreement counts as inconclusive.
-- release-to-planned: Post Council's decision and reasoning on the GitHub issue before adding planned and removing approval-needed. The implementation worker will use the posted verdict. Keep other labels. Stop after the handoff.
-- park-for-human: Park the issue with awaiting-approval and retain approval-needed. Write Filip a concise decision brief in your final T3 reply. Include what needs doing, the exact approval required, material risks and options, and your recommendation. Include Council's input if Council ran. Add a link to this T3 thread on the issue if available. Explain that Filip can authorize implementation by removing both approval-needed and awaiting-approval and keeping or adding planned. Leave the thread visible and unsnoozed.
-
-Before changing labels, confirm approval-needed is still present and the latest GitHub labeled event for it is ${requestId}. If the request was replaced or withdrawn, stop and report that in T3. Report a failed classification, verdict, or label write in T3. Keep approval-needed until the verdict comment and planned label are confirmed.`;
+For human-required, failed Council, dissent, or an inconclusive verdict, write Filip a concise decision brief in your final T3 reply. Include what needs doing, the exact approval required, risks, options, your recommendation, and Council input if available. Include this exact standalone line in that reply:
+ISSUE_POOL_HUMAN_APPROVAL ${repo.id}/${number}/${requestId}
+The pool adds awaiting-approval. Tell Filip to record approval event ${requestId} with the pool operator command, then remove both approval labels and keep or add planned. Leave the thread visible and unsnoozed. Never edit issue labels yourself.`;
 const jsonFlags = ["--log-level", "none", "--json"];
 
 const issueBriefPattern =
@@ -195,9 +195,14 @@ export const t3WorkerRunner = Effect.fn("IssuePool.t3WorkerRunner")(function* ({
     return yield* PoolError.make({ message: "T3 thread history exceeds the lookup limit" });
   });
 
+  const hasLocalBranch = (number: number, approval: number | null) =>
+    localBranches.pipe(
+      Effect.map(Arr.some((ref) => ref === `refs/heads/${branchFor(number, approval)}`)),
+    );
   const findWorker = Effect.fn("IssuePool.findWorker")(function* (
     number: number,
     approval: number | null,
+    reserved: boolean,
   ) {
     const branch = branchFor(number, approval);
     const threadId = yield* findRootWorker(branch);
@@ -229,8 +234,8 @@ export const t3WorkerRunner = Effect.fn("IssuePool.t3WorkerRunner")(function* ({
       }
       return threadId;
     }
-    const branches = yield* localBranches;
-    if (Arr.some(branches, (ref) => ref === `refs/heads/${branch}`)) {
+    if (reserved) return null;
+    if (yield* hasLocalBranch(number, approval)) {
       return yield* PoolError.make({
         message: `Worker branch ${branch} exists without a matching T3 thread`,
       });
@@ -238,8 +243,121 @@ export const t3WorkerRunner = Effect.fn("IssuePool.t3WorkerRunner")(function* ({
     return null;
   });
 
+  const approvalEvidence = Effect.fn("IssuePool.approvalEvidence")(function* (
+    threadId: string,
+    issue: number,
+    event: number,
+  ) {
+    const key = `${repo.id}/${issue}/${event}`;
+    const council = yield* readRegistry(project.registry, (db) =>
+      db
+        .query<{ taskId: string; verdict: string | null }, [string, string]>(`
+        WITH latest_speaker AS (
+          SELECT * FROM orchestration_v2_projection_subagents
+          WHERE thread_id = ? AND origin = 'app_owned'
+            AND json_extract(payload_json, '$.prompt') LIKE '<t3-subagent-profile role="council">%'
+          ORDER BY started_at DESC, subagent_id DESC LIMIT 1
+        )
+        SELECT speaker.subagent_id AS taskId, json_extract(speaker.payload_json, '$.result') AS verdict
+        FROM latest_speaker AS speaker
+        JOIN orchestration_v2_projection_threads AS child ON child.thread_id = speaker.child_thread_id
+        JOIN orchestration_v2_projection_runs AS run ON run.run_id = (
+          SELECT run_id FROM orchestration_v2_projection_runs
+          WHERE thread_id = child.thread_id ORDER BY ordinal DESC LIMIT 1
+        )
+        WHERE speaker.status = 'completed' AND run.status = 'completed'
+          AND child.project_id = ? AND child.deleted_at IS NULL
+          AND json_extract(child.payload_json, '$.lineage.parentThreadId') = speaker.thread_id
+          AND json_extract(child.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+          AND json_type(speaker.payload_json, '$.result') = 'text'
+          AND json_extract(speaker.payload_json, '$.result') = (
+            SELECT json_extract(message.payload_json, '$.text')
+            FROM orchestration_v2_projection_messages AS message
+            WHERE message.thread_id = child.thread_id AND message.run_id = run.run_id
+              AND message.role = 'assistant' AND message.streaming = 0
+            ORDER BY message.created_at DESC, message.message_id DESC LIMIT 1
+          )
+          AND (
+            SELECT COUNT(DISTINCT substr(member.prompt, 1, instr(member.prompt, '">')))
+            FROM (
+              SELECT child_thread_id, json_extract(payload_json, '$.prompt') AS prompt
+              FROM orchestration_v2_projection_subagents
+              WHERE thread_id = child.thread_id AND origin = 'app_owned' AND status = 'completed'
+            ) AS member
+            JOIN orchestration_v2_projection_threads AS seat ON seat.thread_id = member.child_thread_id
+            WHERE member.prompt LIKE '<t3-subagent-profile role="council-member-%">%'
+              AND seat.project_id = child.project_id AND seat.deleted_at IS NULL
+              AND json_extract(seat.payload_json, '$.lineage.parentThreadId') = child.thread_id
+              AND json_extract(seat.payload_json, '$.lineage.relationshipToParent') = 'subagent'
+          ) >= 2
+      `)
+        .get(threadId, project.id),
+    );
+    if (council !== null && council.verdict !== null) {
+      const prefix = `ISSUE_POOL_COUNCIL_CONSENSUS ${key}`;
+      const lines = Str.split(council.verdict, "\n");
+      const marker = lines.indexOf(prefix);
+      const decision = Str.trim(Arr.join(lines.slice(marker + 1), "\n"));
+      if (marker >= 0 && decision !== "")
+        return { kind: "council", taskId: council.taskId, decision } as const;
+    }
+    const { messages } = yield* readThread(threadId, 20);
+    const final = Arr.findLast(messages, ({ role }) => role === "assistant");
+    const human =
+      final._tag === "Some" &&
+      Str.split(final.value.text, "\n").includes(`ISSUE_POOL_HUMAN_APPROVAL ${key}`);
+    return human ? ({ kind: "human" } as const) : null;
+  });
+
   return {
     find: findWorker,
+    hasLocalBranch,
+    approvalEvidence,
+    approvalFinished: (threadId: string) =>
+      readRegistry(
+        project.registry,
+        (db) =>
+          db
+            .query<{ finished: number }, [string, string, string]>(`
+          SELECT EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_runs
+            WHERE thread_id = ? AND completed_at IS NOT NULL
+          ) AND NOT EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_runs
+            WHERE thread_id = ? AND completed_at IS NULL
+          ) AND NOT EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_subagents
+            WHERE thread_id = ? AND completed_at IS NULL
+          ) AS finished
+        `)
+            .get(threadId, threadId, threadId)?.finished === 1,
+      ),
+    notifyOrphan: (issue: number, slot: number) =>
+      run({
+        executable: "t3",
+        args: [
+          "thread",
+          "start",
+          "--title",
+          `Issue pool notice #${issue}`,
+          ...jsonFlags,
+          project.id,
+          "-",
+        ],
+        input: `Report this dispatcher notice to Filip in your final answer. Leave this thread visible and take no action. The pool could not confirm its reserved launch for https://github.com/${repo.full_name}/issues/${issue} (reservation ${slot}) after ten minutes. The pool will adopt the original worker if it appears. Check the latest pool status for whether this reservation still counts toward worker capacity.`,
+      }).pipe(
+        Effect.flatMap(decodeStarted),
+        Effect.asVoid,
+        Effect.mapError(() =>
+          PoolError.make({ message: "T3 did not confirm delivery of the orphan notice" }),
+        ),
+      ),
+    retryApproval: (threadId: string, issue: number, event: number) =>
+      run({
+        executable: "t3",
+        args: ["thread", "send", ...jsonFlags, threadId, "-"],
+        input: approvalBrief(repo, issue, event),
+      }).pipe(Effect.asVoid),
     start: Effect.fn("IssuePool.startWorker")(function* (number: number, approval: number | null) {
       const response = yield* run({
         executable: "t3",
