@@ -8,7 +8,7 @@ import { failureFromUnknown } from "../../src/app/api";
 import { RunApi } from "../../src/app/commands";
 import { definePage } from "../../src/app/page";
 import * as Contacts from "../../src/page/records/contacts.etsx";
-import type { ContactRecord } from "../../src/page/records/shared.etsx";
+import { type ContactRecord, normalizeContact } from "../../src/page/records/shared.etsx";
 import { ctxFor, renderPath, WS } from "../support";
 
 const SAMPLE_CONTACT: ContactRecord = {
@@ -35,6 +35,16 @@ const SAMPLE_CONTACT: ContactRecord = {
 };
 
 describe("Contacts page TEA", () => {
+  test("normalizes source metadata on adopted and built-in contacts", () => {
+    const contact = { id: SAMPLE_CONTACT.id, name: SAMPLE_CONTACT.name, defaults: {}, revision: 1 };
+    expect(normalizeContact(contact).sourceBookId).toBeUndefined();
+    expect(normalizeContact({ ...contact, remote: { bookId: "book-a" } })).toMatchObject({
+      id: contact.id,
+      name: contact.name,
+      sourceBookId: "book-a",
+    });
+  });
+
   test("init loads contacts list and handles live search & role filters with stale-seq safety", () => {
     const route: Contacts.Route = { _tag: "Contacts", ws: WS, query: {} };
     const ctx = ctxFor({ route, locale: "cs" });
