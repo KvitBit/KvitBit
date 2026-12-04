@@ -435,7 +435,12 @@ const googleOAuth = {
   clientSecret: Redacted.make("test-google-secret"),
 };
 
-const googleClaims = async (email: string, nonce: string, hostedDomain?: string) => {
+const googleClaims = async (
+  email: string,
+  nonce: string,
+  hostedDomain?: string,
+  emailVerified = true,
+) => {
   const keys = await crypto.subtle.generateKey(
     {
       name: "RSASSA-PKCS1-v1_5",
@@ -459,7 +464,7 @@ const googleClaims = async (email: string, nonce: string, hostedDomain?: string)
     sub: email,
     name: "Google Test",
     email,
-    email_verified: true,
+    email_verified: emailVerified,
     nonce,
     iat: now,
     exp: now + 300,
@@ -481,6 +486,7 @@ const completeGoogleFlow = async (
   input: {
     readonly email: string;
     readonly hostedDomain?: string;
+    readonly emailVerified?: boolean;
     readonly sessionCookie?: string;
     readonly invitationToken?: string;
   },
@@ -517,7 +523,12 @@ const completeGoogleFlow = async (
   const state = authorization.searchParams.get("state");
   if (state === null) throw new Error("Google OAuth redirect omitted state");
 
-  const { jwk, idToken } = await googleClaims(input.email, nonce ?? "", input.hostedDomain);
+  const { jwk, idToken } = await googleClaims(
+    input.email,
+    nonce ?? "",
+    input.hostedDomain,
+    input.emailVerified,
+  );
   const requestCookies = Arr.map(start.headers.getSetCookie(), (entry) => Str.split(entry, ";")[0]);
   const cookie = Arr.join(
     input.sessionCookie === undefined ? requestCookies : [...requestCookies, input.sessionCookie],
@@ -563,6 +574,13 @@ test("only authoritative Google addresses can sign up, auto-link, or use invitat
   });
   const ordinary = await completeGoogleFlow(googleAuth, { email: "ordinary@gmail.com" });
   expect(ordinary.headers.get("set-auth-token")).not.toBeNull();
+
+  const unverified = await completeGoogleFlow(googleAuth, {
+    email: "unverified@gmail.com",
+    emailVerified: false,
+  });
+  expect(unverified.headers.get("location")).toContain("error=google_email_not_verified");
+  expect(unverified.headers.get("set-auth-token")).toBeNull();
 
   const invited = await completeGoogleFlow(googleAuth, {
     email: "invite@gmail.com",
