@@ -4,6 +4,8 @@ import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { Command } from "./command";
 import {
+  approvalNeededLabel,
+  awaitingApprovalLabel,
   claimedLabel,
   dependencySecurityLabel,
   type IssueTracker,
@@ -27,6 +29,11 @@ const Repository = Schema.Struct({
 type Repository = typeof Repository.Type;
 
 const Label = Schema.Struct({ name: Schema.String });
+const LabelEvent = Schema.Struct({
+  id: Schema.Int,
+  event: Schema.String,
+  label: Schema.optionalKey(Label),
+});
 const RestIssue = Schema.Struct({
   number: Schema.Int,
   state: Schema.String,
@@ -138,13 +145,16 @@ export const verifyProjectOrigin = Effect.fn("IssuePool.verifyProjectOrigin")(fu
   }
 });
 
+const hasLabel = (issue: RestIssue, label: string) =>
+  Arr.some(issue.labels, ({ name }) => name === label);
+
 const isPoolIssue = (issue: RestIssue): boolean =>
   issue.pull_request === undefined &&
   issue.state === "open" &&
+  !hasLabel(issue, awaitingApprovalLabel) &&
   Arr.some(issue.labels, ({ name }) => Arr.some(poolLabels, (label) => name === label));
 
-const isClaimed = (issue: RestIssue): boolean =>
-  Arr.some(issue.labels, ({ name }) => name === claimedLabel);
+const isClaimed = (issue: RestIssue): boolean => hasLabel(issue, claimedLabel);
 
 export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(function* ({
   repository,
@@ -193,7 +203,12 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
   return {
     list: Effect.gen(function* () {
       const seen = new Set<number>();
-      const result: Array<{ number: number; claimed: boolean; priority: boolean }> = [];
+      const result: Array<{
+        number: number;
+        claimed: boolean;
+        priority: boolean;
+        approval: boolean;
+      }> = [];
       for (const label of poolLabels) {
         const issues = yield* pages(
           `${base}/issues?state=open&labels=${label}&per_page=100`,
@@ -208,15 +223,32 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
               issue.labels,
               ({ name: labelName }) => labelName === dependencySecurityLabel,
             ),
+            approval: hasLabel(issue, approvalNeededLabel),
             claimed: Arr.some(issue.labels, ({ name: labelName }) => labelName === claimedLabel),
           });
         }
       }
       return result;
     }),
-    isAvailable: Effect.fn("IssuePool.isIssueAvailable")(function* (number: number) {
+    approvalRequest: Effect.fn("IssuePool.approvalRequest")(function* (number: number) {
+      const events = yield* pages(`${base}/issues/${number}/events?per_page=100`, LabelEvent);
+      const event = Arr.findLast(
+        events,
+        (item) => item.event === "labeled" && item.label?.name === approvalNeededLabel,
+      );
+      if (event._tag === "None")
+        return yield* PoolError.make({ message: "Missing approval label event" });
+      return event.value.id;
+    }),
+    isAvailable: Effect.fn("IssuePool.isIssueAvailable")(function* (
+      number: number,
+      approval: boolean,
+    ) {
       const issue = yield* api(run, `${base}/issues/${number}`).pipe(Effect.flatMap(decodeIssue));
       if (!isPoolIssue(issue) || isClaimed(issue) || issue.assignees.length > 0) return false;
+
+      if (hasLabel(issue, approvalNeededLabel) !== approval) return false;
+      if (approval) return true;
 
       const references = yield* api(
         run,
@@ -252,6 +284,26 @@ export const githubIssueTracker = Effect.fn("IssuePool.githubIssueTracker")(func
       if (!Arr.some(labels, ({ name: labelName }) => labelName === claimedLabel)) {
         return yield* PoolError.make({ message: "GitHub did not confirm the issue claim label" });
       }
+      if (
+        !Arr.some(
+          labels,
+          ({ name: labelName }) =>
+            labelName === approvalNeededLabel || labelName === awaitingApprovalLabel,
+        )
+      ) {
+        return true;
+      }
+      return false;
+    }),
+    releaseClaim: Effect.fn("IssuePool.releaseIssueClaim")(function* (number: number) {
+      const issue = yield* api(run, `${base}/issues/${number}`).pipe(Effect.flatMap(decodeIssue));
+      if (!isClaimed(issue)) return;
+      yield* api(
+        run,
+        "--method",
+        "DELETE",
+        `${base}/issues/${number}/labels/${encodeURIComponent(claimedLabel)}`,
+      );
     }),
   } satisfies IssueTracker;
 });

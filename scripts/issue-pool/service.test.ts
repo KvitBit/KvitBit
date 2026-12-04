@@ -10,6 +10,7 @@ import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { approvalAction } from "./approval";
 import { claimedLabel, feedbackLabel } from "./pool";
 
 const encodeJsonValue = Schema.encodeResult(Schema.fromJsonString(Schema.Unknown));
@@ -26,6 +27,11 @@ const { appendFile } = await import("node:fs/promises");
 await appendFile(Bun.env.ISSUE_POOL_LOG, JSON.stringify({ executable, args, input }) + "\n");
 const output = (value) => process.stdout.write(JSON.stringify(value));
 const claimLabel = "visual-feedback:claimed";
+const updateLabels = async (number, change) => {
+  const issue = fixture.issues.find((item) => item.number === Number(number));
+  if (issue) issue.labels = change(issue.labels);
+  await Bun.write(Bun.env.ISSUE_POOL_FIXTURE, JSON.stringify(fixture));
+};
 
 switch (executable) {
   case "gh": {
@@ -53,7 +59,16 @@ switch (executable) {
       if (resource === "labels" && args[4] === "POST") {
         if (fixture.claimFailure) process.exit(68);
         if (args.at(-1) !== "labels[]=" + claimLabel) process.exit(93);
-        output([{ name: claimLabel }]);
+        if (fixture.claimApprovalRace) {
+          await updateLabels(number, (labels) => [...labels, { name: claimLabel }, { name: "approval-needed" }]);
+        }
+        output(fixture.claimApprovalRace ? [{ name: claimLabel }, { name: "approval-needed" }, { name: "awaiting-approval" }] : [{ name: claimLabel }]);
+      } else if (resource?.startsWith("events?")) {
+        output([[{ id: fixture.approvalEvent ?? 10004, event: "labeled", label: { name: "approval-needed" } }]]);
+      } else if (args[4] === "DELETE" && resource === "labels") {
+        if (fixture.claimCleanupFailure) process.exit(71);
+        await updateLabels(number, (labels) => labels.filter(({ name }) => name !== claimLabel));
+        output(null);
       } else if (path === base + "/issues/" + number && /^\d+$/.test(number)) {
         output([...fixture.issues, ...(fixture.moreIssues ?? [])].find((issue) => issue.number === Number(number)));
       } else {
@@ -80,7 +95,7 @@ switch (executable) {
       output({ thread, messages: args[3] === "0" ? [] : (thread.messages ?? []).slice(-Number(args[3])) });
     } else if (args[1] === "start") {
       if (fixture.startFailure) process.exit(70);
-      output({ threadId: "worker-" + args[7].split("-").at(-1) });
+      output({ threadId: (args[7].includes("/approval-") ? "brief-" : "worker-") + args[7].split("-").at(-1) });
     } else {
       process.exit(92);
     }
@@ -171,10 +186,15 @@ interface FixtureRepository {
 }
 
 interface Fixture {
+  activeWorkers?: string[];
+  activeCouncil?: boolean;
   aliases?: string[];
   branchPRs?: number[];
   branches?: string[];
   claimFailure?: boolean;
+  claimApprovalRace?: boolean;
+  claimCleanupFailure?: boolean;
+  approvalEvent?: number;
   fetchFailure?: boolean;
   githubFailure?: boolean;
   issues?: ReturnType<typeof issue>[];
@@ -216,10 +236,15 @@ async function withCli(
       CREATE TABLE projection_projects (
         project_id TEXT, workspace_root TEXT, deleted_at TEXT, archived_at TEXT
       );
-      CREATE TABLE projection_threads (
-        thread_id TEXT, project_id TEXT, branch TEXT, deleted_at TEXT, archived_at TEXT
+      CREATE TABLE orchestration_v2_projection_runs (thread_id TEXT, completed_at TEXT);
+      CREATE TABLE orchestration_v2_projection_subagents (
+        subagent_id TEXT, thread_id TEXT, child_thread_id TEXT, completed_at TEXT
+      );
+      CREATE TABLE orchestration_v2_projection_threads (
+        thread_id TEXT, project_id TEXT, payload_json TEXT, deleted_at TEXT, archived_at TEXT
       );
     `);
+    await Effect.runPromise(fs.makeDirectory(join(t3Home, "worktrees")));
     registry.run("INSERT INTO projection_projects VALUES (?, ?, NULL, NULL)", [
       "test-project",
       project,
@@ -243,32 +268,74 @@ async function withCli(
       state,
       async setFixture(fixture) {
         await Effect.runPromise(fs.writeFileString(fixturePath, encodeJson(fixture)));
-        registry.exec("DELETE FROM projection_threads");
-        for (const { threadId, branch, archived } of fixture.threads ?? []) {
-          registry.run("INSERT INTO projection_threads VALUES (?, ?, ?, NULL, ?)", [
-            threadId,
-            "test-project",
-            branch,
-            archived !== undefined ? "2026-11-27" : null,
+        registry.exec("DELETE FROM orchestration_v2_projection_threads");
+        registry.exec("DELETE FROM orchestration_v2_projection_runs");
+        registry.exec("DELETE FROM orchestration_v2_projection_subagents");
+        if (fixture.activeCouncil === true) {
+          registry.run(
+            "INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, ?, NULL, NULL)",
+            ["deciding-worker", "test-project", encodeJson({ branch: "issue-pool/approval-99" })],
+          );
+          registry.run("INSERT INTO orchestration_v2_projection_subagents VALUES (?, ?, ?, ?)", [
+            "council-launch",
+            "deciding-worker",
+            "council-thread",
+            null,
           ]);
+          registry.run("INSERT INTO orchestration_v2_projection_runs VALUES (?, NULL)", [
+            "council-thread",
+          ]);
+        }
+        for (const id of fixture.activeWorkers ?? []) {
+          registry.run(
+            "INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, ?, NULL, NULL)",
+            [id, "test-project", encodeJson({ branch: "issue-pool/issue-99" })],
+          );
+          registry.run("INSERT INTO orchestration_v2_projection_runs VALUES (?, NULL)", [id]);
+        }
+        for (const { threadId, branch, archived } of fixture.threads ?? []) {
+          registry.run(
+            "INSERT INTO orchestration_v2_projection_threads VALUES (?, ?, ?, NULL, ?)",
+            [
+              threadId,
+              "test-project",
+              encodeJson({ branch }),
+              archived !== undefined ? "2026-11-27" : null,
+            ],
+          );
         }
       },
       async run(...args) {
         const log = join(project, `calls-${runId++}.jsonl`);
         await Effect.runPromise(fs.writeFileString(log, ""));
-        const child = Bun.spawn([process.execPath, service, "--project", project, ...args], {
-          env: {
-            ...Bun.env,
-            PATH: `${bin}:${Bun.env["PATH"]}`,
-            ISSUE_POOL_FIXTURE: fixturePath,
-            ISSUE_POOL_LOG: log,
-            ISSUE_POOL_TEST_BUN: process.execPath,
-            ISSUE_POOL_TEST_FAKE: fake,
-            T3CODE_HOME: t3Home,
+        const child = Bun.spawn(
+          [
+            process.execPath,
+            service,
+            "--project",
+            project,
+            "--min-memory-mib",
+            "1",
+            "--min-disk-mib",
+            "1",
+            "--max-load-per-cpu-percent",
+            "10000",
+            ...args,
+          ],
+          {
+            env: {
+              ...Bun.env,
+              PATH: `${bin}:${Bun.env["PATH"]}`,
+              ISSUE_POOL_FIXTURE: fixturePath,
+              ISSUE_POOL_LOG: log,
+              ISSUE_POOL_TEST_BUN: process.execPath,
+              ISSUE_POOL_TEST_FAKE: fake,
+              T3CODE_HOME: t3Home,
+            },
+            stdout: "pipe",
+            stderr: "pipe",
           },
-          stdout: "pipe",
-          stderr: "pipe",
-        });
+        );
         const [status, stdout, stderr] = await Promise.all([
           child.exited,
           new Response(child.stdout).text(),
@@ -461,6 +528,8 @@ test(
               "gh",
               "repos/KvitBit/KvitBit/issues?state=open&labels=dependency-upgrade&per_page=100",
             ],
+            ["gh", "repos/KvitBit/KvitBit/issues?state=open&labels=planned&per_page=100"],
+            ["gh", "repos/KvitBit/KvitBit/issues?state=open&labels=approval-needed&per_page=100"],
           ]);
           expect(await Bun.file(state).bytes()).toEqual(before);
         }
@@ -835,6 +904,8 @@ test(
         "gh",
         "gh",
         "gh",
+        "gh",
+        "gh",
       ]);
       expect(writes(pass.calls)).toEqual([]);
     }),
@@ -872,6 +943,156 @@ test(
       expect(starts(successful.calls)[0]?.input).toContain(
         "https://github.com/another/feedback/issues/4",
       );
+    }),
+  30_000,
+);
+
+test(
+  "approval briefs park independently of implementation",
+  () =>
+    withCli(async ({ run, setFixture, state }) => {
+      const apply = ["--apply", "--state", state];
+      const planned = { ...issue(4), labels: [{ name: "planned" }] };
+      const approval = { ...planned, labels: [{ name: "approval-needed" }] };
+      await setFixture({ issues: [approval] });
+      const brief = await run(...apply);
+      expect(brief.result?.started).toEqual([4]);
+      expect(starts(brief.calls)[0]?.args).toContain("issue-pool/approval-4-10004");
+      expect(starts(brief.calls)[0]?.input).toContain(
+        "Do not edit code, open a PR, run a migration",
+      );
+      expect(starts(brief.calls)[0]?.input).toContain("awaiting-approval");
+      expect(starts(brief.calls)[0]?.input).toContain("role-council");
+      expect((await run(...apply)).result?.started).toEqual([]);
+
+      await setFixture({
+        issues: [{ ...planned, labels: [...planned.labels, { name: "awaiting-approval" }] }],
+      });
+      expect((await run(...apply)).result?.started).toEqual([]);
+
+      await setFixture({ issues: [approval], approvalEvent: 10005 });
+      const anotherBrief = await run(...apply);
+      expect(anotherBrief.result?.started).toEqual([4]);
+      expect(starts(anotherBrief.calls)[0]?.args).toContain("issue-pool/approval-4-10005");
+
+      await setFixture({ issues: [planned] });
+      const implementation = await run(...apply);
+      expect(implementation.result?.started).toEqual([4]);
+      expect(starts(implementation.calls)[0]?.args).toContain("issue-pool/issue-4");
+    }),
+  30_000,
+);
+
+test(
+  "admission counts earlier workers and defers issues until capacity returns",
+  () =>
+    withCli(async ({ run, setFixture, state }) => {
+      const apply = ["--apply", "--state", state, "--max-workers", "1"];
+      const issues = [issue(4), issue(5)];
+      await setFixture({ issues, activeWorkers: ["earlier-worker"] });
+      const capped = await run(...apply);
+      expect(capped.result?.started).toEqual([]);
+      expect(capped.stderr).toContain('"blocked":["worker limit"]');
+      expect(starts(capped.calls)).toHaveLength(0);
+
+      await setFixture({ issues, activeCouncil: true });
+      const councilCapped = await run(...apply);
+      expect(councilCapped.result?.started).toEqual([]);
+      expect(councilCapped.stderr).toContain('"active":1');
+      expect(councilCapped.stderr).toContain('"blocked":["worker limit"]');
+
+      await setFixture({ issues });
+      const diskBlocked = await run(...apply, "--min-disk-mib", "9007199254740991");
+      expect(diskBlocked.stderr).toContain('"blocked":["disk"]');
+      expect(starts(diskBlocked.calls)).toHaveLength(0);
+
+      const uncapped = await run(...apply);
+      expect(uncapped.result?.started).toEqual([4]);
+      expect(uncapped.stderr).toContain('"blocked":["worker limit"]');
+    }),
+  30_000,
+);
+
+test("approval routing consults Council only for agent decisions and parks on fallback", () => {
+  const launchCouncil = (verdict: "resolved" | "needs-human" | "inconclusive") => {
+    expect(approvalAction(["agent-decision"])).toBe("consult-council");
+    return verdict;
+  };
+  expect(approvalAction(["human-required"])).toBe("park-for-human");
+  expect(approvalAction(["agent-decision", launchCouncil("resolved")])).toBe("release-to-planned");
+  expect(approvalAction(["agent-decision", launchCouncil("needs-human")])).toBe("park-for-human");
+  expect(approvalAction(["agent-decision", launchCouncil("inconclusive")])).toBe("park-for-human");
+});
+
+test(
+  "a claim racing with approval labels releases the claim and preserves resumption",
+  () =>
+    withCli(async ({ run, setFixture, state }) => {
+      const apply = ["--apply", "--state", state];
+      await setFixture({ issues: [issue(4)], claimApprovalRace: true });
+      const raced = await run(...apply);
+      expect(raced.result?.started).toEqual([]);
+      expect(Arr.some(raced.calls, ({ args }) => args.includes("DELETE"))).toBe(true);
+      await setFixture({ issues: [issue(4)] });
+      expect((await run(...apply)).result?.started).toEqual([4]);
+    }),
+  30_000,
+);
+
+test(
+  "adopts a missing approval acknowledgment after the issue moves to planned",
+  () =>
+    withCli(async ({ run, setFixture, state }) => {
+      const apply = ["--apply", "--state", state, "--max-workers", "1"];
+      const approval = issue(4, "approval-needed");
+      await setFixture({ issues: [approval], startFailure: true });
+      const rejected = await run(...apply);
+      expect(rejected.status).toBe(1);
+      const initialBrief = starts(rejected.calls)[0]?.input ?? "";
+      expect(initialBrief).toContain("<!-- issue-pool-approval-brief -->");
+
+      const worker = {
+        ...thread(4),
+        threadId: "brief-10004",
+        branch: "issue-pool/approval-4-10004",
+        messages: [{ role: "user", text: initialBrief }],
+      };
+      await setFixture({ issues: [issue(4, "planned")], threads: [worker] });
+      const pass = await run(...apply);
+      expect(pass.status, pass.stderr).toBe(0);
+      expect(pass.result?.adopted).toEqual([4]);
+      expect(pass.result?.started).toEqual([4]);
+      expect(starts(pass.calls)[0]?.args).toContain("issue-pool/issue-4");
+    }),
+  30_000,
+);
+
+test(
+  "retries persisted claim cleanup before dispatching approval",
+  () =>
+    withCli(async ({ run, setFixture, state }) => {
+      const apply = ["--apply", "--state", state];
+      await setFixture({ issues: [issue(4)], claimApprovalRace: true, claimCleanupFailure: true });
+      const first = await run(...apply);
+      expect(first.status).toBe(1);
+      expect(first.result?.started).toEqual([]);
+
+      const db = new Database(state, { readonly: true });
+      try {
+        expect(db.query("SELECT issue FROM claim_cleanup").all()).toEqual([{ issue: 4 }]);
+        await setFixture({ issues: [issue(4, "approval-needed", claimedLabel)] });
+        const resumed = await run(...apply);
+        expect(resumed.status, resumed.stderr).toBe(0);
+        expect(Arr.some(resumed.calls, ({ args }) => args.includes("DELETE"))).toBe(true);
+        expect(resumed.result?.started).toEqual([4]);
+        expect(db.query("SELECT issue FROM claim_cleanup").all()).toEqual([]);
+        expect(db.query("SELECT issue FROM assignment WHERE issue = 4").all()).toEqual([]);
+        const next = await run(...apply);
+        expect(next.result?.started).toEqual([]);
+        expect(Arr.some(next.calls, ({ args }) => args.includes("DELETE"))).toBe(false);
+      } finally {
+        db.close();
+      }
     }),
   30_000,
 );

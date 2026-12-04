@@ -8,25 +8,37 @@ export const feedbackLabel = "visual-feedback";
 export const alertLabel = "alert";
 export const dependencyUpgradeLabel = "dependency-upgrade";
 export const dependencySecurityLabel = "dependency-security";
-export const poolLabels = [feedbackLabel, alertLabel, dependencyUpgradeLabel] as const;
+export const plannedLabel = "planned";
+export const approvalNeededLabel = "approval-needed";
+export const awaitingApprovalLabel = "awaiting-approval";
+export const poolLabels = [
+  feedbackLabel,
+  alertLabel,
+  dependencyUpgradeLabel,
+  plannedLabel,
+  approvalNeededLabel,
+] as const;
 export const claimedLabel = "visual-feedback:claimed";
 
 interface Issue {
   number: number;
   claimed: boolean;
   priority: boolean;
+  approval: boolean;
 }
 
 export interface IssueTracker {
   readonly list: Effect.Effect<ReadonlyArray<Issue>, PoolError>;
-  isAvailable(number: number): Effect.Effect<boolean, PoolError>;
+  isAvailable(number: number, approval: boolean): Effect.Effect<boolean, PoolError>;
   readonly ensureClaimLabel: Effect.Effect<void, PoolError>;
-  claim(number: number): Effect.Effect<void, PoolError>;
+  approvalRequest(number: number): Effect.Effect<number, PoolError>;
+  claim(number: number): Effect.Effect<boolean, PoolError>;
+  releaseClaim(number: number): Effect.Effect<void, PoolError>;
 }
 
 export interface WorkerRunner {
-  find(number: number): Effect.Effect<string | null, PoolError>;
-  start(number: number): Effect.Effect<string, PoolError>;
+  find(number: number, approval: number | null): Effect.Effect<string | null, PoolError>;
+  start(number: number, approval: number | null): Effect.Effect<string, PoolError>;
 }
 
 interface Assignment {
@@ -52,6 +64,17 @@ export class IssuePool {
           thread_id TEXT,
           CHECK ((phase = 'assigned') = (thread_id IS NOT NULL)),
           PRIMARY KEY (repo_id, issue)
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS claim_cleanup (
+          repo_id INTEGER NOT NULL,
+          issue INTEGER NOT NULL,
+          PRIMARY KEY (repo_id, issue)
+        ) STRICT;
+        CREATE TABLE IF NOT EXISTS approval_request (
+          repo_id INTEGER NOT NULL,
+          event INTEGER NOT NULL,
+          issue INTEGER NOT NULL,
+          PRIMARY KEY (repo_id, event)
         ) STRICT;
       `);
     }
@@ -87,6 +110,45 @@ export class IssuePool {
         `)
         .run(this.repoId, issue).changes === 1
     );
+  }
+
+  saveApprovalRequest(event: number, issue: number): void {
+    this.db
+      .query("INSERT OR IGNORE INTO approval_request VALUES (?, ?, ?)")
+      .run(this.repoId, event, issue);
+  }
+
+  approvalIssue(event: number): number | undefined {
+    return this.db
+      .query<{ issue: number }, [number, number]>(
+        "SELECT issue FROM approval_request WHERE repo_id = ? AND event = ?",
+      )
+      .get(this.repoId, event)?.issue;
+  }
+
+  pendingClaimCleanups(): Array<{ number: number }> {
+    return this.db
+      .query<{ number: number }, [number]>(
+        "SELECT issue AS number FROM claim_cleanup WHERE repo_id = ? ORDER BY issue",
+      )
+      .all(this.repoId);
+  }
+
+  requireClaimCleanup(issue: number): void {
+    this.db.query("INSERT OR IGNORE INTO claim_cleanup VALUES (?, ?)").run(this.repoId, issue);
+  }
+
+  finishClaimCleanup(issue: number): void {
+    this.db
+      .transaction(() => {
+        this.db
+          .query("DELETE FROM assignment WHERE repo_id = ? AND issue = ? AND phase = 'claiming'")
+          .run(this.repoId, issue);
+        this.db
+          .query("DELETE FROM claim_cleanup WHERE repo_id = ? AND issue = ?")
+          .run(this.repoId, issue);
+      })
+      .immediate();
   }
 
   reserveStart(issue: number): boolean {
@@ -156,6 +218,11 @@ interface PassOptions {
   pool: IssuePool;
   runner: WorkerRunner;
   tracker: IssueTracker;
+  admit(
+    number: number,
+    attempts: number,
+    startedThreads: ReadonlySet<string>,
+  ): Effect.Effect<boolean, PoolError>;
   fetchMain(): Effect.Effect<void, PoolError>;
 }
 
@@ -166,6 +233,7 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
   runner,
   tracker,
   fetchMain,
+  admit,
 }: PassOptions) {
   const result: PassResult = {
     plannedAssignments: [],
@@ -175,80 +243,9 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
   };
   const fetched = yield* Effect.cached(fetchMain());
   let attempts = 0;
-  const listed = yield* tracker.list;
-  const issues = new Map(Arr.map(listed, (issue) => [issue.number, issue] as const));
-  const numbers = new Set([
-    ...Arr.map(pool.pendingAssignments(), ({ number }) => number),
-    ...Arr.sort(
-      Arr.map(
-        Arr.filter(listed, ({ priority }) => priority),
-        ({ number }) => number,
-      ),
-      Order.Number,
-    ),
-    ...Arr.sort(issues.keys(), Order.Number),
-  ]);
-  const processIssue = Effect.fn("IssuePool.processIssue")(function* (number: number) {
-    const issue = issues.get(number);
-    const assignment = pool.assignment(number);
-    if (
-      assignment?.threadId !== undefined &&
-      assignment?.threadId !== null &&
-      assignment?.threadId !== ""
-    ) {
-      pool.hasWorkerBinding(number, assignment.threadId);
-      return;
-    }
-    const threadId = yield* runner.find(number);
-    if (threadId !== null && threadId !== "") {
-      if (apply) {
-        pool.recordThread(number, threadId);
-        result.adopted.push(number);
-      }
-      return;
-    }
-    if (assignment?.phase === "starting") {
-      // A failed acknowledgment can follow an accepted start. Only adopt an
-      // existing worker in this case, even if nobody can find it yet.
-      return yield* PoolError.make({ message: "T3 has not confirmed the reserved worker" });
-    }
-    if (!(issue !== undefined) || issue.claimed) {
-      if (assignment !== null)
-        return yield* PoolError.make({ message: "GitHub has not confirmed the reserved claim" });
-      return;
-    }
-    if (attempts >= maxWorkers) return;
-    if (!(yield* tracker.isAvailable(number))) {
-      if (assignment !== null)
-        return yield* PoolError.make({ message: "GitHub has not confirmed the reserved claim" });
-      return;
-    }
-
-    result.plannedAssignments.push(number);
-    if (!apply) {
-      attempts += 1;
-      return;
-    }
-
-    yield* fetched;
-    yield* tracker.ensureClaimLabel;
-    if (!(yield* tracker.isAvailable(number))) {
-      if (assignment !== null)
-        return yield* PoolError.make({ message: "GitHub has not confirmed the reserved claim" });
-      return;
-    }
-    if (!(assignment !== null || pool.reserveAssignment(number))) return;
-    // Retrying an unconfirmed, still-unlabeled claim can add the same label
-    // again. Only the claimant that wins the next transition can start T3.
-    yield* tracker.claim(number);
-    if (!pool.reserveStart(number)) return;
-    attempts += 1;
-    const started = yield* runner.start(number);
-    pool.recordThread(number, started);
-    result.started.push(number);
-  });
-  for (const number of numbers) {
-    yield* processIssue(number).pipe(
+  const startedThreads = new Set<string>();
+  const attempt = (number: number, operation: Effect.Effect<void, PoolError>) =>
+    operation.pipe(
       Effect.catch((error) =>
         Effect.sync(() => {
           result.failures.push({
@@ -268,6 +265,134 @@ export const runIssuePool = Effect.fn("IssuePool.runPass")(function* ({
         }),
       ),
     );
+  const cleanClaim = Effect.fn("IssuePool.cleanClaim")(function* (number: number) {
+    yield* tracker.releaseClaim(number);
+    pool.finishClaimCleanup(number);
+  });
+  const cleanups = apply ? pool.pendingClaimCleanups() : [];
+  const cleaning = new Set(Arr.map(cleanups, ({ number }) => number));
+  for (const { number } of cleanups) {
+    yield* attempt(
+      number,
+      cleanClaim(number).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            cleaning.delete(number);
+          }),
+        ),
+      ),
+    );
+  }
+  const listed = yield* tracker.list;
+  const issues = new Map(Arr.map(listed, (issue) => [issue.number, issue] as const));
+  const pending = pool.pendingAssignments();
+  const numbers = new Set([
+    ...Arr.map(
+      Arr.filter(pending, ({ number }) => number > 0),
+      ({ number }) => number,
+    ),
+    ...Arr.sort(
+      Arr.map(
+        Arr.filter(listed, ({ priority }) => priority),
+        ({ number }) => number,
+      ),
+      Order.Number,
+    ),
+    ...Arr.sort(issues.keys(), Order.Number),
+  ]);
+  const processIssue = Effect.fn("IssuePool.processIssue")(function* (number: number) {
+    if (cleaning.has(number)) return;
+    const issue = issues.get(number);
+    // Approval briefs and implementation have independent, durable assignments.
+    const approval = issue?.approval === true ? yield* tracker.approvalRequest(number) : null;
+    const slot = approval === null ? number : -approval;
+    const assignment = pool.assignment(slot);
+    if (
+      assignment?.threadId !== undefined &&
+      assignment?.threadId !== null &&
+      assignment?.threadId !== ""
+    ) {
+      pool.hasWorkerBinding(slot, assignment.threadId);
+      return;
+    }
+    const threadId = yield* runner.find(number, approval);
+    if (threadId !== null && threadId !== "") {
+      if (apply) {
+        pool.recordThread(slot, threadId);
+        result.adopted.push(number);
+      }
+      return;
+    }
+    if (assignment?.phase === "starting") {
+      // A failed acknowledgment can follow an accepted start. Only adopt an
+      // existing worker in this case, even if nobody can find it yet.
+      return yield* PoolError.make({ message: "T3 has not confirmed the reserved worker" });
+    }
+    if (!(issue !== undefined) || issue.claimed) {
+      if (assignment !== null)
+        return yield* PoolError.make({ message: "GitHub has not confirmed the reserved claim" });
+      return;
+    }
+    if (attempts >= maxWorkers && !apply) return;
+    if (!(yield* tracker.isAvailable(number, approval !== null))) {
+      if (assignment !== null)
+        return yield* PoolError.make({ message: "GitHub has not confirmed the reserved claim" });
+      return;
+    }
+
+    if (!apply) {
+      result.plannedAssignments.push(number);
+      attempts += 1;
+      return;
+    }
+
+    yield* fetched;
+    if (approval === null) yield* tracker.ensureClaimLabel;
+    if (!(yield* tracker.isAvailable(number, approval !== null))) {
+      if (assignment !== null)
+        return yield* PoolError.make({ message: "GitHub has not confirmed the reserved claim" });
+      return;
+    }
+    const unconfirmed = Arr.filter(
+      pending,
+      ({ number: pendingSlot, phase }) =>
+        phase === "starting" && pool.assignment(pendingSlot)?.phase === "starting",
+    ).length;
+    if (!(yield* admit(number, attempts + unconfirmed, startedThreads))) return;
+    result.plannedAssignments.push(number);
+    if (approval !== null) pool.saveApprovalRequest(approval, number);
+    if (!(assignment !== null || pool.reserveAssignment(slot))) return;
+    // Retrying an unconfirmed, still-unlabeled claim can add the same label
+    // again. Only the claimant that wins the next transition can start T3.
+    if (approval === null && !(yield* tracker.claim(number))) {
+      pool.requireClaimCleanup(number);
+      yield* cleanClaim(number);
+      return;
+    }
+    if (!pool.reserveStart(slot)) return;
+    attempts += 1;
+    const started = yield* runner.start(number, approval);
+    startedThreads.add(started);
+    pool.recordThread(slot, started);
+    result.started.push(number);
+  });
+  const reconcile = Effect.fn("IssuePool.reconcile")(function* (slot: number, number: number) {
+    const threadId = yield* runner.find(number, slot < 0 ? -slot : null);
+    if (threadId !== null && apply) {
+      pool.recordThread(slot, threadId);
+      result.adopted.push(number);
+    }
+  });
+  for (const { number: slot, phase } of pending) {
+    if (phase !== "starting") continue;
+    const number = slot < 0 ? pool.approvalIssue(-slot) : slot;
+    if (number === undefined) continue;
+    const current = issues.get(number);
+    if (slot > 0 && current?.approval !== true) continue;
+    yield* attempt(number, reconcile(slot, number));
+  }
+  for (const number of numbers) {
+    yield* attempt(number, processIssue(number));
   }
   return result;
 });
