@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import { useCallback, useState } from "react";
 import { useApi } from "../../runtime/api-runtime";
 import { forkFeatureEffect } from "../ui-effect";
+import { usePushEnrollment } from "./push-enrollment-context";
 
 export interface PushDevicesState {
   /** The device with a test or removal in flight; blocks other device actions. */
@@ -18,10 +19,15 @@ export function usePushDevices(loaded: ReadonlyArray<PushDeviceView>) {
   const [devices, setDevices] = useState(loaded);
   const [state, setState] = useState<PushDevicesState>({ busyId: null, notice: null });
   const [error, setError] = useState<UiError | null>(null);
-  const begin = useCallback((id: PushDeviceId) => {
-    setState({ busyId: id, notice: null });
-    setError(null);
-  }, []);
+  const enrollment = usePushEnrollment();
+  const begin = useCallback(
+    (id: PushDeviceId) => {
+      setState({ busyId: id, notice: null });
+      setError(null);
+      enrollment.clearError();
+    },
+    [enrollment.clearError],
+  );
   const fail = useCallback((e: UiError) => {
     setState({ busyId: null, notice: null });
     setError(e);
@@ -50,12 +56,18 @@ export function usePushDevices(loaded: ReadonlyArray<PushDeviceView>) {
             api.run((client) => client.notifications.revokePushDevice({ params: { id } })),
           );
           if (result._tag !== "Ok") return fail(result.error);
+          enrollment.forget(id);
           setDevices((current) => Arr.filter(current, (d) => d.id !== id));
           setState({ busyId: null, notice: null });
-        }),
+        }).pipe(enrollment.lock.withPermit),
       );
     },
-    [api, begin, fail],
+    [api, begin, fail, enrollment.forget, enrollment.lock],
   );
-  return { devices, ...state, error, test, remove };
+  const registeredIds = new Set(Arr.map(enrollment.registered, (device) => device.id));
+  const rows = [
+    ...enrollment.registered,
+    ...Arr.filter(devices, (device) => !registeredIds.has(device.id)),
+  ];
+  return { ...state, ...enrollment, devices: rows, error: error ?? enrollment.error, test, remove };
 }
