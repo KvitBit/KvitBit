@@ -10,6 +10,7 @@ import {
 import { decodeJson, ShareLinkSchema, UnknownPageSchema } from "../helpers/decode";
 
 const env = loadE2EEnvironment();
+const svgDataUrlPattern = /^data:image\/svg\+xml/;
 const pdfFilenamePattern = /\.pdf$/i;
 
 test.describe("Group 8: Public Share Links, QR Platba, PDF download & view tracking", () => {
@@ -45,6 +46,10 @@ test.describe("Group 8: Public Share Links, QR Platba, PDF download & view track
       await test.step("8.2–8.4 anonymous recipient views document, sees QR Platba, and downloads PDF", async () => {
         await recipientPage.goto(`/i/${shareToken}`, { waitUntil: "domcontentloaded" });
         await expect(recipientPage.locator("#main")).toContainText(doc.number);
+
+        const qr = recipientPage.getByRole("img", { name: "QR Platba" });
+        await expect(qr).toBeVisible();
+        await expect(qr.locator("img")).toHaveAttribute("src", svgDataUrlPattern);
 
         const pdfLink = recipientPage.locator('a[href*="/pdf"]');
         await expect(pdfLink).toBeVisible();
