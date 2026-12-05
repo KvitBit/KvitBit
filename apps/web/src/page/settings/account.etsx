@@ -10,6 +10,7 @@ import {
   type AccountPreferencesPatch,
   NotificationPreferences,
   NotificationPreferencesPatch,
+  OAuthProviderId,
   PushDevices,
   type ThemeSource,
   VapidPublicKey,
@@ -26,16 +27,17 @@ import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
+import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { authFetch, Failure, failureFromUnknown, request } from "../../app/api";
 import { apiCommand as cmd } from "../../app/commands";
 import {
-  GoogleCallbackError,
-  googleCopy,
-  loadGoogleSignIn,
-  startGoogleAuth,
-  unlinkGoogle,
+  loadOAuthSignIn,
+  OAuthCallbackError,
+  oauthCopy,
+  startOAuth,
+  unlinkOAuthAccount,
 } from "../../app/google-auth";
 import { textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
@@ -49,7 +51,7 @@ import type { Locale, Prefs, ThemeChoice } from "../../app/prefs";
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
 import { performPasskeyRegistration } from "../../app/webauthn";
-import { GoogleButton } from "../../ui/google-button.etsx";
+import { OAuthProviderButton } from "../../ui/google-button.etsx";
 import type { Markup } from "../../ui/html";
 import {
   ActionButton,
@@ -111,6 +113,25 @@ const AppearanceState = Schema.Struct({
   dirty: Schema.Boolean,
 });
 
+const LinkedOAuthAccount = Schema.Struct({
+  provider: OAuthProviderId,
+  id: Schema.String,
+});
+
+const OAuthSecurityError = Schema.Struct({
+  provider: OAuthProviderId,
+  error: Schema.Literals(["linkFailed", "unlinkFailed", "lastMethod"]),
+});
+
+const isOAuthProvider = Schema.is(OAuthProviderId);
+
+const PROVIDER_TITLES: Readonly<Record<OAuthProviderId, string>> = {
+  google: "Google",
+  github: "GitHub",
+  gitlab: "GitLab",
+  chatgpt: "ChatGPT",
+};
+
 const SecurityState = Schema.Struct({
   passkeys: PasskeyItem.pipe(Schema.Array, Remote.remoteSchema),
   newPasskeyName: Schema.String,
@@ -126,10 +147,10 @@ const SecurityState = Schema.Struct({
   passwordError: Schema.NullOr(Schema.String),
   savingPassword: Schema.Boolean,
   hasPassword: Remote.remoteSchema(Schema.Boolean),
-  googleEnabled: Schema.Boolean,
-  googleAccount: Schema.NullOr(Schema.String),
-  googleBusy: Schema.Boolean,
-  googleError: Schema.NullOr(Schema.Literals(["linkFailed", "unlinkFailed", "lastMethod"])),
+  oauthProviders: Schema.Array(OAuthProviderId),
+  oauthAccounts: Schema.Array(LinkedOAuthAccount),
+  oauthBusyProvider: Schema.NullOr(OAuthProviderId),
+  oauthError: Schema.NullOr(OAuthSecurityError),
 });
 
 const SessionsState = Schema.Struct({
@@ -228,13 +249,19 @@ export const Message = UiSchema.TaggedEnum({
   GotAccounts: {
     seq: Remote.Seq,
     hasPassword: Schema.Boolean,
-    googleAccount: Schema.NullOr(Schema.String),
+    oauthAccounts: Schema.Array(LinkedOAuthAccount),
   },
-  GotGoogleConfig: { enabled: Schema.Boolean, callbackError: GoogleCallbackError },
-  ClickedLinkGoogle: {},
-  ClickedUnlinkGoogle: {},
-  StartedGoogleLink: { redirected: Schema.Boolean },
-  FinishedGoogleUnlink: { error: Schema.NullOr(Schema.Literals(["lastMethod", "unlinkFailed"])) },
+  GotOAuthConfig: {
+    providers: Schema.Array(OAuthProviderId),
+    callbackError: OAuthCallbackError,
+  },
+  ClickedLinkOAuth: { provider: OAuthProviderId },
+  ClickedUnlinkOAuth: { provider: OAuthProviderId },
+  StartedOAuthLink: { provider: OAuthProviderId, redirected: Schema.Boolean },
+  FinishedOAuthUnlink: {
+    provider: OAuthProviderId,
+    error: Schema.NullOr(Schema.Literals(["lastMethod", "unlinkFailed"])),
+  },
   FailedAccounts: { seq: Remote.Seq, failure: Failure },
   ChangedNewPasskeyName: { value: Schema.String },
   ClickedAddPasskey: {},
@@ -438,10 +465,11 @@ const cmdLoadAccounts = (seq: number) =>
         return Option.isSome(accounts)
           ? Message.GotAccounts({
               seq,
-              googleAccount:
-                Option.getOrUndefined(
-                  Arr.findFirst(accounts.value, (account) => account.providerId === "google"),
-                )?.id ?? null,
+              oauthAccounts: Arr.filterMap(accounts.value, (account) =>
+                isOAuthProvider(account.providerId) && account.id !== undefined
+                  ? Result.succeed({ provider: account.providerId, id: account.id })
+                  : Result.failVoid,
+              ),
               hasPassword: Arr.some(
                 accounts.value,
                 (account) => account.providerId === "credential",
@@ -691,10 +719,10 @@ const initialAccountModel = (route: Route, ctx: PageContext): Model => {
       passwordError: null,
       savingPassword: false,
       hasPassword: Remote.idle,
-      googleEnabled: false,
-      googleAccount: null,
-      googleBusy: false,
-      googleError: null,
+      oauthProviders: [],
+      oauthAccounts: [],
+      oauthBusyProvider: null,
+      oauthError: null,
     },
     sessions: {
       list: Remote.idle,
@@ -745,7 +773,7 @@ export const init: {
       commands: [
         cmdLoadPasskeys(Remote.seqOf(passkeys), ctx.locale),
         cmdLoadAccounts(Remote.seqOf(hasPassword)),
-        cmd(Message, "Account.GoogleConfig", loadGoogleSignIn(Message.GotGoogleConfig)),
+        cmd(Message, "Account.OAuthConfig", loadOAuthSignIn(Message.GotOAuthConfig)),
       ],
     };
   }
@@ -769,7 +797,9 @@ const canRemovePasskey = (security: Model["security"], id: string): boolean =>
   Arr.some(security.passkeys.data, (passkey) => passkey.id === id) &&
   security.hasPassword._tag === "Loaded" &&
   (security.hasPassword.data ||
-    (security.googleEnabled && security.googleAccount !== null) ||
+    Arr.some(security.oauthAccounts, (entry) =>
+      Arr.contains(security.oauthProviders, entry.provider),
+    ) ||
     security.passkeys.data.length > 1);
 
 const currentRevision = (model: Model): number => Remote.dataOf(model.preferences)?.revision ?? 1;
@@ -1194,16 +1224,16 @@ const passkeyHandlers = (model: Model, ctx: PageContext, t: ReturnType<typeof tr
         },
       },
     }),
-    GotAccounts: ({ seq, hasPassword, googleAccount }) => ({
+    GotAccounts: ({ seq, hasPassword, oauthAccounts }) => ({
       model: {
         ...model,
         security: {
           ...model.security,
           hasPassword: Remote.succeed(model.security.hasPassword, seq, hasPassword),
-          googleAccount:
+          oauthAccounts:
             seq === Remote.seqOf(model.security.hasPassword)
-              ? googleAccount
-              : model.security.googleAccount,
+              ? oauthAccounts
+              : model.security.oauthAccounts,
         },
       },
     }),
@@ -1335,74 +1365,98 @@ const passwordHandlers = (model: Model, ctx: PageContext, t: ReturnType<typeof t
     }),
   }) satisfies Partial<UpdateHandlers>;
 
-const cmdUnlinkGoogle = (accountId: string) =>
+const linkedAccountId = (
+  security: typeof SecurityState.Type,
+  provider: OAuthProviderId,
+): string | null =>
+  Option.getOrUndefined(Arr.findFirst(security.oauthAccounts, (a) => a.provider === provider))
+    ?.id ?? null;
+
+const cmdUnlinkOAuth = (provider: OAuthProviderId, accountId: string) =>
   cmd(
     Message,
-    "Account.UnlinkGoogle",
-    unlinkGoogle(accountId).pipe(Effect.map((error) => Message.FinishedGoogleUnlink({ error }))),
+    "Account.UnlinkOAuth",
+    unlinkOAuthAccount(accountId).pipe(
+      Effect.map((error) => Message.FinishedOAuthUnlink({ provider, error })),
+    ),
   );
 
-const googleHandlers = (model: Model) =>
+const oauthHandlers = (model: Model) =>
   ({
-    GotGoogleConfig: ({ enabled, callbackError }) => ({
+    GotOAuthConfig: ({ providers, callbackError }) => ({
       model: {
         ...model,
         security: {
           ...model.security,
-          googleEnabled: enabled,
-          googleError: callbackError !== null ? "linkFailed" : model.security.googleError,
+          oauthProviders: providers,
+          oauthError:
+            callbackError !== null
+              ? { provider: callbackError.provider, error: "linkFailed" }
+              : model.security.oauthError,
         },
       },
     }),
-    ClickedLinkGoogle: () => {
+    ClickedLinkOAuth: ({ provider }) => {
       const security = model.security;
       if (
-        !security.googleEnabled ||
-        security.googleBusy ||
-        security.googleAccount !== null ||
+        !Arr.contains(security.oauthProviders, provider) ||
+        security.oauthBusyProvider !== null ||
+        linkedAccountId(security, provider) !== null ||
         security.hasPassword._tag !== "Loaded"
       )
         return { model };
       const route = { _tag: "Account", tab: "security" } as const;
       return {
-        model: { ...model, security: { ...security, googleBusy: true, googleError: null } },
+        model: {
+          ...model,
+          security: { ...security, oauthBusyProvider: provider, oauthError: null },
+        },
         commands: [
           cmd(
             Message,
-            "Account.LinkGoogle",
-            startGoogleAuth({
+            "Account.LinkOAuth",
+            startOAuth({
+              provider,
               path: "/link-social",
               callbackURL: href(route),
               errorPath: href(route),
-            }).pipe(Effect.map((redirected) => Message.StartedGoogleLink({ redirected }))),
+            }).pipe(Effect.map((redirected) => Message.StartedOAuthLink({ provider, redirected }))),
           ),
         ],
       };
     },
-    StartedGoogleLink: ({ redirected }) =>
+    StartedOAuthLink: ({ provider, redirected }) =>
       redirected
         ? { model }
         : {
             model: {
               ...model,
-              security: { ...model.security, googleBusy: false, googleError: "linkFailed" },
+              security: {
+                ...model.security,
+                oauthBusyProvider: null,
+                oauthError: { provider, error: "linkFailed" },
+              },
             },
           },
-    ClickedUnlinkGoogle: () => {
+    ClickedUnlinkOAuth: ({ provider }) => {
       const security = model.security;
+      const accountId = linkedAccountId(security, provider);
       if (
-        !security.googleEnabled ||
-        security.googleBusy ||
-        security.googleAccount === null ||
+        !Arr.contains(security.oauthProviders, provider) ||
+        security.oauthBusyProvider !== null ||
+        accountId === null ||
         security.hasPassword._tag !== "Loaded"
       )
         return { model };
       return {
-        model: { ...model, security: { ...security, googleBusy: true, googleError: null } },
-        commands: [cmdUnlinkGoogle(security.googleAccount)],
+        model: {
+          ...model,
+          security: { ...security, oauthBusyProvider: provider, oauthError: null },
+        },
+        commands: [cmdUnlinkOAuth(provider, accountId)],
       };
     },
-    FinishedGoogleUnlink: ({ error }) => {
+    FinishedOAuthUnlink: ({ provider, error }) => {
       const security = model.security;
       const hasPassword = Remote.load(security.hasPassword);
       return {
@@ -1411,9 +1465,12 @@ const googleHandlers = (model: Model) =>
           security: {
             ...security,
             hasPassword,
-            googleBusy: false,
-            googleAccount: error === null ? null : security.googleAccount,
-            googleError: error,
+            oauthBusyProvider: null,
+            oauthAccounts:
+              error === null
+                ? Arr.filter(security.oauthAccounts, (entry) => entry.provider !== provider)
+                : security.oauthAccounts,
+            oauthError: error === null ? null : { provider, error },
           },
         },
         commands: [cmdLoadAccounts(Remote.seqOf(hasPassword))],
@@ -1574,7 +1631,7 @@ export const update: {
     ...appearanceHandlers(model, ctx),
     ...passkeyHandlers(model, ctx, t),
     ...passwordHandlers(model, ctx, t),
-    ...googleHandlers(model),
+    ...oauthHandlers(model),
     ...sessionHandlers(model, ctx),
     ...accountDeletionHandlers(model, ctx, t),
   } satisfies UpdateHandlers);
@@ -2075,38 +2132,48 @@ const viewRemovePasskeyDialog = (
       ]
     : [];
 
-const viewGoogleAccount = (model: Model, ctx: PageContext, send: Send<Message>) => {
+const viewOAuthAccounts = (model: Model, ctx: PageContext, send: Send<Message>) => {
   const security = model.security;
-  const linked = security.googleAccount !== null;
-  if (!security.googleEnabled) return [];
-  return [
-    <Card>
-      <CardTitle title="Google" />
-      {security.googleError === null
-        ? []
-        : [
-            <Banner
-              tone="error"
-              text={googleCopy({ locale: ctx.locale, key: security.googleError })}
-            />,
-          ]}
-      {linked ? (
-        <Button
-          label={googleCopy({ locale: ctx.locale, key: "unlink" })}
-          busy={security.googleBusy}
-          disabled={security.hasPassword._tag !== "Loaded"}
-          onClick={send(Message.ClickedUnlinkGoogle())}
-        />
-      ) : (
-        <GoogleButton
-          label={googleCopy({ locale: ctx.locale, key: "continue" })}
-          busy={security.googleBusy}
-          disabled={security.hasPassword._tag !== "Loaded"}
-          onClick={send(Message.ClickedLinkGoogle())}
-        />
-      )}
-    </Card>,
-  ];
+  if (security.oauthProviders.length === 0) return [];
+  return Arr.map(security.oauthProviders, (provider) => {
+    const linked = linkedAccountId(security, provider) !== null;
+    const providerError =
+      security.oauthError !== null && security.oauthError.provider === provider
+        ? security.oauthError.error
+        : null;
+    const busy = security.oauthBusyProvider === provider;
+    const disabled =
+      security.hasPassword._tag !== "Loaded" || (security.oauthBusyProvider !== null && !busy);
+    return (
+      <Card>
+        <CardTitle title={PROVIDER_TITLES[provider]} />
+        {providerError === null
+          ? []
+          : [
+              <Banner
+                tone="error"
+                text={oauthCopy({ locale: ctx.locale, provider, key: providerError })}
+              />,
+            ]}
+        {linked ? (
+          <Button
+            label={oauthCopy({ locale: ctx.locale, provider, key: "unlink" })}
+            busy={busy}
+            disabled={disabled}
+            onClick={send(Message.ClickedUnlinkOAuth({ provider }))}
+          />
+        ) : (
+          <OAuthProviderButton
+            provider={provider}
+            label={oauthCopy({ locale: ctx.locale, provider, key: "continue" })}
+            busy={busy}
+            disabled={disabled}
+            onClick={send(Message.ClickedLinkOAuth({ provider }))}
+          />
+        )}
+      </Card>
+    );
+  });
 };
 
 const viewSecurity = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
@@ -2123,7 +2190,7 @@ const viewSecurity = (model: Model, ctx: PageContext, send: Send<Message>): Mark
     <div class={ui.stack}>
       {viewSecurityPasskeys(model, ctx, send, t, passkeys)}
       {viewSecurityPassword(ctx, model, send, t)}
-      {viewGoogleAccount(model, ctx, send)}
+      {viewOAuthAccounts(model, ctx, send)}
       {viewRemovePasskeyDialog(model, send, t, removing)}
     </div>
   );

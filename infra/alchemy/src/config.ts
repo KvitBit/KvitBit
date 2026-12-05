@@ -201,7 +201,48 @@ interface SecretBindingOptions {
   readonly enableAltchaHmacKey?: boolean;
   readonly enableTurboCache?: boolean;
   readonly enableSecretsKeys?: boolean;
+  readonly enableGitHubOAuth?: boolean;
+  readonly enableGitLabOAuth?: boolean;
+  readonly enableChatGptOAuth?: boolean;
 }
+
+const externalServerSecret = (
+  environmentVariable: string,
+  secretId: string,
+): KvitbitSecretBinding => ({
+  environmentVariable,
+  secretId,
+  managedExternally: true,
+  version: "latest",
+  required: true,
+  consumers: ["server"],
+});
+
+const optionalOAuthSecretBindings = (
+  prefix: string,
+  options?: SecretBindingOptions,
+): ReadonlyArray<KvitbitSecretBinding> => {
+  const bindings: Array<KvitbitSecretBinding> = [];
+  if (options?.enableGitHubOAuth === true) {
+    bindings.push(
+      externalServerSecret("GITHUB_CLIENT_ID", `${prefix}-github-client-id`),
+      externalServerSecret("GITHUB_CLIENT_SECRET", `${prefix}-github-client-secret`),
+    );
+  }
+  if (options?.enableGitLabOAuth === true) {
+    bindings.push(
+      externalServerSecret("GITLAB_CLIENT_ID", `${prefix}-gitlab-client-id`),
+      externalServerSecret("GITLAB_CLIENT_SECRET", `${prefix}-gitlab-client-secret`),
+    );
+  }
+  if (options?.enableChatGptOAuth === true) {
+    bindings.push(
+      externalServerSecret("CHATGPT_CLIENT_ID", `${prefix}-chatgpt-client-id`),
+      externalServerSecret("CHATGPT_CLIENT_SECRET", `${prefix}-chatgpt-client-secret`),
+    );
+  }
+  return bindings;
+};
 
 const defaultSecretBindingsImpl = (
   stage: KvitbitStage,
@@ -234,24 +275,12 @@ const defaultSecretBindingsImpl = (
 
   if (stage === "prod") {
     bindings.push(
-      {
-        environmentVariable: "GOOGLE_CLIENT_ID",
-        secretId: `${prefix}-google-client-id`,
-        managedExternally: true,
-        version: "latest",
-        required: true,
-        consumers: ["server"],
-      },
-      {
-        environmentVariable: "GOOGLE_CLIENT_SECRET",
-        secretId: `${prefix}-google-client-secret`,
-        managedExternally: true,
-        version: "latest",
-        required: true,
-        consumers: ["server"],
-      },
+      externalServerSecret("GOOGLE_CLIENT_ID", `${prefix}-google-client-id`),
+      externalServerSecret("GOOGLE_CLIENT_SECRET", `${prefix}-google-client-secret`),
     );
   }
+
+  bindings.push(...optionalOAuthSecretBindings(prefix, options));
 
   if (options?.enableResend ?? false) {
     bindings.push({
@@ -1566,6 +1595,9 @@ const loadSecretOptions = Effect.fn("Alchemy.loadSecretOptions")(function* () {
   );
   const enableTurboCache = yield* optionalBoolean("KVITBIT_ENABLE_TURBO_CACHE", false);
   const enableSecretsKeys = yield* optionalBoolean("KVITBIT_ENABLE_SECRETS_KEYS_SECRET", false);
+  const enableGitHubOAuth = yield* optionalBoolean("KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS", false);
+  const enableGitLabOAuth = yield* optionalBoolean("KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS", false);
+  const enableChatGptOAuth = yield* optionalBoolean("KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS", false);
   return {
     enableSecretsKeys,
     enableResend,
@@ -1574,6 +1606,9 @@ const loadSecretOptions = Effect.fn("Alchemy.loadSecretOptions")(function* () {
     enableFeedbackGitHubToken,
     enableAltchaHmacKey,
     enableTurboCache,
+    enableGitHubOAuth,
+    enableGitLabOAuth,
+    enableChatGptOAuth,
   };
 });
 

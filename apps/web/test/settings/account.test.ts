@@ -68,18 +68,26 @@ describe("Account & Security page (Screen 22)", () => {
     const { model } = Account.init(route, ctx);
     const loaded = Account.update(
       model,
-      Account.Message.GotAccounts({ seq: 1, hasPassword: false, googleAccount: "linked-google" }),
+      Account.Message.GotAccounts({
+        seq: 1,
+        hasPassword: false,
+        oauthAccounts: [{ provider: "google", id: "linked-google" }],
+      }),
       ctx,
     ).model;
     const disabled = Account.update(
       loaded,
-      Account.Message.GotGoogleConfig({ enabled: false, callbackError: "failed" }),
+      Account.Message.GotOAuthConfig({
+        providers: [],
+        callbackError: { provider: "google", error: "failed" },
+      }),
       ctx,
     ).model;
-    expect(disabled.security.googleAccount).toBe("linked-google");
+    expect(disabled.security.oauthAccounts).toEqual([{ provider: "google", id: "linked-google" }]);
     expect(await renderText((send) => Account.view(disabled, ctx, send))).not.toContain("Google");
     expect(
-      Account.update(disabled, Account.Message.ClickedUnlinkGoogle(), ctx).commands,
+      Account.update(disabled, Account.Message.ClickedUnlinkOAuth({ provider: "google" }), ctx)
+        .commands,
     ).toBeUndefined();
   });
 
@@ -99,17 +107,21 @@ describe("Account & Security page (Screen 22)", () => {
     try {
       const accounts = await runCommand(initial.commands, "LoadAccounts");
       const loaded = Account.update(initial.model, accounts, ctx).model;
-      expect(loaded.security.googleAccount).toBe("linked-google");
+      expect(loaded.security.oauthAccounts).toEqual([{ provider: "google", id: "linked-google" }]);
       const enabled = Account.update(
         loaded,
-        Account.Message.GotGoogleConfig({ enabled: true, callbackError: null }),
+        Account.Message.GotOAuthConfig({ providers: ["google"], callbackError: null }),
         ctx,
       ).model;
-      const unlinking = Account.update(enabled, Account.Message.ClickedUnlinkGoogle(), ctx);
-      const result = await runCommand(unlinking.commands, "UnlinkGoogle");
+      const unlinking = Account.update(
+        enabled,
+        Account.Message.ClickedUnlinkOAuth({ provider: "google" }),
+        ctx,
+      );
+      const result = await runCommand(unlinking.commands, "UnlinkOAuth");
       const refused = Account.update(unlinking.model, result, ctx).model;
-      expect(refused.security.googleAccount).toBe("linked-google");
-      expect(refused.security.googleBusy).toBe(false);
+      expect(refused.security.oauthAccounts).toEqual([{ provider: "google", id: "linked-google" }]);
+      expect(refused.security.oauthBusyProvider).toBeNull();
       const html = await renderText((send) => Account.view(refused, ctx, send));
       expect(html).toContain("Set up another sign-in method before unlinking Google.");
     } finally {
@@ -636,7 +648,7 @@ describe("Account & Security page (Screen 22)", () => {
       expect(Account.update(model, ask, ctx).model.security.removingId).toBeNull();
       const googleEnabled = Account.update(
         model,
-        Account.Message.GotGoogleConfig({ enabled: true, callbackError: null }),
+        Account.Message.GotOAuthConfig({ providers: ["google"], callbackError: null }),
         ctx,
       ).model;
       expect(Account.update(googleEnabled, ask, ctx).model.security.removingId).toBe("key-1");

@@ -144,7 +144,7 @@ describe("Workspace Invitation Landing page (Screen 05)", () => {
     );
     const enabled = Invitation.update(
       model,
-      Invitation.Message.GotGoogleConfig({ enabled: true, callbackError: null }),
+      Invitation.Message.GotOAuthConfig({ providers: ["google"], callbackError: null }),
       ctx,
     ).model;
     const ready = Invitation.update(
@@ -152,7 +152,11 @@ describe("Workspace Invitation Landing page (Screen 05)", () => {
       Invitation.Message.GotPeek({ seq: 1, peek }),
       ctx,
     ).model;
-    const starting = Invitation.update(ready, Invitation.Message.ClickedGoogle(), ctx);
+    const starting = Invitation.update(
+      ready,
+      Invitation.Message.ClickedOAuth({ provider: "google" }),
+      ctx,
+    );
     let observed: Request | undefined;
     const wire = mockWire((request) => {
       observed = request;
@@ -168,7 +172,9 @@ describe("Workspace Invitation Landing page (Screen 05)", () => {
         errorCallbackURL: "/invite/demo-pending?googleAuth=failed",
         additionalData: { invitationToken: "demo-pending" },
       });
-      expect(result).toEqual(Invitation.Message.StartedGoogle({ redirected: false }));
+      expect(result).toEqual(
+        Invitation.Message.StartedOAuth({ provider: "google", redirected: false }),
+      );
     } finally {
       wire.mockRestore();
     }

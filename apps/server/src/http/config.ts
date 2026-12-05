@@ -12,7 +12,13 @@ import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Str from "effect/String";
 import { PostHogConfig, type PostHogSettings, ServerConfig } from "../config";
-import { loadBotProtectionConfig, loadGoogleOAuth } from "../config-contract";
+import {
+  loadBotProtectionConfig,
+  loadChatGptOAuth,
+  loadGitHubOAuth,
+  loadGitLabOAuth,
+  loadGoogleOAuth,
+} from "../config-contract";
 import { type FeedbackConfig, makeFeedbackConfig } from "./feedback/access";
 
 export interface HttpConfigShape {
@@ -33,6 +39,9 @@ export interface HttpConfigShape {
   /** `GET /api/v1/config` `features.signUp` (KVITBIT_SIGN_UP, default true). */
   readonly signUp: boolean;
   readonly googleOAuth?: Effect.Success<typeof loadGoogleOAuth>;
+  readonly githubOAuth?: Effect.Success<typeof loadGitHubOAuth>;
+  readonly gitlabOAuth?: Effect.Success<typeof loadGitLabOAuth>;
+  readonly chatgptOAuth?: Effect.Success<typeof loadChatGptOAuth>;
   /** `GET /api/v1/config` `botProtection` (`"altcha"` when ALTCHA_HMAC_KEY is set, else `"none"`). */
   readonly botProtection: "altcha" | "none";
   /** Keys the daily `VisitorHash` of share-link visitors (derived from BETTER_AUTH_SECRET). */
@@ -74,6 +83,9 @@ export const makeHttpConfig = (
         | "feedback"
         | "posthog"
         | "googleOAuth"
+        | "githubOAuth"
+        | "gitlabOAuth"
+        | "chatgptOAuth"
       >
     > & {
       readonly trustedOrigins?: ReadonlyArray<string>;
@@ -90,6 +102,9 @@ export const makeHttpConfig = (
     version: base.version ?? "0.0.0",
     signUp: base.signUp ?? true,
     googleOAuth: base.googleOAuth,
+    githubOAuth: base.githubOAuth,
+    gitlabOAuth: base.gitlabOAuth,
+    chatgptOAuth: base.chatgptOAuth,
     botProtection: base.botProtection ?? "none",
     visitorSecret: base.visitorSecret,
     posthog: base.posthog ?? null,
@@ -109,6 +124,9 @@ export const HttpConfigLive: Layer.Layer<HttpConfig, Config.ConfigError> = Layer
     const botProtection = yield* loadBotProtectionConfig;
     const posthog = yield* PostHogConfig;
     const googleOAuth = yield* loadGoogleOAuth;
+    const githubOAuth = yield* loadGitHubOAuth;
+    const gitlabOAuth = yield* loadGitLabOAuth;
+    const chatgptOAuth = yield* loadChatGptOAuth;
     const feedbackToken = yield* Config.option(Config.Redacted("KVITBIT_FEEDBACK_GITHUB_TOKEN"));
     const feedbackRepo = yield* Config.String("KVITBIT_FEEDBACK_GITHUB_REPO").pipe(
       Config.withDefault(""),
@@ -127,6 +145,9 @@ export const HttpConfigLive: Layer.Layer<HttpConfig, Config.ConfigError> = Layer
       version,
       signUp,
       googleOAuth,
+      githubOAuth,
+      gitlabOAuth,
+      chatgptOAuth,
       botProtection: botProtection.mode,
       posthog,
       feedback: makeFeedbackConfig(

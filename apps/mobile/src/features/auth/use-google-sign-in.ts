@@ -1,4 +1,6 @@
+import { OAuthProviderId } from "@kvitbit/api-contract";
 import { Routes } from "@kvitbit/ui-port/view-models";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -21,34 +23,48 @@ import type { Session } from "../../session/session-context";
 import { useSession } from "../../session/session-provider";
 import { forkFeatureEffect } from "../ui-effect";
 import type { GoogleSignInProps } from "./google-sign-in-button";
-import { googleCallback, googleCallbackCode, googleCallbackError } from "./google-sign-in-link";
+import {
+  type OAuthMobileError,
+  oauthCallbackCode,
+  oauthCallbackError,
+  oauthCallbackFor,
+} from "./google-sign-in-link";
 
 const encodeVerifier = Schema.encodeEffect(Schema.Uint8ArrayFromBase64Url);
 const preparedTicket = Schema.Struct({ ticket: Schema.String });
-const googleConfig = Schema.Struct({ googleSignInEnabled: Schema.optional(Schema.Boolean) });
+const oauthConfig = Schema.Struct({
+  googleSignInEnabled: Schema.optional(Schema.Boolean),
+  oauthProviders: Schema.Array(OAuthProviderId).pipe(Schema.optional),
+});
 
-const checkAvailability = Effect.fn("GoogleSignIn.availability")(function* (origin: string) {
+const checkAvailability = Effect.fn("OAuthSignIn.availability")(function* (origin: string) {
   const response = yield* HttpClient.get(new URL("/api/v1/config", origin));
   const config = yield* HttpClientResponse.filterStatusOk(response).pipe(
-    Effect.flatMap(HttpClientResponse.schemaBodyJson(googleConfig)),
+    Effect.flatMap(HttpClientResponse.schemaBodyJson(oauthConfig)),
   );
-  return config.googleSignInEnabled === true;
+  if (config.oauthProviders !== undefined) return config.oauthProviders;
+  return config.googleSignInEnabled === true ? (["google"] as const) : ([] as const);
 }, Effect.timeout("10 seconds"));
 
-function useGoogleSignInAvailable(origin: string) {
-  const [enabledOrigin, setEnabledOrigin] = useState<string | null>(null);
+const emptyProviders: ReadonlyArray<OAuthProviderId> = [];
+
+function useOAuthProviders(origin: string): ReadonlyArray<OAuthProviderId> {
+  const [state, setState] = useState<{
+    readonly origin: string;
+    readonly providers: ReadonlyArray<OAuthProviderId>;
+  }>({ origin: "", providers: emptyProviders });
   useEffect(() => {
     const fiber = forkFeatureEffect(
       checkAvailability(origin).pipe(
         // @effect-diagnostics-next-line strictEffectProvide:off
         Effect.provide(FetchHttpClient.layer),
-        Effect.orElseSucceed(() => false),
-        Effect.tap((enabled) => Effect.sync(() => setEnabledOrigin(enabled ? origin : null))),
+        Effect.orElseSucceed(() => emptyProviders),
+        Effect.tap((providers) => Effect.sync(() => setState({ origin, providers }))),
       ),
     );
     return () => fiber.interruptUnsafe();
   }, [origin]);
-  return enabledOrigin === origin;
+  return state.origin === origin ? state.providers : emptyProviders;
 }
 
 const invitationFor = (props: GoogleSignInProps): string | undefined => {
@@ -58,68 +74,136 @@ const invitationFor = (props: GoogleSignInProps): string | undefined => {
   return route?._tag === "Invitation" ? route.token : undefined;
 };
 
-const googleErrorCopy = {
-  failed: {
-    en: "Couldn’t continue with Google. Try again.",
-    cs: "Přihlášení přes Google se nezdařilo. Zkuste to znovu.",
-  },
-  google_email_not_authoritative: {
-    en: "To continue with Google, use a Gmail or Google Workspace account. If you already have a Kvitbit account, sign in another way and link your other Google account in Account Security on the web.",
-    cs: "Pro přihlášení přes Google použijte účet Gmail nebo Google Workspace. Pokud už máte účet Kvitbit, přihlaste se jiným způsobem a propojte svůj další účet Google v nastavení zabezpečení účtu na webu.",
-  },
-  google_invitation_email_mismatch: {
-    en: "Use the Gmail or Google Workspace account that matches your invitation email. If you already have a Kvitbit account, you can link another Google account in Account Security on the web.",
-    cs: "Použijte účet Gmail nebo Google Workspace se stejnou e-mailovou adresou jako v pozvánce. Pokud už máte účet Kvitbit, další účet Google můžete propojit v nastavení zabezpečení účtu na webu.",
-  },
+const PROVIDER_NAMES: Readonly<Record<OAuthProviderId, string>> = {
+  google: "Google",
+  github: "GitHub",
+  gitlab: "GitLab",
+  chatgpt: "ChatGPT",
 };
 
-const signIn = Effect.fn("GoogleSignIn.authenticate")(function* (
+const errorCopyFor = (
+  provider: OAuthProviderId,
+  error: OAuthMobileError,
+): { readonly en: string; readonly cs: string } => {
+  const name = PROVIDER_NAMES[provider];
+  switch (error) {
+    case "google_email_not_authoritative":
+      return {
+        en: "To continue with Google, use a Gmail or Google Workspace account. If you already have a Kvitbit account, sign in another way and link your other Google account in Account Security on the web.",
+        cs: "Pro přihlášení přes Google použijte účet Gmail nebo Google Workspace. Pokud už máte účet Kvitbit, přihlaste se jiným způsobem a propojte svůj další účet Google v nastavení zabezpečení účtu na webu.",
+      };
+    case "google_invitation_email_mismatch":
+      return {
+        en: "Use the Gmail or Google Workspace account that matches your invitation email. If you already have a Kvitbit account, you can link another Google account in Account Security on the web.",
+        cs: "Použijte účet Gmail nebo Google Workspace se stejnou e-mailovou adresou jako v pozvánce. Pokud už máte účet Kvitbit, další účet Google můžete propojit v nastavení zabezpečení účtu na webu.",
+      };
+    case "oauth_invitation_email_mismatch":
+      return {
+        en: `Use the ${name} account that matches your invitation email.`,
+        cs: `Použijte účet ${name} se stejnou e-mailovou adresou jako v pozvánce.`,
+      };
+    case "oauth_email_not_verified":
+      return {
+        en: `Your ${name} account does not have a verified email address.`,
+        cs: `Váš účet ${name} nemá ověřenou e-mailovou adresu.`,
+      };
+    default:
+      return {
+        en: `Couldn’t continue with ${name}. Try again.`,
+        cs: `Přihlášení přes ${name} se nezdařilo. Zkuste to znovu.`,
+      };
+  }
+};
+
+const mobileEndpoints = (provider: OAuthProviderId) =>
+  provider === "google"
+    ? {
+        prepare: "/google-mobile/prepare",
+        start: "/api/auth/google-mobile/start",
+        exchange: "/google-mobile/exchange",
+      }
+    : {
+        prepare: "/oauth-mobile/prepare",
+        start: "/api/auth/oauth-mobile/start",
+        exchange: "/oauth-mobile/exchange",
+      };
+
+const prepareAuthUrl = Effect.fn("OAuthSignIn.prepare")(function* (
   session: Session,
   props: GoogleSignInProps,
+  provider: OAuthProviderId,
+  verifier: string,
 ) {
-  const bytes = yield* fromMobilePromise(() => getRandomBytesAsync(32));
-  const verifier = yield* encodeVerifier(bytes);
   const hash = yield* fromMobilePromise(() =>
     digestStringAsync(CryptoDigestAlgorithm.SHA256, verifier, { encoding: CryptoEncoding.BASE64 }),
   );
+  const endpoints = mobileEndpoints(provider);
   const prepared = yield* fromMobilePromise(() =>
-    session.auth("/google-mobile/prepare", {
+    session.auth(endpoints.prepare, {
       method: "POST",
       body: {
+        ...(provider === "google" ? undefined : { provider }),
         challenge: toBase64Url(hash),
         mode: props.mode,
         invitationToken: invitationFor(props),
       },
     }),
   );
-  if (!prepared.ok) return "failed";
+  if (!prepared.ok) return null;
   const { ticket } = yield* Schema.decodeUnknownEffect(preparedTicket)(prepared.body);
-  const url = new URL("/api/auth/google-mobile/start", session.origin);
+  const url = new URL(endpoints.start, session.origin);
   url.searchParams.set("ticket", ticket);
-  const browser = yield* fromMobilePromise(() => openAuthSessionAsync(url.href, googleCallback));
-  if (browser.type === "cancel" || browser.type === "dismiss") return "cancelled";
-  if (browser.type !== "success") return "failed";
-  const code = googleCallbackCode(browser.url);
-  if (code === null) return googleCallbackError(browser.url);
-  const response = yield* fromMobilePromise(() =>
-    session.auth("/google-mobile/exchange", { method: "POST", body: { code, verifier } }),
-  );
-  if (!response.ok || response.token === null) return "failed";
-  const signedIn = yield* fromMobilePromise(() => session.signedIn(response.token));
-  return signedIn ? "signed-in" : "failed";
+  if (provider !== "google") url.searchParams.set("provider", provider);
+  return url.href;
 });
 
-export function useGoogleSignIn(props: GoogleSignInProps) {
+const exchangeSessionCode = Effect.fn("OAuthSignIn.exchange")(function* (
+  session: Session,
+  provider: OAuthProviderId,
+  code: string,
+  verifier: string,
+) {
+  const response = yield* fromMobilePromise(() =>
+    session.auth(mobileEndpoints(provider).exchange, {
+      method: "POST",
+      body: { code, verifier },
+    }),
+  );
+  if (!response.ok || response.token === null) return "failed" as const;
+  const signedIn = yield* fromMobilePromise(() => session.signedIn(response.token));
+  return signedIn ? ("signed-in" as const) : ("failed" as const);
+});
+
+const signInWithProvider = Effect.fn("OAuthSignIn.authenticate")(function* (
+  session: Session,
+  props: GoogleSignInProps,
+  provider: OAuthProviderId,
+) {
+  const bytes = yield* fromMobilePromise(() => getRandomBytesAsync(32));
+  const verifier = yield* encodeVerifier(bytes);
+  const authUrl = yield* prepareAuthUrl(session, props, provider, verifier);
+  if (authUrl === null) return "failed" as const;
+  const browser = yield* fromMobilePromise(() =>
+    openAuthSessionAsync(authUrl, oauthCallbackFor(provider)),
+  );
+  if (browser.type === "cancel" || browser.type === "dismiss") return "cancelled" as const;
+  if (browser.type !== "success") return "failed" as const;
+  const code = oauthCallbackCode({ provider, href: browser.url });
+  if (code === null) return oauthCallbackError({ provider, href: browser.url });
+  return yield* exchangeSessionCode(session, provider, code, verifier);
+});
+
+export function useOAuthSignIn(props: GoogleSignInProps) {
   const session = useSession();
   const { local } = useI18n();
-  const available = useGoogleSignInAvailable(session.origin);
+  const providers = useOAuthProviders(session.origin);
   const pending = useRef<boolean>(false);
-  const submit = Effect.fn("GoogleSignIn.submit")(function* () {
+  const submit = Effect.fn("OAuthSignIn.submit")(function* (provider: OAuthProviderId) {
     if (pending.current) return;
     pending.current = true;
     props.setBusy(true);
     props.setErrorBanner(null);
-    const result = yield* signIn(session, props).pipe(
+    const outcome = yield* signInWithProvider(session, props, provider).pipe(
       Effect.orElseSucceed(() => "failed" as const),
       Effect.ensuring(
         Effect.sync(() => {
@@ -128,10 +212,19 @@ export function useGoogleSignIn(props: GoogleSignInProps) {
         }),
       ),
     );
-    if (result === "signed-in") router.replace(props.returnTo ?? "/");
-    if (result !== "signed-in" && result !== "cancelled") {
-      props.setErrorBanner(local(googleErrorCopy[result]));
+    if (outcome === "signed-in") {
+      router.replace(props.returnTo ?? "/");
+    } else if (outcome !== "cancelled") {
+      props.setErrorBanner(local(errorCopyFor(provider, outcome)));
     }
   });
-  return { available, submit };
+  return { providers, submit };
+}
+
+export function useGoogleSignIn(props: GoogleSignInProps) {
+  const { providers, submit } = useOAuthSignIn(props);
+  return {
+    available: Arr.contains(providers, "google"),
+    submit: () => submit("google"),
+  };
 }

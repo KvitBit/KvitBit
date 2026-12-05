@@ -56,14 +56,16 @@ describe("Auth page (Screen 02)", () => {
   test.each(googleInvitationRoutes)("passes the invitation token from %j", async (route) => {
     const ctx = ctxFor({ route, locale: "en", session: anonymous });
     const { model } = Auth.init(route, ctx);
-    expect(Auth.update(model, Auth.Message.ClickedGoogle(), ctx).commands).toBeUndefined();
+    expect(
+      Auth.update(model, Auth.Message.ClickedOAuth({ provider: "google" }), ctx).commands,
+    ).toBeUndefined();
     const enabled = Auth.update(
       model,
-      Auth.Message.GotGoogleConfig({ enabled: true, callbackError: null }),
+      Auth.Message.GotOAuthConfig({ providers: ["google"], callbackError: null }),
       ctx,
     ).model;
     const ready = Auth.update(enabled, Auth.Message.ToggledTerms({ checked: true }), ctx).model;
-    const starting = Auth.update(ready, Auth.Message.ClickedGoogle(), ctx);
+    const starting = Auth.update(ready, Auth.Message.ClickedOAuth({ provider: "google" }), ctx);
     let observed: Request | undefined;
     const wire = mockWire((request) => {
       observed = request;
@@ -82,7 +84,7 @@ describe("Auth page (Screen 02)", () => {
             : "/sign-up?invitation=invited-user&googleAuth=failed",
         additionalData: { invitationToken: "invited-user" },
       });
-      expect(result).toEqual(Auth.Message.StartedGoogle({ redirected: false }));
+      expect(result).toEqual(Auth.Message.StartedOAuth({ provider: "google", redirected: false }));
       const failed = Auth.update(starting.model, result, ctx).model;
       expect(failed.submitting).toBe(false);
       expect(failed.localError).toBe("Google sign-in failed. Try again.");

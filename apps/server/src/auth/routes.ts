@@ -4,6 +4,7 @@
  * per http-mcp-contracts section 1 & 6.2 and board agreement #889).
  */
 
+import type { OAuthProviderId } from "@kvitbit/api-contract";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
@@ -26,16 +27,24 @@ import {
 } from "../http/feedback/access";
 import { AuthServer } from "./AuthServer";
 import { fromAuthPromise, withDrizzleSqlContext } from "./drizzleBridge";
-import { makeGoogleMobileHandler } from "./googleMobile";
+import { makeOAuthMobileHandler } from "./googleMobile";
 
 const bodyTooLarge = { BodyTooLarge: true };
 const METHODS_WITHOUT_BODY = new Set(["GET", "HEAD"]);
 
 const isString = Schema.is(Schema.String);
-const isGoogleMobilePath = Str.startsWith("/api/auth/google-mobile/");
-const isGoogleCallback = (request: Request, path: string) =>
-  request.method === "GET" && path === "/api/auth/callback/google";
-const mobileGoogleRate = { max: 30, windowSeconds: 60 };
+const isOAuthMobilePath = (path: string) =>
+  Str.startsWith("/api/auth/google-mobile/")(path) ||
+  Str.startsWith("/api/auth/oauth-mobile/")(path);
+const isOAuthCallback = (request: Request, path: string, enabled: ReadonlySet<OAuthProviderId>) => {
+  if (request.method !== "GET") return false;
+  if (path === "/api/auth/callback/google") return enabled.has("google");
+  if (path === "/api/auth/callback/github") return enabled.has("github");
+  if (path === "/api/auth/callback/gitlab") return enabled.has("gitlab");
+  if (path === "/api/auth/callback/chatgpt") return enabled.has("chatgpt");
+  return false;
+};
+const mobileOAuthRate = { max: 30, windowSeconds: 60 };
 
 const toWebRequest = Effect.fn("toAuthWebRequest")(function* (
   request: HttpServerRequest.HttpServerRequest,
@@ -153,6 +162,15 @@ export const AuthRoutesLive = HttpRouter.use(
   }),
 );
 
+function enabledMobileProviders(config: HttpConfig["Service"]): ReadonlySet<OAuthProviderId> {
+  const providers = new Set<OAuthProviderId>();
+  if (config.googleOAuth !== undefined) providers.add("google");
+  if (config.githubOAuth !== undefined) providers.add("github");
+  if (config.gitlabOAuth !== undefined) providers.add("gitlab");
+  if (config.chatgptOAuth !== undefined) providers.add("chatgpt");
+  return providers;
+}
+
 function makeAuthDispatch(
   auth: AuthServer["Service"],
   config: HttpConfig["Service"],
@@ -161,22 +179,28 @@ function makeAuthDispatch(
 ) {
   const betterAuth = (request: Request) =>
     withDrizzleSqlContext(() => auth.handler(request)).pipe(Effect.orDie);
-  if (config.googleOAuth === undefined) {
+  const enabledProviders = enabledMobileProviders(config);
+  if (enabledProviders.size === 0) {
     return (request: Request, _path: string, _ip: string) => betterAuth(request);
   }
 
-  const googleMobile = makeGoogleMobileHandler({ auth, sql, origin: config.appOrigin });
-  return Effect.fn("dispatchGoogleMobile")(function* (request: Request, path: string, ip: string) {
-    if (isGoogleMobilePath(path)) {
-      const rate = yield* limiter.consume(`google-mobile:${ip}`, mobileGoogleRate);
+  const oauthMobile = makeOAuthMobileHandler({
+    auth,
+    sql,
+    origin: config.appOrigin,
+    enabledProviders,
+  });
+  return Effect.fn("dispatchOAuthMobile")(function* (request: Request, path: string, ip: string) {
+    if (isOAuthMobilePath(path)) {
+      const rate = yield* limiter.consume(`oauth-mobile:${ip}`, mobileOAuthRate);
       if (!rate.allowed)
         return new Response(null, {
           status: 429,
           headers: { "retry-after": String(rate.retryAfterSeconds) },
         });
-      return yield* googleMobile(request);
+      return yield* oauthMobile(request);
     }
-    if (isGoogleCallback(request, path)) return yield* googleMobile(request);
+    if (isOAuthCallback(request, path, enabledProviders)) return yield* oauthMobile(request);
     return yield* betterAuth(request);
   });
 }
