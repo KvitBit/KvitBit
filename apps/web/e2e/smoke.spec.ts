@@ -224,7 +224,6 @@ if (!("Bun" in globalThis)) {
 
       test("fill their containers in forms", async ({ page }) => {
         const forms = [
-          ["/sign-up", 1],
           ["/account/appearance", 3],
           ["/oauth/consent?consent_id=demo", 1],
         ] as const;
@@ -236,7 +235,7 @@ if (!("Bun" in globalThis)) {
             const groups = page.locator("ui-segmented-control");
             await expect(groups).toHaveCount(count);
             for (const group of await groups.all()) {
-              await expectFilledSegments(group, "stretched", path === "/sign-up");
+              await expectFilledSegments(group, "stretched");
             }
           });
         }

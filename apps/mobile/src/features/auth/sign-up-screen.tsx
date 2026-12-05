@@ -1,11 +1,14 @@
+import type { OAuthProviderId } from "@kvitbit/api-contract";
 import { InvitationToken } from "@kvitbit/domain/contract";
 import { describeError, UiError } from "@kvitbit/ui-port/api";
 import type { Locale } from "@kvitbit/ui-port/i18n";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { router } from "expo-router";
+import { KeyRound, Lock } from "lucide-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 import type { I18n } from "../../i18n/i18n-context";
@@ -17,104 +20,154 @@ import { tokenStore } from "../../session/token-store";
 import {
   Banner,
   Button,
-  Card,
+  Icon,
   Screen,
-  SegmentedChoice,
   SwitchRow,
   Text,
   TextField,
+  useWindowSizeClass,
 } from "../../ui";
 import { lastWorkspace } from "../../workspace/last-workspace";
 import { forkFeatureEffect, runFeatureEffect } from "../ui-effect";
 import { acceptInvitedSignup } from "./accept-invited-signup";
 import { checkEmailHref, inviteReturnTo } from "./auth-links";
+import { makeOAuthMethodItem, partitionOAuthProviders } from "./auth-method-helpers";
+import { type AuthMethodItem, AuthMethods } from "./auth-methods";
 import type { AuthClient, AuthResult, AuthSession } from "./auth-port";
+import { AuthFooterLink, AuthShell } from "./auth-shell";
 import { BotProofWidget } from "./bot-proof-widget";
 import { CheckEmailScreen } from "./check-email-screen";
-import { GoogleSignInButton } from "./google-sign-in-button";
 import { useAuthClient } from "./use-auth-client";
 import { type BotProofHandle, useBotProof } from "./use-bot-proof";
+import { useSignInOAuth } from "./use-sign-in-oauth";
 
 const MIN_PASSWORD_LENGTH = 10;
 type SignupMethod = "password" | "passkey";
 
 type SignUpErrors = Partial<Record<"name" | "email" | "password" | "terms", string>>;
 
-export function SignUpScreen(props: {
-  readonly invitation?: string;
-  readonly lockedEmail?: string;
-  readonly authClient?: AuthClient;
+function makeSignUpMethodToggle({
+  t,
+  method,
+  busy,
+  onChangeMethod,
+}: {
+  readonly t: I18n["t"];
+  readonly method: SignupMethod;
+  readonly busy: boolean;
+  readonly onChangeMethod: (method: SignupMethod) => void;
+}): AuthMethodItem {
+  if (method === "passkey") {
+    return {
+      id: "password",
+      label: t("auth.signIn.methodPassword"),
+      size: "large",
+      icon: <Icon icon={Lock} size={18} color="onSurface" />,
+      disabled: busy,
+      testID: "sign-up-method-password",
+      onPress: () => onChangeMethod("password"),
+    };
+  }
+  return {
+    id: "passkey",
+    label: t("auth.signIn.methodPasskey"),
+    size: "large",
+    icon: <Icon icon={KeyRound} size={18} color="onSurface" />,
+    disabled: busy,
+    testID: "sign-up-method-passkey",
+    onPress: () => onChangeMethod("passkey"),
+  };
+}
+
+function buildSignUpMethods({
+  t,
+  local,
+  method,
+  invited,
+  busy,
+  oauthDisabled,
+  providers,
+  onSelectOAuth,
+  onChangeMethod,
+}: {
+  readonly t: I18n["t"];
+  readonly local: I18n["local"];
+  readonly method: SignupMethod;
+  readonly invited: boolean;
+  readonly busy: boolean;
+  readonly oauthDisabled: boolean;
+  readonly providers: ReadonlyArray<OAuthProviderId>;
+  readonly onSelectOAuth: (provider: OAuthProviderId) => void;
+  readonly onChangeMethod: (method: SignupMethod) => void;
+}): ReadonlyArray<AuthMethodItem> {
+  const oauthItem = (provider: OAuthProviderId, size: "large" | "compact"): AuthMethodItem =>
+    makeOAuthMethodItem({
+      provider,
+      size,
+      local,
+      busy,
+      disabled: oauthDisabled,
+      onSelect: onSelectOAuth,
+    });
+  const toggle = invited ? null : makeSignUpMethodToggle({ t, method, busy, onChangeMethod });
+
+  if (providers.length + (toggle === null ? 0 : 1) <= 3) {
+    const oauthItems = Arr.map(providers, (p) => oauthItem(p, "large"));
+    return toggle === null ? oauthItems : [toggle, ...oauthItems];
+  }
+
+  const { primary, rest } = partitionOAuthProviders(providers);
+  const leading = primary === undefined ? [] : [oauthItem(primary, "large")];
+  if (toggle !== null) {
+    return [...leading, toggle, ...Arr.map(rest, (p) => oauthItem(p, "compact"))];
+  }
+  const [second, ...remaining] = rest;
+  const secondItem = second === undefined ? [] : [oauthItem(second, "large")];
+  return [...leading, ...secondItem, ...Arr.map(remaining, (p) => oauthItem(p, "compact"))];
+}
+
+function SignUpFooter({
+  t,
+  returnTo,
+}: {
+  readonly t: I18n["t"];
+  readonly returnTo: string | null;
 }) {
-  const i18n = useI18n();
-  const contextAuth = useAuthClient();
-  const auth = props.authClient ?? contextAuth;
-  const { origin } = useSession();
-  const form = useSignUpForm(props.lockedEmail);
-  const actions = useSignUpActions({ auth, i18n, origin, invitation: props.invitation, form });
-  const { invitedAccount, passkeyEmail } = actions;
-
-  if (props.invitation !== undefined && invitedAccount !== null) {
-    const invitation = props.invitation;
-    const { t } = i18n;
-    return (
-      <Screen title={t("app.name")} maxWidth="narrow">
-        {actions.errorBanner === null ? null : <Banner tone="error" text={actions.errorBanner} />}
-        <Button
-          label={t("invitation.landing.accept")}
-          onPress={() => {
-            actions.retryInvitation(invitation, invitedAccount);
-          }}
-          busy={actions.busy}
-          testID="invited-signup-join"
-        />
-      </Screen>
-    );
-  }
-
-  if (passkeyEmail !== null) {
-    return (
-      <CheckEmailScreen
-        email={passkeyEmail}
-        authClient={auth}
-        resend={() => actions.sendLink(passkeyEmail)}
-        onWrongEmail={actions.clearPasskeyEmail}
-      />
-    );
-  }
-
-  const { t, locale, setLocale, local } = i18n;
-  const { bot, busy, changeMethod, errorBanner, handleSubmit, returnTo } = actions;
-  const invited = props.invitation !== undefined;
   return (
-    <Screen title={t("auth.signUp.title")} back maxWidth="narrow">
-      <Text variant="bodyMedium" color="onSurfaceVariant">
-        {t("auth.signUp.subtitle")}
-      </Text>
+    <AuthFooterLink
+      prompt={t("auth.signUp.haveAccount")}
+      actionLabel={t("common.action.signIn")}
+      onPress={() =>
+        navigate(returnTo === null ? { _tag: "SignIn" } : { _tag: "SignIn", returnTo })
+      }
+      testID="sign-up-to-signin"
+    />
+  );
+}
 
+function SignUpFormBody({
+  i18n,
+  form,
+  actions,
+  invited,
+  methods,
+  isWide,
+}: {
+  readonly i18n: I18n;
+  readonly form: SignUpForm;
+  readonly actions: ReturnType<typeof useSignUpActions>;
+  readonly invited: boolean;
+  readonly methods: ReadonlyArray<AuthMethodItem>;
+  readonly isWide: boolean;
+}) {
+  const { t, local } = i18n;
+  const { bot, busy, errorBanner, handleSubmit } = actions;
+  return (
+    <View className="gap-4">
       {invited ? <Banner tone="info" text={t("auth.signUp.invitationNote")} /> : null}
       {errorBanner === null ? null : <Banner tone="error" text={errorBanner} />}
 
-      <Card>
-        {invited ? null : (
-          <SegmentedChoice<SignupMethod>
-            value={form.method}
-            onChange={changeMethod}
-            choices={[
-              { value: "password", label: t("auth.signUp.methodPassword") },
-              { value: "passkey", label: t("auth.signUp.methodPasskey") },
-            ]}
-          />
-        )}
-        <SegmentedChoice<Locale>
-          label={t("common.field.language")}
-          value={locale}
-          onChange={setLocale}
-          choices={[
-            { value: "cs", label: t("enum.locale.cs") },
-            { value: "en", label: t("enum.locale.en") },
-          ]}
-        />
-
+      <View className="gap-3">
         <TextField
           label={t("common.field.name")}
           value={form.name}
@@ -150,7 +203,7 @@ export function SignUpScreen(props: {
             testID="sign-up-password"
           />
         ) : (
-          <Text variant="bodyMedium" color="onSurfaceVariant">
+          <Text variant="bodySmall" color="onSurfaceVariant">
             {local({
               cs: "Po potvrzení e-mailu si vytvoříte přístupový klíč.",
               en: "Confirm your email to set up a passkey.",
@@ -163,16 +216,6 @@ export function SignUpScreen(props: {
           value={form.acceptedTerms}
           onChange={form.setAcceptedTerms}
           disabled={busy}
-        />
-
-        <GoogleSignInButton
-          mode="signup"
-          returnTo={returnTo}
-          {...(props.invitation === undefined ? {} : { invitationToken: props.invitation })}
-          disabled={form.acceptedTerms === false}
-          busy={busy}
-          setBusy={actions.setBusy}
-          setErrorBanner={actions.setErrorBanner}
         />
 
         <BotProofWidget
@@ -192,22 +235,100 @@ export function SignUpScreen(props: {
           disabled={bot.state._tag === "Failed"}
           testID="sign-up-submit"
         />
-      </Card>
-
-      <View className="flex-row items-center justify-center gap-1">
-        <Text variant="bodyMedium" color="onSurfaceVariant">
-          {t("auth.signUp.haveAccount")}
-        </Text>
-        <Button
-          kind="text"
-          label={t("common.action.signIn")}
-          onPress={() =>
-            navigate(returnTo === null ? { _tag: "SignIn" } : { _tag: "SignIn", returnTo })
-          }
-          testID="sign-up-to-signin"
-        />
       </View>
-    </Screen>
+
+      <AuthMethods items={methods} dividerLabel={t("auth.signIn.or")} isWide={isWide} />
+    </View>
+  );
+}
+
+export function SignUpScreen(props: {
+  readonly invitation?: string;
+  readonly lockedEmail?: string;
+  readonly authClient?: AuthClient;
+}) {
+  const i18n = useI18n();
+  const layout = useWindowSizeClass();
+  const contextAuth = useAuthClient();
+  const auth = props.authClient ?? contextAuth;
+  const { origin } = useSession();
+  const form = useSignUpForm(props.lockedEmail);
+  const actions = useSignUpActions({ auth, i18n, origin, invitation: props.invitation, form });
+  const oauth = useSignInOAuth({
+    mode: "signup",
+    returnTo: actions.returnTo,
+    invitationToken: props.invitation,
+    disabled: form.acceptedTerms === false,
+    busy: actions.busy,
+    setBusy: actions.setBusy,
+    setErrorBanner: actions.setErrorBanner,
+  });
+  const { invitedAccount, passkeyEmail } = actions;
+
+  if (props.invitation !== undefined && invitedAccount !== null) {
+    const invitation = props.invitation;
+    const { t } = i18n;
+    return (
+      <Screen title={t("app.name")} maxWidth="narrow">
+        {actions.errorBanner === null ? null : <Banner tone="error" text={actions.errorBanner} />}
+        <Button
+          label={t("invitation.landing.accept")}
+          onPress={() => {
+            actions.retryInvitation(invitation, invitedAccount);
+          }}
+          busy={actions.busy}
+          testID="invited-signup-join"
+        />
+      </Screen>
+    );
+  }
+
+  if (passkeyEmail !== null) {
+    return (
+      <CheckEmailScreen
+        email={passkeyEmail}
+        authClient={auth}
+        resend={() => actions.sendLink(passkeyEmail)}
+        onWrongEmail={actions.clearPasskeyEmail}
+      />
+    );
+  }
+
+  const invited = props.invitation !== undefined;
+  const methods = buildSignUpMethods({
+    t: i18n.t,
+    local: i18n.local,
+    method: form.method,
+    invited,
+    busy: actions.busy,
+    oauthDisabled: form.acceptedTerms === false,
+    providers: oauth.providers,
+    onSelectOAuth: oauth.onSelect,
+    onChangeMethod: actions.changeMethod,
+  });
+
+  return (
+    <AuthShell
+      brandName={i18n.t("app.name")}
+      title={i18n.t("auth.signUp.title")}
+      compactTitle={i18n.t("auth.signUp.title")}
+      subtitle={i18n.t("auth.signUp.subtitle")}
+      footer={<SignUpFooter t={i18n.t} returnTo={actions.returnTo} />}
+      isWide={layout.isWide}
+      shellTestID="sign-up-split-shell"
+      brandRailTestID="sign-up-brand-rail"
+      mobileBrandTestID="sign-up-mobile-brand"
+      formCenterTestID="sign-up-form-center"
+    >
+      <SignUpFormBody
+        i18n={i18n}
+        form={form}
+        actions={actions}
+        invited={invited}
+        methods={methods}
+        isWide={layout.isWide}
+      />
+    </AuthShell>
   );
 }
 

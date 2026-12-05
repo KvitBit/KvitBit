@@ -248,7 +248,22 @@ describe("auth screens", () => {
     expect(Option.isSome(compactRow)).toBe(true);
   });
 
-  test("SignUpScreen renders invitation note and locks email when invited", () => {
+  test("SignUpScreen reuses login shell and unified auth methods without language or method tabs", () => {
+    const tree = hostTree(<SignUpScreen authClient={fakeAuthClient()} />, withProviders());
+    const text = allText(tree);
+    expect(text).toContain("Create your account");
+    expect(text).toContain("Passkey");
+    expect(text).toContain("Already have an account?");
+    expect(text).not.toContain("Use a password");
+    expect(text).not.toContain("Use a passkey");
+    expect(text).not.toContain("Language");
+    expect(text).not.toContain("Čeština");
+    const pressables = findAll<{ testID?: string }>(tree, "Pressable");
+    expect(Arr.some(pressables, (el) => el.props.testID === "sign-up-method-passkey")).toBe(true);
+    expect(Arr.some(pressables, (el) => el.props.testID === "sign-up-to-signin")).toBe(true);
+  });
+
+  test("SignUpScreen renders invitation note, locks email, and hides passkey toggle when invited", () => {
     const tree = hostTree(
       <SignUpScreen
         invitation="inv-123"
@@ -265,6 +280,8 @@ describe("auth screens", () => {
     );
     expect(emailInput?.props.value).toBe("invited@kvitbit.cz");
     expect(emailInput?.props.editable).toBe(false);
+    const pressables = findAll<{ testID?: string }>(tree, "Pressable");
+    expect(Arr.some(pressables, (el) => el.props.testID === "sign-up-method-passkey")).toBe(false);
   });
 
   test("CheckEmailScreen displays address and triggers resend when cooldown is 0", async () => {
