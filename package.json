@@ -33,6 +33,10 @@
     "formal:replay:outbox-alerts": "bun formal/run-formal.ts --only outbox.alerts-replay",
     "formal:replay:numbering": "bun formal/run-formal.ts --only numbering.replay",
     "formal:replay:idempotency": "bun formal/run-formal.ts --only idempotency.request-log-cas-replay",
+    "verify:formal:release": "bun formal/run-formal.ts --only release.model --only release.replay",
+    "formal:tlc:release": "bun formal/run-formal.ts --only release.model",
+    "formal:replay:release": "bun formal/run-formal.ts --only release.replay",
+    "formal:wide:release": "bun formal/run-formal.ts --wide --only release.model",
     "formal:all": ":",
     "formal:wide:lifecycle": "bun formal/run-formal.ts --wide --only lifecycle.model",
     "formal:wide:outbox": "bun formal/run-formal.ts --wide --only outbox.recurring",
@@ -64,7 +68,7 @@
     "crapload:changed": "bun node_modules/crapload/src/cli.ts --config crapload.config.json --no-coverage --changed",
     "crapload:crap": "bun scripts/crapload-crap.ts",
     "prepare": "if [ -f .githooks/install.sh ]; then sh .githooks/install.sh; fi",
-    "test:static-checks": "bun test scripts/check-changed.test.ts scripts/crapload-config.test.ts",
+    "test:static-checks": "bun test scripts/check-changed.test.ts scripts/crapload-config.test.ts scripts/check-migration-compat.test.ts",
     "check:cycles": "bun scripts/check-import-cycles.mjs apps packages infra formal scripts lint"
   },
   "devDependencies": {
@@ -90,6 +94,7 @@
   },
   "packageManager": "bun@1.4.2",
   "patchedDependencies": {
-    "crapload@github:totalolage/crapload#82ac62f": "patches/crapload@github%3Atotalolage%2Fcrapload#82ac62f.patch"
+    "crapload@github:totalolage/crapload#82ac62f": "patches/crapload@github%3Atotalolage%2Fcrapload#82ac62f.patch",
+    "alchemy@2.0.0-beta.87": "patches/alchemy@2.0.0-beta.87.patch"
   }
 }

@@ -177,6 +177,7 @@
         "formal/run-formal.ts",
         "formal/toolchain/**",
         "formal/manifest.json",
+        "formal/release/**",
         "formal/selftest/Counter.tla",
         "formal/selftest/imports.replay.test.ts",
         "packages/core/src/**",
@@ -326,12 +327,49 @@
       ],
       "outputs": []
     },
+    "//#formal:tlc:release": {
+      "inputs": [
+        "formal/manifest.json",
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/release/**",
+        "infra/alchemy/src/release/ledger.ts",
+        "infra/alchemy/src/release/orchestrator.ts"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:wide:release": {
+      "inputs": [
+        "formal/manifest.json",
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/release/**",
+        "infra/alchemy/src/release/ledger.ts",
+        "infra/alchemy/src/release/orchestrator.ts"
+      ],
+      "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
+      "outputs": []
+    },
+    "//#formal:replay:release": {
+      "inputs": [
+        "formal/manifest.json",
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/release/release.replay.test.ts",
+        "infra/alchemy/src/release/ledger.ts",
+        "infra/alchemy/src/release/orchestrator.ts"
+      ],
+      "outputs": []
+    },
     "//#formal:all": {
       "dependsOn": [
         "//#formal:selftest",
         "//#formal:digests",
         "//#formal:tlc:counter",
         "//#formal:tlc:lifecycle",
+        "//#formal:tlc:release",
+        "//#formal:replay:release",
         "//#formal:tlc:outbox",
         "//#formal:tlc:outbox-alerts",
         "//#formal:tlc:outbox-alerts-quiet",
@@ -396,6 +434,8 @@
         "//#formal:digests",
         "//#formal:tlc:counter",
         "//#formal:wide:lifecycle",
+        "//#formal:wide:release",
+        "//#formal:replay:release",
         "//#formal:wide:outbox",
         "//#formal:tlc:outbox-alerts",
         "//#formal:tlc:outbox-alerts-quiet",
@@ -432,6 +472,7 @@
         "scripts/biome-etsx.mjs",
         "scripts/check-import-cycles.mjs",
         "scripts/crapload-config.test.ts",
+        "scripts/check-migration-compat*.ts",
         "scripts/coverage.ts",
         "scripts/crapload-crap.ts",
         "crapload.config.json",

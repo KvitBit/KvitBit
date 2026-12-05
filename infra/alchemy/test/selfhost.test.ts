@@ -37,7 +37,6 @@ const postgresDsn = (user: string) => (target: string) =>
 const appDsn = postgresDsn("app");
 const ownerDsn = postgresDsn("owner");
 const onBundledDatabase = (query: string) => appDsn(`postgres:5432/kvitbit?${query}`);
-const cliValueFormat = (field: string) => `--format='value(${field})'`;
 const postgres17Version = /^17[0-9]{4}$/;
 const ownershipDenied = /must be owner|permission denied/;
 const sha256Digest = /^sha256:[a-f0-9]{64}$/;
@@ -924,7 +923,7 @@ describe("Self-hosting and CI deploy artifacts", () => {
     expect(authenticate).toBeGreaterThan(preflight);
   });
 
-  test(".github/workflows/deploy.yml enforces prod-only stage, bootstrap preflight, --yes deploy, optional secret flags, immutable attempt tags, runner digest check, and edge probing", async () => {
+  test(".github/workflows/deploy.yml stages production releases after preflight and immutable image push", async () => {
     const workflow = await Effect.runPromise(
       fs.readFileString(join(repoRoot, ".github/workflows/deploy.yml")),
     );
@@ -956,7 +955,6 @@ describe("Self-hosting and CI deploy artifacts", () => {
       expect(workflow).toContain(`vars.${varName}`);
     }
 
-    expect(workflow).toContain("secrets.DATABASE_URL");
     expect(workflow).toContain("secrets.DATABASE_DIRECT_URL");
     expect(workflow).toContain("GOOGLE_ACCESS_TOKEN");
     expect(workflow).toContain("GOOGLE_PROJECT_ID");
@@ -967,7 +965,6 @@ describe("Self-hosting and CI deploy artifacts", () => {
     expect(workflow).toContain(
       `sha-${shellReference("GITHUB_SHA")}-run-${shellReference("GITHUB_RUN_ID")}-${shellReference("GITHUB_RUN_ATTEMPT")}`,
     );
-    expect(workflow).toContain("bun apps/server/src/migrate.ts");
     expect(workflow).toContain("bunx alchemy deploy --yes");
     const alchemyStep = Option.getOrUndefined(
       Arr.findFirst(parsed.jobs.deploy.steps, (step) =>
@@ -986,9 +983,6 @@ describe("Self-hosting and CI deploy artifacts", () => {
       KVITBIT_FEEDBACK_GITHUB_REPO: `${shellReference("{ vars.KVITBIT_FEEDBACK_GITHUB_REPO ")}}`,
       KVITBIT_FEEDBACK_OWNER_EMAILS: `${shellReference("{ vars.KVITBIT_FEEDBACK_OWNER_EMAILS ")}}`,
     });
-    expect(workflow).toContain("kvitbit/active-target");
-    expect(workflow).toContain(cliValueFormat("value"));
-    expect(workflow).not.toContain(cliValueFormat("queryValue"));
     expect(workflow).toContain(
       `KVITBIT_ENABLE_RESEND_SECRET: ${shellReference("{ env.KVITBIT_ENABLE_RESEND_SECRET ")}}`,
     );
@@ -1000,25 +994,19 @@ describe("Self-hosting and CI deploy artifacts", () => {
     );
     expect(workflow).toContain(`kvitbit-${shellReference("KVITBIT_STAGE")}-feedback-github-token`);
     expect(workflow).toContain(`kvitbit-${literalInterpolation("KVITBIT_STAGE")}-altcha-hmac-key`);
-    expect(workflow).toContain(`if [ -n "${shellReference("KVITBIT_EDGE_DOMAINS:-")}" ]; then`);
 
     const preflightPos = Option.getOrElse(
       Str.indexOf("gcloud artifacts repositories describe kvitbit")(workflow),
       () => -1,
     );
     const pushPos = Option.getOrElse(Str.indexOf("docker push")(workflow), () => -1);
-    const migratePos = Option.getOrElse(
-      Str.indexOf("bun apps/server/src/migrate.ts")(workflow),
-      () => -1,
-    );
-    const deployPos = Option.getOrElse(
-      Str.indexOf("bunx alchemy deploy --yes")(workflow),
+    const releasePos = Option.getOrElse(
+      Str.indexOf("Execute production release operation")(workflow),
       () => -1,
     );
     expect(preflightPos).toBeGreaterThan(-1);
     expect(pushPos).toBeGreaterThan(preflightPos);
-    expect(migratePos).toBeGreaterThan(pushPos);
-    expect(deployPos).toBeGreaterThan(migratePos);
+    expect(releasePos).toBeGreaterThan(pushPos);
   });
 
   test("feedback secret bootstrap can precede the first enabled token version", async () => {
@@ -1062,9 +1050,6 @@ describe("Self-hosting and CI deploy artifacts", () => {
       "Preflight Artifact Registry and Secret Manager versions",
       "Configure Docker for Artifact Registry",
       "Build and push Kvitbit OCI image",
-      "Run database and cluster schema migrations",
-      "Verify runner pool reconciled target digest and config",
-      "Verify database readiness and static mounts",
     ]) {
       expect(getStep(name)?.if).toContain("env.BOOTSTRAP_FEEDBACK_SECRET != 'true'");
       expect(getStep(name)?.if).toContain("env.BOOTSTRAP_ALTCHA_SECRET != 'true'");
@@ -1277,101 +1262,209 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
     }
   });
 
-  test("deploy.yml verifies readiness and both static mounts through the public Cloud Run URL", async () => {
-    const workflow = await Effect.runPromise(
-      fs.readFileString(join(repoRoot, ".github/workflows/deploy.yml")),
-    );
-    const parsed = parseDeployWorkflow(workflow);
-    const script = Option.getOrUndefined(
-      Arr.findFirst(
-        parsed.jobs.deploy.steps,
-        (step) => step.name === "Verify database readiness and static mounts",
+  test("wires release operations, migration compatibility and scheduled drift", async () => {
+    const [deploy, ci, nightly] = await Effect.runPromise(
+      Effect.all(
+        [
+          fs.readFileString(join(repoRoot, ".github/workflows/deploy.yml")),
+          fs.readFileString(join(repoRoot, ".github/workflows/ci.yml")),
+          fs.readFileString(join(repoRoot, ".github/workflows/nightly.yml")),
+        ],
+        { concurrency: "unbounded" },
       ),
-    )?.run;
-    if (script === undefined) throw new Error("Missing external deploy verification step");
-
-    const paths: string[] = [];
-    const webPage = () =>
-      new Response("<html>Web app</html>", { headers: { "Content-Type": "text/html" } });
-    const routes = new Map([
-      ["/readyz", () => Response.json({ status: "ok" })],
-      ["/", webPage],
-      [
-        "/app/manifest.webmanifest",
-        () =>
-          new Response('{"name":"Kvitbit"}', {
-            headers: { "Content-Type": "application/manifest+json; charset=utf-8" },
-          }),
-      ],
-    ]);
-    const server = Bun.serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      fetch(request) {
-        const path = new URL(request.url).pathname;
-        paths.push(path);
-        // Cloud Run's frontend returns 404 for /healthz.
-        return routes.get(path)?.() ?? new Response("Not found", { status: 404 });
+    );
+    const parsed = parseDeployWorkflow(deploy);
+    const { inputs } = parsed.on.workflow_dispatch;
+    for (const name of ["rollback", "adopt_active"]) {
+      expect(inputs[name]).toMatchObject({ type: "boolean", default: false });
+    }
+    expect(inputs["target_release_id"]).toMatchObject({ type: "string", default: "" });
+    const findStep = (name: string) =>
+      Option.getOrUndefined(Arr.findFirst(parsed.jobs.deploy.steps, (step) => step.name === name));
+    const image = findStep("Build and push Kvitbit OCI image");
+    expect(image?.if).toContain("env.ROLLBACK != 'true' && env.ADOPT_ACTIVE != 'true'");
+    const credentials = findStep("Load release credentials from Secret Manager");
+    expect(credentials?.run).toContain("::add-mask::");
+    expect(credentials?.run).toContain("kvitbit-prod-neon-api-key NEON_API_KEY");
+    const release = findStep("Execute production release operation");
+    expect(release?.run).toContain("rollback");
+    expect(release?.run).toContain('seal-manifest "$draft"');
+    expect(release?.run).toContain("operation=deploy");
+    expect(release?.run).toContain("operation=adopt-active");
+    expect(Bun.YAML.parse(deploy)).toMatchObject({
+      jobs: {
+        deploy: {
+          env: {
+            KVITBIT_MANAGE_NEON_PROJECT: expect.stringContaining(
+              "vars.KVITBIT_MANAGE_NEON_PROJECT",
+            ),
+            KVITBIT_MANAGE_RESEND_DOMAIN: expect.stringContaining(
+              "vars.KVITBIT_MANAGE_RESEND_DOMAIN",
+            ),
+            KVITBIT_MANAGED_GITHUB_REPO: expect.stringContaining(
+              "vars.KVITBIT_MANAGED_GITHUB_REPO",
+            ),
+          },
+        },
       },
     });
-    const runProbe = async () => {
-      paths.length = 0;
-      const child = Bun.spawn(
-        ["bash", "-c", `gcloud() { printf '%s\\n' "$TEST_ORIGIN"; }\n${script}`],
-        {
-          env: {
-            PATH: systemPath,
-            TEST_ORIGIN: server.url.origin,
-            KVITBIT_STAGE: "prod",
-            GCP_PROJECT_ID: "test",
-            GCP_REGION: "europe-west3",
-          },
-          stdout: "pipe",
-          stderr: "pipe",
+    expect(Bun.YAML.parse(ci)).toMatchObject({
+      on: { push: { branches: ["main"] } },
+      jobs: {
+        check: {
+          steps: expect.arrayContaining([
+            expect.objectContaining({ with: expect.objectContaining({ "fetch-depth": 0 }) }),
+            expect.objectContaining({
+              name: "Check SQL migration compatibility",
+              run: expect.stringContaining('--base "$BASE_SHA"'),
+            }),
+          ]),
         },
-      );
-      const [exitCode, stdout, stderr] = await Promise.all([
-        child.exited,
-        new Response(child.stdout).text(),
-        new Response(child.stderr).text(),
-      ]);
-      return { exitCode, output: stdout + stderr };
-    };
-    try {
-      expect((await runProbe()).exitCode).toBe(0);
-      expect(paths).toEqual(["/readyz", "/", "/app/manifest.webmanifest"]);
-
-      routes.set("/readyz", () => Response.json({ status: "down" }));
-      const notReady = await runProbe();
-      expect(notReady.exitCode).toBe(1);
-      expect(notReady.output).toContain("/readyz did not report status ok");
-      expect(paths).toEqual(["/readyz"]);
-
-      routes.set("/readyz", () => Response.json({ status: "ok" }));
-      routes.set(
-        "/",
-        () =>
-          new Response(null, {
-            status: 302,
-            headers: { "Content-Type": "text/html", Location: "/login" },
-          }),
-      );
-      const webRedirect = await runProbe();
-      expect(webRedirect.exitCode).toBe(1);
-      expect(webRedirect.output).toContain("/ returned '302 text/html'");
-      expect(paths).toEqual(["/readyz", "/"]);
-
-      routes.set("/", webPage);
-      routes.set("/app/manifest.webmanifest", webPage);
-      const manifestFallback = await runProbe();
-      expect(manifestFallback.exitCode).toBe(1);
-      expect(manifestFallback.output).toContain("expected HTTP 200 with application/manifest+json");
-    } finally {
-      server.stop();
-    }
+      },
+    });
+    expect(ci).toContain("bun scripts/check-migration-compat.ts --all");
+    expect(Bun.YAML.parse(nightly)).toMatchObject({
+      jobs: {
+        "release-drift": {
+          if: "github.event_name == 'schedule'",
+          permissions: { contents: "read", "id-token": "write" },
+          steps: expect.arrayContaining([
+            expect.objectContaining({
+              run: expect.stringContaining("bun infra/alchemy/src/release/cli.ts drift-check"),
+            }),
+          ]),
+        },
+      },
+    });
   });
 
-  test("deploy.yml normalizes secret flags and resets legacy runners that cannot confirm a verified target", async () => {
+  test("scheduled deploy ignores successful adoption at the current main SHA", async () => {
+    const deploy = await Effect.runPromise(
+      fs.readFileString(join(repoRoot, ".github/workflows/deploy.yml")),
+    );
+    const workflow = await Effect.runPromise(
+      Schema.decodeUnknownEffect(
+        Schema.Struct({
+          jobs: Schema.Struct({
+            "check-pending": Schema.Struct({
+              steps: Schema.Array(
+                Schema.Struct({
+                  id: Schema.optionalKey(Schema.String),
+                  run: Schema.optionalKey(Schema.String),
+                }),
+              ),
+            }),
+          }),
+        }),
+      )(Bun.YAML.parse(deploy)),
+    );
+    const check = Option.getOrUndefined(
+      Arr.findFirst(workflow.jobs["check-pending"].steps, (step) => step.id === "check"),
+    );
+    expect(check?.run).toBeDefined();
+    const script = `GITHUB_OUTPUT=$(mktemp)
+    trap 'cat "$GITHUB_OUTPUT"; rm -f "$GITHUB_OUTPUT"' EXIT
+    gh() {
+      if [[ "$2" == *'&page=1' ]]; then
+        jq -n '{workflow_runs: [range(100) | {display_title:"Production release maintenance",head_sha:"current",head_branch:"main",conclusion:"success"}]}'
+      elif [[ "$2" == */runs/25/attempts/2/jobs ]]; then
+        jq -n --arg status "$OLDER_DEPLOYMENT" '{jobs:[{name:"Deploy (prod)",conclusion:$status}]}'
+      elif [[ "$OLDER_DEPLOYMENT" != absent ]]; then
+        printf '%s\n' '{"workflow_runs":[{"id":25,"run_attempt":2,"display_title":"Deploy production release","head_sha":"current","head_branch":"main","conclusion":"success"}]}'
+      else
+        printf '%s\n' '{"workflow_runs":[]}'
+      fi
+    }
+    ${check?.run ?? ""}`;
+    await runSerial(["success", "skipped", "absent"])(async (olderDeployment) => {
+      const result = await runCommand({
+        command: ["bash", "-c", script],
+        cwd: repoRoot,
+        env: {
+          PATH: systemPath,
+          GITHUB_EVENT_NAME: "schedule",
+          GITHUB_REPOSITORY: "fixture/repo",
+          GITHUB_SHA: "current",
+          OLDER_DEPLOYMENT: olderDeployment,
+        },
+      });
+      expect(result.stderr).toBe("");
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain(
+        `should_deploy=${olderDeployment === "success" ? "false" : "true"}`,
+      );
+    });
+  });
+
+  test("release credentials skip unused providers and fail when a required credential is missing", async () => {
+    const deploy = await Effect.runPromise(
+      fs.readFileString(join(repoRoot, ".github/workflows/deploy.yml")),
+    );
+    const { steps } = parseDeployWorkflow(deploy).jobs.deploy;
+    const loader = Option.getOrUndefined(
+      Arr.findFirst(steps, (step) => step.name === "Load release credentials from Secret Manager"),
+    );
+    expect(loader?.run).toBeDefined();
+    const env = {
+      PATH: systemPath,
+      DRY_RUN: "false",
+      ROLLBACK: "false",
+      ADOPT_ACTIVE: "false",
+      GCP_PROJECT_ID: "fixture",
+      GITHUB_ENV: "/dev/null",
+      KVITBIT_MANAGE_NEON_PROJECT: "false",
+      KVITBIT_MANAGED_GITHUB_REPO: "",
+      RESEND_AVAILABLE: "false",
+    };
+    const script = `gcloud() {
+      if [[ "$3" == describe && "$RESEND_AVAILABLE" == true ]]; then
+        printf '%s' ENABLED
+      elif [[ "$6" == kvitbit-prod-neon-api-key ]]; then
+        printf '%s' fixture-neon
+      elif [[ "$6" == kvitbit-prod-resend-api-key && "$RESEND_AVAILABLE" == true ]]; then
+        printf '%s' fixture-resend
+      elif [[ "$KVITBIT_MANAGE_NEON_PROJECT" == yes ]]; then
+        printf '%s' fixture-managed-neon
+      else
+        return 1
+      fi
+    }
+    ${loader?.run ?? ""}`;
+    const unused = await runCommand({
+      command: ["bash", "-c", script],
+      cwd: repoRoot,
+      env: { ...env, KVITBIT_MANAGE_RESEND_DOMAIN: "false" },
+    });
+    expect(unused.exitCode).toBe(0);
+    const required = await runCommand({
+      command: ["bash", "-c", script],
+      cwd: repoRoot,
+      env: { ...env, KVITBIT_MANAGE_RESEND_DOMAIN: "true" },
+    });
+    expect(required.exitCode).not.toBe(0);
+    const replay = await runCommand({
+      command: ["bash", "-c", script],
+      cwd: repoRoot,
+      env: { ...env, KVITBIT_MANAGE_RESEND_DOMAIN: "false", RESEND_AVAILABLE: "true" },
+    });
+    expect(replay.exitCode).toBe(0);
+    expect(replay.stdout).toContain("::add-mask::fixture-resend");
+    const managedNeon = await runCommand({
+      command: ["bash", "-c", script],
+      cwd: repoRoot,
+      env: {
+        ...env,
+        DRY_RUN: "true",
+        KVITBIT_MANAGE_RESEND_DOMAIN: "false",
+        KVITBIT_MANAGE_NEON_PROJECT: "yes",
+      },
+    });
+    expect(managedNeon.exitCode).toBe(0);
+    expect(managedNeon.stdout).toContain("::add-mask::fixture-neon");
+    expect(managedNeon.stdout).toContain("::add-mask::fixture-managed-neon");
+  });
+
+  test("deploy.yml preflight normalizes secret flags and rejects invalid production configuration", async () => {
     const workflow = await Effect.runPromise(
       fs.readFileString(join(repoRoot, ".github/workflows/deploy.yml")),
     );
@@ -1383,17 +1476,10 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
         (s) => s.name === "Validate GCP deployment variables",
       ),
     );
-    const verifyStep = Option.getOrUndefined(
-      Arr.findFirst(
-        parsed.jobs.deploy.steps,
-        (s) => s.name === "Verify runner pool reconciled target digest and config",
-      ),
-    );
     expect(validateStep?.run).toBeDefined();
     expect(validateStep?.env?.["KVITBIT_REPO_VARS_JSON"]).toBe(
       literalInterpolation("{ toJSON(vars) }"),
     );
-    expect(verifyStep?.run).toBeDefined();
 
     const sandbox = await Effect.runPromise(
       fs.makeTempDirectory({ prefix: "kvitbit-deploy-yml-" }),
@@ -1497,90 +1583,6 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
         });
         expect(rejected.exitCode).not.toBe(0);
       }
-
-      // 2. Verify the rollout step requires the combined acknowledgement from the current script.
-      const binDir = join(sandbox, "bin");
-      const stateDir = join(sandbox, "state");
-      await Effect.runPromise(fs.makeDirectory(binDir, { recursive: true }));
-      await Effect.runPromise(fs.makeDirectory(stateDir, { recursive: true }));
-
-      const targetDigest = `sha256:${Str.repeat(64)("a")}`;
-      const targetConfigSha = `sha256:${Str.repeat(64)("c")}`;
-
-      await Effect.runPromise(fs.writeFileString(join(binDir, "sleep"), "#!/bin/sh\nexit 0\n"));
-      await Effect.runPromise(fs.chmod(join(binDir, "sleep"), 0o755));
-
-      await Effect.runPromise(
-        fs.writeFileString(
-          join(binDir, "gcloud"),
-          `#!/bin/sh
-set -eu
-if [ "$1" = "compute" ] && [ "$2" = "instances" ] && [ "$3" = "list" ]; then
-  printf 'kvitbit-prod-runner-0\\nkvitbit-prod-runner-1\\n'
-  exit 0
-fi
-if [ "$1" = "compute" ] && [ "$2" = "instances" ] && [ "$3" = "describe" ]; then
-  printf '{"metadata":{"items":[{"key":"kvitbit-worker-config-sha","value":"${targetConfigSha}"}]}}'
-  exit 0
-fi
-if [ "$1" = "compute" ] && [ "$2" = "instances" ] && [ "$3" = "reset" ]; then
-  echo "reset:$4" >> "${stateDir}/resets"
-  touch "${stateDir}/reset-$4"
-  exit 0
-fi
-if [ "$1" = "compute" ] && [ "$2" = "instances" ] && [ "$3" = "get-guest-attributes" ]; then
-  RUNNER="$4"
-  QUERY_PATH=""
-  FORMAT=""
-  for arg in "$@"; do
-    case "$arg" in
-      --query-path=*) QUERY_PATH="\${arg#--query-path=}" ;;
-      --format=*) FORMAT="\${arg#--format=}" ;;
-    esac
-  done
-  # Enforce exact gcloud value(value) projection
-  if [ "$FORMAT" != "value(value)" ]; then
-    exit 0
-  fi
-  case "$QUERY_PATH" in
-    "kvitbit/active-digest") printf '%s\\n' "${targetDigest}" ;;
-    "kvitbit/active-config-sha") printf '%s\\n' "${targetConfigSha}" ;;
-    "kvitbit/active-target")
-      # Legacy runner-1 advertises matching individual attributes. Only the updated script,
-      # installed on reset, can attest to the combined target.
-      if [ "$RUNNER" = "kvitbit-prod-runner-0" ] || [ -f "${stateDir}/reset-kvitbit-prod-runner-1" ]; then
-        printf '%s\\n' "${targetDigest}|${targetConfigSha}"
-      fi
-      ;;
-  esac
-  exit 0
-fi
-exit 1
-`,
-        ),
-      );
-      await Effect.runPromise(fs.chmod(join(binDir, "gcloud"), 0o755));
-
-      const verifyRes = await runCommand({
-        command: ["bash", "-c", verifyStep?.run ?? ""],
-        env: {
-          PATH: `${binDir}:${systemPath}`,
-          GCP_PROJECT_ID: "kvitbit-prod",
-          GCP_ZONE: "europe-west3-a",
-          KVITBIT_STAGE: "prod",
-          TARGET_DIGEST: targetDigest,
-        },
-      });
-      expect(verifyRes.exitCode).toBe(0);
-      expect(verifyRes.stdout).toContain(
-        `Verified runner kvitbit-prod-runner-0 is running digest=${targetDigest} config=${targetConfigSha}`,
-      );
-      expect(verifyRes.stdout).toContain(
-        `Verified runner kvitbit-prod-runner-1 is running digest=${targetDigest} config=${targetConfigSha}`,
-      );
-      expect(Str.trim(await Effect.runPromise(fs.readFileString(join(stateDir, "resets"))))).toBe(
-        "reset:kvitbit-prod-runner-1",
-      );
     } finally {
       await Effect.runPromise(fs.remove(sandbox, { recursive: true, force: true }));
     }

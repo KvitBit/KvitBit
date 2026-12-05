@@ -1,16 +1,20 @@
 import * as GCP from "@alchemy.run/gcp";
+import * as GitHub from "@alchemy.run/github";
+import * as Neon from "@alchemy.run/neon";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import * as Alchemy from "alchemy";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import {
   assertTargetedSecretSelection,
   declareKvitbitStack,
   KVITBIT_STACK_NAME,
 } from "./src/bootstrap";
 import { loadStackConfig, readAlchemyRawEnv, StackEnv } from "./src/config";
+import { BucketLifecycleProvider } from "./src/resources/bucket-lifecycle";
 import { EdgeBackendServiceProvider } from "./src/resources/edge-backend-service";
 import { EdgeSecurityPolicyProvider } from "./src/resources/edge-security-policy";
 import {
@@ -18,6 +22,10 @@ import {
   NotificationChannelProvider,
   UptimeCheckProvider,
 } from "./src/resources/monitoring-provider";
+import { NeonProductionProvider } from "./src/resources/neon";
+import { ResendDomainProvider } from "./src/resources/resend";
+import { SecretVersionProvider } from "./src/resources/secret-version";
+import { encryptedState } from "./src/state-encryption";
 
 // Provide ONLY `StackEnv` (never overwriting Alchemy CLI's `ConfigProvider` from `--env-file` / `.env`)
 // so both CLI file overrides and exact shell key presence are preserved for state selection and stack declaration.
@@ -45,7 +53,18 @@ export const loadAlchemyStackConfig = loadStackConfig.pipe(
 export const stackConfig = loadAlchemyStackConfig.pipe(Effect.orDie);
 
 const gcsStateLayer = Layer.unwrap(
-  stackConfig.pipe(Effect.map((config) => GCP.state({ bucketName: config.stateBucket }))),
+  Effect.gen(function* () {
+    const config = yield* stackConfig;
+    const state = GCP.state({ bucketName: config.stateBucket });
+    const passphrase = yield* Config.option(Config.Redacted("ALCHEMY_STATE_PASSPHRASE"));
+    if (Option.isSome(passphrase)) {
+      return encryptedState(passphrase.value).pipe(Layer.provide(state));
+    }
+    if (config.manageNeonProject === true) {
+      return yield* Effect.die("ALCHEMY_STATE_PASSPHRASE is required to manage Neon");
+    }
+    return encryptedState().pipe(Layer.provide(state));
+  }).pipe(Effect.orDie),
 );
 
 /**
@@ -76,7 +95,14 @@ export default Alchemy.Stack(
       AlertPolicyProvider,
       NotificationChannelProvider,
       UptimeCheckProvider,
-    ).pipe(Layer.provideMerge(GCP.providers())),
+      BucketLifecycleProvider,
+      ResendDomainProvider,
+      SecretVersionProvider,
+    ).pipe(
+      Layer.provideMerge(GCP.providers()),
+      Layer.provideMerge(GitHub.providers()),
+      Layer.provideMerge(NeonProductionProvider.pipe(Layer.provideMerge(Neon.providers()))),
+    ),
     state: gcsStateLayer,
   },
   stackConfig.pipe(Effect.flatMap(declareKvitbitStack), Effect.orDie),

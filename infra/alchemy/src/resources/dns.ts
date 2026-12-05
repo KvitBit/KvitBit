@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import * as DNS from "@alchemy.run/gcp/DNS";
 import type { ProjectService } from "@alchemy.run/gcp/ServiceUsage";
 import * as Output from "alchemy/Output";
+import { protect } from "alchemy/RemovalPolicy";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -14,6 +15,8 @@ import {
   resourceNames,
   stackLabels,
 } from "../config";
+
+import type { ResendDnsRecord, ResendDomain } from "./resend";
 
 const matchPattern = /^(\d+)\s+(\S+)$/;
 
@@ -66,6 +69,7 @@ export const declareKvitbitDns = Effect.fn("KvitbitStack.declareDns")(function* 
   dnsApi: ProjectService,
   edgeIpAddress: Output.Output<string | undefined> | undefined,
   mailIpAddress?: Output.Output<string | undefined> | undefined,
+  resendRecords?: ResendDomain["records"],
 ) {
   const { prefix } = resourceNames(config);
   const nameServers: Record<string, Output.Output<ReadonlyArray<string>, never>> = {};
@@ -86,6 +90,7 @@ export const declareKvitbitDns = Effect.fn("KvitbitStack.declareDns")(function* 
       prefix,
       edgeAddressData,
       mailAddressData,
+      resendRecords,
     );
   }
   return nameServers;
@@ -109,6 +114,7 @@ const declareDnsZone = Effect.fnUntraced(function* (
   prefix: string,
   edgeAddressData: AddressData,
   mailAddressData: AddressData,
+  resendRecords?: ResendDomain["records"],
 ) {
   const id = `DnsZone-${domain}`;
   const dnsName = `${domain}.`;
@@ -119,7 +125,7 @@ const declareDnsZone = Effect.fnUntraced(function* (
     description: `Kvitbit ${config.stage} public DNS for ${domain}`,
     visibility: "public",
     labels: stackLabels(config),
-  });
+  }).pipe(protect());
   const record = zoneRecords(id, zone.zoneName);
 
   if (edgeAddressData !== undefined) {
@@ -128,7 +134,7 @@ const declareDnsZone = Effect.fnUntraced(function* (
     yield* record("ApexCaa", dnsName, "CAA", ['0 issue "pki.goog"', '0 issue "letsencrypt.org"']);
   }
   if (config.mail !== undefined && domain === config.mail.domain) {
-    yield* declareMailRecords(record, dnsName, config.mail, mailAddressData);
+    yield* declareMailRecords(record, dnsName, config.mail, mailAddressData, resendRecords);
   }
   const apexTxt = Arr.filter(
     [
@@ -160,6 +166,7 @@ const declareMailRecords = Effect.fnUntraced(function* (
   dnsName: string,
   mail: KvitbitMailConfig,
   mailAddressData: AddressData,
+  resendRecords?: ResendDomain["records"],
 ) {
   if (mailAddressData !== undefined) {
     yield* record("MailMxA", `${mail.mxHost}.`, "A", mailAddressData);
@@ -172,8 +179,44 @@ const declareMailRecords = Effect.fnUntraced(function* (
     ["DmarcTxt", `_dmarc.${dnsName}`, "TXT", mail.dmarcTxt],
   ] as const;
   for (const [suffix, name, type, value] of authRecords) {
+    if (resendRecords !== undefined && suffix !== "DmarcTxt") {
+      const data = resendRecordData(resendRecords, dnsName, name, type);
+      yield* record(suffix, name, type, data);
+      continue;
+    }
     if (value === undefined) continue;
     const rrdata = type === "MX" ? normalizeMxRrdata(value) : formatCloudDnsTxt(value);
     yield* record(suffix, name, type, [rrdata]);
   }
 });
+
+const resendRecordData = (
+  resendRecords: ResendDomain["records"],
+  dnsName: string,
+  name: string,
+  type: "MX" | "TXT",
+) => {
+  const relativeName = Str.slice(0, -dnsName.length - 1)(name);
+  const knownNames = [relativeName, Str.slice(0, -1)(name), name];
+  return resendRecords.pipe(
+    Output.mapEffect((records) => {
+      const match = Arr.findFirst(
+        records,
+        (item) => item.type === type && Arr.contains(knownNames, item.name),
+      );
+      if (Option.isNone(match))
+        return Effect.die(new Error(`Missing Resend DNS record ${type} ${name}`));
+      return resendRrdata(match.value, type, name);
+    }),
+  );
+};
+
+const resendRrdata = (match: ResendDnsRecord, type: "MX" | "TXT", name: string) => {
+  if (type === "TXT") return Effect.succeed([formatCloudDnsTxt(unquoteResendTxt(match.value))]);
+  if (match.priority === undefined)
+    return Effect.die(new Error(`Missing Resend MX priority for ${name}`));
+  return Effect.succeed([normalizeMxRrdata(`${match.priority} ${match.value}`)]);
+};
+
+const unquoteResendTxt = (value: string): string =>
+  Str.startsWith('"')(value) && Str.endsWith('"')(value) ? Str.slice(1, -1)(value) : value;

@@ -1,0 +1,403 @@
+import { expect, test } from "bun:test";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as Effect from "effect/Effect";
+import { makeConvergence } from "../src/release/convergence";
+import { ReleaseError, type ReleaseLedger, type ReleaseManifest } from "../src/release/ledger";
+import { makeReleaseOrchestrator, type ReleasePorts } from "../src/release/orchestrator";
+
+const manifest = (releaseId: string): ReleaseManifest => ({
+  releaseId,
+  imageDigest: releaseId,
+  revision: releaseId,
+  inputs: {},
+});
+
+const stable = manifest("stable");
+const candidate = manifest("candidate");
+
+function harness(initial?: ReleaseLedger) {
+  let ledger: ReleaseLedger = initial ?? {
+    generation: "1",
+    phase: "idle",
+    lkgManifest: stable,
+    candidateManifest: null,
+    history: [],
+  };
+  const events: string[] = [];
+  const record = (event: string) =>
+    Effect.sync(() => {
+      events.push(event);
+    });
+  const ports: ReleasePorts = {
+    ledger: {
+      read: Effect.sync(() => ledger),
+      write: (generation, state) =>
+        Effect.suspend(() => {
+          if (generation !== ledger.generation)
+            return Effect.fail(ReleaseError.make({ message: "CAS conflict" }));
+          events.push(state.phase);
+          ledger = { ...state, generation: String(Number(generation) + 1) };
+          return Effect.succeed(ledger);
+        }),
+    },
+    snapshots: { create: () => record("snapshot") },
+    migrations: { pending: () => Effect.succeed(1), migrate: () => record("migrate") },
+    alchemy: {
+      stage: () => record("stage"),
+      activate: (release) => record(`activate:${release.releaseId}`),
+    },
+    convergence: { verify: () => record("converge") },
+    health: { candidate: () => record("candidate-smoke"), active: () => record("active-smoke") },
+    drift: { check: () => record("drift") },
+  };
+  return { events, ports, ledger: () => ledger };
+}
+
+test("deploys through a candidate and saves the previous release for rollback", async () => {
+  const { events, ports } = harness();
+  const orchestrator = makeReleaseOrchestrator(ports);
+  const deployed = await orchestrator.deploy(candidate).pipe(Effect.runPromise);
+  expect(deployed.lkgManifest).toEqual(candidate);
+  expect(events).toEqual([
+    "drift",
+    "rolling_out",
+    "snapshot",
+    "migrate",
+    "stage",
+    "converge",
+    "candidate-smoke",
+    "activate:candidate",
+    "promoted",
+    "converge",
+    "active-smoke",
+    "idle",
+  ]);
+  const restored = await Effect.runPromise(orchestrator.rollback());
+  expect(restored.lkgManifest).toEqual(stable);
+  expect(restored.history).toEqual([candidate]);
+});
+
+test("restores the last known good release when post-shift smoke fails", async () => {
+  const fixture = harness();
+  const orchestrator = makeReleaseOrchestrator({
+    ...fixture.ports,
+    health: {
+      ...fixture.ports.health,
+      active: (release) =>
+        release === candidate
+          ? Effect.fail(ReleaseError.make({ message: "smoke failed" }))
+          : Effect.void,
+    },
+  });
+  await expect(orchestrator.deploy(candidate).pipe(Effect.runPromise)).rejects.toThrow(
+    "smoke failed",
+  );
+  expect(fixture.ledger()).toMatchObject({ phase: "idle", lkgManifest: stable });
+  expect(fixture.events).toContain("activate:stable");
+});
+
+test("resumes a crashed manual rollback before checking a new deployment", async () => {
+  const fixture = harness({
+    generation: "1",
+    phase: "rolling_back",
+    lkgManifest: candidate,
+    candidateManifest: stable,
+    history: [stable],
+  });
+  const orchestrator = makeReleaseOrchestrator(fixture.ports);
+  await Effect.runPromise(orchestrator.deploy(stable));
+  expect(fixture.events).toEqual(["activate:stable", "converge", "active-smoke", "idle", "drift"]);
+});
+
+test("keeps the recovery target when automatic rollback also fails", async () => {
+  const fixture = harness();
+  const orchestrator = makeReleaseOrchestrator({
+    ...fixture.ports,
+    alchemy: {
+      stage: () => Effect.fail(ReleaseError.make({ message: "stage failed" })),
+      activate: () => Effect.fail(ReleaseError.make({ message: "restore failed" })),
+    },
+  });
+  await expect(orchestrator.deploy(candidate).pipe(Effect.runPromise)).rejects.toThrow(
+    "Release and recovery failed",
+  );
+  expect(fixture.ledger()).toMatchObject({
+    phase: "rolling_back",
+    candidateManifest: stable,
+    lkgManifest: stable,
+  });
+  const recovered = await makeReleaseOrchestrator(fixture.ports)
+    .deploy(candidate)
+    .pipe(Effect.runPromise);
+  expect(fixture.events.indexOf("activate:stable")).toBeLessThan(
+    fixture.events.lastIndexOf("stage"),
+  );
+  expect(recovered.lkgManifest).toEqual(candidate);
+});
+
+test("skips the snapshot and migration when no migrations are pending", async () => {
+  const fixture = harness();
+  await makeReleaseOrchestrator({
+    ...fixture.ports,
+    migrations: { ...fixture.ports.migrations, pending: () => Effect.succeed(0) },
+  })
+    .deploy(candidate)
+    .pipe(Effect.runPromise);
+  expect(fixture.events).not.toContain("snapshot");
+  expect(fixture.events).not.toContain("migrate");
+});
+
+test("leaves the ledger idle when candidate preflight fails", async () => {
+  const fixture = harness();
+  const orchestrator = makeReleaseOrchestrator({
+    ...fixture.ports,
+    drift: {
+      check: (active, proposed) =>
+        Effect.sync(() => {
+          expect(active).toEqual(stable);
+          expect(proposed).toEqual(candidate);
+        }).pipe(Effect.andThen(ReleaseError.make({ message: "unsafe Alchemy plan" }))),
+    },
+  });
+  await expect(orchestrator.deploy(candidate).pipe(Effect.runPromise)).rejects.toThrow(
+    "unsafe Alchemy plan",
+  );
+  expect(fixture.ledger()).toMatchObject({ generation: "1", phase: "idle" });
+  expect(fixture.events).toEqual([]);
+});
+
+test("finishes an interrupted rollback without immediately changing the target again", async () => {
+  const fixture = harness({
+    generation: "1",
+    phase: "rolling_back",
+    lkgManifest: candidate,
+    candidateManifest: stable,
+    history: [stable],
+  });
+  const result = await makeReleaseOrchestrator(fixture.ports).rollback().pipe(Effect.runPromise);
+  expect(result.lkgManifest).toEqual(stable);
+  expect(fixture.events).toEqual(["activate:stable", "converge", "active-smoke", "idle"]);
+});
+
+test("confirms successful CAS transitions after their acknowledgements are lost", async () => {
+  const fixture = harness();
+  const orchestrator = makeReleaseOrchestrator({
+    ...fixture.ports,
+    ledger: {
+      ...fixture.ports.ledger,
+      write: (generation, state) =>
+        fixture.ports.ledger
+          .write(generation, state)
+          .pipe(Effect.andThen(ReleaseError.make({ message: "CAS reply lost" }))),
+    },
+  });
+  const result = await orchestrator.deploy(candidate).pipe(Effect.runPromise);
+  expect(result.phase).toBe("idle");
+  expect(result.lkgManifest).toEqual(candidate);
+  expect(fixture.events).not.toContain("rolling_back");
+});
+
+test("rolls back after a defect during staging", async () => {
+  const fixture = harness();
+  const orchestrator = makeReleaseOrchestrator({
+    ...fixture.ports,
+    alchemy: { ...fixture.ports.alchemy, stage: () => Effect.die("staging defect") },
+  });
+  await expect(orchestrator.deploy(candidate).pipe(Effect.runPromise)).rejects.toThrow(
+    "staging defect",
+  );
+  expect(fixture.ledger()).toMatchObject({ phase: "idle", lkgManifest: stable });
+});
+
+test("default rollback steps through older healthy releases without reactivating a rejected release", async () => {
+  const fixture = harness({
+    generation: "1",
+    phase: "idle",
+    lkgManifest: manifest("newest"),
+    candidateManifest: null,
+    history: [candidate, stable],
+  });
+  const orchestrator = makeReleaseOrchestrator(fixture.ports);
+  expect((await orchestrator.rollback().pipe(Effect.runPromise)).lkgManifest).toEqual(candidate);
+  expect((await orchestrator.rollback().pipe(Effect.runPromise)).lkgManifest).toEqual(stable);
+  await expect(orchestrator.rollback().pipe(Effect.runPromise)).rejects.toThrow("absent");
+  expect(
+    (await orchestrator.rollback("newest").pipe(Effect.runPromise)).lkgManifest.releaseId,
+  ).toBe("newest");
+});
+
+test.each(["rolling_out", "promoted"] as const)(
+  "recovers %s before starting a new deployment",
+  async (phase) => {
+    const fixture = harness({
+      generation: "1",
+      phase,
+      lkgManifest: stable,
+      candidateManifest: candidate,
+      history: [],
+    });
+    const next = manifest("next");
+    await makeReleaseOrchestrator(fixture.ports).deploy(next).pipe(Effect.runPromise);
+    expect(fixture.events.slice(0, 6)).toEqual([
+      "rolling_back",
+      "activate:stable",
+      "converge",
+      "active-smoke",
+      "idle",
+      "drift",
+    ]);
+    expect(fixture.ledger().lkgManifest).toEqual(next);
+  },
+);
+
+test("never rolls back a transition owned by another operation", async () => {
+  const fixture = harness();
+  const orchestrator = makeReleaseOrchestrator({
+    ...fixture.ports,
+    alchemy: {
+      ...fixture.ports.alchemy,
+      stage: () =>
+        fixture.ports.ledger.read.pipe(
+          Effect.flatMap((ledger) =>
+            fixture.ports.ledger.write(ledger.generation, {
+              ...ledger,
+              operationId: "foreign-operation",
+            }),
+          ),
+          Effect.andThen(ReleaseError.make({ message: "stage lost ownership" })),
+        ),
+    },
+  });
+  await expect(orchestrator.deploy(candidate).pipe(Effect.runPromise)).rejects.toThrow(
+    "changed ownership",
+  );
+  expect(fixture.events).not.toContain("activate:stable");
+  expect(fixture.ledger().operationId).toBe("foreign-operation");
+});
+
+test("binds a release ID to its first accepted manifest even after rollback", async () => {
+  const fixture = harness();
+  const failStaging = makeReleaseOrchestrator({
+    ...fixture.ports,
+    alchemy: { ...fixture.ports.alchemy, stage: () => Effect.die("staging defect") },
+  });
+  await expect(failStaging.deploy(candidate).pipe(Effect.runPromise)).rejects.toThrow(
+    "staging defect",
+  );
+  const release = makeReleaseOrchestrator(fixture.ports);
+  await expect(
+    release.deploy({ ...candidate, imageDigest: "changed" }).pipe(Effect.runPromise),
+  ).rejects.toThrow("Release ID already identifies a different manifest");
+  const retried = await release.deploy(candidate).pipe(Effect.runPromise);
+  expect(retried.lkgManifest).toEqual(candidate);
+});
+
+test("recovery persists strict intent for a legacy adoption seed", async () => {
+  const fixture = harness({
+    generation: "1",
+    phase: "rolling_back",
+    lkgManifest: stable,
+    candidateManifest: stable,
+    history: [],
+  });
+  const result = await makeReleaseOrchestrator({
+    ...fixture.ports,
+    alchemy: {
+      ...fixture.ports.alchemy,
+      adopt: () =>
+        Effect.sync(() => {
+          expect(fixture.ledger().adopting).toBe(true);
+          fixture.events.push("strict-adoption");
+        }),
+    },
+  })
+    .rollback(stable.releaseId)
+    .pipe(Effect.runPromise);
+  expect(fixture.events).toEqual([
+    "rolling_back",
+    "strict-adoption",
+    "converge",
+    "active-smoke",
+    "idle",
+  ]);
+  expect(result.adopting).toBeUndefined();
+});
+
+test.each(["rolling_out", "promoted"] as const)(
+  "preserves the candidate identity of a legacy %s release before recovery",
+  async (phase) => {
+    const fixture = harness({
+      generation: "1",
+      phase,
+      lkgManifest: stable,
+      candidateManifest: candidate,
+      history: [],
+    });
+    const orchestrator = makeReleaseOrchestrator(fixture.ports);
+    await expect(
+      orchestrator.deploy({ ...candidate, imageDigest: "changed" }).pipe(Effect.runPromise),
+    ).rejects.toThrow("Release ID already identifies a different manifest");
+    expect(fixture.ledger()).toMatchObject({
+      phase: "idle",
+      lkgManifest: stable,
+      attemptedReleases: [candidate],
+    });
+  },
+);
+
+test("recovery preserves strict adoption until the initial release converges", async () => {
+  const fixture = harness({
+    generation: "1",
+    phase: "rolling_back",
+    adopting: true,
+    lkgManifest: stable,
+    candidateManifest: stable,
+    history: [],
+  });
+  const result = await makeReleaseOrchestrator({
+    ...fixture.ports,
+    alchemy: {
+      ...fixture.ports.alchemy,
+      adopt: () =>
+        Effect.sync(() => {
+          fixture.events.push("strict-adoption");
+        }),
+    },
+  })
+    .rollback(stable.releaseId)
+    .pipe(Effect.runPromise);
+  expect(fixture.events).toEqual(["strict-adoption", "converge", "active-smoke", "idle"]);
+  expect(result.adopting).toBeUndefined();
+});
+
+test("an incomplete declared runner fleet blocks promotion and the LKG commit", async () => {
+  const fixture = harness();
+  const actualConvergence = makeConvergence({
+    stage: "prod",
+    project: "fixture",
+    region: "fixture",
+    shell: () => Effect.succeed("kvitbit-prod-runner-0"),
+  });
+  const twoRunners = { ...candidate, inputs: { KVITBIT_RUNNER_COUNT: "2" } };
+  const orchestrator = makeReleaseOrchestrator({
+    ...fixture.ports,
+    convergence: {
+      verify: (selected) =>
+        selected.releaseId === candidate.releaseId
+          ? actualConvergence.verify(selected).pipe(
+              Effect.provideService(
+                ConfigProvider.ConfigProvider,
+                ConfigProvider.fromEnv({
+                  env: { ...selected.inputs, KVITBIT_GCP_ZONE: "fixture" },
+                }),
+              ),
+            )
+          : Effect.void,
+    },
+  });
+  await expect(orchestrator.deploy(twoRunners).pipe(Effect.runPromise)).rejects.toThrow(
+    "Deployed Kvitbit runners differ",
+  );
+  expect(fixture.events).not.toContain("activate:candidate");
+  expect(fixture.ledger()).toMatchObject({ phase: "idle", lkgManifest: stable });
+});

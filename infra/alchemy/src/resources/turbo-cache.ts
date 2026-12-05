@@ -6,6 +6,7 @@ import type { BucketProps } from "@alchemy.run/gcp/Storage";
 import * as Storage from "@alchemy.run/gcp/Storage";
 import type { Input } from "alchemy/Input";
 import * as Output from "alchemy/Output";
+import { protect } from "alchemy/RemovalPolicy";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Result from "effect/Result";
@@ -19,6 +20,7 @@ import {
   serviceAccountEmail,
   stackLabels,
 } from "../config";
+import { declareBucketLifecycle } from "./bucket-lifecycle";
 import { afterResources } from "./provider-inputs";
 
 const encodePrettyJsonValue = Schema.encodeResult(
@@ -160,7 +162,11 @@ export const declareTurboCache = Effect.fn("KvitbitStack.declareTurboCache")(fun
   const bucket = yield* Storage.Bucket(
     "KvitbitTurboCacheBucket",
     turboCacheBucketProps(config, turboCache),
-  );
+  ).pipe(protect());
+  yield* declareBucketLifecycle("KvitbitTurboCacheBucketLifecycle")({
+    bucketName: bucket.bucketName,
+    lifecycleJson: turboCacheLifecycleJson(turboCache.ttlDays),
+  });
   const serviceAccount = yield* IAM.ServiceAccount(
     "KvitbitTurboCacheSa",
     turboCacheServiceAccountProps(config),

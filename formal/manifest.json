@@ -378,6 +378,199 @@
       }
     },
     {
+      "id": "release.model",
+      "skill": "verify-release-rollback",
+      "tier": 1,
+      "syncCommit": "f5c1f8a7",
+      "kind": "tlc",
+      "spec": "formal/release/ReleaseRollback.tla",
+      "config": "formal/release/ReleaseRollback.cfg",
+      "wideConfig": "formal/release/ReleaseRollback_wide.cfg",
+      "deadlock": "allow",
+      "mutants": [
+        {
+          "name": "no-auto-heal",
+          "config": "formal/release/ReleaseRollback_mutant_no-auto-heal.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "temporal"
+          }
+        },
+        {
+          "name": "no-cas-lock",
+          "config": "formal/release/ReleaseRollback_mutant_no-cas-lock.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "action",
+            "name": "LedgerMonotonicGeneration"
+          }
+        },
+        {
+          "name": "no-snapshot-before-migrate",
+          "config": "formal/release/ReleaseRollback_mutant_no-snapshot-before-migrate.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "action",
+            "name": "SnapshotBeforeMigration"
+          }
+        },
+        {
+          "name": "promote-before-smoke",
+          "config": "formal/release/ReleaseRollback_mutant_promote-before-smoke.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "CandidateSmokedBeforePromote"
+          }
+        },
+        {
+          "name": "restore-old-schema",
+          "config": "formal/release/ReleaseRollback_mutant_restore-old-schema.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "action",
+            "name": "RollbackPreservesSchema"
+          }
+        },
+        {
+          "name": "skip-post-smoke",
+          "config": "formal/release/ReleaseRollback_mutant_skip-post-smoke.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "action",
+            "name": "LkgRequiresPostSmoke"
+          }
+        },
+        {
+          "name": "skip-runner-converge",
+          "config": "formal/release/ReleaseRollback_mutant_skip-runner-converge.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "RunnerConvergedBeforePromote"
+          }
+        },
+        {
+          "name": "split-brain-rollback",
+          "config": "formal/release/ReleaseRollback_mutant_split-brain-rollback.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "PureAlchemyConsistencyAtRest"
+          }
+        },
+        {
+          "name": "stale-heal",
+          "config": "formal/release/ReleaseRollback_mutant_stale-heal.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "action",
+            "name": "RecoveryReadsCurrentGeneration"
+          }
+        }
+      ],
+      "timeoutSeconds": 120,
+      "wideTimeoutSeconds": 600,
+      "coveredFiles": [
+        {
+          "path": "infra/alchemy/src/release/ledger.ts",
+          "sha256": "fdc325ca79444142a52eb5d2171676b94c4a7cad38fadb0a76cf9606a7b10e73"
+        },
+        {
+          "path": "infra/alchemy/src/release/orchestrator.ts",
+          "sha256": "9ae8289825964f1482bda84be413f97b77e840bdbb1ec43e4726331b9353b0f7"
+        },
+        {
+          "path": "formal/release/ReleaseRollback.cfg",
+          "sha256": "22e397c2801c1eeffca62b78a675b8361045b8cb51a950513c9303854cd36a48"
+        },
+        {
+          "path": "formal/release/ReleaseRollback.tla",
+          "sha256": "7c45aed2ce50d48d036c2a99a9c9159793b05f50a5b190c3004405b0dbce693a"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_no-auto-heal.cfg",
+          "sha256": "b5f2300bb0f6bcfd8c53a890889b994b21b5a6bdd6b5ac46f5f1d2b18d4bb134"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_no-cas-lock.cfg",
+          "sha256": "08324bc22663c9999277a42181a05195e92ff65dba716aff09a9131b654b70de"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_no-snapshot-before-migrate.cfg",
+          "sha256": "6d041fab35f55fd0797864c33ae181b8ef8e6e46b482fdb9da8c2855648d3379"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_promote-before-smoke.cfg",
+          "sha256": "e37ae9062a1f5ed53e9edf3e816a3d180dc63bbb99e8391dccf58d7b9336134d"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_restore-old-schema.cfg",
+          "sha256": "aa00dd69a590bbd3b1befa7cfb831b10046f99fdeb6dda0fb2c67eb35e07a360"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_skip-post-smoke.cfg",
+          "sha256": "89827e0ab8654b996c108bd14e28b93353a183d8429099b8d08dd51314f36816"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_skip-runner-converge.cfg",
+          "sha256": "cd80a6c0444e4341c8d79ee82580f0777782e45e8352bb4ae4199eaa37ed1b6f"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_split-brain-rollback.cfg",
+          "sha256": "01048f09ba53a66ca5637f902f1241165cc15f2375f121e6ffba5ce2ec304afd"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_stale-heal.cfg",
+          "sha256": "090ce66765b2e3e4baf278f4306d23ad6c495a22d821e8f6393a07dde45e8722"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_wide.cfg",
+          "sha256": "4ec63d6f13d06216cf270647b6a3a687bb84b39a5656ec5f09482abccacff692"
+        }
+      ],
+      "guardedSymbols": ["Start", "ManualRollback", "Restore", "Heal", "Commit"],
+      "bounds": "Base: two release or rollback claims and one crash. Wide: four claims and three crashes.",
+      "assumptions": [
+        "Schema only expands. Provider writes are serialized and rollback converges when uninterrupted."
+      ],
+      "toolVersions": {
+        "tla2tools": "1.7.4",
+        "java": "17"
+      }
+    },
+    {
+      "id": "release.replay",
+      "skill": "verify-release-rollback",
+      "tier": 1,
+      "syncCommit": "f5c1f8a7",
+      "kind": "replay",
+      "replay": ["formal/release/release.replay.test.ts"],
+      "timeoutSeconds": 120,
+      "coveredFiles": [
+        {
+          "path": "infra/alchemy/src/release/ledger.ts",
+          "sha256": "fdc325ca79444142a52eb5d2171676b94c4a7cad38fadb0a76cf9606a7b10e73"
+        },
+        {
+          "path": "infra/alchemy/src/release/orchestrator.ts",
+          "sha256": "9ae8289825964f1482bda84be413f97b77e840bdbb1ec43e4726331b9353b0f7"
+        },
+        {
+          "path": "formal/release/release.replay.test.ts",
+          "sha256": "8bb98014ae5492318f68ff75cdfc717b365618503a59cf5f6f08156129e92833"
+        }
+      ],
+      "guardedSymbols": ["makeReleaseOrchestrator"],
+      "bounds": "Selected release traces through the live orchestrator with in-memory provider ports.",
+      "assumptions": [
+        "The provider ports simulate a serialized ledger and consistent successful activation."
+      ],
+      "toolVersions": {
+        "bun": "1.4.2"
+      }
+    },
+    {
       "id": "outbox.recurring",
       "skill": "verify-outbox-recurring",
       "tier": 1,
@@ -1733,7 +1926,7 @@
       "skill": "verify-deploy-config",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "988e3b6d",
+      "syncCommit": "d1cdd5fa",
       "command": "bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts ./test/runtime/google-oauth-config.test.ts",
       "coveredFiles": [
         {
@@ -1798,7 +1991,7 @@
         },
         {
           "path": "infra/alchemy/src/config.ts",
-          "sha256": "0e609f1b255dcf91c1abf2f7d3a150a6258cb04a626d9147b3ab2f4acdb30ff0"
+          "sha256": "74e2e93c6ac69a3fc57ed3a3ca98ec96b14487e6e3897c98dae9a56855218f06"
         },
         {
           "path": "infra/alchemy/src/env.ts",
@@ -1806,19 +1999,19 @@
         },
         {
           "path": "infra/alchemy/src/bootstrap.ts",
-          "sha256": "0dccb91176ddbedb5104559e403ff65beab8c2dd489da00a754cc35665a7b2f0"
+          "sha256": "b7f08122e43a1e9888d14b559332bb4fa825fcd8a65e50850f5c0f5f40bdd404"
         },
         {
           "path": "infra/alchemy/alchemy.run.ts",
-          "sha256": "974de2e7ec8f4f5ea01cc57d17fa5a00ae9a4265a328545c89221a0bf794e158"
+          "sha256": "c19f3895ce3bccf9f469a1c1a6bf3e82fc720e2d82cd84ee8f0e579731f3e34f"
         },
         {
           "path": "infra/alchemy/src/resources/foundation.ts",
-          "sha256": "07fa2bd7e7813d1795399b41728b1cb5c0d58eab868ec3faa4d42905c913a9f8"
+          "sha256": "b1bc7b4cb99b367255cd2789e25e6d96b518372b15edf48ad9d25becd8282e88"
         },
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "5eddf938dcf1652a8847db8432bc51f68672d218285f752f540c3116c63a2319"
+          "sha256": "1cf55e9d8372cc66471a2e5c7bd2423b109b1696e8c66b6855f85a3f87d8a2a2"
         }
       ],
       "guardedSymbols": [

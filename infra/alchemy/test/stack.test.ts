@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { fromAccessToken, Providers as GcpProviders } from "@alchemy.run/gcp";
 import { Secret } from "@alchemy.run/gcp/SecretManager";
+import * as GitHub from "@alchemy.run/github";
+import * as Neon from "@alchemy.run/neon";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import * as Apply from "alchemy/Apply";
 import * as Output from "alchemy/Output";
@@ -13,7 +15,9 @@ import * as State from "alchemy/State";
 import * as Arr from "effect/Array";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Fn from "effect/Function";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
@@ -22,6 +26,7 @@ import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import * as TestClock from "effect/testing/TestClock";
 import { loadAlchemyStackConfig } from "../alchemy.run";
 import {
   altchaSecretFqn,
@@ -52,6 +57,8 @@ import {
 } from "../src/config";
 import { validateDeployPreflight } from "../src/deploy-preflight";
 import { type PlainEnvVar, runnerPlainEnv, serverPlainEnv, serverSecretEnv } from "../src/env";
+import { makeConvergence } from "../src/release/convergence";
+import { declareReleaseAdoption } from "../src/resources/adoption";
 import {
   declareKvitbitEdge,
   declareTokenRouteLogExclusion,
@@ -74,6 +81,7 @@ import {
   secretAccessorGrants,
   secretDeclarations,
 } from "../src/resources/foundation";
+import { NeonProductionProvider } from "../src/resources/neon";
 import {
   buildRunnerStartupScript,
   buildRunnerWorkerConfig,
@@ -87,6 +95,8 @@ import {
   serializeRunnerWorkerConfig,
   subnetworkProps,
 } from "../src/resources/network";
+import { ResendDomainProvider } from "../src/resources/resend";
+import { SecretVersionProvider } from "../src/resources/secret-version";
 import { declareServerService, serverServiceProps } from "../src/resources/server";
 import { fixtureFileSystem, fixturePath, runCommand, systemPath } from "./process-fixture";
 
@@ -1009,6 +1019,7 @@ describe("Bootstrap state safety guard", () => {
           rotation: undefined,
           versionAliases: {},
           versionDestroyTtl: undefined,
+          version: undefined,
         });
       },
       delete: () => Effect.die("Unexpected secret deletion"),
@@ -1138,6 +1149,7 @@ describe("Bootstrap state safety guard", () => {
           rotation: undefined,
           versionAliases: {},
           versionDestroyTtl: undefined,
+          version: undefined,
         });
       },
       delete: () => Effect.die("Unexpected secret deletion"),
@@ -1277,6 +1289,7 @@ describe("Bootstrap state safety guard", () => {
             rotation: undefined,
             versionAliases: {},
             versionDestroyTtl: undefined,
+            version: undefined,
           });
         },
         delete: () => Effect.die("Unexpected secret deletion"),
@@ -2454,65 +2467,60 @@ fi
 
   test("deploy waits for the verified rollback after a worker acknowledgement fails", async () => {
     await withRunnerSandbox(
-      async ({ binDir, reconcile, stateDir, digest1, configSha1, configSha2, configJson2 }) => {
-        const workflowSchema = Schema.Struct({
-          jobs: Schema.Struct({
-            deploy: Schema.Struct({
-              steps: Schema.Array(
-                Schema.Struct({
-                  name: Schema.optional(Schema.String),
-                  run: Schema.optional(Schema.String),
-                }),
-              ),
-            }),
-          }),
-        });
-        const workflow = Schema.decodeUnknownResult(workflowSchema)(
-          Bun.YAML.parse(
-            await Effect.runPromise(
-              fixtureFileSystem.readFileString(
-                resolve(import.meta.dir, "../../../.github/workflows/deploy.yml"),
+      async ({ reconcile, stateDir, digest1, configSha1, configSha2, configJson2 }) => {
+        const read = (file: string) => fixtureFileSystem.readFileString(join(stateDir, file));
+        const verifyRollout = () =>
+          Effect.gen(function* () {
+            const sha = yield* read("target-config-sha");
+            const observed = yield* read("guest-active-target");
+            const description = JSON.stringify({
+              status: "RUNNING",
+              metadata: {
+                items: [
+                  { key: "kvitbit-worker-config-sha", value: sha },
+                  { key: "kvitbit-image-digest", value: digest1 },
+                ],
+              },
+            });
+            const convergence = makeConvergence({
+              stage: "prod",
+              project: "kvitbit-prod",
+              region: "europe-west3",
+              shell: (args) =>
+                Effect.succeed(
+                  new Map([
+                    ["list", "kvitbit-prod-runner-0"],
+                    ["describe", description],
+                    ["get-guest-attributes", observed],
+                    ["reset", ""],
+                  ]).get(args[3] ?? "") ?? "",
+                ),
+            });
+            const fiber = yield* Effect.forkChild(
+              convergence
+                .verify({
+                  releaseId: "fixture",
+                  revision: "fixture",
+                  imageDigest: digest1,
+                  inputs: { KVITBIT_MAIL_DOMAIN: "" },
+                })
+                .pipe(Effect.result),
+            );
+            yield* TestClock.adjust("5 minutes");
+            return yield* Fiber.join(fiber);
+          }).pipe(
+            Effect.provide(
+              Layer.merge(
+                TestClock.layer(),
+                ConfigProvider.layer(
+                  ConfigProvider.fromEnv({
+                    env: { KVITBIT_GCP_ZONE: "europe-west3-a", KVITBIT_RUNNER_COUNT: "1" },
+                  }),
+                ),
               ),
             ),
-          ),
-        ).pipe(Result.getOrThrow);
-        const verify = Option.getOrUndefined(
-          Arr.findFirst(
-            workflow.jobs.deploy.steps,
-            (step) => step.name === "Verify runner pool reconciled target digest and config",
-          ),
-        )?.run;
-        if (verify === undefined) throw new Error("Expected the runner verification step");
-        const gcloud = join(binDir, "gcloud");
-        await Effect.runPromise(
-          fixtureFileSystem.writeFileString(
-            gcloud,
-            `#!/bin/sh
-set -eu
-case "$3" in
-  list) printf 'runner\\n' ;;
-  describe)
-    printf '{"metadata":{"items":[{"key":"kvitbit-worker-config-sha","value":"%s"}]}}' "$(cat "${stateDir}/target-config-sha")"
-    ;;
-  get-guest-attributes) cat "${stateDir}/guest-active-target" ;;
-  reset) : ;;
-  *) exit 1 ;;
-esac
-`,
-          ),
-        );
-        await Effect.runPromise(fixtureFileSystem.chmod(gcloud, 0o755));
-        const verifyRollout = () =>
-          runCommand({
-            command: ["bash", "-c", verify],
-            env: {
-              PATH: `${binDir}:${systemPath}`,
-              GCP_PROJECT_ID: "kvitbit-prod",
-              GCP_ZONE: "europe-west3-a",
-              KVITBIT_STAGE: "prod",
-              TARGET_DIGEST: digest1,
-            },
-          });
+            Effect.runPromise,
+          );
 
         expect((await reconcile()).exitCode).toBe(0);
         const configJson1 = await Effect.runPromise(
@@ -2540,7 +2548,7 @@ esac
         await Effect.runPromise(
           fixtureFileSystem.writeFileString(join(stateDir, "target-config-sha"), configSha1),
         );
-        expect((await verifyRollout()).exitCode).toBe(1);
+        expect((await verifyRollout())._tag).toBe("Failure");
         expect(changed.exitCode).toBe(1);
         expect(
           await Effect.runPromise(
@@ -2553,7 +2561,7 @@ esac
             fixtureFileSystem.readFileString(join(stateDir, "running-config-sha")),
           ),
         ).toBe(configSha1);
-        expect((await verifyRollout()).exitCode).toBe(0);
+        expect((await verifyRollout())._tag).toBe("Success");
 
         // If invalidation fails, the current worker must remain running and acknowledged.
         await Effect.runPromise(
@@ -2590,7 +2598,7 @@ esac
         expect(
           await Effect.runPromise(fixtureFileSystem.readFileString(join(stateDir, "log"))),
         ).toBe(log);
-        expect((await verifyRollout()).exitCode).toBe(0);
+        expect((await verifyRollout())._tag).toBe("Success");
       },
     );
   });
@@ -2660,6 +2668,44 @@ describe("Cloud Run server service", () => {
       Arr.some(runner.plainEnv, (entry) => Str.startsWith("KVITBIT_FEEDBACK_")(entry.name)),
     ).toBe(false);
     expect(Arr.map(runner.secrets, (entry) => entry.secretId)).not.toContain(secretId);
+  });
+
+  test("serves the active revision while exposing a zero-traffic candidate", () => {
+    const baseline = sampleProdConfig();
+    const names = resourceNames(baseline);
+    const active = `${names.serverServiceId}-active`;
+    const candidate = `${names.serverServiceId}-candidate`;
+    const config = sampleProdConfig({
+      serverRevision: candidate,
+      serverActiveRevision: active,
+      serverStagedRevision: candidate,
+    });
+    const deps = {
+      networkName: names.networkName,
+      subnetworkName: names.subnetworkName,
+      blobsBucketName: config.blobsBucket,
+      mobileAssetsBucketName: config.mobileAssetsBucket,
+    };
+    expect(validateStackConfigSync(config).ok).toBe(true);
+    expect(validateStackConfigSync({ ...config, serverActiveRevision: candidate }).ok).toBe(false);
+    expect(
+      validateStackConfigSync({ ...config, serverRevision: "wrong-service-revision" }).ok,
+    ).toBe(false);
+
+    const staged = serverServiceProps({ config, deps });
+    const allocation = "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION";
+    expect(staged.template?.revision).toBe(candidate);
+    expect(staged.traffic).toEqual([
+      { type: allocation, revision: active, percent: 100 },
+      { type: allocation, revision: candidate, percent: 0, tag: "candidate" },
+    ]);
+
+    const promoted = serverServiceProps({
+      config: { ...config, serverActiveRevision: candidate, serverStagedRevision: undefined },
+      deps,
+    });
+    expect(promoted.traffic).toEqual([{ type: allocation, revision: candidate, percent: 100 }]);
+    expect(serverServiceProps({ config: baseline, deps }).traffic).toBeUndefined();
   });
 
   test("wires Direct VPC egress, /healthz probes, cluster mode, and all shared env vars", () => {
@@ -3484,4 +3530,68 @@ describe("Zero-Terraform enforcement", () => {
     expect(Str.toLowerCase(deployWorkflow)).not.toContain("terraform");
     expect(Str.toLowerCase(deployWorkflow)).not.toContain("opentofu");
   });
+});
+
+test("production Neon adoption declares both protected database bindings and their workload dependencies", async () => {
+  const config = sampleProdConfig({ manageNeonProject: true });
+  const providers = Layer.mergeAll(
+    Layer.effect(GcpProviders, Provider.collection([])),
+    Layer.effect(GitHub.Providers, Provider.collection([])),
+    NeonProductionProvider.pipe(
+      Layer.provide(
+        Provider.succeed(Neon.Project, {
+          reconcile: () => Effect.die("Unexpected Neon apply"),
+          delete: () => Effect.die("Unexpected Neon delete"),
+        }),
+      ),
+    ),
+    ResendDomainProvider,
+    SecretVersionProvider,
+  ).pipe(
+    Layer.provide(
+      Layer.merge(
+        FetchHttpClient.layer,
+        fromAccessToken({
+          accessToken: Redacted.make("declaration-only"),
+          project: config.projectId,
+        }),
+      ),
+    ),
+  );
+  const stack = Stack.Stack(
+    "NeonAdoptionFixture",
+    { state: State.inMemoryState(), providers },
+    Effect.gen(function* () {
+      const secrets = new Map<string, Secret>();
+      for (const binding of config.secrets) {
+        const secret = yield* Secret(`Test-${binding.secretId}`, {
+          secretId: binding.secretId,
+          replication: { automatic: {} },
+        });
+        secrets.set(binding.secretId, secret);
+      }
+      return yield* declareReleaseAdoption(config, secrets);
+    }).pipe(Effect.orDie),
+  );
+  const compiled = await stack.pipe(
+    Effect.scoped,
+    Effect.provideService(Stage, "prod"),
+    Effect.provideService(
+      ConfigProvider.ConfigProvider,
+      ConfigProvider.fromEnv({
+        env: {
+          ALCHEMY_STATE_PASSPHRASE: "test-passphrase",
+          KVITBIT_NEON_DATABASE_NAME: "fixture",
+          KVITBIT_NEON_OWNER_ROLE: "owner",
+          KVITBIT_NEON_RUNTIME_DATABASE_URL:
+            "postgresql://runtime:fixture-password@db.example.test/fixture",
+        },
+      }),
+    ),
+    Effect.runPromise,
+  );
+  expect(compiled.resources["KvitbitNeon"]?.Type).toBe("Kvitbit.ProductionNeon");
+  expect(compiled.resources["NeonDatabaseUrlVersion"]?.Type).toBe("Kvitbit.SecretVersion");
+  expect(compiled.resources["NeonDirectDatabaseUrlVersion"]?.Type).toBe("Kvitbit.SecretVersion");
+  expect(compiled.output.secretDependencies).toHaveLength(2);
 });

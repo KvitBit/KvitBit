@@ -1,0 +1,86 @@
+import { expect, test } from "bun:test";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as Effect from "effect/Effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
+import { checkConsoleDrift, checkMigrationEndpoint, checkNeon } from "../src/release/drift";
+
+const cloud = { stage: "prod", project: "test-project", region: "test-region" };
+
+const check = (nameservers: string[], oauth: string, github: string) =>
+  checkConsoleDrift(cloud, "example.test", {
+    nameservers: () => Promise.resolve(nameservers),
+    shell: (args: readonly [string, ...string[]]) => {
+      if (args[1] === "dns") {
+        return Effect.succeed('[{"dnsName":"example.test.","nameServers":["ns1.example.test."]}]');
+      }
+      if (args[1] === "secrets") return Effect.succeed(oauth);
+      return Effect.succeed(`{"value":"${github}"}`);
+    },
+  }).pipe(
+    Effect.provide(
+      Layer.merge(
+        FetchHttpClient.layer,
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({
+            env: {
+              KVITBIT_MANAGED_GITHUB_REPO: "test/repo",
+              KVITBIT_GCP_PROJECT_NUMBER: "123",
+              KVITBIT_GCP_ZONE: "test-zone",
+              KVITBIT_ALCHEMY_STATE_BUCKET: "test-state",
+            },
+          }),
+        ),
+      ),
+    ),
+    Effect.runPromise,
+  );
+
+test("reports mismatched nameservers, disabled OAuth versions, and GitHub variable drift", async () => {
+  await expect(check(["old-ns.example.test."], "ENABLED", "test-project")).rejects.toThrow(
+    "Registrar nameserver delegation differs",
+  );
+  await expect(check(["NS1.EXAMPLE.TEST"], "DISABLED", "test-project")).rejects.toThrow(
+    "Latest OAuth version is disabled",
+  );
+  await expect(check(["NS1.EXAMPLE.TEST"], "ENABLED", "wrong-project")).rejects.toThrow(
+    "GitHub variable GCP_PROJECT_ID differs",
+  );
+});
+
+test("rejects Neon branch drift using a read-only request", async () => {
+  const methods: (string | undefined)[] = [];
+  const run = checkNeon("project", "branch", "mock-token", (_url, init) => {
+    methods.push(init.method);
+    return Promise.resolve(
+      Response.json({ branch: { id: "branch", name: "main", default: false } }),
+    );
+  });
+  await expect(run.pipe(Effect.runPromise)).rejects.toThrow("Neon production branch differs");
+  expect(methods).toEqual([undefined]);
+});
+
+test("prevents migrating a different Neon branch than the snapshot branch", async () => {
+  const mock = {
+    project: "project",
+    branch: "branch",
+    apiKey: "mock-token",
+    fetch: () =>
+      Promise.resolve(
+        Response.json({
+          endpoints: [{ host: "db.example.test", branch_id: "branch", type: "read_write" }],
+        }),
+      ),
+  };
+  await checkMigrationEndpoint({
+    ...mock,
+    database: Redacted.make("postgres://owner@db.example.test/app"),
+  }).pipe(Effect.runPromise);
+  await expect(
+    checkMigrationEndpoint({
+      ...mock,
+      database: Redacted.make("postgres://owner@wrong.example.test/app"),
+    }).pipe(Effect.runPromise),
+  ).rejects.toThrow("outside the configured Neon snapshot branch");
+});

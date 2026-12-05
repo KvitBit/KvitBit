@@ -8,6 +8,7 @@ import { ProjectService } from "@alchemy.run/gcp/ServiceUsage";
 import type { BucketProps } from "@alchemy.run/gcp/Storage";
 import * as Storage from "@alchemy.run/gcp/Storage";
 import * as Output from "alchemy/Output";
+import { protect } from "alchemy/RemovalPolicy";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -134,11 +135,13 @@ export const declareFoundation = Effect.fn("KvitbitStack.declareFoundation")(fun
     "KvitbitImages",
     artifactRepositoryProps(config),
   );
-  const blobsBucket = yield* Storage.Bucket("KvitbitBlobs", blobsBucketProps(config));
+  const blobsBucket = yield* Storage.Bucket("KvitbitBlobs", blobsBucketProps(config)).pipe(
+    protect(),
+  );
   const mobileAssetsBucket = yield* Storage.Bucket(
     "KvitbitMobileAssets",
     mobileAssetsBucketProps(config),
-  );
+  ).pipe(protect());
 
   const serverSa = yield* IAM.ServiceAccount("KvitbitServerSa", serverServiceAccountProps(config));
   const runnerSa = yield* IAM.ServiceAccount("KvitbitRunnerSa", runnerServiceAccountProps(config));
@@ -189,6 +192,7 @@ export const declareFoundation = Effect.fn("KvitbitStack.declareFoundation")(fun
     resendSecretName: secretResources.get(`${prefix}-resend-api-key`)?.name,
     turboCacheTokenSecretName: secretResources.get(`${prefix}-turbo-cache-token`)?.name,
     secretGrants: secrets.grants,
+    secretResources,
     serverDependencies: [
       serverBlobsAdmin.member,
       serverMobileAssetsViewer.member,
@@ -202,11 +206,11 @@ export const declareFoundation = Effect.fn("KvitbitStack.declareFoundation")(fun
   };
 });
 
-// The operator populates secret versions out-of-band.
+// Deploy adoption manages derived database versions. Operators populate the other required versions.
 const declareSecretResources = Effect.fnUntraced(function* (config: KvitbitStackConfig) {
   const secrets = new Map<string, SecretManager.Secret>();
   for (const decl of secretDeclarations(config)) {
-    const secret = yield* SecretManager.Secret(decl.id, decl.props);
+    const secret = yield* SecretManager.Secret(decl.id, decl.props).pipe(protect());
     secrets.set(decl.secretId, secret);
   }
   if (config.bootstrapFoundation) return secrets;

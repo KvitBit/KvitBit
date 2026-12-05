@@ -1,4 +1,5 @@
 import * as SecretManager from "@alchemy.run/gcp/SecretManager";
+import { retain } from "alchemy/RemovalPolicy";
 import { Stage } from "alchemy/Stage";
 import * as State from "alchemy/State";
 import * as Arr from "effect/Array";
@@ -9,6 +10,7 @@ import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { KvitbitStackConfig } from "./config";
+import { declareReleaseAdoption } from "./resources/adoption";
 import { declareKvitbitDns } from "./resources/dns";
 import { declareKvitbitEdge, declareTokenRouteLogExclusion } from "./resources/edge";
 import {
@@ -362,7 +364,7 @@ const declareBootstrapSecret = Effect.fn("declareBootstrapSecret")(function* (
       observedIncludes: [],
     });
   }
-  return yield* SecretManager.Secret(declaration.id, declaration.props);
+  return yield* SecretManager.Secret(declaration.id, declaration.props).pipe(retain());
 });
 
 const checkFoundationBootstrap = Effect.fn("checkFoundationBootstrap")(function* (
@@ -392,10 +394,11 @@ const declareWorkloadStack = Effect.fn("declareWorkloadStack")(function* (
   foundation: Effect.Success<ReturnType<typeof declareFoundation>>,
   tokenRouteExclusion: Effect.Success<ReturnType<typeof declareTokenRouteLogExclusion>>,
 ) {
+  const adoption = yield* declareReleaseAdoption(config, foundation.secretResources);
   const network = yield* declareNetworkAndRunners(config, {
     runnerServiceAccountEmail: foundation.runnerServiceAccountEmail,
     blobsBucketName: config.blobsBucket,
-    runnerDependencies: foundation.runnerDependencies,
+    runnerDependencies: [...foundation.runnerDependencies, ...adoption.secretDependencies],
   });
 
   const server = yield* declareServerService(config, {
@@ -404,7 +407,11 @@ const declareWorkloadStack = Effect.fn("declareWorkloadStack")(function* (
     blobsBucketName: config.blobsBucket,
     mobileAssetsBucketName: config.mobileAssetsBucket,
     serverServiceAccountEmail: foundation.serverServiceAccountEmail,
-    serverDependencies: [...foundation.serverDependencies, ...network.networkReadyDependencies],
+    serverDependencies: [
+      ...foundation.serverDependencies,
+      ...adoption.secretDependencies,
+      ...network.networkReadyDependencies,
+    ],
   });
 
   const edge =
@@ -432,6 +439,7 @@ const declareWorkloadStack = Effect.fn("declareWorkloadStack")(function* (
           foundation.dnsApi,
           edge?.edgeIpAddress,
           mail?.mailIpAddress,
+          adoption.resend?.records,
         );
   yield* declareMonitoring(
     config,

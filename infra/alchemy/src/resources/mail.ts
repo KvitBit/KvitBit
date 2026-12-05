@@ -13,6 +13,7 @@ import * as IAM from "@alchemy.run/gcp/IAM";
 import type { BucketProps } from "@alchemy.run/gcp/Storage";
 import * as Storage from "@alchemy.run/gcp/Storage";
 import * as Output from "alchemy/Output";
+import { protect } from "alchemy/RemovalPolicy";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -719,7 +720,7 @@ export const declareMailForwarder = Effect.fn("KvitbitStack.declareMailForwarder
   const archiveBucket = yield* Storage.Bucket(
     "KvitbitMailArchive",
     mailArchiveBucketProps(config, mail),
-  );
+  ).pipe(protect());
 
   // Write-only objectCreator on the archive bucket: compromised VM cannot read/delete old mail.
   const archiveWriter = yield* IAM.Member("MailIngressArchiveWriter", {
