@@ -67,6 +67,7 @@ import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
 import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
@@ -1210,7 +1211,7 @@ const mergeReminderPolicy = (
     enabled: fields.reminderPolicy?.enabled ?? row.reminders.enabled,
     proformas: fields.reminderPolicy?.proformas ?? row.reminders.proformas,
     offsetsDays:
-      offsets === undefined ? row.reminders.offsetsDays : [...offsets].sort((a, b) => a - b),
+      offsets === undefined ? row.reminders.offsetsDays : EffectArray.sort(offsets, Order.Number),
   };
 };
 
