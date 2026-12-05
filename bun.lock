@@ -15,6 +15,7 @@
         "@types/bun": "1.4.5",
         "crapload": "github:totalolage/crapload",
         "effect": "4.2.0",
+        "issue-pool-dispatcher": "github:totalolage/issue-pool-dispatcher",
         "knip": "6.48.0",
         "turbo": "2.11.13",
         "typescript": "6.0.2",
@@ -1402,6 +1403,8 @@
     "is-wsl": ["is-wsl@2.2.0", "", { "dependencies": { "is-docker": "^2.0.0" } }, "sha512-fKzAra0rGJUUBwGBgNkHZuToZcn+TtXHpeCgmkMJMMYx1sQDYaCSyjJBSCa2nH1DGm7s3n1oBnohoVTBaN7Lww=="],
 
     "isexe": ["isexe@2.0.0", "", {}, "sha512-RHxMLp9lnKHGHRng9QFhRCMbYAcVpn69smSGcq3f36xjgVVWThj4qqLbTLlq7Ssj8B+fIQ1EuCEGI2lKsyQeIw=="],
+
+    "issue-pool-dispatcher": ["issue-pool-dispatcher@github:totalolage/issue-pool-dispatcher#1fb753e", { "dependencies": { "@effect/platform-bun": "4.2.0", "effect": "4.2.0" }, "bin": { "issue-pool": "./bin/issue-pool.ts" } }, "totalolage-issue-pool-dispatcher-1fb753e", "sha512-OEQs2JetaVMRTnqUjEVjnp1bk3OruZK1oiBx4dVgwLs9L26sqMsbMg08odUIW/qiUE/oN5zuYJavM5yyvnKs5A=="],
 
     "jest-get-type": ["jest-get-type@29.6.3", "", {}, "sha512-zrteXnqYxfQh7l5FHyL38jL39di8H8rHoecLH3JNxH3BwOrBsNeabdap5e0I23lD4HHI8W5VFBZqG4Eaq5LNcw=="],
 

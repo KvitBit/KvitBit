@@ -21,7 +21,7 @@ export default {
         "scripts/**/*.test.ts",
         "scripts/prepare-bun-tarball-cache.ts",
         "scripts/release/mobile-auto-release.ts",
-        "scripts/issue-pool/service.ts",
+        "issue-pool.config.ts",
         "formal/**/*.replay.test.ts",
         "formal/**/*.replay-fixture.ts",
       ],
