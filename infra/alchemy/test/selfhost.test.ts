@@ -1367,14 +1367,16 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
     gh() {
       if [[ "$2" == *'&page=1' ]]; then
         jq -n '{workflow_runs: [range(100) | {display_title:"Production release maintenance",head_sha:"current",head_branch:"main",conclusion:"success"}]}'
-      elif [[ "$OLDER_DEPLOYMENT" == true ]]; then
-        printf '%s\n' '{"workflow_runs":[{"display_title":"Deploy production release","head_sha":"current","head_branch":"main","conclusion":"success"}]}'
+      elif [[ "$2" == */runs/25/attempts/2/jobs ]]; then
+        jq -n --arg status "$OLDER_DEPLOYMENT" '{jobs:[{name:"Deploy (prod)",conclusion:$status}]}'
+      elif [[ "$OLDER_DEPLOYMENT" != absent ]]; then
+        printf '%s\n' '{"workflow_runs":[{"id":25,"run_attempt":2,"display_title":"Deploy production release","head_sha":"current","head_branch":"main","conclusion":"success"}]}'
       else
         printf '%s\n' '{"workflow_runs":[]}'
       fi
     }
     ${check?.run ?? ""}`;
-    await runSerial(["true", "false"])(async (olderDeployment) => {
+    await runSerial(["success", "skipped", "absent"])(async (olderDeployment) => {
       const result = await runCommand({
         command: ["bash", "-c", script],
         cwd: repoRoot,
@@ -1389,7 +1391,7 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
       expect(result.stderr).toBe("");
       expect(result.exitCode).toBe(0);
       expect(result.stdout).toContain(
-        `should_deploy=${olderDeployment === "true" ? "false" : "true"}`,
+        `should_deploy=${olderDeployment === "success" ? "false" : "true"}`,
       );
     });
   });

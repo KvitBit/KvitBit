@@ -90,7 +90,15 @@ jobs:
           page=1
           while :; do
             runs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?per_page=100&page=$page")
-            last_sha=$(jq -r '[.workflow_runs[] | select(.head_branch == "main" and .conclusion == "success" and .display_title == "Deploy production release")][0].head_sha // ""' <<< "$runs")
+            candidates=$(jq -r '.workflow_runs[] | select(.head_branch == "main" and .conclusion == "success" and .display_title == "Deploy production release") | [.id, .run_attempt, .head_sha] | @tsv' <<< "$runs")
+            while IFS=$'\t' read -r run_id attempt source_sha; do
+              [[ -n "$run_id" ]] || continue
+              jobs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/attempts/$attempt/jobs")
+              if jq -e 'any(.jobs[]; .name == "Deploy (prod)" and .conclusion == "success")' <<< "$jobs" >/dev/null; then
+                last_sha="$source_sha"
+                break
+              fi
+            done <<< "$candidates"
             if [[ -n "$last_sha" ]] || [[ "$(jq '.workflow_runs | length' <<< "$runs")" -lt 100 ]]; then
               break
             fi
