@@ -1,14 +1,20 @@
 import type { OAuthProviderId } from "@kvitbit/api-contract";
-import { brandColors, MARK_VIEW_BOX, markMasters } from "@kvitbit/brand";
+import {
+  brandColors,
+  MARK_VIEW_BOX,
+  markMasters,
+  PATTERN_TILE_SIZE,
+  PATTERN_VIEW_BOX,
+} from "@kvitbit/brand";
 import { describeError, type UiError } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { router } from "expo-router";
 import { KeyRound, Lock, Mail } from "lucide-react-native";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Pressable, View } from "react-native";
-import Svg, { Path } from "react-native-svg";
+import Svg, { Defs, G, Path, Pattern, Rect } from "react-native-svg";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { safeReturnTo } from "../../navigation/return-to";
 import { navigate } from "../../navigation/routes";
@@ -258,6 +264,64 @@ function SignInBrandMark({ size = 24 }: { readonly size?: number }) {
   );
 }
 
+/** Seamless T4 Micro-Glyph Graph tiling backdrop matching web's `.kb-pattern`. */
+function BrandPatternBackground({ testID }: { readonly testID: string }) {
+  const { effective } = useAppTheme();
+  const patternId = useId();
+  const ink = effective.scheme === "dark" ? brandColors.inkOnDark : brandColors.inkOnLight;
+  return (
+    <View
+      testID={testID}
+      pointerEvents="none"
+      className="absolute inset-0 opacity-35"
+      importantForAccessibility="no-hide-descendants"
+      accessibilityElementsHidden
+    >
+      <Svg width="100%" height="100%">
+        <Defs>
+          <Pattern
+            id={patternId}
+            patternUnits="userSpaceOnUse"
+            width={PATTERN_TILE_SIZE}
+            height={PATTERN_TILE_SIZE}
+            viewBox={PATTERN_VIEW_BOX}
+          >
+            <Path
+              d="M0 0 H96 M0 48 H96 M0 96 H96 M0 0 V96 M48 0 V96 M96 0 V96"
+              fill="none"
+              stroke={ink}
+              strokeWidth={0.65}
+              opacity={0.084}
+            />
+            <Path
+              d="M0 48 L48 0 M48 96 L96 48"
+              fill="none"
+              stroke={ink}
+              strokeWidth={0.55}
+              strokeDasharray={[2, 3]}
+              opacity={0.078}
+            />
+            <G fill={ink} opacity="0.434">
+              <Rect x={-2.5} y={-2.5} width={5} height={5} />
+              <Rect x={93.5} y={-2.5} width={5} height={5} />
+              <Rect x={-2.5} y={93.5} width={5} height={5} />
+              <Rect x={93.5} y={93.5} width={5} height={5} />
+              <Rect x={50} y={46.2} width={3.6} height={3.6} />
+            </G>
+            <G fill="none" stroke={ink} opacity={0.322}>
+              <Path d="M50 42 L44 48 L50 54" strokeWidth={1.35} strokeLinecap="square" />
+              <Path d="M48 -5 V-2 M48 2 V5 M48 91 V94 M48 98 V101" strokeWidth={1.6} />
+              <Rect x={-2.5} y={45.5} width={5} height={5} strokeWidth={1.1} />
+              <Rect x={93.5} y={45.5} width={5} height={5} strokeWidth={1.1} />
+            </G>
+          </Pattern>
+        </Defs>
+        <Rect width="100%" height="100%" fill={`url(#${patternId})`} />
+      </Svg>
+    </View>
+  );
+}
+
 function buildSignInMethods({
   t,
   local,
@@ -471,15 +535,16 @@ export function SignInScreen(props: SignInScreenProps) {
 
   if (layout.isWide) {
     return (
-      <Screen maxWidth="default">
+      <Screen maxWidth="default" verticalAlign="center">
         <View
           testID="sign-in-split-shell"
           className="w-full max-w-3xl flex-row self-center overflow-hidden rounded-panel border border-outline-variant bg-surface-container-lowest"
         >
           <View
             testID="sign-in-brand-rail"
-            className="w-64 justify-between gap-6 border-r border-outline-variant bg-surface-container-low p-6"
+            className="relative w-64 justify-between gap-6 overflow-hidden border-r border-outline-variant bg-surface-container-low p-6"
           >
+            <BrandPatternBackground testID="brand-pattern-kb-t4-rail" />
             <View className="gap-4">
               <SignInBrandMark size={28} />
               <View className="gap-1.5">
@@ -502,17 +567,26 @@ export function SignInScreen(props: SignInScreenProps) {
   }
 
   return (
-    <Screen maxWidth="narrow">
-      <Card className="gap-4">
-        <View className="gap-3">
-          <SignInBrandMark size={26} />
+    <Screen
+      maxWidth="narrow"
+      verticalAlign="fill"
+      background={<BrandPatternBackground testID="brand-pattern-kb-t4-screen" />}
+    >
+      <View testID="sign-in-mobile-brand" className="items-center gap-2 pt-6 pb-2">
+        <SignInBrandMark size={40} />
+        <Text variant="headlineSmall" accessibilityRole="header">
+          {form.t("app.name")}
+        </Text>
+      </View>
+      <View testID="sign-in-form-center" className="grow justify-center py-4">
+        <Card className="gap-4">
           <Text variant="titleLarge" accessibilityRole="header">
-            {form.t("auth.signIn.title")}
+            {form.t("auth.signIn.submit")}
           </Text>
-        </View>
-        <SignInFormBody form={form} methods={methods} isWide={false} />
-        <SignInFooter t={form.t} />
-      </Card>
+          <SignInFormBody form={form} methods={methods} isWide={false} />
+          <SignInFooter t={form.t} />
+        </Card>
+      </View>
     </Screen>
   );
 }
