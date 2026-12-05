@@ -10,7 +10,7 @@
   ],
   "scripts": {
     "lint": "turbo run lint //#lint:root && bun run check:cycles",
-    "lint:root": "biome check --error-on-warnings biome.jsonc crapload.config.json crapload-crap-baseline.json knip.ts package.json tsconfig.base.json tsconfig.effect.json turbo.json formal scripts lint && bun scripts/biome-etsx.mjs check formal scripts lint",
+    "lint:root": "biome check --error-on-warnings biome.jsonc crapload.config.json crapload-crap-baseline.json issue-pool.config.ts knip.ts package.json tsconfig.base.json tsconfig.effect.json turbo.json formal scripts lint && bun scripts/biome-etsx.mjs check formal scripts lint",
     "format": "biome format --write . && bun scripts/biome-etsx.mjs format --write .",
     "format:check": "biome format . && bun scripts/biome-etsx.mjs format .",
     "typecheck": "turbo run typecheck //#typecheck:formal //#typecheck:scripts",

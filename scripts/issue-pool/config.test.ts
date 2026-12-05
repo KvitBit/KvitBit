@@ -5,6 +5,10 @@ import config from "../../issue-pool.config";
 describe("KvitBit issue-pool config", () => {
   const repo = { id: 1, full_name: "KvitBit/KvitBit", owner: { id: 1 } };
 
+  test("prioritizes dependency-security issues", () => {
+    expect(config.priorityLabels).toContain("dependency-security");
+  });
+
   test("approval brief includes all required protocol tokens", () => {
     const tokens = approvalTokens(repo.id, 42, 999);
     const brief = config.approval?.brief({

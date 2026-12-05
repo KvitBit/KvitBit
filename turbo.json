@@ -68,6 +68,7 @@
     },
     "//#lint:root": {
       "inputs": [
+        "issue-pool.config.ts",
         "biome.jsonc",
         "crapload.config.json",
         "patches/**",
@@ -407,6 +408,7 @@
     },
     "//#typecheck:scripts": {
       "inputs": [
+        "issue-pool.config.ts",
         "package.json",
         "knip.ts",
         "packages/effect-ui-jsx/package.json",
