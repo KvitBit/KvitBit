@@ -1,4 +1,5 @@
 import * as GCP from "@alchemy.run/gcp";
+import * as GitHub from "@alchemy.run/github";
 import * as Neon from "@alchemy.run/neon";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import * as Alchemy from "alchemy";
@@ -14,6 +15,7 @@ import {
   KVITBIT_STACK_NAME,
 } from "./src/bootstrap";
 import { loadStackConfig, readAlchemyRawEnv, StackEnv } from "./src/config";
+import { BucketLifecycleProvider } from "./src/resources/bucket-lifecycle";
 import { EdgeBackendServiceProvider } from "./src/resources/edge-backend-service";
 import { EdgeSecurityPolicyProvider } from "./src/resources/edge-security-policy";
 import {
@@ -21,8 +23,9 @@ import {
   NotificationChannelProvider,
   UptimeCheckProvider,
 } from "./src/resources/monitoring-provider";
-
 import { NeonProductionProvider } from "./src/resources/neon";
+import { ResendDomainProvider } from "./src/resources/resend";
+import { SecretVersionProvider } from "./src/resources/secret-version";
 
 // Provide ONLY `StackEnv` (never overwriting Alchemy CLI's `ConfigProvider` from `--env-file` / `.env`)
 // so both CLI file overrides and exact shell key presence are preserved for state selection and stack declaration.
@@ -95,8 +98,12 @@ export default Alchemy.Stack(
       AlertPolicyProvider,
       NotificationChannelProvider,
       UptimeCheckProvider,
+      BucketLifecycleProvider,
+      ResendDomainProvider,
+      SecretVersionProvider,
     ).pipe(
       Layer.provideMerge(GCP.providers()),
+      Layer.provideMerge(GitHub.providers()),
       Layer.provideMerge(NeonProductionProvider.pipe(Layer.provideMerge(Neon.providers()))),
     ),
     state: gcsStateLayer,

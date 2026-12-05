@@ -6,6 +6,7 @@ import type { BucketProps } from "@alchemy.run/gcp/Storage";
 import * as Storage from "@alchemy.run/gcp/Storage";
 import type { Input } from "alchemy/Input";
 import * as Output from "alchemy/Output";
+import { retain } from "alchemy/RemovalPolicy";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Result from "effect/Result";
@@ -161,7 +162,7 @@ export const declareTurboCache = Effect.fn("KvitbitStack.declareTurboCache")(fun
   const bucket = yield* Storage.Bucket(
     "KvitbitTurboCacheBucket",
     turboCacheBucketProps(config, turboCache),
-  );
+  ).pipe(retain());
   yield* declareBucketLifecycle("KvitbitTurboCacheBucketLifecycle")({
     bucketName: bucket.bucketName,
     lifecycleJson: turboCacheLifecycleJson(turboCache.ttlDays),

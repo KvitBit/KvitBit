@@ -192,6 +192,7 @@ export const declareFoundation = Effect.fn("KvitbitStack.declareFoundation")(fun
     resendSecretName: secretResources.get(`${prefix}-resend-api-key`)?.name,
     turboCacheTokenSecretName: secretResources.get(`${prefix}-turbo-cache-token`)?.name,
     secretGrants: secrets.grants,
+    secretResources,
     serverDependencies: [
       serverBlobsAdmin.member,
       serverMobileAssetsViewer.member,
@@ -205,7 +206,7 @@ export const declareFoundation = Effect.fn("KvitbitStack.declareFoundation")(fun
   };
 });
 
-// The operator populates secret versions out-of-band.
+// Deploy adoption manages derived database versions. Operators populate the other required versions.
 const declareSecretResources = Effect.fnUntraced(function* (config: KvitbitStackConfig) {
   const secrets = new Map<string, SecretManager.Secret>();
   for (const decl of secretDeclarations(config)) {

@@ -1,6 +1,7 @@
 import type { InputProps } from "alchemy";
 import { isResolved } from "alchemy/Diff";
 import * as Provider from "alchemy/Provider";
+import { retain } from "alchemy/RemovalPolicy";
 import { Resource } from "alchemy/Resource";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -42,7 +43,7 @@ const Page = Schema.Struct({
 export type ResendDomain = Resource<"Kvitbit.ResendDomain", Props, typeof Domain.Type>;
 const ResendDomain = Resource<ResendDomain>("Kvitbit.ResendDomain");
 export const declareResendDomain = (id: string) => (props: InputProps<Props>) =>
-  ResendDomain(id, props);
+  ResendDomain(id, props).pipe(retain());
 
 const root = "https://api.resend.com/domains";
 
@@ -76,7 +77,7 @@ const findDomain = Effect.fn(function* (
 ) {
   const seen = new Set<string>();
   let url = `${root}?limit=100`;
-  while (true) {
+  for (;;) {
     const page = yield* api(Request.get(url), Page);
     const match = Option.getOrUndefined(
       Arr.findFirst(page.data, (item) => Str.toLowerCase(item.name) === Str.toLowerCase(name)),

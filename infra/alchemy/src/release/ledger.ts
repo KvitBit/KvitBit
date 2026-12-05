@@ -58,7 +58,12 @@ export function makeGcsLedger(options: GcsLedgerOptions): ReleaseLedgerPort {
     const headers = new Headers(init?.headers);
     headers.set("Authorization", `Bearer ${token}`);
     const response = yield* Effect.tryPromise({
-      try: () => (options.fetch ?? globalThis.fetch)(url, { ...init, headers }),
+      try: (signal) =>
+        (options.fetch ?? globalThis.fetch)(url, {
+          ...init,
+          headers,
+          signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+        }),
       catch: (cause) => ReleaseError.make({ message: "GCS release ledger request failed", cause }),
     });
     if (!response.ok) {

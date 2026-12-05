@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import * as DNS from "@alchemy.run/gcp/DNS";
 import type { ProjectService } from "@alchemy.run/gcp/ServiceUsage";
 import * as Output from "alchemy/Output";
+import { retain } from "alchemy/RemovalPolicy";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -15,7 +16,7 @@ import {
   stackLabels,
 } from "../config";
 
-import type { ResendDomain } from "./resend";
+import type { ResendDnsRecord, ResendDomain } from "./resend";
 
 const matchPattern = /^(\d+)\s+(\S+)$/;
 
@@ -124,7 +125,7 @@ const declareDnsZone = Effect.fnUntraced(function* (
     description: `Kvitbit ${config.stage} public DNS for ${domain}`,
     visibility: "public",
     labels: stackLabels(config),
-  });
+  }).pipe(retain());
   const record = zoneRecords(id, zone.zoneName);
 
   if (edgeAddressData !== undefined) {
@@ -179,27 +180,7 @@ const declareMailRecords = Effect.fnUntraced(function* (
   ] as const;
   for (const [suffix, name, type, value] of authRecords) {
     if (resendRecords !== undefined && suffix !== "DmarcTxt") {
-      const expectedName = Str.slice(0, -dnsName.length - 1)(name);
-      const data = resendRecords.pipe(
-        Output.mapEffect((records) => {
-          const match = Option.getOrUndefined(
-            Arr.findFirst(
-              records,
-              (item) =>
-                item.type === type &&
-                (item.name === expectedName ||
-                  item.name === Str.slice(0, -1)(name) ||
-                  item.name === name),
-            ),
-          );
-          if (match === undefined)
-            return Effect.die(new Error(`Missing Resend DNS record ${type} ${name}`));
-          if (type === "TXT") return Effect.succeed([formatCloudDnsTxt(match.value)]);
-          if (match.priority === undefined)
-            return Effect.die(new Error(`Missing Resend MX priority for ${name}`));
-          return Effect.succeed([normalizeMxRrdata(`${match.priority} ${match.value}`)]);
-        }),
-      );
+      const data = resendRecordData(resendRecords, dnsName, name, type);
       yield* record(suffix, name, type, data);
       continue;
     }
@@ -208,3 +189,31 @@ const declareMailRecords = Effect.fnUntraced(function* (
     yield* record(suffix, name, type, [rrdata]);
   }
 });
+
+const resendRecordData = (
+  resendRecords: ResendDomain["records"],
+  dnsName: string,
+  name: string,
+  type: "MX" | "TXT",
+) => {
+  const relativeName = Str.slice(0, -dnsName.length - 1)(name);
+  const knownNames = [relativeName, Str.slice(0, -1)(name), name];
+  return resendRecords.pipe(
+    Output.mapEffect((records) => {
+      const match = Arr.findFirst(
+        records,
+        (item) => item.type === type && Arr.contains(knownNames, item.name),
+      );
+      if (Option.isNone(match))
+        return Effect.die(new Error(`Missing Resend DNS record ${type} ${name}`));
+      return resendRrdata(match.value, type, name);
+    }),
+  );
+};
+
+const resendRrdata = (match: ResendDnsRecord, type: "MX" | "TXT", name: string) => {
+  if (type === "TXT") return Effect.succeed([formatCloudDnsTxt(match.value)]);
+  if (match.priority === undefined)
+    return Effect.die(new Error(`Missing Resend MX priority for ${name}`));
+  return Effect.succeed([normalizeMxRrdata(`${match.priority} ${match.value}`)]);
+};

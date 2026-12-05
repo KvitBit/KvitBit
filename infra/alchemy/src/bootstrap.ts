@@ -10,6 +10,7 @@ import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import type { KvitbitStackConfig } from "./config";
+import { declareReleaseAdoption } from "./resources/adoption";
 import { declareKvitbitDns } from "./resources/dns";
 import { declareKvitbitEdge, declareTokenRouteLogExclusion } from "./resources/edge";
 import {
@@ -21,7 +22,6 @@ import {
 } from "./resources/foundation";
 import { declareMailForwarder } from "./resources/mail";
 import { declareMonitoring } from "./resources/monitoring";
-import { declareProductionNeon } from "./resources/neon";
 import { declareNetworkAndRunners } from "./resources/network";
 import { declareServerService } from "./resources/server";
 import { declareTurboCache } from "./resources/turbo-cache";
@@ -394,14 +394,11 @@ const declareWorkloadStack = Effect.fn("declareWorkloadStack")(function* (
   foundation: Effect.Success<ReturnType<typeof declareFoundation>>,
   tokenRouteExclusion: Effect.Success<ReturnType<typeof declareTokenRouteLogExclusion>>,
 ) {
-  if (config.stage === "prod" && config.manageNeonProject === true) {
-    yield* declareProductionNeon;
-  }
-
+  const adoption = yield* declareReleaseAdoption(config, foundation.secretResources);
   const network = yield* declareNetworkAndRunners(config, {
     runnerServiceAccountEmail: foundation.runnerServiceAccountEmail,
     blobsBucketName: config.blobsBucket,
-    runnerDependencies: foundation.runnerDependencies,
+    runnerDependencies: [...foundation.runnerDependencies, ...adoption.secretDependencies],
   });
 
   const server = yield* declareServerService(config, {
@@ -410,7 +407,11 @@ const declareWorkloadStack = Effect.fn("declareWorkloadStack")(function* (
     blobsBucketName: config.blobsBucket,
     mobileAssetsBucketName: config.mobileAssetsBucket,
     serverServiceAccountEmail: foundation.serverServiceAccountEmail,
-    serverDependencies: [...foundation.serverDependencies, ...network.networkReadyDependencies],
+    serverDependencies: [
+      ...foundation.serverDependencies,
+      ...adoption.secretDependencies,
+      ...network.networkReadyDependencies,
+    ],
   });
 
   const edge =
@@ -438,6 +439,7 @@ const declareWorkloadStack = Effect.fn("declareWorkloadStack")(function* (
           foundation.dnsApi,
           edge?.edgeIpAddress,
           mail?.mailIpAddress,
+          adoption.resend?.records,
         );
   yield* declareMonitoring(
     config,

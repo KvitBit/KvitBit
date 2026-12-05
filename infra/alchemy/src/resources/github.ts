@@ -1,5 +1,6 @@
 import * as GitHub from "@alchemy.run/github";
 import type { Input } from "alchemy/Input";
+import { retain } from "alchemy/RemovalPolicy";
 import * as Effect from "effect/Effect";
 import * as Rec from "effect/Record";
 import type * as Redacted from "effect/Redacted";
@@ -11,10 +12,10 @@ export const declareGitHubRepoSettings = Effect.fn("KvitbitStack.declareGitHubRe
     secrets: Readonly<Record<string, Input<Redacted.Redacted<string>>>>,
   ) {
     for (const [name, value] of Rec.toEntries(variables)) {
-      yield* GitHub.Variable(`GitHubVariable-${name}`, { ...target, name, value });
+      yield* GitHub.Variable(`GitHubVariable-${name}`, { ...target, name, value }).pipe(retain());
     }
     for (const [name, value] of Rec.toEntries(secrets)) {
-      yield* GitHub.Secret(`GitHubSecret-${name}`, { ...target, name, value });
+      yield* GitHub.Secret(`GitHubSecret-${name}`, { ...target, name, value }).pipe(retain());
     }
   },
 );

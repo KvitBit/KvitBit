@@ -23,7 +23,7 @@ const fixtureProject = {
   projectName: "invoicarr",
   region: "aws-eu-central-1",
   pgVersion: 17,
-  defaultBranchId: "br-fixture",
+  defaultBranchId: "br-lingering-poetry-bht3oywo",
   defaultBranchName: "main",
   databaseName: "fixture",
   roleName: "fixture",
