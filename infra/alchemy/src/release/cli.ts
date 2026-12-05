@@ -3,7 +3,6 @@ import * as BunRuntime from "@effect/platform-bun/BunRuntime";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
-import * as Equal from "effect/Equal";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -20,6 +19,7 @@ import {
   type ReleaseLedger,
   type ReleaseLedgerPort,
   ReleaseManifest,
+  sameReleaseManifest,
 } from "./ledger";
 import { makeMigrations } from "./migrations";
 import { makeNeonSnapshots } from "./neon-snapshot";
@@ -144,13 +144,20 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
   return { release, adoptActive };
 });
 
-const checkAdoption = (state: ReleaseLedger, manifest: ReleaseManifest) =>
-  state.phase === "rolling_back" &&
-  state.adopting === true &&
-  Equal.equals(state.lkgManifest, manifest) &&
-  Equal.equals(state.candidateManifest, manifest)
-    ? Effect.void
-    : failure("Release ledger already belongs to a different operation");
+const checkAdoption = Effect.fn(function* (state: ReleaseLedger, manifest: ReleaseManifest) {
+  if (!sameReleaseManifest(state.lkgManifest, manifest)) {
+    return yield* failure("Release ledger already belongs to a different operation");
+  }
+  if (state.phase === "idle" && state.candidateManifest === null) return;
+  if (
+    state.phase === "rolling_back" &&
+    state.adopting === true &&
+    state.candidateManifest !== null &&
+    sameReleaseManifest(state.candidateManifest, manifest)
+  )
+    return;
+  return yield* failure("Release ledger already belongs to a different operation");
+});
 
 export const seedAdoption = Effect.fn(function* (
   ledger: ReleaseLedgerPort,

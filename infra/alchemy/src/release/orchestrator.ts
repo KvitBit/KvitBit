@@ -3,13 +3,13 @@ import type * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Record from "effect/Record";
 import {
   type LedgerState,
   ReleaseError,
   type ReleaseLedger,
   type ReleaseLedgerPort,
   type ReleaseManifest,
+  sameReleaseManifest,
 } from "./ledger";
 
 type Operation<A = void> = Effect.Effect<A, ReleaseError>;
@@ -125,13 +125,7 @@ const checkDrift = Effect.fn(function* (ports: ReleasePorts) {
 });
 
 const assertSameManifest = Effect.fn(function* (known: ReleaseManifest, proposed: ReleaseManifest) {
-  const entries = Record.toEntries(known.inputs);
-  if (
-    known.imageDigest !== proposed.imageDigest ||
-    known.revision !== proposed.revision ||
-    entries.length !== Record.keys(proposed.inputs).length ||
-    Arr.some(entries, ([key, value]) => proposed.inputs[key] !== value)
-  ) {
+  if (!sameReleaseManifest(known, proposed)) {
     return yield* ReleaseError.make({
       message: "Release ID already identifies a different manifest",
     });

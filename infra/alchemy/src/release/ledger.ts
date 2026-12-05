@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 
 export class ReleaseError extends Schema.TaggedError<
@@ -17,6 +18,10 @@ export const ReleaseManifest = Schema.Struct({
   inputs: Schema.Record(Schema.String, Schema.String),
 });
 export type ReleaseManifest = typeof ReleaseManifest.Type;
+export const sameReleaseManifest: {
+  (other: ReleaseManifest): (manifest: ReleaseManifest) => boolean;
+  (manifest: ReleaseManifest, other: ReleaseManifest): boolean;
+} = Fn.dual(2, Schema.toEquivalence(ReleaseManifest));
 
 const LedgerState = Schema.Struct({
   phase: Schema.Literals(["idle", "rolling_out", "promoted", "rolling_back"]),

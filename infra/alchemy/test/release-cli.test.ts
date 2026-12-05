@@ -87,6 +87,14 @@ test("adoption resumes after a lost create acknowledgement and refuses a differe
   const different = { ...manifest, inputs: { different: "true" } };
   const retry = seedAdoption(ledger, different, observe).pipe(Effect.runPromise);
   await expect(retry).rejects.toThrow("different operation");
+  stored = {
+    generation: "2",
+    phase: "idle",
+    lkgManifest: manifest,
+    candidateManifest: null,
+    history: [],
+  };
+  await Effect.runPromise(seedAdoption(ledger, structuredClone(manifest), observe));
   expect(creates).toBe(1);
   expect(observations).toBe(1);
 });
