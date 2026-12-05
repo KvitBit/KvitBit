@@ -65,6 +65,18 @@ describe("kvitbit-e2e-flows PR parser and status encoding", () => {
     });
   });
 
+  test("stops the section at thematic breaks such as PR footers", () => {
+    const body = Arr.join(
+      ["## E2E flows", "all", "", "---", '<a href="https://example.com">footer</a>'],
+      "\n",
+    );
+    expect(parsePrBodyE2EFlows(body)).toMatchObject({
+      ok: true,
+      kind: "all",
+      flows: "all",
+    });
+  });
+
   test("rejects unknown flows and illegal combinations", () => {
     expect(parsePrBodyE2EFlows("## E2E flows\n- nope").ok).toBe(false);
     expect(parsePrBodyE2EFlows("## E2E flows\n- all\n- invoicing").ok).toBe(false);

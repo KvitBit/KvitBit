@@ -162,6 +162,8 @@ const closingAtxHashesPattern = /[ \t]+#+[ \t]*$/;
 const stripClosingAtxHashes = (line) => line.replace(closingAtxHashesPattern, "");
 const sectionHeadingPattern = /^ {0,3}##[ \t]+e2e[ \t]+flows[ \t]*:?[ \t]*$/i;
 const anyHeadingPattern = /^ {0,3}#{1,6}(?:[ \t]+.*|[ \t]*)$/;
+const thematicBreakPattern =
+  /^ {0,3}(?:-[ \t]*){3,}$|^ {0,3}(?:\*[ \t]*){3,}$|^ {0,3}(?:_[ \t]*){3,}$/;
 const fenceOpenPattern = /^ {0,3}(`{3,}|~{3,})/;
 const htmlCommentStart = /^ {0,3}<!--/;
 const htmlCommentEnd = /-->/;
@@ -211,7 +213,10 @@ export const parsePrBodyE2EFlows = (body) => {
       inSection = true;
       continue;
     }
-    if (inSection && anyHeadingPattern.test(trimmedHeading)) {
+    if (
+      inSection &&
+      (anyHeadingPattern.test(trimmedHeading) || thematicBreakPattern.test(rawLine))
+    ) {
       inSection = false;
       continue;
     }
