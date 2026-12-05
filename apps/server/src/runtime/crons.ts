@@ -33,6 +33,7 @@ import { BlobStorage } from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
+import * as Config from "effect/Config";
 import * as ClusterCron from "effect/cluster/ClusterCron";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -40,10 +41,12 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
+import { loadKvitbitEnv } from "../config-contract";
 import { AttachmentInventory, AttachmentInventoryLive } from "../wiring/attachmentInventory";
 import {
   AddressBookProbeWorkflow,
@@ -410,8 +413,42 @@ const notificationDigestSweepLive = ClusterCron.make({
   skipIfOlderThan: notificationDigestSweepSpec.skipIfOlderThan,
 });
 
-/** Live ClusterCrons layer with production defaults. */
-export const CronsLive = Layer.merge(
+const previewSweepLoopLive = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const env = yield* loadKvitbitEnv.pipe(Effect.orElseSucceed(() => "development" as const));
+    if (env !== "preview") return;
+    const rawInterval = yield* Config.option(
+      Config.Int("KVITBIT_PREVIEW_SWEEP_INTERVAL_SECONDS"),
+    ).pipe(Effect.orElseSucceed(() => Option.none<number>()));
+    if (Option.isNone(rawInterval) || rawInterval.value < 5 || rawInterval.value > 300) return;
+
+    const handlers = makeCronHandlers();
+    const interval = Duration.seconds(rawInterval.value);
+    const runSweep = <E, R>(name: string, effect: Effect.Effect<void, E, R>) =>
+      effect.pipe(
+        Effect.catchCause((cause) =>
+          Cause.hasInterrupts(cause)
+            ? Effect.interrupt
+            : Effect.logWarning(`PreviewSweep(${name}) failed`, cause),
+        ),
+      );
+
+    yield* Effect.logInfo("Preview sweep loop enabled").pipe(
+      Effect.annotateLogs({ intervalSeconds: rawInterval.value }),
+    );
+    yield* Effect.forkScoped(
+      Effect.gen(function* () {
+        yield* runSweep("recurringSweep", handlers.recurringSweep);
+        yield* runSweep("reminderSweep", handlers.reminderSweep);
+        yield* runSweep("outboxReconcile", handlers.outboxReconcile);
+      }).pipe(Effect.repeat(Schedule.spaced(interval))),
+    );
+  }),
+);
+
+/** Live ClusterCrons layer with production defaults (plus optional preview fast-sweep loop). */
+export const CronsLive = Layer.mergeAll(
   cronsLayer(makeCronHandlers()),
   notificationDigestSweepLive,
+  previewSweepLoopLive,
 ).pipe(Layer.provide(AttachmentInventoryLive));

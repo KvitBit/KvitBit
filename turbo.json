@@ -102,6 +102,10 @@
       ],
       "outputs": ["formal/*.tsbuildinfo"]
     },
+    "//#test:e2e-flows": {
+      "inputs": ["scripts/e2e-preview/flows.test.ts", ".github/actions/kvitbit-e2e-flows/**"],
+      "outputs": []
+    },
     "//#test:issue-pool": {
       "inputs": [
         "issue-pool.config.ts",

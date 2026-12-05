@@ -464,14 +464,13 @@ describe("DashboardContent", () => {
   test("renders all 12 cashflow months and opens receivables from both balance tiles", () => {
     const visited: Route[] = [];
     const tree = renderDashboard({
-      userName: "Filip",
       overdueDocs: RemoteOps.ready([sampleReceivable]),
       recentDocs: recentDocuments,
       onNavigate: (route) => visited.push(route),
     });
 
     const text = allText(tree);
-    expect(text).toContain("Hello, Filip");
+    expect(text).not.toContain("Hello,");
     expect(text).toContain("Revenue");
     expect(text).toContain("Expenses");
     expect(text).toContain("Unpaid");

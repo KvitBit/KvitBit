@@ -1098,7 +1098,7 @@ describe("static architecture invariants", () => {
 
   test("web source and tests use the Effect UI runtime and page effects own DOM access", async () => {
     const webRoot = resolve(WEB_SRC, "..");
-    const files = Arr.flatMap(["src", "test", "e2e"], (dir) =>
+    const files = Arr.flatMap(["src", "test"], (dir) =>
       Arr.flatMap([".ts", ".tsx", ".etsx"], (ext) => walkFiles(join(webRoot, dir), ext)),
     );
     const violations = await Effect.forEach(

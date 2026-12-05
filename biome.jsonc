@@ -493,7 +493,7 @@
     },
 
     {
-      "includes": ["apps/web/e2e/**"],
+      "includes": ["e2e/**"],
       "linter": {
         "domains": {
           "playwright": "all"
@@ -519,14 +519,15 @@
         "apps/mobile/plugins/**",
         "apps/mobile/scripts/**",
         "apps/mobile/release/**",
-        "apps/web/e2e/**",
+        "e2e/**",
         "apps/web/*.config.*",
         "infra/alchemy/**",
         "packages/adapters/**",
         "packages/db/**",
         "**/test/**",
         "formal/**",
-        "scripts/**"
+        "scripts/**",
+        ".github/actions/**"
       ],
       "linter": {
         "rules": {

@@ -238,6 +238,7 @@ mock.module("react-native-svg", () => ({
   LinearGradient: svgElement("LinearGradient"),
   Mask: svgElement("Mask"),
   Path: svgElement("Path"),
+  Pattern: svgElement("Pattern"),
   Polygon: svgElement("Polygon"),
   Polyline: svgElement("Polyline"),
   RadialGradient: svgElement("RadialGradient"),

@@ -66,6 +66,7 @@
         "src/**",
         "test/bootstrap-stage.test.ts",
         "test/monitoring-provider.test.ts",
+        "test/preview.test.ts",
         "test/turbo-cache.test.ts",
         "test/custom-providers.test.ts",
         "test/neon.test.ts",

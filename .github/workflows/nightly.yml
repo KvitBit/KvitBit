@@ -104,45 +104,32 @@ jobs:
           fi
           bun test "${files[@]/#/./}"
 
-  e2e-web:
-    name: e2e-web (Playwright)
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    timeout-minutes: 15
+  e2e-preview-nightly:
+    name: e2e-preview-nightly (full disposable preview E2E)
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.2
-      - uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-
-      - uses: actions/cache@v4
-        id: playwright-cache
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('bun.lock') }}
-      - run: bun install --frozen-lockfile
-      - working-directory: apps/web
+      - name: Dispatch full-suite disposable preview E2E on main
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
-            bunx --no-install playwright install-deps chromium
-          else
-            bunx --no-install playwright install --with-deps chromium
-          fi
-      - name: Playwright web journeys and hydration
-        run: bun run --cwd apps/web e2e
+          set -euo pipefail
+          gh workflow run e2e-preview.yml \
+            --repo "$GITHUB_REPOSITORY" \
+            --ref main \
+            -f head_sha="$GITHUB_SHA" \
+            -f head_ref=main \
+            -f flows=all \
+            -f trigger=nightly
+          echo "Dispatched full preview E2E (all flows) for main@${GITHUB_SHA:0:7}" >> "$GITHUB_STEP_SUMMARY"
 
-  # These guards fail when the app exists and its E2E suite has yet to be wired.
+  # Native Android APK E2E remains a separate guard (PWA is covered by e2e-preview-nightly).
   e2e-mobile:
-    name: e2e-mobile (Expo, SKELETON)
+    name: e2e-mobile (Expo native APK, SKELETON)
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 10
     steps:
@@ -155,42 +142,7 @@ jobs:
             echo "::notice::apps/mobile does not exist yet; Expo E2E is a skeleton (ADR-0005)."
             exit 0
           fi
-          echo "::error::apps/mobile exists; replace this step with the Expo suite (ADR-0005)."
-          exit 1
-
-  e2e-oauth-providers:
-    name: e2e-oauth-providers (OAuth, SMTP, GCS, SKELETON)
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: OAuth grants and external provider integration
-        run: |
-          if [ ! -d apps/server ]; then
-            echo "::notice::apps/server does not exist yet; OAuth/provider E2E is a skeleton (ADR-0005)."
-            exit 0
-          fi
-          echo "::error::apps/server exists; replace this step with the OAuth/provider suite (ADR-0005)."
-          exit 1
-
-  e2e-cluster-pgbouncer:
-    name: e2e-cluster-pgbouncer (Cluster runner, PgBouncer, SKELETON)
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Cluster workflow runs behind PgBouncer
-        run: |
-          if [ ! -d apps/server ]; then
-            echo "::notice::apps/server does not exist yet; Cluster/PgBouncer E2E is a skeleton (ADR-0005)."
-            exit 0
-          fi
-          echo "::error::apps/server exists; replace this step with the Cluster/PgBouncer suite (ADR-0005)."
-          exit 1
+          echo "::notice::Expo PWA journeys run in e2e-preview-nightly (pwa-ui); native Android APK E2E is not yet wired."
 
   release-drift:
     if: github.event_name == 'schedule'

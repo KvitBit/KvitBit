@@ -254,6 +254,64 @@ describe("Auth page (Screen 02)", () => {
     expect(html).toContain('aria-label="Apple"');
   });
 
+  test("SignUp renders unified auth shell and scales OAuth + passkey toggle on overflow", async () => {
+    const renderSignUp = async (model: Auth.Model, ctx: ReturnType<typeof ctxFor>) => {
+      const component = Html.component({
+        name: "SignUpViewHarness",
+        props: Schema.Null,
+        model: Schema.Null,
+        message: Schema.Null,
+      }).make({
+        init: ($) => $.set(null),
+        update: ($) => $.set(null),
+        view: (h) => renderActions(h, Auth.view(model, ctx, createSend(Symbol("test")))),
+      });
+      return (await Effect.runPromise(HtmlServer.renderToHtml(component, null))).html;
+    };
+
+    const openRoute = { _tag: "SignUp" } as const;
+    const openCtx = ctxFor({ route: openRoute, locale: "en", session: anonymous });
+    const baseOpen = Auth.init(openRoute, openCtx).model;
+    const openOverflowHtml = await renderSignUp(
+      { ...baseOpen, oauthProviders: ["github", "google", "gitlab"] },
+      openCtx,
+    );
+    expect(openOverflowHtml).toContain('data-slot="auth-signup-shell"');
+    expect(openOverflowHtml).toContain('data-testid="auth-method-passkey"');
+    expect(openOverflowHtml).toContain('data-slot="auth-methods-compact"');
+
+    const passkeyHtml = await renderSignUp(
+      { ...baseOpen, signUpMethod: "passkey", oauthProviders: ["google"] },
+      openCtx,
+    );
+    expect(passkeyHtml).toContain('data-testid="auth-method-password"');
+
+    const invitedRoute = { _tag: "SignUp", invitation: "inv-1" } as const;
+    const invitedCtx = ctxFor({ route: invitedRoute, locale: "en", session: anonymous });
+    const baseInvited = Auth.init(invitedRoute, invitedCtx).model;
+    const invitedOverflowHtml = await renderSignUp(
+      {
+        ...baseInvited,
+        oauthProviders: ["github", "google", "gitlab", "chatgpt"],
+        invitation: {
+          _tag: "Loaded",
+          seq: 1,
+          data: {
+            workspaceName: "Acme",
+            inviterName: "Jana",
+            email: "invited@kvitbit.cz",
+            role: "member",
+            status: "pending",
+            expiresAt: "2099-01-01",
+          },
+        },
+      },
+      invitedCtx,
+    );
+    expect(invitedOverflowHtml).toContain('data-slot="auth-methods-compact"');
+    expect(invitedOverflowHtml).not.toContain('data-testid="auth-method-passkey"');
+  });
+
   test("magic-link sign-in requests the default callback or the supplied destination", async () => {
     const callbacks: Array<string> = [];
     const fetch = mockWire(async (request) => {

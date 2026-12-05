@@ -1,14 +1,15 @@
 import { describe, expect, mock, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import * as Str from "effect/String";
 import type { ReactElement } from "react";
+import { makeI18n } from "../../i18n/i18n-context";
 import { SessionProvider } from "../../session/session-provider";
 import { clientRoot } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { TestWindowDimensions } from "../../testing/window-dimensions";
 import { parseErrorKind } from "./auth-links";
 import type { AuthClient } from "./auth-port";
 
@@ -26,12 +27,14 @@ mock.module("expo-router", () => {
   };
 });
 
+const { AuthMethods } = await import("./auth-methods");
 const { AuthLinkScreen } = await import("./auth-link-screen");
 const { BotProofWidget } = await import("./bot-proof-widget");
 const { CheckEmailScreen } = await import("./check-email-screen");
 const { ErrorScreen } = await import("./error-screen");
 const { ResetPasswordScreen } = await import("./reset-password-screen");
 const { SignInScreen, safeReturnTo } = await import("./sign-in-screen");
+const { buildSignUpMethods } = await import("./auth-method-helpers");
 const { SignUpScreen } = await import("./sign-up-screen");
 
 const fakeAuthClient = (overrides: Partial<AuthClient> = {}): AuthClient => ({
@@ -132,25 +135,137 @@ describe("auth screens", () => {
     expect(retried).toBe(true);
   });
 
-  test("SignInScreen renders password, magic link, and passkey controls", () => {
+  test("SignInScreen renders mobile brand header above centered password form and auth methods", () => {
     const tree = hostTree(<SignInScreen authClient={fakeAuthClient()} />, withProviders());
     const text = allText(tree);
-    const radios = Arr.map(
-      Arr.filter(
-        findAll<{ accessibilityRole?: string }>(tree, "Pressable"),
-        (el) => el.props.accessibilityRole === "radio",
-      ),
-      (el) => Str.trim(allText(el)),
-    );
-    expect(radios).toEqual(["Password", "Email link"]);
-    expect(text).toContain("Sign in to Kvitbit");
-    expect(text).toContain("Sign in with a passkey");
+    expect(text).toContain("Kvitbit");
+    expect(text).toContain("Passkey");
+    expect(text).toContain("Email link");
     expect(text).not.toContain("Sign in with a password");
     expect(text).not.toContain("Email me a sign-in link");
     expect(text).toContain("Forgot password?");
+
+    const views = findAll<{ testID?: string; className?: string }>(tree, "View");
+    const brandHeader = Option.getOrThrow(
+      Arr.findFirst(views, (el) => el.props.testID === "sign-in-mobile-brand"),
+    );
+    const formCenter = Option.getOrThrow(
+      Arr.findFirst(views, (el) => el.props.testID === "sign-in-form-center"),
+    );
+    expect(allText(brandHeader)).toContain("Kvitbit");
+    expect(findAll(brandHeader, "Svg").length).toBe(1);
+    expect(formCenter.props.className).toContain("grow");
+    expect(formCenter.props.className).toContain("justify-center");
+    expect(allText(formCenter)).toContain("Sign in");
+    expect(allText(formCenter)).not.toContain("Sign in to Kvitbit");
+    expect(Arr.some(views, (el) => el.props.testID === "brand-pattern-kb-t4-screen")).toBe(true);
+
+    const scrollView = findAll<{ contentContainerClassName?: string }>(tree, "ScrollView")[0];
+    expect(scrollView?.props.contentContainerClassName).toContain("grow");
+
+    const pressables = findAll<{ testID?: string }>(tree, "Pressable");
+    expect(Arr.some(pressables, (el) => el.props.testID === "sign-in-passkey")).toBe(true);
+    expect(Arr.some(pressables, (el) => el.props.testID === "sign-in-method-magic-link")).toBe(
+      true,
+    );
   });
 
-  test("SignUpScreen renders invitation note and locks email when invited", () => {
+  test("SignInScreen centers split shell vertically on wide screens", () => {
+    const tree = hostTree(<SignInScreen authClient={fakeAuthClient()} />, (node) => (
+      <TestWindowDimensions.Provider value={{ width: 800, height: 1000, scale: 2, fontScale: 1 }}>
+        {withProviders()(node)}
+      </TestWindowDimensions.Provider>
+    ));
+    expect(allText(tree)).toContain("Sign in to Kvitbit");
+    const views = findAll<{ testID?: string }>(tree, "View");
+    expect(Arr.some(views, (el) => el.props.testID === "sign-in-split-shell")).toBe(true);
+    expect(Arr.some(views, (el) => el.props.testID === "brand-pattern-kb-t4-rail")).toBe(true);
+    const scrollView = findAll<{ contentContainerClassName?: string }>(tree, "ScrollView")[0];
+    expect(scrollView?.props.contentContainerClassName).toContain("grow");
+    expect(scrollView?.props.contentContainerClassName).toContain("justify-center");
+  });
+
+  test("AuthMethods renders stacked large on compact and 2-up large on wide with grey compact row", () => {
+    const items = [
+      {
+        id: "google",
+        label: "Continue with Google",
+        shortLabel: "Google",
+        size: "large" as const,
+        icon: null,
+        onPress: () => undefined,
+        testID: "google-sign-in",
+      },
+      {
+        id: "passkey",
+        label: "Passkey",
+        size: "large" as const,
+        icon: null,
+        onPress: () => undefined,
+        testID: "sign-in-passkey",
+      },
+      {
+        id: "github",
+        label: "Continue with GitHub",
+        size: "compact" as const,
+        icon: null,
+        onPress: () => undefined,
+        testID: "oauth-sign-in-github",
+      },
+      {
+        id: "gitlab",
+        label: "Continue with GitLab",
+        size: "compact" as const,
+        icon: null,
+        onPress: () => undefined,
+        testID: "oauth-sign-in-gitlab",
+      },
+      {
+        id: "magic_link",
+        label: "Email link",
+        size: "compact" as const,
+        icon: null,
+        onPress: () => undefined,
+        testID: "sign-in-method-magic-link",
+      },
+    ];
+    const compactTree = hostTree(
+      <AuthMethods items={items} dividerLabel="or" isWide={false} />,
+      withProviders(),
+    );
+    expect(allText(compactTree)).toContain("Continue with Google");
+    expect(allText(compactTree)).toContain("Passkey");
+    expect(allText(compactTree)).not.toContain("Continue with GitHub");
+
+    const wideTree = hostTree(
+      <AuthMethods items={items} dividerLabel="or" isWide={true} />,
+      withProviders(),
+    );
+    expect(allText(wideTree)).toContain("Google");
+    expect(allText(wideTree)).not.toContain("Continue with Google");
+    const compactRow = Arr.findFirst(
+      findAll<{ testID?: string }>(wideTree, "View"),
+      (el) => el.props.testID === "auth-methods-compact",
+    );
+    expect(Option.isSome(compactRow)).toBe(true);
+  });
+
+  test("SignUpScreen reuses login shell and unified auth methods without language or method tabs", () => {
+    const tree = hostTree(<SignUpScreen authClient={fakeAuthClient()} />, withProviders());
+    const text = allText(tree);
+    expect(text).toContain("Create your account");
+    expect(text).toContain("Passkey");
+    expect(text).toContain("Already have an account?");
+    expect(text).not.toContain("Use a password");
+    expect(text).not.toContain("Use a passkey");
+    expect(text).not.toContain("Language");
+    expect(text).not.toContain("Čeština");
+    const pressables = findAll<{ testID?: string }>(tree, "Pressable");
+    expect(Arr.some(pressables, (el) => el.props.testID === "sign-up-method-passkey")).toBe(true);
+    expect(Arr.some(pressables, (el) => el.props.testID === "sign-up-to-signin")).toBe(true);
+  });
+
+  test("SignUpScreen renders invitation note, locks email, and hides passkey toggle when invited", () => {
     const tree = hostTree(
       <SignUpScreen
         invitation="inv-123"
@@ -167,6 +282,73 @@ describe("auth screens", () => {
     );
     expect(emailInput?.props.value).toBe("invited@kvitbit.cz");
     expect(emailInput?.props.editable).toBe(false);
+    const pressables = findAll<{ testID?: string }>(tree, "Pressable");
+    expect(Arr.some(pressables, (el) => el.props.testID === "sign-up-method-passkey")).toBe(false);
+  });
+
+  test("buildSignUpMethods scales OAuth and passkey toggle into 2 large plus compact row on overflow", () => {
+    const { t, local } = makeI18n("en", () => undefined);
+    const selected: string[] = [];
+    const modes: string[] = [];
+
+    const openOverflow = buildSignUpMethods({
+      t,
+      local,
+      method: "password",
+      invited: false,
+      busy: false,
+      oauthDisabled: false,
+      providers: ["github", "google", "gitlab"],
+      onSelectOAuth: (p) => selected.push(p),
+      onChangeMethod: (m) => modes.push(m),
+    });
+    expect(Arr.map(openOverflow, (item) => `${item.id}:${item.size}`)).toEqual([
+      "google:large",
+      "passkey:large",
+      "github:compact",
+      "gitlab:compact",
+    ]);
+    openOverflow[0]?.onPress();
+    openOverflow[1]?.onPress();
+    expect(selected).toEqual(["google"]);
+    expect(modes).toEqual(["passkey"]);
+
+    const passkeyMode = buildSignUpMethods({
+      t,
+      local,
+      method: "passkey",
+      invited: false,
+      busy: false,
+      oauthDisabled: true,
+      providers: ["google"],
+      onSelectOAuth: () => undefined,
+      onChangeMethod: (m) => modes.push(m),
+    });
+    expect(Arr.map(passkeyMode, (item) => `${item.id}:${item.size}`)).toEqual([
+      "password:large",
+      "google:large",
+    ]);
+    expect(passkeyMode[1]?.disabled).toBe(true);
+    passkeyMode[0]?.onPress();
+    expect(modes).toEqual(["passkey", "password"]);
+
+    const invitedOverflow = buildSignUpMethods({
+      t,
+      local,
+      method: "password",
+      invited: true,
+      busy: false,
+      oauthDisabled: false,
+      providers: ["github", "google", "gitlab", "chatgpt"],
+      onSelectOAuth: () => undefined,
+      onChangeMethod: () => undefined,
+    });
+    expect(Arr.map(invitedOverflow, (item) => `${item.id}:${item.size}`)).toEqual([
+      "google:large",
+      "github:large",
+      "gitlab:compact",
+      "chatgpt:compact",
+    ]);
   });
 
   test("CheckEmailScreen displays address and triggers resend when cooldown is 0", async () => {

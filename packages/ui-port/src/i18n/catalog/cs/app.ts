@@ -85,7 +85,6 @@ export const app = {
   "onboarding.wizard.nothingSaved": "Nic se neuloží, dokud nedokončíte poslední krok.",
 
   "dashboard.title": "Přehled",
-  "dashboard.greeting": "Dobrý den, {name}",
   "dashboard.tile.revenue": "Tržby",
   "dashboard.tile.unpaid": "Neuhrazeno",
   "dashboard.tile.overdue": "Po splatnosti",

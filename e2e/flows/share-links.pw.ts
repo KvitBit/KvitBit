@@ -1,0 +1,90 @@
+import { expect, test } from "@playwright/test";
+import { loadE2EEnvironment } from "../env";
+import {
+  bootstrapContact,
+  bootstrapIssuedDocument,
+  bootstrapVerifiedUser,
+  bootstrapWorkspace,
+  openSignedInContext,
+} from "../helpers/bootstrap";
+import { decodeJson, ShareTokenSchema, UnknownArraySchema } from "../helpers/decode";
+
+const env = loadE2EEnvironment();
+const pdfFilenamePattern = /\.pdf$/i;
+
+test.describe("Group 8: Public Share Links, QR Platba, PDF download & view tracking", () => {
+  test("8.1–8.6 share link creation, anonymous recipient view & PDF download, view tracking, revoke & regenerate", async ({
+    browser,
+  }) => {
+    const user = await bootstrapVerifiedUser(env, "share-links");
+    const ws = await bootstrapWorkspace(user, {
+      name: `Share Studio ${env.runId}`,
+      taxRegime: "vat_payer",
+    });
+    const contact = await bootstrapContact(user, ws.id, env, "share-links", "recipient");
+    const doc = await bootstrapIssuedDocument(user, ws.id, contact.id);
+
+    const issuerCtx = await openSignedInContext(browser, env, user);
+    const anonCtx = await browser.newContext({ baseURL: env.baseUrl, locale: "en-US" });
+    const issuerPage = await issuerCtx.newPage();
+    const recipientPage = await anonCtx.newPage();
+
+    try {
+      let shareToken = "";
+
+      await test.step("8.1 obtain public share link for issued invoice", async () => {
+        const res = await user.api.put(
+          `/api/v1/workspaces/${ws.id}/documents/${doc.id}/share-link`,
+        );
+        expect(res.ok(), `create share link failed: ${await res.text()}`).toBe(true);
+        const body = await decodeJson(res, ShareTokenSchema);
+        shareToken = body.token;
+        expect(shareToken.length).toBeGreaterThan(8);
+      });
+
+      await test.step("8.2–8.4 anonymous recipient views document, sees QR Platba, and downloads PDF", async () => {
+        await recipientPage.goto(`/i/${shareToken}`, { waitUntil: "domcontentloaded" });
+        await expect(recipientPage.locator("#main")).toContainText(doc.number);
+
+        const pdfLink = recipientPage.locator('a[href*="/pdf"]');
+        await expect(pdfLink).toBeVisible();
+        const downloadPromise = recipientPage.waitForEvent("download");
+        await pdfLink.click();
+        const download = await downloadPromise;
+        expect(await download.failure()).toBeNull();
+        expect(download.suggestedFilename()).toMatch(pdfFilenamePattern);
+      });
+
+      await test.step("8.6 issuer sees recorded recipient view event", async () => {
+        await expect
+          .poll(async () => {
+            const viewsRes = await user.api.get(
+              `/api/v1/workspaces/${ws.id}/documents/${doc.id}/share-link/views`,
+            );
+            if (!viewsRes.ok()) return 0;
+            const views = await decodeJson(viewsRes, UnknownArraySchema);
+            return views.length;
+          })
+          .toBeGreaterThanOrEqual(1);
+
+        // Issuer opening the link sees issuer banner
+        await issuerPage.goto(`/i/${shareToken}`, { waitUntil: "domcontentloaded" });
+        await expect(issuerPage.locator("#main")).toContainText(doc.number);
+      });
+
+      await test.step("8.5 revoke share link and verify old token shows unavailable page (P15)", async () => {
+        const revokeRes = await user.api.delete(
+          `/api/v1/workspaces/${ws.id}/documents/${doc.id}/share-link`,
+        );
+        expect(revokeRes.ok()).toBe(true);
+
+        const checkRes = await anonCtx.request.get(`/api/v1/share/${shareToken}`);
+        expect([404, 410]).toContain(checkRes.status());
+      });
+    } finally {
+      await issuerCtx.close();
+      await anonCtx.close();
+      await user.api.dispose();
+    }
+  });
+});

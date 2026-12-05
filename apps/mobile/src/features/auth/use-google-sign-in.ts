@@ -22,13 +22,13 @@ import { fromMobilePromise } from "../../runtime/request-intent";
 import type { Session } from "../../session/session-context";
 import { useSession } from "../../session/session-provider";
 import { forkFeatureEffect } from "../ui-effect";
-import type { GoogleSignInProps } from "./google-sign-in-button";
 import {
   type OAuthMobileError,
   oauthCallbackCode,
   oauthCallbackError,
   oauthCallbackFor,
 } from "./google-sign-in-link";
+import type { GoogleSignInProps } from "./use-sign-in-oauth";
 
 const encodeVerifier = Schema.encodeEffect(Schema.Uint8ArrayFromBase64Url);
 const preparedTicket = Schema.Struct({ ticket: Schema.String });

@@ -42,12 +42,16 @@ export default {
       entry: ["src/{main,migrate,worker}.ts", "test/**/*.{test,integration}.ts"],
     },
     "apps/web": {
-      entry: ["test/**/*.test.ts", "e2e/**/*.spec.ts", "e2e/render.ts"],
+      entry: ["test/**/*.test.ts"],
       project: ["**/*.{js,cjs,mjs,jsx,ts,cts,mts,tsx,etsx}"],
-      playwright: { config: ["e2e/playwright.config.ts"] },
     },
     "infra/alchemy": {
-      entry: ["alchemy.run.ts", "src/mail-forwarder/server.ts", "test/**/*.test.ts"],
+      entry: [
+        "alchemy.run.ts",
+        "preview.run.ts",
+        "src/mail-forwarder/server.ts",
+        "test/**/*.test.ts",
+      ],
     },
     "packages/ui-port": { entry: ["test/**/*.test.ts", "test/theme/generate-default-theme.ts"] },
     "packages/effect-ui-jsx": {

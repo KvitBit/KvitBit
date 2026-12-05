@@ -14,6 +14,7 @@ export interface TextFieldProps
   readonly supporting?: string;
   readonly disabled?: boolean;
   readonly trailing?: ReactNode;
+  readonly labelAction?: ReactNode;
 }
 
 /** M3 outlined text field: label above, error below with an accessible live region. */
@@ -23,6 +24,7 @@ export function TextField({
   supporting,
   disabled,
   trailing,
+  labelAction,
   ...input
 }: TextFieldProps) {
   const theme = useTheme();
@@ -32,9 +34,18 @@ export function TextField({
   const state = hasError ? "error" : focused === true ? "focused" : "idle";
   return (
     <View className="gap-1">
-      <Text variant="labelMedium" color={hasError ? "error" : "onSurfaceVariant"}>
-        {label}
-      </Text>
+      {labelAction === undefined ? (
+        <Text variant="labelMedium" color={hasError ? "error" : "onSurfaceVariant"}>
+          {label}
+        </Text>
+      ) : (
+        <View className="flex-row items-center justify-between gap-2">
+          <Text variant="labelMedium" color={hasError ? "error" : "onSurfaceVariant"}>
+            {label}
+          </Text>
+          {labelAction}
+        </View>
+      )}
       <View className={fieldBoxVariants({ state, disabled: disabled === true })}>
         <TextInput
           {...input}
