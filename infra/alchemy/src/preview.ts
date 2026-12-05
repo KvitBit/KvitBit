@@ -111,10 +111,13 @@ const previewLabels = (config: PreviewStackConfig) => ({
  * 2. Starts Mailpit (`axllent/mailpit`) on `--network host` with Basic Auth (`e2e:<password>`).
  * 3. Authenticates Docker to Artifact Registry and starts `kvitbit worker` (`cluster` mode) pointing at local Mailpit SMTP.
  */
-export const buildPreviewRunnerStartupScript = (
-  config: PreviewStackConfig,
-  blobsBucket: string,
-) => {
+export const buildPreviewRunnerStartupScript = ({
+  config,
+  blobsBucket,
+}: {
+  config: PreviewStackConfig;
+  blobsBucket: string;
+}) => {
   const names = previewResourceNames(config);
   const arHost = `${config.region}-docker.pkg.dev`;
   return `#!/bin/bash
@@ -207,7 +210,7 @@ export const declarePreviewStack = Effect.fn("KvitbitPreviewStack.declare")(func
     serviceAccount: names.runtimeServiceAccount,
     oauthScopes: ["https://www.googleapis.com/auth/cloud-platform"],
     metadata: {
-      "startup-script": buildPreviewRunnerStartupScript(config, names.blobsBucket),
+      "startup-script": buildPreviewRunnerStartupScript({ config, blobsBucket: names.blobsBucket }),
     },
   });
 

@@ -16,14 +16,20 @@ const env = loadE2EEnvironment();
 test.describe("Group 7: Payments, manual reminders & automatic overdue reminder sweep", () => {
   test("7.1–7.5 record/remove payment, configure reminders, send manual & automatic overdue reminder (E06)", async ({
     browser,
-  }) => {
+  }, testInfo) => {
     const mailpit = new MailpitClient(env);
     const user = await loadSharedUser(env);
     const ws = await bootstrapWorkspace(user, {
       name: `Receivables Co ${env.runId}`,
       taxRegime: "non_vat_payer",
     });
-    const contact = await bootstrapContact(user, ws.id, env, "payments-reminders", "debtor");
+    const contact = await bootstrapContact(
+      user,
+      ws.id,
+      env,
+      "payments-reminders",
+      `debtor-${testInfo.retry}`,
+    );
     const ctx = await openSignedInContext(browser, env, user);
     const page = await ctx.newPage();
 

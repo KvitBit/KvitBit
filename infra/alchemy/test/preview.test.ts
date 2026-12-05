@@ -65,7 +65,10 @@ describe("preview Alchemy stack config", () => {
       throw new Error("Expected valid preview stack config");
     }
 
-    const script = buildPreviewRunnerStartupScript(exit.value, "preview-blobs");
+    const script = buildPreviewRunnerStartupScript({
+      config: exit.value,
+      blobsBucket: "preview-blobs",
+    });
     expect(script).toContain("MP_UI_BIND_ADDR=127.0.0.1:8025");
     expect(script).not.toContain("--dport 8025");
     expect(script).toContain("-s 10.20.0.0/20 --dport 1025 -j ACCEPT");
