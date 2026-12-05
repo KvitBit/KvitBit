@@ -1,5 +1,5 @@
 [Unit]
-Description=Run the Kvitbit issue pool every five minutes
+Description=Schedule kvitbit-issue-pool
 
 [Timer]
 OnCalendar=*-*-* *:00/5:00

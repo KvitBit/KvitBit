@@ -75,6 +75,7 @@
     "@types/bun": "1.4.5",
     "crapload": "github:totalolage/crapload",
     "effect": "4.2.0",
+    "issue-pool-dispatcher": "github:totalolage/issue-pool-dispatcher",
     "knip": "6.48.0",
     "turbo": "2.11.13",
     "typescript": "6.0.2"

@@ -102,7 +102,11 @@
       "outputs": ["formal/*.tsbuildinfo"]
     },
     "//#test:issue-pool": {
-      "inputs": ["scripts/issue-pool/**", "!scripts/issue-pool/*.tsbuildinfo"],
+      "inputs": [
+        "issue-pool.config.ts",
+        "scripts/issue-pool/**",
+        "!scripts/issue-pool/*.tsbuildinfo"
+      ],
       "outputs": []
     },
     "//#test:cache-graph": {

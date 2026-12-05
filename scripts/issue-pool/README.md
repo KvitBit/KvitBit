@@ -26,8 +26,9 @@ seconds out with `systemd-run`. The dispatcher skips threads with an active
 run, so a pass started inside the turn would see nothing. The five-minute
 timer remains the fallback.
 
-`--authorize-approval EVENT_ID` remains for operators. It authorizes a parked
+`bunx issue-pool approve EVENT_ID --apply --state ...` remains for operators. It authorizes a parked
 event without a thread reply and uses the service's state file and lock.
+Configuration lives in `issue-pool.config.ts` and runs via `issue-pool-dispatcher`.
 If someone removes the approval label before a verified handoff, re-add
 `approval-needed` to queue a fresh decision.
 
