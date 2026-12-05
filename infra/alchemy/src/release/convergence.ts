@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { KVITBIT_PROD_DEFAULTS } from "../config";
 import type { CloudRunTarget } from "./cloud-run";
 import type { ConvergencePort } from "./orchestrator";
 import { command, config, decode, failure, json } from "./support";
@@ -12,6 +13,7 @@ const whitespace = /\s+/;
 
 const instanceMetadata = decode(
   Schema.Struct({
+    status: Schema.String,
     metadata: Schema.Struct({
       items: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.String })),
     }),
@@ -27,14 +29,14 @@ const instance = Effect.fn(function* (
   digest: string,
 ) {
   const flags = ["--project", project, "--zone", zone] as const;
-  const { metadata } = yield* command([
+  const { metadata, status } = yield* command([
     "gcloud",
     "compute",
     "instances",
     "describe",
     name,
     ...flags,
-    "--format=json(metadata.items)",
+    "--format=json(status,metadata.items)",
   ]).pipe(Effect.flatMap(json), Effect.flatMap(instanceMetadata));
   const values = new Map(Arr.map(metadata.items, ({ key, value }) => [key, value] as const));
   const keys = mailbox
@@ -42,6 +44,7 @@ const instance = Effect.fn(function* (
     : ["kvitbit-worker-config-sha"];
   const expected = Arr.map(keys, (key) => values.get(key) ?? "");
   if (
+    status !== "RUNNING" ||
     Arr.some(expected, (value) => value === "") ||
     (!mailbox && values.get("kvitbit-image-digest") !== digest)
   ) {
@@ -67,25 +70,41 @@ const instance = Effect.fn(function* (
   yield* probe.pipe(Effect.retry({ schedule: Schedule.spaced("10 seconds"), times: 17 }));
 });
 
+const verifyRunnerInventory = Effect.fn(function* (target: CloudRunTarget, zone: string) {
+  const names = yield* command([
+    "gcloud",
+    "compute",
+    "instances",
+    "list",
+    "--project",
+    target.project,
+    "--zones",
+    zone,
+    `--filter=labels.app=kvitbit AND labels.stage=${target.stage} AND labels.workload=runner`,
+    "--format=value(name)",
+  ]);
+  const countText = yield* config(
+    Config.String("KVITBIT_RUNNER_COUNT").pipe(Config.withDefault("")),
+  );
+  const count = Str.trim(countText) === "" ? KVITBIT_PROD_DEFAULTS.runnerCount : Number(countText);
+  const configured = Arr.makeBy(count, (index) => `kvitbit-${target.stage}-runner-${index}`);
+  const deployed = names === "" ? [] : Str.split(names, whitespace);
+  if (
+    deployed.length !== configured.length ||
+    Arr.some(configured, (name) => !Arr.contains(deployed, name))
+  ) {
+    return yield* failure("Deployed Kvitbit runners differ from the release configuration");
+  }
+  return configured;
+});
+
 export function makeConvergence(target: CloudRunTarget): ConvergencePort {
   return {
     verify: Effect.fn(function* (release) {
       const zone = yield* config(Config.String("KVITBIT_GCP_ZONE"));
-      const names = yield* command([
-        "gcloud",
-        "compute",
-        "instances",
-        "list",
-        "--project",
-        target.project,
-        "--zones",
-        zone,
-        `--filter=labels.app=kvitbit AND labels.stage=${target.stage} AND labels.workload=runner`,
-        "--format=value(name)",
-      ]);
-      if (names === "") return yield* failure("No Kvitbit runner instances found");
+      const configured = yield* verifyRunnerInventory(target, zone);
       yield* Effect.forEach(
-        Str.split(names, whitespace),
+        configured,
         (name) => instance(target.project, name, zone, false, release.imageDigest),
         {
           concurrency: 4,

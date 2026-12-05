@@ -6,6 +6,7 @@ import * as Record from "effect/Record";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { parseOptionalBoolean } from "../deploy-preflight";
 import { observeResendDomain } from "../resources/resend";
 import type { CloudRunTarget } from "./cloud-run";
 import { command, config, decode, failure, json, request, responseJson } from "./support";
@@ -68,18 +69,20 @@ const checkDns = Effect.fn(function* (
   );
 });
 
+const oauthEnabled = Effect.fn(function* (provider: string) {
+  const name = `KVITBIT_ENABLE_${Str.toUpperCase(provider)}_OAUTH_SECRETS`;
+  const raw = yield* config(Config.String(name).pipe(Config.withDefault("")));
+  const parsed = parseOptionalBoolean(raw, false);
+  if (!parsed.ok) return yield* failure(`Invalid OAuth secret flag ${name}`);
+  return parsed.value;
+});
+
 const checkOAuth = (target: CloudRunTarget, shell: typeof command) =>
   Effect.forEach(
     ["google", "github", "gitlab", "chatgpt"],
     Effect.fn(function* (provider) {
       const enabled =
-        provider === "google"
-          ? target.stage === "prod"
-          : yield* config(
-              Config.Boolean(`KVITBIT_ENABLE_${Str.toUpperCase(provider)}_OAUTH_SECRETS`).pipe(
-                Config.withDefault(false),
-              ),
-            );
+        provider === "google" ? target.stage === "prod" : yield* oauthEnabled(provider);
       if (!enabled) return;
       for (const suffix of ["id", "secret"]) {
         const secret = `kvitbit-${target.stage}-${provider}-client-${suffix}`;
