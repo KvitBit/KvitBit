@@ -627,6 +627,9 @@ describe("DashboardContent", () => {
     );
     expect(text).toContain("Recent activity");
     expect(text).toContain("Recent documents");
+    expect(text).toContain("Novák s.r.o.");
+    expect(text).toContain(formatMoney("en", sampleDoc.total));
+    expect(text).toContain("2026-0042");
     expect(text).toContain("Sent");
     expect(text).toContain("Viewed");
     expect(text).toContain("Payment recorded");

@@ -1,6 +1,12 @@
 import type { WorkspaceSummary } from "@kvitbit/domain/contract";
 import type { Remote } from "@kvitbit/ui-port/api";
-import { formatDate, formatDateTime, formatMoney, parseIsoDate } from "@kvitbit/ui-port/format";
+import {
+  documentRowTitle,
+  formatDate,
+  formatDateTime,
+  formatMoney,
+  parseIsoDate,
+} from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import type { Route } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
@@ -370,23 +376,31 @@ function ContactDocuments(
             </Card>
           ) : (
             <Card density="list">
-              {Arr.map(docs, (doc) => (
-                <ListRow
-                  key={doc.id}
-                  leading={FileText}
-                  title={doc.number ?? t(enumKey({ name: "documentKind", value: doc.kind }))}
-                  subtitle={formatDate({ locale, date: doc.issuedOn })}
-                  trailing={formatMoney(locale, doc.total)}
-                  badge={
-                    doc.overdue ? (
-                      <Badge tone="warning" label={t("enum.badge.overdue")} />
-                    ) : undefined
-                  }
-                  onPress={() =>
-                    props.onNavigate({ _tag: "Document", ws, id: doc.id, tab: "preview" })
-                  }
-                />
-              ))}
+              {Arr.map(docs, (doc) => {
+                const row = documentRowTitle({
+                  omitContact: true,
+                  number: doc.number,
+                  date: formatDate({ locale, date: doc.issuedOn }),
+                  draftLabel: t(enumKey({ name: "documentKind", value: doc.kind })),
+                });
+                return (
+                  <ListRow
+                    key={doc.id}
+                    leading={FileText}
+                    title={row.title}
+                    subtitle={row.meta}
+                    trailing={formatMoney(locale, doc.total)}
+                    badge={
+                      doc.overdue ? (
+                        <Badge tone="warning" label={t("enum.badge.overdue")} />
+                      ) : undefined
+                    }
+                    onPress={() =>
+                      props.onNavigate({ _tag: "Document", ws, id: doc.id, tab: "preview" })
+                    }
+                  />
+                );
+              })}
             </Card>
           )
         }

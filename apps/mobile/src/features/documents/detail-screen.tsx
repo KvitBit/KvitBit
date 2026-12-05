@@ -1,4 +1,5 @@
 import { DocumentId, type Locale, type PdfTemplate } from "@kvitbit/domain/contract";
+import { documentSingleLineTitle } from "@kvitbit/ui-port/format";
 import type { DocumentDialog } from "@kvitbit/ui-port/view-models";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -10,6 +11,7 @@ import { useTransfer } from "../../platform/transfer";
 import { useApi } from "../../runtime/api-runtime";
 import { Banner, type Choice, RemoteView, Screen, useOverlay } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
+import { parseContactSnapshot } from "./codecs";
 import { type DetailDialog, makeDetailActions, type RemovingPayment } from "./detail-actions";
 import { DetailContent } from "./detail-content";
 import { type DetailTab, useDetailRemotes } from "./detail-remotes";
@@ -88,7 +90,11 @@ export function DocumentDetailScreen() {
     <Screen
       title={
         docRemote.state._tag === "Ready"
-          ? (docRemote.state.value.number ?? t("documents.list.draftNumber"))
+          ? documentSingleLineTitle({
+              contactName: parseContactSnapshot(docRemote.state.value.contact).name,
+              number: docRemote.state.value.number,
+              draftLabel: t("documents.list.draftNumber"),
+            })
           : t("documents.list.title")
       }
       back={() =>

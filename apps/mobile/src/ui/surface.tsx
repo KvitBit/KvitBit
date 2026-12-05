@@ -1,3 +1,4 @@
+import * as Predicate from "effect/Predicate";
 import { ChevronRight } from "lucide-react-native";
 import * as React from "react";
 import { createContext, isValidElement, type ReactNode, useContext } from "react";
@@ -6,6 +7,7 @@ import { useTheme } from "../theme/theme-provider";
 import { MarkLoader } from "./brand-loader";
 import { Button } from "./button";
 import { Icon, type IconComponent } from "./icon";
+import { MetaLine } from "./meta-line";
 import { badgeTextVariants, badgeVariants, bannerVariants, cardVariants, cn } from "./styles";
 import { Text } from "./text";
 
@@ -88,7 +90,8 @@ export function Section(props: {
 
 export interface ListRowProps {
   readonly title: string;
-  readonly subtitle?: string;
+  /** Plain subtitle string or atomic metadata segments that wrap in place of ` · `. */
+  readonly subtitle?: string | ReadonlyArray<string>;
   /** Right-aligned value (an amount) in tabular figures. */
   readonly trailing?: string;
   readonly trailingSub?: string;
@@ -111,10 +114,12 @@ export function ListRow(props: ListRowProps) {
         <Text variant="row" numberOfLines={1}>
           {props.title}
         </Text>
-        {props.subtitle === undefined ? null : (
+        {props.subtitle === undefined ? null : Predicate.isString(props.subtitle) ? (
           <Text variant="meta" color="onSurfaceVariant" numberOfLines={2}>
             {props.subtitle}
           </Text>
+        ) : (
+          <MetaLine parts={props.subtitle} />
         )}
       </View>
       <View className="items-end gap-0.5">

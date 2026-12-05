@@ -11,7 +11,7 @@ import type {
   WorkspaceSummary,
 } from "@kvitbit/domain/contract";
 import { cleanFilters, describeError, filterHash } from "@kvitbit/ui-port/api";
-import { formatDate, formatMoney } from "@kvitbit/ui-port/format";
+import { documentRowTitle, formatDate, formatMoney } from "@kvitbit/ui-port/format";
 import { enumKey, type Translator } from "@kvitbit/ui-port/i18n";
 import { DocumentListQuery } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
@@ -419,13 +419,18 @@ function DocumentRow({
   const status = documentStatusBadge(doc.status, t);
   const settlement = settlementBadge(doc.settlement, doc.overdue, t);
   const kind = kindBadge(doc.kind, t);
-  const number = doc.number ?? t("documents.list.draftNumber");
-  const dates = `${formatDate({ locale, date: doc.issuedOn })} · ${t("documents.list.column.due")} ${formatDate({ locale, date: doc.dueOn })}`;
+  const row = documentRowTitle({
+    contactName: doc.contact.name,
+    number: doc.number,
+    date: formatDate({ locale, date: doc.issuedOn }),
+    extraMeta: [`${t("documents.list.column.due")} ${formatDate({ locale, date: doc.dueOn })}`],
+    fallbackLabel: t("documents.list.draftNumber"),
+  });
   return (
     <ListRow
       testID={`document-row-${doc.id}`}
-      title={number}
-      subtitle={`${doc.contact.name} · ${dates}`}
+      title={row.title}
+      subtitle={row.meta}
       trailing={formatMoney(locale, doc.total)}
       leading={doc.locked ? Lock : Search}
       badge={

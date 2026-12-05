@@ -332,7 +332,7 @@ describe("reports screen and API/export integration", () => {
     </TestProviders>
   );
 
-  test("ReportsScreen renders selector, period picker and CSV/PDF export actions via hostTree", () => {
+  test("ReportsScreen renders selector, period picker and CSV/PDF export actions via hostTree", async () => {
     const text = allText(
       hostTree(
         <ReportsScreen report="vat_summary" initialPeriod={Period.make("2026-11")} />,
@@ -346,6 +346,43 @@ describe("reports screen and API/export integration", () => {
     expect(text).toContain("2026-11");
     expect(text).toContain("Export CSV");
     expect(text).toContain("Export PDF");
+
+    const { ReportBody } = await import("./report-body");
+    const receivables = decodeReportView(
+      ReportView.make({
+        report: "receivables",
+        asOf: IsoDate.make("2026-11-30"),
+        buckets: [
+          {
+            bucket: "1_30",
+            count: 1,
+            total: { amount: "9500.00", currency: "CZK" },
+            documents: [
+              {
+                id: DOC_1,
+                kind: "invoice",
+                number: "2026-0001",
+                contact: { id: null, name: "Acme s.r.o." },
+                currency: "CZK",
+                dueOn: IsoDate.make("2026-11-10"),
+                daysOverdue: 20,
+                outstanding: { amount: "9500.00", currency: "CZK" },
+                outstandingCzk: { amount: "9500.00", currency: "CZK" },
+              },
+            ],
+          },
+        ],
+        total: { amount: "9500.00", currency: "CZK" },
+        overdue: { total: { amount: "9500.00", currency: "CZK" }, count: 1 },
+      }),
+      "receivables",
+    );
+    const bodyText = allText(
+      hostTree(<ReportBody data={receivables} workspaceSlug={WORKSPACE.slug} />, within),
+    );
+    expect(bodyText).toContain("Acme s.r.o.");
+    expect(bodyText).toContain("2026-0001");
+    expect(bodyText).toContain("10 Nov 2026");
   });
 
   test("end-to-end API + Transfer runtime runs VAT, profit, receivables and exports CSV/PDF", async () => {
