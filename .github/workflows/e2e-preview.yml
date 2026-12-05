@@ -1,0 +1,276 @@
+name: Kvitbit Preview E2E
+
+# Provisions a dedicated disposable prod-mirror preview deploy (Neon schema-only branch +
+# Alchemy preview stack: Cloud Run cluster server, GCE Effect Cluster runner + Mailpit SMTP sink,
+# ephemeral GCS bucket), runs the requested Playwright E2E flow tags concurrently, publishes
+# `Kvitbit E2E` commit status for PRs, and tears down every disposable resource in `always()`.
+on:
+  workflow_dispatch:
+    inputs:
+      head_sha:
+        description: Full commit SHA to build and test
+        type: string
+        required: true
+      head_ref:
+        description: Branch ref name
+        type: string
+        default: main
+        required: false
+      pr_number:
+        description: PR number (empty for nightly/manual runs)
+        type: string
+        default: ""
+        required: false
+      flows:
+        description: Comma-separated E2E flow tags or 'all'
+        type: string
+        default: all
+        required: true
+      trigger:
+        description: Trigger source (pr, nightly, manual)
+        type: choice
+        options: [pr, nightly, manual]
+        default: manual
+        required: false
+
+permissions: {}
+
+jobs:
+  preview-e2e:
+    name: Preview E2E (${{ inputs.flows }})
+    if: github.repository_id == '1467990305'
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 45
+    environment: preview-e2e
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: read
+      statuses: write
+    env:
+      GCP_PROJECT_ID: ${{ vars.PREVIEW_GCP_PROJECT_ID }}
+      GCP_PROJECT_NUMBER: ${{ vars.PREVIEW_GCP_PROJECT_NUMBER }}
+      GCP_REGION: ${{ vars.PREVIEW_GCP_REGION }}
+      GCP_ZONE: ${{ vars.PREVIEW_GCP_ZONE }}
+      ALCHEMY_STATE_BUCKET: ${{ vars.PREVIEW_ALCHEMY_STATE_BUCKET }}
+      PREVIEW_NEON_PROJECT_ID: ${{ vars.PREVIEW_NEON_PROJECT_ID }}
+      PREVIEW_NEON_PARENT_BRANCH_ID: ${{ vars.PREVIEW_NEON_PARENT_BRANCH_ID }}
+      KVITBIT_PREVIEW_ID: r${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Checkout candidate SHA
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.head_sha }}
+          persist-credentials: false
+
+      - name: Checkout trusted E2E status publisher
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .kvitbit-e2e-flows
+          persist-credentials: false
+          sparse-checkout: .github/actions/kvitbit-e2e-flows
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Authenticate to preview GCP project (OIDC)
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.PREVIEW_GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.PREVIEW_GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.PREVIEW_GCP_DEPLOYER_SERVICE_ACCOUNT }}
+
+      - name: Mint Alchemy OAuth access token
+        id: alchemy-auth
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.PREVIEW_GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.PREVIEW_GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.PREVIEW_GCP_DEPLOYER_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_lifetime: 3600s
+          create_credentials_file: false
+
+      - uses: google-github-actions/setup-gcloud@v3
+
+      - name: Configure Docker auth for preview Artifact Registry
+        run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Build and push exact-SHA preview image
+        id: image
+        run: |
+          set -euo pipefail
+          IMAGE_TAG="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/kvitbit/kvitbit:p-${KVITBIT_PREVIEW_ID}"
+          docker build --platform linux/amd64 -t "$IMAGE_TAG" .
+          docker push "$IMAGE_TAG"
+          DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE_TAG")"
+          echo "ref=$DIGEST" >> "$GITHUB_OUTPUT"
+          echo "tag=$IMAGE_TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Create disposable schema-only Neon branch
+        id: neon
+        env:
+          NEON_PREVIEW_API_KEY: ${{ secrets.NEON_PREVIEW_API_KEY }}
+        run: bun scripts/e2e-preview/neon-branch.ts create
+
+      - name: Run Drizzle and Cluster migrations on preview branch
+        env:
+          DATABASE_URL: ${{ steps.neon.outputs.database_url }}
+          DATABASE_URL_UNPOOLED: ${{ steps.neon.outputs.database_direct_url }}
+        run: bun apps/server/src/migrate.ts
+
+      - name: Generate ephemeral per-run preview secrets
+        id: secrets
+        run: |
+          set -euo pipefail
+          auth_secret="$(openssl rand -hex 32)"
+          altcha_key="$(openssl rand -hex 32)"
+          secrets_key="k1:$(openssl rand -base64 32)"
+          mailpit_pw="$(openssl rand -hex 24)"
+          echo "::add-mask::$auth_secret"
+          echo "::add-mask::$altcha_key"
+          echo "::add-mask::$secrets_key"
+          echo "::add-mask::$mailpit_pw"
+          {
+            echo "better_auth_secret=$auth_secret"
+            echo "altcha_hmac_key=$altcha_key"
+            echo "secrets_keys=$secrets_key"
+            echo "mailpit_password=$mailpit_pw"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Deploy disposable Alchemy preview stack
+        id: deploy
+        working-directory: infra/alchemy
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.alchemy-auth.outputs.access_token }}
+          GOOGLE_PROJECT_ID: ${{ vars.PREVIEW_GCP_PROJECT_ID }}
+          KVITBIT_PREVIEW_IMAGE_REF: ${{ steps.image.outputs.ref }}
+          DATABASE_URL: ${{ steps.neon.outputs.database_url }}
+          RUNNER_DATABASE_URL_UNPOOLED: ${{ steps.neon.outputs.database_direct_url }}
+          BETTER_AUTH_SECRET: ${{ steps.secrets.outputs.better_auth_secret }}
+          ALTCHA_HMAC_KEY: ${{ steps.secrets.outputs.altcha_hmac_key }}
+          KVITBIT_SECRETS_KEYS: ${{ steps.secrets.outputs.secrets_keys }}
+          MAILPIT_UI_PASSWORD: ${{ steps.secrets.outputs.mailpit_password }}
+          KVITBIT_PREVIEW_SWEEP_INTERVAL_SECONDS: "15"
+        run: |
+          set -euo pipefail
+          bunx alchemy deploy --yes --config preview.run.ts --stage "preview-${KVITBIT_PREVIEW_ID}"
+          SERVER_URL="https://kvitbit-p-${KVITBIT_PREVIEW_ID}-srv-${GCP_PROJECT_NUMBER}.${GCP_REGION}.run.app"
+          RUNNER_EXT_IP="$(gcloud compute instances describe "kvitbit-p-${KVITBIT_PREVIEW_ID}-runner" \
+            --project "$GCP_PROJECT_ID" --zone "$GCP_ZONE" \
+            --format='get(networkInterfaces[0].accessConfigs[0].natIP)')"
+          echo "server_url=$SERVER_URL" >> "$GITHUB_OUTPUT"
+          echo "mailpit_url=http://${RUNNER_EXT_IP}:8025" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for preview server, cluster runner, and Mailpit readiness
+        env:
+          SERVER_URL: ${{ steps.deploy.outputs.server_url }}
+          MAILPIT_URL: ${{ steps.deploy.outputs.mailpit_url }}
+          MAILPIT_PW: ${{ steps.secrets.outputs.mailpit_password }}
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 60); do
+            if curl -fsS "${SERVER_URL}/readyz" >/dev/null 2>&1 && \
+               curl -fsS -u "e2e:${MAILPIT_PW}" "${MAILPIT_URL}/api/v1/info" >/dev/null 2>&1; then
+              echo "Preview server and Mailpit are ready."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Preview server or Mailpit did not become ready in time."
+          exit 1
+
+      - uses: actions/cache@v4
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('bun.lock') }}
+
+      - name: Ensure Playwright Chromium
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+            bunx --no-install playwright install-deps chromium
+          else
+            bunx --no-install playwright install --with-deps chromium
+          fi
+
+      - name: Run Playwright preview E2E flows (${{ inputs.flows }})
+        id: e2e
+        continue-on-error: true
+        env:
+          KVITBIT_E2E_BASE_URL: ${{ steps.deploy.outputs.server_url }}
+          KVITBIT_E2E_MAILPIT_URL: ${{ steps.deploy.outputs.mailpit_url }}
+          KVITBIT_E2E_MAILPIT_AUTH: e2e:${{ steps.secrets.outputs.mailpit_password }}
+          KVITBIT_E2E_DATABASE_URL: ${{ steps.neon.outputs.database_direct_url }}
+          KVITBIT_E2E_FLOWS: ${{ inputs.flows }}
+          KVITBIT_E2E_RUN_ID: ${{ env.KVITBIT_PREVIEW_ID }}
+        run: bun run e2e:preview
+
+      - name: Upload Playwright failure traces and report
+        if: always() && steps.e2e.outcome != 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kvitbit-e2e-artifacts-${{ env.KVITBIT_PREVIEW_ID }}
+          path: e2e/artifacts/
+          retention-days: 7
+          if-no-files-found: ignore
+
+      - name: Publish Kvitbit E2E commit status
+        if: always() && inputs.pr_number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ inputs.head_sha }}
+          PR_NUMBER: ${{ inputs.pr_number }}
+          RAN_FLOWS: ${{ inputs.flows }}
+          E2E_OUTCOME: ${{ steps.e2e.outcome }}
+        run: node .kvitbit-e2e-flows/.github/actions/kvitbit-e2e-flows/publish-status.mjs publish-result
+
+      - name: Tear down disposable Alchemy preview stack
+        if: always()
+        working-directory: infra/alchemy
+        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.alchemy-auth.outputs.access_token }}
+          GOOGLE_PROJECT_ID: ${{ vars.PREVIEW_GCP_PROJECT_ID }}
+          KVITBIT_PREVIEW_IMAGE_REF: ${{ steps.image.outputs.ref || 'unused' }}
+          DATABASE_URL: ${{ steps.neon.outputs.database_url || 'unused' }}
+          RUNNER_DATABASE_URL_UNPOOLED: ${{ steps.neon.outputs.database_direct_url || 'unused' }}
+          BETTER_AUTH_SECRET: ${{ steps.secrets.outputs.better_auth_secret || 'unused' }}
+          ALTCHA_HMAC_KEY: ${{ steps.secrets.outputs.altcha_hmac_key || 'unused' }}
+          KVITBIT_SECRETS_KEYS: ${{ steps.secrets.outputs.secrets_keys || 'unused' }}
+          MAILPIT_UI_PASSWORD: ${{ steps.secrets.outputs.mailpit_password || 'unused' }}
+        run: |
+          set +e
+          bunx alchemy destroy --yes --config preview.run.ts --stage "preview-${KVITBIT_PREVIEW_ID}"
+
+      - name: Delete disposable Neon preview branch
+        if: always() && steps.neon.outputs.branch_id != ''
+        env:
+          NEON_PREVIEW_API_KEY: ${{ secrets.NEON_PREVIEW_API_KEY }}
+          NEON_BRANCH_ID: ${{ steps.neon.outputs.branch_id }}
+        run: bun scripts/e2e-preview/neon-branch.ts delete
+
+      - name: Delete preview image tag from Artifact Registry
+        if: always() && steps.image.outputs.tag != ''
+        run: |
+          set +e
+          gcloud artifacts docker images delete "${{ steps.image.outputs.tag }}" --delete-tags --quiet
+
+      - name: Fail job if Playwright E2E failed
+        if: steps.e2e.outcome != 'success'
+        run: exit 1

@@ -1,0 +1,74 @@
+name: Kvitbit E2E PR flows
+
+# Validates the required `## E2E flows` section whenever an open PR is opened,
+# edited, reopened, marked ready for review, or pushed (`synchronize`), and
+# dispatches targeted disposable preview E2E flows for any missing flows on the
+# current head SHA.
+#
+# Runs on `pull_request_target` without ever checking out or executing PR code.
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, ready_for_review, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: kvitbit-e2e-pr-sync-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  validate-and-sync:
+    if: >-
+      github.repository_id == '1467990305' &&
+      github.event.pull_request.state == 'open'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - name: Checkout trusted E2E flow parser (never PR code)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .kvitbit-e2e-flows
+          persist-credentials: false
+          sparse-checkout: .github/actions/kvitbit-e2e-flows
+
+      - name: Validate ## E2E flows and sync preview E2E dispatch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          cli=".kvitbit-e2e-flows/.github/actions/kvitbit-e2e-flows/cli.mjs"
+          publish=".kvitbit-e2e-flows/.github/actions/kvitbit-e2e-flows/publish-status.mjs"
+
+          pr="$(gh api -H 'Accept: application/vnd.github+json' "$repo/pulls/$PR_NUMBER")"
+          head_sha="$(jq -r '.head.sha' <<<"$pr")"
+          pr_body="$(jq -r '.body // ""' <<<"$pr")"
+
+          if ! parsed="$(PR_BODY="$pr_body" node "$cli" parse-pr-body)"; then
+            err="$(jq -r '.error // "Invalid ## E2E flows section"' <<<"$parsed" 2>/dev/null || echo "Invalid ## E2E flows section")"
+            echo "::error::$err"
+            gh api --method POST -H 'Accept: application/vnd.github+json' \
+              "$repo/statuses/$head_sha" \
+              -f state=failure \
+              -f context='Kvitbit E2E' \
+              -f description='Invalid or missing ## E2E flows in PR description; list valid flows, all, or none' \
+              -f target_url="$run_url" >/dev/null
+            exit 1
+          fi
+
+          # Dispatch preview E2E only for eligible internal, non-draft, non-bot PRs.
+          if jq -e --arg repo "$GITHUB_REPOSITORY" \
+            '.draft == false and .head.repo.full_name == $repo and .user.login != "dependabot[bot]" and .user.login != "renovate[bot]"' \
+            <<<"$pr" >/dev/null; then
+            node "$publish" sync-pr-flows
+          else
+            echo "PR #$PR_NUMBER is draft, fork, or bot; validated ## E2E flows without dispatching preview."
+          fi

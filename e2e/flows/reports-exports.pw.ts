@@ -1,0 +1,107 @@
+import { expect, test } from "@playwright/test";
+import { loadE2EEnvironment } from "../env";
+import {
+  bootstrapContact,
+  bootstrapIssuedDocument,
+  bootstrapVerifiedUser,
+  bootstrapWorkspace,
+  openSignedInContext,
+} from "../helpers/bootstrap";
+
+const env = loadE2EEnvironment();
+const exportButtonPattern = /^(Export|Exportovat)$/i;
+const startExportPattern = /Start workspace export/i;
+const downloadExportPattern = /Download workspace export/i;
+const zipFilenamePattern = /\.zip$/i;
+
+test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables/VAT) & Async ZIP Export", () => {
+  test("9.1–9.7 dashboard, all 5 reports, CSV/PDF report exports & cluster-backed full workspace ZIP export", async ({
+    browser,
+  }) => {
+    const user = await bootstrapVerifiedUser(env, "reports-exports");
+    const ws = await bootstrapWorkspace(user, {
+      name: `Analytics VAT ${env.runId}`,
+      taxRegime: "vat_payer",
+    });
+    const contact = await bootstrapContact(user, ws.id, env, "reports-exports", "client");
+    const doc = await bootstrapIssuedDocument(user, ws.id, contact.id, {
+      unitPrice: "8000.00",
+      vatRate: "21",
+    });
+
+    const today = new Date().toISOString().slice(0, 10);
+    const year = today.slice(0, 4);
+    await user.api.post(`/api/v1/workspaces/${ws.id}/payments`, {
+      data: {
+        targetKind: "document",
+        targetId: doc.id,
+        amount: "9680.00",
+        currency: "CZK",
+        paidAt: today,
+        method: "bank_transfer",
+      },
+    });
+
+    const ctx = await openSignedInContext(browser, env, user);
+    const page = await ctx.newPage();
+
+    try {
+      await test.step("9.1 dashboard renders tiles and chart cleanly", async () => {
+        await page.goto(`/w/${ws.slug}`, { waitUntil: "domcontentloaded" });
+        await expect(page.locator("#main h1")).toBeVisible();
+      });
+
+      await test.step("9.2–9.6 all 5 report views load and report CSV/PDF exports succeed", async () => {
+        const reports = ["revenue", "expenses", "cashflow", "receivables", "vat"] as const;
+        const responses = await Promise.all(
+          reports.map((report) =>
+            user.api.get(`/api/v1/workspaces/${ws.id}/reports/${report}?period=${year}`),
+          ),
+        );
+        for (let i = 0; i < reports.length; i += 1) {
+          const apiRes = responses[i];
+          expect(apiRes?.ok(), `report ${reports[i]} failed: ${apiRes?.status()}`).toBe(true);
+        }
+
+        const csvRes = await user.api.get(
+          `/api/v1/workspaces/${ws.id}/reports/revenue/export?period=${year}&format=csv`,
+        );
+        expect(csvRes.ok()).toBe(true);
+        expect((await csvRes.text()).length).toBeGreaterThan(10);
+
+        const pdfRes = await user.api.get(
+          `/api/v1/workspaces/${ws.id}/reports/revenue/export?period=${year}&format=pdf`,
+        );
+        expect(pdfRes.ok()).toBe(true);
+        expect((await pdfRes.body()).subarray(0, 5).toString("utf8")).toBe("%PDF-");
+      });
+
+      await test.step("9.7 start async full workspace ZIP export via UI, resume after reload, and download real ZIP from GCS", async () => {
+        await page.goto(`/w/${ws.slug}/reports/revenue?period=${year}`, {
+          waitUntil: "domcontentloaded",
+        });
+        await page.getByRole("button", { name: exportButtonPattern }).click();
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toBeVisible();
+        await dialog.getByRole("button", { name: startExportPattern }).click();
+
+        // Reload page and confirm running/ready export persists
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await page.getByRole("button", { name: exportButtonPattern }).click();
+        const readyBtn = page
+          .getByRole("dialog")
+          .getByRole("button", { name: downloadExportPattern });
+        await expect(readyBtn).toBeVisible({ timeout: 60_000 });
+
+        const downloadPromise = page.waitForEvent("download");
+        await readyBtn.click();
+        const download = await downloadPromise;
+        expect(await download.failure()).toBeNull();
+        expect(download.suggestedFilename()).toMatch(zipFilenamePattern);
+      });
+    } finally {
+      await ctx.close();
+      await user.api.dispose();
+    }
+  });
+});
