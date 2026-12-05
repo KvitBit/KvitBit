@@ -8,6 +8,7 @@ const signedInUrlPattern = /\/(onboarding|w\/)/;
 const signOutButtonPattern = /^(Sign out|Log out|Odhlásit)/i;
 const signedOutUrlPattern = /\/(sign-in)?$/;
 const resetDoneUrlPattern = /\/(onboarding|sign-in|w\/)/;
+const googleAlertPattern = /Google/i;
 
 test.describe("Group 1: Public pages & full auth lifecycle", () => {
   test("1.1, 1.7 public landing, legal pages, /android, and Google OAuth error banners", async ({
@@ -38,9 +39,13 @@ test.describe("Group 1: Public pages & full auth lifecycle", () => {
 
     await test.step("Google OAuth callback error banners display on /sign-in and /sign-up", async () => {
       await page.goto("/sign-in?googleAuth=failed&error=access_denied");
-      await expect(page.getByRole("alert")).toBeVisible();
+      await expect(
+        page.getByRole("alert").filter({ hasText: googleAlertPattern }).first(),
+      ).toBeVisible();
       await page.goto("/sign-up?googleAuth=failed&error=google_email_not_authoritative");
-      await expect(page.getByRole("alert")).toBeVisible();
+      await expect(
+        page.getByRole("alert").filter({ hasText: googleAlertPattern }).first(),
+      ).toBeVisible();
     });
 
     expect(consoleErrors).toEqual([]);
@@ -59,7 +64,9 @@ test.describe("Group 1: Public pages & full auth lifecycle", () => {
       const submit = page.getByTestId("auth-signup-submit");
       await page.locator("#auth-signup-email").fill(email);
       await page.locator("#auth-signup-password").fill(password);
-      await page.locator("#auth-signup-terms").check();
+      const terms = page.locator("#auth-signup-terms");
+      await terms.click();
+      await expect(terms).toHaveAttribute("aria-checked", "true");
       // Wait for real background ALTCHA PoW solve to enable submit
       await expect(submit).toBeEnabled({ timeout: 30_000 });
       await submit.click();
