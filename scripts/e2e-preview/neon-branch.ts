@@ -3,23 +3,27 @@
  * Disposable Neon branch manager for Kvitbit preview E2E runs.
  *
  * Commands:
- * - `create`: creates a schema-only branch from `PREVIEW_NEON_PARENT_BRANCH_ID` and writes
+ * - `create`: creates a schema-only branch from `PREVIEW_NEON_PARENT_BRANCH_ID`, waits for
+ *   Neon operations and compute readiness, resets schemas for a clean migration run, and writes
  *   `branch_id`, `database_url`, and `database_direct_url` to `GITHUB_OUTPUT`.
  * - `delete`: deletes `NEON_BRANCH_ID`.
  * - `reap`: deletes all `preview-*` branches older than `MAX_AGE_MINUTES` (default 120).
  */
 import * as BunRuntime from "@effect/platform-bun/BunRuntime";
 import * as BunServices from "@effect/platform-bun/BunServices";
+import { SQL } from "bun";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Option from "effect/Option";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 
@@ -30,8 +34,20 @@ class NeonApiError extends Schema.TaggedError<NeonApiError, { readonly brand: un
   { message: Schema.String },
 ) {}
 
+const OperationRefSchema = Schema.Struct({
+  id: Schema.String,
+  status: Schema.optional(Schema.String),
+});
 const CreatedBranchSchema = Schema.Struct({
   branch: Schema.Struct({ id: Schema.String, name: Schema.String }),
+  operations: Schema.Array(OperationRefSchema).pipe(Schema.optional),
+});
+const OperationDetailSchema = Schema.Struct({
+  operation: Schema.Struct({
+    id: Schema.String,
+    status: Schema.String,
+    action: Schema.optional(Schema.String),
+  }),
 });
 const ConnectionUriSchema = Schema.Struct({ uri: Schema.String });
 const BranchListSchema = Schema.Struct({
@@ -123,6 +139,61 @@ const neonDelete = Effect.fn("NeonBranch.del")(function* (apiKey: string, path: 
   }
 });
 
+const normalizeNeonUri = (rawUri: string): string => {
+  const parsed = new URL(rawUri);
+  // Strip channel_binding so JS Postgres clients that don't implement SCRAM-SHA-256-PLUS connect over TLS.
+  parsed.searchParams.delete("channel_binding");
+  return parsed.toString();
+};
+
+const waitForOperation = Effect.fn("NeonBranch.waitForOperation")(function* (
+  apiKey: string,
+  projectId: string,
+  operationId: string,
+) {
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const { operation } = yield* neonGet(
+      apiKey,
+      `/projects/${projectId}/operations/${encodeURIComponent(operationId)}`,
+      OperationDetailSchema,
+    );
+    if (operation.status === "finished" || operation.status === "skipped") {
+      return;
+    }
+    if (operation.status === "failed" || operation.status === "cancelled") {
+      return yield* NeonApiError.make({
+        message: `Neon operation ${operation.id} (${operation.action ?? "unknown"}) ended with ${operation.status}`,
+      });
+    }
+    yield* Effect.sleep(Duration.seconds(2));
+  }
+  return yield* NeonApiError.make({
+    message: `Timed out waiting for Neon operation ${operationId}`,
+  });
+});
+
+const resetPreviewSchemasOnce = (directUrl: string) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => new SQL(directUrl)),
+    (db) =>
+      Effect.tryPromise({
+        try: () =>
+          db.unsafe(
+            `DROP SCHEMA IF EXISTS "auth" CASCADE; DROP SCHEMA IF EXISTS "drizzle" CASCADE; DROP SCHEMA IF EXISTS "public" CASCADE; CREATE SCHEMA "public";`,
+          ),
+        catch: (cause) => NeonApiError.make({ message: `Schema reset failed: ${String(cause)}` }),
+      }),
+    (db) => Effect.promise(() => db.close()).pipe(Effect.ignore),
+  );
+
+const resetPreviewSchemas = Effect.fn("NeonBranch.resetPreviewSchemas")(function* (
+  directUrl: string,
+) {
+  yield* resetPreviewSchemasOnce(directUrl).pipe(
+    Effect.retry({ schedule: Schedule.spaced(Duration.seconds(3)), times: 12 }),
+  );
+});
+
 const writeGithubOutput = Effect.fn("NeonBranch.writeGithubOutput")(function* (
   entries: ReadonlyArray<readonly [string, string]>,
 ) {
@@ -162,6 +233,12 @@ const createBranch = Effect.fn("NeonBranch.create")(function* (apiKey: string, p
     CreatedBranchSchema,
   );
 
+  const ops = created.operations ?? [];
+  yield* Effect.forEach(ops, (op) => waitForOperation(apiKey, projectId, op.id), {
+    concurrency: 1,
+    discard: true,
+  });
+
   const branchId = created.branch.id;
   const baseQuery = `branch_id=${encodeURIComponent(branchId)}&database_name=neondb&role_name=neondb_owner`;
   const direct = yield* neonGet(
@@ -174,13 +251,19 @@ const createBranch = Effect.fn("NeonBranch.create")(function* (apiKey: string, p
     `/projects/${projectId}/connection_uri?${baseQuery}&pooled=true`,
     ConnectionUriSchema,
   );
+  const directUrl = normalizeNeonUri(direct.uri);
+  const pooledUrl = normalizeNeonUri(pooled.uri);
 
-  yield* maskIfCi(direct.uri);
-  yield* maskIfCi(pooled.uri);
+  yield* maskIfCi(directUrl);
+  yield* maskIfCi(pooledUrl);
+
+  // schema-only branches clone empty DDL without drizzle.__drizzle_migrations rows; reset so migrate.ts runs cleanly.
+  yield* resetPreviewSchemas(directUrl);
+
   yield* writeGithubOutput([
     ["branch_id", branchId],
-    ["database_url", pooled.uri],
-    ["database_direct_url", direct.uri],
+    ["database_url", pooledUrl],
+    ["database_direct_url", directUrl],
   ]);
   yield* Console.log(`Created schema-only Neon preview branch ${branchName} (${branchId})`);
 });
