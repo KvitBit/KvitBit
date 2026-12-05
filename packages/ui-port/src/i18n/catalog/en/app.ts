@@ -80,7 +80,6 @@ export const app = {
   "onboarding.wizard.nothingSaved": "Nothing is saved until you finish the last step.",
 
   "dashboard.title": "Dashboard",
-  "dashboard.greeting": "Hello, {name}",
   "dashboard.tile.revenue": "Revenue",
   "dashboard.tile.unpaid": "Unpaid",
   "dashboard.tile.overdue": "Overdue",
