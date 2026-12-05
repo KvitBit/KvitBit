@@ -6,11 +6,13 @@ import * as Option from "effect/Option";
 import * as Str from "effect/String";
 
 import {
+  formatCompactMoney,
   formatDate,
   formatDateRange,
   formatDateTime,
   formatMoney,
   formatMonth,
+  formatMonthShort,
   formatNumber,
   formatPercent,
   formatQuantity,
@@ -155,9 +157,33 @@ describe("dates", () => {
     expect(formatDateRange("en", "2026-11-23", "2026-11-23")).toBe("23 Nov 2026");
   });
 
-  test("months for report buckets", () => {
+  test("months for report buckets and short chart labels", () => {
     expect(formatMonth("cs", "2026-11")).toBe("listopad 2026");
     expect(formatMonth("en", "2026-11-05")).toBe("November 2026");
+    expect(formatMonthShort("cs", "2026-06")).toBe("čvn");
+    expect(formatMonthShort("cs", "2026-07")).toBe("čvc");
+    expect(formatMonthShort("en", "2026-11")).toBe("Nov");
+  });
+
+  test("compact money for chart scales and narrow readouts", () => {
+    expect(spaces(formatCompactMoney("en", { amount: "180000", currency: "CZK" }))).toBe(
+      "CZK 180k",
+    );
+    expect(
+      spaces(formatCompactMoney("en", { amount: "180000", currency: "CZK" }, { signed: true })),
+    ).toBe("+CZK 180k");
+    expect(
+      spaces(formatCompactMoney("en", { amount: "-55000", currency: "CZK" }, { signed: true })),
+    ).toBe("-CZK 55k");
+    expect(
+      spaces(formatCompactMoney("en", { amount: "0", currency: "CZK" }, { signed: true })),
+    ).toBe("CZK 0");
+    expect(spaces(formatCompactMoney("cs", { amount: "180000", currency: "CZK" }))).toBe(
+      "180 tis. Kč",
+    );
+    expect(
+      spaces(formatCompactMoney("cs", { amount: "-55000", currency: "CZK" }, { signed: true })),
+    ).toBe("-55 tis. Kč");
   });
 
   test("ISO parsing rejects impossible days", () => {

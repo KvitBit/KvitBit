@@ -11,7 +11,12 @@ import {
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
 import { Remote as RemoteOps, sessionCookie, UiError } from "@kvitbit/ui-port/api";
-import { formatMoney, formatMonth } from "@kvitbit/ui-port/format";
+import {
+  formatCompactMoney,
+  formatMoney,
+  formatMonth,
+  formatMonthShort,
+} from "@kvitbit/ui-port/format";
 import { Period, type Route } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
@@ -26,9 +31,11 @@ import type { DashboardContentProps } from "./dashboard-screen";
 import { loadWorkspaceActivity } from "./data";
 import {
   canWriteWorkspace,
+  cashflowBarPercent,
   cashflowBarRatio,
   type DashboardDocument,
   dashboardViewMode,
+  defaultCashflowMonth,
   documentActivity,
   isWorkspaceEmpty,
   maxCashflowAmount,
@@ -318,12 +325,35 @@ describe("dashboard model", () => {
     ).toBe("12100.5");
   });
 
-  test("computes cashflow bar ratios safely", () => {
+  test("computes cashflow bar ratios, percentages, and default month safely", () => {
     const max = maxCashflowAmount(sampleDashboard.cashflow);
     expect(cashflowBarRatio(BigDecimal.fromNumberUnsafe(125000), max)).toBe(1);
     expect(cashflowBarRatio(BigDecimal.fromNumberUnsafe(0), BigDecimal.fromNumberUnsafe(0))).toBe(
       0,
     );
+    expect(cashflowBarPercent(BigDecimal.fromNumberUnsafe(0), max)).toBe(0);
+    expect(cashflowBarPercent(BigDecimal.fromNumberUnsafe(1), max)).toBe(4);
+    expect(cashflowBarPercent(BigDecimal.fromNumberUnsafe(125000), max)).toBe(100);
+    expect(defaultCashflowMonth(sampleDashboard.cashflow)).toBe("2026-11");
+
+    const trailingZero = Arr.map(sampleDashboard.cashflow, (point) =>
+      point.month === "2026-11"
+        ? {
+            ...point,
+            in: { ...point.in, amount: BigDecimal.fromNumberUnsafe(0) },
+            out: { ...point.out, amount: BigDecimal.fromNumberUnsafe(0) },
+          }
+        : point,
+    );
+    expect(defaultCashflowMonth(trailingZero)).toBe("2026-10");
+
+    const allZero = Arr.map(sampleDashboard.cashflow, (point) => ({
+      ...point,
+      in: { ...point.in, amount: BigDecimal.fromNumberUnsafe(0) },
+      out: { ...point.out, amount: BigDecimal.fromNumberUnsafe(0) },
+    }));
+    expect(defaultCashflowMonth(allZero)).toBe("2026-11");
+    expect(defaultCashflowMonth([])).toBeNull();
   });
 
   test("requires successful unfiltered document and expense reads before showing the checklist and keeps it across refreshes", () => {
@@ -481,8 +511,15 @@ describe("DashboardContent", () => {
     expect(text).toContain("Novák s.r.o.");
     expect(text).toContain(formatMoney("en", overdueBalance));
     for (const point of sampleDashboard.cashflow) {
-      expect(text).toContain(formatMonth("en", point.month));
+      expect(text).toContain(formatMonthShort("en", point.month));
     }
+    const max = maxCashflowAmount(sampleDashboard.cashflow);
+    expect(text).toContain(
+      `Max ${formatCompactMoney("en", { amount: max, currency: CurrencyCode.make("CZK") })}`,
+    );
+    const defaultMonth = defaultCashflowMonth(sampleDashboard.cashflow);
+    expect(defaultMonth).toBe("2026-11");
+    expect(text).toContain(formatMonth("en", "2026-11"));
 
     const pressables = findAll<{
       testID?: string;

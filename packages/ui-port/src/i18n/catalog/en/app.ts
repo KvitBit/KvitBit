@@ -97,6 +97,7 @@ export const app = {
   "dashboard.cashflow.title": "Cash flow, last 12 months",
   "dashboard.cashflow.income": "Income",
   "dashboard.cashflow.outgoing": "Expenses",
+  "dashboard.cashflow.max": "Max {amount}",
   "dashboard.cardFailed": "This card could not be loaded.",
   "dashboard.quick.title": "Get started",
   "dashboard.quick.firstInvoice": "Create your first invoice",

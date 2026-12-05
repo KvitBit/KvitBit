@@ -4,7 +4,15 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Str from "effect/String";
 import type { Locale } from "../i18n/locale";
-import { type DecimalInput, formatExact, roundedDecimal, type Sign, signOf } from "./number";
+import {
+  type DecimalInput,
+  formatExact,
+  numberFormat,
+  roundedDecimal,
+  type Sign,
+  signOf,
+  toDecimalString,
+} from "./number";
 
 export interface MoneyInput {
   readonly amount: DecimalInput;
@@ -43,6 +51,30 @@ export const formatMoney: {
       maximumFractionDigits: scale,
       signDisplay: options.signed === true && sign !== "zero" ? "always" : "auto",
     });
+  },
+);
+
+/**
+ * Compact locale money for chart scales and narrow readouts, Intl only:
+ * cs `180 tis. Kč`, en `CZK 180K`.
+ */
+export const formatCompactMoney: {
+  (money: MoneyInput, options?: Pick<MoneyOptions, "signed">): (locale: Locale) => string;
+  (locale: Locale, money: MoneyInput, options?: Pick<MoneyOptions, "signed">): string;
+} = Fn.dual(
+  (args) => Predicate.isString(args[0]),
+  (locale: Locale, money: MoneyInput, options: Pick<MoneyOptions, "signed"> = {}): string => {
+    const currency = Str.toUpperCase(money.currency);
+    const sign = signOf(money.amount);
+    const numeric = sign === "zero" ? 0 : Number(toDecimalString(money.amount));
+    return numberFormat(locale, {
+      style: "currency",
+      currency,
+      currencyDisplay: "symbol",
+      notation: "compact",
+      maximumFractionDigits: 1,
+      signDisplay: options.signed === true && sign !== "zero" ? "always" : "auto",
+    }).format(numeric);
   },
 );
 
