@@ -24,6 +24,7 @@ export interface MigrationPort {
 }
 
 export interface AlchemyPort {
+  readonly adopt?: (release: ReleaseManifest) => Operation;
   readonly stage: (candidate: ReleaseManifest, active: ReleaseManifest) => Operation;
   readonly activate: (release: ReleaseManifest) => Operation;
 }
@@ -75,7 +76,7 @@ const deploy = Effect.fn(function* (ports: ReleasePorts, candidate: ReleaseManif
     return ledger;
   }
   const historical = Arr.findFirst(
-    ledger.history,
+    [...(ledger.attemptedReleases ?? []), ...ledger.history],
     (entry) => entry.releaseId === candidate.releaseId,
   );
   if (Option.isSome(historical)) yield* assertSameManifest(historical.value, candidate);
@@ -85,6 +86,9 @@ const deploy = Effect.fn(function* (ports: ReleasePorts, candidate: ReleaseManif
     ...ledger,
     phase: "rolling_out",
     operationId,
+    attemptedReleases: Option.isSome(historical)
+      ? (ledger.attemptedReleases ?? [])
+      : [candidate, ...(ledger.attemptedReleases ?? [])],
     candidateManifest: candidate,
   });
   return yield* rollout(ports, rollingOut, candidate).pipe(
@@ -241,7 +245,11 @@ const finishRollback = Effect.fn(function* (
   ledger: ReleaseLedger,
   target: ReleaseManifest,
 ) {
-  yield* ports.alchemy.activate(target);
+  const activate = ledger.adopting === true ? ports.alchemy.adopt : ports.alchemy.activate;
+  if (activate === undefined) {
+    return yield* ReleaseError.make({ message: "Strict Alchemy adoption is unavailable" });
+  }
+  yield* activate(target);
   yield* ports.convergence.verify(target);
   yield* ports.health.active(target);
   return yield* commit(ports, ledger, target);
@@ -260,7 +268,9 @@ const commit = Effect.fn(function* (
   if (ledger.phase === "rolling_back" && ledger.lkgManifest.releaseId !== release.releaseId) {
     exclusions.push(ledger.lkgManifest.releaseId);
   }
+  const { adopting: _adopting, ...completed } = ledger;
   return yield* persist(ports.ledger, ledger.generation, {
+    ...completed,
     phase: "idle",
     operationId,
     lkgManifest: release,

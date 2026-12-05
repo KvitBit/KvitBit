@@ -24,6 +24,8 @@ const LedgerState = Schema.Struct({
   candidateManifest: Schema.NullOr(ReleaseManifest),
   history: Schema.Array(ReleaseManifest),
   operationId: Schema.NonEmptyString.pipe(Schema.optionalKey),
+  adopting: Schema.Boolean.pipe(Schema.optionalKey),
+  attemptedReleases: Schema.Array(ReleaseManifest).pipe(Schema.optionalKey),
   rollbackExclusions: Schema.Array(Schema.NonEmptyString).pipe(Schema.optionalKey),
 });
 export type LedgerState = typeof LedgerState.Type;

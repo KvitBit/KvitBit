@@ -272,3 +272,45 @@ test("never rolls back a transition owned by another operation", async () => {
   expect(fixture.events).not.toContain("activate:stable");
   expect(fixture.ledger().operationId).toBe("foreign-operation");
 });
+
+test("binds a release ID to its first accepted manifest even after rollback", async () => {
+  const fixture = harness();
+  const failStaging = makeReleaseOrchestrator({
+    ...fixture.ports,
+    alchemy: { ...fixture.ports.alchemy, stage: () => Effect.die("staging defect") },
+  });
+  await expect(failStaging.deploy(candidate).pipe(Effect.runPromise)).rejects.toThrow(
+    "staging defect",
+  );
+  const release = makeReleaseOrchestrator(fixture.ports);
+  await expect(
+    release.deploy({ ...candidate, imageDigest: "changed" }).pipe(Effect.runPromise),
+  ).rejects.toThrow("Release ID already identifies a different manifest");
+  const retried = await release.deploy(candidate).pipe(Effect.runPromise);
+  expect(retried.lkgManifest).toEqual(candidate);
+});
+
+test("recovery preserves strict adoption until the initial release converges", async () => {
+  const fixture = harness({
+    generation: "1",
+    phase: "rolling_back",
+    adopting: true,
+    lkgManifest: stable,
+    candidateManifest: stable,
+    history: [],
+  });
+  const result = await makeReleaseOrchestrator({
+    ...fixture.ports,
+    alchemy: {
+      ...fixture.ports.alchemy,
+      adopt: () =>
+        Effect.sync(() => {
+          fixture.events.push("strict-adoption");
+        }),
+    },
+  })
+    .rollback(stable.releaseId)
+    .pipe(Effect.runPromise);
+  expect(fixture.events).toEqual(["strict-adoption", "converge", "active-smoke", "idle"]);
+  expect(result.adopting).toBeUndefined();
+});
