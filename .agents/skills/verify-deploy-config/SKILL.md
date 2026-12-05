@@ -91,6 +91,8 @@ The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `
 
 ## Coverage record
 
+- Sync commit `0da068f6`. The digest repin covers the Alchemy configuration and staged deploy workflow already integrated on this branch. The runtime and deploy-config contract tests and Google OAuth tests passed on Bun 1.4.2.
+
 - Sync commit `1ad448e4` (updated: replaced Apple OAuth config/secrets with GitLab `GITLAB_CLIENT_ID`/`GITLAB_CLIENT_SECRET` and `KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS` alongside GitHub and ChatGPT; all tests in `deploy-config.exhaustive.test.ts` and `google-oauth-config.test.ts` pass on Bun 1.4.4).
 - Sync commit `9d6be571` (updated: added optional GitHub, Apple, and ChatGPT OAuth credential validation in `config-contract.ts` / `http/config.ts` and opt-in `KVITBIT_ENABLE_{GITHUB,APPLE,CHATGPT}_OAUTH_SECRETS` externally-managed bindings in `infra/alchemy/src/config.ts` and `.github/workflows/deploy.yml`; all 23 tests in `deploy-config.exhaustive.test.ts` and `google-oauth-config.test.ts` plus all 105 tests in `infra/alchemy` pass on Bun 1.4.4).
 - Sync commit `988e3b6d`. The runtime and production deployment checks cover the Google credential pair. Temporarily accepting partial pairs failed the credential matrix.
