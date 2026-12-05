@@ -60,7 +60,6 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import type { BotProtection } from "../altcha";
 import { API_KEY_PREFIX } from "./api-key";
-import { type AppleOAuthCredentials, signAppleClientSecret } from "./apple-client-secret";
 import type { EmailRateLimiter } from "./email-rate-limit";
 import { googleEmailAllowed } from "./google-email";
 import { generateId } from "./ids";
@@ -146,7 +145,7 @@ export interface AuthConfig {
   readonly secret: Redacted.Redacted<string>;
   readonly googleOAuth?: OAuthPairCredentials | undefined;
   readonly githubOAuth?: OAuthPairCredentials | undefined;
-  readonly appleOAuth?: AppleOAuthCredentials | undefined;
+  readonly gitlabOAuth?: OAuthPairCredentials | undefined;
   readonly chatgptOAuth?: ChatGptOAuthCredentials | undefined;
   readonly lockSignInMethods?: (userId: string) => Promise<void>;
   readonly verifyGoogleInvitation?: (token: string, email: string) => Promise<boolean>;
@@ -614,14 +613,13 @@ export const securityNoticeHook = (config: AuthConfig): AfterHook => ({
 });
 
 const OPENAI_DISCOVERY_URL = "https://auth.openai.com/.well-known/openid-configuration";
-const APPLE_ORIGIN = "https://appleid.apple.com";
 const MANAGED_OAUTH_PROVIDERS = new Set<string>(OAUTH_PROVIDERS);
 
 const enabledOAuthProviderSet = (config: AuthConfig): ReadonlySet<string> => {
   const enabled = new Set<string>();
   if (config.googleOAuth !== undefined) enabled.add("google");
-  if (config.appleOAuth !== undefined) enabled.add("apple");
   if (config.githubOAuth !== undefined) enabled.add("github");
+  if (config.gitlabOAuth !== undefined) enabled.add("gitlab");
   if (config.chatgptOAuth !== undefined) enabled.add("chatgpt");
   return enabled;
 };
@@ -642,13 +640,10 @@ const configuredSocialProviders = (
       clientSecret: Redacted.value(config.githubOAuth.clientSecret),
     };
   }
-  const appleCreds = config.appleOAuth;
-  if (appleCreds !== undefined) {
-    providers.apple = {
-      clientId: appleCreds.clientId,
-      get clientSecret() {
-        return signAppleClientSecret({ credentials: appleCreds });
-      },
+  if (config.gitlabOAuth !== undefined) {
+    providers.gitlab = {
+      clientId: config.gitlabOAuth.clientId,
+      clientSecret: Redacted.value(config.gitlabOAuth.clientSecret),
     };
   }
   return providers;
@@ -882,7 +877,6 @@ const signInMethodGuard = (config: AuthConfig): BeforeHook => {
 
 const trustedOriginsFor = (config: AuthConfig): Array<string> => {
   const origins = [new URL(config.baseURL).origin];
-  if (config.appleOAuth !== undefined) origins.push(APPLE_ORIGIN);
   if (config.trustedOrigins !== undefined) origins.push(...config.trustedOrigins);
   return origins;
 };

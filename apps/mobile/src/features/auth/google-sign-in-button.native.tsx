@@ -22,8 +22,8 @@ const PROVIDER_LABELS: Readonly<
   Record<OAuthProviderId, { readonly en: string; readonly cs: string }>
 > = {
   google: { en: "Continue with Google", cs: "Pokračovat přes Google" },
-  apple: { en: "Continue with Apple", cs: "Pokračovat přes Apple" },
   github: { en: "Continue with GitHub", cs: "Pokračovat přes GitHub" },
+  gitlab: { en: "Continue with GitLab", cs: "Pokračovat přes GitLab" },
   chatgpt: { en: "Continue with ChatGPT", cs: "Pokračovat přes ChatGPT" },
 };
 

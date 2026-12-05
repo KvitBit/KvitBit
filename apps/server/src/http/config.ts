@@ -13,10 +13,10 @@ import * as Redacted from "effect/Redacted";
 import * as Str from "effect/String";
 import { PostHogConfig, type PostHogSettings, ServerConfig } from "../config";
 import {
-  loadAppleOAuth,
   loadBotProtectionConfig,
   loadChatGptOAuth,
   loadGitHubOAuth,
+  loadGitLabOAuth,
   loadGoogleOAuth,
 } from "../config-contract";
 import { type FeedbackConfig, makeFeedbackConfig } from "./feedback/access";
@@ -40,7 +40,7 @@ export interface HttpConfigShape {
   readonly signUp: boolean;
   readonly googleOAuth?: Effect.Success<typeof loadGoogleOAuth>;
   readonly githubOAuth?: Effect.Success<typeof loadGitHubOAuth>;
-  readonly appleOAuth?: Effect.Success<typeof loadAppleOAuth>;
+  readonly gitlabOAuth?: Effect.Success<typeof loadGitLabOAuth>;
   readonly chatgptOAuth?: Effect.Success<typeof loadChatGptOAuth>;
   /** `GET /api/v1/config` `botProtection` (`"altcha"` when ALTCHA_HMAC_KEY is set, else `"none"`). */
   readonly botProtection: "altcha" | "none";
@@ -84,7 +84,7 @@ export const makeHttpConfig = (
         | "posthog"
         | "googleOAuth"
         | "githubOAuth"
-        | "appleOAuth"
+        | "gitlabOAuth"
         | "chatgptOAuth"
       >
     > & {
@@ -103,7 +103,7 @@ export const makeHttpConfig = (
     signUp: base.signUp ?? true,
     googleOAuth: base.googleOAuth,
     githubOAuth: base.githubOAuth,
-    appleOAuth: base.appleOAuth,
+    gitlabOAuth: base.gitlabOAuth,
     chatgptOAuth: base.chatgptOAuth,
     botProtection: base.botProtection ?? "none",
     visitorSecret: base.visitorSecret,
@@ -125,7 +125,7 @@ export const HttpConfigLive: Layer.Layer<HttpConfig, Config.ConfigError> = Layer
     const posthog = yield* PostHogConfig;
     const googleOAuth = yield* loadGoogleOAuth;
     const githubOAuth = yield* loadGitHubOAuth;
-    const appleOAuth = yield* loadAppleOAuth;
+    const gitlabOAuth = yield* loadGitLabOAuth;
     const chatgptOAuth = yield* loadChatGptOAuth;
     const feedbackToken = yield* Config.option(Config.Redacted("KVITBIT_FEEDBACK_GITHUB_TOKEN"));
     const feedbackRepo = yield* Config.String("KVITBIT_FEEDBACK_GITHUB_REPO").pipe(
@@ -146,7 +146,7 @@ export const HttpConfigLive: Layer.Layer<HttpConfig, Config.ConfigError> = Layer
       signUp,
       googleOAuth,
       githubOAuth,
-      appleOAuth,
+      gitlabOAuth,
       chatgptOAuth,
       botProtection: botProtection.mode,
       posthog,

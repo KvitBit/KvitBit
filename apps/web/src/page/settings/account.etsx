@@ -127,8 +127,8 @@ const isOAuthProvider = Schema.is(OAuthProviderId);
 
 const PROVIDER_TITLES: Readonly<Record<OAuthProviderId, string>> = {
   google: "Google",
-  apple: "Apple",
   github: "GitHub",
+  gitlab: "GitLab",
   chatgpt: "ChatGPT",
 };
 

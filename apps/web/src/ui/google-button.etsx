@@ -4,8 +4,8 @@ import { Button, type ButtonOptions } from "./kit.etsx";
 
 const PROVIDER_LOGO_CLASS: Readonly<Record<OAuthProviderId, string>> = {
   google: "kb-google-logo",
-  apple: "kb-oauth-logo kb-apple-logo",
   github: "kb-oauth-logo kb-github-logo",
+  gitlab: "kb-oauth-logo kb-gitlab-logo",
   chatgpt: "kb-oauth-logo kb-chatgpt-logo",
 };
 

@@ -137,7 +137,7 @@ jobs:
       KVITBIT_ENABLE_TURBO_CACHE: ${{ vars.KVITBIT_ENABLE_TURBO_CACHE }}
       KVITBIT_ENABLE_SECRETS_KEYS_SECRET: ${{ vars.KVITBIT_ENABLE_SECRETS_KEYS_SECRET }}
       KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS: ${{ vars.KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS }}
-      KVITBIT_ENABLE_APPLE_OAUTH_SECRETS: ${{ vars.KVITBIT_ENABLE_APPLE_OAUTH_SECRETS }}
+      KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS: ${{ vars.KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS }}
       KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS: ${{ vars.KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS }}
       KVITBIT_SECRETS_ACTIVE_KID: ${{ vars.KVITBIT_SECRETS_ACTIVE_KID }}
       APP_ORIGIN: ${{ vars.APP_ORIGIN }}
@@ -268,8 +268,8 @@ jobs:
           if [ "${KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS:-false}" = "true" ]; then
             required_secrets="${required_secrets} kvitbit-${KVITBIT_STAGE}-github-client-id kvitbit-${KVITBIT_STAGE}-github-client-secret"
           fi
-          if [ "${KVITBIT_ENABLE_APPLE_OAUTH_SECRETS:-false}" = "true" ]; then
-            required_secrets="${required_secrets} kvitbit-${KVITBIT_STAGE}-apple-client-id kvitbit-${KVITBIT_STAGE}-apple-team-id kvitbit-${KVITBIT_STAGE}-apple-key-id kvitbit-${KVITBIT_STAGE}-apple-private-key"
+          if [ "${KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS:-false}" = "true" ]; then
+            required_secrets="${required_secrets} kvitbit-${KVITBIT_STAGE}-gitlab-client-id kvitbit-${KVITBIT_STAGE}-gitlab-client-secret"
           fi
           if [ "${KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS:-false}" = "true" ]; then
             required_secrets="${required_secrets} kvitbit-${KVITBIT_STAGE}-chatgpt-client-id kvitbit-${KVITBIT_STAGE}-chatgpt-client-secret"
@@ -410,7 +410,7 @@ jobs:
           KVITBIT_ENABLE_TURBO_CACHE: ${{ env.KVITBIT_ENABLE_TURBO_CACHE }}
           KVITBIT_ENABLE_SECRETS_KEYS_SECRET: ${{ env.KVITBIT_ENABLE_SECRETS_KEYS_SECRET }}
           KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS: ${{ env.KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS }}
-          KVITBIT_ENABLE_APPLE_OAUTH_SECRETS: ${{ env.KVITBIT_ENABLE_APPLE_OAUTH_SECRETS }}
+          KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS: ${{ env.KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS }}
           KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS: ${{ env.KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS }}
           KVITBIT_SECRETS_ACTIVE_KID: ${{ env.KVITBIT_SECRETS_ACTIVE_KID }}
           KVITBIT_TURBO_CACHE_BUCKET: ${{ vars.KVITBIT_TURBO_CACHE_BUCKET }}

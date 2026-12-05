@@ -37,12 +37,10 @@ const isOAuthMobilePath = (path: string) =>
   Str.startsWith("/api/auth/google-mobile/")(path) ||
   Str.startsWith("/api/auth/oauth-mobile/")(path);
 const isOAuthCallback = (request: Request, path: string, enabled: ReadonlySet<OAuthProviderId>) => {
-  if (request.method === "POST" && path === "/api/auth/callback/apple") {
-    return enabled.has("apple");
-  }
   if (request.method !== "GET") return false;
   if (path === "/api/auth/callback/google") return enabled.has("google");
   if (path === "/api/auth/callback/github") return enabled.has("github");
+  if (path === "/api/auth/callback/gitlab") return enabled.has("gitlab");
   if (path === "/api/auth/callback/chatgpt") return enabled.has("chatgpt");
   return false;
 };
@@ -167,8 +165,8 @@ export const AuthRoutesLive = HttpRouter.use(
 function enabledMobileProviders(config: HttpConfig["Service"]): ReadonlySet<OAuthProviderId> {
   const providers = new Set<OAuthProviderId>();
   if (config.googleOAuth !== undefined) providers.add("google");
-  if (config.appleOAuth !== undefined) providers.add("apple");
   if (config.githubOAuth !== undefined) providers.add("github");
+  if (config.gitlabOAuth !== undefined) providers.add("gitlab");
   if (config.chatgptOAuth !== undefined) providers.add("chatgpt");
   return providers;
 }

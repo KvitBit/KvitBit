@@ -25,7 +25,7 @@ import { ApiKeyId, ApiKeyToken } from "./api-key";
 import { Hex, ResolvedTheme, ThemeSource } from "./theme";
 
 /** Social OAuth sign-in providers supported by Kvitbit. */
-export const OAUTH_PROVIDERS = ["google", "apple", "github", "chatgpt"] as const;
+export const OAUTH_PROVIDERS = ["google", "github", "gitlab", "chatgpt"] as const;
 export const OAuthProviderId = Schema.Literals(OAUTH_PROVIDERS);
 export type OAuthProviderId = typeof OAuthProviderId.Type;
 

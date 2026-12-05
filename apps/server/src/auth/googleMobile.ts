@@ -309,8 +309,7 @@ function isEnabledCallback(
   enabledProviders: ReadonlySet<OAuthProviderId>,
   method: string,
 ): provider is OAuthProviderId {
-  if (provider === undefined || !enabledProviders.has(provider)) return false;
-  return provider === "apple" ? method === "POST" : method === "GET";
+  return method === "GET" && provider !== undefined && enabledProviders.has(provider);
 }
 
 function requestedProvider(url: URL): OAuthProviderId {

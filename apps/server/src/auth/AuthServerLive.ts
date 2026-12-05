@@ -237,7 +237,7 @@ export const makeAuthServerLayer = (overrides: AuthServerOverrides = {}) =>
         secret: config.visitorSecret,
         googleOAuth: config.googleOAuth,
         githubOAuth: config.githubOAuth,
-        appleOAuth: config.appleOAuth,
+        gitlabOAuth: config.gitlabOAuth,
         chatgptOAuth: config.chatgptOAuth,
         lockSignInMethods: (userId) =>
           runAuthEffect(

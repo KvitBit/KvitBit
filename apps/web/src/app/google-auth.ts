@@ -104,8 +104,8 @@ const oauthErrorCallback = (provider: OAuthProviderId, path: string) => {
 
 const ALLOWED_PROVIDER_ORIGINS: Readonly<Record<OAuthProviderId, string>> = {
   google: "https://accounts.google.com",
-  apple: "https://appleid.apple.com",
   github: "https://github.com",
+  gitlab: "https://gitlab.com",
   chatgpt: "https://auth.openai.com",
 };
 
@@ -158,8 +158,8 @@ export const startGoogleAuth = (input: {
 
 const PROVIDER_NAMES: Readonly<Record<OAuthProviderId, string>> = {
   google: "Google",
-  apple: "Apple",
   github: "GitHub",
+  gitlab: "GitLab",
   chatgpt: "ChatGPT",
 };
 

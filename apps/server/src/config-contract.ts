@@ -21,7 +21,6 @@ import * as Schema from "effect/Schema";
  *   `none` bot protection when `ALTCHA_HMAC_KEY` is absent, `http://localhost:8080`).
  */
 
-import { isApplePrivateKeyPem } from "@kvitbit/adapters/auth";
 import {
   decodePushTokenKey,
   type FcmServiceAccount,
@@ -1193,40 +1192,11 @@ const resolveChatGptOAuth = (
     rawClientSecret,
   );
 
-const resolveAppleOAuth = (
+const resolveGitLabOAuth = (
   rawClientId: string | undefined,
-  rawTeamId: string | undefined,
-  rawKeyId: string | undefined,
-  rawPrivateKey: Redacted.Redacted<string> | undefined,
-) => {
-  const clientId = trimOptional(rawClientId);
-  const teamId = trimOptional(rawTeamId);
-  const keyId = trimOptional(rawKeyId);
-  const privateKeyValue =
-    rawPrivateKey === undefined ? undefined : rawPrivateKey.pipe(Redacted.value, trimOptional);
-  const present = Arr.filter(
-    [clientId, teamId, keyId, privateKeyValue],
-    Predicate.isNotUndefined,
-  ).length;
-  if (present === 0) return ok(undefined);
-  if (
-    present < 4 ||
-    clientId === undefined ||
-    teamId === undefined ||
-    keyId === undefined ||
-    privateKeyValue === undefined ||
-    rawPrivateKey === undefined
-  ) {
-    return fail(
-      "APPLE_CLIENT_ID/APPLE_TEAM_ID/APPLE_KEY_ID/APPLE_PRIVATE_KEY",
-      "Set all Apple OAuth credentials together",
-    );
-  }
-  if (!isApplePrivateKeyPem(privateKeyValue)) {
-    return fail("APPLE_PRIVATE_KEY", "APPLE_PRIVATE_KEY must be a valid PEM private key");
-  }
-  return ok({ clientId, teamId, keyId, privateKey: rawPrivateKey });
-};
+  rawClientSecret: Redacted.Redacted<string> | undefined,
+) =>
+  resolveOAuthPair("GITLAB_CLIENT_ID/GITLAB_CLIENT_SECRET", "GitLab", rawClientId, rawClientSecret);
 
 const validateOAuthEnv = (envMap: Readonly<Record<string, string | undefined>>) => {
   const google = resolveGoogleOAuth(
@@ -1239,13 +1209,11 @@ const validateOAuthEnv = (envMap: Readonly<Record<string, string | undefined>>) 
     redactOptional(envMap["GITHUB_CLIENT_SECRET"]),
   );
   if (!github.ok) return github;
-  const apple = resolveAppleOAuth(
-    envMap["APPLE_CLIENT_ID"],
-    envMap["APPLE_TEAM_ID"],
-    envMap["APPLE_KEY_ID"],
-    redactOptional(envMap["APPLE_PRIVATE_KEY"]),
+  const gitlab = resolveGitLabOAuth(
+    envMap["GITLAB_CLIENT_ID"],
+    redactOptional(envMap["GITLAB_CLIENT_SECRET"]),
   );
-  if (!apple.ok) return apple;
+  if (!gitlab.ok) return gitlab;
   return resolveChatGptOAuth(
     envMap["CHATGPT_CLIENT_ID"],
     redactOptional(envMap["CHATGPT_CLIENT_SECRET"]),
@@ -1264,14 +1232,10 @@ export const loadGitHubOAuth = Effect.gen(function* () {
   return yield* liftValidation(resolveGitHubOAuth(clientId, Option.getOrUndefined(secret)));
 });
 
-export const loadAppleOAuth = Effect.gen(function* () {
-  const clientId = yield* optionalEnvString("APPLE_CLIENT_ID");
-  const teamId = yield* optionalEnvString("APPLE_TEAM_ID");
-  const keyId = yield* optionalEnvString("APPLE_KEY_ID");
-  const privateKey = yield* Config.option(Config.Redacted("APPLE_PRIVATE_KEY"));
-  return yield* liftValidation(
-    resolveAppleOAuth(clientId, teamId, keyId, Option.getOrUndefined(privateKey)),
-  );
+export const loadGitLabOAuth = Effect.gen(function* () {
+  const clientId = yield* optionalEnvString("GITLAB_CLIENT_ID");
+  const secret = yield* Config.option(Config.Redacted("GITLAB_CLIENT_SECRET"));
+  return yield* liftValidation(resolveGitLabOAuth(clientId, Option.getOrUndefined(secret)));
 });
 
 export const loadChatGptOAuth = Effect.gen(function* () {

@@ -202,7 +202,7 @@ interface SecretBindingOptions {
   readonly enableTurboCache?: boolean;
   readonly enableSecretsKeys?: boolean;
   readonly enableGitHubOAuth?: boolean;
-  readonly enableAppleOAuth?: boolean;
+  readonly enableGitLabOAuth?: boolean;
   readonly enableChatGptOAuth?: boolean;
 }
 
@@ -229,12 +229,10 @@ const optionalOAuthSecretBindings = (
       externalServerSecret("GITHUB_CLIENT_SECRET", `${prefix}-github-client-secret`),
     );
   }
-  if (options?.enableAppleOAuth === true) {
+  if (options?.enableGitLabOAuth === true) {
     bindings.push(
-      externalServerSecret("APPLE_CLIENT_ID", `${prefix}-apple-client-id`),
-      externalServerSecret("APPLE_TEAM_ID", `${prefix}-apple-team-id`),
-      externalServerSecret("APPLE_KEY_ID", `${prefix}-apple-key-id`),
-      externalServerSecret("APPLE_PRIVATE_KEY", `${prefix}-apple-private-key`),
+      externalServerSecret("GITLAB_CLIENT_ID", `${prefix}-gitlab-client-id`),
+      externalServerSecret("GITLAB_CLIENT_SECRET", `${prefix}-gitlab-client-secret`),
     );
   }
   if (options?.enableChatGptOAuth === true) {
@@ -1598,7 +1596,7 @@ const loadSecretOptions = Effect.fn("Alchemy.loadSecretOptions")(function* () {
   const enableTurboCache = yield* optionalBoolean("KVITBIT_ENABLE_TURBO_CACHE", false);
   const enableSecretsKeys = yield* optionalBoolean("KVITBIT_ENABLE_SECRETS_KEYS_SECRET", false);
   const enableGitHubOAuth = yield* optionalBoolean("KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS", false);
-  const enableAppleOAuth = yield* optionalBoolean("KVITBIT_ENABLE_APPLE_OAUTH_SECRETS", false);
+  const enableGitLabOAuth = yield* optionalBoolean("KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS", false);
   const enableChatGptOAuth = yield* optionalBoolean("KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS", false);
   return {
     enableSecretsKeys,
@@ -1609,7 +1607,7 @@ const loadSecretOptions = Effect.fn("Alchemy.loadSecretOptions")(function* () {
     enableAltchaHmacKey,
     enableTurboCache,
     enableGitHubOAuth,
-    enableAppleOAuth,
+    enableGitLabOAuth,
     enableChatGptOAuth,
   };
 });

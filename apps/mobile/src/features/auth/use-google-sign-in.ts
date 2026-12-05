@@ -76,8 +76,8 @@ const invitationFor = (props: GoogleSignInProps): string | undefined => {
 
 const PROVIDER_NAMES: Readonly<Record<OAuthProviderId, string>> = {
   google: "Google",
-  apple: "Apple",
   github: "GitHub",
+  gitlab: "GitLab",
   chatgpt: "ChatGPT",
 };
 

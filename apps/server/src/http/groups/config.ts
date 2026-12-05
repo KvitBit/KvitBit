@@ -16,8 +16,8 @@ import { HttpConfig, type HttpConfigShape } from "../config";
 const enabledOAuthProviders = (config: HttpConfigShape): ReadonlyArray<OAuthProviderId> => {
   const providers: Array<OAuthProviderId> = [];
   if (config.googleOAuth !== undefined) providers.push("google");
-  if (config.appleOAuth !== undefined) providers.push("apple");
   if (config.githubOAuth !== undefined) providers.push("github");
+  if (config.gitlabOAuth !== undefined) providers.push("gitlab");
   if (config.chatgptOAuth !== undefined) providers.push("chatgpt");
   return providers;
 };
