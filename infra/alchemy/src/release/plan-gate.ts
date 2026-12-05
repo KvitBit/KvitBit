@@ -1,7 +1,11 @@
+import type { StackPlan } from "alchemy/Alchemist";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Record from "effect/Record";
 import * as Str from "effect/String";
 import { failure } from "./support";
+
+type DeploymentPlan = StackPlan["native"];
 
 const logPrefix = String.raw`(?:\[\d{2}:\d{2}:\d{2}(?:\.\d{3})?\] INFO: )?`;
 const summary = new RegExp(`^${logPrefix}Plan: ([^\\r\\n]+)\\r?$`, "gm");
@@ -47,5 +51,24 @@ export const gateDeploymentPlan = Effect.fn(function* (output: string) {
     return yield* failure(
       "Alchemy plans to remove or replace a protected or unrecognized resource",
     );
+  }
+});
+
+const isReplaceableInstance = (fqn: string, type: string) =>
+  type === "GCP.Compute.Instance" && replaceableResource.test(fqn);
+
+export const gateNativeDeploymentPlan = Effect.fn(function* (plan: DeploymentPlan) {
+  for (const [fqn, node] of Record.toEntries(plan.resources)) {
+    if (
+      (node.action === "replace" || node.state?.status === "replaced") &&
+      !isReplaceableInstance(fqn, node.resource.Type)
+    ) {
+      return yield* failure("Alchemy plans to replace a protected or unrecognized resource");
+    }
+  }
+  for (const [fqn, node] of Record.toEntries(plan.deletions)) {
+    if (node !== undefined && !isReplaceableInstance(fqn, node.resource.Type)) {
+      return yield* failure("Alchemy plans to remove a protected or unrecognized resource");
+    }
   }
 });

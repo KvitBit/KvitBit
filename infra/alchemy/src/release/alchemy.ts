@@ -1,13 +1,19 @@
 import * as Arr from "effect/Array";
+import * as Config from "effect/Config";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Record from "effect/Record";
-import type { ReleaseManifest } from "./ledger";
+import type { ReleaseError, ReleaseManifest } from "./ledger";
 import type { AlchemyPort } from "./orchestrator";
-import { gateDeploymentPlan } from "./plan-gate";
 import { command, failure } from "./support";
 
 const releaseInputs = new Set([
   "KVITBIT_APP_ORIGIN",
+  "KVITBIT_MAIL_ARCHIVE_BUCKET",
+  "KVITBIT_MANAGE_RESEND_DOMAIN",
+  "KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS",
+  "KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS",
+  "KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS",
   "KVITBIT_EDGE_DOMAINS",
   "KVITBIT_DNS_ZONES",
   "KVITBIT_RUNNER_COUNT",
@@ -32,6 +38,7 @@ const releaseInputs = new Set([
   "KVITBIT_EMAIL_MODE",
 ]);
 
+const sealKey = "configSha256";
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
 const revisionPattern = /^[a-z][a-z0-9-]{0,62}$/;
 const releaseIdPattern = /^[a-zA-Z0-9_-]{1,60}$/;
@@ -46,66 +53,109 @@ export const validateManifest = Effect.fn(function* (release: ReleaseManifest) {
   ) {
     return yield* failure("Invalid release ID, image digest, or Cloud Run revision");
   }
-  if (Arr.some(Record.keys(release.inputs), (key) => !releaseInputs.has(key))) {
+  if (Arr.some(Record.keys(release.inputs), (key) => key !== sealKey && !releaseInputs.has(key))) {
     return yield* failure("Release manifest contains an unsupported input");
   }
 });
 
+const replayInputs = (release: ReleaseManifest) =>
+  Record.filter(release.inputs, (_, key) => releaseInputs.has(key));
+
+export const releaseReplayConfig = Effect.fn(function* (release: ReleaseManifest) {
+  const ambient = yield* ConfigProvider.ConfigProvider;
+  const pinned = ConfigProvider.fromEnv({ env: replayInputs(release) });
+  return ConfigProvider.make((path) => {
+    const key = path[0];
+    const provider = releaseInputs.has(String(key)) ? pinned : ambient;
+    return provider.load(path);
+  });
+});
+
 export function makeAlchemyRelease(stage: string): AlchemyPort & {
   readonly preflight: AlchemyPort["stage"];
+  readonly seal: (release: ReleaseManifest) => Effect.Effect<ReleaseManifest, ReleaseError>;
+  readonly verify: (release: ReleaseManifest) => Effect.Effect<void, ReleaseError>;
 } {
-  const run = Effect.fn(function* (
-    action: "plan" | "deploy",
-    release: ReleaseManifest,
-    active: ReleaseManifest,
-    staged: boolean,
-  ) {
+  const seal = Effect.fn(function* (release: ReleaseManifest) {
     yield* validateManifest(release);
-    yield* validateManifest(active);
-    if (staged && release.revision === active.revision) {
-      return yield* failure("Candidate and active revisions must differ");
+    if (release.inputs[sealKey] !== undefined) {
+      return yield* failure("Release manifest already records its configuration fingerprint");
     }
-    const overrides = Arr.map(
-      Record.toEntries({
-        ...release.inputs,
-        CI: "true",
-        NO_COLOR: "1",
-        KVITBIT_IMAGE_DIGEST: release.imageDigest,
-        KVITBIT_SERVER_REVISION: release.revision,
-        KVITBIT_SERVER_ACTIVE_REVISION: active.revision,
-        KVITBIT_SERVER_STAGED_REVISION: staged ? release.revision : "",
-      }),
-      ([key, value]) => `${key}=${value}`,
-    );
-    const args = ["env", ...overrides, "bunx", "alchemy", action, "--stage", stage] as const;
-    return yield* command(action === "deploy" ? [...args, "--yes"] : args, {
-      cwd: new URL("../../", import.meta.url).pathname,
-      label: `Alchemy ${action}`,
-    });
+    const ambient = yield* Config.all(
+      Record.fromEntries(
+        Arr.map([...releaseInputs], (key) => [key, Config.option(Config.String(key))]),
+      ),
+    ).pipe(Effect.mapError(() => failure("Could not read release settings")));
+    const recorded = {
+      ...release,
+      inputs: { ...Record.getSomes(ambient), ...release.inputs },
+    };
+    const fingerprint = yield* runRelease(stage, "seal", recorded, recorded, false);
+    if (!digestPattern.test(fingerprint)) {
+      return yield* failure("Alchemy returned an invalid release configuration fingerprint");
+    }
+    return { ...recorded, inputs: { ...recorded.inputs, [sealKey]: fingerprint } };
   });
 
-  const preflight = Effect.fn(function* (candidate: ReleaseManifest, active: ReleaseManifest) {
-    const keys = Record.keys(candidate.inputs);
-    if (
-      keys.length !== Record.keys(active.inputs).length ||
-      Arr.some(keys, (key) => !Record.has(active.inputs, key))
-    ) {
-      return yield* failure("Candidate and active manifests must record the same release settings");
-    }
-    const plan = yield* run("plan", candidate, active, true);
-    yield* gateDeploymentPlan(plan);
-  });
-
-  const apply = (release: ReleaseManifest, active: ReleaseManifest, staged: boolean) =>
-    run("plan", release, active, staged).pipe(
-      Effect.flatMap(gateDeploymentPlan),
-      Effect.andThen(run("deploy", release, active, staged)),
-      Effect.asVoid,
-    );
+  const verify = (release: ReleaseManifest) =>
+    runRelease(stage, "verify", release, release, false).pipe(Effect.asVoid);
 
   return {
-    preflight,
-    stage: (candidate, active) => apply(candidate, active, true),
-    activate: (release) => apply(release, release, false),
+    seal,
+    verify,
+    preflight: (candidate, active) =>
+      verify(active).pipe(
+        Effect.andThen(runRelease(stage, "plan", candidate, active, true)),
+        Effect.asVoid,
+      ),
+    stage: (candidate, active) =>
+      runRelease(stage, "apply", candidate, active, true).pipe(Effect.asVoid),
+    activate: (release) => runRelease(stage, "apply", release, release, false).pipe(Effect.asVoid),
   };
 }
+
+const runRelease = Effect.fn(function* (
+  stage: string,
+  action: "seal" | "verify" | "plan" | "apply",
+  release: ReleaseManifest,
+  active: ReleaseManifest,
+  staged: boolean,
+) {
+  yield* validateManifest(release);
+  yield* validateManifest(active);
+  if (staged && release.revision === active.revision) {
+    return yield* failure("Candidate and active revisions must differ");
+  }
+  const seal = release.inputs[sealKey];
+  if (action !== "seal" && (seal === undefined || !digestPattern.test(seal))) {
+    return yield* failure("Release manifest must record its effective configuration fingerprint");
+  }
+  const overrides = Arr.map(
+    Record.toEntries({
+      ...replayInputs(release),
+      CI: "true",
+      NO_COLOR: "1",
+      KVITBIT_STAGE: stage,
+      KVITBIT_IMAGE_DIGEST: release.imageDigest,
+      KVITBIT_SERVER_REVISION: release.revision,
+      KVITBIT_SERVER_ACTIVE_REVISION: active.revision,
+      KVITBIT_SERVER_STAGED_REVISION: staged ? release.revision : "",
+    }),
+    ([key, value]) => `${key}=${value}`,
+  );
+  return yield* command(
+    [
+      "env",
+      ...Arr.flatMap([...releaseInputs], (key) => ["-u", key]),
+      ...overrides,
+      "bun",
+      "--no-env-file",
+      "src/release/native-release.ts",
+      action,
+      stage,
+      seal ?? "",
+      "--env-file=/dev/null",
+    ],
+    { cwd: new URL("../../", import.meta.url).pathname, label: `Alchemy release ${action}` },
+  );
+});
