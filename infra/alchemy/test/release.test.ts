@@ -143,3 +143,35 @@ test("skips the snapshot and migration when no migrations are pending", async ()
   expect(fixture.events).not.toContain("snapshot");
   expect(fixture.events).not.toContain("migrate");
 });
+
+test("leaves the ledger idle when candidate preflight fails", async () => {
+  const fixture = harness();
+  const orchestrator = makeReleaseOrchestrator({
+    ...fixture.ports,
+    drift: {
+      check: (active, proposed) =>
+        Effect.sync(() => {
+          expect(active).toEqual(stable);
+          expect(proposed).toEqual(candidate);
+        }).pipe(Effect.andThen(ReleaseError.make({ message: "unsafe Alchemy plan" }))),
+    },
+  });
+  await expect(orchestrator.deploy(candidate).pipe(Effect.runPromise)).rejects.toThrow(
+    "unsafe Alchemy plan",
+  );
+  expect(fixture.ledger()).toMatchObject({ generation: "1", phase: "idle" });
+  expect(fixture.events).toEqual([]);
+});
+
+test("finishes an interrupted rollback without immediately changing the target again", async () => {
+  const fixture = harness({
+    generation: "1",
+    phase: "rolling_back",
+    lkgManifest: candidate,
+    candidateManifest: stable,
+    history: [stable],
+  });
+  const result = await makeReleaseOrchestrator(fixture.ports).rollback().pipe(Effect.runPromise);
+  expect(result.lkgManifest).toEqual(stable);
+  expect(fixture.events).toEqual(["activate:stable", "converge", "active-smoke", "idle"]);
+});

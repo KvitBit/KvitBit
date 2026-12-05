@@ -34,7 +34,7 @@ export interface HealthProbePort {
 }
 
 export interface DriftPort {
-  readonly check: (active: ReleaseManifest) => Operation;
+  readonly check: (active: ReleaseManifest, candidate?: ReleaseManifest) => Operation;
 }
 
 export interface ReleasePorts {
@@ -135,7 +135,7 @@ export function makeReleaseOrchestrator(ports: ReleasePorts): ReleaseOrchestrato
     deploy: Effect.fn(function* (candidate) {
       const current = yield* ports.ledger.read;
       const ledger = yield* recover(ports, current);
-      yield* ports.drift.check(ledger.lkgManifest);
+      yield* ports.drift.check(ledger.lkgManifest, candidate);
       if (ledger.lkgManifest.releaseId === candidate.releaseId) return ledger;
       const rollingOut = yield* ports.ledger.write(ledger.generation, {
         phase: "rolling_out",

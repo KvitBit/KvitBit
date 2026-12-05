@@ -13,6 +13,7 @@ export const ReleaseManifest = Schema.Struct({
   releaseId: Schema.NonEmptyString,
   imageDigest: Schema.NonEmptyString,
   revision: Schema.NonEmptyString,
+  // Store release settings only. Credentials and generated connection strings stay in Secret Manager.
   inputs: Schema.Record(Schema.String, Schema.String),
 });
 export type ReleaseManifest = typeof ReleaseManifest.Type;
