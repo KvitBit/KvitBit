@@ -9,20 +9,14 @@ ADR-0005 Tier 1 bounded TLC check of `formal/release/ReleaseRollback.tla`. The m
 
 ## Run
 
-From the repository root, use Java 17 and the `tla2tools.jar` version and SHA-256 in `formal/toolchain/toolchain.json`. Set `TLC_JAR` to the verified jar's absolute path.
+From the repository root, run the pinned Bun version in `package.json` and Java 17.
 
 ```sh
-cd formal/release
-for cfg in ReleaseRollback*.cfg; do
-  work=$(mktemp -d)
-  java -XX:+UseParallelGC -Djava.io.tmpdir="$work" -cp "$TLC_JAR" tlc2.TLC \
-    -workers 1 -fp 0 -lncheck final -cleanup -deadlock \
-    -metadir "$work/states" -config "$cfg" ReleaseRollback.tla
-  rm -r "$work"
-done
+bun run verify:formal:release
+bun run verify:formal --wide --only release.model
 ```
 
-Check each TLC result against the table below. The base and wide runs must exit successfully with zero errors. Every mutant must give its named violation and a counterexample. An evaluation or parsing error fails the check. Register the TLC entry with `deadlock: "allow"` so terminal idle states and the recovery mutant go to the property checker.
+The runner verifies the pinned TLC jar digest. Base and wide must finish with zero errors, and each mutant must produce its expected violation. The manifest permits deadlocks so terminal idle states and the recovery mutant reach the property checker.
 
 ## Does my change touch this?
 
@@ -43,11 +37,11 @@ Run this check if the change affects the model or the release ledger's CAS claim
 | `LkgRequiresPostSmoke` | Every LKG change follows a successful post-shift smoke test. |
 | `EventuallySettled` | A release or rollback that leaves idle eventually returns to idle. |
 
-`Start` claims the ledger at the generation read by `Observe`. `Snapshot` and `Migrate` precede `Stage` for expansion releases. `Stage` stages the candidate without shifting traffic. `Smoke`, `Promote`, `PostSmoke` and `Commit` advance the healthy release. `Fail` also explores failures after a representative side effect took effect. `Crash` abandons the current owner. `Heal` claims the abandoned ledger and enters the same restore flow as `Fail` and `ManualRollback`. `Restore` applies pinned service state and `FinishRollback` records idle.
+`Start` claims the ledger at the generation read by `Observe`. `Snapshot` and `Migrate` precede `Stage` for expansion releases. `Stage` stages the candidate without shifting traffic. `Smoke`, `Promote`, `PostSmoke` and `Commit` advance the healthy release. `Fail` also explores failures after a representative side effect took effect. `Crash` abandons the current owner. `Heal` claims the abandoned ledger and enters the same restore flow as `Fail` and `ManualRollback`. `Restore` applies the persisted rollback target. `FinishRollback` models active smoke, then `Commit` records idle and updates the LKG and history.
 
 ## Crash after promotion
 
-A crash after the traffic shift leaves the old LKG pinned in the ledger. A subsequent run reads that generation, takes ownership, restores the old manifest, and returns to idle. The crash can also interrupt rollback between restore and the idle write. Recovery repeats the same pinned restore.
+A crash after the traffic shift leaves the old LKG pinned in the ledger. A subsequent run reads that generation, takes ownership, restores the old manifest, and returns to idle. The crash can also interrupt rollback between restore and the idle write. Recovery repeats the persisted restore target under the existing rollback claim. Idle manual rollback accepts a historical release ID or defaults to the first eligible historical entry. A successful manual rollback excludes the displaced LKG from default selection until it becomes active again.
 
 ## Mutants (each must fail)
 
@@ -73,7 +67,7 @@ A crash after the traffic shift leaves the old LKG pinned in the ledger. A subse
 
 ## Replay harness and seams
 
-The integration change registers this check and adds replay against the release orchestrator. Replay the CAS acquisition and stale-read rejection against the ledger port. Inject failure and interruption at the Neon, stage, promote, smoke, and rollback ports. Assert the resulting ledger, traffic manifest, runner and mail manifests, Alchemy state, and schema after recovery.
+The replay harness executes selected model paths against `makeReleaseOrchestrator` using in-memory ledger and provider ports. It checks service compatibility and convergence at each successful port transition and exercises snapshot ordering, both smoke gates, a stale CAS, and recovery from persisted rollout and rollback states.
 
 ## When a check fails
 
@@ -81,8 +75,8 @@ Read TLC's counterexample from the initial state through the first failing trans
 
 ## Updating
 
-Keep the model's action boundaries aligned with the release operations and review the bounds when adding a failure path. After changing a guard, rerun base, wide, and all mutants. When the check is registered, update the formal manifest and its digests through the repository runner.
+Keep the model's action boundaries aligned with the release operations and review the bounds when adding a failure path. After changing a guard, rerun base, wide, and all mutants. Update the formal manifest digests through the repository runner after successful checks.
 
 ## Coverage record
 
-TLC exhausted 1,221 distinct states at base bounds and 25,601 at wide bounds with zero errors. The mutant matrix records the guards checked by counterexample. Integration replay will cover how the orchestrator implements those transitions at the provider boundaries.
+TLC exhausted 1,321 distinct states at base bounds and 98,525 at wide bounds with zero errors. Every mutant produced its expected violation. The replay covers the runtime transitions at the provider boundaries; the TLC model checks eventual settlement within its stated fairness assumptions.

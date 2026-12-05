@@ -378,6 +378,199 @@
       }
     },
     {
+      "id": "release.model",
+      "skill": "verify-release-rollback",
+      "tier": 1,
+      "syncCommit": "f5c1f8a7",
+      "kind": "tlc",
+      "spec": "formal/release/ReleaseRollback.tla",
+      "config": "formal/release/ReleaseRollback.cfg",
+      "wideConfig": "formal/release/ReleaseRollback_wide.cfg",
+      "deadlock": "allow",
+      "mutants": [
+        {
+          "name": "no-auto-heal",
+          "config": "formal/release/ReleaseRollback_mutant_no-auto-heal.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "temporal"
+          }
+        },
+        {
+          "name": "no-cas-lock",
+          "config": "formal/release/ReleaseRollback_mutant_no-cas-lock.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "action",
+            "name": "LedgerMonotonicGeneration"
+          }
+        },
+        {
+          "name": "no-snapshot-before-migrate",
+          "config": "formal/release/ReleaseRollback_mutant_no-snapshot-before-migrate.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "action",
+            "name": "SnapshotBeforeMigration"
+          }
+        },
+        {
+          "name": "promote-before-smoke",
+          "config": "formal/release/ReleaseRollback_mutant_promote-before-smoke.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "CandidateSmokedBeforePromote"
+          }
+        },
+        {
+          "name": "restore-old-schema",
+          "config": "formal/release/ReleaseRollback_mutant_restore-old-schema.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "action",
+            "name": "RollbackPreservesSchema"
+          }
+        },
+        {
+          "name": "skip-post-smoke",
+          "config": "formal/release/ReleaseRollback_mutant_skip-post-smoke.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "action",
+            "name": "LkgRequiresPostSmoke"
+          }
+        },
+        {
+          "name": "skip-runner-converge",
+          "config": "formal/release/ReleaseRollback_mutant_skip-runner-converge.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "RunnerConvergedBeforePromote"
+          }
+        },
+        {
+          "name": "split-brain-rollback",
+          "config": "formal/release/ReleaseRollback_mutant_split-brain-rollback.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "PureAlchemyConsistencyAtRest"
+          }
+        },
+        {
+          "name": "stale-heal",
+          "config": "formal/release/ReleaseRollback_mutant_stale-heal.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "action",
+            "name": "RecoveryReadsCurrentGeneration"
+          }
+        }
+      ],
+      "timeoutSeconds": 120,
+      "wideTimeoutSeconds": 600,
+      "coveredFiles": [
+        {
+          "path": "infra/alchemy/src/release/ledger.ts",
+          "sha256": "fdc325ca79444142a52eb5d2171676b94c4a7cad38fadb0a76cf9606a7b10e73"
+        },
+        {
+          "path": "infra/alchemy/src/release/orchestrator.ts",
+          "sha256": "9ae8289825964f1482bda84be413f97b77e840bdbb1ec43e4726331b9353b0f7"
+        },
+        {
+          "path": "formal/release/ReleaseRollback.cfg",
+          "sha256": "92e014c72f7492c592b3118b14ba8f7544c07071249cd9d5bb0ff1548de8bab3"
+        },
+        {
+          "path": "formal/release/ReleaseRollback.tla",
+          "sha256": "47760658b61704639034e745e167fbcf99cba8b22744411a19305370b5273b85"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_no-auto-heal.cfg",
+          "sha256": "b5f2300bb0f6bcfd8c53a890889b994b21b5a6bdd6b5ac46f5f1d2b18d4bb134"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_no-cas-lock.cfg",
+          "sha256": "08324bc22663c9999277a42181a05195e92ff65dba716aff09a9131b654b70de"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_no-snapshot-before-migrate.cfg",
+          "sha256": "6d041fab35f55fd0797864c33ae181b8ef8e6e46b482fdb9da8c2855648d3379"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_promote-before-smoke.cfg",
+          "sha256": "e37ae9062a1f5ed53e9edf3e816a3d180dc63bbb99e8391dccf58d7b9336134d"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_restore-old-schema.cfg",
+          "sha256": "aa00dd69a590bbd3b1befa7cfb831b10046f99fdeb6dda0fb2c67eb35e07a360"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_skip-post-smoke.cfg",
+          "sha256": "89827e0ab8654b996c108bd14e28b93353a183d8429099b8d08dd51314f36816"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_skip-runner-converge.cfg",
+          "sha256": "cd80a6c0444e4341c8d79ee82580f0777782e45e8352bb4ae4199eaa37ed1b6f"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_split-brain-rollback.cfg",
+          "sha256": "01048f09ba53a66ca5637f902f1241165cc15f2375f121e6ffba5ce2ec304afd"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_stale-heal.cfg",
+          "sha256": "090ce66765b2e3e4baf278f4306d23ad6c495a22d821e8f6393a07dde45e8722"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_wide.cfg",
+          "sha256": "00f1cda4e8fc33808bbbf1186833ed0a468b5f27a7b107d04e5063f7559a7924"
+        }
+      ],
+      "guardedSymbols": ["Start", "ManualRollback", "Restore", "Heal", "Commit"],
+      "bounds": "Base: two release or rollback claims and one crash. Wide: four claims and three crashes.",
+      "assumptions": [
+        "Schema only expands. Provider writes are serialized and rollback converges when uninterrupted."
+      ],
+      "toolVersions": {
+        "tla2tools": "1.7.4",
+        "java": "17"
+      }
+    },
+    {
+      "id": "release.replay",
+      "skill": "verify-release-rollback",
+      "tier": 1,
+      "syncCommit": "f5c1f8a7",
+      "kind": "replay",
+      "replay": ["formal/release/release.replay.test.ts"],
+      "timeoutSeconds": 120,
+      "coveredFiles": [
+        {
+          "path": "infra/alchemy/src/release/ledger.ts",
+          "sha256": "fdc325ca79444142a52eb5d2171676b94c4a7cad38fadb0a76cf9606a7b10e73"
+        },
+        {
+          "path": "infra/alchemy/src/release/orchestrator.ts",
+          "sha256": "9ae8289825964f1482bda84be413f97b77e840bdbb1ec43e4726331b9353b0f7"
+        },
+        {
+          "path": "formal/release/release.replay.test.ts",
+          "sha256": "8bb98014ae5492318f68ff75cdfc717b365618503a59cf5f6f08156129e92833"
+        }
+      ],
+      "guardedSymbols": ["makeReleaseOrchestrator"],
+      "bounds": "Selected release traces through the live orchestrator with in-memory provider ports.",
+      "assumptions": [
+        "The provider ports simulate a serialized ledger and consistent successful activation."
+      ],
+      "toolVersions": {
+        "bun": "1.4.2"
+      }
+    },
+    {
       "id": "outbox.recurring",
       "skill": "verify-outbox-recurring",
       "tier": 1,

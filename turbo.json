@@ -322,12 +322,35 @@
       ],
       "outputs": []
     },
+    "//#formal:release": {
+      "inputs": [
+        "formal/manifest.json",
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/release/**",
+        "infra/alchemy/src/release/ledger.ts",
+        "infra/alchemy/src/release/orchestrator.ts"
+      ],
+      "outputs": []
+    },
+    "//#formal:wide:release": {
+      "inputs": [
+        "formal/manifest.json",
+        "formal/run-formal.ts",
+        "formal/toolchain/**",
+        "formal/release/**",
+        "infra/alchemy/src/release/ledger.ts",
+        "infra/alchemy/src/release/orchestrator.ts"
+      ],
+      "outputs": []
+    },
     "//#formal:all": {
       "dependsOn": [
         "//#formal:selftest",
         "//#formal:digests",
         "//#formal:tlc:counter",
         "//#formal:tlc:lifecycle",
+        "//#formal:release",
         "//#formal:tlc:outbox",
         "//#formal:tlc:outbox-alerts",
         "//#formal:tlc:outbox-alerts-quiet",
@@ -392,6 +415,7 @@
         "//#formal:digests",
         "//#formal:tlc:counter",
         "//#formal:wide:lifecycle",
+        "//#formal:wide:release",
         "//#formal:wide:outbox",
         "//#formal:tlc:outbox-alerts",
         "//#formal:tlc:outbox-alerts-quiet",

@@ -1,5 +1,5 @@
 ---- MODULE ReleaseRollback ----
-EXTENDS Integers
+EXTENDS Integers, Sequences
 
 CONSTANTS MaxReleases, MaxCrashes, Mutant
 VARIABLE s
@@ -13,6 +13,7 @@ Init ==
     s = [phase |-> "idle", step |-> "done", alive |-> FALSE,
          generation |-> 0, observed |-> 0, releases |-> 0, crashes |-> 0,
          lkg |-> Initial, candidate |-> Initial, services |-> Services(Initial), staged |-> Initial,
+         history |-> <<>>, exclusions |-> {},
          schema |-> 0, snapshot |-> -1, smoked |-> FALSE, postSmoked |-> FALSE]
 
 Observe ==
@@ -32,11 +33,20 @@ Start ==
                         ELSE "snapshot",
               !.snapshot = -1, !.smoked = FALSE, !.postSmoked = FALSE]
 
+ManualTargets ==
+    LET eligible == SelectSeq(s.history, LAMBDA entry: entry.revision \notin s.exclusions)
+        default == IF eligible = <<>> THEN {} ELSE {Head(eligible)}
+        explicit == {s.history[i] : i \in DOMAIN s.history}
+    IN default \cup explicit
+
 ManualRollback ==
     /\ s.phase = "idle"
     /\ s.releases < MaxReleases
     /\ s.observed = s.generation
-    /\ s' = [s EXCEPT !.phase = "rolling_back", !.step = "restore",
+    /\ \E entry \in ManualTargets:
+        \* Explicit IDs can select any historical release. The default chooses the first eligible entry.
+        s' = [s EXCEPT !.phase = "rolling_back", !.step = "restore",
+              !.candidate = entry, !.postSmoked = FALSE,
               !.alive = TRUE, !.generation = @ + 1, !.releases = @ + 1]
 
 Snapshot ==
@@ -73,6 +83,11 @@ PostSmoke ==
 Commit ==
     /\ s.step = "commit"
     /\ s' = [s EXCEPT !.phase = "idle", !.step = "done", !.alive = FALSE,
+              !.history = IF s.candidate = s.lkg THEN @ ELSE
+                  <<s.lkg>> \o SelectSeq(@, LAMBDA entry: entry # s.candidate),
+              !.exclusions = (@ \ {s.candidate.revision}) \cup
+                  (IF s.phase = "rolling_back" /\ s.candidate # s.lkg
+                   THEN {s.lkg.revision} ELSE {}),
               !.lkg = s.candidate]
 
 Fail ==
@@ -80,6 +95,7 @@ Fail ==
     /\ \E partial \in BOOLEAN:
         /\ partial => s.step \in {"migrate", "stage", "promote"}
         /\ s' = [s EXCEPT !.phase = "rolling_back", !.step = "restore",
+                  !.candidate = s.lkg, !.postSmoked = FALSE,
                   !.schema = IF partial /\ s.step = "migrate" THEN s.candidate.schema ELSE @,
                   !.services.runners = IF partial /\ s.step = "stage" THEN s.candidate ELSE @,
                   !.services.traffic = IF partial /\ s.step = "promote" THEN s.candidate ELSE @]
@@ -88,13 +104,13 @@ Restore ==
     /\ s.step = "restore"
     /\ s' = [s EXCEPT !.step = "restored",
               !.services = IF Mutant = "split-brain-rollback"
-                           THEN [@ EXCEPT !.traffic = s.lkg] ELSE Services(s.lkg),
-              !.staged = s.lkg,
-              !.schema = IF Mutant = "restore-old-schema" THEN s.lkg.schema ELSE @]
+                           THEN [@ EXCEPT !.traffic = s.candidate] ELSE Services(s.candidate),
+              !.staged = s.candidate,
+              !.schema = IF Mutant = "restore-old-schema" THEN s.candidate.schema ELSE @]
 
 FinishRollback ==
     /\ s.step = "restored"
-    /\ s' = [s EXCEPT !.phase = "idle", !.step = "done", !.alive = FALSE]
+    /\ s' = [s EXCEPT !.step = "commit", !.postSmoked = TRUE]
 
 Progress ==
     /\ s.alive
@@ -112,7 +128,9 @@ Heal ==
     /\ s.phase # "idle"
     /\ s.observed = s.generation \/ Mutant = "stale-heal"
     /\ s' = [s EXCEPT !.phase = "rolling_back", !.step = "restore",
-              !.alive = TRUE, !.generation = @ + 1]
+              !.candidate = IF s.phase = "rolling_back" THEN @ ELSE s.lkg,
+              !.postSmoked = FALSE, !.alive = TRUE,
+              !.generation = IF s.phase = "rolling_back" THEN @ ELSE @ + 1]
 
 Next == Observe \/ Start \/ ManualRollback \/ Progress \/ Crash \/ Heal
 
@@ -123,11 +141,15 @@ PureAlchemyConsistencyAtRest == s.phase = "idle" => s.services = Services(s.lkg)
 SchemaAdvanceHasSnapshot == s.schema' > s.schema => s.snapshot = s.schema
 RollbackLeavesSchema == s.phase = "rolling_back" => s.schema' = s.schema
 CandidateSmokedBeforePromote ==
-    s.phase # "idle" /\ s.services.traffic = s.candidate /\ s.candidate # s.lkg => s.smoked
+    (s.phase = "promoted" \/
+     (s.phase = "rolling_back" /\ s.services.traffic # s.lkg /\
+      s.services.traffic # s.candidate)) => s.smoked
 RunnerConvergedBeforePromote == s.phase = "promoted" => s.services.runners = s.candidate
 
 GenerationAdvances ==
-    (Start \/ ManualRollback \/ Heal) => s.generation' = s.generation + 1
+    /\ (Start \/ ManualRollback \/ (Heal /\ s.phase # "rolling_back")) =>
+        s.generation' = s.generation + 1
+    /\ (Heal /\ s.phase = "rolling_back") => s.generation' = s.generation
 LedgerMonotonicGeneration == [][GenerationAdvances]_s
 SnapshotBeforeMigration == [][SchemaAdvanceHasSnapshot]_s
 RollbackPreservesSchema == [][RollbackLeavesSchema]_s
