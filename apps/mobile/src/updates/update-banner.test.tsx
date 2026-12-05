@@ -171,7 +171,7 @@ describe("startUpdateChecks", () => {
           dev: false,
           installingPackageName: null,
           installedBuildVersion: "1000",
-          latestReleaseUrl: "https://kvitbit.cz/api/mobile/releases/latest",
+          latestReleaseUrl: "https://kvitbit.com/api/mobile/releases/latest",
           appState: {
             addEventListener: (_type, fn) => {
               listener = fn;
@@ -205,7 +205,7 @@ describe("startUpdateChecks", () => {
           dev: false,
           installingPackageName: "dev.imranr.obtainium",
           installedBuildVersion: "1000",
-          latestReleaseUrl: "https://kvitbit.cz/api/mobile/releases/latest",
+          latestReleaseUrl: "https://kvitbit.com/api/mobile/releases/latest",
           appState: {
             addEventListener: (_type, fn) => {
               listener = fn;

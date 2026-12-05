@@ -61,7 +61,7 @@ export interface ServerConfigShape {
   readonly env: KvitbitEnv;
   readonly host: string;
   readonly port: number;
-  /** Public origin, e.g. `https://kvitbit.cz` (APP_ORIGIN). */
+  /** Public origin, e.g. `https://kvitbit.com` (APP_ORIGIN). */
   readonly appOrigin: string;
   /** Pooled runtime-role URL (DATABASE_URL). */
   readonly databaseUrl: Redacted.Redacted<string>;

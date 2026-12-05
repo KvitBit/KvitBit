@@ -4,7 +4,7 @@ Durable visual authority established in Screen 00 (Foundations). Applies across 
 
 ## Brand Identity
 
-**Kvitbit** joins the Czech *jsme kvit* ("we're square, nothing owed") with the binary *bit*. Domains: `kvitbit.cz`, `kvitbit.app`. All files live in `assets/brand/`; `assets/icon.svg` is a copy of `kvitbit-mark-light.svg`.
+**Kvitbit** joins the Czech *jsme kvit* ("we're square, nothing owed") with the binary *bit*. Production domain is `kvitbit.com`. The `.cz` and `.app` domains redirect there. All files live in `assets/brand/`; `assets/icon.svg` is a copy of `kvitbit-mark-light.svg`.
 
 - **Mark (N2 Dual-Bit Notch, A1)**: a notched stem, a `<` chevron, and a square bit on a `256×256` grid (ink box `192` tall, so the mark carries 32 units of built-in padding). The stem and the chevron arms are `48` units wide and the bit is a `44`-unit square. The chevron arms run at `34.5°` from vertical (`66:96` run to rise), to visually match the arm angle of the Clash Display `K` in the wordmark. It ships as two optical masters that differ only in the gap between the shapes, because light ink on a dark ground visually bleeds into the gaps:
   - **Light master (10-unit gap)**: dark ink on light surfaces. `kvitbit-mark-light.svg` (`#111111`), `kvitbit-mark-black.svg` (`#000000`, one-colour print), `kvitbit-mark-current-light.svg` (`currentColor`).

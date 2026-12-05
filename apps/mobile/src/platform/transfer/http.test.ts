@@ -15,8 +15,8 @@ import {
 
 describe("transfer http helpers", () => {
   test("apiUrl joins origin, /api/v1 and path and drops undefined query values", () => {
-    expect(apiUrl("https://app.kvitbit.cz/", "/workspaces/w/expenses")).toBe(
-      "https://app.kvitbit.cz/api/v1/workspaces/w/expenses",
+    expect(apiUrl("https://kvitbit.com/", "/workspaces/w/expenses")).toBe(
+      "https://kvitbit.com/api/v1/workspaces/w/expenses",
     );
     expect(
       apiUrl("https://a.cz", "reports/vat/export", {

@@ -5,6 +5,7 @@ import type * as Output from "alchemy/Output";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import type { KvitbitEdgeConfig, KvitbitStackConfig } from "../config";
+import { validateOriginUrl } from "../deploy-preflight";
 import { declareEdgeBackendService } from "./edge-backend-service";
 import { declareEdgeSecurityPolicy, type EdgeSecurityPolicyProps } from "./edge-security-policy";
 import { declaredLink } from "./provider-inputs";
@@ -190,6 +191,23 @@ export const edgeStaticBackendProps = ({
     : props;
 };
 
+const canonicalOrigin = "https://kvitbit.com";
+const canonicalHost = "kvitbit.com";
+const legacyOAuthHost = "kvitbit.cz";
+const redirectHosts: ReadonlyArray<string> = [
+  "www.kvitbit.com",
+  legacyOAuthHost,
+  "www.kvitbit.cz",
+  "kvitbit.app",
+  "www.kvitbit.app",
+];
+
+const canonicalRedirect = {
+  hostRedirect: canonicalHost,
+  redirectResponseCode: "MOVED_PERMANENTLY_DEFAULT" as const,
+  stripQuery: false,
+};
+
 export const edgeUrlMapProps = ({
   config,
   edge,
@@ -198,23 +216,46 @@ export const edgeUrlMapProps = ({
   readonly config: KvitbitStackConfig;
   readonly edge: KvitbitEdgeConfig;
   readonly backends: { readonly dynamic: Input<string>; readonly static: Input<string> };
-}) => ({
-  urlMapName: edgeObjectNames(config).urlMap,
-  defaultService: backends.dynamic,
-  hostRules: [
-    {
-      hosts: edge.domains.length > 0 ? [...edge.domains] : ["*"],
-      pathMatcher: "kvitbit",
-    },
-  ],
-  pathMatchers: [
-    {
-      name: "kvitbit",
-      defaultService: backends.dynamic,
-      pathRules: [{ paths: [...edgeStaticAssetPaths], service: backends.static }],
-    },
-  ],
-});
+}) => {
+  const origin = validateOriginUrl(config.appOrigin, { requireHttpsNonLocalhost: true });
+  const migrate = config.stage === "prod" && origin.ok && origin.origin === canonicalOrigin;
+  const aliases = migrate ? Arr.filter(edge.domains, (host) => redirectHosts.includes(host)) : [];
+  const legacyOAuth = aliases.includes(legacyOAuthHost);
+  const otherAliases = Arr.filter(aliases, (host) => host !== legacyOAuthHost);
+  const servedHosts = Arr.filter(edge.domains, (host) => !aliases.includes(host));
+  return {
+    urlMapName: edgeObjectNames(config).urlMap,
+    defaultService: backends.dynamic,
+    hostRules: [
+      ...(servedHosts.length > 0 || edge.domains.length === 0
+        ? [{ hosts: edge.domains.length === 0 ? ["*"] : servedHosts, pathMatcher: "kvitbit" }]
+        : []),
+      ...(otherAliases.length > 0
+        ? [{ hosts: otherAliases, pathMatcher: "canonical-redirect" }]
+        : []),
+      ...(legacyOAuth ? [{ hosts: [legacyOAuthHost], pathMatcher: "legacy-oauth" }] : []),
+    ],
+    pathMatchers: [
+      {
+        name: "kvitbit",
+        defaultService: backends.dynamic,
+        pathRules: [{ paths: [...edgeStaticAssetPaths], service: backends.static }],
+      },
+      ...(otherAliases.length > 0
+        ? [{ name: "canonical-redirect", defaultUrlRedirect: canonicalRedirect }]
+        : []),
+      ...(legacyOAuth
+        ? [
+            {
+              name: "legacy-oauth",
+              defaultUrlRedirect: canonicalRedirect,
+              pathRules: [{ paths: ["/api/auth/callback/*"], service: backends.dynamic }],
+            },
+          ]
+        : []),
+    ],
+  };
+};
 
 const edgeHttpsRedirectUrlMapProps = (config: KvitbitStackConfig): Compute.UrlMapProps => ({
   urlMapName: edgeResourceName(config, "https-redirect"),

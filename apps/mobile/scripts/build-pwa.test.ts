@@ -227,7 +227,7 @@ describe("service worker", () => {
       addAll: () => Promise.resolve(),
     };
     const self = {
-      location: { origin: "https://kvitbit.cz" },
+      location: { origin: "https://kvitbit.com" },
       addEventListener: (type: string, listener: (event: WorkerEvent) => void) =>
         listeners.set(type, listener),
       skipWaiting: () => undefined,
@@ -293,25 +293,25 @@ describe("service worker", () => {
 
   test("leaves /api/**, /mcp/**, cross-origin, non-GET and non-/app/ requests to the network", async () => {
     const worker = loadWorker();
-    expect(await worker.dispatch("https://kvitbit.cz/api/documents")).toBeUndefined();
-    expect(await worker.dispatch("https://kvitbit.cz/mcp/tools")).toBeUndefined();
+    expect(await worker.dispatch("https://kvitbit.com/api/documents")).toBeUndefined();
+    expect(await worker.dispatch("https://kvitbit.com/mcp/tools")).toBeUndefined();
     expect(
-      await worker.dispatch("https://kvitbit.cz/api/auth/session", { mode: "navigate" }),
+      await worker.dispatch("https://kvitbit.com/api/auth/session", { mode: "navigate" }),
     ).toBeUndefined();
     expect(await worker.dispatch("https://cdn.example/app/_expo/static/x.js")).toBeUndefined();
     expect(
-      await worker.dispatch("https://kvitbit.cz/app/_expo/static/x.js", { method: "POST" }),
+      await worker.dispatch("https://kvitbit.com/app/_expo/static/x.js", { method: "POST" }),
     ).toBeUndefined();
     expect(worker.store.size).toBe(0);
   });
 
   test("serves hashed static assets cache-first", async () => {
     const worker = loadWorker();
-    expect(await worker.dispatch("https://kvitbit.cz/app/_expo/static/js/web/index-1.js")).toBe(
+    expect(await worker.dispatch("https://kvitbit.com/app/_expo/static/js/web/index-1.js")).toBe(
       "net /app/_expo/static/js/web/index-1.js",
     );
     worker.goOffline();
-    expect(await worker.dispatch("https://kvitbit.cz/app/_expo/static/js/web/index-1.js")).toBe(
+    expect(await worker.dispatch("https://kvitbit.com/app/_expo/static/js/web/index-1.js")).toBe(
       "net /app/_expo/static/js/web/index-1.js",
     );
     expect(worker.network).toEqual(["/app/_expo/static/js/web/index-1.js"]);
@@ -326,11 +326,11 @@ describe("service worker", () => {
     const worker = loadWorker();
     await worker.install();
     expect(
-      await worker.dispatch("https://kvitbit.cz/app/w/acme/documents", { mode: "navigate" }),
+      await worker.dispatch("https://kvitbit.com/app/w/acme/documents", { mode: "navigate" }),
     ).toBe("net /app/w/acme/documents");
     worker.goOffline();
     expect(
-      await worker.dispatch("https://kvitbit.cz/app/w/acme/contacts", { mode: "navigate" }),
+      await worker.dispatch("https://kvitbit.com/app/w/acme/contacts", { mode: "navigate" }),
     ).toBe("net /app/index.html");
   });
 
@@ -366,14 +366,14 @@ describe("service worker", () => {
 
     await worker.install();
     expect(
-      await worker.dispatch("https://kvitbit.cz/app/w/acme/invoices", { mode: "navigate" }),
+      await worker.dispatch("https://kvitbit.com/app/w/acme/invoices", { mode: "navigate" }),
     ).toBe("PRIVATE-ROUTE-SENTINEL");
-    expect(await worker.dispatch("https://kvitbit.cz/app/", { mode: "navigate" })).toBe(
+    expect(await worker.dispatch("https://kvitbit.com/app/", { mode: "navigate" })).toBe(
       "PRIVATE-ROOT-BODY",
     );
 
     worker.goOffline();
-    const offlineAnswer = await worker.dispatch("https://kvitbit.cz/app/", { mode: "navigate" });
+    const offlineAnswer = await worker.dispatch("https://kvitbit.com/app/", { mode: "navigate" });
     expect(offlineAnswer).toBe("PUBLIC-SHELL");
     expect(offlineAnswer).not.toContain("PRIVATE-");
   });
@@ -395,7 +395,7 @@ describe("service worker", () => {
       });
       await worker.install();
       expect(worker.store.size).toBe(0);
-      await worker.dispatch("https://kvitbit.cz/app/_expo/static/js/web/index-1.js");
+      await worker.dispatch("https://kvitbit.com/app/_expo/static/js/web/index-1.js");
       expect(worker.store.size).toBe(0);
     },
   );
@@ -403,13 +403,13 @@ describe("service worker", () => {
   test("rejects a final URL outside the artifact path and ignores unlisted assets", async () => {
     const worker = loadWorker(() => {
       const response = new Response("API data", { headers: { "content-type": "text/html" } });
-      Object.defineProperty(response, "url", { value: "https://kvitbit.cz/api/private" });
+      Object.defineProperty(response, "url", { value: "https://kvitbit.com/api/private" });
       return response;
     });
     await worker.install();
     expect(worker.store.size).toBe(0);
     expect(
-      await worker.dispatch("https://kvitbit.cz/app/_expo/static/unlisted.js"),
+      await worker.dispatch("https://kvitbit.com/app/_expo/static/unlisted.js"),
     ).toBeUndefined();
   });
 });

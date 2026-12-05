@@ -30,13 +30,13 @@ const settingsJson = Schema.fromJsonString(
 
 describe("obtainium-link", () => {
   test("builds Obtainium redirect URL targeting com.kvitbit.app and /android", () => {
-    const importUrl = obtainiumImportUrl("https://kvitbit.cz/");
+    const importUrl = obtainiumImportUrl("https://kvitbit.com/");
     const parsed = new URL(importUrl);
     expect(parsed.origin).toBe("https://apps.obtainium.imranr.dev");
     expect(parsed.pathname).toBe("/redirect");
 
     const r = parsed.searchParams.get("r");
-    expect(r).toBe(obtainiumAppLink("https://kvitbit.cz"));
+    expect(r).toBe(obtainiumAppLink("https://kvitbit.com"));
     expect(Str.startsWith(deepLinkPrefix)(r ?? "")).toBe(true);
 
     const encodedPayload = Str.slice(deepLinkPrefix.length)(r ?? "");
@@ -44,7 +44,7 @@ describe("obtainium-link", () => {
       Option.getOrThrow,
     );
     expect(payload.id).toBe(KVITBIT_ANDROID_PACKAGE);
-    expect(payload.url).toBe("https://kvitbit.cz/android");
+    expect(payload.url).toBe("https://kvitbit.com/android");
     expect(payload.name).toBe("Kvitbit");
 
     const settings = Schema.decodeOption(settingsJson)(payload.additionalSettings).pipe(
@@ -56,14 +56,14 @@ describe("obtainium-link", () => {
 
     // Exercise against the actual public ReleaseInfo.apkUrl / <a href="..."> path
     const relativeHref = apkRoutePath("1.4.0");
-    const absoluteHref = `https://kvitbit.cz${relativeHref}`;
+    const absoluteHref = `https://kvitbit.com${relativeHref}`;
     const filterRe = new RegExp(settings.customLinkFilterRegex);
     const versionRe = new RegExp(settings.versionExtractionRegEx);
 
     expect(relativeHref).toBe("/api/mobile/releases/1.4.0/apk");
     expect(filterRe.test(relativeHref)).toBe(true);
     expect(filterRe.test(absoluteHref)).toBe(true);
-    expect(filterRe.test("https://kvitbit.cz/android")).toBe(false);
+    expect(filterRe.test("https://kvitbit.com/android")).toBe(false);
     expect(versionRe.exec(relativeHref)?.[1]).toBe("1.4.0");
     expect(versionRe.exec(absoluteHref)?.[1]).toBe("1.4.0");
   });

@@ -200,15 +200,15 @@ describe("wiring: secrets (HKDF ShareLinkKeys & InvitationTokens)", () => {
           makeShareLinkKeysLayer({
             authSecret: secret,
             shareKeyVersion: 3,
-            appOrigin: "https://kvitbit.cz///",
+            appOrigin: "https://kvitbit.com///",
           }),
         ),
       ),
     );
 
     expect(urls.version).toBe(3);
-    expect(urls.page).toBe("https://kvitbit.cz/s/tok_abc123");
-    expect(urls.pdf).toBe("https://kvitbit.cz/s/tok_abc123/pdf");
+    expect(urls.page).toBe("https://kvitbit.com/s/tok_abc123");
+    expect(urls.pdf).toBe("https://kvitbit.com/s/tok_abc123/pdf");
   });
 
   test("InvitationTokens produces deterministic distinct tokens per (invitationId, epoch)", async () => {
@@ -332,7 +332,7 @@ describe("wiring: email & SMTP URL parsing", () => {
       DATABASE_URL: "postgres://app:pw@db.internal:5432/kvitbit",
       BETTER_AUTH_SECRET: "synthetic-auth-secret",
       ALTCHA_HMAC_KEY: "synthetic-altcha-hmac-key",
-      APP_ORIGIN: "https://kvitbit.cz",
+      APP_ORIGIN: "https://kvitbit.com",
       EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
       RESEND_API_KEY: "re_synthetic_key",
       KVITBIT_BLOB_DRIVER: "gcs",
@@ -573,7 +573,7 @@ describe("wiring: email & SMTP URL parsing", () => {
       DATABASE_URL: "postgres://app:pw@db.internal:5432/kvitbit",
       BETTER_AUTH_SECRET: "synthetic-auth-secret",
       ALTCHA_HMAC_KEY: "synthetic-altcha-hmac-key",
-      APP_ORIGIN: "https://kvitbit.cz",
+      APP_ORIGIN: "https://kvitbit.com",
       EMAIL_FROM: "Kvitbit <noreply@kvitbit.cz>",
       RESEND_API_KEY: "re_synthetic_key",
       KVITBIT_BLOB_DRIVER: "gcs",
@@ -658,7 +658,7 @@ describe("wiring: email & SMTP URL parsing", () => {
     const baseHttpEnv = {
       DATABASE_URL: "postgres://app:pw@db.internal:5432/kvitbit",
       BETTER_AUTH_SECRET: "synthetic-auth-secret",
-      APP_ORIGIN: "https://kvitbit.cz",
+      APP_ORIGIN: "https://kvitbit.com",
     };
     const loadHttpBotProtection = (env: Record<string, string>) =>
       Effect.runPromise(

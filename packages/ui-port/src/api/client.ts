@@ -48,7 +48,7 @@ export const bearer = (token: string | Redacted.Redacted<string>): Credentials =
 });
 
 export interface KvitbitApiConfig {
-  /** Origin the API is served from, e.g. `https://app.kvitbit.cz`. Paths carry `/api/v1`. */
+  /** Origin the API is served from, e.g. `https://kvitbit.com`. Paths carry `/api/v1`. */
   readonly baseUrl: string | URL;
   readonly credentials: Credentials;
   /**

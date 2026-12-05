@@ -46,7 +46,7 @@ const sampleRelease: ReleaseInfo = Effect.runSync(
     sizeBytes: 15_728_640,
     signingCertSha256: "cccc3333dddd4444",
     minAndroidSdk: 26,
-    obtainiumUrl: "obtainium://add/https://kvitbit.cz/api/mobile/releases/latest",
+    obtainiumUrl: "obtainium://add/https://kvitbit.com/api/mobile/releases/latest",
   }),
 );
 

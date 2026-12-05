@@ -169,7 +169,7 @@ describe("buildManifestResponse", () => {
     const res = buildManifestResponse({
       request: req,
       latest: SAMPLE_UPDATE,
-      origin: "https://kvitbit.cz/",
+      origin: "https://kvitbit.com/",
       signingKeyPem: privateKey,
       boundary: "test-boundary",
     });
@@ -215,10 +215,10 @@ describe("buildManifestResponse", () => {
     );
     expect(manifest.id).toBe(SAMPLE_UPDATE.id);
     expect(manifest.launchAsset.url).toBe(
-      `https://kvitbit.cz/api/mobile/updates/assets/${Str.repeat(64)("a")}`,
+      `https://kvitbit.com/api/mobile/updates/assets/${Str.repeat(64)("a")}`,
     );
     expect(manifest.assets[0]?.url).toBe(
-      `https://kvitbit.cz/api/mobile/updates/assets/${Str.repeat(64)("b")}`,
+      `https://kvitbit.com/api/mobile/updates/assets/${Str.repeat(64)("b")}`,
     );
     expect(manifest.assets[0]?.fileExtension).toBe(".png");
   });
@@ -238,7 +238,7 @@ describe("buildManifestResponse", () => {
       const res = buildManifestResponse({
         request: baseReq,
         latest,
-        origin: "https://kvitbit.cz",
+        origin: "https://kvitbit.com",
       });
       expect(res._tag).toBe("Response");
       if (res._tag !== "Response") continue;
@@ -263,7 +263,7 @@ describe("buildManifestResponse", () => {
     const res = buildManifestResponse({
       request: req,
       latest: SAMPLE_ROLLBACK,
-      origin: "https://kvitbit.cz",
+      origin: "https://kvitbit.com",
       signingKeyPem: privateKey,
     });
     expect(res._tag).toBe("Response");
@@ -300,7 +300,7 @@ describe("buildManifestResponse", () => {
       buildManifestResponse({
         request: req,
         latest: SAMPLE_UPDATE,
-        origin: "https://kvitbit.cz",
+        origin: "https://kvitbit.com",
       }),
     ).toMatchObject({ _tag: "SigningUnavailable", status: 503 });
 
@@ -308,7 +308,7 @@ describe("buildManifestResponse", () => {
       buildManifestResponse({
         request: req,
         latest: SAMPLE_UPDATE,
-        origin: "https://kvitbit.cz",
+        origin: "https://kvitbit.com",
         signingKeyPem: "not-a-pem-key",
       }),
     ).toMatchObject({ _tag: "SigningUnavailable", status: 503 });

@@ -259,7 +259,7 @@ const documentFixtures: [DemoDocument, ...Array<DemoDocument>] = [
     paymentQr: null,
     related: [],
     share: {
-      url: "https://app.kvitbit.cz/i/demo-share-token-0041",
+      url: "https://kvitbit.com/i/demo-share-token-0041",
       views: 3,
       lastViewedAt: "2026-11-20T10:15:00Z",
     },
@@ -1132,7 +1132,7 @@ const documentShareRoutes: ReadonlyArray<DemoRoute> = [
       const found = Option.getOrUndefined(
         Arr.findFirst(documents, (d) => d.id === params["documentId"]),
       );
-      const url = `https://app.kvitbit.cz/i/demo-${params["documentId"]}`;
+      const url = `https://kvitbit.com/i/demo-${params["documentId"]}`;
       if (found !== undefined) found.share = { url, views: 0, lastViewedAt: null };
       return { url };
     },

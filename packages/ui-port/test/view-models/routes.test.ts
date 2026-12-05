@@ -204,10 +204,10 @@ describe("Routes.toPath / fromPath", () => {
 
 describe("Routes.fromDeepLink", () => {
   test("magic links, invitations and share links on https and the app scheme", () => {
-    expect(Routes.fromDeepLink("https://kvitbit.cz/auth/magic/tok?x=1")).toEqual(
+    expect(Routes.fromDeepLink("https://kvitbit.com/auth/magic/tok?x=1")).toEqual(
       Option.some({ _tag: "AuthLink", kind: "magic", token: "tok" }),
     );
-    expect(Routes.fromDeepLink("https://kvitbit.cz/app/invite/abc")).toEqual(
+    expect(Routes.fromDeepLink("https://kvitbit.com/app/invite/abc")).toEqual(
       Option.some({ _tag: "Invitation", token: "abc" }),
     );
     expect(Routes.fromDeepLink("kvitbit://s/v1.abc")).toEqual(
@@ -215,8 +215,8 @@ describe("Routes.fromDeepLink", () => {
     );
   });
   test("other targets and junk open nothing", () => {
-    expect(Routes.fromDeepLink("https://kvitbit.cz/w/acme")).toEqual(Option.none());
-    expect(Routes.fromDeepLink("https://kvitbit.cz")).toEqual(Option.none());
+    expect(Routes.fromDeepLink("https://kvitbit.com/w/acme")).toEqual(Option.none());
+    expect(Routes.fromDeepLink("https://kvitbit.com")).toEqual(Option.none());
     expect(Routes.fromDeepLink("not a url")).toEqual(Option.none());
   });
 });
@@ -235,8 +235,8 @@ describe("published inbound URLs (http-mcp-contracts section 1)", () => {
     expect(Routes.toPath(invitation, "/")).toBe("/invite/inv");
     expect(Routes.toPath(consent, "/")).toBe("/oauth/consent?consent_id=c%201%2F2");
     expect(Routes.fromPath(Routes.toPath(consent, "/"), "/")).toEqual(Option.some(consent));
-    expect(Routes.fromDeepLink("https://kvitbit.cz/i/v1.abc")).toEqual(Option.some(share));
-    expect(Routes.fromDeepLink("https://kvitbit.cz/invite/inv")).toEqual(Option.some(invitation));
+    expect(Routes.fromDeepLink("https://kvitbit.com/i/v1.abc")).toEqual(Option.some(share));
+    expect(Routes.fromDeepLink("https://kvitbit.com/invite/inv")).toEqual(Option.some(invitation));
   });
   test("documented mobile aliases still decode", () => {
     expect(Routes.fromDeepLink("kvitbit://s/v1.abc")).toEqual(
