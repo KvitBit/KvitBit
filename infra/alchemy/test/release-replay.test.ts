@@ -8,7 +8,7 @@ import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { releaseReplayConfig } from "../src/release/alchemy";
+import { makeAlchemyRelease, releaseReplayConfig } from "../src/release/alchemy";
 import { ReleaseManifest } from "../src/release/ledger";
 import { executeReleasePlan } from "../src/release/native-release";
 
@@ -137,4 +137,26 @@ test("release ConfigProvider masks absent mutable settings and preserves invaria
     project: Config.String("KVITBIT_GCP_PROJECT_ID"),
   }).pipe(Effect.provideServiceEffect(ConfigProvider.ConfigProvider, replay), Effect.runPromise);
   expect(result).toEqual({ minInstances: 1, githubOAuth: false, project: "fixture-project" });
+});
+
+test("seals the release adapter inputs and verifies the recorded staging configuration", async () => {
+  const alchemy = makeAlchemyRelease("staging");
+  const config = ConfigProvider.fromEnv({
+    env: {
+      KVITBIT_APP_ORIGIN: "https://staging.example.test",
+      KVITBIT_EMAIL_MODE: "capture",
+      KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",
+      KVITBIT_RUNNER_COUNT: "2",
+    },
+  });
+  const sealed = await alchemy
+    .seal({
+      releaseId: "fixture",
+      revision: "kvitbit-staging-server-fixture",
+      imageDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      inputs: {},
+    })
+    .pipe(Effect.provideService(ConfigProvider.ConfigProvider, config), Effect.runPromise);
+  expect(sealed.inputs["KVITBIT_RUNNER_COUNT"]).toBe("2");
+  await alchemy.verify(sealed).pipe(Effect.runPromise);
 });
