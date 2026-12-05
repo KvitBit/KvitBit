@@ -1159,12 +1159,15 @@ const signInMethods = (
   send: Send<Message>,
   t: ReturnType<typeof translator>,
 ): ReadonlyArray<AuthMethodItem> => {
-  const emailToggle: AuthMethodItem =
+  const totalCount = model.oauthProviders.length + 2;
+  const compactOverflow = totalCount > 3;
+
+  const makeEmailToggle = (size: "large" | "compact"): AuthMethodItem =>
     model.signInMethod === "magic_link"
       ? {
           id: "password",
           label: t.t("auth.signIn.methodPassword"),
-          size: "large",
+          size,
           icon: <Icon name="lock" size={16} />,
           disabled: model.submitting,
           onClick: send(Message.SelectedSignInMethod({ method: "password" })),
@@ -1173,40 +1176,72 @@ const signInMethods = (
       : {
           id: "magic_link",
           label: t.t("auth.signIn.methodMagicLink"),
-          size: "large",
+          size,
           icon: <Icon name="mail" size={16} />,
           disabled: model.submitting,
           onClick: send(Message.SelectedSignInMethod({ method: "magic_link" })),
           testId: "auth-method-magic-link",
         };
 
-  const passkeyMethod: AuthMethodItem = {
+  const makePasskey = (size: "large" | "compact"): AuthMethodItem => ({
     id: "passkey",
     label: t.t("auth.signIn.methodPasskey"),
-    size: "large",
+    size,
     icon: <Icon name="key" size={16} />,
     disabled: model.submitting,
     onClick: send(Message.ClickedPasskeySignIn()),
     testId: "auth-method-passkey",
-  };
+  });
 
-  return [passkeyMethod, emailToggle, ...oauthMethodItems(model, ctx, send)];
+  if (!compactOverflow) {
+    return [
+      makePasskey("large"),
+      makeEmailToggle("large"),
+      ...oauthMethodItems(model, ctx, send, "large"),
+    ];
+  }
+
+  const primaryProvider = Arr.contains(model.oauthProviders, "google")
+    ? "google"
+    : model.oauthProviders[0];
+  const restProviders =
+    primaryProvider === undefined
+      ? model.oauthProviders
+      : Arr.filter(model.oauthProviders, (provider) => provider !== primaryProvider);
+
+  return [
+    ...(primaryProvider === undefined
+      ? []
+      : [oauthMethodItem(model, ctx, send, primaryProvider, "large")]),
+    makePasskey("large"),
+    ...Arr.map(restProviders, (provider) => oauthMethodItem(model, ctx, send, provider, "compact")),
+    makeEmailToggle("compact"),
+  ];
 };
+
+const oauthMethodItem = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+  provider: Model["oauthProviders"][number],
+  size: "large" | "compact",
+): AuthMethodItem => ({
+  id: provider,
+  label: oauthCopy({ locale: ctx.locale, provider, key: "continue" }),
+  size,
+  icon: <OAuthProviderIcon provider={provider} />,
+  disabled: model.submitting,
+  onClick: send(Message.ClickedOAuth({ provider })),
+  testId: `auth-method-${provider}`,
+});
 
 const oauthMethodItems = (
   model: Model,
   ctx: PageContext,
   send: Send<Message>,
+  size: "large" | "compact" = "large",
 ): ReadonlyArray<AuthMethodItem> =>
-  Arr.map(model.oauthProviders, (provider) => ({
-    id: provider,
-    label: oauthCopy({ locale: ctx.locale, provider, key: "continue" }),
-    size: "large" as const,
-    icon: <OAuthProviderIcon provider={provider} />,
-    disabled: model.submitting,
-    onClick: send(Message.ClickedOAuth({ provider })),
-    testId: `auth-method-${provider}`,
-  }));
+  Arr.map(model.oauthProviders, (provider) => oauthMethodItem(model, ctx, send, provider, size));
 
 const signInForm = (
   model: Model,
