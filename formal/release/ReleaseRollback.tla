@@ -13,7 +13,7 @@ Init ==
     s = [phase |-> "idle", step |-> "done", alive |-> FALSE,
          generation |-> 0, observed |-> 0, releases |-> 0, crashes |-> 0,
          lkg |-> Initial, candidate |-> Initial, services |-> Services(Initial), staged |-> Initial,
-         schema |-> 0, snapshot |-> -1, smoked |-> FALSE]
+         schema |-> 0, snapshot |-> -1, smoked |-> FALSE, postSmoked |-> FALSE]
 
 Observe ==
     /\ s.observed # s.generation
@@ -30,7 +30,7 @@ Start ==
               !.step = IF migration = 0 THEN "stage" ELSE
                         IF Mutant = "no-snapshot-before-migrate" THEN "migrate"
                         ELSE "snapshot",
-              !.snapshot = -1, !.smoked = FALSE]
+              !.snapshot = -1, !.smoked = FALSE, !.postSmoked = FALSE]
 
 ManualRollback ==
     /\ s.phase = "idle"
@@ -62,12 +62,13 @@ Smoke ==
 Promote ==
     /\ s.step = "promote"
     /\ s.staged = s.candidate
-    /\ s' = [s EXCEPT !.phase = "promoted", !.step = "post-smoke",
+    /\ s' = [s EXCEPT !.phase = "promoted",
+              !.step = IF Mutant = "skip-post-smoke" THEN "commit" ELSE "post-smoke",
               !.services.traffic = s.candidate]
 
 PostSmoke ==
     /\ s.step = "post-smoke"
-    /\ s' = [s EXCEPT !.step = "commit"]
+    /\ s' = [s EXCEPT !.step = "commit", !.postSmoked = TRUE]
 
 Commit ==
     /\ s.step = "commit"
@@ -109,7 +110,7 @@ Heal ==
     /\ Mutant # "no-auto-heal"
     /\ ~s.alive
     /\ s.phase # "idle"
-    /\ s.observed = s.generation
+    /\ s.observed = s.generation \/ Mutant = "stale-heal"
     /\ s' = [s EXCEPT !.phase = "rolling_back", !.step = "restore",
               !.alive = TRUE, !.generation = @ + 1]
 
@@ -130,5 +131,7 @@ GenerationAdvances ==
 LedgerMonotonicGeneration == [][GenerationAdvances]_s
 SnapshotBeforeMigration == [][SchemaAdvanceHasSnapshot]_s
 RollbackPreservesSchema == [][RollbackLeavesSchema]_s
+RecoveryReadsCurrentGeneration == [][Heal => s.observed = s.generation]_s
+LkgRequiresPostSmoke == [][s.lkg' # s.lkg => s.postSmoked]_s
 EventuallySettled == (s.phase # "idle") ~> (s.phase = "idle")
 ====
