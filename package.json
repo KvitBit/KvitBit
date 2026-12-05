@@ -42,7 +42,7 @@
     "test": "bun run test:lint-rules && turbo run test:suite //#test:issue-pool //#test:cache-graph //#test:alert-inbox //#test:system-notice //#test:static-checks //#test:e2e-flows",
     "coverage": "turbo run coverage --concurrency=2 && bun scripts/coverage.ts --merge",
     "e2e:preview": "bunx playwright test --config e2e/playwright.config.ts",
-    "test:e2e-flows": "bun test ./.github/actions/kvitbit-e2e-flows/flows.test.mjs",
+    "test:e2e-flows": "bun test scripts/e2e-preview/flows.test.ts",
     "typecheck:e2e": "effect-tsgo tsc -p e2e/tsconfig.json",
     "test:issue-pool": "bun test scripts/issue-pool",
     "test:cache-graph": "bun test scripts/turbo-cache-guard",

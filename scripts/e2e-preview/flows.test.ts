@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import * as Arr from "effect/Array";
 import {
   computeMissingFlows,
   encodeFlowShortCodes,
@@ -7,7 +8,7 @@ import {
   parseFlowsInput,
   parsePassedFlowsFromStatusDescription,
   parsePrBodyE2EFlows,
-} from "./flows.mjs";
+} from "../../.github/actions/kvitbit-e2e-flows/flows.mjs";
 
 describe("kvitbit-e2e-flows PR parser and status encoding", () => {
   test("rejects missing or duplicate ## E2E flows sections", () => {
@@ -46,15 +47,18 @@ describe("kvitbit-e2e-flows PR parser and status encoding", () => {
   });
 
   test("ignores fenced code blocks and HTML comments", () => {
-    const body = [
-      "<!-- ## E2E flows\nall\n-->",
-      "```md",
-      "## E2E flows",
-      "invoicing",
-      "```",
-      "## E2E flows",
-      "- share-links",
-    ].join("\n");
+    const body = Arr.join(
+      [
+        "<!-- ## E2E flows\nall\n-->",
+        "```md",
+        "## E2E flows",
+        "invoicing",
+        "```",
+        "## E2E flows",
+        "- share-links",
+      ],
+      "\n",
+    );
     expect(parsePrBodyE2EFlows(body)).toMatchObject({
       ok: true,
       flows: "share-links",
@@ -69,7 +73,7 @@ describe("kvitbit-e2e-flows PR parser and status encoding", () => {
   });
 
   test("round-trips short codes through commit status descriptions and computes incremental diff", () => {
-    const subset = ["invoicing", "payments-reminders", "pwa-ui"];
+    const subset = ["invoicing", "payments-reminders", "pwa-ui"] as const;
     const desc = formatPassedStatusDescription(subset);
     expect(desc.length).toBeLessThanOrEqual(140);
     expect(parsePassedFlowsFromStatusDescription(desc)).toEqual(subset);
