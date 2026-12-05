@@ -26,12 +26,22 @@ export interface ScreenProps {
   readonly scroll?: boolean;
   /** Container width on wide screens: "wide" (1280dp, default), "default" (1040dp), or "narrow" (460dp for auth). */
   readonly maxWidth?: "narrow" | "default" | "wide";
+  /** Vertical layout inside the scroll viewport: top-aligned (default), centered, or stretched to fill height. */
+  readonly verticalAlign?: "top" | "center" | "fill";
+  /** Non-interactive background layer rendered behind the screen content. */
+  readonly background?: ReactNode;
 }
 
 const MAX_WIDTH_CLASS = {
   narrow: "max-w-md",
   default: "max-w-5xl",
   wide: "max-w-7xl",
+} as const;
+
+const SCROLL_CONTENT_CLASS = {
+  top: "items-center p-4 pb-8",
+  center: "grow items-center justify-center p-4",
+  fill: "grow items-center p-4",
 } as const;
 
 export function AppBar(props: {
@@ -65,26 +75,38 @@ export function AppBar(props: {
 }
 
 export function Screen(props: ScreenProps) {
+  const verticalAlign = props.verticalAlign ?? "top";
+  const edges =
+    verticalAlign === "top"
+      ? (["top", "left", "right"] as const)
+      : (["top", "bottom", "left", "right"] as const);
   const body =
     props.scroll === false ? (
       <View className="flex-1">{props.children}</View>
     ) : (
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        contentContainerClassName="items-center p-4 pb-8"
+        contentContainerClassName={SCROLL_CONTENT_CLASS[verticalAlign]}
         refreshControl={
           props.onRefresh === undefined ? undefined : (
             <RefreshControl refreshing={props.refreshing === true} onRefresh={props.onRefresh} />
           )
         }
       >
-        <View className={cn("w-full gap-4", MAX_WIDTH_CLASS[props.maxWidth ?? "wide"])}>
+        <View
+          className={cn(
+            "w-full gap-4",
+            MAX_WIDTH_CLASS[props.maxWidth ?? "wide"],
+            verticalAlign === "fill" && "grow",
+          )}
+        >
           {props.children}
         </View>
       </ScrollView>
     );
   return (
-    <SafeAreaView edges={["top", "left", "right"]} className="flex-1 bg-surface">
+    <SafeAreaView edges={edges} className="relative flex-1 bg-surface">
+      {props.background ?? null}
       {props.title === undefined && props.back === undefined ? null : (
         <AppBar title={props.title} back={props.back} actions={props.actions} />
       )}

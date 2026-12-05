@@ -8,6 +8,7 @@ import { allText, findAll, hostTree } from "../../testing/element-tree";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { TestWindowDimensions } from "../../testing/window-dimensions";
 import { parseErrorKind } from "./auth-links";
 import type { AuthClient } from "./auth-port";
 
@@ -132,20 +133,54 @@ describe("auth screens", () => {
     expect(retried).toBe(true);
   });
 
-  test("SignInScreen renders password form with unified auth methods below", () => {
+  test("SignInScreen renders mobile brand header above centered password form and auth methods", () => {
     const tree = hostTree(<SignInScreen authClient={fakeAuthClient()} />, withProviders());
     const text = allText(tree);
-    expect(text).toContain("Sign in to Kvitbit");
+    expect(text).toContain("Kvitbit");
     expect(text).toContain("Passkey");
     expect(text).toContain("Email link");
     expect(text).not.toContain("Sign in with a password");
     expect(text).not.toContain("Email me a sign-in link");
     expect(text).toContain("Forgot password?");
+
+    const views = findAll<{ testID?: string; className?: string }>(tree, "View");
+    const brandHeader = Option.getOrThrow(
+      Arr.findFirst(views, (el) => el.props.testID === "sign-in-mobile-brand"),
+    );
+    const formCenter = Option.getOrThrow(
+      Arr.findFirst(views, (el) => el.props.testID === "sign-in-form-center"),
+    );
+    expect(allText(brandHeader)).toContain("Kvitbit");
+    expect(findAll(brandHeader, "Svg").length).toBe(1);
+    expect(formCenter.props.className).toContain("grow");
+    expect(formCenter.props.className).toContain("justify-center");
+    expect(allText(formCenter)).toContain("Sign in");
+    expect(allText(formCenter)).not.toContain("Sign in to Kvitbit");
+    expect(Arr.some(views, (el) => el.props.testID === "brand-pattern-kb-t4-screen")).toBe(true);
+
+    const scrollView = findAll<{ contentContainerClassName?: string }>(tree, "ScrollView")[0];
+    expect(scrollView?.props.contentContainerClassName).toContain("grow");
+
     const pressables = findAll<{ testID?: string }>(tree, "Pressable");
     expect(Arr.some(pressables, (el) => el.props.testID === "sign-in-passkey")).toBe(true);
     expect(Arr.some(pressables, (el) => el.props.testID === "sign-in-method-magic-link")).toBe(
       true,
     );
+  });
+
+  test("SignInScreen centers split shell vertically on wide screens", () => {
+    const tree = hostTree(<SignInScreen authClient={fakeAuthClient()} />, (node) => (
+      <TestWindowDimensions.Provider value={{ width: 800, height: 1000, scale: 2, fontScale: 1 }}>
+        {withProviders()(node)}
+      </TestWindowDimensions.Provider>
+    ));
+    expect(allText(tree)).toContain("Sign in to Kvitbit");
+    const views = findAll<{ testID?: string }>(tree, "View");
+    expect(Arr.some(views, (el) => el.props.testID === "sign-in-split-shell")).toBe(true);
+    expect(Arr.some(views, (el) => el.props.testID === "brand-pattern-kb-t4-rail")).toBe(true);
+    const scrollView = findAll<{ contentContainerClassName?: string }>(tree, "ScrollView")[0];
+    expect(scrollView?.props.contentContainerClassName).toContain("grow");
+    expect(scrollView?.props.contentContainerClassName).toContain("justify-center");
   });
 
   test("AuthMethods renders stacked large on compact and 2-up large on wide with grey compact row", () => {
