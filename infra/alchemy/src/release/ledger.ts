@@ -36,6 +36,17 @@ const LedgerState = Schema.Struct({
 export type LedgerState = typeof LedgerState.Type;
 export type ReleaseLedger = LedgerState & { readonly generation: string };
 
+// The original adoption seed recorded the same serving manifest twice without an operation ID.
+export const isAdoptionRecovery = (ledger: ReleaseLedger): boolean =>
+  ledger.phase === "rolling_back" &&
+  (ledger.adopting === true ||
+    (ledger.adopting === undefined &&
+      ledger.operationId === undefined &&
+      ledger.attemptedReleases === undefined &&
+      ledger.history.length === 0 &&
+      ledger.candidateManifest !== null &&
+      sameReleaseManifest(ledger.lkgManifest, ledger.candidateManifest)));
+
 export interface ReleaseLedgerPort {
   readonly read: Effect.Effect<ReleaseLedger, ReleaseError>;
   readonly write: (

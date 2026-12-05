@@ -152,6 +152,20 @@ test("replays recorded inputs across processes and rejects changes to invariant 
       KVITBIT_GCP_PROJECT_ID: "different-project",
     }),
   ).toMatchObject({ code: 1 });
+  const versioned = await Schema.decodeEffect(Schema.fromJsonString(ReleaseManifest))(
+    sealed.output,
+  ).pipe(Effect.runPromise);
+  const {
+    KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: _altcha,
+    KVITBIT_ALERT_EMAIL: _alert,
+    replayInputsVersion: _version,
+    ...legacyInputs
+  } = versioned.inputs;
+  const legacy = await Schema.encodeEffect(Schema.fromJsonString(ReleaseManifest))({
+    ...versioned,
+    inputs: legacyInputs,
+  }).pipe(Effect.runPromise);
+  expect(await runProcess("verify", legacy, env)).toMatchObject({ code: 0 });
   expect(await runProcess("verify", manifest, env)).toMatchObject({ code: 1 });
 });
 

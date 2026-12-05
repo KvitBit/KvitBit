@@ -4,6 +4,7 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import {
+  isAdoptionRecovery,
   type LedgerState,
   ReleaseError,
   type ReleaseLedger,
@@ -205,10 +206,22 @@ const startRollback = Effect.fn(function* (
     ...ledger,
     phase: "rolling_back",
     operationId,
+    attemptedReleases: preserveInterruptedAttempt(ledger),
     candidateManifest: target,
   });
   return yield* finishRollback(ports, rollingBack, target);
 });
+
+const preserveInterruptedAttempt = (ledger: ReleaseLedger): readonly ReleaseManifest[] => {
+  const prior = ledger.attemptedReleases ?? [];
+  const interrupted = ledger.candidateManifest;
+  if (interrupted === null || (ledger.phase !== "rolling_out" && ledger.phase !== "promoted")) {
+    return prior;
+  }
+  const known = [ledger.lkgManifest, ...prior, ...ledger.history];
+  if (Arr.some(known, (entry) => entry.releaseId === interrupted.releaseId)) return prior;
+  return [interrupted, ...prior];
+};
 
 const rollout = Effect.fn(function* (
   ports: ReleasePorts,
@@ -239,14 +252,25 @@ const finishRollback = Effect.fn(function* (
   ledger: ReleaseLedger,
   target: ReleaseManifest,
 ) {
-  const activate = ledger.adopting === true ? ports.alchemy.adopt : ports.alchemy.activate;
+  const pending = yield* markAdoption(ports, ledger);
+  const activate = pending.adopting === true ? ports.alchemy.adopt : ports.alchemy.activate;
   if (activate === undefined) {
     return yield* ReleaseError.make({ message: "Strict Alchemy adoption is unavailable" });
   }
   yield* activate(target);
   yield* ports.convergence.verify(target);
   yield* ports.health.active(target);
-  return yield* commit(ports, ledger, target);
+  return yield* commit(ports, pending, target);
+});
+
+const markAdoption = Effect.fn(function* (ports: ReleasePorts, ledger: ReleaseLedger) {
+  if (ledger.adopting === true || !isAdoptionRecovery(ledger)) return ledger;
+  const operationId = yield* newOperationId;
+  return yield* persist(ports.ledger, ledger.generation, {
+    ...ledger,
+    adopting: true,
+    operationId,
+  });
 });
 
 const commit = Effect.fn(function* (

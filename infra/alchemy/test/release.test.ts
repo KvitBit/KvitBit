@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import { makeConvergence } from "../src/release/convergence";
 import { ReleaseError, type ReleaseLedger, type ReleaseManifest } from "../src/release/ledger";
 import { makeReleaseOrchestrator, type ReleasePorts } from "../src/release/orchestrator";
 
@@ -290,6 +292,59 @@ test("binds a release ID to its first accepted manifest even after rollback", as
   expect(retried.lkgManifest).toEqual(candidate);
 });
 
+test("recovery persists strict intent for a legacy adoption seed", async () => {
+  const fixture = harness({
+    generation: "1",
+    phase: "rolling_back",
+    lkgManifest: stable,
+    candidateManifest: stable,
+    history: [],
+  });
+  const result = await makeReleaseOrchestrator({
+    ...fixture.ports,
+    alchemy: {
+      ...fixture.ports.alchemy,
+      adopt: () =>
+        Effect.sync(() => {
+          expect(fixture.ledger().adopting).toBe(true);
+          fixture.events.push("strict-adoption");
+        }),
+    },
+  })
+    .rollback(stable.releaseId)
+    .pipe(Effect.runPromise);
+  expect(fixture.events).toEqual([
+    "rolling_back",
+    "strict-adoption",
+    "converge",
+    "active-smoke",
+    "idle",
+  ]);
+  expect(result.adopting).toBeUndefined();
+});
+
+test.each(["rolling_out", "promoted"] as const)(
+  "preserves the candidate identity of a legacy %s release before recovery",
+  async (phase) => {
+    const fixture = harness({
+      generation: "1",
+      phase,
+      lkgManifest: stable,
+      candidateManifest: candidate,
+      history: [],
+    });
+    const orchestrator = makeReleaseOrchestrator(fixture.ports);
+    await expect(
+      orchestrator.deploy({ ...candidate, imageDigest: "changed" }).pipe(Effect.runPromise),
+    ).rejects.toThrow("Release ID already identifies a different manifest");
+    expect(fixture.ledger()).toMatchObject({
+      phase: "idle",
+      lkgManifest: stable,
+      attemptedReleases: [candidate],
+    });
+  },
+);
+
 test("recovery preserves strict adoption until the initial release converges", async () => {
   const fixture = harness({
     generation: "1",
@@ -313,4 +368,36 @@ test("recovery preserves strict adoption until the initial release converges", a
     .pipe(Effect.runPromise);
   expect(fixture.events).toEqual(["strict-adoption", "converge", "active-smoke", "idle"]);
   expect(result.adopting).toBeUndefined();
+});
+
+test("an incomplete declared runner fleet blocks promotion and the LKG commit", async () => {
+  const fixture = harness();
+  const actualConvergence = makeConvergence({
+    stage: "prod",
+    project: "fixture",
+    region: "fixture",
+    shell: () => Effect.succeed("kvitbit-prod-runner-0"),
+  });
+  const twoRunners = { ...candidate, inputs: { KVITBIT_RUNNER_COUNT: "2" } };
+  const orchestrator = makeReleaseOrchestrator({
+    ...fixture.ports,
+    convergence: {
+      verify: (selected) =>
+        selected.releaseId === candidate.releaseId
+          ? actualConvergence.verify(selected).pipe(
+              Effect.provideService(
+                ConfigProvider.ConfigProvider,
+                ConfigProvider.fromEnv({
+                  env: { ...selected.inputs, KVITBIT_GCP_ZONE: "fixture" },
+                }),
+              ),
+            )
+          : Effect.void,
+    },
+  });
+  await expect(orchestrator.deploy(twoRunners).pipe(Effect.runPromise)).rejects.toThrow(
+    "Deployed Kvitbit runners differ",
+  );
+  expect(fixture.events).not.toContain("activate:candidate");
+  expect(fixture.ledger()).toMatchObject({ phase: "idle", lkgManifest: stable });
 });

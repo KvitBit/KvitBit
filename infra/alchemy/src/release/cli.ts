@@ -14,6 +14,7 @@ import { makeCloudRun } from "./cloud-run";
 import { makeConvergence } from "./convergence";
 import { checkConsoleDrift, checkMigrationEndpoint, checkNeon } from "./drift";
 import {
+  isAdoptionRecovery,
   makeGcsLedger,
   type ReleaseError,
   type ReleaseLedger,
@@ -150,8 +151,7 @@ const checkAdoption = Effect.fn(function* (state: ReleaseLedger, manifest: Relea
   }
   if (state.phase === "idle" && state.candidateManifest === null) return;
   if (
-    state.phase === "rolling_back" &&
-    state.adopting === true &&
+    isAdoptionRecovery(state) &&
     state.candidateManifest !== null &&
     sameReleaseManifest(state.candidateManifest, manifest)
   )

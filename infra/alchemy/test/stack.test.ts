@@ -3595,4 +3595,5 @@ test("production Neon adoption declares both protected database bindings and the
   expect(compiled.resources["KvitbitNeon"]?.Type).toBe("Kvitbit.ProductionNeon");
   expect(compiled.resources["NeonDatabaseUrlVersion"]?.Type).toBe("Kvitbit.SecretVersion");
   expect(compiled.resources["NeonDirectDatabaseUrlVersion"]?.Type).toBe("Kvitbit.SecretVersion");
+  expect(compiled.output.secretDependencies).toHaveLength(2);
 });
