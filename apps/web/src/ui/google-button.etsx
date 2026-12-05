@@ -1,17 +1,18 @@
 import type { OAuthProviderId } from "@kvitbit/api-contract";
-import type { Markup } from "./html";
+import { OAUTH_PROVIDER_ICONS } from "@kvitbit/ui-port";
+import { type Markup, svgImage } from "./html";
 import { Button, type ButtonOptions } from "./kit.etsx";
 
-const PROVIDER_LOGO_CLASS: Readonly<Record<OAuthProviderId, string>> = {
-  google: "kb-google-logo",
-  github: "kb-oauth-logo kb-github-logo",
-  gitlab: "kb-oauth-logo kb-gitlab-logo",
-  chatgpt: "kb-oauth-logo kb-chatgpt-logo",
+export const OAuthProviderIcon = ({ provider }: { readonly provider: OAuthProviderId }): Markup => {
+  if (provider === "google") {
+    return <span aria-hidden="true" class="kb-google-logo" />;
+  }
+  const { viewBox, path } = OAUTH_PROVIDER_ICONS[provider];
+  const image = svgImage(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}"><path fill="black" d="${path}"/></svg>`,
+  );
+  return <span aria-hidden="true" class="kb-oauth-logo" style={{ maskImage: `url("${image}")` }} />;
 };
-
-export const OAuthProviderIcon = ({ provider }: { readonly provider: OAuthProviderId }): Markup => (
-  <span aria-hidden="true" class={PROVIDER_LOGO_CLASS[provider]} />
-);
 
 export const GoogleButton = (
   options: Pick<ButtonOptions, "label" | "disabled" | "busy" | "onClick">,
@@ -34,7 +35,7 @@ export const OAuthProviderButton = ({
     <Button
       {...options}
       class="kb-oauth-button"
-      icon={<span aria-hidden="true" class={PROVIDER_LOGO_CLASS[provider]} />}
+      icon={<OAuthProviderIcon provider={provider} />}
       testId={`oauth-${provider}`}
     />
   );

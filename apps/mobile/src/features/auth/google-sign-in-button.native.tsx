@@ -1,17 +1,16 @@
 import type { OAuthProviderId } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import { useFonts } from "expo-font";
-import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { useAppTheme } from "../../theme/theme-provider";
 import { forkFeatureEffect } from "../ui-effect";
 import type { GoogleSignInProps } from "./google-sign-in-button";
+import { OAuthProviderIcon } from "./oauth-provider-icon";
 import { useOAuthSignIn } from "./use-google-sign-in";
 
 // biome-ignore lint/style/noCommonJs: Metro expects a static require for a bundled font asset.
 const fonts = { GoogleSansMedium: require("../../../assets/brand/google-sans-medium.ttf") };
-// biome-ignore lint/style/noCommonJs: Metro expects a static require for a bundled image asset.
-const logo = require("../../../assets/brand/google-g.png");
 
 const colors = {
   light: { backgroundColor: "#FFFFFF", borderColor: "#747775", color: "#1F1F1F" },
@@ -85,7 +84,7 @@ function OAuthProviderRow({
       testID={isGoogle ? "google-sign-in" : `oauth-sign-in-${provider}`}
       onPress={onPress}
     >
-      {isGoogle ? <Image source={logo} style={styles.logo} resizeMode="contain" /> : null}
+      <OAuthProviderIcon provider={provider} size={18} />
       <Text
         style={[
           isGoogle ? styles.googleLabel : styles.label,
@@ -113,7 +112,6 @@ const styles = StyleSheet.create({
   light: { backgroundColor: colors.light.backgroundColor, borderColor: colors.light.borderColor },
   dark: { backgroundColor: colors.dark.backgroundColor, borderColor: colors.dark.borderColor },
   disabled: { opacity: 0.5 },
-  logo: { width: 18, height: 18 },
   googleLabel: { fontFamily: "GoogleSansMedium", fontSize: 14, lineHeight: 20 },
   label: { fontSize: 14, fontWeight: "500", lineHeight: 20 },
   lightLabel: { color: colors.light.color },
