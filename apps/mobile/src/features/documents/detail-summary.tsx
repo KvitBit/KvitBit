@@ -1,10 +1,10 @@
 import type { DocumentView } from "@kvitbit/domain/contract";
-import { formatDate, formatMoney } from "@kvitbit/ui-port/format";
+import { documentRowTitle, formatDate, formatMoney } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import * as BigDecimal from "effect/BigDecimal";
 import { View } from "react-native";
 import type { I18n } from "../../i18n/i18n-context";
-import { Badge, Card, Text } from "../../ui";
+import { Badge, Card, MetaLine, Text } from "../../ui";
 import { documentStatusBadge, kindBadge, settlementBadge } from "./badges";
 
 interface SummaryProps {
@@ -18,14 +18,20 @@ type DocumentProps = Pick<SummaryProps, "doc" | "i18n">;
 
 export function DetailSummary({ doc, i18n, numberLabel, contactName }: SummaryProps) {
   const { t, locale } = i18n;
+  const heading = documentRowTitle({
+    contactName,
+    number: doc.number,
+    draftLabel: numberLabel,
+    date: formatDate({ locale, date: doc.dates.issuedOn }),
+  });
   return (
     <Card>
       <View className="flex-row items-start gap-3">
         <View className="flex-1">
-          <Text variant="titleMedium">{numberLabel}</Text>
-          <Text variant="meta" color="onSurfaceVariant">
-            {contactName}
+          <Text variant="titleMedium" numberOfLines={2}>
+            {heading.title}
           </Text>
+          <MetaLine parts={heading.meta} />
         </View>
         <View className="items-end gap-0.5">
           <Text variant="titleLarge" numeric>

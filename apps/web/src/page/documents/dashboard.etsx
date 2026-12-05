@@ -5,6 +5,7 @@ import { UiSchema } from "@effect/ui";
  */
 import { DashboardView, type WorkspaceId } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
+import { documentRowTitle } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Fn from "effect/Function";
@@ -566,27 +567,35 @@ const renderQueue = (
         <EmptyState title={txt(locale, "queueEmpty")} />
       ) : (
         <ul class="m-0 flex list-none flex-col p-0">
-          {Arr.map(queueItems.slice(0, 5), (doc) => (
-            <li key={doc.id} class={docRowClass}>
-              <div class="flex min-w-0 flex-col gap-0.5">
-                <a
-                  class={docRowLinkClass}
-                  href={href({ _tag: "Document", ws: slug, id: doc.id, tab: "preview" })}
-                >
-                  {doc.contact.name}
-                </a>
-                <div class={ui.row}>
-                  <Mono value={doc.number ?? txt(locale, "draftLabel")} />
-                  <span class={cn(ui.small, ui.muted, ui.num)}>
-                    {txt(locale, "dueLabel", { date: fmtDate(locale, doc.dueOn) })}
-                  </span>
+          {Arr.map(queueItems.slice(0, 5), (doc) => {
+            const row = documentRowTitle({
+              contactName: doc.contact.name,
+              number: doc.number,
+              draftLabel: txt(locale, "draftLabel"),
+              date: txt(locale, "dueLabel", { date: fmtDate(locale, doc.dueOn) }),
+            });
+            return (
+              <li key={doc.id} class={docRowClass}>
+                <div class="flex min-w-0 flex-col gap-0.5">
+                  <a
+                    class={docRowLinkClass}
+                    href={href({ _tag: "Document", ws: slug, id: doc.id, tab: "preview" })}
+                  >
+                    {row.title}
+                  </a>
+                  <div class={ui.row}>
+                    <span class={cn(ui.small, ui.muted, ui.num, "whitespace-nowrap")}>
+                      {txt(locale, "dueLabel", { date: fmtDate(locale, doc.dueOn) })}
+                    </span>
+                    <Mono value={doc.number ?? txt(locale, "draftLabel")} />
+                  </div>
                 </div>
-              </div>
-              <div class={ui.row}>
-                {[...documentBadges(locale, doc), <Amount value={fmtMoney(locale, doc.total)} />]}
-              </div>
-            </li>
-          ))}
+                <div class={ui.row}>
+                  {[...documentBadges(locale, doc), <Amount value={fmtMoney(locale, doc.total)} />]}
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
     </Card>
@@ -634,31 +643,40 @@ const renderRecent = (
       />
     ) : (
       <ul class="m-0 flex list-none flex-col p-0">
-        {Arr.map(recentData.slice(0, 6), (doc) => (
-          <li key={doc.id} class={docRowClass}>
-            <div class="flex min-w-0 flex-col gap-0.5">
-              <a
-                class={docRowLinkClass}
-                href={href({ _tag: "Document", ws: slug, id: doc.id, tab: "preview" })}
-              >
-                {doc.number !== null
-                  ? `${doc.number} · ${doc.contact.name}`
-                  : `${txt(locale, "draftLabel")} · ${doc.contact.name}`}
-              </a>
-              <div class={ui.row}>
-                {[
-                  kindBadge(locale, doc.kind),
-                  <span class={cn(ui.small, ui.muted, ui.num)}>
-                    {fmtDate(locale, doc.issuedOn)}
-                  </span>,
-                ]}
+        {Arr.map(recentData.slice(0, 6), (doc) => {
+          const row = documentRowTitle({
+            contactName: doc.contact.name,
+            number: doc.number,
+            fallbackLabel: txt(locale, "draftLabel"),
+            date: fmtDate(locale, doc.issuedOn),
+          });
+          return (
+            <li key={doc.id} class={docRowClass}>
+              <div class="flex min-w-0 flex-col gap-0.5">
+                <a
+                  class={docRowLinkClass}
+                  href={href({ _tag: "Document", ws: slug, id: doc.id, tab: "preview" })}
+                >
+                  {row.title}
+                </a>
+                <div class={ui.row}>
+                  {[
+                    kindBadge(locale, doc.kind),
+                    <span class={cn(ui.small, ui.muted, ui.num, "whitespace-nowrap")}>
+                      {fmtDate(locale, doc.issuedOn)}
+                    </span>,
+                    ...(doc.number !== null && doc.number !== row.title
+                      ? [<Mono value={doc.number} />]
+                      : []),
+                  ]}
+                </div>
               </div>
-            </div>
-            <div class={ui.row}>
-              {[...documentBadges(locale, doc), <Amount value={fmtMoney(locale, doc.total)} />]}
-            </div>
-          </li>
-        ))}
+              <div class={ui.row}>
+                {[...documentBadges(locale, doc), <Amount value={fmtMoney(locale, doc.total)} />]}
+              </div>
+            </li>
+          );
+        })}
       </ul>
     )}
   </Card>

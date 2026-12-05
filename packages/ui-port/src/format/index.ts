@@ -36,6 +36,12 @@ export {
   parseIsoDate,
 } from "./date";
 export {
+  type DocumentRowTitle,
+  type DocumentTitleInput,
+  documentRowTitle,
+  documentSingleLineTitle,
+} from "./document-title";
+export {
   EU_VAT_FORMATS,
   isValidIco,
   normalizeIco,

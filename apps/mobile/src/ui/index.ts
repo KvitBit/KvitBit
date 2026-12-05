@@ -10,6 +10,8 @@ export {
   type WindowSizeClass,
   windowSizeClass,
 } from "./layout";
+export { MetaLine } from "./meta-line";
+export { hiddenSeparatorIndices } from "./meta-line-layout";
 export { type ConfirmRequest, type Overlay, OverlayProvider, useOverlay } from "./overlay";
 export { RemoteView } from "./remote-view";
 export { SplitRow } from "./responsive-grid";

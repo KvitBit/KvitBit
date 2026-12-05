@@ -1,6 +1,6 @@
 import type { WorkspaceSlug } from "@kvitbit/domain/contract";
 import type { Remote } from "@kvitbit/ui-port/api";
-import { formatDate, formatDateTime, formatMoney } from "@kvitbit/ui-port/format";
+import { documentRowTitle, formatDate, formatDateTime, formatMoney } from "@kvitbit/ui-port/format";
 import { type EnumKey, enumKey } from "@kvitbit/ui-port/i18n";
 import type { Route } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
@@ -67,17 +67,25 @@ export function OverdueDocuments({
             </Card>
           ) : (
             <Card density="list" className="flex-1">
-              {Arr.map(docs, (doc) => (
-                <ListRow
-                  key={doc.id}
-                  leading={FileText}
-                  title={doc.number ?? t(enumKey({ name: "documentKind", value: doc.kind }))}
-                  subtitle={`${doc.contact.name}${doc.dueOn === null ? "" : ` · ${formatDate({ locale, date: doc.dueOn })}`}`}
-                  trailing={formatMoney(locale, doc.outstanding)}
-                  badge={<Badge tone="warning" label={t("enum.badge.overdue")} />}
-                  onPress={() => onNavigate({ _tag: "Document", ws, id: doc.id, tab: "preview" })}
-                />
-              ))}
+              {Arr.map(docs, (doc) => {
+                const row = documentRowTitle({
+                  contactName: doc.contact.name,
+                  number: doc.number,
+                  date: doc.dueOn === null ? null : formatDate({ locale, date: doc.dueOn }),
+                  fallbackLabel: t(enumKey({ name: "documentKind", value: doc.kind })),
+                });
+                return (
+                  <ListRow
+                    key={doc.id}
+                    leading={FileText}
+                    title={row.title}
+                    subtitle={row.meta}
+                    trailing={formatMoney(locale, doc.outstanding)}
+                    badge={<Badge tone="warning" label={t("enum.badge.overdue")} />}
+                    onPress={() => onNavigate({ _tag: "Document", ws, id: doc.id, tab: "preview" })}
+                  />
+                );
+              })}
             </Card>
           )
         }
@@ -112,29 +120,36 @@ export function RecentActivity({
             </Card>
           ) : (
             <Card density="list" className="flex-1">
-              {Arr.map(events, ({ id, document, kind, at }) => (
-                <ListRow
-                  key={id}
-                  leading={FileText}
-                  title={
-                    document.number ?? t(enumKey({ name: "documentKind", value: document.kind }))
-                  }
-                  subtitle={formatDateTime({ locale, instant: at })}
-                  badge={
-                    <Badge
-                      tone={kind === "paid" ? "success" : "info"}
-                      label={
-                        kind === "paid"
-                          ? local({ cs: "Platba zaznamenána", en: "Payment recorded" })
-                          : t(enumKey({ name: "badge", value: kind }))
-                      }
-                    />
-                  }
-                  onPress={() =>
-                    onNavigate({ _tag: "Document", ws, id: document.id, tab: "preview" })
-                  }
-                />
-              ))}
+              {Arr.map(events, ({ id, document, kind, at }) => {
+                const row = documentRowTitle({
+                  contactName: document.contactName,
+                  number: document.number,
+                  date: formatDateTime({ locale, instant: at }),
+                  fallbackLabel: t(enumKey({ name: "documentKind", value: document.kind })),
+                });
+                return (
+                  <ListRow
+                    key={id}
+                    leading={FileText}
+                    title={row.title}
+                    subtitle={row.meta}
+                    trailing={formatMoney(locale, document.total)}
+                    badge={
+                      <Badge
+                        tone={kind === "paid" ? "success" : "info"}
+                        label={
+                          kind === "paid"
+                            ? local({ cs: "Platba zaznamenána", en: "Payment recorded" })
+                            : t(enumKey({ name: "badge", value: kind }))
+                        }
+                      />
+                    }
+                    onPress={() =>
+                      onNavigate({ _tag: "Document", ws, id: document.id, tab: "preview" })
+                    }
+                  />
+                );
+              })}
             </Card>
           )
         }
@@ -181,12 +196,18 @@ export function RecentDocuments({
             <Card density="list" className="flex-1">
               {Arr.map(docs, (doc) => {
                 const badge = badgeForDocument(doc);
+                const row = documentRowTitle({
+                  contactName: doc.contactName,
+                  number: doc.number,
+                  date: formatDate({ locale, date: doc.issuedOn }),
+                  fallbackLabel: t(enumKey({ name: "documentKind", value: doc.kind })),
+                });
                 return (
                   <ListRow
                     key={doc.id}
                     leading={FileText}
-                    title={doc.number ?? t(enumKey({ name: "documentKind", value: doc.kind }))}
-                    subtitle={`${doc.contactName} · ${formatDate({ locale, date: doc.issuedOn })}`}
+                    title={row.title}
+                    subtitle={row.meta}
                     trailing={formatMoney(locale, doc.total)}
                     badge={<Badge tone={badge.tone} label={t(badge.key)} />}
                     onPress={() => onNavigate({ _tag: "Document", ws, id: doc.id, tab: "preview" })}

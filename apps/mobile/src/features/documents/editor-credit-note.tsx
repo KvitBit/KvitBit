@@ -8,7 +8,7 @@ import {
   type WorkspaceSummary,
 } from "@kvitbit/domain/contract";
 import { idempotencyHeaders, type KvitbitApiClient } from "@kvitbit/ui-port/api";
-import { formatDate, formatMoney, parseIsoDate } from "@kvitbit/ui-port/format";
+import { documentRowTitle, formatDate, formatMoney, parseIsoDate } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -227,23 +227,31 @@ function CreditSourceList({
   }
   return (
     <Card density="list">
-      {Arr.map(eligible, (doc) => (
-        <ListRow
-          key={doc.id}
-          testID={`credit-source-${doc.id}`}
-          title={doc.number ?? doc.id}
-          subtitle={`${doc.contact.name} · ${formatDate({ locale, date: doc.issuedOn })}`}
-          trailing={formatMoney(locale, doc.total)}
-          badge={
-            selectedDocId === doc.id ? (
-              <Text variant="labelSmall" color="primary">
-                ✓
-              </Text>
-            ) : undefined
-          }
-          onPress={() => onSelect(doc.id)}
-        />
-      ))}
+      {Arr.map(eligible, (doc) => {
+        const row = documentRowTitle({
+          contactName: doc.contact.name,
+          number: doc.number,
+          date: formatDate({ locale, date: doc.issuedOn }),
+          fallbackLabel: doc.id,
+        });
+        return (
+          <ListRow
+            key={doc.id}
+            testID={`credit-source-${doc.id}`}
+            title={row.title}
+            subtitle={row.meta}
+            trailing={formatMoney(locale, doc.total)}
+            badge={
+              selectedDocId === doc.id ? (
+                <Text variant="labelSmall" color="primary">
+                  ✓
+                </Text>
+              ) : undefined
+            }
+            onPress={() => onSelect(doc.id)}
+          />
+        );
+      })}
     </Card>
   );
 }

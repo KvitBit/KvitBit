@@ -1,5 +1,5 @@
 import type { WorkspaceSlug } from "@kvitbit/domain/contract";
-import { formatDate, formatMoney } from "@kvitbit/ui-port/format";
+import { documentRowTitle, formatDate, formatMoney } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
@@ -202,25 +202,33 @@ function ReceivablesReportBody({
               title={`${agingLabel(local, b.bucket)} (${b.count})`}
               action={<Badge label={formatMoney(locale, b.total)} tone={agingTone(b.bucket)} />}
             >
-              {Arr.map(b.documents, (doc) => (
-                <ListRow
-                  key={doc.id}
-                  title={doc.number ?? doc.id}
-                  subtitle={`${doc.contact.name}${doc.dueOn !== null ? ` · ${formatDate({ locale, date: doc.dueOn })}` : ""}`}
-                  trailing={formatMoney(locale, doc.outstandingCzk)}
-                  {...(doc.currency !== "CZK"
-                    ? { trailingSub: formatMoney(locale, doc.outstanding) }
-                    : {})}
-                  onPress={() =>
-                    navigate({
-                      _tag: "Document",
-                      ws: workspaceSlug,
-                      id: doc.id,
-                      tab: "preview",
-                    })
-                  }
-                />
-              ))}
+              {Arr.map(b.documents, (doc) => {
+                const row = documentRowTitle({
+                  contactName: doc.contact.name,
+                  number: doc.number,
+                  date: doc.dueOn === null ? null : formatDate({ locale, date: doc.dueOn }),
+                  fallbackLabel: doc.id,
+                });
+                return (
+                  <ListRow
+                    key={doc.id}
+                    title={row.title}
+                    subtitle={row.meta}
+                    trailing={formatMoney(locale, doc.outstandingCzk)}
+                    {...(doc.currency !== "CZK"
+                      ? { trailingSub: formatMoney(locale, doc.outstanding) }
+                      : {})}
+                    onPress={() =>
+                      navigate({
+                        _tag: "Document",
+                        ws: workspaceSlug,
+                        id: doc.id,
+                        tab: "preview",
+                      })
+                    }
+                  />
+                );
+              })}
             </Section>
           ),
         )

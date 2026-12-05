@@ -11,6 +11,7 @@ import {
 } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Str from "effect/String";
 import { type ReactNode, useState } from "react";
 import { useOverlay } from "../../ui/overlay";
@@ -283,21 +284,32 @@ function EmptyState(props: {
   );
 }
 
+function MetaLine(props: { readonly parts: ReadonlyArray<string> }) {
+  const items = Arr.filter(props.parts, (part) => Str.trim(part) !== "");
+  return items.length === 0 ? null : <span>{Arr.join(items, " · ")}</span>;
+}
+
 function ListRow(props: {
   readonly title: string;
-  readonly subtitle?: string;
+  readonly subtitle?: string | ReadonlyArray<string>;
   readonly trailing?: string;
   readonly trailingSub?: string;
   readonly badge?: ReactNode;
   readonly onPress?: () => void;
   readonly testID?: string;
 }) {
+  const subtitle =
+    props.subtitle === undefined ? null : Predicate.isString(props.subtitle) ? (
+      <span>{props.subtitle}</span>
+    ) : (
+      <MetaLine parts={props.subtitle} />
+    );
   return (
     <div data-testid={props.testID}>
       {props.onPress !== undefined ? (
         <button type="button" onClick={props.onPress}>
           <span>{props.title}</span>
-          {props.subtitle !== undefined ? <span>{props.subtitle}</span> : null}
+          {subtitle}
           {props.trailing !== undefined ? <span>{props.trailing}</span> : null}
           {props.trailingSub !== undefined ? <span>{props.trailingSub}</span> : null}
           {props.badge}
@@ -305,7 +317,7 @@ function ListRow(props: {
       ) : (
         <>
           <span>{props.title}</span>
-          {props.subtitle !== undefined ? <span>{props.subtitle}</span> : null}
+          {subtitle}
           {props.trailing !== undefined ? <span>{props.trailing}</span> : null}
           {props.trailingSub !== undefined ? <span>{props.trailingSub}</span> : null}
           {props.badge}
@@ -372,6 +384,7 @@ export const uiShim = {
   Card,
   EmptyState,
   ListRow,
+  MetaLine,
   ListSkeleton,
   Loading,
   DashboardOverviewSkeleton,
