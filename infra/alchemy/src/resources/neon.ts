@@ -1,7 +1,7 @@
 import * as Neon from "@alchemy.run/neon";
 import { adopt, Unowned } from "alchemy/AdoptPolicy";
 import * as Provider from "alchemy/Provider";
-import { retain } from "alchemy/RemovalPolicy";
+import { protect } from "alchemy/RemovalPolicy";
 import { Resource } from "alchemy/Resource";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
@@ -78,5 +78,5 @@ export const NeonProductionProvider = Provider.effect(
 
 export const declareProductionNeon = ProductionNeon("KvitbitNeon", { projectId }).pipe(
   adopt(),
-  retain(),
+  protect(),
 );

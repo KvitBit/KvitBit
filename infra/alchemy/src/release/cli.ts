@@ -3,6 +3,9 @@ import * as BunRuntime from "@effect/platform-bun/BunRuntime";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as Layer from "effect/Layer";
 import { makeAlchemyRelease, validateManifest } from "./alchemy";
 import { makeCloudRun } from "./cloud-run";
 import { makeConvergence } from "./convergence";
@@ -15,6 +18,7 @@ import { gateAdoptionPlan } from "./plan-gate";
 import { config, decode, failure, json } from "./support";
 
 const usage = `Usage: bun infra/alchemy/src/release/cli.ts <command>
+  adopt-active <manifest.json>
   deploy <manifest.json>
   rollback [release-id]
   drift-check
@@ -22,16 +26,15 @@ const usage = `Usage: bun infra/alchemy/src/release/cli.ts <command>
 
 The existing release ledger defaults to release/<stage>.json in
 KVITBIT_ALCHEMY_STATE_BUCKET. Override its path with KVITBIT_RELEASE_LEDGER_OBJECT.
-For initial adoption, verify the live pinned revision, image digest and
-readiness, then CAS-seed the ledger using makeGcsLedger.write("0", ...) with
-phase idle, the verified LKG manifest, a null candidate, and empty history.
+For initial adoption, adopt-active verifies the serving Cloud Run revision,
+image digest, and readiness, then creates the ledger if it is absent.
 Use the normal Alchemy stack settings and GOOGLE_ACCESS_TOKEN. Deploy and
 drift-check also use NEON_PROJECT_ID, NEON_BRANCH_ID, and NEON_API_KEY.
 Deploy reads DATABASE_URL_UNPOOLED for migration detection and execution.
 KVITBIT_NEON_SNAPSHOT_RETENTION defaults to 5.
-For Resend parity, set KVITBIT_RESEND_DOMAIN_ID and KVITBIT_RESEND_DOMAIN.
+For managed Resend parity, set KVITBIT_MANAGE_RESEND_DOMAIN and KVITBIT_MAIL_DOMAIN.
 
-Deploy and rollback must share an external lock, such as a CI concurrency group.
+Adopt-active, deploy and rollback must share an external lock, such as a CI concurrency group.
 Set KVITBIT_CANDIDATE_PROBE_COMMAND when this runner cannot reach the tagged
 Cloud Run URL. The executable receives the tagged /readyz URL as its only
 argument and must return the actual response JSON on stdout.`;
@@ -54,6 +57,7 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
   });
   const alchemy = makeAlchemyRelease(stage);
   const cloudRun = makeCloudRun(target);
+  const http = yield* HttpClient.HttpClient;
   const neon = Effect.gen(function* () {
     return {
       project: yield* config(Config.String("NEON_PROJECT_ID")),
@@ -62,16 +66,16 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
     };
   });
 
-  return makeReleaseOrchestrator({
+  const release = makeReleaseOrchestrator({
     ledger,
     alchemy,
     snapshots: {
-      create: Effect.fn(function* (release) {
+      create: Effect.fn(function* (candidate) {
         const credentials = yield* neon;
         const retention = yield* config(
           Config.Int("KVITBIT_NEON_SNAPSHOT_RETENTION").pipe(Config.withDefault(5)),
         );
-        yield* makeNeonSnapshots({ ...credentials, retention }).create(release);
+        yield* makeNeonSnapshots({ ...credentials, retention }).create(candidate);
       }),
     },
     migrations: makeMigrations(fs),
@@ -83,7 +87,9 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
           active.inputs["KVITBIT_DNS_ZONES"] ??
           (yield* config(Config.String("KVITBIT_DNS_ZONES").pipe(Config.withDefault(""))));
         yield* cloudRun.check(active);
-        yield* checkConsoleDrift(target, zones);
+        yield* checkConsoleDrift(target, zones).pipe(
+          Effect.provideService(HttpClient.HttpClient, http),
+        );
         const credentials = yield* neon;
         yield* checkNeon(credentials.project, credentials.branch, credentials.apiKey);
         if (candidate !== undefined && candidate.releaseId !== active.releaseId) {
@@ -92,6 +98,16 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
       }),
     },
   });
+  const adoptActive = Effect.fn(function* (manifest: ReleaseManifest) {
+    yield* cloudRun.observeActive(manifest);
+    yield* ledger.write("0", {
+      phase: "idle",
+      lkgManifest: manifest,
+      history: [],
+      candidateManifest: null,
+    });
+  });
+  return { release, adoptActive };
 });
 
 const run = Effect.fn(function* (args: readonly string[]) {
@@ -112,6 +128,7 @@ const run = Effect.fn(function* (args: readonly string[]) {
       if (operand === undefined) return yield* failure(usage);
       yield* read(operand).pipe(Effect.flatMap(gateAdoptionPlan));
       return;
+    case "adopt-active":
     case "deploy": {
       if (operand === undefined) return yield* failure(usage);
       const manifest = yield* read(operand).pipe(
@@ -119,18 +136,19 @@ const run = Effect.fn(function* (args: readonly string[]) {
         Effect.flatMap(decode(ReleaseManifest, "Invalid release manifest")),
       );
       yield* validateManifest(manifest);
-      const release = yield* loadRelease(fs);
-      yield* release.deploy(manifest);
+      const { release, adoptActive } = yield* loadRelease(fs);
+      if (action === "adopt-active") yield* adoptActive(manifest);
+      else yield* release.deploy(manifest);
       return;
     }
     case "rollback": {
-      const release = yield* loadRelease(fs);
+      const { release } = yield* loadRelease(fs);
       yield* release.rollback(operand);
       return;
     }
     case "drift-check": {
       if (operand !== undefined) return yield* failure(usage);
-      const release = yield* loadRelease(fs);
+      const { release } = yield* loadRelease(fs);
       yield* release.driftCheck;
       return;
     }
@@ -143,7 +161,7 @@ if (import.meta.main) {
   BunRuntime.runMain(
     run(process.argv.slice(2)).pipe(
       // @effect-diagnostics-next-line strictEffectProvide:off -- CLI entry point.
-      Effect.provide(BunFileSystem.layer),
+      Effect.provide(Layer.merge(BunFileSystem.layer, FetchHttpClient.layer)),
       Effect.catch((error) =>
         Effect.sync(() => {
           process.stderr.write(`${error.message}\n`);

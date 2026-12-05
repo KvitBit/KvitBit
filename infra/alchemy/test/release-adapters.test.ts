@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
-import { makeNeonSnapshots } from "./neon-snapshot";
-import { gateAdoptionPlan, gateDeploymentPlan } from "./plan-gate";
+import { makeNeonSnapshots } from "../src/release/neon-snapshot";
+import { gateAdoptionPlan, gateDeploymentPlan } from "../src/release/plan-gate";
 
 test("the adoption gate accepts a safe Alchemy plan and rejects destructive or missing plans", async () => {
   await gateAdoptionPlan("[12:03:04] INFO: \x1b[1mPlan:\x1b[0m 1 to create, 2 to update").pipe(

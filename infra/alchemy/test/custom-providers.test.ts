@@ -5,6 +5,7 @@ import * as Plan from "alchemy/Plan";
 import * as Stack from "alchemy/Stack";
 import { Stage } from "alchemy/Stage";
 import * as State from "alchemy/State";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -24,9 +25,11 @@ const domain = { id: "target", name: "example.com" };
 const records = [{ record: "DKIM", name: "resend._domainkey", type: "TXT", value: "p=example" }];
 const lifecycle = { rule: [{ action: { type: "Delete" }, condition: { age: 30 } }] };
 
-test.each([false, true])(
-  "reconciles declarative providers with disabled latest secret version = %s",
-  async (disabled) => {
+test.each(["enabled", "disabled", "lost"])(
+  "reconciles declarative providers with latest secret version %s",
+  async (mode) => {
+    let visible = mode === "enabled";
+    let lifecycleApplied = false;
     const writes: string[] = [];
     const client = HttpClient.make((request, url) =>
       Effect.sync(() => {
@@ -34,11 +37,16 @@ test.each([false, true])(
           HttpClientResponse.fromWeb(request, Response.json(body));
         if (request.method !== "GET") writes.push(`${request.method} ${url.pathname}`);
         if (url.pathname === "/storage/v1/b/cache") {
-          return request.method === "PATCH" ? reply({ lifecycle }) : reply({});
+          if (request.method === "PATCH") lifecycleApplied = true;
+          return lifecycleApplied ? reply({ lifecycle }) : reply({});
         }
-        if (url.pathname === `/v1/${name}:addVersion`) return reply(version);
+        if (url.pathname === `/v1/${name}:addVersion`) {
+          return mode === "lost"
+            ? HttpClientResponse.fromWeb(request, Response.json({}, { status: 503 }))
+            : reply(version);
+        }
         if (url.pathname === `/v1/${name}/versions/latest:access`) {
-          if (disabled) {
+          if (!visible) {
             return HttpClientResponse.fromWeb(
               request,
               Response.json({ error: { status: "FAILED_PRECONDITION" } }, { status: 400 }),
@@ -79,27 +87,53 @@ test.each([false, true])(
       });
       const resend = yield* declareResendDomain("Resend")({
         name: domain.name,
-        apiKey: Redacted.make("test-key"),
       });
       return { version: secret.name, records: resend.records };
     });
-    const result = await Effect.runPromise(
-      Effect.gen(function* () {
-        const compiled = yield* Stack.Stack("CustomProvidersTest", { state, providers }, resources);
-        return yield* Effect.gen(function* () {
-          const plan = yield* Plan.make(compiled);
-          return yield* Apply.apply(plan);
-        }).pipe(Effect.provideContext(compiled.services), Effect.provide(state));
-      }).pipe(
-        Effect.provideService(Stage, "test"),
-        Effect.provideService(References.MinimumLogLevel, "Warn"),
-        Effect.scoped,
-      ),
-    );
+    const deploy = () =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          const compiled = yield* Stack.Stack(
+            "CustomProvidersTest",
+            { state, providers },
+            resources,
+          );
+          return yield* Effect.gen(function* () {
+            const plan = yield* Plan.make(compiled);
+            return yield* Apply.apply(plan);
+          }).pipe(Effect.provideContext(compiled.services), Effect.provide(state));
+        }).pipe(
+          Effect.provideService(Stage, "test"),
+          Effect.provideService(
+            ConfigProvider.ConfigProvider,
+            ConfigProvider.fromUnknown({ RESEND_API_KEY: "test-key" }),
+          ),
+          Effect.provideService(References.MinimumLogLevel, "Warn"),
+          Effect.scoped,
+        ),
+      );
 
+    const failedWrites: string[] = [];
+    if (mode === "lost") {
+      const failureMessage = (cause: Error) => {
+        failedWrites.push(cause.message);
+      };
+      await deploy().catch(failureMessage);
+      await deploy().catch(failureMessage);
+      visible = true;
+    }
+    expect(failedWrites).toEqual(
+      mode === "lost"
+        ? [
+            "Secret Manager version request returned 503",
+            "Awaiting visibility of a previous Secret Manager version write",
+          ]
+        : [],
+    );
+    const result = await deploy();
     expect(result).toEqual({ version: version.name, records });
     expect(writes.sort((first, second) => Str.localeCompare(second)(first))).toEqual(
-      disabled
+      mode !== "enabled"
         ? ["PATCH /storage/v1/b/cache", `POST /v1/${name}:addVersion`]
         : ["PATCH /storage/v1/b/cache"],
     );

@@ -4,6 +4,7 @@ import * as Provider from "alchemy/Provider";
 import { retain } from "alchemy/RemovalPolicy";
 import { Resource } from "alchemy/Resource";
 import * as Arr from "effect/Array";
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Request from "effect/http/HttpClientRequest";
@@ -22,7 +23,6 @@ const failure = (message: string) => ResendDomainFailure.make({ message });
 
 interface Props {
   readonly name: string;
-  readonly apiKey: Redacted.Redacted<string>;
 }
 
 const Record = Schema.Struct({
@@ -34,7 +34,11 @@ const Record = Schema.Struct({
 });
 export type ResendDnsRecord = typeof Record.Type;
 const DomainSummary = Schema.Struct({ id: Schema.String, name: Schema.String });
-const Domain = Schema.Struct({ ...DomainSummary.fields, records: Schema.Array(Record) });
+const Domain = Schema.Struct({
+  ...DomainSummary.fields,
+  records: Schema.Array(Record),
+  status: Schema.optional(Schema.String),
+});
 const Page = Schema.Struct({
   data: Schema.Array(DomainSummary),
   has_more: Schema.Boolean,
@@ -47,7 +51,10 @@ export const declareResendDomain = (id: string) => (props: InputProps<Props>) =>
 
 const root = "https://api.resend.com/domains";
 
-const makeApi = Effect.fn(function* (key: Props["apiKey"]) {
+const makeApi = Effect.fn(function* () {
+  const key = yield* Config.Redacted("RESEND_API_KEY").pipe(
+    Effect.mapError(() => failure("RESEND_API_KEY is required for Resend domains")),
+  );
   const client = (yield* HttpClient.HttpClient).pipe(HttpClient.withScope);
   return <S extends Schema.Decoder<unknown>>(request: Request.HttpClientRequest, schema: S) =>
     Effect.scoped(
@@ -76,19 +83,31 @@ const findDomain = Effect.fn(function* (
   name: string,
 ) {
   const seen = new Set<string>();
-  let url = `${root}?limit=100`;
-  for (;;) {
-    const page = yield* api(Request.get(url), Page);
+  let url: string | undefined = `${root}?limit=100`;
+  while (url !== undefined) {
+    const page: typeof Page.Type = yield* api(Request.get(url), Page);
     const match = Option.getOrUndefined(
       Arr.findFirst(page.data, (item) => Str.toLowerCase(item.name) === Str.toLowerCase(name)),
     );
-    if (match !== undefined || !page.has_more) return match;
+    if (match !== undefined) return match;
+    if (!page.has_more) {
+      url = undefined;
+      continue;
+    }
     const cursor = page.data.at(-1)?.id;
     if (cursor === undefined || cursor === "" || seen.has(cursor)) {
       return yield* failure("Resend domains pagination did not advance");
     }
     seen.add(cursor);
     url = `${root}?limit=100&after=${encodeURIComponent(cursor)}`;
+  }
+});
+
+export const observeResendDomain = Effect.fn(function* (name: string) {
+  const api = yield* makeApi();
+  const domain = yield* findDomain(api, name);
+  if (domain !== undefined) {
+    return yield* api(Request.get(`${root}/${encodeURIComponent(domain.id)}`), Domain);
   }
 });
 
@@ -104,15 +123,9 @@ export const ResendDomainProvider = Provider.succeed(ResendDomain, {
     }
     return Effect.void;
   },
-  read: Effect.fn(function* ({ olds }) {
-    if (olds === undefined) return;
-    const api = yield* makeApi(olds.apiKey);
-    const domain = yield* findDomain(api, olds.name);
-    if (domain !== undefined)
-      return yield* api(Request.get(`${root}/${encodeURIComponent(domain.id)}`), Domain);
-  }),
+  read: ({ olds }) => (olds === undefined ? Effect.undefined : observeResendDomain(olds.name)),
   reconcile: Effect.fn(function* ({ news }) {
-    const api = yield* makeApi(news.apiKey);
+    const api = yield* makeApi();
     const domain = yield* findDomain(api, news.name);
     if (domain !== undefined)
       return yield* api(Request.get(`${root}/${encodeURIComponent(domain.id)}`), Domain);

@@ -13,6 +13,21 @@ const releaseInputs = new Set([
   "KVITBIT_RUNNER_COUNT",
   "KVITBIT_MAIL_DOMAIN",
   "KVITBIT_MAIL_ZONE",
+  "KVITBIT_MAIL_REGION",
+  "KVITBIT_MAIL_CIDR",
+  "KVITBIT_MAIL_MX_HOST",
+  "KVITBIT_MAIL_FORWARD_TO",
+  "KVITBIT_MAIL_FORWARD_FROM",
+  "KVITBIT_MAIL_ALIASES",
+  "KVITBIT_MAIL_RELAY_MODE",
+  "KVITBIT_MAIL_RESEND_DKIM_TXT",
+  "KVITBIT_MAIL_RESEND_SEND_MX",
+  "KVITBIT_MAIL_RESEND_SEND_SPF_TXT",
+  "KVITBIT_MAIL_APEX_SPF_TXT",
+  "KVITBIT_MAIL_DMARC_TXT",
+  "KVITBIT_RUNNER_MACHINE_TYPE",
+  "KVITBIT_SERVER_MIN_INSTANCES",
+  "KVITBIT_SERVER_MAX_INSTANCES",
   "KVITBIT_EMAIL_FROM",
   "KVITBIT_EMAIL_MODE",
 ]);
@@ -69,8 +84,17 @@ export function makeAlchemyRelease(stage: string): AlchemyPort & {
     });
   });
 
-  const preflight = (candidate: ReleaseManifest, active: ReleaseManifest) =>
-    run("plan", candidate, active, true).pipe(Effect.flatMap(gateDeploymentPlan));
+  const preflight = Effect.fn(function* (candidate: ReleaseManifest, active: ReleaseManifest) {
+    const keys = Record.keys(candidate.inputs);
+    if (
+      keys.length !== Record.keys(active.inputs).length ||
+      Arr.some(keys, (key) => !Record.has(active.inputs, key))
+    ) {
+      return yield* failure("Candidate and active manifests must record the same release settings");
+    }
+    const plan = yield* run("plan", candidate, active, true);
+    yield* gateDeploymentPlan(plan);
+  });
 
   const apply = (release: ReleaseManifest, active: ReleaseManifest, staged: boolean) =>
     run("plan", release, active, staged).pipe(

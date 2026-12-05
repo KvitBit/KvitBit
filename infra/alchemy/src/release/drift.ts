@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { observeResendDomain } from "../resources/resend";
 import type { CloudRunTarget } from "./cloud-run";
 import { command, config, decode, failure, json, request, responseJson } from "./support";
 
@@ -23,10 +24,6 @@ const neonBranch = decode(
   }),
   "Invalid Neon branch data",
 );
-const resendDomain = decode(
-  Schema.Struct({ name: Schema.String, status: Schema.String }),
-  "Invalid Resend domain data",
-);
 const githubVariable = decode(
   Schema.Struct({ value: Schema.String }),
   "Invalid GitHub variable data",
@@ -37,22 +34,27 @@ const repositoryPattern = /^[\w.-]+\/[\w.-]+$/;
 const normalize = (name: string) => Str.replace(Str.toLowerCase(name), trailingDot, "");
 const nsSet = (names: readonly string[]) => Arr.join(Arr.map(names, normalize).sort(), ",");
 
-const checkDns = Effect.fn(function* (project: string, domains: readonly string[]) {
+interface DriftReaders {
+  readonly shell: typeof command;
+  readonly nameservers: typeof resolveNs;
+}
+
+const driftReaders: DriftReaders = { shell: command, nameservers: resolveNs };
+
+const checkDns = Effect.fn(function* (
+  project: string,
+  domains: readonly string[],
+  readers: DriftReaders,
+) {
   if (domains.length === 0) return;
-  const zones = yield* command([
-    "gcloud",
-    "dns",
-    "managed-zones",
-    "list",
-    "--project",
-    project,
-    "--format=json",
-  ]).pipe(Effect.flatMap(json), Effect.flatMap(dnsZones));
+  const zones = yield* readers
+    .shell(["gcloud", "dns", "managed-zones", "list", "--project", project, "--format=json"])
+    .pipe(Effect.flatMap(json), Effect.flatMap(dnsZones));
   yield* Effect.forEach(
     domains,
     Effect.fn(function* (domain) {
       const observed = yield* Effect.tryPromise({
-        try: () => resolveNs(domain),
+        try: () => readers.nameservers(domain),
         catch: () => failure(`Cannot resolve registrar delegation for ${domain}`),
       });
       const matching = Arr.filter(zones, (zone) => normalize(zone.dnsName) === normalize(domain));
@@ -65,19 +67,22 @@ const checkDns = Effect.fn(function* (project: string, domains: readonly string[
   );
 });
 
-const checkOAuth = (target: CloudRunTarget) =>
+const checkOAuth = (target: CloudRunTarget, shell: typeof command) =>
   Effect.forEach(
-    ["github", "gitlab", "chatgpt"],
+    ["google", "github", "gitlab", "chatgpt"],
     Effect.fn(function* (provider) {
-      const enabled = yield* config(
-        Config.Boolean(`KVITBIT_ENABLE_${Str.toUpperCase(provider)}_OAUTH_SECRETS`).pipe(
-          Config.withDefault(false),
-        ),
-      );
+      const enabled =
+        provider === "google"
+          ? target.stage === "prod"
+          : yield* config(
+              Config.Boolean(`KVITBIT_ENABLE_${Str.toUpperCase(provider)}_OAUTH_SECRETS`).pipe(
+                Config.withDefault(false),
+              ),
+            );
       if (!enabled) return;
       for (const suffix of ["id", "secret"]) {
         const secret = `kvitbit-${target.stage}-${provider}-client-${suffix}`;
-        const state = yield* command([
+        const state = yield* shell([
           "gcloud",
           "secrets",
           "versions",
@@ -96,10 +101,16 @@ const checkOAuth = (target: CloudRunTarget) =>
     { discard: true, concurrency: "unbounded" },
   );
 
-export const checkNeon = Effect.fn(function* (project: string, branch: string, apiKey: string) {
+export const checkNeon = Effect.fn(function* (
+  project: string,
+  branch: string,
+  apiKey: string,
+  fetcher?: Parameters<typeof request>[2],
+) {
   const observed = yield* request(
     `https://console.neon.tech/api/v2/projects/${encodeURIComponent(project)}/branches/${encodeURIComponent(branch)}`,
     { headers: { Authorization: `Bearer ${apiKey}` } },
+    fetcher,
   ).pipe(Effect.flatMap(responseJson), Effect.flatMap(neonBranch));
   if (
     observed.branch.id !== branch ||
@@ -111,27 +122,34 @@ export const checkNeon = Effect.fn(function* (project: string, branch: string, a
 });
 
 const checkResend = Effect.fn(function* () {
-  const id = yield* config(Config.String("KVITBIT_RESEND_DOMAIN_ID").pipe(Config.withDefault("")));
-  if (id === "") return;
-  const key = yield* config(Config.String("RESEND_API_KEY"));
-  const expected = yield* config(Config.String("KVITBIT_RESEND_DOMAIN"));
-  const observed = yield* request(`https://api.resend.com/domains/${encodeURIComponent(id)}`, {
-    headers: { Authorization: `Bearer ${key}` },
-  }).pipe(Effect.flatMap(responseJson), Effect.flatMap(resendDomain));
-  if (observed.name !== expected || observed.status !== "verified") {
-    return yield* failure("Resend sending domain differs from the verified release configuration");
+  const enabled = yield* config(
+    Config.Boolean("KVITBIT_MANAGE_RESEND_DOMAIN").pipe(Config.withDefault(false)),
+  );
+  if (!enabled) return;
+  const name = yield* config(Config.String("KVITBIT_MAIL_DOMAIN"));
+  const observed = yield* observeResendDomain(name).pipe(
+    Effect.mapError((error) => failure(error.message)),
+  );
+  if (observed?.status !== "verified") {
+    return yield* failure("Managed Resend sending domain is missing or unverified");
   }
 });
 
-const checkGitHub = Effect.fn(function* (target: CloudRunTarget) {
+const checkGitHub = Effect.fn(function* (target: CloudRunTarget, shell: typeof command) {
   const repository = yield* config(
     Config.String("KVITBIT_MANAGED_GITHUB_REPO").pipe(Config.withDefault("")),
   );
   if (repository === "") return;
   if (!repositoryPattern.test(repository)) return yield* failure("Invalid GitHub repository");
-  const variables = { GCP_PROJECT_ID: target.project, GCP_REGION: target.region };
+  const variables = {
+    GCP_PROJECT_ID: target.project,
+    GCP_REGION: target.region,
+    GCP_PROJECT_NUMBER: yield* config(Config.String("KVITBIT_GCP_PROJECT_NUMBER")),
+    GCP_ZONE: yield* config(Config.String("KVITBIT_GCP_ZONE")),
+    ALCHEMY_STATE_BUCKET: yield* config(Config.String("KVITBIT_ALCHEMY_STATE_BUCKET")),
+  };
   for (const [name, expected] of Record.toEntries(variables)) {
-    const observed = yield* command([
+    const observed = yield* shell([
       "gh",
       "api",
       "--method",
@@ -143,12 +161,17 @@ const checkGitHub = Effect.fn(function* (target: CloudRunTarget) {
   }
 });
 
-export const checkConsoleDrift = Effect.fn(function* (target: CloudRunTarget, zones: string) {
+export const checkConsoleDrift = Effect.fn(function* (
+  target: CloudRunTarget,
+  zones: string,
+  readers: DriftReaders = driftReaders,
+) {
   yield* checkDns(
     target.project,
     Arr.filter(Arr.map(Str.split(zones, ","), Str.trim), (domain) => domain !== ""),
+    readers,
   );
-  yield* checkOAuth(target);
+  yield* checkOAuth(target, readers.shell);
   yield* checkResend();
-  yield* checkGitHub(target);
+  yield* checkGitHub(target, readers.shell);
 });

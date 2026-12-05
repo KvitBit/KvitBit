@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import * as DNS from "@alchemy.run/gcp/DNS";
 import type { ProjectService } from "@alchemy.run/gcp/ServiceUsage";
 import * as Output from "alchemy/Output";
-import { retain } from "alchemy/RemovalPolicy";
+import { protect } from "alchemy/RemovalPolicy";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -125,7 +125,7 @@ const declareDnsZone = Effect.fnUntraced(function* (
     description: `Kvitbit ${config.stage} public DNS for ${domain}`,
     visibility: "public",
     labels: stackLabels(config),
-  }).pipe(retain());
+  }).pipe(protect());
   const record = zoneRecords(id, zone.zoneName);
 
   if (edgeAddressData !== undefined) {
@@ -212,8 +212,11 @@ const resendRecordData = (
 };
 
 const resendRrdata = (match: ResendDnsRecord, type: "MX" | "TXT", name: string) => {
-  if (type === "TXT") return Effect.succeed([formatCloudDnsTxt(match.value)]);
+  if (type === "TXT") return Effect.succeed([formatCloudDnsTxt(unquoteResendTxt(match.value))]);
   if (match.priority === undefined)
     return Effect.die(new Error(`Missing Resend MX priority for ${name}`));
   return Effect.succeed([normalizeMxRrdata(`${match.priority} ${match.value}`)]);
 };
+
+const unquoteResendTxt = (value: string): string =>
+  Str.startsWith('"')(value) && Str.endsWith('"')(value) ? Str.slice(1, -1)(value) : value;

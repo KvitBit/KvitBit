@@ -36,9 +36,7 @@ const declareManagedResend = Effect.fn(function* (config: KvitbitStackConfig) {
       message: "Managed Resend requires a mail domain with a managed DNS zone",
     });
   }
-  yield* statePassphrase;
-  const apiKey = yield* Config.Redacted("RESEND_API_KEY");
-  return yield* declareResendDomain("ResendSendingDomain")({ name: domain, apiKey });
+  return yield* declareResendDomain("ResendSendingDomain")({ name: domain });
 });
 
 const declareManagedGitHub = Effect.fn(function* (

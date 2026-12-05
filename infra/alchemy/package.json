@@ -13,6 +13,7 @@
     "test:mail": "bun test test/mail-forwarder.test.ts",
     "test:infra": "bun test test/bootstrap-stage.test.ts test/monitoring-provider.test.ts test/turbo-cache.test.ts",
     "plan": "bunx alchemy plan",
+    "release": "bun src/release/cli.ts",
     "deploy": "bunx alchemy deploy",
     "destroy": "bunx alchemy destroy",
     "coverage": "bun ../../scripts/coverage.ts --workspace infra/alchemy"
