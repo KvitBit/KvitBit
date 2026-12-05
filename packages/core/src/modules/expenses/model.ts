@@ -47,6 +47,7 @@ import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
+import * as Order from "effect/Order";
 import * as Predicate from "effect/Predicate";
 import * as EffectRecord from "effect/Record";
 import * as Result from "effect/Result";
@@ -393,7 +394,12 @@ const SELF_ASSESSED: ReadonlySet<VatTreatment> = new Set([
 ]);
 
 const byTreatment = <A>(entries: ReadonlyArray<readonly [VatTreatment, A]>) =>
-  [...entries].sort((a, b) => TREATMENTS.indexOf(a[0]) - TREATMENTS.indexOf(b[0]));
+  EffectArray.sort(
+    entries,
+    Order.mapInput(Order.Number, (entry: readonly [VatTreatment, A]) =>
+      TREATMENTS.indexOf(entry[0]),
+    ),
+  );
 
 const czkOf = (amount: BigDecimal.BigDecimal, fx: FxRate | null) =>
   fx === null ? amount : Fx.toCzk(amount, fx);

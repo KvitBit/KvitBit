@@ -12,9 +12,11 @@ import type {
   PaymentId,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
+import * as EffectArray from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Order from "effect/Order";
 import type { StoreUnavailable, UniqueViolation } from "../../store/CoreStore";
 import { MemoryTables } from "../../store/tables";
 import type { PaymentRecord } from "./record";
@@ -54,8 +56,10 @@ export class PaymentsRepo extends Context.Service<
   }
 >()("@kvitbit/core/modules/payments/repo/PaymentsRepo") {}
 
-const byPaidOn = (a: PaymentRecord, b: PaymentRecord) =>
-  a.paidOn < b.paidOn ? -1 : a.paidOn > b.paidOn ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+const byPaidOn: Order.Order<PaymentRecord> = Order.combine(
+  Order.mapInput(Order.String, (row: PaymentRecord) => row.paidOn),
+  Order.mapInput(Order.String, (row: PaymentRecord) => row.id),
+);
 
 export const PaymentsRepoMemory: Layer.Layer<PaymentsRepo, never, MemoryTables> = Layer.effect(
   PaymentsRepo,
@@ -74,7 +78,7 @@ export const PaymentsRepoMemory: Layer.Layer<PaymentsRepo, never, MemoryTables> 
                 ? { documentId: target.document, removedAt: null }
                 : { expenseId: target.expense, removedAt: null },
           }),
-          (rows) => [...rows].sort(byPaidOn),
+          (rows) => EffectArray.sort(rows, byPaidOn),
         ),
       ),
       paidBetween: Effect.fn("PaymentsRepo.paidBetween")((workspaceId, range) =>
@@ -83,7 +87,7 @@ export const PaymentsRepoMemory: Layer.Layer<PaymentsRepo, never, MemoryTables> 
             where: { removedAt: null },
             range: { paidOn: { gte: range.from, lte: range.to } },
           }),
-          (rows) => [...rows].sort(byPaidOn),
+          (rows) => EffectArray.sort(rows, byPaidOn),
         ),
       ),
     });

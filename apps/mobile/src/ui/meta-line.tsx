@@ -1,17 +1,32 @@
 import * as Arr from "effect/Array";
-import { useCallback, useState } from "react";
-import { type LayoutChangeEvent, View } from "react-native";
-import { buildMetaSegments, hiddenSeparatorIndices } from "./meta-line-layout";
+import * as Str from "effect/String";
+import { View } from "react-native";
 import { Text } from "./text";
 
-const SEPARATOR = " · ";
-const HIDDEN_SEPARATOR_STYLE = { opacity: 0 } as const;
+interface MetaSegment {
+  readonly key: string;
+  readonly text: string;
+}
+
+const buildMetaSegments = (parts: ReadonlyArray<string>): ReadonlyArray<MetaSegment> => {
+  const counts = new Map<string, number>();
+  const segments: MetaSegment[] = [];
+  for (const raw of parts) {
+    const text = Str.trim(raw);
+    if (text === "") continue;
+    const seen = counts.get(text) ?? 0;
+    counts.set(text, seen + 1);
+    segments.push({ key: seen === 0 ? text : `${text}#${seen}`, text });
+  }
+  return segments;
+};
 
 /**
- * Renders atomic metadata segments joined by ` · ` on the same line.
- * Each segment stays on one line (never breaking mid-date), and when a segment
- * wraps to the next line the trailing separator is hidden so the line break
- * happens in place of the dot without a dangling delimiter or layout oscillation.
+ * Renders atomic metadata segments separated by a geometric dot on the same line.
+ * Each segment stays single-line (never breaking mid-date). A fixed 12px leading dot
+ * shifted into the container's clipped negative start margin (`-ml-3` inside
+ * `overflow-hidden`) hides the dot at the start of every wrapped line with zero
+ * JS measurement, zero first-frame flicker, and zero wasted trailing width.
  */
 export function MetaLine({
   parts,
@@ -21,53 +36,32 @@ export function MetaLine({
   readonly numeric?: boolean;
 }) {
   const segments = buildMetaSegments(parts);
-  const [ys, setYs] = useState<ReadonlyArray<number | undefined>>([]);
-
-  const recordY = useCallback((index: number, event: LayoutChangeEvent) => {
-    const y = Math.round(event.nativeEvent.layout.y);
-    setYs((prev) => {
-      if (prev[index] === y) return prev;
-      const next = [...prev];
-      next[index] = y;
-      return next;
-    });
-  }, []);
-
   if (segments.length === 0) return null;
 
-  const hidden = hiddenSeparatorIndices(ys);
-  const lastIndex = segments.length - 1;
-
   return (
-    <View className="flex-row flex-wrap items-center">
-      {Arr.map(segments, (segment, index) => (
-        <View
-          key={segment.key}
-          className="max-w-full flex-row items-center"
-          onLayout={(event) => recordY(index, event)}
-        >
-          <Text
-            variant="meta"
-            color="onSurfaceVariant"
-            numeric={numeric}
-            numberOfLines={1}
-            className="shrink"
-          >
-            {segment.text}
-          </Text>
-          {index < lastIndex ? (
+    <View className="overflow-hidden">
+      <View className="-ml-3 flex-row flex-wrap items-center">
+        {Arr.map(segments, (segment) => (
+          <View key={segment.key} className="max-w-full flex-row items-center">
+            <View
+              className="w-3 shrink-0 items-center justify-center"
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              <View className="size-0.75 rounded-full bg-on-surface-variant opacity-60" />
+            </View>
             <Text
               variant="meta"
               color="onSurfaceVariant"
-              accessibilityElementsHidden
-              importantForAccessibility="no"
-              {...(hidden.has(index) ? { style: HIDDEN_SEPARATOR_STYLE } : {})}
+              numeric={numeric}
+              numberOfLines={1}
+              className="shrink"
             >
-              {SEPARATOR}
+              {segment.text}
             </Text>
-          ) : null}
-        </View>
-      ))}
+          </View>
+        ))}
+      </View>
     </View>
   );
 }

@@ -4,6 +4,7 @@
  */
 
 import * as EffectArray from "effect/Array";
+import * as Order from "effect/Order";
 import type { CsvTable } from "./csv";
 import { amount, int, money, num, text } from "./csv";
 import type { ReportDocument, ReportExpense, ReportPayment } from "./source";
@@ -119,7 +120,10 @@ export const reportTable = (view: ReportViewData): CsvTable => {
 // Full data export tables ---------------------------------------------------------------------
 
 const byId = <A extends { readonly id: string }>(rows: ReadonlyArray<A>) =>
-  [...rows].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  EffectArray.sort(
+    rows,
+    Order.mapInput(Order.String, (row: A) => row.id),
+  );
 
 export const documentsTable = (rows: ReadonlyArray<ReportDocument>): CsvTable => ({
   header: [
@@ -204,12 +208,7 @@ export const expensesTable = (rows: ReadonlyArray<ReportExpense>): CsvTable => (
     text(e.supplier?.contactId ?? null),
     text(e.supplier?.name ?? null),
     text(e.category),
-    text(
-      EffectArray.join(
-        [...e.tags].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
-        "|",
-      ),
-    ),
+    text(EffectArray.join(EffectArray.sort(e.tags, Order.String), "|")),
     text(e.issuedOn),
     text(e.taxPoint),
     text(e.currency),

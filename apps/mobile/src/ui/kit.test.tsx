@@ -8,7 +8,6 @@ import { TestProviders } from "../testing/providers";
 import { MarkLoader } from "./brand-loader";
 import { Button } from "./button";
 import { MetaLine } from "./meta-line";
-import { hiddenSeparatorIndices } from "./meta-line-layout";
 import { RemoteView } from "./remote-view";
 import { DashboardOverviewSkeleton, ListSkeleton, ScreenSkeleton } from "./skeleton";
 import { Badge, Card, ListRow, Loading } from "./surface";
@@ -30,14 +29,7 @@ describe("ui kit", () => {
     expect(text).toContain("12 100,00 Kč");
   });
 
-  test("MetaLine keeps each segment single-line and hides dots where a segment wraps", () => {
-    expect([...hiddenSeparatorIndices([0, 0, 0])]).toEqual([]);
-    expect([...hiddenSeparatorIndices([0, 18])]).toEqual([0]);
-    expect([...hiddenSeparatorIndices([0, 0, 18])]).toEqual([1]);
-    expect([...hiddenSeparatorIndices([0, 18, 18])]).toEqual([0]);
-    expect([...hiddenSeparatorIndices([0, 18, 36])]).toEqual([0, 1]);
-    expect([...hiddenSeparatorIndices([0, 1])]).toEqual([]);
-
+  test("MetaLine keeps each segment single-line inside an overflow-clipped wrapped row", () => {
     const tree = hostTree(
       <ListRow
         title="GoodData s.r.o."
@@ -51,10 +43,11 @@ describe("ui kit", () => {
     expect(text).toContain("1 Dec 2026");
     expect(text).toContain("2026-0001");
 
-    const metaTexts = findAll<{ numberOfLines?: number; children?: unknown }>(
-      hostTree(<MetaLine parts={["1 Dec 2026", "2026-0001"]} />, within),
-      "Text",
-    );
+    const metaTree = hostTree(<MetaLine parts={["1 Dec 2026", "2026-0001"]} />, within);
+    const views = findAll<{ className?: string }>(metaTree, "View");
+    expect(views[0]?.props.className).toContain("overflow-hidden");
+    expect(views[1]?.props.className).toContain("-ml-3");
+    const metaTexts = findAll<{ numberOfLines?: number; children?: unknown }>(metaTree, "Text");
     const dateNode = Option.getOrUndefined(
       Arr.findFirst(metaTexts, (n) => n.props.children === "1 Dec 2026"),
     );

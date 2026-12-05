@@ -132,6 +132,7 @@
     font-family: var(--kb-font-display);
     font-weight: var(--kb-font-display-weight);
     letter-spacing: -0.01em;
+    text-wrap: balance;
   }
 
   h1 {
