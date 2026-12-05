@@ -1,4 +1,5 @@
 name: Deploy Kvitbit (GCP Alchemy)
+run-name: ${{ (inputs.rollback || inputs.adopt_active || inputs.dry_run || inputs.bootstrap_foundation || inputs.bootstrap_feedback_secret || inputs.bootstrap_altcha_secret || inputs.bootstrap_resend_secret || inputs.bootstrap_turbo_cache_secret || inputs.bootstrap_mobile_signing_key_secret) && 'Production release maintenance' || 'Deploy production release' }}
 
 permissions:
   contents: read
@@ -12,6 +13,18 @@ on:
     inputs:
       dry_run:
         description: Plan only (skip image push, DB migration, and live rollout)
+        type: boolean
+        default: false
+      rollback:
+        description: Restore a previous release
+        type: boolean
+        default: false
+      target_release_id:
+        description: Release ID to restore (defaults to the previous release)
+        type: string
+        default: ""
+      adopt_active:
+        description: Record and reconcile the serving release
         type: boolean
         default: false
       bootstrap_foundation:
@@ -67,12 +80,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" != "schedule" ]; then
+          if [ "$GITHUB_EVENT_NAME" != "schedule" ]; then
             echo "should_deploy=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          last_sha="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')"
+          # Query without server-side filters, which cap the accessible history.
+          last_sha=
+          page=1
+          while :; do
+            runs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?per_page=100&page=$page")
+            candidates=$(jq -r '.workflow_runs[] | select(.head_branch == "main" and .conclusion == "success" and .display_title == "Deploy production release") | [.id, .run_attempt, .head_sha] | @tsv' <<< "$runs")
+            while IFS=$'\t' read -r run_id attempt source_sha; do
+              [[ -n "$run_id" ]] || continue
+              jobs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/attempts/$attempt/jobs")
+              if jq -e 'any(.jobs[]; .name == "Deploy (prod)" and .conclusion == "success")' <<< "$jobs" >/dev/null; then
+                last_sha="$source_sha"
+                break
+              fi
+            done <<< "$candidates"
+            if [[ -n "$last_sha" ]] || [[ "$(jq '.workflow_runs | length' <<< "$runs")" -lt 100 ]]; then
+              break
+            fi
+            page=$((page + 1))
+          done
           if [ -z "$last_sha" ]; then
             echo "No previous successful deploy found; deploying."
             echo "should_deploy=true" >> "$GITHUB_OUTPUT"
@@ -115,6 +146,14 @@ jobs:
       id-token: write
     env:
       KVITBIT_STAGE: prod
+      ROLLBACK: ${{ inputs.rollback && 'true' || 'false' }}
+      ADOPT_ACTIVE: ${{ inputs.adopt_active && 'true' || 'false' }}
+      TARGET_RELEASE_ID: ${{ inputs.target_release_id }}
+      KVITBIT_MANAGE_NEON_PROJECT: ${{ vars.KVITBIT_MANAGE_NEON_PROJECT || 'false' }}
+      KVITBIT_MANAGE_RESEND_DOMAIN: ${{ vars.KVITBIT_MANAGE_RESEND_DOMAIN || 'false' }}
+      KVITBIT_MANAGED_GITHUB_REPO: ${{ vars.KVITBIT_MANAGED_GITHUB_REPO }}
+      KVITBIT_NEON_DATABASE_NAME: ${{ vars.KVITBIT_NEON_DATABASE_NAME }}
+      KVITBIT_NEON_OWNER_ROLE: ${{ vars.KVITBIT_NEON_OWNER_ROLE }}
       DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
       BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation && 'true' || 'false' }}
       BOOTSTRAP_FEEDBACK_SECRET: ${{ inputs.bootstrap_feedback_secret && 'true' || 'false' }}
@@ -167,6 +206,23 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Validate release operation
+        run: |
+          set -euo pipefail
+          if [[ "$ROLLBACK" == true || "$ADOPT_ACTIVE" == true ]]; then
+            if [[ "$ROLLBACK:$ADOPT_ACTIVE" == true:true || "$DRY_RUN" == true ||
+                  "$BOOTSTRAP_FOUNDATION" == true || "$BOOTSTRAP_FEEDBACK_SECRET" == true ||
+                  "$BOOTSTRAP_ALTCHA_SECRET" == true || "$BOOTSTRAP_RESEND_SECRET" == true ||
+                  "$BOOTSTRAP_TURBO_CACHE_SECRET" == true || "$BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET" == true ]]; then
+              echo "::error::Select rollback or adoption as the sole release operation."
+              exit 1
+            fi
+          fi
+          if [[ "$ROLLBACK" != true && -n "$TARGET_RELEASE_ID" ]]; then
+            echo "::error::A target release ID requires rollback."
+            exit 1
+          fi
+
       - name: Validate GCP deployment variables
         env:
           KVITBIT_REPO_VARS_JSON: ${{ toJSON(vars) }}
@@ -200,6 +256,42 @@ jobs:
       - name: Set up gcloud
         if: env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
         uses: google-github-actions/setup-gcloud@v3
+
+      - name: Load release credentials from Secret Manager
+        if: env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
+        run: |
+          set -euo pipefail
+          is_enabled() {
+            local value="${1,,}"
+            [[ "$value" =~ ^[[:space:]]*(true|yes|on|1)[[:space:]]*$ ]]
+          }
+          load_secret() {
+            local secret="$1" key="$2" value
+            value=$(gcloud secrets versions access latest --secret "$secret" --project "$GCP_PROJECT_ID")
+            if [[ -z "$value" || "$value" == *$'\n'* || "$value" == *$'\r'* ]]; then
+              echo "::error::Secret $secret must contain a nonempty single-line credential."
+              return 1
+            fi
+            printf '::add-mask::%s\n' "${value//%/%25}"
+            printf '%s=%s\n' "$key" "$value" >> "$GITHUB_ENV"
+          }
+          if [[ "$DRY_RUN:$ROLLBACK:$ADOPT_ACTIVE" == false:false:false ]] || is_enabled "$KVITBIT_MANAGE_NEON_PROJECT"; then
+            load_secret kvitbit-prod-neon-api-key NEON_API_KEY
+          fi
+          # A recorded release can still manage Resend after the repository setting changes.
+          if is_enabled "$KVITBIT_MANAGE_RESEND_DOMAIN" ||
+             [[ "$DRY_RUN" != true && "$(gcloud secrets versions describe latest --secret kvitbit-prod-resend-api-key --project "$GCP_PROJECT_ID" --format='value(state)' 2>/dev/null)" == ENABLED ]]; then
+            load_secret kvitbit-prod-resend-api-key RESEND_API_KEY
+          fi
+          if [[ -n "$KVITBIT_MANAGED_GITHUB_REPO" ]]; then
+            load_secret kvitbit-prod-github-access-token GITHUB_ACCESS_TOKEN
+          fi
+          if is_enabled "$KVITBIT_MANAGE_NEON_PROJECT" || [[ -n "$KVITBIT_MANAGED_GITHUB_REPO" ]]; then
+            load_secret kvitbit-prod-alchemy-state-passphrase ALCHEMY_STATE_PASSPHRASE
+          fi
+          if is_enabled "$KVITBIT_MANAGE_NEON_PROJECT"; then
+            load_secret kvitbit-prod-database-url KVITBIT_NEON_RUNTIME_DATABASE_URL
+          fi
 
       # Guard against accidentally running foundation-only bootstrap on a populated production
       # environment (in addition to the in-stack Alchemy state guard in alchemy.run.ts).
@@ -299,16 +391,16 @@ jobs:
           done
 
       - name: Configure Docker for Artifact Registry
-        if: env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
+        if: env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true' && env.ROLLBACK != 'true' && env.ADOPT_ACTIVE != 'true'
         run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
 
       - name: Set up Docker Buildx
-        if: env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
+        if: env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true' && env.ROLLBACK != 'true' && env.ADOPT_ACTIVE != 'true'
         uses: docker/setup-buildx-action@v3
 
       - name: Build and push Kvitbit OCI image
         id: image
-        if: env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
+        if: env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true' && env.ROLLBACK != 'true' && env.ADOPT_ACTIVE != 'true'
         env:
           TURBO_API: ${{ vars.TURBO_API }}
           TURBO_TEAM: ${{ vars.TURBO_TEAM || 'team_kvitbit' }}
@@ -352,25 +444,8 @@ jobs:
             echo "digest=${DIGEST}" >> "$GITHUB_OUTPUT"
           fi
 
-      # Explicit migration step BEFORE Cloud Run / runner pool rollout (rule S5, #878).
-      - name: Run database and cluster schema migrations
-        if: env.DRY_RUN != 'true' && env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
-        env:
-          DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_DIRECT_URL }}
-        run: |
-          set -euo pipefail
-          if [ -z "$DATABASE_URL_UNPOOLED" ]; then
-            echo "::error::DATABASE_DIRECT_URL secret must be set for migrations"
-            exit 1
-          fi
-          if [ ! -f apps/server/src/migrate.ts ]; then
-            echo "::error::apps/server/src/migrate.ts is missing; cannot run production migrations"
-            exit 1
-          fi
-          bun apps/server/src/migrate.ts
-
-      - name: Run pure-Alchemy GCP stack (${{ inputs.dry_run && 'plan' || inputs.bootstrap_feedback_secret && 'feedback secret bootstrap' || inputs.bootstrap_altcha_secret && 'ALTCHA secret bootstrap' || inputs.bootstrap_resend_secret && 'resend secret bootstrap' || inputs.bootstrap_turbo_cache_secret && 'turbo cache secret bootstrap' || inputs.bootstrap_mobile_signing_key_secret && 'mobile signing key secret bootstrap' || inputs.bootstrap_foundation && 'foundation bootstrap' || 'deploy' }})
+      - name: Run pure-Alchemy GCP stack (${{ inputs.dry_run && 'plan' || inputs.bootstrap_feedback_secret && 'feedback secret bootstrap' || inputs.bootstrap_altcha_secret && 'ALTCHA secret bootstrap' || inputs.bootstrap_resend_secret && 'resend secret bootstrap' || inputs.bootstrap_turbo_cache_secret && 'turbo cache secret bootstrap' || inputs.bootstrap_mobile_signing_key_secret && 'mobile signing key secret bootstrap' || inputs.bootstrap_foundation && 'foundation bootstrap' || 'bootstrap' }})
+        if: env.DRY_RUN == 'true' || env.BOOTSTRAP_FOUNDATION == 'true' || env.BOOTSTRAP_FEEDBACK_SECRET == 'true' || env.BOOTSTRAP_ALTCHA_SECRET == 'true' || env.BOOTSTRAP_RESEND_SECRET == 'true' || env.BOOTSTRAP_TURBO_CACHE_SECRET == 'true' || env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET == 'true'
         working-directory: infra/alchemy
         env:
           GOOGLE_ACCESS_TOKEN: ${{ steps.alchemy-auth.outputs.access_token }}
@@ -435,6 +510,14 @@ jobs:
           KVITBIT_MAIL_DMARC_TXT: ${{ vars.KVITBIT_MAIL_DMARC_TXT }}
         run: |
           set -euo pipefail
+          if [[ -z "${KVITBIT_MANAGED_GITHUB_REPO:-}" ]]; then
+            unset KVITBIT_MANAGED_GITHUB_REPO
+          fi
+          if [[ "${BOOTSTRAP_FOUNDATION:-false}" == true || "${BOOTSTRAP_FEEDBACK_SECRET:-false}" == true ||
+                "${BOOTSTRAP_ALTCHA_SECRET:-false}" == true || "${BOOTSTRAP_RESEND_SECRET:-false}" == true ||
+                "${BOOTSTRAP_TURBO_CACHE_SECRET:-false}" == true || "${BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET:-false}" == true ]]; then
+            unset KVITBIT_MANAGE_NEON_PROJECT KVITBIT_MANAGE_RESEND_DOMAIN KVITBIT_MANAGED_GITHUB_REPO
+          fi
           selection=()
           if [ "${BOOTSTRAP_FEEDBACK_SECRET:-false}" = "true" ]; then
             if [ "${KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET:-false}" != "true" ]; then
@@ -485,176 +568,108 @@ jobs:
             bunx alchemy deploy --yes --stage "$KVITBIT_STAGE" "${selection[@]}"
           fi
 
-      - name: Sync Turborepo remote cache bucket lifecycle
-        if: env.DRY_RUN != 'true' && env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true' && env.KVITBIT_ENABLE_TURBO_CACHE == 'true'
-        env:
-          KVITBIT_TURBO_CACHE_BUCKET: ${{ vars.KVITBIT_TURBO_CACHE_BUCKET }}
-          KVITBIT_TURBO_CACHE_TTL_DAYS: ${{ vars.KVITBIT_TURBO_CACHE_TTL_DAYS }}
-        run: |
-          set -euo pipefail
-          bucket="${KVITBIT_TURBO_CACHE_BUCKET:-${GCP_PROJECT_ID}-turbo-cache-${KVITBIT_STAGE}}"
-          ttl_days="${KVITBIT_TURBO_CACHE_TTL_DAYS:-30}"
-          lifecycle_file="$(mktemp)"
-          trap 'rm -f "$lifecycle_file"' EXIT
-          printf '{"rule":[{"action":{"type":"Delete"},"condition":{"age":%s}}]}\n' "$ttl_days" > "$lifecycle_file"
-          gcloud storage buckets update "gs://${bucket}" \
-            --project "$GCP_PROJECT_ID" \
-            --lifecycle-file="$lifecycle_file" \
-            --quiet
-
-      - name: Verify runner pool reconciled target digest and config
+      - name: Execute production release operation
         if: env.DRY_RUN != 'true' && env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
         env:
-          TARGET_DIGEST: ${{ steps.image.outputs.digest }}
-        run: |
-          set -euo pipefail
-          RUNNERS="$(gcloud compute instances list \
-            --project "$GCP_PROJECT_ID" \
-            --zones "$GCP_ZONE" \
-            --filter="labels.app=kvitbit AND labels.stage=${KVITBIT_STAGE} AND labels.workload=runner" \
-            --format='value(name)')"
-          if [ -z "$RUNNERS" ]; then
-            echo "::error::No Kvitbit runner instances found in ${GCP_PROJECT_ID}/${GCP_ZONE}"
-            exit 1
-          fi
-
-          poll_runner_convergence() {
-            local runner="$1"
-            local expected_config_sha="$2"
-            local max_attempts="$3"
-            local expected_target="${TARGET_DIGEST}|${expected_config_sha}"
-            for attempt in $(seq 1 "$max_attempts"); do
-              # This single value binds the digest and config SHA to the same verified worker.
-              active_target="$(gcloud compute instances get-guest-attributes "$runner" \
-                --project "$GCP_PROJECT_ID" \
-                --zone "$GCP_ZONE" \
-                --query-path="kvitbit/active-target" \
-                --format='value(value)' 2>/dev/null || true)"
-              if [ "$active_target" = "$expected_target" ]; then
-                echo "Verified runner ${runner} is running digest=${TARGET_DIGEST} config=${expected_config_sha}"
-                return 0
-              fi
-              echo "Waiting for runner ${runner} (attempt ${attempt}/${max_attempts}, observed target=${active_target:-none})"
-              sleep 10
-            done
-            return 1
-          }
-
-          for runner in $RUNNERS; do
-            metadata_json="$(gcloud compute instances describe "$runner" \
-              --project "$GCP_PROJECT_ID" \
-              --zone "$GCP_ZONE" \
-              --format='json(metadata.items)')"
-            expected_config_sha="$(printf '%s' "$metadata_json" | bun -e '
-              const data = JSON.parse(await new Response(Bun.stdin.stream()).text());
-              const items = data?.metadata?.items ?? [];
-              const hit = items.find((item) => item?.key === "kvitbit-worker-config-sha");
-              process.stdout.write(typeof hit?.value === "string" ? hit.value : "");
-            ')"
-            if [ -z "$expected_config_sha" ]; then
-              echo "::error::Runner ${runner} is missing kvitbit-worker-config-sha instance metadata"
-              exit 1
-            fi
-
-            if ! poll_runner_convergence "$runner" "$expected_config_sha" 12; then
-              echo "Runner ${runner} did not report the verified target via timer. Resetting the instance once to apply the current startup script."
-              gcloud compute instances reset "$runner" \
-                --project "$GCP_PROJECT_ID" \
-                --zone "$GCP_ZONE" \
-                --quiet
-              if ! poll_runner_convergence "$runner" "$expected_config_sha" 18; then
-                echo "::error::Runner ${runner} did not reconcile target digest ${TARGET_DIGEST} and config ${expected_config_sha} in time"
-                exit 1
-              fi
-            fi
-          done
-
-      - name: Verify inbound mail forwarder reconciled target config and script
-        if: env.DRY_RUN != 'true' && env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true' && vars.KVITBIT_MAIL_DOMAIN != ''
-        env:
-          KVITBIT_MAIL_ZONE: ${{ vars.KVITBIT_MAIL_ZONE }}
-        run: |
-          set -euo pipefail
-          MAIL_ZONE="${KVITBIT_MAIL_ZONE:-us-east1-b}"
-          MAIL_INSTANCE="kvitbit-${KVITBIT_STAGE}-mail-ingress"
-          metadata_json="$(gcloud compute instances describe "$MAIL_INSTANCE" \
-            --project "$GCP_PROJECT_ID" \
-            --zone "$MAIL_ZONE" \
-            --format='json(metadata.items)')"
-          expected_target="$(printf '%s' "$metadata_json" | bun -e '
-            const data = JSON.parse(await new Response(Bun.stdin.stream()).text());
-            const items = data?.metadata?.items ?? [];
-            const get = (k) => items.find((item) => item?.key === k)?.value ?? "";
-            const d = get("kvitbit-mail-image-digest");
-            const c = get("kvitbit-mail-config-sha");
-            const s = get("kvitbit-mail-script-sha");
-            if (d && c && s) process.stdout.write(`${d}|${c}|${s}`);
-          ')"
-          if [ -z "$expected_target" ]; then
-            echo "::error::Mail forwarder ${MAIL_INSTANCE} is missing expected metadata hashes"
-            exit 1
-          fi
-          for attempt in $(seq 1 18); do
-            active_target="$(gcloud compute instances get-guest-attributes "$MAIL_INSTANCE" \
-              --project "$GCP_PROJECT_ID" \
-              --zone "$MAIL_ZONE" \
-              --query-path="kvitbit/mail-active-target" \
-              --format='value(value)' 2>/dev/null || true)"
-            if [ "$active_target" = "$expected_target" ]; then
-              echo "Verified ${MAIL_INSTANCE} reconciled target ${expected_target}"
-              exit 0
-            fi
-            echo "Waiting for ${MAIL_INSTANCE} (attempt ${attempt}/18, observed=${active_target:-none})"
-            sleep 10
-          done
-          echo "::error::Mail forwarder ${MAIL_INSTANCE} did not reconcile target ${expected_target} in time"
-          exit 1
-
-      - name: Verify database readiness and static mounts
-        if: env.DRY_RUN != 'true' && env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
-        env:
+          GOOGLE_ACCESS_TOKEN: ${{ steps.alchemy-auth.outputs.access_token }}
+          GOOGLE_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          KVITBIT_STAGE: ${{ env.KVITBIT_STAGE }}
+          KVITBIT_ENV: ${{ env.KVITBIT_ENV }}
+          KVITBIT_BOOTSTRAP_FOUNDATION: ${{ env.BOOTSTRAP_FOUNDATION }}
+          KVITBIT_BOOTSTRAP_FEEDBACK_SECRET: ${{ env.BOOTSTRAP_FEEDBACK_SECRET }}
+          KVITBIT_BOOTSTRAP_ALTCHA_SECRET: ${{ env.BOOTSTRAP_ALTCHA_SECRET }}
+          KVITBIT_BOOTSTRAP_RESEND_SECRET: ${{ env.BOOTSTRAP_RESEND_SECRET }}
+          KVITBIT_BOOTSTRAP_TURBO_CACHE_SECRET: ${{ env.BOOTSTRAP_TURBO_CACHE_SECRET }}
+          KVITBIT_BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET: ${{ env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET }}
+          KVITBIT_GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          KVITBIT_GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
+          KVITBIT_GCP_REGION: ${{ vars.GCP_REGION }}
+          KVITBIT_GCP_ZONE: ${{ vars.GCP_ZONE }}
+          KVITBIT_ALCHEMY_STATE_BUCKET: ${{ vars.ALCHEMY_STATE_BUCKET }}
+          KVITBIT_IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
+          KVITBIT_APP_ORIGIN: ${{ vars.APP_ORIGIN }}
+          KVITBIT_EMAIL_MODE: ${{ env.KVITBIT_EMAIL_MODE }}
+          KVITBIT_EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+          KVITBIT_BLOB_DRIVER: ${{ env.KVITBIT_BLOB_DRIVER }}
+          KVITBIT_BOT_PROTECTION_MODE: ${{ env.KVITBIT_BOT_PROTECTION_MODE }}
+          KVITBIT_ALERT_EMAIL: ${{ vars.KVITBIT_ALERT_EMAIL }}
+          KVITBIT_POSTHOG_KEY: ${{ vars.KVITBIT_POSTHOG_KEY }}
+          KVITBIT_POSTHOG_HOST: ${{ vars.KVITBIT_POSTHOG_HOST }}
           KVITBIT_EDGE_DOMAINS: ${{ vars.KVITBIT_EDGE_DOMAINS }}
-          APP_ORIGIN: ${{ vars.APP_ORIGIN }}
+          KVITBIT_DNS_ZONES: ${{ vars.KVITBIT_DNS_ZONES }}
+          KVITBIT_RUNNER_COUNT: ${{ vars.KVITBIT_RUNNER_COUNT }}
+          KVITBIT_ANDROID_ASSETLINKS_SHA256: ${{ vars.KVITBIT_ANDROID_ASSETLINKS_SHA256 }}
+          WEBMCP_ORIGIN_TRIAL_TOKENS: ${{ vars.WEBMCP_ORIGIN_TRIAL_TOKENS }}
+          KVITBIT_ENABLE_RESEND_SECRET: ${{ env.KVITBIT_ENABLE_RESEND_SECRET }}
+          KVITBIT_ENABLE_SMTP_SECRET: ${{ env.KVITBIT_ENABLE_SMTP_SECRET }}
+          KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET: ${{ env.KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET }}
+          KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET: ${{ env.KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET }}
+          KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: ${{ env.KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET }}
+          KVITBIT_ENABLE_TURBO_CACHE: ${{ env.KVITBIT_ENABLE_TURBO_CACHE }}
+          KVITBIT_ENABLE_SECRETS_KEYS_SECRET: ${{ env.KVITBIT_ENABLE_SECRETS_KEYS_SECRET }}
+          KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS: ${{ env.KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS }}
+          KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS: ${{ env.KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS }}
+          KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS: ${{ env.KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS }}
+          KVITBIT_SECRETS_ACTIVE_KID: ${{ env.KVITBIT_SECRETS_ACTIVE_KID }}
+          KVITBIT_TURBO_CACHE_BUCKET: ${{ vars.KVITBIT_TURBO_CACHE_BUCKET }}
+          KVITBIT_TURBO_CACHE_IMAGE: ${{ vars.KVITBIT_TURBO_CACHE_IMAGE }}
+          KVITBIT_TURBO_CACHE_TTL_DAYS: ${{ vars.KVITBIT_TURBO_CACHE_TTL_DAYS }}
+          KVITBIT_TURBO_CACHE_MAX_INSTANCES: ${{ vars.KVITBIT_TURBO_CACHE_MAX_INSTANCES }}
+          KVITBIT_FEEDBACK_GITHUB_REPO: ${{ vars.KVITBIT_FEEDBACK_GITHUB_REPO }}
+          KVITBIT_FEEDBACK_OWNER_EMAILS: ${{ vars.KVITBIT_FEEDBACK_OWNER_EMAILS }}
+          KVITBIT_MAIL_DOMAIN: ${{ vars.KVITBIT_MAIL_DOMAIN }}
+          KVITBIT_MAIL_MX_HOST: ${{ vars.KVITBIT_MAIL_MX_HOST }}
+          KVITBIT_MAIL_FORWARD_TO: ${{ vars.KVITBIT_MAIL_FORWARD_TO }}
+          KVITBIT_MAIL_FORWARD_FROM: ${{ vars.KVITBIT_MAIL_FORWARD_FROM }}
+          KVITBIT_MAIL_ALIASES: ${{ vars.KVITBIT_MAIL_ALIASES }}
+          KVITBIT_MAIL_REGION: ${{ vars.KVITBIT_MAIL_REGION }}
+          KVITBIT_MAIL_ZONE: ${{ vars.KVITBIT_MAIL_ZONE }}
+          KVITBIT_MAIL_CIDR: ${{ vars.KVITBIT_MAIL_CIDR }}
+          KVITBIT_MAIL_ARCHIVE_BUCKET: ${{ vars.KVITBIT_MAIL_ARCHIVE_BUCKET }}
+          KVITBIT_MAIL_RESEND_DKIM_TXT: ${{ vars.KVITBIT_MAIL_RESEND_DKIM_TXT }}
+          KVITBIT_MAIL_RESEND_SEND_MX: ${{ vars.KVITBIT_MAIL_RESEND_SEND_MX }}
+          KVITBIT_MAIL_RESEND_SEND_SPF_TXT: ${{ vars.KVITBIT_MAIL_RESEND_SEND_SPF_TXT }}
+          KVITBIT_MAIL_APEX_SPF_TXT: ${{ vars.KVITBIT_MAIL_APEX_SPF_TXT }}
+          KVITBIT_MAIL_DMARC_TXT: ${{ vars.KVITBIT_MAIL_DMARC_TXT }}
+          KVITBIT_CANDIDATE_PROBE_COMMAND: ${{ vars.KVITBIT_CANDIDATE_PROBE_COMMAND }}
+          NEON_PROJECT_ID: ${{ vars.KVITBIT_NEON_PROJECT_ID }}
+          NEON_BRANCH_ID: ${{ vars.KVITBIT_NEON_BRANCH_ID }}
+          DATABASE_URL_UNPOOLED: ${{ secrets.DATABASE_DIRECT_URL }}
         run: |
           set -euo pipefail
-          if [ -n "${KVITBIT_EDGE_DOMAINS:-}" ]; then
-            if [ -n "${APP_ORIGIN:-}" ]; then
-              PROBE_URL="${APP_ORIGIN%/}"
-            else
-              FIRST_DOMAIN="$(printf '%s' "$KVITBIT_EDGE_DOMAINS" | cut -d',' -f1 | tr -d '[:space:]')"
-              PROBE_URL="https://${FIRST_DOMAIN}"
-            fi
-          else
-            SERVICE_NAME="kvitbit-${KVITBIT_STAGE}-server"
-            PROBE_URL="$(gcloud run services describe "$SERVICE_NAME" \
-              --project "$GCP_PROJECT_ID" \
-              --region "$GCP_REGION" \
-              --format='value(status.url)')"
+          release_cli=infra/alchemy/src/release/cli.ts
+          if [[ -z "$KVITBIT_MANAGED_GITHUB_REPO" ]]; then
+            unset KVITBIT_MANAGED_GITHUB_REPO
           fi
-          if [ -z "$PROBE_URL" ]; then
-            echo "::error::Could not resolve probe URL"
-            exit 1
+          if [[ -n "${GITHUB_ACCESS_TOKEN:-}" ]]; then
+            export GH_TOKEN="$GITHUB_ACCESS_TOKEN"
+          fi
+          if [[ "$ROLLBACK" == true ]]; then
+            target=()
+            if [[ -n "$TARGET_RELEASE_ID" ]]; then
+              target+=("$TARGET_RELEASE_ID")
+            fi
+            bun "$release_cli" rollback "${target[@]}"
+            exit
           fi
 
-          # The Cloud Run frontend intercepts /healthz on *.run.app.
-          # The container startup and liveness probes still use that path.
-          probe() {
-            local path="$1" content_type="$2" output="${3:-/dev/null}" response
-            response="$(curl -fsS --retry 6 --retry-delay 5 --output "$output" \
-              --write-out '%{http_code} %{content_type}' "${PROBE_URL}${path}")"
-            if [ "${response%%;*}" != "200 ${content_type}" ]; then
-              echo "::error::${path} returned '${response}', expected HTTP 200 with ${content_type}"
-              return 1
-            fi
-          }
-
-          readiness_body="$(mktemp)"
-          trap 'rm -f "$readiness_body"' EXIT
-          probe /readyz application/json "$readiness_body"
-          if ! jq -e '.status == "ok"' "$readiness_body" > /dev/null; then
-            echo "::error::/readyz did not report status ok"
-            exit 1
+          release_id="run-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          revision="kvitbit-prod-server-${release_id}"
+          image_digest="$KVITBIT_IMAGE_DIGEST"
+          operation=deploy
+          if [[ "$ADOPT_ACTIVE" == true ]]; then
+            service=$(gcloud run services describe kvitbit-prod-server --project "$GCP_PROJECT_ID" --region "$GCP_REGION" --format=json)
+            revision=$(jq -er '[.status.traffic[] | select((.percent // 0) > 0)] | select(length == 1) | .[0] | select(.percent == 100) | .revisionName' <<< "$service")
+            image=$(gcloud run revisions describe "$revision" --project "$GCP_PROJECT_ID" --region "$GCP_REGION" --format='value(status.imageDigest)')
+            image_digest="${image##*@}"
+            release_id="adopt-$(printf '%s' "$revision" | sha256sum | cut -c1-48)"
+            operation=adopt-active
           fi
-          probe / text/html
-          probe /app/manifest.webmanifest application/manifest+json
-          echo "Verified database readiness and static mounts at ${PROBE_URL}"
+
+          draft=$(mktemp)
+          manifest=$(mktemp)
+          trap 'rm -f "$draft" "$manifest"' EXIT
+          jq -n --arg id "$release_id" --arg digest "$image_digest" --arg revision "$revision" \
+            '{releaseId: $id, imageDigest: $digest, revision: $revision, inputs: {}}' > "$draft"
+          bun "$release_cli" seal-manifest "$draft" > "$manifest"
+          bun "$release_cli" "$operation" "$manifest"
