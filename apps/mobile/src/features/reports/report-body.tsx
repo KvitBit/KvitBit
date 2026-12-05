@@ -1,11 +1,11 @@
-import type { WorkspaceSlug } from "@kvitbit/domain/contract";
+import type { Locale, WorkspaceSlug } from "@kvitbit/domain/contract";
 import { documentRowTitle, formatDate, formatMoney } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { Badge, type BadgeTone, Banner, Card, EmptyState, ListRow, Section, Text } from "../../ui";
-import type { AgingBucketKey, DecodedReport } from "./model";
+import type { AgingBucketKey, DecodedReport, ReceivableDocumentRow } from "./model";
 
 const agingTone = (bucket: AgingBucketKey): BadgeTone => {
   if (bucket === "not_due") return "info";
@@ -202,38 +202,52 @@ function ReceivablesReportBody({
               title={`${agingLabel(local, b.bucket)} (${b.count})`}
               action={<Badge label={formatMoney(locale, b.total)} tone={agingTone(b.bucket)} />}
             >
-              {Arr.map(b.documents, (doc) => {
-                const row = documentRowTitle({
-                  contactName: doc.contact.name,
-                  number: doc.number,
-                  date: doc.dueOn === null ? null : formatDate({ locale, date: doc.dueOn }),
-                  fallbackLabel: doc.id,
-                });
-                return (
-                  <ListRow
-                    key={doc.id}
-                    title={row.title}
-                    subtitle={row.meta}
-                    trailing={formatMoney(locale, doc.outstandingCzk)}
-                    {...(doc.currency !== "CZK"
-                      ? { trailingSub: formatMoney(locale, doc.outstanding) }
-                      : {})}
-                    onPress={() =>
-                      navigate({
-                        _tag: "Document",
-                        ws: workspaceSlug,
-                        id: doc.id,
-                        tab: "preview",
-                      })
-                    }
-                  />
-                );
-              })}
+              {Arr.map(b.documents, (doc) => (
+                <ReceivableDocumentListRow
+                  key={doc.id}
+                  doc={doc}
+                  locale={locale}
+                  workspaceSlug={workspaceSlug}
+                />
+              ))}
             </Section>
           ),
         )
       )}
     </>
+  );
+}
+
+function ReceivableDocumentListRow({
+  doc,
+  locale,
+  workspaceSlug,
+}: {
+  readonly doc: ReceivableDocumentRow;
+  readonly locale: Locale;
+  readonly workspaceSlug: WorkspaceSlug;
+}) {
+  const row = documentRowTitle({
+    contactName: doc.contact.name,
+    number: doc.number,
+    date: doc.dueOn === null ? null : formatDate({ locale, date: doc.dueOn }),
+    fallbackLabel: doc.id,
+  });
+  return (
+    <ListRow
+      title={row.title}
+      subtitle={row.meta}
+      trailing={formatMoney(locale, doc.outstandingCzk)}
+      {...(doc.currency !== "CZK" ? { trailingSub: formatMoney(locale, doc.outstanding) } : {})}
+      onPress={() =>
+        navigate({
+          _tag: "Document",
+          ws: workspaceSlug,
+          id: doc.id,
+          tab: "preview",
+        })
+      }
+    />
   );
 }
 
