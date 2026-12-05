@@ -240,6 +240,16 @@ export const cashflowBarRatio: {
   return Math.max(0, Math.min(1, num / denom));
 });
 
+/** Bar height percentage: 0 for exact zero (flat on baseline), otherwise at least 4% so small values stay visible. */
+export const cashflowBarPercent: {
+  (max: BigDecimal.BigDecimal): (value: BigDecimal.BigDecimal) => number;
+  (value: BigDecimal.BigDecimal, max: BigDecimal.BigDecimal): number;
+} = Fn.dual(2, (value: BigDecimal.BigDecimal, max: BigDecimal.BigDecimal): number => {
+  const ratio = cashflowBarRatio(value, max);
+  if (ratio <= 0) return 0;
+  return Math.max(4, Math.round(ratio * 100));
+});
+
 export const maxCashflowAmount = (points: DashboardView["cashflow"]): BigDecimal.BigDecimal => {
   let max = BigDecimal.fromNumberUnsafe(0);
   for (const point of points) {
@@ -249,6 +259,20 @@ export const maxCashflowAmount = (points: DashboardView["cashflow"]): BigDecimal
     if (BigDecimal.isGreaterThan(absOut, max)) max = absOut;
   }
   return max;
+};
+
+/** Latest month with non-zero cashflow, falling back to the final month in the series. */
+export const defaultCashflowMonth = (points: DashboardView["cashflow"]): string | null => {
+  for (let i = points.length - 1; i >= 0; i -= 1) {
+    const point = points[i];
+    if (
+      point !== undefined &&
+      !(BigDecimal.isZero(point.in.amount) && BigDecimal.isZero(point.out.amount))
+    ) {
+      return point.month;
+    }
+  }
+  return points.at(-1)?.month ?? null;
 };
 
 type DashboardViewMode = "loading" | "empty" | "dashboard";

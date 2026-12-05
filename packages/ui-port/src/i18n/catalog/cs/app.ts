@@ -107,6 +107,7 @@ export const app = {
   "dashboard.cashflow.title": "Peněžní tok za posledních 12 měsíců",
   "dashboard.cashflow.income": "Příjmy",
   "dashboard.cashflow.outgoing": "Výdaje",
+  "dashboard.cashflow.max": "Max. {amount}",
   "dashboard.cardFailed": "Tuto kartu se nepodařilo načíst.",
   "dashboard.quick.title": "Začněte",
   "dashboard.quick.firstInvoice": "Vytvořte první fakturu",

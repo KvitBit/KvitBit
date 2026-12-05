@@ -98,7 +98,7 @@ export const roundedDecimal: {
 const cache = new Map<string, Intl.NumberFormat>();
 
 /** Memoised `Intl.NumberFormat` (formatters are costly to build on Hermes). */
-const numberFormat: {
+export const numberFormat: {
   (options: Intl.NumberFormatOptions): (locale: Locale) => Intl.NumberFormat;
   (locale: Locale, options: Intl.NumberFormatOptions): Intl.NumberFormat;
 } = Fn.dual(2, (locale: Locale, options: Intl.NumberFormatOptions): Intl.NumberFormat => {

@@ -118,6 +118,17 @@ export const formatMonth: {
   );
 });
 
+/** Short month label for chart axes (`YYYY-MM` or a date): cs `lis`, en `Nov`. */
+export const formatMonthShort: {
+  (month: string | CalendarDate): (locale: Locale) => string;
+  (locale: Locale, month: string | CalendarDate): string;
+} = Fn.dual(2, (locale: Locale, month: string | CalendarDate): string => {
+  const date = Predicate.isString(month) && ISO_MONTH.test(month) ? `${month}-01` : month;
+  return dateFormat(locale, { month: "short", timeZone: "UTC" }).format(
+    DateTime.toEpochMillis(toUtc(asDate(date))),
+  );
+});
+
 const EN_MONTHS = [
   "Jan",
   "Feb",

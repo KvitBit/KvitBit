@@ -1,16 +1,23 @@
 import type { DashboardView, Money, ReportKind } from "@kvitbit/domain/contract";
 import type { Remote } from "@kvitbit/ui-port/api";
-import { formatMoney, formatMonth } from "@kvitbit/ui-port/format";
+import {
+  formatCompactMoney,
+  formatMoney,
+  formatMonth,
+  formatMonthShort,
+} from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
-import * as Str from "effect/String";
+import * as BigDecimal from "effect/BigDecimal";
+import * as Option from "effect/Option";
 import { AlertCircle } from "lucide-react-native";
-import type { ReactNode } from "react";
-import { View } from "react-native";
+import { type ReactNode, useState } from "react";
+import { Pressable, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import {
   Badge,
   Button,
   Card,
+  cn,
   DashboardOverviewSkeleton,
   ListRow,
   RemoteView,
@@ -19,7 +26,7 @@ import {
   Text,
   useWindowSizeClass,
 } from "../../ui";
-import { cashflowBarRatio, maxCashflowAmount } from "./model";
+import { cashflowBarPercent, defaultCashflowMonth, maxCashflowAmount } from "./model";
 
 export function DashboardOverview({
   state,
@@ -194,6 +201,130 @@ function IncompleteExpenses({
   );
 }
 
+type CashflowPoint = DashboardView["cashflow"][number];
+
+function CashflowLegend({ maxMoney }: { readonly maxMoney: Money }) {
+  const { t, locale } = useI18n();
+  return (
+    <View className="flex-row items-center justify-between gap-2">
+      <View className="flex-row gap-3">
+        <View className="flex-row items-center gap-1">
+          <View className="size-2.5 rounded-full bg-primary" />
+          <Text variant="labelSmall" color="onSurfaceVariant">
+            {t("dashboard.cashflow.income")}
+          </Text>
+        </View>
+        <View className="flex-row items-center gap-1">
+          <View className="size-2.5 rounded-full bg-tertiary" />
+          <Text variant="labelSmall" color="onSurfaceVariant">
+            {t("dashboard.cashflow.outgoing")}
+          </Text>
+        </View>
+      </View>
+      <Text variant="labelSmall" color="onSurfaceVariant" numeric>
+        {t("dashboard.cashflow.max", { amount: formatCompactMoney(locale, maxMoney) })}
+      </Text>
+    </View>
+  );
+}
+
+function CashflowReadout({ point }: { readonly point: CashflowPoint }) {
+  const { locale } = useI18n();
+  const outgoingSigned: Money = {
+    amount: BigDecimal.negate(point.out.amount),
+    currency: point.out.currency,
+  };
+  return (
+    <View className="flex-row items-center justify-between gap-2 rounded-xs border border-outline-variant/60 bg-surface-container-low px-2.5 py-1.5">
+      <Text variant="labelMedium" numberOfLines={1}>
+        {formatMonth(locale, point.month)}
+      </Text>
+      <View className="flex-row items-center gap-2.5">
+        <Text variant="labelMedium" color="primary" numeric>
+          {formatCompactMoney(locale, point.in, { signed: true })}
+        </Text>
+        <Text variant="labelMedium" color="tertiary" numeric>
+          {formatCompactMoney(locale, outgoingSigned, { signed: true })}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+function CashflowBar({
+  pct,
+  barWidth,
+  toneClass,
+}: {
+  readonly pct: number;
+  readonly barWidth: string;
+  readonly toneClass: string;
+}) {
+  return (
+    <View
+      className={cn(barWidth, "rounded-t-xs", toneClass, pct === 0 && "opacity-25")}
+      style={pct === 0 ? { height: 1 } : { height: `${pct}%` }}
+    />
+  );
+}
+
+function CashflowColumn({
+  point,
+  cashflowMax,
+  selected,
+  isWide,
+  onSelect,
+}: {
+  readonly point: CashflowPoint;
+  readonly cashflowMax: BigDecimal.BigDecimal;
+  readonly selected: boolean;
+  readonly isWide: boolean;
+  readonly onSelect: () => void;
+}) {
+  const { t, locale } = useI18n();
+  const inPct = cashflowBarPercent(point.in.amount, cashflowMax);
+  const outPct = cashflowBarPercent(point.out.amount, cashflowMax);
+  const shortLabel = formatMonthShort(locale, point.month);
+  const barWidth = isWide ? "w-2" : "w-1.5";
+  const a11yLabel = `${formatMonth(locale, point.month)}, ${t("dashboard.cashflow.income")} ${formatMoney(locale, point.in)}, ${t("dashboard.cashflow.outgoing")} ${formatMoney(locale, point.out)}`;
+
+  return (
+    <Pressable
+      testID={`cashflow-month-${point.month}`}
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      accessibilityLabel={a11yLabel}
+      onPress={onSelect}
+      className="flex-1 items-center"
+    >
+      <View
+        className={cn(
+          "h-24 w-full flex-row items-end justify-center gap-0.5 rounded-t-xs border-b border-outline-variant px-0.5",
+          selected && "bg-surface-container-high/60",
+        )}
+      >
+        <CashflowBar pct={inPct} barWidth={barWidth} toneClass="bg-primary" />
+        <CashflowBar pct={outPct} barWidth={barWidth} toneClass="bg-tertiary" />
+      </View>
+      <View className={cn("items-center justify-center", isWide ? "mt-1 h-4" : "mt-1 h-7")}>
+        <Text
+          variant="labelSmall"
+          color={selected ? "onSurface" : "onSurfaceVariant"}
+          numberOfLines={1}
+          {...(isWide
+            ? {}
+            : {
+                className: "w-8 text-center",
+                style: { transform: [{ rotate: "-45deg" }] },
+              })}
+        >
+          {shortLabel}
+        </Text>
+      </View>
+    </Pressable>
+  );
+}
+
 function CashflowSection({
   points,
   onOpen,
@@ -201,85 +332,54 @@ function CashflowSection({
   readonly points: DashboardView["cashflow"];
   readonly onOpen: () => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { isWide } = useWindowSizeClass();
+  const [selectedMonth, setSelectedMonth] = useState<string | null>(() =>
+    defaultCashflowMonth(points),
+  );
   const cashflowMax = maxCashflowAmount(points);
+  const firstPoint = points[0];
+  if (firstPoint === undefined) return null;
+
+  const selectedPoint = Option.getOrElse(
+    Arr.findFirst(points, (point) => point.month === selectedMonth),
+    () => {
+      const fallback = defaultCashflowMonth(points);
+      return Option.getOrElse(
+        Arr.findFirst(points, (point) => point.month === fallback),
+        () => firstPoint,
+      );
+    },
+  );
+  const maxMoney: Money = { amount: cashflowMax, currency: firstPoint.in.currency };
+
   return (
     <Section
       title={t("dashboard.cashflow.title")}
       action={<Button kind="text" label={t("common.action.view")} onPress={onOpen} />}
       className="flex-1"
     >
-      <Card className="flex-1">
-        <View className="flex-row gap-4">
-          <View className="flex-row items-center gap-1">
-            <View className="size-2.5 rounded-full bg-primary" />
-            <Text variant="labelSmall" color="onSurfaceVariant">
-              {t("dashboard.cashflow.income")}
-            </Text>
-          </View>
-          <View className="flex-row items-center gap-1">
-            <View className="size-2.5 rounded-full bg-tertiary" />
-            <Text variant="labelSmall" color="onSurfaceVariant">
-              {t("dashboard.cashflow.outgoing")}
-            </Text>
+      <Card className="flex-1 gap-2.5">
+        <CashflowLegend maxMoney={maxMoney} />
+        <CashflowReadout point={selectedPoint} />
+        <View className="relative">
+          <View
+            pointerEvents="none"
+            className="absolute top-12 right-0 left-0 border-t border-outline-variant/40"
+          />
+          <View className={cn("flex-row items-end", isWide ? "gap-1.5" : "gap-0.5")}>
+            {Arr.map(points, (point) => (
+              <CashflowColumn
+                key={point.month}
+                point={point}
+                cashflowMax={cashflowMax}
+                selected={point.month === selectedPoint.month}
+                isWide={isWide}
+                onSelect={() => setSelectedMonth(point.month)}
+              />
+            ))}
           </View>
         </View>
-        {isWide ? (
-          <View className="h-36 flex-row items-end gap-1.5 border-b border-outline-variant pt-3">
-            {Arr.map(points, (point) => {
-              const inPct = Math.round(cashflowBarRatio(point.in.amount, cashflowMax) * 100);
-              const outPct = Math.round(cashflowBarRatio(point.out.amount, cashflowMax) * 100);
-              const label = Str.slice(0, 3)(formatMonth(locale, point.month));
-              return (
-                <View key={point.month} className="h-full flex-1 items-center justify-end gap-1">
-                  <View className="w-full flex-1 flex-row items-end justify-center gap-0.5">
-                    <View
-                      className="w-2 rounded-t-xs bg-primary"
-                      style={{ height: `${Math.max(inPct, 3)}%` }}
-                    />
-                    <View
-                      className="w-2 rounded-t-xs bg-tertiary"
-                      style={{ height: `${Math.max(outPct, 3)}%` }}
-                    />
-                  </View>
-                  <Text variant="labelSmall" color="onSurfaceVariant" numberOfLines={1}>
-                    {label}
-                  </Text>
-                </View>
-              );
-            })}
-          </View>
-        ) : (
-          <View className="gap-3">
-            {Arr.map(points, (point) => {
-              const inPct = Math.round(cashflowBarRatio(point.in.amount, cashflowMax) * 100);
-              const outPct = Math.round(cashflowBarRatio(point.out.amount, cashflowMax) * 100);
-              return (
-                <View key={point.month} className="gap-1">
-                  <View className="flex-row items-center justify-between">
-                    <Text variant="meta" color="onSurfaceVariant">
-                      {formatMonth(locale, point.month)}
-                    </Text>
-                    <Text variant="meta" numeric>
-                      {formatMoney(locale, point.net, { signed: true })}
-                    </Text>
-                  </View>
-                  <View className="gap-1">
-                    <View
-                      className="h-1.5 rounded-xs bg-primary"
-                      style={{ width: `${Math.max(inPct, 2)}%` }}
-                    />
-                    <View
-                      className="h-1.5 rounded-xs bg-tertiary"
-                      style={{ width: `${Math.max(outPct, 2)}%` }}
-                    />
-                  </View>
-                </View>
-              );
-            })}
-          </View>
-        )}
       </Card>
     </Section>
   );
