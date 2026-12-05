@@ -1,5 +1,14 @@
 import type { OAuthProviderId } from "@kvitbit/api-contract";
-import type { GoogleSignInProps } from "./google-sign-in-button";
+
+export interface GoogleSignInProps {
+  readonly mode: "signin" | "signup";
+  readonly invitationToken?: string | undefined;
+  readonly returnTo: string | null;
+  readonly disabled?: boolean;
+  readonly busy: boolean;
+  readonly setBusy: (busy: boolean) => void;
+  readonly setErrorBanner: (error: string | null) => void;
+}
 
 export interface SignInOAuthState {
   readonly providers: ReadonlyArray<OAuthProviderId>;

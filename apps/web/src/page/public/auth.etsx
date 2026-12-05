@@ -36,7 +36,7 @@ import { Lockup, MarkLoader } from "../../ui/brand.etsx";
 import { OAuthProviderIcon } from "../../ui/google-button.etsx";
 import type { Markup } from "../../ui/html";
 import { Icon } from "../../ui/icons.etsx";
-import { Banner, Button, Card, Checkbox, Segmented, TextField } from "../../ui/kit.etsx";
+import { Banner, Button, Card, Checkbox, TextField } from "../../ui/kit.etsx";
 import { botProofVariants, buttonVariants, cn, ui } from "../../ui/styles";
 import {
   BotProofState,
@@ -1046,6 +1046,82 @@ const authFooterClass =
   "flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant";
 const authHeaderClass = "flex flex-col gap-1.5";
 const authFormClass = "flex flex-col gap-3.5";
+const signUpMethods = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+): ReadonlyArray<AuthMethodItem> => {
+  const oauthItem = (provider: Model["oauthProviders"][number], size: "large" | "compact") =>
+    oauthMethodItem(model, ctx, send, provider, size);
+  const invited = invitationPath(model) !== undefined;
+  if (invited) {
+    if (Remote.dataOf(model.invitation)?.status !== "pending") return [];
+    return scaleSignUpProviders(model.oauthProviders, null, oauthItem);
+  }
+  return scaleSignUpProviders(model.oauthProviders, signUpMethodToggle(model, send, t), oauthItem);
+};
+
+function scaleSignUpProviders(
+  providers: Model["oauthProviders"],
+  toggle: AuthMethodItem | null,
+  oauthItem: (
+    provider: Model["oauthProviders"][number],
+    size: "large" | "compact",
+  ) => AuthMethodItem,
+): ReadonlyArray<AuthMethodItem> {
+  const extra = toggle === null ? 0 : 1;
+  if (providers.length + extra <= 3) {
+    const items = Arr.map(providers, (provider) => oauthItem(provider, "large"));
+    return toggle === null ? items : [toggle, ...items];
+  }
+  const { primary, rest } = partitionProviders(providers);
+  const leading = primary === undefined ? [] : [oauthItem(primary, "large")];
+  if (toggle !== null) {
+    return [...leading, toggle, ...Arr.map(rest, (provider) => oauthItem(provider, "compact"))];
+  }
+  const [second, ...remaining] = rest;
+  const secondItem = second === undefined ? [] : [oauthItem(second, "large")];
+  return [
+    ...leading,
+    ...secondItem,
+    ...Arr.map(remaining, (provider) => oauthItem(provider, "compact")),
+  ];
+}
+
+function signUpMethodToggle(
+  model: Model,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+): AuthMethodItem {
+  if (model.signUpMethod === "passkey") {
+    return {
+      id: "password",
+      label: t.t("auth.signIn.methodPassword"),
+      size: "large",
+      icon: <Icon name="lock" size={16} />,
+      disabled: model.submitting,
+      onClick: send(Message.SelectedSignUpMethod({ method: "password" })),
+      testId: "auth-method-password",
+    };
+  }
+  return {
+    id: "passkey",
+    label: t.t("auth.signIn.methodPasskey"),
+    size: "large",
+    icon: <Icon name="key" size={16} />,
+    disabled: model.submitting,
+    onClick: send(Message.SelectedSignUpMethod({ method: "passkey" })),
+    testId: "auth-method-passkey",
+  };
+}
+
+function partitionProviders(providers: Model["oauthProviders"]) {
+  const primary = Arr.contains(providers, "google") ? "google" : providers[0];
+  if (primary === undefined) return { primary: undefined, rest: providers };
+  return { primary, rest: Arr.filter(providers, (provider) => provider !== primary) };
+}
+
 const signUpForm = (
   model: Model,
   ctx: PageContext,
@@ -1059,10 +1135,6 @@ const signUpForm = (
   const inviteReady = model.invitation._tag === "Loaded" && invited?.status === "pending";
   return (
     <div class={authFormClass} data-slot="auth-form">
-      <div class={authHeaderClass}>
-        <h1>{t.t("auth.signUp.title")}</h1>
-        <p class={ui.muted}>{t.t("auth.signUp.subtitle")}</p>
-      </div>
       {invited !== undefined
         ? [<Banner text={t.t("auth.signUp.invitationNote")} tone="info" />]
         : []}
@@ -1077,24 +1149,6 @@ const signUpForm = (
           ]
         : []}
       {errorText !== null ? [<Banner text={errorText} tone="error" />] : []}
-      {emailLocked
-        ? []
-        : [
-            <Segmented
-              label={t.t("auth.signUp.title")}
-              selected={model.signUpMethod}
-              fill={true}
-              items={[
-                { id: "password", label: t.t("auth.signUp.methodPassword") },
-                { id: "passkey", label: t.t("auth.signUp.methodPasskey") },
-              ]}
-              onSelect={(id) =>
-                id === "passkey" || id === "password"
-                  ? send(Message.SelectedSignUpMethod({ method: id }))
-                  : undefined
-              }
-            />,
-          ]}
       <TextField
         id="auth-signup-email"
         label={t.t("common.field.email")}
@@ -1145,10 +1199,10 @@ const signUpForm = (
         }
         testId="auth-signup-submit"
       />
-      <div class={authFooterClass}>
-        <span>{t.t("auth.signUp.haveAccount")}</span>
-        <a href={signInPath(invite)}>{local(ctx.locale, "signInNow")}</a>
-      </div>
+      <AuthMethods
+        items={signUpMethods(model, ctx, send, t)}
+        dividerLabel={t.t("auth.signIn.or")}
+      />
     </div>
   );
 };
@@ -1317,15 +1371,25 @@ const signInForm = (
   </div>
 );
 
-const signInShell = (
-  model: Model,
-  ctx: PageContext,
-  send: Send<Message>,
-  t: ReturnType<typeof translator>,
-  errorText: string | null,
-): Markup => (
+const authShell = ({
+  slot,
+  heading,
+  subtitle,
+  footerPrompt,
+  footerLabel,
+  footerHref,
+  body,
+}: {
+  readonly slot: string;
+  readonly heading: string;
+  readonly subtitle: string;
+  readonly footerPrompt: string;
+  readonly footerLabel: string;
+  readonly footerHref: string;
+  readonly body: Markup;
+}): Markup => (
   <div
-    data-slot="auth-signin-shell"
+    data-slot={slot}
     class="grid w-[min(440px,100%)] grid-cols-1 overflow-hidden rounded-panel border-[length:var(--kb-panel-border-width,1px)] border-outline-variant bg-surface-container-lowest @[640px]:w-[min(780px,100%)] @[640px]:grid-cols-[minmax(224px,272px)_1fr]"
   >
     <div
@@ -1338,16 +1402,14 @@ const signInShell = (
           <Lockup layout="horizontal" height={22} />
         </div>
         <div class="flex flex-col gap-1.5">
-          <h1 class="text-xl leading-7">{t.t("auth.signIn.title")}</h1>
-          <p class="text-xs leading-4.5 text-on-surface-variant">
-            {local(ctx.locale, "signInSubtitle")}
-          </p>
+          <h1 class="text-xl leading-7">{heading}</h1>
+          <p class="text-xs leading-4.5 text-on-surface-variant">{subtitle}</p>
         </div>
       </div>
       <div class="relative z-10 flex flex-wrap items-center gap-1.5 text-xs text-on-surface-variant">
-        <span>{t.t("auth.signIn.noAccount")}</span>
-        <a class="font-medium text-on-surface" href={href({ _tag: "SignUp" })}>
-          {local(ctx.locale, "signUpLink")}
+        <span>{footerPrompt}</span>
+        <a class="font-medium text-on-surface" href={footerHref}>
+          {footerLabel}
         </a>
       </div>
     </div>
@@ -1356,20 +1418,54 @@ const signInShell = (
         <div class={ui.row}>
           <Lockup layout="horizontal" height={22} />
         </div>
-        <h1>{t.t("auth.signIn.title")}</h1>
+        <h1>{heading}</h1>
       </div>
-      {signInForm(model, ctx, send, t, errorText)}
+      {body}
       <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant @[640px]:hidden">
         <span>
-          {t.t("auth.signIn.noAccount")}{" "}
-          <a class="font-medium text-on-surface" href={href({ _tag: "SignUp" })}>
-            {local(ctx.locale, "signUpLink")}
+          {footerPrompt}{" "}
+          <a class="font-medium text-on-surface" href={footerHref}>
+            {footerLabel}
           </a>
         </span>
       </div>
     </div>
   </div>
 );
+
+const signInShell = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+  errorText: string | null,
+): Markup =>
+  authShell({
+    slot: "auth-signin-shell",
+    heading: t.t("auth.signIn.title"),
+    subtitle: local(ctx.locale, "signInSubtitle"),
+    footerPrompt: t.t("auth.signIn.noAccount"),
+    footerLabel: local(ctx.locale, "signUpLink"),
+    footerHref: href({ _tag: "SignUp" }),
+    body: signInForm(model, ctx, send, t, errorText),
+  });
+
+const signUpShell = (
+  model: Model,
+  ctx: PageContext,
+  send: Send<Message>,
+  t: ReturnType<typeof translator>,
+  errorText: string | null,
+): Markup =>
+  authShell({
+    slot: "auth-signup-shell",
+    heading: t.t("auth.signUp.title"),
+    subtitle: t.t("auth.signUp.subtitle"),
+    footerPrompt: t.t("auth.signUp.haveAccount"),
+    footerLabel: local(ctx.locale, "signInNow"),
+    footerHref: signInPath(invitationPath(model)),
+    body: signUpForm(model, ctx, send, t, errorText),
+  });
 
 const checkEmailView = (
   model: Model,
@@ -1564,10 +1660,15 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
     model.localError ??
     (model.submitFailure !== null ? failureMessage(t, model.submitFailure) : null);
 
-  if (model.route._tag === "SignIn" && model.linkState === "idle") {
+  if (
+    model.linkState === "idle" &&
+    (model.route._tag === "SignIn" || model.route._tag === "SignUp")
+  ) {
     return (
       <div class="@container grid flex-1 place-items-center px-4 pt-8 pb-14">
-        {signInShell(model, ctx, send, t, errorText)}
+        {model.route._tag === "SignIn"
+          ? signInShell(model, ctx, send, t, errorText)
+          : signUpShell(model, ctx, send, t, errorText)}
       </div>
     );
   }
@@ -1577,12 +1678,6 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
       ? sentLinkView(model, ctx, send, t)
       : authRouteView(model, ctx, send, t, errorText);
 
-  const showSignUpOAuth =
-    model.oauthProviders.length > 0 &&
-    model.linkState === "idle" &&
-    model.route._tag === "SignUp" &&
-    (model.route.invitation === undefined || Remote.dataOf(model.invitation)?.status === "pending");
-
   return (
     <div class="@container grid flex-1 place-items-center px-4 pt-8 pb-14">
       <Card padding="comfortable" class="flex w-[min(440px,100%)] flex-col gap-4.5">
@@ -1590,14 +1685,6 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
           <Lockup layout="horizontal" height={22} />
         </div>
         {body}
-        {showSignUpOAuth
-          ? [
-              <AuthMethods
-                items={oauthMethodItems(model, ctx, send)}
-                dividerLabel={t.t("auth.signIn.or")}
-              />,
-            ]
-          : []}
       </Card>
     </div>
   );

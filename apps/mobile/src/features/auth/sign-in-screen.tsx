@@ -1,31 +1,23 @@
 import type { OAuthProviderId } from "@kvitbit/api-contract";
-import {
-  brandColors,
-  MARK_VIEW_BOX,
-  markMasters,
-  PATTERN_TILE_SIZE,
-  PATTERN_VIEW_BOX,
-} from "@kvitbit/brand";
 import { describeError, type UiError } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { router } from "expo-router";
 import { KeyRound, Lock, Mail } from "lucide-react-native";
-import { useId, useState } from "react";
+import { useState } from "react";
 import { Pressable, View } from "react-native";
-import Svg, { Defs, G, Path, Pattern, Rect } from "react-native-svg";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { safeReturnTo } from "../../navigation/return-to";
 import { navigate } from "../../navigation/routes";
-import { useAppTheme } from "../../theme/theme-provider";
-import { Banner, Button, Card, Icon, Screen, Text, TextField, useWindowSizeClass } from "../../ui";
+import { Banner, Button, Icon, Text, TextField, useWindowSizeClass } from "../../ui";
 import { runFeatureEffect } from "../ui-effect";
 import { checkEmailHref } from "./auth-links";
+import { makeOAuthMethodItem, partitionOAuthProviders } from "./auth-method-helpers";
 import { type AuthMethodItem, AuthMethods } from "./auth-methods";
 import type { AuthClient } from "./auth-port";
+import { AuthFooterLink, AuthShell } from "./auth-shell";
 import { BotProofWidget } from "./bot-proof-widget";
-import { OAuthProviderIcon } from "./oauth-provider-icon";
 import { useAuthClient } from "./use-auth-client";
 import { type BotProofHandle, useBotProof } from "./use-bot-proof";
 import { useSignInOAuth } from "./use-sign-in-oauth";
@@ -237,90 +229,10 @@ function useSignInForm(props: SignInScreenProps) {
   };
 }
 
-const PROVIDER_LABELS: Readonly<
-  Record<OAuthProviderId, { readonly en: string; readonly cs: string; readonly short: string }>
-> = {
-  google: { en: "Continue with Google", cs: "Pokračovat přes Google", short: "Google" },
-  github: { en: "Continue with GitHub", cs: "Pokračovat přes GitHub", short: "GitHub" },
-  gitlab: { en: "Continue with GitLab", cs: "Pokračovat přes GitLab", short: "GitLab" },
-  chatgpt: { en: "Continue with ChatGPT", cs: "Pokračovat přes ChatGPT", short: "ChatGPT" },
-};
-
 const SIGN_IN_SUBTITLE = {
   en: "Invoicing, VAT recaps, and accounting exports in one workspace.",
   cs: "Fakturace, rekapitulace DPH a účetní exporty na jednom místě.",
 } as const;
-
-function SignInBrandMark({ size = 24 }: { readonly size?: number }) {
-  const { effective } = useAppTheme();
-  const [stem, chevron, bit] = markMasters[effective.scheme].paths;
-  const fill = effective.scheme === "dark" ? brandColors.inkOnDark : brandColors.inkOnLight;
-  return (
-    <Svg width={size} height={size} viewBox={MARK_VIEW_BOX}>
-      <Path fill={fill} d={stem} />
-      <Path fill={fill} d={chevron} />
-      <Path fill={fill} d={bit} />
-    </Svg>
-  );
-}
-
-/** Seamless T4 Micro-Glyph Graph tiling backdrop matching web's `.kb-pattern`. */
-function BrandPatternBackground({ testID }: { readonly testID: string }) {
-  const { effective } = useAppTheme();
-  const patternId = useId();
-  const ink = effective.scheme === "dark" ? brandColors.inkOnDark : brandColors.inkOnLight;
-  return (
-    <View
-      testID={testID}
-      pointerEvents="none"
-      className="absolute inset-0 opacity-35"
-      importantForAccessibility="no-hide-descendants"
-      accessibilityElementsHidden
-    >
-      <Svg width="100%" height="100%">
-        <Defs>
-          <Pattern
-            id={patternId}
-            patternUnits="userSpaceOnUse"
-            width={PATTERN_TILE_SIZE}
-            height={PATTERN_TILE_SIZE}
-            viewBox={PATTERN_VIEW_BOX}
-          >
-            <Path
-              d="M0 0 H96 M0 48 H96 M0 96 H96 M0 0 V96 M48 0 V96 M96 0 V96"
-              fill="none"
-              stroke={ink}
-              strokeWidth={0.65}
-              opacity={0.084}
-            />
-            <Path
-              d="M0 48 L48 0 M48 96 L96 48"
-              fill="none"
-              stroke={ink}
-              strokeWidth={0.55}
-              strokeDasharray={[2, 3]}
-              opacity={0.078}
-            />
-            <G fill={ink} opacity="0.434">
-              <Rect x={-2.5} y={-2.5} width={5} height={5} />
-              <Rect x={93.5} y={-2.5} width={5} height={5} />
-              <Rect x={-2.5} y={93.5} width={5} height={5} />
-              <Rect x={93.5} y={93.5} width={5} height={5} />
-              <Rect x={50} y={46.2} width={3.6} height={3.6} />
-            </G>
-            <G fill="none" stroke={ink} opacity={0.322}>
-              <Path d="M50 42 L44 48 L50 54" strokeWidth={1.35} strokeLinecap="square" />
-              <Path d="M48 -5 V-2 M48 2 V5 M48 91 V94 M48 98 V101" strokeWidth={1.6} />
-              <Rect x={-2.5} y={45.5} width={5} height={5} strokeWidth={1.1} />
-              <Rect x={93.5} y={45.5} width={5} height={5} strokeWidth={1.1} />
-            </G>
-          </Pattern>
-        </Defs>
-        <Rect width="100%" height="100%" fill={`url(#${patternId})`} />
-      </Svg>
-    </View>
-  );
-}
 
 function buildSignInMethods({
   t,
@@ -343,17 +255,8 @@ function buildSignInMethods({
 }): ReadonlyArray<AuthMethodItem> {
   const compactOverflow = providers.length + 2 > 3;
 
-  const makeOAuthItem = (provider: OAuthProviderId, size: "large" | "compact"): AuthMethodItem => ({
-    id: provider,
-    label: local(PROVIDER_LABELS[provider]),
-    shortLabel: PROVIDER_LABELS[provider].short,
-    size,
-    icon: <OAuthProviderIcon provider={provider} size={18} />,
-    disabled: busy,
-    busy,
-    testID: provider === "google" ? "google-sign-in" : `oauth-sign-in-${provider}`,
-    onPress: () => onSelectOAuth(provider),
-  });
+  const makeOAuthItem = (provider: OAuthProviderId, size: "large" | "compact"): AuthMethodItem =>
+    makeOAuthMethodItem({ provider, size, local, busy, onSelect: onSelectOAuth });
 
   const passkeyItem = (size: "large" | "compact"): AuthMethodItem => ({
     id: "passkey",
@@ -395,37 +298,24 @@ function buildSignInMethods({
     ];
   }
 
-  const primaryProvider = Arr.contains(providers, "google") ? "google" : providers[0];
-  const restProviders =
-    primaryProvider === undefined
-      ? providers
-      : Arr.filter(providers, (provider) => provider !== primaryProvider);
+  const { primary, rest } = partitionOAuthProviders(providers);
 
   return [
-    ...(primaryProvider === undefined ? [] : [makeOAuthItem(primaryProvider, "large")]),
+    ...(primary === undefined ? [] : [makeOAuthItem(primary, "large")]),
     passkeyItem("large"),
-    ...Arr.map(restProviders, (p) => makeOAuthItem(p, "compact")),
+    ...Arr.map(rest, (p) => makeOAuthItem(p, "compact")),
     emailToggleItem("compact"),
   ];
 }
 
 function SignInFooter({ t }: { readonly t: I18n["t"] }) {
   return (
-    <View className="flex-row flex-wrap items-center gap-1.5">
-      <Text variant="bodySmall" color="onSurfaceVariant">
-        {t("auth.signIn.noAccount")}
-      </Text>
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => navigate({ _tag: "SignUp" })}
-        testID="sign-in-to-signup"
-        className="py-1 active:opacity-70"
-      >
-        <Text variant="labelLarge" color="primary">
-          {t("common.action.signUp")}
-        </Text>
-      </Pressable>
-    </View>
+    <AuthFooterLink
+      prompt={t("auth.signIn.noAccount")}
+      actionLabel={t("common.action.signUp")}
+      onPress={() => navigate({ _tag: "SignUp" })}
+      testID="sign-in-to-signup"
+    />
   );
 }
 
@@ -533,60 +423,20 @@ export function SignInScreen(props: SignInScreenProps) {
     },
   });
 
-  if (layout.isWide) {
-    return (
-      <Screen maxWidth="default" verticalAlign="center">
-        <View
-          testID="sign-in-split-shell"
-          className="w-full max-w-3xl flex-row self-center overflow-hidden rounded-panel border border-outline-variant bg-surface-container-lowest"
-        >
-          <View
-            testID="sign-in-brand-rail"
-            className="relative w-64 justify-between gap-6 overflow-hidden border-r border-outline-variant bg-surface-container-low p-6"
-          >
-            <BrandPatternBackground testID="brand-pattern-kb-t4-rail" />
-            <View className="gap-4">
-              <SignInBrandMark size={28} />
-              <View className="gap-1.5">
-                <Text variant="headlineSmall" accessibilityRole="header">
-                  {form.t("auth.signIn.title")}
-                </Text>
-                <Text variant="bodySmall" color="onSurfaceVariant">
-                  {local(SIGN_IN_SUBTITLE)}
-                </Text>
-              </View>
-            </View>
-            <SignInFooter t={form.t} />
-          </View>
-          <View className="flex-1 p-6">
-            <SignInFormBody form={form} methods={methods} isWide={true} />
-          </View>
-        </View>
-      </Screen>
-    );
-  }
-
   return (
-    <Screen
-      maxWidth="narrow"
-      verticalAlign="fill"
-      background={<BrandPatternBackground testID="brand-pattern-kb-t4-screen" />}
+    <AuthShell
+      brandName={form.t("app.name")}
+      title={form.t("auth.signIn.title")}
+      compactTitle={form.t("auth.signIn.submit")}
+      subtitle={local(SIGN_IN_SUBTITLE)}
+      footer={<SignInFooter t={form.t} />}
+      isWide={layout.isWide}
+      shellTestID="sign-in-split-shell"
+      brandRailTestID="sign-in-brand-rail"
+      mobileBrandTestID="sign-in-mobile-brand"
+      formCenterTestID="sign-in-form-center"
     >
-      <View testID="sign-in-mobile-brand" className="items-center gap-2 pt-6 pb-2">
-        <SignInBrandMark size={40} />
-        <Text variant="headlineSmall" accessibilityRole="header">
-          {form.t("app.name")}
-        </Text>
-      </View>
-      <View testID="sign-in-form-center" className="grow justify-center py-4">
-        <Card className="gap-4">
-          <Text variant="titleLarge" accessibilityRole="header">
-            {form.t("auth.signIn.submit")}
-          </Text>
-          <SignInFormBody form={form} methods={methods} isWide={false} />
-          <SignInFooter t={form.t} />
-        </Card>
-      </View>
-    </Screen>
+      <SignInFormBody form={form} methods={methods} isWide={layout.isWide} />
+    </AuthShell>
   );
 }

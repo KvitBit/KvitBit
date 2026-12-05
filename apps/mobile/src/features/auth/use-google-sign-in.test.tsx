@@ -7,7 +7,7 @@ import { type Session, SessionContext } from "../../session/session-context";
 import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { runFeatureEffect } from "../ui-effect";
-import type { GoogleSignInProps } from "./google-sign-in-button";
+import type { GoogleSignInProps } from "./use-sign-in-oauth";
 
 const openBrowser = mock(
   (

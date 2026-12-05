@@ -2,6 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import type { ReactElement } from "react";
+import { makeI18n } from "../../i18n/i18n-context";
 import { SessionProvider } from "../../session/session-provider";
 import { clientRoot } from "../../testing/client-root";
 import { allText, findAll, hostTree } from "../../testing/element-tree";
@@ -33,6 +34,7 @@ const { CheckEmailScreen } = await import("./check-email-screen");
 const { ErrorScreen } = await import("./error-screen");
 const { ResetPasswordScreen } = await import("./reset-password-screen");
 const { SignInScreen, safeReturnTo } = await import("./sign-in-screen");
+const { buildSignUpMethods } = await import("./auth-method-helpers");
 const { SignUpScreen } = await import("./sign-up-screen");
 
 const fakeAuthClient = (overrides: Partial<AuthClient> = {}): AuthClient => ({
@@ -248,7 +250,22 @@ describe("auth screens", () => {
     expect(Option.isSome(compactRow)).toBe(true);
   });
 
-  test("SignUpScreen renders invitation note and locks email when invited", () => {
+  test("SignUpScreen reuses login shell and unified auth methods without language or method tabs", () => {
+    const tree = hostTree(<SignUpScreen authClient={fakeAuthClient()} />, withProviders());
+    const text = allText(tree);
+    expect(text).toContain("Create your account");
+    expect(text).toContain("Passkey");
+    expect(text).toContain("Already have an account?");
+    expect(text).not.toContain("Use a password");
+    expect(text).not.toContain("Use a passkey");
+    expect(text).not.toContain("Language");
+    expect(text).not.toContain("Čeština");
+    const pressables = findAll<{ testID?: string }>(tree, "Pressable");
+    expect(Arr.some(pressables, (el) => el.props.testID === "sign-up-method-passkey")).toBe(true);
+    expect(Arr.some(pressables, (el) => el.props.testID === "sign-up-to-signin")).toBe(true);
+  });
+
+  test("SignUpScreen renders invitation note, locks email, and hides passkey toggle when invited", () => {
     const tree = hostTree(
       <SignUpScreen
         invitation="inv-123"
@@ -265,6 +282,73 @@ describe("auth screens", () => {
     );
     expect(emailInput?.props.value).toBe("invited@kvitbit.cz");
     expect(emailInput?.props.editable).toBe(false);
+    const pressables = findAll<{ testID?: string }>(tree, "Pressable");
+    expect(Arr.some(pressables, (el) => el.props.testID === "sign-up-method-passkey")).toBe(false);
+  });
+
+  test("buildSignUpMethods scales OAuth and passkey toggle into 2 large plus compact row on overflow", () => {
+    const { t, local } = makeI18n("en", () => undefined);
+    const selected: string[] = [];
+    const modes: string[] = [];
+
+    const openOverflow = buildSignUpMethods({
+      t,
+      local,
+      method: "password",
+      invited: false,
+      busy: false,
+      oauthDisabled: false,
+      providers: ["github", "google", "gitlab"],
+      onSelectOAuth: (p) => selected.push(p),
+      onChangeMethod: (m) => modes.push(m),
+    });
+    expect(Arr.map(openOverflow, (item) => `${item.id}:${item.size}`)).toEqual([
+      "google:large",
+      "passkey:large",
+      "github:compact",
+      "gitlab:compact",
+    ]);
+    openOverflow[0]?.onPress();
+    openOverflow[1]?.onPress();
+    expect(selected).toEqual(["google"]);
+    expect(modes).toEqual(["passkey"]);
+
+    const passkeyMode = buildSignUpMethods({
+      t,
+      local,
+      method: "passkey",
+      invited: false,
+      busy: false,
+      oauthDisabled: true,
+      providers: ["google"],
+      onSelectOAuth: () => undefined,
+      onChangeMethod: (m) => modes.push(m),
+    });
+    expect(Arr.map(passkeyMode, (item) => `${item.id}:${item.size}`)).toEqual([
+      "password:large",
+      "google:large",
+    ]);
+    expect(passkeyMode[1]?.disabled).toBe(true);
+    passkeyMode[0]?.onPress();
+    expect(modes).toEqual(["passkey", "password"]);
+
+    const invitedOverflow = buildSignUpMethods({
+      t,
+      local,
+      method: "password",
+      invited: true,
+      busy: false,
+      oauthDisabled: false,
+      providers: ["github", "google", "gitlab", "chatgpt"],
+      onSelectOAuth: () => undefined,
+      onChangeMethod: () => undefined,
+    });
+    expect(Arr.map(invitedOverflow, (item) => `${item.id}:${item.size}`)).toEqual([
+      "google:large",
+      "github:large",
+      "gitlab:compact",
+      "chatgpt:compact",
+    ]);
   });
 
   test("CheckEmailScreen displays address and triggers resend when cooldown is 0", async () => {

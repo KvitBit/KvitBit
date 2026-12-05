@@ -2,7 +2,6 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 import * as Str from "effect/String";
 import { defaultPrefs, serializePrefs } from "../src/app/prefs";
 
-const usePasskeyPouPattern = /Use a passkey|Použít přístupový klíč/;
 const retryZkusitZnovuPattern = /Retry|Zkusit znovu/;
 const verifiedOvEnoPattern = /Verified|Ověřeno/;
 
@@ -193,7 +192,7 @@ if (globalThis.Bun === undefined) {
     await expect(form.getByRole("alert")).toBeVisible();
     expect(await status.evaluate((node, initial) => node === initial, initialStatus)).toBe(true);
 
-    await form.getByRole("radio", { name: usePasskeyPouPattern }).click();
+    await page.getByTestId("auth-method-passkey").click();
     await expect(status.getByText(verifying)).toBeVisible();
     await expect(submit).toBeDisabled();
     const top = await submitTop(submit);
