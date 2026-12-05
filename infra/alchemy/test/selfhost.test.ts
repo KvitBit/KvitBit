@@ -1365,22 +1365,33 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
     const script = `GITHUB_OUTPUT=$(mktemp)
     trap 'cat "$GITHUB_OUTPUT"; rm -f "$GITHUB_OUTPUT"' EXIT
     gh() {
-      jq -r "$4" <<< '{"workflow_runs":[{"display_title":"Production release maintenance","head_sha":"current"}]}'
+      if [[ "$2" == *'&page=1' ]]; then
+        jq -n '{workflow_runs: [range(100) | {display_title:"Production release maintenance",head_sha:"current",head_branch:"main",conclusion:"success"}]}'
+      elif [[ "$OLDER_DEPLOYMENT" == true ]]; then
+        printf '%s\n' '{"workflow_runs":[{"display_title":"Deploy production release","head_sha":"current","head_branch":"main","conclusion":"success"}]}'
+      else
+        printf '%s\n' '{"workflow_runs":[]}'
+      fi
     }
     ${check?.run ?? ""}`;
-    const result = await runCommand({
-      command: ["bash", "-c", script],
-      cwd: repoRoot,
-      env: {
-        PATH: systemPath,
-        GITHUB_EVENT_NAME: "schedule",
-        GITHUB_REPOSITORY: "fixture/repo",
-        GITHUB_SHA: "current",
-      },
+    await runSerial(["true", "false"])(async (olderDeployment) => {
+      const result = await runCommand({
+        command: ["bash", "-c", script],
+        cwd: repoRoot,
+        env: {
+          PATH: systemPath,
+          GITHUB_EVENT_NAME: "schedule",
+          GITHUB_REPOSITORY: "fixture/repo",
+          GITHUB_SHA: "current",
+          OLDER_DEPLOYMENT: olderDeployment,
+        },
+      });
+      expect(result.stderr).toBe("");
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout).toContain(
+        `should_deploy=${olderDeployment === "true" ? "false" : "true"}`,
+      );
     });
-    expect(result.stderr).toBe("");
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout.toString()).toContain("should_deploy=true");
   });
 
   test("release credentials skip unused providers and fail when a required credential is missing", async () => {
@@ -1401,10 +1412,17 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
       GITHUB_ENV: "/dev/null",
       KVITBIT_MANAGE_NEON_PROJECT: "false",
       KVITBIT_MANAGED_GITHUB_REPO: "",
+      RESEND_AVAILABLE: "false",
     };
     const script = `gcloud() {
-      if [[ "$6" == kvitbit-prod-neon-api-key ]]; then
-        printf '%s' fixture-key
+      if [[ "$3" == describe && "$RESEND_AVAILABLE" == true ]]; then
+        printf '%s' ENABLED
+      elif [[ "$6" == kvitbit-prod-neon-api-key ]]; then
+        printf '%s' fixture-neon
+      elif [[ "$6" == kvitbit-prod-resend-api-key && "$RESEND_AVAILABLE" == true ]]; then
+        printf '%s' fixture-resend
+      elif [[ "$KVITBIT_MANAGE_NEON_PROJECT" == yes ]]; then
+        printf '%s' fixture-managed-neon
       else
         return 1
       fi
@@ -1422,6 +1440,26 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
       env: { ...env, KVITBIT_MANAGE_RESEND_DOMAIN: "true" },
     });
     expect(required.exitCode).not.toBe(0);
+    const replay = await runCommand({
+      command: ["bash", "-c", script],
+      cwd: repoRoot,
+      env: { ...env, KVITBIT_MANAGE_RESEND_DOMAIN: "false", RESEND_AVAILABLE: "true" },
+    });
+    expect(replay.exitCode).toBe(0);
+    expect(replay.stdout).toContain("::add-mask::fixture-resend");
+    const managedNeon = await runCommand({
+      command: ["bash", "-c", script],
+      cwd: repoRoot,
+      env: {
+        ...env,
+        DRY_RUN: "true",
+        KVITBIT_MANAGE_RESEND_DOMAIN: "false",
+        KVITBIT_MANAGE_NEON_PROJECT: "yes",
+      },
+    });
+    expect(managedNeon.exitCode).toBe(0);
+    expect(managedNeon.stdout).toContain("::add-mask::fixture-neon");
+    expect(managedNeon.stdout).toContain("::add-mask::fixture-managed-neon");
   });
 
   test("deploy.yml preflight normalizes secret flags and rejects invalid production configuration", async () => {

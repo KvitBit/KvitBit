@@ -85,7 +85,17 @@ jobs:
             exit 0
           fi
 
-          last_sha="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&per_page=100" --jq '[.workflow_runs[] | select(.display_title == "Deploy production release")][0].head_sha // ""')"
+          # Query without server-side filters, which cap the accessible history.
+          last_sha=
+          page=1
+          while :; do
+            runs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?per_page=100&page=$page")
+            last_sha=$(jq -r '[.workflow_runs[] | select(.head_branch == "main" and .conclusion == "success" and .display_title == "Deploy production release")][0].head_sha // ""' <<< "$runs")
+            if [[ -n "$last_sha" ]] || [[ "$(jq '.workflow_runs | length' <<< "$runs")" -lt 100 ]]; then
+              break
+            fi
+            page=$((page + 1))
+          done
           if [ -z "$last_sha" ]; then
             echo "No previous successful deploy found; deploying."
             echo "should_deploy=true" >> "$GITHUB_OUTPUT"
@@ -243,6 +253,10 @@ jobs:
         if: env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
         run: |
           set -euo pipefail
+          is_enabled() {
+            local value="${1,,}"
+            [[ "$value" =~ ^[[:space:]]*(true|yes|on|1)[[:space:]]*$ ]]
+          }
           load_secret() {
             local secret="$1" key="$2" value
             value=$(gcloud secrets versions access latest --secret "$secret" --project "$GCP_PROJECT_ID")
@@ -253,19 +267,21 @@ jobs:
             printf '::add-mask::%s\n' "${value//%/%25}"
             printf '%s=%s\n' "$key" "$value" >> "$GITHUB_ENV"
           }
-          if [[ "$DRY_RUN:$ROLLBACK:$ADOPT_ACTIVE" == false:false:false || "$KVITBIT_MANAGE_NEON_PROJECT" == true ]]; then
+          if [[ "$DRY_RUN:$ROLLBACK:$ADOPT_ACTIVE" == false:false:false ]] || is_enabled "$KVITBIT_MANAGE_NEON_PROJECT"; then
             load_secret kvitbit-prod-neon-api-key NEON_API_KEY
           fi
-          if [[ "$KVITBIT_MANAGE_RESEND_DOMAIN" == true ]]; then
+          # A recorded release can still manage Resend after the repository setting changes.
+          if is_enabled "$KVITBIT_MANAGE_RESEND_DOMAIN" ||
+             [[ "$DRY_RUN" != true && "$(gcloud secrets versions describe latest --secret kvitbit-prod-resend-api-key --project "$GCP_PROJECT_ID" --format='value(state)' 2>/dev/null)" == ENABLED ]]; then
             load_secret kvitbit-prod-resend-api-key RESEND_API_KEY
           fi
           if [[ -n "$KVITBIT_MANAGED_GITHUB_REPO" ]]; then
             load_secret kvitbit-prod-github-access-token GITHUB_ACCESS_TOKEN
           fi
-          if [[ "$KVITBIT_MANAGE_NEON_PROJECT" == true || -n "$KVITBIT_MANAGED_GITHUB_REPO" ]]; then
+          if is_enabled "$KVITBIT_MANAGE_NEON_PROJECT" || [[ -n "$KVITBIT_MANAGED_GITHUB_REPO" ]]; then
             load_secret kvitbit-prod-alchemy-state-passphrase ALCHEMY_STATE_PASSPHRASE
           fi
-          if [[ "$KVITBIT_MANAGE_NEON_PROJECT" == true ]]; then
+          if is_enabled "$KVITBIT_MANAGE_NEON_PROJECT"; then
             load_secret kvitbit-prod-database-url KVITBIT_NEON_RUNTIME_DATABASE_URL
           fi
 
