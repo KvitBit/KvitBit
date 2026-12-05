@@ -19,7 +19,7 @@ export const expectedNeonDatabase = Config.all({
 });
 
 const productionProject = {
-  name: "invoicarr",
+  name: "KvitBit",
   region: "aws-eu-central-1",
   pgVersion: 17,
   defaultBranchName: "main",
