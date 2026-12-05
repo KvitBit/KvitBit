@@ -49,6 +49,11 @@ test.each([
   expect(violations(sql, reject)).toEqual([]);
 });
 
+test("Drizzle breakpoints end statements without a semicolon", () => {
+  const sql = "CREATE TABLE expanded (id int)--> statement-breakpoint\nDROP TABLE old";
+  expect(violations(sql, reject)).toEqual(["2: DROP TABLE (valid contract annotation required)"]);
+});
+
 test("contract annotation applies only to the following statement", () => {
   const sql =
     "-- kvitbit:contract-after=abcd123 reason=readers moved\nDROP TABLE old; DROP TABLE other;";

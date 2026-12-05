@@ -21,7 +21,8 @@ class MigrationError extends Schema.TaggedError<
 }) {}
 
 const migrationRoot = "packages/db/drizzle";
-const migrationPath = /^packages\/db\/drizzle\/\d{14}_[^/]+\/migration\.sql$/;
+const migrationPath = /^packages\/db\/drizzle\/[^/]+\/migration\.sql$/;
+const statementBreakpoint = "--> statement-breakpoint";
 // This migration predates compatibility checks. The digest limits the exception to its original SQL.
 const historicalMigration = {
   path: `${migrationRoot}/20261201142002_push_devices/migration.sql`,
@@ -75,6 +76,15 @@ function readToken(sql: string, match: RegExpExecArray, lexer: RegExp) {
 }
 
 function* statements(sql: string): Generator<Statement> {
+  let segmentOffset = 0;
+  // Drizzle sends each breakpoint-separated segment to PostgreSQL independently.
+  for (const segment of Str.split(sql, statementBreakpoint)) {
+    yield* segmentStatements(segment, segmentOffset);
+    segmentOffset += segment.length + statementBreakpoint.length;
+  }
+}
+
+function* segmentStatements(sql: string, segmentOffset: number): Generator<Statement> {
   const lexer = new RegExp(sqlToken);
   let tokens: string[] = [];
   let annotation: string | undefined;
@@ -82,7 +92,7 @@ function* statements(sql: string): Generator<Statement> {
   for (let match = lexer.exec(sql); match; match = lexer.exec(sql)) {
     const raw = match[0];
     if (Str.startsWith(raw, "--")) {
-      if (tokens.length === 0 && !Str.startsWith(raw, "-->")) annotation = raw;
+      if (tokens.length === 0) annotation = raw;
       continue;
     }
     const token = readToken(sql, match, lexer);
@@ -93,7 +103,7 @@ function* statements(sql: string): Generator<Statement> {
       annotation = undefined;
       continue;
     }
-    if (tokens.length === 0) offset = match.index;
+    if (tokens.length === 0) offset = segmentOffset + match.index;
     tokens.push(token);
   }
   if (tokens.length > 0) yield { tokens, annotation, offset };
