@@ -1,10 +1,11 @@
 import { expect, test } from "@playwright/test";
+import * as Schema from "effect/Schema";
 import { loadE2EEnvironment } from "../env";
 import {
   bootstrapContact,
   bootstrapIssuedDocument,
-  bootstrapVerifiedUser,
   bootstrapWorkspace,
+  loadSharedUser,
   openSignedInContext,
 } from "../helpers/bootstrap";
 import { decodeJson, IdSchema } from "../helpers/decode";
@@ -17,7 +18,7 @@ test.describe("Group 7: Payments, manual reminders & automatic overdue reminder 
     browser,
   }) => {
     const mailpit = new MailpitClient(env);
-    const user = await bootstrapVerifiedUser(env, "payments-reminders");
+    const user = await loadSharedUser(env);
     const ws = await bootstrapWorkspace(user, {
       name: `Receivables Co ${env.runId}`,
       taxRegime: "non_vat_payer",
@@ -65,16 +66,14 @@ test.describe("Group 7: Payments, manual reminders & automatic overdue reminder 
       await test.step("7.1 & 7.2 record partial payment, remove it, then record full payment", async () => {
         const payRes = await user.api.post(`/api/v1/workspaces/${ws.id}/payments`, {
           data: {
-            targetKind: "document",
-            targetId: overdueInvoice.id,
-            amount: "2000.00",
-            currency: "CZK",
-            paidAt: today,
+            target: { document: overdueInvoice.id },
+            amount: { amount: "2000.00", currency: "CZK" },
+            paidOn: today,
             method: "bank_transfer",
           },
         });
         expect(payRes.ok()).toBe(true);
-        const payment = await decodeJson(payRes, IdSchema);
+        const { payment } = await decodeJson(payRes, Schema.Struct({ payment: IdSchema }));
 
         const removeRes = await user.api.post(
           `/api/v1/workspaces/${ws.id}/payments/${payment.id}/remove`,
@@ -84,11 +83,9 @@ test.describe("Group 7: Payments, manual reminders & automatic overdue reminder 
 
         const fullPay = await user.api.post(`/api/v1/workspaces/${ws.id}/payments`, {
           data: {
-            targetKind: "document",
-            targetId: overdueInvoice.id,
-            amount: "5000.00",
-            currency: "CZK",
-            paidAt: today,
+            target: { document: overdueInvoice.id },
+            amount: { amount: "5000.00", currency: "CZK" },
+            paidOn: today,
             method: "bank_transfer",
           },
         });

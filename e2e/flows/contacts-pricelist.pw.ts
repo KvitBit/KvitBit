@@ -1,10 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { loadE2EEnvironment } from "../env";
-import {
-  bootstrapVerifiedUser,
-  bootstrapWorkspace,
-  openSignedInContext,
-} from "../helpers/bootstrap";
+import { bootstrapWorkspace, loadSharedUser, openSignedInContext } from "../helpers/bootstrap";
 import { CompanyLookupSchema, decodeJson, IdRevisionSchema, IdSchema } from "../helpers/decode";
 
 const env = loadE2EEnvironment();
@@ -13,7 +9,7 @@ test.describe("Group 6: Contacts (live ARES), Address Books & Price List", () =>
   test("6.1–6.4 live ARES lookup, manual foreign contact, archive, price list CRUD & search without remount", async ({
     browser,
   }) => {
-    const user = await bootstrapVerifiedUser(env, "contacts-pricelist");
+    const user = await loadSharedUser(env);
     const ws = await bootstrapWorkspace(user, {
       name: `Contacts & Catalog ${env.runId}`,
       taxRegime: "vat_payer",
@@ -35,35 +31,27 @@ test.describe("Group 6: Contacts (live ARES), Address Books & Price List", () =>
       });
 
       await test.step("6.2 & 6.3 create manual foreign contact, edit & archive", async () => {
-        const createRes = await user.api.post(`/api/v1/workspaces/${ws.id}/contacts`, {
-          data: {
-            name: "Acme GmbH",
+        const fields = {
+          address: {
             country: "DE",
             street: "Friedrichstrasse 1",
             city: "Berlin",
             postalCode: "10117",
-            dic: "DE123456789",
-            defaultCurrency: "EUR",
-            defaultLanguage: "en",
-            defaultDueDays: 30,
           },
+          dic: "DE123456789",
+          defaults: { currency: "EUR", language: "en", dueDays: 30 },
+        };
+        const createRes = await user.api.post(`/api/v1/workspaces/${ws.id}/contacts`, {
+          data: { ...fields, name: "Acme GmbH" },
         });
-        expect(createRes.ok()).toBe(true);
+        expect(createRes.ok(), await createRes.text()).toBe(true);
         const contact = await decodeJson(createRes, IdRevisionSchema);
+        const etag = createRes.headers()["etag"] ?? "";
+        expect(etag).not.toBe("");
 
         const updateRes = await user.api.put(`/api/v1/workspaces/${ws.id}/contacts/${contact.id}`, {
-          data: {
-            expectedRevision: contact.revision,
-            name: "Acme Deutschland GmbH",
-            country: "DE",
-            street: "Friedrichstrasse 1",
-            city: "Berlin",
-            postalCode: "10117",
-            dic: "DE123456789",
-            defaultCurrency: "EUR",
-            defaultLanguage: "en",
-            defaultDueDays: 30,
-          },
+          headers: { "if-match": etag },
+          data: { ...fields, name: "Acme Deutschland GmbH" },
         });
         expect(updateRes.ok()).toBe(true);
 
@@ -77,13 +65,13 @@ test.describe("Group 6: Contacts (live ARES), Address Books & Price List", () =>
       });
 
       await test.step("6.4 price list CRUD and search input preserves focus", async () => {
-        const itemRes = await user.api.post(`/api/v1/workspaces/${ws.id}/price-list`, {
+        const itemRes = await user.api.post(`/api/v1/workspaces/${ws.id}/price-list-items`, {
           data: {
             name: "UX & Product Design",
             unit: "hod",
             unitPrice: "1800.00",
             currency: "CZK",
-            vatRate: "21",
+            vat: "standard",
           },
         });
         expect(itemRes.ok(), `price list create failed: ${await itemRes.text()}`).toBe(true);
@@ -98,7 +86,7 @@ test.describe("Group 6: Contacts (live ARES), Address Books & Price List", () =>
         await expect(page.locator("#main")).toContainText("UX & Product Design");
 
         const archiveItem = await user.api.post(
-          `/api/v1/workspaces/${ws.id}/price-list/${item.id}/archive`,
+          `/api/v1/workspaces/${ws.id}/price-list-items/${item.id}/archive`,
         );
         expect(archiveItem.ok()).toBe(true);
       });

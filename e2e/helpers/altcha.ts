@@ -1,4 +1,4 @@
-import type { APIRequestContext } from "@playwright/test";
+import type { APIRequestContext, APIResponse } from "@playwright/test";
 import { type Challenge, solveChallenge } from "altcha-lib";
 import { deriveKey as deriveArgon2id } from "altcha-lib/algorithms/argon2id";
 import { deriveKey as derivePbkdf2 } from "altcha-lib/algorithms/pbkdf2";
@@ -41,16 +41,30 @@ const RawChallengeSchema = Schema.Unknown.pipe(Schema.refine(Schema.is(Challenge
  * same `altcha-lib` KDFs the server verifies, returning `{ "x-altcha": base64Payload }`
  * (or `{}` when the server responds `204` indicating no challenge is required).
  */
+export const retryRateLimited = async (send: () => Promise<APIResponse>): Promise<APIResponse> => {
+  const response = await send();
+  if (response.status() !== 429) return response;
+  const seconds = Number(response.headers()["retry-after"] ?? 2);
+  if (!Number.isFinite(seconds) || seconds < 0 || seconds > 15) return response;
+  await response.dispose();
+  await new Promise<void>((resolve) => setTimeout(resolve, seconds * 1_000));
+  return send();
+};
+
 export const solveAltchaHeader = async (
   request: APIRequestContext,
   scope: BotScope,
 ): Promise<Record<string, string>> => {
-  const res = await request.get(`/api/v1/bot-protection/challenges/${scope}`);
-  if (res.status() === 204) return {};
+  const res = await retryRateLimited(() =>
+    request.get(`/api/v1/bot-protection/challenges/${scope}`),
+  );
   if (!res.ok()) {
     throw new Error(`ALTCHA challenge fetch failed for ${scope}: HTTP ${res.status()}`);
   }
   const challenge: Challenge = await decodeJson(res, RawChallengeSchema);
+
+  if (challenge.signature === undefined || challenge.signature === "")
+    throw new Error(`Unsigned ALTCHA challenge for scope ${scope}`);
 
   const algorithm = challenge.parameters.algorithm.toUpperCase();
   const deriveKey = algorithm.includes("ARGON2") ? deriveArgon2id : derivePbkdf2;

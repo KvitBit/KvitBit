@@ -1,10 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { loadE2EEnvironment } from "../env";
-import {
-  bootstrapVerifiedUser,
-  bootstrapWorkspace,
-  openSignedInContext,
-} from "../helpers/bootstrap";
+import { bootstrapWorkspace, loadSharedUser, openSignedInContext } from "../helpers/bootstrap";
 
 const env = loadE2EEnvironment();
 
@@ -12,7 +8,7 @@ test.describe("Mobile PWA (/app/) & responsive UI/theme checks", () => {
   test("serves /app/ PWA manifest & shell, responsive bottom-nav layout, and theme/style persistence", async ({
     browser,
   }) => {
-    const user = await bootstrapVerifiedUser(env, "pwa-ui");
+    const user = await loadSharedUser(env);
     const ws = await bootstrapWorkspace(user, {
       name: `Mobile Studio ${env.runId}`,
       taxRegime: "vat_payer",

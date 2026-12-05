@@ -3,8 +3,8 @@ import { loadE2EEnvironment } from "../env";
 import {
   bootstrapContact,
   bootstrapIssuedDocument,
-  bootstrapVerifiedUser,
   bootstrapWorkspace,
+  loadSharedUser,
   openSignedInContext,
 } from "../helpers/bootstrap";
 import { decodeJson, IdNumberSchema, ItemsListSchema } from "../helpers/decode";
@@ -15,7 +15,7 @@ test.describe("Group 3 (3.8–3.9): Proforma -> Payment Tax Document -> Final In
   test("executes full Czech vat_payer advance settlement and credit note chain", async ({
     browser,
   }) => {
-    const user = await bootstrapVerifiedUser(env, "proforma-credit");
+    const user = await loadSharedUser(env);
     const ws = await bootstrapWorkspace(user, {
       name: `Proforma VAT s.r.o. ${env.runId}`,
       taxRegime: "vat_payer",
@@ -36,13 +36,10 @@ test.describe("Group 3 (3.8–3.9): Proforma -> Payment Tax Document -> Final In
       await test.step("3.8 record deposit payment on Proforma -> auto-issue Payment Tax Document", async () => {
         const payRes = await user.api.post(`/api/v1/workspaces/${ws.id}/payments`, {
           data: {
-            targetKind: "document",
-            targetId: proforma.id,
-            amount: "12100.00",
-            currency: "CZK",
-            paidAt: today,
+            target: { document: proforma.id },
+            amount: { amount: "12100.00", currency: "CZK" },
+            paidOn: today,
             method: "bank_transfer",
-            issuePaymentTaxDocument: true,
           },
         });
         expect(payRes.ok(), `proforma payment failed: ${await payRes.text()}`).toBe(true);

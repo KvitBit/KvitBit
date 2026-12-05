@@ -14,6 +14,7 @@ import * as Effect from "effect/Effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 
 class GcloudError extends Schema.TaggedError<GcloudError, { readonly brand: unique symbol }>()(
@@ -49,9 +50,24 @@ const runGcloud = Effect.fn("ReapGcp.runGcloud")(function* (
   args: ReadonlyArray<string>,
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  return yield* spawner
-    .string(ChildProcess.make("gcloud", [...args, "--project", projectId, "--quiet"]))
-    .pipe(Effect.mapError((cause) => GcloudError.make({ message: String(cause) })));
+  const result = yield* Effect.gen(function* () {
+    const child = yield* spawner.spawn(
+      ChildProcess.make("gcloud", [...args, "--project", projectId, "--quiet"]),
+    );
+    return yield* Effect.all(
+      { stdout: child.stdout.pipe(Stream.decodeText, Stream.mkString), exitCode: child.exitCode },
+      { concurrency: "unbounded" },
+    );
+  }).pipe(
+    Effect.scoped,
+    Effect.mapError((cause) => GcloudError.make({ message: String(cause) })),
+  );
+  if (result.exitCode !== 0) {
+    return yield* GcloudError.make({
+      message: `gcloud ${Arr.join(Arr.take(args, 3), " ")} exited with code ${result.exitCode}`,
+    });
+  }
+  return result.stdout;
 });
 
 const gcloudJson = Effect.fn("ReapGcp.gcloudJson")(function* <A>(
@@ -60,9 +76,7 @@ const gcloudJson = Effect.fn("ReapGcp.gcloudJson")(function* <A>(
   schema: Schema.Codec<A, unknown>,
 ) {
   const out = yield* runGcloud(projectId, [...args, "--format=json"]);
-  const trimmed = Str.trim(out);
-  const raw = trimmed === "" ? "[]" : trimmed;
-  return yield* Schema.decodeEffect(Schema.fromJsonString(schema))(raw).pipe(
+  return yield* Schema.decodeEffect(Schema.fromJsonString(schema))(out).pipe(
     Effect.mapError((err) => GcloudError.make({ message: String(err) })),
   );
 });

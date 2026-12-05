@@ -76,7 +76,7 @@ Playwright runs in `.github/workflows/nightly.yml`:
 3. Run the browser suite on an unused local port with one worker.
 
    ```sh
-   KVITBIT_WEB_E2E_PORT=34181 bun run --cwd apps/web e2e auth.spec.ts smoke.spec.ts feedback.spec.ts --workers=1
+   KVITBIT_WEB_E2E_PORT=34181 bun run --cwd apps/web e2e --workers=1
    ```
 
 Record the product commit and tool versions after the suite passes. Keep

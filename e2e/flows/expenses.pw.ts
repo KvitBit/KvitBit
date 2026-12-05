@@ -2,8 +2,8 @@ import { expect, test } from "@playwright/test";
 import { loadE2EEnvironment } from "../env";
 import {
   bootstrapContact,
-  bootstrapVerifiedUser,
   bootstrapWorkspace,
+  loadSharedUser,
   openSignedInContext,
 } from "../helpers/bootstrap";
 import { decodeJson, IdSchema } from "../helpers/decode";
@@ -14,7 +14,7 @@ test.describe("Group 5: Expenses, GCS attachments & payments", () => {
   test("5.1–5.5 record expense, upload/download/delete GCS attachment, edit, partial & full pay, filter UI", async ({
     browser,
   }) => {
-    const user = await bootstrapVerifiedUser(env, "expenses");
+    const user = await loadSharedUser(env);
     const ws = await bootstrapWorkspace(user, {
       name: `Expense Ops ${env.runId}`,
       taxRegime: "vat_payer",
@@ -30,16 +30,15 @@ test.describe("Group 5: Expenses, GCS attachments & payments", () => {
       await test.step("5.1 record expense manually", async () => {
         const res = await user.api.post(`/api/v1/workspaces/${ws.id}/expenses`, {
           data: {
-            supplierContactId: supplier.id,
-            supplierName: supplier.name,
-            documentNumber: `EXP-${env.runId}-01`,
-            issueDate: today,
-            taxableSupplyDate: today,
-            dueDate: today,
+            supplier: { contact: supplier.id },
+            supplierDocumentNumber: `EXP-${env.runId}-01`,
+            issuedOn: today,
+            taxableSupplyOn: today,
+            dueOn: today,
             currency: "CZK",
             category: "software",
-            totalAmount: "2420.00",
-            vatBreakdown: [{ rate: "21", base: "2000.00", vat: "420.00" }],
+            total: "2420.00",
+            vat: [{ treatment: "standard", base: "2000.00", vat: "420.00" }],
           },
         });
         expect(res.ok(), `record expense failed: ${await res.text()}`).toBe(true);
@@ -70,7 +69,12 @@ test.describe("Group 5: Expenses, GCS attachments & payments", () => {
         expect(dlRes.ok()).toBe(true);
         expect((await dlRes.body()).subarray(0, 5).toString("utf8")).toBe("%PDF-");
 
+        const current = await user.api.get(`/api/v1/workspaces/${ws.id}/expenses/${expenseId}`);
+        expect(current.ok(), await current.text()).toBe(true);
+        const etag = current.headers()["etag"] ?? "";
+        expect(etag).not.toBe("");
         const editRes = await user.api.patch(`/api/v1/workspaces/${ws.id}/expenses/${expenseId}`, {
+          headers: { "if-match": etag },
           data: { note: "Verified receipt uploaded" },
         });
         expect(editRes.ok()).toBe(true);
@@ -84,11 +88,9 @@ test.describe("Group 5: Expenses, GCS attachments & payments", () => {
       await test.step("5.4 record partial and remaining payment on expense", async () => {
         const pay1 = await user.api.post(`/api/v1/workspaces/${ws.id}/payments`, {
           data: {
-            targetKind: "expense",
-            targetId: expenseId,
-            amount: "1000.00",
-            currency: "CZK",
-            paidAt: today,
+            target: { expense: expenseId },
+            amount: { amount: "1000.00", currency: "CZK" },
+            paidOn: today,
             method: "bank_transfer",
           },
         });
@@ -96,11 +98,9 @@ test.describe("Group 5: Expenses, GCS attachments & payments", () => {
 
         const pay2 = await user.api.post(`/api/v1/workspaces/${ws.id}/payments`, {
           data: {
-            targetKind: "expense",
-            targetId: expenseId,
-            amount: "1420.00",
-            currency: "CZK",
-            paidAt: today,
+            target: { expense: expenseId },
+            amount: { amount: "1420.00", currency: "CZK" },
+            paidOn: today,
             method: "bank_transfer",
           },
         });

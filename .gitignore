@@ -12,3 +12,5 @@ coverage/
 # formal verification tool cache (tla2tools.jar, TLC metadirs)
 formal/.cache/
 e2e/artifacts/
+e2e/.auth/
+apps/web/test-results/

@@ -2,11 +2,11 @@ import { expect, test } from "@playwright/test";
 import { loadE2EEnvironment } from "../env";
 import {
   bootstrapContact,
-  bootstrapVerifiedUser,
   bootstrapWorkspace,
+  loadSharedUser,
   openSignedInContext,
 } from "../helpers/bootstrap";
-import { decodeJson, IdSchema, UnknownArraySchema } from "../helpers/decode";
+import { decodeJson, IdSchema, UnknownPageSchema } from "../helpers/decode";
 import { MailpitClient } from "../helpers/mailpit";
 
 const env = loadE2EEnvironment();
@@ -16,7 +16,7 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
     browser,
   }) => {
     const mailpit = new MailpitClient(env);
-    const user = await bootstrapVerifiedUser(env, "templates-recurring");
+    const user = await loadSharedUser(env);
     const ws = await bootstrapWorkspace(user, {
       name: `Recurring SaaS ${env.runId}`,
       taxRegime: "vat_payer",
@@ -28,16 +28,17 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
     try {
       const today = new Date().toISOString().slice(0, 10);
       let templateId = "";
+      let templateEtag = "";
 
       await test.step("4.1 create invoice template", async () => {
         const res = await user.api.post(`/api/v1/workspaces/${ws.id}/templates`, {
           data: {
             name: "Monthly Hosting Retainer",
             kind: "invoice",
-            contactId: contact.id,
+            contact: contact.id,
             currency: "CZK",
             language: "en",
-            dueDays: 14,
+            due: { inDays: 14 },
             paymentMethod: "bank_transfer",
             lines: [
               {
@@ -45,7 +46,7 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
                 quantity: "1",
                 unit: "mes",
                 unitPrice: "3000.00",
-                vatRate: "21",
+                vat: "standard",
               },
             ],
           },
@@ -53,11 +54,14 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
         expect(res.ok(), `create template failed: ${await res.text()}`).toBe(true);
         const tpl = await decodeJson(res, IdSchema);
         templateId = tpl.id;
+        templateEtag = res.headers()["etag"] ?? "";
+        expect(templateEtag).not.toBe("");
       });
 
       await test.step("4.2 create draft document from template and verify Templates UI", async () => {
         const useRes = await user.api.post(
           `/api/v1/workspaces/${ws.id}/templates/${templateId}/documents`,
+          { data: { as: "draft" } },
         );
         expect(useRes.ok(), `use template failed: ${await useRes.text()}`).toBe(true);
 
@@ -69,13 +73,8 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
         const schedRes = await user.api.put(
           `/api/v1/workspaces/${ws.id}/templates/${templateId}/schedule`,
           {
-            data: {
-              cadence: "monthly",
-              dayOfMonth: Number.parseInt(today.slice(8, 10), 10),
-              startDate: today,
-              mode: "auto_issue",
-              autoSendEmail: true,
-            },
+            headers: { "if-match": templateEtag },
+            data: { every: { months: 1 }, startOn: today, issueAs: "invoice", autoSend: true },
           },
         );
         expect(schedRes.ok(), `set schedule failed: ${await schedRes.text()}`).toBe(true);
@@ -88,8 +87,8 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
                 `/api/v1/workspaces/${ws.id}/templates/${templateId}/runs`,
               );
               if (!runsRes.ok()) return 0;
-              const runs = await decodeJson(runsRes, UnknownArraySchema);
-              return runs.length;
+              const runs = await decodeJson(runsRes, UnknownPageSchema);
+              return runs.items.length;
             },
             { timeout: 60_000, intervals: [2_000, 3_000, 5_000] },
           )
@@ -103,8 +102,13 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
       });
 
       await test.step("4.5 remove (end) recurring schedule", async () => {
+        const current = await user.api.get(`/api/v1/workspaces/${ws.id}/templates/${templateId}`);
+        expect(current.ok(), await current.text()).toBe(true);
+        const etag = current.headers()["etag"] ?? "";
+        expect(etag).not.toBe("");
         const removeRes = await user.api.delete(
           `/api/v1/workspaces/${ws.id}/templates/${templateId}/schedule`,
+          { headers: { "if-match": etag } },
         );
         expect(removeRes.ok()).toBe(true);
       });

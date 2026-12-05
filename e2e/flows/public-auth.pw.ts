@@ -55,7 +55,7 @@ test.describe("Group 1: Public pages & full auth lifecycle", () => {
     page,
   }) => {
     const mailpit = new MailpitClient(env);
-    const email = syntheticEmail(env.runId, "public-auth", "journey");
+    const email = syntheticEmail(env.runId, "public-auth", `journey-${test.info().retry}`);
     const password = "Kvitbit-E2E-Initial-2026!";
     const nextPassword = "Kvitbit-E2E-Rotated-2026!";
 

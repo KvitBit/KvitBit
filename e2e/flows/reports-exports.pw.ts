@@ -3,8 +3,8 @@ import { loadE2EEnvironment } from "../env";
 import {
   bootstrapContact,
   bootstrapIssuedDocument,
-  bootstrapVerifiedUser,
   bootstrapWorkspace,
+  loadSharedUser,
   openSignedInContext,
 } from "../helpers/bootstrap";
 
@@ -18,7 +18,7 @@ test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables
   test("9.1–9.7 dashboard, all 5 reports, CSV/PDF report exports & cluster-backed full workspace ZIP export", async ({
     browser,
   }) => {
-    const user = await bootstrapVerifiedUser(env, "reports-exports");
+    const user = await loadSharedUser(env);
     const ws = await bootstrapWorkspace(user, {
       name: `Analytics VAT ${env.runId}`,
       taxRegime: "vat_payer",
@@ -31,16 +31,17 @@ test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables
 
     const today = new Date().toISOString().slice(0, 10);
     const year = today.slice(0, 4);
-    await user.api.post(`/api/v1/workspaces/${ws.id}/payments`, {
+    const payment = await user.api.post(`/api/v1/workspaces/${ws.id}/payments`, {
       data: {
-        targetKind: "document",
-        targetId: doc.id,
-        amount: "9680.00",
-        currency: "CZK",
-        paidAt: today,
+        target: { document: doc.id },
+        amount: { amount: "9680.00", currency: "CZK" },
+        paidOn: today,
         method: "bank_transfer",
       },
     });
+
+    expect(payment.ok(), await payment.text()).toBe(true);
+    const period = `from=${year}-01-01&to=${year}-12-31`;
 
     const ctx = await openSignedInContext(browser, env, user);
     const page = await ctx.newPage();
@@ -52,10 +53,10 @@ test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables
       });
 
       await test.step("9.2–9.6 all 5 report views load and report CSV/PDF exports succeed", async () => {
-        const reports = ["revenue", "expenses", "cashflow", "receivables", "vat"] as const;
+        const reports = ["revenue", "expenses", "cashflow", "receivables", "vat_summary"] as const;
         const responses = await Promise.all(
           reports.map((report) =>
-            user.api.get(`/api/v1/workspaces/${ws.id}/reports/${report}?period=${year}`),
+            user.api.get(`/api/v1/workspaces/${ws.id}/reports/${report}?${period}`),
           ),
         );
         for (let i = 0; i < reports.length; i += 1) {
@@ -64,13 +65,13 @@ test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables
         }
 
         const csvRes = await user.api.get(
-          `/api/v1/workspaces/${ws.id}/reports/revenue/export?period=${year}&format=csv`,
+          `/api/v1/workspaces/${ws.id}/reports/revenue/export?${period}&format=csv`,
         );
         expect(csvRes.ok()).toBe(true);
         expect((await csvRes.text()).length).toBeGreaterThan(10);
 
         const pdfRes = await user.api.get(
-          `/api/v1/workspaces/${ws.id}/reports/revenue/export?period=${year}&format=pdf`,
+          `/api/v1/workspaces/${ws.id}/reports/revenue/export?${period}&format=pdf`,
         );
         expect(pdfRes.ok()).toBe(true);
         expect((await pdfRes.body()).subarray(0, 5).toString("utf8")).toBe("%PDF-");
