@@ -62,13 +62,13 @@ test.describe("Group 1: Public pages & full auth lifecycle", () => {
     await test.step("1.2 sign up with real ALTCHA PoW and verify via Mailpit E01", async () => {
       await page.goto("/sign-up", { waitUntil: "domcontentloaded" });
       const submit = page.getByTestId("auth-signup-submit");
+      // Wait for real background ALTCHA PoW solve to enable submit (also confirms full hydration)
+      await expect(submit).toBeEnabled({ timeout: 30_000 });
       await page.locator("#auth-signup-email").fill(email);
       await page.locator("#auth-signup-password").fill(password);
       const terms = page.locator("#auth-signup-terms");
       await terms.click();
       await expect(terms).toHaveAttribute("aria-checked", "true");
-      // Wait for real background ALTCHA PoW solve to enable submit
-      await expect(submit).toBeEnabled({ timeout: 30_000 });
       await submit.click();
 
       const verifyEmail = await mailpit.waitForMessage({ to: email });
@@ -77,6 +77,12 @@ test.describe("Group 1: Public pages & full auth lifecycle", () => {
         (url) => url.includes("/verify-email") || url.includes("token="),
       );
       await page.goto(verifyUrl, { waitUntil: "domcontentloaded" });
+      // Email verification redirects to /sign-in or signs in directly depending on session state.
+      if (page.url().includes("/sign-in")) {
+        await page.locator("#auth-signin-email").fill(email);
+        await page.locator("#auth-signin-password").fill(password);
+        await page.getByTestId("auth-signin-submit").click({ timeout: 30_000 });
+      }
       await expect(page).toHaveURL(signedInUrlPattern);
     });
 

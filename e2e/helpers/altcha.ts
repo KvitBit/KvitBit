@@ -12,20 +12,29 @@ export type BotScope =
   | "password_reset"
   | "invitation_accept";
 
-const ChallengeSchema = Schema.Struct({
+const ChallengeShape = Schema.Struct({
   parameters: Schema.Struct({
     algorithm: Schema.String,
     nonce: Schema.String,
-    salt: Schema.optional(Schema.String),
-    cost: Schema.optional(Schema.Number),
-    keyLength: Schema.optional(Schema.Number),
-    keyPrefix: Schema.optional(Schema.String),
-    memoryCost: Schema.optional(Schema.Number),
-    parallelism: Schema.optional(Schema.Number),
-    expiresAt: Schema.optional(Schema.Number),
+    salt: Schema.String,
+    cost: Schema.Finite,
+    keyLength: Schema.Finite,
+    keyPrefix: Schema.String,
+    memoryCost: Schema.optionalKey(Schema.Finite),
+    parallelism: Schema.optionalKey(Schema.Finite),
+    expiresAt: Schema.optionalKey(Schema.Finite),
+    data: Schema.optionalKey(
+      Schema.Record(
+        Schema.String,
+        Schema.Union([Schema.String, Schema.Finite, Schema.Boolean, Schema.Null]),
+      ),
+    ),
   }),
-  signature: Schema.optional(Schema.String),
+  signature: Schema.optionalKey(Schema.String),
 });
+
+// Preserve the exact signed challenge object (including parameters.data) so the server's HMAC check passes.
+const RawChallengeSchema = Schema.Unknown.pipe(Schema.refine(Schema.is(ChallengeShape)));
 
 /**
  * Fetches and solves a live ALTCHA PoW challenge from the preview server using the exact
@@ -41,26 +50,7 @@ export const solveAltchaHeader = async (
   if (!res.ok()) {
     throw new Error(`ALTCHA challenge fetch failed for ${scope}: HTTP ${res.status()}`);
   }
-  const decoded = await decodeJson(res, ChallengeSchema);
-  const parameters: Challenge["parameters"] = {
-    algorithm: decoded.parameters.algorithm,
-    nonce: decoded.parameters.nonce,
-    salt: decoded.parameters.salt ?? "",
-    cost: decoded.parameters.cost ?? 1,
-    keyLength: decoded.parameters.keyLength ?? 32,
-    keyPrefix: decoded.parameters.keyPrefix ?? "0",
-  };
-  if (decoded.parameters.memoryCost !== undefined) {
-    parameters.memoryCost = decoded.parameters.memoryCost;
-  }
-  if (decoded.parameters.parallelism !== undefined) {
-    parameters.parallelism = decoded.parameters.parallelism;
-  }
-  if (decoded.parameters.expiresAt !== undefined) {
-    parameters.expiresAt = decoded.parameters.expiresAt;
-  }
-  const challenge: Challenge = { parameters };
-  if (decoded.signature !== undefined) challenge.signature = decoded.signature;
+  const challenge: Challenge = await decodeJson(res, RawChallengeSchema);
 
   const algorithm = challenge.parameters.algorithm.toUpperCase();
   const deriveKey = algorithm.includes("ARGON2") ? deriveArgon2id : derivePbkdf2;
