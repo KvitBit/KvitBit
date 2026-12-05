@@ -67,8 +67,8 @@ export const oauthCallbackError = (search: string): OAuthCallbackError => {
 const emptyProviders: ReadonlyArray<OAuthProviderId> = [];
 
 const extractProviders = (value: {
-  readonly oauthProviders?: ReadonlyArray<OAuthProviderId>;
-  readonly googleSignInEnabled?: boolean;
+  readonly oauthProviders?: ReadonlyArray<OAuthProviderId> | undefined;
+  readonly googleSignInEnabled?: boolean | undefined;
 }): ReadonlyArray<OAuthProviderId> => {
   if (value.oauthProviders !== undefined) return value.oauthProviders;
   return value.googleSignInEnabled === true ? ["google"] : emptyProviders;
