@@ -20,7 +20,6 @@ import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { useRemote } from "../../runtime/api-runtime";
-import { useSession } from "../../session/session-provider";
 import {
   Banner,
   Button,
@@ -32,7 +31,6 @@ import {
   Section,
   SegmentedChoice,
   SplitRow,
-  Text,
   useWindowSizeClass,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
@@ -55,7 +53,6 @@ import { usePagedFeed } from "./paged-feed";
 
 export interface DashboardContentProps {
   readonly workspace: WorkspaceSummary;
-  readonly userName?: string | null;
   readonly preset: DashboardPeriodPreset;
   readonly reportPeriod: Period;
   readonly onSelectPreset: (preset: DashboardPeriodPreset) => void;
@@ -146,7 +143,7 @@ function DashboardReadyBody(props: DashboardContentProps & { readonly isWide: bo
 export function DashboardContent(props: DashboardContentProps) {
   const { t } = useI18n();
   const { isWide } = useWindowSizeClass();
-  const { workspace, userName, onNavigate } = props;
+  const { workspace, onNavigate } = props;
   const mode = dashboardViewMode({
     workspace,
     documents: props.recentDocs,
@@ -164,11 +161,6 @@ export function DashboardContent(props: DashboardContentProps) {
 
   return (
     <View className="gap-4">
-      {!isWide && userName !== null && userName !== undefined && userName !== "" ? (
-        <Text variant="titleMedium" color="onSurfaceVariant">
-          {t("dashboard.greeting", { name: userName })}
-        </Text>
-      ) : null}
       {workspace.closed ? <Banner tone="warning" text={t("shell.closedWorkspace")} /> : null}
       {body}
     </View>
@@ -318,10 +310,8 @@ function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummar
     }, [onRefresh]),
   );
 
-  const session = useSession();
   const { t } = useI18n();
   const { isExpanded } = useWindowSizeClass();
-  const userName = session.state.status === "signed-in" ? session.state.user.name : null;
 
   return (
     <Screen
@@ -332,7 +322,6 @@ function WorkspaceDashboard({ workspace }: { readonly workspace: WorkspaceSummar
     >
       <DashboardContent
         workspace={workspace}
-        userName={userName}
         preset={preset}
         reportPeriod={range.reportPeriod}
         onSelectPreset={setPreset}
