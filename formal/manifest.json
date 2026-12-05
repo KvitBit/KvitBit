@@ -482,11 +482,11 @@
         },
         {
           "path": "formal/release/ReleaseRollback.cfg",
-          "sha256": "92e014c72f7492c592b3118b14ba8f7544c07071249cd9d5bb0ff1548de8bab3"
+          "sha256": "22e397c2801c1eeffca62b78a675b8361045b8cb51a950513c9303854cd36a48"
         },
         {
           "path": "formal/release/ReleaseRollback.tla",
-          "sha256": "47760658b61704639034e745e167fbcf99cba8b22744411a19305370b5273b85"
+          "sha256": "7c45aed2ce50d48d036c2a99a9c9159793b05f50a5b190c3004405b0dbce693a"
         },
         {
           "path": "formal/release/ReleaseRollback_mutant_no-auto-heal.cfg",
@@ -526,7 +526,7 @@
         },
         {
           "path": "formal/release/ReleaseRollback_wide.cfg",
-          "sha256": "00f1cda4e8fc33808bbbf1186833ed0a468b5f27a7b107d04e5063f7559a7924"
+          "sha256": "4ec63d6f13d06216cf270647b6a3a687bb84b39a5656ec5f09482abccacff692"
         }
       ],
       "guardedSymbols": ["Start", "ManualRollback", "Restore", "Heal", "Commit"],

@@ -27,6 +27,7 @@ Run this check if the change affects the model or the release ledger's CAS claim
 | Property | Promise |
 |---|---|
 | `NoIncompatibleTraffic` | Traffic serves a revision whose required schema has been applied. |
+| `ManualRollbackSelectsHistoricalTarget` | Default requests use the first eligible historical entry. Explicit requests can select any historical entry. |
 | `LedgerMonotonicGeneration` | Every authorization claim advances from the current generation. |
 | `PureAlchemyConsistencyAtRest` | At idle, traffic, runners, mail ingress and Alchemy state agree with the LKG manifest. |
 | `SnapshotBeforeMigration` | Each applied schema expansion has a snapshot of its preceding schema. |
@@ -79,4 +80,4 @@ Keep the model's action boundaries aligned with the release operations and revie
 
 ## Coverage record
 
-TLC exhausted 1,321 distinct states at base bounds and 98,525 at wide bounds with zero errors. Every mutant produced its expected violation. The replay covers the runtime transitions at the provider boundaries; the TLC model checks eventual settlement within its stated fairness assumptions.
+TLC exhausted 1,359 distinct states at base bounds and 110,482 at wide bounds with zero errors. Every mutant produced its expected violation. The replay covers the runtime transitions at the provider boundaries; the TLC model checks eventual settlement within its stated fairness assumptions.

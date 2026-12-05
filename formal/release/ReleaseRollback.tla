@@ -13,7 +13,7 @@ Init ==
     s = [phase |-> "idle", step |-> "done", alive |-> FALSE,
          generation |-> 0, observed |-> 0, releases |-> 0, crashes |-> 0,
          lkg |-> Initial, candidate |-> Initial, services |-> Services(Initial), staged |-> Initial,
-         history |-> <<>>, exclusions |-> {},
+         history |-> <<>>, exclusions |-> {}, rollbackRequest |-> "none",
          schema |-> 0, snapshot |-> -1, smoked |-> FALSE, postSmoked |-> FALSE]
 
 Observe ==
@@ -28,26 +28,26 @@ Start ==
         s' = [s EXCEPT !.phase = "rolling_out", !.alive = TRUE,
               !.generation = s.observed + 1, !.releases = @ + 1,
               !.candidate = Manifest(s.releases + 1, s.schema + migration),
+              !.rollbackRequest = "none",
               !.step = IF migration = 0 THEN "stage" ELSE
                         IF Mutant = "no-snapshot-before-migrate" THEN "migrate"
                         ELSE "snapshot",
               !.snapshot = -1, !.smoked = FALSE, !.postSmoked = FALSE]
 
-ManualTargets ==
-    LET eligible == SelectSeq(s.history, LAMBDA entry: entry.revision \notin s.exclusions)
-        default == IF eligible = <<>> THEN {} ELSE {Head(eligible)}
-        explicit == {s.history[i] : i \in DOMAIN s.history}
-    IN default \cup explicit
+EligibleHistory ==
+    SelectSeq(s.history, LAMBDA entry: entry.revision \notin s.exclusions)
 
 ManualRollback ==
     /\ s.phase = "idle"
     /\ s.releases < MaxReleases
     /\ s.observed = s.generation
-    /\ \E entry \in ManualTargets:
-        \* Explicit IDs can select any historical release. The default chooses the first eligible entry.
-        s' = [s EXCEPT !.phase = "rolling_back", !.step = "restore",
-              !.candidate = entry, !.postSmoked = FALSE,
-              !.alive = TRUE, !.generation = @ + 1, !.releases = @ + 1]
+    /\ \E request \in {"default", "explicit"}, i \in DOMAIN s.history:
+        /\ request = "default" =>
+            IF EligibleHistory = <<>> THEN FALSE ELSE s.history[i] = Head(EligibleHistory)
+        /\ s' = [s EXCEPT !.phase = "rolling_back", !.step = "restore",
+                  !.candidate = s.history[i], !.rollbackRequest = request,
+                  !.postSmoked = FALSE, !.alive = TRUE,
+                  !.generation = @ + 1, !.releases = @ + 1]
 
 Snapshot ==
     /\ s.step = "snapshot"
@@ -60,6 +60,7 @@ Migrate ==
 Stage ==
     /\ s.step = "stage"
     /\ s' = [s EXCEPT !.step = IF Mutant = "promote-before-smoke" THEN "promote" ELSE "smoke",
+              !.services.traffic = IF Mutant = "promote-before-smoke" THEN s.candidate ELSE @,
               !.services.runners = IF Mutant = "skip-runner-converge" THEN @ ELSE s.candidate,
               !.services.mail = s.candidate, !.services.alchemy = s.candidate,
               !.staged = s.candidate]
@@ -142,8 +143,14 @@ SchemaAdvanceHasSnapshot == s.schema' > s.schema => s.snapshot = s.schema
 RollbackLeavesSchema == s.phase = "rolling_back" => s.schema' = s.schema
 CandidateSmokedBeforePromote ==
     (s.phase = "promoted" \/
+     (s.phase = "rolling_out" /\ s.services.traffic = s.candidate) \/
      (s.phase = "rolling_back" /\ s.services.traffic # s.lkg /\
       s.services.traffic # s.candidate)) => s.smoked
+ManualRollbackSelectsHistoricalTarget ==
+    s.phase = "rolling_back" /\ s.rollbackRequest # "none" =>
+        IF s.rollbackRequest = "default"
+        THEN IF EligibleHistory = <<>> THEN FALSE ELSE s.candidate = Head(EligibleHistory)
+        ELSE \E i \in DOMAIN s.history: s.candidate = s.history[i]
 RunnerConvergedBeforePromote == s.phase = "promoted" => s.services.runners = s.candidate
 
 GenerationAdvances ==
