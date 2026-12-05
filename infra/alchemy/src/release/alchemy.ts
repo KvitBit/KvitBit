@@ -7,7 +7,33 @@ import type { ReleaseError, ReleaseManifest } from "./ledger";
 import type { AlchemyPort } from "./orchestrator";
 import { command, failure } from "./support";
 
-const releaseInputs = new Set([
+const expandedInputs = [
+  "KVITBIT_ALERT_EMAIL",
+  "KVITBIT_ANDROID_ASSETLINKS_SHA256",
+  "KVITBIT_BLOB_DRIVER",
+  "KVITBIT_BOT_PROTECTION_MODE",
+  "KVITBIT_EDGE_RESTRICT_DIRECT_INGRESS",
+  "KVITBIT_EDGE_STATIC_CDN",
+  "KVITBIT_EDGE_WAF_PREVIEW",
+  "KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET",
+  "KVITBIT_ENABLE_MOBILE_SIGNING_KEY_SECRET",
+  "KVITBIT_ENABLE_RESEND_SECRET",
+  "KVITBIT_ENABLE_SECRETS_KEYS_SECRET",
+  "KVITBIT_ENABLE_SMTP_SECRET",
+  "KVITBIT_ENABLE_TURBO_CACHE",
+  "KVITBIT_FEEDBACK_GITHUB_REPO",
+  "KVITBIT_FEEDBACK_OWNER_EMAILS",
+  "KVITBIT_POSTHOG_HOST",
+  "KVITBIT_POSTHOG_KEY",
+  "KVITBIT_SECRETS_ACTIVE_KID",
+  "KVITBIT_SHARE_KEY_VERSION",
+  "KVITBIT_TRUSTED_PROXY_HOPS",
+  "KVITBIT_TURBO_CACHE_IMAGE",
+  "KVITBIT_TURBO_CACHE_MAX_INSTANCES",
+  "KVITBIT_TURBO_CACHE_TTL_DAYS",
+] as const;
+
+const originalInputs = [
   "KVITBIT_APP_ORIGIN",
   "KVITBIT_MAIL_ARCHIVE_BUCKET",
   "KVITBIT_MANAGE_RESEND_DOMAIN",
@@ -37,8 +63,11 @@ const releaseInputs = new Set([
   "KVITBIT_SERVER_MAX_INSTANCES",
   "KVITBIT_EMAIL_FROM",
   "KVITBIT_EMAIL_MODE",
-]);
+] as const;
 
+const releaseInputs = new Set<string>([...originalInputs, ...expandedInputs]);
+const replayVersionKey = "replayInputsVersion";
+const replayVersion = "1";
 const sealKey = "configSha256";
 const digestPattern = /^sha256:[a-f0-9]{64}$/;
 const revisionPattern = /^[a-z][a-z0-9-]{0,62}$/;
@@ -54,20 +83,39 @@ export const validateManifest = Effect.fn(function* (release: ReleaseManifest) {
   ) {
     return yield* failure("Invalid release ID, image digest, or Cloud Run revision");
   }
-  if (Arr.some(Record.keys(release.inputs), (key) => key !== sealKey && !releaseInputs.has(key))) {
+  if (
+    Arr.some(
+      Record.keys(release.inputs),
+      (key) => key !== sealKey && key !== replayVersionKey && !releaseInputs.has(key),
+    )
+  ) {
     return yield* failure("Release manifest contains an unsupported input");
+  }
+  const version = release.inputs[replayVersionKey];
+  if (version !== undefined && version !== replayVersion) {
+    return yield* failure("Release manifest contains an unsupported replay input version");
   }
 });
 
 const replayInputs = (release: ReleaseManifest) =>
   Record.filter(release.inputs, (_, key) => releaseInputs.has(key));
 
+// Older manifests sealed the newly pinned settings from the ambient deployment configuration.
+const replayKeys = (release: ReleaseManifest) =>
+  release.inputs[replayVersionKey] === replayVersion
+    ? releaseInputs
+    : new Set<string>([
+        ...originalInputs,
+        ...Arr.filter(expandedInputs, (key) => release.inputs[key] !== undefined),
+      ]);
+
 export const releaseReplayConfig = Effect.fn(function* (release: ReleaseManifest) {
   const ambient = yield* ConfigProvider.ConfigProvider;
+  const keys = replayKeys(release);
   const pinned = ConfigProvider.fromEnv({ env: replayInputs(release) });
   return ConfigProvider.make((path) => {
     const key = path[0];
-    const provider = releaseInputs.has(String(key)) ? pinned : ambient;
+    const provider = keys.has(String(key)) ? pinned : ambient;
     return provider.load(path);
   });
 });
@@ -89,7 +137,7 @@ export function makeAlchemyRelease(stage: string): AlchemyPort & {
     ).pipe(Effect.mapError(() => failure("Could not read release settings")));
     const recorded = {
       ...release,
-      inputs: { ...Record.getSomes(ambient), ...release.inputs },
+      inputs: { ...Record.getSomes(ambient), ...release.inputs, [replayVersionKey]: replayVersion },
     };
     const fingerprint = yield* runRelease(stage, "seal", recorded, recorded, false);
     if (!digestPattern.test(fingerprint)) {
@@ -111,13 +159,14 @@ export function makeAlchemyRelease(stage: string): AlchemyPort & {
       ),
     stage: (candidate, active) =>
       runRelease(stage, "apply", candidate, active, true).pipe(Effect.asVoid),
+    adopt: (release) => runRelease(stage, "adopt", release, release, false).pipe(Effect.asVoid),
     activate: (release) => runRelease(stage, "apply", release, release, false).pipe(Effect.asVoid),
   };
 }
 
 const runRelease = Effect.fn(function* (
   stage: string,
-  action: "seal" | "verify" | "plan" | "apply",
+  action: "seal" | "verify" | "plan" | "apply" | "adopt",
   release: ReleaseManifest,
   active: ReleaseManifest,
   staged: boolean,
@@ -147,7 +196,7 @@ const runRelease = Effect.fn(function* (
   return yield* command(
     [
       "env",
-      ...Arr.flatMap([...releaseInputs], (key) => ["-u", key]),
+      ...Arr.flatMap([...replayKeys(release)], (key) => ["-u", key]),
       ...overrides,
       "bun",
       "--no-env-file",

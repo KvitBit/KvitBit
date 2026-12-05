@@ -3,6 +3,7 @@ import * as BunRuntime from "@effect/platform-bun/BunRuntime";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -13,7 +14,13 @@ import { makeAlchemyRelease, releaseReplayConfig, validateManifest } from "./alc
 import { makeCloudRun } from "./cloud-run";
 import { makeConvergence } from "./convergence";
 import { checkConsoleDrift, checkMigrationEndpoint, checkNeon } from "./drift";
-import { makeGcsLedger, ReleaseManifest } from "./ledger";
+import {
+  makeGcsLedger,
+  type ReleaseError,
+  type ReleaseLedger,
+  type ReleaseLedgerPort,
+  ReleaseManifest,
+} from "./ledger";
 import { makeMigrations } from "./migrations";
 import { makeNeonSnapshots } from "./neon-snapshot";
 import { makeReleaseOrchestrator } from "./orchestrator";
@@ -47,51 +54,56 @@ Set KVITBIT_CANDIDATE_PROBE_COMMAND when this runner cannot reach the tagged
 Cloud Run URL. The executable receives the tagged /readyz URL as its only
 argument and must return the actual response JSON on stdout.`;
 
-const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
-  const stage = yield* config(Config.String("KVITBIT_STAGE"));
-  const project = yield* config(Config.String("KVITBIT_GCP_PROJECT_ID"));
-  const region = yield* config(Config.String("KVITBIT_GCP_REGION"));
+const loadTarget = Config.all({
+  stage: Config.String("KVITBIT_STAGE"),
+  project: Config.String("KVITBIT_GCP_PROJECT_ID"),
+  region: Config.String("KVITBIT_GCP_REGION"),
+});
+
+const accessToken = config(Config.String("GOOGLE_ACCESS_TOKEN").pipe(Config.withDefault(""))).pipe(
+  Effect.filterOrElse(
+    (token) => token !== "",
+    () => command(["gcloud", "auth", "print-access-token"]),
+  ),
+);
+
+const loadLedger = Effect.fn(function* (stage: string) {
   const bucket = yield* config(Config.String("KVITBIT_ALCHEMY_STATE_BUCKET"));
   const object = yield* config(
     Config.String("KVITBIT_RELEASE_LEDGER_OBJECT").pipe(
       Config.withDefault(`release/${stage}.json`),
     ),
   );
-  const target = { stage, project, region };
-  const ledger = makeGcsLedger({
-    bucket,
-    object,
-    accessToken: config(Config.String("GOOGLE_ACCESS_TOKEN").pipe(Config.withDefault(""))).pipe(
-      Effect.filterOrElse(
-        (token) => token !== "",
-        () => command(["gcloud", "auth", "print-access-token"]),
-      ),
-    ),
-  });
-  const alchemy = makeAlchemyRelease(stage);
+  return makeGcsLedger({ bucket, object, accessToken });
+});
+
+const neonCredentials = config(
+  Config.all({
+    project: Config.String("NEON_PROJECT_ID"),
+    branch: Config.String("NEON_BRANCH_ID"),
+    apiKey: Config.String("NEON_API_KEY"),
+  }),
+);
+
+const createSnapshot = Effect.fn(function* (candidate: ReleaseManifest) {
+  const credentials = yield* neonCredentials;
+  const retention = yield* config(
+    Config.Int("KVITBIT_NEON_SNAPSHOT_RETENTION").pipe(Config.withDefault(5)),
+  );
+  yield* makeNeonSnapshots({ ...credentials, retention }).create(candidate);
+});
+
+const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
+  const target = yield* config(loadTarget);
+  const ledger = yield* loadLedger(target.stage);
+  const alchemy = makeAlchemyRelease(target.stage);
   const cloudRun = makeCloudRun({ target });
   const http = yield* HttpClient.HttpClient;
   const convergence = makeConvergence(target);
-  const neon = Effect.gen(function* () {
-    return {
-      project: yield* config(Config.String("NEON_PROJECT_ID")),
-      branch: yield* config(Config.String("NEON_BRANCH_ID")),
-      apiKey: yield* config(Config.String("NEON_API_KEY")),
-    };
-  });
-
   const release = makeReleaseOrchestrator({
     ledger,
     alchemy,
-    snapshots: {
-      create: Effect.fn(function* (candidate) {
-        const credentials = yield* neon;
-        const retention = yield* config(
-          Config.Int("KVITBIT_NEON_SNAPSHOT_RETENTION").pipe(Config.withDefault(5)),
-        );
-        yield* makeNeonSnapshots({ ...credentials, retention }).create(candidate);
-      }),
-    },
+    snapshots: { create: createSnapshot },
     migrations: makeMigrations(fs),
     convergence: {
       verify: (manifest) => convergence.verify(manifest).pipe(withReleaseConfig(manifest)),
@@ -109,7 +121,7 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
           Effect.provideService(HttpClient.HttpClient, http),
           withReleaseConfig(active),
         );
-        const credentials = yield* neon;
+        const credentials = yield* neonCredentials;
         const identity = yield* productionDatabaseIdentity(target.stage, credentials);
         yield* checkNeon(credentials.project, credentials.branch, credentials.apiKey);
         if (candidate !== undefined && candidate.releaseId !== active.releaseId) {
@@ -122,16 +134,54 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
   });
   const adoptActive = Effect.fn(function* (manifest: ReleaseManifest) {
     yield* alchemy.verify(manifest);
-    yield* cloudRun.observeActive(manifest).pipe(withReleaseConfig(manifest));
-    yield* ledger.write("0", {
-      phase: "rolling_back",
-      lkgManifest: manifest,
-      history: [],
-      candidateManifest: manifest,
-    });
+    yield* seedAdoption(
+      ledger,
+      manifest,
+      Effect.asVoid(cloudRun.observeActive(manifest).pipe(withReleaseConfig(manifest))),
+    );
     yield* release.rollback(manifest.releaseId);
   });
   return { release, adoptActive };
+});
+
+const checkAdoption = (state: ReleaseLedger, manifest: ReleaseManifest) =>
+  state.phase === "rolling_back" &&
+  state.adopting === true &&
+  Equal.equals(state.lkgManifest, manifest) &&
+  Equal.equals(state.candidateManifest, manifest)
+    ? Effect.void
+    : failure("Release ledger already belongs to a different operation");
+
+export const seedAdoption = Effect.fn(function* (
+  ledger: ReleaseLedgerPort,
+  manifest: ReleaseManifest,
+  observeActive: Effect.Effect<void, ReleaseError>,
+) {
+  const current = yield* ledger.read.pipe(
+    Effect.catchIf(
+      (error) => error.message === "GCS release ledger request returned 404",
+      () => Effect.undefined,
+    ),
+  );
+  if (current !== undefined) return yield* checkAdoption(current, manifest);
+
+  yield* observeActive;
+  yield* ledger
+    .write("0", {
+      phase: "rolling_back",
+      adopting: true,
+      lkgManifest: manifest,
+      history: [],
+      candidateManifest: manifest,
+    })
+    .pipe(
+      Effect.catch((error) =>
+        ledger.read.pipe(
+          Effect.mapError(() => error),
+          Effect.tap((state) => checkAdoption(state, manifest)),
+        ),
+      ),
+    );
 });
 
 const withReleaseConfig = (manifest: ReleaseManifest) =>
@@ -154,53 +204,59 @@ const productionDatabaseIdentity = Effect.fn(function* (
   return yield* config(expectedNeonDatabase);
 });
 
-const run = Effect.fn(function* (args: readonly string[]) {
+const readInput = (fs: FileSystem.FileSystem, file: string) =>
+  fs
+    .readFileString(file)
+    .pipe(Effect.mapError(() => failure("Could not read the release CLI input file")));
+
+const runManifestCommand = Effect.fn(function* (
+  fs: FileSystem.FileSystem,
+  action: "seal-manifest" | "adopt-active" | "deploy",
+  operand: string | undefined,
+) {
+  if (operand === undefined) return yield* failure(usage);
+  const manifest = yield* readInput(fs, operand).pipe(
+    Effect.flatMap(json),
+    Effect.flatMap(decode(ReleaseManifest, "Invalid release manifest")),
+  );
+  if (action === "seal-manifest") return yield* printSealedManifest(manifest);
+
+  yield* validateManifest(manifest);
+  const { release, adoptActive } = yield* loadRelease(fs);
+  if (action === "adopt-active") yield* adoptActive(manifest);
+  else yield* release.deploy(manifest);
+});
+
+const runLedgerCommand = Effect.fn(function* (
+  fs: FileSystem.FileSystem,
+  action: "rollback" | "drift-check",
+  operand: string | undefined,
+) {
+  if (action === "drift-check" && operand !== undefined) return yield* failure(usage);
+  const { release } = yield* loadRelease(fs);
+  if (action === "rollback") yield* release.rollback(operand);
+  else yield* release.driftCheck;
+});
+
+export const runReleaseCli = Effect.fn(function* (args: readonly string[]) {
   const [action, operand, ...extra] = args;
-  const fs = yield* FileSystem.FileSystem;
-  const read = (file: string) =>
-    fs
-      .readFileString(file)
-      .pipe(Effect.mapError(() => failure("Could not read the release CLI input file")));
   if (action === "--help" || action === "-h") {
     process.stdout.write(`${usage}\n`);
     return;
   }
   if (extra.length > 0) return yield* failure(usage);
-
+  const fs = yield* FileSystem.FileSystem;
   switch (action) {
     case "plan-adopt-gate":
       if (operand === undefined) return yield* failure(usage);
-      yield* read(operand).pipe(Effect.flatMap(gateAdoptionPlan));
-      return;
+      return yield* readInput(fs, operand).pipe(Effect.flatMap(gateAdoptionPlan));
     case "seal-manifest":
     case "adopt-active":
-    case "deploy": {
-      if (operand === undefined) return yield* failure(usage);
-      const manifest = yield* read(operand).pipe(
-        Effect.flatMap(json),
-        Effect.flatMap(decode(ReleaseManifest, "Invalid release manifest")),
-      );
-      if (action === "seal-manifest") {
-        yield* printSealedManifest(manifest);
-        return;
-      }
-      yield* validateManifest(manifest);
-      const { release, adoptActive } = yield* loadRelease(fs);
-      if (action === "adopt-active") yield* adoptActive(manifest);
-      else yield* release.deploy(manifest);
-      return;
-    }
-    case "rollback": {
-      const { release } = yield* loadRelease(fs);
-      yield* release.rollback(operand);
-      return;
-    }
-    case "drift-check": {
-      if (operand !== undefined) return yield* failure(usage);
-      const { release } = yield* loadRelease(fs);
-      yield* release.driftCheck;
-      return;
-    }
+    case "deploy":
+      return yield* runManifestCommand(fs, action, operand);
+    case "rollback":
+    case "drift-check":
+      return yield* runLedgerCommand(fs, action, operand);
     default:
       return yield* failure(usage);
   }
@@ -217,7 +273,7 @@ const printSealedManifest = Effect.fn(function* (draft: ReleaseManifest) {
 
 if (import.meta.main) {
   BunRuntime.runMain(
-    run(process.argv.slice(2)).pipe(
+    runReleaseCli(process.argv.slice(2)).pipe(
       // @effect-diagnostics-next-line strictEffectProvide:off -- CLI entry point.
       Effect.provide(Layer.merge(BunFileSystem.layer, FetchHttpClient.layer)),
       Effect.catch((error) =>

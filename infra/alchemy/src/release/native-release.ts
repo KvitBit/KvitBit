@@ -1,7 +1,7 @@
 import * as BunRuntime from "@effect/platform-bun/BunRuntime";
 import * as Alchemist from "alchemy/Alchemist";
 import * as Effect from "effect/Effect";
-import { gateNativeDeploymentPlan } from "./plan-gate";
+import { gateNativeAdoptionPlan, gateNativeDeploymentPlan } from "./plan-gate";
 import { releaseConfigurationFingerprint } from "./replay-config";
 import { failure } from "./support";
 
@@ -16,25 +16,27 @@ const run = Effect.fn(function* (args: readonly string[]) {
     return yield* failure("Effective release configuration differs from the stored manifest");
   }
   if (action === "verify") return;
-  if ((action !== "plan" && action !== "apply") || stage === undefined) {
+  if ((action !== "plan" && action !== "apply" && action !== "adopt") || stage === undefined) {
     return yield* failure("Invalid native release command");
   }
   const stack = yield* Alchemist.importStack("alchemy.run.ts");
-  return yield* executeReleasePlan(stack, stage, action === "apply");
+  return yield* executeReleasePlan(stack, stage, action !== "plan", action === "adopt");
 });
 
 export const executeReleasePlan = Effect.fn(function* <A, R>(
   stack: Alchemist.ConfiguredStack<A, R>,
   stage: string,
   apply: boolean,
+  adopting = false,
 ) {
   const plan = yield* Alchemist.plan({
     operation: "deploy",
+    adopt: adopting,
     stack,
     stage,
     envFile: "/dev/null",
   });
-  yield* gateNativeDeploymentPlan(plan.native);
+  yield* adopting ? gateNativeAdoptionPlan(plan.native) : gateNativeDeploymentPlan(plan.native);
   if (apply) return yield* Effect.asVoid(Alchemist.apply(plan));
 });
 

@@ -48,6 +48,39 @@ test("applies the gated beta.88 plan once and refuses a protected deletion", asy
   expect(writes).toBe(1);
 });
 
+test("strict native adoption refuses deletion of an otherwise replaceable runner", async () => {
+  const Instance =
+    Resource<Resource<"GCP.Compute.Instance", { name: string }, { id: string }>>(
+      "GCP.Compute.Instance",
+    );
+  let deletes = 0;
+  const providers = Provider.effect(
+    Instance,
+    Effect.succeed({
+      reconcile: () => Effect.succeed({ id: "fixture" }),
+      delete: () =>
+        Effect.sync(() => {
+          deletes++;
+        }),
+    }),
+  );
+  const state = State.inMemoryState();
+  const full = Stack.Stack(
+    "RunnerFixture",
+    { state, providers },
+    Instance("KvitbitRunner0", { name: "fixture" }).pipe(Effect.asVoid),
+  );
+  const empty = Stack.Stack("RunnerFixture", { state, providers }, Effect.void);
+  await Effect.gen(function* () {
+    yield* executeReleasePlan(full, "test", true, true);
+    const rejected = yield* Effect.exit(executeReleasePlan(empty, "test", true, true));
+    expect(rejected).toMatchObject({ _tag: "Failure" });
+    expect(deletes).toBe(0);
+    yield* executeReleasePlan(empty, "test", true);
+    expect(deletes).toBe(1);
+  }).pipe(Effect.provide(Alchemist.layer()), Effect.scoped, Effect.runPromise);
+});
+
 const script = `
 import * as Effect from "effect/Effect";
 import { makeAlchemyRelease } from "./src/release/alchemy";
@@ -92,19 +125,26 @@ test("replays recorded inputs across processes and rejects changes to invariant 
     KVITBIT_SERVER_MIN_INSTANCES: "1",
     KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS: "false",
     GOOGLE_ACCESS_TOKEN: "synthetic-credential",
+    KVITBIT_ALERT_EMAIL: "old@example.test",
   };
   const sealed = await runProcess("seal", manifest, env);
   expect(sealed).toMatchObject({ code: 0 });
   expect(sealed.output).toContain('"KVITBIT_SERVER_MIN_INSTANCES":"1"');
   expect(sealed.output).toContain('"KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS":"false"');
   expect(sealed.output).not.toContain("synthetic-credential");
+  expect(sealed.output).toContain('"KVITBIT_ALERT_EMAIL":"old@example.test"');
   const recorded = sealed.output;
   const changed = {
     ...env,
     GOOGLE_ACCESS_TOKEN: "rotated-credential",
+    KVITBIT_ALERT_EMAIL: "new@example.test",
     KVITBIT_SERVER_MIN_INSTANCES: "4",
     KVITBIT_ENABLE_GITHUB_OAUTH_SECRETS: "true",
   };
+  const candidate = await runProcess("seal", manifest, changed);
+  expect(candidate).toMatchObject({ code: 0 });
+  expect(candidate.output).toContain('"KVITBIT_ALERT_EMAIL":"new@example.test"');
+  expect(await runProcess("verify", candidate.output, env)).toMatchObject({ code: 0 });
   expect(await runProcess("verify", recorded, changed)).toMatchObject({ code: 0 });
   expect(
     await runProcess("verify", recorded, {

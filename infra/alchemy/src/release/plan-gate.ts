@@ -72,3 +72,18 @@ export const gateNativeDeploymentPlan = Effect.fn(function* (plan: DeploymentPla
     }
   }
 });
+
+const hasDeletion = <A>(nodes: Record.ReadonlyRecord<string, A | undefined>) =>
+  Arr.some(Record.values(nodes), (node) => node !== undefined);
+
+export const gateNativeAdoptionPlan = Effect.fn(function* (plan: DeploymentPlan) {
+  const replacing = Arr.some(
+    Record.values(plan.resources),
+    (node) => node.action === "replace" || node.state?.status === "replaced",
+  );
+  if (replacing || hasDeletion(plan.deletions) || hasDeletion(plan.actionDeletions)) {
+    return yield* failure(
+      "Adoption requires an Alchemy plan without resource removals or replacements",
+    );
+  }
+});
