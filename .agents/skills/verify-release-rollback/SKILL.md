@@ -61,9 +61,7 @@ A crash after the traffic shift leaves the old LKG pinned in the ledger. A subse
 | `restore-old-schema` | Restore the schema recorded by the LKG manifest. | `RollbackPreservesSchema` |
 | `stale-heal` | Accept an old ledger read during recovery. | `RecoveryReadsCurrentGeneration` |
 | `skip-post-smoke` | Commit LKG immediately after shifting traffic. | `LkgRequiresPostSmoke` |
-| `no-auto-heal` | Disable recovery after a crash. | `RecoveryReadsCurrentGeneration` | Recovery claims use the current observed ledger generation. |
-| `LkgRequiresPostSmoke` | Every LKG change follows a successful post-shift smoke test. |
-| `EventuallySettled` |
+| `no-auto-heal` | Disable recovery after a crash. | `EventuallySettled` |
 
 ## Bounds and assumptions
 
