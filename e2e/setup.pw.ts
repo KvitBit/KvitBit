@@ -13,15 +13,14 @@ setup("verify preview readiness and initialize run context", async ({ request })
   const env = loadE2EEnvironment();
   fs.mkdirSync(env.artifactsDir, { recursive: true });
 
-  const [healthz, readyz, robots] = await Promise.all([
-    request.get(`${env.baseUrl}/healthz`),
+  // Cloud Run reserves external /healthz at GFE; /readyz exercises both process liveness and DB connectivity.
+  const [readyz, robots] = await Promise.all([
     request.get(`${env.baseUrl}/readyz`),
     request.get(`${env.baseUrl}/robots.txt`),
   ]);
 
-  expect(healthz.ok(), `/healthz returned ${healthz.status()}`).toBe(true);
   expect(readyz.ok(), `/readyz returned ${readyz.status()}`).toBe(true);
-  expect(robots.ok()).toBe(true);
+  expect(robots.ok(), `/robots.txt returned ${robots.status()}`).toBe(true);
   expect(await robots.text()).toContain("Disallow: /");
 
   const mailpit = new MailpitClient(env);
