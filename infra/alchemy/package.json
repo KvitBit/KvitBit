@@ -11,7 +11,7 @@
     "test:selfhost": "bun test test/selfhost.test.ts",
     "test:stack": "bun test test/stack.test.ts",
     "test:mail": "bun test test/mail-forwarder.test.ts",
-    "test:infra": "bun test test/bootstrap-stage.test.ts test/monitoring-provider.test.ts test/preview.test.ts test/turbo-cache.test.ts test/custom-providers.test.ts test/neon.test.ts test/release-adapters.test.ts test/release-cli.test.ts test/release-cloud-run.test.ts test/release-convergence.test.ts test/release-drift.test.ts test/release-ledger.test.ts test/release-replay.test.ts test/release.test.ts",
+    "test:infra": "bun test test/bootstrap-stage.test.ts test/monitoring-provider.test.ts test/preview.test.ts test/turbo-cache.test.ts test/custom-providers.test.ts test/neon.test.ts test/state-encryption.test.ts test/release-adapters.test.ts test/release-cli.test.ts test/release-cloud-run.test.ts test/release-convergence.test.ts test/release-drift.test.ts test/release-ledger.test.ts test/release-replay.test.ts test/release.test.ts",
     "plan": "bunx alchemy plan",
     "release": "bun src/release/cli.ts",
     "deploy": "bunx alchemy deploy",
