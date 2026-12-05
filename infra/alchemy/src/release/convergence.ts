@@ -9,6 +9,11 @@ import type { CloudRunTarget } from "./cloud-run";
 import type { ConvergencePort } from "./orchestrator";
 import { command, config, decode, failure, json } from "./support";
 
+class StaleAcknowledgement extends Schema.TaggedError<
+  StaleAcknowledgement,
+  { readonly brand: unique symbol }
+>()("StaleAcknowledgement", {}) {}
+
 const whitespace = /\s+/;
 
 const instanceMetadata = decode(
@@ -23,7 +28,7 @@ const instanceMetadata = decode(
 
 type ConvergenceTarget = CloudRunTarget & { readonly shell?: typeof command };
 
-const instance = Effect.fn(
+const describeTarget = Effect.fn(
   function* (
     target: ConvergenceTarget,
     name: string,
@@ -55,26 +60,53 @@ const instance = Effect.fn(
       return yield* failure(`Incomplete release metadata on ${name}`);
     }
 
-    const probe = shell([
-      "gcloud",
-      "compute",
-      "instances",
-      "get-guest-attributes",
-      name,
-      ...flags,
-      mailbox ? "--query-path=kvitbit/mail-active-target" : "--query-path=kvitbit/active-target",
-      "--format=value(value)",
-    ]).pipe(
-      Effect.flatMap((observed) =>
-        observed === Arr.join(mailbox ? expected : [digest, ...expected], "|")
-          ? Effect.void
-          : failure(`Release target has not converged on ${name}`),
-      ),
-    );
-    yield* probe;
+    return Arr.join(mailbox ? expected : [digest, ...expected], "|");
   },
   Effect.retry({ schedule: Schedule.spaced("10 seconds"), times: 17 }),
 );
+
+const instance = Effect.fn(function* (
+  target: ConvergenceTarget,
+  name: string,
+  zone: string,
+  mailbox: boolean,
+  digest: string,
+) {
+  const flags = ["--project", target.project, "--zone", zone] as const;
+  const shell = target.shell ?? command;
+  const expected = yield* describeTarget(target, name, zone, mailbox, digest);
+  const probe = shell([
+    "gcloud",
+    "compute",
+    "instances",
+    "get-guest-attributes",
+    name,
+    ...flags,
+    mailbox ? "--query-path=kvitbit/mail-active-target" : "--query-path=kvitbit/active-target",
+    "--format=value(value)",
+  ]).pipe(
+    Effect.flatMap((observed) =>
+      observed === expected ? Effect.void : Effect.fail(StaleAcknowledgement.make({})),
+    ),
+  );
+  const recheck = probe.pipe(Effect.retry({ schedule: Schedule.spaced("10 seconds"), times: 17 }));
+  const verify = mailbox
+    ? recheck
+    : probe.pipe(
+        Effect.retry({ schedule: Schedule.spaced("10 seconds"), times: 11 }),
+        // This port is called by release staging, promotion, and rollback.
+        Effect.catchTag("StaleAcknowledgement", () =>
+          shell(["gcloud", "compute", "instances", "reset", name, ...flags, "--quiet"]).pipe(
+            Effect.andThen(recheck),
+          ),
+        ),
+      );
+  yield* verify.pipe(
+    Effect.catchTag("StaleAcknowledgement", () =>
+      failure(`Release target has not converged on ${name}`),
+    ),
+  );
+});
 
 const verifyRunnerInventory = Effect.fn(function* (target: ConvergenceTarget, zone: string) {
   const shell = target.shell ?? command;

@@ -66,7 +66,11 @@
         "src/**",
         "test/bootstrap-stage.test.ts",
         "test/monitoring-provider.test.ts",
-        "test/turbo-cache.test.ts"
+        "test/turbo-cache.test.ts",
+        "test/custom-providers.test.ts",
+        "test/neon.test.ts",
+        "test/release*.test.ts",
+        "$TURBO_ROOT$/formal/release/**"
       ],
       "env": ["TZ"],
       "passThroughEnv": ["CI"],

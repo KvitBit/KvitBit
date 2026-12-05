@@ -5,6 +5,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 import { makeConvergence } from "../src/release/convergence";
+import { failure } from "../src/release/support";
 
 const cloud = { stage: "prod", project: "project", region: "region" };
 const release = {
@@ -66,4 +67,72 @@ test("rejects a runner fleet missing its configured instance", async () => {
   await expect(
     convergence.verify(release).pipe(Effect.provide(config), Effect.runPromise),
   ).rejects.toThrow("Deployed Kvitbit runners differ");
+});
+
+test.each([true, false])(
+  "resets a stale runner once and rechecks its acknowledgement (converges=%s)",
+  async (converges) => {
+    const resetAfter: number[] = [];
+    let probes = 0;
+    const convergence = makeConvergence({
+      ...cloud,
+      shell: (args) =>
+        Effect.sync(() => {
+          switch (args[3]) {
+            case "list":
+              return "kvitbit-prod-runner-0";
+            case "describe":
+              return JSON.stringify({ status: "RUNNING", metadata: { items: metadata.runner } });
+            case "reset":
+              resetAfter.push(probes);
+              return "";
+            default:
+              probes++;
+              return resetAfter.length === 1 && converges ? "sha256:fixture|runner-config" : "";
+          }
+        }),
+    });
+    const result = await Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(
+        convergence.verify({ ...release, inputs: { KVITBIT_MAIL_DOMAIN: "" } }).pipe(Effect.result),
+      );
+      yield* TestClock.adjust("5 minutes");
+      return yield* Fiber.join(fiber);
+    }).pipe(Effect.provide(Layer.merge(config, TestClock.layer())), Effect.runPromise);
+    expect(result._tag).toBe(converges ? "Success" : "Failure");
+    expect(resetAfter).toEqual([12]);
+    expect(probes).toBe(converges ? 13 : 30);
+  },
+);
+test("does not reset after repeated guest-attribute command failures", async () => {
+  let resets = 0;
+  const convergence = makeConvergence({
+    ...cloud,
+    shell: (args) => {
+      switch (args[3]) {
+        case "list":
+          return Effect.succeed("kvitbit-prod-runner-0");
+        case "describe":
+          return Effect.sync(() =>
+            JSON.stringify({ status: "RUNNING", metadata: { items: metadata.runner } }),
+          );
+        case "reset":
+          return Effect.sync(() => {
+            resets++;
+            return "";
+          });
+        default:
+          return Effect.fail(failure("gcloud failed"));
+      }
+    },
+  });
+  const result = await Effect.gen(function* () {
+    const fiber = yield* Effect.forkChild(
+      convergence.verify({ ...release, inputs: { KVITBIT_MAIL_DOMAIN: "" } }).pipe(Effect.result),
+    );
+    yield* TestClock.adjust("5 minutes");
+    return yield* Fiber.join(fiber);
+  }).pipe(Effect.provide(Layer.merge(config, TestClock.layer())), Effect.runPromise);
+  expect(result).toMatchObject({ _tag: "Failure", failure: { message: "gcloud failed" } });
+  expect(resets).toBe(0);
 });

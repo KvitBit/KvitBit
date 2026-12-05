@@ -41,6 +41,7 @@ export interface CloudRunTarget {
 export function makeCloudRun(options: {
   readonly target: CloudRunTarget;
   readonly shell?: typeof command;
+  readonly fetcher?: Fetcher;
 }): HealthProbePort & {
   readonly check: HealthProbePort["active"];
   readonly observeActive: HealthProbePort["active"];
@@ -88,7 +89,19 @@ export function makeCloudRun(options: {
     const origin =
       release.inputs["KVITBIT_APP_ORIGIN"] ??
       (yield* config(Config.String("KVITBIT_APP_ORIGIN").pipe(Config.withDefault(""))));
-    yield* probe(active(release, pinned).pipe(Effect.map((url) => origin || url)));
+    yield* probe(
+      active(release, pinned).pipe(Effect.map((url) => origin || url)),
+      Effect.fn(function* (url) {
+        yield* ready(url, "", options.fetcher);
+        yield* staticMount(url, "/", "text/html", options.fetcher);
+        yield* staticMount(
+          url,
+          "/app/manifest.webmanifest",
+          "application/manifest+json",
+          options.fetcher,
+        );
+      }),
+    );
   });
 
   return {
@@ -96,7 +109,7 @@ export function makeCloudRun(options: {
       const transport = yield* config(
         Config.String("KVITBIT_CANDIDATE_PROBE_COMMAND").pipe(Config.withDefault("")),
       );
-      yield* probe(candidate(release, serving), transport);
+      yield* probe(candidate(release, serving), (url) => ready(url, transport, options.fetcher));
     }),
     active: (release) => smokeActive(release, true),
     observeActive: (release) => smokeActive(release, false),
@@ -138,12 +151,14 @@ const verifyImage = Effect.fn(function* (
   }
 });
 
-const ready = Effect.fn(function* (origin: string, transport: string) {
+type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
+
+const ready = Effect.fn(function* (origin: string, transport: string, fetcher?: Fetcher) {
   const url = new URL("/readyz", origin).href;
   const body =
     transport !== ""
       ? command([transport, url]).pipe(Effect.flatMap(json))
-      : request(url, {}).pipe(Effect.flatMap(responseJson));
+      : request(url, {}, fetcher).pipe(Effect.flatMap(responseJson));
   const readiness = yield* body.pipe(
     Effect.flatMap(
       decode(Schema.Struct({ status: Schema.Literal("ok") }), "Release readiness is unhealthy"),
@@ -152,9 +167,26 @@ const ready = Effect.fn(function* (origin: string, transport: string) {
   return readiness.status;
 });
 
-const probe = (check: Effect.Effect<string, ReleaseError>, transport = "") =>
+const staticMount = Effect.fn(function* (
+  origin: string,
+  path: string,
+  mediaType: string,
+  fetcher?: Fetcher,
+) {
+  const response = yield* request(new URL(path, origin).href, {}, fetcher);
+  const [mediaTypeHeader] = Str.split(response.headers.get("content-type") ?? "", ";");
+  const actual = Str.toLowerCase(Str.trim(mediaTypeHeader));
+  if (response.status !== 200 || actual !== mediaType) {
+    return yield* failure(`Release smoke expected HTTP 200 and ${mediaType} on ${path}`);
+  }
+});
+
+const probe = (
+  check: Effect.Effect<string, ReleaseError>,
+  smoke: (origin: string) => Effect.Effect<unknown, ReleaseError>,
+) =>
   check.pipe(
-    Effect.flatMap((url) => ready(url, transport)),
+    Effect.flatMap(smoke),
     Effect.retry({ schedule: Schedule.spaced("5 seconds"), times: 12 }),
     Effect.asVoid,
   );

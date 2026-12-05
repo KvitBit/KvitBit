@@ -468,6 +468,7 @@
         "scripts/biome-etsx.mjs",
         "scripts/check-import-cycles.mjs",
         "scripts/crapload-config.test.ts",
+        "scripts/check-migration-compat*.ts",
         "scripts/coverage.ts",
         "scripts/crapload-crap.ts",
         "crapload.config.json",
