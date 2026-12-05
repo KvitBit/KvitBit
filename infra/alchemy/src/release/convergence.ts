@@ -1,0 +1,114 @@
+import * as Arr from "effect/Array";
+import * as Config from "effect/Config";
+import * as Effect from "effect/Effect";
+import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
+import type { CloudRunTarget } from "./cloud-run";
+import type { ConvergencePort } from "./orchestrator";
+import { command, config, decode, failure, json } from "./support";
+
+const whitespace = /\s+/;
+
+const instanceMetadata = decode(
+  Schema.Struct({
+    metadata: Schema.Struct({
+      items: Schema.Array(Schema.Struct({ key: Schema.String, value: Schema.String })),
+    }),
+  }),
+  "Invalid Compute Engine instance metadata",
+);
+
+const instance = Effect.fn(function* (
+  project: string,
+  name: string,
+  zone: string,
+  mailbox: boolean,
+  digest: string,
+) {
+  const flags = ["--project", project, "--zone", zone] as const;
+  const { metadata } = yield* command([
+    "gcloud",
+    "compute",
+    "instances",
+    "describe",
+    name,
+    ...flags,
+    "--format=json(metadata.items)",
+  ]).pipe(Effect.flatMap(json), Effect.flatMap(instanceMetadata));
+  const values = new Map(Arr.map(metadata.items, ({ key, value }) => [key, value] as const));
+  const keys = mailbox
+    ? ["kvitbit-mail-image-digest", "kvitbit-mail-config-sha", "kvitbit-mail-script-sha"]
+    : ["kvitbit-worker-config-sha"];
+  const expected = Arr.map(keys, (key) => values.get(key) ?? "");
+  if (
+    Arr.some(expected, (value) => value === "") ||
+    (!mailbox && values.get("kvitbit-image-digest") !== digest)
+  ) {
+    return yield* failure(`Incomplete release metadata on ${name}`);
+  }
+
+  const probe = command([
+    "gcloud",
+    "compute",
+    "instances",
+    "get-guest-attributes",
+    name,
+    ...flags,
+    mailbox ? "--query-path=kvitbit/mail-active-target" : "--query-path=kvitbit/active-target",
+    "--format=value(value)",
+  ]).pipe(
+    Effect.flatMap((observed) =>
+      observed === Arr.join(mailbox ? expected : [digest, ...expected], "|")
+        ? Effect.void
+        : failure(`Release target has not converged on ${name}`),
+    ),
+  );
+  yield* probe.pipe(Effect.retry({ schedule: Schedule.spaced("10 seconds"), times: 17 }));
+});
+
+export function makeConvergence(target: CloudRunTarget): ConvergencePort {
+  return {
+    verify: Effect.fn(function* (release) {
+      const zone = yield* config(Config.String("KVITBIT_GCP_ZONE"));
+      const names = yield* command([
+        "gcloud",
+        "compute",
+        "instances",
+        "list",
+        "--project",
+        target.project,
+        "--zones",
+        zone,
+        `--filter=labels.app=kvitbit AND labels.stage=${target.stage} AND labels.workload=runner`,
+        "--format=value(name)",
+      ]);
+      if (names === "") return yield* failure("No Kvitbit runner instances found");
+      yield* Effect.forEach(
+        Str.split(names, whitespace),
+        (name) => instance(target.project, name, zone, false, release.imageDigest),
+        {
+          concurrency: 4,
+          discard: true,
+        },
+      );
+      const mailDomain =
+        release.inputs["KVITBIT_MAIL_DOMAIN"] ??
+        (yield* config(Config.String("KVITBIT_MAIL_DOMAIN").pipe(Config.withDefault(""))));
+      if (mailDomain !== "") {
+        const mailZone =
+          release.inputs["KVITBIT_MAIL_ZONE"] ??
+          (yield* config(
+            Config.String("KVITBIT_MAIL_ZONE").pipe(Config.withDefault("us-east1-b")),
+          ));
+        yield* instance(
+          target.project,
+          `kvitbit-${target.stage}-mail-ingress`,
+          mailZone || "us-east1-b",
+          true,
+          release.imageDigest,
+        );
+      }
+    }),
+  };
+}

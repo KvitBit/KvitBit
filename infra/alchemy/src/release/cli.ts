@@ -1,0 +1,155 @@
+import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
+import * as BunRuntime from "@effect/platform-bun/BunRuntime";
+import * as Config from "effect/Config";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import { makeAlchemyRelease, validateManifest } from "./alchemy";
+import { makeCloudRun } from "./cloud-run";
+import { makeConvergence } from "./convergence";
+import { checkConsoleDrift, checkNeon } from "./drift";
+import { makeGcsLedger, ReleaseManifest } from "./ledger";
+import { makeMigrations } from "./migrations";
+import { makeNeonSnapshots } from "./neon-snapshot";
+import { makeReleaseOrchestrator } from "./orchestrator";
+import { gateAdoptionPlan } from "./plan-gate";
+import { config, decode, failure, json } from "./support";
+
+const usage = `Usage: bun infra/alchemy/src/release/cli.ts <command>
+  deploy <manifest.json>
+  rollback [release-id]
+  drift-check
+  plan-adopt-gate <plan-output-file>
+
+The existing release ledger defaults to release/<stage>.json in
+KVITBIT_ALCHEMY_STATE_BUCKET. Override its path with KVITBIT_RELEASE_LEDGER_OBJECT.
+For initial adoption, verify the live pinned revision, image digest and
+readiness, then CAS-seed the ledger using makeGcsLedger.write("0", ...) with
+phase idle, the verified LKG manifest, a null candidate, and empty history.
+Use the normal Alchemy stack settings and GOOGLE_ACCESS_TOKEN. Deploy and
+drift-check also use NEON_PROJECT_ID, NEON_BRANCH_ID, and NEON_API_KEY.
+Deploy reads DATABASE_URL_UNPOOLED for migration detection and execution.
+KVITBIT_NEON_SNAPSHOT_RETENTION defaults to 5.
+For Resend parity, set KVITBIT_RESEND_DOMAIN_ID and KVITBIT_RESEND_DOMAIN.
+
+Deploy and rollback must share an external lock, such as a CI concurrency group.
+Set KVITBIT_CANDIDATE_PROBE_COMMAND when this runner cannot reach the tagged
+Cloud Run URL. The executable receives the tagged /readyz URL as its only
+argument and must return the actual response JSON on stdout.`;
+
+const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
+  const stage = yield* config(Config.String("KVITBIT_STAGE"));
+  const project = yield* config(Config.String("KVITBIT_GCP_PROJECT_ID"));
+  const region = yield* config(Config.String("KVITBIT_GCP_REGION"));
+  const bucket = yield* config(Config.String("KVITBIT_ALCHEMY_STATE_BUCKET"));
+  const object = yield* config(
+    Config.String("KVITBIT_RELEASE_LEDGER_OBJECT").pipe(
+      Config.withDefault(`release/${stage}.json`),
+    ),
+  );
+  const target = { stage, project, region };
+  const ledger = makeGcsLedger({
+    bucket,
+    object,
+    accessToken: config(Config.String("GOOGLE_ACCESS_TOKEN")),
+  });
+  const alchemy = makeAlchemyRelease(stage);
+  const cloudRun = makeCloudRun(target);
+  const neon = Effect.gen(function* () {
+    return {
+      project: yield* config(Config.String("NEON_PROJECT_ID")),
+      branch: yield* config(Config.String("NEON_BRANCH_ID")),
+      apiKey: yield* config(Config.String("NEON_API_KEY")),
+    };
+  });
+
+  return makeReleaseOrchestrator({
+    ledger,
+    alchemy,
+    snapshots: {
+      create: Effect.fn(function* (release) {
+        const credentials = yield* neon;
+        const retention = yield* config(
+          Config.Int("KVITBIT_NEON_SNAPSHOT_RETENTION").pipe(Config.withDefault(5)),
+        );
+        yield* makeNeonSnapshots({ ...credentials, retention }).create(release);
+      }),
+    },
+    migrations: makeMigrations(fs),
+    convergence: makeConvergence(target),
+    health: cloudRun,
+    drift: {
+      check: Effect.fn(function* (active, candidate?: ReleaseManifest) {
+        const zones =
+          active.inputs["KVITBIT_DNS_ZONES"] ??
+          (yield* config(Config.String("KVITBIT_DNS_ZONES").pipe(Config.withDefault(""))));
+        yield* cloudRun.check(active);
+        yield* checkConsoleDrift(target, zones);
+        const credentials = yield* neon;
+        yield* checkNeon(credentials.project, credentials.branch, credentials.apiKey);
+        if (candidate !== undefined && candidate.releaseId !== active.releaseId) {
+          yield* alchemy.preflight(candidate, active);
+        }
+      }),
+    },
+  });
+});
+
+const run = Effect.fn(function* (args: readonly string[]) {
+  const [action, operand, ...extra] = args;
+  const fs = yield* FileSystem.FileSystem;
+  const read = (file: string) =>
+    fs
+      .readFileString(file)
+      .pipe(Effect.mapError(() => failure("Could not read the release CLI input file")));
+  if (action === "--help" || action === "-h") {
+    process.stdout.write(`${usage}\n`);
+    return;
+  }
+  if (extra.length > 0) return yield* failure(usage);
+
+  switch (action) {
+    case "plan-adopt-gate":
+      if (operand === undefined) return yield* failure(usage);
+      yield* read(operand).pipe(Effect.flatMap(gateAdoptionPlan));
+      return;
+    case "deploy": {
+      if (operand === undefined) return yield* failure(usage);
+      const manifest = yield* read(operand).pipe(
+        Effect.flatMap(json),
+        Effect.flatMap(decode(ReleaseManifest, "Invalid release manifest")),
+      );
+      yield* validateManifest(manifest);
+      const release = yield* loadRelease(fs);
+      yield* release.deploy(manifest);
+      return;
+    }
+    case "rollback": {
+      const release = yield* loadRelease(fs);
+      yield* release.rollback(operand);
+      return;
+    }
+    case "drift-check": {
+      if (operand !== undefined) return yield* failure(usage);
+      const release = yield* loadRelease(fs);
+      yield* release.driftCheck;
+      return;
+    }
+    default:
+      return yield* failure(usage);
+  }
+});
+
+if (import.meta.main) {
+  BunRuntime.runMain(
+    run(process.argv.slice(2)).pipe(
+      // @effect-diagnostics-next-line strictEffectProvide:off -- CLI entry point.
+      Effect.provide(BunFileSystem.layer),
+      Effect.catch((error) =>
+        Effect.sync(() => {
+          process.stderr.write(`${error.message}\n`);
+          process.exitCode = 1;
+        }),
+      ),
+    ),
+  );
+}
