@@ -78,10 +78,11 @@ export const deriveNeonRuntimeUrl = Effect.fn(function* (options: {
 }) {
   const { owner, runtime, sameLogin } = yield* Effect.try({
     try: () => {
-      const owner = new URL(Redacted.value(options.owner));
-      const runtime = new URL(Redacted.value(options.runtime));
-      const sameLogin = decodeURIComponent(runtime.username) === decodeURIComponent(owner.username);
-      return { owner, runtime, sameLogin };
+      const ownerUri = new URL(Redacted.value(options.owner));
+      const runtimeUri = new URL(Redacted.value(options.runtime));
+      const sameRole =
+        decodeURIComponent(runtimeUri.username) === decodeURIComponent(ownerUri.username);
+      return { owner: ownerUri, runtime: runtimeUri, sameLogin: sameRole };
     },
     catch: () => AdoptionConfigError.make({ message: "Invalid Neon connection URL" }),
   });
@@ -123,7 +124,7 @@ const declareManagedDatabases = Effect.fn(function* (
     });
   }
   const runtime = yield* Config.Redacted("KVITBIT_NEON_RUNTIME_DATABASE_URL");
-  const neon = yield* declareProductionNeon;
+  const neon = yield* declareProductionNeon();
   const pooledRuntime = neon.pooledConnectionUri.pipe(
     Output.mapEffect((owner) => deriveNeonRuntimeUrl({ owner, runtime }).pipe(Effect.orDie)),
   );

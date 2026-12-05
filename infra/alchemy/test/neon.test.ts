@@ -48,7 +48,7 @@ const readNeonState = (project: Neon.Project["Attributes"] | undefined) =>
       id: "KvitbitNeon",
       fqn: "KvitbitNeon",
       instanceId: "fixture",
-      olds: { projectId: fixtureProject.projectId },
+      olds: { projectId: fixtureProject.projectId, databaseName: "fixture", ownerRole: "fixture" },
       output: undefined,
     }) ?? Effect.die("Missing Neon read");
     const scope = { stack: "Kvitbit", stage: "prod" };
@@ -88,6 +88,12 @@ test("production Neon adoption fails if the project is missing or has the wrong 
   );
   await expect(
     readNeonState({ ...fixtureProject, projectId: "wrong-project" }).pipe(Effect.runPromise),
+  ).rejects.toThrow("Expected Neon project");
+  await expect(
+    readNeonState({ ...fixtureProject, databaseName: "unrelated" }).pipe(Effect.runPromise),
+  ).rejects.toThrow("Expected Neon project");
+  await expect(
+    readNeonState({ ...fixtureProject, roleName: "unrelated" }).pipe(Effect.runPromise),
   ).rejects.toThrow("Expected Neon project");
 });
 

@@ -33,7 +33,7 @@ export interface ConvergencePort {
 }
 
 export interface HealthProbePort {
-  readonly candidate: (release: ReleaseManifest) => Operation;
+  readonly candidate: (release: ReleaseManifest, active: ReleaseManifest) => Operation;
   readonly active: (release: ReleaseManifest) => Operation;
 }
 
@@ -223,7 +223,7 @@ const rollout = Effect.fn(function* (
   }
   yield* ports.alchemy.stage(candidate, ledger.lkgManifest);
   yield* ports.convergence.verify(candidate);
-  yield* ports.health.candidate(candidate);
+  yield* ports.health.candidate(candidate, ledger.lkgManifest);
   yield* ports.alchemy.activate(candidate);
   const operationId = ledger.operationId ?? (yield* newOperationId);
   const promoted = yield* persist(ports.ledger, ledger.generation, {

@@ -11,7 +11,7 @@ import { decode, failure, request, responseJson } from "./support";
 const Snapshot = Schema.Struct({
   id: Schema.NonEmptyString,
   name: Schema.String,
-  source_branch_id: Schema.String,
+  source_branch_id: Schema.optionalKey(Schema.String),
   created_at: Schema.String,
 });
 const listSnapshots = decode(

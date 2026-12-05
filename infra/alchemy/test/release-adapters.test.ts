@@ -62,6 +62,11 @@ test("snapshot retention waits for creation and only prunes release snapshots on
           return Promise.resolve(
             Response.json({
               snapshots: [
+                {
+                  id: "detached",
+                  name: "kvitbit-release-detached",
+                  created_at: "2026-12-01T00:00:00Z",
+                },
                 snapshot("recent", "kvitbit-release-recent", "main", "04"),
                 snapshot("old", "kvitbit-release-old", "main", "01"),
                 snapshot("other", "kvitbit-release-other", "preview", "01"),

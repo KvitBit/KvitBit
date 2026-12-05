@@ -6,6 +6,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
+import { expectedNeonDatabase, productionNeonIdentity } from "../resources/neon";
 import { makeAlchemyRelease, validateManifest } from "./alchemy";
 import { makeCloudRun } from "./cloud-run";
 import { makeConvergence } from "./convergence";
@@ -26,14 +27,15 @@ const usage = `Usage: bun infra/alchemy/src/release/cli.ts <command>
 
 The existing release ledger defaults to release/<stage>.json in
 KVITBIT_ALCHEMY_STATE_BUCKET. Override its path with KVITBIT_RELEASE_LEDGER_OBJECT.
-For initial adoption, adopt-active verifies the serving Cloud Run revision,
-image digest, and readiness, then creates the ledger if it is absent.
+For initial adoption, adopt-active verifies the serving revision and creates
+the ledger if absent, then reconciles the already-serving release with pinned traffic.
 Use the normal Alchemy stack settings and GOOGLE_ACCESS_TOKEN. Deploy and
 drift-check also use NEON_PROJECT_ID, NEON_BRANCH_ID, and NEON_API_KEY.
 Deploy reads DATABASE_URL_UNPOOLED for migration detection and execution.
 KVITBIT_NEON_SNAPSHOT_RETENTION defaults to 5.
 For managed Resend parity, set KVITBIT_MANAGE_RESEND_DOMAIN and KVITBIT_MAIL_DOMAIN.
-Managed production Neon uses KVITBIT_NEON_RUNTIME_DATABASE_URL for its DML login.
+Managed production Neon requires KVITBIT_NEON_DATABASE_NAME, KVITBIT_NEON_OWNER_ROLE,
+and KVITBIT_NEON_RUNTIME_DATABASE_URL for the separate DML login.
 
 Adopt-active, deploy and rollback must share an external lock, such as a CI concurrency group.
 Set KVITBIT_CANDIDATE_PROBE_COMMAND when this runner cannot reach the tagged
@@ -57,7 +59,7 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
     accessToken: config(Config.String("GOOGLE_ACCESS_TOKEN")),
   });
   const alchemy = makeAlchemyRelease(stage);
-  const cloudRun = makeCloudRun(target);
+  const cloudRun = makeCloudRun({ target });
   const http = yield* HttpClient.HttpClient;
   const neon = Effect.gen(function* () {
     return {
@@ -92,10 +94,11 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
           Effect.provideService(HttpClient.HttpClient, http),
         );
         const credentials = yield* neon;
+        const identity = yield* productionDatabaseIdentity(target.stage, credentials);
         yield* checkNeon(credentials.project, credentials.branch, credentials.apiKey);
         if (candidate !== undefined && candidate.releaseId !== active.releaseId) {
           const database = yield* config(Config.Redacted("DATABASE_URL_UNPOOLED"));
-          yield* checkMigrationEndpoint({ ...credentials, database });
+          yield* checkMigrationEndpoint({ ...credentials, database, identity });
           yield* alchemy.preflight(candidate, active);
         }
       }),
@@ -104,13 +107,31 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
   const adoptActive = Effect.fn(function* (manifest: ReleaseManifest) {
     yield* cloudRun.observeActive(manifest);
     yield* ledger.write("0", {
-      phase: "idle",
+      phase: "rolling_back",
       lkgManifest: manifest,
       history: [],
-      candidateManifest: null,
+      candidateManifest: manifest,
     });
+    yield* release.rollback(manifest.releaseId);
   });
   return { release, adoptActive };
+});
+
+const productionDatabaseIdentity = Effect.fn(function* (
+  stage: string,
+  neon: { readonly project: string; readonly branch: string },
+) {
+  const managed = yield* config(
+    Config.Boolean("KVITBIT_MANAGE_NEON_PROJECT").pipe(Config.withDefault(false)),
+  );
+  if (stage !== "prod" || !managed) return;
+  if (
+    neon.project !== productionNeonIdentity.projectId ||
+    neon.branch !== productionNeonIdentity.branchId
+  ) {
+    return yield* failure("Neon release settings differ from the managed production project");
+  }
+  return yield* config(expectedNeonDatabase);
 });
 
 const run = Effect.fn(function* (args: readonly string[]) {

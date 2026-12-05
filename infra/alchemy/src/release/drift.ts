@@ -140,12 +140,27 @@ export const checkMigrationEndpoint = Effect.fn(function* (options: {
   readonly branch: string;
   readonly apiKey: string;
   readonly database: Redacted.Redacted<string>;
+  readonly identity?: { readonly databaseName: string; readonly ownerRole: string } | undefined;
   readonly fetch?: Parameters<typeof request>[2];
 }) {
   const database = yield* Effect.try({
-    try: () => new URL(Redacted.value(options.database)),
+    try: () => {
+      const url = new URL(Redacted.value(options.database));
+      return {
+        hostname: url.hostname,
+        name: decodeURIComponent(Str.slice(1)(url.pathname)),
+        role: decodeURIComponent(url.username),
+      };
+    },
     catch: () => failure("Invalid direct database connection configuration"),
   });
+  if (
+    options.identity !== undefined &&
+    (options.identity.databaseName !== database.name ||
+      options.identity.ownerRole !== database.role)
+  ) {
+    return yield* failure("Migration database or owner differs from the declared Neon identity");
+  }
   const result = yield* request(
     `https://console.neon.tech/api/v2/projects/${encodeURIComponent(options.project)}/branches/${encodeURIComponent(options.branch)}/endpoints`,
     { headers: { Authorization: `Bearer ${options.apiKey}` } },

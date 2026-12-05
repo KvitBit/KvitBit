@@ -38,12 +38,16 @@ export interface CloudRunTarget {
   readonly region: string;
 }
 
-export function makeCloudRun(target: CloudRunTarget): HealthProbePort & {
+export function makeCloudRun(options: {
+  readonly target: CloudRunTarget;
+  readonly shell?: typeof command;
+}): HealthProbePort & {
   readonly check: HealthProbePort["active"];
   readonly observeActive: HealthProbePort["active"];
 } {
+  const { target, shell = command } = options;
   const flags = ["--project", target.project, "--region", target.region, "--format=json"] as const;
-  const service = command([
+  const service = shell([
     "gcloud",
     "run",
     "services",
@@ -58,21 +62,14 @@ export function makeCloudRun(target: CloudRunTarget): HealthProbePort & {
 
   const active = Effect.fn(function* (release: ReleaseManifest, pinned: boolean) {
     const status = yield* service;
-    const traffic = Arr.filter(status.traffic, (entry) => (entry.percent ?? 0) > 0);
-    if (
-      traffic.length !== 1 ||
-      traffic[0]?.percent !== 100 ||
-      traffic[0]?.revisionName !== release.revision ||
-      (pinned && traffic[0]?.latestRevision === true)
-    ) {
-      return yield* failure("Cloud Run traffic differs from the active release");
-    }
-    yield* verifyImage(release, flags);
+    yield* assertServingTraffic(status.traffic, release.revision, pinned);
+    yield* verifyImage(release, flags, shell);
     return status.url;
   });
 
-  const candidate = Effect.fn(function* (release: ReleaseManifest) {
+  const candidate = Effect.fn(function* (release: ReleaseManifest, serving: ReleaseManifest) {
     const status = yield* service;
+    yield* assertServingTraffic(status.traffic, serving.revision, true);
     const tagged = Option.getOrUndefined(
       Arr.findFirst(status.traffic, (entry) => entry.tag === "candidate"),
     );
@@ -83,7 +80,7 @@ export function makeCloudRun(target: CloudRunTarget): HealthProbePort & {
     ) {
       return yield* failure("Cloud Run candidate tag is missing or carries traffic");
     }
-    yield* verifyImage(release, flags);
+    yield* verifyImage(release, flags, shell);
     return tagged.url;
   });
 
@@ -95,20 +92,40 @@ export function makeCloudRun(target: CloudRunTarget): HealthProbePort & {
   });
 
   return {
-    candidate: Effect.fn(function* (release) {
+    candidate: Effect.fn(function* (release, serving) {
       const transport = yield* config(
         Config.String("KVITBIT_CANDIDATE_PROBE_COMMAND").pipe(Config.withDefault("")),
       );
-      yield* probe(candidate(release), transport);
+      yield* probe(candidate(release, serving), transport);
     }),
     active: (release) => smokeActive(release, true),
     observeActive: (release) => smokeActive(release, false),
-    check: (release) => active(release, false).pipe(Effect.asVoid),
+    check: (release) => active(release, true).pipe(Effect.asVoid),
   };
 }
 
-const verifyImage = Effect.fn(function* (release: ReleaseManifest, flags: readonly string[]) {
-  const revision = yield* command([
+const assertServingTraffic = Effect.fn(function* (
+  traffic: readonly (typeof Traffic.Type)[],
+  revision: string,
+  pinned: boolean,
+) {
+  const serving = Arr.filter(traffic, (entry) => (entry.percent ?? 0) > 0);
+  if (
+    serving.length !== 1 ||
+    serving[0]?.percent !== 100 ||
+    serving[0]?.revisionName !== revision ||
+    (pinned && serving[0]?.latestRevision === true)
+  ) {
+    return yield* failure("Cloud Run traffic differs from the active release");
+  }
+});
+
+const verifyImage = Effect.fn(function* (
+  release: ReleaseManifest,
+  flags: readonly string[],
+  shell: typeof command,
+) {
+  const revision = yield* shell([
     "gcloud",
     "run",
     "revisions",
