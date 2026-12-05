@@ -3,7 +3,6 @@ import * as GitHub from "@alchemy.run/github";
 import * as Neon from "@alchemy.run/neon";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import * as Alchemy from "alchemy";
-import { passphraseEncryption } from "alchemy/State/PassphraseEncryption";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
@@ -26,6 +25,7 @@ import {
 import { NeonProductionProvider } from "./src/resources/neon";
 import { ResendDomainProvider } from "./src/resources/resend";
 import { SecretVersionProvider } from "./src/resources/secret-version";
+import { encryptedState } from "./src/state-encryption";
 
 // Provide ONLY `StackEnv` (never overwriting Alchemy CLI's `ConfigProvider` from `--env-file` / `.env`)
 // so both CLI file overrides and exact shell key presence are preserved for state selection and stack declaration.
@@ -58,15 +58,12 @@ const gcsStateLayer = Layer.unwrap(
     const state = GCP.state({ bucketName: config.stateBucket });
     const passphrase = yield* Config.option(Config.Redacted("ALCHEMY_STATE_PASSPHRASE"));
     if (Option.isSome(passphrase)) {
-      return state.pipe(
-        Layer.provide(passphraseEncryption({ passphrase: passphrase.value })),
-        Layer.orDie,
-      );
+      return encryptedState(passphrase.value).pipe(Layer.provide(state));
     }
     if (config.manageNeonProject === true) {
       return yield* Effect.die("ALCHEMY_STATE_PASSPHRASE is required to manage Neon");
     }
-    return state;
+    return encryptedState().pipe(Layer.provide(state));
   }).pipe(Effect.orDie),
 );
 

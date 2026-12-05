@@ -1,13 +1,12 @@
 import { expect, test } from "bun:test";
 import * as Neon from "@alchemy.run/neon";
 import * as Provider from "alchemy/Provider";
-import { passphraseEncryption } from "alchemy/State/PassphraseEncryption";
-import { stateCodec } from "alchemy/State/StateEncryption";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
 import { deriveNeonRuntimeUrl } from "../src/resources/adoption";
 import { NeonProductionProvider, productionNeonProvider } from "../src/resources/neon";
+import { makeStateCipher } from "../src/state-encryption";
 
 const fixtureOrigin = {
   host: "db.example.test",
@@ -43,7 +42,6 @@ const fixtureProject = {
 const readNeonState = (project: Neon.Project["Attributes"] | undefined) =>
   Effect.gen(function* () {
     const provider = yield* productionNeonProvider;
-    const codec = yield* stateCodec;
     const state = yield* provider.read?.({
       id: "KvitbitNeon",
       fqn: "KvitbitNeon",
@@ -52,34 +50,32 @@ const readNeonState = (project: Neon.Project["Attributes"] | undefined) =>
       output: undefined,
     }) ?? Effect.die("Missing Neon read");
     const scope = { stack: "Kvitbit", stage: "prod" };
-    const sealed = yield* codec.encode(scope, state);
-    const decoded = yield* codec.decode<typeof state>(scope, sealed, "test Neon state");
-    return { sealed, decoded };
+    return { state, scope };
   }).pipe(
     Effect.provide(
-      Layer.merge(
-        NeonProductionProvider.pipe(
-          Layer.provide(
-            Provider.succeed(Neon.Project, {
-              lookup: () => Effect.succeed(project),
-              reconcile: () => Effect.die("Unexpected Neon reconcile"),
-              delete: () => Effect.die("Unexpected Neon delete"),
-            }),
-          ),
+      NeonProductionProvider.pipe(
+        Layer.provide(
+          Provider.succeed(Neon.Project, {
+            lookup: () => Effect.succeed(project),
+            reconcile: () => Effect.die("Unexpected Neon reconcile"),
+            delete: () => Effect.die("Unexpected Neon delete"),
+          }),
         ),
-        passphraseEncryption({ passphrase: Redacted.make("test-state-passphrase") }),
       ),
     ),
   );
 
 test("production Neon state seals connection URIs and omits the native origin attributes", async () => {
-  const { sealed, decoded } = await Effect.runPromise(readNeonState(fixtureProject));
+  const { state, scope } = await Effect.runPromise(readNeonState(fixtureProject));
+  const cipher = makeStateCipher(Redacted.make("test-state-passphrase"));
+  const sealed = await Effect.runPromise(cipher.seal(scope, state));
+  const decoded = await Effect.runPromise(cipher.open(scope, sealed));
   expect(sealed).not.toContain("fixture-password");
   expect(sealed).not.toContain("postgresql://");
-  expect(decoded?.projectId).toBe(fixtureProject.projectId);
+  expect(decoded).toEqual(state);
   expect(decoded).not.toHaveProperty("origin");
-  expect(decoded?.connectionUri.pipe(Redacted.value)).toBe(uri);
-  expect(decoded?.pooledConnectionUri.pipe(Redacted.value)).toBe(uri);
+  expect(state?.connectionUri.pipe(Redacted.value)).toBe(uri);
+  expect(state?.pooledConnectionUri.pipe(Redacted.value)).toBe(uri);
 });
 
 test("production Neon adoption fails if the project is missing or has the wrong identity", async () => {

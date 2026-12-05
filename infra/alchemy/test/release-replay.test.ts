@@ -12,7 +12,7 @@ import { makeAlchemyRelease, releaseReplayConfig } from "../src/release/alchemy"
 import { ReleaseManifest } from "../src/release/ledger";
 import { executeReleasePlan } from "../src/release/native-release";
 
-test("applies the gated beta.88 plan once and refuses a protected deletion", async () => {
+test("applies the gated plan once and refuses a protected deletion", async () => {
   const Fixture =
     Resource<Resource<"ReleaseFixture", { version: string }, { id: string }>>("ReleaseFixture");
   let declarations = 0;
