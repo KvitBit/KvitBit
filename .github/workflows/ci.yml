@@ -68,6 +68,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2
@@ -93,6 +94,16 @@ jobs:
             ${{ runner.os }}-turbo-check-
             ${{ runner.os }}-turbo-
       - run: bun install --frozen-lockfile
+      - name: Check SQL migration compatibility
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            bun scripts/check-migration-compat.ts --base "origin/$BASE_REF"
+          else
+            bun scripts/check-migration-compat.ts --all
+          fi
       - run: bunx turbo run //#check:bun-nix
       - run: bun run lint
       - run: bun run knip:check

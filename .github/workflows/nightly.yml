@@ -191,3 +191,68 @@ jobs:
           fi
           echo "::error::apps/server exists; replace this step with the Cluster/PgBouncer suite (ADR-0005)."
           exit 1
+
+  release-drift:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      KVITBIT_STAGE: prod
+      KVITBIT_GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      KVITBIT_GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
+      KVITBIT_GCP_REGION: ${{ vars.GCP_REGION }}
+      KVITBIT_GCP_ZONE: ${{ vars.GCP_ZONE }}
+      KVITBIT_ALCHEMY_STATE_BUCKET: ${{ vars.ALCHEMY_STATE_BUCKET }}
+      KVITBIT_MANAGE_NEON_PROJECT: ${{ vars.KVITBIT_MANAGE_NEON_PROJECT || 'false' }}
+      KVITBIT_MANAGE_RESEND_DOMAIN: ${{ vars.KVITBIT_MANAGE_RESEND_DOMAIN || 'false' }}
+      KVITBIT_MANAGED_GITHUB_REPO: ${{ vars.KVITBIT_MANAGED_GITHUB_REPO }}
+      KVITBIT_NEON_DATABASE_NAME: ${{ vars.KVITBIT_NEON_DATABASE_NAME }}
+      KVITBIT_NEON_OWNER_ROLE: ${{ vars.KVITBIT_NEON_OWNER_ROLE }}
+      KVITBIT_ENV: ${{ vars.KVITBIT_ENV }}
+      KVITBIT_TURBO_CACHE_BUCKET: ${{ vars.KVITBIT_TURBO_CACHE_BUCKET }}
+      WEBMCP_ORIGIN_TRIAL_TOKENS: ${{ vars.WEBMCP_ORIGIN_TRIAL_TOKENS }}
+      NEON_PROJECT_ID: ${{ vars.KVITBIT_NEON_PROJECT_ID }}
+      NEON_BRANCH_ID: ${{ vars.KVITBIT_NEON_BRANCH_ID }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - run: bun install --frozen-lockfile
+      - uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DRIFT_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Check production release drift
+        run: |
+          set -euo pipefail
+          load_credential() {
+            local secret="$1" value
+            value=$(gcloud secrets versions access latest --secret "$secret" --project "$KVITBIT_GCP_PROJECT_ID") || return
+            if [[ -z "$value" || "$value" == *$'\n'* || "$value" == *$'\r'* ]]; then
+              echo "::error::Secret $secret must contain a nonempty single-line credential." >&2
+              return 1
+            fi
+            printf '::add-mask::%s\n' "${value//%/%25}" >&2
+            printf '%s' "$value"
+          }
+          NEON_API_KEY=$(load_credential kvitbit-prod-neon-drift-api-key)
+          export NEON_API_KEY
+          if [[ "$KVITBIT_MANAGE_RESEND_DOMAIN" == true ]]; then
+            RESEND_API_KEY=$(load_credential kvitbit-prod-resend-drift-api-key)
+            export RESEND_API_KEY
+          fi
+          if [[ -n "$KVITBIT_MANAGED_GITHUB_REPO" ]]; then
+            GH_TOKEN=$(load_credential kvitbit-prod-github-drift-access-token)
+            export GH_TOKEN
+          else
+            unset KVITBIT_MANAGED_GITHUB_REPO
+          fi
+          bun infra/alchemy/src/release/cli.ts drift-check
