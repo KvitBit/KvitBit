@@ -5,9 +5,10 @@ name: Kvitbit E2E PR flows
 # dispatches targeted disposable preview E2E flows for any missing flows on the
 # current head SHA.
 #
-# Runs on `pull_request_target` without ever checking out or executing PR code.
+# Runs on `pull_request` (public repos restrict `pull_request_target` by default)
+# and checks out only the trusted parser from the base branch without running PR code.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, ready_for_review, synchronize]
 
 permissions: {}
@@ -32,12 +33,12 @@ jobs:
       - name: Checkout trusted E2E flow parser (never PR code)
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.workflow_sha }}
+          ref: ${{ github.event.pull_request.base.ref }}
           path: .kvitbit-e2e-flows
           persist-credentials: false
           sparse-checkout: .github/actions/kvitbit-e2e-flows
 
-      - name: Validate ## E2E flows and sync preview E2E dispatch
+      - name: "Validate ## E2E flows and sync preview E2E dispatch"
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -51,16 +52,19 @@ jobs:
           pr="$(gh api -H 'Accept: application/vnd.github+json' "$repo/pulls/$PR_NUMBER")"
           head_sha="$(jq -r '.head.sha' <<<"$pr")"
           pr_body="$(jq -r '.body // ""' <<<"$pr")"
+          is_internal="$(jq -r --arg repo "$GITHUB_REPOSITORY" '.head.repo.full_name == $repo' <<<"$pr")"
 
           if ! parsed="$(PR_BODY="$pr_body" node "$cli" parse-pr-body)"; then
             err="$(jq -r '.error // "Invalid ## E2E flows section"' <<<"$parsed" 2>/dev/null || echo "Invalid ## E2E flows section")"
             echo "::error::$err"
-            gh api --method POST -H 'Accept: application/vnd.github+json' \
-              "$repo/statuses/$head_sha" \
-              -f state=failure \
-              -f context='Kvitbit E2E' \
-              -f description='Invalid or missing ## E2E flows in PR description; list valid flows, all, or none' \
-              -f target_url="$run_url" >/dev/null
+            if [ "$is_internal" = "true" ]; then
+              gh api --method POST -H 'Accept: application/vnd.github+json' \
+                "$repo/statuses/$head_sha" \
+                -f state=failure \
+                -f context='Kvitbit E2E' \
+                -f description='Invalid or missing ## E2E flows in PR description; list valid flows, all, or none' \
+                -f target_url="$run_url" >/dev/null
+            fi
             exit 1
           fi
 
