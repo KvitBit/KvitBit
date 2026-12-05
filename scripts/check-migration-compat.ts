@@ -37,16 +37,18 @@ interface Statement {
 
 // Quoted values and identifiers remain opaque tokens, including embedded semicolons.
 const sqlToken =
-  /\s+|--[^\r\n]*|\/\*|[eE]'(?:''|\\[\s\S]|[^'\\])*'|'(?:''|[^'])*'|"(?:""|[^"])*"|(\$(?:[a-zA-Z_][\w]*)?\$)|[\p{L}_][\p{L}\p{N}_$]*|[^\s]/guy;
+  /\s+|--[^\r\n]*|\/\*|[eE]'(?:''|\\[\s\S]|[^'\\])*'|'(?:''|[^'])*'|(?:[uU]&)?"(?:""|[^"])*"|(\$(?:[a-zA-Z_\u0080-\uFFFF][a-zA-Z_0-9\u0080-\uFFFF]*)?\$)|[a-zA-Z_\u0080-\uFFFF][a-zA-Z_0-9$\u0080-\uFFFF]*|[^\s]/gy;
 
 const blockDelimiter = /\/\*|\*\//g;
-const quotedToken = /^(?:[eE]?'|")/;
+const unicodeToken = /^[uU]&"/;
+const unicodeEscapeClause = /U&\?(?: UESCAPE \?)?/g;
+const quotedToken = /^(?:[eE]?'|(?:[uU]&)?")/;
 // ALTER TABLE [IF EXISTS] [ONLY] [schema.]name [*]
 const tableHeader = /^ALTER TABLE (?:IF EXISTS )?(?:ONLY )?\S+(?: \. \S+)*(?: \*)? /;
 const addColumn = /^ADD (?!(?:CONSTRAINT|CHECK|UNIQUE|PRIMARY|FOREIGN|EXCLUDE)\b)/;
 const columnHeader = /^ADD (?:COLUMN )?(?:IF NOT EXISTS )?\S+ /;
 const notNull = / NOT NULL\b/;
-const nonNullDefault = / DEFAULT (?!NULL\b)/;
+const nonNullDefault = /(?<! SET) DEFAULT (?!NULL\b)/;
 const contractAnnotation =
   /^--[ \t]*kvitbit:contract-after=([a-fA-F0-9]{4,40})[ \t]+reason=[ \t]*\S.*$/;
 
@@ -71,6 +73,7 @@ function readToken(sql: string, match: RegExpExecArray, lexer: RegExp) {
     lexer.lastIndex = Option.isNone(end) ? sql.length : lexer.lastIndex + end.value + dollar.length;
     return "?";
   }
+  if (unicodeToken.test(raw)) return "U&?";
   if (quotedToken.test(raw)) return "?";
   return Str.toUpperCase(raw);
 }
@@ -111,7 +114,8 @@ function* segmentStatements(sql: string, segmentOffset: number): Generator<State
 
 function* tableActions(tokens: string[]) {
   // ALTER TABLE [IF EXISTS] [ONLY] [schema.]name [*]
-  const actions = Str.split(Str.replace(Arr.join(tokens, " "), tableHeader, ""), " ");
+  const table = Str.replace(Arr.join(tokens, " "), unicodeEscapeClause, "?");
+  const actions = Str.split(Str.replace(table, tableHeader, ""), " ");
   let depth = 0;
   let action: string[] = [];
   for (const token of actions) {
@@ -217,19 +221,18 @@ const main = Effect.fn("MigrationCompat.main")(function* (args: string[]) {
     values.base !== undefined
       ? yield* gitOutput(["rev-parse", "--verify", "--end-of-options", `${values.base}^{commit}`])
       : "HEAD";
-  const { candidates, immutable } =
-    values.all === true
-      ? { candidates: yield* migrationFiles, immutable: [] }
-      : yield* changedMigrations(base);
+  const { candidates, immutable, links } =
+    values.all === true ? yield* allMigrations : yield* changedMigrations(base);
   const verifyContract = (sha: string) =>
     values["verify-ancestry"] === false ? Effect.succeed(true) : verifyAncestor(sha, base);
   const files = yield* Effect.forEach(
-    candidates,
+    Arr.filter(candidates, (path) => !links.has(path)),
     (path) => checkFile(path, values.all === true, verifyContract),
     { concurrency: 1 },
   );
   const issues = [
     ...Arr.map(immutable, (path) => `${path}: existing migration modified or deleted`),
+    ...Arr.map([...links], (path) => `${path}: migration paths must not use symbolic links`),
     ...Arr.flatten(files),
   ];
   yield* Effect.forEach(issues, (issue) => Console.error(issue), { discard: true, concurrency: 1 });
@@ -245,10 +248,31 @@ const gitOutput = Effect.fn("MigrationCompat.gitOutput")(function* (args: string
 
 const migrationFiles = Effect.try({
   try: () =>
-    Arr.filter(new Bun.Glob(`${migrationRoot}/*/migration.sql`).scanSync(), (path) =>
-      migrationPath.test(path),
+    Arr.filter(
+      new Bun.Glob(`${migrationRoot}/*/migration.sql`).scanSync({ followSymlinks: true }),
+      (path) => migrationPath.test(path),
     ),
   catch: (cause) => MigrationError.make({ message: "Cannot list migration files", cause }),
+});
+
+const linkedMigrations = Effect.fn("MigrationCompat.linkedMigrations")(function* (files: string[]) {
+  const links = new Set<string>();
+  if (files.length === 0) return links;
+  const fs = yield* FileSystem.FileSystem;
+  const root = yield* fs.lstat(migrationRoot);
+  if (root.type === "SymbolicLink") return new Set(files);
+  for (const file of files) {
+    const directory = yield* fs.lstat(Str.slice(file, 0, -"/migration.sql".length));
+    const info = yield* fs.lstat(file);
+    if (directory.type === "SymbolicLink" || info.type === "SymbolicLink") links.add(file);
+  }
+  return links;
+});
+
+const allMigrations = Effect.gen(function* () {
+  const candidates = yield* migrationFiles;
+  const links = yield* linkedMigrations(candidates);
+  return { candidates, immutable: [], links };
 });
 
 const changedMigrations = Effect.fn("MigrationCompat.changedMigrations")(function* (base: string) {
@@ -274,9 +298,11 @@ const changedMigrations = Effect.fn("MigrationCompat.changedMigrations")(functio
     Arr.filter(Str.split(previous, "\0"), (path) => migrationPath.test(path)),
   );
   const files = yield* migrationFiles;
+  const links = yield* linkedMigrations(files);
   return {
     immutable: Arr.filter(Str.split(changed, "\0"), (path) => existing.has(path)),
     candidates: Arr.filter(files, (path) => !existing.has(path)),
+    links,
   };
 });
 
@@ -299,14 +325,14 @@ const checkFile = Effect.fn("MigrationCompat.checkFile")(function* (
   verifyContract: (sha: string) => ReturnType<typeof verifyAncestor>,
 ) {
   const fs = yield* FileSystem.FileSystem;
-  const sql = yield* fs.readFileString(path);
+  const bytes = yield* fs.readFile(path);
   if (
     all &&
     path === historicalMigration.path &&
-    new Bun.CryptoHasher("sha256").update(sql).digest("hex") === historicalMigration.digest
+    new Bun.CryptoHasher("sha256").update(bytes).digest("hex") === historicalMigration.digest
   )
     return [];
-  const violations = yield* migrationViolations(sql, verifyContract);
+  const violations = yield* migrationViolations(new TextDecoder().decode(bytes), verifyContract);
   return Arr.map(violations, (violation) => `${path}:${violation}`);
 });
 

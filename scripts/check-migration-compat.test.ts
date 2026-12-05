@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import * as BunServices from "@effect/platform-bun/BunServices";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Str from "effect/String";
@@ -168,3 +169,65 @@ test("CLI checks real migrations and rejects invalid arguments", () =>
     expect(both.exitCode).toBe(2);
     expect(invalid.exitCode).toBe(2);
   }).pipe(Effect.provide(BunServices.layer), Effect.runPromise));
+
+test("CLI distinguishes foreign-key actions from defaults and recognizes Unicode quoting", () =>
+  Effect.gen(function* () {
+    const { cwd, write } = yield* fixture();
+    const name = "20260101000000_unicode";
+    yield* write(
+      name,
+      Arr.join(
+        [
+          "SELECT $café$; DROP TABLE harmless; $café$;",
+          "ALTER TABLE U&\"child\" UESCAPE '!' DROP COLUMN old;",
+          "ALTER TABLE child ADD COLUMN required int REFERENCES parent(id) ON DELETE SET DEFAULT NOT NULL;",
+          "ALTER TABLE child ADD COLUMN safe int DEFAULT 1 REFERENCES parent(id) ON DELETE SET DEFAULT NOT NULL;",
+        ],
+        "\n",
+      ),
+    );
+    const result = yield* run(cwd, "--all");
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toBe(
+      `${migration(name)}:2: DROP COLUMN (valid contract annotation required)\n` +
+        `${migration(name)}:3: ADD COLUMN NOT NULL without a non-null DEFAULT (valid contract annotation required)\n`,
+    );
+  }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise));
+
+test("CLI rejects a symlink already present at base even when only its contents change", () =>
+  Effect.gen(function* () {
+    const { cwd, git, fs } = yield* fixture();
+    const name = "20260101000000_linked";
+    const source = `${cwd}/source.sql`;
+    yield* fs.makeDirectory(`${cwd}/packages/db/drizzle/${name}`, { recursive: true });
+    yield* fs.writeFileString(source, "CREATE TABLE a (id int);");
+    yield* fs.symlink("../../../../source.sql", `${cwd}/${migration(name)}`);
+    yield* git("add", ".");
+    yield* git("commit", "-qm", "base");
+    yield* fs.writeFileString(source, "DROP TABLE a;");
+    const base = yield* run(cwd, "--base", "HEAD");
+    const all = yield* run(cwd, "--all");
+    expect(base.exitCode).toBe(1);
+    expect(all.exitCode).toBe(1);
+    expect(base.stderr).toContain(
+      `${migration(name)}: migration paths must not use symbolic links`,
+    );
+  }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise));
+
+test("historical exception requires the original bytes at the original path", () =>
+  Effect.gen(function* () {
+    const { cwd, write, fs } = yield* fixture();
+    const historical = "20261201142002_push_devices";
+    const sql = yield* fs.readFileString(`${import.meta.dir}/../${migration(historical)}`);
+    yield* write(historical, `\uFEFF${sql}`);
+    const changed = yield* run(cwd, "--all");
+    expect(changed.exitCode).toBe(1);
+    expect(changed.stderr).toContain(`${migration(historical)}:`);
+    const copy = "20261202142002_copy";
+    yield* write(historical, sql);
+    yield* write(copy, sql);
+    const relocated = yield* run(cwd, "--all");
+    expect(relocated.exitCode).toBe(1);
+    expect(relocated.stderr).toContain(`${migration(copy)}:`);
+    expect(relocated.stderr).not.toContain(`${migration(historical)}:`);
+  }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise));
