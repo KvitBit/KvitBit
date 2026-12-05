@@ -1,14 +1,11 @@
-import type { OAuthProviderId } from "@kvitbit/api-contract";
 import { InvitationToken } from "@kvitbit/domain/contract";
 import { describeError, UiError } from "@kvitbit/ui-port/api";
 import type { Locale } from "@kvitbit/ui-port/i18n";
-import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Rec from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { router } from "expo-router";
-import { KeyRound, Lock } from "lucide-react-native";
 import { useState } from "react";
 import { View } from "react-native";
 import type { I18n } from "../../i18n/i18n-context";
@@ -17,21 +14,12 @@ import { navigate } from "../../navigation/routes";
 import { passkeyBridge } from "../../platform/passkeys/passkey-bridge";
 import { useSession } from "../../session/session-provider";
 import { tokenStore } from "../../session/token-store";
-import {
-  Banner,
-  Button,
-  Icon,
-  Screen,
-  SwitchRow,
-  Text,
-  TextField,
-  useWindowSizeClass,
-} from "../../ui";
+import { Banner, Button, Screen, SwitchRow, Text, TextField, useWindowSizeClass } from "../../ui";
 import { lastWorkspace } from "../../workspace/last-workspace";
 import { forkFeatureEffect, runFeatureEffect } from "../ui-effect";
 import { acceptInvitedSignup } from "./accept-invited-signup";
 import { checkEmailHref, inviteReturnTo } from "./auth-links";
-import { makeOAuthMethodItem, partitionOAuthProviders } from "./auth-method-helpers";
+import { buildSignUpMethods, type SignupMethod } from "./auth-method-helpers";
 import { type AuthMethodItem, AuthMethods } from "./auth-methods";
 import type { AuthClient, AuthResult, AuthSession } from "./auth-port";
 import { AuthFooterLink, AuthShell } from "./auth-shell";
@@ -42,89 +30,8 @@ import { type BotProofHandle, useBotProof } from "./use-bot-proof";
 import { useSignInOAuth } from "./use-sign-in-oauth";
 
 const MIN_PASSWORD_LENGTH = 10;
-type SignupMethod = "password" | "passkey";
 
 type SignUpErrors = Partial<Record<"name" | "email" | "password" | "terms", string>>;
-
-function makeSignUpMethodToggle({
-  t,
-  method,
-  busy,
-  onChangeMethod,
-}: {
-  readonly t: I18n["t"];
-  readonly method: SignupMethod;
-  readonly busy: boolean;
-  readonly onChangeMethod: (method: SignupMethod) => void;
-}): AuthMethodItem {
-  if (method === "passkey") {
-    return {
-      id: "password",
-      label: t("auth.signIn.methodPassword"),
-      size: "large",
-      icon: <Icon icon={Lock} size={18} color="onSurface" />,
-      disabled: busy,
-      testID: "sign-up-method-password",
-      onPress: () => onChangeMethod("password"),
-    };
-  }
-  return {
-    id: "passkey",
-    label: t("auth.signIn.methodPasskey"),
-    size: "large",
-    icon: <Icon icon={KeyRound} size={18} color="onSurface" />,
-    disabled: busy,
-    testID: "sign-up-method-passkey",
-    onPress: () => onChangeMethod("passkey"),
-  };
-}
-
-function buildSignUpMethods({
-  t,
-  local,
-  method,
-  invited,
-  busy,
-  oauthDisabled,
-  providers,
-  onSelectOAuth,
-  onChangeMethod,
-}: {
-  readonly t: I18n["t"];
-  readonly local: I18n["local"];
-  readonly method: SignupMethod;
-  readonly invited: boolean;
-  readonly busy: boolean;
-  readonly oauthDisabled: boolean;
-  readonly providers: ReadonlyArray<OAuthProviderId>;
-  readonly onSelectOAuth: (provider: OAuthProviderId) => void;
-  readonly onChangeMethod: (method: SignupMethod) => void;
-}): ReadonlyArray<AuthMethodItem> {
-  const oauthItem = (provider: OAuthProviderId, size: "large" | "compact"): AuthMethodItem =>
-    makeOAuthMethodItem({
-      provider,
-      size,
-      local,
-      busy,
-      disabled: oauthDisabled,
-      onSelect: onSelectOAuth,
-    });
-  const toggle = invited ? null : makeSignUpMethodToggle({ t, method, busy, onChangeMethod });
-
-  if (providers.length + (toggle === null ? 0 : 1) <= 3) {
-    const oauthItems = Arr.map(providers, (p) => oauthItem(p, "large"));
-    return toggle === null ? oauthItems : [toggle, ...oauthItems];
-  }
-
-  const { primary, rest } = partitionOAuthProviders(providers);
-  const leading = primary === undefined ? [] : [oauthItem(primary, "large")];
-  if (toggle !== null) {
-    return [...leading, toggle, ...Arr.map(rest, (p) => oauthItem(p, "compact"))];
-  }
-  const [second, ...remaining] = rest;
-  const secondItem = second === undefined ? [] : [oauthItem(second, "large")];
-  return [...leading, ...secondItem, ...Arr.map(remaining, (p) => oauthItem(p, "compact"))];
-}
 
 function SignUpFooter({
   t,
