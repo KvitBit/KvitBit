@@ -48,7 +48,7 @@ const tableHeader = /^ALTER TABLE (?:IF EXISTS )?(?:ONLY )?\S+(?: \. \S+)*(?: \*
 const addColumn = /^ADD (?!(?:CONSTRAINT|CHECK|UNIQUE|PRIMARY|FOREIGN|EXCLUDE)\b)/;
 const columnHeader = /^ADD (?:COLUMN )?(?:IF NOT EXISTS )?\S+ /;
 const notNull = / NOT NULL\b/;
-const nonNullDefault = /(?<! SET) DEFAULT (?!NULL\b)/;
+const nonNullDefault = /(?<! ON DELETE SET)(?<! ON UPDATE SET) DEFAULT (?!NULL\b)/;
 const contractAnnotation =
   /^--[ \t]*kvitbit:contract-after=([a-fA-F0-9]{4,40})[ \t]+reason=[ \t]*\S.*$/;
 
@@ -226,13 +226,13 @@ const main = Effect.fn("MigrationCompat.main")(function* (args: string[]) {
   const verifyContract = (sha: string) =>
     values["verify-ancestry"] === false ? Effect.succeed(true) : verifyAncestor(sha, base);
   const files = yield* Effect.forEach(
-    Arr.filter(candidates, (path) => !links.has(path)),
+    candidates,
     (path) => checkFile(path, values.all === true, verifyContract),
     { concurrency: 1 },
   );
   const issues = [
     ...Arr.map(immutable, (path) => `${path}: existing migration modified or deleted`),
-    ...Arr.map([...links], (path) => `${path}: migration paths must not use symbolic links`),
+    ...Arr.map(links, (path) => `${path}: migration paths must not use symbolic links`),
     ...Arr.flatten(files),
   ];
   yield* Effect.forEach(issues, (issue) => Console.error(issue), { discard: true, concurrency: 1 });
@@ -246,34 +246,45 @@ const gitOutput = Effect.fn("MigrationCompat.gitOutput")(function* (args: string
   return Str.trimEnd(result.stdout);
 });
 
-const migrationFiles = Effect.try({
-  try: () =>
-    Arr.filter(
-      new Bun.Glob(`${migrationRoot}/*/migration.sql`).scanSync({ followSymlinks: true }),
-      (path) => migrationPath.test(path),
-    ),
-  catch: (cause) => MigrationError.make({ message: "Cannot list migration files", cause }),
-});
-
-const linkedMigrations = Effect.fn("MigrationCompat.linkedMigrations")(function* (files: string[]) {
-  const links = new Set<string>();
-  if (files.length === 0) return links;
+const migrationFiles = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
-  const root = yield* fs.lstat(migrationRoot);
-  if (root.type === "SymbolicLink") return new Set(files);
-  for (const file of files) {
-    const directory = yield* fs.lstat(Str.slice(file, 0, -"/migration.sql".length));
-    const info = yield* fs.lstat(file);
-    if (directory.type === "SymbolicLink" || info.type === "SymbolicLink") links.add(file);
+  const typeOf = (path: string) =>
+    fs.lstat(path).pipe(
+      Effect.map((info) => info.type),
+      Effect.catchIf(
+        (error) => error.reason._tag === "NotFound",
+        () => Effect.undefined,
+      ),
+    );
+
+  const candidates: string[] = [];
+  const links: string[] = [];
+  for (const path of ["packages", "packages/db", migrationRoot]) {
+    const type = yield* typeOf(path);
+    if (type !== "Directory") {
+      if (type === "SymbolicLink") links.push(path);
+      return { candidates, links };
+    }
   }
-  return links;
+
+  const entries = yield* fs.readDirectory(migrationRoot);
+  for (const entry of entries) {
+    const directory = `${migrationRoot}/${entry}`;
+    const type = yield* typeOf(directory);
+    if (type === "SymbolicLink") {
+      links.push(directory);
+      continue;
+    }
+    if (type !== "Directory") continue;
+    const file = `${directory}/migration.sql`;
+    const fileType = yield* typeOf(file);
+    if (fileType === "SymbolicLink") links.push(file);
+    if (fileType === "File") candidates.push(file);
+  }
+  return { candidates, links };
 });
 
-const allMigrations = Effect.gen(function* () {
-  const candidates = yield* migrationFiles;
-  const links = yield* linkedMigrations(candidates);
-  return { candidates, immutable: [], links };
-});
+const allMigrations = Effect.map(migrationFiles, (files) => ({ ...files, immutable: [] }));
 
 const changedMigrations = Effect.fn("MigrationCompat.changedMigrations")(function* (base: string) {
   const previous = yield* gitOutput([
@@ -297,11 +308,10 @@ const changedMigrations = Effect.fn("MigrationCompat.changedMigrations")(functio
   const existing = new Set(
     Arr.filter(Str.split(previous, "\0"), (path) => migrationPath.test(path)),
   );
-  const files = yield* migrationFiles;
-  const links = yield* linkedMigrations(files);
+  const { candidates, links } = yield* migrationFiles;
   return {
     immutable: Arr.filter(Str.split(changed, "\0"), (path) => existing.has(path)),
-    candidates: Arr.filter(files, (path) => !existing.has(path)),
+    candidates: Arr.filter(candidates, (path) => !existing.has(path)),
     links,
   };
 });

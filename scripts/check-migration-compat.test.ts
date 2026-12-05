@@ -182,6 +182,8 @@ test("CLI distinguishes foreign-key actions from defaults and recognizes Unicode
           "ALTER TABLE U&\"child\" UESCAPE '!' DROP COLUMN old;",
           "ALTER TABLE child ADD COLUMN required int REFERENCES parent(id) ON DELETE SET DEFAULT NOT NULL;",
           "ALTER TABLE child ADD COLUMN safe int DEFAULT 1 REFERENCES parent(id) ON DELETE SET DEFAULT NOT NULL;",
+          "ALTER TABLE child ADD COLUMN domain_set set DEFAULT 1 NOT NULL;",
+          "ALTER TABLE child ADD COLUMN required_again int REFERENCES parent(id) ON UPDATE SET DEFAULT NOT NULL;",
         ],
         "\n",
       ),
@@ -190,7 +192,8 @@ test("CLI distinguishes foreign-key actions from defaults and recognizes Unicode
     expect(result.exitCode).toBe(1);
     expect(result.stderr).toBe(
       `${migration(name)}:2: DROP COLUMN (valid contract annotation required)\n` +
-        `${migration(name)}:3: ADD COLUMN NOT NULL without a non-null DEFAULT (valid contract annotation required)\n`,
+        `${migration(name)}:3: ADD COLUMN NOT NULL without a non-null DEFAULT (valid contract annotation required)\n` +
+        `${migration(name)}:6: ADD COLUMN NOT NULL without a non-null DEFAULT (valid contract annotation required)\n`,
     );
   }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise));
 
@@ -212,6 +215,29 @@ test("CLI rejects a symlink already present at base even when only its contents 
     expect(base.stderr).toContain(
       `${migration(name)}: migration paths must not use symbolic links`,
     );
+  }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise));
+
+test("both CLI modes reject dangling links and linked migration ancestors", () =>
+  Effect.gen(function* () {
+    const { cwd, git, fs } = yield* fixture();
+    yield* git("commit", "--allow-empty", "-qm", "base");
+    const name = "20260101000000_linked";
+    yield* fs.makeDirectory(`${cwd}/packages/db/drizzle/${name}`, { recursive: true });
+    yield* fs.symlink("missing.sql", `${cwd}/${migration(name)}`);
+    for (const args of [["--all"], ["--base", "HEAD"]]) {
+      const result = yield* run(cwd, ...args);
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain(
+        `${migration(name)}: migration paths must not use symbolic links`,
+      );
+    }
+    yield* fs.rename(`${cwd}/packages/db`, `${cwd}/linked-db`);
+    yield* fs.symlink("../linked-db", `${cwd}/packages/db`);
+    for (const args of [["--all"], ["--base", "HEAD"]]) {
+      const result = yield* run(cwd, ...args);
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain("packages/db: migration paths must not use symbolic links");
+    }
   }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise));
 
 test("historical exception requires the original bytes at the original path", () =>
