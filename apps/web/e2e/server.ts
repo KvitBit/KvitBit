@@ -29,6 +29,12 @@ Bun.serve({
         },
       });
     }
+    if (request.method === "GET" && url.pathname === "/api/v1/notifications/unread-count") {
+      return Response.json({ count: 0 });
+    }
+    if (request.method === "GET" && url.pathname === "/api/v1/system-notices") {
+      return Response.json({ notices: [] });
+    }
     if (Str.startsWith("/api/")(url.pathname)) {
       const found = match(demoRoutes, request.method, url.pathname);
       if (found === undefined) {

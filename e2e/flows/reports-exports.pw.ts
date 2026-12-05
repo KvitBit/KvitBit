@@ -53,7 +53,18 @@ test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables
       });
 
       await test.step("9.2–9.6 all 5 report views load and report CSV/PDF exports succeed", async () => {
-        const reports = ["revenue", "expenses", "cashflow", "receivables", "vat_summary"] as const;
+        const revenue = await user.api.get(`/api/v1/workspaces/${ws.id}/reports/revenue?${period}`);
+        expect(revenue.ok(), await revenue.text()).toBe(true);
+        expect(await revenue.json()).toMatchObject({
+          totals: {
+            count: 1,
+            net: { currency: "CZK", amount: "8000" },
+            vat: { currency: "CZK", amount: "1680" },
+            gross: { currency: "CZK", amount: "9680" },
+          },
+        });
+
+        const reports = ["expenses", "cashflow", "receivables", "vat_summary"] as const;
         const responses = await Promise.all(
           reports.map((report) =>
             user.api.get(`/api/v1/workspaces/${ws.id}/reports/${report}?${period}`),

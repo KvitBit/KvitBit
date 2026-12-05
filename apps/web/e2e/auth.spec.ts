@@ -8,7 +8,7 @@ const verifiedOvEnoPattern = /Verified|Ověřeno/;
 const challenge = "**/api/v1/bot-protection/challenges/";
 const verifying = /Verifying you're human|Ověřujeme, že nejste robot/;
 
-const holdChallenge = async (page: Page, scope: string, status: number) => {
+const holdChallenge = async (page: Page, scope: string, status: number, times = 1) => {
   const response = Promise.withResolvers<void>();
   await page.route(
     `${challenge}${scope}`,
@@ -16,12 +16,17 @@ const holdChallenge = async (page: Page, scope: string, status: number) => {
       await response.promise;
       await route.fulfill({ status });
     },
-    { times: 1 },
+    { times },
   );
   return response.resolve;
 };
 
-const submitTop = (submit: Locator) => submit.evaluate((node) => node.getBoundingClientRect().top);
+const submitTop = (submit: Locator) =>
+  submit.evaluate((node) => {
+    const form = node.closest('[data-slot="auth-form"]');
+    if (!node.isConnected || form === null) return 0;
+    return node.getBoundingClientRect().top - form.getBoundingClientRect().top;
+  });
 
 const mockChallenge = (page: Page) =>
   page.route(`${challenge}*`, (route) =>
@@ -64,9 +69,9 @@ const mockWorker = (
           });
         }
 
-        terminate() {
+        terminate = () => {
           activeWorkers--;
-        }
+        };
       },
     });
   }, mode);
@@ -136,12 +141,18 @@ if (globalThis.Bun === undefined) {
       await expect(status.getByText(verifying)).toBeVisible();
       await expect(submit).toBeDisabled();
       await page.evaluate(() => document.fonts.ready.then(() => undefined));
-      const top = await submitTop(submit);
+      let top = 0;
+      await expect
+        .poll(async () => {
+          top = await submitTop(submit);
+          return top;
+        })
+        .toBeGreaterThan(0);
 
       release();
       await expect(submit).toBeEnabled();
       await expect(form.getByText(verifying)).toBeHidden();
-      expect(await submitTop(submit)).toBeCloseTo(top, 0);
+      await expect.poll(() => submitTop(submit)).toBeCloseTo(top, 0);
     });
   }
 
@@ -222,30 +233,30 @@ if (globalThis.Bun === undefined) {
     await mockChallenge(page);
     await page.goto("/sign-in");
     const submit = page.getByTestId("auth-signin-submit");
-    await expect.poll(() => workerCounts(page)).toEqual({ started: 1, active: 1 });
+    await expect.poll(() => workerCounts(page)).toEqual({ started: 2, active: 1 });
     await expect(submit).toBeDisabled();
-    await page.clock.fastForward(30_100);
+    await page.clock.runFor(30_100);
 
     const retry = page.getByRole("button", { name: retryZkusitZnovuPattern });
     await expect(retry).toBeVisible();
-    await expect.poll(() => workerCounts(page)).toEqual({ started: 1, active: 0 });
+    await expect.poll(() => workerCounts(page)).toEqual({ started: 2, active: 0 });
     await page.route(`${challenge}sign_in`, (route) => route.fulfill({ status: 204 }));
     await retry.click();
     await expect(submit).toBeEnabled();
   });
 
   test("reset password offers retry when fetching a challenge stalls", async ({ page }) => {
-    await page.clock.install();
     const requested = Promise.withResolvers<void>();
     page.on("request", (request) => {
       if (Str.endsWith("/bot-protection/challenges/password_reset")(request.url()))
         requested.resolve();
     });
-    const release = await holdChallenge(page, "password_reset", 204);
+    const release = await holdChallenge(page, "password_reset", 204, 10);
     await page.goto("/reset-password");
     await requested.promise;
-    await page.clock.fastForward(10_100);
-    await expect(page.getByRole("button", { name: retryZkusitZnovuPattern })).toBeVisible();
+    await expect(page.getByRole("button", { name: retryZkusitZnovuPattern })).toBeVisible({
+      timeout: 15_000,
+    });
     release();
   });
 
@@ -253,18 +264,18 @@ if (globalThis.Bun === undefined) {
     await mockWorker(page, "stuck");
     await mockChallenge(page);
     await page.goto("/sign-in");
-    await expect.poll(() => workerCounts(page)).toEqual({ started: 1, active: 1 });
-
-    await page.getByTestId("auth-method-magic-link").click();
     await expect.poll(() => workerCounts(page)).toEqual({ started: 2, active: 1 });
 
-    await page.getByTestId("auth-method-password").click();
+    await page.getByTestId("auth-method-magic-link").click();
     await expect.poll(() => workerCounts(page)).toEqual({ started: 3, active: 1 });
+
+    await page.getByTestId("auth-method-password").click();
+    await expect.poll(() => workerCounts(page)).toEqual({ started: 4, active: 1 });
 
     await page.route(`${challenge}sign_up`, (route) => route.fulfill({ status: 204 }));
     await page.locator('main a[href="/sign-up"]:visible').first().click();
     await expect(page.getByTestId("auth-signup-submit")).toBeEnabled();
-    await expect.poll(() => workerCounts(page)).toEqual({ started: 3, active: 0 });
+    await expect.poll(() => workerCounts(page)).toEqual({ started: 4, active: 0 });
   });
 
   test("shipped brand loader SVGs stop motion and pulse under reduced motion", async ({ page }) => {

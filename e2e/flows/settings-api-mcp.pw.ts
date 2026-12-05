@@ -1,7 +1,14 @@
 import { expect, request as playwrightRequest, test } from "@playwright/test";
 import { loadE2EEnvironment } from "../env";
-import { bootstrapWorkspace, loadSharedUser, openSignedInContext } from "../helpers/bootstrap";
+import {
+  bootstrapContact,
+  bootstrapWorkspace,
+  loadSharedUser,
+  openSignedInContext,
+} from "../helpers/bootstrap";
 import { ApiKeyCreatedSchema, decodeJson, UnknownArraySchema } from "../helpers/decode";
+
+import { authorizeMcp, checkMcpWorkspace, revokeMcp } from "../helpers/remote-mcp";
 
 const env = loadE2EEnvironment();
 const webMcpDraftToolPattern = /kvitbit_create_invoice_draft/;
@@ -26,7 +33,7 @@ test.describe("Group 10: Settings, API Keys, Remote MCP discovery & WebMCP", () 
         expect(workspaceEtag).not.toBe("");
         const entityRes = await user.api.patch(`/api/v1/workspaces/${ws.id}/issuing-entity`, {
           headers: { "if-match": workspaceEtag },
-          data: { emailSenderName: `Kvitbit ${env.runId}` },
+          data: { name: `Kvitbit ${env.runId}` },
         });
         expect(entityRes.ok(), `update issuing entity failed: ${await entityRes.text()}`).toBe(
           true,
@@ -34,7 +41,7 @@ test.describe("Group 10: Settings, API Keys, Remote MCP discovery & WebMCP", () 
 
         const bankRes = await user.api.post(`/api/v1/workspaces/${ws.id}/bank-accounts`, {
           data: {
-            label: "EUR Account",
+            name: "EUR Account",
             currency: "EUR",
             iban: "DE89370400440532013000",
             bic: "COBADEFFXXX",
@@ -49,7 +56,7 @@ test.describe("Group 10: Settings, API Keys, Remote MCP discovery & WebMCP", () 
         expect(brandingEtag).not.toBe("");
         const brandingRes = await user.api.patch(`/api/v1/workspaces/${ws.id}/branding`, {
           headers: { "if-match": brandingEtag },
-          data: { defaultTemplate: "modern_minimal" },
+          data: { pdfTemplate: "modern_minimal" },
         });
         expect(brandingRes.ok(), `update branding failed: ${await brandingRes.text()}`).toBe(true);
 
@@ -63,6 +70,7 @@ test.describe("Group 10: Settings, API Keys, Remote MCP discovery & WebMCP", () 
         const createKey = await user.api.post(`/api/v1/workspaces/${ws.id}/api-keys`, {
           data: {
             name: "E2E Automation Key",
+            access: "custom",
             scopes: ["documents:read", "contacts:read"],
           },
         });
@@ -90,9 +98,20 @@ test.describe("Group 10: Settings, API Keys, Remote MCP discovery & WebMCP", () 
         }
       });
 
-      await test.step("10.8–10.10 MCP OAuth discovery (401 + metadata), /docs/mcp & llms.txt", async () => {
+      await test.step("10.8–10.10 MCP OAuth consent, workspace tool, revocation, /docs/mcp & llms.txt", async () => {
         const mcpUnauth = await page.request.post("/mcp", { data: {} });
         expect(mcpUnauth.status()).toBe(401);
+        const origin = new URL(env.baseUrl).origin;
+        const metadata = await page.request.get("/.well-known/oauth-protected-resource/mcp");
+        expect(metadata.ok()).toBe(true);
+        expect(await metadata.json()).toMatchObject({ resource: `${origin}/mcp` });
+        const contact = await bootstrapContact(user, ws.id, env, "settings-api-mcp");
+        const grant = await authorizeMcp(user.api, origin, ws.id);
+        try {
+          await checkMcpWorkspace(page.request, grant.token, ws.id, contact.id);
+        } finally {
+          await revokeMcp(user.api, ws.id, grant);
+        }
 
         const llms = await page.request.get("/llms.txt");
         expect(llms.ok()).toBe(true);

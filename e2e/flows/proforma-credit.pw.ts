@@ -57,13 +57,13 @@ test.describe("Group 3 (3.8–3.9): Proforma -> Payment Tax Document -> Final In
       await test.step("3.8 preview and issue Final Invoice deducting paid deposit", async () => {
         const previewRes = await user.api.post(
           `/api/v1/workspaces/${ws.id}/documents/${proforma.id}/final-invoice/preview`,
-          { data: { issueDate: today, taxableSupplyDate: today } },
+          { data: { patch: { issuedOn: today, taxableSupplyOn: today } } },
         );
         expect(previewRes.ok(), `final preview failed: ${await previewRes.text()}`).toBe(true);
 
         const finalRes = await user.api.post(
           `/api/v1/workspaces/${ws.id}/documents/${proforma.id}/final-invoice`,
-          { data: { issueDate: today, taxableSupplyDate: today } },
+          { data: { patch: { issuedOn: today, taxableSupplyOn: today } } },
         );
         expect(finalRes.ok(), `final issue failed: ${await finalRes.text()}`).toBe(true);
         const finalDoc = await decodeJson(finalRes, IdNumberSchema);
@@ -80,10 +80,9 @@ test.describe("Group 3 (3.8–3.9): Proforma -> Payment Tax Document -> Final In
           `/api/v1/workspaces/${ws.id}/documents/${finalInvoiceId}/credit-notes`,
           {
             data: {
-              mode: "full",
+              lines: "full",
               reason: "Post-delivery discount agreed",
-              issueDate: today,
-              taxableSupplyDate: today,
+              correctedOn: today,
             },
           },
         );

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import * as Schema from "effect/Schema";
 import { loadE2EEnvironment } from "../env";
 import {
   bootstrapContact,
@@ -30,12 +31,12 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
       let templateId = "";
       let templateEtag = "";
 
-      await test.step("4.1 create invoice template", async () => {
-        const res = await user.api.post(`/api/v1/workspaces/${ws.id}/templates`, {
+      const createTemplate = (name: string, contactId: string) =>
+        user.api.post(`/api/v1/workspaces/${ws.id}/templates`, {
           data: {
-            name: "Monthly Hosting Retainer",
+            name,
             kind: "invoice",
-            contact: contact.id,
+            contact: contactId,
             currency: "CZK",
             language: "en",
             due: { inDays: 14 },
@@ -51,6 +52,9 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
             ],
           },
         });
+
+      await test.step("4.1 create invoice template", async () => {
+        const res = await createTemplate("Monthly Hosting Retainer", contact.id);
         expect(res.ok(), `create template failed: ${await res.text()}`).toBe(true);
         const tpl = await decodeJson(res, IdSchema);
         templateId = tpl.id;
@@ -69,12 +73,17 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
         await expect(page.locator("#main")).toContainText("Monthly Hosting Retainer");
       });
 
-      await test.step("4.3 & 4.4 attach recurring schedule due today and wait for real Cluster runner issuance + Mailpit E05", async () => {
+      await test.step("4.3 & 4.4 attach a recurring schedule due today and wait for real Cluster runner issuance + Mailpit E05", async () => {
         const schedRes = await user.api.put(
           `/api/v1/workspaces/${ws.id}/templates/${templateId}/schedule`,
           {
             headers: { "if-match": templateEtag },
-            data: { every: { months: 1 }, startOn: today, issueAs: "invoice", autoSend: true },
+            data: {
+              every: { months: 1 },
+              startOn: today,
+              issueAs: "invoice",
+              autoSend: true,
+            },
           },
         );
         expect(schedRes.ok(), `set schedule failed: ${await schedRes.text()}`).toBe(true);
@@ -99,6 +108,58 @@ test.describe("Group 4: Invoice Templates & Recurring Schedules (real Cluster ru
           timeoutMs: 45_000,
         });
         expect(delivered.Attachments.some((a) => a.FileName.endsWith(".pdf"))).toBe(true);
+      });
+
+      await test.step("4.5 recover a schedule paused by a missing delivery recipient", async () => {
+        const contactsPath = `/api/v1/workspaces/${ws.id}/contacts`;
+        const contactInput = {
+          name: "Recurring recovery client",
+          address: {
+            country: "CZ",
+            street: "Na Florenci 2116/15",
+            city: "Praha 1",
+            postalCode: "110 00",
+          },
+        };
+        const created = await user.api.post(contactsPath, { data: contactInput });
+        expect(created.ok(), await created.text()).toBe(true);
+        const recipient = await decodeJson(created, IdSchema);
+        const etag = created.headers()["etag"] ?? "";
+        expect(etag).toBeTruthy();
+
+        const template = await createTemplate("Recurring recovery", recipient.id);
+        expect(template.ok(), await template.text()).toBe(true);
+        const recoveryTemplate = await decodeJson(template, IdSchema);
+        const templatePath = `/api/v1/workspaces/${ws.id}/templates/${recoveryTemplate.id}`;
+        const scheduled = await user.api.put(`${templatePath}/schedule`, {
+          headers: { "if-match": template.headers()["etag"] ?? "" },
+          data: { every: { months: 1 }, startOn: today, issueAs: "invoice", autoSend: true },
+        });
+        expect(scheduled.ok(), await scheduled.text()).toBe(true);
+
+        const scheduleView = Schema.Struct({
+          schedule: Schema.NullOr(Schema.Struct({ paused: Schema.Boolean })),
+        });
+        await expect
+          .poll(
+            async () => {
+              const current = await user.api.get(templatePath);
+              expect(current.ok(), await current.text()).toBe(true);
+              return (await decodeJson(current, scheduleView)).schedule?.paused;
+            },
+            { timeout: 60_000 },
+          )
+          .toBe(true);
+
+        const updated = await user.api.put(`${contactsPath}/${recipient.id}`, {
+          headers: { "if-match": etag },
+          data: { ...contactInput, billingEmails: [contact.email] },
+        });
+        expect(updated.ok(), await updated.text()).toBe(true);
+
+        const resumed = await user.api.post(`${templatePath}/resume`);
+        expect(resumed.ok(), await resumed.text()).toBe(true);
+        expect((await decodeJson(resumed, scheduleView)).schedule?.paused).toBe(false);
       });
 
       await test.step("4.5 remove (end) recurring schedule", async () => {

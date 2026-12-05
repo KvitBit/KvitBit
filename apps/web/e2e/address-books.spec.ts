@@ -27,9 +27,12 @@ const card = (name: string) => ({
   contactId: null,
 });
 
-test.use({ locale: "en", reducedMotion: "reduce" });
+// Bun also discovers *.spec.ts, so register these tests only under Playwright.
+const browserTest = globalThis.Bun === undefined ? test : undefined;
 
-test("manages a demo address book from workspace settings", async ({ page, isMobile }) => {
+browserTest?.use({ locale: "en", reducedMotion: "reduce" });
+
+browserTest?.("manages a demo address book from workspace settings", async ({ page, isMobile }) => {
   const name = isMobile ? "Mobile directory" : "Desktop directory";
   await page.goto("/w/novak-design/settings/issuing-entity");
   await page.getByText("Address books", { exact: true }).click();
@@ -47,23 +50,26 @@ test("manages a demo address book from workspace settings", async ({ page, isMob
   await expect(page.getByRole("button", { name: `Edit ${name} updated` })).toHaveCount(0);
 });
 
-test("keeps keyboard focus after loading the last page of external contacts", async ({ page }) => {
-  await page.route("**/address-books", (route) => route.fulfill({ json: [book] }));
-  await page.route(cardsPath, (route) => {
-    const more = new URL(route.request().url()).searchParams.has("cursor");
-    return route.fulfill({
-      json: {
-        items: [card(more ? "Second contact" : "First contact")],
-        nextCursor: more ? null : "next",
-      },
+browserTest?.(
+  "keeps keyboard focus after loading the last page of external contacts",
+  async ({ page }) => {
+    await page.route("**/address-books", (route) => route.fulfill({ json: [book] }));
+    await page.route(cardsPath, (route) => {
+      const more = new URL(route.request().url()).searchParams.has("cursor");
+      return route.fulfill({
+        json: {
+          items: [card(more ? "Second contact" : "First contact")],
+          nextCursor: more ? null : "next",
+        },
+      });
     });
-  });
-  await page.goto("/w/novak-design/contacts");
-  await page.getByRole("button", { name: "Browse address books" }).click();
-  await page.getByText("Directory", { exact: true }).click();
-  const next = page.getByRole("button", { name: "Load more contacts" });
-  await next.focus();
-  await next.press("Enter");
-  await expect(page.getByText("Second contact", { exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "All contacts loaded" })).toBeFocused();
-});
+    await page.goto("/w/novak-design/contacts");
+    await page.getByRole("button", { name: "Browse address books" }).click();
+    await page.getByText("Directory", { exact: true }).click();
+    const next = page.getByRole("button", { name: "Load more contacts" });
+    await next.focus();
+    await next.press("Enter");
+    await expect(page.getByText("Second contact", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "All contacts loaded" })).toBeFocused();
+  },
+);

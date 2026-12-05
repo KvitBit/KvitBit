@@ -137,33 +137,48 @@ export const bootstrapWorkspace = async (
   },
 ): Promise<BootstrappedWorkspace> => {
   const taxRegime = options.taxRegime ?? "vat_payer";
-  const issuingEntity = {
-    name: options.name,
-    country: "CZ",
-    street: "Jankovcova 1522/53",
-    city: "Praha 7",
-    postalCode: "170 00",
-    ico: options.ico ?? "27082440",
-    dic: taxRegime !== "non_vat_payer" ? (options.dic ?? "CZ27082440") : undefined,
-  };
-  const payload = {
-    name: options.name,
-    slug: options.slug,
-    issuingEntity,
-    taxRegime,
-    bankAccount: {
-      label: "CZK Main",
+  const created = await user.api.post("/api/v1/workspaces", {
+    data: {
+      name: options.name,
+      slug: options.slug,
+      taxRegime,
+      defaults: { currency: "CZK", language: "en" },
+    },
+  });
+  expect(
+    created.ok(),
+    `bootstrapWorkspace failed (${created.status()}): ${await created.text()}`,
+  ).toBe(true);
+  const workspace = await decodeJson(created, WorkspaceSummarySchema);
+  const etag = created.headers()["etag"] ?? "";
+  expect(etag).toBeTruthy();
+  const workspacePath = `/api/v1/workspaces/${workspace.id}`;
+  const issuer = await user.api.patch(`${workspacePath}/issuing-entity`, {
+    headers: { "if-match": etag },
+    data: {
+      name: options.name,
+      address: {
+        country: "CZ",
+        street: "Jankovcova 1522/53",
+        city: "Praha 7",
+        postalCode: "170 00",
+      },
+      ico: options.ico ?? "27082440",
+      dic: taxRegime !== "non_vat_payer" ? (options.dic ?? "CZ27082440") : undefined,
+    },
+  });
+  expect(issuer.ok(), await issuer.text()).toBe(true);
+  const bank = await user.api.post(`${workspacePath}/bank-accounts`, {
+    data: {
+      name: "CZK Main",
       currency: "CZK",
-      accountNumber: "123456789/0800",
       iban: "CZ6508000000192000145399",
       bic: "GIBACZPX",
       isDefault: true,
     },
-  };
-
-  const res = await user.api.post("/api/v1/workspaces", { data: payload });
-  expect(res.ok(), `bootstrapWorkspace failed (${res.status()}): ${await res.text()}`).toBe(true);
-  return decodeJson(res, WorkspaceSummarySchema);
+  });
+  expect(bank.ok(), await bank.text()).toBe(true);
+  return workspace;
 };
 
 export const bootstrapContact = async (
@@ -212,25 +227,27 @@ export const bootstrapIssuedDocument = async (
   const due = options?.dueDate ?? new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
   const res = await user.api.post(`/api/v1/workspaces/${workspaceId}/documents/issue`, {
     data: {
-      kind: options?.kind ?? "invoice",
-      contact: contactId,
-      currency: options?.currency ?? "CZK",
-      language: "en",
-      issuedOn: options?.issueDate ?? today,
-      taxableSupplyOn: options?.issueDate ?? today,
-      due: { on: due },
-      paymentMethod: "bank_transfer",
-      lines: [
-        {
-          description: "Consulting services",
-          quantity: "1",
-          unit: "ks",
-          unitPrice: options?.unitPrice ?? "10000.00",
-          vat: { "21": "standard", "12": "reduced", "0": "outside_scope" }[
-            options?.vatRate ?? "21"
-          ],
-        },
-      ],
+      input: {
+        kind: options?.kind ?? "invoice",
+        contact: contactId,
+        currency: options?.currency ?? "CZK",
+        language: "en",
+        issuedOn: options?.issueDate ?? today,
+        taxableSupplyOn: options?.issueDate ?? today,
+        due: { on: due },
+        paymentMethod: "bank_transfer",
+        lines: [
+          {
+            description: "Consulting services",
+            quantity: "1",
+            unit: "ks",
+            unitPrice: options?.unitPrice ?? "10000.00",
+            vat: { "21": "standard", "12": "reduced", "0": "outside_scope" }[
+              options?.vatRate ?? "21"
+            ],
+          },
+        ],
+      },
     },
   });
   expect(res.ok(), `bootstrapIssuedDocument failed (${res.status()}): ${await res.text()}`).toBe(

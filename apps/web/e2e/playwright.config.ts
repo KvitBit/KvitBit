@@ -1,10 +1,9 @@
-const desktopOnly = /@desktop/;
-
 import { defineConfig, devices } from "@playwright/test";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";
 
+const desktopOnly = /@desktop/;
 const port = Effect.runSync(Config.Int("KVITBIT_WEB_E2E_PORT").pipe(Config.withDefault(4173)));
 const BASE_URL = `http://127.0.0.1:${port}`;
 const paths = Effect.runSync(Path.Path.pipe(Effect.provide(Path.layer)));

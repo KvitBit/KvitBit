@@ -83,7 +83,7 @@ const attachErrorGuards = (page: Page) => {
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
   page.on("console", (msg) => {
-    if (msg.type() === "error") consoleErrors.push(msg.text());
+    if (msg.type() === "error") consoleErrors.push(`${msg.text()} (${msg.location().url})`);
   });
   page.on("pageerror", (err) => {
     pageErrors.push(err.message);
@@ -394,6 +394,7 @@ if (!("Bun" in globalThis)) {
         await expect(page.locator(".kb-root")).toHaveAttribute("lang", locale);
         await page.evaluate(() => document.fonts.ready.then(() => undefined));
 
+        await expect(page.locator("#kb-reminders-proformas")).toBeVisible();
         const cardBox = await page.locator('main [data-slot="card"]').first().boundingBox();
         const firstLabelBox = await page
           .locator("label", { has: page.locator("#kb-reminders-enabled") })
@@ -1766,7 +1767,7 @@ if (!("Bun" in globalThis)) {
   }) => {
     const errors = attachErrorGuards(page);
     await page.setViewportSize({ width: 432, height: 809 });
-    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.goto("/android", { waitUntil: "domcontentloaded" });
 
     const header = page.locator('[data-slot="public"] > header');
     const brandMark = header.locator('[data-slot="brand-mark"]');

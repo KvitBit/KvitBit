@@ -2,13 +2,12 @@ import type { APIResponse } from "@playwright/test";
 import * as Schema from "effect/Schema";
 
 export const decodeJson = async <A>(
-  res: APIResponse | Response,
+  res: Pick<APIResponse, "json">,
   schema: Schema.Codec<A, unknown>,
 ): Promise<A> => Schema.decodeUnknownSync(schema)(await res.json());
 
 export const IdSchema = Schema.Struct({ id: Schema.String });
 export const IdRevisionSchema = Schema.Struct({ id: Schema.String, revision: Schema.Number });
-export const RevisionSchema = Schema.Struct({ revision: Schema.Number });
 export const IdNumberSchema = Schema.Struct({ id: Schema.String, number: Schema.String });
 export const IdNumberTotalSchema = Schema.Struct({
   id: Schema.String,
