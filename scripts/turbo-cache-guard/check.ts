@@ -178,8 +178,13 @@ const tokenizeCommand = (command: string): ReadonlyArray<string> => {
   return tokens;
 };
 
+const shellAssignmentPrefixPattern =
+  /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:[\w./:=+,-]|'[^']*'|"[^"\\`$]*")*[ \t]+)+/u;
+
 export const parseBunTestTargets = (script: string): ParsedBunTestTargets => {
-  const tokens = tokenizeCommand(script);
+  const tokens = tokenizeCommand(
+    Str.replace(shellAssignmentPrefixPattern, "")(Str.trimStart(script)),
+  );
   if (tokens[0] !== "bun" || tokens[1] !== "test") {
     return { kind: "invalid", reason: `expected "bun test ...", got "${script}"` };
   }
