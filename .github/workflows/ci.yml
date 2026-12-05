@@ -4,11 +4,13 @@ permissions:
   contents: read
 
 on:
+  push:
+    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
-  group: ci-${{ github.head_ref || github.ref_name }}
+  group: ci-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 env:
@@ -96,11 +98,11 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Check SQL migration compatibility
         env:
-          BASE_REF: ${{ github.base_ref }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            bun scripts/check-migration-compat.ts --base "origin/$BASE_REF"
+            bun scripts/check-migration-compat.ts --base "$BASE_SHA"
           else
             bun scripts/check-migration-compat.ts --all
           fi

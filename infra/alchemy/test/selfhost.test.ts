@@ -1291,14 +1291,32 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
     expect(release?.run).toContain('seal-manifest "$draft"');
     expect(release?.run).toContain("operation=deploy");
     expect(release?.run).toContain("operation=adopt-active");
+    expect(Bun.YAML.parse(deploy)).toMatchObject({
+      jobs: {
+        deploy: {
+          env: {
+            KVITBIT_MANAGE_NEON_PROJECT: expect.stringContaining(
+              "vars.KVITBIT_MANAGE_NEON_PROJECT",
+            ),
+            KVITBIT_MANAGE_RESEND_DOMAIN: expect.stringContaining(
+              "vars.KVITBIT_MANAGE_RESEND_DOMAIN",
+            ),
+            KVITBIT_MANAGED_GITHUB_REPO: expect.stringContaining(
+              "vars.KVITBIT_MANAGED_GITHUB_REPO",
+            ),
+          },
+        },
+      },
+    });
     expect(Bun.YAML.parse(ci)).toMatchObject({
+      on: { push: { branches: ["main"] } },
       jobs: {
         check: {
           steps: expect.arrayContaining([
             expect.objectContaining({ with: expect.objectContaining({ "fetch-depth": 0 }) }),
             expect.objectContaining({
               name: "Check SQL migration compatibility",
-              run: expect.stringContaining('--base "origin/$BASE_REF"'),
+              run: expect.stringContaining('--base "$BASE_SHA"'),
             }),
           ]),
         },
@@ -1318,6 +1336,92 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
         },
       },
     });
+  });
+
+  test("scheduled deploy ignores successful adoption at the current main SHA", async () => {
+    const deploy = await Effect.runPromise(
+      fs.readFileString(join(repoRoot, ".github/workflows/deploy.yml")),
+    );
+    const workflow = await Effect.runPromise(
+      Schema.decodeUnknownEffect(
+        Schema.Struct({
+          jobs: Schema.Struct({
+            "check-pending": Schema.Struct({
+              steps: Schema.Array(
+                Schema.Struct({
+                  id: Schema.optionalKey(Schema.String),
+                  run: Schema.optionalKey(Schema.String),
+                }),
+              ),
+            }),
+          }),
+        }),
+      )(Bun.YAML.parse(deploy)),
+    );
+    const check = Option.getOrUndefined(
+      Arr.findFirst(workflow.jobs["check-pending"].steps, (step) => step.id === "check"),
+    );
+    expect(check?.run).toBeDefined();
+    const script = `GITHUB_OUTPUT=$(mktemp)
+    trap 'cat "$GITHUB_OUTPUT"; rm -f "$GITHUB_OUTPUT"' EXIT
+    gh() {
+      jq -r "$4" <<< '{"workflow_runs":[{"display_title":"Production release maintenance","head_sha":"current"}]}'
+    }
+    ${check?.run ?? ""}`;
+    const result = await runCommand({
+      command: ["bash", "-c", script],
+      cwd: repoRoot,
+      env: {
+        PATH: systemPath,
+        GITHUB_EVENT_NAME: "schedule",
+        GITHUB_REPOSITORY: "fixture/repo",
+        GITHUB_SHA: "current",
+      },
+    });
+    expect(result.stderr).toBe("");
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString()).toContain("should_deploy=true");
+  });
+
+  test("release credentials skip unused providers and fail when a required credential is missing", async () => {
+    const deploy = await Effect.runPromise(
+      fs.readFileString(join(repoRoot, ".github/workflows/deploy.yml")),
+    );
+    const { steps } = parseDeployWorkflow(deploy).jobs.deploy;
+    const loader = Option.getOrUndefined(
+      Arr.findFirst(steps, (step) => step.name === "Load release credentials from Secret Manager"),
+    );
+    expect(loader?.run).toBeDefined();
+    const env = {
+      PATH: systemPath,
+      DRY_RUN: "false",
+      ROLLBACK: "false",
+      ADOPT_ACTIVE: "false",
+      GCP_PROJECT_ID: "fixture",
+      GITHUB_ENV: "/dev/null",
+      KVITBIT_MANAGE_NEON_PROJECT: "false",
+      KVITBIT_MANAGED_GITHUB_REPO: "",
+    };
+    const script = `gcloud() {
+      if [[ "$6" == kvitbit-prod-neon-api-key ]]; then
+        printf '%s' fixture-key
+      else
+        return 1
+      fi
+    }
+    ${loader?.run ?? ""}`;
+    const unused = await runCommand({
+      command: ["bash", "-c", script],
+      cwd: repoRoot,
+      env: { ...env, KVITBIT_MANAGE_RESEND_DOMAIN: "false" },
+    });
+    expect(unused.exitCode).toBe(0);
+    const required = await runCommand({
+      command: ["bash", "-c", script],
+      cwd: repoRoot,
+      env: { ...env, KVITBIT_MANAGE_RESEND_DOMAIN: "true" },
+    });
+    expect(required.exitCode).not.toBe(0);
   });
 
   test("deploy.yml preflight normalizes secret flags and rejects invalid production configuration", async () => {

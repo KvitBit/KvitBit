@@ -1,4 +1,5 @@
 name: Deploy Kvitbit (GCP Alchemy)
+run-name: ${{ (inputs.rollback || inputs.adopt_active || inputs.dry_run || inputs.bootstrap_foundation || inputs.bootstrap_feedback_secret || inputs.bootstrap_altcha_secret || inputs.bootstrap_resend_secret || inputs.bootstrap_turbo_cache_secret || inputs.bootstrap_mobile_signing_key_secret) && 'Production release maintenance' || 'Deploy production release' }}
 
 permissions:
   contents: read
@@ -79,12 +80,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [ "${{ github.event_name }}" != "schedule" ]; then
+          if [ "$GITHUB_EVENT_NAME" != "schedule" ]; then
             echo "should_deploy=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
-          last_sha="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')"
+          last_sha="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?branch=main&status=success&per_page=100" --jq '[.workflow_runs[] | select(.display_title == "Deploy production release")][0].head_sha // ""')"
           if [ -z "$last_sha" ]; then
             echo "No previous successful deploy found; deploying."
             echo "should_deploy=true" >> "$GITHUB_OUTPUT"
@@ -130,6 +131,11 @@ jobs:
       ROLLBACK: ${{ inputs.rollback && 'true' || 'false' }}
       ADOPT_ACTIVE: ${{ inputs.adopt_active && 'true' || 'false' }}
       TARGET_RELEASE_ID: ${{ inputs.target_release_id }}
+      KVITBIT_MANAGE_NEON_PROJECT: ${{ vars.KVITBIT_MANAGE_NEON_PROJECT || 'false' }}
+      KVITBIT_MANAGE_RESEND_DOMAIN: ${{ vars.KVITBIT_MANAGE_RESEND_DOMAIN || 'false' }}
+      KVITBIT_MANAGED_GITHUB_REPO: ${{ vars.KVITBIT_MANAGED_GITHUB_REPO }}
+      KVITBIT_NEON_DATABASE_NAME: ${{ vars.KVITBIT_NEON_DATABASE_NAME }}
+      KVITBIT_NEON_OWNER_ROLE: ${{ vars.KVITBIT_NEON_OWNER_ROLE }}
       DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
       BOOTSTRAP_FOUNDATION: ${{ inputs.bootstrap_foundation && 'true' || 'false' }}
       BOOTSTRAP_FEEDBACK_SECRET: ${{ inputs.bootstrap_feedback_secret && 'true' || 'false' }}
@@ -237,12 +243,8 @@ jobs:
         if: env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
         run: |
           set -euo pipefail
-          secrets=$(gcloud secrets list --project "$GCP_PROJECT_ID" --filter="name:kvitbit-prod-" --format="value(name.basename())")
           load_secret() {
             local secret="$1" key="$2" value
-            if ! grep -Fxq "$secret" <<< "$secrets"; then
-              return
-            fi
             value=$(gcloud secrets versions access latest --secret "$secret" --project "$GCP_PROJECT_ID")
             if [[ -z "$value" || "$value" == *$'\n'* || "$value" == *$'\r'* ]]; then
               echo "::error::Secret $secret must contain a nonempty single-line credential."
@@ -251,11 +253,21 @@ jobs:
             printf '::add-mask::%s\n' "${value//%/%25}"
             printf '%s=%s\n' "$key" "$value" >> "$GITHUB_ENV"
           }
-          load_secret kvitbit-prod-neon-api-key NEON_API_KEY
-          load_secret kvitbit-prod-resend-api-key RESEND_API_KEY
-          load_secret kvitbit-prod-github-access-token GITHUB_ACCESS_TOKEN
-          load_secret kvitbit-prod-alchemy-state-passphrase ALCHEMY_STATE_PASSPHRASE
-          load_secret kvitbit-prod-database-url KVITBIT_NEON_RUNTIME_DATABASE_URL
+          if [[ "$DRY_RUN:$ROLLBACK:$ADOPT_ACTIVE" == false:false:false || "$KVITBIT_MANAGE_NEON_PROJECT" == true ]]; then
+            load_secret kvitbit-prod-neon-api-key NEON_API_KEY
+          fi
+          if [[ "$KVITBIT_MANAGE_RESEND_DOMAIN" == true ]]; then
+            load_secret kvitbit-prod-resend-api-key RESEND_API_KEY
+          fi
+          if [[ -n "$KVITBIT_MANAGED_GITHUB_REPO" ]]; then
+            load_secret kvitbit-prod-github-access-token GITHUB_ACCESS_TOKEN
+          fi
+          if [[ "$KVITBIT_MANAGE_NEON_PROJECT" == true || -n "$KVITBIT_MANAGED_GITHUB_REPO" ]]; then
+            load_secret kvitbit-prod-alchemy-state-passphrase ALCHEMY_STATE_PASSPHRASE
+          fi
+          if [[ "$KVITBIT_MANAGE_NEON_PROJECT" == true ]]; then
+            load_secret kvitbit-prod-database-url KVITBIT_NEON_RUNTIME_DATABASE_URL
+          fi
 
       # Guard against accidentally running foundation-only bootstrap on a populated production
       # environment (in addition to the in-stack Alchemy state guard in alchemy.run.ts).
@@ -474,6 +486,14 @@ jobs:
           KVITBIT_MAIL_DMARC_TXT: ${{ vars.KVITBIT_MAIL_DMARC_TXT }}
         run: |
           set -euo pipefail
+          if [[ -z "${KVITBIT_MANAGED_GITHUB_REPO:-}" ]]; then
+            unset KVITBIT_MANAGED_GITHUB_REPO
+          fi
+          if [[ "${BOOTSTRAP_FOUNDATION:-false}" == true || "${BOOTSTRAP_FEEDBACK_SECRET:-false}" == true ||
+                "${BOOTSTRAP_ALTCHA_SECRET:-false}" == true || "${BOOTSTRAP_RESEND_SECRET:-false}" == true ||
+                "${BOOTSTRAP_TURBO_CACHE_SECRET:-false}" == true || "${BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET:-false}" == true ]]; then
+            unset KVITBIT_MANAGE_NEON_PROJECT KVITBIT_MANAGE_RESEND_DOMAIN KVITBIT_MANAGED_GITHUB_REPO
+          fi
           selection=()
           if [ "${BOOTSTRAP_FEEDBACK_SECRET:-false}" = "true" ]; then
             if [ "${KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET:-false}" != "true" ]; then
@@ -587,11 +607,6 @@ jobs:
           KVITBIT_MAIL_RESEND_SEND_SPF_TXT: ${{ vars.KVITBIT_MAIL_RESEND_SEND_SPF_TXT }}
           KVITBIT_MAIL_APEX_SPF_TXT: ${{ vars.KVITBIT_MAIL_APEX_SPF_TXT }}
           KVITBIT_MAIL_DMARC_TXT: ${{ vars.KVITBIT_MAIL_DMARC_TXT }}
-          KVITBIT_MANAGE_NEON_PROJECT: ${{ vars.KVITBIT_MANAGE_NEON_PROJECT || 'false' }}
-          KVITBIT_MANAGE_RESEND_DOMAIN: ${{ vars.KVITBIT_MANAGE_RESEND_DOMAIN || 'false' }}
-          KVITBIT_MANAGED_GITHUB_REPO: ${{ vars.KVITBIT_MANAGED_GITHUB_REPO }}
-          KVITBIT_NEON_DATABASE_NAME: ${{ vars.KVITBIT_NEON_DATABASE_NAME }}
-          KVITBIT_NEON_OWNER_ROLE: ${{ vars.KVITBIT_NEON_OWNER_ROLE }}
           KVITBIT_CANDIDATE_PROBE_COMMAND: ${{ vars.KVITBIT_CANDIDATE_PROBE_COMMAND }}
           NEON_PROJECT_ID: ${{ vars.KVITBIT_NEON_PROJECT_ID }}
           NEON_BRANCH_ID: ${{ vars.KVITBIT_NEON_BRANCH_ID }}
