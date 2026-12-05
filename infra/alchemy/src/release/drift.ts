@@ -3,6 +3,7 @@ import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Record from "effect/Record";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { observeResendDomain } from "../resources/resend";
@@ -118,6 +119,48 @@ export const checkNeon = Effect.fn(function* (
     observed.branch.name !== "main"
   ) {
     return yield* failure("Neon production branch differs from the declared default main branch");
+  }
+});
+
+const neonEndpoints = decode(
+  Schema.Struct({
+    endpoints: Schema.Array(
+      Schema.Struct({
+        host: Schema.String,
+        branch_id: Schema.String,
+        type: Schema.String,
+      }),
+    ),
+  }),
+  "Invalid Neon branch endpoint data",
+);
+
+export const checkMigrationEndpoint = Effect.fn(function* (options: {
+  readonly project: string;
+  readonly branch: string;
+  readonly apiKey: string;
+  readonly database: Redacted.Redacted<string>;
+  readonly fetch?: Parameters<typeof request>[2];
+}) {
+  const database = yield* Effect.try({
+    try: () => new URL(Redacted.value(options.database)),
+    catch: () => failure("Invalid direct database connection configuration"),
+  });
+  const result = yield* request(
+    `https://console.neon.tech/api/v2/projects/${encodeURIComponent(options.project)}/branches/${encodeURIComponent(options.branch)}/endpoints`,
+    { headers: { Authorization: `Bearer ${options.apiKey}` } },
+    options.fetch,
+  ).pipe(Effect.flatMap(responseJson), Effect.flatMap(neonEndpoints));
+  if (
+    !Arr.some(
+      result.endpoints,
+      (endpoint) =>
+        endpoint.host === database.hostname &&
+        endpoint.branch_id === options.branch &&
+        endpoint.type === "read_write",
+    )
+  ) {
+    return yield* failure("Migration database is outside the configured Neon snapshot branch");
   }
 });
 

@@ -1,5 +1,6 @@
 import type { SecretManager } from "@alchemy.run/gcp";
 import type { Input } from "alchemy/Input";
+import * as Output from "alchemy/Output";
 import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -71,6 +72,34 @@ const declareManagedGitHub = Effect.fn(function* (
   );
 });
 
+export const deriveNeonRuntimeUrl = Effect.fn(function* (options: {
+  readonly owner: Redacted.Redacted<string>;
+  readonly runtime: Redacted.Redacted<string>;
+}) {
+  const { owner, runtime, sameLogin } = yield* Effect.try({
+    try: () => {
+      const owner = new URL(Redacted.value(options.owner));
+      const runtime = new URL(Redacted.value(options.runtime));
+      const sameLogin = decodeURIComponent(runtime.username) === decodeURIComponent(owner.username);
+      return { owner, runtime, sameLogin };
+    },
+    catch: () => AdoptionConfigError.make({ message: "Invalid Neon connection URL" }),
+  });
+  if (
+    runtime.username === "" ||
+    runtime.password === "" ||
+    sameLogin ||
+    runtime.pathname !== owner.pathname
+  ) {
+    return yield* AdoptionConfigError.make({
+      message: "Neon runtime connection must use a separate login for the adopted database",
+    });
+  }
+  owner.username = runtime.username;
+  owner.password = runtime.password;
+  return Redacted.make(owner.href);
+});
+
 const declareManagedDatabases = Effect.fn(function* (
   config: KvitbitStackConfig,
   secrets: ReadonlyMap<string, SecretManager.Secret>,
@@ -93,16 +122,27 @@ const declareManagedDatabases = Effect.fn(function* (
       message: "Managed Neon requires pooled and direct database secret bindings",
     });
   }
+  const runtime = yield* Config.Redacted("KVITBIT_NEON_RUNTIME_DATABASE_URL");
   const neon = yield* declareProductionNeon;
+  const pooledRuntime = neon.pooledConnectionUri.pipe(
+    Output.mapEffect((owner) => deriveNeonRuntimeUrl({ owner, runtime }).pipe(Effect.orDie)),
+  );
+  const directRuntime = neon.connectionUri.pipe(
+    Output.mapEffect((owner) => deriveNeonRuntimeUrl({ owner, runtime }).pipe(Effect.orDie)),
+  );
   const pooledVersion = yield* declareSecretVersion("NeonDatabaseUrlVersion")({
     secretName: pooledSecret.name,
-    value: neon.pooledConnectionUri,
+    value: pooledRuntime,
   });
   const directVersion = yield* declareSecretVersion("NeonDirectDatabaseUrlVersion")({
     secretName: directSecret.name,
-    value: neon.connectionUri,
+    value: directRuntime,
   });
-  return { neon, dependencies: [pooledVersion.name, directVersion.name] };
+  return {
+    pooledRuntime,
+    ownerDirect: neon.connectionUri,
+    dependencies: [pooledVersion.name, directVersion.name],
+  };
 });
 
 export const declareReleaseAdoption = Effect.fn(function* (
@@ -117,8 +157,8 @@ export const declareReleaseAdoption = Effect.fn(function* (
     databases === undefined
       ? {}
       : {
-          DATABASE_URL: databases.neon.pooledConnectionUri,
-          DATABASE_DIRECT_URL: databases.neon.connectionUri,
+          DATABASE_URL: databases.pooledRuntime,
+          DATABASE_DIRECT_URL: databases.ownerDirect,
         },
   );
   return { resend, secretDependencies: databases?.dependencies ?? [] };

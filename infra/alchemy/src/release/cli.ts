@@ -9,7 +9,7 @@ import * as Layer from "effect/Layer";
 import { makeAlchemyRelease, validateManifest } from "./alchemy";
 import { makeCloudRun } from "./cloud-run";
 import { makeConvergence } from "./convergence";
-import { checkConsoleDrift, checkNeon } from "./drift";
+import { checkConsoleDrift, checkMigrationEndpoint, checkNeon } from "./drift";
 import { makeGcsLedger, ReleaseManifest } from "./ledger";
 import { makeMigrations } from "./migrations";
 import { makeNeonSnapshots } from "./neon-snapshot";
@@ -33,6 +33,7 @@ drift-check also use NEON_PROJECT_ID, NEON_BRANCH_ID, and NEON_API_KEY.
 Deploy reads DATABASE_URL_UNPOOLED for migration detection and execution.
 KVITBIT_NEON_SNAPSHOT_RETENTION defaults to 5.
 For managed Resend parity, set KVITBIT_MANAGE_RESEND_DOMAIN and KVITBIT_MAIL_DOMAIN.
+Managed production Neon uses KVITBIT_NEON_RUNTIME_DATABASE_URL for its DML login.
 
 Adopt-active, deploy and rollback must share an external lock, such as a CI concurrency group.
 Set KVITBIT_CANDIDATE_PROBE_COMMAND when this runner cannot reach the tagged
@@ -93,6 +94,8 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
         const credentials = yield* neon;
         yield* checkNeon(credentials.project, credentials.branch, credentials.apiKey);
         if (candidate !== undefined && candidate.releaseId !== active.releaseId) {
+          const database = yield* config(Config.Redacted("DATABASE_URL_UNPOOLED"));
+          yield* checkMigrationEndpoint({ ...credentials, database });
           yield* alchemy.preflight(candidate, active);
         }
       }),

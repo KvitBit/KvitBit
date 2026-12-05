@@ -6,6 +6,7 @@ import { stateCodec } from "alchemy/State/StateEncryption";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
+import { deriveNeonRuntimeUrl } from "../src/resources/adoption";
 import { NeonProductionProvider, productionNeonProvider } from "../src/resources/neon";
 
 const fixtureOrigin = {
@@ -88,4 +89,16 @@ test("production Neon adoption fails if the project is missing or has the wrong 
   await expect(
     readNeonState({ ...fixtureProject, projectId: "wrong-project" }).pipe(Effect.runPromise),
   ).rejects.toThrow("Expected Neon project");
+});
+
+test("uses Neon endpoint settings without copying the owner login into runtime credentials", async () => {
+  const owner = Redacted.make("postgres://owner:owner-token@db.example.test/app?sslmode=require");
+  const runtime = Redacted.make("postgres://runtime:runtime-token@old.example.test/app");
+  const result = await deriveNeonRuntimeUrl({ owner, runtime }).pipe(Effect.runPromise);
+  expect(result.pipe(Redacted.value)).toBe(
+    "postgres://runtime:runtime-token@db.example.test/app?sslmode=require",
+  );
+  await expect(
+    deriveNeonRuntimeUrl({ owner, runtime: owner }).pipe(Effect.runPromise),
+  ).rejects.toThrow("separate login");
 });

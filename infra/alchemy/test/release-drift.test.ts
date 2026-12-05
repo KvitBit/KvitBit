@@ -3,7 +3,8 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
-import { checkConsoleDrift, checkNeon } from "../src/release/drift";
+import * as Redacted from "effect/Redacted";
+import { checkConsoleDrift, checkMigrationEndpoint, checkNeon } from "../src/release/drift";
 
 const cloud = { stage: "prod", project: "test-project", region: "test-region" };
 
@@ -58,4 +59,28 @@ test("rejects Neon branch drift using a read-only request", async () => {
   });
   await expect(run.pipe(Effect.runPromise)).rejects.toThrow("Neon production branch differs");
   expect(methods).toEqual([undefined]);
+});
+
+test("prevents migrating a different Neon branch than the snapshot branch", async () => {
+  const mock = {
+    project: "project",
+    branch: "branch",
+    apiKey: "mock-token",
+    fetch: () =>
+      Promise.resolve(
+        Response.json({
+          endpoints: [{ host: "db.example.test", branch_id: "branch", type: "read_write" }],
+        }),
+      ),
+  };
+  await checkMigrationEndpoint({
+    ...mock,
+    database: Redacted.make("postgres://owner@db.example.test/app"),
+  }).pipe(Effect.runPromise);
+  await expect(
+    checkMigrationEndpoint({
+      ...mock,
+      database: Redacted.make("postgres://owner@wrong.example.test/app"),
+    }).pipe(Effect.runPromise),
+  ).rejects.toThrow("outside the configured Neon snapshot branch");
 });

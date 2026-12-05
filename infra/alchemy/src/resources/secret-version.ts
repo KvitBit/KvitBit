@@ -6,8 +6,10 @@ import { Resource } from "alchemy/Resource";
 import { StackName } from "alchemy/Stack";
 import { Stage } from "alchemy/Stage";
 import { State } from "alchemy/State";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Request from "effect/http/HttpClientRequest";
+import type * as Response from "effect/http/HttpClientResponse";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import { makeGoogleApi } from "../google-api";
@@ -15,8 +17,12 @@ import { makeGoogleApi } from "../google-api";
 class SecretVersionFailure extends Schema.TaggedError<
   SecretVersionFailure,
   { readonly brand: unique symbol }
->()("SecretVersionFailure", { message: Schema.String }) {}
+>()("SecretVersionFailure", {
+  message: Schema.String,
+  rejected: Schema.optionalKey(Schema.Boolean),
+}) {}
 const failure = (message: string) => SecretVersionFailure.make({ message });
+const rejection = (message: string) => SecretVersionFailure.make({ message, rejected: true });
 
 interface Props {
   readonly secretName: string;
@@ -46,33 +52,46 @@ const makeVersionApi = Effect.fn(function* (secretName: string) {
     api.call({
       request,
       policy: { attemptTimeout: "15 seconds", backoff: "250 millis", retries },
-      noAnswer: () => failure("Secret Manager version request returned no answer"),
-      transientStatus: (status) => failure(`Secret Manager version request returned ${status}`),
-      credentialsUnavailable: () => failure("Secret Manager credentials unavailable"),
-      handle: (response) => {
-        if (response.status === 404) return Effect.undefined;
-        if (response.status === 400 && request.method === "GET") {
-          return response.json.pipe(
-            Effect.flatMap(Schema.decodeUnknownEffect(ErrorStatus)),
-            Effect.mapError(() => failure("Invalid Secret Manager error response")),
-            Effect.flatMap(({ error }) =>
-              error.status === "FAILED_PRECONDITION"
-                ? Effect.undefined
-                : Effect.fail(failure("Secret Manager rejected the latest version lookup")),
-            ),
-          );
-        }
-        if (response.status === 200) {
-          return response.json.pipe(
-            Effect.flatMap(Schema.decodeUnknownEffect(Version)),
-            Effect.mapError(() => failure("Invalid Secret Manager version response")),
-          );
-        }
-        return Effect.fail(failure(`Secret Manager version request returned ${response.status}`));
-      },
+      noAnswer: (cause) =>
+        (cause === "credentials-stalled" ? rejection : failure)(
+          "Secret Manager version request returned no answer",
+        ),
+      transientStatus: (status) =>
+        (status === 429 ? rejection : failure)(`Secret Manager version request returned ${status}`),
+      credentialsUnavailable: () => rejection("Secret Manager credentials unavailable"),
+      handle: versionResponse(request.method),
     });
   return { call, url };
 });
+
+const versionResponse =
+  (method: Request.HttpClientRequest["method"]) => (response: Response.HttpClientResponse) => {
+    if (method === "POST" && Arr.contains([400, 401, 403, 404], response.status)) {
+      return Effect.fail(
+        rejection(`Secret Manager rejected the version write (${response.status})`),
+      );
+    }
+
+    if (response.status === 404) return Effect.undefined;
+    if (response.status === 400 && method === "GET") {
+      return response.json.pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(ErrorStatus)),
+        Effect.mapError(() => failure("Invalid Secret Manager error response")),
+        Effect.flatMap(({ error }) =>
+          error.status === "FAILED_PRECONDITION"
+            ? Effect.undefined
+            : Effect.fail(failure("Secret Manager rejected the latest version lookup")),
+        ),
+      );
+    }
+    if (response.status === 200) {
+      return response.json.pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(Version)),
+        Effect.mapError(() => failure("Invalid Secret Manager version response")),
+      );
+    }
+    return Effect.fail(failure(`Secret Manager version request returned ${response.status}`));
+  };
 
 const encodedValue = (value: Props["value"]) =>
   Buffer.from(Redacted.value(value), "utf8").toString("base64");
@@ -101,6 +120,7 @@ const checkpointAppend = Effect.fn(function* (
       attr: { ...row.attr, pendingAppend: fingerprint },
     },
   });
+  return { clear: state.set({ ...key, value: row }).pipe(Effect.asVoid) };
 });
 
 const fingerprintValue = (data: string) =>
@@ -129,10 +149,15 @@ const reconcileVersion = Effect.fn(function* ({
   const latest = yield* call(Request.get(`${url}/versions/latest:access`), 2);
   if (latest !== undefined && latest.payload?.data === data) return { name: latest.name };
 
-  yield* checkpointAppend(fqn, instanceId, fingerprint);
+  const { clear } = yield* checkpointAppend(fqn, instanceId, fingerprint);
   const added = yield* call(
     Request.post(`${url}:addVersion`).pipe(Request.bodyJsonUnsafe({ payload: { data } })),
     0,
+  ).pipe(
+    Effect.tapError((error) => {
+      if (error.rejected === true) return clear;
+      return Effect.void;
+    }),
   );
   if (added === undefined) return yield* failure("Secret Manager secret is missing");
   return { name: added.name };

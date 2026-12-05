@@ -23,6 +23,8 @@ const LedgerState = Schema.Struct({
   lkgManifest: ReleaseManifest,
   candidateManifest: Schema.NullOr(ReleaseManifest),
   history: Schema.Array(ReleaseManifest),
+  operationId: Schema.NonEmptyString.pipe(Schema.optionalKey),
+  rollbackExclusions: Schema.Array(Schema.NonEmptyString).pipe(Schema.optionalKey),
 });
 export type LedgerState = typeof LedgerState.Type;
 export type ReleaseLedger = LedgerState & { readonly generation: string };

@@ -1,7 +1,11 @@
 import * as Arr from "effect/Array";
+import type * as Cause from "effect/Cause";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Record from "effect/Record";
 import {
+  type LedgerState,
   ReleaseError,
   type ReleaseLedger,
   type ReleaseLedgerPort,
@@ -53,40 +57,126 @@ export interface ReleaseOrchestrator {
   readonly driftCheck: Operation;
 }
 
-const commit = (ports: ReleasePorts, ledger: ReleaseLedger, release: ReleaseManifest) =>
-  ports.ledger.write(ledger.generation, {
-    phase: "idle",
-    lkgManifest: release,
-    candidateManifest: null,
-    history: Arr.filter(
-      [ledger.lkgManifest, ...ledger.history],
-      (entry) => entry.releaseId !== release.releaseId,
-    ),
-  });
+// Serialize invocations at the caller. Ledger CAS protects transitions, but cannot fence cloud writes.
+export function makeReleaseOrchestrator(ports: ReleasePorts): ReleaseOrchestrator {
+  return {
+    deploy: (candidate) => deploy(ports, candidate),
+    rollback: (targetReleaseId) => rollback(ports, targetReleaseId),
+    driftCheck: checkDrift(ports),
+  };
+}
 
-const finishRollback = Effect.fn(function* (
-  ports: ReleasePorts,
-  ledger: ReleaseLedger,
-  target: ReleaseManifest,
-) {
-  yield* ports.alchemy.activate(target);
-  yield* ports.convergence.verify(target);
-  yield* ports.health.active(target);
-  return yield* commit(ports, ledger, target);
+const deploy = Effect.fn(function* (ports: ReleasePorts, candidate: ReleaseManifest) {
+  const current = yield* ports.ledger.read;
+  const ledger = yield* recover(ports, current);
+  if (ledger.lkgManifest.releaseId === candidate.releaseId) {
+    yield* assertSameManifest(ledger.lkgManifest, candidate);
+    yield* ports.drift.check(ledger.lkgManifest);
+    return ledger;
+  }
+  const historical = Arr.findFirst(
+    ledger.history,
+    (entry) => entry.releaseId === candidate.releaseId,
+  );
+  if (Option.isSome(historical)) yield* assertSameManifest(historical.value, candidate);
+  yield* ports.drift.check(ledger.lkgManifest, candidate);
+  const operationId = yield* newOperationId;
+  const rollingOut = yield* persist(ports.ledger, ledger.generation, {
+    ...ledger,
+    phase: "rolling_out",
+    operationId,
+    candidateManifest: candidate,
+  });
+  return yield* rollout(ports, rollingOut, candidate).pipe(
+    Effect.catchCause((failure) => recoverDeploy(ports, operationId, candidate, failure)),
+  );
 });
 
-const startRollback = Effect.fn(function* (
-  ports: ReleasePorts,
-  ledger: ReleaseLedger,
-  target: ReleaseManifest,
+const rollback = Effect.fn(function* (ports: ReleasePorts, targetReleaseId?: string) {
+  const current = yield* ports.ledger.read;
+  const ledger = yield* recover(ports, current);
+  if (targetReleaseId === ledger.lkgManifest.releaseId) return ledger;
+  if (targetReleaseId === undefined && current.phase !== "idle") return ledger;
+  const target = Arr.findFirst(ledger.history, (entry) =>
+    targetReleaseId === undefined
+      ? !Arr.contains(ledger.rollbackExclusions ?? [], entry.releaseId)
+      : entry.releaseId === targetReleaseId,
+  );
+  if (Option.isNone(target)) {
+    return yield* ReleaseError.make({ message: "Rollback target is absent from release history" });
+  }
+  return yield* startRollback(ports, ledger, target.value);
+});
+
+const checkDrift = Effect.fn(function* (ports: ReleasePorts) {
+  const before = yield* ports.ledger.read;
+  if (before.phase !== "idle") {
+    return yield* ReleaseError.make({ message: "Cannot check drift during a release operation" });
+  }
+  yield* ports.drift.check(before.lkgManifest);
+  const after = yield* ports.ledger.read;
+  if (after.generation !== before.generation) {
+    return yield* ReleaseError.make({ message: "Release ledger changed during drift check" });
+  }
+});
+
+const assertSameManifest = Effect.fn(function* (known: ReleaseManifest, proposed: ReleaseManifest) {
+  const entries = Record.toEntries(known.inputs);
+  if (
+    known.imageDigest !== proposed.imageDigest ||
+    known.revision !== proposed.revision ||
+    entries.length !== Record.keys(proposed.inputs).length ||
+    Arr.some(entries, ([key, value]) => proposed.inputs[key] !== value)
+  ) {
+    return yield* ReleaseError.make({
+      message: "Release ID already identifies a different manifest",
+    });
+  }
+});
+
+const newOperationId = Effect.sync(() => SecureRandom.uuidV4Unsafe());
+
+const persist = Effect.fn(function* (
+  port: ReleaseLedgerPort,
+  generation: string,
+  state: LedgerState & { readonly operationId: string },
 ) {
-  const rollingBack = yield* ports.ledger.write(ledger.generation, {
-    phase: "rolling_back",
-    lkgManifest: ledger.lkgManifest,
-    history: ledger.history,
-    candidateManifest: target,
-  });
-  return yield* finishRollback(ports, rollingBack, target);
+  return yield* port.write(generation, state).pipe(
+    Effect.catch((failure) =>
+      port.read.pipe(
+        Effect.filterOrFail(
+          (observed) =>
+            observed.generation !== generation &&
+            observed.operationId === state.operationId &&
+            observed.phase === state.phase,
+          () => failure,
+        ),
+        Effect.mapError(() => failure),
+      ),
+    ),
+  );
+});
+
+const recoverDeploy = Effect.fn(function* (
+  ports: ReleasePorts,
+  operationId: string,
+  candidate: ReleaseManifest,
+  failure: Cause.Cause<ReleaseError>,
+) {
+  const recoveryError = Effect.mapError((cause) =>
+    ReleaseError.make({ message: "Release and recovery failed", cause: [failure, cause] }),
+  );
+  const latest = yield* ports.ledger.read.pipe(recoveryError);
+  if (latest.operationId !== operationId) {
+    return yield* ReleaseError.make({
+      message: "Release ledger changed ownership during rollout",
+      cause: failure,
+    });
+  }
+  if (latest.phase === "idle" && latest.lkgManifest.releaseId === candidate.releaseId)
+    return latest;
+  yield* recover(ports, latest).pipe(recoveryError);
+  return yield* Effect.failCause(failure);
 });
 
 const recover = Effect.fn(function* (ports: ReleasePorts, ledger: ReleaseLedger) {
@@ -95,15 +185,31 @@ const recover = Effect.fn(function* (ports: ReleasePorts, ledger: ReleaseLedger)
       return ledger;
     case "rolling_back":
       if (ledger.candidateManifest === null) {
-        return yield* ReleaseError.make({
-          message: "Rollback target missing from release ledger",
-        });
+        return yield* ReleaseError.make({ message: "Rollback target missing from release ledger" });
       }
       return yield* finishRollback(ports, ledger, ledger.candidateManifest);
     case "rolling_out":
     case "promoted":
       return yield* startRollback(ports, ledger, ledger.lkgManifest);
   }
+});
+
+const startRollback = Effect.fn(function* (
+  ports: ReleasePorts,
+  ledger: ReleaseLedger,
+  target: ReleaseManifest,
+) {
+  const operationId =
+    ledger.phase === "idle"
+      ? yield* newOperationId
+      : (ledger.operationId ?? (yield* newOperationId));
+  const rollingBack = yield* persist(ports.ledger, ledger.generation, {
+    ...ledger,
+    phase: "rolling_back",
+    operationId,
+    candidateManifest: target,
+  });
+  return yield* finishRollback(ports, rollingBack, target);
 });
 
 const rollout = Effect.fn(function* (
@@ -119,64 +225,50 @@ const rollout = Effect.fn(function* (
   yield* ports.convergence.verify(candidate);
   yield* ports.health.candidate(candidate);
   yield* ports.alchemy.activate(candidate);
-  const promoted = yield* ports.ledger.write(ledger.generation, {
+  const operationId = ledger.operationId ?? (yield* newOperationId);
+  const promoted = yield* persist(ports.ledger, ledger.generation, {
+    ...ledger,
     phase: "promoted",
-    lkgManifest: ledger.lkgManifest,
-    history: ledger.history,
-    candidateManifest: candidate,
+    operationId,
   });
+  yield* ports.convergence.verify(candidate);
   yield* ports.health.active(candidate);
   return yield* commit(ports, promoted, candidate);
 });
 
-// Serialize invocations at the caller. Ledger CAS protects transitions, but cannot fence cloud writes.
-export function makeReleaseOrchestrator(ports: ReleasePorts): ReleaseOrchestrator {
-  return {
-    deploy: Effect.fn(function* (candidate) {
-      const current = yield* ports.ledger.read;
-      const ledger = yield* recover(ports, current);
-      yield* ports.drift.check(ledger.lkgManifest, candidate);
-      if (ledger.lkgManifest.releaseId === candidate.releaseId) return ledger;
-      const rollingOut = yield* ports.ledger.write(ledger.generation, {
-        phase: "rolling_out",
-        lkgManifest: ledger.lkgManifest,
-        history: ledger.history,
-        candidateManifest: candidate,
-      });
-      return yield* rollout(ports, rollingOut, candidate).pipe(
-        Effect.tapError((failure) =>
-          ports.ledger.read.pipe(
-            Effect.flatMap((latest) => recover(ports, latest)),
-            Effect.mapError((rollbackFailure) =>
-              ReleaseError.make({
-                message: "Release and recovery failed",
-                cause: [failure, rollbackFailure],
-              }),
-            ),
-          ),
-        ),
-      );
-    }),
-    rollback: Effect.fn(function* (targetReleaseId) {
-      const current = yield* ports.ledger.read;
-      const ledger = yield* recover(ports, current);
-      if (targetReleaseId === ledger.lkgManifest.releaseId) return ledger;
-      if (targetReleaseId === undefined && current.phase === "rolling_back") return ledger;
-      const target =
-        targetReleaseId !== undefined
-          ? Option.getOrUndefined(
-              Arr.findFirst(ledger.history, (entry) => entry.releaseId === targetReleaseId),
-            )
-          : ledger.history[0];
-      if (target === undefined)
-        return yield* ReleaseError.make({
-          message: "Rollback target is absent from release history",
-        });
-      return yield* startRollback(ports, ledger, target);
-    }),
-    driftCheck: Effect.gen(function* () {
-      const ledger = yield* ports.ledger.read;
-      yield* ports.drift.check(ledger.lkgManifest);
-    }),
-  };
-}
+const finishRollback = Effect.fn(function* (
+  ports: ReleasePorts,
+  ledger: ReleaseLedger,
+  target: ReleaseManifest,
+) {
+  yield* ports.alchemy.activate(target);
+  yield* ports.convergence.verify(target);
+  yield* ports.health.active(target);
+  return yield* commit(ports, ledger, target);
+});
+
+const commit = Effect.fn(function* (
+  ports: ReleasePorts,
+  ledger: ReleaseLedger,
+  release: ReleaseManifest,
+) {
+  const operationId = ledger.operationId ?? (yield* newOperationId);
+  const exclusions = Arr.filter(
+    ledger.rollbackExclusions ?? [],
+    (releaseId) => releaseId !== release.releaseId,
+  );
+  if (ledger.phase === "rolling_back" && ledger.lkgManifest.releaseId !== release.releaseId) {
+    exclusions.push(ledger.lkgManifest.releaseId);
+  }
+  return yield* persist(ports.ledger, ledger.generation, {
+    phase: "idle",
+    operationId,
+    lkgManifest: release,
+    candidateManifest: null,
+    rollbackExclusions: exclusions,
+    history: Arr.filter(
+      [ledger.lkgManifest, ...ledger.history],
+      (entry) => entry.releaseId !== release.releaseId,
+    ),
+  });
+});
