@@ -45,6 +45,16 @@ const StorageBucketList = Schema.Array(
   }),
 );
 
+const previewImageTagPattern = /^p-r[0-9]+-[0-9]+$/;
+
+const DockerImageList = Schema.Array(
+  Schema.Struct({
+    package: Schema.String,
+    updateTime: Schema.String,
+    tags: Schema.Array(Schema.String).pipe(Schema.optional),
+  }),
+);
+
 const runGcloud = Effect.fn("ReapGcp.runGcloud")(function* (
   projectId: string,
   args: ReadonlyArray<string>,
@@ -78,6 +88,30 @@ const gcloudJson = Effect.fn("ReapGcp.gcloudJson")(function* <A>(
   const out = yield* runGcloud(projectId, [...args, "--format=json"]);
   return yield* Schema.decodeEffect(Schema.fromJsonString(schema))(out).pipe(
     Effect.mapError((err) => GcloudError.make({ message: String(err) })),
+  );
+});
+
+const reapImageTags = Effect.fn("ReapGcp.reapImageTags")(function* (
+  projectId: string,
+  region: string,
+  cutoffMs: number,
+) {
+  const imagePath = `${region}-docker.pkg.dev/${projectId}/kvitbit/kvitbit`;
+  const images = yield* gcloudJson(
+    projectId,
+    ["artifacts", "docker", "images", "list", imagePath, "--include-tags"],
+    DockerImageList,
+  );
+  const staleImages = Arr.filter(
+    images,
+    (image) => image.package === imagePath && Date.parse(image.updateTime) <= cutoffMs,
+  );
+  const tags = Arr.flatMap(staleImages, (image) => image.tags ?? []);
+  const previewTags = Arr.filter(tags, (tag) => previewImageTagPattern.test(tag));
+  yield* Effect.forEach(
+    previewTags,
+    (tag) => runGcloud(projectId, ["artifacts", "docker", "tags", "delete", `${imagePath}:${tag}`]),
+    { concurrency: 3, discard: true },
   );
 });
 
@@ -159,6 +193,7 @@ const program = Effect.gen(function* () {
     { concurrency: 3, discard: true },
   );
 
+  yield* reapImageTags(projectId, region, cutoffMs);
   yield* Console.log("GCP preview reap complete.");
 });
 

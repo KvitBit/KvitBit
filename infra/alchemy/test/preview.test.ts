@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import { loadPreviewStackConfig, previewResourceNames } from "../src/preview";
+import {
+  buildPreviewRunnerStartupScript,
+  loadPreviewStackConfig,
+  previewResourceNames,
+} from "../src/preview";
 
 const baseEnv = {
   KVITBIT_PREVIEW_ID: "run-12345",
@@ -53,6 +57,18 @@ describe("preview Alchemy stack config", () => {
     expect(names.subnetworkLink).toBe(
       "projects/kvitbit-preview/regions/europe-west3/subnetworks/kvitbit-preview-subnet",
     );
+  });
+
+  test("keeps the Mailpit UI on loopback and limits SMTP ingress to the preview VPC", async () => {
+    const exit = await runLoad(baseEnv);
+    if (Exit.isFailure(exit)) {
+      throw new Error("Expected valid preview stack config");
+    }
+
+    const script = buildPreviewRunnerStartupScript(exit.value, "preview-blobs");
+    expect(script).toContain("MP_UI_BIND_ADDR=127.0.0.1:8025");
+    expect(script).not.toContain("--dport 8025");
+    expect(script).toContain("-s 10.20.0.0/20 --dport 1025 -j ACCEPT");
   });
 
   test("honors explicit project, region, bucket, and sweep interval overrides", async () => {
