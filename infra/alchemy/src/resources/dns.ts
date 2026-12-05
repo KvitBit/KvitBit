@@ -15,6 +15,8 @@ import {
   stackLabels,
 } from "../config";
 
+import type { ResendDomain } from "./resend";
+
 const matchPattern = /^(\d+)\s+(\S+)$/;
 
 const zoneNameFor = (prefix: string, domain: string) => {
@@ -66,6 +68,7 @@ export const declareKvitbitDns = Effect.fn("KvitbitStack.declareDns")(function* 
   dnsApi: ProjectService,
   edgeIpAddress: Output.Output<string | undefined> | undefined,
   mailIpAddress?: Output.Output<string | undefined> | undefined,
+  resendRecords?: ResendDomain["records"],
 ) {
   const { prefix } = resourceNames(config);
   const nameServers: Record<string, Output.Output<ReadonlyArray<string>, never>> = {};
@@ -86,6 +89,7 @@ export const declareKvitbitDns = Effect.fn("KvitbitStack.declareDns")(function* 
       prefix,
       edgeAddressData,
       mailAddressData,
+      resendRecords,
     );
   }
   return nameServers;
@@ -109,6 +113,7 @@ const declareDnsZone = Effect.fnUntraced(function* (
   prefix: string,
   edgeAddressData: AddressData,
   mailAddressData: AddressData,
+  resendRecords?: ResendDomain["records"],
 ) {
   const id = `DnsZone-${domain}`;
   const dnsName = `${domain}.`;
@@ -128,7 +133,7 @@ const declareDnsZone = Effect.fnUntraced(function* (
     yield* record("ApexCaa", dnsName, "CAA", ['0 issue "pki.goog"', '0 issue "letsencrypt.org"']);
   }
   if (config.mail !== undefined && domain === config.mail.domain) {
-    yield* declareMailRecords(record, dnsName, config.mail, mailAddressData);
+    yield* declareMailRecords(record, dnsName, config.mail, mailAddressData, resendRecords);
   }
   const apexTxt = Arr.filter(
     [
@@ -160,6 +165,7 @@ const declareMailRecords = Effect.fnUntraced(function* (
   dnsName: string,
   mail: KvitbitMailConfig,
   mailAddressData: AddressData,
+  resendRecords?: ResendDomain["records"],
 ) {
   if (mailAddressData !== undefined) {
     yield* record("MailMxA", `${mail.mxHost}.`, "A", mailAddressData);
@@ -172,6 +178,31 @@ const declareMailRecords = Effect.fnUntraced(function* (
     ["DmarcTxt", `_dmarc.${dnsName}`, "TXT", mail.dmarcTxt],
   ] as const;
   for (const [suffix, name, type, value] of authRecords) {
+    if (resendRecords !== undefined && suffix !== "DmarcTxt") {
+      const expectedName = Str.slice(0, -dnsName.length - 1)(name);
+      const data = resendRecords.pipe(
+        Output.mapEffect((records) => {
+          const match = Option.getOrUndefined(
+            Arr.findFirst(
+              records,
+              (item) =>
+                item.type === type &&
+                (item.name === expectedName ||
+                  item.name === Str.slice(0, -1)(name) ||
+                  item.name === name),
+            ),
+          );
+          if (match === undefined)
+            return Effect.die(new Error(`Missing Resend DNS record ${type} ${name}`));
+          if (type === "TXT") return Effect.succeed([formatCloudDnsTxt(match.value)]);
+          if (match.priority === undefined)
+            return Effect.die(new Error(`Missing Resend MX priority for ${name}`));
+          return Effect.succeed([normalizeMxRrdata(`${match.priority} ${match.value}`)]);
+        }),
+      );
+      yield* record(suffix, name, type, data);
+      continue;
+    }
     if (value === undefined) continue;
     const rrdata = type === "MX" ? normalizeMxRrdata(value) : formatCloudDnsTxt(value);
     yield* record(suffix, name, type, [rrdata]);

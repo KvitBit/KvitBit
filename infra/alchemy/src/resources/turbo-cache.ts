@@ -19,6 +19,7 @@ import {
   serviceAccountEmail,
   stackLabels,
 } from "../config";
+import { declareBucketLifecycle } from "./bucket-lifecycle";
 import { afterResources } from "./provider-inputs";
 
 const encodePrettyJsonValue = Schema.encodeResult(
@@ -161,6 +162,10 @@ export const declareTurboCache = Effect.fn("KvitbitStack.declareTurboCache")(fun
     "KvitbitTurboCacheBucket",
     turboCacheBucketProps(config, turboCache),
   );
+  yield* declareBucketLifecycle("KvitbitTurboCacheBucketLifecycle")({
+    bucketName: bucket.bucketName,
+    lifecycleJson: turboCacheLifecycleJson(turboCache.ttlDays),
+  });
   const serviceAccount = yield* IAM.ServiceAccount(
     "KvitbitTurboCacheSa",
     turboCacheServiceAccountProps(config),
