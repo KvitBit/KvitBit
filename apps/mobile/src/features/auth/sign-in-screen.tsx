@@ -1,22 +1,28 @@
+import type { OAuthProviderId } from "@kvitbit/api-contract";
+import { brandColors, MARK_VIEW_BOX, markMasters } from "@kvitbit/brand";
 import { describeError, type UiError } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
 import { router } from "expo-router";
-import { KeyRound, Mail } from "lucide-react-native";
+import { KeyRound, Lock, Mail } from "lucide-react-native";
 import { useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
+import Svg, { Path } from "react-native-svg";
 import { type I18n, useI18n } from "../../i18n/i18n-provider";
 import { safeReturnTo } from "../../navigation/return-to";
 import { navigate } from "../../navigation/routes";
-import { Banner, Button, Card, Screen, SegmentedChoice, Text, TextField } from "../../ui";
+import { useAppTheme } from "../../theme/theme-provider";
+import { Banner, Button, Card, Icon, Screen, Text, TextField, useWindowSizeClass } from "../../ui";
 import { runFeatureEffect } from "../ui-effect";
 import { checkEmailHref } from "./auth-links";
+import { type AuthMethodItem, AuthMethods } from "./auth-methods";
 import type { AuthClient } from "./auth-port";
 import { BotProofWidget } from "./bot-proof-widget";
-import { GoogleSignInButton } from "./google-sign-in-button";
+import { OAuthProviderIcon } from "./oauth-provider-icon";
 import { useAuthClient } from "./use-auth-client";
 import { type BotProofHandle, useBotProof } from "./use-bot-proof";
+import { useSignInOAuth } from "./use-sign-in-oauth";
 
 type SignInMode = "password" | "magic_link";
 
@@ -225,53 +231,161 @@ function useSignInForm(props: SignInScreenProps) {
   };
 }
 
-export function SignInScreen(props: SignInScreenProps) {
-  const {
-    t,
-    emailVerified,
-    errorBanner,
-    magicSent,
-    mode,
-    onModeChange,
-    email,
-    setEmail,
-    password,
-    setPassword,
-    busy,
-    activeBot,
-    onSubmit,
-    handlePasskey,
-    returnTo,
-    setBusy,
-    setErrorBanner,
-  } = useSignInForm(props);
+const PROVIDER_LABELS: Readonly<
+  Record<OAuthProviderId, { readonly en: string; readonly cs: string; readonly short: string }>
+> = {
+  google: { en: "Continue with Google", cs: "Pokračovat přes Google", short: "Google" },
+  github: { en: "Continue with GitHub", cs: "Pokračovat přes GitHub", short: "GitHub" },
+  gitlab: { en: "Continue with GitLab", cs: "Pokračovat přes GitLab", short: "GitLab" },
+  chatgpt: { en: "Continue with ChatGPT", cs: "Pokračovat přes ChatGPT", short: "ChatGPT" },
+};
 
+const SIGN_IN_SUBTITLE = {
+  en: "Invoicing, VAT recaps, and accounting exports in one workspace.",
+  cs: "Fakturace, rekapitulace DPH a účetní exporty na jednom místě.",
+} as const;
+
+function SignInBrandMark({ size = 24 }: { readonly size?: number }) {
+  const { effective } = useAppTheme();
+  const [stem, chevron, bit] = markMasters[effective.scheme].paths;
+  const fill = effective.scheme === "dark" ? brandColors.inkOnDark : brandColors.inkOnLight;
   return (
-    <Screen title={t("auth.signIn.title")} maxWidth="narrow">
+    <Svg width={size} height={size} viewBox={MARK_VIEW_BOX}>
+      <Path fill={fill} d={stem} />
+      <Path fill={fill} d={chevron} />
+      <Path fill={fill} d={bit} />
+    </Svg>
+  );
+}
+
+function buildSignInMethods({
+  t,
+  local,
+  mode,
+  busy,
+  providers,
+  onSelectOAuth,
+  onModeChange,
+  onPasskey,
+}: {
+  readonly t: I18n["t"];
+  readonly local: I18n["local"];
+  readonly mode: SignInMode;
+  readonly busy: boolean;
+  readonly providers: ReadonlyArray<OAuthProviderId>;
+  readonly onSelectOAuth: (provider: OAuthProviderId) => void;
+  readonly onModeChange: (mode: SignInMode) => void;
+  readonly onPasskey: () => void;
+}): ReadonlyArray<AuthMethodItem> {
+  const compactOverflow = providers.length + 2 > 3;
+
+  const makeOAuthItem = (provider: OAuthProviderId, size: "large" | "compact"): AuthMethodItem => ({
+    id: provider,
+    label: local(PROVIDER_LABELS[provider]),
+    shortLabel: PROVIDER_LABELS[provider].short,
+    size,
+    icon: <OAuthProviderIcon provider={provider} size={18} />,
+    disabled: busy,
+    busy,
+    testID: provider === "google" ? "google-sign-in" : `oauth-sign-in-${provider}`,
+    onPress: () => onSelectOAuth(provider),
+  });
+
+  const passkeyItem = (size: "large" | "compact"): AuthMethodItem => ({
+    id: "passkey",
+    label: t("auth.signIn.methodPasskey"),
+    size,
+    icon: <Icon icon={KeyRound} size={18} color="onSurface" />,
+    disabled: busy,
+    busy,
+    testID: "sign-in-passkey",
+    onPress: onPasskey,
+  });
+
+  const emailToggleItem = (size: "large" | "compact"): AuthMethodItem =>
+    mode === "magic_link"
+      ? {
+          id: "password",
+          label: t("auth.signIn.methodPassword"),
+          size,
+          icon: <Icon icon={Lock} size={18} color="onSurface" />,
+          disabled: busy,
+          testID: "sign-in-method-password",
+          onPress: () => onModeChange("password"),
+        }
+      : {
+          id: "magic_link",
+          label: t("auth.signIn.methodMagicLink"),
+          size,
+          icon: <Icon icon={Mail} size={18} color="onSurface" />,
+          disabled: busy,
+          testID: "sign-in-method-magic-link",
+          onPress: () => onModeChange("magic_link"),
+        };
+
+  if (!compactOverflow) {
+    return [
+      passkeyItem("large"),
+      emailToggleItem("large"),
+      ...Arr.map(providers, (p) => makeOAuthItem(p, "large")),
+    ];
+  }
+
+  const primaryProvider = Arr.contains(providers, "google") ? "google" : providers[0];
+  const restProviders =
+    primaryProvider === undefined
+      ? providers
+      : Arr.filter(providers, (provider) => provider !== primaryProvider);
+
+  return [
+    ...(primaryProvider === undefined ? [] : [makeOAuthItem(primaryProvider, "large")]),
+    passkeyItem("large"),
+    ...Arr.map(restProviders, (p) => makeOAuthItem(p, "compact")),
+    emailToggleItem("compact"),
+  ];
+}
+
+function SignInFooter({ t }: { readonly t: I18n["t"] }) {
+  return (
+    <View className="flex-row flex-wrap items-center gap-1.5">
+      <Text variant="bodySmall" color="onSurfaceVariant">
+        {t("auth.signIn.noAccount")}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => navigate({ _tag: "SignUp" })}
+        testID="sign-in-to-signup"
+        className="py-1 active:opacity-70"
+      >
+        <Text variant="labelLarge" color="primary">
+          {t("common.action.signUp")}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function SignInFormBody({
+  form,
+  methods,
+  isWide,
+}: {
+  readonly form: ReturnType<typeof useSignInForm>;
+  readonly methods: ReadonlyArray<AuthMethodItem>;
+  readonly isWide: boolean;
+}) {
+  const { t, emailVerified, errorBanner, magicSent, mode, email, setEmail, password, setPassword } =
+    form;
+  const { busy, activeBot, onSubmit } = form;
+  return (
+    <View className="gap-4">
       {emailVerified === true ? <Banner tone="info" text={t("auth.link.verified")} /> : null}
       {errorBanner === null ? null : <Banner tone="error" text={errorBanner} />}
       {magicSent ? (
         <Banner tone="info" text={t("auth.checkEmail.body", { email: Str.trim(email) })} />
       ) : null}
 
-      <GoogleSignInButton
-        mode="signin"
-        returnTo={returnTo}
-        busy={busy}
-        setBusy={setBusy}
-        setErrorBanner={setErrorBanner}
-      />
-
-      <Card>
-        <SegmentedChoice<SignInMode>
-          value={mode}
-          onChange={onModeChange}
-          choices={[
-            { value: "password", label: t("auth.signIn.methodPassword") },
-            { value: "magic_link", label: t("auth.signIn.methodMagicLink") },
-          ]}
-        />
-
+      <View className="gap-3">
         <TextField
           label={t("common.field.email")}
           value={email}
@@ -292,6 +406,18 @@ export function SignInScreen(props: SignInScreenProps) {
             autoComplete="password"
             disabled={busy}
             testID="sign-in-password"
+            labelAction={
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => navigate({ _tag: "ResetPassword" })}
+                testID="sign-in-forgot"
+                className="active:opacity-70"
+              >
+                <Text variant="bodySmall" color="onSurfaceVariant">
+                  {t("auth.signIn.forgotPassword")}
+                </Text>
+              </Pressable>
+            }
           />
         ) : null}
 
@@ -311,45 +437,82 @@ export function SignInScreen(props: SignInScreenProps) {
           disabled={activeBot.state._tag === "Failed"}
           testID="sign-in-submit"
         />
+      </View>
 
-        {mode === "password" ? (
-          <Button
-            kind="text"
-            label={t("auth.signIn.forgotPassword")}
-            onPress={() => navigate({ _tag: "ResetPassword" })}
-            testID="sign-in-forgot"
-          />
-        ) : null}
+      <AuthMethods items={methods} dividerLabel={t("auth.signIn.or")} isWide={isWide} />
+    </View>
+  );
+}
+
+export function SignInScreen(props: SignInScreenProps) {
+  const { local } = useI18n();
+  const layout = useWindowSizeClass();
+  const form = useSignInForm(props);
+  const oauth = useSignInOAuth({
+    mode: "signin",
+    returnTo: form.returnTo,
+    busy: form.busy,
+    setBusy: form.setBusy,
+    setErrorBanner: form.setErrorBanner,
+  });
+
+  const methods = buildSignInMethods({
+    t: form.t,
+    local,
+    mode: form.mode,
+    busy: form.busy,
+    providers: oauth.providers,
+    onSelectOAuth: oauth.onSelect,
+    onModeChange: form.onModeChange,
+    onPasskey: () => {
+      form.handlePasskey();
+    },
+  });
+
+  if (layout.isWide) {
+    return (
+      <Screen maxWidth="default">
+        <View
+          testID="sign-in-split-shell"
+          className="w-full max-w-3xl flex-row self-center overflow-hidden rounded-panel border border-outline-variant bg-surface-container-lowest"
+        >
+          <View
+            testID="sign-in-brand-rail"
+            className="w-64 justify-between gap-6 border-r border-outline-variant bg-surface-container-low p-6"
+          >
+            <View className="gap-4">
+              <SignInBrandMark size={28} />
+              <View className="gap-1.5">
+                <Text variant="headlineSmall" accessibilityRole="header">
+                  {form.t("auth.signIn.title")}
+                </Text>
+                <Text variant="bodySmall" color="onSurfaceVariant">
+                  {local(SIGN_IN_SUBTITLE)}
+                </Text>
+              </View>
+            </View>
+            <SignInFooter t={form.t} />
+          </View>
+          <View className="flex-1 p-6">
+            <SignInFormBody form={form} methods={methods} isWide={true} />
+          </View>
+        </View>
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen maxWidth="narrow">
+      <Card className="gap-4">
+        <View className="gap-3">
+          <SignInBrandMark size={26} />
+          <Text variant="titleLarge" accessibilityRole="header">
+            {form.t("auth.signIn.title")}
+          </Text>
+        </View>
+        <SignInFormBody form={form} methods={methods} isWide={false} />
+        <SignInFooter t={form.t} />
       </Card>
-
-      <View className="items-center">
-        <Text variant="bodySmall" color="onSurfaceVariant">
-          {t("auth.signIn.or")}
-        </Text>
-      </View>
-
-      <Button
-        kind="tonal"
-        icon={KeyRound}
-        label={t("auth.signIn.withPasskey")}
-        onPress={() => {
-          handlePasskey();
-        }}
-        busy={busy}
-        testID="sign-in-passkey"
-      />
-
-      <View className="flex-row items-center justify-center gap-1">
-        <Text variant="bodyMedium" color="onSurfaceVariant">
-          {t("auth.signIn.noAccount")}
-        </Text>
-        <Button
-          kind="text"
-          label={t("common.action.signUp")}
-          onPress={() => navigate({ _tag: "SignUp" })}
-          testID="sign-in-to-signup"
-        />
-      </View>
     </Screen>
   );
 }

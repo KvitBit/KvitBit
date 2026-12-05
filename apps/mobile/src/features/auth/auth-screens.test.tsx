@@ -1,7 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
-import * as Str from "effect/String";
 import type { ReactElement } from "react";
 import { SessionProvider } from "../../session/session-provider";
 import { clientRoot } from "../../testing/client-root";
@@ -26,6 +25,7 @@ mock.module("expo-router", () => {
   };
 });
 
+const { AuthMethods } = await import("./auth-methods");
 const { AuthLinkScreen } = await import("./auth-link-screen");
 const { BotProofWidget } = await import("./bot-proof-widget");
 const { CheckEmailScreen } = await import("./check-email-screen");
@@ -132,22 +132,85 @@ describe("auth screens", () => {
     expect(retried).toBe(true);
   });
 
-  test("SignInScreen renders password, magic link, and passkey controls", () => {
+  test("SignInScreen renders password form with unified auth methods below", () => {
     const tree = hostTree(<SignInScreen authClient={fakeAuthClient()} />, withProviders());
     const text = allText(tree);
-    const radios = Arr.map(
-      Arr.filter(
-        findAll<{ accessibilityRole?: string }>(tree, "Pressable"),
-        (el) => el.props.accessibilityRole === "radio",
-      ),
-      (el) => Str.trim(allText(el)),
-    );
-    expect(radios).toEqual(["Password", "Email link"]);
     expect(text).toContain("Sign in to Kvitbit");
-    expect(text).toContain("Sign in with a passkey");
+    expect(text).toContain("Passkey");
+    expect(text).toContain("Email link");
     expect(text).not.toContain("Sign in with a password");
     expect(text).not.toContain("Email me a sign-in link");
     expect(text).toContain("Forgot password?");
+    const pressables = findAll<{ testID?: string }>(tree, "Pressable");
+    expect(Arr.some(pressables, (el) => el.props.testID === "sign-in-passkey")).toBe(true);
+    expect(Arr.some(pressables, (el) => el.props.testID === "sign-in-method-magic-link")).toBe(
+      true,
+    );
+  });
+
+  test("AuthMethods renders stacked large on compact and 2-up large on wide with grey compact row", () => {
+    const items = [
+      {
+        id: "google",
+        label: "Continue with Google",
+        shortLabel: "Google",
+        size: "large" as const,
+        icon: null,
+        onPress: () => undefined,
+        testID: "google-sign-in",
+      },
+      {
+        id: "passkey",
+        label: "Passkey",
+        size: "large" as const,
+        icon: null,
+        onPress: () => undefined,
+        testID: "sign-in-passkey",
+      },
+      {
+        id: "github",
+        label: "Continue with GitHub",
+        size: "compact" as const,
+        icon: null,
+        onPress: () => undefined,
+        testID: "oauth-sign-in-github",
+      },
+      {
+        id: "gitlab",
+        label: "Continue with GitLab",
+        size: "compact" as const,
+        icon: null,
+        onPress: () => undefined,
+        testID: "oauth-sign-in-gitlab",
+      },
+      {
+        id: "magic_link",
+        label: "Email link",
+        size: "compact" as const,
+        icon: null,
+        onPress: () => undefined,
+        testID: "sign-in-method-magic-link",
+      },
+    ];
+    const compactTree = hostTree(
+      <AuthMethods items={items} dividerLabel="or" isWide={false} />,
+      withProviders(),
+    );
+    expect(allText(compactTree)).toContain("Continue with Google");
+    expect(allText(compactTree)).toContain("Passkey");
+    expect(allText(compactTree)).not.toContain("Continue with GitHub");
+
+    const wideTree = hostTree(
+      <AuthMethods items={items} dividerLabel="or" isWide={true} />,
+      withProviders(),
+    );
+    expect(allText(wideTree)).toContain("Google");
+    expect(allText(wideTree)).not.toContain("Continue with Google");
+    const compactRow = Arr.findFirst(
+      findAll<{ testID?: string }>(wideTree, "View"),
+      (el) => el.props.testID === "auth-methods-compact",
+    );
+    expect(Option.isSome(compactRow)).toBe(true);
   });
 
   test("SignUpScreen renders invitation note and locks email when invited", () => {
