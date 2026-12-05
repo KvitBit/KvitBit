@@ -6,12 +6,14 @@ import {
   type StateService,
   StateStoreError,
 } from "alchemy/State/State";
-import { encodeState, reviveState } from "alchemy/State/StateEncoding";
+import { encodeState, REDACTED_MARKER, reviveState } from "alchemy/State/StateEncoding";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Rec from "effect/Record";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Str from "effect/String";
 
 const prefix = "kvitbit:sealed:1:";
@@ -98,20 +100,25 @@ export const makeStateCipher = (passphrase: Redacted.Redacted<string>) => {
   return { seal: sealState(writeSalt, writeKey), open };
 };
 
+const isObject = Schema.is(Schema.Record(Schema.String, Schema.Unknown));
+
+const containsSecret = <Value>(value: Value): boolean => {
+  if (Arr.isArray(value)) return Arr.some(value, containsSecret);
+  return (
+    isObject(value) &&
+    (Rec.has(value, REDACTED_MARKER) || Arr.some(Rec.values(value), containsSecret))
+  );
+};
+
 export const encryptStateStore =
   (cipher?: ReturnType<typeof makeStateCipher>) =>
   (store: StateService): StateService => {
-    const get: StateService["get"] = Effect.fn(function* (request) {
-      const record = yield* store.get(request);
-      if (record?.kind !== "action" || record.actionType !== recordType) return record;
-      if (cipher === undefined) return yield* missingPassphrase();
-      const value = yield* cipher.open(request, record.input);
-      // Authenticated records can only originate from the typed set method below.
-      // biome-ignore lint/nursery/noUnsafeTypeAssertion: The authenticated payload was a PersistedState before serialization.
-      return value as PersistedState;
-    });
+    const set = cipher === undefined ? store.set : writeRecord(store, cipher);
+    const setOutput = cipher === undefined ? store.setOutput : writeOutput(store, cipher);
+    const get = readRecord(store, cipher, set);
+    const getOutput = readOutput(store, cipher, setOutput);
 
-    return {
+    return serializeStateMutations({
       ...store,
       get,
       getReplacedResources: Effect.fn(function* (request) {
@@ -121,47 +128,95 @@ export const encryptStateStore =
         });
         return Arr.filter(records, (record) => record?.status === "replaced");
       }),
-      set: (request) =>
-        cipher === undefined
-          ? store.set(request)
-          : cipher.seal(request, request.value).pipe(
-              Effect.flatMap((input) =>
-                store.set({
-                  ...request,
-                  value: {
-                    kind: "action",
-                    actionType: recordType,
-                    fqn: request.fqn,
-                    logicalId: request.value.logicalId,
-                    namespace: undefined,
-                    status: "running",
-                    downstream: [],
-                    inputHash: "",
-                    input,
-                  },
-                }),
-              ),
-              Effect.as(request.value),
-            ),
-      getOutput: (request) =>
-        store.getOutput(request).pipe(
-          Effect.flatMap((value) => {
-            const text = asString(value);
-            if (text._tag !== "Some" || !Str.startsWith(prefix)(text.value)) {
-              return Effect.succeed(value);
-            }
-            return cipher?.open(request, text.value) ?? Effect.fail(missingPassphrase());
-          }),
-        ),
-      setOutput: (request) =>
-        cipher === undefined
-          ? store.setOutput(request)
-          : cipher.seal(request, request.value).pipe(
-              Effect.flatMap((value) => store.setOutput({ ...request, value })),
-              Effect.as(request.value),
-            ),
-    };
+      set,
+      getOutput,
+      setOutput,
+    });
   };
+
+// GCS holds a stage lease. Serialize through this client as well so
+// migration cannot overwrite a concurrent write under the same lease.
+const serializeStateMutations = (store: StateService): StateService => {
+  const lock = Semaphore.withPermits(Semaphore.makeUnsafe(1), 1);
+  return {
+    ...store,
+    get: (request) => lock(store.get(request)),
+    getReplacedResources: (request) => lock(store.getReplacedResources(request)),
+    set: (request) => lock(store.set(request)),
+    delete: (request) => lock(store.delete(request)),
+    deleteStack: (request) => lock(store.deleteStack(request)),
+    getOutput: (request) => lock(store.getOutput(request)),
+    setOutput: (request) => lock(store.setOutput(request)),
+  };
+};
+
+const writeRecord =
+  (store: StateService, cipher: ReturnType<typeof makeStateCipher>): StateService["set"] =>
+  (request) =>
+    cipher.seal(request, request.value).pipe(
+      Effect.flatMap((input) =>
+        store.set({
+          ...request,
+          value: {
+            kind: "action",
+            actionType: recordType,
+            fqn: request.fqn,
+            logicalId: request.value.logicalId,
+            namespace: undefined,
+            status: "running",
+            downstream: [],
+            inputHash: "",
+            input,
+          },
+        }),
+      ),
+      Effect.as(request.value),
+    );
+
+const writeOutput =
+  (store: StateService, cipher: ReturnType<typeof makeStateCipher>): StateService["setOutput"] =>
+  (request) =>
+    cipher.seal(request, request.value).pipe(
+      Effect.flatMap((value) => store.setOutput({ ...request, value })),
+      Effect.as(request.value),
+    );
+
+type StateCipher = ReturnType<typeof makeStateCipher>;
+
+const readRecord = (
+  store: StateService,
+  cipher: StateCipher | undefined,
+  set: StateService["set"],
+): StateService["get"] =>
+  Effect.fn(function* (request) {
+    const record = yield* store.get(request);
+    if (record?.kind !== "action" || record.actionType !== recordType) {
+      if (cipher !== undefined && record !== undefined && containsSecret(encodeState(record))) {
+        yield* set({ ...request, value: record });
+      }
+      return record;
+    }
+    if (cipher === undefined) return yield* missingPassphrase();
+    const value = yield* cipher.open(request, record.input);
+    // biome-ignore lint/nursery/noUnsafeTypeAssertion: The authenticated payload was a PersistedState before serialization.
+    return value as PersistedState;
+  });
+const readOutput = (
+  store: StateService,
+  cipher: StateCipher | undefined,
+  setOutput: StateService["setOutput"],
+): StateService["getOutput"] =>
+  Effect.fn(function* (request) {
+    const value = yield* store.getOutput(request);
+    const text = asString(value);
+    if (text._tag === "Some" && Str.startsWith(prefix)(text.value)) {
+      return yield* cipher?.open(request, text.value) ?? Effect.fail(missingPassphrase());
+    }
+    if (cipher !== undefined && containsSecret(encodeState(value))) {
+      yield* setOutput({ ...request, value });
+    }
+    return value;
+  });
 
 export const encryptedState = (passphrase?: Redacted.Redacted<string>) =>
   Layer.effect(
@@ -175,7 +230,6 @@ export const encryptedState = (passphrase?: Redacted.Redacted<string>) =>
         passphrase === undefined
           ? undefined
           : yield* Effect.sync(() => makeStateCipher(passphrase));
-      // @effect-diagnostics-next-line returnEffectInGen:off -- State stores a lazy Effect.
-      return state.pipe(Effect.map(encryptStateStore(cipher)));
+      return yield* Effect.cached(state.pipe(Effect.map(encryptStateStore(cipher))));
     }),
   );
