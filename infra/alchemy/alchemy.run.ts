@@ -1,10 +1,13 @@
 import * as GCP from "@alchemy.run/gcp";
+import * as Neon from "@alchemy.run/neon";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import * as Alchemy from "alchemy";
+import { passphraseEncryption } from "alchemy/State/PassphraseEncryption";
 import * as Config from "effect/Config";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import {
   assertTargetedSecretSelection,
   declareKvitbitStack,
@@ -18,6 +21,8 @@ import {
   NotificationChannelProvider,
   UptimeCheckProvider,
 } from "./src/resources/monitoring-provider";
+
+import { NeonProductionProvider } from "./src/resources/neon";
 
 // Provide ONLY `StackEnv` (never overwriting Alchemy CLI's `ConfigProvider` from `--env-file` / `.env`)
 // so both CLI file overrides and exact shell key presence are preserved for state selection and stack declaration.
@@ -45,7 +50,21 @@ export const loadAlchemyStackConfig = loadStackConfig.pipe(
 export const stackConfig = loadAlchemyStackConfig.pipe(Effect.orDie);
 
 const gcsStateLayer = Layer.unwrap(
-  stackConfig.pipe(Effect.map((config) => GCP.state({ bucketName: config.stateBucket }))),
+  Effect.gen(function* () {
+    const config = yield* stackConfig;
+    const state = GCP.state({ bucketName: config.stateBucket });
+    const passphrase = yield* Config.option(Config.Redacted("ALCHEMY_STATE_PASSPHRASE"));
+    if (Option.isSome(passphrase)) {
+      return state.pipe(
+        Layer.provide(passphraseEncryption({ passphrase: passphrase.value })),
+        Layer.orDie,
+      );
+    }
+    if (config.manageNeonProject === true) {
+      return yield* Effect.die("ALCHEMY_STATE_PASSPHRASE is required to manage Neon");
+    }
+    return state;
+  }).pipe(Effect.orDie),
 );
 
 /**
@@ -76,7 +95,10 @@ export default Alchemy.Stack(
       AlertPolicyProvider,
       NotificationChannelProvider,
       UptimeCheckProvider,
-    ).pipe(Layer.provideMerge(GCP.providers())),
+    ).pipe(
+      Layer.provideMerge(GCP.providers()),
+      Layer.provideMerge(NeonProductionProvider.pipe(Layer.provideMerge(Neon.providers()))),
+    ),
     state: gcsStateLayer,
   },
   stackConfig.pipe(Effect.flatMap(declareKvitbitStack), Effect.orDie),

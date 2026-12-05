@@ -1,4 +1,5 @@
 import * as SecretManager from "@alchemy.run/gcp/SecretManager";
+import { retain } from "alchemy/RemovalPolicy";
 import { Stage } from "alchemy/Stage";
 import * as State from "alchemy/State";
 import * as Arr from "effect/Array";
@@ -20,6 +21,7 @@ import {
 } from "./resources/foundation";
 import { declareMailForwarder } from "./resources/mail";
 import { declareMonitoring } from "./resources/monitoring";
+import { declareProductionNeon } from "./resources/neon";
 import { declareNetworkAndRunners } from "./resources/network";
 import { declareServerService } from "./resources/server";
 import { declareTurboCache } from "./resources/turbo-cache";
@@ -362,7 +364,7 @@ const declareBootstrapSecret = Effect.fn("declareBootstrapSecret")(function* (
       observedIncludes: [],
     });
   }
-  return yield* SecretManager.Secret(declaration.id, declaration.props);
+  return yield* SecretManager.Secret(declaration.id, declaration.props).pipe(retain());
 });
 
 const checkFoundationBootstrap = Effect.fn("checkFoundationBootstrap")(function* (
@@ -392,6 +394,10 @@ const declareWorkloadStack = Effect.fn("declareWorkloadStack")(function* (
   foundation: Effect.Success<ReturnType<typeof declareFoundation>>,
   tokenRouteExclusion: Effect.Success<ReturnType<typeof declareTokenRouteLogExclusion>>,
 ) {
+  if (config.stage === "prod" && config.manageNeonProject === true) {
+    yield* declareProductionNeon;
+  }
+
   const network = yield* declareNetworkAndRunners(config, {
     runnerServiceAccountEmail: foundation.runnerServiceAccountEmail,
     blobsBucketName: config.blobsBucket,

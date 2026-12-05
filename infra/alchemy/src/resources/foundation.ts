@@ -8,6 +8,7 @@ import { ProjectService } from "@alchemy.run/gcp/ServiceUsage";
 import type { BucketProps } from "@alchemy.run/gcp/Storage";
 import * as Storage from "@alchemy.run/gcp/Storage";
 import * as Output from "alchemy/Output";
+import { retain } from "alchemy/RemovalPolicy";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -134,11 +135,13 @@ export const declareFoundation = Effect.fn("KvitbitStack.declareFoundation")(fun
     "KvitbitImages",
     artifactRepositoryProps(config),
   );
-  const blobsBucket = yield* Storage.Bucket("KvitbitBlobs", blobsBucketProps(config));
+  const blobsBucket = yield* Storage.Bucket("KvitbitBlobs", blobsBucketProps(config)).pipe(
+    retain(),
+  );
   const mobileAssetsBucket = yield* Storage.Bucket(
     "KvitbitMobileAssets",
     mobileAssetsBucketProps(config),
-  );
+  ).pipe(retain());
 
   const serverSa = yield* IAM.ServiceAccount("KvitbitServerSa", serverServiceAccountProps(config));
   const runnerSa = yield* IAM.ServiceAccount("KvitbitRunnerSa", runnerServiceAccountProps(config));
@@ -206,7 +209,7 @@ export const declareFoundation = Effect.fn("KvitbitStack.declareFoundation")(fun
 const declareSecretResources = Effect.fnUntraced(function* (config: KvitbitStackConfig) {
   const secrets = new Map<string, SecretManager.Secret>();
   for (const decl of secretDeclarations(config)) {
-    const secret = yield* SecretManager.Secret(decl.id, decl.props);
+    const secret = yield* SecretManager.Secret(decl.id, decl.props).pipe(retain());
     secrets.set(decl.secretId, secret);
   }
   if (config.bootstrapFoundation) return secrets;

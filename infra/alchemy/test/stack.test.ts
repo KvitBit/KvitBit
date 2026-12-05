@@ -1009,6 +1009,7 @@ describe("Bootstrap state safety guard", () => {
           rotation: undefined,
           versionAliases: {},
           versionDestroyTtl: undefined,
+          version: undefined,
         });
       },
       delete: () => Effect.die("Unexpected secret deletion"),
@@ -1138,6 +1139,7 @@ describe("Bootstrap state safety guard", () => {
           rotation: undefined,
           versionAliases: {},
           versionDestroyTtl: undefined,
+          version: undefined,
         });
       },
       delete: () => Effect.die("Unexpected secret deletion"),
@@ -1277,6 +1279,7 @@ describe("Bootstrap state safety guard", () => {
             rotation: undefined,
             versionAliases: {},
             versionDestroyTtl: undefined,
+            version: undefined,
           });
         },
         delete: () => Effect.die("Unexpected secret deletion"),
@@ -2660,6 +2663,44 @@ describe("Cloud Run server service", () => {
       Arr.some(runner.plainEnv, (entry) => Str.startsWith("KVITBIT_FEEDBACK_")(entry.name)),
     ).toBe(false);
     expect(Arr.map(runner.secrets, (entry) => entry.secretId)).not.toContain(secretId);
+  });
+
+  test("serves the active revision while exposing a zero-traffic candidate", () => {
+    const baseline = sampleProdConfig();
+    const names = resourceNames(baseline);
+    const active = `${names.serverServiceId}-active`;
+    const candidate = `${names.serverServiceId}-candidate`;
+    const config = sampleProdConfig({
+      serverRevision: candidate,
+      serverActiveRevision: active,
+      serverStagedRevision: candidate,
+    });
+    const deps = {
+      networkName: names.networkName,
+      subnetworkName: names.subnetworkName,
+      blobsBucketName: config.blobsBucket,
+      mobileAssetsBucketName: config.mobileAssetsBucket,
+    };
+    expect(validateStackConfigSync(config).ok).toBe(true);
+    expect(validateStackConfigSync({ ...config, serverActiveRevision: candidate }).ok).toBe(false);
+    expect(
+      validateStackConfigSync({ ...config, serverRevision: "wrong-service-revision" }).ok,
+    ).toBe(false);
+
+    const staged = serverServiceProps({ config, deps });
+    const allocation = "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION";
+    expect(staged.template?.revision).toBe(candidate);
+    expect(staged.traffic).toEqual([
+      { type: allocation, revision: active, percent: 100 },
+      { type: allocation, revision: candidate, percent: 0, tag: "candidate" },
+    ]);
+
+    const promoted = serverServiceProps({
+      config: { ...config, serverActiveRevision: candidate, serverStagedRevision: undefined },
+      deps,
+    });
+    expect(promoted.traffic).toEqual([{ type: allocation, revision: candidate, percent: 100 }]);
+    expect(serverServiceProps({ config: baseline, deps }).traffic).toBeUndefined();
   });
 
   test("wires Direct VPC egress, /healthz probes, cluster mode, and all shared env vars", () => {
