@@ -634,4 +634,70 @@ if (!("Bun" in globalThis)) {
     await expect(page.locator("#main h1")).toBeVisible();
     await expect(page.locator(overlay)).toHaveCount(0);
   });
+
+  test("pins elements inside an open modal dialog and captures it in area screenshots", async ({
+    page,
+  }) => {
+    await session(page, true);
+    await page.goto(`${dashboard}/reports/revenue?period=2026`);
+    await page.getByRole("button", { name: "Export" }).click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await dialog.evaluate((element) => {
+      if (element instanceof HTMLElement) element.style.backgroundColor = "rgb(255, 0, 128)";
+    });
+
+    const picker = page.locator(overlay);
+    await picker.getByRole("button", { name: "Visual feedback", exact: true }).click();
+    await expect(dialog).toBeVisible();
+
+    const dialogTitle = dialog.locator("ui-dialog-title");
+    await dialogTitle.click();
+    await expect(dialog).toBeVisible();
+    await expect(picker.getByRole("textbox", { name: "What should change?" })).toBeVisible();
+
+    await picker.getByRole("button", { name: "Attach area", exact: true }).click();
+    await expect(dialog).toBeVisible();
+    const box = await dialog.boundingBox();
+    if (box === null) throw new Error("Missing dialog bounding box");
+    await page.mouse.move(box.x + 12, box.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(
+      box.x + Math.min(box.width - 12, 160),
+      box.y + Math.min(box.height - 12, 120),
+      {
+        steps: 4,
+      },
+    );
+    await page.mouse.up();
+
+    const preview = picker.locator(".screenshot-image");
+    await expect(preview).toBeVisible();
+    const hasModalColor = await preview.evaluate((image) => {
+      if (!(image instanceof HTMLImageElement)) return false;
+      const canvas = document.createElement("canvas");
+      canvas.width = image.naturalWidth;
+      canvas.height = image.naturalHeight;
+      const ctx = canvas.getContext("2d");
+      if (ctx === null) return false;
+      ctx.drawImage(image, 0, 0);
+      const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      for (let index = 0; index < data.length; index += 4) {
+        const r = data[index] ?? 0;
+        const g = data[index + 1] ?? 0;
+        const b = data[index + 2] ?? 0;
+        if (r > 230 && g < 30 && b > 100 && b < 155) return true;
+      }
+      return false;
+    });
+    expect(hasModalColor).toBe(true);
+
+    const { submission } = await captureSubmission(page, "Adjust the export modal spacing.");
+    expect(submission.pins).toHaveLength(1);
+    expect(submission.pins[0]?.tag).toBe("ui-dialog-title");
+    expect(submission.screenshot).toBeDefined();
+    if (submission.screenshot === undefined) throw new Error("Missing screenshot");
+    const bytes = decodeFeedbackScreenshotBytes(submission.screenshot);
+    expect(bytes?.byteLength ?? 0).toBeGreaterThan(100);
+  });
 }

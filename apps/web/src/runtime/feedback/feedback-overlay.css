@@ -9,6 +9,13 @@
   --shadow: 0 6px 24px rgb(0 0 0 / 22%);
   position: fixed;
   inset: 0;
+  inline-size: auto;
+  block-size: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: visible;
   z-index: 1000;
   pointer-events: none;
   font:
