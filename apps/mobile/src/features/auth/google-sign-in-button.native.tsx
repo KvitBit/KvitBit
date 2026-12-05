@@ -32,9 +32,7 @@ export function GoogleSignInButton(props: GoogleSignInProps) {
   const { effective } = useAppTheme();
   const { providers, submit } = useOAuthSignIn(props);
   const [fontLoaded, fontError] = useFonts(fonts);
-  const hasGoogle = Arr.contains(providers, "google");
-  if (providers.length === 0) return null;
-  if (hasGoogle && !(fontLoaded || fontError !== null)) return null;
+  if (!isReadyToRender(providers, fontLoaded || fontError !== null)) return null;
 
   const dark = effective.scheme === "dark";
   const disabled = props.disabled === true || props.busy;
@@ -42,31 +40,61 @@ export function GoogleSignInButton(props: GoogleSignInProps) {
   return (
     <View style={styles.stack}>
       {Arr.map(providers, (provider) => (
-        <Pressable
+        <OAuthProviderRow
           key={provider}
-          accessibilityRole="button"
-          accessibilityState={{ disabled, busy: props.busy }}
+          provider={provider}
+          label={local(PROVIDER_LABELS[provider])}
+          dark={dark}
           disabled={disabled}
-          style={[styles.button, dark ? styles.dark : styles.light, disabled && styles.disabled]}
-          testID={provider === "google" ? "google-sign-in" : `oauth-sign-in-${provider}`}
+          busy={props.busy}
           onPress={() => {
             forkFeatureEffect(submit(provider));
           }}
-        >
-          {provider === "google" ? (
-            <Image source={logo} style={styles.logo} resizeMode="contain" />
-          ) : null}
-          <Text
-            style={[
-              provider === "google" ? styles.googleLabel : styles.label,
-              dark ? styles.darkLabel : styles.lightLabel,
-            ]}
-          >
-            {local(PROVIDER_LABELS[provider])}
-          </Text>
-        </Pressable>
+        />
       ))}
     </View>
+  );
+}
+
+function isReadyToRender(providers: ReadonlyArray<OAuthProviderId>, fontReady: boolean): boolean {
+  return providers.length > 0 && (!Arr.contains(providers, "google") || fontReady);
+}
+
+function OAuthProviderRow({
+  provider,
+  label,
+  dark,
+  disabled,
+  busy,
+  onPress,
+}: {
+  readonly provider: OAuthProviderId;
+  readonly label: string;
+  readonly dark: boolean;
+  readonly disabled: boolean;
+  readonly busy: boolean;
+  readonly onPress: () => void;
+}) {
+  const isGoogle = provider === "google";
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ disabled, busy }}
+      disabled={disabled}
+      style={[styles.button, dark ? styles.dark : styles.light, disabled && styles.disabled]}
+      testID={isGoogle ? "google-sign-in" : `oauth-sign-in-${provider}`}
+      onPress={onPress}
+    >
+      {isGoogle ? <Image source={logo} style={styles.logo} resizeMode="contain" /> : null}
+      <Text
+        style={[
+          isGoogle ? styles.googleLabel : styles.label,
+          dark ? styles.darkLabel : styles.lightLabel,
+        ]}
+      >
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 
