@@ -13,15 +13,18 @@
     "test:mail": "bun test test/mail-forwarder.test.ts",
     "test:infra": "bun test test/bootstrap-stage.test.ts test/monitoring-provider.test.ts test/turbo-cache.test.ts",
     "plan": "bunx alchemy plan",
+    "release": "bun src/release/cli.ts",
     "deploy": "bunx alchemy deploy",
     "destroy": "bunx alchemy destroy",
     "coverage": "bun ../../scripts/coverage.ts --workspace infra/alchemy"
   },
   "dependencies": {
-    "@alchemy.run/gcp": "2.0.0-beta.87",
+    "@alchemy.run/gcp": "2.0.0-beta.88",
+    "@alchemy.run/github": "2.0.0-beta.88",
+    "@alchemy.run/neon": "2.0.0-beta.88",
     "@effect/platform-bun": "4.2.0",
     "@effect/platform-node": "4.2.0",
-    "alchemy": "2.0.0-beta.87",
+    "alchemy": "2.0.0-beta.88",
     "effect": "4.2.0"
   }
 }

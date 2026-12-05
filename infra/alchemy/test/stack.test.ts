@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 import { fromAccessToken, Providers as GcpProviders } from "@alchemy.run/gcp";
 import { Secret } from "@alchemy.run/gcp/SecretManager";
+import * as GitHub from "@alchemy.run/github";
+import * as Neon from "@alchemy.run/neon";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import * as Apply from "alchemy/Apply";
 import * as Output from "alchemy/Output";
@@ -14,6 +16,7 @@ import * as Arr from "effect/Array";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
@@ -52,6 +55,7 @@ import {
 } from "../src/config";
 import { validateDeployPreflight } from "../src/deploy-preflight";
 import { type PlainEnvVar, runnerPlainEnv, serverPlainEnv, serverSecretEnv } from "../src/env";
+import { declareReleaseAdoption } from "../src/resources/adoption";
 import {
   declareKvitbitEdge,
   declareTokenRouteLogExclusion,
@@ -74,6 +78,7 @@ import {
   secretAccessorGrants,
   secretDeclarations,
 } from "../src/resources/foundation";
+import { NeonProductionProvider } from "../src/resources/neon";
 import {
   buildRunnerStartupScript,
   buildRunnerWorkerConfig,
@@ -87,6 +92,8 @@ import {
   serializeRunnerWorkerConfig,
   subnetworkProps,
 } from "../src/resources/network";
+import { ResendDomainProvider } from "../src/resources/resend";
+import { SecretVersionProvider } from "../src/resources/secret-version";
 import { declareServerService, serverServiceProps } from "../src/resources/server";
 import { fixtureFileSystem, fixturePath, runCommand, systemPath } from "./process-fixture";
 
@@ -1009,6 +1016,7 @@ describe("Bootstrap state safety guard", () => {
           rotation: undefined,
           versionAliases: {},
           versionDestroyTtl: undefined,
+          version: undefined,
         });
       },
       delete: () => Effect.die("Unexpected secret deletion"),
@@ -1138,6 +1146,7 @@ describe("Bootstrap state safety guard", () => {
           rotation: undefined,
           versionAliases: {},
           versionDestroyTtl: undefined,
+          version: undefined,
         });
       },
       delete: () => Effect.die("Unexpected secret deletion"),
@@ -1277,6 +1286,7 @@ describe("Bootstrap state safety guard", () => {
             rotation: undefined,
             versionAliases: {},
             versionDestroyTtl: undefined,
+            version: undefined,
           });
         },
         delete: () => Effect.die("Unexpected secret deletion"),
@@ -2662,6 +2672,44 @@ describe("Cloud Run server service", () => {
     expect(Arr.map(runner.secrets, (entry) => entry.secretId)).not.toContain(secretId);
   });
 
+  test("serves the active revision while exposing a zero-traffic candidate", () => {
+    const baseline = sampleProdConfig();
+    const names = resourceNames(baseline);
+    const active = `${names.serverServiceId}-active`;
+    const candidate = `${names.serverServiceId}-candidate`;
+    const config = sampleProdConfig({
+      serverRevision: candidate,
+      serverActiveRevision: active,
+      serverStagedRevision: candidate,
+    });
+    const deps = {
+      networkName: names.networkName,
+      subnetworkName: names.subnetworkName,
+      blobsBucketName: config.blobsBucket,
+      mobileAssetsBucketName: config.mobileAssetsBucket,
+    };
+    expect(validateStackConfigSync(config).ok).toBe(true);
+    expect(validateStackConfigSync({ ...config, serverActiveRevision: candidate }).ok).toBe(false);
+    expect(
+      validateStackConfigSync({ ...config, serverRevision: "wrong-service-revision" }).ok,
+    ).toBe(false);
+
+    const staged = serverServiceProps({ config, deps });
+    const allocation = "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION";
+    expect(staged.template?.revision).toBe(candidate);
+    expect(staged.traffic).toEqual([
+      { type: allocation, revision: active, percent: 100 },
+      { type: allocation, revision: candidate, percent: 0, tag: "candidate" },
+    ]);
+
+    const promoted = serverServiceProps({
+      config: { ...config, serverActiveRevision: candidate, serverStagedRevision: undefined },
+      deps,
+    });
+    expect(promoted.traffic).toEqual([{ type: allocation, revision: candidate, percent: 100 }]);
+    expect(serverServiceProps({ config: baseline, deps }).traffic).toBeUndefined();
+  });
+
   test("wires Direct VPC egress, /healthz probes, cluster mode, and all shared env vars", () => {
     const config = sampleProdConfig();
     const names = resourceNames(config);
@@ -3484,4 +3532,68 @@ describe("Zero-Terraform enforcement", () => {
     expect(Str.toLowerCase(deployWorkflow)).not.toContain("terraform");
     expect(Str.toLowerCase(deployWorkflow)).not.toContain("opentofu");
   });
+});
+
+test("production Neon adoption declares both protected database bindings and their workload dependencies", async () => {
+  const config = sampleProdConfig({ manageNeonProject: true });
+  const providers = Layer.mergeAll(
+    Layer.effect(GcpProviders, Provider.collection([])),
+    Layer.effect(GitHub.Providers, Provider.collection([])),
+    NeonProductionProvider.pipe(
+      Layer.provide(
+        Provider.succeed(Neon.Project, {
+          reconcile: () => Effect.die("Unexpected Neon apply"),
+          delete: () => Effect.die("Unexpected Neon delete"),
+        }),
+      ),
+    ),
+    ResendDomainProvider,
+    SecretVersionProvider,
+  ).pipe(
+    Layer.provide(
+      Layer.merge(
+        FetchHttpClient.layer,
+        fromAccessToken({
+          accessToken: Redacted.make("declaration-only"),
+          project: config.projectId,
+        }),
+      ),
+    ),
+  );
+  const stack = Stack.Stack(
+    "NeonAdoptionFixture",
+    { state: State.inMemoryState(), providers },
+    Effect.gen(function* () {
+      const secrets = new Map<string, Secret>();
+      for (const binding of config.secrets) {
+        const secret = yield* Secret(`Test-${binding.secretId}`, {
+          secretId: binding.secretId,
+          replication: { automatic: {} },
+        });
+        secrets.set(binding.secretId, secret);
+      }
+      return yield* declareReleaseAdoption(config, secrets);
+    }).pipe(Effect.orDie),
+  );
+  const compiled = await stack.pipe(
+    Effect.scoped,
+    Effect.provideService(Stage, "prod"),
+    Effect.provideService(
+      ConfigProvider.ConfigProvider,
+      ConfigProvider.fromEnv({
+        env: {
+          ALCHEMY_STATE_PASSPHRASE: "test-passphrase",
+          KVITBIT_NEON_DATABASE_NAME: "fixture",
+          KVITBIT_NEON_OWNER_ROLE: "owner",
+          KVITBIT_NEON_RUNTIME_DATABASE_URL:
+            "postgresql://runtime:fixture-password@db.example.test/fixture",
+        },
+      }),
+    ),
+    Effect.runPromise,
+  );
+  expect(compiled.resources["KvitbitNeon"]?.Type).toBe("Kvitbit.ProductionNeon");
+  expect(compiled.resources["NeonDatabaseUrlVersion"]?.Type).toBe("Kvitbit.SecretVersion");
+  expect(compiled.resources["NeonDirectDatabaseUrlVersion"]?.Type).toBe("Kvitbit.SecretVersion");
+  expect(compiled.output.secretDependencies).toHaveLength(2);
 });

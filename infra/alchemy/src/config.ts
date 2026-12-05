@@ -35,6 +35,7 @@ import {
 const trailingDotPattern = /\.$/;
 const posthogHostPattern = /\/+$/;
 const digitsOnlyPattern = /^\d+$/;
+const SERVER_REVISION_PATTERN = /^[a-z][a-z0-9-]*[a-z0-9]$/;
 const validateStackConfigSyncPattern = /\s/;
 const optionalIntPattern = /^-?\d+$/;
 
@@ -108,6 +109,10 @@ export interface KvitbitStackConfig {
   readonly runnerMachineType: string;
   readonly runnerPort: number;
   readonly runnerCidr: string;
+  readonly serverRevision?: string | undefined;
+  readonly serverActiveRevision?: string | undefined;
+  readonly serverStagedRevision?: string | undefined;
+  readonly manageNeonProject?: boolean;
   readonly serverMinInstances: number;
   readonly serverMaxInstances: number;
   readonly appOrigin: string | undefined;
@@ -462,6 +467,7 @@ const validateStack = (config: KvitbitStackConfig): StackConfigFailure | undefin
     validateProject(config) ??
     validateBootstrapSelection(config, targets) ??
     validateWorkloadSizing(config) ??
+    validateServerRevisions(config) ??
     validateObservability(config) ??
     validateDnsZones(config) ??
     validateEdgeDomains(config.edge) ??
@@ -576,6 +582,33 @@ const validateWorkloadSizing = (config: KvitbitStackConfig): StackConfigFailure 
     config.serverMaxInstances < Math.max(1, config.serverMinInstances)
   ) {
     return failStack("serverMaxInstances", "must be >= max(1, serverMinInstances)");
+  }
+  return undefined;
+};
+
+const validateServerRevisions = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
+  const { serverRevision, serverActiveRevision, serverStagedRevision } = config;
+  const prefix = `${resourceNames(config).serverServiceId}-`;
+  for (const revision of [serverRevision, serverActiveRevision, serverStagedRevision]) {
+    if (
+      revision !== undefined &&
+      (!Str.startsWith(prefix)(revision) ||
+        revision.length > 63 ||
+        !SERVER_REVISION_PATTERN.test(revision))
+    ) {
+      return failStack("serverRevision", `must be a Cloud Run revision starting with ${prefix}`);
+    }
+  }
+  if (
+    serverStagedRevision !== undefined &&
+    (serverActiveRevision === undefined ||
+      serverStagedRevision === serverActiveRevision ||
+      serverStagedRevision !== serverRevision)
+  ) {
+    return failStack(
+      "serverStagedRevision",
+      "must match the template revision and differ from the active revision",
+    );
   }
   return undefined;
 };
@@ -1340,6 +1373,10 @@ export const loadStackConfig: Effect.Effect<
     runnerMachineType: sizing.runnerMachineType,
     runnerPort: KVITBIT_PROD_DEFAULTS.runnerPort,
     runnerCidr: KVITBIT_PROD_DEFAULTS.runnerCidr,
+    serverRevision: yield* optionalNonEmptyString("KVITBIT_SERVER_REVISION"),
+    serverActiveRevision: yield* optionalNonEmptyString("KVITBIT_SERVER_ACTIVE_REVISION"),
+    serverStagedRevision: yield* optionalNonEmptyString("KVITBIT_SERVER_STAGED_REVISION"),
+    manageNeonProject: yield* optionalBoolean("KVITBIT_MANAGE_NEON_PROJECT", false),
     serverMinInstances: sizing.serverMinInstances,
     serverMaxInstances: sizing.serverMaxInstances,
     appOrigin: runtime.appOrigin,

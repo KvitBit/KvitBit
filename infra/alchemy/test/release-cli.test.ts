@@ -1,0 +1,108 @@
+import { expect, spyOn, test } from "bun:test";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as Str from "effect/String";
+import { runReleaseCli, seedAdoption } from "../src/release/cli";
+import { ReleaseError, type ReleaseLedger, type ReleaseLedgerPort } from "../src/release/ledger";
+
+const manifest = {
+  releaseId: "fixture",
+  revision: "fixture-revision",
+  imageDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  inputs: {},
+};
+
+test("CLI dispatch reads a plan and builds the release adapters for drift-check", async () => {
+  const fixture = FileSystem.makeNoop({
+    readFileString: () => Effect.succeed("Plan: 1 to create"),
+  });
+  const config = ConfigProvider.fromEnv({
+    env: {
+      KVITBIT_STAGE: "staging",
+      KVITBIT_GCP_PROJECT_ID: "fixture-project",
+      KVITBIT_GCP_REGION: "fixture-region",
+      KVITBIT_ALCHEMY_STATE_BUCKET: "fixture-bucket",
+      GOOGLE_ACCESS_TOKEN: "fixture-token",
+    },
+  });
+  const fakeFetch: typeof globalThis.fetch = Object.assign(
+    async (url: string | Request | URL) =>
+      Str.includes(String(url), "alt=media")
+        ? Response.json({
+            phase: "rolling_back",
+            lkgManifest: manifest,
+            candidateManifest: manifest,
+            history: [],
+          })
+        : Response.json({ generation: "7" }),
+    { preconnect: globalThis.fetch.preconnect },
+  );
+  const fetch = spyOn(globalThis, "fetch").mockImplementation(fakeFetch);
+  const run = (args: readonly string[]) =>
+    runReleaseCli(args).pipe(
+      Effect.provideService(FileSystem.FileSystem, fixture),
+      Effect.provideService(ConfigProvider.ConfigProvider, config),
+      Effect.provide(FetchHttpClient.layer),
+      Effect.runPromise,
+    );
+  try {
+    await run(["plan-adopt-gate", "plan.txt"]);
+    await expect(run(["drift-check"])).rejects.toThrow(
+      "Cannot check drift during a release operation",
+    );
+    expect(fetch.mock.calls[0]?.[0]).toContain("fixture-bucket/o/release%2Fstaging.json");
+    await expect(run(["drift-check", "extra"])).rejects.toThrow("Usage");
+    await expect(run(["deploy", "manifest.json"])).rejects.toThrow();
+  } finally {
+    fetch.mockRestore();
+  }
+});
+
+test("adoption resumes after a lost create acknowledgement and refuses a different manifest", async () => {
+  let stored: ReleaseLedger | undefined;
+  let observations = 0;
+  let creates = 0;
+  const ledger: ReleaseLedgerPort = {
+    read: Effect.suspend(() =>
+      stored === undefined
+        ? ReleaseError.make({ message: "GCS release ledger request returned 404" })
+        : Effect.succeed(stored),
+    ),
+    write: (generation, state) =>
+      Effect.suspend(() => {
+        expect(generation).toBe("0");
+        creates++;
+        stored = { ...structuredClone(state), generation: "1" };
+        return ReleaseError.make({ message: "Synthetic lost acknowledgement" });
+      }),
+  };
+  const observe = Effect.sync(() => {
+    observations++;
+  });
+  await Effect.runPromise(seedAdoption(ledger, manifest, observe));
+  expect(stored).toMatchObject({ phase: "rolling_back", adopting: true });
+  await Effect.runPromise(seedAdoption(ledger, structuredClone(manifest), observe));
+  stored = {
+    generation: "1",
+    phase: "rolling_back",
+    candidateManifest: manifest,
+    lkgManifest: manifest,
+    history: [],
+  };
+  await Effect.runPromise(seedAdoption(ledger, manifest, observe));
+  const different = { ...manifest, inputs: { different: "true" } };
+  const retry = seedAdoption(ledger, different, observe).pipe(Effect.runPromise);
+  await expect(retry).rejects.toThrow("different operation");
+  stored = {
+    generation: "2",
+    phase: "idle",
+    lkgManifest: manifest,
+    candidateManifest: null,
+    history: [],
+  };
+  await Effect.runPromise(seedAdoption(ledger, structuredClone(manifest), observe));
+  expect(creates).toBe(1);
+  expect(observations).toBe(1);
+});

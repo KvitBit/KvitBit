@@ -17,6 +17,15 @@ export interface ServerServiceDeps {
   readonly serviceAccountEmail?: string;
 }
 
+const revisionTraffic = (config: KvitbitStackConfig): ServiceProps["traffic"] => {
+  if (config.serverActiveRevision === undefined) return undefined;
+  const type = "TRAFFIC_TARGET_ALLOCATION_TYPE_REVISION";
+  const active = { type, revision: config.serverActiveRevision, percent: 100 };
+  return config.serverStagedRevision === undefined
+    ? [active]
+    : [active, { type, revision: config.serverStagedRevision, percent: 0, tag: "candidate" }];
+};
+
 export const serverServiceProps = ({
   config,
   deps,
@@ -29,7 +38,63 @@ export const serverServiceProps = ({
     deps.serviceAccountEmail ??
     serviceAccountEmail({ projectId: config.projectId, accountId: names.serverServiceAccountId });
 
-  return {
+  const template: NonNullable<ServiceProps["template"]> = {
+    serviceAccount: saEmail,
+    timeout: "300s",
+    scaling: {
+      minInstanceCount: config.serverMinInstances,
+      maxInstanceCount: config.serverMaxInstances,
+    },
+    vpcAccess: {
+      networkInterfaces: [
+        {
+          network: deps.networkName,
+          subnetwork: deps.subnetworkName,
+        },
+      ],
+      egress: "PRIVATE_RANGES_ONLY",
+    },
+    containers: [
+      {
+        name: "kvitbit",
+        image: imageReference(config),
+        args: ["server"],
+        ports: [{ containerPort: 8080 }],
+        resources: {
+          limits: {
+            cpu: "2",
+            memory: "2Gi",
+          },
+        },
+        env: [
+          ...serverPlainEnv({
+            config,
+            buckets: {
+              blobsBucket: deps.blobsBucketName,
+              mobileAssetsBucket: deps.mobileAssetsBucketName,
+            },
+          }),
+          ...serverSecretEnv(config),
+        ],
+        startupProbe: {
+          httpGet: { path: "/healthz", port: 8080 },
+          periodSeconds: 5,
+          timeoutSeconds: 3,
+          failureThreshold: 12,
+        },
+        livenessProbe: {
+          httpGet: { path: "/healthz", port: 8080 },
+          periodSeconds: 30,
+          timeoutSeconds: 5,
+          failureThreshold: 3,
+        },
+      },
+    ],
+  };
+  const traffic = revisionTraffic(config);
+  const revision = config.serverRevision;
+
+  const props: ServiceProps = {
     serviceId: names.serverServiceId,
     location: config.region,
     description: `Kvitbit ${config.stage} HTTP API, Foldkit web, /mcp, and /app/ PWA server (Effect Cluster sharding client).`,
@@ -41,60 +106,11 @@ export const serverServiceProps = ({
       config.edge?.restrictDirectIngress === true
         ? "INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER"
         : "INGRESS_TRAFFIC_ALL",
-    template: {
-      serviceAccount: saEmail,
-      timeout: "300s",
-      scaling: {
-        minInstanceCount: config.serverMinInstances,
-        maxInstanceCount: config.serverMaxInstances,
-      },
-      vpcAccess: {
-        networkInterfaces: [
-          {
-            network: deps.networkName,
-            subnetwork: deps.subnetworkName,
-          },
-        ],
-        egress: "PRIVATE_RANGES_ONLY",
-      },
-      containers: [
-        {
-          name: "kvitbit",
-          image: imageReference(config),
-          args: ["server"],
-          ports: [{ containerPort: 8080 }],
-          resources: {
-            limits: {
-              cpu: "2",
-              memory: "2Gi",
-            },
-          },
-          env: [
-            ...serverPlainEnv({
-              config,
-              buckets: {
-                blobsBucket: deps.blobsBucketName,
-                mobileAssetsBucket: deps.mobileAssetsBucketName,
-              },
-            }),
-            ...serverSecretEnv(config),
-          ],
-          startupProbe: {
-            httpGet: { path: "/healthz", port: 8080 },
-            periodSeconds: 5,
-            timeoutSeconds: 3,
-            failureThreshold: 12,
-          },
-          livenessProbe: {
-            httpGet: { path: "/healthz", port: 8080 },
-            periodSeconds: 30,
-            timeoutSeconds: 5,
-            failureThreshold: 3,
-          },
-        },
-      ],
-    },
+    template,
   };
+  if (traffic !== undefined) props.traffic = traffic;
+  if (revision !== undefined) template.revision = revision;
+  return props;
 };
 
 export const declareServerService = Effect.fn("KvitbitStack.declareServerService")(function* (
