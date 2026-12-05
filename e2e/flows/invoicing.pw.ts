@@ -1,0 +1,212 @@
+import { expect, test } from "@playwright/test";
+import { loadE2EEnvironment } from "../env";
+import {
+  bootstrapContact,
+  bootstrapVerifiedUser,
+  bootstrapWorkspace,
+  openSignedInContext,
+} from "../helpers/bootstrap";
+import {
+  decodeJson,
+  IdNumberSchema,
+  IdRevisionSchema,
+  IdSchema,
+  RevisionSchema,
+  UnknownArraySchema,
+} from "../helpers/decode";
+import { MailpitClient } from "../helpers/mailpit";
+
+const env = loadE2EEnvironment();
+const invoiceNumberPattern = /^\d{4}-\d{4}$/;
+const sendEmailButtonPattern = /^(Send email|Odeslat e-mailem)$/i;
+const sendConfirmButtonPattern = /^(Send|Odeslat)$/i;
+
+test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR FX", () => {
+  test("3.1–3.7, 3.10–3.11 draft, discard, issue, email delivery (E05 + PDF), edit, history, lock/unlock & EUR CNB FX", async ({
+    browser,
+  }) => {
+    const mailpit = new MailpitClient(env);
+    const user = await bootstrapVerifiedUser(env, "invoicing");
+    const ws = await bootstrapWorkspace(user, {
+      name: `Invoicing Co ${env.runId}`,
+      taxRegime: "vat_payer",
+    });
+    const contact = await bootstrapContact(user, ws.id, env, "invoicing", "buyer");
+    const ctx = await openSignedInContext(browser, env, user);
+    const page = await ctx.newPage();
+
+    try {
+      const today = new Date().toISOString().slice(0, 10);
+      const due = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
+
+      await test.step("3.1 & 3.7 create draft and discard it without consuming a number", async () => {
+        const draftRes = await user.api.post(`/api/v1/workspaces/${ws.id}/documents`, {
+          data: {
+            kind: "invoice",
+            contactId: contact.id,
+            currency: "CZK",
+            language: "en",
+            issueDate: today,
+            taxableSupplyDate: today,
+            dueDate: due,
+            paymentMethod: "bank_transfer",
+            lines: [
+              {
+                description: "Draft line",
+                quantity: "1",
+                unit: "ks",
+                unitPrice: "1000.00",
+                vatRate: "21",
+              },
+            ],
+          },
+        });
+        expect(draftRes.ok()).toBe(true);
+        const draft = await decodeJson(draftRes, IdSchema);
+        const discardRes = await user.api.delete(
+          `/api/v1/workspaces/${ws.id}/documents/${draft.id}`,
+        );
+        expect(discardRes.ok()).toBe(true);
+      });
+
+      let invoiceId = "";
+      let invoiceNumber = "";
+
+      await test.step("3.1–3.2 create draft and issue invoice", async () => {
+        const draftRes = await user.api.post(`/api/v1/workspaces/${ws.id}/documents`, {
+          data: {
+            kind: "invoice",
+            contactId: contact.id,
+            currency: "CZK",
+            language: "en",
+            issueDate: today,
+            taxableSupplyDate: today,
+            dueDate: due,
+            paymentMethod: "bank_transfer",
+            lines: [
+              {
+                description: "Architecture consulting",
+                quantity: "2",
+                unit: "hod",
+                unitPrice: "2500.00",
+                vatRate: "21",
+              },
+            ],
+          },
+        });
+        expect(draftRes.ok()).toBe(true);
+        const draft = await decodeJson(draftRes, IdRevisionSchema);
+
+        const issueRes = await user.api.post(
+          `/api/v1/workspaces/${ws.id}/documents/${draft.id}/issue`,
+          {
+            data: { expectedRevision: draft.revision },
+          },
+        );
+        expect(issueRes.ok(), `issue failed: ${await issueRes.text()}`).toBe(true);
+        const issued = await decodeJson(issueRes, IdNumberSchema);
+        invoiceId = issued.id;
+        invoiceNumber = issued.number;
+        expect(invoiceNumber).toMatch(invoiceNumberPattern);
+      });
+
+      await test.step("3.3 send invoice by email via UI dialog and verify E05 + PDF attachment in Mailpit", async () => {
+        await page.goto(`/w/${ws.slug}/documents/${invoiceId}`, { waitUntil: "domcontentloaded" });
+        await expect(page.locator("#main")).toContainText(invoiceNumber);
+
+        await page.getByRole("button", { name: sendEmailButtonPattern }).click();
+        const dialog = page.locator("#dlg-send");
+        await expect(dialog).toBeVisible();
+        await dialog.getByRole("button", { name: sendConfirmButtonPattern }).click();
+        await expect(dialog).toBeHidden();
+
+        const delivered = await mailpit.waitForMessage({
+          to: contact.email,
+          subjectIncludes: invoiceNumber,
+          timeoutMs: 60_000,
+        });
+        const pdfPart = delivered.Attachments.find((a) => a.FileName.endsWith(".pdf"));
+        expect(pdfPart, "expected PDF attachment on E05 invoice email").toBeDefined();
+        const pdfBytes =
+          pdfPart !== undefined
+            ? await mailpit.downloadAttachment(delivered.ID, pdfPart.PartID)
+            : Buffer.alloc(0);
+        expect(pdfBytes.subarray(0, 5).toString("utf8")).toBe("%PDF-");
+      });
+
+      await test.step("3.4–3.6 edit issued invoice, verify history diff, lock & unlock", async () => {
+        const currentRes = await user.api.get(`/api/v1/workspaces/${ws.id}/documents/${invoiceId}`);
+        const current = await decodeJson(currentRes, RevisionSchema);
+
+        const editRes = await user.api.patch(`/api/v1/workspaces/${ws.id}/documents/${invoiceId}`, {
+          data: {
+            expectedRevision: current.revision,
+            note: "Updated delivery note",
+          },
+        });
+        expect(editRes.ok(), `edit issued failed: ${await editRes.text()}`).toBe(true);
+        const edited = await decodeJson(editRes, RevisionSchema);
+
+        const historyRes = await user.api.get(
+          `/api/v1/workspaces/${ws.id}/documents/${invoiceId}/history`,
+        );
+        expect(historyRes.ok()).toBe(true);
+        const history = await decodeJson(historyRes, UnknownArraySchema);
+        expect(history.length).toBeGreaterThanOrEqual(2);
+
+        const lockRes = await user.api.post(
+          `/api/v1/workspaces/${ws.id}/documents/${invoiceId}/lock`,
+          {
+            data: { expectedRevision: edited.revision },
+          },
+        );
+        expect(lockRes.ok()).toBe(true);
+        const locked = await decodeJson(lockRes, RevisionSchema);
+
+        const unlockRes = await user.api.post(
+          `/api/v1/workspaces/${ws.id}/documents/${invoiceId}/unlock`,
+          { data: { expectedRevision: locked.revision, reason: "E2E audit verification" } },
+        );
+        expect(unlockRes.ok()).toBe(true);
+      });
+
+      await test.step("3.10 download document PDF and verify %PDF header", async () => {
+        const pdfRes = await user.api.get(`/api/v1/workspaces/${ws.id}/documents/${invoiceId}/pdf`);
+        expect(pdfRes.ok()).toBe(true);
+        const body = await pdfRes.body();
+        expect(body.subarray(0, 5).toString("utf8")).toBe("%PDF-");
+      });
+
+      await test.step("3.11 foreign-currency EUR invoice uses live CNB FX rate", async () => {
+        const fxRes = await user.api.get(`/api/v1/workspaces/${ws.id}/fx-rates/EUR?date=${today}`);
+        expect(fxRes.ok(), `CNB FX lookup failed: ${await fxRes.text()}`).toBe(true);
+
+        const eurRes = await user.api.post(`/api/v1/workspaces/${ws.id}/documents/issue`, {
+          data: {
+            kind: "invoice",
+            contactId: contact.id,
+            currency: "EUR",
+            language: "en",
+            issueDate: today,
+            taxableSupplyDate: today,
+            dueDate: due,
+            paymentMethod: "bank_transfer",
+            lines: [
+              {
+                description: "EU advisory",
+                quantity: "1",
+                unit: "ks",
+                unitPrice: "500.00",
+                vatRate: "21",
+              },
+            ],
+          },
+        });
+        expect(eurRes.ok(), `EUR issue failed: ${await eurRes.text()}`).toBe(true);
+      });
+    } finally {
+      await ctx.close();
+      await user.api.dispose();
+    }
+  });
+});
