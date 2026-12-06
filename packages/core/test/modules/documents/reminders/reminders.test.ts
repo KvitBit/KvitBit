@@ -29,6 +29,7 @@ import {
   selectDueReminders,
 } from "../../../../src/modules/documents/reminders/select";
 import { ShareLinksRepo } from "../../../../src/modules/sharelinks";
+import { revoke as revokeShare } from "../../../../src/modules/sharelinks/members";
 import { resolveReminders } from "../../../../src/shared/overrides";
 import { CaptureEmailSender } from "../../../../src/testing";
 import { member, system, WORKSPACE_A } from "../../../helpers";
@@ -41,6 +42,9 @@ import {
   setWorkspaceReminders,
 } from "../deliveries/helpers";
 import { as, CZ_NO_DIC, contact, invoiceInput, issuer, present } from "../fixtures";
+
+const reminderWithLink = /^Odkaz: https:\/\//;
+const reminderWithoutLink = /^Odkaz:$/;
 
 const worker = system();
 const reminderJob = (documentId: DocumentId) => system({ _tag: "PaymentReminders", documentId });
@@ -140,28 +144,50 @@ describe("selection (D16, no stored schedule)", () => {
     },
   );
 
-  test("creates the first share link when an automatic reminder follows a scoped send", async () => {
-    const exit = await deliveryScenario(
-      Effect.gen(function* () {
-        const docs = yield* Documents;
-        const links = yield* ShareLinksRepo;
-        const id = yield* issueInvoice();
-        const sender = member("member", { scopes: ["documents:write"] });
-        yield* as(sender, docs.send(sender, id));
-        const prior = yield* links.activeFor(WORKSPACE_A, id);
-        expect(Option.isNone(prior)).toBe(true);
+  test.each(["missing", "active", "revoked"] as const)(
+    "renders automatic reminders with %s share links without creating a link",
+    async (linkState) => {
+      const exit = await deliveryScenario(
+        Effect.gen(function* () {
+          const owner = yield* TestCaller;
+          const docs = yield* Documents;
+          const links = yield* ShareLinksRepo;
+          const id = yield* issueInvoice();
+          const sender =
+            linkState === "missing" ? member("member", { scopes: ["documents:write"] }) : owner;
+          yield* as(sender, docs.send(sender, id));
+          if (linkState === "revoked") yield* revokeShare(owner, id);
+          const prior = yield* links.activeFor(WORKSPACE_A, id);
+          const expectedLinkId = linkState === "active" ? Option.getOrThrow(prior).id : undefined;
 
-        const [step] = yield* sweep("2026-12-10");
-        const delivery = yield* (yield* DeliveriesRepo).get(
-          WORKSPACE_A,
-          present(step?.deliveryId ?? undefined),
-        );
-        const active = yield* links.activeFor(WORKSPACE_A, id);
-        expect(delivery.linkSnapshot?.id).toBe(Option.getOrThrow(active).id);
-      }),
-    );
-    expect(exit).toMatchObject({ _tag: "Success" });
-  });
+          const fixtures = yield* DocumentFixtures;
+          yield* fixtures.putIssuer({
+            ...issuer("vat_payer")(WORKSPACE_A),
+            emailTexts: { reminder: { cs: { subject: "", body: "Odkaz: {link}" } } },
+          });
+          const [step] = yield* sweep("2026-12-10");
+          const deliveryId = present(step?.deliveryId ?? undefined);
+          const delivery = yield* (yield* DeliveriesRepo).get(WORKSPACE_A, deliveryId);
+          expect(delivery.linkSnapshot?.id).toBe(expectedLinkId);
+          const active = yield* links.activeFor(WORKSPACE_A, id);
+          const hasHistory = yield* links.hasHistory(WORKSPACE_A, id);
+          expect(active).toEqual(prior);
+          expect(hasHistory).toBe(linkState !== "missing");
+
+          const history = yield* docs.history(owner, id);
+          expect(
+            EffectArray.filter(history, (entry) => entry.action === "share.create"),
+          ).toHaveLength(linkState === "missing" ? 0 : 1);
+          const status = yield* as(worker, deliver(worker, WORKSPACE_A, deliveryId));
+          expect(status).toBe("sent");
+          const [email] = yield* reminderEmails;
+          const body = EffectString.trim(present(email).message.text);
+          expect(body).toMatch(linkState === "active" ? reminderWithLink : reminderWithoutLink);
+        }),
+      );
+      expect(exit).toMatchObject({ _tag: "Success" });
+    },
+  );
 
   test("only documents a send armed; steps follow dueOn + offsets; enqueue is idempotent", async () => {
     const exit = await deliveryScenario(

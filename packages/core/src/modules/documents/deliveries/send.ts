@@ -201,7 +201,7 @@ const prepareDeliveryShareLink = Effect.fnUntraced(function* (
 ) {
   const systemDelivery = caller._tag === "System" && can(caller, "document.send");
   const includeShareLink = systemDelivery || can(caller, "share.read");
-  if (includeShareLink && (systemDelivery || can(caller, "share.write"))) {
+  if (includeShareLink && can(caller, "share.write")) {
     // All link writes serialize on the document lock. History preserves explicit revocation.
     const shares = yield* ShareLinksRepo;
     if (!(yield* shares.hasHistory(record.workspaceId, record.id))) {
