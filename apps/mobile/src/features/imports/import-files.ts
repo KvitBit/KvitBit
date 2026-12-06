@@ -2,13 +2,9 @@ import type { ImportFile } from "@kvitbit/ui-port/view-models";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { getDocumentAsync } from "expo-document-picker";
-import {
-  cacheDirectory,
-  deleteAsync,
-  readAsStringAsync,
-  writeAsStringAsync,
-} from "expo-file-system/legacy";
+import { cacheDirectory, deleteAsync, writeAsStringAsync } from "expo-file-system/legacy";
 import { shareAsync } from "expo-sharing";
+import { decodeImportExport } from "./import-encoding";
 
 export interface PickedImportFile extends ImportFile {
   readonly uri: string;
@@ -23,6 +19,7 @@ const fileOperation = <A>(run: () => Promise<A>) =>
   Effect.tryPromise({ try: run, catch: (cause) => ImportFileUnavailable.make({ cause }) });
 
 export const pickImportFiles = Effect.fn("imports.pickNativeFiles")(function* () {
+  const { File } = yield* fileOperation(() => import("expo-file-system"));
   const picked = yield* fileOperation(() =>
     getDocumentAsync({ multiple: true, copyToCacheDirectory: true }),
   );
@@ -35,7 +32,8 @@ export const pickImportFiles = Effect.fn("imports.pickNativeFiles")(function* ()
   return yield* Effect.forEach(
     picked.assets,
     ({ name, uri }) =>
-      fileOperation(() => readAsStringAsync(uri)).pipe(
+      fileOperation(() => new File(uri).bytes()).pipe(
+        Effect.flatMap(decodeImportExport),
         Effect.map((content): PickedImportFile => ({ name, content, uri })),
       ),
     { concurrency: 1 },
