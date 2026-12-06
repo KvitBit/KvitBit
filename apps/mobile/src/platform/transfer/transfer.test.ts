@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { bearer } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
 import * as Redacted from "effect/Redacted";
+import { NativeModules } from "react-native";
 
 interface Seen {
   readonly method: string;
@@ -102,32 +103,42 @@ describe("Transfer downloads", () => {
     ["web", web.makeTransfer],
   ])("%s POSTs a JSON body and GETs without one", async (_name, make) => {
     seen.length = 0;
-    const transfer = make(targets());
-    const posted = await transfer.download(preview);
-    const got = await transfer.download({ path: "/workspaces/w/branding/logo", filename: "logo" });
+    const appInfoModule = "KvitbitAppInfo";
+    const initialAppInfo = NativeModules[appInfoModule];
+    NativeModules[appInfoModule] = { versionCode: "15" };
+    try {
+      const transfer = make(targets());
+      const posted = await transfer.download(preview);
+      const got = await transfer.download({
+        path: "/workspaces/w/branding/logo",
+        filename: "logo",
+      });
 
-    expect(posted._tag).toBe("Ok");
-    expect(got._tag).toBe("Ok");
-    expect(seen).toEqual([
-      {
-        method: "POST",
-        path: "/api/v1/workspaces/w/branding/preview-pdf",
-        auth: "Bearer tok",
-        body: '{"kind":"invoice","language":"en"}',
-        appVersion: "0/1",
-      },
-      {
-        method: "GET",
-        path: "/api/v1/workspaces/w/branding/logo",
-        auth: "Bearer tok",
-        body: "",
-        appVersion: "0/1",
-      },
-    ]);
-    expect(posted).toMatchObject({
-      _tag: "Ok",
-      value: { contentType: "application/pdf", size: 4 },
-    });
+      expect(posted._tag).toBe("Ok");
+      expect(got._tag).toBe("Ok");
+      expect(seen).toEqual([
+        {
+          method: "POST",
+          path: "/api/v1/workspaces/w/branding/preview-pdf",
+          auth: "Bearer tok",
+          body: '{"kind":"invoice","language":"en"}',
+          appVersion: "15/1",
+        },
+        {
+          method: "GET",
+          path: "/api/v1/workspaces/w/branding/logo",
+          auth: "Bearer tok",
+          body: "",
+          appVersion: "15/1",
+        },
+      ]);
+      expect(posted).toMatchObject({
+        _tag: "Ok",
+        value: { contentType: "application/pdf", size: 4 },
+      });
+    } finally {
+      NativeModules[appInfoModule] = initialAppInfo;
+    }
   });
 
   test.each([

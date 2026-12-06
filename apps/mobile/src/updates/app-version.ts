@@ -67,10 +67,14 @@ export const reportUpgradeRequired = (value: UpgradeRequired): void => {
 const decodeUpgradeRequired = Schema.decodeUnknownOption(UpgradeRequiredBody);
 const decodeMobileConfig = Schema.decodeUnknownOption(MobileConfigBody);
 const apiPath = /^\/api\/v\d+(?:\/|$)/;
-export const appVersionHeaders = (): Record<string, string> =>
-  Platform.OS === "android"
-    ? { "X-Kvitbit-App-Version": `${readAndroidAppInfo().versionCode ?? 0}/${JS_API_VERSION}` }
+const positiveVersionCode = /^[1-9]\d*$/;
+export const appVersionHeaders = (): Record<string, string> => {
+  if (Platform.OS !== "android") return {};
+  const versionCode = readAndroidAppInfo().versionCode;
+  return versionCode !== null && positiveVersionCode.test(versionCode)
+    ? { "X-Kvitbit-App-Version": `${versionCode}/${JS_API_VERSION}` }
     : {};
+};
 
 export const observeApiUpgrade = (response: {
   readonly status: number;

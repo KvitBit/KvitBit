@@ -24,6 +24,7 @@ test("mobile transport checks versioned API responses and preserves their body",
   const origin = "https://kvitbit.test";
   const configUrl = new URL("/api/v1/config", origin);
   expect(await (await fetchApi(configUrl)).text()).toBe("{");
+  expect(requestHeaders[0]?.has("X-Kvitbit-App-Version")).toBe(false);
   expect(getUpgradeRequired()).toBeUndefined();
 
   const required = {
