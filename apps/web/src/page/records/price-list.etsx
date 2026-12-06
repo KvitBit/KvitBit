@@ -579,63 +579,58 @@ const viewPriceListTable = (
   tr: ReturnType<typeof translator>,
   writable: boolean,
   items: ReadonlyArray<PriceListItemRecord>,
-): Markup => {
-  const rowAction = writable
-    ? { onRowClick: (item: PriceListItemRecord) => send(Message.ClickedEdit({ item })) }
-    : undefined;
-  return (
-    <Table<PriceListItemRecord>
-      caption={tr.t("priceList.title")}
-      rows={items}
-      rowKey={(item) => item.id}
-      {...rowAction}
-      columns={[
-        {
-          header: tr.t("priceList.column.name"),
-          cell: (item) => viewPriceListItemName(item),
-        },
-        {
-          header: tr.t("priceList.column.unit"),
-          cell: (item) => <span class={ui.muted}>{item.unit ?? "—"}</span>,
-        },
-        {
-          header: tr.t("priceList.column.price"),
-          align: "end",
-          numeric: true,
-          cell: (item) => moneyText(ctx.locale, item.unitPrice, item.currency),
-        },
-        {
-          header: tr.t("priceList.column.vat"),
-          cell: (item) => formatVatLabel(ctx.locale, item.vat),
-        },
-        {
-          header: tr.t("common.field.status"),
-          cell: (item) =>
-            item.archived ? (
-              <Badge label={tLocal(ctx.locale, "archivedBadge")} tone={"outline"} />
-            ) : (
-              <Badge label={tLocal(ctx.locale, "activeBadge")} tone={"paid"} />
-            ),
-        },
-        {
-          header: "",
-          align: "end",
-          cell: (item) =>
-            writable ? (
-              <Button
-                label={tr.t("common.action.edit")}
-                variant={"ghost"}
-                small={true}
-                onClick={send(Message.ClickedEdit({ item }))}
-              />
-            ) : (
-              View.text("")
-            ),
-        },
-      ]}
-    />
-  );
-};
+): Markup => (
+  <Table<PriceListItemRecord>
+    caption={tr.t("priceList.title")}
+    rows={items}
+    rowKey={(item) => item.id}
+    columns={[
+      {
+        header: tr.t("priceList.column.name"),
+        cell: (item) => viewPriceListItemName(item),
+      },
+      {
+        header: tr.t("priceList.column.unit"),
+        cell: (item) => <span class={ui.muted}>{item.unit ?? "—"}</span>,
+      },
+      {
+        header: tr.t("priceList.column.price"),
+        align: "end",
+        numeric: true,
+        cell: (item) => moneyText(ctx.locale, item.unitPrice, item.currency),
+      },
+      {
+        header: tr.t("priceList.column.vat"),
+        cell: (item) => formatVatLabel(ctx.locale, item.vat),
+      },
+      {
+        header: tr.t("common.field.status"),
+        cell: (item) =>
+          item.archived ? (
+            <Badge label={tLocal(ctx.locale, "archivedBadge")} tone={"outline"} />
+          ) : (
+            <Badge label={tLocal(ctx.locale, "activeBadge")} tone={"paid"} />
+          ),
+      },
+      {
+        header: "",
+        align: "end",
+        cell: (item) =>
+          writable ? (
+            <Button
+              data-row-primary="true"
+              label={tr.t("common.action.edit")}
+              variant={"ghost"}
+              small={true}
+              onClick={send(Message.ClickedEdit({ item }))}
+            />
+          ) : (
+            View.text("")
+          ),
+      },
+    ]}
+  />
+);
 
 const viewPriceListItems = (
   model: Model,

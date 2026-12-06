@@ -37,7 +37,7 @@
       "outputs": ["*.tsbuildinfo"]
     },
     "test:suite": {
-      "dependsOn": ["test:altcha", "test:feedback", "test:verify", "test:pages"],
+      "dependsOn": ["test:altcha", "test:feedback", "test:runtime", "test:verify", "test:pages"],
       "cache": false
     },
     "test:altcha": {
@@ -69,6 +69,19 @@
         "tsconfig.json",
         "src/runtime/**",
         "test/feedback/**"
+      ],
+      "env": ["TZ"],
+      "passThroughEnv": ["CI"],
+      "outputs": []
+    },
+    "test:runtime": {
+      "dependsOn": ["^transit"],
+      "inputs": [
+        "package.json",
+        "bunfig.toml",
+        "tsconfig.json",
+        "src/runtime/**",
+        "test/runtime/**"
       ],
       "env": ["TZ"],
       "passThroughEnv": ["CI"],

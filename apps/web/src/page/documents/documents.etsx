@@ -5,7 +5,6 @@ import { UiSchema } from "@effect/ui";
  * skeleton, and empty state.
  */
 import {
-  DocumentId,
   type DocumentKind,
   DocumentSettlement,
   DocumentStatus,
@@ -179,7 +178,6 @@ export const Message = UiSchema.TaggedEnum({
   SelectedSettlement: { value: Schema.String },
   ToggledOverdue: { checked: Schema.Boolean },
   ClickedClearFilters: {},
-  ClickedRow: { id: Schema.String },
   ClickedLoadMore: {},
   ClickedRetry: {},
 });
@@ -298,17 +296,6 @@ const updateImpl = (
     ClickedClearFilters: () => ({
       model: { ...model, searchInput: "" },
       outMessage: Intent_.navigate(href({ _tag: "Documents", ws: route.ws, query: {} }), true),
-    }),
-    ClickedRow: ({ id }) => ({
-      model,
-      outMessage: Intent_.navigate(
-        href({
-          _tag: "Document",
-          ws: route.ws,
-          id: DocumentId.make(id),
-          tab: "preview",
-        }),
-      ),
     }),
     ClickedLoadMore: () => {
       const ws = ctx.workspace;
@@ -667,12 +654,12 @@ const renderDocumentTable = (
       caption={txt(locale, "caption")}
       rows={data.items}
       rowKey={(row) => row.id}
-      onRowClick={(row) => send(Message.ClickedRow({ id: row.id }))}
       columns={[
         {
           header: txt(locale, "colNumber"),
           cell: (row) => (
             <a
+              data-row-primary="true"
               href={href({ _tag: "Document", ws: slug, id: row.id, tab: "preview" })}
               class="font-medium no-underline hover:underline"
             >

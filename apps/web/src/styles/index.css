@@ -297,3 +297,14 @@
   mask-repeat: no-repeat;
   mask-size: contain;
 }
+
+@layer utilities {
+  :where(tr, [data-entity-row]):has([data-row-primary]) {
+    cursor: pointer;
+  }
+
+  [data-entity-row]:has([data-row-primary]):hover,
+  :where(tr, [data-entity-row]):has([data-row-primary]:focus-visible) {
+    background-color: var(--md-sys-color-surface-container-low);
+  }
+}

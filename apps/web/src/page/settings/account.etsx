@@ -1952,6 +1952,7 @@ const viewPasskeyTable = (
         cell: (row) => (
           <div class={ui.row}>
             <Button
+              data-row-primary={model.security.renamingId === row.id ? undefined : "true"}
               label={t.t("common.action.rename")}
               small={true}
               variant={"ghost"}

@@ -418,6 +418,7 @@ const viewAddressBookList = (
               align: "end" as const,
               cell: (book: AddressBookView) => (
                 <Button
+                  data-row-primary="true"
                   label={labels.editLabel}
                   ariaLabel={local(`Upravit ${book.name}`, `Edit ${book.name}`)}
                   onClick={send(Message.OpenAddressBook({ bookId: book.id }))}
