@@ -1,15 +1,75 @@
 import { describe, expect, test } from "bun:test";
+import { Html, HtmlServer } from "@effect/ui/html";
 import { WorkspaceId } from "@kvitbit/domain";
+import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
+import type { ImportInspection } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { ImportMessage } from "../../src/page/import/state";
+import { failureFromUnknown } from "../../src/app/api";
+import { ImportMessage, type Wizard } from "../../src/page/import/state";
 import { updateImport } from "../../src/page/import/update";
+import { viewImport } from "../../src/page/import/view.etsx";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, renderPath, WS } from "../support";
 
 const route = { _tag: "Settings", ws: WS, section: "importData" } as const;
 const ctx = ctxFor({ route, locale: "en" });
 const choose = { _tag: "Choose" } as const;
 const workspaceId = WorkspaceId.make(DEMO_WORKSPACE.id);
+
+const renderWizard = (state: Wizard) => {
+  const fixture = Html.component({
+    name: "ImportWizardFixture",
+    model: Schema.Null,
+    message: ImportMessage,
+  }).make({
+    init: () => null,
+    update: () => null,
+    view: (h) => {
+      const content = viewImport({ state, ctx, send: createSend(Symbol("test")) });
+      if (content === null) throw new Error("Expected the import wizard");
+      return renderActions(h, content);
+    },
+  });
+  return Effect.runPromise(HtmlServer.renderToHtml(fixture, {}));
+};
+
+const warning = {
+  entity: "document",
+  externalId: "inv-42",
+  documentNumber: "FV-042",
+  code: "document.unsupported_type",
+  message: "Unsupported document type.",
+} as const;
+
+const inspection: ImportInspection = {
+  detectedFiles: [],
+  lossyWarnings: [
+    {
+      fileName: "invoices.csv",
+      format: "fakturoid_invoices_csv",
+      title: "Invoice summaries",
+      summary: "Missing line items",
+      missing: ["Line items"],
+      recommendation: "Use XML",
+    },
+  ],
+  preview: {
+    provider: "fakturoid",
+    contactsTotal: 2,
+    contactsNew: 1,
+    contactsMatchedByIco: 1,
+    invoicesCount: 1,
+    proformasCount: 0,
+    paymentsCount: 1,
+    expensesCount: 0,
+    warnings: [warning],
+  },
+};
+
+const step = (state: Wizard, message: ImportMessage) =>
+  updateImport(state, message, ctx, workspaceId);
 
 describe("workspace import", () => {
   test("limits entry and updates to owners and admins in open workspaces", async () => {
@@ -35,8 +95,6 @@ describe("workspace import", () => {
   });
 
   test("gates execution behind the preview, preserves files on back, and locks while inspecting", () => {
-    const step = (state: Parameters<typeof updateImport>[0], message: ImportMessage) =>
-      updateImport(state, message, ctx, workspaceId);
     const upload = step(choose, ImportMessage.Choose({ provider: "other" }));
     const file = new File(["<contacts />"], "contacts.xml");
     const selected = step(upload.model, ImportMessage.AddFiles({ files: [file] }));
@@ -81,4 +139,52 @@ describe("workspace import", () => {
       files: [file],
     });
   });
+});
+
+test("renders file errors, replacement guidance, preview details and completion", async () => {
+  const upload = step(choose, ImportMessage.Choose({ provider: "fakturoid" }));
+  const files = [new File(["invoice,total"], "invoices.csv")];
+  const selected = step(upload.model, ImportMessage.AddFiles({ files }));
+  const inspecting = step(selected.model, ImportMessage.Inspect());
+  const failed = step(
+    inspecting.model,
+    ImportMessage.InspectFailed({
+      failure: failureFromUnknown(new Error("network failure")),
+    }),
+  );
+  expect((await renderWizard(failed.model)).html).toContain("Couldn’t check the files");
+  expect((await renderWizard(inspecting.model)).html).toContain("Checking files");
+  const lossy = step(inspecting.model, ImportMessage.Inspected({ inspection }));
+  const lossNotice = (await renderWizard(lossy.model)).html;
+  expect(lossNotice).toContain("invoices.csv");
+  expect(lossNotice).toContain("Choose XML instead");
+
+  const reviewed = step(lossy.model, ImportMessage.AcceptLossy());
+  const details = step(reviewed.model, ImportMessage.SetDetails({ details: "inline" }));
+  const detailMarkup = (await renderWizard(details.model)).html;
+  expect(detailMarkup).toContain("Matched by IČO: 1");
+  expect(detailMarkup).toContain("FV-042");
+  expect(detailMarkup).toContain("Unsupported document type");
+  const sheet = step(reviewed.model, ImportMessage.SetDetails({ details: "sheet" }));
+  expect((await renderWizard(sheet.model)).html).toContain('id="kb-import-details"');
+
+  const running = step(reviewed.model, ImportMessage.Execute());
+  expect((await renderWizard(running.model)).html).toContain("<progress");
+  const done = step(
+    running.model,
+    ImportMessage.Executed({
+      result: {
+        provider: "fakturoid",
+        contactsImported: 2,
+        documentsImported: 1,
+        paymentsImported: 1,
+        expensesImported: 0,
+        warnings: [warning],
+      },
+    }),
+  );
+  const completeMarkup = (await renderWizard(done.model)).html;
+  expect(completeMarkup).toContain("Skipped items: 1");
+  expect(completeMarkup).toContain("Download report");
+  expect(step(done.model, ImportMessage.Restart()).model).toEqual(choose);
 });

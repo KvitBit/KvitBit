@@ -600,36 +600,58 @@ const renderList = (
   ) : data === undefined ? (
     <SkeletonTable headers={headers} rows={6} />
   ) : data.items.length === 0 ? (
-    <EmptyState
-      title={hasFilters ? txt(locale, "emptyFiltered") : txt(locale, "emptyTitle")}
-      {...(hasFilters
-        ? {
-            action: (
-              <Button
-                label={txt(locale, "clearFilters")}
-                onClick={send(Message.ClickedClearFilters())}
-              />
-            ),
-          }
-        : canCreateDraft
-          ? {
-              action: (
-                <div class="flex flex-wrap justify-center gap-2">
-                  <LinkButton
-                    label={txt(locale, "newInvoice")}
-                    href={href({ _tag: "DocumentNew", ws: slug, kind: "invoice" })}
-                    variant="primary"
-                  />
-                  {canImport ? (
-                    <LinkButton label={importCopy(locale).title} href={importHref(slug)} />
-                  ) : null}
-                </div>
-              ),
-            }
-          : {})}
-    />
+    renderEmptyDocuments({ send, locale, slug, hasFilters, canCreateDraft, canImport })
   ) : (
     renderDocumentTable(send, locale, slug, data, model.loadingMore)
+  );
+};
+
+const renderEmptyDocuments = ({
+  send,
+  locale,
+  slug,
+  hasFilters,
+  canCreateDraft,
+  canImport,
+}: {
+  readonly send: Send<Message>;
+  readonly locale: PageContext["locale"];
+  readonly slug: NonNullable<PageContext["workspace"]>["slug"];
+  readonly hasFilters: boolean;
+  readonly canCreateDraft: boolean;
+  readonly canImport: boolean;
+}): Markup => {
+  if (hasFilters)
+    return (
+      <EmptyState
+        title={txt(locale, "emptyFiltered")}
+        action={
+          <Button
+            label={txt(locale, "clearFilters")}
+            onClick={send(Message.ClickedClearFilters())}
+          />
+        }
+      />
+    );
+
+  return (
+    <EmptyState
+      title={txt(locale, "emptyTitle")}
+      action={
+        canCreateDraft ? (
+          <div class="flex flex-wrap justify-center gap-2">
+            <LinkButton
+              label={txt(locale, "newInvoice")}
+              href={href({ _tag: "DocumentNew", ws: slug, kind: "invoice" })}
+              variant="primary"
+            />
+            {canImport ? (
+              <LinkButton label={importCopy(locale).title} href={importHref(slug)} />
+            ) : null}
+          </div>
+        ) : undefined
+      }
+    />
   );
 };
 
