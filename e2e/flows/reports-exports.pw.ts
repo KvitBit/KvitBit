@@ -7,6 +7,7 @@ import {
   loadSharedUser,
   openSignedInContext,
 } from "../helpers/bootstrap";
+import { decodeJson, IdSchema } from "../helpers/decode";
 
 const env = loadE2EEnvironment();
 const exportButtonPattern = /^(Export|Exportovat)$/i;
@@ -116,9 +117,32 @@ test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables
         await page.getByRole("button", { name: exportButtonPattern }).click();
         const dialog = page.getByRole("dialog");
         await expect(dialog).toBeVisible();
+        const started = page.waitForResponse(
+          (response) =>
+            response.request().method() === "POST" &&
+            new URL(response.url()).pathname === `/api/v1/workspaces/${ws.id}/exports`,
+        );
         await dialog.getByRole("button", { name: startExportPattern }).click();
+        const startResponse = await started;
+        expect(startResponse.ok(), await startResponse.text()).toBe(true);
+        const { id } = await decodeJson(startResponse, IdSchema);
 
-        // Reload page and confirm running/ready export persists
+        // The pending label can appear before the response is saved.
+        await expect
+          .poll(() =>
+            page.evaluate(
+              ({ workspaceId, exportId }) =>
+                Object.keys(localStorage).some(
+                  (key) =>
+                    key.startsWith("kvitbit:report-export:") &&
+                    key.endsWith(`:${workspaceId}`) &&
+                    localStorage.getItem(key) === exportId,
+                ),
+              { workspaceId: ws.id, exportId: id },
+            ),
+          )
+          .toBe(true);
+
         await page.reload({ waitUntil: "domcontentloaded" });
         await page.getByRole("button", { name: exportButtonPattern }).click();
         const readyBtn = page
