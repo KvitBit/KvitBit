@@ -32,6 +32,7 @@ const historicalMigration = {
 interface Statement {
   tokens: string[];
   annotation: string | undefined;
+  sourceTokens: string[];
   offset: number;
 }
 
@@ -45,6 +46,9 @@ const unicodeEscapeClause = /U&\?(?: UESCAPE \?)?/g;
 const quotedToken = /^(?:[eE]?'|(?:[uU]&)?")/;
 // ALTER TABLE [IF EXISTS] [ONLY] [schema.]name [*]
 const tableHeader = /^ALTER TABLE (?:IF EXISTS )?(?:ONLY )?\S+(?: \. \S+)*(?: \*)? /;
+const dropTables = /^DROP TABLE (?:IF EXISTS )?(.*?)(?: (?:CASCADE|RESTRICT))?$/;
+const regexMetacharacters = /[.*+?^${}()|[\]\\]/g;
+const lastTableIdentifier = /(\S+)(?: \*)? $/;
 const addColumn = /^ADD (?!(?:CONSTRAINT|CHECK|UNIQUE|PRIMARY|FOREIGN|EXCLUDE)\b)/;
 const columnHeader = /^ADD (?:COLUMN )?(?:IF NOT EXISTS )?\S+ /;
 const notNull = / NOT NULL\b/;
@@ -90,6 +94,7 @@ function* statements(sql: string): Generator<Statement> {
 function* segmentStatements(sql: string, segmentOffset: number): Generator<Statement> {
   const lexer = new RegExp(sqlToken);
   let tokens: string[] = [];
+  let sourceTokens: string[] = [];
   let annotation: string | undefined;
   let offset = 0;
   for (let match = lexer.exec(sql); match; match = lexer.exec(sql)) {
@@ -101,16 +106,84 @@ function* segmentStatements(sql: string, segmentOffset: number): Generator<State
     const token = readToken(sql, match, lexer);
     if (Str.trim(token) === "") continue;
     if (token === ";") {
-      if (tokens.length > 0) yield { tokens, annotation, offset };
+      if (tokens.length > 0) yield { tokens, annotation, sourceTokens, offset };
       tokens = [];
+      sourceTokens = [];
       annotation = undefined;
       continue;
     }
     if (tokens.length === 0) offset = segmentOffset + match.index;
     tokens.push(token);
+    sourceTokens.push(sourceToken(raw, token));
   }
-  if (tokens.length > 0) yield { tokens, annotation, offset };
+  if (tokens.length > 0) yield { tokens, annotation, sourceTokens, offset };
 }
+
+// Keep quoted identifiers opaque to the DDL classifier, but retain them for the reference scan.
+function sourceToken(raw: string, token: string) {
+  if (Str.startsWith(raw, '"'))
+    return `@${encodeURIComponent(Str.replaceAll(Str.slice(raw, 1, -1), '""', '"'))}`;
+  return token;
+}
+
+function referenceTargets(tokens: string[]) {
+  const sql = Str.replace(Arr.join(tokens, " "), unicodeEscapeClause, "?");
+  const tables = dropTables.exec(sql)?.[1];
+  if (tables !== undefined) {
+    return Arr.map(Str.split(tables, " , "), (name) => Str.split(name, " . ").at(-1) ?? "?");
+  }
+  const header = tableHeader.exec(sql)?.[0];
+  if (header === undefined) return [];
+  const targets: string[] = [];
+  for (const action of tableActions(Str.split(sql, " "))) {
+    const [verb, modifier, ...rest] = Str.split(action, " ");
+    if (verb === "DROP" && modifier !== "CONSTRAINT") {
+      const args = modifier === "COLUMN" ? rest : [modifier, ...rest];
+      targets.push((args[0] === "IF" ? args[2] : args[0]) ?? "?");
+    }
+    if (verb === "RENAME" && modifier !== "CONSTRAINT") {
+      const table = lastTableIdentifier.exec(header)?.[1];
+      targets.push((modifier === "TO" ? table : modifier === "COLUMN" ? rest[0] : modifier) ?? "?");
+    }
+  }
+  return targets;
+}
+
+const checkReferences = Effect.fn("MigrationCompat.checkReferences")(function* (tokens: string[]) {
+  const fs = yield* FileSystem.FileSystem;
+  const roots = ["packages/db/src", "packages/core/src"];
+  const paths = yield* Effect.filter(roots, (path) => fs.exists(path));
+  const errors: string[] = [];
+  for (const token of referenceTargets(tokens)) {
+    if (token === "?" || token === "U&?") {
+      errors.push("could not resolve SQL identifier for source reference scan");
+      continue;
+    }
+    const name = Str.startsWith(token, "@")
+      ? decodeURIComponent(Str.slice(token, 1))
+      : Str.toLowerCase(token);
+    if (paths.length === 0) continue;
+    // Match both SQL spelling and camelCase/PascalCase source names.
+    const pattern = Str.replaceAll(Str.replace(name, regexMetacharacters, "\\$&"), "_", "_?");
+    const result = yield* runCommand("git", [
+      "grep",
+      "--untracked",
+      "--no-exclude-standard",
+      "-Ewil",
+      "-e",
+      pattern,
+      "--",
+      ...paths,
+    ]);
+    if (result.exitCode > 1)
+      return yield* MigrationError.make({ message: Str.trim(result.stderr) });
+    if (result.exitCode === 0)
+      errors.push(
+        `${name} still referenced in ${Str.replaceAll(Str.trim(result.stdout), "\n", ", ")}`,
+      );
+  }
+  return errors;
+});
 
 function* tableActions(tokens: string[]) {
   // ALTER TABLE [IF EXISTS] [ONLY] [schema.]name [*]
@@ -170,20 +243,22 @@ function unsafeStatement(tokens: string[]) {
 
 export const migrationViolations = Effect.fn("MigrationCompat.violations")(function* <E, R>(
   sql: string,
-  verifyContract: (sha: string) => Effect.Effect<boolean, E, R>,
+  verifyContract: (sha: string, sourceTokens: string[]) => Effect.Effect<boolean | string[], E, R>,
 ) {
   const violations: string[] = [];
   for (const statement of statements(sql)) {
     const unsafe = unsafeStatement(statement.tokens);
     if (unsafe === undefined) continue;
     const sha = contractAnnotation.exec(statement.annotation ?? "")?.[1];
-    if (sha !== undefined && (yield* verifyContract(sha))) continue;
+    const contract = sha === undefined ? false : yield* verifyContract(sha, statement.sourceTokens);
+    if (contract === true) continue;
     const line = Str.split(Str.slice(sql, 0, statement.offset), "\n").length;
     const reason =
       sha === undefined
         ? "valid contract annotation required"
         : "contract commit is absent or outside base ancestry";
-    violations.push(`${line}: ${unsafe} (${reason})`);
+    const details = Arr.isArray(contract) ? Arr.join(contract, "; ") : reason;
+    violations.push(`${line}: ${unsafe} (${details})`);
   }
   return violations;
 });
@@ -223,8 +298,12 @@ const main = Effect.fn("MigrationCompat.main")(function* (args: string[]) {
       : "HEAD";
   const { candidates, immutable, links } =
     values.all === true ? yield* allMigrations : yield* changedMigrations(base);
-  const verifyContract = (sha: string) =>
-    values["verify-ancestry"] === false ? Effect.succeed(true) : verifyAncestor(sha, base);
+  const verifyContract = Effect.fn(function* (sha: string, tokens: string[]) {
+    const valid = values["verify-ancestry"] === false || (yield* verifyAncestor(sha, base));
+    if (!valid) return false;
+    const references = yield* checkReferences(tokens);
+    return references.length === 0 ? true : references;
+  });
   const files = yield* Effect.forEach(
     candidates,
     (path) => checkFile(path, values.all === true, verifyContract),
@@ -316,6 +395,29 @@ const changedMigrations = Effect.fn("MigrationCompat.changedMigrations")(functio
   };
 });
 
+export const migrationCompatibilityRefs = Effect.fn("MigrationCompat.compatibilityRefs")(function* (
+  ref: string,
+) {
+  const base = yield* gitOutput(["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`]);
+  const { candidates } = yield* changedMigrations(base);
+  if (candidates.length === 0) return [];
+  const fs = yield* FileSystem.FileSystem;
+  const refs = new Set([base]);
+  for (const path of candidates) {
+    const sql = yield* fs.readFileString(path);
+    for (const statement of statements(sql)) {
+      const sha = contractAnnotation.exec(statement.annotation ?? "")?.[1];
+      if (sha === undefined || unsafeStatement(statement.tokens) === undefined) continue;
+      if (!(yield* verifyAncestor(sha, base))) {
+        return yield* MigrationError.make({ message: `${path}: invalid rollback floor ${sha}` });
+      }
+      const floor = yield* gitOutput(["rev-parse", "--verify", `${sha}^{commit}`]);
+      refs.add(floor);
+    }
+  }
+  return [...refs];
+});
+
 const verifyAncestor = Effect.fn("MigrationCompat.verifyAncestor")(function* (
   sha: string,
   base: string,
@@ -329,10 +431,10 @@ const verifyAncestor = Effect.fn("MigrationCompat.verifyAncestor")(function* (
   return ancestry.exitCode === 0;
 });
 
-const checkFile = Effect.fn("MigrationCompat.checkFile")(function* (
+const checkFile = Effect.fn("MigrationCompat.checkFile")(function* <E, R>(
   path: string,
   all: boolean,
-  verifyContract: (sha: string) => ReturnType<typeof verifyAncestor>,
+  verifyContract: (sha: string, tokens: string[]) => Effect.Effect<boolean | string[], E, R>,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const bytes = yield* fs.readFile(path);

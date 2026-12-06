@@ -257,3 +257,46 @@ test("historical exception requires the original bytes at the original path", ()
     expect(relocated.stderr).toContain(`${migration(copy)}:`);
     expect(relocated.stderr).not.toContain(`${migration(historical)}:`);
   }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise));
+
+test("annotated table drops and column renames require zero source references", () =>
+  Effect.gen(function* () {
+    const { cwd, git, write, fs } = yield* fixture();
+    yield* git("commit", "--allow-empty", "-qm", "rollback floor");
+    const floor = yield* git("rev-parse", "HEAD");
+    const root = `${cwd}/packages`;
+    yield* fs.makeDirectory(`${root}/db/src`, { recursive: true });
+    yield* fs.makeDirectory(`${root}/core/src`, { recursive: true });
+    yield* fs.writeFileString(`${root}/db/src/obsolete.ts`, 'const table = "legacy_contacts";');
+    yield* fs.writeFileString(`${root}/core/src/obsolete.ts`, "const legacyPhone = null;");
+    const note = `-- kvitbit:contract-after=${floor} reason=rollout complete`;
+    yield* write(
+      "20260101000000_contract",
+      Arr.join(
+        [
+          note,
+          'DROP TABLE IF EXISTS public."legacy_contacts", public.other CASCADE;',
+          note,
+          'ALTER TABLE ONLY public.contacts RENAME COLUMN "legacy_phone" TO phone;',
+          note,
+          'ALTER TABLE public.contacts DROP COLUMN IF EXISTS "legacy_phone", DROP COLUMN other;',
+          note,
+          'ALTER TABLE IF EXISTS ONLY public."legacy_contacts" RENAME TO new_contacts;',
+        ],
+        "\n",
+      ),
+    );
+    const rejected = yield* run(cwd, "--base", floor);
+    expect(rejected.exitCode, rejected.stderr).toBe(1);
+    expect(Arr.filter(Str.split(rejected.stderr, "\n"), Boolean)).toHaveLength(4);
+    expect(rejected.stderr).toContain(
+      "legacy_contacts still referenced in packages/db/src/obsolete.ts",
+    );
+    expect(rejected.stderr).toContain(
+      "legacy_phone still referenced in packages/core/src/obsolete.ts",
+    );
+
+    yield* fs.writeFileString(`${root}/db/src/obsolete.ts`, "const otherLegacyContacts = null;");
+    yield* fs.remove(`${root}/core/src/obsolete.ts`);
+    const accepted = yield* run(cwd, "--base", floor);
+    expect(accepted.exitCode, accepted.stderr).toBe(0);
+  }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise));

@@ -28,6 +28,7 @@ jobs:
     outputs:
       code: ${{ steps.filter.outputs.code }}
       contention: ${{ steps.filter.outputs.contention }}
+      db: ${{ steps.filter.outputs.db }}
     steps:
       - uses: actions/checkout@v4
         if: github.event_name == 'push'
@@ -42,6 +43,11 @@ jobs:
               - '**'
               - '!**/*.md'
               - '!docs/**'
+            db:
+              - 'packages/db/drizzle/**'
+              - 'scripts/check-migration-compat*.ts'
+              - 'scripts/check-schema-backcompat*.ts'
+              - '.github/workflows/ci.yml'
             contention:
               - 'packages/core/src/store/**'
               - 'packages/core/src/shared/**'
@@ -265,9 +271,40 @@ jobs:
           fi
           bun test "${files[@]/#/./}"
 
+  db-backcompat:
+    needs: [changes, dependency-policy]
+    if: needs.changes.outputs.db == 'true'
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+      - run: bun install --frozen-lockfile
+      - name: Run old DB tests against current migrations
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "$BASE_SHA" == 0000000000000000000000000000000000000000 ]]; then
+            BASE_SHA="$(git rev-parse HEAD^)"
+          fi
+          bun scripts/check-migration-compat.ts --base "$BASE_SHA"
+          bun scripts/check-schema-backcompat.ts --base "$BASE_SHA"
+
   ci-result:
     if: always()
-    needs: [changes, dependency-policy, check, coverage, smoke-test, pg-contention]
+    needs: [changes, dependency-policy, check, coverage, smoke-test, pg-contention, db-backcompat]
     runs-on: ubuntu-latest
     steps:
       - name: Require every applicable job to succeed
@@ -279,6 +316,8 @@ jobs:
           SMOKE: ${{ needs.smoke-test.result }}
           CONTENTION: ${{ needs.pg-contention.result }}
           CODE_CHANGED: ${{ needs.changes.outputs.code }}
+          DB: ${{ needs.db-backcompat.result }}
+          DB_CHANGED: ${{ needs.changes.outputs.db }}
           CONTENTION_CHANGED: ${{ needs.changes.outputs.contention }}
           DRAFT: ${{ github.event.pull_request.draft }}
         run: |
@@ -291,6 +330,9 @@ jobs:
               test "$COVERAGE" = success
               test "$SMOKE" = success
             fi
+          fi
+          if [ "$DB_CHANGED" = true ]; then
+            test "$DB" = success
           fi
           if [ "$CONTENTION_CHANGED" = true ] && [ "$DRAFT" != true ]; then
             test "$CONTENTION" = success
