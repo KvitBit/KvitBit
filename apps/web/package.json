@@ -14,6 +14,7 @@
     "test:suite": ":",
     "test:altcha": "bun test test/public/altcha.test.ts",
     "test:feedback": "bun test test/feedback",
+    "test:runtime": "bun test test/runtime",
     "test:verify": "bun test test/verify test/ssr.smoke.test.ts test/analytics.test.ts",
     "test:pages": "bun test test/app test/documents test/records test/settings test/public/auth-share.test.ts test/public/google-auth.test.ts test/public/consent-invite-onboarding.test.ts test/public/public-pages.test.ts",
     "e2e": "playwright test -c e2e/playwright.config.ts",
