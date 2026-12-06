@@ -23,6 +23,7 @@ const workflowSchema = Schema.Struct({
     Schema.String,
     Schema.Struct({
       uses: Schema.optional(Schema.String),
+      if: Schema.optional(Schema.String),
       environment: Schema.optional(Schema.String),
       permissions: Schema.optional(Schema.Record(Schema.String, Schema.String)),
       steps: stepSchema.pipe(Schema.Array, Schema.optional),
@@ -33,6 +34,7 @@ const workflowPath = new URL("../../../.github/workflows/mobile-release.yml", im
 const workflow = Schema.decodeUnknownOption(workflowSchema)(
   Bun.YAML.parse(await Bun.file(workflowPath).text()),
 ).pipe(Option.getOrThrow);
+const pinnedSource = /^\$\{\{ needs\.prepare\.outputs\.source-sha \}\}$/;
 const channelInput = /^\$\{\{ inputs\.channel \}\}$/;
 const runtimeInput = /^\$\{\{ inputs\.runtime_version \}\}$/;
 const shellInterpolation = /\$\{\{\s*(?:inputs\.|needs\.prepare\.outputs\.)/;
@@ -98,6 +100,7 @@ test("release mode validates dispatch values loaded through the step environment
         ChildProcess.make("bash", ["-c", mode.run ?? ""], {
           env: {
             EVENT_NAME: "workflow_dispatch",
+            GITHUB_REF: "refs/heads/main",
             INPUT_ACTION: "ota-only",
             INPUT_DRY_RUN: "false",
             INPUT_CHANNEL: channel,
@@ -135,11 +138,58 @@ test("checkout fetch-depth expressions avoid the GitHub Actions falsy-zero terna
   for (const value of withStrings) {
     expect(value).not.toMatch(falsyTernary);
   }
-  for (const jobName of ["prepare", "publish-ota"] as const) {
-    const job = Rec.get(workflow.jobs, jobName).pipe(Option.getOrThrow);
+  const checkout = Arr.findFirst(workflow.jobs.prepare?.steps ?? [], (step) =>
+    Str.startsWith("actions/checkout@")(step.uses ?? ""),
+  ).pipe(Option.getOrThrow);
+  expect(String(checkout.with?.["fetch-depth"] ?? "")).toContain("&& '0' || '1'");
+});
+
+test("release jobs consume the one SHA selected in prepare", () => {
+  for (const name of ["plan-auto", "build-and-publish-apk", "publish-ota", "rollback"]) {
+    const job = Rec.get(workflow.jobs, name).pipe(Option.getOrThrow);
     const checkout = Arr.findFirst(job.steps ?? [], (step) =>
       Str.startsWith("actions/checkout@")(step.uses ?? ""),
     ).pipe(Option.getOrThrow);
-    expect(String(checkout.with?.["fetch-depth"] ?? "")).toContain("&& '0' || '1'");
+    expect(checkout.with?.["ref"]).toMatch(pinnedSource);
+    expect(job.if).toContain("needs.prepare.outputs.dry-run == 'false'");
   }
+});
+
+test.each([
+  ["workflow_dispatch", "refs/heads/main", "auto", "auto", "false"],
+  ["workflow_dispatch", "refs/heads/main", "dry-run", "dry-run", "true"],
+  ["workflow_dispatch", "refs/heads/main", "apk-and-ota", "apk-and-ota", "false"],
+  ["workflow_dispatch", "refs/heads/main", "ota-only", "ota-only", "false"],
+  ["workflow_dispatch", "refs/heads/main", "rollback", "rollback", "false"],
+  ["push", "refs/tags/mobile-v1.2.3", "", "apk-and-ota", "false"],
+  ["pull_request", "refs/pull/42/merge", "", "dry-run", "true"],
+])("%s on %s with action %s selects %s", async (event, ref, input, action, dryRun) => {
+  const mode = Arr.findFirst(workflow.jobs.prepare?.steps ?? [], ({ id }) => id === "mode").pipe(
+    Option.getOrThrow,
+  );
+  const result = await runReleaseProcess(
+    ChildProcess.make(
+      "bash",
+      [
+        "-c",
+        `GITHUB_OUTPUT=$(mktemp)
+trap 'cat "$GITHUB_OUTPUT"; rm -f "$GITHUB_OUTPUT"' EXIT
+${mode.run ?? ""}`,
+      ],
+      {
+        env: {
+          EVENT_NAME: event,
+          GITHUB_REF: ref,
+          INPUT_ACTION: input,
+          INPUT_DRY_RUN: "false",
+          INPUT_CHANNEL: "production",
+          INPUT_PLATFORM: "android",
+          INPUT_RUNTIME_VERSION: "",
+        },
+      },
+    ),
+  );
+  expect(result.stderr).toBe("");
+  expect(result.exitCode).toBe(0);
+  expect(result.stdout.toString()).toContain(`action=${action}\ndry-run=${dryRun}\n`);
 });

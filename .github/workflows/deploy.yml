@@ -52,10 +52,10 @@ on:
         type: boolean
         default: false
 
-# Never cancel an active production deployment or migration in progress.
+# Serialize automatic mobile publication with production rollout and rollback.
 concurrency:
   group: deploy-prod
-  cancel-in-progress: false
+  queue: max
 
 jobs:
   check-pending:
@@ -120,12 +120,7 @@ jobs:
             exit 0
           fi
 
-          changed="$(git diff --name-only "$last_sha..$GITHUB_SHA" -- \
-            apps packages assets infra/alchemy Dockerfile docker .dockerignore .github/workflows/deploy.yml package.json bun.lock \
-            ':!apps/mobile/android/**' ':!apps/mobile/ios/**' ':!apps/mobile/plugins/**' \
-            ':!apps/mobile/code-signing/**' ':!apps/mobile/release/**' \
-            ':!*.native.*' ':!*.android.*' ':!*.ios.*' ':!*.md' ':!*.test.*' ':!*.spec.*' \
-            ':!**/test/**' ':!**/testing/**')"
+          changed="$(bash scripts/release/deploy-relevant-diff.sh "$last_sha" "$GITHUB_SHA")"
           if [ -n "$changed" ]; then
             echo "Undeployed changes detected since $last_sha:"
             echo "$changed"
@@ -143,7 +138,10 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+      deployments: write
       id-token: write
+    outputs:
+      source-sha: ${{ steps.record-source.outputs.source-sha }}
     env:
       KVITBIT_STAGE: prod
       ROLLBACK: ${{ inputs.rollback && 'true' || 'false' }}
@@ -569,6 +567,14 @@ jobs:
             bunx alchemy deploy --yes --stage "$KVITBIT_STAGE" "${selection[@]}"
           fi
 
+      - name: Record the start of the production release operation
+        id: record-start
+        if: env.DRY_RUN != 'true' && env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KVITBIT_ALCHEMY_STATE_BUCKET: ${{ vars.ALCHEMY_STATE_BUCKET }}
+        run: bash scripts/release/record-production-backend.sh begin
+
       - name: Execute production release operation
         if: env.DRY_RUN != 'true' && env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
         env:
@@ -676,3 +682,27 @@ jobs:
              + (if $operation == "deploy" then {sourceSha: $sha} else {} end)' > "$draft"
           bun "$release_cli" seal-manifest "$draft" > "$manifest"
           bun "$release_cli" "$operation" "$manifest"
+
+      - name: Record the serving production source
+        id: record-source
+        if: ${{ !cancelled() && steps.record-start.outputs.deployment-id != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KVITBIT_ALCHEMY_STATE_BUCKET: ${{ vars.ALCHEMY_STATE_BUCKET }}
+          DEPLOYMENT_ID: ${{ steps.record-start.outputs.deployment-id }}
+        run: bash scripts/release/record-production-backend.sh complete "$DEPLOYMENT_ID"
+
+  notify-mobile:
+    needs: deploy
+    if: github.ref == 'refs/heads/main' && needs.deploy.outputs.source-sha == github.sha && !inputs.rollback && !inputs.adopt_active && !inputs.dry_run && !inputs.bootstrap_foundation && !inputs.bootstrap_feedback_secret && !inputs.bootstrap_altcha_secret && !inputs.bootstrap_resend_secret && !inputs.bootstrap_turbo_cache_secret && !inputs.bootstrap_mobile_signing_key_secret
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Evaluate mobile release after production rollout
+        run: |
+          gh workflow run mobile-release.yml --repo "$GITHUB_REPOSITORY" --ref main \
+            -f deployed_sha="$GITHUB_SHA"
