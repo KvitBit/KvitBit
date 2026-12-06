@@ -96,12 +96,12 @@ test.each([true, false])(
       const fiber = yield* Effect.forkChild(
         convergence.verify({ ...release, inputs: { KVITBIT_MAIL_DOMAIN: "" } }).pipe(Effect.result),
       );
-      yield* TestClock.adjust("5 minutes");
+      yield* TestClock.adjust("13 minutes");
       return yield* Fiber.join(fiber);
     }).pipe(Effect.provide(Layer.merge(config, TestClock.layer())), Effect.runPromise);
     expect(result._tag).toBe(converges ? "Success" : "Failure");
-    expect(resetAfter).toEqual([12]);
-    expect(probes).toBe(converges ? 13 : 30);
+    expect(resetAfter).toEqual([36]);
+    expect(probes).toBe(converges ? 37 : 72);
   },
 );
 test("does not reset after repeated guest-attribute command failures", async () => {
@@ -130,7 +130,7 @@ test("does not reset after repeated guest-attribute command failures", async () 
     const fiber = yield* Effect.forkChild(
       convergence.verify({ ...release, inputs: { KVITBIT_MAIL_DOMAIN: "" } }).pipe(Effect.result),
     );
-    yield* TestClock.adjust("5 minutes");
+    yield* TestClock.adjust("7 minutes");
     return yield* Fiber.join(fiber);
   }).pipe(Effect.provide(Layer.merge(config, TestClock.layer())), Effect.runPromise);
   expect(result).toMatchObject({ _tag: "Failure", failure: { message: "gcloud failed" } });
