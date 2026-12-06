@@ -45,6 +45,27 @@ const renderSettings = (
   return Effect.runPromise(HtmlServer.renderToHtml(fixture, {}));
 };
 
+test("retains the open address-book draft across Settings tabs", () => {
+  const ctx = context("owner");
+  const started = init(route, ctx).model;
+  const opened = update(started, Message.OpenAddressBook({ bookId: null }), ctx).model;
+  const user = update(
+    opened,
+    Message.ChangeAddressBookField({ field: "username", value: "demo-user" }),
+    ctx,
+  ).model;
+  const draft = update(
+    user,
+    Message.ChangeAddressBookField({ field: "password", value: "demo-password" }),
+    ctx,
+  ).model;
+  const numbering = ctxFor({ route: { _tag: "Settings", ws: WS, section: "numbering" } });
+  const other = update(draft, Message.OpenedSection({ section: "numbering" }), numbering);
+  const reopened = update(other.model, Message.OpenedSection({ section: "addressBooks" }), ctx);
+  expect(reopened.model.addressBookEditor.open).toBe(true);
+  expect(reopened.model.addressBookEditor.draft).toEqual(draft.addressBookEditor.draft);
+});
+
 test("members see the source and closed workspace owners can read their books", async () => {
   const wire = mockWire((request) => {
     expect(request.method).toBe("GET");

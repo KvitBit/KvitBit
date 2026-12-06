@@ -209,19 +209,30 @@ const webhookDraftHandlers = (model: Model, wsId: WorkspaceId | undefined) => {
         }),
       });
     },
-    CreatedWebhook: ({ created }) => ({
-      model: {
-        ...withForm(model, {
-          draft: null,
-          saving: false,
-          showErrors: false,
-          secret: created.secret,
-        }),
-        webhooks: mapWebhooks(model, (webhooks) =>
-          ViewModels.upsertWebhook({ webhooks, webhook: created.webhook }),
-        ),
-      },
-    }),
+    CreatedWebhook: ({ created }) => {
+      const next = withForm(model, {
+        draft: null,
+        saving: false,
+        showErrors: false,
+        secret: created.secret,
+      });
+      if (model.webhooks._tag === "Loaded") {
+        return {
+          model: {
+            ...next,
+            webhooks: mapWebhooks(model, (webhooks) =>
+              ViewModels.upsertWebhook({ webhooks, webhook: created.webhook }),
+            ),
+          },
+        };
+      }
+      if (wsId === undefined) return { model: next };
+      const pending = Remote.load(model.webhooks);
+      return {
+        model: { ...next, webhooks: pending },
+        commands: [cmdLoadWebhooks(wsId, Remote.seqOf(pending))],
+      };
+    },
     ClickedCopyWebhookSecret: () =>
       model.webhooksForm.secret === null
         ? { model }
@@ -282,7 +293,13 @@ const webhookActionHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId
       outMessage: Intent_.toast(t.t("workspace.webhooks.secret.copied")),
     }),
     FailedWebhookAction: ({ failure }) => ({
-      model: { ...withForm(model, { busyId: null, saving: false }), actionFailure: failure },
+      model: {
+        ...withForm(model, { busyId: null, saving: false }),
+        actionFailure:
+          ctx.route._tag === "Settings" && ctx.route.section === "notifications"
+            ? failure
+            : model.actionFailure,
+      },
     }),
   } satisfies Partial<UpdateHandlers>;
 };
@@ -307,20 +324,24 @@ const notificationsHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId
 /** Starts the section's loads; webhooks load only for roles that may manage them. */
 const startLoads = ({
   start,
+  model,
   section,
   ctx,
 }: {
-  readonly start: (
+  readonly start: <A>(
+    remote: Remote.Remote<A>,
     enabled: boolean,
     load: (id: WorkspaceId, seq: number) => PageCommand<Message>,
-  ) => Remote.Remote<never>;
+  ) => Remote.Remote<A>;
+  readonly model: Model;
   readonly section: SettingsSection | undefined;
   readonly ctx: PageContext;
 }) => {
   const open = section === "notifications";
   return {
-    overrides: start(open, cmdLoadOverrides),
+    overrides: start(model.overrides, open, cmdLoadOverrides),
     webhooks: start(
+      model.webhooks,
       open && ViewModels.canManageWebhooks(ctx.workspace?.role ?? "member"),
       cmdLoadWebhooks,
     ),

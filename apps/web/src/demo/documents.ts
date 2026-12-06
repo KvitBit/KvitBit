@@ -704,32 +704,6 @@ const dashboardAndFxRoutes: ReadonlyArray<DemoRoute> = [
 const documentEditorLookupRoutes: ReadonlyArray<DemoRoute> = [
   {
     method: "GET",
-    path: "/api/v1/workspaces/:workspaceId",
-    respond: () => ({
-      slug: DEMO_WORKSPACE.slug,
-      name: DEMO_WORKSPACE.name,
-      revision: 1,
-      branding: {
-        pdfTemplate: "classic",
-        accentColor: "#18181B",
-        footerText: null,
-        theme: null,
-        logo: null,
-        stamp: null,
-      },
-      defaults: {
-        currency: "CZK",
-        language: "cs",
-        dueDays: 14,
-        paymentMethod: "bank_transfer",
-        defaultNote: null,
-        paymentRounding: "none",
-        paymentTaxDocumentAutoSend: true,
-      },
-    }),
-  },
-  {
-    method: "GET",
     path: "/api/v1/workspaces/:workspaceId/numbering-series",
     respond: () => numberingSeries,
   },

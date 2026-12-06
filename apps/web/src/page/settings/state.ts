@@ -154,6 +154,14 @@ const RemindersForm = Schema.Struct({
   saving: Schema.Boolean,
 });
 
+const WorkspaceSubmission = Schema.Union([
+  Schema.TaggedStruct("entityForm", { draft: EntityForm }),
+  Schema.TaggedStruct("taxForm", { draft: TaxRegimeForm }),
+  Schema.TaggedStruct("defaultsForm", { draft: DefaultsForm }),
+  Schema.TaggedStruct("remindersForm", { draft: RemindersForm }),
+]);
+export type WorkspaceSubmission = typeof WorkspaceSubmission.Type;
+
 const TeamForm = Schema.Struct({
   inviteEmail: Schema.String,
   inviteRole: Schema.Literals(["admin", "member", "accountant"]),
@@ -214,6 +222,10 @@ export type AddressBookDraft = typeof AddressBookDraft.Type;
 export const Model = Schema.Struct({
   route: Route,
   importWizard: Wizard,
+  refreshFailures: Schema.Struct({
+    workspace: Schema.NullOr(Failure),
+    branding: Schema.NullOr(Failure),
+  }),
   workspace: Remote.remoteSchema(WorkspaceDetail),
   addressBooks: AddressBookView.pipe(Schema.Array, Remote.remoteSchema),
   contactsBackend: Remote.remoteSchema(ContactsBackendSetting),
@@ -254,6 +266,50 @@ export const Model = Schema.Struct({
 });
 export type Model = typeof Model.Type;
 
+export const isAwaitingRevision: {
+  (key: "workspace" | "branding"): (model: Model) => boolean;
+  (model: Model, key: "workspace" | "branding"): boolean;
+} = Fn.dual(
+  2,
+  (model: Model, key: "workspace" | "branding") =>
+    model[key]._tag !== "Loaded" || model.refreshFailures[key] !== null,
+);
+
+export const isInitialRead = (remote: Remote.Remote<unknown>): boolean =>
+  remote._tag === "Idle" || remote._tag === "Loading";
+
+type SettingsRead =
+  | "workspace"
+  | "bankAccounts"
+  | "branding"
+  | "series"
+  | "members"
+  | "invitations"
+  | "apiKeys"
+  | "connectedApps"
+  | "overrides"
+  | "webhooks";
+
+const sectionReads = {
+  issuingEntity: ["workspace"],
+  taxRegime: ["workspace"],
+  bankAccounts: ["bankAccounts"],
+  branding: ["workspace", "branding"],
+  numbering: ["series"],
+  documentDefaults: ["workspace"],
+  reminders: ["workspace"],
+  team: ["members", "invitations"],
+  apiKeys: ["apiKeys"],
+  notifications: ["overrides", "webhooks"],
+  connectedApps: ["connectedApps"],
+  addressBooks: [],
+  importData: [],
+  dangerZone: ["workspace", "members"],
+} as const satisfies Record<SettingsSection, ReadonlyArray<SettingsRead>>;
+
+export const settingsReads = (section: SettingsSection): ReadonlyArray<SettingsRead> =>
+  sectionReads[section];
+
 // --- Messages -----------------------------------------------------------------------------------
 
 export const Message = UiSchema.TaggedEnum({
@@ -279,6 +335,8 @@ export const Message = UiSchema.TaggedEnum({
   RemoveAddressBook: {},
   RemovedAddressBook: { bookId: Schema.String },
   FailedAddressBookMutation: { failure: Failure, createKey: Schema.NullOr(Schema.String) },
+
+  OpenedSection: { section: RouteCases.Settings.fields.section },
 
   // Data loads
   GotWorkspace: { seq: Remote.Seq, data: WorkspaceDetail },
@@ -326,7 +384,7 @@ export const Message = UiSchema.TaggedEnum({
   ClickedAresLookup: {},
   GotAresResult: { result: RegistryResult },
   ClickedSaveEntity: {},
-  SavedWorkspace: { data: WorkspaceDetail },
+  SavedWorkspace: { data: WorkspaceDetail, submitted: Schema.optionalKey(WorkspaceSubmission) },
 
   // Tax Regime
   ChangedTaxRegime: {
@@ -353,7 +411,7 @@ export const Message = UiSchema.TaggedEnum({
   ChangedBankReplacement: { value: Schema.String },
   ClickedCancelRemoveBank: {},
   ClickedConfirmRemoveBank: {},
-  RemovedBank: { id: BankAccountId },
+  RemovedBank: { id: BankAccountId, replacement: Schema.optionalKey(BankAccountId) },
 
   // Branding
   SelectedPdfTemplate: { template: Schema.Literals(["classic", "modern_minimal"]) },
@@ -506,7 +564,10 @@ export const Message = UiSchema.TaggedEnum({
   FailedWebhookAction: { failure: Failure },
 
   // Shared
-  FailedAction: { failure: Failure },
+  FailedAction: {
+    failure: Failure,
+    section: Schema.optionalKey(RouteCases.Settings.fields.section),
+  },
   ClickedRetry: {},
 });
 export type Message = typeof Message.Type;

@@ -9,6 +9,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import { textOf, translator } from "../../app/i18n";
 import type { PageContext } from "../../app/page";
+import * as Remote from "../../app/remote";
 import type { Markup } from "../../ui/html";
 import {
   Badge,
@@ -94,7 +95,7 @@ const viewOverrides = (model: Model, send: Send<Message>, t: T): Markup => {
   const rows: ReadonlyArray<ViewModels.OverrideRow> = overrideRowsOf(model);
   const body =
     prefs._tag === "Failed" ? (
-      <Banner tone="error" text={textOf(t, prefs.failure.text)} />
+      []
     ) : prefs._tag === "Loaded" || prefs._tag === "Refreshing" ? (
       viewOverrideTable(rows, send, t)
     ) : (
@@ -267,10 +268,14 @@ const viewDeleteDialog = (name: string, send: Send<Message>, t: T): Markup => (
   />
 );
 
-const viewWebhookList = (model: Model, send: Send<Message>, t: T): Markup => {
+const viewWebhookList = (
+  model: Model,
+  send: Send<Message>,
+  t: T,
+): Markup | ReadonlyArray<Markup> => {
   const hooks = model.webhooks;
-  const rows = ViewModels.webhookRows(hooks._tag === "Loaded" ? hooks.data.webhooks : []);
-  if (hooks._tag === "Failed") return <Banner tone="error" text={textOf(t, hooks.failure.text)} />;
+  const rows = ViewModels.webhookRows(Remote.dataOf(hooks)?.webhooks ?? []);
+  if (hooks._tag === "Failed") return [];
   if (hooks._tag !== "Loaded" && hooks._tag !== "Refreshing")
     return <SkeletonTable headers={[t.t("workspace.webhooks.title")]} rows={2} />;
   if (rows.length === 0) return <EmptyState title={t.t("workspace.webhooks.empty")} />;
@@ -284,7 +289,7 @@ const viewWebhookList = (model: Model, send: Send<Message>, t: T): Markup => {
 const viewWebhooks = (model: Model, send: Send<Message>, t: T): Markup => {
   const form = model.webhooksForm;
   const deleting = Arr.findFirst(
-    model.webhooks._tag === "Loaded" ? model.webhooks.data.webhooks : [],
+    Remote.dataOf(model.webhooks)?.webhooks ?? [],
     (w) => w.id === form.deletingId,
   );
   return (

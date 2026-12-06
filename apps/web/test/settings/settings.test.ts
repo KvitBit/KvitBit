@@ -29,6 +29,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { failureFromUnknown } from "../../src/app/api";
 import { definePage } from "../../src/app/page";
 import { demoRoutes } from "../../src/demo";
 import { match } from "../../src/demo/router";
@@ -40,6 +41,7 @@ import {
 import * as Settings from "../../src/page/settings/settings";
 import type { Markup } from "../../src/ui/html";
 import { SyncTabsScroll } from "../../src/ui/sdk";
+import { mockWire, run } from "../public/wire";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, renderPath, signedIn, WS } from "../support";
 
 const renderText = async (view: (send: Send<Settings.Message>) => Markup): Promise<string> => {
@@ -136,6 +138,313 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       expect(html.length).toBeGreaterThan(200);
       expect(title.length).toBeGreaterThan(3);
     }
+  });
+
+  test("reuses workspace data shared by sections and retries an unread section with a new sequence", () => {
+    const entity = ctxFor({ route: { _tag: "Settings", ws: WS, section: "issuingEntity" } });
+    const tax = ctxFor({ route: { _tag: "Settings", ws: WS, section: "taxRegime" } });
+    const numbering = ctxFor({ route: { _tag: "Settings", ws: WS, section: "numbering" } });
+    const started = Settings.init({ _tag: "Settings", ws: WS, section: "issuingEntity" }, entity);
+    expect(started.commands).toHaveLength(1);
+    const loaded = Settings.update(
+      started.model,
+      Settings.Message.GotWorkspace({ seq: 1, data: sampleWorkspace }),
+      entity,
+    ).model;
+
+    const taxTab = Settings.update(
+      loaded,
+      Settings.Message.OpenedSection({ section: "taxRegime" }),
+      tax,
+    );
+    expect(taxTab.commands).toEqual([]);
+    expect(taxTab.model.workspace).toBe(loaded.workspace);
+
+    const opened = Settings.update(
+      taxTab.model,
+      Settings.Message.OpenedSection({ section: "numbering" }),
+      numbering,
+    );
+    expect(opened.model.series).toEqual({ _tag: "Loading", seq: 1 });
+    const failed = Settings.update(
+      opened.model,
+      Settings.Message.FailedSeries({ seq: 1, failure: failureFromUnknown(new Error("offline")) }),
+      numbering,
+    );
+    const retried = Settings.update(failed.model, Settings.Message.ClickedRetry(), numbering);
+    expect(retried.commands).toHaveLength(1);
+    expect(retried.model.series).toEqual({ _tag: "Loading", seq: 2 });
+    expect(retried.model.workspace).toBe(loaded.workspace);
+  });
+
+  test("scopes Settings state to the active workspace, viewer, role and closure", () => {
+    const numbering = ctxFor({ route: { _tag: "Settings", ws: WS, section: "numbering" } });
+    const team = ctxFor({ route: { _tag: "Settings", ws: WS, section: "team" } });
+    const other = ctxFor({
+      route: { _tag: "Settings", ws: WorkspaceSlug.make("jana-osvc"), section: "numbering" },
+    });
+
+    expect(other.workspace).not.toBeNull();
+    expect(Settings.instanceKey(numbering)).toBe(Settings.instanceKey(team));
+    expect(Settings.instanceKey(numbering)).not.toBe(Settings.instanceKey(other));
+    expect(
+      Settings.init(
+        { _tag: "Settings", ws: WorkspaceSlug.make("jana-osvc"), section: "numbering" },
+        other,
+      ).model.series,
+    ).toEqual({ _tag: "Loading", seq: 1 });
+
+    const member = { ...numbering, workspace: { ...DEMO_WORKSPACE, role: "member" as const } };
+    expect(Settings.instanceKey(member)).not.toBe(Settings.instanceKey(numbering));
+    const closed = { ...numbering, workspace: { ...DEMO_WORKSPACE, closed: true } };
+    expect(Settings.instanceKey(closed)).not.toBe(Settings.instanceKey(numbering));
+    if (signedIn._tag !== "SignedIn") throw new Error("Expected signed-in fixture");
+    const otherViewer = {
+      ...numbering,
+      session: { ...signedIn, user: { ...signedIn.user, id: "another viewer" } },
+    };
+    expect(Settings.instanceKey(otherViewer)).not.toBe(Settings.instanceKey(numbering));
+  });
+
+  test("refreshes the workspace revision after saving a series and retains the draft on failure", () => {
+    const route = { _tag: "Settings", ws: WS, section: "issuingEntity" } as const;
+    const entity = ctxFor({ route });
+    const numbering = ctxFor({ route: { ...route, section: "numbering" } });
+    const started = Settings.init(route, entity);
+    const loaded = Settings.update(
+      started.model,
+      Settings.Message.GotWorkspace({ seq: 1, data: sampleWorkspace }),
+      entity,
+    ).model;
+    const series = Settings.update(
+      loaded,
+      Settings.Message.OpenedSection({ section: "numbering" }),
+      numbering,
+    ).model;
+    const [item] = workspaceFixture("numbering-series", Schema.NonEmptyArray(NumberingSeriesView));
+    const saved = Settings.update(series, Settings.Message.SavedSeries({ item }), numbering);
+    expect(saved.model.workspace).toEqual({ _tag: "Refreshing", seq: 2, data: sampleWorkspace });
+    const reopened = Settings.update(
+      saved.model,
+      Settings.Message.OpenedSection({ section: "issuingEntity" }),
+      entity,
+    ).model;
+    const draft = Settings.update(
+      reopened,
+      Settings.Message.ChangedEntityField({ field: "name", value: "New name" }),
+      entity,
+    ).model;
+    expect(
+      Settings.update(draft, Settings.Message.ClickedSaveEntity(), entity).commands,
+    ).toBeUndefined();
+
+    const failure = failureFromUnknown(new Error("offline"));
+    const failed = Settings.update(
+      draft,
+      Settings.Message.FailedWorkspace({ seq: 2, failure }),
+      entity,
+    ).model;
+    expect(failed.workspace).toMatchObject({ data: sampleWorkspace });
+    expect(failed.refreshFailures.workspace).toEqual(failure);
+    expect(
+      Settings.update(failed, Settings.Message.ClickedSaveEntity(), entity).commands,
+    ).toBeUndefined();
+
+    const retry = Settings.update(failed, Settings.Message.ClickedRetry(), entity);
+    expect(retry.model.workspace).toMatchObject({ _tag: "Refreshing", seq: 3 });
+    const fresh = Settings.update(
+      retry.model,
+      Settings.Message.GotWorkspace({ seq: 3, data: { ...sampleWorkspace, revision: 4 } }),
+      entity,
+    ).model;
+    expect(fresh.entityForm.name).toBe("New name");
+    expect(
+      Settings.update(fresh, Settings.Message.ClickedSaveEntity(), entity).commands,
+    ).toHaveLength(1);
+  });
+
+  test("saving the business details preserves a Document Defaults draft and syncs shared values", async () => {
+    const route = { _tag: "Settings", ws: WS, section: "documentDefaults" } as const;
+    const defaults = ctxFor({ route });
+    const issuing = ctxFor({ route: { ...route, section: "issuingEntity" } });
+    const loaded = Settings.update(
+      Settings.init(route, defaults).model,
+      Settings.Message.GotWorkspace({ seq: 1, data: sampleWorkspace }),
+      defaults,
+    ).model;
+    const draft = Settings.update(
+      loaded,
+      Settings.Message.ChangedDefaultNote({ value: "draft review" }),
+      defaults,
+    ).model;
+    const other = Settings.update(
+      draft,
+      Settings.Message.OpenedSection({ section: "issuingEntity" }),
+      issuing,
+    );
+    const request = Settings.update(other.model, Settings.Message.ClickedSaveEntity(), issuing);
+    const reopened = Settings.update(
+      request.model,
+      Settings.Message.OpenedSection({ section: "documentDefaults" }),
+      defaults,
+    );
+    const wire = mockWire(() =>
+      Response.json({
+        ...sampleWorkspace,
+        revision: 4,
+        issuingEntity: { ...sampleWorkspace.issuingEntity, name: "Saved company" },
+        defaults: { ...sampleWorkspace.defaults, dueDays: 30, paymentTaxDocumentAutoSend: false },
+      }),
+    );
+    try {
+      const reply = await run(request.commands?.[0]);
+      const saved = Settings.update(reopened.model, reply, defaults).model;
+      expect(saved.defaultsForm.defaultNote).toBe("draft review");
+      expect(saved.defaultsForm.paymentTaxDocumentAutoSend).toBe(false);
+      expect(saved.defaultsForm.dueDays).toBe("30");
+      expect(saved.entityForm.name).toBe("Saved company");
+      expect(saved.entityForm.saving).toBe(false);
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
+  test("keeps edits made to a submitted form before its save replies", async () => {
+    const route = { _tag: "Settings", ws: WS, section: "issuingEntity" } as const;
+    const entity = ctxFor({ route });
+    const defaults = ctxFor({ route: { ...route, section: "documentDefaults" } });
+    const loaded = Settings.update(
+      Settings.init(route, entity).model,
+      Settings.Message.GotWorkspace({ seq: 1, data: sampleWorkspace }),
+      entity,
+    ).model;
+    const first = Settings.update(
+      loaded,
+      Settings.Message.ChangedEntityField({ field: "name", value: "First" }),
+      entity,
+    ).model;
+    const saving = Settings.update(first, Settings.Message.ClickedSaveEntity(), entity);
+    const edited = Settings.update(
+      saving.model,
+      Settings.Message.ChangedEntityField({ field: "name", value: "Later draft" }),
+      entity,
+    ).model;
+    const other = Settings.update(
+      edited,
+      Settings.Message.OpenedSection({ section: "documentDefaults" }),
+      defaults,
+    );
+    const returned = Settings.update(
+      other.model,
+      Settings.Message.OpenedSection({ section: "issuingEntity" }),
+      entity,
+    );
+    const wire = mockWire(async (request) => {
+      expect(await request.json()).toMatchObject({ name: "First" });
+      return Response.json({
+        ...sampleWorkspace,
+        revision: 4,
+        issuingEntity: {
+          ...sampleWorkspace.issuingEntity,
+          name: "First",
+          web: "https://updated.example",
+        },
+      });
+    });
+    try {
+      const reply = await run(saving.commands?.[0]);
+      const settled = Settings.update(returned.model, reply, entity).model;
+      expect(settled.entityForm).toMatchObject({
+        name: "Later draft",
+        web: "https://updated.example",
+        saving: false,
+      });
+      expect(settled.workspace).toMatchObject({ data: { issuingEntity: { name: "First" } } });
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
+  test("promotes a replacement default bank account in the cached list", async () => {
+    const route = { _tag: "Settings", ws: WS, section: "bankAccounts" } as const;
+    const ctx = ctxFor({ route });
+    const item = {
+      id: BankAccountId.make("0190a0a0-0000-7000-8000-0000000000a2"),
+      name: "Current",
+      iban: "CZ6508000000192000145399",
+      bic: "GIBACZPX",
+      currency: CurrencyCode.make("CZK"),
+      isDefault: true,
+      revision: 1,
+    };
+    const replacement = {
+      ...item,
+      id: BankAccountId.make("0190a0a0-0000-7000-8000-0000000000a3"),
+      name: "Replacement",
+      isDefault: false,
+    };
+    const loaded = Settings.update(
+      Settings.init(route, ctx).model,
+      Settings.Message.GotBankAccounts({ seq: 1, items: [item, replacement] }),
+      ctx,
+    ).model;
+    const asked = Settings.update(
+      loaded,
+      Settings.Message.ClickedAskRemoveBank({ id: item.id }),
+      ctx,
+    );
+    const selected = Settings.update(
+      asked.model,
+      Settings.Message.ChangedBankReplacement({ value: replacement.id }),
+      ctx,
+    );
+    const removing = Settings.update(
+      selected.model,
+      Settings.Message.ClickedConfirmRemoveBank(),
+      ctx,
+    );
+    const wire = mockWire((request) => {
+      expect(request.method).toBe("DELETE");
+      expect(new URL(request.url).searchParams.get("replacement")).toBe(replacement.id);
+      return new Response(null, { status: 204 });
+    });
+    const removed = await run(removing.commands?.[0])
+      .then((reply) => Settings.update(removing.model, reply, ctx).model)
+      .finally(() => wire.mockRestore());
+    const numbering = ctxFor({ route: { ...route, section: "numbering" } });
+    const other = Settings.update(
+      removed,
+      Settings.Message.OpenedSection({ section: "numbering" }),
+      numbering,
+    );
+    const reopened = Settings.update(
+      other.model,
+      Settings.Message.OpenedSection({ section: "bankAccounts" }),
+      ctx,
+    );
+    expect(reopened.model.bankAccounts).toMatchObject({
+      data: [{ ...replacement, isDefault: true }],
+    });
+    expect(reopened.commands).toEqual([]);
+  });
+
+  test("refreshes cached credentials after a member role changes", () => {
+    const route = { _tag: "Settings", ws: WS, section: "team" } as const;
+    const ctx = ctxFor({ route });
+    const started = Settings.init(route, ctx).model;
+    const cached = {
+      ...started,
+      apiKeys: { _tag: "Loaded", seq: 1, data: [] } as const,
+      connectedApps: { _tag: "Loaded", seq: 1, data: [] } as const,
+    };
+    const updated = Settings.update(
+      cached,
+      Settings.Message.UpdatedMemberRole({ userId: UserId.make(DEMO_USER.id), role: "member" }),
+      ctx,
+    );
+    expect(updated.model.apiKeys).toEqual({ _tag: "Refreshing", seq: 2, data: [] });
+    expect(updated.model.connectedApps).toEqual({ _tag: "Refreshing", seq: 2, data: [] });
+    expect(updated.commands).toHaveLength(2);
   });
 
   test("renders the Mobile More hub when route._tag === More", async () => {
@@ -334,6 +643,19 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     const ctx = ctxFor({ route, locale: "en" });
     let { model } = Settings.init(route, ctx);
 
+    model = Settings.update(
+      model,
+      Settings.Message.GotBranding({
+        seq: 1,
+        data: {
+          ...sampleWorkspace.branding,
+          revision: sampleWorkspace.revision,
+          resolvedTheme: null,
+        },
+      }),
+      ctx,
+    ).model;
+
     const classicHtml = await renderText((send) => Settings.view(model, ctx, send));
     expect(classicHtml).toContain('data-slot="pdf-mini-classic"');
     expect(classicHtml).not.toContain('data-slot="pdf-mini-modern"');
@@ -420,7 +742,8 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       _tag: "Loading",
       sha256: replaced.sha256,
     });
-    expect(uploaded.commands?.length).toBe(1);
+    expect(uploaded.model.workspace).toMatchObject({ _tag: "Loading", seq: 2 });
+    expect(uploaded.commands?.length).toBe(3);
     const stale = Settings.update(
       uploaded.model,
       Settings.Message.GotBrandingImage({ kind: "logo", sha256: logo.sha256, src: "data:old" }),
@@ -477,6 +800,11 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     const route: Settings.Route = { _tag: "Settings", ws: WS, section: "reminders" };
     const ctx = ctxFor({ route, locale: "en" });
     let { model } = Settings.init(route, ctx);
+    model = Settings.update(
+      model,
+      Settings.Message.GotWorkspace({ seq: 1, data: sampleWorkspace }),
+      ctx,
+    ).model;
     model = Settings.update(
       model,
       Settings.Message.ChangedNewReminderOffset({ value: "14" }),
@@ -570,11 +898,32 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       lastUsedAt: null,
       expiresAt: null,
     };
+    const pending = Settings.update(
+      model,
+      Settings.Message.CreatedApiKey({ created: { key: createdKey, secret } }),
+      ctx,
+    );
+    expect(pending.commands).toHaveLength(1);
+    expect(pending.model.apiKeys).toEqual({ _tag: "Loading", seq: 2 });
+    const existing = { ...createdKey, id: ApiKeyId.make("y7x4m2p8q1r7"), name: "Existing key" };
+    const stale = Settings.update(
+      pending.model,
+      Settings.Message.GotApiKeys({ seq: 1, items: [existing] }),
+      ctx,
+    );
+    expect(stale.model.apiKeys).toBe(pending.model.apiKeys);
+    model = Settings.update(
+      stale.model,
+      Settings.Message.GotApiKeys({ seq: 2, items: [existing, createdKey] }),
+      ctx,
+    ).model;
+    expect(model.apiKeys).toMatchObject({ data: [existing, createdKey] });
     model = Settings.update(
       model,
       Settings.Message.CreatedApiKey({ created: { key: createdKey, secret } }),
       ctx,
     ).model;
+    expect(model.apiKeys).toMatchObject({ data: [createdKey, existing] });
     expect(model.apiKeysForm.createdSecret).toBe(secret);
     expect(await renderText((send) => Settings.view(model, ctx, send))).toContain(secret);
 

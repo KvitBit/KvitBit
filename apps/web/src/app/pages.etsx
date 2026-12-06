@@ -194,6 +194,7 @@ const SettingsPage = definePage("Settings", {
   update: Settings.update,
   view: Settings.view,
   title: Settings.title,
+  subscriptions: Settings.subscriptions,
 });
 const AccountPage = definePage("Account", {
   Route: Account.Route,
@@ -265,6 +266,7 @@ export const RoutePage = <Message,>({
     case "Reports":
       return <ReportsPage handle={handle} {...options} />;
     case "Settings":
+      return <SettingsPage handle={handle} {...options} key={Settings.instanceKey(ctx)} />;
     case "More":
       return <SettingsPage handle={handle} {...options} />;
     case "Account":
