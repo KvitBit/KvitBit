@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
+import * as Arr from "effect/Array";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -6,7 +7,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Str from "effect/String";
 import { runReleaseCli, seedAdoption } from "../src/release/cli";
 import { ReleaseError, type ReleaseLedger, type ReleaseLedgerPort } from "../src/release/ledger";
-import { contracts } from "../src/release/migration-contracts";
+import { contracts, tableActions } from "../src/release/migration-contracts";
 
 const manifest = {
   releaseId: "fixture",
@@ -111,10 +112,12 @@ test("adoption resumes after a lost create acknowledgement and refuses a differe
 test("migration contract parser splits multi-action ALTER TABLE statements across nested brackets", () => {
   const sql =
     "-- kvitbit:contract-after=abcd123 reason=readers moved\nALTER TABLE customer ADD total numeric(10, 2), ADD tags text[], DROP COLUMN phone;";
-  expect([...contracts(sql)].map(({ sha, unsafe }) => ({ sha, unsafe }))).toEqual([
+  const found = [...contracts(sql)];
+  expect(Arr.map(found, ({ sha, unsafe }) => ({ sha, unsafe }))).toEqual([
     {
       sha: "abcd123",
       unsafe: "DROP COLUMN",
     },
   ]);
+  expect([...tableActions(found[0]?.statement.tokens ?? [])]).toHaveLength(3);
 });
