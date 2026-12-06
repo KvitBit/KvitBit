@@ -6,8 +6,8 @@ const env = loadE2EEnvironment();
 const kvitbitTitlePattern = /Kvitbit/;
 const signedInUrlPattern = /\/(onboarding|w\/)/;
 const signOutButtonPattern = /^(Sign out|Log out|Odhlásit)/i;
+const resetTokenUrlPattern = /\/reset-password\?token=/;
 const signedOutUrlPattern = /\/(sign-in)?$/;
-const resetDoneUrlPattern = /\/(onboarding|sign-in|w\/)/;
 const googleAlertPattern = /Google/i;
 
 test.describe("Group 1: Public pages & full auth lifecycle", () => {
@@ -146,7 +146,7 @@ test.describe("Group 1: Public pages & full auth lifecycle", () => {
       const priorMessages = new Set((await mailpit.search(`to:${email}`)).map((m) => m.ID));
       await signOut();
       await page.goto("/reset-password", { waitUntil: "domcontentloaded" });
-      const emailInput = page.locator('input[type="email"]').first();
+      const emailInput = page.locator("#auth-reset-email");
       await emailInput.fill(email);
       const submit = page.locator('button[data-variant="primary"]').first();
       await expect(submit).toBeEnabled({ timeout: 30_000 });
@@ -156,25 +156,44 @@ test.describe("Group 1: Public pages & full auth lifecycle", () => {
         to: email,
         afterMessageIds: priorMessages,
       });
-      const resetUrl = findEmailLink(
-        resetEmail,
-        (url) => url.includes("reset") || url.includes("token="),
+      const resetUrl = findEmailLink(resetEmail, (url) =>
+        new URL(url).pathname.startsWith("/api/auth/reset-password/"),
       );
       await page.goto(resetUrl, { waitUntil: "domcontentloaded" });
-      const pwInput = page.locator('input[type="password"]').first();
-      await pwInput.fill(nextPassword);
+      await expect(page).toHaveURL(resetTokenUrlPattern);
+      await page.locator("#auth-reset-new").fill(nextPassword);
+      await page.locator("#auth-reset-confirm").fill(nextPassword);
       await page.locator('button[data-variant="primary"]').first().click();
-      await expect(page).toHaveURL(resetDoneUrlPattern);
+      await page.getByRole("main").locator('a[href="/sign-in"]').click();
+      await expect(page).toHaveURL("/sign-in");
     });
 
     await test.step("1.5 and 1.9 register a passkey, sign in with it, then delete the account", async () => {
       await signOut();
-      await page.goto("/sign-in", { waitUntil: "domcontentloaded" });
-      await page.locator("#auth-signin-email").fill(email);
-      await page.locator("#auth-signin-password").fill(nextPassword);
-      const submit = page.getByTestId("auth-signin-submit");
-      await expect(submit).toBeEnabled({ timeout: 30_000 });
-      await submit.click();
+      const signInWithRotatedPassword = async () => {
+        await page.goto("/sign-in", { waitUntil: "domcontentloaded" });
+        await page.locator("#auth-signin-email").fill(email);
+        await page.locator("#auth-signin-password").fill(nextPassword);
+        const submit = page.getByTestId("auth-signin-submit");
+        await expect(submit).toBeEnabled({ timeout: 30_000 });
+        const [response] = await Promise.all([
+          page.waitForResponse(
+            (res) =>
+              res.request().method() === "POST" &&
+              new URL(res.url()).pathname === "/api/auth/sign-in/email",
+          ),
+          submit.click(),
+        ]);
+        return response;
+      };
+      let signedIn = await signInWithRotatedPassword();
+      const retryAfter = Number(signedIn.headers()["retry-after"]);
+      if (signedIn.status() === 429 && retryAfter > 0 && retryAfter <= 60) {
+        // The auth journey shares one per-email budget across its sign-in and reset steps.
+        await new Promise<void>((resolve) => setTimeout(resolve, (retryAfter + 1) * 1_000));
+        signedIn = await signInWithRotatedPassword();
+      }
+      expect(signedIn.ok(), `Password sign-in returned HTTP ${signedIn.status()}`).toBe(true);
       await expect(page).toHaveURL(signedInUrlPattern);
       const cdp = await page.context().newCDPSession(page);
       await cdp.send("WebAuthn.enable");
@@ -196,7 +215,6 @@ test.describe("Group 1: Public pages & full auth lifecycle", () => {
         await signOut();
         await page.goto("/sign-in");
         await page.getByTestId("auth-method-passkey").click();
-        await page.getByTestId("auth-passkey-btn").click();
         await expect(page).toHaveURL(signedInUrlPattern);
       } finally {
         await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId });

@@ -9,7 +9,6 @@ import { decodeJson, MemberListSchema } from "../helpers/decode";
 import { findEmailLink, MailpitClient } from "../helpers/mailpit";
 
 const env = loadE2EEnvironment();
-const joinButtonPattern = /^(Join|Připojit|Accept|Přijmout)/i;
 
 test.describe("Group 2: Workspace onboarding, switching, team & ownership", () => {
   test("2.1–2.9 onboarding wizard, workspace switch, invite/accept (E04), roles, leave, transfer & close", async ({
@@ -64,10 +63,21 @@ test.describe("Group 2: Workspace onboarding, switching, team & ownership", () =
           subjectIncludes: ws1.name,
         });
         const inviteUrl = findEmailLink(inviteEmail, (url) => url.includes("/invite/"));
-        await memberPage.goto(inviteUrl, { waitUntil: "domcontentloaded" });
-        const joinBtn = memberPage.getByRole("button", { name: joinButtonPattern });
-        await expect(joinBtn).toBeVisible();
-        await joinBtn.click();
+        await memberPage.goto(inviteUrl);
+        // The server-rendered button is visible before hydration attaches its handler.
+        const accept = memberPage.locator("ui-button:defined").getByTestId("invitation-accept");
+        await expect(accept).toBeEnabled();
+        const [accepted] = await Promise.all([
+          memberPage.waitForResponse(
+            (response) =>
+              response.request().method() === "POST" &&
+              new URL(response.url()).pathname.endsWith("/accept"),
+            { timeout: 15_000 },
+          ),
+          accept.click(),
+        ]);
+        expect(accepted.ok(), await accepted.text()).toBe(true);
+        await memberPage.getByTestId("invitation-open-workspace").click();
         await expect(memberPage).toHaveURL(new RegExp(`/w/${ws1.slug}`));
       });
 

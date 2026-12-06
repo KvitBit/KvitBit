@@ -66,6 +66,7 @@ export const Message = UiSchema.TaggedEnum({
   ClickedRetry: {},
   ClickedAccept: {},
   ClickedDecline: {},
+  ClickedOpenWorkspace: {},
   CompletedAccept: { seq: Remote.Seq, workspace: WorkspaceSummary },
   FailedAccept: { seq: Remote.Seq, failure: Failure },
 });
@@ -233,6 +234,17 @@ const updateImpl = (model: Model, message: Message, ctx: PageContext): PageRetur
     ClickedDecline: () => ({
       model: { ...model, declined: true },
     }),
+    ClickedOpenWorkspace: () => {
+      if (model.acceptedWorkspace === null) return { model };
+      return {
+        model,
+        outMessage: Intent_.reloadSession({
+          _tag: "Path",
+          path: href({ _tag: "Dashboard", ws: model.acceptedWorkspace.slug }),
+          replace: false,
+        }),
+      };
+    },
     CompletedAccept: ({ seq, workspace }) => {
       if (seq !== model.acceptSeq) return { model };
       return {
@@ -325,9 +337,10 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
             tone="info"
           />
           <div class={ui.row}>
-            <LinkButton
+            <Button
               label={t.t("invitation.landing.open")}
-              href={href({ _tag: "Dashboard", ws: model.acceptedWorkspace.slug })}
+              onClick={send(Message.ClickedOpenWorkspace())}
+              testId="invitation-open-workspace"
               variant="primary"
             />
           </div>

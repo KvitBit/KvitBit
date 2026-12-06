@@ -70,7 +70,7 @@ export const makeShareLinkKeysLayer = (config: ShareSecretsConfig) =>
         version: config.shareKeyVersion,
         secret,
         pageUrl: (token: ShareToken) => `${origin}/s/${token}`,
-        pdfUrl: (token: ShareToken) => `${origin}/s/${token}/pdf`,
+        pdfUrl: (token: ShareToken) => `${origin}/api/v1/share/${token}/pdf`,
       });
     }),
   );

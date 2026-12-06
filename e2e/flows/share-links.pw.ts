@@ -45,7 +45,7 @@ test.describe("Group 8: Public Share Links, QR Platba, PDF download & view track
 
       await test.step("8.2–8.4 anonymous recipient views document, sees QR Platba, and downloads PDF", async () => {
         await recipientPage.goto(`/i/${shareToken}`, { waitUntil: "domcontentloaded" });
-        await expect(recipientPage.locator("#main")).toContainText(doc.number);
+        await expect(recipientPage.getByRole("heading", { level: 1 })).toContainText(doc.number);
 
         const qr = recipientPage.getByRole("img", { name: "QR Platba" });
         await expect(qr).toBeVisible();
@@ -74,7 +74,7 @@ test.describe("Group 8: Public Share Links, QR Platba, PDF download & view track
 
         // Issuer opening the link sees issuer banner
         await issuerPage.goto(`/i/${shareToken}`, { waitUntil: "domcontentloaded" });
-        await expect(issuerPage.locator("#main")).toContainText(doc.number);
+        await expect(issuerPage.getByRole("heading", { level: 1 })).toContainText(doc.number);
       });
 
       await test.step("8.5 revoke share link and verify old token shows unavailable page (P15)", async () => {
@@ -94,7 +94,7 @@ test.describe("Group 8: Public Share Links, QR Platba, PDF download & view track
         const replacementUrl = new URL(url, env.baseUrl);
         expect(replacementUrl.pathname).not.toBe(`/i/${shareToken}`);
         await recipientPage.goto(replacementUrl.href, { waitUntil: "domcontentloaded" });
-        await expect(recipientPage.locator("#main")).toContainText(doc.number);
+        await expect(recipientPage.getByRole("heading", { level: 1 })).toContainText(doc.number);
       });
     } finally {
       await issuerCtx.close();

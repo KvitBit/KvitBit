@@ -208,7 +208,7 @@ describe("wiring: secrets (HKDF ShareLinkKeys & InvitationTokens)", () => {
 
     expect(urls.version).toBe(3);
     expect(urls.page).toBe("https://kvitbit.com/s/tok_abc123");
-    expect(urls.pdf).toBe("https://kvitbit.com/s/tok_abc123/pdf");
+    expect(urls.pdf).toBe("https://kvitbit.com/api/v1/share/tok_abc123/pdf");
   });
 
   test("InvitationTokens produces deterministic distinct tokens per (invitationId, epoch)", async () => {
