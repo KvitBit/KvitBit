@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import type * as Schema from "effect/Schema";
+import * as Effect from "effect/Effect";
+import * as HttpApi from "effect/http-api/HttpApi";
+import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
+import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
+import * as OpenApi from "effect/http-api/OpenApi";
+import * as Schema from "effect/Schema";
 import { compatibilityIssues, policyIssue } from "./check-openapi-compat";
 
 const path = "/api/v2/widgets";
@@ -180,4 +185,67 @@ test("checks parameter, request body, and error response component references", 
     `POST ${path}: new required parameter query q`,
     `POST ${path}: request body changed application/json schema`,
   ]);
+});
+
+test("rejects replacing the final named query parameter with a restrictive query record", async () => {
+  const base = OpenApi.fromApi(
+    HttpApi.make("compat-test").add(
+      HttpApiGroup.make("widgets").add(
+        HttpApiEndpoint.get("list", path, {
+          query: Schema.Struct({ language: Schema.optionalKey(Schema.String) }),
+          success: Schema.String,
+        }),
+      ),
+    ),
+  );
+  const head = OpenApi.fromApi(
+    HttpApi.make("compat-test").add(
+      HttpApiGroup.make("widgets").add(
+        HttpApiEndpoint.get("list", path, {
+          query: Schema.Record(Schema.String, Schema.Literal("yes")),
+          success: Schema.String,
+        }),
+      ),
+    ),
+  );
+  const decodePaths = Schema.decodeUnknownEffect(Schema.Struct({ paths: Schema.JsonObject }));
+  const documents = await Effect.runPromise(
+    Effect.all({ base: decodePaths(base), head: decodePaths(head) }, { concurrency: 2 }),
+  );
+  expect(compatibilityIssues(documents)).toEqual([`GET ${path}: removed parameter query language`]);
+});
+
+test("rejects policy rollback even when the OpenAPI contract has not changed", () => {
+  const base = { mode: "strict", native: 2, js: 2, reason: "" } as const;
+  expect(policyIssue({ issues: [], base, head: { ...base, mode: "pre-ga" } })).toContain(
+    "downgraded",
+  );
+  expect(policyIssue({ issues: [], base, head: { ...base, native: 1 } })).toContain(
+    "cannot decrease",
+  );
+});
+
+test("rejects widening response values and dropping an unhandled request constraint", () => {
+  const response = (success: Schema.Json) =>
+    spec({
+      ...operation,
+      responses: { ...operation.responses, 200: media(success) },
+    });
+  const request = (shape: Schema.Json) =>
+    spec({
+      ...operation,
+      requestBody: { ...media(shape), required: true },
+    });
+  expect(
+    compatibilityIssues({
+      base: response({ enum: ["red"] }),
+      head: response({ enum: ["red", "blue"] }),
+    }),
+  ).toEqual([`POST ${path}: response 200 changed application/json schema`]);
+  expect(
+    compatibilityIssues({
+      base: request({ type: "object", not: { required: ["legacy"] } }),
+      head: request({ type: "object" }),
+    }),
+  ).toEqual([`POST ${path}: request body changed application/json schema`]);
 });

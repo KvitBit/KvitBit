@@ -216,12 +216,22 @@ const upperBounds = new Set([
 ]);
 const structural = new Set(["type", "enum", "const", "properties", "required", "items"]);
 
-const constraintCompatible = (key: string, before: Json | undefined, after: Json | undefined) => {
-  if (isDeepStrictEqual(before, after) || after === undefined) return true;
+const constraintCompatible = (
+  key: string,
+  before: Json | undefined,
+  after: Json | undefined,
+  direction: Direction,
+) => {
+  if (isDeepStrictEqual(before, after)) return true;
+  if (direction === "response") return false;
   if (key === "additionalProperties")
     return (
-      after === true || (before === undefined && after !== false && isDeepStrictEqual(after, {}))
+      after === undefined ||
+      after === true ||
+      (before === undefined && isDeepStrictEqual(after, {}))
     );
+  if (!(lowerBounds.has(key) || upperBounds.has(key))) return false;
+  if (after === undefined) return true;
   if (!(Predicate.isNumber(after) && Predicate.isNumber(before))) return false;
   if (lowerBounds.has(key)) return after <= before;
   return upperBounds.has(key) && after >= before;
@@ -233,6 +243,8 @@ const union = ({ anyOf, ...constraints }: Fields) =>
 const structuralCompatible = (before: Fields, after: Fields, direction: Direction) =>
   typesCompatible(before["type"], after["type"], direction) &&
   enumCompatible(before, after) &&
+  (direction === "request" ||
+    (typesCompatible(after["type"], before["type"], direction) && enumCompatible(after, before))) &&
   propertiesCompatible(before, after, direction) &&
   schemaCompatible(before["items"], after["items"], direction);
 
@@ -241,23 +253,29 @@ const schemaCompatible: Compare = (before, after, direction) => {
   if (before === undefined || after === undefined)
     return direction === "request" && after === undefined;
   if (Predicate.isBoolean(before) || Predicate.isBoolean(after))
-    return after === true || before === false;
+    return direction === "request" && (after === true || before === false);
   const previous = asFields(before);
   const next = asFields(after);
   const previousUnion = union(previous);
   const nextUnion = union(next);
   if (previousUnion !== undefined || nextUnion !== undefined) {
-    return Arr.every(previousUnion ?? [previous], (candidate) =>
-      Arr.some(nextUnion ?? [next], (replacement) =>
-        schemaCompatible(candidate, replacement, direction),
-      ),
+    const previousBranches = previousUnion ?? [previous];
+    const nextBranches = nextUnion ?? [next];
+    const covers = (from: readonly Json[], to: readonly Json[]) =>
+      Arr.every(from, (candidate) =>
+        Arr.some(to, (replacement) => schemaCompatible(candidate, replacement, direction)),
+      );
+    return (
+      covers(previousBranches, nextBranches) &&
+      (direction === "request" || covers(nextBranches, previousBranches))
     );
   }
   return (
     structuralCompatible(previous, next, direction) &&
     Arr.every(
       Rec.keys({ ...previous, ...next }),
-      (key) => structural.has(key) || constraintCompatible(key, previous[key], next[key]),
+      (key) =>
+        structural.has(key) || constraintCompatible(key, previous[key], next[key], direction),
     )
   );
 };
@@ -301,13 +319,11 @@ const parameterIssues = (
   }),
 ];
 
-const removedQueryParameters = (before: Map<string, Fields>, after: Map<string, Fields>) => {
-  // The strict query decoder is installed only when the endpoint declares query input.
-  if (!Arr.some([...after.values()], (parameter) => parameter["in"] === "query")) return [];
-  return Arr.flatMap([...before], ([key, parameter]) =>
+// OpenAPI can omit a query decoder that has no named parameters.
+const removedQueryParameters = (before: Map<string, Fields>, after: Map<string, Fields>) =>
+  Arr.flatMap([...before], ([key, parameter]) =>
     parameter["in"] === "query" && !after.has(key) ? [`removed parameter ${key}`] : [],
   );
-};
 
 const contentIssues = (
   before: Json | undefined,
@@ -432,6 +448,12 @@ export const policyIssue = ({
   base: Policy;
   head: Policy;
 }) => {
+  if (base.mode === "strict" && head.mode !== "strict") {
+    return "Strict mode cannot be downgraded.";
+  }
+  if (head.native < base.native || head.js < base.js) {
+    return "Mobile compatibility floors cannot decrease.";
+  }
   if (issues.length === 0) return;
   if (head.mode === "strict" || base.mode === "strict") {
     return "Strict mode requires breaking changes to use a new versioned API path.";
@@ -456,14 +478,19 @@ const documentProgram = `
   console.log(JSON.stringify(fromApi(Api)));
 `;
 
-const policyProgram = `
+const policyProgram = (historical: boolean) => `
   const path = "./packages/api-contract/src/mobileFloor.ts";
-  const floor = await Bun.file(path).exists() ? await import(path) : {};
+  const floor = ${historical} && !(await Bun.file(path).exists()) ? {
+    API_COMPAT_MODE: "pre-ga",
+    API_BREAKING_CHANGE_REASON: "",
+    MOBILE_MIN_SUPPORTED_VERSION_CODE: 1,
+    MOBILE_MIN_SUPPORTED_JS_API_VERSION: 1,
+  } : await import(path);
   console.log(JSON.stringify({
-    mode: floor.API_COMPAT_MODE ?? "pre-ga",
-    reason: floor.API_BREAKING_CHANGE_REASON ?? "",
-    native: floor.MOBILE_MIN_SUPPORTED_VERSION_CODE ?? 1,
-    js: floor.MOBILE_MIN_SUPPORTED_JS_API_VERSION ?? 1,
+    mode: floor.API_COMPAT_MODE,
+    reason: floor.API_BREAKING_CHANGE_REASON,
+    native: floor.MOBILE_MIN_SUPPORTED_VERSION_CODE,
+    js: floor.MOBILE_MIN_SUPPORTED_JS_API_VERSION,
   }));
 `;
 
@@ -480,7 +507,11 @@ const command = Effect.fn("OpenApiCompat.command")(function* (
   return Str.trim(result.stdout);
 });
 
-const snapshot = Effect.fn("OpenApiCompat.snapshot")(function* (revision: string, path: string) {
+const snapshot = Effect.fn("OpenApiCompat.snapshot")(function* (
+  revision: string,
+  path: string,
+  historical: boolean,
+) {
   yield* Effect.acquireRelease(
     command("git", ["worktree", "add", "--detach", path, revision]),
     () =>
@@ -492,7 +523,7 @@ const snapshot = Effect.fn("OpenApiCompat.snapshot")(function* (revision: string
   const document = yield* command("bun", ["-e", documentProgram], path).pipe(
     Effect.flatMap(readDocument),
   );
-  const policy = yield* command("bun", ["-e", policyProgram], path).pipe(
+  const policy = yield* command("bun", ["-e", policyProgram(historical)], path).pipe(
     Effect.flatMap(readPolicy),
   );
   return { document, policy };
@@ -512,20 +543,20 @@ const main = Effect.fn("OpenApiCompat.main")(function* (args: string[]) {
   const headRef = yield* resolveRevision("HEAD");
   const fs = yield* FileSystem.FileSystem;
   const temp = yield* fs.makeTempDirectoryScoped({ prefix: "kvitbit-openapi-" });
-  const base = yield* snapshot(baseRef, `${temp}/base`);
-  const head = baseRef === headRef ? base : yield* snapshot(headRef, `${temp}/head`);
+  const base = yield* snapshot(baseRef, `${temp}/base`, baseRef !== headRef);
+  const head = baseRef === headRef ? base : yield* snapshot(headRef, `${temp}/head`, false);
   const issues = compatibilityIssues({ base: base.document, head: head.document });
   const rejected = policyIssue({ issues, base: base.policy, head: head.policy });
-  if (issues.length === 0) {
-    yield* Console.log("No breaking OpenAPI changes.");
-    return 0;
-  }
-  yield* Console.log(Arr.join(issues, "\n"));
+  if (issues.length > 0) yield* Console.log(Arr.join(issues, "\n"));
   if (rejected !== undefined) {
     yield* Console.error(rejected);
     return 1;
   }
-  yield* Console.log(`Approved pre-GA break: ${head.policy.reason}`);
+  yield* Console.log(
+    issues.length === 0
+      ? "No breaking OpenAPI changes."
+      : `Approved pre-GA break: ${head.policy.reason}`,
+  );
   return 0;
 });
 
