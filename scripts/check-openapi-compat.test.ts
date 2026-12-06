@@ -249,3 +249,32 @@ test("rejects widening response values and dropping an unhandled request constra
     }),
   ).toEqual([`POST ${path}: request body changed application/json schema`]);
 });
+
+test("allows compatible object fields on existing generated response variants", async () => {
+  const a = Schema.TaggedStruct("A", {});
+  const b = Schema.TaggedStruct("B", {});
+  const added = Schema.TaggedStruct("A", { detail: Schema.optionalKey(Schema.String) });
+  const required = Schema.TaggedStruct("A", { detail: Schema.String });
+  const c = Schema.TaggedStruct("C", {});
+  const decodePaths = Schema.decodeUnknownEffect(Schema.Struct({ paths: Schema.JsonObject }));
+  const document = (success: Schema.Top) =>
+    HttpApi.make("compat-test")
+      .add(HttpApiGroup.make("widgets").add(HttpApiEndpoint.get("list", path, { success })))
+      .pipe(OpenApi.fromApi, decodePaths);
+  const { base, optional, requiredField, newVariant } = await Effect.runPromise(
+    Effect.all(
+      {
+        base: document(Schema.Union([a, b])),
+        optional: document(Schema.Union([added, b])),
+        requiredField: document(Schema.Union([required, b])),
+        newVariant: document(Schema.Union([a, b, c])),
+      },
+      { concurrency: 4 },
+    ),
+  );
+  expect(compatibilityIssues({ base, head: optional })).toEqual([]);
+  expect(compatibilityIssues({ base: optional, head: requiredField })).toEqual([]);
+  expect(compatibilityIssues({ base, head: newVariant })).toEqual([
+    `GET ${path}: response 200 changed application/json schema`,
+  ]);
+});

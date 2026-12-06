@@ -261,13 +261,16 @@ const schemaCompatible: Compare = (before, after, direction) => {
   if (previousUnion !== undefined || nextUnion !== undefined) {
     const previousBranches = previousUnion ?? [previous];
     const nextBranches = nextUnion ?? [next];
-    const covers = (from: readonly Json[], to: readonly Json[]) =>
-      Arr.every(from, (candidate) =>
-        Arr.some(to, (replacement) => schemaCompatible(candidate, replacement, direction)),
-      );
+    const compatible = (baseBranch: Json, headBranch: Json) =>
+      schemaCompatible(baseBranch, headBranch, direction);
     return (
-      covers(previousBranches, nextBranches) &&
-      (direction === "request" || covers(nextBranches, previousBranches))
+      Arr.every(previousBranches, (baseBranch) =>
+        Arr.some(nextBranches, (headBranch) => compatible(baseBranch, headBranch)),
+      ) &&
+      (direction === "request" ||
+        Arr.every(nextBranches, (headBranch) =>
+          Arr.some(previousBranches, (baseBranch) => compatible(baseBranch, headBranch)),
+        ))
     );
   }
   return (
