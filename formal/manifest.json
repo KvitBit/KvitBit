@@ -2011,7 +2011,7 @@
         },
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "1cf55e9d8372cc66471a2e5c7bd2423b109b1696e8c66b6855f85a3f87d8a2a2"
+          "sha256": "43922bdfc5a46fc21003d8f7aad7454bfe035d82c99148d4da17ef7a88de3814"
         }
       ],
       "guardedSymbols": [

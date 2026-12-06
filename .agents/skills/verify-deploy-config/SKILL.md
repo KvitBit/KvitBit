@@ -91,6 +91,7 @@ The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `
 
 ## Coverage record
 
+- Sync commit `15963c4d` (in sync: `.github/workflows/deploy.yml` bumped `actions/checkout` to `v7`, `actions/cache` to `v6`, and `docker/setup-buildx-action` to `v4` for Node 24; no preflight or env contract change; all 21 tests in `deploy-config.exhaustive.test.ts` and `google-oauth-config.test.ts` plus all 18 tests in `infra/alchemy/test/selfhost.test.ts` pass).
 - Sync commit `d1cdd5fa`. The Alchemy entry point changed how it wraps GCS state. It still loads and validates stack configuration through the same path. The deploy-config and Google OAuth checks passed after the change.
 
 - Sync commit `1ad448e4` (updated: replaced Apple OAuth config/secrets with GitLab `GITLAB_CLIENT_ID`/`GITLAB_CLIENT_SECRET` and `KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS` alongside GitHub and ChatGPT; all tests in `deploy-config.exhaustive.test.ts` and `google-oauth-config.test.ts` pass on Bun 1.4.4).
