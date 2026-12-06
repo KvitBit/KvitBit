@@ -89,11 +89,11 @@ const instance = Effect.fn(function* (
       observed === expected ? Effect.void : Effect.fail(StaleAcknowledgement.make({})),
     ),
   );
-  const recheck = probe.pipe(Effect.retry({ schedule: Schedule.spaced("10 seconds"), times: 17 }));
+  const recheck = probe.pipe(Effect.retry({ schedule: Schedule.spaced("10 seconds"), times: 35 }));
   const verify = mailbox
     ? recheck
     : probe.pipe(
-        Effect.retry({ schedule: Schedule.spaced("10 seconds"), times: 11 }),
+        Effect.retry({ schedule: Schedule.spaced("10 seconds"), times: 35 }),
         // This port is called by release staging, promotion, and rollback.
         Effect.catchTag("StaleAcknowledgement", () =>
           shell(["gcloud", "compute", "instances", "reset", name, ...flags, "--quiet"]).pipe(
