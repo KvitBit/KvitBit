@@ -84,9 +84,9 @@ const lossyDialog = (
       </ul>,
     ]}
     actions={[
-      hasImportSelection(state.include) ? (
-        <Button label={copy.continueLossy} onClick={send(ImportMessage.AcceptLossy())} />
-      ) : null,
+      ...(hasImportSelection(state.include)
+        ? [<Button label={copy.continueLossy} onClick={send(ImportMessage.AcceptLossy())} />]
+        : []),
       <Button label={copy.useXml} onClick={send(ImportMessage.ReplaceLossy())} variant="primary" />,
     ]}
     onClose={send(ImportMessage.Back())}
