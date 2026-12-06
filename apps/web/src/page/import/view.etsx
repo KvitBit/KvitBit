@@ -262,6 +262,22 @@ const stepper = (state: Wizard, copy: Copy, locale: PageContext["locale"]): Mark
   );
 };
 
+const running = (state: Extract<Wizard, { _tag: "Running" }>, copy: Copy): Markup => {
+  const categories = ["contacts", "documents", "payments", "expenses"] as const;
+  const phases = Arr.filter(categories, (category) => state.include[category]);
+  return (
+    <Card>
+      <CardTitle title={copy.importing} />
+      <progress aria-label={copy.importing} class="w-full accent-primary" />
+      <ul class="flex flex-wrap gap-x-4 gap-y-1 text-sm text-on-surface-variant">
+        {Arr.map(phases, (category) => (
+          <li>{copy[category]}</li>
+        ))}
+      </ul>
+    </Card>
+  );
+};
+
 const renderStep = (
   state: Wizard,
   ctx: PageContext,
@@ -277,12 +293,7 @@ const renderStep = (
     case "Preview":
       return viewPreview({ state, locale: ctx.locale, send });
     case "Running":
-      return (
-        <Card>
-          <p role="status">{copy.importing}</p>
-          <progress aria-label={copy.importing} class="w-full accent-primary" />
-        </Card>
-      );
+      return running(state, copy);
     case "Done":
       return done(state, ctx, send);
   }

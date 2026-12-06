@@ -146,9 +146,16 @@ describe("workspace import", () => {
 
 test("renders file errors, replacement guidance, preview details and completion", async () => {
   const upload = step(choose, ImportMessage.Choose({ provider: "fakturoid" }));
-  const contactFile = new File(["name,email\nAlice,alice@example.test"], "export.csv");
-  const files = [new File(["invoice,total"], "export.csv"), contactFile];
-  const selected = step(upload.model, ImportMessage.AddFiles({ files }));
+  const metadata = { lastModified: 1 };
+  const contactFile = new File(["name,email\nAl,a@a.test"], "export.csv", metadata);
+  const summary = new File(["invoice,total\n0001,100"], "export.csv", metadata);
+  const files = [summary, contactFile];
+  expect(summary.size).toBe(contactFile.size);
+  const first = step(upload.model, ImportMessage.AddFiles({ files: [summary] }));
+  const selected = step(first.model, ImportMessage.AddFiles({ files: [contactFile] }));
+  if (selected.model._tag !== "Upload") throw new Error("Expected the upload step");
+  expect(selected.model.files[0]).toBe(summary);
+  expect(selected.model.files[1]).toBe(contactFile);
   const inspecting = step(selected.model, ImportMessage.Inspect());
   const failed = step(
     inspecting.model,
@@ -196,7 +203,10 @@ test("renders file errors, replacement guidance, preview details and completion"
   expect((await renderWizard(sheet.model)).html).toContain('id="kb-import-details"');
 
   const running = step(reviewed.model, ImportMessage.Execute());
-  expect((await renderWizard(running.model)).html).toContain("<progress");
+  const progress = (await renderWizard(running.model)).html;
+  expect(progress).toContain("<progress");
+  expect(progress).toContain("Issued documents");
+  expect(progress).not.toContain("Expenses");
   const done = step(
     running.model,
     ImportMessage.Executed({

@@ -26,9 +26,7 @@ const uploadHandlers = (
   AddFiles: ({ files }) => {
     if (state._tag !== "Upload" || state.phase !== "idle" || files.length === 0)
       return { model: state };
-    const next = new Map(Arr.map(state.files, (file) => [fileIdentity(file), file]));
-    for (const file of files) next.set(fileIdentity(file), file);
-    return { model: upload(state.provider, [...next.values()], state.picker + 1) };
+    return { model: upload(state.provider, [...state.files, ...files], state.picker + 1) };
   },
   RemoveFile: ({ index }) =>
     state._tag === "Upload" && state.phase === "idle"
@@ -256,5 +254,3 @@ const upload = (
   phase: "idle",
   failure: null,
 });
-
-const fileIdentity = (file: File) => `${file.size}:${file.lastModified}:${file.name}`;
