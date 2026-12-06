@@ -37,14 +37,28 @@ export const subscribeUpgradeRequired = (listener: () => void): (() => void) => 
 };
 
 export const reportUpgradeRequired = (value: UpgradeRequired): void => {
+  const merged =
+    required === undefined
+      ? value
+      : {
+          _tag: value._tag,
+          minSupportedVersionCode: Math.max(
+            required.minSupportedVersionCode,
+            value.minSupportedVersionCode,
+          ),
+          minSupportedJsApiVersion: Math.max(
+            required.minSupportedJsApiVersion,
+            value.minSupportedJsApiVersion,
+          ),
+          reason: required.reason === "native" ? required.reason : value.reason,
+        };
   if (
-    required?.reason === value.reason &&
-    required.minSupportedVersionCode === value.minSupportedVersionCode &&
-    required.minSupportedJsApiVersion === value.minSupportedJsApiVersion
+    required?.reason === merged.reason &&
+    required.minSupportedVersionCode === merged.minSupportedVersionCode &&
+    required.minSupportedJsApiVersion === merged.minSupportedJsApiVersion
   )
     return;
-  if (required?.reason === "native" && value.reason === "js") return;
-  required = value;
+  required = merged;
   for (const listener of listeners) listener();
 };
 

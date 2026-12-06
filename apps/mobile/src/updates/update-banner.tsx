@@ -1,6 +1,7 @@
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useI18n } from "../i18n/i18n-provider";
+import { Button } from "../ui/button";
 import { Banner } from "../ui/surface";
 import { space } from "../ui/tokens";
 import { updateCopy, updateStatus } from "./update-copy";
@@ -20,11 +21,9 @@ export function UpdateBannerView(
   const kind = props.activity?.kind ?? "idle";
   const { message, action } = updateStatus[kind];
   const secondaryAction =
-    kind === "idle"
+    kind === "idle" || kind === "error"
       ? { label: t("shell.updateDismiss"), onPress: props.onDismiss }
-      : action !== undefined && props.onFallback !== undefined
-        ? { label: local(updateCopy.fallback), onPress: props.onFallback }
-        : undefined;
+      : undefined;
 
   return (
     <View
@@ -43,6 +42,11 @@ export function UpdateBannerView(
           ? {}
           : { action: { label: local(action), onPress: props.onAccept } })}
       />
+      {kind === "error" && props.onFallback !== undefined ? (
+        <View className="self-end">
+          <Button kind="tonal" label={local(updateCopy.fallback)} onPress={props.onFallback} />
+        </View>
+      ) : null}
       {props.activity?.kind === "downloading" ? (
         <UpdateProgress fraction={props.activity.fraction} />
       ) : null}

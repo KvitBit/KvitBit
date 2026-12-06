@@ -29,15 +29,12 @@ export function RequiredUpdateScreen({ activity, onAccept, onFallback }: UpdateA
   return (
     <ScrollView
       style={{ backgroundColor: surface.backgroundColor }}
+      contentContainerClassName="grow items-center justify-center gap-6"
       contentContainerStyle={{
-        flexGrow: 1,
-        alignItems: "center",
-        justifyContent: "center",
         paddingTop: insets.top + space.xl,
         paddingBottom: insets.bottom + space.xl,
         paddingLeft: insets.left + space.xl,
         paddingRight: insets.right + space.xl,
-        gap: space.xl,
       }}
     >
       <StatusBar style={surface.statusBarStyle} />

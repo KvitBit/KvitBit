@@ -120,9 +120,10 @@ describe("UpdateBannerView", () => {
     });
   });
 
-  test("offers retry and a browser download after a native update fails", () => {
+  test("offers retry, dismissal and a browser download after a native update fails", () => {
     const onAccept = mock(() => undefined);
     const onFallback = mock(() => undefined);
+    const onDismiss = mock(() => undefined);
     const tree = hostTree(
       <UpdateBannerView
         prompt={{
@@ -135,19 +136,33 @@ describe("UpdateBannerView", () => {
         }}
         activity={{ kind: "error" }}
         onAccept={onAccept}
-        onDismiss={() => undefined}
+        onDismiss={onDismiss}
         onFallback={onFallback}
       />,
       within,
     );
     expect(allText(tree)).toContain("Try again");
     expect(allText(tree)).toContain("Download in browser");
-    expect(allText(tree)).not.toContain("Later");
+    expect(allText(tree)).toContain("Later");
     for (const button of findAll<{ onPress: () => void }>(tree, "Pressable")) {
       button.props.onPress();
     }
     expect(onAccept).toHaveBeenCalledTimes(1);
     expect(onFallback).toHaveBeenCalledTimes(1);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+  test("preserves dismissal after OTA reload fails", () => {
+    const tree = hostTree(
+      <UpdateBannerView
+        prompt={{ kind: "ota-update", updateId: "a" }}
+        activity={{ kind: "error" }}
+        onAccept={() => undefined}
+        onDismiss={() => undefined}
+      />,
+      within,
+    );
+    expect(allText(tree)).toContain("Later");
+    expect(allText(tree)).toContain("Try again");
   });
 });
 

@@ -20,33 +20,27 @@ export const prepareOptionalApk = Effect.fn("prepareOptionalApk")(function* (
   if (updater === undefined) return offer;
   const cached = yield* updater.cachedPath(offer);
   if (cached === null && (yield* updater.isOnUnmeteredNetwork())) {
-    yield* updater.download(offer, apkUrl({ offer, origin }), true);
+    yield* updater
+      .download(offer, apkUrl({ offer, origin }), true)
+      .pipe(
+        Effect.catch((error) =>
+          Effect.fail(error).pipe(Effect.when(updater.isOnUnmeteredNetwork())),
+        ),
+      );
   }
   return offer;
 });
 
-export type NativeUpdateAction =
-  | { readonly kind: "install"; readonly offer: NativeUpdateOffer }
-  | {
-      readonly kind: "installer";
-      readonly offer: NativeUpdateOffer;
-      readonly packageName: string | null;
-    };
-
-export const requiredNativeAction = ({
+export const compatibleApk = ({
   requirement,
   offer,
-  managingInstaller,
 }: {
   readonly requirement: UpgradeRequired;
   readonly offer: NativeUpdateOffer | undefined;
-  readonly managingInstaller: string | null;
-}): NativeUpdateAction | undefined => {
-  if (offer === undefined || offer.versionCode < requirement.minSupportedVersionCode) return;
-  return managingInstaller === null
-    ? { kind: "install", offer }
-    : { kind: "installer", offer, packageName: managingInstaller };
-};
+}) =>
+  offer !== undefined && offer.versionCode >= requirement.minSupportedVersionCode
+    ? offer
+    : undefined;
 
 export const installVerifiedApk = Effect.fn("installVerifiedApk")(function* ({
   updater,
@@ -54,17 +48,21 @@ export const installVerifiedApk = Effect.fn("installVerifiedApk")(function* ({
   origin,
   reportActivity,
   resume,
+  offerStillEligible,
 }: {
   readonly updater: ApkUpdater;
   readonly offer: NativeUpdateOffer;
   readonly origin: string;
   readonly reportActivity: (activity: UpdateActivity) => void;
   readonly resume: boolean;
+  readonly offerStillEligible?: () => boolean;
 }) {
   if (resume && !(yield* updater.canInstall())) return "denied";
   const cached = yield* updater.cachedPath(offer);
   const path = cached ?? (yield* downloadWithProgress(updater, offer, origin, reportActivity));
-  if (!(yield* updater.canInstall())) {
+  const allowed = yield* updater.canInstall();
+  if (offerStillEligible?.() === false) return "outdated";
+  if (!allowed) {
     yield* updater.openPermissionSettings();
     return "permission";
   }

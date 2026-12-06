@@ -271,10 +271,11 @@ class KvitbitApkUpdaterModule(private val context: ReactApplicationContext) :
   }
 
   @ReactMethod
-  fun openInstallerApp(packageName: String?, fallbackUrl: String, promise: Promise) =
+  fun openInstallerApp(packageName: String?, fallbackUrl: String?, promise: Promise) =
     bridge(promise, "APK_OPEN_INSTALLER") {
       if (packageName.isNullOrBlank() || !launchInstaller(packageName)) {
-        launch(Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl)))
+        val url = checkNotNull(fallbackUrl) { "Installer application is unavailable" }
+        launch(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
       }
       true
     }

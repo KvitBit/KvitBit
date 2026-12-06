@@ -40,7 +40,7 @@ function Probe({ requirement }: { readonly requirement?: UpgradeRequired }) {
   );
 }
 
-function nativeFixture(installingPackageName: string | null) {
+function nativeFixture(installingPackageName: string | null, releasesAvailable = true) {
   const calls: unknown[] = [];
   let permissionGranted = false;
   const native = {
@@ -56,7 +56,7 @@ function nativeFixture(installingPackageName: string | null) {
       calls.push(["install", apk]);
       return Promise.resolve(true);
     },
-    openInstallerApp: (installer: string, url: string) => {
+    openInstallerApp: (installer: string, url: string | null) => {
       calls.push(["external", installer, url]);
       return Promise.resolve(true);
     },
@@ -79,7 +79,10 @@ function nativeFixture(installingPackageName: string | null) {
   });
   const respond = (input: string | Request | URL) => {
     const url = input instanceof Request ? input.url : String(input);
-    return Promise.resolve(Response.json(Str.endsWith("/releases/latest")(url) ? release : {}));
+    if (!Str.endsWith("/releases/latest")(url)) return Promise.resolve(Response.json({}));
+    return Promise.resolve(
+      releasesAvailable ? Response.json(release) : new Response(null, { status: 503 }),
+    );
   };
   const fetch = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(respond, { preconnect: globalThis.fetch.preconnect }),
@@ -139,6 +142,19 @@ describe("mobile update controller", () => {
       await pressUpdate();
       await waitForState("none:idle");
       expect(fixture.calls).toEqual([["external", managedInstaller, release.obtainiumUrl]]);
+    } finally {
+      await root.render(null);
+      fixture.restore();
+    }
+  });
+  test("opens the external updater even when release metadata is unavailable", async () => {
+    const fixture = nativeFixture(managedInstaller, false);
+    try {
+      await root.render(<Probe requirement={required} />);
+      await pressUpdate();
+      await waitForState("none:idle");
+      expect(fixture.calls).toEqual([["external", managedInstaller, null]]);
+      expect(root.container().querySelector('[aria-label="Download in browser"]')).toBeNull();
     } finally {
       await root.render(null);
       fixture.restore();

@@ -10,7 +10,7 @@ import { fromMobilePromise } from "../runtime/request-intent";
 import type { ApkUpdater } from "./apk-updater";
 import type { UpgradeRequired } from "./app-version";
 import { checkNativeRelease, type NativeUpdateOffer, nextNativeUpdate } from "./native-release";
-import { apkUrl, installVerifiedApk, requiredNativeAction } from "./native-update";
+import { apkUrl, compatibleApk, installVerifiedApk } from "./native-update";
 import { type ReadyUpdate, reloadIntoUpdate, reloadRequiredUpdate } from "./ota-update";
 import type { UpdatePrompt } from "./update-prompt";
 import { useUpdateAction } from "./use-update-action";
@@ -62,6 +62,10 @@ function useNativeInstall(
   { setActivity, run }: ReturnType<typeof useUpdateAction>,
 ) {
   const pending = useRef<NativeUpdateOffer | undefined>(undefined);
+  const latestRequirement = useRef(requirement);
+  useEffect(() => {
+    latestRequirement.current = requirement;
+  }, [requirement]);
   const install = Effect.fnUntraced(function* (offer: NativeUpdateOffer, resume = false) {
     if (updater === undefined) {
       yield* openBrowser(apkUrl({ offer, origin }));
@@ -73,9 +77,13 @@ function useNativeInstall(
       origin,
       reportActivity: setActivity,
       resume,
+      offerStillEligible: () => canResume(offer, latestRequirement.current),
     });
     if (result === "denied")
       return yield* NativeUpdateError.make({ reason: "permission-declined" });
+    if (result === "outdated") {
+      return yield* NativeUpdateError.make({ reason: "release-unavailable" });
+    }
     if (result === "permission") {
       pending.current = offer;
       setActivity({ kind: "permission" });
@@ -106,22 +114,47 @@ const installRequiredNative = Effect.fn("installRequiredNative")(function* (
   required: UpgradeRequired,
   install: ReturnType<typeof useNativeInstall>,
 ) {
-  const { updater, managedBy, origin } = context;
+  const { managedBy, release } = context;
+  if (managedBy !== null) {
+    return yield* openManagingInstaller(
+      context,
+      managedBy,
+      compatibleApk({ requirement: required, offer: release }),
+    );
+  }
   const offer = yield* findRequiredRelease(context, required);
-  const action = requiredNativeAction({
-    requirement: required,
-    offer,
-    managingInstaller: managedBy,
-  });
-  if (action === undefined) return yield* NativeUpdateError.make({ reason: "release-unavailable" });
-  if (action.kind === "install") return yield* install(action.offer);
-
-  const directUrl = apkUrl({ offer: action.offer, origin });
-  const url = Str.startsWith("dev.imranr.obtainium")(action.packageName ?? "")
-    ? (action.offer.obtainiumUrl ?? directUrl)
-    : directUrl;
-  yield* updater === undefined ? openBrowser(url) : updater.openInstaller(action.packageName, url);
+  const compatible = compatibleApk({ requirement: required, offer });
+  if (compatible === undefined) {
+    return yield* NativeUpdateError.make({ reason: "release-unavailable" });
+  }
+  yield* install(compatible);
 });
+
+const openManagingInstaller = Effect.fnUntraced(function* (
+  { updater, origin }: InstallContext,
+  packageName: string,
+  offer: NativeUpdateOffer | undefined,
+) {
+  const url = offer === undefined ? null : installerFallbackUrl({ offer, origin, packageName });
+  if (updater !== undefined) return yield* updater.openInstaller(packageName, url);
+  if (url !== null) return yield* openBrowser(url);
+  return yield* NativeUpdateError.make({ reason: "release-unavailable" });
+});
+
+function installerFallbackUrl({
+  offer,
+  origin,
+  packageName,
+}: {
+  readonly offer: NativeUpdateOffer;
+  readonly origin: string;
+  readonly packageName: string;
+}) {
+  if (Str.startsWith("dev.imranr.obtainium")(packageName) && offer.obtainiumUrl !== undefined) {
+    return offer.obtainiumUrl;
+  }
+  return apkUrl({ offer, origin });
+}
 
 const findRequiredRelease = Effect.fnUntraced(function* (
   { release, versionCode, latestReleaseUrl, setRelease }: InstallContext,
@@ -142,9 +175,7 @@ const findRequiredRelease = Effect.fnUntraced(function* (
 
 function fallbackOffer({ requirement, release }: InstallContext, prompt: UpdatePrompt | undefined) {
   if (requirement?.reason === "native") {
-    return release !== undefined && release.versionCode >= requirement.minSupportedVersionCode
-      ? release
-      : undefined;
+    return compatibleApk({ requirement, offer: release });
   }
   return prompt?.kind === "native-release" ? prompt : undefined;
 }

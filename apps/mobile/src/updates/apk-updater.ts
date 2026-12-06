@@ -48,7 +48,7 @@ export function readApkUpdater() {
       ),
     openPermissionSettings: () => call("openInstallPermissionSettings").pipe(Effect.asVoid),
     install: (path: string) => call("installApk", [path]).pipe(Effect.asVoid),
-    openInstaller: (name: string | null, url: string) =>
+    openInstaller: (name: string | null, url: string | null) =>
       call("openInstallerApp", [name, url]).pipe(Effect.asVoid),
     listen: (versionCode: number, onProgress: (fraction: number) => void) =>
       DeviceEventEmitter.addListener("KvitbitApkDownloadProgress", (event) => {

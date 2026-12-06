@@ -6,6 +6,7 @@ import {
   checkMobileConfig,
   getUpgradeRequired,
   mobileApiFetch,
+  reportUpgradeRequired,
   subscribeUpgradeRequired,
   type UpgradeRequired,
 } from "./app-version";
@@ -63,6 +64,18 @@ test("mobile transport checks versioned API responses and preserves their body",
     });
     await Effect.runPromise(check);
     expect(getUpgradeRequired()?.minSupportedVersionCode).toBe(21);
+    reportUpgradeRequired({
+      _tag: "UpgradeRequired",
+      minSupportedVersionCode: 20,
+      minSupportedJsApiVersion: 4,
+      reason: "native",
+    });
+    expect(getUpgradeRequired()).toEqual({
+      _tag: "UpgradeRequired",
+      minSupportedVersionCode: 21,
+      minSupportedJsApiVersion: 4,
+      reason: "native",
+    });
     expect(observed).toHaveLength(2);
   } finally {
     unsubscribe();

@@ -1,12 +1,15 @@
-import { describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import type { ReactElement } from "react";
+import { BackHandler } from "react-native";
+import { clientRoot } from "../testing/client-root";
 import { allText, findAll, hostTree } from "../testing/element-tree";
 import { TestProviders } from "../testing/providers";
 import { RequiredUpdateScreen } from "./required-update-screen";
 
 const within = (node: ReactElement) => <TestProviders>{node}</TestProviders>;
+const root = clientRoot();
 
 describe("RequiredUpdateScreen", () => {
   test("offers update and a direct download without a dismiss action", () => {
@@ -25,6 +28,21 @@ describe("RequiredUpdateScreen", () => {
     buttons[1]?.props.onPress();
     expect(onAccept).toHaveBeenCalledTimes(1);
     expect(onFallback).toHaveBeenCalledTimes(1);
+  });
+
+  test("consumes Android hardware Back while the required screen is mounted", async () => {
+    const remove = mock(() => undefined);
+    const add = spyOn(BackHandler, "addEventListener").mockReturnValue({ remove });
+    try {
+      await root.render(within(<RequiredUpdateScreen onAccept={() => undefined} />));
+      const [event, onBack] = add.mock.calls[0] ?? [];
+      expect(event).toBe("hardwareBackPress");
+      expect(onBack === undefined ? undefined : Reflect.apply(onBack, undefined, [])).toBe(true);
+      await root.render(null);
+      expect(remove).toHaveBeenCalledTimes(1);
+    } finally {
+      add.mockRestore();
+    }
   });
 
   test("announces progress and hides actions while downloading", () => {

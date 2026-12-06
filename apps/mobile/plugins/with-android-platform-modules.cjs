@@ -915,7 +915,7 @@ function wireShareIntentInMainActivity(contents) {
 const withAndroidPlatformModules = (config) => {
   const withPermissions = AndroidConfig.Permissions.withPermissions(config, [
     "android.permission.ACCESS_NETWORK_STATE",
-    // Future Play builds must omit this permission and use Play's update mechanism.
+    // Google Play restricts this permission. A Play build must omit it and disable APK self-update.
     "android.permission.REQUEST_INSTALL_PACKAGES",
   ]);
   const withInstallerReceiver = withAndroidManifest(withPermissions, (mod) => {

@@ -2,13 +2,14 @@ import { describe, expect, test } from "bun:test";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import { fromMobilePromise } from "../runtime/request-intent";
 import type { ApkUpdater } from "./apk-updater";
 import { JS_API_VERSION } from "./app-version";
 import {
+  compatibleApk,
   installVerifiedApk,
   prepareOptionalApk,
   releaseRequirement,
-  requiredNativeAction,
 } from "./native-update";
 import type { UpdateActivity } from "./update-activity";
 
@@ -104,13 +105,30 @@ describe("optional APK readiness", () => {
     );
   });
 
+  test("exposes a cellular offer after losing Wi-Fi during automatic download", async () => {
+    const { updater } = fakeUpdater();
+    let onUnmetered = true;
+    const disconnectedUpdater = {
+      ...updater,
+      isOnUnmeteredNetwork: () => Effect.sync(() => onUnmetered),
+      download: () =>
+        fromMobilePromise(() => {
+          onUnmetered = false;
+          return Promise.reject(new Error("Wi-Fi disconnected"));
+        }),
+    };
+    expect(await Effect.runPromise(prepareOptionalApk(disconnectedUpdater, offer, origin))).toEqual(
+      offer,
+    );
+  });
+
   test("does not offer an unmetered APK that failed verification", async () => {
     const { updater } = fakeUpdater();
     const exit = await Effect.runPromiseExit(
       prepareOptionalApk(
         {
           ...updater,
-          download: () => Effect.die("APK hash mismatch"),
+          download: () => fromMobilePromise(() => Promise.reject(new Error("APK hash mismatch"))),
         },
         offer,
         origin,
@@ -169,23 +187,8 @@ describe("mandatory update decisions", () => {
     });
     expect(requirement?.reason).toBe("native");
     if (requirement === undefined) throw new Error("Missing required update");
-    expect(requiredNativeAction({ requirement, offer, managingInstaller: null })).toEqual({
-      kind: "install",
-      offer,
-    });
-    const managingInstaller = "dev.imranr.obtainium";
-    expect(requiredNativeAction({ requirement, offer, managingInstaller })).toEqual({
-      kind: "installer",
-      offer,
-      packageName: managingInstaller,
-    });
-    expect(
-      requiredNativeAction({
-        requirement,
-        offer: { ...offer, versionCode: 17 },
-        managingInstaller,
-      }),
-    ).toBeUndefined();
+    expect(compatibleApk({ requirement, offer })).toEqual(offer);
+    expect(compatibleApk({ requirement, offer: { ...offer, versionCode: 17 } })).toBeUndefined();
   });
 
   test("a current APK can still require a newer JS bundle", () => {
@@ -222,6 +225,22 @@ describe("permission return", () => {
       ["verify", offer.versionCode, offer.apkSha256, offer.sizeBytes],
       ["install", path],
     ]);
+  });
+
+  test("rejects a verified APK if the server raises the floor during preparation", async () => {
+    const { updater, calls } = fakeUpdater({ cachedPath: path, permitted: true });
+    const result = await Effect.runPromise(
+      installVerifiedApk({
+        updater,
+        offer,
+        origin,
+        reportActivity: () => undefined,
+        resume: false,
+        offerStillEligible: () => false,
+      }),
+    );
+    expect(result).toBe("outdated");
+    expect(calls).toEqual([["verify", offer.versionCode, offer.apkSha256, offer.sizeBytes]]);
   });
 
   test("returning without permission does not reopen settings or request install", async () => {
