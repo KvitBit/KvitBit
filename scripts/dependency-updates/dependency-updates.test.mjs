@@ -158,7 +158,7 @@ test("the mobile release dependency remains successful when the PR scan is inapp
       `\${{ !inputs.pull-requests-only || github.event_name == 'pull_request' }}`,
     );
   }
-  expect(mobile.jobs.prepare.needs).toBe("dependency-policy");
-  expect(mobile.jobs.prepare.if).toBeUndefined();
+  expect(mobile.jobs.prepare.needs).toEqual(["dependency-policy", "select-source"]);
+  expect(mobile.jobs.prepare.if).toContain("needs.select-source.outputs.source-sha");
   for (const job of ["plan-auto", "rollback"]) expect(mobile.jobs[job].needs).toBe("prepare");
 });
