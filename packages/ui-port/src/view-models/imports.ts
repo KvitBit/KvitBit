@@ -16,6 +16,15 @@ export type ImportInspection = typeof ImportInspectResponse.Type;
 export type ImportResult = typeof ImportExecuteResponse.Type;
 export type ImportWarning = ImportResult["warnings"][number];
 
+export const toggleImportCategory: {
+  (category: keyof ImportSelection): (selection: ImportSelection) => ImportSelection;
+  (selection: ImportSelection, category: keyof ImportSelection): ImportSelection;
+} = Fn.dual(2, (selection: ImportSelection, category: keyof ImportSelection): ImportSelection => {
+  const next = { ...selection, [category]: !selection[category] };
+  const documents = next.contacts && next.documents;
+  return { ...next, documents, payments: next.payments && (documents || next.expenses) };
+});
+
 const favicon = (domain: string) => `https://www.google.com/s2/favicons?domain=${domain}&sz=64`;
 
 export const importProviders = [
@@ -135,8 +144,11 @@ const copy = {
     incompleteDetails:
       "This CSV contains invoice totals. Use the XML export to include line items and VAT breakdowns.",
     useXml: "Choose XML instead",
-    continueLossy: "Import totals anyway",
+    continueLossy: "Continue with other files",
     preview: "Ready to import",
+    noData: "Choose an export with contacts, issued documents, payments, or expenses.",
+    documentsNeedContacts: "Select Contacts to include issued documents.",
+    paymentsNeedRecords: "Select Issued documents or Expenses to include payments.",
     contacts: "Contacts",
     documents: "Issued documents",
     payments: "Payments",
@@ -183,8 +195,11 @@ const copy = {
     incompleteDetails:
       "CSV obsahuje celkové částky faktur. Pro import položek a rozpisu DPH použijte export XML.",
     useXml: "Vybrat soubor XML",
-    continueLossy: "Importovat celkové částky",
+    continueLossy: "Pokračovat s ostatními soubory",
     preview: "Připraveno k importu",
+    noData: "Vyberte export s kontakty, vydanými doklady, platbami nebo náklady.",
+    documentsNeedContacts: "Pro import vydaných dokladů vyberte Kontakty.",
+    paymentsNeedRecords: "Pro import plateb vyberte Vydané doklady nebo Náklady.",
     contacts: "Kontakty",
     documents: "Vydané doklady",
     payments: "Platby",
@@ -217,6 +232,35 @@ const copy = {
 
 export const importCopy = (locale: Language) => copy[locale];
 
+const warningReasons: Readonly<Record<string, { readonly en: string; readonly cs: string }>> = {
+  "document.unsupported_type": { en: "Unsupported document type", cs: "Nepodporovaný typ dokladu" },
+  "document.missing_date": { en: "Missing issue date", cs: "Chybí datum vystavení" },
+  "document.empty_lines": { en: "Missing line items", cs: "Chybí položky dokladu" },
+  "document.missing_contact": {
+    en: "Contact could not be matched",
+    cs: "Kontakt se nepodařilo spárovat",
+  },
+  "vat.historical_rate": {
+    en: "Historical VAT rate mapped to reduced rate",
+    cs: "Historická sazba DPH převedena na sníženou sazbu",
+  },
+};
+
+export const importWarningReason: {
+  (locale: Language): (warning: ImportWarning) => string;
+  (warning: ImportWarning, locale: Language): string;
+} = Fn.dual(
+  2,
+  (warning: ImportWarning, locale: Language): string =>
+    warningReasons[warning.code]?.[locale] ?? warning.code,
+);
+
+export const isSkippedImportItem = (warning: ImportWarning) =>
+  warning.code === "document.unsupported_type" ||
+  warning.code === "document.missing_date" ||
+  warning.code === "document.empty_lines" ||
+  warning.code === "document.missing_contact";
+
 const spreadsheetFormula = /^[\s]*[=+@-]|^[\t\r\n]/;
 
 const csvCell = (value: string | undefined) => {
@@ -235,7 +279,7 @@ export const importReport: {
     warning.contactName,
     warning.date,
     warning.total,
-    warning.message,
+    importWarningReason(warning, locale),
   ]);
   return Fn.pipe(
     [[labels.number, labels.customer, labels.date, labels.total, labels.reason], ...rows],
