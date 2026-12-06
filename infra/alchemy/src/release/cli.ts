@@ -239,7 +239,7 @@ const runManifestCommand = Effect.fn(function* (
   if (manifest.sourceSha !== undefined && manifest.sourceSha !== sourceSha) {
     return yield* failure("Release manifest source SHA does not match the migration checkout");
   }
-  yield* release.deploy({ ...manifest, sourceSha }, { forceContract });
+  yield* release.deploy(manifest, { forceContract, checkoutSourceSha: sourceSha });
 });
 
 const runLedgerCommand = Effect.fn(function* (

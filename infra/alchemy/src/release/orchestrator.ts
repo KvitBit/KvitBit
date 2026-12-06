@@ -61,10 +61,15 @@ export interface ReleasePorts {
   readonly isAncestor?: (ancestor: string, descendant: string) => Operation<boolean>;
 }
 
+interface DeployOptions {
+  readonly forceContract?: boolean;
+  readonly checkoutSourceSha?: string;
+}
+
 export interface ReleaseOrchestrator {
   readonly deploy: (
     candidate: ReleaseManifest,
-    options?: { readonly forceContract?: boolean },
+    options?: DeployOptions,
   ) => Operation<ReleaseLedger>;
   readonly rollback: (targetReleaseId?: string) => Operation<ReleaseLedger>;
   readonly driftCheck: Operation;
@@ -73,29 +78,44 @@ export interface ReleaseOrchestrator {
 // Serialize invocations at the caller. Ledger CAS protects transitions, but cannot fence cloud writes.
 export function makeReleaseOrchestrator(ports: ReleasePorts): ReleaseOrchestrator {
   return {
-    deploy: (candidate, options) => deploy(ports, candidate, options?.forceContract ?? false),
+    deploy: (candidate, options) => deploy(ports, candidate, options),
     rollback: (targetReleaseId) => rollback(ports, targetReleaseId),
     driftCheck: checkDrift(ports),
   };
 }
 
+function releaseWithSource(
+  proposed: ReleaseManifest,
+  known: ReleaseManifest | undefined,
+  checkoutSourceSha: string | undefined,
+): ReleaseManifest {
+  if (proposed.sourceSha !== undefined || checkoutSourceSha === undefined) return proposed;
+  if (known !== undefined && known.sourceSha === undefined) return proposed;
+  return { ...proposed, sourceSha: checkoutSourceSha };
+}
+
 const deploy = Effect.fn(function* (
   ports: ReleasePorts,
-  candidate: ReleaseManifest,
-  forceContract: boolean,
+  proposed: ReleaseManifest,
+  options?: DeployOptions,
 ) {
   const current = yield* ports.ledger.read;
   const ledger = yield* recover(ports, current);
-  if (ledger.lkgManifest.releaseId === candidate.releaseId) {
-    yield* assertSameManifest(ledger.lkgManifest, candidate);
+  const isActive = ledger.lkgManifest.releaseId === proposed.releaseId;
+  const known = isActive
+    ? ledger.lkgManifest
+    : Option.getOrUndefined(
+        Arr.findFirst(
+          [...(ledger.attemptedReleases ?? []), ...ledger.history],
+          (entry) => entry.releaseId === proposed.releaseId,
+        ),
+      );
+  const candidate = releaseWithSource(proposed, known, options?.checkoutSourceSha);
+  if (known !== undefined) yield* assertSameManifest(known, candidate);
+  if (isActive) {
     yield* ports.drift.check(ledger.lkgManifest);
     return ledger;
   }
-  const historical = Arr.findFirst(
-    [...(ledger.attemptedReleases ?? []), ...ledger.history],
-    (entry) => entry.releaseId === candidate.releaseId,
-  );
-  if (Option.isSome(historical)) yield* assertSameManifest(historical.value, candidate);
   yield* ports.drift.check(ledger.lkgManifest, candidate);
   const migration = yield* ports.migrations.preflight?.(candidate) ??
     Effect.map(ports.migrations.pending(candidate), (pending) => ({
@@ -107,7 +127,7 @@ const deploy = Effect.fn(function* (
     ledger,
     candidate,
     migration.contractionPrerequisites,
-    forceContract,
+    options?.forceContract ?? false,
   );
   const operationId = yield* newOperationId;
   // Record the floor in the claim before a migration can commit.
@@ -116,9 +136,10 @@ const deploy = Effect.fn(function* (
     ...claimed,
     phase: "rolling_out",
     operationId,
-    attemptedReleases: Option.isSome(historical)
-      ? (ledger.attemptedReleases ?? [])
-      : [candidate, ...(ledger.attemptedReleases ?? [])],
+    attemptedReleases:
+      known === undefined
+        ? [candidate, ...(ledger.attemptedReleases ?? [])]
+        : (ledger.attemptedReleases ?? []),
     candidateManifest: candidate,
   });
   return yield* rollout(ports, rollingOut, candidate, migration.pending).pipe(
@@ -225,6 +246,19 @@ const recover = Effect.fn(function* (ports: ReleasePorts, ledger: ReleaseLedger)
   }
 });
 
+function invalidateRollbackSoak(ledger: ReleaseLedger, target: ReleaseManifest): ReleaseLedger {
+  if (ledger.promotedAt === undefined) return ledger;
+  const invalidated = new Set([
+    ledger.lkgManifest.releaseId,
+    ledger.candidateManifest?.releaseId,
+    target.releaseId,
+  ]);
+  return {
+    ...ledger,
+    promotedAt: Record.filter(ledger.promotedAt, (_, id) => !invalidated.has(id)),
+  };
+}
+
 const startRollback = Effect.fn(function* (
   ports: ReleasePorts,
   ledger: ReleaseLedger,
@@ -234,8 +268,9 @@ const startRollback = Effect.fn(function* (
     ledger.phase === "idle"
       ? yield* newOperationId
       : (ledger.operationId ?? (yield* newOperationId));
+  // An activation can switch traffic before the process records promotion.
   const rollingBack = yield* persist(ports.ledger, ledger.generation, {
-    ...ledger,
+    ...invalidateRollbackSoak(ledger, target),
     phase: "rolling_back",
     operationId,
     attemptedReleases: preserveInterruptedAttempt(ledger),
@@ -325,16 +360,6 @@ const commit = Effect.fn(function* (
   if (ledger.phase === "promoted") {
     const now = yield* Clock.currentTimeMillis;
     promotion = { ...completed, promotedAt: { ...ledger.promotedAt, [release.releaseId]: now } };
-  } else if (
-    ledger.lkgManifest.releaseId !== release.releaseId &&
-    completed.promotedAt !== undefined
-  ) {
-    // Switching releases by rollback invalidates the promotion used as soak evidence.
-    const promotedAt = Record.filter(
-      completed.promotedAt,
-      (_, id) => id !== ledger.lkgManifest.releaseId && id !== release.releaseId,
-    );
-    promotion = { ...completed, promotedAt };
   }
   return yield* persist(ports.ledger, ledger.generation, {
     ...promotion,

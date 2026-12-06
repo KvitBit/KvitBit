@@ -541,3 +541,77 @@ test("release ancestry distinguishes a known commit from an unresolved commit", 
     );
     expect(unknown._tag).toBe("Failure");
   }).pipe(Effect.runPromise));
+
+test("automatic traffic restoration invalidates the soak of the restored LKG", () =>
+  Effect.gen(function* () {
+    const { ports, events, ledger } = contractionHarness(0);
+    const interrupted = { ...manifest("interrupted"), sourceSha: candidateSha };
+    const release = makeReleaseOrchestrator({
+      ...ports,
+      migrations: {
+        ...ports.migrations,
+        preflight: (target) =>
+          Effect.succeed(
+            target === interrupted
+              ? { pending: 0, contractionPrerequisites: [] }
+              : { pending: 1, contractionPrerequisites: [prerequisiteSha] },
+          ),
+      },
+      health: {
+        ...ports.health,
+        active: (target) =>
+          target === interrupted
+            ? Effect.fail(ReleaseError.make({ message: "active smoke failed" }))
+            : Effect.void,
+      },
+    });
+    yield* TestClock.setTime(oneDay);
+    const rollout = yield* release.deploy(interrupted).pipe(Effect.result);
+    expect(rollout._tag).toBe("Failure");
+    expect(events).toContain("activate:interrupted");
+    expect(events).toContain("activate:stable");
+    expect(ledger().lkgManifest).toEqual(compatible);
+    expect(ledger().promotedAt).toEqual({});
+
+    const preflight = yield* release.deploy(contraction).pipe(Effect.result);
+    expect(preflight._tag).toBe("Failure");
+    expect(events).not.toContain("migrate");
+  }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise));
+
+test("recovery clears soak even before an activation acknowledgement was recorded", () =>
+  Effect.gen(function* () {
+    const interrupted = { ...manifest("interrupted"), sourceSha: candidateSha };
+    const { ports, events, ledger } = harness({
+      generation: "5",
+      phase: "rolling_out",
+      operationId: "interrupted-activation",
+      lkgManifest: compatible,
+      candidateManifest: interrupted,
+      history: [],
+      promotedAt: { [compatible.releaseId]: 0, [interrupted.releaseId]: 0 },
+    });
+    const recovered = yield* makeReleaseOrchestrator(ports).rollback();
+    expect(recovered.lkgManifest).toEqual(compatible);
+    expect(ledger().promotedAt).toEqual({});
+    expect(events).toContain("activate:stable");
+  }).pipe(Effect.runPromise));
+
+test("the CLI checkout SHA stamps new manifests while preserving legacy active and attempted retries", () =>
+  Effect.gen(function* () {
+    const fixture = harness({
+      generation: "1",
+      phase: "idle",
+      lkgManifest: stable,
+      candidateManifest: null,
+      history: [],
+      attemptedReleases: [candidate],
+    });
+    const release = makeReleaseOrchestrator(fixture.ports);
+    const checkout = { checkoutSourceSha: candidateSha };
+    const activeRetry = yield* release.deploy(stable, checkout);
+    expect(activeRetry.lkgManifest).toEqual(stable);
+    const attemptRetry = yield* release.deploy(candidate, checkout);
+    expect(attemptRetry.lkgManifest).toEqual(candidate);
+    const firstDeploy = yield* release.deploy(manifest("new"), checkout);
+    expect(firstDeploy.lkgManifest.sourceSha).toBe(candidateSha);
+  }).pipe(Effect.runPromise));

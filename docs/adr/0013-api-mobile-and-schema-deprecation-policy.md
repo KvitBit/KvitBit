@@ -72,9 +72,11 @@ and runs the old code against the migrated schema.
 Deploy preflight checks that the annotated commit is recorded as active
 or historical in the production release ledger and that at least 24
 hours have elapsed since its successful rollout. A newer healthy
-promotion preserves that evidence. Switching releases by rollback
-invalidates both the displaced and restored releases' promotion
-timestamps. The release claim advances the
+promotion preserves that evidence. A rollback invalidates the promotion
+timestamps of the displaced and restored releases. Recovery clears the
+timestamps after an interrupted rollout because the ledger phase alone
+cannot always tell whether traffic shifted.
+The release claim advances the
 rollback horizon before running the migration. The floor stays recorded even if the
 migration fails before executing SQL. This prevents a
 migration failure or crash after commit from making pre-horizon code
