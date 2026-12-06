@@ -573,6 +573,13 @@ const toSummary = (doc: DemoDocument) => ({
   total: doc.totals.gross,
 });
 
+const dashboardDocument = (doc: DemoDocument) => ({
+  id: doc.id,
+  kind: doc.kind,
+  number: doc.number,
+  contact: { id: doc.contact.contactId, name: doc.contact.name },
+});
+
 const dashboardFixture = {
   period: { from: "2026-01-01", to: "2026-11-24" },
   revenue: { amount: "642500", currency: "CZK" },
@@ -580,6 +587,24 @@ const dashboardFixture = {
   overdue: { total: { amount: "87120", currency: "CZK" }, count: 1 },
   expenses: { amount: "184200", currency: "CZK" },
   incompleteExpenses: 2,
+  overdueDocuments: [
+    {
+      ...dashboardDocument(documentFixtures[0]),
+      currency: "CZK",
+      dueOn: "2026-10-29",
+      daysOverdue: 26,
+      outstanding: { amount: "87120", currency: "CZK" },
+      outstandingCzk: { amount: "87120", currency: "CZK" },
+    },
+  ],
+  recentActivity: [
+    {
+      id: "demo-dashboard-sent",
+      kind: "sent",
+      at: "2026-10-15T09:05:00Z",
+      document: dashboardDocument(documentFixtures[0]),
+    },
+  ],
   cashflow: [
     {
       month: "2025-12",

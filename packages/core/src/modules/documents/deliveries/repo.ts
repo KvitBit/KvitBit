@@ -47,6 +47,12 @@ export class DeliveriesRepo extends Context.Service<
       workspaceId: WorkspaceId,
       documentId: DocumentId,
     ) => Effect.Effect<ReadonlyArray<DeliveryRecord>, StoreUnavailable>;
+    /** Sent deliveries through the inclusive cutoff, newest by updatedAt then id. */
+    readonly latestDocumentActivity: (
+      workspaceId: WorkspaceId,
+      through: string,
+      limit: number,
+    ) => Effect.Effect<ReadonlyArray<DeliveryRecord>, StoreUnavailable>;
     /** The automatic reminder for one step, if any (unique `deliveries_reminder_step`). */
     readonly reminderStep: (
       workspaceId: WorkspaceId,
@@ -84,6 +90,16 @@ export const DeliveriesRepoMemory: Layer.Layer<DeliveriesRepo, never, MemoryTabl
       update: table.update,
       byDocument: Effect.fn("DeliveriesRepo.byDocument")((workspaceId, documentId) =>
         table.list(workspaceId, { where: { documentId }, orderBy: ["sequence"] }),
+      ),
+      latestDocumentActivity: Effect.fn("DeliveriesRepo.latestDocumentActivity")(
+        (workspaceId, through, limit) =>
+          table.list(workspaceId, {
+            where: { status: "sent", purpose: "document" },
+            range: { updatedAt: { lte: through } },
+            orderBy: ["updatedAt"],
+            direction: "desc",
+            limit,
+          }),
       ),
       reminderStep: Effect.fn("DeliveriesRepo.reminderStep")((workspaceId, step) =>
         table.findUnique(

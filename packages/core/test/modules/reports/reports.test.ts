@@ -129,6 +129,48 @@ describe("authorization", () => {
       .toBe(true);
   });
 
+  test("dashboard document lists require document.read and ignore the reporting period", async () => {
+    const invoice = document(3, {
+      issuedOn: IsoDate.make("2026-10-05"),
+      dueOn: IsoDate.make("2026-10-19"),
+      outstanding: d("100"),
+    });
+    const { id, kind, number, contact } = invoice;
+    const event = {
+      id: "sent-1",
+      kind: "sent" as const,
+      at: "2026-10-20T08:00:00.000Z",
+      document: { id, kind, number, contact },
+    };
+    const body = Effect.gen(function* () {
+      const fake = yield* ReportsSourceFake;
+      yield* fake.seed({
+        documents: [invoice],
+        activity: [
+          { ...event, workspaceId: WORKSPACE_A },
+          { ...event, id: "future", workspaceId: WORKSPACE_A, at: "2026-12-01T00:00:00.000Z" },
+          { ...event, id: "other", workspaceId: WORKSPACE_B },
+        ],
+      });
+      const reports = yield* Reports;
+      const caller = yield* TestCaller;
+      const scoped = member("owner", { scopes: ["reports:read"] });
+      const withDetails = yield* reports.dashboard(caller, NOV);
+      const withoutDetails = yield* reports.dashboard(scoped, NOV);
+      return { withDetails, withoutDetails };
+    });
+    const { withDetails, withoutDetails } = Exit.getSuccess(await run(member("owner"), body)).pipe(
+      Option.getOrThrow,
+    );
+    expect(EffectArray.map(withDetails.overdueDocuments, (row) => row.id)).toEqual([id]);
+    expect(withDetails.recentActivity).toEqual([event]);
+    expect(withoutDetails).toEqual({
+      ...withDetails,
+      overdueDocuments: [],
+      recentActivity: [],
+    });
+  });
+
   test("exports need report.export; non-members are refused everywhere", async () => {
     const all = Effect.flatMap(Reports, (r) =>
       Effect.all(

@@ -48,6 +48,12 @@ export class PaymentsRepo extends Context.Service<
       workspaceId: WorkspaceId,
       target: PaymentTargetRef,
     ) => Effect.Effect<ReadonlyArray<PaymentRecord>, StoreUnavailable>;
+    /** Live document payments through the inclusive cutoff, newest by createdAt then id. */
+    readonly latestDocumentActivity: (
+      workspaceId: WorkspaceId,
+      through: string,
+      limit: number,
+    ) => Effect.Effect<ReadonlyArray<PaymentRecord>, StoreUnavailable>;
     /** Live payments with `from <= paidOn <= to`, both directions (ReportsSource, board #397). */
     readonly paidBetween: (
       workspaceId: WorkspaceId,
@@ -80,6 +86,16 @@ export const PaymentsRepoMemory: Layer.Layer<PaymentsRepo, never, MemoryTables> 
           }),
           (rows) => EffectArray.sort(rows, byPaidOn),
         ),
+      ),
+      latestDocumentActivity: Effect.fn("PaymentsRepo.latestDocumentActivity")(
+        (workspaceId, through, limit) =>
+          table.list(workspaceId, {
+            where: { expenseId: null, removedAt: null },
+            range: { createdAt: { lte: through } },
+            orderBy: ["createdAt"],
+            direction: "desc",
+            limit,
+          }),
       ),
       paidBetween: Effect.fn("PaymentsRepo.paidBetween")((workspaceId, range) =>
         Effect.map(

@@ -407,3 +407,52 @@ describe("regimeOn (W2, same resolution as Workspaces)", () => {
     expect(ReportCompute.regimeOn(tie, IsoDate.make("2026-11-01"))).toBe("non_vat_payer");
   });
 });
+
+describe("dashboard overdue documents", () => {
+  const view = (open: Parameters<typeof ReportCompute.dashboard>[0]["open"]) =>
+    ReportCompute.dashboard({
+      period: NOV,
+      today: IsoDate.make("2026-12-01"),
+      issued: [],
+      open,
+      expenses: [],
+      regimes: [],
+      incompleteExpenses: 0,
+      payments: [],
+      months: [],
+      documentActivity: [],
+    });
+
+  const row = (n: number, due: string, number: string) =>
+    document(n, { dueOn: IsoDate.make(due), number, outstanding: d("100") });
+
+  test("ranks all overdue rows by days, number, and ID before taking five", () => {
+    const rows = [
+      row(1, "2026-12-02", "A"),
+      row(2, "2026-12-01", "A"),
+      row(3, "2026-11-20", "B"),
+      row(4, "2026-11-20", "A"),
+      row(5, "2026-11-20", "A"),
+      row(6, "2026-10-01", "Z"),
+      row(7, "2026-11-30", "A"),
+      row(8, "2026-11-05", "A"),
+    ];
+    expect(EffectArray.map(view(rows).overdueDocuments, ({ id }) => id)).toEqual(
+      EffectArray.map([6, 8, 4, 5, 3], docId),
+    );
+  });
+
+  test("excludes due-today and future rows and keeps the outstanding amount in document currency", () => {
+    const overdue = document(1, { currency: EUR, fx: fx("25"), outstanding: d("40") });
+    const future = row(2, "2026-12-05", "A");
+    const rows = view([future, overdue, row(3, "2026-12-01", "B")]).overdueDocuments;
+    expect(
+      EffectArray.map(rows, ({ outstanding, outstandingCzk }) => [
+        outstanding.currency,
+        s(outstanding),
+        s(outstandingCzk),
+      ]),
+    ).toEqual([["EUR", "40", "1000"]]);
+    expect(view([]).overdueDocuments).toEqual([]);
+  });
+});

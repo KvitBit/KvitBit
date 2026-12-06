@@ -21,6 +21,8 @@ import {
   ShareViewsTable,
 } from "./record";
 
+type DocumentShareView = ShareViewEventRow & { readonly documentId: DocumentId };
+
 export class ShareLinksRepo extends Context.Service<
   ShareLinksRepo,
   {
@@ -71,6 +73,13 @@ export class ShareLinksRepo extends Context.Service<
       { readonly rows: ReadonlyArray<ShareViewEventRow>; readonly more: boolean },
       StoreUnavailable
     >;
+
+    /** Document views through the inclusive cutoff, newest by at then id. */
+    readonly latestDocumentActivity: (
+      workspaceId: WorkspaceId,
+      through: string,
+      limit: number,
+    ) => Effect.Effect<ReadonlyArray<DocumentShareView>, StoreUnavailable>;
 
     // DocumentView.share (compose/documentActivity.ts) ---------------------------------------
     /** The link's `view` events (downloads excluded): their count and the latest `at`. */
@@ -194,6 +203,8 @@ export const ShareLinksRepoMemory: Layer.Layer<ShareLinksRepo, never, MemoryTabl
       ),
       events: makeEvents(links, views),
 
+      latestDocumentActivity: makeLatestDocumentActivity(links, views),
+
       // DocumentView.share ---------------------------------------------------------------------
       viewStats: Effect.fn("ShareLinksRepo.viewStats")((workspaceId, link) =>
         Effect.map(
@@ -208,3 +219,27 @@ export const ShareLinksRepoMemory: Layer.Layer<ShareLinksRepo, never, MemoryTabl
     });
   }),
 );
+
+const makeLatestDocumentActivity = (
+  links: Collection<ShareLink & { readonly revision: number }>,
+  views: Collection<ShareViewEventRow & { readonly revision: number }>,
+): ShareLinksRepo["Service"]["latestDocumentActivity"] =>
+  Effect.fn("ShareLinksRepo.latestDocumentActivity")(function* (workspaceId, through, limit) {
+    const events = yield* views.list(workspaceId, {
+      where: { kind: "view" },
+      range: { at: { lte: through } },
+      orderBy: ["at"],
+      direction: "desc",
+      limit,
+    });
+    const eventLinks = yield* links.list(workspaceId, {
+      whereIn: { id: EffectArray.map(events, (event) => event.shareLinkId) },
+    });
+    const documentIds = new Map(
+      EffectArray.map(eventLinks, (link) => [link.id, link.documentId] as const),
+    );
+    return EffectArray.flatMap(events, (event) => {
+      const documentId = documentIds.get(event.shareLinkId);
+      return documentId === undefined ? [] : [{ ...withoutRevision(event), documentId }];
+    });
+  });

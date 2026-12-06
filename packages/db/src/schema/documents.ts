@@ -286,6 +286,7 @@ export const payments = pgTable(
   },
   (t) => [
     unique("payments_workspace_id_id_unique").on(t.workspaceId, t.id),
+    index("payments_workspace_created_idx").on(t.workspaceId, t.createdAt, t.id),
     index("payments_document_idx").on(t.documentId),
     index("payments_expense_idx").on(t.expenseId),
     foreignKey({
@@ -356,6 +357,7 @@ export const deliveries = pgTable(
       .where(
         sql`${t.reminderDueOn} is not null and not (${t.status} = 'skipped' and ${t.attempts} = 0 and ${t.lastOutcome} is null)`,
       ),
+    index("deliveries_workspace_updated_idx").on(t.workspaceId, t.updatedAt, t.id),
     index("deliveries_document_idx").on(t.documentId),
     // `deferred` belongs to notification quiet hours (ADR-0011); text cast keeps ADD VALUE + CHECK in one migration.
     check("deliveries_not_deferred", sql`${t.status}::text <> 'deferred'`),
@@ -434,6 +436,7 @@ export const shareViewEvents = pgTable(
     at: createdAt("at"),
   },
   (t) => [
+    index("share_view_events_workspace_at_idx").on(t.workspaceId, t.at, t.id),
     index("share_view_events_dedupe_idx").on(t.shareLinkId, t.visitorHash, t.kind, t.at),
     foreignKey({
       name: "share_view_events_share_link_fk",

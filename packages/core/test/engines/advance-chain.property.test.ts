@@ -36,12 +36,14 @@ import * as EffectString from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import { ReportsSourceLive } from "../../src/compose/reportsSource";
 import { DocumentPayments } from "../../src/modules/documents";
+import { DeliveriesRepoMemory } from "../../src/modules/documents/deliveries/repo";
 import { LineViewData } from "../../src/modules/documents/view";
 import { ExpenseRecordsLive, ExpensesRepoMemory } from "../../src/modules/expenses";
 import { NumberingSeries } from "../../src/modules/numbering";
 import { PaymentsRepoMemory } from "../../src/modules/payments";
 import { ReportCompute } from "../../src/modules/reports";
 import { ReportsSource } from "../../src/modules/reports/source";
+import { ShareLinksRepoMemory } from "../../src/modules/sharelinks/repo";
 import { WorkspacesRepoMemory } from "../../src/modules/workspaces/repo";
 import { CoreStore } from "../../src/store/CoreStore";
 import { WORKSPACE_A } from "../helpers";
@@ -76,6 +78,8 @@ const reportsLayer = ReportsSourceLive.pipe(
   Layer.provide(
     Layer.mergeAll(
       PaymentsRepoMemory,
+      DeliveriesRepoMemory,
+      ShareLinksRepoMemory,
       ExpenseRecordsLive.pipe(Layer.provideMerge(ExpensesRepoMemory)),
       WorkspacesRepoMemory,
     ),

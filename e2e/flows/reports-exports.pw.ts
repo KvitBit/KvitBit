@@ -12,6 +12,8 @@ const env = loadE2EEnvironment();
 const exportButtonPattern = /^(Export|Exportovat)$/i;
 const startExportPattern = /Start workspace export/i;
 const downloadExportPattern = /Download workspace export/i;
+const mostOverduePattern = /Most overdue|Nejdéle po splatnosti/;
+const recentActivityPattern = /Recent activity|Nedávná aktivita/;
 const zipFilenamePattern = /\.zip$/i;
 
 test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables/VAT) & Async ZIP Export", () => {
@@ -24,13 +26,19 @@ test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables
       taxRegime: "vat_payer",
     });
     const contact = await bootstrapContact(user, ws.id, env, "reports-exports", "client");
+    const today = new Date().toISOString().slice(0, 10);
+    const year = today.slice(0, 4);
+    // Keep the overdue invoice outside the revenue report period.
+    const priorYear = Number(year) - 1;
+    const overdueDoc = await bootstrapIssuedDocument(user, ws.id, contact.id, {
+      issueDate: `${priorYear}-12-01`,
+      dueDate: `${priorYear}-12-15`,
+    });
     const doc = await bootstrapIssuedDocument(user, ws.id, contact.id, {
       unitPrice: "8000.00",
       vatRate: "21",
     });
 
-    const today = new Date().toISOString().slice(0, 10);
-    const year = today.slice(0, 4);
     const payment = await user.api.post(`/api/v1/workspaces/${ws.id}/payments`, {
       data: {
         target: { document: doc.id },
@@ -47,9 +55,22 @@ test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables
     const page = await ctx.newPage();
 
     try {
-      await test.step("9.1 dashboard renders tiles and chart cleanly", async () => {
+      await test.step("9.1 dashboard renders overdue documents and payment activity", async () => {
         await page.goto(`/w/${ws.slug}`, { waitUntil: "domcontentloaded" });
         await expect(page.locator("#main h1")).toBeVisible();
+        const overdue = page.getByRole("list", { name: mostOverduePattern });
+        const overdueRow = overdue.getByRole("listitem").filter({ hasText: overdueDoc.number });
+        await expect(overdueRow.getByRole("link")).toHaveAttribute(
+          "href",
+          `/w/${ws.slug}/documents/${overdueDoc.id}`,
+        );
+        await expect(overdueRow.locator("time")).toHaveAttribute("datetime", `${priorYear}-12-15`);
+
+        const activity = page.getByRole("list", { name: recentActivityPattern });
+        const paymentLink = activity
+          .getByRole("link", { name: `${doc.number} paid` })
+          .or(activity.getByRole("link", { name: `${doc.number} uhrazeno` }));
+        await expect(paymentLink).toHaveAttribute("href", `/w/${ws.slug}/documents/${doc.id}`);
       });
 
       await test.step("9.2–9.6 all 5 report views load and report CSV/PDF exports succeed", async () => {

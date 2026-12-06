@@ -8,6 +8,7 @@
 import type {
   ContactId,
   CurrencyCode,
+  DashboardActivity,
   DocumentId,
   DocumentKind,
   DocumentSettlement,
@@ -24,6 +25,7 @@ import * as EffectArray from "effect/Array";
 import type * as BigDecimal from "effect/BigDecimal";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Fn from "effect/Function";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import { StoreUnavailable } from "../../store/CoreStore";
@@ -109,7 +111,23 @@ export interface DateRange {
   readonly to: IsoDate;
 }
 
+type ActivityOrder = Pick<DashboardActivity, "at" | "id">;
+
+export const compareActivity: {
+  (b: ActivityOrder): (a: ActivityOrder) => number;
+  (a: ActivityOrder, b: ActivityOrder): number;
+} = Fn.dual(2, (a: ActivityOrder, b: ActivityOrder): number => {
+  if (a.at !== b.at) return a.at < b.at ? 1 : -1;
+  if (a.id === b.id) return 0;
+  return a.id < b.id ? 1 : -1;
+});
+
 export interface ReportsSourceShape {
+  readonly recentActivity: (
+    workspaceId: WorkspaceId,
+    through: string,
+    limit: number,
+  ) => Effect.Effect<ReadonlyArray<DashboardActivity>, StoreUnavailable>;
   /** Issued and cancelled documents whose `field` lies in the range (inclusive). */
   readonly documents: (
     workspaceId: WorkspaceId,
@@ -154,6 +172,7 @@ export class ReportsSource extends Context.Service<ReportsSource, ReportsSourceS
 // In-memory fake ------------------------------------------------------------------------------
 
 export interface ReportsSourceData {
+  readonly activity: ReadonlyArray<DashboardActivity & { readonly workspaceId: WorkspaceId }>;
   readonly documents: ReadonlyArray<ReportDocument>;
   readonly payments: ReadonlyArray<ReportPayment>;
   readonly expenses: ReadonlyArray<ReportExpense>;
@@ -165,6 +184,7 @@ export interface ReportsSourceData {
 }
 
 const EMPTY: ReportsSourceData = {
+  activity: [],
   documents: [],
   payments: [],
   expenses: [],
@@ -194,6 +214,7 @@ const makeFake = Effect.gen(function* () {
     unavailable,
     seed: (rows: Partial<ReportsSourceData>) =>
       Ref.update(data, (d) => ({
+        activity: [...d.activity, ...(rows.activity ?? [])],
         documents: [...d.documents, ...(rows.documents ?? [])],
         payments: [...d.payments, ...(rows.payments ?? [])],
         expenses: [...d.expenses, ...(rows.expenses ?? [])],
@@ -215,6 +236,8 @@ export const ReportsSourceMemory: Layer.Layer<ReportsSource | ReportsSourceFake>
       return f(value_1);
     });
     return {
+      recentActivity: (workspaceId, through, limit) =>
+        read((d) => recentActivityRows(d.activity, workspaceId, through, limit)),
       documents: (workspaceId, range) =>
         read((d) =>
           EffectArray.filter(
@@ -262,3 +285,16 @@ export const ReportsSourceMemory: Layer.Layer<ReportsSource | ReportsSourceFake>
     };
   }),
 ).pipe(Layer.provideMerge(Layer.effect(ReportsSourceFake, makeFake)));
+
+const recentActivityRows = (
+  activity: ReportsSourceData["activity"],
+  workspaceId: WorkspaceId,
+  through: string,
+  limit: number,
+): ReadonlyArray<DashboardActivity> =>
+  EffectArray.map(
+    EffectArray.filter(activity, (row) => row.workspaceId === workspaceId && row.at <= through)
+      .sort(compareActivity)
+      .slice(0, limit),
+    ({ id, kind, at, document }) => ({ id, kind, at, document }),
+  );

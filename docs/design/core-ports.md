@@ -1011,6 +1011,8 @@ export const DashboardView = Schema.Struct({
   overdue: Schema.Struct({ total: Money, count: Schema.Int }),
   expenses: Money,                                         // CZK, complete Expenses in period
   incompleteExpenses: Schema.Int,
+  overdueDocuments: Schema.Array(ReceivableRow),
+  recentActivity: Schema.Array(DashboardActivity),
   cashflow: Schema.Array(CashflowPoint),                   // 12 months, oldest first
 })
 export const FxRateView = Schema.Struct({
@@ -1023,7 +1025,9 @@ export const ExportJobView = Schema.Struct({
 })
 ```
 
-`report` is a closed union; new reports add members rather than free-form query parameters. `cashflow` is Payments in versus Payments out per month by payment date, with a net line (flow 9.4). The dashboard is a separate method, not a `ReportKind`, because its shape is a set of tiles rather than rows; its figures use the same queries as `revenue`, `receivables`, `expenses` and `cashflow`. `fxRate` for a currency the fixing lacks is `Invalid{fx.rate_missing}`. Export jobs are kept 7 days after `readyAt`, then `Housekeeping` deletes the row and the blob; one job runs per Workspace at a time. Every report includes CZK totals computed from the fixings stored on each document and expense, never from today's rate. `vat_summary` groups by tax point and rate bucket and includes Credit Notes and Payment Tax Documents, with Final Invoice deductions netted. Exports stream rows. Reports are read-only and not audited, except `startExport`, which writes one audit entry on subject `Export` (a full data export is a disclosure worth recording).
+`report` is a closed union; new reports add members rather than free-form query parameters. `cashflow` is Payments in versus Payments out per month by payment date, with a net line (flow 9.4). The separate dashboard method uses the same queries as `revenue`, `receivables`, `expenses` and `cashflow` for its figures. `fxRate` for a currency the fixing lacks is `Invalid{fx.rate_missing}`. Export jobs are kept 7 days after `readyAt`, then `Housekeeping` deletes the row and the blob; one job runs per Workspace at a time. Every report includes CZK totals computed from the fixings stored on each document and expense, never from today's rate. `vat_summary` groups by tax point and rate bucket and includes Credit Notes and Payment Tax Documents, with Final Invoice deductions netted. Exports stream rows. Reports are read-only and not audited, except `startExport`, which writes one audit entry on subject `Export` (a full data export is a disclosure worth recording).
+
+`overdueDocuments` contains up to five open receivables past their due date as of today in Prague. Rows sort by days overdue descending, then by number and ID ascending. `recentActivity` contains up to five workspace events through the current time, ordered by timestamp and ID descending. Each event includes its ID, timestamp, kind, and the document's ID, kind, number, and contact. Sent events use successful document deliveries, viewed events use share views, and paid events use live document payments. Both lists are independent of the selected period. Callers with `report.run` receive the dashboard figures. Both detail arrays are empty unless the caller also has `document.read`.
 
 ### 4.10 Audit log
 

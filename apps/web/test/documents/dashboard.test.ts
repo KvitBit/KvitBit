@@ -1,15 +1,24 @@
 import { describe, expect, test } from "bun:test";
-import { DashboardView } from "@kvitbit/domain";
+import { Html, HtmlServer } from "@effect/ui/html";
+import { CurrencyCode, DashboardView } from "@kvitbit/domain";
+import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import * as Dashboard from "../../src/page/documents/dashboard.etsx";
-import { DocumentSummaryData } from "../../src/page/documents/shared.etsx";
+import { DocumentSummaryData, fmtMoney } from "../../src/page/documents/shared.etsx";
 import { ctxFor, renderPath, WS } from "../support";
 import { runCommand, sessionWithRole } from "./fixtures";
 
 const bd = (n: number) => BigDecimal.fromBigInt(BigInt(n));
+
+const reportDocument = {
+  id: "0193a000-0000-7000-8000-000000000601",
+  kind: "invoice" as const,
+  number: "2026-0041",
+  contact: { id: "0193a000-0000-7000-8000-000000000201", name: "Alza.cz a.s." },
+};
 
 const sampleDashboard = Effect.runSync(
   Schema.decodeEffect(DashboardView)({
@@ -19,6 +28,21 @@ const sampleDashboard = Effect.runSync(
     overdue: { total: { amount: bd(87120), currency: "CZK" }, count: 1 },
     expenses: { amount: bd(120000), currency: "CZK" },
     incompleteExpenses: 2,
+    overdueDocuments: [
+      {
+        ...reportDocument,
+        currency: "EUR",
+        dueOn: "2026-10-29",
+        daysOverdue: 26,
+        outstanding: { amount: bd(450), currency: "EUR" },
+        outstandingCzk: { amount: bd(11000), currency: "CZK" },
+      },
+    ],
+    recentActivity: [
+      { id: "paid", kind: "paid", at: "2026-11-02T10:00:00Z", document: reportDocument },
+      { id: "viewed", kind: "viewed", at: "2026-10-31T10:00:00Z", document: reportDocument },
+      { id: "sent", kind: "sent", at: "2026-10-30T10:00:00Z", document: reportDocument },
+    ],
     cashflow: [
       {
         month: "2026-10",
@@ -57,6 +81,59 @@ const sampleRecent = Effect.runSync(
 
 describe("Dashboard page (Screen 08)", () => {
   const route: Dashboard.Route = { _tag: "Dashboard", ws: WS };
+
+  const renderLoaded = (locale: "cs" | "en", data: DashboardView) => {
+    const ctx = ctxFor({ route, locale });
+    const initial = Dashboard.init(route, ctx).model;
+    const { model } = Dashboard.update(
+      initial,
+      Dashboard.Message.LoadedDashboard({ seq: 1, data }),
+      ctx,
+    );
+    const send = createSend<Dashboard.Message>(Symbol("DashboardTest"));
+    const component = Html.component({
+      name: "DashboardTest",
+      model: Dashboard.Model,
+      message: Dashboard.Message,
+    }).make({
+      init: () => model,
+      update: ($) => $.model,
+      view: (h, current) => renderActions(h, Dashboard.view(current, ctx, send)),
+    });
+    return Effect.runPromise(HtmlServer.renderToHtml(component, {}));
+  };
+
+  test("renders both dashboard lists with localized activity and preview links", async () => {
+    const { html } = await renderLoaded("en", sampleDashboard);
+    expect(html).toContain('aria-label="Most overdue"');
+    expect(html).toContain('aria-label="Recent activity"');
+    expect(html).toContain("Alza.cz a.s. · 2026-0041");
+    expect(html).toContain("26 days overdue");
+    expect(html).toContain('datetime="2026-10-29"');
+    expect(html).toContain(fmtMoney("en", { amount: bd(450), currency: CurrencyCode.make("EUR") }));
+    expect(html).toContain("2026-0041 paid");
+    expect(html).toContain("Alza.cz a.s. viewed 2026-0041");
+    expect(html).toContain("2026-0041 sent to Alza.cz a.s.");
+    expect(html).toContain(`href="/w/${WS}/documents/${reportDocument.id}"`);
+    const cs = await renderLoaded("cs", sampleDashboard);
+    expect(cs.html).toContain("Nejdéle po splatnosti");
+    expect(cs.html).toContain("Nedávná aktivita");
+    expect(cs.html).toContain("2026-0041 uhrazeno");
+    expect(cs.html).toContain("2026-0041 zobrazeno");
+    expect(cs.html).toContain("2026-0041 odesláno");
+  });
+
+  test("renders the empty lists and keeps the overdue documents link and checklist", async () => {
+    const { html } = await renderLoaded("en", {
+      ...sampleDashboard,
+      overdueDocuments: [],
+      recentActivity: [],
+    });
+    expect(html).toContain("Nothing is overdue.");
+    expect(html).toContain("No activity yet.");
+    expect(html).toContain(`href="/w/${WS}/documents?overdue=true"`);
+    expect(html).toContain('data-slot="checklist-cta"');
+  });
 
   test("init loads dashboard and recent documents", () => {
     const options = { locale: "cs", _tag: "SignIn" } as const;
