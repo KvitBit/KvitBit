@@ -726,7 +726,7 @@ const submitResetRequest = (model: Model, ctx: PageContext): PageReturn<Model, M
         seq,
         action: "reset_request",
         path: "/request-password-reset",
-        body: { email },
+        body: { email, redirectTo: href({ _tag: "ResetPassword" }) },
         altchaHeader: botProofHeader(model.botProof) ?? null,
       }),
     ],
