@@ -20,9 +20,11 @@ import {
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fn from "effect/Function";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Option from "effect/Option";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { mobileApiFetch } from "../updates/app-version";
 import { forkMobileEffect, fromMobilePromise } from "./request-intent";
 
 type ApiCall<A, E> = (api: KvitbitApiClient) => Effect.Effect<A, E, never>;
@@ -60,7 +62,7 @@ export const makeApiRunner: {
               Effect.gen(function* () {
                 const api = yield* KvitbitApi;
                 return yield* call(api);
-              }),
+              }).pipe(Effect.provideServiceEffect(FetchHttpClient.Fetch, mobileApiFetch)),
             ),
           )
           .then((exit) => (Exit.isSuccess(exit) ? exit.value : exit.cause.pipe(fromCause, err))),

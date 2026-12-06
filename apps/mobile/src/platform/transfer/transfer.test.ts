@@ -2,15 +2,16 @@ import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { bearer } from "@kvitbit/ui-port/api";
 import * as Arr from "effect/Array";
 import * as Redacted from "effect/Redacted";
-import * as Str from "effect/String";
 
 interface Seen {
   readonly method: string;
   readonly path: string;
   readonly auth: string | null;
   readonly body: string;
+  readonly appVersion: string | null;
 }
 
+const missingPath = /\/missing$/;
 const seen: Array<Seen> = [];
 const written = new Map<string, string>();
 
@@ -23,11 +24,17 @@ mock.module("expo-file-system/legacy", () => ({
   downloadAsync: (
     url: string,
     uri: string,
-    options: { headers: { readonly authorization?: string } },
+    options: { headers: { authorization?: string; "X-Kvitbit-App-Version"?: string } },
   ) => {
     const path = new URL(url).pathname;
-    const missing = Str.endsWith("/missing")(path);
-    seen.push({ method: "GET", path, auth: options.headers.authorization ?? null, body: "" });
+    const missing = missingPath.test(path);
+    seen.push({
+      method: "GET",
+      path,
+      auth: options.headers.authorization ?? null,
+      body: "",
+      appVersion: options.headers["X-Kvitbit-App-Version"] ?? null,
+    });
     written.set(uri, missing ? '{"_tag":"NotFound","entity":"workspace","id":"w"}' : "%PDF");
     return Promise.resolve({
       uri,
@@ -64,8 +71,9 @@ describe("Transfer downloads", () => {
           path,
           auth: req.headers.get("authorization"),
           body: await req.text(),
+          appVersion: req.headers.get("x-kvitbit-app-version"),
         });
-        if (Str.endsWith("/missing")(path)) {
+        if (missingPath.test(path)) {
           return Response.json(
             { _tag: "NotFound", entity: "workspace", id: "w" },
             { status: 404, headers: { "x-request-id": "req-1" } },
@@ -106,8 +114,15 @@ describe("Transfer downloads", () => {
         path: "/api/v1/workspaces/w/branding/preview-pdf",
         auth: "Bearer tok",
         body: '{"kind":"invoice","language":"en"}',
+        appVersion: "0/1",
       },
-      { method: "GET", path: "/api/v1/workspaces/w/branding/logo", auth: "Bearer tok", body: "" },
+      {
+        method: "GET",
+        path: "/api/v1/workspaces/w/branding/logo",
+        auth: "Bearer tok",
+        body: "",
+        appVersion: "0/1",
+      },
     ]);
     expect(posted).toMatchObject({
       _tag: "Ok",

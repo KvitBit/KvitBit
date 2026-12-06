@@ -10,6 +10,7 @@ import * as Str from "effect/String";
 import { Platform } from "react-native";
 import { apiUrl, authHeaders, errorFromResponse } from "../../platform/transfer/http";
 import { fromMobilePromise } from "../../runtime/request-intent";
+import { mobileApiFetch } from "../../updates/app-version";
 
 /** Copies text to clipboard using expo-clipboard, with the browser API as a fallback. */
 export const copyToClipboard = Effect.fn("Settings.copyToClipboard")(
@@ -113,8 +114,9 @@ export const uploadBrandingImage = Effect.fn("Settings.uploadBrandingImage")(
         },
       ]);
     }
+    const send = yield* mobileApiFetch;
     const response = yield* fromMobilePromise(() =>
-      fetch(url, {
+      send(url, {
         method: "PUT",
         headers: authHeaders(params.credentials),
         credentials: params.credentials._tag === "Bearer" ? "omit" : "include",

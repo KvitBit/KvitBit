@@ -13,3 +13,24 @@ test("disposing a session runtime resolves an in-flight call as cancelled", asyn
   await runtime.dispose();
   expect(await pending).toEqual({ _tag: "Err", error: UiError.cancelled });
 });
+
+test("the session API sends the app version with existing auth and locale headers", async () => {
+  const received = Promise.withResolvers<Headers>();
+  using server = Bun.serve({
+    port: 0,
+    fetch: (request) => {
+      received.resolve(request.headers);
+      return Response.json({ _tag: "Unavailable" }, { status: 503 });
+    },
+  });
+  const runtime = makeApiRunner(server.url.origin, credentialsFor("token"), () => "en");
+  try {
+    await runtime.run((api) => api.config.getConfig());
+    const headers = await received.promise;
+    expect(headers.get("x-kvitbit-app-version")).toBe("0/1");
+    expect(headers.get("authorization")).toBe("Bearer token");
+    expect(headers.get("accept-language")).toBe("en");
+  } finally {
+    await runtime.dispose();
+  }
+});
