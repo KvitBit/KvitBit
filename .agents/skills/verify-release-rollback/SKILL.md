@@ -5,7 +5,7 @@ description: "Model-check the Alchemy multi-service release and rollback ledger 
 
 # Verify release and rollback
 
-ADR-0005 Tier 1 bounded TLC check of `formal/release/ReleaseRollback.tla`. The model covers release claims, schema expansion, provider failures, promotion and crash recovery within the bounds below.
+ADR-0005 Tier 1 bounded TLC check of `formal/release/ReleaseRollback.tla`. The model covers release claims, schema expansion and contraction, provider failures, promotion and crash recovery within the bounds below.
 
 ## Run
 
@@ -26,11 +26,13 @@ Run this check if the change affects the model or the release ledger's CAS claim
 
 | Property | Promise |
 |---|---|
-| `NoIncompatibleTraffic` | Traffic serves a revision whose required schema has been applied. |
-| `ManualRollbackSelectsHistoricalTarget` | Default requests use the first eligible historical entry. Explicit requests can select any historical entry. |
+| `NoIncompatibleTraffic` | Traffic serves a revision compatible with the applied expansions and contractions. |
+| `ManualRollbackSelectsHistoricalTarget` | Default requests use the first eligible historical entry. Explicit requests can select any historical entry at or above the rollback floor. |
+| `RollbackFloorProtectsSchema` | The persisted floor covers all applied contractions and the LKG meets the floor. |
+| `RollbackFloorMonotonic` | The persisted floor only advances, including across failures and crashes. |
 | `LedgerMonotonicGeneration` | Every authorization claim advances from the current generation. |
 | `PureAlchemyConsistencyAtRest` | At idle, traffic, runners, mail ingress and Alchemy state agree with the LKG manifest. |
-| `SnapshotBeforeMigration` | Each applied schema expansion has a snapshot of its preceding schema. |
+| `SnapshotBeforeMigration` | Each applied migration has a snapshot of its preceding schema. |
 | `RollbackPreservesSchema` | Rolling back leaves the current schema in place. |
 | `CandidateSmokedBeforePromote` | The candidate passes its tagged smoke test before it receives traffic. |
 | `RunnerConvergedBeforePromote` | Runners match the candidate when promotion succeeds. |
@@ -38,7 +40,7 @@ Run this check if the change affects the model or the release ledger's CAS claim
 | `LkgRequiresPostSmoke` | Every LKG change follows a successful post-shift smoke test. |
 | `EventuallySettled` | A release or rollback that leaves idle eventually returns to idle. |
 
-`Start` claims the ledger at the generation read by `Observe`. `Snapshot` and `Migrate` precede `Stage` for expansion releases. `Stage` stages the candidate without shifting traffic. `Smoke`, `Promote`, `PostSmoke` and `Commit` advance the healthy release. `Fail` also explores failures after a representative side effect took effect. `Crash` abandons the current owner. `Heal` claims the abandoned ledger and enters the same restore flow as `Fail` and `ManualRollback`. `Restore` applies the persisted rollback target. `FinishRollback` models active smoke, then `Commit` records idle and updates the LKG and history.
+`Start` claims the ledger at the generation read by `Observe` and persists the rollback floor before a contraction can apply. `Snapshot` and `Migrate` precede `Stage` for releases with pending migrations. `Stage` stages the candidate without shifting traffic. `Smoke`, `Promote`, `PostSmoke` and `Commit` advance the healthy release. `Fail` also explores failures after a representative side effect took effect. `Crash` abandons the current owner. `Heal` claims the abandoned ledger and enters the same restore flow as `Fail` and `ManualRollback`. `Restore` applies the persisted rollback target. `FinishRollback` models active smoke, then `Commit` records idle and updates the LKG and history.
 
 ## Crash after promotion
 
@@ -56,19 +58,25 @@ A crash after the traffic shift leaves the old LKG pinned in the ledger. A subse
 | `restore-old-schema` | Restore the schema recorded by the LKG manifest. | `RollbackPreservesSchema` |
 | `stale-heal` | Accept an old ledger read during recovery. | `RecoveryReadsCurrentGeneration` |
 | `skip-post-smoke` | Commit LKG immediately after shifting traffic. | `LkgRequiresPostSmoke` |
+| `delay-rollback-floor` | Apply a contraction before recording the floor. | `RollbackFloorProtectsSchema` |
+| `ignore-rollback-floor` | Let either rollback selector use history below the persisted floor. | `ManualRollbackSelectsHistoricalTarget` |
 | `no-auto-heal` | Disable recovery after a crash. | `EventuallySettled` |
 
 ## Bounds and assumptions
 
-- Base and mutants allow two release or manual rollback claims and one crash. Wide allows four claims and three crashes. Recovery claims do not spend a release slot.
-- Schema transitions expand by one version and retain compatibility with pinned revisions throughout the modeled rollback window. Destructive contractions and data restoration are outside the model.
+- Base and the rollback-selection mutant allow three release or manual rollback claims and one crash, so they can select historical rollback after the contraction claim. The other mutants allow two claims and one crash. Wide allows four claims and three crashes. Recovery claims do not spend a release slot.
+- Each migration advances the schema version. An expansion retains compatibility with older revisions. A contraction can exclude older revisions while keeping the pinned LKG compatible. A linear revision order represents ancestry. The prerequisite is treated as authorized at claim time. Promotion timestamps, divergent branches, and data restoration are outside the model.
 - The model abstracts the ledger as a serialized claim and a live owner. The competing read can retain an old generation across claims. It omits overlapping provider calls from revoked owners and provider-specific fencing behavior.
 - Staging and restoring group successful provider convergence into model steps. The model explores partial failures at migration, staging and promotion, and crashes between modeled steps. A rollback that runs without interruption is assumed to converge.
 - Weak fairness applies to observation, recovery and progress. Crashes can interrupt progress up to the configured bound. A subsequent recovery run is assumed to arrive.
 
 ## Replay harness and seams
 
-The replay harness executes selected model paths against `makeReleaseOrchestrator` using in-memory ledger and provider ports. It checks service compatibility and convergence at each successful port transition and exercises snapshot ordering, both smoke gates, a stale CAS, and recovery from persisted rollout and rollback states.
+The replay harness executes selected model paths against `makeReleaseOrchestrator` using in-memory ledger and provider ports. It checks service compatibility and convergence at each successful port transition and exercises snapshot ordering, both smoke gates, a stale CAS, recovery from persisted rollout and rollback states, and a contraction that applies before returning a migration error. It checks floor persistence before migration and rejection of older historical targets through both rollback selectors.
+
+The release suite also runs the runtime preflight tests for the exact
+24-hour boundary, force overrides, rollback promotion timestamps, and
+the SQL annotation and migration timestamp used during discovery.
 
 ## When a check fails
 
@@ -80,4 +88,4 @@ Keep the model's action boundaries aligned with the release operations and revie
 
 ## Coverage record
 
-TLC exhausted 1,359 distinct states at base bounds and 110,482 at wide bounds with zero errors. Every mutant produced its expected violation. The replay covers the runtime transitions at the provider boundaries; the TLC model checks eventual settlement within its stated fairness assumptions.
+The model checks the rollback floor through successful claims, aborted operations, partial migration failures, and crash recovery. The replay covers the runtime transitions at the provider boundaries; the TLC model checks eventual settlement within its stated fairness assumptions.

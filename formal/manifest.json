@@ -381,13 +381,31 @@
       "id": "release.model",
       "skill": "verify-release-rollback",
       "tier": 1,
-      "syncCommit": "f5c1f8a7",
+      "syncCommit": "c4823649",
       "kind": "tlc",
       "spec": "formal/release/ReleaseRollback.tla",
       "config": "formal/release/ReleaseRollback.cfg",
       "wideConfig": "formal/release/ReleaseRollback_wide.cfg",
       "deadlock": "allow",
       "mutants": [
+        {
+          "name": "delay-rollback-floor",
+          "config": "formal/release/ReleaseRollback_mutant_delay-rollback-floor.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "RollbackFloorProtectsSchema"
+          }
+        },
+        {
+          "name": "ignore-rollback-floor",
+          "config": "formal/release/ReleaseRollback_mutant_ignore-rollback-floor.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "ManualRollbackSelectsHistoricalTarget"
+          }
+        },
         {
           "name": "no-auto-heal",
           "config": "formal/release/ReleaseRollback_mutant_no-auto-heal.cfg",
@@ -473,20 +491,32 @@
       "wideTimeoutSeconds": 600,
       "coveredFiles": [
         {
+          "path": "infra/alchemy/src/release/contraction.ts",
+          "sha256": "36cbfa92a74706b690586b22c38807c56057d1fff99360977aecacc9fe51164b"
+        },
+        {
           "path": "infra/alchemy/src/release/ledger.ts",
-          "sha256": "fdc325ca79444142a52eb5d2171676b94c4a7cad38fadb0a76cf9606a7b10e73"
+          "sha256": "5d023c93b66823626a86f6fcf3d749e38cc9a9552d73a058e0e9af7babb1e831"
         },
         {
           "path": "infra/alchemy/src/release/orchestrator.ts",
-          "sha256": "9ae8289825964f1482bda84be413f97b77e840bdbb1ec43e4726331b9353b0f7"
+          "sha256": "2bd43723784dc3274bebe6282a0669d3469d53c036d3fb34a4212a5c440624c1"
         },
         {
           "path": "formal/release/ReleaseRollback.cfg",
-          "sha256": "22e397c2801c1eeffca62b78a675b8361045b8cb51a950513c9303854cd36a48"
+          "sha256": "84267c558a8f0f140eedd48791ff3f4d3faf668466dfcf969460c32fb28edddd"
         },
         {
           "path": "formal/release/ReleaseRollback.tla",
-          "sha256": "7c45aed2ce50d48d036c2a99a9c9159793b05f50a5b190c3004405b0dbce693a"
+          "sha256": "fd13d4bb92db63bf3010bff853c31c338c366da7ea66a12816d93c684714f3d6"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_delay-rollback-floor.cfg",
+          "sha256": "08dca64859c4d08cf69bcbeedd0debc127789552fd015ec6cd62afc95a670029"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_ignore-rollback-floor.cfg",
+          "sha256": "e1686ada5dfd5a95021130a95c3be6666d3559575eb8bb63e2a23f6f6e90c662"
         },
         {
           "path": "formal/release/ReleaseRollback_mutant_no-auto-heal.cfg",
@@ -526,13 +556,14 @@
         },
         {
           "path": "formal/release/ReleaseRollback_wide.cfg",
-          "sha256": "4ec63d6f13d06216cf270647b6a3a687bb84b39a5656ec5f09482abccacff692"
+          "sha256": "8c81e947bd800ab177392d0b53f8c76a2bedf6d092cd80c9ba04a12cba7ff00a"
         }
       ],
       "guardedSymbols": ["Start", "ManualRollback", "Restore", "Heal", "Commit"],
-      "bounds": "Base: two release or rollback claims and one crash. Wide: four claims and three crashes.",
+      "bounds": "Base: three release or rollback claims and one crash. Wide: four claims and three crashes.",
       "assumptions": [
-        "Schema only expands. Provider writes are serialized and rollback converges when uninterrupted."
+        "Release revisions are linearly ordered. The model over-approximates preflight by allowing any prerequisite at or before the active revision.",
+        "Runtime tests exercise the production promotion and soak gate. Provider writes are serialized and rollback converges when uninterrupted."
       ],
       "toolVersions": {
         "tla2tools": "1.7.4",
@@ -543,25 +574,41 @@
       "id": "release.replay",
       "skill": "verify-release-rollback",
       "tier": 1,
-      "syncCommit": "f5c1f8a7",
+      "syncCommit": "c4823649",
       "kind": "replay",
-      "replay": ["formal/release/release.replay.test.ts"],
+      "replay": ["formal/release/release.replay.test.ts", "infra/alchemy/test/release.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
         {
+          "path": "infra/alchemy/src/release/migrations.ts",
+          "sha256": "071050d966cb6ce31aeea9dae7dcac775664fd6db17c777cd6be5f0d2b01a24d"
+        },
+        {
+          "path": "infra/alchemy/src/release/migration-contracts.ts",
+          "sha256": "4d9a119849041d4fb9656507a2c4819d7e732ad4d790d4d6115b80809bb5de40"
+        },
+        {
+          "path": "infra/alchemy/test/release.test.ts",
+          "sha256": "68900a1e45ecb1de04dbd14a31c91d80068238f02d9a2b5b6b5030577415a0ed"
+        },
+        {
+          "path": "infra/alchemy/src/release/contraction.ts",
+          "sha256": "36cbfa92a74706b690586b22c38807c56057d1fff99360977aecacc9fe51164b"
+        },
+        {
           "path": "infra/alchemy/src/release/ledger.ts",
-          "sha256": "fdc325ca79444142a52eb5d2171676b94c4a7cad38fadb0a76cf9606a7b10e73"
+          "sha256": "5d023c93b66823626a86f6fcf3d749e38cc9a9552d73a058e0e9af7babb1e831"
         },
         {
           "path": "infra/alchemy/src/release/orchestrator.ts",
-          "sha256": "9ae8289825964f1482bda84be413f97b77e840bdbb1ec43e4726331b9353b0f7"
+          "sha256": "2bd43723784dc3274bebe6282a0669d3469d53c036d3fb34a4212a5c440624c1"
         },
         {
           "path": "formal/release/release.replay.test.ts",
-          "sha256": "8bb98014ae5492318f68ff75cdfc717b365618503a59cf5f6f08156129e92833"
+          "sha256": "e083cf4c91074c6f269c309d4b18caeaed3d99e814952d437d43d60641307c5d"
         }
       ],
-      "guardedSymbols": ["makeReleaseOrchestrator"],
+      "guardedSymbols": ["makeReleaseOrchestrator", "preflightContractions"],
       "bounds": "Selected release traces through the live orchestrator with in-memory provider ports.",
       "assumptions": [
         "The provider ports simulate a serialized ledger and consistent successful activation."
@@ -1926,7 +1973,7 @@
       "skill": "verify-deploy-config",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "d1cdd5fa",
+      "syncCommit": "fdbe7cd8",
       "command": "bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts ./test/runtime/google-oauth-config.test.ts",
       "coveredFiles": [
         {
@@ -2011,7 +2058,7 @@
         },
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "1cf55e9d8372cc66471a2e5c7bd2423b109b1696e8c66b6855f85a3f87d8a2a2"
+          "sha256": "7c70d6315e1425662bdc35c9e2ff803c2b815460a50b0db46ed4dba922acedf6"
         }
       ],
       "guardedSymbols": [

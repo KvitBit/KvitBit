@@ -13,16 +13,24 @@ import {
 } from "../../infra/alchemy/src/release/orchestrator";
 
 function manifest(releaseId: string): ReleaseManifest {
-  return { releaseId, imageDigest: releaseId, revision: releaseId, inputs: {} };
+  return {
+    releaseId,
+    imageDigest: releaseId,
+    revision: releaseId,
+    inputs: {},
+    sourceSha: releaseId,
+  };
 }
 
 const stable = manifest("stable");
 const candidate = manifest("candidate");
 const newer = manifest("newer");
+const contracted = manifest("contracted");
 const requiredSchema = new Map([
   [stable, 0],
   [candidate, 1],
   [newer, 1],
+  [contracted, 2],
 ]);
 
 function idle(): ReleaseLedger {
@@ -272,4 +280,80 @@ test("Observe → competing generation advances → stale Start is rejected", as
   );
   expect(ledger()).toEqual({ ...idle(), generation: "1" });
   expect(events).toEqual(["idle", "stale claim rejected"]);
+});
+
+function contractionFixture() {
+  const replay = fixture({
+    ...idle(),
+    lkgManifest: candidate,
+    history: [stable],
+    promotedAt: { [candidate.releaseId]: 0 },
+  });
+  const lineage = [stable.releaseId, candidate.releaseId, contracted.releaseId];
+  const ports: ReleasePorts = {
+    ...replay.ports,
+    isAncestor: (ancestor, descendant) =>
+      Effect.succeed(
+        lineage.includes(ancestor) && lineage.indexOf(ancestor) <= lineage.indexOf(descendant),
+      ),
+    migrations: {
+      ...replay.ports.migrations,
+      preflight: () =>
+        Effect.succeed({ pending: 1, contractionPrerequisites: [candidate.releaseId] }),
+    },
+  };
+  return { ...replay, ports };
+}
+
+test("contraction claim persists the floor before migration and keeps the compatible historical target", async () => {
+  const { ports, ledger } = contractionFixture();
+  const orchestrator = makeReleaseOrchestrator({
+    ...ports,
+    migrations: {
+      ...ports.migrations,
+      migrate: (target) =>
+        Effect.sync(() => {
+          expect(ledger().minRollbackSourceSha).toBe(candidate.sourceSha);
+        }).pipe(Effect.andThen(ports.migrations.migrate(target))),
+    },
+  });
+
+  await orchestrator.deploy(contracted).pipe(Effect.runPromise);
+  await expect(orchestrator.rollback(stable.releaseId).pipe(Effect.runPromise)).rejects.toThrow(
+    "absent from eligible release history",
+  );
+  expect((await orchestrator.rollback().pipe(Effect.runPromise)).lkgManifest).toEqual(candidate);
+  expect(ledger().minRollbackSourceSha).toBe(candidate.sourceSha);
+});
+
+test("migration failure after applying the contraction preserves the schema and floor", async () => {
+  const { ports, ledger, state } = contractionFixture();
+  const orchestrator = makeReleaseOrchestrator({
+    ...ports,
+    migrations: {
+      ...ports.migrations,
+      migrate: (target) =>
+        ports.migrations
+          .migrate(target)
+          .pipe(
+            Effect.andThen(Effect.fail(ReleaseError.make({ message: "lost migration response" }))),
+          ),
+    },
+  });
+
+  await expect(orchestrator.deploy(contracted).pipe(Effect.runPromise)).rejects.toThrow(
+    "lost migration response",
+  );
+  expect(ledger()).toMatchObject({
+    phase: "idle",
+    lkgManifest: candidate,
+    minRollbackSourceSha: candidate.sourceSha,
+  });
+  expect(state.schema).toBe(2);
+  await expect(orchestrator.rollback().pipe(Effect.runPromise)).rejects.toThrow(
+    "absent from eligible release history",
+  );
+  await expect(orchestrator.rollback(stable.releaseId).pipe(Effect.runPromise)).rejects.toThrow(
+    "absent from eligible release history",
+  );
 });

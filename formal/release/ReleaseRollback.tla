@@ -14,7 +14,8 @@ Init ==
          generation |-> 0, observed |-> 0, releases |-> 0, crashes |-> 0,
          lkg |-> Initial, candidate |-> Initial, services |-> Services(Initial), staged |-> Initial,
          history |-> <<>>, exclusions |-> {}, rollbackRequest |-> "none",
-         schema |-> 0, snapshot |-> -1, smoked |-> FALSE, postSmoked |-> FALSE]
+         schema |-> 0, schemaFloor |-> 0, rollbackFloor |-> 0,
+         contractionPrerequisite |-> 0, snapshot |-> -1, smoked |-> FALSE, postSmoked |-> FALSE]
 
 Observe ==
     /\ s.observed # s.generation
@@ -24,26 +25,38 @@ Start ==
     /\ s.phase = "idle"
     /\ s.releases < MaxReleases
     /\ s.observed = s.generation \/ Mutant = "no-cas-lock"
-    /\ \E migration \in 0..1:
-        s' = [s EXCEPT !.phase = "rolling_out", !.alive = TRUE,
+    /\ \E migration \in {"none", "expand", "contract"}:
+        \E prerequisite \in (IF migration = "contract" THEN 1..s.lkg.revision ELSE {0}):
+          s' = [s EXCEPT !.phase = "rolling_out", !.alive = TRUE,
               !.generation = s.observed + 1, !.releases = @ + 1,
-              !.candidate = Manifest(s.releases + 1, s.schema + migration),
-              !.rollbackRequest = "none",
-              !.step = IF migration = 0 THEN "stage" ELSE
-                        IF Mutant = "no-snapshot-before-migrate" THEN "migrate"
+              !.candidate = Manifest(s.releases + 1, s.schema + (IF migration = "none" THEN 0 ELSE 1)),
+              !.rollbackRequest = "none", !.contractionPrerequisite = prerequisite,
+              !.rollbackFloor = IF Mutant # "delay-rollback-floor" /\ prerequisite > s.rollbackFloor
+                                 THEN prerequisite ELSE @,
+              !.step = IF migration = "none" THEN "stage" ELSE
+                        IF Mutant = "no-snapshot-before-migrate" /\ migration = "expand" THEN "migrate"
                         ELSE "snapshot",
               !.snapshot = -1, !.smoked = FALSE, !.postSmoked = FALSE]
 
-EligibleHistory ==
+AboveRollbackFloor(entry) == entry.revision >= s.rollbackFloor
+
+DefaultHistory ==
     SelectSeq(s.history, LAMBDA entry: entry.revision \notin s.exclusions)
+
+EligibleHistory ==
+    SelectSeq(DefaultHistory, LAMBDA entry: AboveRollbackFloor(entry))
+
+SelectableHistory ==
+    IF Mutant = "ignore-rollback-floor" THEN DefaultHistory ELSE EligibleHistory
 
 ManualRollback ==
     /\ s.phase = "idle"
     /\ s.releases < MaxReleases
     /\ s.observed = s.generation
     /\ \E request \in {"default", "explicit"}, i \in DOMAIN s.history:
+        /\ AboveRollbackFloor(s.history[i]) \/ Mutant = "ignore-rollback-floor"
         /\ request = "default" =>
-            IF EligibleHistory = <<>> THEN FALSE ELSE s.history[i] = Head(EligibleHistory)
+            IF SelectableHistory = <<>> THEN FALSE ELSE s.history[i] = Head(SelectableHistory)
         /\ s' = [s EXCEPT !.phase = "rolling_back", !.step = "restore",
                   !.candidate = s.history[i], !.rollbackRequest = request,
                   !.postSmoked = FALSE, !.alive = TRUE,
@@ -53,9 +66,13 @@ Snapshot ==
     /\ s.step = "snapshot"
     /\ s' = [s EXCEPT !.step = "migrate", !.snapshot = s.schema]
 
+MigratedFloor ==
+    IF s.contractionPrerequisite > s.schemaFloor THEN s.contractionPrerequisite ELSE s.schemaFloor
+
 Migrate ==
     /\ s.step = "migrate"
-    /\ s' = [s EXCEPT !.step = "stage", !.schema = s.candidate.schema]
+    /\ s' = [s EXCEPT !.step = "stage", !.schema = s.candidate.schema,
+              !.schemaFloor = MigratedFloor]
 
 Stage ==
     /\ s.step = "stage"
@@ -63,6 +80,7 @@ Stage ==
               !.services.traffic = IF Mutant = "promote-before-smoke" THEN s.candidate ELSE @,
               !.services.runners = IF Mutant = "skip-runner-converge" THEN @ ELSE s.candidate,
               !.services.mail = s.candidate, !.services.alchemy = s.candidate,
+              !.rollbackFloor = IF Mutant = "delay-rollback-floor" THEN MigratedFloor ELSE @,
               !.staged = s.candidate]
 
 Smoke ==
@@ -98,6 +116,7 @@ Fail ==
         /\ s' = [s EXCEPT !.phase = "rolling_back", !.step = "restore",
                   !.candidate = s.lkg, !.postSmoked = FALSE,
                   !.schema = IF partial /\ s.step = "migrate" THEN s.candidate.schema ELSE @,
+                  !.schemaFloor = IF partial /\ s.step = "migrate" THEN MigratedFloor ELSE @,
                   !.services.runners = IF partial /\ s.step = "stage" THEN s.candidate ELSE @,
                   !.services.traffic = IF partial /\ s.step = "promote" THEN s.candidate ELSE @]
 
@@ -137,10 +156,20 @@ Next == Observe \/ Start \/ ManualRollback \/ Progress \/ Crash \/ Heal
 
 Spec == Init /\ [][Next]_s /\ WF_s(Observe) /\ WF_s(Heal) /\ WF_s(Progress)
 
-NoIncompatibleTraffic == s.services.traffic.schema <= s.schema
+NoIncompatibleTraffic ==
+    /\ s.services.traffic.schema <= s.schema
+    /\ s.services.traffic.revision >= s.schemaFloor
+
+RollbackFloorProtectsSchema ==
+    /\ s.schemaFloor <= s.rollbackFloor
+    /\ AboveRollbackFloor(s.lkg)
+
+RollbackFloorMonotonic == [][s.rollbackFloor' >= s.rollbackFloor]_s
 PureAlchemyConsistencyAtRest == s.phase = "idle" => s.services = Services(s.lkg)
 SchemaAdvanceHasSnapshot == s.schema' > s.schema => s.snapshot = s.schema
-RollbackLeavesSchema == s.phase = "rolling_back" => s.schema' = s.schema
+RollbackLeavesSchema ==
+    s.phase = "rolling_back" => /\ s.schema' = s.schema
+                                /\ s.schemaFloor' = s.schemaFloor
 CandidateSmokedBeforePromote ==
     (s.phase = "promoted" \/
      (s.phase = "rolling_out" /\ s.services.traffic = s.candidate) \/
@@ -150,7 +179,8 @@ ManualRollbackSelectsHistoricalTarget ==
     s.phase = "rolling_back" /\ s.rollbackRequest # "none" =>
         IF s.rollbackRequest = "default"
         THEN IF EligibleHistory = <<>> THEN FALSE ELSE s.candidate = Head(EligibleHistory)
-        ELSE \E i \in DOMAIN s.history: s.candidate = s.history[i]
+        ELSE /\ AboveRollbackFloor(s.candidate)
+             /\ \E i \in DOMAIN s.history: s.candidate = s.history[i]
 RunnerConvergedBeforePromote == s.phase = "promoted" => s.services.runners = s.candidate
 
 GenerationAdvances ==
