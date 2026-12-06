@@ -1,4 +1,3 @@
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 /**
  * Web/PWA Transfer (ui-port-contracts 5.3): XHR multipart upload (progress through
  * `xhr.upload`), fetch to a Blob for downloads, a new tab to open and Web Share with files, else
@@ -11,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as EffectRecord from "effect/Record";
 import * as EffectString from "effect/String";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
+import { mobileApiFetch, observeApiUpgrade } from "../../updates/app-version";
 import { blobOf } from "../capture/blob-store";
 import { tryPlatform } from "../platform-effect";
 import {
@@ -65,6 +65,7 @@ const upload = Effect.fn("WebTransfer.upload")(function* (
     };
     xhr.onload = () => {
       const body = parseJson(xhr.responseText);
+      observeApiUpgrade({ status: xhr.status, body });
       complete(
         isSuccess(xhr.status)
           ? done(body)
@@ -91,7 +92,7 @@ const download = Effect.fn("WebTransfer.download")(function* (
   target: TransferTarget,
   req: DownloadRequest,
 ) {
-  const fetch = yield* FetchHttpClient.Fetch;
+  const fetch = yield* mobileApiFetch;
   const body = req.json === undefined ? undefined : yield* jsonBody(req.json);
   const response = yield* fromMobilePromise(() =>
     fetch(apiUrl(target.origin, req.path, req.query), {

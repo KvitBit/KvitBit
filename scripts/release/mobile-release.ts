@@ -943,7 +943,7 @@ const cmdPublishApk = Effect.fn("MobileRelease.cmdPublishApk")(function* (argv: 
     return yield* ReleaseError.make({ message: "Missing APK path." });
   }
 
-  const releaseInfo: ReleaseInfo = {
+  const releaseInfo = {
     version,
     versionCode,
     releasedAt,
@@ -953,7 +953,7 @@ const cmdPublishApk = Effect.fn("MobileRelease.cmdPublishApk")(function* (argv: 
     signingCertSha256,
     minAndroidSdk: meta.minAndroidSdk,
     obtainiumUrl: obtainiumImportUrl(values.origin),
-  };
+  } satisfies ReleaseInfo;
 
   const apkKey = apkObjectKey(version);
   const infoKey = releaseInfoObjectKey(version);
@@ -1006,7 +1006,7 @@ const cmdPublishApk = Effect.fn("MobileRelease.cmdPublishApk")(function* (argv: 
     },
   );
 
-  let publishedReleaseInfo = releaseInfo;
+  let publishedReleaseInfo: ReleaseInfo = releaseInfo;
   if (infoOutcome === "exists") {
     const existingBytes = yield* readStorageObject(target, infoKey);
     const existing = parseReleaseInfo(new TextDecoder().decode(existingBytes));

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
-import { ReleaseInfo } from "@kvitbit/api-contract";
+import { MOBILE_COMPATIBILITY_FLOOR, ReleaseInfo } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -622,6 +622,27 @@ describe("android releases routes", () => {
       expect(body.versionCode).toBe(1010000);
       expect(body.apkUrl).toBe("/api/mobile/releases/1.10.0/apk");
       expect(body.obtainiumUrl).toBe(obtainiumImportUrl(ORIGIN));
+      expect(body).toMatchObject(MOBILE_COMPATIBILITY_FLOOR);
+    } finally {
+      await dispose();
+    }
+  });
+
+  test("GET /api/mobile/releases/latest takes the higher floor independently for native and JS", async () => {
+    const { minSupportedVersionCode, minSupportedJsApiVersion } = MOBILE_COMPATIBILITY_FLOOR;
+    const release = {
+      ...makeRelease("1.2.0", 1002000),
+      minSupportedVersionCode: minSupportedVersionCode + 1,
+      minSupportedJsApiVersion: minSupportedJsApiVersion - 1,
+    };
+    await putFile(releaseInfoKey("1.2.0"), encodeJson(release));
+    const { handler, dispose } = makeWebHandler();
+    try {
+      const res = await handler(new Request(`${ORIGIN}/api/mobile/releases/latest`));
+      expect(res.status).toBe(200);
+      const body = decodeReleaseInfo(await res.json()).pipe(Effect.runSync);
+      expect(body.minSupportedVersionCode).toBe(release.minSupportedVersionCode);
+      expect(body.minSupportedJsApiVersion).toBe(minSupportedJsApiVersion);
     } finally {
       await dispose();
     }

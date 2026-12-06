@@ -30,20 +30,8 @@ describe("planUpdateCheck", () => {
         platform: "android",
         otaUpdatesEnabled: true,
         dev: false,
-        installingPackageName: null,
       }),
     ).toEqual({ otaUpdate: true, nativeRelease: true });
-  });
-
-  test("skips native APK prompt when Obtainium or a store installed the app", () => {
-    expect(
-      planUpdateCheck({
-        platform: "android",
-        otaUpdatesEnabled: true,
-        dev: false,
-        installingPackageName: "dev.imranr.obtainium",
-      }),
-    ).toEqual({ otaUpdate: true, nativeRelease: false });
   });
 
   test("disables native APK checks on iOS and disables all checks on web or dev", () => {
@@ -52,7 +40,6 @@ describe("planUpdateCheck", () => {
         platform: "ios",
         otaUpdatesEnabled: true,
         dev: false,
-        installingPackageName: null,
       }),
     ).toEqual({ otaUpdate: true, nativeRelease: false });
     expect(
@@ -60,7 +47,6 @@ describe("planUpdateCheck", () => {
         platform: "web",
         otaUpdatesEnabled: true,
         dev: false,
-        installingPackageName: null,
       }),
     ).toEqual({ otaUpdate: false, nativeRelease: false });
     expect(
@@ -68,7 +54,6 @@ describe("planUpdateCheck", () => {
         platform: "android",
         otaUpdatesEnabled: true,
         dev: true,
-        installingPackageName: null,
       }),
     ).toEqual({ otaUpdate: false, nativeRelease: false });
   });

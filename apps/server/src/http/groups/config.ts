@@ -5,6 +5,7 @@ import {
   ATTACHMENT_TYPES,
   BRANDING_IMAGE_MAX_BYTES,
   BRANDING_IMAGE_TYPES,
+  MOBILE_COMPATIBILITY_FLOOR,
   type OAuthProviderId,
   THEME_JSON_MAX_BYTES,
 } from "@kvitbit/api-contract";
@@ -33,6 +34,7 @@ export const ConfigGroupLive = HttpApiBuilder.group(
         googleSignInEnabled: config.googleOAuth !== undefined,
         oauthProviders: enabledOAuthProviders(config),
         botProtection: config.botProtection,
+        mobile: MOBILE_COMPATIBILITY_FLOOR,
         analytics: {
           posthog:
             config.posthog === null

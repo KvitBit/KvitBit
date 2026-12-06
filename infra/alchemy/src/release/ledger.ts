@@ -10,10 +10,13 @@ export class ReleaseError extends Schema.TaggedError<
   cause: Schema.optionalKey(Schema.Unknown),
 }) {}
 
+const SourceCommit = Schema.String.check(Schema.isPattern(/^[a-f0-9]{40}$/));
+
 export const ReleaseManifest = Schema.Struct({
   releaseId: Schema.NonEmptyString,
   imageDigest: Schema.NonEmptyString,
   revision: Schema.NonEmptyString,
+  sourceSha: SourceCommit.pipe(Schema.optionalKey),
   // Store release settings only. Credentials and generated connection strings stay in Secret Manager.
   inputs: Schema.Record(Schema.String, Schema.String),
 });
@@ -32,6 +35,8 @@ const LedgerState = Schema.Struct({
   adopting: Schema.Boolean.pipe(Schema.optionalKey),
   attemptedReleases: Schema.Array(ReleaseManifest).pipe(Schema.optionalKey),
   rollbackExclusions: Schema.Array(Schema.NonEmptyString).pipe(Schema.optionalKey),
+  minRollbackSourceSha: SourceCommit.pipe(Schema.optionalKey),
+  promotedAt: Schema.Record(Schema.String, Schema.Finite).pipe(Schema.optionalKey),
 });
 export type LedgerState = typeof LedgerState.Type;
 export type ReleaseLedger = LedgerState & { readonly generation: string };

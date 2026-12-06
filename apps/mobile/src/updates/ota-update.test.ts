@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import * as Effect from "effect/Effect";
-import { findReadyUpdate, type OtaUpdateSource } from "./ota-update";
+import { findReadyUpdate, type OtaUpdateSource, reloadRequiredUpdate } from "./ota-update";
 
 type CheckResult = Awaited<ReturnType<OtaUpdateSource["checkForUpdateAsync"]>>;
 type FetchResult = Awaited<ReturnType<OtaUpdateSource["fetchUpdateAsync"]>>;
@@ -157,5 +157,46 @@ describe("findReadyUpdate", () => {
       () => Promise.reject(new Error("signature rejected")),
     );
     expect(await Effect.runPromise(findReadyUpdate(updates))).toBeUndefined();
+  });
+});
+
+describe("reloadRequiredUpdate", () => {
+  test("fetches and reloads a required JS update without an installer dependency", async () => {
+    const { calls, updates } = source(
+      () => Promise.resolve(available),
+      () => Promise.resolve(fetchedNew),
+    );
+    let reloaded = false;
+    await Effect.runPromise(
+      reloadRequiredUpdate(
+        {
+          ...updates,
+          reloadAsync: () => {
+            reloaded = true;
+            return Promise.resolve();
+          },
+        },
+        undefined,
+      ),
+    );
+    expect(calls).toEqual({ check: 1, fetch: 1 });
+    expect(reloaded).toBe(true);
+  });
+
+  test("keeps the gate in place if there is no compatible OTA update", async () => {
+    const { updates } = source(
+      () => Promise.resolve(unavailable),
+      () => Promise.resolve(fetchedNothingNew),
+    );
+    const exit = await Effect.runPromiseExit(
+      reloadRequiredUpdate(
+        {
+          ...updates,
+          reloadAsync: () => Promise.reject(new Error("Must not reload")),
+        },
+        undefined,
+      ),
+    );
+    expect(exit._tag).toBe("Failure");
   });
 });

@@ -9,7 +9,11 @@
  *   GET /api/mobile/releases/:version/apk
  *   GET /.well-known/assetlinks.json
  */
-import type { ReleaseInfo } from "@kvitbit/api-contract";
+import {
+  MOBILE_MIN_SUPPORTED_JS_API_VERSION,
+  MOBILE_MIN_SUPPORTED_VERSION_CODE,
+  type ReleaseInfo,
+} from "@kvitbit/api-contract";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Signature from "effect/crypto/Signature";
 import * as Effect from "effect/Effect";
@@ -213,6 +217,14 @@ const handleLatestRelease = (config: MobileConfigShape, storage: MobileStorageSh
     const payload: ReleaseInfo = {
       ...lookup.release,
       obtainiumUrl: obtainiumImportUrl(config.appOrigin),
+      minSupportedVersionCode: Math.max(
+        MOBILE_MIN_SUPPORTED_VERSION_CODE,
+        lookup.release.minSupportedVersionCode ?? 0,
+      ),
+      minSupportedJsApiVersion: Math.max(
+        MOBILE_MIN_SUPPORTED_JS_API_VERSION,
+        lookup.release.minSupportedJsApiVersion ?? 0,
+      ),
     };
 
     return HttpServerResponse.jsonUnsafe(payload, {

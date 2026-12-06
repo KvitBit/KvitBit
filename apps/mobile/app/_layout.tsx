@@ -28,28 +28,42 @@ import { ThemeProvider, useAppTheme } from "../src/theme/theme-provider";
 import { navigationTheme } from "../src/theme/theme-state";
 import { OverlayProvider } from "../src/ui/overlay";
 import { ScreenSkeleton } from "../src/ui/skeleton";
-import { LaunchUpdateScreen, UpdateBanner, useLaunchUpdate } from "../src/updates";
+import {
+  LaunchUpdateScreen,
+  RequiredUpdateScreen,
+  UpdateBannerView,
+  useAppUpdate,
+  useLaunchUpdate,
+  useRequiredUpdate,
+} from "../src/updates";
 
 // Keep the native splash up while the cold-start OTA check runs and session restores.
 fromMobilePromise(() => SplashScreen.preventAutoHideAsync()).pipe(Effect.ignore, forkMobileEffect);
 
 function Navigator() {
-  const launchUpdate = useLaunchUpdate();
+  const requirement = useRequiredUpdate();
+  const required = requirement !== undefined;
+  const launchUpdate = useLaunchUpdate(required);
+  const appUpdate = useAppUpdate({ initialReadyUpdate: launchUpdate.lateReadyUpdate, requirement });
   const session = useSession();
-  const { native } = useAppTheme();
-  const navTheme = useMemo(
-    () => navigationTheme({ native, base: native.dark ? DarkTheme : DefaultTheme }),
-    [native],
-  );
   useCaptureDrain(session.state.status);
   const restoring = session.state.status === "restoring";
   const splashReady =
-    launchUpdate.phase === "updating" || (launchUpdate.phase === "done" && !restoring);
+    required || launchUpdate.phase === "updating" || (launchUpdate.phase === "done" && !restoring);
 
   useEffect(() => {
     if (splashReady) SplashScreen.hide();
   }, [splashReady]);
 
+  if (required) {
+    return (
+      <RequiredUpdateScreen
+        activity={appUpdate.activity}
+        onAccept={appUpdate.accept}
+        onFallback={appUpdate.fallback}
+      />
+    );
+  }
   if (launchUpdate.phase === "checking") {
     return null;
   }
@@ -60,6 +74,21 @@ function Navigator() {
     return <ScreenSkeleton />;
   }
   const token = session.state.status === "signed-in" ? session.state.token : null;
+  return <AppRoutes token={token} appUpdate={appUpdate} />;
+}
+
+function AppRoutes({
+  token,
+  appUpdate,
+}: {
+  readonly token: string | null;
+  readonly appUpdate: ReturnType<typeof useAppUpdate>;
+}) {
+  const { native } = useAppTheme();
+  const navTheme = useMemo(
+    () => navigationTheme({ native, base: native.dark ? DarkTheme : DefaultTheme }),
+    [native],
+  );
   return (
     <NavigationThemeProvider value={navTheme}>
       <ApiProvider token={token}>
@@ -74,7 +103,13 @@ function Navigator() {
                 }}
               />
             </SystemNoticeFrame>
-            <UpdateBanner initialReadyUpdate={launchUpdate.lateReadyUpdate} />
+            <UpdateBannerView
+              prompt={appUpdate.prompt}
+              activity={appUpdate.activity}
+              onAccept={appUpdate.accept}
+              onDismiss={appUpdate.dismiss}
+              onFallback={appUpdate.fallback}
+            />
           </OverlayProvider>
         </NotificationsProvider>
       </ApiProvider>

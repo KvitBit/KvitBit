@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { generateId } from "@kvitbit/adapters/auth";
+import { APP_VERSION_HEADER, MOBILE_COMPATIBILITY_FLOOR } from "@kvitbit/api-contract";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -137,9 +138,37 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
     expect(await res.json()).toMatchObject({
       version: "1.2.3",
       botProtection: "none",
+      mobile: MOBILE_COMPATIBILITY_FLOOR,
       analytics: { posthog: null },
       features: { signUp: false, mcp: true, apiKeys: true },
     });
+  });
+
+  test("requires upgrades for outdated mobile clients on the versioned API", async () => {
+    harness = makeHarness();
+    const path = "/api/v1/workspaces";
+    const { minSupportedVersionCode, minSupportedJsApiVersion } = MOBILE_COMPATIBILITY_FLOOR;
+    for (const [version, reason] of [
+      [`${minSupportedVersionCode - 1}/0`, "native"],
+      [`${minSupportedVersionCode}/${minSupportedJsApiVersion - 1}`, "js"],
+    ] as const) {
+      const response = await harness.fetch(path, { headers: { [APP_VERSION_HEADER]: version } });
+      expect(response.status).toBe(426);
+      expect(await response.json()).toEqual({
+        _tag: "UpgradeRequired",
+        ...MOBILE_COMPATIBILITY_FLOOR,
+        reason,
+      });
+    }
+    const withoutHeader = await harness.fetch(path);
+    for (const version of [`${minSupportedVersionCode}/${minSupportedJsApiVersion}`, "invalid"]) {
+      const response = await harness.fetch(path, { headers: { [APP_VERSION_HEADER]: version } });
+      expect(response.status).toBe(withoutHeader.status);
+      expect(response.status).not.toBe(426);
+    }
+    const outdated = { headers: { [APP_VERSION_HEADER]: "0/0" } };
+    expect((await harness.fetch("/api/v1/config?from=update", outdated)).status).toBe(200);
+    expect((await harness.fetch("/healthz", outdated)).status).toBe(200);
   });
 
   test("GET /api/v1/config exposes the configured PostHog project via the first-party proxy path", async () => {

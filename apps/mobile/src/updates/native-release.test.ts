@@ -33,6 +33,15 @@ const sampleRelease = {
   obtainiumUrl: "https://apps.obtainium.imranr.dev/redirect?r=test",
 };
 
+const offer = {
+  version: sampleRelease.version,
+  versionCode: sampleRelease.versionCode,
+  apkUrl: sampleRelease.apkUrl,
+  apkSha256: sampleRelease.apkSha256,
+  sizeBytes: sampleRelease.sizeBytes,
+  obtainiumUrl: sampleRelease.obtainiumUrl,
+};
+
 const runCheck = (installedBuildVersion: string | null, respond: () => Response) =>
   Effect.runPromise(
     checkNativeRelease({
@@ -53,7 +62,7 @@ describe("checkNativeRelease", () => {
     );
     expect(result).toEqual({
       kind: "newer",
-      offer: { version: "0.2.0", versionCode: 2000, apkUrl: "/api/mobile/releases/0.2.0/apk" },
+      offer,
     });
   });
 
@@ -67,7 +76,7 @@ describe("checkNativeRelease", () => {
             headers: { "content-type": "application/json" },
           }),
       ),
-    ).toEqual({ kind: "current" });
+    ).toEqual({ kind: "current", release: offer });
 
     expect(
       await runCheck(
@@ -88,8 +97,6 @@ describe("checkNativeRelease", () => {
 });
 
 describe("nextNativeUpdate", () => {
-  const offer = { version: "0.2.0", versionCode: 2000, apkUrl: "/api/mobile/releases/0.2.0/apk" };
-
   test("replaces on newer, clears on current, and keeps previous on unknown", () => {
     expect(nextNativeUpdate(undefined, { kind: "newer", offer })).toEqual(offer);
     expect(nextNativeUpdate(offer, { kind: "unknown" })).toEqual(offer);
