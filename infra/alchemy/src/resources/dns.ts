@@ -156,7 +156,7 @@ const zoneRecords =
   (
     suffix: string,
     name: string,
-    type: "A" | "CAA" | "MX" | "TXT",
+    type: "A" | "CAA" | "CNAME" | "MX" | "TXT",
     rrdatas: Array<string> | NonNullable<AddressData>,
   ) =>
     DNS.ResourceRecordSet(`${id}-${suffix}`, { managedZone, name, type, ttl: 300, rrdatas });
@@ -176,6 +176,7 @@ const declareMailRecords = Effect.fnUntraced(function* (
     ["ResendDkimTxt", `resend._domainkey.${dnsName}`, "TXT", mail.resendDkimTxt],
     ["ResendSendMx", `send.${dnsName}`, "MX", mail.resendSendMx],
     ["ResendSendSpfTxt", `send.${dnsName}`, "TXT", mail.resendSendSpfTxt],
+    ["ResendRsendCname", `rsend.${dnsName}`, "CNAME", undefined],
     ["DmarcTxt", `_dmarc.${dnsName}`, "TXT", mail.dmarcTxt],
   ] as const;
   for (const [suffix, name, type, value] of authRecords) {
@@ -194,7 +195,7 @@ const resendRecordData = (
   resendRecords: ResendDomain["records"],
   dnsName: string,
   name: string,
-  type: "MX" | "TXT",
+  type: "CNAME" | "MX" | "TXT",
 ) => {
   const relativeName = Str.slice(0, -dnsName.length - 1)(name);
   const knownNames = [relativeName, Str.slice(0, -1)(name), name];
@@ -211,8 +212,14 @@ const resendRecordData = (
   );
 };
 
-const resendRrdata = (match: ResendDnsRecord, type: "MX" | "TXT", name: string) => {
+const normalizeFqdn = (raw: string): string => {
+  const host = Str.toLowerCase(Str.trim(raw));
+  return Str.endsWith(".")(host) ? host : `${host}.`;
+};
+
+const resendRrdata = (match: ResendDnsRecord, type: "CNAME" | "MX" | "TXT", name: string) => {
   if (type === "TXT") return Effect.succeed([formatCloudDnsTxt(unquoteResendTxt(match.value))]);
+  if (type === "CNAME") return Effect.succeed([normalizeFqdn(match.value)]);
   if (match.priority === undefined)
     return Effect.die(new Error(`Missing Resend MX priority for ${name}`));
   return Effect.succeed([normalizeMxRrdata(`${match.priority} ${match.value}`)]);
