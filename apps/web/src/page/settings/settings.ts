@@ -4,6 +4,7 @@
  * documentDefaults, reminders, team, apiKeys, connectedApps, dangerZone, plus Mobile More hub.
  * Contract: src/app/page.ts.
  */
+import { Command } from "@effect/ui";
 import { type ApiKeyId, READ_SCOPES, ThemePresetId, type ThemeSource } from "@kvitbit/api-contract";
 import {
   BankAccountId,
@@ -47,6 +48,8 @@ import type { MessageHandlers, PageContext, PageReturn } from "../../app/page";
 import * as Remote from "../../app/remote";
 import { reportExportKey, startReportExport } from "../../app/report-export";
 import { href } from "../../app/routing";
+import type { ImportMessage } from "../import/state";
+import { updateImport } from "../import/update";
 import { AddressBooks } from "./address-books";
 import { sCopy } from "./copy";
 import { BankAccount, WorkspaceDetail } from "./models";
@@ -843,6 +846,7 @@ export const init: {
   return {
     model: {
       route,
+      importWizard: { _tag: "Choose" },
       ...AddressBooks.startLoads({ start, section, ctx }),
       workspace: start(workspaceDetailSections.includes(section), cmdLoadWorkspace),
       bankAccounts: start(section === "bankAccounts", cmdLoadBankAccounts),
@@ -2151,6 +2155,7 @@ const dispatch = (
   const t = translator(ctx.locale);
   return Message.match(message, {
     ...pageHandlers(model, ctx),
+    Import: ({ message: importMessage }) => dispatchImport(model, ctx, wsId, importMessage),
     ...issuingEntityHandlers(model, ctx, t, wsId),
     ...taxRegimeHandlers(model, wsId),
     ...bankAccountHandlers(model, t, wsId),
@@ -2165,6 +2170,22 @@ const dispatch = (
     ...WorkspaceNotifications.handlers(model, ctx, wsId),
     ...dangerZoneHandlers(model, ctx, wsId),
   } satisfies UpdateHandlers);
+};
+
+const dispatchImport = (
+  model: Model,
+  ctx: PageContext,
+  wsId: WorkspaceId | undefined,
+  message: ImportMessage,
+): PageReturn<Model, Message> => {
+  if (model.route._tag !== "Settings" || model.route.section !== "importData") return { model };
+  const next = updateImport(model.importWizard, message, ctx, wsId);
+  return {
+    model: { ...model, importWizard: next.model },
+    commands: Arr.map(next.commands ?? [], (command) =>
+      Command.map(command, (reply) => Message.Import({ message: reply })),
+    ),
+  };
 };
 
 export const update: {

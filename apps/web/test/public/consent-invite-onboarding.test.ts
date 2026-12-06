@@ -395,6 +395,19 @@ describe("Workspace Onboarding Wizard (Screen 07)", () => {
       replace: true,
     });
 
+    const importing = Onboarding.update(m, Onboarding.Message.ClickedCreateAndImport(), ctx);
+    expect(importing.model.importAfterSetup).toBe(true);
+    const completedForImport = Onboarding.update(
+      { ...created.model, importAfterSetup: importing.model.importAfterSetup === true },
+      Onboarding.Message.CompletedSetup({ seq: 1, slug: wsView.slug }),
+      ctx,
+    );
+    expect(completedForImport.outMessage).toHaveProperty("destination", {
+      _tag: "Path",
+      path: "/w/novak-design-s-r-o/settings/import-data",
+      replace: true,
+    });
+
     // Failure path keeps wizard on step 5 with submitFailure
     const failed = Onboarding.update(
       creating.model,

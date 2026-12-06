@@ -34,6 +34,7 @@ import * as Schema from "effect/Schema";
 import { Failure } from "../../app/api";
 import { canManageWorkspaceSettings, type PageContext, RouteCases } from "../../app/page";
 import * as Remote from "../../app/remote";
+import { ImportMessage, Wizard } from "../import/state";
 import { BankAccount, WorkspaceDetail } from "./models";
 
 export const Route = Schema.Union([RouteCases.Settings, RouteCases.More]);
@@ -53,6 +54,7 @@ export const SETTINGS_SECTIONS: ReadonlyArray<SettingsSection> = [
   "notifications",
   "connectedApps",
   "addressBooks",
+  "importData",
   "dangerZone",
 ];
 
@@ -211,6 +213,7 @@ export type AddressBookDraft = typeof AddressBookDraft.Type;
 
 export const Model = Schema.Struct({
   route: Route,
+  importWizard: Wizard,
   workspace: Remote.remoteSchema(WorkspaceDetail),
   addressBooks: AddressBookView.pipe(Schema.Array, Remote.remoteSchema),
   contactsBackend: Remote.remoteSchema(ContactsBackendSetting),
@@ -254,6 +257,7 @@ export type Model = typeof Model.Type;
 // --- Messages -----------------------------------------------------------------------------------
 
 export const Message = UiSchema.TaggedEnum({
+  Import: { message: ImportMessage },
   GotAddressBooks: { seq: Remote.Seq, data: Schema.Array(AddressBookView) },
   FailedAddressBooks: { seq: Remote.Seq, failure: Failure },
   GotContactsBackend: { seq: Remote.Seq, data: ContactsBackendSetting },

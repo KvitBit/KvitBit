@@ -46,7 +46,6 @@ import {
 import * as Remote from "../../app/remote";
 import { href } from "../../app/routing";
 import type { Markup } from "../../ui/html";
-
 import { Icon } from "../../ui/icons.etsx";
 import {
   ActionButton,
@@ -65,6 +64,7 @@ import {
   TextField,
 } from "../../ui/kit.etsx";
 import { cn, ui } from "../../ui/styles";
+import { importHref } from "../import/access";
 import { callApi, failureMessage, slugifyName } from "./_shared.etsx";
 
 export const Route = RouteCases.Onboarding;
@@ -140,6 +140,7 @@ export const Model = Schema.Struct({
   setupDone: SetupProgress,
   draftReady: Schema.Boolean,
   interruptedWrite: Schema.Boolean,
+  importAfterSetup: Schema.optionalKey(Schema.Boolean),
 });
 export type Model = typeof Model.Type;
 
@@ -189,6 +190,7 @@ export const Message = UiSchema.TaggedEnum({
   GotAres: { seq: Remote.Seq, result: RegistryResult },
   FailedAres: { seq: Remote.Seq, failure: Failure },
   ClickedCreateWorkspace: {},
+  ClickedCreateAndImport: {},
   GotRequestKeys: {
     seq: Remote.Seq,
     createKey: Schema.NullOr(Schema.String),
@@ -841,6 +843,7 @@ const updateWizard = (
       model: { ...model, ares: Remote.fail(model.ares, seq, failure) },
     }),
     ClickedCreateWorkspace: () => submitWizard(model, ctx),
+    ClickedCreateAndImport: () => submitWizard(model, ctx, true),
     GotRequestKeys: (event) => applyWizardRequestKeys(model, ctx, event),
     CompletedCreate: (event) => completeWorkspaceCreation(model, ctx, event),
     FailedCreate: (event) => failWorkspaceCreation(model, event),
@@ -957,7 +960,11 @@ const applyAresResult = (
   };
 };
 
-const submitWizard = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+const submitWizard = (
+  model: Model,
+  ctx: PageContext,
+  importAfterSetup = model.importAfterSetup ?? false,
+): PageReturn<Model, Message> => {
   if (!model.draftReady || model.submitting || model.setupDone.series) return { model };
   for (const step of [1, 3, 4]) {
     const stepError = validateStep({ ...model, step }, ctx);
@@ -965,7 +972,14 @@ const submitWizard = (model: Model, ctx: PageContext): PageReturn<Model, Message
   }
   const seq = model.submitSeq + 1;
   return {
-    model: { ...model, submitSeq: seq, submitting: true, submitFailure: null, stepError: null },
+    model: {
+      ...model,
+      importAfterSetup,
+      submitSeq: seq,
+      submitting: true,
+      submitFailure: null,
+      stepError: null,
+    },
     commands: [
       browserCommand(
         "OnboardingRequestKeys",
@@ -1156,7 +1170,8 @@ const completeWorkspaceSetup = (
     },
     outMessage: Intent_.reloadSession({
       _tag: "Path",
-      path: href({ _tag: "Dashboard", ws: slug }),
+      path:
+        model.importAfterSetup === true ? importHref(slug) : href({ _tag: "Dashboard", ws: slug }),
       replace: true,
     }),
   };
@@ -1871,6 +1886,17 @@ const wizardStepActions = (
             />,
           ]
         : []}
+      {model.step === 5 && !workspaceCreated ? (
+        <Button
+          label={
+            ctx.locale === "cs"
+              ? "Vytvořit prostor a importovat data"
+              : "Create workspace and import data"
+          }
+          onClick={send(Message.ClickedCreateAndImport())}
+          disabled={model.submitting}
+        />
+      ) : null}
       {model.step < 5 ? (
         <Button
           label={t.t("common.action.next")}

@@ -13,6 +13,7 @@ import {
 } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n } from "@kvitbit/ui-port";
+import { importCopy } from "@kvitbit/ui-port/view-models";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
@@ -48,6 +49,7 @@ import {
   Tabs,
 } from "../../ui/kit.etsx";
 import { cn, ui } from "../../ui/styles";
+import { canOpenImport, importHref } from "../import/access";
 import {
   apiCommand,
   canRole,
@@ -397,7 +399,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
         selected={activeTabId(q)}
       />
       {renderFilters(send, locale, model, hasFilters)}
-      {renderList(send, locale, slug, model, hasFilters, canCreateDraft)}
+      {renderList(send, locale, slug, model, hasFilters, canCreateDraft, canOpenImport(ctx))}
     </Page>
   );
 };
@@ -568,6 +570,7 @@ const renderList = (
   model: Model,
   hasFilters: boolean,
   canCreateDraft: boolean,
+  canImport: boolean,
 ) => {
   const t = translator(locale);
   const headers = [
@@ -611,11 +614,16 @@ const renderList = (
         : canCreateDraft
           ? {
               action: (
-                <LinkButton
-                  label={txt(locale, "newInvoice")}
-                  href={href({ _tag: "DocumentNew", ws: slug, kind: "invoice" })}
-                  variant="primary"
-                />
+                <div class="flex flex-wrap justify-center gap-2">
+                  <LinkButton
+                    label={txt(locale, "newInvoice")}
+                    href={href({ _tag: "DocumentNew", ws: slug, kind: "invoice" })}
+                    variant="primary"
+                  />
+                  {canImport ? (
+                    <LinkButton label={importCopy(locale).title} href={importHref(slug)} />
+                  ) : null}
+                </div>
               ),
             }
           : {})}
