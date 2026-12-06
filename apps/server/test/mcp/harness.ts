@@ -30,6 +30,7 @@ import * as Statement from "effect/sql/Statement";
 import * as TestClock from "effect/testing/TestClock";
 import { PrincipalResolver } from "../../src/auth/PrincipalResolver";
 import { HttpConfigTest, type RateLimiter, RateLimiterSql } from "../../src/http";
+import { DeprecationHeadersLive } from "../../src/http/edge/deprecation";
 import { EdgeMiddlewareLive } from "../../src/http/edge/middleware";
 import { SchemaErrorsLive } from "../../src/http/edge/response";
 import { BrandingGroupLive } from "../../src/http/groups/branding";
@@ -204,7 +205,7 @@ export const makeMcpHarness = (options: McpHarnessOptions = {}) => {
       ImportsGroupLive,
     ]),
     HttpRouter.provideRequest(Digest.layerWebCrypto),
-    Layer.provide([EdgeMiddlewareLive, SchemaErrorsLive]),
+    Layer.provide([DeprecationHeadersLive, EdgeMiddlewareLive, SchemaErrorsLive]),
   );
   const app = Layer.merge(McpRoutesLive, testRoutes).pipe(
     Layer.provide([

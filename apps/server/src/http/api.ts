@@ -5,6 +5,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpApiScalar from "effect/http-api/HttpApiScalar";
 import * as Layer from "effect/Layer";
+import { DeprecationHeadersLive } from "./edge/deprecation";
 import { EdgeMiddlewareLive } from "./edge/middleware";
 import { SchemaErrorsLive } from "./edge/response";
 import { AddressBooksGroupLive } from "./groups/addressBooks";
@@ -61,7 +62,7 @@ const ApiGroupsLive = Layer.mergeAll(
   ImportsGroupLive,
   AddressBooksGroupLive,
   WorkspaceNotificationsGroupLive,
-).pipe(Layer.provide([EdgeMiddlewareLive, SchemaErrorsLive]));
+).pipe(Layer.provide([DeprecationHeadersLive, EdgeMiddlewareLive, SchemaErrorsLive]));
 
 /** Registers the HttpApi, OpenAPI document, and public API reference. */
 export const ApiRoutesLive = Layer.merge(

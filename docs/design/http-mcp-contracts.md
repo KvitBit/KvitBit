@@ -1218,6 +1218,18 @@ The [HTTP capability map](../../apps/server/src/http/coreCapabilities.ts) connec
 - `IssueCode` and `Action` are emitted as enums, so integrators can switch on them.
 - MCP tools are not in the OpenAPI document. Section 6.5 is their contract.
 
+### 3.8 REST versioning and deprecation
+
+The REST URL carries the major version, such as `/api/v1`. Backward-compatible additions, including new endpoints and optional fields, can ship within that version. Clients should tolerate new response fields. Changes that break existing clients, such as removing a field or requiring a previously optional input, ship in a new major version. During pre-GA, an in-place break requires an explicit override and an increase in the minimum supported mobile version. General availability disables in-place overrides. See [ADR 0013](../adr/0013-api-mobile-and-schema-deprecation-policy.md).
+
+Publish a retirement notice at least 90 days before removing a REST endpoint or major version, including during pre-GA. Name the affected operations, planned shutdown date, and migration steps. The notice can precede the effective deprecation date. Keep deprecated operations supported until their scheduled retirement. The public policy is available at `/docs/api` and `/docs/api.md`, with entries in `/llms.txt` and OpenAPI `info.description`.
+
+Apply `.annotateMerge(deprecateEndpoint({ deprecatedAt, sunset }))` on each affected endpoint. To set the same schedule for every endpoint in a group, use `annotateEndpointsMerge`. Use UTC timestamps for `deprecatedAt` and `sunset.at`. For an announced shutdown, set `sunset.notice` to the absolute HTTP or HTTPS URL of the retirement notice. Omit `sunset` when there is no scheduled shutdown. The helper also sets the OpenAPI operation's `deprecated` flag.
+
+- `Deprecation` carries the effective deprecation date as a Structured Field Date, such as `@1798761600`. See [RFC 9745](https://www.rfc-editor.org/rfc/rfc9745.html#section-2).
+- `Sunset` carries the scheduled shutdown as an IMF-fixdate in GMT. The sunset cannot precede the deprecation date. See [RFC 8594](https://www.rfc-editor.org/rfc/rfc8594.html#section-3).
+- `Link: <https://example.com/migrate>; rel="sunset"` points to the retirement notice. The edge appends the entry to any existing `Link` values. See [RFC 8594](https://www.rfc-editor.org/rfc/rfc8594.html#section-6).
+
 ---
 
 ## 4. Worked exchanges

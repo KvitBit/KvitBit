@@ -17,7 +17,7 @@ const markdownLink =
   /<link\b(?=[^>]*\brel\s*=\s*["']alternate["'])(?=[^>]*\btype\s*=\s*["']text\/markdown["'])[^>]*>/gi;
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
-const escapeHtml = (text: string) =>
+export const escapeHtml = (text: string) =>
   Str.replaceAll(
     '"',
     "&quot;",

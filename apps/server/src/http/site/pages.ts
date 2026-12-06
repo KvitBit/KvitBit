@@ -3,6 +3,8 @@ import {
   MCP_RESOURCES,
   mcpToolDiscovery,
   OAUTH_SCOPES_SUPPORTED,
+  REST_API_POLICY_PATH,
+  REST_API_POLICY_TITLE,
 } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 
@@ -48,6 +50,7 @@ const mcpDocs = (
 
 - [OAuth protected resource metadata](${origin}/.well-known/oauth-protected-resource/mcp)
 - [REST API OpenAPI document](${origin}/api/v1/openapi.json)
+- [${REST_API_POLICY_TITLE}](${origin}${REST_API_POLICY_PATH}.md)
 
 ### Remote MCP tools
 
@@ -161,6 +164,7 @@ ${Arr.join(
 - [Remote MCP](${origin}${MCP_PATH}): Streamable HTTP endpoint.
 - [WebMCP](${origin}/docs/mcp.md#webmcp): Public tools include ${Arr.join(webMcpTools.public, ", ")}. Signed-in workspace tools include ${Arr.join(webMcpTools.workspace, ", ")}.
 - [REST API](${origin}/api/v1/openapi.json): OpenAPI document.
+- [${REST_API_POLICY_TITLE}](${origin}${REST_API_POLICY_PATH}.md)
 - [API catalog](${origin}/.well-known/api-catalog): API endpoints and documentation.
 - [AI catalog](${origin}/.well-known/ai-catalog.json): MCP server discovery.
 - [MCP server card](${origin}${MCP_PATH}/server-card): MCP connection metadata.
