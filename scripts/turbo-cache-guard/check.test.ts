@@ -214,6 +214,18 @@ describe("helpers", () => {
     expect(parseBunTestTargets("vitest run")).toMatchObject({ kind: "invalid" });
   });
 
+  test("parseBunTestTargets accepts leading environment assignments", () => {
+    expect(
+      parseBunTestTargets(
+        'BUN_JSC_useFTLJIT=false LABEL="stack tests" bun test test/stack.test.ts',
+      ),
+    ).toEqual({ kind: "targets", targets: ["test/stack.test.ts"] });
+    expect(parseBunTestTargets("MODE=test;true bun test test/stack.test.ts")).toMatchObject({
+      kind: "invalid",
+    });
+    expect(parseBunTestTargets("MODE=test vitest run")).toMatchObject({ kind: "invalid" });
+  });
+
   test("matchesTurboInputs respects $TURBO_DEFAULT$, negations, and $TURBO_ROOT$", () => {
     expect(
       matchesTurboInputs(

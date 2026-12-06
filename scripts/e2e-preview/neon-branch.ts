@@ -25,7 +25,6 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
-import * as Str from "effect/String";
 
 const NEON_API = "https://console.neon.tech/api/v2";
 
@@ -51,11 +50,15 @@ const OperationDetailSchema = Schema.Struct({
 });
 const ConnectionUriSchema = Schema.Struct({ uri: Schema.String });
 const BranchListSchema = Schema.Struct({
+  pagination: Schema.optional(
+    Schema.Struct({ next: Schema.String.pipe(Schema.NullOr, Schema.optional) }),
+  ),
   branches: Schema.Array(
     Schema.Struct({
       id: Schema.String,
       name: Schema.String,
       created_at: Schema.String,
+      parent_id: Schema.optional(Schema.String),
       default: Schema.optional(Schema.Boolean),
       protected: Schema.optional(Schema.Boolean),
     }),
@@ -233,13 +236,15 @@ const createBranch = Effect.fn("NeonBranch.create")(function* (apiKey: string, p
     CreatedBranchSchema,
   );
 
+  const branchId = created.branch.id;
+  yield* writeGithubOutput([["branch_id", branchId]]);
+
   const ops = created.operations ?? [];
   yield* Effect.forEach(ops, (op) => waitForOperation(apiKey, projectId, op.id), {
     concurrency: 1,
     discard: true,
   });
 
-  const branchId = created.branch.id;
   const baseQuery = `branch_id=${encodeURIComponent(branchId)}&database_name=neondb&role_name=neondb_owner`;
   const direct = yield* neonGet(
     apiKey,
@@ -261,7 +266,6 @@ const createBranch = Effect.fn("NeonBranch.create")(function* (apiKey: string, p
   yield* resetPreviewSchemas(directUrl);
 
   yield* writeGithubOutput([
-    ["branch_id", branchId],
     ["database_url", pooledUrl],
     ["database_direct_url", directUrl],
   ]);
@@ -274,15 +278,31 @@ const deleteBranch = Effect.fn("NeonBranch.delete")(function* (apiKey: string, p
   yield* Console.log(`Deleted Neon preview branch ${branchId}`);
 });
 
+const previewBranchName = /^preview-r[0-9]+-[0-9]+$/;
+
 const reapBranches = Effect.fn("NeonBranch.reap")(function* (apiKey: string, projectId: string) {
   const maxAgeMinutes = yield* Config.Int("MAX_AGE_MINUTES").pipe(Config.withDefault(120));
   const nowMs = yield* Clock.currentTimeMillis;
   const cutoffMs = nowMs - maxAgeMinutes * 60_000;
-  const { branches } = yield* neonGet(apiKey, `/projects/${projectId}/branches`, BranchListSchema);
+  const parentBranchId = yield* Config.String("PREVIEW_NEON_PARENT_BRANCH_ID");
+  const path = `/projects/${projectId}/branches`;
+  const branches: (typeof BranchListSchema.Type.branches)[number][] = [];
+  let cursor: string | undefined;
+  const seenCursors = new Set<string>();
+  do {
+    const query = cursor === undefined ? "" : `?cursor=${encodeURIComponent(cursor)}`;
+    const page = yield* neonGet(apiKey, `${path}${query}`, BranchListSchema);
+    branches.push(...page.branches);
+    cursor = page.pagination?.next || undefined;
+    if (cursor !== undefined && seenCursors.has(cursor)) {
+      return yield* NeonApiError.make({ message: "Neon repeated the branch pagination cursor" });
+    }
+    if (cursor !== undefined) seenCursors.add(cursor);
+  } while (cursor !== undefined);
 
   const stale = Arr.filter(branches, (branch) => {
     if (branch.default === true || branch.protected === true) return false;
-    if (!Str.startsWith("preview-")(branch.name)) return false;
+    if (branch.parent_id !== parentBranchId || !previewBranchName.test(branch.name)) return false;
     const createdAtMs = Date.parse(branch.created_at);
     return Number.isFinite(createdAtMs) && createdAtMs <= cutoffMs;
   });

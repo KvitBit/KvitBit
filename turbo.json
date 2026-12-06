@@ -450,6 +450,9 @@
       ],
       "cache": false
     },
+    "//#typecheck:e2e": {
+      "cache": false
+    },
     "//#typecheck:scripts": {
       "inputs": [
         "issue-pool.config.ts",

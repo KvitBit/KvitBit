@@ -16,8 +16,9 @@ test.describe("Group 2: Workspace onboarding, switching, team & ownership", () =
     browser,
   }) => {
     const mailpit = new MailpitClient(env);
-    const owner = await bootstrapVerifiedUser(env, "workspace-team", "owner");
-    const member = await bootstrapVerifiedUser(env, "workspace-team", "member");
+    const attempt = test.info().retry;
+    const owner = await bootstrapVerifiedUser(env, "workspace-team", `owner-${attempt}`);
+    const member = await bootstrapVerifiedUser(env, "workspace-team", `member-${attempt}`);
     const ownerCtx = await openSignedInContext(browser, env, owner);
     const memberCtx = await openSignedInContext(browser, env, member);
     const ownerPage = await ownerCtx.newPage();
@@ -51,12 +52,17 @@ test.describe("Group 2: Workspace onboarding, switching, team & ownership", () =
       });
 
       await test.step("2.4 & 2.5 invite member via real API + Mailpit E04 and accept invitation", async () => {
+        const seen = new Set((await mailpit.search(`to:${member.email}`)).map((item) => item.ID));
         const inviteRes = await owner.api.post(`/api/v1/workspaces/${ws1.id}/invitations`, {
           data: { email: member.email, role: "admin" },
         });
         expect(inviteRes.ok(), `invite failed: ${await inviteRes.text()}`).toBe(true);
 
-        const inviteEmail = await mailpit.waitForMessage({ to: member.email });
+        const inviteEmail = await mailpit.waitForMessage({
+          to: member.email,
+          afterMessageIds: seen,
+          subjectIncludes: ws1.name,
+        });
         const inviteUrl = findEmailLink(inviteEmail, (url) => url.includes("/invite/"));
         await memberPage.goto(inviteUrl, { waitUntil: "domcontentloaded" });
         const joinBtn = memberPage.getByRole("button", { name: joinButtonPattern });
@@ -91,7 +97,7 @@ test.describe("Group 2: Workspace onboarding, switching, team & ownership", () =
 
         // 2.8 Transfer ownership to admin, then old owner leaves (2.7)
         const transfer = await owner.api.post(`/api/v1/workspaces/${ws1.id}/ownership-transfer`, {
-          data: { toUserId: invited.userId },
+          data: { to: invited.userId },
         });
         expect(transfer.ok(), `transfer failed: ${await transfer.text()}`).toBe(true);
 
@@ -100,7 +106,9 @@ test.describe("Group 2: Workspace onboarding, switching, team & ownership", () =
       });
 
       await test.step("2.9 soft-delete (close) secondary workspace", async () => {
-        const closeRes = await owner.api.post(`/api/v1/workspaces/${ws2.id}/close`);
+        const closeRes = await owner.api.post(`/api/v1/workspaces/${ws2.id}/close`, {
+          data: { confirmName: ws2.name },
+        });
         expect(closeRes.ok(), `close workspace failed: ${await closeRes.text()}`).toBe(true);
       });
     } finally {

@@ -107,11 +107,17 @@ const previewLabels = (config: PreviewStackConfig) => ({
 
 /**
  * Container-Optimized OS startup script for the disposable preview VM:
- * 1. Opens host iptables for Effect Cluster RPC (34431), VPC SMTP (1025), and authenticated Mailpit HTTP API (8025).
+ * 1. Opens host iptables for Effect Cluster RPC (34431), VPC SMTP (1025), and binds Mailpit HTTP to loopback.
  * 2. Starts Mailpit (`axllent/mailpit`) on `--network host` with Basic Auth (`e2e:<password>`).
  * 3. Authenticates Docker to Artifact Registry and starts `kvitbit worker` (`cluster` mode) pointing at local Mailpit SMTP.
  */
-const buildPreviewRunnerStartupScript = (config: PreviewStackConfig, blobsBucket: string) => {
+export const buildPreviewRunnerStartupScript = ({
+  config,
+  blobsBucket,
+}: {
+  config: PreviewStackConfig;
+  blobsBucket: string;
+}) => {
   const names = previewResourceNames(config);
   const arHost = `${config.region}-docker.pkg.dev`;
   return `#!/bin/bash
@@ -123,13 +129,12 @@ HOST_IP="$(curl -fsS -H 'Metadata-Flavor: Google' http://metadata.google.interna
 # Open COS host firewall for cluster RPC, private SMTP, and authenticated Mailpit HTTP API.
 iptables -C INPUT -p tcp -s 10.20.0.0/20 --dport 34431 -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp -s 10.20.0.0/20 --dport 34431 -j ACCEPT
 iptables -C INPUT -p tcp -s 10.20.0.0/20 --dport 1025 -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp -s 10.20.0.0/20 --dport 1025 -j ACCEPT
-iptables -C INPUT -p tcp --dport 8025 -j ACCEPT 2>/dev/null || iptables -I INPUT -p tcp --dport 8025 -j ACCEPT
 
 # Start Mailpit (SMTP sink + authenticated HTTP inspection API)
 docker rm -f kvitbit-mailpit 2>/dev/null || true
 docker run -d --name kvitbit-mailpit --restart unless-stopped --network host \\
   -e "MP_SMTP_BIND_ADDR=0.0.0.0:1025" \\
-  -e "MP_UI_BIND_ADDR=0.0.0.0:8025" \\
+  -e "MP_UI_BIND_ADDR=127.0.0.1:8025" \\
   -e "MP_UI_AUTH=e2e:${config.mailpitPassword}" \\
   -e "MP_SMTP_AUTH_ACCEPT_ANY=1" \\
   -e "MP_SMTP_AUTH_ALLOW_INSECURE=1" \\
@@ -205,7 +210,7 @@ export const declarePreviewStack = Effect.fn("KvitbitPreviewStack.declare")(func
     serviceAccount: names.runtimeServiceAccount,
     oauthScopes: ["https://www.googleapis.com/auth/cloud-platform"],
     metadata: {
-      "startup-script": buildPreviewRunnerStartupScript(config, names.blobsBucket),
+      "startup-script": buildPreviewRunnerStartupScript({ config, blobsBucket: names.blobsBucket }),
     },
   });
 

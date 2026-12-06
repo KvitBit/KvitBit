@@ -1,11 +1,14 @@
 import { expect, request as playwrightRequest, test } from "@playwright/test";
 import { loadE2EEnvironment } from "../env";
 import {
-  bootstrapVerifiedUser,
+  bootstrapContact,
   bootstrapWorkspace,
+  loadSharedUser,
   openSignedInContext,
 } from "../helpers/bootstrap";
 import { ApiKeyCreatedSchema, decodeJson, UnknownArraySchema } from "../helpers/decode";
+
+import { authorizeMcp, checkMcpWorkspace, revokeMcp } from "../helpers/remote-mcp";
 
 const env = loadE2EEnvironment();
 const webMcpDraftToolPattern = /kvitbit_create_invoice_draft/;
@@ -14,7 +17,7 @@ test.describe("Group 10: Settings, API Keys, Remote MCP discovery & WebMCP", () 
   test("10.1–10.10 issuing entity, bank accounts, branding, numbering series, API key lifecycle, /mcp & WebMCP", async ({
     browser,
   }) => {
-    const user = await bootstrapVerifiedUser(env, "settings-api-mcp");
+    const user = await loadSharedUser(env);
     const ws = await bootstrapWorkspace(user, {
       name: `Settings & API ${env.runId}`,
       taxRegime: "vat_payer",
@@ -24,8 +27,13 @@ test.describe("Group 10: Settings, API Keys, Remote MCP discovery & WebMCP", () 
 
     try {
       await test.step("10.1–10.6 settings pages render and persist issuing entity, bank account & branding", async () => {
+        const current = await user.api.get(`/api/v1/workspaces/${ws.id}`);
+        expect(current.ok(), await current.text()).toBe(true);
+        const workspaceEtag = current.headers()["etag"] ?? "";
+        expect(workspaceEtag).not.toBe("");
         const entityRes = await user.api.patch(`/api/v1/workspaces/${ws.id}/issuing-entity`, {
-          data: { emailSenderName: `Kvitbit ${env.runId}` },
+          headers: { "if-match": workspaceEtag },
+          data: { name: `Kvitbit ${env.runId}` },
         });
         expect(entityRes.ok(), `update issuing entity failed: ${await entityRes.text()}`).toBe(
           true,
@@ -33,7 +41,7 @@ test.describe("Group 10: Settings, API Keys, Remote MCP discovery & WebMCP", () 
 
         const bankRes = await user.api.post(`/api/v1/workspaces/${ws.id}/bank-accounts`, {
           data: {
-            label: "EUR Account",
+            name: "EUR Account",
             currency: "EUR",
             iban: "DE89370400440532013000",
             bic: "COBADEFFXXX",
@@ -42,8 +50,13 @@ test.describe("Group 10: Settings, API Keys, Remote MCP discovery & WebMCP", () 
         });
         expect(bankRes.ok(), `create EUR bank account failed: ${await bankRes.text()}`).toBe(true);
 
+        const branding = await user.api.get(`/api/v1/workspaces/${ws.id}/branding`);
+        expect(branding.ok(), await branding.text()).toBe(true);
+        const brandingEtag = branding.headers()["etag"] ?? "";
+        expect(brandingEtag).not.toBe("");
         const brandingRes = await user.api.patch(`/api/v1/workspaces/${ws.id}/branding`, {
-          data: { defaultTemplate: "modern_minimal" },
+          headers: { "if-match": brandingEtag },
+          data: { pdfTemplate: "modern_minimal" },
         });
         expect(brandingRes.ok(), `update branding failed: ${await brandingRes.text()}`).toBe(true);
 
@@ -57,6 +70,7 @@ test.describe("Group 10: Settings, API Keys, Remote MCP discovery & WebMCP", () 
         const createKey = await user.api.post(`/api/v1/workspaces/${ws.id}/api-keys`, {
           data: {
             name: "E2E Automation Key",
+            access: "custom",
             scopes: ["documents:read", "contacts:read"],
           },
         });
@@ -73,7 +87,7 @@ test.describe("Group 10: Settings, API Keys, Remote MCP discovery & WebMCP", () 
           expect(docsRes.ok()).toBe(true);
 
           const revokeRes = await user.api.delete(
-            `/api/v1/workspaces/${ws.id}/api-keys/${created.id}`,
+            `/api/v1/workspaces/${ws.id}/api-keys/${created.key.id}`,
           );
           expect(revokeRes.ok()).toBe(true);
 
@@ -84,9 +98,20 @@ test.describe("Group 10: Settings, API Keys, Remote MCP discovery & WebMCP", () 
         }
       });
 
-      await test.step("10.8–10.10 MCP OAuth discovery (401 + metadata), /docs/mcp & llms.txt", async () => {
+      await test.step("10.8–10.10 MCP OAuth consent, workspace tool, revocation, /docs/mcp & llms.txt", async () => {
         const mcpUnauth = await page.request.post("/mcp", { data: {} });
         expect(mcpUnauth.status()).toBe(401);
+        const origin = new URL(env.baseUrl).origin;
+        const metadata = await page.request.get("/.well-known/oauth-protected-resource/mcp");
+        expect(metadata.ok()).toBe(true);
+        expect(await metadata.json()).toMatchObject({ resource: `${origin}/mcp` });
+        const contact = await bootstrapContact(user, ws.id, env, "settings-api-mcp");
+        const grant = await authorizeMcp(user.api, origin, ws.id);
+        try {
+          await checkMcpWorkspace(page.request, grant.token, ws.id, contact.id);
+        } finally {
+          await revokeMcp(user.api, ws.id, grant);
+        }
 
         const llms = await page.request.get("/llms.txt");
         expect(llms.ok()).toBe(true);

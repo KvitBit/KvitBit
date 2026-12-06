@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import { expect, test as setup } from "@playwright/test";
 import { loadE2EEnvironment } from "./env";
+import { saveSharedUser } from "./helpers/bootstrap";
 import { MailpitClient } from "./helpers/mailpit";
 
 /**
@@ -26,6 +27,10 @@ setup("verify preview readiness and initialize run context", async ({ request })
   const mailpit = new MailpitClient(env);
   const info = await mailpit.info();
   expect(info.Version).toBeTruthy();
+
+  if (env.selectedFlows.some((flow) => flow !== "public-auth" && flow !== "workspace-team")) {
+    await saveSharedUser(env);
+  }
 
   fs.writeFileSync(
     env.runContextPath,

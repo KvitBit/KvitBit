@@ -28,6 +28,7 @@ jobs:
       GCP_REGION: ${{ vars.PREVIEW_GCP_REGION }}
       GCP_ZONE: ${{ vars.PREVIEW_GCP_ZONE }}
       PREVIEW_NEON_PROJECT_ID: ${{ vars.PREVIEW_NEON_PROJECT_ID }}
+      PREVIEW_NEON_PARENT_BRANCH_ID: ${{ vars.PREVIEW_NEON_PARENT_BRANCH_ID }}
       MAX_AGE_MINUTES: "120"
     steps:
       - uses: actions/checkout@v4
@@ -37,6 +38,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2
+
+      - run: bun install --frozen-lockfile
 
       - uses: google-github-actions/auth@v3
         with:
@@ -50,6 +53,7 @@ jobs:
         run: bun scripts/e2e-preview/reap-gcp.ts
 
       - name: Reap stale Neon preview branches
+        if: ${{ !cancelled() }}
         env:
           NEON_PREVIEW_API_KEY: ${{ secrets.NEON_PREVIEW_API_KEY }}
         run: bun scripts/e2e-preview/neon-branch.ts reap

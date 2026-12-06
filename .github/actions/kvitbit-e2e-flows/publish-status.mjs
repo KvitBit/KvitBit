@@ -15,24 +15,61 @@ import { ghApi, ghWorkflowDispatch } from "./gh.mjs";
 const repo = `repos/${process.env.GITHUB_REPOSITORY}`;
 const runUrl = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
 
-const postStatus = async (sha, state, description, targetUrl = runUrl) => {
+const postStatus = async (sha, state, description, context = KVITBIT_E2E_STATUS_CONTEXT) => {
   await ghApi(`${repo}/statuses/${sha}`, {
     method: "POST",
     body: {
       state,
-      context: KVITBIT_E2E_STATUS_CONTEXT,
+      context,
       description: description.slice(0, 140),
-      target_url: targetUrl,
+      target_url: runUrl,
     },
   });
 };
 
-const readPassedFlowsForSha = async (sha) => {
-  const combined = await ghApi(`${repo}/commits/${sha}/status`);
-  const statuses = Array.isArray(combined?.statuses) ? combined.statuses : [];
-  const existing = statuses.find((s) => s.context === KVITBIT_E2E_STATUS_CONTEXT);
-  if (existing === undefined || existing.state !== "success") return [];
-  return parsePassedFlowsFromStatusDescription(existing.description);
+const flowContext = (flow) => `${KVITBIT_E2E_STATUS_CONTEXT} / ${flow}`;
+const postFlow = (sha, flow, state) => postStatus(sha, state, flow, flowContext(flow));
+
+const readFlowStates = async (sha) => {
+  const combined = await ghApi(`${repo}/commits/${sha}/status?per_page=100`);
+  const statuses = combined?.statuses ?? [];
+  const aggregate = statuses.find((status) => status.context === KVITBIT_E2E_STATUS_CONTEXT);
+  const states = new Map(
+    aggregate?.state === "success"
+      ? parsePassedFlowsFromStatusDescription(aggregate.description).map((flow) => [
+          flow,
+          "success",
+        ])
+      : [],
+  );
+  const prefix = `${KVITBIT_E2E_STATUS_CONTEXT} / `;
+  for (const status of statuses) {
+    if (status.context.startsWith(prefix))
+      states.set(status.context.slice(prefix.length), status.state);
+  }
+  return states;
+};
+
+const reconcile = async (sha, body) => {
+  const parsed = parsePrBodyE2EFlows(body);
+  if (!parsed.ok) {
+    await postStatus(sha, "failure", "Invalid or missing ## E2E flows in PR description");
+    return;
+  }
+  const states = await readFlowStates(sha);
+  const passed = sortUniqueFlowIds(
+    [...states].filter(([, state]) => state === "success").map(([flow]) => flow),
+  );
+  const missing = computeMissingFlows(parsed.selected, passed);
+  if (missing.length === 0) {
+    await postStatus(sha, "success", formatPassedStatusDescription(passed));
+  } else if (
+    missing.some((flow) => states.get(flow) === "failure" || states.get(flow) === "error")
+  ) {
+    await postStatus(sha, "failure", "Selected preview E2E flows failed");
+  } else {
+    await postStatus(sha, "pending", "Waiting for selected preview E2E flows");
+  }
 };
 
 const run = async () => {
@@ -57,35 +94,27 @@ const run = async () => {
       process.exit(1);
     }
 
-    if (parsed.kind === "none") {
-      await postStatus(headSha, "success", formatPassedStatusDescription([]));
-      process.stdout.write(`PR #${prNumber} requests no E2E flows; posted success.\n`);
-      return;
+    const states = await readFlowStates(headSha);
+    const missing = parsed.selected.filter((flow) => !states.has(flow));
+    if (missing.length > 0) {
+      await postStatus(headSha, "pending", "Dispatching selected preview E2E flows");
+      for (const flow of missing) await postFlow(headSha, flow, "pending");
+      try {
+        await ghWorkflowDispatch("e2e-preview.yml", "main", {
+          head_sha: headSha,
+          head_ref: headRef,
+          pr_number: String(prNumber),
+          flows: missing.join(","),
+          trigger: "pr",
+        });
+      } catch (error) {
+        for (const flow of missing) await postFlow(headSha, flow, "error");
+        await reconcile(headSha, pr.body ?? "");
+        throw error;
+      }
     }
-
-    const alreadyPassed = await readPassedFlowsForSha(headSha);
-    const missing = computeMissingFlows(parsed.selected, alreadyPassed);
-    if (missing.length === 0) {
-      await postStatus(headSha, "success", formatPassedStatusDescription(alreadyPassed));
-      process.stdout.write(`All requested E2E flows already passed for ${headSha.slice(0, 7)}.\n`);
-      return;
-    }
-
-    await postStatus(
-      headSha,
-      "pending",
-      `Running preview E2E flows: ${missing.join(",")}`.slice(0, 140),
-    );
-    await ghWorkflowDispatch("e2e-preview.yml", "main", {
-      head_sha: headSha,
-      head_ref: headRef,
-      pr_number: String(prNumber),
-      flows: missing.join(","),
-      trigger: "pr",
-    });
-    process.stdout.write(
-      `Dispatched e2e-preview.yml for PR #${prNumber} (${headSha.slice(0, 7)}): ${missing.join(",")}\n`,
-    );
+    const latest = await ghApi(`${repo}/pulls/${prNumber}`);
+    if (latest?.head?.sha === headSha) await reconcile(headSha, latest.body ?? "");
     return;
   }
 
@@ -108,31 +137,24 @@ const run = async () => {
       }
     }
 
-    if (outcome !== "success") {
-      await postStatus(sha, "failure", `Preview E2E failed (${ranFlows.flows})`.slice(0, 140));
-      return;
+    const state = outcome === "success" ? "success" : "failure";
+    const states = await readFlowStates(sha);
+    for (const flow of ranFlows.selected) {
+      if (states.get(flow) !== "success") await postFlow(sha, flow, state);
     }
-
-    const previouslyPassed = await readPassedFlowsForSha(sha);
-    const mergedPassed = sortUniqueFlowIds([...previouslyPassed, ...ranFlows.selected]);
 
     if (prNumber !== "") {
       const pr = await ghApi(`${repo}/pulls/${prNumber}`);
-      const parsed = parsePrBodyE2EFlows(pr?.body ?? "");
-      if (parsed.ok && parsed.selected.length > 0) {
-        const stillMissing = computeMissingFlows(parsed.selected, mergedPassed);
-        if (stillMissing.length > 0) {
-          await postStatus(
-            sha,
-            "pending",
-            `Passed partial; still missing: ${stillMissing.join(",")}`.slice(0, 140),
-          );
-          return;
-        }
-      }
+      if (pr?.head?.sha === sha) await reconcile(sha, pr.body ?? "");
+    } else {
+      await postStatus(
+        sha,
+        state,
+        state === "success"
+          ? formatPassedStatusDescription(ranFlows.selected)
+          : `Preview E2E failed (${ranFlows.flows})`,
+      );
     }
-
-    await postStatus(sha, "success", formatPassedStatusDescription(mergedPassed));
     return;
   }
 

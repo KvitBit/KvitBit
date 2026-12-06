@@ -55,20 +55,27 @@ test.describe("Group 1: Public pages & full auth lifecycle", () => {
     page,
   }) => {
     const mailpit = new MailpitClient(env);
-    const email = syntheticEmail(env.runId, "public-auth", "journey");
+    const email = syntheticEmail(env.runId, "public-auth", `journey-${test.info().retry}`);
     const password = "Kvitbit-E2E-Initial-2026!";
     const nextPassword = "Kvitbit-E2E-Rotated-2026!";
+
+    const signOut = async () => {
+      const response = await page.request.post("/api/auth/sign-out", {
+        headers: { origin: new URL(env.baseUrl).origin },
+      });
+      expect(response.ok(), await response.text()).toBe(true);
+    };
 
     await test.step("1.2 sign up with real ALTCHA PoW and verify via Mailpit E01", async () => {
       await page.goto("/sign-up", { waitUntil: "domcontentloaded" });
       const submit = page.getByTestId("auth-signup-submit");
+      // Wait for real background ALTCHA PoW solve to enable submit (also confirms full hydration)
+      await expect(submit).toBeEnabled({ timeout: 30_000 });
       await page.locator("#auth-signup-email").fill(email);
       await page.locator("#auth-signup-password").fill(password);
       const terms = page.locator("#auth-signup-terms");
       await terms.click();
       await expect(terms).toHaveAttribute("aria-checked", "true");
-      // Wait for real background ALTCHA PoW solve to enable submit
-      await expect(submit).toBeEnabled({ timeout: 30_000 });
       await submit.click();
 
       const verifyEmail = await mailpit.waitForMessage({ to: email });
@@ -77,6 +84,12 @@ test.describe("Group 1: Public pages & full auth lifecycle", () => {
         (url) => url.includes("/verify-email") || url.includes("token="),
       );
       await page.goto(verifyUrl, { waitUntil: "domcontentloaded" });
+      // Email verification redirects to /sign-in or signs in directly depending on session state.
+      if (page.url().includes("/sign-in")) {
+        await page.locator("#auth-signin-email").fill(email);
+        await page.locator("#auth-signin-password").fill(password);
+        await page.getByTestId("auth-signin-submit").click({ timeout: 30_000 });
+      }
       await expect(page).toHaveURL(signedInUrlPattern);
     });
 
@@ -91,7 +104,7 @@ test.describe("Group 1: Public pages & full auth lifecycle", () => {
       if (await signOutBtn.isVisible().catch(() => false)) {
         await signOutBtn.click();
       } else {
-        await page.request.post("/api/auth/sign-out");
+        await signOut();
         await page.goto("/sign-in");
       }
       await expect(page).toHaveURL(signedOutUrlPattern);
@@ -109,7 +122,7 @@ test.describe("Group 1: Public pages & full auth lifecycle", () => {
 
     await test.step("1.4 log in with magic link (Mailpit E02)", async () => {
       const priorMessages = new Set((await mailpit.search(`to:${email}`)).map((m) => m.ID));
-      await page.request.post("/api/auth/sign-out");
+      await signOut();
       await page.goto("/sign-in", { waitUntil: "domcontentloaded" });
       await page.getByTestId("auth-method-magic-link").click();
       await page.locator("#auth-signin-email").fill(email);
@@ -131,7 +144,7 @@ test.describe("Group 1: Public pages & full auth lifecycle", () => {
 
     await test.step("1.6 reset password via Mailpit E03", async () => {
       const priorMessages = new Set((await mailpit.search(`to:${email}`)).map((m) => m.ID));
-      await page.request.post("/api/auth/sign-out");
+      await signOut();
       await page.goto("/reset-password", { waitUntil: "domcontentloaded" });
       const emailInput = page.locator('input[type="email"]').first();
       await emailInput.fill(email);
@@ -154,8 +167,8 @@ test.describe("Group 1: Public pages & full auth lifecycle", () => {
       await expect(page).toHaveURL(resetDoneUrlPattern);
     });
 
-    await test.step("1.9 delete account page reachable and confirms deletion", async () => {
-      await page.request.post("/api/auth/sign-out");
+    await test.step("1.5 and 1.9 register a passkey, sign in with it, then delete the account", async () => {
+      await signOut();
       await page.goto("/sign-in", { waitUntil: "domcontentloaded" });
       await page.locator("#auth-signin-email").fill(email);
       await page.locator("#auth-signin-password").fill(nextPassword);
@@ -163,8 +176,42 @@ test.describe("Group 1: Public pages & full auth lifecycle", () => {
       await expect(submit).toBeEnabled({ timeout: 30_000 });
       await submit.click();
       await expect(page).toHaveURL(signedInUrlPattern);
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("WebAuthn.enable");
+      const { authenticatorId } = await cdp.send("WebAuthn.addVirtualAuthenticator", {
+        options: {
+          protocol: "ctap2",
+          transport: "internal",
+          hasResidentKey: true,
+          hasUserVerification: true,
+          isUserVerified: true,
+          automaticPresenceSimulation: true,
+        },
+      });
+      try {
+        await page.goto("/account/security");
+        await page.locator("#kb-passkey-name").fill("Preview passkey");
+        await page.getByRole("button", { name: "Add passkey", exact: true }).click();
+        await expect(page.getByRole("table")).toContainText("Preview passkey");
+        await signOut();
+        await page.goto("/sign-in");
+        await page.getByTestId("auth-method-passkey").click();
+        await page.getByTestId("auth-passkey-btn").click();
+        await expect(page).toHaveURL(signedInUrlPattern);
+      } finally {
+        await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId });
+        await cdp.detach();
+      }
+
       await page.goto("/account/danger", { waitUntil: "domcontentloaded" });
-      await expect(page.locator("#main")).toBeVisible();
+      await page.locator("#kb-delete-account-confirm").fill("DELETE");
+      const deletion = page.waitForResponse(
+        (response) => new URL(response.url()).pathname === "/api/auth/delete-user",
+      );
+      await page.getByRole("button", { name: "Delete my account" }).click();
+      expect((await deletion).ok()).toBe(true);
+      const session = await page.request.get("/api/auth/get-session");
+      expect(await session.json()).toBeNull();
     });
   });
 });

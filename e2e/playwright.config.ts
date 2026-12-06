@@ -2,6 +2,7 @@ import { defineConfig, devices, type Project } from "@playwright/test";
 import { type E2EFlowId, loadE2EEnvironment } from "./env";
 
 const env = loadE2EEnvironment();
+process.env["KVITBIT_E2E_RUN_ID"] = env.runId;
 const chromiumExecutable = process.env["KVITBIT_CHROMIUM_PATH"]?.trim() || "";
 
 const FLOW_PROJECTS = {

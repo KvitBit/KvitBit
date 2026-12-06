@@ -14,6 +14,7 @@ export interface E2EEnvironment {
   readonly selectedFlows: ReadonlyArray<E2EFlowId>;
   readonly artifactsDir: string;
   readonly runContextPath: string;
+  readonly sharedSessionPath: string;
   readonly ci: boolean;
 }
 
@@ -50,6 +51,7 @@ export const loadE2EEnvironment = (): E2EEnvironment => {
     selectedFlows: parsed.selected,
     artifactsDir,
     runContextPath: Path.join(artifactsDir, "run-context.json"),
+    sharedSessionPath: Path.resolve(import.meta.dirname, ".auth", `${runId}.json`),
     ci: readEnv("CI") !== "",
   };
 };

@@ -2,6 +2,10 @@
 
 Kvitbit runs full-stack Playwright E2E tests against **dedicated disposable prod-mirror preview deployments** in the isolated `kvitbit-preview` GCP project, paired with ephemeral schema-only Neon branches and an in-preview Mailpit SMTP sink.
 
+The workflow builds the candidate image in a separate job. The deploy job installs dependencies and runs provisioning, migrations, cleanup, and status publication from the workflow revision. It runs candidate Playwright in a container with the disposable database and mailbox connection settings.
+
+Mailpit serves SMTP on the preview VPC and binds its HTTP API to the VM's loopback interface. The workflow opens an IAP SSH tunnel to reach the authenticated API at `http://127.0.0.1:8025`. It checks that unauthenticated requests receive HTTP 401 and that the cluster worker is running without restarts before launching Playwright. The preview runner firewall allows SSH from IAP's `35.235.240.0/20` range, and the deployer uses its IAP tunnel access and Compute Admin permissions to connect.
+
 ## PR `## E2E flows` Contract
 
 Every pull request must include a `## E2E flows` section listing one of:

@@ -7,7 +7,7 @@ import {
 } from "@playwright/test";
 import * as Schema from "effect/Schema";
 import { type E2EEnvironment, syntheticEmail } from "../env";
-import { solveAltchaHeader } from "./altcha";
+import { retryRateLimited, solveAltchaHeader } from "./altcha";
 import { decodeJson, IdNameSchema, IdNumberTotalSchema, WorkspaceSummarySchema } from "./decode";
 import { findEmailLink, MailpitClient } from "./mailpit";
 
@@ -52,11 +52,12 @@ export const bootstrapVerifiedUser = async (
     extraHTTPHeaders: { origin: env.baseUrl },
   });
 
-  const altcha = await solveAltchaHeader(api, "sign_up");
-  const signUp = await api.post("/api/auth/sign-up/email", {
-    headers: { ...altcha, "content-type": "application/json" },
-    data: { email, password: DEFAULT_PASSWORD, name },
-  });
+  const signUp = await retryRateLimited(async () =>
+    api.post("/api/auth/sign-up/email", {
+      headers: await solveAltchaHeader(api, "sign_up"),
+      data: { email, password: DEFAULT_PASSWORD, name },
+    }),
+  );
   expect(signUp.ok(), `sign-up failed: ${await signUp.text()}`).toBe(true);
 
   const verifyEmail = await mailpit.waitForMessage({ to: email });
@@ -71,17 +72,40 @@ export const bootstrapVerifiedUser = async (
   const sessionJson = await decodeJson(sessionRes, SessionSchema);
   let signInOk = true;
   if (sessionJson?.user?.email === undefined) {
-    const signInAltcha = await solveAltchaHeader(api, "sign_in");
-    const signIn = await api.post("/api/auth/sign-in/email", {
-      headers: { ...signInAltcha, "content-type": "application/json" },
-      data: { email, password: DEFAULT_PASSWORD },
-    });
+    const signIn = await retryRateLimited(async () =>
+      api.post("/api/auth/sign-in/email", {
+        headers: await solveAltchaHeader(api, "sign_in"),
+        data: { email, password: DEFAULT_PASSWORD },
+      }),
+    );
     signInOk = signIn.ok();
   }
   expect(signInOk, "sign-in after verify failed").toBe(true);
 
   return { email, password: DEFAULT_PASSWORD, name, api };
 };
+
+const sharedLane = "business-flows";
+
+export const saveSharedUser = async (env: E2EEnvironment) => {
+  const user = await bootstrapVerifiedUser(env, sharedLane);
+  try {
+    await user.api.storageState({ path: env.sharedSessionPath });
+  } finally {
+    await user.api.dispose();
+  }
+};
+
+export const loadSharedUser = async (env: E2EEnvironment): Promise<BootstrappedUser> => ({
+  email: syntheticEmail(env.runId, sharedLane, "owner"),
+  name: "E2E business-flows owner",
+  password: DEFAULT_PASSWORD,
+  api: await playwrightRequest.newContext({
+    baseURL: env.baseUrl,
+    extraHTTPHeaders: { origin: env.baseUrl },
+    storageState: env.sharedSessionPath,
+  }),
+});
 
 export const openSignedInContext = async (
   browser: Browser,
@@ -113,33 +137,48 @@ export const bootstrapWorkspace = async (
   },
 ): Promise<BootstrappedWorkspace> => {
   const taxRegime = options.taxRegime ?? "vat_payer";
-  const issuingEntity = {
-    name: options.name,
-    country: "CZ",
-    street: "Jankovcova 1522/53",
-    city: "Praha 7",
-    postalCode: "170 00",
-    ico: options.ico ?? "27082440",
-    dic: taxRegime !== "non_vat_payer" ? (options.dic ?? "CZ27082440") : undefined,
-  };
-  const payload = {
-    name: options.name,
-    slug: options.slug,
-    issuingEntity,
-    taxRegime,
-    bankAccount: {
-      label: "CZK Main",
+  const created = await user.api.post("/api/v1/workspaces", {
+    data: {
+      name: options.name,
+      slug: options.slug,
+      taxRegime,
+      defaults: { currency: "CZK", language: "en" },
+    },
+  });
+  expect(
+    created.ok(),
+    `bootstrapWorkspace failed (${created.status()}): ${await created.text()}`,
+  ).toBe(true);
+  const workspace = await decodeJson(created, WorkspaceSummarySchema);
+  const etag = created.headers()["etag"] ?? "";
+  expect(etag).toBeTruthy();
+  const workspacePath = `/api/v1/workspaces/${workspace.id}`;
+  const issuer = await user.api.patch(`${workspacePath}/issuing-entity`, {
+    headers: { "if-match": etag },
+    data: {
+      name: options.name,
+      address: {
+        country: "CZ",
+        street: "Jankovcova 1522/53",
+        city: "Praha 7",
+        postalCode: "170 00",
+      },
+      ico: options.ico ?? "27082440",
+      dic: taxRegime !== "non_vat_payer" ? (options.dic ?? "CZ27082440") : undefined,
+    },
+  });
+  expect(issuer.ok(), await issuer.text()).toBe(true);
+  const bank = await user.api.post(`${workspacePath}/bank-accounts`, {
+    data: {
+      name: "CZK Main",
       currency: "CZK",
-      accountNumber: "123456789/0800",
       iban: "CZ6508000000192000145399",
       bic: "GIBACZPX",
       isDefault: true,
     },
-  };
-
-  const res = await user.api.post("/api/v1/workspaces", { data: payload });
-  expect(res.ok(), `bootstrapWorkspace failed (${res.status()}): ${await res.text()}`).toBe(true);
-  return decodeJson(res, WorkspaceSummarySchema);
+  });
+  expect(bank.ok(), await bank.text()).toBe(true);
+  return workspace;
 };
 
 export const bootstrapContact = async (
@@ -154,16 +193,16 @@ export const bootstrapContact = async (
   const res = await user.api.post(`/api/v1/workspaces/${workspaceId}/contacts`, {
     data: {
       name,
-      country: "CZ",
-      street: "Na Florenci 2116/15",
-      city: "Praha 1",
-      postalCode: "110 00",
+      address: {
+        country: "CZ",
+        street: "Na Florenci 2116/15",
+        city: "Praha 1",
+        postalCode: "110 00",
+      },
       ico: "00006947",
       dic: "CZ00006947",
       billingEmails: [email],
-      defaultCurrency: "CZK",
-      defaultLanguage: "en",
-      defaultDueDays: 14,
+      defaults: { currency: "CZK", language: "en", dueDays: 14 },
     },
   });
   expect(res.ok(), `bootstrapContact failed (${res.status()}): ${await res.text()}`).toBe(true);
@@ -188,27 +227,32 @@ export const bootstrapIssuedDocument = async (
   const due = options?.dueDate ?? new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
   const res = await user.api.post(`/api/v1/workspaces/${workspaceId}/documents/issue`, {
     data: {
-      kind: options?.kind ?? "invoice",
-      contactId,
-      currency: options?.currency ?? "CZK",
-      language: "en",
-      issueDate: options?.issueDate ?? today,
-      taxableSupplyDate: options?.issueDate ?? today,
-      dueDate: due,
-      paymentMethod: "bank_transfer",
-      lines: [
-        {
-          description: "Consulting services",
-          quantity: "1",
-          unit: "ks",
-          unitPrice: options?.unitPrice ?? "10000.00",
-          vatRate: options?.vatRate ?? "21",
-        },
-      ],
+      input: {
+        kind: options?.kind ?? "invoice",
+        contact: contactId,
+        currency: options?.currency ?? "CZK",
+        language: "en",
+        issuedOn: options?.issueDate ?? today,
+        taxableSupplyOn: options?.issueDate ?? today,
+        due: { on: due },
+        paymentMethod: "bank_transfer",
+        lines: [
+          {
+            description: "Consulting services",
+            quantity: "1",
+            unit: "ks",
+            unitPrice: options?.unitPrice ?? "10000.00",
+            vat: { "21": "standard", "12": "reduced", "0": "outside_scope" }[
+              options?.vatRate ?? "21"
+            ],
+          },
+        ],
+      },
     },
   });
   expect(res.ok(), `bootstrapIssuedDocument failed (${res.status()}): ${await res.text()}`).toBe(
     true,
   );
-  return decodeJson(res, IdNumberTotalSchema);
+  const document = await decodeJson(res, IdNumberTotalSchema);
+  return { id: document.id, number: document.number, total: document.totals.gross.amount };
 };

@@ -1,18 +1,15 @@
 import { expect, test } from "@playwright/test";
 import { loadE2EEnvironment } from "../env";
-import {
-  bootstrapVerifiedUser,
-  bootstrapWorkspace,
-  openSignedInContext,
-} from "../helpers/bootstrap";
+import { bootstrapWorkspace, loadSharedUser, openSignedInContext } from "../helpers/bootstrap";
 
+const mobileExpensesUrl = /\/app\/w\/[^/]+\/expenses/;
 const env = loadE2EEnvironment();
 
 test.describe("Mobile PWA (/app/) & responsive UI/theme checks", () => {
   test("serves /app/ PWA manifest & shell, responsive bottom-nav layout, and theme/style persistence", async ({
     browser,
   }) => {
-    const user = await bootstrapVerifiedUser(env, "pwa-ui");
+    const user = await loadSharedUser(env);
     const ws = await bootstrapWorkspace(user, {
       name: `Mobile Studio ${env.runId}`,
       taxRegime: "vat_payer",
@@ -28,7 +25,11 @@ test.describe("Mobile PWA (/app/) & responsive UI/theme checks", () => {
         expect(manifestRes.ok()).toBe(true);
 
         await page.goto("/app/", { waitUntil: "domcontentloaded" });
-        await expect(page.locator("body")).toBeVisible();
+        const expenses = page.getByRole("tab", { name: "Expenses" });
+        await expect(expenses).toBeVisible();
+        await expenses.click();
+        await expect(page).toHaveURL(mobileExpensesUrl);
+        await expect(page.getByRole("button", { name: "Capture receipt" }).first()).toBeVisible();
       });
 
       await test.step("mobile workspace shell renders sticky bottom-nav with zero horizontal overflow", async () => {

@@ -3,8 +3,8 @@ import { loadE2EEnvironment } from "../env";
 import {
   bootstrapContact,
   bootstrapIssuedDocument,
-  bootstrapVerifiedUser,
   bootstrapWorkspace,
+  loadSharedUser,
   openSignedInContext,
 } from "../helpers/bootstrap";
 import { decodeJson, IdNumberSchema, ItemsListSchema } from "../helpers/decode";
@@ -15,7 +15,7 @@ test.describe("Group 3 (3.8–3.9): Proforma -> Payment Tax Document -> Final In
   test("executes full Czech vat_payer advance settlement and credit note chain", async ({
     browser,
   }) => {
-    const user = await bootstrapVerifiedUser(env, "proforma-credit");
+    const user = await loadSharedUser(env);
     const ws = await bootstrapWorkspace(user, {
       name: `Proforma VAT s.r.o. ${env.runId}`,
       taxRegime: "vat_payer",
@@ -36,13 +36,10 @@ test.describe("Group 3 (3.8–3.9): Proforma -> Payment Tax Document -> Final In
       await test.step("3.8 record deposit payment on Proforma -> auto-issue Payment Tax Document", async () => {
         const payRes = await user.api.post(`/api/v1/workspaces/${ws.id}/payments`, {
           data: {
-            targetKind: "document",
-            targetId: proforma.id,
-            amount: "12100.00",
-            currency: "CZK",
-            paidAt: today,
+            target: { document: proforma.id },
+            amount: { amount: "12100.00", currency: "CZK" },
+            paidOn: today,
             method: "bank_transfer",
-            issuePaymentTaxDocument: true,
           },
         });
         expect(payRes.ok(), `proforma payment failed: ${await payRes.text()}`).toBe(true);
@@ -60,13 +57,13 @@ test.describe("Group 3 (3.8–3.9): Proforma -> Payment Tax Document -> Final In
       await test.step("3.8 preview and issue Final Invoice deducting paid deposit", async () => {
         const previewRes = await user.api.post(
           `/api/v1/workspaces/${ws.id}/documents/${proforma.id}/final-invoice/preview`,
-          { data: { issueDate: today, taxableSupplyDate: today } },
+          { data: { patch: { issuedOn: today, taxableSupplyOn: today } } },
         );
         expect(previewRes.ok(), `final preview failed: ${await previewRes.text()}`).toBe(true);
 
         const finalRes = await user.api.post(
           `/api/v1/workspaces/${ws.id}/documents/${proforma.id}/final-invoice`,
-          { data: { issueDate: today, taxableSupplyDate: today } },
+          { data: { patch: { issuedOn: today, taxableSupplyOn: today } } },
         );
         expect(finalRes.ok(), `final issue failed: ${await finalRes.text()}`).toBe(true);
         const finalDoc = await decodeJson(finalRes, IdNumberSchema);
@@ -83,10 +80,9 @@ test.describe("Group 3 (3.8–3.9): Proforma -> Payment Tax Document -> Final In
           `/api/v1/workspaces/${ws.id}/documents/${finalInvoiceId}/credit-notes`,
           {
             data: {
-              mode: "full",
+              lines: "full",
               reason: "Post-delivery discount agreed",
-              issueDate: today,
-              taxableSupplyDate: today,
+              correctedOn: today,
             },
           },
         );

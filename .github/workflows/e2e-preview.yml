@@ -36,7 +36,30 @@ on:
 permissions: {}
 
 jobs:
+  build:
+    if: github.repository_id == '1467990305'
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.head_sha }}
+          persist-credentials: false
+      - name: Build candidate image
+        run: |
+          docker build --platform linux/amd64 -t kvitbit-candidate .
+          docker save -o "$RUNNER_TEMP/candidate-image.tar" kvitbit-candidate
+      - uses: actions/upload-artifact@v4
+        with:
+          name: candidate-image
+          path: ${{ runner.temp }}/candidate-image.tar
+          retention-days: 1
+          overwrite: true
+
   preview-e2e:
+    needs: build
     name: Preview E2E (${{ inputs.flows }})
     if: github.repository_id == '1467990305'
     runs-on: blacksmith-2vcpu-ubuntu-2404
@@ -57,19 +80,11 @@ jobs:
       PREVIEW_NEON_PARENT_BRANCH_ID: ${{ vars.PREVIEW_NEON_PARENT_BRANCH_ID }}
       KVITBIT_PREVIEW_ID: r${{ github.run_id }}-${{ github.run_attempt }}
     steps:
-      - name: Checkout candidate SHA
-        uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.head_sha }}
-          persist-credentials: false
-
-      - name: Checkout trusted E2E status publisher
+      - name: Checkout trusted control plane
         uses: actions/checkout@v4
         with:
           ref: ${{ github.workflow_sha }}
-          path: .kvitbit-e2e-flows
           persist-credentials: false
-          sparse-checkout: .github/actions/kvitbit-e2e-flows
 
       - uses: actions/setup-node@v4
         with:
@@ -78,13 +93,6 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.2
-
-      - uses: actions/cache@v4
-        with:
-          path: ~/.bun/install/cache
-          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-bun-
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -112,12 +120,18 @@ jobs:
       - name: Configure Docker auth for preview Artifact Registry
         run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
 
-      - name: Build and push exact-SHA preview image
+      - uses: actions/download-artifact@v4
+        with:
+          name: candidate-image
+          path: ${{ runner.temp }}
+
+      - name: Push exact-SHA preview image
         id: image
         run: |
           set -euo pipefail
           IMAGE_TAG="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/kvitbit/kvitbit:p-${KVITBIT_PREVIEW_ID}"
-          docker build --platform linux/amd64 -t "$IMAGE_TAG" .
+          docker load -i "$RUNNER_TEMP/candidate-image.tar"
+          docker tag kvitbit-candidate "$IMAGE_TAG"
           docker push "$IMAGE_TAG"
           DIGEST="$(docker inspect --format='{{index .RepoDigests 0}}' "$IMAGE_TAG")"
           echo "ref=$DIGEST" >> "$GITHUB_OUTPUT"
@@ -172,62 +186,113 @@ jobs:
           set -euo pipefail
           bunx alchemy deploy --yes --config preview.run.ts --stage "preview-${KVITBIT_PREVIEW_ID}"
           SERVER_URL="https://kvitbit-p-${KVITBIT_PREVIEW_ID}-srv-${GCP_PROJECT_NUMBER}.${GCP_REGION}.run.app"
-          RUNNER_EXT_IP="$(gcloud compute instances describe "kvitbit-p-${KVITBIT_PREVIEW_ID}-runner" \
-            --project "$GCP_PROJECT_ID" --zone "$GCP_ZONE" \
-            --format='get(networkInterfaces[0].accessConfigs[0].natIP)')"
           echo "server_url=$SERVER_URL" >> "$GITHUB_OUTPUT"
-          echo "mailpit_url=http://${RUNNER_EXT_IP}:8025" >> "$GITHUB_OUTPUT"
 
-      - name: Wait for preview server, cluster runner, and Mailpit readiness
+      - name: Open private Mailpit tunnel and verify preview readiness
         env:
           SERVER_URL: ${{ steps.deploy.outputs.server_url }}
-          MAILPIT_URL: ${{ steps.deploy.outputs.mailpit_url }}
           MAILPIT_PW: ${{ steps.secrets.outputs.mailpit_password }}
         run: |
           set -euo pipefail
-          for i in $(seq 1 60); do
-            if curl -fsS "${SERVER_URL}/readyz" >/dev/null 2>&1 && \
-               curl -fsS -u "e2e:${MAILPIT_PW}" "${MAILPIT_URL}/api/v1/info" >/dev/null 2>&1; then
-              echo "Preview server and Mailpit are ready."
+          runner="kvitbit-p-${KVITBIT_PREVIEW_ID}-runner"
+          socket="$RUNNER_TEMP/mailpit-ssh"
+          worker_probe='sudo docker inspect --format "{{.State.Running}} {{.RestartCount}}" kvitbit-worker'
+          for attempt in $(seq 1 60); do
+            if ! ssh -S "$socket" -O check "$runner" 2>/dev/null; then
+              timeout 15s gcloud compute ssh "$runner" --quiet --tunnel-through-iap \
+                --project "$GCP_PROJECT_ID" --zone "$GCP_ZONE" \
+                -- -N -f -M -S "$socket" -o ExitOnForwardFailure=yes \
+                -L 127.0.0.1:8025:127.0.0.1:8025 \
+                -L "$RUNNER_TEMP/mailpit-api.sock:127.0.0.1:8025" || true
+            fi
+            if curl -fsS --max-time 5 "${SERVER_URL}/readyz" >/dev/null && \
+               curl -fsS --max-time 5 -u "e2e:${MAILPIT_PW}" http://127.0.0.1:8025/api/v1/info >/dev/null && \
+               [ "$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1:8025/api/v1/info)" = 401 ] && \
+               [ "$(timeout 15s ssh -o ProxyCommand=false -S "$socket" "$runner" "$worker_probe")" = "true 0" ]; then
               exit 0
             fi
+            echo "Waiting for preview readiness (attempt $attempt)."
             sleep 5
           done
-          echo "::error::Preview server or Mailpit did not become ready in time."
+          echo "::error::Preview server, worker, or authenticated Mailpit did not become ready in time."
           exit 1
 
-      - uses: actions/cache@v4
-        id: playwright-cache
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ hashFiles('bun.lock') }}
-
-      - name: Ensure Playwright Chromium
+      - name: Prepare Playwright toolchain
         run: |
-          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
-            bunx --no-install playwright install-deps chromium
-          else
-            bunx --no-install playwright install --with-deps chromium
-          fi
+          docker build -t kvitbit-e2e-toolchain - <<'DOCKERFILE'
+          FROM oven/bun:1.4.2 AS bun
+          FROM node:24-bookworm
+          COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
+          RUN ln -s /usr/local/bin/bun /usr/local/bin/bunx
+          DOCKERFILE
+
+      - name: Checkout candidate tests
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.head_sha }}
+          path: .kvitbit-candidate
+          persist-credentials: false
 
       - name: Run Playwright preview E2E flows (${{ inputs.flows }})
         id: e2e
         continue-on-error: true
         env:
           KVITBIT_E2E_BASE_URL: ${{ steps.deploy.outputs.server_url }}
-          KVITBIT_E2E_MAILPIT_URL: ${{ steps.deploy.outputs.mailpit_url }}
+          KVITBIT_E2E_MAILPIT_URL: http://127.0.0.1:8025
           KVITBIT_E2E_MAILPIT_AUTH: e2e:${{ steps.secrets.outputs.mailpit_password }}
           KVITBIT_E2E_DATABASE_URL: ${{ steps.neon.outputs.database_direct_url }}
           KVITBIT_E2E_FLOWS: ${{ inputs.flows }}
           KVITBIT_E2E_RUN_ID: ${{ env.KVITBIT_PREVIEW_ID }}
-        run: bun run e2e:preview
+        run: |
+          # Only the disposable connection settings and candidate checkout enter the container.
+          if [ -n "${GOOGLE_APPLICATION_CREDENTIALS:-}" ]; then
+            rm -f -- "$GOOGLE_APPLICATION_CREDENTIALS"
+          fi
+          unset GOOGLE_APPLICATION_CREDENTIALS CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE GOOGLE_GHA_CREDS_PATH
+          docker run --rm --cap-drop NET_RAW --security-opt no-new-privileges \
+            --mount "type=bind,src=$RUNNER_TEMP/mailpit-api.sock,dst=/mailpit-api.sock,readonly" \
+            --mount "type=bind,src=$GITHUB_WORKSPACE/.kvitbit-candidate,dst=/candidate" \
+            --workdir /candidate \
+            -e CI=true -e KVITBIT_E2E_BASE_URL -e KVITBIT_E2E_MAILPIT_URL \
+            -e KVITBIT_E2E_MAILPIT_AUTH -e KVITBIT_E2E_DATABASE_URL \
+            -e KVITBIT_E2E_FLOWS -e KVITBIT_E2E_RUN_ID \
+            kvitbit-e2e-toolchain bash -euc '
+              node -e "
+                const net = require(\"net\");
+                net.createServer((client) => {
+                  const upstream = net.connect(\"/mailpit-api.sock\");
+                  client.on(\"error\", () => upstream.destroy());
+                  upstream.on(\"error\", () => client.destroy());
+                  client.pipe(upstream).pipe(client);
+                }).listen(8025, \"127.0.0.1\");
+              " &
+              bun install --frozen-lockfile
+              bunx --no-install playwright install --with-deps chromium
+              bun run e2e:preview
+            '
+
+      - name: Close Mailpit tunnel
+        if: always()
+        run: |
+          socket="$RUNNER_TEMP/mailpit-ssh"
+          if [ -S "$socket" ]; then
+            ssh -S "$socket" -O exit "kvitbit-p-${KVITBIT_PREVIEW_ID}-runner"
+          fi
+
+      - name: Archive Playwright diagnostics
+        if: always() && steps.e2e.outcome == 'failure'
+        run: |
+          source="$GITHUB_WORKSPACE/.kvitbit-candidate/e2e/artifacts"
+          if [ -d "$source" ] && [ "$(realpath "$source")" = "$source" ]; then
+            tar -C "$source" -cf "$RUNNER_TEMP/playwright-diagnostics.tar" .
+          fi
 
       - name: Upload Playwright failure traces and report
         if: always() && steps.e2e.outcome != 'success'
         uses: actions/upload-artifact@v4
         with:
           name: kvitbit-e2e-artifacts-${{ env.KVITBIT_PREVIEW_ID }}
-          path: e2e/artifacts/
+          path: ${{ runner.temp }}/playwright-diagnostics.tar
           retention-days: 7
           if-no-files-found: ignore
 
@@ -239,7 +304,7 @@ jobs:
           PR_NUMBER: ${{ inputs.pr_number }}
           RAN_FLOWS: ${{ inputs.flows }}
           E2E_OUTCOME: ${{ steps.e2e.outcome }}
-        run: node .kvitbit-e2e-flows/.github/actions/kvitbit-e2e-flows/publish-status.mjs publish-result
+        run: node .github/actions/kvitbit-e2e-flows/publish-status.mjs publish-result
 
       - name: Tear down disposable Alchemy preview stack
         if: always()
@@ -264,6 +329,14 @@ jobs:
           NEON_PREVIEW_API_KEY: ${{ secrets.NEON_PREVIEW_API_KEY }}
           NEON_BRANCH_ID: ${{ steps.neon.outputs.branch_id }}
         run: bun scripts/e2e-preview/neon-branch.ts delete
+
+      - name: Authenticate for registry cleanup
+        if: always() && steps.image.outputs.tag != ''
+        uses: google-github-actions/auth@v3
+        with:
+          project_id: ${{ vars.PREVIEW_GCP_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.PREVIEW_GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.PREVIEW_GCP_DEPLOYER_SERVICE_ACCOUNT }}
 
       - name: Delete preview image tag from Artifact Registry
         if: always() && steps.image.outputs.tag != ''

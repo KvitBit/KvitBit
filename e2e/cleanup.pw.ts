@@ -10,6 +10,7 @@ import { RunContextSchema } from "./helpers/decode";
  */
 teardown("finalize E2E run summary", () => {
   const env = loadE2EEnvironment();
+  fs.rmSync(env.sharedSessionPath, { force: true });
   if (!fs.existsSync(env.runContextPath)) return;
   const current = Schema.decodeSync(Schema.fromJsonString(RunContextSchema))(
     fs.readFileSync(env.runContextPath, "utf8"),

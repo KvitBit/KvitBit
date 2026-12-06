@@ -2,16 +2,14 @@ import { expect, test } from "@playwright/test";
 import { loadE2EEnvironment } from "../env";
 import {
   bootstrapContact,
-  bootstrapVerifiedUser,
   bootstrapWorkspace,
+  loadSharedUser,
   openSignedInContext,
 } from "../helpers/bootstrap";
 import {
   decodeJson,
   IdNumberSchema,
   IdRevisionSchema,
-  IdSchema,
-  RevisionSchema,
   UnknownArraySchema,
 } from "../helpers/decode";
 import { MailpitClient } from "../helpers/mailpit";
@@ -26,7 +24,7 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
     browser,
   }) => {
     const mailpit = new MailpitClient(env);
-    const user = await bootstrapVerifiedUser(env, "invoicing");
+    const user = await loadSharedUser(env);
     const ws = await bootstrapWorkspace(user, {
       name: `Invoicing Co ${env.runId}`,
       taxRegime: "vat_payer",
@@ -43,12 +41,12 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
         const draftRes = await user.api.post(`/api/v1/workspaces/${ws.id}/documents`, {
           data: {
             kind: "invoice",
-            contactId: contact.id,
+            contact: contact.id,
             currency: "CZK",
             language: "en",
-            issueDate: today,
-            taxableSupplyDate: today,
-            dueDate: due,
+            issuedOn: today,
+            taxableSupplyOn: today,
+            due: { on: due },
             paymentMethod: "bank_transfer",
             lines: [
               {
@@ -56,15 +54,18 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
                 quantity: "1",
                 unit: "ks",
                 unitPrice: "1000.00",
-                vatRate: "21",
+                vat: "standard",
               },
             ],
           },
         });
         expect(draftRes.ok()).toBe(true);
-        const draft = await decodeJson(draftRes, IdSchema);
+        const draft = await decodeJson(draftRes, IdRevisionSchema);
+        const etag = draftRes.headers()["etag"] ?? "";
+        expect(etag).toBeTruthy();
         const discardRes = await user.api.delete(
           `/api/v1/workspaces/${ws.id}/documents/${draft.id}`,
+          { headers: { "if-match": etag } },
         );
         expect(discardRes.ok()).toBe(true);
       });
@@ -76,12 +77,12 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
         const draftRes = await user.api.post(`/api/v1/workspaces/${ws.id}/documents`, {
           data: {
             kind: "invoice",
-            contactId: contact.id,
+            contact: contact.id,
             currency: "CZK",
             language: "en",
-            issueDate: today,
-            taxableSupplyDate: today,
-            dueDate: due,
+            issuedOn: today,
+            taxableSupplyOn: today,
+            due: { on: due },
             paymentMethod: "bank_transfer",
             lines: [
               {
@@ -89,18 +90,21 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
                 quantity: "2",
                 unit: "hod",
                 unitPrice: "2500.00",
-                vatRate: "21",
+                vat: "standard",
               },
             ],
           },
         });
         expect(draftRes.ok()).toBe(true);
         const draft = await decodeJson(draftRes, IdRevisionSchema);
+        const etag = draftRes.headers()["etag"] ?? "";
+        expect(etag).toBeTruthy();
 
         const issueRes = await user.api.post(
           `/api/v1/workspaces/${ws.id}/documents/${draft.id}/issue`,
           {
-            data: { expectedRevision: draft.revision },
+            headers: { "if-match": etag },
+            data: {},
           },
         );
         expect(issueRes.ok(), `issue failed: ${await issueRes.text()}`).toBe(true);
@@ -134,18 +138,35 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
         expect(pdfBytes.subarray(0, 5).toString("utf8")).toBe("%PDF-");
       });
 
+      await test.step("3.7 duplicate the issued invoice into a new draft", async () => {
+        await page.goto(`/w/${ws.slug}/documents/new/invoice?duplicate=${invoiceId}`);
+        await expect(page.locator('[id^="line-desc-"]').first()).toHaveValue(
+          "Architecture consulting",
+        );
+        const saved = page.waitForResponse(
+          (response) =>
+            response.request().method() === "POST" &&
+            new URL(response.url()).pathname === `/api/v1/workspaces/${ws.id}/documents`,
+        );
+        await page.getByRole("button", { name: "Save draft", exact: true }).click();
+        const savedDraft = await saved;
+        expect(savedDraft.ok(), await savedDraft.text()).toBe(true);
+        expect((await decodeJson(savedDraft, IdRevisionSchema)).id).not.toBe(invoiceId);
+      });
+
       await test.step("3.4–3.6 edit issued invoice, verify history diff, lock & unlock", async () => {
         const currentRes = await user.api.get(`/api/v1/workspaces/${ws.id}/documents/${invoiceId}`);
-        const current = await decodeJson(currentRes, RevisionSchema);
+        expect(currentRes.ok(), await currentRes.text()).toBe(true);
+        const etag = currentRes.headers()["etag"] ?? "";
+        expect(etag).not.toBe("");
 
         const editRes = await user.api.patch(`/api/v1/workspaces/${ws.id}/documents/${invoiceId}`, {
+          headers: { "if-match": etag },
           data: {
-            expectedRevision: current.revision,
             note: "Updated delivery note",
           },
         });
         expect(editRes.ok(), `edit issued failed: ${await editRes.text()}`).toBe(true);
-        const edited = await decodeJson(editRes, RevisionSchema);
 
         const historyRes = await user.api.get(
           `/api/v1/workspaces/${ws.id}/documents/${invoiceId}/history`,
@@ -156,16 +177,12 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
 
         const lockRes = await user.api.post(
           `/api/v1/workspaces/${ws.id}/documents/${invoiceId}/lock`,
-          {
-            data: { expectedRevision: edited.revision },
-          },
         );
         expect(lockRes.ok()).toBe(true);
-        const locked = await decodeJson(lockRes, RevisionSchema);
 
         const unlockRes = await user.api.post(
           `/api/v1/workspaces/${ws.id}/documents/${invoiceId}/unlock`,
-          { data: { expectedRevision: locked.revision, reason: "E2E audit verification" } },
+          { data: { reason: "E2E audit verification" } },
         );
         expect(unlockRes.ok()).toBe(true);
       });
@@ -178,28 +195,30 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
       });
 
       await test.step("3.11 foreign-currency EUR invoice uses live CNB FX rate", async () => {
-        const fxRes = await user.api.get(`/api/v1/workspaces/${ws.id}/fx-rates/EUR?date=${today}`);
+        const fxRes = await user.api.get(`/api/v1/workspaces/${ws.id}/fx-rates/EUR?on=${today}`);
         expect(fxRes.ok(), `CNB FX lookup failed: ${await fxRes.text()}`).toBe(true);
 
         const eurRes = await user.api.post(`/api/v1/workspaces/${ws.id}/documents/issue`, {
           data: {
-            kind: "invoice",
-            contactId: contact.id,
-            currency: "EUR",
-            language: "en",
-            issueDate: today,
-            taxableSupplyDate: today,
-            dueDate: due,
-            paymentMethod: "bank_transfer",
-            lines: [
-              {
-                description: "EU advisory",
-                quantity: "1",
-                unit: "ks",
-                unitPrice: "500.00",
-                vatRate: "21",
-              },
-            ],
+            input: {
+              kind: "invoice",
+              contact: contact.id,
+              currency: "EUR",
+              language: "en",
+              issuedOn: today,
+              taxableSupplyOn: today,
+              due: { on: due },
+              paymentMethod: "bank_transfer",
+              lines: [
+                {
+                  description: "EU advisory",
+                  quantity: "1",
+                  unit: "ks",
+                  unitPrice: "500.00",
+                  vat: "standard",
+                },
+              ],
+            },
           },
         });
         expect(eurRes.ok(), `EUR issue failed: ${await eurRes.text()}`).toBe(true);
