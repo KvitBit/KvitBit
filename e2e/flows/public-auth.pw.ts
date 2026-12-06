@@ -170,12 +170,30 @@ test.describe("Group 1: Public pages & full auth lifecycle", () => {
 
     await test.step("1.5 and 1.9 register a passkey, sign in with it, then delete the account", async () => {
       await signOut();
-      await page.goto("/sign-in", { waitUntil: "domcontentloaded" });
-      await page.locator("#auth-signin-email").fill(email);
-      await page.locator("#auth-signin-password").fill(nextPassword);
-      const submit = page.getByTestId("auth-signin-submit");
-      await expect(submit).toBeEnabled({ timeout: 30_000 });
-      await submit.click();
+      const signInWithRotatedPassword = async () => {
+        await page.goto("/sign-in", { waitUntil: "domcontentloaded" });
+        await page.locator("#auth-signin-email").fill(email);
+        await page.locator("#auth-signin-password").fill(nextPassword);
+        const submit = page.getByTestId("auth-signin-submit");
+        await expect(submit).toBeEnabled({ timeout: 30_000 });
+        const [response] = await Promise.all([
+          page.waitForResponse(
+            (res) =>
+              res.request().method() === "POST" &&
+              new URL(res.url()).pathname === "/api/auth/sign-in/email",
+          ),
+          submit.click(),
+        ]);
+        return response;
+      };
+      let signedIn = await signInWithRotatedPassword();
+      const retryAfter = Number(signedIn.headers()["retry-after"]);
+      if (signedIn.status() === 429 && retryAfter > 0 && retryAfter <= 60) {
+        // The auth journey shares one per-email budget across its sign-in and reset steps.
+        await new Promise<void>((resolve) => setTimeout(resolve, (retryAfter + 1) * 1_000));
+        signedIn = await signInWithRotatedPassword();
+      }
+      expect(signedIn.ok(), `Password sign-in returned HTTP ${signedIn.status()}`).toBe(true);
       await expect(page).toHaveURL(signedInUrlPattern);
       const cdp = await page.context().newCDPSession(page);
       await cdp.send("WebAuthn.enable");

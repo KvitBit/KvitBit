@@ -64,13 +64,17 @@ test.describe("Group 2: Workspace onboarding, switching, team & ownership", () =
         });
         const inviteUrl = findEmailLink(inviteEmail, (url) => url.includes("/invite/"));
         await memberPage.goto(inviteUrl);
+        // The server-rendered button is visible before hydration attaches its handler.
+        const accept = memberPage.locator("ui-button:defined").getByTestId("invitation-accept");
+        await expect(accept).toBeEnabled();
         const [accepted] = await Promise.all([
           memberPage.waitForResponse(
             (response) =>
               response.request().method() === "POST" &&
               new URL(response.url()).pathname.endsWith("/accept"),
+            { timeout: 15_000 },
           ),
-          memberPage.getByTestId("invitation-accept").click(),
+          accept.click(),
         ]);
         expect(accepted.ok(), await accepted.text()).toBe(true);
         await memberPage.getByRole("main").locator(`a[href="/w/${ws1.slug}"]`).click();
