@@ -389,6 +389,15 @@
       "deadlock": "allow",
       "mutants": [
         {
+          "name": "ignore-rollback-floor",
+          "config": "formal/release/ReleaseRollback_mutant_ignore-rollback-floor.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "ManualRollbackSelectsHistoricalTarget"
+          }
+        },
+        {
           "name": "no-auto-heal",
           "config": "formal/release/ReleaseRollback_mutant_no-auto-heal.cfg",
           "expect": "violation",
@@ -473,20 +482,28 @@
       "wideTimeoutSeconds": 600,
       "coveredFiles": [
         {
+          "path": "infra/alchemy/src/release/contraction.ts",
+          "sha256": "36cbfa92a74706b690586b22c38807c56057d1fff99360977aecacc9fe51164b"
+        },
+        {
           "path": "infra/alchemy/src/release/ledger.ts",
-          "sha256": "fdc325ca79444142a52eb5d2171676b94c4a7cad38fadb0a76cf9606a7b10e73"
+          "sha256": "97a6b4ba6a1718ae269d24ddbb6916c7da26844ed224ff819a5af1e82ab17ec8"
         },
         {
           "path": "infra/alchemy/src/release/orchestrator.ts",
-          "sha256": "9ae8289825964f1482bda84be413f97b77e840bdbb1ec43e4726331b9353b0f7"
+          "sha256": "5945970c743250945dd8b42ffdb6684e38e7b67f3d0455ba8e2a186cf74f421f"
         },
         {
           "path": "formal/release/ReleaseRollback.cfg",
-          "sha256": "22e397c2801c1eeffca62b78a675b8361045b8cb51a950513c9303854cd36a48"
+          "sha256": "e85377a69f79e2c2cd470c3f1259c1dacc4a2043cd21a0358a2057e6b5b7e4a6"
         },
         {
           "path": "formal/release/ReleaseRollback.tla",
-          "sha256": "7c45aed2ce50d48d036c2a99a9c9159793b05f50a5b190c3004405b0dbce693a"
+          "sha256": "b8bb7af9b52c99e3e2cef12b1b8fa132b286be43be6c3102c46bfa258ee98e44"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_ignore-rollback-floor.cfg",
+          "sha256": "e1686ada5dfd5a95021130a95c3be6666d3559575eb8bb63e2a23f6f6e90c662"
         },
         {
           "path": "formal/release/ReleaseRollback_mutant_no-auto-heal.cfg",
@@ -526,13 +543,14 @@
         },
         {
           "path": "formal/release/ReleaseRollback_wide.cfg",
-          "sha256": "4ec63d6f13d06216cf270647b6a3a687bb84b39a5656ec5f09482abccacff692"
+          "sha256": "8c81e947bd800ab177392d0b53f8c76a2bedf6d092cd80c9ba04a12cba7ff00a"
         }
       ],
       "guardedSymbols": ["Start", "ManualRollback", "Restore", "Heal", "Commit"],
       "bounds": "Base: two release or rollback claims and one crash. Wide: four claims and three crashes.",
       "assumptions": [
-        "Schema only expands. Provider writes are serialized and rollback converges when uninterrupted."
+        "Release revisions are linearly ordered. The model over-approximates preflight by allowing any prerequisite at or before the active revision.",
+        "Runtime tests exercise the production promotion and soak gate. Provider writes are serialized and rollback converges when uninterrupted."
       ],
       "toolVersions": {
         "tla2tools": "1.7.4",
@@ -549,19 +567,23 @@
       "timeoutSeconds": 120,
       "coveredFiles": [
         {
+          "path": "infra/alchemy/src/release/contraction.ts",
+          "sha256": "36cbfa92a74706b690586b22c38807c56057d1fff99360977aecacc9fe51164b"
+        },
+        {
           "path": "infra/alchemy/src/release/ledger.ts",
-          "sha256": "fdc325ca79444142a52eb5d2171676b94c4a7cad38fadb0a76cf9606a7b10e73"
+          "sha256": "97a6b4ba6a1718ae269d24ddbb6916c7da26844ed224ff819a5af1e82ab17ec8"
         },
         {
           "path": "infra/alchemy/src/release/orchestrator.ts",
-          "sha256": "9ae8289825964f1482bda84be413f97b77e840bdbb1ec43e4726331b9353b0f7"
+          "sha256": "5945970c743250945dd8b42ffdb6684e38e7b67f3d0455ba8e2a186cf74f421f"
         },
         {
           "path": "formal/release/release.replay.test.ts",
-          "sha256": "8bb98014ae5492318f68ff75cdfc717b365618503a59cf5f6f08156129e92833"
+          "sha256": "f5a54645d1e07e5718a5f25283c2308738a389da8ff61778814bdd5383e38139"
         }
       ],
-      "guardedSymbols": ["makeReleaseOrchestrator"],
+      "guardedSymbols": ["makeReleaseOrchestrator", "preflightContractions"],
       "bounds": "Selected release traces through the live orchestrator with in-memory provider ports.",
       "assumptions": [
         "The provider ports simulate a serialized ledger and consistent successful activation."
@@ -2011,7 +2033,7 @@
         },
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "1cf55e9d8372cc66471a2e5c7bd2423b109b1696e8c66b6855f85a3f87d8a2a2"
+          "sha256": "7c70d6315e1425662bdc35c9e2ff803c2b815460a50b0db46ed4dba922acedf6"
         }
       ],
       "guardedSymbols": [
