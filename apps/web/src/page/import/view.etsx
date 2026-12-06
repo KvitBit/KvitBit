@@ -267,7 +267,9 @@ const running = (state: Extract<Wizard, { _tag: "Running" }>, copy: Copy): Marku
   const phases = Arr.filter(categories, (category) => state.include[category]);
   return (
     <Card>
-      <CardTitle title={copy.importing} />
+      <p role="status" class="font-semibold">
+        {copy.importing}
+      </p>
       <progress aria-label={copy.importing} class="w-full accent-primary" />
       <ul class="flex flex-wrap gap-x-4 gap-y-1 text-sm text-on-surface-variant">
         {Arr.map(phases, (category) => (

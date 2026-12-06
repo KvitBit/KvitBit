@@ -144,6 +144,8 @@ describe("workspace import", () => {
   });
 });
 
+const importStatus = /<p[^>]+role="status"[^>]*>Importing data…<\/p>/;
+
 test("renders file errors, replacement guidance, preview details and completion", async () => {
   const upload = step(choose, ImportMessage.Choose({ provider: "fakturoid" }));
   const metadata = { lastModified: 1 };
@@ -205,6 +207,7 @@ test("renders file errors, replacement guidance, preview details and completion"
   const running = step(reviewed.model, ImportMessage.Execute());
   const progress = (await renderWizard(running.model)).html;
   expect(progress).toContain("<progress");
+  expect(progress).toMatch(importStatus);
   expect(progress).toContain("Issued documents");
   expect(progress).not.toContain("Expenses");
   const done = step(
