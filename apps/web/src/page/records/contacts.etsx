@@ -1613,6 +1613,7 @@ const viewAddressBookCards = (
                   header: actions,
                   cell: (card: ContactCard) => (
                     <Button
+                      data-row-primary={card.contactId === null ? undefined : "true"}
                       small={true}
                       label={tLocal(
                         ctx.locale,

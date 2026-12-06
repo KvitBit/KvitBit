@@ -40,7 +40,7 @@ browserTest?.("manages a demo address book from workspace settings", async ({ pa
   await page.getByLabel("Name", { exact: true }).fill(name);
   await page.getByLabel("HTTPS URL").fill(book.url);
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await page.getByRole("button", { name: `Edit ${name}` }).click();
+  await page.getByRole("cell", { name, exact: true }).click();
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue(name);
   await page.getByLabel("Name", { exact: true }).fill(`${name} updated`);
   await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -73,3 +73,25 @@ browserTest?.(
     await expect(page.getByRole("button", { name: "All contacts loaded" })).toBeFocused();
   },
 );
+
+browserTest?.("opens adopted contacts from their address book row", async ({ page }) => {
+  const contacts = "/w/novak-design/contacts";
+  const contactId = "0193a000-0000-7000-8000-0000000000c9";
+  await page.route("**/address-books", (route) => route.fulfill({ json: [book] }));
+  await page.route(cardsPath, (route) =>
+    route.fulfill({
+      json: {
+        items: [card("Unadopted contact"), { ...card("Adopted contact"), contactId }],
+        nextCursor: null,
+      },
+    }),
+  );
+  await page.goto(contacts);
+  await page.getByRole("button", { name: "Browse address books" }).click();
+  await page.getByText("Directory", { exact: true }).click();
+  await page.getByRole("cell", { name: "Unadopted contact", exact: true }).click();
+  await expect(page).toHaveURL(contacts);
+  await expect(page.getByRole("cell", { name: "Unadopted contact", exact: true })).toBeVisible();
+  await page.getByRole("cell", { name: "Adopted contact", exact: true }).click();
+  await expect(page).toHaveURL(`${contacts}/${contactId}`);
+});

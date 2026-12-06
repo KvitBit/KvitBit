@@ -2280,7 +2280,7 @@ const viewExpenseCapture = (
         ) : (
           <div class={ui.stack}>
             {Arr.map(model.captureJobs, (job) => (
-              <div data-slot={"spread"} class={ui.spread}>
+              <div data-entity-row="true" data-slot={"spread"} class={ui.spread}>
                 <div class={ui.stack} style={{ "--kb-gap": "2px" }}>
                   <span class={ui.mono}>{job.fileName}</span>
                   <span class={cn(ui.small, ui.muted)}>{formatBytes(job.fileSize)}</span>
@@ -2306,6 +2306,7 @@ const viewExpenseCapture = (
                   {job.expenseId !== null
                     ? [
                         <LinkButton
+                          data-row-primary="true"
                           label={tr.t("expenses.capture.openJob")}
                           href={href({
                             _tag: "Expense",
