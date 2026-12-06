@@ -2390,7 +2390,7 @@
       "skill": "verify-deploy-config",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "cc1e062f",
+      "syncCommit": "0cb047d9e19e5df3919f0324abd7d8d22c993831",
       "command": "bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts ./test/runtime/google-oauth-config.test.ts",
       "coveredFiles": [
         {
@@ -2475,7 +2475,7 @@
         },
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "dec691236160b5b977243dcb70da1f4d45f055d731b631b8aa5e18ccfe70b12f"
+          "sha256": "d61dfbb221c88089cc236af29465c034728b5fc23fff39fa42f8e97dce591f27"
         },
         {
           "path": "apps/server/test/runtime/deploy-config.exhaustive.test.ts",
