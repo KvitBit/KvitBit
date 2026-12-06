@@ -84,7 +84,7 @@ const lossyDialog = (
     ]}
     actions={[
       <Button label={copy.continueLossy} onClick={send(ImportMessage.AcceptLossy())} />,
-      <Button label={copy.useXml} onClick={send(ImportMessage.Back())} variant="primary" />,
+      <Button label={copy.useXml} onClick={send(ImportMessage.ReplaceLossy())} variant="primary" />,
     ]}
     onClose={send(ImportMessage.Back())}
   />

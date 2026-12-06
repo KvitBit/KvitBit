@@ -408,6 +408,14 @@ describe("Workspace Onboarding Wizard (Screen 07)", () => {
       replace: true,
     });
 
+    const failedImport = Onboarding.update(
+      importing.model,
+      Onboarding.Message.FailedCreate({ seq: 1, failure: sampleFailure("Unavailable") }),
+      ctx,
+    );
+    const retriedWithoutImport = Onboarding.update(failedImport.model, submit, ctx);
+    expect(retriedWithoutImport.model.importAfterSetup).toBe(false);
+
     // Failure path keeps wizard on step 5 with submitFailure
     const failed = Onboarding.update(
       creating.model,

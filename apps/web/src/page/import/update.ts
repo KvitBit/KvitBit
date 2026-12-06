@@ -103,6 +103,14 @@ const reviewHandlers = (
         return { model: state };
     }
   },
+  ReplaceLossy: () => {
+    if (state._tag !== "Lossy") return { model: state };
+    const rejected = new Set(
+      Arr.map(state.inspection.lossyWarnings, (warning) => warning.fileName),
+    );
+    const remaining = Arr.filter(state.files, (file) => !rejected.has(file.name));
+    return { model: upload(state.provider, remaining, state.picker) };
+  },
   AcceptLossy: () =>
     state._tag === "Lossy"
       ? { model: { ...state, _tag: "Preview", details: "closed", failure: null } }

@@ -842,7 +842,8 @@ const updateWizard = (
     FailedAres: ({ seq, failure }) => ({
       model: { ...model, ares: Remote.fail(model.ares, seq, failure) },
     }),
-    ClickedCreateWorkspace: () => submitWizard(model, ctx),
+    ClickedCreateWorkspace: () =>
+      submitWizard(model, ctx, model.createdWorkspace !== null && model.importAfterSetup === true),
     ClickedCreateAndImport: () => submitWizard(model, ctx, true),
     GotRequestKeys: (event) => applyWizardRequestKeys(model, ctx, event),
     CompletedCreate: (event) => completeWorkspaceCreation(model, ctx, event),
@@ -963,7 +964,7 @@ const applyAresResult = (
 const submitWizard = (
   model: Model,
   ctx: PageContext,
-  importAfterSetup = model.importAfterSetup ?? false,
+  importAfterSetup: boolean,
 ): PageReturn<Model, Message> => {
   if (!model.draftReady || model.submitting || model.setupDone.series) return { model };
   for (const step of [1, 3, 4]) {

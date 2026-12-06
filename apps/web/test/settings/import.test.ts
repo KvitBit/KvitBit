@@ -143,7 +143,8 @@ describe("workspace import", () => {
 
 test("renders file errors, replacement guidance, preview details and completion", async () => {
   const upload = step(choose, ImportMessage.Choose({ provider: "fakturoid" }));
-  const files = [new File(["invoice,total"], "invoices.csv")];
+  const contactFile = new File(["<contacts />"], "contacts.xml");
+  const files = [new File(["invoice,total"], "invoices.csv"), contactFile];
   const selected = step(upload.model, ImportMessage.AddFiles({ files }));
   const inspecting = step(selected.model, ImportMessage.Inspect());
   const failed = step(
@@ -158,6 +159,9 @@ test("renders file errors, replacement guidance, preview details and completion"
   const lossNotice = (await renderWizard(lossy.model)).html;
   expect(lossNotice).toContain("invoices.csv");
   expect(lossNotice).toContain("Choose XML instead");
+  const replacement = step(lossy.model, ImportMessage.ReplaceLossy());
+  expect(replacement.model).toMatchObject({ _tag: "Upload", files: [contactFile] });
+  expect(step(lossy.model, ImportMessage.Back()).model).toMatchObject({ _tag: "Upload", files });
 
   const reviewed = step(lossy.model, ImportMessage.AcceptLossy());
   const details = step(reviewed.model, ImportMessage.SetDetails({ details: "inline" }));

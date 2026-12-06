@@ -46,6 +46,7 @@ export const ImportMessage = UiSchema.TaggedEnum({
   Inspected: { inspection: ImportInspectResponse },
   InspectFailed: { failure: Failure },
   AcceptLossy: {},
+  ReplaceLossy: {},
   Back: {},
   SetDetails: { details: Schema.Literals(["closed", "inline", "sheet"]) },
   Include: { category: Schema.Literals(["contacts", "documents", "payments", "expenses"]) },
