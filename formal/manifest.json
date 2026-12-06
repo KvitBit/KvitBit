@@ -112,6 +112,18 @@
         {
           "path": "formal/selftest/negative/Slow.tla",
           "sha256": "bb306a35469ba802dcecdd70a5d6c284e1b38fb7e83645f56dd18035a203ad50"
+        },
+        {
+          "path": "formal/selftest/negative/failing.replay-fixture.ts",
+          "sha256": "98e209d364addbf48546352cf6002f0d485678111e4f74f26b29d24fd163bf22"
+        },
+        {
+          "path": "formal/selftest/negative/partly-skipped.replay-fixture.ts",
+          "sha256": "f4908c772bc32d5868f68a0762255bb7de782616e5f7da9bf66ade18a4601791"
+        },
+        {
+          "path": "formal/selftest/negative/skipped-only.replay-fixture.ts",
+          "sha256": "b08d8e06db3223ca3a8166880d4bbd6ae9f7180da1f4410ba9d7d91835ed2707"
         }
       ],
       "guardedSymbols": ["Counter!WithinBound", "Counter!NoDecrease"],
@@ -1560,7 +1572,7 @@
         },
         {
           "path": "formal/numbering/Numbering.tla",
-          "sha256": "ba6583b14348aa4c8470757389d30ced8ba627ea835d2d9da07fecd5a79b4405"
+          "sha256": "8dded2a711934d35a30fa92af7fdf96b93bba60658190bcf71b130cbea9ade23"
         },
         {
           "path": "formal/numbering/Numbering.cfg",
@@ -2315,7 +2327,7 @@
         "ReportCompute.taxableBucketsCzk",
         "VatMath.netDeductions"
       ],
-      "bounds": "120 seeded chains: EUR/CZK, gross or net prices, 1-4 lines, 1-3 partial or full payments on 2026-11-16..23, rising and falling fixings, optional partial credit, full credit 0-2 days later, PTD credits; checks stored FI CZK VAT against the VAT report",
+      "bounds": "120 seeded chains: EUR/CZK, gross or net prices, 1-4 lines (quantity 1-12 or unitless null), 1-3 partial or full payments on 2026-11-16..23, rising and falling fixings, optional partial credit, full credit 0-2 days later (including unitless quantity/price preservation and reversal), PTD credits; checks stored FI CZK VAT against the VAT report",
       "assumptions": [
         "vat_payer, CZ_BUYER, paymentRounding none, in-memory layers, TestClock 2026-11-23",
         "single VAT rate table entry",
