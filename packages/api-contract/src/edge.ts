@@ -35,6 +35,12 @@ export const ConfigView = Schema.Struct({
   googleSignInEnabled: Schema.optional(Schema.Boolean),
   oauthProviders: Schema.Array(OAuthProviderId).pipe(Schema.optional),
   botProtection: Schema.Literals(["altcha", "none"]),
+  mobile: Schema.optional(
+    Schema.Struct({
+      minSupportedVersionCode: Schema.Int,
+      minSupportedJsApiVersion: Schema.Int,
+    }),
+  ),
   uploads: Schema.Struct({
     attachment: Schema.Struct({ maxBytes: Schema.Int, types: Schema.Array(Schema.String) }),
     brandingImage: Schema.Struct({ maxBytes: Schema.Int, types: Schema.Array(Schema.String) }),
@@ -157,5 +163,7 @@ export const ReleaseInfo = Schema.Struct({
   signingCertSha256: Schema.String,
   minAndroidSdk: Schema.Int,
   obtainiumUrl: Schema.String,
+  minSupportedVersionCode: Schema.optional(Schema.Int),
+  minSupportedJsApiVersion: Schema.optional(Schema.Int),
 });
 export type ReleaseInfo = typeof ReleaseInfo.Type;

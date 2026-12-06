@@ -106,6 +106,10 @@ jobs:
           else
             bun scripts/check-migration-compat.ts --all
           fi
+      - name: Check OpenAPI compatibility
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bun scripts/check-openapi-compat.ts --base "$BASE_SHA"
       - run: bunx turbo run //#check:bun-nix
       - run: bun run lint
       - run: bun run knip:check

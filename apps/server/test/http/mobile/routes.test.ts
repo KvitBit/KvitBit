@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
-import { ReleaseInfo } from "@kvitbit/api-contract";
+import { MOBILE_COMPATIBILITY_FLOOR, ReleaseInfo } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -622,6 +622,7 @@ describe("android releases routes", () => {
       expect(body.versionCode).toBe(1010000);
       expect(body.apkUrl).toBe("/api/mobile/releases/1.10.0/apk");
       expect(body.obtainiumUrl).toBe(obtainiumImportUrl(ORIGIN));
+      expect(body).toMatchObject(MOBILE_COMPATIBILITY_FLOOR);
     } finally {
       await dispose();
     }

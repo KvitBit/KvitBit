@@ -1,0 +1,129 @@
+import { expect, test } from "bun:test";
+import type * as Schema from "effect/Schema";
+import { compatibilityIssues, policyIssue } from "./check-openapi-compat";
+
+const path = "/api/v2/widgets";
+const media = (schema: Schema.Json) => ({ content: { "application/json": { schema } } });
+const text = { type: "string" };
+const object = (properties: Schema.JsonObject, required: readonly string[] = []) => ({
+  type: "object",
+  properties,
+  required,
+  additionalProperties: false,
+});
+
+const operation = {
+  requestBody: { ...media(object({ name: text, color: text }, ["name"])), required: true },
+  parameters: [{ name: "q", in: "query", required: false, schema: text }],
+  responses: {
+    200: media(object({ name: text, color: { enum: ["red", "blue"] } }, ["name"])),
+    400: media({ $ref: "#/components/schemas/Error" }),
+  },
+};
+
+const spec = (post: Schema.Json = operation, error: Schema.Json = object({ message: text })) => ({
+  paths: { [path]: { post } },
+  components: { schemas: { Error: error } },
+});
+
+test("checks existing versioned paths and methods and allows a new API version", () => {
+  const base = spec();
+  expect(compatibilityIssues({ base, head: { paths: {} } })).toEqual([`${path}: removed path`]);
+  expect(compatibilityIssues({ base, head: { paths: { [path]: {} } } })).toEqual([
+    `POST ${path}: removed method`,
+  ]);
+  expect(
+    compatibilityIssues({
+      base,
+      head: { ...base, paths: { ...base.paths, "/api/v3/widgets": { post: operation } } },
+    }),
+  ).toEqual([]);
+  expect(
+    compatibilityIssues({
+      base: { paths: { "/api/mobile/releases/latest": { get: {} } } },
+      head: { paths: {} },
+    }),
+  ).toEqual([]);
+});
+
+test("rejects removed response properties and narrowed response types and enums", () => {
+  const base = spec();
+  const response = (success: Schema.Json) =>
+    spec({
+      ...operation,
+      responses: { ...operation.responses, 200: media(success) },
+    });
+  const changed = [
+    object({ name: text }, ["name"]),
+    object({ name: { type: "integer" }, color: { enum: ["red", "blue"] } }, ["name"]),
+    object({ name: text, color: { enum: ["red"] } }, ["name"]),
+  ];
+  for (const success of changed) {
+    expect(compatibilityIssues({ base, head: response(success) })).toEqual([
+      `POST ${path}: response 200 changed application/json schema`,
+    ]);
+  }
+  expect(
+    compatibilityIssues({
+      base,
+      head: response(
+        object({ name: text, color: { enum: ["blue", "red"] }, size: { type: "integer" } }, [
+          "name",
+        ]),
+      ),
+    }),
+  ).toEqual([]);
+});
+
+test("rejects nested required request fields, required parameters, and narrowed request types", () => {
+  const payload = (child: Schema.Json) => ({
+    ...media(object({ child }, ["child"])),
+    required: true,
+  });
+  const base = spec({ ...operation, requestBody: payload(object({ name: text })) });
+  const head = spec({
+    ...operation,
+    requestBody: payload(object({ name: { enum: ["fixed"] } }, ["name"])),
+    parameters: [
+      { name: "mandatory", in: "query", required: true, schema: text },
+      { name: "q", in: "query", required: false, schema: { type: "integer" } },
+    ],
+  });
+  expect(compatibilityIssues({ base, head })).toEqual([
+    `POST ${path}: narrowed parameter schema for query q`,
+    `POST ${path}: new required parameter query mandatory`,
+    `POST ${path}: request body changed application/json schema`,
+  ]);
+});
+
+test("follows referenced schemas and ignores descriptions and equivalent enum order", () => {
+  const renamedError = {
+    ...object({ message: { ...text, description: "Error detail" } }),
+    description: "Error",
+  };
+  expect(compatibilityIssues({ base: spec(), head: spec(operation, renamedError) })).toEqual([]);
+  expect(
+    compatibilityIssues({
+      base: spec(),
+      head: spec(operation, object({ message: { type: "integer" } })),
+    }),
+  ).toEqual([`POST ${path}: changed error response 400`]);
+});
+
+test("pre-GA requires a fresh reason and a floor bump, and strict always rejects a break", () => {
+  const issues = ["removed path"];
+  const base = { mode: "pre-ga", native: 1, js: 1, reason: "prior break" } as const;
+  const approved = { ...base, js: 2, reason: "new break" };
+  expect(policyIssue({ issues, base, head: approved })).toBeUndefined();
+  expect(policyIssue({ issues, base, head: { ...approved, js: 1 } })).toContain("Pre-GA");
+  expect(policyIssue({ issues, base, head: { ...approved, reason: base.reason } })).toContain(
+    "Pre-GA",
+  );
+  expect(policyIssue({ issues, base, head: { ...approved, mode: "strict" } })).toContain(
+    "Strict mode",
+  );
+  expect(policyIssue({ issues, base: { ...base, mode: "strict" }, head: approved })).toContain(
+    "Strict mode",
+  );
+  expect(policyIssue({ issues: [], base, head: base })).toBeUndefined();
+});

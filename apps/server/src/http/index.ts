@@ -8,6 +8,7 @@ import { AnalyticsProxyRoutesLive } from "./analyticsProxy";
 import { ApiRoutesLive } from "./api";
 import { DavRoutesLive } from "./dav/routes";
 import { CorsLive } from "./edge/cors";
+import { MobileVersionLive } from "./edge/mobileVersion";
 import { RequestIdsLive } from "./edge/requestId";
 import { FeedbackRoutesLive } from "./feedback/routes";
 import { HealthRoutesLive } from "./health";
@@ -20,6 +21,7 @@ export { RateLimiter, RateLimiterMemory, RateLimiterSql } from "./edge/RateLimit
 export const HttpRoutesLive = Layer.mergeAll(
   RequestIdsLive,
   CorsLive,
+  MobileVersionLive,
   ApiRoutesLive,
   AuthRoutesLive,
   FeedbackRoutesLive,
