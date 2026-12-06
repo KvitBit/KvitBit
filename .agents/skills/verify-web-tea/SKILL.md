@@ -92,6 +92,21 @@ passed with Playwright 1.65.1, Chromium 159.0.8154.6, Node 24.18.0, and
 Bun 1.4.4. The client and SSR builds and `bun test apps/web` passed.
 `bun run check:changed` passed with Bun 1.4.2.
 
+At `c99e6a19f16dd3738036894ffa1334f490c20732`, whole-row activation passed
+`bun run check:changed` and `bun test apps/web` (337 tests). The row activation
+Playwright suite passed all 13 cases on desktop and mobile Chromium, using one
+worker on port 34288. The client and SSR builds passed. The client build
+contained hashed assets, `dist/assets/brand`, and `dist/fonts`. Browser probes
+checked light and dark hover, keyboard focus, and plain, modified, and middle
+clicks in Chromium 159.0.8154.6 and Firefox 159.0. The suite used Playwright
+1.65.1, Bun 1.4.4, and Node 24.18.0. Coverage and CRAP checks used Bun 1.4.2
+and found no new or regressed complexity violations.
+
+The broader Playwright run before the Firefox selection fix reproduced the
+cookieless PostHog payload assertion in both profiles. The same assertion
+failed in both profiles on the untouched base `3a41a1e3`. Both runs recorded
+unexpected browser and device fields in the payload.
+
 The maintenance audit at `c603068c` recorded 330 passing web tests and 183 passing Playwright tests.
 
 At `bf45471e4bbc199c9edd067ddc18c86c237860ae`, removing the separate `Select area`
