@@ -105,7 +105,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.ref == 'refs/heads/main' && 'deploy-prod' || format('mobile-release-{0}', github.ref) }}
+  group: mobile-release-${{ github.ref }}
   queue: max
 
 defaults:
@@ -118,13 +118,50 @@ jobs:
     with:
       pull-requests-only: true
 
-  prepare:
-    needs: dependency-policy
-    runs-on: blacksmith-2vcpu-ubuntu-2404
-    timeout-minutes: 15
+  select-source:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: ${{ github.ref == 'refs/heads/main' && 'deploy-prod' || format('mobile-source-{0}', github.ref) }}
+      queue: max
     permissions:
       contents: read
       deployments: read
+    outputs:
+      source-sha: ${{ steps.source.outputs.source-sha }}
+      before-sha: ${{ steps.source.outputs.before-sha }}
+      automatic: ${{ steps.source.outputs.automatic }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref == 'refs/heads/main' && github.sha || '' }}
+          fetch-depth: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && '0' || '1' }}
+          persist-credentials: false
+
+      - name: Select a production-compatible source
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_ACTION: ${{ inputs.action }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          DEPLOYED_SHA: ${{ inputs.action == 'auto' && inputs.deployed_sha || '' }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/heads/main ]] &&
+             { [[ "$GITHUB_EVENT_NAME" == push ]] ||
+               [[ "$INPUT_ACTION" == auto && "$INPUT_DRY_RUN" != true ]]; }; then
+            bash scripts/release/mobile-production-source.sh "$GITHUB_SHA" "$DEPLOYED_SHA" "$BEFORE_SHA"
+            printf 'automatic=true\n' >> "$GITHUB_OUTPUT"
+          else
+            printf 'source-sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+
+  prepare:
+    needs: [dependency-policy, select-source]
+    if: needs.select-source.outputs.source-sha != ''
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 15
     outputs:
       version: ${{ steps.metadata.outputs.version }}
       version-code: ${{ steps.metadata.outputs.version-code }}
@@ -135,45 +172,22 @@ jobs:
       platform: ${{ steps.mode.outputs.platform }}
       runtime-version: ${{ steps.mode.outputs.runtime-version }}
       should-publish: ${{ steps.decide.outputs.should-publish }}
-      source-sha: ${{ steps.source.outputs.source-sha }}
-      automatic: ${{ steps.source.outputs.automatic }}
+      source-sha: ${{ needs.select-source.outputs.source-sha }}
+      automatic: ${{ needs.select-source.outputs.automatic }}
     env:
       RELEASE_TAG: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: ${{ needs.select-source.outputs.source-sha }}
           fetch-depth: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && '0' || '1' }}
           persist-credentials: false
 
-      - name: Select a production-compatible source
-        id: source
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DEPLOYED_SHA: ${{ inputs.action == 'auto' && inputs.deployed_sha || '' }}
-          BEFORE_SHA: ${{ github.event.before }}
-        run: |
-          set -euo pipefail
-          if [[ "$GITHUB_REF" == refs/heads/main ]] &&
-             [[ "$GITHUB_EVENT_NAME" == push || -n "$DEPLOYED_SHA" ]]; then
-            bash scripts/release/mobile-production-source.sh "$GITHUB_SHA" "$DEPLOYED_SHA" "$BEFORE_SHA"
-            printf 'automatic=true\n' >> "$GITHUB_OUTPUT"
-          else
-            printf 'source-sha=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Check out the selected commit
-        if: steps.source.outputs.source-sha != ''
-        env:
-          SOURCE_SHA: ${{ steps.source.outputs.source-sha }}
-        run: git checkout --detach "$SOURCE_SHA"
-
       - uses: oven-sh/setup-bun@v2
-        if: steps.source.outputs.source-sha != ''
         with:
           bun-version: 1.4.2
 
       - uses: actions/cache@v6
-        if: steps.source.outputs.source-sha != ''
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
@@ -181,11 +195,9 @@ jobs:
             ${{ runner.os }}-bun-
 
       - run: bun install --frozen-lockfile
-        if: steps.source.outputs.source-sha != ''
 
       - name: Resolve and validate release mode
         id: mode
-        if: steps.source.outputs.source-sha != ''
         env:
           EVENT_NAME: ${{ github.event_name }}
           GITHUB_REF: ${{ github.ref }}
@@ -272,12 +284,11 @@ jobs:
 
       - name: Decide whether this main commit affects the mobile app
         id: decide
-        if: steps.source.outputs.source-sha != ''
         env:
           IS_MAIN_AUTO: ${{ steps.mode.outputs.is-main-auto }}
           EVENT_NAME: ${{ github.event_name }}
-          BEFORE_SHA: ${{ steps.source.outputs.before-sha }}
-          HEAD_SHA: ${{ steps.source.outputs.source-sha }}
+          BEFORE_SHA: ${{ needs.select-source.outputs.before-sha }}
+          HEAD_SHA: ${{ needs.select-source.outputs.source-sha }}
           DEPLOYED_SHA: ${{ inputs.action == 'auto' && inputs.deployed_sha || '' }}
         run: |
           set -euo pipefail
@@ -310,7 +321,6 @@ jobs:
 
       - name: Read release metadata
         id: metadata
-        if: steps.source.outputs.source-sha != ''
         run: |
           set -euo pipefail
           if [ -n "$RELEASE_TAG" ]; then
@@ -320,7 +330,7 @@ jobs:
           fi
 
       - name: Require tagged commit on main
-        if: steps.source.outputs.source-sha != '' && (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/'))
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -440,10 +450,10 @@ jobs:
             --origin "$KVITBIT_ORIGIN" \
             --bucket "$KVITBIT_MOBILE_STORAGE_BUCKET" | tee -a "$GITHUB_OUTPUT"
 
-  build-and-publish-apk:
+  build-apk:
     needs: [prepare, plan-auto]
     if: |
-      always() &&
+      !cancelled() &&
       needs.prepare.result == 'success' &&
       needs.prepare.outputs.source-sha != '' &&
       needs.prepare.outputs.dry-run == 'false' &&
@@ -463,12 +473,13 @@ jobs:
     permissions:
       contents: read
       deployments: read
-      id-token: write
     # The Android release signing keystore lives only in the mobile-release environment.
     environment: mobile-release
     outputs:
       runtime-version: ${{ steps.resolve-runtime.outputs.runtime-version }}
       version: ${{ steps.target.outputs.version }}
+      apk-name: ${{ steps.target.outputs.apk-name }}
+      artifact-name: kvitbit-mobile-apk-${{ github.run_attempt }}
     env:
       RELEASE_TAG: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
       KVITBIT_ORIGIN: ${{ vars.KVITBIT_ORIGIN || 'https://kvitbit.com' }}
@@ -520,17 +531,6 @@ jobs:
             ${{ runner.os }}-bun-
 
       - run: bun install --frozen-lockfile
-
-      - name: Authenticate to Google Cloud
-        if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
-        uses: google-github-actions/auth@v3
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_RELEASE_SERVICE_ACCOUNT }}
-
-      - name: Set up gcloud
-        if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
-        uses: google-github-actions/setup-gcloud@v3
 
       - name: Determine target APK version
         id: target
@@ -591,18 +591,68 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: kvitbit-mobile-apk
+          name: kvitbit-mobile-apk-${{ github.run_attempt }}
           path: ${{ runner.temp }}/mobile-release/${{ steps.target.outputs.apk-name }}
           if-no-files-found: error
           retention-days: 90
+
+  publish-apk:
+    needs: [prepare, build-apk]
+    if: ${{ !cancelled() && needs.build-apk.result == 'success' }}
+    concurrency:
+      group: ${{ needs.prepare.outputs.automatic == 'true' && 'deploy-prod' || 'mobile-apk-publish' }}
+      queue: max
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      deployments: read
+      id-token: write
+    environment: mobile-release
+    env:
+      KVITBIT_ORIGIN: ${{ vars.KVITBIT_ORIGIN || 'https://kvitbit.com' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.source-sha }}
+          fetch-depth: ${{ needs.prepare.outputs.automatic == 'true' && '0' || '1' }}
+          persist-credentials: false
+
+      - name: Confirm production still supports the selected commit
+        if: needs.prepare.outputs.automatic == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/release/mobile-production-source.sh --verify
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build-apk.outputs.artifact-name }}
+          path: ${{ runner.temp }}/mobile-release
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2
+
+      - run: bun install --frozen-lockfile
+
+      - name: Authenticate to Google Cloud
+        if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_RELEASE_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        if: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER != '' }}
+        uses: google-github-actions/setup-gcloud@v3
 
       - name: Publish signed APK, release.json, and runtime.json
         env:
           KVITBIT_MOBILE_STORAGE_BUCKET: ${{ vars.KVITBIT_MOBILE_STORAGE_BUCKET }}
           KVITBIT_ANDROID_SIGNING_CERT_SHA256: ${{ vars.KVITBIT_ANDROID_SIGNING_CERT_SHA256 }}
-          TARGET_VERSION: ${{ steps.target.outputs.version }}
-          APK_NAME: ${{ steps.target.outputs.apk-name }}
-          RESOLVED_RUNTIME: ${{ steps.resolve-runtime.outputs.runtime-version }}
+          TARGET_VERSION: ${{ needs.build-apk.outputs.version }}
+          APK_NAME: ${{ needs.build-apk.outputs.apk-name }}
+          RESOLVED_RUNTIME: ${{ needs.build-apk.outputs.runtime-version }}
         run: |
           set -euo pipefail
           bun run scripts/release/mobile-release.ts publish-apk \
@@ -612,27 +662,27 @@ jobs:
             --origin "$KVITBIT_ORIGIN"
 
   publish-ota:
-    needs: [prepare, plan-auto, build-and-publish-apk]
+    needs: [prepare, plan-auto, build-apk, publish-apk]
     if: |
-      always() &&
+      !cancelled() &&
       needs.prepare.result == 'success' &&
       needs.prepare.outputs.source-sha != '' &&
       needs.prepare.outputs.dry-run == 'false' &&
       (
-        (needs.prepare.outputs.action == 'apk-and-ota' && needs.build-and-publish-apk.result == 'success') ||
+        (needs.prepare.outputs.action == 'apk-and-ota' && needs.publish-apk.result == 'success') ||
         needs.prepare.outputs.action == 'ota-only' ||
         (
           needs.prepare.outputs.action == 'auto' &&
           needs.plan-auto.result == 'success' &&
           (
             needs.plan-auto.outputs.mode == 'ota-only' ||
-            (needs.plan-auto.outputs.mode == 'apk-and-ota' && needs.build-and-publish-apk.result == 'success')
+            (needs.plan-auto.outputs.mode == 'apk-and-ota' && needs.publish-apk.result == 'success')
           )
         )
       )
     concurrency:
-      group: mobile-ota-main
-      cancel-in-progress: false
+      group: ${{ needs.prepare.outputs.automatic == 'true' && 'deploy-prod' || 'mobile-ota-main' }}
+      queue: max
     runs-on: blacksmith-2vcpu-ubuntu-2404
     timeout-minutes: 30
     permissions:
@@ -648,7 +698,7 @@ jobs:
       RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
       RELEASE_PLATFORM: ${{ needs.prepare.outputs.platform }}
       EXPLICIT_RUNTIME_VERSION: ${{ needs.prepare.outputs.runtime-version }}
-      BUILD_RUNTIME_VERSION: ${{ needs.build-and-publish-apk.outputs.runtime-version }}
+      BUILD_RUNTIME_VERSION: ${{ needs.build-apk.outputs.runtime-version }}
       AUTO_RUNTIME_VERSION: ${{ needs.plan-auto.outputs.runtime-version }}
     steps:
       - uses: actions/checkout@v7

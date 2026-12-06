@@ -24,6 +24,7 @@ const workflowSchema = Schema.Struct({
     Schema.Struct({
       uses: Schema.optional(Schema.String),
       if: Schema.optional(Schema.String),
+      concurrency: Schema.optional(Schema.Struct({ group: Schema.String })),
       environment: Schema.optional(Schema.String),
       permissions: Schema.optional(Schema.Record(Schema.String, Schema.String)),
       steps: stepSchema.pipe(Schema.Array, Schema.optional),
@@ -54,7 +55,7 @@ test("every workload-identity release job can request a GitHub OIDC token and se
   );
   expect(Arr.map(authenticated, ([name]) => name)).toEqual([
     "plan-auto",
-    "build-and-publish-apk",
+    "publish-apk",
     "publish-ota",
     "rollback",
   ]);
@@ -68,10 +69,20 @@ test("every workload-identity release job can request a GitHub OIDC token and se
   }
 });
 
-test("keeps the Android signing keystore isolated to build-and-publish-apk", () => {
-  expect(Rec.get(workflow.jobs, "build-and-publish-apk").pipe(Option.getOrThrow).environment).toBe(
+test("only the APK build step receives the Android signing keystore", () => {
+  expect(Rec.get(workflow.jobs, "publish-apk").pipe(Option.getOrThrow).environment).toBe(
     "mobile-release",
   );
+  expect(Rec.get(workflow.jobs, "build-apk").pipe(Option.getOrThrow).environment).toBe(
+    "mobile-release",
+  );
+  for (const [name, job] of Rec.toEntries(workflow.jobs)) {
+    const receivesKeystore = Arr.some(
+      job.steps ?? [],
+      (step) => step.env?.["ANDROID_KEYSTORE_BASE64"] !== undefined,
+    );
+    expect(receivesKeystore).toBe(name === "build-apk");
+  }
   for (const name of ["plan-auto", "publish-ota", "rollback"] as const) {
     expect(Rec.get(workflow.jobs, name).pipe(Option.getOrThrow).environment).toBe("mobile-ota");
   }
@@ -138,20 +149,22 @@ test("checkout fetch-depth expressions avoid the GitHub Actions falsy-zero terna
   for (const value of withStrings) {
     expect(value).not.toMatch(falsyTernary);
   }
-  const checkout = Arr.findFirst(workflow.jobs.prepare?.steps ?? [], (step) =>
+  const checkout = Arr.findFirst(workflow.jobs["prepare"]?.steps ?? [], (step) =>
     Str.startsWith("actions/checkout@")(step.uses ?? ""),
   ).pipe(Option.getOrThrow);
   expect(String(checkout.with?.["fetch-depth"] ?? "")).toContain("&& '0' || '1'");
 });
 
 test("release jobs consume the one SHA selected in prepare", () => {
-  for (const name of ["plan-auto", "build-and-publish-apk", "publish-ota", "rollback"]) {
+  for (const name of ["plan-auto", "build-apk", "publish-apk", "publish-ota", "rollback"]) {
     const job = Rec.get(workflow.jobs, name).pipe(Option.getOrThrow);
     const checkout = Arr.findFirst(job.steps ?? [], (step) =>
       Str.startsWith("actions/checkout@")(step.uses ?? ""),
     ).pipe(Option.getOrThrow);
     expect(checkout.with?.["ref"]).toMatch(pinnedSource);
-    expect(job.if).toContain("needs.prepare.outputs.dry-run == 'false'");
+    expect(job.if?.includes("needs.prepare.outputs.dry-run == 'false'")).toBe(
+      name !== "publish-apk",
+    );
   }
 });
 
@@ -164,7 +177,7 @@ test.each([
   ["push", "refs/tags/mobile-v1.2.3", "", "apk-and-ota", "false"],
   ["pull_request", "refs/pull/42/merge", "", "dry-run", "true"],
 ])("%s on %s with action %s selects %s", async (event, ref, input, action, dryRun) => {
-  const mode = Arr.findFirst(workflow.jobs.prepare?.steps ?? [], ({ id }) => id === "mode").pipe(
+  const mode = Arr.findFirst(workflow.jobs["prepare"]?.steps ?? [], ({ id }) => id === "mode").pipe(
     Option.getOrThrow,
   );
   const result = await runReleaseProcess(
@@ -193,3 +206,54 @@ ${mode.run ?? ""}`,
   expect(result.exitCode).toBe(0);
   expect(result.stdout.toString()).toContain(`action=${action}\ndry-run=${dryRun}\n`);
 });
+
+test("only source selection and publish jobs share the production deployment queue", () => {
+  const serialized = Arr.filter(Rec.toEntries(workflow.jobs), ([, job]) =>
+    Str.includes("deploy-prod")(job.concurrency?.group ?? ""),
+  );
+  expect(Arr.map(serialized, ([name]) => name)).toEqual([
+    "select-source",
+    "publish-apk",
+    "publish-ota",
+  ]);
+});
+
+test.each([
+  ["push", "refs/heads/main", "", "false", "eligible"],
+  ["workflow_dispatch", "refs/heads/main", "auto", "false", "eligible"],
+  ["workflow_dispatch", "refs/heads/main", "auto", "true", "explicit"],
+  ["workflow_dispatch", "refs/heads/main", "ota-only", "false", "explicit"],
+  ["push", "refs/tags/mobile-v1.2.3", "", "false", "explicit"],
+  ["pull_request", "refs/pull/42/merge", "", "false", "explicit"],
+])(
+  "source selection handles %s on %s with action %s and dry-run %s",
+  async (event, ref, action, dryRun, source) => {
+    const step = Arr.findFirst(
+      workflow.jobs["select-source"]?.steps ?? [],
+      ({ id }) => id === "source",
+    ).pipe(Option.getOrThrow);
+    const fixture = `
+    GITHUB_OUTPUT=$(mktemp)
+    trap 'cat "$GITHUB_OUTPUT"; rm -f "$GITHUB_OUTPUT"' EXIT
+    git() { echo explicit; }
+    bash() { echo source-sha=eligible >> "$GITHUB_OUTPUT"; }
+    ${step.run ?? ""}
+  `;
+    const result = await runReleaseProcess(
+      ChildProcess.make("bash", ["-c", fixture], {
+        env: {
+          GITHUB_EVENT_NAME: event,
+          GITHUB_REF: ref,
+          GITHUB_SHA: "event",
+          BEFORE_SHA: "before",
+          DEPLOYED_SHA: "",
+          INPUT_ACTION: action,
+          INPUT_DRY_RUN: dryRun,
+        },
+      }),
+    );
+    expect(result.stderr).toBe("");
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString()).toContain(`source-sha=${source}\n`);
+  },
+);

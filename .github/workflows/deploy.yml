@@ -694,7 +694,7 @@ jobs:
 
   notify-mobile:
     needs: deploy
-    if: github.ref == 'refs/heads/main' && needs.deploy.outputs.source-sha == github.sha && !inputs.rollback && !inputs.adopt_active && !inputs.dry_run && !inputs.bootstrap_foundation && !inputs.bootstrap_feedback_secret && !inputs.bootstrap_altcha_secret && !inputs.bootstrap_resend_secret && !inputs.bootstrap_turbo_cache_secret && !inputs.bootstrap_mobile_signing_key_secret
+    if: github.ref == 'refs/heads/main' && needs.deploy.outputs.source-sha != '' && !inputs.rollback && !inputs.adopt_active && !inputs.dry_run && !inputs.bootstrap_foundation && !inputs.bootstrap_feedback_secret && !inputs.bootstrap_altcha_secret && !inputs.bootstrap_resend_secret && !inputs.bootstrap_turbo_cache_secret && !inputs.bootstrap_mobile_signing_key_secret
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -703,6 +703,14 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Evaluate mobile release after production rollout
+        env:
+          DEPLOYED_SHA: ${{ needs.deploy.outputs.source-sha }}
         run: |
-          gh workflow run mobile-release.yml --repo "$GITHUB_REPOSITORY" --ref main \
-            -f deployed_sha="$GITHUB_SHA"
+          for backoff in 0 1 4; do
+            sleep "$backoff"
+            if gh workflow run mobile-release.yml --repo "$GITHUB_REPOSITORY" --ref main \
+              -f deployed_sha="$DEPLOYED_SHA"; then
+              exit 0
+            fi
+          done
+          exit 1
