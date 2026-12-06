@@ -194,13 +194,6 @@ export const edgeStaticBackendProps = ({
 const canonicalOrigin = "https://kvitbit.com";
 const canonicalHost = "kvitbit.com";
 const legacyOAuthHost = "kvitbit.cz";
-const redirectHosts: ReadonlyArray<string> = [
-  "www.kvitbit.com",
-  legacyOAuthHost,
-  "www.kvitbit.cz",
-  "kvitbit.app",
-  "www.kvitbit.app",
-];
 
 const canonicalRedirect = {
   hostRedirect: canonicalHost,
@@ -219,7 +212,7 @@ export const edgeUrlMapProps = ({
 }) => {
   const origin = validateOriginUrl(config.appOrigin, { requireHttpsNonLocalhost: true });
   const migrate = config.stage === "prod" && origin.ok && origin.origin === canonicalOrigin;
-  const aliases = migrate ? Arr.filter(edge.domains, (host) => redirectHosts.includes(host)) : [];
+  const aliases = migrate ? Arr.filter(edge.domains, (host) => host !== canonicalHost) : [];
   const legacyOAuth = aliases.includes(legacyOAuthHost);
   const otherAliases = Arr.filter(aliases, (host) => host !== legacyOAuthHost);
   const servedHosts = Arr.filter(edge.domains, (host) => !aliases.includes(host));
