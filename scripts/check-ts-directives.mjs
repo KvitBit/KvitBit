@@ -27,7 +27,12 @@ function findDirectives(file, source) {
   }
   if (jsxFile.test(file)) plugins.push("jsx");
 
-  const tree = parse(source, { sourceType: "unambiguous", plugins });
+  // CommonJS modules can return from Node's wrapper, including in .js files.
+  const tree = parse(source, {
+    sourceType: "unambiguous",
+    allowReturnOutsideFunction: true,
+    plugins,
+  });
   const matches = [];
   for (const comment of tree.comments) {
     const lines = comment.value.split(lineBreak);

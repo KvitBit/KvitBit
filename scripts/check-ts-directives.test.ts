@@ -49,6 +49,15 @@ test("the CLI reports directives in comments and ignores strings, template text,
     );
     yield* fs.writeFileString(path.join(root, "example.md"), "// @ts-ignore\n");
 
+    yield* fs.writeFileString(path.join(root, "package.json"), '{"type":"commonjs"}');
+    const topLevelReturn = 'if (process.platform !== "linux") return;\n';
+    const commonJsDirective = topLevelReturn + "// @ts-ignore\n";
+    yield* fs.writeFileString(path.join(root, "clean.cjs"), topLevelReturn);
+    yield* fs.writeFileString(path.join(root, "clean.js"), topLevelReturn);
+    yield* fs.writeFileString(path.join(root, "common.cjs"), commonJsDirective);
+    yield* fs.writeFileString(path.join(root, "common.js"), commonJsDirective);
+    yield* fs.writeFileString(path.join(root, "later.ts"), "// @ts-expect-error\n");
+
     const run = Effect.fn(function* (args: string[]) {
       const child = yield* spawner.spawn(
         ChildProcess.make("bun", [script, ...args], { cwd: root }),
@@ -59,7 +68,7 @@ test("the CLI reports directives in comments and ignores strings, template text,
       );
     });
 
-    for (const args of [[], ["."], ["bad.etsx"]]) {
+    for (const args of [[], ["."], ["bad.etsx", "common.cjs", "common.js", "later.ts"]]) {
       const { status, stderr } = yield* run(args);
       expect(Number(status)).toBe(1);
       expect(Str.split(Str.trimEnd(stderr), "\n")).toEqual([
@@ -69,11 +78,14 @@ test("the CLI reports directives in comments and ignores strings, template text,
         expect.stringContaining("bad.etsx:7: @ts-ignore"),
         expect.stringContaining("bad.etsx:8: @ts-ignore"),
         expect.stringContaining("bad.etsx:9: @ts-NoCheck"),
+        expect.stringContaining("common.cjs:2: @ts-ignore"),
+        expect.stringContaining("common.js:2: @ts-ignore"),
+        expect.stringContaining("later.ts:1: @ts-expect-error"),
       ]);
       expect(stderr).toContain("expectTypeOf from bun:test");
     }
 
-    const { status, stderr } = yield* run(["clean.mts", "example.md"]);
+    const { status, stderr } = yield* run(["clean.cjs", "clean.js", "clean.mts", "example.md"]);
     expect(Number(status)).toBe(0);
     expect(stderr).toBe("");
   }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise));
