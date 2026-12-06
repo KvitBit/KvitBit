@@ -661,9 +661,14 @@ describe("Shortest path per model action", () => {
         const fi = value(finalInvoiceResult);
         const correctionResult = yield* lab.step(lab.correct(fi.id, "full"));
         const credit = value(correctionResult);
-        const supply = linesOf(credit).filter((line) => line.deducts === null);
+        const supply = EffectArray.filter(linesOf(credit), (line) => line.deducts === null);
         expect(
-          supply.map((line) => [line.quantity, line.unit, str(line.unitPrice), str(line.amount)]),
+          EffectArray.map(supply, (line) => [
+            line.quantity,
+            line.unit,
+            str(line.unitPrice),
+            str(line.amount),
+          ]),
         ).toEqual([
           [null, null, "-1000", "-1000"],
           [null, null, "-500", "-500"],
@@ -1049,13 +1054,16 @@ describe("H2: PTD correction around Final Invoice issue", () => {
   test("Unitless supply survives final invoicing and line-specific and remainder credits", async () => {
     await replay("vat_payer", (lab) =>
       Effect.gen(function* () {
-        const proforma = value(yield* lab.step(lab.issueProforma()));
+        const proformaResult = yield* lab.step(lab.issueProforma());
+        const proforma = value(proformaResult);
         for (const line of linesOf(proforma)) {
           expect(line).toMatchObject({ quantity: null, unit: null });
         }
-        const { booked } = value(yield* lab.step(lab.pay()));
+        const paymentResult = yield* lab.step(lab.pay());
+        const { booked } = value(paymentResult);
         const ptd = required(booked.ptd, "expected a PTD");
-        const invoice = value(yield* lab.step(lab.issueFinal()));
+        const invoiceResult = yield* lab.step(lab.issueFinal());
+        const invoice = value(invoiceResult);
         const [first, second] = EffectArray.filter(
           linesOf(invoice),
           (line) => line.deducts === null,
@@ -1072,18 +1080,20 @@ describe("H2: PTD correction around Final Invoice issue", () => {
           expect.arrayContaining([expect.objectContaining({ deducts: ptd })]),
         );
 
-        const partial = value(yield* lab.step(lab.correct(invoice.id, [{ line: supply.id }])));
+        const partialResult = yield* lab.step(lab.correct(invoice.id, [{ line: supply.id }]));
+        const partial = value(partialResult);
         expect(
-          linesOf(partial).map((line) => [
+          EffectArray.map(linesOf(partial), (line) => [
             line.quantity,
             line.unit,
             str(line.unitPrice),
             str(line.amount),
           ]),
         ).toEqual([[null, null, "-1000", "-1000"]]);
-        const closing = value(yield* lab.step(lab.correct(invoice.id, "full")));
-        const closingSupply = linesOf(closing).filter((line) => line.deducts === null);
-        expect(closingSupply.map((line) => str(line.amount))).toEqual(["-500"]);
+        const closingResult = yield* lab.step(lab.correct(invoice.id, "full"));
+        const closing = value(closingResult);
+        const closingSupply = EffectArray.filter(linesOf(closing), (line) => line.deducts === null);
+        expect(EffectArray.map(closingSupply, (line) => str(line.amount))).toEqual(["-500"]);
         expect((yield* lab.get(invoice.id)).settlement).toBe("credited");
       }),
     );
