@@ -214,6 +214,7 @@ function RegistryChanges(
         <ListRow
           key={item.field}
           title={fieldLabel(item.field)}
+          wrapSubtitle={item.field === "legalForm"}
           subtitle={`${diffValue(item.field, item.before)} → ${diffValue(item.field, item.after)}`}
         />
       ))}
@@ -242,7 +243,8 @@ function ContactParticulars({ contact }: { readonly contact: ContactRecord }) {
         <ListRow title={t("common.field.dic")} trailing={contact.dic ?? t("common.state.notSet")} />
         <ListRow
           title={local({ cs: "Právní forma", en: "Legal form" })}
-          trailing={legalFormLabel(contact.legalForm, locale) ?? t("common.state.notSet")}
+          subtitle={legalFormLabel(contact.legalForm, locale) ?? t("common.state.notSet")}
+          wrapSubtitle
         />
         <ListRow title={t("common.field.address")} subtitle={formatAddress(contact)} />
         {contact.phone !== null ? (

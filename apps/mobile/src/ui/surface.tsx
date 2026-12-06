@@ -92,6 +92,7 @@ export interface ListRowProps {
   readonly title: string;
   /** Plain subtitle string or atomic metadata segments that wrap in place of ` · `. */
   readonly subtitle?: string | ReadonlyArray<string>;
+  readonly wrapSubtitle?: boolean;
   /** Right-aligned value (an amount) in tabular figures. */
   readonly trailing?: string;
   readonly trailingSub?: string;
@@ -115,7 +116,11 @@ export function ListRow(props: ListRowProps) {
           {props.title}
         </Text>
         {props.subtitle === undefined ? null : Predicate.isString(props.subtitle) ? (
-          <Text variant="meta" color="onSurfaceVariant" numberOfLines={2}>
+          <Text
+            variant="meta"
+            color="onSurfaceVariant"
+            numberOfLines={props.wrapSubtitle === true ? 0 : 2}
+          >
             {props.subtitle}
           </Text>
         ) : (

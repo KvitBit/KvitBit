@@ -28,6 +28,7 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Str from "effect/String";
 import type { ReactElement } from "react";
+import { View } from "react-native";
 import { ApiProvider, makeApiRunner } from "../../runtime/api-runtime";
 import { SessionProvider } from "../../session/session-provider";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
@@ -612,6 +613,59 @@ describe("ContactDetailView & ContactEditorView", () => {
     );
     applyBtn?.props.onPress?.();
     expect(applied).toBe(1);
+  });
+
+  test("lets a long Czech legal form and its ARES replacement wrap in a narrow contact detail", () => {
+    const current =
+      "Organizační jednotka zvláštní organizace pro zastoupení českých zájmů v mezinárodních nevládních organizacích";
+    const proposed = "Společnost s ručením omezeným";
+    const noop = () => undefined;
+    const tree = hostTree(
+      <View style={{ width: 320 }}>
+        <ContactDetailView
+          workspace={workspace}
+          contact={{ ...sampleContact, legalForm: "734" }}
+          documents={RemoteOps.ready([])}
+          onRetryDocuments={noop}
+          receivables={RemoteOps.ready(null)}
+          onRetryReceivables={noop}
+          expenses={RemoteOps.ready([])}
+          onRetryExpenses={noop}
+          onEdit={noop}
+          onArchive={noop}
+          archiving={false}
+          onRefreshAres={noop}
+          refreshingAres={false}
+          aresDiff={{
+            result: { ...sampleRegistry, legalForm: "112" },
+            items: [{ field: "legalForm", before: "734", after: "112" }],
+          }}
+          onApplyAresDiff={noop}
+          onDismissAresDiff={noop}
+          applyingAres={false}
+          onNavigate={noop}
+        />
+      </View>,
+      (node) => <TestProviders locale="cs">{node}</TestProviders>,
+    );
+
+    const fields = Arr.filter(
+      findAll<{ className?: string }>(tree, "View"),
+      (element) => element.props.className === "flex-1",
+    );
+    for (const value of [current, `${current} → ${proposed}`]) {
+      const field = Arr.findFirst(
+        fields,
+        (element) => allText(element) === `Právní forma ${value}`,
+      );
+      const lineLimits = Option.map(field, (element) =>
+        Arr.map(
+          findAll<{ numberOfLines?: number }>(element, "Text"),
+          ({ props }) => props.numberOfLines,
+        ),
+      );
+      expect(lineLimits).toEqual(Option.some([1, 0]));
+    }
   });
 
   test("shows stale revision reload banner and server field issues in editor", () => {
