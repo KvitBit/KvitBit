@@ -40,6 +40,18 @@
         {
           "path": "formal/selftest/Counter.tla",
           "sha256": "1d69714f663aaed24cb60a0506e52c3113c174ccc28781038d273986ac5ea6ca"
+        },
+        {
+          "path": "formal/selftest/Counter.cfg",
+          "sha256": "853ae22531fcd22305d9927ab65a88bfc2643709848a83337b498b3ccb19bcd4"
+        },
+        {
+          "path": "formal/selftest/Counter_mutant_bound.cfg",
+          "sha256": "9e22357516c1aa6e2a157bb486775bf170fd103dd898fdec7e2314c676d238ec"
+        },
+        {
+          "path": "formal/selftest/Counter_mutant_action.cfg",
+          "sha256": "f0853dbbda12314b9ec60724c79ddbfa38dc236ebd694cff6d69d768e309e57c"
         }
       ],
       "guardedSymbols": ["Counter!WithinBound", "Counter!NoDecrease"],
@@ -76,7 +88,7 @@
       "skill": "verify-document-lifecycle",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "7aa4236d",
+      "syncCommit": "c603068c",
       "spec": "formal/lifecycle/DocumentLifecycle.tla",
       "config": "formal/lifecycle/DocumentLifecycle.cfg",
       "wideConfig": "formal/lifecycle/DocumentLifecycle_wide.cfg",
@@ -244,6 +256,66 @@
         {
           "path": "packages/core/src/modules/documents/compose.ts",
           "sha256": "d9063c5ca595e8a1bcb2cc90923e9921130a9d094b286b03e6ba51d5296e55c0"
+        },
+        {
+          "path": "formal/lifecycle/DocumentLifecycle.tla",
+          "sha256": "a4d1749bd16704737ef158020c90d2c3bb55d6f95003f2097b224284fa15d238"
+        },
+        {
+          "path": "formal/lifecycle/DocumentLifecycle.cfg",
+          "sha256": "8c34e504588fc4790c700b6ed5153432e78b6bcf2f6544c97551b1061b9ba783"
+        },
+        {
+          "path": "formal/lifecycle/DocumentLifecycle_wide.cfg",
+          "sha256": "72d21fb205570a588fd7b91d6e331f64779561910fba82b8c33dcb26da2f34bc"
+        },
+        {
+          "path": "formal/lifecycle/DocumentLifecycle_mutant_cancel_with_payments.cfg",
+          "sha256": "ec3f14609a994f3dd9800467e28dbbea8140a1d40712709e1c2dc5fe19cbcf2b"
+        },
+        {
+          "path": "formal/lifecycle/DocumentLifecycle_mutant_cancel_final_with_payments.cfg",
+          "sha256": "95c67e07b4a1a6f2e120434c8af4a8f97efbebb99c45d61e008c48d69fe74803"
+        },
+        {
+          "path": "formal/lifecycle/DocumentLifecycle_mutant_duplicate_final.cfg",
+          "sha256": "5ffe96f65f298b0dcb0710a80cf58d15bdf80f92ca8a2507d48e1468ed79c2c0"
+        },
+        {
+          "path": "formal/lifecycle/DocumentLifecycle_mutant_remove_with_deduction.cfg",
+          "sha256": "4a5b150caf12b1d40bf383e2fdef8296a75e30a695f8d1a2095911d06e6a6449"
+        },
+        {
+          "path": "formal/lifecycle/DocumentLifecycle_mutant_no_proforma_lock.cfg",
+          "sha256": "def0eca72de9348946e8111538be7c2cb445b1852f42cc66e659a0c57f180985"
+        },
+        {
+          "path": "formal/lifecycle/DocumentLifecycle_mutant_credit_over_cap.cfg",
+          "sha256": "d09c39c4ddcae93985bda3ab5b8a30e06370317961ccf98c241526701d8a4388"
+        },
+        {
+          "path": "formal/lifecycle/DocumentLifecycle_mutant_reissue_cancelled.cfg",
+          "sha256": "0b5d4d2bc27b55d8d6196a77ae26b224375532d5c911658a4314b6bec09a31e5"
+        },
+        {
+          "path": "formal/lifecycle/DocumentLifecycle_mutant_edit_with_payments.cfg",
+          "sha256": "30223884d9a1bdd6d1e23ab97ab93cbaf00fb82cbdda98f73ea661cf32e4d751"
+        },
+        {
+          "path": "formal/lifecycle/DocumentLifecycle_mutant_cancel_unlocked.cfg",
+          "sha256": "fbf400d63fad8a5f058d235c14f9fa865370bc07eceae72e5132230d5b6c6948"
+        },
+        {
+          "path": "formal/lifecycle/DocumentLifecycle_mutant_ptd_after_final.cfg",
+          "sha256": "01344b16e800962d1c8953a4bfd154b8073f8454c291fb4c8604475efb48f349"
+        },
+        {
+          "path": "formal/lifecycle/DocumentLifecycle_mutant_no_ptd.cfg",
+          "sha256": "5ee0131310b5086ef057ccca99a08fac66f4855b7deba775a8e61f680595d638"
+        },
+        {
+          "path": "formal/lifecycle/DocumentLifecycle_mutant_final_unpaid.cfg",
+          "sha256": "3677f665ffe1b8e38b21e06776eeb0694823de3f0c36b6777bf8b78b7db98120"
         }
       ],
       "guardedSymbols": [
@@ -294,7 +366,7 @@
       "skill": "verify-document-lifecycle",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "7aa4236d",
+      "syncCommit": "c603068c",
       "replay": ["formal/lifecycle/lifecycle.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
@@ -337,6 +409,10 @@
         {
           "path": "packages/core/src/modules/documents/compose.ts",
           "sha256": "d9063c5ca595e8a1bcb2cc90923e9921130a9d094b286b03e6ba51d5296e55c0"
+        },
+        {
+          "path": "formal/lifecycle/lifecycle.replay.test.ts",
+          "sha256": "d99726131f4fbe78643a7b9efbf95424c9d5f37bd8f7c4901c94d006586aa287"
         }
       ],
       "guardedSymbols": [
@@ -368,7 +444,7 @@
         "Documents.edit",
         "compose (Final Invoice deduction totals)"
       ],
-      "bounds": "30 traces on TestCore (vat_payer and non_vat_payer): the shortest path to each model action, guard traces, both serial orders of H2, the D7 cap for PTDs and the Final Invoice, four crash points (CNB fixing unavailable during PTD and Final Invoice issue; Credit Note and Final Invoice numbering exhausted); model invariants checked after every step",
+      "bounds": "31 traces on TestCore (vat_payer and non_vat_payer): the shortest path to each model action, guard traces, both serial orders of H2, the D7 cap for PTDs and the Final Invoice, unitless supply through line-specific and full credits, four crash points (CNB fixing unavailable during PTD and Final Invoice issue; Credit Note and Final Invoice numbering exhausted); model invariants checked after every step",
       "assumptions": [
         "In-memory store: transactions run serially, so the H2 overlap itself is not replayed (pg-contention job)",
         "Crash points only where a seam exists: FixtureRates.unavailable and a numbering series at its last counter (Workspaces.configureSeries)"
@@ -381,7 +457,7 @@
       "id": "release.model",
       "skill": "verify-release-rollback",
       "tier": 1,
-      "syncCommit": "f5c1f8a7",
+      "syncCommit": "c603068c",
       "kind": "tlc",
       "spec": "formal/release/ReleaseRollback.tla",
       "config": "formal/release/ReleaseRollback.cfg",
@@ -467,6 +543,15 @@
             "kind": "action",
             "name": "RecoveryReadsCurrentGeneration"
           }
+        },
+        {
+          "name": "ignore-default-rollback-order",
+          "config": "formal/release/ReleaseRollback_mutant_ignore-default-rollback-order.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "ManualRollbackSelectsHistoricalTarget"
+          }
         }
       ],
       "timeoutSeconds": 120,
@@ -486,7 +571,7 @@
         },
         {
           "path": "formal/release/ReleaseRollback.tla",
-          "sha256": "7c45aed2ce50d48d036c2a99a9c9159793b05f50a5b190c3004405b0dbce693a"
+          "sha256": "4948ce459d1a192d57c998c51af9626dd363f36ea0a3e0dece7d103b2753e059"
         },
         {
           "path": "formal/release/ReleaseRollback_mutant_no-auto-heal.cfg",
@@ -527,10 +612,14 @@
         {
           "path": "formal/release/ReleaseRollback_wide.cfg",
           "sha256": "4ec63d6f13d06216cf270647b6a3a687bb84b39a5656ec5f09482abccacff692"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_ignore-default-rollback-order.cfg",
+          "sha256": "8ba8752946f753cef4e2b96a8c4eb8df622549b701f69c7ddf0406aa410fbb60"
         }
       ],
       "guardedSymbols": ["Start", "ManualRollback", "Restore", "Heal", "Commit"],
-      "bounds": "Base: two release or rollback claims and one crash. Wide: four claims and three crashes.",
+      "bounds": "Base: two release or rollback claims and one crash. The default-order mutant allows three claims and one crash. Wide: four claims and three crashes.",
       "assumptions": [
         "Schema only expands. Provider writes are serialized and rollback converges when uninterrupted."
       ],
@@ -543,7 +632,7 @@
       "id": "release.replay",
       "skill": "verify-release-rollback",
       "tier": 1,
-      "syncCommit": "f5c1f8a7",
+      "syncCommit": "c603068c",
       "kind": "replay",
       "replay": ["formal/release/release.replay.test.ts"],
       "timeoutSeconds": 120,
@@ -575,7 +664,7 @@
       "skill": "verify-outbox-recurring",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "7aa4236d",
+      "syncCommit": "c603068c",
       "spec": "formal/outbox/OutboxRecurring.tla",
       "config": "formal/outbox/OutboxRecurring.cfg",
       "wideConfig": "formal/outbox/OutboxRecurring_wide.cfg",
@@ -740,6 +829,62 @@
         {
           "path": "packages/core/src/modules/documents/deliveries/record.ts",
           "sha256": "d3b442d8051e050c5d52daf00029c2c4982870f861d576406f840c74bc34b654"
+        },
+        {
+          "path": "formal/outbox/OutboxRecurring.tla",
+          "sha256": "f29dd6c3d6dc3cacb39737bfc850b96fd986328a85851e19055eaff6db4814a1"
+        },
+        {
+          "path": "formal/outbox/OutboxRecurring.cfg",
+          "sha256": "684886b937a2ae5d283ad06dfb951d817b2d807a722e9fcbde16de3bde239670"
+        },
+        {
+          "path": "formal/outbox/OutboxRecurring_wide.cfg",
+          "sha256": "769e06326e4f4a732ca725e85374961bd74686a0dfd6bcee18c1c053d59409b8"
+        },
+        {
+          "path": "formal/outbox/OutboxRecurring_mutant_no_occurrence_guard.cfg",
+          "sha256": "66c3088b984ca05b7ed36cb4121180376f3bc32a964d1e2aa51a28cad15ac7ad"
+        },
+        {
+          "path": "formal/outbox/OutboxRecurring_mutant_no_replay_guard.cfg",
+          "sha256": "d7aa873d2bec75815ce1745b945979892872413cb0bb32f7d81e0792a74458f1"
+        },
+        {
+          "path": "formal/outbox/OutboxRecurring_mutant_start_before_commit.cfg",
+          "sha256": "4241b06dda536bc0074082928773312cda3f69db35ac4ee2bb787befdf945243"
+        },
+        {
+          "path": "formal/outbox/OutboxRecurring_mutant_no_reconcile_h3.cfg",
+          "sha256": "dfaabca5fb3e626274d0d41ab9c66b6fd58bca03c3590cdb1070c19509f8189c"
+        },
+        {
+          "path": "formal/outbox/OutboxRecurring_mutant_no_reconcile_lost_start.cfg",
+          "sha256": "f9bc4f5fb1e925830b1540596052b6e238d391539481a26cb0c2a4b9fe17d3fe"
+        },
+        {
+          "path": "formal/outbox/OutboxRecurring_mutant_no_send_replay_guard.cfg",
+          "sha256": "5c2d0fdeedc9a5b5532c3740ef35552b958cb6ce33ff5b99cb4a5be3857263b7"
+        },
+        {
+          "path": "formal/outbox/OutboxRecurring_mutant_skip_occurrence.cfg",
+          "sha256": "e313db208421f5d64c0230e55e16dd9f028f4fa26f643292f46b75b5ae44a0af"
+        },
+        {
+          "path": "formal/outbox/OutboxRecurring_mutant_skip_occurrence_liveness.cfg",
+          "sha256": "d66cfe6282b2efdfca0d0f876a6c0462c2e5e9117fdfb3b4efe18608179512ff"
+        },
+        {
+          "path": "formal/outbox/OutboxRecurring_mutant_claim_fails.cfg",
+          "sha256": "e5c616b8beefb5351330c9dde66577f6086c2df81d2931ad26638b9a3e0bae48"
+        },
+        {
+          "path": "formal/outbox/OutboxRecurring_mutant_record_unknown_as_sent.cfg",
+          "sha256": "2564a2b451ff5057c020bd94da07899491371ef4b1d15bc44872ddd26c24fe6d"
+        },
+        {
+          "path": "formal/outbox/OutboxRecurring_mutant_give_up_early.cfg",
+          "sha256": "35fffa2b0f5d9011b64c39e3f0208e1caa0db6ddfb1378f62c784a3528076c3f"
         }
       ],
       "guardedSymbols": [
@@ -781,7 +926,7 @@
       "skill": "verify-outbox-recurring",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "7aa4236d",
+      "syncCommit": "c603068c",
       "replay": ["formal/outbox/outbox.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
@@ -832,6 +977,10 @@
         {
           "path": "packages/core/src/modules/documents/deliveries/record.ts",
           "sha256": "d3b442d8051e050c5d52daf00029c2c4982870f861d576406f840c74bc34b654"
+        },
+        {
+          "path": "formal/outbox/outbox.replay.test.ts",
+          "sha256": "15567e10c569d89d33569319145334a4ae7f7510392bccce7baf9a2e69e15ae3"
         }
       ],
       "guardedSymbols": [
@@ -871,7 +1020,7 @@
       "skill": "verify-outbox-recurring",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "ec19db37",
+      "syncCommit": "c603068c",
       "spec": "formal/outbox/AlertFanout.tla",
       "config": "formal/outbox/AlertFanout.cfg",
       "mutants": [
@@ -978,6 +1127,42 @@
         {
           "path": "apps/server/src/runtime/workflows.ts",
           "sha256": "a1058804889e9f9a02e5055dc98f5696ce84634c5ff5a1707a3458f8a7243286"
+        },
+        {
+          "path": "formal/outbox/AlertFanout.tla",
+          "sha256": "6df1d10a8d06ddb55651188878c3ba27d6a7f17225cf5cdd14f53b2627adaa72"
+        },
+        {
+          "path": "formal/outbox/AlertFanout.cfg",
+          "sha256": "10783a565f20feb81dc23a02fac8b8678ed0628376ff40f335952a879697330e"
+        },
+        {
+          "path": "formal/outbox/AlertFanout_mutant_start_before_commit.cfg",
+          "sha256": "c8a883fd284f468dea2bfd8764cfff3a80a67dfe6e651e46f72d7c2e9e1cd585"
+        },
+        {
+          "path": "formal/outbox/AlertFanout_mutant_no_event_dedupe.cfg",
+          "sha256": "4e0f97e6cadf7cf0858c47b71a6eb0657f182a1f5b1bbaef1b2ff67f1895ccbf"
+        },
+        {
+          "path": "formal/outbox/AlertFanout_mutant_no_inbox_dedupe.cfg",
+          "sha256": "a80dd8605eeb0f254dd032d1e1314d5c031151c82cc0a9a294ea793ab3413571"
+        },
+        {
+          "path": "formal/outbox/AlertFanout_mutant_no_claim_recheck.cfg",
+          "sha256": "5b47a6e6a91b9bcc3c5d60659bce90a5d3fb2e4ba5d1a7a7b57ca7db8c3d6190"
+        },
+        {
+          "path": "formal/outbox/AlertFanout_mutant_no_sending_recheck.cfg",
+          "sha256": "e4471a8c1b57f151713f1e2a1ffcabf7927b5557c9416fe8d43a67c4968343bc"
+        },
+        {
+          "path": "formal/outbox/AlertFanout_mutant_no_reconcile.cfg",
+          "sha256": "2fd6c63fccb01a320e711669e9f60d9e5aaebb84d9d8adf048b55c24ce0a926b"
+        },
+        {
+          "path": "formal/outbox/AlertFanout_mutant_no_token_revoke.cfg",
+          "sha256": "8f8df2ac6a8e5a0d6175b90986058d581e1d8e439a3e0f9d37217e634866f975"
         }
       ],
       "guardedSymbols": [
@@ -1021,7 +1206,7 @@
       "skill": "verify-outbox-recurring",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "ec19db37",
+      "syncCommit": "c603068c",
       "spec": "formal/outbox/AlertFanout.tla",
       "config": "formal/outbox/AlertFanout_quiet.cfg",
       "mutants": [
@@ -1078,6 +1263,22 @@
         {
           "path": "apps/server/src/runtime/workflows.ts",
           "sha256": "a1058804889e9f9a02e5055dc98f5696ce84634c5ff5a1707a3458f8a7243286"
+        },
+        {
+          "path": "formal/outbox/AlertFanout.tla",
+          "sha256": "6df1d10a8d06ddb55651188878c3ba27d6a7f17225cf5cdd14f53b2627adaa72"
+        },
+        {
+          "path": "formal/outbox/AlertFanout_quiet.cfg",
+          "sha256": "f26cc3de4d018b6e43aab778745716f7e7fc78b28ad8ada0ae14b961fcc2e6ae"
+        },
+        {
+          "path": "formal/outbox/AlertFanout_mutant_send_deferred_early.cfg",
+          "sha256": "661177a58e98abc45028bcbdac49afb9b61ff1ed83d19e6511a9333a37ae0eef"
+        },
+        {
+          "path": "formal/outbox/AlertFanout_mutant_release_no_start.cfg",
+          "sha256": "c339fa97002652228f8c018f8b5061719729a0cb8060d1a4f90112cd761955f7"
         }
       ],
       "guardedSymbols": [
@@ -1118,7 +1319,7 @@
       "skill": "verify-outbox-recurring",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "ec19db37",
+      "syncCommit": "c603068c",
       "replay": ["formal/outbox/alerts.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
@@ -1153,6 +1354,10 @@
         {
           "path": "apps/server/src/runtime/workflows.ts",
           "sha256": "a1058804889e9f9a02e5055dc98f5696ce84634c5ff5a1707a3458f8a7243286"
+        },
+        {
+          "path": "formal/outbox/alerts.replay.test.ts",
+          "sha256": "0574132248e50fe2579f9fd7e4274dde66b2ac73a4103618b23afe88fc261562"
         }
       ],
       "guardedSymbols": [
@@ -1192,7 +1397,7 @@
       "skill": "verify-numbering",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "95ef6f0",
+      "syncCommit": "c603068c",
       "spec": "formal/numbering/Numbering.tla",
       "config": "formal/numbering/Numbering.cfg",
       "wideConfig": "formal/numbering/Numbering_wide.cfg",
@@ -1292,6 +1497,42 @@
         {
           "path": "packages/db/drizzle/20261123175822_init/migration.sql",
           "sha256": "24d0444ee41ff55435024cba7e373ef8f89d2cfb82a2f13b218825614259832c"
+        },
+        {
+          "path": "formal/numbering/Numbering.tla",
+          "sha256": "ba6583b14348aa4c8470757389d30ced8ba627ea835d2d9da07fecd5a79b4405"
+        },
+        {
+          "path": "formal/numbering/Numbering.cfg",
+          "sha256": "c6916c873151f2156df507252affe2a0965442acdaf0efe0b8bfc77684eaa244"
+        },
+        {
+          "path": "formal/numbering/Numbering_wide.cfg",
+          "sha256": "a9773802b053e622bd5e7ec6715d95ab4329aa33d48d3dfae06bc99e6a48ec02"
+        },
+        {
+          "path": "formal/numbering/Numbering_mutant_no_reservation.cfg",
+          "sha256": "e1318a71314c3afb2dc0d3e4c5a9f4bfa8cbaa6859ced6faf4f175a67fb0d0f1"
+        },
+        {
+          "path": "formal/numbering/Numbering_mutant_counter_kept_on_rollback.cfg",
+          "sha256": "c5a16785a7f44be66a2f8f435910a827f45b878dbef75cf4eb80e6fcf9377720"
+        },
+        {
+          "path": "formal/numbering/Numbering_mutant_release_old_number.cfg",
+          "sha256": "c5c43bcb24575d101d33a218a7ed6dff6bde663265420835608f79b11ae00aa3"
+        },
+        {
+          "path": "formal/numbering/Numbering_mutant_override_moves_counter.cfg",
+          "sha256": "bacb3877b7f0cc604d531bba504c1d75f6e6eb2c1ef48a9194565d49200074cd"
+        },
+        {
+          "path": "formal/numbering/Numbering_mutant_rollback_keeps_reservation.cfg",
+          "sha256": "94892eecebaa86d3fa0b2549d92ae65f4e55ff7bbff007f1d8e149d1cb05c6ec"
+        },
+        {
+          "path": "formal/numbering/Numbering_mutant_reserve_before_insert.cfg",
+          "sha256": "1a23fd41fb02c996b07f9428fd15c4c3102c77e9d3cb72956f10a249c0f522d6"
         }
       ],
       "guardedSymbols": [
@@ -1331,7 +1572,7 @@
       "skill": "verify-numbering",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "7aa4236d",
+      "syncCommit": "c603068c",
       "replay": ["formal/numbering/numbering.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
@@ -1366,6 +1607,10 @@
         {
           "path": "packages/core/src/modules/documents/support.ts",
           "sha256": "ff9a3353911b047dabb9f9f7c4f805267a0082dcd283bf9105a0c5db97703190"
+        },
+        {
+          "path": "formal/numbering/numbering.replay.test.ts",
+          "sha256": "a4f8f46b2fe449a04c3846d6e5e41682a10debc08c83da0ef8116c2547141027"
         }
       ],
       "guardedSymbols": [
@@ -1493,6 +1738,42 @@
         {
           "path": "packages/core/src/modules/contacts/live.ts",
           "sha256": "f24a7bac6806db527a3b6d63601a561423dd751acd2306951b890d96efbee2cd"
+        },
+        {
+          "path": "formal/idempotency/RequestLogCas.tla",
+          "sha256": "7cecfbd8d6d93d2ef9b33dbf07e80a203cf6a28759c3b54c4b135619c7a868c6"
+        },
+        {
+          "path": "formal/idempotency/RequestLogCas.cfg",
+          "sha256": "14dca6a38cf08fca270de01c5bda5d98fd2c28c7a2881d19c906d0f61610dcd9"
+        },
+        {
+          "path": "formal/idempotency/RequestLogCas_wide.cfg",
+          "sha256": "7fc1abd2cac0580e30958d3813842e14595a44e3adb88aa3039d1524123da180"
+        },
+        {
+          "path": "formal/idempotency/RequestLogCas_mutant_accept_mismatch.cfg",
+          "sha256": "c6aa1c80d1f9b9abb5512c059946e0ab8f23f42d64b69282f6b9dcfde9775857"
+        },
+        {
+          "path": "formal/idempotency/RequestLogCas_mutant_reject_matching.cfg",
+          "sha256": "3996745378cbd871c2922346d3f7e97109a1fb226633ae8bb83c3f6e3262cdba"
+        },
+        {
+          "path": "formal/idempotency/RequestLogCas_mutant_replay_live_row.cfg",
+          "sha256": "0a7cc04fcfdc5ae1572788db6a505c4073b01067bb16598727d583c3df8a684c"
+        },
+        {
+          "path": "formal/idempotency/RequestLogCas_mutant_claim_no_wait.cfg",
+          "sha256": "30bfccade41df184456408f40fd1ed0dcbd56047e0bf28f8a1ddcdff4738d0f1"
+        },
+        {
+          "path": "formal/idempotency/RequestLogCas_mutant_no_revision_check.cfg",
+          "sha256": "468ed81ff2e219e793d6e9ab50c4b774a0d37087ef279d8fb59677d8dfb2daa8"
+        },
+        {
+          "path": "formal/idempotency/RequestLogCas_mutant_keep_claim_on_rollback.cfg",
+          "sha256": "e1c6fe7e37317c8b435b8934550399b419e6a4f60f8eec87a92e79c014f58b0a"
         }
       ],
       "guardedSymbols": [
@@ -1552,6 +1833,10 @@
         {
           "path": "packages/core/src/modules/contacts/live.ts",
           "sha256": "f24a7bac6806db527a3b6d63601a561423dd751acd2306951b890d96efbee2cd"
+        },
+        {
+          "path": "formal/idempotency/requestLogCas.replay.test.ts",
+          "sha256": "3edcb6765e6e33e825d633747d31bac93ef641bef402d30efc60f130d2fa0643"
         }
       ],
       "guardedSymbols": [
@@ -1580,7 +1865,7 @@
       "skill": "verify-auth-policy",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "95ef6f0",
+      "syncCommit": "c603068c",
       "command": "bun test --cwd packages/core ./test/policy/can.property.test.ts ./test/store.test.ts ./test/modules/contacts/contacts.test.ts",
       "coveredFiles": [
         {
@@ -1618,6 +1903,26 @@
         {
           "path": "packages/domain/src/vocabulary.ts",
           "sha256": "2eb8995119f1a23c4f9630cc32f5b77839ed93970d65805e028c4cd70f6db2be"
+        },
+        {
+          "path": "packages/core/test/policy/can.property.test.ts",
+          "sha256": "a87c2806240ca5463aaf41ecb0e170f453103a9545fb1eb06b0bfc44d33e8980"
+        },
+        {
+          "path": "packages/core/test/store.test.ts",
+          "sha256": "11461487d207c6623d9e134e5477f69c02fb7762e8be0826b18c707912094792"
+        },
+        {
+          "path": "packages/core/test/modules/contacts/contacts.test.ts",
+          "sha256": "eff56c5eb03e35c87b51dbf6819dd8a758e3cbf032260217f9050be2e06d9546"
+        },
+        {
+          "path": "docs/design/core-ports.md",
+          "sha256": "c7ad2ca44560d119e01e48f0f1f366ab900dc06bb846ab7596f2f21505f84b14"
+        },
+        {
+          "path": "docs/design/http-mcp-contracts.md",
+          "sha256": "18be99437672cba424dd0cc80688849290742c19968633d22af5a3046e534aa7"
         }
       ],
       "guardedSymbols": [
@@ -1631,7 +1936,7 @@
         "systemCaller",
         "isSealedSystem"
       ],
-      "bounds": "54 Actions x 4 roles x (3^10 normalized grants + session) = 12,754,800 calls; raw two-area lists in 2 orders + all-writes = 311,472; 12 non-Member callers; 44 callers x 54 Actions for Workspace scoping; 36 callers x 25 membership changes; wide (KVITBIT_FORMAL_WIDE=1, nightly): 4^10 raw lists x 4 x 54 = 226,492,416",
+      "bounds": "56 Actions x 4 roles x (3^10 normalized grants + session) = 13,227,200 calls; raw two-area lists in 2 orders + all-writes = 323,008; 12 non-Member callers; 44 callers x 56 Actions for Workspace scoping; 36 callers x 25 membership changes; wide (KVITBIT_FORMAL_WIDE=1, nightly): 4^10 raw lists x 4 x 56 = 234,881,024",
       "assumptions": [
         "oracle from core-ports.md 2.3 rows 274-287 and http-mcp-contracts.md 1319-1346",
         "invitation->members and schedule->templates are conventions",
@@ -1657,6 +1962,14 @@
         {
           "path": "packages/domain/src/vocabulary.ts",
           "sha256": "2eb8995119f1a23c4f9630cc32f5b77839ed93970d65805e028c4cd70f6db2be"
+        },
+        {
+          "path": "packages/domain/test/money.property.test.ts",
+          "sha256": "ab57154ccc73e9f3bb374e8e9c06cedd3ebd97ebb852255ce0205761c175f4b9"
+        },
+        {
+          "path": "packages/domain/test/money.test.ts",
+          "sha256": "020dd23c2f2d767abe2f40807462882d05a81475600cf2454b38e5107c597b63"
         }
       ],
       "guardedSymbols": [
@@ -1702,6 +2015,14 @@
         {
           "path": "packages/domain/src/scope.ts",
           "sha256": "303d4964519f2e8403b0683df618e2a64d44fbd58a791c9bb9118dc65c2c9dfe"
+        },
+        {
+          "path": "packages/api-contract/test/access.property.test.ts",
+          "sha256": "9d7efc872e8715b0c17779500f87705a8805017319e380edb4c7b797af51c5c5"
+        },
+        {
+          "path": "packages/api-contract/test/access.test.ts",
+          "sha256": "157d7e5fd3a4cd240a648f7468266bdc365aa21dbbde40268207a9e03b7d1724"
         }
       ],
       "guardedSymbols": [
@@ -1731,7 +2052,7 @@
       "skill": "verify-vat-numbering-math",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "95ef6f0",
+      "syncCommit": "c603068c",
       "command": "bun test --cwd packages/core ./test/engines/vat-rounding.property.test.ts",
       "coveredFiles": [
         {
@@ -1745,6 +2066,10 @@
         {
           "path": "packages/core/src/engines/fx.ts",
           "sha256": "9d1df3013955a4b2aa1a73c77dd8bd8d82085f409ab3299f2384a9a0988f9d57"
+        },
+        {
+          "path": "packages/core/test/engines/vat-rounding.property.test.ts",
+          "sha256": "8ee519b0a60c80bcec0bc430c4aa7966089af3bcde10d82d5c0f5b050ff32c3c"
         }
       ],
       "guardedSymbols": ["roundAt", "divideRound", "VatMath.calculate", "toCzk"],
@@ -1764,7 +2089,7 @@
       "skill": "verify-vat-numbering-math",
       "tier": 1,
       "kind": "property",
-      "syncCommit": "95ef6f0",
+      "syncCommit": "c603068c",
       "command": "bun test --cwd packages/core ./test/engines/vat-rounding.property.test.ts",
       "coveredFiles": [
         {
@@ -1782,6 +2107,10 @@
         {
           "path": "packages/domain/src/vocabulary.ts",
           "sha256": "2eb8995119f1a23c4f9630cc32f5b77839ed93970d65805e028c4cd70f6db2be"
+        },
+        {
+          "path": "packages/core/test/engines/vat-rounding.property.test.ts",
+          "sha256": "8ee519b0a60c80bcec0bc430c4aa7966089af3bcde10d82d5c0f5b050ff32c3c"
         }
       ],
       "guardedSymbols": ["VatMath.calculate", "TREATMENTS", "rateFor", "toCzk"],
@@ -1797,12 +2126,16 @@
       "skill": "verify-vat-numbering-math",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "95ef6f0",
+      "syncCommit": "c603068c",
       "command": "bun test --cwd packages/core ./test/engines/numbering.property.test.ts",
       "coveredFiles": [
         {
           "path": "packages/core/src/engines/numbering.ts",
           "sha256": "220e186e0588a95f36ab8b57559e814358875c6ef0967bfa5a9ed2d645ec6207"
+        },
+        {
+          "path": "packages/core/test/engines/numbering.property.test.ts",
+          "sha256": "57c27d221a81a0c738a8ec6fe3487a0e9dcb384709e0ee6f2771488ad6c31960"
         }
       ],
       "guardedSymbols": ["parsePattern", "format"],
@@ -1820,7 +2153,7 @@
       "skill": "verify-vat-numbering-math",
       "tier": 1,
       "kind": "property",
-      "syncCommit": "95ef6f0",
+      "syncCommit": "c603068c",
       "command": "bun test --cwd packages/core ./test/engines/numbering.property.test.ts",
       "coveredFiles": [
         {
@@ -1830,6 +2163,10 @@
         {
           "path": "packages/core/src/engines/calendar.ts",
           "sha256": "0c0965a63cc1f92bc896515e973c685c35b5353021dd49d1c97ce0eb00cbf7df"
+        },
+        {
+          "path": "packages/core/test/engines/numbering.property.test.ts",
+          "sha256": "57c27d221a81a0c738a8ec6fe3487a0e9dcb384709e0ee6f2771488ad6c31960"
         }
       ],
       "guardedSymbols": [
@@ -1854,7 +2191,7 @@
       "skill": "verify-vat-numbering-math",
       "tier": 1,
       "kind": "property",
-      "syncCommit": "95ef6f0",
+      "syncCommit": "c603068c",
       "command": "bun test --cwd packages/core ./test/engines/advance-chain.property.test.ts",
       "coveredFiles": [
         {
@@ -1892,6 +2229,10 @@
         {
           "path": "packages/core/src/modules/reports/compute.ts",
           "sha256": "885ac204c5dfdaec9e5599d5bd50038d23889f85d6fb8fe417beb012d795d7a8"
+        },
+        {
+          "path": "packages/core/test/engines/advance-chain.property.test.ts",
+          "sha256": "3b7ba8b45cdf357beaad44cfdfbeed47b854494a229cc99070ca29a47a249459"
         }
       ],
       "guardedSymbols": [
@@ -1910,7 +2251,7 @@
         "ReportCompute.taxableBucketsCzk",
         "VatMath.netDeductions"
       ],
-      "bounds": "120 seeded chains: EUR/CZK, gross or net prices, 1-4 lines, 1-3 partial or full payments on 2026-11-16..23, rising and falling fixings, optional partial credit, full credit 0-2 days later, PTD credits; includes 1 test.failing FINDING (stored FI CZK VAT vs VAT report)",
+      "bounds": "120 seeded chains: EUR/CZK, gross or net prices, 1-4 lines, 1-3 partial or full payments on 2026-11-16..23, rising and falling fixings, optional partial credit, full credit 0-2 days later, PTD credits; checks stored FI CZK VAT against the VAT report",
       "assumptions": [
         "vat_payer, CZ_BUYER, paymentRounding none, in-memory layers, TestClock 2026-11-23",
         "single VAT rate table entry",
@@ -1926,7 +2267,7 @@
       "skill": "verify-deploy-config",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "d1cdd5fa",
+      "syncCommit": "c603068c",
       "command": "bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts ./test/runtime/google-oauth-config.test.ts",
       "coveredFiles": [
         {
@@ -2012,6 +2353,14 @@
         {
           "path": ".github/workflows/deploy.yml",
           "sha256": "43922bdfc5a46fc21003d8f7aad7454bfe035d82c99148d4da17ef7a88de3814"
+        },
+        {
+          "path": "apps/server/test/runtime/deploy-config.exhaustive.test.ts",
+          "sha256": "e30f5a1e06b6e7b67d97b1999ce46bb57bf1e501fc3f17b7507578e6bb99d5f3"
+        },
+        {
+          "path": "apps/server/test/runtime/google-oauth-config.test.ts",
+          "sha256": "ecf343873e63f7dc08a5832064337287dc06c974a11d997348db202654fd6173"
         }
       ],
       "guardedSymbols": [

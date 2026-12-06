@@ -56,15 +56,18 @@ A crash after the traffic shift leaves the old LKG pinned in the ledger. A subse
 | `restore-old-schema` | Restore the schema recorded by the LKG manifest. | `RollbackPreservesSchema` |
 | `stale-heal` | Accept an old ledger read during recovery. | `RecoveryReadsCurrentGeneration` |
 | `skip-post-smoke` | Commit LKG immediately after shifting traffic. | `LkgRequiresPostSmoke` |
+| `ignore-default-rollback-order` | Allow a default request to select any historical entry. | `ManualRollbackSelectsHistoricalTarget` |
 | `no-auto-heal` | Disable recovery after a crash. | `EventuallySettled` |
 
 ## Bounds and assumptions
 
-- Base and mutants allow two release or manual rollback claims and one crash. Wide allows four claims and three crashes. Recovery claims do not spend a release slot.
+- Base and mutants allow two release or manual rollback claims and one crash. The default-order mutant allows three claims so it can build two historical entries before rollback. Wide allows four claims and three crashes. Recovery claims do not spend a release slot.
 - Schema transitions expand by one version and retain compatibility with pinned revisions throughout the modeled rollback window. Destructive contractions and data restoration are outside the model.
 - The model abstracts the ledger as a serialized claim and a live owner. The competing read can retain an old generation across claims. It omits overlapping provider calls from revoked owners and provider-specific fencing behavior.
 - Staging and restoring group successful provider convergence into model steps. The model explores partial failures at migration, staging and promotion, and crashes between modeled steps. A rollback that runs without interruption is assumed to converge.
 - Weak fairness applies to observation, recovery and progress. Crashes can interrupt progress up to the configured bound. A subsequent recovery run is assumed to arrive.
+
+The model and replay sync commit is `c603068c`.
 
 ## Replay harness and seams
 

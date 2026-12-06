@@ -5,7 +5,7 @@ description: >-
   changes to apps/web/src, the web entry or build configuration, or
   packages/ui-port/src/theme.
 metadata:
-  sync_commit: "5cc565003a2dbaabb860d264f93c23eabaec8d00"
+  sync_commit: "c603068c79569b1ebd3a7557a80d499431cf16c8"
   bun: "1.4.4"
   node: "24.18.0"
   effect: "4.1.4"
@@ -84,6 +84,8 @@ that record in a verification commit after the product changes.
 [ADR-0005](../../../docs/adr/0005-formal-verification.md)
 
 ## Verification record
+
+The maintenance audit at `c603068c` recorded 330 passing web tests and 183 passing Playwright tests.
 
 At `bf45471e4bbc199c9edd067ddc18c86c237860ae`, removing the separate `Select area`
 button from the visual feedback toolbar so the single `Visual feedback` button
