@@ -20,7 +20,7 @@ const fixtureOrigin = {
 const uri = "postgresql://fixture:fixture-password@db.example.test/fixture";
 const fixtureProject = {
   projectId: "hidden-hall-00717862",
-  projectName: "invoicarr",
+  projectName: "KvitBit",
   region: "aws-eu-central-1",
   pgVersion: 17,
   defaultBranchId: "br-lingering-poetry-bht3oywo",
