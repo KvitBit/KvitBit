@@ -529,7 +529,7 @@
       "id": "release.model",
       "skill": "verify-release-rollback",
       "tier": 1,
-      "syncCommit": "c4823649",
+      "syncCommit": "cc1e062f",
       "kind": "tlc",
       "spec": "formal/release/ReleaseRollback.tla",
       "config": "formal/release/ReleaseRollback.cfg",
@@ -665,7 +665,7 @@
         },
         {
           "path": "formal/release/ReleaseRollback.tla",
-          "sha256": "fd13d4bb92db63bf3010bff853c31c338c366da7ea66a12816d93c684714f3d6"
+          "sha256": "e2e9b2c8f12873f0b35d87d7a38ce2131bf2d37c315a27dfa2d26340c72ac850"
         },
         {
           "path": "formal/release/ReleaseRollback_mutant_delay-rollback-floor.cfg",
@@ -735,7 +735,7 @@
       "id": "release.replay",
       "skill": "verify-release-rollback",
       "tier": 1,
-      "syncCommit": "c4823649",
+      "syncCommit": "cc1e062f",
       "kind": "replay",
       "replay": ["formal/release/release.replay.test.ts", "infra/alchemy/test/release.test.ts"],
       "timeoutSeconds": 120,
@@ -2390,7 +2390,7 @@
       "skill": "verify-deploy-config",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "c603068c",
+      "syncCommit": "cc1e062f",
       "command": "bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts ./test/runtime/google-oauth-config.test.ts",
       "coveredFiles": [
         {
@@ -2475,7 +2475,7 @@
         },
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "43922bdfc5a46fc21003d8f7aad7454bfe035d82c99148d4da17ef7a88de3814"
+          "sha256": "dec691236160b5b977243dcb70da1f4d45f055d731b631b8aa5e18ccfe70b12f"
         },
         {
           "path": "apps/server/test/runtime/deploy-config.exhaustive.test.ts",

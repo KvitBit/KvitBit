@@ -71,7 +71,7 @@ A crash after the traffic shift leaves the old LKG pinned in the ledger. A subse
 - Staging and restoring group successful provider convergence into model steps. The model explores partial failures at migration, staging and promotion, and crashes between modeled steps. A rollback that runs without interruption is assumed to converge.
 - Weak fairness applies to observation, recovery and progress. Crashes can interrupt progress up to the configured bound. A subsequent recovery run is assumed to arrive.
 
-The model and replay sync commit is `c603068c`.
+The model and replay sync commit is `cc1e062f`.
 
 ## Replay harness and seams
 
