@@ -915,7 +915,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/send.ts",
-          "sha256": "8ec47dd1c6b0dce9bf04168b4bbad3c22288bb5fb8bca3e8b068666b9843491e"
+          "sha256": "ef4a61ba2b29471f4fe4e358d330695f4544c8c80b04d3b73080834f364dc791"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/steps.ts",
@@ -1063,7 +1063,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/send.ts",
-          "sha256": "8ec47dd1c6b0dce9bf04168b4bbad3c22288bb5fb8bca3e8b068666b9843491e"
+          "sha256": "ef4a61ba2b29471f4fe4e358d330695f4544c8c80b04d3b73080834f364dc791"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/steps.ts",
