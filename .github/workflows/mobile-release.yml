@@ -129,7 +129,7 @@ jobs:
     env:
       RELEASE_TAG: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'refs/heads/main' || '' }}
           fetch-depth: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '0' || '1' }}
@@ -139,7 +139,7 @@ jobs:
         with:
           bun-version: 1.4.2
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
@@ -330,7 +330,7 @@ jobs:
       EXPO_PUBLIC_API_ORIGIN: ${{ vars.KVITBIT_ORIGIN || 'https://kvitbit.com' }}
       MOBILE_UPDATES_CODE_SIGNING: required
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: refs/heads/main
           fetch-depth: 0
@@ -344,7 +344,7 @@ jobs:
         with:
           node-version: "22"
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
@@ -427,7 +427,7 @@ jobs:
       EXPO_PUBLIC_API_ORIGIN: ${{ vars.KVITBIT_ORIGIN || 'https://kvitbit.com' }}
       MOBILE_UPDATES_CODE_SIGNING: required
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.is-main-auto == 'true' && 'refs/heads/main' || '' }}
           persist-credentials: false
@@ -456,7 +456,7 @@ jobs:
           "$sdk_root/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.1.12297006" > /dev/null
           ls -d "$sdk_root/ndk/27.1.12297006"
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
@@ -594,7 +594,7 @@ jobs:
       BUILD_RUNTIME_VERSION: ${{ needs.build-and-publish-apk.outputs.runtime-version }}
       AUTO_RUNTIME_VERSION: ${{ needs.plan-auto.outputs.runtime-version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.is-main-auto == 'true' && 'refs/heads/main' || '' }}
           fetch-depth: ${{ needs.prepare.outputs.is-main-auto == 'true' && '0' || '1' }}
@@ -608,7 +608,7 @@ jobs:
         with:
           node-version: "22"
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
@@ -678,7 +678,7 @@ jobs:
       RELEASE_PLATFORM: ${{ needs.prepare.outputs.platform }}
       RELEASE_RUNTIME_VERSION: ${{ needs.prepare.outputs.runtime-version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
@@ -686,7 +686,7 @@ jobs:
         with:
           bun-version: 1.4.2
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
