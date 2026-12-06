@@ -2133,7 +2133,7 @@
         },
         {
           "path": "packages/core/test/engines/vat-rounding.property.test.ts",
-          "sha256": "8ee519b0a60c80bcec0bc430c4aa7966089af3bcde10d82d5c0f5b050ff32c3c"
+          "sha256": "791b2af1175874cf0ad4f7ae4feb01854d51776bb0d5498ba201d8d834d7dda6"
         }
       ],
       "guardedSymbols": ["roundAt", "divideRound", "VatMath.calculate", "toCzk"],
@@ -2174,7 +2174,7 @@
         },
         {
           "path": "packages/core/test/engines/vat-rounding.property.test.ts",
-          "sha256": "8ee519b0a60c80bcec0bc430c4aa7966089af3bcde10d82d5c0f5b050ff32c3c"
+          "sha256": "791b2af1175874cf0ad4f7ae4feb01854d51776bb0d5498ba201d8d834d7dda6"
         }
       ],
       "guardedSymbols": ["VatMath.calculate", "TREATMENTS", "rateFor", "toCzk"],
@@ -2296,7 +2296,7 @@
         },
         {
           "path": "packages/core/test/engines/advance-chain.property.test.ts",
-          "sha256": "3b7ba8b45cdf357beaad44cfdfbeed47b854494a229cc99070ca29a47a249459"
+          "sha256": "6c5484e9e654de06193935e46529be1ba08695970e77db872f27d3b3e228149d"
         }
       ],
       "guardedSymbols": [
