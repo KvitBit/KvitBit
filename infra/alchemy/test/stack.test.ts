@@ -2803,6 +2803,10 @@ describe("Pure-Alchemy Edge (Cloud Armor + Cloud CDN + Token Log Exclusion)", ()
         "www.kvitbit.cz",
         "kvitbit.app",
         "www.kvitbit.app",
+        "kvitbit.eu",
+        "www.kvitbit.eu",
+        "kvitbit.dev",
+        "www.kvitbit.dev",
       ];
       const config = sampleProdConfig({ appOrigin });
       const edge = config.edge;
