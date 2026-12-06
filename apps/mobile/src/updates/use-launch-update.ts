@@ -17,7 +17,7 @@ export interface LaunchUpdateState {
  * request is in flight, switches to `"updating"` while downloading and reloading
  * into a new update, and settles on `"done"` otherwise.
  */
-export function useLaunchUpdate(): LaunchUpdateState {
+export function useLaunchUpdate(blocked = false): LaunchUpdateState {
   const { restartCount } = Updates.useUpdates();
   const [checks] = useState<boolean>(() =>
     shouldCheckLaunchUpdate({
@@ -30,7 +30,7 @@ export function useLaunchUpdate(): LaunchUpdateState {
   const [lateReadyUpdate, setLateReadyUpdate] = useState<ReadyUpdate>();
 
   useEffect(() => {
-    if (!checks) return;
+    if (!checks || blocked) return;
     const fiber = forkMobileEffect(
       runLaunchUpdate({
         updates: Updates,
@@ -41,7 +41,7 @@ export function useLaunchUpdate(): LaunchUpdateState {
     return () => {
       fiber.pipe(Fiber.interrupt, forkMobileEffect);
     };
-  }, [checks]);
+  }, [checks, blocked]);
 
   return { phase, lateReadyUpdate };
 }

@@ -22,7 +22,7 @@ import {
   ReleaseManifest,
   sameReleaseManifest,
 } from "./ledger";
-import { makeMigrations } from "./migrations";
+import { isSourceAncestor, makeMigrations, resolveSourceSha } from "./migrations";
 import { makeNeonSnapshots } from "./neon-snapshot";
 import { makeReleaseOrchestrator } from "./orchestrator";
 import { gateAdoptionPlan } from "./plan-gate";
@@ -31,7 +31,7 @@ import { command, config, decode, failure, json } from "./support";
 const usage = `Usage: bun infra/alchemy/src/release/cli.ts <command>
   seal-manifest <draft.json>
   adopt-active <manifest.json>
-  deploy <manifest.json>
+  deploy <manifest.json> [--force-contract]
   rollback [release-id]
   drift-check
   plan-adopt-gate <plan-output-file>
@@ -45,6 +45,7 @@ Use the normal Alchemy stack settings. The ledger uses GOOGLE_ACCESS_TOKEN when
 provided, or obtains an access token from gcloud for each request. Deploy and
 drift-check also use NEON_PROJECT_ID, NEON_BRANCH_ID, and NEON_API_KEY.
 Deploy reads DATABASE_URL_UNPOOLED for migration detection and execution.
+--force-contract bypasses the production promotion and soak requirement.
 KVITBIT_NEON_SNAPSHOT_RETENTION defaults to 5.
 For managed Resend parity, set KVITBIT_MANAGE_RESEND_DOMAIN and KVITBIT_MAIL_DOMAIN.
 Managed production Neon requires KVITBIT_NEON_DATABASE_NAME, KVITBIT_NEON_OWNER_ROLE,
@@ -106,6 +107,7 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
     alchemy,
     snapshots: { create: createSnapshot },
     migrations: makeMigrations(fs),
+    isAncestor: isSourceAncestor,
     convergence: {
       verify: (manifest) => convergence.verify(manifest).pipe(withReleaseConfig(manifest)),
     },
@@ -220,6 +222,7 @@ const runManifestCommand = Effect.fn(function* (
   fs: FileSystem.FileSystem,
   action: "seal-manifest" | "adopt-active" | "deploy",
   operand: string | undefined,
+  forceContract: boolean,
 ) {
   if (operand === undefined) return yield* failure(usage);
   const manifest = yield* readInput(fs, operand).pipe(
@@ -230,8 +233,13 @@ const runManifestCommand = Effect.fn(function* (
 
   yield* validateManifest(manifest);
   const { release, adoptActive } = yield* loadRelease(fs);
-  if (action === "adopt-active") yield* adoptActive(manifest);
-  else yield* release.deploy(manifest);
+  if (action === "adopt-active") return yield* adoptActive(manifest);
+
+  const sourceSha = yield* resolveSourceSha("HEAD");
+  if (manifest.sourceSha !== undefined && manifest.sourceSha !== sourceSha) {
+    return yield* failure("Release manifest source SHA does not match the migration checkout");
+  }
+  yield* release.deploy(manifest, { forceContract, checkoutSourceSha: sourceSha });
 });
 
 const runLedgerCommand = Effect.fn(function* (
@@ -251,7 +259,9 @@ export const runReleaseCli = Effect.fn(function* (args: readonly string[]) {
     process.stdout.write(`${usage}\n`);
     return;
   }
-  if (extra.length > 0) return yield* failure(usage);
+  const forceContract =
+    action === "deploy" && extra.length === 1 && extra[0] === "--force-contract";
+  if (extra.length > 0 && !forceContract) return yield* failure(usage);
   const fs = yield* FileSystem.FileSystem;
   switch (action) {
     case "plan-adopt-gate":
@@ -260,7 +270,7 @@ export const runReleaseCli = Effect.fn(function* (args: readonly string[]) {
     case "seal-manifest":
     case "adopt-active":
     case "deploy":
-      return yield* runManifestCommand(fs, action, operand);
+      return yield* runManifestCommand(fs, action, operand, forceContract);
     case "rollback":
     case "drift-check":
       return yield* runLedgerCommand(fs, action, operand);

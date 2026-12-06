@@ -17,7 +17,7 @@ export const json = decode(Schema.fromJsonString(Schema.Unknown), "Invalid JSON"
 
 export const command = Effect.fn(function* (
   args: readonly [string, ...string[]],
-  options?: { readonly cwd: string; readonly label?: string },
+  options?: { readonly cwd: string; readonly label?: string; readonly allowExitCode?: number },
 ) {
   const label = options?.label ?? args[0];
   const child = yield* Effect.try({
@@ -39,7 +39,7 @@ export const command = Effect.fn(function* (
     ],
     { concurrency: "unbounded" },
   ).pipe(Effect.onInterrupt(() => Effect.sync(() => child.kill())));
-  if (code !== 0) return yield* failure(`${label} failed`);
+  if (code !== 0 && code !== options?.allowExitCode) return yield* failure(`${label} failed`);
   return Str.trim(stdout);
 });
 

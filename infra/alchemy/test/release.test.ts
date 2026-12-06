@@ -1,8 +1,13 @@
 import { expect, test } from "bun:test";
+import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as TestClock from "effect/testing/TestClock";
 import { makeConvergence } from "../src/release/convergence";
 import { ReleaseError, type ReleaseLedger, type ReleaseManifest } from "../src/release/ledger";
+import { contractionSourceRefs, discoverMigrationFiles } from "../src/release/migration-contracts";
+import { isSourceAncestor, migrationTimestamp, resolveSourceSha } from "../src/release/migrations";
 import { makeReleaseOrchestrator, type ReleasePorts } from "../src/release/orchestrator";
 
 const manifest = (releaseId: string): ReleaseManifest => ({
@@ -72,7 +77,7 @@ test("deploys through a candidate and saves the previous release for rollback", 
     "active-smoke",
     "idle",
   ]);
-  const restored = await Effect.runPromise(orchestrator.rollback());
+  const restored = await orchestrator.rollback().pipe(Effect.runPromise);
   expect(restored.lkgManifest).toEqual(stable);
   expect(restored.history).toEqual([candidate]);
 });
@@ -401,3 +406,212 @@ test("an incomplete declared runner fleet blocks promotion and the LKG commit", 
   expect(fixture.events).not.toContain("activate:candidate");
   expect(fixture.ledger()).toMatchObject({ phase: "idle", lkgManifest: stable });
 });
+
+const prerequisiteSha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const candidateSha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const compatible = { ...stable, sourceSha: prerequisiteSha };
+const contraction = { ...candidate, sourceSha: candidateSha };
+const old = manifest("old");
+const oneDay = 24 * 60 * 60 * 1000;
+
+function contractionHarness(promotedAt: number, active = compatible) {
+  const fixture = harness({
+    generation: "1",
+    phase: "idle",
+    lkgManifest: active,
+    candidateManifest: null,
+    history: [old],
+    promotedAt: { [compatible.releaseId]: promotedAt },
+  });
+  const ports: ReleasePorts = {
+    ...fixture.ports,
+    isAncestor: (ancestor, descendant) =>
+      Effect.succeed(ancestor === prerequisiteSha && descendant === candidateSha),
+    migrations: {
+      ...fixture.ports.migrations,
+      preflight: () => Effect.succeed({ pending: 1, contractionPrerequisites: [prerequisiteSha] }),
+    },
+  };
+  return { ...fixture, ports };
+}
+
+test("contraction is blocked before the exact soak boundary without claiming the ledger", async () => {
+  const { events, ports, ledger } = contractionHarness(1);
+  const orchestrator = makeReleaseOrchestrator(ports);
+  await expect(
+    Effect.andThen(TestClock.setTime(oneDay), orchestrator.deploy(contraction)).pipe(
+      Effect.provide(TestClock.layer()),
+      Effect.runPromise,
+    ),
+  ).rejects.toThrow("needs 24 hours");
+  expect(events).toEqual(["drift"]);
+  expect(ledger().generation).toBe("1");
+});
+
+test("contraction allows the exact soak boundary and excludes older rollback targets", async () => {
+  const { ports } = contractionHarness(0);
+  const orchestrator = makeReleaseOrchestrator(ports);
+  const deployed = await Effect.andThen(
+    TestClock.setTime(oneDay),
+    orchestrator.deploy(contraction),
+  ).pipe(Effect.provide(TestClock.layer()), Effect.runPromise);
+  expect(deployed.minRollbackSourceSha).toBe(prerequisiteSha);
+  expect(deployed.promotedAt?.[contraction.releaseId]).toBe(oneDay);
+  await expect(orchestrator.rollback(old.releaseId).pipe(Effect.runPromise)).rejects.toThrow(
+    "eligible release history",
+  );
+  const restored = await orchestrator.rollback().pipe(Effect.runPromise);
+  expect(restored.lkgManifest).toEqual(compatible);
+  expect(restored.promotedAt).toEqual({});
+  await expect(orchestrator.rollback().pipe(Effect.runPromise)).rejects.toThrow(
+    "eligible release history",
+  );
+});
+
+test("force bypasses soak but still requires serving code at or above the floor", async () => {
+  const tooEarly = contractionHarness(1);
+  const orchestrator = makeReleaseOrchestrator(tooEarly.ports);
+  const deployed = await Effect.andThen(
+    TestClock.setTime(oneDay),
+    orchestrator.deploy(contraction, { forceContract: true }),
+  ).pipe(Effect.provide(TestClock.layer()), Effect.runPromise);
+  expect(deployed.minRollbackSourceSha).toBe(prerequisiteSha);
+
+  const unsafe = contractionHarness(1, {
+    ...old,
+    sourceSha: "cccccccccccccccccccccccccccccccccccccccc",
+  });
+  await expect(
+    makeReleaseOrchestrator(unsafe.ports)
+      .deploy(contraction, { forceContract: true })
+      .pipe(Effect.runPromise),
+  ).rejects.toThrow("before the schema rollback horizon");
+  expect(unsafe.events).toEqual(["drift"]);
+});
+
+test("release discovery follows bare Drizzle timestamps and same-line contracts", () => {
+  expect(migrationTimestamp("/db/drizzle/20260101000000/migration.sql")).toBe(
+    Date.parse("2026-01-01T00:00:00Z"),
+  );
+  expect(
+    contractionSourceRefs(`SELECT 1; -- kvitbit:contract-after=${prerequisiteSha} reason=no readers
+    DROP TABLE legacy_table;`),
+  ).toEqual([prerequisiteSha]);
+  expect(
+    contractionSourceRefs(`SELECT $$
+-- kvitbit:contract-after=${prerequisiteSha} reason=data
+DROP TABLE legacy_table;
+$$;`),
+  ).toEqual([]);
+});
+
+test("release discovery keeps bare-timestamp migrations and rejects linked paths", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const directory = yield* fs.makeTempDirectoryScoped();
+    const prefix = `${directory}/`;
+    const discover = discoverMigrationFiles(prefix);
+    const absent = yield* discover;
+    expect(absent).toEqual({ candidates: [], links: [] });
+
+    const root = `${prefix}packages/db/drizzle`;
+    const bare = `${root}/20260101000000`;
+    const linked = `${root}/20260102000000_linked`;
+    const linkedFile = `${root}/20260103000000_linked_file`;
+    yield* fs.makeDirectory(bare, { recursive: true });
+    yield* fs.makeDirectory(linkedFile);
+    yield* fs.writeFileString(`${bare}/migration.sql`, "SELECT 1;");
+    yield* fs.writeFileString(`${root}/README.md`, "Migration fixtures");
+    yield* fs.symlink(bare, linked);
+    yield* fs.symlink(`${bare}/migration.sql`, `${linkedFile}/migration.sql`);
+    const discovered = yield* discover;
+    expect(discovered.candidates).toEqual([`${bare}/migration.sql`]);
+    expect(discovered.links).toHaveLength(2);
+    expect(discovered.links).toContain(linked);
+    expect(discovered.links).toContain(`${linkedFile}/migration.sql`);
+  }).pipe(Effect.scoped, Effect.provide(BunFileSystem.layer), Effect.runPromise));
+
+test("release ancestry distinguishes a known commit from an unresolved commit", () =>
+  Effect.gen(function* () {
+    const head = yield* resolveSourceSha("HEAD");
+    const same = yield* isSourceAncestor(head, head);
+    expect(same).toBe(true);
+    const unknown = yield* isSourceAncestor("0000000000000000000000000000000000000000", head).pipe(
+      Effect.result,
+    );
+    expect(unknown._tag).toBe("Failure");
+  }).pipe(Effect.runPromise));
+
+test("automatic traffic restoration invalidates the soak of the restored LKG", () =>
+  Effect.gen(function* () {
+    const { ports, events, ledger } = contractionHarness(0);
+    const interrupted = { ...manifest("interrupted"), sourceSha: candidateSha };
+    const release = makeReleaseOrchestrator({
+      ...ports,
+      migrations: {
+        ...ports.migrations,
+        preflight: (target) =>
+          Effect.succeed(
+            target === interrupted
+              ? { pending: 0, contractionPrerequisites: [] }
+              : { pending: 1, contractionPrerequisites: [prerequisiteSha] },
+          ),
+      },
+      health: {
+        ...ports.health,
+        active: (target) =>
+          target === interrupted
+            ? Effect.fail(ReleaseError.make({ message: "active smoke failed" }))
+            : Effect.void,
+      },
+    });
+    yield* TestClock.setTime(oneDay);
+    const rollout = yield* release.deploy(interrupted).pipe(Effect.result);
+    expect(rollout._tag).toBe("Failure");
+    expect(events).toContain("activate:interrupted");
+    expect(events).toContain("activate:stable");
+    expect(ledger().lkgManifest).toEqual(compatible);
+    expect(ledger().promotedAt).toEqual({});
+
+    const preflight = yield* release.deploy(contraction).pipe(Effect.result);
+    expect(preflight._tag).toBe("Failure");
+    expect(events).not.toContain("migrate");
+  }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise));
+
+test("recovery clears soak even before an activation acknowledgement was recorded", () =>
+  Effect.gen(function* () {
+    const interrupted = { ...manifest("interrupted"), sourceSha: candidateSha };
+    const { ports, events, ledger } = harness({
+      generation: "5",
+      phase: "rolling_out",
+      operationId: "interrupted-activation",
+      lkgManifest: compatible,
+      candidateManifest: interrupted,
+      history: [],
+      promotedAt: { [compatible.releaseId]: 0, [interrupted.releaseId]: 0 },
+    });
+    const recovered = yield* makeReleaseOrchestrator(ports).rollback();
+    expect(recovered.lkgManifest).toEqual(compatible);
+    expect(ledger().promotedAt).toEqual({});
+    expect(events).toContain("activate:stable");
+  }).pipe(Effect.runPromise));
+
+test("the CLI checkout SHA stamps new manifests while preserving legacy active and attempted retries", () =>
+  Effect.gen(function* () {
+    const fixture = harness({
+      generation: "1",
+      phase: "idle",
+      lkgManifest: stable,
+      candidateManifest: null,
+      history: [],
+      attemptedReleases: [candidate],
+    });
+    const release = makeReleaseOrchestrator(fixture.ports);
+    const checkout = { checkoutSourceSha: candidateSha };
+    const activeRetry = yield* release.deploy(stable, checkout);
+    expect(activeRetry.lkgManifest).toEqual(stable);
+    const attemptRetry = yield* release.deploy(candidate, checkout);
+    expect(attemptRetry.lkgManifest).toEqual(candidate);
+    const firstDeploy = yield* release.deploy(manifest("new"), checkout);
+    expect(firstDeploy.lkgManifest.sourceSha).toBe(candidateSha);
+  }).pipe(Effect.runPromise));

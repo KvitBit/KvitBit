@@ -21,6 +21,7 @@ import { toBase64Url } from "../../platform/passkeys/passkey-codec";
 import { fromMobilePromise } from "../../runtime/request-intent";
 import type { Session } from "../../session/session-context";
 import { useSession } from "../../session/session-provider";
+import { mobileApiFetch } from "../../updates/app-version";
 import { forkFeatureEffect } from "../ui-effect";
 import {
   type OAuthMobileError,
@@ -58,6 +59,7 @@ function useOAuthProviders(origin: string): ReadonlyArray<OAuthProviderId> {
       checkAvailability(origin).pipe(
         // @effect-diagnostics-next-line strictEffectProvide:off
         Effect.provide(FetchHttpClient.layer),
+        Effect.provideServiceEffect(FetchHttpClient.Fetch, mobileApiFetch),
         Effect.orElseSucceed(() => emptyProviders),
         Effect.tap((providers) => Effect.sync(() => setState({ origin, providers }))),
       ),
