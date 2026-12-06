@@ -553,7 +553,7 @@ describe("ContactDetailView & ContactEditorView", () => {
     const tree = hostTree(
       <ContactDetailView
         workspace={workspace}
-        contact={sampleContact}
+        contact={{ ...sampleContact, legalForm: "121" }}
         documents={RemoteOps.ready([])}
         onRetryDocuments={() => undefined}
         receivables={RemoteOps.ready(null)}
@@ -572,7 +572,10 @@ describe("ContactDetailView & ContactEditorView", () => {
         refreshingAres={false}
         aresDiff={{
           result: { ...sampleRegistry, terminatedOn: IsoDate.make("2026-05-01") },
-          items: [{ field: "street", before: sampleStreet, after: "Nová ulice 12" }],
+          items: [
+            { field: "street", before: sampleStreet, after: "Nová ulice 12" },
+            { field: "legalForm", before: "121", after: "112" },
+          ],
         }}
         onApplyAresDiff={() => applied++}
         onDismissAresDiff={() => undefined}
@@ -586,6 +589,9 @@ describe("ContactDetailView & ContactEditorView", () => {
     expect(text).toContain("Asseco Central Europe, a.s.");
     expect(text).toContain("CZ27074358");
     expect(text).toContain("Changes from ARES");
+    expect(text).toContain("Legal form");
+    expect(text).toContain("Joint-stock company (a.s.) → Limited liability company (s.r.o.)");
+    expect(Str.split(text, "Joint-stock company")).toHaveLength(4);
     expect(text).toContain("Nová ulice 12");
     expect(text).toContain("terminated");
     expect(text).toContain("Expenses");
@@ -613,7 +619,7 @@ describe("ContactDetailView & ContactEditorView", () => {
     const tree = hostTree(
       <ContactEditorView
         isNew={false}
-        form={contactFormFromRecord(sampleContact)}
+        form={contactFormFromRecord({ ...sampleContact, legalForm: "121" })}
         onChangeForm={() => undefined}
         clientErrors={{}}
         serverIssues={[{ path: ["ico"], text: uiText("issue.ico.checksum") }]}
@@ -633,6 +639,10 @@ describe("ContactDetailView & ContactEditorView", () => {
     );
 
     const text = allText(tree);
+    expect(text).toContain("Joint-stock company (a.s.)");
+    expect(
+      Arr.map(findAll<{ value?: string }>(tree, "TextInput"), ({ props }) => props.value),
+    ).toContain("121");
     expect(text).toContain("Reload");
     expect(text).toContain("Editing a contact does not change already issued documents.");
 

@@ -5,6 +5,7 @@ import {
   formatDate,
   formatDateTime,
   formatMoney,
+  legalFormLabel,
   parseIsoDate,
 } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
@@ -106,6 +107,7 @@ function ContactOverview(
   const { t, locale, local } = useI18n();
   const { contact, workspace, editable } = props;
   const ws = workspace.slug;
+  const legalForm = legalFormLabel(contact.legalForm, locale);
   return (
     <Card>
       <View className="flex-row items-center gap-2">
@@ -124,9 +126,9 @@ function ContactOverview(
         </View>
       </View>
 
-      {contact.legalForm !== null ? (
+      {legalForm !== null ? (
         <Text variant="bodyMedium" color="onSurfaceVariant">
-          {contact.legalForm}
+          {legalForm}
         </Text>
       ) : null}
 
@@ -193,6 +195,8 @@ function RegistryChanges(
         return t("common.field.country");
     }
   };
+  const diffValue = (field: RegistryDiffItem["field"], value: string | null) =>
+    (field === "legalForm" ? legalFormLabel(value, locale) : value) ?? t("common.state.notSet");
   if (props.aresDiff === null) return null;
   return (
     <Card>
@@ -210,7 +214,7 @@ function RegistryChanges(
         <ListRow
           key={item.field}
           title={fieldLabel(item.field)}
-          subtitle={`${item.before ?? t("common.state.notSet")} → ${item.after ?? t("common.state.notSet")}`}
+          subtitle={`${diffValue(item.field, item.before)} → ${diffValue(item.field, item.after)}`}
         />
       ))}
       <View className="mt-1 flex-row flex-wrap gap-2">
@@ -230,12 +234,16 @@ function RegistryChanges(
 }
 
 function ContactParticulars({ contact }: { readonly contact: ContactRecord }) {
-  const { t } = useI18n();
+  const { t, local, locale } = useI18n();
   return (
     <Section title={t("contacts.detail.particulars")}>
       <Card density="list">
         <ListRow title={t("common.field.ico")} trailing={contact.ico ?? t("common.state.notSet")} />
         <ListRow title={t("common.field.dic")} trailing={contact.dic ?? t("common.state.notSet")} />
+        <ListRow
+          title={local({ cs: "Právní forma", en: "Legal form" })}
+          trailing={legalFormLabel(contact.legalForm, locale) ?? t("common.state.notSet")}
+        />
         <ListRow title={t("common.field.address")} subtitle={formatAddress(contact)} />
         {contact.phone !== null ? (
           <ListRow title={t("common.field.phone")} trailing={contact.phone} />

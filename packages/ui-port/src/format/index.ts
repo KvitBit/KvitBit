@@ -51,6 +51,7 @@ export {
   validateEuVatId,
   validateIco,
 } from "./ids";
+export { legalFormHint, legalFormLabel } from "./legal-form";
 export {
   formatCompactMoney,
   formatMoney,

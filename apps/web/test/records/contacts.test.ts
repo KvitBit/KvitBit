@@ -320,6 +320,7 @@ describe("Contacts page TEA", () => {
   });
 
   test("renders a loaded contact in the list and on its detail page", async () => {
+    const contact = { ...SAMPLE_CONTACT, legalForm: "112" };
     const listRoute: Contacts.Route = { _tag: "Contacts", ws: WS, query: {} };
     const detailRoute: Contacts.Route = {
       _tag: "Contact",
@@ -333,18 +334,28 @@ describe("Contacts page TEA", () => {
         const { model } = Contacts.init(route, ctx);
         const message =
           route._tag === "Contacts"
-            ? Contacts.Message.LoadedList({ seq: 1, contacts: [SAMPLE_CONTACT] })
-            : Contacts.Message.LoadedDetail({ seq: 1, contact: SAMPLE_CONTACT });
+            ? Contacts.Message.LoadedList({ seq: 1, contacts: [contact] })
+            : Contacts.Message.LoadedDetail({ seq: 1, contact });
         return { model: Contacts.update(model, message, ctx).model };
       },
     });
-    const list = HtmlServer.renderToHtml(page, ctxFor({ route: listRoute }));
-    const detail = HtmlServer.renderToHtml(page, ctxFor({ route: detailRoute }));
-    const rendered = await Effect.runPromise(
-      Effect.all([list, detail], { concurrency: 2 }).pipe(Effect.provide(RunApi.layer)),
+    const list = HtmlServer.renderToHtml(page, ctxFor({ route: listRoute, locale: "en" }));
+    const detail = HtmlServer.renderToHtml(page, ctxFor({ route: detailRoute, locale: "cs" }));
+    const edit = HtmlServer.renderToHtml(
+      page,
+      ctxFor({ route: { ...detailRoute, mode: "edit" }, locale: "en" }),
     );
+    const rendered = await Effect.runPromise(
+      Effect.all([list, detail, edit], { concurrency: 2 }).pipe(Effect.provide(RunApi.layer)),
+    );
+    expect(rendered[0]?.html).toContain("Limited liability company (s.r.o.)");
+    expect(rendered[1]?.html).toContain("Společnost s ručením omezeným");
+    expect(rendered[2]?.html).toContain('id="contact-legal-form-hint"');
+    expect(rendered[2]?.html).toContain("Limited liability company (s.r.o.)");
+    expect(rendered[2]?.html).toContain('value="112"');
     for (const { html } of rendered) {
       expect(html).toContain(SAMPLE_CONTACT.name);
+      expect(html).not.toContain(">112<");
     }
   });
 });

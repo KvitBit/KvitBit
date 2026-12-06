@@ -1,7 +1,7 @@
 import { IssuingEntityPatch, type WorkspaceId } from "@kvitbit/domain/contract";
 import type { KvitbitApiClient } from "@kvitbit/ui-port/api";
 import { describeError, ifMatchHeaders, inWorkspace } from "@kvitbit/ui-port/api";
-import { applyAddressInputChange } from "@kvitbit/ui-port/format";
+import { applyAddressInputChange, legalFormLabel } from "@kvitbit/ui-port/format";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
@@ -372,7 +372,9 @@ function AresDiffs({
   onApply: () => void;
   onCancel: () => void;
 }) {
-  const { t, local } = useI18n();
+  const { t, local, locale } = useI18n();
+  const diffValue = (field: AresFieldDiff["field"], value: string) =>
+    field === "legalForm" ? (legalFormLabel(value, locale) ?? "—") : value;
   if (diffs.length === 0) {
     return (
       <Text variant="meta" color="onSurfaceVariant">
@@ -389,10 +391,10 @@ function AresDiffs({
       {Arr.map(diffs, (diff) => (
         <View key={diff.field} className="gap-0.5">
           <Text variant="labelSmall" color="onSurfaceVariant">
-            {diffFieldLabel(diff.field, t)}
+            {diffFieldLabel(diff.field, t, local)}
           </Text>
           <Text variant="meta" color="onSurfaceVariant">
-            {diff.before === "" ? "—" : diff.before} → {diff.after}
+            {diffValue(diff.field, diff.before) || "—"} → {diffValue(diff.field, diff.after)}
           </Text>
         </View>
       ))}
@@ -412,6 +414,7 @@ function AresDiffs({
 const diffFieldLabel = (
   field: AresFieldDiff["field"],
   t: ReturnType<typeof useI18n>["t"],
+  local: ReturnType<typeof useI18n>["local"],
 ): string => {
   switch (field) {
     case "name":
@@ -427,7 +430,7 @@ const diffFieldLabel = (
     case "country":
       return t("common.field.country");
     case "legalForm":
-      return t("common.field.type");
+      return local({ cs: "Právní forma", en: "Legal form" });
     case "registerEntry":
       return t("settings.issuingEntity.registerEntry");
   }

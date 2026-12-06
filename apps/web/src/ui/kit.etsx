@@ -152,7 +152,7 @@ export interface FieldOptions {
   readonly onPaste?: (text: string) => Action | undefined;
   readonly type?: string;
   readonly placeholder?: string;
-  readonly hint?: string;
+  readonly hint?: string | undefined;
   readonly nativeLabel?: boolean;
   readonly error?: string | undefined;
   readonly required?: boolean;
@@ -171,7 +171,7 @@ const FieldShell = ({
   readonly options: {
     readonly id: string;
     readonly label: string;
-    readonly hint?: string;
+    readonly hint?: string | undefined;
     readonly nativeLabel?: boolean;
     readonly error?: string | undefined;
     readonly disabled?: boolean;
