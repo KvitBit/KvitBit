@@ -111,14 +111,14 @@ describe("Dashboard page (Screen 08)", () => {
     expect(html).toContain("26 days overdue");
     expect(html).toContain('datetime="2026-10-29"');
     expect(html).toContain(fmtMoney("en", { amount: bd(450), currency: CurrencyCode.make("EUR") }));
-    expect(html).toContain("2026-0041 paid");
+    expect(html).toContain("Payment recorded for 2026-0041");
     expect(html).toContain("Alza.cz a.s. viewed 2026-0041");
     expect(html).toContain("2026-0041 sent to Alza.cz a.s.");
     expect(html).toContain(`href="/w/${WS}/documents/${reportDocument.id}"`);
     const cs = await renderLoaded("cs", sampleDashboard);
     expect(cs.html).toContain("Nejdéle po splatnosti");
     expect(cs.html).toContain("Nedávná aktivita");
-    expect(cs.html).toContain("2026-0041 uhrazeno");
+    expect(cs.html).toContain("Zaznamenána platba k 2026-0041");
     expect(cs.html).toContain("2026-0041 zobrazeno");
     expect(cs.html).toContain("2026-0041 odesláno");
   });

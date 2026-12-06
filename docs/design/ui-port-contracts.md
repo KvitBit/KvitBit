@@ -1171,7 +1171,7 @@ export type ShareMsg =
 |---|---|
 | Presenter | `dashboard` |
 | Model | `period: Period` (this month), `dashboard: Remote<DashboardView>` with tiles, twelve months of cashflow, `overdueDocuments`, and `recentActivity` |
-| Commands | `GET ws/reports/dashboard?from&to` |
+| Commands | `GET ws/reports/dashboard?from&to` and `documents.list` with `limit: 8` for the setup checklist |
 | States | Dashboard loading and error states. Each detail list has an empty state. |
 | Actions | quick actions gated by `can(document.draft)`, `can(expense.write)`, `can(payment.write)` |
 | Mobile | M04 |

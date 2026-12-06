@@ -324,10 +324,14 @@ describe("ReportsSourceLive", () => {
             }
           }),
         );
+        const kinds = new Set(["sent", "viewed", "paid"] as const);
         return {
-          all: yield* read((s) => s.recentActivity(WORKSPACE_A, through, 5)),
-          limited: yield* read((s) => s.recentActivity(WORKSPACE_A, through, 2)),
-          other: yield* read((s) => s.recentActivity(WORKSPACE_B, through, 5)),
+          all: yield* read((s) => s.recentActivity(WORKSPACE_A, kinds, through, 5)),
+          limited: yield* read((s) => s.recentActivity(WORKSPACE_A, kinds, through, 2)),
+          other: yield* read((s) => s.recentActivity(WORKSPACE_B, kinds, through, 5)),
+          viewed: yield* read((s) =>
+            s.recentActivity(WORKSPACE_A, new Set(["viewed"]), through, 1),
+          ),
           doc,
         };
       }),
@@ -341,6 +345,7 @@ describe("ReportsSourceLive", () => {
       Option.getOrUndefined(EffectArray.findFirst(all, (event) => event.kind === "sent"))?.id,
     ).toBe(deliveryId);
     expect(all[2]?.id).toBe(seen);
+    expect(result.viewed).toEqual(all.slice(2));
     expect(EffectArray.map(all.slice(0, 2), (event) => event.id)).toEqual(
       EffectArray.map(all.slice(0, 2), (event) => event.id)
         .sort()

@@ -68,8 +68,8 @@ test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables
 
         const activity = page.getByRole("list", { name: recentActivityPattern });
         const paymentLink = activity
-          .getByRole("link", { name: `${doc.number} paid` })
-          .or(activity.getByRole("link", { name: `${doc.number} uhrazeno` }));
+          .getByRole("link", { name: `Payment recorded for ${doc.number}` })
+          .or(activity.getByRole("link", { name: `Zaznamenána platba k ${doc.number}` }));
         await expect(paymentLink).toHaveAttribute("href", `/w/${ws.slug}/documents/${doc.id}`);
       });
 

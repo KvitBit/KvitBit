@@ -171,6 +171,39 @@ describe("authorization", () => {
     });
   });
 
+  test.each([
+    { extra: [], expected: ["sent-6", "sent-5", "sent-4", "sent-3", "sent-2"] },
+    { extra: ["share:read"], expected: ["viewed", "sent-6", "sent-5", "sent-4", "sent-3"] },
+    { extra: ["payments:read"], expected: ["paid", "sent-6", "sent-5", "sent-4", "sent-3"] },
+  ] as const)(
+    "dashboard limits activity after applying the scopes $extra",
+    async ({ extra, expected }) => {
+      const { id, kind, number, contact } = document(3);
+      const row = { workspaceId: WORKSPACE_A, document: { id, kind, number, contact } };
+      const body = Effect.gen(function* () {
+        const fake = yield* ReportsSourceFake;
+        yield* fake.seed({
+          activity: [
+            ...EffectArray.map([1, 2, 3, 4, 5, 6], (day) => ({
+              ...row,
+              id: `sent-${day}`,
+              kind: "sent" as const,
+              at: `2026-10-0${day}T08:00:00.000Z`,
+            })),
+            { ...row, id: "viewed", kind: "viewed", at: "2026-10-07T08:00:00.000Z" },
+            { ...row, id: "paid", kind: "paid", at: "2026-10-08T08:00:00.000Z" },
+          ],
+        });
+        const reports = yield* Reports;
+        const caller = yield* TestCaller;
+        return yield* reports.dashboard(caller, NOV);
+      });
+      const caller = member("owner", { scopes: ["reports:read", "documents:read", ...extra] });
+      const dashboard = Exit.getSuccess(await run(caller, body)).pipe(Option.getOrThrow);
+      expect(EffectArray.map(dashboard.recentActivity, (event) => event.id)).toEqual([...expected]);
+    },
+  );
+
   test("exports need report.export; non-members are refused everywhere", async () => {
     const all = Effect.flatMap(Reports, (r) =>
       Effect.all(

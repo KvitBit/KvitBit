@@ -125,6 +125,7 @@ export const compareActivity: {
 export interface ReportsSourceShape {
   readonly recentActivity: (
     workspaceId: WorkspaceId,
+    kinds: ReadonlySet<DashboardActivity["kind"]>,
     through: string,
     limit: number,
   ) => Effect.Effect<ReadonlyArray<DashboardActivity>, StoreUnavailable>;
@@ -236,8 +237,8 @@ export const ReportsSourceMemory: Layer.Layer<ReportsSource | ReportsSourceFake>
       return f(value_1);
     });
     return {
-      recentActivity: (workspaceId, through, limit) =>
-        read((d) => recentActivityRows(d.activity, workspaceId, through, limit)),
+      recentActivity: (workspaceId, kinds, through, limit) =>
+        read((d) => recentActivityRows(d.activity, workspaceId, kinds, through, limit)),
       documents: (workspaceId, range) =>
         read((d) =>
           EffectArray.filter(
@@ -289,11 +290,15 @@ export const ReportsSourceMemory: Layer.Layer<ReportsSource | ReportsSourceFake>
 const recentActivityRows = (
   activity: ReportsSourceData["activity"],
   workspaceId: WorkspaceId,
+  kinds: ReadonlySet<DashboardActivity["kind"]>,
   through: string,
   limit: number,
 ): ReadonlyArray<DashboardActivity> =>
   EffectArray.map(
-    EffectArray.filter(activity, (row) => row.workspaceId === workspaceId && row.at <= through)
+    EffectArray.filter(
+      activity,
+      (row) => row.workspaceId === workspaceId && kinds.has(row.kind) && row.at <= through,
+    )
       .sort(compareActivity)
       .slice(0, limit),
     ({ id, kind, at, document }) => ({ id, kind, at, document }),

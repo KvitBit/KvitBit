@@ -287,6 +287,11 @@ const makeDashboard = (store: CoreStoreShape, source: ReportsData): ReportsImpl[
             documentActivity: can(caller, "document.read")
               ? yield* source.recentActivity(
                   workspaceId,
+                  new Set([
+                    "sent",
+                    ...(can(caller, "share.read") ? ["viewed" as const] : []),
+                    ...(can(caller, "payment.read") ? ["paid" as const] : []),
+                  ]),
                   DateTime.formatIso(DateTime.makeUnsafe(now)),
                   Compute.DASHBOARD_LIST_LIMIT,
                 )

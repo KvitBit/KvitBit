@@ -246,10 +246,16 @@ const makeRecentActivity = (
   shareLinks: Context.Service.Shape<typeof ShareLinksRepo>,
   payments: Context.Service.Shape<typeof PaymentsRepo>,
 ): ReportsSourceShape["recentActivity"] =>
-  Effect.fn("ReportsSource.recentActivity")(function* (workspaceId, through, limit) {
-    const sent = yield* deliveries.latestDocumentActivity(workspaceId, through, limit);
-    const viewed = yield* shareLinks.latestDocumentActivity(workspaceId, through, limit);
-    const paid = yield* payments.latestDocumentActivity(workspaceId, through, limit);
+  Effect.fn("ReportsSource.recentActivity")(function* (workspaceId, kinds, through, limit) {
+    const sent = yield* readActivityKind(kinds.has("sent"), () =>
+      deliveries.latestDocumentActivity(workspaceId, through, limit),
+    );
+    const viewed = yield* readActivityKind(kinds.has("viewed"), () =>
+      shareLinks.latestDocumentActivity(workspaceId, through, limit),
+    );
+    const paid = yield* readActivityKind(kinds.has("paid"), () =>
+      payments.latestDocumentActivity(workspaceId, through, limit),
+    );
     const events = [
       ...EffectArray.map(sent, (row) =>
         documentActivity("sent", row.id, row.updatedAt, row.documentId),
@@ -294,6 +300,11 @@ const makeRecentActivity = (
       { concurrency: 1 },
     );
   });
+
+const readActivityKind = <A, E>(
+  allowed: boolean,
+  read: () => Effect.Effect<ReadonlyArray<A>, E>,
+): Effect.Effect<ReadonlyArray<A>, E> => (allowed ? read() : Effect.succeed([]));
 
 export const ReportsSourceLive: Layer.Layer<
   ReportsSource,
