@@ -52,6 +52,66 @@
         {
           "path": "formal/selftest/Counter_mutant_action.cfg",
           "sha256": "f0853dbbda12314b9ec60724c79ddbfa38dc236ebd694cff6d69d768e309e57c"
+        },
+        {
+          "path": "formal/selftest/negative/Broken.cfg",
+          "sha256": "ea9bc9a520aaabeae3f9c97592849bf442e3249c8910603fd102a9531e07f97f"
+        },
+        {
+          "path": "formal/selftest/negative/Broken.tla",
+          "sha256": "8f9bbcbbf4c0597d7da31420542141efa9249b4f435b85e2045cf832d0b5b9b7"
+        },
+        {
+          "path": "formal/selftest/negative/Counter_constraint.cfg",
+          "sha256": "73e55fe7e16ad68b691c01f4fbc4954c62452e98f5ca44e050f87faeae7e6020"
+        },
+        {
+          "path": "formal/selftest/negative/Counter_deadlock_comments.cfg",
+          "sha256": "85f941fc8c377d2c44bc4bb618158b22d6a6408b5eb9e9660880cd51c31328af"
+        },
+        {
+          "path": "formal/selftest/negative/Counter_nested.cfg",
+          "sha256": "9eb0632015cb08ba0d2beb3a41ca2a3b394c033f47bcca1ea83360607e0d30d8"
+        },
+        {
+          "path": "formal/selftest/negative/Counter_nodeadlock.cfg",
+          "sha256": "8f6e22fa9bf92075a0129915f6853615fc7b45de24c8f9450bb17df2e2f26711"
+        },
+        {
+          "path": "formal/selftest/negative/Counter_quoted.cfg",
+          "sha256": "050a1c4026a7b085a29ad8e2c2624e053a486efe52cefb3b13d6b39daba8a108"
+        },
+        {
+          "path": "formal/selftest/negative/Counter_undefined.cfg",
+          "sha256": "ccfefdde2d54049b6dd3ab2d51a19c9db085fcc9c46e2c5584c078f82feca315"
+        },
+        {
+          "path": "formal/selftest/negative/Counter_vacuous.cfg",
+          "sha256": "6ff31313cac170c17fc21fb45034ffa5a3c3c283e7749420b163a2fdcbb2e4d9"
+        },
+        {
+          "path": "formal/selftest/negative/Empty.cfg",
+          "sha256": "269fa5a9134c343f1da3bbda27c87949edfcac71de917aa897bbd37b8334bfcf"
+        },
+        {
+          "path": "formal/selftest/negative/Empty.tla",
+          "sha256": "971e9f7ff7b2cdde5489ce4019408f8fa905a8c53510a31a78391681c70c0a86"
+        },
+        {
+          "path": "formal/selftest/negative/InitProperty.cfg",
+          "sha256": "2b7815812494f8db44b4f45ac517bc9ad2150ea920057bf07f3776c5761c2d09"
+        },
+        {
+          "path": "formal/selftest/negative/InitProperty.tla",
+          "sha256": "3aa41eea7cce98e5dfacbbb57a4cec32105887170063699901a7a92c0077d23c"
+        },
+        {
+          "path": "formal/selftest/negative/Slow.cfg",
+          "sha256": "ea9bc9a520aaabeae3f9c97592849bf442e3249c8910603fd102a9531e07f97f"
+        },
+        {
+          "path": "formal/selftest/negative/Slow.tla",
+          "sha256": "bb306a35469ba802dcecdd70a5d6c284e1b38fb7e83645f56dd18035a203ad50"
         }
       ],
       "guardedSymbols": ["Counter!WithinBound", "Counter!NoDecrease"],
