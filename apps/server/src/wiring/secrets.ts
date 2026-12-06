@@ -69,6 +69,11 @@ export const makeShareLinkKeysLayer = (config: ShareSecretsConfig) =>
       return ShareLinkKeys.of({
         version: config.shareKeyVersion,
         secret,
+        deliverySecret: Effect.fn("ShareLinkKeys.deliverySecret")((version: number) =>
+          version === config.shareKeyVersion
+            ? Effect.succeed(secret)
+            : deriveShareLinkKey(Redacted.value(config.authSecret), version).pipe(Effect.orDie),
+        ),
         pageUrl: (token: ShareToken) => `${origin}/s/${token}`,
         pdfUrl: (token: ShareToken) => `${origin}/api/v1/share/${token}/pdf`,
       });

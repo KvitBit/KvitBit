@@ -11,6 +11,7 @@ import type {
   DeliveryPurpose,
   DocumentId,
   DocumentKind,
+  EmailText,
   Locale,
   RequestOptions,
   SendOptions,
@@ -31,6 +32,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
+import { can } from "../../../policy/can";
 import { authorizeInWorkspace } from "../../../policy/Policy";
 import { appendAudit } from "../../../shared/audit";
 import { orUnavailable } from "../../../shared/errors";
@@ -38,6 +40,8 @@ import { fxDryRun } from "../../../shared/fx";
 import { withIdempotency } from "../../../shared/idempotency";
 import { newId } from "../../../shared/ids";
 import { CoreStore } from "../../../store/CoreStore";
+import { insertShareLink } from "../../sharelinks/members";
+import { ShareLinksRepo } from "../../sharelinks/repo";
 import { DocumentContacts, DocumentIssuers } from "../ports";
 import type { DocumentRecord } from "../record";
 import { isArmed } from "../reminders/eligibility";
@@ -45,6 +49,7 @@ import { choiceOf, effectiveReminders, stillOwed } from "../reminders/policy";
 import { DocumentsRepo } from "../repo";
 import { now, viewOf } from "../support";
 import { guard } from "../transitions";
+import { deliveryAmount, deliveryEmailCopy, resolveEmailCopy } from "./emailCopy";
 import { DeliveryJobs } from "./jobs";
 import type { DeliveryRecord, ReminderStepRecord } from "./record";
 import { REMINDER_STEP } from "./record";
@@ -131,6 +136,7 @@ export interface SendPlan {
   readonly to: ReadonlyArray<string>;
   readonly language: Locale;
   readonly subject: string;
+  readonly template?: EmailText | undefined;
   readonly replyTo: string | null;
   readonly attachment: ReturnType<typeof attachmentOf>;
   /** The choice a purpose "document" send stores; null for a reminder (D14 ignores it). */
@@ -171,6 +177,7 @@ export const plan = Effect.fn("plan")(function* (
     to,
     language,
     subject: subjectOf(purpose, language, record),
+    template: issuer.emailTexts?.[purpose]?.[language],
     replyTo: issuer.party.email,
     attachment: attachmentOf(record),
     choice,
@@ -185,6 +192,23 @@ export const previewOf = (p: SendPlan): SendPreview => ({
   subject: p.subject,
   attachments: [{ filename: p.attachment.filename, contentType: p.attachment.contentType }],
   armsReminders: p.armsReminders,
+});
+
+const prepareDeliveryShareLink = Effect.fnUntraced(function* (
+  caller: Caller,
+  record: DocumentRecord,
+  at: string,
+) {
+  const systemDelivery = caller._tag === "System" && can(caller, "document.send");
+  const includeShareLink = systemDelivery || can(caller, "share.read");
+  if (includeShareLink && can(caller, "share.write")) {
+    // All link writes serialize on the document lock. History preserves explicit revocation.
+    const shares = yield* ShareLinksRepo;
+    if (!(yield* shares.hasHistory(record.workspaceId, record.id))) {
+      yield* insertShareLink(caller, record, at);
+    }
+  }
+  return includeShareLink;
 });
 
 /**
@@ -202,6 +226,9 @@ export const queueDelivery = Effect.fn("queueDelivery")(function* (
 ) {
   const { at } = yield* now;
   const id = yield* newId(DeliveryIdSchema.make);
+  const includeShareLink = yield* prepareDeliveryShareLink(caller, p.record, at);
+  const amount = yield* deliveryAmount(p.record);
+  const copy = yield* deliveryEmailCopy(p.record, p, includeShareLink, amount);
   const row: DeliveryRecord = {
     id,
     workspaceId,
@@ -218,7 +245,8 @@ export const queueDelivery = Effect.fn("queueDelivery")(function* (
     to: p.to,
     replyTo: p.replyTo,
     language: p.language,
-    subject: p.subject,
+    ...copy,
+    emailAmount: amount,
     // The view in the delivery's language (statutory notes, labels), as the PDF prints it.
     view: yield* viewOf(p.record, { language: p.language }),
     attachment: p.attachment,
@@ -359,7 +387,11 @@ export const previewSend = Effect.fn("previewSend")(
     const { workspaceId } = yield* authorizeInWorkspace(caller, "document.send");
     const record = yield* (yield* DocumentsRepo).get(workspaceId, id);
     const value_1 = yield* plan(caller, workspaceId, record, input);
-    return previewOf(value_1);
+    const amount = yield* deliveryAmount(record);
+    const snapshot = yield* deliveryEmailCopy(record, value_1, can(caller, "share.read"), amount);
+    const copy = yield* resolveEmailCopy(snapshot);
+    const preview = { ...previewOf(value_1), subject: copy.subject };
+    return copy.body === null ? preview : { ...preview, body: copy.body };
   },
   (_) => fxDryRun(_),
   (_) => orUnavailable(_),

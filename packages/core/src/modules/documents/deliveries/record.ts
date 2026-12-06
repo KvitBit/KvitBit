@@ -1,6 +1,6 @@
 /**
  * The stored delivery (`deliveries` table): the intent row of rule J1 and the immutable
- * snapshot of rule J3 (recipients, language, subject and the document view at the revision
+ * snapshot of rule J3 (recipients, language, subject, body and the document view at the revision
  * current when it was queued), plus its status and dispatch outcome.
  */
 import {
@@ -11,11 +11,13 @@ import {
   type DocumentView,
   IsoDate,
   Locale,
+  Money,
   PdfTemplate,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
 import * as Schema from "effect/Schema";
 import { defineCollection } from "../../../store/tables";
+import { ShareLinkId } from "../../sharelinks/record";
 import { DocumentViewCodec } from "../view";
 
 export const DeliveryStatus = Schema.Literals(["queued", "sending", "sent", "failed", "skipped"]);
@@ -32,6 +34,15 @@ export type ReminderStepRecord = typeof ReminderStepRecord.Type;
 
 const DeliveryViewCodec: Schema.Codec<DocumentView, unknown> = DocumentViewCodec;
 
+/** Frozen copy around each link placeholder, plus the non-secret derivation reference. */
+export const DeliveryLinkSnapshot = Schema.Struct({
+  id: ShareLinkId,
+  keyVersion: Schema.Int,
+  subjectParts: Schema.Array(Schema.String),
+  bodyParts: Schema.Array(Schema.String),
+});
+export type DeliveryLinkSnapshot = typeof DeliveryLinkSnapshot.Type;
+
 export const DeliveryRecord = Schema.Struct({
   id: DeliveryId,
   workspaceId: WorkspaceId,
@@ -47,6 +58,10 @@ export const DeliveryRecord = Schema.Struct({
   replyTo: Schema.NullOr(Schema.String),
   language: Locale,
   subject: Schema.String,
+  /** The frozen email summary amount. Older sends use the plain copy layout. */
+  emailAmount: Schema.optional(Money),
+  body: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  linkSnapshot: DeliveryLinkSnapshot.pipe(Schema.NullOr, Schema.optional),
   /** The document as queued (J3); the PDF attachment is rendered from it. */
   view: DeliveryViewCodec,
   attachment: Schema.Struct({

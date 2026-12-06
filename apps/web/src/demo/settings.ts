@@ -2,6 +2,7 @@
  * Demo API handlers for the `settings` page group (Screens 18–22).
  * Stateful in-memory fixtures so every Settings & Account tab works end-to-end in demo mode.
  */
+
 import {
   AccountPreferences,
   AccountPreferencesPatch,
@@ -34,6 +35,7 @@ import {
   WorkspaceId,
   WorkspaceSlug,
 } from "@kvitbit/domain";
+import { EmailTexts, mergeEmailTexts } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -92,6 +94,7 @@ const ReminderPatch = Schema.Struct({
 const SettingsPatch = Schema.Struct({
   slug: Schema.optionalKey(WorkspaceSlug),
   defaults: DefaultsPatch.pipe(Schema.NullOr, Schema.optionalKey),
+  emailTexts: Schema.optional(EmailTexts),
   reminderPolicy: ReminderPatch.pipe(Schema.NullOr, Schema.optionalKey),
   branding: BrandingPatch.pipe(Schema.NullOr, Schema.optionalKey),
 });
@@ -467,6 +470,7 @@ const workspaceSettingsRoutes: ReadonlyArray<DemoRoute> = [
         ...workspaceState,
         slug: patch.slug ?? workspaceState.slug,
         defaults: { ...workspaceState.defaults, ...patch.defaults },
+        emailTexts: mergeEmailTexts(patch.emailTexts)(workspaceState.emailTexts),
         reminderPolicy: { ...workspaceState.reminderPolicy, ...patch.reminderPolicy },
         branding: applyBrandingPatch(patch.branding),
         revision: workspaceState.revision + 1,

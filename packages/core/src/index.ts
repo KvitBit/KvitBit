@@ -88,6 +88,10 @@ export {
   DocumentsLive,
   DocumentsRepo,
 } from "./modules/documents";
+export {
+  type DeliveryEmailInput,
+  DeliveryEmailRenderer,
+} from "./modules/documents/deliveries/emailRenderer";
 export * as ExpensesModule from "./modules/expenses";
 export {
   ExpensePayablesLive,

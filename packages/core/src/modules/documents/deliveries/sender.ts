@@ -7,6 +7,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { IdGenerator } from "../../../shared/ids";
 import { CoreStore } from "../../../store/CoreStore";
+import { ShareLinkKeys } from "../../sharelinks/ports";
+import { ShareLinksRepo } from "../../sharelinks/repo";
 import { DocumentContacts, DocumentIssuers } from "../ports";
 import { DocumentsRepo } from "../repo";
 import { DocumentSender } from "../sender";
@@ -22,7 +24,9 @@ export type DocumentSenderDeps =
   | DeliveriesRepo
   | DocumentContacts
   | DocumentIssuers
-  | DeliveryJobs;
+  | DeliveryJobs
+  | ShareLinkKeys
+  | ShareLinksRepo;
 
 export const DocumentSenderLive: Layer.Layer<DocumentSender, never, DocumentSenderDeps> =
   Layer.effect(
@@ -39,6 +43,8 @@ export const DocumentSenderLive: Layer.Layer<DocumentSender, never, DocumentSend
         DocumentContacts,
         DocumentIssuers,
         DeliveryJobs,
+        ShareLinkKeys,
+        ShareLinksRepo,
       )(buildContext);
       // The call site's context wins: RequestOutcome and an enclosing transaction
       // frame (issue with send, recurring issuance), so nested sends are savepoints.

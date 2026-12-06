@@ -31,6 +31,8 @@ class TokenKeys extends Context.Service<
   {
     readonly version: number;
     readonly secret: Uint8Array;
+    /** Historical derivation is for queued email only. Visitors must use the current version. */
+    readonly deliverySecret: (version: number) => Effect.Effect<Uint8Array>;
     /** The Public Share Link page, e.g. `https://kvitbit.com/s/{token}`. */
     readonly pageUrl: (token: ShareToken) => string;
     /** The page's PDF download link. */
@@ -73,6 +75,9 @@ export const shareLinkKeysTest = (version = 1): TokenKeys["Service"] =>
   TokenKeys.of({
     version,
     secret: new TextEncoder().encode(`test-share-key-v${version}`),
+    deliverySecret: Effect.fn("TokenKeys.deliverySecret")((requested: number) =>
+      Effect.sync(() => new TextEncoder().encode(`test-share-key-v${requested}`)),
+    ),
     pageUrl: (token) => `https://share.test/s/${token}`,
     pdfUrl: (token) => `https://share.test/s/${token}/pdf`,
   });

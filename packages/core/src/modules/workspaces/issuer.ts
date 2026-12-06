@@ -128,6 +128,7 @@ export const IssuerSnapshotsLive: Layer.Layer<IssuerSnapshots, never, WorkspaceS
             })),
             billing: s.billing,
             reminders: s.reminders,
+            emailTexts: s.emailTexts,
             paymentRounding: s.paymentRounding,
             revision: s.revision,
           })),

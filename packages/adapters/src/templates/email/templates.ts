@@ -2,7 +2,16 @@
  * Copy and structure of the transactional emails E01-E08 (docs/design/user-flows.md, "Emails";
  * approved mockup screen 25). Each builder maps typed input to the shared content model.
  */
-import type { DocumentKind, IsoDate, Locale, Money, Role } from "@kvitbit/domain/contract";
+import {
+  type DocumentKind,
+  defaultDocumentEmailMessage,
+  defaultReminderEmailMessage,
+  emailGreeting,
+  type IsoDate,
+  type Locale,
+  type Money,
+  type Role,
+} from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Str from "effect/String";
@@ -91,16 +100,16 @@ export interface E05DocumentDelivery {
   /** Amount due (Invoice, Proforma), amount received (Payment Tax Document), or credited amount. */
   readonly amount: Money;
   readonly dueDate?: IsoDate;
-  readonly variableSymbol?: string;
+  readonly variableSymbol?: string | undefined;
   readonly bankAccount?: string;
-  /** Public Share Link; the email always carries it. */
-  readonly shareUrl: string;
+  /** Public Share Link when available to the sender. */
+  readonly shareUrl?: string | undefined;
   /** Format of the document's payment QR (`DocumentView.paymentQr.format`); absent when it has none. */
-  readonly paymentQr?: "spayd" | "epc";
+  readonly paymentQr?: "spayd" | "epc" | undefined;
   readonly attachment?: { readonly filename: string; readonly sizeBytes: number };
   /** Workspace email text for this kind and language (flow 10.6), placeholders already resolved. */
   readonly subject?: string;
-  readonly message?: string;
+  readonly message?: string | undefined;
   readonly footer: EmailIssuerFooter;
 }
 
@@ -113,13 +122,13 @@ export interface E06OverdueReminder {
   readonly amountDue: Money;
   readonly dueDate: IsoDate;
   readonly daysOverdue: number;
-  readonly variableSymbol?: string;
-  readonly shareUrl: string;
+  readonly variableSymbol?: string | undefined;
+  readonly shareUrl?: string | undefined;
   /** Format of the document's payment QR; absent when it has none. */
-  readonly paymentQr?: "spayd" | "epc";
+  readonly paymentQr?: "spayd" | "epc" | undefined;
   /** Workspace reminder text (flow 7.5), placeholders already resolved. */
   readonly subject?: string;
-  readonly message?: string;
+  readonly message?: string | undefined;
   readonly footer: Pick<EmailIssuerFooter, "replyTo">;
 }
 
@@ -592,6 +601,9 @@ const e04 = (t: E04Invitation, locale: Locale): EmailContent => {
   };
 };
 
+const shareAction = (url: string | undefined, label: string): ReadonlyArray<Block> =>
+  url === undefined ? [] : [button(label, url)];
+
 const e05 = (t: E05DocumentDelivery, locale: Locale): EmailContent => {
   const kind = kindCopy(t.documentKind, locale);
   const amount = formatMoney(t.amount, locale);
@@ -620,13 +632,13 @@ const e05 = (t: E05DocumentDelivery, locale: Locale): EmailContent => {
               size: formatFileSize(t.attachment.sizeBytes, locale),
             } satisfies Block,
           ]),
-      button(
+      ...shareAction(
+        t.shareUrl,
         by(
           locale,
           `Zobrazit ${kind.object}${t.paymentQr === undefined ? "" : " a QR kód"}`,
           `View ${kind.object}${t.paymentQr === undefined ? "" : " & QR code"}`,
         ),
-        t.shareUrl,
       ),
     ],
     footer: issuerFooter(locale, t.workspace, t.footer),
@@ -642,35 +654,18 @@ const deliveryMessage = (
   if (message !== undefined) return messageBlocks(message);
 
   return [
-    by(
-      locale,
-      p(
-        "Dobrý den,",
-        br,
-        `${t.attachment === undefined ? "zasíláme" : "v příloze zasíláme"} ${kind.object} ${t.documentNumber}. ` +
-          deliveryPreviewCs(t.paymentQr, kind.payable),
-      ),
-      p(
-        "Hello,",
-        br,
-        `${t.attachment === undefined ? "Here is your" : "Please find attached your"} ${kind.object} ${t.documentNumber}. ` +
-          deliveryPreviewEn(t.paymentQr, kind.payable),
-      ),
+    p(
+      emailGreeting(locale),
+      br,
+      defaultDocumentEmailMessage(locale)({
+        number: t.documentNumber,
+        object: kind.object,
+        attached: t.attachment !== undefined,
+        payable: kind.payable,
+        paymentQr: t.paymentQr,
+      }),
     ),
   ];
-};
-
-const deliveryPreviewCs = (qr: E05DocumentDelivery["paymentQr"], payable: boolean): string => {
-  if (qr === "spayd") return "Online náhled včetně QR Platby je dostupný na odkazu níže.";
-  if (qr === "epc") return "Online náhled včetně QR kódu pro platbu je dostupný na odkazu níže.";
-  if (payable) return "Online náhled s platebními údaji je dostupný na odkazu níže.";
-  return "Online náhled je dostupný na odkazu níže.";
-};
-
-const deliveryPreviewEn = (qr: E05DocumentDelivery["paymentQr"], payable: boolean): string => {
-  if (qr !== undefined) return "You can also view payment details and the QR code online:";
-  if (payable) return "You can also view payment details online:";
-  return "You can also view it online:";
 };
 
 const deliverySummary = (
@@ -712,22 +707,13 @@ const e06 = (t: E06OverdueReminder, locale: Locale): EmailContent => {
     `${formatDays(locale)(t.daysOverdue)} overdue`,
   );
   const due = formatDate(t.dueDate, locale);
-  const defaultMessage: Block = by(
-    locale,
-    p(
-      "Dobrý den,",
-      br,
-      `zatím jsme nezaznamenali úhradu ${kind.of} `,
-      mono(t.documentNumber),
-      ` se splatností ${due}. Pokud jste platbu již odeslali, považujte prosím tento e-mail za bezpředmětný.`,
-    ),
-    p(
-      "Hello,",
-      br,
-      `We have not yet received payment for ${kind.of} `,
-      mono(t.documentNumber),
-      ` (due ${due}). If you already sent the payment, please disregard this reminder.`,
-    ),
+  const { beforeNumber, afterNumber } = defaultReminderEmailMessage(locale)({ of: kind.of, due });
+  const defaultMessage = p(
+    emailGreeting(locale),
+    br,
+    beforeNumber,
+    mono(t.documentNumber),
+    afterNumber,
   );
   return {
     locale,
@@ -765,13 +751,13 @@ const e06 = (t: E06OverdueReminder, locale: Locale): EmailContent => {
               ]),
         ],
       },
-      button(
+      ...shareAction(
+        t.shareUrl,
         by(
           locale,
           `Otevřít ${kind.object}${t.paymentQr === "spayd" ? " a QR Platbu" : t.paymentQr === "epc" ? " a QR kód" : ""}`,
           `Open ${kind.object}${t.paymentQr === undefined ? "" : " & QR payment"}`,
         ),
-        t.shareUrl,
       ),
     ],
     footer: issuerFooter(locale, t.workspace, t.footer),

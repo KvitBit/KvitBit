@@ -74,6 +74,7 @@ export const workspaces = pgTable(
     pdfTemplate: pdfTemplate("pdf_template").notNull().default("classic"),
     accentColor: text("accent_color"),
     footerText: text("footer_text"),
+    emailTexts: jsonb("email_texts"),
     themeSource: jsonb("theme_source"),
     logo: jsonb("logo"),
     stamp: jsonb("stamp"),

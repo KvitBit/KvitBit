@@ -153,6 +153,7 @@ export interface FieldOptions {
   readonly type?: string;
   readonly placeholder?: string;
   readonly hint?: string;
+  readonly nativeLabel?: boolean;
   readonly error?: string | undefined;
   readonly required?: boolean;
   readonly disabled?: boolean;
@@ -171,66 +172,77 @@ const FieldShell = ({
     readonly id: string;
     readonly label: string;
     readonly hint?: string;
+    readonly nativeLabel?: boolean;
     readonly error?: string | undefined;
     readonly disabled?: boolean;
     readonly action?: Markup | undefined;
     readonly labelAction?: Markup | undefined;
   };
   readonly control: Markup;
-}): Markup => (
-  <UiField
-    use={(builder) => (o.error === undefined ? builder.invalid(undefined) : builder)}
-    class={ui.field}
-    data-slot="field"
-    name={o.id}
-    disabled={o.disabled === true}
-    invalid={o.error === undefined ? undefined : true}
-  >
-    {[
-      o.labelAction === undefined ? (
-        <UiFieldLabel class={ui.fieldLabel}>{o.label}</UiFieldLabel>
-      ) : (
-        <div class={ui.fieldLabelRow}>
-          <UiFieldLabel class={ui.fieldLabel}>{o.label}</UiFieldLabel>
-          {o.labelAction}
-        </div>
-      ),
-      o.action === undefined ? (
-        control
-      ) : (
-        <div
-          data-slot="field-control"
-          class="flex flex-wrap items-center gap-2.5 [&>*:first-child]:w-auto [&>*:first-child]:min-w-0 [&>*:first-child]:flex-[1_1_160px]"
-        >
-          {control}
-          {o.action}
-        </div>
-      ),
-      ...(o.error !== undefined
-        ? [
-            <UiFieldError
-              use={(builder) =>
-                builder
-                  .class(ui.fieldError)
-                  .id(`${o.id}-error`)
-                  .match(true)
-                  .attr("match", "true")
-                  .attr("role", "alert")
-              }
-            >
-              {o.error}
-            </UiFieldError>,
-          ]
-        : o.hint !== undefined
+}): Markup => {
+  const label =
+    o.nativeLabel === true ? (
+      <label class={ui.fieldLabel} for={o.id}>
+        {o.label}
+      </label>
+    ) : (
+      <UiFieldLabel class={ui.fieldLabel}>{o.label}</UiFieldLabel>
+    );
+  return (
+    <UiField
+      use={(builder) => (o.error === undefined ? builder.invalid(undefined) : builder)}
+      class={ui.field}
+      data-slot="field"
+      name={o.id}
+      disabled={o.disabled === true}
+      invalid={o.error === undefined ? undefined : true}
+    >
+      {[
+        o.labelAction === undefined ? (
+          label
+        ) : (
+          <div class={ui.fieldLabelRow}>
+            {label}
+            {o.labelAction}
+          </div>
+        ),
+        o.action === undefined ? (
+          control
+        ) : (
+          <div
+            data-slot="field-control"
+            class="flex flex-wrap items-center gap-2.5 [&>*:first-child]:w-auto [&>*:first-child]:min-w-0 [&>*:first-child]:flex-[1_1_160px]"
+          >
+            {control}
+            {o.action}
+          </div>
+        ),
+        ...(o.error !== undefined
           ? [
-              <UiFieldDescription class={ui.fieldHint} id={`${o.id}-hint`}>
-                {o.hint}
-              </UiFieldDescription>,
+              <UiFieldError
+                use={(builder) =>
+                  builder
+                    .class(ui.fieldError)
+                    .id(`${o.id}-error`)
+                    .match(true)
+                    .attr("match", "true")
+                    .attr("role", "alert")
+                }
+              >
+                {o.error}
+              </UiFieldError>,
             ]
-          : []),
-    ]}
-  </UiField>
-);
+          : o.hint !== undefined
+            ? [
+                <UiFieldDescription class={ui.fieldHint} id={`${o.id}-hint`}>
+                  {o.hint}
+                </UiFieldDescription>,
+              ]
+            : []),
+      ]}
+    </UiField>
+  );
+};
 
 export const TextField = (o: FieldOptions): Markup => (
   <FieldShell
