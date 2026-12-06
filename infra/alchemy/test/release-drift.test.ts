@@ -54,11 +54,29 @@ test("rejects Neon branch drift using a read-only request", async () => {
   const run = checkNeon("project", "branch", "mock-token", (_url, init) => {
     methods.push(init.method);
     return Promise.resolve(
-      Response.json({ branch: { id: "branch", name: "main", default: false } }),
+      Response.json({
+        branch: {
+          id: "branch",
+          project_id: "project",
+          name: "main",
+          current_state: "ready",
+          state_changed_at: "2026-12-05T00:00:00Z",
+          creation_source: "console",
+          default: false,
+          protected: false,
+          cpu_used_sec: 0,
+          compute_time_seconds: 0,
+          active_time_seconds: 0,
+          written_data_bytes: 0,
+          data_transfer_bytes: 0,
+          created_at: "2026-12-05T00:00:00Z",
+          updated_at: "2026-12-05T00:00:00Z",
+        },
+      }),
     );
   });
   await expect(run.pipe(Effect.runPromise)).rejects.toThrow("Neon production branch differs");
-  expect(methods).toEqual([undefined]);
+  expect(methods).toEqual(["GET"]);
 });
 
 test("prevents migrating a different Neon branch than the snapshot branch", async () => {
@@ -69,7 +87,30 @@ test("prevents migrating a different Neon branch than the snapshot branch", asyn
     fetch: () =>
       Promise.resolve(
         Response.json({
-          endpoints: [{ host: "db.example.test", branch_id: "branch", type: "read_write" }],
+          endpoints: [
+            {
+              host: "db.example.test",
+              id: "ep-test",
+              project_id: "project",
+              branch_id: "branch",
+              autoscaling_limit_min_cu: 1,
+              autoscaling_limit_max_cu: 2,
+              region_id: "aws-us-east-2",
+              type: "read_write",
+              current_state: "active",
+              settings: {},
+              pooler_enabled: false,
+              pooler_mode: "transaction",
+              disabled: false,
+              passwordless_access: false,
+              creation_source: "console",
+              created_at: "2026-12-05T00:00:00Z",
+              updated_at: "2026-12-05T00:00:00Z",
+              proxy_host: "db.example.test",
+              suspend_timeout_seconds: 0,
+              provisioner: "k8s-neonvm",
+            },
+          ],
         }),
       ),
   };

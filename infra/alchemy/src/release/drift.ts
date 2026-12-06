@@ -1,4 +1,5 @@
 import { resolveNs } from "node:dns/promises";
+import * as Neon from "@distilled.cloud/neon";
 import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
@@ -9,7 +10,8 @@ import * as Str from "effect/String";
 import { parseOptionalBoolean } from "../deploy-preflight";
 import { observeResendDomain } from "../resources/resend";
 import type { CloudRunTarget } from "./cloud-run";
-import { command, config, decode, failure, json, request, responseJson } from "./support";
+import { type NeonFetch, neonRequest } from "./neon-http";
+import { command, config, decode, failure, json } from "./support";
 
 const dnsZones = decode(
   Schema.Array(
@@ -19,12 +21,6 @@ const dnsZones = decode(
     }),
   ),
   "Invalid Cloud DNS zone data",
-);
-const neonBranch = decode(
-  Schema.Struct({
-    branch: Schema.Struct({ id: Schema.String, name: Schema.String, default: Schema.Boolean }),
-  }),
-  "Invalid Neon branch data",
 );
 const githubVariable = decode(
   Schema.Struct({ value: Schema.String }),
@@ -109,13 +105,12 @@ export const checkNeon = Effect.fn(function* (
   project: string,
   branch: string,
   apiKey: string,
-  fetcher?: Parameters<typeof request>[2],
+  fetcher?: NeonFetch,
 ) {
-  const observed = yield* request(
-    `https://console.neon.tech/api/v2/projects/${encodeURIComponent(project)}/branches/${encodeURIComponent(branch)}`,
-    { headers: { Authorization: `Bearer ${apiKey}` } },
-    fetcher,
-  ).pipe(Effect.flatMap(responseJson), Effect.flatMap(neonBranch));
+  const observed = yield* neonRequest({ apiKey, fetch: fetcher })(
+    Neon.getProjectBranch({ project_id: project, branch_id: branch }),
+    "get branch",
+  );
   if (
     observed.branch.id !== branch ||
     !observed.branch.default ||
@@ -125,26 +120,13 @@ export const checkNeon = Effect.fn(function* (
   }
 });
 
-const neonEndpoints = decode(
-  Schema.Struct({
-    endpoints: Schema.Array(
-      Schema.Struct({
-        host: Schema.String,
-        branch_id: Schema.String,
-        type: Schema.String,
-      }),
-    ),
-  }),
-  "Invalid Neon branch endpoint data",
-);
-
 export const checkMigrationEndpoint = Effect.fn(function* (options: {
   readonly project: string;
   readonly branch: string;
   readonly apiKey: string;
   readonly database: Redacted.Redacted<string>;
   readonly identity?: { readonly databaseName: string; readonly ownerRole: string } | undefined;
-  readonly fetch?: Parameters<typeof request>[2];
+  readonly fetch?: NeonFetch;
 }) {
   const database = yield* Effect.try({
     try: () => {
@@ -164,11 +146,10 @@ export const checkMigrationEndpoint = Effect.fn(function* (options: {
   ) {
     return yield* failure("Migration database or owner differs from the declared Neon identity");
   }
-  const result = yield* request(
-    `https://console.neon.tech/api/v2/projects/${encodeURIComponent(options.project)}/branches/${encodeURIComponent(options.branch)}/endpoints`,
-    { headers: { Authorization: `Bearer ${options.apiKey}` } },
-    options.fetch,
-  ).pipe(Effect.flatMap(responseJson), Effect.flatMap(neonEndpoints));
+  const result = yield* neonRequest(options)(
+    Neon.listProjectBranchEndpoints({ project_id: options.project, branch_id: options.branch }),
+    "list branch endpoints",
+  );
   if (
     !Arr.some(
       result.endpoints,
