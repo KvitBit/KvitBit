@@ -249,6 +249,7 @@ const updateImpl = (model: Model, message: Message, ctx: PageContext): PageRetur
       if (seq !== model.acceptSeq) return { model };
       return {
         model: { ...model, accepting: false, acceptedWorkspace: workspace },
+        outMessage: Intent_.reloadSession(),
       };
     },
     FailedAccept: ({ seq, failure }) => {

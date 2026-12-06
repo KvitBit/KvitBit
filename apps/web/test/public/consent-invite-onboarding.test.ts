@@ -222,6 +222,7 @@ describe("Workspace Invitation Landing page (Screen 05)", () => {
       ctx,
     );
     expect(accepted.model.acceptedWorkspace?.slug).toBe(DEMO_WORKSPACE.slug);
+    expect(accepted.outMessage?._tag).toBe("ReloadSession");
     const opening = Invitation.update(
       accepted.model,
       Invitation.Message.ClickedOpenWorkspace(),
