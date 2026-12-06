@@ -381,7 +381,7 @@
       "id": "release.model",
       "skill": "verify-release-rollback",
       "tier": 1,
-      "syncCommit": "f5c1f8a7",
+      "syncCommit": "bba28f45",
       "kind": "tlc",
       "spec": "formal/release/ReleaseRollback.tla",
       "config": "formal/release/ReleaseRollback.cfg",
@@ -561,7 +561,7 @@
       "id": "release.replay",
       "skill": "verify-release-rollback",
       "tier": 1,
-      "syncCommit": "f5c1f8a7",
+      "syncCommit": "bba28f45",
       "kind": "replay",
       "replay": ["formal/release/release.replay.test.ts"],
       "timeoutSeconds": 120,
@@ -580,7 +580,7 @@
         },
         {
           "path": "formal/release/release.replay.test.ts",
-          "sha256": "f5a54645d1e07e5718a5f25283c2308738a389da8ff61778814bdd5383e38139"
+          "sha256": "e083cf4c91074c6f269c309d4b18caeaed3d99e814952d437d43d60641307c5d"
         }
       ],
       "guardedSymbols": ["makeReleaseOrchestrator", "preflightContractions"],
@@ -1948,7 +1948,7 @@
       "skill": "verify-deploy-config",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "d1cdd5fa",
+      "syncCommit": "fdbe7cd8",
       "command": "bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts ./test/runtime/google-oauth-config.test.ts",
       "coveredFiles": [
         {

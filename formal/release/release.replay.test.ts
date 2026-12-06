@@ -318,11 +318,11 @@ test("contraction claim persists the floor before migration and keeps the compat
     },
   });
 
-  await Effect.runPromise(orchestrator.deploy(contracted));
-  await expect(Effect.runPromise(orchestrator.rollback(stable.releaseId))).rejects.toThrow(
+  await orchestrator.deploy(contracted).pipe(Effect.runPromise);
+  await expect(orchestrator.rollback(stable.releaseId).pipe(Effect.runPromise)).rejects.toThrow(
     "absent from eligible release history",
   );
-  expect((await Effect.runPromise(orchestrator.rollback())).lkgManifest).toEqual(candidate);
+  expect((await orchestrator.rollback().pipe(Effect.runPromise)).lkgManifest).toEqual(candidate);
   expect(ledger().minRollbackSourceSha).toBe(candidate.sourceSha);
 });
 
@@ -341,7 +341,7 @@ test("migration failure after applying the contraction preserves the schema and 
     },
   });
 
-  await expect(Effect.runPromise(orchestrator.deploy(contracted))).rejects.toThrow(
+  await expect(orchestrator.deploy(contracted).pipe(Effect.runPromise)).rejects.toThrow(
     "lost migration response",
   );
   expect(ledger()).toMatchObject({
@@ -350,10 +350,10 @@ test("migration failure after applying the contraction preserves the schema and 
     minRollbackSourceSha: candidate.sourceSha,
   });
   expect(state.schema).toBe(2);
-  await expect(Effect.runPromise(orchestrator.rollback())).rejects.toThrow(
+  await expect(orchestrator.rollback().pipe(Effect.runPromise)).rejects.toThrow(
     "absent from eligible release history",
   );
-  await expect(Effect.runPromise(orchestrator.rollback(stable.releaseId))).rejects.toThrow(
+  await expect(orchestrator.rollback(stable.releaseId).pipe(Effect.runPromise)).rejects.toThrow(
     "absent from eligible release history",
   );
 });
