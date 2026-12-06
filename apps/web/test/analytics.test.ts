@@ -58,6 +58,8 @@ test("initializes once and captures only sanitized pageviews", async () => {
   const raw = {
     $current_url: `${origin}/i/private-token?access=secret`,
     $pathname: "/s/private-token?secret#private",
+    $host: "other.example.test",
+    $raw_user_agent: "Mozilla/5.0 KvitbitTest",
     $prev_pageview_pathname: "/i/another-private-token",
     $referrer: "https://origin.test/s/private",
     $initial_current_url: "https://origin.test/w/customer/private",
@@ -67,6 +69,8 @@ test("initializes once and captures only sanitized pageviews", async () => {
   const sanitized = {
     $current_url: `${origin}/s/[token]`,
     $pathname: "/s/[token]",
+    $host: "kvitbit.test",
+    $raw_user_agent: "Mozilla/5.0 KvitbitTest",
     token: apiKey,
     distinct_id: "$posthog_cookieless",
     $cookieless_mode: true,

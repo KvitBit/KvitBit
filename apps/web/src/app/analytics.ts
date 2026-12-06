@@ -75,7 +75,7 @@ const resolveApiHost = ({
     ? Str.replace(resolveApiHostPattern, "")(new URL(host, origin).toString())
     : host;
 
-const pathnameValue = Schema.is(Schema.String);
+const stringValue = Schema.is(Schema.String);
 
 const pageview = (origin: string, pathname: string): Properties => ({
   $current_url: origin + pathname,
@@ -98,19 +98,27 @@ const initializeSdk = Effect.fn("initializeSdk")(
     if (config === undefined || config === null) return null;
 
     const client = yield* loadSdk;
+    const originHost = URL.parse(origin)?.host;
     // The SDK adds properties such as the document title, referrer, and previous path.
-    // Keep only the pageview and the fields required for cookieless ingestion.
-    const sanitize = (properties: Properties): Properties => ({
-      ...pageview(
-        origin,
-        analyticsPathname(pathnameValue(properties["$pathname"]) ? properties["$pathname"] : ""),
-      ),
-      token: config.apiKey,
-      distinct_id: "$posthog_cookieless",
-      $cookieless_mode: true,
-      $process_person_profile: false,
-      $geoip_disable: true,
-    });
+    // Keep only the pageview and the fields required for cookieless server-hash ingestion.
+    const sanitize = (properties: Properties): Properties => {
+      const sanitized: Properties = {
+        ...pageview(
+          origin,
+          analyticsPathname(stringValue(properties["$pathname"]) ? properties["$pathname"] : ""),
+        ),
+        token: config.apiKey,
+        distinct_id: "$posthog_cookieless",
+        $cookieless_mode: true,
+        $process_person_profile: false,
+        $geoip_disable: true,
+      };
+      if (originHost !== undefined) sanitized["$host"] = originHost;
+      if (stringValue(properties["$raw_user_agent"])) {
+        sanitized["$raw_user_agent"] = properties["$raw_user_agent"];
+      }
+      return sanitized;
+    };
     yield* Effect.try({
       try: () =>
         client.init(config.apiKey, {
