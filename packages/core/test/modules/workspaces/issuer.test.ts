@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { BankAccountInput, IsoDate, NotFound, WorkspaceId } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import { czechAccountNumber, IssuerSnapshots } from "../../../src/modules/workspaces";
 import { system } from "../../helpers";
 import { accountOf, as, failure, OWNER, scenario, seed, W } from "./harness";
@@ -45,7 +46,18 @@ describe("IssuerSnapshots.forDocument", () => {
           ["CZK", "19-2000145399/0800", true],
           ["EUR", null, true],
         ]);
-        expect(issuer.billing.seriesByKind.invoice).toBeDefined();
+        const series = yield* as(s.admin)(ws.listSeries(s.admin));
+        expect(
+          EffectArray.findFirst(
+            series,
+            (entry) => entry.id === issuer.billing.seriesByKind.invoice,
+          ).pipe(Option.getOrThrow),
+        ).toMatchObject({
+          kind: "invoice",
+          name: "Faktury",
+          pattern: "YYYY-NNNN",
+          isDefault: true,
+        });
         // A System caller of the same Workspace (e.g. recurring issuance) reads it too.
         const sys = yield* as(system(undefined, ws_))(
           issuers.forDocument(system(undefined, ws_), ws_, today),

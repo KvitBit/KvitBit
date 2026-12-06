@@ -28,7 +28,7 @@ test("add requires non-empty --cs and --en", async () => {
 test("add rejects an unknown severity and a bad instant", async () => {
   expect(
     await failureOf(nothing, ["add", "--cs", "a", "--en", "b", "--severity", "fatal"]),
-  ).not.toBeNull();
+  ).toContain('Expected "info" | "warning" | "critical"');
   expect(
     await failureOf(nothing, ["add", "--cs", "a", "--en", "b", "--ends-at", "soon"]),
   ).toContain("--ends-at must be an ISO 8601 instant");
@@ -46,7 +46,9 @@ test("add inserts an active notice", async () => {
 }, 30_000);
 
 test("expire rejects a malformed id and an already ended notice", async () => {
-  expect(await failureOf(nothing, ["expire", "not-a-uuid"])).not.toBeNull();
+  expect(await failureOf(nothing, ["expire", "not-a-uuid"])).toContain(
+    "Expected a string matching the RegExp ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+  );
   const ended = Effect.flatMap(
     SqlClient.SqlClient,
     (sql) => sql`

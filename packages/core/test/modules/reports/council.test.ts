@@ -34,7 +34,7 @@ import {
   ReportsSourceMemory,
 } from "../../../src/modules/reports";
 import { CoreStore, UniqueViolation } from "../../../src/store/CoreStore";
-import { member, runTest, system, WORKSPACE_A, WORKSPACE_B } from "../../helpers";
+import { member, runTest, system, WORKSPACE_B } from "../../helpers";
 import { bucket, CZK, d, document, EUR, expense, fx, payment, s } from "./fixtures";
 
 const NOV = { from: IsoDate.make("2026-11-01"), to: IsoDate.make("2026-11-30") };
@@ -371,7 +371,6 @@ describe("export start", () => {
     );
     const defect = Exit.isFailure(exit) && exit.cause.pipe(Cause.findDefect, Result.getOrUndefined);
     expect(defect).toMatchObject({ constraint: "exports_pkey" });
-    expect(WORKSPACE_A).toBeDefined();
   });
 
   test("a dashboard window before year 0000 is Invalid", async () => {

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import { _assertPageRequirements, childShapes, filterRef, LikeButton, Page } from "./app.etsx";
 import { renderDemo } from "./render";
 
@@ -42,9 +43,12 @@ test("preserves custom-element properties alongside their reflected attributes",
 
 test("registers custom events under their declared case-sensitive names", () => {
   const view = LikeButton.view({ likes: 0 }, { label: "Star" });
-  expect(view).toMatchObject({
-    handlers: { action: expect.any(Function), valueChanged: expect.any(Function) },
-  });
+  if (view._tag !== "Element") throw new Error("Expected LikeButton to render an element");
+  for (const event of ["action", "valueChanged"]) {
+    const handler = view.handlers[event];
+    if (!Predicate.isFunction(handler)) throw new Error(`Missing callback for ${event}`);
+    expect(handler({})).toMatchObject({ _tag: "ClickedLike" });
+  }
 });
 
 test("forwards refs and issued mounts to Effect UI nodes", () => {

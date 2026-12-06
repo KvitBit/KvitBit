@@ -42,7 +42,7 @@ ManualRollback ==
     /\ s.releases < MaxReleases
     /\ s.observed = s.generation
     /\ \E request \in {"default", "explicit"}, i \in DOMAIN s.history:
-        /\ request = "default" =>
+        /\ request = "default" /\ Mutant # "ignore-default-rollback-order" =>
             IF EligibleHistory = <<>> THEN FALSE ELSE s.history[i] = Head(EligibleHistory)
         /\ s' = [s EXCEPT !.phase = "rolling_back", !.step = "restore",
                   !.candidate = s.history[i], !.rollbackRequest = request,

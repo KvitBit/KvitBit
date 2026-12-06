@@ -205,7 +205,6 @@ describe("stored, replayed and rendered views carry no share link or deliveries"
     }
     expect(leaks(r.rows)).toBe(false);
     // Stored: the request-log result of the keyed cancel.
-    expect(r.stored).toBeDefined();
     expect(leaks(r.stored)).toBe(false);
     expect(r.stored).toMatchObject({ document: { deliveries: [] } });
     // Rendered: the owner PDF and the share-link visitor PDF.

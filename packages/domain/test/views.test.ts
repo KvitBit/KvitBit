@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, expectTypeOf, test } from "bun:test";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -161,9 +161,9 @@ describe("partly specified types expose their specified fields", () => {
     ).toBe(true);
   });
   test("WorkspaceView requires slug, branding and revision", () => {
-    // @ts-expect-error slug, branding and revision are specified and required
-    const partial: WorkspaceView = { name: "Firm" };
-    expect(partial).toBeDefined();
+    expectTypeOf<Pick<WorkspaceView, "branding" | "revision">>().not.toExtend<WorkspaceView>();
+    expectTypeOf<Pick<WorkspaceView, "slug" | "revision">>().not.toExtend<WorkspaceView>();
+    expectTypeOf<Pick<WorkspaceView, "slug" | "branding">>().not.toExtend<WorkspaceView>();
   });
   test("TemplateInput is DocumentInput without dates plus name and relative due", () => {
     const ok = Schema.decodeEffect(TemplateInput)({

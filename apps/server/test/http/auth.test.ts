@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, mock, test } from "bun:test";
 import { AltchaBotProtection, BotProtection, InvalidBotProof } from "@kvitbit/adapters/altcha";
 import { generateApiKey, generateId } from "@kvitbit/adapters/auth";
 import { WorkspaceId } from "@kvitbit/domain/contract";
@@ -228,7 +228,11 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
         },
       }),
     );
+    const send = mock<EmailSender["Service"]["send"]>(() =>
+      Effect.succeed({ provider: "test", providerMessageId: "verification-email" }),
+    );
     harness = makeHarness({
+      authEmailSender: Layer.succeed(EmailSender, EmailSender.of({ send })),
       botProtection: singleUseBot,
       config: { botProtection: "altcha" },
     });
@@ -243,6 +247,9 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
       },
     });
     expect(ok.status).toBe(200);
+    expect(
+      Arr.map(send.mock.calls, ([message]) => ({ to: message.to, tags: message.tags })),
+    ).toEqual([{ to: ["jana@example.cz"], tags: { template: "E01" } }]);
 
     // Replaying the same proof fails (rule B2)
     const replay = await harness.fetch("/api/auth/sign-up/email", {
@@ -426,8 +433,5 @@ describe("Auth layer (Better Auth, RFC 8414, PrincipalResolverLive, ALTCHA)", ()
       headers: { authorization: `Bearer ${rawToken}` },
     });
     expect(crossChannel.status).toBe(401);
-
-    // Ensure EmailSender is present in TestCore without throwing
-    expect(EmailSender).toBeDefined();
   });
 });

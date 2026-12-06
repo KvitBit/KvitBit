@@ -24,7 +24,7 @@ Covered files and guarded symbols:
 - Through the existing example tests in the same command: `packages/core/src/store/**` Workspace-scoped repository reads and writes (`test/store.test.ts`, "another Workspace's row is NotFound for every operation") and `packages/core/src/modules/contacts/live.ts` (`test/modules/contacts/contacts.test.ts`, "another Workspace's Contact is NotFound for get, save and archive", next to the own-Workspace cases). These are example tests, not enumeration.
 - Oracle source: `docs/design/core-ports.md` lines 157-300 (2.1 Caller, 2.3 table rows 274-287, rules R1-R5) and the MCP tool scope column in `docs/design/http-mcp-contracts.md` lines 1319-1346.
 
-If `git diff 77a5bb7 -- <those paths>` is non-empty, run the check.
+If `git diff c603068c -- <those paths>` is non-empty, run the check.
 
 ## Run
 
@@ -32,7 +32,7 @@ If `git diff 77a5bb7 -- <those paths>` is non-empty, run the check.
 bun test --cwd packages/core ./test/policy/can.property.test.ts ./test/store.test.ts ./test/modules/contacts/contacts.test.ts
 ```
 
-Passes in about 5 seconds (72 tests, 1 skipped: the wide bound). A `CoreStore.afterCommit failed` log line is an expected store test, not a failure.
+Passes in about 5 seconds (74 passing tests, 1 skipped: the wide bound). A `CoreStore.afterCommit failed` log line is an expected store test, not a failure.
 
 ### PR-time bound and nightly wide bound
 
@@ -53,11 +53,11 @@ The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `
 ## Bounds (exact counts, asserted in the test)
 
 - 56 Actions, 4 roles, 10 scope areas, 20 scopes, 4 System jobs, 5 Caller kinds. Roles and jobs are compared with the `Role` and `SystemJob` schemas, and the Caller kinds with a compile-checked record of `Caller["_tag"]`, so a new role, job or caller kind fails the run (or typecheck) until the enumeration covers it.
-- `actionScope` equals the spec's area and level for each of the 40 Actions that scopes narrow (session-only and edge-holder Actions ignore scopes).
-- Member, normalized grants: every role × every grant where each area is none, read, or read and write (3^10 = 59,049) plus the session (`"all"`) × every Action: 12,991,000 `can` calls. Also checks that raising one area by one level never removes an Action and that no grant exceeds its role's session.
-- Member, raw scope lists: every role × every pair of areas (45) × all 16 raw states of the pair (none, read, write only, both), each in two fixed orders (area i first with write before read, and that list reversed), plus the all-ten-areas write-only list in both orders, × every Action: 317,240 calls. In the default run this is the only domain that catches a lost write ⇒ read rule, since normalized grants always carry the read.
-- Member, channel and client: each role × session and all twenty scopes × 4 channels × session or MCP client × every Action (3,520 calls) give the same answer.
-- Wide (`KVITBIT_FORMAL_WIDE=1`): every role × every raw scope list, each area none, read, write only, or both (4^10 = 1,048,576 lists) × every Action: 230,686,720 `can` calls. This covers every scope combination; passed at the sync commit.
+- `actionScope` equals the spec's area and level for each of the 38 Actions that scopes narrow (session-only and edge-holder Actions ignore scopes).
+- Member, normalized grants: every role × every grant where each area is none, read, or read and write (3^10 = 59,049) plus the session (`"all"`) × every Action: 13,227,200 `can` calls. Also checks that raising one area by one level never removes an Action and that no grant exceeds its role's session.
+- Member, raw scope lists: every role × every pair of areas (45) × all 16 raw states of the pair (none, read, write only, both), each in two fixed orders (area i first with write before read, and that list reversed), plus the all-ten-areas write-only list in both orders, × every Action: 323,008 calls. In the default run this is the only domain that catches a lost write ⇒ read rule, since normalized grants always carry the read.
+- Member, channel and client: each role × session and all twenty scopes × 4 channels × session or MCP client × every Action (3,584 calls) give the same answer.
+- Wide (`KVITBIT_FORMAL_WIDE=1`): every role × every raw scope list, each area none, read, write only, or both (4^10 = 1,048,576 lists) × every Action: 234,881,024 `can` calls. This covers every scope combination; passed at the sync commit.
 - Non-Member callers: Account, ShareLinkVisitor (with and without `signedInUser`), InvitationHolder, sealed System for each of the 4 jobs, and an unsealed spread copy of each (12 callers) × every Action.
 - `authorizeInWorkspace`: 44 callers (each role with session, all twenty scopes and no scopes, each System job, in Workspace A and B, plus the 12 above) × every Action.
 - `checkMembershipChange`: 36 callers (each role × 6 scope sets, plus the 12 above) × 25 changes (Leave, Invite × 4, Remove × 4, SetRole × 16); a denial must carry the right tag, `Forbidden.action`, `Conflict.reason` (`illegal_transition`) and detail.
@@ -87,6 +87,8 @@ A failure prints up to five `role [scopes] action: can=…` lines (or `expected 
 When the policy or the spec changes on purpose: edit `SPEC`, `AREA_OF_NOUN`, `READS` or `isSessionOnly` in `packages/core/test/policy/can.property.test.ts` from the spec text, never from `table.ts`; update the asserted counts; run the check; break the change once (for example grant `contact.write` to `accountant` in `table.ts`) to see it fail; revert; then move the sync commit below.
 
 ## Coverage record
+
+- Sync commit `c603068c`. The normalized and wide enumerations passed for all 56 Actions.
 
 - Sync commit `04c8bfb4`. The oracle now expects session credentials for `webhook.manage`, `workspace.close`, and `workspace.transferOwnership`. The normalized and wide enumerations passed. Removing the session requirement for `webhook.manage` made the grant enumeration fail.
 - Sync commit: `77a5bb7` (verification confirmed to describe the covered files at this commit).

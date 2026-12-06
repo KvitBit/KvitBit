@@ -5,6 +5,7 @@ import {
   ContactId,
   Contacts,
   CurrencyCode,
+  type DocumentId,
   Documents,
   ExportId,
   IsoDate,
@@ -22,6 +23,7 @@ let h: Harness;
 let owner: TestUser;
 let member: MemberCaller;
 let wsBase: string;
+let invoiceId: DocumentId;
 let analytics: ReturnType<typeof captureAnalytics>;
 
 beforeEach(async () => {
@@ -46,7 +48,7 @@ beforeEach(async () => {
   member = await h.createWorkspace(owner);
   wsBase = `/api/v1/workspaces/${member.workspaceId}`;
 
-  await h.run(
+  invoiceId = await h.run(
     Effect.gen(function* () {
       const contacts = yield* Contacts;
       const documents = yield* Documents;
@@ -57,7 +59,7 @@ beforeEach(async () => {
         roles: ["customer"],
       });
       const contactId = yield* Schema.decodeUnknownEffect(ContactId)(contact["id"]);
-      yield* documents.issue(member, {
+      const invoice = yield* documents.issue(member, {
         input: {
           kind: "invoice",
           contact: contactId,
@@ -72,6 +74,7 @@ beforeEach(async () => {
           ],
         },
       });
+      return invoice.id;
     }),
   );
 });
@@ -102,12 +105,38 @@ describe("reports group", () => {
       { headers: as.mobile(owner) },
     );
     expect(rev.status).toBe(200);
-    expect(await rev.json()).toBeDefined();
+    const period = { from: "2026-11-01", to: "2026-11-30" };
+    const zero = { amount: "0", currency: "CZK" };
+    const invoiceTotal = { amount: "2000", currency: "CZK" };
+    const revenueTotals = { count: 1, net: invoiceTotal, vat: zero, gross: invoiceTotal };
+    expect(await rev.json()).toEqual({
+      report: "revenue",
+      period,
+      groupBy: "month",
+      rows: [{ key: "2026-11", label: null, original: null, ...revenueTotals }],
+      totals: revenueTotals,
+    });
 
     const vat = await h.fetch(`${wsBase}/reports/vat_summary?from=2026-11-01&to=2026-11-30`, {
       headers: as.mobile(owner),
     });
     expect(vat.status).toBe(200);
+    expect(await vat.json()).toEqual({
+      report: "vat_summary",
+      period,
+      output: [
+        {
+          month: "2026-11",
+          ratePercent: "0",
+          treatment: "outside_scope",
+          base: invoiceTotal,
+          vat: zero,
+          documents: [{ _tag: "Document", id: invoiceId }],
+        },
+      ],
+      input: [],
+      totals: { output: zero, input: zero, payable: zero },
+    });
 
     const csv = await h.fetch(
       `${wsBase}/reports/revenue/export?format=csv&from=2026-11-01&to=2026-11-30`,

@@ -45,7 +45,7 @@ Covered files and guarded symbols:
 - `infra/alchemy/src/resources/foundation.ts` looks up the two pre-provisioned Google OAuth secrets for normal production deploys and grants access to the Cloud Run service account.
 - `.github/workflows/deploy.yml`: `"Validate GCP deployment variables"` step (with `KVITBIT_REPO_VARS_JSON: ${{ toJSON(vars) }}`), Secret Manager preflight (including `kvitbit-prod-altcha-hmac-key`, `kvitbit-prod-turbo-cache-token`, and `kvitbit-prod-mobile-updates-signing-key`), targeted secret bootstraps (`bootstrap_feedback_secret`, `bootstrap_altcha_secret`, `bootstrap_resend_secret`, `bootstrap_turbo_cache_secret`, `bootstrap_mobile_signing_key_secret`), and Alchemy env pass-through
 
-If `git diff 4afaaf36 -- <those paths>` is non-empty, run the check.
+If `git diff c603068c -- <those paths>` is non-empty, run the check.
 
 ## Run
 
@@ -91,7 +91,8 @@ The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `
 
 ## Coverage record
 
-- Sync commit `15963c4d` (in sync: `.github/workflows/deploy.yml` bumped `actions/checkout` to `v7`, `actions/cache` to `v6`, and `docker/setup-buildx-action` to `v4` for Node 24; no preflight or env contract change; all 21 tests in `deploy-config.exhaustive.test.ts` and `google-oauth-config.test.ts` plus all 18 tests in `infra/alchemy/test/selfhost.test.ts` pass).
+- Sync commit `4ee6b516` (in sync: `.github/workflows/deploy.yml` bumped `actions/checkout` to `v7`, `actions/cache` to `v6`, and `docker/setup-buildx-action` to `v4` for Node 24; no preflight or env contract change; all 21 tests in `deploy-config.exhaustive.test.ts` and `google-oauth-config.test.ts` plus all 18 tests in `infra/alchemy/test/selfhost.test.ts` pass).
+- Sync commit `c603068c`. The deployment config matrices and Google OAuth checks passed at the audit revision.
 - Sync commit `d1cdd5fa`. The Alchemy entry point changed how it wraps GCS state. It still loads and validates stack configuration through the same path. The deploy-config and Google OAuth checks passed after the change.
 
 - Sync commit `1ad448e4` (updated: replaced Apple OAuth config/secrets with GitLab `GITLAB_CLIENT_ID`/`GITLAB_CLIENT_SECRET` and `KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS` alongside GitHub and ChatGPT; all tests in `deploy-config.exhaustive.test.ts` and `google-oauth-config.test.ts` pass on Bun 1.4.4).
