@@ -105,10 +105,9 @@ const reviewHandlers = (
   },
   ReplaceLossy: () => {
     if (state._tag !== "Lossy") return { model: state };
-    const rejected = new Set(
-      Arr.map(state.inspection.lossyWarnings, (warning) => warning.fileName),
-    );
-    const remaining = Arr.filter(state.files, (file) => !rejected.has(file.name));
+    // Inspection returns one detection per upload in the original order.
+    const { detectedFiles } = state.inspection;
+    const remaining = Arr.filter(state.files, (_, index) => detectedFiles[index]?.lossy !== true);
     return { model: upload(state.provider, remaining, state.picker) };
   },
   AcceptLossy: () =>

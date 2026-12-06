@@ -44,10 +44,13 @@ const warning = {
 } as const;
 
 const inspection: ImportInspection = {
-  detectedFiles: [],
+  detectedFiles: [
+    { name: "export.csv", format: "fakturoid_invoices_csv", category: "invoices", lossy: true },
+    { name: "export.csv", format: "contacts_csv", category: "contacts", lossy: false },
+  ],
   lossyWarnings: [
     {
-      fileName: "invoices.csv",
+      fileName: "export.csv",
       format: "fakturoid_invoices_csv",
       title: "Invoice summaries",
       summary: "Missing line items",
@@ -143,8 +146,8 @@ describe("workspace import", () => {
 
 test("renders file errors, replacement guidance, preview details and completion", async () => {
   const upload = step(choose, ImportMessage.Choose({ provider: "fakturoid" }));
-  const contactFile = new File(["<contacts />"], "contacts.xml");
-  const files = [new File(["invoice,total"], "invoices.csv"), contactFile];
+  const contactFile = new File(["name,email\nAlice,alice@example.test"], "export.csv");
+  const files = [new File(["invoice,total"], "export.csv"), contactFile];
   const selected = step(upload.model, ImportMessage.AddFiles({ files }));
   const inspecting = step(selected.model, ImportMessage.Inspect());
   const failed = step(
@@ -157,7 +160,7 @@ test("renders file errors, replacement guidance, preview details and completion"
   expect((await renderWizard(inspecting.model)).html).toContain("Checking files");
   const lossy = step(inspecting.model, ImportMessage.Inspected({ inspection }));
   const lossNotice = (await renderWizard(lossy.model)).html;
-  expect(lossNotice).toContain("invoices.csv");
+  expect(lossNotice).toContain("export.csv");
   expect(lossNotice).toContain("Choose XML instead");
   const lossyOnly = step(
     inspecting.model,
@@ -178,7 +181,9 @@ test("renders file errors, replacement guidance, preview details and completion"
   expect((await renderWizard(lossyOnly.model)).html).not.toContain("Continue with other files");
   expect(step(lossyOnly.model, ImportMessage.AcceptLossy()).model).toEqual(lossyOnly.model);
   const replacement = step(lossy.model, ImportMessage.ReplaceLossy());
-  expect(replacement.model).toMatchObject({ _tag: "Upload", files: [contactFile] });
+  if (replacement.model._tag !== "Upload") throw new Error("Expected the upload step");
+  expect(replacement.model.files).toHaveLength(1);
+  expect(replacement.model.files[0]).toBe(contactFile);
   expect(step(lossy.model, ImportMessage.Back()).model).toMatchObject({ _tag: "Upload", files });
 
   const reviewed = step(lossy.model, ImportMessage.AcceptLossy());
