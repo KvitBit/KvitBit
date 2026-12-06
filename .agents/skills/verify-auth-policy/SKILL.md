@@ -24,7 +24,7 @@ Covered files and guarded symbols:
 - Through the existing example tests in the same command: `packages/core/src/store/**` Workspace-scoped repository reads and writes (`test/store.test.ts`, "another Workspace's row is NotFound for every operation") and `packages/core/src/modules/contacts/live.ts` (`test/modules/contacts/contacts.test.ts`, "another Workspace's Contact is NotFound for get, save and archive", next to the own-Workspace cases). These are example tests, not enumeration.
 - Oracle source: `docs/design/core-ports.md` lines 157-300 (2.1 Caller, 2.3 table rows 274-287, rules R1-R5) and the MCP tool scope column in `docs/design/http-mcp-contracts.md` lines 1319-1346.
 
-If `git diff 77a5bb7 -- <those paths>` is non-empty, run the check.
+If `git diff c603068c -- <those paths>` is non-empty, run the check.
 
 ## Run
 
@@ -32,7 +32,7 @@ If `git diff 77a5bb7 -- <those paths>` is non-empty, run the check.
 bun test --cwd packages/core ./test/policy/can.property.test.ts ./test/store.test.ts ./test/modules/contacts/contacts.test.ts
 ```
 
-Passes in about 5 seconds (72 tests, 1 skipped: the wide bound). A `CoreStore.afterCommit failed` log line is an expected store test, not a failure.
+Passes in about 5 seconds (74 passing tests, 1 skipped: the wide bound). A `CoreStore.afterCommit failed` log line is an expected store test, not a failure.
 
 ### PR-time bound and nightly wide bound
 
@@ -87,6 +87,8 @@ A failure prints up to five `role [scopes] action: can=…` lines (or `expected 
 When the policy or the spec changes on purpose: edit `SPEC`, `AREA_OF_NOUN`, `READS` or `isSessionOnly` in `packages/core/test/policy/can.property.test.ts` from the spec text, never from `table.ts`; update the asserted counts; run the check; break the change once (for example grant `contact.write` to `accountant` in `table.ts`) to see it fail; revert; then move the sync commit below.
 
 ## Coverage record
+
+- Sync commit `c603068c`. The normalized and wide enumerations passed for all 56 Actions.
 
 - Sync commit `04c8bfb4`. The oracle now expects session credentials for `webhook.manage`, `workspace.close`, and `workspace.transferOwnership`. The normalized and wide enumerations passed. Removing the session requirement for `webhook.manage` made the grant enumeration fail.
 - Sync commit: `77a5bb7` (verification confirmed to describe the covered files at this commit).

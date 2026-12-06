@@ -1593,6 +1593,10 @@
         {
           "path": "formal/numbering/Numbering_mutant_reserve_before_insert.cfg",
           "sha256": "1a23fd41fb02c996b07f9428fd15c4c3102c77e9d3cb72956f10a249c0f522d6"
+        },
+        {
+          "path": "packages/core/test/numberReservationFk.pglite.test.ts",
+          "sha256": "c3864fa6374f034adbe4e0a3ebcfe782359084c4a257f59019719644e46ab157"
         }
       ],
       "guardedSymbols": [
@@ -2421,6 +2425,10 @@
         {
           "path": "apps/server/test/runtime/google-oauth-config.test.ts",
           "sha256": "ecf343873e63f7dc08a5832064337287dc06c974a11d997348db202654fd6173"
+        },
+        {
+          "path": "infra/alchemy/test/selfhost.test.ts",
+          "sha256": "19c46aa18a6d386ed00adbd96cc29bdfa674efd2ee524edbe5614a3941aa0452"
         }
       ],
       "guardedSymbols": [

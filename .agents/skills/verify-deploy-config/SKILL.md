@@ -45,7 +45,7 @@ Covered files and guarded symbols:
 - `infra/alchemy/src/resources/foundation.ts` looks up the two pre-provisioned Google OAuth secrets for normal production deploys and grants access to the Cloud Run service account.
 - `.github/workflows/deploy.yml`: `"Validate GCP deployment variables"` step (with `KVITBIT_REPO_VARS_JSON: ${{ toJSON(vars) }}`), Secret Manager preflight (including `kvitbit-prod-altcha-hmac-key`, `kvitbit-prod-turbo-cache-token`, and `kvitbit-prod-mobile-updates-signing-key`), targeted secret bootstraps (`bootstrap_feedback_secret`, `bootstrap_altcha_secret`, `bootstrap_resend_secret`, `bootstrap_turbo_cache_secret`, `bootstrap_mobile_signing_key_secret`), and Alchemy env pass-through
 
-If `git diff 4afaaf36 -- <those paths>` is non-empty, run the check.
+If `git diff c603068c -- <those paths>` is non-empty, run the check.
 
 ## Run
 
