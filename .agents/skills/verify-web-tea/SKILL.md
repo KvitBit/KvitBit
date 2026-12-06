@@ -85,6 +85,13 @@ that record in a verification commit after the product changes.
 
 ## Verification record
 
+At `3e075e7db2e1745115710b5195f17ae1ed41e55f`, the expense list drop zone
+opened the native file chooser from its padding and by keyboard in both
+Playwright profiles. The regression test in `apps/web/e2e/smoke.spec.ts`
+passed with Playwright 1.65.1, Chromium 159.0.8154.6, Node 24.18.0, and
+Bun 1.4.4. The client and SSR builds and `bun test apps/web` passed.
+`bun run check:changed` passed with Bun 1.4.2.
+
 The maintenance audit at `c603068c` recorded 330 passing web tests and 183 passing Playwright tests.
 
 At `bf45471e4bbc199c9edd067ddc18c86c237860ae`, removing the separate `Select area`
