@@ -112,7 +112,7 @@ const reviewHandlers = (
     return { model: upload(state.provider, remaining, state.picker) };
   },
   AcceptLossy: () =>
-    state._tag === "Lossy"
+    state._tag === "Lossy" && hasImportSelection(state.include)
       ? { model: { ...state, _tag: "Preview", details: "closed", failure: null } }
       : { model: state },
   SetDetails: ({ details }) =>

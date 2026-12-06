@@ -159,6 +159,24 @@ test("renders file errors, replacement guidance, preview details and completion"
   const lossNotice = (await renderWizard(lossy.model)).html;
   expect(lossNotice).toContain("invoices.csv");
   expect(lossNotice).toContain("Choose XML instead");
+  const lossyOnly = step(
+    inspecting.model,
+    ImportMessage.Inspected({
+      inspection: {
+        ...inspection,
+        preview: {
+          ...inspection.preview,
+          contactsTotal: 0,
+          contactsNew: 0,
+          contactsMatchedByIco: 0,
+          invoicesCount: 0,
+          paymentsCount: 0,
+        },
+      },
+    }),
+  );
+  expect((await renderWizard(lossyOnly.model)).html).not.toContain("Continue with other files");
+  expect(step(lossyOnly.model, ImportMessage.AcceptLossy()).model).toEqual(lossyOnly.model);
   const replacement = step(lossy.model, ImportMessage.ReplaceLossy());
   expect(replacement.model).toMatchObject({ _tag: "Upload", files: [contactFile] });
   expect(step(lossy.model, ImportMessage.Back()).model).toMatchObject({ _tag: "Upload", files });
@@ -188,7 +206,7 @@ test("renders file errors, replacement guidance, preview details and completion"
     }),
   );
   const completeMarkup = (await renderWizard(done.model)).html;
-  expect(completeMarkup).toContain("Skipped items: 1");
+  expect(completeMarkup).toContain("Skipped items: 1. Add these documents manually.");
   expect(completeMarkup).toContain("Download report");
   expect(step(done.model, ImportMessage.Restart()).model).toEqual(choose);
 });

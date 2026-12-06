@@ -26,6 +26,7 @@ import { buttonVariants, cn } from "../../ui/styles";
 import { canOpenImport } from "./access";
 import { viewPreview } from "./preview.etsx";
 import { ImportMessage, type Wizard } from "./state";
+import { hasImportSelection } from "./update";
 
 type Copy = ReturnType<typeof importCopy>;
 type Upload = Extract<Wizard, { _tag: "Upload" | "Lossy" }>;
@@ -83,7 +84,9 @@ const lossyDialog = (
       </ul>,
     ]}
     actions={[
-      <Button label={copy.continueLossy} onClick={send(ImportMessage.AcceptLossy())} />,
+      hasImportSelection(state.include) ? (
+        <Button label={copy.continueLossy} onClick={send(ImportMessage.AcceptLossy())} />
+      ) : null,
       <Button label={copy.useXml} onClick={send(ImportMessage.ReplaceLossy())} variant="primary" />,
     ]}
     onClose={send(ImportMessage.Back())}
@@ -199,8 +202,17 @@ const done = (
         ))}
       </dl>
       {result.warnings.length > 0 ? (
-        <div class="flex flex-wrap items-center justify-between gap-2 rounded-panel border border-overdue-container bg-overdue-container/40 p-3">
-          <p>{skipped > 0 ? copy.skipped(skipped) : copy.details}</p>
+        <div
+          class={cn(
+            "flex flex-wrap items-center justify-between gap-2 rounded-panel border p-3",
+            skipped > 0
+              ? "border-overdue-container bg-overdue-container/40"
+              : "border-outline-variant bg-surface-container-low",
+          )}
+        >
+          <p>
+            {skipped > 0 ? `${copy.skipped(skipped)}. ${copy.addSkippedManually}` : copy.details}
+          </p>
           <a
             class={buttonVariants()}
             href={`data:text/csv;charset=utf-8,${encodeURIComponent(`\uFEFF${importReport(result.warnings, ctx.locale)}`)}`}
