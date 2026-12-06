@@ -180,7 +180,7 @@ describe("Workspace Invitation Landing page (Screen 05)", () => {
     }
   });
 
-  test("peeks invitation, handles accept -> ReloadSession, decline, and stale-seq", async () => {
+  test("peeks invitation, accepts, opens after session reload, and handles decline and stale replies", async () => {
     const route: Invitation.Route = { _tag: "Invitation", token: "demo-pending" };
     const ctx = ctxFor({ route, locale: "en", session: signedIn });
     const first = Invitation.init(route, ctx);
@@ -208,7 +208,7 @@ describe("Workspace Invitation Landing page (Screen 05)", () => {
     const declined = Invitation.update(loaded.model, Invitation.Message.ClickedDecline(), ctx);
     expect(declined.model.declined).toBe(true);
 
-    // Accept triggers command and ReloadSession on completion
+    // Opening the accepted workspace reloads the session before navigating
     const accepting = Invitation.update(loaded.model, Invitation.Message.ClickedAccept(), ctx);
     expect(accepting.model.accepting).toBe(true);
     const ws = Effect.runSync(
@@ -222,7 +222,15 @@ describe("Workspace Invitation Landing page (Screen 05)", () => {
       ctx,
     );
     expect(accepted.model.acceptedWorkspace?.slug).toBe(DEMO_WORKSPACE.slug);
-    expect(accepted.outMessage?._tag).toBe("ReloadSession");
+    const opening = Invitation.update(
+      accepted.model,
+      Invitation.Message.ClickedOpenWorkspace(),
+      ctx,
+    );
+    expect(opening.outMessage).toEqual({
+      _tag: "ReloadSession",
+      destination: { _tag: "Path", path: `/w/${ws.slug}`, replace: false },
+    });
 
     const fixture = Html.component({
       name: "InvitationViewFixture",

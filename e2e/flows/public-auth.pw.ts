@@ -215,7 +215,6 @@ test.describe("Group 1: Public pages & full auth lifecycle", () => {
         await signOut();
         await page.goto("/sign-in");
         await page.getByTestId("auth-method-passkey").click();
-        await page.getByTestId("auth-passkey-btn").click();
         await expect(page).toHaveURL(signedInUrlPattern);
       } finally {
         await cdp.send("WebAuthn.removeVirtualAuthenticator", { authenticatorId });

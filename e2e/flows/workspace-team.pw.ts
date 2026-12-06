@@ -77,7 +77,7 @@ test.describe("Group 2: Workspace onboarding, switching, team & ownership", () =
           accept.click(),
         ]);
         expect(accepted.ok(), await accepted.text()).toBe(true);
-        await memberPage.getByRole("main").locator(`a[href="/w/${ws1.slug}"]`).click();
+        await memberPage.getByTestId("invitation-open-workspace").click();
         await expect(memberPage).toHaveURL(new RegExp(`/w/${ws1.slug}`));
       });
 
