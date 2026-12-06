@@ -4,6 +4,8 @@ set -euo pipefail
 repo="repos/$GITHUB_REPOSITORY"
 channel=${MOBILE_RELEASE_CHANNEL:-production}
 platform=${MOBILE_RELEASE_PLATFORM:-android}
+runtime=${MOBILE_RELEASE_RUNTIME:-}
+if [[ -n "$runtime" && ! "$runtime" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$ ]]; then exit 1; fi
 [[ "$channel" =~ ^[a-z0-9][a-z0-9_-]{0,63}$ ]] || exit 1
 case "$platform" in
   android | ios) platforms=("$platform") ;;
@@ -37,6 +39,7 @@ read_marker() {
   record=$(gh api "$repo/deployments?environment=$environment&per_page=1")
   marker_id=$(jq -r '.[0].id // empty' <<< "$record")
   marker_sha=$(jq -r '.[0].sha // empty' <<< "$record")
+  marker_runtime=$(jq -r '.[0].payload.runtime // empty' <<< "$record")
   published=$(jq -r '.[0].payload.previous_source_sha // empty' <<< "$record")
   completed=false
   if [[ -n "$marker_id" ]]; then
@@ -46,13 +49,19 @@ read_marker() {
       published="$marker_sha"
     fi
   fi
+  # The source floor applies across runtimes. Completion and the comparison
+  # baseline belong to the runtime selected when the source was reserved.
+  if [[ "$marker_runtime" != "$runtime" ]]; then
+    completed=false
+    published=
+  fi
 }
 
 reserve_marker() {
   local environment="$1" previous="$2" body
-  body=$(jq -n --arg ref "$target" --arg environment "$environment" --arg previous "$previous" '{
+  body=$(jq -n --arg ref "$target" --arg environment "$environment" --arg previous "$previous" --arg runtime "$runtime" '{
     ref: $ref, environment: $environment, production_environment: true,
-    auto_merge: false, required_contexts: [], payload: {previous_source_sha: $previous}
+    auto_merge: false, required_contexts: [], payload: {previous_source_sha: $previous, runtime: $runtime}
   }')
   gh api "$repo/deployments" --input - <<< "$body" >/dev/null
 }
@@ -60,7 +69,7 @@ reserve_marker() {
 if [[ "$operation" == --record ]]; then
   for entry in "${platforms[@]}"; do
     read_marker "kvitbit-mobile-$channel-$entry"
-    [[ -n "$marker_id" && "$marker_sha" == "$target" ]] ||
+    [[ -n "$marker_id" && "$marker_sha" == "$target" && "$marker_runtime" == "$runtime" ]] ||
       defer 'Publication is missing its source reservation.'
     if [[ "$completed" == false ]]; then
       gh api "$repo/deployments/$marker_id/statuses" -f state=success -F auto_inactive=false >/dev/null
@@ -112,7 +121,7 @@ for entry in "${platforms[@]}"; do
     pending=true
     baselines+=("$previous")
   fi
-  if [[ "$marker_sha" != "$target" ]]; then
+  if [[ "$marker_sha" != "$target" || "$marker_runtime" != "$runtime" ]]; then
     reservations+=("$environment")
     previous_sources+=("$previous")
   fi

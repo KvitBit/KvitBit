@@ -59,6 +59,7 @@ const fixture = `
         ;;
       */deployments)
         jq -e 'select(.environment == "kvitbit-mobile-production-android") | [{id:8,sha:.ref,payload:.payload}]' > "$marker_file"
+        rm -f "$marker_status"
         ;;
       */deployments[?]environment=kvitbit-production-backend*)
         jq -n --arg before "$initial" '[{id:7,payload:{previous_source_sha:$before}}]'
@@ -70,7 +71,14 @@ const fixture = `
     esac
   }
   export -f gh
-  if [[ "$verify" == reserve ]]; then
+  if [[ "$verify" == runtime ]]; then
+    git checkout --quiet --detach "$plugin"
+    MOBILE_RELEASE_RUNTIME=alternate-runtime bash "$REPO/scripts/release/mobile-production-source.sh" --reserve
+    MOBILE_RELEASE_RUNTIME=alternate-runtime bash "$REPO/scripts/release/mobile-production-source.sh" --record
+    git checkout --quiet --detach "$contract"
+    if bash "$REPO/scripts/release/mobile-production-source.sh" --verify; then exit 1; fi
+    bash "$REPO/scripts/release/mobile-production-source.sh" "$plugin" "" "$initial"
+  elif [[ "$verify" == reserve ]]; then
     git checkout --quiet --detach "$plugin"
     bash "$REPO/scripts/release/mobile-production-source.sh" --reserve
     git checkout --quiet --detach "$contract"
@@ -98,7 +106,7 @@ const select = (
   state = "success",
   main = "newer",
   published = "no_publication",
-  verify: boolean | "reserve" = false,
+  verify: boolean | "reserve" | "runtime" = false,
   channel = "production",
   markerChannel = "production",
 ) =>
@@ -222,6 +230,21 @@ test("a completed preview OTA cannot suppress production publication", async () 
   );
   expect(result.exitCode, result.stderr).toBe(0);
   expect(result.stdout.toString()).toContain("source-sha=plugin\n");
+});
+
+test("alternate runtime completion preserves the source floor and leaves the default runtime eligible", async () => {
+  const result = await select(
+    "contract",
+    "plugin",
+    "no_notification",
+    "success",
+    "newer",
+    "no_publication",
+    "runtime",
+  );
+  expect(result.exitCode, result.stderr).toBe(0);
+  expect(result.stderr).toContain("precedes a reserved or published mobile release");
+  expect(result.stdout.toString()).toBe("source-sha=plugin\nbefore-sha=\n");
 });
 
 const record = (operation: "begin" | "complete", phase: string) =>

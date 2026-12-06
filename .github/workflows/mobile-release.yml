@@ -144,6 +144,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MOBILE_RELEASE_CHANNEL: ${{ inputs.deployed_sha == '' && inputs.channel || 'production' }}
           MOBILE_RELEASE_PLATFORM: ${{ inputs.deployed_sha == '' && inputs.platform || 'android' }}
+          MOBILE_RELEASE_RUNTIME: ${{ inputs.deployed_sha == '' && inputs.runtime_version || '' }}
           INPUT_ACTION: ${{ inputs.action }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
           DEPLOYED_SHA: ${{ inputs.action == 'auto' && inputs.deployed_sha || '' }}
@@ -393,6 +394,7 @@ jobs:
     env:
       MOBILE_RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
       MOBILE_RELEASE_PLATFORM: ${{ needs.prepare.outputs.platform }}
+      MOBILE_RELEASE_RUNTIME: ${{ needs.prepare.outputs.runtime-version }}
       MOBILE_RELEASE_BEFORE_SHA: ${{ needs.prepare.outputs.before-sha }}
       KVITBIT_ORIGIN: ${{ vars.KVITBIT_ORIGIN || 'https://kvitbit.com' }}
       EXPO_PUBLIC_API_ORIGIN: ${{ vars.KVITBIT_ORIGIN || 'https://kvitbit.com' }}
@@ -490,6 +492,7 @@ jobs:
     env:
       MOBILE_RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
       MOBILE_RELEASE_PLATFORM: ${{ needs.prepare.outputs.platform }}
+      MOBILE_RELEASE_RUNTIME: ${{ needs.prepare.outputs.runtime-version }}
       MOBILE_RELEASE_BEFORE_SHA: ${{ needs.prepare.outputs.before-sha }}
       RELEASE_TAG: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
       KVITBIT_ORIGIN: ${{ vars.KVITBIT_ORIGIN || 'https://kvitbit.com' }}
@@ -622,6 +625,7 @@ jobs:
     env:
       MOBILE_RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
       MOBILE_RELEASE_PLATFORM: ${{ needs.prepare.outputs.platform }}
+      MOBILE_RELEASE_RUNTIME: ${{ needs.prepare.outputs.runtime-version }}
       MOBILE_RELEASE_BEFORE_SHA: ${{ needs.prepare.outputs.before-sha }}
       KVITBIT_ORIGIN: ${{ vars.KVITBIT_ORIGIN || 'https://kvitbit.com' }}
     steps:
@@ -713,6 +717,7 @@ jobs:
     env:
       MOBILE_RELEASE_CHANNEL: ${{ needs.prepare.outputs.channel }}
       MOBILE_RELEASE_PLATFORM: ${{ needs.prepare.outputs.platform }}
+      MOBILE_RELEASE_RUNTIME: ${{ needs.prepare.outputs.runtime-version }}
       MOBILE_RELEASE_BEFORE_SHA: ${{ needs.prepare.outputs.before-sha }}
       KVITBIT_ORIGIN: ${{ vars.KVITBIT_ORIGIN || 'https://kvitbit.com' }}
       EXPO_PUBLIC_API_ORIGIN: ${{ vars.KVITBIT_ORIGIN || 'https://kvitbit.com' }}
