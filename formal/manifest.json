@@ -381,13 +381,22 @@
       "id": "release.model",
       "skill": "verify-release-rollback",
       "tier": 1,
-      "syncCommit": "bba28f45",
+      "syncCommit": "94a49ce4",
       "kind": "tlc",
       "spec": "formal/release/ReleaseRollback.tla",
       "config": "formal/release/ReleaseRollback.cfg",
       "wideConfig": "formal/release/ReleaseRollback_wide.cfg",
       "deadlock": "allow",
       "mutants": [
+        {
+          "name": "delay-rollback-floor",
+          "config": "formal/release/ReleaseRollback_mutant_delay-rollback-floor.cfg",
+          "expect": "violation",
+          "violates": {
+            "kind": "invariant",
+            "name": "RollbackFloorProtectsSchema"
+          }
+        },
         {
           "name": "ignore-rollback-floor",
           "config": "formal/release/ReleaseRollback_mutant_ignore-rollback-floor.cfg",
@@ -487,19 +496,23 @@
         },
         {
           "path": "infra/alchemy/src/release/ledger.ts",
-          "sha256": "97a6b4ba6a1718ae269d24ddbb6916c7da26844ed224ff819a5af1e82ab17ec8"
+          "sha256": "5d023c93b66823626a86f6fcf3d749e38cc9a9552d73a058e0e9af7babb1e831"
         },
         {
           "path": "infra/alchemy/src/release/orchestrator.ts",
-          "sha256": "5945970c743250945dd8b42ffdb6684e38e7b67f3d0455ba8e2a186cf74f421f"
+          "sha256": "2acfe4410bc6dbf1c923cb1b4a836bdcee89014acf1ed578d5c0c9a09106f708"
         },
         {
           "path": "formal/release/ReleaseRollback.cfg",
-          "sha256": "e85377a69f79e2c2cd470c3f1259c1dacc4a2043cd21a0358a2057e6b5b7e4a6"
+          "sha256": "84267c558a8f0f140eedd48791ff3f4d3faf668466dfcf969460c32fb28edddd"
         },
         {
           "path": "formal/release/ReleaseRollback.tla",
-          "sha256": "b8bb7af9b52c99e3e2cef12b1b8fa132b286be43be6c3102c46bfa258ee98e44"
+          "sha256": "fd13d4bb92db63bf3010bff853c31c338c366da7ea66a12816d93c684714f3d6"
+        },
+        {
+          "path": "formal/release/ReleaseRollback_mutant_delay-rollback-floor.cfg",
+          "sha256": "08dca64859c4d08cf69bcbeedd0debc127789552fd015ec6cd62afc95a670029"
         },
         {
           "path": "formal/release/ReleaseRollback_mutant_ignore-rollback-floor.cfg",
@@ -547,7 +560,7 @@
         }
       ],
       "guardedSymbols": ["Start", "ManualRollback", "Restore", "Heal", "Commit"],
-      "bounds": "Base: two release or rollback claims and one crash. Wide: four claims and three crashes.",
+      "bounds": "Base: three release or rollback claims and one crash. Wide: four claims and three crashes.",
       "assumptions": [
         "Release revisions are linearly ordered. The model over-approximates preflight by allowing any prerequisite at or before the active revision.",
         "Runtime tests exercise the production promotion and soak gate. Provider writes are serialized and rollback converges when uninterrupted."
@@ -561,22 +574,34 @@
       "id": "release.replay",
       "skill": "verify-release-rollback",
       "tier": 1,
-      "syncCommit": "bba28f45",
+      "syncCommit": "94a49ce4",
       "kind": "replay",
-      "replay": ["formal/release/release.replay.test.ts"],
+      "replay": ["formal/release/release.replay.test.ts", "infra/alchemy/test/release.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
+        {
+          "path": "infra/alchemy/src/release/migrations.ts",
+          "sha256": "071050d966cb6ce31aeea9dae7dcac775664fd6db17c777cd6be5f0d2b01a24d"
+        },
+        {
+          "path": "infra/alchemy/src/release/migration-contracts.ts",
+          "sha256": "4d9a119849041d4fb9656507a2c4819d7e732ad4d790d4d6115b80809bb5de40"
+        },
+        {
+          "path": "infra/alchemy/test/release.test.ts",
+          "sha256": "384ab3b0c6bddf002c8346daba9610bceda2a587fd915556d3f31f129cd2fc16"
+        },
         {
           "path": "infra/alchemy/src/release/contraction.ts",
           "sha256": "36cbfa92a74706b690586b22c38807c56057d1fff99360977aecacc9fe51164b"
         },
         {
           "path": "infra/alchemy/src/release/ledger.ts",
-          "sha256": "97a6b4ba6a1718ae269d24ddbb6916c7da26844ed224ff819a5af1e82ab17ec8"
+          "sha256": "5d023c93b66823626a86f6fcf3d749e38cc9a9552d73a058e0e9af7babb1e831"
         },
         {
           "path": "infra/alchemy/src/release/orchestrator.ts",
-          "sha256": "5945970c743250945dd8b42ffdb6684e38e7b67f3d0455ba8e2a186cf74f421f"
+          "sha256": "2acfe4410bc6dbf1c923cb1b4a836bdcee89014acf1ed578d5c0c9a09106f708"
         },
         {
           "path": "formal/release/release.replay.test.ts",

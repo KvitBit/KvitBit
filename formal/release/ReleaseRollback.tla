@@ -31,7 +31,8 @@ Start ==
               !.generation = s.observed + 1, !.releases = @ + 1,
               !.candidate = Manifest(s.releases + 1, s.schema + (IF migration = "none" THEN 0 ELSE 1)),
               !.rollbackRequest = "none", !.contractionPrerequisite = prerequisite,
-              !.rollbackFloor = IF prerequisite > s.rollbackFloor THEN prerequisite ELSE @,
+              !.rollbackFloor = IF Mutant # "delay-rollback-floor" /\ prerequisite > s.rollbackFloor
+                                 THEN prerequisite ELSE @,
               !.step = IF migration = "none" THEN "stage" ELSE
                         IF Mutant = "no-snapshot-before-migrate" /\ migration = "expand" THEN "migrate"
                         ELSE "snapshot",
@@ -79,6 +80,7 @@ Stage ==
               !.services.traffic = IF Mutant = "promote-before-smoke" THEN s.candidate ELSE @,
               !.services.runners = IF Mutant = "skip-runner-converge" THEN @ ELSE s.candidate,
               !.services.mail = s.candidate, !.services.alchemy = s.candidate,
+              !.rollbackFloor = IF Mutant = "delay-rollback-floor" THEN MigratedFloor ELSE @,
               !.staged = s.candidate]
 
 Smoke ==

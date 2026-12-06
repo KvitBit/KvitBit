@@ -58,12 +58,13 @@ A crash after the traffic shift leaves the old LKG pinned in the ledger. A subse
 | `restore-old-schema` | Restore the schema recorded by the LKG manifest. | `RollbackPreservesSchema` |
 | `stale-heal` | Accept an old ledger read during recovery. | `RecoveryReadsCurrentGeneration` |
 | `skip-post-smoke` | Commit LKG immediately after shifting traffic. | `LkgRequiresPostSmoke` |
+| `delay-rollback-floor` | Apply a contraction before recording the floor. | `RollbackFloorProtectsSchema` |
 | `ignore-rollback-floor` | Let either rollback selector use history below the persisted floor. | `ManualRollbackSelectsHistoricalTarget` |
 | `no-auto-heal` | Disable recovery after a crash. | `EventuallySettled` |
 
 ## Bounds and assumptions
 
-- Base and mutants allow two release or manual rollback claims and one crash. The rollback-floor mutant allows three claims so it can select historical rollback after the contraction claim. Wide allows four claims and three crashes. Recovery claims do not spend a release slot.
+- Base and the rollback-selection mutant allow three release or manual rollback claims and one crash, so they can select historical rollback after the contraction claim. The other mutants allow two claims and one crash. Wide allows four claims and three crashes. Recovery claims do not spend a release slot.
 - Each migration advances the schema version. An expansion retains compatibility with older revisions. A contraction can exclude older revisions while keeping the pinned LKG compatible. A linear revision order represents ancestry. The prerequisite is treated as authorized at claim time. Promotion timestamps, divergent branches, and data restoration are outside the model.
 - The model abstracts the ledger as a serialized claim and a live owner. The competing read can retain an old generation across claims. It omits overlapping provider calls from revoked owners and provider-specific fencing behavior.
 - Staging and restoring group successful provider convergence into model steps. The model explores partial failures at migration, staging and promotion, and crashes between modeled steps. A rollback that runs without interruption is assumed to converge.
@@ -72,6 +73,10 @@ A crash after the traffic shift leaves the old LKG pinned in the ledger. A subse
 ## Replay harness and seams
 
 The replay harness executes selected model paths against `makeReleaseOrchestrator` using in-memory ledger and provider ports. It checks service compatibility and convergence at each successful port transition and exercises snapshot ordering, both smoke gates, a stale CAS, recovery from persisted rollout and rollback states, and a contraction that applies before returning a migration error. It checks floor persistence before migration and rejection of older historical targets through both rollback selectors.
+
+The release suite also runs the runtime preflight tests for the exact
+24-hour boundary, force overrides, rollback promotion timestamps, and
+the SQL annotation and migration timestamp used during discovery.
 
 ## When a check fails
 
