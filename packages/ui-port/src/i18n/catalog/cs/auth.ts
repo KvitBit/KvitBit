@@ -47,10 +47,10 @@ export const auth = {
   "auth.resetPassword.submit": "Nastavit nové heslo",
   "auth.resetPassword.done": "Heslo bylo změněno. Nyní se můžete přihlásit.",
 
-  "auth.botProof.verifying": "Ověřujeme, že nejste robot…",
-  "auth.botProof.progress": "Ověřujeme, že nejste robot… {percent} %",
-  "auth.botProof.verified": "Ověřeno",
-  "auth.botProof.failed": "Ověření se nezdařilo. Zkuste to znovu.",
+  "auth.botProof.verifying": "Probíhá kontrola proti botům",
+  "auth.botProof.progress": "Probíhá kontrola proti botům… {percent} %",
+  "auth.botProof.verified": "Kontrola proti botům prošla",
+  "auth.botProof.failed": "Kontrola proti botům selhala",
 
   "auth.passkey.prompt": "Potvrďte otiskem prstu, obličejem nebo bezpečnostním klíčem.",
   "auth.passkey.unsupported": "Toto zařízení nepodporuje přístupové klíče.",

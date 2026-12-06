@@ -3,10 +3,10 @@ import * as Str from "effect/String";
 import { defaultPrefs, serializePrefs } from "../src/app/prefs";
 
 const retryZkusitZnovuPattern = /Retry|Zkusit znovu/;
-const verifiedOvEnoPattern = /Verified|Ověřeno/;
+const verifiedOvEnoPattern = /Passed botcheck|Kontrola proti botům prošla/;
 
 const challenge = "**/api/v1/bot-protection/challenges/";
-const verifying = /Verifying you're human|Ověřujeme, že nejste robot/;
+const verifying = /Passing botcheck|Probíhá kontrola proti botům/;
 
 const holdChallenge = async (page: Page, scope: string, status: number, times = 1) => {
   const response = Promise.withResolvers<void>();

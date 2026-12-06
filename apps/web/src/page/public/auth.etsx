@@ -1013,31 +1013,44 @@ const BotProofBar = ({
 }): Markup => {
   const t = translator(ctx.locale);
   const state = model.botProof._tag;
+  const visible = state === "Solving" || state === "Solved" || state === "Failed";
   const stackedSlot = "grid [&>*]:[grid-area:1/1] [&>*]:min-w-0";
   return (
-    <div key="auth-bot-proof" class={stackedSlot}>
-      <div class={stackedSlot} role="status">
-        <div class={botProofVariants({ state: "idle" })} data-active={String(state === "Solving")}>
-          {t.t("auth.botProof.verifying")}
+    <div
+      key="auth-bot-proof"
+      data-active={String(visible)}
+      class="mt-3.5 flex items-center justify-between gap-3 border-t border-outline-variant pt-3 data-[active=false]:invisible"
+    >
+      <div class={stackedSlot}>
+        <div class={stackedSlot} role="status">
+          <div
+            class={botProofVariants({ state: "idle" })}
+            data-active={String(state === "Solving")}
+          >
+            {t.t("auth.botProof.verifying")}
+          </div>
+          <div
+            class={botProofVariants({ state: "verified" })}
+            data-active={String(state === "Solved")}
+          >
+            <span class="inline-flex text-paid">
+              <Icon name="check" size={14} />
+            </span>
+            <span>{t.t("auth.botProof.verified")}</span>
+          </div>
         </div>
-        <div
-          class={botProofVariants({ state: "verified" })}
-          data-active={String(state === "Solved")}
-        >
-          <span class={ui.row}>
-            <Icon name="check" size={16} />
-            {t.t("auth.botProof.verified")}
-          </span>
+        <div class={botProofVariants({ state: "failed" })} data-active={String(state === "Failed")}>
+          <Icon name="alert" size={14} />
+          <span role="alert">{t.t("auth.botProof.failed")}</span>
+          <Button
+            label={local(ctx.locale, "retryCheck")}
+            onClick={send(Message.ClickedRetryBotProof())}
+            variant="ghost"
+            small={true}
+          />
         </div>
       </div>
-      <div class={botProofVariants({ state: "failed" })} data-active={String(state === "Failed")}>
-        <span role="alert">{t.t("auth.botProof.failed")}</span>
-        <Button
-          label={local(ctx.locale, "retryCheck")}
-          onClick={send(Message.ClickedRetryBotProof())}
-          small={true}
-        />
-      </div>
+      <span class={cn(ui.footnote, "select-none tracking-wider text-outline")}>ALTCHA</span>
     </div>
   );
 };
@@ -1188,7 +1201,6 @@ const signUpForm = (
         checked={model.acceptedTerms}
         onToggle={(checked) => send(Message.ToggledTerms({ checked }))}
       />
-      <BotProofBar model={model} ctx={ctx} send={send} />
       <Button
         label={t.t("auth.signUp.submit")}
         onClick={send(Message.SubmittedSignUp())}
@@ -1203,6 +1215,7 @@ const signUpForm = (
         items={signUpMethods(model, ctx, send, t)}
         dividerLabel={t.t("auth.signIn.or")}
       />
+      <BotProofBar model={model} ctx={ctx} send={send} />
     </div>
   );
 };
@@ -1342,7 +1355,6 @@ const signInForm = (
               ]
             : []),
         ]}
-    <BotProofBar model={model} ctx={ctx} send={send} />
     {model.signInMethod === "passkey" ? (
       <Button
         label={t.t("auth.signIn.withPasskey")}
@@ -1368,6 +1380,7 @@ const signInForm = (
       />
     )}
     <AuthMethods items={signInMethods(model, ctx, send, t)} dividerLabel={t.t("auth.signIn.or")} />
+    <BotProofBar model={model} ctx={ctx} send={send} />
   </div>
 );
 
@@ -1413,7 +1426,7 @@ const authShell = ({
         </a>
       </div>
     </div>
-    <div class="flex flex-col gap-4.5 p-6 @[640px]:p-7">
+    <div class="flex flex-col gap-4.5 px-6 pt-6 pb-3.5 @[640px]:px-7 @[640px]:pt-7 @[640px]:pb-3.5">
       <div class="flex flex-col gap-3 @[640px]:hidden">
         <div class={ui.row}>
           <Lockup layout="horizontal" height={22} />
@@ -1421,7 +1434,7 @@ const authShell = ({
         <h1>{heading}</h1>
       </div>
       {body}
-      <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-on-surface-variant @[640px]:hidden">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 text-xs text-on-surface-variant @[640px]:hidden">
         <span>
           {footerPrompt}{" "}
           <a class="font-medium text-on-surface" href={footerHref}>
@@ -1594,7 +1607,6 @@ const resetPasswordForm = (
         autocomplete="email"
         required={true}
       />
-      <BotProofBar model={model} ctx={ctx} send={send} />
       <Button
         label={t.t("auth.resetPassword.send")}
         onClick={send(Message.SubmittedResetRequest())}
@@ -1605,6 +1617,7 @@ const resetPasswordForm = (
       <div class={authFooterClass}>
         <a href={href({ _tag: "SignIn" })}>{local(ctx.locale, "backToSignIn")}</a>
       </div>
+      <BotProofBar model={model} ctx={ctx} send={send} />
     </div>
   );
 };

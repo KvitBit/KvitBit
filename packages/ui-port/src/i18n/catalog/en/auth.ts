@@ -46,10 +46,10 @@ export const auth = {
   "auth.resetPassword.submit": "Set new password",
   "auth.resetPassword.done": "Your password was changed. You can sign in now.",
 
-  "auth.botProof.verifying": "Verifying you're human…",
-  "auth.botProof.progress": "Verifying you're human… {percent} %",
-  "auth.botProof.verified": "Verified",
-  "auth.botProof.failed": "The check failed. Try again.",
+  "auth.botProof.verifying": "Passing botcheck",
+  "auth.botProof.progress": "Passing botcheck… {percent} %",
+  "auth.botProof.verified": "Passed botcheck",
+  "auth.botProof.failed": "Botcheck failed",
 
   "auth.passkey.prompt": "Confirm with your fingerprint, face or security key.",
   "auth.passkey.unsupported": "Passkeys are not supported on this device.",

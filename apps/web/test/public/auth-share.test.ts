@@ -392,7 +392,7 @@ describe("Auth page (Screen 02)", () => {
   test("SSR renders /sign-up and /sign-in with jargon-free human check copy (no PoW)", async () => {
     const signUp = await renderPath("/sign-up", { locale: "en", session: anonymous });
     expect(signUp.html).toContain("Create your account");
-    expect(signUp.html).toContain("Verifying you're human");
+    expect(signUp.html).toContain("Passing botcheck");
     expect(signUp.html).not.toContain("PoW");
     expect(signUp.html).not.toContain("Local cryptographic");
 
