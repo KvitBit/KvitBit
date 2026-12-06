@@ -927,7 +927,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/repo.ts",
-          "sha256": "e896726801d6477e74b0148f8792ecb251ebf1f4d29fc6b7a852bfe01fc8b552"
+          "sha256": "55fbb16584b5c814fb11bc8e015ea80d9afe397637e5241770cf1a1ce2e8eb9d"
         },
         {
           "path": "packages/core/src/store/memory.ts",
@@ -1075,7 +1075,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/repo.ts",
-          "sha256": "e896726801d6477e74b0148f8792ecb251ebf1f4d29fc6b7a852bfe01fc8b552"
+          "sha256": "55fbb16584b5c814fb11bc8e015ea80d9afe397637e5241770cf1a1ce2e8eb9d"
         },
         {
           "path": "packages/core/src/store/memory.ts",
@@ -2041,11 +2041,11 @@
         },
         {
           "path": "docs/design/core-ports.md",
-          "sha256": "c7ad2ca44560d119e01e48f0f1f366ab900dc06bb846ab7596f2f21505f84b14"
+          "sha256": "984ab4c983665c04f55f40defa1ac0280803473d8c201be1c5bfa69b020060ec"
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
-          "sha256": "18be99437672cba424dd0cc80688849290742c19968633d22af5a3046e534aa7"
+          "sha256": "dab58eb8217f5d085d6dc3162789019d38d5db016926d574a04a7828d40a7f18"
         }
       ],
       "guardedSymbols": [
@@ -2351,11 +2351,11 @@
         },
         {
           "path": "packages/core/src/modules/reports/compute.ts",
-          "sha256": "885ac204c5dfdaec9e5599d5bd50038d23889f85d6fb8fe417beb012d795d7a8"
+          "sha256": "0b5169e1b3a2c530dedab5009059b54db6102dc56c28f19a193d6665bce3cb69"
         },
         {
           "path": "packages/core/test/engines/advance-chain.property.test.ts",
-          "sha256": "f45287ec37b01fbfe6c7c624c315a67807e391645785963a3cc0a07fa0806cf2"
+          "sha256": "e8c908a6aa9db6733b192827f5c66cee618a44e13d863dd048496ef069cad7c3"
         }
       ],
       "guardedSymbols": [
