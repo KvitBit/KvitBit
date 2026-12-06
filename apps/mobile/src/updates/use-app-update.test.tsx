@@ -160,4 +160,17 @@ describe("mobile update controller", () => {
       fixture.restore();
     }
   });
+  test("offers the Android download page if a required JS update is unavailable", async () => {
+    const fixture = nativeFixture(null, false);
+    try {
+      await root.render(<Probe requirement={{ ...required, reason: "js" }} />);
+      await pressUpdate();
+      await waitForState("none:error");
+      expect(root.container().querySelector('[aria-label="Download in browser"]')).not.toBeNull();
+      expect(fixture.calls).toEqual([]);
+    } finally {
+      await root.render(null);
+      fixture.restore();
+    }
+  });
 });

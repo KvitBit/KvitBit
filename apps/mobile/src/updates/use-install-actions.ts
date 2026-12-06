@@ -50,9 +50,10 @@ export function useInstallActions(context: InstallContext) {
     },
     fallback: (prompt: UpdatePrompt | undefined) => {
       const offer = fallbackOffer(context, prompt);
-      return offer === undefined
-        ? undefined
-        : () => run(openBrowser(apkUrl({ offer, origin: context.origin })));
+      if (offer !== undefined)
+        return () => run(openBrowser(apkUrl({ offer, origin: context.origin })));
+      if (requirement === undefined || activity.kind !== "error") return;
+      return () => run(openBrowser(new URL("/android", context.origin).href));
     },
   };
 }

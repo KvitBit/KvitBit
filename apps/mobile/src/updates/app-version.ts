@@ -1,3 +1,4 @@
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Option from "effect/Option";
@@ -7,6 +8,7 @@ import { Platform } from "react-native";
 import { apiOrigin } from "../config/env";
 import { fromMobilePromise, runMobileEffect } from "../runtime/request-intent";
 import { readAndroidAppInfo } from "./app-info";
+import { readVersionCode } from "./native-release";
 
 export const JS_API_VERSION = 1;
 
@@ -106,7 +108,13 @@ const sendMobileApi = Effect.fnUntraced(function* (
   return response;
 });
 
-export const mobileApiFetch = Effect.map(FetchHttpClient.Fetch, (send) =>
+// Match FetchHttpClient's request-time default while honoring an injected transport.
+const currentFetch = Effect.map(
+  Effect.context(),
+  (context) => Context.getOrUndefined(context, FetchHttpClient.Fetch) ?? globalThis.fetch,
+);
+
+export const mobileApiFetch = Effect.map(currentFetch, (send) =>
   Object.assign(
     (input: RequestInfo | URL, init?: RequestInit) =>
       runMobileEffect(sendMobileApi(send, input, init)),
@@ -116,14 +124,15 @@ export const mobileApiFetch = Effect.map(FetchHttpClient.Fetch, (send) =>
 
 const configReason = (floors: (typeof MobileConfigBody.Type)["mobile"], code: string | null) => {
   if (floors === undefined) return;
-  if (code !== null && Number(code) < floors.minSupportedVersionCode) return "native";
+  const installed = readVersionCode(code);
+  if (installed !== undefined && installed < floors.minSupportedVersionCode) return "native";
   if (JS_API_VERSION < floors.minSupportedJsApiVersion) return "js";
 };
 
 const loadMobileConfig = Effect.fn("checkMobileConfig")(
   function* (origin: string | undefined) {
     if (Platform.OS !== "android") return;
-    const send = yield* FetchHttpClient.Fetch;
+    const send = yield* currentFetch;
     const signal = yield* Effect.abortSignal;
     const response = yield* sendMobileApi(send, new URL("/api/v1/config", origin ?? apiOrigin()), {
       cache: "no-store",

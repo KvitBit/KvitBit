@@ -10,6 +10,8 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.system.Os
 import com.facebook.react.bridge.Arguments
@@ -32,6 +34,7 @@ private val shaPattern = Regex("[0-9a-f]{64}")
 private val apkPattern = Regex("[1-9][0-9]*\\.apk")
 private val tempPattern = Regex("apk-[0-9]+\\.part")
 private const val CACHE_TTL_MS = 7L * 24 * 60 * 60 * 1000
+private const val INSTALL_TIMEOUT_MS = 5L * 60 * 1000
 private const val INSTALL_ACTION = "com.kvitbit.app.APK_INSTALL_STATUS"
 
 private fun MessageDigest.hex() = digest().joinToString("") { "%02x".format(it) }
@@ -353,11 +356,11 @@ class KvitbitApkUpdaterModule(private val context: ReactApplicationContext) :
           check(digest.hex() == sha) { "Cached APK failed SHA-256 verification" }
           session.fsync(output)
         }
-        KvitbitApkInstallReceiver.pending[id] = InstallResult(promise, status)
+        KvitbitApkInstallReceiver.track(context, id, promise, status)
         session.commit(status.intentSender)
       }
     } catch (error: Exception) {
-      KvitbitApkInstallReceiver.pending.remove(id)
+      KvitbitApkInstallReceiver.remove(id)
       callback?.cancel()
       runCatching { installer.abandonSession(id) }
       throw error
@@ -373,11 +376,33 @@ private inline fun bridge(promise: Promise, errorCode: String, action: () -> Any
   }
 }
 
-internal data class InstallResult(val promise: Promise, val callback: PendingIntent)
+private data class InstallResult(
+  val promise: Promise,
+  val callback: PendingIntent,
+  val timeout: Runnable,
+)
 
 class KvitbitApkInstallReceiver : BroadcastReceiver() {
   companion object {
-    internal val pending = ConcurrentHashMap<Int, InstallResult>()
+    private val pending = ConcurrentHashMap<Int, InstallResult>()
+    private val handler = Handler(Looper.getMainLooper())
+
+    internal fun track(context: Context, id: Int, promise: Promise, callback: PendingIntent) {
+      val timeout = Runnable {
+        if (!remove(id)) return@Runnable
+        callback.cancel()
+        runCatching { context.packageManager.packageInstaller.abandonSession(id) }
+        promise.reject("APK_INSTALL_TIMEOUT", "Android did not finish the installation")
+      }
+      pending[id] = InstallResult(promise, callback, timeout)
+      handler.postDelayed(timeout, INSTALL_TIMEOUT_MS)
+    }
+
+    internal fun remove(id: Int): Boolean {
+      val result = pending.remove(id) ?: return false
+      handler.removeCallbacks(result.timeout)
+      return true
+    }
   }
 
   override fun onReceive(context: Context, intent: Intent) {
@@ -410,6 +435,7 @@ class KvitbitApkInstallReceiver : BroadcastReceiver() {
 
   private inline fun finish(id: Int, result: InstallResult, settle: (Promise) -> Unit) {
     if (!pending.remove(id, result)) return
+    handler.removeCallbacks(result.timeout)
     result.callback.cancel()
     settle(result.promise)
   }
