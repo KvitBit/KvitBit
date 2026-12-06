@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test";
+import * as BunFileSystem from "@effect/platform-bun/BunFileSystem";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as TestClock from "effect/testing/TestClock";
 import { makeConvergence } from "../src/release/convergence";
 import { ReleaseError, type ReleaseLedger, type ReleaseManifest } from "../src/release/ledger";
-import { contractionSourceRefs } from "../src/release/migration-contracts";
-import { migrationTimestamp } from "../src/release/migrations";
+import { contractionSourceRefs, discoverMigrationFiles } from "../src/release/migration-contracts";
+import { isSourceAncestor, migrationTimestamp, resolveSourceSha } from "../src/release/migrations";
 import { makeReleaseOrchestrator, type ReleasePorts } from "../src/release/orchestrator";
 
 const manifest = (releaseId: string): ReleaseManifest => ({
@@ -502,3 +504,40 @@ DROP TABLE legacy_table;
 $$;`),
   ).toEqual([]);
 });
+
+test("release discovery keeps bare-timestamp migrations and rejects linked paths", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const directory = yield* fs.makeTempDirectoryScoped();
+    const prefix = `${directory}/`;
+    const discover = discoverMigrationFiles(prefix);
+    const absent = yield* discover;
+    expect(absent).toEqual({ candidates: [], links: [] });
+
+    const root = `${prefix}packages/db/drizzle`;
+    const bare = `${root}/20260101000000`;
+    const linked = `${root}/20260102000000_linked`;
+    const linkedFile = `${root}/20260103000000_linked_file`;
+    yield* fs.makeDirectory(bare, { recursive: true });
+    yield* fs.makeDirectory(linkedFile);
+    yield* fs.writeFileString(`${bare}/migration.sql`, "SELECT 1;");
+    yield* fs.writeFileString(`${root}/README.md`, "Migration fixtures");
+    yield* fs.symlink(bare, linked);
+    yield* fs.symlink(`${bare}/migration.sql`, `${linkedFile}/migration.sql`);
+    const discovered = yield* discover;
+    expect(discovered.candidates).toEqual([`${bare}/migration.sql`]);
+    expect(discovered.links).toHaveLength(2);
+    expect(discovered.links).toContain(linked);
+    expect(discovered.links).toContain(`${linkedFile}/migration.sql`);
+  }).pipe(Effect.scoped, Effect.provide(BunFileSystem.layer), Effect.runPromise));
+
+test("release ancestry distinguishes a known commit from an unresolved commit", () =>
+  Effect.gen(function* () {
+    const head = yield* resolveSourceSha("HEAD");
+    const same = yield* isSourceAncestor(head, head);
+    expect(same).toBe(true);
+    const unknown = yield* isSourceAncestor("0000000000000000000000000000000000000000", head).pipe(
+      Effect.result,
+    );
+    expect(unknown._tag).toBe("Failure");
+  }).pipe(Effect.runPromise));
