@@ -842,6 +842,7 @@ const renderReceivablesReport = (
               header: tLocal(ctx.locale, "docCol"),
               cell: (d) => (
                 <a
+                  data-row-primary="true"
                   href={href({
                     _tag: "Document",
                     ws: WorkspaceSlug.make(wsSlug),

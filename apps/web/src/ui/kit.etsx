@@ -69,6 +69,7 @@ type Child<R = never> = Markup<R> | string;
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 
 export interface ButtonOptions {
+  readonly "data-row-primary"?: "true" | undefined;
   readonly label: string;
   readonly onClick?: Action | undefined;
   readonly variant?: ButtonVariant;
@@ -104,6 +105,7 @@ export const Button = (o: ButtonOptions): Markup => {
         aria-busy={o.busy === true ? true : undefined}
         aria-label={o.ariaLabel}
         data-testid={o.testId}
+        data-row-primary={o["data-row-primary"]}
       >
         {o.icon}
         {o.label}
@@ -114,6 +116,7 @@ export const Button = (o: ButtonOptions): Markup => {
 
 /** An in-app link styled as a button; the Shell intercepts the click (internal navigation). */
 export const LinkButton = (o: {
+  readonly "data-row-primary"?: "true" | undefined;
   readonly label: string;
   readonly href: string;
   readonly variant?: ButtonVariant;
@@ -131,6 +134,7 @@ export const LinkButton = (o: {
           }),
           o.class,
         )}
+        data-row-primary={o["data-row-primary"]}
         data-variant={variant}
         href={o.href}
       >
@@ -608,7 +612,6 @@ export const Table = <Row, R = never>(o: {
   readonly columns: ReadonlyArray<Column<Row, R>>;
   readonly rows: ReadonlyArray<Row>;
   readonly rowKey: (row: Row) => string;
-  readonly onRowClick?: (row: Row) => Action;
 }): Markup<R> => (
   <div class="overflow-x-auto rounded-panel border border-outline-variant bg-surface-container-lowest">
     <table class="w-full border-collapse text-xs">
@@ -636,24 +639,8 @@ export const Table = <Row, R = never>(o: {
       <tbody>
         {Arr.map(o.rows, (row) => (
           <tr
-            use={(builder) =>
-              withAttributes(
-                builder
-                  .key(o.rowKey(row))
-                  .class(
-                    cn(
-                      "hover:bg-surface-container-low [&:last-child>td]:border-b-0",
-                      o.onRowClick !== undefined && "cursor-pointer",
-                    ),
-                  ),
-                o.onRowClick === undefined
-                  ? []
-                  : [
-                      (element) => element.on("click", () => o.onRowClick?.(row)),
-                      (element) => element.attr("data-href", "1"),
-                    ],
-              )
-            }
+            key={o.rowKey(row)}
+            class="hover:bg-surface-container-low [&:last-child>td]:border-b-0"
           >
             {Arr.map(o.columns, (c) => (
               <td

@@ -1508,6 +1508,7 @@ const viewContactListBody = (
           cell: (c) => (
             <div class={cn(ui.stack, c.archived && "opacity-65")} style={{ "--kb-gap": "2px" }}>
               <a
+                data-row-primary="true"
                 href={href({
                   _tag: "Contact",
                   ws: route.ws,
@@ -2327,6 +2328,7 @@ const viewContactDocuments = (
             header: tLocal(ctx.locale, "docNumber"),
             cell: (d) => (
               <a
+                data-row-primary="true"
                 href={href({
                   _tag: "Document",
                   ws: route.ws,
@@ -2378,6 +2380,7 @@ const viewContactExpenses = (
             header: tLocal(ctx.locale, "docNumber"),
             cell: (ex) => (
               <a
+                data-row-primary="true"
                 href={href({
                   _tag: "Expense",
                   ws: route.ws,

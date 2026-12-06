@@ -2000,6 +2000,7 @@ const viewExpenseListBody = (
           cell: (item) => (
             <div class={ui.stack} style={{ "--kb-gap": "2px" }}>
               <a
+                data-row-primary="true"
                 href={href({
                   _tag: "Expense",
                   ws: route.ws,

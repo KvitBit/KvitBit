@@ -2525,6 +2525,7 @@ const renderPaymentsTab = (
                 "—"
               ) : (
                 <LinkButton
+                  data-row-primary="true"
                   label={txt(locale, "viewTaxDoc")}
                   href={href({ _tag: "Document", ws: slug, id: p.taxDocument, tab: "preview" })}
                   small={true}

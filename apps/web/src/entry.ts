@@ -16,6 +16,7 @@ import { utcDateAt } from "./app/utc-date";
 import { demoEnabled, demoRoutes } from "./demo";
 import { installDemoFetch } from "./demo/router";
 import { browserAnalytics, Flags, makeApp, Navigate } from "./main.etsx";
+import { listenForRowActivation } from "./runtime/row-activation";
 import { registerUiSdk } from "./ui/sdk";
 
 if (demoEnabled()) installDemoFetch({ routes: demoRoutes, run: Effect.runPromise });
@@ -57,6 +58,7 @@ const host = Layer.unwrap(
     const App = yield* makeBrowserApp(router);
     const container = document.querySelector<HTMLDivElement>("#root");
     if (container === null) return yield* Effect.die("Missing #root for the application");
+    yield* listenForRowActivation(container);
     if (Option.isSome(state)) {
       const { flags, state: saved } = state.value;
       return Layer.effectDiscard(

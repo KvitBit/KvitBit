@@ -528,6 +528,7 @@ const viewBankAccountTable = (
                   ]
                 : []}
               <Button
+                data-row-primary="true"
                 label={t.t("common.action.edit")}
                 small={true}
                 variant={"ghost"}
@@ -1082,6 +1083,7 @@ const viewNumberingList = (
                           ]
                         : []}
                       <Button
+                        data-row-primary="true"
                         label={t.t("common.action.edit")}
                         small={true}
                         variant={"ghost"}
