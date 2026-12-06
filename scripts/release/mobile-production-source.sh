@@ -2,63 +2,89 @@
 set -euo pipefail
 
 repo="repos/$GITHUB_REPOSITORY"
-mobile_environment=kvitbit-production-mobile
-if [[ "$1" == --record ]]; then
-  sha=$(git rev-parse HEAD)
-  body=$(jq -n --arg ref "$sha" --arg environment "$mobile_environment" '{
-    ref: $ref, environment: $environment, production_environment: true,
-    auto_merge: false, required_contexts: []
-  }')
-  gh api "$repo/deployments" --input - <<< "$body" >/dev/null
-  exit
-fi
+channel=${MOBILE_RELEASE_CHANNEL:-production}
+platform=${MOBILE_RELEASE_PLATFORM:-android}
+[[ "$channel" =~ ^[a-z0-9][a-z0-9_-]{0,63}$ ]] || exit 1
+case "$platform" in
+  android | ios) platforms=("$platform") ;;
+  all) platforms=(android ios) ;;
+  *) exit 1 ;;
+esac
 
-verify=false
-if [[ "$1" == --verify ]]; then
-  verify=true
-  target=$(git rev-parse HEAD)
-  notify_sha=
-  before=
-else
-  target="$1"
-  notify_sha="$2"
-  before="$3"
-fi
+operation="$1"
+case "$operation" in
+  --verify | --reserve | --record)
+    target=$(git rev-parse HEAD)
+    notify_sha=
+    before=${MOBILE_RELEASE_BEFORE_SHA:-}
+    ;;
+  *)
+    operation=select
+    target="$1"
+    notify_sha="$2"
+    before="$3"
+    ;;
+esac
 
 defer() {
   printf '%s\n' "$1" >&2
-  if [[ "$verify" == true ]]; then exit 1; fi
-  exit 0
+  if [[ "$operation" == select ]]; then exit 0; fi
+  exit 1
 }
 
-# Read the latest rollout attempt, even if it did not finish. An older success
-# cannot establish what is serving after an interrupted release or rollback.
+read_marker() {
+  local environment="$1" record statuses
+  record=$(gh api "$repo/deployments?environment=$environment&per_page=1")
+  marker_id=$(jq -r '.[0].id // empty' <<< "$record")
+  marker_sha=$(jq -r '.[0].sha // empty' <<< "$record")
+  published=$(jq -r '.[0].payload.previous_source_sha // empty' <<< "$record")
+  completed=false
+  if [[ -n "$marker_id" ]]; then
+    statuses=$(gh api "$repo/deployments/$marker_id/statuses?per_page=1")
+    if jq -e '.[0].state == "success"' <<< "$statuses" >/dev/null; then
+      completed=true
+      published="$marker_sha"
+    fi
+  fi
+}
+
+reserve_marker() {
+  local environment="$1" previous="$2" body
+  body=$(jq -n --arg ref "$target" --arg environment "$environment" --arg previous "$previous" '{
+    ref: $ref, environment: $environment, production_environment: true,
+    auto_merge: false, required_contexts: [], payload: {previous_source_sha: $previous}
+  }')
+  gh api "$repo/deployments" --input - <<< "$body" >/dev/null
+}
+
+if [[ "$operation" == --record ]]; then
+  for entry in "${platforms[@]}"; do
+    read_marker "kvitbit-mobile-$channel-$entry"
+    [[ -n "$marker_id" && "$marker_sha" == "$target" ]] ||
+      defer 'Publication is missing its source reservation.'
+    if [[ "$completed" == false ]]; then
+      gh api "$repo/deployments/$marker_id/statuses" -f state=success -F auto_inactive=false >/dev/null
+    fi
+  done
+  exit
+fi
+
+# Use the latest attempt, including an incomplete rollout or rollback.
 record=$(gh api "$repo/deployments?environment=kvitbit-production-backend&per_page=1")
 id=$(jq -r '.[0].id // empty' <<< "$record")
-if [[ -z "$id" ]]; then
-  defer 'No production rollout recorded. Automatic mobile release is deferred.'
-fi
+[[ -n "$id" ]] || defer 'No production rollout recorded. Automatic mobile release is deferred.'
 statuses=$(gh api "$repo/deployments/$id/statuses?per_page=1")
 deployed=$(jq -r '.[0] | select(.state == "success") | .description' <<< "$statuses")
-if ! [[ "$deployed" =~ ^[0-9a-f]{40}$ ]]; then
+[[ "$deployed" =~ ^[0-9a-f]{40}$ ]] ||
   defer 'Production source is unknown. Automatic mobile release is deferred.'
-fi
-
-if [[ -n "$notify_sha" ]]; then
-  if [[ "$notify_sha" != "$deployed" ]]; then
-    defer 'Production rollout notification has been superseded.'
-  fi
-  before=$(jq -r '.[0].payload.previous_source_sha // empty' <<< "$record")
-fi
 
 main=$(git rev-parse origin/main)
-if ! git merge-base --is-ancestor "$deployed" "$main"; then
-  defer 'Production rollout is outside main history. Automatic mobile release is deferred.'
-fi
-
 if [[ -n "$notify_sha" ]]; then
+  [[ "$notify_sha" == "$deployed" ]] || defer 'Production rollout notification has been superseded.'
+  before=$(jq -r '.[0].payload.previous_source_sha // empty' <<< "$record")
   target="$main"
 fi
+
 if ! git merge-base --is-ancestor "$deployed" "$target" ||
    ! git merge-base --is-ancestor "$target" "$main"; then
   defer 'Automatic mobile source is outside the deployed-to-main range.'
@@ -66,25 +92,48 @@ fi
 
 changed=$(bash scripts/release/deploy-relevant-diff.sh "$deployed" "$target")
 if [[ -n "$changed" ]]; then
-  if [[ -z "$notify_sha" ]]; then
-    defer 'Automatic mobile source has changes awaiting production rollout.'
-  fi
+  [[ -n "$notify_sha" ]] || defer 'Automatic mobile source has changes awaiting production rollout.'
   target="$deployed"
 fi
 
-# Only a completed OTA writes this marker. It lets later triggers include
-# deferred changes and prevents retries from superseding a newer client.
-mobile_record=$(gh api "$repo/deployments?environment=$mobile_environment&per_page=1")
-published=$(jq -r '.[0].sha // empty' <<< "$mobile_record")
-if [[ -n "$published" ]]; then
-  if ! [[ "$published" =~ ^[0-9a-f]{40}$ ]] ||
-     [[ "$published" == "$target" ]] ||
-     ! git merge-base --is-ancestor "$published" "$target"; then
-    defer 'The selected source does not advance the last automatic mobile release.'
+pending=false
+baselines=()
+reservations=()
+previous_sources=()
+for entry in "${platforms[@]}"; do
+  environment="kvitbit-mobile-$channel-$entry"
+  read_marker "$environment"
+  if [[ -n "$marker_sha" ]] && ! git merge-base --is-ancestor "$marker_sha" "$target"; then
+    defer 'The selected source precedes a reserved or published mobile release.'
   fi
-  before="$published"
-fi
+  previous="$published"
+  if [[ -z "$marker_id" ]]; then previous="$before"; fi
+  if [[ "$marker_sha" != "$target" || "$completed" == false ]]; then
+    pending=true
+    baselines+=("$previous")
+  fi
+  if [[ "$marker_sha" != "$target" ]]; then
+    reservations+=("$environment")
+    previous_sources+=("$previous")
+  fi
+done
+[[ "$pending" == true ]] || defer 'The selected source has already been published.'
 
-if [[ "$verify" == false ]]; then
-  printf 'source-sha=%s\nbefore-sha=%s\n' "$target" "$before" >> "$GITHUB_OUTPUT"
+# Reserve before any live write. A partial write or failed verification must
+# leave a source floor, while a retry of the reserved commit stays eligible.
+if [[ "$operation" == --reserve ]]; then
+  for index in "${!reservations[@]}"; do
+    reserve_marker "${reservations[index]}" "${previous_sources[index]}"
+  done
+elif [[ "$operation" == select ]]; then
+  baseline="${baselines[0]}"
+  if [[ "${#baselines[@]}" -gt 1 && -n "$baseline" ]]; then
+    other="${baselines[1]}"
+    if [[ -z "$other" ]]; then
+      baseline=
+    else
+      baseline=$(git merge-base "$baseline" "$other") || baseline=
+    fi
+  fi
+  printf 'source-sha=%s\nbefore-sha=%s\n' "$target" "$baseline" >> "$GITHUB_OUTPUT"
 fi

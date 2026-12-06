@@ -32,13 +32,33 @@ const fixture = `
   newer=$(git rev-parse HEAD)
   git update-ref refs/remotes/origin/main "\${!main_ref}"
 
-  export deployed="\${!deployed_ref:-}" published="\${!published_ref:-}" initial
+  export deployed="\${!deployed_ref:-}" fixture_published="\${!published_ref:-}" initial
+  export marker_file="$dir/marker.json" marker_status="$dir/marker.status"
+  export marker_environment="kvitbit-mobile-$marker_channel-android"
   export GITHUB_REPOSITORY=fixture/repo GITHUB_OUTPUT="$dir/output"
 
   gh() {
     case "$2" in
-      */deployments[?]environment=kvitbit-production-mobile*)
-        jq -n --arg sha "$published" 'if $sha == "" then [] else [{sha:$sha}] end'
+      */deployments[?]environment="$marker_environment&"*)
+        if [[ -s "$marker_file" ]]; then
+          cat "$marker_file"
+        else
+          jq -n --arg sha "$fixture_published" --arg before "$initial" '
+            if $sha == "" then [] else [{id:8,sha:$sha,payload:{previous_source_sha:$before}}] end'
+        fi
+        ;;
+      */deployments[?]environment=kvitbit-mobile-*)
+        echo '[]'
+        ;;
+      */deployments/8/statuses[?]*)
+        if [[ -e "$marker_status" || ! -s "$marker_file" ]]; then echo '[{"state":"success"}]'; else echo '[]'; fi
+        ;;
+      */deployments/8/statuses)
+        [[ "$*" == *"state=success"* ]]
+        touch "$marker_status"
+        ;;
+      */deployments)
+        jq -e 'select(.environment == "kvitbit-mobile-production-android") | [{id:8,sha:.ref,payload:.payload}]' > "$marker_file"
         ;;
       */deployments[?]environment=kvitbit-production-backend*)
         jq -n --arg before "$initial" '[{id:7,payload:{previous_source_sha:$before}}]'
@@ -50,7 +70,16 @@ const fixture = `
     esac
   }
   export -f gh
-  if [[ "$verify" == true ]]; then
+  if [[ "$verify" == reserve ]]; then
+    git checkout --quiet --detach "$plugin"
+    bash "$REPO/scripts/release/mobile-production-source.sh" --reserve
+    git checkout --quiet --detach "$contract"
+    if bash "$REPO/scripts/release/mobile-production-source.sh" --verify; then exit 1; fi
+    git checkout --quiet --detach "$plugin"
+    bash "$REPO/scripts/release/mobile-production-source.sh" --verify
+    bash "$REPO/scripts/release/mobile-production-source.sh" --record
+    if bash "$REPO/scripts/release/mobile-production-source.sh" --verify; then exit 1; fi
+  elif [[ "$verify" == true ]]; then
     git checkout --quiet --detach "\${!target_ref}"
     bash "$REPO/scripts/release/mobile-production-source.sh" --verify
   else
@@ -69,7 +98,9 @@ const select = (
   state = "success",
   main = "newer",
   published = "no_publication",
-  verify = false,
+  verify: boolean | "reserve" = false,
+  channel = "production",
+  markerChannel = "production",
 ) =>
   runReleaseProcess(
     ChildProcess.make("bash", ["-c", fixture], {
@@ -82,6 +113,8 @@ const select = (
         main_ref: main,
         published_ref: published,
         verify: String(verify),
+        MOBILE_RELEASE_CHANNEL: channel,
+        marker_channel: markerChannel,
       },
       extendEnv: true,
     }),
@@ -89,32 +122,32 @@ const select = (
 
 test("defers a main push whose contract has yet to reach production", async () => {
   const result = await select("initial", "contract");
-  expect(result.exitCode).toBe(0);
+  expect(result.exitCode, result.stderr).toBe(0);
   expect(result.stdout.toString()).toBe("");
   expect(result.stderr).toContain("awaiting production rollout");
 });
 
 test("accepts a source already deployed with its contract", async () => {
   const result = await select("contract", "contract");
-  expect(result.exitCode).toBe(0);
+  expect(result.exitCode, result.stderr).toBe(0);
   expect(result.stdout.toString()).toBe("source-sha=contract\nbefore-sha=initial\n");
 });
 
 test("pins the rollout notification to deployed code when main has moved", async () => {
   const result = await select("contract", "newer", "contract");
-  expect(result.exitCode).toBe(0);
+  expect(result.exitCode, result.stderr).toBe(0);
   expect(result.stdout.toString()).toBe("source-sha=contract\nbefore-sha=initial\n");
 });
 
 test("accepts mobile-only source changes without a separate backend deployment", async () => {
   const result = await select("contract", "plugin");
-  expect(result.exitCode).toBe(0);
+  expect(result.exitCode, result.stderr).toBe(0);
   expect(result.stdout.toString()).toContain("source-sha=plugin\n");
 });
 
 test("a rollout notification picks up mobile-only commits queued during the rollout", async () => {
   const result = await select("contract", "contract", "contract", "success", "plugin");
-  expect(result.exitCode).toBe(0);
+  expect(result.exitCode, result.stderr).toBe(0);
   expect(result.stdout.toString()).toContain("source-sha=plugin\n");
 });
 
@@ -124,14 +157,14 @@ test("defers on incomplete rollouts and ignores superseded notifications", async
     select("newer", "newer", "contract"),
   ]);
   for (const result of results) {
-    expect(result.exitCode).toBe(0);
+    expect(result.exitCode, result.stderr).toBe(0);
     expect(result.stdout.toString()).toBe("");
   }
 });
 
 test("a successful mobile publication becomes the baseline for subsequent releases", async () => {
   const result = await select("newer", "newer", "newer", "success", "newer", "plugin");
-  expect(result.exitCode).toBe(0);
+  expect(result.exitCode, result.stderr).toBe(0);
   expect(result.stdout.toString()).toBe("source-sha=newer\nbefore-sha=plugin\n");
 });
 
@@ -157,7 +190,38 @@ test("reruns refuse to publish an older client or code above a rolled-back backe
     true,
   );
   expect(stale.exitCode).toBe(1);
-  expect(stale.stderr).toContain("does not advance");
+  expect(stale.stderr).toContain("precedes a reserved or published mobile release");
+});
+
+test("reserving before a partial publication blocks older reruns but permits the same source", async () => {
+  const result = await select(
+    "contract",
+    "plugin",
+    "no_notification",
+    "success",
+    "newer",
+    "no_publication",
+    "reserve",
+  );
+  expect(result.exitCode, result.stderr).toBe(0);
+  expect(result.stderr).toContain("precedes a reserved or published mobile release");
+  expect(result.stderr).toContain("has already been published");
+});
+
+test("a completed preview OTA cannot suppress production publication", async () => {
+  const result = await select(
+    "contract",
+    "plugin",
+    "no_notification",
+    "success",
+    "newer",
+    "plugin",
+    false,
+    "production",
+    "preview",
+  );
+  expect(result.exitCode, result.stderr).toBe(0);
+  expect(result.stdout.toString()).toContain("source-sha=plugin\n");
 });
 
 const record = (operation: "begin" | "complete", phase: string) =>

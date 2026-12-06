@@ -13,6 +13,7 @@ import { runReleaseProcess } from "./release-process.testkit";
 
 const stepSchema = Schema.Struct({
   id: Schema.optional(Schema.String),
+  if: Schema.optional(Schema.String),
   uses: Schema.optional(Schema.String),
   run: Schema.optional(Schema.String),
   env: Schema.optional(Schema.Record(Schema.String, Schema.String)),
@@ -257,3 +258,17 @@ test.each([
     expect(result.stdout.toString()).toContain(`source-sha=${source}\n`);
   },
 );
+
+test("an unsuccessful production operation leaves its serving-source marker unconfirmed", async () => {
+  const deploy = Schema.decodeUnknownOption(workflowSchema)(
+    Bun.YAML.parse(
+      await Bun.file(new URL("../../../.github/workflows/deploy.yml", import.meta.url)).text(),
+    ),
+  ).pipe(Option.getOrThrow);
+  const production = Rec.get(deploy.jobs, "deploy").pipe(Option.getOrThrow);
+  const completion = Arr.findFirst(
+    production.steps ?? [],
+    (step) => step.id === "record-source",
+  ).pipe(Option.getOrThrow);
+  expect(completion.if).toBe("success() && steps.record-start.outputs.deployment-id != ''");
+});

@@ -90,11 +90,12 @@ jobs:
           page=1
           while :; do
             runs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy.yml/runs?per_page=100&page=$page")
-            candidates=$(jq -r '.workflow_runs[] | select(.head_branch == "main" and .conclusion == "success" and .display_title == "Deploy production release") | [.id, .run_attempt, .head_sha] | @tsv' <<< "$runs")
-            while IFS=$'\t' read -r run_id attempt source_sha; do
+            candidates=$(jq -r '.workflow_runs[] | select(.head_branch == "main" and .display_title == "Deploy production release") | [.id, .head_sha] | @tsv' <<< "$runs")
+            while IFS=$'\t' read -r run_id source_sha; do
               [[ -n "$run_id" ]] || continue
-              jobs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/attempts/$attempt/jobs")
-              if jq -e 'any(.jobs[]; .name == "Deploy (prod)" and .conclusion == "success")' <<< "$jobs" >/dev/null; then
+              # Notification-only retries do not rerun the successful production job.
+              jobs=$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/actions/runs/$run_id/jobs?filter=all&per_page=100")
+              if jq -e 'any(.[].jobs[]; .name == "Deploy (prod)" and .conclusion == "success")' <<< "$jobs" >/dev/null; then
                 last_sha="$source_sha"
                 break
               fi
@@ -685,7 +686,7 @@ jobs:
 
       - name: Record the serving production source
         id: record-source
-        if: ${{ !cancelled() && steps.record-start.outputs.deployment-id != '' }}
+        if: success() && steps.record-start.outputs.deployment-id != ''
         env:
           GH_TOKEN: ${{ github.token }}
           KVITBIT_ALCHEMY_STATE_BUCKET: ${{ vars.ALCHEMY_STATE_BUCKET }}
@@ -709,7 +710,7 @@ jobs:
           for backoff in 0 1 4; do
             sleep "$backoff"
             if gh workflow run mobile-release.yml --repo "$GITHUB_REPOSITORY" --ref main \
-              -f deployed_sha="$DEPLOYED_SHA"; then
+              -f action=auto -f deployed_sha="$DEPLOYED_SHA"; then
               exit 0
             fi
           done
