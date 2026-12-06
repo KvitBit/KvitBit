@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import { Html, HtmlServer } from "@effect/ui/html";
+import { createSend, renderActions } from "@kvitbit/effect-ui-jsx/runtime";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -101,6 +103,28 @@ describe("Documents list page (Screen 09)", () => {
     expect(overdue.outMessage?._tag).toBe("Navigate");
     if (overdue.outMessage?._tag !== "Navigate") throw new Error("Expected overdue navigation");
     expect(overdue.outMessage.path).toContain("overdue=true");
+  });
+
+  test("offers import when an owner has no documents or filters", async () => {
+    const ctx = ctxFor({ route, locale: "en" });
+    const { model } = Documents.init(route, ctx);
+    const loaded = Documents.update(
+      model,
+      Documents.Message.Loaded({ seq: 1, data: { items: [], nextCursor: null }, append: false }),
+      ctx,
+    );
+    const fixture = Html.component({
+      name: "EmptyDocumentsFixture",
+      model: Schema.Null,
+      message: Documents.Message,
+    }).make({
+      init: () => null,
+      update: () => null,
+      view: (h) => renderActions(h, Documents.view(loaded.model, ctx, createSend(Symbol("test")))),
+    });
+    const { html } = await Effect.runPromise(HtmlServer.renderToHtml(fixture, {}));
+    expect(html).toContain("New invoice");
+    expect(html).toContain(`href="/w/${WS}/settings/import-data"`);
   });
 
   test("renders cs and en via SSR with zero-CLS skeleton table", async () => {

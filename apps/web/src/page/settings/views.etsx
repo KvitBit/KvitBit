@@ -47,6 +47,8 @@ import {
 } from "../../ui/kit.etsx";
 import { SkeletonButton, SkeletonField, SkeletonFieldGrid } from "../../ui/skeletons.etsx";
 import { bannerVariants, buttonVariants, cn, ui } from "../../ui/styles";
+import { canOpenImport } from "../import/access";
+import { viewImport } from "../import/view.etsx";
 import { viewAddressBooks } from "./address-books-view.etsx";
 import { sCopy } from "./copy";
 import {
@@ -69,6 +71,11 @@ import {
   scopePickerFromModel,
 } from "./state";
 import { viewNotificationsSection } from "./workspace-notifications-view.etsx";
+
+const visibleSettingsSections = (ctx: PageContext) =>
+  canOpenImport(ctx)
+    ? SETTINGS_SECTIONS
+    : Arr.filter(SETTINGS_SECTIONS, (section) => section !== "importData");
 
 const sectionLabel = (t: I18n.Translator, s: SettingsSection): string => t.t(`settings.nav.${s}`);
 
@@ -113,7 +120,7 @@ const viewMoreHub = (ctx: PageContext): Markup => {
       <Card>
         <CardTitle title={sCopy(ctx.locale, "more.settings")} />
         <div class="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
-          {Arr.map(SETTINGS_SECTIONS, (section) => (
+          {Arr.map(visibleSettingsSections(ctx), (section) => (
             <a
               class="flex items-center justify-between rounded-panel border border-outline-variant bg-surface-container-lowest px-3.5 py-3 no-underline hover:bg-surface-container-low"
               href={href({ _tag: "Settings", ws, section })}
@@ -2235,6 +2242,12 @@ const sectionViews = {
   notifications: viewNotificationsSection,
   connectedApps: viewConnectedApps,
   addressBooks: viewAddressBooks,
+  importData: (model: Model, ctx: PageContext, send: Send<Message>) =>
+    viewImport({
+      state: model.importWizard,
+      ctx,
+      send: (message) => send(Message.Import({ message })),
+    }),
   dangerZone: viewDangerZone,
 };
 
@@ -2262,7 +2275,7 @@ export const viewSettingsPage: {
             <Tabs
               label={t.t("settings.title")}
               selected={section}
-              items={Arr.map(SETTINGS_SECTIONS, (s) => ({
+              items={Arr.map(visibleSettingsSections(ctx), (s) => ({
                 id: s,
                 label: sectionLabel(t, s),
                 href: href({ _tag: "Settings", ws: workspace.slug, section: s }),

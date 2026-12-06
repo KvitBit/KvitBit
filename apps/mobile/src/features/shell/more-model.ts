@@ -34,6 +34,7 @@ export const SETTINGS_NAV_ITEMS: ReadonlyArray<SettingsNavItem> = [
   { section: "notifications", labelKey: "settings.nav.notifications" },
   { section: "connectedApps", labelKey: "settings.nav.connectedApps" },
   { section: "addressBooks", labelKey: "settings.nav.addressBooks" },
+  { section: "importData", labelKey: "settings.nav.importData" },
   { section: "dangerZone", labelKey: "settings.nav.dangerZone", ownerOnly: true },
 ];
 

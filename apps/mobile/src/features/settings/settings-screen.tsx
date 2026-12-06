@@ -3,6 +3,7 @@ import { useI18n } from "../../i18n/i18n-provider";
 import { navigate } from "../../navigation/routes";
 import { Banner, EmptyState, Screen } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
+import { ImportWizard } from "../imports/import-wizard";
 import { WorkspaceNotifications } from "../notifications/workspace-notifications";
 import { AddressBooksSection } from "./address-books-section";
 import { ApiKeysSection } from "./api-keys-section";
@@ -44,6 +45,8 @@ const renderSection = (section: SettingsSection) => {
       return <ConnectedAppsSection />;
     case "addressBooks":
       return <AddressBooksSection />;
+    case "importData":
+      return <ImportWizard />;
     case "dangerZone":
       return <DangerZoneSection />;
   }

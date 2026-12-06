@@ -20,6 +20,7 @@ import {
 } from "@kvitbit/domain/contract";
 import type { Action, Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { Format, ViewModels } from "@kvitbit/ui-port";
+import { importCopy } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
@@ -70,6 +71,7 @@ import {
   SkeletonPageHeader,
 } from "../../ui/skeletons.etsx";
 import { cn, ui } from "../../ui/styles";
+import { canOpenImport, importHref } from "../import/access";
 import {
   apiCommand,
   ContactRecord,
@@ -1471,11 +1473,19 @@ const viewContactListBody = (
     const action = writable
       ? {
           action: (
-            <LinkButton
-              label={tr.t("contacts.list.empty.cta")}
-              href={href({ _tag: "Contact", ws: route.ws, id: "new", mode: "edit" })}
-              variant={"primary"}
-            />
+            <div class="flex flex-wrap justify-center gap-2">
+              <LinkButton
+                label={tr.t("contacts.list.empty.cta")}
+                href={href({ _tag: "Contact", ws: route.ws, id: "new", mode: "edit" })}
+                variant="primary"
+              />
+              {canOpenImport(ctx) &&
+              (route.query.text ?? "") === "" &&
+              route.query.role === undefined &&
+              route.query.archived !== true ? (
+                <LinkButton label={importCopy(ctx.locale).title} href={importHref(route.ws)} />
+              ) : null}
+            </div>
           ),
         }
       : undefined;

@@ -361,6 +361,9 @@ mock.module("expo-file-system/legacy", () => ({
   readAsStringAsync: unavailable,
   writeAsStringAsync: unavailable,
 }));
+mock.module("expo-document-picker", () => ({
+  getDocumentAsync: () => resolve(() => ({ canceled: true, assets: null })),
+}));
 mock.module("expo-sharing", () => ({ shareAsync: unavailable }));
 
 // Analytics clients are built on this stand-in in every test file.

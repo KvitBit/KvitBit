@@ -1009,6 +1009,7 @@ export const Dialog = (o: {
   readonly actions: ReadonlyArray<Markup>;
   readonly onClose: Action;
   readonly alert?: boolean;
+  readonly contentClass?: string;
 }): Markup => {
   if (o.alert === true) {
     return (
@@ -1023,7 +1024,7 @@ export const Dialog = (o: {
         <UiAlertDialogContent
           use={(builder) =>
             builder
-              .class(DIALOG_CONTENT_CLASS)
+              .class(cn(DIALOG_CONTENT_CLASS, o.contentClass))
               .id(o.id)
               .attr("role", "alertdialog")
               .attr("aria-modal", String(true))
@@ -1051,7 +1052,7 @@ export const Dialog = (o: {
       <UiDialogContent
         use={(builder) =>
           builder
-            .class(DIALOG_CONTENT_CLASS)
+            .class(cn(DIALOG_CONTENT_CLASS, o.contentClass))
             .id(o.id)
             .attr("role", "dialog")
             .attr("aria-modal", String(true))

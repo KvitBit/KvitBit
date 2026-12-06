@@ -16,6 +16,7 @@ export const settings = {
   "settings.nav.addressBooks": "Address books",
   "settings.nav.notifications": "Notifications",
   "settings.nav.connectedApps": "Connected apps",
+  "settings.nav.importData": "Import data",
   "settings.nav.dangerZone": "Danger zone",
 
   "settings.issuingEntity.title": "Business details",
