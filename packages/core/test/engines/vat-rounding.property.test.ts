@@ -323,7 +323,8 @@ describe("VatMath buckets (property: seeded, 400 inputs)", () => {
   });
 
   test("documented residue: engine CZK VAT per bucket within 0.005 CZK of exact; the document within 0.005 x buckets", () => {
-    const checked = forSeeds(400, 0xc2c2, (seed) => {
+    let foreignSamples = 0;
+    forSeeds(400, 0xc2c2, (seed) => {
       const input = generate(seed);
       if (input.fx === null || input.currency === "CZK") return;
       const got = VatMath.calculate(input);
@@ -344,7 +345,8 @@ describe("VatMath buckets (property: seeded, 400 inputs)", () => {
       if (2n * (docErr < 0n ? -docErr : docErr) > d * BigInt(got.buckets.length)) {
         throw new Error("document CZK residue above 0.005 x buckets");
       }
+      foreignSamples++;
     });
-    expect(checked).toBe(400);
+    expect(foreignSamples).toBeGreaterThanOrEqual(200);
   });
 });

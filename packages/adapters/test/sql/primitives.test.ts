@@ -91,7 +91,7 @@ describe("row locking", () => {
   });
 
   test("workspaces are scoped by their own id", async () => {
-    const [own, other] = await db.run(
+    const [own, other, workspaceId] = await db.run(
       Effect.gen(function* () {
         const a = yield* seedWorkspace;
         const b = yield* seedWorkspace;
@@ -99,10 +99,10 @@ describe("row locking", () => {
         const foreignRow = yield* failure(
           lockRowForUpdate("workspaces", b.workspaceId, a.workspaceId),
         );
-        return [ownedRow, foreignRow] as const;
+        return [ownedRow, foreignRow, a.workspaceId] as const;
       }),
     );
-    expect(own["id"]).toBeDefined();
+    expect(own["id"]).toBe(workspaceId);
     expect(other).toMatchObject({ _tag: "RowNotFound" });
   });
 

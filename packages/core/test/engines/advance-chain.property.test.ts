@@ -162,8 +162,8 @@ const sameFx = (label: string, a: DocumentView["fx"], b: DocumentView["fx"]) => 
 // The generated chain ---------------------------------------------------------------------
 
 const decodeLine = Schema.decodeUnknownResult(Schema.toType(LineViewData));
-const lineOf = (view: DocumentView, index: number) =>
-  Result.getOrThrow(decodeLine(EffectArray.getUnsafe(view.lines, index))).id;
+const readLine = (view: DocumentView, index: number) =>
+  Result.getOrThrow(decodeLine(EffectArray.getUnsafe(view.lines, index)));
 
 /** Records a payment as Payments does: lock, settle, PTD in one transaction. */
 const pay = (id: DocumentId, amount: BigDecimal.BigDecimal, paidOn: IsoDate) =>
@@ -190,14 +190,19 @@ const chain = (seed: number) => {
   const r = rng(seed);
   const currency = r.next() < 0.6 ? EUR : CZK;
   const pricesIncludeVat = r.next() < 0.5;
+  const quantities = rng(seed ^ 0x10a5);
   const lines = EffectArray.map(
     Array.from({ length: r.int(1, 4) }, (_, i) => ({
       description: `Položka ${i + 1}`,
-      quantity: BigDecimal.fromStringUnsafe(String(r.int(1, 12))),
+      quantity: BigDecimal.fromBigInt(BigInt(r.int(1, 12))),
       unitPrice: BigDecimal.fromStringUnsafe(r.decimal(5000, r.int(0, 2), false)),
       vat: r.pick(["standard", "reduced"] as const),
     })),
-    (l) => (BigDecimal.isZero(l.unitPrice) ? { ...l, unitPrice: BigDecimal.fromBigInt(1n) } : l),
+    (line) => ({
+      ...line,
+      quantity: quantities.next() < 0.3 ? null : line.quantity,
+      unitPrice: BigDecimal.isZero(line.unitPrice) ? BigDecimal.fromBigInt(1n) : line.unitPrice,
+    }),
   );
   const first = lines[0];
   if (first === undefined) throw new Error("generator: no lines");
@@ -263,10 +268,14 @@ const chain = (seed: number) => {
     // Corrections run on a later day, where the CNB fixing differs from the Final Invoice's.
     if (creditDays > 0) yield* TestClock.adjust(`${creditDays} days`);
     const credits: Array<DocumentView> = [];
-    if (partialCredit && BigDecimal.isGreaterThan(first.quantity, BigDecimal.fromBigInt(1n))) {
+    if (
+      partialCredit &&
+      first.quantity !== null &&
+      BigDecimal.isGreaterThan(first.quantity, BigDecimal.fromBigInt(1n))
+    ) {
       const correctResult = yield* docs.correct(testCaller, fi.id, {
         reason: "částečný dobropis",
-        lines: [{ line: lineOf(fi, 0), quantity: BigDecimal.fromBigInt(1n) }],
+        lines: [{ line: readLine(fi, 0).id, quantity: BigDecimal.fromBigInt(1n) }],
       });
       credits.push(correctResult);
     }
@@ -291,6 +300,7 @@ const chain = (seed: number) => {
       pricesIncludeVat,
       days,
       parts,
+      lines,
       proforma,
       ptds,
       fi,
@@ -430,6 +440,33 @@ describe("advance chain net-to-zero (property: seeded, 120 chains)", () => {
         expectZero("whole chain", bucketsOf(...ptds, fi, ...credits, ...ptdCredits));
       }),
     ).toBe(CHAINS);
+  });
+
+  test("unitless supply lines retain their quantity and price through invoicing and full credit", () => {
+    let checked = 0;
+    let reversed = 0;
+    const expectLine = (line: LineViewData, description: string, price: BigDecimal.BigDecimal) => {
+      expect(line).toMatchObject({ description, quantity: null, unit: null });
+      expect(line.unitPrice.pipe(BigDecimal.format)).toBe(BigDecimal.format(price));
+      expect(line.amount.pipe(BigDecimal.format)).toBe(BigDecimal.format(price));
+    };
+    eachChain(({ lines, proforma, fi, credits }) => {
+      for (const [index, input] of lines.entries()) {
+        if (input.quantity !== null) continue;
+        expectLine(readLine(proforma, index), input.description, input.unitPrice);
+        expectLine(readLine(fi, index), input.description, input.unitPrice);
+        checked++;
+        if (credits.length !== 1) continue;
+        expectLine(
+          readLine(EffectArray.getUnsafe(credits, 0), index),
+          input.description,
+          BigDecimal.negate(input.unitPrice),
+        );
+        reversed++;
+      }
+    });
+    expect(checked).toBeGreaterThan(5);
+    expect(reversed).toBeGreaterThan(5);
   });
 
   test("each PTD splits its payment like the largest-remainder oracle, VAT top-down per share", () => {
