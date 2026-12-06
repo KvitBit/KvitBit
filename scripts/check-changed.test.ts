@@ -134,6 +134,7 @@ test("the plan checks surviving files and includes deleted code in Knip, Turbo, 
       "packages/domain/src/new.ts",
     ],
     ["run", "check:cycles"],
+    ["run", "check:ts-directives"],
     ["run", "knip:check"],
     ["run", "crapload", "--", "packages/domain/src/new.ts"],
     [

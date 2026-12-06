@@ -487,6 +487,8 @@
         "scripts/check-changed*.ts",
         "scripts/biome-etsx.mjs",
         "scripts/check-import-cycles.mjs",
+        "scripts/check-ts-directives.mjs",
+        "scripts/check-ts-directives.test.ts",
         "scripts/crapload-config.test.ts",
         "scripts/check-migration-compat*.ts",
         "scripts/coverage.ts",
