@@ -865,6 +865,98 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     {
       section: "documentDefaults",
       purpose: "document",
+      save: Settings.Message.ClickedSaveDefaults,
+    },
+    {
+      section: "reminders",
+      purpose: "reminder",
+      save: Settings.Message.ClickedSaveReminders,
+    },
+  ] as const)(
+    "saves the local $purpose subject alongside refreshed email fields at the new revision",
+    async ({ section, purpose, save }) => {
+      const route: Settings.Route = { _tag: "Settings", ws: WS, section };
+      const ctx = ctxFor({ route, locale: "en", session: signedIn });
+      const numbering = ctxFor({ route: { ...route, section: "numbering" } });
+      const loaded = Settings.update(
+        Settings.init(route, ctx).model,
+        Settings.Message.GotWorkspace({
+          seq: 1,
+          data: {
+            ...sampleWorkspace,
+            emailTexts: { [purpose]: { cs: { body: "Old body" }, en: { subject: "Old English" } } },
+          },
+        }),
+        ctx,
+      ).model;
+      const edited = Settings.update(
+        loaded,
+        Settings.Message.EditedEmailText({
+          purpose,
+          language: "cs",
+          patch: { subject: "Local Czech" },
+        }),
+        ctx,
+      ).model;
+      const switched = Settings.update(
+        edited,
+        Settings.Message.OpenedSection({ section: "numbering" }),
+        numbering,
+      ).model;
+      const [item] = workspaceFixture(
+        "numbering-series",
+        Schema.NonEmptyArray(NumberingSeriesView),
+      );
+      const refreshing = Settings.update(
+        switched,
+        Settings.Message.SavedSeries({ item }),
+        numbering,
+      );
+      const reopened = Settings.update(
+        refreshing.model,
+        Settings.Message.OpenedSection({ section }),
+        ctx,
+      ).model;
+      const refreshed = Settings.update(
+        reopened,
+        Settings.Message.GotWorkspace({
+          seq: 2,
+          data: {
+            ...sampleWorkspace,
+            revision: 4,
+            emailTexts: {
+              [purpose]: { cs: { body: "Remote body" }, en: { subject: "Remote English" } },
+            },
+          },
+        }),
+        ctx,
+      ).model;
+      let outgoing: { revision: string | null; payload: unknown } | undefined;
+      await runCommand({
+        commands: Settings.update(refreshed, save(), ctx).commands,
+        fetch: async (request) => {
+          outgoing = { revision: request.headers.get("If-Match"), payload: await request.json() };
+          return Response.json({}, { status: 500 });
+        },
+      });
+      expect(outgoing).toMatchObject({
+        revision: '"4"',
+        payload: {
+          emailTexts: {
+            [purpose]: {
+              cs: { subject: "Local Czech", body: "Remote body" },
+              en: { subject: "Remote English" },
+            },
+          },
+        },
+      });
+    },
+  );
+
+  test.each([
+    {
+      section: "documentDefaults",
+      purpose: "document",
       language: "cs",
       text: "v příloze zasíláme fakturu 2026-0042.",
     },

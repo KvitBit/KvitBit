@@ -11,6 +11,8 @@ import {
   BankAccountInput,
   CurrencyCode,
   type DocumentKind,
+  EMAIL_LANGUAGES,
+  type EmailTexts,
   ImageRef,
   type InvitationId,
   IsoDate,
@@ -179,6 +181,21 @@ const reconcileDraft = <A extends object>(draft: A, before: A, next: A): A => {
   return merged;
 };
 
+const reconcileEmailPurpose = (
+  draft: EmailTexts["document"],
+  before: EmailTexts["document"],
+  next: EmailTexts["document"],
+): EmailTexts["document"] => {
+  let merged = next;
+  for (const language of EMAIL_LANGUAGES) {
+    const copy = draft?.[language];
+    const previous = before?.[language] ?? {};
+    if (copy === undefined || Equal.equals(copy, previous)) continue;
+    merged = { ...merged, [language]: reconcileDraft(copy, previous, next?.[language] ?? {}) };
+  }
+  return merged;
+};
+
 const reconcileWorkspaceForms = (
   model: Model,
   data: WorkspaceDetail,
@@ -190,20 +207,22 @@ const reconcileWorkspaceForms = (
   const before = syncFormsFromWorkspace(model, previous);
   return {
     ...next,
-    emailTexts: reconcileDraft(
-      model.emailTexts,
-      {
-        document:
-          submitted?._tag === "defaultsForm"
-            ? submitted.emailTexts.document
-            : before.emailTexts.document,
-        reminder:
-          submitted?._tag === "remindersForm"
-            ? submitted.emailTexts.reminder
-            : before.emailTexts.reminder,
-      },
-      next.emailTexts,
-    ),
+    emailTexts: {
+      document: reconcileEmailPurpose(
+        model.emailTexts.document,
+        submitted?._tag === "defaultsForm"
+          ? submitted.emailTexts.document
+          : before.emailTexts.document,
+        next.emailTexts.document,
+      ),
+      reminder: reconcileEmailPurpose(
+        model.emailTexts.reminder,
+        submitted?._tag === "remindersForm"
+          ? submitted.emailTexts.reminder
+          : before.emailTexts.reminder,
+        next.emailTexts.reminder,
+      ),
+    },
     entityForm: reconcileDraft(
       model.entityForm,
       submitted?._tag === "entityForm" ? submitted.draft : before.entityForm,
