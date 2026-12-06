@@ -209,19 +209,30 @@ const webhookDraftHandlers = (model: Model, wsId: WorkspaceId | undefined) => {
         }),
       });
     },
-    CreatedWebhook: ({ created }) => ({
-      model: {
-        ...withForm(model, {
-          draft: null,
-          saving: false,
-          showErrors: false,
-          secret: created.secret,
-        }),
-        webhooks: mapWebhooks(model, (webhooks) =>
-          ViewModels.upsertWebhook({ webhooks, webhook: created.webhook }),
-        ),
-      },
-    }),
+    CreatedWebhook: ({ created }) => {
+      const next = withForm(model, {
+        draft: null,
+        saving: false,
+        showErrors: false,
+        secret: created.secret,
+      });
+      if (model.webhooks._tag === "Loaded") {
+        return {
+          model: {
+            ...next,
+            webhooks: mapWebhooks(model, (webhooks) =>
+              ViewModels.upsertWebhook({ webhooks, webhook: created.webhook }),
+            ),
+          },
+        };
+      }
+      if (wsId === undefined) return { model: next };
+      const pending = Remote.load(model.webhooks);
+      return {
+        model: { ...next, webhooks: pending },
+        commands: [cmdLoadWebhooks(wsId, Remote.seqOf(pending))],
+      };
+    },
     ClickedCopyWebhookSecret: () =>
       model.webhooksForm.secret === null
         ? { model }

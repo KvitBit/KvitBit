@@ -201,6 +201,31 @@ describe("Workspace Settings -> Notifications (ADR-0011)", () => {
     }
   });
 
+  test("refreshes an incomplete webhook list after creation and preserves the secret", () => {
+    const { ctx, started } = loadedFor("owner");
+    const created = { ...hook, id: WebhookId.make("0190a0a0-0000-7000-8000-0000000000a2") };
+    const pending = Settings.update(
+      started.model,
+      Settings.Message.CreatedWebhook({ created: { webhook: created, secret: "whsec_once" } }),
+      ctx,
+    );
+    expect(Arr.map(pending.commands ?? [], operationName)).toEqual(["Settings.LoadWebhooks"]);
+    expect(pending.model.webhooks).toEqual({ _tag: "Loading", seq: 2 });
+    const stale = Settings.update(
+      pending.model,
+      Settings.Message.GotWebhooks({ seq: 1, data: { webhooks: [hook] } }),
+      ctx,
+    );
+    expect(stale.model.webhooks).toBe(pending.model.webhooks);
+    const loaded = Settings.update(
+      stale.model,
+      Settings.Message.GotWebhooks({ seq: 2, data: { webhooks: [hook, created] } }),
+      ctx,
+    ).model;
+    expect(Remote.dataOf(loaded.webhooks)?.webhooks).toEqual([hook, created]);
+    expect(loaded.webhooksForm.secret).toBe("whsec_once");
+  });
+
   test("an owner toggles, tests and deletes a webhook after confirmation", async () => {
     const { ctx, model } = loadedFor("owner");
     const fetch = mockWire((request) => {

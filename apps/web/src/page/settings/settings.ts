@@ -26,6 +26,7 @@ import {
 import { Api, Theme, ViewModels } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Fn from "effect/Function";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -33,6 +34,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
+import * as Struct from "effect/Struct";
 import {
   type Client,
   type Failure,
@@ -166,6 +168,36 @@ const syncFormsFromWorkspace = (model: Model, ws: WorkspaceDetail): Model => ({
     saving: false,
   },
 });
+
+type WorkspaceForm = NonNullable<Extract<Message, { _tag: "SavedWorkspace" }>["form"]>;
+
+const reconcileDraft = <A extends object>(draft: A, before: A, next: A): A => {
+  const merged = { ...next };
+  for (const field of Struct.keys(draft)) {
+    if (!Equal.equals(draft[field], before[field])) merged[field] = draft[field];
+  }
+  return merged;
+};
+
+const reconcileWorkspaceForms = (
+  model: Model,
+  data: WorkspaceDetail,
+  submitted?: WorkspaceForm,
+): Model => {
+  const next = syncFormsFromWorkspace(model, data);
+  const previous = Remote.dataOf(model.workspace);
+  if (previous === undefined) return next;
+  const before = syncFormsFromWorkspace(model, previous);
+  const form = <Key extends WorkspaceForm>(key: Key): Model[Key] =>
+    key === submitted ? next[key] : reconcileDraft(model[key], before[key], next[key]);
+  return {
+    ...next,
+    entityForm: form("entityForm"),
+    taxForm: form("taxForm"),
+    defaultsForm: form("defaultsForm"),
+    remindersForm: form("remindersForm"),
+  };
+};
 
 // --- Commands -----------------------------------------------------------------------------------
 
@@ -384,7 +416,10 @@ const cmdRemoveBankAccount = (
           params: { workspaceId, bankAccountId },
           query: replacement === undefined ? {} : { replacement },
         }),
-      () => Message.RemovedBank({ id: bankAccountId }),
+      () =>
+        Message.RemovedBank(
+          replacement === undefined ? { id: bankAccountId } : { id: bankAccountId, replacement },
+        ),
       (failure) => Message.FailedAction({ failure }),
     ),
   );
@@ -917,7 +952,6 @@ const closeSectionDialogs = (model: Model) => ({
   addressBookEditor: {
     ...model.addressBookEditor,
     confirming: false,
-    draft: { ...model.addressBookEditor.draft, username: "", password: "" },
   },
 });
 
@@ -1061,8 +1095,11 @@ const pageHandlers = (model: Model, ctx: PageContext) =>
         refreshFailures: { ...model.refreshFailures, workspace: null },
       };
       return {
-        model:
-          model.workspace._tag === "Refreshing" ? loaded : syncFormsFromWorkspace(loaded, data),
+        model: {
+          ...reconcileWorkspaceForms(model, data),
+          workspace: loaded.workspace,
+          refreshFailures: loaded.refreshFailures,
+        },
       };
     },
     FailedWorkspace: ({ seq, failure }) => settleReadFailure(model, "workspace", seq, failure),
@@ -1188,15 +1225,12 @@ const issuingEntityHandlers = (
         ],
       };
     },
-    SavedWorkspace: ({ data }) => ({
-      model: syncFormsFromWorkspace(
-        {
-          ...model,
-          workspace: { _tag: "Loaded", seq: Remote.seqOf(model.workspace) + 1, data },
-          refreshFailures: { ...model.refreshFailures, workspace: null },
-        },
-        data,
-      ),
+    SavedWorkspace: ({ data, form }) => ({
+      model: {
+        ...reconcileWorkspaceForms(model, data, form),
+        workspace: { _tag: "Loaded", seq: Remote.seqOf(model.workspace) + 1, data },
+        refreshFailures: { ...model.refreshFailures, workspace: null },
+      },
       outMessage: Intent_.toast(t.t("common.toast.saved")),
     }),
   }) satisfies Partial<UpdateHandlers>;
@@ -1261,15 +1295,20 @@ const bankAccountRemovalHandlers = (
         commands: [cmdRemoveBankAccount(wsId, model.bankForm.removingId, replacement)],
       };
     },
-    RemovedBank: ({ id }) => {
+    RemovedBank: ({ id, replacement }) => {
       const existing = Remote.dataOf(model.bankAccounts) ?? [];
+      const promote = Arr.some(existing, (account) => account.id === id && account.isDefault);
       return {
         model: {
           ...model,
           bankAccounts: {
             _tag: "Loaded",
             seq: Remote.seqOf(model.bankAccounts) + 1,
-            data: Arr.filter(existing, (b) => b.id !== id),
+            data: Arr.map(
+              Arr.filter(existing, (account) => account.id !== id),
+              (account) =>
+                promote && account.id === replacement ? { ...account, isDefault: true } : account,
+            ),
           },
           bankForm: { ...model.bankForm, removingId: null, replacementId: "" },
         },
@@ -2041,6 +2080,46 @@ const teamHandlers = (
     ...teamMembershipHandlers(model, ctx, wsId),
   }) satisfies Partial<UpdateHandlers>;
 
+const createdApiKey = (
+  model: Model,
+  created: Extract<Message, { _tag: "CreatedApiKey" }>["created"],
+  wsId: WorkspaceId | undefined,
+): PageReturn<Model, Message> => {
+  const next = {
+    ...model,
+    apiKeysForm: {
+      ...model.apiKeysForm,
+      creating: false,
+      saving: false,
+      name: "",
+      expiresOn: "",
+      createdSecret: created.secret,
+      createdKeyName: created.key.name,
+    },
+  };
+  if (model.apiKeys._tag === "Loaded") {
+    return {
+      model: {
+        ...next,
+        apiKeys: {
+          _tag: "Loaded",
+          seq: model.apiKeys.seq + 1,
+          data: [
+            created.key,
+            ...Arr.filter(model.apiKeys.data, (key) => key.id !== created.key.id),
+          ],
+        },
+      },
+    };
+  }
+  if (wsId === undefined) return { model: next };
+  const apiKeys = Remote.load(model.apiKeys);
+  return {
+    model: { ...next, apiKeys },
+    commands: [cmdLoadApiKeys(wsId, Remote.seqOf(apiKeys))],
+  };
+};
+
 const apiKeyHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId | undefined) =>
   ({
     ClickedToggleCreateApiKey: () => ({
@@ -2113,28 +2192,7 @@ const apiKeyHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId | unde
         commands: [cmdCreateApiKey(wsId, Str.trim(model.apiKeysForm.name), expiresOn, picker)],
       };
     },
-    CreatedApiKey: ({ created }) => {
-      const existing = Remote.dataOf(model.apiKeys) ?? [];
-      return {
-        model: {
-          ...model,
-          apiKeys: {
-            _tag: "Loaded",
-            seq: Remote.seqOf(model.apiKeys) + 1,
-            data: [created.key, ...existing],
-          },
-          apiKeysForm: {
-            ...model.apiKeysForm,
-            creating: false,
-            saving: false,
-            name: "",
-            expiresOn: "",
-            createdSecret: created.secret,
-            createdKeyName: created.key.name,
-          },
-        },
-      };
-    },
+    CreatedApiKey: ({ created }) => createdApiKey(model, created, wsId),
     ClickedCopyApiKeySecret: () => {
       const secret = model.apiKeysForm.createdSecret;
       if (secret === null) return { model };
@@ -2370,7 +2428,28 @@ const refreshCachedRead =
     return pending;
   };
 
-const scopeActionFailures = (
+const workspaceFormBySection = {
+  issuingEntity: "entityForm",
+  taxRegime: "taxForm",
+  documentDefaults: "defaultsForm",
+  reminders: "remindersForm",
+} as const;
+
+const operationReply = (reply: Message, section: SettingsSection): Message => {
+  if (reply._tag === "FailedAction") return Message.FailedAction({ ...reply, section });
+  if (reply._tag !== "SavedWorkspace") return reply;
+  switch (section) {
+    case "issuingEntity":
+    case "taxRegime":
+    case "documentDefaults":
+    case "reminders":
+      return Message.SavedWorkspace({ ...reply, form: workspaceFormBySection[section] });
+    default:
+      return reply;
+  }
+};
+
+const scopeCommandReplies = (
   result: PageReturn<Model, Message>,
   ctx: PageContext,
 ): PageReturn<Model, Message> => {
@@ -2379,9 +2458,7 @@ const scopeActionFailures = (
   return {
     ...result,
     commands: Arr.map(result.commands, (command) =>
-      Command.map(command, (reply) =>
-        reply._tag === "FailedAction" ? Message.FailedAction({ ...reply, section }) : reply,
-      ),
+      Command.map(command, (reply) => operationReply(reply, section)),
     ),
   };
 };
@@ -2393,7 +2470,7 @@ export const update: {
   const wsId = workspaceIdOf(ctx);
   const result = dispatch(model, message, ctx, wsId);
   return syncBrandingImages(
-    refreshAfterMutation(scopeActionFailures(result, ctx), message, wsId),
+    refreshAfterMutation(scopeCommandReplies(result, ctx), message, wsId),
     wsId,
   );
 });

@@ -376,7 +376,12 @@ export const Message = UiSchema.TaggedEnum({
   ClickedAresLookup: {},
   GotAresResult: { result: RegistryResult },
   ClickedSaveEntity: {},
-  SavedWorkspace: { data: WorkspaceDetail },
+  SavedWorkspace: {
+    data: WorkspaceDetail,
+    form: Schema.optionalKey(
+      Schema.Literals(["entityForm", "taxForm", "defaultsForm", "remindersForm"]),
+    ),
+  },
 
   // Tax Regime
   ChangedTaxRegime: {
@@ -403,7 +408,7 @@ export const Message = UiSchema.TaggedEnum({
   ChangedBankReplacement: { value: Schema.String },
   ClickedCancelRemoveBank: {},
   ClickedConfirmRemoveBank: {},
-  RemovedBank: { id: BankAccountId },
+  RemovedBank: { id: BankAccountId, replacement: Schema.optionalKey(BankAccountId) },
 
   // Branding
   SelectedPdfTemplate: { template: Schema.Literals(["classic", "modern_minimal"]) },

@@ -1647,6 +1647,13 @@ if (!("Bun" in globalThis)) {
 
     await page.goto(`${base}/numbering`);
     const skeleton = page.locator('#main [aria-busy="true"]:has(> table)');
+    const tab = (section: string) => page.locator(`ui-tabs-list a[href="${base}/${section}"]`);
+    await expect(skeleton).toBeVisible();
+    await expect.poll(() => reads).toBe(1);
+    await tab("bank-accounts").click();
+    await expect(tab("bank-accounts")).toHaveAttribute("aria-selected", "true");
+    await tab("numbering").click();
+    await expect(tab("numbering")).toHaveAttribute("aria-selected", "true");
     await expect(skeleton).toBeVisible();
     Effect.runSync(Deferred.succeed(allowRead, undefined));
     await expect(page.getByRole("cell", { name: "Faktury Default", exact: true })).toBeVisible();
@@ -1657,7 +1664,6 @@ if (!("Bun" in globalThis)) {
     const saved = page.getByRole("cell", { name: seriesName, exact: true });
     await expect(saved).toBeVisible();
 
-    const tab = (section: string) => page.locator(`ui-tabs-list a[href="${base}/${section}"]`);
     await tab("bank-accounts").click();
     await expect(tab("bank-accounts")).toHaveAttribute("aria-selected", "true");
     await expect(saved).toBeHidden();

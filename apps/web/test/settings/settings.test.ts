@@ -41,6 +41,7 @@ import {
 import * as Settings from "../../src/page/settings/settings";
 import type { Markup } from "../../src/ui/html";
 import { SyncTabsScroll } from "../../src/ui/sdk";
+import { mockWire, run } from "../public/wire";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, renderPath, signedIn, WS } from "../support";
 
 const renderText = async (view: (send: Send<Settings.Message>) => Markup): Promise<string> => {
@@ -260,6 +261,97 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     expect(
       Settings.update(fresh, Settings.Message.ClickedSaveEntity(), entity).commands,
     ).toHaveLength(1);
+  });
+
+  test("saving the business details preserves a Document Defaults draft and syncs shared values", async () => {
+    const route = { _tag: "Settings", ws: WS, section: "documentDefaults" } as const;
+    const defaults = ctxFor({ route });
+    const issuing = ctxFor({ route: { ...route, section: "issuingEntity" } });
+    const loaded = Settings.update(
+      Settings.init(route, defaults).model,
+      Settings.Message.GotWorkspace({ seq: 1, data: sampleWorkspace }),
+      defaults,
+    ).model;
+    const draft = Settings.update(
+      loaded,
+      Settings.Message.ChangedDefaultNote({ value: "draft review" }),
+      defaults,
+    ).model;
+    const other = Settings.update(
+      draft,
+      Settings.Message.OpenedSection({ section: "issuingEntity" }),
+      issuing,
+    );
+    const request = Settings.update(other.model, Settings.Message.ClickedSaveEntity(), issuing);
+    const reopened = Settings.update(
+      request.model,
+      Settings.Message.OpenedSection({ section: "documentDefaults" }),
+      defaults,
+    );
+    const wire = mockWire(() =>
+      Response.json({
+        ...sampleWorkspace,
+        revision: 4,
+        issuingEntity: { ...sampleWorkspace.issuingEntity, name: "Saved company" },
+        defaults: { ...sampleWorkspace.defaults, dueDays: 30, paymentTaxDocumentAutoSend: false },
+      }),
+    );
+    try {
+      const reply = await run(request.commands?.[0]);
+      const saved = Settings.update(reopened.model, reply, defaults).model;
+      expect(saved.defaultsForm.defaultNote).toBe("draft review");
+      expect(saved.defaultsForm.paymentTaxDocumentAutoSend).toBe(false);
+      expect(saved.defaultsForm.dueDays).toBe("30");
+      expect(saved.entityForm.name).toBe("Saved company");
+      expect(saved.entityForm.saving).toBe(false);
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
+  test("promotes a replacement default bank account in the cached list", () => {
+    const route = { _tag: "Settings", ws: WS, section: "bankAccounts" } as const;
+    const ctx = ctxFor({ route });
+    const item = {
+      id: BankAccountId.make("0190a0a0-0000-7000-8000-0000000000a2"),
+      name: "Current",
+      iban: "CZ6508000000192000145399",
+      bic: "GIBACZPX",
+      currency: CurrencyCode.make("CZK"),
+      isDefault: true,
+      revision: 1,
+    };
+    const replacement = {
+      ...item,
+      id: BankAccountId.make("0190a0a0-0000-7000-8000-0000000000a3"),
+      name: "Replacement",
+      isDefault: false,
+    };
+    const loaded = Settings.update(
+      Settings.init(route, ctx).model,
+      Settings.Message.GotBankAccounts({ seq: 1, items: [item, replacement] }),
+      ctx,
+    ).model;
+    const removed = Settings.update(
+      loaded,
+      Settings.Message.RemovedBank({ id: item.id, replacement: replacement.id }),
+      ctx,
+    ).model;
+    const numbering = ctxFor({ route: { ...route, section: "numbering" } });
+    const other = Settings.update(
+      removed,
+      Settings.Message.OpenedSection({ section: "numbering" }),
+      numbering,
+    );
+    const reopened = Settings.update(
+      other.model,
+      Settings.Message.OpenedSection({ section: "bankAccounts" }),
+      ctx,
+    );
+    expect(reopened.model.bankAccounts).toMatchObject({
+      data: [{ ...replacement, isDefault: true }],
+    });
+    expect(reopened.commands).toEqual([]);
   });
 
   test("refreshes cached credentials after a member role changes", () => {
@@ -732,11 +824,26 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       lastUsedAt: null,
       expiresAt: null,
     };
-    model = Settings.update(
+    const pending = Settings.update(
       model,
       Settings.Message.CreatedApiKey({ created: { key: createdKey, secret } }),
       ctx,
+    );
+    expect(pending.commands).toHaveLength(1);
+    expect(pending.model.apiKeys).toEqual({ _tag: "Loading", seq: 2 });
+    const existing = { ...createdKey, id: ApiKeyId.make("y7x4m2p8q1r7"), name: "Existing key" };
+    const stale = Settings.update(
+      pending.model,
+      Settings.Message.GotApiKeys({ seq: 1, items: [existing] }),
+      ctx,
+    );
+    expect(stale.model.apiKeys).toBe(pending.model.apiKeys);
+    model = Settings.update(
+      stale.model,
+      Settings.Message.GotApiKeys({ seq: 2, items: [existing, createdKey] }),
+      ctx,
     ).model;
+    expect(model.apiKeys).toMatchObject({ data: [existing, createdKey] });
     expect(model.apiKeysForm.createdSecret).toBe(secret);
     expect(await renderText((send) => Settings.view(model, ctx, send))).toContain(secret);
 
