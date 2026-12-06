@@ -16,8 +16,17 @@ const Traffic = Schema.Struct({
   url: Schema.optionalKey(Schema.String),
   latestRevision: Schema.optionalKey(Schema.Boolean),
 });
+const Condition = Schema.Struct({
+  type: Schema.String,
+  status: Schema.String,
+});
 const serviceSchema = decode(
   Schema.Struct({
+    metadata: Schema.optionalKey(
+      Schema.Struct({
+        annotations: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
+      }),
+    ),
     status: Schema.Struct({
       url: Schema.NonEmptyString,
       traffic: Schema.Array(Traffic),
@@ -25,9 +34,13 @@ const serviceSchema = decode(
   }),
   "Invalid Cloud Run service status",
 );
+const Conditions = Schema.Array(Condition);
 const revisionSchema = decode(
   Schema.Struct({
-    status: Schema.Struct({ imageDigest: Schema.NonEmptyString }),
+    status: Schema.Struct({
+      imageDigest: Schema.NonEmptyString,
+      conditions: Schema.optionalKey(Conditions),
+    }),
   }),
   "Invalid Cloud Run revision status",
 );
@@ -55,21 +68,21 @@ export function makeCloudRun(options: {
     "describe",
     `kvitbit-${target.stage}-server`,
     ...flags,
-  ]).pipe(
-    Effect.flatMap(json),
-    Effect.flatMap(serviceSchema),
-    Effect.map((value) => value.status),
-  );
+  ]).pipe(Effect.flatMap(json), Effect.flatMap(serviceSchema));
 
   const active = Effect.fn(function* (release: ReleaseManifest, pinned: boolean) {
-    const status = yield* service;
+    const { status } = yield* service;
     yield* assertServingTraffic(status.traffic, release.revision, pinned);
-    yield* verifyImage(release, flags, shell);
+    yield* verifyImage(release, flags, shell, false);
     return status.url;
   });
 
-  const candidate = Effect.fn(function* (release: ReleaseManifest, serving: ReleaseManifest) {
-    const status = yield* service;
+  const candidate = Effect.fn(function* (
+    release: ReleaseManifest,
+    serving: ReleaseManifest,
+    transport: string,
+  ) {
+    const { metadata, status } = yield* service;
     yield* assertServingTraffic(status.traffic, serving.revision, true);
     const tagged = Option.getOrUndefined(
       Arr.findFirst(status.traffic, (entry) => entry.tag === "candidate"),
@@ -81,8 +94,11 @@ export function makeCloudRun(options: {
     ) {
       return yield* failure("Cloud Run candidate tag is missing or carries traffic");
     }
-    yield* verifyImage(release, flags, shell);
-    return tagged.url;
+    const internalOnly =
+      transport === "" &&
+      metadata?.annotations?.["run.googleapis.com/ingress"] === "internal-and-cloud-load-balancing";
+    yield* verifyImage(release, flags, shell, internalOnly);
+    return internalOnly ? undefined : tagged.url;
   });
 
   const smokeActive = Effect.fn(function* (release: ReleaseManifest, pinned: boolean) {
@@ -109,7 +125,9 @@ export function makeCloudRun(options: {
       const transport = yield* config(
         Config.String("KVITBIT_CANDIDATE_PROBE_COMMAND").pipe(Config.withDefault("")),
       );
-      yield* probe(candidate(release, serving), (url) => ready(url, transport, options.fetcher));
+      yield* probe(candidate(release, serving, transport), (url) =>
+        url === undefined ? Effect.void : ready(url, transport, options.fetcher),
+      );
     }),
     active: (release) => smokeActive(release, true),
     observeActive: (release) => smokeActive(release, false),
@@ -137,6 +155,7 @@ const verifyImage = Effect.fn(function* (
   release: ReleaseManifest,
   flags: readonly string[],
   shell: typeof command,
+  requireReady: boolean,
 ) {
   const revision = yield* shell([
     "gcloud",
@@ -149,7 +168,13 @@ const verifyImage = Effect.fn(function* (
   if (Str.split(revision.status.imageDigest, "@").at(-1) !== release.imageDigest) {
     return yield* failure("Cloud Run image differs from the release digest");
   }
+  if (requireReady && !revisionReady(revision.status.conditions ?? [])) {
+    return yield* failure("Cloud Run candidate revision is not Ready");
+  }
 });
+
+const revisionReady = (conditions: readonly (typeof Condition.Type)[]): boolean =>
+  Arr.some(conditions, (entry) => entry.type === "Ready" && entry.status === "True");
 
 type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 
@@ -181,9 +206,9 @@ const staticMount = Effect.fn(function* (
   }
 });
 
-const probe = (
-  check: Effect.Effect<string, ReleaseError>,
-  smoke: (origin: string) => Effect.Effect<unknown, ReleaseError>,
+const probe = <A>(
+  check: Effect.Effect<A, ReleaseError>,
+  smoke: (origin: A) => Effect.Effect<unknown, ReleaseError>,
 ) =>
   check.pipe(
     Effect.flatMap(smoke),
