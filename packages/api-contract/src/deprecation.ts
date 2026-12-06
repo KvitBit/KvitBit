@@ -2,18 +2,25 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware";
 import * as OpenApi from "effect/http-api/OpenApi";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 
-const SunsetDate = Schema.DateTimeUtcFromString.check(
+const withZeroMillis = Str.replace(/(?:\.000)?Z$/, ".000Z");
+
+const UtcSecond = Schema.String.check(
+  Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.000)?Z$/),
+  // DateTime.make can roll an impossible calendar date into the next month.
   Schema.makeFilter(
-    (date) => {
-      const year = DateTime.toDateUtc(date).getUTCFullYear();
-      return year >= 1000 && year <= 9999;
-    },
-    { expected: "a UTC instant with a four-digit year" },
+    (value) =>
+      Option.exists(
+        DateTime.make(value),
+        (date) => DateTime.formatIso(date) === withZeroMillis(value),
+      ),
+    { expected: "a valid UTC calendar date and time" },
   ),
-);
+).pipe(Schema.decodeTo(Schema.DateTimeUtcFromString));
 
 const NoticeUrl = Schema.URLFromString.check(
   Schema.makeFilter((url) => url.protocol === "https:" || url.protocol === "http:", {
@@ -22,8 +29,8 @@ const NoticeUrl = Schema.URLFromString.check(
 );
 
 const Schedule = Schema.Struct({
-  deprecatedAt: Schema.DateTimeUtcFromString,
-  sunset: Schema.optionalKey(Schema.Struct({ at: SunsetDate, notice: NoticeUrl })),
+  deprecatedAt: UtcSecond,
+  sunset: Schema.optionalKey(Schema.Struct({ at: UtcSecond, notice: NoticeUrl })),
 }).check(
   Schema.makeFilter(
     ({ deprecatedAt, sunset }) =>
