@@ -915,11 +915,11 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/send.ts",
-          "sha256": "52e6ffdd60f0618457741c5ae468b270e00cf99ec5121d7622b579ac85514756"
+          "sha256": "ff530e5cbcc4282cfd3395ec554d829df6a276b215f84cfdda2273f1eed5f526"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/steps.ts",
-          "sha256": "71c1915676cb9c90848d9eddd597ed9f5b287366c93943420e215ea7a490bea9"
+          "sha256": "be4e7ffc49801d55cf57777e1f8a90626f57aa6655010888b82fad8395481819"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/jobs.ts",
@@ -947,7 +947,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/record.ts",
-          "sha256": "bfec03be594884970bad0530ee5b32235e0d3ed39c785008ea7ff685d44cdc8c"
+          "sha256": "de6c32e54d520ecc64b1d3633e49a6d9bb4e269615375a6a32b62fd6b6a8784f"
         },
         {
           "path": "formal/outbox/OutboxRecurring.tla",
@@ -1063,11 +1063,11 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/send.ts",
-          "sha256": "52e6ffdd60f0618457741c5ae468b270e00cf99ec5121d7622b579ac85514756"
+          "sha256": "ff530e5cbcc4282cfd3395ec554d829df6a276b215f84cfdda2273f1eed5f526"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/steps.ts",
-          "sha256": "71c1915676cb9c90848d9eddd597ed9f5b287366c93943420e215ea7a490bea9"
+          "sha256": "be4e7ffc49801d55cf57777e1f8a90626f57aa6655010888b82fad8395481819"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/jobs.ts",
@@ -1095,7 +1095,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/record.ts",
-          "sha256": "bfec03be594884970bad0530ee5b32235e0d3ed39c785008ea7ff685d44cdc8c"
+          "sha256": "de6c32e54d520ecc64b1d3633e49a6d9bb4e269615375a6a32b62fd6b6a8784f"
         },
         {
           "path": "formal/outbox/outbox.replay.test.ts",
