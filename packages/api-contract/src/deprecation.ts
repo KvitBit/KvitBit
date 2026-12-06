@@ -22,6 +22,13 @@ const UtcSecond = Schema.String.check(
   ),
 ).pipe(Schema.decodeTo(Schema.DateTimeUtcFromString));
 
+// HTTP-date uses the Internet Message Format year semantics (RFC 9110 §5.6.7).
+const SunsetDate = UtcSecond.check(
+  Schema.makeFilter((date) => DateTime.toDateUtc(date).getUTCFullYear() >= 1900, {
+    expected: "an HTTP date in 1900 or later",
+  }),
+);
+
 const NoticeUrl = Schema.URLFromString.check(
   Schema.makeFilter((url) => url.protocol === "https:" || url.protocol === "http:", {
     expected: "an HTTP or HTTPS migration notice URL",
@@ -30,7 +37,7 @@ const NoticeUrl = Schema.URLFromString.check(
 
 const Schedule = Schema.Struct({
   deprecatedAt: UtcSecond,
-  sunset: Schema.optionalKey(Schema.Struct({ at: UtcSecond, notice: NoticeUrl })),
+  sunset: Schema.optionalKey(Schema.Struct({ at: SunsetDate, notice: NoticeUrl })),
 }).check(
   Schema.makeFilter(
     ({ deprecatedAt, sunset }) =>

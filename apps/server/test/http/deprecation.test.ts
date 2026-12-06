@@ -52,6 +52,19 @@ test("validates the calendar day in both timestamps", () => {
   ).not.toThrow();
 });
 
+test("enforces the HTTP-date minimum year for sunset", () => {
+  const before = "1899-12-31T23:59:59Z";
+  const first = "1900-01-01T00:00:00Z";
+  expect(() =>
+    deprecateEndpoint({ deprecatedAt: before, sunset: { at: before, notice } }),
+  ).toThrow();
+  const annotations = deprecateEndpoint({ deprecatedAt: before, sunset: { at: first, notice } });
+  const response = HttpServerResponse.empty().pipe(
+    addDeprecationHeaders(Context.get(annotations, EndpointDeprecation)),
+  );
+  expect(response.headers["sunset"]).toBe("Mon, 01 Jan 1900 00:00:00 GMT");
+});
+
 class RejectAuthentication extends HttpApiMiddleware.Service<RejectAuthentication>()(
   "test/RejectAuthentication",
   { error: HttpApiError.Unauthorized },
