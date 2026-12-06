@@ -16,6 +16,7 @@ export const settings = {
   "settings.nav.addressBooks": "Adresáře",
   "settings.nav.notifications": "Upozornění",
   "settings.nav.connectedApps": "Připojené aplikace",
+  "settings.nav.importData": "Import dat",
   "settings.nav.dangerZone": "Nebezpečná zóna",
 
   "settings.issuingEntity.title": "Údaje o firmě",

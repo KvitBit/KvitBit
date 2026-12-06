@@ -136,6 +136,7 @@ describe("Routes.toPath / fromPath", () => {
     );
     expect(p({ _tag: "Settings", ws: "acme", section: "connectedApps" })).toBe(
       "/w/acme/settings/connected-apps",
+      "/w/acme/settings/import-data",
     );
     expect(p({ _tag: "Reports", ws: "acme", report: "vat_summary", period: "2026" })).toBe(
       "/w/acme/reports/vat-summary?period=2026",

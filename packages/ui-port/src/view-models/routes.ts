@@ -86,6 +86,7 @@ export const SettingsSection = Schema.Literals([
   "apiKeys",
   "notifications",
   "connectedApps",
+  "importData",
   "dangerZone",
 ]);
 export type SettingsSection = typeof SettingsSection.Type;
