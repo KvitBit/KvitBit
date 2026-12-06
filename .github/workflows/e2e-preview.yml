@@ -43,7 +43,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.head_sha }}
           persist-credentials: false
@@ -81,7 +81,7 @@ jobs:
       KVITBIT_PREVIEW_ID: r${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Checkout trusted control plane
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
@@ -227,7 +227,7 @@ jobs:
           DOCKERFILE
 
       - name: Checkout candidate tests
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.head_sha }}
           path: .kvitbit-candidate

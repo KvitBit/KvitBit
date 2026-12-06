@@ -18,7 +18,7 @@ jobs:
       - name: Complete the prerequisite on release events
         if: inputs.pull-requests-only && github.event_name != 'pull_request'
         run: ":"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: ${{ !inputs.pull-requests-only || github.event_name == 'pull_request' }}
         with:
           fetch-depth: 0
