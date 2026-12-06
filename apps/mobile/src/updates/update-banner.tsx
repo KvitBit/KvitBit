@@ -19,10 +19,6 @@ export function UpdateBannerView(
 
   const kind = props.activity?.kind ?? "idle";
   const { message, action } = updateStatus[kind];
-  const offer =
-    props.prompt.kind === "native-release"
-      ? t("shell.updateNativeAvailable", { version: props.prompt.version })
-      : t("shell.updateAvailable");
   const secondaryAction =
     kind === "idle"
       ? { label: t("shell.updateDismiss"), onPress: props.onDismiss }
@@ -41,7 +37,7 @@ export function UpdateBannerView(
     >
       <Banner
         tone={kind === "error" ? "error" : "info"}
-        text={message === undefined ? offer : local(message)}
+        text={message === undefined ? t("shell.updateAvailable") : local(message)}
         {...(secondaryAction === undefined ? {} : { secondaryAction })}
         {...(action === undefined
           ? {}

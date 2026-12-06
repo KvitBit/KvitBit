@@ -8,17 +8,18 @@ const LatestNativeRelease = Schema.Struct({
   version: Schema.String,
   versionCode: Schema.Int,
   apkUrl: Schema.String,
+  apkSha256: Schema.String,
+  sizeBytes: Schema.Int,
+  obtainiumUrl: Schema.optional(Schema.String),
+  minSupportedVersionCode: Schema.optional(Schema.Int),
+  minSupportedJsApiVersion: Schema.optional(Schema.Int),
 });
 
-export interface NativeUpdateOffer {
-  readonly version: string;
-  readonly versionCode: number;
-  readonly apkUrl: string;
-}
+export type NativeUpdateOffer = typeof LatestNativeRelease.Type;
 
 const versionCodePattern = /^\d+$/;
 
-const readVersionCode = (buildVersion: string | null): number | undefined =>
+export const readVersionCode = (buildVersion: string | null): number | undefined =>
   buildVersion !== null && versionCodePattern.test(buildVersion) ? Number(buildVersion) : undefined;
 
 const nativeUpdateOffer = (
@@ -36,7 +37,7 @@ const nativeUpdateOffer = (
  */
 export type NativeReleaseCheck =
   | { readonly kind: "newer"; readonly offer: NativeUpdateOffer }
-  | { readonly kind: "current" }
+  | { readonly kind: "current"; readonly release?: NativeUpdateOffer }
   | { readonly kind: "unknown" };
 
 const current: NativeReleaseCheck = { kind: "current" };
@@ -64,7 +65,7 @@ export const checkNativeRelease = ({
           Effect.flatMap(HttpClientResponse.schemaBodyJson(LatestNativeRelease)),
         );
         const offer = nativeUpdateOffer(installedBuildVersion, release);
-        return offer === undefined ? current : newer(offer);
+        return offer === undefined ? { kind: "current" as const, release } : newer(offer);
       }).pipe(
         Effect.timeout("15 seconds"),
         Effect.catch((error) =>

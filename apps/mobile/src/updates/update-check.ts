@@ -4,7 +4,6 @@ import type * as HttpClient from "effect/http/HttpClient";
 import type { AppStateStatus } from "react-native";
 import { checkNativeRelease, type NativeReleaseCheck } from "./native-release";
 import { findReadyUpdate, type OtaUpdateSource, type ReadyUpdate } from "./ota-update";
-import { installedByUpdater } from "./updater-install";
 
 /**
  * The app checks when it returns to the foreground at most once per interval
@@ -29,22 +28,20 @@ export interface UpdateCheckPlan {
 
 /**
  * Which checks apply. Web is served fresh by the server. Only Android installs
- * APKs, and an Android app installed by Obtainium or an app store leaves new
- * APKs to that updater. Debug/dev builds skip OTA checks because Metro serves JS.
+ * APKs. Check the release floor even when an external updater handles installation.
+ * Debug/dev builds use Metro and skip the update checks.
  */
 export const planUpdateCheck = ({
   platform,
   otaUpdatesEnabled,
   dev,
-  installingPackageName,
 }: {
   readonly platform: string;
   readonly otaUpdatesEnabled: boolean;
   readonly dev: boolean;
-  readonly installingPackageName: string | null;
 }): UpdateCheckPlan => ({
   otaUpdate: platform !== "web" && otaUpdatesEnabled && !dev,
-  nativeRelease: platform === "android" && !dev && !installedByUpdater(installingPackageName),
+  nativeRelease: platform === "android" && !dev,
 });
 
 /**

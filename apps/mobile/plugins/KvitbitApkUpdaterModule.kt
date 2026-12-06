@@ -29,7 +29,7 @@ import javax.net.ssl.HttpsURLConnection
 
 private val cacheWorker = Executors.newSingleThreadExecutor()
 private val shaPattern = Regex("[0-9a-f]{64}")
-private val apkPattern = Regex("([1-9][0-9]*)-([0-9a-f]{64})\\.apk")
+private val apkPattern = Regex("[1-9][0-9]*\\.apk")
 private val tempPattern = Regex("apk-[0-9]+\\.part")
 private const val CACHE_TTL_MS = 7L * 24 * 60 * 60 * 1000
 private const val INSTALL_ACTION = "com.kvitbit.app.APK_INSTALL_STATUS"
@@ -37,7 +37,7 @@ private const val INSTALL_ACTION = "com.kvitbit.app.APK_INSTALL_STATUS"
 private fun MessageDigest.hex() = digest().joinToString("") { "%02x".format(it) }
 
 private data class ApkIdentity(val version: Int, val sha: String, val size: Long) {
-  val fileName get() = "$version-$sha.apk"
+  val fileName get() = "$version.apk"
 
   companion object {
     fun from(version: Double, sha: String, size: Double): ApkIdentity {
@@ -111,7 +111,9 @@ class KvitbitApkUpdaterModule(private val context: ReactApplicationContext) :
   ReactContextBaseJavaModule(context) {
 
   private val connectivity get() = context.getSystemService(ConnectivityManager::class.java)
-  private val cache get() = File(context.cacheDir, "apk-updates")
+  private val cache get() = File(context.cacheDir, "updates")
+  // Only the cache worker accesses these identities, after verifying the file contents.
+  private val verified = mutableMapOf<String, ApkIdentity>()
   override fun getName() = "KvitbitApkUpdater"
 
   @ReactMethod
@@ -142,6 +144,7 @@ class KvitbitApkUpdaterModule(private val context: ReactApplicationContext) :
       bridge(promise, "APK_DOWNLOAD") {
         val apk = ApkIdentity.from(versionCode, sha256, size)
         val file = cached(apk) ?: download(URL(url), apk, unmeteredOnly)
+        verified[file.name] = apk
         progress(apk, 1.0)
         file.absolutePath
       }
@@ -158,12 +161,15 @@ class KvitbitApkUpdaterModule(private val context: ReactApplicationContext) :
         file.lastModified() < expiresBefore
       ) {
         file.delete()
+        verified.remove(file.name)
       }
     }
     if (target.matchesApk(apk.sha, apk.size)) {
+      verified[target.name] = apk
       target.setLastModified(System.currentTimeMillis())
       return target
     }
+    verified.remove(target.name)
     target.delete()
     return null
   }
@@ -294,14 +300,15 @@ class KvitbitApkUpdaterModule(private val context: ReactApplicationContext) :
       try {
         check(context.packageManager.canRequestPackageInstalls()) { "APK install permission is disabled" }
         val file = File(path).canonicalFile
-        val match = apkPattern.matchEntire(file.name)
-        require(file.parentFile == cache.canonicalFile && match != null) { "APK must be in the update cache" }
+        require(file.parentFile == cache.canonicalFile) { "APK must be in the update cache" }
+        val apk = requireNotNull(verified[file.name]) { "APK must be verified before installation" }
+        require(file.length() == apk.size) { "Cached APK size changed" }
         @Suppress("DEPRECATION")
         val archive = context.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
         require(archive?.packageName == context.packageName &&
-          archive.longVersionCode == match.groupValues[1].toLongOrNull()
+          archive.longVersionCode == apk.version.toLong()
         ) { "Cached APK has an unexpected application ID or version" }
-        stageInstall(file, match.groupValues[2], promise)
+        stageInstall(file, apk.sha, promise)
       } catch (error: Exception) {
         promise.reject("APK_INSTALL", error)
       }

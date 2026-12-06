@@ -67,13 +67,15 @@ describe("UpdateBannerView", () => {
           version: "0.2.0",
           versionCode: 2000,
           apkUrl: "/api/mobile/releases/0.2.0/apk",
+          apkSha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          sizeBytes: 12345,
         }}
         onAccept={() => undefined}
         onDismiss={() => undefined}
       />,
       within,
     );
-    expect(allText(enTree)).toContain("Kvitbit 0.2.0 for Android is available.");
+    expect(allText(enTree)).toContain("A new version is available.");
     expect(allText(enTree)).toContain("Update");
 
     const csTree = hostTree(
@@ -83,13 +85,15 @@ describe("UpdateBannerView", () => {
           version: "0.2.0",
           versionCode: 2000,
           apkUrl: "/api/mobile/releases/0.2.0/apk",
+          apkSha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          sizeBytes: 12345,
         }}
         onAccept={() => undefined}
         onDismiss={() => undefined}
       />,
       (node) => <TestProviders locale="cs">{node}</TestProviders>,
     );
-    expect(allText(csTree)).toContain("Je k dispozici Kvitbit 0.2.0 pro Android.");
+    expect(allText(csTree)).toContain("Je k dispozici nová verze.");
     expect(allText(csTree)).toContain("Aktualizovat");
     expect(allText(csTree)).toContain("Později");
   });
@@ -126,6 +130,8 @@ describe("UpdateBannerView", () => {
           version: "0.2.0",
           versionCode: 2000,
           apkUrl: "/api/mobile/releases/0.2.0/apk",
+          apkSha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          sizeBytes: 12345,
         }}
         activity={{ kind: "error" }}
         onAccept={onAccept}
@@ -214,7 +220,6 @@ describe("startUpdateChecks", () => {
           platform: "android",
           updates: availableUpdates(calls),
           dev: false,
-          installingPackageName: null,
           installedBuildVersion: "1000",
           latestReleaseUrl: "https://kvitbit.com/api/mobile/releases/latest",
           appState: {
@@ -230,6 +235,8 @@ describe("startUpdateChecks", () => {
             version: "0.2.0",
             versionCode: 2000,
             apkUrl: "/api/mobile/releases/0.2.0/apk",
+            apkSha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            sizeBytes: 12345,
           }),
         });
         return Effect.sync(stop);
@@ -238,7 +245,13 @@ describe("startUpdateChecks", () => {
 
     expect(nativeResult).toEqual({
       kind: "newer",
-      offer: { version: "0.2.0", versionCode: 2000, apkUrl: "/api/mobile/releases/0.2.0/apk" },
+      offer: {
+        version: "0.2.0",
+        versionCode: 2000,
+        apkUrl: "/api/mobile/releases/0.2.0/apk",
+        apkSha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        sizeBytes: 12345,
+      },
     });
     expect(calls.check).toBe(0);
 
@@ -248,7 +261,6 @@ describe("startUpdateChecks", () => {
           platform: "android",
           updates: availableUpdates(calls),
           dev: false,
-          installingPackageName: "dev.imranr.obtainium",
           installedBuildVersion: "1000",
           latestReleaseUrl: "https://kvitbit.com/api/mobile/releases/latest",
           appState: {
