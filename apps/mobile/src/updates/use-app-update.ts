@@ -10,7 +10,6 @@ import { readAndroidAppInfo } from "./app-info";
 import {
   checkMobileConfig,
   getUpgradeRequired,
-  reportUpgradeRequired,
   subscribeUpgradeRequired,
   type UpgradeRequired,
 } from "./app-version";
@@ -19,7 +18,7 @@ import {
   type NativeUpdateOffer,
   nextNativeUpdate,
 } from "./native-release";
-import { prepareOptionalApk, releaseRequirement } from "./native-update";
+import { prepareOptionalApk, reportReleaseRequirement } from "./native-update";
 import type { ReadyUpdate } from "./ota-update";
 import {
   dismissUpdatePrompt,
@@ -45,13 +44,7 @@ function useReleaseChecks(versionCode: string | null, initialReadyUpdate: ReadyU
 
   useEffect(() => {
     const onRelease = (check: NativeReleaseCheck) => {
-      const current =
-        check.kind === "newer" ? check.offer : check.kind === "current" ? check.release : undefined;
-      const floor =
-        current === undefined
-          ? undefined
-          : releaseRequirement({ release: current, installedBuildVersion: versionCode });
-      if (floor !== undefined) reportUpgradeRequired(floor);
+      reportReleaseRequirement({ check, installedBuildVersion: versionCode });
       setRelease((previous) => nextNativeUpdate(previous, check));
     };
     return startUpdateChecks({

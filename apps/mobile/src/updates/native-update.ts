@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import type { ApkUpdater } from "./apk-updater";
-import { JS_API_VERSION, type UpgradeRequired } from "./app-version";
-import { type NativeUpdateOffer, readVersionCode } from "./native-release";
+import { JS_API_VERSION, reportUpgradeRequired, type UpgradeRequired } from "./app-version";
+import { type NativeReleaseCheck, type NativeUpdateOffer, readVersionCode } from "./native-release";
 import type { UpdateActivity } from "./update-activity";
 
 export const apkUrl = ({
@@ -102,3 +102,17 @@ export const releaseRequirement = ({
   if (reason === "js" && JS_API_VERSION >= minSupportedJsApiVersion) return;
   return { _tag: "UpgradeRequired", minSupportedVersionCode, minSupportedJsApiVersion, reason };
 };
+
+export function reportReleaseRequirement({
+  check,
+  installedBuildVersion,
+}: {
+  readonly check: NativeReleaseCheck;
+  readonly installedBuildVersion: string | null;
+}) {
+  if (check.kind === "unknown") return;
+  const release = check.kind === "newer" ? check.offer : check.release;
+  if (release === undefined) return;
+  const requirement = releaseRequirement({ release, installedBuildVersion });
+  if (requirement !== undefined) reportUpgradeRequired(requirement);
+}

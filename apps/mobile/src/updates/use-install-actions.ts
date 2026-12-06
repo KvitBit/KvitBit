@@ -8,9 +8,14 @@ import { useEffect, useEffectEvent, useRef } from "react";
 import { AppState } from "react-native";
 import { fromMobilePromise } from "../runtime/request-intent";
 import type { ApkUpdater } from "./apk-updater";
-import type { UpgradeRequired } from "./app-version";
+import { getUpgradeRequired, type UpgradeRequired } from "./app-version";
 import { checkNativeRelease, type NativeUpdateOffer, nextNativeUpdate } from "./native-release";
-import { apkUrl, compatibleApk, installVerifiedApk } from "./native-update";
+import {
+  apkUrl,
+  compatibleApk,
+  installVerifiedApk,
+  reportReleaseRequirement,
+} from "./native-update";
 import { type ReadyUpdate, reloadIntoUpdate, reloadRequiredUpdate } from "./ota-update";
 import type { UpdatePrompt } from "./update-prompt";
 import { useUpdateAction } from "./use-update-action";
@@ -42,16 +47,18 @@ export function useInstallActions(context: InstallContext) {
     activity,
     clear: () => setActivity({ kind: "idle" }),
     accept: (prompt: UpdatePrompt | undefined, ready: ReadyUpdate | undefined) => {
-      if (requirement?.reason === "native")
-        return run(installRequiredNative(context, requirement, nativeInstall));
-      if (requirement?.reason === "js") return run(reloadRequiredUpdate(Updates, ready));
+      const current = getUpgradeRequired() ?? requirement;
+      if (current?.reason === "native")
+        return run(installRequiredNative(context, current, nativeInstall));
+      if (current?.reason === "js") return run(reloadRequiredUpdate(Updates, ready));
       if (prompt?.kind === "native-release") return run(nativeInstall(prompt));
       if (prompt !== undefined) run(reloadIntoUpdate(Updates));
     },
     fallback: (prompt: UpdatePrompt | undefined) => {
       const offer = fallbackOffer(context, prompt);
       if (offer !== undefined)
-        return () => run(openBrowser(apkUrl({ offer, origin: context.origin })));
+        return () =>
+          run(openBrowser(eligibleBrowserUrl({ offer, origin: context.origin, requirement })));
       if (requirement === undefined || activity.kind !== "error") return;
       return () => run(openBrowser(new URL("/android", context.origin).href));
     },
@@ -63,11 +70,11 @@ function useNativeInstall(
   { setActivity, run }: ReturnType<typeof useUpdateAction>,
 ) {
   const pending = useRef<NativeUpdateOffer | undefined>(undefined);
-  const latestRequirement = useRef(requirement);
-  useEffect(() => {
-    latestRequirement.current = requirement;
-  }, [requirement]);
+
   const install = Effect.fnUntraced(function* (offer: NativeUpdateOffer, resume = false) {
+    const offerStillEligible = () => canResume(offer, getUpgradeRequired() ?? requirement);
+    if (!offerStillEligible())
+      return yield* NativeUpdateError.make({ reason: "release-unavailable" });
     if (updater === undefined) {
       yield* openBrowser(apkUrl({ offer, origin }));
       return;
@@ -78,7 +85,7 @@ function useNativeInstall(
       origin,
       reportActivity: setActivity,
       resume,
-      offerStillEligible: () => canResume(offer, latestRequirement.current),
+      offerStillEligible,
     });
     if (result === "denied")
       return yield* NativeUpdateError.make({ reason: "permission-declined" });
@@ -94,7 +101,8 @@ function useNativeInstall(
   const resumeOnForeground = useEffectEvent(() => {
     const offer = pending.current;
     pending.current = undefined;
-    if (offer !== undefined && canResume(offer, requirement)) run(install(offer, true));
+    if (offer !== undefined && canResume(offer, getUpgradeRequired() ?? requirement))
+      run(install(offer, true));
     else setActivity({ kind: "idle" });
   });
 
@@ -124,7 +132,7 @@ const installRequiredNative = Effect.fn("installRequiredNative")(function* (
     );
   }
   const offer = yield* findRequiredRelease(context, required);
-  const compatible = compatibleApk({ requirement: required, offer });
+  const compatible = compatibleApk({ requirement: getUpgradeRequired() ?? required, offer });
   if (compatible === undefined) {
     return yield* NativeUpdateError.make({ reason: "release-unavailable" });
   }
@@ -170,6 +178,7 @@ const findRequiredRelease = Effect.fnUntraced(function* (
     // @effect-diagnostics-next-line strictEffectProvide:off
     Effect.provide(FetchHttpClient.layer),
   );
+  reportReleaseRequirement({ check, installedBuildVersion: versionCode });
   if (check.kind === "newer") setRelease(check.offer);
   return nextNativeUpdate(undefined, check);
 });
@@ -182,3 +191,17 @@ function fallbackOffer({ requirement, release }: InstallContext, prompt: UpdateP
 }
 
 const openBrowser = (url: string) => fromMobilePromise(() => Linking.openURL(url));
+
+function eligibleBrowserUrl({
+  offer,
+  origin,
+  requirement,
+}: {
+  readonly offer: NativeUpdateOffer;
+  readonly origin: string;
+  readonly requirement: UpgradeRequired | undefined;
+}) {
+  return canResume(offer, getUpgradeRequired() ?? requirement)
+    ? apkUrl({ offer, origin })
+    : new URL("/android", origin).href;
+}

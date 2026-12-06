@@ -1,9 +1,11 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
+import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import { act } from "react";
 import { AppState, type AppStateStatus, NativeModules } from "react-native";
 import { clientRoot, waitForRender } from "../testing/client-root";
 import type { UpgradeRequired } from "./app-version";
+import * as appVersion from "./app-version";
 import { expoUpdatesStandIn } from "./expo-updates-stand-in";
 
 mock.module("expo-updates", () => expoUpdatesStandIn);
@@ -43,11 +45,24 @@ function Probe({ requirement }: { readonly requirement?: UpgradeRequired }) {
 function nativeFixture(installingPackageName: string | null, releasesAvailable = true) {
   const calls: unknown[] = [];
   let permissionGranted = false;
+  let requestPermission = () => Promise.resolve(permissionGranted);
+  let currentRequirement: UpgradeRequired | undefined;
+  let latestRelease = releasesAvailable
+    ? Response.json(release)
+    : new Response(null, { status: 503 });
+  const getRequirement = spyOn(appVersion, "getUpgradeRequired").mockImplementation(
+    () => currentRequirement,
+  );
+  const reportRequirement = spyOn(appVersion, "reportUpgradeRequired").mockImplementation(
+    (value) => {
+      currentRequirement = value;
+    },
+  );
   const native = {
     isOnUnmeteredNetwork: () => Promise.resolve(false),
     getCachedApkPath: () => Promise.resolve(path),
     downloadAndVerifyApk: () => Promise.reject(new Error("The APK is already verified")),
-    canRequestPackageInstalls: () => Promise.resolve(permissionGranted),
+    canRequestPackageInstalls: () => requestPermission(),
     openInstallPermissionSettings: () => {
       calls.push("settings");
       return Promise.resolve(true);
@@ -80,20 +95,27 @@ function nativeFixture(installingPackageName: string | null, releasesAvailable =
   const respond = (input: string | Request | URL) => {
     const url = input instanceof Request ? input.url : String(input);
     if (!Str.endsWith("/releases/latest")(url)) return Promise.resolve(Response.json({}));
-    return Promise.resolve(
-      releasesAvailable ? Response.json(release) : new Response(null, { status: 503 }),
-    );
+    return Promise.resolve(latestRelease.clone());
   };
   const fetch = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(respond, { preconnect: globalThis.fetch.preconnect }),
   );
   return {
     calls,
+    fetch,
+    setRelease: (response: Response) => {
+      latestRelease = response;
+    },
+    setPermission: (probe: () => Promise<boolean>) => {
+      requestPermission = probe;
+    },
     foreground: () => {
       permissionGranted = true;
       for (const listener of listeners) listener("active");
     },
     restore: () => {
+      getRequirement.mockRestore();
+      reportRequirement.mockRestore();
       fetch.mockRestore();
       appState.mockRestore();
       Reflect.deleteProperty(NativeModules, "KvitbitAppInfo");
@@ -167,6 +189,53 @@ describe("mobile update controller", () => {
       await pressUpdate();
       await waitForState("none:error");
       expect(root.container().querySelector('[aria-label="Download in browser"]')).not.toBeNull();
+      expect(fixture.calls).toEqual([]);
+    } finally {
+      await root.render(null);
+      fixture.restore();
+    }
+  });
+  test("applies the higher floor returned by a manual retry before selecting its APK", async () => {
+    const fixture = nativeFixture(null, false);
+    fixture.setPermission(() => Promise.resolve(true));
+    try {
+      await root.render(<Probe requirement={required} />);
+      await waitForRender({
+        check: () =>
+          Arr.some(fixture.fetch.mock.calls, ([input]) =>
+            Str.endsWith("/releases/latest")(input instanceof Request ? input.url : String(input)),
+          ),
+        attempts: 100,
+        label: "launch release lookup",
+      });
+      fixture.setRelease(Response.json({ ...release, minSupportedVersionCode: 25 }));
+      await pressUpdate();
+      await waitForState("none:error");
+      expect(appVersion.getUpgradeRequired()?.minSupportedVersionCode).toBe(25);
+      expect(fixture.calls).toEqual([]);
+    } finally {
+      await root.render(null);
+      fixture.restore();
+    }
+  });
+
+  test("reads the raised floor before calling Android even when permission resolves first", async () => {
+    const fixture = nativeFixture(null);
+    const permission = Promise.withResolvers<boolean>();
+    const started = Promise.withResolvers<void>();
+    fixture.setPermission(() => {
+      started.resolve();
+      return permission.promise;
+    });
+    try {
+      await root.render(<Probe requirement={required} />);
+      await pressUpdate();
+      await started.promise;
+      await act(() => {
+        permission.resolve(true);
+        appVersion.reportUpgradeRequired({ ...required, minSupportedVersionCode: 21 });
+      });
+      await waitForState("none:error");
       expect(fixture.calls).toEqual([]);
     } finally {
       await root.render(null);
