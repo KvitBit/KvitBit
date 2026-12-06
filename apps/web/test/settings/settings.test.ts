@@ -176,7 +176,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     expect(retried.model.workspace).toBe(loaded.workspace);
   });
 
-  test("scopes Settings state to the active workspace, viewer and role", () => {
+  test("scopes Settings state to the active workspace, viewer, role and closure", () => {
     const numbering = ctxFor({ route: { _tag: "Settings", ws: WS, section: "numbering" } });
     const team = ctxFor({ route: { _tag: "Settings", ws: WS, section: "team" } });
     const other = ctxFor({
@@ -195,12 +195,90 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
 
     const member = { ...numbering, workspace: { ...DEMO_WORKSPACE, role: "member" as const } };
     expect(Settings.instanceKey(member)).not.toBe(Settings.instanceKey(numbering));
+    const closed = { ...numbering, workspace: { ...DEMO_WORKSPACE, closed: true } };
+    expect(Settings.instanceKey(closed)).not.toBe(Settings.instanceKey(numbering));
     if (signedIn._tag !== "SignedIn") throw new Error("Expected signed-in fixture");
     const otherViewer = {
       ...numbering,
       session: { ...signedIn, user: { ...signedIn.user, id: "another viewer" } },
     };
     expect(Settings.instanceKey(otherViewer)).not.toBe(Settings.instanceKey(numbering));
+  });
+
+  test("refreshes the workspace revision after saving a series and retains the draft on failure", () => {
+    const route = { _tag: "Settings", ws: WS, section: "issuingEntity" } as const;
+    const entity = ctxFor({ route });
+    const numbering = ctxFor({ route: { ...route, section: "numbering" } });
+    const started = Settings.init(route, entity);
+    const loaded = Settings.update(
+      started.model,
+      Settings.Message.GotWorkspace({ seq: 1, data: sampleWorkspace }),
+      entity,
+    ).model;
+    const series = Settings.update(
+      loaded,
+      Settings.Message.OpenedSection({ section: "numbering" }),
+      numbering,
+    ).model;
+    const [item] = workspaceFixture("numbering-series", Schema.NonEmptyArray(NumberingSeriesView));
+    const saved = Settings.update(series, Settings.Message.SavedSeries({ item }), numbering);
+    expect(saved.model.workspace).toEqual({ _tag: "Refreshing", seq: 2, data: sampleWorkspace });
+    const reopened = Settings.update(
+      saved.model,
+      Settings.Message.OpenedSection({ section: "issuingEntity" }),
+      entity,
+    ).model;
+    const draft = Settings.update(
+      reopened,
+      Settings.Message.ChangedEntityField({ field: "name", value: "New name" }),
+      entity,
+    ).model;
+    expect(
+      Settings.update(draft, Settings.Message.ClickedSaveEntity(), entity).commands,
+    ).toBeUndefined();
+
+    const failure = failureFromUnknown(new Error("offline"));
+    const failed = Settings.update(
+      draft,
+      Settings.Message.FailedWorkspace({ seq: 2, failure }),
+      entity,
+    ).model;
+    expect(failed.workspace).toMatchObject({ data: sampleWorkspace });
+    expect(failed.refreshFailures.workspace).toEqual(failure);
+    expect(
+      Settings.update(failed, Settings.Message.ClickedSaveEntity(), entity).commands,
+    ).toBeUndefined();
+
+    const retry = Settings.update(failed, Settings.Message.ClickedRetry(), entity);
+    expect(retry.model.workspace).toMatchObject({ _tag: "Refreshing", seq: 3 });
+    const fresh = Settings.update(
+      retry.model,
+      Settings.Message.GotWorkspace({ seq: 3, data: { ...sampleWorkspace, revision: 4 } }),
+      entity,
+    ).model;
+    expect(fresh.entityForm.name).toBe("New name");
+    expect(
+      Settings.update(fresh, Settings.Message.ClickedSaveEntity(), entity).commands,
+    ).toHaveLength(1);
+  });
+
+  test("refreshes cached credentials after a member role changes", () => {
+    const route = { _tag: "Settings", ws: WS, section: "team" } as const;
+    const ctx = ctxFor({ route });
+    const started = Settings.init(route, ctx).model;
+    const cached = {
+      ...started,
+      apiKeys: { _tag: "Loaded", seq: 1, data: [] } as const,
+      connectedApps: { _tag: "Loaded", seq: 1, data: [] } as const,
+    };
+    const updated = Settings.update(
+      cached,
+      Settings.Message.UpdatedMemberRole({ userId: UserId.make(DEMO_USER.id), role: "member" }),
+      ctx,
+    );
+    expect(updated.model.apiKeys).toEqual({ _tag: "Refreshing", seq: 2, data: [] });
+    expect(updated.model.connectedApps).toEqual({ _tag: "Refreshing", seq: 2, data: [] });
+    expect(updated.commands).toHaveLength(2);
   });
 
   test("renders the Mobile More hub when route._tag === More", async () => {
@@ -399,6 +477,19 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     const ctx = ctxFor({ route, locale: "en" });
     let { model } = Settings.init(route, ctx);
 
+    model = Settings.update(
+      model,
+      Settings.Message.GotBranding({
+        seq: 1,
+        data: {
+          ...sampleWorkspace.branding,
+          revision: sampleWorkspace.revision,
+          resolvedTheme: null,
+        },
+      }),
+      ctx,
+    ).model;
+
     const classicHtml = await renderText((send) => Settings.view(model, ctx, send));
     expect(classicHtml).toContain('data-slot="pdf-mini-classic"');
     expect(classicHtml).not.toContain('data-slot="pdf-mini-modern"');
@@ -543,6 +634,11 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     const route: Settings.Route = { _tag: "Settings", ws: WS, section: "reminders" };
     const ctx = ctxFor({ route, locale: "en" });
     let { model } = Settings.init(route, ctx);
+    model = Settings.update(
+      model,
+      Settings.Message.GotWorkspace({ seq: 1, data: sampleWorkspace }),
+      ctx,
+    ).model;
     model = Settings.update(
       model,
       Settings.Message.ChangedNewReminderOffset({ value: "14" }),

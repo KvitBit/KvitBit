@@ -214,6 +214,10 @@ export type AddressBookDraft = typeof AddressBookDraft.Type;
 export const Model = Schema.Struct({
   route: Route,
   importWizard: Wizard,
+  refreshFailures: Schema.Struct({
+    workspace: Schema.NullOr(Failure),
+    branding: Schema.NullOr(Failure),
+  }),
   workspace: Remote.remoteSchema(WorkspaceDetail),
   addressBooks: AddressBookView.pipe(Schema.Array, Remote.remoteSchema),
   contactsBackend: Remote.remoteSchema(ContactsBackendSetting),
@@ -253,6 +257,18 @@ export const Model = Schema.Struct({
   actionFailure: Schema.NullOr(Failure),
 });
 export type Model = typeof Model.Type;
+
+export const isAwaitingRevision: {
+  (key: "workspace" | "branding"): (model: Model) => boolean;
+  (model: Model, key: "workspace" | "branding"): boolean;
+} = Fn.dual(
+  2,
+  (model: Model, key: "workspace" | "branding") =>
+    model[key]._tag !== "Loaded" || model.refreshFailures[key] !== null,
+);
+
+export const isInitialRead = (remote: Remote.Remote<unknown>): boolean =>
+  remote._tag === "Idle" || remote._tag === "Loading";
 
 type SettingsRead =
   | "workspace"
@@ -540,7 +556,10 @@ export const Message = UiSchema.TaggedEnum({
   FailedWebhookAction: { failure: Failure },
 
   // Shared
-  FailedAction: { failure: Failure },
+  FailedAction: {
+    failure: Failure,
+    section: Schema.optionalKey(RouteCases.Settings.fields.section),
+  },
   ClickedRetry: {},
 });
 export type Message = typeof Message.Type;

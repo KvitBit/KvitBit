@@ -183,7 +183,7 @@ const overrideHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
     }),
   }) satisfies Partial<UpdateHandlers>;
 
-const webhookDraftHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId | undefined) => {
+const webhookDraftHandlers = (model: Model, wsId: WorkspaceId | undefined) => {
   const draft = model.webhooksForm.draft;
   const editDraft = (next: (d: ViewModels.WebhookDraft) => ViewModels.WebhookDraft) => ({
     model: draft === null ? model : withForm(model, { draft: next(draft) }),
@@ -215,10 +215,7 @@ const webhookDraftHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId 
           draft: null,
           saving: false,
           showErrors: false,
-          secret:
-            ctx.route._tag === "Settings" && ctx.route.section === "notifications"
-              ? created.secret
-              : null,
+          secret: created.secret,
         }),
         webhooks: mapWebhooks(model, (webhooks) =>
           ViewModels.upsertWebhook({ webhooks, webhook: created.webhook }),
@@ -285,7 +282,13 @@ const webhookActionHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId
       outMessage: Intent_.toast(t.t("workspace.webhooks.secret.copied")),
     }),
     FailedWebhookAction: ({ failure }) => ({
-      model: { ...withForm(model, { busyId: null, saving: false }), actionFailure: failure },
+      model: {
+        ...withForm(model, { busyId: null, saving: false }),
+        actionFailure:
+          ctx.route._tag === "Settings" && ctx.route.section === "notifications"
+            ? failure
+            : model.actionFailure,
+      },
     }),
   } satisfies Partial<UpdateHandlers>;
 };
@@ -303,7 +306,7 @@ const webhookLoadHandlers = (model: Model) =>
 const notificationsHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId | undefined) => ({
   ...overrideHandlers(model, wsId),
   ...webhookLoadHandlers(model),
-  ...webhookDraftHandlers(model, ctx, wsId),
+  ...webhookDraftHandlers(model, wsId),
   ...webhookActionHandlers(model, ctx, wsId),
 });
 

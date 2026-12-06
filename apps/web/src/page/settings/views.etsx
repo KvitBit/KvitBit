@@ -64,6 +64,8 @@ import {
   type BrandingImageKind,
   type BrandingImageSlot,
   canEditSettings,
+  isAwaitingRevision,
+  isInitialRead,
   Message,
   type Model,
   SETTINGS_SECTIONS,
@@ -157,7 +159,7 @@ const viewIssuingEntity = (model: Model, ctx: PageContext, send: Send<Message>):
   const editable = canEditSettings(ctx);
   const f = model.entityForm;
 
-  if (model.workspace._tag === "Loading") {
+  if (isInitialRead(model.workspace)) {
     return (
       <Card>
         <CardTitle
@@ -199,6 +201,7 @@ const viewIssuingEntity = (model: Model, ctx: PageContext, send: Send<Message>):
                   label={t.t("common.action.saveChanges")}
                   variant="primary"
                   busy={f.saving}
+                  disabled={isAwaitingRevision(model, "workspace")}
                   onClick={send(Message.ClickedSaveEntity())}
                 />,
               ]
@@ -390,6 +393,7 @@ const viewTaxRegime = (model: Model, ctx: PageContext, send: Send<Message>): Mar
                   label={sCopy(ctx.locale, "tax.schedule")}
                   variant="primary"
                   busy={model.taxForm.saving}
+                  disabled={isAwaitingRevision(model, "workspace")}
                   onClick={send(Message.ClickedAskChangeTaxRegime())}
                 />
               </CardActions>,
@@ -441,6 +445,7 @@ const viewTaxRegime = (model: Model, ctx: PageContext, send: Send<Message>): Mar
                 <Button
                   label={t.t("common.action.confirm")}
                   variant="primary"
+                  disabled={isAwaitingRevision(model, "workspace")}
                   onClick={send(Message.ClickedConfirmTaxRegime())}
                 />,
               ]}
@@ -552,7 +557,7 @@ const viewBankAccountList = (
 ): Markup => (
   <Card>
     <CardTitle title={t.t("settings.bankAccounts.title")} />
-    {model.bankAccounts._tag === "Loading"
+    {isInitialRead(model.bankAccounts)
       ? [
           <SkeletonTable
             headers={[
@@ -566,7 +571,13 @@ const viewBankAccountList = (
           />,
         ]
       : rows.length === 0
-        ? [<EmptyState title={t.t("settings.bankAccounts.empty")} />]
+        ? [
+            model.bankAccounts._tag === "Failed" ? (
+              []
+            ) : (
+              <EmptyState title={t.t("settings.bankAccounts.empty")} />
+            ),
+          ]
         : [viewBankAccountTable(send, t, editable, rows)]}
   </Card>
 );
@@ -731,6 +742,7 @@ const viewBrandingTemplate = (
   t: ReturnType<typeof translator>,
   editable: boolean,
   f: Model["brandingForm"],
+  saveDisabled: boolean,
 ): Markup => (
   <Card>
     <CardTitle
@@ -742,6 +754,7 @@ const viewBrandingTemplate = (
                 label={t.t("common.action.saveChanges")}
                 variant={"primary"}
                 busy={f.saving}
+                disabled={saveDisabled}
                 onClick={send(Message.ClickedSaveBranding())}
               />,
             ]
@@ -990,7 +1003,7 @@ const viewBranding = (model: Model, ctx: PageContext, send: Send<Message>): Mark
       }
     >
       <div class={ui.stack}>
-        {viewBrandingTemplate(ctx, send, t, editable, f)}
+        {viewBrandingTemplate(ctx, send, t, editable, f, isAwaitingRevision(model, "branding"))}
         {viewBrandingImages(model, ctx, send, t, editable, brandingData, ws)}
       </div>
       {viewBrandingPreview(model, ctx, send, t, f, brandingData, ws)}
@@ -1010,7 +1023,7 @@ const viewNumberingList = (
 ): Markup => (
   <Card>
     <CardTitle title={t.t("settings.numbering.title")} />
-    {model.series._tag === "Loading"
+    {isInitialRead(model.series)
       ? [
           <SkeletonTable
             headers={[
@@ -1241,6 +1254,7 @@ const viewDocumentDefaults = (model: Model, ctx: PageContext, send: Send<Message
                   label={t.t("common.action.saveChanges")}
                   variant="primary"
                   busy={f.saving}
+                  disabled={isAwaitingRevision(model, "workspace")}
                   onClick={send(Message.ClickedSaveDefaults())}
                 />,
               ]
@@ -1353,6 +1367,7 @@ const viewReminders = (model: Model, ctx: PageContext, send: Send<Message>): Mar
                   label={t.t("common.action.saveChanges")}
                   variant="primary"
                   busy={f.saving}
+                  disabled={isAwaitingRevision(model, "workspace")}
                   onClick={send(Message.ClickedSaveReminders())}
                 />,
               ]
@@ -1465,7 +1480,7 @@ const viewTeamMembers = (
       ]}
     />
     {isOwner ? [<p class={cn(ui.small, ui.muted)}>{t.t("settings.team.lastOwner")}</p>] : []}
-    {model.members._tag === "Loading"
+    {isInitialRead(model.members)
       ? [
           <SkeletonTable
             headers={[
@@ -1792,7 +1807,7 @@ const viewApiKeyList = (
       ]}
     />
     <p class={ui.muted}>{t.t("settings.apiKeys.intro")}</p>
-    {model.apiKeys._tag === "Loading"
+    {isInitialRead(model.apiKeys)
       ? [
           <SkeletonTable
             headers={[
@@ -1806,7 +1821,13 @@ const viewApiKeyList = (
           />,
         ]
       : rows.length === 0
-        ? [<EmptyState title={t.t("settings.apiKeys.empty")} />]
+        ? [
+            model.apiKeys._tag === "Failed" ? (
+              []
+            ) : (
+              <EmptyState title={t.t("settings.apiKeys.empty")} />
+            ),
+          ]
         : [
             <Table<ApiKeyView>
               caption={t.t("settings.apiKeys.title")}
@@ -1997,7 +2018,7 @@ const viewConnectedAppsList = (
   <Card>
     <CardTitle title={t.t("settings.connectedApps.title")} />
     <p class={ui.muted}>{t.t("settings.connectedApps.intro")}</p>
-    {model.connectedApps._tag === "Loading"
+    {isInitialRead(model.connectedApps)
       ? [
           <SkeletonTable
             headers={[
@@ -2011,7 +2032,13 @@ const viewConnectedAppsList = (
           />,
         ]
       : rows.length === 0
-        ? [<EmptyState title={t.t("settings.connectedApps.empty")} />]
+        ? [
+            model.connectedApps._tag === "Failed" ? (
+              []
+            ) : (
+              <EmptyState title={t.t("settings.connectedApps.empty")} />
+            ),
+          ]
         : [
             <Table<ConnectedAppView>
               caption={t.t("settings.connectedApps.title")}
@@ -2260,29 +2287,35 @@ const sectionFailure = (
 ) =>
   Arr.flatMap(settingsReads(section), (key) => {
     const read = model[key];
-    return read._tag === "Failed"
-      ? [
+    const failure = read._tag === "Failed" ? read.failure : revisionRefreshFailure(model, key);
+    return failure === null
+      ? []
+      : [
           <Banner
             tone="error"
-            text={textOf(t, read.failure.text)}
+            text={textOf(t, failure.text)}
             action={
               <Button label={t.t("common.action.retry")} onClick={send(Message.ClickedRetry())} />
             }
           />,
-        ]
-      : [];
+        ];
   });
+
+const revisionRefreshFailure = (model: Model, key: keyof Model) => {
+  if (key !== "workspace" && key !== "branding") return null;
+  return Remote.isPending(model[key]) ? null : model.refreshFailures[key];
+};
 
 export const viewSettingsPage: {
   (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
   (model: Model, ctx: PageContext, send: Send<Message>): Markup;
 } = Fn.dual(3, (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
-  if (model.route._tag === "More") return viewMoreHub(ctx);
+  if (ctx.route._tag === "More") return viewMoreHub(ctx);
 
   const t = translator(ctx.locale);
   const workspace = ctx.workspace;
   const section: SettingsSection =
-    model.route._tag === "Settings" ? model.route.section : "issuingEntity";
+    ctx.route._tag === "Settings" ? ctx.route.section : "issuingEntity";
   const editable = canEditSettings(ctx);
   const subtitle = workspace === null ? undefined : { subtitle: workspace.name };
 
@@ -2305,7 +2338,9 @@ export const viewSettingsPage: {
             />,
           ]}
       {!editable ? [<Banner tone="info" text={t.t("settings.readOnly")} />] : []}
-      {model.actionFailure !== null
+      {model.actionFailure !== null &&
+      model.route._tag === "Settings" &&
+      model.route.section === section
         ? [<Banner tone="error" text={textOf(t, model.actionFailure.text)} />]
         : []}
       {body}

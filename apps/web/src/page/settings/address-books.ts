@@ -366,7 +366,7 @@ const startLoads = ({
 });
 
 const addressBookHandlers = (model: Model, ctx: PageContext, id: WorkspaceId | undefined) => {
-  const onSection = model.route._tag === "Settings" && model.route.section === "addressBooks";
+  const onSection = ctx.route._tag === "Settings" && ctx.route.section === "addressBooks";
   const canEdit = onSection && canEditSettings(ctx);
   return {
     ...bookLoadHandlers(model, onSection, canManageWorkspaceSettings(ctx), id),
