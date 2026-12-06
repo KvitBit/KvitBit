@@ -68,7 +68,7 @@
     "crapload:changed": "bun node_modules/crapload/src/cli.ts --config crapload.config.json --no-coverage --changed",
     "crapload:crap": "bun scripts/crapload-crap.ts",
     "prepare": "if [ -f .githooks/install.sh ]; then sh .githooks/install.sh; fi",
-    "test:static-checks": "bun test scripts/check-changed.test.ts scripts/crapload-config.test.ts scripts/check-migration-compat.test.ts",
+    "test:static-checks": "bun test scripts/check-changed.test.ts scripts/crapload-config.test.ts scripts/check-migration-compat.test.ts scripts/check-openapi-compat.test.ts",
     "check:cycles": "bun scripts/check-import-cycles.mjs apps packages infra formal scripts lint"
   },
   "devDependencies": {

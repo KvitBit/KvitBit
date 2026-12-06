@@ -199,6 +199,7 @@
         "apps/server/test/runtime/google-oauth-config.test.ts",
         "infra/alchemy/src/**",
         "infra/alchemy/alchemy.run.ts",
+        "infra/alchemy/test/release.test.ts",
         "infra/alchemy/test/selfhost.test.ts",
         ".github/workflows/deploy.yml"
       ],
@@ -347,7 +348,8 @@
         "formal/toolchain/**",
         "formal/release/**",
         "infra/alchemy/src/release/ledger.ts",
-        "infra/alchemy/src/release/orchestrator.ts"
+        "infra/alchemy/src/release/orchestrator.ts",
+        "infra/alchemy/test/release.test.ts"
       ],
       "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
       "outputs": []
@@ -359,7 +361,8 @@
         "formal/toolchain/**",
         "formal/release/**",
         "infra/alchemy/src/release/ledger.ts",
-        "infra/alchemy/src/release/orchestrator.ts"
+        "infra/alchemy/src/release/orchestrator.ts",
+        "infra/alchemy/test/release.test.ts"
       ],
       "passThroughEnv": ["JAVA_HOME", "TLA2TOOLS"],
       "outputs": []
@@ -371,7 +374,8 @@
         "formal/toolchain/**",
         "formal/release/release.replay.test.ts",
         "infra/alchemy/src/release/ledger.ts",
-        "infra/alchemy/src/release/orchestrator.ts"
+        "infra/alchemy/src/release/orchestrator.ts",
+        "infra/alchemy/test/release.test.ts"
       ],
       "outputs": []
     },
@@ -489,6 +493,9 @@
         "scripts/check-import-cycles.mjs",
         "scripts/crapload-config.test.ts",
         "scripts/check-migration-compat*.ts",
+        "scripts/check-openapi-compat*.ts",
+        "scripts/check-schema-backcompat.ts",
+        "packages/api-contract/src/**",
         "scripts/coverage.ts",
         "scripts/crapload-crap.ts",
         "crapload.config.json",
