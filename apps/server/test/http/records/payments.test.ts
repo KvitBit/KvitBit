@@ -32,12 +32,13 @@ let owner: TestUser;
 let member: MemberCaller;
 let wsBase: string;
 let documentId: DocumentId;
+let customerId: ContactId;
 let expenseId: string;
 
 beforeEach(async () => {
   h = makeHarness();
   owner = h.addUser("Olga");
-  member = await h.createWorkspace(owner);
+  member = await h.createWorkspace(owner, { name: "Alfa s.r.o.", taxRegime: "vat_payer" });
   wsBase = `/api/v1/workspaces/${member.workspaceId}`;
 
   const seeded = await h.run(
@@ -70,6 +71,7 @@ beforeEach(async () => {
     }),
   );
   documentId = seeded.documentId;
+  customerId = seeded.contactId;
 
   const expInit = json({
     supplier: { contact: seeded.contactId },
@@ -143,6 +145,38 @@ describe("payments group", () => {
     expect(listed.status).toBe(200);
     const items = decodeIds(await listed.json());
     expect(Arr.map(items, (p) => p.id)).toEqual([body.payment.id]);
+  });
+
+  test("record for a Proforma returns the issued Payment Tax Document", async () => {
+    const proforma = await h.run(
+      Effect.flatMap(Documents, (documents) =>
+        documents.issue(member, {
+          input: {
+            kind: "proforma",
+            contact: customerId,
+            issuedOn: IsoDate.make("2026-11-20"),
+            due: { inDays: 14 },
+            lines: [
+              {
+                description: "Služba",
+                quantity: BigDecimal.fromStringUnsafe("1"),
+                unitPrice: BigDecimal.fromStringUnsafe("1000"),
+              },
+            ],
+          },
+        }),
+      ),
+    );
+    const res = await postPayment({
+      target: { document: proforma.id },
+      amount: { amount: "400", currency: "CZK" },
+      paidOn: "2026-11-21",
+      method: "bank_transfer",
+    });
+    expect(res.status).toBe(201);
+    expect(await res.json()).toMatchObject({
+      issued: [{ kind: "payment_tax_document", lines: [{ quantity: "1" }] }],
+    });
   });
 
   test("record for expense, listForExpense, and remove returns 204", async () => {

@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as Predicate from "effect/Predicate";
 import { requestOptions, setLocation } from "../conventions";
+import { jsonizeDocumentView } from "./documents/jsonize";
 import { jsonizePayment } from "./records/json";
 
 export const PaymentsGroupLive = HttpApiBuilder.group(
@@ -17,7 +18,11 @@ export const PaymentsGroupLive = HttpApiBuilder.group(
       .handle("record", ({ params, headers, payload }) =>
         Effect.flatMap(RequestCaller, (caller) =>
           payments.record(caller, payload, requestOptions(headers)).pipe(
-            Effect.map((result) => ({ ...result, payment: jsonizePayment(result.payment) })),
+            Effect.map((result) => ({
+              ...result,
+              payment: jsonizePayment(result.payment),
+              issued: Arr.map(result.issued, jsonizeDocumentView),
+            })),
             Effect.tap(({ payment }) => {
               if (!(Predicate.hasProperty(payment, "id") && Predicate.isString(payment.id))) {
                 return Effect.void;
