@@ -799,6 +799,27 @@ if (!("Bun" in globalThis)) {
       errors.assertClean();
     });
 
+    test("opens the expense file picker from drop zone padding and the keyboard", async ({
+      page,
+    }) => {
+      await page.goto(`/w/${DEMO_WS}/expenses`);
+      const dropzone = page.locator('[data-slot="dropzone"]');
+      const input = dropzone.locator('input[type="file"]');
+
+      const [pointerChooser] = await Promise.all([
+        page.waitForEvent("filechooser"),
+        dropzone.click({ position: { x: 8, y: 8 } }),
+      ]);
+      expect(pointerChooser.isMultiple()).toBe(true);
+
+      await input.focus();
+      const [keyboardChooser] = await Promise.all([
+        page.waitForEvent("filechooser"),
+        page.keyboard.press("Enter"),
+      ]);
+      expect(keyboardChooser.isMultiple()).toBe(true);
+    });
+
     test("navigates workspace routes with responsive chrome and zero errors", async ({
       page,
     }, testInfo) => {
