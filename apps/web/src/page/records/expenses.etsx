@@ -2129,9 +2129,12 @@ const viewExpenseList = (
       />
       {writable
         ? [
-            <div
+            <label
               data-slot={"dropzone"}
-              class={dropzoneVariants({ active: model.dragActive })}
+              class={cn(
+                dropzoneVariants({ active: model.dragActive }),
+                "relative cursor-pointer focus-within:outline-2 focus-within:outline-primary",
+              )}
               use={(element) =>
                 element
                   .on("dragenter", send(Message.DraggedEnter()), { preventDefault: true })
@@ -2141,7 +2144,7 @@ const viewExpenseList = (
                   })
               }
             >
-              <div class={"flex min-w-0 items-center gap-3"}>
+              <span class={"flex min-w-0 items-center gap-3"}>
                 <span
                   class={
                     "grid size-10 flex-none place-items-center rounded-control bg-surface-container-high text-on-surface"
@@ -2149,22 +2152,23 @@ const viewExpenseList = (
                 >
                   <Icon name={"upload"} size={20} />
                 </span>
-                <div class={ui.stack} style={{ "--kb-gap": "2px" }}>
+                <span class={ui.stack} style={{ "--kb-gap": "2px" }}>
                   <strong>{tLocal(ctx.locale, "dropTitle")}</strong>
                   <span class={cn(ui.small, ui.muted)}>{tLocal(ctx.locale, "dropSub")}</span>
-                </div>
-              </div>
-              <label class={cn(buttonVariants({ size: "small" }), "relative overflow-hidden")}>
+                </span>
+              </span>
+              <span class={buttonVariants({ size: "small" })}>
                 {tr.t("expenses.capture.files")}
-                <input
-                  class={"absolute inset-0 cursor-pointer opacity-0"}
-                  type="file"
-                  {...{ accept: ALLOWED_MIME_TYPES }}
-                  {...{ multiple: "" }}
-                  onChange={({ files }) => send(Message.SelectedCaptureFiles({ files }))}
-                />
-              </label>
-            </div>,
+              </span>
+              <input
+                class={"absolute inset-0 size-full cursor-pointer opacity-0"}
+                aria-label={tr.t("expenses.capture.files")}
+                type="file"
+                {...{ accept: ALLOWED_MIME_TYPES }}
+                {...{ multiple: "" }}
+                onChange={({ files }) => send(Message.SelectedCaptureFiles({ files }))}
+              />
+            </label>,
           ]
         : []}
       <div data-slot={"rec-toolbar"} class={"flex flex-wrap items-center justify-between gap-3"}>
