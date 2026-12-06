@@ -628,6 +628,26 @@ describe("android releases routes", () => {
     }
   });
 
+  test("GET /api/mobile/releases/latest takes the higher floor independently for native and JS", async () => {
+    const { minSupportedVersionCode, minSupportedJsApiVersion } = MOBILE_COMPATIBILITY_FLOOR;
+    const release = {
+      ...makeRelease("1.2.0", 1002000),
+      minSupportedVersionCode: minSupportedVersionCode + 1,
+      minSupportedJsApiVersion: minSupportedJsApiVersion - 1,
+    };
+    await putFile(releaseInfoKey("1.2.0"), encodeJson(release));
+    const { handler, dispose } = makeWebHandler();
+    try {
+      const res = await handler(new Request(`${ORIGIN}/api/mobile/releases/latest`));
+      expect(res.status).toBe(200);
+      const body = decodeReleaseInfo(await res.json()).pipe(Effect.runSync);
+      expect(body.minSupportedVersionCode).toBe(release.minSupportedVersionCode);
+      expect(body.minSupportedJsApiVersion).toBe(minSupportedJsApiVersion);
+    } finally {
+      await dispose();
+    }
+  });
+
   test("GET /api/mobile/releases/latest returns 404 when no releases exist", async () => {
     const { handler, dispose } = makeWebHandler();
     try {

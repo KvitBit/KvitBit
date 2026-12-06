@@ -127,3 +127,57 @@ test("pre-GA requires a fresh reason and a floor bump, and strict always rejects
   );
   expect(policyIssue({ issues: [], base, head: base })).toBeUndefined();
 });
+
+test("rejects removing a query parameter from an endpoint that still decodes query input", () => {
+  const kept = { name: "limit", in: "query", required: false, schema: { type: "integer" } };
+  const base = spec({ ...operation, parameters: [...operation.parameters, kept] });
+  const head = spec({ ...operation, parameters: [kept] });
+  expect(compatibilityIssues({ base, head })).toEqual([`POST ${path}: removed parameter query q`]);
+});
+
+test("checks newly declared request properties against the base additional property schema", () => {
+  const request = (shape: Schema.JsonObject) =>
+    spec({
+      ...operation,
+      requestBody: { ...media(shape), required: true },
+    });
+  const open = { type: "object", additionalProperties: true };
+  const named = { ...open, properties: { name: { type: "integer" } } };
+  expect(compatibilityIssues({ base: request(open), head: request(named) })).toEqual([
+    `POST ${path}: request body changed application/json schema`,
+  ]);
+  expect(
+    compatibilityIssues({
+      base: request({ ...open, additionalProperties: false }),
+      head: request({ ...named, additionalProperties: false }),
+    }),
+  ).toEqual([]);
+});
+
+test("checks parameter, request body, and error response component references", () => {
+  const references = (required: boolean, type: string) => ({
+    paths: {
+      [path]: {
+        post: {
+          parameters: [{ $ref: "#/components/parameters/Query" }],
+          requestBody: { $ref: "#/components/requestBodies/Body" },
+          responses: { 400: { $ref: "#/components/responses/Error" } },
+        },
+      },
+    },
+    components: {
+      parameters: { Query: { ...operation.parameters[0], required } },
+      requestBodies: {
+        Body: { ...media(object({ name: text }, required ? ["name"] : [])), required: true },
+      },
+      responses: { Error: media(object({ message: { type } })) },
+    },
+  });
+  expect(
+    compatibilityIssues({ base: references(false, "string"), head: references(true, "integer") }),
+  ).toEqual([
+    `POST ${path}: changed error response 400`,
+    `POST ${path}: new required parameter query q`,
+    `POST ${path}: request body changed application/json schema`,
+  ]);
+});

@@ -21,8 +21,10 @@ const Policy = Schema.Struct({
 });
 type Policy = typeof Policy.Type;
 
-const fields = Schema.JsonObject;
-const Document = Schema.Struct({ paths: fields, components: Schema.optional(fields) });
+const Document = Schema.Struct({
+  paths: Schema.JsonObject,
+  components: Schema.optional(Schema.JsonObject),
+});
 type Document = typeof Document.Type;
 
 type Fields = Schema.JsonObject;
@@ -85,6 +87,20 @@ const resolveReference = (document: Document, ref: string): Json | undefined =>
       )
     : undefined;
 
+const resolveObject = (
+  document: Document,
+  value: Json | undefined,
+  refs = new Set<string>(),
+): Fields => {
+  const { $ref, ...fields } = asFields(value);
+  if (!Predicate.isString($ref)) return fields;
+  if (refs.has($ref)) return { ...fields, $ref };
+  const target = resolveReference(document, $ref);
+  return target === undefined
+    ? { ...fields, $ref }
+    : { ...resolveObject(document, target, new Set(refs).add($ref)), ...fields };
+};
+
 const normalize = (value: Json, document: Document, refs: readonly string[] = []): Json => {
   if (isArray(value)) return Arr.map(value, (item) => normalize(item, document, refs));
   if (!isObject(value)) return value;
@@ -138,6 +154,25 @@ const typesCompatible = (
   );
 };
 
+const propertySchema = (properties: Fields, key: string, additional: Json | undefined) => {
+  const value = Rec.has<string, Json>(properties, key) ? properties[key] : additional;
+  return value === undefined || value === true ? {} : value;
+};
+
+const requestPropertiesCompatible = (
+  before: Fields,
+  after: Fields,
+  previous: Fields,
+  next: Fields,
+) =>
+  Arr.every(Rec.keys({ ...previous, ...next }), (key) =>
+    schemaCompatible(
+      propertySchema(previous, key, before["additionalProperties"]),
+      propertySchema(next, key, after["additionalProperties"]),
+      "request",
+    ),
+  );
+
 const propertiesCompatible = (before: Fields, after: Fields, direction: Direction) => {
   const previous = asFields(before["properties"]);
   const next = asFields(after["properties"]);
@@ -155,10 +190,12 @@ const propertiesCompatible = (before: Fields, after: Fields, direction: Directio
   ) {
     return false;
   }
-  return Arr.every(Rec.toEntries(previous), ([key, value]) => {
-    if (Rec.has<string, Json>(next, key)) return schemaCompatible(value, next[key], direction);
-    return direction === "request" && after["additionalProperties"] !== false;
-  });
+  if (direction === "request") return requestPropertiesCompatible(before, after, previous, next);
+  return Arr.every(
+    Rec.toEntries(previous),
+    ([key, value]) =>
+      Rec.has<string, Json>(next, key) && schemaCompatible(value, next[key], direction),
+  );
 };
 
 const lowerBounds = new Set([
@@ -240,10 +277,10 @@ const parameterKey = (parameter: Fields) => {
   return `${location} ${location === "header" ? Str.toLowerCase(name) : name}`;
 };
 
-const parameters = (path: Fields, operation: Fields) =>
+const parameters = (document: Document, path: Fields, operation: Fields) =>
   new Map(
     Arr.map([...asList(path["parameters"]), ...asList(operation["parameters"])], (value) => {
-      const parameter = asFields(value);
+      const parameter = resolveObject(document, value);
       return [parameterKey(parameter), parameter] as const;
     }),
   );
@@ -252,15 +289,25 @@ const parameterIssues = (
   before: Map<string, Fields>,
   after: Map<string, Fields>,
   compatible: Compare,
-) =>
-  Arr.flatMap([...after], ([key, next]) => {
+) => [
+  ...removedQueryParameters(before, after),
+  ...Arr.flatMap([...after], ([key, next]) => {
     const previous = before.get(key);
     if (next["required"] === true && previous?.["required"] !== true)
       return [`new required parameter ${key}`];
     return previous !== undefined && !compatible(previous["schema"], next["schema"], "request")
       ? [`narrowed parameter schema for ${key}`]
       : [];
-  });
+  }),
+];
+
+const removedQueryParameters = (before: Map<string, Fields>, after: Map<string, Fields>) => {
+  // The strict query decoder is installed only when the endpoint declares query input.
+  if (!Arr.some([...after.values()], (parameter) => parameter["in"] === "query")) return [];
+  return Arr.flatMap([...before], ([key, parameter]) =>
+    parameter["in"] === "query" && !after.has(key) ? [`removed parameter ${key}`] : [],
+  );
+};
 
 const contentIssues = (
   before: Json | undefined,
@@ -278,7 +325,7 @@ const contentIssues = (
 };
 
 const errorShape = (response: Json | undefined, document: Document) => {
-  const { description: _, ...wire } = asFields(response);
+  const { description: _, ...wire } = resolveObject(document, response);
   // Media types and header names are keys, not schema annotations.
   return Rec.map(wire, (entries) =>
     Rec.map(asFields(entries), (value) => normalize(value, document)),
@@ -301,8 +348,8 @@ const responseIssues = (before: Fields, after: Fields, base: Document, head: Doc
     if (!Rec.has<string, Json>(after, status)) return [`removed response ${status}`];
     return Arr.map(
       contentIssues(
-        asFields(previous)["content"],
-        asFields(next)["content"],
+        resolveObject(base, previous)["content"],
+        resolveObject(head, next)["content"],
         "response",
         compareSchemas(base, head),
       ),
@@ -319,10 +366,14 @@ const operationIssues = (
   after: Fields,
 ) => {
   const compatible = compareSchemas(base, head);
-  const previousBody = asFields(before["requestBody"]);
-  const nextBody = asFields(after["requestBody"]);
+  const previousBody = resolveObject(base, before["requestBody"]);
+  const nextBody = resolveObject(head, after["requestBody"]);
   return [
-    ...parameterIssues(parameters(beforePath, before), parameters(afterPath, after), compatible),
+    ...parameterIssues(
+      parameters(base, beforePath, before),
+      parameters(head, afterPath, after),
+      compatible,
+    ),
     ...(nextBody["required"] === true && previousBody["required"] !== true
       ? ["new required request body"]
       : []),
@@ -344,8 +395,8 @@ const operations = (path: Fields) => ({
 
 const pathIssues = (path: string, base: Document, head: Document) => {
   if (!Rec.has<string, Json>(head.paths, path)) return [`${path}: removed path`];
-  const previous = asFields(base.paths[path]);
-  const next = asFields(head.paths[path]);
+  const previous = resolveObject(base, base.paths[path]);
+  const next = resolveObject(head, head.paths[path]);
   const nextOperations = operations(next);
   return Arr.flatMap(Rec.toEntries(operations(previous)), ([method, operation]) => {
     const prefix = `${Str.toUpperCase(method)} ${path}`;
