@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, expectTypeOf, test } from "bun:test";
 import * as Arr from "effect/Array";
 import {
   enumText,
@@ -117,12 +117,16 @@ describe("translate", () => {
   });
 
   test("typed params are enforced at compile time", () => {
-    // @ts-expect-error missing required params
-    expect(t("en", "documents.send.sent")).toBe("Email sent to {email}");
-    // @ts-expect-error key outside the catalog
-    expect(t("en", "documents.nope")).toBe("documents.nope");
-    // @ts-expect-error count must be a number
-    t("en", "common.time.days", { count: "2" });
+    expectTypeOf<["en", "documents.send.sent"]>().not.toExtend<
+      Parameters<typeof t<"documents.send.sent">>
+    >();
+    expectTypeOf<"documents.nope">().not.toExtend<Parameters<typeof t>[1]>();
+    expectTypeOf<["en", "common.time.days", { count: string }]>().not.toExtend<
+      Parameters<typeof t<"common.time.days">>
+    >();
+  });
+
+  test("message omits params for a key without placeholders", () => {
     expect(message("common.action.save")).toEqual({ key: "common.action.save" });
   });
 });

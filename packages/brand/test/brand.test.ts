@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, expectTypeOf, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Str from "effect/String";
@@ -69,14 +69,18 @@ describe("N2 mark masters", () => {
   });
 
   test("rejects paints and sizes that would corrupt the SVG", () => {
-    // @ts-expect-error not a shipped ink
-    expect(() => markSvg({ master: "light", fill: '#111" onload="x' })).toThrow(TypeError);
-    // @ts-expect-error the mark is never recoloured
-    expect(() => markSvg({ master: "light", fill: "#FF0000" })).toThrow(TypeError);
-    // @ts-expect-error light master ink is never used for light-on-dark
-    expect(() => markSvg({ master: "light", fill: "#FAFAFA" })).toThrow(TypeError);
-    // @ts-expect-error dark master ink is never used for dark-on-light
-    expect(() => markSvg({ master: "dark", fill: "#111111" })).toThrow(TypeError);
+    const attributeInjection = { master: "light", fill: '#111" onload="x' } as const;
+    expectTypeOf(attributeInjection).not.toExtend<Parameters<typeof markSvg>[0]>();
+    expect(() => Reflect.apply(markSvg, undefined, [attributeInjection])).toThrow(TypeError);
+    const unshippedInk = { master: "light", fill: "#FF0000" } as const;
+    expectTypeOf(unshippedInk).not.toExtend<Parameters<typeof markSvg>[0]>();
+    expect(() => Reflect.apply(markSvg, undefined, [unshippedInk])).toThrow(TypeError);
+    const darkInkOnLight = { master: "light", fill: "#FAFAFA" } as const;
+    expectTypeOf(darkInkOnLight).not.toExtend<Parameters<typeof markSvg>[0]>();
+    expect(() => Reflect.apply(markSvg, undefined, [darkInkOnLight])).toThrow(TypeError);
+    const lightInkOnDark = { master: "dark", fill: "#111111" } as const;
+    expectTypeOf(lightInkOnDark).not.toExtend<Parameters<typeof markSvg>[0]>();
+    expect(() => Reflect.apply(markSvg, undefined, [lightInkOnDark])).toThrow(TypeError);
     expect(() => markSvg({ master: "light", size: 0 })).toThrow(RangeError);
     expect(markSvg({ master: "light", title: "<K&B>" })).toContain("&lt;K&amp;B&gt;");
   });
@@ -106,10 +110,12 @@ describe("Push-Fuse 2:1 brand loader", () => {
   });
 
   test("rejects invalid fills and non-positive heights", () => {
-    // @ts-expect-error not a shipped ink
-    expect(() => loaderSvg({ master: "light", fill: "#FF0000" })).toThrow(TypeError);
-    // @ts-expect-error dark master ink is never used on light master
-    expect(() => loaderSvg({ master: "light", fill: "#FAFAFA" })).toThrow(TypeError);
+    const unshippedInk = { master: "light", fill: "#FF0000" } as const;
+    expectTypeOf(unshippedInk).not.toExtend<Parameters<typeof loaderSvg>[0]>();
+    expect(() => Reflect.apply(loaderSvg, undefined, [unshippedInk])).toThrow(TypeError);
+    const darkInkOnLight = { master: "light", fill: "#FAFAFA" } as const;
+    expectTypeOf(darkInkOnLight).not.toExtend<Parameters<typeof loaderSvg>[0]>();
+    expect(() => Reflect.apply(loaderSvg, undefined, [darkInkOnLight])).toThrow(TypeError);
     expect(() => loaderSvg({ master: "dark", height: 0 })).toThrow(RangeError);
   });
 
