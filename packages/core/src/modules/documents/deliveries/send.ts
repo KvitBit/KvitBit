@@ -40,6 +40,8 @@ import { fxDryRun } from "../../../shared/fx";
 import { withIdempotency } from "../../../shared/idempotency";
 import { newId } from "../../../shared/ids";
 import { CoreStore } from "../../../store/CoreStore";
+import { insertShareLink } from "../../sharelinks/members";
+import { ShareLinksRepo } from "../../sharelinks/repo";
 import { DocumentContacts, DocumentIssuers } from "../ports";
 import type { DocumentRecord } from "../record";
 import { isArmed } from "../reminders/eligibility";
@@ -192,6 +194,23 @@ export const previewOf = (p: SendPlan): SendPreview => ({
   armsReminders: p.armsReminders,
 });
 
+const prepareDeliveryShareLink = Effect.fnUntraced(function* (
+  caller: Caller,
+  record: DocumentRecord,
+  at: string,
+) {
+  const systemDelivery = caller._tag === "System" && can(caller, "document.send");
+  const includeShareLink = systemDelivery || can(caller, "share.read");
+  if (includeShareLink && (systemDelivery || can(caller, "share.write"))) {
+    // All link writes serialize on the document lock. History preserves explicit revocation.
+    const shares = yield* ShareLinksRepo;
+    if (!(yield* shares.hasHistory(record.workspaceId, record.id))) {
+      yield* insertShareLink(caller, record, at);
+    }
+  }
+  return includeShareLink;
+});
+
 /**
  * Inserts the queued delivery with its J3 snapshot (the view as of `record`), audits
  * `document.send` on the Document, and starts the job after the outermost commit (J1).
@@ -207,7 +226,7 @@ export const queueDelivery = Effect.fn("queueDelivery")(function* (
 ) {
   const { at } = yield* now;
   const id = yield* newId(DeliveryIdSchema.make);
-  const includeShareLink = caller._tag === "System" || can(caller, "share.read");
+  const includeShareLink = yield* prepareDeliveryShareLink(caller, p.record, at);
   const amount = yield* deliveryAmount(p.record);
   const copy = yield* deliveryEmailCopy(p.record, p, includeShareLink, amount);
   const row: DeliveryRecord = {

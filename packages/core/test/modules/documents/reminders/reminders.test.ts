@@ -28,9 +28,10 @@ import {
   enqueueReminder,
   selectDueReminders,
 } from "../../../../src/modules/documents/reminders/select";
+import { ShareLinksRepo } from "../../../../src/modules/sharelinks";
 import { resolveReminders } from "../../../../src/shared/overrides";
 import { CaptureEmailSender } from "../../../../src/testing";
-import { system, WORKSPACE_A } from "../../../helpers";
+import { member, system, WORKSPACE_A } from "../../../helpers";
 import {
   at,
   deliveryScenario,
@@ -138,6 +139,29 @@ describe("selection (D16, no stored schedule)", () => {
       expect(exit).toMatchObject({ _tag: "Success" });
     },
   );
+
+  test("creates the first share link when an automatic reminder follows a scoped send", async () => {
+    const exit = await deliveryScenario(
+      Effect.gen(function* () {
+        const docs = yield* Documents;
+        const links = yield* ShareLinksRepo;
+        const id = yield* issueInvoice();
+        const sender = member("member", { scopes: ["documents:write"] });
+        yield* as(sender, docs.send(sender, id));
+        const prior = yield* links.activeFor(WORKSPACE_A, id);
+        expect(Option.isNone(prior)).toBe(true);
+
+        const [step] = yield* sweep("2026-12-10");
+        const delivery = yield* (yield* DeliveriesRepo).get(
+          WORKSPACE_A,
+          present(step?.deliveryId ?? undefined),
+        );
+        const active = yield* links.activeFor(WORKSPACE_A, id);
+        expect(delivery.linkSnapshot?.id).toBe(Option.getOrThrow(active).id);
+      }),
+    );
+    expect(exit).toMatchObject({ _tag: "Success" });
+  });
 
   test("only documents a send armed; steps follow dueOn + offsets; enqueue is idempotent", async () => {
     const exit = await deliveryScenario(

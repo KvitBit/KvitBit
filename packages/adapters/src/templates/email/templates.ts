@@ -2,7 +2,16 @@
  * Copy and structure of the transactional emails E01-E08 (docs/design/user-flows.md, "Emails";
  * approved mockup screen 25). Each builder maps typed input to the shared content model.
  */
-import type { DocumentKind, IsoDate, Locale, Money, Role } from "@kvitbit/domain/contract";
+import {
+  type DocumentKind,
+  defaultDocumentEmailMessage,
+  defaultReminderEmailMessage,
+  emailGreeting,
+  type IsoDate,
+  type Locale,
+  type Money,
+  type Role,
+} from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
 import * as Str from "effect/String";
@@ -645,35 +654,18 @@ const deliveryMessage = (
   if (message !== undefined) return messageBlocks(message);
 
   return [
-    by(
-      locale,
-      p(
-        "Dobrý den,",
-        br,
-        `${t.attachment === undefined ? "zasíláme" : "v příloze zasíláme"} ${kind.object} ${t.documentNumber}. ` +
-          deliveryPreviewCs(t.paymentQr, kind.payable),
-      ),
-      p(
-        "Hello,",
-        br,
-        `${t.attachment === undefined ? "Here is your" : "Please find attached your"} ${kind.object} ${t.documentNumber}. ` +
-          deliveryPreviewEn(t.paymentQr, kind.payable),
-      ),
+    p(
+      emailGreeting(locale),
+      br,
+      defaultDocumentEmailMessage(locale)({
+        number: t.documentNumber,
+        object: kind.object,
+        attached: t.attachment !== undefined,
+        payable: kind.payable,
+        paymentQr: t.paymentQr,
+      }),
     ),
   ];
-};
-
-const deliveryPreviewCs = (qr: E05DocumentDelivery["paymentQr"], payable: boolean): string => {
-  if (qr === "spayd") return "Online náhled včetně QR Platby je dostupný na odkazu níže.";
-  if (qr === "epc") return "Online náhled včetně QR kódu pro platbu je dostupný na odkazu níže.";
-  if (payable) return "Online náhled s platebními údaji je dostupný na odkazu níže.";
-  return "Online náhled je dostupný na odkazu níže.";
-};
-
-const deliveryPreviewEn = (qr: E05DocumentDelivery["paymentQr"], payable: boolean): string => {
-  if (qr !== undefined) return "You can also view payment details and the QR code online:";
-  if (payable) return "You can also view payment details online:";
-  return "You can also view it online:";
 };
 
 const deliverySummary = (
@@ -715,22 +707,13 @@ const e06 = (t: E06OverdueReminder, locale: Locale): EmailContent => {
     `${formatDays(locale)(t.daysOverdue)} overdue`,
   );
   const due = formatDate(t.dueDate, locale);
-  const defaultMessage: Block = by(
-    locale,
-    p(
-      "Dobrý den,",
-      br,
-      `zatím jsme nezaznamenali úhradu ${kind.of} `,
-      mono(t.documentNumber),
-      ` se splatností ${due}. Pokud jste platbu již odeslali, považujte prosím tento e-mail za bezpředmětný.`,
-    ),
-    p(
-      "Hello,",
-      br,
-      `We have not yet received payment for ${kind.of} `,
-      mono(t.documentNumber),
-      ` (due ${due}). If you already sent the payment, please disregard this reminder.`,
-    ),
+  const { beforeNumber, afterNumber } = defaultReminderEmailMessage(locale)({ of: kind.of, due });
+  const defaultMessage = p(
+    emailGreeting(locale),
+    br,
+    beforeNumber,
+    mono(t.documentNumber),
+    afterNumber,
   );
   return {
     locale,

@@ -129,13 +129,15 @@ test.each([
           current.revision,
         );
         const share = yield* PublicShareLinks;
-        const { url } = yield* share.create(caller, doc.id);
         yield* TestClock.setTime(Date.UTC(2026, 11, 10, 9));
         const { deliveryId: id } = yield* documents.send(caller, doc.id, {
           language: "en",
           purpose,
           to: ["buyer@example.test"],
         });
+        const sentDocument = yield* documents.get(caller, doc.id);
+        const url = sentDocument.share?.url;
+        if (url === undefined) return yield* Effect.die("Sending should create a share link");
         const sql = yield* SqlClient.SqlClient;
         const rows = yield* sql`SELECT subject, body, email_link_snapshot, render_model
           FROM deliveries WHERE id = ${id}`;

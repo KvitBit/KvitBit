@@ -861,6 +861,59 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     );
   });
 
+  test.each([
+    {
+      section: "documentDefaults",
+      purpose: "document",
+      language: "cs",
+      text: "v příloze zasíláme fakturu 2026-0042.",
+    },
+    {
+      section: "documentDefaults",
+      purpose: "document",
+      language: "en",
+      text: "Please find attached your invoice 2026-0042.",
+    },
+    {
+      section: "reminders",
+      purpose: "reminder",
+      language: "cs",
+      text: "zatím jsme nezaznamenali úhradu faktury 2026-0042",
+    },
+    {
+      section: "reminders",
+      purpose: "reminder",
+      language: "en",
+      text: "We have not yet received payment for invoice 2026-0042",
+    },
+  ] as const)(
+    "previews the default $language $purpose body for a subject-only edit",
+    async ({ section, purpose, language, text }) => {
+      const route: Settings.Route = { _tag: "Settings", ws: WS, section };
+      const ctx = ctxFor({ route, locale: "en", session: signedIn });
+      const initial = Settings.init(route, ctx).model;
+      const loaded = Settings.update(
+        initial,
+        Settings.Message.GotWorkspace({ seq: 1, data: sampleWorkspace }),
+        ctx,
+      ).model;
+      const edited = Settings.update(
+        loaded,
+        Settings.Message.EditedEmailText({
+          purpose,
+          language,
+          patch: { subject: "Subject only sentinel", body: "" },
+        }),
+        ctx,
+      ).model;
+      const html = await renderText((send) => Settings.view(edited, ctx, send));
+      expect(html).toContain("<p>Subject only sentinel</p>");
+      expect(html).toContain(
+        `<p class="whitespace-pre-wrap">${language === "cs" ? "Dobrý den," : "Hello,"}\n${text}`,
+      );
+    },
+  );
+
   test("merges and resets email texts through the demo settings endpoint", () => {
     const path = `/api/v1/workspaces/${DEMO_WORKSPACE.id}/settings`;
     const settings = match(demoRoutes, "PATCH", path);

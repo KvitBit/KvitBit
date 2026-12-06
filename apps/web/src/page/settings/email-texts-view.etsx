@@ -89,7 +89,7 @@ const EmailTextFields = (o: EmailTextsEditorOptions & { readonly language: Local
       <div class="min-w-0 break-words">
         <p class={cn(ui.small, ui.muted)}>{sCopy(locale, "email.preview")}</p>
         <p>{preview.subject}</p>
-        <p class="whitespace-pre-wrap">{preview.body || preview.subject}</p>
+        <p class="whitespace-pre-wrap">{preview.body}</p>
       </div>
       <div>
         <Button

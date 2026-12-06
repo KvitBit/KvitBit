@@ -91,39 +91,46 @@ test.describe("Group 7: Payments, manual reminders & automatic overdue reminder 
         vatRate: "0",
       });
 
-      const share = await user.api.put(
-        `${workspacePath}/documents/${overdueInvoice.id}/share-link`,
-      );
-      expect(share.ok(), await share.text()).toBe(true);
-      const { url: shareUrl } = await decodeJson(share, Schema.Struct({ url: Schema.String }));
-
       const deliverySubject = `Your invoice ${overdueInvoice.number} is ready`;
       const reminderSubject = `Please pay invoice ${overdueInvoice.number}`;
       const reminderBody = `Invoice ${overdueInvoice.number} is overdue.`;
 
-      await test.step("7.3 send the invoice and verify the automatic overdue reminder in Mailpit", async () => {
-        const delivery = await user.api.post(
-          `/api/v1/workspaces/${ws.id}/documents/${overdueInvoice.id}/deliveries`,
-          { data: { purpose: "document", reminders: true } },
-        );
-        expect(delivery.ok(), await delivery.text()).toBe(true);
-        const invoiceEmail = await mailpit.waitForMessage({
-          to: contact.email,
-          subjectIncludes: deliverySubject,
-        });
-        expect(invoiceEmail.Subject).toBe(deliverySubject);
-        expect(invoiceEmail.Text).toContain(`Please file invoice ${overdueInvoice.number}.`);
-        expect(invoiceEmail.Text).toContain(shareUrl);
+      const shareUrl =
+        await test.step("7.3 send the invoice and verify the automatic overdue reminder in Mailpit", async () => {
+          const delivery = await user.api.post(
+            `/api/v1/workspaces/${ws.id}/documents/${overdueInvoice.id}/deliveries`,
+            { data: { purpose: "document", reminders: true } },
+          );
+          expect(delivery.ok(), await delivery.text()).toBe(true);
+          const issued = await user.api.get(`${workspacePath}/documents/${overdueInvoice.id}`);
+          expect(issued.ok(), await issued.text()).toBe(true);
+          const { share } = await decodeJson(
+            issued,
+            Schema.Struct({
+              share: Schema.Struct({ url: Schema.String }),
+            }),
+          );
+          const issuedShareUrl = share.url;
+          const invoiceEmail = await mailpit.waitForMessage({
+            to: contact.email,
+            subjectIncludes: deliverySubject,
+          });
+          expect(invoiceEmail.Subject).toBe(deliverySubject);
+          expect(invoiceEmail.Text).toContain(`Please file invoice ${overdueInvoice.number}.`);
+          expect(invoiceEmail.Text).toContain(issuedShareUrl);
+          expect(invoiceEmail.HTML).toContain(`href="${issuedShareUrl}"`);
 
-        const autoReminder = await mailpit.waitForMessage({
-          to: contact.email,
-          subjectIncludes: reminderSubject,
-          timeoutMs: 60_000,
+          const autoReminder = await mailpit.waitForMessage({
+            to: contact.email,
+            subjectIncludes: reminderSubject,
+            timeoutMs: 60_000,
+          });
+          expect(autoReminder.Subject).toBe(reminderSubject);
+          expect(autoReminder.Text).toContain(reminderBody);
+          expect(autoReminder.Text).toContain(issuedShareUrl);
+          expect(autoReminder.HTML).toContain(`href="${issuedShareUrl}"`);
+          return issuedShareUrl;
         });
-        expect(autoReminder.Subject).toBe(reminderSubject);
-        expect(autoReminder.Text).toContain(reminderBody);
-        expect(autoReminder.Text).toContain(shareUrl);
-      });
 
       await test.step("7.4 send a manual reminder and verify its email", async () => {
         const prior = await mailpit.search(`to:${contact.email}`);
@@ -140,6 +147,7 @@ test.describe("Group 7: Payments, manual reminders & automatic overdue reminder 
         expect(reminder.Subject).toBe(reminderSubject);
         expect(reminder.Text).toContain(reminderBody);
         expect(reminder.Text).toContain(shareUrl);
+        expect(reminder.HTML).toContain(`href="${shareUrl}"`);
       });
 
       await test.step("7.1 & 7.2 record partial payment, remove it, then record full payment", async () => {

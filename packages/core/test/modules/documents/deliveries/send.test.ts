@@ -34,7 +34,11 @@ import {
 } from "../../../../src/modules/documents";
 import { resolveEmailCopy } from "../../../../src/modules/documents/deliveries/emailCopy";
 import { claim, deliver, dispatch } from "../../../../src/modules/documents/deliveries/steps";
-import { ShareLinkKeys, shareLinkKeysTest } from "../../../../src/modules/sharelinks";
+import {
+  ShareLinkKeys,
+  ShareLinksRepo,
+  shareLinkKeysTest,
+} from "../../../../src/modules/sharelinks";
 import {
   create as createShare,
   revoke as revokeShare,
@@ -91,6 +95,35 @@ describe("Documents.send", () => {
         const again = yield* d.send(testCaller, id);
         expect(again.deliveryId).not.toBe(result.deliveryId);
         expect((yield* (yield* DocumentsRepo).get(WORKSPACE_A, id)).revision).toBe(after.revision);
+      }),
+    );
+    expect(Exit.isSuccess(exit)).toBe(true);
+  });
+
+  test("creates the first share link only on an authorized send and respects revocation", async () => {
+    const exit = await run(
+      Effect.gen(function* () {
+        const owner = yield* TestCaller;
+        const docs = yield* Documents;
+        const links = yield* ShareLinksRepo;
+        const id = yield* issueInvoice();
+        yield* docs.previewSend(owner, id);
+        const afterPreview = yield* links.hasHistory(WORKSPACE_A, id);
+        expect(afterPreview).toBe(false);
+
+        const scoped = member("member", { scopes: ["documents:write"] });
+        const restricted = yield* as(scoped, docs.send(scoped, id));
+        const afterRestrictedSend = yield* links.hasHistory(WORKSPACE_A, id);
+        expect(afterRestrictedSend).toBe(false);
+        expect((yield* delivery(restricted.deliveryId)).linkSnapshot).toBeUndefined();
+
+        const issued = yield* docs.send(owner, id);
+        expect((yield* delivery(issued.deliveryId)).linkSnapshot).toBeDefined();
+        yield* revokeShare(owner, id);
+
+        const reminder = yield* docs.send(owner, id, { purpose: "reminder" });
+        expect((yield* delivery(reminder.deliveryId)).linkSnapshot).toBeUndefined();
+        expect((yield* links.activeFor(WORKSPACE_A, id))._tag).toBe("None");
       }),
     );
     expect(Exit.isSuccess(exit)).toBe(true);
