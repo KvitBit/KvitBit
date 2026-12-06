@@ -2390,7 +2390,7 @@
       "skill": "verify-deploy-config",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "43bb2017cbb529fb0a94f1a426875ae4182817e2",
+      "syncCommit": "996ae65f933f8dd48115e8b08f8e2c21348dc8c1",
       "command": "bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts ./test/runtime/google-oauth-config.test.ts",
       "coveredFiles": [
         {
@@ -2475,7 +2475,7 @@
         },
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "d7035d65182bfaab9cf3a39fb27bfd6531a5867312137188fdb3f516bdb3862a"
+          "sha256": "497b21fa0a27e7b84585203aa75d3a8a6095d19f1e53a1b611ddec04d93582ad"
         },
         {
           "path": "apps/server/test/runtime/deploy-config.exhaustive.test.ts",
@@ -2487,7 +2487,7 @@
         },
         {
           "path": "infra/alchemy/test/selfhost.test.ts",
-          "sha256": "19c46aa18a6d386ed00adbd96cc29bdfa674efd2ee524edbe5614a3941aa0452"
+          "sha256": "1e6c7ab2c1d3d2e8ab19a7ca8292cc38e36de8c5438876620b64f575e3cac754"
         }
       ],
       "guardedSymbols": [
