@@ -124,6 +124,14 @@ export const PaymentsRepoSql: Layer.Layer<PaymentsRepo, never, SqlClient.SqlClie
           sql`order by paid_on asc, id asc`,
         ),
       ),
+      latestDocumentActivity: Effect.fn("PaymentsRepo.latestDocumentActivity")(
+        (workspaceId, through, limit) =>
+          table.select(
+            workspaceId,
+            sql`document_id is not null and removed_at is null and created_at <= ${through}::timestamptz`,
+            sql`order by payments.created_at desc, id desc limit ${limit}`,
+          ),
+      ),
       paidBetween: Effect.fn("PaymentsRepo.paidBetween")((workspaceId, range) =>
         selectReportRows(
           sql,

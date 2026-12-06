@@ -93,7 +93,7 @@ export const app = {
   "dashboard.recent.empty": "No activity yet.",
   "dashboard.recent.sent": "{number} sent to {contact}",
   "dashboard.recent.viewed": "{contact} viewed {number}",
-  "dashboard.recent.paid": "{number} paid",
+  "dashboard.recent.paid": "Payment recorded for {number}",
   "dashboard.cashflow.title": "Cash flow, last 12 months",
   "dashboard.cashflow.income": "Income",
   "dashboard.cashflow.outgoing": "Expenses",

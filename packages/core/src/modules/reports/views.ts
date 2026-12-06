@@ -5,13 +5,11 @@
  */
 import {
   CashflowPoint,
-  ContactId,
-  CurrencyCode,
   DocumentId,
-  DocumentKind,
   ExpenseId,
   IsoDate,
   Money,
+  ReceivableRow,
   VatTreatment,
 } from "@kvitbit/domain/contract";
 import * as Schema from "effect/Schema";
@@ -83,20 +81,6 @@ export type CashflowView = typeof CashflowView.Type;
 
 export const AgingBucket = Schema.Literals(["not_due", "1_30", "31_60", "61_90", "over_90"]);
 export type AgingBucket = typeof AgingBucket.Type;
-
-export const ReceivableRow = Schema.Struct({
-  id: DocumentId,
-  kind: DocumentKind,
-  number: Schema.NullOr(Schema.String),
-  contact: Schema.Struct({ id: Schema.NullOr(ContactId), name: Schema.String }),
-  currency: CurrencyCode,
-  dueOn: Schema.NullOr(IsoDate),
-  /** asOf − dueOn in days; 0 or less is not due. */
-  daysOverdue: Schema.Int,
-  outstanding: Money,
-  outstandingCzk: Money,
-});
-export type ReceivableRow = typeof ReceivableRow.Type;
 
 export const ReceivablesView = Schema.Struct({
   report: Schema.Literal("receivables"),

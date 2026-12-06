@@ -8,6 +8,7 @@ import { describe, expect, test } from "bun:test";
 import type { DocumentView, ExpenseView } from "@kvitbit/domain/contract";
 import {
   CurrencyCode,
+  DeliveryId,
   DocumentId,
   Documents,
   ExpenseId,
@@ -16,6 +17,8 @@ import {
   MoneyMath,
   PaymentId,
   Payments,
+  ShareViewId,
+  VisitorHash,
   Workspaces,
 } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
@@ -27,6 +30,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 import { ReportsSourceLive } from "../../src/compose/reportsSource";
 import {
@@ -35,6 +39,7 @@ import {
   DocumentsRepo,
   DocumentsRepoMemory,
 } from "../../src/modules/documents";
+import { DeliveriesRepo, DeliveriesRepoMemory } from "../../src/modules/documents/deliveries/repo";
 import type { DocumentRecord } from "../../src/modules/documents/record";
 import {
   ExpenseRecordsLive,
@@ -43,10 +48,17 @@ import {
   FakeSupplierDirectory,
 } from "../../src/modules/expenses";
 import { NumberingSeries } from "../../src/modules/numbering";
-import { PaymentsRepo, PaymentsRepoMemory, PaymentsTestLayer } from "../../src/modules/payments";
+import {
+  PaymentsRepo,
+  PaymentsRepoMemory,
+  PaymentsTestLayer,
+  PaymentViewData,
+} from "../../src/modules/payments";
 import { ReportCompute } from "../../src/modules/reports";
 import type { DateRange, StoredFx } from "../../src/modules/reports/source";
 import { ReportsSource } from "../../src/modules/reports/source";
+import { ShareLinkId } from "../../src/modules/sharelinks/record";
+import { ShareLinksRepo, ShareLinksRepoMemory } from "../../src/modules/sharelinks/repo";
 import { WorkspacesTestLayer } from "../../src/modules/workspaces";
 import { WorkspacesRepoMemory } from "../../src/modules/workspaces/repo";
 import { CoreStore } from "../../src/store/CoreStore";
@@ -55,6 +67,7 @@ import { member, runTest, TEST_NOW, WORKSPACE_A, WORKSPACE_B } from "../helpers"
 import {
   as,
   B_BUYER,
+  CZ_BUYER,
   dec,
   EUR,
   fixing,
@@ -111,7 +124,15 @@ const suppliers = Effect.flatMap(FakeSupplierDirectory, (dir) =>
 );
 
 const layer = ReportsSourceLive.pipe(
-  Layer.provideMerge(Layer.mergeAll(PaymentsTestLayer, ExpensesTestLayer, WorkspacesRepoMemory)),
+  Layer.provideMerge(
+    Layer.mergeAll(
+      PaymentsTestLayer,
+      ExpensesTestLayer,
+      WorkspacesRepoMemory,
+      DeliveriesRepoMemory,
+      ShareLinksRepoMemory,
+    ),
+  ),
 );
 
 /** Workspace A (vat_payer) and B seeded with Contacts, series and one supplier, as A's owner. */
@@ -212,6 +233,128 @@ const corrupt = (target: DocumentId, edit: (row: DocumentRecord) => DocumentReco
   ).pipe(Effect.orDie);
 
 describe("ReportsSourceLive", () => {
+  test("combines sent, viewed, and paid events in timestamp and ID order", async () => {
+    const through = "2026-11-23T09:00:00.000Z";
+    const seen = ShareViewId.make("01900000-0000-7000-8000-00000000ff02");
+    const link = ShareLinkId.make("activity-share");
+    const deliveryId = DeliveryId.make("01900000-0000-7000-8000-00000000ff04");
+    const exit = await run(
+      Effect.gen(function* () {
+        const invoice = yield* issue();
+        const caller = yield* TestCaller;
+        const doc = id(invoice);
+        yield* pay(doc, "10");
+        const removed = yield* pay(doc, "10");
+        const payments = yield* Payments;
+        const removedView = yield* Schema.decodeUnknownEffect(PaymentViewData)(removed.payment);
+        yield* payments.remove(caller, removedView.id, "duplicate");
+
+        const deliveries = yield* DeliveriesRepo;
+        const shares = yield* ShareLinksRepo;
+        const store = yield* CoreStore;
+        yield* store.transaction(
+          Effect.gen(function* () {
+            const sent = yield* deliveries.insert({
+              id: deliveryId,
+              workspaceId: WORKSPACE_A,
+              revision: 1,
+              documentId: doc,
+              sequence: 1,
+              documentRevision: 1,
+              purpose: "document",
+              status: "sent",
+              to: ["buyer@example.test"],
+              replyTo: null,
+              language: "cs",
+              subject: "Invoice",
+              view: invoice,
+              attachment: {
+                filename: "invoice.pdf",
+                contentType: "application/pdf",
+                template: "classic",
+              },
+              contactId: CZ_BUYER,
+              arms: false,
+              dueOn: IsoDate.make("2026-11-23"),
+              reminder: null,
+              attempts: 1,
+              lastOutcome: null,
+              failure: null,
+              provider: null,
+              providerMessageId: null,
+              createdAt: "2026-11-22T09:00:00.000Z",
+              updatedAt: through,
+            });
+            yield* deliveries.insert({
+              ...sent,
+              id: DeliveryId.make("01900000-0000-7000-8000-00000000ff05"),
+              sequence: 2,
+              purpose: "reminder",
+            });
+
+            yield* shares.insert({
+              id: link,
+              workspaceId: WORKSPACE_A,
+              documentId: doc,
+              tokenHash: "activity-share",
+              keyVersion: 1,
+              createdBy: null,
+              viewedAt: null,
+              revokedAt: null,
+              createdAt: through,
+            });
+            for (const [eventId, kind, at] of [
+              [seen, "view", "2026-11-23T08:59:00.000Z"],
+              [ShareViewId.make("01900000-0000-7000-8000-00000000ff01"), "download", through],
+              [
+                ShareViewId.make("01900000-0000-7000-8000-00000000ff03"),
+                "view",
+                "2026-11-23T09:01:00.000Z",
+              ],
+            ] as const) {
+              yield* shares.recordEvent({
+                id: eventId,
+                workspaceId: WORKSPACE_A,
+                shareLinkId: link,
+                kind,
+                device: "desktop",
+                visitorHash: VisitorHash.make("activity-visitor"),
+                at,
+              });
+            }
+          }),
+        );
+        const kinds = new Set(["sent", "viewed", "paid"] as const);
+        return {
+          all: yield* read((s) => s.recentActivity(WORKSPACE_A, kinds, through, 5)),
+          limited: yield* read((s) => s.recentActivity(WORKSPACE_A, kinds, through, 2)),
+          other: yield* read((s) => s.recentActivity(WORKSPACE_B, kinds, through, 5)),
+          viewed: yield* read((s) =>
+            s.recentActivity(WORKSPACE_A, new Set(["viewed"]), through, 1),
+          ),
+          doc,
+        };
+      }),
+    );
+    if (Exit.isFailure(exit)) throw new Error(Cause.pretty(exit.cause));
+    const result = exit.value;
+    const { all, limited, other, doc } = result;
+    expect(EffectArray.map(all, (event) => event.kind).sort()).toEqual(["paid", "sent", "viewed"]);
+    expect(EffectArray.map(all, (event) => event.document.id)).toEqual([doc, doc, doc]);
+    expect(
+      Option.getOrUndefined(EffectArray.findFirst(all, (event) => event.kind === "sent"))?.id,
+    ).toBe(deliveryId);
+    expect(all[2]?.id).toBe(seen);
+    expect(result.viewed).toEqual(all.slice(2));
+    expect(EffectArray.map(all.slice(0, 2), (event) => event.id)).toEqual(
+      EffectArray.map(all.slice(0, 2), (event) => event.id)
+        .sort()
+        .reverse(),
+    );
+    expect(limited).toEqual(all.slice(0, 2));
+    expect(other).toEqual([]);
+  });
+
   test("documents, receivables, payments and expenses from the module repositories", async () => {
     const r = ok(
       await run(
@@ -494,6 +637,8 @@ describe("ReportsSourceLive", () => {
         Layer.mergeAll(
           DocumentsRepoMemory,
           PaymentsRepoMemory,
+          DeliveriesRepoMemory,
+          ShareLinksRepoMemory,
           ExpenseRecordsLive.pipe(Layer.provideMerge(ExpensesRepoMemory)),
           WorkspacesRepoMemory,
         ),

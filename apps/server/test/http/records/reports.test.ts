@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { ReportsModule } from "@kvitbit/core";
+import { PaymentsModule, ReportsModule } from "@kvitbit/core";
 import { ExportJobs as RuntimeExportJobs } from "@kvitbit/core/runtime";
 import {
   ContactId,
@@ -10,14 +10,17 @@ import {
   ExportId,
   IsoDate,
   type MemberCaller,
+  MoneyMath,
+  Payments,
 } from "@kvitbit/domain/contract";
 import { BlobStorage } from "@kvitbit/domain/ports";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { captureAnalytics } from "../../analytics-fixture";
-import { as, type Harness, makeHarness, type TestUser } from "../harness";
+import { as, type Harness, makeHarness, TEST_NOW, type TestUser } from "../harness";
 
 let h: Harness;
 let owner: TestUser;
@@ -44,6 +47,7 @@ beforeEach(async () => {
       },
     ],
   });
+  await h.run(TestClock.setTime(TEST_NOW));
   owner = h.addUser("Olga");
   member = await h.createWorkspace(owner);
   wsBase = `/api/v1/workspaces/${member.workspaceId}`;
@@ -64,7 +68,7 @@ beforeEach(async () => {
           kind: "invoice",
           contact: contactId,
           issuedOn: IsoDate.make("2026-11-20"),
-          due: { inDays: 14 },
+          due: { inDays: 2 },
           lines: [
             {
               description: "Služba",
@@ -85,6 +89,17 @@ afterEach(async () => {
 
 describe("reports group", () => {
   test("dashboard, run (with and without groupBy), and export (csv and pdf)", async () => {
+    const payment = await h.run(
+      Effect.flatMap(Payments, (payments) =>
+        payments.record(member, {
+          target: { document: invoiceId },
+          amount: MoneyMath.make(BigDecimal.fromStringUnsafe("500"), CurrencyCode.make("CZK")),
+        }),
+      ),
+    );
+    const paymentView = await Effect.runPromise(
+      Schema.decodeUnknownEffect(PaymentsModule.PaymentViewData)(payment.payment),
+    );
     const dash = await h.fetch(`${wsBase}/reports/dashboard?from=2026-11-01&to=2026-11-30`, {
       headers: as.mobile(owner),
     });
@@ -94,11 +109,37 @@ describe("reports group", () => {
         period: Schema.Unknown,
         revenue: Schema.Struct({ currency: Schema.String }),
         cashflow: Schema.Array(Schema.Unknown),
+        overdueDocuments: Schema.Array(
+          Schema.Struct({
+            id: Schema.String,
+            daysOverdue: Schema.Int,
+            outstanding: Schema.Struct({ amount: Schema.String, currency: Schema.String }),
+          }),
+        ),
+        recentActivity: Schema.Array(
+          Schema.Struct({
+            id: Schema.String,
+            kind: Schema.String,
+            at: Schema.String,
+            document: Schema.Struct({ id: Schema.String }),
+          }),
+        ),
       }),
     )(await dash.json()).pipe(Effect.runSync);
     expect(dashBody.period).toEqual({ from: "2026-11-01", to: "2026-11-30" });
     expect(dashBody.revenue.currency).toBe("CZK");
     expect(dashBody.cashflow.length).toBe(12);
+    expect(dashBody.overdueDocuments).toEqual([
+      { id: invoiceId, daysOverdue: 1, outstanding: { amount: "1500", currency: "CZK" } },
+    ]);
+    expect(dashBody.recentActivity).toEqual([
+      {
+        id: paymentView.id,
+        kind: "paid",
+        at: "2026-11-23T09:00:00.000Z",
+        document: { id: invoiceId },
+      },
+    ]);
 
     const rev = await h.fetch(
       `${wsBase}/reports/revenue?from=2026-11-01&to=2026-11-30&groupBy=month`,

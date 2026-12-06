@@ -375,6 +375,14 @@ export const DeliveriesRepoSql: Layer.Layer<DeliveriesRepo, never, SqlClient.Sql
         byDocument: Effect.fn("DeliveriesRepo.byDocument")((workspaceId, documentId) =>
           table.select(workspaceId, sql`document_id = ${documentId}`, sql`order by sequence asc`),
         ),
+        latestDocumentActivity: Effect.fn("DeliveriesRepo.latestDocumentActivity")(
+          (workspaceId, through, limit) =>
+            table.select(
+              workspaceId,
+              sql`status = 'sent' and purpose = 'document' and updated_at <= ${through}::timestamptz`,
+              sql`order by deliveries.updated_at desc, id desc limit ${limit}`,
+            ),
+        ),
         reminderStep: Effect.fn("DeliveriesRepo.reminderStep")((workspaceId, step) =>
           table.first(
             workspaceId,

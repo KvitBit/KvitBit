@@ -23,8 +23,8 @@ describe("Route-matched session splash and in-page loading skeletons", () => {
     expect(en.html).toContain("Expenses (period)");
     expect(en.html).toContain("Cashflow (12 months)");
     expect(en.html).toContain('data-slot="bar-chart"');
-    expect(en.html).toContain("Recent documents");
-    expect(en.html).toContain("Unpaid and overdue");
+    expect(en.html).toContain("Recent activity");
+    expect(en.html).toContain("Most overdue");
     expect(en.html).toContain("Workspace setup");
 
     const cs = await renderPath(`/w/${WS}`, { locale: "cs", session: unknownSession });
@@ -32,8 +32,8 @@ describe("Route-matched session splash and in-page loading skeletons", () => {
     expect(cs.html).toContain("Tržby za období");
     expect(cs.html).toContain("Peněžní toky (12 měsíců)");
     expect(cs.html).toContain('data-slot="bar-chart"');
-    expect(cs.html).toContain("Poslední doklady");
-    expect(cs.html).toContain("K úhradě a po splatnosti");
+    expect(cs.html).toContain("Nedávná aktivita");
+    expect(cs.html).toContain("Nejdéle po splatnosti");
     expect(cs.html).toContain("Nastavení pracovního prostoru");
   });
 

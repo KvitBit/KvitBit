@@ -1149,7 +1149,7 @@ export const UseTemplateInput = Schema.Struct({
 })
 
 // packages/api-contract/src/groups/reports.ts (excerpt)
-// ReportKind, DashboardView, FxRateView and ExportJobView come from @kvitbit/core/contract (core-ports 4.9).
+// ReportKind, DashboardView, FxRateView and ExportJobView come from @kvitbit/domain/contract (core-ports 4.9).
 export const ReportKind = Schema.Literals(["revenue", "vat_summary", "receivables", "expenses", "profit", "cashflow"])
 export const ReportRange = {
   from: IsoDate, to: IsoDate,

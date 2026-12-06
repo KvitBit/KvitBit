@@ -7,8 +7,10 @@
 
 import type {
   CashflowPoint,
+  DashboardActivity,
   DashboardView,
   Money,
+  ReceivableRow,
   TaxRegime,
   VatBucket,
   VatTreatment,
@@ -36,7 +38,6 @@ import type {
   CashflowView,
   ExpensesView,
   ProfitView,
-  ReceivableRow,
   ReceivablesView,
   RevenueView,
   VatLine,
@@ -798,6 +799,8 @@ export const vatSummary: {
 
 // Dashboard -----------------------------------------------------------------------------------
 
+export const DASHBOARD_LIST_LIMIT = 5;
+
 export const dashboard = (input: {
   readonly period: Period;
   readonly today: IsoDate;
@@ -808,9 +811,17 @@ export const dashboard = (input: {
   readonly incompleteExpenses: number;
   readonly payments: ReadonlyArray<ReportPayment>;
   readonly months: ReadonlyArray<string>;
+  readonly documentActivity: ReadonlyArray<DashboardActivity> | undefined;
 }): DashboardView => {
   const aging = receivables(input.open, input.period, input.today);
   const cost = costByMonth(input.expenses, input.regimes, input.period);
+  // Each aging bucket already uses compareReceivables. Visit the oldest bucket first.
+  const overdueDocuments =
+    input.documentActivity === undefined
+      ? []
+      : EffectArray.flatMap([...aging.buckets].reverse(), (bucket) =>
+          bucket.bucket === "not_due" ? [] : bucket.documents,
+        ).slice(0, DASHBOARD_LIST_LIMIT);
   return {
     period: input.period,
     revenue: revenue(input.issued, input.period, "month").totals.net,
@@ -819,6 +830,8 @@ export const dashboard = (input: {
     expenses: czk(sumAll(cost.values())),
     incompleteExpenses: input.incompleteExpenses,
     cashflow: cashflowPoints(input.payments, input.months),
+    overdueDocuments,
+    recentActivity: input.documentActivity ?? [],
   };
 };
 

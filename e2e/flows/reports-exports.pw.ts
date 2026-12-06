@@ -7,11 +7,14 @@ import {
   loadSharedUser,
   openSignedInContext,
 } from "../helpers/bootstrap";
+import { decodeJson, IdSchema } from "../helpers/decode";
 
 const env = loadE2EEnvironment();
 const exportButtonPattern = /^(Export|Exportovat)$/i;
 const startExportPattern = /Start workspace export/i;
 const downloadExportPattern = /Download workspace export/i;
+const mostOverduePattern = /Most overdue|Nejdéle po splatnosti/;
+const recentActivityPattern = /Recent activity|Nedávná aktivita/;
 const zipFilenamePattern = /\.zip$/i;
 
 test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables/VAT) & Async ZIP Export", () => {
@@ -24,13 +27,19 @@ test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables
       taxRegime: "vat_payer",
     });
     const contact = await bootstrapContact(user, ws.id, env, "reports-exports", "client");
+    const today = new Date().toISOString().slice(0, 10);
+    const year = today.slice(0, 4);
+    // Keep the overdue invoice outside the revenue report period.
+    const priorYear = Number(year) - 1;
+    const overdueDoc = await bootstrapIssuedDocument(user, ws.id, contact.id, {
+      issueDate: `${priorYear}-12-01`,
+      dueDate: `${priorYear}-12-15`,
+    });
     const doc = await bootstrapIssuedDocument(user, ws.id, contact.id, {
       unitPrice: "8000.00",
       vatRate: "21",
     });
 
-    const today = new Date().toISOString().slice(0, 10);
-    const year = today.slice(0, 4);
     const payment = await user.api.post(`/api/v1/workspaces/${ws.id}/payments`, {
       data: {
         target: { document: doc.id },
@@ -47,9 +56,22 @@ test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables
     const page = await ctx.newPage();
 
     try {
-      await test.step("9.1 dashboard renders tiles and chart cleanly", async () => {
+      await test.step("9.1 dashboard renders overdue documents and payment activity", async () => {
         await page.goto(`/w/${ws.slug}`, { waitUntil: "domcontentloaded" });
         await expect(page.locator("#main h1")).toBeVisible();
+        const overdue = page.getByRole("list", { name: mostOverduePattern });
+        const overdueRow = overdue.getByRole("listitem").filter({ hasText: overdueDoc.number });
+        await expect(overdueRow.getByRole("link")).toHaveAttribute(
+          "href",
+          `/w/${ws.slug}/documents/${overdueDoc.id}`,
+        );
+        await expect(overdueRow.locator("time")).toHaveAttribute("datetime", `${priorYear}-12-15`);
+
+        const activity = page.getByRole("list", { name: recentActivityPattern });
+        const paymentLink = activity
+          .getByRole("link", { name: `Payment recorded for ${doc.number}` })
+          .or(activity.getByRole("link", { name: `Zaznamenána platba k ${doc.number}` }));
+        await expect(paymentLink).toHaveAttribute("href", `/w/${ws.slug}/documents/${doc.id}`);
       });
 
       await test.step("9.2–9.6 all 5 report views load and report CSV/PDF exports succeed", async () => {
@@ -95,9 +117,32 @@ test.describe("Group 9: Dashboard, Reports (Revenue/Expense/Cashflow/Receivables
         await page.getByRole("button", { name: exportButtonPattern }).click();
         const dialog = page.getByRole("dialog");
         await expect(dialog).toBeVisible();
+        const started = page.waitForResponse(
+          (response) =>
+            response.request().method() === "POST" &&
+            new URL(response.url()).pathname === `/api/v1/workspaces/${ws.id}/exports`,
+        );
         await dialog.getByRole("button", { name: startExportPattern }).click();
+        const startResponse = await started;
+        expect(startResponse.ok(), await startResponse.text()).toBe(true);
+        const { id } = await decodeJson(startResponse, IdSchema);
 
-        // Reload page and confirm running/ready export persists
+        // The pending label can appear before the response is saved.
+        await expect
+          .poll(() =>
+            page.evaluate(
+              ({ workspaceId, exportId }) =>
+                Object.keys(localStorage).some(
+                  (key) =>
+                    key.startsWith("kvitbit:report-export:") &&
+                    key.endsWith(`:${workspaceId}`) &&
+                    localStorage.getItem(key) === exportId,
+                ),
+              { workspaceId: ws.id, exportId: id },
+            ),
+          )
+          .toBe(true);
+
         await page.reload({ waitUntil: "domcontentloaded" });
         await page.getByRole("button", { name: exportButtonPattern }).click();
         const readyBtn = page

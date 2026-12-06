@@ -5,10 +5,10 @@ import type * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import type { Caller } from "../caller";
 import type { Conflict, Forbidden, Invalid, NotFound, Unavailable } from "../errors";
-import { ExportId } from "../ids";
+import { ContactId, DocumentId, ExportId } from "../ids";
 import type { FileDownload } from "../shared";
 import type { RequestOptions } from "../vocabulary";
-import { CurrencyCode, IsoDate, Money } from "../vocabulary";
+import { CurrencyCode, DocumentKind, IsoDate, Money } from "../vocabulary";
 
 export const ReportKind = Schema.Literals([
   "revenue",
@@ -42,6 +42,31 @@ export const CashflowPoint = Schema.Struct({
 });
 export type CashflowPoint = typeof CashflowPoint.Type;
 
+const ReportDocumentSummary = Schema.Struct({
+  id: DocumentId,
+  kind: DocumentKind,
+  number: Schema.NullOr(Schema.String),
+  contact: Schema.Struct({ id: Schema.NullOr(ContactId), name: Schema.String }),
+});
+
+export const ReceivableRow = Schema.Struct({
+  ...ReportDocumentSummary.fields,
+  currency: CurrencyCode,
+  dueOn: Schema.NullOr(IsoDate),
+  daysOverdue: Schema.Int,
+  outstanding: Money,
+  outstandingCzk: Money,
+});
+export type ReceivableRow = typeof ReceivableRow.Type;
+
+export const DashboardActivity = Schema.Struct({
+  id: Schema.String,
+  kind: Schema.Literals(["sent", "viewed", "paid"]),
+  at: Schema.String,
+  document: ReportDocumentSummary,
+});
+export type DashboardActivity = typeof DashboardActivity.Type;
+
 export const DashboardView = Schema.Struct({
   period: Schema.Struct({ from: IsoDate, to: IsoDate }),
   revenue: Money, // CZK, issued in period, as the revenue report
@@ -50,6 +75,8 @@ export const DashboardView = Schema.Struct({
   expenses: Money, // CZK, complete Expenses in period
   incompleteExpenses: Schema.Int,
   cashflow: Schema.Array(CashflowPoint), // 12 months, oldest first
+  overdueDocuments: Schema.Array(ReceivableRow),
+  recentActivity: Schema.Array(DashboardActivity),
 });
 export type DashboardView = typeof DashboardView.Type;
 

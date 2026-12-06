@@ -19,7 +19,13 @@
  * deduction line's `deducts`; issued documents are never deleted) is a defect, not a failure.
  */
 
-import type { DocumentId, DocumentKind, ExpenseId, WorkspaceId } from "@kvitbit/domain/contract";
+import type {
+  DashboardActivity,
+  DocumentId,
+  DocumentKind,
+  ExpenseId,
+  WorkspaceId,
+} from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import type * as Context from "effect/Context";
@@ -27,6 +33,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import { outstandingOf } from "../modules/documents/credit";
+import { DeliveriesRepo } from "../modules/documents/deliveries/repo";
 import type { DocumentRecord } from "../modules/documents/record";
 import { DocumentsRepo, reportTaxPoint } from "../modules/documents/repo";
 import { reportFigures } from "../modules/documents/reports";
@@ -42,7 +49,8 @@ import type {
   ReportsSourceShape,
   StoredFx,
 } from "../modules/reports/source";
-import { ReportsSource } from "../modules/reports/source";
+import { compareActivity, ReportsSource } from "../modules/reports/source";
+import { ShareLinksRepo } from "../modules/sharelinks/repo";
 import { WorkspacesRepo } from "../modules/workspaces/repo";
 
 type Reportable = DocumentRecord & { readonly status: "issued" | "cancelled" };
@@ -223,15 +231,98 @@ const toReportDocuments = (
   );
 };
 
+type ActivityEvent = Omit<DashboardActivity, "document"> & { readonly documentId: DocumentId };
+
+const documentActivity = (
+  kind: DashboardActivity["kind"],
+  id: string,
+  at: string,
+  documentId: DocumentId,
+): ActivityEvent => ({ kind, id, at, documentId });
+
+const makeRecentActivity = (
+  documents: Context.Service.Shape<typeof DocumentsRepo>,
+  deliveries: Context.Service.Shape<typeof DeliveriesRepo>,
+  shareLinks: Context.Service.Shape<typeof ShareLinksRepo>,
+  payments: Context.Service.Shape<typeof PaymentsRepo>,
+): ReportsSourceShape["recentActivity"] =>
+  Effect.fn("ReportsSource.recentActivity")(function* (workspaceId, kinds, through, limit) {
+    const sent = yield* readActivityKind(kinds.has("sent"), () =>
+      deliveries.latestDocumentActivity(workspaceId, through, limit),
+    );
+    const viewed = yield* readActivityKind(kinds.has("viewed"), () =>
+      shareLinks.latestDocumentActivity(workspaceId, through, limit),
+    );
+    const paid = yield* readActivityKind(kinds.has("paid"), () =>
+      payments.latestDocumentActivity(workspaceId, through, limit),
+    );
+    const events = [
+      ...EffectArray.map(sent, (row) =>
+        documentActivity("sent", row.id, row.updatedAt, row.documentId),
+      ),
+      ...EffectArray.map(viewed, (row) =>
+        documentActivity("viewed", row.id, row.at, row.documentId),
+      ),
+      ...EffectArray.flatMap(paid, (row) =>
+        row.documentId === null
+          ? []
+          : [documentActivity("paid", row.id, row.createdAt, row.documentId)],
+      ),
+    ]
+      .sort(compareActivity)
+      .slice(0, limit);
+    if (events.length === 0) return [];
+
+    const rows = yield* documents.getMany(
+      workspaceId,
+      unique(EffectArray.map(events, (e) => e.documentId)),
+    );
+    const byId = new Map(EffectArray.map(rows, (row) => [row.id, row] as const));
+    return yield* Effect.forEach(
+      events,
+      ({ documentId, ...event }) => {
+        const row = byId.get(documentId);
+        if (row === undefined) {
+          return Effect.die(
+            new Error(`dashboard activity ${event.id}: document ${documentId} not found`),
+          );
+        }
+        return Effect.succeed({
+          ...event,
+          document: {
+            id: row.id,
+            kind: row.kind,
+            number: row.number,
+            contact: { id: row.contactId, name: row.contact.name },
+          },
+        });
+      },
+      { concurrency: 1 },
+    );
+  });
+
+const readActivityKind = <A, E>(
+  allowed: boolean,
+  read: () => Effect.Effect<ReadonlyArray<A>, E>,
+): Effect.Effect<ReadonlyArray<A>, E> => (allowed ? read() : Effect.succeed([]));
+
 export const ReportsSourceLive: Layer.Layer<
   ReportsSource,
   never,
-  DocumentsRepo | PaymentsRepo | ExpensesRepo | ExpenseRecords | WorkspacesRepo
+  | DocumentsRepo
+  | PaymentsRepo
+  | ExpensesRepo
+  | ExpenseRecords
+  | WorkspacesRepo
+  | DeliveriesRepo
+  | ShareLinksRepo
 > = Layer.effect(
   ReportsSource,
   Effect.gen(function* () {
     const documentsRepo = yield* DocumentsRepo;
     const paymentsRepo = yield* PaymentsRepo;
+    const deliveriesRepo = yield* DeliveriesRepo;
+    const shareLinksRepo = yield* ShareLinksRepo;
     const expensesRepo = yield* ExpensesRepo;
     const expenseRecords = yield* ExpenseRecords;
     const workspacesRepo = yield* WorkspacesRepo;
@@ -276,6 +367,12 @@ export const ReportsSourceLive: Layer.Layer<
       );
 
     return ReportsSource.of({
+      recentActivity: makeRecentActivity(
+        documentsRepo,
+        deliveriesRepo,
+        shareLinksRepo,
+        paymentsRepo,
+      ),
       documents,
       openReceivables,
       payments: makePayments(paymentsRepo, documentsRepo, expensesRepo),

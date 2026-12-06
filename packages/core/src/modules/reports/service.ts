@@ -47,6 +47,7 @@ import * as Stream from "effect/Stream";
 import * as EffectString from "effect/String";
 import { daysBetween, pragueDate } from "../../engines/calendar";
 import { Fx } from "../../engines/fx";
+import { can } from "../../policy/can";
 import { authorizeInWorkspace } from "../../policy/Policy";
 import { appendAudit } from "../../shared/audit";
 import { orUnavailable } from "../../shared/errors";
@@ -266,7 +267,8 @@ const makeDashboard = (store: CoreStoreShape, source: ReportsData): ReportsImpl[
   Effect.fn("dashboard")(function* (caller: Caller, period) {
     const { workspaceId } = yield* authorizeInWorkspace(caller, "report.run");
     const valid = yield* validatePeriod(period);
-    const day = yield* today;
+    const now = yield* Clock.currentTimeMillis;
+    const day = pragueDate(now);
     const window = Compute.twelveMonthsEnding(valid.to);
     if (window === null) return yield* malformed(["period", "to"], "too_early");
     return yield* orUnavailable(
@@ -282,6 +284,18 @@ const makeDashboard = (store: CoreStoreShape, source: ReportsData): ReportsImpl[
             incompleteExpenses: yield* source.incompleteExpenses(workspaceId),
             payments: yield* source.payments(workspaceId, { from: window.from, to: valid.to }),
             months: window.months,
+            documentActivity: can(caller, "document.read")
+              ? yield* source.recentActivity(
+                  workspaceId,
+                  new Set([
+                    "sent",
+                    ...(can(caller, "share.read") ? ["viewed" as const] : []),
+                    ...(can(caller, "payment.read") ? ["paid" as const] : []),
+                  ]),
+                  DateTime.formatIso(DateTime.makeUnsafe(now)),
+                  Compute.DASHBOARD_LIST_LIMIT,
+                )
+              : undefined,
           });
         }),
       ),

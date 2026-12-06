@@ -103,7 +103,7 @@ export const app = {
   "dashboard.recent.empty": "Zatím žádná aktivita.",
   "dashboard.recent.sent": "{number} odesláno, příjemce: {contact}",
   "dashboard.recent.viewed": "{number} zobrazeno: {contact}",
-  "dashboard.recent.paid": "{number} uhrazeno",
+  "dashboard.recent.paid": "Zaznamenána platba k {number}",
   "dashboard.cashflow.title": "Peněžní tok za posledních 12 měsíců",
   "dashboard.cashflow.income": "Příjmy",
   "dashboard.cashflow.outgoing": "Výdaje",

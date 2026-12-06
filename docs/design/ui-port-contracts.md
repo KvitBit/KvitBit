@@ -1170,14 +1170,14 @@ export type ShareMsg =
 | | |
 |---|---|
 | Presenter | `dashboard` |
-| Model | `period: Period` (this month), `tiles: Remote<DashboardView>`, `overdue: Remote<ReadonlyArray<DocumentSummary>>` (5 most overdue), `recent: Remote<ReadonlyArray<DocumentSummary>>` (latest sent, viewed, paid), `cashflow: Remote<CashflowSeries>` (12 months) |
-| Commands | `GET ws/reports/dashboard?from&to` (AG-HTTP-ASKS; core `Reports.dashboard`, gap G2 resolved), `GET ws/documents?overdue=true&limit=5`, `GET ws/documents?limit=10` for recent activity |
-| States | each card loads and fails independently; empty Workspace shows quick actions only ("Create your first Invoice", "Snap a receipt") |
+| Model | `period: Period` (this month), `dashboard: Remote<DashboardView>` with tiles, twelve months of cashflow, `overdueDocuments`, and `recentActivity` |
+| Commands | `GET ws/reports/dashboard?from&to` and `documents.list` with `limit: 8` for the setup checklist |
+| States | Dashboard loading and error states. Each detail list has an empty state. |
 | Actions | quick actions gated by `can(document.draft)`, `can(expense.write)`, `can(payment.write)` |
 | Mobile | M04 |
 | Flows | 9.1, 8.6 (viewed activity) |
 
-Recent activity is derived from document summaries (sent, viewed, paid badges and timestamps) because v1 has no activity feed (AG-UI-2, decision Q13).
+The two lists show up to five entries each. Recent activity includes sent, viewed, and paid events. Each list item opens the document preview.
 
 ### 8.9 Screen 09: Documents list
 

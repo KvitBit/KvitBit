@@ -39,8 +39,6 @@ const text = copy({
     cashflowTitle: "Peněžní toky (12 měsíců)",
     cashflowIn: "Příjmy",
     cashflowOut: "Výdaje",
-    recentTitle: "Poslední doklady",
-    queueTitle: "K úhradě a po splatnosti",
     checklistTitle: "Nastavení pracovního prostoru",
     colKind: "Typ",
     colCategory: "Kategorie",
@@ -114,8 +112,6 @@ const text = copy({
     cashflowTitle: "Cashflow (12 months)",
     cashflowIn: "Incoming",
     cashflowOut: "Outgoing",
-    recentTitle: "Recent documents",
-    queueTitle: "Unpaid and overdue",
     checklistTitle: "Workspace setup",
     colKind: "Kind",
     colCategory: "Category",
@@ -225,17 +221,14 @@ const dashboardSkeleton = (locale: Locale): ReadonlyArray<Markup> => [
         />
       </Card>
       <Card>
-        <CardTitle
-          title={text(locale, "recentTitle")}
-          actions={[<SkeletonButton width="6.5rem" small={true} />]}
-        />
+        <CardTitle title={translator(locale).t("dashboard.recent.title")} />
         <SkeletonDocList rows={4} />
       </Card>
     </div>
     <div class={ui.stack}>
       <Card>
         <CardTitle
-          title={text(locale, "queueTitle")}
+          title={translator(locale).t("dashboard.overdue.title")}
           actions={[<SkeletonButton width="6.5rem" small={true} />]}
         />
         <SkeletonDocList rows={3} />

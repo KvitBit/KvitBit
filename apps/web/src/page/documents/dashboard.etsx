@@ -5,7 +5,8 @@ import { UiSchema } from "@effect/ui";
  */
 import { DashboardView, type WorkspaceId } from "@kvitbit/domain";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
-import { documentRowTitle } from "@kvitbit/ui-port/format";
+import { documentSingleLineTitle } from "@kvitbit/ui-port/format";
+import { enumKey } from "@kvitbit/ui-port/i18n";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Fn from "effect/Function";
@@ -35,7 +36,6 @@ import {
   EmptyState,
   Kpi,
   LinkButton,
-  Mono,
   Page,
   PageHeader,
 } from "../../ui/kit.etsx";
@@ -45,10 +45,9 @@ import {
   apiCommand,
   canRole,
   DocumentSummaryData,
-  documentBadges,
   fmtDate,
+  fmtDateTime,
   fmtMoney,
-  kindBadge,
   readSummaries,
   sharedCopy,
   todayPrague,
@@ -76,10 +75,6 @@ const CopyTable: Copy<
   | "cashflowIn"
   | "cashflowOut"
   | "cashflowEmpty"
-  | "queueTitle"
-  | "queueEmpty"
-  | "recentTitle"
-  | "recentEmpty"
   | "checklistTitle"
   | "checklistDismiss"
   | "checkEntity"
@@ -95,7 +90,6 @@ const CopyTable: Copy<
   | "checkTemplateSub"
   | "checkTemplateCta"
   | "dueLabel"
-  | "draftLabel"
 > = {
   cs: {
     title: "Přehled",
@@ -115,10 +109,6 @@ const CopyTable: Copy<
     cashflowIn: "Příjmy",
     cashflowOut: "Výdaje",
     cashflowEmpty: "Zatím žádná data peněžních toků.",
-    queueTitle: "K úhradě a po splatnosti",
-    queueEmpty: "Žádné neuhrazené doklady.",
-    recentTitle: "Poslední doklady",
-    recentEmpty: "Zatím jste nevystavili žádný doklad.",
     checklistTitle: "Nastavení pracovního prostoru",
     checklistDismiss: "Skrýt",
     checkEntity: "Údaje vystavitele",
@@ -134,7 +124,6 @@ const CopyTable: Copy<
     checkTemplateSub: "Uložte opakované faktury jako šablonu",
     checkTemplateCta: "Otevřít",
     dueLabel: "Splatnost {date}",
-    draftLabel: "Koncept",
   },
   en: {
     title: "Dashboard",
@@ -154,10 +143,6 @@ const CopyTable: Copy<
     cashflowIn: "Incoming",
     cashflowOut: "Outgoing",
     cashflowEmpty: "No cashflow data yet.",
-    queueTitle: "Unpaid and overdue",
-    queueEmpty: "No unpaid documents.",
-    recentTitle: "Recent documents",
-    recentEmpty: "No documents issued yet.",
     checklistTitle: "Workspace setup",
     checklistDismiss: "Hide",
     checkEntity: "Issuing entity details",
@@ -173,7 +158,6 @@ const CopyTable: Copy<
     checkTemplateSub: "Save recurring invoices as templates",
     checkTemplateCta: "Open",
     dueLabel: "Due {date}",
-    draftLabel: "Draft",
   },
 };
 
@@ -386,11 +370,11 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
                 renderCashflowSvg(locale, dashData.cashflow)
               )}
             </Card>
-            {renderRecent(locale, slug, canCreateDraft, recentData)}
+            {renderRecentActivity(locale, slug, dashData?.recentActivity)}
           </div>
           <div class={ui.stack}>
             {[
-              renderQueue(locale, slug, recentData),
+              renderMostOverdue(locale, slug, dashData?.overdueDocuments),
               ...(model.checklistHidden
                 ? []
                 : renderChecklist(send, locale, slug, canCreateDraft, recentData)),
@@ -536,22 +520,24 @@ const renderChecklist = (
   ];
 };
 
-const renderQueue = (
+// The anchor's pseudo-element extends the preview link across the row.
+const docRowClass =
+  "relative flex items-center justify-between gap-3 border-b border-outline-variant py-2.5 last:border-b-0 last:pb-0 hover:bg-surface-container-low";
+const docRowLinkClass =
+  "font-medium no-underline after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:outline-none focus-visible:after:rounded-control focus-visible:after:outline-2 focus-visible:after:outline-primary";
+const docListClass = "m-0 flex flex-col p-0";
+
+const renderMostOverdue = (
   locale: PageContext["locale"],
   slug: NonNullable<PageContext["workspace"]>["slug"],
-  recentData: ReadonlyArray<DocumentSummaryData> | undefined,
+  documents: DashboardView["overdueDocuments"] | undefined,
 ) => {
-  const queueItems = Arr.filter(
-    recentData ?? [],
-    (d) =>
-      d.status === "issued" &&
-      (d.overdue || d.settlement === "unpaid" || d.settlement === "partially_paid"),
-  );
-
+  const { t } = translator(locale);
+  const cardTitle = t("dashboard.overdue.title");
   return (
     <Card>
       <CardTitle
-        title={txt(locale, "queueTitle")}
+        title={cardTitle}
         actions={[
           <LinkButton
             label={txt(locale, "allDocuments")}
@@ -561,126 +547,96 @@ const renderQueue = (
           />,
         ]}
       />
-      {recentData === undefined ? (
+      {documents === undefined ? (
         <SkeletonDocList rows={3} />
-      ) : queueItems.length === 0 ? (
-        <EmptyState title={txt(locale, "queueEmpty")} />
+      ) : documents.length === 0 ? (
+        <EmptyState title={t("dashboard.overdue.empty")} />
       ) : (
-        <ul class="m-0 flex list-none flex-col p-0">
-          {Arr.map(queueItems.slice(0, 5), (doc) => {
-            const row = documentRowTitle({
-              contactName: doc.contact.name,
-              number: doc.number,
-              draftLabel: txt(locale, "draftLabel"),
-              date: txt(locale, "dueLabel", { date: fmtDate(locale, doc.dueOn) }),
-            });
-            return (
-              <li key={doc.id} class={docRowClass}>
-                <div class="flex min-w-0 flex-col gap-0.5">
-                  <a
-                    class={docRowLinkClass}
-                    href={href({ _tag: "Document", ws: slug, id: doc.id, tab: "preview" })}
-                  >
-                    {row.title}
-                  </a>
-                  <div class={ui.row}>
-                    <span class={cn(ui.small, ui.muted, ui.num, "whitespace-nowrap")}>
-                      {txt(locale, "dueLabel", { date: fmtDate(locale, doc.dueOn) })}
-                    </span>
-                    <Mono value={doc.number ?? txt(locale, "draftLabel")} />
-                  </div>
-                </div>
-                <div class={ui.row}>
-                  {[...documentBadges(locale, doc), <Amount value={fmtMoney(locale, doc.total)} />]}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+        <ol class={docListClass} aria-label={cardTitle}>
+          {Arr.map(documents, (doc) => renderOverdueRow(locale, slug, doc))}
+        </ol>
       )}
     </Card>
   );
 };
 
-// Stretched link: the anchor's ::after covers the whole row so any click opens the document.
-const docRowClass =
-  "relative flex items-center justify-between gap-3 border-b border-outline-variant py-2.5 last:border-b-0 last:pb-0 hover:bg-surface-container-low";
-const docRowLinkClass =
-  "font-medium no-underline after:absolute after:inset-0 after:content-[''] hover:underline focus-visible:outline-none focus-visible:after:rounded-control focus-visible:after:outline-2 focus-visible:after:outline-primary";
-
-const renderRecent = (
+const renderOverdueRow = (
   locale: PageContext["locale"],
   slug: NonNullable<PageContext["workspace"]>["slug"],
-  canCreateDraft: boolean,
-  recentData: ReadonlyArray<DocumentSummaryData> | undefined,
-) => (
-  <Card>
-    <CardTitle
-      title={txt(locale, "recentTitle")}
-      actions={[
-        <LinkButton
-          label={txt(locale, "allDocuments")}
-          href={href({ _tag: "Documents", ws: slug, query: {} })}
-          variant="ghost"
-          small={true}
-        />,
-      ]}
-    />
-    {recentData === undefined ? (
-      <SkeletonDocList rows={4} />
-    ) : recentData.length === 0 ? (
-      <EmptyState
-        title={txt(locale, "recentEmpty")}
-        action={
-          canCreateDraft ? (
-            <LinkButton
-              label={txt(locale, "newInvoice")}
-              href={href({ _tag: "DocumentNew", ws: slug, kind: "invoice" })}
-              variant="primary"
-            />
-          ) : undefined
-        }
-      />
-    ) : (
-      <ul class="m-0 flex list-none flex-col p-0">
-        {Arr.map(recentData.slice(0, 6), (doc) => {
-          const row = documentRowTitle({
-            contactName: doc.contact.name,
-            number: doc.number,
-            fallbackLabel: txt(locale, "draftLabel"),
-            date: fmtDate(locale, doc.issuedOn),
-          });
-          return (
-            <li key={doc.id} class={docRowClass}>
-              <div class="flex min-w-0 flex-col gap-0.5">
-                <a
-                  class={docRowLinkClass}
-                  href={href({ _tag: "Document", ws: slug, id: doc.id, tab: "preview" })}
+  doc: DashboardView["overdueDocuments"][number],
+) => {
+  const { t } = translator(locale);
+  const { dueOn } = doc;
+  const linkLabel = documentSingleLineTitle({
+    contactName: doc.contact.name,
+    number: doc.number,
+    fallbackLabel: t(enumKey({ name: "documentKind", value: doc.kind })),
+  });
+  return (
+    <li key={doc.id} class={docRowClass}>
+      <div class="flex min-w-0 flex-col gap-0.5">
+        <a
+          class={docRowLinkClass}
+          href={href({ _tag: "Document", ws: slug, id: doc.id, tab: "preview" })}
+        >
+          {linkLabel}
+        </a>
+        <div class={ui.row}>
+          {dueOn === null
+            ? []
+            : [
+                <time
+                  class={cn(ui.small, ui.muted)}
+                  use={(builder) => builder.attr("datetime", dueOn)}
                 >
-                  {row.title}
-                </a>
-                <div class={ui.row}>
-                  {[
-                    kindBadge(locale, doc.kind),
-                    <span class={cn(ui.small, ui.muted, ui.num, "whitespace-nowrap")}>
-                      {fmtDate(locale, doc.issuedOn)}
-                    </span>,
-                    ...(doc.number !== null && doc.number !== row.title
-                      ? [<Mono value={doc.number} />]
-                      : []),
-                  ]}
-                </div>
-              </div>
-              <div class={ui.row}>
-                {[...documentBadges(locale, doc), <Amount value={fmtMoney(locale, doc.total)} />]}
-              </div>
+                  {txt(locale, "dueLabel", { date: fmtDate(locale, dueOn) })}
+                </time>,
+              ]}
+          <Badge label={t("common.time.daysOverdue", { count: doc.daysOverdue })} tone="overdue" />
+        </div>
+      </div>
+      <Amount value={fmtMoney(locale, doc.outstanding)} />
+    </li>
+  );
+};
+
+const renderRecentActivity = (
+  locale: PageContext["locale"],
+  slug: NonNullable<PageContext["workspace"]>["slug"],
+  events: DashboardView["recentActivity"] | undefined,
+) => {
+  const { t } = translator(locale);
+  const cardTitle = t("dashboard.recent.title");
+  return (
+    <Card>
+      <CardTitle title={cardTitle} />
+      {events === undefined ? (
+        <SkeletonDocList rows={4} />
+      ) : events.length === 0 ? (
+        <EmptyState title={t("dashboard.recent.empty")} />
+      ) : (
+        <ol class={docListClass} aria-label={cardTitle}>
+          {Arr.map(events, ({ id, kind, at, document: doc }) => (
+            <li key={id} class={docRowClass}>
+              <a
+                class={docRowLinkClass}
+                href={href({ _tag: "Document", ws: slug, id: doc.id, tab: "preview" })}
+              >
+                {t(`dashboard.recent.${kind}`, {
+                  number: doc.number ?? t(enumKey({ name: "documentKind", value: doc.kind })),
+                  contact: doc.contact.name,
+                })}
+              </a>
+              <time class={cn(ui.small, ui.muted)} use={(builder) => builder.attr("datetime", at)}>
+                {fmtDateTime(locale, at)}
+              </time>
             </li>
-          );
-        })}
-      </ul>
-    )}
-  </Card>
-);
+          ))}
+        </ol>
+      )}
+    </Card>
+  );
+};
 
 const renderDashboardError = (
   send: Send<Message>,

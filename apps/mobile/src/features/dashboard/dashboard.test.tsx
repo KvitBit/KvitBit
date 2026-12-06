@@ -70,6 +70,8 @@ const sampleDashboard: DashboardView = {
   overdue: { total: money(14500), count: 2 },
   expenses: money(41200),
   incompleteExpenses: 3,
+  overdueDocuments: [],
+  recentActivity: [],
   cashflow: Array.from({ length: 12 }, (_, index) => ({
     month: index === 0 ? "2025-12" : `2026-${Str.padStart(2, "0")(String(index))}`,
     in: money(125000),
