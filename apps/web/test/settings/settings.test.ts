@@ -29,6 +29,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { failureFromUnknown } from "../../src/app/api";
 import { definePage } from "../../src/app/page";
 import { demoRoutes } from "../../src/demo";
 import { match } from "../../src/demo/router";
@@ -136,6 +137,70 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       expect(html.length).toBeGreaterThan(200);
       expect(title.length).toBeGreaterThan(3);
     }
+  });
+
+  test("reuses workspace data shared by sections and retries an unread section with a new sequence", () => {
+    const entity = ctxFor({ route: { _tag: "Settings", ws: WS, section: "issuingEntity" } });
+    const tax = ctxFor({ route: { _tag: "Settings", ws: WS, section: "taxRegime" } });
+    const numbering = ctxFor({ route: { _tag: "Settings", ws: WS, section: "numbering" } });
+    const started = Settings.init({ _tag: "Settings", ws: WS, section: "issuingEntity" }, entity);
+    expect(started.commands).toHaveLength(1);
+    const loaded = Settings.update(
+      started.model,
+      Settings.Message.GotWorkspace({ seq: 1, data: sampleWorkspace }),
+      entity,
+    ).model;
+
+    const taxTab = Settings.update(
+      loaded,
+      Settings.Message.OpenedSection({ section: "taxRegime" }),
+      tax,
+    );
+    expect(taxTab.commands).toEqual([]);
+    expect(taxTab.model.workspace).toBe(loaded.workspace);
+
+    const opened = Settings.update(
+      taxTab.model,
+      Settings.Message.OpenedSection({ section: "numbering" }),
+      numbering,
+    );
+    expect(opened.model.series).toEqual({ _tag: "Loading", seq: 1 });
+    const failed = Settings.update(
+      opened.model,
+      Settings.Message.FailedSeries({ seq: 1, failure: failureFromUnknown(new Error("offline")) }),
+      numbering,
+    );
+    const retried = Settings.update(failed.model, Settings.Message.ClickedRetry(), numbering);
+    expect(retried.commands).toHaveLength(1);
+    expect(retried.model.series).toEqual({ _tag: "Loading", seq: 2 });
+    expect(retried.model.workspace).toBe(loaded.workspace);
+  });
+
+  test("scopes Settings state to the active workspace, viewer and role", () => {
+    const numbering = ctxFor({ route: { _tag: "Settings", ws: WS, section: "numbering" } });
+    const team = ctxFor({ route: { _tag: "Settings", ws: WS, section: "team" } });
+    const other = ctxFor({
+      route: { _tag: "Settings", ws: WorkspaceSlug.make("jana-osvc"), section: "numbering" },
+    });
+
+    expect(other.workspace).not.toBeNull();
+    expect(Settings.instanceKey(numbering)).toBe(Settings.instanceKey(team));
+    expect(Settings.instanceKey(numbering)).not.toBe(Settings.instanceKey(other));
+    expect(
+      Settings.init(
+        { _tag: "Settings", ws: WorkspaceSlug.make("jana-osvc"), section: "numbering" },
+        other,
+      ).model.series,
+    ).toEqual({ _tag: "Loading", seq: 1 });
+
+    const member = { ...numbering, workspace: { ...DEMO_WORKSPACE, role: "member" as const } };
+    expect(Settings.instanceKey(member)).not.toBe(Settings.instanceKey(numbering));
+    if (signedIn._tag !== "SignedIn") throw new Error("Expected signed-in fixture");
+    const otherViewer = {
+      ...numbering,
+      session: { ...signedIn, user: { ...signedIn.user, id: "another viewer" } },
+    };
+    expect(Settings.instanceKey(otherViewer)).not.toBe(Settings.instanceKey(numbering));
   });
 
   test("renders the Mobile More hub when route._tag === More", async () => {
@@ -420,7 +485,8 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       _tag: "Loading",
       sha256: replaced.sha256,
     });
-    expect(uploaded.commands?.length).toBe(1);
+    expect(uploaded.model.workspace).toMatchObject({ _tag: "Loading", seq: 2 });
+    expect(uploaded.commands?.length).toBe(3);
     const stale = Settings.update(
       uploaded.model,
       Settings.Message.GotBrandingImage({ kind: "logo", sha256: logo.sha256, src: "data:old" }),

@@ -344,20 +344,25 @@ const backendSwitchHandlers = (model: Model, canSwitch: boolean, id: WorkspaceId
 
 const startLoads = ({
   start,
+  model,
   section,
   ctx,
 }: {
-  readonly start: (enabled: boolean, load: typeof loadAddressBooks) => Remote.Remote<never>;
+  readonly start: <A>(
+    remote: Remote.Remote<A>,
+    enabled: boolean,
+    load: typeof loadAddressBooks,
+  ) => Remote.Remote<A>;
+  readonly model: Model;
   readonly section: SettingsSection | undefined;
   readonly ctx: PageContext;
 }) => ({
   addressBooks: start(
+    model.addressBooks,
     section === "addressBooks" && canManageWorkspaceSettings(ctx),
     loadAddressBooks,
   ),
-  contactsBackend: start(section === "addressBooks", loadContactsBackend),
-  backendSwitch: { busy: false, failure: null },
-  addressBookEditor: initialAddressBookEditor,
+  contactsBackend: start(model.contactsBackend, section === "addressBooks", loadContactsBackend),
 });
 
 const addressBookHandlers = (model: Model, ctx: PageContext, id: WorkspaceId | undefined) => {
@@ -371,4 +376,4 @@ const addressBookHandlers = (model: Model, ctx: PageContext, id: WorkspaceId | u
   };
 };
 
-export const AddressBooks = { startLoads, handlers: addressBookHandlers };
+export const AddressBooks = { initialAddressBookEditor, startLoads, handlers: addressBookHandlers };

@@ -1,4 +1,4 @@
-import { Head } from "@effect/ui";
+import { Head, type Subscription } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { UserId, WorkspaceSummary } from "@kvitbit/domain";
 import {
@@ -77,6 +77,7 @@ interface PageDefinition<Model, Message, PageRoute extends Route> {
   readonly update: (model: Model, message: Message, ctx: PageContext) => PageReturn<Model, Message>;
   readonly view: (model: Model, ctx: PageContext, send: Send<Message>) => Markup;
   readonly title: (model: Model, ctx: PageContext) => string;
+  readonly subscriptions?: (ctx: PageContext) => ReadonlyArray<Subscription.Subscription<Message>>;
 }
 
 const definePageImpl = <const Name extends string, Model, Message, PageRoute extends Route>(
@@ -112,6 +113,7 @@ const definePageImpl = <const Name extends string, Model, Message, PageRoute ext
       const step = $.set(result.model).run(...(result.commands ?? []));
       return result.outMessage === undefined ? step : step.emit(result.outMessage);
     },
+    subscriptions: ({ props }) => page.subscriptions?.(props) ?? [],
     view: (h, model) => renderActions(h, page.view(model, h.props, send)),
     head: ({ model, props }) => [Head.title(`${page.title(model, props)} · Kvitbit`)],
   });

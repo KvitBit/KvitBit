@@ -31,6 +31,7 @@ const addBankAccountPattern = /^(Add bank account|Přidat bankovní účet)$/;
 const inviteMemberPattern = /^(Invite member|Pozvat člena)$/;
 const changePasswordPattern = /^(Change password|Změnit heslo)$/;
 const addReminderOffsetPattern = /^(Add day|Přidat den)$/;
+const addSeriesPattern = /^(Add series|Přidat řadu)$/;
 const apiKeysTabPattern = /API keys|API klíče/;
 const createApiKeyPattern = /^(Create API key|Vytvořit API klíč)$/;
 const exportExportovatPattern = /^(Export|Exportovat)$/;
@@ -1628,6 +1629,74 @@ if (!("Bun" in globalThis)) {
     );
     await page.reload();
     await expect(page.locator('#main [role="alert"]')).toBeVisible();
+  });
+
+  test("loads numbering once and retains a saved series across Settings tabs", async ({
+    page,
+  }, testInfo) => {
+    const base = `/w/${DEMO_WS}/settings`;
+    const allowRead = Deferred.makeUnsafe<void>();
+    let reads = 0;
+    await page.route("**/api/v1/workspaces/*/numbering-series", async (route) => {
+      if (route.request().method() === "GET") {
+        reads += 1;
+        await allowRead.pipe(Deferred.await, Effect.runPromise);
+      }
+      await route.continue();
+    });
+
+    await page.goto(`${base}/numbering`);
+    const skeleton = page.locator('#main [aria-busy="true"]:has(> table)');
+    await expect(skeleton).toBeVisible();
+    Effect.runSync(Deferred.succeed(allowRead, undefined));
+    await expect(page.getByRole("cell", { name: "Faktury Default", exact: true })).toBeVisible();
+
+    const seriesName = `Settings cache test series (${testInfo.project.name})`;
+    await page.locator("#kb-series-name").fill(seriesName);
+    await page.getByRole("button", { name: addSeriesPattern }).click();
+    const saved = page.getByRole("cell", { name: seriesName, exact: true });
+    await expect(saved).toBeVisible();
+
+    const tab = (section: string) => page.locator(`ui-tabs-list a[href="${base}/${section}"]`);
+    await tab("bank-accounts").click();
+    await expect(tab("bank-accounts")).toHaveAttribute("aria-selected", "true");
+    await expect(saved).toBeHidden();
+    await tab("numbering").click();
+    await expect(tab("numbering")).toHaveAttribute("aria-selected", "true");
+    await expect(saved).toBeVisible();
+    await expect(skeleton).toHaveCount(0);
+    expect(reads).toBe(1);
+  });
+
+  test("opens the same Settings tab with a fresh read in another workspace", async ({ page }) => {
+    const base = `/w/${DEMO_WS}/settings`;
+    const other = "/w/jana-osvc/settings/numbering";
+    const allowRead = Deferred.makeUnsafe<void>();
+    let originalReadPath: string | undefined;
+    await page.route("**/api/v1/workspaces/*/numbering-series", async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      originalReadPath ??= path;
+      if (path === originalReadPath) {
+        await route.continue();
+      } else {
+        await allowRead.pipe(Deferred.await, Effect.runPromise);
+        await route.fulfill({ json: [] });
+      }
+    });
+
+    await page.goto(`${base}/numbering`);
+    const original = page.getByRole("cell", { name: "Faktury Default", exact: true });
+    await expect(original).toBeVisible();
+
+    // Follow a same-origin Settings URL while Settings itself is still mounted.
+    const link = page.locator(`ui-tabs-list a[href="${base}/bank-accounts"]`);
+    await link.evaluate((node, href) => node.setAttribute("href", href), other);
+    await page.locator(`ui-tabs-list a[href="${other}"]`).click();
+    await expect(page).toHaveURL(other);
+    await expect(original).toBeHidden();
+    await expect(page.locator('#main [aria-busy="true"]:has(> table)')).toBeVisible();
+    Effect.runSync(Deferred.succeed(allowRead, undefined));
+    await expect(page.locator('#main [aria-busy="true"]:has(> table)')).toHaveCount(0);
   });
 
   test("settings tab bar preserves horizontal scroll and has no vertical scroll", async ({

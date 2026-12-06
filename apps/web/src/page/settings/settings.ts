@@ -4,7 +4,7 @@
  * documentDefaults, reminders, team, apiKeys, connectedApps, dangerZone, plus Mobile More hub.
  * Contract: src/app/page.ts.
  */
-import { Command } from "@effect/ui";
+import { Command, Subscription } from "@effect/ui";
 import { type ApiKeyId, READ_SCOPES, ThemePresetId, type ThemeSource } from "@kvitbit/api-contract";
 import {
   BankAccountId,
@@ -31,6 +31,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
 import {
   type Client,
@@ -64,6 +65,7 @@ import {
   type Route,
   type SettingsSection,
   scopePickerFromModel,
+  settingsReads,
 } from "./state";
 
 import { initialWebhooksForm, WorkspaceNotifications } from "./workspace-notifications";
@@ -78,74 +80,81 @@ const parseBankAccounts = Fn.compose(
   Option.getOrElse(() => []),
 );
 
+const loadSection = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+  const section = model.route._tag === "Settings" ? model.route.section : undefined;
+  const reads = section === undefined ? [] : settingsReads(section);
+  const commands: Array<PageCommand<Message>> = [];
+  const start = startSettingsLoad(commands, workspaceIdOf(ctx));
+  return {
+    model: {
+      ...model,
+      ...AddressBooks.startLoads({ start, model, section, ctx }),
+      workspace: start(model.workspace, reads.includes("workspace"), cmdLoadWorkspace),
+      bankAccounts: start(model.bankAccounts, reads.includes("bankAccounts"), cmdLoadBankAccounts),
+      branding: start(model.branding, reads.includes("branding"), cmdLoadBranding),
+      series: start(model.series, reads.includes("series"), cmdLoadSeries),
+      members: start(model.members, reads.includes("members"), cmdLoadMembers),
+      invitations: start(model.invitations, reads.includes("invitations"), cmdLoadInvitations),
+      apiKeys: start(model.apiKeys, reads.includes("apiKeys"), cmdLoadApiKeys),
+      connectedApps: start(
+        model.connectedApps,
+        reads.includes("connectedApps"),
+        cmdLoadConnectedApps,
+      ),
+      ...WorkspaceNotifications.startLoads({ start, model, section, ctx }),
+    },
+    commands,
+  };
+};
+
 const workspaceIdOf = (ctx: PageContext): WorkspaceId | undefined =>
   ctx.workspace !== null ? WorkspaceId.make(ctx.workspace.id) : undefined;
 
-const syncFormsFromWorkspace = (model: Model, ws: WorkspaceDetail): Model => {
-  const themeChoice =
-    ws.branding.theme === null
-      ? ""
-      : ws.branding.theme._tag === "Preset"
-        ? ws.branding.theme.id
-        : "seed";
-  const themeSeed =
-    ws.branding.theme !== null && ws.branding.theme._tag === "Seed" ? ws.branding.theme.seed : "";
-
-  return {
-    ...model,
-    entityForm: {
-      ...model.entityForm,
-      name: ws.issuingEntity.name,
-      ico: ws.issuingEntity.ico ?? "",
-      dic: ws.issuingEntity.dic ?? "",
-      legalForm: ws.issuingEntity.legalForm ?? "",
-      registerEntry: ws.issuingEntity.registerEntry ?? "",
-      street: ws.issuingEntity.address.street,
-      city: ws.issuingEntity.address.city,
-      postalCode: ws.issuingEntity.address.postalCode,
-      country: ws.issuingEntity.address.country,
-      email: ws.issuingEntity.email ?? "",
-      phone: ws.issuingEntity.phone ?? "",
-      web: ws.issuingEntity.web ?? "",
-      slug: ws.slug,
-      saving: false,
-    },
-    taxForm: {
-      ...model.taxForm,
-      nextRegime: ws.taxRegime,
-      confirmOpen: false,
-      saving: false,
-    },
-    brandingForm: {
-      ...model.brandingForm,
-      pdfTemplate: ws.branding.pdfTemplate,
-      accentColor: ws.branding.accentColor,
-      footerText: ws.branding.footerText ?? "",
-      themeChoice,
-      themeSeed,
-      saving: false,
-    },
-    defaultsForm: {
-      ...model.defaultsForm,
-      currency: ws.defaults.currency,
-      language: ws.defaults.language,
-      dueDays: String(ws.defaults.dueDays),
-      paymentMethod: ws.defaults.paymentMethod,
-      paymentRounding: ws.defaults.paymentRounding,
-      defaultNote: ws.defaults.defaultNote ?? "",
-      paymentTaxDocumentAutoSend: ws.defaults.paymentTaxDocumentAutoSend,
-      saving: false,
-    },
-    remindersForm: {
-      ...model.remindersForm,
-      enabled: ws.reminderPolicy.enabled,
-      proformas: ws.reminderPolicy.proformas,
-      offsetsDays: [...ws.reminderPolicy.offsetsDays],
-      paymentTaxDocumentAutoSend: ws.defaults.paymentTaxDocumentAutoSend,
-      saving: false,
-    },
-  };
-};
+const syncFormsFromWorkspace = (model: Model, ws: WorkspaceDetail): Model => ({
+  ...model,
+  entityForm: {
+    ...model.entityForm,
+    name: ws.issuingEntity.name,
+    ico: ws.issuingEntity.ico ?? "",
+    dic: ws.issuingEntity.dic ?? "",
+    legalForm: ws.issuingEntity.legalForm ?? "",
+    registerEntry: ws.issuingEntity.registerEntry ?? "",
+    street: ws.issuingEntity.address.street,
+    city: ws.issuingEntity.address.city,
+    postalCode: ws.issuingEntity.address.postalCode,
+    country: ws.issuingEntity.address.country,
+    email: ws.issuingEntity.email ?? "",
+    phone: ws.issuingEntity.phone ?? "",
+    web: ws.issuingEntity.web ?? "",
+    slug: ws.slug,
+    saving: false,
+  },
+  taxForm: {
+    ...model.taxForm,
+    nextRegime: ws.taxRegime,
+    confirmOpen: false,
+    saving: false,
+  },
+  defaultsForm: {
+    ...model.defaultsForm,
+    currency: ws.defaults.currency,
+    language: ws.defaults.language,
+    dueDays: String(ws.defaults.dueDays),
+    paymentMethod: ws.defaults.paymentMethod,
+    paymentRounding: ws.defaults.paymentRounding,
+    defaultNote: ws.defaults.defaultNote ?? "",
+    paymentTaxDocumentAutoSend: ws.defaults.paymentTaxDocumentAutoSend,
+    saving: false,
+  },
+  remindersForm: {
+    ...model.remindersForm,
+    enabled: ws.reminderPolicy.enabled,
+    proformas: ws.reminderPolicy.proformas,
+    offsetsDays: [...ws.reminderPolicy.offsetsDays],
+    paymentTaxDocumentAutoSend: ws.defaults.paymentTaxDocumentAutoSend,
+    saving: false,
+  },
+});
 
 // --- Commands -----------------------------------------------------------------------------------
 
@@ -826,70 +835,120 @@ const initialSettingsForms = (ctx: PageContext) =>
     | "actionFailure"
   >;
 
-const workspaceDetailSections: ReadonlyArray<SettingsSection | undefined> = [
-  "issuingEntity",
-  "taxRegime",
-  "documentDefaults",
-  "reminders",
-  "branding",
-  "dangerZone",
-];
+// The Settings model belongs to the viewer's continuous visit to one workspace.
+export const instanceKey = ({ session, workspace, path }: PageContext): string =>
+  session._tag === "SignedIn" && workspace !== null
+    ? `settings:${encodeURIComponent(session.user.id)}:${workspace.id}:${workspace.role}`
+    : path;
+
+export const subscriptions = ({ route }: PageContext) =>
+  route._tag === "Settings"
+    ? [
+        Subscription.make("settings-section", route.section, (section) =>
+          Stream.make(Message.OpenedSection({ section })),
+        ),
+      ]
+    : [];
+
+const initialModel = (route: Route, ctx: PageContext): Model => ({
+  route,
+  importWizard: { _tag: "Choose" },
+  workspace: Remote.idle,
+  addressBooks: Remote.idle,
+  contactsBackend: Remote.idle,
+  backendSwitch: { busy: false, failure: null },
+  addressBookEditor: AddressBooks.initialAddressBookEditor,
+  bankAccounts: Remote.idle,
+  branding: Remote.idle,
+  series: Remote.idle,
+  members: Remote.idle,
+  invitations: Remote.idle,
+  apiKeys: Remote.idle,
+  connectedApps: Remote.idle,
+  overrides: Remote.idle,
+  webhooks: Remote.idle,
+  ...initialSettingsForms(ctx),
+});
 
 export const init: {
   (ctx: PageContext): (route: Route) => PageReturn<Model, Message>;
   (route: Route, ctx: PageContext): PageReturn<Model, Message>;
-} = Fn.dual(2, (route: Route, ctx: PageContext): PageReturn<Model, Message> => {
-  const wsId = workspaceIdOf(ctx);
-  const section = route._tag === "Settings" ? route.section : undefined;
-  const commands: Array<PageCommand<Message>> = [];
-  const start = startSettingsLoad(commands, wsId);
-  return {
-    model: {
-      route,
-      importWizard: { _tag: "Choose" },
-      ...AddressBooks.startLoads({ start, section, ctx }),
-      workspace: start(workspaceDetailSections.includes(section), cmdLoadWorkspace),
-      bankAccounts: start(section === "bankAccounts", cmdLoadBankAccounts),
-      branding: start(section === "branding", cmdLoadBranding),
-      series: start(section === "numbering", cmdLoadSeries),
-      members: start(section === "team" || section === "dangerZone", cmdLoadMembers),
-      invitations: start(section === "team", cmdLoadInvitations),
-      apiKeys: start(section === "apiKeys", cmdLoadApiKeys),
-      connectedApps: start(section === "connectedApps", cmdLoadConnectedApps),
-      ...WorkspaceNotifications.startLoads({ start, section, ctx }),
-      ...initialSettingsForms(ctx),
-    },
-    commands,
-  };
-});
+} = Fn.dual(
+  2,
+  (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
+    loadSection(initialModel(route, ctx), ctx),
+);
 
 const startSettingsLoad =
   (commands: Array<PageCommand<Message>>, wsId: WorkspaceId | undefined) =>
-  (enabled: boolean, load: (id: WorkspaceId, seq: number) => PageCommand<Message>) => {
-    if (!enabled || wsId === undefined) return Remote.idle;
-    const pending = Remote.load(Remote.idle);
+  <A>(
+    remote: Remote.Remote<A>,
+    enabled: boolean,
+    load: (id: WorkspaceId, seq: number) => PageCommand<Message>,
+  ): Remote.Remote<A> => {
+    if (!enabled || wsId === undefined) return remote;
+    if (remote._tag !== "Idle" && remote._tag !== "Failed") return remote;
+    const pending = Remote.load<A>(remote);
     commands.push(load(wsId, Remote.seqOf(pending)));
     return pending;
   };
 
+const openSection = (
+  model: Model,
+  ctx: PageContext,
+  section: SettingsSection,
+): PageReturn<Model, Message> => {
+  const route = ctx.route;
+  if (route._tag !== "Settings" || route.section !== section) return { model };
+  if (model.route._tag === "Settings" && model.route.section === section) return { model };
+  return loadSection(
+    {
+      ...model,
+      route,
+      actionFailure: null,
+      apiKeysForm: { ...model.apiKeysForm, createdSecret: null, createdKeyName: null },
+      webhooksForm: { ...model.webhooksForm, secret: null },
+    },
+    ctx,
+  );
+};
+
 // --- Update -------------------------------------------------------------------------------------
 
-const currentRevision = (model: Model): number =>
-  Remote.dataOf(model.workspace)?.revision ?? Remote.dataOf(model.branding)?.revision ?? 1;
+const workspaceRevision = (model: Model): number => Remote.dataOf(model.workspace)?.revision ?? 1;
 
 type UpdateHandlers = MessageHandlers<Message, PageReturn<Model, Message>>;
 
+const failedRead = <A>(remote: Remote.Remote<A>, seq: number, failure: Failure) => {
+  const next = Remote.fail(remote, seq, failure);
+  if (next === remote || remote._tag !== "Refreshing") return next;
+  return { _tag: "Loaded", seq, data: remote.data } as const;
+};
+
+const settleReadFailure = (
+  model: Model,
+  key: "workspace" | "branding",
+  seq: number,
+  failure: Failure,
+): PageReturn<Model, Message> => {
+  const remote: Remote.Remote<unknown> = model[key];
+  const actionFailure =
+    remote._tag === "Refreshing" && remote.seq === seq ? failure : model.actionFailure;
+  return key === "workspace"
+    ? { model: { ...model, actionFailure, workspace: failedRead(model.workspace, seq, failure) } }
+    : { model: { ...model, actionFailure, branding: failedRead(model.branding, seq, failure) } };
+};
+
 const pageHandlers = (model: Model, ctx: PageContext) =>
   ({
+    OpenedSection: ({ section }) => openSection(model, ctx, section),
     GotWorkspace: ({ seq, data }) => {
       const next = Remote.succeed(model.workspace, seq, data);
-      if (next._tag !== "Loaded" || next.seq !== seq)
+      if (next === model.workspace || next._tag !== "Loaded")
         return { model: { ...model, workspace: next } };
       return { model: syncFormsFromWorkspace({ ...model, workspace: next }, data) };
     },
-    FailedWorkspace: ({ seq, failure }) => ({
-      model: { ...model, workspace: Remote.fail(model.workspace, seq, failure) },
-    }),
+    FailedWorkspace: ({ seq, failure }) => settleReadFailure(model, "workspace", seq, failure),
     GotBankAccounts: ({ seq, items }) => ({
       model: { ...model, bankAccounts: Remote.succeed(model.bankAccounts, seq, items) },
     }),
@@ -898,6 +957,7 @@ const pageHandlers = (model: Model, ctx: PageContext) =>
     }),
     GotBranding: ({ seq, data }) => {
       const next = Remote.succeed(model.branding, seq, data);
+      if (next === model.branding) return { model };
       const themeChoice =
         data.theme === null ? "" : data.theme._tag === "Preset" ? data.theme.id : "seed";
       const themeSeed = data.theme !== null && data.theme._tag === "Seed" ? data.theme.seed : "";
@@ -916,9 +976,7 @@ const pageHandlers = (model: Model, ctx: PageContext) =>
         },
       };
     },
-    FailedBranding: ({ seq, failure }) => ({
-      model: { ...model, branding: Remote.fail(model.branding, seq, failure) },
-    }),
+    FailedBranding: ({ seq, failure }) => settleReadFailure(model, "branding", seq, failure),
     GotSeries: ({ seq, items }) => ({
       model: { ...model, series: Remote.succeed(model.series, seq, items) },
     }),
@@ -971,10 +1029,7 @@ const pageHandlers = (model: Model, ctx: PageContext) =>
       },
     }),
 
-    ClickedRetry: () =>
-      model.route._tag === "Settings" || model.route._tag === "More"
-        ? init(model.route, ctx)
-        : { model },
+    ClickedRetry: () => loadSection(model, ctx),
   }) satisfies Partial<UpdateHandlers>;
 
 const issuingEntityHandlers = (
@@ -1037,7 +1092,7 @@ const issuingEntityHandlers = (
           actionFailure: null,
         },
         commands: [
-          cmdUpdateIssuingEntity(wsId, currentRevision(model), {
+          cmdUpdateIssuingEntity(wsId, workspaceRevision(model), {
             name: Str.trim(f.name),
             ico: Str.trim(f.ico) || null,
             dic: Str.trim(f.dic) || null,
@@ -1091,7 +1146,7 @@ const taxRegimeHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
           actionFailure: null,
         },
         commands: [
-          cmdUpdateIssuingEntity(wsId, currentRevision(model), {
+          cmdUpdateIssuingEntity(wsId, workspaceRevision(model), {
             taxRegime: {
               regime: model.taxForm.nextRegime,
               effectiveFrom: model.taxForm.effectiveFrom,
@@ -1299,7 +1354,7 @@ const brandingSaveHandlers = (
       return {
         model: { ...model, brandingForm: { ...f, saving: true }, actionFailure: null },
         commands: [
-          cmdUpdateBranding(wsId, currentRevision(model), {
+          cmdUpdateBranding(wsId, Remote.dataOf(model.branding)?.revision ?? 1, {
             pdfTemplate: f.pdfTemplate,
             accentColor: brandingAccentColor(f.accentColor),
             footerText: Str.trim(f.footerText) || null,
@@ -1685,7 +1740,7 @@ const documentDefaultsHandlers = (model: Model, wsId: WorkspaceId | undefined) =
       return {
         model: { ...model, defaultsForm: { ...f, saving: true }, actionFailure: null },
         commands: [
-          cmdUpdateSettings(wsId, currentRevision(model), {
+          cmdUpdateSettings(wsId, workspaceRevision(model), {
             defaults: {
               currency: f.currency,
               language: f.language,
@@ -1748,7 +1803,7 @@ const remindersHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
       return {
         model: { ...model, remindersForm: { ...f, saving: true }, actionFailure: null },
         commands: [
-          cmdUpdateSettings(wsId, currentRevision(model), {
+          cmdUpdateSettings(wsId, workspaceRevision(model), {
             reminderPolicy: {
               enabled: f.enabled,
               proformas: f.proformas,
@@ -1981,6 +2036,7 @@ const apiKeyHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId | unde
     },
     CreatedApiKey: ({ created }) => {
       const existing = Remote.dataOf(model.apiKeys) ?? [];
+      const showSecret = ctx.route._tag === "Settings" && ctx.route.section === "apiKeys";
       return {
         model: {
           ...model,
@@ -1995,8 +2051,8 @@ const apiKeyHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId | unde
             saving: false,
             name: "",
             expiresOn: "",
-            createdSecret: created.secret,
-            createdKeyName: created.key.name,
+            createdSecret: showSecret ? created.secret : null,
+            createdKeyName: showSecret ? created.key.name : null,
           },
         },
       };
@@ -2178,7 +2234,6 @@ const dispatchImport = (
   wsId: WorkspaceId | undefined,
   message: ImportMessage,
 ): PageReturn<Model, Message> => {
-  if (model.route._tag !== "Settings" || model.route.section !== "importData") return { model };
   const next = updateImport(model.importWizard, message, ctx, wsId);
   return {
     model: { ...model, importWizard: next.model },
@@ -2188,12 +2243,57 @@ const dispatchImport = (
   };
 };
 
+const refreshAfterMutation = (
+  result: PageReturn<Model, Message>,
+  message: Message,
+  id: WorkspaceId | undefined,
+): PageReturn<Model, Message> => {
+  if (id === undefined) return result;
+  const stale = message._tag === "FailedAction" && message.failure.staleRevision;
+  const changedRevision =
+    stale ||
+    message._tag === "SavedBank" ||
+    message._tag === "RemovedBank" ||
+    message._tag === "UploadedBrandingImage" ||
+    message._tag === "RemovedBrandingImage";
+  const refreshWorkspace = changedRevision || message._tag === "SavedBranding";
+  const refreshBranding = changedRevision || message._tag === "SavedWorkspace";
+  if (!(refreshWorkspace || refreshBranding)) return result;
+  const commands = [...(result.commands ?? [])];
+  const refresh = refreshCachedRead(id, commands);
+  const model = result.model;
+  return {
+    ...result,
+    model: {
+      ...model,
+      workspace: refresh(model.workspace, refreshWorkspace, cmdLoadWorkspace),
+      branding: refresh(model.branding, refreshBranding, cmdLoadBranding),
+    },
+    commands,
+  };
+};
+
+// Bank and image writes can advance the Workspace revision without returning it.
+const refreshCachedRead =
+  (id: WorkspaceId, commands: Array<PageCommand<Message>>) =>
+  <A>(
+    remote: Remote.Remote<A>,
+    enabled: boolean,
+    load: (id: WorkspaceId, seq: number) => PageCommand<Message>,
+  ): Remote.Remote<A> => {
+    if (!enabled || remote._tag === "Idle") return remote;
+    const pending = Remote.load<A>(remote);
+    commands.push(load(id, Remote.seqOf(pending)));
+    return pending;
+  };
+
 export const update: {
   (message: Message, ctx: PageContext): (model: Model) => PageReturn<Model, Message>;
   (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message>;
 } = Fn.dual(3, (model: Model, message: Message, ctx: PageContext): PageReturn<Model, Message> => {
   const wsId = workspaceIdOf(ctx);
-  return syncBrandingImages(dispatch(model, message, ctx, wsId), wsId);
+  const result = dispatch(model, message, ctx, wsId);
+  return syncBrandingImages(refreshAfterMutation(result, message, wsId), wsId);
 });
 
 // --- Title & View -------------------------------------------------------------------------------
@@ -2201,11 +2301,11 @@ export const update: {
 export const title: {
   (ctx: PageContext): (model: Model) => string;
   (model: Model, ctx: PageContext): string;
-} = Fn.dual(2, (model: Model, ctx: PageContext): string => {
+} = Fn.dual(2, (_model: Model, ctx: PageContext): string => {
   const t = translator(ctx.locale);
-  if (model.route._tag === "More") return sCopy(ctx.locale, "more.title");
-  if (model.route._tag === "Settings") {
-    return `${t.t("settings.title")} · ${t.t(`settings.nav.${model.route.section}`)}`;
+  if (ctx.route._tag === "More") return sCopy(ctx.locale, "more.title");
+  if (ctx.route._tag === "Settings") {
+    return `${t.t("settings.title")} · ${t.t(`settings.nav.${ctx.route.section}`)}`;
   }
   return t.t("settings.title");
 });

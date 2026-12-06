@@ -69,6 +69,7 @@ import {
   SETTINGS_SECTIONS,
   type SettingsSection,
   scopePickerFromModel,
+  settingsReads,
 } from "./state";
 import { viewNotificationsSection } from "./workspace-notifications-view.etsx";
 
@@ -2251,6 +2252,27 @@ const sectionViews = {
   dangerZone: viewDangerZone,
 };
 
+const sectionFailure = (
+  model: Model,
+  section: SettingsSection,
+  t: I18n.Translator,
+  send: Send<Message>,
+) =>
+  Arr.flatMap(settingsReads(section), (key) => {
+    const read = model[key];
+    return read._tag === "Failed"
+      ? [
+          <Banner
+            tone="error"
+            text={textOf(t, read.failure.text)}
+            action={
+              <Button label={t.t("common.action.retry")} onClick={send(Message.ClickedRetry())} />
+            }
+          />,
+        ]
+      : [];
+  });
+
 export const viewSettingsPage: {
   (ctx: PageContext, send: Send<Message>): (model: Model) => Markup;
   (model: Model, ctx: PageContext, send: Send<Message>): Markup;
@@ -2287,6 +2309,7 @@ export const viewSettingsPage: {
         ? [<Banner tone="error" text={textOf(t, model.actionFailure.text)} />]
         : []}
       {body}
+      {sectionFailure(model, section, t, send)}
     </Page>
   );
 });

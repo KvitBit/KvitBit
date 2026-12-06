@@ -254,6 +254,38 @@ export const Model = Schema.Struct({
 });
 export type Model = typeof Model.Type;
 
+type SettingsRead =
+  | "workspace"
+  | "bankAccounts"
+  | "branding"
+  | "series"
+  | "members"
+  | "invitations"
+  | "apiKeys"
+  | "connectedApps"
+  | "overrides"
+  | "webhooks";
+
+const sectionReads = {
+  issuingEntity: ["workspace"],
+  taxRegime: ["workspace"],
+  bankAccounts: ["bankAccounts"],
+  branding: ["workspace", "branding"],
+  numbering: ["series"],
+  documentDefaults: ["workspace"],
+  reminders: ["workspace"],
+  team: ["members", "invitations"],
+  apiKeys: ["apiKeys"],
+  notifications: ["overrides", "webhooks"],
+  connectedApps: ["connectedApps"],
+  addressBooks: [],
+  importData: [],
+  dangerZone: ["workspace", "members"],
+} as const satisfies Record<SettingsSection, ReadonlyArray<SettingsRead>>;
+
+export const settingsReads = (section: SettingsSection): ReadonlyArray<SettingsRead> =>
+  sectionReads[section];
+
 // --- Messages -----------------------------------------------------------------------------------
 
 export const Message = UiSchema.TaggedEnum({
@@ -279,6 +311,8 @@ export const Message = UiSchema.TaggedEnum({
   RemoveAddressBook: {},
   RemovedAddressBook: { bookId: Schema.String },
   FailedAddressBookMutation: { failure: Failure, createKey: Schema.NullOr(Schema.String) },
+
+  OpenedSection: { section: RouteCases.Settings.fields.section },
 
   // Data loads
   GotWorkspace: { seq: Remote.Seq, data: WorkspaceDetail },

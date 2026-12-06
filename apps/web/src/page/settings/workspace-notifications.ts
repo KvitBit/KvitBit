@@ -183,7 +183,7 @@ const overrideHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
     }),
   }) satisfies Partial<UpdateHandlers>;
 
-const webhookDraftHandlers = (model: Model, wsId: WorkspaceId | undefined) => {
+const webhookDraftHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId | undefined) => {
   const draft = model.webhooksForm.draft;
   const editDraft = (next: (d: ViewModels.WebhookDraft) => ViewModels.WebhookDraft) => ({
     model: draft === null ? model : withForm(model, { draft: next(draft) }),
@@ -215,7 +215,10 @@ const webhookDraftHandlers = (model: Model, wsId: WorkspaceId | undefined) => {
           draft: null,
           saving: false,
           showErrors: false,
-          secret: created.secret,
+          secret:
+            ctx.route._tag === "Settings" && ctx.route.section === "notifications"
+              ? created.secret
+              : null,
         }),
         webhooks: mapWebhooks(model, (webhooks) =>
           ViewModels.upsertWebhook({ webhooks, webhook: created.webhook }),
@@ -300,27 +303,31 @@ const webhookLoadHandlers = (model: Model) =>
 const notificationsHandlers = (model: Model, ctx: PageContext, wsId: WorkspaceId | undefined) => ({
   ...overrideHandlers(model, wsId),
   ...webhookLoadHandlers(model),
-  ...webhookDraftHandlers(model, wsId),
+  ...webhookDraftHandlers(model, ctx, wsId),
   ...webhookActionHandlers(model, ctx, wsId),
 });
 
 /** Starts the section's loads; webhooks load only for roles that may manage them. */
 const startLoads = ({
   start,
+  model,
   section,
   ctx,
 }: {
-  readonly start: (
+  readonly start: <A>(
+    remote: Remote.Remote<A>,
     enabled: boolean,
     load: (id: WorkspaceId, seq: number) => PageCommand<Message>,
-  ) => Remote.Remote<never>;
+  ) => Remote.Remote<A>;
+  readonly model: Model;
   readonly section: SettingsSection | undefined;
   readonly ctx: PageContext;
 }) => {
   const open = section === "notifications";
   return {
-    overrides: start(open, cmdLoadOverrides),
+    overrides: start(model.overrides, open, cmdLoadOverrides),
     webhooks: start(
+      model.webhooks,
       open && ViewModels.canManageWebhooks(ctx.workspace?.role ?? "member"),
       cmdLoadWebhooks,
     ),
