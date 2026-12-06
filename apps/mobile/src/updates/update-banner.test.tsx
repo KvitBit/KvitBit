@@ -1,9 +1,11 @@
 import { describe, expect, mock, test } from "bun:test";
+import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import type { ReactElement } from "react";
@@ -17,7 +19,6 @@ mock.module("expo-updates", () => expoUpdatesStandIn);
 // Imported after the mock, so they link the stand-in in place of expo-updates.
 const { allText, findAll, hostTree } = await import("../testing/element-tree");
 const { TestProviders } = await import("../testing/providers");
-const { UpdateBanner } = await import("./index");
 const { UpdateBannerView } = await import("./update-banner");
 const { startUpdateChecks } = await import("./use-update-prompt");
 
@@ -37,7 +38,7 @@ describe("UpdateBannerView", () => {
     ).toBeNull();
   });
 
-  test("offers reload and dismiss for a downloaded OTA update", () => {
+  test("offers update and dismiss for a downloaded OTA update", () => {
     let accepted = 0;
     let dismissed = 0;
     const tree = hostTree(
@@ -50,7 +51,7 @@ describe("UpdateBannerView", () => {
     );
     expect(allText(tree)).toContain("A new version is available.");
     expect(allText(tree)).toContain("Later");
-    expect(allText(tree)).toContain("Reload");
+    expect(allText(tree)).toContain("Update");
     const buttons = findAll<{ onPress: () => void }>(tree, "Pressable");
     buttons[0]?.props.onPress();
     buttons[1]?.props.onPress();
@@ -58,7 +59,7 @@ describe("UpdateBannerView", () => {
     expect(accepted).toBe(1);
   });
 
-  test("offers APK download in English and Czech for a native release", () => {
+  test("offers update in English and Czech for a native release", () => {
     const enTree = hostTree(
       <UpdateBannerView
         prompt={{
@@ -66,14 +67,16 @@ describe("UpdateBannerView", () => {
           version: "0.2.0",
           versionCode: 2000,
           apkUrl: "/api/mobile/releases/0.2.0/apk",
+          apkSha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          sizeBytes: 12345,
         }}
         onAccept={() => undefined}
         onDismiss={() => undefined}
       />,
       within,
     );
-    expect(allText(enTree)).toContain("Kvitbit 0.2.0 for Android is available.");
-    expect(allText(enTree)).toContain("Download APK");
+    expect(allText(enTree)).toContain("A new version is available.");
+    expect(allText(enTree)).toContain("Update");
 
     const csTree = hostTree(
       <UpdateBannerView
@@ -82,21 +85,84 @@ describe("UpdateBannerView", () => {
           version: "0.2.0",
           versionCode: 2000,
           apkUrl: "/api/mobile/releases/0.2.0/apk",
+          apkSha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          sizeBytes: 12345,
         }}
         onAccept={() => undefined}
         onDismiss={() => undefined}
       />,
       (node) => <TestProviders locale="cs">{node}</TestProviders>,
     );
-    expect(allText(csTree)).toContain("Je k dispozici Kvitbit 0.2.0 pro Android.");
-    expect(allText(csTree)).toContain("Stáhnout APK");
+    expect(allText(csTree)).toContain("Je k dispozici nová verze.");
+    expect(allText(csTree)).toContain("Aktualizovat");
     expect(allText(csTree)).toContain("Později");
   });
-});
+  test("shows download progress and hides actions while downloading", () => {
+    const tree = hostTree(
+      <UpdateBannerView
+        prompt={{ kind: "ota-update", updateId: "a" }}
+        activity={{ kind: "downloading", fraction: 0.42 }}
+        onAccept={() => undefined}
+        onDismiss={() => undefined}
+      />,
+      within,
+    );
+    expect(allText(tree)).toContain("Downloading update…");
+    expect(findAll(tree, "Pressable")).toHaveLength(0);
+    const progress = Arr.findFirst(
+      findAll<{ accessibilityRole?: string; accessibilityValue?: unknown }>(tree, "View"),
+      (node) => node.props.accessibilityRole === "progressbar",
+    );
+    expect(Option.getOrUndefined(progress)?.props.accessibilityValue).toEqual({
+      min: 0,
+      max: 100,
+      now: 42,
+    });
+  });
 
-describe("UpdateBanner", () => {
-  test("renders nothing before a check has found an update", () => {
-    expect(hostTree(<UpdateBanner />, within)).toBeNull();
+  test("offers retry, dismissal and a browser download after a native update fails", () => {
+    const onAccept = mock(() => undefined);
+    const onFallback = mock(() => undefined);
+    const onDismiss = mock(() => undefined);
+    const tree = hostTree(
+      <UpdateBannerView
+        prompt={{
+          kind: "native-release",
+          version: "0.2.0",
+          versionCode: 2000,
+          apkUrl: "/api/mobile/releases/0.2.0/apk",
+          apkSha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          sizeBytes: 12345,
+        }}
+        activity={{ kind: "error" }}
+        onAccept={onAccept}
+        onDismiss={onDismiss}
+        onFallback={onFallback}
+      />,
+      within,
+    );
+    expect(allText(tree)).toContain("Try again");
+    expect(allText(tree)).toContain("Download in browser");
+    expect(allText(tree)).toContain("Later");
+    for (const button of findAll<{ onPress: () => void }>(tree, "Pressable")) {
+      button.props.onPress();
+    }
+    expect(onAccept).toHaveBeenCalledTimes(1);
+    expect(onFallback).toHaveBeenCalledTimes(1);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+  test("preserves dismissal after OTA reload fails", () => {
+    const tree = hostTree(
+      <UpdateBannerView
+        prompt={{ kind: "ota-update", updateId: "a" }}
+        activity={{ kind: "error" }}
+        onAccept={() => undefined}
+        onDismiss={() => undefined}
+      />,
+      within,
+    );
+    expect(allText(tree)).toContain("Later");
+    expect(allText(tree)).toContain("Try again");
   });
 });
 
@@ -169,7 +235,6 @@ describe("startUpdateChecks", () => {
           platform: "android",
           updates: availableUpdates(calls),
           dev: false,
-          installingPackageName: null,
           installedBuildVersion: "1000",
           latestReleaseUrl: "https://kvitbit.com/api/mobile/releases/latest",
           appState: {
@@ -185,6 +250,8 @@ describe("startUpdateChecks", () => {
             version: "0.2.0",
             versionCode: 2000,
             apkUrl: "/api/mobile/releases/0.2.0/apk",
+            apkSha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            sizeBytes: 12345,
           }),
         });
         return Effect.sync(stop);
@@ -193,7 +260,13 @@ describe("startUpdateChecks", () => {
 
     expect(nativeResult).toEqual({
       kind: "newer",
-      offer: { version: "0.2.0", versionCode: 2000, apkUrl: "/api/mobile/releases/0.2.0/apk" },
+      offer: {
+        version: "0.2.0",
+        versionCode: 2000,
+        apkUrl: "/api/mobile/releases/0.2.0/apk",
+        apkSha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        sizeBytes: 12345,
+      },
     });
     expect(calls.check).toBe(0);
 
@@ -203,7 +276,6 @@ describe("startUpdateChecks", () => {
           platform: "android",
           updates: availableUpdates(calls),
           dev: false,
-          installingPackageName: "dev.imranr.obtainium",
           installedBuildVersion: "1000",
           latestReleaseUrl: "https://kvitbit.com/api/mobile/releases/latest",
           appState: {

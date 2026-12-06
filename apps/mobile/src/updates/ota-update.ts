@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import { fromMobilePromise } from "../runtime/request-intent";
 
 /** The update information the foreground check uses. */
@@ -66,3 +67,17 @@ export const findReadyUpdate = (updates: OtaUpdateSource): Effect.Effect<ReadyUp
       Effect.logWarning("Over-the-air update check failed", error).pipe(Effect.as(undefined)),
     ),
   );
+
+class RequiredOtaUnavailable extends Schema.TaggedError<
+  RequiredOtaUnavailable,
+  { readonly brand: unique symbol }
+>()("RequiredOtaUnavailable", {}) {}
+
+export const reloadRequiredUpdate = Effect.fn("reloadRequiredUpdate")(function* (
+  updates: OtaUpdateSource & OtaUpdateReloadSource,
+  ready: ReadyUpdate | undefined,
+) {
+  const update = ready?.kind === "update" ? ready : yield* findReadyUpdate(updates);
+  if (update?.kind !== "update") return yield* RequiredOtaUnavailable.make();
+  yield* reloadIntoUpdate(updates);
+});

@@ -8,7 +8,13 @@ import {
 
 const update = (updateId: string) => ({ kind: "update", updateId }) as const;
 const embedded = { kind: "embedded" } as const;
-const native = { version: "0.2.0", versionCode: 2000, apkUrl: "/api/mobile/releases/0.2.0/apk" };
+const native = {
+  version: "0.2.0",
+  versionCode: 2000,
+  apkUrl: "/api/mobile/releases/0.2.0/apk",
+  apkSha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  sizeBytes: 12345,
+};
 
 describe("selectUpdatePrompt", () => {
   test("shows nothing while no update is ready", () => {

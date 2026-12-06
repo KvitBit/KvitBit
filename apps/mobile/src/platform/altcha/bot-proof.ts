@@ -17,6 +17,7 @@ import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
 import { DeviceEventEmitter, NativeModules, Platform } from "react-native";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
+import { mobileApiFetch } from "../../updates/app-version";
 import { tryPlatform } from "../platform-effect";
 import { bytesToHex, createArgon2id, hexToBytes, pbkdf2Sha256, sha256, utf8ToBase64 } from "./kdf";
 
@@ -85,7 +86,17 @@ const fetchProof = Effect.fn("BotProof.fetch")(function* (
   fetchImpl?: Fetch,
 ): Effect.fn.Return<FetchedChallenge, never> {
   const url = `${EffectString.replace(trailingSlash, "")(origin)}/api/v1/bot-protection/challenges/${encodeURIComponent(scope)}`;
-  const fetch = fetchImpl ?? (yield* FetchHttpClient.Fetch);
+  const fetch = yield* fetchImpl === undefined
+    ? mobileApiFetch
+    : mobileApiFetch.pipe(
+        Effect.provideService(
+          FetchHttpClient.Fetch,
+          Object.assign(
+            (_input: RequestInfo | URL, init?: RequestInit) => fetchImpl(url, init),
+            globalThis.fetch,
+          ),
+        ),
+      );
   const response = yield* fromMobilePromise(() =>
     fetch(url, {
       method: "GET",

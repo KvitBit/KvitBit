@@ -9,7 +9,6 @@ import * as EffectArray from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
-import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
 import type * as Schema from "effect/Schema";
@@ -28,6 +27,7 @@ import {
 } from "expo-file-system/legacy";
 import { shareAsync } from "expo-sharing";
 import { fromMobilePromise, runMobileEffect } from "../../runtime/request-intent";
+import { appVersionHeaders, mobileApiFetch, observeApiUpgrade } from "../../updates/app-version";
 import { tryPlatform } from "../platform-effect";
 import {
   apiUrl,
@@ -69,6 +69,7 @@ const upload = Effect.fn("NativeTransfer.upload")(function* (
           accept: "application/json",
           ...authHeaders(target.credentials),
           ...req.headers,
+          ...appVersionHeaders(),
         },
       },
       (progress) => {
@@ -80,6 +81,7 @@ const upload = Effect.fn("NativeTransfer.upload")(function* (
   const response = yield* fromMobilePromise(() => task.uploadAsync());
   if (response === undefined || response === null) return failed(UiError.cancelled);
   const body = parseJson(response.body);
+  observeApiUpgrade({ status: response.status, body });
   if (isSuccess(response.status)) return done(body);
   return failed(
     errorFromResponse({
@@ -97,7 +99,7 @@ const postDownload = Effect.fn("NativeTransfer.postDownload")(function* (
   json: Schema.Json,
   uri: string,
 ) {
-  const fetch = yield* FetchHttpClient.Fetch;
+  const fetch = yield* mobileApiFetch;
   const body = yield* jsonBody(json);
   const response = yield* fromMobilePromise(() =>
     fetch(apiUrl(target.origin, req.path, req.query), {
@@ -138,7 +140,7 @@ const download = Effect.fn("NativeTransfer.download")(function* (
   if (req.json !== undefined) return yield* postDownload(target, req, req.json, uri);
   const response = yield* fromMobilePromise(() =>
     downloadAsync(apiUrl(target.origin, req.path, req.query), uri, {
-      headers: authHeaders(target.credentials),
+      headers: { ...authHeaders(target.credentials), ...appVersionHeaders() },
     }),
   );
   if (!isSuccess(response.status)) return yield* discardFailedDownload(response);
@@ -161,10 +163,12 @@ const discardFailedDownload = Effect.fn("NativeTransfer.discardFailedDownload")(
     Effect.orElseSucceed(() => ""),
   );
   yield* Effect.ignore(fromMobilePromise(() => deleteAsync(response.uri, { idempotent: true })));
+  const body = parseJson(text);
+  observeApiUpgrade({ status: response.status, body });
   return failed(
     errorFromResponse({
       status: response.status,
-      body: parseJson(text),
+      body,
       requestId: header(response.headers, "x-request-id"),
     }),
   );
