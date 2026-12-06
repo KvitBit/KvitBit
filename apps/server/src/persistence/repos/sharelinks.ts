@@ -148,26 +148,7 @@ const shareViewEventOperations = (
       }),
     ),
   ),
-  latestDocumentActivity: Effect.fn("ShareLinksRepo.latestDocumentActivity")(
-    (workspaceId, through, limit) =>
-      Effect.map(
-        unavailable(
-          sql<ShareViewEventSqlRow & { readonly document_id: string }>`
-            select ${sql.unsafe(EVENT_SELECT)}, l.document_id
-            from share_view_events e
-            join share_links l on l.workspace_id = e.workspace_id and l.id = e.share_link_id
-            where e.workspace_id = ${workspaceId} and e.kind = 'view' and e.at <= ${through}::timestamptz
-            order by e.at desc, e.id desc
-            limit ${limit}
-          `,
-        ),
-        (rows) =>
-          Arr.map(rows, (row) => ({
-            ...decodeEvent(row),
-            documentId: DocumentId.make(row.document_id),
-          })),
-      ),
-  ),
+  latestDocumentActivity: makeLatestDocumentActivity(sql),
   viewStats: Effect.fn("ShareLinksRepo.viewStats")((workspaceId, link) =>
     Effect.map(
       unavailable(
@@ -287,4 +268,27 @@ export const ShareLinksRepoSql: Layer.Layer<ShareLinksRepo, never, SqlClient.Sql
         ...shareViewEventOperations(sql),
       });
     }),
+  );
+
+const makeLatestDocumentActivity = (
+  sql: SqlClient.SqlClient,
+): ShareLinksRepo["Service"]["latestDocumentActivity"] =>
+  Effect.fn("ShareLinksRepo.latestDocumentActivity")((workspaceId, through, limit) =>
+    Effect.map(
+      unavailable(
+        sql<ShareViewEventSqlRow & { readonly document_id: string }>`
+            select ${sql.unsafe(EVENT_SELECT)}, l.document_id
+            from share_view_events e
+            join share_links l on l.workspace_id = e.workspace_id and l.id = e.share_link_id
+            where e.workspace_id = ${workspaceId} and e.kind = 'view' and e.at <= ${through}::timestamptz
+            order by e.at desc, e.id desc
+            limit ${limit}
+          `,
+      ),
+      (rows) =>
+        Arr.map(rows, (row) => ({
+          ...decodeEvent(row),
+          documentId: DocumentId.make(row.document_id),
+        })),
+    ),
   );
