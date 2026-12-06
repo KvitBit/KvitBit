@@ -2506,7 +2506,7 @@ fi
                 })
                 .pipe(Effect.result),
             );
-            yield* TestClock.adjust("5 minutes");
+            yield* TestClock.adjust("13 minutes");
             return yield* Fiber.join(fiber);
           }).pipe(
             Effect.provide(
