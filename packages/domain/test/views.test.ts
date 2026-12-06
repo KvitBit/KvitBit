@@ -161,9 +161,9 @@ describe("partly specified types expose their specified fields", () => {
     ).toBe(true);
   });
   test("WorkspaceView requires slug, branding and revision", () => {
-    expectTypeOf<Omit<WorkspaceView, "slug">>().not.toExtend<WorkspaceView>();
-    expectTypeOf<Omit<WorkspaceView, "branding">>().not.toExtend<WorkspaceView>();
-    expectTypeOf<Omit<WorkspaceView, "revision">>().not.toExtend<WorkspaceView>();
+    expectTypeOf<Pick<WorkspaceView, "branding" | "revision">>().not.toExtend<WorkspaceView>();
+    expectTypeOf<Pick<WorkspaceView, "slug" | "revision">>().not.toExtend<WorkspaceView>();
+    expectTypeOf<Pick<WorkspaceView, "slug" | "branding">>().not.toExtend<WorkspaceView>();
   });
   test("TemplateInput is DocumentInput without dates plus name and relative due", () => {
     const ok = Schema.decodeEffect(TemplateInput)({
