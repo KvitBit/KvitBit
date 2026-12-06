@@ -148,17 +148,17 @@ export const segmentedButtonVariants = cva(
 );
 
 export const botProofVariants = cva(
-  "flex items-center justify-between gap-2.5 rounded-control border px-3 py-2.5 text-xs data-[active=false]:invisible",
+  "flex items-center gap-2 text-xs leading-4 data-[active=false]:invisible",
   {
     variants: {
       state: {
         idle: [
-          "border-outline-variant bg-surface-container-low text-on-surface",
-          "motion-safe:after:size-[1em] motion-safe:after:flex-none motion-safe:after:rounded-full motion-safe:after:border-2 motion-safe:after:border-outline-variant motion-safe:after:border-s-current",
-          "motion-safe:data-[active=true]:after:animate-spin motion-safe:data-[active=true]:after:[--animate-spin:spin_800ms_linear_infinite]",
+          "text-on-surface-variant",
+          "motion-safe:before:size-3 motion-safe:before:flex-none motion-safe:before:rounded-full motion-safe:before:border-2 motion-safe:before:border-outline-variant motion-safe:before:border-t-current",
+          "motion-safe:data-[active=true]:before:animate-spin motion-safe:data-[active=true]:before:[--animate-spin:spin_750ms_linear_infinite]",
         ],
-        verified: "border-paid bg-paid-container text-on-paid-container",
-        failed: "border-error bg-error-container text-on-error-container",
+        verified: "text-on-surface-variant",
+        failed: "text-error",
       },
     },
     defaultVariants: { state: "idle" },
