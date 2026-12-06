@@ -142,6 +142,8 @@ docker run -d --name kvitbit-mailpit --restart unless-stopped --network host \\
   "${MAILPIT_IMAGE}"
 
 # Authenticate Docker to Artifact Registry via instance SA token
+export DOCKER_CONFIG="/run/kvitbit/docker"
+install -d -m 0700 "$DOCKER_CONFIG"
 ACCESS_TOKEN="$(curl -fsS -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token | sed -n 's/.*"access_token":"\\([^"]*\\)".*/\\1/p')"
 printf '%s' "$ACCESS_TOKEN" | docker login -u oauth2accesstoken --password-stdin "https://${arHost}"
 
