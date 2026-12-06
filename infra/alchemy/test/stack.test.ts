@@ -2795,7 +2795,7 @@ describe("Cloud Run server service", () => {
 
 describe("Pure-Alchemy Edge (Cloud Armor + Cloud CDN + Token Log Exclusion)", () => {
   test.each(["https://kvitbit.com", "https://kvitbit.com/", "https://KVITBIT.COM:443"])(
-    "redirects configured production aliases and preserves legacy OAuth callbacks with %s",
+    "redirects all configured production aliases to kvitbit.com with %s",
     (appOrigin) => {
       const aliases = [
         "www.kvitbit.com",
@@ -2831,9 +2831,7 @@ describe("Pure-Alchemy Edge (Cloud Armor + Cloud CDN + Token Log Exclusion)", ()
           redirectResponseCode: "MOVED_PERMANENTLY_DEFAULT",
           stripQuery: false,
         });
-        expect(matcher?.pathRules).toEqual(
-          host === "kvitbit.cz" ? [{ paths: ["/api/auth/callback/*"], service: "dyn" }] : undefined,
-        );
+        expect(matcher?.pathRules).toBeUndefined();
       }
       expect(
         Arr.findFirst(urlMap.hostRules, (rule) => rule.hosts.includes("kvitbit.com")).pipe(

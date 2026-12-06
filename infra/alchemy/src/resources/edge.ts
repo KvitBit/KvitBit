@@ -193,7 +193,6 @@ export const edgeStaticBackendProps = ({
 
 const canonicalOrigin = "https://kvitbit.com";
 const canonicalHost = "kvitbit.com";
-const legacyOAuthHost = "kvitbit.cz";
 
 const canonicalRedirect = {
   hostRedirect: canonicalHost,
@@ -213,8 +212,6 @@ export const edgeUrlMapProps = ({
   const origin = validateOriginUrl(config.appOrigin, { requireHttpsNonLocalhost: true });
   const migrate = config.stage === "prod" && origin.ok && origin.origin === canonicalOrigin;
   const aliases = migrate ? Arr.filter(edge.domains, (host) => host !== canonicalHost) : [];
-  const legacyOAuth = aliases.includes(legacyOAuthHost);
-  const otherAliases = Arr.filter(aliases, (host) => host !== legacyOAuthHost);
   const servedHosts = Arr.filter(edge.domains, (host) => !aliases.includes(host));
   return {
     urlMapName: edgeObjectNames(config).urlMap,
@@ -223,10 +220,7 @@ export const edgeUrlMapProps = ({
       ...(servedHosts.length > 0 || edge.domains.length === 0
         ? [{ hosts: edge.domains.length === 0 ? ["*"] : servedHosts, pathMatcher: "kvitbit" }]
         : []),
-      ...(otherAliases.length > 0
-        ? [{ hosts: otherAliases, pathMatcher: "canonical-redirect" }]
-        : []),
-      ...(legacyOAuth ? [{ hosts: [legacyOAuthHost], pathMatcher: "legacy-oauth" }] : []),
+      ...(aliases.length > 0 ? [{ hosts: aliases, pathMatcher: "canonical-redirect" }] : []),
     ],
     pathMatchers: [
       {
@@ -234,17 +228,8 @@ export const edgeUrlMapProps = ({
         defaultService: backends.dynamic,
         pathRules: [{ paths: [...edgeStaticAssetPaths], service: backends.static }],
       },
-      ...(otherAliases.length > 0
+      ...(aliases.length > 0
         ? [{ name: "canonical-redirect", defaultUrlRedirect: canonicalRedirect }]
-        : []),
-      ...(legacyOAuth
-        ? [
-            {
-              name: "legacy-oauth",
-              defaultUrlRedirect: canonicalRedirect,
-              pathRules: [{ paths: ["/api/auth/callback/*"], service: backends.dynamic }],
-            },
-          ]
         : []),
     ],
   };
