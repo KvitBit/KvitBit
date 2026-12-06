@@ -248,6 +248,7 @@ const viewIssuingEntity = (model: Model, ctx: PageContext, send: Send<Message>):
           id="kb-entity-legal-form"
           label={sCopy(ctx.locale, "entity.legalForm")}
           value={f.legalForm}
+          hint={Format.legalFormHint(f.legalForm, ctx.locale)}
           disabled={!editable}
           onInput={(value) => send(Message.ChangedEntityField({ field: "legalForm", value }))}
         />

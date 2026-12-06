@@ -1438,6 +1438,7 @@ const entityStep = (
             id="onb-legal-form"
             label={local(ctx.locale, "legalForm")}
             value={model.legalForm}
+            hint={Format.legalFormHint(model.legalForm, ctx.locale)}
             onInput={(value) => send(Message.ChangedField({ field: "legalForm", value }))}
           />
           <TextField

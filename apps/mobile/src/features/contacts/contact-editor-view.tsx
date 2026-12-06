@@ -6,7 +6,7 @@ import {
   type PaymentMethod,
 } from "@kvitbit/domain/contract";
 import { type FieldIssue, issuesAt, partitionIssues } from "@kvitbit/ui-port/api";
-import { type AddressField, applyAddressInputChange } from "@kvitbit/ui-port/format";
+import { type AddressField, applyAddressInputChange, legalFormHint } from "@kvitbit/ui-port/format";
 import { enumKey } from "@kvitbit/ui-port/i18n";
 import { OverrideForm } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
@@ -307,7 +307,7 @@ function ContactIdentityFields({
   fieldError,
   czech,
 }: ValidatedContactFieldsProps & { readonly czech: boolean }) {
-  const { t, local } = useI18n();
+  const { t, local, locale } = useI18n();
   const toggleRole = (role: ContactRole, enabled: boolean) => {
     onChangeForm((prev) => {
       const next = enabled
@@ -337,6 +337,7 @@ function ContactIdentityFields({
         <TextField
           label={local({ cs: "Právní forma", en: "Legal form" })}
           value={form.legalForm}
+          supporting={legalFormHint(form.legalForm, locale)}
           onChangeText={(legalForm) => onChangeForm((prev) => ({ ...prev, legalForm }))}
           error={fieldError(["legalForm"])}
         />
