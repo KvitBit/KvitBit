@@ -76,11 +76,53 @@ const resolveApiHost = ({
     : host;
 
 const stringValue = Schema.is(Schema.String);
+const sdkPropertyValue = Schema.is(Schema.Union([Schema.String, Schema.Finite]));
+
+/**
+ * Non-PII SDK properties allowed through the deny-by-default sanitizer.
+ * Required for cookieless server-hash ingestion ($raw_user_agent) and Web Analytics breakdowns.
+ */
+const ALLOWED_SDK_PROPERTIES = [
+  "$raw_user_agent",
+  "$lib",
+  "$lib_version",
+  "$browser",
+  "$browser_version",
+  "$os",
+  "$os_version",
+  "$device_type",
+  "$browser_language_prefix",
+] as const;
 
 const pageview = (origin: string, pathname: string): Properties => ({
   $current_url: origin + pathname,
   $pathname: pathname,
 });
+
+const makeSanitizer = (origin: string, apiKey: string) => {
+  const originHost = URL.parse(origin)?.host;
+  // The SDK adds properties such as document title, referrer, and previous path.
+  // Keep only the sanitized pageview, cookieless hash fields, and explicitly allowed SDK metadata.
+  return (properties: Properties): Properties => {
+    const sanitized: Properties = {
+      ...pageview(
+        origin,
+        analyticsPathname(stringValue(properties["$pathname"]) ? properties["$pathname"] : ""),
+      ),
+      token: apiKey,
+      distinct_id: "$posthog_cookieless",
+      $cookieless_mode: true,
+      $process_person_profile: false,
+      $geoip_disable: true,
+    };
+    if (originHost !== undefined) sanitized["$host"] = originHost;
+    for (const key of ALLOWED_SDK_PROPERTIES) {
+      const value = properties[key];
+      if (sdkPropertyValue(value)) sanitized[key] = value;
+    }
+    return sanitized;
+  };
+};
 
 const capture = (client: PageviewSdk, origin: string, path: string) =>
   Effect.try({
@@ -98,27 +140,7 @@ const initializeSdk = Effect.fn("initializeSdk")(
     if (config === undefined || config === null) return null;
 
     const client = yield* loadSdk;
-    const originHost = URL.parse(origin)?.host;
-    // The SDK adds properties such as the document title, referrer, and previous path.
-    // Keep only the pageview and the fields required for cookieless server-hash ingestion.
-    const sanitize = (properties: Properties): Properties => {
-      const sanitized: Properties = {
-        ...pageview(
-          origin,
-          analyticsPathname(stringValue(properties["$pathname"]) ? properties["$pathname"] : ""),
-        ),
-        token: config.apiKey,
-        distinct_id: "$posthog_cookieless",
-        $cookieless_mode: true,
-        $process_person_profile: false,
-        $geoip_disable: true,
-      };
-      if (originHost !== undefined) sanitized["$host"] = originHost;
-      if (stringValue(properties["$raw_user_agent"])) {
-        sanitized["$raw_user_agent"] = properties["$raw_user_agent"];
-      }
-      return sanitized;
-    };
+    const sanitize = makeSanitizer(origin, config.apiKey);
     yield* Effect.try({
       try: () =>
         client.init(config.apiKey, {

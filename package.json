@@ -9,7 +9,7 @@
     "infra/*"
   ],
   "scripts": {
-    "lint": "turbo run lint //#lint:root && bun run check:cycles",
+    "lint": "turbo run lint //#lint:root && bun run check:cycles && bun run check:ts-directives",
     "lint:root": "biome check --error-on-warnings biome.jsonc crapload.config.json crapload-crap-baseline.json issue-pool.config.ts knip.ts package.json tsconfig.base.json tsconfig.effect.json turbo.json formal scripts lint && bun scripts/biome-etsx.mjs check formal scripts lint",
     "format": "biome format --write . && bun scripts/biome-etsx.mjs format --write .",
     "format:check": "biome format . && bun scripts/biome-etsx.mjs format .",
@@ -68,7 +68,8 @@
     "crapload:changed": "bun node_modules/crapload/src/cli.ts --config crapload.config.json --no-coverage --changed",
     "crapload:crap": "bun scripts/crapload-crap.ts",
     "prepare": "if [ -f .githooks/install.sh ]; then sh .githooks/install.sh; fi",
-    "test:static-checks": "bun test scripts/check-changed.test.ts scripts/crapload-config.test.ts scripts/check-migration-compat.test.ts scripts/check-openapi-compat.test.ts",
+    "test:static-checks": "bun test scripts/check-changed.test.ts scripts/crapload-config.test.ts scripts/check-migration-compat.test.ts scripts/check-openapi-compat.test.ts scripts/check-ts-directives.test.ts",
+    "check:ts-directives": "bun scripts/check-ts-directives.mjs",
     "check:cycles": "bun scripts/check-import-cycles.mjs apps packages infra formal scripts lint"
   },
   "devDependencies": {

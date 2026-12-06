@@ -209,7 +209,10 @@ export const planChecks = (input: {
   }
   const codeChanged = Arr.some(input.files, (file) => codeFile.test(file));
   if (codeChanged) {
-    checks.push({ name: "Import cycles", args: ["run", "check:cycles"] });
+    checks.push(
+      { name: "Import cycles", args: ["run", "check:cycles"] },
+      { name: "TypeScript directives", args: ["run", "check:ts-directives"] },
+    );
   }
   if (codeChanged || Arr.some(input.files, (file) => knipInput.test(file))) {
     checks.push({ name: "Knip", args: ["run", "knip:check"] });

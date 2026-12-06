@@ -87,6 +87,7 @@ GIT_INDEX_FILE="$scratch/original-index" git checkout-index --all --prefix="$sna
   fi
   if "$run_cycles" ; then
     bun run check:cycles
+    bun run check:ts-directives
   fi
   if "$run_full_crapload"; then
     bun run crapload
