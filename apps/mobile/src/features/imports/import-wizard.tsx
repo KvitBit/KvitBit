@@ -1,6 +1,7 @@
 import {
   canImportData,
   type ImportResult,
+  type ImportSelection,
   importCopy,
   isSkippedImportItem,
 } from "@kvitbit/ui-port/view-models";
@@ -15,7 +16,7 @@ import { ImportPreview } from "./import-preview";
 import { ChooseImportProvider, ImportUpload } from "./import-upload";
 import { importCategories, useImportWizard } from "./use-import";
 
-function ImportProgress() {
+function ImportProgress({ include }: { readonly include: ImportSelection }) {
   const { locale } = useI18n();
   const copy = importCopy(locale);
   return (
@@ -24,12 +25,19 @@ function ImportProgress() {
         <ActivityIndicator />
         <Text variant="titleMedium">{copy.importing}</Text>
       </View>
-      <View
-        accessibilityRole="progressbar"
-        accessibilityLabel={copy.importing}
-        className="h-1 overflow-hidden rounded bg-secondary-container"
-      >
-        <View className="h-full w-1/2 rounded bg-primary" />
+      <View className="flex-row gap-1">
+        {Arr.map(importCategories, (category) => (
+          <View key={category} className="flex-1 gap-1">
+            <View
+              className={
+                include[category] ? "h-1 rounded bg-primary" : "h-1 rounded bg-outline-variant"
+              }
+            />
+            <Text variant="bodySmall" color="onSurfaceVariant">
+              {copy[category]}
+            </Text>
+          </View>
+        ))}
       </View>
     </Card>
   );
@@ -55,12 +63,16 @@ function ImportDone({
         <Badge label={copy.done} tone="success" />
       </View>
       <Card>
-        {Arr.map(importCategories, (category) => (
-          <View key={category} className="flex-row items-center justify-between gap-3">
-            <Text variant="bodyMedium">{copy[category]}</Text>
-            <Text variant="labelLarge">{result[`${category}Imported`]}</Text>
-          </View>
-        ))}
+        <View className="flex-row flex-wrap gap-y-4">
+          {Arr.map(importCategories, (category) => (
+            <View key={category} className="w-1/2 gap-1">
+              <Text variant="headlineSmall">{result[`${category}Imported`]}</Text>
+              <Text variant="bodyMedium" color="onSurfaceVariant">
+                {copy[category]}
+              </Text>
+            </View>
+          ))}
+        </View>
       </Card>
       {result.warnings.length > 0 ? (
         <View className="gap-2">
@@ -98,7 +110,7 @@ function WizardStep({ wizard }: { readonly wizard: ReturnType<typeof useImportWi
         <ImportPreview provider={step.provider} inspection={step.inspection} wizard={wizard} />
       );
     case "importing":
-      return <ImportProgress />;
+      return <ImportProgress include={step.include} />;
     case "done":
       return <ImportDone result={step.result} wizard={wizard} />;
   }

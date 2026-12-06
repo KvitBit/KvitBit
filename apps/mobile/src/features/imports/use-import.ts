@@ -40,7 +40,7 @@ type ImportStep =
       readonly provider: ImportProvider;
       readonly inspection: ImportInspection;
     }
-  | { readonly tag: "importing" }
+  | { readonly tag: "importing"; readonly include: ImportSelection }
   | { readonly tag: "done"; readonly result: ImportResult };
 
 type Operation = "pick" | "inspect" | "execute" | "share";
@@ -112,7 +112,7 @@ const requestExecute = Effect.fn("imports.nativeExecute")(function* (
 ) {
   if (!Arr.isReadonlyArrayNonEmpty(context.files)) return;
   const payload = { provider: preview.provider, files: payloadFiles(context.files), include };
-  context.setStep({ tag: "importing" });
+  context.setStep({ tag: "importing", include });
   const result = yield* Effect.promise(() =>
     context.api.run((client) =>
       client.imports.execute({ params: inWorkspace(context.workspaceId), payload }),

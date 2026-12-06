@@ -49,13 +49,13 @@ const server = Bun.serve({
   port: 0,
   routes: {
     [`/api/v1/workspaces/${workspace.id}/imports/inspect`]: {
-      POST: async (req) => {
+      POST: async (req: Request) => {
         requests.push(await req.json());
         return Response.json(inspectResult);
       },
     },
     [`/api/v1/workspaces/${workspace.id}/imports/execute`]: {
-      POST: async (req) => {
+      POST: async (req: Request) => {
         requests.push(await req.json());
         return Response.json({
           provider: "fakturoid",
@@ -71,6 +71,8 @@ const server = Bun.serve({
 });
 afterAll(() => server.stop(true));
 
+const { ImportPreview } = await import("./import-preview");
+const { ImportUpload } = await import("./import-upload");
 const { useImportWizard } = await import("./use-import");
 
 // biome-ignore lint/style/useComponentExportOnlyModules: This test fixture is never hot-reloaded.
@@ -83,6 +85,7 @@ function WizardControls() {
       <button type="button" aria-label="provider" onClick={() => wizard.choose("fakturoid")} />
       {step.tag === "upload" ? (
         <>
+          <ImportUpload provider={step.provider} wizard={wizard} />
           <button type="button" aria-label="picker" onClick={wizard.addFiles} />
           <button
             type="button"
@@ -94,6 +97,7 @@ function WizardControls() {
       ) : null}
       {step.tag === "preview" ? (
         <>
+          <ImportPreview provider={step.provider} inspection={step.inspection} wizard={wizard} />
           <button type="button" aria-label="exclude" onClick={() => wizard.toggle("payments")} />
           <button type="button" aria-label="execute" onClick={() => wizard.execute(step)} />
         </>
@@ -122,6 +126,7 @@ test("native wizard sends selected files and categories to the typed import endp
   await press("picker");
   await press("inspect");
   await press("exclude");
+  expect(root.container().textContent).toContain("Matched by IČO: 1");
   await press("execute");
   await waitForRender({
     check: () => root.container().querySelector("output")?.textContent === "done",
