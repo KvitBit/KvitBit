@@ -4,6 +4,8 @@ import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";
 import { makeConvergence } from "../src/release/convergence";
 import { ReleaseError, type ReleaseLedger, type ReleaseManifest } from "../src/release/ledger";
+import { contractionSourceRefs } from "../src/release/migration-contracts";
+import { migrationTimestamp } from "../src/release/migrations";
 import { makeReleaseOrchestrator, type ReleasePorts } from "../src/release/orchestrator";
 
 const manifest = (releaseId: string): ReleaseManifest => ({
@@ -456,7 +458,9 @@ test("contraction allows the exact soak boundary and excludes older rollback tar
   await expect(orchestrator.rollback(old.releaseId).pipe(Effect.runPromise)).rejects.toThrow(
     "eligible release history",
   );
-  expect((await orchestrator.rollback().pipe(Effect.runPromise)).lkgManifest).toEqual(compatible);
+  const restored = await orchestrator.rollback().pipe(Effect.runPromise);
+  expect(restored.lkgManifest).toEqual(compatible);
+  expect(restored.promotedAt).toEqual({});
   await expect(orchestrator.rollback().pipe(Effect.runPromise)).rejects.toThrow(
     "eligible release history",
   );
@@ -481,4 +485,20 @@ test("force bypasses soak but still requires serving code at or above the floor"
       .pipe(Effect.runPromise),
   ).rejects.toThrow("before the schema rollback horizon");
   expect(unsafe.events).toEqual(["drift"]);
+});
+
+test("release discovery follows bare Drizzle timestamps and same-line contracts", () => {
+  expect(migrationTimestamp("/db/drizzle/20260101000000/migration.sql")).toBe(
+    Date.parse("2026-01-01T00:00:00Z"),
+  );
+  expect(
+    contractionSourceRefs(`SELECT 1; -- kvitbit:contract-after=${prerequisiteSha} reason=no readers
+    DROP TABLE legacy_table;`),
+  ).toEqual([prerequisiteSha]);
+  expect(
+    contractionSourceRefs(`SELECT $$
+-- kvitbit:contract-after=${prerequisiteSha} reason=data
+DROP TABLE legacy_table;
+$$;`),
+  ).toEqual([]);
 });

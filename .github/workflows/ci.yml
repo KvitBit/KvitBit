@@ -47,6 +47,7 @@ jobs:
               - 'packages/db/drizzle/**'
               - 'scripts/check-migration-compat*.ts'
               - 'scripts/check-schema-backcompat*.ts'
+              - 'infra/alchemy/src/release/migration-contracts.ts'
               - '.github/workflows/ci.yml'
             contention:
               - 'packages/core/src/store/**'

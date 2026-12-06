@@ -61,7 +61,7 @@ in place.
    release. Contract only after that release passes the production soak.
 3. **Irreversible contraction.** Remove or rename a table or column only
    after the serving code and eligible rollback releases can run without
-   it. Keep the compatibility release in production for at least 24 hours.
+   it. Allow 24 hours to elapse after the compatibility release is promoted in production.
 
 Annotate the destructive SQL statement with
 `-- kvitbit:contract-after=<sha> reason=...`. The SHA identifies the
@@ -71,10 +71,22 @@ and runs the old code against the migrated schema.
 
 Deploy preflight checks that the annotated commit is recorded as active
 or historical in the production release ledger and that at least 24
-hours have elapsed since its promotion. The release claim advances the
-rollback horizon before the migration can commit. This prevents a
+hours have elapsed since its successful rollout. A newer healthy
+promotion preserves that evidence. Switching releases by rollback
+invalidates both the displaced and restored releases' promotion
+timestamps. The release claim advances the
+rollback horizon before running the migration. The floor stays recorded even if the
+migration fails before executing SQL. This prevents a
 migration failure or crash after commit from making pre-horizon code
 eligible for recovery. Default and explicit rollback both honor the
-horizon. The emergency release CLI flag `--force-contract` bypasses
-the promotion and soak check. The serving and candidate releases must
-still meet the rollback horizon.
+horizon. Keep the existing ledger when reconciling production so it
+retains the rollback horizon.
+
+The emergency flag `--force-contract` is available on the release CLI.
+Serialize that invocation with the production workflow. The flag
+bypasses the promotion and soak check while the serving and candidate
+releases still have to meet the rollback horizon. Production CI
+records the source commit from the checkout used to build the image
+and the release CLI checks the commit against its migration checkout.
+The ledger relies on CI for the link between the image digest and the
+source commit.

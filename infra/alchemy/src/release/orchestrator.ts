@@ -4,6 +4,7 @@ import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Record from "effect/Record";
 import { meetsRollbackFloor, preflightContractions, requireRollbackFloor } from "./contraction";
 import {
   isAdoptionRecovery,
@@ -320,13 +321,21 @@ const commit = Effect.fn(function* (
     exclusions.push(ledger.lkgManifest.releaseId);
   }
   const { adopting: _adopting, ...completed } = ledger;
-  const promotion =
-    ledger.phase === "promoted"
-      ? {
-          ...completed,
-          promotedAt: { ...ledger.promotedAt, [release.releaseId]: yield* Clock.currentTimeMillis },
-        }
-      : completed;
+  let promotion = completed;
+  if (ledger.phase === "promoted") {
+    const now = yield* Clock.currentTimeMillis;
+    promotion = { ...completed, promotedAt: { ...ledger.promotedAt, [release.releaseId]: now } };
+  } else if (
+    ledger.lkgManifest.releaseId !== release.releaseId &&
+    completed.promotedAt !== undefined
+  ) {
+    // Switching releases by rollback invalidates the promotion used as soak evidence.
+    const promotedAt = Record.filter(
+      completed.promotedAt,
+      (_, id) => id !== ledger.lkgManifest.releaseId && id !== release.releaseId,
+    );
+    promotion = { ...completed, promotedAt };
+  }
   return yield* persist(ports.ledger, ledger.generation, {
     ...promotion,
     phase: "idle",
