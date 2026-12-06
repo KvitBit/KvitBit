@@ -116,3 +116,33 @@ test("candidate smoke rejects unhealthy readiness after validating candidate tra
   await expect(smoke.pipe(Effect.runPromise)).rejects.toThrow("Release readiness is unhealthy");
   expect(paths).toEqual(Array.from({ length: 13 }, () => "https://candidate.test/readyz"));
 });
+
+test.each([
+  { readyStatus: "True", passes: true },
+  { readyStatus: "False", passes: false },
+])(
+  "internal-LB candidate smoke verifies revision Ready=$readyStatus without direct *.run.app HTTP",
+  async ({ readyStatus, passes }) => {
+    let fetched = 0;
+    const cloud = makeCloudRun({
+      target: project,
+      shell: (args) =>
+        Effect.succeed(
+          args[2] === "revisions"
+            ? `{"status":{"imageDigest":"sha256:candidate","conditions":[{"type":"Ready","status":"${readyStatus}"}]}}`
+            : '{"metadata":{"annotations":{"run.googleapis.com/ingress":"internal-and-cloud-load-balancing"}},"status":{"url":"https://service.test","traffic":[{"revisionName":"stable","percent":100},{"revisionName":"candidate","tag":"candidate","url":"https://candidate.test"}]}}',
+        ),
+      fetcher: () => {
+        fetched++;
+        return Promise.resolve(new Response(null, { status: 404 }));
+      },
+    });
+    const result = await Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(cloud.candidate(candidate, active).pipe(Effect.result));
+      yield* TestClock.adjust("65 seconds");
+      return yield* Fiber.join(fiber);
+    }).pipe(Effect.provide(TestClock.layer()), Effect.runPromise);
+    expect(result._tag).toBe(passes ? "Success" : "Failure");
+    expect(fetched).toBe(0);
+  },
+);
