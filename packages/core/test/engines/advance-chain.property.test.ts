@@ -418,7 +418,7 @@ describe("advance chain net-to-zero (property: seeded, 120 chains)", () => {
     }
     for (const [shape, count] of EffectRecord.toEntries(seen))
       expect([shape, count > 5]).toEqual([shape, true]);
-    // The negative case is reached too (12 buckets at these seeds).
+    // The negative case is reached too (11 buckets at these seeds).
     expect(negativeFiBuckets).toBeGreaterThan(0);
   });
 

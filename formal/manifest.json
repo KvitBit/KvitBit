@@ -1572,7 +1572,7 @@
         },
         {
           "path": "formal/numbering/Numbering.tla",
-          "sha256": "8dded2a711934d35a30fa92af7fdf96b93bba60658190bcf71b130cbea9ade23"
+          "sha256": "a747ee979684be7ac2b72e194dd4587b9cc770d0723c3ad464af838446c73463"
         },
         {
           "path": "formal/numbering/Numbering.cfg",
@@ -2267,7 +2267,7 @@
       "skill": "verify-vat-numbering-math",
       "tier": 1,
       "kind": "property",
-      "syncCommit": "c603068c",
+      "syncCommit": "8d40efb7",
       "command": "bun test --cwd packages/core ./test/engines/advance-chain.property.test.ts",
       "coveredFiles": [
         {
@@ -2308,7 +2308,7 @@
         },
         {
           "path": "packages/core/test/engines/advance-chain.property.test.ts",
-          "sha256": "6c5484e9e654de06193935e46529be1ba08695970e77db872f27d3b3e228149d"
+          "sha256": "f45287ec37b01fbfe6c7c624c315a67807e391645785963a3cc0a07fa0806cf2"
         }
       ],
       "guardedSymbols": [

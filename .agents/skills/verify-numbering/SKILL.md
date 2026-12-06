@@ -56,7 +56,7 @@ One model step is one SQL statement under Postgres READ COMMITTED on the committ
 | Model action | Code |
 |---|---|
 | `IDocLock` | `repo.lock(draft)` and its revision check in `issueDraft` (`lifecycle.ts:159-166`) |
-| `IInsert` | issue from input: `insertNumbered` → `withDraftRow` inserts the unnumbered draft row (`lifecycle.ts:184`, `support.ts:144-162`); the uncommitted row is the transaction's own, like a row lock |
+| `IInsert` | issue from input: `insertNumbered` → `withDraftRow` inserts the unnumbered draft row (`lifecycle.ts:184`, `support.ts:177-193`, insert at `190`); the uncommitted row is the transaction's own, like a row lock |
 | `ILock` | `store.counters.lock(key)` (`service.ts:431`), `SELECT … FOR UPDATE` on `numbering_counters` |
 | `ITry` | `Numbering.format` + `store.reservations.tryReserve`; taken → `sequence++`; past `MaxSeq` → exhausted; a free key for a document with no row yet → `number_reservations_document_fk` aborts the transaction (unreachable since `IInsert`; invariant `NoFkAbort`) |
 | `ISet` | `store.counters.set(key, sequence + 1)` (`service.ts:447`) |

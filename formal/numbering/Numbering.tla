@@ -13,7 +13,7 @@
 (* the real Documents service.                                             *)
 (*                                                                         *)
 (* Issue (Documents.issue, packages/core/src/modules/documents/            *)
-(*   lifecycle.ts:152-205 -> numbered:89 -> NumberingSeries.allocate,      *)
+(*   lifecycle.ts:152-205 -> numbered:98-115 (allocate at 109) ->          *)
 (*   numbering/service.ts:424-451):                                        *)
 (*   IDocLock repo.lock(draft) + revision check (lifecycle.ts:159-166)     *)
 (*   IInsert  issue from input: repo.insert of the unnumbered draft row    *)
