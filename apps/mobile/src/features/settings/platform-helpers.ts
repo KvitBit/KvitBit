@@ -94,26 +94,7 @@ export const uploadBrandingImage = Effect.fn("Settings.uploadBrandingImage")(
     readonly file: PickedBrandingImage;
   }): Effect.fn.Return<ApiResult<ImageRef>, Effect.Error<ReturnType<typeof fromMobilePromise>>> {
     const url = apiUrl(params.origin, `/workspaces/${params.workspaceId}/branding/${params.image}`);
-    const fetch = yield* FetchHttpClient.Fetch;
-    const body = new FormData();
-    if (Platform.OS === "web") {
-      let blob = params.file.file;
-      if (blob === undefined) {
-        const response = yield* fromMobilePromise(() => fetch(params.file.uri));
-        blob = yield* fromMobilePromise(() => response.blob());
-      }
-      body.append("file", blob, params.file.name);
-    } else {
-      // React Native FormData accepts URI parts in addition to browser Blob parts.
-      Reflect.apply(body.append, body, [
-        "file",
-        {
-          uri: params.file.uri,
-          name: params.file.name,
-          type: params.file.mimeType,
-        },
-      ]);
-    }
+    const body = yield* brandingFormData(params.file);
     const send = yield* mobileApiFetch;
     const response = yield* fromMobilePromise(() =>
       send(url, {
@@ -134,3 +115,27 @@ export const uploadBrandingImage = Effect.fn("Settings.uploadBrandingImage")(
   },
   Effect.orElseSucceed((): ApiResult<ImageRef> => err(UiError.offline)),
 );
+
+const brandingFormData = Effect.fnUntraced(function* (file: PickedBrandingImage) {
+  const fetch = yield* FetchHttpClient.Fetch;
+  const body = new FormData();
+  if (Platform.OS === "web") {
+    let blob = file.file;
+    if (blob === undefined) {
+      const response = yield* fromMobilePromise(() => fetch(file.uri));
+      blob = yield* fromMobilePromise(() => response.blob());
+    }
+    body.append("file", blob, file.name);
+  } else {
+    // React Native FormData accepts URI parts in addition to browser Blob parts.
+    Reflect.apply(body.append, body, [
+      "file",
+      {
+        uri: file.uri,
+        name: file.name,
+        type: file.mimeType,
+      },
+    ]);
+  }
+  return body;
+});

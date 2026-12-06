@@ -46,11 +46,6 @@ function Navigator() {
   const launchUpdate = useLaunchUpdate(required);
   const appUpdate = useAppUpdate({ initialReadyUpdate: launchUpdate.lateReadyUpdate, requirement });
   const session = useSession();
-  const { native } = useAppTheme();
-  const navTheme = useMemo(
-    () => navigationTheme({ native, base: native.dark ? DarkTheme : DefaultTheme }),
-    [native],
-  );
   useCaptureDrain(session.state.status);
   const restoring = session.state.status === "restoring";
   const splashReady =
@@ -79,6 +74,21 @@ function Navigator() {
     return <ScreenSkeleton />;
   }
   const token = session.state.status === "signed-in" ? session.state.token : null;
+  return <AppRoutes token={token} appUpdate={appUpdate} />;
+}
+
+function AppRoutes({
+  token,
+  appUpdate,
+}: {
+  readonly token: string | null;
+  readonly appUpdate: ReturnType<typeof useAppUpdate>;
+}) {
+  const { native } = useAppTheme();
+  const navTheme = useMemo(
+    () => navigationTheme({ native, base: native.dark ? DarkTheme : DefaultTheme }),
+    [native],
+  );
   return (
     <NavigationThemeProvider value={navTheme}>
       <ApiProvider token={token}>
