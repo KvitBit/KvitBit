@@ -73,7 +73,7 @@ test("deploys through a candidate and saves the previous release for rollback", 
     "active-smoke",
     "idle",
   ]);
-  const restored = await Effect.runPromise(orchestrator.rollback());
+  const restored = await orchestrator.rollback().pipe(Effect.runPromise);
   expect(restored.lkgManifest).toEqual(stable);
   expect(restored.history).toEqual([candidate]);
 });
@@ -403,8 +403,8 @@ test("an incomplete declared runner fleet blocks promotion and the LKG commit", 
   expect(fixture.ledger()).toMatchObject({ phase: "idle", lkgManifest: stable });
 });
 
-const prerequisiteSha = "a".repeat(40);
-const candidateSha = "b".repeat(40);
+const prerequisiteSha = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const candidateSha = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const compatible = { ...stable, sourceSha: prerequisiteSha };
 const contraction = { ...candidate, sourceSha: candidateSha };
 const old = manifest("old");
@@ -453,28 +453,32 @@ test("contraction allows the exact soak boundary and excludes older rollback tar
   ).pipe(Effect.provide(TestClock.layer()), Effect.runPromise);
   expect(deployed.minRollbackSourceSha).toBe(prerequisiteSha);
   expect(deployed.promotedAt?.[contraction.releaseId]).toBe(oneDay);
-  await expect(Effect.runPromise(orchestrator.rollback(old.releaseId))).rejects.toThrow(
+  await expect(orchestrator.rollback(old.releaseId).pipe(Effect.runPromise)).rejects.toThrow(
     "eligible release history",
   );
-  expect((await Effect.runPromise(orchestrator.rollback())).lkgManifest).toEqual(compatible);
-  await expect(Effect.runPromise(orchestrator.rollback())).rejects.toThrow(
+  expect((await orchestrator.rollback().pipe(Effect.runPromise)).lkgManifest).toEqual(compatible);
+  await expect(orchestrator.rollback().pipe(Effect.runPromise)).rejects.toThrow(
     "eligible release history",
   );
 });
 
 test("force bypasses soak but still requires serving code at or above the floor", async () => {
-  const tooEarly = contractionHarness(Date.now());
+  const tooEarly = contractionHarness(1);
   const orchestrator = makeReleaseOrchestrator(tooEarly.ports);
-  const deployed = await Effect.runPromise(
+  const deployed = await Effect.andThen(
+    TestClock.setTime(oneDay),
     orchestrator.deploy(contraction, { forceContract: true }),
-  );
+  ).pipe(Effect.provide(TestClock.layer()), Effect.runPromise);
   expect(deployed.minRollbackSourceSha).toBe(prerequisiteSha);
 
-  const unsafe = contractionHarness(Date.now(), { ...old, sourceSha: "c".repeat(40) });
+  const unsafe = contractionHarness(1, {
+    ...old,
+    sourceSha: "cccccccccccccccccccccccccccccccccccccccc",
+  });
   await expect(
-    Effect.runPromise(
-      makeReleaseOrchestrator(unsafe.ports).deploy(contraction, { forceContract: true }),
-    ),
+    makeReleaseOrchestrator(unsafe.ports)
+      .deploy(contraction, { forceContract: true })
+      .pipe(Effect.runPromise),
   ).rejects.toThrow("before the schema rollback horizon");
   expect(unsafe.events).toEqual(["drift"]);
 });

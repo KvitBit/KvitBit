@@ -19,10 +19,10 @@ after that switch.
 ## Mobile updates
 
 The Android app uses one banner for both over-the-air (OTA) JavaScript
-updates and native updates. The banner says “Update available” and offers
-an “Update” action. On an unmetered connection such as Wi-Fi, the app
+updates and native updates. The banner says "Update available" and offers
+an "Update" action. On unmetered Wi-Fi, the app
 downloads an APK in the background and verifies its SHA-256 digest.
-On a metered connection such as cellular, the app shows the banner
+On cellular, the app shows the banner
 immediately and waits for the user to tap Update before downloading.
 The app verifies the digest before handing the APK to Android.
 
