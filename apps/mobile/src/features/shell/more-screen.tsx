@@ -9,6 +9,7 @@ import {
   BellRing,
   Building2,
   Check,
+  FileInput,
   FileSpreadsheet,
   FileText,
   Hash,
@@ -68,6 +69,7 @@ const SETTINGS_ICON: Readonly<Record<SettingsSection, IconComponent>> = {
   apiKeys: Key,
   notifications: BellRing,
   connectedApps: Plug,
+  importData: FileInput,
   dangerZone: AlertTriangle,
 };
 
@@ -166,6 +168,39 @@ function renderWorkspaceOptions(
   });
 }
 
+function MoreSettings() {
+  const { workspace } = useWorkspace();
+  const { t } = useI18n();
+  const isAdminOrOwner = canEditWorkspaceSettings(workspace.role, workspace.closed);
+  const settings = Arr.filter(
+    SETTINGS_NAV_ITEMS,
+    (item) => item.section !== "importData" || isAdminOrOwner,
+  );
+
+  return (
+    <Section
+      title={t("settings.title")}
+      action={
+        isAdminOrOwner ? undefined : <Badge label={t("common.state.readOnly")} tone="neutral" />
+      }
+    >
+      <Card density="list">
+        {Arr.map(settings, (item) => (
+          <ListRow
+            key={item.section}
+            testID={`more-settings-${item.section}`}
+            leading={SETTINGS_ICON[item.section]}
+            title={t(item.labelKey)}
+            onPress={() =>
+              navigate({ _tag: "Settings", ws: workspace.slug, section: item.section })
+            }
+          />
+        ))}
+      </Card>
+    </Section>
+  );
+}
+
 /** Mobile More tab (M18): workspace switcher, hidden tabs, settings sections, account & sign out. */
 export function MoreScreen() {
   const { workspace, reload } = useWorkspace();
@@ -176,8 +211,6 @@ export function MoreScreen() {
   const [signingOut, setSigningOut] = useState(false);
 
   const hiddenTabs = useMemo(() => hiddenTabItems({ ws: workspace.slug }), [workspace.slug]);
-  const isAdminOrOwner = canEditWorkspaceSettings(workspace.role, workspace.closed);
-
   const handleSignOut = () =>
     forkFeatureEffect(
       Effect.gen(function* () {
@@ -225,26 +258,7 @@ export function MoreScreen() {
         </Card>
       </Section>
 
-      <Section
-        title={t("settings.title")}
-        action={
-          isAdminOrOwner ? undefined : <Badge label={t("common.state.readOnly")} tone="neutral" />
-        }
-      >
-        <Card density="list">
-          {Arr.map(SETTINGS_NAV_ITEMS, (item) => (
-            <ListRow
-              key={item.section}
-              testID={`more-settings-${item.section}`}
-              leading={SETTINGS_ICON[item.section]}
-              title={t(item.labelKey)}
-              onPress={() =>
-                navigate({ _tag: "Settings", ws: workspace.slug, section: item.section })
-              }
-            />
-          ))}
-        </Card>
-      </Section>
+      <MoreSettings />
 
       <Section title={t("account.title")}>
         <Card density="list">

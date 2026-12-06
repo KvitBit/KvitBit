@@ -1,3 +1,4 @@
+import { canImportData } from "@kvitbit/ui-port/view-models";
 /**
  * Documents list screen (`app/w/[ws]/documents/index.tsx`): search, kind/status/settlement/overdue
  * filters, quick create (invoice, proforma, credit note), badges, and tabular currency amounts.
@@ -385,6 +386,7 @@ function DocumentListEmpty({
   readonly canWrite: boolean;
   readonly createInvoice: () => void;
 }) {
+  const { workspace } = useWorkspace();
   if (hasFilters) {
     return (
       <EmptyState
@@ -395,13 +397,22 @@ function DocumentListEmpty({
     );
   }
   return (
-    <EmptyState
-      title={t("documents.list.empty.title")}
-      body={t("documents.list.empty.body")}
-      {...(canWrite
-        ? { action: { label: t("documents.list.empty.cta"), onPress: createInvoice } }
-        : {})}
-    />
+    <View className="items-center">
+      <EmptyState
+        title={t("documents.list.empty.title")}
+        body={t("documents.list.empty.body")}
+        {...(canWrite
+          ? { action: { label: t("documents.list.empty.cta"), onPress: createInvoice } }
+          : {})}
+      />
+      {canImportData(workspace.role) && !workspace.closed ? (
+        <Button
+          kind="text"
+          label={t("settings.nav.importData")}
+          onPress={() => navigate({ _tag: "Settings", ws: workspace.slug, section: "importData" })}
+        />
+      ) : null}
+    </View>
   );
 }
 

@@ -1,0 +1,125 @@
+import {
+  canImportData,
+  type ImportResult,
+  importCopy,
+  isSkippedImportItem,
+} from "@kvitbit/ui-port/view-models";
+import * as Arr from "effect/Array";
+import { ArrowRight, Share2 } from "lucide-react-native";
+import { ActivityIndicator, View } from "react-native";
+import { useI18n } from "../../i18n/i18n-provider";
+import { navigate } from "../../navigation/routes";
+import { Badge, Banner, Button, Card, Text } from "../../ui";
+import { useWorkspace } from "../../workspace/workspace-provider";
+import { ImportPreview } from "./import-preview";
+import { ChooseImportProvider, ImportUpload } from "./import-upload";
+import { importCategories, useImportWizard } from "./use-import";
+
+function ImportProgress() {
+  const { locale } = useI18n();
+  const copy = importCopy(locale);
+  return (
+    <Card>
+      <View className="flex-row items-center gap-3" accessibilityLiveRegion="polite">
+        <ActivityIndicator />
+        <Text variant="titleMedium">{copy.importing}</Text>
+      </View>
+      <View
+        accessibilityRole="progressbar"
+        accessibilityLabel={copy.importing}
+        className="h-1 overflow-hidden rounded bg-secondary-container"
+      >
+        <View className="h-full w-1/2 rounded bg-primary" />
+      </View>
+    </Card>
+  );
+}
+
+function ImportDone({
+  result,
+  wizard,
+}: {
+  readonly result: ImportResult;
+  readonly wizard: ReturnType<typeof useImportWizard>;
+}) {
+  const { locale } = useI18n();
+  const { workspace } = useWorkspace();
+  const copy = importCopy(locale);
+  const skipped = Arr.filter(result.warnings, isSkippedImportItem).length;
+  return (
+    <View className="gap-4">
+      <View className="flex-row items-center justify-between gap-2">
+        <Text variant="headlineSmall" accessibilityRole="header">
+          {copy.complete}
+        </Text>
+        <Badge label={copy.done} tone="success" />
+      </View>
+      <Card>
+        {Arr.map(importCategories, (category) => (
+          <View key={category} className="flex-row items-center justify-between gap-3">
+            <Text variant="bodyMedium">{copy[category]}</Text>
+            <Text variant="labelLarge">{result[`${category}Imported`]}</Text>
+          </View>
+        ))}
+      </Card>
+      {result.warnings.length > 0 ? (
+        <View className="gap-2">
+          <Banner text={skipped > 0 ? copy.skipped(skipped) : copy.details} tone="warning" />
+          <Button
+            kind="outlined"
+            icon={Share2}
+            label={copy.share}
+            busy={wizard.busy === "share"}
+            onPress={() => wizard.share(result)}
+          />
+        </View>
+      ) : null}
+      <Button
+        label={copy.invoices}
+        icon={ArrowRight}
+        onPress={() =>
+          navigate({ _tag: "Documents", ws: workspace.slug, query: {} }, { replace: true })
+        }
+      />
+      <Button label={copy.restart} kind="text" onPress={wizard.restart} />
+    </View>
+  );
+}
+
+function WizardStep({ wizard }: { readonly wizard: ReturnType<typeof useImportWizard> }) {
+  const { step } = wizard;
+  switch (step.tag) {
+    case "choose":
+      return <ChooseImportProvider choose={wizard.choose} />;
+    case "upload":
+      return <ImportUpload provider={step.provider} wizard={wizard} />;
+    case "preview":
+      return (
+        <ImportPreview provider={step.provider} inspection={step.inspection} wizard={wizard} />
+      );
+    case "importing":
+      return <ImportProgress />;
+    case "done":
+      return <ImportDone result={step.result} wizard={wizard} />;
+  }
+}
+
+function Wizard() {
+  const wizard = useImportWizard();
+  return (
+    <View className="gap-4">
+      {wizard.error === null ? null : <Banner text={wizard.error} />}
+      <WizardStep wizard={wizard} />
+    </View>
+  );
+}
+
+export function ImportWizard() {
+  const { workspace } = useWorkspace();
+  const { t } = useI18n();
+  return canImportData(workspace.role) && !workspace.closed ? (
+    <Wizard key={workspace.id} />
+  ) : (
+    <Banner text={t("common.state.readOnlyHint")} tone="info" />
+  );
+}

@@ -117,6 +117,14 @@ describe("SettingsScreen & static guards", () => {
     expect(allText(tree)).toContain("Settings section not found");
   });
 
+  test("opens import settings for owners and admins and restricts other roles", () => {
+    const screen = <SettingsScreen sectionParam="import-data" />;
+    expect(allText(hostTree(screen, wrap("owner")))).toContain("Choose your current app");
+    expect(allText(hostTree(screen, wrap("admin")))).toContain("Fakturoid");
+    expect(allText(hostTree(screen, wrap("member")))).not.toContain("Choose your current app");
+    expect(allText(hostTree(screen, wrap("owner", true)))).not.toContain("Choose your current app");
+  });
+
   test("the book type picker announces the selected radio", () => {
     const tree = hostTree(
       <AddressBookForm

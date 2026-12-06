@@ -1,0 +1,150 @@
+import {
+  type ImportInspection,
+  type ImportProvider,
+  type ImportSelection,
+  type ImportWarning,
+  importCopy,
+  importWarningReason,
+  isSkippedImportItem,
+} from "@kvitbit/ui-port/view-models";
+import * as Arr from "effect/Array";
+import { useState } from "react";
+import { Modal, ScrollView, Switch, View } from "react-native";
+import { useI18n } from "../../i18n/i18n-provider";
+import { Banner, Button, Card, Text } from "../../ui";
+import { importCategories, type useImportWizard } from "./use-import";
+
+const previewCounts = (
+  preview: ImportInspection["preview"],
+): Record<keyof ImportSelection, number> => ({
+  contacts: preview.contactsTotal,
+  documents: preview.invoicesCount + preview.proformasCount,
+  payments: preview.paymentsCount,
+  expenses: preview.expensesCount,
+});
+
+const unavailableCategory = (category: keyof ImportSelection, include: ImportSelection) =>
+  (category === "documents" && !include.contacts) ||
+  (category === "payments" && !include.documents && !include.expenses);
+
+function ImportDetailsSheet({
+  warnings,
+  onClose,
+}: {
+  readonly warnings: readonly ImportWarning[];
+  readonly onClose: () => void;
+}) {
+  const { locale } = useI18n();
+  const copy = importCopy(locale);
+  const skipped = Arr.some(warnings, isSkippedImportItem);
+  return (
+    <Modal animationType="slide" transparent onRequestClose={onClose}>
+      <View className="flex-1 justify-end bg-black/40">
+        <View
+          className="max-h-[80%] gap-3 rounded-t-2xl bg-surface p-4 pb-8"
+          accessibilityViewIsModal
+        >
+          <Text variant="titleLarge" accessibilityRole="header">
+            {copy.details}
+          </Text>
+          {skipped ? <Banner text={copy.skipNotice} tone="warning" /> : null}
+          <ScrollView>
+            {Arr.map(warnings, (warning) => (
+              <View
+                key={`${warning.externalId}:${warning.code}:${warning.message}`}
+                className="gap-1 border-b border-outline-variant py-3"
+              >
+                <Text variant="labelLarge">{warning.documentNumber ?? warning.externalId}</Text>
+                <Text variant="bodyMedium">{importWarningReason(warning, locale)}</Text>
+                <Text variant="bodySmall" color="onSurfaceVariant">
+                  {Arr.join(
+                    Arr.filter(
+                      [warning.contactName, warning.date, warning.total],
+                      (value): value is string => value !== undefined,
+                    ),
+                    " · ",
+                  )}
+                </Text>
+              </View>
+            ))}
+          </ScrollView>
+          <Button label={copy.close} kind="outlined" onPress={onClose} />
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+export function ImportPreview({
+  provider,
+  inspection,
+  wizard,
+}: {
+  readonly provider: ImportProvider;
+  readonly inspection: ImportInspection;
+  readonly wizard: ReturnType<typeof useImportWizard>;
+}) {
+  const { locale } = useI18n();
+  const copy = importCopy(locale);
+  const [details, setDetails] = useState(false);
+  const counts = previewCounts(inspection.preview);
+  const selected = Arr.some(
+    importCategories,
+    (category) => wizard.include[category] && counts[category] > 0,
+  );
+  return (
+    <View className="gap-4">
+      <Text variant="headlineSmall" accessibilityRole="header">
+        {copy.preview}
+      </Text>
+      <Card>
+        {Arr.map(importCategories, (category) => (
+          <View key={category} className="min-h-12 flex-row items-center gap-3">
+            <Text variant="bodyMedium" className="flex-1">
+              {copy[category]}
+            </Text>
+            <Text variant="labelLarge">{counts[category]}</Text>
+            <Switch
+              accessibilityLabel={copy[category]}
+              value={wizard.include[category]}
+              disabled={unavailableCategory(category, wizard.include)}
+              onValueChange={() => wizard.toggle(category)}
+            />
+          </View>
+        ))}
+        <Text variant="bodySmall" color="onSurfaceVariant">
+          {copy.matches(inspection.preview.contactsMatchedByIco)}
+        </Text>
+      </Card>
+      {!wizard.include.contacts ? (
+        <Text variant="bodySmall">{copy.documentsNeedContacts}</Text>
+      ) : null}
+      {!(wizard.include.documents || wizard.include.expenses) ? (
+        <Text variant="bodySmall">{copy.paymentsNeedRecords}</Text>
+      ) : null}
+      {Arr.every(importCategories, (category) => counts[category] === 0) ? (
+        <Banner text={copy.noData} tone="warning" />
+      ) : null}
+      {inspection.preview.warnings.length > 0 ? (
+        <Button kind="outlined" label={copy.showDetails} onPress={() => setDetails(true)} />
+      ) : null}
+      {details === true ? (
+        <ImportDetailsSheet
+          warnings={inspection.preview.warnings}
+          onClose={() => setDetails(false)}
+        />
+      ) : null}
+      <Button
+        label={copy.start}
+        disabled={!selected || wizard.busy !== null}
+        onPress={() => wizard.execute({ tag: "preview", provider, inspection })}
+      />
+      <Button
+        kind="text"
+        label={copy.back}
+        disabled={wizard.busy !== null}
+        onPress={() => wizard.back(provider)}
+      />
+    </View>
+  );
+}
