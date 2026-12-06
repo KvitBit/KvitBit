@@ -162,7 +162,7 @@ test("release jobs consume the one SHA selected in prepare", () => {
       Str.startsWith("actions/checkout@")(step.uses ?? ""),
     ).pipe(Option.getOrThrow);
     expect(checkout.with?.["ref"]).toMatch(pinnedSource);
-    expect(job.if?.includes("needs.prepare.outputs.dry-run == 'false'")).toBe(
+    expect(Str.includes("needs.prepare.outputs.dry-run == 'false'")(job.if ?? "")).toBe(
       name !== "publish-apk",
     );
   }
