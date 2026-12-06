@@ -125,15 +125,12 @@ describe("row locking", () => {
   });
 
   test("a table outside the whitelist is a defect", async () => {
-    const run = db.run(
-      lockRowForUpdate(
-        // @ts-expect-error Exercise rejection when an untyped caller supplies a table name.
-        "invalid;sql",
-        generateId(),
-        "x",
-      ),
+    const operation: ReturnType<typeof lockRowForUpdate> = Reflect.apply(
+      lockRowForUpdate,
+      undefined,
+      ["invalid;sql", generateId(), "x"],
     );
-    await expect(run).rejects.toThrow("not a revisioned table");
+    await expect(db.run(operation)).rejects.toThrow("not a revisioned table");
   });
 });
 

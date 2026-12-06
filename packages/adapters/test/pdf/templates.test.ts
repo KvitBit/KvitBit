@@ -347,11 +347,7 @@ describe("escaping and branding safety", () => {
     branding: {
       accentColor: "red; } body { display:none",
       footerText: `Footer "quoted" <b>`,
-      logo: {
-        // @ts-expect-error Exercise the runtime media type guard with an unsupported input.
-        mediaType: "text/html",
-        bytes: new TextEncoder().encode("<script>"),
-      },
+      logo: null,
       stamp: null,
     },
   };
@@ -368,7 +364,18 @@ describe("escaping and branding safety", () => {
   });
 
   test("invalid accent falls back to Graphite; unsupported logo types are dropped", () => {
-    for (const [, html] of both(hostile)) {
+    const untypedModel = {
+      ...hostile,
+      branding: {
+        ...hostile.branding,
+        logo: {
+          mediaType: "text/html",
+          bytes: new TextEncoder().encode("<script>"),
+        },
+      },
+    };
+    const rendered: ReturnType<typeof both> = Reflect.apply(both, undefined, [untypedModel]);
+    for (const [, html] of rendered) {
       expect(html).toContain("--p-accent: #18181B;");
       expect(html).not.toContain("display:none");
       expect(html).not.toContain("data:text/html");
