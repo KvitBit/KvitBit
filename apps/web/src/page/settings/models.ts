@@ -6,6 +6,7 @@ import {
   BankAccountId,
   CurrencyCode,
   type DocumentKind,
+  EmailTexts,
   Hex,
   ImageRef,
   ISO_CURRENCY_CODES,
@@ -100,6 +101,7 @@ export const WorkspaceDetail = Schema.Struct({
   taxRegimeHistory: Schema.Array(TaxRegimePeriod),
   defaults: WorkspaceDefaults,
   reminderPolicy: ReminderSchedule,
+  emailTexts: EmailTexts.pipe(Schema.NullOr, Schema.optional),
   bankAccounts: Schema.Array(BankAccount),
   branding: BrandingData,
 });

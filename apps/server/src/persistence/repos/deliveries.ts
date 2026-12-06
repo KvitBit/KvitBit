@@ -63,6 +63,8 @@ const readLocale = decodeStored(Locale);
 const readText = decodeStored(Schema.String);
 const readContactId = decodeStored(ContactId);
 
+const readLinkSnapshot = parseJson(Schema.NullOr(DocumentsModule.DeliveryLinkSnapshot));
+
 type DeliveryRecord = Effect.Success<ReturnType<DeliveriesRepo["Service"]["get"]>>;
 
 const documentViewJson = Schema.toCodecJson(DocumentsModule.DocumentViewCodec);
@@ -178,6 +180,8 @@ const decodeRow = (row: DbRow): DeliveryRecord => {
     replyTo: readNullableText(row["reply_to"] ?? null),
     language: readLocale(row["language"]),
     subject: readText(row["subject"]),
+    body: readNullableText(row["body"] ?? null),
+    linkSnapshot: readLinkSnapshot(row["email_link_snapshot"] ?? null),
     view,
     attachment,
     contactId: readContactId(row["contact_id"]),
@@ -212,6 +216,8 @@ const spec: TableSpec<DeliveryRecord> = {
       "reply_to",
       "language",
       "subject",
+      "body",
+      "email_link_snapshot",
       "render_model",
       "attachment",
       "contact_id",
@@ -243,6 +249,8 @@ const spec: TableSpec<DeliveryRecord> = {
     reply_to: row.replyTo,
     language: row.language,
     subject: row.subject,
+    body: row.body ?? null,
+    email_link_snapshot: toJsonb(row.linkSnapshot ?? null),
     render_model: encodeRenderModel(row.view),
     attachment: row.attachment === missingLegacyAttachment ? null : toJsonb(row.attachment),
     contact_id: row.contactId,

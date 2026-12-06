@@ -150,6 +150,60 @@ describe("current, updateIssuingEntity, updateSettings", () => {
       }),
     ));
 
+  test("persists bilingual email text patches, clears fields, and validates lengths", () =>
+    scenario(
+      Effect.gen(function* () {
+        const ws = yield* W;
+        const { admin } = yield* seed();
+        const update = (patch: WorkspaceSettingsPatch, revision: number) =>
+          as(admin)(ws.updateSettings(admin, patch, revision));
+        yield* update(
+          {
+            emailTexts: {
+              document: {
+                cs: { subject: " Faktura {number} ", body: "Dobrý den" },
+                en: { subject: "Invoice" },
+              },
+              reminder: { en: { body: "Payment due {dueOn}" } },
+            },
+          },
+          1,
+        );
+        yield* update(
+          { emailTexts: { document: { cs: { body: "  " }, en: { subject: null } } } },
+          2,
+        );
+        const current = yield* as(admin)(ws.current(admin));
+        expect(current["emailTexts"]).toEqual({
+          document: { cs: { subject: "Faktura {number}", body: null }, en: { subject: null } },
+          reminder: { en: { body: "Payment due {dueOn}" } },
+        });
+        const invalidTexts = yield* Effect.flip(
+          update(
+            {
+              emailTexts: {
+                reminder: {
+                  cs: {
+                    subject: EffectString.repeat(201)("x"),
+                    body: EffectString.repeat(4001)("x"),
+                  },
+                },
+              },
+            },
+            3,
+          ),
+        );
+        expect(invalidTexts).toEqual(
+          Invalid.make({
+            issues: [
+              { path: ["emailTexts", "reminder", "cs", "subject"], code: "request.malformed" },
+              { path: ["emailTexts", "reminder", "cs", "body"], code: "request.malformed" },
+            ],
+          }),
+        );
+      }),
+    ));
+
   test("defaults, reminder policy and branding; invalid values are Invalid", () =>
     scenario(
       Effect.gen(function* () {

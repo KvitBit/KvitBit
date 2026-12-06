@@ -11,6 +11,7 @@ import type {
   DeliveryPurpose,
   DocumentId,
   DocumentKind,
+  EmailText,
   Locale,
   RequestOptions,
   SendOptions,
@@ -31,6 +32,7 @@ import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as EffectString from "effect/String";
+import { can } from "../../../policy/can";
 import { authorizeInWorkspace } from "../../../policy/Policy";
 import { appendAudit } from "../../../shared/audit";
 import { orUnavailable } from "../../../shared/errors";
@@ -45,6 +47,7 @@ import { choiceOf, effectiveReminders, stillOwed } from "../reminders/policy";
 import { DocumentsRepo } from "../repo";
 import { now, viewOf } from "../support";
 import { guard } from "../transitions";
+import { deliveryEmailCopy, resolveEmailCopy } from "./emailCopy";
 import { DeliveryJobs } from "./jobs";
 import type { DeliveryRecord, ReminderStepRecord } from "./record";
 import { REMINDER_STEP } from "./record";
@@ -131,6 +134,7 @@ export interface SendPlan {
   readonly to: ReadonlyArray<string>;
   readonly language: Locale;
   readonly subject: string;
+  readonly template?: EmailText | undefined;
   readonly replyTo: string | null;
   readonly attachment: ReturnType<typeof attachmentOf>;
   /** The choice a purpose "document" send stores; null for a reminder (D14 ignores it). */
@@ -171,6 +175,7 @@ export const plan = Effect.fn("plan")(function* (
     to,
     language,
     subject: subjectOf(purpose, language, record),
+    template: issuer.emailTexts?.[purpose]?.[language],
     replyTo: issuer.party.email,
     attachment: attachmentOf(record),
     choice,
@@ -202,6 +207,8 @@ export const queueDelivery = Effect.fn("queueDelivery")(function* (
 ) {
   const { at } = yield* now;
   const id = yield* newId(DeliveryIdSchema.make);
+  const includeShareLink = caller._tag === "System" || can(caller, "share.read");
+  const copy = yield* deliveryEmailCopy(p.record, p, includeShareLink);
   const row: DeliveryRecord = {
     id,
     workspaceId,
@@ -218,7 +225,7 @@ export const queueDelivery = Effect.fn("queueDelivery")(function* (
     to: p.to,
     replyTo: p.replyTo,
     language: p.language,
-    subject: p.subject,
+    ...copy,
     // The view in the delivery's language (statutory notes, labels), as the PDF prints it.
     view: yield* viewOf(p.record, { language: p.language }),
     attachment: p.attachment,
@@ -359,7 +366,10 @@ export const previewSend = Effect.fn("previewSend")(
     const { workspaceId } = yield* authorizeInWorkspace(caller, "document.send");
     const record = yield* (yield* DocumentsRepo).get(workspaceId, id);
     const value_1 = yield* plan(caller, workspaceId, record, input);
-    return previewOf(value_1);
+    const snapshot = yield* deliveryEmailCopy(record, value_1, can(caller, "share.read"));
+    const copy = yield* resolveEmailCopy(snapshot);
+    const preview = { ...previewOf(value_1), subject: copy.subject };
+    return copy.body === null ? preview : { ...preview, body: copy.body };
   },
   (_) => fxDryRun(_),
   (_) => orUnavailable(_),

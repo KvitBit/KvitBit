@@ -72,7 +72,7 @@ export const NewWorkspace = OpenStruct({
 export type NewWorkspace = typeof NewWorkspace.Type;
 export const IssuingEntityPatch = Schema.Unknown.pipe(Schema.brand("IssuingEntityPatch"));
 export type IssuingEntityPatch = typeof IssuingEntityPatch.Type;
-/** Also carries defaults and reminder policy, not yet specified (open). */
+/** Core validates the open extension fields for defaults, reminder policy and email texts. */
 export const WorkspaceSettingsPatch = OpenStruct({
   slug: Schema.optional(WorkspaceSlug),
   branding: Schema.optional(BrandingPatch),

@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { type DeliveryId, DocumentId, Documents, IsoDate } from "@kvitbit/domain/contract";
 import { EmailSender } from "@kvitbit/domain/ports";
 import * as EffectArray from "effect/Array";
+import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Option from "effect/Option";
@@ -38,7 +39,7 @@ import {
   setContactDefaults,
   setWorkspaceReminders,
 } from "../deliveries/helpers";
-import { as, CZ_NO_DIC, contact, invoiceInput, present } from "../fixtures";
+import { as, CZ_NO_DIC, contact, invoiceInput, issuer, present } from "../fixtures";
 
 const worker = system();
 const reminderJob = (documentId: DocumentId) => system({ _tag: "PaymentReminders", documentId });
@@ -87,6 +88,57 @@ const moveDue = (id: DocumentId, on: string) =>
 // 2026-11-23 with 14 days are due 2026-12-07 (steps 2026-12-10 and 2026-12-17).
 
 describe("selection (D16, no stored schedule)", () => {
+  test.each(["cs", "en"] as const)(
+    "snapshots %s automatic reminder copy at enqueue",
+    async (language) => {
+      const exit = await deliveryScenario(
+        Effect.gen(function* () {
+          const caller = yield* TestCaller;
+          const docs = yield* Documents;
+          const fixtures = yield* DocumentFixtures;
+          const original = issuer("vat_payer")(WORKSPACE_A);
+          const subject = language === "cs" ? "Platba po splatnosti" : "Overdue payment";
+          const id = yield* issueInvoice({ language });
+          const document = yield* (yield* DocumentsRepo).get(WORKSPACE_A, id);
+          yield* docs.send(caller, id);
+          yield* patchDocument(id, {
+            paidAmount: BigDecimal.fromBigInt(1n),
+            settlement: "partially_paid",
+          });
+          const owed = BigDecimal.format(
+            BigDecimal.subtract(document.totals.gross.amount, BigDecimal.fromBigInt(1n)),
+          );
+          const amount = language === "cs" ? EffectString.replace(".", ",")(owed) : owed;
+          yield* fixtures.putIssuer({
+            ...original,
+            emailTexts: {
+              reminder: {
+                [language]: {
+                  subject: `${subject} {number}`,
+                  body: "{contact} / {dueOn} / {amount}",
+                },
+              },
+            },
+          });
+          const [step] = yield* sweep("2026-12-10");
+          const deliveryId = present(step?.deliveryId ?? undefined);
+          yield* fixtures.putIssuer(original);
+          const row = yield* (yield* DeliveriesRepo).get(WORKSPACE_A, deliveryId);
+          yield* as(worker, deliver(worker, WORKSPACE_A, deliveryId));
+          const [email] = yield* Effect.flatMap(CaptureEmailSender, (capture) =>
+            Ref.get(capture.sent),
+          );
+          expect(row.language).toBe(language);
+          expect(email?.message).toMatchObject({
+            subject: `${subject} ${document.number}`,
+            text: `${document.contact.name} / 2026-12-07 / ${amount} CZK`,
+          });
+        }),
+      );
+      expect(exit).toMatchObject({ _tag: "Success" });
+    },
+  );
+
   test("only documents a send armed; steps follow dueOn + offsets; enqueue is idempotent", async () => {
     const exit = await deliveryScenario(
       Effect.gen(function* () {

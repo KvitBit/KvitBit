@@ -1,0 +1,121 @@
+import {
+  EMAIL_LANGUAGES,
+  EMAIL_PLACEHOLDERS,
+  type EmailPurpose,
+  type EmailTexts,
+  type Locale,
+  renderEmailCopy,
+} from "@kvitbit/domain/contract";
+import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
+import * as Arr from "effect/Array";
+import * as Str from "effect/String";
+import type { Markup } from "../../ui/html";
+import { Button, TextArea, TextField } from "../../ui/kit.etsx";
+import { cn, ui } from "../../ui/styles";
+import { sCopy } from "./copy";
+import { Message } from "./state";
+
+interface EmailTextsEditorOptions {
+  readonly purpose: EmailPurpose;
+  readonly locale: Locale;
+  readonly texts: EmailTexts;
+  readonly editable: boolean;
+  readonly send: Send<Message>;
+}
+
+const samples = {
+  cs: {
+    number: "2026-0042",
+    amount: "1 250,00 Kč",
+    dueOn: "2026-12-15",
+    link: "https://example.com/s/example",
+    issuer: "Ateliér Novák",
+    contact: "Studio Lípa",
+  },
+  en: {
+    number: "2026-0042",
+    amount: "€1,250.00",
+    dueOn: "2026-12-15",
+    link: "https://example.com/s/example",
+    issuer: "Oak Studio",
+    contact: "Maple Design",
+  },
+};
+
+const defaultSubject = {
+  document: { cs: "Faktura", en: "Invoice" },
+  reminder: { cs: "Upomínka: Faktura", en: "Payment reminder: Invoice" },
+};
+
+const EmailTextFields = (o: EmailTextsEditorOptions & { readonly language: Locale }): Markup => {
+  const { purpose, locale, language, send } = o;
+  const id = `kb-email-${purpose}-${language}`;
+  const value = o.texts[purpose]?.[language];
+  const sample = samples[language];
+  const fallback = `${defaultSubject[purpose][language]} ${sample.number} – ${sample.issuer}`;
+  const preview = renderEmailCopy(sample)({
+    subject: Str.trim(value?.subject ?? "") || fallback,
+    body: Str.trim(value?.body ?? ""),
+  });
+  return (
+    <fieldset class="flex min-w-0 flex-col gap-3">
+      <legend>{sCopy(locale, `email.${language}`)}</legend>
+      <TextField
+        id={`${id}-subject`}
+        label={sCopy(locale, "email.subject")}
+        nativeLabel
+        value={value?.subject ?? ""}
+        disabled={!o.editable}
+        onInput={(subject) =>
+          send(Message.EditedEmailText({ purpose, language, patch: { subject } }))
+        }
+      />
+      <TextArea
+        id={`${id}-body`}
+        label={sCopy(locale, "email.body")}
+        nativeLabel
+        value={value?.body ?? ""}
+        disabled={!o.editable}
+        onInput={(body) => send(Message.EditedEmailText({ purpose, language, patch: { body } }))}
+      />
+      <div role="status" class={cn(ui.small, ui.muted)}>
+        {preview.unknownPlaceholders.length === 0
+          ? []
+          : [sCopy(locale, "email.unknown"), ": ", Arr.join(preview.unknownPlaceholders, ", ")]}
+      </div>
+      <div class="min-w-0 break-words">
+        <p class={cn(ui.small, ui.muted)}>{sCopy(locale, "email.preview")}</p>
+        <p>{preview.subject}</p>
+        <p class="whitespace-pre-wrap">{preview.body || preview.subject}</p>
+      </div>
+      <div>
+        <Button
+          variant="secondary"
+          disabled={!o.editable}
+          label={sCopy(locale, "email.reset")}
+          onClick={send(
+            Message.EditedEmailText({ purpose, language, patch: { subject: null, body: null } }),
+          )}
+        />
+      </div>
+    </fieldset>
+  );
+};
+
+export const EmailTextsEditor = (o: EmailTextsEditorOptions): Markup => (
+  <section class="flex flex-col gap-4">
+    <h3>{sCopy(o.locale, "email.title")}</h3>
+    <p class={cn(ui.small, ui.muted)}>
+      {sCopy(o.locale, "email.placeholders")}:{" "}
+      {Arr.join(
+        Arr.map(EMAIL_PLACEHOLDERS, (name) => `{${name}}`),
+        ", ",
+      )}
+    </p>
+    <div class="grid gap-4 md:grid-cols-2">
+      {Arr.map(EMAIL_LANGUAGES, (language) => (
+        <EmailTextFields {...o} language={language} />
+      ))}
+    </div>
+  </section>
+);

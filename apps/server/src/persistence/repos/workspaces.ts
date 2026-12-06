@@ -8,6 +8,7 @@ import {
   BankAccountId,
   Conflict,
   CurrencyCode,
+  EmailTexts,
   Hex,
   ImageRef,
   InvitationId,
@@ -52,6 +53,7 @@ const { MEMBERSHIP_USER_UNIQUE, SLUG_ALIAS_UNIQUE } = WorkspacesModule;
 
 const invalidStoredValue = () => new Error("Invalid stored value");
 
+const readEmailTexts = parseJson(Schema.NullOr(EmailTexts));
 const readBrandingJson = parseJson(Schema.Unknown);
 
 // Workspace updates write branding back, so preserve extra fields in validated JSONB values.
@@ -137,6 +139,7 @@ const encodeWorkspace: TableSpec<WorkspaceRow>["encode"] = (row) => ({
   default_payment_method: row.defaults.paymentMethod,
   payment_rounding: row.defaults.paymentRounding,
   auto_send_payment_tax_document: row.defaults.paymentTaxDocumentAutoSend,
+  email_texts: toJsonb(row.emailTexts ?? null),
   reminders_enabled: row.reminders.enabled,
   reminders_for_proformas: row.reminders.proformas,
   reminder_offsets_days: [...row.reminders.offsetsDays],
@@ -195,6 +198,7 @@ const decodeWorkspace = (
       paymentTaxDocumentAutoSend: Boolean(row["auto_send_payment_tax_document"]),
     },
     bankAccountByCurrency,
+    emailTexts: readEmailTexts(row["email_texts"] ?? null),
     reminders: {
       enabled: Boolean(row["reminders_enabled"]),
       proformas: Boolean(row["reminders_for_proformas"]),
@@ -292,6 +296,7 @@ const workspaceSpec: TableSpec<WorkspaceRow> = {
       "default_payment_method",
       "payment_rounding",
       "auto_send_payment_tax_document",
+      "email_texts",
       "reminders_enabled",
       "reminders_for_proformas",
       "reminder_offsets_days",

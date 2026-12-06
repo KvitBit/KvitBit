@@ -125,6 +125,7 @@ export const enqueueReminder = Effect.fn("enqueueReminder")(
             to,
             language: record.language,
             subject: subjectOf("reminder", record.language, record),
+            template: issuer.emailTexts?.reminder?.[record.language],
             replyTo: issuer.party.email,
             attachment: attachmentOf(record),
           },

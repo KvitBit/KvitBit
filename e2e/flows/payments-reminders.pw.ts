@@ -12,6 +12,7 @@ import { decodeJson, IdSchema } from "../helpers/decode";
 import { MailpitClient } from "../helpers/mailpit";
 
 const env = loadE2EEnvironment();
+const saveSettingsLabel = /^(Save changes|Uložit změny)$/;
 
 test.describe("Group 7: Payments, manual reminders & automatic overdue reminder sweep", () => {
   test("7.1–7.5 record/remove payment, configure reminders, send manual & automatic overdue reminder (E06)", async ({
@@ -37,9 +38,9 @@ test.describe("Group 7: Payments, manual reminders & automatic overdue reminder 
       const issueDate = new Date(Date.now() - 20 * 86_400_000).toISOString().slice(0, 10);
       const pastDueDate = new Date(Date.now() - 5 * 86_400_000).toISOString().slice(0, 10);
       const today = new Date().toISOString().slice(0, 10);
+      const workspacePath = `/api/v1/workspaces/${ws.id}`;
 
       await test.step("7.5 enable automatic reminders in workspace settings (day offset 3)", async () => {
-        const workspacePath = `/api/v1/workspaces/${ws.id}`;
         const current = await user.api.get(workspacePath);
         expect(current.ok(), await current.text()).toBe(true);
         const etag = current.headers()["etag"] ?? "";
@@ -51,9 +52,35 @@ test.describe("Group 7: Payments, manual reminders & automatic overdue reminder 
         expect(settingsRes.ok(), `reminder settings failed: ${await settingsRes.text()}`).toBe(
           true,
         );
+      });
+
+      await test.step("W34 save English delivery and reminder templates", async () => {
+        const saveSettings = async () => {
+          const [saved] = await Promise.all([
+            page.waitForResponse(
+              (response) =>
+                new URL(response.url()).pathname === `${workspacePath}/settings` &&
+                response.request().method() === "PATCH",
+            ),
+            page.getByRole("button", { name: saveSettingsLabel }).click(),
+          ]);
+          expect(saved.ok(), await saved.text()).toBe(true);
+        };
+
+        await page.goto(`/w/${ws.slug}/settings/document-defaults`);
+        await page.locator("#kb-email-document-en-subject").fill("Your invoice {number} is ready");
+        await page
+          .locator("#kb-email-document-en-body")
+          .fill("Please file invoice {number}.\n{link}");
+        await saveSettings();
 
         await page.goto(`/w/${ws.slug}/settings/reminders`, { waitUntil: "domcontentloaded" });
         await expect(page.locator("#kb-reminders-enabled")).toBeChecked();
+        await page.locator("#kb-email-reminder-en-subject").fill("Please pay invoice {number}");
+        await page
+          .locator("#kb-email-reminder-en-body")
+          .fill("Invoice {number} is overdue.\n{link}");
+        await saveSettings();
       });
 
       const overdueInvoice = await bootstrapIssuedDocument(user, ws.id, contact.id, {
@@ -64,18 +91,38 @@ test.describe("Group 7: Payments, manual reminders & automatic overdue reminder 
         vatRate: "0",
       });
 
-      await test.step("7.3 real Effect Cluster runner sweep delivers automatic overdue reminder (E06) to Mailpit", async () => {
+      const share = await user.api.put(
+        `${workspacePath}/documents/${overdueInvoice.id}/share-link`,
+      );
+      expect(share.ok(), await share.text()).toBe(true);
+      const { url: shareUrl } = await decodeJson(share, Schema.Struct({ url: Schema.String }));
+
+      const deliverySubject = `Your invoice ${overdueInvoice.number} is ready`;
+      const reminderSubject = `Please pay invoice ${overdueInvoice.number}`;
+      const reminderBody = `Invoice ${overdueInvoice.number} is overdue.`;
+
+      await test.step("7.3 send the invoice and verify the automatic overdue reminder in Mailpit", async () => {
         const delivery = await user.api.post(
           `/api/v1/workspaces/${ws.id}/documents/${overdueInvoice.id}/deliveries`,
           { data: { purpose: "document", reminders: true } },
         );
         expect(delivery.ok(), await delivery.text()).toBe(true);
+        const invoiceEmail = await mailpit.waitForMessage({
+          to: contact.email,
+          subjectIncludes: deliverySubject,
+        });
+        expect(invoiceEmail.Subject).toBe(deliverySubject);
+        expect(invoiceEmail.Text).toContain(`Please file invoice ${overdueInvoice.number}.`);
+        expect(invoiceEmail.Text).toContain(shareUrl);
+
         const autoReminder = await mailpit.waitForMessage({
           to: contact.email,
-          subjectIncludes: `Payment reminder: Invoice ${overdueInvoice.number}`,
+          subjectIncludes: reminderSubject,
           timeoutMs: 60_000,
         });
-        expect(autoReminder.Subject.length).toBeGreaterThan(0);
+        expect(autoReminder.Subject).toBe(reminderSubject);
+        expect(autoReminder.Text).toContain(reminderBody);
+        expect(autoReminder.Text).toContain(shareUrl);
       });
 
       await test.step("7.4 send a manual reminder and verify its email", async () => {
@@ -87,10 +134,12 @@ test.describe("Group 7: Payments, manual reminders & automatic overdue reminder 
         expect(response.ok(), await response.text()).toBe(true);
         const reminder = await mailpit.waitForMessage({
           to: contact.email,
-          subjectIncludes: overdueInvoice.number,
+          subjectIncludes: reminderSubject,
           afterMessageIds: new Set(prior.map((message) => message.ID)),
         });
-        expect(reminder.Subject.toLowerCase()).toContain("reminder");
+        expect(reminder.Subject).toBe(reminderSubject);
+        expect(reminder.Text).toContain(reminderBody);
+        expect(reminder.Text).toContain(shareUrl);
       });
 
       await test.step("7.1 & 7.2 record partial payment, remove it, then record full payment", async () => {

@@ -203,6 +203,7 @@ export interface SendPreview {
   readonly to: ReadonlyArray<string>;
   readonly language: Locale;
   readonly subject: string;
+  readonly body?: string | null;
   readonly attachments: ReadonlyArray<{ readonly filename: string; readonly contentType: string }>;
   readonly armsReminders: boolean;
 }

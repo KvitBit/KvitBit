@@ -28,14 +28,19 @@ import { systemCaller } from "../../../../src/internal/system";
 import {
   DeliveriesRepo,
   DeliveryRetry,
+  DocumentFixtures,
   DocumentsRepo,
   StartedDeliveries,
 } from "../../../../src/modules/documents";
 import { claim, deliver, dispatch } from "../../../../src/modules/documents/deliveries/steps";
+import {
+  create as createShare,
+  revoke as revokeShare,
+} from "../../../../src/modules/sharelinks/members";
 import { CoreStore } from "../../../../src/store/CoreStore";
 import { CaptureEmailSender } from "../../../../src/testing";
 import { member, system, WORKSPACE_A, WORKSPACE_B } from "../../../helpers";
-import { as, B_BUYER, DE_BUYER, dec, invoiceInput } from "../fixtures";
+import { as, B_BUYER, DE_BUYER, dec, invoiceInput, issuer } from "../fixtures";
 import { issueInvoice, patchDocument, deliveryScenario as run } from "./helpers";
 
 const worker = system();
@@ -358,6 +363,62 @@ describe("DocumentDelivery job steps", () => {
     const { deliveryId } = yield* (yield* Documents).send(testCaller, id);
     return { id, deliveryId };
   });
+
+  test.each(["cs", "en"] as const)(
+    "snapshots %s custom copy and sends escaped HTML",
+    async (language) => {
+      const exit = await run(
+        Effect.gen(function* () {
+          const testCaller = yield* TestCaller;
+          const docs = yield* Documents;
+          const fixtures = yield* DocumentFixtures;
+          const id = yield* issueInvoice();
+          const { url } = yield* createShare(testCaller, id);
+          const baseIssuer = issuer("vat_payer")(WORKSPACE_A);
+          const subject = language === "cs" ? "Doklad" : "Document";
+          yield* fixtures.putIssuer({
+            ...baseIssuer,
+            emailTexts: {
+              document: {
+                [language]: {
+                  subject: `${subject} {number}\n{issuer} {link}`,
+                  body: "<hello> & {contact}\nLine two\n\nDue {dueOn}\n{link}",
+                },
+              },
+            },
+          });
+          const record = yield* (yield* DocumentsRepo).get(WORKSPACE_A, id);
+          const preview = yield* docs.previewSend(testCaller, id, { language });
+          const sender = member("member", { scopes: ["documents:write"] });
+          const scopedPreview = yield* as(sender, docs.previewSend(sender, id, { language }));
+          expect(scopedPreview.subject).not.toContain(url);
+          expect(scopedPreview.body).not.toContain(url);
+          const scopedSend = yield* as(sender, docs.send(sender, id, { language }));
+          expect((yield* delivery(scopedSend.deliveryId)).linkSnapshot).toBeUndefined();
+          const { deliveryId } = yield* docs.send(testCaller, id, { language });
+          const snapshot = yield* delivery(deliveryId);
+          expect(JSON.stringify(snapshot)).not.toContain(url);
+          expect(snapshot.linkSnapshot).toBeDefined();
+          yield* revokeShare(testCaller, id);
+          expect((yield* createShare(testCaller, id)).url).not.toBe(url);
+          yield* fixtures.putIssuer(baseIssuer);
+          yield* as(worker, deliver(worker, WORKSPACE_A, deliveryId));
+          const [email] = yield* sent;
+          const body = `<hello> & ${record.contact.name}\nLine two\n\nDue ${record.dueOn}\n${url}`;
+          expect(preview.body).toBe(body);
+          expect(email?.message).toMatchObject({
+            subject: `${subject} ${record.number} Dodavatel s.r.o. ${url}`,
+            text: body,
+          });
+          expect(email?.message.html).toContain("&#60;hello&#62; &#38;");
+          expect(email?.message.html).toContain(
+            `<br>Line two</p><p>Due ${record.dueOn}<br>${url}</p>`,
+          );
+        }),
+      );
+      expect(exit).toMatchObject({ _tag: "Success" });
+    },
+  );
 
   test("claim then dispatch sends once with the delivery id as key and the rendered PDF", async () => {
     const exit = await run(

@@ -75,6 +75,20 @@ describe("committed migration", () => {
 });
 
 describe("schema invariants", () => {
+  test("workspace email texts and delivery copy snapshots are nullable for existing rows", async () => {
+    const columns = await rows<{ table_name: string; data_type: string; is_nullable: string }>(
+      `select table_name, data_type, is_nullable from information_schema.columns
+       where table_schema = 'public'
+         and (table_name, column_name) in (('deliveries', 'body'), ('deliveries', 'email_link_snapshot'), ('workspaces', 'email_texts'))
+       order by table_name, column_name`,
+    );
+    expect(columns).toEqual([
+      { table_name: "deliveries", data_type: "text", is_nullable: "YES" },
+      { table_name: "deliveries", data_type: "jsonb", is_nullable: "YES" },
+      { table_name: "workspaces", data_type: "jsonb", is_nullable: "YES" },
+    ]);
+  });
+
   test("mutable aggregates carry an optimistic revision column", async () => {
     const withRevision = await rows<{ table_name: string }>(
       `select table_name from information_schema.columns

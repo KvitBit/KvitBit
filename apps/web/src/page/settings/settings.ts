@@ -126,6 +126,7 @@ const workspaceIdOf = (ctx: PageContext): WorkspaceId | undefined =>
 
 const syncFormsFromWorkspace = (model: Model, ws: WorkspaceDetail): Model => ({
   ...model,
+  emailTexts: ws.emailTexts ?? {},
   entityForm: {
     ...model.entityForm,
     name: ws.issuingEntity.name,
@@ -189,6 +190,20 @@ const reconcileWorkspaceForms = (
   const before = syncFormsFromWorkspace(model, previous);
   return {
     ...next,
+    emailTexts: reconcileDraft(
+      model.emailTexts,
+      {
+        document:
+          submitted?._tag === "defaultsForm"
+            ? submitted.emailTexts.document
+            : before.emailTexts.document,
+        reminder:
+          submitted?._tag === "remindersForm"
+            ? submitted.emailTexts.reminder
+            : before.emailTexts.reminder,
+      },
+      next.emailTexts,
+    ),
     entityForm: reconcileDraft(
       model.entityForm,
       submitted?._tag === "entityForm" ? submitted.draft : before.entityForm,
@@ -826,6 +841,7 @@ const initialSettingsForms = (ctx: PageContext) =>
       isDefault: false,
       saving: false,
     },
+    emailTexts: {},
     defaultsForm: {
       currency: CurrencyCode.make("CZK"),
       language: "cs",
@@ -885,6 +901,7 @@ const initialSettingsForms = (ctx: PageContext) =>
     | "brandingImages"
     | "numberingForm"
     | "defaultsForm"
+    | "emailTexts"
     | "remindersForm"
     | "teamForm"
     | "apiKeysForm"
@@ -1864,6 +1881,21 @@ const documentDefaultsHandlers = (model: Model, wsId: WorkspaceId | undefined) =
         defaultsForm: { ...model.defaultsForm, paymentTaxDocumentAutoSend: checked },
       },
     }),
+    EditedEmailText: ({ purpose, language, patch }) => {
+      const localized = model.emailTexts[purpose];
+      return {
+        model: {
+          ...model,
+          emailTexts: {
+            ...model.emailTexts,
+            [purpose]: {
+              ...localized,
+              [language]: { ...localized?.[language], ...patch },
+            },
+          },
+        },
+      };
+    },
     ClickedSaveDefaults: () => {
       if (wsId === undefined || isAwaitingRevision(model, "workspace")) return { model };
       const f = model.defaultsForm;
@@ -1872,6 +1904,7 @@ const documentDefaultsHandlers = (model: Model, wsId: WorkspaceId | undefined) =
         model: { ...model, defaultsForm: { ...f, saving: true }, actionFailure: null },
         commands: [
           cmdUpdateSettings(wsId, workspaceRevision(model), {
+            emailTexts: { document: model.emailTexts.document ?? {} },
             defaults: {
               currency: f.currency,
               language: f.language,
@@ -1935,6 +1968,7 @@ const remindersHandlers = (model: Model, wsId: WorkspaceId | undefined) =>
         model: { ...model, remindersForm: { ...f, saving: true }, actionFailure: null },
         commands: [
           cmdUpdateSettings(wsId, workspaceRevision(model), {
+            emailTexts: { reminder: model.emailTexts.reminder ?? {} },
             reminderPolicy: {
               enabled: f.enabled,
               proformas: f.proformas,
@@ -2451,9 +2485,9 @@ const workspaceSubmission = (
     case "taxRegime":
       return { _tag: "taxForm", draft: model.taxForm };
     case "documentDefaults":
-      return { _tag: "defaultsForm", draft: model.defaultsForm };
+      return { _tag: "defaultsForm", draft: model.defaultsForm, emailTexts: model.emailTexts };
     case "reminders":
-      return { _tag: "remindersForm", draft: model.remindersForm };
+      return { _tag: "remindersForm", draft: model.remindersForm, emailTexts: model.emailTexts };
     default:
       return undefined;
   }

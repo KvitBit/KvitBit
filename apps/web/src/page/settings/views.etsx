@@ -51,6 +51,7 @@ import { canOpenImport } from "../import/access";
 import { viewImport } from "../import/view.etsx";
 import { viewAddressBooks } from "./address-books-view.etsx";
 import { sCopy } from "./copy";
+import { EmailTextsEditor } from "./email-texts-view.etsx";
 import {
   type BankAccount,
   DOCUMENT_KINDS,
@@ -1233,6 +1234,7 @@ const viewNumbering = (model: Model, ctx: PageContext, send: Send<Message>): Mar
 const viewDocumentDefaults = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const editable = canEditSettings(ctx);
+  const ready = model.workspace._tag === "Loaded";
   const f = model.defaultsForm;
   const methodOptions = Arr.map(
     PAYMENT_METHODS,
@@ -1254,7 +1256,7 @@ const viewDocumentDefaults = (model: Model, ctx: PageContext, send: Send<Message
                   label={t.t("common.action.saveChanges")}
                   variant="primary"
                   busy={f.saving}
-                  disabled={isAwaitingRevision(model, "workspace")}
+                  disabled={!ready || isAwaitingRevision(model, "workspace")}
                   onClick={send(Message.ClickedSaveDefaults())}
                 />,
               ]
@@ -1345,6 +1347,14 @@ const viewDocumentDefaults = (model: Model, ctx: PageContext, send: Send<Message
         disabled={!editable}
         onToggle={(checked) => send(Message.ToggledDefaultAutoSendPtd({ checked }))}
       />
+      <Separator />
+      <EmailTextsEditor
+        purpose="document"
+        locale={ctx.locale}
+        texts={model.emailTexts}
+        editable={editable && ready && !f.saving}
+        send={send}
+      />
     </Card>
   );
 };
@@ -1354,6 +1364,7 @@ const viewDocumentDefaults = (model: Model, ctx: PageContext, send: Send<Message
 const viewReminders = (model: Model, ctx: PageContext, send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
   const editable = canEditSettings(ctx);
+  const ready = model.workspace._tag === "Loaded";
   const f = model.remindersForm;
 
   return (
@@ -1367,7 +1378,7 @@ const viewReminders = (model: Model, ctx: PageContext, send: Send<Message>): Mar
                   label={t.t("common.action.saveChanges")}
                   variant="primary"
                   busy={f.saving}
-                  disabled={isAwaitingRevision(model, "workspace")}
+                  disabled={!ready || isAwaitingRevision(model, "workspace")}
                   onClick={send(Message.ClickedSaveReminders())}
                 />,
               ]
@@ -1446,6 +1457,14 @@ const viewReminders = (model: Model, ctx: PageContext, send: Send<Message>): Mar
         />
         <p class={cn(ui.small, ui.muted)}>{sCopy(ctx.locale, "reminders.autoSendPtdHint")}</p>
       </div>
+      <Separator />
+      <EmailTextsEditor
+        purpose="reminder"
+        locale={ctx.locale}
+        texts={model.emailTexts}
+        editable={editable && ready && !f.saving}
+        send={send}
+      />
     </Card>
   );
 };

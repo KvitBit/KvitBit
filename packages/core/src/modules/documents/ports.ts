@@ -18,6 +18,7 @@ import type {
   ContactRole,
   CurrencyCode,
   DocumentView,
+  EmailTexts,
   IsoDate,
   Locale,
   NotFound,
@@ -121,6 +122,7 @@ export interface IssuerForDocument {
   readonly bankAccounts: ReadonlyArray<IssuerBankAccount>;
   readonly billing: WorkspaceBillingDefaults;
   readonly reminders: WorkspaceReminderPolicy;
+  readonly emailTexts?: EmailTexts | null | undefined;
   readonly paymentRounding: "none" | "whole_unit";
   readonly revision: number;
 }
