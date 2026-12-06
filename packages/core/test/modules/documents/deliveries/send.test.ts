@@ -32,7 +32,9 @@ import {
   DocumentsRepo,
   StartedDeliveries,
 } from "../../../../src/modules/documents";
+import { resolveEmailCopy } from "../../../../src/modules/documents/deliveries/emailCopy";
 import { claim, deliver, dispatch } from "../../../../src/modules/documents/deliveries/steps";
+import { ShareLinkKeys, shareLinkKeysTest } from "../../../../src/modules/sharelinks";
 import {
   create as createShare,
   revoke as revokeShare,
@@ -399,6 +401,11 @@ describe("DocumentDelivery job steps", () => {
           const snapshot = yield* delivery(deliveryId);
           expect(JSON.stringify(snapshot)).not.toContain(url);
           expect(snapshot.linkSnapshot).toBeDefined();
+          const original = yield* resolveEmailCopy(snapshot);
+          const rotated = yield* resolveEmailCopy(snapshot).pipe(
+            Effect.provideService(ShareLinkKeys, shareLinkKeysTest(2)),
+          );
+          expect(rotated).toEqual(original);
           yield* revokeShare(testCaller, id);
           expect((yield* createShare(testCaller, id)).url).not.toBe(url);
           yield* fixtures.putIssuer(baseIssuer);
@@ -414,6 +421,39 @@ describe("DocumentDelivery job steps", () => {
           expect(email?.message.html).toContain(
             `<br>Line two</p><p>Due ${record.dueOn}<br>${url}</p>`,
           );
+        }),
+      );
+      expect(exit).toMatchObject({ _tag: "Success" });
+    },
+  );
+
+  test.each(["invoice", "proforma"] as const)(
+    "%s delivery previews and snapshots the outstanding balance",
+    async (kind) => {
+      const exit = await run(
+        Effect.gen(function* () {
+          const caller = yield* TestCaller;
+          const docs = yield* Documents;
+          const fixtures = yield* DocumentFixtures;
+          const id = yield* issueInvoice({ kind });
+          const record = yield* (yield* DocumentsRepo).get(WORKSPACE_A, id);
+          const line = record.lines[0];
+          if (kind === "invoice" && line !== undefined) {
+            yield* docs.correct(caller, id, {
+              reason: "Partial credit",
+              lines: [{ line: line.id, quantity: dec("1") }],
+            });
+          }
+          yield* patchDocument(id, { paidAmount: dec("1"), settlement: "partially_paid" });
+          yield* fixtures.putIssuer({
+            ...issuer("vat_payer")(WORKSPACE_A),
+            emailTexts: { document: { en: { body: "Amount due {amount}" } } },
+          });
+          const preview = yield* docs.previewSend(caller, id, { language: "en" });
+          const { deliveryId } = yield* docs.send(caller, id, { language: "en" });
+          const expected = kind === "invoice" ? "1769" : "2979";
+          expect(preview.body).toBe(`Amount due ${expected} CZK`);
+          expect((yield* delivery(deliveryId)).body).toBe(preview.body);
         }),
       );
       expect(exit).toMatchObject({ _tag: "Success" });

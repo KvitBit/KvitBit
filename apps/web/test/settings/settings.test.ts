@@ -825,12 +825,19 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     expect(html).not.toMatch(EMAIL_SUBJECT_DISABLED);
     expect(html).toContain('id="kb-email-document-en-body"');
     expect(html).toContain("Faktura 2026-0042 {typo}");
-    expect(html).toContain("Unknown placeholders");
+    expect(html).toContain("Unknown placeholders: {typo}");
+    const reminderRoute = { ...route, section: "reminders" as const };
+    const reminderCtx = ctxFor({ route: reminderRoute, locale: "en", session: signedIn });
+    const reminderModel = { ...model, route: reminderRoute };
+    const reminderHtml = await renderText((send) =>
+      Settings.view(reminderModel, reminderCtx, send),
+    );
+    expect(reminderHtml).toContain("Due 2026-12-15");
 
-    const capturePatch = async (message: Settings.Message) => {
+    const capturePatch = async (message: Settings.Message, pageCtx = ctx) => {
       let payload: unknown;
       await runCommand({
-        commands: Settings.update(model, message, ctx).commands,
+        commands: Settings.update(model, message, pageCtx).commands,
         fetch: async (request) => {
           payload = await request.json();
           return Response.json({}, { status: 500 });
@@ -846,7 +853,7 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       language: "en",
       patch: { body: null, subject: null },
     });
-    const payload = await capturePatch(Settings.Message.ClickedSaveReminders());
+    const payload = await capturePatch(Settings.Message.ClickedSaveReminders(), reminderCtx);
     expect(payload).toEqual(
       expect.objectContaining({
         emailTexts: { reminder: { en: { body: null, subject: null } } },

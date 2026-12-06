@@ -7,3 +7,5 @@ export * as Style from "./style";
 export * from "./text";
 export * as Theme from "./theme";
 export * as ViewModels from "./view-models";
+
+export { type EmailCopyPreviewModel, renderEmailCopy } from "./view-models/email-copy";

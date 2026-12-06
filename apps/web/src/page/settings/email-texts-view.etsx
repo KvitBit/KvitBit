@@ -4,9 +4,9 @@ import {
   type EmailPurpose,
   type EmailTexts,
   type Locale,
-  renderEmailCopy,
 } from "@kvitbit/domain/contract";
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
+import { renderEmailCopy } from "@kvitbit/ui-port";
 import * as Arr from "effect/Array";
 import * as Str from "effect/String";
 import type { Markup } from "../../ui/html";
@@ -53,7 +53,10 @@ const EmailTextFields = (o: EmailTextsEditorOptions & { readonly language: Local
   const value = o.texts[purpose]?.[language];
   const sample = samples[language];
   const fallback = `${defaultSubject[purpose][language]} ${sample.number} – ${sample.issuer}`;
-  const preview = renderEmailCopy(sample)({
+  const preview = renderEmailCopy({
+    purpose,
+    language,
+    sample,
     subject: Str.trim(value?.subject ?? "") || fallback,
     body: Str.trim(value?.body ?? ""),
   });
@@ -79,9 +82,9 @@ const EmailTextFields = (o: EmailTextsEditorOptions & { readonly language: Local
         onInput={(body) => send(Message.EditedEmailText({ purpose, language, patch: { body } }))}
       />
       <div role="status" class={cn(ui.small, ui.muted)}>
-        {preview.unknownPlaceholders.length === 0
+        {preview.unknown.length === 0
           ? []
-          : [sCopy(locale, "email.unknown"), ": ", Arr.join(preview.unknownPlaceholders, ", ")]}
+          : [sCopy(locale, "email.unknown"), ": ", Arr.join(preview.unknown, ", ")]}
       </div>
       <div class="min-w-0 break-words">
         <p class={cn(ui.small, ui.muted)}>{sCopy(locale, "email.preview")}</p>

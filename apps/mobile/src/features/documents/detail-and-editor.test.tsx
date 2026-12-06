@@ -257,6 +257,7 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
               to: body.to,
               language: body.language,
               subject: `Invoice ZF-2026-001 (${body.language})`,
+              body: `Preview message for ${body.purpose}`,
               attachments: [{ filename: "ZF-2026-001.pdf", contentType: "application/pdf" }],
               armsReminders: body.reminders === true,
             });
@@ -670,34 +671,46 @@ describe("DocumentDetailScreen and DocumentEditorScreen", () => {
     ]);
   });
 
-  test("send dialog shows server recipients and attachments before it can send", async () => {
-    await show(<DocumentDetailScreen />);
-    await waitFor(
-      () => root.container().querySelector('[data-testid="detail-action-send"]') !== null,
-      "send action",
-    );
-    await click("detail-action-send");
-    await change("send-email-to", "ap@beta.example, cfo@beta.example");
-    await click("send-email-submit");
-    expect(Arr.some(calls, (c) => Str.endsWith("/deliveries")(c.path))).toBe(false);
+  test.each(["document", "reminder"] as const)(
+    "send dialog shows the %s message before confirmation",
+    async (purpose) => {
+      await show(<DocumentDetailScreen />);
+      await waitFor(
+        () => root.container().querySelector('[data-testid="detail-action-send"]') !== null,
+        "send action",
+      );
+      await click("detail-action-send");
+      if (purpose === "reminder") {
+        await act(() => {
+          const button = Arr.findFirst(
+            root.container().querySelectorAll("button"),
+            (node) => node.textContent === "Reminder",
+          ).pipe(Option.getOrThrow);
+          reactEventHandler(button, "onClick")();
+        });
+      }
+      await change("send-email-to", "ap@beta.example, cfo@beta.example");
+      await click("send-email-submit");
+      expect(Arr.some(calls, (c) => Str.endsWith("/deliveries")(c.path))).toBe(false);
 
-    await waitFor(
-      () => root.container().querySelector('[data-testid="send-preview-to"]') !== null,
-      "send preview",
-    );
-    const text = root.container().textContent ?? "";
-    expect(text).toContain("ap@beta.example, cfo@beta.example");
-    expect(text).toContain("ZF-2026-001.pdf");
-    const preview = Option.getOrThrow(
-      Arr.findLast(calls, (c) => Str.endsWith("/deliveries/preview")(c.path)),
-    );
-    expect(preview.body).toEqual({
-      to: ["ap@beta.example", "cfo@beta.example"],
-      language: "en",
-      purpose: "document",
-      reminders: true,
-    });
-  });
+      await waitFor(
+        () => Str.includes(`Preview message for ${purpose}`)(root.container().textContent ?? ""),
+        "send preview",
+      );
+      const text = root.container().textContent ?? "";
+      expect(text).toContain("ap@beta.example, cfo@beta.example");
+      expect(text).toContain("ZF-2026-001.pdf");
+      const preview = Option.getOrThrow(
+        Arr.findLast(calls, (c) => Str.endsWith("/deliveries/preview")(c.path)),
+      );
+      expect(preview.body).toEqual({
+        to: ["ap@beta.example", "cfo@beta.example"],
+        language: "en",
+        purpose,
+        reminders: purpose === "document" ? true : undefined,
+      });
+    },
+  );
 
   test("a preview for an older input never enables confirmation", async () => {
     const slow = Effect.succeed({

@@ -15,7 +15,9 @@ import type * as Config from "effect/Config";
 import * as Layer from "effect/Layer";
 import type * as SqlClient from "effect/sql/SqlClient";
 import type * as WorkflowEngine from "effect/workflow/WorkflowEngine";
+import { AddressBookPortsLive } from "./addressBooks";
 import { BlobStorageLive } from "./blob";
+import { DeliveryEmailRendererLive } from "./delivery-email";
 import { EmailSenderLive } from "./email";
 import { ExchangeRatesLive } from "./fx";
 import { PdfRenderersLive } from "./pdf";
@@ -41,8 +43,6 @@ export { makeWebhookLayers, WebhookPortsLive } from "./webhook";
 
 type ServerExternalPorts = Exclude<CoreExternalPorts, UserDirectory>;
 
-import { AddressBookPortsLive } from "./addressBooks";
-
 const PdfSupportingPortsLive = Layer.mergeAll(BlobStorageLive, ShareLinkKeysLive);
 
 /**
@@ -63,6 +63,7 @@ export const CoreExternalPortsLive: Layer.Layer<
   CompanyRegistryLive,
   ExchangeRatesLive,
   EmailSenderLive,
+  DeliveryEmailRendererLive,
   PushPortsLive,
   WebhookPortsLive,
   PdfSupportingPortsLive,

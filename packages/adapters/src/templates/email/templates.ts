@@ -91,16 +91,16 @@ export interface E05DocumentDelivery {
   /** Amount due (Invoice, Proforma), amount received (Payment Tax Document), or credited amount. */
   readonly amount: Money;
   readonly dueDate?: IsoDate;
-  readonly variableSymbol?: string;
+  readonly variableSymbol?: string | undefined;
   readonly bankAccount?: string;
-  /** Public Share Link; the email always carries it. */
-  readonly shareUrl: string;
+  /** Public Share Link when available to the sender. */
+  readonly shareUrl?: string | undefined;
   /** Format of the document's payment QR (`DocumentView.paymentQr.format`); absent when it has none. */
-  readonly paymentQr?: "spayd" | "epc";
+  readonly paymentQr?: "spayd" | "epc" | undefined;
   readonly attachment?: { readonly filename: string; readonly sizeBytes: number };
   /** Workspace email text for this kind and language (flow 10.6), placeholders already resolved. */
   readonly subject?: string;
-  readonly message?: string;
+  readonly message?: string | undefined;
   readonly footer: EmailIssuerFooter;
 }
 
@@ -113,13 +113,13 @@ export interface E06OverdueReminder {
   readonly amountDue: Money;
   readonly dueDate: IsoDate;
   readonly daysOverdue: number;
-  readonly variableSymbol?: string;
-  readonly shareUrl: string;
+  readonly variableSymbol?: string | undefined;
+  readonly shareUrl?: string | undefined;
   /** Format of the document's payment QR; absent when it has none. */
-  readonly paymentQr?: "spayd" | "epc";
+  readonly paymentQr?: "spayd" | "epc" | undefined;
   /** Workspace reminder text (flow 7.5), placeholders already resolved. */
   readonly subject?: string;
-  readonly message?: string;
+  readonly message?: string | undefined;
   readonly footer: Pick<EmailIssuerFooter, "replyTo">;
 }
 
@@ -592,6 +592,9 @@ const e04 = (t: E04Invitation, locale: Locale): EmailContent => {
   };
 };
 
+const shareAction = (url: string | undefined, label: string): ReadonlyArray<Block> =>
+  url === undefined ? [] : [button(label, url)];
+
 const e05 = (t: E05DocumentDelivery, locale: Locale): EmailContent => {
   const kind = kindCopy(t.documentKind, locale);
   const amount = formatMoney(t.amount, locale);
@@ -620,13 +623,13 @@ const e05 = (t: E05DocumentDelivery, locale: Locale): EmailContent => {
               size: formatFileSize(t.attachment.sizeBytes, locale),
             } satisfies Block,
           ]),
-      button(
+      ...shareAction(
+        t.shareUrl,
         by(
           locale,
           `Zobrazit ${kind.object}${t.paymentQr === undefined ? "" : " a QR kód"}`,
           `View ${kind.object}${t.paymentQr === undefined ? "" : " & QR code"}`,
         ),
-        t.shareUrl,
       ),
     ],
     footer: issuerFooter(locale, t.workspace, t.footer),
@@ -765,13 +768,13 @@ const e06 = (t: E06OverdueReminder, locale: Locale): EmailContent => {
               ]),
         ],
       },
-      button(
+      ...shareAction(
+        t.shareUrl,
         by(
           locale,
           `Otevřít ${kind.object}${t.paymentQr === "spayd" ? " a QR Platbu" : t.paymentQr === "epc" ? " a QR kód" : ""}`,
           `Open ${kind.object}${t.paymentQr === undefined ? "" : " & QR payment"}`,
         ),
-        t.shareUrl,
       ),
     ],
     footer: issuerFooter(locale, t.workspace, t.footer),

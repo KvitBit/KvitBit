@@ -20,7 +20,6 @@ import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import * as Str from "effect/String";
 import { CoreStore } from "../../../store/CoreStore";
 import { Alerts } from "../../notifications/emit";
 import { DocumentDeliveryReads } from "../delivery";
@@ -29,6 +28,7 @@ import { stillOwed } from "../reminders/policy";
 import { DocumentsRepo } from "../repo";
 import { now } from "../support";
 import { resolveEmailCopy } from "./emailCopy";
+import { DeliveryEmailRenderer, renderDeliveryEmail } from "./emailRenderer";
 import { DeliveryJobs } from "./jobs";
 import type { DeliveryRecord } from "./record";
 import { isTerminal } from "./record";
@@ -144,7 +144,9 @@ export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceI
     },
     workspaceId,
   );
-  const { subject, body } = yield* resolveEmailCopy(row);
+  const copy = yield* resolveEmailCopy(row);
+  const renderEmail = yield* DeliveryEmailRenderer;
+  const message = yield* renderDeliveryEmail(renderEmail)(row, copy, bytes.length);
   const email = yield* EmailSender;
   const outcome = yield* email
     .send(
@@ -153,9 +155,7 @@ export const dispatch = Effect.fn("dispatch")(function* (workspaceId: WorkspaceI
         // OutboundEmail.replyTo is required; an Issuing Entity without an email leaves it to
         // the adapter's default sender (empty string).
         replyTo: row.replyTo ?? "",
-        subject,
-        html: emailBodyHtml(body ?? subject),
-        text: body ?? subject,
+        ...message,
         attachments: [
           { filename: row.attachment.filename, contentType: row.attachment.contentType, bytes },
         ],
@@ -278,31 +278,3 @@ export const reconcileStaleDeliveries = Effect.fn("reconcileStaleDeliveries")(fu
   );
   return restarted;
 });
-
-const ESCAPE_HTML = new Map([
-  ["&", "&#38;"],
-  ["<", "&#60;"],
-  [">", "&#62;"],
-  ['"', "&#34;"],
-  ["'", "&#39;"],
-]);
-
-const escapeHtml = (s: string) =>
-  EffectArray.join(
-    EffectArray.map(
-      EffectArray.fromIterable(s),
-      (character) => ESCAPE_HTML.get(character) ?? character,
-    ),
-    "",
-  );
-
-const PARAGRAPH_BREAK = /\n(?:[^\S\n]*\n)+/;
-
-const emailBodyHtml = (text: string): string => {
-  const multiline = Str.replace(/\r\n?/g, "\n")(escapeHtml(text));
-  const paragraphs = Str.split(PARAGRAPH_BREAK)(multiline);
-  return EffectArray.join(
-    EffectArray.map(paragraphs, (paragraph) => `<p>${Str.replace(/\n/g, "<br>")(paragraph)}</p>`),
-    "",
-  );
-};

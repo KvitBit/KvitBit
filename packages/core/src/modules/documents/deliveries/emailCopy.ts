@@ -1,9 +1,4 @@
-import {
-  type DeliveryPurpose,
-  type EmailText,
-  type Locale,
-  renderEmailCopy,
-} from "@kvitbit/domain/contract";
+import { type EmailText, type Locale, type Money, renderEmailCopy } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as BigDecimal from "effect/BigDecimal";
 import * as Effect from "effect/Effect";
@@ -20,7 +15,6 @@ import { DocumentsRepo } from "../repo";
 import type { DeliveryRecord } from "./record";
 
 interface DeliveryCopyInput {
-  readonly purpose: DeliveryPurpose;
   readonly template?: EmailText | undefined;
   readonly language: Locale;
   readonly subject: string;
@@ -36,31 +30,28 @@ const activeLink = Effect.fnUntraced(function* (record: DocumentRecord) {
   return Option.filter(active, (link) => link.keyVersion === keys.version);
 });
 
-const reminderAmount = Effect.fnUntraced(function* (record: DocumentRecord) {
+export const deliveryAmount = Effect.fnUntraced(function* (record: DocumentRecord) {
+  const gross = record.totals.gross;
+  if (record.kind !== "invoice" && record.kind !== "proforma") return gross;
   const ids = Arr.filterMap(record.links, (link) =>
     link.relation === "corrected_by" ? Result.succeed(link.id) : Result.failVoid,
   );
   const credits =
     ids.length === 0 ? [] : yield* (yield* DocumentsRepo).getMany(record.workspaceId, ids);
-  return outstandingOf(record, credits);
+  return { ...gross, amount: outstandingOf(record, credits) };
 });
 
 export const deliveryEmailCopy = Effect.fn("deliveryEmailCopy")(function* (
   record: DocumentRecord,
-  { purpose, template, language, subject }: DeliveryCopyInput,
+  { template, language, subject }: DeliveryCopyInput,
   includeShareLink: boolean,
-): Effect.fn.Return<
-  EmailCopySnapshot,
-  StoreUnavailable,
-  DocumentsRepo | ShareLinksRepo | ShareLinkKeys
-> {
+  amount: Money,
+): Effect.fn.Return<EmailCopySnapshot, StoreUnavailable, ShareLinksRepo | ShareLinkKeys> {
   const customSubject = template?.subject ?? "";
   const customBody = template?.body ?? "";
-  if (customSubject === "" && customBody === "") return { subject, body: null };
-  const amount = yield* emailAmount(record, purpose, language, `${customSubject}\n${customBody}`);
   const render = renderEmailCopy({
     number: record.number ?? "",
-    amount,
+    amount: formatAmount(amount, language),
     dueOn: record.dueOn,
     link: "",
     issuer: record.issuer.name,
@@ -76,19 +67,10 @@ export const deliveryEmailCopy = Effect.fn("deliveryEmailCopy")(function* (
   return linkSnapshot === null ? copy : { ...copy, linkSnapshot };
 });
 
-const emailAmount = Effect.fnUntraced(function* (
-  record: DocumentRecord,
-  purpose: DeliveryPurpose,
-  language: Locale,
-  template: string,
-) {
-  const gross = record.totals.gross;
-  const usesAmount = Str.includes("{amount}")(template);
-  const decimal = BigDecimal.format(
-    purpose === "reminder" && usesAmount ? yield* reminderAmount(record) : gross.amount,
-  );
-  return `${language === "cs" ? Str.replace(".", ",")(decimal) : decimal} ${gross.currency}`;
-});
+const formatAmount = (money: Money, language: Locale): string => {
+  const decimal = BigDecimal.format(money.amount);
+  return `${language === "cs" ? Str.replace(".", ",")(decimal) : decimal} ${money.currency}`;
+};
 
 const snapshotLink = Effect.fnUntraced(function* (
   record: DocumentRecord,
@@ -96,8 +78,6 @@ const snapshotLink = Effect.fnUntraced(function* (
   subject: string,
   body: string,
 ) {
-  const hasLink = Str.includes(LINK_PLACEHOLDER);
-  if (!(hasLink(subject) || hasLink(body))) return null;
   const link = yield* activeLink(record);
   if (Option.isNone(link)) return null;
   return {
@@ -120,13 +100,15 @@ export const resolveEmailCopy = Effect.fn("resolveEmailCopy")(function* ({
   body,
   linkSnapshot,
 }: EmailCopySnapshot) {
-  const copy = { subject, body: body ?? null };
+  const copy = { subject, body: body ?? null, shareUrl: undefined };
   if (linkSnapshot === null || linkSnapshot === undefined) return copy;
   const keys = yield* ShareLinkKeys;
-  if (keys.version !== linkSnapshot.keyVersion) return copy;
-  const token = yield* deriveToken(linkSnapshot.id, keys.version, keys.secret);
+  const { id, keyVersion } = linkSnapshot;
+  const secret = yield* keys.deliverySecret(keyVersion);
+  const token = yield* deriveToken(id, keyVersion, secret);
   const url = keys.pageUrl(token);
   return {
+    shareUrl: url,
     subject: Str.trim(Arr.join(linkSnapshot.subjectParts, url)) || subject,
     body: copy.body === null ? null : Arr.join(linkSnapshot.bodyParts, url),
   };

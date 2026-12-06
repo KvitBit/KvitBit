@@ -47,7 +47,7 @@ import { choiceOf, effectiveReminders, stillOwed } from "../reminders/policy";
 import { DocumentsRepo } from "../repo";
 import { now, viewOf } from "../support";
 import { guard } from "../transitions";
-import { deliveryEmailCopy, resolveEmailCopy } from "./emailCopy";
+import { deliveryAmount, deliveryEmailCopy, resolveEmailCopy } from "./emailCopy";
 import { DeliveryJobs } from "./jobs";
 import type { DeliveryRecord, ReminderStepRecord } from "./record";
 import { REMINDER_STEP } from "./record";
@@ -208,7 +208,8 @@ export const queueDelivery = Effect.fn("queueDelivery")(function* (
   const { at } = yield* now;
   const id = yield* newId(DeliveryIdSchema.make);
   const includeShareLink = caller._tag === "System" || can(caller, "share.read");
-  const copy = yield* deliveryEmailCopy(p.record, p, includeShareLink);
+  const amount = yield* deliveryAmount(p.record);
+  const copy = yield* deliveryEmailCopy(p.record, p, includeShareLink, amount);
   const row: DeliveryRecord = {
     id,
     workspaceId,
@@ -226,6 +227,7 @@ export const queueDelivery = Effect.fn("queueDelivery")(function* (
     replyTo: p.replyTo,
     language: p.language,
     ...copy,
+    emailAmount: amount,
     // The view in the delivery's language (statutory notes, labels), as the PDF prints it.
     view: yield* viewOf(p.record, { language: p.language }),
     attachment: p.attachment,
@@ -366,7 +368,8 @@ export const previewSend = Effect.fn("previewSend")(
     const { workspaceId } = yield* authorizeInWorkspace(caller, "document.send");
     const record = yield* (yield* DocumentsRepo).get(workspaceId, id);
     const value_1 = yield* plan(caller, workspaceId, record, input);
-    const snapshot = yield* deliveryEmailCopy(record, value_1, can(caller, "share.read"));
+    const amount = yield* deliveryAmount(record);
+    const snapshot = yield* deliveryEmailCopy(record, value_1, can(caller, "share.read"), amount);
     const copy = yield* resolveEmailCopy(snapshot);
     const preview = { ...previewOf(value_1), subject: copy.subject };
     return copy.body === null ? preview : { ...preview, body: copy.body };

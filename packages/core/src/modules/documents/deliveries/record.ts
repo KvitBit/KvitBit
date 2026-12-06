@@ -11,6 +11,7 @@ import {
   type DocumentView,
   IsoDate,
   Locale,
+  Money,
   PdfTemplate,
   WorkspaceId,
 } from "@kvitbit/domain/contract";
@@ -57,6 +58,8 @@ export const DeliveryRecord = Schema.Struct({
   replyTo: Schema.NullOr(Schema.String),
   language: Locale,
   subject: Schema.String,
+  /** The frozen email summary amount. Older sends use the plain copy layout. */
+  emailAmount: Schema.optional(Money),
   body: Schema.String.pipe(Schema.NullOr, Schema.optional),
   linkSnapshot: DeliveryLinkSnapshot.pipe(Schema.NullOr, Schema.optional),
   /** The document as queued (J3); the PDF attachment is rendered from it. */
