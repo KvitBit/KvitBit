@@ -3,6 +3,7 @@ import * as BunServices from "@effect/platform-bun/BunServices";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Str from "effect/String";
 import { migrationViolations, runCommand } from "./check-migration-compat";
 
@@ -299,4 +300,52 @@ test("annotated table drops and column renames require zero source references", 
     yield* fs.remove(`${root}/core/src/obsolete.ts`);
     const accepted = yield* run(cwd, "--base", floor);
     expect(accepted.exitCode, accepted.stderr).toBe(0);
+  }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise));
+
+test("schema backcompat runs the base revision's tests against current migrations", () =>
+  Effect.gen(function* () {
+    const { cwd, git, write, fs } = yield* fixture();
+    const migrationName = "20260101000000_first";
+    const nextMigration = "20260102000000_second";
+    const path = yield* Path.Path;
+    yield* write(migrationName, "CREATE TABLE a (id int);");
+    yield* fs.writeFileString(`${cwd}/package.json`, '{"name":"schema-backcompat-fixture"}');
+    const lock = yield* runCommand(process.execPath, ["install", "--lockfile-only"], cwd);
+    expect(lock.exitCode, lock.stderr).toBe(0);
+    const tests = [
+      "packages/adapters/test/sql/primitives.test.ts",
+      "packages/db/test/server-persistence-alignment.test.ts",
+    ];
+    for (const testFile of tests) {
+      yield* fs.makeDirectory(path.join(cwd, path.dirname(testFile)), { recursive: true });
+      yield* fs.writeFileString(
+        path.join(cwd, testFile),
+        `import { expect, test } from "bun:test";
+test("sees a current migration", async () => {
+  expect(await Bun.file("${migration(nextMigration)}").text()).toContain("CREATE TABLE b");
+});`,
+      );
+    }
+    yield* git("add", ".");
+    yield* git("commit", "-qm", "base schema and regression tests");
+    const backcompat = () =>
+      runCommand(
+        process.execPath,
+        [`${import.meta.dir}/check-schema-backcompat.ts`, "--base", "HEAD"],
+        cwd,
+      );
+    const skipped = yield* backcompat();
+    expect(skipped.exitCode, skipped.stderr).toBe(0);
+    expect(skipped.stdout).toContain("No new migrations");
+
+    yield* fs.remove(`${cwd}/${tests[0]}`);
+    yield* write(nextMigration, "CREATE TABLE b (id int);");
+    const compatible = yield* backcompat();
+    expect(compatible.exitCode, compatible.stderr).toBe(0);
+    expect(compatible.stdout).toContain("PGlite compatibility passed");
+
+    yield* write(nextMigration, "DROP TABLE a;");
+    const incompatible = yield* backcompat();
+    expect(incompatible.exitCode).toBe(1);
+    expect(incompatible.stdout + incompatible.stderr).toContain("sees a current migration");
   }).pipe(Effect.scoped, Effect.provide(BunServices.layer), Effect.runPromise));
