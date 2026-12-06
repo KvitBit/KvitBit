@@ -31,7 +31,7 @@ jobs:
       statuses: write
     steps:
       - name: Checkout trusted E2E flow parser (never PR code)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.base.ref }}
           path: .kvitbit-e2e-flows

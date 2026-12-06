@@ -60,15 +60,18 @@ A crash after the traffic shift leaves the old LKG pinned in the ledger. A subse
 | `skip-post-smoke` | Commit LKG immediately after shifting traffic. | `LkgRequiresPostSmoke` |
 | `delay-rollback-floor` | Apply a contraction before recording the floor. | `RollbackFloorProtectsSchema` |
 | `ignore-rollback-floor` | Let either rollback selector use history below the persisted floor. | `ManualRollbackSelectsHistoricalTarget` |
+| `ignore-default-rollback-order` | Allow a default request to select any historical entry. | `ManualRollbackSelectsHistoricalTarget` |
 | `no-auto-heal` | Disable recovery after a crash. | `EventuallySettled` |
 
 ## Bounds and assumptions
 
-- Base and the rollback-selection mutant allow three release or manual rollback claims and one crash, so they can select historical rollback after the contraction claim. The other mutants allow two claims and one crash. Wide allows four claims and three crashes. Recovery claims do not spend a release slot.
+- Base and both rollback-selection mutants allow three release or manual rollback claims and one crash, so they can exercise the floor and choose between historical entries. The other mutants allow two claims and one crash. Wide allows four claims and three crashes. Recovery claims do not spend a release slot.
 - Each migration advances the schema version. An expansion retains compatibility with older revisions. A contraction can exclude older revisions while keeping the pinned LKG compatible. A linear revision order represents ancestry. The prerequisite is treated as authorized at claim time. Promotion timestamps, divergent branches, and data restoration are outside the model.
 - The model abstracts the ledger as a serialized claim and a live owner. The competing read can retain an old generation across claims. It omits overlapping provider calls from revoked owners and provider-specific fencing behavior.
 - Staging and restoring group successful provider convergence into model steps. The model explores partial failures at migration, staging and promotion, and crashes between modeled steps. A rollback that runs without interruption is assumed to converge.
 - Weak fairness applies to observation, recovery and progress. Crashes can interrupt progress up to the configured bound. A subsequent recovery run is assumed to arrive.
+
+The model and replay sync commit is `c603068c`.
 
 ## Replay harness and seams
 

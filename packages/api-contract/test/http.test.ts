@@ -9,15 +9,23 @@ import {
 import * as Arr from "effect/Array";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Fn from "effect/Function";
+import * as Etag from "effect/http/Etag";
+import * as HttpPlatform from "effect/http/HttpPlatform";
+import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpApi from "effect/http-api/HttpApi";
+import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
-import type * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
+import * as HttpApiEndpoint from "effect/http-api/HttpApiEndpoint";
 import * as HttpApiError from "effect/http-api/HttpApiError";
+import * as HttpApiGroup from "effect/http-api/HttpApiGroup";
 import * as HttpApiMiddleware from "effect/http-api/HttpApiMiddleware";
 import * as OpenApi from "effect/http-api/OpenApi";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
+import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
@@ -238,10 +246,34 @@ describe("SchemaErrors middleware", () => {
     }
   });
 
-  test("the transform fits layerSchemaErrorTransform for the SchemaErrors tag", () => {
-    expect(
-      HttpApiMiddleware.layerSchemaErrorTransform(SchemaErrors, schemaErrorToInvalid),
-    ).toBeDefined();
+  test("the installed SchemaErrors middleware encodes invalid query input as 422", async () => {
+    const endpoint = HttpApiEndpoint.get("list", "/example", {
+      query: { limit: Schema.Int.check(Schema.isGreaterThan(0)) },
+    }).middleware(SchemaErrors);
+    const api = HttpApi.make("test").add(HttpApiGroup.make("example").add(endpoint));
+    const handlers = HttpApiBuilder.group(api, "example", (group) =>
+      group.handle("list", () => Effect.void),
+    );
+    const middleware = HttpApiMiddleware.layerSchemaErrorTransform(
+      SchemaErrors,
+      schemaErrorToInvalid,
+    );
+    const files = FileSystem.layerNoop({});
+    const routes = HttpApiBuilder.layer(api).pipe(
+      Layer.provide(handlers.pipe(Layer.provide(middleware))),
+      Layer.provide([Etag.layer, Path.layer, files, HttpPlatform.layer.pipe(Layer.provide(files))]),
+    );
+    const { handler, dispose } = HttpRouter.toWebHandler(routes, { disableLogger: true });
+    try {
+      const response = await handler(new Request("http://localhost/example?limit=0"));
+      expect(response.status).toBe(422);
+      expect(await response.json()).toMatchObject({
+        _tag: "Invalid",
+        issues: [{ path: ["query", "limit"], code: "request.malformed" }],
+      });
+    } finally {
+      await dispose();
+    }
   });
 });
 

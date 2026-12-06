@@ -34,6 +34,8 @@ import {
 } from "../../src/theme";
 import { exhaustiveColor } from "../../src/theme/contrast-check";
 
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+
 const account = resolvePreset("plum");
 const workspace = resolvePreset("forest");
 /** Bun's default is 5 s; the exhaustive searches below get margin for a loaded CI machine. */
@@ -327,16 +329,16 @@ describe("dynamic colour hardening", () => {
     expect(exhaustiveColor(Hct.fromRgb(0x757478), partners, probe)).toBeUndefined();
     expect(probe.visited).toBe(0);
     const feasible = { visited: 0 };
-    expect(
-      exhaustiveColor(
-        Hct.fromRgb(0x757478),
-        [
-          { color: "#000000", required: 4.5 },
-          { color: "#FBFDE2", required: 4.5 },
-        ],
-        feasible,
-      ),
-    ).toBeDefined();
+    const feasiblePartners = [
+      { color: "#000000", required: 4.5 },
+      { color: "#FBFDE2", required: 4.5 },
+    ];
+    const result = exhaustiveColor(Hct.fromRgb(0x757478), feasiblePartners, feasible);
+    if (result === undefined) throw new Error("Expected a feasible color");
+    expect(result).toMatch(HEX_COLOR);
+    for (const { color, required } of feasiblePartners) {
+      expect(contrastRatio(rgbFromHex(result), rgbFromHex(color))).toBeGreaterThanOrEqual(required);
+    }
     expect(feasible.visited).toBe(65536);
   });
 

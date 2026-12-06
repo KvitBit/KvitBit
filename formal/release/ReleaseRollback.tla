@@ -55,7 +55,7 @@ ManualRollback ==
     /\ s.observed = s.generation
     /\ \E request \in {"default", "explicit"}, i \in DOMAIN s.history:
         /\ AboveRollbackFloor(s.history[i]) \/ Mutant = "ignore-rollback-floor"
-        /\ request = "default" =>
+        /\ request = "default" /\ Mutant # "ignore-default-rollback-order" =>
             IF SelectableHistory = <<>> THEN FALSE ELSE s.history[i] = Head(SelectableHistory)
         /\ s' = [s EXCEPT !.phase = "rolling_back", !.step = "restore",
                   !.candidate = s.history[i], !.rollbackRequest = request,

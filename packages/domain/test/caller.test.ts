@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, expectTypeOf, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as Order from "effect/Order";
 import * as Record from "effect/Record";
@@ -78,8 +78,6 @@ describe("Caller", () => {
         exportId: ExportId.make("0192f0c4-1b2c-7d3e-8f40-0123456789ad"),
       },
     };
-    // @ts-expect-error the seal key is not nameable outside caller.ts
-    const forged: SystemCaller = literal;
-    expect(forged._tag).toBe("System");
+    expectTypeOf(literal).not.toExtend<SystemCaller>();
   });
 });

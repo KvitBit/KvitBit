@@ -31,7 +31,7 @@ jobs:
       PREVIEW_NEON_PARENT_BRANCH_ID: ${{ vars.PREVIEW_NEON_PARENT_BRANCH_ID }}
       MAX_AGE_MINUTES: "120"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 

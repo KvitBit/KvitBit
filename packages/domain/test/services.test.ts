@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, expectTypeOf, test } from "bun:test";
 import * as Contract from "@kvitbit/domain/contract";
 import * as Ports from "@kvitbit/domain/ports";
 import * as Arr from "effect/Array";
@@ -68,10 +68,9 @@ describe("service tags", () => {
 describe("unspecified contracts", () => {
   test("the schema constructs a branded value from an opaque payload", () => {
     const payload = { name: "Document" };
-    // @ts-expect-error An object literal has no DocumentSummary brand.
-    const unbranded: DocumentSummary = payload;
+    expectTypeOf(payload).not.toExtend<DocumentSummary>();
     const branded: DocumentSummary = DocumentSummary.make(payload);
-    expect(Object.is(branded, unbranded)).toBe(true);
+    expect(Object.is(branded, payload)).toBe(true);
   });
 });
 
