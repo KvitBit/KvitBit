@@ -190,6 +190,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: oven-sh/setup-bun@v2
@@ -670,6 +671,8 @@ jobs:
           manifest=$(mktemp)
           trap 'rm -f "$draft" "$manifest"' EXIT
           jq -n --arg id "$release_id" --arg digest "$image_digest" --arg revision "$revision" \
-            '{releaseId: $id, imageDigest: $digest, revision: $revision, inputs: {}}' > "$draft"
+            --arg sha "$(git rev-parse HEAD)" --arg operation "$operation" \
+            '{releaseId: $id, imageDigest: $digest, revision: $revision, inputs: {}}
+             + (if $operation == "deploy" then {sourceSha: $sha} else {} end)' > "$draft"
           bun "$release_cli" seal-manifest "$draft" > "$manifest"
           bun "$release_cli" "$operation" "$manifest"

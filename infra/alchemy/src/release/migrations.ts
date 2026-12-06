@@ -3,7 +3,9 @@ import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import * as Str from "effect/String";
 import type { MigrationPort } from "./orchestrator";
 import { command, config, failure } from "./support";
 
@@ -58,14 +60,63 @@ const database = Effect.acquireUseRelease(
   (sql) => Effect.promise(() => sql.close()),
 );
 
+const pendingMigrations = Effect.fn(function* (fs: FileSystem.FileSystem) {
+  const directories = yield* fs
+    .readDirectory(migrations)
+    .pipe(Effect.mapError(() => failure("Could not read migration files")));
+  const { drizzle, clusterPending } = yield* database;
+  const directoriesToApply = Arr.filter(directories, (name) => migrationTimestamp(name) > drizzle);
+  return { directoriesToApply, pending: directoriesToApply.length + Number(clusterPending) };
+});
+
+const contractionMarker = /^\s*--[ \t]*kvitbit:contract-after\b.*$/gm;
+const contractionAnnotation =
+  /^\s*--[ \t]*kvitbit:contract-after=([a-fA-F0-9]{4,40})[ \t]+reason=[ \t]*\S.*$/;
+
+export const resolveSourceSha = (ref: string) =>
+  command(["git", "rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`], {
+    cwd: root,
+    label: "Resolve release source commit",
+  });
+
+export const isSourceAncestor = Effect.fn(function* (ancestor: string, descendant: string) {
+  return yield* command(["git", "merge-base", "--all", "--", ancestor, descendant], {
+    cwd: root,
+  }).pipe(
+    Effect.map((bases) => Arr.contains(Str.split(bases, "\n"), ancestor)),
+    Effect.orElseSucceed(() => false),
+  );
+});
+
+const contractionPrerequisites = Effect.fn(function* (
+  fs: FileSystem.FileSystem,
+  directory: string,
+) {
+  const sql = yield* fs
+    .readFileString(`${migrations}/${directory}/migration.sql`)
+    .pipe(Effect.mapError(() => failure(`Could not read pending migration ${directory}`)));
+  return yield* Effect.forEach(
+    Option.getOrElse(Str.match(sql, contractionMarker), () => []),
+    (marker) => {
+      const sha = contractionAnnotation.exec(marker)?.[1];
+      return sha === undefined
+        ? Effect.fail(failure(`Invalid contraction annotation in ${directory}`))
+        : resolveSourceSha(sha);
+    },
+    { concurrency: 1 },
+  );
+});
+
 export const makeMigrations = (fs: FileSystem.FileSystem): MigrationPort => ({
-  pending: Effect.fn(function* () {
-    const directories = yield* fs
-      .readDirectory(migrations)
-      .pipe(Effect.mapError(() => failure("Could not read migration files")));
-    const { drizzle, clusterPending } = yield* database;
-    const pending = Arr.filter(directories, (name) => migrationTimestamp(name) > drizzle);
-    return pending.length + Number(clusterPending);
+  pending: () => Effect.map(pendingMigrations(fs), ({ pending }) => pending),
+  preflight: Effect.fn(function* () {
+    const { directoriesToApply, pending } = yield* pendingMigrations(fs);
+    const prerequisites = yield* Effect.forEach(
+      directoriesToApply,
+      (directory) => contractionPrerequisites(fs, directory),
+      { concurrency: 1 },
+    );
+    return { pending, contractionPrerequisites: [...new Set(prerequisites.flat())] };
   }),
   migrate: () => command(["bun", "apps/server/src/migrate.ts"], { cwd: root }).pipe(Effect.asVoid),
 });

@@ -1,8 +1,10 @@
 import * as Arr from "effect/Array";
 import type * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import { meetsRollbackFloor, preflightContractions, requireRollbackFloor } from "./contraction";
 import {
   isAdoptionRecovery,
   type LedgerState,
@@ -21,6 +23,10 @@ export interface NeonSnapshotPort {
 
 export interface MigrationPort {
   readonly pending: (release: ReleaseManifest) => Operation<number>;
+  readonly preflight?: (release: ReleaseManifest) => Operation<{
+    readonly pending: number;
+    readonly contractionPrerequisites: readonly string[];
+  }>;
   readonly migrate: (release: ReleaseManifest) => Operation;
 }
 
@@ -51,10 +57,14 @@ export interface ReleasePorts {
   readonly convergence: ConvergencePort;
   readonly health: HealthProbePort;
   readonly drift: DriftPort;
+  readonly isAncestor?: (ancestor: string, descendant: string) => Operation<boolean>;
 }
 
 export interface ReleaseOrchestrator {
-  readonly deploy: (candidate: ReleaseManifest) => Operation<ReleaseLedger>;
+  readonly deploy: (
+    candidate: ReleaseManifest,
+    options?: { readonly forceContract?: boolean },
+  ) => Operation<ReleaseLedger>;
   readonly rollback: (targetReleaseId?: string) => Operation<ReleaseLedger>;
   readonly driftCheck: Operation;
 }
@@ -62,13 +72,17 @@ export interface ReleaseOrchestrator {
 // Serialize invocations at the caller. Ledger CAS protects transitions, but cannot fence cloud writes.
 export function makeReleaseOrchestrator(ports: ReleasePorts): ReleaseOrchestrator {
   return {
-    deploy: (candidate) => deploy(ports, candidate),
+    deploy: (candidate, options) => deploy(ports, candidate, options?.forceContract ?? false),
     rollback: (targetReleaseId) => rollback(ports, targetReleaseId),
     driftCheck: checkDrift(ports),
   };
 }
 
-const deploy = Effect.fn(function* (ports: ReleasePorts, candidate: ReleaseManifest) {
+const deploy = Effect.fn(function* (
+  ports: ReleasePorts,
+  candidate: ReleaseManifest,
+  forceContract: boolean,
+) {
   const current = yield* ports.ledger.read;
   const ledger = yield* recover(ports, current);
   if (ledger.lkgManifest.releaseId === candidate.releaseId) {
@@ -82,9 +96,23 @@ const deploy = Effect.fn(function* (ports: ReleasePorts, candidate: ReleaseManif
   );
   if (Option.isSome(historical)) yield* assertSameManifest(historical.value, candidate);
   yield* ports.drift.check(ledger.lkgManifest, candidate);
+  const migration = yield* ports.migrations.preflight?.(candidate) ??
+    Effect.map(ports.migrations.pending(candidate), (pending) => ({
+      pending,
+      contractionPrerequisites: [],
+    }));
+  const floor = yield* preflightContractions(
+    ports,
+    ledger,
+    candidate,
+    migration.contractionPrerequisites,
+    forceContract,
+  );
   const operationId = yield* newOperationId;
+  // Record the floor in the claim before a migration can commit.
+  const claimed = floor === undefined ? ledger : { ...ledger, minRollbackSourceSha: floor };
   const rollingOut = yield* persist(ports.ledger, ledger.generation, {
-    ...ledger,
+    ...claimed,
     phase: "rolling_out",
     operationId,
     attemptedReleases: Option.isSome(historical)
@@ -92,7 +120,7 @@ const deploy = Effect.fn(function* (ports: ReleasePorts, candidate: ReleaseManif
       : [candidate, ...(ledger.attemptedReleases ?? [])],
     candidateManifest: candidate,
   });
-  return yield* rollout(ports, rollingOut, candidate).pipe(
+  return yield* rollout(ports, rollingOut, candidate, migration.pending).pipe(
     Effect.catchCause((failure) => recoverDeploy(ports, operationId, candidate, failure)),
   );
 });
@@ -102,15 +130,18 @@ const rollback = Effect.fn(function* (ports: ReleasePorts, targetReleaseId?: str
   const ledger = yield* recover(ports, current);
   if (targetReleaseId === ledger.lkgManifest.releaseId) return ledger;
   if (targetReleaseId === undefined && current.phase !== "idle") return ledger;
-  const target = Arr.findFirst(ledger.history, (entry) =>
-    targetReleaseId === undefined
-      ? !Arr.contains(ledger.rollbackExclusions ?? [], entry.releaseId)
-      : entry.releaseId === targetReleaseId,
-  );
-  if (Option.isNone(target)) {
-    return yield* ReleaseError.make({ message: "Rollback target is absent from release history" });
+  for (const entry of ledger.history) {
+    const requested =
+      targetReleaseId === undefined
+        ? !Arr.contains(ledger.rollbackExclusions ?? [], entry.releaseId)
+        : entry.releaseId === targetReleaseId;
+    if (requested && (yield* meetsRollbackFloor(ports, entry, ledger.minRollbackSourceSha))) {
+      return yield* startRollback(ports, ledger, entry);
+    }
   }
-  return yield* startRollback(ports, ledger, target.value);
+  return yield* ReleaseError.make({
+    message: "Rollback target is absent from eligible release history",
+  });
 });
 
 const checkDrift = Effect.fn(function* (ports: ReleasePorts) {
@@ -227,8 +258,9 @@ const rollout = Effect.fn(function* (
   ports: ReleasePorts,
   ledger: ReleaseLedger,
   candidate: ReleaseManifest,
+  pending: number,
 ) {
-  if ((yield* ports.migrations.pending(candidate)) > 0) {
+  if (pending > 0) {
     yield* ports.snapshots.create(candidate);
     yield* ports.migrations.migrate(candidate);
   }
@@ -252,6 +284,7 @@ const finishRollback = Effect.fn(function* (
   ledger: ReleaseLedger,
   target: ReleaseManifest,
 ) {
+  yield* requireRollbackFloor(ports, target, ledger.minRollbackSourceSha);
   const pending = yield* markAdoption(ports, ledger);
   const activate = pending.adopting === true ? ports.alchemy.adopt : ports.alchemy.activate;
   if (activate === undefined) {
@@ -287,8 +320,15 @@ const commit = Effect.fn(function* (
     exclusions.push(ledger.lkgManifest.releaseId);
   }
   const { adopting: _adopting, ...completed } = ledger;
+  const promotion =
+    ledger.phase === "promoted"
+      ? {
+          ...completed,
+          promotedAt: { ...ledger.promotedAt, [release.releaseId]: yield* Clock.currentTimeMillis },
+        }
+      : completed;
   return yield* persist(ports.ledger, ledger.generation, {
-    ...completed,
+    ...promotion,
     phase: "idle",
     operationId,
     lkgManifest: release,

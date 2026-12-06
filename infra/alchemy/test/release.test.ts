@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as TestClock from "effect/testing/TestClock";
 import { makeConvergence } from "../src/release/convergence";
 import { ReleaseError, type ReleaseLedger, type ReleaseManifest } from "../src/release/ledger";
 import { makeReleaseOrchestrator, type ReleasePorts } from "../src/release/orchestrator";
@@ -400,4 +401,80 @@ test("an incomplete declared runner fleet blocks promotion and the LKG commit", 
   );
   expect(fixture.events).not.toContain("activate:candidate");
   expect(fixture.ledger()).toMatchObject({ phase: "idle", lkgManifest: stable });
+});
+
+const prerequisiteSha = "a".repeat(40);
+const candidateSha = "b".repeat(40);
+const compatible = { ...stable, sourceSha: prerequisiteSha };
+const contraction = { ...candidate, sourceSha: candidateSha };
+const old = manifest("old");
+const oneDay = 24 * 60 * 60 * 1000;
+
+function contractionHarness(promotedAt: number, active = compatible) {
+  const fixture = harness({
+    generation: "1",
+    phase: "idle",
+    lkgManifest: active,
+    candidateManifest: null,
+    history: [old],
+    promotedAt: { [compatible.releaseId]: promotedAt },
+  });
+  const ports: ReleasePorts = {
+    ...fixture.ports,
+    isAncestor: (ancestor, descendant) =>
+      Effect.succeed(ancestor === prerequisiteSha && descendant === candidateSha),
+    migrations: {
+      ...fixture.ports.migrations,
+      preflight: () => Effect.succeed({ pending: 1, contractionPrerequisites: [prerequisiteSha] }),
+    },
+  };
+  return { ...fixture, ports };
+}
+
+test("contraction is blocked before the exact soak boundary without claiming the ledger", async () => {
+  const { events, ports, ledger } = contractionHarness(1);
+  const orchestrator = makeReleaseOrchestrator(ports);
+  await expect(
+    Effect.andThen(TestClock.setTime(oneDay), orchestrator.deploy(contraction)).pipe(
+      Effect.provide(TestClock.layer()),
+      Effect.runPromise,
+    ),
+  ).rejects.toThrow("needs 24 hours");
+  expect(events).toEqual(["drift"]);
+  expect(ledger().generation).toBe("1");
+});
+
+test("contraction allows the exact soak boundary and excludes older rollback targets", async () => {
+  const { ports } = contractionHarness(0);
+  const orchestrator = makeReleaseOrchestrator(ports);
+  const deployed = await Effect.andThen(
+    TestClock.setTime(oneDay),
+    orchestrator.deploy(contraction),
+  ).pipe(Effect.provide(TestClock.layer()), Effect.runPromise);
+  expect(deployed.minRollbackSourceSha).toBe(prerequisiteSha);
+  expect(deployed.promotedAt?.[contraction.releaseId]).toBe(oneDay);
+  await expect(Effect.runPromise(orchestrator.rollback(old.releaseId))).rejects.toThrow(
+    "eligible release history",
+  );
+  expect((await Effect.runPromise(orchestrator.rollback())).lkgManifest).toEqual(compatible);
+  await expect(Effect.runPromise(orchestrator.rollback())).rejects.toThrow(
+    "eligible release history",
+  );
+});
+
+test("force bypasses soak but still requires serving code at or above the floor", async () => {
+  const tooEarly = contractionHarness(Date.now());
+  const orchestrator = makeReleaseOrchestrator(tooEarly.ports);
+  const deployed = await Effect.runPromise(
+    orchestrator.deploy(contraction, { forceContract: true }),
+  );
+  expect(deployed.minRollbackSourceSha).toBe(prerequisiteSha);
+
+  const unsafe = contractionHarness(Date.now(), { ...old, sourceSha: "c".repeat(40) });
+  await expect(
+    Effect.runPromise(
+      makeReleaseOrchestrator(unsafe.ports).deploy(contraction, { forceContract: true }),
+    ),
+  ).rejects.toThrow("before the schema rollback horizon");
+  expect(unsafe.events).toEqual(["drift"]);
 });
