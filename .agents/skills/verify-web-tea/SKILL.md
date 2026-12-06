@@ -92,6 +92,12 @@ passed with Playwright 1.65.1, Chromium 159.0.8154.6, Node 24.18.0, and
 Bun 1.4.4. The client and SSR builds and `bun test apps/web` passed.
 `bun run check:changed` passed with Bun 1.4.2.
 
+At `f1831f37fd04d6c0333dacedd4ecf0e793c3d952`, the row activation and
+address book suites passed all 19 desktop and mobile cases with one worker on
+port 34291. The client and SSR builds passed. A Chromium probe clicked the
+filename of a completed expense capture and opened the expense editor. The
+run used Playwright 1.65.1, Chromium 159.0.8154.6, Bun 1.4.4, and Node 24.18.0.
+
 At `c99e6a19f16dd3738036894ffa1334f490c20732`, whole-row activation passed
 `bun run check:changed` and `bun test apps/web` (337 tests). The row activation
 Playwright suite passed all 13 cases on desktop and mobile Chromium, using one
