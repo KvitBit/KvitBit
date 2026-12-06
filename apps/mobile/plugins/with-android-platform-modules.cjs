@@ -3,9 +3,16 @@
 // 1. Material You (Monet) dynamic color resolution on API 31+ (reads real ARGB ints via ContextCompat.getColor)
 // 2. Android Share Sheet (ACTION_SEND / ACTION_SEND_MULTIPLE) receipt intake for image/* and application/pdf.
 // 3. Installed app version code and install-source package name for native APK update checks.
+// 4. Verified APK downloads and user-confirmed Android self-updates.
 const fs = require("node:fs");
 const path = require("node:path");
-const { withDangerousMod, withMainApplication, withMainActivity } = require("expo/config-plugins");
+const {
+  AndroidConfig,
+  withAndroidManifest,
+  withDangerousMod,
+  withMainApplication,
+  withMainActivity,
+} = require("expo/config-plugins");
 
 const DYNAMIC_COLOR_MODULE_KT = `package com.kvitbit.app
 
@@ -867,7 +874,8 @@ class KvitbitPlatformPackage : ReactPackage {
       KvitbitDynamicColorModule(reactContext),
       KvitbitShareIntentModule(reactContext),
       KvitbitAppInfoModule(reactContext),
-      KvitbitBotProofModule(reactContext)
+      KvitbitBotProofModule(reactContext),
+      KvitbitApkUpdaterModule(reactContext)
     )
 
   override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> =
@@ -905,7 +913,21 @@ function wireShareIntentInMainActivity(contents) {
 }
 
 const withAndroidPlatformModules = (config) => {
-  const withGeneratedSources = withDangerousMod(config, [
+  const withPermissions = AndroidConfig.Permissions.withPermissions(config, [
+    "android.permission.ACCESS_NETWORK_STATE",
+    // Future Play builds must omit this permission and use Play's update mechanism.
+    "android.permission.REQUEST_INSTALL_PACKAGES",
+  ]);
+  const withInstallerReceiver = withAndroidManifest(withPermissions, (mod) => {
+    const application = AndroidConfig.Manifest.getMainApplicationOrThrow(mod.modResults);
+    const name = "com.kvitbit.app.KvitbitApkInstallReceiver";
+    application.receiver ??= [];
+    if (!application.receiver.some((receiver) => receiver.$["android:name"] === name)) {
+      application.receiver.push({ $: { "android:name": name, "android:exported": "false" } });
+    }
+    return mod;
+  });
+  const withGeneratedSources = withDangerousMod(withInstallerReceiver, [
     "android",
     (mod) => {
       const pkgDir = path.join(
@@ -917,6 +939,10 @@ const withAndroidPlatformModules = (config) => {
       fs.writeFileSync(path.join(pkgDir, "KvitbitShareIntentModule.kt"), SHARE_INTENT_MODULE_KT);
       fs.writeFileSync(path.join(pkgDir, "KvitbitAppInfoModule.kt"), APP_INFO_MODULE_KT);
       fs.writeFileSync(path.join(pkgDir, "KvitbitBotProofModule.kt"), BOT_PROOF_MODULE_KT);
+      fs.copyFileSync(
+        path.join(__dirname, "KvitbitApkUpdaterModule.kt"),
+        path.join(pkgDir, "KvitbitApkUpdaterModule.kt"),
+      );
       fs.writeFileSync(path.join(pkgDir, "KvitbitPlatformPackage.kt"), PLATFORM_PACKAGE_KT);
       return mod;
     },
