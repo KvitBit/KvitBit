@@ -27,6 +27,29 @@ const unavailableCategory = (category: keyof ImportSelection, include: ImportSel
   (category === "documents" && !include.contacts) ||
   (category === "payments" && !include.documents && !include.expenses);
 
+function WarningRows({ warnings }: { readonly warnings: readonly ImportWarning[] }) {
+  const { locale } = useI18n();
+  return Arr.map(warnings, (warning, index) => (
+    <View
+      // biome-ignore lint/suspicious/noArrayIndexKey: The inspection response is an immutable list with potentially identical warnings.
+      key={index}
+      className="gap-1 border-b border-outline-variant py-3"
+    >
+      <Text variant="labelLarge">{warning.documentNumber ?? warning.externalId}</Text>
+      <Text variant="bodyMedium">{importWarningReason(warning, locale)}</Text>
+      <Text variant="bodySmall" color="onSurfaceVariant">
+        {Arr.join(
+          Arr.filter(
+            [warning.contactName, warning.date, warning.total],
+            (value): value is string => value !== undefined,
+          ),
+          " · ",
+        )}
+      </Text>
+    </View>
+  ));
+}
+
 function ImportDetailsSheet({
   warnings,
   onClose,
@@ -36,7 +59,8 @@ function ImportDetailsSheet({
 }) {
   const { locale } = useI18n();
   const copy = importCopy(locale);
-  const skipped = Arr.some(warnings, isSkippedImportItem);
+  const skipped = Arr.filter(warnings, isSkippedImportItem);
+  const notices = Arr.filter(warnings, (warning) => !isSkippedImportItem(warning));
   return (
     <Modal animationType="slide" transparent onRequestClose={onClose}>
       <View className="flex-1 justify-end bg-black/40">
@@ -47,26 +71,10 @@ function ImportDetailsSheet({
           <Text variant="titleLarge" accessibilityRole="header">
             {copy.details}
           </Text>
-          {skipped ? <Banner text={copy.skipNotice} tone="warning" /> : null}
           <ScrollView>
-            {Arr.map(warnings, (warning) => (
-              <View
-                key={`${warning.externalId}:${warning.code}:${warning.message}`}
-                className="gap-1 border-b border-outline-variant py-3"
-              >
-                <Text variant="labelLarge">{warning.documentNumber ?? warning.externalId}</Text>
-                <Text variant="bodyMedium">{importWarningReason(warning, locale)}</Text>
-                <Text variant="bodySmall" color="onSurfaceVariant">
-                  {Arr.join(
-                    Arr.filter(
-                      [warning.contactName, warning.date, warning.total],
-                      (value): value is string => value !== undefined,
-                    ),
-                    " · ",
-                  )}
-                </Text>
-              </View>
-            ))}
+            {skipped.length > 0 ? <Banner text={copy.skipNotice} tone="warning" /> : null}
+            <WarningRows warnings={skipped} />
+            <WarningRows warnings={notices} />
           </ScrollView>
           <Button label={copy.close} kind="outlined" onPress={onClose} />
         </View>
@@ -107,7 +115,7 @@ export function ImportPreview({
             <Switch
               accessibilityLabel={copy[category]}
               value={wizard.include[category]}
-              disabled={unavailableCategory(category, wizard.include)}
+              disabled={counts[category] === 0 || unavailableCategory(category, wizard.include)}
               onValueChange={() => wizard.toggle(category)}
             />
           </View>
@@ -137,7 +145,7 @@ export function ImportPreview({
       <Button
         label={copy.start}
         disabled={!selected || wizard.busy !== null}
-        onPress={() => wizard.execute({ tag: "preview", provider, inspection })}
+        onPress={() => wizard.execute({ provider, inspection })}
       />
       <Button
         kind="text"

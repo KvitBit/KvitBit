@@ -11,9 +11,11 @@ import { WorkspaceProvider } from "../../workspace/workspace-provider";
 mock.module("expo-router", expoRouterStandIn);
 
 const file = { name: "export.xml", content: "<export/>" };
+const summary = { name: "summary.csv", content: "number,total" };
+let nextFile = summary;
 
 mock.module("./import-files", () => ({
-  pickImportFiles: () => Effect.succeed([{ ...file, uri: "file:///cache/export.xml" }]),
+  pickImportFiles: () => Effect.succeed([{ ...nextFile, uri: `file:///cache/${nextFile.name}` }]),
   shareImportReport: () => Effect.void,
 }));
 
@@ -43,6 +45,35 @@ const inspectResult = {
   },
 };
 
+const lossyResult = {
+  ...inspectResult,
+  detectedFiles: [
+    {
+      name: summary.name,
+      format: "fakturoid_invoices_csv",
+      category: "invoices",
+      lossy: true,
+    },
+  ],
+  lossyWarnings: [
+    {
+      fileName: summary.name,
+      format: "fakturoid_invoices_csv",
+      title: "Incomplete format",
+      summary: "Use XML for line items",
+      missing: ["Line items"],
+      recommendation: "Use XML",
+    },
+  ],
+  preview: {
+    ...inspectResult.preview,
+    contactsTotal: 0,
+    contactsMatchedByIco: 0,
+    invoicesCount: 0,
+    paymentsCount: 0,
+  },
+};
+
 const root = clientRoot();
 const requests: unknown[] = [];
 const server = Bun.serve({
@@ -51,7 +82,7 @@ const server = Bun.serve({
     [`/api/v1/workspaces/${workspace.id}/imports/inspect`]: {
       POST: async (req: Request) => {
         requests.push(await req.json());
-        return Response.json(inspectResult);
+        return Response.json(requests.length === 1 ? lossyResult : inspectResult);
       },
     },
     [`/api/v1/workspaces/${workspace.id}/imports/execute`]: {
@@ -72,7 +103,7 @@ const server = Bun.serve({
 afterAll(() => server.stop(true));
 
 const { ImportPreview } = await import("./import-preview");
-const { ImportUpload } = await import("./import-upload");
+const { ImportLossyDialog, ImportUpload } = await import("./import-upload");
 const { useImportWizard } = await import("./use-import");
 
 // biome-ignore lint/style/useComponentExportOnlyModules: This test fixture is never hot-reloaded.
@@ -93,6 +124,16 @@ function WizardControls() {
             disabled={wizard.files.length === 0 || wizard.busy !== null}
             onClick={() => wizard.inspect(step.provider)}
           />
+        </>
+      ) : null}
+      {step.tag === "lossy" ? (
+        <>
+          <ImportLossyDialog
+            provider={step.provider}
+            inspection={step.inspection}
+            wizard={wizard}
+          />
+          <button type="button" aria-label="replace" onClick={() => wizard.replaceLossy(step)} />
         </>
       ) : null}
       {step.tag === "preview" ? (
@@ -125,6 +166,12 @@ test("native wizard sends selected files and categories to the typed import endp
   await press("provider");
   await press("picker");
   await press("inspect");
+  await waitForRender({ check: () => button("replace") !== null, attempts: 200 });
+  expect(root.container().textContent).toContain("Choose XML instead");
+  expect(root.container().textContent).not.toContain("Continue with other files");
+  nextFile = file;
+  await press("replace");
+  await press("inspect");
   await press("exclude");
   expect(root.container().textContent).toContain("Matched by IČO: 1");
   await press("execute");
@@ -133,11 +180,12 @@ test("native wizard sends selected files and categories to the typed import endp
     attempts: 200,
   });
   expect(requests).toEqual([
+    { provider: "fakturoid", files: [summary] },
     { provider: "fakturoid", files: [file] },
     {
       provider: "fakturoid",
       files: [file],
-      include: { contacts: true, documents: true, payments: false, expenses: true },
+      include: { contacts: true, documents: true, payments: false, expenses: false },
     },
   ]);
 });

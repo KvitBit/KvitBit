@@ -155,6 +155,7 @@ const copy = {
     expenses: "Expenses",
     matches: (count: number) => `Matched by IČO: ${count}`,
     skipNotice: "After completing the import, add these documents manually.",
+    addSkippedManually: "Add these documents manually.",
     showDetails: "Show details",
     hideDetails: "Hide details",
     details: "Import details",
@@ -206,6 +207,7 @@ const copy = {
     expenses: "Náklady",
     matches: (count: number) => `Spárováno podle IČO: ${count}`,
     skipNotice: "Po dokončení importu přidejte tyto doklady ručně.",
+    addSkippedManually: "Přidejte tyto doklady ručně.",
     showDetails: "Zobrazit podrobnosti",
     hideDetails: "Skrýt podrobnosti",
     details: "Podrobnosti importu",
@@ -241,8 +243,8 @@ const warningReasons: Readonly<Record<string, { readonly en: string; readonly cs
     cs: "Kontakt se nepodařilo spárovat",
   },
   "vat.historical_rate": {
-    en: "Historical VAT rate mapped to reduced rate",
-    cs: "Historická sazba DPH převedena na sníženou sazbu",
+    en: "VAT rate adjusted. Check the totals.",
+    cs: "Sazba DPH byla upravena. Zkontrolujte celkové částky.",
   },
 };
 

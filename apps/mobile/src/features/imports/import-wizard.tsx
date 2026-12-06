@@ -13,7 +13,7 @@ import { navigate } from "../../navigation/routes";
 import { Badge, Banner, Button, Card, Text } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { ImportPreview } from "./import-preview";
-import { ChooseImportProvider, ImportUpload } from "./import-upload";
+import { ChooseImportProvider, ImportLossyDialog, ImportUpload } from "./import-upload";
 import { importCategories, useImportWizard } from "./use-import";
 
 function ImportProgress({ include }: { readonly include: ImportSelection }) {
@@ -76,7 +76,12 @@ function ImportDone({
       </Card>
       {result.warnings.length > 0 ? (
         <View className="gap-2">
-          <Banner text={skipped > 0 ? copy.skipped(skipped) : copy.details} tone="warning" />
+          <Banner
+            text={
+              skipped > 0 ? `${copy.skipped(skipped)}. ${copy.addSkippedManually}` : copy.details
+            }
+            tone={skipped > 0 ? "warning" : "info"}
+          />
           <Button
             kind="outlined"
             icon={Share2}
@@ -105,6 +110,17 @@ function WizardStep({ wizard }: { readonly wizard: ReturnType<typeof useImportWi
       return <ChooseImportProvider choose={wizard.choose} />;
     case "upload":
       return <ImportUpload provider={step.provider} wizard={wizard} />;
+    case "lossy":
+      return (
+        <>
+          <ImportUpload provider={step.provider} wizard={wizard} />
+          <ImportLossyDialog
+            provider={step.provider}
+            inspection={step.inspection}
+            wizard={wizard}
+          />
+        </>
+      );
     case "preview":
       return (
         <ImportPreview provider={step.provider} inspection={step.inspection} wizard={wizard} />

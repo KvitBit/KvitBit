@@ -15,7 +15,6 @@ import * as Effect from "effect/Effect";
 import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 import { useI18n } from "../../i18n/i18n-provider";
 import { type ApiRunner, useApi } from "../../runtime/api-runtime";
-import { useOverlay } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { forkFeatureEffect } from "../ui-effect";
 import { type PickedImportFile, pickImportFiles, shareImportReport } from "./import-files";
@@ -25,21 +24,22 @@ export const importCategories = ["contacts", "documents", "payments", "expenses"
 const payloadFiles = (files: Arr.NonEmptyReadonlyArray<PickedImportFile>) =>
   Arr.map(files, ({ name, content }): ImportFile => ({ name, content }));
 
-const includeAll: ImportSelection = {
-  contacts: true,
-  documents: true,
-  payments: true,
-  expenses: true,
+const includeNone: ImportSelection = {
+  contacts: false,
+  documents: false,
+  payments: false,
+  expenses: false,
 };
+
+interface ReviewStep {
+  readonly provider: ImportProvider;
+  readonly inspection: ImportInspection;
+}
 
 type ImportStep =
   | { readonly tag: "choose" }
   | { readonly tag: "upload"; readonly provider: ImportProvider }
-  | {
-      readonly tag: "preview";
-      readonly provider: ImportProvider;
-      readonly inspection: ImportInspection;
-    }
+  | (ReviewStep & { readonly tag: "lossy" | "preview" })
   | { readonly tag: "importing"; readonly include: ImportSelection }
   | { readonly tag: "done"; readonly result: ImportResult };
 
@@ -68,7 +68,6 @@ function useImportOperation() {
   return { busy, error, setError, run };
 }
 
-type Preview = Extract<ImportStep, { readonly tag: "preview" }>;
 type Copy = ReturnType<typeof importCopy>;
 
 interface ImportRequests {
@@ -78,12 +77,12 @@ interface ImportRequests {
   readonly copy: Copy;
   readonly setStep: Dispatch<SetStateAction<ImportStep>>;
   readonly setError: Dispatch<SetStateAction<string | null>>;
+  readonly setInclude: Dispatch<SetStateAction<ImportSelection>>;
 }
 
 const requestInspect = Effect.fn("imports.nativeInspect")(function* (
   context: ImportRequests,
   provider: ImportProvider,
-  confirm: () => Promise<boolean>,
 ) {
   if (!Arr.isReadonlyArrayNonEmpty(context.files)) return;
   const payload = { provider, files: payloadFiles(context.files) };
@@ -97,16 +96,17 @@ const requestInspect = Effect.fn("imports.nativeInspect")(function* (
     return;
   }
   const inspection = result.value;
-  if (Arr.isReadonlyArrayNonEmpty(inspection.lossyWarnings)) {
-    const confirmed = yield* Effect.promise(confirm);
-    if (!confirmed) return;
-  }
-  context.setStep({ tag: "preview", provider, inspection });
+  context.setInclude(initialSelection(inspection.preview));
+  context.setStep({
+    tag: Arr.isReadonlyArrayNonEmpty(inspection.lossyWarnings) ? "lossy" : "preview",
+    provider,
+    inspection,
+  });
 });
 
 const requestExecute = Effect.fn("imports.nativeExecute")(function* (
   context: ImportRequests,
-  preview: Preview,
+  preview: ReviewStep,
   include: ImportSelection,
   clearFiles: () => void,
 ) {
@@ -122,57 +122,74 @@ const requestExecute = Effect.fn("imports.nativeExecute")(function* (
     clearFiles();
     context.setStep({ tag: "done", result: result.value });
   } else {
-    context.setStep(preview);
+    context.setStep({ ...preview, tag: "preview" });
     context.setError(context.copy.executeError);
   }
 });
 
-const addFiles = ({
-  setFiles,
+const selectFiles = ({
+  onPicked,
   onError,
 }: {
-  readonly setFiles: Dispatch<SetStateAction<readonly PickedImportFile[]>>;
+  readonly onPicked: (files: readonly PickedImportFile[]) => void;
   readonly onError: () => void;
 }) =>
   pickImportFiles().pipe(
-    Effect.tap((incoming) => Effect.sync(() => setFiles((current) => [...current, ...incoming]))),
+    Effect.tap((incoming) => Effect.sync(() => onPicked(incoming))),
     Effect.catch(() => Effect.sync(onError)),
   );
+
+const initialSelection = (preview: ImportInspection["preview"]): ImportSelection => {
+  const contacts = preview.contactsTotal > 0;
+  const documents = contacts && preview.invoicesCount + preview.proformasCount > 0;
+  const expenses = preview.expensesCount > 0;
+  return {
+    contacts,
+    documents,
+    expenses,
+    payments: preview.paymentsCount > 0 && (documents || expenses),
+  };
+};
+
+const replaceRejectedFiles = ({
+  files,
+  detected,
+  replacement,
+}: {
+  readonly files: readonly PickedImportFile[];
+  readonly detected: ImportInspection["detectedFiles"];
+  readonly replacement: readonly PickedImportFile[];
+}): readonly PickedImportFile[] => [
+  ...Arr.filter(files, (_, index) => detected[index]?.lossy !== true),
+  ...replacement,
+];
 
 function useImportActions(state: {
   readonly files: readonly PickedImportFile[];
   readonly include: ImportSelection;
   readonly setFiles: Dispatch<SetStateAction<readonly PickedImportFile[]>>;
   readonly setStep: Dispatch<SetStateAction<ImportStep>>;
+  readonly setInclude: Dispatch<SetStateAction<ImportSelection>>;
 }) {
   const { workspace } = useWorkspace();
   const api = useApi();
   const { locale, local } = useI18n();
   const copy = importCopy(locale);
-  const overlay = useOverlay();
   const { busy, error, setError, run } = useImportOperation();
   const requests = { ...state, api, workspaceId: workspace.id, copy, setError };
-  const confirm = () =>
-    overlay.confirm({
-      title: copy.incomplete,
-      body: copy.incompleteDetails,
-      confirmLabel: copy.continueLossy,
-      cancelLabel: copy.useXml,
-    });
+  const pick = (onPicked: (files: readonly PickedImportFile[]) => void) =>
+    forkFeatureEffect(
+      run("pick", selectFiles({ onPicked, onError: () => setError(copy.readError) })),
+    );
   return {
     busy,
     error,
     setError,
-    addFiles: () =>
-      forkFeatureEffect(
-        run(
-          "pick",
-          addFiles({ setFiles: state.setFiles, onError: () => setError(copy.readError) }),
-        ),
-      ),
+    addFiles: () => pick((incoming) => state.setFiles((current) => [...current, ...incoming])),
+    pick,
     inspect: (provider: ImportProvider) =>
-      forkFeatureEffect(run("inspect", requestInspect(requests, provider, confirm))),
-    execute: (preview: Preview) =>
+      forkFeatureEffect(run("inspect", requestInspect(requests, provider))),
+    execute: (preview: ReviewStep) =>
       forkFeatureEffect(
         run(
           "execute",
@@ -203,8 +220,14 @@ function useImportActions(state: {
 export function useImportWizard() {
   const [step, setStep] = useState<ImportStep>({ tag: "choose" });
   const [files, setFiles] = useState<readonly PickedImportFile[]>([]);
-  const [include, setInclude] = useState(includeAll);
-  const { setError, ...actions } = useImportActions({ files, include, setFiles, setStep });
+  const [include, setInclude] = useState(includeNone);
+  const { setError, pick, ...actions } = useImportActions({
+    files,
+    include,
+    setFiles,
+    setStep,
+    setInclude,
+  });
   return {
     ...actions,
     step,
@@ -212,10 +235,18 @@ export function useImportWizard() {
     include,
     choose: (provider: ImportProvider) => {
       setFiles([]);
-      setInclude(includeAll);
+      setInclude(includeNone);
       setError(null);
       setStep({ tag: "upload", provider });
     },
+    replaceLossy: ({ provider, inspection }: ReviewStep) => {
+      setStep({ tag: "upload", provider });
+      return pick((replacement) => {
+        if (replacement.length === 0) return;
+        setFiles(replaceRejectedFiles({ files, detected: inspection.detectedFiles, replacement }));
+      });
+    },
+    acceptLossy: (review: ReviewStep) => setStep({ ...review, tag: "preview" }),
     restart: () => {
       setError(null);
       setFiles([]);

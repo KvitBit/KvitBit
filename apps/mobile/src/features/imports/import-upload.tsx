@@ -1,4 +1,5 @@
 import {
+  type ImportInspection,
   type ImportProvider,
   importCopy,
   importGuide,
@@ -7,7 +8,7 @@ import {
 import * as Arr from "effect/Array";
 import * as Option from "effect/Option";
 import { FilePlus2, FileText, ReceiptText, X } from "lucide-react-native";
-import { Image, View } from "react-native";
+import { Image, Modal, View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { Button, Card, Icon, IconButton, Section, Text } from "../../ui";
 import type { useImportWizard } from "./use-import";
@@ -130,5 +131,48 @@ export function ImportUpload({
         onPress={wizard.restart}
       />
     </View>
+  );
+}
+
+export function ImportLossyDialog({
+  provider,
+  inspection,
+  wizard,
+}: {
+  readonly provider: ImportProvider;
+  readonly inspection: ImportInspection;
+  readonly wizard: ReturnType<typeof useImportWizard>;
+}) {
+  const { locale } = useI18n();
+  const copy = importCopy(locale);
+  const review = { provider, inspection };
+  const canContinue =
+    wizard.include.contacts || wizard.include.documents || wizard.include.expenses;
+  return (
+    <Modal animationType="fade" transparent onRequestClose={() => wizard.back(provider)}>
+      <View className="flex-1 justify-center bg-black/40 p-4">
+        <Card>
+          <Text variant="titleLarge" accessibilityRole="header">
+            {copy.incomplete}
+          </Text>
+          <Text variant="bodyMedium">{copy.incompleteDetails}</Text>
+          <Text variant="bodySmall" color="onSurfaceVariant">
+            {Arr.join(
+              Arr.map(inspection.lossyWarnings, (warning) => warning.fileName),
+              ", ",
+            )}
+          </Text>
+          <Button label={copy.useXml} onPress={() => wizard.replaceLossy(review)} />
+          {canContinue ? (
+            <Button
+              kind="outlined"
+              label={copy.continueLossy}
+              onPress={() => wizard.acceptLossy(review)}
+            />
+          ) : null}
+          <Button kind="text" label={copy.back} onPress={() => wizard.back(provider)} />
+        </Card>
+      </View>
+    </Modal>
   );
 }
