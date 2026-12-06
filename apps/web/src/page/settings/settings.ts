@@ -69,6 +69,7 @@ import {
   type SettingsSection,
   scopePickerFromModel,
   settingsReads,
+  type WorkspaceSubmission,
 } from "./state";
 
 import { initialWebhooksForm, WorkspaceNotifications } from "./workspace-notifications";
@@ -169,8 +170,6 @@ const syncFormsFromWorkspace = (model: Model, ws: WorkspaceDetail): Model => ({
   },
 });
 
-type WorkspaceForm = NonNullable<Extract<Message, { _tag: "SavedWorkspace" }>["form"]>;
-
 const reconcileDraft = <A extends object>(draft: A, before: A, next: A): A => {
   const merged = { ...next };
   for (const field of Struct.keys(draft)) {
@@ -182,20 +181,34 @@ const reconcileDraft = <A extends object>(draft: A, before: A, next: A): A => {
 const reconcileWorkspaceForms = (
   model: Model,
   data: WorkspaceDetail,
-  submitted?: WorkspaceForm,
+  submitted?: WorkspaceSubmission,
 ): Model => {
   const next = syncFormsFromWorkspace(model, data);
   const previous = Remote.dataOf(model.workspace);
   if (previous === undefined) return next;
   const before = syncFormsFromWorkspace(model, previous);
-  const form = <Key extends WorkspaceForm>(key: Key): Model[Key] =>
-    key === submitted ? next[key] : reconcileDraft(model[key], before[key], next[key]);
   return {
     ...next,
-    entityForm: form("entityForm"),
-    taxForm: form("taxForm"),
-    defaultsForm: form("defaultsForm"),
-    remindersForm: form("remindersForm"),
+    entityForm: reconcileDraft(
+      model.entityForm,
+      submitted?._tag === "entityForm" ? submitted.draft : before.entityForm,
+      next.entityForm,
+    ),
+    taxForm: reconcileDraft(
+      model.taxForm,
+      submitted?._tag === "taxForm" ? submitted.draft : before.taxForm,
+      next.taxForm,
+    ),
+    defaultsForm: reconcileDraft(
+      model.defaultsForm,
+      submitted?._tag === "defaultsForm" ? submitted.draft : before.defaultsForm,
+      next.defaultsForm,
+    ),
+    remindersForm: reconcileDraft(
+      model.remindersForm,
+      submitted?._tag === "remindersForm" ? submitted.draft : before.remindersForm,
+      next.remindersForm,
+    ),
   };
 };
 
@@ -1225,9 +1238,9 @@ const issuingEntityHandlers = (
         ],
       };
     },
-    SavedWorkspace: ({ data, form }) => ({
+    SavedWorkspace: ({ data, submitted }) => ({
       model: {
-        ...reconcileWorkspaceForms(model, data, form),
+        ...reconcileWorkspaceForms(model, data, submitted),
         workspace: { _tag: "Loaded", seq: Remote.seqOf(model.workspace) + 1, data },
         refreshFailures: { ...model.refreshFailures, workspace: null },
       },
@@ -2428,25 +2441,33 @@ const refreshCachedRead =
     return pending;
   };
 
-const workspaceFormBySection = {
-  issuingEntity: "entityForm",
-  taxRegime: "taxForm",
-  documentDefaults: "defaultsForm",
-  reminders: "remindersForm",
-} as const;
-
-const operationReply = (reply: Message, section: SettingsSection): Message => {
-  if (reply._tag === "FailedAction") return Message.FailedAction({ ...reply, section });
-  if (reply._tag !== "SavedWorkspace") return reply;
+const workspaceSubmission = (
+  model: Model,
+  section: SettingsSection,
+): WorkspaceSubmission | undefined => {
   switch (section) {
     case "issuingEntity":
+      return { _tag: "entityForm", draft: model.entityForm };
     case "taxRegime":
+      return { _tag: "taxForm", draft: model.taxForm };
     case "documentDefaults":
+      return { _tag: "defaultsForm", draft: model.defaultsForm };
     case "reminders":
-      return Message.SavedWorkspace({ ...reply, form: workspaceFormBySection[section] });
+      return { _tag: "remindersForm", draft: model.remindersForm };
     default:
-      return reply;
+      return undefined;
   }
+};
+
+const operationReply = (
+  reply: Message,
+  section: SettingsSection,
+  submitted: WorkspaceSubmission | undefined,
+): Message => {
+  if (reply._tag === "FailedAction") return Message.FailedAction({ ...reply, section });
+  if (reply._tag === "SavedWorkspace" && submitted !== undefined)
+    return Message.SavedWorkspace({ ...reply, submitted });
+  return reply;
 };
 
 const scopeCommandReplies = (
@@ -2455,10 +2476,11 @@ const scopeCommandReplies = (
 ): PageReturn<Model, Message> => {
   if (result.commands === undefined || ctx.route._tag !== "Settings") return result;
   const section = ctx.route.section;
+  const submitted = workspaceSubmission(result.model, section);
   return {
     ...result,
     commands: Arr.map(result.commands, (command) =>
-      Command.map(command, (reply) => operationReply(reply, section)),
+      Command.map(command, (reply) => operationReply(reply, section, submitted)),
     ),
   };
 };

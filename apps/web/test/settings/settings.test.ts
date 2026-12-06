@@ -309,7 +309,63 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
     }
   });
 
-  test("promotes a replacement default bank account in the cached list", () => {
+  test("keeps edits made to a submitted form before its save replies", async () => {
+    const route = { _tag: "Settings", ws: WS, section: "issuingEntity" } as const;
+    const entity = ctxFor({ route });
+    const defaults = ctxFor({ route: { ...route, section: "documentDefaults" } });
+    const loaded = Settings.update(
+      Settings.init(route, entity).model,
+      Settings.Message.GotWorkspace({ seq: 1, data: sampleWorkspace }),
+      entity,
+    ).model;
+    const first = Settings.update(
+      loaded,
+      Settings.Message.ChangedEntityField({ field: "name", value: "First" }),
+      entity,
+    ).model;
+    const saving = Settings.update(first, Settings.Message.ClickedSaveEntity(), entity);
+    const edited = Settings.update(
+      saving.model,
+      Settings.Message.ChangedEntityField({ field: "name", value: "Later draft" }),
+      entity,
+    ).model;
+    const other = Settings.update(
+      edited,
+      Settings.Message.OpenedSection({ section: "documentDefaults" }),
+      defaults,
+    );
+    const returned = Settings.update(
+      other.model,
+      Settings.Message.OpenedSection({ section: "issuingEntity" }),
+      entity,
+    );
+    const wire = mockWire(async (request) => {
+      expect(await request.json()).toMatchObject({ name: "First" });
+      return Response.json({
+        ...sampleWorkspace,
+        revision: 4,
+        issuingEntity: {
+          ...sampleWorkspace.issuingEntity,
+          name: "First",
+          web: "https://updated.example",
+        },
+      });
+    });
+    try {
+      const reply = await run(saving.commands?.[0]);
+      const settled = Settings.update(returned.model, reply, entity).model;
+      expect(settled.entityForm).toMatchObject({
+        name: "Later draft",
+        web: "https://updated.example",
+        saving: false,
+      });
+      expect(settled.workspace).toMatchObject({ data: { issuingEntity: { name: "First" } } });
+    } finally {
+      wire.mockRestore();
+    }
+  });
+
+  test("promotes a replacement default bank account in the cached list", async () => {
     const route = { _tag: "Settings", ws: WS, section: "bankAccounts" } as const;
     const ctx = ctxFor({ route });
     const item = {
@@ -332,11 +388,29 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       Settings.Message.GotBankAccounts({ seq: 1, items: [item, replacement] }),
       ctx,
     ).model;
-    const removed = Settings.update(
+    const asked = Settings.update(
       loaded,
-      Settings.Message.RemovedBank({ id: item.id, replacement: replacement.id }),
+      Settings.Message.ClickedAskRemoveBank({ id: item.id }),
       ctx,
-    ).model;
+    );
+    const selected = Settings.update(
+      asked.model,
+      Settings.Message.ChangedBankReplacement({ value: replacement.id }),
+      ctx,
+    );
+    const removing = Settings.update(
+      selected.model,
+      Settings.Message.ClickedConfirmRemoveBank(),
+      ctx,
+    );
+    const wire = mockWire((request) => {
+      expect(request.method).toBe("DELETE");
+      expect(new URL(request.url).searchParams.get("replacement")).toBe(replacement.id);
+      return new Response(null, { status: 204 });
+    });
+    const removed = await run(removing.commands?.[0])
+      .then((reply) => Settings.update(removing.model, reply, ctx).model)
+      .finally(() => wire.mockRestore());
     const numbering = ctxFor({ route: { ...route, section: "numbering" } });
     const other = Settings.update(
       removed,
@@ -844,6 +918,12 @@ describe("Settings page (Screens 18-21 & More hub)", () => {
       ctx,
     ).model;
     expect(model.apiKeys).toMatchObject({ data: [existing, createdKey] });
+    model = Settings.update(
+      model,
+      Settings.Message.CreatedApiKey({ created: { key: createdKey, secret } }),
+      ctx,
+    ).model;
+    expect(model.apiKeys).toMatchObject({ data: [createdKey, existing] });
     expect(model.apiKeysForm.createdSecret).toBe(secret);
     expect(await renderText((send) => Settings.view(model, ctx, send))).toContain(secret);
 

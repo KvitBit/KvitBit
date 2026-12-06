@@ -154,6 +154,14 @@ const RemindersForm = Schema.Struct({
   saving: Schema.Boolean,
 });
 
+const WorkspaceSubmission = Schema.Union([
+  Schema.TaggedStruct("entityForm", { draft: EntityForm }),
+  Schema.TaggedStruct("taxForm", { draft: TaxRegimeForm }),
+  Schema.TaggedStruct("defaultsForm", { draft: DefaultsForm }),
+  Schema.TaggedStruct("remindersForm", { draft: RemindersForm }),
+]);
+export type WorkspaceSubmission = typeof WorkspaceSubmission.Type;
+
 const TeamForm = Schema.Struct({
   inviteEmail: Schema.String,
   inviteRole: Schema.Literals(["admin", "member", "accountant"]),
@@ -376,12 +384,7 @@ export const Message = UiSchema.TaggedEnum({
   ClickedAresLookup: {},
   GotAresResult: { result: RegistryResult },
   ClickedSaveEntity: {},
-  SavedWorkspace: {
-    data: WorkspaceDetail,
-    form: Schema.optionalKey(
-      Schema.Literals(["entityForm", "taxForm", "defaultsForm", "remindersForm"]),
-    ),
-  },
+  SavedWorkspace: { data: WorkspaceDetail, submitted: Schema.optionalKey(WorkspaceSubmission) },
 
   // Tax Regime
   ChangedTaxRegime: {
