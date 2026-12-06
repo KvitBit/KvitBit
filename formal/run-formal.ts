@@ -939,7 +939,7 @@ const selftest = Effect.fn("Formal.selftest")(function* (tools: Pick<Toolchain, 
     const good = SELFTEST_BAD_CHECKSUM.test(message) && clean;
     ok &&= good;
     lines.push(
-      `${good ? "ok  " : "FAIL"} fails closed on ${name}${good ? "" : `: ${message || "no error raised"}`}${clean ? "" : `, left ${rel(path, leftover ?? "")}`}`,
+      `${good ? "ok  " : "FAIL"} fails closed on ${name}${good ? "" : `: ${message || "no error raised"}`}${clean ? "" : `, left ${rel(path, leftover)}`}`,
     );
   });
   yield* closed("a TLA2TOOLS override with the wrong checksum", ensureJar(fake));

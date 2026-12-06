@@ -1,5 +1,5 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.6.8/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
   "vcs": {
     "enabled": true,
     "clientKind": "git",
@@ -389,6 +389,15 @@
             "withinDescribe": "test"
           }
         },
+        // Biome 2.6.9 raised these preset defaults from info to warn; keep 2.6.8 behavior.
+        "noDescendingSpecificity": "info",
+        "noProcessEnv": "info",
+        "useAtIndex": "info",
+        "useCollapsedElseIf": "info",
+        "useConsistentMethodSignatures": "info",
+        "useConsistentTypeDefinitions": "info",
+        "useExplicitLengthCheck": "info",
+        "useForOf": "info",
         "noContinue": "off",
         "noDefaultExport": "off",
         "noExcessiveClassesPerFile": "off",
@@ -433,12 +442,15 @@
         "noJsonUnsafeValues": "error"
       },
       "complexity": {
+        // Conflicts with tsconfig noPropertyAccessFromIndexSignature; info as in 2.6.8.
+        "useLiteralKeys": "info",
         "noExcessiveCognitiveComplexity": "off",
         "noExcessiveLinesPerFunction": "off",
         "noExcessiveNestedCallbacks": "off",
         "useMaxParams": "off"
       },
       "performance": {
+        "noAwaitInLoops": "info",
         "noJsxPropsBind": "off",
         "noNamespaceImport": "off",
         "noBarrelFile": "off",
