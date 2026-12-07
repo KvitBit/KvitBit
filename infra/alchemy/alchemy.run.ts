@@ -68,8 +68,8 @@ const gcsStateLayer = Layer.unwrap(
     if (Option.isSome(passphrase)) {
       return encryptedState(passphrase.value).pipe(Layer.provide(state));
     }
-    if (config.manageNeonProject === true) {
-      return yield* Effect.die("ALCHEMY_STATE_PASSPHRASE is required to manage Neon");
+    if (config.manageNeonProject === true || config.edge?.provider === "cloudflare") {
+      return yield* Effect.die("ALCHEMY_STATE_PASSPHRASE is required to manage Neon or Cloudflare");
     }
     return encryptedState().pipe(Layer.provide(state));
   }).pipe(Effect.orDie),

@@ -70,6 +70,7 @@ import {
   BLOB_DRIVERS,
   BOT_PROTECTION_MODES,
   composeRuntimeEnvLayers,
+  EDGE_PROVIDERS,
   EMAIL_MODES,
   FORBIDDEN_OPT_OUT_ENV_VARS,
   KVITBIT_ENVS,
@@ -332,6 +333,7 @@ describe("verify-deploy-config: finite domain size guards", () => {
     expect(PROD_EMAIL_MODES).toEqual(["resend", "smtp", "resend+smtp"]);
     expect(RESOLVED_EMAIL_MODES).toEqual(["resend", "smtp", "resend+smtp", "capture", "console"]);
     expect(BLOB_DRIVERS).toEqual(["gcs", "local"]);
+    expect(EDGE_PROVIDERS).toEqual(["gcp", "cloudflare"]);
     expect(BOT_PROTECTION_MODES).toEqual(["altcha", "none", "disabled"]);
     expect(PROD_BOT_PROTECTION_MODES).toEqual(["altcha"]);
     expect(RESOLVED_BOT_PROTECTION_MODES).toEqual(["altcha", "none"]);
@@ -2042,6 +2044,121 @@ describe("verify-deploy-config: deploy.yml preflight & 3-layer soundness", () =>
     ALCHEMY_STATE_BUCKET: "alchemy-state-kvitbit-prod",
   } as const;
 
+  const edgeDeployEnv = {
+    ...BASE_GCP_ENV,
+    KVITBIT_STAGE: "prod",
+    APP_ORIGIN: "https://kvitbit.com",
+    EMAIL_FROM: "Kvitbit <noreply@kvitbit.com>",
+    KVITBIT_EDGE_DOMAINS: "kvitbit.com",
+    KVITBIT_ENABLE_RESEND_SECRET: "true",
+    KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",
+  };
+
+  test("checks Cloudflare credentials and canonical host only for the Cloudflare deploy", () => {
+    const providers = [undefined, " ", "gcp", "cloudflare", "unknown"] as const;
+    const accounts = [undefined, "invalid", Str.repeat(32)("0")] as const;
+    const tokens = [undefined, "  ", "test-cloudflare-api-token"] as const;
+    const origins = [edgeDeployEnv.APP_ORIGIN, "https://other.example"] as const;
+
+    let checked = 0;
+    for (const provider of providers) {
+      for (const account of accounts) {
+        for (const token of tokens) {
+          for (const origin of origins) {
+            checked++;
+            const validCloudflare =
+              account === accounts[2] && token === tokens[2] && origin === origins[0];
+            const expected =
+              provider !== "unknown" && (provider !== "cloudflare" || validCloudflare);
+            const actual = validateDeployPreflight({
+              ...edgeDeployEnv,
+              APP_ORIGIN: origin,
+              KVITBIT_EDGE_PROVIDER: provider,
+              CLOUDFLARE_ACCOUNT_ID: account,
+              CLOUDFLARE_API_TOKEN: token,
+            });
+            expect(
+              actual.ok,
+              `${provider}/${accounts.indexOf(account)}/${tokens.indexOf(token)}/${origin}`,
+            ).toBe(expected);
+          }
+        }
+      }
+    }
+    expect(checked).toBe(90);
+  });
+
+  test("accepted edge modes wire the origin secret only to Cloudflare HTTP", async () => {
+    const secretName = "KVITBIT_EDGE_ORIGIN_SECRET";
+    for (const provider of [undefined, "gcp", "cloudflare"] as const) {
+      const deployEnv = {
+        ...edgeDeployEnv,
+        KVITBIT_EDGE_PROVIDER: provider,
+        CLOUDFLARE_ACCOUNT_ID: provider === "cloudflare" ? Str.repeat(32)("0") : undefined,
+        CLOUDFLARE_API_TOKEN: provider === "cloudflare" ? "test-cloudflare-api-token" : undefined,
+      };
+      expect(validateDeployPreflight(deployEnv).ok).toBe(true);
+      const stackEnv = {
+        ...deployEnv,
+        KVITBIT_APP_ORIGIN: deployEnv.APP_ORIGIN,
+        KVITBIT_EMAIL_FROM: deployEnv.EMAIL_FROM,
+        KVITBIT_IMAGE_DIGEST: SAMPLE_DIGEST,
+        KVITBIT_EDGE_ORIGIN_SECRET: provider === "cloudflare" ? "test-origin-secret" : undefined,
+      };
+      const stackProvider = ConfigProvider.fromEnv({
+        env: EffectRecord.filter(stackEnv, (value) => value !== undefined),
+      });
+      const config = await Effect.runPromise(
+        loadStackConfig.pipe(Effect.provide(ConfigProvider.layer(stackProvider))),
+      );
+      const serverEnv: Record<string, string> = {};
+      for (const { name, value } of serverPlainEnv({
+        config,
+        buckets: {
+          blobsBucket: config.blobsBucket,
+          mobileAssetsBucket: config.mobileAssetsBucket,
+        },
+      })) {
+        serverEnv[name] = value;
+      }
+      expect(serverEnv[secretName]).toBeUndefined();
+      for (const { name } of serverSecretEnv(config)) {
+        serverEnv[name] = materializeSecretValue(name);
+      }
+
+      const workerEnv: Record<string, string> = {};
+      const runner = buildRunnerWorkerConfig({ config });
+      for (const { name, value } of runner.plainEnv) workerEnv[name] = value;
+      for (const { environmentVariable } of runner.secrets) {
+        workerEnv[environmentVariable] = materializeSecretValue(environmentVariable);
+      }
+      const server = validateServerRuntimeEnv(serverEnv, "server");
+      expect(server.ok ? server.value.edge.provider : server.error.message).toBe(provider ?? "gcp");
+      const serverProvider = ConfigProvider.layer(ConfigProvider.fromEnv({ env: serverEnv }));
+      const httpEdge = await Effect.runPromise(
+        Effect.map(HttpConfig, (httpConfig) => httpConfig.edge).pipe(
+          Effect.provide(HttpConfigLive.pipe(Layer.provide(serverProvider))),
+        ),
+      );
+      expect(httpEdge.provider).toBe(provider ?? "gcp");
+      expect(httpEdge.provider === "cloudflare" && httpEdge.originSecret !== undefined).toBe(
+        provider === "cloudflare",
+      );
+      expect(EffectRecord.has(serverEnv, secretName)).toBe(provider === "cloudflare");
+      expect(workerEnv[secretName]).toBeUndefined();
+      expect(validateServerRuntimeEnv(workerEnv, "worker").ok).toBe(true);
+
+      const withoutOriginSecret = {
+        ...config,
+        secrets: Arr.filter(
+          config.secrets,
+          ({ environmentVariable }) => environmentVariable !== secretName,
+        ),
+      };
+      expect(validateStackConfigSync(withoutOriginSecret).ok).toBe(provider !== "cloudflare");
+    }
+  });
+
   test("validateDeployPreflight matches oracle across all 423,360 states and proves 3-layer soundness", () => {
     const deployModes = [
       { label: "normal", foundation: "false", feedback: "false" },
@@ -3031,5 +3148,83 @@ describe("verify-deploy-config: webhook configuration", () => {
     }
     // 5 envs x 4 modes x 2 key states, minus production console/capture (4) and keyless http (1).
     expect(built).toBe(40 - 4 - 1);
+  });
+});
+
+describe("verify-deploy-config: runtime edge origin trust", () => {
+  test("requires the shared secret for production Cloudflare HTTP only", async () => {
+    const modes = [undefined, " ", "gcp", "cloudflare", "unknown"] as const;
+    const secrets = [undefined, "  ", "test-origin-secret"] as const;
+    const base = {
+      APP_ORIGIN: "https://kvitbit.com",
+      DATABASE_URL: "postgres://test",
+      BETTER_AUTH_SECRET: "test-auth-secret",
+      KVITBIT_BLOB_DRIVER: "gcs",
+      KVITBIT_BLOB_BUCKET: "test-blobs",
+      KVITBIT_EMAIL_MODE: "resend",
+      EMAIL_FROM: "Kvitbit <noreply@kvitbit.com>",
+      RESEND_API_KEY: "test-resend-key",
+      ALTCHA_HMAC_KEY: "test-altcha-key",
+    };
+
+    let checked = 0;
+    for (const env of SPEC_ENVS) {
+      for (const workload of SERVER_WORKLOADS) {
+        for (const mode of modes) {
+          for (const secret of secrets) {
+            checked++;
+            const variables = {
+              ...base,
+              KVITBIT_ENV: env,
+              KVITBIT_EDGE_PROVIDER: mode,
+              KVITBIT_EDGE_ORIGIN_SECRET: secret,
+            };
+            const missing =
+              env === "production" &&
+              workload === "server" &&
+              mode === "cloudflare" &&
+              secret !== secrets[2];
+            const expectedField =
+              mode === "unknown"
+                ? "KVITBIT_EDGE_PROVIDER"
+                : missing
+                  ? "KVITBIT_EDGE_ORIGIN_SECRET"
+                  : undefined;
+            const label = `${env}/${workload}/${mode}/secret=${secret === secrets[2]}`;
+            const pure = validateServerRuntimeEnv(variables, workload);
+            expect(pure.ok ? undefined : pure.error.field, label).toBe(expectedField);
+            const edge = pure.ok ? pure.value.edge : undefined;
+            expect(edge?.provider, label).toBe(
+              expectedField === undefined
+                ? mode === "cloudflare"
+                  ? "cloudflare"
+                  : "gcp"
+                : undefined,
+            );
+            expect(edge?.provider === "cloudflare" && edge.originSecret !== undefined, label).toBe(
+              mode === "cloudflare" && workload === "server" && secret === secrets[2],
+            );
+
+            const live = await Effect.runPromise(
+              loadBootRuntimeConfig(workload).pipe(
+                Effect.provide(
+                  ConfigProvider.layer(
+                    ConfigProvider.fromEnv({
+                      env: EffectRecord.filter(variables, (value) => value !== undefined),
+                    }),
+                  ),
+                ),
+                Effect.result,
+              ),
+            );
+            expect(live._tag, label).toBe(expectedField === undefined ? "Success" : "Failure");
+            expect(live._tag === "Failure" ? String(live.failure) : "", label).toContain(
+              expectedField ?? "",
+            );
+          }
+        }
+      }
+    }
+    expect(checked).toBe(150);
   });
 });

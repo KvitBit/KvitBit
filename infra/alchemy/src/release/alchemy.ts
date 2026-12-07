@@ -175,14 +175,6 @@ const edgeCutoverEnabled = config(
   Config.Boolean("KVITBIT_EDGE_CUTOVER").pipe(Config.withDefault(false)),
 );
 
-const presentOr = (value: string | undefined, fallback: string) => {
-  const trimmed = Str.trim(value ?? "");
-  return trimmed === "" ? fallback : trimmed;
-};
-
-export const releaseEdgeProvider = (release: ReleaseManifest) =>
-  presentOr(Option.getOrUndefined(Record.get(release.inputs, "KVITBIT_EDGE_PROVIDER")), "gcp");
-
 const runRelease = Effect.fn(function* (
   stage: string,
   action: "seal" | "verify" | "plan" | "apply" | "adopt",
@@ -200,6 +192,15 @@ const runRelease = Effect.fn(function* (
     return yield* failure("Release manifest must record its effective configuration fingerprint");
   }
   const edgeActivation = !staged && action === "apply" && (yield* edgeCutoverEnabled);
+  // A cutover's public smoke can outlive the access token minted at job startup.
+  const runner = edgeActivation
+    ? [
+        "bash",
+        "-ec",
+        'GOOGLE_ACCESS_TOKEN="$(gcloud auth print-access-token)"; export GOOGLE_ACCESS_TOKEN; exec "$@"',
+        "kvitbit-alchemy",
+      ]
+    : [];
   const overrides = Arr.map(
     Record.toEntries({
       ...replayInputs(release),
@@ -227,6 +228,7 @@ const runRelease = Effect.fn(function* (
       "env",
       ...Arr.flatMap([...replayKeys(release)], (key) => ["-u", key]),
       ...overrides,
+      ...runner,
       "bun",
       "--no-env-file",
       "src/release/native-release.ts",
@@ -239,3 +241,11 @@ const runRelease = Effect.fn(function* (
     { cwd: new URL("../../", import.meta.url).pathname, label: `Alchemy release ${action}` },
   );
 });
+
+const presentOr = (value: string | undefined, fallback: string) => {
+  const trimmed = Str.trim(value ?? "");
+  return trimmed === "" ? fallback : trimmed;
+};
+
+export const releaseEdgeProvider = (release: ReleaseManifest) =>
+  presentOr(Option.getOrUndefined(Record.get(release.inputs, "KVITBIT_EDGE_PROVIDER")), "gcp");
