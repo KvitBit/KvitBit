@@ -91,6 +91,7 @@ const markdown = [
   "/legal/terms.md",
 ];
 const skillPath = "/.well-known/agent-skills/kvitbit-invoicing/SKILL.md";
+const skillDescriptionLine = /^description: ([^\n]+)$/m;
 const endpoints = [
   ...Arr.map(markdown, (path) => [path, "text/markdown"] as const),
   ["/llms.txt", "text/markdown"],
@@ -137,14 +138,54 @@ test("discovery routes take precedence over static mounts for GET and HEAD", () 
     const skills = await (await request("/.well-known/agent-skills/index.json")).json();
     const skill = await (await request(skillPath)).arrayBuffer();
     const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", skill)).toHex();
+    const skillMarkdown = new TextDecoder().decode(skill);
+    const description = Str.match(skillMarkdown, skillDescriptionLine).pipe(
+      Option.getOrUndefined,
+    )?.[1];
+    expect(description).toContain("Use this skill when asked to draft a Czech invoice or proforma");
+    expect(description).toContain("general bookkeeping outside Kvitbit");
     expect(skills).toMatchObject({
       $schema: "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
-      skills: [{ url: origin + skillPath, digest: `sha256:${digest}` }],
+      skills: [
+        {
+          description,
+          url: origin + skillPath,
+          digest: `sha256:${digest}`,
+        },
+      ],
     });
+    expect(skillMarkdown).toContain("## When to use this skill\n");
+    expect(skillMarkdown).toContain('"look up this IČO in ARES"');
+    expect(skillMarkdown).toContain("For general bookkeeping or work in another accounting app");
     expect(await (await request("/llms.txt")).text()).toContain(`Base URL: ${origin}/`);
     expect(await (await request("/llms-full.txt")).text()).toContain(
       "kvitbit_create_invoice_draft",
     );
+  }));
+
+test("publishes when to use Kvitbit and how to connect in both discovery files", () =>
+  withSite("production", async (request) => {
+    const discoveryFiles = await Promise.all(
+      Arr.map(["/llms.txt", "/llms-full.txt"], async (path) => (await request(path)).text()),
+    );
+    for (const discovery of discoveryFiles) {
+      const [, whenToUse = ""] = Str.split(discovery, "## When to use Kvitbit\n");
+      const [section] = Str.split(whenToUse, "\n## ");
+      for (const guidance of [
+        "VAT payers or non-VAT payers",
+        "proformas, payment tax documents for VAT advances, or credit notes",
+        "IČO in ARES",
+        "record expenses",
+        "reports as CSV",
+        "QR Platba for CZK payments or EPC QR for EUR payments",
+        `[Remote MCP](${origin}/mcp) over Streamable HTTP`,
+        "OAuth for the target workspace",
+        "sign in and select the workspace to use the available [WebMCP tools]",
+        `[REST API](${origin}/api/v1/openapi.json) with a scoped API key`,
+      ]) {
+        expect(section).toContain(guidance);
+      }
+    }
   }));
 
 test("publishes the REST versioning policy in discovery and public docs", () =>
