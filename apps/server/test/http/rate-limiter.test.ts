@@ -190,14 +190,16 @@ describe("Shared HTTP/MCP trailing sliding-window RateLimiter", () => {
     );
     expect(statuses).toEqual(Array.from({ length: 118 }, () => 200));
 
-    const blocked = await app.fetch("/api/v1/docs", { headers: { origin } });
-    expect(blocked.status).toBe(429);
-    expect(blocked.headers.get("access-control-allow-origin")).toBe(origin);
-    expect(blocked.headers.get("x-request-id")).not.toBeNull();
-    expect(blocked.headers.get("ratelimit")).toBe('"public-metadata";a=0;w=60');
-    expect(blocked.headers.get("ratelimit-policy")).toBe('"public-metadata";q=120;w=60');
-    expect(blocked.headers.get("retry-after")).toBe("60");
-    expect(await blocked.json()).toEqual({ _tag: "RateLimited", retryAfterSeconds: 60 });
+    for (const path of ["/api/v1/config", "/api/v1/docs", "/api/v1/openapi.json"]) {
+      const blocked = await app.fetch(path, { headers: { origin } });
+      expect(blocked.status).toBe(429);
+      expect(blocked.headers.get("access-control-allow-origin")).toBe(origin);
+      expect(blocked.headers.get("x-request-id")).not.toBeNull();
+      expect(blocked.headers.get("ratelimit")).toBe('"public-metadata";a=0;w=60');
+      expect(blocked.headers.get("ratelimit-policy")).toBe('"public-metadata";q=120;w=60');
+      expect(blocked.headers.get("retry-after")).toBe("60");
+      expect(await blocked.json()).toEqual({ _tag: "RateLimited", retryAfterSeconds: 60 });
+    }
   });
 
   test("HTTP edge routes return 429 with Retry-After over a trailing sliding window", async () => {
