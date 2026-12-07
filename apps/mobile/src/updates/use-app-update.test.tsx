@@ -9,7 +9,9 @@ import * as appVersion from "./app-version";
 import { expoUpdatesStandIn } from "./expo-updates-stand-in";
 
 mock.module("expo-updates", () => expoUpdatesStandIn);
+const Updates = await import("expo-updates");
 const { useAppUpdate } = await import("./use-app-update");
+const { useLaunchUpdate } = await import("./use-launch-update");
 
 const release = {
   version: "2.0.0",
@@ -29,8 +31,18 @@ const required: UpgradeRequired = {
 };
 
 // biome-ignore lint/style/useComponentExportOnlyModules: Test-only hook fixture.
-function Probe({ requirement }: { readonly requirement?: UpgradeRequired }) {
-  const update = useAppUpdate({ initialReadyUpdate: undefined, requirement });
+function Probe({
+  requirement,
+  launchSettled,
+}: {
+  readonly requirement?: UpgradeRequired;
+  readonly launchSettled?: boolean;
+}) {
+  const update = useAppUpdate({
+    initialReadyUpdate: undefined,
+    requirement,
+    launchSettled,
+  });
   return (
     <div>
       <output data-state={`${update.prompt?.kind ?? "none"}:${update.activity.kind}`} />
@@ -39,6 +51,31 @@ function Probe({ requirement }: { readonly requirement?: UpgradeRequired }) {
         <button type="button" aria-label="Download in browser" onClick={update.fallback} />
       )}
     </div>
+  );
+}
+
+// biome-ignore lint/style/useComponentExportOnlyModules: Test-only hook fixture.
+function LaunchProbe({
+  requirement,
+  downloadTimeoutMs,
+}: {
+  readonly requirement?: UpgradeRequired;
+  readonly downloadTimeoutMs?: number;
+}) {
+  const launch = useLaunchUpdate({
+    blocked: requirement?.reason === "native",
+    downloadTimeoutMs,
+    enabled: true,
+  });
+  const update = useAppUpdate({
+    initialReadyUpdate: launch.lateReadyUpdate,
+    requirement,
+    launchSettled: launch.settled,
+  });
+  return (
+    <output
+      data-launch={`${launch.phase}:${launch.settled ? "settled" : "running"}:${update.activity.kind}`}
+    />
   );
 }
 
@@ -182,11 +219,158 @@ describe("mobile update controller", () => {
       fixture.restore();
     }
   });
+  test("autonomously fetches and reloads a required JS update without user action", async () => {
+    const fixture = nativeFixture(null, false);
+    const manifest = {
+      id: "ota-required-1",
+      createdAt: "2026-12-07T00:00:00.000Z",
+      runtimeVersion: "1.0.0",
+      launchAsset: {
+        hash: "abc",
+        key: "bundle",
+        contentType: "application/javascript",
+        url: "https://example.invalid/bundle.js",
+      },
+      assets: [],
+      metadata: {},
+    };
+    const check = spyOn(Updates, "checkForUpdateAsync").mockResolvedValue({
+      isAvailable: true,
+      isRollBackToEmbedded: false,
+      manifest,
+      reason: undefined,
+    });
+    const fetchUpdate = spyOn(Updates, "fetchUpdateAsync").mockResolvedValue({
+      isNew: true,
+      isRollBackToEmbedded: false,
+      manifest,
+    });
+    const reload = spyOn(Updates, "reloadAsync").mockResolvedValue(undefined);
+    try {
+      await root.render(
+        <Probe requirement={{ ...required, reason: "js" }} launchSettled={false} />,
+      );
+      expect(check).not.toHaveBeenCalled();
+      expect(reload).not.toHaveBeenCalled();
+      await root.render(<Probe requirement={{ ...required, reason: "js" }} launchSettled={true} />);
+      await waitForRender({
+        check: () => reload.mock.calls.length === 1,
+        attempts: 100,
+        label: "automatic OTA reload",
+      });
+      expect(check).toHaveBeenCalledTimes(1);
+      expect(fetchUpdate).toHaveBeenCalledTimes(1);
+      expect(fixture.calls).toEqual([]);
+    } finally {
+      check.mockRestore();
+      fetchUpdate.mockRestore();
+      reload.mockRestore();
+      await root.render(null);
+      fixture.restore();
+    }
+  });
+  test("waits for a slow cold-start download before applying a required JS update without duplicate fetches", async () => {
+    const fixture = nativeFixture(null, false);
+    const manifest = {
+      id: "ota-slow-1",
+      createdAt: "2026-12-07T00:00:00.000Z",
+      runtimeVersion: "1.0.0",
+      launchAsset: {
+        hash: "abc",
+        key: "bundle",
+        contentType: "application/javascript",
+        url: "https://example.invalid/bundle.js",
+      },
+      assets: [],
+      metadata: {},
+    };
+    const pendingFetch = Promise.withResolvers<{
+      readonly isNew: true;
+      readonly isRollBackToEmbedded: false;
+      readonly manifest: typeof manifest;
+    }>();
+    const check = spyOn(Updates, "checkForUpdateAsync").mockResolvedValue({
+      isAvailable: true,
+      isRollBackToEmbedded: false,
+      manifest,
+      reason: undefined,
+    });
+    const fetchUpdate = spyOn(Updates, "fetchUpdateAsync").mockImplementation(
+      () => pendingFetch.promise,
+    );
+    const reload = spyOn(Updates, "reloadAsync").mockResolvedValue(undefined);
+    try {
+      await root.render(
+        <LaunchProbe requirement={{ ...required, reason: "js" }} downloadTimeoutMs={5} />,
+      );
+      await waitForRender({
+        check: () =>
+          root.container().querySelector("output")?.getAttribute("data-launch") ===
+          "done:running:idle",
+        attempts: 100,
+        label: "background download phase after timeout",
+      });
+      expect(check).toHaveBeenCalledTimes(1);
+      expect(fetchUpdate).toHaveBeenCalledTimes(1);
+      expect(reload).not.toHaveBeenCalled();
+
+      await act(() => {
+        pendingFetch.resolve({ isNew: true, isRollBackToEmbedded: false, manifest });
+      });
+      await waitForRender({
+        check: () => reload.mock.calls.length === 1,
+        attempts: 100,
+        label: "automatic reload after slow cold-start download",
+      });
+      expect(check).toHaveBeenCalledTimes(1);
+      expect(fetchUpdate).toHaveBeenCalledTimes(1);
+      expect(root.container().querySelector("output")?.getAttribute("data-launch")).toBe(
+        "done:settled:idle",
+      );
+    } finally {
+      check.mockRestore();
+      fetchUpdate.mockRestore();
+      reload.mockRestore();
+      await root.render(null);
+      fixture.restore();
+    }
+  });
+  test("marks launch settled when a native requirement interrupts an in-flight launch check", async () => {
+    const fixture = nativeFixture(null, false);
+    const pendingCheck =
+      Promise.withResolvers<Awaited<ReturnType<typeof Updates.checkForUpdateAsync>>>();
+    const check = spyOn(Updates, "checkForUpdateAsync").mockImplementation(
+      () => pendingCheck.promise,
+    );
+    try {
+      await root.render(<LaunchProbe />);
+      expect(root.container().querySelector("output")?.getAttribute("data-launch")).toBe(
+        "checking:running:idle",
+      );
+      await root.render(<LaunchProbe requirement={required} />);
+      await waitForRender({
+        check: () =>
+          root.container().querySelector("output")?.getAttribute("data-launch") ===
+          "checking:settled:idle",
+        attempts: 100,
+        label: "settled after native requirement blocks launch",
+      });
+    } finally {
+      pendingCheck.resolve({
+        isAvailable: false,
+        isRollBackToEmbedded: true,
+        manifest: undefined,
+        reason: undefined,
+      });
+      check.mockRestore();
+      await root.render(null);
+      fixture.restore();
+    }
+  });
   test("offers the Android download page if a required JS update is unavailable", async () => {
     const fixture = nativeFixture(null, false);
     try {
       await root.render(<Probe requirement={{ ...required, reason: "js" }} />);
-      await pressUpdate();
       await waitForState("none:error");
       expect(root.container().querySelector('[aria-label="Download in browser"]')).not.toBeNull();
       expect(fixture.calls).toEqual([]);

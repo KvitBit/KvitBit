@@ -1,7 +1,7 @@
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Updates from "expo-updates";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, Platform } from "react-native";
 import { apiOrigin } from "../config/env";
 import { forkMobileEffect } from "../runtime/request-intent";
@@ -92,15 +92,40 @@ function useOptionalApk(updater: ApkUpdater | undefined, offer: NativeUpdateOffe
   return prepared === offer ? prepared : undefined;
 }
 
+function useAutoRequiredJsUpdate({
+  requirement,
+  launchSettled,
+  apply,
+}: {
+  readonly requirement: UpgradeRequired | undefined;
+  readonly launchSettled: boolean;
+  readonly apply: () => void;
+}) {
+  const attempted = useRef(false);
+  const runApply = useEffectEvent(apply);
+
+  useEffect(() => {
+    if (requirement?.reason !== "js") {
+      attempted.current = false;
+      return;
+    }
+    if (!launchSettled || attempted.current) return;
+    attempted.current = true;
+    runApply();
+  }, [requirement?.reason, launchSettled]);
+}
+
 export const useRequiredUpdate = () =>
   useSyncExternalStore(subscribeUpgradeRequired, getUpgradeRequired, serverRequirement);
 
 export function useAppUpdate({
   initialReadyUpdate,
   requirement,
+  launchSettled = true,
 }: {
   readonly initialReadyUpdate: ReadyUpdate | undefined;
   readonly requirement: UpgradeRequired | undefined;
+  readonly launchSettled?: boolean | undefined;
 }) {
   const [{ updater, versionCode, managedBy }] = useState(() => {
     const info = readAndroidAppInfo();
@@ -112,6 +137,7 @@ export function useAppUpdate({
   });
   useMobileConfigCheck();
   const { release, readyUpdate, setRelease } = useReleaseChecks(versionCode, initialReadyUpdate);
+  const currentReadyUpdate = nextReadyUpdate(initialReadyUpdate, readyUpdate);
   const optionalApk = useOptionalApk(
     updater,
     managedBy === null && requirement === undefined ? release : undefined,
@@ -119,7 +145,7 @@ export function useAppUpdate({
   const [dismissals, setDismissals] = useState(noUpdatePromptDismissals);
   const prompt = selectUpdatePrompt({
     nativeUpdate: optionalApk,
-    readyUpdate,
+    readyUpdate: currentReadyUpdate,
     runsEmbeddedUpdate: Updates.isEmbeddedLaunch,
     dismissals,
   });
@@ -134,10 +160,15 @@ export function useAppUpdate({
     origin,
     latestReleaseUrl,
   });
+  useAutoRequiredJsUpdate({
+    requirement,
+    launchSettled,
+    apply: () => actions.applyRequiredJs(currentReadyUpdate),
+  });
   return {
     activity: actions.activity,
     prompt,
-    accept: () => actions.accept(prompt, readyUpdate),
+    accept: () => actions.accept(prompt, currentReadyUpdate),
     dismiss: () => {
       if (prompt === undefined) return;
       actions.clear();
