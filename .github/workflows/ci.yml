@@ -208,7 +208,19 @@ jobs:
           key: ${{ runner.os }}-playwright-${{ hashFiles('bun.lock') }}
       - run: bun install --frozen-lockfile
       - name: Build web and Expo PWA
-        run: bun run build
+        # The Docker builder has no Node.js: its `node` is a symlink to Bun, so
+        # `expo export` loads app.config.ts under Bun. Shadow setup-node the same
+        # way here so Bun-only build regressions fail in PR CI (#403).
+        run: |
+          shim="$RUNNER_TEMP/node-is-bun"
+          mkdir -p "$shim"
+          ln -sf "$(command -v bun)" "$shim/node"
+          export PATH="$shim:$PATH"
+          if [ "$(node -p 'typeof Bun')" != object ]; then
+            echo "::error::node does not resolve to Bun" >&2
+            exit 1
+          fi
+          bun run build
         env:
           EXPO_NO_TELEMETRY: "1"
       - name: Install Chromium for the production server
