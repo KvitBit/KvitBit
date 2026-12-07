@@ -5,6 +5,7 @@
 import {
   ContactDefaults,
   type ContactView,
+  EmailTexts,
   type ExpenseSummary,
   type ExpenseView,
   IsoDate,
@@ -101,6 +102,7 @@ export const ContactDefaultsRecord = Schema.Struct({
   preferredSeriesByKind: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)),
   defaultNote: Schema.optionalKey(Schema.String),
   reminderPolicy: Schema.optionalKey(ReminderPolicyRecord),
+  emailTexts: Schema.optionalKey(EmailTexts),
 });
 export type ContactDefaultsRecord = typeof ContactDefaultsRecord.Type;
 
@@ -504,6 +506,8 @@ const parseContactDefaults = (def: ReturnType<typeof asRecord>): ContactDefaults
       ? { preferredSeriesByKind: Rec.fromEntries(seriesEntries) }
       : undefined;
   const note = readString(def["defaultNote"]) ? { defaultNote: def["defaultNote"] } : undefined;
+  const emailTextsOpt = Schema.decodeUnknownOption(EmailTexts)(def["emailTexts"]);
+  const emailTexts = Option.isSome(emailTextsOpt) ? { emailTexts: emailTextsOpt.value } : undefined;
   const reminders = reminderPolicy === undefined ? undefined : { reminderPolicy };
   return {
     ...currency,
@@ -512,6 +516,7 @@ const parseContactDefaults = (def: ReturnType<typeof asRecord>): ContactDefaults
     ...method,
     ...series,
     ...note,
+    ...emailTexts,
     ...reminders,
   };
 };

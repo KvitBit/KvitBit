@@ -235,6 +235,10 @@ const ContactEditor = Schema.Struct({
   dueDaysOverride: Schema.String,
   paymentMethodOverride: Schema.String,
   defaultNoteOverride: Schema.String,
+  emailDocSubject: Schema.String,
+  emailDocBody: Schema.String,
+  emailRemSubject: Schema.String,
+  emailRemBody: Schema.String,
   reminderMode: Schema.Literals(["inherit", "disabled", "custom"]),
   reminderOffsets: Schema.String,
   idempotencyKey: Schema.String,
@@ -341,6 +345,10 @@ export const Message = UiSchema.TaggedEnum({
       "dueDaysOverride",
       "paymentMethodOverride",
       "defaultNoteOverride",
+      "emailDocSubject",
+      "emailDocBody",
+      "emailRemSubject",
+      "emailRemBody",
       "reminderOffsets",
     ]),
     value: Schema.String,
@@ -363,6 +371,10 @@ export const Message = UiSchema.TaggedEnum({
       "dueDaysOverride",
       "paymentMethodOverride",
       "defaultNoteOverride",
+      "emailDocSubject",
+      "emailDocBody",
+      "emailRemSubject",
+      "emailRemBody",
     ]),
   },
   ClickedLookupAres: {},
@@ -542,41 +554,60 @@ const refreshAresCommand = (workspaceId: string, ico: string): PageCommand<Messa
     ),
   );
 
-const contactDefaultsFromEditor = (ed: ContactEditor): ContactDefaults => {
-  const dueDaysOpt = optInt(ed.dueDaysOverride);
+const buildEmailTextEntry = (subject: string, body: string) => {
+  const s = Str.trim(subject);
+  const b = Str.trim(body);
+  if (s !== "" && b !== "") return { subject: s, body: b };
+  if (s !== "") return { subject: s };
+  if (b !== "") return { body: b };
+  return undefined;
+};
+
+const buildOptionalEmailTexts = (ed: ContactEditor) => {
+  const doc = buildEmailTextEntry(ed.emailDocSubject, ed.emailDocBody);
+  const rem = buildEmailTextEntry(ed.emailRemSubject, ed.emailRemBody);
+  if (doc === undefined && rem === undefined) return undefined;
+  const lang = ed.languageOverride === "en" ? "en" : "cs";
+  if (doc !== undefined && rem !== undefined) {
+    return { emailTexts: { document: { [lang]: doc }, reminder: { [lang]: rem } } };
+  }
+  if (doc !== undefined) return { emailTexts: { document: { [lang]: doc } } };
+  return { emailTexts: { reminder: { [lang]: rem } } };
+};
+
+const reminderPolicyFromEditor = (ed: ContactEditor): ContactDefaults["reminderPolicy"] => {
+  if (ed.reminderMode === "disabled") return { mode: "disabled" };
+  if (ed.reminderMode !== "custom") return { mode: "inherit" };
   const offsets = Arr.filter(
     Arr.map(Str.split(ed.reminderOffsets, ","), (s) => Number(Str.trim(s))),
     (n) => Number.isInteger(n) && n >= 0,
   );
+  return { mode: "custom", offsetsDays: offsets };
+};
 
-  const reminderPolicy: ContactDefaults["reminderPolicy"] =
-    ed.reminderMode === "disabled"
-      ? { mode: "disabled" }
-      : ed.reminderMode === "custom"
-        ? { mode: "custom", offsetsDays: offsets }
-        : { mode: "inherit" };
-
-  const currency =
-    ed.currencyOverride === "" ? undefined : { currency: CurrencyCode.make(ed.currencyOverride) };
-  const language =
-    ed.languageOverride === "cs" || ed.languageOverride === "en"
-      ? ({ language: ed.languageOverride } as const)
-      : undefined;
-  const dueDays = Option.isSome(dueDaysOpt) ? { dueDays: dueDaysOpt.value } : undefined;
-  const method = Schema.is(PaymentMethod)(ed.paymentMethodOverride)
-    ? { paymentMethod: ed.paymentMethodOverride }
-    : undefined;
+const billingOverridesFromEditor = (ed: ContactEditor) => {
+  const dueDaysOpt = optInt(ed.dueDaysOverride);
   const note = Str.trim(ed.defaultNoteOverride);
-  const defaultNote = note === "" ? undefined : { defaultNote: note };
   return {
-    ...currency,
-    ...language,
-    ...dueDays,
-    ...method,
-    ...defaultNote,
-    reminderPolicy,
+    ...(ed.currencyOverride === ""
+      ? undefined
+      : { currency: CurrencyCode.make(ed.currencyOverride) }),
+    ...(ed.languageOverride === "cs" || ed.languageOverride === "en"
+      ? ({ language: ed.languageOverride } as const)
+      : undefined),
+    ...(Option.isSome(dueDaysOpt) ? { dueDays: dueDaysOpt.value } : undefined),
+    ...(Schema.is(PaymentMethod)(ed.paymentMethodOverride)
+      ? { paymentMethod: ed.paymentMethodOverride }
+      : undefined),
+    ...(note === "" ? undefined : { defaultNote: note }),
   };
 };
+
+const contactDefaultsFromEditor = (ed: ContactEditor): ContactDefaults => ({
+  ...billingOverridesFromEditor(ed),
+  ...buildOptionalEmailTexts(ed),
+  reminderPolicy: reminderPolicyFromEditor(ed),
+});
 
 const buildContactPayload = (ed: ContactEditor): ContactInput => {
   const roles: Array<ContactRoleLiteral> = [];
@@ -676,6 +707,10 @@ const emptyEditor = (): ContactEditor => ({
   dueDaysOverride: "",
   paymentMethodOverride: "",
   defaultNoteOverride: "",
+  emailDocSubject: "",
+  emailDocBody: "",
+  emailRemSubject: "",
+  emailRemBody: "",
   reminderMode: "inherit",
   reminderOffsets: "7, 14",
   idempotencyKey: newIdempotencyKey("cnt"),
@@ -710,6 +745,14 @@ const editorFromContact = (c: ContactRecord): ContactEditor => {
     dueDaysOverride: c.defaults.dueDays === undefined ? "" : String(c.defaults.dueDays),
     paymentMethodOverride: textOrEmpty(c.defaults.paymentMethod),
     defaultNoteOverride: textOrEmpty(c.defaults.defaultNote),
+    emailDocSubject: textOrEmpty(
+      c.defaults.emailTexts?.document?.[c.defaults.language ?? "cs"]?.subject,
+    ),
+    emailDocBody: textOrEmpty(c.defaults.emailTexts?.document?.[c.defaults.language ?? "cs"]?.body),
+    emailRemSubject: textOrEmpty(
+      c.defaults.emailTexts?.reminder?.[c.defaults.language ?? "cs"]?.subject,
+    ),
+    emailRemBody: textOrEmpty(c.defaults.emailTexts?.reminder?.[c.defaults.language ?? "cs"]?.body),
     reminderMode: rp.mode,
     reminderOffsets:
       rp.mode === "custom" ? Arr.join(Arr.map(rp.offsetsDays, String), ", ") : "7, 14",
@@ -2129,6 +2172,30 @@ const viewContactEditBilling = (
       label={tr.t("contacts.editor.defaults.note")}
       value={ed.defaultNoteOverride}
       onInput={(value) => send(Message.ChangedEditorField({ field: "defaultNoteOverride", value }))}
+    />
+    <TextField
+      id="contact-def-email-doc-subject"
+      label={ctx.locale === "cs" ? "Předmět e-mailu dokladu" : "Document email subject"}
+      value={ed.emailDocSubject}
+      onInput={(value) => send(Message.ChangedEditorField({ field: "emailDocSubject", value }))}
+    />
+    <TextArea
+      id="contact-def-email-doc-body"
+      label={ctx.locale === "cs" ? "Text e-mailu dokladu" : "Document email text"}
+      value={ed.emailDocBody}
+      onInput={(value) => send(Message.ChangedEditorField({ field: "emailDocBody", value }))}
+    />
+    <TextField
+      id="contact-def-email-rem-subject"
+      label={ctx.locale === "cs" ? "Předmět e-mailu upomínky" : "Reminder email subject"}
+      value={ed.emailRemSubject}
+      onInput={(value) => send(Message.ChangedEditorField({ field: "emailRemSubject", value }))}
+    />
+    <TextArea
+      id="contact-def-email-rem-body"
+      label={ctx.locale === "cs" ? "Text e-mailu upomínky" : "Reminder email text"}
+      value={ed.emailRemBody}
+      onInput={(value) => send(Message.ChangedEditorField({ field: "emailRemBody", value }))}
     />
   </Card>
 );

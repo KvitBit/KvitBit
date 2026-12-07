@@ -94,6 +94,43 @@ export const mergeEmailTexts =
     return merged;
   };
 
+const firstNonEmpty = (...values: ReadonlyArray<string | null | undefined>): string | null => {
+  for (const value of values) {
+    if (value !== undefined && value !== null && Str.trim(value).length > 0) return value;
+  }
+  return null;
+};
+
+/**
+ * Resolves the effective EmailText template for `purpose` and `language` across the cascade:
+ * explicit send override -> document -> template -> contact -> workspace -> null (built-in default).
+ */
+export const resolveEmailText = (input: {
+  readonly purpose: EmailPurpose;
+  readonly language: Locale;
+  readonly send?: EmailText | undefined;
+  readonly document?: EmailTexts | null | undefined;
+  readonly template?: EmailTexts | null | undefined;
+  readonly contact?: EmailTexts | null | undefined;
+  readonly workspace?: EmailTexts | null | undefined;
+}): EmailText | undefined => {
+  const { purpose, language } = input;
+  const doc = input.document?.[purpose]?.[language];
+  const tpl = input.template?.[purpose]?.[language];
+  const ct = input.contact?.[purpose]?.[language];
+  const ws = input.workspace?.[purpose]?.[language];
+  const subject = firstNonEmpty(
+    input.send?.subject,
+    doc?.subject,
+    tpl?.subject,
+    ct?.subject,
+    ws?.subject,
+  );
+  const body = firstNonEmpty(input.send?.body, doc?.body, tpl?.body, ct?.body, ws?.body);
+  if (subject === null && body === null) return undefined;
+  return { subject, body };
+};
+
 type PaymentQr = "spayd" | "epc" | undefined;
 
 const deliveryPreviewCs = (qr: PaymentQr, payable: boolean): string => {

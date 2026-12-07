@@ -8,6 +8,7 @@
  */
 
 import type { Caller, DocumentId, IsoDate, WorkspaceId } from "@kvitbit/domain/contract";
+import { resolveEmailText } from "@kvitbit/domain/contract";
 import * as EffectArray from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -106,6 +107,7 @@ export const enqueueReminder = Effect.fn("enqueueReminder")(
           return null;
         }
         const issuer = yield* (yield* DocumentIssuers).forDocument(caller, workspaceId, today);
+        const contact = yield* (yield* DocumentContacts).forDocument(workspaceId, record.contactId);
         const value_1 = yield* deliveries.byDocument(workspaceId, record.id);
         // Recipients: those the document was last sent to while it had its current buyer, else
         // the current Contact's billing emails (a buyer change never reuses the old buyer's).
@@ -113,9 +115,15 @@ export const enqueueReminder = Effect.fn("enqueueReminder")(
         const to =
           lastSend !== undefined && lastSend.contactId === record.contactId
             ? lastSend.to
-            : (yield* (yield* DocumentContacts).forDocument(workspaceId, record.contactId))
-                .billingEmails;
+            : contact.billingEmails;
         if (to.length === 0) return null;
+        const template = resolveEmailText({
+          purpose: "reminder",
+          language: record.language,
+          document: record.given.emailTexts,
+          contact: contact.defaults.emailTexts,
+          workspace: issuer.emailTexts,
+        });
         const delivery = yield* queueDelivery(
           caller,
           workspaceId,
@@ -125,7 +133,7 @@ export const enqueueReminder = Effect.fn("enqueueReminder")(
             to,
             language: record.language,
             subject: subjectOf("reminder", record.language, record),
-            template: issuer.emailTexts?.reminder?.[record.language],
+            template,
             replyTo: issuer.party.email,
             attachment: attachmentOf(record),
           },

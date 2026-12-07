@@ -304,6 +304,7 @@ const specFromInputImpl = (workspaceId: WorkspaceId, input: DocumentInput) =>
         note: input.note,
         paymentMethod: input.paymentMethod,
         variableSymbol: input.variableSymbol,
+        emailTexts: input.emailTexts,
       }),
       lines,
       pricesIncludeVat: input.pricesIncludeVat ?? false,
@@ -378,6 +379,7 @@ export const applyPatch = Effect.fn("applyPatch")(function* (
     note: patch.note ?? spec.given.note,
     paymentMethod: patch.paymentMethod ?? spec.given.paymentMethod,
     variableSymbol: patch.variableSymbol ?? spec.given.variableSymbol,
+    emailTexts: patch.emailTexts === null ? undefined : (patch.emailTexts ?? spec.given.emailTexts),
   });
   return {
     ...spec,

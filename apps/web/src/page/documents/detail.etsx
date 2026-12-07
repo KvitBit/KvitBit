@@ -63,6 +63,7 @@ import {
   SkeletonTable,
   Table,
   Tabs,
+  TextArea,
   TextField,
 } from "../../ui/kit.etsx";
 import { UiMenu, UiMenuContent, UiMenuItem, UiMenuTrigger } from "../../ui/sdk";
@@ -179,6 +180,8 @@ const CopyTable: Copy<
   | "dlgSendTo"
   | "dlgSendLanguage"
   | "dlgSendPurpose"
+  | "dlgSendSubject"
+  | "dlgSendBody"
   | "dlgSendReminders"
   | "dlgSendSubmit"
   | "dlgPreviewLabel"
@@ -299,6 +302,8 @@ const CopyTable: Copy<
     dlgSendTo: "Příjemci (oddělení čárkou)",
     dlgSendLanguage: "Jazyk e-mailu",
     dlgSendPurpose: "Typ zprávy",
+    dlgSendSubject: "Předmět e-mailu",
+    dlgSendBody: "Text e-mailu",
     dlgSendReminders: "Zapnout automatické upomínky",
     dlgSendSubmit: "Odeslat",
     dlgPreviewLabel: "Náhled ze serveru",
@@ -419,6 +424,8 @@ const CopyTable: Copy<
     dlgSendTo: "Recipients (comma-separated)",
     dlgSendLanguage: "Email language",
     dlgSendPurpose: "Message type",
+    dlgSendSubject: "Email subject",
+    dlgSendBody: "Email text",
     dlgSendReminders: "Enable automatic overdue reminders",
     dlgSendSubmit: "Send",
     dlgPreviewLabel: "Server preview",
@@ -534,6 +541,9 @@ export const Model = Schema.Struct({
   sendTo: Schema.String,
   sendLanguage: Schema.Literals(["cs", "en"]),
   sendPurpose: Schema.Literals(["document", "reminder"]),
+  sendSubject: Schema.String,
+  sendBody: Schema.String,
+  sendTextEdited: Schema.Boolean,
   sendReminders: Schema.Boolean,
   // Payment dialog
   payAmount: Schema.String,
@@ -559,6 +569,8 @@ export const Message = UiSchema.TaggedEnum({
   ChangedSendTo: { value: Schema.String },
   ChangedSendLanguage: { value: Schema.String },
   ChangedSendPurpose: { value: Schema.String },
+  ChangedSendSubject: { value: Schema.String },
+  ChangedSendBody: { value: Schema.String },
   ToggledSendReminders: { checked: Schema.Boolean },
   SubmittedSend: {},
   ChangedPayAmount: { value: Schema.String },
@@ -695,6 +707,9 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
     sendTo: "",
     sendLanguage: ctx.locale,
     sendPurpose: "document",
+    sendSubject: "",
+    sendBody: "",
+    sendTextEdited: false,
     sendReminders: true,
     payAmount: "",
     payDate: today,
@@ -782,6 +797,9 @@ const sendPayload = (model: Model): SendInput => {
     reminders: model.sendReminders,
   };
   if (recipients.length > 0) payload.to = recipients;
+  if (model.sendTextEdited && Str.trim(model.sendSubject) !== "")
+    payload.subject = model.sendSubject;
+  if (model.sendTextEdited && Str.trim(model.sendBody) !== "") payload.body = model.sendBody;
   return payload;
 };
 
@@ -1165,7 +1183,14 @@ const dialogPreviewHandlers = (model: Model, ws: PageContext["workspace"]) =>
   ({
     DebouncedDialogPreview: (reply) => onDebouncedDialogPreview(model, ws, reply),
     LoadedDialogPreview: ({ seq, data }) => ({
-      model: { ...model, dialogPreview: Remote.succeed(model.dialogPreview, seq, data) },
+      model: {
+        ...model,
+        dialogPreview: Remote.succeed(model.dialogPreview, seq, data),
+        sendSubject:
+          data._tag === "Send" && !model.sendTextEdited ? data.email.subject : model.sendSubject,
+        sendBody:
+          data._tag === "Send" && !model.sendTextEdited ? (data.email.body ?? "") : model.sendBody,
+      },
     }),
     FailedDialogPreview: ({ seq, failure }) => ({
       model: { ...model, dialogPreview: Remote.fail(model.dialogPreview, seq, failure) },
@@ -1193,6 +1218,12 @@ const detailDialogHandlers = (
       ),
     ToggledSendReminders: ({ checked }) =>
       withPreview({ model: { ...model, sendReminders: checked } }, ws),
+    ChangedSendSubject: ({ value }) => ({
+      model: { ...model, sendSubject: value, sendTextEdited: true },
+    }),
+    ChangedSendBody: ({ value }) => ({
+      model: { ...model, sendBody: value, sendTextEdited: true },
+    }),
     SubmittedSend: () => submitWrite("send"),
     ChangedPayAmount: ({ value }) => ({
       model: { ...model, payAmount: value },
@@ -1684,6 +1715,20 @@ const renderDialogSend = (
             label: textOf(t, I18n.enumText({ name: "deliveryPurpose", value: "reminder" })),
           },
         ]}
+      />,
+      <TextField
+        disabled={fieldsDisabled}
+        id="send-subject"
+        label={txt(locale, "dlgSendSubject")}
+        value={model.sendSubject}
+        onInput={(value) => send(Message.ChangedSendSubject({ value }))}
+      />,
+      <TextArea
+        disabled={fieldsDisabled}
+        id="send-body"
+        label={txt(locale, "dlgSendBody")}
+        value={model.sendBody}
+        onInput={(value) => send(Message.ChangedSendBody({ value }))}
       />,
       <Checkbox
         disabled={fieldsDisabled}

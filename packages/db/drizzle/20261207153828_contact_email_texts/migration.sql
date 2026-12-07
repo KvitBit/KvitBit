@@ -1,0 +1,1 @@
+ALTER TABLE "contacts" ADD COLUMN "default_email_texts" jsonb;

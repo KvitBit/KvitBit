@@ -49,6 +49,8 @@ export const SendInput = Schema.Struct({
   language: Schema.optionalKey(Locale),
   reminders: Schema.optionalKey(Schema.Boolean), // absent: Document → Contact → Workspace (rule D16)
   purpose: Schema.optionalKey(DeliveryPurpose),
+  subject: Schema.optionalKey(Schema.String),
+  body: Schema.optionalKey(Schema.String),
 });
 export type SendInput = typeof SendInput.Type;
 
