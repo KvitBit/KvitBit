@@ -25,6 +25,8 @@ export const issues = {
   "issue.schedule.cadence_invalid": "The repeat interval is not valid.",
   "issue.schedule.missed_occurrences":
     "The schedule was paused because several occurrences were missed.",
+  "issue.schedule.contact_email_required":
+    "Add a billing email to the Contact before emailing recurring documents automatically.",
   "issue.workspace.slug_invalid": "Use lowercase letters, digits and hyphens only.",
   "issue.workspace.slug_taken": "This address is already taken.",
   "issue.member.owner_cannot_leave": "The owner cannot leave. Transfer ownership first.",

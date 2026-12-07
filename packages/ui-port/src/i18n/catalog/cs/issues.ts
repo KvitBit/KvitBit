@@ -22,6 +22,8 @@ export const issues = {
   "issue.attachment.type_rejected": "Tento typ souboru není podporován.",
   "issue.schedule.cadence_invalid": "Interval opakování není platný.",
   "issue.schedule.missed_occurrences": "Plán byl pozastaven, protože několik termínů neproběhlo.",
+  "issue.schedule.contact_email_required":
+    "Doplňte kontaktu fakturační e-mail, než budete pravidelné doklady odesílat automaticky.",
   "issue.workspace.slug_invalid": "Použijte pouze malá písmena bez diakritiky, číslice a pomlčky.",
   "issue.workspace.slug_taken": "Tato adresa je již obsazená.",
   "issue.member.owner_cannot_leave": "Vlastník nemůže odejít. Nejprve předejte vlastnictví.",

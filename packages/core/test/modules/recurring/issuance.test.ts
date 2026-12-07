@@ -24,7 +24,7 @@ import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
-import { AlertsTestLayer } from "../../../src/modules/notifications";
+import { AlertsTestLayer, StartedAlertJobs } from "../../../src/modules/notifications";
 import type { SweepDecision } from "../../../src/modules/recurring";
 import {
   FakeDeliveryStatuses,
@@ -479,6 +479,98 @@ describe("RecurringIssuance: failures pause the schedule", () => {
     expect(EffectArray.map(r.runs.items, (x) => [x.outcome, x.failure])).toEqual([
       ["issued", "request.malformed"],
     ]);
+  });
+});
+
+describe("RecurringIssuance: auto-send needs a Contact billing email", () => {
+  test("saving an auto-send schedule without a billing email is Invalid; with one it saves", async () => {
+    const exit = await scenario(member("owner"))(
+      Effect.gen(function* () {
+        const t = yield* Templates;
+        const stub = yield* DocumentsStub;
+        const saveResult = yield* t.save(member("owner"), templateInput());
+        const saved = yield* templateView(saveResult);
+        yield* Ref.set(stub.billingEmails, ["  "]);
+        const blocked = yield* Effect.exit(
+          t.schedule(member("owner"), saved.id, { ...MONTHLY, autoSend: true }, 1),
+        );
+        yield* Ref.set(stub.billingEmails, ["billing@example.test"]);
+        // The refused save changed nothing: the same revision still applies.
+        const allowed = yield* t.schedule(
+          member("owner"),
+          saved.id,
+          { ...MONTHLY, autoSend: true },
+          saved.revision,
+        );
+        return { blocked, allowed: yield* templateView(allowed) };
+      }),
+    );
+    const r = ok(exit);
+    expect(r.blocked.pipe(withoutStackTrace)).toEqual(
+      Exit.fail(
+        Invalid.make({
+          issues: [{ path: ["autoSend"], code: "schedule.contact_email_required", params: {} }],
+        }),
+      ),
+    );
+    expect(r.allowed.schedule?.autoSend).toBe(true);
+  });
+
+  test("a Contact that lost its email pauses the schedule before issuing and alerts once; resume issues", async () => {
+    const exit = await scenario(member("owner"))(
+      Effect.gen(function* () {
+        const { templateId, scheduleId } = yield* setup({ ...MONTHLY, autoSend: true });
+        const stub = yield* DocumentsStub;
+        yield* Ref.set(stub.billingEmails, []);
+        const first = yield* runOccurrence(scheduleId, d("2026-11-23"));
+        const again = yield* runOccurrence(scheduleId, d("2026-11-23"));
+        const alerts = yield* Effect.flatMap(StartedAlertJobs, Ref.get);
+        const paused = yield* getTemplate(templateId);
+        const pausedRuns = yield* runsOf(templateId);
+        const pausedDocs = yield* documents;
+        const attemptsWhilePaused = yield* Ref.get(stub.attempts);
+        yield* Ref.set(stub.billingEmails, ["billing@example.test"]);
+        yield* Effect.flatMap(Templates, (t) => t.resume(member("owner"), templateId));
+        yield* sweep;
+        return {
+          first,
+          again,
+          alerts,
+          paused,
+          pausedRuns,
+          pausedDocs,
+          attemptsWhilePaused,
+          docs: yield* documents,
+          sent: yield* deliveries,
+        };
+      }),
+    );
+    const r = ok(exit);
+    expect(r.first.issue._tag).toBe("Paused");
+    expect(r.again.issue._tag).toBe("Skipped");
+    expect(EffectArray.filter(r.alerts, (started) => started._tag === "Fanout")).toHaveLength(1);
+    expect(r.paused.schedule?.pausedReason).toBe("schedule.contact_email_required");
+    expect(EffectArray.map(r.pausedRuns.items, (x) => [x.outcome, x.failure, x.document])).toEqual([
+      ["failed", "schedule.contact_email_required", null],
+    ]);
+    expect(r.pausedDocs).toHaveLength(0);
+    expect(r.attemptsWhilePaused.issue).toBe(0);
+    expect(r.docs).toHaveLength(1);
+    expect(r.sent).toHaveLength(1);
+  });
+
+  test("a schedule without auto-send still issues when the Contact has no email", async () => {
+    const exit = await scenario(member("owner"))(
+      Effect.gen(function* () {
+        const { scheduleId } = yield* setup(MONTHLY);
+        yield* Ref.set((yield* DocumentsStub).billingEmails, []);
+        const result = yield* runOccurrence(scheduleId, d("2026-11-23"));
+        return { result, docs: yield* documents };
+      }),
+    );
+    const r = ok(exit);
+    expect(r.result.issue._tag).toBe("Issued");
+    expect(r.docs).toHaveLength(1);
   });
 });
 
