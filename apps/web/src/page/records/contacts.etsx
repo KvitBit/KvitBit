@@ -575,43 +575,39 @@ const buildOptionalEmailTexts = (ed: ContactEditor) => {
   return { emailTexts: { reminder: { [lang]: rem } } };
 };
 
-const contactDefaultsFromEditor = (ed: ContactEditor): ContactDefaults => {
-  const dueDaysOpt = optInt(ed.dueDaysOverride);
+const reminderPolicyFromEditor = (ed: ContactEditor): ContactDefaults["reminderPolicy"] => {
+  if (ed.reminderMode === "disabled") return { mode: "disabled" };
+  if (ed.reminderMode !== "custom") return { mode: "inherit" };
   const offsets = Arr.filter(
     Arr.map(Str.split(ed.reminderOffsets, ","), (s) => Number(Str.trim(s))),
     (n) => Number.isInteger(n) && n >= 0,
   );
+  return { mode: "custom", offsetsDays: offsets };
+};
 
-  const reminderPolicy: ContactDefaults["reminderPolicy"] =
-    ed.reminderMode === "disabled"
-      ? { mode: "disabled" }
-      : ed.reminderMode === "custom"
-        ? { mode: "custom", offsetsDays: offsets }
-        : { mode: "inherit" };
-
-  const currency =
-    ed.currencyOverride === "" ? undefined : { currency: CurrencyCode.make(ed.currencyOverride) };
-  const language =
-    ed.languageOverride === "cs" || ed.languageOverride === "en"
-      ? ({ language: ed.languageOverride } as const)
-      : undefined;
-  const dueDays = Option.isSome(dueDaysOpt) ? { dueDays: dueDaysOpt.value } : undefined;
-  const method = Schema.is(PaymentMethod)(ed.paymentMethodOverride)
-    ? { paymentMethod: ed.paymentMethodOverride }
-    : undefined;
+const billingOverridesFromEditor = (ed: ContactEditor) => {
+  const dueDaysOpt = optInt(ed.dueDaysOverride);
   const note = Str.trim(ed.defaultNoteOverride);
-  const defaultNote = note === "" ? undefined : { defaultNote: note };
-  const emailTexts = buildOptionalEmailTexts(ed);
   return {
-    ...currency,
-    ...language,
-    ...dueDays,
-    ...method,
-    ...defaultNote,
-    ...emailTexts,
-    reminderPolicy,
+    ...(ed.currencyOverride === ""
+      ? undefined
+      : { currency: CurrencyCode.make(ed.currencyOverride) }),
+    ...(ed.languageOverride === "cs" || ed.languageOverride === "en"
+      ? ({ language: ed.languageOverride } as const)
+      : undefined),
+    ...(Option.isSome(dueDaysOpt) ? { dueDays: dueDaysOpt.value } : undefined),
+    ...(Schema.is(PaymentMethod)(ed.paymentMethodOverride)
+      ? { paymentMethod: ed.paymentMethodOverride }
+      : undefined),
+    ...(note === "" ? undefined : { defaultNote: note }),
   };
 };
+
+const contactDefaultsFromEditor = (ed: ContactEditor): ContactDefaults => ({
+  ...billingOverridesFromEditor(ed),
+  ...buildOptionalEmailTexts(ed),
+  reminderPolicy: reminderPolicyFromEditor(ed),
+});
 
 const buildContactPayload = (ed: ContactEditor): ContactInput => {
   const roles: Array<ContactRoleLiteral> = [];
