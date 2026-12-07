@@ -52,12 +52,7 @@ export const RequestIdsLive = HttpRouter.middleware(
         ),
       ),
       HttpEffect.withPreResponseHandler((_request, response) =>
-        normalizeApiError(
-          response,
-          requestId,
-          request.method,
-          new URL(request.url, "http://localhost").pathname,
-        ).pipe(
+        normalizeApiError(response, requestId, request.method, request.url).pipe(
           Effect.map((normalized) => HttpServerResponse.setHeader(normalized, HEADER, requestId)),
         ),
       ),

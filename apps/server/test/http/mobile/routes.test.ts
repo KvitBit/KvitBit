@@ -656,8 +656,8 @@ describe("android releases routes", () => {
       expect(res.status).toBe(404);
       expect(res.headers.get("content-type")).toContain("application/json");
       expect(await res.json()).toMatchObject({
-        _tag: "RouteNotFound",
-        code: "RouteNotFound",
+        _tag: "NotFound",
+        code: "NotFound",
         message: expect.any(String),
       });
       const wrongMethod = await handler(

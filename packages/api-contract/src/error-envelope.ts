@@ -137,7 +137,11 @@ const envelopeFor = (components: JsonObject, errorComponents: Record<string, Sch
     return {
       ...shape,
       properties: { ...object(shape["properties"]), ...object(errorFields["properties"]) },
-      required: [...(isJsonArray(shape["required"]) ? shape["required"] : []), "code", "message"],
+      required: Arr.dedupe([
+        ...(isJsonArray(shape["required"]) ? shape["required"] : []),
+        "code",
+        "message",
+      ]),
     };
   };
   return envelope;

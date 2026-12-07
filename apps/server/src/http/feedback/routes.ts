@@ -21,6 +21,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { AuthServer } from "../../auth/AuthServer";
 import { bindAuthLogging } from "../../auth/logging";
 import { Analytics } from "../../runtime/analytics";
+import { feedbackRoute } from "../apiPaths";
 import { HttpConfig } from "../config";
 import { RATE_LIMITS, RateLimiter } from "../edge/RateLimiter";
 import { isRequestBodyTooLarge } from "../edge/request";
@@ -99,8 +100,7 @@ export const FeedbackRoutesLive = HttpRouter.use(
     const clock = yield* Clock.Clock;
 
     yield* router.add(
-      "POST",
-      "/api/feedback",
+      ...feedbackRoute,
       Effect.gen(function* () {
         if (config.feedback === undefined) return HttpServerResponse.empty({ status: 404 });
 

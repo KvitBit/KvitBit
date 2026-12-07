@@ -344,6 +344,21 @@ describe("OpenAPI (section 3.7)", () => {
     }
   });
 
+  test("documents transport errors on operations that can return them", () => {
+    const configPath = Option.getOrUndefined(Record.get(spec.paths, "/api/v1/config"));
+    const contactsPath = Option.getOrUndefined(
+      Record.get(spec.paths, "/api/v1/workspaces/{workspaceId}/contacts"),
+    );
+    const config = configPath?.get?.responses;
+    const contacts = contactsPath?.post?.responses;
+    expect(config?.[500]).toBeDefined();
+    expect(config?.[415]).toBeUndefined();
+    expect(config?.[426]).toBeUndefined();
+    expect(contacts?.[415]).toBeDefined();
+    expect(contacts?.[426]).toBeDefined();
+    expect(contacts?.[500]).toBeDefined();
+  });
+
   test("operationId is <group>.<endpoint>", () => {
     const expected: Array<string> = [];
     HttpApi.reflect(Api, {
