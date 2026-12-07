@@ -22,7 +22,7 @@ import * as Redacted from "effect/Redacted";
 import type { Analytics } from "../../runtime/analytics";
 import { visitorHash } from "../edge/middleware";
 import { RATE_LIMITS, type RateLimiter } from "../edge/RateLimiter";
-import { acceptLanguageLocale, clientIp } from "../edge/request";
+import { acceptLanguageLocale, type ClientIpConfig, clientIp } from "../edge/request";
 import { jsonizeSharedDocumentView } from "../groups/documents/jsonize";
 import { deviceFromUserAgent } from "../groups/publicShare";
 
@@ -31,14 +31,13 @@ export type SsrInitialPageData =
   | { readonly _tag: "AndroidRelease"; readonly release: ReleaseInfo | null }
   | { readonly _tag: "Invitation"; readonly token: string; readonly peek: InvitationPeek };
 
-export interface SsrPreloadDeps {
+export interface SsrPreloadDeps extends ClientIpConfig {
   readonly shareLinks: Option.Option<Pick<Context.Service.Shape<typeof PublicShareLinks>, "open">>;
   readonly workspaces: Option.Option<
     Pick<Context.Service.Shape<typeof Workspaces>, "peekInvitation">
   >;
   readonly limiter: Option.Option<Context.Service.Shape<typeof RateLimiter>>;
   readonly analytics: Option.Option<Context.Service.Shape<typeof Analytics>>;
-  readonly trustedProxyHops: number;
   readonly visitorSecret: Redacted.Redacted<string>;
 }
 
@@ -62,7 +61,7 @@ const preloadShare = Effect.fn("preloadSsrShare")(function* (
   deps: SsrPreloadDeps,
 ): Effect.fn.Return<SsrInitialPageData | undefined> {
   if (Option.isNone(deps.shareLinks) || Option.isNone(deps.limiter)) return undefined;
-  const ip = clientIp(request, deps.trustedProxyHops);
+  const ip = clientIp(request, deps);
   const decision = yield* deps.limiter.value
     .consume(`share:${ip}`, RATE_LIMITS.shareLink)
     .pipe(Effect.option);
@@ -100,7 +99,7 @@ const preloadInvitation = Effect.fn("preloadSsrInvitation")(function* (
   deps: SsrPreloadDeps,
 ): Effect.fn.Return<SsrInitialPageData | undefined> {
   if (Option.isNone(deps.workspaces) || Option.isNone(deps.limiter)) return undefined;
-  const ip = clientIp(request, deps.trustedProxyHops);
+  const ip = clientIp(request, deps);
   const decision = yield* deps.limiter.value
     .consume(`invite-peek:${ip}`, RATE_LIMITS.invitationPeek)
     .pipe(Effect.option);

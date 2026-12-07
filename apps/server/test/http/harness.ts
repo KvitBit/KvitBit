@@ -64,6 +64,7 @@ import {
 import { PrincipalResolver } from "../../src/auth/PrincipalResolver";
 import { PrincipalResolverLive } from "../../src/auth/PrincipalResolverLive";
 import { HttpConfigTest, HttpRoutesLive, RateLimiterMemory } from "../../src/http";
+import { OriginGuardLive } from "../../src/http/edge/originGuard";
 import { acceptLanguageLocale, bearerToken } from "../../src/http/edge/request";
 import { McpConfigTest, McpRoutesLive } from "../../src/mcp";
 import { PushDevicesRepoSql } from "../../src/persistence";
@@ -225,6 +226,7 @@ export const makeHarness = (options: HarnessOptions = {}) => {
         )
       : HttpRoutesLive;
   const app = routes.pipe(
+    Layer.provide(OriginGuardLive),
     Layer.provide([
       core,
       resolverLayer,

@@ -904,6 +904,9 @@ const makeExtraHooks = (config: AuthConfig) =>
     hooks: { before: [...(config.beforeHooks ?? [])], after: [securityNoticeHook(config)] },
   }) satisfies BetterAuthPlugin;
 
+/** Set by the HTTP adapter after resolving the client IP. */
+export const AUTH_CLIENT_IP_HEADER = "x-kvitbit-client-ip";
+
 /** The Better Auth options `makeAuth` passes; exported for inspection in tests. */
 export const authOptions = (config: AuthConfig) => {
   const guards = makeEdgeGuards(config);
@@ -917,6 +920,7 @@ export const authOptions = (config: AuthConfig) => {
     advanced: {
       // Cookie `__Secure-kvitbit.session_token` (section 2.1).
       cookiePrefix: "kvitbit",
+      ipAddress: { ipAddressHeaders: [AUTH_CLIENT_IP_HEADER] },
       database: { generateId: () => generateId() },
     },
     socialProviders: configuredSocialProviders(config),

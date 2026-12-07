@@ -1,5 +1,6 @@
 /** Request facts the edge derives from headers and the connection (sections 1, 2.4). */
 
+import { isIP } from "node:net";
 import type { Locale } from "@kvitbit/domain/contract";
 import * as Arr from "effect/Array";
 import * as Fn from "effect/Function";
@@ -8,29 +9,41 @@ import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as EffectRecord from "effect/Record";
+import type * as Redacted from "effect/Redacted";
 import * as Str from "effect/String";
+import type { HttpConfigShape } from "../config";
+import { hasOriginSecret } from "./originSecret";
 
-/**
- * Client address: the entry `hops` places from the right of `X-Forwarded-For` (each trusted
- * proxy appends the address it saw), else the socket address. With `hops = 0` the header is
- * ignored.
- */
+export type ClientIpConfig = Pick<HttpConfigShape, "trustedProxyHops" | "edge">;
+
+/** Cloudflare supplies a single IP after origin authentication. GCP appends trusted hops to XFF. */
 export const clientIp = Fn.dual<
-  (hops: number) => (request: HttpServerRequest.HttpServerRequest) => string,
-  (request: HttpServerRequest.HttpServerRequest, hops: number) => string
->(2, (request, hops) => {
-  const forwarded = request.headers["x-forwarded-for"];
-  if (hops > 0 && forwarded !== undefined) {
-    const entries = Arr.filter(
-      Arr.map(Str.split(forwarded, ","), Str.trim),
-      (entry) => entry.length > 0,
-    );
-    const fromHop = Number.isInteger(hops) ? entries.at(-hops) : undefined;
-    const address = fromHop ?? entries[0];
-    if (address !== undefined) return address;
-  }
-  return Option.getOrElse(request.remoteAddress, () => "unknown");
+  (config: ClientIpConfig) => (request: HttpServerRequest.HttpServerRequest) => string,
+  (request: HttpServerRequest.HttpServerRequest, config: ClientIpConfig) => string
+>(2, (request, config) => {
+  const address =
+    config.edge.provider === "cloudflare"
+      ? cloudflareIp(request, config.edge.originSecret)
+      : forwardedIp(request.headers["x-forwarded-for"], config.trustedProxyHops);
+  return address ?? Option.getOrElse(request.peerAddress, () => "unknown");
 });
+
+const validIp = (raw: string | undefined): string | undefined =>
+  raw !== undefined && isIP(raw) !== 0 && !Str.includes(raw, "%") ? raw : undefined;
+
+const cloudflareIp = (
+  request: HttpServerRequest.HttpServerRequest,
+  secret: Redacted.Redacted<string> | undefined,
+): string | undefined =>
+  secret !== undefined && hasOriginSecret(request, secret)
+    ? validIp(request.headers["cf-connecting-ip"])
+    : undefined;
+
+const forwardedIp = (forwarded: string | undefined, hops: number): string | undefined => {
+  if (forwarded === undefined || !Number.isInteger(hops) || hops <= 0) return undefined;
+  const candidate = Str.split(forwarded, ",").at(-hops);
+  return validIp(candidate === undefined ? undefined : Str.trim(candidate));
+};
 
 const SUPPORTED: ReadonlyArray<Locale> = ["cs", "en"];
 

@@ -337,7 +337,7 @@ const ShareLinkVisitorLive = Layer.effect(
       Effect.fnUntraced(function* (handler) {
         const request = yield* HttpServerRequest.HttpServerRequest;
         const route = yield* HttpRouter.RouteContext;
-        const ip = clientIp(request, config.trustedProxyHops);
+        const ip = clientIp(request, config);
         const decision = yield* limiter.consume(`share:${ip}`, RATE_LIMITS.shareLink);
         if (!decision.allowed) {
           return yield* RateLimited.make({ retryAfterSeconds: decision.retryAfterSeconds });
