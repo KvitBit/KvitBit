@@ -348,7 +348,14 @@ describe("SSR session resolution and Phase 2 data preloading", () => {
     const deniedDeps: SsrPreloadDeps = {
       ...preloadDeps,
       limiter: Option.some({
-        consume: () => Effect.succeed({ allowed: false, retryAfterSeconds: 60 }),
+        consume: () =>
+          Effect.succeed({
+            allowed: false,
+            limit: 120,
+            remaining: 0,
+            resetSeconds: 60,
+            retryAfterSeconds: 60,
+          }),
       }),
     };
     expect(

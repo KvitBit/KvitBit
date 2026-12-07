@@ -49,7 +49,13 @@ import { PrincipalResolver } from "../../auth/PrincipalResolver";
 import { HttpConfig } from "../config";
 import { requireFreshSession } from "../groups/workspace/freshSession";
 import { internalApiCaller } from "./internalCaller";
-import { RATE_LIMITS, RateLimiter, type RateLimiterShape, type RateRule } from "./RateLimiter";
+import { RATE_LIMITS, RateLimiter, type RateLimiterShape } from "./RateLimiter";
+import {
+  type CheckedRatePolicy,
+  consumeRestRateLimit,
+  publishRateLimit,
+  type RatePolicy,
+} from "./rateLimitHeaders";
 import {
   acceptLanguageLocale,
   bearerToken,
@@ -120,9 +126,7 @@ const MULTIPART_BODY_MAX_BYTES = ATTACHMENT_MAX_BYTES + 64 * 1024;
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /** Endpoint-specific limits of section 2.5, keyed `group.endpoint`, counted per user. */
-const ENDPOINT_LIMITS: Readonly<
-  Record<string, { readonly name: string; readonly rule: RateRule }>
-> = {
+const ENDPOINT_LIMITS: Readonly<Record<string, RatePolicy>> = {
   "registry.lookupCompany": { name: "registry", rule: RATE_LIMITS.registry },
   "contacts.fromIco": { name: "registry", rule: RATE_LIMITS.registry },
   "themes.resolve": { name: "theme-resolve", rule: RATE_LIMITS.themeResolve },
@@ -163,27 +167,64 @@ const checkWriteOrigin = (
     : Effect.fail(OriginRejected.make());
 };
 
-const consumeRateLimit = (limiter: RateLimiterShape, key: string, rule: RateRule) =>
-  Effect.flatMap(limiter.consume(key, rule), (decision) => {
-    if (decision.allowed) return Effect.void;
-    return Effect.fail(RateLimited.make({ retryAfterSeconds: decision.retryAfterSeconds }));
-  });
+const checkCredentialRateLimit = Effect.fnUntraced(function* (
+  limiter: RateLimiterShape,
+  principal: Principal,
+): Effect.fn.Return<CheckedRatePolicy | undefined> {
+  const credential = principal.credential;
+  switch (credential._tag) {
+    case "ApiKey":
+      return {
+        name: "api-key",
+        rule: RATE_LIMITS.apiKey,
+        decision: yield* limiter.consume(`api-key:${credential.keyId}`, RATE_LIMITS.apiKey),
+      };
+    case "Session":
+      return {
+        name: "session",
+        rule: RATE_LIMITS.session,
+        decision: yield* limiter.consume(`user:${principal.userId}`, RATE_LIMITS.session),
+      };
+    case "McpGrant":
+      return undefined;
+  }
+});
+
+const tighterRatePolicy = (
+  first: CheckedRatePolicy,
+  second: CheckedRatePolicy,
+): CheckedRatePolicy | undefined => {
+  const a = first.decision;
+  const b = second.decision;
+  if (!b.allowed) return second;
+  if (a.remaining === undefined || b.remaining === undefined) return undefined;
+  if (a.remaining !== b.remaining) return a.remaining < b.remaining ? first : second;
+  return a.resetSeconds >= b.resetSeconds ? first : second;
+};
 
 const checkRateLimits = Effect.fnUntraced(function* (
   limiter: RateLimiterShape,
   principal: Principal,
   endpointKey: string,
 ) {
-  // 2.5: per credential, then the endpoint's own limit.
-  const credential = principal.credential;
-  if (credential._tag === "ApiKey") {
-    yield* consumeRateLimit(limiter, `api-key:${credential.keyId}`, RATE_LIMITS.apiKey);
-  } else if (credential._tag === "Session") {
-    yield* consumeRateLimit(limiter, `user:${principal.userId}`, RATE_LIMITS.session);
+  const credential = yield* checkCredentialRateLimit(limiter, principal);
+  if (credential?.decision.allowed === false) {
+    yield* publishRateLimit(credential);
+    return yield* RateLimited.make({ retryAfterSeconds: credential.decision.retryAfterSeconds });
   }
+
   const special = ENDPOINT_LIMITS[endpointKey];
-  if (special !== undefined) {
-    yield* consumeRateLimit(limiter, `${special.name}:${principal.userId}`, special.rule);
+  if (special === undefined) {
+    if (credential !== undefined) yield* publishRateLimit(credential);
+    return;
+  }
+
+  const decision = yield* limiter.consume(`${special.name}:${principal.userId}`, special.rule);
+  const endpoint = { ...special, decision };
+  const selected = credential === undefined ? endpoint : tighterRatePolicy(credential, endpoint);
+  if (selected !== undefined) yield* publishRateLimit(selected);
+  if (!decision.allowed) {
+    return yield* RateLimited.make({ retryAfterSeconds: decision.retryAfterSeconds });
   }
 });
 
@@ -338,10 +379,7 @@ const ShareLinkVisitorLive = Layer.effect(
         const request = yield* HttpServerRequest.HttpServerRequest;
         const route = yield* HttpRouter.RouteContext;
         const ip = clientIp(request, config.trustedProxyHops);
-        const decision = yield* limiter.consume(`share:${ip}`, RATE_LIMITS.shareLink);
-        if (!decision.allowed) {
-          return yield* RateLimited.make({ retryAfterSeconds: decision.retryAfterSeconds });
-        }
+        yield* consumeRestRateLimit(limiter, { name: "share", rule: RATE_LIMITS.shareLink }, ip);
         const now = yield* DateTime.now;
         const day = DateTime.formatIsoDateUtc(now);
         const hasCredential =

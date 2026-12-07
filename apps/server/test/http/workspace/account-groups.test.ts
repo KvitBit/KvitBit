@@ -110,6 +110,8 @@ describe("myWorkspaces group", () => {
         },
       });
       expect(createRes.status).toBe(201);
+      expect(createRes.headers.get("ratelimit")).toBe('"session";a=1199;w=60');
+      expect(createRes.headers.get("ratelimit-policy")).toBe('"session";q=1200;w=60');
       const workspaceWire = await createRes.json();
       const view = decodeCreatedWorkspace(workspaceWire);
       expect(view.name).toBe("Nová firma s.r.o.");
@@ -159,6 +161,8 @@ describe("registry group", () => {
       headers: as.mobile(owner),
     });
     expect(okSession.status).toBe(200);
+    expect(okSession.headers.get("ratelimit")).toBe('"registry";a=19;w=60');
+    expect(okSession.headers.get("ratelimit-policy")).toBe('"registry";q=20;w=60');
     expect(await okSession.json()).toEqual(SAMPLE_COMPANY);
 
     // Pure lookup accepts API key too
@@ -167,6 +171,7 @@ describe("registry group", () => {
       headers: as.apiKey(owner, ws.workspaceId, ["contacts:read"]),
     });
     expect(okKey.status).toBe(200);
+    expect(okKey.headers.get("ratelimit")).toBe('"registry";a=18;w=60');
     expect(await okKey.json()).toEqual(SAMPLE_COMPANY);
 
     // Invalid IČO checksum -> 422
@@ -180,6 +185,22 @@ describe("registry group", () => {
       headers: as.mobile(owner),
     });
     expect(notFound.status).toBe(404);
+    expect(notFound.headers.get("ratelimit")).toBe('"registry";a=16;w=60');
+
+    const statuses = await Array.fromAsync(
+      { length: 16 },
+      async () =>
+        (await h.fetch("/api/v1/registry/companies/25596641", { headers: as.mobile(owner) }))
+          .status,
+    );
+    expect(statuses).toEqual(Array.from({ length: 16 }, () => 200));
+    const limited = await h.fetch("/api/v1/registry/companies/25596641", {
+      headers: as.mobile(owner),
+    });
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("ratelimit")).toBe('"registry";a=0;w=60');
+    expect(limited.headers.get("ratelimit-policy")).toBe('"registry";q=20;w=60');
+    expect(limited.headers.get("retry-after")).toBe("60");
   });
 
   test("lookupCompany prefills localized trade-register text for unregistered sole traders", async () => {
