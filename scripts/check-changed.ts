@@ -135,10 +135,7 @@ export const selectTests = (input: {
   readonly candidates: readonly string[];
 }) => {
   const { changed, candidates } = input;
-  const tests = Arr.filter(
-    candidates,
-    (file) => testFile.test(file) && !Str.startsWith("apps/web/e2e/")(file),
-  );
+  const tests = Arr.filter(candidates, (file) => testFile.test(file));
   const selected = new Set(Arr.filter(tests, (file) => changed.includes(file)));
   for (const file of changed) {
     if (!codeFile.test(file) || testFile.test(file)) continue;

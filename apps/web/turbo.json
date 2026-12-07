@@ -19,7 +19,6 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/assets/brand/**",
         "!test/**",
-        "!e2e/**",
         "!**/*.test.*",
         "!**/*.spec.*",
         "!**/*.md"

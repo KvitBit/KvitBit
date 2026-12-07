@@ -27,8 +27,7 @@ The access test enumerates every route tag against signed-out, loading,
 unavailable, signed-in member, and signed-in non-member sessions. Its
 expected access table is independent of the production route gate. Seeded
 property tests exercise route round trips, asynchronous reply sequencing,
-and custom preference values. A delayed share response is delivered after
-leaving and remounting that route in Playwright.
+and custom preference values.
 
 The contrast test checks six built-in presets, six light/dark and contrast
 variants, and 50 role pairs per variant. It computes luminance independently
@@ -43,19 +42,15 @@ through Effect services. The Send leak test checks that exports and function
 returns keep `Send` local to rendering. See [ADR-0008](../../../docs/adr/0008-etsx-jsx-for-effect-ui-web.md)
 for the lint and runtime guards.
 
-`HtmlServer` smoke tests render route groups in cs and en. Playwright
-hydrates server markup through the production browser entry, asserts DOM
-node reuse, and changes a preference through the adopted control. It also
-covers in-app focus and Back scroll restoration, Price List search history,
-sign-in from a filtered Price List URL, native mobile-app navigation,
-public PDF downloads, and appearance changes. It also covers a signed-in `/`
-that is replaced by the last active Workspace or onboarding, and keeps Landing
-for signed-out visitors. It covers default and explicit
-magic-link callbacks that recover from a failed membership request, and
-open shares that update after UTC midnight via a timer or a visibility
-event. Auth coverage measures submit position across challenge outcomes and
-checks that edits, validation errors, and method changes retain the status
-node. Both desktop and mobile profiles use demo responses.
+`HtmlServer` smoke tests under `apps/web/test` render route groups in cs and
+en.
+
+Browser coverage lives in the root `e2e/` suite. Its Playwright flows in
+`e2e/flows/*.pw.ts` run against a disposable preview deploy with a real
+server, a Neon branch database, and a Mailpit SMTP sink, each flow with its
+own synthetic users and Workspaces. `e2e/playwright.config.ts` maps flow ids
+to projects, and `KVITBIT_E2E_FLOWS` selects them (`all` by default).
+`apps/web` has no mock-server browser suite.
 The typed API and server integrations have their own checks.
 
 ## Run
@@ -64,19 +59,28 @@ PR CI in `.github/workflows/ci.yml` already runs `bun install --frozen-lockfile`
 `lint`, `typecheck`, `test`, `build`, `test:static-mounts`, and `verify:formal`.
 Rely on CI for those checks instead of running them locally.
 
+Browser flows run in `.github/workflows/e2e-preview.yml`, which provisions
+the preview stack, runs the requested flows, and tears the stack down. It is
+dispatched by hand for a PR (`pr_number`, `flows`, `trigger: pr`) and posts the
+`Kvitbit E2E` commit status. `.github/workflows/nightly.yml` dispatches it for
+all flows on `main`.
+
 Run the steps below locally only when debugging a web failure or recording a
-Tier 2 verification commit for browser checks that PR CI does not run, since
-Playwright runs in `.github/workflows/nightly.yml`:
+Tier 2 verification commit:
 
 1. Run the single failing test file under `apps/web` with `bun test <file>`, or
    `bun test apps/web` when a full Tier 2 run was requested.
 2. If you need to verify the static bundle locally, run
    `bun run --cwd apps/web build` and confirm `dist/index.html` with its hashed
    assets, `dist/assets/brand`, and `dist/fonts`.
-3. Run the browser suite on an unused local port with one worker.
+3. After changing the `e2e/` suite, run `bun run typecheck:e2e` and
+   `bun run test:e2e-flows` for its helper and flow-selection tests.
+4. To run browser flows locally, start the server and Mailpit, then select
+   flows. `KVITBIT_E2E_BASE_URL` and `KVITBIT_E2E_MAILPIT_URL` default to
+   `http://127.0.0.1:8080` and `http://127.0.0.1:8025`.
 
    ```sh
-   KVITBIT_WEB_E2E_PORT=34181 bun run --cwd apps/web e2e --workers=1
+   KVITBIT_E2E_FLOWS=public-auth bun run e2e:preview
    ```
 
 Record the product commit and tool versions after the suite passes. Keep
@@ -84,6 +88,11 @@ that record in a verification commit after the product changes.
 [ADR-0005](../../../docs/adr/0005-formal-verification.md)
 
 ## Verification record
+
+On 2026-12-07 (#358), the `apps/web/e2e` mock-server Playwright suite and its
+`e2e` script were retired in favour of the root `e2e/` preview flows. Earlier
+records that cite `auth.spec.ts`, `smoke.spec.ts`, `feedback.spec.ts`, or other
+`apps/web/e2e` specs describe that retired suite.
 
 At `3e075e7db2e1745115710b5195f17ae1ed41e55f`, the expense list drop zone
 opened the native file chooser from its padding and by keyboard in both
