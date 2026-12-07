@@ -1,0 +1,217 @@
+# Publishes @kvitbit/cli to npm and updates the Homebrew formula in KvitBit/homebrew-tap.
+#
+# Release: bump packages/cli/package.json "version", merge, then push the tag `cli-v<version>`.
+# npm authenticates through Trusted Publishing (OIDC): the npm package settings must name this
+# repository and the workflow file `cli-release.yml`. There is no npm token. Trusted Publishing
+# needs a GitHub-hosted runner, Node 22.14+ and npm 11.5.1+.
+#
+# Dry run: start the workflow by hand with `dry_run` checked. It builds, tests, packs and installs
+# the tarball, but publishes nothing. A real publish must run on a `cli-v*` tag.
+name: CLI release
+
+on:
+  push:
+    tags:
+      - "cli-v*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build, test and pack without publishing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PACKAGE: "@kvitbit/cli"
+
+jobs:
+  publish-npm:
+    name: Publish to npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tarball_url: ${{ steps.registry.outputs.tarball_url }}
+      tarball_sha256: ${{ steps.registry.outputs.tarball_sha256 }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - id: version
+        name: Check the tag against the package version
+        env:
+          DRY_RUN: ${{ inputs.dry_run == true }}
+          REF: ${{ github.ref }}
+        run: |
+          version="$(jq -r .version packages/cli/package.json)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$REF" == refs/tags/cli-v* ]]; then
+            tag_version="${REF#refs/tags/cli-v}"
+            if [[ "$tag_version" != "$version" ]]; then
+              echo "::error::Tag cli-v$tag_version does not match packages/cli/package.json version $version"
+              exit 1
+            fi
+          elif [[ "$DRY_RUN" != "true" ]]; then
+            echo "::error::Publishing needs a cli-v* tag. Push cli-v$version, or run with dry_run."
+            exit 1
+          fi
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - run: bun install --frozen-lockfile
+
+      - name: Build
+        working-directory: packages/cli
+        run: bun run build
+
+      - name: Test
+        working-directory: packages/cli
+        run: bun test
+
+      # The oldest Node the package supports (engines.node).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.14.0"
+
+      - name: Smoke test on Node 22.14
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/kvitbit-config"
+          node packages/cli/dist/cli.mjs --help > /dev/null
+          node packages/cli/dist/cli.mjs --version | grep -F "$VERSION"
+          node packages/cli/dist/cli.mjs config show --json | jq -e '.baseUrl.value == "https://kvitbit.com"'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Require npm 11.5.1 or later
+        run: |
+          lowest="$(printf '%s\n' 11.5.1 "$(npm --version)" | sort -V | head -n 1)"
+          if [[ "$lowest" != "11.5.1" ]]; then
+            npm install --global npm@11
+          fi
+          npm --version
+
+      # The published manifest carries no workspace: dev dependencies; dist/cli.mjs bundles them.
+      - name: Pack
+        working-directory: packages/cli
+        run: |
+          npm pkg delete devDependencies scripts
+          npm pack --json > "$RUNNER_TEMP/pack.json"
+          jq -r '.[0].files[].path' "$RUNNER_TEMP/pack.json"
+          echo "TARBALL=$PWD/$(jq -r '.[0].filename' "$RUNNER_TEMP/pack.json")" >> "$GITHUB_ENV"
+
+      - name: Install the tarball and run it, as Homebrew will
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          prefix="$RUNNER_TEMP/npm-global"
+          npm install --global --prefix "$prefix" "$TARBALL"
+          "$prefix/bin/kvitbit" --version | grep -F "$VERSION"
+
+      - name: Publish
+        if: ${{ inputs.dry_run != true }}
+        working-directory: packages/cli
+        run: npm publish --access public
+
+      - id: registry
+        name: Read the published tarball
+        if: ${{ inputs.dry_run != true }}
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            url="$(npm view "$PACKAGE@$VERSION" dist.tarball 2> /dev/null || true)"
+            if [[ -n "$url" ]]; then break; fi
+            echo "Waiting for $PACKAGE@$VERSION on the registry (attempt $attempt)"
+            sleep 15
+          done
+          if [[ -z "$url" ]]; then
+            echo "::error::$PACKAGE@$VERSION did not appear on the registry"
+            exit 1
+          fi
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/published.tgz" "$url"
+          sha256="$(sha256sum "$RUNNER_TEMP/published.tgz" | cut -d ' ' -f 1)"
+          echo "tarball_url=$url" >> "$GITHUB_OUTPUT"
+          echo "tarball_sha256=$sha256" >> "$GITHUB_OUTPUT"
+          echo "Published $url (sha256 $sha256)"
+
+  update-homebrew-tap:
+    name: Update the Homebrew formula
+    needs: publish-npm
+    if: ${{ inputs.dry_run != true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+
+      - name: Write Formula/kvitbit.rb
+        env:
+          VERSION: ${{ needs.publish-npm.outputs.version }}
+          TARBALL_URL: ${{ needs.publish-npm.outputs.tarball_url }}
+          TARBALL_SHA256: ${{ needs.publish-npm.outputs.tarball_sha256 }}
+        run: |
+          if [[ ! "$TARBALL_SHA256" =~ ^[0-9a-f]{64}$ ]] || [[ "$TARBALL_URL" != https://registry.npmjs.org/* ]]; then
+            echo "::error::Missing or malformed tarball url or sha256 from publish-npm"
+            exit 1
+          fi
+          git clone --depth 1 git@github.com:KvitBit/homebrew-tap.git tap
+          mkdir -p tap/Formula
+          cat > tap/Formula/kvitbit.rb <<EOF
+          class Kvitbit < Formula
+            desc "Command-line client for the Kvitbit invoicing API"
+            homepage "https://kvitbit.com/cli"
+            url "$TARBALL_URL"
+            sha256 "$TARBALL_SHA256"
+
+            depends_on "node"
+
+            def install
+              system "npm", "install", *std_npm_args
+              bin.install_symlink libexec.glob("bin/*")
+            end
+
+            test do
+              assert_match version.to_s, shell_output("#{bin}/kvitbit --version")
+            end
+          end
+          EOF
+          cat tap/Formula/kvitbit.rb
+
+      - name: Commit and push
+        working-directory: tap
+        env:
+          VERSION: ${{ needs.publish-npm.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/kvitbit.rb
+          if git diff --cached --quiet; then
+            echo "Formula already at $VERSION"
+            exit 0
+          fi
+          git commit -m "kvitbit $VERSION"
+          git push origin HEAD:main

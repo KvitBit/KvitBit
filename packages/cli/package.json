@@ -1,0 +1,39 @@
+{
+  "name": "@kvitbit/cli",
+  "version": "0.1.0",
+  "description": "Command-line client for the Kvitbit invoicing API",
+  "type": "module",
+  "bin": {
+    "kvitbit": "./dist/cli.mjs"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.14.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KvitBit/KvitBit.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://kvitbit.com/cli",
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "bun build src/main.ts --target node --format esm --outfile dist/cli.mjs --banner '#!/usr/bin/env node' && chmod 755 dist/cli.mjs",
+    "lint": "biome check --error-on-warnings .",
+    "typecheck": "effect-tsgo tsc -p tsconfig.json",
+    "test": "bun test",
+    "test:suite": ":",
+    "coverage": "bun ../../scripts/coverage.ts --workspace packages/cli"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "4.2.0",
+    "@kvitbit/api-contract": "workspace:*",
+    "@kvitbit/domain": "workspace:*",
+    "effect": "4.2.0"
+  }
+}
