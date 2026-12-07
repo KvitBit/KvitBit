@@ -679,6 +679,11 @@ describe("Edge routes: health, config, botProtection, invitations, oauthConsent,
     expect(sharePage.headers.get("referrer-policy")).toBe("no-referrer");
     expect(sharePage.headers.get("x-robots-tag")).toBe("noindex");
 
+    const cliAuthorizePage = await harness.fetch("/cli/authorize?token=some-token");
+    expect(cliAuthorizePage.status).toBe(200);
+    expect(cliAuthorizePage.headers.get("cache-control")).toBe("private, no-store");
+    expect(cliAuthorizePage.headers.get("referrer-policy")).toBe("no-referrer");
+
     // Web hashed asset is immutable; manifests revalidate; unhashed brand assets stay short-lived
     const webAsset = await harness.fetch("/assets/main-deadbeef.js");
     expect(webAsset.status).toBe(200);

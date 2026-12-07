@@ -7,7 +7,6 @@ import { generateApiKey } from "@kvitbit/adapters/auth";
 import { transactionWithRetry } from "@kvitbit/adapters/sql";
 import {
   AccessMode,
-  ALL_SCOPES,
   Api,
   ApiKeyId,
   CurrentPrincipal,
@@ -44,12 +43,15 @@ import { HttpConfig, type HttpConfigShape } from "../config";
 import { RATE_LIMITS, RateLimiter } from "../edge/RateLimiter";
 import { consumeRestRateLimit } from "../edge/rateLimitHeaders";
 import { clientIp } from "../edge/request";
-import { dbUnavailable, enforceRoleScopeCap } from "./credentials/helpers";
+import { dbUnavailable, enforceRoleScopeCap, roleGrantableScopes } from "./credentials/helpers";
 
 const CLI_AUTH_TTL_MS = 10 * 60 * 1000;
 const CLI_AUTH_POLL_INTERVAL_MS = 2_000;
 const MAX_DEVICE_NAME_LENGTH = 80;
 const MAX_KEY_NAME_LENGTH = 120;
+const EXPIRED_PURGE_BATCH = 100;
+// The URL token is a bearer secret: errors name a fixed id so bodies and logs never echo it.
+const SESSION_NOT_FOUND_ID = "cli-auth-session";
 
 const ApprovedPayload = Schema.Struct({
   apiKey: Schema.String,
@@ -179,6 +181,20 @@ interface VerificationRow {
 const decodeStoredSession = (raw: string) =>
   Schema.decodeEffect(StoredSessionJson)(raw).pipe(Effect.option);
 
+const sessionNotFound = () => NotFound.make({ entity: "Workspace", id: SESSION_NOT_FOUND_ID });
+
+// Best-effort and bounded: every read re-checks `expires_at`, so a skipped purge only delays cleanup
+// of abandoned Pending/Denied/Approved rows.
+const purgeExpiredSessions = (sql: SqlClient.SqlClient, now: Date) =>
+  Effect.ignore(sql`
+    delete from auth.verification
+    where id in (
+      select id from auth.verification
+      where id like 'cli-auth:%' and expires_at <= ${now}
+      limit ${EXPIRED_PURGE_BATCH}
+    )
+  `);
+
 const startHandler = (
   sql: SqlClient.SqlClient,
   limiter: RateLimiter["Service"],
@@ -206,6 +222,7 @@ const startHandler = (
         deviceName,
       }).pipe(Effect.orDie);
 
+      yield* purgeExpiredSessions(sql, now);
       yield* dbUnavailable(
         sql`
           insert into auth.verification (id, identifier, value, expires_at, created_at, updated_at)
@@ -272,8 +289,10 @@ const pollHandler = (
         clientIp(request, config),
       );
       const nowMs = yield* Clock.currentTimeMillis;
-      return yield* dbUnavailable(
-        sql.withTransaction(consumePollRow(sql, config, pollIdentifier(payload.pollToken), nowMs)),
+      return yield* consumePollRow(sql, config, pollIdentifier(payload.pollToken), nowMs).pipe(
+        transactionWithRetry,
+        Effect.provideService(SqlClient.SqlClient, sql),
+        dbUnavailable,
       );
     }),
   );
@@ -286,7 +305,7 @@ const getSessionHandler = (sql: SqlClient.SqlClient, workspaces: Workspaces["Ser
     Effect.fnUntraced(function* ({ params }) {
       const caller = yield* RequestCaller;
       const nowMs = yield* Clock.currentTimeMillis;
-      const notFound = NotFound.make({ entity: "Workspace", id: params.token });
+      const notFound = sessionNotFound();
       const rows = yield* dbUnavailable(
         sql<VerificationRow>`
           select id, value, expires_at
@@ -307,7 +326,7 @@ const getSessionHandler = (sql: SqlClient.SqlClient, workspaces: Workspaces["Ser
           id: ws.id,
           name: ws.name,
           role: ws.role,
-          grantableScopes: [...ALL_SCOPES],
+          grantableScopes: [...roleGrantableScopes(ws.role)],
         }),
       );
 
@@ -360,13 +379,12 @@ const applyDecision = Effect.fn("cliAuth.applyDecision")(function* (params: {
   readonly caller: Caller;
   readonly channel: "web" | "mobile" | "api" | "mcp";
   readonly rowId: string;
-  readonly token: string;
   readonly nowMs: number;
   readonly now: Date;
   readonly payload: DecidePayload;
 }) {
-  const { sql, workspaces, config, caller, channel, rowId, token, nowMs, now, payload } = params;
-  const notFound = NotFound.make({ entity: "Workspace", id: token });
+  const { sql, workspaces, config, caller, channel, rowId, nowMs, now, payload } = params;
+  const notFound = sessionNotFound();
 
   const rows = yield* sql<VerificationRow>`
     select id, value, expires_at
@@ -468,7 +486,6 @@ const decideHandler = (
         caller,
         channel: principal.channel,
         rowId: sessionRowId(params.token),
-        token: params.token,
         nowMs,
         now,
         payload,

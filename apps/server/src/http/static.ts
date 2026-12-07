@@ -377,7 +377,8 @@ const originTrialHeaders = (trial: string, contentType: string | undefined) =>
 const webResponseHeaders = (pathname: string, trial: string, contentType: string | undefined) => {
   const html = Str.startsWith("text/html")(contentType ?? "");
   const headers: Record<string, string> = html || isRestrictedPath(pathname) ? { ...noIndex } : {};
-  if (PUBLIC_SHARE.test(pathname)) {
+  // Share links and the CLI approval page carry bearer tokens in the URL.
+  if (PUBLIC_SHARE.test(pathname) || canonicalWebPath(pathname) === "/cli/authorize") {
     headers["cache-control"] = "private, no-store";
     headers["referrer-policy"] = "no-referrer";
   }
