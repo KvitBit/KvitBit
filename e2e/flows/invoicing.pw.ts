@@ -1,128 +1,233 @@
-import { expect, test } from "@playwright/test";
+import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
 import { loadE2EEnvironment } from "../env";
 import {
+  type BootstrappedContact,
+  type BootstrappedUser,
+  type BootstrappedWorkspace,
   bootstrapContact,
   bootstrapWorkspace,
   loadSharedUser,
   openSignedInContext,
 } from "../helpers/bootstrap";
-import {
-  decodeJson,
-  IdNumberSchema,
-  IdRevisionSchema,
-  UnknownArraySchema,
-} from "../helpers/decode";
+import { decodeJson, IdNumberSchema, ItemsListSchema } from "../helpers/decode";
 import { MailpitClient } from "../helpers/mailpit";
+import { extractPdfText, normalizeSpaces } from "../helpers/pdf";
 
 const env = loadE2EEnvironment();
 const invoiceNumberPattern = /^\d{4}-\d{4}$/;
-const sendEmailButtonPattern = /^(Send email|Odeslat e-mailem)$/i;
-const sendConfirmButtonPattern = /^(Send|Odeslat)$/i;
+const draftWatermarkPattern = /NÁVRH|DRAFT/;
+const cnbFixingPattern = /CNB fixing of .+?: 1 EUR = \d+\.\d{3} CZK/;
+// The editor trims trailing zeros ("24.4 CZK"); the PDF always prints at least three decimals.
+const cnbEditorNotePattern = /CNB rate on .+: 1 EUR = \d+(?:\.\d+)? CZK/;
+
+interface Session {
+  readonly user: BootstrappedUser;
+  readonly ws: BootstrappedWorkspace;
+  readonly contact: BootstrappedContact;
+  readonly page: Page;
+}
+
+interface LineInput {
+  readonly description: string;
+  readonly quantity: string;
+  readonly unit: string;
+  readonly unitPrice: string;
+}
+
+/** Every test owns a workspace, a contact and a browser context so the cases run in parallel. */
+const withSession = async (
+  browser: Browser,
+  lane: string,
+  run: (session: Session) => Promise<void>,
+): Promise<void> => {
+  const user = await loadSharedUser(env);
+  const ws = await bootstrapWorkspace(user, {
+    name: `Invoicing ${lane} ${env.runId}`,
+    taxRegime: "vat_payer",
+  });
+  const contact = await bootstrapContact(user, ws.id, env, `invoicing-${lane}`, "buyer");
+  const ctx = await openSignedInContext(browser, env, user);
+  const page = await ctx.newPage();
+  try {
+    await run({ user, ws, contact, page });
+  } finally {
+    await ctx.close();
+    await user.api.dispose();
+  }
+};
+
+const selectUiOption = async (selectRoot: Locator, value: string) => {
+  await selectRoot.locator("ui-select-trigger button").click();
+  await selectRoot.locator(`ui-select-item[value="${value}"]`).click();
+};
+
+const heading = (page: Page): Locator => page.locator("#main h1");
+
+const trimmedText = async (locator: Locator): Promise<string> =>
+  ((await locator.textContent()) ?? "").trim();
+
+const expectToast = async (page: Page, text: string | RegExp) => {
+  await expect(page.getByText(text).first()).toBeVisible();
+};
+
+const documentPath = (slug: string): RegExp => new RegExp(`^/w/${slug}/documents/(?!new$)([^/]+)$`);
+
+/** Waits for the detail page of a document the browser was just navigated to and returns its id. */
+const currentDocumentId = async (page: Page, slug: string): Promise<string> => {
+  const pattern = documentPath(slug);
+  await page.waitForURL((url) => pattern.test(url.pathname));
+  const id = pattern.exec(new URL(page.url()).pathname)?.[1];
+  expect(id, `document id in ${page.url()}`).toBeDefined();
+  return id ?? "";
+};
+
+const pdfUrl = (ws: BootstrappedWorkspace, documentId: string): string =>
+  `/api/v1/workspaces/${ws.id}/documents/${documentId}/pdf`;
+
+const fetchPdfText = async (page: Page, url: string): Promise<string> => {
+  const res = await page.request.get(url);
+  expect(res.ok(), `PDF ${url} failed (${res.status()})`).toBe(true);
+  const { text } = extractPdfText(await res.body());
+  expect(text.length).toBeGreaterThan(0);
+  return normalizeSpaces(text);
+};
+
+/** Fills the W05 editor like a user: contact, optional currency, one line and an optional note. */
+const fillNewInvoice = async (
+  page: Page,
+  session: Pick<Session, "ws" | "contact">,
+  options: { readonly line: LineInput; readonly note?: string; readonly currency?: string },
+) => {
+  await page.goto(`/w/${session.ws.slug}/documents/new/invoice`, { waitUntil: "domcontentloaded" });
+  await selectUiOption(page.locator("#editor-contact"), session.contact.id);
+  if (options.currency !== undefined) {
+    await selectUiOption(page.locator("#editor-currency"), options.currency);
+  }
+  await page.locator('[id^="line-desc-"]').first().fill(options.line.description);
+  await page.locator('[id^="line-qty-"]').first().fill(options.line.quantity);
+  await page.locator('[id^="line-unit-"]').first().fill(options.line.unit);
+  await page.locator('[id^="line-price-"]').first().fill(options.line.unitPrice);
+  await selectUiOption(page.locator('[id^="line-vat-"]').first(), "standard");
+  if (options.note !== undefined) {
+    await page.locator("#editor-note").fill(options.note);
+  }
+};
+
+const saveDraft = async (page: Page, slug: string): Promise<string> => {
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  const id = await currentDocumentId(page, slug);
+  await expect(heading(page)).toHaveText("Draft document");
+  return id;
+};
+
+/** Prerequisite only: the journeys under test (edit, lock, duplicate) start from an issued invoice. */
+const issueInvoiceViaApi = async (
+  { user, ws, contact }: Pick<Session, "user" | "ws" | "contact">,
+  options: { readonly description: string; readonly note?: string },
+) => {
+  const today = new Date().toISOString().slice(0, 10);
+  const res = await user.api.post(`/api/v1/workspaces/${ws.id}/documents/issue`, {
+    data: {
+      input: {
+        kind: "invoice",
+        contact: contact.id,
+        currency: "CZK",
+        language: "en",
+        issuedOn: today,
+        taxableSupplyOn: today,
+        due: { on: new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10) },
+        paymentMethod: "bank_transfer",
+        note: options.note,
+        lines: [
+          {
+            description: options.description,
+            quantity: "1",
+            unit: "ks",
+            unitPrice: "1000.00",
+            vat: "standard",
+          },
+        ],
+      },
+    },
+  });
+  expect(res.ok(), `issue prerequisite failed: ${await res.text()}`).toBe(true);
+  const issued = await decodeJson(res, IdNumberSchema);
+  expect(issued.number).toMatch(invoiceNumberPattern);
+  return issued;
+};
+
+const openDocument = async (page: Page, slug: string, id: string, tab?: string) => {
+  const query = tab === undefined ? "" : `?tab=${tab}`;
+  await page.goto(`/w/${slug}/documents/${id}${query}`, { waitUntil: "domcontentloaded" });
+};
+
+const listedDocumentIds = async (page: Page, ws: BootstrappedWorkspace) => {
+  const res = await page.request.get(`/api/v1/workspaces/${ws.id}/documents`);
+  expect(res.ok(), await res.text()).toBe(true);
+  return (await decodeJson(res, ItemsListSchema)).items?.map((item) => item.id) ?? [];
+};
 
 test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR FX", () => {
-  test("3.1–3.7, 3.10–3.11 draft, discard, issue, email delivery (E05 + PDF), edit, history, lock/unlock & EUR CNB FX", async ({
+  test("3.1–3.3, 3.10, E05 create draft, deep-check draft PDF, issue, download issued PDF and email it", async ({
     browser,
   }) => {
-    const mailpit = new MailpitClient(env);
-    const user = await loadSharedUser(env);
-    const ws = await bootstrapWorkspace(user, {
-      name: `Invoicing Co ${env.runId}`,
-      taxRegime: "vat_payer",
-    });
-    const contact = await bootstrapContact(user, ws.id, env, "invoicing", "buyer");
-    const ctx = await openSignedInContext(browser, env, user);
-    const page = await ctx.newPage();
-
-    try {
-      const today = new Date().toISOString().slice(0, 10);
-      const due = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
-
-      await test.step("3.1 & 3.7 create draft and discard it without consuming a number", async () => {
-        const draftRes = await user.api.post(`/api/v1/workspaces/${ws.id}/documents`, {
-          data: {
-            kind: "invoice",
-            contact: contact.id,
-            currency: "CZK",
-            language: "en",
-            issuedOn: today,
-            taxableSupplyOn: today,
-            due: { on: due },
-            paymentMethod: "bank_transfer",
-            lines: [
-              {
-                description: "Draft line",
-                quantity: "1",
-                unit: "ks",
-                unitPrice: "1000.00",
-                vat: "standard",
-              },
-            ],
-          },
-        });
-        expect(draftRes.ok()).toBe(true);
-        const draft = await decodeJson(draftRes, IdRevisionSchema);
-        const etag = draftRes.headers()["etag"] ?? "";
-        expect(etag).toBeTruthy();
-        const discardRes = await user.api.delete(
-          `/api/v1/workspaces/${ws.id}/documents/${draft.id}`,
-          { headers: { "if-match": etag } },
-        );
-        expect(discardRes.ok()).toBe(true);
-      });
-
+    await withSession(browser, "send", async (session) => {
+      const { ws, contact, page } = session;
+      const mailpit = new MailpitClient(env);
       let invoiceId = "";
       let invoiceNumber = "";
 
-      await test.step("3.1–3.2 create draft and issue invoice", async () => {
-        const draftRes = await user.api.post(`/api/v1/workspaces/${ws.id}/documents`, {
-          data: {
-            kind: "invoice",
-            contact: contact.id,
-            currency: "CZK",
-            language: "en",
-            issuedOn: today,
-            taxableSupplyOn: today,
-            due: { on: due },
-            paymentMethod: "bank_transfer",
-            lines: [
-              {
-                description: "Architecture consulting",
-                quantity: "2",
-                unit: "hod",
-                unitPrice: "2500.00",
-                vat: "standard",
-              },
-            ],
+      await test.step("3.1 create a draft in the W05 editor", async () => {
+        await fillNewInvoice(page, session, {
+          line: {
+            description: "Architecture consulting",
+            quantity: "2",
+            unit: "hod",
+            unitPrice: "2500.00",
           },
+          note: "Thanks for your business",
         });
-        expect(draftRes.ok()).toBe(true);
-        const draft = await decodeJson(draftRes, IdRevisionSchema);
-        const etag = draftRes.headers()["etag"] ?? "";
-        expect(etag).toBeTruthy();
-
-        const issueRes = await user.api.post(
-          `/api/v1/workspaces/${ws.id}/documents/${draft.id}/issue`,
-          {
-            headers: { "if-match": etag },
-            data: {},
-          },
-        );
-        expect(issueRes.ok(), `issue failed: ${await issueRes.text()}`).toBe(true);
-        const issued = await decodeJson(issueRes, IdNumberSchema);
-        invoiceId = issued.id;
-        invoiceNumber = issued.number;
-        expect(invoiceNumber).toMatch(invoiceNumberPattern);
+        invoiceId = await saveDraft(page, ws.slug);
       });
 
-      await test.step("3.3 send invoice by email via UI dialog and verify E05 + PDF attachment in Mailpit", async () => {
-        await page.goto(`/w/${ws.slug}/documents/${invoiceId}`, { waitUntil: "domcontentloaded" });
-        await expect(page.locator("#main")).toContainText(invoiceNumber);
+      await test.step("3.1 draft PDF carries text and the draft watermark", async () => {
+        // The detail page has no PDF link for drafts, so the signed-in session fetches the endpoint.
+        const text = await fetchPdfText(page, pdfUrl(ws, invoiceId));
+        expect(text).toMatch(draftWatermarkPattern);
+        expect(text).toContain("5,000.00 CZK");
+      });
 
-        await page.getByRole("button", { name: sendEmailButtonPattern }).click();
+      await test.step("3.2 issue the draft through the W07 dialog", async () => {
+        await page.getByTestId("document-action-issue").click();
+        const dialog = page.locator("#dlg-issue");
+        await expect(dialog).toBeVisible();
+        await page.getByTestId("document-issue-submit").click();
+        await expect(dialog).toBeHidden();
+        await expectToast(page, "Document issued.");
+        await expect(heading(page)).toHaveText(invoiceNumberPattern);
+        invoiceNumber = await trimmedText(heading(page));
+        await expect(page.getByTestId("document-action-issue")).toHaveCount(0);
+      });
+
+      await test.step("3.10 the issued PDF link serves a PDF with number, VAT buckets and no watermark", async () => {
+        const link = page.getByRole("link", { name: "Download PDF" });
+        await expect(link).toHaveAttribute("href", pdfUrl(ws, invoiceId));
+        await expect(link).toHaveAttribute("target", "_blank");
+        const text = await fetchPdfText(page, pdfUrl(ws, invoiceId));
+        expect(text).toContain(invoiceNumber);
+        for (const part of ["21%", "5,000.00 CZK", "1,050.00 CZK", "6,050.00 CZK"]) {
+          expect(text).toContain(part);
+        }
+        expect(text).not.toMatch(draftWatermarkPattern);
+      });
+
+      await test.step("3.3 send via the W08 dialog and verify the E05 email PDF attachment", async () => {
+        await page.getByTestId("document-action-send").click();
         const dialog = page.locator("#dlg-send");
         await expect(dialog).toBeVisible();
-        await dialog.getByRole("button", { name: sendConfirmButtonPattern }).click();
+        await page.getByTestId("document-send-submit").click();
         await expect(dialog).toBeHidden();
+        await expectToast(page, "Email queued for delivery.");
 
         const delivered = await mailpit.waitForMessage({
           to: contact.email,
@@ -131,101 +236,172 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
         });
         const pdfPart = delivered.Attachments.find((a) => a.FileName.endsWith(".pdf"));
         expect(pdfPart, "expected PDF attachment on E05 invoice email").toBeDefined();
-        const pdfBytes =
-          pdfPart !== undefined
-            ? await mailpit.downloadAttachment(delivered.ID, pdfPart.PartID)
-            : Buffer.alloc(0);
-        expect(pdfBytes.subarray(0, 5).toString("utf8")).toBe("%PDF-");
+        const attachment =
+          pdfPart === undefined
+            ? Buffer.alloc(0)
+            : await mailpit.downloadAttachment(delivered.ID, pdfPart.PartID);
+        const text = normalizeSpaces(extractPdfText(attachment).text);
+        expect(text.length).toBeGreaterThan(0);
+        expect(text).toContain(invoiceNumber);
+        for (const part of ["21%", "5,000.00 CZK", "1,050.00 CZK", "6,050.00 CZK"]) {
+          expect(text).toContain(part);
+        }
+        expect(text).not.toMatch(draftWatermarkPattern);
+      });
+    });
+  });
+
+  test("3.4, 3.6 edit an issued invoice in the UI and read the field diff in the History tab", async ({
+    browser,
+  }) => {
+    await withSession(browser, "edit", async (session) => {
+      const { ws, page } = session;
+      const invoice = await issueInvoiceViaApi(session, {
+        description: "Hosting and support",
+        note: "Initial delivery note",
       });
 
-      await test.step("3.7 duplicate the issued invoice into a new draft", async () => {
-        await page.goto(`/w/${ws.slug}/documents/new/invoice?duplicate=${invoiceId}`);
-        await expect(page.locator('[id^="line-desc-"]').first()).toHaveValue(
-          "Architecture consulting",
-        );
-        const saved = page.waitForResponse(
-          (response) =>
-            response.request().method() === "POST" &&
-            new URL(response.url()).pathname === `/api/v1/workspaces/${ws.id}/documents`,
-        );
-        await page.getByRole("button", { name: "Save draft", exact: true }).click();
-        const savedDraft = await saved;
-        expect(savedDraft.ok(), await savedDraft.text()).toBe(true);
-        expect((await decodeJson(savedDraft, IdRevisionSchema)).id).not.toBe(invoiceId);
+      await test.step("3.4 edit note and line in W05 and save changes", async () => {
+        await openDocument(page, ws.slug, invoice.id);
+        await expect(heading(page)).toHaveText(invoice.number);
+        await page.getByTestId("document-action-edit").click();
+        // W05 edit mode does not prefill the stored note (DocumentView has no note field);
+        // wait for the hydrated line so a late hydration cannot overwrite the edits below.
+        const lineDescription = page.locator('[id^="line-desc-"]').first();
+        await expect(lineDescription).toHaveValue("Hosting and support");
+        await page.locator("#editor-note").fill("Updated delivery note");
+        await lineDescription.fill("Hosting and support (revised)");
+        await page.getByRole("button", { name: "Save changes", exact: true }).click();
+        await expect(page).toHaveURL(new RegExp(`/w/${ws.slug}/documents/${invoice.id}(\\?|$)`));
+        await expect(page.locator("#main")).toContainText("Hosting and support (revised)");
       });
 
-      await test.step("3.4–3.6 edit issued invoice, verify history diff, lock & unlock", async () => {
-        const currentRes = await user.api.get(`/api/v1/workspaces/${ws.id}/documents/${invoiceId}`);
-        expect(currentRes.ok(), await currentRes.text()).toBe(true);
-        const etag = currentRes.headers()["etag"] ?? "";
-        expect(etag).not.toBe("");
+      await test.step("3.6 History tab lists the edit with its before → after diff", async () => {
+        await openDocument(page, ws.slug, invoice.id, "history");
+        const edited = page
+          .locator('[data-slot="history-entry"]')
+          .filter({ hasText: "Document edited" });
+        await expect(edited).toHaveCount(1);
+        await expect(edited).toContainText("Note: Initial delivery note → Updated delivery note");
+      });
+    });
+  });
 
-        const editRes = await user.api.patch(`/api/v1/workspaces/${ws.id}/documents/${invoiceId}`, {
-          headers: { "if-match": etag },
-          data: {
-            note: "Updated delivery note",
-          },
+  test("3.5 lock blocks editing in the UI and unlock with a reason restores it", async ({
+    browser,
+  }) => {
+    await withSession(browser, "lock", async (session) => {
+      const { ws, page } = session;
+      const invoice = await issueInvoiceViaApi(session, { description: "Audit retainer" });
+      const lock = page.getByRole("button", { name: "Lock", exact: true });
+      const unlock = page.getByRole("button", { name: "Unlock", exact: true });
+      const edit = page.getByTestId("document-action-edit");
+
+      await test.step("3.5 lock the invoice", async () => {
+        await openDocument(page, ws.slug, invoice.id);
+        await expect(edit).toBeVisible();
+        await lock.click();
+        await expectToast(page, "Document locked.");
+        await expect(unlock).toBeVisible();
+        await expect(edit).toHaveCount(0);
+        await expect(lock).toHaveCount(0);
+        // Issued documents cannot be deleted in the UI ("Discard draft" is draft-only); locking additionally blocks editing.
+        await expect(page.getByRole("button", { name: "Discard draft" })).toHaveCount(0);
+      });
+
+      await test.step("3.5 the editor refuses a locked document", async () => {
+        await page.goto(`/w/${ws.slug}/documents/${invoice.id}/edit`, {
+          waitUntil: "domcontentloaded",
         });
-        expect(editRes.ok(), `edit issued failed: ${await editRes.text()}`).toBe(true);
-
-        const historyRes = await user.api.get(
-          `/api/v1/workspaces/${ws.id}/documents/${invoiceId}/history`,
-        );
-        expect(historyRes.ok()).toBe(true);
-        const history = await decodeJson(historyRes, UnknownArraySchema);
-        expect(history.length).toBeGreaterThanOrEqual(2);
-
-        const lockRes = await user.api.post(
-          `/api/v1/workspaces/${ws.id}/documents/${invoiceId}/lock`,
-        );
-        expect(lockRes.ok()).toBe(true);
-
-        const unlockRes = await user.api.post(
-          `/api/v1/workspaces/${ws.id}/documents/${invoiceId}/unlock`,
-          { data: { reason: "E2E audit verification" } },
-        );
-        expect(unlockRes.ok()).toBe(true);
+        await expect(page.getByText("This document cannot be edited here.")).toBeVisible();
+        await expect(page.getByRole("button", { name: "Save changes" })).toHaveCount(0);
+        await expect(page.locator("#editor-note")).toBeDisabled();
       });
 
-      await test.step("3.10 download document PDF and verify %PDF header", async () => {
-        const pdfRes = await user.api.get(`/api/v1/workspaces/${ws.id}/documents/${invoiceId}/pdf`);
-        expect(pdfRes.ok()).toBe(true);
-        const body = await pdfRes.body();
-        expect(body.subarray(0, 5).toString("utf8")).toBe("%PDF-");
+      await test.step("3.5 unlock with a reason", async () => {
+        await openDocument(page, ws.slug, invoice.id);
+        await unlock.click();
+        const dialog = page.locator("#dlg-unlock");
+        await expect(dialog).toBeVisible();
+        await page.locator("#unlock-reason").fill("E2E audit verification");
+        await dialog.getByRole("button", { name: "Unlock", exact: true }).click();
+        await expect(dialog).toBeHidden();
+        await expectToast(page, "Document unlocked.");
+        await expect(edit).toBeVisible();
+        await expect(lock).toBeVisible();
       });
+    });
+  });
 
-      await test.step("3.11 foreign-currency EUR invoice uses live CNB FX rate", async () => {
-        const fxRes = await user.api.get(`/api/v1/workspaces/${ws.id}/fx-rates/EUR?on=${today}`);
-        expect(fxRes.ok(), `CNB FX lookup failed: ${await fxRes.text()}`).toBe(true);
+  test("3.7 duplicate an invoice into a new draft in the UI, then discard that draft", async ({
+    browser,
+  }) => {
+    await withSession(browser, "duplicate", async (session) => {
+      const { ws, page } = session;
+      const source = await issueInvoiceViaApi(session, { description: "Quarterly workshop" });
+      let draftId = "";
 
-        const eurRes = await user.api.post(`/api/v1/workspaces/${ws.id}/documents/issue`, {
-          data: {
-            input: {
-              kind: "invoice",
-              contact: contact.id,
-              currency: "EUR",
-              language: "en",
-              issuedOn: today,
-              taxableSupplyOn: today,
-              due: { on: due },
-              paymentMethod: "bank_transfer",
-              lines: [
-                {
-                  description: "EU advisory",
-                  quantity: "1",
-                  unit: "ks",
-                  unitPrice: "500.00",
-                  vat: "standard",
-                },
-              ],
-            },
-          },
+      await test.step("3.7 duplicate URL prefills W05 and saves a separate draft", async () => {
+        await page.goto(`/w/${ws.slug}/documents/new/invoice?duplicate=${source.id}`, {
+          waitUntil: "domcontentloaded",
         });
-        expect(eurRes.ok(), `EUR issue failed: ${await eurRes.text()}`).toBe(true);
+        await expect(page.locator('[id^="line-desc-"]').first()).toHaveValue("Quarterly workshop");
+        draftId = await saveDraft(page, ws.slug);
+        expect(draftId).not.toBe(source.id);
+        expect(await listedDocumentIds(page, ws)).toContain(draftId);
       });
-    } finally {
-      await ctx.close();
-      await user.api.dispose();
-    }
+
+      await test.step("3.7 discard the draft and verify it is gone", async () => {
+        await page.getByRole("button", { name: "Discard draft", exact: true }).click();
+        await expect(page).toHaveURL(new RegExp(`/w/${ws.slug}/documents(\\?|$)`));
+        await expect(page.locator("#main")).toContainText(source.number);
+        await expect.poll(() => listedDocumentIds(page, ws)).not.toContain(draftId);
+        expect(await listedDocumentIds(page, ws)).toContain(source.id);
+      });
+    });
+  });
+
+  test("3.11 EUR invoice shows the CNB FX panel in W05 and the issued PDF states the CNB fixing", async ({
+    browser,
+  }) => {
+    await withSession(browser, "eur", async (session) => {
+      const { ws, page } = session;
+
+      await test.step("3.11 EUR switches on the FX panel with the CNB rate note", async () => {
+        await fillNewInvoice(page, session, {
+          currency: "EUR",
+          line: { description: "EU advisory", quantity: "1", unit: "ks", unitPrice: "500.00" },
+        });
+        await expect(page.locator("#editor-manual-fx")).toBeVisible();
+        const cnbNote = page.getByText(cnbEditorNotePattern);
+        await expect(cnbNote).toBeVisible();
+
+        await page.locator("#editor-manual-fx").click();
+        await expect(page.locator("#editor-fx-rate")).toBeVisible();
+        await expect(page.locator("#editor-fx-qty")).toBeVisible();
+        await expect(cnbNote).toBeHidden();
+
+        await page.locator("#editor-manual-fx").click();
+        await expect(page.locator("#editor-fx-rate")).toBeHidden();
+        await expect(cnbNote).toBeVisible();
+      });
+
+      await test.step("3.11 issue from the editor and deep-check the issued PDF", async () => {
+        await page.getByRole("button", { name: "Issue document", exact: true }).click();
+        const id = await currentDocumentId(page, ws.slug);
+        await expect(heading(page)).toHaveText(invoiceNumberPattern);
+        const number = await trimmedText(heading(page));
+
+        const link = page.getByRole("link", { name: "Download PDF" });
+        await expect(link).toHaveAttribute("href", pdfUrl(ws, id));
+        const text = await fetchPdfText(page, pdfUrl(ws, id));
+        expect(text).toContain(number);
+        for (const part of ["21%", "500.00 EUR", "105.00 EUR", "605.00 EUR"]) {
+          expect(text).toContain(part);
+        }
+        expect(text).toMatch(cnbFixingPattern);
+        expect(text).not.toMatch(draftWatermarkPattern);
+      });
+    });
   });
 });
