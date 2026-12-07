@@ -108,6 +108,7 @@ const turboCacheServicePropsImpl = (
           image: turboCache.image,
           ports: [{ containerPort: KVITBIT_TURBO_CACHE_DEFAULTS.port }],
           resources: {
+            cpuIdle: true,
             limits: {
               cpu: "1",
               memory: "512Mi",

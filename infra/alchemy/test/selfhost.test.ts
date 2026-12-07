@@ -1046,7 +1046,6 @@ describe("Self-hosting and CI deploy artifacts", () => {
     );
     for (const name of [
       "Authenticate to Google Cloud",
-      "Set up gcloud",
       "Preflight Artifact Registry and Secret Manager versions",
       "Configure Docker for Artifact Registry",
       "Build and push Kvitbit OCI image",
@@ -1396,6 +1395,55 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
     });
   });
 
+  test("Cloudflare requires the Alchemy state passphrase and GCP reuses it when present", async () => {
+    const deploy = await Effect.runPromise(
+      fs.readFileString(join(repoRoot, ".github/workflows/deploy.yml")),
+    );
+    const { steps } = parseDeployWorkflow(deploy).jobs.deploy;
+    const loader = Option.getOrUndefined(
+      Arr.findFirst(steps, (step) => step.name === "Load Alchemy state passphrase"),
+    );
+    expect(loader?.run).toBeDefined();
+    const script = `gcloud() {
+      [[ "$6" == kvitbit-prod-alchemy-state-passphrase && "$STATE_AVAILABLE" == true ]] || return 1
+      if [[ "$3" == describe ]]; then
+        printf '%s' ENABLED
+      else
+        printf '%s' fixture-state-passphrase
+      fi
+    }
+    GITHUB_ENV="$(mktemp)"
+    trap 'rm -f -- "$GITHUB_ENV"' EXIT
+    ${loader?.run ?? ""}
+    cat "$GITHUB_ENV"`;
+    for (const [provider, available, exitCode, loadsPassphrase] of [
+      ["gcp", "false", 0, false],
+      ["gcp", "true", 0, true],
+      ["cloudflare", "false", 1, false],
+      ["cloudflare", "true", 0, true],
+    ] as const) {
+      const result = await runCommand({
+        command: ["bash", "-c", script],
+        cwd: repoRoot,
+        env: {
+          PATH: systemPath,
+          GCP_PROJECT_ID: "fixture",
+          KVITBIT_EDGE_PROVIDER: provider,
+          STATE_AVAILABLE: available,
+        },
+      });
+      const label = `${provider}/available=${available}`;
+      expect(result.exitCode, label).toBe(exitCode);
+      expect(Str.includes("::add-mask::fixture-state-passphrase")(result.stdout), label).toBe(
+        loadsPassphrase,
+      );
+      expect(
+        Str.includes("ALCHEMY_STATE_PASSPHRASE=fixture-state-passphrase")(result.stdout),
+        label,
+      ).toBe(loadsPassphrase);
+    }
+  });
+
   test("release credentials skip unused providers and fail when a required credential is missing", async () => {
     const deploy = await Effect.runPromise(
       fs.readFileString(join(repoRoot, ".github/workflows/deploy.yml")),
@@ -1415,9 +1463,17 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
       KVITBIT_MANAGE_NEON_PROJECT: "false",
       KVITBIT_MANAGED_GITHUB_REPO: "",
       RESEND_AVAILABLE: "false",
+      EDGE_ORIGIN_AVAILABLE: "false",
     };
     const script = `gcloud() {
-      if [[ "$3" == describe && "$RESEND_AVAILABLE" == true ]]; then
+      if [[ "$6" == kvitbit-prod-edge-origin-secret ]]; then
+        [[ "$EDGE_ORIGIN_AVAILABLE" == true ]] || return 1
+        if [[ "$3" == describe ]]; then
+          printf '%s' ENABLED
+        else
+          printf '%s' fixture-edge-origin
+        fi
+      elif [[ "$3" == describe && "$RESEND_AVAILABLE" == true ]]; then
         printf '%s' ENABLED
       elif [[ "$6" == kvitbit-prod-neon-api-key ]]; then
         printf '%s' fixture-neon
@@ -1462,6 +1518,38 @@ printf '%s\\n' "$KVITBIT_ENABLE_FEEDBACK_GITHUB_TOKEN_SECRET" "$KVITBIT_IMAGE_DI
     expect(managedNeon.exitCode).toBe(0);
     expect(managedNeon.stdout).toContain("::add-mask::fixture-neon");
     expect(managedNeon.stdout).toContain("::add-mask::fixture-managed-neon");
+
+    const captureEnv = `GITHUB_ENV="$(mktemp)"
+    trap 'rm -f -- "$GITHUB_ENV"' EXIT
+    ${script}
+    cat "$GITHUB_ENV"`;
+    for (const [provider, cutover, available, exitCode, loadsOrigin] of [
+      ["gcp", "false", "true", 0, true],
+      ["cloudflare", "false", "false", 1, false],
+      ["cloudflare", "false", "true", 0, true],
+      ["gcp", "true", "true", 0, true],
+    ] as const) {
+      const result = await runCommand({
+        command: ["bash", "-c", captureEnv],
+        cwd: repoRoot,
+        env: {
+          ...env,
+          KVITBIT_MANAGE_RESEND_DOMAIN: "false",
+          KVITBIT_EDGE_PROVIDER: provider,
+          KVITBIT_EDGE_CUTOVER: cutover,
+          EDGE_ORIGIN_AVAILABLE: available,
+        },
+      });
+      const label = `${provider}/cutover=${cutover}/available=${available}`;
+      expect(result.exitCode, label).toBe(exitCode);
+      expect(Str.includes("::add-mask::fixture-edge-origin")(result.stdout), label).toBe(
+        loadsOrigin,
+      );
+      expect(
+        Str.includes("KVITBIT_EDGE_ORIGIN_SECRET=fixture-edge-origin")(result.stdout),
+        label,
+      ).toBe(loadsOrigin);
+    }
   });
 
   test("deploy.yml preflight normalizes secret flags and rejects invalid production configuration", async () => {

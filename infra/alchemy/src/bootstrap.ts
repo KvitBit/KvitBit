@@ -9,8 +9,9 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import type { KvitbitStackConfig } from "./config";
+import { edgeOriginSecretBinding, type KvitbitStackConfig } from "./config";
 import { declareReleaseAdoption } from "./resources/adoption";
+import { declareCloudflareDns, declareCloudflareEdge } from "./resources/cloudflare";
 import { declareKvitbitDns } from "./resources/dns";
 import { declareKvitbitEdge, declareTokenRouteLogExclusion } from "./resources/edge";
 import {
@@ -251,6 +252,7 @@ const assertBootstrapSafeState = (params: {
  */
 export const declareKvitbitStack = Effect.fn("declareKvitbitStack")(function* (
   config: KvitbitStackConfig,
+  servingEdge = config.edge,
 ) {
   const stage = yield* Stage;
   if (stage !== config.stage) {
@@ -269,7 +271,12 @@ export const declareKvitbitStack = Effect.fn("declareKvitbitStack")(function* (
     yield* checkFoundationBootstrap(config);
   }
 
-  const foundation = yield* declareFoundation(config);
+  // The serving Cloudflare revision can still start instances while GCP is staged.
+  const secrets =
+    servingEdge?.provider === "cloudflare" && config.edge?.provider !== "cloudflare"
+      ? [...config.secrets, edgeOriginSecretBinding(config.stage)]
+      : config.secrets;
+  const foundation = yield* declareFoundation({ ...config, edge: servingEdge, secrets });
   const tokenRouteExclusion = yield* declareTokenRouteLogExclusion(config);
 
   if (config.bootstrapFoundation) {
@@ -285,7 +292,7 @@ export const declareKvitbitStack = Effect.fn("declareKvitbitStack")(function* (
     };
   }
 
-  return yield* declareWorkloadStack(config, foundation, tokenRouteExclusion);
+  return yield* declareWorkloadStack(config, foundation, tokenRouteExclusion, servingEdge);
 });
 
 const bootstrapSecretBase = (config: KvitbitStackConfig) => ({
@@ -393,6 +400,7 @@ const declareWorkloadStack = Effect.fn("declareWorkloadStack")(function* (
   config: KvitbitStackConfig,
   foundation: Effect.Success<ReturnType<typeof declareFoundation>>,
   tokenRouteExclusion: Effect.Success<ReturnType<typeof declareTokenRouteLogExclusion>>,
+  servingEdge: KvitbitStackConfig["edge"],
 ) {
   const adoption = yield* declareReleaseAdoption(config, foundation.secretResources);
   const network = yield* declareNetworkAndRunners(config, {
@@ -402,6 +410,7 @@ const declareWorkloadStack = Effect.fn("declareWorkloadStack")(function* (
   });
 
   const server = yield* declareServerService(config, {
+    ingressEdge: servingEdge,
     networkName: network.networkName,
     subnetworkName: network.subnetworkName,
     blobsBucketName: config.blobsBucket,
@@ -414,10 +423,6 @@ const declareWorkloadStack = Effect.fn("declareWorkloadStack")(function* (
     ],
   });
 
-  const edge =
-    config.edge === undefined
-      ? undefined
-      : yield* declareKvitbitEdge(config, config.edge, server.serviceId);
   const mail =
     config.mail === undefined
       ? undefined
@@ -431,16 +436,14 @@ const declareWorkloadStack = Effect.fn("declareWorkloadStack")(function* (
       : yield* declareTurboCache(config, config.turboCache, {
           tokenSecretName: foundation.turboCacheTokenSecretName,
         });
-  const dnsNameServers =
-    foundation.dnsApi === undefined
-      ? undefined
-      : yield* declareKvitbitDns(
-          config,
-          foundation.dnsApi,
-          edge?.edgeIpAddress,
-          mail?.mailIpAddress,
-          adoption.resend?.records,
-        );
+  const { edge, cloudflareEdge, dnsNameServers } = yield* declareServingEdge({
+    config,
+    servingEdge,
+    server,
+    dnsApi: foundation.dnsApi,
+    mailIp: mail?.mailIpAddress,
+    resendRecords: adoption.resend?.records,
+  });
   yield* declareMonitoring(
     config,
     foundation.monitoringApi,
@@ -467,8 +470,44 @@ const declareWorkloadStack = Effect.fn("declareWorkloadStack")(function* (
     serverUri: server.serviceUri,
     tokenRouteExclusion,
     edge,
+    cloudflareEdge,
     ...mailFields,
     ...turboCacheFields,
     ...dnsNameServersFields,
   };
+});
+
+const declareServingEdge = Effect.fn(function* ({
+  config,
+  servingEdge,
+  server,
+  dnsApi,
+  mailIp,
+  resendRecords,
+}: {
+  config: KvitbitStackConfig;
+  servingEdge: KvitbitStackConfig["edge"];
+  server: Effect.Success<ReturnType<typeof declareServerService>>;
+  dnsApi: Effect.Success<ReturnType<typeof declareFoundation>>["dnsApi"];
+  mailIp:
+    | NonNullable<Effect.Success<ReturnType<typeof declareMailForwarder>>>["mailIpAddress"]
+    | undefined;
+  resendRecords:
+    | NonNullable<Effect.Success<ReturnType<typeof declareReleaseAdoption>>["resend"]>["records"]
+    | undefined;
+}) {
+  if (servingEdge?.provider === "cloudflare") {
+    const cloudflareEdge = yield* declareCloudflareEdge(config, servingEdge, server.serviceUri);
+    yield* declareCloudflareDns(config, servingEdge, mailIp, resendRecords);
+    return { cloudflareEdge, edge: undefined, dnsNameServers: undefined };
+  }
+  const edge =
+    servingEdge === undefined
+      ? undefined
+      : yield* declareKvitbitEdge(config, servingEdge, server.serviceId);
+  const dnsNameServers =
+    dnsApi === undefined
+      ? undefined
+      : yield* declareKvitbitDns(config, dnsApi, edge?.edgeIpAddress, mailIp, resendRecords);
+  return { edge, dnsNameServers, cloudflareEdge: undefined };
 });

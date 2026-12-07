@@ -1,4 +1,4 @@
-import type { Auth } from "@kvitbit/adapters/auth";
+import { AUTH_CLIENT_IP_HEADER, type Auth } from "@kvitbit/adapters/auth";
 import { OAuthProviderId } from "@kvitbit/api-contract";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -165,7 +165,7 @@ const start = Effect.fn("OAuthMobile.start")(function* (
   const flow = yield* storeTicket(sql, "google-mobile:flow", flowValue, 600);
   finish.searchParams.set("flow", flow);
   const headers = new Headers({ origin, "content-type": "application/json" });
-  for (const name of ["accept-language", "x-forwarded-for"]) {
+  for (const name of ["accept-language", AUTH_CLIENT_IP_HEADER]) {
     const value = request.headers.get(name);
     if (value !== null) headers.set(name, value);
   }

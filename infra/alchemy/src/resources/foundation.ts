@@ -24,7 +24,15 @@ export const artifactRepositoryProps = (config: KvitbitStackConfig): RepositoryP
   format: "DOCKER",
   description: "Kvitbit container images, deployed by immutable digest.",
   labels: stackLabels(config),
+  // Release replay still needs the tagged image digests from its ledger.
   dockerConfig: { immutableTags: true },
+  cleanupPolicies: {
+    "delete-untagged-older-than-14-days": {
+      action: "DELETE",
+      condition: { tagState: "UNTAGGED", olderThan: "1209600s" },
+    },
+    "keep-latest-10": { action: "KEEP", mostRecentVersions: { keepCount: 10 } },
+  },
 });
 
 export const blobsBucketProps = (config: KvitbitStackConfig): BucketProps => ({
@@ -124,7 +132,7 @@ export const declareFoundation = Effect.fn("KvitbitStack.declareFoundation")(fun
     service: "monitoring.googleapis.com",
   });
   const dnsApi =
-    config.dnsZones.length === 0
+    config.edge?.provider === "cloudflare" || config.dnsZones.length === 0
       ? undefined
       : yield* ProjectService(CLOUD_DNS_API_ID, {
           project: config.projectId,

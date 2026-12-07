@@ -145,7 +145,7 @@ export const AnalyticsProxyRoutesLive = HttpRouter.use(
           return forbidden;
         }
 
-        const ip = clientIp(request, config.trustedProxyHops);
+        const ip = clientIp(request, config);
         const decision = yield* limiter
           .consume(`analytics-proxy:${ip}`, RATE_LIMITS.analyticsProxy)
           .pipe(Effect.provideService(Clock.Clock, clock));

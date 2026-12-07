@@ -291,9 +291,53 @@ describe("Kvitbit Alchemy stack config", () => {
       loadStackConfig.pipe(Effect.provide(ConfigProvider.layer(provider))),
     );
     expect(config.edge?.domains).toEqual(["kvitbit.cz", "kvitbit.app"]);
+    expect(config.edge?.provider).toBeUndefined();
     expect(config.edge?.enableHttps).toBe(true);
     expect(config.edge?.restrictDirectIngress).toBe(true);
     expect(config.trustedProxyHops).toBe(2);
+  });
+
+  test("uses public Cloud Run ingress and a server-only origin secret for Cloudflare", async () => {
+    const config = await Effect.runPromise(
+      loadStackConfig.pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({
+              env: {
+                ...PROD_REQUIRED_ENV,
+                KVITBIT_EDGE_PROVIDER: "cloudflare",
+                KVITBIT_EDGE_DOMAINS: "kvitbit.com,www.kvitbit.com,kvitbit.cz,www.kvitbit.cz",
+              },
+            }),
+          ),
+        ),
+      ),
+    );
+    const names = resourceNames(config);
+    const props = serverServiceProps({
+      config,
+      deps: {
+        networkName: names.networkName,
+        subnetworkName: names.subnetworkName,
+        blobsBucketName: config.blobsBucket,
+        mobileAssetsBucketName: config.mobileAssetsBucket,
+      },
+    });
+    expect(config.edge?.provider).toBe("cloudflare");
+    expect(props.ingress).toBe("INGRESS_TRAFFIC_ALL");
+    expect(serverSecretEnv(config)).toContainEqual({
+      name: "KVITBIT_EDGE_ORIGIN_SECRET",
+      valueSource: {
+        secretKeyRef: {
+          secret: "projects/kvitbit-prod/secrets/kvitbit-prod-edge-origin-secret",
+          version: "latest",
+        },
+      },
+    });
+    const grants = Arr.filter(secretAccessorGrants(config), ({ secretId }) =>
+      Str.endsWith("edge-origin-secret")(secretId),
+    );
+    expect(Arr.map(grants, ({ workload }) => workload)).toEqual(["server"]);
   });
 
   test("handles empty GitHub Actions vars, optional secret flags, and bootstrapFoundation mode", async () => {
@@ -1458,12 +1502,19 @@ describe("Bootstrap state safety guard", () => {
 });
 
 describe("Foundation resources", () => {
-  test("configures immutable Artifact Registry, private versioned GCS buckets, and least-privilege secret grants", () => {
+  test("configures Artifact Registry cleanup, private versioned GCS buckets, and least-privilege secret grants", () => {
     const config = sampleProdConfig();
     const repo = artifactRepositoryProps(config);
     expect(repo.location).toBe("europe-west3");
     expect(repo.format).toBe("DOCKER");
     expect(repo.dockerConfig?.immutableTags).toBe(true);
+    expect(repo.cleanupPolicies).toEqual({
+      "delete-untagged-older-than-14-days": {
+        action: "DELETE",
+        condition: { tagState: "UNTAGGED", olderThan: "1209600s" },
+      },
+      "keep-latest-10": { action: "KEEP", mostRecentVersions: { keepCount: 10 } },
+    });
 
     const blobs = blobsBucketProps(config);
     expect(blobs.uniformBucketLevelAccess).toBe(true);
@@ -2723,6 +2774,7 @@ describe("Cloud Run server service", () => {
 
     expect(props.location).toBe("europe-west3");
     expect(props.ingress).toBe("INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER");
+    expect(props.template?.scaling?.minInstanceCount).toBe(0);
     expect(props.template?.vpcAccess?.egress).toBe("PRIVATE_RANGES_ONLY");
     expect(props.template?.vpcAccess?.networkInterfaces?.[0]).toEqual({
       network: names.networkName,
@@ -2730,6 +2782,9 @@ describe("Cloud Run server service", () => {
     });
 
     const container = props.template?.containers?.[0];
+    expect(
+      container !== undefined && "resources" in container && container.resources?.cpuIdle,
+    ).toBe(true);
     expect(container !== undefined && "image" in container ? container.image : undefined).toBe(
       imageReference(config),
     );
@@ -2904,6 +2959,7 @@ describe("Pure-Alchemy Edge (Cloud Armor + Cloud CDN + Token Log Exclusion)", ()
     expect(dyn.logConfig.enable).toBe(false);
 
     const stat = edgeStaticBackendProps({ config, edge, links });
+    expect(stat.logConfig).toEqual({ enable: true, sampleRate: 0.05 });
     expect("cdnPolicy" in stat && stat.cdnPolicy.cacheMode).toBe("USE_ORIGIN_HEADERS");
 
     const urlMap = edgeUrlMapProps({
@@ -2956,14 +3012,24 @@ describe("Pure-Alchemy Edge (Cloud Armor + Cloud CDN + Token Log Exclusion)", ()
 });
 
 describe("Pure-Alchemy Cloud DNS", () => {
-  const compile = (config: KvitbitStackConfig) =>
+  const compile = (config: KvitbitStackConfig, manageResend = false, servingEdge = config.edge) =>
     Effect.scoped(
       Stack.Stack(
         KVITBIT_STACK_NAME,
         { state: State.inMemoryState(), providers: Layer.empty },
-        declareKvitbitStack(config).pipe(Effect.orDie),
+        declareKvitbitStack(config, servingEdge).pipe(Effect.orDie),
       ),
-    ).pipe(Effect.provideService(Stage, config.stage), Effect.runPromise);
+    ).pipe(
+      Effect.provideService(Stage, config.stage),
+      Effect.provideService(
+        ConfigProvider.ConfigProvider,
+        ConfigProvider.fromUnknown({
+          KVITBIT_EDGE_ORIGIN_SECRET: "test-origin-secret",
+          KVITBIT_MANAGE_RESEND_DOMAIN: manageResend,
+        }),
+      ),
+      Effect.runPromise,
+    );
 
   const resolveOutputs = <Value>(value: Value, upstream: Readonly<Record<string, Schema.Json>>) =>
     Effect.runPromise(Output.evaluate(value, upstream).pipe(Effect.provide(State.inMemoryState())));
@@ -3022,6 +3088,118 @@ describe("Pure-Alchemy Cloud DNS", () => {
       Schema.Record(Schema.String, Schema.Array(Schema.String)),
     )(names);
     expect(decoded.pipe(Result.getOrThrow)).toEqual(expectedNameServers);
+  });
+
+  test("declares Cloudflare routing and zone controls without retaining the GCP edge in the desired graph", async () => {
+    const config = await Effect.runPromise(
+      loadStackConfig.pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({
+              env: {
+                ...PROD_REQUIRED_ENV,
+                KVITBIT_EDGE_PROVIDER: "cloudflare",
+                KVITBIT_EDGE_DOMAINS: "kvitbit.com,www.kvitbit.com,kvitbit.cz,www.kvitbit.cz",
+                KVITBIT_DNS_ZONES: "kvitbit.com,kvitbit.cz",
+                KVITBIT_MAIL_DOMAIN: "kvitbit.com",
+                KVITBIT_MAIL_FORWARD_TO: "operator@example.com",
+                KVITBIT_MAIL_ALIASES: "ops",
+                KVITBIT_MAIL_APEX_SPF_TXT: "v=spf1 -all",
+                KVITBIT_MAIL_DMARC_TXT: "v=DMARC1; p=reject",
+                KVITBIT_MAIL_RESEND_DKIM_TXT: "v=DKIM1; p=example",
+                KVITBIT_MAIL_RESEND_SEND_MX: "10 feedback-smtp.example.com",
+                KVITBIT_MAIL_RESEND_SEND_SPF_TXT: "v=spf1 -all",
+              },
+            }),
+          ),
+        ),
+      ),
+    );
+    const { resources } = await compile(config);
+    expect(resources["EdgeAddress"]).toBeUndefined();
+    expect(resources["CloudDnsApi"]).toBeUndefined();
+    expect(resources["Cloudflare-www.kvitbit.com-AlwaysUseHttps"]).toBeUndefined();
+    expect(resources["CloudflareEdgeWorker"]?.Props).toMatchObject({
+      domain: {
+        name: "kvitbit.com",
+        redirects: ["www.kvitbit.com", "kvitbit.cz", "www.kvitbit.cz"],
+      },
+      workersDev: { enabled: false, previewsEnabled: false },
+    });
+    expect(resources["Cloudflare-kvitbit.com-AuthRateLimit"]?.Props).toMatchObject({
+      phase: "http_ratelimit",
+      rule: {
+        action: "block",
+        expression:
+          '(http.request.uri.path eq "/api/auth" or starts_with(http.request.uri.path, "/api/auth/"))',
+        ratelimit: {
+          characteristics: ["cf.colo.id", "ip.src"],
+          period: 10,
+          requests_per_period: 10,
+          mitigation_timeout: 10,
+        },
+      },
+    });
+    expect(resources["Cloudflare-kvitbit.com-StaticCache"]?.Props).toMatchObject({
+      phase: "http_request_cache_settings",
+      rule: { action_parameters: { cache: true } },
+    });
+    expect(resources["Cloudflare-kvitbit.com-AlwaysUseHttps"]?.Props).toMatchObject({
+      settingId: "always_use_https",
+      value: "on",
+    });
+    expect(resources["CloudflareDns-kvitbit.com-ApexSpf"]?.Props).toMatchObject({
+      type: "TXT",
+      content: '"v=spf1 -all"',
+    });
+    expect(resources["CloudflareDns-kvitbit.com-ApexMx"]?.Props).toMatchObject({
+      type: "MX",
+      priority: 10,
+      content: "mx.kvitbit.com",
+    });
+    expect(resources["CloudflareDns-kvitbit.com-MailMxA"]?.Props).toMatchObject({
+      type: "A",
+      proxied: false,
+    });
+    expect(resources["CloudflareDns-kvitbit.com-ResendSendMx"]?.Props).toMatchObject({
+      type: "MX",
+      priority: 10,
+      content: "feedback-smtp.example.com",
+    });
+    const managed = await compile(config, true);
+    for (const suffix of ["ResendSendMx", "ResendRsend", "ResendDkim", "ResendSendSpf"]) {
+      const record = managed.resources[`CloudflareDns-kvitbit.com-${suffix}`];
+      expect(EffectRecord.keys(Output.upstreamAny(record?.Props))).toContain("ResendSendingDomain");
+    }
+  });
+
+  test("retains serving Cloudflare IAM while staging GCP and can disable a cache rule in place", async () => {
+    const candidate = sampleProdConfig({
+      appOrigin: "https://kvitbit.com",
+      serverRevision: "kvitbit-prod-server-cutback",
+      serverStagedRevision: "kvitbit-prod-server-cutback",
+      serverActiveRevision: "kvitbit-prod-server-serving",
+    });
+    const servingEdge = {
+      ...Option.getOrThrow(Option.fromNullishOr(candidate.edge)),
+      provider: "cloudflare" as const,
+      domains: ["kvitbit.com"],
+      staticCdnEnabled: false,
+      restrictDirectIngress: false,
+    };
+    const { resources } = await compile(candidate, false, servingEdge);
+    expect(resources["KvitbitServer"]?.Props).toMatchObject({
+      ingress: "INGRESS_TRAFFIC_ALL",
+      traffic: [{ revision: "kvitbit-prod-server-serving", percent: 100 }],
+    });
+    expect(resources["SecretAccess-kvitbit-prod-edge-origin-secret-server"]).toBeDefined();
+    expect(Arr.map(serverSecretEnv(candidate), ({ name }) => name)).not.toContain(
+      "KVITBIT_EDGE_ORIGIN_SECRET",
+    );
+    expect(resources["Cloudflare-kvitbit.com-StaticCache"]?.Props).toMatchObject({
+      phase: "http_request_cache_settings",
+      rule: { action_parameters: { cache: false }, ref: "kvitbit_prod_static_cache" },
+    });
   });
 
   test("points each apex and www at the reserved edge IP and configures CAA", async () => {

@@ -16,6 +16,8 @@ description: Exhaustively check the typed-mode runtime and deployment configurat
 
 7. Google OAuth credentials are optional at runtime and must form a pair. Normal production deployment requires enabled versions of both Google secrets and injects them into Cloud Run only.
 
+8. GCP is the default edge provider. Cloudflare deployment requires a valid account ID, API token, and a canonical HTTPS origin on a configured edge domain. The workflow loads the enabled origin secret for the Worker from Secret Manager. Alchemy requires encrypted state in Cloudflare mode. The workflow loads the state passphrase on subsequent GCP deploys if it exists. The Cloud Run server receives a secret reference, and the runner receives no origin secret. Production HTTP boot rejects Cloudflare mode without the secret.
+
 **Harm.** A silent fallback or missing preflight gate lets production deploy and pass `/healthz` and `/readyz` while sign-up and magic-link calls 500, sign-up bot protection silently disables (`204` / `NoopBotProtection`), blobs land on ephemeral container disk, or links point to `http://localhost:8080`.
 
 This is exhaustive finite enumeration of the real TypeScript functions, not sampling. Every element of each domain below is checked, and each domain's cardinality is asserted so adding a new environment, email mode, blob driver, bot-protection mode, deploy mode, or workload fails the run until the enumeration covers it.
@@ -24,9 +26,9 @@ This is exhaustive finite enumeration of the real TypeScript functions, not samp
 
 Covered files and guarded symbols:
 
-- `apps/server/src/config-contract.ts`: `KVITBIT_ENVS`, `EMAIL_MODES`, `PROD_EMAIL_MODES`, `RESOLVED_EMAIL_MODES`, `BLOB_DRIVERS`, `BOT_PROTECTION_MODES`, `PROD_BOT_PROTECTION_MODES`, `RESOLVED_BOT_PROTECTION_MODES`, `PUSH_MODES`, `PROD_PUSH_MODES`, `resolvePushConfig`, `WEBHOOK_MODES`, `PROD_WEBHOOK_MODES`, `resolveWebhookConfig`, `SERVER_WORKLOADS`, `FORBIDDEN_OPT_OUT_ENV_VARS`, `RuntimeEnv`, `mergeRuntimeEnvSources`, `makeRuntimeEnvLayer`, `composeRuntimeEnvLayers`, `resolveKvitbitEnv`, `isLocalhostHostname`, `validateAppOrigin`, `isValidEmailFrom`, `isValidSmtpUrl`, `resolveEmailConfig`, `resolveBlobConfig`, `resolveBotProtectionConfig`, `validateServerRuntimeEnv`, `loadBootRuntimeConfig`, `loadBotProtectionConfig`, `resolveGoogleOAuth`, `loadGoogleOAuth`
+- `apps/server/src/config-contract.ts`: `KVITBIT_ENVS`, `EMAIL_MODES`, `PROD_EMAIL_MODES`, `RESOLVED_EMAIL_MODES`, `BLOB_DRIVERS`, `BOT_PROTECTION_MODES`, `PROD_BOT_PROTECTION_MODES`, `RESOLVED_BOT_PROTECTION_MODES`, `PUSH_MODES`, `PROD_PUSH_MODES`, `resolvePushConfig`, `WEBHOOK_MODES`, `PROD_WEBHOOK_MODES`, `resolveWebhookConfig`, `SERVER_WORKLOADS`, `FORBIDDEN_OPT_OUT_ENV_VARS`, `RuntimeEnv`, `mergeRuntimeEnvSources`, `makeRuntimeEnvLayer`, `composeRuntimeEnvLayers`, `resolveKvitbitEnv`, `isLocalhostHostname`, `validateAppOrigin`, `isValidEmailFrom`, `isValidSmtpUrl`, `resolveEmailConfig`, `resolveBlobConfig`, `resolveBotProtectionConfig`, `validateServerRuntimeEnv`, `loadBootRuntimeConfig`, `loadBotProtectionConfig`, `resolveGoogleOAuth`, `loadGoogleOAuth`, `EDGE_PROVIDERS`, `resolveEdgeConfig`, `loadEdgeConfig`
 - `apps/server/src/app.ts`: `BotProtectionLive`
-- `apps/server/src/http/config.ts`: `HttpConfigLive` (`botProtection`)
+- `apps/server/src/http/config.ts`: `HttpConfigLive` (`botProtection` and `edge`)
 - `apps/server/src/config.ts`: `ServerConfig`
 - `apps/server/src/main.ts`: `serverProgram` boot validation with `makeRuntimeEnvLayer(process.env)` before binding HTTP
 - `apps/server/src/worker.ts`: `workerProgram` boot validation with `makeRuntimeEnvLayer(process.env)` before starting Cluster runner
@@ -61,7 +63,7 @@ The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `
 
 ## Bounds (exact counts, asserted in the test)
 
-- Domain cardinality guards: 6 `PUSH_MODES`, 4 `PROD_PUSH_MODES`, 4 `WEBHOOK_MODES`, 2 `PROD_WEBHOOK_MODES`, 5 `KVITBIT_ENVS`, 6 `EMAIL_MODES`, 3 `PROD_EMAIL_MODES`, 5 `RESOLVED_EMAIL_MODES`, 2 `BLOB_DRIVERS`, 3 `BOT_PROTECTION_MODES`, 1 `PROD_BOT_PROTECTION_MODES`, 2 `RESOLVED_BOT_PROTECTION_MODES`, 2 `SERVER_WORKLOADS`, 2 `DEPLOY_STAGES`, 7 `DEPLOY_MODES`, 7 `SECRET_FLAG_ENV_VARS`, 7 `REQUIRED_GCP_VARS`, 9 `FORBIDDEN_OPT_OUT_ENV_VARS`.
+- Domain cardinality guards: 2 `EDGE_PROVIDERS`, 6 `PUSH_MODES`, 4 `PROD_PUSH_MODES`, 4 `WEBHOOK_MODES`, 2 `PROD_WEBHOOK_MODES`, 5 `KVITBIT_ENVS`, 6 `EMAIL_MODES`, 3 `PROD_EMAIL_MODES`, 5 `RESOLVED_EMAIL_MODES`, 2 `BLOB_DRIVERS`, 3 `BOT_PROTECTION_MODES`, 1 `PROD_BOT_PROTECTION_MODES`, 2 `RESOLVED_BOT_PROTECTION_MODES`, 2 `SERVER_WORKLOADS`, 2 `DEPLOY_STAGES`, 7 `DEPLOY_MODES`, 7 `SECRET_FLAG_ENV_VARS`, 7 `REQUIRED_GCP_VARS`, 9 `FORBIDDEN_OPT_OUT_ENV_VARS`.
 - `resolveKvitbitEnv`: 7 `KVITBIT_ENV` values x 7 `NODE_ENV` values = 49 pairs.
 - `validateServerRuntimeEnv` (email/blob/origin): 2 workloads x 7 env inputs (5 explicit `KVITBIT_ENV`, implicit `NODE_ENV=production`, unset default) x 11 origin classes (`absent`, `https_public`, `http_public`, `http_localhost`, `https_localhost`, `https_localhost_dot`, `https_sub_localhost_dot`, `https_127`, `https_ipv6_loopback`, `https_ipv6_mapped_loopback`, `invalid_url`) x 8 email modes x 6 email secret states x 5 `EMAIL_FROM` states (`absent`, `valid`, `invalid`, `invalid_double_dot`, `invalid_overlong_label`) x 4 blob driver states x 2 bucket states = 295,680 states.
 - Bot protection (`resolveBotProtectionConfig`, `validateServerRuntimeEnv`, `BotProtectionLive`, `HttpConfigLive`): 5 envs x 5 bot modes x 3 key states (`absent`, `whitespace`, `present`) = 75 direct checks; 2 workloads x 7 env inputs x 5 bot modes x 3 key states x 2 email profiles x 2 blob profiles = 840 runtime checks; 5 envs x 5 bot modes x 3 key states = 75 live `HttpConfigLive` + `loadBotProtectionConfig` + `BotProtectionLive` parity checks = 990 states.
@@ -75,10 +77,12 @@ The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `
 
 - Google OAuth covers every pair of absent, whitespace, and present credentials. Each of the 9 pairs exercises both boot validators and the live HTTP config loader. The production Alchemy check removes each secret binding in turn and checks that validation fails. It also checks the Cloud Run and runner bindings.
 
+- Edge trust enumerates 5 environments × 2 workloads × 5 provider inputs (absent, blank, GCP, Cloudflare, unknown) × 3 secret states (absent, blank, present) = 150 cases through both runtime validation and the boot loader. Cloudflare preflight enumerates 5 provider inputs × 3 account states × 3 API token states × 2 canonical-origin states = 90 cases. Accepted defaults and explicit providers then exercise the stack loader, both workload bindings, and `HttpConfigLive`.
+
 ## Assumptions and what is not covered
 
 - Representative values stand for each equivalence class (for example one valid HTTPS origin `https://kvitbit.com`, one valid `EMAIL_FROM`, one valid `smtps://` URL, one invalid URL). Exotic URL edge cases, DNS/RFC 5322 corner cases, and live network/credential validity (whether a Resend API key or SMTP password actually authenticates, or whether a Secret Manager version is `ENABLED` in GCP) are not checked here.
-- Cross-layer soundness substitutes synthetic valid non-empty strings for GCP Secret Manager references (`serverSecretEnv` and `RunnerWorkerConfig.secrets`). Live Secret Manager availability is checked by the `gcloud secrets versions describe latest` step in `.github/workflows/deploy.yml` and tested in `infra/alchemy/test/selfhost.test.ts`.
+- Cross-layer soundness substitutes synthetic valid non-empty strings for GCP Secret Manager references (`serverSecretEnv` and `RunnerWorkerConfig.secrets`). The self-host workflow tests exercise credential loading, including the Cloudflare origin secret and state passphrase. Live Secret Manager availability is checked by the `gcloud secrets versions describe latest` step in `.github/workflows/deploy.yml` and tested in `infra/alchemy/test/selfhost.test.ts`.
 - YAML wiring between `.github/workflows/deploy.yml` and `infra/alchemy/src/preflight-cli.ts` is checked by `infra/alchemy/test/selfhost.test.ts` (which executes the workflow step directly), not by the pure TypeScript enumeration alone.
 - `main.ts` and `worker.ts` provide `makeRuntimeEnvLayer(process.env)` and `alchemy.run.ts` provides `StackEnv` via `readAlchemyRawEnv(process.argv, process.env)` (without overwriting Alchemy CLI's `--env-file` / `.env` `ConfigProvider`) so raw env key presence (including empty exact keys alongside longer names) and composed source keys are validated losslessly before Effect `ConfigProvider` normalization.
 
@@ -90,6 +94,8 @@ The repo-wide coverage record is `formal/manifest.json`; this skill's entry is `
 4. If the contract changed intentionally (for example a new environment or email provider), update the oracle and domain-size assertions from the updated spec, re-run the able-to-fail check, and update the sync commit and digests in a separate maintenance commit.
 
 ## Coverage record
+
+- Sync commit `a4bcdf18` (updated). Added the typed edge provider, Cloudflare preflight, origin secret binding, and encrypted state. Credential tests cover ordinary rollback to Cloudflare and cutover. The staged graph retains the serving Cloudflare revision's origin-secret grant and serves no traffic to the untagged GCP candidate. The runtime matrix and workflow credential cases pass on Bun 1.4.2. Removing the production Cloudflare secret requirement and broadening the Cloudflare account ID validator each failed the new oracle.
 
 - Sync commit `4ee6b516` (in sync: `.github/workflows/deploy.yml` bumped `actions/checkout` to `v7`, `actions/cache` to `v6`, and `docker/setup-buildx-action` to `v4` for Node 24; no preflight or env contract change; all 21 tests in `deploy-config.exhaustive.test.ts` and `google-oauth-config.test.ts` plus all 18 tests in `infra/alchemy/test/selfhost.test.ts` pass).
 - Sync commit `cc1e062f`. The runtime and workflow preflight checks passed after merging the Node 24 action updates with the contraction preflight changes.

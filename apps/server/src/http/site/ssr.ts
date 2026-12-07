@@ -22,6 +22,7 @@ import { AuthServer } from "../../auth/AuthServer";
 import { withDrizzleSqlContext } from "../../auth/drizzleBridge";
 import { Analytics } from "../../runtime/analytics";
 import { RateLimiter } from "../edge/RateLimiter";
+import type { ClientIpConfig } from "../edge/request";
 import { canSubmitFeedback, type FeedbackConfig } from "../feedback/access";
 import { preloadSsrPageData, type SsrInitialPageData, type SsrPreloadDeps } from "./ssrPreload";
 
@@ -140,11 +141,12 @@ const loadSsrCandidate = Effect.fn("loadSsrCandidate")(function* (
 });
 
 /** Collects optional runtime services used for SSR session resolution and data preloading. */
-export const collectSsrDeps = Effect.fn("collectSsrDeps")(function* (config: {
-  readonly feedback?: FeedbackConfig | undefined;
-  readonly trustedProxyHops: number;
-  readonly visitorSecret: Redacted.Redacted<string>;
-}): Effect.fn.Return<SsrSessionDeps> {
+export const collectSsrDeps = Effect.fn("collectSsrDeps")(function* (
+  config: ClientIpConfig & {
+    readonly feedback?: FeedbackConfig | undefined;
+    readonly visitorSecret: Redacted.Redacted<string>;
+  },
+): Effect.fn.Return<SsrSessionDeps> {
   const workspaces = yield* Effect.serviceOption(Workspaces);
   return {
     auth: yield* Effect.serviceOption(AuthServer),
@@ -157,6 +159,7 @@ export const collectSsrDeps = Effect.fn("collectSsrDeps")(function* (config: {
       limiter: yield* Effect.serviceOption(RateLimiter),
       analytics: yield* Effect.serviceOption(Analytics),
       trustedProxyHops: config.trustedProxyHops,
+      edge: config.edge,
       visitorSecret: config.visitorSecret,
     },
   };

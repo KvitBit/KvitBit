@@ -81,6 +81,37 @@ test("strict native adoption refuses deletion of an otherwise replaceable runner
   }).pipe(Effect.provide(Alchemist.layer()), Effect.scoped, Effect.runPromise);
 });
 
+test("only explicit Cloudflare activation can retire the GCP edge address", async () => {
+  const Address = Resource<Resource<"GCP.Compute.GlobalAddress", { name: string }, { id: string }>>(
+    "GCP.Compute.GlobalAddress",
+  );
+  const providers = Provider.effect(
+    Address,
+    Effect.succeed({
+      reconcile: () => Effect.succeed({ id: "fixture" }),
+      delete: () => Effect.void,
+    }),
+  );
+  const state = State.inMemoryState();
+  const full = Stack.Stack(
+    "EdgeFixture",
+    { state, providers },
+    Address("EdgeAddress", { name: "fixture" }).pipe(Effect.asVoid),
+  );
+  const empty = Stack.Stack("EdgeFixture", { state, providers }, Effect.void);
+  await Effect.gen(function* () {
+    yield* executeReleasePlan(full, "test", true);
+    const ordinary = yield* Effect.exit(executeReleasePlan(empty, "test", true));
+    expect(ordinary._tag).toBe("Failure");
+    const wrongTarget = yield* Effect.exit(executeReleasePlan(empty, "test", true, false, "gcp"));
+    expect(wrongTarget._tag).toBe("Failure");
+    const switching = yield* Effect.exit(
+      executeReleasePlan(empty, "test", true, false, "cloudflare"),
+    );
+    expect(switching._tag).toBe("Success");
+  }).pipe(Effect.provide(Alchemist.layer()), Effect.scoped, Effect.runPromise);
+});
+
 const script = `
 import * as Effect from "effect/Effect";
 import { makeAlchemyRelease } from "./src/release/alchemy";
@@ -213,4 +244,36 @@ test("seals the release adapter inputs and verifies the recorded staging configu
     .pipe(Effect.provideService(ConfigProvider.ConfigProvider, config), Effect.runPromise);
   expect(sealed.inputs["KVITBIT_RUNNER_COUNT"]).toBe("2");
   await alchemy.verify(sealed).pipe(Effect.runPromise);
+});
+
+test("seals the Cloudflare account and refuses a different account during replay", async () => {
+  const account = "0123456789abcdef0123456789abcdef";
+  const alchemy = makeAlchemyRelease("staging");
+  const config = ConfigProvider.fromEnv({
+    env: {
+      KVITBIT_APP_ORIGIN: "https://staging.example.test",
+      KVITBIT_EDGE_DOMAINS: "staging.example.test",
+      KVITBIT_EDGE_PROVIDER: "cloudflare",
+      CLOUDFLARE_ACCOUNT_ID: account,
+      KVITBIT_EMAIL_MODE: "capture",
+      KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",
+    },
+  });
+  const sealed = await alchemy
+    .seal({
+      releaseId: "fixture",
+      revision: "kvitbit-staging-server-fixture",
+      imageDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      inputs: {},
+    })
+    .pipe(Effect.provideService(ConfigProvider.ConfigProvider, config), Effect.runPromise);
+  expect(sealed.inputs["CLOUDFLARE_ACCOUNT_ID"]).toBe(account);
+  await alchemy.verify(sealed).pipe(Effect.runPromise);
+
+  const changedAccount = {
+    ...sealed,
+    inputs: { ...sealed.inputs, CLOUDFLARE_ACCOUNT_ID: "fedcba9876543210fedcba9876543210" },
+  };
+  const altered = await alchemy.verify(changedAccount).pipe(Effect.result, Effect.runPromise);
+  expect(altered._tag).toBe("Failure");
 });

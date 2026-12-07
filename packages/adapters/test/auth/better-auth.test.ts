@@ -15,6 +15,7 @@ import * as Str from "effect/String";
 import { type BotProtection, type BotScope, makeAltchaBotProtection } from "../../src/altcha";
 import {
   API_KEY_PLUGIN_PATHS,
+  AUTH_CLIENT_IP_HEADER,
   type AuthConfig,
   authOptions,
   CLIENT_METADATA_GUARD_MAX_BYTES,
@@ -495,7 +496,7 @@ const completeGoogleFlow = async (
   const headers = new Headers({ "content-type": "application/json", origin: BASE });
   googleTestAddress += 1;
   const ip = `192.0.2.${googleTestAddress}`;
-  headers.set("x-forwarded-for", ip);
+  headers.set(AUTH_CLIENT_IP_HEADER, ip);
   if (input.sessionCookie !== undefined) headers.set("cookie", input.sessionCookie);
   const start = await googleAuth.handler(
     new Request(
@@ -558,7 +559,7 @@ const completeGoogleFlow = async (
   callback.searchParams.set("state", state);
   try {
     return await googleAuth.handler(
-      new Request(callback.href, { headers: { cookie, "x-forwarded-for": ip } }),
+      new Request(callback.href, { headers: { cookie, [AUTH_CLIENT_IP_HEADER]: ip } }),
     );
   } finally {
     googleFetch.mockRestore();

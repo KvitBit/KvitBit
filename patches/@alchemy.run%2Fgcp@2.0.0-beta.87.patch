@@ -1,0 +1,134 @@
+diff --git a/lib/Run/Service.d.ts b/lib/Run/Service.d.ts
+index 37bc7ce7ba23de56317030a619c79cfeafd70a5f..7585dd8dfdc75ac8a5c43e747954371621d487b4 100644
+--- a/lib/Run/Service.d.ts
++++ b/lib/Run/Service.d.ts
+@@ -222,6 +222,8 @@ export type ServiceProps = PlatformProps & {
+      * Human-readable description (max 512 characters).
+      */
+     description?: string;
++    /** Route to the named, ready revision without writing its template. */
++    useExistingRevision?: boolean;
+     /**
+      * Ingress (`INGRESS_TRAFFIC_ALL`, `INGRESS_TRAFFIC_INTERNAL_ONLY`,
+      * `INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER`, `INGRESS_TRAFFIC_NONE`).
+diff --git a/lib/Run/Service.js b/lib/Run/Service.js
+index 5648fffeb70040e879cf3bf9e094d22e89914aa2..fe39f0e56fbb6c62d29cb55a556c977a555dfdfb 100644
+--- a/lib/Run/Service.js
++++ b/lib/Run/Service.js
+@@ -837,6 +837,33 @@ export const ServiceProvider = () => Provider.succeed(Service, {
+             yield* waitUntilGone(name);
+             current = undefined;
+         }
++        const useExistingRevision = news.useExistingRevision === true;
++        if (useExistingRevision) {
++          const { revision, containers } = template;
++          if (current === undefined || !revision) {
++            return yield* new ServiceNotResolved({ resourceName: name });
++          }
++          const revisionName = `${name}/revisions/${revision}`;
++          const existing = yield* cloudrun.getProjectsLocationsServicesRevisions({ name: revisionName });
++          if (existing.deleteTime !== undefined || existing.reconciling === true ||
++              !existing.conditions?.some((condition) =>
++                condition.type === "Ready" && condition.state === "CONDITION_SUCCEEDED")) {
++            return yield* new ServiceNotReady({
++              resourceName: revisionName,
++              state: "revision unavailable",
++              message: "The requested existing revision must be ready",
++            });
++          }
++          const expected = containers?.[0]?.image;
++          if (expected === undefined || existing.containers?.[0]?.image !== expected) {
++            return yield* new ServiceNotReady({
++              resourceName: revisionName,
++              state: "image mismatch",
++              message: "The requested existing revision does not run the expected image",
++            });
++          }
++        }
++
+         if (current === undefined) {
+             const created = yield* cloudrun
+                 .createProjectsLocationsServices({
+@@ -872,7 +899,7 @@ export const ServiceProvider = () => Provider.succeed(Service, {
+             scalingFingerprint(current.scaling) !== scalingFingerprint(news.scaling);
+         const trafficChanged = news.traffic !== undefined &&
+             trafficFingerprint(current.traffic) !== trafficFingerprint(news.traffic);
+-        const templateChanged = templateNeedsSync(template, current.template);
++        const templateChanged = !useExistingRevision && templateNeedsSync(template, current.template);
+         if (labelsChanged ||
+             descriptionChanged ||
+             annotationsChanged ||
+@@ -912,7 +939,7 @@ export const ServiceProvider = () => Provider.succeed(Service, {
+                     customAudiences: news.customAudiences,
+                     scaling: news.scaling,
+                     traffic: news.traffic,
+-                    template,
++                    template: useExistingRevision ? undefined : template,
+                 },
+             });
+             yield* waitForOperation(patched);
+diff --git a/src/Run/Service.ts b/src/Run/Service.ts
+index 62777905bf7a7b8808c9e72d1aae457ac6f4b8b9..1594aeb317d2c5e075729f99f37644741b11c831 100644
+--- a/src/Run/Service.ts
++++ b/src/Run/Service.ts
+@@ -282,6 +282,8 @@ export type ServiceProps = PlatformProps & {
+    * Human-readable description (max 512 characters).
+    */
+   description?: string;
++  /** Route to the named, ready revision without writing its template. */
++  useExistingRevision?: boolean;
+   /**
+    * Ingress (`INGRESS_TRAFFIC_ALL`, `INGRESS_TRAFFIC_INTERNAL_ONLY`,
+    * `INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER`, `INGRESS_TRAFFIC_NONE`).
+@@ -1475,6 +1477,33 @@ export const ServiceProvider = () =>
+         current = undefined;
+       }
+
++      const useExistingRevision = news.useExistingRevision === true;
++      if (useExistingRevision) {
++        const { revision, containers } = template;
++        if (current === undefined || !revision) {
++          return yield* new ServiceNotResolved({ resourceName: name });
++        }
++        const revisionName = `${name}/revisions/${revision}`;
++        const existing = yield* cloudrun.getProjectsLocationsServicesRevisions({ name: revisionName });
++        if (existing.deleteTime !== undefined || existing.reconciling === true ||
++            !existing.conditions?.some((condition) =>
++              condition.type === "Ready" && condition.state === "CONDITION_SUCCEEDED")) {
++          return yield* new ServiceNotReady({
++            resourceName: revisionName,
++            state: "revision unavailable",
++            message: "The requested existing revision must be ready",
++          });
++        }
++        const expected = containers?.[0]?.image;
++        if (expected === undefined || existing.containers?.[0]?.image !== expected) {
++          return yield* new ServiceNotReady({
++            resourceName: revisionName,
++            state: "image mismatch",
++            message: "The requested existing revision does not run the expected image",
++          });
++        }
++      }
++
+       if (current === undefined) {
+         const created = yield* cloudrun
+           .createProjectsLocationsServices({
+@@ -1523,7 +1552,7 @@ export const ServiceProvider = () =>
+       const trafficChanged =
+         news.traffic !== undefined &&
+         trafficFingerprint(current.traffic) !== trafficFingerprint(news.traffic);
+-      const templateChanged = templateNeedsSync(template, current.template);
++      const templateChanged = !useExistingRevision && templateNeedsSync(template, current.template);
+
+       if (
+         labelsChanged ||
+@@ -1567,7 +1596,7 @@ export const ServiceProvider = () =>
+             customAudiences: news.customAudiences,
+             scaling: news.scaling,
+             traffic: news.traffic,
+-            template,
++            template: useExistingRevision ? undefined : template,
+           },
+         });
+         yield* waitForOperation(patched);

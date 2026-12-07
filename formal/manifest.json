@@ -2390,16 +2390,16 @@
       "skill": "verify-deploy-config",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "996ae65f933f8dd48115e8b08f8e2c21348dc8c1",
+      "syncCommit": "a4bcdf18e01ff63ad3561ac34e489e58efe4c849",
       "command": "bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts ./test/runtime/google-oauth-config.test.ts",
       "coveredFiles": [
         {
           "path": "apps/server/src/app.ts",
-          "sha256": "919e5e5420e8ea5c1f47252d40c9c945dd409141ac04c42509b1e909e1b0dffe"
+          "sha256": "8ac4df26279896554f5357cb6ad52bf5c330b6052619a92d8fec675e742538fa"
         },
         {
           "path": "apps/server/src/config-contract.ts",
-          "sha256": "9af28b1fdc00c67880f445f56e3dc242ba192ec413761ada50cf000da7316d1d"
+          "sha256": "b3b327b46ec393cc914c40f286a2f97ff9457aeca7f495a2b2a012443ef42006"
         },
         {
           "path": "apps/server/src/config.ts",
@@ -2407,7 +2407,7 @@
         },
         {
           "path": "apps/server/src/http/config.ts",
-          "sha256": "b458c942ed9795223370a237a5ea0f3258ba6c45b202068ee35457ba858f7658"
+          "sha256": "970da4e69bf1073e71c22ff1ca7debf2b329a2a17c2ad0ec729c3ce1be4ad9a7"
         },
         {
           "path": "apps/server/src/main.ts",
@@ -2447,7 +2447,7 @@
         },
         {
           "path": "infra/alchemy/src/deploy-preflight.ts",
-          "sha256": "9faa5fc330e5da7e58bdfa7d230211bd8a47c6d298321a01bce658aced2255dc"
+          "sha256": "63e6615ba95729da08ff714f2c8a88a539cf0d2c6bcc5343fbf8d4a43ea0dcc0"
         },
         {
           "path": "infra/alchemy/src/preflight-cli.ts",
@@ -2455,31 +2455,31 @@
         },
         {
           "path": "infra/alchemy/src/config.ts",
-          "sha256": "74e2e93c6ac69a3fc57ed3a3ca98ec96b14487e6e3897c98dae9a56855218f06"
+          "sha256": "777eddfba4fbf23fd3bdbf4d8290367d74302d03478567be314c08587081312c"
         },
         {
           "path": "infra/alchemy/src/env.ts",
-          "sha256": "f390121eb17f25840e7bb9ead9ebbb876003833b72fdff5833c4151491c3a965"
+          "sha256": "934cdb38794c448b3e50f8cb22d56997e6fd39934050e9d87408ef0d18cd8fb5"
         },
         {
           "path": "infra/alchemy/src/bootstrap.ts",
-          "sha256": "b7f08122e43a1e9888d14b559332bb4fa825fcd8a65e50850f5c0f5f40bdd404"
+          "sha256": "36e85bb71c7e7ca87f538ae9ca21c3e7fcbe42fbf77a96ccb978d3280a325ec4"
         },
         {
           "path": "infra/alchemy/alchemy.run.ts",
-          "sha256": "c19f3895ce3bccf9f469a1c1a6bf3e82fc720e2d82cd84ee8f0e579731f3e34f"
+          "sha256": "23e4fac18ec3a3b6e169aecd8becd0c83f36e8db35930e6510bc3a6d309ee9cd"
         },
         {
           "path": "infra/alchemy/src/resources/foundation.ts",
-          "sha256": "b1bc7b4cb99b367255cd2789e25e6d96b518372b15edf48ad9d25becd8282e88"
+          "sha256": "ca3bc388e29cc7d1de9098b32b919343a024751ebeab855eb2debd927601c0f1"
         },
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "497b21fa0a27e7b84585203aa75d3a8a6095d19f1e53a1b611ddec04d93582ad"
+          "sha256": "55129f84cd1f90cf7d59c2dab27eb2117d76e5c7b905a5d9a538f284560328bb"
         },
         {
           "path": "apps/server/test/runtime/deploy-config.exhaustive.test.ts",
-          "sha256": "e30f5a1e06b6e7b67d97b1999ce46bb57bf1e501fc3f17b7507578e6bb99d5f3"
+          "sha256": "bb9e27f60b169c0dd75a6cca298ea76eb7be332230e8c3f3fe3ce8d7660ea03a"
         },
         {
           "path": "apps/server/test/runtime/google-oauth-config.test.ts",
@@ -2487,7 +2487,7 @@
         },
         {
           "path": "infra/alchemy/test/selfhost.test.ts",
-          "sha256": "1e6c7ab2c1d3d2e8ab19a7ca8292cc38e36de8c5438876620b64f575e3cac754"
+          "sha256": "ed9210d8b5a7066f2f38b311ec7b513d7bfc426006d790eab984a84f4c29137c"
         }
       ],
       "guardedSymbols": [
@@ -2496,6 +2496,7 @@
         "PROD_EMAIL_MODES",
         "RESOLVED_EMAIL_MODES",
         "BLOB_DRIVERS",
+        "EDGE_PROVIDERS",
         "BOT_PROTECTION_MODES",
         "PROD_BOT_PROTECTION_MODES",
         "RESOLVED_BOT_PROTECTION_MODES",
@@ -2512,6 +2513,8 @@
         "validateServerRuntimeEnv",
         "loadBootRuntimeConfig",
         "loadBotProtectionConfig",
+        "resolveEdgeConfig",
+        "loadEdgeConfig",
         "resolveGoogleOAuth",
         "loadGoogleOAuth",
         "RuntimeEnv",
@@ -2527,7 +2530,9 @@
         "MobileConfigLive",
         "WorkflowHandlersLive",
         "validateDeployPreflight",
+        "validateCloudflarePreflight",
         "validateStackConfigSync",
+        "validateCloudflareEdge",
         "validateStackConfig",
         "loadStackConfig",
         "StackEnv",

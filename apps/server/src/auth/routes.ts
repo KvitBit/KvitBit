@@ -4,7 +4,7 @@
  * per http-mcp-contracts section 1 & 6.2 and board agreement #889).
  */
 
-import { API_KEY_PLUGIN_PATHS, type Auth } from "@kvitbit/adapters/auth";
+import { API_KEY_PLUGIN_PATHS, AUTH_CLIENT_IP_HEADER, type Auth } from "@kvitbit/adapters/auth";
 import { makeApiErrorBody, type OAuthProviderId } from "@kvitbit/api-contract";
 import * as Arr from "effect/Array";
 import * as ByteSize from "effect/ByteSize";
@@ -22,6 +22,7 @@ import { isJsonMediaType, isOAuthProtocolPath } from "../http/apiPaths";
 import { HttpConfig } from "../http/config";
 import { preserveOAuthError } from "../http/edge/apiErrors";
 import { JSON_BODY_MAX_BYTES } from "../http/edge/middleware";
+import { ORIGIN_SECRET_HEADER } from "../http/edge/originSecret";
 import { RateLimiter } from "../http/edge/RateLimiter";
 import { clientIp } from "../http/edge/request";
 import {
@@ -55,11 +56,15 @@ const mobileOAuthRate = { max: 30, windowSeconds: 60 };
 const toWebRequest = Effect.fn("toAuthWebRequest")(function* (
   request: HttpServerRequest.HttpServerRequest,
   url: string,
+  ip: string,
 ) {
   const headers = new Headers();
   for (const [name, value] of EffectRecord.toEntries(request.headers)) {
     if (isString(value)) headers.set(name, value);
   }
+  headers.delete(ORIGIN_SECRET_HEADER);
+  if (ip === "unknown") headers.delete(AUTH_CLIENT_IP_HEADER);
+  else headers.set(AUTH_CLIENT_IP_HEADER, ip);
   if (METHODS_WITHOUT_BODY.has(Str.toUpperCase(request.method))) {
     return new Request(url, { method: request.method, headers });
   }
@@ -204,7 +209,8 @@ export const AuthRoutesLive = HttpRouter.use(
       if (Number(request.headers["content-length"]) > JSON_BODY_MAX_BYTES) return oversized;
 
       const url = new URL(leadingSlashes(request.url), config.appOrigin);
-      const webReq = yield* toWebRequest(request, url.toString()).pipe(Effect.result);
+      const ip = clientIp(request, config);
+      const webReq = yield* toWebRequest(request, url.toString(), ip).pipe(Effect.result);
       if (webReq._tag === "Failure") {
         const reason = webReq.failure.reason;
         return reason._tag === "RequestParseError" &&
@@ -213,11 +219,7 @@ export const AuthRoutesLive = HttpRouter.use(
           ? oversized
           : HttpServerResponse.empty({ status: 400 });
       }
-      const webRes = yield* dispatch(
-        webReq.success,
-        url.pathname,
-        clientIp(request, config.trustedProxyHops),
-      );
+      const webRes = yield* dispatch(webReq.success, url.pathname, ip);
       const withAllow = yield* withMethodFallback(routeIndex, webRes, request.method, url.pathname);
       const response = yield* discardReplacedAuthBody(withAllow, url.pathname);
       const httpResponse = yield* fromWebResponse(

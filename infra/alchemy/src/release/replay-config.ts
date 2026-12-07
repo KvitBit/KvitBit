@@ -5,6 +5,8 @@ import * as Schema from "effect/Schema";
 import { loadStackConfig } from "../config";
 import { failure } from "./support";
 
+const cloudflareAccountIdPattern = /^[a-f0-9]{32}$/i;
+
 export const releaseConfigurationFingerprint = Effect.fn(
   function* () {
     const {
@@ -19,6 +21,16 @@ export const releaseConfigurationFingerprint = Effect.fn(
     const database = yield* Config.option(Config.String("KVITBIT_NEON_DATABASE_NAME"));
     const owner = yield* Config.option(Config.String("KVITBIT_NEON_OWNER_ROLE"));
 
+    const cloudflareAccount =
+      config.edge?.provider === "cloudflare"
+        ? [
+            yield* Config.schema(
+              Schema.Trim.check(Schema.isPattern(cloudflareAccountIdPattern)),
+              "CLOUDFLARE_ACCOUNT_ID",
+            ),
+          ]
+        : [];
+
     // Provider credentials never enter the serialized configuration.
     const normalized = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))([
       1,
@@ -27,6 +39,7 @@ export const releaseConfigurationFingerprint = Effect.fn(
       Option.getOrNull(github),
       Option.getOrNull(database),
       Option.getOrNull(owner),
+      ...cloudflareAccount,
     ]);
     return `sha256:${new Bun.CryptoHasher("sha256").update(normalized).digest("hex")}`;
   },

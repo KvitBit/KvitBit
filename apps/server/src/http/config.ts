@@ -15,9 +15,11 @@ import { PostHogConfig, type PostHogSettings, ServerConfig } from "../config";
 import {
   loadBotProtectionConfig,
   loadChatGptOAuth,
+  loadEdgeConfig,
   loadGitHubOAuth,
   loadGitLabOAuth,
   loadGoogleOAuth,
+  type ResolvedEdgeConfig,
 } from "../config-contract";
 import { type FeedbackConfig, makeFeedbackConfig } from "./feedback/access";
 
@@ -32,6 +34,7 @@ export interface HttpConfigShape {
   readonly corsOrigins: ReadonlyArray<string>;
   /** Reverse-proxy hops whose `X-Forwarded-For` entries are trusted (KVITBIT_TRUSTED_PROXY_HOPS). */
   readonly trustedProxyHops: number;
+  readonly edge: ResolvedEdgeConfig;
   readonly webDir: Option.Option<string>;
   readonly pwaDir: Option.Option<string>;
   /** Reported by `GET /api/v1/config` (KVITBIT_VERSION). */
@@ -76,6 +79,7 @@ export const makeHttpConfig = (
     Partial<
       Pick<
         HttpConfigShape,
+        | "edge"
         | "corsOrigins"
         | "version"
         | "signUp"
@@ -97,6 +101,7 @@ export const makeHttpConfig = (
     trustedOrigins: new Set([appOrigin, ...(base.trustedOrigins ?? [])]),
     corsOrigins: base.corsOrigins ?? [],
     trustedProxyHops: base.trustedProxyHops,
+    edge: base.edge ?? { provider: "gcp" },
     webDir: base.webDir,
     pwaDir: base.pwaDir,
     version: base.version ?? "0.0.0",
@@ -122,6 +127,7 @@ export const HttpConfigLive: Layer.Layer<HttpConfig, Config.ConfigError> = Layer
     const version = yield* Config.String("KVITBIT_VERSION").pipe(Config.withDefault("0.0.0"));
     const signUp = yield* Config.Boolean("KVITBIT_SIGN_UP").pipe(Config.withDefault(true));
     const botProtection = yield* loadBotProtectionConfig;
+    const edge = yield* loadEdgeConfig;
     const posthog = yield* PostHogConfig;
     const googleOAuth = yield* loadGoogleOAuth;
     const githubOAuth = yield* loadGitHubOAuth;
@@ -137,6 +143,7 @@ export const HttpConfigLive: Layer.Layer<HttpConfig, Config.ConfigError> = Layer
     return makeHttpConfig({
       appOrigin: server.appOrigin,
       trustedProxyHops: server.trustedProxyHops,
+      edge,
       webDir: server.webDir,
       pwaDir: server.pwaDir,
       visitorSecret: server.authSecret,

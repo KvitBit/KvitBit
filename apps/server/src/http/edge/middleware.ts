@@ -378,7 +378,7 @@ const ShareLinkVisitorLive = Layer.effect(
       Effect.fnUntraced(function* (handler) {
         const request = yield* HttpServerRequest.HttpServerRequest;
         const route = yield* HttpRouter.RouteContext;
-        const ip = clientIp(request, config.trustedProxyHops);
+        const ip = clientIp(request, config);
         yield* consumeRestRateLimit(limiter, { name: "share", rule: RATE_LIMITS.shareLink }, ip);
         const now = yield* DateTime.now;
         const day = DateTime.formatIsoDateUtc(now);

@@ -77,7 +77,7 @@ const metadataPaths = new Set<string>([`${API_PREFIX}/config`, openApiRoute[1], 
 
 const PublicMetadataLimitLive = HttpRouter.middleware(
   Effect.gen(function* () {
-    const { trustedProxyHops } = yield* HttpConfig;
+    const config = yield* HttpConfig;
     const limiter = yield* RateLimiter;
     const policy = { name: "public-metadata", rule: RATE_LIMITS.publicMetadata };
 
@@ -88,7 +88,7 @@ const PublicMetadataLimitLive = HttpRouter.middleware(
       if (!metadataPaths.has(route.path)) return yield* handle;
       const request = yield* HttpServerRequest.HttpServerRequest;
 
-      return yield* consumeRestRateLimit(limiter, policy, clientIp(request, trustedProxyHops)).pipe(
+      return yield* consumeRestRateLimit(limiter, policy, clientIp(request, config)).pipe(
         Effect.matchEffect({
           onSuccess: () => handle,
           onFailure: ({ retryAfterSeconds }) =>

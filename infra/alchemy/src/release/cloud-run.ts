@@ -2,9 +2,11 @@ import * as Arr from "effect/Array";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
+import { releaseEdgeProvider } from "./alchemy";
 import type { ReleaseError, ReleaseManifest } from "./ledger";
 import type { HealthProbePort } from "./orchestrator";
 import { command, config, decode, failure, json, request, responseJson } from "./support";
@@ -84,6 +86,11 @@ export function makeCloudRun(options: {
   ) {
     const { metadata, status } = yield* service;
     yield* assertServingTraffic(status.traffic, serving.revision, true);
+    if (releaseEdgeProvider(serving) === "cloudflare" && releaseEdgeProvider(release) === "gcp") {
+      yield* assertUntaggedCandidate(status.traffic, release.revision);
+      yield* verifyImage(release, flags, shell, true);
+      return;
+    }
     const tagged = Option.getOrUndefined(
       Arr.findFirst(status.traffic, (entry) => entry.tag === "candidate"),
     );
@@ -101,39 +108,80 @@ export function makeCloudRun(options: {
     return internalOnly ? undefined : tagged.url;
   });
 
-  const smokeActive = Effect.fn(function* (release: ReleaseManifest, pinned: boolean) {
-    const origin =
-      release.inputs["KVITBIT_APP_ORIGIN"] ??
-      (yield* config(Config.String("KVITBIT_APP_ORIGIN").pipe(Config.withDefault(""))));
-    yield* probe(
-      active(release, pinned).pipe(Effect.map((url) => origin || url)),
-      Effect.fn(function* (url) {
-        yield* ready(url, "", options.fetcher);
-        yield* staticMount(url, "/", "text/html", options.fetcher);
-        yield* staticMount(
-          url,
-          "/app/manifest.webmanifest",
-          "application/manifest+json",
-          options.fetcher,
-        );
-      }),
-    );
-  });
-
   return {
     candidate: Effect.fn(function* (release, serving) {
       const transport = yield* config(
         Config.String("KVITBIT_CANDIDATE_PROBE_COMMAND").pipe(Config.withDefault("")),
       );
       yield* probe(candidate(release, serving, transport), (url) =>
-        url === undefined ? Effect.void : ready(url, transport, options.fetcher),
+        smokeCandidate({ url, release, transport, fetcher: options.fetcher }),
       );
     }),
-    active: (release) => smokeActive(release, true),
-    observeActive: (release) => smokeActive(release, false),
+    active: (release) => smokeActive(release, active(release, true), options.fetcher),
+    observeActive: (release) => smokeActive(release, active(release, false), options.fetcher),
     check: (release) => active(release, true).pipe(Effect.asVoid),
   };
 }
+
+const smokeActive = Effect.fn(function* (
+  release: ReleaseManifest,
+  active: Effect.Effect<string, ReleaseError>,
+  fetcher?: Fetcher,
+) {
+  const origin =
+    release.inputs["KVITBIT_APP_ORIGIN"] ??
+    (yield* config(Config.String("KVITBIT_APP_ORIGIN").pipe(Config.withDefault(""))));
+  const edgeCutover = yield* config(
+    Config.Boolean("KVITBIT_EDGE_CUTOVER").pipe(Config.withDefault(false)),
+  );
+  const resolveActive = active.pipe(Effect.map((url) => (origin === "" ? url : origin)));
+  const verifyPublic = Effect.fn(function* (url: string) {
+    yield* ready(url, "", fetcher);
+    yield* staticMount(url, "/", "text/html", fetcher);
+    yield* staticMount(url, "/app/manifest.webmanifest", "application/manifest+json", fetcher);
+  });
+  if (!edgeCutover) return yield* probe(resolveActive, verifyPublic);
+  const publicUrl = yield* resolveActive.pipe(
+    Effect.retry({ schedule: Schedule.spaced("5 seconds"), times: 12 }),
+  );
+  // During DNS propagation, keep the retries on the public endpoint. The
+  // GCP credentials used to resolve the serving revision may expire.
+  return yield* probe(Effect.succeed(publicUrl), verifyPublic, 540, "10 seconds").pipe(
+    Effect.timeoutOrElse({
+      duration: "90 minutes",
+      orElse: () => Effect.fail(failure("Public edge cutover smoke timed out")),
+    }),
+  );
+});
+
+const smokeCandidate = Effect.fn(function* ({
+  url,
+  release,
+  transport,
+  fetcher,
+}: {
+  url: string | undefined;
+  release: ReleaseManifest;
+  transport: string;
+  fetcher: Fetcher | undefined;
+}) {
+  if (url === undefined) return;
+  if (releaseEdgeProvider(release) !== "cloudflare" || transport !== "") {
+    return yield* ready(url, transport, fetcher);
+  }
+  if (!isCloudRunHttpsUrl(url)) {
+    return yield* failure("Cloudflare candidate readiness requires an HTTPS Cloud Run URL");
+  }
+  const secret = yield* config(
+    Config.schema(Schema.Redacted(Schema.NonEmptyString), "KVITBIT_EDGE_ORIGIN_SECRET"),
+  );
+  yield* ready(url, transport, fetcher, secret);
+});
+
+const assertUntaggedCandidate = (traffic: readonly (typeof Traffic.Type)[], revision: string) =>
+  Effect.fail(failure("The GCP cutback candidate must have no public traffic target")).pipe(
+    Effect.when(Effect.succeed(Arr.some(traffic, (entry) => entry.revisionName === revision))),
+  );
 
 const assertServingTraffic = Effect.fn(function* (
   traffic: readonly (typeof Traffic.Type)[],
@@ -176,14 +224,28 @@ const verifyImage = Effect.fn(function* (
 const revisionReady = (conditions: readonly (typeof Condition.Type)[]): boolean =>
   Arr.some(conditions, (entry) => entry.type === "Ready" && entry.status === "True");
 
+const isCloudRunHttpsUrl = (value: string) => {
+  const url = URL.parse(value);
+  return url?.protocol === "https:" && Str.endsWith(".run.app")(url.hostname);
+};
+
 type Fetcher = (url: string, init: RequestInit) => Promise<Response>;
 
-const ready = Effect.fn(function* (origin: string, transport: string, fetcher?: Fetcher) {
+const ready = Effect.fn(function* (
+  origin: string,
+  transport: string,
+  fetcher?: Fetcher,
+  secret?: Redacted.Redacted<string>,
+) {
   const url = new URL("/readyz", origin).href;
   const body =
     transport !== ""
       ? command([transport, url]).pipe(Effect.flatMap(json))
-      : request(url, {}, fetcher).pipe(Effect.flatMap(responseJson));
+      : request(
+          url,
+          secret === undefined ? {} : { headers: { "X-Origin-Secret": Redacted.value(secret) } },
+          fetcher,
+        ).pipe(Effect.flatMap(responseJson));
   const readiness = yield* body.pipe(
     Effect.flatMap(
       decode(Schema.Struct({ status: Schema.Literal("ok") }), "Release readiness is unhealthy"),
@@ -209,9 +271,11 @@ const staticMount = Effect.fn(function* (
 const probe = <A>(
   check: Effect.Effect<A, ReleaseError>,
   smoke: (origin: A) => Effect.Effect<unknown, ReleaseError>,
+  times = 12,
+  interval: "5 seconds" | "10 seconds" = "5 seconds",
 ) =>
   check.pipe(
     Effect.flatMap(smoke),
-    Effect.retry({ schedule: Schedule.spaced("5 seconds"), times: 12 }),
+    Effect.retry({ schedule: Schedule.spaced(interval), times }),
     Effect.asVoid,
   );

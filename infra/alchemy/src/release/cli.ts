@@ -9,7 +9,12 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import { expectedNeonDatabase, productionNeonIdentity } from "../resources/neon";
-import { makeAlchemyRelease, releaseReplayConfig, validateManifest } from "./alchemy";
+import {
+  makeAlchemyRelease,
+  releaseEdgeProvider,
+  releaseReplayConfig,
+  validateManifest,
+} from "./alchemy";
 import { makeCloudRun } from "./cloud-run";
 import { makeConvergence } from "./convergence";
 import { checkConsoleDrift, checkMigrationEndpoint, checkNeon } from "./drift";
@@ -63,12 +68,15 @@ const loadTarget = Config.all({
   region: Config.String("KVITBIT_GCP_REGION"),
 });
 
-const accessToken = config(Config.String("GOOGLE_ACCESS_TOKEN").pipe(Config.withDefault(""))).pipe(
-  Effect.filterOrElse(
-    (token) => token !== "",
-    () => command(["gcloud", "auth", "print-access-token"]),
-  ),
-);
+const accessToken = Effect.gen(function* () {
+  const cutover = yield* config(
+    Config.Boolean("KVITBIT_EDGE_CUTOVER").pipe(Config.withDefault(false)),
+  );
+  const token = yield* config(Config.String("GOOGLE_ACCESS_TOKEN").pipe(Config.withDefault("")));
+  return !cutover && token !== ""
+    ? token
+    : yield* command(["gcloud", "auth", "print-access-token"]);
+});
 
 const loadLedger = Effect.fn(function* (stage: string) {
   const bucket = yield* config(Config.String("KVITBIT_ALCHEMY_STATE_BUCKET"));
@@ -119,7 +127,7 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
     drift: {
       check: Effect.fn(function* (active, candidate?: ReleaseManifest) {
         yield* alchemy.verify(active);
-        const zones = active.inputs["KVITBIT_DNS_ZONES"] ?? "";
+        const zones = driftDnsZones(active, candidate);
         yield* cloudRun.check(active);
         yield* checkConsoleDrift(target, zones).pipe(
           Effect.provideService(HttpClient.HttpClient, http),
@@ -147,6 +155,13 @@ const loadRelease = Effect.fn(function* (fs: FileSystem.FileSystem) {
   });
   return { release, adoptActive };
 });
+
+const driftDnsZones = (active: ReleaseManifest, candidate: ReleaseManifest | undefined) => {
+  const cloudflare =
+    releaseEdgeProvider(active) === "cloudflare" ||
+    (candidate !== undefined && releaseEdgeProvider(candidate) === "cloudflare");
+  return cloudflare ? "" : (active.inputs["KVITBIT_DNS_ZONES"] ?? "");
+};
 
 const checkAdoption = Effect.fn(function* (state: ReleaseLedger, manifest: ReleaseManifest) {
   if (!sameReleaseManifest(state.lkgManifest, manifest)) {

@@ -18,6 +18,7 @@ import type * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as TestClock from "effect/testing/TestClock";
 import { BucketLifecycleProvider, declareBucketLifecycle } from "../src/resources/bucket-lifecycle";
+import { CloudflareRuleProvider, declareCloudflareRule } from "../src/resources/cloudflare-rule";
 import { declareResendDomain, ResendDomainProvider } from "../src/resources/resend";
 import { declareSecretVersion, SecretVersionProvider } from "../src/resources/secret-version";
 import { turboCacheLifecycleJson } from "../src/resources/turbo-cache";
@@ -172,3 +173,71 @@ test.each(["enabled", "disabled", "lost", "forbidden", "credentials"] as const)(
     ]);
   },
 );
+
+test("Cloudflare rule reconciliation preserves the existing phase and other rules", async () => {
+  const unrelated = { id: "another-rule", ref: "another-project" };
+  const managed = { id: "owned-rule", ref: "kvitbit_prod_auth_rate_limit" };
+  const mutations: string[] = [];
+  let installed = false;
+  const client = HttpClient.make((request, url) =>
+    Effect.sync(() => {
+      if (request.method !== "GET") mutations.push(`${request.method} ${url.pathname}`);
+      if (request.method === "POST") installed = true;
+      if (request.method === "DELETE") installed = false;
+      const rules = installed ? [unrelated, managed] : [unrelated];
+      return HttpClientResponse.fromWeb(request, Response.json({ result: { id: "phase", rules } }));
+    }),
+  );
+  const state = State.inMemoryState();
+  const providers = CloudflareRuleProvider.pipe(
+    Layer.provideMerge(Layer.succeed(HttpClient.HttpClient, client)),
+  );
+  const resource = (count: number) =>
+    declareCloudflareRule("TestRateLimit")({
+      zoneId: "test-zone",
+      phase: "http_ratelimit",
+      rule: {
+        ref: managed.ref,
+        description: "Test authentication rate limit",
+        expression: 'starts_with(http.request.uri.path, "/api/auth/")',
+        action: "block",
+        ratelimit: {
+          characteristics: ["cf.colo.id", "ip.src"],
+          period: 10,
+          requests_per_period: count,
+          mitigation_timeout: 10,
+        },
+      },
+    }).pipe(Effect.asVoid);
+  const apply = (resources: ReturnType<typeof resource>) =>
+    Effect.gen(function* () {
+      const compiled = yield* Stack.Stack("CloudflareRules", { state, providers }, resources);
+      return yield* Plan.make(compiled).pipe(
+        Effect.flatMap(Apply.apply),
+        Effect.asVoid,
+        Effect.provideContext(compiled.services),
+        Effect.provide(state),
+      );
+    });
+  await Effect.gen(function* () {
+    yield* apply(resource(10));
+    yield* apply(resource(20));
+    yield* apply(Effect.void);
+  }).pipe(
+    Effect.provideService(Stage, "test"),
+    Effect.provideService(
+      ConfigProvider.ConfigProvider,
+      ConfigProvider.fromUnknown({
+        CLOUDFLARE_API_TOKEN: "test-key",
+      }),
+    ),
+    Effect.provideService(References.MinimumLogLevel, "Warn"),
+    Effect.scoped,
+    Effect.runPromise,
+  );
+  expect(mutations).toEqual([
+    "POST /client/v4/zones/test-zone/rulesets/phase/rules",
+    "PATCH /client/v4/zones/test-zone/rulesets/phase/rules/owned-rule",
+    "DELETE /client/v4/zones/test-zone/rulesets/phase/rules/owned-rule",
+  ]);
+});

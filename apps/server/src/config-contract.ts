@@ -994,10 +994,57 @@ export const WEBHOOK_ENV_VARS = [
   "KVITBIT_WEBHOOK_SECRET_ENCRYPTION_KEY",
 ] as const;
 
+export const EDGE_PROVIDERS = ["gcp", "cloudflare"] as const;
+
+export type ResolvedEdgeConfig =
+  | { readonly provider: "gcp" }
+  | { readonly provider: "cloudflare"; readonly originSecret?: Redacted.Redacted<string> };
+
+interface EdgeConfigInput {
+  readonly provider?: string | undefined;
+  readonly originSecret?: string | undefined;
+}
+
+const resolveEdgeConfigImpl = (
+  env: KvitbitEnv,
+  raw: EdgeConfigInput,
+  workload: ServerWorkload = "server",
+): ValidationResult<ResolvedEdgeConfig> => {
+  const provider = trimOptional(raw.provider) ?? "gcp";
+  if (provider === "gcp") return ok({ provider });
+  if (provider !== "cloudflare") {
+    return fail("KVITBIT_EDGE_PROVIDER", "KVITBIT_EDGE_PROVIDER must be gcp or cloudflare");
+  }
+  if (workload === "worker") return ok({ provider });
+  const originSecret = trimOptional(raw.originSecret);
+  if (originSecret !== undefined)
+    return ok({ provider, originSecret: Redacted.make(originSecret) });
+  if (env === "production") {
+    return fail(
+      "KVITBIT_EDGE_ORIGIN_SECRET",
+      "KVITBIT_EDGE_ORIGIN_SECRET is required for the production Cloudflare edge",
+    );
+  }
+  return ok({ provider });
+};
+
+export const resolveEdgeConfig: {
+  (
+    raw: EdgeConfigInput,
+    workload?: ServerWorkload,
+  ): (env: KvitbitEnv) => ValidationResult<ResolvedEdgeConfig>;
+  (
+    env: KvitbitEnv,
+    raw: EdgeConfigInput,
+    workload?: ServerWorkload,
+  ): ValidationResult<ResolvedEdgeConfig>;
+} = Fn.dual((args) => Predicate.isString(args[0]), resolveEdgeConfigImpl);
+
 export interface ValidatedRuntimeEnv {
   readonly env: KvitbitEnv;
   readonly workload: ServerWorkload;
   readonly appOrigin: string;
+  readonly edge: ResolvedEdgeConfig;
   readonly email: ResolvedEmailConfig;
   readonly blob: ResolvedBlobConfig;
   readonly botProtection: ResolvedBotProtectionConfig | undefined;
@@ -1122,9 +1169,20 @@ const validateServerRuntimeEnvImpl = (
   const webhook = resolveWebhookConfig(env, webhookConfigFromEnv(envMap));
   if (!webhook.ok) return webhook;
 
+  const edge = resolveEdgeConfig(
+    env,
+    {
+      provider: envMap["KVITBIT_EDGE_PROVIDER"],
+      originSecret: envMap["KVITBIT_EDGE_ORIGIN_SECRET"],
+    },
+    workload,
+  );
+  if (!edge.ok) return edge;
+
   return ok({
     env,
     workload,
+    edge: edge.value,
     appOrigin: appOrigin.value,
     email: email.value,
     blob: blob.value,
@@ -1261,6 +1319,15 @@ export const loadValidatedAppOrigin: Effect.Effect<string, Config.ConfigError> =
     return yield* liftValidation(validateAppOrigin(env, rawAppOrigin));
   },
 );
+
+/** Reads and validates HTTP edge settings from the active Effect ConfigProvider. */
+export const loadEdgeConfig = Effect.gen(function* () {
+  const env = yield* loadKvitbitEnv;
+  const provider = yield* optionalEnvString("KVITBIT_EDGE_PROVIDER");
+  const secret = yield* Config.option(Config.Redacted("KVITBIT_EDGE_ORIGIN_SECRET"));
+  const originSecret = Option.getOrUndefined(Option.map(secret, Redacted.value));
+  return yield* liftValidation(resolveEdgeConfig(env, { provider, originSecret }));
+});
 
 /** Reads and validates HTTP bot-protection settings from the active Effect `ConfigProvider`. */
 export const loadBotProtectionConfig: Effect.Effect<
@@ -1515,6 +1582,8 @@ export const loadBootRuntimeConfig = (
       KVITBIT_GCS_PROJECT: yield* optionalEnvString("KVITBIT_GCS_PROJECT"),
       KVITBIT_BOT_PROTECTION_MODE: yield* optionalEnvString("KVITBIT_BOT_PROTECTION_MODE"),
       ALTCHA_HMAC_KEY: yield* optionalEnvString("ALTCHA_HMAC_KEY"),
+      KVITBIT_EDGE_PROVIDER: yield* optionalEnvString("KVITBIT_EDGE_PROVIDER"),
+      KVITBIT_EDGE_ORIGIN_SECRET: yield* optionalEnvString("KVITBIT_EDGE_ORIGIN_SECRET"),
       GOOGLE_CLIENT_ID: yield* optionalEnvString("GOOGLE_CLIENT_ID"),
       GOOGLE_CLIENT_SECRET: yield* optionalEnvString("GOOGLE_CLIENT_SECRET"),
     });

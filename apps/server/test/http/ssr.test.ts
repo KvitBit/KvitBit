@@ -304,6 +304,7 @@ describe("SSR session resolution and Phase 2 data preloading", () => {
           }),
       }),
       trustedProxyHops: 0,
+      edge: { provider: "gcp" },
       visitorSecret: Redacted.make("test-visitor-secret"),
     };
 

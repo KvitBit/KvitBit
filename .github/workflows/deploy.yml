@@ -19,6 +19,10 @@ on:
         description: Restore a previous release
         type: boolean
         default: false
+      edge_cutover:
+        description: Allow additional time for public DNS and HTTPS during an edge provider switch
+        type: boolean
+        default: false
       target_release_id:
         description: Release ID to restore (defaults to the previous release)
         type: string
@@ -136,7 +140,7 @@ jobs:
     needs: check-pending
     if: needs.check-pending.outputs.should_deploy == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: ${{ inputs.edge_cutover && 270 || 45 }}
     permissions:
       contents: read
       deployments: write
@@ -145,6 +149,7 @@ jobs:
       source-sha: ${{ steps.record-source.outputs.source-sha }}
     env:
       KVITBIT_STAGE: prod
+      KVITBIT_EDGE_CUTOVER: ${{ inputs.edge_cutover && 'true' || 'false' }}
       ROLLBACK: ${{ inputs.rollback && 'true' || 'false' }}
       ADOPT_ACTIVE: ${{ inputs.adopt_active && 'true' || 'false' }}
       TARGET_RELEASE_ID: ${{ inputs.target_release_id }}
@@ -178,8 +183,10 @@ jobs:
       KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS: ${{ vars.KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS }}
       KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS: ${{ vars.KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS }}
       KVITBIT_SECRETS_ACTIVE_KID: ${{ vars.KVITBIT_SECRETS_ACTIVE_KID }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       APP_ORIGIN: ${{ vars.APP_ORIGIN }}
       EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+      KVITBIT_EDGE_PROVIDER: ${{ vars.KVITBIT_EDGE_PROVIDER }}
       KVITBIT_EDGE_DOMAINS: ${{ vars.KVITBIT_EDGE_DOMAINS }}
       KVITBIT_EMAIL_MODE: ${{ vars.KVITBIT_EMAIL_MODE }}
       KVITBIT_BLOB_DRIVER: ${{ vars.KVITBIT_BLOB_DRIVER }}
@@ -225,6 +232,7 @@ jobs:
 
       - name: Validate GCP deployment variables
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KVITBIT_REPO_VARS_JSON: ${{ toJSON(vars) }}
         run: |
           set -euo pipefail
@@ -254,8 +262,30 @@ jobs:
           create_credentials_file: false
 
       - name: Set up gcloud
-        if: env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
         uses: google-github-actions/setup-gcloud@v3
+
+      - name: Load Alchemy state passphrase
+        env:
+          CLOUDSDK_AUTH_ACCESS_TOKEN: ${{ steps.alchemy-auth.outputs.access_token }}
+        run: |
+          set -euo pipefail
+          secret=kvitbit-prod-alchemy-state-passphrase
+          provider="${KVITBIT_EDGE_PROVIDER:-}"
+          neon="${KVITBIT_MANAGE_NEON_PROJECT:-}"
+          if [[ "${provider//[[:space:]]/}" != cloudflare &&
+                ! "${neon,,}" =~ ^[[:space:]]*(true|yes|on|1)[[:space:]]*$ &&
+                -z "${KVITBIT_MANAGED_GITHUB_REPO:-}" &&
+                "$(gcloud secrets versions describe latest --secret "$secret" --project "$GCP_PROJECT_ID" --format='value(state)' 2>/dev/null)" != ENABLED ]]; then
+            exit 0
+          fi
+          value=$(gcloud secrets versions access latest --secret "$secret" --project "$GCP_PROJECT_ID" && printf .)
+          value="${value%.}"
+          if [[ -z "$value" || "$value" == *$'\n'* || "$value" == *$'\r'* ]]; then
+            echo "::error::Alchemy state passphrase must be a nonempty single-line credential."
+            exit 1
+          fi
+          printf '::add-mask::%s\n' "${value//%/%25}"
+          printf 'ALCHEMY_STATE_PASSPHRASE=%s\n' "$value" >> "$GITHUB_ENV"
 
       - name: Load release credentials from Secret Manager
         if: env.BOOTSTRAP_FOUNDATION != 'true' && env.BOOTSTRAP_FEEDBACK_SECRET != 'true' && env.BOOTSTRAP_ALTCHA_SECRET != 'true' && env.BOOTSTRAP_RESEND_SECRET != 'true' && env.BOOTSTRAP_TURBO_CACHE_SECRET != 'true' && env.BOOTSTRAP_MOBILE_SIGNING_KEY_SECRET != 'true'
@@ -283,11 +313,15 @@ jobs:
              [[ "$DRY_RUN" != true && "$(gcloud secrets versions describe latest --secret kvitbit-prod-resend-api-key --project "$GCP_PROJECT_ID" --format='value(state)' 2>/dev/null)" == ENABLED ]]; then
             load_secret kvitbit-prod-resend-api-key RESEND_API_KEY
           fi
+          edge_origin_secret="kvitbit-prod-edge-origin-secret"
+          # Rollbacks can replay a Cloudflare release while the repository is set to GCP.
+          edge_provider="${KVITBIT_EDGE_PROVIDER:-}"
+          if [[ "${edge_provider//[[:space:]]/}" == cloudflare ]] ||
+             [[ "$DRY_RUN" != true && "$(gcloud secrets versions describe latest --secret "$edge_origin_secret" --project "$GCP_PROJECT_ID" --format='value(state)' 2>/dev/null)" == ENABLED ]]; then
+            load_secret "$edge_origin_secret" KVITBIT_EDGE_ORIGIN_SECRET
+          fi
           if [[ -n "$KVITBIT_MANAGED_GITHUB_REPO" ]]; then
             load_secret kvitbit-prod-github-access-token GITHUB_ACCESS_TOKEN
-          fi
-          if is_enabled "$KVITBIT_MANAGE_NEON_PROJECT" || [[ -n "$KVITBIT_MANAGED_GITHUB_REPO" ]]; then
-            load_secret kvitbit-prod-alchemy-state-passphrase ALCHEMY_STATE_PASSPHRASE
           fi
           if is_enabled "$KVITBIT_MANAGE_NEON_PROJECT"; then
             load_secret kvitbit-prod-database-url KVITBIT_NEON_RUNTIME_DATABASE_URL
@@ -472,6 +506,7 @@ jobs:
           KVITBIT_ALERT_EMAIL: ${{ vars.KVITBIT_ALERT_EMAIL }}
           KVITBIT_POSTHOG_KEY: ${{ vars.KVITBIT_POSTHOG_KEY }}
           KVITBIT_POSTHOG_HOST: ${{ vars.KVITBIT_POSTHOG_HOST }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KVITBIT_EDGE_DOMAINS: ${{ vars.KVITBIT_EDGE_DOMAINS }}
           KVITBIT_DNS_ZONES: ${{ vars.KVITBIT_DNS_ZONES }}
           KVITBIT_RUNNER_COUNT: ${{ vars.KVITBIT_RUNNER_COUNT }}
@@ -603,6 +638,7 @@ jobs:
           KVITBIT_ALERT_EMAIL: ${{ vars.KVITBIT_ALERT_EMAIL }}
           KVITBIT_POSTHOG_KEY: ${{ vars.KVITBIT_POSTHOG_KEY }}
           KVITBIT_POSTHOG_HOST: ${{ vars.KVITBIT_POSTHOG_HOST }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KVITBIT_EDGE_DOMAINS: ${{ vars.KVITBIT_EDGE_DOMAINS }}
           KVITBIT_DNS_ZONES: ${{ vars.KVITBIT_DNS_ZONES }}
           KVITBIT_RUNNER_COUNT: ${{ vars.KVITBIT_RUNNER_COUNT }}

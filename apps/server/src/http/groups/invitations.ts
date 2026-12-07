@@ -28,7 +28,7 @@ export const InvitationsGroupLive = HttpApiBuilder.group(
         "peek",
         Effect.fnUntraced(function* ({ params }) {
           const request = yield* HttpServerRequest.HttpServerRequest;
-          const ip = clientIp(request, config.trustedProxyHops);
+          const ip = clientIp(request, config);
           yield* consumeRestRateLimit(
             limiter,
             { name: "invite-peek", rule: RATE_LIMITS.invitationPeek },

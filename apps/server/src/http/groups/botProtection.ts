@@ -26,7 +26,7 @@ export const BotProtectionGroupLive = HttpApiBuilder.group(
       "issueChallenge",
       Effect.fnUntraced(function* ({ params }) {
         const request = yield* HttpServerRequest.HttpServerRequest;
-        const ip = clientIp(request, config.trustedProxyHops);
+        const ip = clientIp(request, config);
         yield* consumeRestRateLimit(
           limiter,
           { name: "bot-challenge", rule: RATE_LIMITS.botChallenge },
