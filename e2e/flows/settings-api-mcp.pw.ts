@@ -256,9 +256,12 @@ const expectNonVatBaseline = async (session: Session): Promise<string> => {
 /** Switches to VAT payer from `effectiveFrom` through the Tax regime card and its dialog. */
 const switchToVatPayer = async ({ page, ws }: Session, effectiveFrom: string) => {
   await openSettings(page, ws, "tax-regime");
+  // The first workspace read resets the tax form and enables this button in one update.
+  const schedule = page.getByRole("button", { name: "Schedule regime change" });
+  await expect(schedule).toBeEnabled();
   await selectUiOption(page.locator("#kb-tax-regime-select"), "vat_payer");
   await page.locator("#kb-tax-effective").fill(effectiveFrom);
-  await page.getByRole("button", { name: "Schedule regime change" }).click();
+  await schedule.click();
   const dialog = page.locator("#kb-tax-confirm-dialog");
   await expect(dialog).toContainText("Change tax regime to VAT payer?");
   await expect(dialog).toContainText(`From ${effectiveFrom}, new documents follow the new regime.`);
@@ -418,16 +421,14 @@ const editInvoiceSeries = async ({ page, ws }: Session) => {
 
 const pickTemplateAndFooter = async ({ page, ws }: Session, footer: string) => {
   await openSettings(page, ws, "branding");
+  // The first branding read resets the template and footer and enables Save in one update.
+  const save = page.getByRole("button", { name: "Save changes" });
+  await expect(save).toBeEnabled();
   const modern = page.locator('[data-template-option="modern_minimal"]');
   await modern.click();
   await expect(modern).toHaveAttribute("aria-pressed", "true");
   await page.locator("#kb-branding-footer").fill(footer);
-  const saved = await clickForResponse(
-    page,
-    page.getByRole("button", { name: "Save changes" }),
-    "PATCH",
-    `/api/v1/workspaces/${ws.id}/branding`,
-  );
+  const saved = await clickForResponse(page, save, "PATCH", `/api/v1/workspaces/${ws.id}/branding`);
   expect(saved.ok(), `HTTP ${saved.status()}`).toBe(true);
   await expectToast(page, changesSaved);
 };
