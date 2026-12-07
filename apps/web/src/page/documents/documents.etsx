@@ -1,4 +1,4 @@
-import { UiSchema } from "@effect/ui";
+import { Command, UiSchema } from "@effect/ui";
 /**
  * Screen 09 — Documents List: Invoices, Proformas, Payment Tax Documents, Credit Notes.
  * Kind/status/settlement/overdue/search filters, badges, cursor pagination, zero-CLS loading
@@ -13,13 +13,14 @@ import {
 import type { Send } from "@kvitbit/effect-ui-jsx/runtime";
 import { I18n } from "@kvitbit/ui-port";
 import { importCopy } from "@kvitbit/ui-port/view-models";
+import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Option from "effect/Option";
 import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import { Failure } from "../../app/api";
-import type { PageCommand } from "../../app/commands";
+import { type PageCommand, RunApi } from "../../app/commands";
 import { type Copy, copy, textOf, translator } from "../../app/i18n";
 import { Intent_ } from "../../app/intent";
 import {
@@ -76,7 +77,6 @@ const CopyTable: Copy<
   | "allStatuses"
   | "allSettlements"
   | "overdueOnly"
-  | "applySearch"
   | "clearFilters"
   | "tabsLabel"
   | "colNumber"
@@ -105,7 +105,6 @@ const CopyTable: Copy<
     allStatuses: "Všechny stavy",
     allSettlements: "Všechny úhrady",
     overdueOnly: "Jen po splatnosti",
-    applySearch: "Hledat",
     clearFilters: "Vymazat filtry",
     tabsLabel: "Druh dokladu",
     colNumber: "Číslo",
@@ -134,7 +133,6 @@ const CopyTable: Copy<
     allStatuses: "All statuses",
     allSettlements: "All settlements",
     overdueOnly: "Overdue only",
-    applySearch: "Search",
     clearFilters: "Clear filters",
     tabsLabel: "Document kind",
     colNumber: "Number",
@@ -165,7 +163,6 @@ export const Model = Schema.Struct({
   route: Route,
   searchInput: Schema.String,
   list: Remote.remoteSchema(DocumentsPageData),
-  loadingMore: Schema.Boolean,
 });
 export type Model = typeof Model.Type;
 
@@ -174,6 +171,7 @@ export const Message = UiSchema.TaggedEnum({
   Failed: { seq: Remote.Seq, failure: Failure },
   ChangedSearch: { value: Schema.String },
   SubmittedSearch: {},
+  DebouncedSearch: {},
   SelectedStatus: { value: Schema.String },
   SelectedSettlement: { value: Schema.String },
   ToggledOverdue: { checked: Schema.Boolean },
@@ -182,6 +180,17 @@ export const Message = UiSchema.TaggedEnum({
   ClickedRetry: {},
 });
 export type Message = typeof Message.Type;
+
+const LOAD_DOCUMENTS = "LoadDocuments";
+const SEARCH_DEBOUNCE_MS = 250;
+
+// Screen 09: search is keyed `documents.search`; switch mode restarts the timer on every keystroke.
+const DebounceSearch = Command.make("documents.search", { args: {}, mode: "switch" }, () =>
+  Effect.as(Effect.sleep(SEARCH_DEBOUNCE_MS), Message.DebouncedSearch()),
+);
+
+const cancelPendingSearch = () => Command.interrupt(DebounceSearch);
+const cancelLoads = () => Command.interrupt(RunApi, { name: LOAD_DOCUMENTS });
 
 const loadDocumentsCommand = (
   workspaceId: WorkspaceId,
@@ -192,7 +201,7 @@ const loadDocumentsCommand = (
 ): PageCommand<Message> =>
   apiCommand(
     Message,
-    "LoadDocuments",
+    LOAD_DOCUMENTS,
     (c) =>
       c.documents.list({
         params: { workspaceId },
@@ -211,11 +220,11 @@ const initImpl = (route: Route, ctx: PageContext): PageReturn<Model, Message> =>
   const ws = ctx.workspace;
   const initialSearch = route.query.text ?? "";
   if (ws === null) {
-    return { model: { route, searchInput: initialSearch, list: Remote.idle, loadingMore: false } };
+    return { model: { route, searchInput: initialSearch, list: Remote.idle } };
   }
   const list = Remote.load(Remote.idle);
   return {
-    model: { route, searchInput: initialSearch, list, loadingMore: false },
+    model: { route, searchInput: initialSearch, list },
     commands: [loadDocumentsCommand(ws.id, route.query, Remote.seqOf(list), undefined, false)],
   };
 };
@@ -225,16 +234,15 @@ export const init: {
   (route: Route, ctx: PageContext): PageReturn<Model, Message>;
 } = Fn.dual(2, initImpl);
 
-const navigateWithQuery = (
-  route: Route,
-  patch: Partial<{
-    text: string | undefined;
-    status: DocumentStatus | undefined;
-    kind: DocumentKind | undefined;
-    settlement: DocumentSettlement | undefined;
-    overdue: boolean | undefined;
-  }>,
-) => {
+type QueryPatch = Partial<{
+  text: string | undefined;
+  status: DocumentStatus | undefined;
+  kind: DocumentKind | undefined;
+  settlement: DocumentSettlement | undefined;
+  overdue: boolean | undefined;
+}>;
+
+const routeWithQuery = (route: Route, patch: QueryPatch): Route => {
   const filtered = EffectRecord.filter<string, string | boolean | undefined>(
     { ...route.query, ...patch },
     (value) => value !== undefined && value !== "" && value !== false,
@@ -243,8 +251,61 @@ const navigateWithQuery = (
     Schema.decodeOption(Route.fields.query)(filtered),
     () => route.query,
   );
-  const nextRoute: Route = { _tag: "Documents", ws: route.ws, query };
-  return Intent_.navigate(href(nextRoute), true);
+  return { _tag: "Documents", ws: route.ws, query };
+};
+
+const searchText = (input: string): string | undefined => Str.trim(input) || undefined;
+
+// Filters remount the page, so they carry the typed search even before its debounce fires.
+const navigateWithQuery = (model: Model, patch: QueryPatch) =>
+  Intent_.navigate(
+    href(routeWithQuery(model.route, { text: searchText(model.searchInput), ...patch })),
+    true,
+  );
+
+// Live search stays on the mounted page: navigating would remount it (pages are keyed by path)
+// and drop focus from the search box.
+const reloadInPlace = (
+  model: Model,
+  ctx: PageContext,
+  route: Route,
+  searchInput: string,
+): PageReturn<Model, Message> => {
+  const ws = ctx.workspace;
+  if (ws === null) return { model: { ...model, route, searchInput } };
+  const list = Remote.load(model.list);
+  return {
+    model: { ...model, route, searchInput, list },
+    commands: [
+      cancelLoads(),
+      loadDocumentsCommand(ws.id, route.query, Remote.seqOf(list), undefined, false),
+    ],
+  };
+};
+
+const applySearch = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+  const text = searchText(model.searchInput);
+  if (text === model.route.query.text) return { model };
+  return reloadInPlace(model, ctx, routeWithQuery(model.route, { text }), model.searchInput);
+};
+
+const withCommand = (
+  result: PageReturn<Model, Message>,
+  command: PageCommand<Message>,
+): PageReturn<Model, Message> => ({ ...result, commands: [command, ...(result.commands ?? [])] });
+
+// Enter applies at once; the pending timer would only find the search already applied.
+const submitSearch = (model: Model, ctx: PageContext): PageReturn<Model, Message> =>
+  withCommand(applySearch(model, ctx), cancelPendingSearch());
+
+const clearFilters = (model: Model, ctx: PageContext): PageReturn<Model, Message> => {
+  const cleared: Route = { _tag: "Documents", ws: model.route.ws, query: {} };
+  const path = href(cleared);
+  // Navigating to the URL already shown keeps the page mounted, so a live search reloads here.
+  if (href(ctx.route) !== path) {
+    return { model: { ...model, searchInput: "" }, outMessage: Intent_.navigate(path, true) };
+  }
+  return withCommand(reloadInPlace(model, ctx, cleared, ""), cancelPendingSearch());
 };
 
 const updateImpl = (
@@ -262,50 +323,53 @@ const updateImpl = (
           nextCursor: data.nextCursor,
         };
         return {
-          model: { ...model, list: Remote.succeed(model.list, seq, merged), loadingMore: false },
+          model: { ...model, list: Remote.succeed(model.list, seq, merged) },
         };
       }
       return {
-        model: { ...model, list: Remote.succeed(model.list, seq, data), loadingMore: false },
+        model: { ...model, list: Remote.succeed(model.list, seq, data) },
       };
     },
     Failed: ({ seq, failure }) => ({
-      model: { ...model, list: Remote.fail(model.list, seq, failure), loadingMore: false },
+      model: { ...model, list: Remote.fail(model.list, seq, failure) },
     }),
-    ChangedSearch: ({ value }) => ({ model: { ...model, searchInput: value } }),
-    SubmittedSearch: () => ({
-      model,
-      outMessage: navigateWithQuery(route, { text: Str.trim(model.searchInput) || undefined }),
+    ChangedSearch: ({ value }) => ({
+      model: { ...model, searchInput: value },
+      commands: [DebounceSearch.make()],
     }),
+    DebouncedSearch: () => applySearch(model, ctx),
+    SubmittedSearch: () => submitSearch(model, ctx),
     SelectedStatus: ({ value }) => ({
       model,
-      outMessage: navigateWithQuery(route, {
+      outMessage: navigateWithQuery(model, {
         status: Option.getOrUndefined(Schema.decodeUnknownOption(DocumentStatus)(value)),
       }),
     }),
     SelectedSettlement: ({ value }) => ({
       model,
-      outMessage: navigateWithQuery(route, {
+      outMessage: navigateWithQuery(model, {
         settlement: Option.getOrUndefined(Schema.decodeUnknownOption(DocumentSettlement)(value)),
       }),
     }),
     ToggledOverdue: ({ checked }) => ({
       model,
-      outMessage: navigateWithQuery(route, { overdue: checked ? true : undefined }),
+      outMessage: navigateWithQuery(model, { overdue: checked ? true : undefined }),
     }),
-    ClickedClearFilters: () => ({
-      model: { ...model, searchInput: "" },
-      outMessage: Intent_.navigate(href({ _tag: "Documents", ws: route.ws, query: {} }), true),
-    }),
+    ClickedClearFilters: () => clearFilters(model, ctx),
     ClickedLoadMore: () => {
       const ws = ctx.workspace;
       const data = Remote.dataOf(model.list);
-      if (ws === null || data === undefined || data.nextCursor === null || model.loadingMore) {
+      if (
+        ws === null ||
+        data === undefined ||
+        data.nextCursor === null ||
+        Remote.isPending(model.list)
+      ) {
         return { model };
       }
       const list = Remote.load(model.list);
       return {
-        model: { ...model, list, loadingMore: true },
+        model: { ...model, list },
         commands: [
           loadDocumentsCommand(ws.id, route.query, Remote.seqOf(list), data.nextCursor, true),
         ],
@@ -316,7 +380,7 @@ const updateImpl = (
       if (ws === null) return { model };
       const list = Remote.load(model.list);
       return {
-        model: { ...model, list, loadingMore: false },
+        model: { ...model, list },
         commands: [loadDocumentsCommand(ws.id, route.query, Remote.seqOf(list), undefined, false)],
       };
     },
@@ -532,7 +596,6 @@ const renderFilters = (
           checked={q.overdue === true}
           onToggle={(checked) => send(Message.ToggledOverdue({ checked }))}
         />
-        <Button label={txt(locale, "applySearch")} type="submit" small={true} />
         {hasFilters && (
           <Button
             label={txt(locale, "clearFilters")}
@@ -585,7 +648,7 @@ const renderList = (
   ) : data.items.length === 0 ? (
     renderEmptyDocuments({ send, locale, slug, hasFilters, canCreateDraft, canImport })
   ) : (
-    renderDocumentTable(send, locale, slug, data, model.loadingMore)
+    renderDocumentTable(send, locale, slug, data, Remote.isPending(model.list))
   );
 };
 
@@ -641,7 +704,7 @@ const renderDocumentTable = (
   locale: PageContext["locale"],
   slug: NonNullable<PageContext["workspace"]>["slug"],
   data: DocumentsPageData,
-  loadingMore: boolean,
+  pending: boolean,
 ) => (
   <div class={ui.stack}>
     <Table<DocumentsPageData["items"][number]>
@@ -703,7 +766,7 @@ const renderDocumentTable = (
         <Button
           label={txt(locale, "loadMore")}
           onClick={send(Message.ClickedLoadMore())}
-          busy={loadingMore}
+          busy={pending}
         />
       )}
     </div>
