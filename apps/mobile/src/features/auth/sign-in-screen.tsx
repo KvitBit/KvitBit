@@ -333,11 +333,11 @@ function SignInFormBody({
   const { busy, activeBot, onSubmit } = form;
   return (
     <View className="gap-4">
-      {emailVerified === true ? <Banner tone="info" text={t("auth.link.verified")} /> : null}
-      {errorBanner === null ? null : <Banner tone="error" text={errorBanner} />}
-      {magicSent ? (
+      {emailVerified === true && <Banner tone="info" text={t("auth.link.verified")} />}
+      {errorBanner !== null && <Banner tone="error" text={errorBanner} />}
+      {magicSent && (
         <Banner tone="info" text={t("auth.checkEmail.body", { email: Str.trim(email) })} />
-      ) : null}
+      )}
 
       <View className="gap-3">
         <TextField
@@ -351,7 +351,7 @@ function SignInFormBody({
           testID="sign-in-email"
         />
 
-        {mode === "password" ? (
+        {mode === "password" && (
           <TextField
             label={t("common.field.password")}
             value={password}
@@ -373,7 +373,7 @@ function SignInFormBody({
               </Pressable>
             }
           />
-        ) : null}
+        )}
 
         <BotProofWidget
           state={activeBot.state}

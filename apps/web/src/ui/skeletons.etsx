@@ -50,37 +50,31 @@ export const SkeletonPageHeader = ({
   readonly actionWidths?: ReadonlyArray<string> | undefined;
 }): Markup => (
   <header class="flex flex-wrap items-end justify-between gap-3">
-    {[
-      <div class="flex flex-col gap-1">
-        {[
-          ...(eyebrow === undefined ? [] : [eyebrow]),
-          title !== undefined ? (
-            <div
-              class="font-display text-lg leading-6 font-[var(--kb-font-display-weight)] tracking-[-0.01em]"
-              aria-hidden={String(true)}
-            >
-              {title}
-            </div>
-          ) : (
-            <Skeleton width={titleWidth} height="1.5rem" />
-          ),
-          ...(subtitle !== undefined
-            ? [<p class={ui.muted}>{subtitle}</p>]
-            : subtitleWidth !== undefined
-              ? [<Skeleton width={subtitleWidth} height="1.25rem" />]
-              : []),
-        ]}
-      </div>,
-      ...(actionWidths.length === 0
-        ? []
-        : [
-            <div class="flex flex-wrap gap-2">
-              {Arr.map(actionWidths, (width) => (
-                <SkeletonButton width={width} />
-              ))}
-            </div>,
-          ]),
-    ]}
+    <div class="flex flex-col gap-1">
+      {eyebrow !== undefined && eyebrow}
+      {title !== undefined ? (
+        <div
+          class="font-display text-lg leading-6 font-[var(--kb-font-display-weight)] tracking-[-0.01em]"
+          aria-hidden={String(true)}
+        >
+          {title}
+        </div>
+      ) : (
+        <Skeleton width={titleWidth} height="1.5rem" />
+      )}
+      {subtitle !== undefined ? (
+        <p class={ui.muted}>{subtitle}</p>
+      ) : (
+        subtitleWidth !== undefined && <Skeleton width={subtitleWidth} height="1.25rem" />
+      )}
+    </div>
+    {actionWidths.length !== 0 && (
+      <div class="flex flex-wrap gap-2">
+        {Arr.map(actionWidths, (width) => (
+          <SkeletonButton width={width} />
+        ))}
+      </div>
+    )}
   </header>
 );
 
@@ -154,17 +148,15 @@ export const SkeletonBarChart = ({
               >
                 {"\u00A0"}
               </span>
-              {paired === true
-                ? [
-                    <span
-                      class="kb-skeleton block w-[min(1rem,45%)] rounded-t-xs"
-                      style={{ height: `${altH}%` }}
-                      aria-hidden={String(true)}
-                    >
-                      {"\u00A0"}
-                    </span>,
-                  ]
-                : []}
+              {paired === true && (
+                <span
+                  class="kb-skeleton block w-[min(1rem,45%)] rounded-t-xs"
+                  style={{ height: `${altH}%` }}
+                  aria-hidden={String(true)}
+                >
+                  {"\u00A0"}
+                </span>
+              )}
             </div>
             <span class="flex justify-center pt-1" aria-hidden={String(true)}>
               <Skeleton width="1.25rem" height="0.75rem" />
@@ -173,20 +165,16 @@ export const SkeletonBarChart = ({
         );
       })}
     </div>
-    {legend !== undefined && legend.length > 0
-      ? [
-          <div class="flex items-center gap-4 text-xs text-on-surface-variant">
-            {Arr.map(legend, (item) => (
-              <span>
-                <span
-                  class={cn("mr-1.5 inline-block size-2.5 rounded-badge align-middle", item.cls)}
-                />
-                {item.label}
-              </span>
-            ))}
-          </div>,
-        ]
-      : []}
+    {legend !== undefined && legend.length > 0 && (
+      <div class="flex items-center gap-4 text-xs text-on-surface-variant">
+        {Arr.map(legend, (item) => (
+          <span>
+            <span class={cn("mr-1.5 inline-block size-2.5 rounded-badge align-middle", item.cls)} />
+            {item.label}
+          </span>
+        ))}
+      </div>
+    )}
   </div>
 );
 
@@ -338,8 +326,8 @@ export const SkeletonFilterBar = ({
       {Array.from({ length: chips }, () => (
         <Skeleton width="5.5rem" height="1.875rem" />
       ))}
-      {hasCheckbox === true ? [<Skeleton width="7.5rem" height="1.25rem" />] : []}
-      {hasSubmit === true ? [<SkeletonButton width="4.5rem" small={true} />] : []}
+      {hasCheckbox === true && <Skeleton width="7.5rem" height="1.25rem" />}
+      {hasSubmit === true && <SkeletonButton width="4.5rem" small={true} />}
     </div>
   </div>
 );
@@ -623,14 +611,12 @@ export const SkeletonExpenseSplit = ({
           <SkeletonDl rows={4} />
         )}
       </Card>
-      {editMode !== true && paymentsTitle !== undefined
-        ? [
-            <Card>
-              <CardTitle title={paymentsTitle} />
-              <SkeletonDl rows={2} />
-            </Card>,
-          ]
-        : []}
+      {editMode !== true && paymentsTitle !== undefined && (
+        <Card>
+          <CardTitle title={paymentsTitle} />
+          <SkeletonDl rows={2} />
+        </Card>
+      )}
     </div>
   </div>
 );

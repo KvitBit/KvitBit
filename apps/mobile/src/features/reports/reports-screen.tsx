@@ -96,7 +96,7 @@ function ReportExportActions({
 
   return (
     <>
-      {exportError === null ? null : <Banner text={exportError} />}
+      {exportError !== null && <Banner text={exportError} />}
 
       <View className="flex-row flex-wrap gap-2">
         <Button
@@ -219,7 +219,7 @@ export function ReportsScreen(props: {
           />
         </View>
         <SegmentedChoice value={period} choices={presetChoices} onChange={setPeriod} />
-        {effectiveGroupBy === undefined ? null : (
+        {effectiveGroupBy !== undefined && (
           <SegmentedChoice
             label={t("reports.suite.groupBy")}
             value={effectiveGroupBy}

@@ -114,19 +114,19 @@ function PriceListEditor(props: PriceListEditorProps) {
         {form.editingId === null ? t("priceList.new") : `${t("common.action.edit")}: ${form.name}`}
       </Text>
 
-      {props.staleRevision ? (
+      {props.staleRevision && (
         <Banner
           tone="warning"
           text={t("error.conflict.revision_changed")}
           action={{ label: t("common.action.reload"), onPress: props.onReload }}
         />
-      ) : null}
+      )}
 
-      {props.bannerError !== null && !props.staleRevision ? (
+      {props.bannerError !== null && !props.staleRevision && (
         <Banner tone="error" text={props.bannerError} />
-      ) : null}
+      )}
 
-      {partitioned.summary.length > 0 ? (
+      {partitioned.summary.length > 0 && (
         <Banner
           tone="error"
           text={Arr.join(
@@ -134,7 +134,7 @@ function PriceListEditor(props: PriceListEditorProps) {
             " ",
           )}
         />
-      ) : null}
+      )}
 
       <TextField
         label={t("priceList.column.name")}
@@ -259,7 +259,7 @@ function PriceListRow({
         }
         {...(editable ? { onPress: () => props.onStartEdit(item) } : {})}
       />
-      {editable ? (
+      {editable && (
         <View className="flex-row justify-end gap-1 px-1">
           <Button
             kind="text"
@@ -274,7 +274,7 @@ function PriceListRow({
             onPress={() => props.onArchive(item)}
           />
         </View>
-      ) : null}
+      )}
     </View>
   );
 }
@@ -353,7 +353,7 @@ export function PriceListContent(props: PriceListContentProps) {
 
   return (
     <View className="gap-4">
-      {props.workspace.closed ? <Banner tone="warning" text={t("shell.closedWorkspace")} /> : null}
+      {props.workspace.closed && <Banner tone="warning" text={t("shell.closedWorkspace")} />}
       {props.editor !== null && isWide ? (
         <SplitRow
           leftSpan={5}
@@ -363,7 +363,7 @@ export function PriceListContent(props: PriceListContentProps) {
         />
       ) : (
         <>
-          {props.editor !== null ? <PriceListEditor {...props.editor} /> : null}
+          {props.editor !== null && <PriceListEditor {...props.editor} />}
           {catalog}
         </>
       )}

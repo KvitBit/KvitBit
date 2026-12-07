@@ -93,7 +93,7 @@ export function DangerZoneSection() {
 
   return (
     <View className="gap-4">
-      {errorState.banner === null ? null : <Banner text={errorState.banner} tone="error" />}
+      {errorState.banner !== null && <Banner text={errorState.banner} tone="error" />}
 
       <Section title={t("settings.dangerZone.transfer")}>
         <RemoteView state={membersRemote.state} onRetry={membersRemote.reload}>
@@ -109,28 +109,53 @@ export function DangerZoneSection() {
         </RemoteView>
       </Section>
 
-      <Section title={t("settings.dangerZone.close")}>
-        <Card>
-          <Text variant="bodyMedium" color="onSurfaceVariant">
-            {t("settings.dangerZone.closeBody")}
-          </Text>
-          <Banner text={t("settings.dangerZone.retention")} tone="warning" />
-          <TextField
-            label={t("settings.dangerZone.closeConfirm", { name: workspace.name })}
-            value={confirmName}
-            onChangeText={setConfirmName}
-          />
-          <Button
-            testID="danger-close-submit"
-            kind="danger"
-            label={t("settings.dangerZone.close")}
-            busy={busy === "close"}
-            disabled={Str.trim(confirmName) !== workspace.name}
-            onPress={() => forkFeatureEffect(handleClose())}
-          />
-        </Card>
-      </Section>
+      <CloseWorkspaceCard
+        workspaceName={workspace.name}
+        confirmName={confirmName}
+        busy={busy === "close"}
+        onChangeConfirmName={setConfirmName}
+        onClose={() => forkFeatureEffect(handleClose())}
+      />
     </View>
+  );
+}
+
+function CloseWorkspaceCard({
+  workspaceName,
+  confirmName,
+  busy,
+  onChangeConfirmName,
+  onClose,
+}: {
+  workspaceName: string;
+  confirmName: string;
+  busy: boolean;
+  onChangeConfirmName: (value: string) => void;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <Section title={t("settings.dangerZone.close")}>
+      <Card>
+        <Text variant="bodyMedium" color="onSurfaceVariant">
+          {t("settings.dangerZone.closeBody")}
+        </Text>
+        <Banner text={t("settings.dangerZone.retention")} tone="warning" />
+        <TextField
+          label={t("settings.dangerZone.closeConfirm", { name: workspaceName })}
+          value={confirmName}
+          onChangeText={onChangeConfirmName}
+        />
+        <Button
+          testID="danger-close-submit"
+          kind="danger"
+          label={t("settings.dangerZone.close")}
+          busy={busy}
+          disabled={Str.trim(confirmName) !== workspaceName}
+          onPress={onClose}
+        />
+      </Card>
+    </Section>
   );
 }
 

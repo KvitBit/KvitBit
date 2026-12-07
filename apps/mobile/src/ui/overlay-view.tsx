@@ -56,7 +56,7 @@ export function OverlayProvider(props: { readonly children: ReactNode }) {
   return (
     <OverlayContext.Provider value={value}>
       {props.children}
-      {toast === null ? null : (
+      {toast !== null && (
         <View
           accessibilityLiveRegion="polite"
           className="absolute right-4 left-4 flex-row items-center gap-3 rounded-control bg-inverse-surface p-4"
@@ -65,7 +65,7 @@ export function OverlayProvider(props: { readonly children: ReactNode }) {
           <Text variant="bodyMedium" color="inverseOnSurface" className="flex-1">
             {toast.text}
           </Text>
-          {toast.action === undefined ? null : (
+          {toast.action !== undefined && (
             <Pressable
               accessibilityRole="button"
               onPress={() => {
@@ -96,7 +96,7 @@ export function OverlayProvider(props: { readonly children: ReactNode }) {
             style={{ borderRadius: theme.shape.panel + 12 }}
           >
             <Text variant="headlineSmall">{dialog?.title ?? ""}</Text>
-            {dialog?.body === undefined ? null : (
+            {dialog?.body !== undefined && (
               <Text variant="bodyMedium" color="onSurfaceVariant">
                 {dialog.body}
               </Text>

@@ -133,38 +133,32 @@ const errorActions = (
   hasWorkspace: boolean,
 ) => (
   <div class={cn(ui.row, "mt-1.5")}>
-    {model.kind === "server" || model.kind === "offline"
-      ? [
-          <Button
-            label={t.t("common.action.retry")}
-            onClick={send(Message.ClickedRetry())}
-            variant="primary"
-          />,
-        ]
-      : []}
+    {(model.kind === "server" || model.kind === "offline") && (
+      <Button
+        label={t.t("common.action.retry")}
+        onClick={send(Message.ClickedRetry())}
+        variant="primary"
+      />
+    )}
     <LinkButton
       label={hasWorkspace ? t.t("common.action.goHome") : local(ctx.locale, "backHome")}
       href={href({ _tag: "Landing" })}
       variant={model.kind === "not_found" ? "primary" : "secondary"}
     />
-    {model.kind === "no_access" && ctx.session._tag === "Anonymous"
-      ? [
-          <LinkButton
-            label={local(ctx.locale, "signIn")}
-            href={href({ _tag: "SignIn" })}
-            variant="primary"
-          />,
-        ]
-      : []}
-    {model.kind === "no_access" && ctx.session._tag === "SignedIn"
-      ? [
-          <LinkButton
-            label={local(ctx.locale, "createWorkspace")}
-            href={href({ _tag: "Onboarding" })}
-            variant="ghost"
-          />,
-        ]
-      : []}
+    {model.kind === "no_access" && ctx.session._tag === "Anonymous" && (
+      <LinkButton
+        label={local(ctx.locale, "signIn")}
+        href={href({ _tag: "SignIn" })}
+        variant="primary"
+      />
+    )}
+    {model.kind === "no_access" && ctx.session._tag === "SignedIn" && (
+      <LinkButton
+        label={local(ctx.locale, "createWorkspace")}
+        href={href({ _tag: "Onboarding" })}
+        variant="ghost"
+      />
+    )}
   </div>
 );
 

@@ -1836,16 +1836,14 @@ const viewSelectedAttachment = (
           icon={<Icon name={"download"} size={14} />}
           onClick={send(Message.ClickedDownloadAttachment({ attachment: selected }))}
         />
-        {writable
-          ? [
-              <Button
-                label={tr.t("common.action.remove")}
-                variant={"ghost"}
-                small={true}
-                onClick={send(Message.RequestedDetach({ id: selected.id }))}
-              />,
-            ]
-          : []}
+        {writable && (
+          <Button
+            label={tr.t("common.action.remove")}
+            variant={"ghost"}
+            small={true}
+            onClick={send(Message.RequestedDetach({ id: selected.id }))}
+          />
+        )}
       </div>
     </div>
     <div
@@ -1866,22 +1864,20 @@ const viewSelectedAttachment = (
         </AttachmentObject>
       )}
     </div>
-    {attachments.length > 1
-      ? [
-          <div class={"flex flex-wrap gap-2"}>
-            {Arr.map(attachments, (att) => (
-              <ActionButton
-                look="pill"
-                aria-current={att.id === selected.id ? "true" : undefined}
-                onClick={send(Message.SelectedAttachment({ id: att.id }))}
-              >
-                <span class={ui.mono}>{att.name}</span>
-                <span class={ui.muted}>{formatBytes(att.bytes)}</span>
-              </ActionButton>
-            ))}
-          </div>,
-        ]
-      : []}
+    {attachments.length > 1 && (
+      <div class={"flex flex-wrap gap-2"}>
+        {Arr.map(attachments, (att) => (
+          <ActionButton
+            look="pill"
+            aria-current={att.id === selected.id ? "true" : undefined}
+            onClick={send(Message.SelectedAttachment({ id: att.id }))}
+          >
+            <span class={ui.mono}>{att.name}</span>
+            <span class={ui.muted}>{formatBytes(att.bytes)}</span>
+          </ActionButton>
+        ))}
+      </div>
+    )}
   </div>
 );
 
@@ -2011,13 +2007,9 @@ const viewExpenseListBody = (
               >
                 <strong>{item.supplierName ?? tr.t("common.state.unknown")}</strong>
               </a>
-              {item.supplierDocumentNumber !== null
-                ? [
-                    <span class={cn(ui.small, ui.mono, ui.muted)}>
-                      {item.supplierDocumentNumber}
-                    </span>,
-                  ]
-                : []}
+              {item.supplierDocumentNumber !== null && (
+                <span class={cn(ui.small, ui.mono, ui.muted)}>{item.supplierDocumentNumber}</span>
+              )}
             </div>
           ),
         },
@@ -2033,16 +2025,14 @@ const viewExpenseListBody = (
           header: tLocal(ctx.locale, "colStatus"),
           cell: (item) => (
             <div class={ui.row}>
-              {item.status === "incomplete"
-                ? [<Badge label={enumLabel(tr, "badge", "incomplete")} tone={"proforma"} />]
-                : []}
+              {item.status === "incomplete" && (
+                <Badge label={enumLabel(tr, "badge", "incomplete")} tone={"proforma"} />
+              )}
               <Badge
                 label={enumLabel(tr, "settlement", item.settlement)}
                 tone={settlementTone(item.settlement)}
               />
-              {item.attachments > 0
-                ? [<Badge label={`${item.attachments} 📎`} tone={"outline"} />]
-                : []}
+              {item.attachments > 0 && <Badge label={`${item.attachments} 📎`} tone={"outline"} />}
             </div>
           ),
         },
@@ -2129,51 +2119,47 @@ const viewExpenseList = (
             : []
         }
       />
-      {writable
-        ? [
-            <label
-              data-slot={"dropzone"}
-              class={cn(
-                dropzoneVariants({ active: model.dragActive }),
-                "relative cursor-pointer focus-within:outline-2 focus-within:outline-primary",
-              )}
-              use={(element) =>
-                element
-                  .on("dragenter", send(Message.DraggedEnter()), { preventDefault: true })
-                  .on("dragleave", send(Message.DraggedLeave()))
-                  .on("drop", ({ files }) => send(Message.SelectedCaptureFiles({ files })), {
-                    preventDefault: true,
-                  })
+      {writable && (
+        <label
+          data-slot={"dropzone"}
+          class={cn(
+            dropzoneVariants({ active: model.dragActive }),
+            "relative cursor-pointer focus-within:outline-2 focus-within:outline-primary",
+          )}
+          use={(element) =>
+            element
+              .on("dragenter", send(Message.DraggedEnter()), { preventDefault: true })
+              .on("dragleave", send(Message.DraggedLeave()))
+              .on("drop", ({ files }) => send(Message.SelectedCaptureFiles({ files })), {
+                preventDefault: true,
+              })
+          }
+        >
+          <span class={"flex min-w-0 items-center gap-3"}>
+            <span
+              class={
+                "grid size-10 flex-none place-items-center rounded-control bg-surface-container-high text-on-surface"
               }
             >
-              <span class={"flex min-w-0 items-center gap-3"}>
-                <span
-                  class={
-                    "grid size-10 flex-none place-items-center rounded-control bg-surface-container-high text-on-surface"
-                  }
-                >
-                  <Icon name={"upload"} size={20} />
-                </span>
-                <span class={ui.stack} style={{ "--kb-gap": "2px" }}>
-                  <strong>{tLocal(ctx.locale, "dropTitle")}</strong>
-                  <span class={cn(ui.small, ui.muted)}>{tLocal(ctx.locale, "dropSub")}</span>
-                </span>
-              </span>
-              <span class={buttonVariants({ size: "small" })}>
-                {tr.t("expenses.capture.files")}
-              </span>
-              <input
-                class={"absolute inset-0 size-full cursor-pointer opacity-0"}
-                aria-label={tr.t("expenses.capture.files")}
-                data-testid="expense-capture-file-input"
-                type="file"
-                {...{ accept: ALLOWED_MIME_TYPES }}
-                {...{ multiple: "" }}
-                onChange={({ files }) => send(Message.SelectedCaptureFiles({ files }))}
-              />
-            </label>,
-          ]
-        : []}
+              <Icon name={"upload"} size={20} />
+            </span>
+            <span class={ui.stack} style={{ "--kb-gap": "2px" }}>
+              <strong>{tLocal(ctx.locale, "dropTitle")}</strong>
+              <span class={cn(ui.small, ui.muted)}>{tLocal(ctx.locale, "dropSub")}</span>
+            </span>
+          </span>
+          <span class={buttonVariants({ size: "small" })}>{tr.t("expenses.capture.files")}</span>
+          <input
+            class={"absolute inset-0 size-full cursor-pointer opacity-0"}
+            aria-label={tr.t("expenses.capture.files")}
+            data-testid="expense-capture-file-input"
+            type="file"
+            {...{ accept: ALLOWED_MIME_TYPES }}
+            {...{ multiple: "" }}
+            onChange={({ files }) => send(Message.SelectedCaptureFiles({ files }))}
+          />
+        </label>
+      )}
       <div data-slot={"rec-toolbar"} class={"flex flex-wrap items-center justify-between gap-3"}>
         <div class={"relative max-w-sm flex-1 basis-60"}>
           <span
@@ -2287,7 +2273,7 @@ const viewExpenseCapture = (
                 <div class={ui.stack} style={{ "--kb-gap": "2px" }}>
                   <span class={ui.mono}>{job.fileName}</span>
                   <span class={cn(ui.small, ui.muted)}>{formatBytes(job.fileSize)}</span>
-                  {job.error !== null ? [<span class={ui.fieldError}>{job.error}</span>] : []}
+                  {job.error !== null && <span class={ui.fieldError}>{job.error}</span>}
                 </div>
                 <div class={ui.row}>
                   <Badge
@@ -2306,21 +2292,19 @@ const viewExpenseCapture = (
                           : "proforma"
                     }
                   />
-                  {job.expenseId !== null
-                    ? [
-                        <LinkButton
-                          data-row-primary="true"
-                          label={tr.t("expenses.capture.openJob")}
-                          href={href({
-                            _tag: "Expense",
-                            ws: route.ws,
-                            id: ExpenseId.make(job.expenseId),
-                            mode: "edit",
-                          })}
-                          small={true}
-                        />,
-                      ]
-                    : []}
+                  {job.expenseId !== null && (
+                    <LinkButton
+                      data-row-primary="true"
+                      label={tr.t("expenses.capture.openJob")}
+                      href={href({
+                        _tag: "Expense",
+                        ws: route.ws,
+                        id: ExpenseId.make(job.expenseId),
+                        mode: "edit",
+                      })}
+                      small={true}
+                    />
+                  )}
                 </div>
               </div>
             ))}
@@ -2433,25 +2417,23 @@ const viewExpenseDetailsForm = (
         onChange={(value) => send(Message.ChangedEditorField({ field: "currency", value }))}
       />
     </div>
-    {ed.currency !== "CZK"
-      ? [
-          <Banner
-            tone={"info"}
-            text={
-              ed.fxBusy
-                ? tLocal(ctx.locale, "fxLoading")
-                : ed.fxRate !== ""
-                  ? tLocal(ctx.locale, "fxFixingNote", {
-                      date: dateText(ctx.locale, ed.fxFixingDate),
-                      qty: ed.fxQuantity,
-                      currency: ed.currency,
-                      rate: ed.fxRate,
-                    })
-                  : tLocal(ctx.locale, "fxRateLabel", { currency: ed.currency })
-            }
-          />,
-        ]
-      : []}
+    {ed.currency !== "CZK" && (
+      <Banner
+        tone={"info"}
+        text={
+          ed.fxBusy
+            ? tLocal(ctx.locale, "fxLoading")
+            : ed.fxRate !== ""
+              ? tLocal(ctx.locale, "fxFixingNote", {
+                  date: dateText(ctx.locale, ed.fxFixingDate),
+                  qty: ed.fxQuantity,
+                  currency: ed.currency,
+                  rate: ed.fxRate,
+                })
+              : tLocal(ctx.locale, "fxRateLabel", { currency: ed.currency })
+        }
+      />
+    )}
     <div class={ui.stack}>
       <div data-slot={"spread"} class={ui.spread}>
         <h3>{tr.t("expenses.editor.vatBreakdown")}</h3>
@@ -2523,20 +2505,18 @@ const viewExpenseDetailsForm = (
           }
         />
       </div>
-      {ed.deductibilityMode === "partial"
-        ? [
-            <TextField
-              id={"exp-ded-pct"}
-              label={tLocal(ctx.locale, "dedPercent")}
-              type={"number"}
-              value={ed.deductibilityPercent}
-              mono={true}
-              onInput={(value) =>
-                send(Message.ChangedEditorField({ field: "deductibilityPercent", value }))
-              }
-            />,
-          ]
-        : []}
+      {ed.deductibilityMode === "partial" && (
+        <TextField
+          id={"exp-ded-pct"}
+          label={tLocal(ctx.locale, "dedPercent")}
+          type={"number"}
+          value={ed.deductibilityPercent}
+          mono={true}
+          onInput={(value) =>
+            send(Message.ChangedEditorField({ field: "deductibilityPercent", value }))
+          }
+        />
+      )}
     </div>
     <div
       class={
@@ -2555,32 +2535,24 @@ const viewExpenseDetailsForm = (
           {moneyText(ctx.locale, formatDecimalFixed(preview.deductibleVat, 2), ed.currency)}
         </span>
       </div>
-      {preview.totalCzk !== null && ed.currency !== "CZK"
-        ? [
-            <div class={"flex flex-col gap-0.5"}>
-              <span class={"text-xs text-on-surface-variant"}>{"CZK"}</span>
-              <span class={"font-semibold kb-num"}>
-                {tr.t("expenses.editor.czkEquivalent", {
-                  amount: moneyText(ctx.locale, formatDecimalFixed(preview.totalCzk, 2), "CZK"),
-                })}
-              </span>
-            </div>,
-          ]
-        : []}
-      {preview.difference !== null && Math.abs(preview.difference) > 0.001
-        ? [
-            <Badge
-              label={tr.t("expenses.editor.difference", {
-                amount: moneyText(
-                  ctx.locale,
-                  formatDecimalFixed(preview.difference, 2),
-                  ed.currency,
-                ),
-              })}
-              tone={"error"}
-            />,
-          ]
-        : []}
+      {preview.totalCzk !== null && ed.currency !== "CZK" && (
+        <div class={"flex flex-col gap-0.5"}>
+          <span class={"text-xs text-on-surface-variant"}>{"CZK"}</span>
+          <span class={"font-semibold kb-num"}>
+            {tr.t("expenses.editor.czkEquivalent", {
+              amount: moneyText(ctx.locale, formatDecimalFixed(preview.totalCzk, 2), "CZK"),
+            })}
+          </span>
+        </div>
+      )}
+      {preview.difference !== null && Math.abs(preview.difference) > 0.001 && (
+        <Badge
+          label={tr.t("expenses.editor.difference", {
+            amount: moneyText(ctx.locale, formatDecimalFixed(preview.difference, 2), ed.currency),
+          })}
+          tone={"error"}
+        />
+      )}
     </div>
     <div data-slot={"form-grid"} class={ui.formGrid}>
       <TextField
@@ -2696,8 +2668,8 @@ const viewExpenseEditor = (
             element.on("submit", send(Message.SubmittedEditor()), { preventDefault: true })
           }
         >
-          {ed.error !== null ? [<Banner text={ed.error} tone={"error"} />] : []}
-          {ed.aresError !== null ? [<Banner text={ed.aresError} tone={"error"} />] : []}
+          {ed.error !== null && <Banner text={ed.error} tone={"error"} />}
+          {ed.aresError !== null && <Banner text={ed.aresError} tone={"error"} />}
           {viewExpenseSupplierForm(ctx, send, tr, ed)}
           {viewExpenseDetailsForm(ctx, send, tr, ed, preview)}
         </form>
@@ -3095,14 +3067,12 @@ export const view: {
             isEdit ? ["5.5rem", "6.5rem"] : writable ? ["7.5rem", "5.5rem", "5.5rem"] : []
           }
         />
-        {isEdit
-          ? []
-          : [
-              <div class={ui.row}>
-                <Skeleton width="5rem" height="1.25rem" />
-                <Skeleton width="5.5rem" height="1.25rem" />
-              </div>,
-            ]}
+        {!isEdit && (
+          <div class={ui.row}>
+            <Skeleton width="5rem" height="1.25rem" />
+            <Skeleton width="5.5rem" height="1.25rem" />
+          </div>
+        )}
         <SkeletonExpenseSplit
           attachmentTitle={tr.t("expenses.detail.attachments")}
           supplierTitle={tr.t("expenses.editor.supplier")}

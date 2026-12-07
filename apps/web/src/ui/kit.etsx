@@ -219,28 +219,26 @@ const FieldShell = ({
             {o.action}
           </div>
         ),
-        ...(o.error !== undefined
-          ? [
-              <UiFieldError
-                use={(builder) =>
-                  builder
-                    .class(ui.fieldError)
-                    .id(`${o.id}-error`)
-                    .match(true)
-                    .attr("match", "true")
-                    .attr("role", "alert")
-                }
-              >
-                {o.error}
-              </UiFieldError>,
-            ]
-          : o.hint !== undefined
-            ? [
-                <UiFieldDescription class={ui.fieldHint} id={`${o.id}-hint`}>
-                  {o.hint}
-                </UiFieldDescription>,
-              ]
-            : []),
+        o.error !== undefined ? (
+          <UiFieldError
+            use={(builder) =>
+              builder
+                .class(ui.fieldError)
+                .id(`${o.id}-error`)
+                .match(true)
+                .attr("match", "true")
+                .attr("role", "alert")
+            }
+          >
+            {o.error}
+          </UiFieldError>
+        ) : (
+          o.hint !== undefined && (
+            <UiFieldDescription class={ui.fieldHint} id={`${o.id}-hint`}>
+              {o.hint}
+            </UiFieldDescription>
+          )
+        ),
       ]}
     </UiField>
   );
@@ -433,24 +431,20 @@ export const Select = (o: SelectOptions): Markup => {
             .attr("hidden", "")
         }
       >
-        {[
-          ...(o.searchable === true
-            ? [
-                <UiSelectInput class="block px-0.5 pt-0.5 pb-1.5">
-                  <input
-                    class={controlVariants({ kind: "input", compact: true })}
-                    type="search"
-                    aria-label={o.searchPlaceholder ?? o.label}
-                    placeholder={o.searchPlaceholder ?? o.label}
-                  />
-                </UiSelectInput>,
-                <UiSelectEmpty class="block px-2.5 py-2 text-center text-xs text-on-surface-variant">
-                  {o.emptyText ?? "—"}
-                </UiSelectEmpty>,
-              ]
-            : []),
-          <UiSelectList class="flex flex-col gap-px">{items}</UiSelectList>,
+        {o.searchable === true && [
+          <UiSelectInput class="block px-0.5 pt-0.5 pb-1.5">
+            <input
+              class={controlVariants({ kind: "input", compact: true })}
+              type="search"
+              aria-label={o.searchPlaceholder ?? o.label}
+              placeholder={o.searchPlaceholder ?? o.label}
+            />
+          </UiSelectInput>,
+          <UiSelectEmpty class="block px-2.5 py-2 text-center text-xs text-on-surface-variant">
+            {o.emptyText ?? "—"}
+          </UiSelectEmpty>,
         ]}
+        <UiSelectList class="flex flex-col gap-px">{items}</UiSelectList>
       </UiSelectContent>
     </UiSelect>
   );
@@ -552,7 +546,8 @@ export const CardTitle = ({
   readonly actions?: ReadonlyArray<Child> | undefined;
 }): Markup => (
   <div class="flex items-center justify-between gap-2" data-slot="card-title">
-    {[<h2>{title}</h2>, ...(actions.length === 0 ? [] : [<div class={ui.row}>{actions}</div>])]}
+    <h2>{title}</h2>
+    {actions.length !== 0 && <div class={ui.row}>{actions}</div>}
   </div>
 );
 
@@ -599,18 +594,14 @@ export const PageHeader = (o: {
   readonly eyebrow?: Markup;
 }): Markup => (
   <header class="flex flex-wrap items-end justify-between gap-3">
-    {[
-      <div class="flex flex-col gap-1">
-        {[
-          ...(o.eyebrow === undefined ? [] : [o.eyebrow]),
-          <h1>{o.title}</h1>,
-          ...(o.subtitle === undefined ? [] : [<p class={ui.muted}>{o.subtitle}</p>]),
-        ]}
-      </div>,
-      ...(o.actions === undefined || o.actions.length === 0
-        ? []
-        : [<div class="flex flex-wrap gap-2">{o.actions}</div>]),
-    ]}
+    <div class="flex flex-col gap-1">
+      {o.eyebrow !== undefined && o.eyebrow}
+      <h1>{o.title}</h1>
+      {o.subtitle !== undefined && <p class={ui.muted}>{o.subtitle}</p>}
+    </div>
+    {o.actions !== undefined && o.actions.length !== 0 && (
+      <div class="flex flex-wrap gap-2">{o.actions}</div>
+    )}
   </header>
 );
 
@@ -780,12 +771,10 @@ export const EmptyState = (o: {
   readonly art?: Markup;
 }): Markup => (
   <div class="flex flex-col items-center gap-2 px-4 py-12 text-center text-on-surface-variant">
-    {[
-      ...(o.art === undefined ? [] : [o.art]),
-      <p class="font-semibold text-on-surface">{o.title}</p>,
-      ...(o.body === undefined ? [] : [<p>{o.body}</p>]),
-      ...(o.action === undefined ? [] : [o.action]),
-    ]}
+    {o.art !== undefined && o.art}
+    <p class="font-semibold text-on-surface">{o.title}</p>
+    {o.body !== undefined && <p>{o.body}</p>}
+    {o.action !== undefined && o.action}
   </div>
 );
 
@@ -798,7 +787,8 @@ export const Banner = (o: {
     class={bannerVariants({ tone: o.tone ?? "neutral" })}
     role={o.tone === "error" ? "alert" : "status"}
   >
-    {[<span class="flex-1">{o.text}</span>, ...(o.action === undefined ? [] : [o.action])]}
+    <span class="flex-1">{o.text}</span>
+    {o.action !== undefined && o.action}
   </div>
 );
 
@@ -973,11 +963,9 @@ export const Kpi = (o: {
 }): Markup => (
   <Card<never>>
     <div class="flex flex-col gap-1.5">
-      {[
-        <span class="text-xs text-on-surface-variant">{o.label}</span>,
-        <span class={cn("font-display text-xl leading-7", ui.num)}>{o.value}</span>,
-        ...(o.note === undefined ? [] : [<span class={cn(ui.small, ui.muted)}>{o.note}</span>]),
-      ]}
+      <span class="text-xs text-on-surface-variant">{o.label}</span>
+      <span class={cn("font-display text-xl leading-7", ui.num)}>{o.value}</span>
+      {o.note !== undefined && <span class={cn(ui.small, ui.muted)}>{o.note}</span>}
     </div>
   </Card>
 );

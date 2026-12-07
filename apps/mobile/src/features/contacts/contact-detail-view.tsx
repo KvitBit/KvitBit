@@ -77,8 +77,8 @@ export function ContactDetailView(props: ContactDetailViewProps) {
 
   return (
     <View className="gap-4">
-      {workspace.closed ? <Banner tone="warning" text={t("shell.closedWorkspace")} /> : null}
-      {contact.archived ? (
+      {workspace.closed && <Banner tone="warning" text={t("shell.closedWorkspace")} />}
+      {contact.archived && (
         <Banner
           tone="info"
           text={local({
@@ -86,14 +86,14 @@ export function ContactDetailView(props: ContactDetailViewProps) {
             en: "This contact is archived and hidden from pickers. Its documents remain intact.",
           })}
         />
-      ) : null}
+      )}
       <ContactOverview {...props} editable={editable} />
       <RegistryChanges {...props} />
       <ContactParticulars contact={contact} />
       <ContactBillingDefaults defaults={contact.defaults} />
       <ContactDocuments {...props} />
       <ContactExpenses {...props} />
-      {editable ? <ContactManagementActions {...props} /> : null}
+      {editable && <ContactManagementActions {...props} />}
     </View>
   );
 }
@@ -122,26 +122,26 @@ function ContactOverview(
               label={t(enumKey({ name: "contactRole", value: role }))}
             />
           ))}
-          {contact.archived ? <Badge tone="draft" label={t("common.action.archive")} /> : null}
+          {contact.archived && <Badge tone="draft" label={t("common.action.archive")} />}
         </View>
       </View>
 
-      {legalForm !== null ? (
+      {legalForm !== null && (
         <Text variant="bodyMedium" color="onSurfaceVariant">
           {legalForm}
         </Text>
-      ) : null}
+      )}
 
-      {contact.registryFetchedAt !== null ? (
+      {contact.registryFetchedAt !== null && (
         <Text variant="meta" color="onSurfaceVariant">
           {local({
             cs: `Z ARES (${formatDateTime({ locale, instant: contact.registryFetchedAt })})`,
             en: `From ARES (${formatDateTime({ locale, instant: contact.registryFetchedAt })})`,
           })}
         </Text>
-      ) : null}
+      )}
 
-      {editable ? (
+      {editable && (
         <View className="mt-1 flex-row flex-wrap gap-2">
           <Button
             label={t("contacts.detail.newInvoice")}
@@ -155,7 +155,7 @@ function ContactOverview(
               })
             }
           />
-          {contact.ico !== null ? (
+          {contact.ico !== null && (
             <Button
               kind="tonal"
               label={t("contacts.detail.refreshAres")}
@@ -163,9 +163,9 @@ function ContactOverview(
               busy={props.refreshingAres}
               onPress={props.onRefreshAres}
             />
-          ) : null}
+          )}
         </View>
-      ) : null}
+      )}
     </Card>
   );
 }
@@ -201,7 +201,7 @@ function RegistryChanges(
   return (
     <Card>
       <Text variant="titleMedium">{local({ cs: "Změny z ARES", en: "Changes from ARES" })}</Text>
-      {props.aresDiff.result.terminatedOn !== null ? (
+      {props.aresDiff.result.terminatedOn !== null && (
         <Banner
           tone="warning"
           text={local({
@@ -209,7 +209,7 @@ function RegistryChanges(
             en: `Entity was terminated on ${formatDate({ locale, date: props.aresDiff.result.terminatedOn })}.`,
           })}
         />
-      ) : null}
+      )}
       {Arr.map(props.aresDiff.items, (item) => (
         <ListRow
           key={item.field}
@@ -247,9 +247,9 @@ function ContactParticulars({ contact }: { readonly contact: ContactRecord }) {
           wrapSubtitle
         />
         <ListRow title={t("common.field.address")} subtitle={formatAddress(contact)} />
-        {contact.phone !== null ? (
+        {contact.phone !== null && (
           <ListRow title={t("common.field.phone")} trailing={contact.phone} />
-        ) : null}
+        )}
         <ListRow
           title={t("contacts.editor.invoicingEmails")}
           subtitle={
@@ -258,9 +258,9 @@ function ContactParticulars({ contact }: { readonly contact: ContactRecord }) {
               : t("common.state.notSet")
           }
         />
-        {contact.note !== null ? (
+        {contact.note !== null && (
           <ListRow title={t("common.field.note")} subtitle={contact.note} />
-        ) : null}
+        )}
       </Card>
     </Section>
   );
@@ -326,9 +326,9 @@ function ContactBillingDefaults({ defaults }: { readonly defaults: ContactRecord
           }
         />
         <ListRow title={t("contacts.editor.defaults.reminders")} subtitle={reminderLabel} />
-        {defaults.defaultNote !== undefined && defaults.defaultNote !== "" ? (
+        {defaults.defaultNote !== undefined && defaults.defaultNote !== "" && (
           <ListRow title={t("contacts.editor.defaults.note")} subtitle={defaults.defaultNote} />
-        ) : null}
+        )}
       </Card>
     </Section>
   );

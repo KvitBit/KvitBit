@@ -190,7 +190,7 @@ function ExistingContactContent({
   }
   return (
     <>
-      {contact.remote === undefined || contact.archived ? null : (
+      {contact.remote !== undefined && !contact.archived && (
         <RefreshSourceContact
           workspace={detail.workspace}
           contactId={contact.id}

@@ -65,7 +65,7 @@ export function AddressBookBrowser({ workspace, onAdopted }: BrowserProps) {
         }
         onPress={() => setOpen((value) => !value)}
       />
-      {open ? <AddressBookChoices workspace={workspace} onAdopted={onAdopted} /> : null}
+      {open && <AddressBookChoices workspace={workspace} onAdopted={onAdopted} />}
     </>
   );
 }
@@ -116,14 +116,14 @@ function AddressBookChoices({ workspace, onAdopted }: BrowserProps) {
                   onPress={() => setSelected(book.id)}
                 />
               ))}
-              {selected !== null && Arr.some(books, (book) => book.id === selected) ? (
+              {selected !== null && Arr.some(books, (book) => book.id === selected) && (
                 <BookCards
                   key={selected}
                   bookId={selected}
                   workspace={workspace}
                   onAdopted={onAdopted}
                 />
-              ) : null}
+              )}
             </View>
           )
         }
@@ -190,22 +190,20 @@ function BookCards({ workspace, bookId, onAdopted }: BrowserProps & { readonly b
         label={t("common.field.search")}
         onPress={() => search(Str.trim(query))}
       />
-      {Option.isSome(paged.error) ? (
-        <ProviderError error={paged.error.value} retry={retry} />
-      ) : null}
-      {paged.status === "loading" ? (
+      {Option.isSome(paged.error) && <ProviderError error={paged.error.value} retry={retry} />}
+      {paged.status === "loading" && (
         <BrowserSkeleton
           label={t("common.state.loading")}
           layout={canWriteWorkspace(workspace) ? "writable" : "readable"}
         />
-      ) : null}
-      {paged.status === "ready" && paged.items.length === 0 ? (
+      )}
+      {paged.status === "ready" && paged.items.length === 0 && (
         <EmptyState title={t("common.state.noMatches")} />
-      ) : null}
+      )}
       {Arr.map(paged.items, (card) => (
         <SourceCard key={card.uid} workspace={workspace} card={card} onAdopted={onAdopted} />
       ))}
-      {Paged.hasMore(paged) ? (
+      {Paged.hasMore(paged) && (
         <Button
           kind="outlined"
           label={t("common.action.loadMore")}
@@ -213,7 +211,7 @@ function BookCards({ workspace, bookId, onAdopted }: BrowserProps & { readonly b
           disabled={paged.status === "failed"}
           onPress={more}
         />
-      ) : null}
+      )}
     </View>
   );
 }
@@ -281,15 +279,15 @@ function SourceCard({ workspace, card, onAdopted }: BrowserProps & { readonly ca
         subtitle={Arr.join(card.emails, ", ")}
         {...(contactId === null ? {} : { onPress: () => open(contactId) })}
       />
-      {contactId === null && canWriteWorkspace(workspace) ? (
+      {contactId === null && canWriteWorkspace(workspace) && (
         <Button
           label={local({ en: "Adopt contact", cs: "Převzít kontakt" })}
           kind="outlined"
           busy={busy}
           onPress={adopt}
         />
-      ) : null}
-      {error === null ? null : <ProviderError error={error} retry={adopt} />}
+      )}
+      {error !== null && <ProviderError error={error} retry={adopt} />}
     </View>
   );
 }
@@ -325,13 +323,13 @@ function BrowserSkeleton({
         Arr.makeBy(count, (index) => index),
         (index) => (
           <View key={index} className="gap-2">
-            {layout === "selector" ? null : (
+            {layout !== "selector" && (
               <View className="min-h-16 justify-center gap-2 px-1 py-2">
                 <Skeleton className="h-3.5 w-2/3" />
                 <Skeleton className="h-3 w-1/2" />
               </View>
             )}
-            {layout === "readable" ? null : <Skeleton className="h-12" />}
+            {layout !== "readable" && <Skeleton className="h-12" />}
           </View>
         ),
       )}

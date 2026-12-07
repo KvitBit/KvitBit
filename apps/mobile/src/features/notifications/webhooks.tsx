@@ -102,7 +102,7 @@ function DraftForm(props: {
           onChange={() => props.onEdit(toggleDraftTopic({ draft, topic }))}
         />
       ))}
-      {errors.topics === undefined ? null : <Banner tone="error" text={text(errors.topics)} />}
+      {errors.topics !== undefined && <Banner tone="error" text={text(errors.topics)} />}
       <View className="flex-row gap-2">
         <Button
           testID="webhook-create"
@@ -138,12 +138,12 @@ function WebhookItem(props: WebhooksViewProps & { readonly row: WebhookRow }) {
         disabled={blocked}
         onChange={(enabled) => props.setEnabled(row.id, enabled)}
       />
-      {props.notice?.id === row.id ? (
+      {props.notice?.id === row.id && (
         <Banner
           tone={props.notice.delivered ? "info" : "error"}
           text={text(webhookTestText(props.notice))}
         />
-      ) : null}
+      )}
       <View className="flex-row gap-2">
         <Button
           label={t("workspace.webhooks.test")}
@@ -171,10 +171,8 @@ export function WebhooksView(props: WebhooksViewProps) {
       <Text variant="bodyMedium" color="onSurfaceVariant">
         {t("workspace.webhooks.intro")}
       </Text>
-      {props.error === null ? null : (
-        <Banner tone="error" text={text(describeError(props.error).text)} />
-      )}
-      {props.secret === null ? null : (
+      {props.error !== null && <Banner tone="error" text={text(describeError(props.error).text)} />}
+      {props.secret !== null && (
         <SecretCard
           secret={props.secret}
           onCopy={() => props.onCopySecret(props.secret ?? "")}
@@ -198,7 +196,7 @@ export function WebhooksView(props: WebhooksViewProps) {
           onCancel={props.cancelDraft}
         />
       )}
-      {props.rows.length === 0 ? <EmptyState title={t("workspace.webhooks.empty")} /> : null}
+      {props.rows.length === 0 && <EmptyState title={t("workspace.webhooks.empty")} />}
       {Arr.map(props.rows, (row) => (
         <WebhookItem key={row.id} {...props} row={row} />
       ))}

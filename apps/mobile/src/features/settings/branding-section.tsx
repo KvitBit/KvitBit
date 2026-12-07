@@ -106,8 +106,8 @@ export function BrandingSection() {
       <RemoteView state={remote.state} onRetry={remote.reload}>
         {(branding) => (
           <View className="gap-4">
-            {editable ? null : <Banner text={t("settings.readOnly")} tone="info" />}
-            {errorState.banner === null ? null : (
+            {!editable && <Banner text={t("settings.readOnly")} tone="info" />}
+            {errorState.banner !== null && (
               <Banner
                 text={errorState.banner}
                 tone="error"
@@ -567,7 +567,7 @@ function BrandingForm({
         </Card>
       </Section>
 
-      {editable ? (
+      {editable && (
         <Button
           testID="branding-save"
           kind="filled"
@@ -576,7 +576,7 @@ function BrandingForm({
           disabled={invalidAccent}
           onPress={() => forkFeatureEffect(handleSaveBranding())}
         />
-      ) : null}
+      )}
 
       <BrandingPdfPreview workspaceId={workspaceId} branding={branding} />
     </>
@@ -616,7 +616,7 @@ function ThemePreset({
         className="size-5.5 items-center justify-center rounded-full border border-outline-variant"
         style={{ backgroundColor: def.swatch }}
       >
-        {selected ? <Check size={14} color={theme.colors.onPrimary} /> : null}
+        {selected && <Check size={14} color={theme.colors.onPrimary} />}
       </View>
       <Text
         variant="labelMedium"
@@ -654,7 +654,7 @@ function BrandingImageRow({
           {image === null ? t("settings.branding.uploadHint") : image.contentType}
         </Text>
       </View>
-      {editable ? (
+      {editable && (
         <View className="flex-row flex-wrap items-center gap-2">
           <Button
             testID={`branding-${kind}-upload`}
@@ -664,7 +664,7 @@ function BrandingImageRow({
             busy={busy}
             onPress={() => forkFeatureEffect(handleUploadImage(kind))}
           />
-          {image === null ? null : (
+          {image !== null && (
             <Button
               kind="text"
               icon={Trash2}
@@ -674,7 +674,7 @@ function BrandingImageRow({
             />
           )}
         </View>
-      ) : null}
+      )}
     </View>
   );
 }

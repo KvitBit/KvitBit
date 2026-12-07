@@ -70,39 +70,33 @@ export const AuthMethods = ({
 
   return (
     <div class="flex flex-col gap-3" data-slot="auth-methods">
-      {dividerLabel !== undefined
-        ? [
-            <div
-              key="divider"
-              class="flex items-center gap-2.5 text-xs text-on-surface-variant before:h-px before:flex-1 before:bg-outline-variant after:h-px after:flex-1 after:bg-outline-variant"
-            >
-              <span>{dividerLabel}</span>
-            </div>,
-          ]
-        : []}
+      {dividerLabel !== undefined && (
+        <div
+          key="divider"
+          class="flex items-center gap-2.5 text-xs text-on-surface-variant before:h-px before:flex-1 before:bg-outline-variant after:h-px after:flex-1 after:bg-outline-variant"
+        >
+          <span>{dividerLabel}</span>
+        </div>
+      )}
       <div class="flex flex-col gap-2">
-        {large.length > 0
-          ? [
-              <div
-                key="large"
-                data-slot="auth-methods-large"
-                class="grid grid-cols-1 gap-2 @[640px]:grid-cols-2"
-              >
-                {Arr.map(large, (item, index) => renderLargeMethod(item, index, large.length))}
-              </div>,
-            ]
-          : []}
-        {compact.length > 0
-          ? [
-              <div
-                key="compact"
-                data-slot="auth-methods-compact"
-                class="grid grid-cols-[repeat(auto-fit,minmax(56px,1fr))] gap-2"
-              >
-                {Arr.map(compact, renderCompactMethod)}
-              </div>,
-            ]
-          : []}
+        {large.length > 0 && (
+          <div
+            key="large"
+            data-slot="auth-methods-large"
+            class="grid grid-cols-1 gap-2 @[640px]:grid-cols-2"
+          >
+            {Arr.map(large, (item, index) => renderLargeMethod(item, index, large.length))}
+          </div>
+        )}
+        {compact.length > 0 && (
+          <div
+            key="compact"
+            data-slot="auth-methods-compact"
+            class="grid grid-cols-[repeat(auto-fit,minmax(56px,1fr))] gap-2"
+          >
+            {Arr.map(compact, renderCompactMethod)}
+          </div>
+        )}
       </div>
     </div>
   );

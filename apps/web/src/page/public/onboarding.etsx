@@ -1281,10 +1281,10 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
           </ActionButton>
         ))}
       </nav>
-      {model.stepError !== null ? [<Banner text={model.stepError} tone="error" />] : []}
-      {model.submitFailure !== null
-        ? [<Banner text={failureMessage(t, model.submitFailure)} tone="error" />]
-        : []}
+      {model.stepError !== null && <Banner text={model.stepError} tone="error" />}
+      {model.submitFailure !== null && (
+        <Banner text={failureMessage(t, model.submitFailure)} tone="error" />
+      )}
       <fieldset class="m-0 min-w-0 border-0 p-0" disabled={disableStepFields}>
         {stepContent}
       </fieldset>
@@ -1357,31 +1357,27 @@ const entityStep = (
             />
           }
         />
-        {model.ares._tag === "Loaded"
-          ? [<Banner text={t.t("onboarding.wizard.entity.found")} tone="info" />]
-          : []}
-        {aresData?.terminatedOn !== null && aresData !== undefined
-          ? [
-              <Banner
-                text={local(ctx.locale, "dissolvedWarning", {
-                  date: Format.formatDate({ locale: ctx.locale, date: aresData.terminatedOn }),
-                })}
-                tone="error"
-              />,
-            ]
-          : []}
-        {model.ares._tag === "Failed"
-          ? [
-              <Banner
-                text={
-                  model.ares.failure.tag === "NotFound"
-                    ? t.t("onboarding.wizard.entity.notFound")
-                    : t.t("onboarding.wizard.entity.aresDown")
-                }
-                tone="error"
-              />,
-            ]
-          : []}
+        {model.ares._tag === "Loaded" && (
+          <Banner text={t.t("onboarding.wizard.entity.found")} tone="info" />
+        )}
+        {aresData?.terminatedOn !== null && aresData !== undefined && (
+          <Banner
+            text={local(ctx.locale, "dissolvedWarning", {
+              date: Format.formatDate({ locale: ctx.locale, date: aresData.terminatedOn }),
+            })}
+            tone="error"
+          />
+        )}
+        {model.ares._tag === "Failed" && (
+          <Banner
+            text={
+              model.ares.failure.tag === "NotFound"
+                ? t.t("onboarding.wizard.entity.notFound")
+                : t.t("onboarding.wizard.entity.aresDown")
+            }
+            tone="error"
+          />
+        )}
         <div class={ui.grid}>
           <TextField
             id="onb-legal-name"
@@ -1472,18 +1468,16 @@ const taxStep = (model: Model, send: Send<Message>, t: ReturnType<typeof transla
         ))}
       </div>
       <div class={ui.grid}>
-        {model.taxRegime !== "non_vat_payer"
-          ? [
-              <TextField
-                id="onb-tax-dic"
-                label={t.t("common.field.dic")}
-                value={model.dic}
-                mono={true}
-                placeholder="CZ01234567"
-                onInput={(value) => send(Message.ChangedField({ field: "dic", value }))}
-              />,
-            ]
-          : []}
+        {model.taxRegime !== "non_vat_payer" && (
+          <TextField
+            id="onb-tax-dic"
+            label={t.t("common.field.dic")}
+            value={model.dic}
+            mono={true}
+            placeholder="CZ01234567"
+            onInput={(value) => send(Message.ChangedField({ field: "dic", value }))}
+          />
+        )}
       </div>
     </div>
   </Card>
@@ -1499,9 +1493,9 @@ const bankStep = (
     <CardTitle title={t.t("onboarding.wizard.step.bank")} />
     <div class={ui.stack}>
       <p class={ui.muted}>{t.t("onboarding.wizard.bank.intro")}</p>
-      {Str.trim(model.iban) === ""
-        ? [<Banner text={t.t("onboarding.wizard.bank.noQrWarning")} tone="info" />]
-        : []}
+      {Str.trim(model.iban) === "" && (
+        <Banner text={t.t("onboarding.wizard.bank.noQrWarning")} tone="info" />
+      )}
       <div class={ui.grid}>
         <TextField
           id="onb-cz-account"
@@ -1804,23 +1798,19 @@ const previewStep = (model: Model, ctx: PageContext, t: ReturnType<typeof transl
           <div class="flex justify-between gap-3 border-b border-outline-variant pb-2.5">
             <div class="flex flex-col gap-0.5">
               <strong>{model.legalName || "—"}</strong>
-              {model.ico !== ""
-                ? [
-                    <span class={cn(ui.small, ui.muted)}>
-                      {`IČO ${model.ico}${model.dic !== "" ? ` · DIČ ${model.dic}` : ""}`}
-                    </span>,
-                  ]
-                : []}
-              {model.street !== "" || model.city !== ""
-                ? [
-                    <span class={cn(ui.small, ui.muted)}>
-                      {Arr.join(
-                        Arr.filter([model.street, model.postalCode, model.city], Boolean),
-                        ", ",
-                      )}
-                    </span>,
-                  ]
-                : []}
+              {model.ico !== "" && (
+                <span class={cn(ui.small, ui.muted)}>
+                  {`IČO ${model.ico}${model.dic !== "" ? ` · DIČ ${model.dic}` : ""}`}
+                </span>
+              )}
+              {(model.street !== "" || model.city !== "") && (
+                <span class={cn(ui.small, ui.muted)}>
+                  {Arr.join(
+                    Arr.filter([model.street, model.postalCode, model.city], Boolean),
+                    ", ",
+                  )}
+                </span>
+              )}
             </div>
             <div class="flex flex-col items-end gap-1">
               <Mono value={sampleNumber} />
@@ -1879,16 +1869,14 @@ const wizardStepActions = (
       <span />
     )}
     <div class={ui.row}>
-      {model.step === 3
-        ? [
-            <Button
-              label={t.t("common.action.skip")}
-              onClick={send(Message.ClickedNext())}
-              variant="ghost"
-            />,
-          ]
-        : []}
-      {model.step === 5 && !workspaceCreated ? (
+      {model.step === 3 && (
+        <Button
+          label={t.t("common.action.skip")}
+          onClick={send(Message.ClickedNext())}
+          variant="ghost"
+        />
+      )}
+      {model.step === 5 && !workspaceCreated && (
         <Button
           label={
             ctx.locale === "cs"
@@ -1898,7 +1886,7 @@ const wizardStepActions = (
           onClick={send(Message.ClickedCreateAndImport())}
           disabled={model.submitting}
         />
-      ) : null}
+      )}
       {model.step < 5 ? (
         <Button
           label={t.t("common.action.next")}

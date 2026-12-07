@@ -159,7 +159,7 @@ function EditorFooter({
         testID="editor-save-button"
         onPress={() => submit("save")}
       />
-      {!isIssued ? (
+      {!isIssued && (
         <Button
           kind="filled"
           icon={Send}
@@ -169,7 +169,7 @@ function EditorFooter({
           testID="editor-issue-button"
           onPress={() => submit("issue")}
         />
-      ) : null}
+      )}
     </>
   );
 }
@@ -360,20 +360,20 @@ function EditorBanners({
   const { bannerError, priceMismatchWarning } = editor.controls;
   return (
     <>
-      {isLocked ? <Banner tone="warning" text={t("documents.editor.locked")} /> : null}
-      {isIssued && !isLocked ? (
+      {isLocked && <Banner tone="warning" text={t("documents.editor.locked")} />}
+      {isIssued && !isLocked && (
         <Banner tone="warning" text={t("documents.editor.issuedWarning")} />
-      ) : null}
-      {bannerError !== null ? <Banner text={bannerError} /> : null}
-      {!hasSavedTerms ? (
+      )}
+      {bannerError !== null && <Banner text={bannerError} />}
+      {!hasSavedTerms && (
         <Banner
           text={local({
             cs: "Některá uložená nastavení se v editoru nezobrazují. Uložením se změní jen upravená pole.",
             en: "Some saved settings are unavailable in this editor. Saving changes only the fields you edit.",
           })}
         />
-      ) : null}
-      {editor.references.templateContactArchived && draft.contactId === null ? (
+      )}
+      {editor.references.templateContactArchived && draft.contactId === null && (
         <Banner
           tone="warning"
           text={local({
@@ -381,8 +381,8 @@ function EditorBanners({
             en: "The template's contact is archived. Select another contact.",
           })}
         />
-      ) : null}
-      {priceMismatchWarning !== null ? <Banner tone="warning" text={priceMismatchWarning} /> : null}
+      )}
+      {priceMismatchWarning !== null && <Banner tone="warning" text={priceMismatchWarning} />}
     </>
   );
 }

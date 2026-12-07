@@ -52,17 +52,15 @@ const classicBrandingPreview = (
         }
       >
         <div class={"flex items-center gap-2"}>
-          {p.hasLogo
-            ? [
-                <span
-                  class={
-                    "inline-flex items-center justify-center border border-[var(--kb-preview-accent,var(--md-sys-color-primary))] px-1.5 py-0.5 text-xs font-bold tracking-[0.06em] text-[var(--kb-preview-accent,var(--md-sys-color-primary))]"
-                  }
-                >
-                  {sCopy(loc, "preview.logo")}
-                </span>,
-              ]
-            : []}
+          {p.hasLogo && (
+            <span
+              class={
+                "inline-flex items-center justify-center border border-[var(--kb-preview-accent,var(--md-sys-color-primary))] px-1.5 py-0.5 text-xs font-bold tracking-[0.06em] text-[var(--kb-preview-accent,var(--md-sys-color-primary))]"
+              }
+            >
+              {sCopy(loc, "preview.logo")}
+            </span>
+          )}
           <strong>{sCopy(loc, "preview.invoiceLabel")}</strong>
         </div>
         <span class={cn(ui.mono, "font-semibold")}>{"2026-0042"}</span>
@@ -134,26 +132,22 @@ const classicBrandingPreview = (
             {sCopy(loc, "preview.totalDue")}
           </span>
           <strong class={ui.num}>{"48 400,00 Kč"}</strong>
-          {p.hasStamp
-            ? [
-                <span
-                  class={
-                    "mt-1 border border-dashed border-[var(--kb-preview-accent,var(--md-sys-color-primary))] px-2 py-0.5 text-xs uppercase text-[var(--kb-preview-accent,var(--md-sys-color-primary))]"
-                  }
-                >
-                  {sCopy(loc, "preview.stamp")}
-                </span>,
-              ]
-            : []}
+          {p.hasStamp && (
+            <span
+              class={
+                "mt-1 border border-dashed border-[var(--kb-preview-accent,var(--md-sys-color-primary))] px-2 py-0.5 text-xs uppercase text-[var(--kb-preview-accent,var(--md-sys-color-primary))]"
+              }
+            >
+              {sCopy(loc, "preview.stamp")}
+            </span>
+          )}
         </div>
       </div>
-      {Str.trim(p.footerText) !== ""
-        ? [
-            <div class={"border-t border-outline-variant pt-1.5 text-xs text-on-surface-variant"}>
-              {Str.trim(p.footerText)}
-            </div>,
-          ]
-        : []}
+      {Str.trim(p.footerText) !== "" && (
+        <div class={"border-t border-outline-variant pt-1.5 text-xs text-on-surface-variant"}>
+          {Str.trim(p.footerText)}
+        </div>
+      )}
     </div>
   );
 };
@@ -182,13 +176,11 @@ export const BrandingMiniPreview = (p: BrandingPreviewProps): Markup => {
       <div class="-mx-4 mb-1 h-1.5 bg-[var(--kb-preview-accent,var(--md-sys-color-primary))]" />
       <div class="flex items-baseline justify-between gap-2">
         <div class="flex items-center gap-2">
-          {p.hasLogo
-            ? [
-                <span class="inline-flex items-center justify-center border border-[var(--kb-preview-accent,var(--md-sys-color-primary))] px-1.5 py-0.5 text-xs font-bold tracking-[0.06em] text-[var(--kb-preview-accent,var(--md-sys-color-primary))]">
-                  {sCopy(loc, "preview.logo")}
-                </span>,
-              ]
-            : []}
+          {p.hasLogo && (
+            <span class="inline-flex items-center justify-center border border-[var(--kb-preview-accent,var(--md-sys-color-primary))] px-1.5 py-0.5 text-xs font-bold tracking-[0.06em] text-[var(--kb-preview-accent,var(--md-sys-color-primary))]">
+              {sCopy(loc, "preview.logo")}
+            </span>
+          )}
           <span class="text-sm font-semibold">{company}</span>
         </div>
         <div class="flex items-center gap-1.5">

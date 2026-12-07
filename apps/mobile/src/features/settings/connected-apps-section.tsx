@@ -46,7 +46,7 @@ export function ConnectedAppsSection() {
 
   return (
     <View className="gap-4">
-      {errorState.banner === null ? null : <Banner text={errorState.banner} tone="error" />}
+      {errorState.banner !== null && <Banner text={errorState.banner} tone="error" />}
 
       <Text variant="bodyMedium" color="onSurfaceVariant">
         {t("settings.connectedApps.intro")}
@@ -174,7 +174,7 @@ function ConnectedAppCard(props: {
         {t("common.field.lastUsed")}:{" "}
         {app.lastUsedAt === null ? t("common.time.never") : Str.slice(0, 10)(app.lastUsedAt)}
       </Text>
-      {revocable ? (
+      {revocable && (
         <View className="flex-row flex-wrap items-center gap-2">
           <Button
             testID={`revoke-app-${app.grantId}`}
@@ -185,7 +185,7 @@ function ConnectedAppCard(props: {
             onPress={onRevoke}
           />
         </View>
-      ) : null}
+      )}
     </Card>
   );
 }

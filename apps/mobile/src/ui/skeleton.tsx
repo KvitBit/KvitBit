@@ -126,7 +126,7 @@ export function Skeleton(props: SkeletonProps) {
       className={cn("overflow-hidden rounded-badge bg-surface-container-high", props.className)}
       style={props.style}
     >
-      {reducedMotion ? null : (
+      {!reducedMotion && (
         <Animated.View
           pointerEvents="none"
           className="absolute inset-y-0 left-0 items-center justify-center bg-surface-container-lowest opacity-20"
@@ -176,17 +176,17 @@ export function ListSkeleton(props: ListSkeletonProps) {
               index < rows - 1 ? "border-b border-outline-variant" : undefined,
             )}
           >
-            {showLeading ? <Skeleton className="size-5 rounded-badge" /> : null}
+            {showLeading && <Skeleton className="size-5 rounded-badge" />}
             <View className="flex-1 gap-2">
               <Skeleton className={cn("h-3.5", TITLE_WIDTHS[index % TITLE_WIDTHS.length])} />
               <Skeleton className={cn("h-3", SUBTITLE_WIDTHS[index % SUBTITLE_WIDTHS.length])} />
             </View>
-            {showTrailing ? (
+            {showTrailing && (
               <View className="items-end gap-1.5">
                 <Skeleton className="h-3.5 w-16" />
                 <Skeleton className="h-5 w-14 rounded-badge" />
               </View>
-            ) : null}
+            )}
           </View>
         ))}
       </Card>

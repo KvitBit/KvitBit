@@ -140,7 +140,7 @@ function ExpenseOverview({ detail }: { readonly detail: ExpenseDetailData }) {
       <Text variant="titleLarge" numeric>
         {totalLabel}
       </Text>
-      {czkLabel === null ? null : (
+      {czkLabel !== null && (
         <Text variant="meta" color="onSurfaceVariant" numeric>
           {t("expenses.editor.czkEquivalent", { amount: czkLabel })}
         </Text>
@@ -164,18 +164,18 @@ function ExpenseMetadata({ detail }: { readonly detail: ExpenseDetailData }) {
   const { t } = useI18n();
   return (
     <>
-      {detail.supplierDocumentNumber === null ? null : (
+      {detail.supplierDocumentNumber !== null && (
         <Text variant="bodyMedium" color="onSurfaceVariant">
           {t("expenses.editor.number")}: {detail.supplierDocumentNumber}
         </Text>
       )}
       <ExpenseDates issuedOn={detail.issuedOn} dueOn={detail.dueOn} />
-      {detail.category === null ? null : (
+      {detail.category !== null && (
         <Text variant="bodyMedium" color="onSurfaceVariant">
           {t("common.field.category")}: {detail.category}
         </Text>
       )}
-      {detail.note === null ? null : <Text variant="bodyMedium">{detail.note}</Text>}
+      {detail.note !== null && <Text variant="bodyMedium">{detail.note}</Text>}
     </>
   );
 }
@@ -184,12 +184,12 @@ function ExpenseDates({ issuedOn, dueOn }: Pick<ExpenseDetailData, "issuedOn" | 
   const { t, locale } = useI18n();
   return (
     <>
-      {issuedOn === null ? null : (
+      {issuedOn !== null && (
         <Text variant="bodyMedium" color="onSurfaceVariant">
           {t("expenses.editor.issueDate")}: {formatDate({ locale, date: issuedOn })}
         </Text>
       )}
-      {dueOn === null ? null : (
+      {dueOn !== null && (
         <Text variant="bodyMedium" color="onSurfaceVariant">
           {t("expenses.editor.dueDate")}: {formatDate({ locale, date: dueOn })}
         </Text>
@@ -235,7 +235,7 @@ function ExpensePayments({
         writable ? <RecordPaymentButton detail={detail} onPress={props.openPaymentEditor} /> : null
       }
     >
-      {writable && props.showPaymentForm ? <ExpensePaymentForm detail={detail} {...props} /> : null}
+      {writable && props.showPaymentForm && <ExpensePaymentForm detail={detail} {...props} />}
       <RemoteView state={paymentsRemote.state} onRetry={paymentsRemote.reload}>
         {(rawPayments) => (
           <ExpensePaymentHistory
@@ -377,15 +377,15 @@ function ExpensePaymentRow({
           <Text variant="meta" color="onSurfaceVariant">
             {formatDate({ locale, date: p.paidOn })} · {t(`enum.paymentMethod.${p.method}`)}
           </Text>
-          {p.note === null ? null : <Text variant="bodySmall">{p.note}</Text>}
+          {p.note !== null && <Text variant="bodySmall">{p.note}</Text>}
         </View>
-        {writable ? (
+        {writable && (
           <IconButton
             icon={Trash2}
             label={t("common.action.remove")}
             onPress={() => handleRemovePayment(p.id)}
           />
-        ) : null}
+        )}
       </View>
     </Card>
   );
@@ -437,13 +437,13 @@ function RejectedReceiptRow({
           </Text>
         </View>
         <Badge label={t("enum.captureJob.failed")} tone="danger" />
-        {writable ? (
+        {writable && (
           <IconButton
             icon={Trash2}
             label={t("common.action.discard")}
             onPress={() => dismiss(item.key)}
           />
-        ) : null}
+        )}
       </View>
     </Card>
   );
@@ -554,13 +554,13 @@ function ExpenseAttachmentRow({
           onPress={() => handleAttachmentAction(att, "share")}
           testID={`attachment-share-${att.id}`}
         />
-        {writable ? (
+        {writable && (
           <IconButton
             icon={Trash2}
             label={t("expenses.attachmentViewer.detach")}
             onPress={() => handleDetachAttachment(att)}
           />
-        ) : null}
+        )}
       </View>
     </Card>
   );

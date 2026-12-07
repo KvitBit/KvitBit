@@ -63,13 +63,13 @@ export function ApiKeysSection() {
 
   return (
     <View className="gap-4">
-      {errorState.banner === null ? null : <Banner text={errorState.banner} tone="error" />}
+      {errorState.banner !== null && <Banner text={errorState.banner} tone="error" />}
 
       <Text variant="bodyMedium" color="onSurfaceVariant">
         {t("settings.apiKeys.intro")}
       </Text>
 
-      {creation.secret === null ? null : (
+      {creation.secret !== null && (
         <ApiKeySecretCard
           i18n={i18n}
           overlay={context.overlay}
@@ -78,7 +78,7 @@ export function ApiKeysSection() {
         />
       )}
 
-      {creation.open === true ? (
+      {creation.open === true && (
         <ApiKeyCreateForm
           draft={creation.draft}
           errorState={errorState}
@@ -87,7 +87,7 @@ export function ApiKeysSection() {
           onSubmit={creation.submit}
           onCancel={creation.cancelForm}
         />
-      ) : null}
+      )}
 
       <ApiKeyList
         remote={context.remote}
@@ -342,9 +342,9 @@ function ApiKeyCreateForm({
           {t("settings.apiKeys.cappedByRole")}
         </Text>
 
-        {picker.mode === "custom" ? (
+        {picker.mode === "custom" && (
           <CustomScopeChoices picker={picker} setPicker={setPicker} hasAccess={hasAccess} t={t} />
-        ) : null}
+        )}
 
         <View className="flex-row flex-wrap items-center gap-2">
           <Button
@@ -419,11 +419,11 @@ function CustomScopeChoices({
           />
         </View>
       ))}
-      {!hasAccess ? (
+      {!hasAccess && (
         <Text variant="bodySmall" color="error">
           {t("scopePicker.emptyCustom")}
         </Text>
-      ) : null}
+      )}
     </View>
   );
 }

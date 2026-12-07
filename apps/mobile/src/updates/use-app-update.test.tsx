@@ -35,7 +35,7 @@ function Probe({ requirement }: { readonly requirement?: UpgradeRequired }) {
     <div>
       <output data-state={`${update.prompt?.kind ?? "none"}:${update.activity.kind}`} />
       <button type="button" aria-label="Update" onClick={update.accept} />
-      {update.fallback === undefined ? null : (
+      {update.fallback !== undefined && (
         <button type="button" aria-label="Download in browser" onClick={update.fallback} />
       )}
     </div>

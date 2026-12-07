@@ -37,6 +37,83 @@ import { TemplateSchedule } from "./template-schedule";
 
 export type TemplateDetailTab = "template" | "schedule" | "runs";
 
+export function TemplateDetailScreen(props: {
+  readonly id: TemplateId | "new";
+  readonly initialTab?: TemplateDetailTab;
+}) {
+  const templateId = props.id === "new" ? null : props.id;
+  const isNew = templateId === null;
+  const { workspace } = useWorkspace();
+  const { t } = useI18n();
+  const [tab, setTab] = useState<TemplateDetailTab>(
+    isNew ? "template" : (props.initialTab ?? "template"),
+  );
+
+  const { remote, loaded } = useTemplateDetails(workspace.id, templateId);
+  const contactChoices = useTemplateContactChoices(workspace.id);
+  const runs = useTemplateRunHistory(workspace.id, templateId, tab);
+  const { form, setForm, scheduleForm, setScheduleForm } = useTemplateForms(loaded);
+  const actions = useTemplateActions({ templateId, loaded, remote, form, scheduleForm });
+  const canUse = !isNew && loaded !== null;
+
+  return (
+    <Screen
+      title={isNew ? t("templates.list.new") : (loaded?.name ?? t("templates.editor.title"))}
+      back
+      actions={
+        canUse ? (
+          <IconButton icon={Archive} label={t("common.action.archive")} onPress={actions.archive} />
+        ) : null
+      }
+      footer={
+        tab === "template" ? (
+          <Button
+            label={t("common.action.save")}
+            busy={actions.saving}
+            onPress={actions.save}
+            testID="template-save"
+          />
+        ) : undefined
+      }
+    >
+      {actions.bannerError !== null && <Banner text={actions.bannerError} />}
+      <TemplateDetailContent
+        isNew={isNew}
+        tab={tab}
+        onTabChange={setTab}
+        state={remote.state}
+        reload={remote.reload}
+        editor={
+          <TemplateEditor
+            canUse={canUse}
+            actionBusy={actions.actionBusy}
+            onUse={actions.use}
+            form={form}
+            setForm={setForm}
+            errMsg={actions.errMsg}
+            contactChoices={contactChoices}
+          />
+        }
+        schedule={(template) => (
+          <TemplateSchedule
+            schedule={template.schedule}
+            scheduleForm={scheduleForm}
+            setScheduleForm={setScheduleForm}
+            saving={actions.saving}
+            actionBusy={actions.actionBusy}
+            onSave={actions.saveSchedule}
+            onDetach={actions.removeSchedule}
+            onResume={actions.resumeSchedule}
+          />
+        )}
+        runs={
+          <TemplateRuns state={runs.state} reload={runs.reload} workspaceSlug={workspace.slug} />
+        }
+      />
+    </Screen>
+  );
+}
+
 function useTemplateDetails(workspaceId: WorkspaceId, templateId: TemplateId | null) {
   const query = useMemo(() => {
     if (templateId === null) return null;
@@ -180,81 +257,5 @@ function TemplateDetailContent({
         )}
       </RemoteView>
     </>
-  );
-}
-
-export function TemplateDetailScreen(props: {
-  readonly id: TemplateId | "new";
-  readonly initialTab?: TemplateDetailTab;
-}) {
-  const templateId = props.id === "new" ? null : props.id;
-  const isNew = templateId === null;
-  const { workspace } = useWorkspace();
-  const { t } = useI18n();
-  const [tab, setTab] = useState<TemplateDetailTab>(
-    isNew ? "template" : (props.initialTab ?? "template"),
-  );
-
-  const { remote, loaded } = useTemplateDetails(workspace.id, templateId);
-  const contactChoices = useTemplateContactChoices(workspace.id);
-  const runs = useTemplateRunHistory(workspace.id, templateId, tab);
-  const { form, setForm, scheduleForm, setScheduleForm } = useTemplateForms(loaded);
-  const actions = useTemplateActions({ templateId, loaded, remote, form, scheduleForm });
-
-  return (
-    <Screen
-      title={isNew ? t("templates.list.new") : (loaded?.name ?? t("templates.editor.title"))}
-      back
-      actions={
-        isNew || loaded === null ? null : (
-          <IconButton icon={Archive} label={t("common.action.archive")} onPress={actions.archive} />
-        )
-      }
-      footer={
-        tab === "template" ? (
-          <Button
-            label={t("common.action.save")}
-            busy={actions.saving}
-            onPress={actions.save}
-            testID="template-save"
-          />
-        ) : undefined
-      }
-    >
-      {actions.bannerError === null ? null : <Banner text={actions.bannerError} />}
-      <TemplateDetailContent
-        isNew={isNew}
-        tab={tab}
-        onTabChange={setTab}
-        state={remote.state}
-        reload={remote.reload}
-        editor={
-          <TemplateEditor
-            canUse={!isNew && loaded !== null}
-            actionBusy={actions.actionBusy}
-            onUse={actions.use}
-            form={form}
-            setForm={setForm}
-            errMsg={actions.errMsg}
-            contactChoices={contactChoices}
-          />
-        }
-        schedule={(template) => (
-          <TemplateSchedule
-            schedule={template.schedule}
-            scheduleForm={scheduleForm}
-            setScheduleForm={setScheduleForm}
-            saving={actions.saving}
-            actionBusy={actions.actionBusy}
-            onSave={actions.saveSchedule}
-            onDetach={actions.removeSchedule}
-            onResume={actions.resumeSchedule}
-          />
-        )}
-        runs={
-          <TemplateRuns state={runs.state} reload={runs.reload} workspaceSlug={workspace.slug} />
-        }
-      />
-    </Screen>
   );
 }

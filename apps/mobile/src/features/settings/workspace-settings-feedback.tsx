@@ -14,8 +14,8 @@ export function WorkspaceSettingsFeedback({
   const { t } = useI18n();
   return (
     <>
-      {editable ? null : <Banner text={t("settings.readOnly")} tone="info" />}
-      {error.banner === null ? null : (
+      {!editable && <Banner text={t("settings.readOnly")} tone="info" />}
+      {error.banner !== null && (
         <Banner
           text={error.banner}
           tone="error"

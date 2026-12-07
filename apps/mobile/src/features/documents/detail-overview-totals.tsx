@@ -27,7 +27,7 @@ export function DetailParties({
         </Text>
         <Text variant="titleSmall">{issuer.name}</Text>
         <PartyAddressAndTaxIds party={issuer} />
-        {issuer.bankAccount !== null ? (
+        {issuer.bankAccount !== null && (
           <Text variant="meta" color="onSurfaceVariant" numeric>
             {`${t("documents.editor.bankAccount")}: ${
               formatBankAccount({
@@ -36,7 +36,7 @@ export function DetailParties({
               }) ?? ""
             }`}
           </Text>
-        ) : null}
+        )}
 
         <View className="h-2" />
 
@@ -45,11 +45,11 @@ export function DetailParties({
         </Text>
         <Text variant="titleSmall">{contact.name}</Text>
         <PartyAddressAndTaxIds party={contact} />
-        {contact.billingEmails.length > 0 ? (
+        {contact.billingEmails.length > 0 && (
           <Text variant="meta" color="onSurfaceVariant">
             {Arr.join(contact.billingEmails, ", ")}
           </Text>
-        ) : null}
+        )}
       </Card>
     </Section>
   );
@@ -63,11 +63,11 @@ function PartyAddressAndTaxIds({
   const address = formatAddress(party.address);
   return (
     <>
-      {address !== "" ? (
+      {address !== "" && (
         <Text variant="meta" color="onSurfaceVariant">
           {address}
         </Text>
-      ) : null}
+      )}
       <PartyTaxIds ico={party.ico} dic={party.dic} />
     </>
   );
@@ -111,11 +111,11 @@ export function DetailTotals({ doc, i18n: { t, locale } }: DocumentProps) {
               <Text variant="bodyMedium" numeric>
                 {formatMoney(locale, MoneyMath.make(bucket.vat, currency))}
               </Text>
-              {bucket.vatCzk !== null ? (
+              {bucket.vatCzk !== null && (
                 <Text variant="meta" color="onSurfaceVariant" numeric>
                   {formatMoney(locale, MoneyMath.make(bucket.vatCzk, CurrencyCode.make("CZK")))}
                 </Text>
-              ) : null}
+              )}
             </View>
           </View>
         ))}
@@ -138,7 +138,7 @@ export function DetailTotals({ doc, i18n: { t, locale } }: DocumentProps) {
             {formatMoney(locale, doc.totals.vat)}
           </Text>
         </View>
-        {!BigDecimal.isZero(doc.totals.roundingAdjustment.amount) ? (
+        {!BigDecimal.isZero(doc.totals.roundingAdjustment.amount) && (
           <View className="flex-row items-center justify-between gap-3">
             <Text variant="bodyMedium" color="onSurfaceVariant">
               {t("documents.editor.totals.rounding")}
@@ -147,14 +147,14 @@ export function DetailTotals({ doc, i18n: { t, locale } }: DocumentProps) {
               {formatMoney(locale, doc.totals.roundingAdjustment, { signed: true })}
             </Text>
           </View>
-        ) : null}
+        )}
         <View className="flex-row items-center justify-between gap-3">
           <Text variant="titleMedium">{t("documents.editor.totals.totalDue")}</Text>
           <Text variant="titleMedium" numeric>
             {formatMoney(locale, doc.totals.gross)}
           </Text>
         </View>
-        {doc.totals.vatCzk !== null ? (
+        {doc.totals.vatCzk !== null && (
           <View className="flex-row items-center justify-between gap-3">
             <Text variant="meta" color="onSurfaceVariant">
               {`${t("common.field.vat")} (CZK)`}
@@ -163,7 +163,7 @@ export function DetailTotals({ doc, i18n: { t, locale } }: DocumentProps) {
               {formatMoney(locale, doc.totals.vatCzk)}
             </Text>
           </View>
-        ) : null}
+        )}
         {Arr.map(doc.statutoryNotes, (note) => (
           <Text key={note.text} variant="meta" color="onSurfaceVariant">
             {note.text}

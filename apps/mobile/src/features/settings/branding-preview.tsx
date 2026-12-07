@@ -171,7 +171,7 @@ export function BrandingPdfPreview(props: {
           choices={Arr.map(LOCALES, (l) => ({ value: l, label: t(`enum.locale.${l}`) }))}
           onChange={setLanguage}
         />
-        {error === null ? null : (
+        {error !== null && (
           <Banner
             text={text(describeError(error).text)}
             action={{ label: t("common.action.retry"), onPress: run }}

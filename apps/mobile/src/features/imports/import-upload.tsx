@@ -163,13 +163,13 @@ export function ImportLossyDialog({
             )}
           </Text>
           <Button label={copy.useXml} onPress={() => wizard.replaceLossy(review)} />
-          {canContinue ? (
+          {canContinue && (
             <Button
               kind="outlined"
               label={copy.continueLossy}
               onPress={() => wizard.acceptLossy(review)}
             />
-          ) : null}
+          )}
           <Button kind="text" label={copy.back} onPress={() => wizard.back(provider)} />
         </Card>
       </View>

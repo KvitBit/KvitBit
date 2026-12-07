@@ -39,6 +39,8 @@ const rules = {
   "no-chained-type-assertions": 'export const value = ("text" as unknown) as number;',
   "no-conditional-empty-object-spread":
     "export const config = { ...base, ...(flag ? { limit: 1 } : {}) };",
+  "no-noop-element-ternary":
+    "export const View = ({ show }: { show: boolean }) => <div>{show ? <span /> : null}</div>;",
   "no-direct-effect-runs":
     'import * as Fx from "effect/Effect"; export const result = Fx.runSyncExit(work);',
   "no-direct-process-env": "export const value = process['env'].NODE_ENV;",

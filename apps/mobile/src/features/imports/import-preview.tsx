@@ -72,7 +72,7 @@ function ImportDetailsSheet({
             {copy.details}
           </Text>
           <ScrollView>
-            {skipped.length > 0 ? <Banner text={copy.skipNotice} tone="warning" /> : null}
+            {skipped.length > 0 && <Banner text={copy.skipNotice} tone="warning" />}
             <WarningRows warnings={skipped} />
             <WarningRows warnings={notices} />
           </ScrollView>
@@ -124,24 +124,22 @@ export function ImportPreview({
           {copy.matches(inspection.preview.contactsMatchedByIco)}
         </Text>
       </Card>
-      {!wizard.include.contacts ? (
-        <Text variant="bodySmall">{copy.documentsNeedContacts}</Text>
-      ) : null}
-      {!(wizard.include.documents || wizard.include.expenses) ? (
+      {!wizard.include.contacts && <Text variant="bodySmall">{copy.documentsNeedContacts}</Text>}
+      {!(wizard.include.documents || wizard.include.expenses) && (
         <Text variant="bodySmall">{copy.paymentsNeedRecords}</Text>
-      ) : null}
-      {Arr.every(importCategories, (category) => counts[category] === 0) ? (
+      )}
+      {Arr.every(importCategories, (category) => counts[category] === 0) && (
         <Banner text={copy.noData} tone="warning" />
-      ) : null}
-      {inspection.preview.warnings.length > 0 ? (
+      )}
+      {inspection.preview.warnings.length > 0 && (
         <Button kind="outlined" label={copy.showDetails} onPress={() => setDetails(true)} />
-      ) : null}
-      {details === true ? (
+      )}
+      {details === true && (
         <ImportDetailsSheet
           warnings={inspection.preview.warnings}
           onClose={() => setDetails(false)}
         />
-      ) : null}
+      )}
       <Button
         label={copy.start}
         disabled={!selected || wizard.busy !== null}

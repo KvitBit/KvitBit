@@ -584,18 +584,16 @@ const reportBarChart = (
       <div class={"flex flex-col gap-3"}>
         <div data-slot={"spread"} class={ui.spread}>
           <h2>{chartTitle}</h2>
-          {legend !== undefined && legend.length > 0
-            ? [
-                <div class={"flex flex-wrap gap-3.5 text-xs text-on-surface-variant"}>
-                  {Arr.map(legend, (l) => (
-                    <span class={"inline-flex items-center gap-1.5"}>
-                      <span class={cn("inline-block size-2.5 rounded-xs", l.cls)} />
-                      {l.label}
-                    </span>
-                  ))}
-                </div>,
-              ]
-            : []}
+          {legend !== undefined && legend.length > 0 && (
+            <div class={"flex flex-wrap gap-3.5 text-xs text-on-surface-variant"}>
+              {Arr.map(legend, (l) => (
+                <span class={"inline-flex items-center gap-1.5"}>
+                  <span class={cn("inline-block size-2.5 rounded-xs", l.cls)} />
+                  {l.label}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
         <BarChart label={chartTitle} groups={groups} />
       </div>
@@ -711,14 +709,12 @@ const renderAmountReport = (
 
   return (
     <div class={ui.stack}>
-      {isExpenses && data.incomplete > 0
-        ? [
-            <Banner
-              text={tLocal(ctx.locale, "incompleteNotice", { count: data.incomplete })}
-              tone={"info"}
-            />,
-          ]
-        : []}
+      {isExpenses && data.incomplete > 0 && (
+        <Banner
+          text={tLocal(ctx.locale, "incompleteNotice", { count: data.incomplete })}
+          tone={"info"}
+        />
+      )}
       {kpis}
       {chart}
       {tableEl}
@@ -1115,23 +1111,21 @@ const viewReportControls = (
         options={periodOptions(route.period, ctx.locale)}
         onChange={(period) => send(Message.ChangedPeriod({ period }))}
       />
-      {groupItems.length > 0
-        ? [
-            <Segmented
-              label={tr.t("reports.suite.groupBy")}
-              selected={model.groupBy}
-              items={Arr.map(groupItems, (g) => ({
-                id: g,
-                label: enumLabel(tr, "reportGroupBy", g),
-              }))}
-              onSelect={(id) =>
-                Schema.is(GroupByLiteral)(id)
-                  ? send(Message.ChangedGroupBy({ groupBy: id }))
-                  : undefined
-              }
-            />,
-          ]
-        : []}
+      {groupItems.length > 0 && (
+        <Segmented
+          label={tr.t("reports.suite.groupBy")}
+          selected={model.groupBy}
+          items={Arr.map(groupItems, (g) => ({
+            id: g,
+            label: enumLabel(tr, "reportGroupBy", g),
+          }))}
+          onSelect={(id) =>
+            Schema.is(GroupByLiteral)(id)
+              ? send(Message.ChangedGroupBy({ groupBy: id }))
+              : undefined
+          }
+        />
+      )}
     </div>
     <Button
       label={tr.t("reports.suite.export")}
@@ -1356,19 +1350,19 @@ const viewArchive = (model: Model, ctx: PageContext, send: Send<Message>): Marku
         busy={model.archiveBusy}
         onClick={send(Message.RequestedArchive())}
       />
-      {model.archiveError !== null ? (
+      {model.archiveError !== null && (
         <Button
           label={tLocal(ctx.locale, "archiveCheck")}
           onClick={send(Message.RetriedArchiveStatus())}
         />
-      ) : null}
-      {model.archiveJob?.status === "ready" ? (
+      )}
+      {model.archiveJob?.status === "ready" && (
         <Button
           label={tLocal(ctx.locale, "archiveDownload")}
           busy={model.archiveBusy}
           onClick={send(Message.DownloadArchive())}
         />
-      ) : null}
+      )}
     </div>
   </div>
 );

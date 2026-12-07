@@ -44,7 +44,7 @@ export function RequiredUpdateScreen({ activity, onAccept, onFallback }: UpdateA
       <Text variant="titleMedium" align="center" style={{ color: surface.textColor }}>
         {local(updateCopy.required)}
       </Text>
-      {message === undefined ? null : (
+      {message !== undefined && (
         <Text
           variant="bodyMedium"
           align="center"
@@ -54,9 +54,9 @@ export function RequiredUpdateScreen({ activity, onAccept, onFallback }: UpdateA
           {local(message)}
         </Text>
       )}
-      {activity?.kind === "downloading" ? <UpdateProgress fraction={activity.fraction} /> : null}
-      {action === undefined ? null : <Button label={local(action)} onPress={onAccept} />}
-      {action === undefined || onFallback === undefined ? null : (
+      {activity?.kind === "downloading" && <UpdateProgress fraction={activity.fraction} />}
+      {action !== undefined && <Button label={local(action)} onPress={onAccept} />}
+      {action !== undefined && onFallback !== undefined && (
         <Button kind="text" label={local(updateCopy.fallback)} onPress={onFallback} />
       )}
     </ScrollView>

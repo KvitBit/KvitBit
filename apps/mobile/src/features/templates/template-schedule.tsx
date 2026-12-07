@@ -68,13 +68,13 @@ function ScheduleStatus({ schedule }: { readonly schedule: ScheduleViewData | nu
           tone={scheduleTones[state]}
         />
       </View>
-      {next !== null ? (
+      {next !== null && (
         <Text variant="meta" color="onSurfaceVariant">
           {t("templates.list.nextRun", {
             date: formatDate({ locale, date: next }),
           })}
         </Text>
-      ) : null}
+      )}
     </Card>
   );
 }
@@ -182,7 +182,7 @@ function ScheduleActions({
         onPress={onSave}
         testID="schedule-save"
       />
-      {canDetach ? (
+      {canDetach && (
         <Button
           kind="danger"
           label={t("templates.schedule.detach")}
@@ -190,7 +190,7 @@ function ScheduleActions({
           onPress={onDetach}
           testID="schedule-detach"
         />
-      ) : null}
+      )}
     </View>
   );
 }

@@ -46,9 +46,9 @@ export const viewPreview = ({
           categoryOption({ category, count, include: state.include, preview, locale, send }),
         )}
       </div>
-      {Arr.every(counts, ([, count]) => count === 0) ? <Banner text={copy.noData} /> : null}
+      {Arr.every(counts, ([, count]) => count === 0) && <Banner text={copy.noData} />}
       {reviewWarnings(state, locale, copy, send)}
-      {state.failure === null ? null : <Banner tone="error" text={copy.executeError} />}
+      {state.failure !== null && <Banner tone="error" text={copy.executeError} />}
       <CardActions>
         <Button label={copy.back} onClick={send(ImportMessage.Back())} />
         <Button
@@ -88,7 +88,7 @@ const categoryOption = ({
         disabled={count === 0 || dependency !== undefined}
         onToggle={() => send(ImportMessage.Include({ category }))}
       />
-      {category === "contacts" ? (
+      {category === "contacts" && (
         <p class="text-sm text-on-surface-variant">
           {locale === "cs"
             ? `Nové kontakty: ${preview.contactsNew}`
@@ -96,10 +96,10 @@ const categoryOption = ({
           {" · "}
           {copy.matches(preview.contactsMatchedByIco)}
         </p>
-      ) : null}
-      {count > 0 && dependency !== undefined ? (
+      )}
+      {count > 0 && dependency !== undefined && (
         <p class="text-sm text-on-surface-variant">{dependency}</p>
-      ) : null}
+      )}
     </div>
   );
 };
@@ -187,9 +187,9 @@ const reviewWarnings = (
           onClick={send(ImportMessage.SetDetails({ details: "sheet" }))}
         />
       </div>
-      {skipped > 0 ? <p>{copy.skipNotice}</p> : null}
-      {inline ? <div class="hidden sm:block">{warningTable(warnings, locale, copy)}</div> : null}
-      {state.details === "sheet" ? warningSheet(warnings, locale, copy, send) : null}
+      {skipped > 0 && <p>{copy.skipNotice}</p>}
+      {inline && <div class="hidden sm:block">{warningTable(warnings, locale, copy)}</div>}
+      {state.details === "sheet" && warningSheet(warnings, locale, copy, send)}
     </div>
   );
 };

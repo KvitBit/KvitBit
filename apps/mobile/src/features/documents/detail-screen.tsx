@@ -105,7 +105,7 @@ export function DocumentDetailScreen() {
       onRefresh={reloadAll}
       refreshing={docRemote.state._tag === "Loading"}
     >
-      {actionError !== null ? <Banner text={actionError} /> : null}
+      {actionError !== null && <Banner text={actionError} />}
       <RemoteView state={docRemote.state} onRetry={docRemote.reload}>
         {(doc) => (
           <DetailContent

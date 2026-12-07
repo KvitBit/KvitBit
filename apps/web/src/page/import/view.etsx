@@ -156,9 +156,9 @@ const uploadFiles = (
             }
           />
         </label>
-        {state._tag === "Upload" && state.failure !== null ? (
+        {state._tag === "Upload" && state.failure !== null && (
           <Banner text={copy.inspectError} tone="error" />
-        ) : null}
+        )}
       </Card>
       <CardActions>
         <Button label={copy.back} disabled={busy} onClick={send(ImportMessage.Back())} />
@@ -170,7 +170,7 @@ const uploadFiles = (
           onClick={send(ImportMessage.Inspect())}
         />
       </CardActions>
-      {state._tag === "Lossy" ? lossyDialog(state, copy, send) : null}
+      {state._tag === "Lossy" && lossyDialog(state, copy, send)}
     </div>
   );
 };
@@ -201,7 +201,7 @@ const done = (
           </div>
         ))}
       </dl>
-      {result.warnings.length > 0 ? (
+      {result.warnings.length > 0 && (
         <div
           class={cn(
             "flex flex-wrap items-center justify-between gap-2 rounded-panel border p-3",
@@ -221,10 +221,10 @@ const done = (
             {copy.download}
           </a>
         </div>
-      ) : null}
+      )}
       <CardActions>
         <Button label={copy.restart} onClick={send(ImportMessage.Restart())} />
-        {slug === undefined ? null : (
+        {slug !== undefined && (
           <LinkButton
             label={copy.invoices}
             variant="primary"

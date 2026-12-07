@@ -458,93 +458,89 @@ const renderFilters = (
         }
         class="flex flex-1 flex-wrap items-center gap-2"
       >
-        {[
-          <div class="min-w-55 max-w-90 flex-1 basis-60">
-            <SearchInput
-              value={model.searchInput}
-              placeholder={txt(locale, "searchPlaceholder")}
-              ariaLabel={txt(locale, "searchLabel")}
-              onInput={(value) => send(Message.ChangedSearch({ value }))}
-            />
-          </div>,
-          <Select
-            id="docs-status"
-            label={txt(locale, "statusLabel")}
-            value={q.status ?? ""}
-            class="w-auto min-w-38"
-            onChange={(value) =>
-              value === "" || Schema.is(DocumentStatus)(value)
-                ? send(Message.SelectedStatus({ value }))
-                : undefined
-            }
-            options={[
-              { value: "", label: txt(locale, "allStatuses") },
-              {
-                value: "draft",
-                label: textOf(t, I18n.enumText({ name: "documentStatus", value: "draft" })),
-              },
-              {
-                value: "issued",
-                label: textOf(t, I18n.enumText({ name: "documentStatus", value: "issued" })),
-              },
-              {
-                value: "cancelled",
-                label: textOf(t, I18n.enumText({ name: "documentStatus", value: "cancelled" })),
-              },
-            ]}
-          />,
-          <Select
-            id="docs-settlement"
-            label={txt(locale, "settlementLabel")}
-            value={q.settlement ?? ""}
-            class="w-auto min-w-38"
-            onChange={(value) =>
-              value === "" || Schema.is(DocumentSettlement)(value)
-                ? send(Message.SelectedSettlement({ value }))
-                : undefined
-            }
-            options={[
-              { value: "", label: txt(locale, "allSettlements") },
-              {
-                value: "unpaid",
-                label: textOf(t, I18n.enumText({ name: "settlement", value: "unpaid" })),
-              },
-              {
-                value: "partially_paid",
-                label: textOf(t, I18n.enumText({ name: "settlement", value: "partially_paid" })),
-              },
-              {
-                value: "paid",
-                label: textOf(t, I18n.enumText({ name: "settlement", value: "paid" })),
-              },
-              {
-                value: "overpaid",
-                label: textOf(t, I18n.enumText({ name: "settlement", value: "overpaid" })),
-              },
-              {
-                value: "credited",
-                label: textOf(t, I18n.enumText({ name: "settlement", value: "credited" })),
-              },
-            ]}
-          />,
-          <Checkbox
-            id="docs-overdue"
-            label={txt(locale, "overdueOnly")}
-            checked={q.overdue === true}
-            onToggle={(checked) => send(Message.ToggledOverdue({ checked }))}
-          />,
-          <Button label={txt(locale, "applySearch")} type="submit" small={true} />,
-          ...(hasFilters
-            ? [
-                <Button
-                  label={txt(locale, "clearFilters")}
-                  onClick={send(Message.ClickedClearFilters())}
-                  variant="ghost"
-                  small={true}
-                />,
-              ]
-            : []),
-        ]}
+        <div class="min-w-55 max-w-90 flex-1 basis-60">
+          <SearchInput
+            value={model.searchInput}
+            placeholder={txt(locale, "searchPlaceholder")}
+            ariaLabel={txt(locale, "searchLabel")}
+            onInput={(value) => send(Message.ChangedSearch({ value }))}
+          />
+        </div>
+        <Select
+          id="docs-status"
+          label={txt(locale, "statusLabel")}
+          value={q.status ?? ""}
+          class="w-auto min-w-38"
+          onChange={(value) =>
+            value === "" || Schema.is(DocumentStatus)(value)
+              ? send(Message.SelectedStatus({ value }))
+              : undefined
+          }
+          options={[
+            { value: "", label: txt(locale, "allStatuses") },
+            {
+              value: "draft",
+              label: textOf(t, I18n.enumText({ name: "documentStatus", value: "draft" })),
+            },
+            {
+              value: "issued",
+              label: textOf(t, I18n.enumText({ name: "documentStatus", value: "issued" })),
+            },
+            {
+              value: "cancelled",
+              label: textOf(t, I18n.enumText({ name: "documentStatus", value: "cancelled" })),
+            },
+          ]}
+        />
+        <Select
+          id="docs-settlement"
+          label={txt(locale, "settlementLabel")}
+          value={q.settlement ?? ""}
+          class="w-auto min-w-38"
+          onChange={(value) =>
+            value === "" || Schema.is(DocumentSettlement)(value)
+              ? send(Message.SelectedSettlement({ value }))
+              : undefined
+          }
+          options={[
+            { value: "", label: txt(locale, "allSettlements") },
+            {
+              value: "unpaid",
+              label: textOf(t, I18n.enumText({ name: "settlement", value: "unpaid" })),
+            },
+            {
+              value: "partially_paid",
+              label: textOf(t, I18n.enumText({ name: "settlement", value: "partially_paid" })),
+            },
+            {
+              value: "paid",
+              label: textOf(t, I18n.enumText({ name: "settlement", value: "paid" })),
+            },
+            {
+              value: "overpaid",
+              label: textOf(t, I18n.enumText({ name: "settlement", value: "overpaid" })),
+            },
+            {
+              value: "credited",
+              label: textOf(t, I18n.enumText({ name: "settlement", value: "credited" })),
+            },
+          ]}
+        />
+        <Checkbox
+          id="docs-overdue"
+          label={txt(locale, "overdueOnly")}
+          checked={q.overdue === true}
+          onToggle={(checked) => send(Message.ToggledOverdue({ checked }))}
+        />
+        <Button label={txt(locale, "applySearch")} type="submit" small={true} />
+        {hasFilters && (
+          <Button
+            label={txt(locale, "clearFilters")}
+            onClick={send(Message.ClickedClearFilters())}
+            variant="ghost"
+            small={true}
+          />
+        )}
       </form>
     </div>
   );
@@ -632,9 +628,7 @@ const renderEmptyDocuments = ({
               href={href({ _tag: "DocumentNew", ws: slug, kind: "invoice" })}
               variant="primary"
             />
-            {canImport ? (
-              <LinkButton label={importCopy(locale).title} href={importHref(slug)} />
-            ) : null}
+            {canImport && <LinkButton label={importCopy(locale).title} href={importHref(slug)} />}
           </div>
         ) : undefined
       }
@@ -702,20 +696,16 @@ const renderDocumentTable = (
       ]}
     />
     <div class="flex items-center justify-between gap-3">
-      {[
-        <span class={cn(ui.small, ui.muted, ui.num)}>
-          {txt(locale, "showingCount", { count: data.items.length })}
-        </span>,
-        ...(data.nextCursor === null
-          ? []
-          : [
-              <Button
-                label={txt(locale, "loadMore")}
-                onClick={send(Message.ClickedLoadMore())}
-                busy={loadingMore}
-              />,
-            ]),
-      ]}
+      <span class={cn(ui.small, ui.muted, ui.num)}>
+        {txt(locale, "showingCount", { count: data.items.length })}
+      </span>
+      {data.nextCursor !== null && (
+        <Button
+          label={txt(locale, "loadMore")}
+          onClick={send(Message.ClickedLoadMore())}
+          busy={loadingMore}
+        />
+      )}
     </div>
   </div>
 );

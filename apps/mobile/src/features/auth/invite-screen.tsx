@@ -110,7 +110,7 @@ function renderInvitation(peek: InvitationPeek, i18n: I18n, view: InvitationView
         })}
       </Text>
 
-      {view.actionError === null ? null : <Banner tone="error" text={view.actionError} />}
+      {view.actionError !== null && <Banner tone="error" text={view.actionError} />}
 
       {renderInvitationActions(peek.email, t, view)}
     </Card>

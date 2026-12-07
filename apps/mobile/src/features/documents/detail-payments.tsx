@@ -46,9 +46,9 @@ export function DetailPayments({ doc, paymentsRemote, ...props }: PaymentsProps)
         ) : null
       }
     >
-      {doc.kind === "proforma" && doc.status === "issued" && doc.settlement === "unpaid" ? (
+      {doc.kind === "proforma" && doc.status === "issued" && doc.settlement === "unpaid" && (
         <Banner tone="info" text={t("documents.settlement.notPaidYet")} />
-      ) : null}
+      )}
       <RemoteView state={paymentsRemote.state} onRetry={paymentsRemote.reload}>
         {(rawPayments) => <PaymentList {...props} rawPayments={rawPayments} />}
       </RemoteView>
@@ -139,7 +139,7 @@ function PaymentRow({
             }
           : {})}
       />
-      {canRemovePayment ? (
+      {canRemovePayment && (
         <View className="items-end pb-1">
           <Button
             kind="text"
@@ -154,7 +154,7 @@ function PaymentRow({
             }
           />
         </View>
-      ) : null}
+      )}
     </View>
   );
 }
