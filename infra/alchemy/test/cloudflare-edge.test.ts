@@ -66,7 +66,7 @@ test("streams a WebDAV request with authoritative headers and preserves origin r
       events,
     );
     expect(response.status).toBe(307);
-    expect(response.headers.get("Location")).toBe("https://elsewhere.test");
+    expect(response.headers.get("Location")).toBe("https://elsewhere.test/");
     expect(mock).toHaveBeenCalledTimes(1);
   } finally {
     mock.mockRestore();

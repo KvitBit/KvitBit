@@ -117,19 +117,17 @@ const declareZoneControls = Effect.fnUntraced(function* (
       },
     },
   });
-  if (edge.staticCdnEnabled) {
-    yield* declareCloudflareRule(`Cloudflare-${domain}-StaticCache`)({
-      zoneId: zone.zoneId,
-      phase: "http_request_cache_settings",
-      rule: {
-        ref: `kvitbit_${stage}_static_cache`,
-        description: "Kvitbit static assets",
-        expression: `(${hosts} and http.request.method in {"GET" "HEAD"} and (starts_with(http.request.uri.path, "/assets/") or starts_with(http.request.uri.path, "/fonts/") or starts_with(http.request.uri.path, "/app/_expo/static/")))`,
-        action: "set_cache_settings",
-        action_parameters: { cache: true },
-      },
-    });
-  }
+  yield* declareCloudflareRule(`Cloudflare-${domain}-StaticCache`)({
+    zoneId: zone.zoneId,
+    phase: "http_request_cache_settings",
+    rule: {
+      ref: `kvitbit_${stage}_static_cache`,
+      description: "Kvitbit static assets",
+      expression: `(${hosts} and http.request.method in {"GET" "HEAD"} and (starts_with(http.request.uri.path, "/assets/") or starts_with(http.request.uri.path, "/fonts/") or starts_with(http.request.uri.path, "/app/_expo/static/")))`,
+      action: "set_cache_settings",
+      action_parameters: { cache: edge.staticCdnEnabled },
+    },
+  });
 });
 
 export const declareCloudflareDns = Effect.fn("KvitbitStack.declareCloudflareDns")(function* (
