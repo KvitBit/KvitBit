@@ -24,12 +24,12 @@ export const artifactRepositoryProps = (config: KvitbitStackConfig): RepositoryP
   format: "DOCKER",
   description: "Kvitbit container images, deployed by immutable digest.",
   labels: stackLabels(config),
-  // Artifact Registry never deletes tagged versions with immutable tags enabled.
-  dockerConfig: { immutableTags: false },
+  // Release replay still needs the tagged image digests from its ledger.
+  dockerConfig: { immutableTags: true },
   cleanupPolicies: {
-    "delete-older-than-14-days": {
+    "delete-untagged-older-than-14-days": {
       action: "DELETE",
-      condition: { tagState: "ANY", olderThan: "1209600s" },
+      condition: { tagState: "UNTAGGED", olderThan: "1209600s" },
     },
     "keep-latest-10": { action: "KEEP", mostRecentVersions: { keepCount: 10 } },
   },

@@ -1507,11 +1507,11 @@ describe("Foundation resources", () => {
     const repo = artifactRepositoryProps(config);
     expect(repo.location).toBe("europe-west3");
     expect(repo.format).toBe("DOCKER");
-    expect(repo.dockerConfig?.immutableTags).toBe(false);
+    expect(repo.dockerConfig?.immutableTags).toBe(true);
     expect(repo.cleanupPolicies).toEqual({
-      "delete-older-than-14-days": {
+      "delete-untagged-older-than-14-days": {
         action: "DELETE",
-        condition: { tagState: "ANY", olderThan: "1209600s" },
+        condition: { tagState: "UNTAGGED", olderThan: "1209600s" },
       },
       "keep-latest-10": { action: "KEEP", mostRecentVersions: { keepCount: 10 } },
     });

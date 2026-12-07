@@ -1,6 +1,6 @@
 # Move the Kvitbit edge to Cloudflare
 
-Kvitbit deploys the GCP edge when `KVITBIT_EDGE_PROVIDER` is unset or set to `gcp`. Deploy that configuration once before cutover. It applies the GCP cost changes and prepares the existing Cloud DNS zones for migration.
+Kvitbit deploys the GCP edge when `KVITBIT_EDGE_PROVIDER` is unset or set to `gcp`. Deploy that configuration once before cutover. It applies the GCP cost changes and prepares the existing Cloud DNS zones for migration. The registry deletes old untagged versions and retains tagged images for release rollback.
 
 ## Prepare Cloudflare and GitHub
 
