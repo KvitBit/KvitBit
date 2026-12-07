@@ -132,6 +132,16 @@ const uxDesign: PriceItemInput = {
   unit: "hod",
 };
 
+const otherItemName = "Monthly web support";
+
+/** Prerequisite only: a second item the search must filter out. */
+const seedPriceItem = async (user: BootstrappedUser, ws: BootstrappedWorkspace, name: string) => {
+  const res = await user.api.post(`/api/v1/workspaces/${ws.id}/price-list-items`, {
+    data: { name, unit: "měs", unitPrice: "12000.00", currency: "CZK", vat: "standard" },
+  });
+  expect(res.ok(), `price list seed failed: ${await res.text()}`).toBe(true);
+};
+
 // The name cell also carries the description, so rows are matched on the bold name alone.
 const priceRow = (page: Page, name: string): Locator =>
   page.getByRole("row").filter({ has: page.getByText(name, { exact: true }) });
@@ -200,6 +210,11 @@ test.describe("Group 6: Contacts (live ARES), Address Books & Price List", () =>
     browser,
   }) => {
     await withSession(browser, "ares", async ({ ws, page }) => {
+      let aresRequests = 0;
+      page.on("request", (request) => {
+        if (request.url().includes("/contacts/from-ico")) aresRequests += 1;
+      });
+
       await test.step("6.1 an IČO with a wrong check digit is refused in the editor", async () => {
         await openNewContact(page, ws.slug);
         await lookUpIco(page, BAD_CHECKSUM_ICO);
@@ -207,11 +222,13 @@ test.describe("Group 6: Contacts (live ARES), Address Books & Price List", () =>
           page.getByText("Enter a valid 8-digit Czech IČO.", { exact: true }),
         ).toBeVisible();
         await expect(page.locator("#contact-name")).toHaveValue("");
+        expect(aresRequests, "an invalid IČO must not reach ARES").toBe(0);
       });
 
       await test.step(`6.1 live ARES lookup of ${ALZA_ICO} fills the particulars`, async () => {
         await lookUpIco(page, ALZA_ICO);
         await expectToast(page, "Particulars loaded from ARES.");
+        expect(aresRequests, "one from-ico request per valid lookup").toBe(1);
         await expect(
           page.getByText("Enter a valid 8-digit Czech IČO.", { exact: true }),
         ).toHaveCount(0);
@@ -265,7 +282,9 @@ test.describe("Group 6: Contacts (live ARES), Address Books & Price List", () =>
         await page.getByRole("link", { name: "Edit", exact: true }).click();
         await expect(page.locator("#contact-name")).toHaveValue(acme.name);
         await expect(page.locator("#contact-country")).toHaveValue(acme.country);
-        await expect(page.locator("#contact-def-currency")).toContainText("EUR");
+        await expect(page.locator("#contact-def-currency ui-select-trigger button")).toContainText(
+          "EUR",
+        );
         await page.locator("#contact-name").fill(renamed);
         await saveContact(page, ws.slug);
         await expect(heading(page)).toHaveText(renamed);
@@ -297,7 +316,9 @@ test.describe("Group 6: Contacts (live ARES), Address Books & Price List", () =>
   test("6.4 price list: create, search without remount, edit, archive and show archived in the UI", async ({
     browser,
   }) => {
-    await withSession(browser, "price-list", async ({ ws, page }) => {
+    await withSession(browser, "price-list", async ({ user, ws, page }) => {
+      await seedPriceItem(user, ws, otherItemName);
+
       await test.step("6.4 add an item; an invalid price is refused first", async () => {
         await page.goto(`/w/${ws.slug}/price-list`, { waitUntil: "domcontentloaded" });
         await button(page, "Add item").click();
@@ -329,6 +350,7 @@ test.describe("Group 6: Contacts (live ARES), Address Books & Price List", () =>
         await search.press("Enter");
         await page.waitForURL((url) => url.searchParams.get("text") === "UX");
         await expect(priceRow(page, uxDesign.name)).toBeVisible();
+        await expect(priceRow(page, otherItemName)).toHaveCount(0);
       });
 
       await test.step("6.4 edit the unit price", async () => {
@@ -363,7 +385,7 @@ test.describe("Group 6: Contacts (live ARES), Address Books & Price List", () =>
     });
   });
 
-  test("address books: connect, edit and remove a VCF book in settings; browse, page and open its cards from contacts", async ({
+  test("address books: connect, edit and remove a VCF book in settings; browse, page and open its (stubbed remote) cards from contacts", async ({
     browser,
   }) => {
     await withSession(browser, "address-books", async ({ user, ws, page }) => {
