@@ -106,10 +106,11 @@ const writeWorkspaceChildren: NonNullable<TableSpec<WorkspaceRow>["writeChildren
     yield* sql`delete from tax_regime_periods where workspace_id = ${row.id}`;
   }
   if (Arr.isReadonlyArrayNonEmpty(row.taxRegimes)) {
-    const regimeRows = Arr.map(row.taxRegimes, (p) => ({
+    const regimeRows = Arr.map(row.taxRegimes, (p, position) => ({
       workspace_id: row.id,
       effective_from: p.effectiveFrom,
       regime: p.regime,
+      position,
     }));
     yield* sql`insert into tax_regime_periods ${sql.insert(regimeRows)}`;
   }
@@ -234,7 +235,7 @@ const decodeWorkspaces: TableSpec<WorkspaceRow>["decode"] = Effect.fn(
           select workspace_id, ${sql.unsafe(col.date("effective_from"))}, regime
           from tax_regime_periods
           where workspace_id in ${sql.in(ids)}
-          order by effective_from asc
+          order by effective_from asc, position asc
         `,
       sql<DbRow>`
           select workspace_id, currency, id
