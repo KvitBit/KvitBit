@@ -4,9 +4,11 @@ import * as DocumentDetail from "../page/documents/detail.etsx";
 import * as Documents from "../page/documents/documents.etsx";
 import * as DocumentEditor from "../page/documents/editor.etsx";
 import * as Templates from "../page/documents/templates.etsx";
+import { about } from "../page/public/about.etsx";
 import * as Android from "../page/public/android.etsx";
 import * as Auth from "../page/public/auth.etsx";
 import * as Consent from "../page/public/consent.etsx";
+import { siteContact } from "../page/public/contact.etsx";
 import { developers } from "../page/public/developers.etsx";
 import * as ErrorPage from "../page/public/error.etsx";
 import * as Invitation from "../page/public/invitation.etsx";
@@ -35,6 +37,8 @@ const LandingPage = definePage("Landing", {
 });
 const McpDocsPage = definePage("McpDocs", mcpDocs);
 const DevelopersPage = definePage("Developers", developers);
+const AboutPage = definePage("About", about);
+const SiteContactPage = definePage("SiteContact", siteContact);
 const LegalPage = definePage("Legal", {
   Route: Legal.Route,
   Model: Legal.Model,
@@ -226,6 +230,10 @@ export const RoutePage = <Message,>({
       return <McpDocsPage handle={handle} {...options} />;
     case "Developers":
       return <DevelopersPage handle={handle} {...options} />;
+    case "About":
+      return <AboutPage handle={handle} {...options} />;
+    case "SiteContact":
+      return <SiteContactPage handle={handle} {...options} />;
     case "Legal":
       return <LegalPage handle={handle} {...options} />;
     case "SignUp":

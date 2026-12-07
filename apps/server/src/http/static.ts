@@ -98,7 +98,10 @@ const webHandler = Effect.fn("serveWeb")(function* (
   const url = new URL(request.url, "http://localhost");
   const { pathname } = url;
   const canonicalPath = canonicalWebPath(pathname);
-  const page = Arr.findFirst(publicPages, (entry) => entry.path === canonicalPath);
+  const page = Arr.findFirst(
+    publicPages,
+    (entry) => entry.path === canonicalPath || Arr.contains(entry.aliases ?? [], canonicalPath),
+  );
   const indexPath = safeResolve(path, rootDir, "index.html");
   if (
     Option.isSome(page) &&

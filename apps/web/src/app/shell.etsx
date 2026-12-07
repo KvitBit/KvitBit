@@ -50,6 +50,8 @@ const text = copy({
     privacy: "Ochrana osobních údajů",
     android: "Aplikace pro Android",
     developers: "Pro vývojáře",
+    about: "O projektu",
+    contact: "Kontakt",
     rights: "© {year} Kvitbit",
     mainNav: "Hlavní navigace",
     dismiss: "Zavřít",
@@ -65,6 +67,8 @@ const text = copy({
     privacy: "Privacy policy",
     android: "Android app",
     developers: "Developers",
+    about: "About",
+    contact: "Contact",
     rights: "© {year} Kvitbit",
     mainNav: "Main navigation",
     dismiss: "Dismiss",
@@ -402,6 +406,8 @@ const PublicChrome = ({
           {text(ctx.locale, "rights", { year: Number(Str.slice(0, 4)(ctx.today)) })}
         </span>
         <nav class={ui.row} aria-label="Legal">
+          <a href={href({ _tag: "About" })}>{text(ctx.locale, "about")}</a>
+          <a href={href({ _tag: "SiteContact" })}>{text(ctx.locale, "contact")}</a>
           <a href={href({ _tag: "Legal", page: "terms" })}>{text(ctx.locale, "terms")}</a>
           <a href={href({ _tag: "Legal", page: "privacy" })}>{text(ctx.locale, "privacy")}</a>
           <a href={href({ _tag: "Developers" })}>{text(ctx.locale, "developers")}</a>

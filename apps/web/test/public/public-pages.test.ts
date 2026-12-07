@@ -133,6 +133,65 @@ describe("Legal page (Screen 01)", () => {
   });
 });
 
+const mainOpen = /<main\b[^>]*>/;
+const anyTag = /<[^>]*>/g;
+const whitespace = /\s+/g;
+
+/** Visible text of the page's `<main>`, with tags removed and whitespace collapsed. */
+const mainText = (html: string) => {
+  const [, afterOpen = ""] = Str.split(html, mainOpen);
+  const [main = ""] = Str.split(afterOpen, "</main>");
+  return Str.trim(Str.replace(whitespace, " ")(Str.replace(anyTag, " ")(main)));
+};
+
+describe("Trust pages", () => {
+  const cases = [
+    ["/about", { cs: "O projektu Kvitbit", en: "About Kvitbit" }],
+    ["/contact", { cs: "Kontakt", en: "Contact" }],
+    ["/legal/privacy", { cs: "Ochrana osobních údajů", en: "Privacy policy" }],
+    ["/privacy", { cs: "Ochrana osobních údajů", en: "Privacy policy" }],
+  ] as const;
+
+  test("render in cs and en with at least 500 characters and the support address", async () => {
+    for (const [path, titles] of cases) {
+      for (const locale of ["cs", "en"] as const) {
+        const page = await renderPath(path, { locale, session: anonymous });
+        expect(page.title).toContain(titles[locale]);
+        expect(page.html).toContain(`<h1>${titles[locale]}</h1>`);
+        expect(mainText(page.html).length).toBeGreaterThanOrEqual(500);
+        expect(page.html).toContain('href="mailto:support@kvitbit.com"');
+      }
+    }
+  });
+
+  test("about and contact describe a personal project and link to GitHub", async () => {
+    for (const [locale, phrase] of [
+      ["cs", "nezávislý osobní projekt"],
+      ["en", "independent personal project"],
+    ] as const) {
+      const about = await renderPath("/about", { locale, session: anonymous });
+      expect(about.html).toContain(phrase);
+      for (const path of ["/about", "/contact"]) {
+        const page = await renderPath(path, { locale, session: anonymous });
+        expect(page.html).toContain('href="https://github.com/KvitBit"');
+      }
+    }
+  });
+
+  test("the public footer links to about, contact, and privacy", async () => {
+    for (const [locale, about, contact] of [
+      ["cs", "O projektu", "Kontakt"],
+      ["en", "About", "Contact"],
+    ] as const) {
+      const { html } = await renderPath("/", { locale, session: anonymous });
+      const [, footer = ""] = Str.split(html, "<footer");
+      expect(footer).toContain(`<a href="/about">${about}</a>`);
+      expect(footer).toContain(`<a href="/contact">${contact}</a>`);
+      expect(footer).toContain('href="/legal/privacy"');
+    }
+  });
+});
+
 describe("Android Download page (Screen 03)", () => {
   test("init fetches release, handles failure/retry, stale-seq, and copy toast", () => {
     const ctx = ctxFor({ route: { _tag: "AndroidDownload" }, locale: "en", session: anonymous });

@@ -1,0 +1,77 @@
+import { UiSchema } from "@effect/ui";
+/**
+ * Public "About" page. Kvitbit is a personal project with no registered business, so the copy
+ * names no company ID, VAT number, or street address.
+ */
+import * as Arr from "effect/Array";
+import { copy } from "../../app/i18n";
+import { type PageContext, RouteCases } from "../../app/page";
+import { href } from "../../app/routing";
+import type { Markup } from "../../ui/html";
+import { Card, PageHeader } from "../../ui/kit.etsx";
+import { GITHUB_ORG_URL, SUPPORT_EMAIL } from "./_shared.etsx";
+
+const Route = RouteCases.About;
+const Model = Route;
+const Message = UiSchema.TaggedEnum({});
+
+const local = copy({
+  cs: {
+    title: "O projektu Kvitbit",
+    subtitle: "Nezávislý osobní projekt pro českou fakturaci.",
+    who: "Kvitbit je nezávislý osobní projekt. Nestojí za ním žádná firma, proto tu nenajdete IČO, DIČ ani adresu sídla. Kvitbit vyvíjí a provozuje jeho autor v České republice.",
+    what: "Kvitbit vystavuje faktury, zálohové faktury, daňové doklady k přijaté platbě i opravné daňové doklady. Eviduje také náklady, kontakty a platby. Podporuje plátce i neplátce DPH a identifikované osoby, dohledává firmy v registru ARES a na faktury přidává QR Platbu a EPC QR kód.",
+    how: "Stejné funkce najdete ve webové aplikaci, v aplikaci pro Android, v REST API a přes MCP z AI asistenta. Kvitbit je zdarma a nemá placené tarify.",
+    where:
+      "Zdrojový kód a další repozitáře jsou na GitHubu. Dotazy, hlášení chyb a žádosti týkající se vašich údajů posílejte na e-mail níže.",
+    linksLabel: "Odkazy",
+    github: "Kvitbit na GitHubu",
+    contact: "Další možnosti kontaktu",
+  },
+  en: {
+    title: "About Kvitbit",
+    subtitle: "An independent personal project for Czech invoicing.",
+    who: "Kvitbit is an independent personal project. No company stands behind it: there is no registered business, so this site lists no company ID (IČO), VAT number, or office address. The project is run from the Czech Republic by the person who writes the code.",
+    what: "Kvitbit issues invoices, proformas, payment tax documents, and credit notes, and keeps track of expenses, contacts, and payments. It supports VAT payers, non-VAT payers, and identified persons, looks up companies in ARES, and adds QR Platba and EPC QR codes to invoices.",
+    how: "The same features are available in the web app, the Android app, the REST API, and through MCP from an AI assistant. Kvitbit is free to use and has no paid plans.",
+    where:
+      "The source code and other repositories are on GitHub. For questions, bug reports, or requests about your data, write to the email address below.",
+    linksLabel: "Links",
+    github: "Kvitbit on GitHub",
+    contact: "More ways to get in touch",
+  },
+});
+
+const init = (route: typeof Route.Type) => ({ model: route });
+const update = (model: typeof Model.Type) => ({ model });
+const title = (_model: typeof Model.Type, ctx: PageContext) => local(ctx.locale, "title");
+
+const paragraphs = ["who", "what", "how", "where"] as const;
+
+const view = (_model: typeof Model.Type, ctx: PageContext): Markup => (
+  <div class="mx-auto flex w-full max-w-3xl flex-col gap-5 px-6 pt-7 pb-16">
+    <PageHeader title={local(ctx.locale, "title")} subtitle={local(ctx.locale, "subtitle")} />
+    <Card>
+      <article class="flex flex-col gap-4">
+        {Arr.map(paragraphs, (key) => (
+          <p class="leading-relaxed">{local(ctx.locale, key)}</p>
+        ))}
+        <nav aria-label={local(ctx.locale, "linksLabel")}>
+          <ul class="list-disc space-y-1 pl-5">
+            <li>
+              <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
+            </li>
+            <li>
+              <a href={GITHUB_ORG_URL}>{local(ctx.locale, "github")}</a>
+            </li>
+            <li>
+              <a href={href({ _tag: "SiteContact" })}>{local(ctx.locale, "contact")}</a>
+            </li>
+          </ul>
+        </nav>
+      </article>
+    </Card>
+  </div>
+);
+
+export const about = { Route, Model, Message, init, update, title, view };

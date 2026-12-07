@@ -15,6 +15,7 @@ import type { Translator } from "../../app/i18n";
 import type { BadgeTone } from "../../ui/kit.etsx";
 
 export const GITHUB_ORG_URL = "https://github.com/KvitBit";
+export const SUPPORT_EMAIL = "support@kvitbit.com";
 
 /** Typed wrapper over `app/api.ts#request` allowing distinct success and failure Message types. */
 const callApiImpl = <A, E, M1, M2>(

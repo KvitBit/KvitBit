@@ -119,7 +119,10 @@ const webRoutes = UiRoute.union({
   Landing: UiRoute.make("/"),
   McpDocs: UiRoute.make("/docs/mcp"),
   Developers: UiRoute.make("/developers"),
+  About: UiRoute.make("/about"),
+  SiteContact: UiRoute.make("/contact"),
   Legal: UiRoute.make("/legal/:page", { params: { page: Schema.String } }),
+  PrivacyAlias: UiRoute.make("/privacy"),
   SignUp: UiRoute.make("/sign-up", { search: search("invitation") }),
   SignIn: UiRoute.make("/sign-in", { search: search("returnTo", "magic") }),
   CheckEmail: UiRoute.make("/check-email", { search: search("email") }),
@@ -215,5 +218,5 @@ export const BrowserRoutes = {
 const searchOrFragment = /[?#]/;
 const reservedBrowserPath = /^\/(?:app|api|assets|fonts|mcp|\.well-known)(?:\/|$)/;
 const standaloneDiscoveryPath =
-  /^\/(?:manifest\.webmanifest|llms(?:-full)?\.txt|robots\.txt|sitemap\.xml|docs\/api(?:\.md)?|(?:index|android|developers|docs\/mcp|legal\/(?:privacy|terms))\.md)$/;
+  /^\/(?:manifest\.webmanifest|llms(?:-full)?\.txt|robots\.txt|sitemap\.xml|docs\/api(?:\.md)?|(?:index|android|developers|about|contact|privacy|docs\/mcp|legal\/(?:privacy|terms))\.md)$/;
 const pdfPath = /\.pdf$/i;
