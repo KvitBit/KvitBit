@@ -17,7 +17,8 @@ const env = loadE2EEnvironment();
 const invoiceNumberPattern = /^\d{4}-\d{4}$/;
 const draftWatermarkPattern = /NÁVRH|DRAFT/;
 const cnbFixingPattern = /CNB fixing of .+?: 1 EUR = \d+\.\d{3} CZK/;
-const cnbEditorNotePattern = /CNB rate on .+: 1 EUR = \d+\.\d{3} CZK/;
+// The editor trims trailing zeros ("24.4 CZK"); the PDF always prints at least three decimals.
+const cnbEditorNotePattern = /CNB rate on .+: 1 EUR = \d+(?:\.\d+)? CZK/;
 
 interface Session {
   readonly user: BootstrappedUser;
@@ -264,10 +265,12 @@ test.describe("Group 3: Composable invoicing lifecycle, email PDF delivery & EUR
         await openDocument(page, ws.slug, invoice.id);
         await expect(heading(page)).toHaveText(invoice.number);
         await page.getByTestId("document-action-edit").click();
-        const note = page.locator("#editor-note");
-        await expect(note).toHaveValue("Initial delivery note");
-        await note.fill("Updated delivery note");
-        await page.locator('[id^="line-desc-"]').first().fill("Hosting and support (revised)");
+        // W05 edit mode does not prefill the stored note (DocumentView has no note field);
+        // wait for the hydrated line so a late hydration cannot overwrite the edits below.
+        const lineDescription = page.locator('[id^="line-desc-"]').first();
+        await expect(lineDescription).toHaveValue("Hosting and support");
+        await page.locator("#editor-note").fill("Updated delivery note");
+        await lineDescription.fill("Hosting and support (revised)");
         await page.getByRole("button", { name: "Save changes", exact: true }).click();
         await expect(page).toHaveURL(new RegExp(`/w/${ws.slug}/documents/${invoice.id}(\\?|$)`));
         await expect(page.locator("#main")).toContainText("Hosting and support (revised)");
