@@ -86,9 +86,19 @@ interface WakeupRow {
 const toDelay = (value: number | string | null): Option.Option<number> =>
   value === null ? Option.none() : Option.some(Number(value));
 
+/**
+ * Claims are usually still open right after a read because the entity is processing them. Rechecking
+ * soon (while Postgres is awake anyway) lets a finished burst park the timer instead of waking the
+ * database 10 minutes later; a claim still open is rechecked until it is reclaimable.
+ */
+export const CLAIM_RECHECK_DELAY_MS = 30_000;
+
 /** Earliest delay of either candidate; `none` when neither exists. */
 export const earliestDelay = (row: WakeupRow): Option.Option<number> => {
-  const delays = Arr.getSomes([toDelay(row.deliver_in_ms), toDelay(row.reclaim_in_ms)]);
+  const recheck = Option.map(toDelay(row.reclaim_in_ms), (ms) =>
+    Math.min(ms, CLAIM_RECHECK_DELAY_MS),
+  );
+  const delays = Arr.getSomes([toDelay(row.deliver_in_ms), recheck]);
   return Arr.isArrayNonEmpty(delays) ? Option.some(Math.min(...delays)) : Option.none();
 };
 
