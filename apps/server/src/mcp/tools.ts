@@ -1177,6 +1177,13 @@ export const callTool = Effect.fn("callTool")(function* (
   }
 
   const { caller, grant } = auth;
+  // Same gate as `tools/list`, before arguments are decoded: an out-of-scope call must not
+  // reveal argument errors or reach the handler.
+  const refusal = yield* requireActions(caller, def.actions).pipe(
+    Effect.as(undefined),
+    Effect.catchTag("Forbidden", coreErrorToolResult(caller)),
+  );
+  if (refusal !== undefined) return refusal;
   const confirmations = yield* McpConfirmations;
   const approval = toolConfirmations(auth, def.name, normalizedInput, confirmations);
   const singleOutcome = yield* makeRequestOutcome;

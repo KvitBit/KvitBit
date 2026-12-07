@@ -9,8 +9,10 @@ import {
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Schema from "effect/Schema";
+import * as Str from "effect/String";
 import { loadKvitbitEnv } from "../../config-contract";
 import { HttpConfig } from "../config";
 import { escapeHtml } from "./head";
@@ -46,6 +48,8 @@ const cardCors = {
   "access-control-expose-headers": "ETag",
 };
 const cache = { "cache-control": "public, max-age=300" };
+const cardCache = { "cache-control": "public, max-age=3600" };
+const repositoryUrl = "https://github.com/KvitBit/KvitBit";
 
 const skillMarkdown = (origin: string) => `---
 name: ${skillName}
@@ -117,7 +121,8 @@ const serverCard = (origin: string, version: string) => ({
   title: "Kvitbit",
   description: siteDescription,
   version,
-  websiteUrl: `${origin}/`,
+  websiteUrl: `${origin}/docs/mcp`,
+  repository: { url: repositoryUrl, source: "github" },
   remotes: [
     {
       type: "streamable-http",
@@ -137,6 +142,7 @@ const robots = (origin: string, production: boolean) => {
       "User-agent: *",
       `Content-Signal: ${contentSignal}`,
       "Allow: /",
+      `Allow: ${serverCardPath}`,
       ...disallow,
       "",
       `Sitemap: ${origin}/sitemap.xml`,
@@ -214,27 +220,41 @@ const policyHtml = HttpServerResponse.html(`<!doctype html>
 </body>
 </html>`).pipe(HttpServerResponse.setHeaders(cache));
 
-const discoveryRoutes = Effect.fn("buildSiteDiscovery")(function* (
-  origin: string,
-  version: string,
-) {
-  const markdown = skillMarkdown(origin);
-  const hash = yield* Effect.orDie(
+const sha256Hex = (text: string) =>
+  Effect.orDie(
     Effect.tryPromise({
-      try: () => crypto.subtle.digest("SHA-256", new TextEncoder().encode(markdown)),
+      try: () => crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)),
       catch: (cause) => SkillDigestFailed.make({ cause }),
     }),
-  );
-  const digest = new Uint8Array(hash).toHex();
-  const json = (
-    body: ReturnType<typeof apiCatalog | typeof aiCatalog | typeof serverCard | typeof skillIndex>,
-    contentType: string,
-    headers: Readonly<Record<string, string>> = cache,
-  ) => HttpServerResponse.jsonUnsafe(body, { contentType, headers });
-  const card = json(serverCard(origin, version), `${cardType}; charset=utf-8`, {
-    ...cache,
-    ...cardCors,
+  ).pipe(Effect.map((hash) => new Uint8Array(hash).toHex()));
+
+const matchesIfNoneMatch = (header: string | undefined, etag: string) =>
+  header !== undefined &&
+  Arr.some(Str.split(header, ","), (tag) => {
+    const trimmed = Str.trim(tag);
+    return trimmed === "*" || trimmed === etag || trimmed === `W/${etag}`;
   });
+
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+
+// The card is static per deployment, so a content hash is a strong validator.
+const cardRoute = Effect.fn("buildServerCardRoute")(function* (origin: string, version: string) {
+  const body = yield* Effect.orDie(encodeJson(serverCard(origin, version)));
+  const etag = `"${yield* sha256Hex(body)}"`;
+  const headers = { ...cardCache, ...cardCors, etag };
+  const ok = HttpServerResponse.text(body, { contentType: `${cardType}; charset=utf-8`, headers });
+  const notModified = HttpServerResponse.empty({ status: 304, headers });
+  return (request: HttpServerRequest.HttpServerRequest) =>
+    matchesIfNoneMatch(request.headers["if-none-match"], etag) ? notModified : ok;
+});
+
+const discoveryRoutes = Effect.fn("buildSiteDiscovery")(function* (origin: string) {
+  const markdown = skillMarkdown(origin);
+  const digest = yield* sha256Hex(markdown);
+  const json = (
+    body: ReturnType<typeof apiCatalog | typeof aiCatalog | typeof skillIndex>,
+    contentType: string,
+  ) => HttpServerResponse.jsonUnsafe(body, { contentType, headers: cache });
   return [
     [
       apiCatalogPath,
@@ -244,8 +264,6 @@ const discoveryRoutes = Effect.fn("buildSiteDiscovery")(function* (
       ),
     ],
     [aiCatalogPath, json(aiCatalog(origin), "application/ai-catalog+json; charset=utf-8")],
-    [serverCardPath, card],
-    [legacyCardPath, card],
     [skillsIndexPath, json(skillIndex(origin, digest), "application/json; charset=utf-8")],
     [skillPath, textResponse(markdownType)({ ...cache, ...markdownHeaders })(markdown)],
   ] as const;
@@ -272,7 +290,11 @@ export const SiteDiscoveryRoutesLive = HttpRouter.use(
     const preflight = Effect.succeed(HttpServerResponse.empty({ headers: cardCors }));
     yield* router.add("OPTIONS", serverCardPath, preflight);
     yield* router.add("OPTIONS", legacyCardPath, preflight);
-    const discovery = yield* discoveryRoutes(appOrigin, version);
+    const respond = yield* cardRoute(appOrigin, version);
+    const card = Effect.map(HttpServerRequest.HttpServerRequest, respond);
+    yield* router.add("GET", serverCardPath, card);
+    yield* router.add("GET", legacyCardPath, card);
+    const discovery = yield* discoveryRoutes(appOrigin);
     yield* router.add("GET", REST_API_POLICY_PATH, Effect.succeed(policyHtml));
     for (const [path, response] of [...markdownRoutes(appOrigin), ...discovery]) {
       yield* router.add("GET", path, Effect.succeed(response));

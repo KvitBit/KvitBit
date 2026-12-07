@@ -451,7 +451,7 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
     expect(csRes.result?.content[0]?.["text"]).toContain("pouze pro čtení");
   });
 
-  test("all 28 tools execute end-to-end including two-step confirmation, replay, mismatch, expiry, and stale revision", async () => {
+  test("all 29 tools execute end-to-end including two-step confirmation, replay, mismatch, expiry, and stale revision", async () => {
     const { h, ownerCaller, rw, seeded } = await setupSeededWorkspace();
 
     // 1. get_workspace
@@ -1006,7 +1006,13 @@ describe("MCP tools, resources, two-step confirmation, and scope enforcement", (
 
     // Object key order does not change the canonical approval hash.
     const confirm = { confirmationToken: token, confirm: true, send: args.send, from: args.from };
-    const wrongGrant = await second.callTool(ro.token, "issue_document", confirm);
+    const otherGrant = h.addGrant({
+      ...rw,
+      grantId: "grant-rw-other",
+      clientId: "client-other",
+      token: "other-full-grant",
+    });
+    const wrongGrant = await second.callTool(otherGrant.token, "issue_document", confirm);
     expect(wrongGrant.result?.structuredContent?.["error"]).toMatchObject({
       issues: [{ code: "mcp.confirmation_invalid" }],
     });
