@@ -459,8 +459,10 @@ test("server cards carry a strong ETag and answer If-None-Match with 304", () =>
           expect(cached.headers.get("access-control-allow-origin")).toBe("*");
           expect(await cached.text()).toBe("");
         }
-        const stale = await request(path, { method, headers: { "if-none-match": '"stale"' } });
-        expect(stale.status).toBe(200);
+        for (const stale of ['"stale"', '"a,*,b"']) {
+          const miss = await request(path, { method, headers: { "if-none-match": stale } });
+          expect(miss.status).toBe(200);
+        }
       }
     }
     expect(etags.size).toBe(1);

@@ -451,6 +451,15 @@ test("a full-access OAuth client initializes and lists exactly the published too
     ...Arr.map(inputSchemaIssues(tool.inputSchema), (issue) => `${tool.name}: ${issue}`),
   ]);
   expect(problems).toEqual([]);
+
+  // The tools an owner never sees are still published and still refused, never executed.
+  for (const name of ownerCannot) {
+    expect(discovered).toContain(name);
+    const refused = await fixture.rpc(token, "tools/call", { name, arguments: {} });
+    const { result } = callResult(await refused.json()).pipe(Effect.runSync);
+    expect(result.isError).toBe(true);
+    expect(result.structuredContent).toMatchObject({ error: { _tag: "Forbidden" } });
+  }
 });
 
 const narrowed: ReadonlyArray<readonly [string, Grant, ReadonlyArray<Scope>]> = [

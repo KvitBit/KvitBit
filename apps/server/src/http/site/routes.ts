@@ -228,12 +228,14 @@ const sha256Hex = (text: string) =>
     }),
   ).pipe(Effect.map((hash) => new Uint8Array(hash).toHex()));
 
+// `*` only counts as the whole header; inside a list it is an opaque-tag character.
 const matchesIfNoneMatch = (header: string | undefined, etag: string) =>
   header !== undefined &&
-  Arr.some(Str.split(header, ","), (tag) => {
-    const trimmed = Str.trim(tag);
-    return trimmed === "*" || trimmed === etag || trimmed === `W/${etag}`;
-  });
+  (Str.trim(header) === "*" ||
+    Arr.some(Str.split(header, ","), (tag) => {
+      const trimmed = Str.trim(tag);
+      return trimmed === etag || trimmed === `W/${etag}`;
+    }));
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 

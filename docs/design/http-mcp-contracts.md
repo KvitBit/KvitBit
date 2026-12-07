@@ -1511,7 +1511,7 @@ agent                                   /mcp                                    
 
 First call (no `confirm`):
 
-1. Decode args. Check `can(caller, action)` for every action the confirmed call would need, so a read-only grant fails now, not after the user said yes.
+1. Check `can(caller, action)` for every action the confirmed call would need, before decoding args, so a read-only grant fails now, not after the user said yes. Then decode args.
 2. Build the preview with reads only. `issue_document` from a draft: `Documents.get(draft)`, then check `revision` against the draft (stale: `Conflict{revision_changed}` right away). From input: `Documents.preview(input)`. `create_from_template` issued: `Templates.get` plus `Documents.preview` of the merged input. `send_document` and `send_reminder`: `Documents.get` plus resolved recipients, language and subject (G12). `create_final_invoice` and `create_credit_note`: the dry-run previews of G12; until core ships them, the adapter shows the source document, its payments or the selected lines, and marks amounts as "estimated".
 3. Insert a row in `mcp_confirmations` (apps/server table): `id` (UUIDv7), `token_hash`, `grant_id`, `user_id`, `workspace_id`, `tool`, `args_hash` (SHA-256 of canonical JSON of the args without `confirm`, `confirmationToken`, `idempotencyKey`), `subject_revision`, `created_at`, `expires_at` (10 minutes), `consumed_at`.
 4. Return, with `isError: false`:
@@ -1576,7 +1576,7 @@ An `accountant`, or any Member on a `read` grant, can never write through MCP. F
 
 1. Consent caps access: an accountant's `offerableScopes` holds only `<area>:read` scopes, and `decide` rejects any expanded scope outside it (section 3.5.2).
 2. The grant's scopes are a subset of the ten `<area>:read` scopes (the requested subset, or all ten for the `read` preset), and the token carries no `kvitbit:write` and no `kvitbit:<area>:write`.
-3. `tools/list` returns only tools for which `can(caller, action)` holds for every action the tool can need, so write tools are not even offered. A call to an unlisted tool still runs step 4 and gets the Forbidden text above.
+3. `tools/list` returns only tools for which `can(caller, action)` holds for every action the tool can need, so write tools are not even offered. A call to an unlisted tool gets the Forbidden text above before its arguments are decoded, so a refused call never reveals argument errors; step 4 still holds inside core.
 4. Core enforces role ∩ scopes inside every method (rule R1), whatever the adapter does. Demoting a Member to `accountant` takes effect on the next request without touching tokens.
 
 Audit: MCP writes are attributed to the Member with `channel: "mcp"`. Flow 10.10 wants "X via <client name>"; that needs G7.
