@@ -1,0 +1,63 @@
+diff --git a/lib/DNS/Record.js b/lib/DNS/Record.js
+index c6998f0b68c2d73bdf0da3a33a8aaaa4efefbfae..b483f1e3d939c1ae4521238514fdff41b86f1dd5 100644
+--- a/lib/DNS/Record.js
++++ b/lib/DNS/Record.js
+@@ -297,6 +297,15 @@ const observeById = (zoneId, dnsRecordId) => Effect.gen(function* () {
+  */
+ export class AmbiguousDnsRecordError extends Data.TaggedError("AmbiguousDnsRecordError") {
+ }
++// Cloudflare treats `v=a`, `"v=a"` and `"v=" "a"` as one TXT value (a create
++// fails with `DnsRecordAlreadyExists`) but returns whichever form was stored,
++// so TXT records are compared by the text of their character strings.
++const txtStrings = /^\s*(?:"(?:[^"\\]|\\.)*"\s*)+$/;
++const txtText = (content) => txtStrings.test(content)
++    ? Array.from(content.matchAll(/"((?:[^"\\]|\\.)*)"/g), (m) => (m[1] ?? "").replace(/\\(.)/g, "$1")).join("")
++    : content;
++const contentMatches = (type, observed, desired) => observed === desired ||
++    (type === "TXT" && observed !== undefined && txtText(observed) === txtText(desired));
+ // Locate an existing record by `(zoneId, name, type)`. Cloudflare accepts
+ // relative names on writes but returns FQDNs on reads, so check the supplied
+ // name first and then its zone-qualified form. Used both for the adoption path
+@@ -324,7 +333,7 @@ const findByNameType = (zoneId, name, type, match) => listExactByNameType(zoneId
+     // whatever it points at.
+     if (candidates.length === 1 && type === "CNAME")
+         return candidates[0];
+-    const narrowed = candidates.filter((r) => (match.content === undefined || r.content === match.content) &&
++    const narrowed = candidates.filter((r) => (match.content === undefined || contentMatches(type, r.content, match.content)) &&
+         (match.data === undefined || recordDataEquals(match.data, r.data)) &&
+         (match.priority === undefined || r.priority === match.priority));
+     if (narrowed.length === 1)
+diff --git a/src/DNS/Record.ts b/src/DNS/Record.ts
+index 7536f2d9392ecab10e013f02e0425a4a97c86f6d..0ee2030fa1be5fcca125fc52264f427f30566ca6 100644
+--- a/src/DNS/Record.ts
++++ b/src/DNS/Record.ts
+@@ -540,6 +540,20 @@ export class AmbiguousDnsRecordError extends Data.TaggedError("AmbiguousDnsRecor
+   readonly message: string;
+ }> {}
+ 
++// Cloudflare treats `v=a`, `"v=a"` and `"v=" "a"` as one TXT value (a create
++// fails with `DnsRecordAlreadyExists`) but returns whichever form was stored,
++// so TXT records are compared by the text of their character strings.
++const txtStrings = /^\s*(?:"(?:[^"\\]|\\.)*"\s*)+$/;
++const txtText = (content: string): string =>
++  txtStrings.test(content)
++    ? Array.from(content.matchAll(/"((?:[^"\\]|\\.)*)"/g), (m) =>
++        (m[1] ?? "").replace(/\\(.)/g, "$1"),
++      ).join("")
++    : content;
++const contentMatches = (type: RecordType, observed: string | undefined, desired: string) =>
++  observed === desired ||
++  (type === "TXT" && observed !== undefined && txtText(observed) === txtText(desired));
++
+ // Locate an existing record by `(zoneId, name, type)`. Cloudflare accepts
+ // relative names on writes but returns FQDNs on reads, so check the supplied
+ // name first and then its zone-qualified form. Used both for the adoption path
+@@ -573,7 +587,7 @@ const findByNameType = (zoneId: string, name: string, type: RecordType, match: R
+         if (candidates.length === 1 && type === "CNAME") return candidates[0];
+         const narrowed = candidates.filter(
+           (r) =>
+-            (match.content === undefined || r.content === match.content) &&
++            (match.content === undefined || contentMatches(type, r.content, match.content)) &&
+             (match.data === undefined || recordDataEquals(match.data, r.data)) &&
+             (match.priority === undefined || r.priority === match.priority),
+         );

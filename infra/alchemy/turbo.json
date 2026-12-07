@@ -70,10 +70,12 @@
         "test/preview.test.ts",
         "test/turbo-cache.test.ts",
         "test/custom-providers.test.ts",
+        "test/cloudflare-dns-adoption.test.ts",
         "test/neon.test.ts",
         "test/state-encryption.test.ts",
         "test/server-revision-restore.test.ts",
         "test/release*.test.ts",
+        "$TURBO_ROOT$/patches/@alchemy.run%2Fcloudflare@2.0.0-beta.87.patch",
         "$TURBO_ROOT$/formal/release/**"
       ],
       "env": ["TZ"],
