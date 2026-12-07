@@ -198,7 +198,12 @@ describe("Shared HTTP/MCP trailing sliding-window RateLimiter", () => {
       expect(blocked.headers.get("ratelimit")).toBe('"public-metadata";a=0;w=60');
       expect(blocked.headers.get("ratelimit-policy")).toBe('"public-metadata";q=120;w=60');
       expect(blocked.headers.get("retry-after")).toBe("60");
-      expect(await blocked.json()).toEqual({ _tag: "RateLimited", retryAfterSeconds: 60 });
+      expect(await blocked.json()).toMatchObject({
+        _tag: "RateLimited",
+        code: "RateLimited",
+        message: expect.any(String),
+        retryAfterSeconds: 60,
+      });
     }
   });
 
