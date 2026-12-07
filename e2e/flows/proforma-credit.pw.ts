@@ -1,101 +1,213 @@
-import { expect, test } from "@playwright/test";
+import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
 import { loadE2EEnvironment } from "../env";
 import {
+  type BootstrappedContact,
+  type BootstrappedUser,
+  type BootstrappedWorkspace,
   bootstrapContact,
   bootstrapIssuedDocument,
   bootstrapWorkspace,
   loadSharedUser,
   openSignedInContext,
 } from "../helpers/bootstrap";
-import { decodeJson, IdNumberSchema, ItemsListSchema } from "../helpers/decode";
+import { extractPdfText, normalizeSpaces } from "../helpers/pdf";
 
 const env = loadE2EEnvironment();
+const draftWatermarkPattern = /NÁVRH|DRAFT/;
+const pdfHrefPattern = /\/api\/v1\/workspaces\/[^/]+\/documents\/[^/]+\/pdf$/;
+const paymentTaxDocumentToastPattern = /Payment recorded and payment tax document (\S+) issued\./;
+
+interface Session {
+  readonly user: BootstrappedUser;
+  readonly ws: BootstrappedWorkspace;
+  readonly contact: BootstrappedContact;
+  readonly page: Page;
+}
+
+/** Every test owns a workspace, a contact and a browser context so the cases run in parallel. */
+const withSession = async (
+  browser: Browser,
+  lane: string,
+  run: (session: Session) => Promise<void>,
+): Promise<void> => {
+  const user = await loadSharedUser(env);
+  const ws = await bootstrapWorkspace(user, {
+    name: `Proforma ${lane} s.r.o. ${env.runId}`,
+    taxRegime: "vat_payer",
+  });
+  const contact = await bootstrapContact(user, ws.id, env, `proforma-credit-${lane}`, "client");
+  const ctx = await openSignedInContext(browser, env, user);
+  const page = await ctx.newPage();
+  try {
+    await run({ user, ws, contact, page });
+  } finally {
+    await ctx.close();
+    await user.api.dispose();
+  }
+};
+
+const selectUiOption = async (selectRoot: Locator, value: string) => {
+  await selectRoot.locator("ui-select-trigger button").click();
+  await selectRoot.locator(`ui-select-item[value="${value}"]`).click();
+};
+
+const heading = (page: Page): Locator => page.locator("#main h1");
+
+const trimmedText = async (locator: Locator): Promise<string> =>
+  ((await locator.textContent()) ?? "").trim();
+
+const expectToast = async (page: Page, text: string | RegExp): Promise<string> => {
+  const toast = page.getByText(text).first();
+  await expect(toast).toBeVisible();
+  return trimmedText(toast);
+};
+
+const documentPath = (slug: string): RegExp => new RegExp(`^/w/${slug}/documents/(?!new$)([^/]+)$`);
+
+/** Waits for a document detail page and returns the id from its URL. */
+const currentDocumentId = async (page: Page, slug: string): Promise<string> => {
+  const pattern = documentPath(slug);
+  await page.waitForURL((url) => pattern.test(url.pathname));
+  const id = pattern.exec(new URL(page.url()).pathname)?.[1];
+  expect(id, `document id in ${page.url()}`).toBeDefined();
+  return id ?? "";
+};
+
+/** Reads the PDF behind the detail page's "Download PDF" link, as the browser would request it. */
+const downloadLinkPdfText = async (page: Page): Promise<string> => {
+  const link = page.getByRole("link", { name: "Download PDF" });
+  await expect(link).toHaveAttribute("target", "_blank");
+  const href = await link.getAttribute("href");
+  expect(href).toMatch(pdfHrefPattern);
+  const res = await page.request.get(href ?? "");
+  expect(res.ok(), `PDF ${href} failed (${res.status()})`).toBe(true);
+  const { text } = extractPdfText(await res.body());
+  expect(text.length).toBeGreaterThan(0);
+  return normalizeSpaces(text);
+};
+
+const expectIssuedPdf = (text: string, number: string) => {
+  expect(text).toContain(number);
+  expect(text).not.toMatch(draftWatermarkPattern);
+};
+
+const createProformaDraft = async (page: Page, session: Pick<Session, "ws" | "contact">) => {
+  await page.goto(`/w/${session.ws.slug}/documents/new/proforma`, {
+    waitUntil: "domcontentloaded",
+  });
+  await selectUiOption(page.locator("#editor-contact"), session.contact.id);
+  await page.locator('[id^="line-desc-"]').first().fill("Advance consulting");
+  await page.locator('[id^="line-qty-"]').first().fill("1");
+  await page.locator('[id^="line-unit-"]').first().fill("ks");
+  await page.locator('[id^="line-price-"]').first().fill("10000.00");
+  await selectUiOption(page.locator('[id^="line-vat-"]').first(), "standard");
+  await page.getByRole("button", { name: "Save draft", exact: true }).click();
+  const id = await currentDocumentId(page, session.ws.slug);
+  await expect(heading(page)).toHaveText("Draft document");
+  return id;
+};
+
+const issueDraftViaDialog = async (page: Page): Promise<string> => {
+  await page.getByTestId("document-action-issue").click();
+  const dialog = page.locator("#dlg-issue");
+  await expect(dialog).toBeVisible();
+  await page.getByTestId("document-issue-submit").click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId("document-action-issue")).toHaveCount(0);
+  await expect(heading(page)).not.toHaveText("Draft document");
+  return await trimmedText(heading(page));
+};
 
 test.describe("Group 3 (3.8–3.9): Proforma -> Payment Tax Document -> Final Invoice -> Credit Note", () => {
-  test("executes full Czech vat_payer advance settlement and credit note chain", async ({
+  test("3.8 proforma, payment, auto-issued payment tax document and final invoice in the UI", async ({
     browser,
   }) => {
-    const user = await loadSharedUser(env);
-    const ws = await bootstrapWorkspace(user, {
-      name: `Proforma VAT s.r.o. ${env.runId}`,
-      taxRegime: "vat_payer",
+    await withSession(browser, "advance", async (session) => {
+      const { ws, page } = session;
+      let proformaId = "";
+      let proformaNumber = "";
+      let ptdNumber = "";
+
+      await test.step("3.8 create a proforma in W05 and issue it through W07", async () => {
+        proformaId = await createProformaDraft(page, session);
+        proformaNumber = await issueDraftViaDialog(page);
+        await expectToast(page, "Document issued.");
+      });
+
+      await test.step("3.8 record the deposit in W09 and see the payment tax document toast", async () => {
+        await page.getByTestId("document-action-payment").click();
+        const dialog = page.locator("#dlg-payment");
+        await expect(dialog).toBeVisible();
+        await page.locator("#pay-amount").fill("12100.00");
+        const paidOn = page.locator("#pay-date");
+        await paidOn.fill(await paidOn.inputValue());
+        await selectUiOption(page.locator("#pay-method"), "bank_transfer");
+        await page.locator("#pay-note").fill("Deposit received by bank transfer");
+        await page.getByTestId("document-payment-submit").click();
+        await expect(dialog).toBeHidden();
+
+        const toast = await expectToast(page, paymentTaxDocumentToastPattern);
+        ptdNumber = paymentTaxDocumentToastPattern.exec(toast)?.[1] ?? "";
+        expect(ptdNumber).not.toBe("");
+      });
+
+      await test.step("3.8 the payment tax document is linked from the proforma and opens", async () => {
+        const related = page.locator("#main a[href*='/documents/']").filter({ hasText: ptdNumber });
+        await expect(related).toBeVisible();
+        await related.click();
+        await expect(heading(page)).toHaveText(ptdNumber);
+        const ptdId = await currentDocumentId(page, ws.slug);
+        expect(ptdId).not.toBe(proformaId);
+        expectIssuedPdf(await downloadLinkPdfText(page), ptdNumber);
+      });
+
+      await test.step("3.8 issue the final invoice in W10 and deep-check its PDF", async () => {
+        await page.goto(`/w/${ws.slug}/documents/${proformaId}`, { waitUntil: "domcontentloaded" });
+        await expect(heading(page)).toHaveText(proformaNumber);
+        await page.getByTestId("document-action-final").click();
+        const dialog = page.locator("#dlg-final");
+        await expect(dialog).toBeVisible();
+        await page.getByTestId("document-final-submit").click();
+
+        const finalId = await currentDocumentId(page, ws.slug);
+        expect(finalId).not.toBe(proformaId);
+        await expect(heading(page)).not.toHaveText(proformaNumber);
+        const finalNumber = await trimmedText(heading(page));
+        expect(finalNumber).not.toBe("");
+        expectIssuedPdf(await downloadLinkPdfText(page), finalNumber);
+      });
     });
-    const contact = await bootstrapContact(user, ws.id, env, "proforma-credit", "client");
-    const ctx = await openSignedInContext(browser, env, user);
-    const page = await ctx.newPage();
+  });
 
-    try {
-      const today = new Date().toISOString().slice(0, 10);
-
-      const proforma = await bootstrapIssuedDocument(user, ws.id, contact.id, {
-        kind: "proforma",
+  test("3.9 credit note against an issued invoice through W11 with a deep PDF check", async ({
+    browser,
+  }) => {
+    await withSession(browser, "credit", async (session) => {
+      const { user, ws, contact, page } = session;
+      // Prerequisite only: the journey under test starts from an already issued invoice.
+      const invoice = await bootstrapIssuedDocument(user, ws.id, contact.id, {
+        kind: "invoice",
         unitPrice: "10000.00",
         vatRate: "21",
       });
 
-      await test.step("3.8 record deposit payment on Proforma -> auto-issue Payment Tax Document", async () => {
-        const payRes = await user.api.post(`/api/v1/workspaces/${ws.id}/payments`, {
-          data: {
-            target: { document: proforma.id },
-            amount: { amount: "12100.00", currency: "CZK" },
-            paidOn: today,
-            method: "bank_transfer",
-          },
-        });
-        expect(payRes.ok(), `proforma payment failed: ${await payRes.text()}`).toBe(true);
+      await page.goto(`/w/${ws.slug}/documents/${invoice.id}`, { waitUntil: "domcontentloaded" });
+      await expect(heading(page)).toHaveText(invoice.number);
+      await page.getByTestId("document-action-correct").click();
+      const dialog = page.locator("#dlg-correct");
+      await expect(dialog).toBeVisible();
+      await page.locator("#credit-reason").fill("Post-delivery discount agreed");
+      await page.getByTestId("document-correct-submit").click();
 
-        const listRes = await user.api.get(
-          `/api/v1/workspaces/${ws.id}/documents?kind=payment_tax_document`,
-        );
-        expect(listRes.ok()).toBe(true);
-        const docs = await decodeJson(listRes, ItemsListSchema);
-        expect((docs.items ?? []).length).toBeGreaterThanOrEqual(1);
-      });
+      const creditId = await currentDocumentId(page, ws.slug);
+      expect(creditId).not.toBe(invoice.id);
+      await expect(heading(page)).not.toHaveText(invoice.number);
+      const creditNumber = await trimmedText(heading(page));
+      expect(creditNumber).not.toBe("");
 
-      let finalInvoiceId = "";
-
-      await test.step("3.8 preview and issue Final Invoice deducting paid deposit", async () => {
-        const previewRes = await user.api.post(
-          `/api/v1/workspaces/${ws.id}/documents/${proforma.id}/final-invoice/preview`,
-          { data: { patch: { issuedOn: today, taxableSupplyOn: today } } },
-        );
-        expect(previewRes.ok(), `final preview failed: ${await previewRes.text()}`).toBe(true);
-
-        const finalRes = await user.api.post(
-          `/api/v1/workspaces/${ws.id}/documents/${proforma.id}/final-invoice`,
-          { data: { patch: { issuedOn: today, taxableSupplyOn: today } } },
-        );
-        expect(finalRes.ok(), `final issue failed: ${await finalRes.text()}`).toBe(true);
-        const finalDoc = await decodeJson(finalRes, IdNumberSchema);
-        finalInvoiceId = finalDoc.id;
-
-        await page.goto(`/w/${ws.slug}/documents/${finalInvoiceId}`, {
-          waitUntil: "domcontentloaded",
-        });
-        await expect(page.locator("#main")).toContainText(finalDoc.number);
-      });
-
-      await test.step("3.9 issue Credit Note against Final Invoice and verify PDF", async () => {
-        const cnRes = await user.api.post(
-          `/api/v1/workspaces/${ws.id}/documents/${finalInvoiceId}/credit-notes`,
-          {
-            data: {
-              lines: "full",
-              reason: "Post-delivery discount agreed",
-              correctedOn: today,
-            },
-          },
-        );
-        expect(cnRes.ok(), `credit note failed: ${await cnRes.text()}`).toBe(true);
-        const cn = await decodeJson(cnRes, IdNumberSchema);
-
-        const pdfRes = await user.api.get(`/api/v1/workspaces/${ws.id}/documents/${cn.id}/pdf`);
-        expect(pdfRes.ok()).toBe(true);
-        expect((await pdfRes.body()).subarray(0, 5).toString("utf8")).toBe("%PDF-");
-      });
-    } finally {
-      await ctx.close();
-      await user.api.dispose();
-    }
+      const text = await downloadLinkPdfText(page);
+      expectIssuedPdf(text, creditNumber);
+      expect(text).toContain("12,100.00 CZK");
+    });
   });
 });
