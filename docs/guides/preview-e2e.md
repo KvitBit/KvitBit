@@ -10,9 +10,9 @@ Mailpit serves SMTP on the preview VPC and binds its HTTP API to the VM's loopba
 
 Every pull request must include a `## E2E flows` section listing one of:
 
-- `all` — run all 12 E2E flow lanes
+- `all` — run all 14 E2E flow lanes
 - `none` — skip preview E2E (valid for docs/comment/refactor-only PRs)
-- A bullet or comma-separated subset of the 12 flow tags:
+- A bullet or comma-separated subset of the 14 flow tags:
   - `public-auth` — Landing, legal, `/android`, Sign Up (ALTCHA + Mailpit E01), password/magic-link/reset login, account management
   - `workspace-team` — Onboarding wizard, workspace switcher, invitations (Mailpit E04), roles, leave, ownership transfer, close
   - `invoicing` — Drafts, issue, email delivery (Mailpit E05 + PDF attachment), edit issued, history, lock/unlock, PDF download, EUR CNB FX
@@ -25,6 +25,8 @@ Every pull request must include a `## E2E flows` section listing one of:
   - `reports-exports` — Dashboard, Revenue/Expenses/Cashflow/Receivables/VAT reports, CSV/PDF export, async GCS ZIP export
   - `settings-api-mcp` — Issuing entity, bank accounts, branding, numbering series, API keys, `/mcp` discovery, WebMCP
   - `pwa-ui` — `/app/` Expo PWA mount & manifest, mobile responsive bottom-nav, appearance persistence
+  - `roles-rbac` — Role-based access control — anonymous and non-member callers are rejected on workspace writes
+  - `locale-cs` — Czech locale — signed-out landing page renders in Czech
 
 Editing a PR description to add flow tags on the same head SHA dispatches **only the missing flows** (`Kvitbit E2E` commit status tracks passed flow short-codes).
 

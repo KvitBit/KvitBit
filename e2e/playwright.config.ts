@@ -78,6 +78,18 @@ const FLOW_PROJECTS = {
     testMatch: "flows/pwa-ui.pw.ts",
     use: { ...devices["Pixel 5"], viewport: { width: 390, height: 844 } },
   },
+  "roles-rbac": {
+    name: "roles-rbac",
+    dependencies: ["setup"],
+    testMatch: "flows/roles-rbac.pw.ts",
+    use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } },
+  },
+  "locale-cs": {
+    name: "locale-cs",
+    dependencies: ["setup"],
+    testMatch: "flows/locale-cs.pw.ts",
+    use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } },
+  },
 } satisfies Record<E2EFlowId, Project>;
 
 const activeFlowProjects = env.selectedFlows.map((flowId) => FLOW_PROJECTS[flowId]);
@@ -90,7 +102,7 @@ const activeFlowProjects = env.selectedFlows.map((flowId) => FLOW_PROJECTS[flowI
  * - All selected flow projects depend only on `setup` and run concurrently across 6 workers,
  *   each owning isolated synthetic users and workspaces (`e2e+<runId>-<lane>@kvitbit.test`).
  * - `KVITBIT_E2E_FLOWS` (parsed via `.github/actions/kvitbit-e2e-flows/flows.mjs`) selects
- *   only the requested projects on PRs, or all 12 nightly.
+ *   only the requested projects on PRs, or all 14 nightly.
  */
 export default defineConfig({
   testDir: ".",

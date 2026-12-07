@@ -22,6 +22,8 @@ export const KVITBIT_E2E_FLOW_IDS = Object.freeze([
   "reports-exports",
   "settings-api-mcp",
   "pwa-ui",
+  "roles-rbac",
+  "locale-cs",
 ]);
 
 export const KVITBIT_E2E_FLOW_SHORT_CODES = Object.freeze({
@@ -37,6 +39,8 @@ export const KVITBIT_E2E_FLOW_SHORT_CODES = Object.freeze({
   "reports-exports": "re",
   "settings-api-mcp": "sm",
   "pwa-ui": "pw",
+  "roles-rbac": "rr",
+  "locale-cs": "lc",
 });
 
 export const KVITBIT_E2E_STATUS_MAX_LENGTH = 140;

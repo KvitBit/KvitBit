@@ -587,6 +587,21 @@ export const checkRootScriptTests = Effect.fn("CacheGuard.checkRootScriptTests")
           continue;
         }
 
+        // Targets outside scripts/ (e.g. e2e/helpers tests) are not discovered here;
+        // they only need to exist and be covered by the task's turbo.json inputs.
+        if (!targetMatchesFile(target, "scripts")) {
+          if (
+            taskDef !== undefined &&
+            !matchesTurboInputs(target, taskDef.inputs, { isRoot: true })
+          ) {
+            issues.push({
+              scope: "root-script-tests",
+              message: `${taskKey}: executes "${target}", which is not matched by its turbo.json inputs`,
+            });
+          }
+          continue;
+        }
+
         let targetMatchedAny = false;
         for (const file of testFiles) {
           if (!targetMatchesFile(file, target)) continue;

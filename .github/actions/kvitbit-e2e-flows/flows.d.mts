@@ -14,6 +14,8 @@ export declare const KVITBIT_E2E_FLOW_IDS: readonly [
   "reports-exports",
   "settings-api-mcp",
   "pwa-ui",
+  "roles-rbac",
+  "locale-cs",
 ];
 export declare const KVITBIT_E2E_FLOW_SHORT_CODES: Readonly<Record<KvitbitE2EFlowId, string>>;
 export type KvitbitE2EFlowId = (typeof KVITBIT_E2E_FLOW_IDS)[number];
