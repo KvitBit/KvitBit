@@ -67,6 +67,7 @@ export * as AddressBooksModule from "./modules/addressBooks";
 export {
   AddressBookHealthRepo,
   AddressBookHealthRepoLive,
+  AddressBookProbeJobs,
   AddressBooks,
   AddressBooksLive,
   AddressBooksRepo,
@@ -110,6 +111,7 @@ export {
   type InboxPage,
   NotificationSettingsRepo,
   NotificationsRepo,
+  NotificationTimers,
   type PreferenceChange,
   type PreferencesPatch,
   type PreferencesView,

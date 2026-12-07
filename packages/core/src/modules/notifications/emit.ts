@@ -19,6 +19,7 @@ import { CoreStore, type StoreUnavailable } from "../../store/CoreStore";
 import { AlertJobs, AlertJobsMemory } from "./jobs";
 import { NotificationsRepo, NotificationsRepoMemory } from "./repo";
 import { NotificationSettingsRepoMemory } from "./settings-repo";
+import { NotificationTimersMemory } from "./timers";
 import { TOPIC_POLICY } from "./topics";
 
 export interface AlertInput {
@@ -75,9 +76,14 @@ export const AlertsLive: Layer.Layer<
   }),
 );
 
-/** `AlertsLive` on the in-memory repos and recorded job starts (module test layers). */
+/** `AlertsLive` on the in-memory repos and recorded job and timer starts (module test layers). */
 export const AlertsTestLayer = AlertsLive.pipe(
   Layer.provideMerge(
-    Layer.mergeAll(NotificationsRepoMemory, NotificationSettingsRepoMemory, AlertJobsMemory),
+    Layer.mergeAll(
+      NotificationsRepoMemory,
+      NotificationSettingsRepoMemory,
+      AlertJobsMemory,
+      NotificationTimersMemory,
+    ),
   ),
 );

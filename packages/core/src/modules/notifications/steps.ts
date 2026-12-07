@@ -46,6 +46,7 @@ import {
   resolvePreference,
 } from "./settings";
 import { NotificationSettingsRepo, type WorkspacePreferenceRecord } from "./settings-repo";
+import { NotificationTimers } from "./timers";
 import { TOPIC_POLICY, type TopicPolicy, targets } from "./topics";
 
 /** Retention of inbox rows and fanned-out events (ADR-0009, J3a exception). */
@@ -225,21 +226,26 @@ const fanoutLocked = Effect.fn("fanoutLocked")(function* (event: AlertEventRecor
 export const fanout = Effect.fn("fanout")(function* (workspaceId: WorkspaceId, id: AlertEventId) {
   const store = yield* CoreStore;
   const jobs = yield* AlertJobs;
+  const timers = yield* NotificationTimers;
   return yield* store.transaction(
     Effect.gen(function* () {
       const repo = yield* NotificationsRepo;
       const event = yield* repo.lockEvent(workspaceId, id);
-      // A retried run after `fanned_out` still restarts queued sends: the earlier
-      // afterCommit may have been lost with its process.
+      // A retried run after `fanned_out` still restarts queued sends and release wakes: the
+      // earlier afterCommit may have been lost with its process.
       const next =
         event.status === "pending" || event.status === "fanning_out"
           ? yield* fanoutLocked(event)
           : event;
       const rows = yield* repo.deliveriesOfEvent(workspaceId, id);
+      const releaseAt = new Set<string>();
       for (const row of rows) {
         if (row.status === "queued")
           yield* store.afterCommit(jobs.startDispatch(workspaceId, row.id));
+        // Deferred rows wake their release at the quiet window's end (ADR-0011).
+        if (row.status === "deferred" && row.deliverAfter !== null) releaseAt.add(row.deliverAfter);
       }
+      for (const after of releaseAt) yield* store.afterCommit(timers.release(after));
       return next.status;
     }),
   );
@@ -549,18 +555,21 @@ export const reconcileStaleAlerts = Effect.fn("reconcileStaleAlerts")(function* 
 });
 
 /**
- * Quiet-hours release (ADR-0011, digest sweep): `deferred` rows whose `deliverAfter` has passed
- * become `queued` and their dispatch starts after commit; from then on the ADR-0009 outbox
- * rules apply (J3 at claim, OutboxReconcile). Returns the released rows.
+ * Quiet-hours release (ADR-0011; the release wake and housekeeping's daily pass): `deferred`
+ * rows whose `deliverAfter` has passed become `queued` and their dispatch starts after commit;
+ * from then on the ADR-0009 outbox rules apply (J3 at claim, OutboxReconcile). A wake passes
+ * its own instant as `notBefore`, so a clock a little behind the timer still releases its rows.
+ * Returns the released rows.
  */
-export const releaseDeferred = Effect.fn("releaseDeferred")(function* () {
+export const releaseDeferred = Effect.fn("releaseDeferred")(function* (notBefore?: string) {
   const store = yield* CoreStore;
   const jobs = yield* AlertJobs;
   const at = yield* nowIso;
+  const cutoff = notBefore !== undefined && Date.parse(notBefore) > Date.parse(at) ? notBefore : at;
   return yield* store.transaction(
     Effect.gen(function* () {
       const repo = yield* NotificationsRepo;
-      const due = yield* repo.findDueDeferred(at);
+      const due = yield* repo.findDueDeferred(cutoff);
       const released: Array<{ workspaceId: WorkspaceId; id: NotificationDeliveryId }> = [];
       for (const candidate of due) {
         const row = yield* repo.lockDelivery(candidate.workspaceId, candidate.id);

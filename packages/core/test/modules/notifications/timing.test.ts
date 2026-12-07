@@ -10,10 +10,11 @@ import {
   Inbox,
   InboxLive,
   StartedAlertJobs,
+  StartedNotificationTimers,
   WorkspaceAlertPreferences,
   WorkspaceAlertPreferencesLive,
 } from "../../../src/modules/notifications";
-import { sendDigests } from "../../../src/modules/notifications/digests";
+import { runDigestWake, sendDigests } from "../../../src/modules/notifications/digests";
 import type { NotificationDeliveryRecord } from "../../../src/modules/notifications/record";
 import { NotificationsRepo } from "../../../src/modules/notifications/repo";
 import { NotificationSettingsRepo } from "../../../src/modules/notifications/settings-repo";
@@ -51,6 +52,8 @@ const MORNING = "2026-12-02T06:00:00.000Z";
 const started = Effect.flatMap(StartedAlertJobs, Ref.get);
 const clearStarted = Effect.flatMap(StartedAlertJobs, (ref) => Ref.set(ref, []));
 const sentEmails = Effect.flatMap(CaptureEmailSender, (c) => Ref.get(c.sent));
+const timers = Effect.flatMap(StartedNotificationTimers, Ref.get);
+const clearTimers = Effect.flatMap(StartedNotificationTimers, (ref) => Ref.set(ref, []));
 
 /** Fans out every started event; returns the deliveries of those events. */
 const fanoutAll = Effect.gen(function* () {
@@ -140,6 +143,181 @@ describe("quiet hours (ADR-0011)", () => {
         expect(again).toEqual([]);
         const sent = yield* steps.deliver(admin.workspaceId, admin.id);
         expect(sent).toBe("sent");
+      }),
+    );
+  });
+});
+
+describe("exact-time notification wakes (ADR-0011)", () => {
+  test("a deferral requests one release wake at deliver_after, which releases the row", async () => {
+    await run(
+      Effect.gen(function* () {
+        const s = yield* setup;
+        yield* quietFor(s.admin.userId);
+        yield* clearTimers;
+        yield* raiseApiKey(s.admin);
+        const all = yield* started;
+        const events = EffectArray.filter(all, (j) => j._tag === "Fanout");
+        const rows = yield* fanoutAll;
+        const admin = Option.getOrUndefined(
+          EffectArray.findFirst(rows, (r) => r.targetAddress === "admin@example.cz"),
+        );
+        if (admin === undefined) return yield* Effect.die("no admin row");
+        const got1 = yield* timers;
+        expect(got1).toEqual([{ _tag: "Release", deliverAfter: MORNING }]);
+        // A fan-out retried after `fanned_out` requests the wake again (a lost start recovers).
+        for (const job of events) yield* steps.fanout(job.workspaceId, job.id);
+        const got2 = yield* timers;
+        expect(got2).toEqual([
+          { _tag: "Release", deliverAfter: MORNING },
+          { _tag: "Release", deliverAfter: MORNING },
+        ]);
+        // The wake passes its own instant, so a clock a second behind still releases the row.
+        yield* clearStarted;
+        yield* TestClock.setTime(Date.parse(MORNING) - 1000);
+        const got3 = yield* steps.releaseDeferred();
+        expect(got3).toEqual([]);
+        const released = yield* steps.releaseDeferred(MORNING);
+        expect(EffectArray.map(released, (r) => r.id)).toEqual([admin.id]);
+        const got4 = yield* started;
+        expect(EffectArray.map(got4, (j) => j.id)).toEqual([admin.id]);
+      }),
+    );
+  });
+
+  test("a switch into daily arms the next 08:00 wake; the wake sends once and arms the next", async () => {
+    await run(
+      Effect.gen(function* () {
+        const s = yield* setup;
+        const inbox = yield* Inbox;
+        yield* clearTimers;
+        yield* inbox.setPreferences(s.admin, {
+          preferences: [
+            {
+              topic: "workspace.api_key_created",
+              channel: "email",
+              enabled: true,
+              digestMode: "daily",
+            },
+          ],
+        });
+        const user = s.admin.userId;
+        const slot = "2026-12-02T07:00:00.000Z";
+        const got5 = yield* timers;
+        expect(got5).toEqual([{ _tag: "Digest", userId: user, kind: "daily", slot }]);
+        yield* TestClock.adjust("1 minute");
+        yield* raiseApiKey(s.admin);
+        yield* fanoutAll;
+        const before = (yield* sentEmails).length;
+        yield* clearTimers;
+        // The wake fires a second early: it still belongs to its slot.
+        yield* TestClock.setTime(Date.parse(slot) - 1000);
+        const first = yield* runDigestWake({ userId: user, kind: "daily", slot });
+        const next = {
+          _tag: "Digest",
+          userId: user,
+          kind: "daily",
+          slot: "2026-12-03T07:00:00.000Z",
+        } as const;
+        expect(first).toBe("sent");
+        const got6 = yield* sentEmails;
+        expect(got6.length).toBe(before + 1);
+        const got7 = yield* timers;
+        expect(got7).toEqual([next]);
+        // A replayed wake for the same slot sends nothing more.
+        yield* TestClock.setTime(Date.parse(slot) + 60_000);
+        const got8 = yield* runDigestWake({ userId: user, kind: "daily", slot });
+        expect(got8).toBe("skipped");
+        // A wake for a slot that is not the user's current one is a no-op that re-arms.
+        yield* clearTimers;
+        const stale = yield* runDigestWake({
+          userId: user,
+          kind: "daily",
+          slot: "2026-12-02T13:00:00.000Z",
+        });
+        expect(stale).toBe("stale");
+        const got9 = yield* sentEmails;
+        expect(got9.length).toBe(before + 1);
+        const got10 = yield* timers;
+        expect(got10).toEqual([next]);
+      }),
+    );
+  });
+
+  test("a time-zone change re-arms the wake; a user out of digest mode is not re-armed", async () => {
+    await run(
+      Effect.gen(function* () {
+        const s = yield* setup;
+        const inbox = yield* Inbox;
+        const user = s.admin.userId;
+        const daily = (enabled: boolean, digestMode: "daily" | "instant") => ({
+          topic: "workspace.api_key_created" as const,
+          channel: "email" as const,
+          enabled,
+          digestMode,
+        });
+        yield* inbox.setPreferences(s.admin, { preferences: [daily(true, "daily")] });
+        yield* clearTimers;
+        yield* inbox.setPreferences(s.admin, { timeZone: "America/New_York" });
+        // 17:30 New York on Tue 2026-12-01 -> Wed 08:00 EST = 13:00Z
+        const nySlot = "2026-12-02T13:00:00.000Z";
+        const got11 = yield* timers;
+        expect(got11).toEqual([{ _tag: "Digest", userId: user, kind: "daily", slot: nySlot }]);
+        // The Prague wake armed before the change is stale at its instant.
+        yield* clearTimers;
+        yield* TestClock.setTime(Date.parse("2026-12-02T07:00:00.000Z"));
+        const old = yield* runDigestWake({
+          userId: user,
+          kind: "daily",
+          slot: "2026-12-02T07:00:00.000Z",
+        });
+        expect(old).toBe("stale");
+        const got12 = yield* timers;
+        expect(got12).toEqual([{ _tag: "Digest", userId: user, kind: "daily", slot: nySlot }]);
+        // Back to instant: the next wake sends nothing and arms nothing.
+        yield* inbox.setPreferences(s.admin, { preferences: [daily(true, "instant")] });
+        yield* clearTimers;
+        yield* TestClock.setTime(Date.parse(nySlot));
+        const got13 = yield* runDigestWake({ userId: user, kind: "daily", slot: nySlot });
+        expect(got13).not.toBe("sent");
+        const got14 = yield* timers;
+        expect(got14).toEqual([]);
+      }),
+    );
+  });
+
+  test("the daily safety net sends a due digest whose wake was lost and re-arms the chain", async () => {
+    await run(
+      Effect.gen(function* () {
+        const s = yield* setup;
+        const inbox = yield* Inbox;
+        yield* inbox.setPreferences(s.admin, {
+          preferences: [
+            {
+              topic: "workspace.api_key_created",
+              channel: "email",
+              enabled: true,
+              digestMode: "daily",
+            },
+          ],
+        });
+        yield* TestClock.adjust("1 minute");
+        yield* raiseApiKey(s.admin);
+        yield* fanoutAll;
+        yield* clearTimers;
+        // Thu 2026-12-03 03:30 Prague: housekeeping finds Wednesday's slot unsent.
+        yield* TestClock.setTime(Date.parse("2026-12-03T02:30:00.000Z"));
+        const got15 = yield* sendDigests();
+        expect(got15).toBe(1);
+        const got16 = yield* timers;
+        expect(got16).toEqual([
+          {
+            _tag: "Digest",
+            userId: s.admin.userId,
+            kind: "daily",
+            slot: "2026-12-03T07:00:00.000Z",
+          },
+        ]);
       }),
     );
   });

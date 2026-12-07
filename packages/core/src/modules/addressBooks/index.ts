@@ -6,6 +6,12 @@ export { FakeRemoteBook, FakeRemoteBookLayer, SecretBoxTest } from "./fakes";
 export type { AddressBookHealthPatch, AddressBookHealthRow } from "./healthRepo";
 export { AddressBookHealthRepo } from "./healthRepo";
 export { AddressBookHealthRepoLive } from "./healthRepoLive";
+export {
+  AddressBookProbeJobs,
+  AddressBookProbeJobsMemory,
+  type ProbeWake,
+  ScheduledProbeWakes,
+} from "./jobs";
 export { AddressBooksLive, makeAddressBooks } from "./layer";
 export { refreshAnchor } from "./live";
 export type {
