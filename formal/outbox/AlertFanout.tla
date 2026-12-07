@@ -34,7 +34,10 @@
 (* reads it (repo.ts findStaleDeliveries), and releaseDeferred moves the  *)
 (* due rows to queued in one transaction and starts their dispatch after  *)
 (* commit. No clock: whether a fan-out lands in a quiet window is a free  *)
-(* choice, and release may fire at any time.                              *)
+(* choice, and release may fire at any time: it stands for the release    *)
+(* wake fan-out requests after commit (NotificationTimers.release at the  *)
+(* window end) and for housekeeping's daily pass, which recovers a lost   *)
+(* wake.                                                                  *)
 (*                                                                         *)
 (* The base config describes the code at b623cd4; each mutant config      *)
 (* flips flags to show that a property can fail.                           *)
@@ -345,10 +348,10 @@ Churn(u) ==
   /\ UNCHANGED relVars /\ UNCHANGED <<hostVars, fanVars, delVars, crashes, dupes, smtpFails>>
 
 (***************************************************************************)
-(* releaseDeferred (steps.ts, digest sweep cron): one transaction locks   *)
-(* each due deferred row, re-checks it is still deferred, writes queued,  *)
-(* and registers afterCommit(startDispatch). No clock: every deferred row *)
-(* counts as due once the cron fires.                                      *)
+(* releaseDeferred (steps.ts; the release wake or daily housekeeping):    *)
+(* one transaction locks each due deferred row, re-checks it is still     *)
+(* deferred, writes queued, and registers afterCommit(startDispatch). No  *)
+(* clock: every deferred row counts as due once a release runs.           *)
 (***************************************************************************)
 Release ==
   /\ rpc = "idle"

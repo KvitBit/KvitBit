@@ -783,7 +783,7 @@
       "skill": "verify-outbox-recurring",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "c603068c",
+      "syncCommit": "206a1d2a",
       "spec": "formal/outbox/OutboxRecurring.tla",
       "config": "formal/outbox/OutboxRecurring.cfg",
       "wideConfig": "formal/outbox/OutboxRecurring_wide.cfg",
@@ -903,7 +903,7 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/recurring/issuance.ts",
-          "sha256": "e65f4453aab2fb4786f210b937c91ad0a00ccb2730d03f302a6534131ceab117"
+          "sha256": "cd8f9247c7e22445778ade0430b72dd18cc1df88a05ca78a9e622b860e004523"
         },
         {
           "path": "packages/core/src/modules/recurring/repo.ts",
@@ -911,7 +911,11 @@
         },
         {
           "path": "packages/core/src/modules/recurring/sweep.ts",
-          "sha256": "257991bf3914ccc2829bad0b3c88fb0ba7b56b037944356ebff68557d05caf33"
+          "sha256": "fccefcebb0f50c6623b913378bc6a3bc021186b51a57459c3807596d03c9c219"
+        },
+        {
+          "path": "packages/core/src/modules/recurring/wakeups.ts",
+          "sha256": "65946f6cdd2287e34117cca1c668c369756d3c5e253d01b4e51dd8fe777b01ba"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/send.ts",
@@ -951,7 +955,7 @@
         },
         {
           "path": "formal/outbox/OutboxRecurring.tla",
-          "sha256": "f29dd6c3d6dc3cacb39737bfc850b96fd986328a85851e19055eaff6db4814a1"
+          "sha256": "5635ff661627fd0cf1d2b53d7ff43873d8192cf787972265c99ccfcb5eeefa58"
         },
         {
           "path": "formal/outbox/OutboxRecurring.cfg",
@@ -1025,7 +1029,11 @@
         "RecurringDocumentLink.link",
         "documents(schedule_id, occurrence) unique key",
         "reconcileStaleDeliveries",
-        "DeliveriesRepo.findStaleQueuedOrSending"
+        "DeliveriesRepo.findStaleQueuedOrSending",
+        "RecurringIssuance.check",
+        "checkWake / wakeStatus (Due, Early, Superseded)",
+        "requestWake (issueLocked advance: afterCommit RecurringWakeups.schedule)",
+        "SweepDecision.revision (sweep.ts decideDue)"
       ],
       "bounds": "base: 1 occurrence, 2 recurring workers, 2 crashes at any crash point, 1 duplicate or stale start, 2 provider failures (5 outcomes incl. outcome_unknown sent/not sent), 2 dispatch attempts per execution; wide (nightly): 2 occurrences, 1 provider failure, 2 attempts; mutants: 1 occurrence (2 for skip-occurrence), 1 crash",
       "assumptions": [
@@ -1033,7 +1041,8 @@
         "DocumentDelivery runs keyed by the delivery id: a start for a live execution attaches to it (J1); modelled as one execution slot per delivery",
         "The base enables the J1a delivery reconcile, reconcileStaleDeliveries (deliveries/steps.ts, 154383a), for queued/sending deliveries; the model has no clock, so the staleness threshold only delays it and it may fire once the delivery's execution is not live. The no-reconcile-* mutants are the code before 154383a",
         "J3 eligibility re-check, pauses, catch-up cap and detach are left out: the document stays sendable and the schedule active",
-        "The provider may accept a message twice (no dedupe assumed); fairness per component: sweep, reconcile, each job execution"
+        "The provider may accept a message twice (no dedupe assumed); fairness per component: sweep, reconcile, each job execution",
+        "RecurringIssuance starts come from exact-time wakes (wakeups.ts requestWake after a schedule write, keyed scheduleId:occurrence:revision; RecurringIssuance.check runs a read-only locked read and ends a wake Superseded or sleeps it Early) and from the daily RecurringSweep with the same key. check only removes starts, so the model's free SweepStart/DupStart over-approximate the wakes; liveness rests on the sweep alone (strong fairness), as in the code. The workflow body (apps/server/src/runtime/recurringWake.ts: durable sleep, check, run) and workflow-key dedupe between wake and sweep are integration and not checked here"
       ],
       "toolVersions": {
         "tla2tools": "1.7.4",
@@ -1045,13 +1054,13 @@
       "skill": "verify-outbox-recurring",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "c603068c",
+      "syncCommit": "206a1d2a",
       "replay": ["formal/outbox/outbox.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/recurring/issuance.ts",
-          "sha256": "e65f4453aab2fb4786f210b937c91ad0a00ccb2730d03f302a6534131ceab117"
+          "sha256": "cd8f9247c7e22445778ade0430b72dd18cc1df88a05ca78a9e622b860e004523"
         },
         {
           "path": "packages/core/src/modules/recurring/repo.ts",
@@ -1059,7 +1068,11 @@
         },
         {
           "path": "packages/core/src/modules/recurring/sweep.ts",
-          "sha256": "257991bf3914ccc2829bad0b3c88fb0ba7b56b037944356ebff68557d05caf33"
+          "sha256": "fccefcebb0f50c6623b913378bc6a3bc021186b51a57459c3807596d03c9c219"
+        },
+        {
+          "path": "packages/core/src/modules/recurring/wakeups.ts",
+          "sha256": "65946f6cdd2287e34117cca1c668c369756d3c5e253d01b4e51dd8fe777b01ba"
         },
         {
           "path": "packages/core/src/modules/documents/deliveries/send.ts",
@@ -1099,7 +1112,7 @@
         },
         {
           "path": "formal/outbox/outbox.replay.test.ts",
-          "sha256": "15567e10c569d89d33569319145334a4ae7f7510392bccce7baf9a2e69e15ae3"
+          "sha256": "e888df3d12aad074f7098054c177237cec80de829a3f10e80c986cf1a4b10ecd"
         }
       ],
       "guardedSymbols": [
@@ -1121,14 +1134,19 @@
         "RecurringDocumentLink.link",
         "documents(schedule_id, occurrence) unique key",
         "reconcileStaleDeliveries",
-        "DeliveriesRepo.findStaleQueuedOrSending"
+        "DeliveriesRepo.findStaleQueuedOrSending",
+        "RecurringIssuance.check",
+        "checkWake / wakeStatus (Due, Early, Superseded)",
+        "requestWake (issueLocked advance: afterCommit RecurringWakeups.schedule)",
+        "SweepDecision.revision (sweep.ts decideDue)"
       ],
       "bounds": "one schedule, TODAY's occurrence, one delivery per run; replays: the happy path, duplicate/concurrent and repeated starts, a same-day second tick, crashes after issue commit, inside the send transaction, before the start hook, after claim (H3: stranded on core's own recovery; recovered by the designed J1a), after the provider accepted, and before giveUp; provider not_accepted / rejected / outcome_unknown",
       "assumptions": [
         "In-memory CoreStore (serialized transactions); Postgres row locks are the pg-contention job's",
         "Crash points use existing seams: a RecurringRepo or DeliveryJobs or EmailSender wrapper that dies, and not running the next step",
         "Recovery tests drive the real reconcileStaleDeliveries (DeliveriesRepo.findStaleQueuedOrSending across Workspaces, then DeliveryJobs.start keyed by the delivery id); the H3 test is a passing recovery test",
-        "The sealed System caller is taken from a RecurringSweep tick (no export of the seal)"
+        "The sealed System caller is taken from a RecurringSweep tick (no export of the seal)",
+        "RecurringIssuance starts come from exact-time wakes (wakeups.ts requestWake after a schedule write, keyed scheduleId:occurrence:revision; RecurringIssuance.check runs a read-only locked read and ends a wake Superseded or sleeps it Early) and from the daily RecurringSweep with the same key. check only removes starts, so the model's free SweepStart/DupStart over-approximate the wakes; liveness rests on the sweep alone (strong fairness), as in the code. The workflow body (apps/server/src/runtime/recurringWake.ts: durable sleep, check, run) and workflow-key dedupe between wake and sweep are integration and not checked here"
       ],
       "toolVersions": {
         "bun": "1.4.2"
@@ -1139,7 +1157,7 @@
       "skill": "verify-outbox-recurring",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "c603068c",
+      "syncCommit": "206a1d2a",
       "spec": "formal/outbox/AlertFanout.tla",
       "config": "formal/outbox/AlertFanout.cfg",
       "mutants": [
@@ -1217,11 +1235,11 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/notifications/emit.ts",
-          "sha256": "7ae7613561d63663089b14288884b2a9d6cb8d882cfa0f576f77da70748688e5"
+          "sha256": "70eac77324c089288771d38dd3e599c07f89496afbf069e576623ce758375878"
         },
         {
           "path": "packages/core/src/modules/notifications/steps.ts",
-          "sha256": "b6219b08432281753d9053e697658aa94555dc7fccff7d7f87d2e65b4336da19"
+          "sha256": "33098ea90ad2e7946f19d7d8df8095f6775dea3818990cec9714f03ce6f621ff"
         },
         {
           "path": "packages/core/src/modules/notifications/jobs.ts",
@@ -1245,11 +1263,11 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "a1058804889e9f9a02e5055dc98f5696ce84634c5ff5a1707a3458f8a7243286"
+          "sha256": "cec7f21bfae41d28f89969a2ec6b58b1718d1682048e0bbaa7a8fb350b505c58"
         },
         {
           "path": "formal/outbox/AlertFanout.tla",
-          "sha256": "6df1d10a8d06ddb55651188878c3ba27d6a7f17225cf5cdd14f53b2627adaa72"
+          "sha256": "3d170a15bbf74a45dc0c056bfb3e3bacd0b1cbcdc8803c1c56550c0017e117d5"
         },
         {
           "path": "formal/outbox/AlertFanout.cfg",
@@ -1325,7 +1343,7 @@
       "skill": "verify-outbox-recurring",
       "tier": 1,
       "kind": "tlc",
-      "syncCommit": "c603068c",
+      "syncCommit": "206a1d2a",
       "spec": "formal/outbox/AlertFanout.tla",
       "config": "formal/outbox/AlertFanout_quiet.cfg",
       "mutants": [
@@ -1353,11 +1371,11 @@
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/notifications/emit.ts",
-          "sha256": "7ae7613561d63663089b14288884b2a9d6cb8d882cfa0f576f77da70748688e5"
+          "sha256": "70eac77324c089288771d38dd3e599c07f89496afbf069e576623ce758375878"
         },
         {
           "path": "packages/core/src/modules/notifications/steps.ts",
-          "sha256": "b6219b08432281753d9053e697658aa94555dc7fccff7d7f87d2e65b4336da19"
+          "sha256": "33098ea90ad2e7946f19d7d8df8095f6775dea3818990cec9714f03ce6f621ff"
         },
         {
           "path": "packages/core/src/modules/notifications/jobs.ts",
@@ -1381,11 +1399,11 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "a1058804889e9f9a02e5055dc98f5696ce84634c5ff5a1707a3458f8a7243286"
+          "sha256": "cec7f21bfae41d28f89969a2ec6b58b1718d1682048e0bbaa7a8fb350b505c58"
         },
         {
           "path": "formal/outbox/AlertFanout.tla",
-          "sha256": "6df1d10a8d06ddb55651188878c3ba27d6a7f17225cf5cdd14f53b2627adaa72"
+          "sha256": "3d170a15bbf74a45dc0c056bfb3e3bacd0b1cbcdc8803c1c56550c0017e117d5"
         },
         {
           "path": "formal/outbox/AlertFanout_quiet.cfg",
@@ -1414,7 +1432,9 @@
         "NotificationsRepo.findStaleDeliveries (queued and sending only)",
         "AlertJobs.startDispatch",
         "CoreStore.afterCommit",
-        "CoreStore.transaction"
+        "CoreStore.transaction",
+        "fanout (afterCommit NotificationTimers.release per deferred deliverAfter)",
+        "releaseDeferred(notBefore) (a release wake counts its own instant)"
       ],
       "bounds": "quiet: 1 host transaction, 1 targeted user, a free per-fan-out choice to defer its rows (the code decides per user), releaseDeferred at any time moving every deferred row (the code moves the due subset and re-checks each locked row; concurrent sweeps are not modelled), 1 crash (host before its hook, fan-out, dispatch at any step, release before its hook), 1 duplicate or stale start, 1 provider failure (6 outcomes), 2 dispatch attempts per execution, 1 membership removal, role change, account deletion or device revoke; 15,767 distinct states; mutants: send-deferred-early as the base, release-no-start with 0 crashes, 0 churn and OutboxReconcile off",
       "assumptions": [
@@ -1426,7 +1446,8 @@
         "Multi-host dedupe and the inbox unique key are covered by outbox.alerts (2 hosts, quiet hours off)",
         "Preferences are left out (every channel enabled); the unknown-topic failed status is left out",
         "The provider may accept a message twice (no dedupe assumed); fairness per component: each host transaction and hook, each workflow execution, the reconcile cron",
-        "workflows.ts NotificationDispatch ends without touching the row when claim returns 'deferred' (fixed after ec19db37 by 0c4a9ebb), matching the model's Claim of a deferred row"
+        "workflows.ts NotificationDispatch ends without touching the row when claim returns 'deferred' (fixed after ec19db37 by 0c4a9ebb), matching the model's Claim of a deferred row",
+        "Release fires at any time with weak fairness: it stands for the release wake fan-out requests after commit (NotificationTimers.release, keyed by the window end; a retried fan-out re-requests it) and for housekeeping's daily releaseDeferred pass (crons.ts notificationDigestSweep), which recovers a lost wake. The wake's notBefore cutoff (clock skew) is timing, left to the replay"
       ],
       "toolVersions": {
         "tla2tools": "1.7.4",
@@ -1438,17 +1459,17 @@
       "skill": "verify-outbox-recurring",
       "tier": 1,
       "kind": "replay",
-      "syncCommit": "c603068c",
+      "syncCommit": "206a1d2a",
       "replay": ["formal/outbox/alerts.replay.test.ts"],
       "timeoutSeconds": 120,
       "coveredFiles": [
         {
           "path": "packages/core/src/modules/notifications/emit.ts",
-          "sha256": "7ae7613561d63663089b14288884b2a9d6cb8d882cfa0f576f77da70748688e5"
+          "sha256": "70eac77324c089288771d38dd3e599c07f89496afbf069e576623ce758375878"
         },
         {
           "path": "packages/core/src/modules/notifications/steps.ts",
-          "sha256": "b6219b08432281753d9053e697658aa94555dc7fccff7d7f87d2e65b4336da19"
+          "sha256": "33098ea90ad2e7946f19d7d8df8095f6775dea3818990cec9714f03ce6f621ff"
         },
         {
           "path": "packages/core/src/modules/notifications/jobs.ts",
@@ -1472,11 +1493,11 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "a1058804889e9f9a02e5055dc98f5696ce84634c5ff5a1707a3458f8a7243286"
+          "sha256": "cec7f21bfae41d28f89969a2ec6b58b1718d1682048e0bbaa7a8fb350b505c58"
         },
         {
           "path": "formal/outbox/alerts.replay.test.ts",
-          "sha256": "0574132248e50fe2579f9fd7e4274dde66b2ac73a4103618b23afe88fc261562"
+          "sha256": "7b47c05c1f73aed5753d2b6d0425c82a3edaa4d6459ac3f5ca1dc2ec79a7da65"
         }
       ],
       "guardedSymbols": [
@@ -1499,7 +1520,9 @@
         "NotificationsRepo.findStaleDeliveries",
         "AlertJobs.startFanout",
         "AlertJobs.startDispatch",
-        "handleNotificationDispatch (claim, dispatch retried while NotificationRetry, give-up)"
+        "handleNotificationDispatch (claim, dispatch retried while NotificationRetry, give-up)",
+        "fanout (afterCommit NotificationTimers.release per deferred deliverAfter)",
+        "releaseDeferred(notBefore) (a release wake counts its own instant)"
       ],
       "bounds": "one Workspace (owner, admin, member, accountant), workspace.api_key_created targeting owner and admin; replays: the happy path, a rolled-back emit, a repeated dedupe key, a duplicate fan-out, crashes before the host hook, before the fan-out hook and after claim, removal, demotion and account deletion after fan-out and after claim, provider not_accepted / rejected / outcome_unknown and give-up",
       "assumptions": [
@@ -1988,7 +2011,7 @@
       "skill": "verify-auth-policy",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "c603068c",
+      "syncCommit": "206a1d2a",
       "command": "bun test --cwd packages/core ./test/policy/can.property.test.ts ./test/store.test.ts ./test/modules/contacts/contacts.test.ts",
       "coveredFiles": [
         {
@@ -2041,7 +2064,7 @@
         },
         {
           "path": "docs/design/core-ports.md",
-          "sha256": "035d428fd9df687e45c9f1bd77606f05309dff5698426aa31e46c319bb512cf6"
+          "sha256": "8567067088cd5f85a8d0ec9820570c05dfd29b2a1cf566ab1452359f09aa481e"
         },
         {
           "path": "docs/design/http-mcp-contracts.md",
@@ -2390,7 +2413,7 @@
       "skill": "verify-deploy-config",
       "tier": 1,
       "kind": "exhaustive",
-      "syncCommit": "a4bcdf18e01ff63ad3561ac34e489e58efe4c849",
+      "syncCommit": "206a1d2a",
       "command": "bun test --cwd apps/server ./test/runtime/deploy-config.exhaustive.test.ts ./test/runtime/google-oauth-config.test.ts",
       "coveredFiles": [
         {
@@ -2443,7 +2466,7 @@
         },
         {
           "path": "apps/server/src/runtime/workflows.ts",
-          "sha256": "a1058804889e9f9a02e5055dc98f5696ce84634c5ff5a1707a3458f8a7243286"
+          "sha256": "cec7f21bfae41d28f89969a2ec6b58b1718d1682048e0bbaa7a8fb350b505c58"
         },
         {
           "path": "infra/alchemy/src/deploy-preflight.ts",
@@ -2459,7 +2482,7 @@
         },
         {
           "path": "infra/alchemy/src/env.ts",
-          "sha256": "934cdb38794c448b3e50f8cb22d56997e6fd39934050e9d87408ef0d18cd8fb5"
+          "sha256": "66122ed3960e98ddf5e79dfaf1a47bd59c6d035c902bb357476c4ccc32109a67"
         },
         {
           "path": "infra/alchemy/src/bootstrap.ts",

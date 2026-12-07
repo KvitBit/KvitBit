@@ -13,6 +13,8 @@
  * recover a claimed delivery and the delivery reconcile does.
  * The job's sealed System caller comes from a RecurringSweep tick (sweep.ts provides it to
  * `start`), since the seal is not exported from any entry point.
+ * A RecurringIssuance exact-time wake (wakeups.ts) is a SweepStart that `check` lets through:
+ * the harness reads the wakes requested after commit and runs `check` then `run` itself.
  */
 
 import { expect, test } from "bun:test";
@@ -30,6 +32,8 @@ import {
   DeliveriesRepo,
   DeliveryJobs,
   RecurringRepo,
+  wakeDueAt,
+  wakeKey,
 } from "../../packages/core/src/index";
 import { deliveryJob, RecurringIssuance } from "../../packages/core/src/runtime";
 import {
@@ -37,6 +41,7 @@ import {
   CoreReposMemory,
   InMemoryCorePorts,
   RecurringRepoMemory,
+  RequestedRecurringWakes,
   StartedDeliveries,
   TestCoreFakes,
 } from "../../packages/core/src/testing/index";
@@ -392,6 +397,47 @@ test("SweepStart after the advance: a second tick the same day starts nothing", 
   expect(r.tick).toHaveLength(0);
   expect(r.runs).toHaveLength(1);
   expect(r.invoices).toBe(1);
+});
+
+test("SweepStart(wake), IssueCommit: the issue commit requests the next wake; the spent wake is Superseded", async () => {
+  const r = await scenario((w) =>
+    Effect.gen(function* () {
+      const issuance = yield* RecurringIssuance;
+      const requested = yield* RequestedRecurringWakes;
+      const [first, ...rest] = yield* Ref.get(requested);
+      if (first === undefined) throw new Error("expected the schedule's wake");
+      const decisions = yield* issuance.sweep(() => Effect.void);
+      const due = yield* issuance.check(first);
+      yield* issuance.run(w.job, first.scheduleId, first.occurrence);
+      const after = yield* Ref.get(requested);
+      const next = after.at(-1);
+      if (next === undefined) throw new Error("expected the advance's wake");
+      return {
+        first,
+        rest,
+        decisions,
+        due,
+        requestedAfter: after.length,
+        next,
+        stale: yield* issuance.check(first),
+        early: yield* issuance.check(next),
+        invoices: yield* invoices(w),
+      };
+    }),
+  );
+  // Templates.schedule requested TODAY's wake after commit; the sweep starts the same key.
+  expect(r.first).toMatchObject({ scheduleId: r.next.scheduleId, occurrence: TODAY });
+  expect(r.rest).toEqual([]);
+  expect(EffectArray.map(r.decisions, wakeKey)).toEqual([wakeKey(r.first)]);
+  expect(r.due).toEqual({ _tag: "Due" });
+  expect(r.invoices).toBe(1);
+  // IssueCommit's advance requested the next occurrence's wake at the new revision.
+  expect(r.requestedAfter).toBe(2);
+  expect(r.next.occurrence).toBe(IsoDate.make("2026-12-23"));
+  expect(r.next.revision).toBeGreaterThan(r.first.revision);
+  // A retried or late start of the spent wake ends without a run; the next one sleeps.
+  expect(r.stale).toEqual({ _tag: "Superseded" });
+  expect(r.early).toEqual({ _tag: "Early", dueAtMs: wakeDueAt(IsoDate.make("2026-12-23")) });
 });
 
 // Crash points -----------------------------------------------------------------------------
