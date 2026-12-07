@@ -3,4 +3,4 @@ preload = ["@kvitbit/effect-ui-jsx/preload"]
 
 [install]
 minimumReleaseAge = 604800
-minimumReleaseAgeExcludes = ["cross-spawn@7.1.2"]
+minimumReleaseAgeExcludes = ["cross-spawn@7.1.2", "minimatch@11.0.10"]
