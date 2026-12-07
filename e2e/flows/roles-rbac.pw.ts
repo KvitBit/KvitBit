@@ -3,6 +3,7 @@ import {
   type Browser,
   type BrowserContext,
   expect,
+  type Locator,
   type Page,
   test,
 } from "@playwright/test";
@@ -57,6 +58,26 @@ const wsPath = (ws: BootstrappedWorkspace) => `/api/v1/workspaces/${ws.id}`;
 const deniedContact = {
   name: `Denied ${env.runId} s.r.o.`,
   address: { country: "CZ", street: "Na Florenci 2116/15", city: "Praha 1", postalCode: "110 00" },
+};
+
+// Same shape as bootstrapIssuedDocument, so only the role gate can refuse it.
+const deniedIssue = (contactId: string) => {
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    input: {
+      kind: "invoice",
+      contact: contactId,
+      currency: "CZK",
+      language: "en",
+      issuedOn: today,
+      taxableSupplyOn: today,
+      due: { on: today },
+      paymentMethod: "bank_transfer",
+      lines: [
+        { description: "Denied", quantity: "1", unit: "ks", unitPrice: "100.00", vat: "standard" },
+      ],
+    },
+  };
 };
 
 // Sends every request at once; one diff lists each rule whose status differs, with its body.
@@ -221,6 +242,19 @@ const expectTeamReadOnly = async (scene: Scene, actor: Actor) => {
 const expectCloseDisabled = async (scene: Scene, actor: Actor) => {
   await openSettings(actor.page, scene.ws, "danger-zone");
   await expect(actor.page.locator("#kb-close-workspace-confirm")).toBeDisabled();
+  await expect(actor.page.locator("#kb-transfer-owner-select button")).toBeDisabled();
+};
+
+const clickAndAwaitPost = async (page: Page, pathSuffix: string, button: Locator) => {
+  await expect(button).toBeEnabled();
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (res) =>
+        res.request().method() === "POST" && new URL(res.url()).pathname.endsWith(pathSuffix),
+    ),
+    button.click(),
+  ]);
+  expect(response.ok(), `${pathSuffix} failed: ${await response.text()}`).toBe(true);
 };
 
 const memberLocksDocumentInUi = async (
@@ -229,17 +263,9 @@ const memberLocksDocumentInUi = async (
 ) => {
   const page = scene.member.page;
   await openDocument(page, scene.ws, doc.id);
-  const lock = hydratedButton(page, "Lock");
-  await expect(lock).toBeEnabled();
-  const [locked] = await Promise.all([
-    page.waitForResponse(
-      (response) =>
-        response.request().method() === "POST" &&
-        new URL(response.url()).pathname.endsWith(`/documents/${doc.id}/lock`),
-    ),
-    lock.click(),
-  ]);
-  expect(locked.ok(), await locked.text()).toBe(true);
+  // Writers see document actions; the accountant's empty check below relies on this testid.
+  await expect(page.locator('[data-testid^="document-action-"]').first()).toBeVisible();
+  await clickAndAwaitPost(page, `/documents/${doc.id}/lock`, hydratedButton(page, "Lock"));
   await expect(roleButton(page, "Lock")).toHaveCount(0);
   await expect(roleButton(page, "Unlock")).toHaveCount(0);
 
@@ -257,8 +283,20 @@ const accountantSeesReadOnlyDocument = async (
   await openDocument(page, scene.ws, doc.id);
   await expect(page.getByText(doc.number).first()).toBeVisible();
   await expect(page.locator('[data-testid^="document-action-"]')).toHaveCount(0);
-  await expect(roleButton(page, "Lock")).toHaveCount(0);
+  // Unlock is the only lock control a locked document can offer (detail.etsx documentActions).
   await expect(roleButton(page, "Unlock")).toHaveCount(0);
+};
+
+// Run after the admin unlocks: an unlocked issued document offers writers Lock.
+const accountantSeesNoLock = async (
+  scene: Scene,
+  doc: { readonly id: string; readonly number: string },
+) => {
+  const page = scene.accountant.page;
+  await openDocument(page, scene.ws, doc.id);
+  await expect(page.getByText(doc.number).first()).toBeVisible();
+  await expect(page.locator('[data-testid^="document-action-"]')).toHaveCount(0);
+  await expect(roleButton(page, "Lock")).toHaveCount(0);
 };
 
 const adminUnlocks = async (scene: Scene, docId: string) => {
@@ -267,15 +305,17 @@ const adminUnlocks = async (scene: Scene, docId: string) => {
   const unlock = hydratedButton(page, "Unlock");
   await expect(unlock).toBeEnabled();
   await unlock.click();
-  await expect(page.locator("#unlock-reason")).toBeVisible();
-  const res = await scene.admin.user.api.post(`${wsPath(scene.ws)}/documents/${docId}/unlock`, {
-    data: { reason: "Admin unlock for RBAC flow" },
-  });
-  expect(res.ok(), `admin unlock failed (${res.status()}): ${await res.text()}`).toBe(true);
+  await page.locator("#unlock-reason").fill("Admin unlock for RBAC flow");
+  const submit = page
+    .locator("#dlg-unlock ui-button:defined")
+    .getByRole("button", { name: "Unlock", exact: true });
+  await clickAndAwaitPost(page, `/documents/${docId}/unlock`, submit);
+  await expect(hydratedButton(page, "Lock")).toBeVisible();
 };
 
-const adminSeesTeamControls = async (scene: Scene) => {
+const adminSeesTeamControls = async (scene: Scene, ids: Ids) => {
   await openSettings(scene.admin.page, scene.ws, "team");
+  await expect(scene.admin.page.getByTestId(`team-member-remove-${ids.member}`)).toBeVisible();
   await expect(scene.admin.page.locator("#kb-invite-email")).toBeVisible();
   await expect(scene.admin.page.locator("#kb-invite-role")).toBeVisible();
 };
@@ -283,6 +323,7 @@ const adminSeesTeamControls = async (scene: Scene) => {
 const ownerSeesCloseEnabled = async (scene: Scene) => {
   await openSettings(scene.owner.page, scene.ws, "danger-zone");
   await expect(scene.owner.page.locator("#kb-close-workspace-confirm")).toBeEnabled();
+  await expect(scene.owner.page.locator("#kb-transfer-owner-select button")).toBeEnabled();
 };
 
 const provision = async (browser: Browser) => {
@@ -346,6 +387,17 @@ test.describe("Roles and access control", () => {
             send: () => scene.accountant.user.api.get(`${wsPath(ws)}/members`),
           },
           {
+            label: "outsider invites",
+            status: 404,
+            send: () =>
+              scene.accountant.user.api.post(`${wsPath(ws)}/invitations`, {
+                data: {
+                  email: syntheticEmail(env.runId, lane, "outsider-invitee"),
+                  role: "member",
+                },
+              }),
+          },
+          {
             label: "anonymous invites",
             status: 401,
             send: () =>
@@ -379,7 +431,7 @@ test.describe("Roles and access control", () => {
           const contact = await bootstrapContact(scene.member.user, ws.id, env, lane);
           const issued = await bootstrapIssuedDocument(scene.member.user, ws.id, contact.id);
           await memberLocksDocumentInUi(scene, issued);
-          return issued;
+          return { ...issued, contactId: contact.id };
         });
 
       await test.step("member is blocked from unlock, settings, team and workspace lifecycle", async () => {
@@ -407,6 +459,23 @@ test.describe("Roles and access control", () => {
             label: "create contact",
             status: 403,
             send: () => api.post(`${wsPath(ws)}/contacts`, { data: deniedContact }),
+          },
+          {
+            label: "issue document",
+            status: 403,
+            send: () =>
+              api.post(`${wsPath(ws)}/documents/issue`, { data: deniedIssue(doc.contactId) }),
+          },
+          {
+            label: "record payment",
+            status: 403,
+            send: () =>
+              api.post(`${wsPath(ws)}/payments`, { data: { target: { document: doc.id } } }),
+          },
+          {
+            label: "create expense",
+            status: 403,
+            send: () => api.post(`${wsPath(ws)}/expenses`, { data: {} }),
           },
           {
             label: "lock document",
@@ -451,9 +520,13 @@ test.describe("Roles and access control", () => {
           "member",
         );
         await adminUnlocks(scene, doc.id);
-        await adminSeesTeamControls(scene);
+        await adminSeesTeamControls(scene, ids);
         await expectCloseDisabled(scene, scene.admin);
         await ownerSeesCloseEnabled(scene);
+      });
+
+      await test.step("accountant gets no Lock on the unlocked document", async () => {
+        await accountantSeesNoLock(scene, doc);
       });
     } finally {
       await Promise.all(contexts.map((context) => context.close()));
