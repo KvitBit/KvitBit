@@ -152,6 +152,14 @@ Base URL: ${origin}/
 
 ${overview}
 
+## When to use Kvitbit
+
+- Create Czech invoices for VAT payers or non-VAT payers. Issue proformas, payment tax documents for VAT advances, or credit notes to correct issued invoices.
+- Look up a Czech company by IČO in ARES, record expenses, or export workspace reports as CSV.
+- Generate invoices with QR Platba for CZK payments or EPC QR for EUR payments when a balance is due and the bank account has an IBAN.
+
+Use [Remote MCP](${origin}${MCP_PATH}) over Streamable HTTP for workspace actions. Authorize the client with OAuth for the target workspace. In a supported browser, sign in and select the workspace to use the available [WebMCP tools](${origin}/docs/mcp.md#webmcp). For programmatic integrations, call the [REST API](${origin}/api/v1/openapi.json) with a scoped API key.
+
 ## Pages
 
 ${Arr.join(
