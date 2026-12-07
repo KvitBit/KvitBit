@@ -18,6 +18,7 @@ import { clientRoot, waitForRender } from "../../testing/client-root";
 import { expoRouterStandIn } from "../../testing/expo-router-stand-in";
 import { TestProviders } from "../../testing/providers";
 import { recordedOverlay } from "../../testing/recorded-overlay";
+import { TestWindowDimensions } from "../../testing/window-dimensions";
 import { WorkspaceProvider } from "../../workspace/workspace-provider";
 import { reactEventHandler } from "./react-event.test-utils";
 import { uiShim } from "./test-ui-shim";
@@ -197,16 +198,47 @@ describe("DocumentsListScreen", () => {
     mock.module("../../ui", () => realUi);
   });
 
-  const renderScreen = (ws = makeWorkspace()) =>
+  const renderScreen = (ws = makeWorkspace(), width = 360) =>
     root.render(
-      <TestProviders locale="en" overlay={overlay}>
-        <ApiProvider token="test-token" origin={server.url.origin}>
-          <WorkspaceProvider workspace={ws} workspaces={[ws]} reload={() => undefined}>
-            <DocumentsRoute />
-          </WorkspaceProvider>
-        </ApiProvider>
-      </TestProviders>,
+      <TestWindowDimensions.Provider value={{ width, height: 800, scale: 2, fontScale: 1 }}>
+        <TestProviders locale="en" overlay={overlay}>
+          <ApiProvider token="test-token" origin={server.url.origin}>
+            <WorkspaceProvider workspace={ws} workspaces={[ws]} reload={() => undefined}>
+              <DocumentsRoute />
+            </WorkspaceProvider>
+          </ApiProvider>
+        </TestProviders>
+      </TestWindowDimensions.Provider>,
     );
+  const WIDE = 900;
+
+  const byTestId = (id: string) =>
+    Option.getOrUndefined(
+      Option.liftPredicate(
+        root.container().querySelector(`[data-testid="${id}"]`),
+        (node): node is HTMLElement => node instanceof HTMLElement,
+      ),
+    );
+  const within = (scope: HTMLElement | undefined, label: string) =>
+    Option.getOrUndefined(
+      Arr.findFirst(
+        [...(scope?.querySelectorAll("button") ?? [])],
+        (node) => node.textContent === label || node.getAttribute("aria-label") === label,
+      ),
+    );
+  const pressed = (id: string) => byTestId(id)?.getAttribute("aria-pressed");
+  const tap = (id: string) => act(async () => reactEventHandler(byTestId(id) ?? null, "onClick")());
+  const lastQuery = () =>
+    EffectRecord.fromEntries(new URL(Str.slice(4)(requests.at(-1) ?? ""), server.url).searchParams);
+  const waitForQuery = (expected: Record<string, string>, label: string) =>
+    waitFor(() => {
+      const actual = lastQuery();
+      const keys = EffectRecord.keys(expected);
+      return (
+        EffectRecord.keys(actual).length === keys.length + 1 &&
+        Arr.every(keys, (key) => actual[key] === expected[key])
+      );
+    }, label);
 
   test("renders documents with formatted amounts, badges and quick create actions", async () => {
     await renderScreen();
@@ -259,47 +291,203 @@ describe("DocumentsListScreen", () => {
     expect(Arr.some(requests, (r) => Str.includes("text=Beta")(r))).toBe(true);
   });
 
-  test("uses all filters from a document route and clears them together", async () => {
-    const href = Routes.toPath(
-      {
-        _tag: "Documents",
-        ws: WS_SLUG,
-        query: {
-          text: "Gamma + Co",
-          kind: "proforma",
-          status: "draft",
-          settlement: "unpaid",
-          overdue: false,
-          contact: ContactId.make(SECOND_CONTACT_ID),
-          from: IsoDate.make("2026-11-01"),
-          to: IsoDate.make("2026-11-30"),
+  test.each(["wide", "compact"] as const)(
+    "uses all filters from a document route and clears them together (%s)",
+    async (layout) => {
+      const href = Routes.toPath(
+        {
+          _tag: "Documents",
+          ws: WS_SLUG,
+          query: {
+            text: "Gamma + Co",
+            kind: "proforma",
+            status: "draft",
+            settlement: "unpaid",
+            overdue: false,
+            contact: ContactId.make(SECOND_CONTACT_ID),
+            from: IsoDate.make("2026-11-01"),
+            to: IsoDate.make("2026-11-30"),
+          },
         },
-      },
-      "/",
-    );
-    mockParams = EffectRecord.fromEntries(new URL(href, server.url).searchParams);
-    mockParams["contact"] = [SECOND_CONTACT_ID, "ignored-duplicate"];
+        "/",
+      );
+      mockParams = EffectRecord.fromEntries(new URL(href, server.url).searchParams);
+      mockParams["contact"] = [SECOND_CONTACT_ID, "ignored-duplicate"];
 
-    await renderScreen();
-    await waitFor(() => row(SECOND_ROW_ID) !== null, "scoped document list");
-    expect(row(FIRST_ROW_ID)).toBeNull();
-    const query = new URL(Str.slice(4)(requests[0] ?? ""), server.url).searchParams;
-    expect(EffectRecord.fromEntries(query)).toEqual({
-      text: "Gamma + Co",
-      kind: "proforma",
-      status: "draft",
-      settlement: "unpaid",
-      overdue: "false",
-      contact: SECOND_CONTACT_ID,
-      from: "2026-11-01",
-      to: "2026-11-30",
-      limit: "50",
-    });
+      await renderScreen(makeWorkspace(), layout === "wide" ? WIDE : 360);
+      await waitFor(() => row(SECOND_ROW_ID) !== null, "scoped document list");
+      expect(row(FIRST_ROW_ID)).toBeNull();
+      const query = new URL(Str.slice(4)(requests[0] ?? ""), server.url).searchParams;
+      expect(EffectRecord.fromEntries(query)).toEqual({
+        text: "Gamma + Co",
+        kind: "proforma",
+        status: "draft",
+        settlement: "unpaid",
+        overdue: "false",
+        contact: SECOND_CONTACT_ID,
+        from: "2026-11-01",
+        to: "2026-11-30",
+        limit: "50",
+      });
+
+      // Contact and period come only from links, so they surface as removable chips.
+      const summary =
+        layout === "wide"
+          ? byTestId("documents-filter-kind")?.textContent
+          : byTestId("documents-filters-open-count")?.textContent;
+      expect(summary).toBe(layout === "wide" ? "Type: Proforma invoices" : "5");
+      expect(byTestId("documents-filter-remove-contact")?.getAttribute("aria-label")).toBe(
+        "Remove filter Contact",
+      );
+      expect(byTestId("documents-filter-remove-period")?.textContent).toBe("Period");
+      await tap("documents-filter-remove-period");
+      await waitFor(() => lastQuery()["from"] === undefined, "period chip removed");
+      expect(lastQuery()).toEqual({
+        text: "Gamma + Co",
+        kind: "proforma",
+        status: "draft",
+        settlement: "unpaid",
+        overdue: "false",
+        contact: SECOND_CONTACT_ID,
+        limit: "50",
+      });
+      expect(byTestId("documents-filter-remove-period")).toBeUndefined();
+      if (layout === "wide") {
+        await click(button("Clear filters"));
+      } else {
+        await tap("documents-filters-open");
+        await tap("documents-filters-reset");
+        await waitForQuery({ text: "Gamma + Co" }, "sheet reset keeps search");
+        await click(button("Clear"));
+      }
+      await waitFor(() => row(FIRST_ROW_ID) !== null, "unfiltered document list");
+      expect(lastQuery()).toEqual({ limit: "50" });
+    },
+  );
+
+  test("wide layout uses an inline bar with picker pills, an overdue toggle and clear", async () => {
+    await renderScreen(makeWorkspace(), WIDE);
+    await waitFor(() => row(FIRST_ROW_ID) !== null, "wide list loaded");
+    expect(byTestId("documents-filters-open")).toBeUndefined();
+    expect(byTestId("documents-quick-filters")).toBeUndefined();
+    expect(button("Clear filters")).toBeUndefined();
+    expect(byTestId("documents-filter-kind")?.textContent).toBe("Type: All");
+    expect(pressed("documents-filter-kind")).toBe("false");
+
+    const pick = async (pill: string, choice: string) => {
+      expect(byTestId(pill)?.getAttribute("aria-expanded")).toBe("false");
+      await tap(pill);
+      expect(byTestId(pill)?.getAttribute("aria-expanded")).toBe("true");
+      const sheet = byTestId(`${pill}-sheet`);
+      expect(sheet).toBeDefined();
+      await click(within(sheet, choice));
+      expect(byTestId(`${pill}-sheet`)).toBeUndefined();
+    };
+    await pick("documents-filter-kind", "Invoices");
+    await pick("documents-filter-status", "Issued");
+    await pick("documents-filter-settlement", "Paid");
+    await waitForQuery({ kind: "invoice", status: "issued", settlement: "paid" }, "picker query");
+    expect(byTestId("documents-filter-kind")?.textContent).toBe("Type: Invoices");
+    expect(byTestId("documents-filter-status")?.textContent).toBe("Status: Issued");
+    expect(byTestId("documents-filter-settlement")?.textContent).toBe("Payment: Paid");
+    expect(pressed("documents-filter-kind")).toBe("true");
+
+    await tap("documents-filter-status");
+    await click(within(byTestId("documents-filter-status-sheet"), "Close"));
+    expect(byTestId("documents-filter-status-sheet")).toBeUndefined();
+
+    expect(byTestId("documents-filter-overdue")?.getAttribute("data-tone")).toBe("overdue");
+    await tap("documents-filter-overdue");
+    expect(pressed("documents-filter-overdue")).toBe("true");
+    await waitForQuery(
+      { kind: "invoice", status: "issued", settlement: "paid", overdue: "true" },
+      "overdue query",
+    );
+    await tap("documents-filter-overdue");
+    await waitForQuery({ kind: "invoice", status: "issued", settlement: "paid" }, "overdue off");
 
     await click(button("Clear filters"));
-    await waitFor(() => row(FIRST_ROW_ID) !== null, "unfiltered document list");
-    const cleared = new URL(Str.slice(4)(requests.at(-1) ?? ""), server.url).searchParams;
-    expect(EffectRecord.fromEntries(cleared)).toEqual({ limit: "50" });
+    await waitForQuery({}, "cleared wide filters");
+    expect(byTestId("documents-filter-kind")?.textContent).toBe("Type: All");
+    expect(button("Clear filters")).toBeUndefined();
+  });
+
+  test("compact layout pairs search with a filters sheet, quick chips and removable chips", async () => {
+    await renderScreen();
+    await waitFor(() => row(FIRST_ROW_ID) !== null, "compact list loaded");
+    expect(byTestId("documents-filter-kind")).toBeUndefined();
+    expect(byTestId("documents-filters-open")?.getAttribute("aria-label")).toBe("Filters");
+    expect(byTestId("documents-filters-open-count")).toBeUndefined();
+
+    await act(() => {
+      reactEventHandler(
+        byTestId("documents-search-input") ?? null,
+        "onChange",
+      )({
+        target: { value: "Beta" },
+      });
+    });
+    await waitForQuery({ text: "Beta" }, "compact search");
+    await click(button("Clear"));
+    await waitForQuery({}, "search cleared");
+    expect(button("Clear")).toBeUndefined();
+
+    await tap("documents-quick-unpaid");
+    await tap("documents-quick-overdue");
+    await tap("documents-quick-draft");
+    await tap("documents-quick-proforma");
+    await waitForQuery(
+      { settlement: "unpaid", overdue: "true", status: "draft", kind: "proforma" },
+      "quick filters on",
+    );
+    expect(byTestId("documents-filters-open-count")?.textContent).toBe("4");
+    expect(pressed("documents-quick-overdue")).toBe("true");
+    expect(byTestId("documents-quick-overdue")?.getAttribute("data-tone")).toBe("overdue");
+    await tap("documents-quick-proforma");
+    await waitForQuery({ settlement: "unpaid", overdue: "true", status: "draft" }, "toggle off");
+    expect(pressed("documents-quick-proforma")).toBe("false");
+    expect(byTestId("documents-filters-open-count")?.textContent).toBe("3");
+
+    await tap("documents-filters-open");
+    const sheet = byTestId("documents-filters-sheet");
+    expect(sheet).toBeDefined();
+    await click(within(sheet, "Invoices"));
+    await click(within(sheet, "Partially paid"));
+    await waitForQuery(
+      { settlement: "partially_paid", overdue: "true", status: "draft", kind: "invoice" },
+      "sheet edits",
+    );
+    expect(pressed("documents-quick-unpaid")).toBe("false");
+    const kindChip = byTestId("documents-filter-remove-kind");
+    expect(kindChip?.textContent).toBe("Invoices");
+    expect(kindChip?.getAttribute("aria-label")).toBe("Remove filter Invoices");
+    expect(kindChip?.getAttribute("data-kind")).toBe("remove");
+    expect(byTestId("documents-filter-remove-settlement")?.textContent).toBe("Partially paid");
+    expect(byTestId("documents-filter-remove-status")).toBeUndefined();
+    const strip = [...(byTestId("documents-quick-filters")?.children ?? [])];
+    expect(strip[0]?.getAttribute("data-testid")).toBe("documents-filter-remove-kind");
+    await waitFor(
+      () => byTestId("documents-filters-apply")?.textContent === "Show 2 documents",
+      "exact result count",
+    );
+
+    await tap("documents-filter-remove-kind");
+    await waitForQuery(
+      { settlement: "partially_paid", overdue: "true", status: "draft" },
+      "removed kind chip",
+    );
+    expect(byTestId("documents-filter-remove-kind")).toBeUndefined();
+
+    await tap("documents-filters-reset");
+    await waitForQuery({}, "sheet reset");
+    expect(byTestId("documents-filters-reset")).toBeUndefined();
+    expect(byTestId("documents-filters-open-count")).toBeUndefined();
+    await tap("documents-filters-apply");
+    expect(byTestId("documents-filters-sheet")).toBeUndefined();
+
+    await tap("documents-filters-open");
+    await click(within(byTestId("documents-filters-sheet"), "Close"));
+    expect(byTestId("documents-filters-sheet")).toBeUndefined();
   });
 
   test.each(["route query", "workspace"] as const)(

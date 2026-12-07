@@ -10,6 +10,12 @@ export const documents = {
   "documents.list.filter.settlement": "Payment",
   "documents.list.filter.overdue": "Overdue only",
   "documents.list.filter.contact": "Contact",
+  "documents.list.filter.title": "Filters",
+  "documents.list.filter.remove": "Remove filter {label}",
+  "documents.list.filter.showResults": {
+    one: "Show {count} document",
+    other: "Show {count} documents",
+  },
   "documents.list.column.number": "Number",
   "documents.list.column.contact": "Contact",
   "documents.list.column.issued": "Issued",

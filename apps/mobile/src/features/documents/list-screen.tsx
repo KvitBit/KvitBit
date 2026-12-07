@@ -4,25 +4,16 @@ import { canImportData } from "@kvitbit/ui-port/view-models";
  * filters, quick create (invoice, proforma, credit note), badges, and tabular currency amounts.
  */
 
-import type {
-  DocumentKind,
-  DocumentSettlement,
-  DocumentStatus,
-  Locale,
-  WorkspaceSummary,
-} from "@kvitbit/domain/contract";
+import type { Locale, WorkspaceSummary } from "@kvitbit/domain/contract";
 import { cleanFilters, describeError, filterHash } from "@kvitbit/ui-port/api";
 import { documentRowTitle, formatDate, formatMoney } from "@kvitbit/ui-port/format";
-import { enumKey, type Translator } from "@kvitbit/ui-port/i18n";
+import type { Translator } from "@kvitbit/ui-port/i18n";
 import { DocumentListQuery } from "@kvitbit/ui-port/view-models";
 import * as Arr from "effect/Array";
-import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
-import * as Str from "effect/String";
 import { router, useLocalSearchParams } from "expo-router";
 import { FilePlus2, Lock, Plus, Search } from "lucide-react-native";
 import type { ReactNode } from "react";
-import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useI18n } from "../../i18n/i18n-provider";
 import { navigate, param } from "../../navigation/routes";
@@ -31,23 +22,20 @@ import {
   Banner,
   Button,
   Card,
-  type Choice,
   EmptyState,
   ListRow,
   ListSkeleton,
   RemoteView,
   Screen,
-  SegmentedChoice,
-  SwitchRow,
-  TextField,
   useOverlay,
 } from "../../ui";
 import { useWorkspace } from "../../workspace/workspace-provider";
 import { documentStatusBadge, kindBadge, settlementBadge } from "./badges";
 import type { DocumentSummaryView } from "./codecs";
+import { useDocumentFilters } from "./list-filter-state";
+import { DocumentFilterBar } from "./list-filters";
 import { useDocumentPages } from "./list-pages";
 
-type FilterValue<T extends string> = T | "all";
 type DocumentListParams = Partial<Record<keyof DocumentListQuery, string | string[]>>;
 type NewDocumentKind = "invoice" | "proforma" | "credit_note";
 
@@ -79,61 +67,6 @@ export function DocumentsListScreen() {
   );
 }
 
-function useDocumentFilters(initialQuery: DocumentListQuery) {
-  const [search, setSearch] = useState(initialQuery.text ?? "");
-  const [kind, setKind] = useState<FilterValue<DocumentKind>>(initialQuery.kind ?? "all");
-  const [status, setStatus] = useState<FilterValue<DocumentStatus>>(initialQuery.status ?? "all");
-  const [settlement, setSettlement] = useState<FilterValue<DocumentSettlement>>(
-    initialQuery.settlement ?? "all",
-  );
-  const [overdue, setOverdue] = useState(initialQuery.overdue);
-  const [routeFilters, setRouteFilters] = useState(() =>
-    cleanFilters({ contact: initialQuery.contact, from: initialQuery.from, to: initialQuery.to }),
-  );
-
-  const trimmedSearch = Str.trim(search);
-
-  const query = useMemo<DocumentListQuery>(
-    () =>
-      cleanFilters({
-        ...routeFilters,
-        text: trimmedSearch,
-        kind: kind === "all" ? undefined : kind,
-        status: status === "all" ? undefined : status,
-        settlement: settlement === "all" ? undefined : settlement,
-        overdue,
-      }),
-    [routeFilters, trimmedSearch, kind, status, settlement, overdue],
-  );
-  const hasFilters =
-    EffectRecord.keys<string, DocumentListQuery[keyof DocumentListQuery]>(query).length > 0;
-
-  const clearFilters = () => {
-    setSearch("");
-    setKind("all");
-    setStatus("all");
-    setSettlement("all");
-    setOverdue(undefined);
-    setRouteFilters({});
-  };
-
-  return {
-    query,
-    hasFilters,
-    clearFilters,
-    search,
-    setSearch,
-    kind,
-    setKind,
-    status,
-    setStatus,
-    settlement,
-    setSettlement,
-    overdue,
-    setOverdue,
-  };
-}
-
 function DocumentsList({
   workspace,
   initialQuery,
@@ -143,53 +76,13 @@ function DocumentsList({
 }) {
   const { t, locale, local, text: resolveText } = useI18n();
   const overlay = useOverlay();
-  const {
-    query,
-    hasFilters,
-    clearFilters,
-    search,
-    setSearch,
-    kind,
-    setKind,
-    status,
-    setStatus,
-    settlement,
-    setSettlement,
-    overdue,
-    setOverdue,
-  } = useDocumentFilters(initialQuery);
+  const filters = useDocumentFilters(initialQuery);
+  const { query, hasFilters, clearFilters } = filters;
   const list = useDocumentPages({ workspaceId: workspace.id, query });
   const canWrite = workspace.role !== "accountant";
 
-  const kindChoices: ReadonlyArray<Choice<FilterValue<DocumentKind>>> = [
-    { value: "all", label: t("common.state.all") },
-    { value: "invoice", label: t(enumKey({ name: "documentKindPlural", value: "invoice" })) },
-    { value: "proforma", label: t(enumKey({ name: "documentKindPlural", value: "proforma" })) },
-    {
-      value: "payment_tax_document",
-      label: t(enumKey({ name: "documentKindPlural", value: "payment_tax_document" })),
-    },
-    {
-      value: "credit_note",
-      label: t(enumKey({ name: "documentKindPlural", value: "credit_note" })),
-    },
-  ];
-
-  const statusChoices: ReadonlyArray<Choice<FilterValue<DocumentStatus>>> = [
-    { value: "all", label: t("common.state.all") },
-    { value: "draft", label: t(enumKey({ name: "documentStatus", value: "draft" })) },
-    { value: "issued", label: t(enumKey({ name: "documentStatus", value: "issued" })) },
-    { value: "cancelled", label: t(enumKey({ name: "documentStatus", value: "cancelled" })) },
-  ];
-
-  const settlementChoices: ReadonlyArray<Choice<FilterValue<DocumentSettlement>>> = [
-    { value: "all", label: t("common.state.all") },
-    { value: "unpaid", label: t(enumKey({ name: "settlement", value: "unpaid" })) },
-    { value: "partially_paid", label: t(enumKey({ name: "settlement", value: "partially_paid" })) },
-    { value: "paid", label: t(enumKey({ name: "settlement", value: "paid" })) },
-    { value: "overpaid", label: t(enumKey({ name: "settlement", value: "overpaid" })) },
-    { value: "credited", label: t(enumKey({ name: "settlement", value: "credited" })) },
-  ];
+  const resultCount =
+    list.state._tag === "Ready" && !list.hasMore ? list.state.value.length : undefined;
 
   const openNew = (newKind: NewDocumentKind) => {
     if (newKind === "credit_note") {
@@ -218,48 +111,7 @@ function DocumentsList({
     >
       <DocumentCreateActions canWrite={canWrite} openNew={openNew} t={t} local={local} />
 
-      <Card>
-        <TextField
-          label={t("common.action.search")}
-          placeholder={t("documents.list.search")}
-          value={search}
-          onChangeText={setSearch}
-          testID="documents-search-input"
-          trailing={
-            search !== "" ? (
-              <Button kind="text" label={t("common.action.clear")} onPress={() => setSearch("")} />
-            ) : null
-          }
-        />
-        <SegmentedChoice
-          label={t("common.field.type")}
-          value={kind}
-          choices={kindChoices}
-          onChange={setKind}
-        />
-        <SegmentedChoice
-          label={t("documents.list.filter.status")}
-          value={status}
-          choices={statusChoices}
-          onChange={setStatus}
-        />
-        <SegmentedChoice
-          label={t("documents.list.filter.settlement")}
-          value={settlement}
-          choices={settlementChoices}
-          onChange={setSettlement}
-        />
-        <SwitchRow
-          label={t("documents.list.filter.overdue")}
-          value={overdue === true}
-          onChange={(checked) => setOverdue(checked ? true : undefined)}
-        />
-        {hasFilters && (
-          <View className="items-end">
-            <Button kind="text" label={t("common.action.clearFilters")} onPress={clearFilters} />
-          </View>
-        )}
-      </Card>
+      <DocumentFilterBar filters={filters} t={t} resultCount={resultCount} />
 
       <RemoteView
         state={list.state}

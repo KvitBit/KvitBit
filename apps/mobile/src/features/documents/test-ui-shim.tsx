@@ -14,6 +14,7 @@ import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Str from "effect/String";
 import { type ReactNode, useState } from "react";
+import { useWindowSizeClass } from "../../ui/layout";
 import { useOverlay } from "../../ui/overlay";
 import { RemoteView } from "../../ui/remote-view";
 import { contentMaxWidth, space, touchTarget } from "../../ui/tokens";
@@ -365,7 +366,114 @@ function Text(props: { readonly children?: ReactNode; readonly testID?: string }
   return <span data-testid={props.testID}>{props.children}</span>;
 }
 
+function SearchField(props: {
+  readonly label: string;
+  readonly value: string;
+  readonly onChangeText: (value: string) => void;
+  readonly clearLabel: string;
+  readonly placeholder?: string;
+  readonly testID?: string;
+}) {
+  return (
+    <div>
+      <input
+        aria-label={props.label}
+        data-testid={props.testID}
+        value={props.value}
+        placeholder={props.placeholder}
+        onChange={(e) => props.onChangeText(e.target.value)}
+      />
+      {props.value !== "" && (
+        <button type="button" aria-label={props.clearLabel} onClick={() => props.onChangeText("")}>
+          {props.clearLabel}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function FilterChip(props: {
+  readonly label: string;
+  readonly selected: boolean;
+  readonly onPress: () => void;
+  readonly tone?: "neutral" | "overdue";
+  readonly kind?: "toggle" | "picker" | "remove";
+  readonly expanded?: boolean;
+  readonly accessibilityLabel?: string;
+  readonly testID?: string;
+}) {
+  return (
+    <button
+      type="button"
+      data-testid={props.testID}
+      data-tone={props.tone ?? "neutral"}
+      data-kind={props.kind ?? "toggle"}
+      aria-expanded={props.kind === "picker" ? props.expanded === true : undefined}
+      aria-label={props.accessibilityLabel ?? props.label}
+      aria-pressed={props.selected}
+      onClick={props.onPress}
+    >
+      {props.label}
+    </button>
+  );
+}
+
+function FilterMenuButton(props: {
+  readonly label: string;
+  readonly count: number;
+  readonly onPress: () => void;
+  readonly testID?: string;
+}) {
+  return (
+    <button
+      type="button"
+      data-testid={props.testID}
+      aria-label={props.label}
+      onClick={props.onPress}
+    >
+      {props.count > 0 && (
+        <span data-testid={`${props.testID ?? "filters"}-count`}>{props.count}</span>
+      )}
+    </button>
+  );
+}
+
+function FilterChipRow(props: { readonly children: ReactNode; readonly testID?: string }) {
+  return <div data-testid={props.testID}>{props.children}</div>;
+}
+
+function FilterSheet(props: {
+  readonly visible: boolean;
+  readonly title: string;
+  readonly closeLabel: string;
+  readonly onClose: () => void;
+  readonly headerAction?: ReactNode;
+  readonly footer?: ReactNode;
+  readonly children: ReactNode;
+  readonly testID?: string;
+}) {
+  if (!props.visible) return null;
+  return (
+    <div role="dialog" aria-label={props.title} data-testid={props.testID}>
+      <span>{props.title}</span>
+      {props.headerAction}
+      <button type="button" aria-label={props.closeLabel} onClick={props.onClose}>
+        {props.closeLabel}
+      </button>
+      {props.children}
+      {props.footer}
+    </div>
+  );
+}
+
 export const uiShim = {
+  ChoiceList: SegmentedChoice,
+  FilterChip,
+  FilterChipRow,
+  FilterMenuButton,
+  FilterSheet,
+  SearchField,
+  useWindowSizeClass,
   Button,
   CurrencySelect,
   IconButton,
