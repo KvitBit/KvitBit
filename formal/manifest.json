@@ -327,7 +327,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/compose.ts",
-          "sha256": "ddb80584be7f07072489aae7ab531aa8aaae5234110d2767454b870d4626412a"
+          "sha256": "ba00d2c76cdd7f40e96157bab2535f577f1286d5e49dce7f0d90c0b37980791a"
         },
         {
           "path": "formal/lifecycle/DocumentLifecycle.tla",
@@ -480,7 +480,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/compose.ts",
-          "sha256": "ddb80584be7f07072489aae7ab531aa8aaae5234110d2767454b870d4626412a"
+          "sha256": "ba00d2c76cdd7f40e96157bab2535f577f1286d5e49dce7f0d90c0b37980791a"
         },
         {
           "path": "formal/lifecycle/lifecycle.replay.test.ts",
@@ -2366,7 +2366,7 @@
         },
         {
           "path": "packages/core/src/modules/documents/compose.ts",
-          "sha256": "ddb80584be7f07072489aae7ab531aa8aaae5234110d2767454b870d4626412a"
+          "sha256": "ba00d2c76cdd7f40e96157bab2535f577f1286d5e49dce7f0d90c0b37980791a"
         },
         {
           "path": "packages/core/src/modules/documents/reports.ts",
