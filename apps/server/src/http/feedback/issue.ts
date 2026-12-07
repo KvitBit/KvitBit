@@ -263,7 +263,6 @@ const uploadFeedbackScreenshots = Effect.fnUntraced(function* (
   screenshots: ReadonlyArray<FeedbackScreenshotUpload>,
 ) {
   const repositoryId = yield* lookupRepositoryId(client, config);
-  if (repositoryId === undefined) return;
   const uploads: UploadedScreenshot[] = [];
   for (const screenshot of screenshots) {
     const uploaded = yield* uploadFeedbackScreenshot(client, config, repositoryId, screenshot);
