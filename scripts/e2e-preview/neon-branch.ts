@@ -30,6 +30,10 @@ class NeonApiError extends Schema.TaggedError<NeonApiError, { readonly brand: un
   { message: Schema.String },
 ) {}
 
+const createdBranchId = Schema.decodeUnknownOption(
+  Schema.Struct({ branch: Schema.Struct({ id: Schema.NonEmptyString }) }),
+);
+
 const normalizeNeonUri = (rawUri: string): string => {
   const parsed = new URL(rawUri);
   // Strip channel_binding so JS Postgres clients that don't implement SCRAM-SHA-256-PLUS connect over TLS.
@@ -118,7 +122,11 @@ export const createBranch = Effect.fn("NeonBranch.create")(function* (
     endpoints: [{ type: "read_write" }],
   }).pipe(Neon.Retry.none);
 
-  const branchId = created.branch.id;
+  const decoded = createdBranchId(created);
+  if (Option.isNone(decoded)) {
+    return yield* NeonApiError.make({ message: "Neon create response has no valid branch ID" });
+  }
+  const branchId = decoded.value.branch.id;
   yield* writeGithubOutput([["branch_id", branchId]]);
 
   yield* Effect.forEach(created.operations, (op) => waitForOperation(project_id, op.id), {

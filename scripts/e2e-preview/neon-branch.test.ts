@@ -114,6 +114,32 @@ test("create sends a schema-only request, waits, then fetches both connection UR
   expect(resets).toEqual(["postgresql://test@localhost/neondb?sslmode=require"]);
 });
 
+test("create stops before a connection lookup or schema reset when the branch ID is missing", async () => {
+  const calls: string[] = [];
+  const resets: string[] = [];
+  await expect(
+    withNeon(
+      createBranch("project", (url) =>
+        Effect.sync(() => {
+          resets.push(url);
+        }),
+      ),
+      (url, init) => {
+        calls.push(`${init?.method} ${url.pathname}`);
+        return Response.json({
+          branch: { ...branch("unused", "preview-r1-2"), id: undefined },
+          endpoints: [],
+          operations: [],
+          roles: [],
+          databases: [],
+        });
+      },
+    ),
+  ).rejects.toThrow("Neon create response has no valid branch ID");
+  expect(calls).toEqual(["POST /api/v2/projects/project/branches"]);
+  expect(resets).toEqual([]);
+});
+
 test("create sends a single POST on a transient server error", async () => {
   const calls: string[] = [];
   await expect(
