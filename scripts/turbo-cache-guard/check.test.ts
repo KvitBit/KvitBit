@@ -356,6 +356,34 @@ describe("drift detection on synthetic fixtures", () => {
     });
   });
 
+  test("accepts root script targets outside scripts/ only when turbo inputs cover them", async () => {
+    const run = async (inputs: ReadonlyArray<string>) => {
+      const dir = await makeTempRepo({
+        "package.json": json({
+          name: "fixture",
+          private: true,
+          scripts: {
+            test: "turbo run //#test:scripts",
+            "test:scripts": "bun test scripts/demo e2e/helpers/a.test.ts",
+          },
+        }),
+        "turbo.json": json({ tasks: { "//#test:scripts": { inputs, outputs: [] } } }),
+        "scripts/demo/a.test.ts": "export {};\n",
+        "e2e/helpers/a.test.ts": "export {};\n",
+      });
+      return checkRootScriptTests(dir).pipe(Effect.provide(BunServices.layer), Effect.runPromise);
+    };
+
+    expect((await run(["scripts/demo/**", "e2e/helpers/**"])).issues).toEqual([]);
+    expect((await run(["scripts/demo/**"])).issues).toEqual([
+      {
+        scope: "root-script-tests",
+        message:
+          '//#test:scripts: executes "e2e/helpers/a.test.ts", which is not matched by its turbo.json inputs',
+      },
+    ]);
+  });
+
   test("catches missing TLC/replay checks, missing wide tasks, stale tasks, and missing digest inputs", async () => {
     const files = baseFixture();
     files["formal/manifest.json"] = json({
