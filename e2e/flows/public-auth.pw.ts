@@ -164,8 +164,8 @@ test.describe("Group 1: Public pages & full auth lifecycle", () => {
       await page.locator("#auth-reset-new").fill(nextPassword);
       await page.locator("#auth-reset-confirm").fill(nextPassword);
       await page.locator('button[data-variant="primary"]').first().click();
-      await page.getByRole("main").locator('a[href="/sign-in"]').click();
-      await expect(page).toHaveURL("/sign-in");
+      // A verified account ends the reset signed in on the dashboard (flow 1.6).
+      await expect(page).toHaveURL(signedInUrlPattern);
     });
 
     await test.step("1.5 and 1.9 register a passkey, sign in with it, then delete the account", async () => {

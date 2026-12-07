@@ -2,6 +2,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as Arr from "effect/Array";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import type * as Schema from "effect/Schema";
 import * as Str from "effect/String";
@@ -70,10 +71,9 @@ const runAfterHook = (
   return securityNoticeHook(config).handler(input);
 };
 
-const logged = () => {
+const logged = (message = "auth security notice failed") => {
   const spy = spyOn(console, "log").mockImplementation(() => undefined);
-  return () =>
-    Arr.filter(spy.mock.calls, (call) => Str.includes("auth security notice failed")(String(call)));
+  return () => Arr.filter(spy.mock.calls, (call) => Str.includes(message)(String(call)));
 };
 
 afterEach(() => {
@@ -149,6 +149,58 @@ describe("security notices", () => {
       Promise.reject(new Error("db down")),
     );
     expect(sent).toEqual([]);
+    expect(errors()).toHaveLength(1);
+  });
+});
+
+describe("sign-in after password reset", () => {
+  const resetHook = (config: AuthConfig) => {
+    const options = authOptions(config);
+    const plugin = Arr.findFirst(options.plugins, (p) => p.id === "kvitbit-edge-hooks");
+    const hook = Option.flatMapNullishOr(plugin, (p) => p.hooks.after.at(-1));
+    return { options, hook: Option.getOrThrow(hook) };
+  };
+  const resetRequest = () => new Request("http://localhost:3000/api/auth/reset-password");
+  const afterReset = (
+    hook: ReturnType<typeof resetHook>["hook"],
+    request: Request,
+    createSession: () => Promise<unknown>,
+  ) => {
+    // Better Auth passes the endpoint context; the hook reads only these fields.
+    const input = {
+      path: "/reset-password",
+      request,
+      headers: new Headers(),
+      context: { returned: { status: true }, internalAdapter: { createSession } },
+    };
+    return hook.handler(input);
+  };
+
+  test("only a verified user's committed reset starts a session, once", async () => {
+    const { config } = harness();
+    const { options, hook } = resetHook(config);
+    expect(options.emailAndPassword.revokeSessionsOnPasswordReset).toBe(true);
+    const unverified = resetRequest();
+    await options.emailAndPassword.onPasswordReset(
+      { user: { ...USER, emailVerified: false } },
+      unverified,
+    );
+    const created: Array<string> = [];
+    const createSession = (userId: string) => {
+      created.push(userId);
+      return Promise.reject(new Error("db down"));
+    };
+    const errors = logged("sign-in after password reset failed");
+    await afterReset(hook, unverified, () => createSession("unverified"));
+    expect(created).toEqual([]);
+    const verified = resetRequest();
+    await options.emailAndPassword.onPasswordReset({ user: USER }, verified);
+    await afterReset(hook, verified, () => createSession(USER.id));
+    // The reset committed, so a session failure is logged and the request still succeeds.
+    expect(created).toEqual([USER.id]);
+    expect(errors()).toHaveLength(1);
+    await afterReset(hook, verified, () => createSession("again"));
+    expect(created).toEqual([USER.id]);
     expect(errors()).toHaveLength(1);
   });
 });

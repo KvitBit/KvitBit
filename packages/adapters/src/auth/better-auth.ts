@@ -49,6 +49,7 @@ import {
   getAuthoritativeSessionFromCtx,
   getOAuthState,
 } from "better-auth/api";
+import { setSessionCookie } from "better-auth/cookies";
 import { bearer, genericOAuth, magicLink } from "better-auth/plugins";
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
@@ -612,6 +613,50 @@ export const securityNoticeHook = (config: AuthConfig): AfterHook => ({
   ),
 });
 
+/** Verified users whose reset just committed, keyed by the request `onPasswordReset` saw. */
+type CommittedResets = WeakMap<Request, User>;
+
+const startResetSession = Effect.fn("startResetSession")(function* (
+  ctx: Parameters<typeof getAuthoritativeSessionFromCtx>[0],
+  resetUser: User,
+) {
+  const created = yield* Effect.tryPromise({
+    try: () => ctx.context.internalAdapter.createSession(resetUser.id),
+    catch: (cause) => ({ cause }),
+  });
+  yield* Effect.tryPromise({
+    try: () => setSessionCookie(ctx, { session: created, user: resetUser }),
+    catch: (cause) => ({ cause }),
+  });
+  return created.token;
+});
+
+/**
+ * Signs the user in after a committed `/reset-password` (flow 1.6). Better Auth's endpoint
+ * creates no session and, with `revokeSessionsOnPasswordReset`, has already revoked every other
+ * one, so the fresh session is the only survivor. Only verified users get one (rule A7); a
+ * failure here is logged and leaves the plain `{ status: true }` response, as the reset itself
+ * already committed.
+ */
+export const resetSignInHook = (resets: CommittedResets): AfterHook => ({
+  matcher: (ctx) => ctx.path === "/reset-password",
+  handler: createAuthMiddleware((ctx) => {
+    const { request } = ctx;
+    const resetUser = request === undefined ? undefined : resets.get(request);
+    if (request !== undefined) resets.delete(request);
+    return runAuthPromise(
+      resetUser === undefined
+        ? Effect.void
+        : startResetSession(ctx, resetUser).pipe(
+            Effect.map((token) => ({ status: true, token })),
+            Effect.catch(({ cause }) =>
+              Effect.logError("auth sign-in after password reset failed", { cause }),
+            ),
+          ),
+    );
+  }),
+});
+
 const OPENAI_DISCOVERY_URL = "https://auth.openai.com/.well-known/openid-configuration";
 const MANAGED_OAUTH_PROVIDERS = new Set<string>(OAUTH_PROVIDERS);
 
@@ -898,10 +943,13 @@ const makeEdgeGuards = (config: AuthConfig) =>
     },
   }) satisfies BetterAuthPlugin;
 
-const makeExtraHooks = (config: AuthConfig) =>
+const makeExtraHooks = (config: AuthConfig, resets: CommittedResets) =>
   ({
     id: "kvitbit-edge-hooks",
-    hooks: { before: [...(config.beforeHooks ?? [])], after: [securityNoticeHook(config)] },
+    hooks: {
+      before: [...(config.beforeHooks ?? [])],
+      after: [securityNoticeHook(config), resetSignInHook(resets)],
+    },
   }) satisfies BetterAuthPlugin;
 
 /** Set by the HTTP adapter after resolving the client IP. */
@@ -910,7 +958,8 @@ export const AUTH_CLIENT_IP_HEADER = "x-kvitbit-client-ip";
 /** The Better Auth options `makeAuth` passes; exported for inspection in tests. */
 export const authOptions = (config: AuthConfig) => {
   const guards = makeEdgeGuards(config);
-  const extraHooks = makeExtraHooks(config);
+  const resets: CommittedResets = new WeakMap();
+  const extraHooks = makeExtraHooks(config, resets);
   return {
     appName: "Kvitbit",
     baseURL: config.baseURL,
@@ -933,8 +982,12 @@ export const authOptions = (config: AuthConfig) => {
       // No session until the address is verified (rule A7).
       requireEmailVerification: true,
       sendResetPassword: (data, request) => config.sendResetPassword(data, request),
-      onPasswordReset: (data, request) =>
-        notifySecurity(config, { event: "password_changed", user: data.user }, request),
+      // Revokes every other session when a reset commits; `resetSignInHook` then adds this one.
+      revokeSessionsOnPasswordReset: true,
+      onPasswordReset: (data, request) => {
+        if (request !== undefined && data.user.emailVerified) resets.set(request, data.user);
+        return notifySecurity(config, { event: "password_changed", user: data.user }, request);
+      },
     },
     emailVerification: {
       sendOnSignUp: true,
