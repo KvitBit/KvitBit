@@ -222,11 +222,15 @@ test.describe("Group 1: Public pages & full auth lifecycle", () => {
       }
 
       await page.goto("/account/danger", { waitUntil: "domcontentloaded" });
+      const deleteButton = page.getByRole("button", { name: "Delete my account" });
       await page.locator("#kb-delete-account-confirm").fill("DELETE");
+      await expect(deleteButton).toBeDisabled();
+      await page.locator("#kb-delete-account-confirm").fill(email);
+      await expect(deleteButton).toBeEnabled();
       const deletion = page.waitForResponse(
         (response) => new URL(response.url()).pathname === "/api/auth/delete-user",
       );
-      await page.getByRole("button", { name: "Delete my account" }).click();
+      await deleteButton.click();
       expect((await deletion).ok()).toBe(true);
       const session = await page.request.get("/api/auth/get-session");
       expect(await session.json()).toBeNull();

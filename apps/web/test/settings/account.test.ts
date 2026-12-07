@@ -16,6 +16,9 @@ import { mockWire, run } from "../public/wire";
 import { ctxFor, DEMO_USER, DEMO_WORKSPACE, renderPath, signedIn } from "../support";
 
 const lockedInAppPattern = /id="kb-notif-document\.delivery_failed-in_app"[^>]*disabled/;
+// Match the attribute, not the `disabled:` utility classes on the button.
+const disabledDeleteSubmitPattern =
+  /<button[^>]* disabled(?:="")?>(?:Delete my account|Smazat můj účet)/;
 const disabledRemoveButtonPattern = /<button[^>]*disabled[^>]*>Remove<\/button>/;
 const isNamedOperation = Schema.is(Schema.Struct({ name: Schema.String }));
 
@@ -875,7 +878,7 @@ describe("Account & Security page (Screen 22)", () => {
     }
   });
 
-  test("blocks Account deletion while sole owner of an open workspace and requires confirm phrase", async () => {
+  test("blocks Account deletion while sole owner of an open workspace and requires confirm email", async () => {
     const route: Account.Route = { _tag: "Account", tab: "danger" };
     // Default signedIn session owns a 1-member workspace (jana-osvc) -> shows blocker
     const blockedCtx = ctxFor({ route, locale: "en" });
@@ -896,7 +899,7 @@ describe("Account & Security page (Screen 22)", () => {
     let { model } = Account.init(route, clearCtx);
     model = Account.update(
       model,
-      Account.Message.ChangedDeleteConfirm({ value: "DELETE" }),
+      Account.Message.ChangedDeleteConfirm({ value: DEMO_USER.email }),
       clearCtx,
     ).model;
     const del = Account.update(model, Account.Message.ClickedDeleteAccount(), clearCtx);
@@ -904,6 +907,88 @@ describe("Account & Security page (Screen 22)", () => {
 
     const done = Account.update(del.model, Account.Message.DeletedAccount(), clearCtx);
     expect(done.outMessage).toEqual({ _tag: "SignedOut" });
+  });
+
+  describe("delete confirmation by own email", () => {
+    const route: Account.Route = { _tag: "Account", tab: "danger" };
+    const clearCtx = (locale: "en" | "cs") =>
+      ctxFor({
+        route,
+        locale,
+        session: {
+          _tag: "SignedIn",
+          user: { ...DEMO_USER },
+          workspaces: [{ ...DEMO_WORKSPACE, memberCount: 3 }],
+        },
+      });
+    const submit = (typed: string, ctx: ReturnType<typeof clearCtx>) => {
+      const { model } = Account.init(route, ctx);
+      const typedModel = Account.update(
+        model,
+        Account.Message.ChangedDeleteConfirm({ value: typed }),
+        ctx,
+      ).model;
+      return Account.update(typedModel, Account.Message.ClickedDeleteAccount(), ctx);
+    };
+
+    test("deletes when the typed text is the user's email, ignoring case and surrounding whitespace", () => {
+      const ctx = clearCtx("en");
+      for (const typed of [
+        DEMO_USER.email,
+        `  ${DEMO_USER.email}\n`,
+        Str.toUpperCase(DEMO_USER.email),
+      ]) {
+        expect(submit(typed, ctx).commands?.length).toBe(1);
+      }
+    });
+
+    test("stays inert for the old confirmation words, another email, or an empty value", () => {
+      for (const locale of ["en", "cs"] as const) {
+        const ctx = clearCtx(locale);
+        for (const typed of [
+          "DELETE",
+          "SMAZAT",
+          "",
+          "someone.else@example.cz",
+          `${DEMO_USER.email}x`,
+          Str.replace("@", " @")(DEMO_USER.email),
+        ]) {
+          const result = submit(typed, ctx);
+          expect(result.commands).toBeUndefined();
+          expect(result.model.danger.deleting).toBe(false);
+        }
+      }
+    });
+
+    test("never confirms without a signed-in user", () => {
+      const ctx = ctxFor({ route, locale: "en", session: { _tag: "Anonymous" } });
+      expect(submit("", ctx).commands).toBeUndefined();
+      expect(submit("DELETE", ctx).commands).toBeUndefined();
+    });
+
+    test("names the user's email in the field label and keeps the button disabled until it matches", async () => {
+      const render = (ctx: ReturnType<typeof clearCtx>, model: Account.Model) =>
+        renderText((send) => Account.view(model, ctx, send));
+      const expected = [
+        ["en", `Type your email address ${DEMO_USER.email} to delete your account`],
+        ["cs", `Pro smazání účtu napište svou e-mailovou adresu ${DEMO_USER.email}`],
+      ] as const;
+      await Promise.all(
+        Arr.map(expected, async ([locale, label]) => {
+          const ctx = clearCtx(locale);
+          const { model } = Account.init(route, ctx);
+          const html = await render(ctx, model);
+          expect(html).toContain(label);
+          expect(html).toMatch(disabledDeleteSubmitPattern);
+          const typed = Account.update(
+            model,
+            Account.Message.ChangedDeleteConfirm({ value: Str.toUpperCase(DEMO_USER.email) }),
+            ctx,
+          ).model;
+          expect(await render(ctx, typed)).not.toMatch(disabledDeleteSubmitPattern);
+        }),
+      );
+    });
   });
 
   test("places Save profile in the Profile card header in cs and en", async () => {

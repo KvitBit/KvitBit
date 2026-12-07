@@ -47,6 +47,7 @@ export function AccountScreen(props: {
     initialName: user?.name ?? "",
     tab: props.tab,
     userId: user?.id,
+    userEmail: user?.email,
   });
   const { busy, errorBanner, setErrorBanner, handleSignOut } = feedback;
   const { loadPasskeys } = passkeys;
@@ -540,11 +541,12 @@ function AccountDanger({
   const { t, text } = useI18n();
   const {
     workspaces,
-    deletePhrase,
-    setDeletePhrase,
+    deleteEmail,
+    setDeleteEmail,
     deletePassword,
     setDeletePassword,
-    expectedPhrase,
+    expectedEmail,
+    confirmed,
     handleDeleteAccount,
   } = form;
   return (
@@ -572,10 +574,11 @@ function AccountDanger({
         </RemoteView>
 
         <TextField
-          label={t("account.danger.confirm", { phrase: expectedPhrase })}
-          value={deletePhrase}
-          onChangeText={setDeletePhrase}
-          autoCapitalize="characters"
+          label={t("account.danger.confirm", { email: expectedEmail })}
+          value={deleteEmail}
+          onChangeText={setDeleteEmail}
+          autoCapitalize="none"
+          keyboardType="email-address"
           disabled={busy}
           testID="delete-account-phrase"
         />
@@ -593,7 +596,7 @@ function AccountDanger({
           icon={Trash2}
           label={t("account.danger.submit")}
           onPress={handleDeleteAccount}
-          disabled={Str.trim(deletePhrase) !== expectedPhrase}
+          disabled={!confirmed}
           busy={busy}
           testID="delete-account-submit"
         />

@@ -229,7 +229,6 @@ export const settings = {
     "Your account will be deleted. Workspaces you own must be transferred or closed first.",
   "account.danger.blocked":
     "You are the only owner of {workspace}. Transfer ownership or close it first.",
-  "account.danger.confirm": "Type {phrase} to delete your account",
-  "account.danger.confirmPhrase": "DELETE",
+  "account.danger.confirm": "Type your email address {email} to delete your account",
   "account.danger.submit": "Delete my account",
 } as const satisfies EnSection;
