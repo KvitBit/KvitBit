@@ -35,7 +35,8 @@ class SkillDigestFailed extends Schema.TaggedError<
 
 const skillName = "kvitbit-invoicing";
 const skillPath = `/.well-known/agent-skills/${skillName}/SKILL.md`;
-const skillDescription = "Work with invoices, contacts, and expenses in a Kvitbit workspace.";
+const skillDescription =
+  "Use this skill when asked to draft a Czech invoice or proforma, look up a company by IČO in ARES, or track expenses in a Kvitbit workspace. For general bookkeeping outside Kvitbit, use the relevant accounting resources.";
 const cardType = "application/mcp-server-card+json";
 const legacyCardPath = "/.well-known/mcp/server-card.json";
 const cardCors = {
@@ -52,6 +53,12 @@ description: ${skillDescription}
 ---
 
 # Kvitbit invoicing
+
+## When to use this skill
+
+Use this skill when the user asks to work in Kvitbit, for example "draft a Czech VAT invoice", "create a proforma", "look up this IČO in ARES", or "record this expense". For general bookkeeping or work in another accounting app, use the resources for that task.
+
+## Draft an invoice
 
 1. Use [the MCP documentation](${origin}/docs/mcp.md) to connect to \`${origin}${MCP_PATH}\` and request the scopes needed for the task.
 2. Confirm the workspace and look up the contact. Use ARES to check Czech company details when you have an IČO.
