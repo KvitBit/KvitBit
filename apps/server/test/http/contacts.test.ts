@@ -46,10 +46,36 @@ const post = (body: typeof contact, headers: Record<string, string> = {}) => {
 };
 
 describe("contacts group", () => {
+  test.each([
+    ["application/json", 422, "Invalid"],
+    ["text/plain", 415, "UnsupportedMediaType"],
+  ] as const)(
+    "returns structured JSON for invalid %s requests",
+    async (contentType, status, tag) => {
+      const response = await h.fetch(base, {
+        method: "POST",
+        headers: { ...as.mobile(owner), "content-type": contentType },
+        body: "{",
+      });
+      expect(response.status).toBe(status);
+      expect(response.headers.get("content-type")).toContain("application/json");
+      expect(await response.json()).toMatchObject({
+        _tag: tag,
+        code: tag,
+        message: expect.any(String),
+      });
+    },
+  );
+
   test("oversized JSON without Content-Length returns 413", async () => {
     const res = await post({ ...contact, name: Str.repeat(1024 * 1024)("x") });
     expect(res.status).toBe(413);
-    expect(await res.json()).toEqual({ _tag: "PayloadTooLarge", limitBytes: 1024 * 1024 });
+    expect(await res.json()).toMatchObject({
+      _tag: "PayloadTooLarge",
+      code: "PayloadTooLarge",
+      message: expect.any(String),
+      limitBytes: 1024 * 1024,
+    });
   });
 
   test("create answers 201 with ETag and Location; get echoes the ETag", async () => {
@@ -96,11 +122,17 @@ describe("contacts group", () => {
     };
     const missing = await put({});
     expect(missing.status).toBe(428);
-    expect(await missing.json()).toEqual({ _tag: "PreconditionRequired" });
+    expect(await missing.json()).toMatchObject({
+      _tag: "PreconditionRequired",
+      code: "PreconditionRequired",
+      message: expect.any(String),
+    });
     const stale = await put({ "if-match": `"${created.revision + 5}"` });
     expect(stale.status).toBe(412);
-    expect(await stale.json()).toEqual({
+    expect(await stale.json()).toMatchObject({
       _tag: "PreconditionFailed",
+      code: "PreconditionFailed",
+      message: expect.any(String),
       currentRevision: created.revision,
     });
     expect(stale.headers.get("etag")).toBe(`"${created.revision}"`);

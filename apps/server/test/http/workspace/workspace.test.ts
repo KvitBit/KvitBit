@@ -97,14 +97,20 @@ describe("workspace group", () => {
 
     const missing = await req("/issuing-entity", "PATCH", patch);
     expect(missing.status).toBe(428);
-    expect(await missing.json()).toEqual({ _tag: "PreconditionRequired" });
+    expect(await missing.json()).toMatchObject({
+      _tag: "PreconditionRequired",
+      code: "PreconditionRequired",
+      message: expect.any(String),
+    });
 
     const stale = await req("/issuing-entity", "PATCH", patch, {
       "if-match": `"${cur.revision + 9}"`,
     });
     expect(stale.status).toBe(412);
-    expect(await stale.json()).toEqual({
+    expect(await stale.json()).toMatchObject({
       _tag: "PreconditionFailed",
+      code: "PreconditionFailed",
+      message: expect.any(String),
       currentRevision: cur.revision,
     });
     expect(stale.headers.get("etag")).toBe(`"${cur.revision}"`);
@@ -254,8 +260,10 @@ describe("workspace group", () => {
       },
     });
     expect(apiKeyRes.status).toBe(401);
-    expect(await apiKeyRes.json()).toEqual({
+    expect(await apiKeyRes.json()).toMatchObject({
       _tag: "Unauthorized",
+      code: "Unauthorized",
+      message: expect.any(String),
       reason: "credential_not_allowed",
     });
 
@@ -263,8 +271,10 @@ describe("workspace group", () => {
     await h.run(TestClock.setTime(TEST_NOW + 5 * 60 * 1000 + 1));
     const staleRes = await req("/close", "POST", { confirmName: "Alfa s.r.o." });
     expect(staleRes.status).toBe(401);
-    expect(await staleRes.json()).toEqual({
+    expect(await staleRes.json()).toMatchObject({
       _tag: "Unauthorized",
+      code: "Unauthorized",
+      message: expect.any(String),
       reason: "reauthentication_required",
     });
 

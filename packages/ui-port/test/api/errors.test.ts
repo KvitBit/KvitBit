@@ -40,6 +40,17 @@ describe("toUiError", () => {
     expect(toUiError(UiError.offline)).toBe(UiError.offline);
   });
 
+  test("keeps the request ID from a structured internal error", () => {
+    expect(
+      toUiError({
+        _tag: "InternalError",
+        code: "InternalError",
+        message: "An unexpected server error occurred.",
+        requestId: "request-id",
+      }),
+    ).toEqual(UiError.unexpected(500, "request-id"));
+  });
+
   test("transport errors are Offline, other client errors Unexpected", () => {
     const request = HttpClientRequest.get("https://x.test/");
     const transport = new HttpClientError.HttpClientError({

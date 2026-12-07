@@ -525,6 +525,7 @@ const viewBankAccountTable = (
                       })}
                       small={true}
                       variant={"ghost"}
+                      testId={`bank-account-make-default-${b.id}`}
                       onClick={send(Message.ClickedMakeBankDefault({ id: b.id }))}
                     />,
                   ]
@@ -534,12 +535,14 @@ const viewBankAccountTable = (
                 label={t.t("common.action.edit")}
                 small={true}
                 variant={"ghost"}
+                testId={`bank-account-edit-${b.id}`}
                 onClick={send(Message.ClickedEditBank({ id: b.id }))}
               />
               <Button
                 label={t.t("common.action.remove")}
                 small={true}
                 variant={"danger"}
+                testId={`bank-account-remove-${b.id}`}
                 onClick={send(Message.ClickedAskRemoveBank({ id: b.id }))}
               />
             </div>
@@ -913,6 +916,7 @@ const viewBrandingImages = (
                     {t.t("common.action.upload")}
                     <input
                       type="file"
+                      data-testid={`branding-${kind}-file-input`}
                       use={(builder) => builder.attr("accept", "image/png,image/jpeg")}
                       class={"sr-only"}
                       onChange={({ files }) =>
@@ -1080,6 +1084,7 @@ const viewNumberingList = (
                               label={t.t("settings.numbering.makeDefault")}
                               small={true}
                               variant={"ghost"}
+                              testId={`numbering-series-make-default-${s.id}`}
                               onClick={send(Message.ClickedMakeSeriesDefault({ id: s.id }))}
                             />,
                           ]
@@ -1089,6 +1094,7 @@ const viewNumberingList = (
                         label={t.t("common.action.edit")}
                         small={true}
                         variant={"ghost"}
+                        testId={`numbering-series-edit-${s.id}`}
                         onClick={send(Message.ClickedEditSeries({ id: s.id }))}
                       />
                     </div>
@@ -1576,6 +1582,7 @@ const viewTeamMembers = (
                       label={t.t("common.action.remove")}
                       small={true}
                       variant={"danger"}
+                      testId={`team-member-remove-${m.userId}`}
                       onClick={send(Message.ClickedAskRemoveMember({ userId: m.userId }))}
                     />
                   ) : (
@@ -1685,12 +1692,14 @@ const viewTeamInvitations = (
                         label={t.t("common.action.resend")}
                         small={true}
                         variant={"ghost"}
+                        testId={`team-invitation-resend-${i.id}`}
                         onClick={send(Message.ClickedResendInvite({ id: i.id }))}
                       />
                       <Button
                         label={t.t("common.action.revoke")}
                         small={true}
                         variant={"danger"}
+                        testId={`team-invitation-revoke-${i.id}`}
                         onClick={send(Message.ClickedRevokeInvite({ id: i.id }))}
                       />
                     </div>
@@ -1889,6 +1898,7 @@ const viewApiKeyList = (
                         label={t.t("common.action.revoke")}
                         small={true}
                         variant={"danger"}
+                        testId={`api-key-revoke-${k.id}`}
                         onClick={send(Message.ClickedAskRevokeApiKey({ id: k.id }))}
                       />
                     ) : (
@@ -2110,6 +2120,7 @@ const viewConnectedAppsList = (
                         label={t.t("common.action.revoke")}
                         small={true}
                         variant={"danger"}
+                        testId={`connected-app-revoke-${g.grantId}`}
                         onClick={send(Message.ClickedAskRevokeApp({ grantId: g.grantId }))}
                       />
                     ) : (

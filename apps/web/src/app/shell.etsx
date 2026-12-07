@@ -243,7 +243,11 @@ const Switcher = ({ model, ctx, send }: ChromeProps): Markup<RunApi> => {
           value="create-workspace"
           as-child
         >
-          <a class={ui.menuItem} href={href({ _tag: "Onboarding" })}>
+          <a
+            class={ui.menuItem}
+            data-testid="workspace-switcher-create"
+            href={href({ _tag: "Onboarding" })}
+          >
             <Icon name="plus" />
             {tr(ctx).t("shell.workspaceSwitcher.create")}
           </a>

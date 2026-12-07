@@ -299,6 +299,66 @@ describe("OpenAPI (section 3.7)", () => {
     }
   });
 
+  test("all operation errors declare structured JSON and keep their tags", () => {
+    const variants = Schema.is(Schema.Struct({ anyOf: Schema.Array(Schema.Unknown) }));
+    const typed = Schema.is(
+      Schema.Struct({
+        properties: Schema.Struct({
+          _tag: Schema.Unknown,
+          code: Schema.Struct({ type: Schema.Literal("string") }),
+          message: Schema.Struct({ type: Schema.Literal("string") }),
+        }),
+        required: Schema.Array(Schema.String),
+      }),
+    );
+    const isRef = Schema.is(Schema.Struct({ $ref: Schema.String }));
+    const resolve = <A>(schema: A) =>
+      isRef(schema)
+        ? spec.components.schemas[Str.replace("#/components/schemas/", "")(schema.$ref)]
+        : schema;
+    const readSchema = Schema.is(
+      Schema.Struct({
+        content: Schema.Struct({
+          "application/json": Schema.Struct({ schema: Schema.Unknown }),
+        }),
+      }),
+    );
+    for (const path of Record.values(spec.paths)) {
+      for (const operation of Record.values<string, unknown>(path)) {
+        if (!(Predicate.isObject(operation) && Predicate.isObject(operation["responses"])))
+          continue;
+        for (const [status, response] of Record.toEntries(operation["responses"])) {
+          if (Number(status) < 400) continue;
+          const schema = readSchema(response)
+            ? response.content["application/json"].schema
+            : undefined;
+          const resolved = resolve(schema);
+          for (const variant of variants(resolved) ? resolved.anyOf : [resolved]) {
+            const shape = resolve(variant);
+            expect(typed(shape) ? shape.required : []).toEqual(
+              expect.arrayContaining(["_tag", "code", "message"]),
+            );
+          }
+        }
+      }
+    }
+  });
+
+  test("documents transport errors on operations that can return them", () => {
+    const configPath = Option.getOrUndefined(Record.get(spec.paths, "/api/v1/config"));
+    const contactsPath = Option.getOrUndefined(
+      Record.get(spec.paths, "/api/v1/workspaces/{workspaceId}/contacts"),
+    );
+    const config = configPath?.get?.responses;
+    const contacts = contactsPath?.post?.responses;
+    expect(config?.[500]).toBeDefined();
+    expect(config?.[415]).toBeUndefined();
+    expect(config?.[426]).toBeUndefined();
+    expect(contacts?.[415]).toBeDefined();
+    expect(contacts?.[426]).toBeDefined();
+    expect(contacts?.[500]).toBeDefined();
+  });
+
   test("operationId is <group>.<endpoint>", () => {
     const expected: Array<string> = [];
     HttpApi.reflect(Api, {

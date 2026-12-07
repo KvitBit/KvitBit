@@ -1915,6 +1915,7 @@ const renderAttachmentViewer = (
                   {tr.t("expenses.detail.addFiles")}
                   <input
                     class={"absolute inset-0 cursor-pointer opacity-0"}
+                    data-testid="expense-detail-file-input"
                     type="file"
                     {...{ accept: ALLOWED_MIME_TYPES }}
                     onChange={({ files }) => send(Message.SelectedDetailFiles({ files }))}
@@ -2164,6 +2165,7 @@ const viewExpenseList = (
               <input
                 class={"absolute inset-0 size-full cursor-pointer opacity-0"}
                 aria-label={tr.t("expenses.capture.files")}
+                data-testid="expense-capture-file-input"
                 type="file"
                 {...{ accept: ALLOWED_MIME_TYPES }}
                 {...{ multiple: "" }}
@@ -2266,6 +2268,7 @@ const viewExpenseCapture = (
           {tr.t("expenses.capture.files")}
           <input
             class={"absolute inset-0 cursor-pointer opacity-0"}
+            data-testid="expense-capture-empty-file-input"
             type="file"
             {...{ accept: ALLOWED_MIME_TYPES }}
             {...{ multiple: "" }}

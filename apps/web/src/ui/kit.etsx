@@ -121,6 +121,7 @@ export const LinkButton = (o: {
   readonly href: string;
   readonly variant?: ButtonVariant;
   readonly small?: boolean;
+  readonly testId?: string | undefined;
   readonly class?: string;
 }): Markup => {
   const variant = o.variant ?? "secondary";
@@ -136,6 +137,7 @@ export const LinkButton = (o: {
         )}
         data-row-primary={o["data-row-primary"]}
         data-variant={variant}
+        data-testid={o.testId}
         href={o.href}
       >
         {o.label}

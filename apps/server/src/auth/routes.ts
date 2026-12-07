@@ -4,10 +4,12 @@
  * per http-mcp-contracts section 1 & 6.2 and board agreement #889).
  */
 
-import { AUTH_CLIENT_IP_HEADER } from "@kvitbit/adapters/auth";
-import type { OAuthProviderId } from "@kvitbit/api-contract";
+import { API_KEY_PLUGIN_PATHS, AUTH_CLIENT_IP_HEADER, type Auth } from "@kvitbit/adapters/auth";
+import { makeApiErrorBody, type OAuthProviderId } from "@kvitbit/api-contract";
+import * as Arr from "effect/Array";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
+import * as FindMyWay from "effect/http/FindMyWay";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
@@ -16,7 +18,9 @@ import * as EffectRecord from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
 import * as SqlClient from "effect/sql/SqlClient";
+import { isJsonMediaType, isOAuthProtocolPath } from "../http/apiPaths";
 import { HttpConfig } from "../http/config";
+import { preserveOAuthError } from "../http/edge/apiErrors";
 import { JSON_BODY_MAX_BYTES } from "../http/edge/middleware";
 import { ORIGIN_SECRET_HEADER } from "../http/edge/originSecret";
 import { RateLimiter } from "../http/edge/RateLimiter";
@@ -32,6 +36,7 @@ import { fromAuthPromise, withDrizzleSqlContext } from "./drizzleBridge";
 import { makeOAuthMobileHandler } from "./googleMobile";
 
 const bodyTooLarge = { BodyTooLarge: true };
+const leadingSlashes = Str.replace(/^\/+/, "/");
 const METHODS_WITHOUT_BODY = new Set(["GET", "HEAD"]);
 
 const isString = Schema.is(Schema.String);
@@ -74,7 +79,7 @@ const toWebRequest = Effect.fn("toAuthWebRequest")(function* (
 });
 
 const oversized = HttpServerResponse.jsonUnsafe(
-  { _tag: "PayloadTooLarge", limitBytes: JSON_BODY_MAX_BYTES },
+  makeApiErrorBody(413, { _tag: "PayloadTooLarge", limitBytes: JSON_BODY_MAX_BYTES }),
   { status: 413 },
 );
 
@@ -113,6 +118,82 @@ export const fromWebResponse = Effect.fn("fromAuthWebResponse")(function* (
   return HttpServerResponse.fromWeb(response);
 });
 
+const authMethods = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] as const;
+
+const authRoutes = (auth: Auth, enabled: ReadonlySet<OAuthProviderId>) => {
+  const routes = FindMyWay.make<true>(FindMyWay.strictConfig);
+  const endpointSchema = Schema.Struct({
+    path: Schema.String,
+    options: Schema.Struct({
+      method: Schema.Union([Schema.String, Schema.Array(Schema.String)]),
+      metadata: Schema.optional(Schema.Struct({ SERVER_ONLY: Schema.optional(Schema.Boolean) })),
+    }),
+  });
+  const isEndpoint = Schema.is(endpointSchema);
+  const disabled = new Set(API_KEY_PLUGIN_PATHS);
+  for (const endpoint of EffectRecord.values(auth.api)) {
+    const metadata = { path: endpoint.path, options: endpoint.options };
+    if (
+      !isEndpoint(metadata) ||
+      metadata.options.metadata?.SERVER_ONLY === true ||
+      disabled.has(metadata.path)
+    )
+      continue;
+    // This server does not enable Better Auth’s deferred session refresh.
+    const method = metadata.path === "/get-session" ? "GET" : metadata.options.method;
+    routes.on(method, `/api/auth${metadata.path}`, true);
+  }
+  if (enabled.size > 0) {
+    for (const prefix of ["/api/auth/google-mobile", "/api/auth/oauth-mobile"] as const) {
+      routes.on("GET", `${prefix}/start`, true);
+      routes.on("POST", `${prefix}/prepare`, true);
+      routes.on("POST", `${prefix}/exchange`, true);
+    }
+  }
+
+  return routes;
+};
+
+const discardWebBody = Effect.fnUntraced(function* (response: Response) {
+  const body = response.body;
+  if (body !== null) yield* fromAuthPromise(() => body.cancel()).pipe(Effect.ignore);
+});
+
+const withMethodFallback = Effect.fnUntraced(function* (
+  routes: FindMyWay.Router<true>,
+  response: Response,
+  method: string,
+  path: string,
+) {
+  if (response.status !== 405 && response.status !== 404) return response;
+  const match = routes.find(method, path);
+  if (match !== undefined) return response;
+  const allowed = Arr.filter(authMethods, (candidate) => Boolean(routes.find(candidate, path)));
+  if (allowed.length === 0) return response;
+  const headers = new Headers(response.headers);
+  headers.set("allow", Arr.join(allowed, ", "));
+  if (response.status === 405) return new Response(response.body, { status: 405, headers });
+  headers.delete("content-length");
+  yield* discardWebBody(response);
+  return new Response(null, { status: 405, headers });
+});
+
+const discardReplacedAuthBody = Effect.fnUntraced(function* (response: Response, path: string) {
+  if (response.status < 400 || response.body === null) return response;
+  const isJson = isJsonMediaType(response.headers.get("content-type"));
+  if (isOAuthProtocolPath(path) && response.headers.has("www-authenticate")) return response;
+  if (isJson && (response.status !== 500 || isOAuthProtocolPath(path))) return response;
+  yield* discardWebBody(response);
+  return new Response(null, { status: response.status, headers: response.headers });
+});
+
+const shouldPreserveOAuth = (response: Response, path: string) =>
+  isOAuthProtocolPath(path) &&
+  response.status !== 405 &&
+  response.status !== 429 &&
+  (isJsonMediaType(response.headers.get("content-type")) ||
+    response.headers.has("www-authenticate"));
+
 /** Registers `/api/auth/*` and both RFC 8414 metadata paths on `HttpRouter`. */
 export const AuthRoutesLive = HttpRouter.use(
   Effect.fn("registerAuthRoutes")(function* (router: HttpRouter.HttpRouter) {
@@ -121,12 +202,13 @@ export const AuthRoutesLive = HttpRouter.use(
     const sql = yield* SqlClient.SqlClient;
     const limiter = yield* RateLimiter;
     const dispatch = makeAuthDispatch(auth, config, sql, limiter);
+    const routeIndex = authRoutes(auth, enabledMobileProviders(config));
 
     const handleAuth = Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
       if (Number(request.headers["content-length"]) > JSON_BODY_MAX_BYTES) return oversized;
 
-      const url = new URL(request.url, config.appOrigin);
+      const url = new URL(leadingSlashes(request.url), config.appOrigin);
       const ip = clientIp(request, config);
       const webReq = yield* toWebRequest(request, url.toString(), ip).pipe(Effect.result);
       if (webReq._tag === "Failure") {
@@ -138,8 +220,10 @@ export const AuthRoutesLive = HttpRouter.use(
           : HttpServerResponse.empty({ status: 400 });
       }
       const webRes = yield* dispatch(webReq.success, url.pathname, ip);
-      return yield* fromWebResponse(
-        webRes,
+      const withAllow = yield* withMethodFallback(routeIndex, webRes, request.method, url.pathname);
+      const response = yield* discardReplacedAuthBody(withAllow, url.pathname);
+      const httpResponse = yield* fromWebResponse(
+        response,
         request.method === "GET" && url.pathname === "/api/auth/get-session"
           ? {
               hasCookie: feedbackSessionCookie(request) !== undefined,
@@ -148,6 +232,9 @@ export const AuthRoutesLive = HttpRouter.use(
             }
           : undefined,
       );
+      return shouldPreserveOAuth(response, url.pathname)
+        ? preserveOAuthError(httpResponse)
+        : httpResponse;
     });
 
     const handleWellKnown = Effect.gen(function* () {

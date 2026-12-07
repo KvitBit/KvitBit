@@ -15,6 +15,7 @@ import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
+import { RequestIdsLive } from "../../../src/http/edge/requestId";
 import {
   assetKey,
   assetMetaKey,
@@ -149,7 +150,7 @@ const makeWebHandler = (
       }),
     ]),
   );
-  return HttpRouter.toWebHandler(app, { disableLogger: true });
+  return HttpRouter.toWebHandler(Layer.merge(app, RequestIdsLive), { disableLogger: true });
 };
 
 const makeUpdateFixture = (overrides: Partial<StoredUpdate> = {}): StoredUpdate => {
@@ -653,6 +654,21 @@ describe("android releases routes", () => {
     try {
       const res = await handler(new Request(`${ORIGIN}/api/mobile/releases/latest`));
       expect(res.status).toBe(404);
+      expect(res.headers.get("content-type")).toContain("application/json");
+      expect(await res.json()).toMatchObject({
+        _tag: "NotFound",
+        code: "NotFound",
+        message: expect.any(String),
+      });
+      const wrongMethod = await handler(
+        new Request(`${ORIGIN}/api/mobile/releases/latest`, { method: "POST" }),
+      );
+      expect(wrongMethod.status).toBe(405);
+      expect(wrongMethod.headers.get("allow")).toBe("GET, HEAD");
+      expect(await wrongMethod.json()).toMatchObject({
+        _tag: "MethodNotAllowed",
+        code: "MethodNotAllowed",
+      });
     } finally {
       await dispose();
     }

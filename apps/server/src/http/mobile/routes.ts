@@ -9,6 +9,7 @@
  *   GET /api/mobile/releases/:version/apk
  *   GET /.well-known/assetlinks.json
  */
+
 import {
   MOBILE_MIN_SUPPORTED_JS_API_VERSION,
   MOBILE_MIN_SUPPORTED_VERSION_CODE,
@@ -24,6 +25,12 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
+import {
+  latestReleaseRoute,
+  mobileAssetRoute,
+  mobileManifestRoute,
+  releaseApkRoute,
+} from "../apiPaths";
 import { MobileConfig, type MobileConfigShape } from "./config";
 import {
   androidPackage,
@@ -301,10 +308,10 @@ export const MobileRoutesLive = HttpRouter.use(
   Effect.fnUntraced(function* (router) {
     const config = yield* MobileConfig;
     const storage = yield* MobileStorage;
-    yield* router.add("GET", "/api/mobile/updates/manifest", handleManifest(config, storage));
-    yield* router.add("GET", "/api/mobile/updates/assets/:sha256", handleUpdateAsset(storage));
-    yield* router.add("GET", "/api/mobile/releases/latest", handleLatestRelease(config, storage));
-    yield* router.add("GET", "/api/mobile/releases/:version/apk", handleReleaseApk(storage));
+    yield* router.add(...mobileManifestRoute, handleManifest(config, storage));
+    yield* router.add(...mobileAssetRoute, handleUpdateAsset(storage));
+    yield* router.add(...latestReleaseRoute, handleLatestRelease(config, storage));
+    yield* router.add(...releaseApkRoute, handleReleaseApk(storage));
     yield* router.add("GET", "/.well-known/assetlinks.json", handleAssetLinks(config));
   }),
 ).pipe(

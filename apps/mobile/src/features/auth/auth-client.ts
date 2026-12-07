@@ -56,19 +56,24 @@ const mapAuthError = (
   context: { readonly notFoundOn400?: boolean } = {},
 ): UiError => {
   const body = jsonObject(response.body);
-  const code =
-    jsonString(body?.["_tag"]) ?? jsonString(body?.["code"]) ?? jsonString(body?.["error"]) ?? "";
+  const tag = jsonString(body?.["_tag"]);
+  const code = jsonString(body?.["code"]) ?? jsonString(body?.["error"]) ?? tag ?? "";
   const upper = Str.toUpperCase(code);
   const msg = Str.toLowerCase(jsonString(body?.["message"]) ?? "");
 
-  if (code === "InvalidBotProof" || upper === "INVALID_BOT_PROOF") {
+  if (tag === "InvalidBotProof" || code === "InvalidBotProof" || upper === "INVALID_BOT_PROOF") {
     return InvalidBotProof.make({});
   }
-  if (response.status === 429 || code === "RateLimited" || upper === "TOO_MANY_REQUESTS") {
+  if (
+    response.status === 429 ||
+    tag === "RateLimited" ||
+    code === "RateLimited" ||
+    upper === "TOO_MANY_REQUESTS"
+  ) {
     const retryAfter = jsonNumber(body?.["retryAfterSeconds"]) ?? 60;
     return RateLimited.make({ retryAfterSeconds: retryAfter });
   }
-  if (response.status === 503 || code === "Unavailable") {
+  if (response.status === 503 || tag === "Unavailable" || code === "Unavailable") {
     return Unavailable.make({ dependency: "database", retryAfterSeconds: 5 });
   }
 
@@ -147,12 +152,12 @@ const parseDate = Fn.flow(
 );
 
 const parsePasskey = Fn.flow(jsonObject, (row) => {
-  const id = jsonString(row?.["id"]);
-  if (id === null) return Option.none<PasskeyView>();
+  const id = Schema.decodeUnknownOption(Schema.String)(row?.["id"]);
+  if (Option.isNone(id)) return Option.none<PasskeyView>();
   const name = jsonString(row?.["name"]);
   return Option.some<PasskeyView>({
-    id,
-    name: name === null || name.length === 0 ? id : name,
+    id: id.value,
+    name: name === null || name.length === 0 ? id.value : name,
     createdAt: parseDate(row?.["createdAt"]),
     deviceType: jsonString(row?.["deviceType"]),
     backedUp: row?.["backedUp"] === true,

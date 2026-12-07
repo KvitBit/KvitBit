@@ -9,6 +9,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpApiScalar from "effect/http-api/HttpApiScalar";
 import * as Layer from "effect/Layer";
 import type * as Types from "effect/Types";
+import { apiDocsRoute, openApiRoute } from "./apiPaths";
 import { HttpConfig } from "./config";
 import { DeprecationHeadersLive } from "./edge/deprecation";
 import { EdgeMiddlewareLive } from "./edge/middleware";
@@ -72,9 +73,7 @@ const ApiGroupsLive = Layer.mergeAll(
   WorkspaceNotificationsGroupLive,
 ).pipe(Layer.provide([DeprecationHeadersLive, EdgeMiddlewareLive, SchemaErrorsLive]));
 
-const openapiPath = `${API_PREFIX}/openapi.json`;
-const docsPath = `${API_PREFIX}/docs`;
-const metadataPaths = new Set<string>([`${API_PREFIX}/config`, openapiPath, docsPath]);
+const metadataPaths = new Set<string>([`${API_PREFIX}/config`, openApiRoute[1], apiDocsRoute[1]]);
 
 const PublicMetadataLimitLive = HttpRouter.middleware(
   Effect.gen(function* () {
@@ -107,6 +106,6 @@ const PublicMetadataLimitLive = HttpRouter.middleware(
 
 /** Registers the HttpApi, OpenAPI document, and public API reference. */
 export const ApiRoutesLive = Layer.merge(
-  HttpApiBuilder.layer(Api, { openapiPath }).pipe(Layer.provide(ApiGroupsLive)),
-  HttpApiScalar.layer(Api, { path: docsPath }),
+  HttpApiBuilder.layer(Api, { openapiPath: openApiRoute[1] }).pipe(Layer.provide(ApiGroupsLive)),
+  HttpApiScalar.layer(Api, { path: apiDocsRoute[1] }),
 ).pipe(Layer.provide(PublicMetadataLimitLive), HttpRouter.provideRequest(Digest.layerWebCrypto));

@@ -5,6 +5,7 @@ export * from "./api-key";
 export * from "./deprecation";
 export * from "./edge";
 export * from "./edge-errors";
+export * from "./error-envelope";
 export * from "./feedback";
 export * from "./groups";
 export * from "./http";

@@ -87,6 +87,7 @@ export type Message = typeof Message.Type;
 
 const local = copy({
   cs: {
+    scopeCaption: "Oprávnění podle oblasti",
     areaColumn: "Oblast",
     readColumn: "Čtení",
     writeColumn: "Zápis",
@@ -95,6 +96,7 @@ const local = copy({
     narrowedHint: "Rozsah oprávnění byl zúžen oproti původní žádosti aplikace.",
   },
   en: {
+    scopeCaption: "Permissions by area",
     areaColumn: "Area",
     readColumn: "Read",
     writeColumn: "Write",
@@ -329,6 +331,7 @@ const scopeTable = (
   rows: ReturnType<typeof ViewModels.ScopePicker.rows>,
 ) => (
   <table class="w-full border-collapse text-xs" data-slot="scope-matrix">
+    <caption class="sr-only">{local(ctx.locale, "scopeCaption")}</caption>
     <thead>
       <tr>
         <th class="border-b border-outline-variant px-2.5 py-2 text-left" {...{ scope: "col" }}>
@@ -588,6 +591,7 @@ const viewImpl = (model: Model, ctx: PageContext, send: Send<Message>): Markup =
                     label={local(ctx.locale, "createWorkspace")}
                     href={href({ _tag: "Onboarding" })}
                     variant="primary"
+                    testId="consent-create-workspace"
                   />
                   <Button
                     label={t.t("mcp.consent.deny")}
