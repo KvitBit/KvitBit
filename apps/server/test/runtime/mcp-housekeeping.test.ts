@@ -23,6 +23,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import {
   DEFAULT_CLUSTER_CRON_RETENTION_MS,
   DEFAULT_REQUEST_LOG_RETENTION_MS,
@@ -130,6 +131,7 @@ test("housekeeping retains consumed confirmations through the request-log replay
       Effect.provide([
         Database,
         ExportJobs,
+        WorkflowEngine.layerMemory,
         MessageStorage.layerNoop,
         MemoryBlobStorage.layer,
         Layer.succeed(AttachmentInventory, { olderThan: () => Stream.empty }),
@@ -185,6 +187,7 @@ test("housekeeping collects only old uncommitted attachments and rolls up closed
       Effect.provide([
         Database,
         ExportJobs,
+        WorkflowEngine.layerMemory,
         MessageStorage.layerNoop,
         LocalDiskBlobStorage.layer({ root }),
         localAttachmentInventory(root),
@@ -223,6 +226,7 @@ test("housekeeping deletes System Notices ended more than 90 days ago", async ()
       Effect.provide([
         Database,
         ExportJobs,
+        WorkflowEngine.layerMemory,
         MessageStorage.layerNoop,
         MemoryBlobStorage.layer,
         Layer.succeed(AttachmentInventory, { olderThan: () => Stream.empty }),
@@ -322,6 +326,7 @@ test("housekeeping prunes old processed ClusterCron history while keeping recent
       Effect.provide([
         SqlClusterStorage,
         ExportJobs,
+        WorkflowEngine.layerMemory,
         MemoryBlobStorage.layer,
         Layer.succeed(AttachmentInventory, { olderThan: () => Stream.empty }),
       ]),

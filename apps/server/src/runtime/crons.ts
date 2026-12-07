@@ -53,12 +53,27 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { loadKvitbitEnv } from "../config-contract";
 import { AttachmentInventory, AttachmentInventoryLive } from "../wiring/attachmentInventory";
+import { pruneCompletedWorkflow } from "./wakeRetention";
 import {
   AddressBookProbeWorkflow,
   DataExportWorkflow,
+  DigestWakeWorkflow,
   MemberInvitationWorkflow,
+  NotificationReleaseWorkflow,
   RecurringIssuanceWorkflow,
 } from "./workflows";
+
+/** Completed exact-time wake executions past retention (every wake re-checks state, J3a). */
+const pruneCompletedWakes = (completedBefore: number) =>
+  Effect.all(
+    [
+      pruneCompletedWorkflow(AddressBookProbeWorkflow, completedBefore),
+      pruneCompletedWorkflow(NotificationReleaseWorkflow, completedBefore),
+      pruneCompletedWorkflow(DigestWakeWorkflow, completedBefore),
+      pruneCompletedWorkflow(RecurringIssuanceWorkflow, completedBefore),
+    ],
+    { concurrency: 1, discard: true },
+  );
 
 /** Default staleness threshold for OutboxReconcile (2 minutes, rule J1a). */
 const DEFAULT_RECONCILE_STALE_MS = 2 * 60 * 1000;
@@ -423,6 +438,14 @@ const runHousekeeping = Effect.fnUntraced(function* (
 
   // 4. Completed ClusterCron messages & replies past retention (prevents unbounded cluster_* growth)
   yield* pruneClusterCronHistory(nowMs - clusterCronRetentionMs);
+  // 4b. Completed exact-time wake executions past the same retention
+  yield* pruneCompletedWakes(nowMs - clusterCronRetentionMs).pipe(
+    Effect.catchCause((cause) =>
+      Cause.hasInterrupts(cause)
+        ? Effect.interrupt
+        : Effect.logWarning("Housekeeping: wake workflow purge failed", cause),
+    ),
+  );
 
   const inventory = yield* AttachmentInventory;
   const blobs = yield* BlobStorage;
