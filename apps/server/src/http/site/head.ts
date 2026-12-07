@@ -3,7 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Fn from "effect/Function";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import { type PublicPage, siteImage, siteKeywords } from "./pages";
+import { type PublicPage, siteImage, siteKeywords, siteLogo, supportEmail } from "./pages";
 
 const marker = /<!-- kvitbit:head-meta:start -->[\s\S]*?<!-- kvitbit:head-meta:end -->/;
 const headPattern = /<head\b[^>]*>[\s\S]*?<\/head\s*>/i;
@@ -23,22 +23,44 @@ export const escapeHtml = (text: string) =>
     "&quot;",
   )(Str.replaceAll(">", "&gt;")(Str.replaceAll("<", "&lt;")(Str.replaceAll("&", "&amp;")(text))));
 
+/** Kvitbit is a personal project: the Organization names no legal entity or street address. */
+export const organization = (origin: string) => ({
+  "@type": "Organization",
+  "@id": `${origin}/#organization`,
+  name: "Kvitbit",
+  url: origin,
+  logo: origin + siteLogo,
+  contactPoint: {
+    "@type": "ContactPoint",
+    email: supportEmail,
+    contactType: "customer support",
+  },
+  address: { "@type": "PostalAddress", addressCountry: "CZ" },
+});
+
 const metadata = Effect.fn("encodePageMetadata")(function* (page: PublicPage, origin: string) {
   const url = origin + page.path;
   const imageUrl = origin + siteImage.path;
   const image = escapeHtml(imageUrl);
   const documentTitle = escapeHtml(page.documentTitle ?? page.title);
   const keywords = Arr.join(siteKeywords, ", ");
+  const publisher = organization(origin);
   const encoded = yield* Effect.orDie(
     encodeJson({
       "@context": "https://schema.org",
-      "@type": page.schemaType,
-      name: page.title,
-      description: page.description,
-      url,
-      image: imageUrl,
-      keywords,
-      ...page.structuredData,
+      "@graph": [
+        {
+          "@type": page.schemaType,
+          name: page.title,
+          description: page.description,
+          url,
+          image: imageUrl,
+          keywords,
+          publisher: { "@id": publisher["@id"] },
+          ...page.structuredData,
+        },
+        publisher,
+      ],
     }),
   );
   const json = Str.replaceAll("<", "\\u003c")(encoded);

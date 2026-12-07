@@ -186,17 +186,14 @@ const markdownRoutes = (origin: string) => {
         link: `<${origin}${REST_API_POLICY_PATH}>; rel="canonical"`,
       })(policy),
     ] as const,
-    ...Arr.map(
-      publicPages,
-      (page) =>
-        [
-          page.mirror,
-          textResponse(markdownType)({
-            ...headers,
-            link: Arr.join(pageLinks(origin)(page), ", "),
-          })(pageMarkdown(origin)(page)),
-        ] as const,
-    ),
+    ...Arr.flatMap(publicPages, (page) => {
+      const response = textResponse(markdownType)({
+        ...headers,
+        link: Arr.join(pageLinks(origin)(page), ", "),
+      })(pageMarkdown(origin)(page));
+      const aliases = Arr.map(page.aliases ?? [], (alias) => `${alias}.md` as const);
+      return Arr.map([page.mirror, ...aliases], (path) => [path, response] as const);
+    }),
   ];
 };
 

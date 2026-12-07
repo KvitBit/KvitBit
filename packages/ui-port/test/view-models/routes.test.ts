@@ -27,6 +27,8 @@ const SAMPLES: ReadonlyArray<Route> = [
   { _tag: "Landing" },
   { _tag: "McpDocs" },
   { _tag: "Developers" },
+  { _tag: "About" },
+  { _tag: "SiteContact" },
   { _tag: "Legal", page: "terms" },
   { _tag: "Legal", page: "privacy" },
   { _tag: "SignUp" },
@@ -249,6 +251,19 @@ describe("published inbound URLs (http-mcp-contracts section 1)", () => {
     expect(Routes.fromPath("/app/consent/c-1", "/app/")).toEqual(
       Option.some(decode({ _tag: "McpConsent", consentId: "c-1" })),
     );
+  });
+  test("public site pages decode, and /privacy is an alias of the canonical privacy page", () => {
+    const privacy = decode({ _tag: "Legal", page: "privacy" });
+    expect(Routes.fromPath("/about", "/")).toEqual(Option.some(decode({ _tag: "About" })));
+    expect(Routes.fromPath("/contact", "/")).toEqual(Option.some(decode({ _tag: "SiteContact" })));
+    expect(Routes.fromPath("/privacy", "/")).toEqual(Option.some(privacy));
+    expect(Routes.toPath(privacy, "/")).toBe("/legal/privacy");
+    expect(Routes.requires(decode({ _tag: "About" }))).toBe("public");
+    expect(Routes.requires(decode({ _tag: "SiteContact" }))).toBe("public");
+    // Inherited object keys are not routes.
+    for (const path of ["/constructor", "/toString", "/__proto__", "/hasOwnProperty"]) {
+      expect(Routes.fromPath(path, "/")).toEqual(Option.none());
+    }
   });
   test("a consent page without consent_id is no route", () => {
     expect(Routes.fromPath("/oauth/consent", "/")).toEqual(Option.none());

@@ -11,6 +11,12 @@ import { RATE_LIMITS } from "../edge/RateLimiter";
 
 export const githubOrgUrl = "https://github.com/KvitBit";
 
+/** Public support address; one of the mail forwarder's aliases (`KVITBIT_MAIL_ALIASES`). */
+export const supportEmail = "support@kvitbit.com";
+
+/** Square app icon used as the schema.org Organization logo. */
+export const siteLogo = "/assets/brand/web/icon-512.png";
+
 export const siteDescription =
   "Kvitbit is an invoicing and expense management app for Czech freelancers and small businesses.";
 
@@ -57,6 +63,8 @@ export interface PublicPage {
   readonly documentTitle?: string;
   /** Merged over the generated JSON-LD. */
   readonly structuredData?: ApplicationStructuredData;
+  /** Other paths that serve this page; responses keep `path` as the canonical URL. */
+  readonly aliases?: ReadonlyArray<`/${string}`>;
 }
 
 const webMcpTools = {
@@ -234,18 +242,62 @@ export const publicPages: readonly PublicPage[] = [
 You can also open the [mobile web app](${origin}/app/) in your browser and add it to your home screen.`,
   },
   {
+    path: "/about",
+    mirror: "/about.md",
+    title: "About Kvitbit",
+    description:
+      "Kvitbit is an independent personal project for Czech invoicing, run without a company.",
+    schemaType: "AboutPage",
+    content: (
+      origin,
+    ) => `Kvitbit is an independent personal project. No company stands behind it: there is no registered business, so this site lists no company ID (IČO), VAT number, or office address. The project is run from the Czech Republic by the person who writes the code.
+
+Kvitbit issues invoices, proformas, payment tax documents, and credit notes, and keeps track of expenses, contacts, and payments. It supports VAT payers, non-VAT payers, and identified persons, looks up companies in ARES, and adds QR Platba and EPC QR codes to invoices.
+
+The same features are available in the [web app](${origin}/), the [Android app](${origin}/android), the [REST API](${origin}/developers), and through [MCP](${origin}/docs/mcp) from an AI assistant. Kvitbit is free to use and has no paid plans.
+
+- Email: [${supportEmail}](mailto:${supportEmail})
+- Source code: [Kvitbit on GitHub](${githubOrgUrl})
+- [Contact](${origin}/contact)`,
+  },
+  {
+    path: "/contact",
+    mirror: "/contact.md",
+    title: "Contact Kvitbit",
+    description: "Reach the author of Kvitbit by email or on GitHub.",
+    schemaType: "ContactPage",
+    content: () => `Kvitbit is a personal project, so your message reaches the person who builds it.
+
+## Email
+
+Write to [${supportEmail}](mailto:${supportEmail}) with questions about Kvitbit, bug reports, account problems, and requests about your personal data, such as access, correction, export, or deletion. If your question concerns a workspace, include its name and the email address you sign in with.
+
+Never send passwords, passkeys, or API keys by email. Report security problems privately by email, not in a public GitHub issue.
+
+## GitHub
+
+The source code and other repositories of the project are at [${githubOrgUrl}](${githubOrgUrl}).
+
+## What Kvitbit does not offer
+
+There is no phone line, chat, or office to visit. Kvitbit does not give tax or accounting advice; ask a tax advisor about your own returns and filings.`,
+  },
+  {
     path: "/legal/privacy",
     mirror: "/legal/privacy.md",
+    aliases: ["/privacy"],
     title: "Kvitbit privacy policy",
     description: "How Kvitbit processes account, workspace, and usage data.",
     schemaType: "WebPage",
     content: (
       origin,
-    ) => `Kvitbit processes account details, workspace business records, and the documents, expenses, and contacts you store to operate the service. It uses essential session cookies and stores interface preferences.
+    ) => `Kvitbit processes account details, workspace business records, and the documents, expenses, and contacts you store to operate the service. It uses essential session cookies and stores interface preferences. It does not use advertising or tracking cookies.
 
 The website and mobile web app measure page visits with PostHog EU. Analytics receive generalized page addresses without parameters or access tokens. Invoice contents and customer personal data stay out of analytics.
 
-Manage access, correction, export, and deletion of your account data in Account settings. See the [privacy policy](${origin}/legal/privacy) for the complete notice.`,
+Public document share links are excluded from search engines and can be revoked at any time.
+
+Manage access, correction, export, and deletion of your account data in Account settings. Kvitbit is a personal project; send questions about your data and other requests under the GDPR to [${supportEmail}](mailto:${supportEmail}). See the [privacy policy](${origin}/legal/privacy) for the complete notice.`,
   },
   {
     path: "/legal/terms",

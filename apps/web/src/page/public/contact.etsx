@@ -1,0 +1,105 @@
+import { UiSchema } from "@effect/ui";
+/**
+ * Public "Contact" page (route tag `SiteContact`; `Contact` is the workspace contact record).
+ * Kvitbit is a personal project, so it lists one support address and GitHub, with no phone or
+ * postal address.
+ */
+import * as Arr from "effect/Array";
+import { copy } from "../../app/i18n";
+import { type PageContext, RouteCases } from "../../app/page";
+import type { Markup } from "../../ui/html";
+import { Card, PageHeader } from "../../ui/kit.etsx";
+import { GITHUB_ORG_URL, SUPPORT_EMAIL } from "./_shared.etsx";
+
+const Route = RouteCases.SiteContact;
+const Model = Route;
+const Message = UiSchema.TaggedEnum({});
+
+const local = copy({
+  cs: {
+    title: "Kontakt",
+    subtitle: "Kvitbit je osobní projekt, takže vaše zpráva dorazí přímo k autorovi.",
+    emailTitle: "E-mail",
+    emailBody:
+      "Napište mi, pokud máte dotaz ke Kvitbitu, chcete nahlásit chybu, máte potíže s účtem nebo žádáte o přístup ke svým osobním údajům, jejich opravu, export či smazání. Pokud se dotaz týká pracovního prostoru, uveďte jeho název a e-mail, kterým se přihlašujete.",
+    safety:
+      "Hesla, přístupové klíče ani API klíče e-mailem nikdy neposílejte. Bezpečnostní chyby hlaste soukromě e-mailem, ne ve veřejném issue na GitHubu.",
+    githubTitle: "GitHub",
+    githubBody: "Zdrojový kód a další repozitáře projektu najdete na GitHubu.",
+    limitsTitle: "Co Kvitbit nenabízí",
+    limitsBody:
+      "Kvitbit nemá telefonní linku, chat ani kancelář. Daňové ani účetní poradenství Kvitbit neposkytuje; s vlastními přiznáními a výkazy se obraťte na daňového poradce.",
+  },
+  en: {
+    title: "Contact",
+    subtitle: "Kvitbit is a personal project, so your message reaches the person who builds it.",
+    emailTitle: "Email",
+    emailBody:
+      "Write with questions about Kvitbit, bug reports, account problems, and requests about your personal data, such as access, correction, export, or deletion. If your question concerns a workspace, include its name and the email address you sign in with.",
+    safety:
+      "Never send passwords, passkeys, or API keys by email. Report security problems privately by email, not in a public GitHub issue.",
+    githubTitle: "GitHub",
+    githubBody: "The source code and other repositories of the project are on GitHub.",
+    limitsTitle: "What Kvitbit does not offer",
+    limitsBody:
+      "There is no phone line, chat, or office to visit. Kvitbit does not give tax or accounting advice; ask a tax advisor about your own returns and filings.",
+  },
+});
+
+const init = (route: typeof Route.Type) => ({ model: route });
+const update = (model: typeof Model.Type) => ({ model });
+const title = (_model: typeof Model.Type, ctx: PageContext) => local(ctx.locale, "title");
+
+type Key = Parameters<typeof local>[1];
+
+const Section = ({
+  heading,
+  items,
+}: {
+  readonly heading: string;
+  readonly items: ReadonlyArray<Markup>;
+}): Markup => (
+  <section class="flex flex-col gap-2">
+    <h2>{heading}</h2>
+    {items}
+  </section>
+);
+
+const view = (_model: typeof Model.Type, ctx: PageContext): Markup => {
+  const text = (key: Key) => local(ctx.locale, key);
+  return (
+    <div class="mx-auto flex w-full max-w-3xl flex-col gap-5 px-6 pt-7 pb-16">
+      <PageHeader title={text("title")} subtitle={text("subtitle")} />
+      <Card>
+        <article class="flex flex-col gap-5">
+          <Section
+            heading={text("emailTitle")}
+            items={[
+              <p>
+                <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
+              </p>,
+              ...Arr.map(["emailBody", "safety"] as const, (key) => (
+                <p class="leading-relaxed text-on-surface-variant">{text(key)}</p>
+              )),
+            ]}
+          />
+          <Section
+            heading={text("githubTitle")}
+            items={[
+              <p>
+                <a href={GITHUB_ORG_URL}>{GITHUB_ORG_URL}</a>
+              </p>,
+              <p class="leading-relaxed text-on-surface-variant">{text("githubBody")}</p>,
+            ]}
+          />
+          <Section
+            heading={text("limitsTitle")}
+            items={[<p class="leading-relaxed text-on-surface-variant">{text("limitsBody")}</p>]}
+          />
+        </article>
+      </Card>
+    </div>
+  );
+};
+
+export const siteContact = { Route, Model, Message, init, update, title, view };

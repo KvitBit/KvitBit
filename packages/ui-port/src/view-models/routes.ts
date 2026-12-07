@@ -110,6 +110,9 @@ export const Route = Schema.Union([
   Schema.TaggedStruct("Landing", {}),
   Schema.TaggedStruct("McpDocs", {}),
   Schema.TaggedStruct("Developers", {}),
+  Schema.TaggedStruct("About", {}),
+  // `Contact` is the workspace contact record route.
+  Schema.TaggedStruct("SiteContact", {}),
   Schema.TaggedStruct("Legal", { page: Schema.Literals(["terms", "privacy"]) }),
   Schema.TaggedStruct("SignUp", { invitation: opt(Schema.String) }),
   Schema.TaggedStruct("SignIn", { returnTo: opt(Schema.String) }),
@@ -234,6 +237,10 @@ const pathOf = (r: Route): string => {
       return "/docs/mcp";
     case "Developers":
       return "/developers";
+    case "About":
+      return "/about";
+    case "SiteContact":
+      return "/contact";
     case "Legal":
       return `/legal/${r.page}`;
     case "SignUp":
@@ -389,6 +396,15 @@ const rawRoute = (segments: ReadonlyArray<string>, query: Map<string, string>): 
   }
 };
 
+/** One-segment public pages without parameters. `/privacy` is a short alias of /legal/privacy. */
+const FIXED_PAGES: Readonly<Record<string, Route>> = {
+  android: { _tag: "AndroidDownload" },
+  developers: { _tag: "Developers" },
+  about: { _tag: "About" },
+  contact: { _tag: "SiteContact" },
+  privacy: { _tag: "Legal", page: "privacy" },
+};
+
 const oneSegmentRoute = (section: string | undefined, query: Map<string, string>): unknown => {
   switch (section) {
     case "sign-up":
@@ -399,14 +415,12 @@ const oneSegmentRoute = (section: string | undefined, query: Map<string, string>
       return { _tag: "CheckEmail", ...pick(query, ["email"]) };
     case "reset-password":
       return { _tag: "ResetPassword", ...pick(query, ["token"]) };
-    case "android":
-      return { _tag: "AndroidDownload" };
-    case "developers":
-      return { _tag: "Developers" };
     case "onboarding":
       return withDefined({ _tag: "Onboarding", step: parseIntParam(query.get("step")) });
     default:
-      return undefined;
+      return section === undefined
+        ? undefined
+        : Option.getOrUndefined(Rec.get(FIXED_PAGES, section));
   }
 };
 
@@ -565,6 +579,8 @@ const PUBLIC_TAGS: ReadonlySet<RouteTag> = new Set<RouteTag>([
   "Landing",
   "McpDocs",
   "Developers",
+  "About",
+  "SiteContact",
   "Legal",
   "SignUp",
   "SignIn",

@@ -12,6 +12,7 @@ import { type PageContext, type PageReturn, RouteCases } from "../../app/page";
 import { href } from "../../app/routing";
 import type { Markup } from "../../ui/html";
 import { Card, LinkButton, PageHeader, Tabs } from "../../ui/kit.etsx";
+import { SUPPORT_EMAIL } from "./_shared.etsx";
 
 export const Route = RouteCases.Legal;
 export type Route = typeof Route.Type;
@@ -55,6 +56,9 @@ const local = copy({
     privacyS4Title: "4. Veřejné odkazy a vaše práva",
     privacyS4Body:
       "Veřejné odkazy na doklady (/i/:token) jsou neveřejné a neindexované vyhledávači. Máte právo na přístup ke svým údajům, jejich opravu, export a smazání účtu v sekci Účet.",
+    privacyS5Title: "5. Kontakt",
+    privacyS5Body:
+      "Kvitbit je osobní projekt, za kterým nestojí žádná firma. Dotazy k vašim údajům a žádosti podle GDPR posílejte na adresu",
   },
   en: {
     navLabel: "Legal documents",
@@ -85,6 +89,9 @@ const local = copy({
     privacyS4Title: "4. Shared links and your rights",
     privacyS4Body:
       "Public document share links (/i/:token) are unindexed and revocable at any time. You have the right to access, correct, export, or delete your account data from Account settings.",
+    privacyS5Title: "5. Contact",
+    privacyS5Body:
+      "Kvitbit is a personal project with no registered company behind it. Send questions about your data and requests under the GDPR to",
   },
 });
 
@@ -117,6 +124,15 @@ export const title: {
   (ctx: PageContext): (model: Model) => string;
   (model: Model, ctx: PageContext): string;
 } = Fn.dual(2, titleImpl);
+
+const privacyContact = (locale: PageContext["locale"]): Markup => (
+  <section class="flex flex-col gap-2">
+    <h2>{local(locale, "privacyS5Title")}</h2>
+    <p class="leading-relaxed text-on-surface-variant">
+      {local(locale, "privacyS5Body")} <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
+    </p>
+  </section>
+);
 
 const viewImpl = (model: Model, ctx: PageContext, _send: Send<Message>): Markup => {
   const t = translator(ctx.locale);
@@ -196,6 +212,7 @@ const viewImpl = (model: Model, ctx: PageContext, _send: Send<Message>): Markup 
                 <p class="leading-relaxed text-on-surface-variant">{s.body}</p>
               </section>
             )),
+            ...(model.kind === "privacy" ? [privacyContact(ctx.locale)] : []),
           ]}
         </article>
       </Card>

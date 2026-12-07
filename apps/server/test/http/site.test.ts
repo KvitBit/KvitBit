@@ -96,12 +96,23 @@ const withSite = async (
   }
 };
 
-const pages = ["/", "/docs/mcp", "/developers", "/android", "/legal/privacy", "/legal/terms"];
+const pages = [
+  "/",
+  "/docs/mcp",
+  "/developers",
+  "/android",
+  "/about",
+  "/contact",
+  "/legal/privacy",
+  "/legal/terms",
+];
 const markdown = [
   "/index.md",
   "/docs/mcp.md",
   "/developers.md",
   "/android.md",
+  "/about.md",
+  "/contact.md",
   "/legal/privacy.md",
   "/legal/terms.md",
 ];
@@ -109,6 +120,7 @@ const skillPath = "/.well-known/agent-skills/kvitbit-invoicing/SKILL.md";
 const skillDescriptionLine = /^description: ([^\n]+)$/m;
 const endpoints = [
   ...Arr.map(markdown, (path) => [path, "text/markdown"] as const),
+  ["/privacy.md", "text/markdown"],
   ["/llms.txt", "text/markdown"],
   ["/llms-full.txt", "text/markdown"],
   ["/docs/api", "text/html"],
@@ -319,12 +331,31 @@ test("public pages negotiate Markdown and publish route metadata", () =>
   }));
 
 const jsonLdPattern = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/;
+const JsonLdGraph = Schema.Struct({
+  "@context": Schema.Literal("https://schema.org"),
+  "@graph": Schema.Array(Schema.Record(Schema.String, Schema.Unknown)),
+});
 const jsonLd = (html: string) =>
   Effect.runPromise(
-    Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown))(
+    Schema.decodeEffect(Schema.fromJsonString(JsonLdGraph))(
       jsonLdPattern.exec(html)?.[1] ?? "null",
     ),
   );
+const graphNode = (graph: typeof JsonLdGraph.Type, type: string) =>
+  Arr.findFirst(graph["@graph"], (node) => node["@type"] === type).pipe(Option.getOrUndefined);
+const expectedOrganization = {
+  "@type": "Organization",
+  "@id": `${origin}/#organization`,
+  name: "Kvitbit",
+  url: origin,
+  logo: `${origin}/assets/brand/web/icon-512.png`,
+  contactPoint: {
+    "@type": "ContactPoint",
+    email: "support@kvitbit.com",
+    contactType: "customer support",
+  },
+  address: { "@type": "PostalAddress", addressCountry: "CZ" },
+};
 
 test("homepage has a descriptive title and WebApplication JSON-LD for a free app", () =>
   withSite("production", async (request) => {
@@ -336,18 +367,82 @@ test("homepage has a descriptive title and WebApplication JSON-LD for a free app
     expect(await (await request("/index.md")).text()).toStartWith("# Kvitbit\n");
     expect(await jsonLd(body)).toEqual({
       "@context": "https://schema.org",
-      "@type": "WebApplication",
-      name: "Kvitbit",
-      description: expect.stringContaining("invoicing"),
-      url: `${origin}/`,
-      image: `${origin}/assets/brand/web/og-image.png`,
-      keywords: expect.stringContaining("QR Platba"),
-      applicationCategory: "BusinessApplication",
-      operatingSystem: "Web, Android",
-      offers: { "@type": "Offer", price: "0", priceCurrency: "CZK" },
+      "@graph": [
+        {
+          "@type": "WebApplication",
+          name: "Kvitbit",
+          description: expect.stringContaining("invoicing"),
+          url: `${origin}/`,
+          image: `${origin}/assets/brand/web/og-image.png`,
+          keywords: expect.stringContaining("QR Platba"),
+          publisher: { "@id": `${origin}/#organization` },
+          applicationCategory: "BusinessApplication",
+          operatingSystem: "Web, Android",
+          offers: { "@type": "Offer", price: "0", priceCurrency: "CZK" },
+        },
+        expectedOrganization,
+      ],
     });
-    const docs = await (await request("/docs/mcp")).text();
-    expect(await jsonLd(docs)).not.toHaveProperty("offers");
+    const docs = await jsonLd(await (await request("/docs/mcp")).text());
+    expect(graphNode(docs, "TechArticle")).not.toHaveProperty("offers");
+  }));
+
+test("every public page publishes the project Organization without a legal entity", () =>
+  withSite("production", async (request) => {
+    for (const path of [...pages, "/privacy"]) {
+      const graph = await jsonLd(await (await request(path)).text());
+      expect(graph["@graph"]).toHaveLength(2);
+      expect(graphNode(graph, "Organization")).toEqual(expectedOrganization);
+      const [primary] = graph["@graph"];
+      expect(primary?.["publisher"]).toEqual({ "@id": `${origin}/#organization` });
+    }
+    const about = await jsonLd(await (await request("/about")).text());
+    expect(graphNode(about, "AboutPage")).toMatchObject({ url: `${origin}/about` });
+    const contact = await jsonLd(await (await request("/contact")).text());
+    expect(graphNode(contact, "ContactPage")).toMatchObject({ url: `${origin}/contact` });
+  }));
+
+test("publishes the about, contact, and privacy trust pages", () =>
+  withSite("production", async (request) => {
+    const sitemap = await (await request("/sitemap.xml")).text();
+    const discovery = await (await request("/llms.txt")).text();
+    for (const [path, mirror, heading] of [
+      ["/about", "/about.md", "# About Kvitbit"],
+      ["/contact", "/contact.md", "# Contact Kvitbit"],
+      ["/legal/privacy", "/legal/privacy.md", "# Kvitbit privacy policy"],
+    ] as const) {
+      const md = await (await request(mirror)).text();
+      expect(md).toStartWith(`${heading}\n`);
+      expect(md).toContain("support@kvitbit.com");
+      const page = Arr.findFirst(publicPages, (entry) => entry.path === path).pipe(
+        Option.getOrThrow,
+      );
+      expect(page.content(origin).length).toBeGreaterThanOrEqual(500);
+      const negotiated = await request(path, { headers: { accept: "text/markdown" } });
+      expect(negotiated.headers.get("content-type")).toContain("text/markdown");
+      expect(await negotiated.text()).toBe(md);
+      expect(sitemap).toContain(`<loc>${origin}${path}</loc>`);
+      expect(discovery).toContain(`(${origin}${mirror})`);
+    }
+    for (const path of ["/about.md", "/contact.md"]) {
+      expect(await (await request(path)).text()).toContain("https://github.com/KvitBit");
+    }
+    expect(await (await request("/about.md")).text()).toContain("independent personal project");
+    expect(sitemap).not.toContain(`<loc>${origin}/privacy</loc>`);
+
+    // /privacy serves the privacy page directly; crawlers get the canonical /legal/privacy.
+    const alias = await request("/privacy");
+    expect(alias.status).toBe(200);
+    expect(alias.headers.get("link")).toContain(`<${origin}/legal/privacy>; rel="canonical"`);
+    const aliasHtml = await alias.text();
+    expect(aliasHtml).toContain(`<link rel="canonical" href="${origin}/legal/privacy">`);
+    expect(aliasHtml).toContain("<title>Kvitbit privacy policy</title>");
+    const privacyMd = await (await request("/legal/privacy.md")).text();
+    const aliasMd = await request("/privacy.md");
+    expect(aliasMd.headers.get("link")).toContain(`<${origin}/legal/privacy>; rel="canonical"`);
+    expect(await aliasMd.text()).toBe(privacyMd);
+    const negotiated = await request("/privacy", { headers: { accept: "text/markdown" } });
+    expect(await negotiated.text()).toBe(privacyMd);
   }));
 
 test("homepage social metadata survives the SSR title splice", () =>
@@ -607,6 +702,10 @@ test("public aliases identify the canonical page and other SPA pages are noindex
           ["/docs/mcp/", "/docs/mcp"],
           ["/developers/", "/developers"],
           ["/android/", "/android"],
+          ["/about/", "/about"],
+          ["/contact/", "/contact"],
+          ["/privacy", "/legal/privacy"],
+          ["/privacy/", "/legal/privacy"],
           ["/legal/privacy/", "/legal/privacy"],
           ["/legal/terms/", "/legal/terms"],
         ] as const,
