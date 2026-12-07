@@ -2502,7 +2502,7 @@
         },
         {
           "path": "apps/server/test/runtime/deploy-config.exhaustive.test.ts",
-          "sha256": "171309a8a9caca571b3c72895c94f66431d5fef24801407fd399ca16410137db"
+          "sha256": "865cc4963478ed8e31223f7ef47f38c06cc7b3f3e765736016620ee55bc9a738"
         },
         {
           "path": "apps/server/test/runtime/google-oauth-config.test.ts",
