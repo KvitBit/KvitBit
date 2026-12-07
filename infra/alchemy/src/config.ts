@@ -61,6 +61,9 @@ export interface KvitbitSecretBinding {
 
 export type EdgeProvider = "gcp" | "cloudflare";
 
+export const edgeOriginSecretBinding = (stage: KvitbitStage): KvitbitSecretBinding =>
+  externalServerSecret("KVITBIT_EDGE_ORIGIN_SECRET", `kvitbit-${stage}-edge-origin-secret`);
+
 export interface KvitbitEdgeConfig {
   readonly provider?: EdgeProvider | undefined;
   readonly domains: ReadonlyArray<string>;
@@ -1648,10 +1651,7 @@ const loadPublicNetwork = Effect.fn("Alchemy.loadPublicNetwork")(function* (
     "KVITBIT_TRUSTED_PROXY_HOPS",
     edge !== undefined && provider === "gcp" ? 2 : 1,
   );
-  const originSecretBindings =
-    provider === "cloudflare"
-      ? [externalServerSecret("KVITBIT_EDGE_ORIGIN_SECRET", `kvitbit-${stage}-edge-origin-secret`)]
-      : [];
+  const originSecretBindings = provider === "cloudflare" ? [edgeOriginSecretBinding(stage)] : [];
   return { dnsZones, edge, trustedProxyHops, originSecretBindings };
 });
 

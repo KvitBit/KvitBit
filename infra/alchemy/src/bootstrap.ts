@@ -9,7 +9,7 @@ import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Schema from "effect/Schema";
 import * as Str from "effect/String";
-import type { KvitbitStackConfig } from "./config";
+import { edgeOriginSecretBinding, type KvitbitStackConfig } from "./config";
 import { declareReleaseAdoption } from "./resources/adoption";
 import { declareCloudflareDns, declareCloudflareEdge } from "./resources/cloudflare";
 import { declareKvitbitDns } from "./resources/dns";
@@ -271,7 +271,12 @@ export const declareKvitbitStack = Effect.fn("declareKvitbitStack")(function* (
     yield* checkFoundationBootstrap(config);
   }
 
-  const foundation = yield* declareFoundation({ ...config, edge: servingEdge });
+  // The serving Cloudflare revision can still start instances while GCP is staged.
+  const secrets =
+    servingEdge?.provider === "cloudflare" && config.edge?.provider !== "cloudflare"
+      ? [...config.secrets, edgeOriginSecretBinding(config.stage)]
+      : config.secrets;
+  const foundation = yield* declareFoundation({ ...config, edge: servingEdge, secrets });
   const tokenRouteExclusion = yield* declareTokenRouteLogExclusion(config);
 
   if (config.bootstrapFoundation) {

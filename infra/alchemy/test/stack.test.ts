@@ -3012,12 +3012,12 @@ describe("Pure-Alchemy Edge (Cloud Armor + Cloud CDN + Token Log Exclusion)", ()
 });
 
 describe("Pure-Alchemy Cloud DNS", () => {
-  const compile = (config: KvitbitStackConfig, manageResend = false) =>
+  const compile = (config: KvitbitStackConfig, manageResend = false, servingEdge = config.edge) =>
     Effect.scoped(
       Stack.Stack(
         KVITBIT_STACK_NAME,
         { state: State.inMemoryState(), providers: Layer.empty },
-        declareKvitbitStack(config).pipe(Effect.orDie),
+        declareKvitbitStack(config, servingEdge).pipe(Effect.orDie),
       ),
     ).pipe(
       Effect.provideService(Stage, config.stage),
@@ -3166,6 +3166,25 @@ describe("Pure-Alchemy Cloud DNS", () => {
       const record = managed.resources[`CloudflareDns-kvitbit.com-${suffix}`];
       expect(EffectRecord.keys(Output.upstreamAny(record?.Props))).toContain("ResendSendingDomain");
     }
+  });
+
+  test("retains serving Cloudflare IAM while staging GCP and can disable a cache rule in place", async () => {
+    const candidate = sampleProdConfig({ appOrigin: "https://kvitbit.com" });
+    const servingEdge = {
+      ...Option.getOrThrow(Option.fromNullishOr(candidate.edge)),
+      provider: "cloudflare" as const,
+      domains: ["kvitbit.com"],
+      staticCdnEnabled: false,
+    };
+    const { resources } = await compile(candidate, false, servingEdge);
+    expect(resources["SecretAccess-kvitbit-prod-edge-origin-secret-server"]).toBeDefined();
+    expect(Arr.map(serverSecretEnv(candidate), ({ name }) => name)).not.toContain(
+      "KVITBIT_EDGE_ORIGIN_SECRET",
+    );
+    expect(resources["Cloudflare-kvitbit.com-StaticCache"]?.Props).toMatchObject({
+      phase: "http_request_cache_settings",
+      rule: { action_parameters: { cache: false }, ref: "kvitbit_prod_static_cache" },
+    });
   });
 
   test("points each apex and www at the reserved edge IP and configures CAA", async () => {

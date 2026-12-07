@@ -245,3 +245,35 @@ test("seals the release adapter inputs and verifies the recorded staging configu
   expect(sealed.inputs["KVITBIT_RUNNER_COUNT"]).toBe("2");
   await alchemy.verify(sealed).pipe(Effect.runPromise);
 });
+
+test("seals the Cloudflare account and refuses a different account during replay", async () => {
+  const account = "0123456789abcdef0123456789abcdef";
+  const alchemy = makeAlchemyRelease("staging");
+  const config = ConfigProvider.fromEnv({
+    env: {
+      KVITBIT_APP_ORIGIN: "https://staging.example.test",
+      KVITBIT_EDGE_DOMAINS: "staging.example.test",
+      KVITBIT_EDGE_PROVIDER: "cloudflare",
+      CLOUDFLARE_ACCOUNT_ID: account,
+      KVITBIT_EMAIL_MODE: "capture",
+      KVITBIT_ENABLE_ALTCHA_HMAC_KEY_SECRET: "true",
+    },
+  });
+  const sealed = await alchemy
+    .seal({
+      releaseId: "fixture",
+      revision: "kvitbit-staging-server-fixture",
+      imageDigest: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      inputs: {},
+    })
+    .pipe(Effect.provideService(ConfigProvider.ConfigProvider, config), Effect.runPromise);
+  expect(sealed.inputs["CLOUDFLARE_ACCOUNT_ID"]).toBe(account);
+  await alchemy.verify(sealed).pipe(Effect.runPromise);
+
+  const changedAccount = {
+    ...sealed,
+    inputs: { ...sealed.inputs, CLOUDFLARE_ACCOUNT_ID: "fedcba9876543210fedcba9876543210" },
+  };
+  const altered = await alchemy.verify(changedAccount).pipe(Effect.result, Effect.runPromise);
+  expect(altered._tag).toBe("Failure");
+});

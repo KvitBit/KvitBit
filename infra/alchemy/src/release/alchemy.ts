@@ -10,6 +10,7 @@ import type { AlchemyPort } from "./orchestrator";
 import { command, config, failure } from "./support";
 
 const expandedInputs = [
+  "CLOUDFLARE_ACCOUNT_ID",
   "KVITBIT_ALERT_EMAIL",
   "KVITBIT_ANDROID_ASSETLINKS_SHA256",
   "KVITBIT_BLOB_DRIVER",
@@ -106,7 +107,12 @@ const replayInputs = (release: ReleaseManifest) =>
 // Older manifests sealed the newly pinned settings from the ambient deployment configuration.
 const replayKeys = (release: ReleaseManifest) =>
   release.inputs[replayVersionKey] === replayVersion
-    ? releaseInputs
+    ? new Set(
+        Arr.filter(
+          [...releaseInputs],
+          (key) => key !== "CLOUDFLARE_ACCOUNT_ID" || release.inputs[key] !== undefined,
+        ),
+      )
     : new Set<string>([
         ...originalInputs,
         ...Arr.filter(expandedInputs, (key) => release.inputs[key] !== undefined),
