@@ -358,8 +358,9 @@ const saveDigestTiming = (deps: Deps) =>
           timeZone: patch.timeZone,
           quietHours: patch.quietHours,
         });
-      // A new digest kind or new timing (re)arms the digest wakes from the saved state.
-      if (fresh.length > 0 || timed) yield* armDigests(userId, at);
+      // Any change (a new kind, re-enabled topic, new timing) re-arms from the saved state; a wake
+      // already armed for the same slot dedupes by key.
+      yield* armDigests(userId, at);
     },
     Effect.provideService(CoreStore, deps.store),
     Effect.provideService(NotificationsRepo, deps.repo),

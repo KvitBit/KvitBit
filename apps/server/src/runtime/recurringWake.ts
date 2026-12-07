@@ -9,7 +9,7 @@ import { recurringJob } from "@kvitbit/core/runtime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Activity from "effect/workflow/Activity";
-import { sleepUntil } from "./sleepUntil";
+import { retryWakeStep, sleepUntil } from "./sleepUntil";
 
 export const RecurringOutcome = Schema.Literals(["issued", "paused", "skipped", "superseded"]);
 export type RecurringOutcome = typeof RecurringOutcome.Type;
@@ -27,7 +27,7 @@ const check = (wake: RecurringWake, round: number) =>
     execute: Effect.map(recurringJob.check(wake), (s) => ({
       status: s._tag,
       retryAtMs: s._tag === "Early" ? s.dueAtMs : 0,
-    })).pipe(Effect.orDie),
+    })).pipe(retryWakeStep, Effect.orDie),
   });
 
 /** Sleeps until the occurrence is due; an early wake (clock skew) sleeps again. */
@@ -56,6 +56,7 @@ const runOccurrence = (wake: RecurringWake) =>
             return "skipped";
         }
       }),
+      retryWakeStep,
       Effect.orDie,
     ),
   });

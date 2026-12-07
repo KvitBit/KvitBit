@@ -16,6 +16,7 @@ import { PgliteTestDatabase } from "../../src/persistence";
 import {
   clusterShardingOverridesForEnv,
   isSingleRunner,
+  makeSendCounter,
   RunnerCountConfig,
   readOnlySqlRunnerStorageLayer,
 } from "../../src/runtime/runner";
@@ -130,4 +131,60 @@ test("readOnlySqlRunnerStorageLayer with one worker discovers it despite a stale
     { address: "10.42.0.2:34431", healthy: true },
     { address: "10.42.0.3:34431", healthy: true },
   ]);
+}, 30_000);
+
+test("single-worker discovery reads cluster_runners only after a send, and never caches an empty read", async () => {
+  const result = await Effect.runPromise(
+    Effect.gen(function* () {
+      const sends = yield* makeSendCounter;
+      let discoveries = 0;
+      const storageLayer = readOnlySqlRunnerStorageLayer({
+        runnerCount: 1,
+        sends,
+        onDiscovered: Effect.sync(() => {
+          discoveries += 1;
+        }),
+      }).pipe(
+        Layer.provideMerge(
+          SqlRunnerStorage.layerMigrations({}).pipe(Layer.provideMerge(PgliteTestDatabase)),
+        ),
+        Layer.provide(ShardingConfig.layer()),
+      );
+      return yield* Effect.gen(function* () {
+        const sql = (yield* SqlClient.SqlClient).withoutTransforms();
+        const storage = yield* RunnerStorage.RunnerStorage;
+        const insert = (host: string) =>
+          sql`
+            INSERT INTO cluster_runners (address, runner, healthy, last_heartbeat)
+            VALUES (${`${host}:34431`}, ${Runner.Runner.encodeSync(
+              Runner.make({
+                address: RunnerAddress.make(host, 34431),
+                groups: ["default"],
+                weight: 1,
+              }),
+            )}, true, NOW())
+          `;
+        const hosts = storage.getRunners.pipe(
+          Effect.map(Arr.map(([runner]) => runner.address.host)),
+        );
+        const empty = yield* hosts;
+        yield* insert("10.42.0.2");
+        const first = yield* hosts;
+        // The worker was replaced; an idle client keeps its cached address and runs no query.
+        yield* sql`DELETE FROM cluster_runners`;
+        yield* insert("10.42.0.7");
+        const idle = yield* hosts;
+        yield* sends.bump;
+        const afterSend = yield* hosts;
+        return { empty, first, idle, afterSend, discoveries };
+      }).pipe(Effect.provide(storageLayer));
+    }),
+  );
+  expect(result).toEqual({
+    empty: [],
+    first: ["10.42.0.2"],
+    idle: ["10.42.0.2"],
+    afterSend: ["10.42.0.7"],
+    discoveries: 2,
+  });
 }, 30_000);

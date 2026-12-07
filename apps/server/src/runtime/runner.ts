@@ -17,6 +17,8 @@ import * as Config from "effect/Config";
 import * as ClusterError from "effect/cluster/ClusterError";
 import * as ClusterWorkflowEngine from "effect/cluster/ClusterWorkflowEngine";
 import * as MachineId from "effect/cluster/MachineId";
+import type * as Message from "effect/cluster/Message";
+import * as MessageStorage from "effect/cluster/MessageStorage";
 import * as Runner from "effect/cluster/Runner";
 import * as RunnerAddress from "effect/cluster/RunnerAddress";
 import * as RunnerStorage from "effect/cluster/RunnerStorage";
@@ -31,6 +33,8 @@ import * as Effect from "effect/Effect";
 import type * as HttpServerError from "effect/http/HttpServerError";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
+import type * as Rpc from "effect/rpc/Rpc";
 import * as SqlClient from "effect/sql/SqlClient";
 import { type KvitbitEnv, loadKvitbitEnv } from "../config-contract";
 import {
@@ -107,17 +111,87 @@ const expirationSecondsOf = (config: ShardingConfig.ShardingConfig["Service"]): 
   );
 
 /**
+ * Counts the client's persisted sends (each `saveRequest`/`saveEnvelope` on its message storage).
+ * Single-worker discovery re-reads `cluster_runners` only after a send, so a warm but idle API
+ * instance runs no SQL while a send to a stale address still heals at the next discovery tick.
+ */
+export interface SendCounter {
+  readonly bump: Effect.Effect<void>;
+  readonly current: Effect.Effect<number>;
+}
+
+export const makeSendCounter = Effect.map(
+  Ref.make(0),
+  (count): SendCounter => ({
+    bump: Ref.update(count, (n) => n + 1),
+    current: Ref.get(count),
+  }),
+);
+
+/** `SqlMessageStorage` (DML only) that bumps `sends` after every persisted send. */
+export const countingSqlMessageStorageLayer = (
+  sends: SendCounter,
+): Layer.Layer<
+  MessageStorage.MessageStorage,
+  never,
+  SqlClient.SqlClient | ShardingConfig.ShardingConfig | Digest.Digest
+> =>
+  Layer.effect(
+    MessageStorage.MessageStorage,
+    Effect.map(MessageStorage.MessageStorage, (inner) =>
+      MessageStorage.MessageStorage.of({
+        ...inner,
+        saveRequest: Effect.fn("CountingMessageStorage.saveRequest")(function* <R extends Rpc.Any>(
+          message: Message.OutgoingRequest<R>,
+        ) {
+          const result = yield* inner.saveRequest(message);
+          yield* sends.bump;
+          return result;
+        }),
+        saveEnvelope: Effect.fn("CountingMessageStorage.saveEnvelope")(function* (
+          message: Message.OutgoingEnvelope,
+        ) {
+          yield* inner.saveEnvelope(message);
+          yield* sends.bump;
+        }),
+      }),
+    ),
+  ).pipe(Layer.provide(SqlMessageStorage.layerStorage({})));
+
+type DiscoveredRunners = Array<readonly [runner: string, healthy: boolean]>;
+
+/** Serves the last non-empty discovery until `sends` moves past the count it was read at. */
+const cachedUntilNextSend = (
+  read: Effect.Effect<DiscoveredRunners, ClusterError.PersistenceError>,
+  sends: SendCounter,
+) => {
+  let cache: { readonly at: number; readonly runners: DiscoveredRunners } | undefined;
+  const store = (at: number) => (runners: DiscoveredRunners) =>
+    Effect.sync(() => {
+      cache = Arr.isReadonlyArrayNonEmpty(runners) ? { at, runners } : undefined;
+    });
+  return Effect.flatMap(sends.current, (at) =>
+    cache !== undefined && cache.at === at
+      ? Effect.succeed(cache.runners)
+      : Effect.tap(read, store(at)),
+  );
+};
+
+/**
  * Pooled-endpoint-safe read-only `RunnerStorage` for `ClusterClientRuntimeLive` (`clientOnly: true`).
  * Discovers workers from `cluster_runners` without reserving a connection or taking session
  * advisory locks, so Cloud Run pushes workflows to `worker.ts` immediately over VPC HTTP.
- * A single worker never heartbeats, so its row is read regardless of `last_heartbeat`.
+ * A single worker never heartbeats, so its row is read regardless of `last_heartbeat`, and with
+ * `sends` the read is skipped until the client has sent something since the last one.
  */
 export const readOnlySqlRunnerStorageLayer = ({
   runnerCount,
+  sends,
   onDiscovered = Effect.void,
 }: {
   readonly runnerCount: number;
-  /** Runs after each successful read. */
+  readonly sends?: SendCounter | undefined;
+  /** Runs after each read that found at least one runner. */
   readonly onDiscovered?: Effect.Effect<void> | undefined;
 }): Layer.Layer<
   RunnerStorage.RunnerStorage,
@@ -130,19 +204,26 @@ export const readOnlySqlRunnerStorageLayer = ({
       const sql = (yield* SqlClient.SqlClient).withoutTransforms();
       const config = yield* ShardingConfig.ShardingConfig;
       const expirationSeconds = expirationSecondsOf(config);
-      const rows = isSingleRunner(runnerCount)
+      const single = isSingleRunner(runnerCount);
+      const rows = single
         ? sql<RunnerRow>`SELECT runner, healthy FROM cluster_runners`
         : sql<RunnerRow>`
             SELECT runner, healthy
             FROM cluster_runners
             WHERE last_heartbeat > NOW() - (${expirationSeconds} * interval '1 second')
           `;
-      return RunnerStorage.makeEncoded({
-        getRunners: rows.pipe(
-          ClusterError.PersistenceError.refail,
-          Effect.map(discoveredRunners),
-          Effect.tap(() => onDiscovered),
+      const read = rows.pipe(
+        ClusterError.PersistenceError.refail,
+        Effect.map(discoveredRunners),
+        Effect.tap((runners) =>
+          Effect.when(
+            onDiscovered,
+            Effect.sync(() => Arr.isReadonlyArrayNonEmpty(runners)),
+          ),
         ),
+      );
+      return RunnerStorage.makeEncoded({
+        getRunners: single && sends !== undefined ? cachedUntilNextSend(read, sends) : read,
         register: () => Effect.succeed(0),
         unregister: () => Effect.void,
         setRunnerHealth: () => Effect.void,
@@ -186,6 +267,8 @@ export const singleRunnerStorageLayer: Layer.Layer<
           `,
         ),
       );
+    // Only this process's row: a restarted worker on the same address must keep its fresh row.
+    let registeredMachineId: number | undefined;
     const register = Effect.fn("SingleRunnerStorage.register")(function* (
       runner: Runner.Runner,
       healthy: boolean,
@@ -196,13 +279,17 @@ export const singleRunnerStorageLayer: Layer.Layer<
       );
       const row = yield* Effect.fromOption(Arr.head(rows)).pipe(Effect.mapError(missingMachineId));
       yield* memory.register(runner, healthy);
-      return MachineId.make(Number(row.machine_id));
+      registeredMachineId = Number(row.machine_id);
+      return MachineId.make(registeredMachineId);
     });
     const unregister = Effect.fn("SingleRunnerStorage.unregister")(function* (
       address: RunnerAddress.RunnerAddress,
     ) {
       yield* ClusterError.PersistenceError.refail(
-        sql`DELETE FROM cluster_runners WHERE address = ${encodeAddress(address)}`,
+        sql`
+          DELETE FROM cluster_runners
+          WHERE address = ${encodeAddress(address)} AND machine_id = ${registeredMachineId ?? -1}
+        `,
       );
       yield* memory.unregister(address);
     });
@@ -255,32 +342,35 @@ export const makeClusterClientRuntimeLayer = (
 ): Layer.Layer<RunnerServices, Config.ConfigError, SqlClient.SqlClient> => {
   const shardingOverrides: ShardingOverrides = {
     ...clusterShardingOverridesForEnv(options),
-    // Cloud Run scales to zero when idle; while warm, refresh runner discovery every minute.
+    // Discovery ticks every minute; with one worker it reads SQL only after a send (SendCounter).
     refreshAssignmentsInterval: Duration.minutes(1),
     ...options.shardingOverrides,
   };
   const shardingConfig = ShardingConfig.layerFromEnv(shardingOverrides);
   return Layer.unwrap(
-    Effect.map(Deferred.make<void>(), (discovered) =>
-      Layer.merge(ClusterWorkflowEngine.layer, awaitFirstDiscovery(discovered)).pipe(
-        Layer.provideMerge(
-          ClusterHttp.layer({
-            transport: "http",
-            clientOnly: true,
-            storage: "byo",
-            shardingConfig: shardingOverrides,
-          }),
+    Effect.map(
+      Effect.all([Deferred.make<void>(), makeSendCounter], { concurrency: 1 }),
+      ([discovered, sends]) =>
+        Layer.merge(ClusterWorkflowEngine.layer, awaitFirstDiscovery(discovered)).pipe(
+          Layer.provideMerge(
+            ClusterHttp.layer({
+              transport: "http",
+              clientOnly: true,
+              storage: "byo",
+              shardingConfig: shardingOverrides,
+            }),
+          ),
+          Layer.provideMerge(countingSqlMessageStorageLayer(sends)),
+          Layer.provide([
+            readOnlySqlRunnerStorageLayer({
+              runnerCount: options.runnerCount,
+              sends,
+              onDiscovered: Effect.asVoid(Deferred.succeed(discovered, undefined)),
+            }).pipe(Layer.provide(shardingConfig)),
+            shardingConfig,
+            Digest.layerWebCrypto,
+          ]),
         ),
-        Layer.provideMerge(SqlMessageStorage.layerStorage({})),
-        Layer.provide([
-          readOnlySqlRunnerStorageLayer({
-            runnerCount: options.runnerCount,
-            onDiscovered: Effect.asVoid(Deferred.succeed(discovered, undefined)),
-          }).pipe(Layer.provide(shardingConfig)),
-          shardingConfig,
-          Digest.layerWebCrypto,
-        ]),
-      ),
     ),
   );
 };

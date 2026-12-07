@@ -82,7 +82,7 @@ import * as Workflow from "effect/workflow/Workflow";
 import { loadValidatedAppOrigin } from "../config-contract";
 import { archivePages, withReportArchivePage } from "../persistence/repos/reportArchivePages";
 import { RecurringOutcome, runWake } from "./recurringWake";
-import { sleepUntil } from "./sleepUntil";
+import { retryWakeStep, sleepUntil } from "./sleepUntil";
 import { MAX_ZIP_BYTES, streamZip, type ZipEntry } from "./zip";
 
 // 1. Workflow definitions ---------------------------------------------------------------------
@@ -540,6 +540,7 @@ export const addressBookProbeLayer = AddressBookProbeWorkflow.toLayer(
       success: AddressBookProbeOutcome,
       execute: AddressBookProbe.probeBook(workspaceId, bookId, probeAttempt, dueAt).pipe(
         Effect.map((outcome) => (outcome._tag === "Applied" ? "applied" : "stale")),
+        retryWakeStep,
         Effect.orDie,
       ),
     });
@@ -553,7 +554,9 @@ export const notificationReleaseLayer = NotificationReleaseWorkflow.toLayer(
     return yield* Activity.make({
       name: "release",
       success: Schema.Int,
-      execute: alertSteps.releaseDeferred(deliverAfter).pipe(Effect.map(Arr.length), Effect.orDie),
+      execute: alertSteps
+        .releaseDeferred(deliverAfter)
+        .pipe(Effect.map(Arr.length), retryWakeStep, Effect.orDie),
     });
   }),
 );
@@ -564,7 +567,7 @@ export const digestWakeLayer = DigestWakeWorkflow.toLayer(
     return yield* Activity.make({
       name: "digest",
       success: DigestWakeOutcome,
-      execute: runDigestWake(wake).pipe(Effect.orDie),
+      execute: runDigestWake(wake).pipe(retryWakeStep, Effect.orDie),
     });
   }),
 );

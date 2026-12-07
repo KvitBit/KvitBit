@@ -3,6 +3,8 @@ import { clusterStorageMigrationsLayer } from "@kvitbit/adapters/jobs";
 import * as Arr from "effect/Array";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as MachineId from "effect/cluster/MachineId";
+import * as Snowflake from "effect/cluster/Snowflake";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -41,7 +43,7 @@ const entityRows = (sql: SqlClient.SqlClient, entityType: string) =>
     SELECT count(*)::text AS cnt FROM cluster_messages WHERE entity_type = ${entityType}
   `.pipe(Effect.map((rows) => Number(rows[0]?.cnt ?? "0")));
 
-test("pruning clears a completed workflow with its clock rows and keeps a suspended sleeper", async () => {
+test("pruning clears a settled workflow with its clock rows and keeps a suspended sleeper", async () => {
   const result = await Effect.runPromise(
     Effect.gen(function* () {
       const db = yield* Layer.build(Database);
@@ -136,3 +138,44 @@ test("pruning clears a completed workflow with its clock rows and keeps a suspen
   // A pruned key is a new request: it runs again, which is why every wake re-checks its row.
   expect(result.rerun).toBe(2);
 }, 60_000);
+
+test("pruning treats a failed run exit as settled and keeps recent or suspended runs", async () => {
+  const kept = await Effect.runPromise(
+    Effect.gen(function* () {
+      const db = yield* Layer.build(Database);
+      const sql = Context.get(db, SqlClient.SqlClient).withoutTransforms();
+      const now = yield* Clock.currentTimeMillis;
+      const old = now - 2 * 86_400_000;
+      const snowflake = (at: number, sequence: number) =>
+        String(Snowflake.make({ timestamp: at, machineId: MachineId.make(0), sequence }));
+      const runs = [
+        { id: "failed", at: old, payload: '{"_tag":"Failure","cause":[]}' },
+        { id: "complete", at: old, payload: '{"_tag":"Success","value":{"_tag":"Complete"}}' },
+        { id: "suspended", at: old, payload: '{"_tag":"Success","value":{"_tag":"Suspended"}}' },
+        { id: "recent", at: now, payload: '{"_tag":"Success","value":{"_tag":"Complete"}}' },
+      ];
+      for (const [index, run] of runs.entries()) {
+        const messageId = snowflake(run.at, index * 2);
+        const replyId = snowflake(run.at, index * 2 + 1);
+        yield* sql`
+          INSERT INTO cluster_messages
+            (id, message_id, shard_id, entity_type, entity_id, kind, tag, processed, request_id, last_reply_id)
+          VALUES (${messageId}::bigint, ${`run/${run.id}`}, 'default:1', 'Workflow/WakeRetentionDone',
+            ${run.id}, 0, 'run', true, ${messageId}::bigint, ${replyId}::bigint)
+        `;
+        yield* sql`
+          INSERT INTO cluster_replies (id, kind, request_id, payload, acked)
+          VALUES (${replyId}::bigint, 0, ${messageId}::bigint, ${run.payload}, false)
+        `;
+      }
+      const pruned = yield* pruneCompletedWorkflow(Done, now - 86_400_000).pipe(
+        Effect.provide(Layer.succeedContext(db)),
+      );
+      const rows = yield* sql<{ readonly entity_id: string }>`
+        SELECT entity_id FROM cluster_messages ORDER BY entity_id
+      `;
+      return { pruned, left: Arr.map(rows, (row) => row.entity_id) };
+    }).pipe(Effect.scoped),
+  );
+  expect(kept).toEqual({ pruned: 2, left: ["recent", "suspended"] });
+}, 30_000);

@@ -62,7 +62,7 @@ export const cronSpecs = {
     name: "kvitbit/recurring-sweep",
     expression: "5 0 * * *",
     timeZone: PRAGUE,
-    skipIfOlderThan: Duration.hours(1),
+    skipIfOlderThan: Duration.hours(6),
     purpose:
       "Daily safety net behind the exact-time wakes: start RecurringIssuance (same " +
       "scheduleId:occurrence:revision key) for each active schedule with next_occurrence <= " +
@@ -91,7 +91,7 @@ export const cronSpecs = {
     name: "kvitbit/outbox-reconcile",
     expression: "0 */6 * * *",
     timeZone: "UTC",
-    skipIfOlderThan: Duration.hours(1),
+    skipIfOlderThan: Duration.hours(6),
     purpose:
       "Every 6 hours, re-execute DocumentDelivery (queued/sending), MemberInvitation (pending), " +
       "DataExport (running) and Member Alert intents older than 2 minutes with their original " +

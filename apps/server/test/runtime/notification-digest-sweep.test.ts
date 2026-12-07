@@ -18,7 +18,6 @@ import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import * as Str from "effect/String";
-import * as WorkflowEngine from "effect/workflow/WorkflowEngine";
 import { makeCronHandlers, notificationDigestSweep } from "../../src/runtime/crons";
 import { AttachmentInventory } from "../../src/wiring/attachmentInventory";
 import { runSqlCore } from "../persistence/conformance/sqlCore";
@@ -230,7 +229,6 @@ const housekeepingPorts = Layer.mergeAll(
     fail: () => Effect.die("Unexpected export failure"),
   }),
   MessageStorage.layerNoop,
-  WorkflowEngine.layerMemory,
   Layer.succeed(AttachmentInventory, { olderThan: () => Stream.empty }),
 );
 

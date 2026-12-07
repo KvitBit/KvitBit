@@ -26,6 +26,8 @@ import * as SqlClient from "effect/sql/SqlClient";
 
 /** Floor for a timer, so a due row that cannot be delivered never hot-loops the read. */
 export const MIN_WAKEUP_DELAY_MS = 5_000;
+/** When the next-wakeup query fails, read again after this delay instead of parking. */
+export const WAKEUP_RETRY_DELAY_MS = 60_000;
 
 /**
  * One replaceable in-process timer that calls `Sharding.pollStorage` when it fires. The poll
@@ -104,8 +106,9 @@ export const earliestDelay = (row: WakeupRow): Option.Option<number> => {
 
 /**
  * Mirrors the claim filter of `SqlMessageStorage.unprocessedMessages` (pg dialect, default
- * `cluster_` tables): a future `deliver_at`, or a claim that turns reclaimable 10 minutes after
- * `last_read`. Both delays are milliseconds from now.
+ * `cluster_` tables): the earliest `deliver_at` of an unclaimed row (one that fell due between the
+ * read and this query is already due, so the 5s floor applies), or a claim that turns reclaimable
+ * 10 minutes after `last_read`. Both delays are milliseconds from now.
  */
 const makeNextWakeupQuery = (sql: SqlClient.SqlClient) =>
   Effect.fn("StorageWakeup.nextDelay")(function* (shards: Arr.NonEmptyReadonlyArray<string>) {
@@ -123,7 +126,8 @@ const makeNextWakeupQuery = (sql: SqlClient.SqlClient) =>
         )
       )
       SELECT
-        (SELECT (MIN(deliver_at) - ${now})::float8 FROM pending WHERE deliver_at > ${now})
+        (SELECT (MIN(deliver_at) - ${now})::float8 FROM pending
+          WHERE deliver_at IS NOT NULL AND last_read IS NULL)
           AS deliver_in_ms,
         (SELECT (EXTRACT(EPOCH FROM (MIN(last_read) + INTERVAL '10 minutes' - LOCALTIMESTAMP)) * 1000)::float8
           FROM pending WHERE last_read IS NOT NULL)
@@ -146,7 +150,9 @@ const makeWakeupMessageStorage = Effect.gen(function* () {
       ? nextDelay(shards).pipe(
           Effect.flatMap(wakeup.arm),
           Effect.catchCause((cause) =>
-            Effect.logWarning("Could not schedule the next cluster storage wakeup", cause),
+            Effect.logWarning("Could not schedule the next cluster storage wakeup", cause).pipe(
+              Effect.andThen(wakeup.arm(Option.some(WAKEUP_RETRY_DELAY_MS))),
+            ),
           ),
         )
       : wakeup.arm(Option.none());

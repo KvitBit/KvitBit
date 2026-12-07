@@ -79,8 +79,8 @@ describe("cron table", () => {
       expression: "30 3 * * *",
       timeZone: "Europe/Prague",
     });
-    cronSpecs.recurringSweep.skipIfOlderThan.pipe(Duration.toMillis, expect).toBe(3_600_000);
-    cronSpecs.outboxReconcile.skipIfOlderThan.pipe(Duration.toMillis, expect).toBe(3_600_000);
+    cronSpecs.recurringSweep.skipIfOlderThan.pipe(Duration.toMillis, expect).toBe(6 * 3_600_000);
+    cronSpecs.outboxReconcile.skipIfOlderThan.pipe(Duration.toMillis, expect).toBe(6 * 3_600_000);
     cronSpecs.housekeeping.skipIfOlderThan.pipe(Duration.toMillis, expect).toBe(6 * 3_600_000);
     cronSpecs.addressBookProbe.skipIfOlderThan.pipe(Duration.toMillis, expect).toBe(6 * 3_600_000);
   });

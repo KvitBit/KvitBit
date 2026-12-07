@@ -286,6 +286,36 @@ describe("exact-time notification wakes (ADR-0011)", () => {
     );
   });
 
+  test("re-enabling a daily topic re-arms the stopped chain without a mode switch", async () => {
+    await run(
+      Effect.gen(function* () {
+        const s = yield* setup;
+        const inbox = yield* Inbox;
+        const user = s.admin.userId;
+        const daily = (enabled: boolean) => ({
+          topic: "workspace.api_key_created" as const,
+          channel: "email" as const,
+          enabled,
+          digestMode: "daily" as const,
+        });
+        yield* inbox.setPreferences(s.admin, { preferences: [daily(true)] });
+        yield* inbox.setPreferences(s.admin, { preferences: [daily(false)] });
+        yield* clearTimers;
+        // Disabled: the armed wake fires and stops the chain.
+        const slot = "2026-12-02T07:00:00.000Z";
+        yield* TestClock.setTime(Date.parse(slot));
+        yield* runDigestWake({ userId: user, kind: "daily", slot });
+        const stopped = yield* timers;
+        expect(stopped).toEqual([]);
+        yield* inbox.setPreferences(s.admin, { preferences: [daily(true)] });
+        const rearmed = yield* timers;
+        expect(rearmed).toEqual([
+          { _tag: "Digest", userId: user, kind: "daily", slot: "2026-12-03T07:00:00.000Z" },
+        ]);
+      }),
+    );
+  });
+
   test("the daily safety net sends a due digest whose wake was lost and re-arms the chain", async () => {
     await run(
       Effect.gen(function* () {

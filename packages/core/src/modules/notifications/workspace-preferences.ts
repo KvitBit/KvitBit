@@ -184,7 +184,8 @@ export const WorkspaceAlertPreferencesLive: Layer.Layer<
             concurrency: 1,
           });
           yield* restartDigests(member.userId, fresh, at);
-          if (fresh.length > 0) yield* armDigests(member.userId, at);
+          // Re-arm from the saved state: a dropped override can bring a digest kind back.
+          yield* armDigests(member.userId, at);
         }),
       );
       return yield* viewsOf(member);

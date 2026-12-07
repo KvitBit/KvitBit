@@ -5,6 +5,7 @@
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Activity from "effect/workflow/Activity";
 import * as DurableClock from "effect/workflow/DurableClock";
@@ -27,3 +28,11 @@ export const sleepUntil = Effect.fn("sleepUntil")(function* (name: string, dueAt
     inMemoryThreshold: Duration.zero,
   });
 });
+
+/**
+ * Retries a wake step's typed failures (a Neon resume, a dropped connection) for about a minute
+ * before the activity dies. Wake steps are idempotent behind their own guards. A step that still
+ * fails ends its execution; housekeeping prunes it after 24 h and the daily safety net restarts it.
+ */
+export const retryWakeStep = <A, E, R>(step: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  Effect.retry(step, { times: 5, schedule: Schedule.exponential("2 seconds") });
