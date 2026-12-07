@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import { fromMobilePromise } from "../runtime/request-intent";
+import type { UpgradeRequired } from "./app-version";
 import {
   type OtaUpdateReloadSource,
   type OtaUpdateSource,
@@ -10,6 +11,7 @@ import {
   readyUpdateFromFetch,
   reloadIntoUpdate,
 } from "./ota-update";
+import type { UpdateActivity } from "./update-activity";
 
 /**
  * Cold-start OTA update phases:
@@ -19,6 +21,29 @@ import {
  * - `done`: launch update work is settled and the app can show its screens.
  */
 export type LaunchUpdatePhase = "checking" | "updating" | "done";
+
+/** Which top-level launch surface the root navigator should render. */
+export type LaunchGate = "required" | "updating" | "checking" | "restoring" | "ready";
+
+export const resolveLaunchGate = ({
+  requirement,
+  activityKind,
+  launchPhase,
+  restoring,
+}: {
+  readonly requirement: UpgradeRequired | undefined;
+  readonly activityKind: UpdateActivity["kind"];
+  readonly launchPhase: LaunchUpdatePhase;
+  readonly restoring: boolean;
+}): LaunchGate => {
+  if (requirement?.reason === "native") return "required";
+  if (requirement?.reason === "js") {
+    return activityKind === "error" ? "required" : "updating";
+  }
+  if (launchPhase === "updating") return "updating";
+  if (launchPhase === "checking") return "checking";
+  return restoring ? "restoring" : "ready";
+};
 
 /**
  * Surface palette for the full-screen launch update screen, matching the native

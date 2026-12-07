@@ -3,6 +3,7 @@ import * as Effect from "effect/Effect";
 import {
   type LaunchUpdatePhase,
   type LaunchUpdateSource,
+  resolveLaunchGate,
   runLaunchUpdate,
   shouldCheckLaunchUpdate,
 } from "./launch-update";
@@ -14,6 +15,86 @@ const makeSource = (overrides: Partial<LaunchUpdateSource> = {}): LaunchUpdateSo
   fetchUpdateAsync: () => Promise.resolve({ isNew: false, isRollBackToEmbedded: false }),
   reloadAsync: () => Promise.resolve(),
   ...overrides,
+});
+
+describe("resolveLaunchGate", () => {
+  const nativeRequirement = {
+    _tag: "UpgradeRequired" as const,
+    reason: "native" as const,
+    minSupportedVersionCode: 20,
+    minSupportedJsApiVersion: 1,
+  };
+  const jsRequirement = { ...nativeRequirement, reason: "js" as const };
+
+  test("routes native requirements to required screen and JS requirements to updating until error", () => {
+    expect(
+      resolveLaunchGate({
+        requirement: nativeRequirement,
+        activityKind: "idle",
+        launchPhase: "checking",
+        restoring: true,
+      }),
+    ).toBe("required");
+    expect(
+      resolveLaunchGate({
+        requirement: jsRequirement,
+        activityKind: "idle",
+        launchPhase: "checking",
+        restoring: false,
+      }),
+    ).toBe("updating");
+    expect(
+      resolveLaunchGate({
+        requirement: jsRequirement,
+        activityKind: "working",
+        launchPhase: "done",
+        restoring: false,
+      }),
+    ).toBe("updating");
+    expect(
+      resolveLaunchGate({
+        requirement: jsRequirement,
+        activityKind: "error",
+        launchPhase: "done",
+        restoring: false,
+      }),
+    ).toBe("required");
+  });
+
+  test("routes normal launch phases to updating, checking, restoring, or ready", () => {
+    expect(
+      resolveLaunchGate({
+        requirement: undefined,
+        activityKind: "idle",
+        launchPhase: "updating",
+        restoring: true,
+      }),
+    ).toBe("updating");
+    expect(
+      resolveLaunchGate({
+        requirement: undefined,
+        activityKind: "idle",
+        launchPhase: "checking",
+        restoring: false,
+      }),
+    ).toBe("checking");
+    expect(
+      resolveLaunchGate({
+        requirement: undefined,
+        activityKind: "idle",
+        launchPhase: "done",
+        restoring: true,
+      }),
+    ).toBe("restoring");
+    expect(
+      resolveLaunchGate({
+        requirement: undefined,
+        activityKind: "idle",
+        launchPhase: "done",
+        restoring: false,
+      }),
+    ).toBe("ready");
+  });
 });
 
 describe("shouldCheckLaunchUpdate", () => {
