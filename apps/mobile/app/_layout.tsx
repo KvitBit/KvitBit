@@ -47,7 +47,10 @@ import {
 // Keep the native splash up while the cold-start OTA check runs and session restores.
 fromMobilePromise(() => SplashScreen.preventAutoHideAsync()).pipe(Effect.ignore, forkMobileEffect);
 // The reveal's first frame matches the splash, so drop it at once instead of fading it over the reveal.
-NativeSplash.setOptions({ duration: 0, fade: false });
+Effect.try({
+  try: () => NativeSplash.setOptions({ duration: 0, fade: false }),
+  catch: () => "SplashOptionsUnavailable" as const,
+}).pipe(Effect.ignore, forkMobileEffect);
 
 const hideSplash = () => SplashScreen.hide();
 

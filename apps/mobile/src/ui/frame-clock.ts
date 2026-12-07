@@ -1,7 +1,10 @@
 /** Longest step one frame may advance a brand animation (about two 60Hz frames). */
 export const FRAME_CLOCK_MAX_STEP_MS = 34;
-/** A frame this short means the JS thread is free enough to start a beat-accurate animation. */
-const STEADY_FRAME_MS = 24;
+/**
+ * A frame this short means the JS thread is free enough to start a beat-accurate animation.
+ * It admits 30Hz displays (33ms frames) and rejects dropped-frame gaps.
+ */
+const STEADY_FRAME_MS = 40;
 
 export interface FrameClockOptions {
   readonly durationMs: number;

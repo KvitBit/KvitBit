@@ -34,7 +34,13 @@ describe("revealPaint", () => {
     expect(paint.negative).toEqual([1, 0, 0, 1, 0, 0]);
     expect(paint.clipBit).toEqual(toMatrix(frame.bit));
     expect([paint.negativeStem, paint.negativeChevron]).toEqual([paint.stem, paint.chevron]);
-    expect(paintAt(0.2).negative).toBe(HIDDEN_MATRIX);
+    const early = paintAt(0.2);
+    expect([early.negative, early.clipBit, early.negativeStem, early.negativeChevron]).toEqual([
+      HIDDEN_MATRIX,
+      HIDDEN_MATRIX,
+      HIDDEN_MATRIX,
+      HIDDEN_MATRIX,
+    ]);
   });
 
   test("the negative hold is one flood and one K, nothing split", () => {

@@ -91,7 +91,7 @@ describe("launch reveal state machine", () => {
     ]) {
       for (const g of ["required", "updating", "checking", "restoring", "ready"] as const) {
         const once = run([gate(g)], state);
-        expect(run([gate(g)], once)).toEqual(once);
+        expect(run([gate(g)], once)).toBe(once);
       }
     }
     expect(run([{ kind: "settled" }, { kind: "revealed" }])).toEqual(initialLaunchReveal);

@@ -10,7 +10,16 @@ import {
 import * as Arr from "effect/Array";
 import * as Effect from "effect/Effect";
 import * as Str from "effect/String";
-import { memo, type RefObject, useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  memo,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   AccessibilityInfo,
   Animated,
@@ -69,10 +78,13 @@ export function SplashRevealOverlay(props: SplashRevealOverlayProps) {
   const caption = useCaptionMotion();
   const nodesRef = useRef<RevealNodes>(createRevealNodes());
   const callbacks = useLatest(props);
+  const choosingRef = useRef<boolean>(false);
 
   const onLayout = (event: LayoutChangeEvent) => {
-    if (mode.kind !== "measuring") return;
     const { width, height } = event.nativeEvent.layout;
+    // A zero-size first layout would plan a degenerate reveal; one mode pick per mount.
+    if (choosingRef.current === true || width <= 0 || height <= 0) return;
+    choosingRef.current = true;
     chooseRevealMode((kinetic) =>
       setMode(kinetic ? { kind: "kinetic", width, height } : { kind: "fade" }),
     );
@@ -134,12 +146,16 @@ export function SplashRevealOverlay(props: SplashRevealOverlayProps) {
   );
 }
 
+const REDUCE_MOTION_QUERY_MS = 400;
+
 const chooseRevealMode = (decide: (kinetic: boolean) => void): void => {
   if (Platform.OS === "web") {
     decide(false);
     return;
   }
+  // A query that never settles must not hold the app behind the splash.
   fromMobilePromise(() => AccessibilityInfo.isReduceMotionEnabled()).pipe(
+    Effect.timeout(REDUCE_MOTION_QUERY_MS),
     Effect.orElseSucceed(() => false),
     Effect.tap((reduced) => Effect.sync(() => decide(!reduced))),
     forkMobileEffect,
@@ -202,7 +218,11 @@ const useKineticReveal = (input: KineticInput): (() => void) => {
     if (layout === undefined || laidOut === false) return;
     callbacks.current.onFirstFrame?.();
     staticOpacity.setValue(0);
-    let previous: RevealPaint | undefined;
+    // The scene mounted with the progress-0 paint, so frame 0 sends nothing native.
+    let previous: RevealPaint = revealPaint({
+      layout,
+      frame: sampleSplashReveal({ layout, progress: 0 }),
+    });
     const apply = (u: number) => {
       const frame = sampleSplashReveal({ layout, progress: u });
       const paint = revealPaint({ layout, frame });
@@ -226,7 +246,8 @@ const useKineticReveal = (input: KineticInput): (() => void) => {
       callbacks.current.appScale?.setValue(1);
     };
   }, [layout, laidOut, nodesRef, staticOpacity, caption, callbacks]);
-  return () => setLaidOut(true);
+  // Stable, so the memoized scene does not re-render when the overlay does.
+  return useCallback(() => setLaidOut(true), []);
 };
 
 const StaticMark = (props: { readonly master: MarkMaster; readonly fill: string }) => (

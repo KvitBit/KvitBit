@@ -36,8 +36,8 @@ const onReady = (state: LaunchReveal, platform: string): LaunchReveal => {
 
 /** Applying the same gate twice is a no-op, so the navigator can apply it during render. */
 const onGate = (state: LaunchReveal, gate: LaunchGate, platform: string): LaunchReveal => {
-  if (gate === "required") return { kind: "done" };
-  if (gate === "updating") return { kind: "updating" };
+  if (gate === "required") return state.kind === "done" ? state : { kind: "done" };
+  if (gate === "updating") return state.kind === "updating" ? state : { kind: "updating" };
   if (gate === "ready") return onReady(state, platform);
   return state;
 };

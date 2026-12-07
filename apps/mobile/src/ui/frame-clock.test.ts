@@ -47,6 +47,16 @@ describe("startFrameClock", () => {
     }
   });
 
+  test("counts 30Hz frames as steady", () => {
+    const clock = run({ steadyFrames: 3, maxWaitMs: 10_000 });
+    try {
+      clock.frames.step(4, 33);
+      expect(clock.progress).toEqual([0.33]);
+    } finally {
+      clock.frames.restore();
+    }
+  });
+
   test("starts anyway once the wait budget runs out", () => {
     const clock = run({ steadyFrames: 3, maxWaitMs: 100 });
     try {

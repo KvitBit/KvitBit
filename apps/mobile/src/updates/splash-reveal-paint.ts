@@ -55,6 +55,7 @@ export const revealPaint = ({
 }): RevealPaint => {
   const mark = frame.phase === "mark";
   const hold = frame.phase === "negative";
+  const negative = mark && frame.z > 1.001;
   const flash = frame.flash > 0.01 ? frame.flash : 0;
   return {
     dimOpacity: frame.appDim,
@@ -62,10 +63,11 @@ export const revealPaint = ({
     stem: when(mark, frame.stem),
     chevron: when(mark, frame.chevron),
     bit: when(mark, frame.bit),
-    negative: when(mark && frame.z > 1.001, IDENTITY),
-    clipBit: toMatrix(frame.bit),
-    negativeStem: toMatrix(frame.stem),
-    negativeChevron: toMatrix(frame.chevron),
+    // Parked while the group is hidden, so they cost no native commits until the bit grows.
+    negative: when(negative, IDENTITY),
+    clipBit: when(negative, frame.bit),
+    negativeStem: when(negative, frame.stem),
+    negativeChevron: when(negative, frame.chevron),
     flood: when(frame.flood, layout.frame),
     holdStem: when(hold, frame.stem),
     holdChevron: when(hold, frame.chevron),
