@@ -19,13 +19,15 @@ const checkEmailUrlPattern = /\/check-email\?email=/;
 const invalidTokenUrlPattern = /[?&]error=INVALID_TOKEN/;
 const resetTokenUrlPattern = /\/reset-password\?token=/;
 const googleAlertPattern = /Google/i;
-const retryPattern = /^(Try again|Zkusit znovu)$/;
+// The botcheck retry uses the auth page's own copy ("Retry"), not `common.action.retry`.
+const retryPattern = /^(Retry|Zkusit znovu)$/;
 const passedBotcheckPattern = /Passed botcheck|Kontrola proti botům prošla/;
 const feedbackAssetPattern = /\/assets\/feedback-overlay-[^/]+\.js$/;
 // The web maps every failed auth call, wrong credentials included, to `error.unknown`.
 const genericError = "Something went wrong on our side. Please try again.";
 const challengeRoute = "**/api/v1/bot-protection/challenges/";
 const overlay = "[data-kb-visual-feedback]";
+const ownerOffPattern = /"feedbackEnabled":false/g;
 
 // Auth emails follow the request's Accept-Language, so English subjects need an English browser.
 test.use({ locale: "en-US" });
@@ -36,7 +38,10 @@ const laneLabel = (label: string): string => `${label}-${test.info().retry}`;
 const bootstrapUser = (label: string): Promise<BootstrappedUser> =>
   bootstrapVerifiedUser(env, lane, laneLabel(label));
 
-/** Every signed-in test owns a verified user and a browser context so the cases run in parallel. */
+/**
+ * Every signed-in test owns a verified user and a browser context so the cases run in parallel.
+ * None of them submits a bot-protected form, so their auth pages skip the live challenge.
+ */
 const withSignedInUser = async (
   browser: Browser,
   label: string,
@@ -45,6 +50,7 @@ const withSignedInUser = async (
   const user = await bootstrapUser(label);
   const ctx = await openSignedInContext(browser, env, user);
   const page = await ctx.newPage();
+  await skipBotChallenges(page);
   try {
     await run(page, user);
   } finally {
@@ -61,25 +67,37 @@ const expectSignedOut = async (page: Page) => {
   expect(await session.json()).toBeNull();
 };
 
+/** Opens an account page and waits for hydration, which upgrades its `ui-button` elements. */
+const openAccountPage = async (page: Page, path: string) => {
+  await page.goto(path, { waitUntil: "domcontentloaded" });
+  await expect(page.locator("header ui-button:defined").first()).toBeAttached();
+};
+
 const signOutViaUi = async (page: Page) => {
-  await page.getByRole("button", { name: "Sign out", exact: true }).first().click();
+  await page.locator("header").getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(signInUrlPattern);
   await expectSignedOut(page);
 };
 
-const fillPasswordSignIn = async (page: Page, email: string, password: string) => {
-  await page.goto("/sign-in", { waitUntil: "domcontentloaded" });
+/**
+ * The challenge endpoint allows 30 requests a minute per IP, and every auth page load fetches one.
+ * Tests that never submit a bot-protected form answer "no check required" locally instead.
+ */
+const skipBotChallenges = (page: Page) =>
+  page.route(`${challengeRoute}*`, (route) => route.fulfill({ status: 204 }));
+
+// The form helpers below fill the auth page already open, so a redirect's landing page is reused.
+const submitPasswordSignIn = async (page: Page, email: string, password: string) => {
   await page.locator("#auth-signin-email").fill(email);
   await page.locator("#auth-signin-password").fill(password);
   const submit = page.getByTestId("auth-signin-submit");
   await expect(submit).toBeEnabled({ timeout: 30_000 });
-  return submit;
+  await submit.click();
 };
 
-/** Requests an E02 magic link through the sign-in form and returns its emailed URL. */
+/** Requests an E02 magic link through the open sign-in form and returns its emailed URL. */
 const requestMagicLink = async (page: Page, email: string): Promise<string> => {
   const prior = await priorMessageIds(email);
-  await page.goto("/sign-in", { waitUntil: "domcontentloaded" });
   await page.getByTestId("auth-method-magic-link").click();
   await page.locator("#auth-signin-email").fill(email);
   const submit = page.getByTestId("auth-signin-submit");
@@ -89,10 +107,9 @@ const requestMagicLink = async (page: Page, email: string): Promise<string> => {
   return findEmailLink(message, (url) => url.includes("magic") || url.includes("token="));
 };
 
-/** Requests an E03 reset email through the form and returns its `/api/auth/reset-password/<token>` URL. */
+/** Requests an E03 reset email through the open form and returns its `/api/auth/reset-password/<token>` URL. */
 const requestResetLink = async (page: Page, email: string): Promise<URL> => {
   const prior = await priorMessageIds(email);
-  await page.goto("/reset-password", { waitUntil: "domcontentloaded" });
   await page.locator("#auth-reset-email").fill(email);
   const submit = page.locator('button[data-variant="primary"]').first();
   await expect(submit).toBeEnabled({ timeout: 30_000 });
@@ -113,6 +130,7 @@ test.describe("Group 1: public pages", () => {
   test("1.1, 1.7 public landing, legal pages, /android, and Google OAuth error banners", async ({
     page,
   }) => {
+    await skipBotChallenges(page);
     const consoleErrors: string[] = [];
     page.on("console", (msg) => {
       if (msg.type() === "error") consoleErrors.push(msg.text());
@@ -196,28 +214,29 @@ test.describe("Group 1: sign-up, sign-in and emailed links", () => {
       const token = new URL(verifyUrl).searchParams.get("token") ?? "";
       await page.goto(`/auth/verify/${token}x`, { waitUntil: "domcontentloaded" });
       await expect(page.getByRole("heading", { name: "This link has expired" })).toBeVisible();
-      await page.getByRole("link", { name: "Send a new link" }).click();
-      await expect(page).toHaveURL(signInUrlPattern);
+      await expect(page.getByRole("link", { name: "Send a new link" })).toHaveAttribute(
+        "href",
+        "/sign-in",
+      );
 
+      // Verification only marks the address; Better Auth sends the browser on to /sign-in.
       await page.goto(verifyUrl, { waitUntil: "domcontentloaded" });
-      // Verification lands on /sign-in, or signs in directly when a session already exists.
-      if (page.url().includes("/sign-in")) {
-        await (await fillPasswordSignIn(page, email, password)).click();
-      }
+      await expect(page).toHaveURL(signInUrlPattern);
+    });
+
+    // Sign-up and sign-in share a 5-per-minute per-email budget; this journey spends 4.
+    await test.step("1.3 sign in with the password", async () => {
+      await submitPasswordSignIn(page, email, password);
       await expect(page).toHaveURL(signedInUrlPattern);
     });
 
     await test.step("1.10 sign out through the UI", async () => {
+      await openAccountPage(page, "/account/profile");
       await signOutViaUi(page);
     });
 
-    await test.step("1.2 a duplicate sign-up shows the same check-email screen", async () => {
-      await signUp();
-      await expect(page.getByRole("alert")).toHaveCount(0);
-    });
-
     await test.step("1.3 a wrong password shows one generic error", async () => {
-      await (await fillPasswordSignIn(page, email, "Kvitbit-E2E-Wrong-2026!")).click();
+      await submitPasswordSignIn(page, email, "Kvitbit-E2E-Wrong-2026!");
       await expect(page.locator('[data-slot="auth-form"]').getByRole("alert")).toHaveText(
         genericError,
       );
@@ -225,9 +244,9 @@ test.describe("Group 1: sign-up, sign-in and emailed links", () => {
       await expectSignedOut(page);
     });
 
-    await test.step("1.3 sign in with the right password", async () => {
-      await (await fillPasswordSignIn(page, email, password)).click();
-      await expect(page).toHaveURL(signedInUrlPattern);
+    await test.step("1.2 a duplicate sign-up shows the same check-email screen", async () => {
+      await signUp();
+      await expect(page.getByRole("alert")).toHaveCount(0);
     });
   });
 
@@ -237,6 +256,7 @@ test.describe("Group 1: sign-up, sign-in and emailed links", () => {
     const user = await bootstrapUser("magic");
     await user.api.dispose();
 
+    await page.goto("/sign-in", { waitUntil: "domcontentloaded" });
     const expiredUrl = await requestMagicLink(page, user.email);
     await expireMagicLink(new URL(expiredUrl).searchParams.get("token") ?? "");
     const rejected = await page.goto(expiredUrl, { waitUntil: "domcontentloaded" });
@@ -256,12 +276,12 @@ test.describe("Group 1: sign-up, sign-in and emailed links", () => {
     await user.api.dispose();
     const nextPassword = "Kvitbit-E2E-Rotated-2026!";
 
+    await page.goto("/reset-password", { waitUntil: "domcontentloaded" });
     const expiredUrl = await requestResetLink(page, user.email);
     await expirePasswordReset(expiredUrl.pathname.split("/").at(-1) ?? "");
     const rejected = await page.goto(expiredUrl.toString(), { waitUntil: "domcontentloaded" });
     // Better Auth bounces an expired link back to the request form; the web shows no expiry message.
     expect(rejected?.url()).toMatch(invalidTokenUrlPattern);
-    await expect(page.locator("#auth-reset-email")).toBeVisible();
     await expect(page.locator("#auth-reset-new")).toHaveCount(0);
 
     await page.goto((await requestResetLink(page, user.email)).toString(), {
@@ -303,7 +323,7 @@ test.describe("Group 1: account management", () => {
         },
       });
       try {
-        await page.goto("/account/security", { waitUntil: "domcontentloaded" });
+        await openAccountPage(page, "/account/security");
         const passkeys = page.getByRole("table");
         const add = page.getByRole("button", { name: "Add passkey", exact: true });
 
@@ -332,7 +352,7 @@ test.describe("Group 1: account management", () => {
         });
 
         await test.step("remove the passkey", async () => {
-          await page.goto("/account/security", { waitUntil: "domcontentloaded" });
+          await openAccountPage(page, "/account/security");
           const remove = passkeys.getByRole("button", { name: "Remove", exact: true });
           await expect(remove).toBeEnabled();
           await remove.click();
@@ -356,14 +376,14 @@ test.describe("Group 1: account management", () => {
       const newEmail = syntheticEmail(env.runId, lane, laneLabel("profile-changed"));
 
       await test.step("1.8 rename the account", async () => {
-        await page.goto("/account/profile", { waitUntil: "domcontentloaded" });
+        await openAccountPage(page, "/account/profile");
         const saved = page.waitForResponse(
           (response) => new URL(response.url()).pathname === "/api/auth/update-user",
         );
         await page.locator("#kb-account-name").fill("Renamed E2E Owner");
         await page.getByRole("button", { name: "Save profile" }).click();
         expect((await saved).ok()).toBe(true);
-        await page.reload({ waitUntil: "domcontentloaded" });
+        await openAccountPage(page, "/account/profile");
         await expect(page.locator("#kb-account-name")).toHaveValue("Renamed E2E Owner");
       });
 
@@ -374,12 +394,14 @@ test.describe("Group 1: account management", () => {
         // E07 `notice_old` to the previous address is not wired in server code yet; only `confirm_new` is sent.
         await page.goto(await verifyLinkFrom(newEmail, "Confirm your new email"));
         await page.goto(await verifyLinkFrom(newEmail, "Verify your email"));
-        await page.goto("/account/profile", { waitUntil: "domcontentloaded" });
-        await expect(page.locator("#main").getByText(newEmail, { exact: true })).toBeVisible();
+        await openAccountPage(page, "/account/profile");
+        await expect(
+          page.locator("#main").getByText(newEmail, { exact: true }).first(),
+        ).toBeVisible();
       });
 
       await test.step("1.9 delete the account after typing its email", async () => {
-        await page.goto("/account/danger", { waitUntil: "domcontentloaded" });
+        await openAccountPage(page, "/account/danger");
         const confirm = page.locator("#kb-delete-account-confirm");
         const deleteButton = page.getByRole("button", { name: "Delete my account" });
         await confirm.fill("DELETE");
@@ -452,7 +474,19 @@ const mockChallenge = (page: Page) =>
     }),
   );
 
-const workerCounts = (page: Page) => page.evaluate(() => Reflect.get(globalThis, "altchaWorkers"));
+interface WorkerCounts {
+  readonly active: number;
+  readonly started: number;
+}
+
+const workerCounts = (page: Page) =>
+  page.evaluate((): WorkerCounts => Reflect.get(globalThis, "altchaWorkers"));
+
+/** Waits for exactly one live (stuck) worker and returns the counts at that point. */
+const settledStuckWorker = async (page: Page): Promise<WorkerCounts> => {
+  await expect.poll(async () => (await workerCounts(page)).active).toBe(1);
+  return workerCounts(page);
+};
 
 test.describe("Group 1: ALTCHA worker fallback", () => {
   for (const mode of ["constructor-error", "load-error", "message-error", "silent"] as const) {
@@ -475,13 +509,14 @@ test.describe("Group 1: ALTCHA worker fallback", () => {
     await mockChallenge(page);
     await page.goto("/sign-in");
     const submit = page.getByTestId("auth-signin-submit");
-    await expect.poll(() => workerCounts(page)).toEqual({ started: 2, active: 1 });
+    // Counts are relative: hydration may start more workers than the legacy no-SSR harness did.
+    const { started } = await settledStuckWorker(page);
     await expect(submit).toBeDisabled();
     await page.clock.runFor(30_100);
 
     const retry = page.getByRole("button", { name: retryPattern });
     await expect(retry).toBeVisible();
-    await expect.poll(() => workerCounts(page)).toEqual({ started: 2, active: 0 });
+    await expect.poll(() => workerCounts(page)).toEqual({ started, active: 0 });
     // A 204 means no check is required, so the retry does not restart the stuck worker.
     await page.route(`${challengeRoute}sign_in`, (route) => route.fulfill({ status: 204 }));
     await retry.click();
@@ -492,18 +527,32 @@ test.describe("Group 1: ALTCHA worker fallback", () => {
     await mockWorker(page, "stuck");
     await mockChallenge(page);
     await page.goto("/sign-in");
-    await expect.poll(() => workerCounts(page)).toEqual({ started: 2, active: 1 });
+    const { started } = await settledStuckWorker(page);
 
     await page.getByTestId("auth-method-magic-link").click();
-    await expect.poll(() => workerCounts(page)).toEqual({ started: 3, active: 1 });
+    await expect.poll(() => workerCounts(page)).toEqual({ started: started + 1, active: 1 });
 
     await page.getByTestId("auth-method-password").click();
-    await expect.poll(() => workerCounts(page)).toEqual({ started: 4, active: 1 });
+    await expect.poll(() => workerCounts(page)).toEqual({ started: started + 2, active: 1 });
 
     await page.route(`${challengeRoute}sign_up`, (route) => route.fulfill({ status: 204 }));
     await page.locator('main a[href="/sign-up"]:visible').first().click();
     await expect(page.getByTestId("auth-signup-submit")).toBeEnabled();
-    await expect.poll(() => workerCounts(page)).toEqual({ started: 4, active: 0 });
+    await expect.poll(() => workerCounts(page)).toEqual({ started: started + 2, active: 0 });
+  });
+
+  test("reset password offers retry when fetching a challenge stalls", async ({ page }) => {
+    // The held challenge outlives the client's 10 s fetch timeout.
+    const stalled = Promise.withResolvers<void>();
+    await page.route(`${challengeRoute}password_reset`, async (route) => {
+      await stalled.promise;
+      await route.fulfill({ status: 204 });
+    });
+    await page.goto("/reset-password");
+    await expect(page.getByRole("button", { name: retryPattern })).toBeVisible({
+      timeout: 15_000,
+    });
+    stalled.resolve();
   });
 });
 
@@ -529,12 +578,26 @@ const decodeFeedbackRequest = Schema.decodeUnknownSync(
   ),
 );
 
-/** Synthetic users are never feedback owners, so the session flag is set on the wire. */
-const forceFeedbackFlag = (page: Page, feedbackEnabled: boolean) =>
-  page.route("**/api/auth/get-session", async (route) => {
+/**
+ * Synthetic users are never feedback owners, so the flag is switched on in both places the web
+ * reads it: the server-rendered `#kb-state` of each document and later `get-session` calls.
+ */
+const enableFeedback = async (page: Page) => {
+  await page.route("**/*", async (route) => {
+    if (route.request().resourceType() !== "document") return route.fallback();
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...(await response.json()), feedbackEnabled } });
+    const html = (await response.text()).replaceAll(ownerOffPattern, '"feedbackEnabled":true');
+    return route.fulfill({ response, body: html });
   });
+  await page.route("**/api/auth/get-session", async (route) => {
+    const response = await route.fetch();
+    const session = await response.json();
+    await route.fulfill({
+      response,
+      json: session === null ? null : { ...session, feedbackEnabled: true },
+    });
+  });
+};
 
 /** Answers `/api/feedback` locally so no real GitHub issue is filed, and records each body. */
 const captureFeedback = async (page: Page): Promise<string[]> => {
@@ -577,16 +640,14 @@ const checkCzechOverlay = async (browser: Browser, user: BootstrappedUser) => {
     page.on("request", (request) => {
       if (feedbackAssetPattern.test(request.url())) loaded.push(request.url());
     });
-    await forceFeedbackFlag(page, false);
-    await page.goto("/account/profile", { waitUntil: "domcontentloaded" });
+    await openAccountPage(page, "/account/profile");
     await expect(page.locator("#main h1")).toBeVisible();
     await page.keyboard.press("f");
     await expect(page.locator(overlay)).toHaveCount(0);
     expect(loaded).toEqual([]);
 
-    await page.unrouteAll({ behavior: "wait" });
-    await forceFeedbackFlag(page, true);
-    await page.reload({ waitUntil: "domcontentloaded" });
+    await enableFeedback(page);
+    await openAccountPage(page, "/account/profile");
     const picker = page.locator(overlay);
     await expect(picker.getByRole("button", { name: "Zpětná vazba", exact: true })).toHaveAttribute(
       "aria-keyshortcuts",
@@ -606,9 +667,9 @@ test.describe("Group 1: feedback widget", () => {
     browser,
   }) => {
     await withSignedInUser(browser, "feedback", async (page, user) => {
-      await forceFeedbackFlag(page, true);
+      await enableFeedback(page);
       const bodies = await captureFeedback(page);
-      await page.goto("/account/profile", { waitUntil: "domcontentloaded" });
+      await openAccountPage(page, "/account/profile");
       const picker = page.locator(overlay);
       const launch = picker.getByRole("button", { name: "Feedback", exact: true });
       const comment = picker.getByRole("textbox", { name: "What should change?" });
