@@ -451,11 +451,17 @@ export const validateDeployPreflight = (env: DeployEnv): DeployPreflightResult =
   const keyring = validateSecretsKeyring(env, normalizedBooleans);
   if (keyring !== undefined) return keyring;
 
+  const edgeProvider = trimOptional(env["KVITBIT_EDGE_PROVIDER"]);
+  if (edgeProvider !== undefined && edgeProvider !== "gcp" && edgeProvider !== "cloudflare") {
+    return failPreflight("KVITBIT_EDGE_PROVIDER", "Expected gcp or cloudflare.");
+  }
+
   const target = bootstrap.target;
   if (target !== undefined) return validateBootstrapPreflight(target, normalizedBooleans);
 
   return (
     validateProductionResources(env) ??
+    validateCloudflarePreflight(env, edgeProvider) ??
     validateProductionSecrets(modes.emailMode, normalizedBooleans) ?? {
       ok: true,
       deployMode: "normal",
@@ -649,6 +655,30 @@ const validateProductionResources = (env: DeployEnv): DeployPreflightFailure | u
         `Invalid domain in KVITBIT_EDGE_DOMAINS: '${domain}'`,
       );
     }
+  }
+  return undefined;
+};
+
+const cloudflareAccountIdPattern = /^[a-f0-9]{32}$/i;
+
+const validateCloudflarePreflight = (
+  env: DeployEnv,
+  provider: string | undefined,
+): DeployPreflightFailure | undefined => {
+  if (provider !== "cloudflare") return undefined;
+  if (!cloudflareAccountIdPattern.test(trimOptional(env["CLOUDFLARE_ACCOUNT_ID"]) ?? "")) {
+    return failPreflight("CLOUDFLARE_ACCOUNT_ID", "Cloudflare requires a 32-character account ID.");
+  }
+  if (trimOptional(env["CLOUDFLARE_API_TOKEN"]) === undefined) {
+    return failPreflight("CLOUDFLARE_API_TOKEN", "Cloudflare requires an API token.");
+  }
+  const origin = validateOriginUrl(env["APP_ORIGIN"], { requireHttpsNonLocalhost: true });
+  const domains = parseCsvDomainList(env["KVITBIT_EDGE_DOMAINS"]);
+  if (!(origin.ok && domains.includes(new URL(origin.origin).hostname))) {
+    return failPreflight(
+      "APP_ORIGIN",
+      "Cloudflare requires an HTTPS APP_ORIGIN on an edge domain.",
+    );
   }
   return undefined;
 };

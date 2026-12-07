@@ -1,3 +1,4 @@
+import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as GCP from "@alchemy.run/gcp";
 import * as GitHub from "@alchemy.run/github";
 import * as Neon from "@alchemy.run/neon";
@@ -8,13 +9,20 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import {
   assertTargetedSecretSelection,
   declareKvitbitStack,
   KVITBIT_STACK_NAME,
 } from "./src/bootstrap";
-import { loadStackConfig, readAlchemyRawEnv, StackEnv } from "./src/config";
+import {
+  type KvitbitStackConfig,
+  loadStackConfig,
+  readAlchemyRawEnv,
+  StackEnv,
+} from "./src/config";
 import { BucketLifecycleProvider } from "./src/resources/bucket-lifecycle";
+import { CloudflareRuleProvider } from "./src/resources/cloudflare-rule";
 import { EdgeBackendServiceProvider } from "./src/resources/edge-backend-service";
 import { EdgeSecurityPolicyProvider } from "./src/resources/edge-security-policy";
 import {
@@ -71,7 +79,7 @@ const gcsStateLayer = Layer.unwrap(
  * Pure-Alchemy GCP stack for Kvitbit (zero Terraform).
  *
  * Provisions:
- * 1. Foundation: Artifact Registry (immutable tags), GCS blobs + mobile assets buckets,
+ * 1. Foundation: Artifact Registry, GCS blobs + mobile assets buckets,
  *    least-privilege runtime service accounts, Secret Manager secret containers & accessor grants.
  * 2. Networking & Effect Cluster Runner Pool (#908): custom VPC, private subnet, Cloud Router/NAT,
  *    internal TCP 34431 firewall, and Container-Optimized OS Compute Engine instances running
@@ -80,16 +88,37 @@ const gcsStateLayer = Layer.unwrap(
  *    with Direct VPC egress to the runner pool and `/healthz` probes.
  * 4. Optional Edge (when `KVITBIT_EDGE_DOMAINS` is set, e.g. `kvitbit.cz,kvitbit.app`):
  *    External HTTPS Load Balancer, Serverless NEG, Cloud Armor WAF + auth rate limiting,
- *    Cloud CDN for immutable static assets, Managed SSL certificate, and token-route log exclusion.
+ *    Cloud CDN, and managed SSL, or a Cloudflare Worker and proxied Cloudflare DNS.
  * 5. Cloud Monitoring for HTTPS readiness and Cloud Run 5xx rate, with optional email delivery.
  *
  * Safety: `KVITBIT_BOOTSTRAP_FOUNDATION=true` inspects the GCS Alchemy state before planning and
  * hard-fails if any non-foundation workload exists, preventing accidental production deletions.
  */
+const declareServingStack = Effect.fn(function* (config: KvitbitStackConfig) {
+  const edge = config.edge;
+  if (config.serverStagedRevision === undefined || edge === undefined) {
+    return yield* declareKvitbitStack(config);
+  }
+  const servingProvider = yield* Config.option(
+    Config.schema(Schema.Literals(["gcp", "cloudflare"]), "KVITBIT_STAGED_SERVING_EDGE_PROVIDER"),
+  );
+  if (Option.isNone(servingProvider)) return yield* declareKvitbitStack(config);
+  const restrictDirectIngress = yield* Config.Boolean(
+    "KVITBIT_STAGED_RESTRICT_DIRECT_INGRESS",
+  ).pipe(Config.withDefault(true));
+  return yield* declareKvitbitStack(config, {
+    ...edge,
+    provider: servingProvider.value,
+    restrictDirectIngress:
+      servingProvider.value === "gcp" ? restrictDirectIngress : edge.restrictDirectIngress,
+  });
+});
+
 export default Alchemy.Stack(
   KVITBIT_STACK_NAME,
   {
     providers: Layer.mergeAll(
+      CloudflareRuleProvider,
       EdgeBackendServiceProvider,
       EdgeSecurityPolicyProvider,
       AlertPolicyProvider,
@@ -100,10 +129,11 @@ export default Alchemy.Stack(
       SecretVersionProvider,
     ).pipe(
       Layer.provideMerge(GCP.providers()),
+      Layer.provideMerge(Cloudflare.providers()),
       Layer.provideMerge(GitHub.providers()),
       Layer.provideMerge(NeonProductionProvider.pipe(Layer.provideMerge(Neon.providers()))),
     ),
     state: gcsStateLayer,
   },
-  stackConfig.pipe(Effect.flatMap(declareKvitbitStack), Effect.orDie),
+  stackConfig.pipe(Effect.flatMap(declareServingStack), Effect.orDie),
 );

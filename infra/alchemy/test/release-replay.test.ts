@@ -81,6 +81,37 @@ test("strict native adoption refuses deletion of an otherwise replaceable runner
   }).pipe(Effect.provide(Alchemist.layer()), Effect.scoped, Effect.runPromise);
 });
 
+test("only explicit Cloudflare activation can retire the GCP edge address", async () => {
+  const Address = Resource<Resource<"GCP.Compute.GlobalAddress", { name: string }, { id: string }>>(
+    "GCP.Compute.GlobalAddress",
+  );
+  const providers = Provider.effect(
+    Address,
+    Effect.succeed({
+      reconcile: () => Effect.succeed({ id: "fixture" }),
+      delete: () => Effect.void,
+    }),
+  );
+  const state = State.inMemoryState();
+  const full = Stack.Stack(
+    "EdgeFixture",
+    { state, providers },
+    Address("EdgeAddress", { name: "fixture" }).pipe(Effect.asVoid),
+  );
+  const empty = Stack.Stack("EdgeFixture", { state, providers }, Effect.void);
+  await Effect.gen(function* () {
+    yield* executeReleasePlan(full, "test", true);
+    const ordinary = yield* Effect.exit(executeReleasePlan(empty, "test", true));
+    expect(ordinary._tag).toBe("Failure");
+    const wrongTarget = yield* Effect.exit(executeReleasePlan(empty, "test", true, false, "gcp"));
+    expect(wrongTarget._tag).toBe("Failure");
+    const switching = yield* Effect.exit(
+      executeReleasePlan(empty, "test", true, false, "cloudflare"),
+    );
+    expect(switching._tag).toBe("Success");
+  }).pipe(Effect.provide(Alchemist.layer()), Effect.scoped, Effect.runPromise);
+});
+
 const script = `
 import * as Effect from "effect/Effect";
 import { makeAlchemyRelease } from "./src/release/alchemy";

@@ -19,6 +19,10 @@ on:
         description: Restore a previous release
         type: boolean
         default: false
+      edge_cutover:
+        description: Allow additional time for public DNS and HTTPS during an edge provider switch
+        type: boolean
+        default: false
       target_release_id:
         description: Release ID to restore (defaults to the previous release)
         type: string
@@ -136,7 +140,7 @@ jobs:
     needs: check-pending
     if: needs.check-pending.outputs.should_deploy == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: ${{ inputs.edge_cutover && 270 || 45 }}
     permissions:
       contents: read
       deployments: write
@@ -145,6 +149,7 @@ jobs:
       source-sha: ${{ steps.record-source.outputs.source-sha }}
     env:
       KVITBIT_STAGE: prod
+      KVITBIT_EDGE_CUTOVER: ${{ inputs.edge_cutover && 'true' || 'false' }}
       ROLLBACK: ${{ inputs.rollback && 'true' || 'false' }}
       ADOPT_ACTIVE: ${{ inputs.adopt_active && 'true' || 'false' }}
       TARGET_RELEASE_ID: ${{ inputs.target_release_id }}
@@ -178,8 +183,10 @@ jobs:
       KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS: ${{ vars.KVITBIT_ENABLE_GITLAB_OAUTH_SECRETS }}
       KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS: ${{ vars.KVITBIT_ENABLE_CHATGPT_OAUTH_SECRETS }}
       KVITBIT_SECRETS_ACTIVE_KID: ${{ vars.KVITBIT_SECRETS_ACTIVE_KID }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
       APP_ORIGIN: ${{ vars.APP_ORIGIN }}
       EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+      KVITBIT_EDGE_PROVIDER: ${{ vars.KVITBIT_EDGE_PROVIDER }}
       KVITBIT_EDGE_DOMAINS: ${{ vars.KVITBIT_EDGE_DOMAINS }}
       KVITBIT_EMAIL_MODE: ${{ vars.KVITBIT_EMAIL_MODE }}
       KVITBIT_BLOB_DRIVER: ${{ vars.KVITBIT_BLOB_DRIVER }}
@@ -225,6 +232,7 @@ jobs:
 
       - name: Validate GCP deployment variables
         env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KVITBIT_REPO_VARS_JSON: ${{ toJSON(vars) }}
         run: |
           set -euo pipefail
@@ -282,6 +290,13 @@ jobs:
           if is_enabled "$KVITBIT_MANAGE_RESEND_DOMAIN" ||
              [[ "$DRY_RUN" != true && "$(gcloud secrets versions describe latest --secret kvitbit-prod-resend-api-key --project "$GCP_PROJECT_ID" --format='value(state)' 2>/dev/null)" == ENABLED ]]; then
             load_secret kvitbit-prod-resend-api-key RESEND_API_KEY
+          fi
+          edge_origin_secret="kvitbit-prod-edge-origin-secret"
+          # Rollbacks can replay a Cloudflare release while the repository is set to GCP.
+          edge_provider="${KVITBIT_EDGE_PROVIDER:-}"
+          if [[ "${edge_provider//[[:space:]]/}" == cloudflare ]] ||
+             [[ "${KVITBIT_EDGE_CUTOVER:-false}" == true && "$(gcloud secrets versions describe latest --secret "$edge_origin_secret" --project "$GCP_PROJECT_ID" --format='value(state)' 2>/dev/null)" == ENABLED ]]; then
+            load_secret "$edge_origin_secret" KVITBIT_EDGE_ORIGIN_SECRET
           fi
           if [[ -n "$KVITBIT_MANAGED_GITHUB_REPO" ]]; then
             load_secret kvitbit-prod-github-access-token GITHUB_ACCESS_TOKEN
@@ -472,6 +487,7 @@ jobs:
           KVITBIT_ALERT_EMAIL: ${{ vars.KVITBIT_ALERT_EMAIL }}
           KVITBIT_POSTHOG_KEY: ${{ vars.KVITBIT_POSTHOG_KEY }}
           KVITBIT_POSTHOG_HOST: ${{ vars.KVITBIT_POSTHOG_HOST }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KVITBIT_EDGE_DOMAINS: ${{ vars.KVITBIT_EDGE_DOMAINS }}
           KVITBIT_DNS_ZONES: ${{ vars.KVITBIT_DNS_ZONES }}
           KVITBIT_RUNNER_COUNT: ${{ vars.KVITBIT_RUNNER_COUNT }}
@@ -603,6 +619,7 @@ jobs:
           KVITBIT_ALERT_EMAIL: ${{ vars.KVITBIT_ALERT_EMAIL }}
           KVITBIT_POSTHOG_KEY: ${{ vars.KVITBIT_POSTHOG_KEY }}
           KVITBIT_POSTHOG_HOST: ${{ vars.KVITBIT_POSTHOG_HOST }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           KVITBIT_EDGE_DOMAINS: ${{ vars.KVITBIT_EDGE_DOMAINS }}
           KVITBIT_DNS_ZONES: ${{ vars.KVITBIT_DNS_ZONES }}
           KVITBIT_RUNNER_COUNT: ${{ vars.KVITBIT_RUNNER_COUNT }}

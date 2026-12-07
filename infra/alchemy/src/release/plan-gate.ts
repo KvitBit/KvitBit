@@ -57,7 +57,61 @@ export const gateDeploymentPlan = Effect.fn(function* (output: string) {
 const isReplaceableInstance = (fqn: string, type: string) =>
   type === "GCP.Compute.Instance" && replaceableResource.test(fqn);
 
-export const gateNativeDeploymentPlan = Effect.fn(function* (plan: DeploymentPlan) {
+const gcpEdgeTypes = new Map([
+  ["EdgeAddress", "GCP.Compute.GlobalAddress"],
+  ["EdgeServerEndpointGroup", "GCP.Compute.RegionNetworkEndpointGroup"],
+  ["EdgeSecurityPolicy", "Kvitbit.EdgeSecurityPolicy"],
+  ["EdgeDynamicBackend", "Kvitbit.EdgeBackendService"],
+  ["EdgeStaticBackend", "Kvitbit.EdgeBackendService"],
+  ["EdgeUrlMap", "GCP.Compute.UrlMap"],
+  ["EdgeHttpsRedirectUrlMap", "GCP.Compute.UrlMap"],
+  ["EdgeCertificate", "GCP.Compute.SslCertificate"],
+  ["EdgeHttpsProxy", "GCP.Compute.TargetHttpsProxy"],
+  ["EdgeHttpProxy", "GCP.Compute.TargetHttpProxy"],
+  ["EdgeHttpsRedirectProxy", "GCP.Compute.TargetHttpProxy"],
+  ["EdgeHttpForwardingRule", "GCP.Compute.GlobalForwardingRule"],
+  ["EdgeHttpsForwardingRule", "GCP.Compute.GlobalForwardingRule"],
+  ["CloudDnsApi", "GCP.ServiceUsage.ProjectService"],
+]);
+
+const dnsZoneId = /^DnsZone-[a-z0-9.-]+$/;
+const dnsRecordId =
+  /^DnsZone-[a-z0-9.-]+-(?:ApexA|WwwA|ApexCaa|ApexSpfTxt|MailMxA|ApexMx|ResendDkimTxt|ResendSendMx|ResendSendSpfTxt|ResendRsendCname|DmarcTxt)$/;
+const cloudflareDnsId =
+  /^CloudflareDns-[a-z0-9.-]+-(?:SiteVerification|CaaGoogle|CaaLetsEncrypt|MailMxA|ApexMx|ApexSpf|Dmarc|ResendSendMx|ResendRsend|ResendDkim|ResendSendSpf)$/;
+const cloudflareRulesetId = /^Cloudflare-[a-z0-9.-]+-(?:AuthRateLimit|StaticCache)$/;
+const cloudflareHttpsId = /^Cloudflare-[a-z0-9.-]+-AlwaysUseHttps$/;
+const originSecretGrantId = /^SecretAccess-kvitbit-(?:prod|staging)-edge-origin-secret-server$/;
+
+const canRemoveRetiringEdge = (
+  fqn: string,
+  type: string,
+  edgeActivation: "cloudflare" | "gcp" | undefined,
+) => {
+  const id = Str.split(fqn, "/").at(-1) ?? "";
+  if (edgeActivation === "cloudflare") {
+    return (
+      gcpEdgeTypes.get(id) === type ||
+      (type === "GCP.DNS.ManagedZone" && dnsZoneId.test(id)) ||
+      (type === "GCP.DNS.ResourceRecordSet" && dnsRecordId.test(id))
+    );
+  }
+  if (edgeActivation === "gcp") {
+    return (
+      (type === "Cloudflare.Worker" && id === "CloudflareEdgeWorker") ||
+      (type === "Cloudflare.DNS.Record" && cloudflareDnsId.test(id)) ||
+      (type === "Kvitbit.CloudflareRule" && cloudflareRulesetId.test(id)) ||
+      (type === "Cloudflare.Zone.Setting" && cloudflareHttpsId.test(id)) ||
+      (type === "GCP.IAM.Member" && originSecretGrantId.test(id))
+    );
+  }
+  return false;
+};
+
+export const gateNativeDeploymentPlan = Effect.fn(function* (
+  plan: DeploymentPlan,
+  edgeActivation?: "cloudflare" | "gcp",
+) {
   for (const [fqn, node] of Record.toEntries(plan.resources)) {
     if (
       (node.action === "replace" || node.state?.status === "replaced") &&
@@ -67,7 +121,11 @@ export const gateNativeDeploymentPlan = Effect.fn(function* (plan: DeploymentPla
     }
   }
   for (const [fqn, node] of Record.toEntries(plan.deletions)) {
-    if (node !== undefined && !isReplaceableInstance(fqn, node.resource.Type)) {
+    if (
+      node !== undefined &&
+      !isReplaceableInstance(fqn, node.resource.Type) &&
+      !canRemoveRetiringEdge(fqn, node.resource.Type, edgeActivation)
+    ) {
       return yield* failure("Alchemy plans to remove a protected or unrecognized resource");
     }
   }

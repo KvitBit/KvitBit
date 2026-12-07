@@ -291,9 +291,53 @@ describe("Kvitbit Alchemy stack config", () => {
       loadStackConfig.pipe(Effect.provide(ConfigProvider.layer(provider))),
     );
     expect(config.edge?.domains).toEqual(["kvitbit.cz", "kvitbit.app"]);
+    expect(config.edge?.provider).toBeUndefined();
     expect(config.edge?.enableHttps).toBe(true);
     expect(config.edge?.restrictDirectIngress).toBe(true);
     expect(config.trustedProxyHops).toBe(2);
+  });
+
+  test("uses public Cloud Run ingress and a server-only origin secret for Cloudflare", async () => {
+    const config = await Effect.runPromise(
+      loadStackConfig.pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnv({
+              env: {
+                ...PROD_REQUIRED_ENV,
+                KVITBIT_EDGE_PROVIDER: "cloudflare",
+                KVITBIT_EDGE_DOMAINS: "kvitbit.com,kvitbit.cz",
+              },
+            }),
+          ),
+        ),
+      ),
+    );
+    const names = resourceNames(config);
+    const props = serverServiceProps({
+      config,
+      deps: {
+        networkName: names.networkName,
+        subnetworkName: names.subnetworkName,
+        blobsBucketName: config.blobsBucket,
+        mobileAssetsBucketName: config.mobileAssetsBucket,
+      },
+    });
+    expect(config.edge?.provider).toBe("cloudflare");
+    expect(props.ingress).toBe("INGRESS_TRAFFIC_ALL");
+    expect(serverSecretEnv(config)).toContainEqual({
+      name: "KVITBIT_EDGE_ORIGIN_SECRET",
+      valueSource: {
+        secretKeyRef: {
+          secret: "projects/kvitbit-prod/secrets/kvitbit-prod-edge-origin-secret",
+          version: "latest",
+        },
+      },
+    });
+    const grants = Arr.filter(secretAccessorGrants(config), ({ secretId }) =>
+      Str.endsWith("edge-origin-secret")(secretId),
+    );
+    expect(Arr.map(grants, ({ workload }) => workload)).toEqual(["server"]);
   });
 
   test("handles empty GitHub Actions vars, optional secret flags, and bootstrapFoundation mode", async () => {
@@ -1458,12 +1502,19 @@ describe("Bootstrap state safety guard", () => {
 });
 
 describe("Foundation resources", () => {
-  test("configures immutable Artifact Registry, private versioned GCS buckets, and least-privilege secret grants", () => {
+  test("configures Artifact Registry cleanup, private versioned GCS buckets, and least-privilege secret grants", () => {
     const config = sampleProdConfig();
     const repo = artifactRepositoryProps(config);
     expect(repo.location).toBe("europe-west3");
     expect(repo.format).toBe("DOCKER");
-    expect(repo.dockerConfig?.immutableTags).toBe(true);
+    expect(repo.dockerConfig?.immutableTags).toBe(false);
+    expect(repo.cleanupPolicies).toEqual({
+      "delete-older-than-14-days": {
+        action: "DELETE",
+        condition: { tagState: "ANY", olderThan: "1209600s" },
+      },
+      "keep-latest-10": { action: "KEEP", mostRecentVersions: { keepCount: 10 } },
+    });
 
     const blobs = blobsBucketProps(config);
     expect(blobs.uniformBucketLevelAccess).toBe(true);
@@ -2723,6 +2774,7 @@ describe("Cloud Run server service", () => {
 
     expect(props.location).toBe("europe-west3");
     expect(props.ingress).toBe("INGRESS_TRAFFIC_INTERNAL_LOAD_BALANCER");
+    expect(props.template?.scaling?.minInstanceCount).toBe(0);
     expect(props.template?.vpcAccess?.egress).toBe("PRIVATE_RANGES_ONLY");
     expect(props.template?.vpcAccess?.networkInterfaces?.[0]).toEqual({
       network: names.networkName,
@@ -2730,6 +2782,9 @@ describe("Cloud Run server service", () => {
     });
 
     const container = props.template?.containers?.[0];
+    expect(
+      container !== undefined && "resources" in container && container.resources?.cpuIdle,
+    ).toBe(true);
     expect(container !== undefined && "image" in container ? container.image : undefined).toBe(
       imageReference(config),
     );
@@ -2904,6 +2959,7 @@ describe("Pure-Alchemy Edge (Cloud Armor + Cloud CDN + Token Log Exclusion)", ()
     expect(dyn.logConfig.enable).toBe(false);
 
     const stat = edgeStaticBackendProps({ config, edge, links });
+    expect(stat.logConfig).toEqual({ enable: true, sampleRate: 0.05 });
     expect("cdnPolicy" in stat && stat.cdnPolicy.cacheMode).toBe("USE_ORIGIN_HEADERS");
 
     const urlMap = edgeUrlMapProps({

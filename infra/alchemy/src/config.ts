@@ -59,7 +59,10 @@ export interface KvitbitSecretBinding {
   readonly consumers: ReadonlyArray<KvitbitWorkload>;
 }
 
+export type EdgeProvider = "gcp" | "cloudflare";
+
 export interface KvitbitEdgeConfig {
+  readonly provider?: EdgeProvider | undefined;
   readonly domains: ReadonlyArray<string>;
   readonly enableHttps: boolean;
   readonly staticCdnEnabled: boolean;
@@ -484,6 +487,7 @@ const validateStack = (config: KvitbitStackConfig): StackConfigFailure | undefin
   if (config.bootstrapFoundation) return undefined;
 
   return (
+    validateCloudflareEdge(config) ??
     validateWorkloadSecrets(config) ??
     validateWorkloadStorageAndOrigin(config, blobDriver) ??
     validateRuntime(config)
@@ -855,6 +859,18 @@ const validateBotProtectionMode = (config: KvitbitStackConfig): StackConfigFailu
       "botProtectionMode",
       `non-production bot protection mode '${config.botProtectionMode}' is forbidden when stage='prod'`,
     );
+  }
+  return undefined;
+};
+
+const validateCloudflareEdge = (config: KvitbitStackConfig): StackConfigFailure | undefined => {
+  if (config.edge?.provider !== "cloudflare") return undefined;
+  const origin = validateOriginUrl(config.appOrigin, { requireHttpsNonLocalhost: true });
+  if (!(origin.ok && config.edge.domains.includes(new URL(origin.origin).hostname))) {
+    return failStack("appOrigin", "Cloudflare requires an HTTPS APP_ORIGIN on an edge domain");
+  }
+  if (!hasSecret(config, "KVITBIT_EDGE_ORIGIN_SECRET", ["server"])) {
+    return failStack("secrets", "Cloudflare requires KVITBIT_EDGE_ORIGIN_SECRET on the server");
   }
   return undefined;
 };
@@ -1354,7 +1370,10 @@ export const loadStackConfig: Effect.Effect<
   const sizing = yield* loadWorkloadSizing(bootstrap.bootstrapFoundation);
   const runtime = yield* loadRuntimeModes();
   const integrations = yield* loadIntegrationConfig();
-  const network = yield* loadPublicNetwork();
+  const network = yield* loadPublicNetwork(
+    stage,
+    bootstrap.bootstrapFoundation || Arr.some(targetedBootstraps, ({ flag }) => bootstrap[flag]),
+  );
   const secrets = yield* loadSecretOptions();
   const buckets = yield* loadStorageBuckets(project.projectId, stage);
   const turboCache = yield* loadTurboCache(secrets.enableTurboCache, project.projectId, stage);
@@ -1393,7 +1412,7 @@ export const loadStackConfig: Effect.Effect<
     feedbackGitHubRepo: integrations.feedbackGitHubRepo,
     feedbackOwnerEmails: integrations.feedbackOwnerEmails,
     secretsActiveKid: integrations.secretsActiveKid,
-    secrets: defaultSecretBindings(stage, secrets),
+    secrets: [...defaultSecretBindings(stage, secrets), ...network.originSecretBindings],
     dnsZones: network.dnsZones,
     edge: network.edge,
     ...mail,
@@ -1577,9 +1596,25 @@ const loadIntegrationConfig = Effect.fn("Alchemy.loadIntegrationConfig")(functio
   };
 });
 
-const loadPublicNetwork = Effect.fn("Alchemy.loadPublicNetwork")(function* () {
+const loadPublicNetwork = Effect.fn("Alchemy.loadPublicNetwork")(function* (
+  stage: KvitbitStage,
+  bootstrapFoundation: boolean,
+) {
+  const provider = (yield* optionalNonEmptyString("KVITBIT_EDGE_PROVIDER")) ?? "gcp";
+  if (provider !== "gcp" && provider !== "cloudflare") {
+    return yield* InvalidStackConfig.make({
+      field: "KVITBIT_EDGE_PROVIDER",
+      reason: "expected gcp or cloudflare",
+    });
+  }
   const edgeDomainsRaw = yield* optionalNonEmptyString("KVITBIT_EDGE_DOMAINS");
   const edgeDomains = parseCsvDomainList(edgeDomainsRaw);
+  if (provider === "cloudflare" && !bootstrapFoundation && edgeDomains.length === 0) {
+    return yield* InvalidStackConfig.make({
+      field: "KVITBIT_EDGE_DOMAINS",
+      reason: "Cloudflare requires at least one edge domain",
+    });
+  }
   const dnsZonesRaw = yield* optionalNonEmptyString("KVITBIT_DNS_ZONES");
   const dnsZones = [
     ...new Set(
@@ -1599,20 +1634,25 @@ const loadPublicNetwork = Effect.fn("Alchemy.loadPublicNetwork")(function* () {
   const edge: KvitbitEdgeConfig | undefined =
     edgeDomains.length > 0
       ? {
+          provider: provider === "cloudflare" ? provider : undefined,
           domains: edgeDomains,
           enableHttps: true,
           staticCdnEnabled: edgeStaticCdnEnabled,
           wafPreview: edgeWafPreview,
           authRateLimitPerMinute: 60,
-          restrictDirectIngress: edgeRestrictDirectIngress,
+          restrictDirectIngress: provider === "gcp" && edgeRestrictDirectIngress,
         }
       : undefined;
 
   const trustedProxyHops = yield* optionalInt(
     "KVITBIT_TRUSTED_PROXY_HOPS",
-    edge !== undefined ? 2 : 1,
+    edge !== undefined && provider === "gcp" ? 2 : 1,
   );
-  return { dnsZones, edge, trustedProxyHops };
+  const originSecretBindings =
+    provider === "cloudflare"
+      ? [externalServerSecret("KVITBIT_EDGE_ORIGIN_SECRET", `kvitbit-${stage}-edge-origin-secret`)]
+      : [];
+  return { dnsZones, edge, trustedProxyHops, originSecretBindings };
 });
 
 const loadSecretOptions = Effect.fn("Alchemy.loadSecretOptions")(function* () {
